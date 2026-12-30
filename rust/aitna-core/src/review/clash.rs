@@ -251,6 +251,7 @@ fn same_model(a: &AssetIR, b: &AssetIR) -> bool {
                 && x.kind == y.kind
                 && x.parent == y.parent
                 && x.path_pieces == y.path_pieces
+                && x.rail_turn == y.rail_turn
                 && (x.path_pieces.is_some() || (x.pivot == y.pivot && x.axis == y.axis))
         })
         && a.parts.iter().zip(&b.parts).all(|(x, y)| x.id == y.id && x.owner == y.owner && x.geo == y.geo)

@@ -14,6 +14,7 @@
  *   await views.show(key, cell, { three | buf })       a snapshot (`three-target.js`) or a GLB; throws when it cannot draw
  *   With `still` the camera stays where it is: a slider moves one model, and the others do not jump.
  *   views.fit()                                        the camera holds all the models again
+ *   views.outgrows(key)                                true when a change made this model larger than its cell
  *   views.rig(key, rig)                                how the model moves (`clip.js`), or null
  *   views.play(on) · views.playing                     one clock for all the cells
  *   views.known()                                      the keys that a new snapshot can leave out
@@ -72,6 +73,19 @@ export function createLiveViews(container, orbit) {
   }
 
   // ---- the camera -----------------------------------------------------------
+  // The points that stand for a model, turned around the axis through `centre` to each side.
+  const sidesOf = (v, axes, centre) => [...v.outline ||= outlineOf(v.root, axes), ...cornersOf(v.reach)].flatMap((p) =>
+    Array.from({ length: SIDES }, (_, k) => p.clone().sub(centre).applyAxisAngle(camera.up, 2 * Math.PI * k / SIDES).add(centre)));
+  // A model that a slider changed keeps the camera, so it can reach over the edge of its cell.
+  function reachesOver(v) {
+    const axes = axesOf(new THREE.Vector3(...orbit.direction(orbit.start))), { target, distance, aspect } = framing;
+    const tan = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+    return sidesOf(v, axes, target).some((p) => {
+      p.sub(target);
+      const far = distance - p.dot(axes.direction);
+      return far <= 0 || Math.abs(p.dot(axes.right)) > tan * aspect * far || Math.abs(p.dot(axes.up)) > tan * far;
+    });
+  }
   // One camera holds all the models at one scale, from each side.
   function reframe() {
     framing = null;
@@ -80,10 +94,8 @@ export function createLiveViews(container, orbit) {
     const box = shown.reduce((sum, v) => sum.union(v.box).union(v.reach), new THREE.Box3());
     const centre = box.getCenter(new THREE.Vector3());
     const radius = Math.max(1e-4, box.getSize(new THREE.Vector3()).length() / 2);
-    const up = new THREE.Vector3(0, 0, 1);
     const axes = axesOf(new THREE.Vector3(...orbit.direction(orbit.start)));
-    const points = shown.flatMap((v) => [...v.outline ||= outlineOf(v.root, axes), ...cornersOf(v.reach)]).flatMap((p) => Array.from({ length: SIDES }, (_, k) =>
-      p.clone().sub(centre).applyAxisAngle(up, 2 * Math.PI * k / SIDES).add(centre)));
+    const points = shown.flatMap((v) => sidesOf(v, axes, centre));
     const { width, height } = shown[0].cell.getBoundingClientRect();
     const aspect = width && height ? width / height : 4 / 3;
     framing = { ...fit(points, centre, radius, axes, aspect), radius, aspect };
@@ -92,7 +104,7 @@ export function createLiveViews(container, orbit) {
     onAxis.z += target.clone().sub(centre).dot(axes.up) / axes.up.z;
     framing.distance += target.clone().sub(onAxis).dot(axes.direction);
     framing.target = onAxis;
-    for (const v of shown) { v.stage.light(centre, radius); v.stage.key.shadow.needsUpdate = true; }
+    for (const v of shown) { v.over = false; v.stage.light(centre, radius); v.stage.key.shadow.needsUpdate = true; }
     all = true;
   }
 
@@ -253,6 +265,8 @@ export function createLiveViews(container, orbit) {
     }
     keepParts();
     if (still && framing) {
+      const view = views.get(key);
+      view.over = reachesOver(view);
       stage.key.shadow.needsUpdate = true;
       dirty.add(key);
       wake();
@@ -291,6 +305,7 @@ export function createLiveViews(container, orbit) {
     redraw,
     /** Fit the camera to the models as they are now. */
     fit() { reframe(); wake(); },
+    outgrows: (key) => !!views.get(key)?.over,
     known: () => parts.known(),
     rig(key, rig, { still = false } = {}) {
       const view = views.get(key);

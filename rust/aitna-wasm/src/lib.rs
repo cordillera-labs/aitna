@@ -616,21 +616,22 @@ pub fn channel_tracks(
             Err(e) => serde_json::json!({ "error": e.to_string() }),
             Ok(b) => match aitna_core::ide::pick_shape(&b.program, path, None) {
                 Err(msg) => serde_json::json!({ "error": msg }),
-                Ok((name, body)) => match aitna_core::anim::channel_tracks(
-                    name,
-                    body,
-                    src,
-                    Some(path),
-                    &b.params,
-                    path,
-                    &b.program,
-                    base,
-                    &b.resolver,
-                    n,
-                ) {
-                    Ok(t) => t.browser_json().map_err(|e| JsError::new(&e.to_string()))?,
-                    Err(msg) => serde_json::json!({ "error": msg }),
-                },
+                Ok((shape, body)) => {
+                    let a = aitna_core::anim::PhaseArgs {
+                        params: &b.params,
+                        shape,
+                        body,
+                        src,
+                        source: Some(path),
+                        program: &b.program,
+                        base_dir: base,
+                        resolver: &b.resolver,
+                    };
+                    match aitna_core::anim::channel_tracks_exact(&a, path, n) {
+                        Ok(t) => t.browser_json().map_err(|e| JsError::new(&e.to_string()))?,
+                        Err(msg) => serde_json::json!({ "error": msg }),
+                    }
+                }
             },
         })
     })

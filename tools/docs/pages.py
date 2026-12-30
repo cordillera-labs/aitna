@@ -17,6 +17,10 @@ Its first `aitna` block is THE PROGRAM: complete, and the source of the picture.
     ```aitna warns CODE   as `aitna`, for a correct program on which the tools report CODE.
     ```aitna wrong        one mistake on each line, `line   # CODE: the repair`. Each line alone
                           goes into THE PROGRAM, and the tools must then report CODE.
+    ```aitna wrong CODE   one mistake that needs more than a line. With a `shape`, a complete program.
+
+`picture: none` in the header is for a page that has nothing to show. The header can have `codes:`, the codes that it explains in its
+text with no program, such as an image that does not load.
 """
 import hashlib
 import re
@@ -53,6 +57,10 @@ class Page(NamedTuple):
         return next((code for _, info, code in self.blocks if info == "aitna"), "")
 
     @property
+    def has_picture(self):
+        return self.head.get("picture") != "none"
+
+    @property
     def picture(self):
         """The picture of THE PROGRAM: `images/materials-wood.webp`."""
         return DOCS / "images" / (self.name[:-3].replace("/", "-") + ".webp")
@@ -65,6 +73,7 @@ def read(path):
         raise SystemExit(f"{path}: no header between two lines `---`")
     head = dict(re.findall(r"^(\w+): *(.*)$", found[1], re.M))
     head["heads"] = head.get("heads", "").split()
+    head["codes"] = head.get("codes", "").split()
     head["also"] = [w.strip() for w in head.get("also", "").split(",") if w.strip()]
     blocks = [(text.count("\n", 0, m.start()) + 1, m[1].strip(), m[2]) for m in FENCE.finditer(text)]
     return Page(path.relative_to(DOCS).as_posix(), text, head, text[found.end():], blocks)
@@ -96,6 +105,9 @@ def programs(page):
         if info == "aitna" or info.startswith("aitna warns "):
             source = code if SHAPE.search(code) else inside(page.program, code, True)
             yield Program(page.name, line, source, info[len("aitna warns "):], True)
+        elif info.startswith("aitna wrong "):
+            source = code if SHAPE.search(code) else inside(page.program, code, True)
+            yield Program(page.name, line, source, info[len("aitna wrong "):], False)
         elif info == "aitna wrong":
             for i, row in enumerate(code.splitlines(), line + 1):
                 if row.strip():

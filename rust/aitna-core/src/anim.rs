@@ -133,7 +133,7 @@ pub struct Clip {
 }
 
 /// One non-fatal animation finding.
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Advisory {
     pub code: String,
     pub channel: String,
@@ -779,6 +779,7 @@ pub fn joints_of(ir: &AssetIR) -> Vec<Joint> {
             pivot: vec3_or_zero(&j.pivot),
             axis: vec3_or_zero(&j.axis),
             path_pieces: j.path_pieces.clone(),
+            rail_turn: j.rail_turn,
             parent: j.parent.clone(),
             rest: j.rest,
         })
@@ -1118,6 +1119,100 @@ pub struct Motion {
     keys: KeyRate,
     /// The memo holds every compile of the part motion.
     parts_done: bool,
+    /// The DOFs as functions of the channels, after their compile.
+    curves: Option<Curves>,
+}
+
+/// The DOFs of the coupled joints as FUNCTIONS of the channels ([`crate::link`]), so a
+/// client gives each frame the exact pose of its moment. A table alone gives a line
+/// between two samples.
+///
+/// A joint with no function keeps its table: the DOF has a `hash` of a channel in it, or
+/// another step that [`crate::link`] does not follow.
+#[derive(Clone, Debug, Default)]
+pub struct Curves {
+    /// The joint of each output of `program`, whose params are channels.
+    pub joints: Vec<String>,
+    pub program: crate::link::Program,
+}
+
+impl Curves {
+    /// Trace ONE compile of the joints with each coupled channel as a live param.
+    ///
+    /// The tables are the proof. A joint stays only where its function gives every rest
+    /// that `memo` holds for the channels, and those come from compiles with no trace. So
+    /// the tape loses no param ([`crate::link::trace_all`]): a channel that also shapes a
+    /// solid still has a function for each joint.
+    fn trace(a: &PhaseArgs<'_>, ir: &AssetIR, memo: &PhaseMemo) -> Curves {
+        use crate::link;
+        // Each channel that drives a joint, at the value of the build. A param that is no
+        // channel can drive a joint too, and it stays a constant here.
+        let clocks: BTreeSet<&String> =
+            ir.channels.iter().map(|c| &c.name).filter(|n| ir.drivers.contains_key(*n)).collect();
+        let at: Vec<(String, f64)> = (clocks.iter().copied())
+            .filter_map(|n| {
+                let own = a.params.get(n).map(|v| v.f());
+                Some((n.clone(), own.or_else(|| ir.params[n]["default"].as_f64())?))
+            })
+            .take(link::MAX_PARAMS)
+            .collect();
+        if at.is_empty() {
+            return Curves::default();
+        }
+        let names: Vec<&str> = at.iter().map(|(n, _)| n.as_str()).collect();
+        let slim = crate::dof_reach::joints_only(a.body, a.program, &names);
+        let body = slim.as_deref().unwrap_or(a.body);
+        let compile = |nums: Vec<crate::exactnum::Num>| {
+            let mut params = a.params.clone();
+            params.extend(at.iter().map(|(n, _)| n.clone()).zip(nums));
+            crate::compile::compile_static_with_params(
+                a.shape, body, a.src, a.source, &params, a.program, a.base_dir, a.resolver,
+            )
+        };
+        let (traced, tape) = link::trace_all(&at, compile);
+        let Ok(traced) = traced else { return Curves::default() };
+        let found: Vec<(String, u32)> = (traced.joints.iter())
+            .filter_map(|j| Some((j.id.clone(), tape.node_of(j.rest)?)))
+            .collect();
+        let nodes: Vec<u32> = found.iter().map(|f| f.1).collect();
+        let program = tape.program(&nodes);
+        let mut good = vec![true; found.len()];
+        let mut check = |point: &[f64], want: &dyn Fn(&str) -> Option<f64>| {
+            let out = program.eval(point);
+            for (i, (joint, _)) in found.iter().enumerate() {
+                good[i] &= matches!((&out, want(joint)), (Some(o), Some(w)) if link::near(o[i], w));
+            }
+        };
+        // one witness for each value of each table
+        let start: Vec<f64> = at.iter().map(|p| p.1).collect();
+        let mut away = start.clone();
+        for (k, (channel, _)) in at.iter().enumerate() {
+            let mut seen: Vec<f64> = Vec::new();
+            for ((_, bits), rests) in memo.rests.iter().filter(|((c, _), _)| c == channel) {
+                let mut point = start.clone();
+                point[k] = f64::from_bits(*bits);
+                seen.push(point[k]);
+                check(&point, &|j| rests.get(j).copied());
+            }
+            seen.sort_by(f64::total_cmp);
+            away[k] = seen.get(seen.len() * 3 / 8).copied().unwrap_or(start[k]);
+        }
+        // a table moves one channel, so one more compile moves all of them together
+        if at.len() > 1 {
+            let Ok(ir) = compile(away.iter().map(|v| (*v).into()).collect()) else {
+                return Curves::default();
+            };
+            let rests: HashMap<&str, f64> =
+                ir.joints.iter().map(|j| (j.id.as_str(), j.rest)).collect();
+            check(&away, &|j| rests.get(j).copied());
+        }
+        let kept: Vec<&(String, u32)> =
+            found.iter().zip(&good).filter(|(_, g)| **g).map(|(f, _)| f).collect();
+        Curves {
+            joints: kept.iter().map(|f| f.0.clone()).collect(),
+            program: tape.program(&kept.iter().map(|f| f.1).collect::<Vec<_>>()),
+        }
+    }
 }
 
 /// The search for the jumps in the table of one channel ([`Motion::jump_step`]).
@@ -1176,7 +1271,7 @@ impl Motion {
         }
         let mut memo = PhaseMemo::default();
         memo.learn(a, ir);
-        Motion { todo, memo, jumps, channels, samples, keys, parts_done: false }
+        Motion { todo, memo, jumps, channels, samples, keys, parts_done: false, curves: None }
     }
 
     /// Run at most one compile. `false` when nothing is left to do.
@@ -1188,6 +1283,13 @@ impl Motion {
                 return Ok(true);
             }
             self.todo.pop();
+        }
+        if self.curves.is_none() {
+            let curves = Curves::trace(a, ir, &self.memo);
+            self.curves = Some(curves);
+            if !self.jumps.is_empty() {
+                return Ok(true);
+            }
         }
         if !self.parts_done {
             if let Err(Missing(mut all)) = self.parts(a) {
@@ -1216,7 +1318,7 @@ impl Motion {
     }
 
     /// Search the tables for the values where a joint JUMPS: at most one compile.
-    /// `false` when the search is done, and [`Motion::add_jumps`] then has all of them.
+    /// `false` when the search is done, and [`Motion::tracks`] then has all of them.
     ///
     /// A client draws a line between two samples of a table, so a jump slides across
     /// one of them. The search cuts each stretch whose ends took different branches
@@ -1235,9 +1337,24 @@ impl Motion {
         Ok(false)
     }
 
+    /// The tables and the functions of every channel. It takes the steps that are left of
+    /// [`Motion::step`]. `ir` is the compile that [`Motion::new`] took.
+    pub fn tracks(
+        &mut self,
+        a: &PhaseArgs<'_>,
+        rel_path: &str,
+        ir: &AssetIR,
+    ) -> Result<ChannelTracks, String> {
+        while self.step(a, ir)? {}
+        let mut t = channel_tracks_shared(a, rel_path, self.samples, ir, &mut self.memo)?;
+        self.add_jumps(&mut t);
+        t.curves = self.curves.clone().filter(|c| !c.joints.is_empty());
+        Ok(t)
+    }
+
     /// Put the jumps that [`Motion::jump_step`] found into the tables of `t`: the two
     /// ends of a jump are two more samples.
-    pub fn add_jumps(&self, t: &mut ChannelTracks) {
+    fn add_jumps(&self, t: &mut ChannelTracks) {
         for j in &self.jumps {
             let Some(track) = t.channels.get_mut(&j.channel) else { continue };
             for v in j.found.iter().flat_map(|(a, b)| [*a, *b]) {
@@ -1641,10 +1758,22 @@ fn rough_spans(
     memo: &PhaseMemo,
     inside: impl Fn(usize, f64) -> Binding,
 ) -> Result<Vec<usize>, Missing> {
+    let errors = span_errors(frames, at, memo, inside)?;
+    Ok((0..errors.len()).filter(|k| errors[*k].0 > 1.0).collect())
+}
+
+/// The greatest error of the straight way in each span of [`rough_spans`], in the units of
+/// [`part_motion::Extent::apart`] and of [`part_motion::Extent::half_pixels`].
+fn span_errors(
+    frames: &BTreeMap<String, part_motion::Trs>,
+    at: &[Binding],
+    memo: &PhaseMemo,
+    inside: impl Fn(usize, f64) -> Binding,
+) -> Result<Vec<(f64, f64)>, Missing> {
     let share = |k: usize| 0.25 + 0.5 * ((k as f64 + 1.0) * 0.618_033_988_749_895).fract();
     let mids: Vec<Binding> = (0..at.len().max(1) - 1).map(|k| inside(k, share(k))).collect();
     let (ends, mids) = (memo.all_parts(at)?, memo.all_parts(&mids)?);
-    let mut bad = BTreeSet::new();
+    let mut errors = vec![(0f64, 0f64); mids.len()];
     for (part, frame) in frames {
         let map = |s: &Snapshot| s.moved.get(part).cloned().unwrap_or(Mat4::IDENT);
         // the poses in the order of time: an end, a middle, an end …
@@ -1654,14 +1783,14 @@ fn rough_spans(
         // what shears is reported by `part_tracks`
         let Ok(t) = part_motion::track(part, *frame, &line) else { continue };
         let far = part_motion::Extent::of(&t.poses);
-        for k in 0..mids.len() {
+        for (k, e) in errors.iter_mut().enumerate() {
             let p = &t.poses[2 * k..2 * k + 3];
-            if far.apart(&part_motion::mix(&p[0], &p[2], share(k)), &p[1]) > 1.0 {
-                bad.insert(k);
-            }
+            let straight = part_motion::mix(&p[0], &p[2], share(k));
+            e.0 = e.0.max(far.apart(&straight, &p[1]));
+            e.1 = e.1.max(far.half_pixels(&straight, &p[1]));
         }
     }
-    Ok(bad.into_iter().collect())
+    Ok(errors)
 }
 
 /// What the motion of the parts needs of a clip.
@@ -1960,6 +2089,9 @@ pub struct ChannelTracks {
     /// table at all.
     #[serde(skip)]
     pub rebuild: Vec<String>,
+    /// The joints with an exact function, in the envelope of the browser only.
+    #[serde(skip)]
+    pub curves: Option<Curves>,
 }
 
 /// The nodes of the parts that one channel moves, over the domain of the channel.
@@ -1986,6 +2118,9 @@ impl ChannelTracks {
         v["clip"] = serde_json::to_value(self.clip)?;
         v["parts"] = serde_json::to_value(&self.parts)?;
         v["rebuild"] = serde_json::to_value(&self.rebuild)?;
+        if let Some(c) = &self.curves {
+            v["curves"] = serde_json::json!({ "joints": c.joints, "program": c.program.to_json() });
+        }
         Ok(v)
     }
 }
@@ -2049,6 +2184,19 @@ pub fn channel_tracks_of(
     channel_tracks_shared(&a, rel_path, samples, ir, &mut PhaseMemo::default())
 }
 
+/// [`channel_tracks`] for a client that draws the model: with the exact functions of the
+/// joints ([`Curves`]).
+pub fn channel_tracks_exact(
+    a: &PhaseArgs<'_>,
+    rel_path: &str,
+    samples: usize,
+) -> Result<ChannelTracks, String> {
+    let ir = crate::compile::compile_static_with_params(
+        a.shape, a.body, a.src, a.source, a.params, a.program, a.base_dir, a.resolver,
+    )?;
+    Motion::new(a, &ir, samples, KeyRate::Preview).tracks(a, rel_path, &ir)
+}
+
 /// [`channel_tracks_of`] over the rests that `memo` holds. It compiles for the
 /// values that `memo` does not hold, and it leaves them there.
 pub fn channel_tracks_shared(
@@ -2097,7 +2245,7 @@ pub fn channel_tracks_shared(
         .collect();
     rebuild.sort();
     rebuild.dedup();
-    Ok(ChannelTracks { rig_key, samples, channels: out, clip: loop_span(&channels), parts, rebuild })
+    Ok(ChannelTracks { rig_key, samples, channels: out, clip: loop_span(&channels), parts, rebuild, curves: None })
 }
 
 /// The tables of the channels that move parts, for a client that draws each part itself.
@@ -2121,15 +2269,21 @@ fn part_tables(
             continue;
         }
         // A quick turn needs more poses. A step has no table: the client builds it again.
+        // The client then goes straight from pose to pose, so each span gets the poses that
+        // keep that way half a pixel from the motion. No function of a part exists, as it
+        // does for a joint ([`Curves`]).
         let bind = |v: f64| vec![(c.name.clone(), v)];
         let mut n = samples.max(2);
         let table = loop {
             let (_, values) = track_values(c, n);
             let at: Vec<Binding> = values.iter().map(|v| bind(*v)).collect();
-            let bad = rough_spans(&plan.frames, &at, memo, |k, f| {
+            let errors = span_errors(&plan.frames, &at, memo, |k, f| {
                 bind(values[k] + (values[k + 1] - values[k]) * f)
             })?;
-            if bad.is_empty() {
+            if errors.iter().all(|e| e.0 <= 1.0) {
+                let values = finer(&values, &errors);
+                let at = values.iter().map(|v| bind(*v)).collect::<Vec<_>>();
+                memo.all_parts(&at)?;
                 break Some((values, at));
             }
             n = 2 * n - 1;
@@ -2158,6 +2312,28 @@ fn part_tables(
         out.remove(&name);
     }
     Ok(out)
+}
+
+/// Cut each span into the pieces that bring its error to half a pixel. The error of a
+/// straight way falls with the square of its length. The table never has more than
+/// [`MOST_SAMPLES`]: each pose is a compile.
+fn finer(values: &[f64], errors: &[(f64, f64)]) -> Vec<f64> {
+    let cuts = |scale: f64| -> Vec<usize> {
+        // the look is not at the worst place of its span, so there is a reserve
+        errors.iter().map(|e| ((1.5 * e.1).sqrt() * scale).ceil().max(1.0) as usize).collect()
+    };
+    let mut n = cuts(1.0);
+    let whole: usize = n.iter().sum();
+    if whole >= MOST_SAMPLES {
+        let room = MOST_SAMPLES.saturating_sub(1 + n.len()) as f64;
+        n = cuts(room / whole as f64);
+    }
+    let mut out = vec![values[0]];
+    for (w, n) in values.windows(2).zip(n) {
+        out.extend((1..n).map(|i| w[0] + (w[1] - w[0]) * i as f64 / n as f64));
+        out.push(w[1]);
+    }
+    out
 }
 
 /// `service.py::channel_tracks`'s cache key, byte for byte: the sha256 of a
@@ -2421,7 +2597,7 @@ fn make_quaternions_compatible(qs: &mut [rigmath::Quat], reference: rigmath::Qua
 /// RESEARCH.md's entry on the two travel-rest laws.
 fn rest_node_trs(j: &Joint, parent: Option<&Joint>) -> ([f64; 3], rigmath::Quat) {
     let (mut t, q) = match j.kind {
-        JointKind::Travel => (j.pivot, rigmath::track_z_y(j.axis)),
+        JointKind::Travel => (j.pivot, rigmath::travel_turn(j.rail_turn, j.axis)),
         _ => rigmath::joint_local_trs(j, j.rest),
     };
     if let Some(p) = parent {
@@ -2722,6 +2898,8 @@ struct ClipCtx<'i> {
     channels: Vec<Channel>,
     material: Vec<String>,
     geom: Vec<String>,
+    /// The rows of `W-RAIL-SCALE`: a clip shows what the rest pose hides.
+    rails: Vec<Advisory>,
 }
 
 /// Every `animate` channel of a compiled asset, resolved to its bucket: the
@@ -2806,6 +2984,10 @@ fn clip_ctx<'i>(
         channels,
         material,
         geom,
+        rails: crate::review::rail_scale_advisories(ir)
+            .into_iter()
+            .map(|a| Advisory { code: a.code, channel: String::new(), message: a.msg })
+            .collect(),
     }
 }
 
@@ -2877,7 +3059,7 @@ impl<'a> Poses<'a> {
         };
         // the parent moves every point of the rail by one amount, so no comparison of
         // two poses needs it
-        Some((at, rigmath::track_z_y(tangent)))
+        Some((at, rigmath::travel_turn(j.rail_turn, tangent)))
     }
 
     /// The angle in radians that the joint turns between two DOF values with no jump
@@ -3101,6 +3283,7 @@ fn bake_from_ctx(
         channels,
         material,
         geom,
+        rails,
     } = ctx;
     let is_member = |c: &Channel| members.is_none_or(|m| m.contains(&c.name));
 
@@ -3346,7 +3529,10 @@ fn bake_from_ctx(
                 .iter()
                 .filter(|c| c.bucket != Bucket::Geom)
                 .collect::<Vec<_>>(),
-        ),
+        )
+        .into_iter()
+        .chain(rails.iter().cloned())
+        .collect(),
         material: material.clone(),
         geom: geom.clone(),
         lost,

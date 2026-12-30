@@ -50,7 +50,6 @@ use crate::geo::{Curve, Geo, Piece};
 use crate::loft;
 use crate::mat4::{Mat4, Vec3};
 use crate::shade::{self, smooth_face, NormalField};
-use serde::Deserialize;
 use serde_json::Value;
 
 /// A triangle mesh in one space: flat positions plus triangle index triples,
@@ -3828,7 +3827,7 @@ pub fn realize_part_in(
     if v.is_null() {
         return Ok(None);
     }
-    let mut g: Geo = Geo::deserialize(v).map_err(|e| format!("geo decode: {e}"))?;
+    let mut g: Geo = crate::geo::decode(v).map_err(|e| format!("geo decode: {e}"))?;
     if !curves.is_empty() {
         attach_curves(&mut g, curves);
     }
@@ -4059,10 +4058,10 @@ pub fn sample_pieces(pieces: &[Piece]) -> Vec<Vec3> {
 /// The polyline law stays the runtime ANIMATION contract (`rigmath_golden`);
 /// this is the rest-bake law. RESEARCH.md carries the entry.
 fn rest_joint_local(j: &crate::rigmath::Joint) -> Mat4 {
-    use crate::rigmath::{quat_to_mat4, track_z_y, JointKind};
+    use crate::rigmath::{travel_frame, JointKind};
     match j.kind {
         JointKind::Travel => {
-            Mat4::translate(j.pivot).matmul(&quat_to_mat4(track_z_y(j.axis)))
+            Mat4::translate(j.pivot).matmul(&travel_frame(j.rail_turn, j.axis))
         }
         _ => crate::rigmath::joint_local(j, j.rest),
     }

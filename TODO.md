@@ -40,6 +40,10 @@ Next: agents on
 branches of their own (`agent-plans/2026-12-30-parallel-agents.md`): slices 1 and 2 are BUILT, and the user
 looks at them before slice 3. The live models side by side, with their sliders
 and one clock (slice 4), are BUILT. Open: the instant sliders in the models side by side. The models share equal
+Next: agents on
+branches of their own (`agent-plans/2026-12-30-parallel-agents.md`): all four slices are BUILT, the start of several ideas from
+the chat (slice 3) on `local/chat-ideas`, and the live models side by side, with their sliders and one clock
+(slice 4). Open: the instant sliders in the models side by side. The models share equal
 materials on the graphics processor, and the program of an instant slider writes into a material. So each
 model first needs its own copy of the materials that move, and a search for its program (two compiles) in a worker
 of the pool.
@@ -67,6 +71,10 @@ on a real graphics card is not measured.
 
 **Instant sliders** (branch `feat/instant-sliders`, §10 of the same plan) are BUILT: a slider of a material or
 of a joint shows its value in the next frame, with no compile. 28 of the 98 sliders of the corpus are instant.
+**The live build** (branch `feat/live-exact`, §11) is BUILT: a drag of any other slider builds again and
+again, one build at a time, and each picture is an exact build of the newest value.
+**The exact clock** (same branch, §12) is BUILT: each joint is a function of the time of the frame, and no line
+between samples. A part that moves with no joint has denser poses.
 Waiting for a ruling: the vertices of a part as functions of the params, and the mean of a pattern
 (TECH_DEBT, "The mean of a pattern under a `smoothstep` depends on the pitch").
 
@@ -380,7 +388,6 @@ the denoted surface"). Next: the tolerance-based resolution settings, a separate
 `aitna/assets/lib` holds eleven parameterized mechanisms with the ports `foot` and
 `pad`, and a chain of three. DECISIONS, "The mechanism library". Two suites guard
 it: `aitna.test_mechanisms` and `aitna/bpy/test_mechanisms.py`. Open, for a ruling:
-- **AF-39**, an instance with a `travel` joint breaks when it is moved or attached.
 - **AF-38, the open half**: an `arc` or `polyline` port does not ride the pose of its
   instance, in both kernels.
 - **AF-32**, a slider does not follow a domain that reads a size. (AF-31 is fixed: a caller must hold a

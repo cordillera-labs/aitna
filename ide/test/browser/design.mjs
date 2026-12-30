@@ -44,7 +44,7 @@ export const call = (name, args) => ({ choices: [{ finish_reason: "tool_calls", 
   content: "", tool_calls: [{ id: `${name}${Math.random()}`, type: "function", function: { name, arguments: JSON.stringify(args) } }] } }] });
 export const DONE = { choices: [{ finish_reason: "stop", message: { role: "assistant", content: "Done." } }] };
 // The model names the last revision that a tool gave it, and it reads the source first when it has none.
-// `answers` can also be an object: the answers for each request, by its text. Several agents then work at one time.
+// `answers` can also be an object: the answers for each request, by its text or a part of it (the last key that fits). Several agents then work at one time.
 // Answers the list of the tool results that the model got last.
 export const WRITES = ["set_source", "edit_source", "apply_rewrite"];
 export async function connectAgent(page, script) {
@@ -53,7 +53,8 @@ export async function connectAgent(page, script) {
     const { messages } = route.request().postDataJSON();
     const results = messages.filter((m) => m.role === "tool").map((m) => m.content);
     heard.splice(0, Infinity, ...results);
-    const answers = Array.isArray(script) ? script : script[messages.find((m) => m.role === "user").content];
+    const { content } = messages.findLast((m) => m.role === "user" && typeof m.content === "string");
+    const answers = Array.isArray(script) ? script : script[content] || script[Object.keys(script).findLast((key) => content.includes(key))];
     let answer = answers.shift();
     if (typeof answer === "function") answer = await answer();
     const tool = answer.choices?.[0].message.tool_calls?.[0].function;

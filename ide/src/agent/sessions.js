@@ -9,7 +9,8 @@
  *   deps.changed()          a card changed
  *
  * An AGENT here is a plain record that a view can read:
- *   { id, handle, base, turn, at, request, state, now, detail, answer, picture, cost, tip }
+ *   { id, handle, base, turn, at, request, name, state, now, step, detail, answer, picture, cost, tip }
+ * `name` is the short name of its idea, or "". `step` is the tool that it uses now, or "".
  * `state` is "working", "done", "stopped" or "failed". `now` is the line of the card, `detail` the full
  * reason of the end, and `cost` is `{ requests, input, output, usd }`.
  */
@@ -52,13 +53,17 @@ export function createSessions({ history, session: shared, drawn, released, chan
    * model reads it, and `spent()` is the money that counts against the limit beside the cost of this agent.
    * Answers the record. `record.done` resolves at the end.
    */
-  async function start({ handle, base, request, locked, tier, path, connection }) {
+  async function start({ handle, base, request, locked, tier, path, connection, id = newId(), name = "" }) {
     const release = history.hold(handle);
-    const turn = newId();
-    const agent = { id: turn, handle, base, turn, at: Date.now(), request, state: "working", now: "starts", detail: "", answer: "",
+    const turn = id;
+    const agent = { id, handle, base, turn, at: Date.now(), request, name, state: "working", now: "starts", step: "", detail: "", answer: "",
       picture: null, cost: { requests: 0, input: 0, output: 0, usd: 0 }, get tip() { return session?.tip ?? null; } };
     let session = null;
-    const say = (now) => { if (agent.state === "working" && agent.now !== now) { agent.now = now; changed(); } };
+    const say = (now, step = "") => {
+      if (agent.state !== "working" || agent.now === "stops" || (agent.now === now && agent.step === step)) return;
+      Object.assign(agent, { now, step });
+      changed();
+    };
     try {
       const state = await history.state(handle, base);
       session = createSession({ start: { state: { ...state, path }, base, locked, tier }, deps: { ...shared,
@@ -83,7 +88,7 @@ export function createSessions({ history, session: shared, drawn, released, chan
         fetchImpl: (...args) => { agent.cost.requests++; say(agent.cost.requests > 1 ? `thinks · step ${agent.cost.requests}` : "thinks"); return fetchImpl(...args); },
         events: {
           assistant: ({ text: said }) => { if (said.trim()) agent.answer = said.trim(); },
-          tool: ({ phase, name }) => { if (phase === "start") say(doingText(name)); },
+          tool: ({ phase, name }) => { if (phase === "start") say(doingText(name), name); },
           usage: changed,
         } });
     } catch (error) { result = { stop: STOP_REASONS.ERROR, detail: String(error?.message || error) }; }
@@ -96,7 +101,7 @@ export function createSessions({ history, session: shared, drawn, released, chan
         if (end.state === "done") Object.assign(end, { now: "ended with an error in its text", state: "failed",
           detail: "This is its last good version. The text with the error is beside it." });
       }
-      await history.handBack(agent.handle, [...session.versions], { request: agent.request });
+      await history.handBack(agent.handle, [...session.versions], { request: agent.request, name: agent.name });
     } else if (end.state === "done") {
       Object.assign(end, session.isBroken() && session.state().source !== (await history.state(agent.handle, agent.base)).source
         ? { state: "failed", now: "made no program that builds" } : { now: "changed nothing" });
@@ -105,11 +110,15 @@ export function createSessions({ history, session: shared, drawn, released, chan
   }
 
   const working = (agent) => agent.state === "working";
+  let gone = 0;                    // the money of the agents that left the list
+  const forget = (id) => { gone += agents.get(id).cost.usd; agents.delete(id); sessions.delete(id); };
   return {
     start,
     /** The agents of a design, oldest first. */
     of: (handle) => [...agents.values()].filter((agent) => agent.handle === handle),
     count: () => [...agents.values()].filter(working).length,
+    /** The money of all the agents of this tab, in USD. */
+    spent: () => gone + [...agents.values()].reduce((sum, { cost }) => sum + cost.usd, 0),
     stop(id) {
       const agent = agents.get(id);
       if (!agent || !working(agent)) return;
@@ -120,8 +129,7 @@ export function createSessions({ history, session: shared, drawn, released, chan
     /** Take the card of an agent that ended off the tree. */
     dismiss(id) {
       if (!agents.has(id) || working(agents.get(id))) return;
-      agents.delete(id);
-      sessions.delete(id);
+      forget(id);
       changed();
     },
     /** The design goes away. */
@@ -129,7 +137,7 @@ export function createSessions({ history, session: shared, drawn, released, chan
       const mine = [...agents.values()].filter((agent) => agent.handle === handle);
       for (const { id } of mine) sessions.get(id).cancel();
       await Promise.all(mine.map((agent) => agent.done));
-      for (const { id } of mine) { agents.delete(id); sessions.delete(id); }
+      for (const { id } of mine) forget(id);
     },
   };
 }

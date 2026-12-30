@@ -1,0 +1,30 @@
+# A steel machinist's block with a brass pin through it.
+# Sizes are in metres. The block is centred on the origin.
+# The brush marks run along X. The four long edges (along X) carry a narrow chamfer.
+
+machinist_block = shape {
+  let block_width: distance = 0.06
+  let block_depth: distance = 0.04
+  let block_height: distance = 0.03
+  let hole_radius: distance = 0.004
+  let pin_radius: distance = 0.0039
+  let chamfer_size: distance = 0.0008
+
+  let brush: Frame = frame(normal: (1, 0, 0))
+  let marks: Texture = pattern(noise, pitch: 0.0009, stretch: 60, frame: brush)
+  let brushed_steel: Material = material(base_colour: (0.56, 0.57, 0.58), metallic: 1,
+    roughness: 0.22 + 0.2 * marks, normal: 0.05 * marks)
+  let polished_steel: Material = material(base_colour: (0.56, 0.57, 0.58), metallic: 1, roughness: 0.08)
+  let brass: Material = material(base_colour: (0.7, 0.45, 0.14), metallic: 1, roughness: 0.2)
+
+  let block_raw: Solid = (box((-block_width / 2, -block_depth / 2, -block_height / 2),
+    (block_width / 2, block_depth / 2, block_height / 2))
+    ∖ cyl(radius: hole_radius, height: block_height + 0.01))
+
+  part block = block_raw |> bevel(edges(block_raw, direction: (1, 0, 0)), radius: chamfer_size)
+  part pin = cyl(radius: pin_radius, height: block_height)
+
+  finish block with: brushed_steel
+  finish (faces(block, made: bevel)) with: polished_steel
+  finish pin with: brass
+}

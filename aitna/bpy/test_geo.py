@@ -1371,7 +1371,7 @@ unit = shape {
 }
 top = shape {
   part u = unit()
-  part rams = linear(count: 2, gap: 0.5) of { unit() |> move((0, 3, 0)) }
+  part rams = linear(count: 2, offset: (0.5, 0, 0)) of { unit() |> move((0, 3, 0)) }
   finish u.body with: brass
   finish rams.body with: brass
 }
@@ -2879,8 +2879,14 @@ own = shape {
   part ring3 = radial(count: 3, radius: 5) of { unit() }
   finish (planar(normal: (1, 0, 0)) on ring3.body) with: material(base_colour: (1, 0, 0))
 }
+slider = shape {
+  let route: Path = polyline([(0, 0, 0), (3, 0, 0), (3, 3, 0)])
+  part cart = cube((1, 2, 3))
+  joint go = travel cart to: route -> k = 0.3
+}
 copies = shape {
   let r = material(base_colour: (1, 0, 0))
+  part rails = radial(count: 4, radius: 9) of { slider() }
   part turned = radial(count: 5, radius: 9) of { cube((1, 2, 3)) } |> rotz(20°)
   part stair = linear(count: 4, offset: (4, 0, 1)) of { cube((1, 2, 3)) }
   part bank = radial(count: 5, radius: 9) of { unit() }
@@ -2894,6 +2900,7 @@ copies = shape {
   finish (planar(normal: (0, 1, 0)) on one.body) with: r
   finish (faces(family.body, normal: (0, 1, 0))) with: r
   finish (planar(normal: (0, 0, 1)) on glued) with: r
+  finish (planar(normal: (1, 0, 0)) on rails.cart) with: r
 }
 """
     try:
@@ -2910,6 +2917,7 @@ copies = shape {
                 **{f"bank__{i}__body": 6.0 for i in range(5)},
                 **{f"bank__{i}__cap": 0.25 for i in range(5)},
                 **{f"family__{i}__body": 3.0 for i in range(5)},
+                **{f"rails__{i}__cart": 6.0 for i in range(4)},
                 **{f"inner__ring3__{i}__body": 6.0 for i in range(3)}}
         bad = {k: painted(k) for k, v in want.items() if painted(k) != v}
         if not bad:

@@ -16,6 +16,7 @@
 //! | `W-FLOAT` | all | `render.py::relation_advisories` |
 //! | `W-ZFIGHT` | all | `realize.py::zfight_advisories` + `_doubled_face_advisories` |
 //! | `I-SEAT-APPROX` | all | `render.py::seat_approx_advisories` |
+//! | `W-RAIL-SCALE` | all | `render.py::rail_scale_advisories` |
 //! | `W-LOFT-CROSS` | all | `realize.py::loft_cross_advisories` |
 //! | `W-CUT-WIDE` | all | `realize.py::cut_wide_advisories` |
 //! | `W-CUT-MISS` | all | `realize.py::cut_miss_advisories` |
@@ -331,6 +332,7 @@ fn realize_parts(
             pivot: vec3_or_zero(&j.pivot),
             axis: vec3_or_zero(&j.axis),
             path_pieces: j.path_pieces.clone(),
+            rail_turn: j.rail_turn,
             parent: j.parent.clone(),
             rest: j.rest,
         })
@@ -1258,6 +1260,29 @@ fn cut_miss_advisory(part: &str, (missed, asked): (usize, usize)) -> Advisory {
              selector, `group([e1, e2])`, or select on the solid as it is now."
         ),
     }
+}
+
+// ----------------------------------------------------------- W-RAIL-SCALE --
+
+/// `W-RAIL-SCALE` — a pose scales a `travel` rail that bends by different factors, so the
+/// carriage is right at the rest pose alone. The reference is
+/// `render.py::rail_scale_advisories`. An export of a clip gives the same row.
+pub fn rail_scale_advisories(ir: &AssetIR) -> Vec<Advisory> {
+    ir.joints
+        .iter()
+        .filter(|j| j.rail_uneven)
+        .map(|j| Advisory {
+            code: "W-RAIL-SCALE".into(),
+            parts: j.part.iter().map(|p| obj_name(p)).collect(),
+            msg: format!(
+                "joint '{}': an uneven scale stretches its rail, so what rides it has the right \
+                 shape and place at the rest pose only. Keep the rail even: scale the shape by \
+                 one factor, as in `|> scale(2)`. For an uneven size, scale the profile inside \
+                 the shape, as in `sweep(disc(0.02) |> scale((1, 2, 1))) along rail`",
+                j.id
+            ),
+        })
+        .collect()
 }
 
 // ----------------------------------------------------------- W-LOFT-CROSS --
@@ -2659,7 +2684,7 @@ fn finish_advisories(
     parts: &[(String, Mesh)],
     locals: &[(usize, Mesh)],
 ) -> FinishReview {
-    use crate::finish::{export_name, resolve};
+    use crate::finish::{export_name, resolve, PartGeo, Selector};
 
     let mut out = Vec::new();
     let mut errs: BTreeMap<String, String> = BTreeMap::new();
@@ -2667,7 +2692,7 @@ fn finish_advisories(
     if ir.finishes.is_empty() || locals.len() != parts.len() {
         return FinishReview { advisories: out, errors: errs, components: comps };
     }
-    let geo_of = |i: usize| &ir.parts[locals[i].0].geo;
+    let geos: Vec<PartGeo> = locals.iter().map(|(ix, _)| PartGeo::new(&ir.parts[*ix].geo)).collect();
     // `owned`: the named object, every namespaced copy under it, or — with no
     // owner named — every part. The reference's `apply_finishes::owned`.
     let index: HashMap<&str, usize> = parts
@@ -2712,6 +2737,7 @@ fn finish_advisories(
             continue; // the reference prints "no part to finish" and emits nothing
         }
         let sel = target.get(2).cloned().unwrap_or(serde_json::Value::Null);
+        let selector = Selector::new(&sel);
         // `sel.get("kind", kind)` — a side names its face group with a bare
         // string, so its selector kind is the target kind itself.
         let subkind = sel
@@ -2724,7 +2750,7 @@ fn finish_advisories(
 
         for i in targets {
             let mesh = &locals[i].1;
-            let idxs = match resolve(mesh, geo_of(i), kind, &sel) {
+            let idxs = match resolve(mesh, &geos[i], kind, &selector) {
                 Ok(v) => v,
                 Err(why) => {
                     errs.entry(parts[i].0.clone()).or_insert(why);
@@ -2963,6 +2989,7 @@ pub fn review(
     advisories.extend(zfight_advisories(&parts));
     advisories.extend(seat_approx_advisories(declines));
     advisories.extend(loft_cross_advisories(ir));
+    advisories.extend(rail_scale_advisories(ir));
     advisories.extend(wide_cuts);
     if tier >= Tier::Animation {
         // TECH_DEBT, "The contact tolerance grows with the scene": the limit goes away
