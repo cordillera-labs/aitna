@@ -280,6 +280,8 @@ body.resizing #gl { pointer-events: none; }
 .variant-lock { flex: 0 0 auto; padding: 2px 5px; line-height: 17px; font-size: 14px; }
 .variant-lock[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 13%, var(--panel)); }
 .variant-item.is-locked { border-color: color-mix(in srgb, var(--accent) 55%, var(--edge)); }
+/* An instant slider: the model follows it in the next frame. */
+.variant-item.is-instant .variant-kind::before { content: "⚡ "; color: var(--accent); }
 .variant-item.is-locked .variant-title::after { content: " · LOCKED"; color: var(--accent); font: 9px var(--mono); }
 .variant-item.has-preview { box-shadow: inset 3px 0 var(--warn); }
 .variant-item input:disabled, .variant-item select:disabled { opacity: .55; cursor: not-allowed; }
