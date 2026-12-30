@@ -546,17 +546,40 @@ body.resizing #gl { pointer-events: none; }
 
 #view-pane { position: relative; overflow: hidden; }
 #gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+/* The texts and the controls over the model. A grid places them, so no two of them overlap at any width: the
+   card of the channels goes below the selection when the viewport is narrow. On a phone each one has its own
+   place (the rules for 700 px). */
+#view-over {
+  position: absolute; inset: 10px; z-index: 7; pointer-events: none; container: view / inline-size;
+  display: flex; flex-direction: column; justify-content: space-between; gap: 8px;
+}
+#view-head {
+  flex: 0 1 auto; min-height: 0; margin-right: 44px;      /* the tools are at the right */
+  display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr) auto; gap: 6px 8px; align-items: start;
+}
+#view-says { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+#view-foot { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 6px 8px; align-items: end; }
+#view-states { grid-column: 3; justify-self: end; display: flex; flex-direction: column-reverse; align-items: flex-end; gap: 4px; min-width: 0; }
+#ideas-float { grid-area: 1 / 2; }
+#viewport-feedback { grid-area: 1 / 1; justify-self: start; }
+@container view (max-width: 640px) {
+  #view-head { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
+  #view-head #controls { justify-self: end; }
+  #view-foot { grid-template-columns: minmax(0, auto) minmax(0, auto); justify-content: space-between; }
+  #ideas-float { grid-area: 1 / 1 / 2 / 3; justify-self: center; }
+  #viewport-feedback { grid-area: 2 / 1; }
+  #view-states { grid-area: 2 / 2; }
+}
 #viewport-context, #viewport-feedback {
-  position: absolute; z-index: 7; left: 10px; pointer-events: none;
-  max-width: min(60%, 520px); overflow: hidden; text-overflow: ellipsis;
+  max-width: min(100%, 520px); overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap; border: 1px solid var(--edge); border-radius: 16px;
   background: color-mix(in srgb, var(--panel) 92%, transparent);
   box-shadow: 0 3px 12px #0007;
 }
-#viewport-context { top: 10px; padding: 5px 10px; color: var(--text); font-size: 12px; }
+#viewport-context { padding: 5px 10px; color: var(--text); font-size: 12px; }
 #viewport-context.unavailable { color: var(--warn); border-color: var(--warn); }
 #viewport-feedback {
-  bottom: 10px; padding: 5px 10px; color: var(--dim); font-size: 12px;
+  padding: 5px 10px; color: var(--dim); font-size: 12px;
   opacity: 0; transform: translateY(4px); transition: opacity .15s, transform .15s;
 }
 #viewport-feedback.show { opacity: 1; transform: none; }
@@ -566,8 +589,8 @@ body.resizing #gl { pointer-events: none; }
 
 /* the pieces of a `break` (`view/explosion.js`) */
 #explosion-bar {
-  position: absolute; z-index: 7; left: 50%; bottom: 10px; transform: translateX(-50%);
-  display: flex; align-items: center; gap: 8px; padding: 5px 12px; max-width: calc(100% - 20px);
+  grid-area: 3 / 1 / 4 / -1; justify-self: center; pointer-events: auto;
+  display: flex; align-items: center; gap: 8px; padding: 5px 12px; max-width: 100%;
   color: var(--text); font-size: 12px; border: 1px solid var(--edge); border-radius: 16px;
   background: color-mix(in srgb, var(--panel) 92%, transparent); box-shadow: 0 3px 12px #0007;
 }
@@ -578,7 +601,6 @@ body.resizing #gl { pointer-events: none; }
 /* Ruling P3: the render-state badge. It shows only after a short delay, so a
    build that finishes fast does not make it flash on each edit. */
 #render-state {
-  position: absolute; z-index: 7; right: 10px; bottom: 10px; pointer-events: none;
   padding: 5px 10px; font-size: 12px; color: var(--dim);
   border: 1px solid var(--edge); border-radius: 16px;
   background: color-mix(in srgb, var(--panel) 92%, transparent);
@@ -588,8 +610,9 @@ body.resizing #gl { pointer-events: none; }
 #render-state.stale { color: var(--warn); border-color: var(--warn); }
 #render-state.failed { transition-delay: 0s; }
 /* The motion of the model is on its way. The same badge, above the render state. */
+/* A badge at rest takes no room. */
+#viewport-feedback:not(.show), #render-state:not(.show), #motion-state:not(.show) { position: absolute; right: 0; bottom: 0; }
 #motion-state {
-  position: absolute; z-index: 7; right: 10px; bottom: 44px; pointer-events: none;
   padding: 3px 9px; font-size: 11px; color: var(--dim);
   border: 1px solid var(--edge); border-radius: 16px;
   background: color-mix(in srgb, var(--panel) 92%, transparent);
@@ -601,8 +624,7 @@ body.staged #render-state, body.staged #motion-state { display: none; }
 /* The staged preview's status strip. It takes the top-left slot the selection
    context normally holds, because nothing in the staged scene is selectable. */
 #staged-bar {
-  position: absolute; z-index: 8; top: 10px; left: 10px;
-  max-width: calc(100% - 120px);
+  pointer-events: auto; max-width: 100%;
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
   padding: 5px 10px; font-size: 12px; color: var(--text);
   border: 1px solid var(--accent); border-radius: 16px;
@@ -640,8 +662,7 @@ body.staged #viewport-context { display: none; }
 #vtoolbar .sep { height: 1px; margin: 2px 5px; background: var(--edge); }
 
 #controls {
-  position: absolute; top: 10px; right: 54px;
-  width: 268px; max-height: calc(100% - 20px);
+  width: 268px; max-height: 100%; pointer-events: auto;
   overflow-y: auto;
   background: color-mix(in srgb, var(--panel) 88%, transparent);
   border: 1px solid var(--edge);
@@ -651,7 +672,13 @@ body.staged #viewport-context { display: none; }
   margin: 10px 0 6px; font-size: 11px; letter-spacing: 0.15em;
   color: var(--accent); text-transform: uppercase;
 }
-#controls h3:first-child { margin-top: 0; }
+#controls h3:first-child, #controls .controls-mobile-head + h3 { margin-top: 0; }
+#controls:not(:has(h3, details)) { width: auto; }
+#controls[hidden], body:not(.controls-open) #controls { display: none; }
+.help-mark {
+  width: 17px; height: 17px; margin-left: 6px; padding: 0; border-radius: 50%;
+  color: var(--dim); font: 11px/15px var(--ui); letter-spacing: 0;
+}
 .controls-mobile-head { display: none; }
 .ctl-row { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
 .ctl-row label {
@@ -683,11 +710,13 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
 
 /* ------------------------------------------------------ face paint ------- */
 #paint-panel {
-  position: absolute; left: 10px; bottom: 10px;
-  width: 288px; max-height: calc(100% - 20px); overflow-y: auto;
+  position: absolute; left: 10px; bottom: 48px;           /* the status is below it */
+  width: 288px; max-height: calc(100% - 100px); overflow-y: auto;
   background: color-mix(in srgb, var(--panel) 92%, transparent);
-  border: 1px solid var(--edge); z-index: 6; padding: 8px 10px;
+  border: 1px solid var(--edge); z-index: 8; padding: 8px 10px;
 }
+/* No room for the two cards beside each other. */
+@container view (max-width: 640px) { #view-pane:has(#paint-panel:not([hidden])) #controls { display: none; } }
 .pp-head {
   display: flex; align-items: center; justify-content: space-between;
   color: var(--accent); font-size: 11px; letter-spacing: 0.15em;
@@ -996,8 +1025,7 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
 
 /* The count and the notices of the ideas over the viewport: they stay when the chat is closed. */
 #ideas-float {
-  position: absolute; z-index: 9; left: 50%; bottom: 10px; transform: translateX(-50%); pointer-events: none;
-  display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: min(90%, 420px);
+  display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: min(100%, 420px);
 }
 .ideas-notices { display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: 100%; }
 #ideas-float button {
@@ -1148,8 +1176,8 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
 
 /* The state "looking at another version". */
 #look-bar {
-  position: absolute; z-index: 8; top: 10px; left: 10px; display: flex; flex-wrap: wrap;
-  align-items: center; gap: 8px; max-width: calc(100% - 70px); padding: 7px 9px 7px 12px;
+  pointer-events: auto; display: flex; flex-wrap: wrap;
+  align-items: center; gap: 8px; max-width: 100%; padding: 7px 9px 7px 12px;
   border: 1px solid var(--warn); border-radius: 6px; background: var(--panel);
   color: var(--text); font: 12.5px/1.4 var(--ui); box-shadow: 0 3px 12px #0007;
 }
@@ -1192,6 +1220,9 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
 .compare-state.is-working::before { content: "●"; margin-right: 5px; font-size: 8px; }
 .compare-go { font: 12px var(--ui); }
 .compare-go:disabled { opacity: 0.45; }
+.compare-fit { font: 12px var(--ui); }
+.compare-line { margin: 0; padding: 7px 14px; border-top: 1px solid var(--edge); color: var(--dim); }
+.compare-line[hidden], .compare-fit[hidden] { display: none; }
 .compare-every[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 13%, var(--panel)); }
 .compare-body { display: flex; flex: 1; min-height: 0; }
 .compare-values { display: none; flex: 0 0 200px; overflow-y: auto; border-left: 1px solid var(--edge); background: var(--panel); }
@@ -1370,9 +1401,13 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
   #side-tabs button { min-height: 38px; font-size: 10px; }
   .side-doc { padding: 12px; }
 
+  #view-over, #view-head, #view-says, #view-foot, #view-states { display: contents; }
+  #viewport-context, #staged-bar, #look-bar, #viewport-feedback, #render-state, #motion-state, #ideas-float { position: absolute; z-index: 7; }
+  #viewport-context, #viewport-feedback, #render-state, #motion-state, #ideas-float { pointer-events: none; }
+  #ideas-float { bottom: 179px; left: 8px; right: 8px; max-width: none; }
   #viewport-context { top: 8px; left: 8px; max-width: calc(100% - 16px); }
   #staged-bar { top: 8px; left: 8px; max-width: calc(100% - 60px); font-size: 11px; }
-  #explosion-bar { top: 46px; bottom: auto; }
+  #explosion-bar { position: absolute; z-index: 7; top: 46px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 16px); }
   #viewport-feedback { bottom: 111px; left: 8px; max-width: calc(100% - 16px); }
   #render-state { bottom: 111px; right: 8px; }
   #motion-state { bottom: 145px; right: 8px; }
@@ -1401,7 +1436,7 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
     box-shadow: 0 -8px 30px #000b;
     display: none;
   }
-  body.controls-open #controls { display: block; }
+  body.controls-open #controls:not([hidden]) { display: block; }
   .controls-mobile-head {
     position: sticky; top: 0; z-index: 1; display: flex; align-items: center;
     justify-content: space-between; margin: 0 -12px 10px; padding: 10px 12px;

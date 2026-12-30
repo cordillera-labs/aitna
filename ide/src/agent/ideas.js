@@ -60,7 +60,8 @@ const DOES = {
   apply_rewrite: "moves a part", check: "reads the diagnostics", realize: "measures the parts", screenshot: "looks at the model",
   set_params: "tries other values", set_pose: "moves a joint", sample_sheet: "looks at many variants",
 };
-function wordsOf(state, { now = "", detail = "", step = "" }) {
+/** The state of an agent in words: the same on the card, in the lists and beside a model. */
+export function wordsOf(state, { now = "", detail = "", step = "" }) {
   if (state === "waiting") return "waiting";
   if (state === "ready") return "ready";
   if (state === "working") {

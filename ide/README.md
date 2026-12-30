@@ -380,7 +380,8 @@ here**. A click on a model looks at that version. A model whose agent works foll
 
 Each model has the controls of the Variants tab. First come the values that differ between the versions, and
 **All values** shows the rest. A change moves its own model only, and the camera stays (**Reset the view** fits it
-again). When the hand rests, the change is a small edit of the person on the line of THAT version. The design on
+again). A model that became larger than its cell gets a **Fit** button, which moves the camera back for all of them. When
+no value differs, one line says so and the models have the room. When the hand rests, the change is a small edit of the person on the line of THAT version. The design on
 screen changes only when the model is the current version. A change in the model of a working agent starts a
 line of the person there, and the agent goes on from its own version. A parameter that is locked in the
 Variants tab is locked here too.
@@ -543,6 +544,16 @@ check-examples` fails when a copy has drifted from the corpus.
 
 The set is PROVISIONAL — plan Q4 in
 `agent-plans/2026-08-08-static-serverless-ide.md` is unruled.
+
+## The controls over the viewport
+
+One grid (`#view-over` in `src/style.css`) places the texts and the card of the channels, so no two of them
+overlap at any width. In a narrow viewport the card goes below the selection. The card shows only what the model has:
+its channels, its variants, its joints. A model with none of them has no card. The **?** beside "channels" tells how they move.
+
+The first view of a design holds the whole model in the part of the viewport that no control covers
+(`src/view/free-area.js`). When a panel opens or closes, the view does the same again, until the person moves the
+camera. After that it stays where the person put it, also when another design opens.
 
 ## The direct viewport
 

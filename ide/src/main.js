@@ -62,8 +62,10 @@ import { timeText } from "./history/dom.js";
 import { isCheckpoint, lineTo, whoText } from "./history/tree.js";
 import { createPool } from "./agent/pool.js";
 import { createRevisions } from "./agent/revisions.js";
-import { briefOf, createIdeas, MOST_IDEAS } from "./agent/ideas.js";
+import { briefOf, createIdeas, MOST_IDEAS, wordsOf } from "./agent/ideas.js";
 import { createIdeasView } from "./agent/ideas-card.js";
+import { axesOf, fit } from "./cell-stage.js";
+import { freeArea } from "./view/free-area.js";
 import { createSessions } from "./agent/sessions.js";
 import { createHistory, newId } from "./history/history.js";
 import { createHistoryPanel, titleOf } from "./history/panel.js";
@@ -1279,6 +1281,7 @@ async function openSharedDesign(payload) {
   const path = SHARE_PREFIX + name;
   sharedBuffer = { path, name, source: payload.src };
   scenePath = path;
+  if (framed && !cameraMoved()) fitted = false;     // the new design gets its own first view
   sheetPanel?.reset();
   curPath = path;
   bufferSources.set(path, payload.src);
@@ -1376,6 +1379,7 @@ async function openFile(path, { skipStash = false, act = "open" } = {}) {
   recorder.flush();
   if (!skipStash) stashCurrentBuffer();
   scenePath = path;
+  if (framed && !cameraMoved()) fitted = false;     // the new design gets its own first view
   sheetPanel?.reset();
   hideSharedBanner();   // leaving the shared buffer for any other design
   // Opening an example or a shared link must NOT change the design a
@@ -1833,6 +1837,9 @@ function withCaptureSize(cam, fn) {
   const prev = renderer.getSize(new THREE.Vector2());
   const prevAspect = cam.aspect;
   const { w, h } = captureSize();
+  // The picture has no controls in it, so a model that nobody moved stands in its middle.
+  const shift = cam === camera && framed && !cameraMoved() && cam.view?.enabled;
+  if (shift) cam.view.enabled = false;
   renderer.setPixelRatio(1);
   renderer.setSize(w, h, false);
   cam.aspect = w / h;
@@ -1842,6 +1849,7 @@ function withCaptureSize(cam, fn) {
   } finally {
     renderer.setPixelRatio(prevRatio);
     renderer.setSize(prev.x, prev.y, false);
+    if (shift) cam.view.enabled = true;
     cam.aspect = prevAspect;
     cam.updateProjectionMatrix();
   }
@@ -3153,6 +3161,7 @@ function updateHoverAnnotation() {
   }
 }
 
+let framed = null;            // where `frameCamera` put the camera: { position, target }
 function sizeViewport() {
   const pane = $("view-pane");
   const w = pane.clientWidth, h = pane.clientHeight;
@@ -3160,6 +3169,7 @@ function sizeViewport() {
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
+  if (framed && !cameraMoved()) frameCamera();     // a panel opened or closed
   if (staged) {
     staged.camera.aspect = w / h;
     staged.camera.updateProjectionMatrix();
@@ -4992,7 +5002,7 @@ async function showThreeModel(three, review, { pipe, background, hash, final, sf
   setRenderState({ preview: !final });
   pill("pill-mesh", `${partMeshes.size}/${asset.parts.length} parts`);
   takeBuildReview(review, { background });
-  if (!fitted) { fitCamera(); fitted = true; }
+  if (!fitted) { frameCamera(); fitted = true; }
   modelSphere = sphereOf(modelRoot);
   return true;
 }
@@ -5097,7 +5107,7 @@ async function showModel(buf, review, { pipe, background, hash, final, stage, as
   setRenderState({ preview: !final });
   pill("pill-mesh", `${partMeshes.size}/${asset.parts.length} parts, ${(buf.byteLength / 1024) | 0} KB`);
   takeBuildReview(review, { background });
-  if (!fitted) { fitCamera(); fitted = true; }
+  if (!fitted) { frameCamera(); fitted = true; }
   modelSphere = sphereOf(modelRoot);
 }
 
@@ -5142,7 +5152,58 @@ function followClipPlanes(cam, target, sphere) {
   cam.updateProjectionMatrix();
 }
 
+// The corners of the box of each part: they follow the silhouette closer than the box of the model.
+function modelCorners() {
+  const points = [];
+  modelRoot.updateMatrixWorld(true);
+  modelRoot.traverse((o) => {
+    if (!o.isMesh) return;
+    const thing = o.isInstancedMesh ? o : o.geometry;
+    if (!thing.boundingBox) thing.computeBoundingBox();
+    const { min, max } = thing.boundingBox;
+    if (min.x > max.x) return;
+    for (let i = 0; i < 8; i++)
+      points.push(new THREE.Vector3(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z).applyMatrix4(o.matrixWorld));
+  });
+  if (points.length <= 20_000) return points;
+  const { min, max } = new THREE.Box3().setFromPoints(points);
+  return Array.from({ length: 8 }, (_, i) => new THREE.Vector3(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z));
+}
+const cameraMoved = () => framed.position.distanceTo(camera.position) + framed.target.distanceTo(controls3d.target)
+  > 1e-6 * framed.position.distanceTo(framed.target);
+
+// The first view of a design: the whole model in the part of the viewport that no control covers. The same
+// after a panel opens or closes, until the person moves the camera.
+function frameCamera() {
+  const points = modelCorners();
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (!points.length || !w || !h) return;
+  const box = new THREE.Box3().setFromPoints(points);
+  const centre = box.getCenter(new THREE.Vector3()), radius = Math.max(1e-4, box.getSize(new THREE.Vector3()).length() / 2);
+  const axes = axesOf(new THREE.Vector3(0.9, -1.1, 0.65).normalize());
+  const extent = (axis) => { const all = points.map((p) => p.dot(axis)); return Math.max(1e-6, Math.max(...all) - Math.min(...all)); };
+  const area = freeViewport(extent(axes.right) / extent(axes.up));
+  const aw = area.right - area.left, ah = area.bottom - area.top;
+  const fov = 2 * THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * ah / h));
+  const { target, distance } = fit(points, centre, radius, axes, aw / ah, fov);
+  controls3d.target.copy(target);
+  camera.position.copy(target).addScaledVector(axes.direction, distance);
+  // The middle of the free part becomes the middle of the picture, and the camera still turns around the model.
+  camera.setViewOffset(w, h, w / 2 - (area.left + area.right) / 2, h / 2 - (area.top + area.bottom) / 2, w, h);
+  framed = { position: camera.position.clone(), target: target.clone() };
+}
+function freeViewport(aspect) {
+  const pane = canvas.getBoundingClientRect();
+  const covers = ["viewport-context", "staged-bar", "look-bar", "controls", "vtoolbar", "viewport-feedback", "explosion-bar"].map($)
+    .filter((el) => el.checkVisibility() && (el.id !== "viewport-feedback" || el.classList.contains("show")))
+    .map((el) => el.getBoundingClientRect())
+    .map((r) => ({ left: r.left - pane.left, right: r.right - pane.left, top: r.top - pane.top, bottom: r.bottom - pane.top }));
+  return freeArea(pane.width, pane.height, covers, aspect);
+}
+
+// A camera that does not depend on the page around the viewport, for the tools that compare pictures.
 function fitCamera() {
+  camera.clearViewOffset();
   const box = new THREE.Box3().setFromObject(modelRoot);
   if (box.isEmpty()) return;
   const c = box.getCenter(new THREE.Vector3());
@@ -6024,12 +6085,17 @@ function channelRest(name, joint) {
 
 // `rewind` starts each playing channel of a coupled joint at the rest pose again: the
 // table of the old rig is gone, so that pose is on screen.
+// A card with nothing in it does not cover the model.
+function showControls(some) {
+  $("controls").hidden = !some;
+  if (controlsBtn) controlsBtn.disabled = !some;
+}
 function buildControls({ rewind = false } = {}) {
   controlsGen++;
   renderVariantPane();
   const box = $("controls");
   box.innerHTML = "";
-  if (!asset) { syncCaptureButtons(); return; }
+  if (!asset) { showControls(false); syncCaptureButtons(); return; }
   const mobileHead = document.createElement("div");
   mobileHead.className = "controls-mobile-head";
   mobileHead.innerHTML = "<span>controls</span>";
@@ -6053,7 +6119,21 @@ function buildControls({ rewind = false } = {}) {
   if (asset.channels.length) {
     const h = document.createElement("h3");
     h.textContent = "channels";
-    box.appendChild(h);
+    const help = document.createElement("button");
+    help.type = "button";
+    help.className = "help-mark";
+    help.textContent = "?";
+    help.title = "how the channels move the model";
+    help.setAttribute("aria-label", help.title);
+    help.setAttribute("aria-expanded", "false");
+    const note = document.createElement("div");
+    note.className = "note";
+    note.hidden = true;
+    note.textContent = "joint channels animate at display speed. Geometry channels "
+      + "rebuild shapes/materials in the browser at about 8 fps to keep the IDE responsive.";
+    help.onclick = () => { note.hidden = !note.hidden; help.setAttribute("aria-expanded", String(!note.hidden)); };
+    h.appendChild(help);
+    box.append(h, note);
   }
   const prev = new Map(channels);
   channels.clear();
@@ -6267,11 +6347,7 @@ function buildControls({ rewind = false } = {}) {
     box.appendChild(det);
   }
 
-  const note = document.createElement("div");
-  note.className = "note";
-  note.textContent = "joint channels animate at display speed. Geometry channels "
-    + "rebuild shapes/materials in the browser at about 8 fps to keep the IDE responsive.";
-  box.appendChild(note);
+  showControls(box.childElementCount > 1);
   syncCaptureButtons();
 }
 
@@ -7492,7 +7568,7 @@ async function compareVersions(...ids) {
     versions: () => [...versionsOf.versions.values()].reverse().map((v) => {
       const agent = agentAt(v.id), current = v.id === versionsOf.current;
       return { id: v.id, title: nameOf(v), current, agent: agent?.state === "working" ? agent.id : null,
-        state: current ? "you are here" : agent && agent.state !== "done" ? agent.now
+        state: current ? "you are here" : agent && agent.state !== "done" ? wordsOf(agent.state, agent)
           : [whoText(v.by), timeText(v.at)].join(" · ") };
     }),
     tipOf: (id) => branches.of(versionsOf).find((a) => a.id === id)?.tip ?? ideas.find(id)?.place.tip ?? null,
@@ -7620,6 +7696,15 @@ window.__ideTest = {
   recompile,
   // Fit the camera to the model, `closer` times nearer, with the model shown or not:
   // `tools/viewport-compare.mjs` takes one picture of each.
+  // The rectangle of the model on the screen, and the part of the viewport that is free for it.
+  cameraTest() {
+    camera.updateMatrixWorld();
+    const { left, top, width, height } = canvas.getBoundingClientRect();
+    const seen = modelCorners().map((p) => p.project(camera));
+    const x = seen.map((p) => left + (p.x + 1) / 2 * width), y = seen.map((p) => top + (1 - p.y) / 2 * height);
+    return { moved: !framed || cameraMoved(), position: camera.position.toArray(), pane: { left, top, right: left + width, bottom: top + height },
+      model: { left: Math.min(...x), right: Math.max(...x), top: Math.min(...y), bottom: Math.max(...y) } };
+  },
   frameModelTest({ closer = 1, model = true } = {}) {
     fitCamera();
     camera.position.sub(controls3d.target).divideScalar(closer).add(controls3d.target);
@@ -7641,6 +7726,7 @@ window.__ideTest = {
     controls3d.enableDamping = false;
     controls3d.update();
     if (view) {
+      camera.clearViewOffset();
       controls3d.target.set(...view.target);
       camera.position.set(...view.pos);
     } else {
