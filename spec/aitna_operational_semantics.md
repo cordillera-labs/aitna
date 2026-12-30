@@ -1890,6 +1890,9 @@ import std "M" as a        -- the same, for the module `M` of the standard libra
   scope (it closes over its own siblings), not the importer's — arguments are
   still evaluated at the call site. (This is the general closure rule; for a
   same-file fn the two scopes coincide.)
+- **Checks.** A use of `alias.member` gets each check that the same use of a local
+  name gets: the kind of the thing (`E-CALL`), the arguments (`E-ARG`), their sorts
+  and the sort of the result (`E-SORT`), the domain of a param (`E-CONSTR`).
 - **Errors.** Unknown member → `E-NAME` (names the export surface). Missing
   file, parse failure of the target, or an import cycle → `E-IMPORT`. An
   imported module that is itself invalid surfaces one `E-IMPORT` at the import

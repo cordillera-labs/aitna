@@ -7814,7 +7814,11 @@ what is right. A drag of a number in the editor moves its last digit: one step o
 
 **Kind:** a check that is not made · both checkers · found 2026-12-30 with `import std "materials"`
 
-**STATUS — OPEN.**
+**STATUS — FIXED (2026-12-30), in both checkers.** The call of a local name and the call of an imported name end in ONE
+function, `_inf_user_call` in `checker.py` and `user_call` in `sem.rs`. `aitna/test_imported_names.py` writes 150 uses
+one time with a local name and one time with an imported one, and wants the same diagnostics from both checkers. Before
+the change 29 of 129 forms differed: the call of a value, the result of a `fn` (it had the sort `Any`), `x |> alias.f`,
+too many arguments for a `shape`, and an angle in degrees.
 
 ```
 import std "materials"

@@ -1651,7 +1651,8 @@ widget = shape {
 
 - **Resolution** is relative to the importing file (`"lib/x"` → `lib/x.aitna`).
 - **`alias.member`** must be one of the imported file's exports — an unknown
-  member is a hard `E-NAME` that lists what IS exported.
+  member is a hard `E-NAME` that lists what IS exported. A call of a member gets each
+  check of a local call: `materials.brushed_steel(0.3)` is `E-CALL`, because it is a value.
 - **No re-export**: a module's surface is exactly its own top-level bindings;
   imports don't leak through. Missing files and **import cycles** are `E-IMPORT`.
 
