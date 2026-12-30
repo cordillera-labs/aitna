@@ -38,6 +38,11 @@ async function open(name) {
       document.addEventListener(type, (e) => window.seen.push({ type, ...e.detail }), true);
     window.view = () => document.querySelector("aitna-view").shadowRoot;
     window.set = (label, u) => {
+      // A quick build shows its sign for less time than two looks of a test are apart.
+      const sign = view().querySelector(".busy-sign");
+      window.signs = [];
+      new MutationObserver(() => { if (sign.classList.contains("on")) window.signs.push(sign.textContent); })
+        .observe(sign, { attributes: true, childList: true, subtree: true, characterData: true });
       const row = [...view().querySelectorAll(".row")].find((r) => r.querySelector("label[for],legend").textContent === label);
       const range = row.querySelector("input[type=range]");
       if (range) range.value = String(+range.min + (range.max - range.min) * u);
@@ -56,8 +61,8 @@ async function open(name) {
 test("an inner part of the chest says that it changed, and a drawer slides with no build", async () => {
   const { page, errors, built, seen } = await open("bombe_chest");
   await page.evaluate(() => set("Dovetails at each corner", 1));
-  await page.waitForFunction(() => view().querySelector(".busy-sign.on"));
   await built();
+  assert.ok((await page.evaluate(() => signs)).some((t) => t.includes("Dovetails at each corner")), "the page names the change that it builds");
   assert.match(await page.evaluate(() => view().querySelector(".status").textContent), /^Changed \d+ of \d+ parts in /);
   await page.waitForFunction(() => seen.findLast((e) => e.type === "aitna-instant")?.names.includes("open_top"), null, { timeout: 60_000 });
   await page.evaluate(() => { seen.length = 0; set("Open top", 0.7); });
