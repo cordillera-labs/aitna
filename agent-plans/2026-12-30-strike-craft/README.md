@@ -1,6 +1,6 @@
 # Strike craft showcase: sketches and blockout
 
-Status: PICKED by the user, 2026-12-30: the hull of `heron` with the wings of `sail`. `blockout.aitna` joins the two.
+Status: BUILT, the asset is in the gallery and in the showcase. PICKED by the user, 2026-12-30: the hull of `heron` with the wings of `sail`. `blockout.aitna` joins the two.
 The full model is `aitna/gallery/strike_craft.aitna`, and it holds both folds of the wing tip. `fork` stays for a later craft, so the drum and the forward wings are not used here.
 
 | File | Shape | Wings at rest in space |
@@ -26,10 +26,13 @@ tips first, and the hull fold moves both joints together, because the tips would
 
 `tip_fold.aitna` is the blockout that compared the two. It stays as the record.
 
-## Open before the landing
+## The neck
 
-- The user looks at the model. The goldens, the corpus copy, the baselines and the IDE example come after that,
-  because each change of the shape moves them. Until then the corpus gates are red on this branch.
+The user asked for a slider and for a long end of its range: `neck` goes from 2.4 m to 14 m, and 3.5 m is the default.
+The neck keeps its length in flight. The user ruled on 2026-12-30 against a neck that extends with the clip.
+
+## What stays open
+
 - `mast`, `turret` and `tip_fold` are named choices. `livery` is still an `index`, because one livery is three colours and a
   pick names one `Vec3`.
 - `condition` writes the painted parts twice (AF-362). A named choice of a Material removes the second copy.

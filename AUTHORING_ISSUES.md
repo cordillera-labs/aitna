@@ -6749,6 +6749,18 @@ So a weld of cells that touch is a stack of closed boxes, not one solid. A weld 
 **Proposed fix.** Fold with the same boolean as `∪`, or state in the cheatsheet that a weld joins only solids that
 overlap. Related: AF-22.
 
+## AF-364 — the Blender bake of the animation review stops a slow asset after 900 s
+
+**Kind:** a wrong stop in a test harness · `grammar_freeze/geo_review_equiv.py` · found with the strike craft (2026-12-30)
+
+**STATUS — OPEN, untriaged.** The review writes its record at the end, so an asset has one record in all its time. The
+reference builds `strike_craft` with its default choices only, and that review alone is longer than the limit of 900 s
+without a record. The bake then writes `blender aborted: no record for 900s — killed` as the golden. The mechanism tier
+has a limit of 7200 s for this reason (AF-255). A profile of the slow part is not made.
+
+**Proposed fix.** Set `_ASSET_STALL_AT["animation"]` to 7200 s with the next full bake. The input hash of each golden covers
+the harness file, so the change alone makes all the goldens stale. The golden of `strike_craft` was baked with that limit.
+
 ---
 
 # The language docs: what the pages found (2026-12-30)
