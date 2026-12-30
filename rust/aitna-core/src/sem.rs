@@ -19631,6 +19631,15 @@ mod tests {
         assert!(codes(src).contains(&"I-HOLLOW"));
     }
 
+    /// Two hollows are two rows, each at its own cut. One row without a place was the
+    /// answer before, because the text of the two is the same.
+    #[test]
+    fn each_hollow_has_its_own_row() {
+        let cut = "box((-0.5, -0.4, -0.3), (0.5, 0.4, 0.3)) ∖ box((-0.46, -0.36, -0.26), (0.46, 0.36, 0.26))";
+        let src = format!("s = shape {{\n  part a = {cut}\n  part b = {cut}\n}}\n");
+        assert_eq!(codes(&src).iter().filter(|c| **c == "I-HOLLOW").count(), 2);
+    }
+
     /// A through-cut: the inner box reaches past the outer on the y axis (a
     /// doorway punched clean through a wall) — a genuine notch, `shell`
     /// cannot reproduce it. No `|> move` anywhere; only the literal corner

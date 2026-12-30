@@ -234,7 +234,8 @@ laws are an IR/backend obligation:
    `Mat4.xform_dir(v, law)` with its OWN law — never a hand-rolled
    tip-minus-origin. Current table: hinge/spin axis = pseudovector; slide
    axis = true vector; travel = its path's points transform as points and the
-   follower re-derives orientation from the posed tangent; frame origin =
+   follower re-derives orientation from the posed tangent, in the frame that the
+   pose turned (§5, "The pose of a travel rig"); frame origin =
    point, frame normal = covector, frame up = true vector. Each frame of a
    `FrameSet` is a pose, a position and an orientation: the position transforms
    as a point, and the orientation takes the linear part `M` alone. So a layout
@@ -2043,6 +2044,31 @@ sampled point. A `slide` whose anchor is an inherently curved path is steered to
 `travel` (I-TRAVEL; a slide is one straight axis and won't trace a curve).
 `cyclic`-for-travel is a GEOMETRY fact (is the path closed?), so only the
 evaluator/manifest reports it — the geometry-free checker leaves it to eval.
+
+**The pose of a travel rig.** The follower at the fraction `t` has the frame
+`F(t) = T(P(t)) · R(Q) · R(track(R(Q)⁻¹ · P′(t)))`. `P(t)` and `P′(t)` are the point and
+the tangent of the rail, `track` is the +Z-to-tangent rotation with its +Y toward world
++Z (`rigmath.track_z_y`), and `Q` is the rotation that the poses of the instance gave to
+the rail. `Q` is the identity in the shape that declares the joint.
+
+A pose `M` of the instance (a pipe, a stamper copy, an `attach` seat) moves the rail as
+points. The things that the follower carries are in the frame `F`, so they do not take
+`M`: they take the matrix `K` with `M · F(t) = F′(t) · K`. These things are the parts
+that the joint owns, the child joints with their parts, the finish regions of those
+parts, and the ports on them that a guest is mounted on.
+
+- `M` is a rotation and a translation: `K` is the identity, and `Q′ = R(M) · Q`.
+- `M` also has a uniform scale `s`: `K` is the scale `s`.
+- `M` also has a reflection: `K = s · diag(−1, 1, 1)`, and `Q′` is the rotation that
+  stays. `track` is symmetric in x, so the follower of the reflected rail is the
+  reflected follower.
+- `M` has a non-uniform scale: no one `K` is right on the whole rail. `Q` stays, and
+  `K` is right at the rest pose. On a rail that is one straight line, that is every
+  pose. On a rail that bends, the joint has `rail_uneven` on the wire and the review gives
+  `W-RAIL-SCALE`.
+
+So a posed instance shows, at each value of its DOFs, the image under `M` of the
+instance with no pose. The non-uniform case holds this at the rest pose only.
 
 A joint's `to:` anchor is dispatched by SORT (the D7 ladder — Frame → static
 mate, **Axis → rotating**, **Path → translating**): a hinge/spin takes an

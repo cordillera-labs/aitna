@@ -28,7 +28,7 @@ a build-time param binding and captures the **fully resolved** asset:
 | `drivers`      | fan-out `{param → [joint ids it actuates]}` across the assembly     |
 | `parts`        | `PartNode`: id, Geo payload, owner joint, attach parent, instance, source_ref, optional placement metadata (`placement_target`, `placement_kind`, `placement_source_ref`) |
 | `anchors`      | `AnchorNode`: resolved point/axis/frame/region anchors with source_ref |
-| `joints`       | `JointNode`: expanded joint tree (direct + harvested instances), source_ref, optional mount metadata (`mount`, `mount_kind`, `mount_source_ref`). Pose payload: `pivot`, `axis`, `rest`, `dof`, `dof_kind`, `domain`, `cyclic`, `drivers`. `rest` and `domain` are in the unit of the motion: metres, radians, or an arc-length fraction for `travel`. A `travel` joint also carries `path_pieces` (wire 3.0) — see below. |
+| `joints`       | `JointNode`: expanded joint tree (direct + harvested instances), source_ref, optional mount metadata (`mount`, `mount_kind`, `mount_source_ref`). Pose payload: `pivot`, `axis`, `rest`, `dof`, `dof_kind`, `domain`, `cyclic`, `drivers`. `rest` and `domain` are in the unit of the motion: metres, radians, or an arc-length fraction for `travel`. A `travel` joint also carries `path_pieces` (wire 3.0), and `rail_turn` when a pose turned its rail — see below. |
 | `instances`    | `InstanceNode`: instance boundaries (stamps of rigged sub-shapes), source_ref |
 | `edges`        | `EdgeRec`: every typed relationship (see below)                     |
 | `finishes`     | `G.Finish` material targets — EVERY finish painting the assembly: the shape's OWN direct/composition-site finishes AND propagated instanced ones, in override order (instanced/base-priority first, composition-site last). A backend renders appearance from THIS array (sort by specificity `all < part < subpart < side < region`, apply in order) and does NOT re-scan source. Direct-provenance (`faces from`) targets currently carry a provenance stub; embedding evaluated selector geo is deferred to the charting layer. Each entry's `MaterialDef` carries `mid`, the material identity token — see "Material identity" below. |
@@ -86,7 +86,7 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
 `asset_to_json(ir) → dict` / `asset_from_json(dict) → AssetIR`. Envelope:
 
 ```json
-{ "aitna_ir": 8, "aitna_ir_minor": 0, "shape": "...", "source": "...", "param_values": {...},
+{ "aitna_ir": 9, "aitna_ir_minor": 0, "shape": "...", "source": "...", "param_values": {...},
   "params": {...}, "channels": [...], "drivers": {...}, "parts": [...],
   "anchors": [...], "joints": [...], "instances": [...], "edges": [...], "finishes": [...],
   "skips": [...] }
@@ -153,13 +153,17 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   pattern leaf can hold `frame` and `stretch`, `pattern` has the word `rings`, and `TexOp`
   has the operation `phase` ("Texture and material values" below). MAJOR because a 7.x
   reader draws them wrong and reports nothing. A 7.0 wire is an 8.0 wire under a new header.
-  The major closed with the CLI release 0.3.0: a later incompatible change opens 9.0. **9.0** a
-  `Sweep` can hold `law`, `up` and `start` (below), and a `Sweep` with no `up` stands in the frame law of
-  op-sem §3.7.1. MAJOR because an 8.x reader ignores the three fields: it draws a straight section with
-  another roll and reports nothing. An 8.0 wire is a 9.0 wire under a new header: the migration does not
-  turn a profile, so an old sweep on a rail near the vertical can stand 90° from the picture that an 8.x
-  reader drew. No release holds 9.0 yet, so a later incompatible change joins it. The next CLI release
-  closes it.
+  The major closed with the CLI release 0.3.0. **9.0** has these changes, each MAJOR because an
+  8.x reader draws the file wrong and reports nothing. No release holds 9.0 yet, so a later
+  incompatible change joins this list; the next CLI release closes it:
+  - **The travel rail of a copy** (AF-39). The geometry of a part on the carriage of a posed
+    instance no longer holds the pose, and a `travel` joint has the optional keys `rail_turn` and
+    `rail_uneven` (see "Travel curves" below). An 8.x reader ignores the keys and rolls the
+    carriage of a turned copy wrongly. An 8.x wire is a 9.0 wire under a new header.
+  - **The fields of `Sweep`.** A `Sweep` can hold `law`, `up` and `start` (below), and a `Sweep` with no
+    `up` stands in the frame law of op-sem §3.7.1. An 8.x reader draws a straight section with another
+    roll. The migration does not turn a profile, so an old sweep on a rail near the vertical can
+    stand 90° from the picture that an 8.x reader drew.
 - **Geo payloads** are tagged nodes: `{"$": "Prim", "kind": "box", ...}`.
   Every dataclass in `aitna/bpy/geo.py` participates automatically (the codec
   discovers them by introspection); an INEXACT `Mat4` serializes as
@@ -269,6 +273,17 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   polyline and never a declared sample count (DECISIONS.md, "The wire carries
   pieces only; the canonical sampler is spec text"). The field is `null` on every
   non-travel joint, and on a `travel` joint whose `to:` target has no spine.
+
+  A `travel` joint also has `rail_turn` when the pose of its instance turned the rail:
+  the rotation `Q` as nine numbers, row by row. It is a matrix and not a quaternion,
+  because a quarter turn is exact in a matrix. A reader poses the
+  follower with the orientation `Q · track_z_y(Q⁻¹ · tangent)`
+  (`aitna_operational_semantics.md` §5, "The pose of a travel rig"; `rigmath.travel_turn`).
+  The key is ABSENT for no rotation. A reader that ignores the key rolls the follower
+  about its rail, or yaws it where the tangent is vertical.
+
+  The key `rail_uneven: true` says that a pose scaled a rail that bends by different
+  factors. The carriage is then right at the rest pose only. The key is absent otherwise.
 
   A reader that needs ONE agreed polyline — to pose the joint, to draw the rail,
   to diff two assets — takes the CANONICAL SAMPLING of
@@ -429,7 +444,9 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   a 3.x to 8.x wire to the current wire on an explicit call. A 4.x to 8.x
   wire takes the new header and nothing else: 5.0 only added operations, a 5.x
   wire is valid 6.0 content, 7.0 only added the node `LoftN`, 8.0 only added
-  to the patterns, and 9.0 only added to `Sweep`.
+  to the patterns, and 9.0 only added to `Sweep` and to the `travel` joint. An 8.x wire has no
+  `rail_turn`, so a 9.0 reader poses it as an 8.x reader does. A copy of a shape with a
+  `travel` joint keeps the old error in such a file; a new compile repairs it.
   For a 3.x wire it writes the current header,
   renames the two keys, and gives each `TextureDef` `filter: "linear"` and a
   `decode`: the decode its channel implies for an image leaf (`base_colour`

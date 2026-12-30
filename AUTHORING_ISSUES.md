@@ -2065,7 +2065,16 @@ The library uses neither spelling.
 **Kind:** wrong pose, silent · found while a curved carriage was measured on a
 bench (2026-12-28) · BOTH kernels (the IR is equal, and the pose law is shared)
 
-**STATUS — OPEN, for a ruling.** Tested again on 2026-12-29: the car is still at `(0, 2, 2)`.
+**STATUS — FIXED on 2026-12-29** (DECISIONS, "A copy of a shape with a `travel` joint moves
+as one piece"). The geometry on the wire changes, and a joint can have the new key
+`rail_turn`, in IR 9.0. The law is opsem §5, "The pose of a travel rig". The tests are
+`test_travel_instance_pose` (`aitna/bpy/test_eval.py`) and
+`rust/aitna-core/tests/travel_pose.rs`.
+
+Two limits stay. A non-uniform scale of a rail that bends is right at the rest pose only,
+and `W-RAIL-SCALE` says so in the review and at the export of a clip. An instance that is
+seated BY a port on its own carriage (`attach a by:car_port`) still reads the port as if
+the carriage stood at the origin of the shape.
 
 ```
 tram = shape {
@@ -2096,9 +2105,12 @@ stay within a running fit of its unit.
 blocks about the centre of the arc with a `hinge`, which poses correctly. A track
 that is not an arc has no such spelling, so the library has none.
 
-**Proposed fix.** Pose the PATH only, and leave the mesh of a part that a `travel`
-joint owns in its authoring frame (with the rotation of the pose carried by the
-path's frame). It needs a ruling, because the part's geometry on the wire changes.
+**The fix.** The pose moves the PATH, and `rail_turn` holds its rotation. The mesh of a
+part on the carriage stays in the frame of the carriage: it takes a scale and a
+reflection from the pose, and nothing else. The child joints of the carriage, their
+parts, the finish regions and the ports on them follow the same rule. A guest that was
+mounted on a port of the carriage had the same defect, so it stood on the wrong car at
+the right place.
 
 ---
 
@@ -6675,6 +6687,42 @@ its own loop has the name of the DOF. Corpus: `pipe_gate_valve`, `hull_probe`, `
 
 **Proposed fix.** Find the joint by its DOF name in `resolve_channels` (`aitna/bpy/render.py`) and in its twin
 in `anim.rs`, in one commit, because `grammar_freeze/anim_equiv.py` compares the two.
+
+## AF-305 — a part on a curved rail turns in steps, in a clip and in the live view
+
+**Kind:** wrong motion, silent · both kernels and the IDE (one shared pose law) · found while a clip was
+compared with still exports (2026-12-29)
+
+**STATUS — RULED on 2026-12-29: a motion follows the exact curve.** The repair changes the pose law of opsem §5 and
+its golden vectors, so it has a pull request of its own.
+
+```aitna
+s = shape {
+  param q: ratio in 0..1 = 0
+  let rail = catmull([(-0.4, 0, 0), (0, 0.2, 0.1), (0.4, 0, 0.3)])
+  part bed = sweep(disc(0.02)) along rail
+  part car = box((-0.05, -0.03, 0), (0.05, 0.03, 0.06))
+  joint ride = travel car to:rail -> s = q
+  animate q loop
+}
+```
+
+**What happens.** In a still export at `q = 0.49` the car has the exact direction of the curve. In the clip it
+has the direction of the nearest straight piece. The direction stays constant along each piece and then turns
+at once. Near the middle knot the car is up to 0.10 rad (5.7°) away from the still export, and a corner of the
+car is up to 8.6 mm away.
+
+**More keys do not help.** The worst turn is 0.091 rad with 24 keys for each second, 0.080 with 60, and 0.099
+with 120.
+
+**Cause.** There are two laws for one point. The compile reads the exact curve (`aitna/bpy/curve.py`, `@ t`). The pose law
+reads `sample_polyline(sample_pieces(path_pieces), dof)` (`rigmath.py`, `rigmath.rs`, `ide/src/pose.mjs`), and
+the tangent of a polyline is constant along each segment. The wire already holds the exact pieces.
+
+**Proposed fix.** Let the pose law read the exact point and tangent from `path_pieces`, with the function that
+`@ t` uses. Then the still export, the clip and the live view agree at each key, in the two kernels and in the IDE. The
+`travel` vectors of `rigmath_golden.json` move, and each must move towards the exact curve. After that, the error
+between two keys falls with the number of keys, and a clip needs a message only when that error is large.
 
 ---
 

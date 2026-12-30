@@ -103,6 +103,12 @@ export const LANGUAGE_PAGES = [
   "also": "component, instance, sub-assembly, prefab, class, nested, block, collection instance, module"
  },
  {
+  "name": "errors/a-copy-with-a-track",
+  "title": "A copy with a track",
+  "summary": "Move, turn, mirror or scale a copy of a shape with a `travel` joint, and what to do instead of an uneven scale.",
+  "also": "instance of a railway, scaled path, stretched curve, non-uniform scale, wagon leaves the rail, W-RAIL-SCALE"
+ },
+ {
   "name": "errors/advice",
   "title": "Advice: shorter and clearer programs",
   "summary": "The messages that are no errors. They show a shorter way, or a style.",

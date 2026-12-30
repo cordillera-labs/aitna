@@ -152,8 +152,8 @@ pub fn snapshot(rest: &AssetIR, ir: &AssetIR) -> Snapshot {
             // The pivot and the axis of a `travel` are the place on its rail at the value of
             // its DOF, so they move with each driver. The rail is what must stay.
             let rides = a.kind == "travel";
-            (&a.id, &a.kind, &a.parent, &a.path_pieces)
-                == (&b.id, &b.kind, &b.parent, &b.path_pieces)
+            (&a.id, &a.kind, &a.parent, &a.path_pieces, &a.rail_turn)
+                == (&b.id, &b.kind, &b.parent, &b.path_pieces, &b.rail_turn)
                 && (rides || (&a.pivot, &a.axis) == (&b.pivot, &b.axis))
         });
     if !same_rig {

@@ -225,6 +225,8 @@ is normative.
 
 ### errors/
 
+- [A copy with a track](errors/a-copy-with-a-track.md): Move, turn, mirror or scale a copy of a shape with a `travel` joint, and what to do instead of an uneven scale.
+  *Also: instance of a railway, scaled path, stretched curve, non-uniform scale, wagon leaves the rail, W-RAIL-SCALE.*
 - [Advice: shorter and clearer programs](errors/advice.md): The messages that are no errors. They show a shorter way, or a style.
   *Also: lint, warning, suggestion, style, refactor, duplicate code, ignore, suppress, silence, noqa, disable rule.*
 - [Errors: materials and pictures](errors/materials.md): A finish that paints nothing, a pattern that does not fit, and a picture file that does not load.

@@ -1168,12 +1168,13 @@ def check_version_gate() -> int:
     layer exact and changed the meaning of `Xf` (a `Mat4` writes its chain), so
     a 6.0 reader refuses a 5.x wire. The 7.0 release added the node `LoftN`,
     which a 6.0 reader cannot draw. The 8.0 release gave a pattern a frame, `rings`
-    and `phase`, which a 7.0 reader draws wrong. The 9.0 release gave a `Sweep` `law`, `up` and `start`,
-    which an 8.0 reader ignores. The major gate turns each into a
+    and `phase`, which a 7.0 reader draws wrong. The 9.0 release took the pose of a copy out of the
+    parts on its carriage, which an 8.0 reader rolls wrong, and gave a `Sweep` `law`, `up` and
+    `start`, which an 8.0 reader ignores. The major gate turns each into a
     refusal."""
     fails = 0
     if ir.IR_MAJOR != 9 or ir.IR_MINOR != 0:
-        print(f"  FAIL  version: the shipped wire is 9.0 (the fields of `Sweep`), "
+        print(f"  FAIL  version: the shipped wire is 9.0 (the travel rail of a copy, the fields of `Sweep`), "
               f"not {ir.IR_MAJOR}.{ir.IR_MINOR}")
         fails += 1
     if any(f.name == "path" for f in dataclasses.fields(ir.JointNode)):
@@ -1183,16 +1184,17 @@ def check_version_gate() -> int:
                   {"aitna_ir": 3, "aitna_ir_minor": 2, "shape": "x", "joints": []},
                   {"aitna_ir": 4, "aitna_ir_minor": 0, "shape": "x", "joints": []},
                   {"aitna_ir": 5, "aitna_ir_minor": 0, "shape": "x", "joints": []},
-                  {"aitna_ir": 6, "aitna_ir_minor": 0, "shape": "x", "joints": []}):
+                  {"aitna_ir": 6, "aitna_ir_minor": 0, "shape": "x", "joints": []},
+                  {"aitna_ir": 8, "aitna_ir_minor": 0, "shape": "x", "joints": []}):
         try:
             ir.asset_from_json(stale)
             print(f"  FAIL  version: a v{stale['aitna_ir']}.{stale['aitna_ir_minor']} "
-                  f"wire was ACCEPTED by the v7 reader")
+                  f"wire was ACCEPTED by the v9 reader")
             fails += 1
         except ValueError:
             pass
     if not fails:
-        print("  ok    version: wire 7.0, `path` gone, a v2 to v6 wire is refused")
+        print("  ok    version: wire 9.0, `path` gone, an older wire is refused")
     return fails
 
 

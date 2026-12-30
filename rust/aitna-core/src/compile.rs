@@ -1981,12 +1981,13 @@ fn compile_body<'a>(
                 continue;
             }
             let ids: HashSet<&str> = block.joints.iter().map(|(id, _, _)| id.as_str()).collect();
-            for j in h_joints.iter_mut().filter(|j| ids.contains(j.id.as_str())) {
-                pose_joint_node(mat, j);
-            }
+            let frames = RigFrames::of(h_joints.iter().filter(|j| ids.contains(j.id.as_str())), mat);
+            frames.pose_joints(h_joints.iter_mut().filter(|j| ids.contains(j.id.as_str())), mat);
             let prefix = format!("{}::", block.st_name);
-            pose_finishes(&mut h_finishes, |owner| {
-                (owner == block.st_name || owner.starts_with(&prefix)).then_some(mat)
+            let owners = part_owners(&parts);
+            pose_finishes(&mut h_finishes, |part| {
+                (part == block.st_name || part.starts_with(&prefix))
+                    .then(|| frames.carried(region_owner(&owners, part), mat))?
             });
         }
     }
@@ -2976,6 +2977,19 @@ fn attach_seat_pass(
             };
             match distribute_attach(st, dist, env, &*inst_ports) {
                 Ok(tis) => {
+                    let prefix = format!("{name}::");
+                    let frames: Vec<RigFrames> = tis
+                        .iter()
+                        .enumerate()
+                        .map(|(i, ti)| {
+                            RigFrames::of(
+                                h_joints
+                                    .iter()
+                                    .filter(|j| j.id.starts_with(&prefix) && stamp_copy_index(&j.id) == i),
+                                ti,
+                            )
+                        })
+                        .collect();
                     // The per-copy seats bake HERE, into the copy's own parts and
                     // joints — they cannot ride one whole-group matrix.
                     for ix in inst_ix
@@ -2984,25 +2998,27 @@ fn attach_seat_pass(
                         .map(|(_, v)| v.clone())
                         .unwrap_or_default()
                     {
-                        let Some(ti) = tis.get(stamp_copy_index(&parts[ix].id)) else {
+                        let copy = stamp_copy_index(&parts[ix].id);
+                        let Some(ti) = tis.get(copy).filter(|t| t.m != Mat4::IDENT.m) else {
                             continue;
                         };
-                        if ti.m == Mat4::IDENT.m {
+                        let Some(ti) = frames[copy].carried(parts[ix].owner.as_deref(), ti) else {
                             continue;
-                        }
+                        };
                         let geo = std::mem::replace(&mut parts[ix].geo, Value::Null);
                         parts[ix].geo = pose_geo(std::slice::from_ref(ti), geo);
                     }
-                    let prefix = format!("{name}::");
                     for j in h_joints.iter_mut().filter(|j| j.id.starts_with(&prefix)) {
-                        let Some(ti) = tis.get(stamp_copy_index(&j.id)) else { continue };
-                        if ti.m == Mat4::IDENT.m {
+                        let copy = stamp_copy_index(&j.id);
+                        let Some(ti) = tis.get(copy).filter(|t| t.m != Mat4::IDENT.m) else {
                             continue;
-                        }
-                        pose_joint_node(ti, j);
+                        };
+                        frames[copy].pose_joints(std::iter::once(j), ti);
                     }
-                    pose_finishes(h_finishes, |owner| {
-                        owner.starts_with(&prefix).then(|| tis.get(stamp_copy_index(owner)))?
+                    let owners = part_owners(parts);
+                    pose_finishes(h_finishes, |part| {
+                        let copy = part.starts_with(&prefix).then(|| stamp_copy_index(part))?;
+                        frames.get(copy)?.carried(region_owner(&owners, part), &tis[copy])
                     });
                     // D11.5: the per-copy seats above are baked in the HOST's local
                     // frame — register an IDENTITY local seat so the stamped part
@@ -3183,6 +3199,8 @@ fn attach_seat_pass(
             continue;
         }
         moved.insert(name.clone());
+        let prefix = format!("{name}::");
+        let frames = RigFrames::of(h_joints.iter().filter(|j| j.id.starts_with(&prefix)), &mat);
         for ix in ixs {
             let geo = std::mem::replace(&mut parts[ix].geo, Value::Null);
             // 🔴 THE WRITE-BACK (`evaluator.py:4265`). Everything after this line —
@@ -3196,7 +3214,10 @@ fn attach_seat_pass(
                 // an `attach` seat is a placement (R18)
                 env.seat(&name, Val::Geo(Box::new(xf_geo(&mat, child, true))));
             }
-            parts[ix].geo = pose_geo(std::slice::from_ref(&mat), geo);
+            parts[ix].geo = match frames.carried(parts[ix].owner.as_deref(), &mat) {
+                Some(m) => pose_geo(std::slice::from_ref(m), geo),
+                None => geo,
+            };
         }
         // …and the instance's PORT RECORD rides the same bake — `_apply_mat` on a
         // rigged Group runs `_pose_rig`, which poses `rig.anchors` through
@@ -3204,9 +3225,7 @@ fn attach_seat_pass(
         // reads 1.888 and not the authored 0.088. Gated on the SAME exact-identity
         // test as the geo bake, because in the reference the two are the same call.
         if let Some(rec) = inst_ports.get_mut(&name) {
-            for g in rec.values_mut() {
-                *g = pose_anchor_geom(&mat, g);
-            }
+            rec.pose(&mat, &frames, |j| format!("{prefix}{j}"));
             // …and the `<inst>.<port>` field read sees the SAME posed record.
             env.set_inst_ports(&name, rec.clone());
         }
@@ -3360,10 +3379,133 @@ pub(crate) enum AnchorGeom {
 ///
 /// `BTreeMap` because [`seat::subject_port`]'s missing-port diagnostic lists the
 /// available ports SORTED, and because the reference's own listing sorts.
-pub(crate) type PortRec = BTreeMap<String, AnchorGeom>;
+#[derive(Clone, Debug, Default)]
+pub(crate) struct PortRec {
+    /// What a bare `by:<port>` reads, posed by the pose of the whole instance.
+    anchors: BTreeMap<String, AnchorGeom>,
+    /// The ports on a part that a `travel` joint carries: `port → (joint, value)`, the
+    /// value in the frame of the carriage (`Rig.mounts` of the reference). A guest rides
+    /// the carriage, so `to:<inst>.<port>` reads this one.
+    mounts: BTreeMap<String, (String, AnchorGeom)>,
+}
+
+impl PortRec {
+    /// The value that `<inst>.<port>` reads.
+    pub(crate) fn mount(&self, port: &str) -> Option<&AnchorGeom> {
+        self.mounts.get(port).map(|(_, g)| g).or_else(|| self.anchors.get(port))
+    }
+
+    /// Pose the record by `mat`. `frames` holds the carriages of the rig BEFORE that
+    /// pose, and `joint` spells the joint of a mount as `frames` does.
+    fn pose(&mut self, mat: &Mat4, frames: &RigFrames, joint: impl Fn(&str) -> String) {
+        for g in self.anchors.values_mut() {
+            *g = pose_anchor_geom(mat, g);
+        }
+        for (owner, g) in self.mounts.values_mut() {
+            if let Some(k) = frames.carried(Some(&joint(owner)), mat) {
+                *g = pose_anchor_geom(k, g);
+            }
+        }
+    }
+}
+
+impl std::ops::Deref for PortRec {
+    type Target = BTreeMap<String, AnchorGeom>;
+    fn deref(&self) -> &Self::Target {
+        &self.anchors
+    }
+}
 
 /// `instance name → its port record`.
 type InstPorts = HashMap<String, PortRec>;
+
+/// [`flat_owners`] of harvested parts.
+fn part_owners(parts: &[PartNode]) -> HashMap<String, String> {
+    flat_owners(parts.iter().filter_map(|p| Some((p.id.as_str(), p.owner.as_deref()?))))
+}
+
+/// The joint that carries the part `part` of a finish region.
+fn region_owner<'o>(owners: &'o HashMap<String, String>, part: &str) -> Option<&'o str> {
+    owners.get(&part.replace("::", "__")).map(String::as_str)
+}
+
+/// The matrix that the things which each joint CARRIES take when `mat` poses a rig — the
+/// reference is `evaluator.py::_rig_frames`. A part, or a child joint, below a `travel`
+/// joint is in the frame of the carriage, and [`crate::rigmath::pose_carriage`] gives its
+/// matrix. The map holds the joints of a carriage alone, so below any other joint `mat`
+/// stays.
+#[derive(Debug, Default)]
+struct RigFrames(HashMap<String, Mat4>);
+
+impl RigFrames {
+    fn of<'j>(joints: impl Iterator<Item = &'j JointNode> + Clone, mat: &Mat4) -> RigFrames {
+        let mut out = HashMap::new();
+        if !joints.clone().any(|j| j.kind == "travel") {
+            return RigFrames(out);
+        }
+        let by: HashMap<&str, &JointNode> = joints.map(|j| (j.id.as_str(), j)).collect();
+        let mut done: HashSet<&str> = HashSet::new();
+        for id in by.keys().copied() {
+            let (mut up, mut at) = (vec![], Some(id));
+            while let Some(j) = at.and_then(|a| by.get(a)).filter(|j| done.insert(j.id.as_str())) {
+                up.push(*j);
+                at = j.parent.as_deref();
+            }
+            let mut m = at.and_then(|a| out.get(a)).cloned();
+            for j in up.into_iter().rev() {
+                if j.kind == "travel" {
+                    let axis = [j.axis[0], j.axis[1], j.axis[2]];
+                    let of = m.as_ref().unwrap_or(mat);
+                    m = Some(crate::rigmath::pose_carriage(j.rail_turn, axis, of).1);
+                }
+                if let Some(m) = &m {
+                    out.insert(j.id.clone(), m.clone());
+                }
+            }
+        }
+        RigFrames(out)
+    }
+
+    /// The matrix of the things that the joint `owner` carries: `None` when they stay as
+    /// they are on a carriage that keeps its shape.
+    fn carried<'m>(&'m self, owner: Option<&str>, mat: &'m Mat4) -> Option<&'m Mat4> {
+        match owner.and_then(|o| self.0.get(o)) {
+            Some(k) => (k.m != Mat4::IDENT.m).then_some(k),
+            None => Some(mat),
+        }
+    }
+
+    /// Pose the joints of the rig, each in the frame of its parent.
+    fn pose_joints<'j>(&self, joints: impl Iterator<Item = &'j mut JointNode>, mat: &Mat4) {
+        for j in joints {
+            if let Some(m) = self.carried(j.parent.as_deref(), mat) {
+                pose_joint_node(m, j);
+            }
+        }
+    }
+}
+
+/// Pose the joints of a rig by each of `mats` in turn: the frames of the rig before each
+/// pose, and the joints after the last one.
+fn pose_steps(joints: &[JointNode], mats: &[Mat4]) -> (Vec<RigFrames>, Vec<JointNode>) {
+    let mut joints = joints.to_vec();
+    let steps = mats
+        .iter()
+        .map(|m| {
+            let frames = RigFrames::of(joints.iter(), m);
+            frames.pose_joints(joints.iter_mut(), m);
+            frames
+        })
+        .collect();
+    (steps, joints)
+}
+
+/// `part id -> the joint that carries it`, for the regions of the finishes. A region of a
+/// nested instance has a `::` name, and a part of a harvested rig has a flat one, so the
+/// key is flat (`_region_owner`).
+fn flat_owners<'p>(parts: impl Iterator<Item = (&'p str, &'p str)>) -> HashMap<String, String> {
+    parts.map(|(p, o)| (p.replace("::", "__"), o.to_string())).collect()
+}
 
 /// `_pose_rig`'s JOINT arm (`evaluator.py:2070–2101`) applied to one harvested
 /// joint node: the pivot is a point, the axis rides ITS law (a hinge axis is a
@@ -3375,6 +3517,13 @@ type InstPorts = HashMap<String, PortRec>;
 /// host carries its joints to the host with it. This port harvests those joints
 /// BEFORE the seat pass, so the same transport runs here, once the seat is known.
 fn pose_joint_node(m: &Mat4, j: &mut JointNode) {
+    if j.kind == "travel" {
+        let tangent = [j.axis[0], j.axis[1], j.axis[2]];
+        j.rail_turn = crate::rigmath::pose_carriage(j.rail_turn, tangent, m).0;
+        // on one straight line, one matrix is right at each point
+        let bends = j.path_pieces.as_deref().is_some_and(|p| !matches!(p, [Piece::Line { .. }]));
+        j.rail_uneven |= bends && curve::similarity_scale(m).is_none();
+    }
     let law = if j.kind == "hinge" {
         DirLaw::Pseudovector
     } else {
@@ -3507,13 +3656,13 @@ fn anchor_node_geom(a: &AnchorNode) -> Option<AnchorGeom> {
 /// the declaration and posed as a VALUE.
 fn copy_ports(
     sub: &AssetIR,
-    sub_body: &[Stmt],
+    inst: &InstanceRef,
     bind: &Params,
-    program: &[Stmt],
     imports: &Imports,
     mats: &[Mat4],
+    steps: &[RigFrames],
 ) -> Result<PortRec, String> {
-    let mut ports: PortRec = BTreeMap::new();
+    let mut ports = PortRec::default();
     for sa in &sub.anchors {
         // A sub-anchor that is itself `::`-namespaced belongs to a NESTED instance
         // and is not a port of THIS one (`rig.anchors` holds only the shape's own
@@ -3522,15 +3671,28 @@ fn copy_ports(
             continue;
         }
         if let Some(g) = anchor_node_geom(sa) {
-            let posed = mats.iter().fold(g, |acc, m| pose_anchor_geom(m, &acc));
-            ports.insert(sa.id.clone(), posed);
+            ports.anchors.insert(sa.id.clone(), g);
         }
     }
     // A named `surface` is a mount handle too, and only this pass sees it — it
     // emits no anchor node.
-    for (name, g) in shape_geo_ports(sub_body, bind, program, imports)? {
-        let posed = mats.iter().fold(g, |acc, m| pose_anchor_geom(m, &acc));
-        ports.insert(name, posed);
+    ports.anchors.extend(shape_geo_ports(inst.sub_body, bind, inst.home.program, imports)?);
+    if sub.joints.iter().any(|j| j.kind == "travel") {
+        let owners = flat_owners(
+            sub.parts.iter().filter_map(|p| Some((p.id.as_str(), p.owner.as_deref()?))),
+        );
+        let carried = RigFrames::of(sub.joints.iter(), &Mat4::IDENT).0;
+        for (name, g) in &ports.anchors {
+            let owner = anchor_part(inst.sub_body, inst.home, name)
+                .and_then(|part| owners.get(&part.replace("::", "__")))
+                .filter(|o| carried.contains_key(o.as_str()));
+            if let Some(o) = owner {
+                ports.mounts.insert(name.clone(), (o.clone(), g.clone()));
+            }
+        }
+    }
+    for (frames, m) in steps.iter().zip(mats) {
+        ports.pose(m, frames, str::to_string);
     }
     Ok(ports)
 }
@@ -3596,7 +3758,7 @@ fn instance_port_geom(e: &Expr, env: &mut Env, ports: &InstPorts) -> Option<Anch
     };
     if let ExprKind::Name(inst) = &base.kind {
         let inst = env.let_name(inst);
-        if let Some(g) = ports.get(&inst).and_then(|p| p.get(member.as_str())) {
+        if let Some(g) = ports.get(&inst).and_then(|p| p.mount(member.as_str())) {
             return Some(g.clone());
         }
     }
@@ -5290,22 +5452,27 @@ fn port_part<'a>(
     imports: &'a Imports<'a>,
 ) -> Option<String> {
     let inst = instance_of(value, names, names.here(), home, imports)?;
+    anchor_part(inst.sub_body, inst.home, port)
+}
+
+/// `_anchor_part` (`evaluator.py`): [`port_part`] of the shape `body` itself.
+fn anchor_part<'a>(body: &'a [Stmt], home: ShapeHome<'a>, port: &str) -> Option<String> {
     let named = |want: NamedTag, id: &str| {
-        inst.sub_body.iter().find_map(|s| match &s.kind {
+        body.iter().find_map(|s| match &s.kind {
             StmtKind::Named { tag, name, value } if *tag == want && name == id => Some(value),
             _ => None,
         })
     };
     let anchor = named(NamedTag::Anchor, port)?;
-    let mut seats = relations::host_ports(inst.sub_body, Some(anchor)).into_iter();
+    let mut seats = relations::host_ports(body, Some(anchor)).into_iter();
     let (part, inner_port) = match (seats.next(), seats.next()) {
         (Some(seat), None) => seat,
         _ => return None,
     };
     let inner = inner_port.and_then(|p| {
-        let nested = Imports::load(inst.home.program, inst.home.base_dir, inst.home.resolver);
-        let names = StampScope::of_shape(inst.sub_body, inst.home.program);
-        port_part(named(NamedTag::Part, &part)?, &p, &names, inst.home, &nested)
+        let nested = Imports::load(home.program, home.base_dir, home.resolver);
+        let names = StampScope::of_shape(body, home.program);
+        port_part(named(NamedTag::Part, &part)?, &p, &names, home, &nested)
     });
     Some(match inner {
         Some(inner) => format!("{part}__{inner}"),
@@ -5877,6 +6044,8 @@ fn emit_joint<'a>(cls: &Classifier<'a>, j: &JointRow<'a>, env: &mut Env) -> Join
         cyclic: j.cyclic,
         drivers: j.drivers.iter().cloned().collect(),
         path_pieces: j.path_pieces.clone(),
+        rail_turn: None,
+        rail_uneven: false,
         x: j.x.wire(),
         extra,
         lanes: j.lanes.clone(),
@@ -7704,7 +7873,7 @@ fn harvest_copy(
     // the seat replaces it with `layout · frame_inv(mate(port))`, pushed into the
     // host by the inset — one matrix, exactly as `_stamp_frames` composes it.
     if let Some(sp) = stamp_seat {
-        let local = copy_ports(&sub, sub_body, &bind, program, &imports, &body_mats)?;
+        let local = copy_ports(&sub, inst, &bind, &imports, &body_mats, &pose_steps(&sub.joints, &body_mats).0)?;
         let handle = match local.get(sp.port) {
             Some(g @ AnchorGeom::Region(_)) => region_source_handle(g)?,
             Some(g) => anchor_source_handle(g),
@@ -7757,6 +7926,7 @@ fn harvest_copy(
     let mut parts = Vec::new();
     let mut joints = Vec::new();
     let mut anchors = Vec::new();
+    let (steps, posed_joints) = pose_steps(&sub.joints, &mats);
 
     // 4. parts: geo posed, everything else (placement + source_ref) inherited.
     for sp in &sub.parts {
@@ -7785,7 +7955,12 @@ fn harvest_copy(
         }
         parts.push(PartNode {
             id: local.clone(),
-            geo: pose_geo(&mats, sp.geo.clone()),
+            geo: steps.iter().zip(&mats).fold(sp.geo.clone(), |geo, (frames, m)| {
+                match frames.carried(sp.owner.as_deref(), m) {
+                    Some(m) => pose_geo(std::slice::from_ref(m), geo),
+                    None => geo,
+                }
+            }),
             owner: owner_j.clone(),
             attach_parent: None, // unseated: no host seat
             instance: Some(st_name.to_string()),
@@ -7796,7 +7971,7 @@ fn harvest_copy(
 
     // 5. joints: pivot/axis posed (per-kind law), names namespaced, drivers
     //    remapped to the parent params; mount provenance inherited from `sub`.
-    for sj in &sub.joints {
+    for sj in posed_joints {
         let local_name = ns_joint(&sj.id);
         let local_part = sj.part.as_ref().map(|p| ns(p));
         // a sub-rig root (`sj.parent` None) stays None HERE — `part_owner` for
@@ -7805,65 +7980,6 @@ fn harvest_copy(
         // (`evaluator.py`'s `nj["parent"] = local_parent if par else
         // host_owner or None`; see the `h_joints` patch loop over `blocks`).
         let local_parent = sj.parent.as_ref().map(|p| ns_joint(p));
-        let law = if sj.kind == "hinge" {
-            DirLaw::Pseudovector
-        } else {
-            DirLaw::Vector
-        };
-        // One pose at a time, as `_pose_rig` does. The f64 values are lowered from the
-        // exact record after EACH pose, so a later inexact one starts from them.
-        let mut pivot = [sj.pivot[0], sj.pivot[1], sj.pivot[2]];
-        let mut axis = [sj.axis[0], sj.axis[1], sj.axis[2]];
-        let mut rest = sj.rest;
-        let mut domain = sj.domain.clone();
-        let mut dof_scale = sj.dof_scale;
-        let mut lanes = sj.lanes.clone();
-        let mut jx = JointX::from_wire(sj.x.as_ref());
-        for m in &mats {
-            let turned = m.xform_dir(axis, law);
-            let mut stretched = None;
-            if sj.kind == "slide" {
-                let (ol, nl) = (norm(&axis), norm(&turned));
-                if ol > 1e-12 && (nl - ol).abs() > 1e-12 {
-                    let k = nl / ol;
-                    rest = link::mul(rest, k);
-                    stretched = Some(k);
-                    domain = domain.map(|d| vec![d[0] * k, d[1] * k]);
-                    dof_scale *= k;
-                }
-            }
-            pivot = m.xform_point(pivot);
-            let new = jx.as_ref().map(|x| {
-                pose_joint_x(std::slice::from_ref(m), law, x, stretched.is_some())
-            });
-            if let Some(k) = stretched.filter(|_| !lanes.is_empty()) {
-                let exact =
-                    jx.as_ref().zip(new.as_ref()).and_then(|(o, n)| exact_stretch(&o.axis, &n.axis));
-                stretch_lanes(&mut lanes, k, exact.as_ref());
-            }
-            axis = turned;
-            if let Some(x) = &new {
-                pivot = x.pivot.as_ref().map_or(pivot, XN::lower3);
-                axis = x.axis.as_ref().map_or(axis, XN::lower3);
-                rest = x.rest.as_ref().map_or(rest, |r| r.lower());
-            }
-            jx = new;
-        }
-        // a travel curve rides the instance pose too: the pieces bake through
-        // it exactly as the polyline used to ride it point by point. A pose that
-        // cannot be baked — a curved piece under a non-similarity, §E.6 — falls
-        // back to the canonical polyline through the matrix, written as Lines.
-        let path_pieces = sj.path_pieces.as_ref().map(|pcs| {
-            mats.iter().fold(pcs.clone(), |acc, m| {
-                curve::transform_pieces(&acc, m).unwrap_or_else(|| {
-                    let w: Vec<[f64; 3]> = curve::sample_pieces(&acc)
-                        .into_iter()
-                        .map(|p| m.xform_point(p))
-                        .collect();
-                    crate::geo::line_pieces(&w)
-                })
-            })
-        });
         let mut drivers: BTreeSet<String> = BTreeSet::new();
         for d in &sj.drivers {
             if let Some(refs) = parent_refs.get(d) {
@@ -7886,31 +8002,16 @@ fn harvest_copy(
         // every nesting level (`ns_joint`, above), the split/lookup succeeds, and
         // `mount`/`jextra` — already computed from `sj.mount`/`sj.extra`, the
         // recursively-compiled sub-asset's OWN correct fields — need no override.
-        let jextra = sj.extra.clone(); // mount_* + source_ref/mount_source_ref inherited
         let _ = outer_extra; // still read by the PART branch above (doubly nested part)
         joints.push(JointNode {
-            id: local_name.clone(),
-            kind: sj.kind.clone(),
-            part: local_part.clone(),
-            parent: local_parent.clone(),
+            id: local_name,
+            part: local_part,
+            parent: local_parent,
             mount,
-            pivot: pivot.to_vec(),
-            axis: axis.to_vec(),
-            rest,
             dof: sj.dof.as_ref().map(|d| ns_joint(d)),
-            dof_kind: sj.dof_kind.clone(),
-            domain,
-            cyclic: sj.cyclic,
             drivers: drivers.into_iter().collect(),
-            path_pieces,
-            x: None,
-            extra: jextra,
-            lanes,
-            dof_scale,
+            ..sj // mount_* + source_ref/mount_source_ref inherited
         });
-        if let Some(jx) = &jx {
-            set_joint_node_x(joints.last_mut().expect("just pushed"), jx);
-        }
     }
     let _ = st_name; // edges (incl. part-owner) are built once per boundary by the caller.
 
@@ -7968,6 +8069,11 @@ fn harvest_copy(
     }
     // The regions are in the frame of the sub-shape, and `mats` moves its parts (AF-234).
     let copy = prefix.strip_suffix("__").or_else(|| prefix.strip_suffix("::"));
+    let region_owners: HashMap<String, String> = sub
+        .parts
+        .iter()
+        .filter_map(|p| Some((ns(&p.id).replace("::", "__"), p.owner.clone()?)))
+        .collect();
     for f in &mut finishes {
         let target = &mut f["target"];
         if let (Some(copy), true) = (copy, target[1].is_null() && target[2]["normal"].is_array()) {
@@ -7975,8 +8081,11 @@ fn harvest_copy(
             // search for the faces stays in it (`_ns_finish`)
             target[1] = json!(copy);
         }
-        for m in &mats {
-            pose_finish_region(target, m);
+        let owner = target[1].as_str().and_then(|p| region_owners.get(&p.replace("::", "__")));
+        for (frames, m) in steps.iter().zip(&mats) {
+            if let Some(m) = frames.carried(owner.map(String::as_str), m) {
+                pose_finish_region(target, m);
+            }
         }
     }
 
@@ -8005,7 +8114,7 @@ fn harvest_copy(
     // anchors, keyed by their bare names and POSED by the pipe transforms — the
     // `_apply_mat` → `_pose_rig` → `_pose_anchor_value` chain. Distinct from the
     // `::`-namespaced anchor NODES above, which ride the wire un-posed.
-    let ports = copy_ports(&sub, sub_body, &bind, program, &imports, &mats)?;
+    let ports = copy_ports(&sub, inst, &bind, &imports, &mats, &steps)?;
 
     Ok(HarvestCopy {
         parts,

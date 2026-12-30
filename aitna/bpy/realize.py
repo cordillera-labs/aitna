@@ -3531,7 +3531,8 @@ def build_rig(objs_by_name, joints, part_owner=None):
             # only writes the resulting quaternion.
             empty.location = pivot
             empty.rotation_mode = "QUATERNION"
-            empty.rotation_quaternion = Quaternion(_rigmath.track_z_y(tuple(axis)))
+            empty.rotation_quaternion = Quaternion(
+                _rigmath.travel_turn(j.get("rail_turn"), tuple(axis)))
         else:                                   # hinge: rest-rotate about the pivot
             empty.location = pivot
             empty.rotation_mode = "QUATERNION"
@@ -3542,6 +3543,7 @@ def build_rig(objs_by_name, joints, part_owner=None):
                 "axis": Vector(j["axis"]), "name": j["name"]}
         if j.get("path_pieces") is not None:     # the curve a `travel` rides per frame
             info["path_pieces"] = j["path_pieces"]
+            info["rail_turn"] = j.get("rail_turn")
         rig[j["name"]] = info
     # 2. nest child empties under their parent joint's empty
     for j in joints:

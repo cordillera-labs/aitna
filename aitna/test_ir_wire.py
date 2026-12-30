@@ -157,8 +157,12 @@ def _test_reader_rule():
     try:
         ir.asset_from_json(bad)
         print(f"  FAIL  reader accepted major {ir.IR_MAJOR + 1} (should reject a different major)"); fails += 1
-    except ValueError:
-        print(f"  ok    reader rejects a different major {ir.IR_MAJOR + 1}.x")
+    except ValueError as ex:
+        # an older reader gets this message for a newer file, so it names both and the repair
+        if all(w in str(ex) for w in (f"major {ir.IR_MAJOR + 1}", f"{ir.IR_MAJOR}.x", "newer Aitna")):
+            print(f"  ok    reader rejects a different major {ir.IR_MAJOR + 1}.x and says why")
+        else:
+            print(f"  FAIL  the refusal of a newer major is not clear: {ex}"); fails += 1
     fails += _test_wire_major()
     fails += _test_image_leaf_wire()
     fails += _test_texop_wire()
@@ -275,7 +279,7 @@ def _test_image_leaf_wire():
 
 
 def _test_wire_major():
-    """The wire is 9.0 (the fields of `Sweep`). A 9.0 reader refuses a 3.x to 8.x wire at
+    """The wire is 9.0 (the travel rail of a copy, the fields of `Sweep`). A 9.0 reader refuses a 3.x to 8.x wire at
     the header and names the migration."""
     fails = 0
     if (ir.IR_MAJOR, ir.IR_MINOR) != (9, 0):
@@ -325,7 +329,8 @@ MIGRATION_6 = os.path.join(HERE, "golden", "ir_wire_6x_fixtures")
 MIGRATION_6_FIXTURES = MIGRATION_5_FIXTURES
 # The 7.x → 8.0 MIGRATION fixtures, in the same way: 8.0 only added to the patterns.
 MIGRATION_7 = os.path.join(HERE, "golden", "ir_wire_7x_fixtures")
-# The 8.x → 9.0 MIGRATION fixtures, in the same way: 9.0 only added to `Sweep`.
+# The 8.x → 9.0 MIGRATION fixtures, in the same way: no copy in them has a `travel` joint,
+# and no sweep in them has a law.
 MIGRATION_8 = os.path.join(HERE, "golden", "ir_wire_8x_fixtures")
 MIGRATION_FIXTURES = [
     ("hazard_bollard.ir.json", "aitna/gallery/hazard_bollard.aitna", "ir_wire"),

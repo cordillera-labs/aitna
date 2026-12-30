@@ -97,12 +97,15 @@ _BASIS_SELECTORS = ("normal", "axis", "up", "right")
 # operation `phase` (`aitna_asset_ir.md`, "Texture and material values"). MAJOR because
 # a 7.x reader ignores the two keys and reads `rings` as `gradient`: it draws a wrong
 # surface and reports nothing. A 7.0 wire IS an 8.0 wire under a new header.
-# v9 (`sweep(…, scale:, twist:, up:)`): a `Sweep` holds `law`, `up` and `start`, and with
-# no `up` it stands in the frame law (`frame_law.py`). MAJOR because an 8.x reader ignores
-# the three fields: it draws a straight section with another roll and reports nothing. An
-# 8.0 wire IS a 9.0 wire under a new header.
+# v9 has two changes. MAJOR because an 8.x reader ignores the new keys, draws the file wrong and
+# reports nothing. An 8.x wire IS a 9.0 wire under a new header.
+# - The travel rail of a copy (AF-39): the geometry of a part on the carriage of a posed
+#   instance no longer holds the pose, and a `travel` joint has the keys `rail_turn` and
+#   `rail_uneven`.
+# - `sweep(…, scale:, twist:, up:)`: a `Sweep` holds `law`, `up` and `start`, and with no `up`
+#   it stands in the frame law (`frame_law.py`).
 IR_MAJOR = 9
-IR_MINOR = 0   # 9.0: BREAKING — the fields of `Sweep` above.
+IR_MINOR = 0   # 9.0: BREAKING — the travel rail of a copy and the fields of `Sweep`, above.
 #              8.0: BREAKING — the frame, `rings` and `phase` of a pattern, above.
 #              7.0: BREAKING — the node `LoftN` above.
 #              6.0: BREAKING — the exact value layer above.
@@ -245,6 +248,14 @@ class JointNode:
     # agreed polyline takes the CANONICAL sampling of spec §3.7.1
     # (`curve.sample_pieces`).
     path_pieces: Optional[List[Any]] = None
+    # travel: the rotation that the pose of an instance gave to the rail, nine numbers
+    # row by row (a quarter turn is exact in a matrix). The carriage keeps its roll in the turned frame
+    # (`rigmath.travel_turn`). None for no rotation, and the wire then has no key.
+    rail_turn: Optional[Tuple[float, ...]] = None
+    # travel: a pose scaled a rail that bends, and not by one factor. What the carriage
+    # holds is then right at the rest pose alone (`W-RAIL-SCALE`). The wire has the key
+    # only when it is true.
+    rail_uneven: bool = False
     source_ref: Optional[SourceRef] = None
     mount_source_ref: Optional[SourceRef] = None
     # IR 6.0 (`W-ZFIGHT` Part 2): the EXACT pivot, axis and rest, beside their
@@ -1386,6 +1397,8 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
                 cyclic=bool(j.get("cyclic")),
                 drivers=tuple(sorted(j.get("drivers", ()))),
                 path_pieces=list(j["path_pieces"]) if j.get("path_pieces") is not None else None,
+                rail_turn=j.get("rail_turn"),
+                rail_uneven=bool(j.get("rail_uneven")),
                 source_ref=local.source_ref,
                 mount_source_ref=local.mount_source_ref,
                 x=j.get("x"),
@@ -1531,6 +1544,8 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
             cyclic=bool(j.get("cyclic")),
             drivers=tuple(sorted(j.get("drivers", ()))),
             path_pieces=list(j["path_pieces"]) if j.get("path_pieces") is not None else None,
+            rail_turn=j.get("rail_turn"),
+            rail_uneven=bool(j.get("rail_uneven")),
             source_ref=_local_ref(j["name"], joint_src) or _local_ref(j["name"], part_src),
             mount_source_ref=mount_ref,
             x=j.get("x"),
@@ -1672,8 +1687,8 @@ def migrate_wire(data: dict) -> dict:
     dict; `data` is not changed. A 4.x to 8.x wire gets the new header and
     nothing else: 5.0 only added `TexOp` operations, a 5.x wire is valid
     6.0 content (every number is an INEXACT f64, a `Mat4` keeps `m`), 7.0 only
-    added the node `LoftN`, 8.0 only added to the patterns, and 9.0 only
-    added to `Sweep`. A 3.x wire takes the 4.0 changes first:
+    added the node `LoftN`, 8.0 only added to the patterns, and 9.0 only added to `Sweep` and to the
+    `travel` joint: an 8.x wire poses under the 9.0 law as it did before. A 3.x wire takes the 4.0 changes first:
 
     - The header becomes the current one.
     - R10: each `MaterialDef.base_color` becomes `base_colour`, and each
@@ -1737,6 +1752,8 @@ def asset_to_json(ir: AssetIR) -> dict:
     def rec(x):
         d = {}
         for f in dataclasses.fields(x):
+            if f.name in ("rail_turn", "rail_uneven") and not getattr(x, f.name):
+                continue                # an ADDITIVE key: absent, not null
             if f.name == "x" and isinstance(x, (JointNode, AnchorNode)):
                 # the exact record: on the 6.0 wire only, and only when it is
                 # exact (ruling Q16)
@@ -1903,7 +1920,9 @@ def asset_from_json(data: dict) -> AssetIR:
     speaks = IR_MAJOR
     if major != speaks or isinstance(major, bool):
         hint = (f" — `migrate_wire` upgrades a {major}.x wire"
-                if major in (3, 4, 5, 6, 7, 8) else "")
+                if major in (3, 4, 5, 6, 7, 8) else
+                " — a newer Aitna wrote this file, so read it with that version"
+                if isinstance(major, int) and major > speaks else "")
         raise ValueError(
             f"asset_from_json: wire major {major!r}, this reader speaks aitna_ir "
             f"{speaks}.x (a different major is a breaking change){hint}")
@@ -1920,6 +1939,8 @@ def asset_from_json(data: dict) -> AssetIR:
     def fix_joint(j: JointNode) -> JointNode:
         if isinstance(j.drivers, list):
             j.drivers = tuple(j.drivers)
+        if isinstance(j.rail_turn, list):
+            j.rail_turn = tuple(j.rail_turn)
         # `path_pieces` decodes through `geo_from_json` into the geo piece
         # dataclasses already — a one-piece list never collapses to a bare tuple
         # the way the old point polyline could, because every piece is a tagged

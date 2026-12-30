@@ -16,6 +16,7 @@
 //! | `W-FLOAT` | all | `render.py::relation_advisories` |
 //! | `W-ZFIGHT` | all | `realize.py::zfight_advisories` + `_doubled_face_advisories` |
 //! | `I-SEAT-APPROX` | all | `render.py::seat_approx_advisories` |
+//! | `W-RAIL-SCALE` | all | `render.py::rail_scale_advisories` |
 //! | `W-LOFT-CROSS` | all | `realize.py::loft_cross_advisories` |
 //! | `W-CUT-WIDE` | all | `realize.py::cut_wide_advisories` |
 //! | `W-CUT-MISS` | all | `realize.py::cut_miss_advisories` |
@@ -335,6 +336,7 @@ fn realize_parts(
             pivot: vec3_or_zero(&j.pivot),
             axis: vec3_or_zero(&j.axis),
             path_pieces: j.path_pieces.clone(),
+            rail_turn: j.rail_turn,
             parent: j.parent.clone(),
             rest: j.rest,
         })
@@ -1260,6 +1262,29 @@ fn cut_miss_advisory(part: &str, (missed, asked): (usize, usize)) -> Advisory {
              selector, `group([e1, e2])`, or select on the solid as it is now."
         ),
     }
+}
+
+// ----------------------------------------------------------- W-RAIL-SCALE --
+
+/// `W-RAIL-SCALE` — a pose scales a `travel` rail that bends by different factors, so the
+/// carriage is right at the rest pose alone. The reference is
+/// `render.py::rail_scale_advisories`. An export of a clip gives the same row.
+pub fn rail_scale_advisories(ir: &AssetIR) -> Vec<Advisory> {
+    ir.joints
+        .iter()
+        .filter(|j| j.rail_uneven)
+        .map(|j| Advisory {
+            code: "W-RAIL-SCALE".into(),
+            parts: j.part.iter().map(|p| obj_name(p)).collect(),
+            msg: format!(
+                "joint '{}': an uneven scale stretches its rail, so what rides it has the right \
+                 shape and place at the rest pose only. Keep the rail even: scale the shape by \
+                 one factor, as in `|> scale(2)`. For an uneven size, scale the profile inside \
+                 the shape, as in `sweep(disc(0.02) |> scale((1, 2, 1))) along rail`",
+                j.id
+            ),
+        })
+        .collect()
 }
 
 // ----------------------------------------------------------- W-LOFT-CROSS --
@@ -2958,6 +2983,7 @@ pub fn review_with(
     advisories.extend(zfight_advisories(&parts));
     advisories.extend(seat_approx_advisories(declines));
     advisories.extend(loft_cross_advisories(ir));
+    advisories.extend(rail_scale_advisories(ir));
     advisories.extend(wide_cuts);
     if tier >= Tier::Animation {
         // TECH_DEBT, "The contact tolerance grows with the scene": the limit goes away
