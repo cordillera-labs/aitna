@@ -215,7 +215,8 @@ def render():
         rows.append(f"    ({_s(head)}, Signature {{ operands: {_list(s.operands)}, "
                     f"options: {_list(s.options)}, clauses: {_list(s.clauses)}, "
                     f"blocks: {_list(s.blocks)}, form: {_s(s.form)}, "
-                    f"either: &[{', '.join(_list(g) for g in s.either)}] }}),")
+                    f"either: &[{', '.join(_list(g) for g in s.either)}], "
+                    f"distances: {_list(s.distances)} }}),")
     rows += ["];", ""]
     for name, table, doc in (("RENAMED_ARGS", vocab.RENAMED_ARGS, "old name -> present name"),
                              ("ARG_HINTS", vocab.ARG_HINTS, "wrong word -> what to write")):
@@ -230,6 +231,10 @@ def render():
     rows += ["];", "", "/// `vocab.ANGLE_ARGS`: (head, the index of an operand that is an angle, its name).",
              "#[rustfmt::skip]", "pub(crate) static ANGLE_ARGS: &[(&str, usize, &str)] = &["]
     rows += [f"    ({_s(h)}, {i}, {_s(name)})," for h, table in sorted(vocab.ANGLE_ARGS.items())
+             for i, name in table]
+    rows += ["];", "", "/// `vocab.VECTOR_ARGS`: (head, the index of an operand that is a vector, its name).",
+             "#[rustfmt::skip]", "pub(crate) static VECTOR_ARGS: &[(&str, usize, &str)] = &["]
+    rows += [f"    ({_s(h)}, {i}, {_s(name)})," for h, table in sorted(vocab.VECTOR_ARGS.items())
              for i, name in table]
     rows += ["];", ""]
     rows += ["/// `vocab.WORD_ARGS`: (head, argument, the words that it takes).", "#[rustfmt::skip]",
@@ -371,6 +376,12 @@ def cases():
             out.append({"head": head, "kind": "animated", "name": name, "builds": builds,
                         "src": f"{top}d = shape {{\n  param g: scale in 0.1..0.9 = 0.2\n"
                                f"  animate g loop\n{body}"})
+            # a count in the same place: E-SORT if the place is a distance
+            slot = name.removeprefix("operand ")
+            on_face = clause.split(" ")[:1]
+            out.append({"head": head, "kind": "count", "name": name,
+                        "distance": slot in vocab.distance_slots(head, on_face),
+                        "src": f"{top}d = shape {{\n  param g: count in 1..9 = 2\n{body}"})
 
         for piped in (False, True) if pos and head not in NO_PIPE else (False,):
             for i, p in enumerate(pos):

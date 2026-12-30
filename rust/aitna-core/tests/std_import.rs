@@ -3,7 +3,7 @@
 //! library in `tests/std_library/`, with `/ws` as the import root.
 
 use aitna_core::modules::{Library, Resolver};
-use aitna_core::{ast::StmtKind, compile, parse, sem};
+use aitna_core::{ast::StmtKind, compile, parse, picks, sem};
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -59,15 +59,17 @@ fn each_material_has_the_look_of_the_golden() {
     for (name, channels) in materials {
         let module = name.split('.').next().unwrap();
         let src = format!("import std \"{module}\"\nx = shape {{\n  part p = cube(1)\n  finish p with: {name}\n}}\n");
-        let prog = parse(&src).unwrap();
+        // a wood is a `fn` with a default trunk, so the bare name needs the pass of the defaults
+        let read = picks::prepare(parse(&src).unwrap(), Some(Path::new("/ws")), &Resolver::default(), Some("x"), &Default::default()).unwrap();
+        let prog = read.program;
         let StmtKind::Shape { name: shape, body } = &prog.last().unwrap().kind else { panic!() };
         let asset = compile::compile_static_in_with_resolver(
-            shape, body, &src, Some("x.aitna"), &Default::default(), &prog, Some(Path::new("/ws")), &Resolver::default(),
+            shape, body, &src, Some("x.aitna"), &Default::default(), &prog, Some(Path::new("/ws")), &read.resolver,
         )
         .unwrap();
         let wire = serde_json::from_str::<Value>(&asset.to_wire()).unwrap();
         for (channel, rows) in channels.as_object().unwrap() {
-            let node = node_from_value(&wire["finishes"][0]["material"][channel], None).unwrap();
+            let node = node_from_value(&wire["finishes"].as_array().unwrap().last().unwrap()["material"][channel], None).unwrap();
             for (p, want) in golden["points"].as_array().unwrap().iter().zip(rows.as_array().unwrap()) {
                 let solid = Some(SolidAt { p: vec3(p), lo: [0.0; 3], span: [1.0; 3], n: [0.0; 3] });
                 let got = sample_node_at(&node, &Sample { uv: [0.0; 2], puv: [0.0; 2], solid });

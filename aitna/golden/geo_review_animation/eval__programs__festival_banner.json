@@ -1,13 +1,6 @@
 {
   "advisories": [
     {
-      "code": "I-HIDDEN",
-      "parts": [
-        "pole"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "I-LOOSE",
       "parts": [
         "cloth",
@@ -37,17 +30,17 @@
         [
           "pole",
           "uprights",
-          0.044903702992593955
+          0.0449037
         ],
         [
           "uprights",
           "finials",
-          0.015000105129652237
+          0.0150001
         ],
         [
           "cloth",
           "pole",
-          0.001995544039784124
+          0.00199554
         ]
       ],
       "parts": [

@@ -819,7 +819,8 @@ The claim also carries a whole-number property the author never stated —
 correct program the moment it ships. The erasure removes that landmine before
 the gate that would trip on it exists.
 
-**`Count` is deliberately NOT included.** A cardinal stays a cardinal under
+**`Count` is deliberately NOT included.** (`n * 2` CHANGED on 2026-12-30: see "A
+count is not a distance".) A cardinal stays a cardinal under
 arithmetic: `n - 1` counts things and `n * 2` counts things. Only the ORDINAL
 erases, and the asymmetry is the point — a position and a quantity are
 different, which is why they are separate kinds.
@@ -2335,6 +2336,35 @@ its own entry, not as a pun on `*`.
 **Ruled in Alex's absence** on the zero-usage measurement; revisable — the
 refusal is loud, so any author who wants an accidental arm will surface
 immediately with a clear E-SORT in hand.
+
+## A prefix minus is a multiplication by -1, and it touches its operand (RULED 2026-12-30)
+
+The rule holds for each sort that has the multiplication, and not for vectors alone, so an author learns it once.
+The sign always touches its operand.
+
+- **One law.** `-x` is `x * -1` on each sort that `*` scales by a number: the numeric sorts, `Vec`, `Range`
+  and `Texture`. Both kernels lower it to the multiplication, so no sort has a second rule. Another sort is
+  `E-SORT` in the checker. Before this, `-v` and `-cube(1)` passed the checker and stopped the export.
+- **This changes ruling R5 of the texture sort** for one point: `-t` was `E-SORT`, with `-1 * t` as the repair.
+- **It adds no arm to the table of vector arithmetic** (the entry above): `Vec × Scalar` is in it.
+- **The operand is glued.** The parser refuses `- x`. An infix minus takes each spacing. A space never
+  selects one of two meanings: with a left operand the sign is infix, and with none it is prefix.
+- **Measured.** The repo has 1,275 `.aitna` files with 10,797 prefix minuses, and none has a space. So no
+  program moves.
+
+## One number is no vector, a `ring` has a radius and a `mirror` has a plane (RULED 2026-12-30)
+
+A call that builds something other than what it says, with no message, is an error with its repair.
+
+- **One number is no vector.** `move(1)` moved by `(1, 1, 1)`, and `frame(normal: 1)` had the diagonal as its
+  direction. `vocab.VECTOR_ARGS` lists each vector of a built-in head, and one number there is `E-SORT` in both
+  checkers. In both builds `_v3` and `Val::v3` refuse a number, so no argument can bring the rule back in silence.
+- **One number stays legal where it is a uniform size or step:** `scale(2)`, `cube(1)`, the `gap:` of a `grid`,
+  and each length or coordinate of a layout on a face or along a path.
+- **`ring` needs `radius:`** (`E-ARG`). Without it each copy was in one place. A `radial` with no radius is legal:
+  its copies turn about the axis.
+- **`mirror` needs its plane** (`E-ARG`). `mirror()` and `mirror(1)` reflected in `x`, a plane that nobody gave.
+- **Measured.** No program of the repo uses one of the three, so no program moves.
 
 ## The lean build tier is retired — one crate, one build, serde required (RATIFIED 2026-08-02)
 
@@ -6511,6 +6541,31 @@ One file holds the whole design and one holds the pieces.
 **Why.** The pieces carry the inside material on each broken face, so their file is much larger (a painted crate:
 35 KB whole, 3.2 MB in pieces). A game loads it only when something breaks.
 
+## The names of the material library, and one module (RATIFIED by the user, 2026-12-30)
+
+The user approved the look of the metals and the woods ("the woods and metals look good to move forward"), and then, on the
+names below and on default values for the params of a `fn`: "yes to both, new names and default values for functions".
+
+- **One module**, `import std "materials" as mat`. There is no module `metals` or `woods`.
+- **The name of the thing is the material:** `mat.brass`, `mat.walnut`, `mat.oak` (white oak). A finish stands in front, `mat.brushed_brass`.
+- **A coat has ready values and a function:** `mat.anodized_blue`, and `mat.anodized_aluminium(colour: …)` for any colour.
+- **A wood takes its trunk as a param with a default**, `fn walnut(trunk: Frame = along_x)`. So `mat.walnut` has its grain along X,
+  and `mat.walnut(trunk: …)` turns it.
+- **A brushed metal is a finish ON a metal:** `mat.brushed(colour, roughness, metal: mat.brass)`. The lines cover the metal, and the
+  metal gives the weight and the look of a broken face. With no `metal:` it is steel, and the page says so.
+
+**Why these names.** They are what four cold authors wrote (round r62, 2 Haiku and 2 Sonnet, one shot each), who knew only that a library exists:
+
+| | what the authors wrote | the first draft |
+|---|---|---|
+| module | 4 of 4: one module `materials`, alias `mat` | `metals` and `woods` |
+| brass | 4 of 4: `mat.brass` | only `brushed_brass` |
+| oak | 4 of 4: `oak` | only `white_oak`, `red_oak` |
+| wood | two: `mat.walnut`; two: `mat.walnut(trunk: frame(…))` | only the call |
+| blue anodized | two: `mat.anodized_aluminium(colour: …)`; one `mat.anodized_blue`; one `mat.blue_anodized_aluminium` | `anodized(anodic_blue)` |
+
+**Limit.** The cheatsheet of that day had an example `import "lib/materials" as mat` with `brushed_steel` and `brass`, so these two names and
+the name of the module are not clean guesses.
 
 ## A mark stands upright (RATIFIED by Alex 2026-12-30)
 
@@ -6558,3 +6613,47 @@ recommend yes", and relayed the answer: yes.
 - **Before.** The period was `p·π²/10`, which is 0.987 p, so a `wave` and a `noise` of one pitch did not
   share a period (AF-293).
 - **The cost.** Each picture with a `wave` of a `pitch:` moves by 1.3 %.
+
+## A count is not a distance (the user ruled, 2026-12-30)
+
+Two rules that go together, in both checkers. The list of the cases is §3.4 of the semantics.
+
+1. **A count in the place of a distance is `E-SORT`:** at a param of a `fn` or a `shape`, and in each built-in slot
+   that is a distance (`cube(n)`, `move((n, 0, 0))`, `gap: n`). The reason of the user: both are types, so one is not
+   the other, unless the author converts it on purpose.
+2. **A count times or divided by a number is a plain number.** The user: "Count times bare number could convert to
+   the simple number type". This changes the kind arithmetic of 2026-07-29 and 2026-08-17 for the count, where a
+   plain number kept the kind.
+
+**Why rule 2.** `0.2 * n` is the size of `n` things, and it was still a count, so rule 1 alone refused the correct
+program. A first form of rule 2 kept the count for a whole number. It refused `box((-3 * bays, …), (3 * bays, …))` in
+`speedway.aitna`, where a bay is 6 m wide, and accepted the same line with a bay of 6.5 m.
+
+**A count times a count stays a count.** The words of the user do not cover it. By the principle, "is the result a
+number of things?", `rows * cols` is one.
+
+**One table says which slots are distances:** the column `distances` of `vocab.SIGNATURES`. A generated case puts a count
+in each numeric slot of each head and compares the answer with the column, in both languages.
+
+**The type holds the integer and not the text.** `Whole` (a plain integer) and `Counted` (a vector with a count in it)
+are facets of the type. So `let k = 1` and `n - k` give the same answer as `n - 1`.
+
+**Measured.** No program of the 1,303 `.aitna` files needed a repair.
+
+**Not in the rule:** a bare copy index, `move((i, 0, 0))`, and the other pairs of numeric sorts at a param.
+
+## One number is no vector at a param of a `fn` (RULED 2026-12-30)
+
+One number, or a count, for a param that is a `Vec`, `Vec2` or `Vec3` is `E-SORT` at the call, and so is such a default.
+The repair is `(1, 1, 1)`.
+
+**Why.** `move(1)` is an error, because one number has no direction. In `fn f(v: Vec): Solid = cube(1) |> move(v)` the
+checker reads `v` as a vector, so `f(1)` passed both checkers and stopped the export. A check of the body alone is not
+sufficient: `move(2 * v)`, or a `v` that goes through a second `fn`, stays late. The sort of the param is the
+contract, and the call is the place where the author can repair it.
+
+**What it refuses that did build:** `fn g(v: Vec): Solid = cube(v)` with `g(1)`. No program of the 1,385 `.aitna` files
+gives a number to such a param.
+
+**Not in the rule:** a built-in slot that takes one number or a vector (`scale`, the size of `cube`, the `gap:` of
+`grid`, `offset:` and `at:` of a layout on a face or a path).

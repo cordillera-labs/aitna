@@ -175,6 +175,12 @@ JOINT_TARGET_MSG = ("the `to:` target gives no line — it needs an axis, a Fram
                     "a Path")
 
 
+def _direction(v):
+    """An axis value where a vector is needed: its direction (`f.normal * 0.1`, `f.up.z`).
+    Another value stays as it is (Rust twin: `eval::Val::direction`)."""
+    return v[2] if isinstance(v, tuple) and len(v) == 3 and v[0] == "axis" else v
+
+
 def exact_target_expr(r) -> bool:
     """Does a joint target's EXPRESSION, behind its names (`Env.follow`), admit
     an exact `axis` / `segment` value? The Rust joint layer reads them off the
@@ -760,6 +766,7 @@ class Env:
         # a surface value (the .back chart flips a tangent so n̂ stays outward).
         if n.name in ("front", "back") and self._is_surface_value(base):
             return G.SideRef(base, n.name)
+        base = _direction(base)
         # scalar component of a plain point/vector value (`f.origin.z`) — the
         # checker already types .x/.y/.z as Scalar; groundwork for measured
         # `where` constraints (DEFERRED: posed-extent queries).
@@ -782,9 +789,16 @@ class Env:
     def _ev_Unary(self, n: A.Unary):
         if n.op == "neg":
             v = self.eval(n.operand)
+            if isinstance(v, XN.NUM_TYPES):
+                return -v
+            # `-x` is `x * -1` for each other value that has the multiplication
+            minus = self._sx(-1)
             if isinstance(v, (G.TextureDef, G.TexOp)):
-                raise EvalError("unary `-` isn't defined on a Texture")
-            return -v
+                return self._tex_bin("*", v, minus)
+            v = _direction(v)
+            if isinstance(v, tuple) and all(isinstance(c, XN.NUM_TYPES) for c in v):
+                return self._num_or_vec("*", v, minus, lambda x, y: x * y)
+            raise EvalError(f"E-SORT: {_vocab.minus_error('another value')}")
         if n.op == "√":
             return XN.sqrt(self.eval(n.operand))
         if n.op in _vocab.UNIT_OPS:        # `45°` = deg(45), `(1/7)◌` = turns(1/7)
@@ -817,6 +831,7 @@ class Env:
         a, b = self.eval(n.left), self.eval(n.right)
         if isinstance(a, (G.TextureDef, G.TexOp)) or isinstance(b, (G.TextureDef, G.TexOp)):
             return self._tex_bin(op, a, b)
+        a, b = _direction(a), _direction(b)
         if op == "+":
             return self._num_or_vec(op, a, b, lambda x, y: x + y)
         if op == "-":
@@ -1247,7 +1262,7 @@ class Env:
     # -- scalars/vectors -------------------------------------------------
     def _v3(self, val) -> G.Vec:
         """STRICT vector coercion (ratified DECISIONS.md 2026-07-29, "strict vector
-        arity"): a scalar broadcasts to (v,v,v); a Frame/axis anchor (used where a
+        arity"): one number has no direction, so it is E-SORT; a Frame/axis anchor (used where a
         POINT is wanted — `move (part @ center)`, `center:(other @ center)`) yields
         its origin/pivot; a tuple must be EXACTLY 3 components — any other tuple
         arity is a loud EvalError, never silently padded/truncated. The instrumented
@@ -1260,11 +1275,17 @@ class Env:
         The old `fill` parameter is gone — nothing overrode it (grep-confirmed)."""
         if isinstance(val, tuple):
             if val and val[0] in ("frame", "axis"):
-                return self._v3(val[1])
+                return self._v3(val[1] if val[0] == "frame" else val[2])
             if len(val) != 3:
                 raise EvalError(f"a vector has exactly 3 components — got {len(val)}")
             return (float(val[0]), float(val[1]), float(val[2]))
+        if isinstance(val, XN.NUM_TYPES):
+            raise EvalError(f"E-SORT: {_vocab.number_for_vector()}")
         return (float(val), float(val), float(val))
+
+    def _uniform3(self, val) -> G.Vec:
+        """`_v3` where one number is all three components: a grey colour."""
+        return (float(val),) * 3 if isinstance(val, XN.NUM_TYPES) else self._v3(val)
 
     @staticmethod
     def _sx(c):
@@ -1282,16 +1303,15 @@ class Env:
         Part 2 (a transform's parameters, a prim's size, a layout's offset).
         Every other site reads `_v3`, which is an explicit lowering point."""
         if isinstance(val, tuple):
-            fx = frame_x(val)
+            fx = frame_x(val) if val and val[0] == "frame" else None
             if fx is not None:
                 return fx[0]
             if val and val[0] in ("frame", "axis"):
-                return self._v3x(val[1])
+                return self._v3(val[1] if val[0] == "frame" else val[2])
             if len(val) != 3:
                 raise EvalError(f"a vector has exactly 3 components — got {len(val)}")
             return (self._sx(val[0]), self._sx(val[1]), self._sx(val[2]))
-        s = self._sx(val)
-        return (s, s, s)
+        return self._v3(val)
 
     @staticmethod
     def _prim(kind: str, params: dict) -> "G.Prim":
@@ -1429,7 +1449,7 @@ class Env:
             if key not in n.named:
                 return None
             v = self.eval(n.named[key])
-            return v if isinstance(v, (G.TextureDef, G.TexOp)) else self._v3(v)
+            return v if isinstance(v, (G.TextureDef, G.TexOp)) else self._uniform3(v)
         def num(key):
             return float(self.eval(n.named[key])) if key in n.named else None
         def scal(key):                             # float OR a grayscale-driving Texture
@@ -1497,7 +1517,7 @@ class Env:
         colors = []
         if "colours" in n.named:
             cv = self.eval(n.named["colours"])
-            colors = [self._v3(c) for c in cv] if isinstance(cv, list) else []
+            colors = [self._uniform3(c) for c in cv] if isinstance(cv, list) else []
         rng = None
         if "range" in n.named:
             rv = self.eval(n.named["range"])
@@ -1794,6 +1814,8 @@ class Env:
 
     def _call_axis(self, n: A.Call):
         s = self.eval(n.pos[0])
+        if isinstance(s, tuple) and s and s[0] == "axis":
+            return s
         if isinstance(s, tuple) and s and s[0] == "segment":
             _, a, b = s
             d = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
@@ -2779,8 +2801,9 @@ class Env:
     def _call_connect(self, n: A.Call):
         a = self.eval(n.pos[0])
         b = self.eval(n.pos[1])
-        if not (isinstance(a, G.FrameSet) and isinstance(b, G.FrameSet)):
-            raise EvalError("connect spans two FrameSets")
+        for i, v in enumerate((a, b)):
+            if not isinstance(v, G.FrameSet):
+                raise EvalError(f"E-SORT: {_vocab.connect_error(i, 'another value')}")
         shape, thick = "box", 0.08
         w, scope = self.follow(n.clause_expr.get("with"))
         if w is not None:
@@ -3300,7 +3323,16 @@ class Env:
         # (F.origin, F.normal), the same (pivot, axis) reading a joint gives a
         # frame — as the composed T(o)·R(n̂,a)·T(−o) (opsem §3.2).
         a = self.eval(call.pos[0])
-        axv = self.eval(call.pos[1])
+        ax = call.pos[1]
+        try:
+            axv = self.eval(ax)
+        except EvalError as err:
+            if isinstance(ax, A.Name) and ax.id in ("x", "y", "z") \
+                    and str(err).startswith("unbound name"):
+                raise EvalError(f"E-SORT: {_vocab.rotate_axis_error(ax.id)}")
+            raise
+        if isinstance(axv, XN.NUM_TYPES):
+            raise EvalError(f"E-SORT: {_vocab.rotate_axis_error('Scalar')}")
         if isinstance(axv, tuple) and len(axv) == 5 and axv[0] == "frame":
             if "about" in call.named:
                 raise EvalError("`rotate(angle, <frame>)` already pivots about "
@@ -4681,7 +4713,7 @@ class Env:
             else:
                 at = self._v3(_at_named)   # any other arity: strict _v3 refuses
         else:
-            at = self._v3(_at_named if _at_named is not None else (0.5, 0.5, 0.0))
+            at = self._uniform3(_at_named if _at_named is not None else (0.5, 0.5, 0.0))
         au, av = at[0], at[1]
         if h in ("ring", "radial"):
             count = self._count(n)
@@ -5227,6 +5259,8 @@ class Env:
             if isinstance(a, A.Name) and a.id in ("x", "y", "z"):
                 reflect = G.Mat4.scale(
                     {"x": (-1, 1, 1), "y": (1, -1, 1), "z": (1, 1, -1)}[a.id])
+            else:
+                raise EvalError(f"E-ARG: {_vocab.MIRROR_AXIS}")
         if reflect is None and "normal" in n.named:
             v = self._v3x(self.eval(n.named["normal"]))
             live = [abs(c) > 1e-6 for c in v]
@@ -7290,6 +7324,9 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
         z, one = XN.ZERO, XN.ONE
         pivx, axx = (z, z, z), (z, z, one)
         restx = z
+        # does the target name a PLACE: a Frame, or a direction of one (`f.normal`)? Any
+        # other axis is a line, and its pivot is a point that means nothing (AF-422)
+        place = False
         travel = st.jkind == "travel"
         path = None
         path_pieces = None
@@ -7318,6 +7355,7 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                         pivot, axis = av[1], av[2]
                     elif av[0] == "frame":
                         pivot, axis = av[1], av[2]
+                        place = True
                     elif av[0] == "segment":
                         # a Path rail (the slide law: translation ALONG it) —
                         # pivot at the midpoint, axis = the chord (its length
@@ -7354,6 +7392,10 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                 # that no diagnostic names turns the part about the wrong line
                 print(f"  ! joint '{st.name}': {e}")
                 EVAL_SKIPS.append((sd.name, f"joint {st.name}", str(e)))
+        if st.to is not None:
+            written = env.follow(st.to)[0]
+            if isinstance(written, A.FieldAcc):
+                place = written.name in ("normal", "axis", "up", "right")
         if st.reversed:
             # D8: the rotation SIGN is a free authoring param — default is RH
             # about the port's outward normal; `reversed` picks the other
@@ -7462,7 +7504,7 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                "part": part, "pivot": pivot, "axis": axis,
                "dof_value": dof_value, "drivers": drivers,
                "dof_kind": dof_kind, "domain": domain, "cyclic": cyclic,
-               "dof_units": dof_units, "dof_scale": dof_scale}
+               "dof_units": dof_units, "dof_scale": dof_scale, "place": place}
         _set_joint_x(row, pivx, axx, restx)
         if path_pieces is not None:
             row["path_pieces"] = path_pieces
