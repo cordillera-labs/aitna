@@ -201,7 +201,7 @@ pub fn bevel(
     if w <= 0.0 {
         return Ok(m.clone());
     }
-    let welded = drop_noise_edges(m);
+    let welded = drop_noise_edges(m, false);
     let m = welded.as_ref().unwrap_or(m);
     let (mut split, mut w, mut inner) = (None, w, Vec::new());
     for &(p, back) in ends {
@@ -527,10 +527,11 @@ pub fn bevel(
     // A cut that stops inside an edge breaks it too: the outline goes in at the stop, across
     // the triangles that met on the edge.
     //
-    // Else only a region with a HOLE is checked. The failure needs two boundaries
-    // that move TOWARDS each other, which one loop does not have, and the check
-    // is quadratic in the region's size — running it over every flat face in
-    // the corpus would cost the whole realize sweep for no known case.
+    // So does an inner corner of ONE outline, as on the side of an L-bracket: it moves
+    // into the face, across the triangles that met there (AF-424). A union can also leave a
+    // point INSIDE a face. That point stays, and the outline can go past it. Any other
+    // outline stays convex, so each of its triangles stays inside, and it needs no check.
+    // The check is quadratic in the size of the region.
     for (rid, reg) in r.regions.iter().enumerate() {
         let dom = r.dominant_prov(m, rid);
         // the source triangle a rebuilt face copies its id and its texture map
@@ -559,7 +560,16 @@ pub fn bevel(
                 }
             }
         }
-        if reg.loops.len() > 1 || !inner.is_empty() {
+        let rim: std::collections::HashSet<u32> = reg.loops.iter().flatten().copied().collect();
+        let point_inside = reg.tris.iter().flat_map(|&t| r.tris[t as usize]).any(|v| !rim.contains(&v));
+        let inner_corner = |lp: &Vec<u32>| {
+            let at = |k: usize| r.pos[lp[k % lp.len()] as usize];
+            (0..lp.len()).any(|k| {
+                let (a, b) = (sub(at(k + 1), at(k)), sub(at(k + 2), at(k + 1)));
+                dot(n, cross(a, b)) < -STRAIGHT * norm(a) * norm(b)
+            })
+        };
+        if reg.loops.len() > 1 || !inner.is_empty() || point_inside || reg.loops.iter().any(inner_corner) {
             let mut faces: Vec<[Vec3; 3]> = Vec::with_capacity(reg.tris.len());
             for &ti in &reg.tris {
                 let t = r.tris[ti as usize];
@@ -898,7 +908,25 @@ pub fn bevel(
         }
         out.set_prov(prov);
     }
+    // Two cuts that meet in the middle of a wall leave a face with no width. Its points go
+    // together, or the rounding of a later turn makes its triangles cross (AF-424).
+    if let Some(joined) = drop_noise_edges(&out, true).filter(|j| is_closed(j) || !is_closed(&out)) {
+        out = joined;
+    }
     Ok(out)
+}
+
+/// True when each edge of `m` has one triangle on each side.
+fn is_closed(m: &Mesh) -> bool {
+    let mut open: HashMap<([u64; 3], [u64; 3]), i32> = HashMap::new();
+    for t in &m.tris {
+        let p = t.map(|v| bits(m.pos[v as usize]));
+        for (a, b) in [(p[0], p[1]), (p[1], p[2]), (p[2], p[0])] {
+            *open.entry((a, b)).or_default() += 1;
+            *open.entry((b, a)).or_default() -= 1;
+        }
+    }
+    open.values().all(|n| *n == 0)
 }
 
 /// The inner point `p` of an edge of `m`, moved onto that edge exactly, and the end of the
@@ -971,12 +999,13 @@ fn extent(m: &Mesh) -> f64 {
 const NOISE_EDGE: f64 = 1e-6;
 
 /// `m` with the two ends of each noise edge joined, or `None` when it has no such edge.
+/// `equal`: an edge between two vertices at one position counts too.
 ///
 /// A boolean can put two points 1e-9 apart where three faces meet. The clamp is the
 /// smallest `length / rate` over all edges, so one such edge took the bevel of all of
 /// `octopod_strider`'s leg away. The direction of the edge is noise too, so the corners at
 /// its ends would move by a random amount: the points must go, not the limit alone.
-fn drop_noise_edges(m: &Mesh) -> Option<Mesh> {
+fn drop_noise_edges(m: &Mesh, equal: bool) -> Option<Mesh> {
     let eps = NOISE_EDGE * extent(m);
     let mut to: Vec<u32> = (0..m.pos.len() as u32).collect();
     fn root(to: &[u32], mut i: u32) -> u32 {
@@ -990,10 +1019,10 @@ fn drop_noise_edges(m: &Mesh) -> Option<Mesh> {
         for k in 0..3 {
             let (a, b) = (root(&to, t[k]), root(&to, t[(k + 1) % 3]));
             let d = norm(sub(m.pos[a as usize], m.pos[b as usize]));
-            // two vertices at ONE position are the exact weld of `region::merge`
+            // in the input, two vertices at ONE position are the exact weld of `region::merge`
             if a != b && d <= eps {
                 to[a.max(b) as usize] = a.min(b);
-                found |= d > 0.0;
+                found |= equal || d > 0.0;
             }
         }
     }
@@ -1409,7 +1438,32 @@ fn bridge_ok(
 }
 
 /// Ear-clip a simple polygon, wound counter-clockwise in the 2D basis.
+///
+/// A union leaves points inside the straight edges of a face. An ear whose new side goes
+/// through such a point leaves a rest that folds. So a result that does not tile the polygon
+/// is made again, and each ear then stays off all other points (AF-424).
 fn ear_clip(poly: &[u32], to2: &dyn Fn(u32) -> [f64; 2]) -> Option<Vec<[u32; 3]>> {
+    let twice = |t: &[u32; 3]| seg2(to2(t[0]), to2(t[1]), to2(t[2]));
+    let o = to2(poly[0]);
+    let whole: f64 = (1..poly.len()).map(|k| seg2(o, to2(poly[k]), to2(poly[(k + 1) % poly.len()]))).sum();
+    let tiles = |ts: &Vec<[u32; 3]>| ts.iter().map(|t| twice(t).abs()).sum::<f64>() <= whole * (1.0 + 1e-6);
+    let first = clip_ears(poly, to2, false);
+    if first.as_ref().is_some_and(&tiles) {
+        return first;
+    }
+    clip_ears(poly, to2, true).filter(tiles).or(first)
+}
+
+/// Is `p` on the segment from `a` to `b`, up to a rounding?
+fn on_side(a: [f64; 2], b: [f64; 2], p: [f64; 2]) -> bool {
+    let d = [b[0] - a[0], b[1] - a[1]];
+    let long2 = d[0] * d[0] + d[1] * d[1];
+    let at = d[0] * (p[0] - a[0]) + d[1] * (p[1] - a[1]);
+    at > 0.0 && at < long2 && seg2(a, b, p).abs() <= 1e-6 * long2
+}
+
+/// The ears of `poly`. With `off`, no ear has another point on its new side.
+fn clip_ears(poly: &[u32], to2: &dyn Fn(u32) -> [f64; 2], off: bool) -> Option<Vec<[u32; 3]>> {
     let mut idx: Vec<usize> = (0..poly.len()).collect();
     let pts: Vec<[f64; 2]> = poly.iter().map(|&v| to2(v)).collect();
     let mut out: Vec<[u32; 3]> = Vec::new();
@@ -1431,6 +1485,7 @@ fn ear_clip(poly: &[u32], to2: &dyn Fn(u32) -> [f64; 2]) -> Option<Vec<[u32; 3]>
                     return true;
                 }
                 !(seg2(a, b, p) > 0.0 && seg2(b, c, p) > 0.0 && seg2(c, a, p) > 0.0)
+                    && !(off && on_side(c, a, p))
             });
             if clear {
                 cut = Some(k);
