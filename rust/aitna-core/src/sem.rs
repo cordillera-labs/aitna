@@ -601,8 +601,8 @@ struct Sem {
     /// (values). The E-SHADOW-HEAD value rules read them (`fn_valued`,
     /// `fn_params`) — the port of `checker.py::_top_fns` / `_block_fns` /
     /// `_block_lets`.
-    top_fns: HashMap<String, Vec<(String, Option<String>)>>,
-    block_fns: Vec<HashMap<String, Vec<(String, Option<String>)>>>,
+    top_fns: HashMap<String, FnParams>,
+    block_fns: Vec<HashMap<String, FnParams>>,
     block_lets: Vec<HashMap<String, Expr>>,
     /// The source spans of the easing-word `Name`s at an Ease position of the
     /// `ease:` value being checked (`anim::ease_position_words`): `infer` types
@@ -4259,7 +4259,7 @@ impl Sem {
     /// The parameter names of the `fn` a call `name(…)` resolves to: a block-local
     /// fn first, then the current shape body, then file scope
     /// (`checker.py::_fn_stmt`).
-    fn fn_params(&self, name: &str) -> Option<Vec<(String, Option<String>)>> {
+    fn fn_params(&self, name: &str) -> Option<FnParams> {
         if let Some(ps) = self.block_fns.iter().rev().find_map(|f| f.get(name)) {
             return Some(ps.clone());
         }
@@ -13696,6 +13696,9 @@ pub(crate) fn param_names(body: &[Stmt]) -> Vec<&str> {
         })
         .collect()
 }
+
+/// The parameters of a `fn`: each name with its annotation.
+type FnParams = Vec<(String, Option<String>)>;
 
 /// The per-param sort category of a primitive (`_PRIM_ARG_SORT`): "num", "vec",
 /// or "num|vec". `None` for a primitive with no arg-sort spec.
