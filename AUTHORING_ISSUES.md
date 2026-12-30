@@ -6854,6 +6854,57 @@ not for a literal of a transform.
 **Proposed fix.** `E-SORT` for the first three, `E-ARG` for a missing `on`, `offset:` or `with`, and `W-RANGE` for a literal angle beyond
 one turn, with "write `30°`".
 
+## AF-309 — `faces(s, normal: …)` also takes the facets of a round wall
+
+**Kind:** a selector that reads the tessellation · both kernels · found with the repair of `edges(direction:)` (2026-12-30)
+
+**STATUS — OPEN.** The repair goes with the repair of AF-310.
+
+**What happens.** The filter takes each flat face whose normal is within 15° of the direction. The wall of a cylinder has no flat face,
+but its mesh has 48 of them, so the filter takes four:
+
+```
+t = shape {
+  let s = cyl(0.1, 0.2)
+  part p = map(faces(s, normal: (1, 0, 0))) of { f: Surface -> f |> thicken(0.02) }
+}
+```
+
+The part is four thin slabs side by side on the wall. The count changes with the number of facets, so it changes with the quality of
+the mesh and not with the shape.
+
+**Proposed fix.** The rule that `edges` has now: a filter takes a face of the SHAPE whole or not at all. The facets of one curved wall
+are one face, and a curved wall has no single normal, so `normal:` does not take it. The call above then names no face, and the author
+needs a message that says why. Each asset whose mesh moves is a golden to review.
+
+## AF-310 — a `bevel` or a `round` stops at the end of one facet of a curve
+
+**Kind:** a cut that is narrower than its source says · both kernels · found with the repair of `edges(direction:)` (2026-12-30)
+
+**STATUS — OPEN.** The review reports it since 2026-12-30 (`W-CUT-NARROW`, "This limit is in the kernel"). The cut is still narrow.
+
+**What happens.** A cut stops at the width where an edge of a face vanishes. That is right for a thin slab. A curve is a row of short
+edges in the mesh, and where a boolean cuts a curve, one of them can be very short. The kernel then takes that piece for an edge of the
+shape:
+
+```
+t = shape {
+  let s = cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.2)) |> move((0.15, 0, 0)))
+  part p = s |> bevel(0.01)
+}
+```
+
+The chamfer is 0.0009 wide, on ALL edges of the part, because the limit applies to the whole call. In the corpus:
+
+| the part | in the source | built |
+|---|---|---|
+| `scan_pylon_cluster`, `head_assembly` | 0.025 | 0.0018 |
+| `scan_pylon_cluster`, `dish` | 0.012 | 0.0020 |
+| `spaceship_patrol`, `hull_body` | 0.02 | 0.0084 |
+
+**Proposed fix.** A corner of the cut passes the end of a facet and goes on along the next one, as the offset of the exact curve does
+(`bevel.rs`, `realize.py::_bevel_limit`). The meshes of the two assets then move, so a person looks at them first.
+
 ## AF-320 — a name can read the value of another scope (Rust)
 
 **Kind:** a panic, and a wrong shape with no message · Rust kernel · found 2026-12-30 by

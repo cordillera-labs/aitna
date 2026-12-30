@@ -442,7 +442,9 @@ s |> round(SEL, radius:r)         round just SEL; round(r) alone = all edges. `r
                                   `post`, and then turns the post. Each `normal:` is in the own frame of
                                   the solid, never in the frame after the turn. A cut that is wider than
                                   the wall beside a hole folds the face: the review gives `W-CUT-WIDE`
-                                  with the largest width that fits.
+                                  with the largest width that fits. A cut that is too wide for a
+                                  thin face is built narrower: `cube((1, 1, 0.06)) |> bevel(0.05)`
+                                  gives 0.03, and the review gives `W-CUT-NARROW` with that width.
 s |> bevel(r, segments:n)         n FLAT faces with sharp edges across the edge (alias `cuts:`), as on
                                   a gem: 1 = the 45° chamfer (the default). Never shaded smooth, and no
                                   quality setting changes the count. Also `bevel(SEL, radius:r, segments:n)`.

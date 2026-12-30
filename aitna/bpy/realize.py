@@ -1619,7 +1619,9 @@ def _split_edge(bm, p, back, ends):
 
 
 _WIDE = []           # the `(width, largest width that fits)` of the cuts that go through a hole
+_NARROW = []         # the `(width, width that is built, a facet of a curve is the limit)`
 _MISSED = []         # `(edges that the solid does not have, edges that the selector names)`
+NARROW_CUTS = []     # the worst of them for each part, with its name
 MISSED_CUTS = []     # the worst of them for each part, with its name
 WIDE_CUTS = []       # the worst of them for each part of the last `realize_parts`, with its name
 
@@ -1670,12 +1672,14 @@ def _bevel_limit(bm, chosen, width):
         c = ahead.dot(back)
         p, n = before.edge in chosen, lp.edge in chosen
         return (p + n * c) / s, (n + p * c) / s
-    limit = width
+    limit, low = width, []
     for lp, before in step.items():
         length = dirs(lp)[1]
         rate = shift(before, lp)[0] + shift(lp, after(lp))[1]
         if length > 1e-9 and rate > 1e-9:
             limit = min(limit, length / rate)
+            if length / rate < 0.98 * width:
+                low.append((length / rate, lp))
 
     def move(before, lp):
         """How far the corner between two steps moves, for a cut of width 1."""
@@ -1684,6 +1688,29 @@ def _bevel_limit(bm, chosen, width):
         if abs(s) < 1e-4:
             return n.cross(ahead) if p and q else Vector()
         return (p * ahead + q * back) / s
+
+    def facet(at, lp):
+        """True when the step `lp` is a facet of a curve and the solid can take a wider cut.
+        Either the next face of a curved wall goes on at one end of the step. Or the outline
+        turns by less than 40° there, and still has an area at the width `at`, where the step
+        vanishes (`bevel.rs::stops_at_a_facet`)."""
+        if any(s.edge not in chosen and s.edge.calc_face_angle(math.pi) <= math.radians(40)
+               for s in (step[lp], after(lp))):
+            return True
+        path = [lp]
+        while (n := after(path[-1])) is not lp:
+            path.append(n)
+        old = [p.vert.co for p in path]
+        new = [p.vert.co + at * move(step[p], p) for p in path]
+
+        def area(ps):
+            return abs(sum((p - ps[0]).cross(q - ps[0]).dot(lp.face.normal)
+                           for p, q in zip(ps[1:], ps[2:])))
+        smooth = max(dirs(step[lp])[0].dot(dirs(lp)[0]), dirs(lp)[0].dot(dirs(after(lp))[0]))
+        return smooth > math.cos(math.radians(40)) and area(new) > 1e-4 * area(old)
+    if low:
+        _NARROW.append((width, limit, all(
+            facet(at, lp) for at, lp in low if at <= limit * (1.0 + 1e-6))))
     for loops in _outlines(step, inner):
         old = [[(lp.vert.co.copy(), move(step[lp], lp)) for lp in path] for path in loops]
         flat_at = _plane_axes(loops[0][0].face.normal)
@@ -4750,23 +4777,43 @@ def _loft_nodes(g):
             yield from _loft_nodes(getattr(g, f.name))
 
 
+def _digits(x):
+    """How many decimals show four digits of `x` that are not a leading zero."""
+    return max(0, 3 - math.floor(math.log10(max(x, 1e-12))))
+
+
+def _down(x):
+    """`x` with four digits, rounded down: a cut of that width still fits."""
+    scale = 10 ** _digits(x)
+    return f"{math.floor(x * scale * (1.0 + 1e-6)) / scale:.{_digits(x)}f}"
+
+
 def cut_wide_advisories():
     """W-CUT-WIDE — a `bevel` or a `round` that is wider than the wall between its edge and
     a hole of the same face, so the new edge of the face goes through the hole. The last
     `realize_parts` found the cuts (`_bevel_limit`)."""
-    def digits(x):                               # four digits that are not a leading zero
-        return max(0, 3 - math.floor(math.log10(max(x, 1e-12))))
-
-    def down(x):
-        return f"{math.floor(x * 10 ** digits(x)) / 10 ** digits(x):.{digits(x)}f}"
     return [{"code": "W-CUT-WIDE", "parts": [name],
              "msg": (f"part '{name}' has a `bevel` or a `round` of width "
-                     f"{width:.{digits(width)}f}, and it "
+                     f"{width:.{_digits(width)}f}, and it "
                      f"goes through a hole of the same face, so the surface folds. The "
                      f"largest width that fits between the edge and the hole is "
-                     f"{down(fits)}. Make the cut smaller, or cut the "
+                     f"{_down(fits)}. Make the cut smaller, or cut the "
                      f"hole after it.")}
             for name, width, fits in WIDE_CUTS]
+
+
+def cut_narrow_advisories():
+    """W-CUT-NARROW — the kernel builds a `bevel` or a `round` narrower than its source says. The
+    message tells a limit of the kernel from one of the shape: the author must not repair a
+    width that is right. The last `realize_parts` found the cuts (`_bevel_limit`)."""
+    return [{"code": "W-CUT-NARROW", "parts": [name],
+             "msg": (f"part '{name}' has a `bevel` or a `round` of width "
+                     f"{width:.{_digits(width)}f}, and it is built {_down(built)} wide. "
+                     + ("The cut stops at the end of one facet of a curve. This limit is in the "
+                        "kernel and not in the shape: the width in the source is right." if facet
+                        else "A wider cut makes a face or an edge of the part vanish. Write the "
+                        "width that is built, or make the part thicker."))}
+            for name, width, built, facet in NARROW_CUTS]
 
 
 def cut_miss_advisories():
@@ -5112,10 +5159,12 @@ def realize_parts(parts, cycles=None, mat_for=None, out_cycle_mats=None):
     materials can be keyframed (material-channel animation on an instrument panel)."""
     objs = []
     WIDE_CUTS.clear()
+    NARROW_CUTS.clear()
     MISSED_CUTS.clear()
     for name, g in parts:
         _FIELD.__init__()                 # the smooth surfaces of this part alone
         _WIDE.clear()
+        _NARROW.clear()
         _MISSED.clear()
         try:
             grp, base = unwrap_group(g) if (cycles and name in cycles and mat_for) else (None, None)
@@ -5131,6 +5180,8 @@ def realize_parts(parts, cycles=None, mat_for=None, out_cycle_mats=None):
             continue
         if _WIDE:
             WIDE_CUTS.append((name, *min(_WIDE, key=lambda c: c[1])))
+        if _NARROW:
+            NARROW_CUTS.append((name, *min(_NARROW, key=lambda c: c[1] / c[0])))
         if _MISSED:
             MISSED_CUTS.append((name, *max(_MISSED)))
         if o is not None:

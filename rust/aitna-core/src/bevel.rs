@@ -303,6 +303,9 @@ pub fn bevel(
     // vertical edges move the corner PERPENDICULAR to the rim edge.
     {
         let mut lim = f64::INFINITY;
+        let on_curve: HashMap<(u32, u32), ()> =
+            face_edges.iter().filter(|e| e.angle <= ANGLE_LIMIT).map(|e| ((e.a, e.b), ())).collect();
+        let mut limits: Vec<(f64, bool)> = Vec::new(); // under `w`, and if it is one of a facet
         let mut pt: HashMap<(u32, u32), Vec3> = HashMap::new();
         for c in &corners {
             pt.insert((c.region, c.v), c.pt);
@@ -322,10 +325,28 @@ pub fn bevel(
                     let p1 = pt.get(&(rid as u32, v1)).copied().unwrap_or(b);
                     let rate = (dot(sub(p0, a), dir) - dot(sub(p1, b), dir)) / w;
                     if rate > 1.0e-12 {
-                        lim = lim.min(len / rate);
+                        let at = len / rate;
+                        lim = lim.min(at);
+                        if at < w * TOLD {
+                            let corner = |i: usize| {
+                                let p = r.pos[lp[i % l] as usize];
+                                let q = pt.get(&(rid as u32, lp[i % l])).copied().unwrap_or(p);
+                                (p, add(p, muls(sub(q, p), at / w)))
+                            };
+                            let now: Vec<(Vec3, Vec3)> = (0..l).map(corner).collect();
+                            // the step is one facet of a curved wall, and the wall goes on
+                            let wall = [k + l - 1, k + 1].iter().any(|i| {
+                                on_curve.contains_key(&ekey(lp[i % l], lp[(i + 1) % l]))
+                            });
+                            limits.push((at, wall || stops_at_a_facet(&now, k, reg.normal)));
+                        }
                     }
                 }
             }
+        }
+        let mut least = limits.iter().filter(|(at, _)| *at <= lim * (1.0 + 1e-6)).peekable();
+        if least.peek().is_some() {
+            note_narrow_cut(width, lim, least.all(|(_, facet)| *facet));
         }
         if !inner.is_empty() && lim < w * (1.0 - 1e-9) {
             // a stop is as long as the cut is wide, so its tip moves too
@@ -982,6 +1003,42 @@ thread_local! {
     /// `(edges that the solid does not have, edges that the selector names)` of the worst
     /// selective cut since the last [`take_missed`].
     static MISSED: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
+}
+
+thread_local! {
+    /// The `(width, width that is built, true when a facet of a curve is the limit)` of the cut
+    /// that lost the largest part of its width since the last [`take_narrow_cut`].
+    static NARROW_CUT: std::cell::Cell<Option<(f64, f64, bool)>> = const { std::cell::Cell::new(None) };
+}
+
+/// A cut that keeps this part of its width, or more, says nothing: `W-CUT-NARROW`.
+const TOLD: f64 = 0.98;
+
+/// Take, and clear, the worst cut of this thread that the clamp made narrower than its source
+/// says. `W-CUT-NARROW` reads it for each part.
+pub(crate) fn take_narrow_cut() -> Option<(f64, f64, bool)> {
+    NARROW_CUT.with(std::cell::Cell::take)
+}
+
+fn note_narrow_cut(asked: f64, built: f64, facet: bool) {
+    let left = |(a, b, _): (f64, f64, bool)| b / a;
+    if NARROW_CUT.with(|c| c.get().is_none_or(|n| built / asked < left(n))) {
+        NARROW_CUT.with(|c| c.set(Some((asked, built, facet))));
+    }
+}
+
+/// True when the step `k` of an outline is a facet of a curve and the face can take a wider
+/// cut: the outline turns by less than the angle limit at one end of the step, and it still has
+/// an area where the step vanishes. `at` holds each corner before the cut and at that width.
+fn stops_at_a_facet(at: &[(Vec3, Vec3)], k: usize, n: Vec3) -> bool {
+    let l = at.len();
+    let step = |i: usize| unit(sub(at[(i + 1) % l].0, at[i % l].0));
+    let smooth = |i: usize| dot(step(i), step(i + 1)) > libm::cos(ANGLE_LIMIT);
+    let area = |of: fn(&(Vec3, Vec3)) -> Vec3| {
+        let o = of(&at[0]);
+        (1..l).map(|i| dot(n, cross(sub(of(&at[i]), o), sub(of(&at[(i + 1) % l]), o)))).sum::<f64>().abs()
+    };
+    (smooth(k + l - 1) || smooth(k)) && area(|p| p.1) > 1e-4 * area(|p| p.0)
 }
 
 /// Take, and clear, the count of the selected edges that a cut of this thread did not find.

@@ -33,22 +33,29 @@
       "suppressed": false
     },
     {
+      "code": "W-CUT-NARROW",
+      "parts": [
+        "hull_body"
+      ],
+      "suppressed": false
+    },
+    {
       "code": "W-OVERLAP",
       "pairs": [
         [
           "hull_body",
           "dish__pedestal",
-          0.03579433199413894
+          0.0357943
         ],
         [
           "hull_body",
           "gun__base",
-          0.023512572269777616
+          0.0235126
         ],
         [
           "hull_body",
           "pods",
-          0.019744382243854306
+          0.0197444
         ]
       ],
       "parts": [

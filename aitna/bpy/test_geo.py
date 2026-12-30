@@ -6827,6 +6827,19 @@ def test_edge_selectors():
                        cut)
         (PASS if len(got) == (fits is not None) and all(fits in m for m in got) else FAIL).append(
             f"{cut}: the review says that {fits} fits: {got}")
+    # W-CUT-NARROW: the width that is built, and where the limit is (AF-393)
+    slab, kernel = "cube((1, 1, 0.06))", "in the kernel"
+    handle = "cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.2)) |> move((0.15, 0, 0)))"
+    notch = "cyl(0.1, 0.2) ∖ (cube((0.3, 0.05, 0.4)) |> move((0.15, 0.003, 0)))"
+    for s, cut, built, facet in ((slab, "bevel(0.05)", "0.03000", False),
+                                 (slab, "bevel(0.0305)", None, False),
+                                 ("cyl(0.1, 1)", "round(0.15)", "0.09978", False),
+                                 (handle, "bevel(0.01)", "0.000899", True),
+                                 (notch, "bevel(0.01)", "0.003082", True)):
+        got = advisory("W-CUT-NARROW", s, cut)
+        (PASS if len(got) == (built is not None)
+         and all(built in m and facet == (kernel in m) for m in got) else FAIL).append(
+            f"{s} {cut}: the review says that it is built {built}: {got}")
     # W-CUT-MISS: two cuts in a chain whose edges meet, and two whose edges do not (AF-219)
     for b, c, want in (("(1, 0, 0)", "(0, -1, 0)", True), ("(0, 0, -1)", "(0, 1, 0)", False)):
         got = advisory("W-CUT-MISS", "cube(1)",

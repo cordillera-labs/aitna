@@ -74,6 +74,30 @@ fn a_cut_of_an_edge_that_is_gone_speaks() {
     assert_eq!(said(&edge("(0, 0, -1)", "(0, 1, 0)")), None);
 }
 
+/// `W-CUT-NARROW`: the width that is built, and where the limit is. The slab is too thin for the
+/// cut, and that is the shape. The slot has room, and the cut stops at a facet of its end.
+#[test]
+fn a_cut_that_is_built_narrower_speaks() {
+    let slot = "hull(disc(0.1) ∪ (disc(0.1) |> move((0.4, 0, 0)))) |> extrude(0.2)";
+    let handle = "cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.2)) |> move((0.15, 0, 0)))";
+    let notch = "cyl(0.1, 0.2) ∖ (cube((0.3, 0.05, 0.4)) |> move((0.15, 0.003, 0)))";
+    for (solid, cut, built, kernel) in [
+        ("cube((1, 1, 0.06))", "bevel(0.05)", Some("0.03000"), false),
+        ("cube((1, 1, 0.06))", "bevel(0.0305)", None, false), // 1.6 %
+        ("cube((1, 1, 0.06))", "bevel(0.03)", None, false),
+        ("cyl(0.1, 1)", "round(0.15)", Some("0.09978"), false), // the whole cap vanishes
+        (slot, "bevel(0.05)", None, false),
+        (handle, "bevel(0.01)", Some("0.000899"), true),
+        (notch, "bevel(0.01)", Some("0.003082"), true),
+    ] {
+        let msg = advisory("W-CUT-NARROW", &format!("let s = {solid}"), &format!("s |> {cut}"));
+        assert_eq!(msg.is_some(), built.is_some(), "{solid} {cut}: {msg:?}");
+        let Some(msg) = msg else { continue };
+        assert!(built.is_none_or(|b| msg.contains(b)), "{solid} {cut}: {msg}");
+        assert_eq!(msg.contains("in the kernel"), kernel, "{solid} {cut}: {msg}");
+    }
+}
+
 /// `W-CUT-WIDE` and the width that it names (AF-216).
 #[test]
 fn a_cut_that_goes_through_a_hole_speaks() {
