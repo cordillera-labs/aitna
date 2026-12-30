@@ -414,6 +414,12 @@ planar on s normal:(v)        : Solid{Faces} → Surface{Planar,OneSided,Edges} 
       selector, carries the face with it. `edges(s, direction:|normal:)` and
       `faces(s, normal:)` read v in the frame of the text that writes them, and a later
       transform carries the selection too.
+    † A filter of `edges` takes an edge of the shape WHOLE or not at all: each point of the
+      edge must pass. The round rim of a bore is one edge, so `direction:` does not take it,
+      although the mesh holds short segments of it along v. Two pieces that meet with one
+      tangent are one edge (the rim of a rounded slot). A seam between two facets of one
+      smooth surface is no edge. The realizer reads the tangent from the exact normals of the
+      two faces, never from an angle between facets.
 faces from X                  : X:Solid → Group(Surface{OneSided,Edges})        (provenance; curved ok)
     † X is a NAMED bound operand (slab ∖ notch → faces from notch), not an inline op.
       A face that `bevel` or `round` makes belongs to the operand whose edge it replaces.

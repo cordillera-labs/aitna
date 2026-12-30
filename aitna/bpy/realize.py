@@ -2558,6 +2558,51 @@ def _selected_faces(facesel, bm, mat):
     return polys
 
 
+def _whole_edges(bm, patches, taken):
+    """The members of `taken` whose edge of the SHAPE is in it whole (AF-393).
+
+    A round rim is one edge, and the mesh holds it as many short segments. A few of them run
+    along any direction in the plane of the rim, and that says nothing about the rim. The
+    seam between two facets of one smooth surface is no edge of the shape. Two segments that
+    meet are one edge when the exact tangent goes on through the point: the tangent is the
+    cross product of the exact normals of the two faces. The twin is `edges.rs::whole_edges`."""
+    if not patches:
+        return taken
+    faces = list(bm.faces)
+    polys = [[tuple(v.co) for v in f.verts] for f in faces]
+    field = _shade.NormalField()
+    field.patches = patches
+    at_face = {}
+    for f, poly, ns in zip(faces, polys, _shade.smooth_faces(polys, field)):
+        at_face[f] = dict(zip(f.verts, ns or [_shade.face_normal(poly)] * len(poly)))
+    taken, at, edge = set(taken), {}, {e: e for e in bm.edges}
+    for e in bm.edges:
+        if len(e.link_faces) != 2:                # the rim of an open surface
+            continue
+        f, g = (at_face[x] for x in e.link_faces)
+        ts = [_shade.cross(f[v], g[v]) for v in e.verts]
+        if all(_shade.length(t) < _shade.SMOOTH_SIN for t in ts):
+            taken.discard(e)                      # a seam
+            continue
+        a, b = (tuple(v.co) for v in e.verts)
+        for v, t, out in zip(e.verts, ts, (_shade.sub(b, a), _shade.sub(a, b))):
+            d = _shade.unit(out if _shade.length(t) < _shade.SMOOTH_SIN else t)
+            at.setdefault(v, []).append((e, d if _shade.dot(d, out) >= 0.0 else _shade.muls(d, -1.0)))
+
+    def root(e):
+        while edge[e] is not e:
+            edge[e] = edge[edge[e]]
+            e = edge[e]
+        return e
+    for segs in at.values():
+        for n, (e, a) in enumerate(segs):
+            for f, b in segs[n + 1:]:
+                if _shade.smooth_join(a, _shade.muls(b, -1.0)):
+                    edge[root(e)] = root(f)
+    cut = {root(e) for e in bm.edges if e not in taken}
+    return {e for e in taken if root(e) not in cut}
+
+
 def _raw_segments(g, mat):
     """World-space edge segments selected by a non-shared `Edges` node → list of
     ((x,y,z),(x,y,z)). Realizes the source solid with `mat` (so coords are world)."""
@@ -2589,13 +2634,16 @@ def _raw_segments(g, mat):
         return segs
     with _own_field():
         obj = realize(g.child, mat)
+        patches = list(_FIELD.patches)
     if obj is None:
         return []
     bm = bmesh.new(); bm.from_mesh(obj.data); bm.normal_update()
     # the filter names a direction of the solid, and `mat` poses the solid
     vec = g.vec and mat.xform_dir(tuple(g.vec), "vector" if g.by == "direction" else "covector")
-    segs = [(tuple(e.verts[0].co), tuple(e.verts[1].co))
-            for e in bm.edges if _edge_passes(e, g.by, vec)]
+    taken = {e for e in bm.edges if _edge_passes(e, g.by, vec)}
+    if g.by != "all":
+        taken = _whole_edges(bm, patches, taken)
+    segs = [(tuple(e.verts[0].co), tuple(e.verts[1].co)) for e in bm.edges if e in taken]
     bm.free(); bpy.data.objects.remove(obj, do_unlink=True)
     return segs
 

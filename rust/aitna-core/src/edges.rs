@@ -270,13 +270,83 @@ fn raw_segments(g: &Geo, mat: &Mat4) -> Result<Vec<(Vec3, Vec3)>, String> {
         return Ok(Vec::new());
     };
     let r = region::merge(&m);
-    let mut out = Vec::new();
-    for (k, regs) in all_face_edges(&r) {
-        if edge_passes(&r, k.0, k.1, &regs, by, vecv) {
-            out.push((r.pos[k.0 as usize], r.pos[k.1 as usize]));
+    let all = all_face_edges(&r);
+    let mut pass: Vec<bool> =
+        all.iter().map(|(k, regs)| edge_passes(&r, k.0, k.1, regs, by, vecv)).collect();
+    if by != "all" {
+        whole_edges(&m, &r, &all, &mut pass);
+    }
+    let kept = all.iter().zip(pass).filter(|(_, p)| *p);
+    Ok(kept.map(|((k, _), _)| (r.pos[k.0 as usize], r.pos[k.1 as usize])).collect())
+}
+
+/// A filter takes an edge of the SHAPE whole or not at all (AF-393). A round rim is one edge,
+/// and the mesh holds it as many short segments. A few of them run along any direction in the
+/// plane of the rim, and that says nothing about the rim. So a segment passes when each
+/// segment of its edge passes. The seam between two facets of one smooth surface is no edge
+/// of the shape, and it does not pass.
+///
+/// Two segments that meet are one edge when the exact tangent goes on through the point: the
+/// tangent is the cross product of the exact normals of the two faces ([`crate::shade`]). A
+/// solid with no curved surface has no recorded normal, and each of its segments is an edge.
+/// The Python twin is `realize.py::_whole_edges`.
+fn whole_edges(m: &Mesh, r: &Regions, all: &[((u32, u32), Vec<u32>)], pass: &mut [bool]) {
+    if m.field.patches.is_empty() {
+        return;
+    }
+    let normals = crate::shade::corner_normals(m);
+    // edge -> the normals of its faces at its two ends
+    let mut faces: HashMap<(u32, u32), Vec<[Vec3; 2]>> = HashMap::new();
+    for (t, n) in r.tris.iter().zip(&normals) {
+        for i in 0..3 {
+            let (j, a, b) = ((i + 1) % 3, t[i], t[(i + 1) % 3]);
+            let (k, ends) = if a < b { ((a, b), [n[i], n[j]]) } else { ((b, a), [n[j], n[i]]) };
+            faces.entry(k).or_default().push(ends);
         }
     }
-    Ok(out)
+    // vertex -> its segments, each with the tangent that points away from the vertex
+    let mut at: HashMap<u32, Vec<(usize, Vec3)>> = HashMap::new();
+    for (i, (k, _)) in all.iter().enumerate() {
+        let chord = unit(sub(r.pos[k.1 as usize], r.pos[k.0 as usize]));
+        let [f, g] = faces[k][..] else { continue }; // the rim of an open surface
+        let t = [0, 1].map(|e| crate::shade::cross(f[e], g[e]));
+        if t.iter().all(|t| norm(*t) < crate::shade::SMOOTH_SIN) {
+            pass[i] = false; // a seam
+            continue;
+        }
+        for (e, v) in [(0, k.0), (1, k.1)] {
+            let out = if e == 0 { chord } else { chord.map(|c| -c) };
+            let d = if norm(t[e]) < crate::shade::SMOOTH_SIN { out } else { unit(t[e]) };
+            let d = if dot(d, out) < 0.0 { d.map(|c| -c) } else { d };
+            at.entry(v).or_default().push((i, d));
+        }
+    }
+    let mut edge: Vec<usize> = (0..all.len()).collect();
+    fn root(edge: &mut [usize], mut i: usize) -> usize {
+        while edge[i] != i {
+            edge[i] = edge[edge[i]];
+            i = edge[i];
+        }
+        i
+    }
+    for segs in at.values() {
+        for (n, (i, a)) in segs.iter().enumerate() {
+            for (j, b) in &segs[n + 1..] {
+                if crate::shade::smooth_join(*a, b.map(|c| -c)) {
+                    let (x, y) = (root(&mut edge, *i), root(&mut edge, *j));
+                    edge[x.max(y)] = x.min(y);
+                }
+            }
+        }
+    }
+    let mut whole = pass.to_vec();
+    for i in 0..all.len() {
+        let e = root(&mut edge, i);
+        whole[e] &= pass[i];
+    }
+    for (i, p) in pass.iter_mut().enumerate() {
+        *p = whole[root(&mut edge, i)];
+    }
 }
 
 /// Join segments that share an endpoint into maximal polylines and loops — the

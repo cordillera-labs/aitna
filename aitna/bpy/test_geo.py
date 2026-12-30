@@ -6800,6 +6800,12 @@ def test_edge_selectors():
              (f"holed |> bevel({rim('holed')}, radius: 0.057)", 0.057 ** 2 / 2 * 0.68),
              ("stepped |> bevel(∂ (planar(normal: (0, 0, 1)) on stepped), radius: 0.05)",
               4 * 0.05 ** 2 / 2 * 0.4 - 4 * 0.05 ** 3 / 3)]
+    # AF-393: the round rim of the bore is one edge, so no filter of a direction takes a piece
+    # of it. It takes the four edges of the block, and the cut has the width of the text.
+    rows += [(f"holed |> bevel(edges(holed, direction: {d}), radius: 0.02)", 4 * 0.0002 * size)
+             for d, size in (("(1, 0, 0)", 0.68), ("(0, 1, 0)", 0.4), ("(0, 0, 1)", 0.7))]
+    rows += [("holed |> bevel(edges(holed, normal: (1, 0, 0)), radius: 0.02)",
+              2 * 0.0002 * (0.4 + 0.7) - 4 * 0.02 ** 3 / 3)]
     for part, removed in rows:
         got = volume(part.split(" |> bevel")[0]) - volume(part)
         (PASS if abs(got - removed) < 2e-6 else FAIL).append(

@@ -39,6 +39,12 @@ fn a_selector_names_an_edge_of_the_solid() {
     check(&format!("tilted |> bevel({}, radius: 0.06)", rim("tilted")), 0.0018 * 0.9);
     // the wall of a bore has facets that face the front too
     check(&format!("holed |> bevel({}, radius: 0.057)", rim("holed")), 0.057 * 0.057 / 2.0 * 0.68);
+    // AF-393: the round rim of the bore is one edge, so no filter of a direction takes a piece
+    // of it. It takes the four edges of the block, and the cut has the width of the text.
+    for (d, l) in [("(1, 0, 0)", 0.68), ("(0, 1, 0)", 0.4), ("(0, 0, 1)", 0.7)] {
+        check(&format!("holed |> bevel(edges(holed, direction: {d}), radius: 0.02)"), 4.0 * 0.0002 * l);
+    }
+    check("holed |> bevel(edges(holed, normal: (1, 0, 0)), radius: 0.02)", 2.0 * 0.0002 * (0.4 + 0.7) - 4.0 * 0.02f64.powi(3) / 3.0);
     // `planar` names the outermost face: the top of the step, and not the shoulder
     let (w, l) = (0.05, 0.4);
     check(&format!("stepped |> bevel(∂ (planar(normal: (0, 0, 1)) on stepped), radius: {w})"), 4.0 * w * w / 2.0 * l - 4.0 * w * w * w / 3.0);
