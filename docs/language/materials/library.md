@@ -36,11 +36,17 @@ shelf = shape {
 | steel with a coat | `chrome` · `black_oxide` |
 | wood, with the grain along X | `walnut` · `oak` · `red_oak` · `maple` · `cherry` · `ash` · `white_pine` · `teak` |
 
-Two take a [colour](colour.md): `anodized_aluminium` and `powder_coated_steel`.
+Two take a [colour](colour.md): `anodized_aluminium` and `powder_coated_steel`. A wood takes the direction of its trunk:
+`along_x` is the one you get, and there are `along_y` and `along_z`. `brushed` puts the brush lines on any metal.
 
 ```aitna
 finish brackets with: mat.powder_coated_steel(colour: (0.11, 0.17, 0.13))
 finish screws with: mat.anodized_aluminium(colour: (0.1, 0.4, 0.2))
+```
+
+```aitna
+finish board with: mat.oak(mat.along_y)
+finish screws with: mat.brushed((0.8, 0.7, 0.5), 0.3, metal: mat.brass)
 ```
 
 ## Why it is good
@@ -48,7 +54,9 @@ finish screws with: mat.anodized_aluminium(colour: (0.1, 0.4, 0.2))
 - **A coat knows what is under it.** [`break`](../together/a-crate-that-breaks.md) an anodized part, and the broken faces show bare aluminium.
 - **A wood is solid.** A hole, a cut and a broken face show the grain that is there.
 - The wood keeps its size: one ring is 6 to 10 mm. So give the model its real size.
-- For a wood of your own, or a grain in another direction, take the recipe on [Wood](wood.md).
+- For a wood of your own, or a trunk at another place, take the recipe on [Wood](wood.md).
+- **Brush lines run along Y on a top face and along Z on a front face.** To turn them, turn the part with
+  [`attach`](../motion/machine-with-ports.md) or a joint. A `rotz` in the `part` line turns the shape and not the lines.
 
 ## Mistakes
 

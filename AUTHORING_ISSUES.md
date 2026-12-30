@@ -6967,8 +6967,8 @@ older than 0.2.0. The Python kernel was correct.
 
 **Kind:** the checkers accept what the kernel refuses · found with the names of the standard library (2026-12-30)
 
-**STATUS — OPEN.** It belongs with the calls that never build. A default for a param of a `fn` is a separate question, which
-waits for the user.
+**STATUS — DONE 2026-12-30.** A bare name of a `fn` is the call, if each param has a default (DECISIONS). Else it is `E-ARG` in both
+checkers, and the message shows the call.
 
 ```aitna
 fn paint(c: Vec): Material = material(base_colour: c)

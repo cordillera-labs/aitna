@@ -692,6 +692,11 @@ fn islands_of(mesh: &Mesh, owner: usize) -> Vec<Island> {
             }
             tris.push([local[&a], local[&(t[1] as usize)], local[&(t[2] as usize)]]);
         }
+        // An operation can leave a vertex that no triangle uses, for example on the axis of a
+        // lathed wall. It is no piece of the part and nothing shows it.
+        if tris.is_empty() {
+            continue;
+        }
         let (lo, hi) = aabb(&verts);
         let bvh = Bvh::build(&verts, &tris);
         out.push(Island { verts, tris, lo, hi, owner, bvh });
@@ -4162,6 +4167,20 @@ mod tests {
 
     use super::*;
     use crate::realize::{bm_box, bm_sphere};
+
+    /// A vertex that no triangle uses is no piece: the wall of `brass_hand_bell` keeps ten of
+    /// them on its axis, and the review counted 15 pieces for the 10 of the other kernel.
+    #[test]
+    fn a_vertex_with_no_triangle_is_no_island() {
+        let mut m = Mesh::new();
+        for p in [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 5.0]] {
+            m.vert(p);
+        }
+        m.tris.push([0, 1, 2]);
+        let got = islands_of(&m, 0);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].verts.len(), 3);
+    }
 
     fn moved(mut m: Mesh, d: Vec3) -> Mesh {
         m.transform(&crate::mat4::Mat4::translate(d));

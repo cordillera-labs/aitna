@@ -7,6 +7,7 @@ because an entry of the real one changes with its look. `test_import_guard` runs
 behind.
 
     python3 grammar_freeze/gen_std.py
+    python3 grammar_freeze/gen_std.py --update-samples      # a reviewed change of a look
 """
 from __future__ import annotations
 
@@ -60,6 +61,48 @@ def cases() -> list:
     return out
 
 
+SAMPLES = os.path.join(REPO, "aitna", "golden", "std_samples.json")
+_POINTS = [[0.0, 0.0, 0.0], [0.0131, -0.0272, 0.0443], [-0.0719, 0.0318, 0.0061],
+           [0.1003, 0.1501, -0.2017], [-0.24999, 0.07, 0.33], [0.5017, -0.4, 0.125]]
+
+
+def samples() -> dict:
+    """The LOOK of the library: each channel of each material that a module exports, at
+    fixed points in metres. A diff is a new look of each asset that uses the entry
+    (S6), so `aitna.test_import_guard` compares it, and only `--update-samples` writes it."""
+    from grammar_freeze.texture_equiv import build_tree, sample_tree3
+    out = {}
+    for m, src in std_library().items():
+        for st in parse(src):
+            whole = type(st).__name__ == "LetStmt" and st.ann == "Material" \
+                or type(st).__name__ == "FnStmt" and st.ret == "Material" and len(st.defaults) == len(st.params)
+            if not whole:       # a `fn` that needs an argument has no look of its own
+                continue
+            prog = picks.program(parse(f'import std "{m}"\nx = shape {{\n  part p = cube(1)\n'
+                                       f'  finish p with: {m}.{st.name}\n}}\n'), "/ws")
+            wire = IR.asset_to_json(IR.compile_ir(prog[-1], {}, program=prog, base_dir="/ws",
+                                                  source="x.aitna", source_root=None))
+            mat = wire["finishes"][-1]["material"]      # the look comes after the filling
+            out[f"{m}.{st.name}"] = {
+                k: [[round(c, 9) for c in sample_tree3(build_tree(v), p, [0.0] * 3, [1.0] * 3)]
+                    for p in _POINTS]
+                for k, v in mat.items() if k in ("base_colour", "roughness", "metallic", "normal")
+                and v is not None}
+    return {"points": _POINTS, "materials": out}
+
+
+def look_moved() -> list:
+    """The entries whose samples differ from the golden by more than 1e-6."""
+    with open(SAMPLES, encoding="utf-8") as fh:
+        old, new = json.load(fh)["materials"], samples()["materials"]
+
+    def flat(e):
+        return [(k, c) for k in sorted(e) for row in e[k] for c in row]
+    return [n for n in sorted({*old, *new}) if n not in old or n not in new
+            or len(flat(old[n])) != len(flat(new[n]))
+            or any(a[0] != b[0] or abs(a[1] - b[1]) > 1e-6 for a, b in zip(flat(old[n]), flat(new[n])))]
+
+
 def files() -> dict:
     """`{path: text}` of each file that this script owns."""
     lib = std_library()
@@ -86,6 +129,10 @@ def stale() -> list:
 
 
 if __name__ == "__main__":
+    if "--update-samples" in sys.argv:
+        with open(SAMPLES, "w", encoding="utf-8") as fh:
+            json.dump(samples(), fh, indent=1)
+            fh.write("\n")
     os.makedirs(os.path.join(SRC, "std"), exist_ok=True)
     want = files()
     for path in stale():

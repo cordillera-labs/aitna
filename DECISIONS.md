@@ -5876,6 +5876,10 @@ set the bar: they must look very good, at the grade of a 4K asset. A material is
 that reaches the bar. An image is allowed where it does not. The file format of an image is open:
 it is whatever the game engines read well. A large image need not be in the binary.
 
+The library has ONE module for finished materials, `import std "materials"`, for metals, woods and
+the rest: each of four blind authors wrote that name. The user ruled it, and approved the six brushed
+metals, on 2026-12-30 (relayed by the coordinating session).
+
 What this record does not settle is in TODO.md, "Finished materials in the standard library".
 
 ## Instancing and lossy compression are export options, and the target decides (RATIFIED by Alex, 2026-12-29)
@@ -6510,9 +6514,11 @@ names below and on default values for the params of a `fn`: "yes to both, new na
 - **The name of the thing is the material:** `mat.brass`, `mat.walnut`, `mat.oak` (white oak). A finish stands in front, `mat.brushed_brass`.
 - **A coat has ready values and a function:** `mat.anodized_blue`, and `mat.anodized_aluminium(colour: …)` for any colour.
 - **A wood takes its trunk as a param with a default**, `fn walnut(trunk: Frame = along_x)`. So `mat.walnut` has its grain along X,
-  and `mat.walnut(trunk: …)` turns it. This needs the default values of a `fn`, which have a branch of their own.
+  and `mat.walnut(trunk: …)` turns it.
+- **A brushed metal is a finish ON a metal:** `mat.brushed(colour, roughness, metal: mat.brass)`. The lines cover the metal, and the
+  metal gives the weight and the look of a broken face. With no `metal:` it is steel, and the page says so.
 
-**Why these names.** They are what four cold authors wrote (round r60, 2 Haiku and 2 Sonnet, one shot each), who knew only that a library exists:
+**Why these names.** They are what four cold authors wrote (round r61, 2 Haiku and 2 Sonnet, one shot each), who knew only that a library exists:
 
 | | what the authors wrote | the first draft |
 |---|---|---|

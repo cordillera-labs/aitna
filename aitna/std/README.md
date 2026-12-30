@@ -27,7 +27,7 @@ The metals have the typical value of one alloy:
 | material | alloy | kg/m³ | source |
 |---|---|---|---|
 | aluminium | 6061 | 2700 | [ASM data, Quickparts](https://quickparts.com/wp-content/uploads/2024/05/Aluminum-6061.pdf) |
-| stainless steel, brushed steel | 304 | 8000 | [AIMS density chart](https://aimsindustrial.com.au/blogs/product-guides/material-density-chart) |
+| stainless steel (also below `brushed_steel`) | 304 | 8000 | [AIMS density chart](https://aimsindustrial.com.au/blogs/product-guides/material-density-chart) |
 | steel | mild steel 1018 | 7870 | [AZoM](https://www.azom.com/article.aspx?ArticleID=9138) |
 | cast iron | grey, class 20 | 7150 | [Engineering Toolbox](https://www.engineeringtoolbox.com/metal-alloys-densities-d_50.html) |
 | brass | C26000 | 8530 | [alloy table](https://www.scribd.com/doc/53017404/alloys); one other chart has 8440 |

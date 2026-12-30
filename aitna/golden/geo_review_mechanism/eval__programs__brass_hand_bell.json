@@ -1,0 +1,22 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 10,
+  "ok": true,
+  "parts": [
+    "body",
+    "clapper",
+    "collar",
+    "ferrule",
+    "finial",
+    "handle",
+    "lip",
+    "shoulder_band",
+    "staple",
+    "waist_band"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/brass_hand_bell.aitna",
+  "shape": "brass_hand_bell",
+  "tier": "mechanism"
+}

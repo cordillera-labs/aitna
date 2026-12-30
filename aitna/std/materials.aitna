@@ -30,8 +30,9 @@ let black_oxide: Material = material(inside: steel, metallic: 0.6, base_colour: 
 let chrome: Material = material(inside: steel, metallic: 1, base_colour: (0.55, 0.56, 0.56), roughness: 0.05)
 
 # ---- brushed metals
-# The brush lines stand across the X axis of a part, so turn the part to
-# turn the grain. The grain repeats every 0.2 m, and each line runs the length of the part.
+# The brush lines are slices of constant X of the finished part: they run along Y on a top face and
+# along Z on a front face. A face that faces X shows no lines. `rotz` in the part does not turn
+# them, and `attach` does. The grain repeats every 0.2 m.
 
 fn hairline(n: Count): Texture = pattern(wave, pitch: 0.2 / n)
 
@@ -41,19 +42,20 @@ let middle: Texture = 0.25 * (hairline(271) + hairline(197) + hairline(144) + ha
 let wide: Texture = 0.25 * (hairline(77) + hairline(56) + hairline(41) + hairline(30))
 let grain: Texture = 0.5 * fine + 0.3 * middle + 0.2 * wide
 
-# A brushed metal of any colour. `roughness` is that of the smooth lines.
-fn brushed(colour: Vec, roughness: Ratio, density: Scalar): Material = material(density: density,
+# A brushed metal of any colour. `roughness` is that of the smooth lines, and `metal` is what
+# the lines are on.
+fn brushed(colour: Vec, roughness: Ratio, metal: Material = steel): Material = material(inside: metal,
   base_colour: mix(0.86 * colour, colour, mask: pattern(noise, pitch: 0.05)),
   metallic: 1,
   roughness: roughness + 0.2 * smoothstep(grain, 0.32, 0.68),
   normal: 0.12 * grain)
 
-let brushed_steel: Material = brushed((0.61, 0.61, 0.61), 0.24, 8000)       # stainless 304
-let brushed_aluminium: Material = brushed((0.86, 0.87, 0.88), 0.28, 2700)   # 6061
-let brushed_brass: Material = brushed((0.85, 0.66, 0.33), 0.24, 8530)       # C26000
-let brushed_bronze: Material = brushed((0.68, 0.42, 0.21), 0.24, 8800)      # C90700
-let brushed_copper: Material = brushed((0.90, 0.54, 0.40), 0.24, 8890)      # C11000
-let brushed_titanium: Material = brushed((0.52, 0.49, 0.45), 0.32, 4510)    # grade 2
+let brushed_steel: Material = brushed((0.61, 0.61, 0.61), 0.24, stainless_steel)
+let brushed_aluminium: Material = brushed((0.86, 0.87, 0.88), 0.28, aluminium)
+let brushed_brass: Material = brushed((0.85, 0.66, 0.33), 0.24, brass)
+let brushed_bronze: Material = brushed((0.68, 0.42, 0.21), 0.24, bronze)
+let brushed_copper: Material = brushed((0.90, 0.54, 0.40), 0.24, copper)
+let brushed_titanium: Material = brushed((0.52, 0.49, 0.45), 0.32, titanium)
 
 # ---- woods, dry in air, at a moisture of 12 %
 # The trunk of a wood is a frame: its heart, and as `normal:` its direction. The heart of these is a
@@ -91,20 +93,20 @@ fn wood(trunk: Frame, early: Vec, late: Vec, year: distance, contrast: Ratio, su
     roughness: 0.42 + 0.12 * fibre + 0.2 * pores * pore - 0.1 * rays * ray)
 }
 
-# The grain of these goes along X.
-let walnut: Material = wood(along_x, early: (0.2, 0.1, 0.05), late: (0.06, 0.026, 0.014), year: 0.009,
+# The grain of these goes along X. Another trunk turns it: `walnut(along_y)`.
+fn walnut(trunk: Frame = along_x): Material = wood(trunk, early: (0.2, 0.1, 0.05), late: (0.06, 0.026, 0.014), year: 0.009,
   contrast: 0.6, summer: 0.35, uneven: 1, pores: 0.6, banded: 0.4, rays: 0, streaks: 1, density: 609)
-let oak: Material = wood(along_x, early: (0.52, 0.335, 0.175), late: (0.33, 0.19, 0.088), year: 0.006,
+fn oak(trunk: Frame = along_x): Material = wood(trunk, early: (0.52, 0.335, 0.175), late: (0.33, 0.19, 0.088), year: 0.006,
   contrast: 0.35, summer: 0.3, uneven: 0.5, pores: 0.9, banded: 1, rays: 1, streaks: 0, density: 753)
-let red_oak: Material = wood(along_x, early: (0.52, 0.3, 0.165), late: (0.32, 0.155, 0.075), year: 0.007,
+fn red_oak(trunk: Frame = along_x): Material = wood(trunk, early: (0.52, 0.3, 0.165), late: (0.32, 0.155, 0.075), year: 0.007,
   contrast: 0.35, summer: 0.3, uneven: 0.5, pores: 0.9, banded: 1, rays: 0.6, streaks: 0, density: 705)
-let maple: Material = wood(along_x, early: (0.74, 0.55, 0.35), late: (0.56, 0.36, 0.19), year: 0.008,
+fn maple(trunk: Frame = along_x): Material = wood(trunk, early: (0.74, 0.55, 0.35), late: (0.56, 0.36, 0.19), year: 0.008,
   contrast: 0.35, summer: 0.1, uneven: 0.6, pores: 0.06, banded: 0, rays: 0.15, streaks: 0.12, density: 705)
-let cherry: Material = wood(along_x, early: (0.38, 0.175, 0.082), late: (0.24, 0.092, 0.04), year: 0.007,
+fn cherry(trunk: Frame = along_x): Material = wood(trunk, early: (0.38, 0.175, 0.082), late: (0.24, 0.092, 0.04), year: 0.007,
   contrast: 0.4, summer: 0.12, uneven: 0.6, pores: 0.12, banded: 0.1, rays: 0.2, streaks: 0.2, density: 561)
-let ash: Material = wood(along_x, early: (0.72, 0.55, 0.36), late: (0.5, 0.33, 0.185), year: 0.008,
+fn ash(trunk: Frame = along_x): Material = wood(trunk, early: (0.72, 0.55, 0.36), late: (0.5, 0.33, 0.185), year: 0.008,
   contrast: 0.5, summer: 0.3, uneven: 0.7, pores: 0.55, banded: 1, rays: 0, streaks: 0, density: 673)
-let white_pine: Material = wood(along_x, early: (0.77, 0.55, 0.31), late: (0.52, 0.27, 0.1), year: 0.01,
+fn white_pine(trunk: Frame = along_x): Material = wood(trunk, early: (0.77, 0.55, 0.31), late: (0.52, 0.27, 0.1), year: 0.01,
   contrast: 0.9, summer: 0.6, uneven: 0.4, pores: 0, banded: 0, rays: 0, streaks: 0, density: 400)
-let teak: Material = wood(along_x, early: (0.38, 0.21, 0.09), late: (0.17, 0.08, 0.032), year: 0.007,
+fn teak(trunk: Frame = along_x): Material = wood(trunk, early: (0.38, 0.21, 0.09), late: (0.17, 0.08, 0.032), year: 0.007,
   contrast: 0.45, summer: 0.25, uneven: 0.6, pores: 0.6, banded: 1, rays: 0, streaks: 0.45, density: 660)

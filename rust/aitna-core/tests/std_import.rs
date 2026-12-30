@@ -3,7 +3,7 @@
 //! library in `tests/std_library/`, with `/ws` as the import root.
 
 use aitna_core::modules::{Library, Resolver};
-use aitna_core::{ast::StmtKind, compile, parse, sem};
+use aitna_core::{ast::StmtKind, compile, parse, picks, sem};
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -44,6 +44,41 @@ fn a_library_import_gives_what_the_reference_gives() {
         assert_eq!(wire, r["wire"], "{src}");
     }
     assert!(rows.iter().filter(|r| !r["wire"].is_null()).count() >= 2);
+}
+
+/// The look of each material of the library, at the points of the golden that the reference
+/// wrote (`gen_std.py --update-samples`).
+#[test]
+fn each_material_has_the_look_of_the_golden() {
+    use aitna_core::texbake::{node_from_value, sample_node_at, Sample, SolidAt};
+    let golden = concat!(env!("CARGO_MANIFEST_DIR"), "/../../aitna/golden/std_samples.json");
+    let golden: Value = serde_json::from_str(&std::fs::read_to_string(golden).unwrap()).unwrap();
+    let vec3 = |v: &Value| [0, 1, 2].map(|k| v[k].as_f64().unwrap());
+    let materials = golden["materials"].as_object().unwrap();
+    assert!(materials.len() >= 6);
+    for (name, channels) in materials {
+        let module = name.split('.').next().unwrap();
+        let src = format!("import std \"{module}\"\nx = shape {{\n  part p = cube(1)\n  finish p with: {name}\n}}\n");
+        // a wood is a `fn` with a default trunk, so the bare name needs the pass of the defaults
+        let read = picks::prepare(parse(&src).unwrap(), Some(Path::new("/ws")), &Resolver::default(), Some("x"), &Default::default()).unwrap();
+        let prog = read.program;
+        let StmtKind::Shape { name: shape, body } = &prog.last().unwrap().kind else { panic!() };
+        let asset = compile::compile_static_in_with_resolver(
+            shape, body, &src, Some("x.aitna"), &Default::default(), &prog, Some(Path::new("/ws")), &read.resolver,
+        )
+        .unwrap();
+        let wire = serde_json::from_str::<Value>(&asset.to_wire()).unwrap();
+        for (channel, rows) in channels.as_object().unwrap() {
+            let node = node_from_value(&wire["finishes"].as_array().unwrap().last().unwrap()["material"][channel], None).unwrap();
+            for (p, want) in golden["points"].as_array().unwrap().iter().zip(rows.as_array().unwrap()) {
+                let solid = Some(SolidAt { p: vec3(p), lo: [0.0; 3], span: [1.0; 3], n: [0.0; 3] });
+                let got = sample_node_at(&node, &Sample { uv: [0.0; 2], puv: [0.0; 2], solid });
+                for (a, b) in got.iter().zip(vec3(want)) {
+                    assert!((a - b).abs() < 1e-6, "{name} {channel} at {p}: {a}, the golden has {b}");
+                }
+            }
+        }
+    }
 }
 
 /// Each module that ships must pass the checker.
