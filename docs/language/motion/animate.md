@@ -45,6 +45,16 @@ animate raise once
 
 - **`period: 2` is the time of one round in seconds.** `rate: 2` is two rounds in one second. Give one of them.
 - With no time, a round takes 1.6 seconds, and the checker reminds you with `W-ANIM-PERIOD`.
+- **The name of the movement works too**: `animate a loop period: 2` plays `turn`, because its movement is named `a`.
+  If a `param` or another joint has that name, that one plays, and `I-ANIM-NAME` says so:
+
+```aitna warns I-ANIM-NAME
+param b: distance in 0..0.05 = 0
+part pin = cyl(0.006, 0.02) |> move((0, -0.042, 0.03 + b))
+finish pin with: orange
+animate b pingpong period: 2
+```
+
 - `over 0.2..0.8` plays only a piece of the range, in the same unit as the range.
 - **Choose periods that divide the longest one**: 6, 3 and 1.5 seconds. Then the exported clip is short and closes.
 - `once` goes to a clip of its own in the GLB:
@@ -53,20 +63,11 @@ animate raise once
 animate raise once
 ```
 
-- `animate` also takes the name of a DOF: `animate b loop period: 2` moves `raise`. If a `param` has that name too,
-  the `param` moves, and `I-ANIM-NAME` says that the joint stands still:
-
-```aitna warns I-ANIM-NAME
-param b: angle in 0..1 = 0
-part tip = cube(0.02) |> rotz(b) |> move((0, 0, 0.3))
-animate b loop period: 2
-```
-
 See also: [Soft, snappy, bouncy](easing.md).
 
 ## Mistakes
 
 ```aitna wrong
 animate turn loop  # W-ANIM-PERIOD: give a time, `period: 2`
-animate base loop period: 1  # E-NAME: the name of a joint or a `param`, not of a part
+animate base loop period: 1  # E-NAME: the name of a joint, its movement or a `param`, not of a part
 ```
