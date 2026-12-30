@@ -6,12 +6,17 @@
 //!
 //! REVIEWED. The mechanism tier moves the wings, the intakes, the nozzles, the radiators and
 //! the turret over their domains. No error and no warning may stay, at both ends and in the
-//! middle of `character`, with each mast and each turret.
+//! middle of `character`, with each mast and each turret, with both folds of the wing tips,
+//! and with a short and a long neck.
+//!
+//! A review of a program with named picks reviews each other option too, so one call here would
+//! take six reviews. The test narrows each pick to the one option that it names, and the calls
+//! run beside each other. Each option is in at least one of them.
 //!
 //! MEASURED. The export of a fresh ship holds no picture. A rusted ship stays inside the
 //! budget of the asset: 128 MB of graphics memory and a file of 16 MB.
 //!
-//! RELEASE ONLY, like the mesh gate: one review takes 12 s to 35 s in release.
+//! RELEASE ONLY, like the mesh gate: one review takes one to three minutes in release.
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -19,12 +24,30 @@ fn source() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../aitna/gallery/strike_craft.aitna")
 }
 
-fn review(params: &str) {
+/// The program with one option in each pick.
+fn narrowed(mast: &str, turret: &str, fold: &str) -> String {
+    let mut text = std::fs::read_to_string(source()).unwrap();
+    for (head, option) in
+        [("param mast: Shape in <", mast), ("param turret: Shape in <", turret), ("param tip_fold: Vec3 in <", fold)]
+    {
+        // the last place is the ship. A helper before it keeps its two options
+        let at = text.rfind(head).unwrap_or_else(|| panic!("no `{head}`")) + head.len();
+        let end = at + text[at..].find('\n').unwrap();
+        assert!(text[at..end].contains(option), "`{head}` has no option {option}");
+        text.replace_range(at..end, &format!("{option}> = {option}"));
+    }
+    text
+}
+
+fn review(label: &str, picks: [&str; 3], params: &str) {
+    let path = std::env::temp_dir().join(format!("strike_{label}_{}.aitna", std::process::id()));
+    std::fs::write(&path, narrowed(picks[0], picks[1], picks[2])).unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_aitna"))
         .args(["review", "--json", "--tier=mechanism", "--params", params])
-        .arg(source())
+        .arg(&path)
         .output()
         .expect("launch aitna");
+    std::fs::remove_file(&path).unwrap();
     let review: serde_json::Value = serde_json::from_slice(&out.stdout)
         .unwrap_or_else(|e| panic!("{params}: {e}: {}", String::from_utf8_lossy(&out.stderr)));
     assert!(review["parts"].as_array().unwrap().len() > 100, "{params}: parts are missing");
@@ -43,19 +66,37 @@ fn review(params: &str) {
 #[test]
 #[cfg_attr(debug_assertions, ignore = "slow in debug: run with --release")]
 fn the_calm_ship_reviews_clean() {
-    review(r#"{"character": 0, "mast": 1, "turret": 1}"#);
+    review("calm", ["mast_dish", "railgun", "tips_meet"], r#"{"character": 0, "neck": 2.4}"#);
 }
 
 #[test]
 #[cfg_attr(debug_assertions, ignore = "slow in debug: run with --release")]
 fn the_default_ship_reviews_clean() {
-    review("{}");
+    review("default", ["mast_array", "twin_cannon", "tips_meet"], "{}");
 }
 
 #[test]
 #[cfg_attr(debug_assertions, ignore = "slow in debug: run with --release")]
 fn the_sharp_ship_reviews_clean() {
-    review(r#"{"character": 1, "mast": 2, "turret": 2}"#);
+    review("sharp", ["mast_sensor", "missile_box", "tips_meet"], r#"{"character": 1, "neck": 14}"#);
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "slow in debug: run with --release")]
+fn the_calm_ship_with_its_tips_on_the_hull_reviews_clean() {
+    review("calm_hull", ["mast_sensor", "twin_cannon", "on_hull"], r#"{"character": 0}"#);
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "slow in debug: run with --release")]
+fn the_ship_with_its_tips_on_the_hull_reviews_clean() {
+    review("hull", ["mast_dish", "missile_box", "on_hull"], "{}");
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "slow in debug: run with --release")]
+fn the_sharp_ship_with_its_tips_on_the_hull_reviews_clean() {
+    review("sharp_hull", ["mast_array", "railgun", "on_hull"], r#"{"character": 1}"#);
 }
 
 fn export_bytes(label: &str, params: &str) -> Vec<u8> {

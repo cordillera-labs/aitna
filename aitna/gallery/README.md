@@ -59,7 +59,10 @@ geometry's arc-length U.
     the corners, the plan of the wing, the nose, the crest, the tail and the rake of the panel lines.
   - **The stripes are geometry.** The plating is cut into colour regions, so a stripe crosses the panel lines
     with a sharp edge. A fresh ship holds no texture. `condition` adds chips, stains, rust and soot.
-  - Three masts and three turrets share two ports. The mechanism review finds no error and no warning.
+  - **Named choices:** three masts and three turrets share two ports, and `tip_fold` picks how the wings rest in
+    space. With `tips_meet` the tips lean in to an arch and stop 15 cm apart. With `on_hull` they fold over and lie on the
+    back of the ship. The clip follows the choice. One exported file holds one choice.
+  - `neck` moves the head from 2.4 m to 14 m ahead of the shoulder. Rings and tanks fill the neck at each length.
 
 ## Working machine
 
