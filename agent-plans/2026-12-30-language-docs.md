@@ -60,7 +60,8 @@ page to leave out.
 
 - `aitna docs sweep twist` prints the best pages, and `aitna docs materials/grain` prints one. The pages are in the
   binary, so it works offline and matches the version.
-- An error of the CLI names its page.
+- An error of the CLI, and of the IDE, names its page. `tools/docs/check.py` knows the pairs: each tested mistake
+  has a code and a page.
 - The agent in the IDE gets two tools, search and read, in place of the whole sheet in its prompt.
 - People search on the site, from the same files. An `llms.txt` points agents to the index.
 
@@ -76,3 +77,11 @@ errors. Then the sheet can become a short core that is generated or cut by hand.
    of `together/`. Show it to Alex.
 2. The other sections, from the cheatsheet, section by section.
 3. The CLI and the IDE tools. 4. The eval. 5. The site.
+
+## 8. State
+
+- 2026-12-30: step 1 is in #148. The eval of round r59 (36 cold authors): of 12 points for the pictures, Sonnet
+  has 12 with the pages and 8 with the sheet, Haiku 7 and 4, with a third of the text. One author for each cell.
+- The two tools of the IDE agent are built on `feat/agent-docs-tools`. The sheet stays whole in the prompt until a
+  run of the real agent shows that the index and the tools are at least as good.
+- The tab for people in the IDE comes after `shapes/` and `place/`.
