@@ -269,7 +269,7 @@ let dc_slate: Material = material(name: "BenchSlate", base_colour: (0.28, 0.3, 0
 
 dc_yoke = shape {
   param swing: angle in -0.7..0.7 = 0.25  # yaw about the vertical kingpin
-  param lift: angle in -0.5..0.5 = 0.15  # pitch about the cross-pin
+  param lift: angle in -0.7..0.7 = 0.15  # pitch about the cross-pin
   param pin_radius: distance in 0.008..0.02 = 0.011  # kingpin; the cross-pin is 9/11 of it
   param arm_length: distance in 0.095..0.4 = 0.11  # kingpin axis to cross-pin axis
   param limb_length: distance in 0.05..0.4 = 0.11  # cross-pin axis to `pad`
