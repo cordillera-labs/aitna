@@ -121,6 +121,21 @@ to → carry-on-a-morph is `cinematic`, not realtime). Per-frame procedural rebu
 (topology-changing morphs, n-gon side count, combinator copy count) has NO realtime
 form — it is authoring/preview + offline only.
 
+**Built 2026-12-29 (AF-303, AF-272), in the Rust GLB writer and in both live viewports.**
+`part_motion.rs` decides what a node can carry, from the compiled part and not from the source.
+A part is a chain of transforms over a core. `M(v)` is the product of that chain at the channel
+value `v`. If the core is the same at each value, the motion is `D(v) = M(v)·M(v₀)⁻¹`, where `v₀`
+is the value of the build. `part_motion::frame` finds one rigid frame `B` for each part, for which
+`D(v)·B = T·R·S`: its origin is the point that moves least, and its axes are the axes of the scale.
+The outer node of the part has the tracks of `T`, `R` and `S`. The mesh node below it has `B⁻¹`.
+The vertices do not change.
+
+`W-ANIM-GEOM` reports a channel that no such frame carries, with the reason and the parts: another
+shape, a shear, a size of 0 at rest, a moving joint axis. It is a warning and not the error for a
+lost part. `W-SEAT-DROPPED` is a warning for the same reason: the part IS in the file, at the place
+of the build. Only its motion is absent. The Blender export skips all of these channels with a
+note, and a Blender render builds the mesh for each frame.
+
 ## Language decisions owned by spec/ (pointers)
 
 - Grammar-freeze batch — parenthesized expression calls (replace juxtaposition;
@@ -3311,6 +3326,10 @@ reach the evaluator's freeze path from source any more, so that path is
 DEFENSIVE-only (TECH_DEBT.md records the stale baked goldens the retirement
 leaves for the next Blender bake wave).
 
+**2026-12-29 (AF-302): the rule covers each expression.** The size of a part that reads a DOF name
+passed the checker, and the build then stopped with "unbound name". The checker gives the same code
+for it, at the name.
+
 ## W-ZFIGHT coplanarity is an exact predicate; the rounded key is a filter
 
 Ratified 2026-08-13, IMPLEMENTED the same day (`aitna/coplanar.py`,
@@ -5566,6 +5585,25 @@ can hold a length that no matrix scales (`round`, `shell`).
   the rounding of the move gave that cone a volume, and the boolean accepted it. The
   boolean now refuses it at each place, as it did at the origin.
 
+## Equal items of an array realize once (2026-12-29)
+
+An array in one part is a `Group`. Before, the realizer cut each copy of a boolean again
+(AF-216). Now `realize_item` (`rust/aitna-core/src/realize.rs`) applies the section above to
+an item: it realizes in its own frame, and a later item with an equal shape and scale is a
+copy of that mesh. 840 copies of a slotted bench take 0.2 s, and they took 3.0 s.
+
+- **Only an item that holds a boolean, a bevel, a hull or a fracture.** Its mesh depends on
+  the f32 positions of the kernel, or it costs more than a copy. A plain solid realizes in
+  place with the bytes of before: a copy of it is not faster than a new one.
+- **The equality is `==` on `Geo`,** with no tolerance, and it reads the curves and the
+  places inside the shape too. It takes 0.0 and -0.0 as equal, which moves no point. A group remembers 64 shapes, because the search is linear.
+- **A copy gets the face ids of its own item.** `select::part_ids` gives equal nodes of two
+  items two ids, so `faces from` can name one item. `ids_of_copy` walks both items and maps
+  each id of the first one, with the ids of its bevelled and rounded faces.
+- **The output is one merged mesh, as before.** The GLB cannot share the items of one mesh
+  (`agent-plans/2026-12-29-copies-inside-a-part.md`).
+- **A mirror, an uneven scale and an SDF realize in place,** as for a part.
+
 ## Copies of a part share their vertices in the GLB (2026-12-29)
 
 Equal parts write their vertices one time (AF-113). The first copy writes them in the frame
@@ -5799,7 +5837,7 @@ without the jump, option C."
   the larger reach belongs to its own call. So the form is continuous in each `k`. The formula, the laws
   and the times are in `agent-plans/2026-12-29-soft-form-one-field.md` §4 on `feat/rust-motion-clash`.
 - The new meshes of the four changed corpus files are approved, so their goldens may be baked again.
-- Open: if `weld(…, fillet:)` takes each solid, as `smoothmin` does now. The user judges from pictures.
+- `weld(…, fillet:)` takes each solid too (its own entry of 2026-12-29).
 - `superfrustum` stays reserved (DEFERRED).
 
 ## The sweep of a point is a path, and `helix` is a library function (RATIFIED by Alex, 2026-12-29)

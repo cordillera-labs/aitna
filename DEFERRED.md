@@ -508,7 +508,14 @@ split is worth keeping at all — see TECH_DEBT "The pre/post-freeze parser spli
 Note the split is **not** just `#` vs `--`; it is also parenthesized-call-plus-
 clause vs juxtaposition, which is the construct that actually blocks these 23.
 
-## Rig diagnostics don't see INSIDE a stamping combinator — deferred, needs a fix
+## ~~Rig diagnostics don't see INSIDE a stamping combinator~~ BUILT (2026-12-29)
+
+**BUILT** in slice 0 of the symmetry plan: `check_instances` goes into the body of each layout,
+`mirror` included, and into each entry of a list. A `chain` of a segment whose joints are all free
+is `I-INERT` too, also with no driver, as the cheatsheet says. The same in another layout is silent
+on purpose: the keys of `airlock_keypad` and the buttons of `brushed_steel_panel` are free joints
+that wait for the engine. The text below is the finding as it was.
+
 
 `check_instances` (`checker.py:1120-1167`) is the gate for `E-INSTANCE` and
 `I-INERT` — "this instanced sub-shape can't move". It misses two shapes of
