@@ -377,8 +377,8 @@ mod tests {
     fn slide_default_is_absolute_travel_default_is_fraction() {
         // An undecidable/absent kind keeps the historic default per joint kind.
         let empty: Vec<Stmt> = Vec::new();
-        assert_eq!(decide_units("slide", None, None, &empty), ("absolute", None));
-        assert_eq!(decide_units("travel", None, None, &empty), ("fraction", None));
+        assert_eq!(decide_units("slide", None, None, &empty, &[]), ("absolute", None));
+        assert_eq!(decide_units("travel", None, None, &empty, &[]), ("fraction", None));
     }
 
     /// agent-plans/2026-07-29-numeric-sorts.md Phase B (numeric-sort enforcement slice, ratified
