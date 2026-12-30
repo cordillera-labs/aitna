@@ -1,5 +1,5 @@
 /**
- * The client side of `core-worker.js`: requests with an id, a time limit for each
+ * The client side of a compiler worker (`session-worker.js`): requests with an id, a time limit for each
  * request, and a respawn after a crash or a timeout. The IDE (`main.js`) and the
  * embeddable viewer (`view/live.js`) use it.
  *
@@ -8,10 +8,7 @@
  */
 let requestId = 0;
 
-const coreWorker = () =>
-  new Worker(new URL("./core-worker.js", import.meta.url), { type: "module" });
-
-export function makeWorkerClient(name, timeoutMs, { enabled = true, create = coreWorker } = {}) {
+export function makeWorkerClient(name, timeoutMs, { enabled = true, create }) {
   return {
     name,
     enabled,
