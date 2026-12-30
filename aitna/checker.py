@@ -292,6 +292,7 @@ PHASED = {"wave", "rings"}  # the patterns with bands that `phase:` can move
 # internal: no message prints it. Absent payload facet = UNRESOLVED. `TexTree`
 # marks a value composed by an operation (`mix`).
 TEX_SCALAR, TEX_COLOUR, TEX_TREE = "TexScalar", "TexColour", "TexTree"
+HAS_INSIDE = "HasInside"        # a Material that names the material under it
 # A Texture that only its annotation gives, as the result of `fn h(): Texture`. An
 # annotation hides the payload, so the checker must not refuse a product of it (AF-292).
 TEX_OPEN = "TexOpen"
@@ -2789,8 +2790,10 @@ class Checker:
                 for nd in (s.shape, s.to, s.by, s.at, s.roll):
                     if nd is not None:
                         used |= refgraph.ref_closure(sd, nd, dm, fns)
-            elif isinstance(s, A.FinishStmt) and s.material is not None:
-                used |= refgraph.ref_closure(sd, s.material, dm, fns)
+            elif isinstance(s, A.FinishStmt):
+                for nd in (s.material, s.inside):
+                    if nd is not None:
+                        used |= refgraph.ref_closure(sd, nd, dm, fns)
         return name in used
 
     def _check_over_domain(self, st: A.AnimateStmt):
@@ -3524,6 +3527,8 @@ class Checker:
                 roots.append(s.expr)
             elif isinstance(s, (A.FinishStmt, A.ReliefStmt)) and s.material is not None:
                 roots.append(s.material)
+                if getattr(s, "inside", None) is not None:
+                    roots.append(s.inside)
         weights = [call.named["density"] for root in roots for call in self._walk_calls(root)
                    if call.head == "material" and "density" in call.named]
         if any(self._refs_any(w, tainted) for w in weights):
@@ -6105,6 +6110,13 @@ class Checker:
                              "name:\"steel\"", v)
                 continue
             vt = self.infer(v)
+            if k == "inside":
+                if vt.sort not in (MATERIAL, TEXTURE, "Any"):
+                    self.err("E-SORT", f"material 'inside' must be a Material or a Texture, "
+                             f"got {vt.sort}", v)
+                elif HAS_INSIDE in vt.facets:
+                    self.err("E-ARG", vocab.INSIDE_TWICE, v)
+                continue
             if k == "emission" and TEX_TREE in vt.facets:
                 self.err("E-TEX-CHANNEL",
                          f"a composed texture on `{k}:` is not realized yet; "
@@ -6132,7 +6144,9 @@ class Checker:
                         and not (-1e-9 <= v.val <= 1.0 + 1e-9):
                     self.err("W-RANGE", f"material '{k}'={v.val} is outside [0,1] "
                              f"(metallic/roughness/transmission/alpha are unit ratios)", v)
-        return T(MATERIAL)
+        if "inside" in e.named and "density" in e.named:
+            self.err("E-ARG", vocab.INSIDE_AND_DENSITY, e.named["density"])
+        return T(MATERIAL, HAS_INSIDE) if "inside" in e.named else T(MATERIAL)
 
     def _warn_color_range(self, v: A.Node, chan: str):
         if isinstance(v, A.VecLit) and all(isinstance(c, A.Num) for c in v.items):
@@ -6409,6 +6423,7 @@ class Checker:
                      "finish needs a material — add `with:<material>`: "
                      "`finish <region> with:<material>` (§3.5)", st)
             return
+        tt = None
         if not (isinstance(st.target, A.Name) and st.target.id == "all"):
             tt = self.infer(st.target)
             if tt.sort not in (SOLID, SURFACE, GROUP, "Any", EMPTY):
@@ -6434,6 +6449,7 @@ class Checker:
         if st.uv and st.uv not in UV_MODES:
             self.err("E-DELIM", f"finish uv: must be one of "
                      f"{', '.join(sorted(UV_MODES))}, got '{st.uv}'", st)
+        self._check_inside(st, tt)
         self._check_pitch_mapping(st)
         self._check_frame_mapping(st)
         # a `finish` on a charted mark resolves one of two ways (§3.9), neither a
@@ -6443,6 +6459,23 @@ class Checker:
         # over the chart UVs. The metric-host requirement (flat face / cylinder
         # wall) is enforced at build, where the chart is known (a non-metric host
         # drops with a skip, the same as relief) — not statically here.
+
+    def _check_inside(self, st: A.FinishStmt, target):
+        """The `inside:` of a finish: the Material that fills the part, under the look of
+        `with:`. A list gives one for each copy of an array, as in `with:`."""
+        if st.inside is None:
+            return
+        many = isinstance(st.inside, A.ListLit)
+        for m in st.inside.items if many else [st.inside]:
+            mt = self.infer(m)
+            if mt.sort not in (MATERIAL, TEXTURE, "Any"):
+                self.err("E-SORT", f"finish `inside:` must be a Material or a Texture, "
+                         f"got {mt.sort}", m)
+            elif HAS_INSIDE in mt.facets:
+                self.err("E-ARG", vocab.INSIDE_TWICE, m)
+        one = target.elem if target is not None and target.sort == GROUP else target
+        if one is not None and one.sort == SURFACE:
+            self.err("E-ARG", vocab.INSIDE_OF_A_FACE, st.inside)
 
     # A chart a SurfaceSel head always builds without a metric scale: its chart
     # units are angles (`chart.py`: `metric=False` for conical and spherical).
@@ -6514,7 +6547,8 @@ class Checker:
                 return e if key in e.named else self._pitch_leaf(
                     e.named.get("phase"), depth + 1, key)
             if e.head in ("material",) + TEX_OP_HEADS:
-                for a in list(e.pos) + list(e.named.values()):
+                # the texture of an `inside:` is a field in the part, whatever `uv:` says
+                for a in list(e.pos) + [v for k, v in e.named.items() if k != "inside"]:
                     hit = self._pitch_leaf(a, depth + 1, key)
                     if hit is not None:
                         return hit

@@ -4918,7 +4918,8 @@ impl Sem {
             StmtKind::Emit(e) => {
                 self.infer(e);
             }
-            StmtKind::Finish { subject, material, uv } => {
+            StmtKind::Finish { subject, material, inside, uv } => {
+                let mut target = None;
                 // `check_finish` (4538): `finish all` — `all` is a shape-wide region
                 // keyword, not a reference. Else the target must be a Solid/Surface/
                 // Group region (E-SORT), and `with:` a Material/Texture (or a list).
@@ -4932,6 +4933,7 @@ impl Sem {
                             format!("finish target must be a part or surface region (Solid/Surface), got {}", tt.sort),
                         );
                     }
+                    target = Some(tt);
                 }
                 // material is None → E-FINISH-NOWITH (other row); only sort-check
                 // a present material.
@@ -4963,6 +4965,17 @@ impl Sem {
                                 );
                             }
                         }
+                    }
+                }
+                if let Some(m) = inside {
+                    let each = if let ExprKind::List(items) = &m.kind { items.as_slice() } else { std::slice::from_ref(m) };
+                    for it in each {
+                        let t = self.infer(it);
+                        self.check_inside_sort(&t, "finish `inside:`");
+                    }
+                    let one = target.as_ref().map(|t| if t.sort == GROUP { t.elem.as_deref().unwrap_or(t) } else { t });
+                    if one.is_some_and(|t| t.sort == SURFACE) {
+                        self.err("E-ARG", crate::signatures::INSIDE_OF_A_FACE.into());
                     }
                 }
                 self.check_pitch_mapping(subject, material.as_ref(), uv.as_deref());
@@ -5492,9 +5505,10 @@ impl Sem {
                             self.pitch_leaf(named_get(named, "phase")?, depth + 1, key)
                         })
                     }
+                    // the texture of an `inside:` is a field in the part, whatever `uv:` says
                     "material" | "mix" | "smoothstep" | "clamp" | "remap" => pos
                         .iter()
-                        .chain(named.iter().map(|(_, v)| v))
+                        .chain(named.iter().filter(|(k, _)| k != "inside").map(|(_, v)| v))
                         .find_map(|a| self.pitch_leaf(a, depth + 1, key)),
                     _ => None,
                 }
@@ -10267,6 +10281,10 @@ impl Sem {
                 continue;
             }
             let vt = self.infer(v);
+            if k == "inside" {
+                self.check_inside_sort(&vt, "material 'inside'");
+                continue;
+            }
             if k == "emission" && vt.facets.contains(TEX_TREE) {
                 self.err(
                     "E-TEX-CHANNEL",
@@ -10317,7 +10335,23 @@ impl Sem {
                 }
             }
         }
-        Type::new(MATERIAL)
+        if named_get(named, "inside").is_none() {
+            return Type::new(MATERIAL);
+        }
+        if named_get(named, "density").is_some() {
+            self.err("E-ARG", crate::signatures::INSIDE_AND_DENSITY.into());
+        }
+        Type::new(MATERIAL).with_facets([HAS_INSIDE])
+    }
+
+    /// The value of an `inside:`, of a material or of a finish: a Material with no
+    /// `inside:` of its own, or a Texture.
+    fn check_inside_sort(&mut self, t: &Type, what: &str) {
+        if !matches!(t.sort.as_str(), s if s == MATERIAL || s == TEXTURE || s == ANY) {
+            self.err("E-SORT", format!("{what} must be a Material or a Texture, got {}", t.sort));
+        } else if t.facets.contains(HAS_INSIDE) {
+            self.err("E-ARG", crate::signatures::INSIDE_TWICE.into());
+        }
     }
 
     /// `_warn_color_range` (checker.py 4465): a literal linear-rgb colour whose
@@ -12024,9 +12058,9 @@ fn collect_stmt_refs(st: &Stmt, out: &mut HashSet<String>) {
             }
         }
         StmtKind::Where(e) | StmtKind::Emit(e) => refd_names(e, out),
-        StmtKind::Finish { subject, material, .. } => {
+        StmtKind::Finish { subject, material, inside, .. } => {
             refd_names(subject, out);
-            if let Some(m) = material {
+            for m in [material, inside].into_iter().flatten() {
                 refd_names(m, out);
             }
         }
@@ -13196,11 +13230,13 @@ fn head_shadowed_in(body: &[Stmt], name: &str) -> bool {
 /// The expressions of a shape body that can hold a material: its `let`s and its finishes.
 fn material_roots(body: &[Stmt]) -> Vec<&Expr> {
     body.iter()
-        .filter_map(|s| match &s.kind {
-            StmtKind::Let { value, .. } => Some(value),
-            StmtKind::Finish { material, .. } | StmtKind::Relief { material, .. } => material.as_ref(),
-            _ => None,
+        .flat_map(|s| match &s.kind {
+            StmtKind::Let { value, .. } => [Some(value), None],
+            StmtKind::Finish { material, inside, .. } => [material.as_ref(), inside.as_ref()],
+            StmtKind::Relief { material, .. } => [material.as_ref(), None],
+            _ => [None, None],
         })
+        .flatten()
         .collect()
 }
 
@@ -13496,8 +13532,10 @@ fn anim_reaches_output(body: &[Stmt], name: &str) -> bool {
                     used.extend(cl(e));
                 }
             }
-            StmtKind::Finish { material: Some(m), .. } => {
-                used.extend(cl(m));
+            StmtKind::Finish { material, inside, .. } => {
+                for m in [material, inside].into_iter().flatten() {
+                    used.extend(cl(m));
+                }
             }
             _ => {}
         }
@@ -14553,6 +14591,8 @@ fn pm_sustained_turn_fraction(
 const TEX_SCALAR: &str = "TexScalar";
 const TEX_COLOUR: &str = "TexColour";
 const TEX_TREE: &str = "TexTree";
+/// `checker.HAS_INSIDE`: a Material that names the material under it.
+const HAS_INSIDE: &str = "HasInside";
 /// `checker.TEX_OPEN`: a Texture that only its annotation gives (AF-292).
 const TEX_OPEN: &str = "TexOpen";
 const TEXTURE_PATTERNS: &[&str] = &["checker", "grid", "noise", "gradient", "dots", "voronoi", "wave", "rings"];

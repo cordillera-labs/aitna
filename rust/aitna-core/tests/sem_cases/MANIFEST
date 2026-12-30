@@ -140,6 +140,13 @@ hull_stated_flat.aitna CLEAN
 hull_stated_solid.aitna E-SORT
 hull_two_args.aitna CLEAN
 inset_size_3tuple.aitna E-ARG
+inside_by_the_clause.aitna CLEAN
+inside_of_a_face.aitna E-ARG
+inside_of_a_number.aitna E-SORT
+inside_on_a_face_gives_the_look.aitna CLEAN
+inside_under_an_inside.aitna E-ARG
+inside_under_an_inside_key.aitna E-ARG
+inside_with_a_density.aitna E-ARG
 joint_to_region_port.aitna E-SORT
 let_ann_material_texture.aitna E-SORT
 let_ann_texture_solid.aitna E-SORT

@@ -978,6 +978,16 @@ BOUNDARY = [
     ("a_density_in_kg_per_m3", "s = shape {\n  part a = cube(1)\n  finish a with: material(density: 510)\n}\n", "CLEAN"),
     ("a_density_in_g_per_cm3", "s = shape {\n  part a = cube(1)\n  finish a with: material(density: 7.85)\n}\n", "W-RANGE"),
     ("a_density_of_nothing", "s = shape {\n  part a = cube(1)\n  finish a with: material(density: 0)\n}\n", "E-ARG"),
+    # what fills a part, under the look
+    *((f"inside_{n}", "s = shape {\n  let pine = material(density: 510)\n  let skin = material(metallic: 1, inside: pine)\n"
+       f"  part a = cube(1)\n  {line}\n}}\n", code) for n, line, code in (
+        ("by_the_clause", "finish a with: skin inside: pine", "CLEAN"),
+        ("on_a_face_gives_the_look", "finish (faces(a)) with: skin", "CLEAN"),
+        ("of_a_face", "finish (faces(a)) with: skin inside: pine", "E-ARG"),
+        ("under_an_inside", "finish a with: pine inside: skin", "E-ARG"),
+        ("under_an_inside_key", "finish a with: material(inside: skin)", "E-ARG"),
+        ("with_a_density", "finish a with: material(density: 510, inside: pine)", "E-ARG"),
+        ("of_a_number", "finish a with: skin inside: 3", "E-SORT"))),
     # a bare vector is a position or a direction, so a transform of it has no one meaning
     ("a_transform_of_a_point",
      "s = shape {\n  let v: Point = (0.3, 0, 0) |> move((0, 0, 1))\n"

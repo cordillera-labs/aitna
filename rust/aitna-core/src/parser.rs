@@ -633,9 +633,9 @@ fn walk_stmt_for_applied_value(s: &Stmt, hits: &mut Vec<u32>) {
         StmtKind::Named { value, .. } => walk_expr_for_applied_value(value, hits),
         StmtKind::Def { value, .. } => walk_expr_for_applied_value(value, hits),
         StmtKind::Emit(e) => walk_expr_for_applied_value(e, hits),
-        StmtKind::Finish { subject, material, .. } => {
+        StmtKind::Finish { subject, material, inside, .. } => {
             walk_expr_for_applied_value(subject, hits);
-            if let Some(e) = material {
+            for e in [material, inside].into_iter().flatten() {
                 walk_expr_for_applied_value(e, hits);
             }
         }
@@ -1192,15 +1192,17 @@ peg::parser! {
 
         rule finish_stmt() -> Stmt =
             lo:position!() kw("finish") subj:operand() opts:finish_opt()* hi:position!() {
-                let mut material = None; let mut uv = None;
+                let mut material = None; let mut inside = None; let mut uv = None;
                 for o in opts { match o {
                     FinishOpt::With(e) => material = Some(e),
+                    FinishOpt::Inside(e) => inside = Some(e),
                     FinishOpt::Uv(s) => uv = Some(s),
                 }}
-                StmtKind::Finish { subject: subj, material, uv }.spanned(span_of(spans, lo, hi))
+                StmtKind::Finish { subject: subj, material, inside, uv }.spanned(span_of(spans, lo, hi))
             }
         rule finish_opt() -> FinishOpt =
             lbl("with") e:operand() { FinishOpt::With(e) }
+            / lbl("inside") e:operand() { FinishOpt::Inside(e) }
             / lbl("uv") n:name_t() { FinishOpt::Uv(n.to_string()) }
 
         rule relief_stmt() -> Stmt =
@@ -1514,6 +1516,7 @@ fn desugar_spins(mut body: Vec<Stmt>) -> Vec<Stmt> {
 // option carriers for the statement clause loops
 enum FinishOpt {
     With(Expr),
+    Inside(Expr),
     Uv(String),
 }
 enum ReliefOpt {

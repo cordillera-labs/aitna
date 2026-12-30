@@ -70,6 +70,9 @@ b = shape {
         # Repaint is the upsert branch: preserve both its source position and
         # its projection hint rather than stacking a duplicate finish.
         request("add_finish", repaint, selector="hull", material="amber"),
+        # and what fills the part: the paint covers
+        *(request("add_finish", repaint.replace("with:steel", f"with:steel inside:{fill}"),
+                  selector="hull", material="amber") for fill in ("amber", "(matte((0.1, 0.2, 0.3)))")),
         # With no explicit shape the Python contract targets the final shape.
         request("name_surface", two_shapes, name="top", selector="planar(normal:(0,0,1)) on q"),
     ]

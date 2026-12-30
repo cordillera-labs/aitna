@@ -346,15 +346,23 @@ fn upsert_finish(
         format!("({selector})")
     };
     if let Some(existing) = existing {
-        let uv = match &existing.kind {
-            StmtKind::Finish { uv: Some(uv), .. } => format!(" uv:{uv}"),
-            _ => String::new(),
-        };
+        let mut keep = String::new();
+        if let StmtKind::Finish { inside, uv, .. } = &existing.kind {
+            // the paint covers; what fills the part stays
+            if let Some(text) =
+                inside.as_ref().and_then(|e| source.get(e.span.start as usize..e.span.end as usize))
+            {
+                keep = if valid_ident(text) { format!(" inside:{text}") } else { format!(" inside:({text})") };
+            }
+            if let Some(uv) = uv {
+                keep += &format!(" uv:{uv}");
+            }
+        }
         let (edited, mut info) = replace_statement(
             source,
             line_col(source, existing.span.start as usize).0,
             line_col(source, existing.span.start as usize).1,
-            &format!("finish {target} with:{material}{uv}"),
+            &format!("finish {target} with:{material}{keep}"),
         )?;
         info["replaced"] = serde_json::Value::Bool(true);
         Ok((edited, info))

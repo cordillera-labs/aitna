@@ -266,7 +266,8 @@ def enc_ast(n):
     if T == 'ReliefStmt':
         return ('relief', n.kind, enc_ast(n.target), enc_ast(getattr(n, 'depth', None)))
     if T == 'FinishStmt':
-        return ('finish', enc_ast(n.target), enc_ast(n.material), _uv(getattr(n, 'uv', None)))
+        return ('finish', enc_ast(n.target), enc_ast(n.material), _uv(getattr(n, 'uv', None)),
+                enc_ast(n.inside))
     if T == 'WhereStmt':  return ('where', enc_ast(n.expr))
     if T == 'EmitStmt':
         items = [enc_ast(x) for x in getattr(n, 'items', []) or []]
@@ -345,7 +346,8 @@ def enc_peg(t):
     if tag == 'relief':
         return ('relief', t[1], enc_peg(t[2]), enc_peg(t[3]))
     if tag == 'finish':
-        return ('finish', enc_peg(t[1]), enc_peg(t[2]), _uv(t[3]) if len(t) > 3 else None)
+        return ('finish', enc_peg(t[1]), enc_peg(t[2]), _uv(t[3]) if len(t) > 3 else None,
+                enc_peg(t[4] if len(t) > 4 else None))
     if tag == 'where':  return ('where', enc_peg(t[1]))
     if tag == 'emit':
         x = t[1]
@@ -487,7 +489,7 @@ def enc_rust(j):
         return ('relief', v.get('kind'), enc_rust(v.get('subject', v.get('target'))), enc_rust(v.get('depth')))
     if tag == 'Finish':
         return ('finish', enc_rust(v.get('subject', v.get('target'))), enc_rust(v.get('material')),
-                _uv(v.get('uv')))
+                _uv(v.get('uv')), enc_rust(v.get('inside')))
     if tag == 'Where':  return ('where', enc_rust(v))          # the Where value IS the predicate expr
     if tag == 'Emit':
         ev = enc_rust(v)                                       # v is a List expr (or a single item)

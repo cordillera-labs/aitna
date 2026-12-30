@@ -255,7 +255,7 @@ SIGNATURES = {
     "fracture": _sig("_", "dist count nx ny nz gap seed", form="`s |> fracture(count: 8)`"),
     # appearance
     "material": _sig("", "name base_colour metallic roughness emission emission_strength "
-                     "transmission ior alpha normal flow flow_width density",
+                     "transmission ior alpha normal flow flow_width density inside",
                      form="`material(base_colour: (1, 0, 0))`"),
     "texture": _sig("", "image pattern colours scale pitch range frame stretch phase decode filter",
                     form="`texture(pattern: checker)`", either="image|pattern scale|pitch"),
@@ -584,6 +584,15 @@ def fn_args_error(name, params, npos, named=(), kind="fn", words=(), by_name=())
         if kind == "fn" and p not in named:
             return f"fn `{name}` needs `{p}`. {takes}"
     return None
+
+
+# the texts of the errors of `inside:` (Rust twins: `signatures.rs`)
+INSIDE_TWICE = ("the material of an `inside:` has an `inside:` of its own. A part has one body: "
+                "give `inside:` the material that fills it")
+INSIDE_OF_A_FACE = ("`inside:` fills a part, and this target is a face, which has no inside. "
+                    "Write `inside:` in the finish of the part")
+INSIDE_AND_DENSITY = ("a material with an `inside:` covers a part, and a cover has no weight. "
+                      "Give `density:` to the material of the `inside:`")
 
 
 def density_fault(v):

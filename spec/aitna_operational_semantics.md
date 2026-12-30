@@ -2852,6 +2852,14 @@ A finish fills a solid and covers a face. For a part `P`, let `m` be the materia
 finish, in the order of specificity, whose target is a solid that holds `P` whole: `all`, the part,
 or a part of an instance. A finish of a side or of a region covers faces and adds no weight.
 
+- `finish P with: a inside: b` is two finishes with the target `P`: `b` fills `P`, then `a` covers its
+  faces. The second gives the look and adds no weight. `P` is a part, all parts, or a part of an
+  instance; on a face, the clause is `E-ARG`. A more specific finish still wins on its faces.
+- A material can name what is under it: `material(…, inside: b)`. On a part, `finish P with: a` is then
+  `finish P with: a inside: b`. On a face, `a` gives its look. A clause `inside:` replaces the key.
+- `uv:` belongs to the look. A `with: […]` or an `inside: […]` on an array gives entry `i % len` to copy `i`.
+- An `inside:` under an `inside:` is `E-ARG`, because a part has one body. So is a material with both
+  `inside:` and `density:`, because a cover has no weight.
 - The mass of `P` is `ρ · V`. `ρ` is the `density:` of `m`, in kg/m³, and `V` is the volume that the
   realized mesh of `P` encloses. A round part has the volume of its mesh, a little less than that of
   the curve. The centre of mass and the inertia are the integrals over the same mesh.

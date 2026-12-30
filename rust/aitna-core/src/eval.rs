@@ -5370,6 +5370,19 @@ impl<'a> Env<'a> {
                         return Err(format!("{code}: {why}"));
                     }
                 }
+                let inside = match g("inside") {
+                    None => None,
+                    Some(_) if g("density").is_some() => {
+                        return Err(format!("E-ARG: {}", crate::signatures::INSIDE_AND_DENSITY))
+                    }
+                    Some(e) => match crate::compile::eval_material_geo(e, self)? {
+                        None => return Err("E-SORT: material 'inside' must be a Material or a Texture".into()),
+                        Some(Geo::MaterialDef { inside: Some(_), .. }) => {
+                            return Err(format!("E-ARG: {}", crate::signatures::INSIDE_TWICE))
+                        }
+                        Some(m) => Some(Box::new(m)),
+                    },
+                };
                 let name = match g("name") {
                     Some(e) => match self.eval(e)? {
                         Val::Str(s) => json!(s),
@@ -5392,6 +5405,7 @@ impl<'a> Env<'a> {
                     name,
                     mid: mint_material_id(span),
                     density,
+                    inside,
                 })))
             }
             // A texture map (`_call_texture`): an image- or pattern-backed

@@ -242,6 +242,9 @@ pub enum StmtKind {
     Finish {
         subject: Expr,
         material: Option<Expr>,
+        /// The material that fills the part; `material` then covers it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        inside: Option<Expr>,
         uv: Option<String>,
     },
     Relief {

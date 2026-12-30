@@ -620,7 +620,7 @@ animates it; `travel`'s independent DOF defaults to `ratio in 0..1`.
 
 ```
 finish_stmt    ::= 'finish' operand finish_clause*         (* with: required *)
-finish_clause  ::= 'with:' operand | 'uv:' IDENT
+finish_clause  ::= 'with:' operand | 'inside:' operand | 'uv:' IDENT
 
 relief_stmt    ::= ('emboss' | 'engrave') operand relief_clause*  (* depth: required *)
 relief_clause  ::= 'depth:' operand | 'with:' operand

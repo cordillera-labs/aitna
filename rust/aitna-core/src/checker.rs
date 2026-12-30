@@ -174,8 +174,11 @@ impl Checker {
                 self.walk_stmts(body);
             }
             StmtKind::Where(e) | StmtKind::Emit(e) => self.walk_expr(e),
-            StmtKind::Finish { subject, material, .. } => {
+            StmtKind::Finish { subject, material, inside, .. } => {
                 self.walk_expr(subject);
+                if let Some(m) = inside {
+                    self.walk_expr(m);
+                }
                 if let Some(m) = material {
                     self.walk_expr(m);
                 } else {

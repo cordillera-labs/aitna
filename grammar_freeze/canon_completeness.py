@@ -127,6 +127,7 @@ DISPOSITION = {
     ('FinishStmt', 'target'):(CANON, 'finish region'),
     ('FinishStmt', 'material'):(CANON, 'material'),
     ('FinishStmt', 'uv'):    (CANON, 'uv projection hint'),
+    ('FinishStmt', 'inside'):(CANON, 'the material that fills the part'),
     ('ReliefStmt', 'kind'):  (CANON, 'emboss/engrave'),
     ('ReliefStmt', 'target'):(CANON, 'charted mark'),
     ('ReliefStmt', 'depth'): (CANON, 'relief depth'),
