@@ -27,11 +27,7 @@
     "no_golden": 0,
     "no_shape": 3,
     "overlap_depth_logged": 0,
-<<<<<<< a4720634d9403c5bbca5f8245eb44f71609e3c43
-    "pass": 350,
-=======
-    "pass": 344,
->>>>>>> 175b7585
+    "pass": 352,
     "ref_fail": 0,
     "skip": 0,
     "stale_known": 0
