@@ -29,10 +29,7 @@ pub fn pieces_glb_native(
             .unwrap_or("the build failed")
             .to_string()
     };
-    let params = parse_params(params_json).map_err(said)?;
     let prof = parse_profile(profile).map_err(said)?;
-    let prog = aitna_core::parse(src).map_err(|e| e.message())?;
-    let (name, body) = shape_at(&prog, entry_index(&prog, path).ok_or(NO_ENTRY)?);
     let base = Path::new(path).parent();
     let base = base.map(|p| {
         if p.as_os_str().is_empty() {
@@ -41,15 +38,19 @@ pub fn pieces_glb_native(
             p
         }
     });
+    let build = aitna_core::picks::open(src, path, None, params_json, base, &Default::default())
+        .map_err(|e| e.to_string())?;
+    let prog = build.program;
+    let (name, body) = shape_at(&prog, entry_index(&prog, path).ok_or(NO_ENTRY)?);
     let ir = compile_entry(
         name,
         body,
         src,
         path,
-        &params,
+        &build.params,
         &prog,
         base,
-        &Default::default(),
+        &build.resolver,
     )?;
     pieces_glb(&ir, base, prof, texture_size.into())
 }
