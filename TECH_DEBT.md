@@ -3144,3 +3144,16 @@ parameters and drivers are in it), `anim`, `materials`, and `review` in its thre
 equal, so the static walks (`relations.rs`, `texdecode.rs`, `dof_reach.rs`, `level.rs`,
 `fn_memo.rs`, `sem.rs`) show no fault. The same programs with each edit of `rewrite.rs` gave
 AF-321.
+
+**Not checked:** the static walks, which hold no `Env`: `letmap` and `defmap` in
+`relations.rs`, the names of a finish in `compile.rs`, `texdecode.rs`, `dof_reach.rs`,
+`level.rs`, `fn_memo.rs`, and the checker (`sem.rs`). A fault there gives a wrong message, or
+a clip or an edge that is absent.
+
+## One case of `ide_envelope_equiv` takes minutes in the Python service (2026-12-30)
+
+`tracks_envelope_matches_the_service` asks `grammar_freeze/ide_envelope_ref.py --tracks` for three assets.
+`gripper` and `hinge_walker` take 1 s. `octopod_strider` takes more than 100 s, and it did so on `main` of
+2026-12-29. The Rust half is fast.
+
+**Exit:** profile the tracks of that asset in the service, or take a smaller asset with the same joints.

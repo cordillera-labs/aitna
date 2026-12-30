@@ -10239,14 +10239,14 @@ impl Sem {
                 } else if sorts.len() > 1 {
                     self.err(
                         "E-SORT",
-                        format!("weld needs a UNIFORM group — got a mix of {}", sorts.iter().cloned().collect::<Vec<_>>().join(", ")),
+                        format!("weld needs a UNIFORM group — got a mix of {}. A `weld` is one solid: make a solid of each surface first (`extrude`, `thicken`)", sorts.iter().cloned().collect::<Vec<_>>().join(", ")),
                     );
                     t(SOLID, &[FACES, EDGES])
                 } else {
                     let s = sorts.iter().next().unwrap().clone();
                     if s == SURFACE {
                         if ops.iter().any(|o| o.sort == SURFACE && !o.has(PLANAR)) {
-                            self.err("E-CAP", "weld of surfaces folds coplanar PLANAR surfaces — a curved surface can't ∪-fold".into());
+                            self.err("E-CAP", "weld of surfaces folds coplanar PLANAR surfaces — a curved surface has no inside, so it can't ∪-fold. Give it a thickness first: `s |> thicken(0.01)`. To keep surfaces apart in one part, use `group`".into());
                         }
                         t(SURFACE, &[PLANAR, ONESIDED, EDGES])
                     } else if s != SOLID {
