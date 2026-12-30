@@ -79,6 +79,8 @@ pub struct Tri {
     /// The corners' image coordinate (column, row from the top, as a fraction)
     /// for an image leaf: the projection of the finish's mode.
     pub uv: [[f64; 2]; 3],
+    /// The outward unit normal in texture space (`texbake::face_normal`).
+    pub normal: [f64; 3],
     /// The corners' coordinate in the raster of the decals of the material, `v` down. A
     /// material with no decal does not read it.
     pub decal: [[f64; 2]; 3],
@@ -979,6 +981,7 @@ mod tests {
                 pos,
                 tex: pos,
                 uv: [[0.0; 2]; 3],
+                normal: crate::texbake::face_normal(&pos, false),
                 decal: [[0.0; 2]; 3],
             })
             .collect()
