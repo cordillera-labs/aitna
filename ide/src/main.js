@@ -7741,8 +7741,10 @@ window.__ideTest = {
   },
   // The pipeline timing records, newest last (see `beginPipelineRecord`).
   pipelineTimings: () => pipelineHistory.slice(),
-  // True while a build (a foreground one or a geometry-channel one) runs.
-  isBuilding: () => building || geometryChannelBuilding,
+  // True from an edit to the last frame of its build: while the recompile waits on its timer,
+  // compiles, or realizes. A geometry-channel build counts too.
+  isBuilding: () => building || geometryChannelBuilding || foregroundBuilds > 0
+    || compileTimer != null || variantCompileTimer != null,
   // Ruling P3's render state (`setRenderState`) and whether the viewport
   // shows the full-quality mesh.
   renderState: () => ({ ...renderState, renderedFinal, buildGen }),
