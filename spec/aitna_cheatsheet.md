@@ -528,7 +528,7 @@ A `fn` may call itself only under a count that comes to 0:
 ```
 radial    radial(count:6, radius:2) of { bolt }   (WORLD XY only — no axis param; for a ring in
             any other plane use `place(ring(count:6, radius:2, at:(0,0,1)))`, whose `at:` IS the axis)
-grid      grid(rows:4, cols:3, gap:(2,2), at:(0,0,1)) of { tile }   (2-D pitch only — a bare grid has no
+grid      grid(rows:4, cols:3, gap:(2,2), at:(0,0,1)) of { tile }   (columns along X, rows along Y; 2-D pitch only — a bare grid has no
             third axis to PRICE (gap:/spread:); a literal 3-tuple `gap:` is refused, E-ARG. `at:` IS
             a 3-axis world-space recentre translate of the lattice — a POINT, same as ring/radial's
             `at:` below. Bare `spread:` is refused (E-ARG — no bounded [0,1] domain in free space to
@@ -681,6 +681,10 @@ same statement whether `<thing>` is a part or a profile — the element's SORT p
   chart (conforms to a cylinder wall), consumed by `emboss`/`engrave`/`finish` (see Marks). The
   SAME `of {…}` (uniform) / `of { i: index -> … }` (per-copy) applies; a `ring`/`radial`
   orients each mark. (A single mark stays profile-first: `disc(r) on face @ (u,v)`.)
+
+**`of` takes a block or a written list:** `linear(count: 4, offset: 1) of { bolt }`. A bare `of bolt` or
+`of cube(1)` is E-ARG, and so is the name of a list. Only `scatter` takes a bare element. `map` and `chain` take a
+block only.
 
 **`of [a, b, …]` CYCLES the mounted thing per copy** — the same law as material cycles
 (`finish with:[…]`) and scatter kits: entry `i` = `list[i mod len]`, so a short list repeats
@@ -1082,6 +1086,8 @@ engrave medal depth:0.01 with:hazard_red          # recess + paint in one line (
 
 ```
 attach B to:a [by:<port>]              seat B onto anchor a (a Frame `by:` MATES, below); residual DOF = dim(a)
+  `to: arm.tip` reads the port `tip` of the part `arm`: its shape has `anchor tip = …`. A port that it does not
+  have is E-PORT-MISSING. A `cube` has no ports: select a place, `(planar(normal: (0, 0, 1)) on box) @ center`.
   `attach`/`joint`/`anchor`/`surface` are STATEMENTS (own line in the shape body), NOT
   expressions — never `part p = attach …` / `let f = joint …`. To seat a free Solid onto
   a derived frame, attach it: `attach valve to:(spine @ 0.5)` (a part by that name appears).
@@ -1373,8 +1379,15 @@ replacing a joint that has live `on`-dependents → hard error
 
 ```
 let     let r: Distance = 0.3                     local value/template (private; `: T` optional)
-        (sort names are CASE-INSENSITIVE: `Distance` = `distance`, `Solid` = `solid`, …)
+        (sort names are CASE-INSENSITIVE: `Distance` = `distance`, `Solid` = `solid`, …; a word that
+        is no sort is E-SORT. A colour is a `Vec3`)
 fn      fn cap(r: Distance): Surface = disc(r)    reusable typed function (returns a VALUE)
+        An argument must have a meaning for its param: a `Solid` for `r: Distance` is E-SORT.
+        The body must fit the sort after `)`: `fn f(): Solid = 3` is E-SORT.
+        ONE NUMBER IS NO VECTOR: with `v: Vec`, `f(1)` and the default `v: Vec = 1` are E-SORT. Write `f((1, 1, 1))`.
+        A COUNT IS NO DISTANCE: with `n: count`, `cap(n)`, `cube(n + 1)` and `move((n, 0, 0))` are E-SORT.
+        Multiply it by the size of one: `cap(0.2 * n)`, `cube(6 * n)`. A count times or divided by a number
+        is a plain number, and it fits a size and a `count:`. A literal is a legal distance: `cap(1)`.
         fn arm(p: Frame): Solid = { let a = …  let b = …  result a ∪ b }   block body: `let`/`fn`
         Legal at FILE scope and INSIDE a shape body alike (two r26 authors both hedged on this);
         a shape-body fn sees the shape's params/lets — passing them explicitly is fine but not required.
@@ -1611,6 +1624,7 @@ chain (sequential fold — tentacle / articulated spine; the cross-copy sibling 
 emit    emit [back, seat]            OPTIONAL — reorder/exclude/collapse; else all parts emit
 scope   at:(0,0,1) is local · at world:(0,0,1) global · mirror(axis:x) of {…} local
 import  import "lib/parts" as p      →     p.bolt(0.06, 0.12) · place(fs) of { p.tank }
+        import std "materials" as mat   →     finish body with: mat.brass   (the standard library, no file needed)
 naming  Capital = sort (Surface, Frame) · lowercase = keyword (surface, frame)
 ```
 
@@ -1641,33 +1655,33 @@ widget = shape {
 - **No re-export**: a module's surface is exactly its own top-level bindings;
   imports don't leak through. Missing files and **import cycles** are `E-IMPORT`.
 
-**The standard library** ships with the language. Import a module by its name, with `std`
-and no path: `import std "materials"`. It has finished materials:
+### Ready-made materials — `import std "materials" as mat`
+
+Real metals and woods ship with the language, each with its look and its real density. Use them before you write your own. A coated
+one is complete too: a part with `mat.anodized_blue` weighs what aluminium weighs, so it needs no `inside:`.
 
 ```
-import std "materials"
-lever = shape {
-  part body = cube((0.02, 0.12, 0.01)) |> bevel(0.002)
-  finish body with: materials.brushed_brass
+import std "materials" as mat            # `std` = the standard library: no file and no path
+
+shelf = shape {
+  part board = cube((0.5, 0.18, 0.024)) |> bevel(0.002)
+  part bracket = cube((0.03, 0.14, 0.006)) |> move((0, 0, -0.015))
+  finish board with: mat.walnut
+  finish bracket with: mat.anodized_blue
 }
 ```
 
-- `materials.brushed_steel` · `brushed_aluminium` · `brushed_brass` · `brushed_bronze` ·
-  `brushed_copper` · `brushed_titanium`: metal with fine straight brush lines.
-- `materials.brushed((0.8, 0.7, 0.5), 0.3)`: the same finish for any metal, from its linear
-  colour and the roughness of its smooth lines (0.24 is a clean brush, 0.35 a dull one).
-- The lines are slices of constant X of the part: along Y on a top face, along Z on a front
-  face, rings around a bar along X. A face that faces X shows no lines.
-- **To turn the lines, turn the PART and not its geometry.** `rotz(90°)` in the `part` line
-  changes the shape and the lines stay. `attach` and a joint carry the lines with the part. So
-  for an upright plate with lines from left to right, build it lying flat with its long side
-  along Y, and attach it to the wall:
-
-```
-part plate = cube((0.06, 0.2, 0.002))                  # flat, the lines run along Y
-anchor spot = frame(origin: (0, -0.02, 1.5), normal: (0, -1, 0), up: (1, 0, 0))
-attach plate to:spot                                   # upright, the lines run along X
-```
+- **Metals:** `steel` `stainless_steel` `aluminium` `brass` `bronze` `copper` `titanium` `cast_iron` `chrome` `black_oxide`, and with
+  brush lines `brushed_steel` `brushed_aluminium` `brushed_brass` `brushed_bronze` `brushed_copper` `brushed_titanium`.
+- **Anodized aluminium:** `anodized_clear` `anodized_black` `anodized_red` `anodized_orange` `anodized_gold` `anodized_blue`
+  `anodized_purple`, or any colour: `mat.anodized_aluminium(colour: (0.1, 0.4, 0.2))`. Painted steel: `mat.powder_coated_steel(colour: …)`.
+- **Woods:** `walnut` `oak` `red_oak` `maple` `cherry` `ash` `white_pine` `teak`. The grain goes along X and through the part, so the ends
+  on X show rings. For another direction, give the trunk: `mat.walnut(mat.along_y)`, `mat.oak(trunk: mat.along_z)`.
+- Lengths are metres: a ring of a wood is 6 to 10 mm. More: [the page](../docs/language/materials/library.md).
+- **Brush lines** are slices of constant X of the part: along Y on a top face, along Z on a front face, rings around a bar
+  along X. A face that faces X shows no lines. To turn them, turn the PART with `attach` or a joint: a `rotz` in the `part` line
+  changes the shape and the lines stay. `mat.brushed(colour, roughness)` is any metal with the lines, on steel; give the metal
+  below as `metal: mat.brass`.
 
 ### Materials & textures — appearance is a SEPARATE layer (never inline on geometry)
 
@@ -1947,7 +1961,7 @@ asset = shape {
   (per-copy CYCLE over the caps) or `finish bank.base with:brass` (uniform). Composition
   always wins over the inherited default (it's strictly more specific). `finish bank
   with:[…]` (no sub-part) cycles whole buttons. A single instance takes the same
-  target: `part knob = button(…)`, then `finish knob.cap with:red`. Materials ride the
+  target: `part knob = button(…)`, then `finish knob.cap with:red`, and `finish desk.lamp.lid with:red` for a part of a part. A part that is not there is E-NAME. Materials ride the
   objects, so animation (a slide-depress on the cap) composes for free.
   - A face of every copy, in one line: `finish (planar(normal:(0,0,1)) on bank) with:glass`
     paints that face of EACH part of each copy, in the copy's own frame. `… on bank.cap` paints
@@ -1974,8 +1988,8 @@ asset = shape {
 - **`uv:`** (image/texture projection) is `box` (the default), `triplanar`, or
   `generated`; omitting it = `box`. `emission` IS a colour channel, so it can take a
   Texture (an emissive screen map). 
-- **Presets live in a lib** (like eases): `import "lib/materials" as mat` →
-  `finish hull with:mat.brushed_steel` (brushed_steel/chrome/brass/glass/neon_cyan/…).
+- **Ready-made metals and woods come with the language**: `import std "materials" as mat`, see "Ready-made
+  materials" above. A file of your own presets works in the same way: `import "lib/paints" as p` → `p.signal_red`.
 - Mistakes the checker catches: `finish` a Path/Point (`E-SORT` — only Solid/Surface
   regions take a material), `with:` something that's neither Material nor Texture
   (`E-SORT`), an unknown channel like `shininess` (`E-ARG`), a colour given a scalar

@@ -3216,7 +3216,7 @@ asset = shape {
 # from the shape-body/file-scope sites above) mints too — an fn body's
 # `let d: Distance = 0.3` fed into a charted `at:` fires the same E-SORT.
 NEG["E-SORT block-local let (fn body) mints Distance into charted at:"] = ("E-SORT", """
-fn mk(): Solid = { 
+fn mk(): Group = { 
   let base = box((-0.5, -0.5, -0.1), (0.5, 0.5, 0.1))
   let top: Surface = planar(normal: (0, 0, 1)) on base
   let d: Distance = 0.3
@@ -3237,7 +3237,7 @@ asset = shape {
 # landmine). Observable via the charted `at:` gate, which only fires on a
 # Distance-kind leaf.
 NEG["E-SORT fn param LOWERCASE numeric-kind mint reaches charted at:"] = ("E-SORT", """
-fn mk(rr: distance): Solid = { 
+fn mk(rr: distance): Group = { 
   let base = box((-0.5, -0.5, -0.1), (0.5, 0.5, 0.1))
   let top: Surface = planar(normal: (0, 0, 1)) on base
   result grid(rows: 2, cols: 2, at: (rr, 0.3)) on top of { cube(0.05) }
@@ -3250,7 +3250,7 @@ asset = shape {
 # the CAPITALIZED spelling already worked before this phase (ANN_SORT) — this
 # phase adds the lowercase table, doesn't remove the capitalized one.
 NEG["E-SORT fn param CAPITALIZED numeric-kind mint reaches charted at: (unaffected)"] = ("E-SORT", """
-fn mk(rr: Distance): Solid = { 
+fn mk(rr: Distance): Group = { 
   let base = box((-0.5, -0.5, -0.1), (0.5, 0.5, 0.1))
   let top: Surface = planar(normal: (0, 0, 1)) on base
   result grid(rows: 2, cols: 2, at: (rr, 0.3)) on top of { cube(0.05) }
@@ -3263,7 +3263,7 @@ asset = shape {
 # boundary: the SAME param fed into `gap:` (its legitimate metric home) stays
 # clean — the mint doesn't over-fire.
 POS["fn_param_lowercase_numeric_kind_gap_stays_legal"] = """
-fn mk(rr: distance): Solid = { 
+fn mk(rr: distance): Group = { 
   let base = box((-0.5, -0.5, -0.1), (0.5, 0.5, 0.1))
   let top: Surface = planar(normal: (0, 0, 1)) on base
   result grid(rows: 2, cols: 2, gap: (rr, 0.3)) on top of { cube(0.05) }
@@ -5511,6 +5511,148 @@ rig = shape {
   attach b to:((planar(normal: (0, 0, 1)) on deck) @ center) by:nofoot
 }
 """)
+_ARM = """
+arm = shape {
+  param len: distance in 0.5..2 = 1
+  part p = cube(len)
+  anchor tip = frame(origin: (0, 0, 1), normal: (0, 0, 1))
+}
+"""
+NEG["E-PORT-MISSING a hinge to a port that the instance lacks"] = ("E-PORT-MISSING", _ARM + """
+s = shape {
+  part a = arm()
+  part b = cube(0.2)
+  joint j = hinge b to: a.nope -> t: angle in 0..1 rest: 0
+}
+""")
+NEG["E-PORT-MISSING through a let"] = ("E-PORT-MISSING", _ARM + """
+s = shape {
+  part a = arm() |> move((1, 0, 0))
+  let place = a.nope
+  part b = cube(0.2)
+  attach b to: place
+}
+""")
+NEG["E-PORT-MISSING plain geometry has no ports"] = ("E-PORT-MISSING", """
+s = shape {
+  part a = cube(1)
+  part b = cube(0.2)
+  attach b to: a.top
+}
+""")
+NEG["E-SORT a shape for a number of a fn"] = ("E-SORT", """
+fn when_is(option: Scalar, k: Scalar): Scalar = max(0, 1 - abs(option - k))
+knob = shape { part p = sphere(0.1) }
+s = shape { part a = cube(1 + when_is(knob, 1)) }
+""")
+NEG["E-SORT a material for a number of a fn, by name"] = ("E-SORT", """
+fn twice(n: Scalar): Scalar = 2 * n
+red = material(base_colour: (1, 0, 0))
+s = shape { part a = cube(twice(n: red)) }
+""")
+NEG["E-SORT a number for a solid, with the sort in lower case"] = ("E-SORT", """
+fn soft(s: solid): solid = s |> bevel(0.01)
+s = shape { part a = soft(3) }
+""")
+NEG["E-SORT a solid for a number of a shape"] = ("E-SORT", _ARM + """
+s = shape { part a = arm(len: sphere(1)) }
+""")
+NEG["E-ARG of a bare call"] = ("E-ARG", """
+s = shape { part a = mirror(axis: x) of cube(1) }
+""")
+NEG["E-ARG of the name of a list"] = ("E-ARG", """
+s = shape {
+  let kit = [cube(1), sphere(1)]
+  part a = linear(count: 4, offset: (3, 0, 0)) of kit
+}
+""")
+NEG["E-CONSTR a param default that reads its own param"] = ("E-CONSTR", """
+s = shape {
+  param n: distance = n
+  part a = cube(n)
+}
+""")
+POS["of a block, a list, and one element of a scatter"] = """
+w = shape { part b = cube(1) }
+s = shape {
+  part base = cube(9)
+  surface top = planar(normal: (0, 0, 1)) on base
+  part a = linear(count: 4, offset: (3, 0, 0)) of { w }
+  part b = linear(count: 4, offset: (3, 0, 0)) of [cube(1), sphere(1)]
+  part c = scatter(count: 3, seed: 1) on top of sphere(0.1)
+}
+"""
+POS["a param default reads another param and a let"] = """
+s = shape {
+  let k = 0.5
+  param n: distance = 2 * m + k
+  param m: distance = 1
+  part a = cube(n)
+}
+"""
+NEG["E-NAME finish of a part that no copy has"] = ("E-NAME", """
+red = material(base_colour: (1, 0, 0))
+unit = shape { part body = cube(1) }
+s = shape {
+  part row = map(count: 3) of { i: index -> unit() |> move((2 * i, 0, 0)) }
+  finish row.wall with: red
+}
+""")
+NEG["E-PORT-MISSING a let that holds a part is no place"] = ("E-PORT-MISSING", """
+unit = shape { part body = cube(1) }
+s = shape {
+  part one = unit()
+  let t = one.body
+  part b = cube(0.2)
+  attach b to: t
+}
+""")
+NEG["E-PORT-MISSING finish of a let that holds nothing"] = ("E-PORT-MISSING", """
+red = material(base_colour: (1, 0, 0))
+unit = shape { part body = cube(1) }
+s = shape {
+  part one = unit()
+  let t = one.nothing
+  finish t with: red
+}
+""")
+POS["finish of a let that holds a part of an instance"] = """
+red = material(base_colour: (1, 0, 0))
+unit = shape { part body = cube(1) }
+s = shape {
+  part one = unit()
+  let u = t
+  let t = one.body
+  finish u with: red
+}
+"""
+POS["finish of a part of an instance, also with the name x"] = """
+red = material(base_colour: (1, 0, 0))
+unit = shape {
+  part body = cube(1)
+  part x = cube(0.2) |> move((0, 0, 1))
+}
+s = shape {
+  part one = unit()
+  part row = map(count: 3) of { i: index -> unit() |> move((2 * i, 3, 0)) }
+  finish one.x with: red
+  finish row.body with: red
+}
+"""
+POS["an argument in the family of its param"] = _ARM + """
+fn size(v: Vec3): Solid = cube(v)
+fn at(p: Point, s: Solid): Solid = s |> move(p)
+fn both(s: Solid): Group = [s, s |> move((3, 0, 0))]
+fn paint(t: Texture): Material = material(base_colour: t)
+s = shape {
+  part a = size((1, 1, 1))
+  part b = at((0, 0, 4), cube(1))
+  part c = both([cube(1), cube(1) |> move((0, 3, 0))])
+  part d = arm() |> move((0, 0, 8))
+  part e = cube(0.1) |> move(d.tip)
+  finish a with: paint(0.5)
+}
+"""
 NEG["E-PORT-SUBJECT dotted by: must name the subject"] = ("E-PORT-SUBJECT", """
 beacon = shape {
   anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, -1), up: (0, 1, 0))
@@ -8345,10 +8487,20 @@ h = shape {
             ("n1 / i1",   _TYKJ.SCALAR,   []),
             ("i1 * n1",   _TYKJ.SCALAR,   []),
             ("i1 * r1",   _TYKJ.SCALAR,   []),
-            # `Count` is the sibling that does NOT erase — a cardinal stays a
-            # cardinal under arithmetic.
+            # `Count` stays while the result is a number of things. Times or
+            # divided by a number it is a plain number (RULED 2026-12-30).
             ("n1 - 1",    _TYKJ.COUNT,    []),
-            ("n1 * 2",    _TYKJ.COUNT,    []),
+            ("n1 + n1",   _TYKJ.COUNT,    []),
+            ("n1 * n1",   _TYKJ.COUNT,    []),
+            ("max(n1, 2)", _TYKJ.COUNT,   []),
+            ("floor(n1)", _TYKJ.COUNT,    []),
+            ("max(n1, 2.5)", _TYKJ.SCALAR, []),
+            ("n1 + 0.5",  _TYKJ.SCALAR,   []),
+            ("n1 * 2",    _TYKJ.SCALAR,   []),
+            ("2 * n1 + n1", _TYKJ.SCALAR, []),
+            ("n1 / 2",    _TYKJ.SCALAR,   []),
+            ("n1 / n1",   _TYKJ.SCALAR,   []),
+            ("n1 * r1",   _TYKJ.SCALAR,   []),
             # A named constant carries its KIND (AF-27, ratified 2026-08-17):
             # the circle constants are Angles, the growth constants unitless.
             # `f * tau` on a `ratio` f is therefore an ANGLE — which is what

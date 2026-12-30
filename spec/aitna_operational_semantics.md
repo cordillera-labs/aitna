@@ -465,7 +465,8 @@ f(x, …) = x |> f(…)   for every head that a pipe takes: move, scale, rotx/y/
                       with a subject. The operands of `f` stay: x |> weld(b) = weld(x, b)
 an argument that the signature of f does not list ⇒ E-ARG, in the checker and in the build:
                       an unknown name, a surplus operand, an unknown clause, one value given twice.
-                      `vocab.SIGNATURES` is the table; the same rule holds for a user `fn` and `shape`
+                      `vocab.SIGNATURES` is the table; the same rule holds for a user `fn` and `shape`,
+                      also for one of an import
 a call that can only draw nothing, or put each copy in one place ⇒ E-ARG, in the checker and in
                       the build (`vocab.NEEDS`): `ring`, `radial`, `linear`, `map` and `chain` need
                       `count:`; `map`, `chain`, `place`, `mirror` and `scatter` need `of { … }`;
@@ -473,6 +474,39 @@ a call that can only draw nothing, or put each copy in one place ⇒ E-ARG, in t
                       `on`; `elbow` needs `from:`, `via:` and `to:`
 a radius, a height, a width, a thickness or an angle that is no number ⇒ E-SORT; a `revolve`
                       takes a Path or a Surface{Planar}, and a `sweep` a Path or a Surface
+an argument of a user fn or shape that has no meaning for its param ⇒ E-SORT, in the checker.
+                      The rule compares families: a number, a vector, a place, a shape, a material, a
+                      texture, an easing curve, a text. So a `Group` for `s: Solid` is legal, and so is
+                      a number for a `Texture` (a constant). A `Solid` for `n: Scalar` is not, and
+                      one number for a `Vec`, `Vec2` or `Vec3` is not: write `(1, 1, 1)`. An argument of
+                      the sort `Any` is not checked. A built-in slot that takes one number or a vector
+                      (`scale`, `cube`, the `gap:` of `grid`) says so in its own rule.
+                      One pair of numbers is refused, a `Count` for a distance: next rule
+the body of a `fn` with a sort that does not fit its result ⇒ E-SORT, at the `fn`, also with no
+                      call: `fn f(): Solid = 3`. `Solid`, `Surface`, `Path`, `Frame`, `FrameSet` and
+                      `Group` are six sorts, as in a `let`. A number of one kind for a number of another
+                      kind is a conversion that the author declares: `fn row(n: count): distance = n`
+a word after `:` that is no sort ⇒ E-SORT, in a `let`, a `fn` and a binder. The case has no meaning:
+                      `Solid` = `solid`. `vocab.SORT_NAMES` is the list
+a constant for which a function has no value ⇒ E-CONSTR, in the checker: `sqrt(-1)`, `acos(2)`,
+                      `asin(2)`, `x / 0`, `mod(x, 0)`. For a computed value the build of the part stops
+a file with a value that is no number, or that a 32-bit float does not hold ⇒ the export stops and
+                      writes no file, whatever expression made the value
+a `Count` for a distance ⇒ E-SORT, in the checker. A distance is a param of the sort `distance` or
+                      `length`, a size, a radius, a gap, a pitch, a depth or a place of a built-in
+                      head, and a component of its vector. The column `distances` of
+                      `vocab.SIGNATURES` is the list. On a face, `at:` of a layout is a fraction and
+                      not a distance. The default of a param is an argument for this rule.
+                      A plain number fits a distance, and it fits a `count:` too.
+kind of `n op x`, n a `Count` (is the result a number of things?):
+                      Count : `n + m`, `n - m`, `n * m` with a count m; `n + k`, `n - k` with a plain
+                              integer k; `-n`; `min`, `max`, `mod`, `abs` of counts and plain
+                              integers with a count; `floor(n)`, `ceil(n)`
+                      plain : `x * n`, `n / x` with each number x, also `2 * n`; `n / m`; `n * 50%`;
+                              `n * d` with a distance d; `n + 0.5`; `floor(n / 2)`
+                      A plain integer is an integer literal, `+`, `-`, `*` of plain integers, `floor`
+                      and `ceil` of a plain number, and a `let` with no sort that holds one: a name
+                      for a value never changes its kind. `let w: distance = n` declares a conversion
 bevel sel? r [segments:n] : Solid → Solid{Faces}  (chamfer; global needs Edges, OR a Path|Group sel)
                       n flat faces with sharp edges for each edge (default 1). They touch the
                       arc of `round(r)` at n + 1 points at equal angles. No setting changes n.
@@ -1405,8 +1439,9 @@ the kernel takes its fraction, so `φ = 1` is one whole band and gives `l` again
 field or a number, and it reads the same sample as `l`. A coloured field is `E-SORT`, and
 `phase:` on another pattern or on an image is `E-ARG`.
 
-*The units of a solid leaf.* With `pitch: d`, `q = local(p)·k` with `k = 1 / max(d, 10⁻⁶)`:
-one repeat every `d` metres. With `scale: s`, `q = s·local(g)` with `s = max(s, 10⁻⁴)` and
+*The units of a solid leaf.* With `pitch: d`, `q = local(p)·k` with `k = b / max(d, 10⁻⁶)`. `b` is the
+length of one repeat of the pattern at scale 1: `π²/10` for `wave`, and 1 for each other kind. So each
+pattern repeats every `d` metres (`texbake::pitch_scale`). With `scale: s`, `q = s·local(g)` with `s = max(s, 10⁻⁴)` and
 `g_a = (p_a − lo_a) / span_a` per object axis `a`, where `lo` and `span` are the bounding box
 of the part's texture-space positions; `g_a = ½` on an axis with `span_a ≤ 10⁻¹²`. So
 `scale: s` is `s` repeats across the part's bounding box.
@@ -1456,7 +1491,7 @@ and the last bit of a coordinate decides nothing. No other face changes
 | `rings` | `frac(√(q_x² + q_y²) + φ)` |
 | `gradient` | `clamp(q_z, 0, 1)` |
 
-The 2-D reading at `(x, y)`, with the repeat count `s` (`scale:`, or `1 / pitch`):
+The 2-D reading at `(x, y)`, with the repeat count `s` (`scale:`, or `b / pitch` with the `b` above):
 
 | Kind | 2-D reading |
 |---|---|
@@ -1541,7 +1576,7 @@ normal of the face. Under a transform the shading normal follows the covector la
 *The strip.* A tree whose leaves are all `wave` leaves with a `pitch:`, and no `frame:`,
 `stretch:` or `phase:`, is a function of the texture-space X alone (the wave kernel above). Let `p` be the shortest pitch of which
 the pitch of each leaf is a whole fraction; for one pitch, `p` is that pitch. The tree then
-has one period of `t = x·10/(π²·p)`. An
+has one period of `t = x / p`. An
 atlas holds a fixed number of texels over the whole part and cannot resolve a fine pitch
 on a large part. When the texels that the tree asks for over the longest axis of a part
 pass the largest atlas side (`atlas::density`, 1024 texels unless `--texture-size` is
@@ -1694,6 +1729,10 @@ The place of the mark, `@ (u, v)`, does not depend on the turn (`evaluator._mark
   `n̂` → boolean `∪` into the host part. **`engrave`** — recess, via `∖`.
   A relief is **constructive** (it edits the host part's mesh) and a **topology
   change** — `depth` reading an animated param is `E-ANIM`.
+- **`finish <inst>.<part> with:m`** paints the part `<part>` of an instance, or of each copy of an array.
+  If the text shows what `<inst>` builds and it has no such part, the statement is `E-NAME`, and the
+  message lists the parts. `<part>` can be a path, `finish desk.lamp.lid with:m`: a part of a part. An array
+  on the path stands for each of its copies. The target on the wire is `["subpart", inst, "lamp__lid"]`.
 - **`finish <mark> with:m`** — dispatches on whether the mark is RAISED:
   - *raised* (some `emboss`/`engrave` targets it): paints the RELIEF's faces,
     resolved by the relief solid's **boolean provenance** (prov ids are a pure
@@ -1990,7 +2029,8 @@ undecidable       → historic default (slide: absolute, travel: fraction) + W-D
 The kind is read from the DOF annotation (independent form), else inferred from
 the coupled expression's numeric-kind arithmetic (a bare driver param carries its
 kind; unitless literals coerce, so `drive + 0.02` stays ratio; ratio × distance
-is a distance; distance / distance is a ratio; anything opaque — fn calls, mixed
+is a distance; distance / distance is a ratio; a count times a number is a plain
+number, §3.4; anything opaque — fn calls, mixed
 kinds — is undecidable). The decider is SINGLE-SOURCED (`aitna.units`), consumed
 by both the checker's W-DOF-UNITS and the evaluator, so the warning and the
 behavior cannot disagree. Scaling happens at the joint-row source (fraction
@@ -2062,6 +2102,10 @@ into the other is a keyword change, not a placement change. A joint then frees i
 DOF about pivot = the target frame's origin, axis = its normal, with the DOF zero
 at the default — the SAME `(pivot, axis)` the pre-seat reading gave, so a part
 authored at its own origin articulates exactly as before, after being placed.
+
+An `inst.q` in a value reads the port `q` of the part or the `let` `inst`. If the text shows what `inst`
+builds and it has no port `q`, the read is `E-PORT-MISSING`, and the message lists the ports. Plain geometry
+has none, but a surface has its sides (`.front`, `.back`) and its named edges.
 
 Four joint targets are **pivot geometry** and never seat. Each keeps the part
 exactly where it was built:
@@ -3071,7 +3115,9 @@ changes no part. It says how the parts break, for a consumer that can use the pi
 one node for each piece, with its origin at the centre of mass (of the volume, with no density) and at
 its place at rest. The node has the dynamic body of `OMI_physics_body`: the mass, the principal moments and
 their turn, and as the shape the convex hull of the piece (`OMI_physics_shape`). `extras.mass` has the mass
-too, for a reader that does not know the extension. The whole model has no body. If one file cannot be
+too, for a reader that does not know the extension. Each mesh node below a piece is what one part gives
+to it, and `extras.aitna_inside` names the material that fills it: copy `i` of an array takes entry `i mod n`
+of a list. No earlier version wrote that key. The x-ray view of the editor reads it. The whole model has no body. If one file cannot be
 made, no file is written.
 
 ## 8. Diagnostics contract

@@ -1,0 +1,4 @@
+fn f(v: Vec): Solid = cube(1) |> move(v)
+s = shape {
+  part a = f(1)
+}

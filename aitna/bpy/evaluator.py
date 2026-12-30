@@ -3247,6 +3247,8 @@ class Env:
             raise EvalError("`inset`'s `size:` is a 2-D rect (w, h) on the "
                             "face — a 3-tuple has no third axis to price; "
                             "give `size:(w, h)`")
+        if sz is not None and not isinstance(sz, (tuple, list)):
+            raise EvalError(f"E-SORT: {_vocab.INSET_SIZE}")
         cu = (lo[u] + hi[u]) / 2; cv = (lo[v] + hi[v]) / 2
         if isinstance(sz, (tuple, list)) and len(sz) >= 2:
             w, h = float(sz[0]), float(sz[1])
@@ -7324,6 +7326,9 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
         z, one = XN.ZERO, XN.ONE
         pivx, axx = (z, z, z), (z, z, one)
         restx = z
+        # does the target name a PLACE: a Frame, or a direction of one (`f.normal`)? Any
+        # other axis is a line, and its pivot is a point that means nothing (AF-422)
+        place = False
         travel = st.jkind == "travel"
         path = None
         path_pieces = None
@@ -7352,6 +7357,7 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                         pivot, axis = av[1], av[2]
                     elif av[0] == "frame":
                         pivot, axis = av[1], av[2]
+                        place = True
                     elif av[0] == "segment":
                         # a Path rail (the slide law: translation ALONG it) —
                         # pivot at the midpoint, axis = the chord (its length
@@ -7388,6 +7394,10 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                 # that no diagnostic names turns the part about the wrong line
                 print(f"  ! joint '{st.name}': {e}")
                 EVAL_SKIPS.append((sd.name, f"joint {st.name}", str(e)))
+        if st.to is not None:
+            written = env.follow(st.to)[0]
+            if isinstance(written, A.FieldAcc):
+                place = written.name in ("normal", "axis", "up", "right")
         if st.reversed:
             # D8: the rotation SIGN is a free authoring param — default is RH
             # about the port's outward normal; `reversed` picks the other
@@ -7496,7 +7506,7 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                "part": part, "pivot": pivot, "axis": axis,
                "dof_value": dof_value, "drivers": drivers,
                "dof_kind": dof_kind, "domain": domain, "cyclic": cyclic,
-               "dof_units": dof_units, "dof_scale": dof_scale}
+               "dof_units": dof_units, "dof_scale": dof_scale, "place": place}
         _set_joint_x(row, pivx, axx, restx)
         if path_pieces is not None:
             row["path_pieces"] = path_pieces
@@ -7913,13 +7923,14 @@ def _finish_target(node, parts: set, bindings: dict, env=None, reliefs=None) -> 
             # the name of a solid that reads no part: the build reports it as
             # "not a part", and a whole region with no owner would paint every part
         return ("part", name)
-    if isinstance(node, A.FieldAcc) and isinstance(node.base, A.Name):
-        base = refgraph.last_name(node.base.id, bindings)
-        if node.name in ("front", "back"):
-            return ("side", base, node.name)
+    path = refgraph.field_path(node)
+    if path:
+        base = refgraph.last_name(path[0], bindings)
+        if path[-1] in ("front", "back"):
+            return ("side", "__".join([base, *path[1:-1]]), path[-1])
         # `bank.cap` — a named SUB-PART of an instanced array (resolved by name against
-        # the namespaced copies `bank__<i>__cap`).
-        return ("subpart", base, node.name)
+        # the namespaced copies `bank__<i>__cap`); `bank.inner.cap` is a part of a part.
+        return ("subpart", base, "__".join(path[1:]))
     mexpr = refgraph.mark_call(node, bindings)
     if mexpr is not None:                     # an inline mark: no `emboss` can name it
         return _mark_decal_region(node, mexpr, parts, bindings, env, reliefs)

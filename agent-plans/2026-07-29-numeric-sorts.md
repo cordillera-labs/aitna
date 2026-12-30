@@ -136,6 +136,7 @@ makes `Scalar` the IDENTITY element:
 + , -   same kind → that kind;  Scalar with X → X;  mixed → Scalar
 *       Scalar × X → X;  Ratio × X → X;  mixed → Scalar
 /       X / Scalar → X;  X / X → Ratio;  else Scalar
+Count   (2026-12-30) stays only under + and - with a count or an integer, and under * with a count
 ```
 
 That identity is what lets an untagged literal stay context-polymorphic while a

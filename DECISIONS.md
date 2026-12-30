@@ -819,7 +819,8 @@ The claim also carries a whole-number property the author never stated —
 correct program the moment it ships. The erasure removes that landmine before
 the gate that would trip on it exists.
 
-**`Count` is deliberately NOT included.** A cardinal stays a cardinal under
+**`Count` is deliberately NOT included.** (`n * 2` CHANGED on 2026-12-30: see "A
+count is not a distance".) A cardinal stays a cardinal under
 arithmetic: `n - 1` counts things and `n * 2` counts things. Only the ORDINAL
 erases, and the asymmetry is the point — a position and a quantity are
 different, which is why they are separate kinds.
@@ -6540,6 +6541,31 @@ One file holds the whole design and one holds the pieces.
 **Why.** The pieces carry the inside material on each broken face, so their file is much larger (a painted crate:
 35 KB whole, 3.2 MB in pieces). A game loads it only when something breaks.
 
+## The names of the material library, and one module (RATIFIED by the user, 2026-12-30)
+
+The user approved the look of the metals and the woods ("the woods and metals look good to move forward"), and then, on the
+names below and on default values for the params of a `fn`: "yes to both, new names and default values for functions".
+
+- **One module**, `import std "materials" as mat`. There is no module `metals` or `woods`.
+- **The name of the thing is the material:** `mat.brass`, `mat.walnut`, `mat.oak` (white oak). A finish stands in front, `mat.brushed_brass`.
+- **A coat has ready values and a function:** `mat.anodized_blue`, and `mat.anodized_aluminium(colour: …)` for any colour.
+- **A wood takes its trunk as a param with a default**, `fn walnut(trunk: Frame = along_x)`. So `mat.walnut` has its grain along X,
+  and `mat.walnut(trunk: …)` turns it.
+- **A brushed metal is a finish ON a metal:** `mat.brushed(colour, roughness, metal: mat.brass)`. The lines cover the metal, and the
+  metal gives the weight and the look of a broken face. With no `metal:` it is steel, and the page says so.
+
+**Why these names.** They are what four cold authors wrote (round r62, 2 Haiku and 2 Sonnet, one shot each), who knew only that a library exists:
+
+| | what the authors wrote | the first draft |
+|---|---|---|
+| module | 4 of 4: one module `materials`, alias `mat` | `metals` and `woods` |
+| brass | 4 of 4: `mat.brass` | only `brushed_brass` |
+| oak | 4 of 4: `oak` | only `white_oak`, `red_oak` |
+| wood | two: `mat.walnut`; two: `mat.walnut(trunk: frame(…))` | only the call |
+| blue anodized | two: `mat.anodized_aluminium(colour: …)`; one `mat.anodized_blue`; one `mat.blue_anodized_aluminium` | `anodized(anodic_blue)` |
+
+**Limit.** The cheatsheet of that day had an example `import "lib/materials" as mat` with `brushed_steel` and `brass`, so these two names and
+the name of the module are not clean guesses.
 
 ## A mark stands upright (RATIFIED by Alex 2026-12-30)
 
@@ -6576,6 +6602,75 @@ pipe, and there the name stays the function.
 **Why a pass on the AST.** A variant of the `fn` stands beside the `fn`, so the default has the scope of the `fn`
 with no rule of its own. Each reader of a call (the evaluators, the rig, the lints) sees a plain `fn`, and the IR does
 not change. The other way, a default at the call, would need a rename of each name that the caller hides.
+
+## A `wave` of `pitch: p` repeats every `p` metres (RATIFIED by the user, 2026-12-30)
+
+The coordinating session asked the user "Should wave patterns repeat at exactly the size you write? I
+recommend yes", and relayed the answer: yes.
+
+- **The rule.** The conversion from `pitch:` to the scale of the kernel holds the factor `π²/10` for `wave`
+  (`texbake::pitch_scale`). A `scale:` keeps the count of the Wave node of Blender.
+- **Before.** The period was `p·π²/10`, which is 0.987 p, so a `wave` and a `noise` of one pitch did not
+  share a period (AF-293).
+- **The cost.** Each picture with a `wave` of a `pitch:` moves by 1.3 %.
+
+## A count is not a distance (the user ruled, 2026-12-30)
+
+Two rules that go together, in both checkers. The list of the cases is §3.4 of the semantics.
+
+1. **A count in the place of a distance is `E-SORT`:** at a param of a `fn` or a `shape`, and in each built-in slot
+   that is a distance (`cube(n)`, `move((n, 0, 0))`, `gap: n`). The reason of the user: both are types, so one is not
+   the other, unless the author converts it on purpose.
+2. **A count times or divided by a number is a plain number.** The user: "Count times bare number could convert to
+   the simple number type". This changes the kind arithmetic of 2026-07-29 and 2026-08-17 for the count, where a
+   plain number kept the kind.
+
+**Why rule 2.** `0.2 * n` is the size of `n` things, and it was still a count, so rule 1 alone refused the correct
+program. A first form of rule 2 kept the count for a whole number. It refused `box((-3 * bays, …), (3 * bays, …))` in
+`speedway.aitna`, where a bay is 6 m wide, and accepted the same line with a bay of 6.5 m.
+
+**A count times a count stays a count.** The words of the user do not cover it. By the principle, "is the result a
+number of things?", `rows * cols` is one.
+
+**One table says which slots are distances:** the column `distances` of `vocab.SIGNATURES`. A generated case puts a count
+in each numeric slot of each head and compares the answer with the column, in both languages.
+
+**The type holds the integer and not the text.** `Whole` (a plain integer) and `Counted` (a vector with a count in it)
+are facets of the type. So `let k = 1` and `n - k` give the same answer as `n - 1`.
+
+**Measured.** No program of the 1,303 `.aitna` files needed a repair.
+
+**Not in the rule:** a bare copy index, `move((i, 0, 0))`, and the other pairs of numeric sorts at a param.
+
+## One number is no vector at a param of a `fn` (RULED 2026-12-30)
+
+One number, or a count, for a param that is a `Vec`, `Vec2` or `Vec3` is `E-SORT` at the call, and so is such a default.
+The repair is `(1, 1, 1)`.
+
+**Why.** `move(1)` is an error, because one number has no direction. In `fn f(v: Vec): Solid = cube(1) |> move(v)` the
+checker reads `v` as a vector, so `f(1)` passed both checkers and stopped the export. A check of the body alone is not
+sufficient: `move(2 * v)`, or a `v` that goes through a second `fn`, stays late. The sort of the param is the
+contract, and the call is the place where the author can repair it.
+
+**What it refuses that did build:** `fn g(v: Vec): Solid = cube(v)` with `g(1)`. No program of the 1,385 `.aitna` files
+gives a number to such a param.
+
+**Not in the rule:** a built-in slot that takes one number or a vector (`scale`, the size of `cube`, the `gap:` of
+`grid`, `offset:` and `at:` of a layout on a face or a path).
+
+## A word after `:` that names no sort is an error (2026-12-30)
+
+`let tan: Colour = (1, 0.5, 0)` passed, and the value had no check of its sort. `E-SORT` now names the nearest sort. `Colour` gives `Vec3`,
+because the language has no such sort today. A new sort makes its name legal at that time.
+
+## No file with a value that is no number (2026-12-30)
+
+The export has one guard at its end: each float of an accessor and each number of the JSON chunk is a number that a 32-bit float
+holds, or no file is written. `--allow-partial` does not change that.
+
+**Why at the end.** `acos(2)` was the case that somebody found. A check of `acos` alone leaves each other way to such a value open (a very
+large size, a very large strength of a light), and a viewer shows an empty scene with no reason. The checker and the build still refuse
+the cases that they know, because there the message names the expression.
 
 ## A number can have an exponent (RULED 2026-12-30)
 

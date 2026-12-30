@@ -58,6 +58,7 @@ from . import test_order
 from .checker import check_text
 from .lexer_postfreeze import lex
 from .parser_postfreeze import Parser
+from .rewrite import _walk
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GLOBS = ("aitna/eval/programs/**/*.aitna", "aitna/gallery/**/*.aitna",
@@ -405,6 +406,9 @@ class Program:
         counts = {}
         for st in self.nodes:
             count_names(st, counts)
+        cardinals = {n.name for st in self.nodes for n in _walk(st)
+                     if isinstance(n, A.ParamStmt) and n.kind == "count"
+                     or isinstance(n, A.LetStmt) and (n.ann or "").lower() == "count"}
         out = []
         for st, let, frames, shape in self.lets:
             if counts.get(st.name) != [1, 1]:
@@ -418,6 +422,10 @@ class Program:
                 if st.ann and u.slot.endswith(":dof_expr"):
                     # the annotation sets the unit of the DOF (cheatsheet, UNITS
                     # BY SORT); without the `let` it is lost
+                    continue
+                if st.ann and st.ann.lower() in ("distance", "length") \
+                        and names_in(st.expr) & cardinals:
+                    # `let wide: distance = n` is a conversion: `cube(n)` is an error
                     continue
                 if u.path[0] in ("param:domain", "param:default") and thing(st.expr):
                     continue        # the name of the `let` is the name of the option
@@ -822,9 +830,9 @@ HOLDS = {
         shape("  let d = 0.3\n  let r = d\n  part p = place(v) of { leg() }",
               LEG + "let d = 5\nlet r = 9\nlet v = ring(count: 3, radius: 0.3) |> move((0, 0, d))\n")),
     "AF-320, a list of colours of the file": (
-        shape("  let c: Colour = (0, 1, 0)\n  part p = cube(1)\n" + TONES % "[(1, 0, 0), (0, 0, 1)]"),
-        shape("  let c: Colour = (0, 1, 0)\n  part p = cube(1)\n" + TONES % "v",
-              "let c: Colour = (1, 0, 0)\nlet v = [c, (0, 0, 1)]\n")),
+        shape("  let c: Vec3 = (0, 1, 0)\n  part p = cube(1)\n" + TONES % "[(1, 0, 0), (0, 0, 1)]"),
+        shape("  let c: Vec3 = (0, 1, 0)\n  part p = cube(1)\n" + TONES % "v",
+              "let c: Vec3 = (1, 0, 0)\nlet v = [c, (0, 0, 1)]\n")),
     "AF-41, nested layouts": (
         shape("  part p = ring(count: 2, radius: 1) of { i: index -> linear(count: 2, "
               "offset: (0, 0, 1)) of { j: index -> leg(t: i * 0.1 + j * 0.2) } }", LEG),
@@ -917,7 +925,7 @@ HOLDS = {
                              "  part p = connect(hi, lo) with %s"),
     "AF-48, in a `fn`": (
         shape(RINGS + "  part p = connect(hi, lo) with strut(cyl, 0.06)"),
-        shape(RINGS + "  fn f(t: length): Solid = {\n    let v = t\n"
+        shape(RINGS + "  fn f(t: length): Group = {\n    let v = t\n"
               "    result connect(hi, lo) with strut(cyl, v) }\n  part p = f(0.06)")),
     "AF-50": (shape(D + TWO % "leg(t: d + i * 0.1)", LEG),
               shape(D + "  part p = map(count: 2) of { i: index ->\n    let v = d + i * 0.1\n"
@@ -938,7 +946,7 @@ HOLDS = {
     "AF-53, in a `fn`": (
         shape(BOX + "  part p = grid(rows: 2, cols: 2, spread: (0.1..0.9, 0.2..0.8)) on top of "
               "{ cube(0.1) }"),
-        shape(BOX + "  fn f(n: count): Solid = {\n    let v = 0.1..0.9\n    result grid(rows: n, "
+        shape(BOX + "  fn f(n: count): Group = {\n    let v = 0.1..0.9\n    result grid(rows: n, "
               "cols: 2, spread: (v, 0.2..0.8)) on top of { cube(0.1) } }\n  part p = f(2)")),
     "AF-53, `linear`": pair(BOX, "0.2..0.8",
                             "  part p = linear(count: 2, spread: %s) on top of { cube(0.1) }"),

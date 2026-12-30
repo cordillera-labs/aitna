@@ -180,8 +180,11 @@ test("a snapshot with no raster keeps the raster on screen where the UV fits", a
   const parts = [{ id: "a", size: 2, material: "painted", extra: [uv] },
     { id: "b", size: 2, material: "painted" }];
   const input = { materials: { painted: bare } };
-  const live = await scene.build(snapshot(parts, input), { keepRasters: true });
+  const next = snapshot(parts, input);
+  next.manifest.parts[0].inside = [{ start: 0, count: 3, material: "painted" }];
+  const live = await scene.build(next, { keepRasters: true });
   assert.equal(meshOf(live, "a").material, old);
+  assert.equal(meshOf(live, "a").userData.inside[0].material, old, "the cut face of the x-ray keeps it too");
   assert.notEqual(meshOf(live, "b").material, old, "a part with no UV cannot show the raster");
   scene.commit(live);
   assert.equal(closed, 0);

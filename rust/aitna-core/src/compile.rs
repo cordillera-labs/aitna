@@ -1115,11 +1115,11 @@ const UNSUPPORTED_HEAD: &str = "unsupported head '";
 fn ref_eval_skip(err: &str, program: &[Stmt], body: &[Stmt]) -> Option<String> {
     // Degenerate float ops the reference raises on (÷0, mod 0, √neg): the message
     // is already the reference's `f"{type(e).__name__}: {e}"` note verbatim
-    // (`eval::ERR_DIV_ZERO`/`ERR_SQRT_DOMAIN`/the `mod` arm), so pass it straight
+    // (`eval::ERR_DIV_ZERO`/`ERR_DOMAIN`/the `mod` arm), so pass it straight
     // through — the part is dropped and one skip row is recorded, exactly as the
     // reference does, instead of `inf`/`NaN` serialising as a `null` matrix slot.
     if err == crate::eval::ERR_DIV_ZERO
-        || err == crate::eval::ERR_SQRT_DOMAIN
+        || err == crate::eval::ERR_DOMAIN
         || err == "ZeroDivisionError: float modulo"
     {
         return Some(err.to_string());
@@ -4337,6 +4337,8 @@ struct JointRow<'a> {
     x: JointX,
     /// From the DOF expression to `dof_value`.
     law: DofLaw,
+    /// [`JointNode::place`].
+    place: bool,
     /// `dof_value` at each lane ([`dof_lanes`]).
     lanes: Vec<RestLane>,
 }
@@ -5017,6 +5019,7 @@ fn eval_direct_joints<'a>(
         // pivot/axis from the target (non-travel); seats empty → pose = identity.
         let mut pivot = [0.0, 0.0, 0.0];
         let mut axis = [0.0, 0.0, 1.0];
+        let mut frame_target = false;
         // the EXACT pivot, axis and rest (`W-ZFIGHT` Part 2, the twin of
         // `_eval_direct_joints`): computed beside the f64 ones, which become
         // their lowering at the end. `None` = INEXACT.
@@ -5052,6 +5055,7 @@ fn eval_direct_joints<'a>(
                         (pivx, axx) = tx.clone().map_or((None, None), |(p, a)| (Some(p), Some(a)));
                     }
                     JointTarget::Anchor(AnchorGeom::Frame { origin, normal, .. }) => {
+                        frame_target = true;
                         pivot = origin;
                         axis = normal;
                         (pivx, axx) = tx.clone().map_or((None, None), |(p, a)| (Some(p), Some(a)));
@@ -5093,6 +5097,12 @@ fn eval_direct_joints<'a>(
             axis = [-axis[0], -axis[1], -axis[2]];
             axx = axx.map(|a| [a[0].neg(), a[1].neg(), a[2].neg()]);
         }
+
+        // `_names_a_place`
+        let place = to.as_ref().is_some_and(|e| match &env.follow(e).0.kind {
+            ExprKind::Field(_, m) => matches!(m.as_str(), "normal" | "axis" | "up" | "right"),
+            _ => frame_target,
+        });
 
         let mut law = DofLaw::default();
         let mut dof = RestLane { rest: 0.0, x: Some(XN::Exact::zero()) };
@@ -5238,6 +5248,7 @@ fn eval_direct_joints<'a>(
             parent: None,
             x: JointX { pivot: pivx, axis: axx, rest: dof.x },
             law,
+            place,
             lanes: Vec::new(),
         });
     }
@@ -5884,6 +5895,7 @@ fn emit_joint<'a>(cls: &Classifier<'a>, j: &JointRow<'a>, env: &mut Env) -> Join
         lanes: j.lanes.clone(),
         dof_scale: j.law.scale(),
         animate: None,
+        place: j.place,
     }
 }
 
@@ -6127,8 +6139,19 @@ fn finish_target(
             ExprKind::Name(b) if name == "front" || name == "back" => {
                 (json!(["side", sem::last_name(b, dm), name]), 2)
             }
-            ExprKind::Name(b) => (json!(["subpart", sem::last_name(b, dm), name]), 1),
-            _ => whole(subject),
+            _ => match sem::field_path(subject) {
+                // `bank.cap`, and `bank.inner.cap` for a part of a part
+                Some(path) => {
+                    let base = sem::last_name(path[0], dm);
+                    if name == "front" || name == "back" {
+                        let on = [&[base], &path[1..path.len() - 1]].concat().join("__");
+                        (json!(["side", on, name]), 2)
+                    } else {
+                        (json!(["subpart", base, path[1..].join("__")]), 1)
+                    }
+                }
+                None => whole(subject),
+            },
         },
         // an inline mark: no `emboss` can name it
         _ if sem::mark_host(subject, dm).is_some() => {
@@ -8029,6 +8052,7 @@ fn harvest_copy(
             lanes,
             dof_scale,
             animate,
+            place: sj.place,
         });
         if let Some(jx) = &jx {
             set_joint_node_x(joints.last_mut().expect("just pushed"), jx);
@@ -10328,7 +10352,7 @@ mod tests {
         // the three degenerate messages pass through verbatim as the skip note
         for msg in [
             crate::eval::ERR_DIV_ZERO,
-            crate::eval::ERR_SQRT_DOMAIN,
+            crate::eval::ERR_DOMAIN,
             "ZeroDivisionError: float modulo",
         ] {
             assert_eq!(ref_eval_skip(msg, none, none).as_deref(), Some(msg));

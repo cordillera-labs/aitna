@@ -7,7 +7,7 @@
 use crate::ast::{Expr, ExprKind};
 use crate::signature_table::{
     ARG_HINTS, CONST_NAMES, COUNT_OPERANDS, KEEPS_THE_MESH, NAME_ALIASES, RENAMED_ARGS, SCALAR_FNS, NEEDS, VECTOR_ARGS,
-    SIGNATURES, TOPOLOGY_ARGS, WORD_ARGS,
+    SIGNATURES, SORT_ALIASES, SORT_NAMES, TOPOLOGY_ARGS, WORD_ARGS,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -25,6 +25,8 @@ pub(crate) struct Signature {
     pub form: &'static str,
     /// Sets of names that give ONE value: a call takes one name of a set.
     pub either: &'static [&'static [&'static str]],
+    /// The operands (by index) and names that are a distance or a place.
+    pub distances: &'static [&'static str],
 }
 
 /// The row of `head`, or `None` for a head that is not built in.
@@ -402,6 +404,10 @@ pub(crate) fn vector_args<'a>(
     VECTOR_ARGS.iter().filter(move |r| r.0 == head && !none).map(|r| (r.1, r.2))
 }
 
+/// `vocab.INSET_SIZE`: one number for the `size:` of an `inset`.
+pub(crate) const INSET_SIZE: &str = "the `size:` of `inset` is a width and a height on the face, got \
+    one number: write `size: (0.4, 0.4)`";
+
 /// The axis of a `mirror` that is no axis word (`vocab.MIRROR_AXIS`).
 pub(crate) const MIRROR_AXIS: &str = "the axis of `mirror` is the word `x`, `y` or `z`. For another \
      plane write `mirror(normal: (1, 1, 0)) of { … }`";
@@ -577,9 +583,145 @@ pub(crate) fn along_error(named: &[(String, Expr)], along: bool, on: bool) -> Op
 pub(crate) const ALONG_OFFSET: &str = "the `offset:` of a row on a path is ONE distance along the \
     path: `linear(count: 9, offset: 0.05) along path of { … }`";
 
+/// The heads that build copies of their `of` body (`vocab.OF_HEADS`).
+pub(crate) const OF_HEADS: &[&str] =
+    &["grid", "linear", "ring", "radial", "place", "map", "mirror", "chain"];
+
+/// The E-ARG text for an `of` that is no block and no written list (`vocab.of_error`). `is_list`
+/// says that the operand is a list or the name of one.
+pub(crate) fn of_error(head: &str, said: &str, is_list: bool) -> String {
+    if is_list && !matches!(head, "map" | "chain") {
+        return format!(
+            "`{head}(…) of {said}`: write the list itself, `of [a, b]`. The name of a list builds \
+             no copy (§3.7)"
+        );
+    }
+    if is_list {
+        return format!(
+            "`{head}(…) of [a, b]`: `{head}` takes a block, `of {{ i: index -> … }}`. To cycle \
+             through a list, use `place`, `grid` or `linear` (§3.7)"
+        );
+    }
+    let also = if matches!(head, "map" | "chain") { "" } else { ", or a list, `of [a, b]`" };
+    format!(
+        "`{head}(…) of {said}`: `of` takes a block, `of {{ {said} }}`{also}. A name or a call alone \
+         builds no copy (§3.7)"
+    )
+}
+
+/// `vocab.NO_SIZE`.
+pub(crate) const NO_SIZE: &str =
+    "a number of things has no size. Multiply it by the size of one, ";
+
+/// The arguments of the built-in `head` that are a distance or a place (`vocab.distance_slots`).
+/// On a face (`on_face`) the `at:` of a layout is a fraction.
+pub(crate) fn distance_slots(head: &str, on_face: bool) -> impl Iterator<Item = &'static str> {
+    let fraction = on_face && crate::vocab::STAMP_HEADS.contains(&head);
+    let d = signature(head).map_or(&[][..], |s| s.distances);
+    d.iter().copied().filter(move |k| !(fraction && *k == "at"))
+}
+
+/// The E-SORT text for a count in a distance slot of a built-in head (`vocab.count_slot_error`).
+pub(crate) fn count_slot_error(head: &str, slot: &str, vector: bool) -> String {
+    let name = match slot.parse::<usize>() {
+        Ok(i) => operand_names(head).get(i).copied().unwrap_or(""),
+        Err(_) => slot,
+    };
+    let slot = if name.is_empty() { String::new() } else { format!(" for `{name}:`") };
+    let (what, repair) = if vector {
+        ("this vector has a count in it", "`(0.2 * n, 0, 0)`")
+    } else {
+        ("this argument is a count", "`0.2 * n`")
+    };
+    format!("`{head}` needs a distance{slot}, and {what}: {NO_SIZE}{repair} (§16.1)")
+}
+
+/// The E-SORT text for an annotation that is no sort, or `None` (`vocab.sort_name_error`).
+pub(crate) fn sort_name_error(ann: &str) -> Option<String> {
+    let low = ann.to_ascii_lowercase();
+    let known = |n: &&&str| n.eq_ignore_ascii_case(ann);
+    if SORT_NAMES.iter().any(|n| known(&n)) || matches!(low.as_str(), "" | "float" | "int" | "choice" | "any") {
+        return None;
+    }
+    let lower: Vec<String> = SORT_NAMES.iter().map(|n| n.to_ascii_lowercase()).collect();
+    let names: Vec<&str> = lower.iter().map(String::as_str).collect();
+    let alias = SORT_ALIASES.iter().find(|(k, _)| *k == low).map(|(_, v)| *v);
+    let near = alias.or_else(|| {
+        let near = nearest_name(&low, &names)?;
+        names.iter().position(|n| *n == near).map(|i| SORT_NAMES[i])
+    });
+    Some(match near {
+        Some(near) => format!("there is no sort `{ann}`; did you mean `{near}`? (§16.1)"),
+        None => {
+            let all: Vec<String> = SORT_NAMES.iter().map(|n| format!("`{n}`")).collect();
+            format!("there is no sort `{ann}`. The sorts are {} (§16.1)", all.join(", "))
+        }
+    })
+}
+
+/// The E-SORT text for a `fn` whose body does not fit its result, or `None`
+/// (`vocab.result_sort_error`). Six sorts of geometry are compared, as in a `let`. A number for a number is a conversion that the author declares.
+pub(crate) fn result_sort_error(name: &str, ret: &str, sort: &str) -> Option<String> {
+    let six = ["Solid", "Surface", "Path", "Frame", "FrameSet", "Group"];
+    let exact = six.iter().find(|s| s.eq_ignore_ascii_case(ret));
+    let shape = six.contains(&sort) || matches!(sort, "Point" | "Axis");
+    if let Some(exact) = exact.filter(|e| shape && **e != sort) {
+        return Some(format!(
+            "fn `{name}` gives a {exact} by its `: {ret}`, and its body is a {sort} (§16.1)"
+        ));
+    }
+    let (said, legal) = family(ret, sort)?;
+    if legal || matches!(sort, "Any" | "Empty") {
+        return None;
+    }
+    let body = match crate::types::is_numeric(sort) {
+        true => "one number".to_string(),
+        false => format!("a {sort}"),
+    };
+    Some(format!("fn `{name}` gives {said} by its `: {ret}`, and its body is {body} (§16.1)"))
+}
+
+/// The E-CONSTR text for a constant `x` for which `head` has no value, or `None`
+/// (`vocab.domain_error`). `/` and `mod` give the divisor.
+pub(crate) fn domain_error(head: &str, x: f64) -> Option<String> {
+    let v = short(x);
+    match head {
+        "sqrt" if x < 0.0 => Some(format!("`sqrt({v})` has no value: `sqrt` takes 0 or more (§3.3)")),
+        "asin" | "acos" if x.abs() > 1.0 => {
+            Some(format!("`{head}({v})` has no value: `{head}` takes -1 to 1 (§3.3)"))
+        }
+        "/" | "mod" if x == 0.0 => Some(format!("`{head}` with the divisor 0 has no value (§3.3)")),
+        _ => None,
+    }
+}
+
+/// The family of the sorts that `ann` stands for, and whether `sort` is in it.
+fn family(ann: &str, sort: &str) -> Option<(&'static str, bool)> {
+    let number = crate::types::is_numeric(sort);
+    let shape = matches!(
+        sort,
+        "Point" | "Path" | "Surface" | "Solid" | "Frame" | "FrameSet" | "Group" | "Axis"
+    );
+    let place = shape || matches!(sort, "Anchor" | "Vec");
+    // the case of a sort name has no meaning
+    Some(match ann.to_ascii_lowercase().as_str() {
+        "scalar" | "angle" | "distance" | "length" | "count" | "index" | "scale" | "ratio"
+        | "float" | "int" | "choice" => ("a number", number),
+        "bool" => ("`true` or `false`", number || sort == "Bool"),
+        "vec" | "vec2" | "vec3" => ("a vector", place),
+        "point" | "frame" | "frameset" | "anchor" => ("a place", place),
+        "solid" | "surface" | "path" | "group" | "shape" => ("a shape", shape),
+        "material" => ("a material", sort == "Material"),
+        "texture" => ("a texture", number || matches!(sort, "Texture" | "Vec")),
+        "ease" => ("an easing curve", sort == "Ease"),
+        "string" => ("a text", sort == "String"),
+        _ => return None,
+    })
+}
+
 /// The E-SORT text for an argument of the sort `sort` that has no meaning for the param
 /// `param: ann` of the user `fn` or `shape` `name`; else `None`. It compares families and not
-/// sorts (`vocab.arg_sort_error`).
+/// sorts, but for a count at a distance (`vocab.arg_sort_error`).
 pub(crate) fn arg_sort_error(
     kind: &str,
     name: &str,
@@ -588,27 +730,23 @@ pub(crate) fn arg_sort_error(
     sort: &str,
 ) -> Option<String> {
     let number = crate::types::is_numeric(sort);
-    let shape = matches!(
-        sort,
-        "Point" | "Path" | "Surface" | "Solid" | "Frame" | "FrameSet" | "Group" | "Axis"
-    );
-    let place = shape || matches!(sort, "Anchor" | "Vec");
-    // the case of a sort name has no meaning
-    let (said, legal) = match ann.to_ascii_lowercase().as_str() {
-        "scalar" | "angle" | "distance" | "length" | "count" | "index" | "scale" | "ratio"
-        | "float" | "int" | "choice" => ("a number", number),
-        "bool" => ("`true` or `false`", number || sort == "Bool"),
-        "vec" | "vec2" | "vec3" => ("a vector", number || place),
-        "point" | "frame" | "frameset" | "anchor" => ("a place", place),
-        "solid" | "surface" | "path" | "group" | "shape" => ("a shape", shape),
-        "material" => ("a material", sort == "Material"),
-        "texture" => ("a texture", number || matches!(sort, "Texture" | "Vec")),
-        "ease" => ("an easing curve", sort == "Ease"),
-        "string" => ("a text", sort == "String"),
-        _ => return None,
-    };
+    let ann_key = ann.to_ascii_lowercase();
+    if sort == "Count" && matches!(ann_key.as_str(), "distance" | "length") {
+        return Some(format!(
+            "{kind} `{name}` needs a distance for `{param}: {ann}`, and this argument is a count: \
+             {NO_SIZE}`0.2 * n` (§16.1)"
+        ));
+    }
+    let (said, legal) = family(ann, sort)?;
     if legal || matches!(sort, "Any" | "Empty") {
         return None;
+    }
+    if number && said == "a vector" {
+        let ones = if ann_key == "vec2" { "(1, 1)" } else { "(1, 1, 1)" };
+        return Some(format!(
+            "{kind} `{name}` needs a vector for `{param}: {ann}`, and this argument is one number: \
+             write `{ones}` (§16.1)"
+        ));
     }
     Some(format!(
         "{kind} `{name}` needs {said} for `{param}: {ann}`, and this argument is a {sort} (§16.1)"

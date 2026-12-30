@@ -11,6 +11,7 @@ import io
 import json
 import math
 from .. import fmath
+from .. import picks
 from .. import test_order as _order
 from .. import vocab as _vocab
 import os
@@ -201,8 +202,9 @@ def test_corpus_smoke():
         name = os.path.basename(p)
         try:
             from ..parser_postfreeze import parse
-            nodes = parse(open(p).read())
-            sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
+            nodes = picks.program(parse(open(p).read()), os.path.dirname(p))
+            sd = next(n for n in nodes if isinstance(n, A.ShapeDef)
+                      and not picks.is_variant(n.name))
             # STRICT: a part that fails to evaluate re-raises (not a silent skip),
             # so a drift bug (a corpus asset that drops a part) FAILS here instead
             # of rendering a partial model — the gap that hid the arc named-arg crash.
@@ -5085,6 +5087,26 @@ def test_selector_single_source():
         kind = tgt[2].get("kind") if tgt[0] == "region" else None
         ok(f"selector `{name}`: finish resolves to a real region, not whole-part",
            tgt[0] == "region" and kind not in (None, "whole"), str(tgt))
+
+
+def test_finish_of_a_part_of_a_part():
+    """`finish p.top.lid` names the part `top__lid` of `p`. It was a whole region of `p`, so it
+    painted each part of it (AF-427)."""
+    src = ("t = shape {\n part p = cube(1)\n finish p.top.lid with: material(roughness: 1)\n"
+           " finish p.top.front with: material(roughness: 1)\n}")
+    got = [_finish_target(s.target, set(), {}) for s in _shape(src).body if isinstance(s, A.FinishStmt)]
+    ok("finish of a part of a part", got == [("subpart", "p", "top__lid"), ("side", "p__top", "front")], str(got))
+
+
+def test_a_function_with_no_value_stops():
+    """`acos(2)` was NaN, and the export wrote it into the file (AF-398)."""
+    for call in ("acos(x)", "asin(x)", "asin(-x)", "sqrt(-x)"):
+        sd = _shape(f"t = shape {{\n param x: distance = 2\n part p = cube({call})\n}}")
+        try:
+            got = str(E.Env(sd, {}).eval(sd.body[1].expr))
+        except ValueError as ex:
+            got = str(ex)
+        ok(f"{call} at 2 stops", got == "math domain error", got)
 
 
 def test_dimension_by_sort():
