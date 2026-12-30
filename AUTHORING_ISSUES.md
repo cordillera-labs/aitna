@@ -7104,6 +7104,25 @@ The stop goes through the arm by 14.6 mm. With no joint, the review gives `W-OVE
 **Proposed fix.** `E-DOF` for a joint with no `to:`. `E-DOF-DRIVER` for the name of a joint too, not only for the name of its value. The name of
 an anchor that a shape does not have is `E-NAME`, whatever the subject is. `W-OVERLAP` for a jointed part against each part that its joint does not name.
 
+**What the last fix would report (measured 2026-12-30, on the corpus before AF-423).** AF-423 reports what a `rest:` value adds, and
+not an overlap that is there as drawn, so the `stop` above still has no message. Overlaps at rest with one jointed part:
+
+| what is excused | rows | models |
+|---|---|---|
+| a declared relation | 209 | 56 |
+| the neighbour on the chain, and the part that holds the pivot, too | 76 | 20 |
+| each `slide` and `travel` too | 44 | 17 |
+
+To excuse each slide is too wide: it hides the ram of `stamp_press`, which stood 90 mm in the connecting rod. Two of the 42 rows that AF-423
+does not have were read by hand, and neither is a part in the wrong place:
+
+- `pin_lower` and `hatch` of `escape_pod_hatch`: the pin of the hinge in its own strap. The pivot line is the axis of the pin, and
+  the strap is drawn with no bore.
+- `mast_arm` and `jib_boom` of `harbor_crane`: two members of one steel frame. Each has a joint of its own, but all eight joints
+  read `slew` about one axis, so no pair of them ever moves.
+
+So a rule needs two more excuses: a part that lies on the pivot line, and two parts that keep their place to each other in each pose.
+
 ## AF-396 — `finish [a, b, c] with: m` paints only `a`
 
 **Kind:** a silent wrong result · both kernels, measured (2026-12-30) · found by a look at the drafts of `motion/`
