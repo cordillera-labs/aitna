@@ -645,7 +645,8 @@ def generate_structured(seed: int):
         else:
             lets.append(f"  let {m}: Material = material base_colour:{_rgb(r)} "
                         f"roughness:{_f(r, 0.2, 0.8)} metallic:{_f(r, 0.0, 1.0)}")
-        finishes.append(f"  finish {r.choice(pnames)} with:{m}")
+        under = f" inside:{m}" if r.random() < 0.3 else ""        # what fills the part
+        finishes.append(f"  finish {r.choice(pnames)} with:{m}{under}")
 
     if r.random() < 0.5:                              # transform-channel animation
         sp = f"spin{u}"
