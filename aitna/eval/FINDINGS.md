@@ -2948,3 +2948,54 @@ kernel; the pictures come from its GLB in Blender, not from the Blender realizer
 
 **What stays open.** Each author without the cheatsheet asked for the pages of the shapes: the order of the arguments of `cone`,
 where a solid has its middle, which way `extrude` and `thicken` grow.
+
+## Round r60 — the agent of the editor, with and without the materials part of the cheatsheet (2026-12-30)
+
+**This round is an approximation.** The authors were subagents, not the agent of the editor. Each one read the prompt of the
+editor from files, and wrote one program with no check, no build and no screenshot. The real agent has all three. The real run is
+`ide/tools/agent-eval.mjs`, and nobody has done it yet.
+
+Question: does the agent lose quality if its prompt has the index of the language docs and the tools `search_docs` and `read_doc`
+in place of the materials part of the cheatsheet? Six briefs, two conditions, one Sonnet and one Haiku author for each: 24
+programs, in `eval-rounds/r60/`. The orchestrator scored the pictures with the labels hidden: 2 is right, 1 has one fault, 0 lost
+the main point.
+
+| prompt | size of the prompt | author | builds first time | picture, of 12 |
+|---|---|---|---|---|
+| cheatsheet in full | 174 k characters | Sonnet | 6 of 6 | 12 |
+| pages in place of the materials part | 152 k | Sonnet | 6 of 6 | 12 |
+| cheatsheet in full | 174 k | Haiku | 6 of 6 | 8 |
+| pages in place of the materials part | 152 k | Haiku | 6 of 6 | 8 |
+
+| brief | full S/H | pages S/H | the fault |
+|---|---|---|---|
+| marble chess board | 2 / 1 | 2 / 1 | grey patches or blobs in place of veins |
+| glazed mug | 2 / 1 | 2 / 1 | speckles in columns, or in large blotches with a loose handle |
+| plaque with golden repair | 2 / 2 | 2 / 2 | |
+| machinist's block | 2 / 1 | 2 / 1 | coarse marks; a chamfer of 0.07 mm (AF-393) |
+| desk lamp, two joints | 2 / 1 | 2 / 1 | the shade points the wrong way |
+| spiral stair | 2 / 2 | 2 / 2 | |
+
+**Headline.** The two prompts give the same score on each brief and with each model. The pages lose nothing, and they gain
+nothing. The prompt is 13 % smaller, but the authors read pages in its place: the text that an author read is about equal
+(84 k tokens for Sonnet in both, 92 k and 85 k for Haiku). Two of the six Haiku authors read no page, on briefs that name no material.
+
+**What the round cannot show.**
+
+- One author for each cell. A difference of one point is noise, and so is an equal score.
+- Sonnet has 12 of 12 in both conditions, so these briefs cannot show a loss for it.
+- The CLAUDE.md of this repo was in the context of each author.
+- The first hidden order leaked to the orchestrator, who made a new one before the first look at a picture.
+- One score is not blind. The picture of one block (pages, Haiku) did not show a chamfer. The orchestrator opened the key,
+  measured the GLB, and gave a 1. With a 2, the pages would have 9 of 12.
+- One author (pages, Haiku) corrected its file once after it wrote it. It ran no checker.
+
+**Gaps that are general.**
+
+- No page gives a recipe for marble or for veins. A search for "marble veins" finds only the page of solid patterns.
+- No page shows a change of material at a height, such as a glaze line.
+- `edges(…, direction:)` takes the rim of a hole too, and the cut then becomes very small: AF-393. The authors who made the chamfer
+  before the hole did not have the fault.
+
+**Decision.** None yet. The materials part stays in the prompt until a real run with `agent-eval.mjs` gives at least the same score on
+each brief.

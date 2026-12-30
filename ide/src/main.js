@@ -7,7 +7,8 @@
  * channels are realized in the browser at a deliberately modest cadence.
  * Posing runs entirely client-side: the pose engine (pose.mjs, conformance-
  * tested against rigmath's golden vectors) drives per-part world matrices;
- * coupled drivers interpolate the DOF tables wasm `channel_tracks` bakes.
+ * coupled drivers evaluate the functions that wasm `channel_tracks` makes of each DOF,
+ * and interpolate its tables where a DOF has no function.
  *
  * NOTHING on that loop calls a server. The page serves statically: designs live
  * in browser storage (`workspace.js`), the examples and the two reference docs
@@ -40,20 +41,35 @@ import { marked } from "marked";
 import { aitnaLanguage } from "./lang.js";
 import { legacyMaterialArgEdits } from "./legacy-material-args.js";
 import {
-  describeVariant, pendingVariantValues, renderVariants, sampleVariant,
+  describeVariant, markInstant, pendingVariantValues, renderVariants, sampleVariant, variantParamsOf,
 } from "./variants.js";
 import { createSheetPanel } from "./sheet/panel.js";
-import { sampleSheet } from "./sheet/agent.js";
-import { buildSheet } from "./sheet/engine.js";
+import { sampleBranch, sampleSheet } from "./sheet/agent.js";
+import { buildSheet, coreClient, partWarning, poolSize } from "./sheet/engine.js";
+import { refuseHeld, refuseValues, splitSavedValues, variantAccepts } from "./sheet/sampler.js";
 import { paintPicks } from "./picks/control.js";
 import { createPickNotice } from "./picks/notice.js";
 import { hasPicks, optionAdvisories, paramLine, splitValues } from "./picks/picks.js";
 import { createPickPictures } from "./picks/pictures.js";
-import { refuseValues, splitSavedValues, variantAccepts } from "./sheet/sampler.js";
 import { matmul, partMotion, partWorlds, phaseOfValue, sweepValue, trackDofs } from "./pose.mjs";
+import { InstantSliders } from "./instant.js";
+import { LiveBuild } from "./live-build.js";
+import { followed } from "./slider-link.mjs";
 import { countDesigns, designText, importsOf } from "./design-count.js";
 import { browserStore, memoryStore } from "./history/store.js";
+import { editMessage, rewriteMessage } from "./core-edit.js";
+import { sharedModule } from "./shared-module.js";
+import { createPainter } from "./agent/painter.js";
+import { buildModel } from "./build-model.js";
+import { timeText } from "./history/dom.js";
+import { isCheckpoint, lineTo, whoText } from "./history/tree.js";
+import { createPool } from "./agent/pool.js";
 import { createRevisions } from "./agent/revisions.js";
+import { briefOf, createIdeas, MOST_IDEAS, wordsOf } from "./agent/ideas.js";
+import { createIdeasView } from "./agent/ideas-card.js";
+import { axesOf, fit } from "./cell-stage.js";
+import { freeArea } from "./view/free-area.js";
+import { createSessions } from "./agent/sessions.js";
 import { createHistory, newId } from "./history/history.js";
 import { createHistoryPanel, titleOf } from "./history/panel.js";
 import { createPictures } from "./history/pictures.js";
@@ -213,14 +229,24 @@ const sessionCall = (msg) => callWorker(buildClient, msg);
 // progressive render. `renderState` is what `__ideTest.renderState` reads.
 const renderState = { stale: false, failed: false, preview: false };
 function setRenderState({ stale = false, failed = false, preview = false } = {}) {
+  // An instant slider keeps the picture up to date while its build runs.
+  const live = stale && !failed && instant.shown;
+  if (live) stale = false;
+  const follows = stale && !failed && liveBuild.on;
   Object.assign(renderState, { stale, failed, preview });
   const el = document.getElementById("render-state");
   if (!el) return;
   el.className = "";
-  if (stale) {
+  if (follows) {
+    el.textContent = "live · the full build follows the release";
+    el.classList.add("show");
+  } else if (stale) {
     el.textContent = failed ? "stale · showing the last good render" : "stale · rebuilding…";
     el.classList.add("show", "stale");
     if (failed) el.classList.add("failed");
+  } else if (live) {
+    el.textContent = "live · the exact build follows";
+    el.classList.add("show");
   } else if (preview) {
     el.textContent = "preview textures · the full bake follows";
     el.classList.add("show");
@@ -252,6 +278,7 @@ function setMotionPending(pending, { quiet = false, held = false } = {}) {
 // the number covers the GL command submit, not the compositor's present.
 const PIPELINE_HISTORY = 50;
 const pipelineHistory = [];
+const liveHistory = [];    // the builds of a drag have a list of their own, because they are many
 let pipelineFrame = null;
 // The record whose motion waits for its frame: `motion_ms` is the time to the first
 // frame that poses the coupled joints from the table of this build.
@@ -294,8 +321,9 @@ function closePipelineRecord(rec, outcome) {
   if (rec.outcome !== outcome) rec.full_stop = outcome;
   rec.total_ms = performance.now() - rec.start;
   if (rec.outcome === "frame" && rec.first_frame_ms == null) rec.first_frame_ms = rec.total_ms;
-  pipelineHistory.push(rec);
-  if (pipelineHistory.length > PIPELINE_HISTORY) pipelineHistory.shift();
+  const list = rec.live ? liveHistory : pipelineHistory;
+  list.push(rec);
+  if (list.length > PIPELINE_HISTORY) list.shift();
 }
 let dirty = false;
 let selectedTarget = null;
@@ -1261,6 +1289,7 @@ async function openSharedDesign(payload) {
   const path = SHARE_PREFIX + name;
   sharedBuffer = { path, name, source: payload.src };
   scenePath = path;
+  if (framed && !cameraMoved()) fitted = false;     // the new design gets its own first view
   sheetPanel?.reset();
   curPath = path;
   bufferSources.set(path, payload.src);
@@ -1358,6 +1387,7 @@ async function openFile(path, { skipStash = false, act = "open" } = {}) {
   recorder.flush();
   if (!skipStash) stashCurrentBuffer();
   scenePath = path;
+  if (framed && !cameraMoved()) fitted = false;     // the new design gets its own first view
   sheetPanel?.reset();
   hideSharedBanner();   // leaving the shared buffer for any other design
   // Opening an example or a shared link must NOT change the design a
@@ -1751,17 +1781,23 @@ function placedParts(dofs, phaseOf) {
   return pw;
 }
 
+// The DOF of each joint with every channel at `phaseOf(channel)`. A joint with an exact
+// function takes that, and the table of its channel gives the others.
+function dofsAt(phaseOf) {
+  const dofs = { ...tracks?.live?.dofs };
+  const values = new Map([...channels.values()].map((st) => [st.name, sweepValue(st.meta, phaseOf(st))]));
+  for (const st of channels.values()) {
+    const v = values.get(st.name);
+    if (st.direct) dofs[st.direct] = v;
+    const table = tracks?.channels?.[st.name];
+    if (table) Object.assign(dofs, trackDofs(table, v, rotationalDofs));
+  }
+  return Object.assign(dofs, tracks?.follow?.((name) => values.get(name)), dofOverrides);
+}
+
 function renderCaptureFrame(phaseOverride, view = captureView()) {
   if (view.poses && asset) {
-    const dofs = {};
-    for (const st of channels.values()) {
-      const phase = phaseOverride ? (phaseOverride.get(st.name) ?? st.phase) : st.phase;
-      const v = sweepValue(st.meta, phase);
-      if (st.direct) dofs[st.direct] = v;
-      const table = tracks?.channels?.[st.name];
-      if (table) Object.assign(dofs, trackDofs(table, v, rotationalDofs));
-    }
-    Object.assign(dofs, dofOverrides);
+    const dofs = dofsAt((st) => phaseOverride?.get(st.name) ?? st.phase);
     const pw = placedParts(dofs, (st) => phaseOverride?.get(st.name) ?? st.phase);
     for (const [name, meshes] of partMeshes) {
       const m = pw.get(name);
@@ -1802,6 +1838,9 @@ function withCaptureSize(cam, fn) {
   const prev = renderer.getSize(new THREE.Vector2());
   const prevAspect = cam.aspect;
   const { w, h } = captureSize();
+  // The picture has no controls in it, so a model that nobody moved stands in its middle.
+  const shift = cam === camera && framed && !cameraMoved() && cam.view?.enabled;
+  if (shift) cam.view.enabled = false;
   renderer.setPixelRatio(1);
   renderer.setSize(w, h, false);
   cam.aspect = w / h;
@@ -1811,6 +1850,7 @@ function withCaptureSize(cam, fn) {
   } finally {
     renderer.setPixelRatio(prevRatio);
     renderer.setSize(prev.x, prev.y, false);
+    if (shift) cam.view.enabled = true;
     cam.aspect = prevAspect;
     cam.updateProjectionMatrix();
   }
@@ -2144,7 +2184,11 @@ async function deleteCurrentDesign() {
   }
   try {
     await recorder.flush();
-    if (versionsOf?.path === name) { history.close(versionsOf); versionsOf = null; }
+    if (versionsOf?.path === name) {
+      await branches?.drop(versionsOf);
+      history.close(versionsOf);
+      versionsOf = null;
+    }
     await ws.remove(name);
     await history.remove(name).catch((e) => console.warn("the history was not deleted:", e));
     bufferSources.delete(name);
@@ -2336,7 +2380,13 @@ let unanswered = false;    // a foreground recompile did not say yet whether the
 
 async function recompile({ background = false } = {}) {
   const pipe = beginPipelineRecord(scenePath || curPath, background);
-  if (!background) { foregroundBuilds++; unanswered = true; pictures?.stop(); picksPause(); }
+  if (!background) {
+    liveBuild.cancel();
+    foregroundBuilds++;
+    unanswered = true;
+    pictures?.stop();
+    picksPause();
+  }
   try {
     await recompileTimed(pipe, { background });
   } finally {
@@ -2485,32 +2535,32 @@ async function recompileTimed(pipe, { background = false } = {}) {
       if (JSON.stringify(kept) !== JSON.stringify(params)) return recompile({ background });
     }
     // An old version can hold a value that is outside the domain of its param.
-    const own = background ? {} : variantParams(ir.asset);
-    const refusal = refuseValues(own, new Set(), {},
-      Object.fromEntries(Object.entries(params).filter(([name]) => name in own)));
+    const refusal = background ? "" : refuseHeld(variantParams(ir.asset), params);
     if (refusal) return refuseBuild(refusal, ir.asset);
     // The first frame does not wait for the motion. The old table stays while the
     // new one is made when the rig did not change: it still names these joints and
     // drives them over the same domains, so the motion goes on through an edit.
     // Otherwise the model stands at its rest pose until the new table arrives.
-    const oldRig = tracks && asset ? rigShape(asset) : null;
+    const oldAsset = tracks && asset ? asset : null;
     asset = ir.asset;
     assetSource = sceneSource;
+    instant.built(params);
     const driven = Object.keys(asset.drivers || {}).length > 0;
-    const newRig = oldRig !== rigShape(asset);
+    const newRig = !oldAsset || !(tracks.live ? sameJoints : sameRig)(oldAsset, asset);
     if (newRig) tracks = null;
     // A rebuild for a channel that has no table finds no table either.
     const moves = driven || (movesParts(asset) && !(background && tracks));
     setMotionPending(moves, { quiet: background });
-    const loadMotion = () => {
-      if (!moves) return Promise.resolve(false);
-      motion.done = refreshTracks(sceneSource, overlays, rootPath, pipe, session, params, stillCurrent);
+    const loadMotion = (show) => {
+      if (!moves) {
+        const done = () => { if (tracks?.live) tracks = null; };
+        return show ? show().then(done) : Promise.resolve(done());
+      }
+      motion.done = refreshTracks(sceneSource, overlays, rootPath, pipe, session, params, stillCurrent, show);
       return motion.done;
     };
     answer(designState(sceneSource, overlays, params));
-    rotationalDofs = new Set(asset.joints
-      .filter((joint) => !["slide", "travel"].includes(joint.kind))
-      .map((joint) => joint.id));
+    takeJoints();
     // IR drops (a part the build dropped/errored — e.g. an attach onto an
     // un-chartable face → E-CAP) become editor error markers, so a silently
     // vanished part is visible instead of a mystery.
@@ -2518,8 +2568,6 @@ async function recompileTimed(pipe, { background = false } = {}) {
     applyDiags();
     if (ir.drops && ir.drops.length)
       pill("pill-check", `${ir.drops.length} part${ir.drops.length > 1 ? "s" : ""} dropped`, "err");
-    owner = Object.fromEntries(asset.parts.filter((p) => p.owner)
-                                          .map((p) => [flat(p.id), p.owner]));
     rebuildAnchorOverlays();
     rebuildMountOverlays();
     buildControls({ rewind: newRig });
@@ -2541,10 +2589,25 @@ async function recompileTimed(pipe, { background = false } = {}) {
       }
     }
     await beside;
-    // Not awaited: the build is complete, and only a jump of a joint gets better.
-    if (session && driven && !background) refineTracks(session, stillCurrent);
-    else if (session && pipe.stop === "geometry-unchanged") sessionCall({ op: "session_close", gen: session });
+    // Not awaited: the build is complete, and only the sliders and a jump of a joint get
+    // better.
+    if (session && !background) {
+      findInstantSliders(session, stillCurrent).then(() => (driven
+        ? refineTracks(session, stillCurrent)
+        : pipe.stop === "geometry-unchanged" && sessionCall({ op: "session_close", gen: session })));
+    } else if (session && pipe.stop === "geometry-unchanged") {
+      sessionCall({ op: "session_close", gen: session });
+    }
   }
+}
+
+// Read from `asset` what the pose engine asks of each joint and of each part.
+function takeJoints() {
+  rotationalDofs = new Set(asset.joints
+    .filter((joint) => !["slide", "travel"].includes(joint.kind))
+    .map((joint) => joint.id));
+  owner = Object.fromEntries(asset.parts.filter((p) => p.owner)
+                                        .map((p) => [flat(p.id), p.owner]));
 }
 
 // The workspace-relative path the core sees. An example or a shared link is
@@ -2573,49 +2636,64 @@ const sourceRefIsInCurrentBuffer = (ref) =>
 
 // What a table of tracks reads of an asset: its joints, their domains and their
 // rests, and the channels that drive them. Two assets with one value here can show
-// one table.
+// one table. An instant slider gives a rest that differs from the build in its last bits.
 const rigShape = (a) => JSON.stringify([a.drivers,
-  a.joints.map((j) => [j.id, j.kind, j.dof, j.rest, j.domain, j.parent]),
+  a.joints.map((j) => [j.id, j.kind, j.dof, j.domain, j.parent]),
   a.channels.map((c) => [c.name, c.domain, c.mode])]);
+// The picture of a live build takes the clocks as params, so the rests of its joints differ.
+const sameJoints = (a, b) => [a, b].map((x) => JSON.stringify([
+  x.joints.map((j) => [j.id, j.kind, j.parent]), x.channels.map((c) => c.name)]))
+  .every((x, _, all) => x === all[0]);
+const sameRig = (a, b) => rigShape(a) === rigShape(b)
+  && a.joints.every((j, i) => Math.abs(j.rest - b.joints[i].rest) <= 1e-9 * Math.max(1, Math.abs(j.rest)));
 
 // Can a channel move a part with no joint? The compiler says which ones do, with the
 // tables. This is the question before they arrive.
 const movesParts = (a) => (a.channels || []).some((c) => (
   !a.joints.some((j) => j.id === c.name || j.dof === c.name)));
 
+// The tables of the build session `gen`, in steps of one compile.
+async function motionOf(gen, isCurrent) {
+  for (;;) {
+    if (!isCurrent()) return { ok: false, stale: true };
+    const step = await sessionCall({ op: "session_motion_step", gen });
+    if (!step.ok) return step;
+    if (!step.value.more) return sessionCall({ op: "session_tracks", gen, samples: 24 });
+  }
+}
+
 // The table of the coupled joints. `session` is the generation of the build session
 // that holds this compile (`recompileTimed`), or null for the one-call request to
 // the compile worker. A session makes the table in steps of one compile, so a newer
-// build waits for one step at most.
+// build waits for one step at most. `show` puts the new model on screen: the model and the
+// table then change between the same two frames.
 async function refreshTracks(source, overlays, rootPath = scenePath || curPath, pipe = null,
-                             session = null, params = {}, isCurrent = () => true) {
-  const stale = { ok: false, stale: true };
-  const inSteps = async () => {
-    for (;;) {
-      if (!isCurrent()) return stale;
-      const step = await sessionCall({ op: "session_motion_step", gen: session });
-      if (!step.ok) return step;
-      if (!step.value.more) return sessionCall({ op: "session_tracks", gen: session, samples: 24 });
-    }
-  };
+                             session = null, params = {}, isCurrent = () => true, show = null) {
   const r = await timedCall(pipe, "tracks", () => (session
-    ? inSteps() : coreTracks(source, corePath(rootPath), params, overlays)));
+    ? motionOf(session, isCurrent) : coreTracks(source, corePath(rootPath), params, overlays)));
   // A newer build replaces this table, and says itself what is pending.
   if (r.stale || !isCurrent() || rootPath !== (scenePath || curPath)) return false;
+  if (show && !(await show())) return false;
   // A refusal is not an error the user must act on: coupled channels stay at
   // rest until a table arrives, exactly as they did when the service was slow.
-  tracks = r.ok ? r.value : null;
+  tracks = r.ok ? followed(r.value) : null;
+  instant.built(params);
   syncKeyControls();
   if (r.ok && pipe && motion.pending) motionFrame = pipe;
   setMotionPending(false);
   return true;
 }
 
+// Is there a joint that takes its table, because it has no exact function (`followed`)?
+const readsTable = () => Object.entries(tracks?.channels || {}).some(([, { joints }]) => (
+  Object.keys(joints).some((id) => !tracks.curves?.joints.includes(id))));
+
 // Give the table two samples where a joint jumps (a `mod` that starts again). Without
 // them the joint slides back across one sample. The search can need many compiles, so it
 // is the last work of a build: it waits until the author is idle, and it stops between two
 // compiles when a newer build starts.
 async function refineTracks(session, isCurrent) {
+  if (!readsTable()) return;
   if (!(await waitForIdle(isCurrent))) return;
   for (let more = true; more;) {
     const step = await sessionCall({ op: "session_jump_step", gen: session });
@@ -2623,7 +2701,52 @@ async function refineTracks(session, isCurrent) {
     ({ more } = step.value);
   }
   const r = await sessionCall({ op: "session_tracks", gen: session, samples: 24 });
-  if (r.ok && isCurrent()) tracks = r.value;
+  if (r.ok && isCurrent()) {
+    tracks = followed(r.value);
+    instant.renew();
+  }
+}
+
+// ---- instant sliders (`instant.js`) ------------------------------------------
+const instant = new InstantSliders({
+  program: () => [docGen, scenePath, curPath, viewportRenderer, patternShaders].join("|"),
+  params: () => asset?.params ?? {},
+  overrides: () => paramVals,
+  tracks: () => tracks,
+  changed: () => markInstant($("variant-params"), instant.sliders),
+  // A build of the values before the drag has the hash of the model on screen, so it would
+  // keep the numbers of the drag.
+  left: () => { renderedGeoHash = null; },
+  show({ rests, materials, tracks: table }) {
+    if (!modelRoot.userData?.directThree || !directScene.adjust(materials)) return false;
+    if (rests.size) {
+      asset = { ...asset, joints: asset.joints.map((j) => (
+        rests.has(j.id) ? { ...j, rest: rests.get(j.id) } : j)) };
+    }
+    tracks = table;
+    return true;
+  },
+});
+
+// Find the sliders that need no compile. It runs when the build is complete and the author
+// is idle, in steps of one compile, so a newer build waits for one step at most.
+async function findInstantSliders(session, isCurrent) {
+  if (looking || instant.holds || viewportRenderer !== "three") return;     // the sliders of another version do not move
+  const search = instant.searching = Symbol("search");
+  try {
+    if (!(await waitForIdle(isCurrent))) return;
+    for (let more = true; more;) {
+      const step = await sessionCall({ op: "session_link_step", gen: session });
+      if (!step.ok || !isCurrent()) return;
+      ({ more } = step.value);
+    }
+    const r = await sessionCall({ op: "session_link", gen: session, shaders: patternShaders });
+    if (r.ok && isCurrent()) instant.take(r.value.link);
+  } catch (error) {
+    console.warn("no instant sliders:", error);
+  } finally {
+    if (instant.searching === search) instant.searching = null;
+  }
 }
 
 const flat = (id) => id.replaceAll("::", "__");
@@ -3048,6 +3171,7 @@ function updateHoverAnnotation() {
   }
 }
 
+let framed = null;            // where `frameCamera` put the camera: { position, target }
 function sizeViewport() {
   const pane = $("view-pane");
   const w = pane.clientWidth, h = pane.clientHeight;
@@ -3055,6 +3179,7 @@ function sizeViewport() {
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
+  if (framed && !cameraMoved()) frameCamera();     // a panel opened or closed
   if (staged) {
     staged.camera.aspect = w / h;
     staged.camera.updateProjectionMatrix();
@@ -4215,40 +4340,18 @@ const coreProbe = (source, line, col) =>
   callWorker(compileClient, { op: "probe", source, line, col });
 const coreRewrite = (source, rewriteOp, body) =>
   callWorker(compileClient, { op: "rewrite", source, rewriteOp, body });
-const coreEdit = (source, editOp, body, path, overlays) =>
-  callWorker(compileClient, { op: "edit", source, editOp, body, path, overlays });
 const coreSynthesize = (source, path, part, point, normal, shape, params, overlays) =>
   callWorker(compileClient, { op: "synthesize", source, path, part, point, normal, shape, params, overlays });
 
-function rewriteViaCore(op, body) {
-  const paths = new Set();
-  const visit = (value) => {
-    if (!value || typeof value !== "object") return;
-    if (typeof value.path === "string") paths.add(value.path);
-    for (const child of Object.values(value)) visit(child);
-  };
-  for (const key of ["source_ref", "refs", "normal_refs", "up_refs", "start_refs", "end_refs"]) visit(body?.[key]);
-  if (paths.size > 1) return Promise.reject(new Error("rewrite refs must target one source file"));
-  const path = [...paths][0] || body?.path || curPath;
-  const source = path === body?.path ? body.source : body?.overlays?.[path];
-  if (typeof source !== "string") return Promise.reject(new Error(`rewrite source unavailable: ${path}`));
-  const { path: _path, source: _source, overlays: _overlays, ...request } = body || {};
-  return coreRewrite(source, op, request).then((reply) => {
-    if (!reply.ok) throw new Error(reply.error || "rewrite failed");
-    return { ...reply.value, path };
-  });
+// The edits of the text on screen (`core-edit.js`).
+async function askCore({ path, message }, what) {
+  const reply = await callWorker(compileClient, message);
+  if (!reply.ok) throw new Error(reply.error || `${what} failed`);
+  return { ...reply.value, path };
 }
-
-function editViaCore(body) {
-  const path = body?.path || curPath;
-  const source = path === body?.path ? body.source : body?.overlays?.[path];
-  if (typeof source !== "string") return Promise.reject(new Error(`edit source unavailable: ${path}`));
-  const { path: _path, source: _source, overlays: _overlays, op, ...request } = body || {};
-  return coreEdit(source, op, request, path, body?.overlays || {}).then((reply) => {
-    if (!reply.ok) throw new Error(reply.error || "edit failed");
-    return { ...reply.value, path };
-  });
-}
+const onScreen = (body) => ({ ...body, path: body?.path || curPath });
+const rewriteViaCore = async (op, body) => askCore(rewriteMessage(op, onScreen(body)), "rewrite");
+const editViaCore = async (body) => askCore(editMessage(onScreen(body)), "edit");
 
 function synthesizeViaCore(body) {
   const path = body?.path || curPath;
@@ -4449,7 +4552,7 @@ function setExportTargetLive(profile) {
 // error anywhere. A stale bundle must be impossible to miss, so the IDE reads
 // the module's own `version()` and the realize export's ARGUMENT COUNT at
 // start-up and states a mismatch in the build pill.
-const WASM_EXPECT = { version: "0.2.0", realizeArity: 8 };
+const WASM_EXPECT = { version: "0.3.0", realizeArity: 8 };
 
 // This bundle's own build id, baked in by `vite.config.js` (`define`) from
 // the git commit of HEAD at build time — plan §8, "Cache invalidation and
@@ -4827,7 +4930,12 @@ async function rebuildThree({ pipe, background, session, hash, loadMotion, sourc
     if (opened.stale || !isCurrent()) return stale();
     if (!opened.ok) return { instead: opened.error || "the build session did not open" };
   }
-  const stages = background ? ["full"] : ["rest", "preview", "full"];
+  // An instant slider shows the new picture already, so no stage with less of it.
+  const params = { ...paramVals };
+  // The picture of a live build holds the pose of its clocks. It is up to date, so it stays
+  // until the new model AND its motion are complete.
+  const live = !!tracks?.live;
+  const stages = background || instant.shown ? ["full"] : ["rest", "preview", "full"];
   for (let at = 0; at < stages.length; at++) {
     const stage = stages[at];
     if (stage === "full" && !background && !(await waitForIdle(isCurrent))) return stale();
@@ -4836,15 +4944,22 @@ async function rebuildThree({ pipe, background, session, hash, loadMotion, sourc
       () => sessionRealizeThree(session, stage, directScene.known()));
     if (r.stale || !isCurrent()) return stale();
     if (r.failed) return { instead: r.reason };
-    const swapped = await showThreeModel(r.three, r.review,
-      { pipe, background, hash, final: r.final, sfx, isCurrent });
+    let swapped = false;
+    const show = async () => {
+      swapped = await showThreeModel(r.three, r.review,
+        { pipe, background, hash, final: r.final, sfx, isCurrent });
+      return swapped === true;
+    };
+    const together = live && at === 0 && !!loadMotion;
+    await (together ? loadMotion(show) : show());
+    if (swapped === true) instant.built(params);
     if (swapped === "no-shaders") {
       patternShaders = false;
       at -= 1;            // the same stage again, with a bake for each pattern
       continue;
     }
     if (!swapped) return stale();
-    if (stage === (background ? "full" : "rest") && loadMotion) await loadMotion();
+    if (at === 0 && loadMotion && !together) await loadMotion();
     if (!isCurrent()) return stale();
     // a preview raster is never final
     if (r.final && stage !== "preview") return { done: true };
@@ -4865,17 +4980,7 @@ async function showThreeModel(three, review, { pipe, background, hash, final, sf
     return isCurrent() ? "no-shaders" : false;
   }
   const compiled = performance.now();
-  const old = modelRoot;
-  modelRoot = built.root;
-  partMeshes.clear();
-  for (const [name, meshes] of built.partMeshes) partMeshes.set(name, meshes);
-  scene.remove(old);
-  scene.add(modelRoot);
-  // the scene of the direct viewport releases its own resources, here in `commit`
-  if (!old.userData?.directThree) disposeGroup(old);
-  directScene.commit(built);
-  renderedGeoHash = hash;
-  renderedFinal = final;
+  putOnScreen(built, { hash, final });
   if (pipe) {
     pipe.calls[`three_build${sfx}`] = made - start;
     pipe.calls[`three_compile${sfx}`] = compiled - made;
@@ -4893,9 +4998,88 @@ async function showThreeModel(three, review, { pipe, background, hash, final, sf
   setRenderState({ preview: !final });
   pill("pill-mesh", `${partMeshes.size}/${asset.parts.length} parts`);
   takeBuildReview(review, { background });
-  if (!fitted) { fitCamera(); fitted = true; }
-  modelSphere = sphereOf(modelRoot);
+  if (!fitted) { frameCamera(); fitted = true; }
   return true;
+}
+
+// Swap a scene that `DirectScene.build` made in, between two frames.
+function putOnScreen(built, { hash, final }) {
+  const old = modelRoot;
+  modelRoot = built.root;
+  partMeshes.clear();
+  for (const [name, meshes] of built.partMeshes) partMeshes.set(name, meshes);
+  scene.remove(old);
+  scene.add(modelRoot);
+  // the scene of the direct viewport releases its own resources, here in `commit`
+  if (!old.userData?.directThree) disposeGroup(old);
+  directScene.commit(built);
+  renderedGeoHash = hash;
+  renderedFinal = final;
+  modelSphere = sphereOf(modelRoot);
+}
+
+// ---- the live build (`live-build.js`) ------------------------------------------
+const liveBuild = new LiveBuild({ build: buildLive, drop: () => { buildGen++; } });
+
+// Only the direct viewport takes a build part by part.
+const canBuildLive = () => viewportRenderer === "three" && directThreeCapability === true
+  && sessionSupported && !!buildClient.worker && !!modelRoot.userData?.directThree
+  && !stagedOn && !looking && compileTimer == null && !scrubbing();
+
+// Build the values of now and show them. The controls stay as they are, because a new slider
+// would leave the hand that drags the old one. The checker, the review, the outline and the
+// textures wait for the build at the release.
+//
+// The tables of the motion can cost more than the model. So the build takes the value that
+// each clock has now, as it takes a param, and the pose of the picture is exact too. The
+// clocks then run in steps of one build. `tracks.live` holds the pose.
+async function buildLive() {
+  const pipe = { ...beginPipelineRecord(scenePath || curPath, true), live: true };
+  const gen = pipe.gen = ++buildGen;
+  const root = scenePath || curPath, doc = docGen;
+  const isCurrent = () => gen === buildGen && doc === docGen && root === (scenePath || curPath)
+    && canBuildLive();
+  const clocks = [...channels.values()].filter((st) => !st.direct).map((st) => [st, st.phase]);
+  const params = { ...paramVals,
+    ...Object.fromEntries(clocks.map(([st, phase]) => [st.name, sweepValue(st.meta, phase)])) };
+  pipe.params = params;
+  setRenderState({ stale: true });
+  let built = null;
+  try {
+    const source = getSourceForPath(root);
+    const opened = await timedCall(pipe, "ir", () => sessionCall({ op: "session_open", gen, source,
+      path: corePath(root), params, overlays: getOverlays() }));
+    // A value that the model refuses keeps the picture. The build at the release says why.
+    if (!opened.ok || !isCurrent()) return;
+    const next = opened.value.asset;
+    const r = await timedCall(pipe, "realize_three",
+      () => sessionRealizeThree(gen, "rest", directScene.known()));
+    if (r.failed || !isCurrent()) return;
+    built = await directScene.build(r.three, { keepRasters: true });
+    if (built.fresh && !(await compileScene(built.root))) return;
+    if (!isCurrent()) return;
+    asset = next;
+    assetSource = source;
+    const driven = new Set(Object.values(next.drivers || {}).flat());
+    tracks = { live: { clocks, dofs: Object.fromEntries(next.joints
+      .filter((j) => driven.has(j.id)).map((j) => [j.id, j.rest])) } };
+    setMotionPending(false);
+    geoHash = opened.value.geo_hash;
+    takeJoints();
+    // no hash: the build at the release must show its own model, also at the same value
+    putOnScreen(built, { hash: null, final: false });
+    built = null;
+    instant.built(params);
+    if (pipelineFrame) closePipelineRecord(pipelineFrame, "superseded");
+    pipelineFrame = pipe;
+    pipe.build_done = true;
+  } catch (error) {
+    console.warn("live build:", error);
+  } finally {
+    if (built) directScene.abandon(built);
+    sessionCall({ op: "session_close", gen });
+    if (pipelineFrame !== pipe) closePipelineRecord(pipe, isCurrent() ? "no-build" : "stale");
+  }
 }
 
 // Load one GLB and swap it into the viewport. `final` is false for a preview
@@ -4998,7 +5182,7 @@ async function showModel(buf, review, { pipe, background, hash, final, stage, as
   setRenderState({ preview: !final });
   pill("pill-mesh", `${partMeshes.size}/${asset.parts.length} parts, ${(buf.byteLength / 1024) | 0} KB`);
   takeBuildReview(review, { background });
-  if (!fitted) { fitCamera(); fitted = true; }
+  if (!fitted) { frameCamera(); fitted = true; }
   modelSphere = sphereOf(modelRoot);
 }
 
@@ -5043,7 +5227,58 @@ function followClipPlanes(cam, target, sphere) {
   cam.updateProjectionMatrix();
 }
 
+// The corners of the box of each part: they follow the silhouette closer than the box of the model.
+function modelCorners() {
+  const points = [];
+  modelRoot.updateMatrixWorld(true);
+  modelRoot.traverse((o) => {
+    if (!o.isMesh) return;
+    const thing = o.isInstancedMesh ? o : o.geometry;
+    if (!thing.boundingBox) thing.computeBoundingBox();
+    const { min, max } = thing.boundingBox;
+    if (min.x > max.x) return;
+    for (let i = 0; i < 8; i++)
+      points.push(new THREE.Vector3(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z).applyMatrix4(o.matrixWorld));
+  });
+  if (points.length <= 20_000) return points;
+  const { min, max } = new THREE.Box3().setFromPoints(points);
+  return Array.from({ length: 8 }, (_, i) => new THREE.Vector3(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z));
+}
+const cameraMoved = () => framed.position.distanceTo(camera.position) + framed.target.distanceTo(controls3d.target)
+  > 1e-6 * framed.position.distanceTo(framed.target);
+
+// The first view of a design: the whole model in the part of the viewport that no control covers. The same
+// after a panel opens or closes, until the person moves the camera.
+function frameCamera() {
+  const points = modelCorners();
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (!points.length || !w || !h) return;
+  const box = new THREE.Box3().setFromPoints(points);
+  const centre = box.getCenter(new THREE.Vector3()), radius = Math.max(1e-4, box.getSize(new THREE.Vector3()).length() / 2);
+  const axes = axesOf(new THREE.Vector3(0.9, -1.1, 0.65).normalize());
+  const extent = (axis) => { const all = points.map((p) => p.dot(axis)); return Math.max(1e-6, Math.max(...all) - Math.min(...all)); };
+  const area = freeViewport(extent(axes.right) / extent(axes.up));
+  const aw = area.right - area.left, ah = area.bottom - area.top;
+  const fov = 2 * THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * ah / h));
+  const { target, distance } = fit(points, centre, radius, axes, aw / ah, fov);
+  controls3d.target.copy(target);
+  camera.position.copy(target).addScaledVector(axes.direction, distance);
+  // The middle of the free part becomes the middle of the picture, and the camera still turns around the model.
+  camera.setViewOffset(w, h, w / 2 - (area.left + area.right) / 2, h / 2 - (area.top + area.bottom) / 2, w, h);
+  framed = { position: camera.position.clone(), target: target.clone() };
+}
+function freeViewport(aspect) {
+  const pane = canvas.getBoundingClientRect();
+  const covers = ["viewport-context", "staged-bar", "look-bar", "controls", "vtoolbar", "viewport-feedback"].map($)
+    .filter((el) => el.checkVisibility() && (el.id !== "viewport-feedback" || el.classList.contains("show")))
+    .map((el) => el.getBoundingClientRect())
+    .map((r) => ({ left: r.left - pane.left, right: r.right - pane.left, top: r.top - pane.top, bottom: r.bottom - pane.top }));
+  return freeArea(pane.width, pane.height, covers, aspect);
+}
+
+// A camera that does not depend on the page around the viewport, for the tools that compare pictures.
 function fitCamera() {
+  camera.clearViewOffset();
   const box = new THREE.Box3().setFromObject(modelRoot);
   if (box.isEmpty()) return;
   const c = box.getCenter(new THREE.Vector3());
@@ -5416,6 +5651,7 @@ function slider(labelText, lo, hi, value, oninput, fmt = (v) => v.toFixed(2)) {
 // pipeline. Small padlocks freeze the GUI value during exploration; the
 // prominent LOCK IN operation separately writes preview values into source.
 let variantCompileTimer = null;
+let variantBuildHeld = false;                // only the browser tests set it
 let variantCommitting = false;
 const variantLocksByDesign = new Map();
 function variantLockSet() {
@@ -5433,18 +5669,25 @@ function toggleVariantLock(name) {
   else locks.add(name);
   renderVariantPane();
 }
-function variantParams(model = asset) {
-  if (!model) return {};
-  // A non-animated param may also drive a joint: it is still authored
-  // variance, and the usual rebuild/pose pipeline evaluates that binding.
-  // Animated params stay with the channel controller, whose tick owns them.
-  const channelNames = new Set(model.channels.map((ch) => ch.name));
-  return Object.fromEntries(Object.entries(model.params || {})
-    .filter(([name]) => !channelNames.has(name)));
-}
+// A non-animated param may also drive a joint: it is still authored
+// variance, and the usual rebuild/pose pipeline evaluates that binding.
+// Animated params stay with the channel controller, whose tick owns them.
+const variantParams = (model = asset) => variantParamsOf(model);
 function scheduleVariantCompile() {
+  instant.change();
+  startVariantCompile();
+}
+function startVariantCompile(wait = 300) {
   clearTimeout(variantCompileTimer);
-  variantCompileTimer = setTimeout(() => { variantCompileTimer = null; recompile(); }, 300);
+  variantCompileTimer = setTimeout(() => {
+    variantCompileTimer = null;
+    // A build draws the tab again, and that takes the slider from the pointer. The picture
+    // of an instant slider is up to date and a live build follows the hand, so the full
+    // build waits until the pointer lets go.
+    if (liveBuild.running) startVariantCompile(50);
+    else if (variantBuildHeld || (sliding && (instant.shown || liveBuild.on))) startVariantCompile();
+    else recompile();
+  }, wait);
 }
 function changeVariantParam(name, value) {
   const params = variantParams();
@@ -5460,6 +5703,9 @@ function changeVariantParam(name, value) {
   refreshVariantPreviewStatus();
   sheetPanel?.refresh();
   scheduleVariantCompile();
+  if (!sliding) return;
+  lastTouchAt = performance.now();
+  if (!instant.shown && canBuildLive() && liveBuild.change(name)) picksPause();
 }
 function refreshVariantPreviewStatus() {
   const pending = pendingVariants();
@@ -5647,7 +5893,9 @@ let variantPaneKey = null;
 // ---- the params that pick a named thing (`src/picks/`) ----
 const pickNotice = createPickNotice($("shared-banner"));
 const pictureClient = makeWorkerClient("pictures", 60_000);
+const pickCache = new Map();
 const pickPictures = createPickPictures({
+  cache: pickCache,
   snapshot() {
     const params = variantParams();
     if (!hasPicks(params) || !sheetHost.model().ok) return null;
@@ -5705,6 +5953,7 @@ function renderVariantPane() {
     },
   }, { lockedNames: variantLockSet(), busy: variantCommitting, designs, pictures: pickPictures,
     frozen: looking ? "These are the values of another version. Choose “Continue from here” to change them." : "" });
+  markInstant(container, instant.sliders);
 }
 
 const fmtVec = (v) => Array.isArray(v)
@@ -5917,12 +6166,17 @@ function channelRest(name, joint) {
 
 // `rewind` starts each playing channel of a coupled joint at the rest pose again: the
 // table of the old rig is gone, so that pose is on screen.
+// A card with nothing in it does not cover the model.
+function showControls(some) {
+  $("controls").hidden = !some;
+  if (controlsBtn) controlsBtn.disabled = !some;
+}
 function buildControls({ rewind = false } = {}) {
   controlsGen++;
   renderVariantPane();
   const box = $("controls");
   box.innerHTML = "";
-  if (!asset) { syncCaptureButtons(); return; }
+  if (!asset) { showControls(false); syncCaptureButtons(); return; }
   const mobileHead = document.createElement("div");
   mobileHead.className = "controls-mobile-head";
   mobileHead.innerHTML = "<span>controls</span>";
@@ -5937,16 +6191,33 @@ function buildControls({ rewind = false } = {}) {
   box.appendChild(mobileHead);
   const chanNames = new Set(asset.channels.map((c) => c.name));
   const directTargets = new Map();          // channel name -> joint id
+  for (const j of asset.joints) directTargets.set(j.id, j.id);
+  // `animate` takes the name of a DOF too. A joint and a param of that name come first,
+  // and the DOF of a joint in an instance has no name here (`anim.rs::animated_joint`).
   for (const j of asset.joints) {
-    directTargets.set(j.id, j.id);
-    if (j.dof) directTargets.set(j.dof, j.id);
+    if (j.dof && !j.id.includes("::") && !asset.params[j.dof] && !directTargets.has(j.dof))
+      directTargets.set(j.dof, j.id);
   }
 
   // ---- channels --------------------------------------------------------
   if (asset.channels.length) {
     const h = document.createElement("h3");
     h.textContent = "channels";
-    box.appendChild(h);
+    const help = document.createElement("button");
+    help.type = "button";
+    help.className = "help-mark";
+    help.textContent = "?";
+    help.title = "how the channels move the model";
+    help.setAttribute("aria-label", help.title);
+    help.setAttribute("aria-expanded", "false");
+    const note = document.createElement("div");
+    note.className = "note";
+    note.hidden = true;
+    note.textContent = "joint channels animate at display speed. Geometry channels "
+      + "rebuild shapes/materials in the browser at about 8 fps to keep the IDE responsive.";
+    help.onclick = () => { note.hidden = !note.hidden; help.setAttribute("aria-expanded", String(!note.hidden)); };
+    h.appendChild(help);
+    box.append(h, note);
   }
   const prev = new Map(channels);
   channels.clear();
@@ -6160,11 +6431,7 @@ function buildControls({ rewind = false } = {}) {
     box.appendChild(det);
   }
 
-  const note = document.createElement("div");
-  note.className = "note";
-  note.textContent = "joint channels animate at display speed. Geometry channels "
-    + "rebuild shapes/materials in the browser at about 8 fps to keep the IDE responsive.";
-  box.appendChild(note);
+  showControls(box.childElementCount > 1);
   syncCaptureButtons();
 }
 
@@ -6197,6 +6464,8 @@ function isGeometryChannel(st) {
 }
 
 function awaitsMotion(st) {
+  // after a drag the clocks stand at the last picture, until the model has its motion again
+  if (tracks?.live && !st.direct) return !liveBuild.on;
   return (motion.pending || motion.held) && !st.direct && !tracks?.channels?.[st.name]
     && !tracks?.parts?.[st.name] && !tracks?.rebuild?.includes(st.name);
 }
@@ -6206,8 +6475,13 @@ function queueGeometryChannel(st, value, immediate = false) {
   // The staged preview shows exported bytes and takes its motion from the
   // exported clip. Rebuilding the hidden work mesh behind it costs a worker
   // round trip per tick and changes nothing the visitor can see.
-  if (stagedOn) return;
+  if (stagedOn || tracks?.live) return;
+  // A clock that stands still asks for one build, not for one in each interval.
+  // (`paramVals` holds the value that the last request asked for.)
+  if (paramVals[st.name] === value && !immediate) return;
   paramVals[st.name] = value;
+  // A channel that moves the numbers of a material alone needs no build either.
+  if (instant.follows(st.name)) { instant.change(); return; }
   geometryChannelPending = true;
   if (geometryChannelBuilding) return;
   const wait = immediate ? 0 : Math.max(0,
@@ -6229,8 +6503,9 @@ async function flushGeometryChannel() {
   }
   // A foreground recompile (an edit) runs first. A background rebuild takes
   // a newer build generation, so it would cancel that edit's build; it waits
-  // instead. The edit cancels a background rebuild, never the reverse.
-  if (building || foregroundBuilds > 0) {
+  // instead. The edit cancels a background rebuild, never the reverse. A live build
+  // takes the value of the channel with it.
+  if (building || foregroundBuilds > 0 || instant.searching || liveBuild.on) {
     geometryChannelTimer = setTimeout(flushGeometryChannel, GEOMETRY_CHANNEL_INTERVAL_MS);
     return;
   }
@@ -6250,6 +6525,8 @@ async function flushGeometryChannel() {
 let last = performance.now();
 function tick(now) {
   requestAnimationFrame(tick);
+  // The versions side by side cover the viewport, so it stands still and leaves them the graphics processor.
+  if (compareView?.isOpen() && !pipelineFrame) { last = now; return; }
   if (pipelineFrame && !stagedOn) markPipeline(pipelineFrame, "frame_tick_start");
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
@@ -6267,20 +6544,24 @@ function tick(now) {
   followClipPlanes(camera, controls3d.target, modelSphere);
 
   if (asset) {
-    const dofs = {};
+    instant.frame();
+    if (tracks?.live && !liveBuild.on && !tracks.live.held) {
+      // The drag is over: each clock goes back to the moment of the picture.
+      tracks.live.held = true;
+      for (const [{ name }, phase] of tracks.live.clocks) {
+        const st = channels.get(name);
+        if (st) st.phase = phase;
+      }
+    }
     for (const st of channels.values()) {
       if (st.playing && !awaitsMotion(st)) {
         st.phase = (st.phase + dt / st.period) % 1;
         st.input.value = st.phase;
         st.val.textContent = (st.phase * 100).toFixed(0) + "%";
       }
-      const v = sweepValue(st.meta, st.phase);
-      if (st.direct) dofs[st.direct] = v;
-      const table = tracks?.channels?.[st.name];
-      if (table) Object.assign(dofs, trackDofs(table, v, rotationalDofs));
-      queueGeometryChannel(st, v);
+      queueGeometryChannel(st, sweepValue(st.meta, st.phase));
     }
-    Object.assign(dofs, dofOverrides);
+    const dofs = dofsAt((st) => st.phase);
     const pw = placedParts(dofs, (st) => st.phase);
     window.__ide = { asset, owner, tracks, dofs, pw, partMeshes };
     if (selectedTarget?.kind === "part") {
@@ -6868,6 +7149,12 @@ const agentHost = {
   },
 
   sampleSheet: (input) => sampleSheet(sheetPanel, sheetHost.model(), input),
+  // The tool of the chat agent alone (`START_IDEAS`).
+  async startIdeas(list) {
+    await startIdeas(panelRequest, list);
+    return { ok: true, started: list.map(({ name }) => name),
+      note: "The agents work now, and the user sees each idea in the chat. End your turn." };
+  },
 
   // The parity screenshot path (Part A gap 3), returned as a base64 image block
   // rather than a download.
@@ -6886,6 +7173,8 @@ const agentHost = {
 // OUTSIDE_REST_MS.
 const OUTSIDE_REST_MS = 8000;
 let panelAsks = false;       // a request of the chat panel is open
+let panelRequest = "";       // its text
+let branches = null;         // the agents that work on branches (`agent/sessions.js`)
 const outsideHost = {
   ...agentHost,
   async saveCheckpoint(name) {
@@ -6920,6 +7209,61 @@ async function prepareRedirect() {
   };
 }
 
+// ---- several ideas for one request (`agent/ideas.js`) ----
+const sameDesign = (handle) => handle === versionsOf || (!!handle.id && handle.id === versionsOf?.id);
+const ideaPictures = new Map();     // place id -> { blob, url }
+const ideas = createIdeas({
+  storage: sessionStorage,
+  start: (group, place) => group.ready.then(async (base) => branches.start({ id: place.id, name: place.name,
+    request: group.request, handle: group.handle, base, tier: lintTier, path: corePath(group.handle.path), locked: group.locked,
+    connection: await agentPanel.connection(briefOf(group, place), { path: displayName(group.handle.path), lintTier, branch: true }) })),
+  stopAgent: (id) => branches.stop(id),
+  changed: () => { ideasView.paint(); compareView?.refresh(); },
+  ended: (group, place) => { if (place.state !== "stopped") ideasView.tell(place); },
+});
+const ideasView = createIdeasView({ ideas, log: $("chat-log"), float: $("ideas-float"), host: {
+  here: (group) => sameDesign(group.handle),
+  current: () => versionsOf?.current,
+  blocked: agentBlocks,
+  url({ id, tip, picture }) {
+    if (!picture) {                      // after a reload: the picture from the storage
+      if (tip && !ideaPictures.has(id)) {
+        ideaPictures.set(id, { blob: null, url: "" });
+        history.picture(ideas.find(id).group.handle, tip).then((blob) => {
+          if (blob) ideaPictures.set(id, { blob, url: URL.createObjectURL(blob) });
+          ideasView.paint();
+        }).catch(() => {});
+      }
+      return ideaPictures.get(id)?.url;
+    }
+    if (ideaPictures.get(id)?.blob !== picture) {
+      URL.revokeObjectURL(ideaPictures.get(id)?.url);
+      ideaPictures.set(id, { blob: picture, url: URL.createObjectURL(picture) });
+    }
+    return ideaPictures.get(id).url;
+  },
+  look: lookAt, continueFrom, stop: ideas.stop,
+  compare: (group) => compareVersions(...ideas.placesOf(group).map(({ id, tip }) => ({ agent: id, id: tip }))),
+  reveal: () => { setSideTab("chat"); setSideOpen(true); ideasView.reveal(ideas.groups().at(-1)); },
+} });
+/** Start one agent for each idea of `list` (`{ name, brief }`), from the version on screen. */
+async function startIdeas(request, list) {
+  if (!versionsOf) throw new Error("no design is open");
+  if (ideas.working() + list.length > MOST_IDEAS)
+    throw new Error(`${ideas.working()} ideas are in work, and at most ${MOST_IDEAS} agents work at one time. Wait, or stop some of them`);
+  const handle = versionsOf, seen = looking?.id;
+  const release = history.hold(handle);
+  // The card is there before the work on screen is a version, so the agents wait for `ready`.
+  let go;
+  const group = ideas.open({ handle, request, ideas: list, ready: new Promise((done) => { go = done; }), locked: [...variantLockSet()] });
+  if (!seen) await settleWork();
+  go(seen || handle.current);
+  group.done.then(() => { release(); if (handle !== versionsOf) history.close(handle); });
+}
+function agentBlocks() {
+  return panelAsks ? "The agent works on this design. Wait until it is ready, or stop it." : "";
+}
+
 const agentPanel = installAgentPanel({
   host: agentHost,
   outsideHost,
@@ -6927,21 +7271,27 @@ const agentPanel = installAgentPanel({
     refuse: () => (looking ? LOOKING : ""),
     begin: async (request) => {
       panelAsks = true;
+      panelRequest = request;
+      ideasView.paint();
       historyPanel?.paint();
       await personRests();     // the edits before the request do not belong to it
       recorder.ask({ turn: newId(), request });
     },
     end: async () => {
       panelAsks = false;
-      try { await recorder.handBack(); } finally { historyPanel?.paint(); }
+      try { await recorder.handBack(); } finally { historyPanel?.paint(); ideasView.paint(); }
     },
   },
+  ideas: { start: startIdeas, spent: () => branches?.spent() ?? 0,
+    cleared: () => { ideas.clear(); ideasView.mount(); } },
   prepareRedirect,
   reveal: () => { setSideTab("chat"); setSideOpen(true); },
   getContext: () => ({
     path: curPath ? displayName(curPath) : null,
     lintTier,
     styleLint: styleLintOn,
+    ideas: ideas.groups().filter((group) => sameDesign(group.handle)).slice(-1)
+      .flatMap((group) => ideas.placesOf(group)).map(({ name, state }) => `“${name}” (${state})`).join(", "),
   }),
 });
 
@@ -6949,6 +7299,18 @@ const agentPanel = installAgentPanel({
 // The sheet (`src/sheet/`) builds from a SNAPSHOT of the open design in its own
 // workers. This host is its only door to the live model.
 const SHEET_PANE_FRACTION = 0.6;
+// The workers of everything that is not the live design: the sheet, the pictures of the history, and
+// the agents on branches. The person's own work goes first.
+const EDIT_REST_MS = 300;
+const pool = createPool({
+  size: poolSize(),
+  create: async (onCrash) => coreClient(onCrash, await sharedModule()),
+  busy: () => foregroundBuilds > 0 || compileTimer != null || variantCompileTimer != null || sliding
+    || scrubbing() || performance.now() - lastEditAt < EDIT_REST_MS || !!compareView?.busy(),
+});
+const workerFor = (first) => (onCrash) => pool.lease({ first, onCrash });
+const pictureLook = () => ({ direct: viewportRenderer === "three" && directThreeCapability === true,
+      shaders: patternShaders, timeoutMs: buildClient.timeoutMs * 4 });
 let paneWidthBeforeSheet = null;
 const sheetHost = {
   model() {
@@ -6968,6 +7330,7 @@ const sheetHost = {
       // the cells follow the viewport; `shaders` is false when this driver refused one
       direct: viewportRenderer === "three" && directThreeCapability === true,
       shaders: patternShaders,
+      client: workerFor(true),
       direction: eye.toArray(),            // the sheet looks from the visitor's own side
       // The budget of one cell. The cells share the machine with each other and
       // with the live build, so a cell takes longer than the same live build. The
@@ -7012,15 +7375,21 @@ const historyReady = browserStore().catch((error) => {
       const { params, ...job } = jobOf(await history.state(handle, id));
       return { job: { ...job, target: STAGED_PROFILE }, overrides: params };
     },
-    look: () => ({ direct: viewportRenderer === "three" && directThreeCapability === true,
-      shaders: patternShaders, timeoutMs: buildClient.timeoutMs * 4 }) });
+    client: workerFor(false), look: pictureLook });
+  branches = createSessions({ history, session: { lease: pool.lease, paint: createPainter().paint, look: pictureLook,
+    sheet: (model, job, input, how) => sampleBranch(model, job, input, { ...how, look: pictureLook() }) },
+  drawn: (handle, id, blob) => pictures.take(handle, id, blob),
+  released: (handle) => { if (handle !== versionsOf) history.close(handle); },
+  changed: () => { historyPanel.paint(); ideas.touch(); agentPanel?.sync(); } });
   historyPanel = createHistoryPanel($("history-view"), { history, pictures, host: {
-    view: () => ({ handle: versionsOf, looking: looking?.id || null,
-      blocked: panelAsks ? "The agent works on this design. Wait until it is ready, or stop it." : "" }),
+    view: () => ({ handle: versionsOf, looking: looking?.id || null, agents: branches.of(versionsOf),
+      blocked: agentBlocks() }),
     trouble: () => historyTrouble,
+    stopAgent: branches.stop, dismissAgent: branches.dismiss,
     look: lookAt, back: backToWork, continueFrom, bringBack, compare: compareVersions,
     checkpoint: saveCheckpoint, saveFile: saveHistoryFile, toggleWide: () => sheetHost.toggleWide(),
   } });
+  history.on(() => { compareView?.refresh(); ideasView.paint(); });
   if (layout.editorTab === "history") historyPanel.opened();
 });
 
@@ -7033,7 +7402,7 @@ async function whenQuiet() {
 }
 let lastTouchAt = 0;
 let pointerDown = false, sliding = false;    // `sliding`: this pointer drags a slider of the Variants tab
-window.addEventListener("pointerdown", () => { lastTouchAt = performance.now(); pointerDown = true; recorder.hold(true); }, true);
+window.addEventListener("pointerdown", () => { lastTouchAt = performance.now(); pointerDown = true; liveBuild.arm(); recorder.hold(true); }, true);
 for (const type of ["pointerup", "pointercancel", "blur"])
   window.addEventListener(type, (e) => {
     // The press on a slider takes the focus from another element. Only the page itself counts.
@@ -7041,10 +7410,27 @@ for (const type of ["pointerup", "pointercancel", "blur"])
     lastTouchAt = performance.now();
     pointerDown = sliding = false;
     recorder.hold(false);
+    // A browser can send the last value of a slider after the release, so wait for it.
+    if (liveBuild.on) startVariantCompile(50);
+    liveBuild.release();
   }, true);
 // The page can go away: do not wait for the rest of a typing pause.
 document.addEventListener("visibilitychange", () => { if (document.hidden) recorder.flush(); });
-window.addEventListener("pagehide", () => recorder.flush());
+window.addEventListener("pagehide", () => { recorder.flush(); ideas.leave(true); });
+window.addEventListener("pageshow", () => ideas.leave(false));
+
+/**
+ * Start an agent on a branch of its own. It works from the version on screen, and the design of the
+ * person does not change. Answers its record (`agent/sessions.js`), or throws the reason.
+ */
+async function startBranch(request) {
+  if (!versionsOf) throw new Error("no design is open");
+  if (!looking) await settleWork();
+  const handle = versionsOf, base = looking?.id || handle.current;
+  const connection = await agentPanel.connection(request, { path: displayName(handle.path), lintTier, branch: true });
+  return branches.start({ handle, base, request, connection, tier: lintTier, path: corePath(handle.path),
+    locked: [...variantLockSet()] });
+}
 
 /** The design as a state of the history. The value of a playing channel is a pose, no design. */
 function designState(source, overlays, params) {
@@ -7089,7 +7475,18 @@ async function loadVersions(path, source, act) {
   if (versionsOf !== handle) return null;
   touch(act, path);
   historyPanel.paint();
+  restoreIdeas(handle);
   return handle.versions.get(handle.current).params;
+}
+
+// The ideas of this tab before a reload. What an agent made before the reload is a checkpoint, as after a stop.
+function restoreIdeas(handle) {
+  const lineOf = (id) => [...handle.versions.values()].filter((v) => v.turn === id).map((v) => v.id);
+  for (const { id, name } of ideas.restore(handle, (turn) => lineOf(turn).at(-1) ?? null)) {
+    const line = lineOf(id);
+    if (line.length) history.handBack(handle, line, { name, request: ideas.find(id).group.request }).catch(() => {});
+  }
+  ideasView.paint();
 }
 
 // Wait until the work up to now is a version, or a text that has an error.
@@ -7252,17 +7649,88 @@ async function saveCheckpoint() {
 }
 
 let compareView = null;
-async function compareVersions(a, b) {
+async function compareVersions(...ids) {
   const { createCompare } = await import("./history/compare.js");
   const handle = versionsOf;
+  const agentAt = (id) => branches.of(versionsOf).find((a) => a.tip === id);
+  // A small edit has the name of its checkpoint too, so an idea keeps its name while a slider changes it.
+  const nameOf = (v) => {
+    const line = isCheckpoint(v) ? [] : lineTo(versionsOf.versions.values(), v.id);
+    const point = line.slice(1).map((id) => versionsOf.versions.get(id)).findLast(isCheckpoint);
+    return point ? `${titleOf(point)} · ${titleOf(v)}` : titleOf(v);
+  };
   compareView ||= createCompare({
-    versions: () => [...versionsOf.versions.values()].reverse()
-      .map((v) => ({ id: v.id, title: `${titleOf(v)}${v.id === versionsOf.current ? " (you are here)" : ""}` })),
-    job: async (id) => jobOf(await history.state(versionsOf, id)),
+    versions: () => [...versionsOf.versions.values()].reverse().map((v) => {
+      const agent = agentAt(v.id), current = v.id === versionsOf.current;
+      return { id: v.id, title: nameOf(v), current, agent: agent?.state === "working" ? agent.id : null,
+        state: current ? "you are here" : agent && agent.state !== "done" ? wordsOf(agent.state, agent)
+          : [whoText(v.by), timeText(v.at)].join(" · ") };
+    }),
+    tipOf: (id) => branches.of(versionsOf).find((a) => a.id === id)?.tip ?? ideas.find(id)?.place.tip ?? null,
+    state: (id) => history.state(versionsOf, id),
+    build: buildState,
+    edit: editVersion,
+    async tracks(state, signal) {
+      const client = await pool.lease({ first: true, signal });
+      try {
+        const reply = await client.call({ op: "tracks", ...jobOf(state), samples: 24 },
+          performance.now() + pictureLook().timeoutMs);
+        return reply.ok ? reply.value : null;
+      } finally { client.stop(); }
+    },
+    pictures(state, model, onChange) {
+      const { params, ...job } = jobOf(state);
+      return createPickPictures({ onChange, build: buildSheet, cache: pickCache, busy: () => compareView.busy(),
+        snapshot: () => ({ ...pictureLook(), client: workerFor(false), params: variantParams(model),
+          imports: importedSources(job.source, job.overlays), job: { ...job, shape: model.shape, target: STAGED_PROFILE } }),
+        async ask(msg) {
+          const client = await pool.lease();
+          try { return await client.call(msg, performance.now() + pictureLook().timeoutMs); } finally { client.stop(); }
+        } });
+    },
+    locked: variantLockSet,
     changes: (x, y) => history.compare(versionsOf, x, y),
+    look: (id) => { if (id === versionsOf.current) backToWork(); else lookAt(id); },
+    continueFrom,
+    blocked: agentBlocks,
+    idea: (id) => ideas.find(id)?.place ?? null,
     modal: { install: installModalBehavior, show: showModal, hide: hideModal },
   });
-  if (handle === versionsOf) compareView.open(a, b);
+  if (!looking) await settleWork();        // the first version on screen is the work as it is now
+  if (handle === versionsOf) compareView.open(...ids);
+}
+/** The live model of a state. A person waits for it, so it goes before the agents. */
+async function buildState(state, { signal, direct = true, known }) {
+  const job = jobOf(state);
+  const look = pictureLook(), until = performance.now() + look.timeoutMs;
+  const client = await pool.lease({ first: true, signal });
+  try {
+    const model = await buildModel((msg) => client.call(msg, until), job, { ...look, known, direct: direct && look.direct });
+    if (!model.ok) return model;
+    const refusal = refuseHeld(variantParams(model.opened.asset), job.params);
+    return refusal ? { ok: false, error: refusal }
+      : { ...model, note: partWarning(model.opened.drops, model.review.advisories) };
+  } finally { client.stop(); }
+}
+/**
+ * A small edit of the person on the line of version `id`, from the versions side by side. The work on
+ * screen goes with it when it stands on that version, and else it stays as it is.
+ */
+async function editVersion(id, state, about) {
+  const handle = versionsOf;
+  const mine = id === handle.current && !panelAsks;
+  const { handle: own, ...live } = liveState();
+  const clean = mine && !looking && sameState(sortedState(live), sortedState(await history.state(handle, id)));
+  const v = await history.record(handle, state, about, { parent: id, move: false });
+  if (!v || !mine || handle !== versionsOf || handle.current !== id) return v;
+  if (!clean) { await continueFrom(v.id); return v; }      // a text with an error stays beside its version
+  await history.go(handle, v.id);
+  paramVals = { ...state.params };
+  touch("open", handle.path);
+  renderVariantPane();
+  sheetPanel?.refresh();
+  recompile();
+  return v;
 }
 
 async function saveHistoryFile() {
@@ -7309,6 +7777,10 @@ $("export-history-btn").onclick = saveHistoryFile;
 sizeViewport();
 window.__ideEditor = editor;          // test hook (headless smoke drives edits)
 window.__ideTest = {
+  ideas: { list: () => ideas.groups().map((group) => ({ request: group.request, places: ideas.placesOf(group)
+    .map(({ picture, ...place }) => ({ ...place, picture: !!picture })) })) },
+  branches: { start: async (request) => (await startBranch(request)).id, stop: (id) => branches.stop(id), pool,
+    list: () => branches.of(versionsOf).map(({ handle, picture, done, ...agent }) => ({ ...agent, picture: picture?.size || 0 })) },
   openFile,
   // Show another file in the code pane and keep the scene, as a click on a part of an
   // imported file does.
@@ -7319,6 +7791,15 @@ window.__ideTest = {
   recompile,
   // Fit the camera to the model, `closer` times nearer, with the model shown or not:
   // `tools/viewport-compare.mjs` takes one picture of each.
+  // The rectangle of the model on the screen, and the part of the viewport that is free for it.
+  cameraTest() {
+    camera.updateMatrixWorld();
+    const { left, top, width, height } = canvas.getBoundingClientRect();
+    const seen = modelCorners().map((p) => p.project(camera));
+    const x = seen.map((p) => left + (p.x + 1) / 2 * width), y = seen.map((p) => top + (1 - p.y) / 2 * height);
+    return { moved: !framed || cameraMoved(), position: camera.position.toArray(), pane: { left, top, right: left + width, bottom: top + height },
+      model: { left: Math.min(...x), right: Math.max(...x), top: Math.min(...y), bottom: Math.max(...y) } };
+  },
   frameModelTest({ closer = 1, model = true } = {}) {
     fitCamera();
     camera.position.sub(controls3d.target).divideScalar(closer).add(controls3d.target);
@@ -7340,6 +7821,7 @@ window.__ideTest = {
     controls3d.enableDamping = false;
     controls3d.update();
     if (view) {
+      camera.clearViewOffset();
       controls3d.target.set(...view.target);
       camera.position.set(...view.pos);
     } else {
@@ -7396,8 +7878,9 @@ window.__ideTest = {
   },
   // The pipeline timing records, newest last (see `beginPipelineRecord`).
   pipelineTimings: () => pipelineHistory.slice(),
-  // True while a build (a foreground one or a geometry-channel one) runs.
-  isBuilding: () => building || geometryChannelBuilding,
+  // True while a build (a foreground one or a geometry-channel one) runs, and in a live
+  // drag: the full build of its last value is still to come.
+  isBuilding: () => building || geometryChannelBuilding || liveBuild.on,
   // Ruling P3's render state (`setRenderState`) and whether the viewport
   // shows the full-quality mesh.
   renderState: () => ({ ...renderState, renderedFinal, buildGen }),
@@ -7514,6 +7997,29 @@ window.__ideTest = {
     paramVals[name] = value;
     await recompile();
     return true;
+  },
+  // The instant sliders (`instant.js`), and whether the screen is ahead of the build.
+  instantTest: () => ({ sliders: [...instant.sliders], shown: instant.shown,
+    searching: !!instant.searching }),
+  // While it is held, a slider starts no build, so a test can read the picture before the
+  // build on a machine of any speed.
+  holdVariantBuildTest(on) { variantBuildHeld = on; },
+  // Does a drag build live (`live-build.js`), and does one of its builds run?
+  liveTest: () => ({ on: liveBuild.on, running: !!liveBuild.running, posed: !!tracks?.live,
+    builds: liveHistory, camera: camera.matrixWorld.toArray() }),
+  // Forget the link, so the next value waits for its build.
+  forgetInstantTest: () => instant.take(null),
+  // Each number of the materials on screen, and the values of the shaders.
+  materialsTest() {
+    const out = {};
+    modelRoot.traverse((o) => {
+      for (const m of o.isMesh ? [o.material].flat() : []) {
+        out[m.name] = [m.color?.toArray(), m.metalness, m.roughness, m.opacity,
+          m.emissive?.toArray(), m.emissiveIntensity, m.ior, m.transmission,
+          m.userData.aitnaK?.map((v) => v.toArray())];
+      }
+    });
+    return out;
   },
   // The tracks table of the last build (`/api/tracks`).
   tracksTest: () => tracks,
@@ -7802,7 +8308,7 @@ window.__ideTest = {
       problem: versionsOf.problem, versions, params: { ...paramVals } };
   },
   history: { look: lookAt, back: backToWork, continueFrom, bringBack, settle: settleWork,
-    compare: compareVersions, recorder, api: () => history, handle: () => versionsOf,
+    compare: compareVersions, compareStats: () => compareView?.stats(), recorder, api: () => history, handle: () => versionsOf,
     file: () => history.write(versionsOf, corePath(versionsOf.path)), openFile: openHistoryFile },
   agentPanelState: () => (agentPanel ? {
     settings: agentPanel.getSettings(), budget: agentPanel.getBudget(),
