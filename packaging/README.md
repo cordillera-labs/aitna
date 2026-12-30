@@ -44,15 +44,34 @@ Full native filesystem `import` resolution remains a separate improvement.
 
 `--texture-size` accepts `auto` (default), `256`, `512`, `1024`, `2048`, or
 `4096`. This controls **procedural raster baking**, not the geometry or PNG
-render output resolution. `auto` chooses a bounded power-of-two size from each
+render output resolution. A number is the LARGEST size: the exporter still chooses the size of each
+texture, and a texture that needs less stays smaller.
+
+`auto` chooses a bounded power-of-two size from each
 pattern's effective repeat frequency (`scale:` or `pitch:`), 256–1024 pixels.
-When 1024 pixels hold fewer than 12 texels for one repeat of a smooth pattern, or
-20 for one repeat of `dots`, `auto` takes the smallest larger raster that holds them, up to 4096 × 4096 in the
-command and 4096 × 2048 in the browser. A pattern that this limit cannot show
-either keeps the raster of 1024, and the export warns.
-Use 2048 for close-up material studies; it increases CPU work and GLB size.
+A solid material that loses visible detail at that size gets a larger raster, up to
+4096 × 2048. The export measures the loss before it bakes: the difference between the pattern and its raster in a
+view where the model is 1500 pixels long, as the RMS of the 8-bit colours. A material asks for more
+above a loss of 5. All these rasters share a budget for the file: 128 MB of graphics memory
+and 16 MB in the file. The material that gains the most for its share goes first. These
+numbers are defaults, and a later release can change them.
+
+A target of a game engine (`--target unity`, `unreal` or `godot`) has a lower limit: 2048 pixels for one side and
+64 MB. An engine makes its lower texture qualities from the mip levels of this file. A
+`--texture-size` replaces the limits of the target.
+
+The export prints one line with what it spent, the time of the bake, and each material that a limit holds
+back. The command and the browser choose the same sizes, because the rule reads the design and no
+clock. `--texel-size` replaces the rule, budget included. A
+repeated tile (`uv:chart`) is not in the budget. It follows its repeat
+frequency, up to 2048 pixels, or to `--texture-size`.
+
+**Changed after 0.2.0:** in 0.2.0, `--texture-size 2048` gave each procedural texture 2048 pixels, also a plain one. It
+is now the largest size. For a fixed amount of detail, use `--texel-size`.
+
 A repeated tile of 1024 pixels or more uses one sample per output pixel, and a
-smaller one uses 2×2. A raster on the unwrap of a part uses 2×2 at each size.
+smaller one uses 2×2. A raster on the unwrap of a part uses 2×2 at each size, and 4×2 when it is
+larger than the automatic 1024.
 
 `--texel-size LENGTH`, for example `--texel-size 0.2mm`, states the detail as a
 length instead. The raster then follows the size of the part, up to 4096 pixels.
@@ -63,7 +82,7 @@ half a texel bakes as its mean, because its samples would make a false pattern.
 When the limit of the raster makes the texels longer than the length, the export
 says so with the length that it holds. Without `--texel-size`, the export gives the
 warning `W-TEX-DENSITY` when the raster of a material has fewer than 4 texels for
-one repeat of its finest pattern. Use one of the two options. The time and
+one repeat of its finest pattern and a viewer sees the loss. Use one of the two options. The time and
 the size of the file increase with the detail.
 
 Image-backed `base_colour` textures keep their original PNG/JPEG image bytes.
@@ -83,7 +102,9 @@ texture sampling with mipmaps, while repeating patterns retain repeat wrap
 and one-shot gradients retain clamp wrap.
 
 The `--json` export review includes `texture_bake.mode`,
-`requested_size`, and `auto_max`.
+`requested_size`, and `auto_max`. The mode is `auto`, `at_most` or `texel`. With the first two it also has `budget`: the memory, the
+estimate of the bytes, the limits, and the materials that the budget holds back (`refused`). Each row
+of `atlases` has the `loss` at its size.
 
 ## Promoted release branch
 
