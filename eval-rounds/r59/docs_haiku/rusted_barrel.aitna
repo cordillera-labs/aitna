@@ -1,0 +1,35 @@
+let blue: Vec3 = (0.01, 0.05, 0.25)
+let grey: Vec3 = (0.4, 0.4, 0.41)
+let yellow: Vec3 = (0.8, 0.42, 0.01)
+let black: Vec3 = (0.015, 0.015, 0.018)
+
+let chipped: Texture = smoothstep(pattern(noise, pitch: 0.02), 0.59, 0.61)
+let rusted: Texture = smoothstep(pattern(noise, pitch: 0.05), 0.5, 0.56)
+let rust_tone: Texture = mix((0.24, 0.07, 0.02), (0.07, 0.025, 0.012), mask: pattern(noise, pitch: 0.008))
+
+let drum_paint: Material = material(
+  base_colour: mix(mix(blue, grey, mask: chipped), rust_tone, mask: rusted),
+  metallic: chipped,
+  roughness: 0.4 + 0.4 * rusted)
+let hoop_steel: Material = material(base_colour: (0.56, 0.57, 0.58), metallic: 1, roughness: 0.3)
+let label_paint: Material = material(base_colour: yellow, roughness: 0.5)
+let mark_paint: Material = material(base_colour: black, roughness: 0.5)
+
+rusted_barrel = shape {
+  part body = catmull([(0.004, 0, 0), (0.27, 0, 0.02), (0.29, 0, 0.45), (0.27, 0, 0.88), (0.004, 0, 0.9)])
+    |> revolve(tau) |> thicken(0.003)
+  part hoop_low = polyline([(0.29, 0, 0.12), (0.31, 0, 0.12), (0.31, 0, 0.16), (0.29, 0, 0.16)])
+    |> revolve(tau) |> thicken(0.004)
+  part hoop_high = polyline([(0.29, 0, 0.74), (0.31, 0, 0.74), (0.31, 0, 0.78), (0.29, 0, 0.78)])
+    |> revolve(tau) |> thicken(0.004)
+
+  surface wall = cylindrical on body
+  surface label = quad(0.2, 0.2) on wall @ (75%, 50%)
+  part mark = disc(0.05) |> extrude(0.001) |> rotx(0.25◌) |> move((0, 0.292, 0.45))
+
+  finish body with: drum_paint
+  finish hoop_low with: hoop_steel
+  finish hoop_high with: hoop_steel
+  finish label with: label_paint
+  finish mark with: mark_paint
+}

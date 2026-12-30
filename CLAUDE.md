@@ -48,7 +48,8 @@ reference.
 
 `aitna/` reference implementation (Python, **stdlib-only**: lexer/parser/checker/IR/
 rig math + Blender backend under `aitna/bpy/`) · `spec/` normative docs ·
-`grammar_freeze/` conformance harness · `rust/` the Rust/wasm core (`aitna-core`) ·
+`grammar_freeze/` conformance harness · `docs/language/` the language docs, one small page for each
+subject, start at its `index.md` (`python3 tools/docs/check.py` tests each program) · `rust/` the Rust/wasm core (`aitna-core`) ·
 `ide/` browser editor. The corpus (`aitna/eval/`, `aitna/assets/lib/`,
 `aitna/gallery/`) is **post-freeze source** (S4 flip, 2026-07-28) — author new
 assets post-freeze; the committed flat copies in `rust/aitna-core/tests/corpus/`
@@ -122,6 +123,10 @@ PYTHONPATH=. python3 grammar_freeze/oracle.py                      # corpus acce
 PYTHONPATH=. python3 -m grammar_freeze.same_source_equiv --strict  # three-way RD/PEG/Rust equivalence
 
 # Rust core
+bash tools/check-format.sh        # 1 s. Before each push that changes Rust: CI
+                                  # refuses three files that are not in rustfmt
+                                  # style (`--fix` formats them). Do not format
+                                  # the other files.
 cd rust && cargo test -p aitna-core && cargo clippy --workspace --all-targets -- -D warnings
 cd rust && cargo test -p aitna-cli --release --test mesh_equiv_gate
                                   # the ε mesh-gate twin — RELEASE on purpose:
