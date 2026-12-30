@@ -7025,7 +7025,9 @@ needs a message that says why. Each asset whose mesh moves is a golden to review
 
 **Kind:** a cut that is narrower than its source says · both kernels · found with the repair of `edges(direction:)` (2026-12-30)
 
-**STATUS — OPEN.** The review reports it since 2026-12-30 (`W-CUT-NARROW`, "The kernel causes this limit"). The cut is still narrow.
+**STATUS — REPAIRED for a straight corner beside a curve; OPEN where two curves meet.** The end of a short facet goes to the corner before
+the cut, when the whole width fits then (`bevel.rs::join_facets`, `realize.py::_pass_facets`). Else the cut is as narrow as before, and the
+review says so (`W-CUT-NARROW`).
 
 **What happens.** A cut stops at the width where an edge of a face vanishes. That is right for a thin slab. A curve is a row of short
 edges in the mesh, and where a boolean cuts a curve, one of them can be very short. The kernel then takes that piece for an edge of the
@@ -7049,9 +7051,18 @@ Three parts of the corpus stopped at a facet too:
 | `scan_pylon_cluster`, `dish` | 0.012 | 0.0020 | the wall of the bowl is 0.018 thick |
 | `spaceship_patrol`, `hull_body` | 0.02 | 0.0084 | the nose stands at most 0.0375 out of a side of the spine |
 
-**Proposed fix.** A corner of the cut passes the end of a facet and goes on along the next one, as the offset of the exact curve does
-(`bevel.rs`, `realize.py::_bevel_limit`). It does not help the three parts of the table: a cut goes in from both sides, so each needs
-twice its width, and none had it. Their source now has the width that is built.
+It does not help the three parts of the table: a cut goes in from both sides, so each needs twice its width, and none had it. Their
+source now has the width that is built.
+
+**What is left.** Two pipes that cross, or a sphere on a cylinder: `cyl(0.1, 0.3) ∪ (cyl(0.05, 0.4) |> rotx(pi / 2)) |> round(0.01)` is
+built 0.0004 wide. The same join gives the whole width there, but it takes so many points away that both walls become coarse and the cut
+gets folds, so the kernels do not do it. The right form is the offset of the exact curve where the two surfaces meet.
+
+That is the most natural use of `round` on pipes. It needs three things that the kernels do not have:
+
+1. The cut must know the two curved walls (here two cylinders), and not only their facets.
+2. On each wall it needs the curve at the distance of the width from the seam, and it must cut each facet that this curve crosses.
+3. The strip between the two curves must follow the seam. Its points come from the two curves, and not from the corners of the facets.
 
 ## AF-312 — a cut beside a narrow strip of a curved wall folds the wall
 
@@ -7075,6 +7086,9 @@ gate reported it. The release 0.2.0 has the same fold, and its review has no row
 
 **How bad it looks.** In a picture of the mesh of Rust the fold is almost out of sight: it lies just behind the cut. The black marks are
 in Blender only. No program of the corpus has such a face.
+
+**What does not work.** The repair of AF-310 cannot be carried over: a point of the smooth edge that goes to the corner of the bar bends
+the next facet out of its plane, and the cut then makes a larger and visible fold. A try in Rust showed this (2026-12-30).
 
 **The repair** is parked with the open part of AF-310: DEFERRED, "The offset of the exact curve".
 
@@ -7380,6 +7394,49 @@ correct since AF-395. Operational semantics §9.3 says that a slider value reach
 **Proposed fix.** Evaluate the `animate` lines with the params of the build. For an instance, use the
 arguments of the instance.
 
+## AF-424 — a hole in a bracket with soft edges stops the build
+
+**Kind:** a build error on a correct program · Rust only, also in the release 0.2.0 · found with an L-bracket (2026-12-30)
+
+**STATUS — FIXED for 99 of 100 random brackets (2026-12-30); the rest is OPEN.**
+
+```
+t = shape {
+  let l = box((0, 0, 0), (0.06, 0.04, 0.005)) ∪ box((0, 0, 0), (0.005, 0.04, 0.05))
+  part p = (l |> bevel(0.0015)) ∖ (cyl(0.004, 0.1) |> move((0.035, 0.02, 0)))
+}
+```
+
+Both checkers accept it, and Blender builds it. The Rust kernel said "boolean operand a self-intersects".
+
+**Three causes.**
+
+1. **The crossing test rounded** (`csg.rs::edge_through`). A corner of the bevel is on the line of an edge of another face. The two touch,
+   and the float signs said that they cross. `goes_through` now proves each hit in exact arithmetic.
+2. **An inner corner moves into the face** (`bevel.rs`, "the region's own triangles"). The bevel keeps the triangles of a face and moves
+   their points. At the inner corner of an L the outline then goes across those triangles. The code looked for that on a face with a hole
+   only. It now looks on each face with an inner corner, and makes new triangles where they cross.
+3. **A union leaves points on a flat face.** A point inside the face stays while the outline goes past it. A point on an edge can be on the
+   new side of an ear, and the rest of the face then folds (`bevel.rs::ear_clip`). Both cases get new triangles.
+
+Of 900 random brackets (an L, a U, a corner of three plates, a slot, each at two cuts and three poses) 342 failed before and 7 fail now.
+`rust/aitna-core/tests/bracket_bevel.rs` holds three brackets at twelve sizes.
+
+**What is left.**
+
+- 5 of the 7 are U-shapes ("a directed edge is used twice", one time "self-intersects"): the union leaves a
+  point on the vertical edge of a corner, and the bevel does not move that point. `(cube((0.074, 0.09, 0.0072)) ∪ box((-0.037, -0.045, 0), (-0.0298, 0.045, 0.14)) ∪ box((0.0298, -0.045,
+  0), (0.037, 0.045, 0.14))) |> bevel(0.0003)`, and then a hole.
+- 2 of the 7 are slots ("self-intersects"): `((cube((0.293, 0.054, 0.29)) ∖ box((-0.293, -0.0135, -0.0725), (0.293, 0.0135, 0.29))) |>
+  round(0.0137) |> rotx(1) |> move((0.1, 0.2, 0.3))) ∖ cube(0.013)`. The wall is 0.0135 thick, so the kernel makes the cut 0.00675
+  (`W-CUT-NARROW` says so), and the two rounds meet in the middle of the wall. The end face of the slot keeps a triangle with no area: its
+  third corner is on its long edge. The rounding of the turn makes it cross its neighbour. A flip of that long edge would remove it.
+
+**4. A cut of half a plate or more (repaired after the three).** `(cube((0.1625, 0.1054, 0.0258)) |> round(0.01548)) ∖ cyl(0.004, 2)`
+stopped with "self-intersects", also in the release 0.2.0. The cut is built as half the plate, so the face on the side has no height. Its
+points stayed as pairs at one place, with empty triangles between them. `bevel.rs` now joins them. Of 200 random plates 9 failed, and none
+fails now. Six programs of the corpus lose empty triangles, and their volumes are the same.
+
 ## AF-417 — a bare `name = cube(1)` in a shape gets only a parse error from the Rust checker
 
 **Kind:** a message with no repair · Rust · found with the page of the errors of names (2026-12-30)
@@ -7476,3 +7533,29 @@ At rest the arm goes through the stop. The table says what `aitna review --tier=
 The same two solids in the same relation with no joint give `W-OVERLAP`. In r61 the lid of a music box turned down through the box at rest, and the
 review was silent. (The review also does not measure the two parts of one joint: AF-34.) **Proposed fix.** Measure the overlap at the pose at rest for a
 part with a joint too, and report `W-OVERLAP` with the name of the joint.
+
+## AF-440 — the inside corner of a `round` is sunk in Rust
+
+**Kind:** wrong form, visible, silent · Rust · found with the pictures of AF-310 (2026-12-30)
+
+**STATUS — OPEN.**
+
+```aitna
+s = shape {
+  part p = (cube((0.2, 0.2, 0.2)) ∪ (cube((0.3, 0.05, 0.2)) |> move((0.2, 0, 0)))) |> round(0.02)
+}
+```
+
+**What happens.** At the corner where two outer edges and one inner edge meet, Rust joins the three round strips with a star of flat
+triangles. The middle of the star lies deeper than the strips, so a crease shows, with smooth normals too. Blender has a smooth patch.
+
+**How far.** The two surfaces are at different places, and not only cut into other triangles. The largest distance is 0.0039 for
+`round(0.02)` and 0.0020 for `round(0.01)`: one fifth of the radius. At a corner of three outer edges it is 0.0001, so only
+the mixed corner is wrong.
+
+**Why the mesh gate did not see it.** The gate compares the volume, the box and some probes of each part. The volume of one such corner
+grows with the third power of the radius. The part above differs by 1.5e-4 of its volume with `round(0.02)`, which is over the tolerance
+of 1e-4, but by 2e-5 with `round(0.01)`. No part of the corpus has the corner at a size that counts.
+
+**Proposed fix.** Make the patch as Blender does: a grid over the corner, whose edges are the ends of the three strips. The part above
+with `round(0.02)` is then a case of the mesh gate.
