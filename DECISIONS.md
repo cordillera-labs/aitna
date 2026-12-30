@@ -6303,3 +6303,42 @@ what the language does now, so no model changes. No new syntax. A projection in 
 its own later; that is not ruled.
 
 The other way was the grid of the surface. On a ball it gives a badge from 46 % to 139 % of its size.
+
+## Motion follows the exact curve, and only an export setting approximates (RATIFIED by Alex 2026-12-29)
+
+Alex: "animations and a live view should both follow the exact curve. Like the language is exact
+curve denotations and exact geometry denotations. [...] the only time there should be any kind of
+snapping there is an intentional export proceeding parameter. [...] that's an authoring decision. Not
+even authoring, that's an export decision, right? About what you were actually using the model for."
+
+- **One law for a point on a path.** The pose of a part that travels along a path is a function of the
+  exact curve, in the still export, the clip and the live view. Before, the pose law (`rigmath.py`,
+  `rigmath.rs`, `pose.mjs`) read a flattened polyline, and the two answers differed by up to 0.099 rad
+  (AF-305). The `travel` vectors of `rigmath_golden.json` and section 5 of the operational semantics
+  change with this ruling.
+- **An approximation is a lowering, and a setting of the export names it.** A file format with keys or
+  triangles cannot hold a curve, so an export samples it. The number of samples is a choice of the
+  person who exports, for the use of the file: a model far from the camera can take a coarse path.
+- **No other stage approximates.** A checker, an evaluator or a view that flattens a curve and does not
+  say so has a defect.
+
+## A finish fills a solid and covers a face; `density:`, `inside:`, `break` (RATIFIED by Alex 2026-12-29)
+
+Alex: "definitionally finishing a face is not volumetric", then, after the blind eval r55: "yes, approve
+the wording and both defaults, start building". The evidence is in
+`agent-plans/2026-12-29-inside-material-density-breakable.md`.
+
+- **The dimension of the target decides.** `finish T with: m` fills `T` if `T` is a `Solid`: `m` gives the
+  look of each point of the body, and its weight. If `T` is a `Surface`, `m` covers those faces and adds no
+  weight. This is the behavior that a `finish` had before; it is now the law.
+- **`density:` is a key of `material(…)`**, in kg/m³. It is not a clause of `finish`, because one material
+  must not have two weights.
+- **`inside:`** is a clause of `finish` and a key of `material(…)`, with one meaning:
+  `finish P with: a inside: b` is `finish P with: b` and `finish (faces(P)) with: a`. There is no head `coat`.
+- **`break P with: fracture(…)`** is a statement. `P` stays whole in the view. An export for a consumer that
+  can use them holds the whole part and its pieces.
+- **Default 1:** the `gap:` of a break is 0, so the pieces fit together in the shape of the whole part.
+- **Default 2:** the old faces of a piece keep their finish. Only the faces that the break makes show the
+  inside. A hole that the author cuts keeps the surface finish (ruling of 2026-12-28).
+- **No guess for a mass.** An export that needs a mass stops with an error that names the part whose material
+  has no density.
