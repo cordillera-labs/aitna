@@ -7110,6 +7110,25 @@ older than 0.2.0. The Python kernel was correct.
 4. **A named easing curve.** `let mine: Ease = bezier(k, 0, 1, k)` read the `k` of the shape,
    and a curve of an imported file did too.
 
+## AF-415 — a `fn` with no call passes both checkers as a material
+
+**Kind:** the checkers accept what the kernel refuses · found with the names of the standard library (2026-12-30)
+
+**STATUS — DONE 2026-12-30.** A bare name of a `fn` is the call, if each param has a default (DECISIONS). Else it is `E-ARG` in both
+checkers, and the message shows the call.
+
+```aitna
+fn paint(c: Vec): Material = material(base_colour: c)
+m = shape {
+  part a = cube(0.2)
+  finish a with: paint
+}
+```
+
+`aitna export glb` stops: "unbound name 'paint' (line 4)". `aitna check` has no diagnostic.
+
+**Proposed fix.** `E-SORT` in both checkers: "`paint` is a function: write `paint(…)`".
+
 ## AF-393 — `edges(s, direction:)` takes the rim of a hole, and the cut of every edge becomes almost nothing
 
 **Kind:** a silent wrong result · Rust measured, the reference read and not run · found by an author of round r60 (2026-12-30)
@@ -7247,24 +7266,6 @@ channel at both levels (`evaluator.assembly_animations`).
 sub-shapes only.
 
 **Proposed fix.** Go down through all levels, as the reference does.
-
-## AF-399 — an axis word in `rotate(angle, x)` passes both checkers and does not build
-
-**Kind:** the checkers accept what the kernel refuses · found with a crate for the page of `break` (2026-12-30)
-
-**STATUS — OPEN.** The branch that refuses calls that never build owns the repair.
-
-```aitna
-m = shape {
-  part a = cube((1, 0.1, 0.1)) |> rotate(0.25◌, x)
-}
-```
-
-`aitna check` has no diagnostic. `aitna export glb` stops: "unbound name 'x' (line 2)". `rotate` takes its axis as a
-vector, `rotate(0.25◌, (1, 0, 0))`. An author expects the word, because `mirror(axis: x)` takes it.
-
-**Proposed fix.** Let `rotate` take the axis words `x`, `y` and `z`, as `mirror` does, or refuse the word in both
-checkers with a message that shows the vector.
 
 ## AF-413 — `(quad(…) |> rotz(…)) on face` is legal in Rust only, and paints the whole part
 

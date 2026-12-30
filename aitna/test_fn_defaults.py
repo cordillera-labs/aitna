@@ -127,6 +127,13 @@ LAWS = {
               "finish faces(base, normal: way(1)) with: mat.walnut(mat.along_x, 0.5)",
               BLOCK + "fn spot(z: distance): Frame = frame(origin: (0, 0, z), normal: (0, 0, 1), up: (1, 0, 0))\n"
               "fn way(z: Scalar): Vec3 = (0, 0, z)\n")),
+    "what fills a part, and the cracks of a break": (
+        model("part p = cube(1)\npart q = cube(1)" + FAR + "\nfinish [p, q] with: mat.paint(1) inside: [mat.walnut, oak]\n"
+              "break p with: fracture(count: many)", "fn oak(d: Scalar = 700): Material = material(density: d)\n"
+              "fn many(n: count = 6): count = n\n"),
+        model("part p = cube(1)\npart q = cube(1)" + FAR + "\nfinish [p, q] with: mat.paint(1) "
+              "inside: [mat.walnut(mat.along_x, 0.5), oak(700)]\nbreak p with: fracture(count: 6)",
+              "fn oak(d: Scalar): Material = material(density: d)\n")),
     "an easing curve": (
         model("param q: distance in 0..1 = 0\npart p = cube(1) |> move((q, 0, 0))\n"
               "animate q loop period: 2 ease: soft", "fn soft(a: ratio = 0.2): Ease = bezier(a, 0, 0.5, 1)\n"),
