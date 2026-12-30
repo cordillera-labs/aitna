@@ -32,7 +32,7 @@ use crate::link::{self, Op};
 use crate::mat4::{DirLaw, Mat4};
 use crate::relief::{self, MarkGeom};
 use crate::signatures::{needs_error, call_parts, fn_args_error, lone_list_error, signature_error, strut_error, two_sizes, UserCall, LONE_LIST,
-    word_error, connect_error, minus_error, number_for_vector, rotate_axis_error, MIRROR_AXIS, WITH_STRUT,
+    word_error, connect_error, minus_error, INSET_SIZE, number_for_vector, rotate_axis_error, MIRROR_AXIS, WITH_STRUT,
 };
 use crate::vocab;
 
@@ -3101,6 +3101,7 @@ impl<'a> Env<'a> {
                         .into())
                 }
                 Val::Vec(s) if s.len() == 2 => Some((s[0], s[1])),
+                Val::Num(_) => return Err(format!("E-SORT: {INSET_SIZE}")),
                 _ => None,
             },
             None => None,
@@ -5322,6 +5323,9 @@ impl<'a> Env<'a> {
             "sqrt" => Ok(Val::Num(sqrt_num(&self.parg(pos, named, 0, "x")?.as_num()?)?)),
             "asin" | "acos" | "atan" => {
                 let x = self.parg(pos, named, 0, "x")?.as_num()?;
+                if head != "atan" && !(-1.0..=1.0).contains(&x.peek()) {
+                    return Err(ERR_DOMAIN.to_string());
+                }
                 Ok(Val::Num(match head {
                     "asin" => Num::follow(Op::Asin, &x, None, libm::asin(x.peek())),
                     "acos" => Num::follow(Op::Acos, &x, None, libm::acos(x.peek())),
@@ -6737,9 +6741,9 @@ pub(crate) fn require_finite_uv(u: f64, v: f64) -> Result<(), String> {
 /// `sqrt(-0.0)` returns `-0.0` (−0 is not < 0). Guard on `x < 0.0` so `-0.0`
 /// passes through to `f64::sqrt` (which yields `-0.0`, matching CPython). The note
 /// carries the `ValueError:` prefix so `ref_eval_skip` degrades the part.
-pub(crate) const ERR_SQRT_DOMAIN: &str = "ValueError: math domain error";
+pub(crate) const ERR_DOMAIN: &str = "ValueError: math domain error";
 fn sqrt_checked(x: f64) -> Result<f64, String> {
-    if x < 0.0 { Err(ERR_SQRT_DOMAIN.to_string()) } else { Ok(x.sqrt()) }
+    if x < 0.0 { Err(ERR_DOMAIN.to_string()) } else { Ok(x.sqrt()) }
 }
 
 /// The message CPython raises for `x / 0.0` — the reference lets it propagate and
@@ -7297,7 +7301,7 @@ mod degenerate_tests {
     //! is skipped; the port used to compute inf/NaN and serialise a `null` matrix
     //! slot (÷0, √neg) or abort the whole shape (mod). These lock the raise, its
     //! exact reference-format message, and the sign-of-zero edge `√(-0.0) = -0.0`.
-    use super::{num_or_vec_div, sqrt_checked, Val, ERR_DIV_ZERO, ERR_SQRT_DOMAIN};
+    use super::{num_or_vec_div, sqrt_checked, Val, ERR_DIV_ZERO, ERR_DOMAIN};
 
     fn div_err(a: &Val, b: &Val) -> Option<String> {
         num_or_vec_div(a, b).err()
@@ -7325,7 +7329,7 @@ mod degenerate_tests {
 
     #[test]
     fn sqrt_raises_on_negative_but_passes_negative_zero() {
-        assert_eq!(sqrt_checked(-1.0).err().as_deref(), Some(ERR_SQRT_DOMAIN));
+        assert_eq!(sqrt_checked(-1.0).err().as_deref(), Some(ERR_DOMAIN));
         // √(-0.0) is NOT a domain error in CPython — it returns -0.0
         let r = sqrt_checked(-0.0).expect("sqrt(-0.0) must not raise");
         assert_eq!(r, 0.0);
@@ -7338,7 +7342,7 @@ mod degenerate_tests {
         // These strings are compared against the reference wire — a typo here would
         // silently diverge a future probe. Pin them literally.
         assert_eq!(ERR_DIV_ZERO, "ZeroDivisionError: float division by zero");
-        assert_eq!(ERR_SQRT_DOMAIN, "ValueError: math domain error");
+        assert_eq!(ERR_DOMAIN, "ValueError: math domain error");
     }
 }
 
@@ -7437,7 +7441,7 @@ mod literal_tests {
     #[test]
     fn a_bad_literal_reports_each_time() {
         let mut env = Env::from_body(&[]);
-        for text in ["1.2.3", "1e5", "x%"] {
+        for text in ["1.2.3", "1e", "x%"] {
             let want = Exact::literal(text).unwrap_err();
             for e in [num(text), num(text), ExprKind::Unary("°".into(), Box::new(num(text))).bare()] {
                 assert_eq!(env.eval(&e).unwrap_err(), want);

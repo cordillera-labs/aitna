@@ -319,7 +319,7 @@ def _tex_color_socket(nt, tex, bdir, uv_mode="box", uv_name=None, decode="srgb")
     # Either way the factor is applied ONCE: pattern nodes carry it on their own
     # Scale input; the mapping node scales only sources without one (images,
     # gradient). Applying it in both places squared the repeat count.
-    s = (1.0 / max(pitch, 1e-6)) if pitch else max(tex.scale, 1e-4)
+    s = TF.pitch_scale(tex.pattern, pitch) if pitch else max(tex.scale, 1e-4)
     scale_in_mapping = bool(tex.image) or (tex.pattern or "checker") == "gradient"
     mapping.inputs["Scale"].default_value = (s, s, s) if scale_in_mapping else (1, 1, 1)
     # Both coordinate paths read the TEXTURE-SPACE position (R13, R18), so a
@@ -525,7 +525,7 @@ def _tex_record(t, bdir=None):
     if isinstance(t, G.TexOp):
         return {"kind": "tree", "scale": None, "colors": None}
     pitch = t.pitch if t.pitch else None
-    s = (1.0 / max(pitch, 1e-6)) if pitch else max(float(t.scale), 1e-4)
+    s = TF.pitch_scale(t.pattern, pitch) if pitch else max(float(t.scale), 1e-4)
     cols = [list(map(float, c)) for c in (t.colours or [])]
     base, accent = ((cols[0], cols[1]) if len(cols) >= 2
                     else ([0.75, 0.75, 0.75], [0.18, 0.18, 0.18]))
@@ -1621,6 +1621,21 @@ def _copy_idx(objname, array):
     return int(head) if head.isdigit() else None
 
 
+def _below(objname, array, sub):
+    """The copy index of an object that `array.sub` holds, or None: `sub` is a path of part names
+    (`inner__cap`), and an array on the way puts the number of a copy between two of them
+    (`bank__3__inner__0__cap`). The index is the first number, or 0."""
+    rest = objname.split("__")
+    names, first = array.split("__") + sub.split("__"), None
+    for name in names:
+        while rest and rest[0] != name and rest[0].isdigit():
+            copy = int(rest.pop(0))
+            first = copy if first is None else first
+        if not rest or rest.pop(0) != name:
+            return None
+    return first or 0
+
+
 def _perp_axis(N):
     """A stable unit axis in the plane ⟂ N (deterministic: project world X, else Y)."""
     ref = Vector((1.0, 0.0, 0.0)) if abs(N.x) < 0.9 else Vector((0.0, 1.0, 0.0))
@@ -1845,6 +1860,10 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
                              if ci is not None)
             if not matches:                # a plain instance has no copy index
                 matches = [(0, ob) for ob in owned(f"{array}__{sub}")]
+            if not matches:                # a part of a part, with copies on the way
+                matches = sorted((ci, ob) for ci, ob in
+                                 ((_below(n, array, sub), ob) for n, ob in by_name.items())
+                                 if ci is not None)
             if not matches:
                 print(f"  ! finish: no sub-part '{sub}' under '{array}' — a "
                       f"single-part instance flattens to one solid, so finish "
@@ -1854,8 +1873,9 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
             continue
         if kind == "part":                # whole-object recolour (cycle = per COPY)
             objs_for = owned(f.target[1])
-            if not objs_for:
-                # a `finish <name>` whose name is no realized part — usually a
+            if not objs_for and f.target[1] not in (geos or {}):
+                # a `finish <name>` whose name is no part (a part that `optional` leaves
+                # out is one, with nothing to paint) — usually a
                 # double_sided side-handle (use `<part>.front`/`.back`) or a typo.
                 print(f"  ! finish: '{f.target[1]}' is not a part — no faces painted "
                       f"(a double_sided side is `part.front`/`part.back`, not its handle)")
@@ -3825,17 +3845,22 @@ def _rest_depth(a, b, floor, enough, slack, cells=16384):
     hi = [min(ahi[d], bhi[d]) for d in range(3)]
     if any(lo[d] >= hi[d] for d in range(3)):
         return floor
-    best = floor
+    best, shared = floor, (lo, hi)
 
     def climb(p, v, step):
+        # In the shared box only, and at most 256 steps (AF-435): a wrong ray says
+        # "inside" out there, and the distance grows without end.
         nonlocal best
-        while step > 0.25 * slack:
+        for _ in range(256):
+            if step <= 0.25 * slack:
+                break
             top = None
             for k in range(6):
                 q = p.copy()
                 q[k // 2] += step if k % 2 == 0 else -step
                 d, _deep, both = value(q)
-                if both and d > v and (top is None or d > top[0]):
+                if both and d > v and (top is None or d > top[0]) \
+                        and all(shared[0][i] <= q[i] <= shared[1][i] for i in range(3)):
                     top = (d, q)
             if top is None:
                 step *= 0.5

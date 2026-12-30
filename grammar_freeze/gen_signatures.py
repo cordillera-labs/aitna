@@ -244,6 +244,12 @@ def render():
              "#[rustfmt::skip]", "pub(crate) static NAME_ALIASES: &[(&str, &str)] = &["]
     rows += [f"    ({_s(k)}, {_s(v)})," for k, v in sorted(vocab.NAME_ALIASES.items())]
     rows += ["];", ""]
+    rows += ["/// `vocab.SORT_NAMES`: each name that can stand after `:`.", "#[rustfmt::skip]",
+             f"pub(crate) static SORT_NAMES: &[&str] = {_list(vocab.SORT_NAMES)};", "",
+             "/// `vocab.SORT_ALIASES`: a word that is no sort, and the sort that its author wants.",
+             "#[rustfmt::skip]", "pub(crate) static SORT_ALIASES: &[(&str, &str)] = &["]
+    rows += [f"    ({_s(k)}, {_s(v)})," for k, v in sorted(vocab.SORT_ALIASES.items())]
+    rows += ["];", ""]
     for name, words in (("KEEPS_THE_MESH", vocab.KEEPS_THE_MESH), ("TOPOLOGY_ARGS", vocab.TOPOLOGY_ARGS)):
         rows += [f"/// `vocab.{name}`, sorted.", "#[rustfmt::skip]",
                  f"pub(crate) static {name}: &[&str] = {_list(sorted(words))};", ""]

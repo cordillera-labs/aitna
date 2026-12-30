@@ -26,7 +26,7 @@ use serde_json::{json, Map, Value};
 use crate::ast::{Block, Domain, Dof, Expr, ExprKind, NamedTag, Stmt, StmtKind};
 use crate::fn_defaults;
 use crate::modules::{self, Module, Resolver};
-use crate::sem::{finish_entries, finish_lets, peel_transforms, OPERATOR_HEADS};
+use crate::sem::{field_path, finish_entries, finish_lets, peel_transforms, OPERATOR_HEADS};
 use crate::token::Span;
 
 /// The members that a value has without a port (`f.up`, `ribbon.front`, `p.x`).
@@ -977,7 +977,7 @@ impl<'a> Source<'a> {
 /// The ports of the instance that `e` builds, in their order, with no port for plain geometry.
 /// `None` when the text does not show what `e` builds.
 fn ports(src: Source, scope: &Scope, e: &Expr, depth: usize) -> Option<Vec<String>> {
-    members(src, scope, e, depth, NamedTag::Anchor)
+    members(src, scope, e, depth, NamedTag::Anchor, &[])
 }
 
 /// The heads that build copies of their `of` body.
@@ -999,8 +999,22 @@ fn array_of(e: &Expr) -> Option<&Expr> {
     of.filter(|_| ARRAYS.contains(&h.as_str()))
 }
 
+/// These make one body of what they read, so the result has no parts.
+const ONE_PIECE: &[&str] = &["extrude", "thicken", "revolve", "shell"];
+
+/// These change each part and keep its name.
+const EACH_PIECE: &[&str] = &["bevel", "round", "offset", "double_sided"];
+
 /// The ports, or with [`NamedTag::Part`] the parts. An array has the parts of its copies.
-fn members(src: Source, scope: &Scope, e: &Expr, depth: usize, tag: NamedTag) -> Option<Vec<String>> {
+/// `path` goes down to a part of a part first: `["inner"]` gives the parts of the part `inner`.
+fn members(
+    src: Source,
+    scope: &Scope,
+    e: &Expr,
+    depth: usize,
+    tag: NamedTag,
+    path: &[&str],
+) -> Option<Vec<String>> {
     if depth > 32 {
         return None;
     }
@@ -1008,13 +1022,27 @@ fn members(src: Source, scope: &Scope, e: &Expr, depth: usize, tag: NamedTag) ->
     if let ExprKind::Bin(op, ..) = &e.kind {
         return matches!(op.as_str(), "∪" | "∩" | "∖").then(Vec::new); // `a - b` can be a vector
     }
+    let op = if let ExprKind::Pipe(_, right) = &e.kind { right.as_ref() } else { e };
+    let head = match &op.kind {
+        ExprKind::Call { head, .. } => Some(head.as_ref()),
+        ExprKind::Name(_) if !std::ptr::eq(op, e) => Some(op),
+        _ => None,
+    };
+    if let (NamedTag::Part, Some(ExprKind::Name(h))) = (tag, head.map(|h| &h.kind)) {
+        if ONE_PIECE.contains(&h.as_str()) && !scope.hides(h) {
+            return Some(Vec::new());
+        }
+        if let (ExprKind::Pipe(left, _), true) = (&e.kind, EACH_PIECE.contains(&h.as_str()) && !scope.hides(h)) {
+            return members(src, scope, left, depth + 1, tag, path);
+        }
+    }
     if let Some(copy) = array_of(e).filter(|_| tag == NamedTag::Part) {
         return match &copy.kind {
             ExprKind::Closure { params, body } if body.locals.is_empty() => {
-                members(src, &Scope::Fn(params, scope), &body.result, depth + 1, tag)
+                members(src, &Scope::Fn(params, scope), &body.result, depth + 1, tag, path)
             }
             ExprKind::Closure { .. } | ExprKind::List(_) => None,
-            _ => members(src, scope, copy, depth + 1, tag),
+            _ => members(src, scope, copy, depth + 1, tag, path),
         };
     }
     let (called, target) = match &e.kind {
@@ -1024,9 +1052,9 @@ fn members(src: Source, scope: &Scope, e: &Expr, depth: usize, tag: NamedTag) ->
     let (alias, name) = reference(target)?;
     if let Some(a) = alias {
         let f = src.import(a).filter(|_| !scope.hides(a))?;
-        return members_named(f, &Scope::File, name, depth, tag);
+        return members_named(f, &Scope::File, name, depth, tag, path);
     }
-    let got = members_named(src, scope, name, depth, tag);
+    let got = members_named(src, scope, name, depth, tag, path);
     got.or_else(|| (called && PRIM_HEADS.contains(&name)).then(Vec::new))
 }
 
@@ -1036,13 +1064,14 @@ fn members_named(
     name: &str,
     depth: usize,
     tag: NamedTag,
+    path: &[&str],
 ) -> Option<Vec<String>> {
     let local = match scope {
         Scope::File => None,
         Scope::Fn(ps, _) if ps.iter().any(|(p, _)| p == name) => return None,
         Scope::Fn(_, up) => {
             if up.hides(name) {
-                return members_named(src, up, name, depth, tag);
+                return members_named(src, up, name, depth, tag, path);
             }
             None
         }
@@ -1052,6 +1081,10 @@ fn members_named(
     let st = local.or_else(|| src.nodes().iter().find(|s| stmt_name(s) == Some(name)))?;
     let around = if here { scope } else { &Scope::File };
     match &st.kind {
+        StmtKind::Shape { body, .. } if !path.is_empty() => {
+            let value = part_value(body, path[0])?;
+            members(src, &Scope::Body(body), value, depth + 1, tag, &path[1..])
+        }
         StmtKind::Shape { body, .. } => Some(
             body.iter()
                 .filter_map(|s| match &s.kind {
@@ -1062,9 +1095,9 @@ fn members_named(
         ),
         StmtKind::Let { value, .. }
         | StmtKind::Def { value, .. }
-        | StmtKind::Named { tag: NamedTag::Part, value, .. } => members(src, around, value, depth + 1, tag),
+        | StmtKind::Named { tag: NamedTag::Part, value, .. } => members(src, around, value, depth + 1, tag, path),
         StmtKind::Fn { params, body, .. } => {
-            members(src, &Scope::Fn(params, around), body, depth + 1, tag)
+            members(src, &Scope::Fn(params, around), body, depth + 1, tag, path)
         }
         _ => None,
     }
@@ -1081,7 +1114,16 @@ fn held(body: &[Stmt]) -> HashMap<&str, &Expr> {
         .collect()
 }
 
-/// For each instance `p` with a `finish p.part`: the parts of `p`, when the text shows them.
+/// The value of the part `name` of a shape.
+fn part_value<'a>(body: &'a [Stmt], name: &str) -> Option<&'a Expr> {
+    body.iter().find_map(|s| match &s.kind {
+        StmtKind::Named { tag: NamedTag::Part, name: n, value } if n == name => Some(value),
+        _ => None,
+    })
+}
+
+/// For each instance `p` with a `finish p.part`: the parts of `p`, when the text shows them. The
+/// key of a part of a part is its path, `p.inner`.
 pub(crate) fn finish_parts(
     program: &[Stmt],
     modules: &HashMap<String, Rc<Module>>,
@@ -1089,20 +1131,19 @@ pub(crate) fn finish_parts(
 ) -> HashMap<String, Vec<String>> {
     let src = Source::Root(program, modules);
     let lets = finish_lets(body);
-    let part = |target: &Expr| {
-        let ExprKind::Field(base, _) = &target.kind else { return None };
-        let ExprKind::Name(name) = &base.kind else { return None };
-        let value = body.iter().find_map(|s| match &s.kind {
-            StmtKind::Named { tag: NamedTag::Part, name: n, value } if n == name => Some(value),
-            _ => None,
-        })?;
-        Some((name.clone(), members(src, &Scope::Body(body), value, 0, NamedTag::Part)?))
-    };
     let mut out = HashMap::new();
     for s in body {
         let StmtKind::Finish { subject, .. } = &s.kind else { continue };
-        let (_, targets) = finish_entries(subject, None, &lets);
-        out.extend(targets.into_iter().filter_map(|(target, _)| part(target)));
+        for (target, _) in finish_entries(subject, None, &lets).1 {
+            let Some(path) = field_path(target) else { continue };
+            let Some(value) = part_value(body, path[0]) else { continue };
+            for i in 1..path.len() {
+                let down = &path[1..i];
+                let has = members(src, &Scope::Body(body), value, 0, NamedTag::Part, down);
+                let Some(has) = has else { break };
+                out.insert(path[..i].join("."), has);
+            }
+        }
     }
     out
 }
@@ -1180,7 +1221,7 @@ pub(crate) fn missing_ports(
             let ExprKind::Field(b, member) = &e.kind else { continue };
             let ExprKind::Name(name) = &b.kind else { continue };
             let Some(value) = held.get(name.as_str()).filter(|_| !picked(name)) else { continue };
-            let of = |tag| members(src, &Scope::Body(body), value, 0, tag);
+            let of = |tag| members(src, &Scope::Body(body), value, 0, tag, &[]);
             let Some(has) = of(NamedTag::Anchor).filter(|h| !h.contains(member)) else { continue };
             if of(NamedTag::Part).is_some_and(|p| p.contains(member)) {
                 painted.entry(own.as_str()).or_insert((port_text(name, member, &has), e.span));

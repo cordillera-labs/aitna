@@ -86,12 +86,14 @@ wave_wall = shape {
 - **An angle is in radians.** Write `30°`, or `0.25◌` for a quarter turn. For a calculated part of a turn, write `turns(i / 6)`. `deg(30)` is the same as `30°`.
 - A power is a product: `x * x`.
 - A point is three numbers in `(…)`. `p + q`, `2 * p` and `p / 2` work on all three.
-- `sqrt` of a number below 0 stops the build.
+- `sqrt` of a number below 0, `acos` or `asin` of a number beyond 1, and a division by 0 have no value. The checker refuses
+  a constant one, and a computed one stops the build.
 
 See also: [Each copy different](../place/each-copy-different.md), [Random, but always the same](random.md).
 
 ## Mistakes
 
 ```aitna wrong
+part bad = cube(acos(1.5))  # E-CONSTR: `acos` takes -1 to 1
 let bad: angle = sin(30, 2)  # E-ARG: `sin` takes one number
 ```
