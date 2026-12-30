@@ -1440,7 +1440,8 @@ pub fn embedded_image(
 ///
 /// This function does exactly what the BOX node does, once, per TRIANGLE: it
 /// normalizes the position by the part's bounding box, picks the axis the
-/// triangle normal is most parallel to, and drops that component. The result is
+/// triangle normal is most parallel to, and drops that component. It turns one coordinate on three
+/// sides, so a picture is never mirrored from outside ([`box_project`]). The result is
 /// one `(u, v)` per triangle CORNER, so a triangle on the `+x` wall and a
 /// triangle on the `+z` cap can disagree at the vertex they share. A per-vertex
 /// UV cannot express that disagreement, which is why the GLB writer un-indexes
@@ -1485,15 +1486,22 @@ fn bbox(pos: &[[f64; 3]]) -> ([f64; 3], [f64; 3]) {
 /// metric tile (`TexSpec::tile_m`) repeats every `pitch` metres on any part.
 pub fn metric_box_uv(pos: &[[f64; 3]], tris: &[[u32; 3]]) -> Vec<[f64; 2]> {
     let (lo, _) = bbox(pos);
-    box_project(pos, tris, |p| [p[0] - lo[0], p[1] - lo[1], p[2] - lo[2]])
+    let metres = |p: &[f64; 3]| [p[0] - lo[0], p[1] - lo[1], p[2] - lo[2]];
+    box_project(pos, tris, metres, 0.0)
 }
 
 /// One `(u, v)` per triangle corner: drop the component of the triangle's
 /// dominant normal axis from `coord(vertex)`.
+///
+/// Seen from outside, `u` runs to the right and `v` up, so `u × v` is the normal `n̂` on each of the
+/// six sides: `v` is `+Z` on a wall, `+Y` on the top and `−Y` on the bottom, and `u` is `+X` on
+/// `±Z`, as on a chart. A coordinate `c` that runs the other way is `turn − c`: `turn` is 1 for a
+/// part of the box, and 0 for metres, which repeat.
 fn box_project(
     pos: &[[f64; 3]],
     tris: &[[u32; 3]],
     coord: impl Fn(&[f64; 3]) -> [f64; 3],
+    turn: f64,
 ) -> Vec<[f64; 2]> {
     let mut out = Vec::with_capacity(tris.len() * 3);
     for t in tris {
@@ -1514,10 +1522,13 @@ fn box_project(
         };
         for v in [a, b, c] {
             let g = coord(&v);
-            out.push(match axis {
-                0 => [g[1], g[2]],
-                1 => [g[0], g[2]],
-                _ => [g[0], g[1]],
+            out.push(match (axis, n[axis] < 0.0) {
+                (0, false) => [g[1], g[2]],
+                (0, true) => [turn - g[1], g[2]],
+                (1, false) => [turn - g[0], g[2]],
+                (1, true) => [g[0], g[2]],
+                (_, false) => [g[0], g[1]],
+                (_, true) => [g[0], turn - g[1]],
             });
         }
     }
@@ -1526,7 +1537,7 @@ fn box_project(
 
 pub fn box_uv(pos: &[[f64; 3]], tris: &[[u32; 3]]) -> Vec<[f64; 2]> {
     let (lo, span) = bbox(pos);
-    box_project(pos, tris, |p| {
+    let part = |p: &[f64; 3]| {
         let mut g = [0.5; 3];
         for k in 0..3 {
             if span[k] > 1e-12 {
@@ -1534,7 +1545,8 @@ pub fn box_uv(pos: &[[f64; 3]], tris: &[[u32; 3]]) -> Vec<[f64; 2]> {
             }
         }
         g
-    })
+    };
+    box_project(pos, tris, part, 1.0)
 }
 
 /// The packed metallic-roughness raster glTF asks for: roughness in G, metallic
@@ -3129,6 +3141,34 @@ mod tests {
         // pair the cap gave vertex 5.
         assert_eq!(uv[7], [1.0, 0.0]);
         assert_eq!(uv[8], [1.0, 1.0]);
+    }
+
+    /// A picture is not mirrored from outside on any side of a box (AF-397): `u × v = n̂`, and `v`
+    /// is up on each wall.
+    #[test]
+    fn the_box_unwrap_mirrors_no_side() {
+        let corner = |k: usize| [k & 1, k >> 1 & 1, k >> 2].map(|b| b as f64 * 0.4 - 0.1);
+        let pos: Vec<[f64; 3]> = (0..8).map(corner).collect();
+        let sides: [([u32; 3], [f64; 3]); 6] = [
+            ([1, 3, 5], [0.0, 0.0, 1.0]),
+            ([0, 4, 2], [0.0, 0.0, 1.0]),
+            ([2, 6, 3], [0.0, 0.0, 1.0]),
+            ([0, 1, 4], [0.0, 0.0, 1.0]),
+            ([4, 5, 6], [0.0, 1.0, 0.0]),
+            ([0, 2, 1], [0.0, -1.0, 0.0]),
+        ];
+        for (t, up) in sides {
+            for uv in [box_uv(&pos, &[t]), metric_box_uv(&pos, &[t])] {
+                let d = |a: usize, k: usize| uv[a][k] - uv[0][k];
+                // a triangle that winds counter-clockwise from outside does so in the picture
+                assert!(d(1, 0) * d(2, 1) - d(2, 0) * d(1, 1) > 0.0, "{t:?} {uv:?}");
+                for c in 1..3 {
+                    let (p, q) = (pos[t[c] as usize], pos[t[0] as usize]);
+                    let rise: f64 = (0..3).map(|k| (p[k] - q[k]) * up[k]).sum();
+                    assert!((rise > 0.0) == (d(c, 1) > 1e-9), "{t:?} {uv:?}");
+                }
+            }
+        }
     }
 
     #[test]

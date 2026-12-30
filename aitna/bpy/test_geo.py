@@ -978,7 +978,7 @@ def test_shading_normals():
 
 def test_smooth_normals_do_not_move_a_box_texture():
     """`_project_by_face` renders a smooth-shaded part with the picture that the flat-shaded
-    part has. The material is an emission, so no shading reaches the pixels. The third
+    part has. The material is an emission, so no shading reaches the pixels. The first
     render omits the repair and must differ, or the test proves nothing."""
     import bpy
     import numpy as np
@@ -1029,9 +1029,9 @@ def test_smooth_normals_do_not_move_a_box_texture():
         twin.attributes.remove(twin.attributes[SH.NORMAL_ATTR])
         twin.polygons.foreach_set("use_smooth", [False] * len(twin.polygons))
         o.data = twin
-        flat = shot()                                    # BOX by the flat normal
-        o.data = sm
         Rnd._project_by_face([o])
+        flat = shot()                                    # by the flat normal
+        o.data = sm
         fixed = shot()
         moved = lambda a: int((np.abs(a - flat).max(axis=1) > 0.02).sum())
         ok = SH.NORMAL_ATTR in o.data.attributes and moved(fixed) == 0 and moved(smooth) > 20
