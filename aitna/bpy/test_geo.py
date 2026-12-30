@@ -6926,6 +6926,12 @@ def test_edge_selectors():
              (f"holed |> bevel({rim('holed')}, radius: 0.057)", 0.057 ** 2 / 2 * 0.68),
              ("stepped |> bevel(∂ (planar(normal: (0, 0, 1)) on stepped), radius: 0.05)",
               4 * 0.05 ** 2 / 2 * 0.4 - 4 * 0.05 ** 3 / 3)]
+    # AF-393: the round rim of the bore is one edge, so no filter of a direction takes a piece
+    # of it. It takes the four edges of the block, and the cut has the width of the text.
+    rows += [(f"holed |> bevel(edges(holed, direction: {d}), radius: 0.02)", 4 * 0.0002 * size)
+             for d, size in (("(1, 0, 0)", 0.68), ("(0, 1, 0)", 0.4), ("(0, 0, 1)", 0.7))]
+    rows += [("holed |> bevel(edges(holed, normal: (1, 0, 0)), radius: 0.02)",
+              2 * 0.0002 * (0.4 + 0.7) - 4 * 0.02 ** 3 / 3)]
     for part, removed in rows:
         got = volume(part.split(" |> bevel")[0]) - volume(part)
         (PASS if abs(got - removed) < 2e-6 else FAIL).append(
@@ -6947,6 +6953,33 @@ def test_edge_selectors():
                        cut)
         (PASS if len(got) == (fits is not None) and all(fits in m for m in got) else FAIL).append(
             f"{cut}: the review says that {fits} fits: {got}")
+    # W-CUT-WIDE on a face with one outline (AF-312): the corner of a low bar is 0.0009 from the
+    # end of a facet of the hub. The two repairs of the message are silent.
+    each = ("(cyl(0.1, 0.2) |> round(0.01)) ∪ "
+            "(cube((0.3, 0.05, 0.12)) |> round(0.01) |> move((0.15, 0, 0)))")
+    for h, cut, fold in ((0.12, "round(0.01)", True), (0.12, "round(0.00091)", True),
+                         (0.12, "round(0.00089)", False), (0.2, "round(0.01)", False),
+                         (None, "move((0, 0, 0))", False)):
+        got = advisory("W-CUT-WIDE", each if h is None else
+                       f"cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, {h})) |> move((0.15, 0, 0)))", cut)
+        (PASS if len(got) == fold and all(
+            "corner at (0.0968, " in m and "room for 0.000899" in m for m in got) else FAIL).append(
+            f"a bar {h} high, {cut}: the review says {got}")
+    # W-CUT-NARROW: the width that is built, and where the limit is (AF-393)
+    slab, kernel = "cube((1, 1, 0.06))", "The kernel causes"
+    edge = "the edge at (-0.5, -0.5, 0) is only 0.06000 long"
+    handle = "cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.2)) |> move((0.15, 0, 0)))"
+    notch = "cyl(0.1, 0.2) ∖ (cube((0.3, 0.05, 0.4)) |> move((0.15, 0.003, 0)))"
+    for s, cut, built, facet in ((slab, "bevel(0.05)", "0.03000", False),
+                                 (slab, "bevel(0.0305)", None, False),
+                                 ("cyl(0.1, 1)", "round(0.15)", "0.09978", False),
+                                 (handle, "bevel(0.01)", "0.000899", True),
+                                 (notch, "bevel(0.01)", "0.003082", True)):
+        got = advisory("W-CUT-NARROW", s, cut)
+        (PASS if len(got) == (built is not None)
+         and all(built in m and facet == (kernel in m) and (s == slab) == (edge in m)
+                 for m in got) else FAIL).append(
+            f"{s} {cut}: the review says that it is built {built}: {got}")
     # W-CUT-MISS: two cuts in a chain whose edges meet, and two whose edges do not (AF-219)
     for b, c, want in (("(1, 0, 0)", "(0, -1, 0)", True), ("(0, 0, -1)", "(0, 1, 0)", False)):
         got = advisory("W-CUT-MISS", "cube(1)",

@@ -5872,6 +5872,10 @@ set the bar: they must look very good, at the grade of a 4K asset. A material is
 that reaches the bar. An image is allowed where it does not. The file format of an image is open:
 it is whatever the game engines read well. A large image need not be in the binary.
 
+The library has ONE module for finished materials, `import std "materials"`, for metals, woods and
+the rest: each of four blind authors wrote that name. The user ruled it, and approved the six brushed
+metals, on 2026-12-30 (relayed by the coordinating session).
+
 What this record does not settle is in TODO.md, "Finished materials in the standard library".
 
 ## Instancing and lossy compression are export options, and the target decides (RATIFIED by Alex, 2026-12-29)
@@ -6504,3 +6508,26 @@ Alex: "Decals should stand upright by default."
   before. Only the profile turns.
 - **The rule is in the mark,** so `emboss` and `engrave` follow it too. A letter must not turn when an
   author changes `finish` to `emboss`.
+
+## The param of a `fn` can have a default value, and a bare name calls the `fn` (RATIFIED by the user, 2026-12-30)
+
+The user's words, on the question of the default values of a `fn`: "yes to both, new names and default values for
+functions".
+
+    fn walnut(trunk: Frame = along_x): Material = …
+    finish shelf with: mat.walnut
+    finish leg with: mat.walnut(trunk: mat.along_z)
+
+A `fn` behaves as a `shape` does. A bare name of a `fn` whose params all have a default is the call with no
+arguments, as `part a = w` is `part a = w()` for a shape `w`. The rule is §4.3 of the semantics.
+
+**Why.** Four authors used the materials library with no help. Two wrote the bare name and two wrote the call.
+Before, the bare name passed both checkers and stopped the export (AF-415).
+
+**No place has two readings.** A `fn` is not a value in Aitna: both checkers refuse a call through a `let`, an
+argument or a binder that holds one. The one place that takes a function by its bare name is the right side of a
+pipe, and there the name stays the function.
+
+**Why a pass on the AST.** A variant of the `fn` stands beside the `fn`, so the default has the scope of the `fn`
+with no rule of its own. Each reader of a call (the evaluators, the rig, the lints) sees a plain `fn`, and the IR does
+not change. The other way, a default at the call, would need a rename of each name that the caller hides.

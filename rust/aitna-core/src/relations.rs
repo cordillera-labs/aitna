@@ -681,7 +681,10 @@ fn refd_names_block(block: &Block, out: &mut HashSet<String>) {
     for local in &block.locals {
         match &local.kind {
             StmtKind::Let { value, .. } | StmtKind::Def { value, .. } => refd_names(value, out),
-            StmtKind::Fn { body, .. } => refd_names(body, out),
+            StmtKind::Fn { body, defaults, .. } => {
+                defaults.iter().for_each(|(_, e)| refd_names(e, out));
+                refd_names(body, out);
+            }
             _ => {}
         }
     }

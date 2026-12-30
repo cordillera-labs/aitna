@@ -35,7 +35,6 @@
 
 use crate::mat4::Vec3;
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
 
 // ------------------------------------------------------------------ Int --
 
@@ -84,19 +83,9 @@ fn add_mag(a: &[u32], b: &[u32]) -> Vec<u32> {
 
 /// `a - b`, where `a >= b`.
 fn sub_mag(a: &[u32], b: &[u32]) -> Vec<u32> {
-    let mut out = Vec::with_capacity(a.len());
-    let mut borrow = 0i64;
-    for i in 0..a.len() {
-        let mut d = a[i] as i64 - *b.get(i).unwrap_or(&0) as i64 - borrow;
-        if d < 0 {
-            d += 1i64 << 32;
-            borrow = 1;
-        } else {
-            borrow = 0;
-        }
-        out.push(d as u32);
-    }
-    trim(out)
+    let mut out = a.to_vec();
+    sub_in_place(&mut out, b);
+    out
 }
 
 fn mul_mag(a: &[u32], b: &[u32]) -> Vec<u32> {
@@ -146,21 +135,12 @@ fn shl_mag(a: &[u32], bits: usize) -> Vec<u32> {
 }
 
 fn shr_mag(a: &[u32], bits: usize) -> Vec<u32> {
-    let limbs = bits / 32;
-    if limbs >= a.len() {
+    if bits / 32 >= a.len() {
         return Vec::new();
     }
-    let off = bits % 32;
-    let src = &a[limbs..];
-    let mut out = Vec::with_capacity(src.len());
-    for i in 0..src.len() {
-        let mut w = src[i] >> off;
-        if off != 0 && i + 1 < src.len() {
-            w |= src[i + 1] << (32 - off);
-        }
-        out.push(w);
-    }
-    trim(out)
+    let mut out = a.to_vec();
+    shr_in_place(&mut out, bits);
+    out
 }
 
 fn bit_len_mag(a: &[u32]) -> usize {
@@ -251,7 +231,8 @@ fn divmod_mag(a: &[u32], b: &[u32]) -> (Vec<u32>, Vec<u32>) {
 
 /// Binary (Stein) GCD — shifts and subtractions only. Euclid would call
 /// `divmod_mag` at every step, and the gcd runs on EVERY reduced rational, so
-/// the division is the one cost worth designing out.
+/// the division is the one cost worth designing out. The steps work in place, and in one
+/// `u128` as soon as both numbers fit.
 fn gcd_mag(mut a: Vec<u32>, mut b: Vec<u32>) -> Vec<u32> {
     if a.is_empty() {
         return b;
@@ -259,27 +240,67 @@ fn gcd_mag(mut a: Vec<u32>, mut b: Vec<u32>) -> Vec<u32> {
     if b.is_empty() {
         return a;
     }
-    let tz = |v: &[u32]| -> usize {
-        for (i, &w) in v.iter().enumerate() {
-            if w != 0 {
-                return i * 32 + w.trailing_zeros() as usize;
-            }
+    let (ta, tb) = (trailing_zeros_mag(&a), trailing_zeros_mag(&b));
+    shr_in_place(&mut a, ta);
+    shr_in_place(&mut b, tb);
+    // both are odd from here on
+    while a.len() > 4 || b.len() > 4 {
+        match cmp_mag(&a, &b) {
+            Ordering::Equal => return shl_mag(&a, ta.min(tb)),
+            Ordering::Greater => std::mem::swap(&mut a, &mut b),
+            Ordering::Less => {}
         }
-        0
-    };
-    let shift = tz(&a).min(tz(&b));
-    a = shr_mag(&a, tz(&a));
-    loop {
-        b = shr_mag(&b, tz(&b));
-        if cmp_mag(&a, &b) == Ordering::Greater {
-            std::mem::swap(&mut a, &mut b);
+        sub_in_place(&mut b, &a);
+        let t = trailing_zeros_mag(&b);
+        shr_in_place(&mut b, t);
+    }
+    let word = |v: &[u32]| v.iter().rev().fold(0u128, |w, &x| (w << 32) | u128::from(x));
+    let (mut x, mut y) = (word(&a), word(&b));
+    while x != y {
+        if x > y {
+            std::mem::swap(&mut x, &mut y);
         }
-        b = sub_mag(&b, &a);
-        if b.is_empty() {
-            break;
+        y -= x;
+        y >>= y.trailing_zeros();
+    }
+    shl_mag(&trim((0..4).map(|k| (x >> (32 * k)) as u32).collect()), ta.min(tb))
+}
+
+fn trailing_zeros_mag(v: &[u32]) -> usize {
+    match v.iter().position(|&w| w != 0) {
+        Some(i) => i * 32 + v[i].trailing_zeros() as usize,
+        None => 0,
+    }
+}
+
+/// `v >>= bits`, for a `v` with more limbs than `bits / 32`.
+#[inline(never)]
+fn shr_in_place(v: &mut Vec<u32>, bits: usize) {
+    v.drain(..bits / 32);
+    let off = bits % 32;
+    if off != 0 {
+        for i in 0..v.len() {
+            let above = v.get(i + 1).map_or(0, |w| w << (32 - off));
+            v[i] = v[i] >> off | above;
         }
     }
-    shl_mag(&a, shift)
+    while v.last() == Some(&0) {
+        v.pop();
+    }
+}
+
+/// `a -= b`, where `a >= b`.
+#[inline(never)]
+fn sub_in_place(a: &mut Vec<u32>, b: &[u32]) {
+    let mut borrow = false;
+    for i in 0..a.len() {
+        let (d, x) = a[i].overflowing_sub(*b.get(i).unwrap_or(&0));
+        let (d, y) = d.overflowing_sub(u32::from(borrow));
+        (a[i], borrow) = (d, x || y);
+    }
+    while a.last() == Some(&0) {
+        a.pop();
+    }
 }
 
 impl Int {
@@ -345,12 +366,7 @@ impl Int {
         bit_len_mag(&self.mag)
     }
     pub fn trailing_zeros(&self) -> usize {
-        for (i, &w) in self.mag.iter().enumerate() {
-            if w != 0 {
-                return i * 32 + w.trailing_zeros() as usize;
-            }
-        }
-        0
+        trailing_zeros_mag(&self.mag)
     }
     /// Exact for a magnitude under 53 bits, which is the only place this runs.
     pub fn to_f64(&self) -> f64 {
@@ -432,6 +448,12 @@ impl Rat {
         let (n, d) = if d.is_neg() { (n.neg(), d.neg()) } else { (n, d) };
         if n.is_zero() {
             return Rat::zero();
+        }
+        // A coordinate is a float, so most denominators are a power of two.
+        let twos = d.trailing_zeros();
+        if twos + 1 == d.bit_len() {
+            let k = twos.min(n.trailing_zeros());
+            return if k == 0 { Rat { n, d } } else { Rat { n: n.shr(k), d: d.shr(k) } };
         }
         let g = n.gcd(&d);
         if g == Int::one() {
@@ -654,15 +676,18 @@ pub fn plane_frame(key: &PlaneKey) -> (usize, usize, usize, bool) {
     (axis, i, j, key[axis].is_neg())
 }
 
-type P2 = (Rat, Rat);
+/// A projected corner. The projection COPIES two float coordinates, so an equality or
+/// an order of two corner coordinates is exact in `f64`.
+type P2 = [f64; 2];
 
 fn project(frame: (usize, usize, usize, bool), p: Vec3) -> P2 {
     let (_axis, i, j, swap) = frame;
-    let (u, v) = (Rat::from_f64(p[i]), Rat::from_f64(p[j]));
+    // `+ 0.0` makes one zero of the two
+    let (u, v) = (p[i] + 0.0, p[j] + 0.0);
     if swap {
-        (v, u)
+        [v, u]
     } else {
-        (u, v)
+        [u, v]
     }
 }
 
@@ -683,65 +708,131 @@ fn unproject(key: &PlaneKey, frame: (usize, usize, usize, bool), x: &Rat, y: &Ra
     [out[0].to_f64(), out[1].to_f64(), out[2].to_f64()]
 }
 
-// -------------------------------------------------------- 2-D primitives --
+// ------------------------------------------------------- filtered numbers --
+//
+// EACH DECISION BELOW IS EXACT. A float value comes with a bound of its error, and it
+// decides only a question that the bound cannot turn. Each other question goes to
+// [`Rat`]. The rational arithmetic is about a thousand times slower, and almost no
+// question of a real scene needs it.
 
-fn cross3(o: &P2, a: &P2, b: &P2) -> Rat {
-    a.0.sub(&o.0).mul(&b.1.sub(&o.1)).sub(&a.1.sub(&o.1).mul(&b.0.sub(&o.0)))
+// THE BOUND. Let `u = 2^-53`, the largest relative error of one `+ - * /`.
+//
+// * `turn`: `l` and `r` are products of two differences, so each has a relative error of
+//   at most `3u + O(u²)`, and their difference adds `u`. The error is below
+//   `4.1 u (|l| + |r|)`.
+// * `End::cut`: `t = (x - p.x) / w`. The float of `x` is off by `u |x|`, the difference
+//   and `w` add `u` each, and the division one more, so `t` is off by at most
+//   `u (|x| + 4 |x - p.x|) / w`, and `|x - p.x| <= w`, because the segment reaches `x`.
+//   With `h t` and the last sum, `y` is off by at most
+//   `u (|p.y| + 7 |h| + |h| |x| / w)`.
+// * the line in `is_breakpoint` is the same formula, with the errors of its two ends.
+//
+// `ERR = 16 u` is more than twice the constant of the first and of the second. The value
+// of `y` in a bound is itself a float, and the factor covers that too.
+const ERR: f64 = 8.0 * f64::EPSILON;
+/// Below this a product can underflow, and a relative bound does not hold.
+const TINY: f64 = 1e-280;
+
+fn cross3(o: P2, a: P2, b: P2) -> Rat {
+    let r = |p: P2, k: usize| Rat::from_f64(p[k]).sub(&Rat::from_f64(o[k]));
+    r(a, 0).mul(&r(b, 1)).sub(&r(a, 1).mul(&r(b, 0)))
+}
+
+/// The side of the line `oa` on which `b` lies: 1, 0 or -1.
+fn turn(o: P2, a: P2, b: P2) -> i32 {
+    let l = (a[0] - o[0]) * (b[1] - o[1]);
+    let r = (a[1] - o[1]) * (b[0] - o[0]);
+    if (l - r).abs() > ERR * (l.abs() + r.abs()) + TINY {
+        return if l > r { 1 } else { -1 };
+    }
+    #[cfg(test)]
+    EXACT.with(|n| n.set(n.get() + 1));
+    cross3(o, a, b).sign()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The questions that went to the rationals, for the tests of the filter.
+    static EXACT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// An abscissa.
+#[derive(Clone)]
+struct Abscissa {
+    /// The nearest float, and whether it is the value itself.
+    f: f64,
+    whole: bool,
+    /// The exact value, absent when `f` is it or when `ends` gives it.
+    r: Option<Rat>,
+    /// The two floats of which this is the middle.
+    ends: Option<[f64; 2]>,
+}
+
+impl Abscissa {
+    fn of(f: f64) -> Abscissa {
+        Abscissa { f, whole: true, r: None, ends: None }
+    }
+    fn rat(r: Rat) -> Abscissa {
+        Abscissa { f: r.to_f64(), whole: false, r: Some(r), ends: None }
+    }
+    fn exact(&self) -> Rat {
+        match (&self.r, self.ends) {
+            (Some(r), _) => r.clone(),
+            (_, Some([a, b])) => Rat::from_f64(a).add(&Rat::from_f64(b)).half(),
+            _ => Rat::from_f64(self.f),
+        }
+    }
+    fn cmp(&self, o: &Abscissa) -> Ordering {
+        // two values with different nearest floats are in the order of the floats
+        self.f.total_cmp(&o.f).then_with(|| {
+            if self.whole && o.whole {
+                Ordering::Equal
+            } else {
+                self.exact().cmp(&o.exact())
+            }
+        })
+    }
+    /// The order of this abscissa and the float `v`.
+    fn cmp_f(&self, v: f64) -> Ordering {
+        self.cmp(&Abscissa::of(v))
+    }
+    /// The exact middle of two abscissae. Another value between them is not as good: a part
+    /// with faces that cross each other has a corner that is no candidate abscissa, and a
+    /// section there depends on its place. The reference reads the middle.
+    fn middle(&self, o: &Abscissa) -> Abscissa {
+        if self.whole && o.whole {
+            // one rounding, then an exact halving: the nearest float of the middle
+            let f = (self.f + o.f) / 2.0;
+            return Abscissa { f, whole: false, r: None, ends: Some([self.f, o.f]) };
+        }
+        Abscissa::rat(self.exact().add(&o.exact()).half())
+    }
 }
 
 /// The abscissa of the PROPER crossing of segments `pq` and `rs`, or `None`.
 /// A touching or collinear overlap contributes no new abscissa: its witness
 /// point is already a triangle vertex.
-fn seg_cross_x(p: &P2, q: &P2, r: &P2, s: &P2) -> Option<Rat> {
-    let d1 = cross3(p, q, r).sign();
-    let d2 = cross3(p, q, s).sign();
-    if d1 == 0 || d2 == 0 || (d1 > 0) == (d2 > 0) {
+fn seg_cross_x(p: P2, q: P2, r: P2, s: P2) -> Option<Abscissa> {
+    if turn(p, q, r) * turn(p, q, s) >= 0 || turn(r, s, p) * turn(r, s, q) >= 0 {
         return None;
     }
-    let a = cross3(r, s, p);
-    let b = cross3(r, s, q);
-    if a.is_zero() || b.is_zero() || (a.sign() > 0) == (b.sign() > 0) {
-        return None;
-    }
+    let (a, b) = (cross3(r, s, p), cross3(r, s, q));
     let t = a.div(&a.sub(&b));
-    Some(p.0.add(&q.0.sub(&p.0).mul(&t)))
+    let (px, qx) = (Rat::from_f64(p[0]), Rat::from_f64(q[0]));
+    Some(Abscissa::rat(px.add(&qx.sub(&px).mul(&t))))
 }
 
-/// A 2-D bounding box, exact for the reject and f64 for the broad phase.
-#[derive(Clone)]
-struct Box2 {
-    x0: Rat,
-    x1: Rat,
-    y0: Rat,
-    y1: Rat,
-    f: [f64; 4],
-}
+/// A 2-D bounding box, `[x0, x1, y0, y1]`, exact.
+type Box2 = [f64; 4];
 
 fn bbox(pts: &[P2]) -> Box2 {
-    let mut x0 = pts[0].0.clone();
-    let mut x1 = x0.clone();
-    let mut y0 = pts[0].1.clone();
-    let mut y1 = y0.clone();
-    for p in pts.iter().skip(1) {
-        if p.0 < x0 {
-            x0 = p.0.clone();
-        }
-        if p.0 > x1 {
-            x1 = p.0.clone();
-        }
-        if p.1 < y0 {
-            y0 = p.1.clone();
-        }
-        if p.1 > y1 {
-            y1 = p.1.clone();
-        }
-    }
-    let f = [x0.to_f64(), x1.to_f64(), y0.to_f64(), y1.to_f64()];
-    Box2 { x0, x1, y0, y1, f }
+    pts.iter().fold([f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], |b, p| {
+        [b[0].min(p[0]), b[1].max(p[0]), b[2].min(p[1]), b[3].max(p[1])]
+    })
 }
 
 fn box_hit(a: &Box2, b: &Box2) -> bool {
-    !(a.x0 > b.x1 || b.x0 > a.x1 || a.y0 > b.y1 || b.y0 > a.y1)
+    !(a[0] > b[1] || b[0] > a[1] || a[2] > b[3] || b[2] > a[3])
 }
 
 /// A uniform broad phase over f64 boxes. A pure FILTER — it changes which pairs
@@ -763,10 +854,10 @@ impl Grid {
         let mut y0 = f64::INFINITY;
         let mut y1 = f64::NEG_INFINITY;
         for b in boxes {
-            x0 = x0.min(b.f[0]);
-            x1 = x1.max(b.f[1]);
-            y0 = y0.min(b.f[2]);
-            y1 = y1.max(b.f[3]);
+            x0 = x0.min(b[0]);
+            x1 = x1.max(b[1]);
+            y0 = y0.min(b[2]);
+            y1 = y1.max(b[3]);
         }
         if !x0.is_finite() {
             x0 = 0.0;
@@ -778,7 +869,7 @@ impl Grid {
         let sy = if y1 > y0 { (y1 - y0) / n as f64 } else { 1.0 };
         let mut g = Grid { n, x0, y0, sx, sy, cells: vec![Vec::new(); n * n] };
         for (i, b) in boxes.iter().enumerate() {
-            for c in g.cells_of(b.f, 0) {
+            for c in g.cells_of(*b, 0) {
                 g.cells[c].push(i);
             }
         }
@@ -822,94 +913,163 @@ impl Grid {
     }
 }
 
+/// How two triangles meet, by their edge lines: 0 apart, 1 they touch but share no area,
+/// 2 they share area. A zero-area triangle is apart from all.
+fn meet(s: &[P2; 3], t: &[P2; 3]) -> i32 {
+    let mut out = 2;
+    for (p, q) in [(s, t), (t, s)] {
+        let own = turn(p[0], p[1], p[2]);
+        if own == 0 {
+            return 0;
+        }
+        for i in 0..3 {
+            // the vertex of `q` that is farthest to the inside of this edge
+            let most = q.iter().map(|&v| own * turn(p[i], p[(i + 1) % 3], v)).max();
+            out = out.min(most.unwrap_or(0) + 1);
+        }
+        if out == 0 {
+            return 0;
+        }
+    }
+    out
+}
+
+/// [`aitna/coplanar.py::_touching`] — which triangles of each part touch the other part,
+/// or `None` when no two triangles share area, so there is no region.
+///
+/// THIS CHANGES NO RESULT. A triangle that touches nothing of the other part adds nothing
+/// to the closed meet, and the probes and the area are functions of that meet alone. It
+/// is a matter of time: two veneers that only meet along an edge are the usual case, and
+/// the exact sections below read each whole face at each vertex of both.
+fn touching(a: &[[P2; 3]], b: &[[P2; 3]]) -> Option<(Vec<bool>, Vec<bool>)> {
+    let boxes: Vec<Box2> = b.iter().map(|t| bbox(t)).collect();
+    let grid = Grid::build(&boxes);
+    let (mut ka, mut kb) = (vec![false; a.len()], vec![false; b.len()]);
+    let mut area = false;
+    for (i, t) in a.iter().enumerate() {
+        let f = bbox(t);
+        for k in grid.near(f) {
+            if !box_hit(&f, &boxes[k]) {
+                continue;
+            }
+            let m = meet(t, &b[k]);
+            if m > 0 {
+                (ka[i], kb[k]) = (true, true);
+                area |= m == 2;
+            }
+        }
+    }
+    area.then_some((ka, kb))
+}
+
 // ---------------------------------------------------- vertical sections --
 
-type Span = (Rat, Rat);
-/// One 2-D segment, held by its two endpoints.
-type Edge = (P2, P2);
+/// One 2-D segment, held by its two endpoints in ascending order.
+type Edge = [P2; 2];
+
+/// The end of an interval at an abscissa: the point there of the segment `on`, or the
+/// corner itself when both points of `on` are one. `y` is within `err` of its ordinate.
+#[derive(Clone, Copy)]
+struct End {
+    on: Edge,
+    y: f64,
+    err: f64,
+}
+
+impl End {
+    fn corner(p: P2) -> End {
+        End { on: [p, p], y: p[1], err: 0.0 }
+    }
+
+    /// The point of the segment `pq` at `x`. The segment is not vertical.
+    fn cut(p: P2, q: P2, x: &Abscissa) -> End {
+        let [p, q] = if (p[0], p[1]) <= (q[0], q[1]) { [p, q] } else { [q, p] };
+        let (w, h) = (q[0] - p[0], q[1] - p[1]);
+        let y = p[1] + h * ((x.f - p[0]) / w);
+        let err = ERR * (p[1].abs() + q[1].abs() + h.abs() * (1.0 + (x.f.abs() + p[0].abs()) / w));
+        End { on: [p, q], y, err: err + TINY }
+    }
+
+    fn exact(&self, x: &Abscissa) -> Rat {
+        let [p, q] = self.on.map(|p| p.map(Rat::from_f64));
+        if self.on[0] == self.on[1] {
+            return p[1].clone();
+        }
+        let t = x.exact().sub(&p[0]).div(&q[0].sub(&p[0]));
+        p[1].add(&q[1].sub(&p[1]).mul(&t))
+    }
+
+    fn cmp(&self, o: &End, x: &Abscissa) -> Ordering {
+        if (self.y - o.y).abs() > (self.err + o.err) * 1.5 {
+            return self.y.total_cmp(&o.y);
+        }
+        if self.on == o.on {
+            return Ordering::Equal;
+        }
+        #[cfg(test)]
+        EXACT.with(|n| n.set(n.get() + 1));
+        self.exact(x).cmp(&o.exact(x))
+    }
+}
+
+type Span = (End, End);
 
 /// [`aitna/coplanar.py::_tri_span`] — the interval a triangle cuts on the
 /// vertical line at abscissa `x`, or `None` when the line misses it. A line
 /// through ONE vertex gives a DEGENERATE interval, which is kept: the
 /// breakpoint test counts intervals, and a component that begins at `x` must be
 /// visible there.
-///
-/// `tf` is the triangle's own coordinates as floats, which are EXACT (the
-/// projection copies a float coordinate), and `xf` is a two-ulp bracket around
-/// `x`. A vertex outside the bracket therefore has its side of the line decided
-/// in floating point, with a proof; only a vertex inside the bracket costs a
-/// rational comparison.
-fn tri_span(tri: &[P2; 3], tf: &[[f64; 2]; 3], x: &Rat, xf: (f64, f64)) -> Option<Span> {
-    let mut sg = [0i32; 3];
-    for i in 0..3 {
-        sg[i] = if tf[i][0] < xf.0 {
-            -1
-        } else if tf[i][0] > xf.1 {
-            1
-        } else {
-            match tri[i].0.cmp(x) {
-                Ordering::Less => -1,
-                Ordering::Greater => 1,
-                Ordering::Equal => 0,
-            }
-        };
-    }
-    if sg.iter().all(|&s| s > 0) || sg.iter().all(|&s| s < 0) {
-        return None;
-    }
-    let mut ys: Vec<Rat> = Vec::new();
+fn tri_span(tri: &[P2; 3], x: &Abscissa) -> Option<Span> {
+    let side = tri.map(|p| x.cmp_f(p[0]));
+    let mut span: Option<Span> = None;
     for i in 0..3 {
         let k = (i + 1) % 3;
-        if sg[i] == 0 {
-            ys.push(tri[i].1.clone());
-        } else if sg[k] != 0 && (sg[i] > 0) != (sg[k] > 0) {
-            let p = &tri[i];
-            let q = &tri[k];
-            let dp = p.0.sub(x);
-            let t = dp.div(&dp.sub(&q.0.sub(x)));
-            ys.push(p.1.add(&q.1.sub(&p.1).mul(&t)));
-        }
+        let e = if side[i] == Ordering::Equal {
+            End::corner(tri[i])
+        } else if side[k] == side[i].reverse() {
+            End::cut(tri[i], tri[k], x)
+        } else {
+            continue;
+        };
+        span = Some(match span {
+            None => (e, e),
+            Some((lo, hi)) if e.cmp(&lo, x) == Ordering::Less => (e, hi),
+            Some((lo, hi)) if e.cmp(&hi, x) == Ordering::Greater => (lo, e),
+            Some(s) => s,
+        });
     }
-    if ys.is_empty() {
-        return None;
-    }
-    let lo = ys.iter().min().unwrap().clone();
-    let hi = ys.iter().max().unwrap().clone();
-    Some((lo, hi))
+    span
 }
 
-/// Maximal intervals of a list of closed intervals. Two that TOUCH merge: the
+/// Maximal intervals of closed intervals in the order of their low ends. Two that TOUCH merge: the
 /// region is a closed set, so `[0,1] ∪ [1,2]` is `[0,2]`.
-fn union_spans(mut spans: Vec<Span>) -> Vec<Span> {
-    if spans.is_empty() {
-        return spans;
-    }
-    spans.sort();
-    let mut out: Vec<Span> = vec![spans[0].clone()];
-    for (lo, hi) in spans.into_iter().skip(1) {
-        let last = out.last_mut().unwrap();
-        if lo <= last.1 {
-            if hi > last.1 {
-                last.1 = hi;
+fn union_spans(spans: impl Iterator<Item = Span>, x: &Abscissa) -> Vec<Span> {
+    let mut out: Vec<Span> = Vec::new();
+    for (lo, hi) in spans {
+        match out.last_mut() {
+            Some(last) if lo.cmp(&last.1, x) != Ordering::Greater => {
+                if hi.cmp(&last.1, x) == Ordering::Greater {
+                    last.1 = hi;
+                }
             }
-        } else {
-            out.push((lo, hi));
+            _ => out.push((lo, hi)),
         }
     }
     out
 }
 
 /// The intersection of two maximal-interval lists, both sorted.
-fn meet_spans(a: &[Span], b: &[Span]) -> Vec<Span> {
+fn meet_spans(a: &[Span], b: &[Span], x: &Abscissa) -> Vec<Span> {
     let mut out = Vec::new();
     let (mut i, mut k) = (0usize, 0usize);
     while i < a.len() && k < b.len() {
-        let lo = if a[i].0 > b[k].0 { a[i].0.clone() } else { b[k].0.clone() };
-        let hi = if a[i].1 < b[k].1 { a[i].1.clone() } else { b[k].1.clone() };
-        if lo <= hi {
+        let lo = if a[i].0.cmp(&b[k].0, x) == Ordering::Greater { a[i].0 } else { b[k].0 };
+        let first = a[i].1.cmp(&b[k].1, x) == Ordering::Less;
+        let hi = if first { a[i].1 } else { b[k].1 };
+        if lo.cmp(&hi, x) != Ordering::Greater {
             out.push((lo, hi));
         }
-        if a[i].1 < b[k].1 {
+        if first {
             i += 1;
         } else {
             k += 1;
@@ -918,55 +1078,76 @@ fn meet_spans(a: &[Span], b: &[Span]) -> Vec<Span> {
     out
 }
 
-/// [`aitna/coplanar.py::_section`] — the vertical cross-section of the
-/// coincident REGION at abscissa `x`. Taking the UNION per part first is what
-/// makes it triangulation-invariant: an interior edge of either mesh vanishes
-/// into its own part's union.
-///
-/// `xf` is a two-ulp bracket around `x`. A triangle's own x-range is an EXACT
-/// float (the projection copies a float coordinate), so a triangle whose range
-/// clears the bracket is rejected without any rational arithmetic. The bracket
-/// makes that a proof, not an approximation.
-#[allow(clippy::too_many_arguments)]
-fn section(
-    ta: &[[P2; 3]],
-    tb: &[[P2; 3]],
-    fa: &[[[f64; 2]; 3]],
-    fb: &[[[f64; 2]; 3]],
-    ba: &[Box2],
-    bb: &[Box2],
-    x: &Rat,
-    xf: (f64, f64),
-) -> Vec<Span> {
-    let gather = |ts: &[[P2; 3]], fs: &[[[f64; 2]; 3]], bs: &[Box2]| -> Vec<Span> {
-        let mut out = Vec::new();
-        for ((t, tf), b) in ts.iter().zip(fs).zip(bs) {
-            if b.f[1] < xf.0 || b.f[0] > xf.1 {
-                continue; // proven off the line
-            }
-            if let Some(s) = tri_span(t, tf, x, xf) {
-                out.push(s);
-            }
-        }
-        out
-    };
-    let sa = gather(ta, fa, ba);
-    if sa.is_empty() {
-        return Vec::new();
-    }
-    let sb = gather(tb, fb, bb);
-    if sb.is_empty() {
-        return Vec::new();
-    }
-    meet_spans(&union_spans(sa), &union_spans(sb))
+/// The triangles of one part that can hold a point of the region, with their boxes.
+struct Tris {
+    t: Vec<[P2; 3]>,
+    b: Vec<Box2>,
 }
 
-/// A two-ulp float bracket `(lo, hi)` with `lo <= x <= hi`.
-fn bracket(x: &Rat) -> (f64, f64) {
-    let f = x.to_f64();
-    let down = |v: f64| libm::nextafter(libm::nextafter(v, f64::NEG_INFINITY), f64::NEG_INFINITY);
-    let up = |v: f64| libm::nextafter(libm::nextafter(v, f64::INFINITY), f64::INFINITY);
-    (down(f), up(f))
+impl Tris {
+    fn new(t: Vec<[P2; 3]>) -> Tris {
+        let b = t.iter().map(|t| bbox(t)).collect();
+        Tris { t, b }
+    }
+}
+
+/// [`aitna/coplanar.py::_section`] — the vertical cross-sections of the coincident
+/// REGION, here for abscissae in ASCENDING order. Taking the UNION per part first is
+/// what makes a section triangulation-invariant: an interior edge of either mesh
+/// vanishes into its own part's union.
+///
+/// `live` holds the triangles that reach the present abscissa, so a section reads
+/// them alone and not each triangle of the part.
+struct Sweep<'a> {
+    parts: [&'a Tris; 2],
+    /// Each part's triangles by the left side of the box, and how many are read.
+    order: [Vec<usize>; 2],
+    next: [usize; 2],
+    live: [Vec<usize>; 2],
+    /// The triangles that the sections read, for the test of the cost.
+    read: usize,
+}
+
+impl<'a> Sweep<'a> {
+    fn new(a: &'a Tris, b: &'a Tris) -> Sweep<'a> {
+        let order = [a, b].map(|p| {
+            let mut o: Vec<usize> = (0..p.t.len()).collect();
+            o.sort_by(|&i, &j| p.b[i][0].total_cmp(&p.b[j][0]));
+            o
+        });
+        Sweep { parts: [a, b], order, next: [0; 2], live: [Vec::new(), Vec::new()], read: 0 }
+    }
+
+    fn at(&mut self, x: &Abscissa) -> Vec<Span> {
+        for k in 0..2 {
+            let (p, order, live) = (self.parts[k], &self.order[k], &mut self.live[k]);
+            // `x.f` is the nearest float, so a box is off the line when its float side is.
+            // `tri_span` decides a side that is equal to `x.f`.
+            while self.next[k] < order.len() && p.b[order[self.next[k]]][0] <= x.f {
+                live.push(order[self.next[k]]);
+                self.next[k] += 1;
+            }
+            live.retain(|&i| p.b[i][1] >= x.f);
+            self.read += live.len();
+        }
+        if self.live.iter().any(Vec::is_empty) {
+            return Vec::new();
+        }
+        let [a, b] = [0, 1].map(|k| {
+            let t = &self.parts[k].t;
+            let cut = self.live[k].iter().map(|&i| (tri_span(&t[i], x), i));
+            let mut spans: Vec<(Option<Span>, usize)> = cut.collect();
+            spans.sort_by(|(a, _), (b, _)| match (a, b) {
+                (Some(a), Some(b)) => a.0.cmp(&b.0, x),
+                _ => a.is_some().cmp(&b.is_some()),
+            });
+            // the order changes little from one section to the next, and the sort is
+            // fast on a list that is almost in order
+            self.live[k].iter_mut().zip(&spans).for_each(|(l, s)| *l = s.1);
+            union_spans(spans.into_iter().filter_map(|s| s.0), x)
+        });
+        meet_spans(&a, &b, x)
+    }
 }
 
 /// [`aitna/coplanar.py::_boundary_edges`] — the triangle edges that may lie on
@@ -979,29 +1160,28 @@ fn bracket(x: &Rat) -> (f64, f64) {
 /// CANDIDATE set, never the region's own vertices — and it is what keeps the
 /// candidate pass near-linear instead of quadratic in the triangle count.
 fn boundary_edges(tris: &[[P2; 3]]) -> Vec<Edge> {
-    // (edge, the triangle's opposite vertex) per incidence.
-    let mut inc: BTreeMap<Edge, Vec<(Edge, P2)>> = BTreeMap::new();
+    // (edge, the triangle's opposite vertex) per incidence; equal edges are neighbours
+    // after the sort, because a coordinate is one float
+    let mut inc: Vec<(Edge, P2)> = Vec::with_capacity(3 * tris.len());
     for t in tris {
         for i in 0..3 {
-            let p = t[i].clone();
-            let q = t[(i + 1) % 3].clone();
-            let r = t[(i + 2) % 3].clone();
-            let key = if p < q { (p.clone(), q.clone()) } else { (q.clone(), p.clone()) };
-            inc.entry(key).or_default().push(((p, q), r));
+            let (p, q) = (t[i], t[(i + 1) % 3]);
+            inc.push((if (p[0], p[1]) < (q[0], q[1]) { [p, q] } else { [q, p] }, t[(i + 2) % 3]));
         }
     }
-    let mut out = Vec::new();
-    for (key, rows) in inc {
-        if rows.len() == 2 {
-            let s0 = cross3(&rows[0].0 .0, &rows[0].0 .1, &rows[0].1).sign();
-            let s1 = cross3(&rows[0].0 .0, &rows[0].0 .1, &rows[1].1).sign();
-            if s0 != 0 && s1 != 0 && (s0 > 0) != (s1 > 0) {
-                continue; // interior to the part's union
-            }
-        }
-        out.push(key);
-    }
-    out
+    let flat = |e: &Edge| [e[0][0], e[0][1], e[1][0], e[1][1]];
+    inc.sort_by(|a, b| {
+        let (a, b) = (flat(&a.0), flat(&b.0));
+        (0..4).map(|k| a[k].total_cmp(&b[k])).find(|o| o.is_ne()).unwrap_or(Ordering::Equal)
+    });
+    inc.chunk_by(|a, b| a.0 == b.0)
+        .filter(|rows| {
+            let e = rows[0].0;
+            // two triangles on opposite sides: interior to the part's union
+            !(rows.len() == 2 && turn(e[0], e[1], rows[0].1) * turn(e[0], e[1], rows[1].1) < 0)
+        })
+        .map(|rows| rows[0].0)
+        .collect()
 }
 
 /// [`aitna/coplanar.py::_is_breakpoint`] — does the region have a VERTEX at
@@ -1017,13 +1197,15 @@ fn boundary_edges(tris: &[[P2; 3]]) -> Vec<Edge> {
 /// shared edge, or a touching point). The piece has no area, but a slab whose
 /// mid-abscissa is `x` would read its interval as a trapezoid. Marking `x`
 /// splits only an EMPTY slab, so no probe and no area of a real region moves.
+///
+/// `left` and `right` are the sections at `lm` and `rm`.
 fn is_breakpoint(
     sx: &[Span],
     left: &[Span],
     right: &[Span],
-    x: &Rat,
-    lm: Option<&Rat>,
-    rm: Option<&Rat>,
+    x: &Abscissa,
+    lm: Option<&Abscissa>,
+    rm: Option<&Abscissa>,
 ) -> bool {
     if left.is_empty() && right.is_empty() {
         return !sx.is_empty(); // a zero-area piece of the meet at x
@@ -1032,20 +1214,42 @@ fn is_breakpoint(
         return true;
     }
     let (Some(lm), Some(rm)) = (lm, rm) else { return true };
-    let w = x.sub(lm).div(&rm.sub(lm));
-    for k in 0..left.len() {
-        for e in 0..2 {
-            let (l, r, s) = if e == 0 {
-                (&left[k].0, &right[k].0, &sx[k].0)
-            } else {
-                (&left[k].1, &right[k].1, &sx[k].1)
-            };
-            if s != &l.add(&r.sub(l).mul(&w)) {
-                return true;
-            }
+    let off_line = |l: &End, r: &End, s: &End| -> bool {
+        if l.on == r.on && l.on[0] != l.on[1] {
+            // the line from `l` to `r` is the segment that both lie on
+            return End::cut(l.on[0], l.on[1], x).cmp(s, x).is_ne();
         }
+        let (gap, h) = (rm.f - lm.f, r.y - l.y);
+        let y = l.y + h * ((x.f - lm.f) / gap);
+        let near = ERR * (l.y.abs() + r.y.abs() + h.abs() * (1.0 + (x.f.abs() + lm.f.abs()) / gap));
+        if gap > 0.0 && (y - s.y).abs() > (near + l.err + r.err + s.err + TINY) * 2.0 {
+            return true;
+        }
+        let (l, r, lx) = (l.exact(lm), r.exact(rm), lm.exact());
+        let w = x.exact().sub(&lx).div(&rm.exact().sub(&lx));
+        s.exact(x) != l.add(&r.sub(&l).mul(&w))
+    };
+    (0..left.len()).any(|k| {
+        off_line(&left[k].0, &right[k].0, &sx[k].0) || off_line(&left[k].1, &right[k].1, &sx[k].1)
+    })
+}
+
+/// The nearest float of the sum of positive rationals. A sum of many fractions with
+/// different denominators has a denominator as long as all of them together, so the
+/// sum is made in units of 2^-256 with a bound, and exactly only when the bound does
+/// not decide the float.
+fn sum_to_f64(terms: &[Rat]) -> f64 {
+    let one = Int::one().shl(256);
+    let low = terms.iter().fold(Int::zero(), |s, t| {
+        s.add(&Int::make(false, divmod_mag(&t.n.shl(256).mag, &t.d.mag).0))
+    });
+    let float = |n: Int| Rat::raw(n, one.clone()).to_f64();
+    let high = low.add(&Int::from_i64(terms.len() as i64));
+    let (lo, hi) = (float(low), float(high));
+    if lo == hi {
+        return lo;
     }
-    false
+    terms.iter().fold(Rat::zero(), |s, t| s.add(t)).to_f64()
 }
 
 // ------------------------------------------------------------ the region --
@@ -1066,133 +1270,82 @@ pub fn coincident_region(
     tris_a: &[[Vec3; 3]],
     tris_b: &[[Vec3; 3]],
 ) -> Option<(Vec<Vec3>, f64)> {
+    region(key, tris_a, tris_b, &mut 0)
+}
+
+/// [`coincident_region`]; `read` counts the triangles that its sections read.
+fn region(
+    key: &PlaneKey,
+    tris_a: &[[Vec3; 3]],
+    tris_b: &[[Vec3; 3]],
+    read: &mut usize,
+) -> Option<(Vec<Vec3>, f64)> {
     let frame = plane_frame(key);
     let proj = |ts: &[[Vec3; 3]]| -> Vec<[P2; 3]> {
-        ts.iter()
-            .map(|t| [project(frame, t[0]), project(frame, t[1]), project(frame, t[2])])
-            .filter(|t: &[P2; 3]| !cross3(&t[0], &t[1], &t[2]).is_zero())
-            .collect()
+        ts.iter().map(|t| t.map(|p| project(frame, p))).collect()
     };
-    let pa = proj(tris_a);
-    let pb = proj(tris_b);
-    if pa.is_empty() || pb.is_empty() {
-        return None;
-    }
-    let ba: Vec<Box2> = pa.iter().map(|t| bbox(t)).collect();
-    let bb: Vec<Box2> = pb.iter().map(|t| bbox(t)).collect();
-    let fl = |ts: &[[P2; 3]]| -> Vec<[[f64; 2]; 3]> {
-        ts.iter()
-            .map(|t| {
-                [
-                    [t[0].0.to_f64(), t[0].1.to_f64()],
-                    [t[1].0.to_f64(), t[1].1.to_f64()],
-                    [t[2].0.to_f64(), t[2].1.to_f64()],
-                ]
-            })
-            .collect()
+    let (pa, pb) = (proj(tris_a), proj(tris_b));
+    let (ka, kb) = touching(&pa, &pb)?;
+    let kept = |ts: &[[P2; 3]], keep: &[bool]| -> Tris {
+        Tris::new(ts.iter().zip(keep).filter(|(_, k)| **k).map(|(t, _)| *t).collect())
     };
-    let fa = fl(&pa);
-    let fb = fl(&pb);
-    let hull = |bs: &[Box2]| -> Box2 {
-        let mut h = bs[0].clone();
-        for b in bs.iter().skip(1) {
-            if b.x0 < h.x0 {
-                h.x0 = b.x0.clone();
-            }
-            if b.x1 > h.x1 {
-                h.x1 = b.x1.clone();
-            }
-            if b.y0 < h.y0 {
-                h.y0 = b.y0.clone();
-            }
-            if b.y1 > h.y1 {
-                h.y1 = b.y1.clone();
-            }
-        }
-        // `f` is a cache of the exact bounds; keep it in step so a later reader
-        // cannot pick up a stale float box.
-        h.f = [h.x0.to_f64(), h.x1.to_f64(), h.y0.to_f64(), h.y1.to_f64()];
-        h
-    };
-    if !box_hit(&hull(&ba), &hull(&bb)) {
-        return None;
-    }
+    let (ta, tb) = (kept(&pa, &ka), kept(&pb, &kb));
 
     // CANDIDATE ABSCISSAE. Every corner of the region is a corner of part A's
     // boundary, a corner of part B's, or a crossing of the two — so every
     // region-vertex abscissa is the `x` of a triangle vertex or of a proper
     // crossing between a boundary edge of A and one of B. That is a SUPERSET;
     // `is_breakpoint` cuts it down to the region's own vertices.
-    let mut xs: Vec<Rat> = Vec::new();
-    for t in pa.iter().chain(pb.iter()) {
-        for p in t {
-            xs.push(p.0.clone());
-        }
-    }
-    let ea = boundary_edges(&pa);
-    let eb = boundary_edges(&pb);
-    let ebox: Vec<Box2> = eb
-        .iter()
-        .map(|(a, b)| bbox(&[a.clone(), b.clone()]))
-        .collect();
+    let corners = ta.t.iter().chain(&tb.t).flatten();
+    let mut xs: Vec<Abscissa> = corners.map(|p| Abscissa::of(p[0])).collect();
+    let (ea, eb) = (boundary_edges(&ta.t), boundary_edges(&tb.t));
+    let ebox: Vec<Box2> = eb.iter().map(|e| bbox(e)).collect();
     let grid = Grid::build(&ebox);
-    for (p, q) in &ea {
-        let box_a = bbox(&[p.clone(), q.clone()]);
-        for k in grid.near(box_a.f) {
-            if !box_hit(&box_a, &ebox[k]) {
-                continue;
-            }
-            if let Some(cx) = seg_cross_x(p, q, &eb[k].0, &eb[k].1) {
-                xs.push(cx);
-            }
-        }
+    for e in &ea {
+        let b = bbox(e);
+        let hits = grid.near(b).into_iter().filter(|&k| box_hit(&b, &ebox[k]));
+        xs.extend(hits.filter_map(|k| seg_cross_x(e[0], e[1], eb[k][0], eb[k][1])));
     }
-    xs.sort();
-    xs.dedup();
+    xs.sort_by(Abscissa::cmp);
+    xs.dedup_by(|a, b| a.cmp(b).is_eq());
     if xs.len() < 2 {
         return None;
     }
 
-    let mids: Vec<Rat> = (0..xs.len() - 1).map(|i| xs[i].add(&xs[i + 1]).half()).collect();
-    let secs: Vec<Vec<Span>> = mids
-        .iter()
-        .map(|m| section(&pa, &pb, &fa, &fb, &ba, &bb, m, bracket(m)))
-        .collect();
-    let empty: Vec<Span> = Vec::new();
-    let mut breaks: Vec<Rat> = Vec::new();
+    // One pass from left to right: `xs[0]`, `mids[0]`, `xs[1]`, …
+    let mids: Vec<Abscissa> = xs.windows(2).map(|w| w[0].middle(&w[1])).collect();
+    let mut sweep = Sweep::new(&ta, &tb);
+    let (mut breaks, mut left) = (Vec::new(), Vec::new());
     for (i, x) in xs.iter().enumerate() {
-        let left = if i > 0 { &secs[i - 1] } else { &empty };
-        let right = if i < secs.len() { &secs[i] } else { &empty };
-        let lm = if i > 0 { Some(&mids[i - 1]) } else { None };
-        let rm = if i < mids.len() { Some(&mids[i]) } else { None };
-        let sx = section(&pa, &pb, &fa, &fb, &ba, &bb, x, bracket(x));
-        if is_breakpoint(&sx, left, right, x, lm, rm) {
-            breaks.push(x.clone());
+        let sx = sweep.at(x);
+        let right = mids.get(i).map_or_else(Vec::new, |m| sweep.at(m));
+        if is_breakpoint(&sx, &left, &right, x, i.checked_sub(1).map(|k| &mids[k]), mids.get(i)) {
+            breaks.push(x.exact());
         }
+        left = right;
     }
-    if breaks.len() < 2 {
-        return None;
-    }
+    *read += sweep.read;
 
-    let mut area = Rat::zero();
+    let mut areas: Vec<Rat> = Vec::new();
     let mut probes: Vec<Vec3> = Vec::new();
     let mut width = 0.0f64;
-    for i in 0..breaks.len() - 1 {
-        let x0 = &breaks[i];
-        let x1 = &breaks[i + 1];
-        let xm = x0.add(x1).half();
-        let dx = x1.sub(x0);
-        for (lo, hi) in section(&pa, &pb, &fa, &fb, &ba, &bb, &xm, bracket(&xm)) {
-            if hi <= lo {
+    let mut sweep = Sweep::new(&ta, &tb);
+    for w in breaks.windows(2) {
+        let (mid, dx) = (Abscissa::rat(w[0].add(&w[1]).half()), w[1].sub(&w[0]));
+        for (lo, hi) in sweep.at(&mid) {
+            if hi.cmp(&lo, &mid) != Ordering::Greater {
                 continue;
             }
-            area = area.add(&dx.mul(&hi.sub(&lo)));
-            width = width.max(dx.to_f64().min(hi.sub(&lo).to_f64()));
+            let (lo, hi) = (lo.exact(&mid), hi.exact(&mid));
+            let h = hi.sub(&lo);
+            areas.push(dx.mul(&h));
+            width = width.max(dx.to_f64().min(h.to_f64()));
             if probes.len() < PROBE_CAP {
-                probes.push(unproject(key, frame, &xm, &lo.add(&hi).half()));
+                probes.push(unproject(key, frame, &mid.exact(), &lo.add(&hi).half()));
             }
         }
     }
+    *read += sweep.read;
     let far = tris_a.iter().chain(tris_b).flatten().flatten().fold(0.0f64, |m, x| m.max(x.abs()));
     if width <= far * f64::from(f32::EPSILON) {
         return None;
@@ -1200,7 +1353,7 @@ pub fn coincident_region(
     // The projection drops the dominant axis, so the projected area is the true
     // area scaled by |n̂[axis]| — undo that to name the area in world units.
     let nz = plane_normal(key)[frame.0].abs();
-    Some((probes, area.to_f64() / if nz == 0.0 { 1.0 } else { nz }))
+    Some((probes, sum_to_f64(&areas) / if nz == 0.0 { 1.0 } else { nz }))
 }
 
 #[cfg(test)]
@@ -1351,5 +1504,75 @@ mod tests {
         let (probes, area) = coincident_region(&key, &sq(0., 0., 1., 1.), &b).unwrap();
         assert!((area - 0.4375).abs() < 1e-12);
         assert_eq!(probes.len(), 2);
+    }
+
+    /// Numbers in `0..1`, the same in each run.
+    fn random() -> impl FnMut() -> f64 {
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed >> 11) as f64 / (1u64 << 53) as f64
+        }
+    }
+
+    /// The float answer and the rational answer agree where the float decides, and the
+    /// near ties go to the rational: a point moved off a line by nothing, by one float
+    /// step, by the step of a 2-D boolean (5e-7), and by much more.
+    #[test]
+    fn a_float_decides_only_what_it_can() {
+        let mut rnd = random();
+        for (off, tie) in [(0.0, true), (f64::EPSILON, true), (5e-7, false), (1e-3, false)] {
+            let mut exact = 0;
+            for _ in 0..400 {
+                let mut p = || [rnd() * 2.0 - 1.0, rnd() * 2.0 - 1.0];
+                let (a, b, far) = (p(), p(), p());
+                let t = far[0].abs();
+                let on = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t + off];
+                EXACT.with(|n| n.set(0));
+                assert_eq!(turn(a, b, on), cross3(a, b, on).sign());
+                // the ends of two segments through nearly one point
+                let x = Abscissa::of(on[0]);
+                if a[0] != b[0] {
+                    let (e, f) = (End::cut(a, b, &x), End::corner(on));
+                    assert_eq!(e.cmp(&f, &x), e.exact(&x).cmp(&f.exact(&x)));
+                    assert!(e.exact(&x).sub(&Rat::from_f64(e.y)).to_f64().abs() <= e.err);
+                }
+                exact += EXACT.with(|n| n.get());
+            }
+            assert_eq!(exact > 200, tie, "{exact} exact answers for a step of {off}");
+        }
+    }
+
+    /// The nearest float of a sum, also when the bound cannot decide it: three terms of
+    /// 1/3 are 1, and no number of digits below 1 shows that.
+    #[test]
+    fn a_long_sum_has_its_nearest_float() {
+        let part = |n: i64, d: i64| Rat::raw(Int::from_i64(n), Int::from_i64(d));
+        assert_eq!(sum_to_f64(&[part(1, 3), part(1, 3), part(1, 3)]), 1.0);
+        let terms: Vec<Rat> = (1..80).map(|k| part(k, k * k + 7)).collect();
+        let whole = terms.iter().fold(Rat::zero(), |s, t| s.add(t));
+        assert_eq!(sum_to_f64(&terms), whole.to_f64());
+        assert_eq!(sum_to_f64(&[]), 0.0);
+    }
+
+    /// A section reads the triangles that reach it. It once read each triangle at each
+    /// vertex of both parts, so a table top with an inlaid border had no end. The test
+    /// counts triangles, because a time is not stable on a slow runner.
+    #[test]
+    fn twice_the_row_is_about_twice_the_work() {
+        let key = face_plane(&[[0., 0., 0.], [1., 0., 0.], [1., 1., 0.]]).unwrap();
+        let work = |n: usize| {
+            let row = |d: f64| -> Vec<[Vec3; 3]> {
+                (0..n).flat_map(|i| sq(i as f64 + d, d, i as f64 + d + 0.7, d + 0.7)).collect()
+            };
+            let mut read = 0;
+            let (probes, _) = region(&key, &row(0.0), &row(0.1), &mut read).unwrap();
+            assert_eq!(probes.len(), n);
+            read
+        };
+        let (one, two) = (work(40), work(80));
+        assert!(one > 0 && two as f64 <= 2.4 * one as f64, "{one} for 40, {two} for 80");
     }
 }

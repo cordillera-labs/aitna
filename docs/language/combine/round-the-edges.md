@@ -41,7 +41,7 @@ four_blocks = shape {
   [Name a face or an edge](../place/faces-and-edges.md).
 - Bevel each piece before you join it, or the whole after it. The second also cuts the edges of the joint.
 - **Bevel before you drill.** A small edge near the cut makes the whole bevel smaller.
-- If the cut is too large for the part, the build makes it smaller.
+- If the cut is too large for the part, the build makes it smaller, and the review says so: [A cut that does not fit](../errors/a-cut-that-does-not-fit.md).
 - For a flat shape, `round` works on its corners: see [Flat shapes](../shapes/flat-shapes.md).
 - To fill an inner corner, use [a fillet](weld-with-a-fillet.md).
 

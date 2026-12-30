@@ -531,6 +531,68 @@ def _is_breakpoint(sx, left, right, x, lm, rm):
 
 # ---------------------------------------------------------------- the region --
 
+def _side(a, b, c):
+    """The side of the line `ab` that `c` is on: 1, -1, or 0 on the line. Exact: the
+    float answer counts only where it clears its own rounding bound."""
+    l, r = (b[0] - a[0]) * (c[1] - a[1]), (b[1] - a[1]) * (c[0] - a[0])
+    d = l - r
+    if abs(d) <= 4e-16 * (abs(l) + abs(r)):
+        d = _cross(*[tuple(map(Fraction, p)) for p in (a, b, c)])
+    return (d > 0) - (d < 0)
+
+
+def _meeting(s, t):
+    """How two triangles meet, by their edge lines: 0 apart, 1 they touch but share no
+    area, 2 they share area. A zero-area triangle is apart from all."""
+    out = 2
+    for p, q in ((s, t), (t, s)):
+        turn = _side(*p)
+        if turn == 0:
+            return 0
+        for i in range(3):
+            # the vertex of `q` that is farthest to the inside of this edge
+            out = min(out, 1 + max(turn * _side(p[i], p[(i + 1) % 3], v) for v in q))
+            if out == 0:
+                return 0
+    return out
+
+
+def _touching(frame, tris_a, tris_b):
+    """The triangles of each part that touch the other part, or `None` when no two
+    triangles share area, so there is no region.
+
+    THIS CHANGES NO RESULT. A triangle that touches nothing of the other part adds
+    nothing to the closed meet, and the probes and the area are functions of that meet
+    alone. It is a matter of time: two veneers that only meet along an edge are the
+    usual case, and the exact sections read each whole face at each vertex of both.
+    """
+    _axis, i, j, _swap = frame
+    def flat(tris):
+        return [[(float(v[i]), float(v[j])) for v in t] for t in tris]
+    def span(t):
+        xs, ys = [p[0] for p in t], [p[1] for p in t]
+        return min(xs), max(xs), min(ys), max(ys)
+    fa, fb = flat(tris_a), flat(tris_b)
+    boxes = [span(t) for t in fb]
+    grid = _Grid(boxes)
+    ka, kb, area = set(), set(), False
+    for n, t in enumerate(fa):
+        f = span(t)
+        for k in grid.near(f):
+            g = boxes[k]
+            if f[0] > g[1] or g[0] > f[1] or f[2] > g[3] or g[2] > f[3]:
+                continue
+            m = _meeting(t, fb[k])
+            if m:
+                ka.add(n)
+                kb.add(k)
+                area = area or m == 2
+    if not area:
+        return None
+    return ([t for n, t in enumerate(tris_a) if n in ka],
+            [t for n, t in enumerate(tris_b) if n in kb])
+
+
 def coincident_region(key, tris_a, tris_b):
     """The exact coincident region of two parts in one plane.
 
@@ -546,9 +608,12 @@ def coincident_region(key, tris_a, tris_b):
       area   — the region's area in world units.
     """
     frame = plane_frame(key)
-    pa = [t for t in ([project(frame, v) for v in tri] for tri in tris_a)
+    kept = _touching(frame, tris_a, tris_b)
+    if kept is None:
+        return None
+    pa = [t for t in ([project(frame, v) for v in tri] for tri in kept[0])
           if _cross(t[0], t[1], t[2]) != 0]
-    pb = [t for t in ([project(frame, v) for v in tri] for tri in tris_b)
+    pb = [t for t in ([project(frame, v) for v in tri] for tri in kept[1])
           if _cross(t[0], t[1], t[2]) != 0]
     if not pa or not pb:
         return None

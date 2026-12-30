@@ -147,8 +147,8 @@ jobs:
     timeout-minutes: 90
     env:
       # Packaging runs on a release push, a manual run, and a promotion PR
-      # into releases/latest. An ordinary PR into main runs the tests and the
-      # parity gates only: nothing consumes its package.
+      # into releases/latest. An ordinary PR into main builds and inspects its
+      # package, but it does not install or upload it: nothing consumes it.
       PACKAGE: ${{ github.event_name != 'pull_request' || github.base_ref == 'releases/latest' }}
       # Do not let either host's AVX support leak into release binaries.
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: '-C target-cpu=x86-64'
@@ -185,11 +185,15 @@ jobs:
       - name: Build optimized installable binary
         working-directory: rust
         run: cargo build --release --locked -p aitna-cli
+      # Every pull request builds the package, in a few seconds: a fault in this step must not
+      # wait for the release to show.
       - name: Package Debian artifact
-        if: ${{ env.PACKAGE == 'true' }}
-        run: bash packaging/debian/build-deb.sh
+        run: |
+          # The checkout can have a different host UID than this container, and the script
+          # reads the commit with git. Trust this one repository.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          bash packaging/debian/build-deb.sh
       - name: Inspect package
-        if: ${{ env.PACKAGE == 'true' }}
         run: |
           dpkg-deb --info dist/*.deb
           dpkg-deb --contents dist/*.deb

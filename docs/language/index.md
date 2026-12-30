@@ -183,7 +183,7 @@ is normative.
 - [Sizes that follow each other](controls/derived-sizes.md): A `let` gives a name to a value, so that one knob moves all that depends on it.
   *Also: formula, expression, dependent dimension, relation, constant, variable, proportion, parametric design.*
 - [A function](controls/functions.md): A `fn` makes a shape, a number or a material from its arguments, so that you write a form once.
-  *Also: module, macro, reuse, template, procedure, helper, custom node, node group, subroutine.*
+  *Also: module, macro, reuse, template, procedure, helper, custom node, node group, subroutine, default argument, optional argument, keyword argument.*
 - [Limits between two knobs](controls/limits-between-knobs.md): `where` states what must stay true, and a set of values that breaks it does not build.
   *Also: constraint, validation, assert, rule, relation, inequality, valid range, guard.*
 - [Numbers and angles](controls/maths.md): The arithmetic, the functions of a number, and angles in degrees or radians.
@@ -225,6 +225,8 @@ is normative.
 
 ### errors/
 
+- [A cut that does not fit](errors/a-cut-that-does-not-fit.md): What to do when the review says that a `bevel` or a `round` is too wide for its face, folds it, or misses an edge.
+  *Also: chamfer too large, fillet fails, clamp overlap, bevel limit, radius too big, black triangle, dent, W-CUT-NARROW, W-CUT-WIDE, W-CUT-MISS.*
 - [Advice: shorter and clearer programs](errors/advice.md): The messages that are no errors. They show a shorter way, or a style.
   *Also: lint, warning, suggestion, style, refactor, duplicate code, ignore, suppress, silence, noqa, disable rule.*
 - [Errors: materials and pictures](errors/materials.md): A finish that paints nothing, a pattern that does not fit, and a picture file that does not load.

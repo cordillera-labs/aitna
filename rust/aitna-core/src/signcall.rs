@@ -217,8 +217,11 @@ fn domain_exprs(d: &mut Domain) -> &mut [Expr] {
 fn lower_stmt(s: &mut Stmt, bad: &mut Vec<Refusal>) {
     let mut each = |e: &mut Expr| lower_expr(e, bad);
     match &mut s.kind {
+        StmtKind::Fn { body, defaults, .. } => {
+            defaults.iter_mut().for_each(|(_, e)| each(e));
+            each(body);
+        }
         StmtKind::Let { value: e, .. }
-        | StmtKind::Fn { body: e, .. }
         | StmtKind::Named { value: e, .. }
         | StmtKind::Def { value: e, .. }
         | StmtKind::Where(e)

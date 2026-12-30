@@ -3912,6 +3912,7 @@ fn is_costly(g: &Geo) -> bool {
 /// and `Debug` writes the shortest decimal that reads back as the same `f64`, so two keys are
 /// equal only for equal inputs. `Value` has an `Eq` of its own, which calls 0.0 and -0.0
 /// equal and so cannot serve.
+#[inline(never)]
 pub fn shape_key(scale: f64, wire: &Value, curves: &[Curve]) -> Vec<u8> {
     let mut key = Vec::new();
     value_key(wire, &mut key);

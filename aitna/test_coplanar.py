@@ -31,12 +31,18 @@ The fixture covers what the two rulings changed:
     must make that edge's abscissa a breakpoint, or it reads the edge as a
     trapezoid (the `tower_crane` defect, RESEARCH).
 
-Run:  python3 -m aitna.test_coplanar
+  * `near_*` — random pairs of parts that share corners, edges and abscissae, or miss
+    them by one float step or by 5e-7, the step of a 2-D boolean. The Rust kernel
+    decides with floats where a proven bound allows it, and these are the pairs at the
+    bound. `--update` makes them again from this kernel, which is exact throughout.
+
+Run:  python3 -m aitna.test_coplanar [--update]
 """
 from __future__ import annotations
 
 import json
 import os
+import random
 import sys
 
 from . import coplanar as C
@@ -87,7 +93,60 @@ def _rounding_fails():
     return fails
 
 
+def near_pair(seed):
+    """Two parts on one plane, each of some triangles, that nearly fit together: `b` takes
+    corners of `a`, points on its edges and its abscissae, each moved by a very small step."""
+    r = random.Random(seed)
+    step = (0.0, 2.0 ** -52, 5e-7, 1e-3)[seed % 4]
+
+    def point():
+        return (round(r.uniform(-1, 1), 2), round(r.uniform(-1, 1), 2))
+    a = [[point() for _ in range(3)] for _ in range(r.randint(1, 4))]
+
+    def close():
+        p, q = r.sample(r.choice(a), 2)
+        t = r.choice((0.0, 0.5, r.random()))
+        x, y = p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t
+        if r.random() < 0.2:
+            y = r.uniform(-1, 1)            # an equal abscissa alone
+        return (x + r.choice((-step, 0.0, step)), y + r.choice((-step, 0.0, step)))
+    b = [[close() if r.random() < 0.8 else point() for _ in range(3)] for _ in range(r.randint(1, 4))]
+    lift = r.choice((lambda p: (p[0], p[1], 0.25), lambda p: (0.25, p[0], p[1])))
+
+    def part(tris):
+        out = []
+        for t in tris:
+            turn = (t[1][0] - t[0][0]) * (t[2][1] - t[0][1]) - (t[1][1] - t[0][1]) * (t[2][0] - t[0][0])
+            if abs(turn) > 1e-9:            # a triangle with a plane, and one winding
+                out.append([lift(p) for p in (t if turn > 0 else t[::-1])])
+        return out
+    return part(a), part(b)
+
+
+def near_case(seed):
+    """A `near_*` row of the fixture, or `None` when a part has no triangle."""
+    a, b = near_pair(seed)
+    if not a or not b:
+        return None
+    ka, kb = C.face_plane(a[0]), C.face_plane(b[0])
+    got = C.coincident_region(ka[0], a, b)
+    return {"name": f"near_{seed}", "a": a, "b": b, "key_a": list(ka[0]), "key_b": list(kb[0]),
+            "region": None if got is None else {"probes": got[0], "area": got[1]}}
+
+
+def update(seeds):
+    with open(CASES) as fh:
+        doc = json.load(fh)
+    old = [c for c in doc["cases"] if not c["name"].startswith("near_")]
+    doc["cases"] = old + [c for c in map(near_case, seeds) if c]
+    with open(CASES, "w") as fh:            # one case on each line
+        rows = ",\n".join("  " + json.dumps(c) for c in doc["cases"])
+        fh.write(f'{{\n "note": {json.dumps(doc["note"])},\n "cases": [\n{rows}\n ]\n}}\n')
+
+
 def main(argv=None):
+    if "--update" in (sys.argv[1:] if argv is None else argv):
+        update((*range(60), 129, 605))      # the last two need the exact middle of a strip
     fails = _reflex_face_fails() + _rounding_fails()
     with open(CASES) as fh:
         doc = json.load(fh)

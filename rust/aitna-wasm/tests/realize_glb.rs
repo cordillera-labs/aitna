@@ -1976,6 +1976,26 @@ fn a_finish_list_paints_each_entry() {
     assert_eq!(row(&["keys__0__cap", "keys__1__cap", "keys__2__cap", "keys__2__body"]), "a a a c");
 }
 
+/// AF-362: an option that is off costs no texture, and the colour and the roughness are factors.
+#[test]
+fn a_pattern_times_zero_costs_no_texture() {
+    let src = |aged: f64| {
+        format!(
+            "probe = shape {{\n  let chips: Texture = {aged} * smoothstep(pattern(noise, pitch: 0.11), 0.56, 0.58)\n  \
+             part a = cube((2, 6, 1.5))\n  finish a with: material(base_colour: mix((0.7, 0.66, 0.56), \
+             (0.2, 0.2, 0.2), mask: chips), roughness: 0.5 + 0.2 * chips)\n}}\n"
+        )
+    };
+    let (glb, review) = realize_src(&src(0.0), "probe", None);
+    assert!(glb.doc.get("images").is_none(), "{:?}", glb.doc["images"]);
+    assert!(!review.to_string().contains("W-TEX"), "{review}");
+    let pbr = &the_material(&glb)["pbrMetallicRoughness"];
+    assert_eq!(pbr["baseColorFactor"], serde_json::json!([0.7, 0.66, 0.56, 1.0]));
+    assert_eq!(pbr["roughnessFactor"], 0.5);
+    let (glb, _) = realize_src(&src(1.0), "probe", None);
+    assert!(!glb.doc["images"].as_array().unwrap().is_empty(), "the option is on");
+}
+
 /// `uv:chart` on a part with no chart of its own repeats a `pitch:` pattern in metres:
 /// a tile and a metric UV set, and no atlas. The default stays the solid reading.
 #[test]
