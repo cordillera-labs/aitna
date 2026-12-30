@@ -1,0 +1,24 @@
+# Equipment plate: 20 cm wide (X), 12 cm high (Z), 6 mm thick (Y). The front looks along +Y.
+let brush: Frame = frame(normal: (1, 0, 0))
+let marks: Texture = pattern(noise, pitch: 0.0009, stretch: 60, frame: brush)
+
+let brushed_steel: Material = material(base_colour: (0.56, 0.57, 0.58), metallic: 1,
+  roughness: 0.22 + 0.2 * marks, normal: 0.05 * marks)
+let dark_coating: Material = material(base_colour: (0.022, 0.025, 0.03), metallic: 0, roughness: 0.45)
+let bright_metal: Material = material(base_colour: (0.66, 0.67, 0.68), metallic: 1, roughness: 0.22)
+
+worn_brushed_plate = shape {
+  # The bevel comes before the holes, so only the outer edges get bevel faces.
+  let blank: Solid = cube((0.2, 0.006, 0.12)) |> bevel(0.0012)
+  let drill: Solid = cyl(0.0045, 0.03) |> rotx(0.25◌)
+  let hole_a: Solid = drill |> move((-0.086, 0, -0.046))
+  let hole_b: Solid = drill |> move((0.086, 0, -0.046))
+  let hole_c: Solid = drill |> move((-0.086, 0, 0.046))
+  let hole_d: Solid = drill |> move((0.086, 0, 0.046))
+
+  part plate = difference(blank, hole_a, hole_b, hole_c, hole_d)
+
+  finish plate with: dark_coating
+  finish (planar(normal: (0, 1, 0)) on plate) with: brushed_steel
+  finish (faces(plate, made: bevel)) with: bright_metal
+}

@@ -21,13 +21,19 @@ async function waitForServer(timeoutMs = 20_000) {
   throw new Error(`browser regression server did not start on ${HOST}`);
 }
 
-export async function startBrowserHarness() {
+// `preview: true` serves the bundle with `vite preview`, which sends the headers of
+// `ide/public/_headers` (the page policy). The default server sends none.
+export async function startBrowserHarness({ preview = false } = {}) {
   // Deliberately serve only the production bundle. A regression that starts
   // depending on the Python API must fail here rather than passing locally by
   // accident.
-  const server = spawn("python3", [
-    "-m", "http.server", String(PORT), "--directory", "ide/dist", "--bind", "127.0.0.1",
-  ], { cwd: ROOT, stdio: ["ignore", "ignore", "pipe"] });
+  const server = preview
+    ? spawn(process.execPath, ["node_modules/vite/bin/vite.js", "preview",
+      "--port", String(PORT), "--strictPort", "--host", "127.0.0.1"],
+    { cwd: `${ROOT}ide`, stdio: ["ignore", "ignore", "pipe"] })
+    : spawn("python3", [
+      "-m", "http.server", String(PORT), "--directory", "ide/dist", "--bind", "127.0.0.1",
+    ], { cwd: ROOT, stdio: ["ignore", "ignore", "pipe"] });
 
   let browser;
   try {

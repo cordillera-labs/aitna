@@ -1,0 +1,10 @@
+let amber_glass: Material = material(base_colour: (0.7, 0.35, 0.05), roughness: 0.02, transmission: 1, ior: 1.5)
+let cork: Material = material(roughness: 0.9, base_colour: (0.45, 0.25, 0.11))
+
+apothecary_bottle = shape {
+  part bottle = polyline([(0, 0, 0), (0.04, 0, 0), (0.04, 0, 0.08), (0.03, 0, 0.12), (0.012, 0, 0.14), (0.012, 0, 0.16)])
+    |> revolve(tau) |> thicken(-0.003)
+  part stopper = cone(0.0105, 0.0095, 0.02) |> move((0, 0, 0.14))
+  finish bottle with: amber_glass
+  finish stopper with: cork
+}
