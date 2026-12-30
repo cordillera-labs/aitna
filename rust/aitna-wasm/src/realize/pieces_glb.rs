@@ -24,15 +24,33 @@ pub fn pieces_glb_native(
 ) -> Result<Option<Vec<u8>>, String> {
     let said = |e: RealizeOut| {
         let review: Value = serde_json::from_str(&e.review).unwrap_or_default();
-        review["error"].as_str().unwrap_or("the build failed").to_string()
+        review["error"]
+            .as_str()
+            .unwrap_or("the build failed")
+            .to_string()
     };
     let params = parse_params(params_json).map_err(said)?;
     let prof = parse_profile(profile).map_err(said)?;
     let prog = aitna_core::parse(src).map_err(|e| e.message())?;
     let (name, body) = shape_at(&prog, entry_index(&prog, path).ok_or(NO_ENTRY)?);
     let base = Path::new(path).parent();
-    let base = base.map(|p| if p.as_os_str().is_empty() { Path::new(".") } else { p });
-    let ir = compile_entry(name, body, src, path, &params, &prog, base, &Default::default())?;
+    let base = base.map(|p| {
+        if p.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            p
+        }
+    });
+    let ir = compile_entry(
+        name,
+        body,
+        src,
+        path,
+        &params,
+        &prog,
+        base,
+        &Default::default(),
+    )?;
     pieces_glb(&ir, base, prof, texture_size.into())
 }
 
@@ -45,7 +63,11 @@ fn pieces_glb(
     let mut parts = Vec::new();
     let mut nodes = Vec::new();
     for b in broken(ir, base_dir) {
-        let of = b.parts.first().map(|p| p.replace("::", "__")).unwrap_or_default();
+        let of = b
+            .parts
+            .first()
+            .map(|p| p.replace("::", "__"))
+            .unwrap_or_default();
         for (i, piece) in b.pieces?.into_iter().enumerate() {
             let name = format!("{of}_piece_{i}");
             let mut kids = Vec::new();
@@ -98,7 +120,10 @@ fn pieces_glb(
     }
     doc["scenes"] = json!([{ "nodes": roots }]);
     doc["extensions"]["OMI_physics_shape"] = json!({ "shapes": shapes });
-    let mut used: Vec<Value> = doc["extensionsUsed"].as_array().cloned().unwrap_or_default();
+    let mut used: Vec<Value> = doc["extensionsUsed"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
     used.extend([json!("OMI_physics_body"), json!("OMI_physics_shape")]);
     doc["extensionsUsed"] = json!(used);
     doc["buffers"][0]["byteLength"] = bin.len().into();
@@ -130,9 +155,17 @@ fn piece_node(name: &str, piece: &Piece, origin: [f64; 3], kids: &[usize], shape
 
 /// The mesh of the convex hull of a piece, about `origin`: its index in the document.
 fn hull(doc: &mut Value, bin: &mut Vec<u8>, name: &str, piece: &Piece, origin: [f64; 3]) -> usize {
-    let points: Vec<[f64; 3]> = piece.fragments.iter().flat_map(|f| f.mesh.pos.iter().copied()).collect();
+    let points: Vec<[f64; 3]> = piece
+        .fragments
+        .iter()
+        .flat_map(|f| f.mesh.pos.iter().copied())
+        .collect();
     let h = aitna_core::hull::convex_hull(&points);
-    let pos: Vec<[f32; 3]> = h.verts.iter().map(|p| yup(std::array::from_fn(|k| p[k] - origin[k])).map(|x| x as f32)).collect();
+    let pos: Vec<[f32; 3]> = h
+        .verts
+        .iter()
+        .map(|p| yup(std::array::from_fn(|k| p[k] - origin[k])).map(|x| x as f32))
+        .collect();
     let list = |doc: &Value, key: &str| doc[key].as_array().map_or(0, Vec::len);
     let mut add = |bytes: &[u8], target: u32, mut accessor: Value| {
         while !bin.len().is_multiple_of(4) {
@@ -152,9 +185,22 @@ fn hull(doc: &mut Value, bin: &mut Vec<u8>, name: &str, piece: &Piece, origin: [
         std::array::from_fn(|k| pos.iter().map(|p| p[k]).reduce(pick).unwrap_or(0.0))
     };
     let bytes: Vec<u8> = pos.iter().flatten().flat_map(|x| x.to_le_bytes()).collect();
-    let p = add(&bytes, 34962, json!({ "componentType": 5126, "type": "VEC3", "count": pos.len(), "min": bound(f32::min), "max": bound(f32::max) }));
-    let bytes: Vec<u8> = h.faces.iter().flatten().flat_map(|i| (*i as u32).to_le_bytes()).collect();
-    let i = add(&bytes, 34963, json!({ "componentType": 5125, "type": "SCALAR", "count": h.faces.len() * 3 }));
+    let p = add(
+        &bytes,
+        34962,
+        json!({ "componentType": 5126, "type": "VEC3", "count": pos.len(), "min": bound(f32::min), "max": bound(f32::max) }),
+    );
+    let bytes: Vec<u8> = h
+        .faces
+        .iter()
+        .flatten()
+        .flat_map(|i| (*i as u32).to_le_bytes())
+        .collect();
+    let i = add(
+        &bytes,
+        34963,
+        json!({ "componentType": 5125, "type": "SCALAR", "count": h.faces.len() * 3 }),
+    );
     if let Some(m) = doc["meshes"].as_array_mut() {
         m.push(json!({ "name": format!("{name}_hull"), "primitives": [{ "attributes": { "POSITION": p }, "indices": i }] }));
     }
@@ -169,7 +215,9 @@ fn principal(i: [f64; 6]) -> ([f64; 3], [f64; 4]) {
     let mul = |x: [[f64; 3]; 3], y: [[f64; 3]; 3]| -> [[f64; 3]; 3] {
         std::array::from_fn(|r| std::array::from_fn(|c| (0..3).map(|k| x[r][k] * y[k][c]).sum()))
     };
-    let flip = |x: [[f64; 3]; 3]| -> [[f64; 3]; 3] { std::array::from_fn(|r| std::array::from_fn(|c| x[c][r])) };
+    let flip = |x: [[f64; 3]; 3]| -> [[f64; 3]; 3] {
+        std::array::from_fn(|r| std::array::from_fn(|c| x[c][r]))
+    };
     for step in 0..30 {
         let (p, q) = [(0, 1), (1, 2), (0, 2)][step % 3];
         if a[p][q] == 0.0 {
@@ -183,20 +231,28 @@ fn principal(i: [f64; 6]) -> ([f64; 3], [f64; 4]) {
         v = mul(v, r);
     }
     let mut m = aitna_core::mat4::Mat4::IDENT;
-    for r in 0..3 {
-        for c in 0..3 {
-            m.m[4 * r + c] = v[r][c];
+    for (r, row) in v.iter().enumerate() {
+        for (c, x) in row.iter().enumerate() {
+            m.m[4 * r + c] = *x;
         }
     }
     // glTF has z up as y: the moments about x, z and y
-    ([a[0][0], a[2][2], a[1][1]], aitna_core::rigmath::mat4_to_quat(&m))
+    (
+        [a[0][0], a[2][2], a[1][1]],
+        aitna_core::rigmath::mat4_to_quat(&m),
+    )
 }
 
 /// The JSON and the binary chunk of a GLB that [`build_glb`] wrote.
 fn open(glb: &[u8]) -> Result<(Value, Vec<u8>), String> {
     let bad = || "the writer gave a malformed GLB".to_string();
-    let len = glb.get(12..16).and_then(|b| b.try_into().ok()).map(u32::from_le_bytes).ok_or_else(bad)? as usize;
-    let doc = serde_json::from_slice(glb.get(20..20 + len).ok_or_else(bad)?).map_err(|e| e.to_string())?;
+    let len = glb
+        .get(12..16)
+        .and_then(|b| b.try_into().ok())
+        .map(u32::from_le_bytes)
+        .ok_or_else(bad)? as usize;
+    let doc = serde_json::from_slice(glb.get(20..20 + len).ok_or_else(bad)?)
+        .map_err(|e| e.to_string())?;
     Ok((doc, glb.get(28 + len..).ok_or_else(bad)?.to_vec()))
 }
 
@@ -211,11 +267,17 @@ mod tests {
         let (d, q) = principal(i);
         let turn = aitna_core::rigmath::quat_to_mat4(yup_quat(q));
         // the tensor in the axes (x, z, -y)
-        let want = [[i[0], i[5], -i[3]], [i[5], i[2], -i[4]], [-i[3], -i[4], i[1]]];
-        for r in 0..3 {
-            for c in 0..3 {
-                let got: f64 = (0..3).map(|k| turn.m[4 * r + k] * d[k] * turn.m[4 * c + k]).sum();
-                assert!((got - want[r][c]).abs() < 1e-12, "{r},{c}: {got} is not {}", want[r][c]);
+        let want = [
+            [i[0], i[5], -i[3]],
+            [i[5], i[2], -i[4]],
+            [-i[3], -i[4], i[1]],
+        ];
+        for (r, row) in want.iter().enumerate() {
+            for (c, want) in row.iter().enumerate() {
+                let got: f64 = (0..3)
+                    .map(|k| turn.m[4 * r + k] * d[k] * turn.m[4 * c + k])
+                    .sum();
+                assert!((got - want).abs() < 1e-12, "{r},{c}: {got} is not {}", want);
             }
         }
     }
