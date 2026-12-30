@@ -1,0 +1,22 @@
+import std "materials" as mat
+
+tablet_stand = shape {
+  # Body: a 22 x 14 x 7 cm block with eased edges and a 2.5 cm deep tablet slot on top.
+  let stand_block: Solid = cube((0.22, 0.14, 0.07)) |> bevel(0.004)
+  let slot_cut: Solid = cube((0.2, 0.012, 0.05)) |> move((0, 0.02, 0.035))
+
+  # The body rests on top of the feet: its underside sits at z = 0.04.
+  part body = (stand_block ∖ slot_cut) |> move((0, 0, 0.075))
+
+  # Brass knob on the +X (right) side wall, its axis along the wall normal.
+  part knob = disc(0.016) |> extrude(0.018) |> bevel(0.003)
+  attach knob to:(planar(normal:(1, 0, 0)) on body) at:(0.5, 0.5)
+
+  # Four square oak feet, 4 cm tall, base at z = 0. Two columns of two, centred under the body.
+  let foot_block: Solid = cube((0.03, 0.03, 0.04)) |> move((0, 0, 0.02))
+  part feet = grid(rows:2, cols:2, gap:(0.18, 0.10)) of { foot_block }
+
+  finish body with: mat.anodized_blue inside: mat.aluminium
+  finish knob with: mat.brushed_brass
+  finish feet with: mat.oak(trunk: mat.along_z)
+}

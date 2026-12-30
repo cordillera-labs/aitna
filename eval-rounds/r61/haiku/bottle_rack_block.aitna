@@ -1,0 +1,38 @@
+# Solid wood block that holds wine bottles on their sides.
+# Front is on the +Y side. Holes run along Y from the front face.
+
+let along_x: Frame = frame(origin: (0, 0.02, -0.03), normal: (1, 0.04, 0.02))
+
+fn wood(trunk: Frame, early: Vec3, late: Vec3): Material = {
+  let wander: Texture = 1.6 * remap(pattern(noise, pitch: 0.09, stretch: 5, frame: trunk), -1, 1)
+  let year: Texture = smoothstep(pattern(rings, pitch: 0.008, frame: trunk, phase: wander), 0.3, 0.95)
+  let fibre: Texture = smoothstep(pattern(noise, pitch: 0.0014, stretch: 30, frame: trunk), 0.42, 0.66)
+  result material(roughness: 0.4 + 0.2 * fibre,
+    base_colour: mix(early, late, mask: 0.8 * year) * (1 - 0.4 * fibre))
+}
+
+let walnut: Material = wood(along_x, (0.17, 0.075, 0.033), (0.05, 0.02, 0.01))
+
+bottle_rack_block = shape {
+  param cols: count in 1..8 = 4
+  param rows: count in 1..6 = 3
+
+  let pitch: distance = 0.1
+  let margin: distance = 0.05
+  let depth: distance = 0.3
+  let hole_depth: distance = 0.25
+  let hole_r: distance = 0.041
+  let width: distance = cols * pitch + 2 * margin
+  let height: distance = rows * pitch + 2 * margin
+
+  # The block, with its edges rounded before the holes are cut.
+  let raw: Solid = cube((width, depth, height)) |> round(0.012)
+
+  # One hole: it starts 1 cm outside the front face and ends 5 cm short of the back.
+  let hole_y: distance = depth / 2 - hole_depth / 2 + 0.005
+  let hole: Solid = cyl(hole_r, hole_depth + 0.01) |> rotx(90°)
+
+  part block = raw ∖ weld(map(count: rows * cols) of { i: index -> hole |> move((-width / 2 + margin + pitch / 2 + mod(i, cols) * pitch, hole_y, -height / 2 + margin + pitch / 2 + floor(i / cols) * pitch)) })
+
+  finish block with: walnut
+}

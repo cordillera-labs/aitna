@@ -32,6 +32,7 @@ a build-time param binding and captures the **fully resolved** asset:
 | `instances`    | `InstanceNode`: instance boundaries (stamps of rigged sub-shapes), source_ref |
 | `edges`        | `EdgeRec`: every typed relationship (see below)                     |
 | `finishes`     | `G.Finish` material targets — EVERY finish painting the assembly: the shape's OWN direct/composition-site finishes AND propagated instanced ones, in override order (instanced/base-priority first, composition-site last). A backend renders appearance from THIS array (sort by specificity `all < part < subpart < side < region`, apply in order) and does NOT re-scan source. Direct-provenance (`faces from`) targets currently carry a provenance stub; embedding evaluated selector geo is deferred to the charting layer. Each entry's `MaterialDef` carries `mid`, the material identity token — see "Material identity" below. |
+| `breaks`       | One entry for each `break`: `{"parts": [part id], "with": Fracture}`, the `Fracture` with `child: null`. The parts are whole in `parts`. A producer writes the key only when the list is not empty, and a reader may ignore it. (IR 8.1.) |
 | `skips`        | diagnostics: parts skipped during a non-strict compile              |
 
 Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
@@ -153,7 +154,10 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   pattern leaf can hold `frame` and `stretch`, `pattern` has the word `rings`, and `TexOp`
   has the operation `phase` ("Texture and material values" below). MAJOR because a 7.x
   reader draws them wrong and reports nothing. A 7.0 wire is an 8.0 wire under a new header.
-  The major closed with the CLI release 0.3.0. **9.0** has these changes, each MAJOR because an
+  The major closed with the CLI release 0.3.0. **8.1** three
+  optional keys: `density` of a `MaterialDef`, a weight, `covers` of a finish ("Texture and material
+  values" below), and the list `breaks`. An 8.0 reader ignores them and draws the same picture.
+  **9.0** has these changes, each MAJOR because an
   8.x reader draws the file wrong and reports nothing. No release holds 9.0 yet, so a later
   incompatible change joins this list; the next CLI release closes it:
   - **The travel rail of a copy** (AF-39). The geometry of a part on the carriage of a posed
@@ -421,6 +425,15 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
      `geo::MATERIAL_DEFAULTS`). `emission`, `normal` and `flow` have no
      default and stay `null`. A completed material is also a valid 4.0
      material.
+     `density` is no channel. A `MaterialDef` has the key only where the author
+     wrote it: a number in kg/m³, more than 0. It has no default, and
+     `complete` does not add it, because a reader must not guess a weight. A
+     reader that does not know the key draws the same picture. (IR 8.1.)
+     `inside:` is not on the wire. The producer lowers it to two entries of
+     `finishes` with one target and one specificity: the material that fills the
+     part, then the look with `"covers": true`. The key is there only where it is
+     true. A reader paints the two in order, and reads the weight from the first.
+     (IR 8.1.)
   5. **The placement mark `Xf.place`.** An `Xf` that PLACES its child (an
      instance pose, an `attach` seat, a stamper copy) carries `"place": true`.
      A modelling transform (a `|> move` pipe inside a part's definition)
