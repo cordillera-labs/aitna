@@ -625,7 +625,7 @@ pub(crate) fn arg_sort_error(
         "scalar" | "angle" | "distance" | "length" | "count" | "index" | "scale" | "ratio"
         | "float" | "int" | "choice" => ("a number", number),
         "bool" => ("`true` or `false`", number || sort == "Bool"),
-        "vec" | "vec2" | "vec3" => ("a vector", number || place),
+        "vec" | "vec2" | "vec3" => ("a vector", place),
         "point" | "frame" | "frameset" | "anchor" => ("a place", place),
         "solid" | "surface" | "path" | "group" | "shape" => ("a shape", shape),
         "material" => ("a material", sort == "Material"),
@@ -636,6 +636,13 @@ pub(crate) fn arg_sort_error(
     };
     if legal || matches!(sort, "Any" | "Empty") {
         return None;
+    }
+    if number && said == "a vector" {
+        let ones = if ann_key == "vec2" { "(1, 1)" } else { "(1, 1, 1)" };
+        return Some(format!(
+            "{kind} `{name}` needs a vector for `{param}: {ann}`, and this argument is one number: \
+             write `{ones}` (§16.1)"
+        ));
     }
     Some(format!(
         "{kind} `{name}` needs {said} for `{param}: {ann}`, and this argument is a {sort} (§16.1)"

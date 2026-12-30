@@ -146,6 +146,9 @@ CASES = {
     "an argument of an imported shape": (
         "part a = radar.drawer(width: sphere(1))",
         [("E-SORT", "shape `radar.drawer` needs a number for `width: distance`, and this argument is a Solid")]),
+    "one number for a vector": (
+        "part a = spin(1)\nfn spin(v: Vec): Solid = cube(1) |> move(v)",
+        [("E-SORT", "fn `spin` needs a vector for `v: Vec`, and this argument is one number: write `(1, 1, 1)`")]),
     "a count for a distance": (
         "param n: count in 1..4 = 2\npart a = radar.drawer(width: n + 1)",
         [("E-SORT", "shape `radar.drawer` needs a distance for `width: distance`, and this argument is a count")]),

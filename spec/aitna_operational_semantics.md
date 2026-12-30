@@ -477,8 +477,10 @@ a radius, a height, a width, a thickness or an angle that is no number ⇒ E-SOR
 an argument of a user fn or shape that has no meaning for its param ⇒ E-SORT, in the checker.
                       The rule compares families: a number, a vector, a place, a shape, a material, a
                       texture, an easing curve, a text. So a `Group` for `s: Solid` is legal, and so is
-                      a number for a `Texture` (a constant). A `Solid` for `n: Scalar` is not. An
-                      argument of the sort `Any` is not checked.
+                      a number for a `Texture` (a constant). A `Solid` for `n: Scalar` is not, and
+                      one number for a `Vec`, `Vec2` or `Vec3` is not: write `(1, 1, 1)`. An argument of
+                      the sort `Any` is not checked. A built-in slot that takes one number or a vector
+                      (`scale`, `cube`, the `gap:` of `grid`) says so in its own rule.
                       One pair of numbers is refused, a `Count` for a distance: next rule
 a `Count` for a distance ⇒ E-SORT, in the checker. A distance is a param of the sort `distance` or
                       `length`, a size, a radius, a gap, a pitch, a depth or a place of a built-in

@@ -1381,6 +1381,16 @@ BOUNDARY = [
     ("shape_arg_vec_for_number",
      "arm = shape {\n  param len: distance in 0.5..2 = 1\n  part p = cube(len)\n}\n"
      "s = shape {\n  part a = arm(len: (1,2,3))\n}\n", "E-SORT"),
+    # E-SORT: one number is no vector, at a call and at a default. `cube` and `scale` take both.
+    ("fn_arg_number_for_vector",
+     "fn f(v: Vec): Solid = cube(1) |> move(v)\ns = shape {\n  part a = f(1)\n}\n", "E-SORT"),
+    ("fn_arg_count_for_vec2",
+     "fn f(v: Vec2): Solid = cube(1)\ns = shape {\n  param n: count in 1..4 = 2\n  part a = f(v: n)\n}\n", "E-SORT"),
+    ("fn_default_number_for_vector",
+     "fn f(v: Vec3 = 1): Solid = cube(1) |> move(v)\ns = shape {\n  part a = f()\n}\n", "E-SORT"),
+    ("fn_arg_vector",
+     "fn f(v: Vec): Solid = cube(v) |> move(2 * v)\ns = shape {\n  part a = f((1, 1, 1))\n  part b = f(3 * (1, 1, 1))\n"
+     "  part c = cube(2) |> scale(2) |> move((9, 0, 0))\n}\n", "CLEAN"),
     # E-SORT: a count is no distance. A count times a number is a plain number, and it fits a
     # distance and a count. A name for a number changes nothing.
     ("fn_arg_count_for_distance",

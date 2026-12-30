@@ -1367,6 +1367,7 @@ let     let r: Distance = 0.3                     local value/template (private;
         (sort names are CASE-INSENSITIVE: `Distance` = `distance`, `Solid` = `solid`, …)
 fn      fn cap(r: Distance): Surface = disc(r)    reusable typed function (returns a VALUE)
         An argument must have a meaning for its param: a `Solid` for `r: Distance` is E-SORT.
+        ONE NUMBER IS NO VECTOR: with `v: Vec`, `f(1)` and the default `v: Vec = 1` are E-SORT. Write `f((1, 1, 1))`.
         A COUNT IS NO DISTANCE: with `n: count`, `cap(n)`, `cube(n + 1)` and `move((n, 0, 0))` are E-SORT.
         Multiply it by the size of one: `cap(0.2 * n)`, `cube(6 * n)`. A count times or divided by a number
         is a plain number, and it fits a size and a `count:`. A literal is a legal distance: `cap(1)`.

@@ -288,6 +288,18 @@
    ]
   },
   {
+   "name": "one number for a vector",
+   "src": "import \"radar\" as radar\nimport \"cab\" as cab\nsteel = material(base_colour: (0.5, 0.5, 0.5), metallic: 1)\nfresh = material(base_colour: (0.9, 0.8, 0.5))\nnavy = (0.1, 0.1, 0.4)\nsand = (0.8, 0.7, 0.5)\nknob = sphere(0.1)\nlever = cube((0.3, 0.05, 0.05))\nfn rod(len: distance): Solid = cyl(0.03, len)\nfn when_is(option: Scalar, k: Scalar): Scalar = max(0, 1 - abs(option - k))\npod = shape {\n  part base = cube(0.2)\n  anchor foot = planar(normal: (0, 0, -1)) on base\n}\ntwin = shape {\n  param len: distance in 0.2..1 = 0.5\n  part base = cube((0.2, 0.2, 0.1))\n  part gun = cyl(0.03, len) |> move((0, 0, 0.3))\n  anchor foot = planar(normal: (0, 0, -1)) on base\n  anchor tip = cap(at: end) on gun\n  joint pan = hinge gun to: (axis((0, 0, 1))) -> aim: angle in 0..1 rest: 0.2\n  animate aim loop period: 2\n  finish gun with: steel\n}\nunit = shape {\n  param handle: Solid in <knob, lever> = knob\n  param size: count in 1..4 = 2\n  part grips = map(count: size) of { i: index -> handle |> move((i, 0, 0)) }\n}\nmodel = shape {\n  part a = spin(1)\n  fn spin(v: Vec): Solid = cube(1) |> move(v)\n}\n",
+   "rows": [
+    [
+     31,
+     12,
+     "E-SORT",
+     "fn `spin` needs a vector for `v: Vec`, and this argument is one number: write `(1, 1, 1)` (§16.1)"
+    ]
+   ]
+  },
+  {
    "name": "a count for a distance",
    "src": "import \"radar\" as radar\nimport \"cab\" as cab\nsteel = material(base_colour: (0.5, 0.5, 0.5), metallic: 1)\nfresh = material(base_colour: (0.9, 0.8, 0.5))\nnavy = (0.1, 0.1, 0.4)\nsand = (0.8, 0.7, 0.5)\nknob = sphere(0.1)\nlever = cube((0.3, 0.05, 0.05))\nfn rod(len: distance): Solid = cyl(0.03, len)\nfn when_is(option: Scalar, k: Scalar): Scalar = max(0, 1 - abs(option - k))\npod = shape {\n  part base = cube(0.2)\n  anchor foot = planar(normal: (0, 0, -1)) on base\n}\ntwin = shape {\n  param len: distance in 0.2..1 = 0.5\n  part base = cube((0.2, 0.2, 0.1))\n  part gun = cyl(0.03, len) |> move((0, 0, 0.3))\n  anchor foot = planar(normal: (0, 0, -1)) on base\n  anchor tip = cap(at: end) on gun\n  joint pan = hinge gun to: (axis((0, 0, 1))) -> aim: angle in 0..1 rest: 0.2\n  animate aim loop period: 2\n  finish gun with: steel\n}\nunit = shape {\n  param handle: Solid in <knob, lever> = knob\n  param size: count in 1..4 = 2\n  part grips = map(count: size) of { i: index -> handle |> move((i, 0, 0)) }\n}\nmodel = shape {\n  param n: count in 1..4 = 2\n  part a = radar.drawer(width: n + 1)\n}\n",
    "rows": [

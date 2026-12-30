@@ -819,11 +819,11 @@ _SHAPE_SORTS = ("Point", "Path", "Surface", "Solid", "Frame", "FrameSet", "Group
 _NUMBER_SORTS = ("Scalar", "Angle", "Distance", "Length", "Count", "Index", "Scale", "Ratio")
 _PLACE_SORTS = _SHAPE_SORTS + ("Axis", "Anchor", "Vec")
 # family of a param -> (what the text says, the sorts of an argument that can have a meaning).
-# A number stands for a vector with three equal components, and for a constant texture.
+# A number stands for a constant texture. It is no vector.
 _ARG_FAMILIES = {
     "number": ("a number", _NUMBER_SORTS),
     "bool": ("`true` or `false`", ("Bool",) + _NUMBER_SORTS),
-    "vec": ("a vector", _PLACE_SORTS + _NUMBER_SORTS),
+    "vec": ("a vector", _PLACE_SORTS),
     "place": ("a place", _PLACE_SORTS),
     "shape": ("a shape", _SHAPE_SORTS + ("Axis",)),
     "Material": ("a material", ("Material",)),
@@ -852,6 +852,9 @@ def arg_sort_error(kind, name, param, ann, sort):
     said, legal = _ARG_FAMILIES.get(_ANN_FAMILY.get((ann or "").lower()), (None, ()))
     if said is None or sort in ("Any", "Empty") or sort in legal:
         return None
+    if said == "a vector" and sort in _NUMBER_SORTS:       # RULED 2026-12-30
+        return (f"{kind} `{name}` needs a vector for `{param}: {ann}`, and this argument is one number: "
+                f"write `{'(1, 1)' if ann.lower() == 'vec2' else '(1, 1, 1)'}` (§16.1)")
     return f"{kind} `{name}` needs {said} for `{param}: {ann}`, and this argument is a {sort} (§16.1)"
 
 

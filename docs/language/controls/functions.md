@@ -61,4 +61,5 @@ part bad = post(0.4, 0.02)  # E-ARG: give each argument
 part bad = post(0.4, 0.02, rows: 3)  # E-ARG: the name in the `fn` is `rings`
 part bad = post  # E-ARG: the name alone needs a default for each argument
 fn slab(w: distance = sphere(1)): Solid = cube(w)  # E-SORT: a distance is a number
+fn shift(by: Vec3 = 1): Solid = cube(1) |> move(by)  # E-SORT: a vector has three numbers, `(1, 1, 1)`
 ```

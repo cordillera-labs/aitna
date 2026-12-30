@@ -119,10 +119,14 @@ finish_member_missing.aitna E-NAME
 finish_on_a_let.aitna E-SORT
 finish_uv_bad_mode.aitna E-DELIM
 fn_arg_count_for_distance.aitna E-SORT
+fn_arg_count_for_vec2.aitna E-SORT
 fn_arg_named_after_head_receiving_a_number.aitna CLEAN
 fn_arg_number_for_solid.aitna E-SORT
+fn_arg_number_for_vector.aitna E-SORT
 fn_arg_receiving_a_fn_named_after_head.aitna E-SHADOW-HEAD
 fn_arg_solid_for_number.aitna E-SORT
+fn_arg_vector.aitna CLEAN
+fn_default_number_for_vector.aitna E-SORT
 fn_named_after_transform_head.aitna E-SHADOW-HEAD
 fn_value_ret_sort_inshape.aitna E-SORT
 fn_value_ret_sort_toplevel.aitna E-SORT

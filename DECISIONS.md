@@ -6589,3 +6589,19 @@ are facets of the type. So `let k = 1` and `n - k` give the same answer as `n - 
 **Measured.** No program of the 1,303 `.aitna` files needed a repair.
 
 **Not in the rule:** a bare copy index, `move((i, 0, 0))`, and the other pairs of numeric sorts at a param.
+
+## One number is no vector at a param of a `fn` (RULED 2026-12-30)
+
+One number, or a count, for a param that is a `Vec`, `Vec2` or `Vec3` is `E-SORT` at the call, and so is such a default.
+The repair is `(1, 1, 1)`.
+
+**Why.** `move(1)` is an error, because one number has no direction. In `fn f(v: Vec): Solid = cube(1) |> move(v)` the
+checker reads `v` as a vector, so `f(1)` passed both checkers and stopped the export. A check of the body alone is not
+sufficient: `move(2 * v)`, or a `v` that goes through a second `fn`, stays late. The sort of the param is the
+contract, and the call is the place where the author can repair it.
+
+**What it refuses that did build:** `fn g(v: Vec): Solid = cube(v)` with `g(1)`. No program of the 1,385 `.aitna` files
+gives a number to such a param.
+
+**Not in the rule:** a built-in slot that takes one number or a vector (`scale`, the size of `cube`, the `gap:` of
+`grid`, `offset:` and `at:` of a layout on a face or a path).

@@ -1,0 +1,5 @@
+fn f(v: Vec2): Solid = cube(1)
+s = shape {
+  param n: count in 1..4 = 2
+  part a = f(v: n)
+}
