@@ -16,6 +16,7 @@ pub struct Bends {
     closed: bool,
     sec: Vec<[f64; 2]>,
     ws: Vec<f64>,
+    ss: Vec<f64>,
     corners: Vec<f64>,
     bends: Vec<(f64, f64, (f64, f64))>,
 }
@@ -41,6 +42,7 @@ impl Bends {
         let m = seglen.len();
         let dirs: Vec<Vec3> = frames.windows(2).map(|w| norm(sub(w[1].0, w[0].0))).collect();
         let (mut bends, mut corners, mut at) = (Vec::new(), Vec::new(), 0.0);
+        let mut ss = vec![0.0];
         for i in 0..=m {
             let sides = match i {
                 _ if closed && (i == 0 || i == m) => Some((m - 1, 0)),
@@ -61,9 +63,10 @@ impl Bends {
             }
             if i < m {
                 at += seglen[i] * ku;
+                ss.push(at);
             }
         }
-        Bends { e_u, e_v, closed, sec: sec.to_vec(), ws, corners, bends }
+        Bends { e_u, e_v, closed, sec: sec.to_vec(), ws, ss, corners, bends }
     }
 
     /// The same tube at `k` times the size.
@@ -74,6 +77,7 @@ impl Bends {
             closed: self.closed,
             sec: self.sec.iter().map(|p| [p[0] * k, p[1] * k]).collect(),
             ws: self.ws.iter().map(|w| w * k).collect(),
+            ss: self.ss.iter().map(|s| s * k).collect(),
             corners: self.corners.iter().map(|c| c * k).collect(),
             bends: self.bends.iter().map(|&(a, b, (x, y))| (a * k, b * k, (x / k, y / k))).collect(),
         }
@@ -210,12 +214,14 @@ impl Tube {
     }
 
     /// The `(x, y)` of the place `(s, w)`, the near way round a closed axis.
-    pub fn find(&self, mut s: f64, mut w: f64) -> (f64, f64) {
+    pub fn find(&self, mut s: f64, mut w: f64, fold: bool) -> (f64, f64) {
         let (e_u, e_v) = (self.b.e_u, self.b.e_v);
-        if self.ring {
+        if fold && self.ring {
             s -= e_u * ((s - self.s0) / e_u + 0.5).floor();
         }
-        w -= e_v * ((w - self.w0) / e_v + 0.5).floor();
+        if fold {
+            w -= e_v * ((w - self.w0) / e_v + 0.5).floor();
+        }
         let mut x = (s - self.s0) * self.b.f(self.s0, self.w0).0;
         let mut y = self.side * (w - self.w0);
         for _ in 0..30 {
@@ -247,4 +253,48 @@ impl Tube {
             && (!self.ring || hi - lo < 0.499 * e_u)
             && !self.b.corners.iter().any(corner)
     }
+
+    /// The part of the mesh below a footprint: the lines `s` and `w`, and for each node (`w`
+    /// first) its point and its `(x, y)` in the plane of the sticker. `box` is the footprint itself,
+    /// `s` and then `w`.
+    pub fn cells(&self, hw: f64, hh: f64, [x0, y0, th]: [f64; 3]) -> serde_json::Value {
+        let (cs, sn) = (libm::cos(th), libm::sin(th));
+        let (mut lo, mut hi) = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
+        for i in 0..64 {
+            let k = f64::from(i % 16) / 8.0 - 1.0;
+            let (x, y) = [(k, -1.0), (1.0, k), (-k, 1.0), (-1.0, -k)][i as usize / 16];
+            let (x, y) = (x * hw, y * hh);
+            let (s, w, _) = self.walk(x0 + x * cs - y * sn, y0 + x * sn + y * cs);
+            lo = (lo.0.min(s), lo.1.min(w));
+            hi = (hi.0.max(s), hi.1.max(w));
+        }
+        let b = &self.b;
+        let ring = if self.ring { b.e_u } else { 0.0 };
+        let (ls, lw) = (lines(&b.ss, ring, lo.0, hi.0), lines(&b.ws, b.e_v, lo.1, hi.1));
+        let nodes = || ls.iter().flat_map(|&s| lw.iter().map(move |&w| (s, w)));
+        serde_json::json!({
+            "s": ls,
+            "w": lw,
+            "at": nodes().map(|(s, w)| self.at(s, w).0).collect::<Vec<_>>(),
+            "xy": nodes().map(|(s, w)| self.find(s, w, false)).collect::<Vec<_>>(),
+            "turn": [ring, b.e_v],
+            "box": [lo.0, hi.0, lo.1, hi.1],
+            "place": [x0, y0, th],
+        })
+    }
+}
+
+/// The lines of the mesh across `lo..hi`, with one more on each side. A closed axis goes on past
+/// its seam.
+fn lines(knots: &[f64], turn: f64, lo: f64, hi: f64) -> Vec<f64> {
+    let n = knots.len() as i64 - 1;
+    let at: Vec<f64> = if turn > 0.0 {
+        let far = |k: i64| knots[k.rem_euclid(n) as usize] + turn * k.div_euclid(n) as f64;
+        (-n..=2 * n).map(far).collect()
+    } else {
+        knots.to_vec()
+    };
+    let first = at.iter().rposition(|&x| x <= lo).unwrap_or(0);
+    let last = at.iter().position(|&x| x >= hi).unwrap_or(at.len() - 1);
+    at[first.saturating_sub(1)..(last + 2).min(at.len())].to_vec()
 }

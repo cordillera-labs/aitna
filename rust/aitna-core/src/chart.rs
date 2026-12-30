@@ -499,7 +499,7 @@ impl Sticker {
     /// The `(x, y)` of a place.
     pub fn find(&self, p: Place) -> (f64, f64) {
         match (&self.on, p) {
-            (StickerOn::Tube(t), Place::Wall(s, w)) => t.find(s, w),
+            (StickerOn::Tube(t), Place::Wall(s, w)) => t.find(s, w, true),
             (_, Place::Point(p)) => self.locate(p),
             _ => (f64::INFINITY, 0.0),
         }
@@ -508,6 +508,14 @@ impl Sticker {
     /// The `(x, y)` in the plane of `st`, a sticker on the same face, of a point of this one.
     pub fn find_in(&self, st: &Sticker, x: f64, y: f64) -> (f64, f64) {
         st.find(self.place(x, y))
+    }
+
+    /// The part of the mesh of a tube below a footprint.
+    pub fn cells(&self, hw: f64, hh: f64, at: [f64; 3]) -> Option<serde_json::Value> {
+        match &self.on {
+            StickerOn::Tube(t) => Some(t.cells(hw, hh, at)),
+            _ => None,
+        }
     }
 
     pub fn is_tube(&self) -> bool {

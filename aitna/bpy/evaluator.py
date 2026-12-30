@@ -7860,6 +7860,13 @@ def _pose_footprint(m: dict, mat: "G.Mat4") -> dict:
         out["loops"] = [[(x * su, y * sv) for x, y in c] for c in m["loops"]]
     if "radius" in m:
         out["radius"] = m["radius"] * max(su, sv)
+    if "cells" in m:
+        c, k = m["cells"], max(su, sv)
+        out["cells"] = {"s": [v * k for v in c["s"]], "w": [v * k for v in c["w"]],
+                        "at": [mat.xform_point(p) for p in c["at"]],
+                        "xy": [(x * k, y * k) for x, y in c["xy"]],
+                        "turn": [v * k for v in c["turn"]], "box": [v * k for v in c["box"]],
+                        "place": [c["place"][0] * k, c["place"][1] * k, c["place"][2]]}
     if "sticker" in m:
         s, k = m["sticker"], max(su, sv)
         out["sticker"] = {**s, "o": mat.xform_point(s["o"]),
@@ -7946,7 +7953,11 @@ def _mark_decal_region(node, mexpr, parts, bindings, env, reliefs):
         if radius is not None and axis is not None:
             rec["radius"] = radius
         if c_i.anchor is not None:
-            rec["sticker"] = {**c_i.wire, "at": [m_i.u, m_i.v, m_i.theta]}
+            at = [m_i.u, m_i.v, m_i.theta]
+            if c_i.face == "tube":
+                rec["cells"] = {**c_i.cells(fp["hw"], fp["hh"], *at), "place": at}
+            else:
+                rec["sticker"] = {**c_i.wire, "at": at}
         marks.append(rec)
     sel["decal"] = {"marks": marks, "axis": axis}
     return ("region", host_tgt[1], sel)

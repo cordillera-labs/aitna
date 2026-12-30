@@ -1306,7 +1306,11 @@ pub fn apply_finishes(
         let sel = target.get(2).cloned().unwrap_or(Value::Null);
         let mut chart_mat: Option<usize> = None;
         for i in owned(owner) {
-            let idxs = match resolve(parts[i].mesh, parts[i].geo, kind, &sel) {
+            // the mesh below the marks of a tube is in the record of the decal
+            let below = sel.get("decal").and_then(|d| Decal::read(d, mdef));
+            let below = below.and_then(|d| d.triangles(parts[i].mesh));
+            let faces = below.map_or_else(|| resolve(parts[i].mesh, parts[i].geo, kind, &sel), Ok);
+            let idxs = match faces {
                 Ok(v) => v,
                 Err(why) => {
                     if state[i].error.is_none() {

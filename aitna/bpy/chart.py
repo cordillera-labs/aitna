@@ -1659,6 +1659,7 @@ class Bends:
         ku, kv = E_u / (sum(seglen) or 1.0), E_v / (sum(per) or 1.0)
         self.E_u, self.E_v, self.closed = E_u, E_v, closed
         self.sec, self.ws, acc = sec, [0.0], 0.0
+        self.ss = [0.0]
         for d in per:
             acc += d
             self.ws.append(acc * kv)
@@ -1682,13 +1683,14 @@ class Bends:
                     self.bends.append((at - half, at + half, k))
             if i < m:
                 at += seglen[i] * ku
+                self.ss.append(at)
 
     def scaled(self, k):
         """The same tube at `k` times the size."""
         out = object.__new__(Bends)
         out.E_u, out.E_v, out.closed = self.E_u * k, self.E_v * k, self.closed
         out.sec = [(x * k, y * k) for x, y in self.sec]
-        out.ws = [w * k for w in self.ws]
+        out.ws, out.ss = [w * k for w in self.ws], [s * k for s in self.ss]
         out.corners = [c * k for c in self.corners]
         out.bends = [(lo * k, hi * k, (a / k, b / k)) for lo, hi, (a, b) in self.bends]
         return out
@@ -2283,12 +2285,12 @@ def _tube_sticker(ch, u, v):
         tu = _add(_mul(t, cs), _mul(q, sn))
         return (p, n2, tu, _cross(n2, tu))
 
-    def find(place):
+    def find(place, fold=True):
         """The `(x, y)` of the place `(s, w)`, the near way round a closed axis."""
         s, w = place
-        if ch.domain_u == DOMAIN_PERIODIC:
+        if fold and ch.domain_u == DOMAIN_PERIODIC:
             s -= B.E_u * math.floor((s - s0) / B.E_u + 0.5)
-        if ch.domain_v == DOMAIN_PERIODIC:
+        if fold and ch.domain_v == DOMAIN_PERIODIC:
             w -= B.E_v * math.floor((w - w0) / B.E_v + 0.5)
         x, y = (s - s0) * B.f(s0, w0)[0], side * (w - w0)
         for _ in range(30):
@@ -2316,4 +2318,35 @@ def _tube_sticker(ch, u, v):
     out.fits = fits
     out.holds = lambda x, y: (lambda s: ch.domain_u == DOMAIN_PERIODIC
                               or -1e-9 <= s <= B.E_u + 1e-9)(walk(x, y)[0])
+
+    def lines(knots, turn, lo, hi):
+        """The lines of the mesh across `lo..hi`, with one more on each side. A closed axis goes
+        on past its seam."""
+        n = len(knots) - 1
+        ks = range(-n, 2 * n + 1) if turn else range(n + 1)
+        at = [knots[k % n] + turn * (k // n) if turn else knots[k] for k in ks]
+        first = max([k for k, x in enumerate(at) if x <= lo] or [0])
+        last = min([k for k, x in enumerate(at) if x >= hi] or [len(at) - 1])
+        return at[max(0, first - 1):last + 2]
+
+    def cells(hw, hh, x0, y0, th):
+        """The part of the mesh below a footprint: the lines `s` and `w`, and for each node (`w`
+        first) its point and its `(x, y)` in the plane of the sticker. `box` is the footprint
+        itself, `s` and then `w`."""
+        cs, sn = fmath.cos(th), fmath.sin(th)
+        ss, ws = [], []
+        for i in range(64):
+            k = (i % 16) / 8.0 - 1.0
+            x, y = ((k, -1.0), (1.0, k), (-k, 1.0), (-1.0, -k))[i // 16]
+            x, y = x * hw, y * hh
+            s, w, _turn = walk(x0 + x * cs - y * sn, y0 + x * sn + y * cs)
+            ss.append(s)
+            ws.append(w)
+        ring = B.E_u if ch.domain_u == DOMAIN_PERIODIC else 0.0
+        ls, lw = lines(B.ss, ring, min(ss), max(ss)), lines(B.ws, B.E_v, min(ws), max(ws))
+        return {"s": ls, "w": lw,
+                "at": [ch.sample(s / B.E_u, w / B.E_v)[0] for s in ls for w in lw],
+                "xy": [find((s, w), False) for s in ls for w in lw],
+                "turn": [ring, B.E_v], "box": [min(ss), max(ss), min(ws), max(ws)]}
+    out.cells = cells
     return out

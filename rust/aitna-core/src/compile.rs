@@ -3290,6 +3290,26 @@ fn pose_footprint(m: &mut Value, mat: &Mat4) {
             m[k] = json!(x * s);
         }
     }
+    if let Some(c) = m.get_mut("cells") {
+        for k in ["s", "w", "turn", "box"] {
+            for v in c[k].as_array_mut().into_iter().flatten() {
+                *v = json!(v.as_f64().unwrap_or(0.0) * most);
+            }
+        }
+        for p in c["at"].as_array_mut().into_iter().flatten() {
+            if let Some(q) = json_v3(p) {
+                *p = json!(mat.xform_point(q));
+            }
+        }
+        for q in c["xy"].as_array_mut().into_iter().flatten() {
+            if let (Some(x), Some(y)) = (q[0].as_f64(), q[1].as_f64()) {
+                *q = json!([x * most, y * most]);
+            }
+        }
+        if let Some([x, y, th]) = json_v3(&c["place"]) {
+            c["place"] = json!([x * most, y * most, th]);
+        }
+    }
     if let Some(s) = m.get_mut("sticker") {
         for (k, law) in [("n", DirLaw::Covector), ("x", DirLaw::Vector), ("y", DirLaw::Vector)] {
             let Some(v) = json_v3(&s[k]).map(|v| mat.xform_dir(v, law)) else { continue };
@@ -6295,8 +6315,13 @@ fn mark_decal_region(
                 rec["radius"] = json!(r);
             }
             if let Some(st) = &sticker {
-                rec["sticker"] = st.to_wire();
-                rec["sticker"]["at"] = json!([mg.u, mg.v, mg.theta]);
+                let at = [mg.u, mg.v, mg.theta];
+                if let Some(cells) = st.cells(fp.hw, fp.hh, at) {
+                    rec["cells"] = cells;
+                } else {
+                    rec["sticker"] = st.to_wire();
+                    rec["sticker"]["at"] = json!(at);
+                }
             }
             rec
         })

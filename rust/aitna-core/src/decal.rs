@@ -66,6 +66,116 @@ struct Mark {
     radius: f64,
     /// The chart of a mark on a cone or a sphere, and its place there: `[x, y, θ]`.
     sticker: Option<(Sticker, [f64; 3])>,
+    /// The mesh of a swept tube below the mark.
+    cells: Option<Rc<Cells>>,
+}
+
+/// The part of the mesh of a swept tube below a mark (`Tube::cells`, `chart.py::_tube_sticker`):
+/// `s` metres along the rail and `w` metres round the section.
+#[derive(Clone, Debug, PartialEq)]
+struct Cells {
+    s: Vec<f64>,
+    w: Vec<f64>,
+    /// For each node, `w` first: the point, and the `(x, y)` in the plane of the sticker.
+    at: Vec<Vec3>,
+    xy: Vec<P2>,
+    /// The length of a whole turn, along the rail (0 when it does not close) and round.
+    turn: P2,
+    /// The footprint itself: `s` from and to, `w` from and to.
+    reach: [f64; 4],
+    /// The place and the turn of the footprint in the plane of the sticker.
+    place: [f64; 3],
+}
+
+impl Cells {
+    fn read(v: &Value) -> Option<Cells> {
+        let nums = |k: &str| -> Option<Vec<f64>> {
+            v.get(k)?.as_array()?.iter().map(Value::as_f64).collect()
+        };
+        let list = |k: &str| v.get(k).and_then(Value::as_array).into_iter().flatten();
+        let turn = nums("turn")?;
+        let c = Cells {
+            s: nums("s")?,
+            w: nums("w")?,
+            at: list("at").map(|p| crate::finish::vec3(p)).collect::<Option<_>>()?,
+            xy: list("xy").map(|p| Some((p.get(0)?.as_f64()?, p.get(1)?.as_f64()?))).collect::<Option<_>>()?,
+            turn: (*turn.first()?, *turn.get(1)?),
+            reach: nums("box")?.try_into().ok()?,
+            place: nums("place")?.try_into().ok()?,
+        };
+        let n = c.s.len() * c.w.len();
+        (c.s.len() > 1 && c.w.len() > 1 && c.at.len() == n && c.xy.len() == n).then_some(c)
+    }
+
+    /// The place `(s, w)` of a point of the mesh. `None` for a point off these cells.
+    fn find(&self, p: Vec3) -> Option<P2> {
+        let nw = self.w.len();
+        let size = (self.turn.1 * 1e-3).powi(2);
+        let mut best: Option<(f64, P2)> = None;
+        fn see(best: &mut Option<(f64, P2)>, d: f64, at: P2) {
+            if best.is_none_or(|b| d < b.0) {
+                *best = Some((d, at));
+            }
+        }
+        for (i, &s) in self.s.iter().enumerate() {
+            for (j, &w) in self.w.iter().enumerate() {
+                let d = sub(self.at[i * nw + j], p);
+                see(&mut best, dot(d, d), (s, w));
+            }
+        }
+        if best.is_some_and(|b| b.0 < size * 1e-6) {
+            return best.map(|b| b.1);
+        }
+        // a vertex that a boolean made, inside a facet
+        for i in 0..self.s.len() - 1 {
+            for j in 0..nw - 1 {
+                let k = [i * nw + j, (i + 1) * nw + j, (i + 1) * nw + j + 1, i * nw + j + 1];
+                let q = [(self.s[i], self.w[j]), (self.s[i + 1], self.w[j]), (self.s[i + 1], self.w[j + 1]), (self.s[i], self.w[j + 1])];
+                for t in [[0, 1, 2], [0, 2, 3]] {
+                    let [a, b, c] = t.map(|n| self.at[k[n]]);
+                    let (ab, ac, ap) = (sub(b, a), sub(c, a), sub(p, a));
+                    let (d00, d01, d11) = (dot(ab, ab), dot(ab, ac), dot(ac, ac));
+                    let (d20, d21) = (dot(ap, ab), dot(ap, ac));
+                    let den = d00 * d11 - d01 * d01;
+                    if den <= 0.0 {
+                        continue;
+                    }
+                    let u = ((d11 * d20 - d01 * d21) / den).clamp(0.0, 1.0);
+                    let v = ((d00 * d21 - d01 * d20) / den).clamp(0.0, 1.0 - u);
+                    let near: Vec3 = std::array::from_fn(|n| a[n] + ab[n] * u + ac[n] * v);
+                    let d = sub(near, p);
+                    let to = |f: fn(P2) -> f64| {
+                        let [a, b, c] = t.map(|n| f(q[n]));
+                        a + (b - a) * u + (c - a) * v
+                    };
+                    see(&mut best, dot(d, d), (to(|q| q.0), to(|q| q.1)));
+                }
+            }
+        }
+        best.filter(|b| b.0 < size).map(|b| b.1)
+    }
+
+    /// The footprint coordinate of `(s, w)`, in metres. Off these cells it is far away.
+    fn local(&self, s: f64, w: f64) -> P2 {
+        let (nw, e) = (self.w.len(), 1e-9 * self.turn.1);
+        let cell = |l: &[f64], x: f64| {
+            let k = l.partition_point(|&a| a <= x).clamp(1, l.len() - 1) - 1;
+            let t = (x - l[k]) / (l[k + 1] - l[k]).max(1e-300);
+            (x > l[0] - e && x < l[l.len() - 1] + e).then_some((k, t))
+        };
+        let (Some((i, a)), Some((j, b))) = (cell(&self.s, s), cell(&self.w, w)) else {
+            return (1e9, 1e9);
+        };
+        let n = |i: usize, j: usize| self.xy[i * nw + j];
+        let mix = |f: fn(P2) -> f64| {
+            let lo = f(n(i, j)) * (1.0 - b) + f(n(i, j + 1)) * b;
+            let hi = f(n(i + 1, j)) * (1.0 - b) + f(n(i + 1, j + 1)) * b;
+            lo * (1.0 - a) + hi * a
+        };
+        let [x0, y0, th] = self.place;
+        let (x, y, cs, sn) = (mix(|p| p.0) - x0, mix(|p| p.1) - y0, th.cos(), th.sin());
+        (x * cs + y * sn, y * cs - x * sn)
+    }
 }
 
 fn dot(a: Vec3, b: Vec3) -> f64 {
@@ -119,10 +229,14 @@ impl Decal {
                     Some(s) => Some((Sticker::read(s)?, v3(s.get("at"))?)),
                     None => None,
                 },
+                cells: match m.get("cells") {
+                    Some(c) => Some(Rc::new(Cells::read(c)?)),
+                    None => None,
+                },
             });
         }
         let axis = v3(rec.get("axis")).and_then(unit);
-        if marks.is_empty() || axis.is_some() && marks.iter().any(|m| m.radius == 0.0 && m.sticker.is_none()) {
+        if marks.is_empty() || axis.is_some() && marks.iter().any(|m| m.radius == 0.0 && m.sticker.is_none() && m.cells.is_none()) {
             return None;
         }
         let bc = mdef.get("base_colour");
@@ -133,6 +247,25 @@ impl Decal {
             marks,
             axis,
         })
+    }
+}
+
+impl Decal {
+    /// The triangles of a swept tube below its marks. `None` for another host, whose selector
+    /// gives them.
+    pub fn triangles(&self, m: &Mesh) -> Option<Vec<usize>> {
+        let cells: Vec<&Cells> = self.marks.iter().filter_map(|m| m.cells.as_deref()).collect();
+        if cells.is_empty() {
+            return None;
+        }
+        let on = |c: &Cells, t: &[u32; 3]| {
+            let p = t.map(|v| m.pos[v as usize]);
+            // the middle too: the corners of an end cap are on the wall
+            let mid: Vec3 = std::array::from_fn(|i| (p[0][i] + p[1][i] + p[2][i]) / 3.0);
+            [p[0], p[1], p[2], mid].into_iter().all(|q| c.find(q).is_some())
+        };
+        let below = |t: &[u32; 3]| cells.iter().any(|c| on(c, t));
+        Some((0..m.tris.len()).filter(|&i| below(&m.tris[i])).collect())
     }
 }
 
@@ -148,12 +281,31 @@ enum Host {
     Sticker(Sticker),
     /// A sphere with many marks.
     Globe(Globe),
+    /// A swept tube: the metres round the section, and along the rail. The rail starts at the
+    /// last number, which is in the largest gap between two marks when the rail closes.
+    Tube(Vec<Rc<Cells>>, f64),
 }
 
 impl Host {
     fn of(decals: &[Decal]) -> Host {
         let d = &decals[0];
         let m = &d.marks[0];
+        if m.cells.is_some() {
+            let cells: Vec<Rc<Cells>> =
+                decals.iter().flat_map(|d| &d.marks).filter_map(|m| m.cells.clone()).collect();
+            let turn = cells[0].turn.0;
+            let mid = |c: &Rc<Cells>| {
+                let s = 0.5 * (c.reach[0] + c.reach[1]);
+                if turn > 0.0 { s - turn * (s / turn).floor() } else { s }
+            };
+            let mut at: Vec<f64> = cells.iter().map(mid).collect();
+            at.sort_by(f64::total_cmp);
+            let next = |i: usize| at.get(i + 1).copied().unwrap_or(at[0] + turn);
+            let gap = |i: &usize| next(*i) - at[*i];
+            let widest = (0..at.len()).max_by(|a, b| gap(a).total_cmp(&gap(b)).then(b.cmp(a)));
+            let from = widest.map_or(0.0, |i| 0.5 * (at[i] + next(i)));
+            return Host::Tube(cells, if turn > 0.0 { from } else { 0.0 });
+        }
         if let Some((st, _)) = &m.sticker {
             let mut all = decals.iter().flat_map(|d| &d.marks);
             if all.all(|q| q.sticker.as_ref().is_some_and(|(s, _)| s.same_anchor(st))) {
@@ -183,6 +335,11 @@ impl Host {
         match *self {
             Host::Sticker(ref st) => st.locate(p),
             Host::Globe(ref u) => u.at(p),
+            // a corner that no mark needs has no place
+            Host::Tube(ref all, from) => all
+                .iter()
+                .find_map(|c| c.find(p))
+                .map_or((f64::NAN, f64::NAN), |(s, w)| (w, rail(s, all[0].turn.0, from))),
             Host::Flat(o, tu, tv) => (dot(sub(p, o), tu), dot(sub(p, o), tv)),
             Host::Wall(c, a, e1, e2, r) => {
                 let w = sub(p, c);
@@ -194,6 +351,8 @@ impl Host {
     /// A tangent direction at the point `p` of the host, in the plane.
     fn along(&self, p: Vec3, d: Vec3) -> P2 {
         match *self {
+            // the marks of a tube give their own (`Stack::new`)
+            Host::Tube(..) => (0.0, 1.0),
             Host::Sticker(_) | Host::Globe(_) => {
                 const E: f64 = 1e-6;
                 let to = |k: f64| self.at(std::array::from_fn(|i| p[i] + k * E * d[i]));
@@ -218,6 +377,7 @@ impl Host {
             Host::Flat(..) | Host::Sticker(_) => 0.0,
             Host::Wall(_, _, _, _, r) => TAU * r,
             Host::Globe(u) => u.turn(),
+            Host::Tube(all, _) => all[0].turn.1,
         }
     }
 
@@ -275,6 +435,12 @@ struct Spot {
     hh: f64,
     outline: Outline,
     sticker: Option<(Sticker, [f64; 3])>,
+    cells: Option<Rc<Cells>>,
+}
+
+/// `s` on a rail that starts at `from`. A rail that does not close has no `turn`.
+fn rail(s: f64, turn: f64, from: f64) -> f64 {
+    if turn > 0.0 { s - turn * ((s - from) / turn).floor() } else { s }
 }
 
 enum Outline {
@@ -287,6 +453,14 @@ impl Spot {
     /// The footprint coordinate of the plane point `(s, t)`: metres from the centre of the
     /// mark, along its own axes.
     fn local(&self, s: f64, t: f64, turn: f64, p: Option<Vec3>) -> P2 {
+        if let Some(c) = &self.cells {
+            // the plane is `(w, s)`; the cells count on past a seam
+            let near = |x: f64, to: f64, turn: f64| {
+                if turn > 0.0 { x - turn * ((x - to) / turn).round() } else { x }
+            };
+            let [s0, s1, w0, w1] = c.reach;
+            return c.local(near(t, 0.5 * (s0 + s1), c.turn.0), near(s, 0.5 * (w0 + w1), c.turn.1));
+        }
         if let (Some((st, [x0, y0, th])), Some(p)) = (&self.sticker, p) {
             let (x, y) = st.locate(p);
             let (x, y, cs, sn) = (x - x0, y - y0, th.cos(), th.sin());
@@ -440,13 +614,26 @@ impl Stack {
                                 ax.1.abs() * m.hw + ay.1.abs() * m.hh,
                             )
                         };
+                        let (sticker, cells) = (m.sticker.clone(), m.cells.clone());
+                        if let (Some(k), Host::Tube(_, from)) = (&cells, &host) {
+                            let [s0, s1, w0, w1] = k.reach;
+                            let (s, w) = (0.5 * (s0 + s1), 0.5 * (w0 + w1));
+                            // how the footprint coordinate runs over the plane, at the middle
+                            let e = 1e-4 * k.turn.1;
+                            let d = |a: P2, b: P2| ((b.0 - a.0) / (2.0 * e), (b.1 - a.1) / (2.0 * e));
+                            let round = d(k.local(s, w - e), k.local(s, w + e));
+                            let along = d(k.local(s - e, w), k.local(s + e, w));
+                            let (ax, ay) = ((round.0, along.0), (round.1, along.1));
+                            let c = (w, rail(s, k.turn.0, *from));
+                            let (ex, ey) = (0.505 * (w1 - w0), 0.505 * (s1 - s0));
+                            return Spot { c, ax, ay, ex, ey, hw: m.hw, hh: m.hh, outline, sticker, cells };
+                        }
                         let c = host.at(m.o);
                         let (ex, ey) = match &m.sticker {
                             Some((st, at)) => host.reach(st, m, *at, c),
                             None => (ex, ey),
                         };
-                        let sticker = m.sticker.clone();
-                        Spot { c, ax, ay, ex, ey, hw: m.hw, hh: m.hh, outline, sticker }
+                        Spot { c, ax, ay, ex, ey, hw: m.hw, hh: m.hh, outline, sticker, cells }
                     })
                     .collect()
             })
@@ -488,6 +675,17 @@ impl Stack {
                 continue;
             }
             let q = p.map(|p| self.host.at(p));
+            if q.iter().any(|q| q.0.is_nan()) {
+                continue;
+            }
+            let up = match &self.host {
+                Host::Tube(all, _) => all[0].turn.0,
+                _ => 0.0,
+            };
+            let q = q.map(|c| {
+                let t = if up > 0.0 { c.1 - up * ((c.1 - q[0].1) / up).round() } else { c.1 };
+                (c.0, t)
+            });
             if let Host::Sticker(st) = &self.host {
                 // a facet that crosses the cut of a cone stays whole on one side of it
                 let mid: Vec3 = std::array::from_fn(|i| (p[0][i] + p[1][i] + p[2][i]) / 3.0);
