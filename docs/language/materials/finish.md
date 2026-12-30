@@ -40,6 +40,8 @@ radio = shape {
 | the edges that a `bevel` or a `round` made | `finish (faces(body, made: bevel)) with: steel` |
 | a side of a sheet | `finish panel.front with: steel`, after `double_sided` and `thicken` |
 | the copies of an array | `finish knobs with: [brass, steel]`: the list repeats |
+| some parts or faces | `finish [lid, base, knob] with: steel` |
+| some parts, each with its own | `finish [p0, p1, p2, p3] with: [brass, steel]`: brass, steel, brass, steel |
 | a part inside an instance | `finish knob.cap with: steel`, where `part knob = my_knob()` |
 | a flat shape on a face | a [decal](decals.md) |
 | all parts | `finish all with: brass` |
@@ -52,8 +54,10 @@ radio = shape {
   [a pattern goes through the part](solid-patterns.md).
 - **On the front face, the first copy is at the right side of a viewer**, because `+X` is to the left there. For red,
   amber, green from left to right, write the list from right to left.
-- **A list needs the whole array.** `finish (planar(…) on knobs) with: [a, b]` paints that face of each
-  copy with the first entry only.
+- **A list also works on a face of an array.** `finish (planar(…) on knobs) with: [a, b]` paints that face
+  of the first copy with `a`, of the second with `b`, and so on.
+- **In a list of parts, an array is one entry**: all its copies take one material. `finish knobs with: [a, b]`
+  gives each copy its own, and `finish [knobs, lid] with: [a, b]` gives `a` to all the knobs.
 - A `shape` keeps its own finishes when you use it as an instance. The shape that uses it can
   replace them, and wins.
 - `with:` also takes a texture. It becomes the `base_colour:` of a plain material.
@@ -66,5 +70,6 @@ finish body with: 0.5                                         # E-SORT: give a m
 finish body with: chrome                                      # E-NAME: no such name; write the `let` first
 finish (faces(body, made: bevel)) with: steel                 # W-FINISH-EMPTY: this body has a `round` and no `bevel`, so nothing is painted
 finish knobs with: [brass, steel, brass, steel, cream]        # N-MATERIAL-COUNT: five materials for four copies
+finish (planar(normal: (0, 0, 1)) on [body, knobs]) with: steel   # E-SORT: write `finish [(… on body), (… on knobs)] with: steel`
 finish body with: steel                                       # N-FINISH-OVERRIDE: `body` has two finishes, and the last one wins
 ```
