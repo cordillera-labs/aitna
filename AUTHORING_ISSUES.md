@@ -7204,7 +7204,7 @@ step. DECISIONS says "an uneven scale realizes in place".
 **Proposed fix.** A matrix with orthogonal columns is `R · D`, a turn and an uneven scale. `D` can stay inside
 the boolean, as the even scale does. `R` is then the pose.
 
-## AF-413 — a component cannot take a colour that its user chooses, unless it lists each option again
+## AF-425 — a component cannot take a colour that its user chooses, unless it lists each option again
 
 **Kind:** a gap in named choices · found with the inlaid table (2026-12-30)
 
