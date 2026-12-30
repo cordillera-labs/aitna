@@ -569,6 +569,7 @@ def _stamp(r):
         f"ring count:{r.randint(3, 8)} radius:{_f(r, 0.4, 1.2)} of {{ {body} }}",
         f"radial count:{r.randint(3, 8)} radius:{_f(r, 0.4, 1.2)} of {{ {body} }}",
         f"linear count:{r.randint(2, 6)} offset:{_vec(r, 0.2, 0.6)} of {{ {body} }}",
+        f"linear count:{r.randint(2, 6)} along ({_rail(r)}) roll:{_f(r, 0, 3)} of {{ {body} }}",
         f"grid rows:{r.randint(2, 4)} cols:{r.randint(2, 4)} gap:{_vec(r, 0.3, 0.6)} of {{ {body} }}",
         f"mirror axis:{r.choice(['x', 'y', 'z'])} of {{ {body} |> move {_vec(r, 0.2, 0.5)} }}",
         # place a body at each frame of a bare layout combinator (a FrameSet)
@@ -645,7 +646,15 @@ def generate_structured(seed: int):
         else:
             lets.append(f"  let {m}: Material = material base_colour:{_rgb(r)} "
                         f"roughness:{_f(r, 0.2, 0.8)} metallic:{_f(r, 0.0, 1.0)}")
-        finishes.append(f"  finish {r.choice(pnames)} with:{m}")
+        own = random.Random(f"{m}{len(pnames)}{lets[-1]}")     # keeps the draws below as they are
+        if len(pnames) > 1 and own.random() < 0.5:      # a list of parts, and of materials
+            some = own.sample(pnames, own.randint(1, min(len(pnames), 4)))
+            if own.random() < 0.6:
+                lets.append(f"  let {m}b: Material = material base_colour:{_rgb(own)}")
+                m = f"[{', '.join(own.choices([m, m + 'b'], k=own.randint(1, 3)))}]"
+            finishes.append(f"  finish [{', '.join(some)}] with:{m}")
+        else:
+            finishes.append(f"  finish {r.choice(pnames)} with:{m}")
 
     if r.random() < 0.5:                              # transform-channel animation
         sp = f"spin{u}"
@@ -1171,13 +1180,14 @@ def soundness(n: int = 400):
 # animation mode or named argument that no generator writes makes the coverage audit red.
 # The hand-written list before this one said 76 of 76 while 45 words had no program.
 COVERAGE_EXCLUDED = {
-    "superfrustum": "no kernel builds it (E-UNBUILT)",
-    "skin": "retired, and both checkers refuse it",
+    **{word: "no kernel builds it (E-UNBUILT)" for word in ("superfrustum", "mesh")},
+    **{word: "retired, and both checkers refuse it" for word in ("skin", "field")},
     # No generator writes these yet. `gen_signatures.py` makes a legal call of each one.
     **{word: "only the signature cases have it" for word in (
-        "bezier", "boundary", "bounds", "field", "frame", "fuse", "mesh", "path", "point",
+        "bezier", "boundary", "bounds", "frame", "fuse", "path", "point",
         "reverse", "steps", "stops", "then", "cuts:", "made:", "up:", "alpha:", "colours:",
-        "decode:", "emission:", "emission_strength:", "filter:", "flow:", "flow_width:",
+        "decode:", "emission:", "emission_strength:", "filter:", "flow:", "flow_width:", "frame:",
+        "stretch:", "phase:",
         "image:", "ior:", "name:", "pitch:", "range:", "transmission:")},
 }
 
@@ -1207,7 +1217,10 @@ _COVERAGE_FORMS = {
     "selective bevel": r"bevel\(\(?(edges|\(*∂)", "selective round": r"round\(\(?(edges|\(*∂)",
     "faces from": "faces from", "of [cycle]": r"of \[", "binder: index": "index ->",
     "binder: Frame": "Frame ->", "pattern": r"pattern\(", "texture": r"texture\(",
-    "material": r"material\(", "count in <…>": "count in <", "where": r"\n  where ",
+    "material": r"material\(", "count in <…>": "count in <",
+    "Solid in <…>": "Solid in <", "Material in <…>": "Material in <",
+    "Vec3 in <…>": "Vec3 in <", "Shape in <…>": "Shape in <",
+    "a pick by name": r"\(grip: bar", "where": r"\n  where ",
     "import": r"^import ", "port of an instance": r"by: ?foot", "attach": r"\n  attach ",
     "finish": r"\n  finish ", "anchor": r"\n  anchor ", "joint": r"\n  joint ",
     "animate": r"\n  animate ", "emboss": r"\n  emboss ", "engrave": r"\n  engrave ",

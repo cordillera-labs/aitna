@@ -63,8 +63,10 @@ use aitna_core::compile::Params;
 use aitna_core::finish::PartMaterials;
 use aitna_core::ir::AssetIR;
 use aitna_core::profile::Profile;
+use aitna_core::texbake::TexRes;
 use wasm_bindgen::prelude::*;
 
+use super::three::{build_three_scene, Rasters};
 use super::{
     assemble, bake_animation_shared, compile_entry, entry_index, fail, material_clips, mesh_cache,
     parse_profile, realize_parts, shape_at, timed, Animation, BakeWarm, PartOut, RealizeOut,
@@ -84,7 +86,10 @@ const TRACK_SAMPLES: usize = 24;
 pub struct BuildSession {
     src: String,
     path: String,
-    /// The slider binding, or the reason `params_json` did not parse.
+    /// The values of the params as the caller wrote them.
+    params_json: String,
+    /// The number params, or the reason `params_json` did not parse. The parse of the source
+    /// fills it, because only the program says which value names an option of a pick.
     params: Result<Params, String>,
     /// The virtual workspace (resolver and import base), or the reason
     /// `overlays_json` did not parse.
@@ -235,7 +240,7 @@ impl BuildSession {
     /// has nothing left to do, and when it fails.
     fn with_motion(
         &mut self,
-        step: impl FnOnce(&mut Motion, &PhaseArgs<'_>) -> Result<bool, String>,
+        step: impl FnOnce(&mut Motion, &PhaseArgs<'_>, &AssetIR) -> Result<bool, String>,
     ) -> bool {
         if self.params.is_err() || self.workspace.is_err() || self.entry_name().is_err() {
             return false;
@@ -254,15 +259,37 @@ impl BuildSession {
         let motion = self
             .motion
             .get_or_insert_with(|| Motion::new(&a, ir, TRACK_SAMPLES, PREVIEW_KEYS));
-        step(motion, &a).unwrap_or(false)
+        step(motion, &a, ir).unwrap_or(false)
     }
 
     /// Parse the source once. The result stays in the session.
     fn parsed(&mut self) -> &Result<Vec<Stmt>, String> {
-        let src = &self.src;
-        self.prog.get_or_insert_with(|| {
-            aitna_core::parse(src).map_err(|e| format!("parse: {}", e.message()))
-        })
+        if self.prog.is_none() {
+            let none = aitna_core::modules::Resolver::default();
+            let (resolver, base) = match &self.workspace {
+                Ok((r, b)) => (r, Some(b.as_path())),
+                Err(_) => (&none, None),
+            };
+            let opened = aitna_core::picks::open(
+                &self.src,
+                &self.path,
+                None,
+                &self.params_json,
+                base,
+                resolver,
+            );
+            self.prog = Some(match opened {
+                Ok(b) => {
+                    self.params = Ok(b.params);
+                    if let Ok((r, _)) = &mut self.workspace {
+                        *r = b.resolver;
+                    }
+                    Ok(b.program)
+                }
+                Err(e) => Err(e.to_string()),
+            });
+        }
+        self.prog.as_ref().expect("parsed above")
     }
 
     /// The entry shape's name by the `/api/ir` rule
@@ -437,7 +464,7 @@ impl BuildSession {
             mat_clips,
             Some(base_dir.as_path()),
             prof,
-            texture_size,
+            texture_size.map_or(TexRes::Auto, TexRes::Px),
             false,
             warm,
         )
@@ -456,7 +483,8 @@ impl BuildSession {
         BuildSession {
             src: src.to_string(),
             path: path.to_string(),
-            params: aitna_core::compile::params_from_json(params_json),
+            params_json: params_json.to_string(),
+            params: aitna_core::picks::values_from_json(params_json).map(|_| Params::new()),
             workspace: session_workspace(path, overlays_json),
             prog: None,
             ir: None,
@@ -510,7 +538,7 @@ impl BuildSession {
 
     /// The body of [`BuildSession::motion_step`]: `true` when it did something.
     fn step_motion(&mut self) -> bool {
-        self.with_motion(|m, a| m.step(a))
+        self.with_motion(|m, a, ir| m.step(a, ir))
     }
 
     /// Search the tracks for the jumps of the coupled joints: at most one compile.
@@ -518,8 +546,9 @@ impl BuildSession {
     /// [`BuildSession::channel_tracks`] has two samples at each jump. No clip reads
     /// them, so the IDE takes these steps last.
     pub fn jump_step(&mut self) -> String {
-        let (more, t) =
-            aitna_core::timings::collect(crate::clock, || self.with_motion(|m, a| m.jump_step(a)));
+        let (more, t) = aitna_core::timings::collect(crate::clock, || {
+            self.with_motion(|m, a, _| m.jump_step(a))
+        });
         if more {
             t.to_json().to_string()
         } else {
@@ -594,7 +623,7 @@ impl BuildSession {
             return 0;
         };
         let units = raster_units(&real.parts);
-        let warm = BakeWarm::new(&real.parts, Some(base_dir.as_path()));
+        let warm = BakeWarm::new(&real.parts, Some(base_dir.as_path()), prof);
         let n = units.len() as u32;
         self.staged = Some(Staged {
             warm,
@@ -646,6 +675,52 @@ impl BuildSession {
         })
     }
 
+    /// The direct Three.js snapshot of this session ([`super::three`]), for the
+    /// live viewport. `stage` is `"rest"` (no raster), `"preview"` (each raster at
+    /// `size`) or `"full"`. `known_json` is the list of the resource keys that the
+    /// caller shows now: the snapshot sends the bytes of the others only. With
+    /// `shaders` false each pattern bakes, for a driver that refuses a shader. The
+    /// `omits` list of the review holds `"textures"` when a slot waits for its
+    /// raster, and the caller then asks for the next stage.
+    pub fn realize_three(
+        &mut self,
+        stage: &str,
+        size: u32,
+        known_json: &str,
+        shaders: bool,
+    ) -> Result<super::ThreeSceneOut, JsError> {
+        let rasters = match stage {
+            "rest" => Rasters::None,
+            "preview" => Rasters::Preview(size.clamp(16, 2048)),
+            "full" => Rasters::Full,
+            _ => return Err(JsError::new(&format!("three: unknown stage `{stage}`"))),
+        };
+        let known: Vec<String> = serde_json::from_str(known_json)
+            .map_err(|e| JsError::new(&format!("three: known keys: {e}")))?;
+        let known = known.into_iter().collect();
+        let (out, t) = aitna_core::timings::collect(crate::clock, || {
+            if let Err(out) = self.prepare_parts(None) {
+                return Err(out.refusal());
+            }
+            let (Some(Ok(ir)), Some(real), Ok((_, base_dir))) =
+                (&self.ir, &self.realized, &self.workspace)
+            else {
+                unreachable!("prepared")
+            };
+            build_three_scene(
+                &ir.shape,
+                real,
+                Some(base_dir.as_path()),
+                rasters,
+                &known,
+                shaders,
+            )
+        });
+        let mut out = out.map_err(|e| JsError::new(&e))?;
+        out.timings = t.to_json().to_string();
+        Ok(out)
+    }
+
     /// The FIRST FRAME: the GLB at the rest pose, with no texture channel and no
     /// animation. It needs the meshes and nothing else. The review says what is left
     /// out (`omits`). [`RealizeOut::is_final`] is `false`.
@@ -672,7 +747,7 @@ impl BuildSession {
                     &[],
                     Some(base_dir.as_path()),
                     prof,
-                    None,
+                    aitna_core::texbake::TexRes::Auto,
                     false,
                     None,
                 )

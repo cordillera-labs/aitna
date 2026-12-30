@@ -8,6 +8,20 @@ must agree bug-for-bug.
 
 ---
 
+## A program with picks must go through `picks::open` (2026-12-30)
+
+`param handle: Solid in <knob, lever>` has no meaning for the evaluator. `picks.py` / `picks.rs` replace each
+read of a pick before the checker and the compiler, and an instance of a shape with picks then names a
+VARIANT, `drawer‹1›`. Three things follow.
+
+- **A new caller that parses and compiles must use the entry.** `picks::open` (Rust) and `picks.prepare`
+  (Python) give the program, the resolver and the numbers. The imported modules in that resolver hold
+  the variants, so the resolver belongs to the program. Rust refuses an instance whose pick has no option.
+- **A place that makes an id or a message from the name of a shape must call `plain`.** The mark reached
+  the part ids of `attach unit(…)`, the skip rows and the instance records before a test looked for it.
+- **Two rows of one text can be two rows.** A variant and its shape have the same source lines. The dedup of
+  `Checker.err` compares the shape too, or the row of the variant hides the row of the author's shape.
+
 ## Values & Types
 
 ### BOOL_IS_A_FLOAT: `true`/`false` are numeric values (1.0/0.0), but a `Bool` *type* — two layers that must not be conflated
@@ -3101,11 +3115,22 @@ gate can pass while the output has silently moved.
 The rule that makes the field safe: **the id must be constant across each of the
 KERNEL's coplanar faces.** Two triangles of one face then agree on `face_id`, and
 two triangles of different faces already differ in `coplanar_id`, so `same_face`
-returns exactly what it returned with no ids at all. `csg::per_face_ids` obeys it
-by importing the operand ONCE untagged, reading each triangle's `coplanar_id`
-back through `get_mesh_gl`, and importing a second time with one id per face. The
-whole corpus is then bit-identical to the untagged realize, which is the test
-that matters — the ε metric gate is too coarse to see this class of change.
+returns exactly what it returned with no ids at all. The whole corpus is then
+bit-identical to the untagged realize, which is the test that matters — the ε metric
+gate is too coarse to see this class of change.
+
+**Since 2026-12-30 the port gives no id at all in the usual case.** `csg::kernel_faces`
+imports the operand once and reads each triangle's `coplanar_id` back through
+`get_mesh_gl`. A triangle of a result keeps the `coplanar_id` of the operand triangle that
+it was cut from, so that number leads back to the face, and the face to a triangle of the
+mesh. Two cases still need an id for each face, and a second import (`csg::Side::new`):
+
+* **A union of two solids whose boxes are apart.** The kernel joins them
+  (`boolean3.rs::compose_meshes`) and calls `set_normals_and_coplanar` on the result, which
+  numbers the faces again. The numbers look valid, and they name other faces. The export of
+  12 files had paint on the wrong triangles before the port knew this, and the geometry was
+  equal to the bit. Compare the layers too, and not the mesh alone.
+* **An operand with a dropped sliver** and more than one id. The sliver keeps its own id.
 
 Two more traps in the same field, both avoided rather than survived:
 
@@ -3119,8 +3144,30 @@ Two more traps in the same field, both avoided rather than survived:
   A port that ever adds vertex properties (UVs, normals) must revisit this.
 
 `run_original_id` is the other native provenance field, at OPERAND granularity.
-Do not write it: the kernel SORTS the output triangles by it
-(`manifold_meshgl.rs:268-273`), so writing it reorders the output mesh.
+The kernel SORTS the output triangles by it (`manifold_meshgl.rs:268-273`), and without
+one it takes the number of the import. So the order of two IMPORTS decides the order of the
+triangles. `csg::import` writes the number, and `csg::from_kernel` puts the triangles of
+operand `a` first: a kept operand can be older than the other one.
+
+## The preparation of a boolean can cost four times the cut (2026-12-30)
+
+One step of the `bulge` slider of `bombe_chest` took 4.3 s: 222 booleans, and most cut a small
+piece with one curved body of 12,296 triangles. The cuts took 0.5 s. The gates and the imports
+of the operands took 2.7 s, and 1.9 s of it prepared a mesh that was prepared before. Now the
+step takes 1.3 s (5.1 s and 1.4 s in Chromium), with the same bytes.
+
+- **Look for equal SHAPES and not equal nodes.** The provenance ids of two equal bodies
+  differ, so a key with them finds nothing. `csg_store` keys on positions and triangles alone,
+  and `csg::boolean` puts the layers on after the cut.
+- **A `HashMap` with the standard hasher is the slow part of a mesh gate.** Buckets by vertex
+  (`csg::Sides`) made the test for a closed surface 12 times cheaper in instructions. For the
+  crossing test a sorted grid needed MORE instructions than the hash grid, and a walk of the box tree
+  against itself (`shade::Tree::touching_pairs`) needs the fewest of the four that were tried.
+- **A cut copied the shading patches of its whole operand,** and a chain of cuts had 60,000 of
+  them for 4,300 triangles. `csg::both_fields` keeps those near the result.
+- **A store that is a little too small is as slow as none.** The chest needs 55 MB for a step.
+  At 48 MB with the results of cuts kept as operands too, each drawer pushed out the bodies
+  that the next drawer needs, and the step took 1.9 s and not 1.3 s.
 
 ## Surface AREA is a much sharper kernel differential than volume — 45 of the material gate's 113 FAILs are single-slot parts
 
@@ -4324,8 +4371,8 @@ folded fill by name (`csg::fill_contours`). The tests are
 `a_drilled_plate_has_no_folded_face` and `a_perforated_region_has_no_folded_fill`.
 
 **A second trap of the same import.** The kernel drops degenerate slivers when it
-imports an operand. `csg::per_face_ids` paired the triangles of the two sides and
-gave up when the counts differed, so ONE dropped sliver discarded the provenance
+imports an operand. `csg::per_face_ids` (now `kernel_faces`) paired the triangles of the
+two sides and gave up when the counts differed, so ONE dropped sliver discarded the provenance
 of the whole operand. Each `finish (faces from …)` on it then painted nothing,
 with a `W-FINISH-EMPTY`. Now only a triangle without a partner falls back.
 
@@ -4340,6 +4387,31 @@ status lamp. The identity now includes the call site (`evaluator._CALL_SITE`). T
 new vector agreed with the Rust vector to six digits, and Rust had never seen the
 fix. A name of the enclosing scope is evaluated outside the chain of calls, or its
 identity would depend on who reads it first.
+
+## Equal nodes of two operands shared one face identity
+
+Found 2026-12-28 on the hexapod (AF-110), fixed 2026-12-29. The IR wire has no source spans, so the
+Rust identity of a face is a hash of the STRUCTURE of its node. A `finish … region` target is matched
+by structure too, but the set of its ids holds each node BELOW it. Two bevelled slabs of different
+thickness hold the same `quad`, so `faces from` one slab also took the flat faces of the other.
+`select.rs::part_ids` now names the parent as well, for a node that occurs more than one time in the
+part. `realize_part` holds these ids for the time of one realization, by the address of the node, and
+`target_ids` reads the same ids back. Two rules follow:
+
+- Realize a part through `realize_part`, or its ids and those of `target_ids` can differ.
+- A copy of a node that the realizer makes has another address, so it gets the structural id.
+  `target_ids` holds that id too.
+
+The defect needed two operands with a shared leaf, and no GLB of the 349 programs of the corpus
+changed with the fix.
+
+## A `segment` is a tuple as a value and a `Path` as a field
+
+The reference holds a `segment` as `("segment", a, b)`, so an axis can read its ends. `geo_to_json`
+wrote that tuple as a bare array for a section or a profile, and the Rust reader has no such node
+(AF-282). `evaluator.py::_seg_path` now makes the `Path` where the segment becomes a field. In the
+other direction, Rust put an `Xf` round a moved segment, and the reference moves the two ends
+(AF-193, `eval.rs::apply_mat_place`). `segment_fields_probe` holds each field in both kernels.
 
 ## The first corner of a non-convex face can point the wrong way
 
@@ -5550,22 +5622,20 @@ work it reproduces.
 Found 2026-10-19, carrying the texture-space layer (R18) through the kernel
 boolean. `manifold-rust` gives the port ONE per-triangle channel, `face_id`,
 and the provenance id already rides it. The texture-space map rides it too, as
-a PAIR: `csg::pair_ids` gives each distinct `(provenance id, texture map)`
-pair one id, and maps the output ids back to both layers.
+a PAIR: each distinct `(provenance id, texture map)` pair has one id, and the output
+ids lead back to both layers. (Since 2026-12-30 only `csg::Side::new` gives ids, in the two
+cases of "`MeshGL.face_id` is not an inert tag". Else the faces lead back to both layers.)
 
 Why the geometry cannot change: the kernel reads `face_id` only in
 `TriRef::same_face`, which also requires equal `mesh_id` and `coplanar_id`.
-`per_face_ids` makes the id constant across each kernel coplanar face (the
-first triangle decides), so a pair id refines nothing that `coplanar_id` does
-not already separate. To keep even the ids the same, a pair takes the
-provenance id itself when that id occurs with one map only; a boolean with no
-placement below it sends the kernel exactly the ids it sent before. The unit
+The id is constant across each kernel coplanar face (the first triangle decides), so
+a pair id refines nothing that `coplanar_id` does not already separate. The unit
 test `a_kernel_union_carries_each_operands_texture_map` checks that the
 positions, triangles and provenance of a union are bit-identical with and
 without the placement mark.
 
 The landmine: a per-TRIANGLE id that is NOT constant across a face does change
-the geometry (`per_face_ids` documents the 1680-vs-1656 vertex measurement).
+the geometry (`kernel_faces` documents the 1680-vs-1656 vertex measurement).
 Any future layer that rides `face_id` must go through the same per-face rule.
 
 ## After the R10 rename, `base_color` and `colors` still occur in two records — and they are correct there
@@ -6292,6 +6362,20 @@ a pure function of its record, so key the work, not the result. A new per-slot
 raster path needs the same memo, and a corpus asset with many instances of one
 textured part is the test.
 
+## One raster of a footprint cannot hold the texture of the face (FIXED 2026-12-30)
+
+A decal on a face with a pattern made the whole face white in the GLB (AF-391). The writer
+baked the decal to one raster over the footprint, on the plain colour of the host. The sampler
+clamps to the border of that raster outside the footprint. A textured host has no plain
+colour, so the border took the default.
+
+**Fix.** A slot with a decal and a texture takes the atlas (`solid_trees`), in each `uv:` mode.
+The raster of the decals is affine in the colour of the host, `c = paint + keep · host`, so
+one bake over black and one over white give a sheet (`texbake::DecalSheet`). The atlas mixes
+the sheet over the tree of the host at each texel. A face with a plain colour keeps the small
+raster. **Guard:** `rp_decal_on_pattern` in the render-parity gate, which compares with
+Blender. No earlier probe had a decal on a texture, so no gate saw the defect.
+
 ## The SOLID bake runs once per distinct input (FIXED 2026-10-22)
 
 `aitna export glb aitna/eval/programs/solar_concentrator.aitna` took 111 to 144 s
@@ -6548,6 +6632,95 @@ PR #41 found the defect. It existed before #41.
   takes `params`. Its `TRACK_CACHE` compares `params` beside the rig key,
   because a slider can change a coupled table and leave the rig record as it
   was. The `rig_key` formula does not change, so the Rust key stays equal.
+
+## Move the scope with the expression (2026-12-30)
+
+`Env` holds the scopes as a stack, and a `Scope` says where an expression is written. Two
+mistakes gave a value from another scope (AF-320), and only one of them can panic.
+
+- **One `in_scope` around two expressions.** A layout `row |> move(d)` has two of them: `row`
+  is written where its `let` is, and the pipe where the reader is. `harvest_comb_level` now
+  gets the environment of the READER, and it enters `comb.at` for the layout alone.
+- **An expression without its scope.** `Env::defs` holds the names of the body and, below
+  them, those of the file. `resolve_def` gave both the scope of the body. Use `Env::follow`,
+  which returns the expression AND its scope, and not `bound_def_expr`, when you evaluate
+  what you found.
+- **A test with one name for one value cannot see it.** Give the file, the shape and the
+  binder the SAME name with three values. No program of the corpus does that, so all gates
+  were green. `HOLDS` in `aitna/test_naming_law.py` has twelve such pairs.
+- **A walk of the source tree has the same duty.** The browser's edits follow a name to its
+  literal with no `Env`. They did not move the scope, and a `param` or a closure parameter did
+  not hide the `let` of the file (AF-321). `find_let` returns the value AND its scopes. In
+  Python, a closure records no end span: `bound_inside` asks the nodes in it.
+
+## A shared sort for cold call sites saves little of the wasm download (2026-12-29)
+
+Each `sort_by` with its own closure is a full copy of the standard sort. The module holds 554
+such functions, 674 kB before compression (tree `bdf80aa2`, after `wasm-opt -O1`). They
+compress well: with ALL their bodies cut out, the brotli size falls by 7.1 %, and by 5.1 %
+for the sorts that are not in a dependency.
+
+One helper sorts an index list through a `dyn Fn` and then moves the elements. A trial on 12
+cold sites saved 7,469 bytes, 0.46 %, which is 91 % of what a cut of these bodies saves. The
+ten largest groups can save 1.4 % at most. An estimate for ALL cold sites is 3.6 %, for about
+100 edits, so the trial was dropped. To measure such an idea before any code: cut the
+function bodies from the finished module and compress it again.
+
+## The JSON form of `geo` costs little, except in a model with much evaluation (2026-12-29)
+
+`PartNode::geo` is a `serde_json::Value`, and `realize_part_in` decodes it to a `Geo`. This
+looks like a large cost. A count of instructions (callgrind, native, tree `13899520`) says
+that it is not, for two of three models. "JSON" is the own cost of the functions of serde
+and of `Value`; the memory that they allocate counts under "memory".
+
+| Model | Command | JSON | Memory | Mesh kernel | Exact numbers |
+|---|---|---|---|---|---|
+| `hexapod` | `review` | 1 % | 34 % | 42 % | 0 % |
+| `night_runner` | `review` | 1 % | 39 % | 35 % | 2 % |
+| `speedway`, an early draft | `export glb` | 13 % | 39 % | 2 % | 19 % |
+
+- **A decode that borrows the `Value` gave no gain that we could measure.**
+  `Geo::deserialize(v)` in place of `from_value(v.clone())` gave the same bytes and the same
+  time on the speedway of `9b19ff72`, so the change was dropped.
+- **The clip bake is the larger cost there.** `anim::bake_clip_shared` takes 40 % of the
+  instructions of that speedway export, because it evaluates the shapes again. A compile of
+  the joints without the shapes removes that work and a part of the JSON cost with it.
+
+## `wasm-opt -Oz` makes the first frame slower (2026-12-29)
+
+`build-wasm.sh` ran `wasm-opt -Oz`. The module without `wasm-opt` is faster, and `-O1` is
+as fast as that one and smaller than both.
+
+Chromium (Playwright, headless, a 4-core container), a new browser and worker for each run,
+random order, median of 7 runs. The first frame is `BuildSession` plus `realize_rest`, in
+milliseconds. A second copy of the `-Oz` and the `-O1` build is the control: two copies
+differ by at most 3.5 %. Tree `6dbadc68`, rustc 1.98.0, binaryen 134.
+
+| Model | `-Oz` | `-O1` | no `wasm-opt` |
+|---|---|---|---|
+| `planetary_gearbox` | 1017 | 743 | 739 |
+| `hexapod` | 1422 | 1171 | 1202 |
+| `solar_concentrator` | 815 | 619 | 586 |
+| `sensor_tower` | 2071 | 1831 | 1771 |
+| `faceted_gem` | 76 | 49 | 47 |
+| brotli, bytes | 1,577,873 | 1,538,766 | 1,606,106 |
+
+- **One pass is the cause: `inlining-optimizing`.** `-Oz --skip-pass=inlining-optimizing`
+  has the times of `-O1`, and its brotli size is 1.7 % below `-Oz` (binaryen 133, tree
+  `9336a486`). `-O2` runs the pass too, and it is as slow as `-Oz`.
+- **Only the cold run is slower.** A later edit on the same worker takes the same time in
+  each build. The likely cause is that V8 needs longer to optimize the larger functions.
+  This is NOT VERIFIED: nobody profiled the tiers of V8.
+- **The output does not change.** The GLB and the review of the first frame and of the full
+  build are equal byte for byte in both builds, on the 14 IDE examples.
+- **Firefox and Safari are not measured.**
+- **CI and the deployment did not run `wasm-opt` before this entry.** `ide-ci.yml` did not
+  install binaryen, and `deploy-ide.yml` installed the Ubuntu 24.04 package, version 108,
+  which the script refuses. So the deployed IDE had the module without `wasm-opt`: it had
+  the fast first frame, and 67 KB more to download than `-O1`. The slow `-Oz` module was on
+  local machines only. Both workflows now install binaryen 134, and with `CI=true` the
+  script and the size check fail when they cannot run.
+- **Without `coalesce-locals`, `wasm-opt -Oz` did not end in 60 seconds** on this module.
 
 ## The `opt-level` of the wasm profile (2026-10-24)
 
@@ -6966,28 +7139,6 @@ were too small by 1.1e-5 and 5.6e-5. The Rust hull holds every point of its oper
 (`tests/hull_op.rs`). The mesh gate allows 1e-4, so both pass. If a hull part fails the gate
 on its volume, compare the vertex counts before you look for a defect in `hull.rs`.
 
-## `--bake-check` says "reproduces exactly" and compares within the tolerance (2026-12-28)
-
-A full bake moved about 45 mesh, material and animation goldens of assets that no change had
-touched, and `--bake-check --only <asset>` then said that each committed file "reproduces
-exactly". That looked like state that leaks from one asset to the next. It is not.
-`mesh_equiv.py` and `material_equiv.py` print that text when `compare_part` finds nothing
-outside the GATE tolerance, and the material gate does not grade `area` at all. An exact
-comparison gave these results:
-
-- **No order effect was found.** Each tested asset gives its moved value as the first asset of
-  a fresh process, again after itself and after other assets, and on the code before the change.
-- **The goldens are old.** The oldest commit of the shallow clone (`b56f4c5b`) gives the moved
-  mesh and material values too. Rust agrees with the new areas and not with the committed
-  ones: 34.2272 and not 46.9472 for `tower_crane::base_static`. The rest pose of
-  `maintenance_gantry` in `anim_equiv` moved with a later code change.
-- **Two assets really change from run to run:** the tangent unions of `fuel_depot` (see the
-  entry on the EXACT boolean) and one overlap depth of `raw_stamp_probe` at the `animation`
-  tier, in the ninth decimal.
-
-So a green `--bake-check` does not mean that the file is current. Read `git diff` after a bake,
-and compare a moved file with a bake of the code before the change.
-
 ## A ray that restarts after each hit misses the second face of a thin wall (2026-12-28)
 
 `inside` casts a ray and restarts it `1e-4` after each hit, in both kernels. A ray through
@@ -6995,6 +7146,30 @@ a wall thinner than that counts one hit of two, so a point in the AIR behind the
 as inside. A ray that clips the corner of a thin tube does the same at any wall thickness.
 `W-CLASH`, `W-OVERLAP` and `I-HIDDEN` therefore confirm a witness with the winding number
 before they report. A new rule that asks "is this point inside" must do so too.
+
+## A golden can be old and green, and one bake cannot prove that it is old (2026-12-28)
+
+**A tolerance hides an old golden.** A realizer change moved 43 mesh and material goldens on
+`main`, and nobody baked again. `--bake-check` graded them with the gate tolerance and said
+"reproduces exactly". It now says "within tolerance", and it names each golden that is not equal
+to the fresh bake, with the largest move.
+
+**Blender is not deterministic on more assets than `fuel_depot`.** Two full bakes of one commit
+on one machine gave different values for `sensor_tower` (area, 9e-5 relative), `water_tower_kit`
+(1e-6), and `hangar_lamp`, `indicator_console` and `smoothmin_probe` (1e-8). `fuel_depot` also
+changed the genus of `tank_left`. So bake twice before you commit a moved golden. When the two
+bakes differ from each other as much as from the golden, the golden is not old: keep it.
+
+**No state leaks from one asset to the next.** Each tested asset gives its moved value as the
+first asset of a fresh process, and again after other assets. Rust agrees with the new areas:
+34.2272 and not 46.9472 for `tower_crane::base_static`. Blender gives two values for one overlap
+depth of `raw_stamp_probe` at the `animation` tier, in the ninth decimal. The review goldens
+therefore hold a depth at six digits.
+
+**A bake after each wave of changes to the Blender backend finds old goldens.** On 2026-12-29 two
+bakes agreed on 116 mesh and material goldens that differed from the committed ones, by 1e-9 to
+1e-2. The code of the day before gave the committed values on the same machine, so the changes in
+`aitna/bpy/` moved them. No gate was red, because each move is inside the tolerance.
 
 ## Iris blades with edges of one radius cannot meet (2026-12-28)
 
@@ -7202,3 +7377,265 @@ up = +X. A bare joint to a Frame is a mount, so `hinge a to:pivot(p)` turns `a` 
 
 The default is on the wire of each frame with no `up:`, so it stays. `W-SEAT-TURN` reports the turn
 where a joint makes a seat.
+
+### SPARSE_SIGNS_NEED_A_MARGIN: a block of samples may be skipped only one cell further out than its corners
+
+`sdf.rs::extract_at` and `aitna/bpy/soft.py::extract` skip a block of lattice points if `|f|` at its centre is
+greater than the half diagonal of the block, because `|∇f| ≤ 1`. That proves the sign of each point, but it is not
+enough. A skipped point holds `±∞`, and the cut of an edge is a division by the difference of its two values. So the
+bound is the half diagonal PLUS one step: then no neighbour of a skipped point has the other sign.
+
+The bound holds only while each operator keeps `|∇f| ≤ 1`. A blend does, because its gradient is a mean. A height
+that is subtracted from a distance (the plan of the posed form, §3) does not, and it must bring its own bound.
+
+### ONE_VERTEX_PER_SHEET: a surface from a lattice is not a legal boolean operand by itself
+
+The first form of `sdf.rs::extract_at` put one vertex in each cell, as `fast-surface-nets` does. Where two sheets of a
+thin form pass through one cell, they shared the vertex, and an edge got four triangles. The export of the blend was
+fine, and a later cut of it failed: "a directed edge is used twice". An eval round found it (a hand with thin fingers,
+`smoothmin(…) ∩ halfspace(…)`). Four steps make the surface legal, and `a_surface_is_a_legal_operand` holds them:
+
+1. Each sheet in a cell has its own vertex (`cell_sheets`). On a face with four cuts, the sign at the CENTRE of the
+   face decides the pairs. Both cells at the face read the same fact.
+2. Two cells can still meet in two places of one face. Each place gets a vertex of its own.
+3. Find the cut of a lattice edge by a ROOT SEARCH, and not on a straight line between its two values. Beside a sharp
+   edge the straight line gives a point next to the solid. Its nearest point is then the edge itself, with a normal
+   between the two faces. That normal is no tangent plane. It made chips on each rim, and ripples on a fillet.
+4. The vertex that keeps a sharp edge can fold a triangle. A quad first takes the diagonal that keeps to the surface.
+   A triangle that still turns 18° from EACH normal of its three cells sends its vertices back to the means of their
+   cuts. Do not test against the normal of one cut: at a sharp edge that normal can be the one of the other face.
+
+With these steps none of 400 random blends of parts as thin as half a cell crosses itself. With a limit of 60° in step 4, 39 of them do.
+
+### A root search ends on the surface, and the sign there is rounding (2026-12-29)
+
+A change of 1e-9 in one size of `coral_heatsink` moved its top by 1e-4, and the two kernels differed by as much.
+Two defects had this one symptom, and each hid the other:
+
+- **The normal turned around.** The gradient of a triangle mesh is `±(p − q)/|p − q|`, with `q` the nearest point and
+  the sign from the inside test. The root search gives a `p` with `|p − q|` near 1e-13, where the inside test is only
+  rounding. The face normal then replaced the quotient only below 1e-14. Some cuts had a normal that points INTO the
+  solid, and step 4 above flattened the tip around them. The limit is now `sdf.rs::ON`, 1e-9 of the size, for a mesh
+  and for a cone. The root search stops nearer than that.
+- **The lattice was as symmetric as the form.** Lattice points at whole multiples of the step lie in the planes
+  `x = ±y` of a form around `z`, and on flat faces at round numbers. In such a plane two equal pieces are equally
+  near, and rounding chooses the normal. `sdf.rs::SHIFT` moves the lattice by about 0.01 of a step. Keep it small: a
+  shift of 0.1 to 0.4 of a step also breaks the ties, but it cut 0.8 of a step off the 56° rim of a cone, and it
+  made a fillet 1 % too full. A round form on a round lattice gets those two right only because they are aligned.
+
+With both, `coral` moves by 1e-7 at the top for a change of 1e-7. A mesh that is measured from another extracted mesh (a
+`weld(…, fillet:)`, an operand of a blend) amplifies each such choice, so look at its FIRST stage.
+
+## The stack of the evaluator (2026-12-29)
+
+`Env::eval` recurses through each `let`, `fn` and expression, and a stack overflow ends the
+process. Two things stop it (AF-118):
+
+- `eval::nested` counts the definitions, as the reference does (`vocab.MAX_NESTED`, 256). The
+  deepest corpus program (`iris_hatch`) has 40 open calls of `eval` in all.
+- `eval::stack_level` refuses when the stack is near its end. The count alone is not enough: one
+  definition can hold 64 brackets, and one call of `eval` takes up to 13 KB in a release build.
+  A new walk that goes through the bodies of the `fn`s must call it too. The facts of the `fn`
+  memo did not, and a chain of 5000 `fn`s ended the browser there.
+
+**A wasm module has TWO stacks.** The module owns one (`-zstack-size`, 16 MiB), and its addresses
+show how much is left. The engine owns the other, about 1 MB in a worker, and nothing shows it.
+A chain of small calls ends the second one first, so `stack_level` also counts the open calls in
+wasm: 600 at most. Measure this limit in a real browser. Node held 1000 calls, and Chromium
+stopped at 750. A `RangeError` there leaves the module in a state that no later call can trust,
+so the IDE then starts a new worker (`core-worker.js`, `dead`).
+
+The CLI runs its command on a thread with 256 MiB, because a main thread has 8.
+
+## A pattern in a shader has no mipmap (2026-12-29)
+
+A baked raster has mipmaps, so a pattern that is finer than a pixel shows its mean. A shader takes
+one sample for each pixel, and a fine pattern then sparkles when the camera moves. `pattern.glsl`
+gives each kernel the width of the pixel in cells, and the kernel drops what the pixel cannot hold.
+Four points are easy to miss:
+
+- `smoothstep(t, lo, hi)` and `clamp` are not linear, so the value at the mean of `t` is not the mean
+  of the values. A mask with 30 % rust becomes 0 % from far. `shader.rs` gives each such node its own mean.
+- The mean of each mask is not enough. The livery of `night_runner` cuts one field at two values, and
+  a cyan lies between them on almost no area. A blur of each mask gives both one half at the edge of a
+  dot, so each dot got a cyan rim that the design does not have. The kernel gate was green, because it
+  tests a point and not a pixel. The shader now takes the mean of the whole tree over eight taps, and
+  "a pixel shows the mean of the pattern inside it" tests that.
+- A normal is not linear either. The shader takes the mean of four normals in the pixel. With one
+  normal, the ridges of `pattern_coupons` were black with white points.
+- The GLB viewport is not the truth here. A render at 4× the pixels shows that the bright bands on
+  those ridges are an alias of the mipmaps. Compare both viewports with such a render, not with each other.
+
+## A comparison of two viewports can compare the panels (2026-12-29)
+
+The first run of `viewport-compare.mjs` gave a mean difference of 0.09 of 255 for each asset. The
+camera of an imported design was still far away, and the panels of the IDE lay over the canvas, so
+the model filled a few pixels. The tool now fits the camera, hides the panels and counts the pixels that the
+model covers. The browser test asks for a minimum of those pixels, and for a large difference with an empty view.
+
+Three more faults of that tool gave numbers that proved nothing, and it now holds each of them:
+
+- The near camera moved towards the centre of the model. It ended INSIDE `hazard_bollard` and beside
+  `maintenance_gantry`: both pictures were the background, so their difference was 0. It now stands before
+  the point of the surface that is nearest to the centre of the far picture.
+- A picture came 600 ms after the camera moved. A slow frame, or a pose that a frame had not applied, gave
+  another view. The pose, the camera, the render and the reading of the pixels are now one task, and the second viewport takes
+  the camera of the first.
+- The pixels of the model were those that differ from an empty view, so a light or a dark material
+  changed them. They now come from a flat white render of the model alone.
+
+A view with fewer than 1000 pixels of the model is an error, and `silhouette` counts the pixels that only one
+viewport covers.
+
+## A point inside a straight edge has a corner of rounding noise, and a mitre divides by it (2026-12-29)
+
+A plane that cuts a curved solid crosses facets, and it leaves a point in the middle of a straight edge of a
+facet. The two directions at that point are opposite, up to the rounding of the kernel.
+`bevel.rs::corner_points` moves a corner by `(â + b̂)·w / s`: both the sum and the sine `s` are then
+rounding, and their ratio has any size and any direction. `bevel(sphere(1) ∩ box((-0.2, -2, 0.3), (0.2, 0,
+0.9)), radius: 0.01)` got a spike of 34 mm, and a lofted block one of 0.6 m. No review code saw it. A corner
+whose sine is below `STRAIGHT` (1e-3) takes the straight inset. `bevel_cuts.rs` holds the law: a cut at the
+edges of a convex solid stays inside the solid.
+
+## A wave bump that is finer than the camera sees makes a highlight that stretches (2026-12-29)
+
+A brushed metal stretches its highlight across the grain. The usual way to draw this is an
+anisotropic lobe, which core glTF does not have. `normal: texture(pattern: wave, pitch: 0.0006,
+range: (0, 0.02))` gives the same look: the bump tilts the normals along X only, by a slope of about
+0.2, so one pixel holds a fan of normals across the grain. In Cycles the highlight of a plate changes
+from a round spot to a band. It is seen in a path tracer only. A renderer that reads a mip level of
+the normal map gets the mean normal and loses the fan at a distance.
+
+Two facts about the raster go with it:
+
+- A raster with square texels cannot hold a grain. A plate of 0.4 m with lines of 0.2 mm asks for
+  12 texels per line, and 4096² holds 3 % of that. The grain varies along X only, so fine texels on X
+  and coarse ones across hold it in 4096 × 1024 (`atlas::layout_texel`).
+- Waves whose pitches are in a simple ratio repeat on a part. A growth of 1.37 from one pitch to the
+  next does not.
+- One raster covers every part that uses a material. The steel parts of `planetary_gearbox` ask for
+  0.2 mm with `--texel-size`, and they hold 0.76 mm at 4096 px. The export prints a warning. A raster
+  for each part would hold more, and it is not built.
+
+## The depth at rest does not find a vehicle that leans the wrong way, and the angle that fits does (2026-12-29)
+
+The pace car of the speedway had the wrong sign on its lean joint, and no rule fired (AF-240).
+`W-CLASH` subtracts the depth at rest, and `W-OVERLAP` asks unrelated parts only. The first idea was
+a rule for the depth at rest of a jointed part against a part that is not in its joint chain.
+
+**Measured at the `animation` tier over 354 programs:** 69 of them hold such a jointed pair, 271
+pairs in total. Nearly all are joins that the author made: a pin in a bore, a wheel on its axle, a
+carriage round its tube. Neither the depth, the joint kind nor the place in the joint tree separates them from the car.
+
+**What separates them is the correction.** Turn the load of the rail about its direction of motion,
+and note the angles at which it fits. A join fits at no angle. A part that strikes something with one
+side is free over a wide range. A load that must stand flat fits in ONE narrow interval. `W-LEAN`
+asks for that interval, and its middle is the angle to write in the message: -10° on the straight and
+-44° in the turn, two times the bank of 5° and of 22°.
+
+Three traps, each measured on the speedway:
+
+- **One wheel is not a car.** A single part comes free at any turn that lifts it. The rule turns the
+  whole load of the joint.
+- **One strip is not a road.** The road has a part for each lane. Against one lane the car rolls away
+  on the other side, so all the parts together must close the interval.
+- **A cleat that crosses the end of a side rail has a narrow interval too** (`conveyor_tee`). There
+  the motion makes the depth, and `W-CLASH` has the pair, so the rule leaves it.
+
+`thicken(-0.2)` in the small form of AF-240 grows UP from the road and buries the car at each lean.
+The fixtures use `thicken(0.2)`.
+
+## A GLB has more vertices than the mesh, and a check that pairs them gives NaN (2026-12-29)
+
+`build_glb` writes a vertex once for each different shading normal at it. A sharp cube has 24 vertices in the
+GLB and 8 in the mesh. `ide/test/wasm-smoke.mjs` compared vertex `i` with vertex `i`, read past the end of the
+shorter list, and reported `worst NaN` on each asset. The GLB was correct. Nobody saw it, because no CI job ran
+the script. It now compares each TRIANGLE, corner by corner, and `ide-ci.yml` runs it.
+
+## A domain refused by the build finds wrong programs, and a full turn is not a free pass (2026-12-29)
+
+AF-31 makes a value outside a param's domain `E-CONSTR` at an instance call. The strict rule refused 11 of
+440 programs. In most of them a clip drives a `phase` past the one turn or the one lap that its domain gives.
+
+The tempting rule is "a domain of a full turn admits any angle". It is false. I built each of 74 such params at
+`a` and at `a + tau`: 67 give the same form and 7 do not (gear ratios, a distance on a track, a path that is
+open). A number of turns is what a clip wants, and the language can say it: a param with no `in` takes any value.
+
+- **`mod(…, tau)` at the call is wrong for a clip.** The joint value goes from `tau` to 0 between two keys, and
+  the interpolation turns the part back.
+- **The refusal found `block_and_tackle`.** Its chain path was open: a `catmull` is closed only if it repeats
+  its first point. All 28 links stood on the end of the path at the last key. The closed chain then ran through
+  the shank of the hook, and the review said so.
+- **It found a corner of `cleat_belt`** where the smallest rail gives a bore below the domain of the cleat.
+- **A range test needs a slack.** A JSON number is an f64, so `0.3` is below the exact `3/10`. The last key of a
+  clip is computed. The slack is 1e-9 (`param_domain.rs::SLACK`).
+- **The reference drops a refused instance, and a dropped instance has no joint.** `dof_values` read each missing
+  joint as 0, so a clip would hold a pose in silence. It now raises the error.
+
+## A mesh node holds one rest frame, so all clips must share it (2026-12-29)
+
+A scale track needs a mesh node whose axes are the axes of the scale and whose origin is the point that does
+not move. That frame is in the NODE, and a file has one node for each part. Two clips that each chose a frame
+of their own gave a correct first clip and a wrong second one. `anim.rs::part_plan` finds the frame from all
+channels together, before it makes a clip. A part that two clips move along different axes is reported.
+
+A second trap is in the comparison. A boolean gives another order of vertices when the part has another scale,
+so vertex `i` of the clip is not vertex `i` of the still export. Compare by position.
+
+## Three values of a channel do not show what it moves (2026-12-29)
+
+The first form of the part motion looked at a channel at 0, 0.38 and 1. A lid with `max(0, 1 - abs(q - 0.7) / 0.2)` is
+at rest at all three, so the clip left it still and no message said so. `q * w` is still for each channel alone. The
+search now uses the keys that the clip has anyway, and most rigs pay nothing: `dof_reach::part_reach` proves that a
+channel moves joints only. Without that proof the harbour crane took 49 s and not 5 s.
+
+A whole number of turns between two keys looks like no motion. The look between two keys is therefore at another
+share of each span (`anim.rs::rough_spans`).
+
+The static read had a hole of its own. A call names its `fn` at the head, and `expr_mentions` skips the head, because
+a builtin can have the name of a param. So `move(at(0.4))` with `fn at(x: length): Vec3 = (x, 0, q)` seemed not to
+read `q`, and the part stood still with no message. `dof_reach::reads` looks at the head too. A proof that skips work
+needs a test that does the work: `each_way_from_the_param_to_a_part_is_in_the_clip` builds random programs and compares
+each clip with full builds.
+
+## Two atlases of different sizes fail the render parity (2026-12-29)
+
+#122 gave the GLB a raster of 2048 × 1024 for `rusty_water_tank`. The bake of the Blender reference
+(`aitna/bpy/bake.py`) still stopped at 1024, so a hard edge had one blur in A and another in B: p95 ΔE00
+2.05 and 2.27, with a limit of 2.0. The GLB was the better picture. `test_render_parity` needs Blender, and
+no CI job ran it then, so #122 was green. `blender.yml` runs it now.
+
+The exporter chooses the size (`raster_budget.rs`), and the gate gives it to the bake (`bake.SIZES`).
+`atlas::Atlas::grown` and `bake.auto_layout` are the one layout in two languages, and the gate fails when
+the sizes differ, whatever ΔE00 says. After a change to the size of a raster, run
+`blender -b -P aitna/bpy/test_render_parity.py`.
+
+## A `blur` listener on `window` in the capture phase also hears each element (2026-12-30)
+
+`window.addEventListener("blur", fn, true)` runs when ANY element of the page loses the focus, not only
+when the page does. The press on a slider takes the focus from another element, so `pointerdown` and
+that `blur` came together. The IDE read the `blur` as "the hand let go", and a slider drag with a pause
+made a version in the middle. Compare `event.target` with `window` first (`ide/src/main.js`,
+`ide/src/slide.js`).
+
+## A stand-in of a request does not stop the connection of the browser (2026-12-30)
+
+`context.route` of Playwright answers a request, and the browser still opened a connection to `openrouter.ai`. A
+navigation makes the browser connect to the host before the stand-in gets the request: one connection for each
+of the three sign-in tests of `page-policy.test.mjs`. The browser also calls services of its maker. MEASURED with
+a proxy that writes each `CONNECT` in a log. The harness therefore starts the browser with
+`--no-proxy-server` and `--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1`, so no name has an address.
+
+## A `fracture` lost its part for 1 seed in 11, because a cut point was calculated two times (2026-12-30)
+
+`csg::convex_cell` cuts the faces of a cell one by one. Two faces share each edge and run along it in opposite
+directions, so they calculated the cut point two times, and the two results differ in the last bits. The kernel reads f32.
+When the two results are on the two sides of a rounding limit, the cell has an open edge, and the part is lost. A sweep of
+3,000 settings lost 282, some with 2 pieces.
+
+- The point is now calculated in one direction, whichever face asks. That left 7 of 3,000.
+- The rest came from planes that pass very near to a corner: the edge there is too short for f32. Rules with a tolerance
+  each moved the fault to another cell. The cell is convex, so a cell that fails the gate of the kernel becomes the hull of
+  its corners. 0 of 7,500 fail (`tests/fracture_sweep.rs`), and the volumes of the pieces add up to the solid.
+  15 cells of the sweep take the hull. The most that a corner is off its hull is 7e-9 m, the rounding to f32.
+- A test of one seed would not have seen this. A generator with a `seed:` needs a sweep.

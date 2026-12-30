@@ -1,0 +1,4 @@
+leg = shape {
+  part a = cube(1)
+  part b = leg() |> move((1, 0, 0))
+}

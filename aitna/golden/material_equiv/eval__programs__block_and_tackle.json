@@ -6,456 +6,6 @@
     "chain_falls__0__link_body": {
       "slots": [
         {
-          "area": 0.0158035047,
-          "area_fraction": 1.0,
-          "name": "aitna_clay",
-          "pbr": {
-            "alpha": 1.0,
-            "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
-              1.0
-            ],
-            "emission_color": null,
-            "emission_strength": null,
-            "ior": 1.5,
-            "metallic": 0.0,
-            "roughness": 0.5,
-            "transmission": 0.0
-          }
-        }
-      ],
-      "total_area": 0.0158035047
-    },
-    "chain_falls__10__link_body": {
-      "slots": [
-        {
-          "area": 0.0158035045,
-          "area_fraction": 1.0,
-          "name": "aitna_clay",
-          "pbr": {
-            "alpha": 1.0,
-            "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
-              1.0
-            ],
-            "emission_color": null,
-            "emission_strength": null,
-            "ior": 1.5,
-            "metallic": 0.0,
-            "roughness": 0.5,
-            "transmission": 0.0
-          }
-        }
-      ],
-      "total_area": 0.0158035045
-    },
-    "chain_falls__11__link_body": {
-      "slots": [
-        {
-          "area": 0.0158035075,
-          "area_fraction": 1.0,
-          "name": "aitna_clay",
-          "pbr": {
-            "alpha": 1.0,
-            "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
-              1.0
-            ],
-            "emission_color": null,
-            "emission_strength": null,
-            "ior": 1.5,
-            "metallic": 0.0,
-            "roughness": 0.5,
-            "transmission": 0.0
-          }
-        }
-      ],
-      "total_area": 0.0158035075
-    },
-    "chain_falls__12__link_body": {
-      "slots": [
-        {
-          "area": 0.0158035082,
-          "area_fraction": 1.0,
-          "name": "aitna_clay",
-          "pbr": {
-            "alpha": 1.0,
-            "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
-              1.0
-            ],
-            "emission_color": null,
-            "emission_strength": null,
-            "ior": 1.5,
-            "metallic": 0.0,
-            "roughness": 0.5,
-            "transmission": 0.0
-          }
-        }
-      ],
-      "total_area": 0.0158035082
-    },
-    "chain_falls__13__link_body": {
-      "slots": [
-        {
-          "area": 0.0158035153,
-          "area_fraction": 1.0,
-          "name": "aitna_clay",
-          "pbr": {
-            "alpha": 1.0,
-            "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
-              1.0
-            ],
-            "emission_color": null,
-            "emission_strength": null,
-            "ior": 1.5,
-            "metallic": 0.0,
-            "roughness": 0.5,
-            "transmission": 0.0
-          }
-        }
-      ],
-      "total_area": 0.0158035153
-    },
-    "chain_falls__14__link_body": {
-      "slots": [
-        {
-          "area": 0.0158035009,
-          "area_fraction": 1.0,
-          "name": "aitna_clay",
-          "pbr": {
-            "alpha": 1.0,
-            "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
-              1.0
-            ],
-            "emission_color": null,
-            "emission_strength": null,
-            "ior": 1.5,
-            "metallic": 0.0,
-            "roughness": 0.5,
-            "transmission": 0.0
-          }
-        }
-      ],
-      "total_area": 0.0158035009
-    },
-    "chain_falls__15__link_body": {
-      "slots": [
-        {
-          "area": 0.0158035052,
-          "area_fraction": 1.0,
-          "name": "aitna_clay",
-          "pbr": {
-            "alpha": 1.0,
-            "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
-              1.0
-            ],
-            "emission_color": null,
-            "emission_strength": null,
-            "ior": 1.5,
-            "metallic": 0.0,
-            "roughness": 0.5,
-            "transmission": 0.0
-          }
-        }
-      ],
-      "total_area": 0.0158035052
-    },
-    "chain_falls__16__link_body": {
-      "slots": [
-        {
-          "area": 0.0158034997,
-          "area_fraction": 1.0,
-          "name": "aitna_clay",
-          "pbr": {
-            "alpha": 1.0,
-            "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
-              1.0
-            ],
-            "emission_color": null,
-            "emission_strength": null,
-            "ior": 1.5,
-            "metallic": 0.0,
-            "roughness": 0.5,
-            "transmission": 0.0
-          }
-        }
-      ],
-      "total_area": 0.0158034997
-    },
-    "chain_falls__17__link_body": {
-      "slots": [
-        {
-          "area": 0.0158035003,
-          "area_fraction": 1.0,
-          "name": "aitna_clay",
-          "pbr": {
-            "alpha": 1.0,
-            "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
-              1.0
-            ],
-            "emission_color": null,
-            "emission_strength": null,
-            "ior": 1.5,
-            "metallic": 0.0,
-            "roughness": 0.5,
-            "transmission": 0.0
-          }
-        }
-      ],
-      "total_area": 0.0158035003
-    },
-    "chain_falls__18__link_body": {
-      "slots": [
-        {
-          "area": 0.0158035075,
-          "area_fraction": 1.0,
-          "name": "aitna_clay",
-          "pbr": {
-            "alpha": 1.0,
-            "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
-              1.0
-            ],
-            "emission_color": null,
-            "emission_strength": null,
-            "ior": 1.5,
-            "metallic": 0.0,
-            "roughness": 0.5,
-            "transmission": 0.0
-          }
-        }
-      ],
-      "total_area": 0.0158035075
-    },
-    "chain_falls__19__link_body": {
-      "slots": [
-        {
-          "area": 0.0158035045,
-          "area_fraction": 1.0,
-          "name": "aitna_clay",
-          "pbr": {
-            "alpha": 1.0,
-            "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
-              1.0
-            ],
-            "emission_color": null,
-            "emission_strength": null,
-            "ior": 1.5,
-            "metallic": 0.0,
-            "roughness": 0.5,
-            "transmission": 0.0
-          }
-        }
-      ],
-      "total_area": 0.0158035045
-    },
-    "chain_falls__1__link_body": {
-      "slots": [
-        {
-          "area": 0.0158035052,
-          "area_fraction": 1.0,
-          "name": "aitna_clay",
-          "pbr": {
-            "alpha": 1.0,
-            "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
-              1.0
-            ],
-            "emission_color": null,
-            "emission_strength": null,
-            "ior": 1.5,
-            "metallic": 0.0,
-            "roughness": 0.5,
-            "transmission": 0.0
-          }
-        }
-      ],
-      "total_area": 0.0158035052
-    },
-    "chain_falls__20__link_body": {
-      "slots": [
-        {
-          "area": 0.015803506,
-          "area_fraction": 1.0,
-          "name": "aitna_clay",
-          "pbr": {
-            "alpha": 1.0,
-            "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
-              1.0
-            ],
-            "emission_color": null,
-            "emission_strength": null,
-            "ior": 1.5,
-            "metallic": 0.0,
-            "roughness": 0.5,
-            "transmission": 0.0
-          }
-        }
-      ],
-      "total_area": 0.015803506
-    },
-    "chain_falls__21__link_body": {
-      "slots": [
-        {
-          "area": 0.0158035097,
-          "area_fraction": 1.0,
-          "name": "aitna_clay",
-          "pbr": {
-            "alpha": 1.0,
-            "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
-              1.0
-            ],
-            "emission_color": null,
-            "emission_strength": null,
-            "ior": 1.5,
-            "metallic": 0.0,
-            "roughness": 0.5,
-            "transmission": 0.0
-          }
-        }
-      ],
-      "total_area": 0.0158035097
-    },
-    "chain_falls__22__link_body": {
-      "slots": [
-        {
-          "area": 0.0158035068,
-          "area_fraction": 1.0,
-          "name": "aitna_clay",
-          "pbr": {
-            "alpha": 1.0,
-            "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
-              1.0
-            ],
-            "emission_color": null,
-            "emission_strength": null,
-            "ior": 1.5,
-            "metallic": 0.0,
-            "roughness": 0.5,
-            "transmission": 0.0
-          }
-        }
-      ],
-      "total_area": 0.0158035068
-    },
-    "chain_falls__23__link_body": {
-      "slots": [
-        {
-          "area": 0.0158035067,
-          "area_fraction": 1.0,
-          "name": "aitna_clay",
-          "pbr": {
-            "alpha": 1.0,
-            "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
-              1.0
-            ],
-            "emission_color": null,
-            "emission_strength": null,
-            "ior": 1.5,
-            "metallic": 0.0,
-            "roughness": 0.5,
-            "transmission": 0.0
-          }
-        }
-      ],
-      "total_area": 0.0158035067
-    },
-    "chain_falls__24__link_body": {
-      "slots": [
-        {
-          "area": 0.0158035039,
-          "area_fraction": 1.0,
-          "name": "aitna_clay",
-          "pbr": {
-            "alpha": 1.0,
-            "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
-              1.0
-            ],
-            "emission_color": null,
-            "emission_strength": null,
-            "ior": 1.5,
-            "metallic": 0.0,
-            "roughness": 0.5,
-            "transmission": 0.0
-          }
-        }
-      ],
-      "total_area": 0.0158035039
-    },
-    "chain_falls__25__link_body": {
-      "slots": [
-        {
-          "area": 0.0158035045,
-          "area_fraction": 1.0,
-          "name": "aitna_clay",
-          "pbr": {
-            "alpha": 1.0,
-            "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
-              1.0
-            ],
-            "emission_color": null,
-            "emission_strength": null,
-            "ior": 1.5,
-            "metallic": 0.0,
-            "roughness": 0.5,
-            "transmission": 0.0
-          }
-        }
-      ],
-      "total_area": 0.0158035045
-    },
-    "chain_falls__26__link_body": {
-      "slots": [
-        {
           "area": 0.0158035057,
           "area_fraction": 1.0,
           "name": "aitna_clay",
@@ -478,10 +28,10 @@
       ],
       "total_area": 0.0158035057
     },
-    "chain_falls__27__link_body": {
+    "chain_falls__10__link_body": {
       "slots": [
         {
-          "area": 0.0158035074,
+          "area": 0.0158035087,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -501,12 +51,12 @@
           }
         }
       ],
-      "total_area": 0.0158035074
+      "total_area": 0.0158035087
     },
-    "chain_falls__2__link_body": {
+    "chain_falls__11__link_body": {
       "slots": [
         {
-          "area": 0.0158035046,
+          "area": 0.01580351,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -526,12 +76,12 @@
           }
         }
       ],
-      "total_area": 0.0158035046
+      "total_area": 0.01580351
     },
-    "chain_falls__3__link_body": {
+    "chain_falls__12__link_body": {
       "slots": [
         {
-          "area": 0.0158035078,
+          "area": 0.0158035135,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -551,12 +101,12 @@
           }
         }
       ],
-      "total_area": 0.0158035078
+      "total_area": 0.0158035135
     },
-    "chain_falls__4__link_body": {
+    "chain_falls__13__link_body": {
       "slots": [
         {
-          "area": 0.0158035063,
+          "area": 0.0158035032,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -576,12 +126,12 @@
           }
         }
       ],
-      "total_area": 0.0158035063
+      "total_area": 0.0158035032
     },
-    "chain_falls__5__link_body": {
+    "chain_falls__14__link_body": {
       "slots": [
         {
-          "area": 0.0158035078,
+          "area": 0.0158035062,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -601,9 +151,9 @@
           }
         }
       ],
-      "total_area": 0.0158035078
+      "total_area": 0.0158035062
     },
-    "chain_falls__6__link_body": {
+    "chain_falls__15__link_body": {
       "slots": [
         {
           "area": 0.0158035065,
@@ -628,7 +178,332 @@
       ],
       "total_area": 0.0158035065
     },
-    "chain_falls__7__link_body": {
+    "chain_falls__16__link_body": {
+      "slots": [
+        {
+          "area": 0.0158035091,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0158035091
+    },
+    "chain_falls__17__link_body": {
+      "slots": [
+        {
+          "area": 0.0158035042,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0158035042
+    },
+    "chain_falls__18__link_body": {
+      "slots": [
+        {
+          "area": 0.015803508,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.015803508
+    },
+    "chain_falls__19__link_body": {
+      "slots": [
+        {
+          "area": 0.0158035041,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0158035041
+    },
+    "chain_falls__1__link_body": {
+      "slots": [
+        {
+          "area": 0.0158035076,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0158035076
+    },
+    "chain_falls__20__link_body": {
+      "slots": [
+        {
+          "area": 0.0158035068,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0158035068
+    },
+    "chain_falls__21__link_body": {
+      "slots": [
+        {
+          "area": 0.0158035055,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0158035055
+    },
+    "chain_falls__22__link_body": {
+      "slots": [
+        {
+          "area": 0.0158035047,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0158035047
+    },
+    "chain_falls__23__link_body": {
+      "slots": [
+        {
+          "area": 0.0158035079,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0158035079
+    },
+    "chain_falls__24__link_body": {
+      "slots": [
+        {
+          "area": 0.0158035077,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0158035077
+    },
+    "chain_falls__25__link_body": {
+      "slots": [
+        {
+          "area": 0.0158035083,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0158035083
+    },
+    "chain_falls__26__link_body": {
+      "slots": [
+        {
+          "area": 0.0158035118,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0158035118
+    },
+    "chain_falls__27__link_body": {
+      "slots": [
+        {
+          "area": 0.0158035108,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0158035108
+    },
+    "chain_falls__2__link_body": {
       "slots": [
         {
           "area": 0.0158035073,
@@ -653,10 +528,10 @@
       ],
       "total_area": 0.0158035073
     },
-    "chain_falls__8__link_body": {
+    "chain_falls__3__link_body": {
       "slots": [
         {
-          "area": 0.0158035057,
+          "area": 0.0158035049,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -676,12 +551,137 @@
           }
         }
       ],
-      "total_area": 0.0158035057
+      "total_area": 0.0158035049
+    },
+    "chain_falls__4__link_body": {
+      "slots": [
+        {
+          "area": 0.0158035095,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0158035095
+    },
+    "chain_falls__5__link_body": {
+      "slots": [
+        {
+          "area": 0.0158035088,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0158035088
+    },
+    "chain_falls__6__link_body": {
+      "slots": [
+        {
+          "area": 0.0158035068,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0158035068
+    },
+    "chain_falls__7__link_body": {
+      "slots": [
+        {
+          "area": 0.0158035012,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0158035012
+    },
+    "chain_falls__8__link_body": {
+      "slots": [
+        {
+          "area": 0.0158035092,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0158035092
     },
     "chain_falls__9__link_body": {
       "slots": [
         {
-          "area": 0.015803512,
+          "area": 0.0158035122,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -701,12 +701,12 @@
           }
         }
       ],
-      "total_area": 0.015803512
+      "total_area": 0.0158035122
     },
     "hook": {
       "slots": [
         {
-          "area": 0.0563668201,
+          "area": 0.0563668258,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -726,7 +726,7 @@
           }
         }
       ],
-      "total_area": 0.0563668201
+      "total_area": 0.0563668258
     },
     "lower_axle": {
       "slots": [
@@ -756,7 +756,7 @@
     "lower_block": {
       "slots": [
         {
-          "area": 0.482624116,
+          "area": 0.512584105,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -776,12 +776,12 @@
           }
         }
       ],
-      "total_area": 0.482624116
+      "total_area": 0.512584105
     },
     "lower_sheave": {
       "slots": [
         {
-          "area": 0.207477452,
+          "area": 0.135024991,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -801,7 +801,7 @@
           }
         }
       ],
-      "total_area": 0.207477452
+      "total_area": 0.135024991
     },
     "upper_axle": {
       "slots": [
@@ -831,7 +831,7 @@
     "upper_block": {
       "slots": [
         {
-          "area": 0.657018775,
+          "area": 0.544803142,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -851,12 +851,12 @@
           }
         }
       ],
-      "total_area": 0.657018775
+      "total_area": 0.544803142
     },
     "upper_sheave": {
       "slots": [
         {
-          "area": 0.207477455,
+          "area": 0.135025008,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -876,7 +876,7 @@
           }
         }
       ],
-      "total_area": 0.207477455
+      "total_area": 0.135025008
     }
   },
   "shape": "block_and_tackle"

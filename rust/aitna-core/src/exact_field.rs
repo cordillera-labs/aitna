@@ -187,10 +187,7 @@ fn is_primitive_root(g: u64, p: u64, pe: u64) -> bool {
             return false;
         }
     }
-    if pe > p && pow_mod(g, p - 1, p * p) == 1 {
-        return false;
-    }
-    true
+    !(pe > p && pow_mod(g, p - 1, p * p) == 1)
 }
 
 fn pow_mod(b: u64, mut e: u64, m: u64) -> u64 {

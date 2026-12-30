@@ -1,0 +1,92 @@
+# A relaxed right hand, life size (metres), cut at the wrist and standing on the cut.
+# Z is up along the hand. The palm faces +Y. The thumb is on the +X side.
+
+# One width of blend for every join, so that all the masses make ONE blend.
+let skin_blend: distance = 0.006
+
+# A round section of a finger. The finger follows a circular arc in the YZ plane.
+# `bend` is the angle that the finger turned toward the palm at this section.
+fn finger_section(radius: distance, arc_radius: distance, bend: angle): Surface =
+  disc(radius) |> rotx(-bend) |> move((0, arc_radius * (1 - cos(bend)), arc_radius * sin(bend)))
+
+# One finger with its knuckle at the origin. The first section is below the knuckle,
+# inside the palm. The sphere closes the tip.
+fn finger(reach: distance, thickness: distance, curl: angle): Solid = {
+  let arc_radius: distance = reach / curl
+  let shaft: Solid = field(loft([
+    disc(thickness * 1.04) |> move((0, 0, -0.25 * reach)),
+    finger_section(thickness, arc_radius, 0 * curl),
+    finger_section(thickness * 0.90, arc_radius, 0.25 * curl),
+    finger_section(thickness * 0.92, arc_radius, 0.5 * curl),
+    finger_section(thickness * 0.82, arc_radius, 0.75 * curl),
+    finger_section(thickness * 0.76, arc_radius, curl)
+  ]))
+  let tip: Solid = sphere(thickness * 0.76)
+    |> move((0, arc_radius * (1 - cos(curl)), arc_radius * sin(curl)))
+  result smoothmin(shaft, tip, k: skin_blend)
+}
+
+resting_hand = shape {
+  # Palm: broad and flat, from the wrist to the knuckle line. The line of the
+  # knuckles falls a little toward the small finger.
+  let palm_mass: Solid = field(loft([
+    quad(0.060, 0.042) |> round(0.0200) |> move((0, 0, -0.006)),
+    quad(0.062, 0.036) |> round(0.0175) |> move((0, 0, 0.0195)),
+    quad(0.075, 0.032) |> round(0.0155) |> move((0.001, -0.001, 0.045)),
+    quad(0.084, 0.028) |> round(0.0135) |> move((0, -0.001, 0.0705)),
+    quad(0.080, 0.021) |> round(0.0102) |> roty(-0.10) |> move((-0.001, 0, 0.095))
+  ]))
+
+  # The hollow of the palm: a large sphere that takes 3.5 mm from the front face.
+  let hollow: Solid = sphere(0.12) |> move((-0.004, 0.1315, 0.064))
+  let cupped_palm: Solid = field(palm_mass ∖ hollow)
+
+  # The thick pad at the base of the thumb, and the thinner pad on the other edge.
+  let thumb_pad: Solid = sphere(0.0165)
+    |> scale((1.0, 0.80, 1.75))
+    |> roty(0.55)
+    |> move((0.020, 0.0095, 0.037))
+  let outer_pad: Solid = sphere(0.011)
+    |> scale((1.0, 0.80, 2.7))
+    |> roty(-0.12)
+    |> move((-0.027, 0.0075, 0.042))
+
+  # The thumb rests out to the side and comes a little forward.
+  let thumb_shaft: Solid = field(loft([
+    disc(0.0170) |> roty(0.75) |> move((0.016, 0.003, 0.022)),
+    disc(0.0145) |> roty(0.80) |> move((0.033, 0.008, 0.039)),
+    disc(0.0118) |> roty(0.72) |> move((0.050, 0.013, 0.056)),
+    disc(0.0112) |> roty(0.55) |> move((0.063, 0.018, 0.076)),
+    disc(0.0092) |> roty(0.40) |> move((0.072, 0.024, 0.097))
+  ]))
+  let thumb_tip: Solid = sphere(0.0092) |> move((0.072, 0.024, 0.097))
+
+  # Four fingers of different lengths. Each curls more than the one before it.
+  # The small splay keeps the fingers apart above the knuckles.
+  let index_finger: Solid = finger(0.068, 0.0096, 0.45)
+    |> roty(0.09) |> move((0.030, 0, 0.093))
+  let middle_finger: Solid = finger(0.076, 0.0099, 0.65)
+    |> roty(0.01) |> move((0.0085, 0, 0.097))
+  let ring_finger: Solid = finger(0.071, 0.0093, 0.85)
+    |> roty(-0.07) |> move((-0.0128, 0, 0.093))
+  let little_finger: Solid = finger(0.057, 0.0082, 1.05)
+    |> roty(-0.16) |> move((-0.0320, 0, 0.085))
+
+  # One blend of all the masses.
+  let thumb: Solid = smoothmin(thumb_shaft, thumb_tip, k: skin_blend)
+  let heel: Solid = smoothmin(
+    smoothmin(cupped_palm, thumb_pad, k: skin_blend),
+    smoothmin(outer_pad, thumb, k: skin_blend),
+    k: skin_blend)
+  let fingers: Solid = smoothmin(
+    smoothmin(index_finger, middle_finger, k: skin_blend),
+    smoothmin(ring_finger, little_finger, k: skin_blend),
+    k: skin_blend)
+  let clay_form: Solid = smoothmin(heel, fingers, k: skin_blend)
+
+  # The flat cut at the wrist, on which the sculpture stands.
+  part hand = clay_form ∩ halfspace(normal: (0, 0, 1), at: (0, 0, 0))
+
+  let clay: Material = material(base_colour: (0.45, 0.20, 0.11), roughness: 0.85)
+  finish hand with: clay
+}

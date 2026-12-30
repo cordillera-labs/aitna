@@ -22,8 +22,8 @@ studded_plate = shape {
   # surface selector for the front (+Z) face of the plate
   surface front_face = planar(normal: (0, 0, 1)) on base_plate
   # scatter small bolt heads across the front face
-  # density < 1.0 and seed keep them well-spaced and non-clumped
-  part studs = scatter(count: 28, density: 0.55, seed: 7, yaw: quarter) on front_face of { bolt_head(0.042, 0.04) }
+  # density < 1.0 and seed keep them apart, on the plate, and clear of the two fittings
+  part studs = scatter(count: 28, density: 0.55, seed: 447, yaw: quarter) on front_face of { bolt_head(0.042, 0.04) }
   # two larger fittings placed by hand at offset positions on the face
   # using the front_face chart: (u,v) in [0,1]² maps the plate XY
   part fitting_a = fitting(0.09, 0.07) |> move(base_plate @ center)  # aitna-ignore: I-MOUNT

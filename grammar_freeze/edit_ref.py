@@ -14,6 +14,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from aitna import rewrite  # noqa: E402
 from aitna.parser_postfreeze import parse  # noqa: E402
 from aitna.service import apply_edit_op  # noqa: E402
 
@@ -56,7 +57,21 @@ b = shape {
   part q = cube(1)
 }
 '''
+    called = BASE.replace("cube(1) ∖ (cyl(0.2, 3) |> move((0, 0, 0.5)))",
+                          "union(difference(cube(1), cyl(0.2, 3) |> move((0, 0, 0.5))), cube(2))")
+    inner = parse(called)[1].body[0].expr.left              # a call form, and one operand of it
+    # `cube(d)` reads the closure's `d`. A `let` outside it reads the file's `d`.
+    copies = '''let d = 5
+w = shape {
+  part p = linear(count: 2, offset: (9, 0, 0)) of { d: index -> cube(1) ∪ cube(d + 1) }
+}
+'''
+    union = next(n for n in rewrite._walk(parse(copies)[1]) if getattr(n, "op", None) == "∪")
+    left, right = ([n.line, n.col, n.end_line, n.end_col] for n in (union.left, union.right))
     good = [
+        request("name_operand", copies, span=left, name="one"),
+        *(request("name_operand", called, name="cutter",
+                  span=[n.line, n.col, n.end_line, n.end_col]) for n in (inner, inner.right)),
         request("add_finish", BASE, selector="planar(normal:(0,0,1)) on body", material="neon"),
         request("replace", BASE, line=4, col=3, text="finish body with:neon"),
         request("name_operand", BASE, span=span, name="cutter"),
@@ -69,6 +84,8 @@ b = shape {
         request("name_surface", two_shapes, name="top", selector="planar(normal:(0,0,1)) on q"),
     ]
     bad = [
+        request("name_operand", copies, span=right, name="two"),
+        request("name_operand", copies.replace("let d", "let c"), span=left, name="d"),
         request("add_finish", BASE, selector="body", material="missing"),
         request("replace", BASE, line=4, col=3, text="part = cube"),
         request("name_operand", BASE, span=span, name="2bad"),

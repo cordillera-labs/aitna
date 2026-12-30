@@ -150,13 +150,13 @@ impl Locals {
     pub(crate) fn rebind(&mut self, at: usize, name: &str, v: Val) -> Option<Val> {
         self.frames.get_mut(at)?.vals.insert(name.to_string(), v)
     }
-    /// [`Locals::bind`] for a `let`. It keeps the expression of a call or a name
-    /// alone: no site reads the syntax of arithmetic, and a block runs for each
+    /// [`Locals::bind`] for a `let`. It keeps the expression of a call, a name or a
+    /// list alone: no site reads the syntax of arithmetic, and a block runs for each
     /// copy, so a kept expression costs a clone.
     pub(crate) fn bind_let(&mut self, name: &str, v: Val, e: &Expr) {
         self.bind(name, v);
         let kept = match &e.kind {
-            ExprKind::Name(_) | ExprKind::Clause { .. } | ExprKind::At(..) => true,
+            ExprKind::Name(_) | ExprKind::Clause { .. } | ExprKind::At(..) | ExprKind::List(_) => true,
             ExprKind::Call { head, .. } => !matches!(&head.kind,
                 ExprKind::Name(h) if PURE_BUILTINS.contains(&h.as_str())),
             _ => false,
@@ -303,6 +303,8 @@ impl Walk<'_> {
     }
 
     fn expr(&mut self, e: &Expr) -> Option<()> {
+        // A long chain of `fn`s: without the memo the value is the same.
+        let _in = crate::eval::stack_level().ok()?;
         self.cost = self.cost.saturating_add(1);
         match &e.kind {
             ExprKind::Num(_) => Some(()),

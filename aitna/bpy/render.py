@@ -32,7 +32,8 @@ if SKILL not in sys.path:
 import re                                            # noqa: E402
 from aitna.parser_postfreeze import parse  # noqa: E402
 from aitna import ast as A                           # noqa: E402
-from aitna.checker import scan_suppressions          # noqa: E402
+from aitna.checker import unsuppressed               # noqa: E402
+from aitna import picks as PK                           # noqa: E402
 from aitna.bpy import evaluator as E                 # noqa: E402
 from aitna.bpy import realize as R                   # noqa: E402
 from aitna.bpy import shade as SH                    # noqa: E402
@@ -237,7 +238,7 @@ def _missing_checker(nt, vector_socket):
     return node.outputs["Color"]
 
 
-def _tex_space_coord(nt, which):
+def _tex_space_coord(nt, which, corner=False):
     """The texture coordinate a mapping reads, from the TEXTURE-SPACE position
     `aitna_tex` (realize.py, R18) in place of the `ShaderNodeTexCoord` output
     `which`. A placement then carries the grain with the geometry.
@@ -246,7 +247,8 @@ def _tex_space_coord(nt, which):
     `which="Generated"` (the box path) reads it normalized to the bbox of
     `aitna_tex` over the object: `aitna_tex · s + o`, with `s` and `o` from the
     object's custom properties that `realize.tex_frame` writes. A material is
-    shared by many parts, so the bbox cannot live in the node tree.
+    shared by many parts, so the bbox cannot live in the node tree. `corner=True` reads
+    metres from the corner of that bbox, `aitna_tex + o / s` (`texbake::metric_box_uv`).
 
     The FALLBACK: an object with no `aitna_tex_ok` property (built before this
     attribute, or outside `realize_parts`) reads 0 there, and the Mix node then
@@ -257,7 +259,7 @@ def _tex_space_coord(nt, which):
     attr.attribute_type = "GEOMETRY"
     attr.attribute_name = R.TEX_ATTR
     vec = attr.outputs["Vector"]
-    if which == "Generated":
+    if which == "Generated" or corner:
         sc = n.new("ShaderNodeAttribute")
         sc.attribute_type = "OBJECT"
         sc.attribute_name = "aitna_tex_s"
@@ -269,6 +271,12 @@ def _tex_space_coord(nt, which):
         lk.new(vec, fma.inputs[0])
         lk.new(sc.outputs["Vector"], fma.inputs[1])
         lk.new(of.outputs["Vector"], fma.inputs[2])
+        if corner:                              # (vec · s + o) / s; a flat axis has s = 0
+            by = n.new("ShaderNodeVectorMath")
+            by.operation = "DIVIDE"
+            lk.new(fma.outputs["Vector"], by.inputs[0])
+            lk.new(sc.outputs["Vector"], by.inputs[1])
+            fma = by
         vec = fma.outputs["Vector"]
     ok = n.new("ShaderNodeAttribute")
     ok.attribute_type = "OBJECT"
@@ -318,7 +326,8 @@ def _tex_color_socket(nt, tex, bdir, uv_mode="box", uv_name=None, decode="srgb")
     # placement (an instance, a stamper copy) carries the grain with the
     # geometry; the chart and decal UVs still read the placed mesh (TECH_DEBT).
     if pitch:
-        nt.links.new(_tex_space_coord(nt, "Object"), mapping.inputs["Vector"])
+        space = _tex_space_coord(nt, "Object", corner=bool(tex.image))
+        nt.links.new(space, mapping.inputs["Vector"])
     elif uv_mode in ("chart", "decal"):
         uvmap = nt.nodes.new("ShaderNodeUVMap")
         uvmap.uv_map = (uv_name or _DECAL_UV) if uv_mode == "decal" else "aitna_chart"
@@ -526,8 +535,8 @@ def _tex_record(t, bdir=None):
         out = {"kind": pat, "scale": s, "colors": two}
     elif pat == "wave":
         out = {"kind": "wave", "scale": s / math.pi, "colors": two}
-    elif pat == "noise":
-        out = {"kind": "noise", "scale": s, "colors": two if len(cols) >= 2 else None}
+    elif pat in ("noise", "rings"):
+        out = {"kind": pat, "scale": s, "colors": two if len(cols) >= 2 else None}
     else:
         out = {"kind": "gradient", "scale": None, "colors": two if len(cols) >= 2 else None}
     rng = getattr(t, "range", None)
@@ -537,6 +546,10 @@ def _tex_record(t, bdir=None):
             out["colors"] = [[lo, lo, lo], [hi, hi, hi]]
         else:
             out["range"] = [lo, hi]
+    if t.frame is not None:
+        out["frame"] = [list(v) for v in t.frame]
+    if t.stretch != 1.0:
+        out["stretch"] = t.stretch
     return out
 
 
@@ -545,11 +558,14 @@ def _baked_socket(nt, value, kind, uv_mode, bdir, uv_name=None, decal=None, chan
     Aitna's own field (`bake.py`), never a native pattern node (composed-
     surface-appearance plan §10.2). `kind` is `colour`, `scalar` or `height`.
     `uv:box`, `generated` and `triplanar` bake per texel on the material's
-    unwrap; `uv:chart` bakes the unit cell; a single decal bakes its footprint.
+    unwrap; `uv:chart` bakes the unit cell; `tile` (`uv:chart` on a surface
+    with no chart) bakes the metric tile of a `pitch:` leaf; a single decal bakes its footprint.
     A distributed decal (`decal` None in decal mode) takes the SOLID bake."""
     rec = _tex_record(value, bdir)
     if uv_mode == "chart":
         return BK.chart_socket(nt, value, kind, bdir, _load_image, rec)
+    if uv_mode == "tile":
+        return BK.tile_socket(nt, value, kind, bdir, _load_image, rec)
     if uv_mode == "decal" and decal is not None:
         return BK.footprint_socket(nt, value, kind, uv_name or _DECAL_UV, decal, bdir,
                                    _load_image, rec)
@@ -684,12 +700,14 @@ def _tex_tree_scalar_socket(nt, t, bdir, uv_mode="box", uv_name=None):
 
 
 def _wire_normal_map(nt, bsdf, tex, bdir, uv_mode="box", uv_name=None, decal=None):
-    """A TextureDef in the `normal` channel → a Bump node driving the BSDF Normal
+    """A texture in the `normal` channel, a leaf or a composed one → a Bump node driving the BSDF Normal
     (height from the texture's luminance; a cheap tangentless bump, no baked normal
     map needed). A procedural height is a baked image (`_baked_socket`). Silently
     skips if the texture can't be built."""
     if BK.has_pattern(tex):
         col = _baked_socket(nt, tex, "height", uv_mode, bdir, uv_name, decal, "normal")
+    elif isinstance(tex, G.TexOp):
+        col = _tex_tree_color_socket(nt, tex, bdir, uv_mode, uv_name, decode="linear")
     else:
         col = _tex_color_socket(nt, tex, bdir, uv_mode, uv_name, decode="linear")  # data
     if col is None:
@@ -748,12 +766,11 @@ def _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame, uv_name=None, dec
     `decal` is that mark's footprint (`hw`, `hh`) for a baked procedural leaf."""
     mdef = G.complete(mdef)                        # `∅` channels take their defaults (plan §6)
     is_tex = _is_tex(mdef.base_colour)
-    # The checker refuses a composed texture on `normal:` and `emission:`
-    # (E-TEX-CHANNEL); a tree that reaches them anyway is refused here, loudly.
-    for chan in ("normal", "emission"):
-        if isinstance(getattr(mdef, chan, None), G.TexOp):
-            raise ValueError(f"a composed texture on `{chan}:` has no Blender graph yet "
-                             f"(E-TEX-CHANNEL)")
+    # The checker refuses a composed texture on `emission:` (E-TEX-CHANNEL); a tree
+    # that reaches it anyway is refused here, loudly.
+    if isinstance(getattr(mdef, "emission", None), G.TexOp):
+        raise ValueError("a composed texture on `emission:` has no Blender graph yet "
+                         "(E-TEX-CHANNEL)")
     keyed = []
     if bsdf is not None:
         if is_tex:
@@ -792,7 +809,7 @@ def _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame, uv_name=None, dec
                         nt.links.new(s, tgt)
             else:
                 keyed.append(_set_input(bsdf, sock_names, val))
-        if isinstance(getattr(mdef, "normal", None), G.TextureDef) and frame is None:
+        if _is_tex(getattr(mdef, "normal", None)) and frame is None:
             _wire_normal_map(nt, bsdf, mdef.normal, bdir, uv_mode, uv_name, decal)
         keyed.append(_set_input(bsdf, ("Transmission Weight", "Transmission"), mdef.transmission))
         keyed.append(_set_input(bsdf, ("IOR",), mdef.ior))
@@ -920,6 +937,32 @@ def _projection_mode(mdef, uv):
     return uv if uv in ("generated", "triplanar") and reads_image else "box"
 
 
+def _reads_tile(mdef):
+    """True when `uv:chart` on a surface with no chart gives this material the TILE
+    reading (op-sem, "The metre tile"): the 2-D reading over the box projection, with
+    each `pitch:` leaf in metres, as an image leaf there. It needs a procedural leaf. A
+    `pitch:` leaf with no tile of its own (inside a composed texture, a `gradient` or `rings`)
+    keeps the solid reading for the whole material. `finish.rs::reads_tile` is the Rust
+    twin."""
+    pattern = False
+    for k in ("base_colour", "metallic", "roughness", "emission", "normal"):
+        t = getattr(mdef, k, None)
+        for leaf in _tex_leaves(t):
+            if not isinstance(leaf, G.TextureDef) or leaf.image:
+                continue
+            pattern = True
+            if leaf.pitch and (isinstance(t, G.TexOp) or BK.metric_spec(leaf) is None):
+                return False
+    return pattern
+
+
+def _plain_mode(mdef, uv):
+    """The reading of a material whose faces have no chart: `tile` under `uv:chart` when
+    the material has it (`_reads_tile`), else `_projection_mode`.
+    `finish.rs::plain_mode` is the Rust twin."""
+    return "tile" if uv == "chart" and _reads_tile(mdef) else _projection_mode(mdef, uv)
+
+
 def build_finish_material(mdef, bdir=None, uv_mode="box"):
     """A backend material from a MaterialDef (cached by (MaterialDef identity, uv mode)
     — the same material textured over its chart vs box-projected is two bpy materials,
@@ -969,15 +1012,17 @@ def _bake_mark_uv(ob, idxs, marks, axis, uv_name):
         for m in marks:
             o = Vector(m["o"]); r0 = (o - C) - A * (o - C).dot(A)
             R = max(r0.length, 1e-6); e1 = r0.normalized()
-            cyl.append((o, R, e1, A.cross(e1), (o - C).dot(A)))
+            cyl.append((o, R, e1, A.cross(e1), (o - C).dot(A), Vector(m["tu"]), Vector(m["tv"])))
         for i in idxs:
             for li in polys[i].loop_indices:
                 c = verts[loops[li].vertex_index].co
-                o, R, e1, e2, h0 = min(cyl, key=lambda k: (c - k[0]).length_squared)
+                o, R, e1, e2, h0, tu, tv = min(cyl, key=lambda k: (c - k[0]).length_squared)
                 w = c - C; wr = w - A * w.dot(A)
                 ang = math.atan2(wr.dot(e2), wr.dot(e1))
+                # the wall unrolls on the tangent plane of the mark
+                q = e2 * (ang * R) + A * (w.dot(A) - h0)
                 data[li].uv = ((1.0e4, 1.0e4) if abs(ang) > math.pi / 2
-                               else (ang * R, w.dot(A) - h0))
+                               else (q.dot(tu), q.dot(tv)))
         return
     n0 = Vector(marks[0]["n"])                       # ---- flat face: tangent projection ----
     tu = Vector(marks[0]["tu"]); tv = Vector(marks[0]["tv"])
@@ -1049,12 +1094,10 @@ def _decal_image_nodes(nt, tex, decal, uv_name, bdir):
     uvmap = nt.nodes.new("ShaderNodeUVMap"); uvmap.uv_map = uv_name
     mapping = nt.nodes.new("ShaderNodeMapping"); mapping.vector_type = "POINT"
     # footprint (−hw,hw)×(−hh,hh) → image [0,1]² so the picture reads the right way round
-    # viewed from OUTSIDE the surface (else text mirrors). The two host charts have opposite
-    # handedness: a flat face's t̂_u seen against its outward normal needs u NEGATED; a
-    # cylinder wall's developed angle already runs the reading direction, so u stays +.
-    u_sign = 1.0 if decal.get("axis") is not None else -1.0
+    # viewed from OUTSIDE the surface: `t̂_u × t̂_v` is the outward normal on a flat face, and
+    # the developed angle of a cylinder wall runs the reading direction too.
     mapping.inputs["Location"].default_value = (0.5, 0.5, 0.0)
-    mapping.inputs["Scale"].default_value = (u_sign * 0.5 / hw, 0.5 / hh, 1.0)
+    mapping.inputs["Scale"].default_value = (0.5 / hw, 0.5 / hh, 1.0)
     nt.links.new(uvmap.outputs["UV"], mapping.inputs["Vector"])
     node = nt.nodes.new("ShaderNodeTexImage")
     node.image = img
@@ -1134,7 +1177,7 @@ def _decal_flat_multimask(nt, marks, decal_mdef, bdir):
             mask_acc = mx.outputs[0]
         if img is not None:                        # per-footprint fit UV, weighted by its mask
             uk = nt.nodes.new("ShaderNodeMath"); uk.operation = "MULTIPLY_ADD"
-            nt.links.new(dx, uk.inputs[0]); uk.inputs[1].default_value = -0.5 / hw
+            nt.links.new(dx, uk.inputs[0]); uk.inputs[1].default_value = 0.5 / hw
             uk.inputs[2].default_value = 0.5
             vk = nt.nodes.new("ShaderNodeMath"); vk.operation = "MULTIPLY_ADD"
             nt.links.new(dy, vk.inputs[0]); vk.inputs[1].default_value = 0.5 / hh
@@ -1250,6 +1293,30 @@ def _has_normal(p):
     return p.area * 2.0 > FACE_NORMAL_MIN
 
 
+def _polys_each_copy(obj, normal, copies, tol_deg=33.0):
+    """The `planar` face of EACH copy of an array: of the polygons of one copy that face
+    `normal`, the ones in its outermost plane, with the tolerance of `_polys_on_plane` from
+    the size of the copy. `copies` gives the array item of each polygon, None for one copy.
+    Rust twin: `select.rs::each_copy`."""
+    copy = (lambda i: copies[i]) if copies is not None else (lambda i: 0)
+    polys, verts = obj.data.polygons, obj.data.vertices
+    box = {}
+    for p in polys:
+        lo, hi = box.setdefault(copy(p.index), ([math.inf] * 3, [-math.inf] * 3))
+        for v in p.vertices:
+            for k, x in enumerate(verts[v].co):
+                lo[k], hi[k] = min(lo[k], x), max(hi[k], x)
+    n = Vector(normal).normalized()
+    height = {i: polys[i].center.dot(n) for i in _polys_by_normal(obj, normal, tol_deg)
+              if _has_normal(polys[i])}
+    top = {}
+    for i, h in height.items():
+        top[copy(i)] = max(h, top.get(copy(i), h))
+    dtol = {c: max(1e-3, 0.02 * max(b - a for a, b in zip(lo, hi)))
+            for c, (lo, hi) in box.items()}
+    return {i for i, h in height.items() if top[copy(i)] - h < dtol[copy(i)]}
+
+
 def _polys_on_plane(obj, point, normal, tol_deg=33.0):
     """Polys lying IN a cap plane — centre on the plane through `point` with `normal`,
     AND facing `normal`. The plane-membership test (not a bare normal match) keeps it
@@ -1360,13 +1427,16 @@ def _polys_tubular(obj, caps, facing="outward", rail=None, tol_deg=30.0):
 PROV_FALLBACKS = []
 
 
-def _polys_from_geo(obj, geo, bdir=None, made=None):
+def _polys_from_geo(obj, geo, bdir=None, made=None, part=None):
     """Boolean PROVENANCE: faces of `obj` contributed by `geo` (the operand a
     union/diff/intersect consumed). FAST PATH — read the `aitna_prov` face id layer
     the realizer stamped (see realize._stamp_prov) and keep faces whose id is in the
     operand's source-id set: ground truth, O(faces), no re-realize. FALLBACK — if the
     layer is ABSENT (a remesh healed this mesh and dropped it) or unknown-provenance
-    faces (id 0) exist and the id set matched none, drop to the proximity probe below."""
+    faces (id 0) exist and the id set matched none, drop to the proximity probe below.
+    The probe reads the operand in the frame before its seat, so it asks only a `part`
+    that holds the operand: another part can stand there (AF-117). A relief is no node
+    of the part, and its faces answer by their id."""
     if geo is None:
         return set()
     # `made: bevel` keeps the faces that a bevel made on the operand
@@ -1384,9 +1454,17 @@ def _polys_from_geo(obj, geo, bdir=None, made=None):
         PROV_FALLBACKS.append((ids, "prov-layer has unknown (0) faces; id set matched none"))
     else:
         PROV_FALLBACKS.append((ids, "prov-layer absent (remesh?) or operand untagged"))
-    if made:                                   # the surface of the operand has no such face
-        return set()
+    if made or part is not None and not _holds(part, geo):
+        return set()                           # `made`: the operand has no such face
     return _polys_from_geo_proximity(obj, geo, bdir)
+
+
+def _holds(part, geo):
+    """Does the geometry `part` hold the operand `geo`, or a node that the same source
+    made (a mirrored or a repeated copy)?"""
+    ids = G.prov_ids(geo)
+    return any(n is geo or n == geo or G.prov_id(getattr(n, "_prov", None)) in ids
+               for n in G.walk(part))
 
 
 def _polys_from_geo_proximity(obj, geo, bdir=None):
@@ -1486,7 +1564,9 @@ def _authored_runs(finishes):
     parts on the LAST finish of the run and None before that.
 
     Two neighbours are of one run when they differ in the copy index of the owner only: the same
-    selector, material, uv and specificity. Rust twin: `review.rs::authored_runs`."""
+    selector, uv and specificity, and no owner two times (a second finish on the same faces
+    starts again at the first copy). The material can differ: a `with:` list gives each copy its
+    own entry. Rust twin: `review.rs::authored_runs`."""
     def key(f):
         t = f.target
         if t[0] != "region" or not t[1] or t[2].get("kind") == "provenance":
@@ -1494,19 +1574,21 @@ def _authored_runs(finishes):
         own = t[1].replace("::", "__")
         bare = _COPY_INDEX.sub("", own)
         return None if bare == own else (
-            bare, t[2], getattr(f.material, "mid", None) or id(f.material), f.uv, f.specificity)
-    keys = [key(f) for f in finishes]
-    out, run = [], []
-    for i, f in enumerate(finishes):
-        first = i == 0 or keys[i] is None or keys[i] != keys[i - 1]
-        run = [f.target[1]] if first else run + [f.target[1]]
-        last = i + 1 == len(finishes) or keys[i] is None or keys[i] != keys[i + 1]
-        out.append((first, run if last else None))
-    return out
+            bare, t[2], f.uv, f.specificity)
+    runs, last_key = [], None
+    for f in finishes:
+        k, own = key(f), f.target[1]
+        if k is None or k != last_key or own in runs[-1]:
+            runs.append([])
+        runs[-1].append(own)
+        last_key = k
+    return [(j == 0, run if j + 1 == len(run) else None)
+            for run in runs for j in range(len(run))]
 
 
-def _select_polys(obj, sel, bdir=None):
-    """A region selector descriptor → the set of matching polygon indices on `obj`."""
+def _select_polys(obj, sel, bdir=None, part=None):
+    """A region selector descriptor → the set of matching polygon indices on `obj`.
+    `part` is the geometry that `obj` shows, where the caller knows it."""
     kind = sel.get("kind")
     if kind == "normal":
         return _polys_by_normal(obj, sel["normal"])
@@ -1516,7 +1598,7 @@ def _select_polys(obj, sel, bdir=None):
         return _polys_tubular(obj, sel.get("caps") or [],
                               sel.get("facing", "outward"), sel.get("rail"))
     if kind == "provenance":
-        polys = _polys_from_geo(obj, sel.get("geo"), bdir, sel.get("made"))
+        polys = _polys_from_geo(obj, sel.get("geo"), bdir, sel.get("made"), part)
         if sel.get("normal") is not None:           # `faces from X normal:N` — narrow
             polys = polys & _polys_by_normal(obj, sel["normal"])
         return polys
@@ -1546,6 +1628,11 @@ def _perp_axis(N):
     if t.length < 1e-9:
         ref = Vector((0.0, 0.0, 1.0)); t = ref - N * ref.dot(N)
     return t.normalized()
+
+
+# Faces are one flat face when the sum of their area vectors has the length of their area,
+# to this fraction (`finish.rs::FLAT`).
+_FLAT = 0.9999
 
 
 def _bake_chart_uv(ob, idxs, sel, kind):
@@ -1616,6 +1703,10 @@ def _bake_chart_uv(ob, idxs, sel, kind):
             N = Vector((0.0, 0.0, 0.0))
             for i, _ in face_loops:
                 N = N + polys[i].normal * polys[i].area
+            # a whole body, or the faces of an operand, can turn: one plane then shears the map
+            if subk in ("whole", "provenance") and \
+                    N.length < _FLAT * sum(polys[i].area for i, _ in face_loops):
+                return False
             O = Vector(allco[0])
         if N.length < 1e-9:
             return False
@@ -1691,12 +1782,58 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
         cyc = ([build_finish_material(m, bdir, _projection_mode(m, uv)) for m in f.cycle]
                if f.cycle else None)
         fin_mat[id(f)] = cyc if f.cycle else mat
+        want_chart = uv == "chart"
+
+        def plain(k=None):
+            """The material (of entry `k` of the cycle) on faces with no chart. `uv:chart`
+            makes it the TILE material."""
+            mdef = f.material if k is None else f.cycle[k]
+            m = build_finish_material(mdef, bdir, _plain_mode(mdef, uv))
+            if k is None:                  # the material a channel animation keys
+                fin_mat[id(f)] = m
+            else:
+                fin_mat[id(f)][k] = m
+            return m
+
+        def copies_of(ob):
+            """`(index, copies)`: the copy of the array that `ob` shows. A rigged array has
+            the index in the name of the object, a plain one records the copy of each face
+            (`R.copy_of_faces`), and `(None, None)` is no copy. Rust twin: `finish.rs::copy_of`."""
+            ci = _copy_idx(ob.name, f.target[1].replace("::", "__")) if f.target[1] else None
+            return ci, (R.copy_of_faces(ob) if ci is None else None)
+
+        def of_list(ob):
+            """A `planar` selector with a LIST on an array: the face of EACH copy, as the
+            list has one entry for each copy (AF-384). None for another finish.
+            Rust twin: `finish.rs::planar_of_list`."""
+            sel = f.target[2]
+            if not cyc or not isinstance(sel, dict) or sel.get("decal") or sel.get("family") \
+                    or sel.get("kind") not in ("planarplane", "normal"):
+                return None
+            ci, copies = copies_of(ob)
+            return None if ci is None and copies is None \
+                else _polys_each_copy(ob, sel["normal"], copies)
+
+        def entries_of(ob, idxs):
+            """The faces `idxs` by the entry of the cycle that paints them, `[(k, faces)]`
+            in the order of the entries: copy `i` of the array takes entry `i mod len`, and
+            a part that is no copy takes entry 0. `k` is None with no list."""
+            if not cyc:
+                return [(None, idxs)]
+            ci, copies = copies_of(ob)
+            if copies is None:
+                return [((ci or 0) % len(cyc), idxs)]
+            by = {}
+            for i in idxs:
+                by.setdefault(copies[i] % len(cyc), []).append(i)
+            return sorted(by.items())
+
         kind = f.target[0]
         if kind == "all":                 # shape-wide base coat (lowest specificity)
             for ob in objs:
                 if ob.name in skip:        # a cycled array keeps its per-element colours
                     continue
-                si = slot_for(ob, mat)
+                si = slot_for(ob, plain())
                 for p in ob.data.polygons:
                     p.material_index = si
             continue
@@ -1713,7 +1850,7 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
                       f"single-part instance flattens to one solid, so finish "
                       f"'{array}' itself (skipped)")
             for ci, ob in matches:
-                paint(ob, cyc[ci % len(cyc)] if cyc else mat)
+                paint(ob, plain(ci % len(cyc) if cyc else None))
             continue
         if kind == "part":                # whole-object recolour (cycle = per COPY)
             objs_for = owned(f.target[1])
@@ -1725,9 +1862,9 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
             for ob in objs_for:
                 if cyc:                   # rigged array: every sub-part of copy i → cyc[i]
                     ci = _copy_idx(ob.name, f.target[1])
-                    paint(ob, cyc[(ci or 0) % len(cyc)])
+                    paint(ob, plain((ci or 0) % len(cyc)))
                 else:
-                    paint(ob, mat)
+                    paint(ob, plain())
             continue
         # side / region — paint only the resolved faces
         owner = f.target[1]
@@ -1740,11 +1877,13 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
             ambiguous = 0        # `planar` faces that split into >1 disjoint component
         subkind = f.target[2].get("kind") if isinstance(f.target[2], dict) else None
         decal = f.target[2].get("decal") if isinstance(f.target[2], dict) else None
-        chart_mat = None         # built lazily on first successful uv:chart bake
+        chart_mat = {}           # by cycle entry, built on first successful uv:chart bake
         for ob in targets:
-            idxs = (_polys_side(ob, f.target[2], (geos or {}).get(ob.name))
+            each = of_list(ob)
+            idxs = (each if each is not None
+                    else _polys_side(ob, f.target[2], (geos or {}).get(ob.name))
                     if kind == "side"
-                    else _select_polys(ob, f.target[2], bdir))
+                    else _select_polys(ob, f.target[2], bdir, (geos or {}).get(ob.name)))
             if not idxs:
                 continue
             # a flush DECAL (§3.9): bake the mark's footprint UV, then repaint each host
@@ -1771,37 +1910,51 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
                 uv_name = f"aitna_decal_{decal_seq[0]}"; decal_seq[0] += 1
                 if len(marks) == 1:
                     _bake_mark_uv(ob, idxs, marks, axis, uv_name)
-                by_base = {}
-                for i in idxs:
-                    by_base.setdefault(ob.data.polygons[i].material_index, []).append(i)
-                for bi, group in by_base.items():
-                    base_mat = (ob.data.materials[bi]
-                                if bi < len(ob.data.materials) else clay)
-                    dmat = build_decal_material(base_mat, f.material, marks, axis, uv_name, bdir)
-                    di = slot_for(ob, dmat)
-                    for i in group:
-                        ob.data.polygons[i].material_index = di
-                    fin_mat[id(f)] = dmat
+                bases = [p.material_index for p in ob.data.polygons]
+                for k, chosen in entries_of(ob, idxs):
+                    by_base = {}
+                    for i in chosen:
+                        by_base.setdefault(bases[i], []).append(i)
+                    for bi, group in by_base.items():
+                        base_mat = (ob.data.materials[bi]
+                                    if bi < len(ob.data.materials) else clay)
+                        dmat = build_decal_material(base_mat, f.material if k is None else
+                                                    f.cycle[k], marks, axis, uv_name, bdir)
+                        di = slot_for(ob, dmat)
+                        for i in group:
+                            ob.data.polygons[i].material_index = di
+                        if k is None:
+                            fin_mat[id(f)] = dmat
+                        else:
+                            fin_mat[id(f)][k] = dmat
                 painted += len(idxs)
                 continue
             # `planar` names ONE face — if the charted plane catches two disjoint coplanar
             # faces, the selector is AMBIGUOUS (mount would seat on just one; finish paints
             # both). Count components before painting so the advisory is exact.
-            if subkind == "planarplane":
+            if subkind == "planarplane" and each is None:
                 ambiguous = max(ambiguous, _face_components(ob, idxs))
             # uv:chart → bake the region's own chart UVs; on success paint with the
             # chart-reading material, else fall back to this finish's box material.
-            use_mat = mat
-            if getattr(f, "uv", "") == "chart" and _bake_chart_uv(ob, idxs, f.target[2], kind):
-                chart_mat = chart_mat or build_finish_material(f.material, bdir, "chart")
-                use_mat = chart_mat
-            si = slot_for(ob, use_mat)
+            charted = want_chart and _bake_chart_uv(ob, idxs, f.target[2], kind)
             polys = ob.data.polygons
-            for i in idxs:
-                polys[i].material_index = si
+            for k, chosen in entries_of(ob, idxs):
+                if charted:
+                    if k not in chart_mat:
+                        chart_mat[k] = build_finish_material(
+                            f.material if k is None else f.cycle[k], bdir, "chart")
+                    use_mat = chart_mat[k]
+                else:
+                    use_mat = plain(k)
+                si = slot_for(ob, use_mat)
+                for i in chosen:
+                    polys[i].material_index = si
             painted += len(idxs)
-        if chart_mat is not None:
-            fin_mat[id(f)] = chart_mat
+        for k, m in chart_mat.items():
+            if k is None:
+                fin_mat[id(f)] = m
+            else:
+                fin_mat[id(f)][k] = m
         if run is None:
             continue             # the last copy of the run speaks for all of them
         # a run of copies has the name of the array and the part, `bank__body`
@@ -1912,11 +2065,16 @@ def build(nodes, params):
     # a cycle-able plain array is a Group — possibly REPOSITIONED (Xf-wrapped) onto its
     # host (`linear … of {…} |> move`), so peel transforms to find it (unwrap_group).
     group_parts = {name for name, g in parts if R.unwrap_group(g)[0] is not None}
-    pre_join = {f.target[1]: f.cycle for f in finishes
+    pre_join = {f.target[1]: [(m, _plain_mode(m, f.uv)) for m in f.cycle] for f in finishes
                 if f.cycle and f.target[0] == "part" and f.target[1] in group_parts}
+    # A list on a FACE selector (AF-384) paints in apply_finishes, which then needs the
+    # copy of each face: an empty list records it.
+    on_faces = {f.target[1] and f.target[1].replace("::", "__") for f in finishes
+                if f.cycle and f.target[0] in ("side", "region")}
+    by_copy = {name: [] for name in group_parts if on_faces & {name, None}}
     cyc_mats = {}      # pre-join plain-array cycle materials, per part name
-    objs = R.realize_parts(parts, cycles=pre_join,
-                           mat_for=lambda m: build_finish_material(m, BASE_DIR),
+    objs = R.realize_parts(parts, cycles={**by_copy, **pre_join},
+                           mat_for=lambda e: build_finish_material(e[0], BASE_DIR, e[1]),
                            out_cycle_mats=cyc_mats)
     rest = [f for f in finishes
             if not (f.cycle and f.target[0] == "part" and f.target[1] in group_parts)]
@@ -1927,6 +2085,7 @@ def build(nodes, params):
     # flat base colour only, so it skips the pixels (`bake.ALWAYS` forces them).
     global BAKE_ATLASES
     BAKE_ATLASES = BK.bake_pending(objs, pixels=SHADED or BK.ALWAYS)
+    BK.write_box_uvs(objs)
     _project_by_face(objs)
     # Material-channel-animation plan: for each finish (indexed by its ORDINAL in the
     # full, value-invariant `finishes` list = sub-shape ++ own), the bpy material(s) it
@@ -1961,15 +2120,16 @@ def build(nodes, params):
 
 
 def _project_by_face(objs):
-    """Make the `BOX` image nodes of the smooth-shaded objects project by the FLAT face
-    normal. Blender chooses the axis of a `BOX` projection from the shading normal, so
-    the smooth normals (`shade.apply`) would move the seam between two axes off the face
-    edges, and the texture with it. The GLB writer unwraps by face (`texbake::box_uv`).
+    """Make the `BOX` image nodes project by the FLAT face normal. Blender chooses the axis of a
+    `BOX` projection from the shading normal, so the smooth normals (`shade.apply`) would move
+    the seam between two axes off the face edges, and the texture with it. The GLB writer
+    unwraps by face (`texbake::box_uv`).
 
-    The nodes repeat Blender's own rule with the Geometry node's `True Normal`: the axis
-    of the largest component, X on a tie, and one turned coordinate on the side where the
-    picture would mirror. A blended (`uv:triplanar`) node keeps `BOX`: it has no seam."""
-    mats = {m.name: m for o in objs if SH.NORMAL_ATTR in o.data.attributes
+    The rule is that of `texbake::box_project`: the axis of the largest component, X on a tie,
+    and one turned coordinate on the side where the picture would mirror. Blender's own rule
+    turns the picture by a quarter on the top and on the bottom; here `u` is `+X` there. A
+    blended (`uv:triplanar`) node keeps `BOX`: it has no seam."""
+    mats = {m.name: m for o in objs if o.type == "MESH"
             for m in o.data.materials if m is not None and m.node_tree is not None}
     for mat in mats.values():
         nt = mat.node_tree
@@ -2002,8 +2162,7 @@ def _project_by_face(objs):
         ax, ay, az = (math_("ABSOLUTE", c, None) for c in (nx, ny, nz))
         on_y = math_("MULTIPLY", math_("GREATER_THAN", ay, ax), math_("GREATER_THAN", ay, az))
         on_z = math_("MULTIPLY", math_("GREATER_THAN", az, ax), math_("GREATER_THAN", az, ay))
-        turn = (math_("LESS_THAN", nx, 0.0), math_("GREATER_THAN", ny, 0.0),
-                math_("GREATER_THAN", nz, 0.0))
+        turn = (math_("LESS_THAN", nx, 0.0), math_("GREATER_THAN", ny, 0.0), 0.0)
 
         def pick(x, y, z):                      # the value of the chosen axis
             xy = math_("ADD", math_("MULTIPLY", x, math_("SUBTRACT", 1.0, on_y)),
@@ -2013,13 +2172,14 @@ def _project_by_face(objs):
 
         for node in boxes:
             px, py, pz = xyz(node.inputs["Vector"].links[0].from_socket)
-            # `c`, or `1 - c` where the picture is turned
-            u = pick(*(math_("ADD", t, math_("MULTIPLY", c, math_("SUBTRACT", 1.0,
+            def turned(c, t):                   # `c`, or `1 - c` where `t` is 1
+                return math_("ADD", t, math_("MULTIPLY", c, math_("SUBTRACT", 1.0,
                              math_("MULTIPLY", 2.0, t))))
-                       for c, t in zip((py, px, py), turn)))
+            u = pick(*(turned(c, t) for c, t in zip((py, px, px), turn)))
             uv = nt.nodes.new("ShaderNodeCombineXYZ")
             nt.links.new(u, uv.inputs[0])
-            nt.links.new(pick(pz, pz, px), uv.inputs[1])
+            v_z = turned(py, math_("LESS_THAN", nz, 0.0))
+            nt.links.new(pick(pz, pz, v_z), uv.inputs[1])
             node.projection = "FLAT"
             nt.links.new(uv.outputs[0], node.inputs["Vector"])
 
@@ -2276,7 +2436,7 @@ def drive_rig(sd, rig, joint_keyed, coupled, nframes, nodes=None, base_dir=None,
         n = T / m["period"] if (T and m.get("period")) else 1.0
         return [_rigmath.sweep_value(m, i / nframes * n) for i in range(nframes + 1)]
     for nm, meta in joint_keyed:
-        keyframe_joint(rig[nm], values(meta))
+        keyframe_joint(rig[keyed_joint(nm, meta)], values(meta))
     for pname, meta, targets in coupled:
         sweep = values(meta)
         tracks = {jn: [] for jn in targets}
@@ -2339,8 +2499,9 @@ def pose_rig(sd, rig, nodes, base_dir, requested=None, nframes=24):
 
 def resolve_channels(sd, rig, requested, nodes=None, base_dir=None):
     """Classify the animation channels into three kinds:
-      * joint_keyed — (name, meta): the name IS a joint/DOF in the rig; keyframe
-        its pivot node directly with the channel's sweep values.
+      * joint_keyed — (name, meta): the name is a joint in the rig, or the DOF of the
+        joint `meta["joint"]` (`E.animated_joint`); keyframe its pivot node directly
+        with the channel's sweep values. `keyed_joint` gives the joint.
       * coupled     — (driver, meta, [joint, …]): the name is a DRIVER PARAM that
         actuates one or more joints' coupled DOF, ANYWHERE in the assembly (direct,
         instanced, nested, or imported — discovered off the value-level rig by
@@ -2428,8 +2589,11 @@ def resolve_channels(sd, rig, requested, nodes=None, base_dir=None):
     mat_drivers = E.material_drivers(sd, nodes, base_dir)
     joint_keyed, coupled, material, geom = [], [], [], []
     for name, meta in chans:
+        dof_of = E.animated_joint(sd, name)
         if name in rig:
             joint_keyed.append((name, meta))
+        elif dof_of in rig:
+            joint_keyed.append((name, {**meta, "joint": dof_of}))
         elif name in drivers:
             targets = [jn for jn in drivers[name] if jn in rig]
             (coupled if targets else geom).append(
@@ -2441,6 +2605,11 @@ def resolve_channels(sd, rig, requested, nodes=None, base_dir=None):
         else:
             geom.append((name, meta))
     return joint_keyed, coupled, material, geom
+
+
+def keyed_joint(name, meta):
+    """The joint of a `joint_keyed` channel: the channel can have the name of its DOF."""
+    return meta.get("joint", name)
 
 
 def _loop_timebase(periods):
@@ -2468,8 +2637,6 @@ def sweep_values(meta, frames, cycles=1):
     mode = meta.get("mode", "")
     ease = meta.get("ease")            # an Ease callable [0,1]→ℝ, or None (linear)
     if dom is None and kind == "angle":
-        dom = (0.0, 2 * math.pi)
-    if isinstance(dom, tuple) and dom[1] - dom[0] < 1e-9:
         dom = (0.0, 2 * math.pi)
     # explicit mode wins; else angle loops forward, a bounded param ping-pongs.
     if not mode:
@@ -2545,7 +2712,8 @@ def _contact_analysis(objs, cap=600):
     MESH (not the IR), so `weld`/boolean/combinator effects are already baked in and
     counted correctly by construction. Returns a dict:
       pieces     — count of geometrically contiguous chunks (islands merged by contact),
-                   or None (unknown) above `cap` islands (bounds the O(N^2) pass);
+                   or None (unknown) above `cap` islands (bounds the O(N^2) pass,
+                   which then reads whole parts);
       islands    — raw loose-part count;
       part_touch — {part -> set of OTHER parts whose islands it touches}.
     Contact is vertex-to-FACE nearest (a part resting on another's face interior) OR
@@ -2559,11 +2727,19 @@ def _contact_analysis(objs, cap=600):
     if N <= 1:
         return {"pieces": N, "islands": N, "part_touch": part_touch}
     if N > cap:
-        return {"pieces": None, "islands": N, "part_touch": part_touch}
+        # Two parts touch exactly when an island of one touches an island of the other,
+        # so whole parts give the same graph with far fewer pairs. Only the piece count
+        # needs the islands.
+        islands = []
+        for o in objs:
+            verts, tris, tree = R.tri_soup(o)
+            if tree is not None:
+                islands.append(([Vector(v) for v in verts], tris,
+                                *_soup_box((verts,)), tree, o.name))
     allmin = Vector((min(i[2].x for i in islands), min(i[2].y for i in islands), min(i[2].z for i in islands)))
     allmax = Vector((max(i[3].x for i in islands), max(i[3].y for i in islands), max(i[3].z for i in islands)))
     eps = max(1e-4, 0.003 * (allmax - allmin).length)
-    par = list(range(N))
+    par = list(range(len(islands)))
 
     def find(a):
         while par[a] != a:
@@ -2588,8 +2764,8 @@ def _contact_analysis(objs, cap=600):
                     return True
         return False
 
-    for i in range(N):
-        for j in range(i + 1, N):
+    for i in range(len(islands)):
+        for j in range(i + 1, len(islands)):
             if not aabb_touch(i, j) or not surfaces_touch(i, j):
                 continue
             par[find(i)] = find(j)
@@ -2597,7 +2773,8 @@ def _contact_analysis(objs, cap=600):
             if oi != oj:                             # cross-part contact → part graph edge
                 part_touch.setdefault(oi, set()).add(oj)
                 part_touch.setdefault(oj, set()).add(oi)
-    return {"pieces": len({find(i) for i in range(N)}), "islands": N, "part_touch": part_touch}
+    pieces = len({find(i) for i in range(N)}) if N <= cap else None
+    return {"pieces": pieces, "islands": N, "part_touch": part_touch}
 
 
 def connected_pieces(objs, cap=600):
@@ -2731,7 +2908,8 @@ def relation_advisories(sd, objs, intensive=False, analysis=None):
     already ran it for the piece-count stat)."""
     if len(objs) < 2:
         return []
-    part_touch = (analysis or _contact_analysis(objs))["part_touch"]
+    analysis = analysis or _contact_analysis(objs)
+    part_touch = analysis["part_touch"]
     related, artic, comp = _logical_relations(sd)
     out = []
     world = {o.name: [o.matrix_world @ v.co for v in o.data.vertices] for o in objs}
@@ -2750,7 +2928,7 @@ def relation_advisories(sd, objs, intensive=False, analysis=None):
                     f"part '{p}' touches no other part and has no attach/joint — it "
                     f"floats free; `attach` it to a host (or leave it if it is "
                     f"deliberately a separate piece)"})
-    if intensive:
+    if intensive and analysis["pieces"] is not None:    # TECH_DEBT: the limit on pieces
         seen = set()
         for p, others in part_touch.items():
             for q in others:
@@ -2774,7 +2952,7 @@ def main():
     BASE_DIR = os.path.dirname(os.path.abspath(o["file"]))
     MAIN_SHAPE = os.path.splitext(os.path.basename(o["file"]))[0]
     src = open(o["file"]).read()
-    nodes = parse(src)
+    nodes = PK.program(parse(src), BASE_DIR)
     PROGRAM = nodes
     sd = main_shape(nodes)
     # No pre-pass: instanced/imported sub-shape rigs ride the evaluated VALUE, so
@@ -2784,6 +2962,11 @@ def main():
     NOT_RUN.clear()
     if GEO_TIERS.get(o["geo"], 1) >= 2:    # it rebuilds the scene, so it runs first
         for a in unsuppressed(detach_advisories(sd, nodes), src):
+            print(f"{a['code']}: {a['msg']}")
+    if GEO_TIERS.get(o["geo"], 1) and PK.has_picks([sd]):    # it rebuilds the scene too
+        clear_scene()
+        objs, _ = build(nodes, {})
+        for a in option_advisories(src, o["geo"], sd.name, geo_review(sd, src, objs, o["geo"])):
             print(f"{a['code']}: {a['msg']}")
     clear_scene()
     setup_render(o["res"])
@@ -2825,7 +3008,7 @@ def main():
         render_to(o["out"])
         return
 
-    moving = {n for n, _ in joint_keyed} | {jn for _, _, ts in coupled for jn in ts}
+    moving = {keyed_joint(n, m) for n, m in joint_keyed} | {jn for _, _, ts in coupled for jn in ts}
     for a in geo_review(sd, src, objs, o["geo"],
                         anim_target=moving | {n for n, _ in geom}):
         print(f"{a['code']}: {a['msg']}")
@@ -2912,15 +3095,6 @@ def print_not_run():
         print(f"{n['code']} NOT FULLY MEASURED ({n['reason']}): {n['msg']}")
 
 
-def _part_lines(src):
-    out = {}
-    for i, raw in enumerate(src.split("\n"), 1):
-        m = re.match(r"\s*part\s+(\w+)\s*=", raw)
-        if m:
-            out[m.group(1)] = i
-    return out
-
-
 # The lint ladder: each tier asserts a stronger physical claim than the last.
 #   off       — skip
 #   standard  — a plausible STATIC model (game prop)
@@ -2936,14 +3110,30 @@ GEO_TIERS = {"off": 0, "standard": 1, "intensive": 2, "animation": 2,
 NOT_RUN = []
 
 
-def unsuppressed(advs, src):
-    """The advisories that no `# aitna-ignore` directive of `src` covers."""
-    sup = scan_suppressions(src)
-    plines = _part_lines(src)
-    return [a for a in advs
-            if not any(sup.covers(a["code"], ln)
-                       for ln in ([plines[p] for p in a["parts"] if p in plines]
-                                  or [0]))]
+def option_advisories(src, mode, name, base):
+    """The review of each OPTION that the build does not have, for each pick of the shape
+    `name` (`param handle: Solid in <knob, lever> = knob`), one pick at a time: the count of
+    the builds is the sum of the options and not their product. A row of `base`, the review of
+    the build itself, is not repeated. The Rust twin is `review/options.rs`.
+
+    IT CLEARS THE SCENE AND BUILDS THE MODEL FOR EACH OPTION."""
+    global PROGRAM
+    kept, raw, out = PROGRAM, parse(src), []
+    told = {(a["code"], tuple(a["parts"]), a["msg"]) for a in base}
+    try:
+        for param, option in PK.other_options(raw, name):
+            PROGRAM, numbers = PK.prepare(raw, BASE_DIR, name, {param: option})
+            sd = next(n for n in PROGRAM if isinstance(n, A.ShapeDef) and n.name == name)
+            clear_scene()
+            objs, _ = build(PROGRAM, numbers)
+            rows = [{"code": "E-DROP", "parts": [p], "msg": f"part '{p}' dropped at eval — {e}"}
+                    for _s, p, e in dict.fromkeys(E.EVAL_SKIPS)]
+            for a in rows + geo_review(sd, src, objs, mode):
+                if (a["code"], tuple(a["parts"]), a["msg"]) not in told:
+                    out.append({**a, "msg": f"with `{param}` = `{option}`: {a['msg']}"})
+    finally:
+        PROGRAM = kept
+    return out
 
 
 def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
@@ -2959,7 +3149,8 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
                    I-CARRY on EVERY joint + W-ZFIGHT + I-HIDDEN + W-OVERLAP
                    (volume interpenetration at rest, pairs named) + I-SEAM
                    ("attach, don't raw-move") + W-CLASH swept along the
-                   DECLARED animation path. W-DETACH belongs to this rung too,
+                   DECLARED animation path + W-LEAN (a load that leans the wrong
+                   way on its rail). W-DETACH belongs to this rung too,
                    and `detach_advisories` runs it, because it rebuilds the scene. Game allowances stay: what the
                    shipped animation never reaches is legal.
        mechanism — "a possible physical object": everything above, but W-CLASH
@@ -3007,6 +3198,8 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
     keep(R.cut_miss_advisories())                     # all tiers — W-CUT-MISS
     keep(relation_advisories(sd, objs, intensive=(tier >= 2),  # W-FLOAT (+I-LOOSE)
                              analysis=analysis))
+    if tier == 1:
+        _unasked_overlap(sd, objs)
     if tier >= 2:
         keep(R.hidden_advisories(objs))
         # `W-OVERLAP` asks UNRELATED pairs only, off the ONE relation map
@@ -3479,6 +3672,36 @@ def overlap_pairs(objs, artic=(), comp=None):
     return out
 
 
+def _unasked_overlap(sd, objs):
+    """The `NOT_RUN` row of `W-OVERLAP` at the `standard` tier, which does not run the
+    rule: the unrelated pairs whose surfaces cross. A pair that crosses nothing is no
+    subject. The Rust port is `review.rs::unasked_overlap`."""
+    _rel, artic, comp = _logical_relations(sd)
+    meshes = [o for o in objs if getattr(o, "data", None) is not None
+              and hasattr(o.data, "vertices") and len(o.data.vertices)
+              and o.name not in artic]
+    soups = [R.tri_soup(o) for o in meshes]
+    boxes = [_soup_box(s) for s in soups]
+    pairs = []
+    for i, a in enumerate(meshes):
+        for k in range(i + 1, len(meshes)):
+            b = meshes[k]
+            if comp.get(a.name) is not None and comp.get(a.name) == comp.get(b.name):
+                continue
+            eps = max(1e-6, 5e-4 * min(_local_diag(a), _local_diag(b)))
+            if (soups[i][2] is not None and soups[k][2] is not None
+                    and _boxes_allow(boxes[i], boxes[k], eps)
+                    and _contact_bands(soups[i], soups[k], boxes[k])[0]):
+                pairs.append([a.name, b.name])
+    if pairs:
+        named = ", ".join(f"'{a}'+'{b}'" for a, b in pairs[:4])
+        NOT_RUN.append({
+            "code": "W-OVERLAP", "reason": "tier", "pairs": pairs,
+            "msg": f"{len(pairs)} pair(s) of parts meet ({named}"
+                   f"{', …' if len(pairs) > 4 else ''}), and this tier does not measure "
+                   f"how deep. The `animation` tier does"})
+
+
 def _moved_soup(soup, rel):
     """A part's local triangles moved by `rel`, with a tree over them."""
     verts, tris, _bvh = soup
@@ -3624,7 +3847,8 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
         NOT_RUN.append({"code": "W-CLASH", "reason": "error", "pairs": [],
                         "msg": f"a pose of the sweep does not evaluate: {exc}"})
         return []
-    if not poses:
+    rails = [j for j in models[0]["joints"] if j["kind"] in ("travel", "slide")]
+    if not poses and not rails:
         return []
     slots, solids = _clash_solids(models, objs)
 
@@ -3716,6 +3940,139 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
                         f"~{worst:.3f}{at_rest}) — a real mechanism never sweeps one part "
                         f"through another. Bound the DOF domain to the clear "
                         f"range, move the pivot, or reshape the parts to clear.")})
+    return out + lean_advisories(models[0], rails, poses, slots[0], solids,
+                                 [set(a["parts"]) for a in out])
+
+
+LEAN_RANGE, LEAN_WINDOW = 60, 20        # degrees
+
+
+def lean_advisories(model, rails, poses, slot, solids, clashes):
+    """W-LEAN (animation tier, RIG) — a load that rides a rail and leans the wrong
+    way, so one side of it cuts the surface below and the other side stands clear.
+
+    The rule turns the load of each `travel` and `slide` joint about its direction of
+    motion. It fires when the load cuts a part, and the angles at which it fits every
+    part are ONE interval inside the range and at most `LEAN_WINDOW` degrees wide. A
+    pair that `W-CLASH` reports (`clashes`) is the motion's fault and gives no row.
+
+    THE CONTRACT is the module note of `rust/aitna-core/src/review/lean.rs`, which
+    argues each term. `slot` is `{part: (solid, joint)}` of the review's own meshes.
+    Only the Rust core has a work ceiling."""
+    if not rails:
+        return []
+    up = {j["name"]: j.get("parent") for j in model["joints"]}
+    on_rail = {j["name"] for j in rails}
+
+    def chain(j):
+        out = []
+        while j in up and j not in out:
+            out.append(j)
+            j = up[j]
+        return out
+
+    above = {n: chain(j) for n, (_b, j) in slot.items()}
+    every = list(range(-LEAN_RANGE, LEAN_RANGE + 1))
+    done, joined, out = set(), {}, []
+    stands = [({}, None)] + [(d, lbl) for d, lbl, size, _r in poses if size == 0]
+    for dofs, label in stands:
+        jw = _rigmath.joint_worlds(model["joints"], dofs)
+        pw = {n: Matrix(m.rows()) for n, m in _rigmath.part_worlds(
+            model["joints"], model["owner"], dofs).items()}
+        for j in rails:
+            name = j["name"]
+            load = [n for n in slot if name in above[n]]
+            if name in done or not load:
+                continue
+            w = Matrix(jw[name].rows())
+            c = w @ Vector((0, 0, 0))
+            tip = (0, 0, 1) if j["kind"] == "travel" else tuple(map(float, j["axis"]))
+            t = w @ Vector(tip) - c
+            if t.length < 1e-12:
+                continue
+            t.normalize()
+            placed = {n: pw.get(n, Matrix.Identity(4)) for n in slot}
+            pts = [placed[n] @ Vector(v) for n in load for v in solids[slot[n][0]][0][0]]
+            lo, hi = _soup_box((pts,))
+            reach = max((p - c).cross(t).length for p in pts)
+            tol = max(1e-4, 0.01 * (hi - lo).length)
+            # The ball that holds each turn of the load. A part with no surface in it is
+            # clear of the load, or holds the load at every angle.
+            along = [(p - c).dot(t) for p in pts]
+            mid = c + t * (0.5 * (min(along) + max(along)))
+            ball = math.hypot(reach, 0.5 * (max(along) - min(along)))
+            held = joined.setdefault(name, set())
+            rail_above = chain(name)
+            hosts = []
+            for n in slot:
+                if (n in load or n in held or any(
+                        k in on_rail and k not in rail_above for k in above[n])):
+                    continue
+                inv, tree = placed[n].inverted(), solids[slot[n][0]][0][2]
+                if tree is not None and tree.find_nearest(inv @ mid, ball)[0] is not None:
+                    hosts.append((n, inv))
+            hosts.sort(key=lambda h: len(solids[slot[h[0]][0]][0][1]))
+
+            def cut(host, deg, floor, among=load):
+                n, inv = host
+                soup, box = solids[slot[n][0]][:2]
+                turn = (inv @ Matrix.Translation(c)
+                        @ Matrix.Rotation(math.radians(deg), 4, t)
+                        @ Matrix.Translation(-c))
+                for x in among:
+                    floor = _pair_depth(solids[slot[x][0]][0], soup, box,
+                                        turn @ placed[x], floor, True)
+                return floor
+
+            def fits(host, among):
+                ok, start = [], -1000
+                for deg in among:
+                    if deg < start:
+                        continue
+                    d = cut(host, deg, 0.5 * tol)
+                    if d > 0.5 * tol:       # no angle nearer than this can fit
+                        start = deg + max(1, int(math.degrees(
+                            (d - 0.5 * tol) / max(reach, 1e-9))))
+                    else:
+                        ok.append(deg)
+                return ok
+
+            free, struck, depth, stuck = every, [], 0.0, False
+            for h in hosts:
+                d = cut(h, 0, tol)
+                if d <= tol:
+                    continue
+                ok = fits(h, free)
+                if not ok:
+                    if fits(h, [k for k in every if k not in free]):
+                        stuck = True        # two parts that no one angle clears
+                        break
+                    held.add(h[0])
+                    continue
+                free, depth = ok, max(depth, d)
+                struck.append(h)
+            if stuck or not struck:
+                continue
+            for h in hosts:
+                if h not in struck and h[0] not in held:
+                    free = fits(h, free)
+            if not (free and free[0] > -LEAN_RANGE and free[-1] < LEAN_RANGE
+                    and free[-1] - free[0] <= LEAN_WINDOW
+                    and free[-1] - free[0] + 1 == len(free)):
+                continue
+            parts = {h[0] for h in struck} | {
+                x for h in struck for x in load if cut(h, 0, tol, [x]) > tol}
+            if any(k <= parts for k in clashes):
+                continue
+            done.add(name)
+            at = f" (at {label})" if label else ""
+            out.append({
+                "code": "W-LEAN", "parts": sorted(parts),
+                "msg": (f"the load of joint '{name}' leans the wrong way{at}: one side "
+                        f"cuts ~{depth:.3f} into the surface and the other side stands "
+                        f"clear. It fits after a turn of about "
+                        f"{0.5 * (free[0] + free[-1]):.0f}° about the direction of "
+                        f"motion. Correct the sign or the size of the lean.")})
     return out
 
 

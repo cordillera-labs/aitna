@@ -104,14 +104,15 @@ fn corpus_accepts() -> Vec<(String, String)> {
     out
 }
 
-/// The E-SORT/E-DOF/E-CAP/E-ARG codes `sem::check` emits for `src`, sorted
-/// (compared as a multiset against the reference's).
+/// The hard codes that `sem::check` emits for `src`, sorted (compared as a multiset
+/// against the reference's). Every `E-` code: a list of six hid a false `E-DOF-DRIVER`
+/// on `scan_pylon_cluster`.
 fn sem_codes(name: &str, src: &str) -> Vec<String> {
     let prog =
         parse(src).unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
-    let mut codes: Vec<String> = sem::check(&prog)
+    let mut codes: Vec<String> = sem::check_src(&prog, src)
         .into_iter()
-        .filter(|d| matches!(d.code, "E-SORT" | "E-DOF" | "E-CAP" | "E-ARG" | "E-DECODE" | "E-UNBUILT"))
+        .filter(|d| d.code.starts_with("E-"))
         .map(|d| d.code.to_string())
         .collect();
     codes.sort();
@@ -127,7 +128,7 @@ fn corpus_is_ename_clean() {
         let prog = parse(&src)
             .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         checked += 1;
-        let diags = sem::check(&prog);
+        let diags = sem::check_src(&prog, &src);
         let ename: Vec<&str> = diags
             .iter()
             .filter(|d| d.code == "E-NAME")
@@ -251,7 +252,7 @@ fn corpus_matches_w_expect() {
         checked += 1;
         let prog = parse(&src)
             .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
-        let mut got: Vec<String> = sem::check(&prog)
+        let mut got: Vec<String> = sem::check_src(&prog, &src)
             .into_iter()
             .filter(|d| d.code.starts_with("W-"))
             .map(|d| d.code.to_string())
@@ -293,7 +294,7 @@ fn corpus_is_relation_hard_error_clean() {
         let prog = parse(&src)
             .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         checked += 1;
-        let diags = sem::check(&prog);
+        let diags = sem::check_src(&prog, &src);
         let hard: Vec<&str> = diags
             .iter()
             .filter(|d| {
@@ -361,7 +362,7 @@ fn corpus_is_port_spelling_clean() {
         let prog = parse(&src)
             .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         checked += 1;
-        let hits: Vec<&str> = sem::check(&prog)
+        let hits: Vec<&str> = sem::check_src(&prog, &src)
             .iter()
             .filter(|d| PORT_CODES.contains(&d.code))
             .map(|d| d.code)
@@ -414,7 +415,7 @@ fn corpus_is_animate_channel_clean() {
         let prog = parse(&src)
             .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         checked += 1;
-        let diags = sem::check(&prog);
+        let diags = sem::check_src(&prog, &src);
         let hits: Vec<&str> = diags
             .iter()
             .filter(|d| HARD_ANIM_CODES.contains(&d.code))
@@ -465,7 +466,7 @@ fn corpus_is_where_rest_clean() {
         let prog = parse(&src)
             .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         checked += 1;
-        if sem::check(&prog).iter().any(|d| d.code == "W-WHERE-REST") {
+        if sem::check_src(&prog, &src).iter().any(|d| d.code == "W-WHERE-REST") {
             dirty.push(format!("  [{name}]"));
         }
     }
@@ -496,7 +497,7 @@ fn corpus_is_travel_seg_clean() {
         let prog = parse(&src)
             .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         checked += 1;
-        if sem::check(&prog).iter().any(|d| d.code == "I-TRAVEL-SEG") {
+        if sem::check_src(&prog, &src).iter().any(|d| d.code == "I-TRAVEL-SEG") {
             dirty.push(format!("  [{name}]"));
         }
     }
@@ -531,7 +532,7 @@ fn corpus_is_binding_cycle_clean() {
         let prog = parse(&src)
             .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         checked += 1;
-        let diags = sem::check(&prog);
+        let diags = sem::check_src(&prog, &src);
         let hits: Vec<&str> = diags
             .iter()
             .filter(|d| {
@@ -572,7 +573,7 @@ fn corpus_is_where_predicate_clean() {
         let prog = parse(&src)
             .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         checked += 1;
-        let diags = sem::check(&prog);
+        let diags = sem::check_src(&prog, &src);
         let hits: Vec<&str> = diags
             .iter()
             .filter(|d| d.code == "E-CONSTR" && d.msg.contains("must be a boolean predicate"))
@@ -614,7 +615,7 @@ fn corpus_is_param_default_domain_clean() {
         let prog = parse(&src)
             .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         checked += 1;
-        let diags = sem::check(&prog);
+        let diags = sem::check_src(&prog, &src);
         let hits: Vec<&str> = diags
             .iter()
             .filter(|d| {
@@ -661,7 +662,7 @@ fn corpus_is_instance_clean() {
         let prog = parse(&src)
             .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         checked += 1;
-        let hits: Vec<&str> = sem::check(&prog)
+        let hits: Vec<&str> = sem::check_src(&prog, &src)
             .iter()
             .filter(|d| d.code == "E-INSTANCE" || d.code == "I-INERT")
             .map(|d| d.code)
@@ -749,7 +750,7 @@ fn corpus_matches_i_expect() {
             .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         checked += 1;
         let mut got: BTreeMap<String, usize> = BTreeMap::new();
-        for d in sem::check(&prog) {
+        for d in sem::check_src(&prog, &src) {
             if d.code.starts_with("I-") {
                 *got.entry(d.code.to_string()).or_default() += 1;
             }
@@ -801,7 +802,7 @@ fn corpus_is_carry_clean() {
         let prog = parse(&src)
             .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         checked += 1;
-        if sem::check(&prog).iter().any(|d| d.code == "I-CARRY") {
+        if sem::check_src(&prog, &src).iter().any(|d| d.code == "I-CARRY") {
             dirty.push(format!("  [{name}]"));
         }
     }
@@ -864,6 +865,7 @@ fn boundary_positives() {
                     | "W-SEAT-TURN"
                     | "W-REVOLVE-FLAT"
                     | "I-ANIM-LCM"
+                    | "I-ANIM-NAME"
                     | "W-ANIM-MULTI"
                     | "W-ANIM-DEAD"
                     | "W-DETACH"
@@ -896,7 +898,7 @@ fn boundary_positives() {
         let prog = parse(&src)
             .unwrap_or_else(|e| panic!("boundary fixture {name} failed to parse: {e}"));
         total += 1;
-        let got: Vec<&str> = sem::check(&prog).iter().map(|d| d.code).collect();
+        let got: Vec<&str> = sem::check_src(&prog, &src).iter().map(|d| d.code).collect();
         // `CLEAN` is a NEGATIVE case: the reference emits no E-/W- row, and
         // neither may the port (a rule that must NOT fire, e.g. E-SHADOW-HEAD on
         // a part named after a head, which captures nothing).
@@ -998,7 +1000,7 @@ fn module_positives() {
 /// Count of `code` emitted by the default checker over `src`.
 fn count_code(src: &str, code: &str) -> usize {
     let prog = parse(src).unwrap_or_else(|e| panic!("source failed to parse: {e}"));
-    sem::check(&prog).iter().filter(|d| d.code == code).count()
+    sem::check_src(&prog, src).iter().filter(|d| d.code == code).count()
 }
 
 #[test]
@@ -1066,7 +1068,7 @@ fn s_bevel_is_style_gated() {
     let src = "b = shape {\n  part body = cube(1)\n}";
     let prog = parse(src).expect("parse");
     // default: style rules off — nothing.
-    assert_eq!(sem::check(&prog).iter().filter(|d| d.code == "S-BEVEL").count(), 0);
+    assert_eq!(sem::check_src(&prog, src).iter().filter(|d| d.code == "S-BEVEL").count(), 0);
     // styles enabled: the chamfer suggestion fires.
     assert_eq!(
         sem::check_styled(&prog, &["all"]).iter().filter(|d| d.code == "S-BEVEL").count(),
@@ -1086,7 +1088,7 @@ fn style_count(src: &str, code: &str) -> usize {
     let prog = parse(src).expect("parse");
     // style rules are off on the default path (parity with `styles=None`).
     assert_eq!(
-        sem::check(&prog).iter().filter(|d| d.code == code).count(),
+        sem::check_src(&prog, src).iter().filter(|d| d.code == code).count(),
         0,
         "{code} leaked into the DEFAULT (style-off) path"
     );
@@ -1118,11 +1120,11 @@ fn s_sqrt_fires_on_spelled_call() {
     assert_eq!(style_count(glyph, "S-SQRT"), 0);
 }
 
-/// S-SMOOTH — a `smoothmin` field blend.
+/// No style rule speaks against `smoothmin`: Aitna has no house look.
 #[test]
-fn s_smooth_fires_on_smoothmin() {
+fn no_style_rule_flags_smoothmin() {
     let src = "widget = shape {\n  part body = smoothmin(cube(1), sphere(1))\n}";
-    assert_eq!(style_count(src, "S-SMOOTH"), 1);
+    assert_eq!(style_count(src, "S-SMOOTH"), 0);
 }
 
 /// S-NAMEDARGS — a non-`POSITIONAL_OK` head with 3+ positional args.
@@ -1342,6 +1344,26 @@ fn n_singleton_array_fires_on_literal_count_one() {
     assert_eq!(count_code(param, "N-SINGLETON-ARRAY"), 0);
 }
 
+/// The two notices on a `finish` with a LIST of parts (AF-396): the materials count against the
+/// entries and not against the copies of an array in the list, and a part that comes two times
+/// takes the last material. Each case is also in `run_tests.py`.
+#[test]
+fn notices_on_a_finish_list() {
+    let count = |line: &str, code: &str| {
+        let src = format!(
+            "d = shape {{\n  let r = material(roughness: 0.3)\n  let g = material(roughness: 0.6)\n  \
+             part a = cube(0.2)\n  part bank = linear(count: 3, offset: (0.3, 0, 0)) of {{ cube(0.1) }}\n  \
+             {line}\n}}\n"
+        );
+        count_code(&src, code)
+    };
+    assert_eq!(count("finish [a, bank] with: [r, g, r]", "N-MATERIAL-COUNT"), 1);
+    assert_eq!(count("finish [bank] with: [r, g]", "N-MATERIAL-COUNT"), 1);
+    assert_eq!(count("finish [a, bank] with: [r, g]", "N-MATERIAL-COUNT"), 0);
+    assert_eq!(count("finish [a, bank, a] with: [r, g]", "N-FINISH-OVERRIDE"), 1);
+    assert_eq!(count("finish [a, bank] with: r\n  finish a with: g", "N-FINISH-OVERRIDE"), 1);
+}
+
 /// N-MATERIAL-COUNT — a `finish X with:[…]` list LONGER than X's literal array
 /// count: the trailing materials are unused. A shorter/equal list is silent.
 #[test]
@@ -1366,10 +1388,9 @@ fn n_material_count_fires_on_overlong_list() {
 
 // ===================== advisory-lint final batch =====================
 //
-// Focused positive/negative reproductions of the six advisory codes ported in
-// this batch (I-LABEL-NAME / I-COUPLE / I-TRAVEL / I-UNIFORM / N-RAIL-SURFACE /
-// I-FILLET). Each positive source is confirmed to trigger the SAME code in the
-// Python reference. I-LABEL-NAME / I-COUPLE / I-TRAVEL / I-FILLET also have
+// Focused positive/negative reproductions of the five advisory codes ported in
+// this batch (I-LABEL-NAME / I-COUPLE / I-TRAVEL / I-UNIFORM / N-RAIL-SURFACE). Each positive source is confirmed to trigger the SAME code in the
+// Python reference. I-LABEL-NAME / I-COUPLE / I-TRAVEL also have
 // common-subset `grammar_freeze/regressions/` fixtures (py == rust proven by
 // `check_regressions`); I-UNIFORM / N-RAIL-SURFACE cannot be common-subset (they
 // require a `map … of {…}` / `sweep … along …` CLAUSE, which the Python and Rust
@@ -1446,29 +1467,24 @@ fn advisory_n_rail_surface_fires_on_filled_sweep_rail() {
 }
 
 #[test]
-fn advisory_i_fillet_fires_on_deprecated_k_alias() {
+fn e_arg_names_fillet_for_the_k_of_a_weld() {
     let src = "fillet_rig = shape {\n  \
         part w = weld(box((-1,-1,-1), (1,1,1)), box((-1,-1,-1), (1,1,1)) |> move((0.5,0,0)), k: 0.1)\n}";
-    assert_eq!(count_code(src, "I-FILLET"), 1);
-    // the canonical `fillet:` spelling → no nudge.
+    assert_eq!(count_code(src, "E-ARG"), 1);
     let canonical = "fillet_rig2 = shape {\n  \
         part w = weld(box((-1,-1,-1), (1,1,1)), box((-1,-1,-1), (1,1,1)) |> move((0.5,0,0)), fillet: 0.1)\n}";
-    assert_eq!(count_code(canonical, "I-FILLET"), 0);
+    assert_eq!(count_code(canonical, "E-ARG"), 0);
 }
 
 #[test]
-fn advisory_i_fillet_fires_on_deprecated_k_alias_for_elbow() {
-    // `elbow` shares the `fillet:` seam radius with `weld`; `k:` → I-FILLET.
+fn e_arg_names_fillet_for_the_k_of_an_elbow() {
     let k_src = "elbow_rig = shape {\n  \
         let r: Path = elbow(from:(0,0,0), via:(0,0,1), to:(1,0,1), k:0.2)\n  \
         part p = sweep(disc(0.05)) along r\n}";
-    assert_eq!(count_code(k_src, "I-FILLET"), 1);
-    assert_eq!(count_code(k_src, "E-ARG"), 0); // k: is I-FILLET, NOT an unknown arg
-    // canonical `fillet:` spelling → no nudge, no error.
+    assert_eq!(count_code(k_src, "E-ARG"), 1);
     let f_src = "elbow_rig2 = shape {\n  \
         let r: Path = elbow(from:(0,0,0), via:(0,0,1), to:(1,0,1), fillet:0.2)\n  \
         part p = sweep(disc(0.05)) along r\n}";
-    assert_eq!(count_code(f_src, "I-FILLET"), 0);
     assert_eq!(count_code(f_src, "E-ARG"), 0);
 }
 
@@ -1497,7 +1513,7 @@ fn e_arg_fires_on_unknown_elbow_named_arg() {
 fn ename_span_covers_the_name() {
     let src = "s = shape {\n  part p = cyl(1,1) |> move(nope)\n}";
     let prog = parse(src).expect("parses");
-    let diags = sem::check(&prog);
+    let diags = sem::check_src(&prog, src);
     let d = diags
         .iter()
         .find(|d| d.code == "E-NAME" && d.msg.contains("nope"))
@@ -1513,7 +1529,7 @@ fn ename_span_covers_the_name() {
 fn two_unknown_heads_in_a_pipe_are_not_deduped() {
     let src = "s = shape {\n  part p = 1 |> nope(2) |> nope(3)\n}";
     let prog = parse(src).expect("parses");
-    let diags = sem::check(&prog);
+    let diags = sem::check_src(&prog, src);
     let unknown: Vec<_> = diags
         .iter()
         .filter(|d| d.code == "E-NAME" && d.msg.contains("unknown operator or function 'nope'"))

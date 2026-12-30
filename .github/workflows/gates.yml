@@ -1,0 +1,130 @@
+name: Aitna gates
+
+# The gates that no other workflow runs (AF-152). Each one is a job of its own, so the time of
+# the slowest job is the time of the workflow. Measured on 4 cores: material 5 min, texture
+# 5 min, animation 0.5 min, the Python gate 4 min. The build comes on top.
+# The Debian workflow runs the mesh, review and IR gates.
+# The paths are those that can reach a gate: a change in `ide/` or in a text cannot.
+
+on:
+  pull_request:
+    paths:
+      - 'aitna/**'
+      - 'grammar_freeze/**'
+      - 'rust/**'
+      - 'tools/**'
+      - '.github/workflows/gates.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: aitna-gates-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  # It needs no build, so a wrong format shows in one minute.
+  format:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    name: format
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: bash tools/check-format.sh
+
+  parity:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    name: ${{ matrix.gate }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false        # each gate says its own result
+      matrix:
+        gate: [material, texture, anim]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # The texture gate takes more than 10 min without numpy.
+      - run: python3 -m pip install numpy==2.5.3
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          shared-key: gates-release
+          save-if: false        # `build-cache.yml` writes it on `main`
+      - name: Build the CLI
+        working-directory: rust
+        run: cargo build --locked --release -p aitna-cli
+      - name: Compare the two kernels, against the ratchet
+        env:
+          PYTHONPATH: .
+          AITNA_RUST_BIN: rust/target/release/aitna
+        run: python3 grammar_freeze/${{ matrix.gate }}_equiv.py --gate
+
+  python:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    name: python gate and generated files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # Each generator without `--update` is a check. `gen_check` always writes, so the last
+      # line looks at the tree.
+      - name: The generated files are current
+        env:
+          PYTHONPATH: .
+        run: |
+          for g in conformance check ast sem; do
+            echo "::group::gen_$g"; python3 -m grammar_freeze.gen_$g || red=1; echo "::endgroup::"
+          done
+          python3 grammar_freeze/gen_signatures.py --check || red=1
+          git status --porcelain; test -z "$(git status --porcelain)" || red=1
+          exit "${red:-0}"
+      - name: The Python gate
+        if: always()
+        run: python3 -m aitna.tests --no-geo
+
+  core:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    name: aitna-core tests and clippy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # A fixed version: a new clippy brings new lints, and they are no fault of the change.
+      - uses: dtolnay/rust-toolchain@1.98.0
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          shared-key: core-tests
+          save-if: false        # `build-cache.yml` writes it on `main`
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest@0.9
+      - name: Tests
+        working-directory: rust
+        # The profile `ci` is optimized and keeps the assertions of a debug build. nextest
+        # runs the test files together: `cargo test` runs one after the other, and a few
+        # of them are one long test. It has no doc tests.
+        run: |
+          cargo nextest run --cargo-profile ci --locked --no-fail-fast -p aitna-core
+          cargo test --profile ci --locked --doc -p aitna-core
+      - name: Clippy
+        if: always()
+        working-directory: rust
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings

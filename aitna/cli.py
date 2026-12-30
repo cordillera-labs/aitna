@@ -13,13 +13,14 @@ Severity tiers: error > warn > improve > style.
 - warnings and improvements are ON by default.
 - --no-improve  suppresses I-* improvement suggestions.
 - --style=RULES turns ON opt-in S-* style rules (comma-separated). Style is OFF
-  unless requested. Individual rules: bevel, smooth, namedargs, consts, annotate,
-  naming, magic. Profiles: art (=bevel,smooth), house (=namedargs,consts,annotate,
+  unless requested. Individual rules: bevel, namedargs, consts, annotate,
+  naming, magic. Profiles: art (=bevel), house (=namedargs,consts,annotate,
   naming,magic), all. e.g. --style=house  or  --style=bevel,consts  or  --style=all.
 """
 import sys
 import json
 import os
+from . import vocab
 from .checker import check_file
 
 
@@ -29,14 +30,17 @@ def _manifests(files):
     engine's view of the rig (§4.10)."""
     from .parser_postfreeze import parse
     from . import ast as A
+    from . import picks
     from .bpy.evaluator import build_manifest
     out = []
     for f in files:
         with open(f) as fh:
             nodes = parse(fh.read())
         bdir = os.path.dirname(os.path.abspath(f))
+        shapes = [n.name for n in nodes if isinstance(n, A.ShapeDef)]
+        nodes = picks.program(nodes, bdir)
         for n in nodes:
-            if isinstance(n, A.ShapeDef):
+            if isinstance(n, A.ShapeDef) and n.name in shapes:
                 out.append(build_manifest(n, {}, program=nodes, base_dir=bdir))
     return out
 
@@ -46,21 +50,34 @@ def _asset_irs(files):
     format) for every shape — the compiler's public boundary (aitna/ir.py)."""
     from .parser_postfreeze import parse
     from . import ast as A
+    from . import picks
     from . import ir
     out = []
     for f in files:
         with open(f) as fh:
             nodes = parse(fh.read())
         bdir = os.path.dirname(os.path.abspath(f))
+        shapes = [n.name for n in nodes if isinstance(n, A.ShapeDef)]
+        nodes = picks.program(nodes, bdir)
         for n in nodes:
-            if isinstance(n, A.ShapeDef):
+            if isinstance(n, A.ShapeDef) and n.name in shapes:
                 out.append(ir.asset_to_json(
                     ir.compile_ir(n, {}, program=nodes, base_dir=bdir, source=f)))
     return out
 
 
+_FLAGS = ("--library", "--json", "--manifest", "--ir", "--no-improve", "--style=", "--styles=")
+
+
 def main(argv=None):
     argv = argv if argv is not None else sys.argv[1:]
+    for a in argv:
+        name = a.split("=", 1)[0] + "=" * ("=" in a)
+        if a.startswith("-") and name not in _FLAGS:
+            near = vocab.nearest_name(name, _FLAGS)
+            print(f"aitna.cli: unknown option {a}; " + (f"did you mean {near}?" if near else
+                  f"the options are {', '.join(_FLAGS)}"), file=sys.stderr)
+            return 2
     library = "--library" in argv
     as_json = "--json" in argv
     manifest = "--manifest" in argv

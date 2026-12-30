@@ -22,6 +22,118 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Each suite is a job of its own, so the time of the slowest suite is the time of the
+  # workflow. All of them run in the image of the release build: its libm rounds the numbers
+  # that the package will write.
+  test:
+    name: ${{ matrix.suite }}
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    container:
+      image: ubuntu:22.04
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false        # each suite says its own result
+      matrix:
+        suite: [CLI and wasm tests, IR parity against main, geometry review parity, mesh parity]
+    env:
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: '-C target-cpu=x86-64'
+    steps:
+      - name: Prepare isolated Ubuntu 22.04 release build environment
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates curl git sudo build-essential pkg-config libssl-dev \
+            python3 python3-pip docker.io
+      - uses: actions/checkout@v4
+      # A fixed commit: these actions run in the build of a published package.
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+        # Shared older x64 runners need the non-SSE4.1 rustup bootstrap.
+        env:
+          RUSTUP_VERSION: '1.29.1'
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: rust
+      # The byte-exact IR differential needs Python 3.12 or later: `math.hypot`
+      # and `math.dist` of 3.10 (the Python of Ubuntu 22.04) and 3.11 round the
+      # last bit differently (RESEARCH.md, issue #2).
+      # The build of `uv` needs only glibc 2.17. `actions/setup-python` can take a
+      # cached build of the host, and that one does not start in this container.
+      - name: Install Python 3.12
+        env:
+          UV_PYTHON_INSTALL_DIR: /opt/uv-python
+        run: |
+          python3 -m pip install uv==0.11.32
+          uv python install 3.12
+          dirname "$(uv python find --managed-python 3.12)" >> "$GITHUB_PATH"
+      # Fast tests include executable GLB export, checking, and wasm tests. The profile `ci`
+      # is optimized and keeps the assertions of a debug build. The parity gates are skipped
+      # here because the other suites run them.
+      - name: Test language, WASM and GLB CLI
+        if: ${{ matrix.suite == 'CLI and wasm tests' }}
+        working-directory: rust
+        run: |
+          cargo test --profile ci --locked -p aitna-cli -p aitna-wasm -- --test-threads=1 \
+            --skip ir_wire_differential_holds_its_baseline \
+            --skip geo_review_differential_holds_its_baseline \
+            --skip geo_review_animation_differential_holds_its_baseline \
+            --skip geo_review_mechanism_differential_holds_its_baseline \
+            --skip mesh_differential_holds_its_baseline
+      # The full IR differential runs on both main and head in the SAME runner
+      # and fails on any new or changed discrepancy.
+      - name: Compare strict IR reference parity against main on the same runner
+        if: ${{ matrix.suite == 'IR parity against main' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          # A checkout bind-mounted into a root-owned job container can have
+          # a different host UID. Trust only this checked-out repository, not
+          # every checkout on the runner.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          # A pull request is checked out as a merge commit, and its first parent is the
+          # main that it was merged with. The newest main can hold programs that this
+          # checkout does not have: another pull request landed while this job waited.
+          base_sha="$(git cat-file -p HEAD | sed -n 's/^parent //p' | head -1)"
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            base_sha="$(git ls-remote origin refs/heads/main | cut -f1)"
+          fi
+          git fetch --no-tags --depth=1 origin "$base_sha"
+          # Self-hosted runner temp directories can survive failed or cancelled
+          # jobs. Use a unique checkout for this run and retire its worktree
+          # metadata even if a later parity gate fails.
+          base_tmp="$(mktemp -d "$RUNNER_TEMP/aitna-ir-base.XXXXXXXX")"
+          base="$base_tmp/source"
+          trap 'git worktree remove --force "$base" >/dev/null 2>&1 || true; rm -rf "$base_tmp"' EXIT
+          git worktree add --detach "$base" "$base_sha"
+          cargo build --locked --manifest-path rust/Cargo.toml -p aitna-cli
+          cargo build --locked --manifest-path "$base/rust/Cargo.toml" -p aitna-cli
+          (cd "$base"; PYTHONPATH="$base" AITNA_RUST_BIN="$base/rust/target/debug/aitna" \
+             python3 -m grammar_freeze.ir_equiv --gate > "$GITHUB_WORKSPACE/evidence/ir-base.txt" 2>&1) &
+          (PYTHONPATH="$GITHUB_WORKSPACE" AITNA_RUST_BIN="$GITHUB_WORKSPACE/rust/target/debug/aitna" \
+             python3 -m grammar_freeze.ir_equiv --gate > evidence/ir-head.txt 2>&1) &
+          wait          # the comparison reads the two reports and judges them
+          python3 packaging/compare_ir_baselines.py evidence/ir-base.txt evidence/ir-head.txt \
+            | tee evidence/ir-comparison.txt \
+            || { tail -n 40 evidence/ir-base.txt evidence/ir-head.txt; exit 1; }
+          cat evidence/ir-comparison.txt >> "$GITHUB_STEP_SUMMARY"
+      # These two golden-corpus geometry gates explicitly require release mode;
+      # the optimizer makes them fast enough to complete without timing out.
+      # Each of the three tiers is one test, and one process does its work: they run together.
+      - name: Test geometry review parity (optimized)
+        if: ${{ matrix.suite == 'geometry review parity' }}
+        working-directory: rust
+        run: cargo test --release --locked -p aitna-cli --test geo_review_equiv_gate -- --test-threads=3
+      - name: Test mesh parity (optimized)
+        if: ${{ matrix.suite == 'mesh parity' }}
+        working-directory: rust
+        run: cargo test --release --locked -p aitna-cli --test mesh_equiv_gate -- --test-threads=1
+
   build-deb:
     name: Build, test and package native CLI
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
@@ -70,46 +182,6 @@ jobs:
           python3 -m pip install uv==0.11.32
           uv python install 3.12
           dirname "$(uv python find --managed-python 3.12)" >> "$GITHUB_PATH"
-      # Fast tests include executable GLB export, checking, and wasm tests.
-      # The full IR differential runs on both main and head in the SAME runner
-      # and fails on any new or changed discrepancy.
-      - name: Test language, WASM and GLB CLI (debug)
-        working-directory: rust
-        run: |
-          cargo test --locked -p aitna-cli -p aitna-wasm -- --test-threads=1 \
-            --skip ir_wire_differential_holds_its_baseline \
-            --skip geo_review_differential_holds_its_baseline \
-            --skip geo_review_animation_differential_holds_its_baseline \
-            --skip geo_review_mechanism_differential_holds_its_baseline \
-            --skip mesh_differential_holds_its_baseline
-      - name: Compare strict IR reference parity against main on the same runner
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p evidence
-          # A checkout bind-mounted into a root-owned job container can have
-          # a different host UID. Trust only this checked-out repository, not
-          # every checkout on the runner.
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
-          git worktree add --detach "$RUNNER_TEMP/aitna-ir-base" refs/remotes/origin/main
-          cargo build --locked --manifest-path "$RUNNER_TEMP/aitna-ir-base/rust/Cargo.toml" -p aitna-cli
-          base="$RUNNER_TEMP/aitna-ir-base"
-          (cd "$base"; PYTHONPATH="$base" AITNA_RUST_BIN="$base/rust/target/debug/aitna" \
-             python3 -m grammar_freeze.ir_equiv --gate > "$GITHUB_WORKSPACE/evidence/ir-base.txt" 2>&1) || true
-          (PYTHONPATH="$GITHUB_WORKSPACE" AITNA_RUST_BIN="$GITHUB_WORKSPACE/rust/target/debug/aitna" \
-             python3 -m grammar_freeze.ir_equiv --gate > evidence/ir-head.txt 2>&1) || true
-          python3 packaging/compare_ir_baselines.py evidence/ir-base.txt evidence/ir-head.txt \
-            | tee evidence/ir-comparison.txt
-          cat evidence/ir-comparison.txt >> "$GITHUB_STEP_SUMMARY"
-      # These two golden-corpus geometry gates explicitly require release mode;
-      # the optimizer makes them fast enough to complete without timing out.
-      - name: Test geometry review parity (optimized, serialized)
-        working-directory: rust
-        run: cargo test --release --locked -p aitna-cli --test geo_review_equiv_gate -- --test-threads=1
-      - name: Test mesh parity (optimized)
-        working-directory: rust
-        run: cargo test --release --locked -p aitna-cli --test mesh_equiv_gate -- --test-threads=1
       - name: Build optimized installable binary
         working-directory: rust
         run: cargo build --release --locked -p aitna-cli
@@ -155,7 +227,7 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: build-deb
+    needs: [build-deb, test]
     if: github.event_name == 'push' && github.ref == 'refs/heads/releases/latest'
     runs-on: ubuntu-24.04
     # `gh` of Ubuntu 22.04 (2.4.0) has no `--latest`. This job builds nothing, so the

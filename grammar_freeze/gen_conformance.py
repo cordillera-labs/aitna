@@ -132,7 +132,9 @@ def main(argv: list[str] | None = None) -> int:
     drifted: list[str] = []
     created: list[str] = []
 
-    files = sorted(glob.glob('aitna/**/*.aitna', recursive=True))
+    # `aitna/environments/` is too large for the gates (its README)
+    files = sorted(f for f in glob.glob('aitna/**/*.aitna', recursive=True)
+                   if not f.startswith('aitna/environments/'))
     for path in files:
         name = slug(path)
         src = open(path).read()  # the corpus IS post-freeze: the twin is the source
@@ -231,7 +233,9 @@ def main(argv: list[str] | None = None) -> int:
                   f'(re-run with --prune to delete):')
         for name in orphans:
             print('  ', name)
-    return 0
+    # a check that finds a difference is red, so that CI can run it
+    stale = created or drifted or manifest_drift or (orphans and not prune)
+    return 1 if stale and not update else 0
 
 
 if __name__ == '__main__':

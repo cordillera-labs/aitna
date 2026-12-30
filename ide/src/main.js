@@ -20,7 +20,7 @@
  * edits all run through the same Rust/WASM compile worker, so a static page has
  * the complete authoring loop without a server.
  */
-import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import { defaultKeymap, history as undoList, historyKeymap, isolateHistory } from "@codemirror/commands";
 import { lintGutter, setDiagnostics } from "@codemirror/lint";
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
 import { EditorSelection, EditorState, StateEffect, StateField } from "@codemirror/state";
@@ -44,14 +44,44 @@ import {
 } from "./variants.js";
 import { createSheetPanel } from "./sheet/panel.js";
 import { sampleSheet } from "./sheet/agent.js";
-import { refuseValues, variantAccepts } from "./sheet/sampler.js";
-import { partWorlds, phaseOfValue, sweepValue, trackDofs } from "./pose.mjs";
+import { buildSheet } from "./sheet/engine.js";
+import { paintPicks } from "./picks/control.js";
+import { createPickNotice } from "./picks/notice.js";
+import { hasPicks, optionAdvisories, paramLine, splitValues } from "./picks/picks.js";
+import { createPickPictures } from "./picks/pictures.js";
+import { refuseValues, splitSavedValues, variantAccepts } from "./sheet/sampler.js";
+import { matmul, partMotion, partWorlds, phaseOfValue, sweepValue, trackDofs } from "./pose.mjs";
+import { countDesigns, designText, importsOf } from "./design-count.js";
+import { browserStore, memoryStore } from "./history/store.js";
+import { createRevisions } from "./agent/revisions.js";
+import { createHistory, newId } from "./history/history.js";
+import { createHistoryPanel, titleOf } from "./history/panel.js";
+import { createPictures } from "./history/pictures.js";
+import { createRecorder } from "./history/recorder.js";
+import { FILE_ENDING, readHistory } from "./history/file.js";
 import { EXAMPLES, FIRST_EXAMPLE, exampleSource } from "./examples/index.js";
 import * as ws from "./workspace.js";
 import * as share from "./share.js";
+import { slideTrack } from "./slide.js";
+import { callWorker, makeWorkerClient, respawnClient, spawnClient } from "./worker-client.js";
 import { docText, DOC_LABEL } from "./docs/index.js";
 import { installAgentPanel } from "./agent/panel.js";
+import { takeOAuthReturn } from "./agent/openrouter.js";
 import { shouldCheck, isStale, shouldNotify } from "./version-check.js";
+import { DirectScene } from "./three-target.js";
+import { VIEWPORT_RENDERER_KEY, initialViewportRenderer, isViewportRenderer }
+  from "./renderer-setting.js";
+
+// A return from the OpenRouter sign-in: take the code out of the address bar
+// before any other code of this page runs.
+const oauthReturn = (() => {
+  try {
+    // `window.history`: here, the name `history` is the undo history of the editor.
+    return takeOAuthReturn({ location, history: window.history, storage: sessionStorage });
+  } catch {
+    return null;   // a browser that refuses `sessionStorage` cannot start the sign-in
+  }
+})();
 
 // ------------------------------------------------------------ state --------
 // The client-side realizer runs in a Web Worker (see `wasmRealize` /
@@ -62,6 +92,9 @@ import { shouldCheck, isStale, shouldNotify } from "./version-check.js";
 // worker (a wasm panic that unwound past `catch_unwind`, an infinite loop in
 // a pathological program) parked forever.
 const WASM_WORKER_TIMEOUT_MS = 30000;
+let viewportRenderer = initialViewportRenderer(localStorage.getItem(VIEWPORT_RENDERER_KEY));
+// null until the generated Wasm bundle reports whether it supports direct scenes.
+let directThreeCapability = null;
 
 // A design that arrived over a SHARE LINK is source from a stranger — the
 // visitor never typed it (plan §6.6). The 30 s budget above was sized for the
@@ -141,6 +174,7 @@ function applyServiceState() {
 let scenePath = null;
 let curPath = null;
 let asset = null;          // canonical IR (wire JSON)
+let assetSource = null;    // the program that `asset` came from
 let owner = {};            // part id -> joint id
 let tracks = null;         // /api/tracks result
 // The MOTION of the design on screen: the table that poses its coupled joints
@@ -155,6 +189,9 @@ let geoHash = null;
 let renderedGeoHash = null; // hash of the mesh currently mounted in the viewport
 let renderedFinal = true;   // false while that mesh is a progressive-render preview
 let paramVals = {};        // geometry-param slider overrides
+// The values of a shared design that no compile has judged yet, `{name, values}`: a link can
+// carry a value that the model no longer accepts (`splitSavedValues`).
+let unjudged = null;
 let dofOverrides = {};     // joint-slider overrides (joint id -> dof)
 const channels = new Map(); // name -> {playing, phase, meta, period, row}
 let building = false;
@@ -293,37 +330,62 @@ const targetHighlightTheme = EditorView.baseTheme({
 });
 
 let suppress = false;
+let scrub = null;          // the drag on a number in the program (`beginScrub`)
+const scrubbing = () => !!scrub?.moved;
 let sheetPanel = null;     // the variation sheet (`sheet/panel.js`), set at boot
+// The history of the open design (`history/`, and "the history" below).
+let versionsOf = null;     // the handle of the design on screen
+let looking = null;        // { id, saved }: the viewport shows another version
+let historyPanel = null;
+let pictures = null;
+const LOOKING = "You are looking at another version. Choose “Continue from here” or “Back” first.";
+const recorder = createRecorder({
+  commit: ({ handle, ...state }, act) => history.record(handle, state, act).then((v) => v && { handle, id: v.id }),
+  // A request can change more than one design. Each of them gets a checkpoint.
+  checkpoint: async (made, about) => {
+    const byDesign = new Map();
+    for (const one of await Promise.all(made))
+      if (one) byDesign.set(one.handle, [...(byDesign.get(one.handle) || []), one.id]);
+    for (const [handle, ids] of byDesign) await history.handBack(handle, ids, about);
+    return byDesign.size > 0;
+  },
+});
+// Say that a person or a tool changed the design (`history/recorder.js`).
+function touch(kind, key, by) {
+  pictures?.stop();
+  recorder.touch(kind, key, by);
+}
+const editorExtensions = [
+  lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(),
+  undoList(), bracketMatching(), highlightSelectionMatches(), lintGutter(),
+  syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
+  aitnaLanguage, oneDark,
+  targetHighlightField, targetHighlightTheme,
+  keymap.of([
+    { key: "Mod-s", run: () => (exportSource(), true) },
+    ...defaultKeymap, ...historyKeymap, ...searchKeymap,
+  ]),
+  EditorView.updateListener.of((u) => {
+    if (u.docChanged) docGen++;
+    if (u.docChanged && !suppress) {
+      dirty = true;
+      // A drag on a number is complete here. The typing can go on.
+      if (u.transactions.some((tr) => tr.isUserEvent("scrub"))) touch("number", docGen);
+      else touch("type");
+      // A REAL edit (not the programmatic replace `loadEditorBuffer` does
+      // to load a buffer — that sets `suppress`) means the visitor has
+      // taken a shared design as their own. Only then does its build
+      // budget go back to the normal 30 s (plan §6.6, `SHARE_BUILD_TIMEOUT_MS`).
+      if (sharedUntrusted) { sharedUntrusted = false; buildClient.timeoutMs = WASM_WORKER_TIMEOUT_MS; }
+      scheduleCompile();
+    }
+    if (u.docChanged) sheetPanel?.sourceChanged();
+    if (u.selectionSet && !suppressSourcePick) syncSelectionFromEditor();
+  }),
+];
 const editor = new EditorView({
   parent: $("source-view"),
-  state: EditorState.create({
-    doc: "# loading…",
-    extensions: [
-      lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(),
-      history(), bracketMatching(), highlightSelectionMatches(), lintGutter(),
-      syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
-      aitnaLanguage, oneDark,
-      targetHighlightField, targetHighlightTheme,
-      keymap.of([
-        { key: "Mod-s", run: () => (exportSource(), true) },
-        ...defaultKeymap, ...historyKeymap, ...searchKeymap,
-      ]),
-      EditorView.updateListener.of((u) => {
-        if (u.docChanged) docGen++;
-        if (u.docChanged && !suppress) {
-          dirty = true;
-          // A REAL edit (not the programmatic replace `loadEditorBuffer` does
-          // to load a buffer — that sets `suppress`) means the visitor has
-          // taken a shared design as their own. Only then does its build
-          // budget go back to the normal 30 s (plan §6.6, `SHARE_BUILD_TIMEOUT_MS`).
-          if (sharedUntrusted) { sharedUntrusted = false; buildClient.timeoutMs = WASM_WORKER_TIMEOUT_MS; }
-          scheduleCompile();
-        }
-        if (u.docChanged) sheetPanel?.sourceChanged();
-        if (u.selectionSet && !suppressSourcePick) syncSelectionFromEditor();
-      }),
-    ],
-  }),
+  state: EditorState.create({ doc: "# loading…", extensions: editorExtensions }),
 });
 
 let compileTimer = null;   // set while a debounced recompile waits to start
@@ -334,10 +396,27 @@ function scheduleCompile() {
   compileTimer = setTimeout(() => { compileTimer = null; recompile(); }, 400);
 }
 
+// Only the part that differs is replaced, so the cursor of a person stays in its place when an agent
+// or a tool writes the text.
 function replaceEditorSource(source) {
+  const now = currentSource();
+  let from = 0, end = 0;
+  const most = Math.min(now.length, source.length);
+  while (from < most && now[from] === source[from]) from++;
+  while (end < most - from && now.at(-1 - end) === source.at(-1 - end)) end++;
   suppress = true;
-  editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: source } });
+  editor.dispatch({ changes: { from, to: now.length - end, insert: source.slice(from, source.length - end) } });
   suppress = false;
+}
+
+// Put a text in the editor with an undo list of its own. Ctrl+Z then never goes from one
+// version of the history to another.
+function resetEditor(source, { readOnly = false } = {}) {
+  editor.setState(EditorState.create({ doc: source, extensions: readOnly
+    ? [editorExtensions, EditorState.readOnly.of(true), EditorState.changeFilter.of(() => suppress), EditorView.editorAttributes.of({ class: "is-look" })]
+    : editorExtensions }));
+  docGen++;
+  sheetPanel?.sourceChanged();
 }
 
 function currentSource() {
@@ -394,7 +473,9 @@ function currentEditRequest() {
   };
 }
 
-async function loadEditorBuffer(path, source, { markDirty = false, recompileScene = false } = {}) {
+// `params` is a promise of the slider values of the scene, or of null when another design
+// opened in the meantime. The text is on screen before that, and an edit that comes first stays.
+async function loadEditorBuffer(path, source, { markDirty = false, recompileScene = false, params = null } = {}) {
   curPath = path;
   bufferSources.set(path, source);
   dirty = markDirty;
@@ -403,15 +484,23 @@ async function loadEditorBuffer(path, source, { markDirty = false, recompileScen
   sourcePill(null);
   replaceEditorSource(source);
   if (recompileScene) {
-    paramVals = {}; dofOverrides = {}; channels.clear();
+    paramVals = {}; unjudged = null; dofOverrides = {}; channels.clear();
     tracks = null; geoHash = null; renderedGeoHash = null; dirty = markDirty;
     selectedTarget = null;
+    if (params) {
+      const values = await params;
+      if (!values) return;
+      paramVals = { ...values, ...paramVals };
+    }
     await recompile();
   }
 }
 
-async function applyRewriteResponse(r) {
+// `kind` is the kind of the action for the history.
+async function applyRewriteResponse(r, kind = "edit", by) {
   if (!r?.source) return;
+  if (looking) throw new Error(LOOKING);
+  touch(kind, "", by);
   const path = r.path || curPath;
   bufferSources.set(path, r.source);
   dirtyPaths.add(path);
@@ -997,9 +1086,21 @@ function projectMountSampleDelta(target, worldDelta) {
 }
 
 // ------------------------------------------------------------ pills --------
+// The bar has no room for each control on a narrow window. The levels of the checks and the note about
+// the storage then go into the settings menu, and the room is for the status.
+const roomyBar = window.matchMedia("(min-width: 1600px)");
+function placeBarControls() {
+  if (roomyBar.matches) {
+    document.querySelector(".file-actions").append($("ws-note"));
+    $("docs-toggle").before($("lint-tier-control"), $("style-lint-control"));
+  } else document.querySelector(".settings-popover").append($("lint-tier-control"), $("style-lint-control"), $("ws-note"));
+}
+roomyBar.addEventListener("change", placeBarControls);
+placeBarControls();
+
 function pill(id, text, cls) {
   const el = $(id);
-  el.textContent = text;
+  el.textContent = el.title = text;         // a long text can be cut
   el.className = `pill ${cls || ""}`;
   // Phone layouts cannot afford a row of status pills. Mirror actionable
   // checker/build feedback into the canvas where manipulation happens.
@@ -1110,6 +1211,19 @@ async function openStartFile() {
   await openFile(start);
 }
 
+// Boot after the OpenRouter sign-in (`prepareRedirect` made the record).
+async function reopenAfterRedirect(resume) {
+  if (!resume) return false;
+  const designs = await loadFileList();
+  if (resume.shared) {
+    await openSharedDesign(resume.shared);
+    return true;
+  }
+  if (!resume.path || !(isExample(resume.path) || designs.includes(resume.path))) return false;
+  await openFile(resume.path);
+  return true;
+}
+
 // Boot: a `#a1.…` fragment opens as a TRANSIENT read-only buffer (plan §6.7)
 // instead of the visitor's own last design. Returns true when the boot was
 // handled here — successfully, or with a loud refusal — so the caller only
@@ -1140,6 +1254,8 @@ function shareDisplayName(raw) {
 // the workspace only when the visitor edits it (`autosave` → `forkTransient`)
 // or clicks "save a copy" directly.
 async function openSharedDesign(payload) {
+  if (looking) backToWork();
+  recorder.flush();
   stashCurrentBuffer();
   const name = shareDisplayName(payload.name);
   const path = SHARE_PREFIX + name;
@@ -1160,6 +1276,7 @@ async function openSharedDesign(payload) {
   const view = (payload.view && typeof payload.view === "object") ? payload.view : {};
   if (typeof view.profile === "string") setExportTargetLive(view.profile);
   if (view.params && typeof view.params === "object") paramVals = { ...view.params };
+  unjudged = Object.keys(paramVals).length ? { name, values: { ...paramVals } } : null;
   if (view.pose && typeof view.pose === "object") dofOverrides = { ...view.pose };
   if (view.anim && view.anim.phase && typeof view.anim.phase === "object") {
     for (const [chName, phase] of Object.entries(view.anim.phase)) {
@@ -1178,15 +1295,17 @@ async function openSharedDesign(payload) {
   // themselves (plan §6.6; the `docChanged` listener restores the normal one).
   sharedUntrusted = true;
   buildClient.timeoutMs = SHARE_BUILD_TIMEOUT_MS;
+  await openVersions(path, payload.src);
   await recompile();
 }
 
-function showSharedBanner(name) {
+function showSharedBanner(name, refused = []) {
   const b = $("shared-banner");
   if (!b) return;
   b.hidden = false;
   const label = b.querySelector("span");
-  if (label) label.textContent = `shared design (not saved) — ${name}`;
+  if (label) label.textContent = `shared design (not saved) — ${name}`
+    + (refused.length ? `. The model does not accept: ${refused.join("; ")}` : "");
 }
 
 function hideSharedBanner() {
@@ -1233,7 +1352,10 @@ function hideUpdateBanner() {
   if (b) b.hidden = true;
 }
 
-async function openFile(path, { skipStash = false } = {}) {
+// `act` is the kind of the action for the history: "open", "new" or "import".
+async function openFile(path, { skipStash = false, act = "open" } = {}) {
+  if (looking) backToWork();
+  recorder.flush();
   if (!skipStash) stashCurrentBuffer();
   scenePath = path;
   sheetPanel?.reset();
@@ -1249,7 +1371,9 @@ async function openFile(path, { skipStash = false } = {}) {
     pill("pill-check", `no such design: ${path}`, "err");
     return;
   }
-  await loadEditorBuffer(path, source, { markDirty: dirtyPaths.has(path), recompileScene: true });
+  if (scenePath !== path) return;        // the visitor chose another design in the meantime
+  await loadEditorBuffer(path, source, { markDirty: dirtyPaths.has(path), recompileScene: true,
+    params: openVersions(path, source, act) });
   updateSaveButton();
 }
 
@@ -1264,6 +1388,7 @@ async function openFile(path, { skipStash = false } = {}) {
 // explicit "save a copy" action (`forkTransient`, wired to `#shared-save-btn`
 // and to autosave-on-write below), never silently on a keystroke.
 async function autosave() {
+  if (looking || scrubbing()) return;    // the texts on screen are not the work
   if (curPath && dirty && isExample(curPath)) {
     await forkTransient();
     return;
@@ -1297,7 +1422,14 @@ async function autosave() {
 // Copy-on-write: the first edit of a read-only buffer — an example or a
 // shared link (plan §6.7) — becomes the visitor's own design, under a free
 // name.
-async function forkTransient() {
+let forking = null;
+function forkTransient() {
+  forking ||= forkNow().finally(() => { forking = null; });     // one edit, one copy
+  return forking;
+}
+async function forkNow() {
+  if (looking) backToWork();
+  await opening;             // the versions go with the copy
   const source = currentSource();
   const pathBeforeFork = curPath;
   const wasShared = isShared(curPath);
@@ -1314,13 +1446,15 @@ async function forkTransient() {
   dirtyPaths.delete(name);
   curPath = name;
   if (wasScene) scenePath = name;
+  // The versions of the example or the shared design go on in the new design.
+  if (wasScene && versionsOf) await history.rename(versionsOf, name);
   // The user locked controls on the transient example/share before promoting
   // it to a writable design; retain those locks under the new design key.
   if (variantLocksByDesign.has(pathBeforeFork)) {
     variantLocksByDesign.set(name, variantLocksByDesign.get(pathBeforeFork));
     variantLocksByDesign.delete(pathBeforeFork);
   }
-  dirty = false;
+  dirty = currentSource() !== source;      // a person can type while the copy is made
   if (wasShared) { sharedBuffer = null; hideSharedBanner(); }
   await ws.lastFile(name);
   await loadFileList();
@@ -1602,6 +1736,21 @@ function captureView() {
     : { renderer, scene, camera, poses: true };
 }
 
+// The world matrix of each part that is not at rest: the pose of its joint, and the
+// motion of a channel that moves the part itself. `phaseOf` gives the phase of a channel.
+function placedParts(dofs, phaseOf) {
+  const pw = partWorlds(asset.joints, owner, dofs);
+  for (const st of channels.values()) {
+    const table = tracks?.parts?.[st.name];
+    if (!table) continue;
+    for (const [id, m] of partMotion(table, sweepValue(st.meta, phaseOf(st)))) {
+      const joint = pw.get(flat(id));
+      pw.set(flat(id), joint ? matmul(joint, m) : m);
+    }
+  }
+  return pw;
+}
+
 function renderCaptureFrame(phaseOverride, view = captureView()) {
   if (view.poses && asset) {
     const dofs = {};
@@ -1613,7 +1762,7 @@ function renderCaptureFrame(phaseOverride, view = captureView()) {
       if (table) Object.assign(dofs, trackDofs(table, v, rotationalDofs));
     }
     Object.assign(dofs, dofOverrides);
-    const pw = partWorlds(asset.joints, owner, dofs);
+    const pw = placedParts(dofs, (st) => phaseOverride?.get(st.name) ?? st.phase);
     for (const [name, meshes] of partMeshes) {
       const m = pw.get(name);
       for (const mesh of meshes) {
@@ -1979,7 +2128,7 @@ async function newDesign() {
     + `  part body = cube(0.8, 0.5, 0.3)\n}\n`;
   await ws.write(name, src);
   await loadFileList();
-  await openFile(name);
+  await openFile(name, { act: "new" });
 }
 
 async function deleteCurrentDesign() {
@@ -1987,12 +2136,17 @@ async function deleteCurrentDesign() {
     pill("pill-check", "only local designs can be deleted", "warn");
     return false;
   }
+  if (looking) backToWork();
   const name = curPath;
-  if (!window.confirm(`Delete ${name} from this browser?\n\nExport it first if you may need it again.`)) {
+  const count = versionsOf?.path === name ? versionsOf.versions.size : 0;
+  if (!window.confirm(`Delete ${name} from this browser?\n\n${count > 1 ? `Its ${count} versions go too. ` : ""}Export it first if you may need it again.`)) {
     return false;
   }
   try {
+    await recorder.flush();
+    if (versionsOf?.path === name) { history.close(versionsOf); versionsOf = null; }
     await ws.remove(name);
+    await history.remove(name).catch((e) => console.warn("the history was not deleted:", e));
     bufferSources.delete(name);
     dirtyPaths.delete(name);
     dirty = false;
@@ -2016,9 +2170,14 @@ async function deleteCurrentDesign() {
 async function importLocalFiles(files) {
   const selected = [...(files || [])].filter((file) => file?.name);
   if (!selected.length) return;
+  if (looking) backToWork();
+  const withHistory = selected.filter((file) => file.name.endsWith(FILE_ENDING));
+  for (const file of withHistory) await openHistoryFile(await file.text());
+  if (withHistory.length === selected.length) return;
   const loaded = [];
   try {
     for (const file of selected) {
+      if (withHistory.includes(file)) continue;
       const name = ws.safeName(file.name);
       const source = await file.text();
       const existing = await ws.read(name);
@@ -2045,7 +2204,7 @@ async function importLocalFiles(files) {
     dirty = false;
   }
   await loadFileList();
-  await openFile(loaded[0], { skipStash: replacedCurrent });
+  await openFile(loaded[0], { skipStash: replacedCurrent, act: "import" });
   pill("pill-check", `opened ${loaded.length} design${loaded.length > 1 ? "s" : ""}`, "ok");
 }
 
@@ -2076,7 +2235,9 @@ function applyDiags() {
 function advisoryToCM(adv) {
   const name = adv.parts && adv.parts[0];
   const part = name ? (asset?.parts || []).find((p) => flat(p.id) === name) : null;
-  const ref = part?.source_ref;
+  // A row about an option with no part (`review_options`) goes on the line of its param.
+  const at = !part && adv.param && curPath === (scenePath || curPath) ? paramLine(currentSource(), adv.param) : 0;
+  const ref = at ? { path: curPath, line: at, col: 1, end_line: at, end_col: 1 } : part?.source_ref;
   if (!ref || ref.path !== curPath) return null;
   const r = refToRange(ref);
   if (!r) return null;
@@ -2171,14 +2332,15 @@ function cycleDiagLevel() {
 
 // The foreground recompiles in flight (`flushGeometryChannel` waits for them).
 let foregroundBuilds = 0;
+let unanswered = false;    // a foreground recompile did not say yet whether the program compiles
 
 async function recompile({ background = false } = {}) {
   const pipe = beginPipelineRecord(scenePath || curPath, background);
-  if (!background) foregroundBuilds++;
+  if (!background) { foregroundBuilds++; unanswered = true; pictures?.stop(); picksPause(); }
   try {
     await recompileTimed(pipe, { background });
   } finally {
-    if (!background) foregroundBuilds--;
+    if (!background) { foregroundBuilds--; pickPictures.wake(); }
     // A build that stopped (an edit, a checker error) makes no motion, and neither
     // does the build that it replaced. A newer build says itself what is pending.
     if (motion.pending && pipe.gen === buildGen) setMotionPending(false, { held: !tracks });
@@ -2203,9 +2365,26 @@ async function recompileTimed(pipe, { background = false } = {}) {
   // render and marks it stale. A background rebuild (a geometry channel, a
   // GIF frame) is no edit, so it does not mark the render.
   if (!background) setRenderState({ stale: true });
+  // The edit of an agent, as the agent wrote it. A person can type while this build waits for the
+  // storage or for the compiler, and the build then stops or holds both edits. `keepAgentEdit` makes
+  // a version of the edit of the agent alone, before any build with the edit of the person answers.
+  const early = recorder.ticket();
+  let mine = background || looking || early.act.by !== "agent" ? null : { source: getSourceForPath(scenePath || curPath),
+    path: corePath(scenePath || curPath), overlays: getOverlays(), params: { ...paramVals }, handle: versionsOf };
+  const keepAgentEdit = async () => {
+    const edit = mine;
+    mine = null;
+    if (!edit) return;
+    const { source, path, overlays, params, handle } = edit;
+    const check = await coreCheck(source, path, overlays, "");
+    if (!check.ok || !check.value.parsed || check.value.diagnostics.some((d) => d.severity === "error")) return;
+    if (!(await coreIr(source, path, params, overlays)).ok || handle !== versionsOf || looking) return;
+    recorder.compiled(early, designState(source, overlays, params));
+  };
   // Persist first: an edited example may fork into the workspace, changing
   // its path. Wait for that transition before taking the compile snapshot.
   await autosave();
+  if (recorder.ticket().n !== early.n) await keepAgentEdit();
   markPipeline(pipe, "autosave_end");
   // Worker replies can arrive after the visitor selected another design (or
   // typed newer source). Never let an old compile repaint the new selection.
@@ -2218,6 +2397,16 @@ async function recompileTimed(pipe, { background = false } = {}) {
   const sceneSource = getSourceForPath(rootPath);
   const overlays = getOverlays();
   const params = { ...paramVals };
+  const ticket = recorder.ticket();
+  // A number that a hand drags is no edit yet: the model follows, and nothing else does.
+  const preview = scrubbing();
+  const answer = (state) => {
+    if (background || preview) return;
+    unanswered = false;
+    if (looking || !versionsOf) return;
+    if (state) recorder.compiled(ticket, state); else recorder.refused();
+    mine = null;
+  };
   // The first design opens before the wasm bundle is even requested (that
   // happens from an idle callback, after first paint). Say "loading" rather
   // than "error" — `loadCore` recompiles once the worker answers.
@@ -2227,8 +2416,9 @@ async function recompileTimed(pipe, { background = false } = {}) {
   }
   const cr = await timedCall(pipe, "check",
     () => coreCheck(editorSource, corePath(editorPath), overlays, styleLintOn ? "all" : ""));
-  if (!stillCurrent()) { pipe.stop = "stale"; return; }
+  if (!stillCurrent()) { pipe.stop = "stale"; await keepAgentEdit(); return; }
   if (!cr.ok) {
+    answer(null);
     pill("pill-check", `checker: ${cr.error}`.slice(0, 60), "err");
     setRenderState({ stale: true, failed: true });
     return;
@@ -2239,6 +2429,7 @@ async function recompileTimed(pipe, { background = false } = {}) {
   const errs = check.diagnostics.filter((d) => d.severity === "error").length;
   if (!check.parsed || errs) {
     // Keep the last good model, marked stale (ruling P3).
+    answer(null);
     pipe.stop = "check-error";
     setRenderState({ stale: true, failed: true });
     return;
@@ -2248,31 +2439,75 @@ async function recompileTimed(pipe, { background = false } = {}) {
     // The session compiles once in the build worker; without one, the IR and
     // the tracks are separate compiles in the compile worker.
     const session = sessionSupported && buildClient.worker ? gen : null;
+    // The text and the values stay. The controls come from the model at the values of the source,
+    // so a person can change or reset the value that is wrong, also after a reload.
+    const refuseBuild = async (reason, model = null) => {
+      answer(null);
+      pill("pill-build", `compile: ${reason}`.slice(0, 60), "err");
+      $("pill-build").title = reason;
+      setRenderState({ stale: true, failed: true });
+      if (background) return;
+      renderVariantPane();
+      if (assetSource === sceneSource || !Object.keys(params).length) return;
+      model ||= (await coreIr(sceneSource, corePath(rootPath), {}, overlays)).value?.asset;
+      if (!model || !stillCurrent()) return;
+      if (tracks && (!asset || rigShape(asset) !== rigShape(model))) tracks = null;
+      asset = model;
+      assetSource = sceneSource;
+      buildControls({ rewind: true });
+    };
     const rr = await timedCall(pipe, "ir", () => (session
       ? sessionCall({ op: "session_open", gen: session, source: sceneSource,
         path: corePath(rootPath), params, overlays })
       : coreIr(sceneSource, corePath(rootPath), params, overlays)));
-    if (!stillCurrent() || rr.stale) { pipe.stop = "stale"; return; }
+    if (!stillCurrent() || rr.stale) { pipe.stop = "stale"; await keepAgentEdit(); return; }
     if (!rr.ok) {
-      pill("pill-build", `compile: ${rr.error}`.slice(0, 60), "err");
-      setRenderState({ stale: true, failed: true });
-      return;
+      if (unjudged && Object.keys(params).length) {
+        // An instance can refuse a saved value. The model at the values of the source
+        // gives the domains, and the next lines judge the saved values with them.
+        paramVals = {};
+        return recompile({ background });
+      }
+      unjudged = null;
+      if (await dropStaleParams(sceneSource, rootPath, params, overlays, stillCurrent)) {
+        await recompileTimed(pipe, { background });
+        return;
+      }
+      return refuseBuild(rr.error);
     }
     const ir = rr.value;
+    if (unjudged) {
+      const { name, values } = unjudged;
+      unjudged = null;
+      const { kept, refused } = splitSavedValues(ir.asset.params || {}, values);
+      paramVals = kept;
+      if (refused.length) showSharedBanner(name, refused);
+      if (JSON.stringify(kept) !== JSON.stringify(params)) return recompile({ background });
+    }
+    // An old version can hold a value that is outside the domain of its param.
+    const own = background ? {} : variantParams(ir.asset);
+    const refusal = refuseValues(own, new Set(), {},
+      Object.fromEntries(Object.entries(params).filter(([name]) => name in own)));
+    if (refusal) return refuseBuild(refusal, ir.asset);
     // The first frame does not wait for the motion. The old table stays while the
     // new one is made when the rig did not change: it still names these joints and
     // drives them over the same domains, so the motion goes on through an edit.
     // Otherwise the model stands at its rest pose until the new table arrives.
     const oldRig = tracks && asset ? rigShape(asset) : null;
     asset = ir.asset;
+    assetSource = sceneSource;
     const driven = Object.keys(asset.drivers || {}).length > 0;
     const newRig = oldRig !== rigShape(asset);
     if (newRig) tracks = null;
-    setMotionPending(driven, { quiet: background });
+    // A rebuild for a channel that has no table finds no table either.
+    const moves = driven || (movesParts(asset) && !(background && tracks));
+    setMotionPending(moves, { quiet: background });
     const loadMotion = () => {
+      if (!moves) return Promise.resolve(false);
       motion.done = refreshTracks(sceneSource, overlays, rootPath, pipe, session, params, stillCurrent);
       return motion.done;
     };
+    answer(designState(sceneSource, overlays, params));
     rotationalDofs = new Set(asset.joints
       .filter((joint) => !["slide", "travel"].includes(joint.kind))
       .map((joint) => joint.id));
@@ -2342,6 +2577,11 @@ const sourceRefIsInCurrentBuffer = (ref) =>
 const rigShape = (a) => JSON.stringify([a.drivers,
   a.joints.map((j) => [j.id, j.kind, j.dof, j.rest, j.domain, j.parent]),
   a.channels.map((c) => [c.name, c.domain, c.mode])]);
+
+// Can a channel move a part with no joint? The compiler says which ones do, with the
+// tables. This is the question before they arrive.
+const movesParts = (a) => (a.channels || []).some((c) => (
+  !a.joints.some((j) => j.id === c.name || j.dof === c.name)));
 
 // The table of the coupled joints. `session` is the generation of the build session
 // that holds this compile (`recompileTimed`), or null for the one-call request to
@@ -3137,11 +3377,18 @@ function renderCandidates() {
     row.className = "pp-cand" + (i === paint.sel ? " sel" : "");
     const badge = c.kind === "isolable" ? "name"
       : c.family ? "family" : "single";
-    row.innerHTML =
-      `<div class="pp-cand-main"><span class="pp-cand-label">${candLabel(c)}</span>` +
-      `<span class="pp-cand-badge ${badge}">${badge}</span></div>` +
-      `<div class="pp-cand-sub"><code>${c.text || "name → faces from …"}</code>` +
-      `<span class="pp-cand-n">${c.faces}f</span></div>`;
+    // The texts come from the source, and a shared design is not ours: text nodes only.
+    const node = (tag, className, text) => {
+      const n = document.createElement(tag);
+      n.className = className;
+      n.textContent = text;
+      return n;
+    };
+    const main = node("div", "pp-cand-main", "");
+    main.append(node("span", "pp-cand-label", candLabel(c)), node("span", `pp-cand-badge ${badge}`, badge));
+    const sub = node("div", "pp-cand-sub", "");
+    sub.append(node("code", "", c.text || "name → faces from …"), node("span", "pp-cand-n", `${c.faces}f`));
+    row.append(main, sub);
     row.onclick = () => selectCandidate(i);
     row.onmouseenter = () => showPaintHighlight(c, paint.part);
     row.onmouseleave = () => {
@@ -3197,7 +3444,7 @@ async function paintPick(clientX, clientY) {
               normal: [nLocal.x, nLocal.y, nLocal.z], candidates: cands.list, sel: 0 };
     // fill the material palette from the live buffer; default to the first
     const mats = materialNames(getSourceForPath(scenePath || curPath));
-    paintEls.matList.innerHTML = mats.map((n) => `<option value="${n}">`).join("");
+    paintEls.matList.replaceChildren(...mats.map((n) => new Option("", n)));
     if (!paintEls.mat.value && mats.length) paintEls.mat.value = mats[0];
     renderCandidates();
     if (paint.candidates.length) {
@@ -3235,13 +3482,14 @@ function openNamedPaint(name) {
   paintEls.part.textContent = name;
   paintEls.name.value = "";
   const mats = materialNames(getSourceForPath(scenePath || curPath));
-  paintEls.matList.innerHTML = mats.map((n) => `<option value="${n}">`).join("");
+  paintEls.matList.replaceChildren(...mats.map((n) => new Option("", n)));
   paintNote(`re-paint “${name}” — pick a material`);
   paintEls.mat.focus();
 }
 
 async function applyPaint() {
   if (!paint) return;
+  if (looking) { paintNote(LOOKING, "err"); return; }
   if (paint.named) {                              // tree re-paint of a named surface
     const m = paintEls.mat.value.trim();
     if (!m) { paintNote("choose a material", "err"); paintEls.mat.focus(); return; }
@@ -3284,9 +3532,13 @@ async function nameFaceAndPaint(selector, name, mat) {
     paintNote(`refused: ${e.message}`.slice(0, 90), "err");
     return;
   }
-  await applyRewriteResponse(r);
-  // finish the NAME against the now-updated buffer (commitFinish closes the panel)
-  await commitFinish(name, mat);
+  // The two edits are one version of the history.
+  recorder.begin("paint");
+  try {
+    await applyRewriteResponse(r, "paint");
+    // finish the NAME against the now-updated buffer (commitFinish closes the panel)
+    await commitFinish(name, mat);
+  } finally { recorder.end(); }
 }
 
 // Author `finish (<selector>) with:<mat>` on the part's shape. A refusal (the
@@ -3304,7 +3556,7 @@ async function commitFinish(selector, mat) {
       selector, material: mat, shape: paint && paint.shape,
     });
     closePaintPanel();
-    await applyRewriteResponse(r);
+    await applyRewriteResponse(r, "paint");
   } catch (e) {
     paintNote(`refused: ${e.message}`.slice(0, 90), "err");
   }
@@ -3562,19 +3814,21 @@ function showReview() {
   const core = coreReviewState?.state === "done" ? coreReviewState : null;
   applyReview(!buildReview ? null : {
     ...buildReview,
-    advisories: [...(buildReview.advisories || []), ...(core?.advisories || [])],
-    not_run: core?.not_run || buildReview.not_run || [],
+    advisories: [...(buildReview.advisories || []), ...(core?.advisories || []),
+      ...optionAdvisories(core?.options)],
+    not_run: core ? [...core.not_run, ...(core.options_not_run || [])] : buildReview.not_run || [],
   });
   const el = $("pill-review");
   if (!el) return;
   const st = coreReviewState;
   const missed = lastReview?.not_run || [];
-  el.hidden = !st ? !missed.length : (st.state === "done" && !missed.length);
+  el.hidden = !st ? !missed.length : (st.state === "done" && !missed.length && !st.options_running);
   if (el.hidden) { el.textContent = "—"; el.title = ""; return; }
-  if (st?.state === "running") {
+  if (st?.state === "running" || st?.options_running) {
     el.className = "pill busy";
-    el.textContent = "review running…";
-    el.title = `the ${LINT_TIER_LABEL[lintTier]} geometry review is running`;
+    el.textContent = st.options_running ? "options review…" : "review running…";
+    el.title = `the ${LINT_TIER_LABEL[lintTier]} geometry review ${st.options_running
+      ? "of each other option" : ""} is running`;
   } else if (st?.state === "failed") {
     el.className = "pill warn";
     el.textContent = "⚠ review not run";
@@ -3609,7 +3863,8 @@ function dropCoreReview() {
 // foreground frame replaces the model. The build generation does not serve here.
 // A geometry channel that plays starts a background build for each frame, and
 // those builds would drop every answer.
-function runCoreReview(source, path, params, overlays, tier) {
+function runCoreReview(source, path, live, overlays, tier) {
+  const params = { ...live };       // the review of the options starts later
   dropCoreReview();
   if (!reviewClient.worker) spawnClient(reviewClient);
   const seq = coreReviewSeq;
@@ -3621,8 +3876,21 @@ function runCoreReview(source, path, params, overlays, tier) {
     coreReviewState = r.ok
       ? { state: "done", tier, advisories: r.value.advisories || [], not_run: r.value.not_run || [] }
       : { state: "failed", reason: r.error || "no answer" };
+    const more = r.ok && hasPicks(asset?.params);
+    if (more) coreReviewState.options_running = true;
     showReview();
+    return more && reviewOptions(seq, source, path, params, overlays, tier);
   });
+}
+
+// The review of each OTHER option of each pick. It builds the model once for each option,
+// so its rows come after the review of the model on screen.
+async function reviewOptions(seq, source, path, params, overlays, tier) {
+  const r = await coreReviewOptions(source, path, params, overlays, tier);
+  if (seq !== coreReviewSeq) return;
+  Object.assign(coreReviewState, { options_running: false }, r.ok ? { options: r.value.options }
+    : { options_not_run: [{ code: "options", reason: "error", msg: r.error || "no answer" }] });
+  showReview();
 }
 
 // An advisory reaches this file from two writers with two spellings of the same
@@ -3915,26 +4183,11 @@ function rebuildMountOverlays() {
 // cache serves the second worker) and instantiated twice; the compile worker
 // never runs the mesher, so its memory stays small.
 const wasmDisabled = new URLSearchParams(location.search).has("server-glb");
-let wasmReqId = 0;
-
-function makeWorkerClient(name, timeoutMs) {
-  const c = {
-    name,
-    worker: null,
-    gen: 0,                    // bumps on every (re)spawn — a reply tagged with
-                               // a stale generation is dropped, not resolved
-                               // against the wrong pending map
-    pending: new Map(),        // request id -> { gen, resolve, timer }
-    timeoutMs,
-  };
-  return c;
-}
-
 // 30 s comfortably covers the corpus's slowest sweep/boolean assets with
 // headroom. The compile loop gets a much tighter budget: a check that has not
 // answered in a few seconds is wedged, and the editor must say so.
 const compileClient = makeWorkerClient("compile", 15000);
-const buildClient = makeWorkerClient("build", WASM_WORKER_TIMEOUT_MS);
+const buildClient = makeWorkerClient("build", WASM_WORKER_TIMEOUT_MS, { enabled: !wasmDisabled });
 // The geometry review. It spawns with the first review, and a review that a
 // newer build made stale is stopped by a respawn: it holds no session, so the
 // only cost is one more module load.
@@ -3943,62 +4196,6 @@ const reviewClient = makeWorkerClient("review", WASM_WORKER_TIMEOUT_MS);
 // never holds the worker of the live view.
 const EXPORT_TIMEOUT_MS = 180_000;
 const exportClient = makeWorkerClient("export", EXPORT_TIMEOUT_MS);
-
-function spawnClient(c) {
-  c.gen += 1;
-  const gen = c.gen;
-  const w = new Worker(new URL("./core-worker.js", import.meta.url), { type: "module" });
-  w.onmessage = (ev) => {
-    const msg = ev.data || {};
-    const pending = c.pending.get(msg.id);
-    if (!pending || pending.gen !== gen) return;   // stale — superseded worker
-    c.pending.delete(msg.id);
-    clearTimeout(pending.timer);
-    pending.resolve(msg);
-  };
-  w.onerror = (e) => {
-    console.warn(`aitna ${c.name} worker crashed — respawning:`, e.message || e);
-    respawnClient(c);
-  };
-  c.worker = w;
-}
-
-// Kill the worker (if any), fail every request still waiting on it, then spawn
-// a fresh one. `gen` guards against a reply from the OLD worker racing in after
-// the respawn and resolving the wrong pending entry.
-function respawnClient(c, reason = `${c.name} worker restarted`) {
-  if (c.worker) { try { c.worker.terminate(); } catch { /* already dead */ } }
-  for (const pending of c.pending.values()) {
-    clearTimeout(pending.timer);
-    pending.resolve({ ok: false, error: reason });
-  }
-  c.pending.clear();
-  if (!wasmDisabled || c !== buildClient) spawnClient(c);
-}
-
-// One request. Resolves to the worker's reply — `{ok:true, …}` or
-// `{ok:false, error}` — and NEVER rejects, so every call site handles the
-// failure in one place.
-function callWorker(c, msg, transfer) {
-  if (!c.worker) return Promise.resolve({ ok: false, error: `${c.name} worker not ready` });
-  const id = ++wasmReqId;
-  const gen = c.gen;
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => {
-      console.warn(`aitna ${c.name} worker timed out after ${c.timeoutMs}ms — respawning`);
-      // resolves this (and every other pending) request
-      respawnClient(c, `the ${c.name} took more than ${c.timeoutMs / 1000} s and was stopped`);
-    }, c.timeoutMs);
-    c.pending.set(id, { gen, timer, resolve });
-    try {
-      c.worker.postMessage({ id, ...msg }, transfer || []);
-    } catch (e) {
-      clearTimeout(timer);
-      c.pending.delete(id);
-      resolve({ ok: false, error: String(e.message || e) });
-    }
-  });
-}
 
 const coreCheck = (source, path, overlays, styles = "") =>
   callWorker(compileClient, { op: "check", source, path, overlays, styles });
@@ -4012,6 +4209,8 @@ const coreInstanceRecords = (source, path, params, overlays) =>
   callWorker(compileClient, { op: "instance_records", source, path, params, overlays });
 const coreReview = (source, path, params, overlays, tier) =>
   callWorker(reviewClient, { op: "review", source, path, params, overlays, tier });
+const coreReviewOptions = (source, path, params, overlays, tier) =>
+  callWorker(reviewClient, { op: "review_options", source, path, params, overlays, tier });
 const coreProbe = (source, line, col) =>
   callWorker(compileClient, { op: "probe", source, line, col });
 const coreRewrite = (source, rewriteOp, body) =>
@@ -4068,6 +4267,40 @@ function synthesizeViaCore(body) {
 // parameter, so a server-built GLB is always `generic`.
 const TARGET_KEY = "aitna-ide-target";
 let exportTarget = "generic";
+// Viewport renderer is independent of the GLB export consumer profile.
+function syncViewportRendererControls() {
+  const unavailable = wasmDisabled || directThreeCapability === false;
+  for (const id of ["renderer-select", "mobile-renderer-select"]) {
+    const select = $(id);
+    if (!select) continue;
+    select.value = viewportRenderer;
+    const option = [...select.options].find((item) => item.value === "three");
+    if (option) {
+      option.disabled = unavailable;
+      option.title = unavailable ? "The browser bundle has no build session" : "";
+    }
+  }
+}
+
+// Recompile against the same source and IR, forcing a backend-specific scene
+// replacement even if the geometry hash is unchanged. Incrementing buildGen
+// through recompile() also cancels any older async build.
+function setViewportRenderer(mode) {
+  if (!isViewportRenderer(mode)) { syncViewportRendererControls(); return; }
+  if (mode === "three" && (wasmDisabled || directThreeCapability === false)) {
+    pill("pill-build", "the direct viewport needs a newer browser bundle", "err");
+    syncViewportRendererControls();
+    return;
+  }
+  if (mode === viewportRenderer) { syncViewportRendererControls(); return; }
+  viewportRenderer = mode;
+  localStorage.setItem(VIEWPORT_RENDERER_KEY, mode);
+  syncViewportRendererControls();
+  renderedFinal = false;
+  renderedGeoHash = null;
+  if (scenePath || curPath) recompile();
+}
+
 
 // The KEY option of an export, in the words of the core: `{ per_second: N }` or
 // `{ count: N }` (the CLI's `--keys-per-second` and `--keys`). It never reaches the
@@ -4076,6 +4309,20 @@ const KEYS_KEY = "aitna-ide-export-keys";
 const PREVIEW_KEYS = { preview: true };
 const KEY_MODES = ["per_second", "count"];
 let exportKeys = { per_second: 24 };
+// The TEXTURE SIZE option of an export (the CLI's `--texture-size`), or 0 for the automatic size
+// with the limit of the target. The live view keeps its own size.
+const TEXTURE_SIZE_KEY = "aitna-ide-export-texture-size";
+const TEXTURE_SIZES = [256, 512, 1024, 2048];
+let exportTextureSize = Number(localStorage.getItem(TEXTURE_SIZE_KEY));
+if (!TEXTURE_SIZES.includes(exportTextureSize)) exportTextureSize = 0;
+function setExportTextureSize(size) {
+  exportTextureSize = TEXTURE_SIZES.includes(size) ? size : 0;
+  localStorage.setItem(TEXTURE_SIZE_KEY, String(exportTextureSize));
+  for (const id of ["texture-size-select", "mobile-texture-size-select"]) {
+    const select = $(id);
+    if (select) select.value = exportTextureSize ? String(exportTextureSize) : "";
+  }
+}
 try {
   const saved = JSON.parse(localStorage.getItem(KEYS_KEY));
   const mode = KEY_MODES.find((m) => Number.isFinite(saved?.[m]));
@@ -4202,7 +4449,7 @@ function setExportTargetLive(profile) {
 // error anywhere. A stale bundle must be impossible to miss, so the IDE reads
 // the module's own `version()` and the realize export's ARGUMENT COUNT at
 // start-up and states a mismatch in the build pill.
-const WASM_EXPECT = { version: "0.2.0", realizeArity: 7 };
+const WASM_EXPECT = { version: "0.3.0", realizeArity: 8 };
 
 // This bundle's own build id, baked in by `vite.config.js` (`define`) from
 // the git commit of HEAD at build time — plan §8, "Cache invalidation and
@@ -4226,6 +4473,8 @@ async function loadCore() {
   // `?no-session` pins the one-call path, so a test can compare the two.
   sessionSupported = !!r.value.session && !wasmDisabled
     && !new URLSearchParams(location.search).has("no-session");
+  directThreeCapability = sessionSupported && !!r.value.three;
+  syncViewportRendererControls();
   if (version !== WASM_EXPECT.version || arity !== WASM_EXPECT.realizeArity) {
     const msg = `stale wasm bundle: version ${version} / realize arity ${arity}, `
       + `expected ${WASM_EXPECT.version} / ${WASM_EXPECT.realizeArity}`;
@@ -4250,20 +4499,20 @@ async function loadCore() {
 // visitor's export selection; the staged preview passes `three` explicitly,
 // because that is the profile the browser can honestly replay (STAGED_PROFILE).
 async function wasmRealize(source, path, overlays, target = exportTarget,
-                           { keys = PREVIEW_KEYS, client = buildClient } = {}) {
+                           { keys = PREVIEW_KEYS, client = buildClient, size } = {}) {
   if (wasmDisabled) return null;
   if (!client.worker) spawnClient(client);
   const r = await callWorker(client, {
-    op: "realize", source, path, params: paramVals, overlays, target, keys,
+    op: "realize", source, path, params: paramVals, overlays, target, keys, size,
   });
   if (!r.ok) return { failed: true, reason: r.error || "the realizer refused this build" };
   return { buf: r.buf, review: r.review, timings: r.timings || null };
 }
 
-// The build that an EXPORT writes: the key option of the visitor, on a worker of its
+// The build that an EXPORT writes: the key and texture options of the visitor, on a worker of its
 // own. The staged preview shows this file too.
 const exportRealize = (source, path, overlays, target = exportTarget, keys = exportKeys) =>
-  wasmRealize(source, path, overlays, target, { keys, client: exportClient });
+  wasmRealize(source, path, overlays, target, { keys, client: exportClient, size: exportTextureSize });
 
 // One realize stage of the build session of generation `gen`: "mesh" (the
 // untextured preview, or the full GLB when nothing needs a raster),
@@ -4274,6 +4523,18 @@ async function sessionRealize(gen, stage, target = exportTarget, size = undefine
   if (r.stale) return { failed: true, stale: true, reason: "stale build" };
   if (!r.ok) return { failed: true, reason: r.error || "the realizer refused this build" };
   return { buf: r.buf, review: r.review, timings: r.timings || null, final: r.final !== false };
+}
+
+
+// One stage of the direct viewport: "rest", "preview" or "full"
+// (`BuildSession::realize_three`). The worker sends the bytes of the resources
+// that `known` does not name.
+async function sessionRealizeThree(gen, stage, known) {
+  const r = await sessionCall({ op: "session_three", gen, stage, size: PREVIEW_BAKE_PX, known,
+    shaders: patternShaders });
+  if (r.stale) return { failed: true, stale: true, reason: "stale build" };
+  if (!r.ok) return { failed: true, reason: r.error || "the direct viewport refused this scene" };
+  return { three: r.three, review: r.review, timings: r.timings, final: r.final };
 }
 
 // The full stage as a STAGED bake (live-edit plan, step 2 follow-up): one worker
@@ -4351,8 +4612,9 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
   building = true;
   const want = expectedPath;
   const requestedLintTier = lintTier;
+  const requestedRenderer = viewportRenderer;
   const requestIsCurrent = () => want === (scenePath || curPath)
-    && requestedLintTier === lintTier && isCurrent();
+    && requestedLintTier === lintTier && requestedRenderer === viewportRenderer && isCurrent();
   const stale = () => { if (pipe) pipe.stop = "stale"; };
   if (!requestIsCurrent()) {
     buildCount--;
@@ -4368,6 +4630,19 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
     // With a service, an animation/mechanical review is Blender's. Without one,
     // the Rust core reviews the local model (`runCoreReview`, below).
     const useLocal = !needsPhysicalService || !serviceUp;
+    // The direct viewport cannot show each scene (`rebuildThree`). The GLB viewport
+    // then shows this build, and the pill says so.
+    let asExported = "";
+    if (requestedRenderer === "three") {
+      const shown = await rebuildThree({ pipe, background, session, hash, loadMotion,
+        source, path: corePath(want), overlays, isCurrent: requestIsCurrent });
+      if (shown.done && !background) {
+        runCoreReview(source, corePath(want), paramVals, overlays, requestedLintTier);
+      }
+      if (!shown.instead) return;
+      asExported = shown.instead;
+      if (pipe) pipe.fell_back = asExported;
+    }
     const progressive = useLocal && !!session && !background;
     const local = useLocal
       ? await timedCall(pipe, "realize", () => (session
@@ -4407,7 +4682,7 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
       review = r.headers.get("X-Aitna-Review");
     }
     if (!requestIsCurrent()) { stale(); return; }
-    const show = { pipe, background, hash };
+    const show = { pipe, background, hash, asExported };
     // The core reviews the FINAL frame of a local foreground build. A preview
     // frame has the same geometry, and an edit often replaces it.
     const reviewFinal = () => {
@@ -4457,10 +4732,176 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
   }
 }
 
+// The place of a part's vertices, glTF Y-up, or null when they are in place. The node of a
+// part is the offset of its joint (less the pivot; a travel joint has none), then the place.
+// A motion node between the two holds a frame that the node of the part takes away again.
+function placeOfNode(node, partId) {
+  const part = asset?.parts.find((p) => p.id === partId);
+  const joint = part?.owner && asset.joints.find((j) => j.id === part.owner);
+  const place = node.matrix.clone();
+  // a part that moves with no joint hangs under the node of its motion
+  if (node.parent?.userData?.aitna_motion_of !== undefined) place.premultiply(node.parent.matrix);
+  if (joint && joint.kind !== "travel") {
+    const [x, y, z] = joint.pivot;
+    place.premultiply(new THREE.Matrix4().makeTranslation(x, z, -y));
+  }
+  const still = new THREE.Matrix4();
+  return place.elements.every((e, i) => Math.abs(e - still.elements[i]) < 1e-9) ? null : place;
+}
+
+// Equal parts of a GLB share the vertices of their shape, and the node of each part holds
+// its place. The rest of the IDE reads geometry in world coordinates at dof 0, so a placed
+// part gets its own moved copy of the vertices. The material primitives of one part share
+// that copy. The shape is already in Z-up here.
+function placedGeometry(mesh, buffers) {
+  let node = mesh;
+  while (node && node.userData?.aitna_part_id === undefined) node = node.parent;
+  const source = mesh.geometry;
+  const place = node && placeOfNode(node, node.userData.aitna_part_id);
+  if (!place) return source;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setIndex(source.index);
+  const moved = buffers.get(node);
+  for (const [name, value] of Object.entries(source.attributes)) {
+    const moves = name === "position" || name === "normal" || name === "tangent";
+    geometry.setAttribute(name, moves ? moved?.[name] ?? value.clone() : value);
+  }
+  if (!moved) {
+    // the place in Z-up: turn to Y-up, place, turn back
+    place.premultiply(YUP_TO_ZUP).multiply(YUP_TO_ZUP.clone().invert());
+    geometry.applyMatrix4(place);
+    buffers.set(node, geometry.attributes);
+  }
+  return geometry;
+}
+
+// ---- the direct viewport -----------------------------------------------------
+// The same stages as the GLB viewport, with fewer of them: a procedural pattern is a
+// shader, so the first frame of most designs is the final one. A slot that needs a
+// raster (an image, a decal, a flow trace) waits for the "preview" and the "full" stage.
+//
+// Answers `{ done: true }` when the final frame is up, `{}` when a newer build replaced
+// this one, and `{ instead: reason }` when the GLB viewport must show this build: the
+// bundle has no snapshot, or the scene has something that this viewport cannot show.
+const directScene = new DirectScene();
+// False when the driver of this browser refused a pattern shader. Each pattern then
+// bakes, as in the GLB viewport, until the page loads again.
+let patternShaders = true;
+
+// Compile the shaders of a scene that is not on screen yet. False when the driver
+// refuses one: Three.js reports that at the first use, so this function makes it.
+async function compileScene(root) {
+  await renderer.compileAsync(root, camera, scene);
+  let good = true;
+  const report = renderer.debug.onShaderError;
+  renderer.debug.onShaderError = (gl, program, vertex, fragment) => {
+    good = false;
+    console.warn("pattern shader refused:", gl.getShaderInfoLog(fragment)
+      || gl.getShaderInfoLog(vertex) || gl.getProgramInfoLog(program));
+  };
+  try {
+    root.traverse((o) => {
+      for (const m of [o.material].flat()) {
+        if (m) renderer.properties.get(m).currentProgram?.getUniforms();
+      }
+    });
+  } finally {
+    renderer.debug.onShaderError = report;
+  }
+  return good;
+}
+
+async function rebuildThree({ pipe, background, session, hash, loadMotion, source, path,
+                              overlays, isCurrent }) {
+  const stale = () => { if (pipe) pipe.stop = "stale"; return {}; };
+  if (directThreeCapability !== true || !buildClient.worker) {
+    return { instead: "no build session in this bundle" };
+  }
+  if (!session) {
+    // a rebuild with no recompile in front of it, as after a change of the review tier
+    session = ++buildGen;
+    const mine = isCurrent;
+    isCurrent = () => session === buildGen && mine();
+    const opened = await sessionCall({ op: "session_open", gen: session, source, path,
+      params: { ...paramVals }, overlays });
+    if (opened.stale || !isCurrent()) return stale();
+    if (!opened.ok) return { instead: opened.error || "the build session did not open" };
+  }
+  const stages = background ? ["full"] : ["rest", "preview", "full"];
+  for (let at = 0; at < stages.length; at++) {
+    const stage = stages[at];
+    if (stage === "full" && !background && !(await waitForIdle(isCurrent))) return stale();
+    const sfx = stage === "rest" || background ? "" : `_${stage}`;
+    const r = await timedCall(pipe, `realize_three${sfx}`,
+      () => sessionRealizeThree(session, stage, directScene.known()));
+    if (r.stale || !isCurrent()) return stale();
+    if (r.failed) return { instead: r.reason };
+    const swapped = await showThreeModel(r.three, r.review,
+      { pipe, background, hash, final: r.final, sfx, isCurrent });
+    if (swapped === "no-shaders") {
+      patternShaders = false;
+      at -= 1;            // the same stage again, with a bake for each pattern
+      continue;
+    }
+    if (!swapped) return stale();
+    if (stage === (background ? "full" : "rest") && loadMotion) await loadMotion();
+    if (!isCurrent()) return stale();
+    // a preview raster is never final
+    if (r.final && stage !== "preview") return { done: true };
+  }
+  return { done: true };
+}
+
+// Build the scene of a snapshot, compile its new shaders, then swap it in. The
+// model on screen stays until then. False when a newer build replaced this one, and
+// "no-shaders" when the driver refused a pattern.
+async function showThreeModel(three, review, { pipe, background, hash, final, sfx, isCurrent }) {
+  const start = performance.now();
+  const built = await directScene.build(three);
+  const made = performance.now();
+  const good = !isCurrent() || !built.fresh || await compileScene(built.root);
+  if (!isCurrent() || !good) {
+    directScene.abandon(built);
+    return isCurrent() ? "no-shaders" : false;
+  }
+  const compiled = performance.now();
+  const old = modelRoot;
+  modelRoot = built.root;
+  partMeshes.clear();
+  for (const [name, meshes] of built.partMeshes) partMeshes.set(name, meshes);
+  scene.remove(old);
+  scene.add(modelRoot);
+  // the scene of the direct viewport releases its own resources, here in `commit`
+  if (!old.userData?.directThree) disposeGroup(old);
+  directScene.commit(built);
+  renderedGeoHash = hash;
+  renderedFinal = final;
+  if (pipe) {
+    pipe.calls[`three_build${sfx}`] = made - start;
+    pipe.calls[`three_compile${sfx}`] = compiled - made;
+    pipe.calls[`scene_swap${sfx}`] = performance.now() - compiled;
+    pipe.three_bytes = built.bytes;
+    pipe.three_reused = built.reused;
+    pipe.frame_final = final;
+    if (pipelineFrame && pipelineFrame !== pipe) closePipelineRecord(pipelineFrame, "superseded");
+    markPipeline(pipe, `scene_swap${sfx}_end`);
+    pipelineFrame = pipe;
+  }
+  if (!background) {
+    pill("pill-build", final ? "model ready" : "model ready · preview textures", "ok");
+  }
+  setRenderState({ preview: !final });
+  pill("pill-mesh", `${partMeshes.size}/${asset.parts.length} parts`);
+  takeBuildReview(review, { background });
+  if (!fitted) { fitCamera(); fitted = true; }
+  modelSphere = sphereOf(modelRoot);
+  return true;
+}
+
 // Load one GLB and swap it into the viewport. `final` is false for a preview
 // stage of the progressive render; `stage` names the stage in the pipeline
 // record ("mesh" is the first frame, which the P1 metric reads).
-async function showModel(buf, review, { pipe, background, hash, final, stage }) {
+async function showModel(buf, review, { pipe, background, hash, final, stage, asExported = "" }) {
   const loadStart = performance.now();
   const gltf = await new Promise((res, rej) => loader.parse(buf, "", res, rej));
   const parseMs = performance.now() - loadStart;
@@ -4487,6 +4928,7 @@ async function showModel(buf, review, { pipe, background, hash, final, stage }) 
   // later material primitives and an isolated finish can blink as the camera
   // zooms even though its triangles are still in the right place.
   const converted = new Set();
+  const placedBuffers = new Map();
   gltf.scene.updateMatrixWorld(true);
   gltf.scene.traverse((o) => {
     if (!o.isMesh) return;
@@ -4515,9 +4957,10 @@ async function showModel(buf, review, { pipe, background, hash, final, stage }) 
       o.geometry.applyMatrix4(yupToZup);
       converted.add(positionBuffer);
     }
-    o.geometry.computeBoundingBox();
-    o.geometry.computeBoundingSphere();
-    const m = new THREE.Mesh(o.geometry, o.material);
+    const geometry = placedGeometry(o, placedBuffers);
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    const m = new THREE.Mesh(geometry, o.material);
     m.matrixAutoUpdate = false;
     m.userData.partId = partId;
     m.userData.partName = name;
@@ -4548,7 +4991,9 @@ async function showModel(buf, review, { pipe, background, hash, final, stage }) 
   // The implementation/cache backend is not useful author-facing state.
   // A stable, plain-language confirmation is.
   if (!background) {
-    pill("pill-build", final ? "model ready" : "model ready · preview textures", "ok");
+    pill("pill-build", (final ? "model ready" : "model ready · preview textures")
+      + (asExported ? " · as exported" : ""), "ok");
+    if (asExported) $("pill-build").title = `The direct viewport cannot show this build: ${asExported}`;
   }
   setRenderState({ preview: !final });
   pill("pill-mesh", `${partMeshes.size}/${asset.parts.length} parts, ${(buf.byteLength / 1024) | 0} KB`);
@@ -4558,6 +5003,10 @@ async function showModel(buf, review, { pipe, background, hash, final, stage }) 
 }
 
 function disposeGroup(g) {
+  if (g.userData?.directThree) {
+    directScene.clear();
+    return;
+  }
   g.traverse((o) => {
     if (o.isMesh) {
       o.geometry?.dispose();
@@ -4821,7 +5270,7 @@ function stagedCoverageText() {
   const silent = stagedSilentChannels();
   if (!silent.length) return "";
   return `${silent.length} channel${silent.length === 1 ? " is" : "s are"} `
-    + `not in the exported clip: ${silent.join(", ")}`;
+    + `not fully in the exported clip: ${silent.join(", ")}`;
 }
 
 function updateStagedCoverage() {
@@ -4959,7 +5408,7 @@ function slider(labelText, lo, hi, value, oninput, fmt = (v) => v.toFixed(2)) {
     val.textContent = fmt(Number(input.value));
     oninput(Number(input.value));
   });
-  row.append(label, input, val);
+  row.append(label, slideTrack(input), val);
   return { row, input, val };
 }
 
@@ -4984,13 +5433,13 @@ function toggleVariantLock(name) {
   else locks.add(name);
   renderVariantPane();
 }
-function variantParams() {
-  if (!asset) return {};
+function variantParams(model = asset) {
+  if (!model) return {};
   // A non-animated param may also drive a joint: it is still authored
   // variance, and the usual rebuild/pose pipeline evaluates that binding.
   // Animated params stay with the channel controller, whose tick owns them.
-  const channelNames = new Set(asset.channels.map((ch) => ch.name));
-  return Object.fromEntries(Object.entries(asset.params || {})
+  const channelNames = new Set(model.channels.map((ch) => ch.name));
+  return Object.fromEntries(Object.entries(model.params || {})
     .filter(([name]) => !channelNames.has(name)));
 }
 function scheduleVariantCompile() {
@@ -4999,8 +5448,10 @@ function scheduleVariantCompile() {
 }
 function changeVariantParam(name, value) {
   const params = variantParams();
-  if (variantCommitting || variantLockSet().has(name)
+  if (variantCommitting || looking || variantLockSet().has(name)
       || !Object.prototype.hasOwnProperty.call(params, name)) return;
+  touch("slider", name);
+  sliding = pointerDown;
   const sourceDefault = describeVariant(name, params[name]).defaultValue;
   if (value === sourceDefault) delete paramVals[name];
   else paramVals[name] = value;
@@ -5047,7 +5498,7 @@ function refreshVariantPreviewStatus() {
 function randomizeVariantParams(names) {
   const params = variantParams();
   let sampled = 0;
-  if (variantCommitting) return;
+  if (variantCommitting || looking) return;
   const locks = variantLockSet();
   for (const name of names) {
     if (locks.has(name) || !Object.prototype.hasOwnProperty.call(params, name)) continue;
@@ -5057,6 +5508,7 @@ function randomizeVariantParams(names) {
     sampled++;
   }
   if (sampled) {
+    touch("random");
     renderVariantPane();
     scheduleVariantCompile();
   }
@@ -5068,13 +5520,15 @@ function randomizeAllVariantParams() {
   randomizeVariantParams(Object.keys(variantParams()));
 }
 function resetVariantParam(name) {
-  if (variantCommitting || variantLockSet().has(name)) return;
+  if (variantCommitting || looking || variantLockSet().has(name)) return;
+  touch("reset");
   delete paramVals[name];
   renderVariantPane();
   scheduleVariantCompile();
 }
 function resetAllVariantParams() {
-  if (variantCommitting) return;
+  if (variantCommitting || looking) return;
+  touch("reset");
   for (const name of Object.keys(variantParams())) {
     if (!variantLockSet().has(name)) delete paramVals[name];
   }
@@ -5084,11 +5538,14 @@ function resetAllVariantParams() {
 // Put one sheet cell in the live model: every unlocked parameter takes the
 // cell's value, in ONE batch and ONE rebuild. Answers the locked parameters that
 // differ from the cell, or null when the model cannot change now.
-function applyVariantOverrides(overrides) {
-  if (variantCommitting || !asset) return null;
+function applyVariantOverrides(overrides, by) {
+  if (variantCommitting || looking || !asset) return null;
+  const { values, dropped } = splitValues(asset.params, overrides);
+  pickNotice.show(dropped, scenePath || curPath);
+  touch("pick", "", by);
   const heldBack = [];
   for (const [name, meta] of Object.entries(variantParams())) {
-    const value = overrides[name];
+    const value = values[name];
     if (value === paramVals[name]) continue;
     if (variantLockSet().has(name)) { heldBack.push(name); continue; }
     const variant = describeVariant(name, meta);
@@ -5100,7 +5557,13 @@ function applyVariantOverrides(overrides) {
   return heldBack;
 }
 async function lockInVariantDefaults() {
-  if (variantCommitting) return false;
+  if (variantCommitting || looking) return false;
+  if (variantCompileTimer != null || unanswered) {     // the slider values are a version of their own
+    variantCommitting = true;
+    renderVariantPane();
+    try { await settleWork(); } finally { variantCommitting = false; }
+  }
+  recorder.flush();
   const values = pendingVariants();
   if (!Object.keys(values).length) return true;
   const root = scenePath || curPath;
@@ -5144,7 +5607,7 @@ async function lockInVariantDefaults() {
     }
     // Applying the checked rewrite runs one ordinary rebuild and autosave,
     // including the examples' existing copy-on-write behavior.
-    await applyRewriteResponse({ path: root, source: nextSource });
+    await applyRewriteResponse({ path: root, source: nextSource }, "lock-in");
     pill("pill-check", `LOCKED IN ${Object.keys(values).length} source defaults`, "ok");
     return true;
   } catch (error) {
@@ -5160,14 +5623,72 @@ async function lockInVariantDefaults() {
 // its key, so an equal pane stays in the document: a rebuild between
 // pointer-down and pointer-up loses the click. `paramVals` also holds the
 // animated values, which the pane does not show, so the key omits them.
+/** The programs that a program imports, at any depth, from `files`: a Map from name to text. */
+function importedSources(source, files = getOverlays()) {
+  const seen = new Map();
+  const visit = (text) => {
+    for (const path of importsOf(text)) {
+      const name = path.replace(/\.aitna$/, "").split("/").pop();
+      const file = Object.keys(files).find((key) => key.replace(/\.aitna$/, "").split("/").pop() === name);
+      if (!file || seen.has(file)) continue;
+      seen.set(file, files[file]);
+      visit(files[file]);
+    }
+  };
+  visit(source);
+  return seen;
+}
+function designsLine(params) {
+  const source = getSourceForPath(scenePath || curPath);
+  return designText(countDesigns(params, source, [...importedSources(source).values()]));
+}
 let variantPaneKey = null;
+
+// ---- the params that pick a named thing (`src/picks/`) ----
+const pickNotice = createPickNotice($("shared-banner"));
+const pictureClient = makeWorkerClient("pictures", 60_000);
+const pickPictures = createPickPictures({
+  snapshot() {
+    const params = variantParams();
+    if (!hasPicks(params) || !sheetHost.model().ok) return null;
+    const { direction, ...rest } = sheetHost.snapshot();
+    return { ...rest, params, imports: importedSources(rest.job.source) };
+  },
+  busy: () => building || foregroundBuilds > 0 || compileTimer != null
+    || variantCompileTimer != null || sheetPanel.isRunning(),
+  ask(msg) {
+    if (!pictureClient.worker) spawnClient(pictureClient);
+    return callWorker(pictureClient, msg);
+  },
+  build: buildSheet,
+  onChange: () => paintPicks($("variant-params"), pickPictures),
+});
+// A build of the user starts: the pictures stop, and those of another design go.
+function picksPause() {
+  pickPictures.pause();
+  pickPictures.forget(corePath(scenePath || curPath));
+  pickNotice.follow(scenePath || curPath);
+}
+// The compiler refused the build. When a saved value no longer fits its param (an old share
+// link, an option with a new name), drop that value, say so, and answer true: build again.
+async function dropStaleParams(source, path, params, overlays, isCurrent) {
+  if (!Object.keys(params).length) return false;
+  const plain = await coreIr(source, corePath(path), {}, overlays);
+  if (!plain.ok || !isCurrent()) return false;
+  const { dropped } = splitValues(plain.value.asset.params, params);
+  for (const { name } of dropped) delete paramVals[name];
+  pickNotice.show(dropped, path);
+  return dropped.length > 0;
+}
+
 function renderVariantPane() {
   sheetPanel?.refresh();
   const container = $("variant-params");
   if (!container) return;
   const params = variantParams();
   const overrides = Object.keys(params).map((name) => paramVals[name] ?? null);
-  const key = JSON.stringify([params, overrides, [...variantLockSet()], variantCommitting]);
+  const designs = designsLine(params);
+  const key = JSON.stringify([params, overrides, [...variantLockSet()], variantCommitting, designs, !!looking]);
   if (key === variantPaneKey && container.childElementCount) return;
   variantPaneKey = key;
   renderVariants(container, params, paramVals, {
@@ -5182,7 +5703,8 @@ function renderVariantPane() {
       setPaneView("source", true);
       if (window.matchMedia("(max-width: 700px)").matches) setMobileView("code");
     },
-  }, { lockedNames: variantLockSet(), busy: variantCommitting });
+  }, { lockedNames: variantLockSet(), busy: variantCommitting, designs, pictures: pickPictures,
+    frozen: looking ? "These are the values of another version. Choose “Continue from here” to change them." : "" });
 }
 
 const fmtVec = (v) => Array.isArray(v)
@@ -5415,9 +5937,12 @@ function buildControls({ rewind = false } = {}) {
   box.appendChild(mobileHead);
   const chanNames = new Set(asset.channels.map((c) => c.name));
   const directTargets = new Map();          // channel name -> joint id
+  for (const j of asset.joints) directTargets.set(j.id, j.id);
+  // `animate` takes the name of a DOF too. A joint and a param of that name come first,
+  // and the DOF of a joint in an instance has no name here (`anim.rs::animated_joint`).
   for (const j of asset.joints) {
-    directTargets.set(j.id, j.id);
-    if (j.dof) directTargets.set(j.dof, j.id);
+    if (j.dof && !j.id.includes("::") && !asset.params[j.dof] && !directTargets.has(j.dof))
+      directTargets.set(j.dof, j.id);
   }
 
   // ---- channels --------------------------------------------------------
@@ -5657,9 +6182,9 @@ function syncCaptureButtons() {
 }
 
 // ------------------------------------------------------------ pose loop ----
-// A channel can drive a joint directly or through a baked track. Everything
-// else is a parameter used by realization (for example Spectrum Ring's
-// `drive` changes the height and emission of its radial bars). Rebuilding that
+// A channel can drive a joint directly or through a baked track, and it can move a
+// part with no joint (`tracks.parts`). Everything else is a parameter used by
+// realization, and `tracks.rebuild` names it. Rebuilding that
 // geometry every display frame would swamp the worker, so retain smooth
 // frame-rate posing and sample geometry channels at 8 Hz instead.
 const GEOMETRY_CHANNEL_INTERVAL_MS = 125;
@@ -5670,13 +6195,13 @@ let lastGeometryChannelBuild = 0;
 
 // A channel that drives a joint is not one of them while its table is on its way.
 function isGeometryChannel(st) {
-  if (st.direct || tracks?.channels?.[st.name]) return false;
+  if (st.direct || tracks?.channels?.[st.name] || tracks?.parts?.[st.name]) return false;
   return !awaitsMotion(st);
 }
 
 function awaitsMotion(st) {
-  return (motion.pending || motion.held) && !st.direct && !!asset?.drivers?.[st.name]
-    && !tracks?.channels?.[st.name];
+  return (motion.pending || motion.held) && !st.direct && !tracks?.channels?.[st.name]
+    && !tracks?.parts?.[st.name] && !tracks?.rebuild?.includes(st.name);
 }
 
 function queueGeometryChannel(st, value, immediate = false) {
@@ -5759,7 +6284,7 @@ function tick(now) {
       queueGeometryChannel(st, v);
     }
     Object.assign(dofs, dofOverrides);
-    const pw = partWorlds(asset.joints, owner, dofs);
+    const pw = placedParts(dofs, (st) => st.phase);
     window.__ide = { asset, owner, tracks, dofs, pw, partMeshes };
     if (selectedTarget?.kind === "part") {
       const sel = pw.get(flat(selectedTarget.id));
@@ -5955,6 +6480,10 @@ const EDITOR_TAB_META = {
     label: "Structure",
     icon: SVG('<circle cx="4" cy="3" r="1.5"/><circle cx="11.5" cy="7.5" r="1.5"/><circle cx="4" cy="13" r="1.5"/><path d="M4 4.5v7M5.5 7.5H10"/>'),
   },
+  history: {
+    label: "History",
+    icon: SVG('<path d="M2.4 4.6A6.2 6.2 0 1 1 1.8 8"/><path d="M2.2 1.8v3h3"/><path d="M8 4.6V8l2.4 1.6"/>'),
+  },
   variants: {
     label: "Variants",
     icon: SVG('<path d="M2 4h12M2 8h12M2 12h12"/><circle cx="6" cy="4" r="2" fill="currentColor" stroke="none"/><circle cx="11" cy="8" r="2" fill="currentColor" stroke="none"/><circle cx="5" cy="12" r="2" fill="currentColor" stroke="none"/>'),
@@ -5984,7 +6513,8 @@ function loadDoc(name, el) {
     el.innerHTML = `<div class="md">${marked.parse(text)}</div>`;
   }).catch((e) => {
     docCache.delete(name);
-    el.innerHTML = `<div class="doc-error">failed to load: ${e.message}</div>`;
+    el.innerHTML = '<div class="doc-error"></div>';
+    el.firstChild.textContent = `failed to load: ${e.message}`;
   });
 }
 
@@ -6073,6 +6603,7 @@ applySideDom();
 
 // ---- resizable / hideable panes -------------------------------------------
 const LAYOUT_KEY = "aitna-ide-layout";
+const PANES = ["source", "tree", "variants", "history"];
 const layout = {
   editorW: 480, sideW: 340, editorHidden: false, editorTab: "source", mobileView: "split",
 };
@@ -6082,7 +6613,7 @@ try {
     if (s.editorW > 0) layout.editorW = s.editorW;
     if (s.sideW > 0) layout.sideW = s.sideW;
     layout.editorHidden = !!s.editorHidden;
-    if (["source", "tree", "variants"].includes(s.editorTab)) layout.editorTab = s.editorTab;
+    if (PANES.includes(s.editorTab)) layout.editorTab = s.editorTab;
   }
 } catch { /* ignore malformed layout */ }
 
@@ -6095,7 +6626,7 @@ function applyLayout() {
   L.classList.toggle("editor-hidden", layout.editorHidden);
   L.classList.toggle("mobile-model", layout.mobileView === "model");
   L.classList.toggle("mobile-code", layout.mobileView === "code");
-  for (const tab of ["source", "tree", "variants"]) {
+  for (const tab of PANES) {
     const button = $(`mode-${tab}`);
     const active = !layout.editorHidden && layout.editorTab === tab;
     button?.classList.toggle("on", active);
@@ -6162,20 +6693,65 @@ applyLayout();
 // IDE's own UI already makes — the agent gets the SAME endpoints the visitor
 // does, never a privileged one. Answers are compact and structured; the compaction
 // itself lives in `agent/tools.js`, which is pure and unit-tested.
+// An edit of the agent waits until the person lets go of a number or a slider, and until the
+// edits of the person are versions.
+async function personRests() {
+  while (scrubbing() || sliding) await new Promise((go) => setTimeout(go, 50));
+  if (compileTimer != null || variantCompileTimer != null || unanswered) await settleWork();
+}
+// The revisions of the text in the code pane. The first version of a design never changes, so it
+// names the design, also when an example becomes the user's own copy.
+const revisions = createRevisions();
+const revisionPlace = () => `${versionsOf?.versions.keys().next().value} ${curPath === scenePath ? "" : curPath}`;
+const revisionOf = (text) => revisions.of(revisionPlace(), text);
+// The answer to an agent whose text is not the text on screen, or null.
+function staleText(revision) {
+  const now = revisions.conflict(revision, revisionPlace(), currentSource());
+  return now && { ok: false, conflict: { path: displayName(curPath || ""), ...now } };
+}
+// Ask the core for a new text, and write it when the text did not change in the meantime.
+async function agentRewrite(revision, ask) {
+  try {
+    if (!curPath) return { ok: false, error: "no design is open" };
+    await personRests();
+    if (looking) return { ok: false, error: LOOKING };
+    const before = staleText(revision);
+    if (before) return before;
+    const reply = await ask({ path: curPath, source: currentSource(), overlays: getOverlays() });
+    if (scrubbing()) await personRests();
+    if (looking) return { ok: false, error: LOOKING };
+    const after = staleText(revision);
+    if (after) return after;
+    const written = revisionOf((reply.path || curPath) === curPath ? reply.source : currentSource());
+    await applyRewriteResponse(reply, "edit", "agent");
+    return { ok: true, revision: written, line: reply?.let_line ?? null };
+  } catch (e) {
+    return { ok: false, error: e.message || String(e) };
+  }
+}
+
 const agentHost = {
   getSource() {
-    return { path: displayName(curPath || ""), source: currentSource() };
+    const source = currentSource();
+    return { path: displayName(curPath || ""), source, revision: revisionOf(source) };
   },
 
   // A whole-buffer replacement goes through the SAME update path a keystroke
   // takes, then waits for the compile loop, so the diagnostics we report are the
   // diagnostics of the text we just wrote.
-  async setSource(text) {
+  async setSource(text, revision) {
     if (!curPath) return { ok: false, error: "no design is open" };
+    if (looking) return { ok: false, error: LOOKING };
+    await personRests();
+    if (looking) return { ok: false, error: LOOKING };
+    const stale = staleText(revision);
+    if (stale) return stale;
+    const written = revisionOf(text);
+    touch("edit", "", "agent");
     replaceEditorSource(text);
     dirty = true;
     await recompile();
-    return { ok: true, parsed: lastCheck?.parsed !== false, diagnostics: lastCheck?.diagnostics || [] };
+    return { ok: true, revision: written, parsed: lastCheck?.parsed !== false, diagnostics: lastCheck?.diagnostics || [] };
   },
 
   async check() {
@@ -6185,30 +6761,9 @@ const agentHost = {
 
   // The checker-gated structured edits — the same door the paint and naming UI
   // uses. A refused edit leaves the buffer untouched.
-  async editSource(op, args) {
-    if (!curPath) return { ok: false, error: "no design is open" };
-    try {
-      const reply = await editViaCore({
-        ...args, op, path: curPath, source: getSourceForPath(curPath), overlays: getOverlays(),
-      });
-      await applyRewriteResponse(reply);
-      return { ok: true, line: reply?.let_line ?? null };
-    } catch (e) {
-      return { ok: false, error: e.message || String(e) };
-    }
-  },
+  editSource: (op, args, revision) => agentRewrite(revision, (now) => editViaCore({ ...args, op, ...now })),
 
-  async applyRewrite(op, args) {
-    try {
-      const reply = await rewriteViaCore(op, {
-        ...args, path: curPath, source: getSourceForPath(curPath), overlays: getOverlays(),
-      });
-      await applyRewriteResponse(reply);
-      return { ok: true };
-    } catch (e) {
-      return { ok: false, error: e.message || String(e) };
-    }
-  },
+  applyRewrite: (op, args, revision) => agentRewrite(revision, (now) => rewriteViaCore(op, { ...args, ...now })),
 
   // Part list plus REST-POSE WORLD boxes, taken from the realized geometry that
   // is already mounted. The GLB's vertex data is world-baked at dof 0, so a
@@ -6295,19 +6850,23 @@ const agentHost = {
   // The preview values, on the sliders' own path: no source edit, and a lock of
   // the user holds. All the values apply, or none.
   async setParams(values) {
+    await personRests();
     const model = sheetHost.model();
     if (!model.ok) return { ok: false, error: model.reason };
     const refusal = refuseValues(model.params, model.locked, paramVals, values);
     if (refusal) return { ok: false, error: refusal };
-    if (applyVariantOverrides({ ...paramVals, ...values }) === null)
+    const was = Object.fromEntries(Object.entries(model.params).map(([name, meta]) =>
+      [name, describeVariant(name, meta, paramVals).value]));
+    if (applyVariantOverrides({ ...paramVals, ...values }, "agent") === null)
       return { ok: false, error: "the model cannot change now" };
     clearTimeout(variantCompileTimer);
     variantCompileTimer = null;
     await recompile();
     if (renderState.failed) return { ok: false, error: `the values are set, but the model did not build: ${$("pill-build").textContent}` };
     return { ok: true, params: Object.entries(variantParams()).map(([name, meta]) => {
-      const { value, defaultValue } = describeVariant(name, meta, paramVals);
-      return { name, value, default: defaultValue, locked: variantLockSet().has(name) };
+      const { value, defaultValue, pick } = describeVariant(name, meta, paramVals);
+      return { name, value, ...(was[name] === value ? {} : { was: was[name] }), default: defaultValue,
+        ...(pick ? { options: meta.options } : {}), locked: variantLockSet().has(name) };
     }) };
   },
 
@@ -6325,8 +6884,63 @@ const agentHost = {
   },
 };
 
+// An agent of the browser (WebMCP) calls one tool at a time and never says that its request
+// ends. Its last version is a checkpoint when it calls `save_checkpoint`, or when it is silent for
+// OUTSIDE_REST_MS.
+const OUTSIDE_REST_MS = 8000;
+let panelAsks = false;       // a request of the chat panel is open
+const outsideHost = {
+  ...agentHost,
+  async saveCheckpoint(name) {
+    if (panelAsks) return { ok: false, error: "another agent works on this design" };
+    return await recorder.handBack({ name }) ? { ok: true }
+      : { ok: false, error: "you changed nothing since your last checkpoint" };
+  },
+};
+for (const name of ["setSource", "editSource", "applyRewrite", "setParams"]) {
+  outsideHost[name] = async (...args) => {
+    await personRests();       // the edits before the request do not belong to it
+    recorder.ask({ turn: newId() }, { idle: OUTSIDE_REST_MS });
+    try { return await agentHost[name](...args); } finally { recorder.rested(); }
+  };
+}
+
+// Before the page goes to another site (the OpenRouter sign-in): write the designs,
+// and record which design to open again. A shared design is not in the workspace, so
+// its whole payload travels in the record.
+async function prepareRedirect() {
+  // The first pass forks an edited example, the second writes what is left.
+  await autosave();
+  await autosave();
+  const unsaved = (dirty && !isShared(curPath))
+    || [...dirtyPaths].some((p) => !isShared(p) && !isExample(p));
+  if (unsaved) throw new Error("the browser did not save your design. Save it first.");
+  return {
+    path: curPath,
+    search: location.search,
+    hash: location.hash,
+    shared: isShared(curPath) ? await buildSharePayload(true) : null,
+  };
+}
+
 const agentPanel = installAgentPanel({
   host: agentHost,
+  outsideHost,
+  turn: {
+    refuse: () => (looking ? LOOKING : ""),
+    begin: async (request) => {
+      panelAsks = true;
+      historyPanel?.paint();
+      await personRests();     // the edits before the request do not belong to it
+      recorder.ask({ turn: newId(), request });
+    },
+    end: async () => {
+      panelAsks = false;
+      try { await recorder.handBack(); } finally { historyPanel?.paint(); }
+    },
+  },
+  prepareRedirect,
+  reveal: () => { setSideTab("chat"); setSideOpen(true); },
   getContext: () => ({
     path: curPath ? displayName(curPath) : null,
     lintTier,
@@ -6354,6 +6968,9 @@ const sheetHost = {
     return {
       job: { source: getSourceForPath(root), path: corePath(root), overlays: getOverlays(),
         shape: asset.shape, target: STAGED_PROFILE },
+      // the cells follow the viewport; `shaders` is false when this driver refused one
+      direct: viewportRenderer === "three" && directThreeCapability === true,
+      shaders: patternShaders,
       direction: eye.toArray(),            // the sheet looks from the visitor's own side
       // The budget of one cell. The cells share the machine with each other and
       // with the live build, so a cell takes longer than the same live build. The
@@ -6366,7 +6983,7 @@ const sheetHost = {
     return getSourceForPath(root) === job.source
       && (curPath === root || currentSource() === job.overlays[corePath(curPath)]);
   },
-  apply: applyVariantOverrides,
+  apply: (overrides) => applyVariantOverrides(overrides),
   toggleWide() {
     const full = $("layout").clientWidth;
     const wide = Math.min(full * SHEET_PANE_FRACTION, full - 440);
@@ -6380,6 +6997,317 @@ const sheetHost = {
 };
 sheetPanel = createSheetPanel($("variant-sheet"), sheetHost);
 
+// ------------------------------------------------------- the history -------
+// `src/history/` holds the versions, the rule that makes them, and the tree. This part is
+// its only door to the live model. The table "What makes a version" in the README lists each
+// path that changes a design.
+let historyTrouble = "";
+let history = null;
+const historyReady = browserStore().catch((error) => {
+  historyTrouble = `This browser gives the page no storage for the history (${error.message}). The versions stay in this tab only.`;
+  return memoryStore();
+}).then((store) => {
+  const channel = store.kind === "browser" && "BroadcastChannel" in window
+    ? new BroadcastChannel("aitna-history") : null;
+  history = createHistory(store, { channel });
+  pictures = createPictures({ history, idle: whenQuiet, changed: () => historyPanel.paint(),
+    plan: async (handle, id) => {
+      const { params, ...job } = jobOf(await history.state(handle, id));
+      return { job: { ...job, target: STAGED_PROFILE }, overrides: params };
+    },
+    look: () => ({ direct: viewportRenderer === "three" && directThreeCapability === true,
+      shaders: patternShaders, timeoutMs: buildClient.timeoutMs * 4 }) });
+  historyPanel = createHistoryPanel($("history-view"), { history, pictures, host: {
+    view: () => ({ handle: versionsOf, looking: looking?.id || null,
+      blocked: panelAsks ? "The agent works on this design. Wait until it is ready, or stop it." : "" }),
+    trouble: () => historyTrouble,
+    look: lookAt, back: backToWork, continueFrom, bringBack, compare: compareVersions,
+    checkpoint: saveCheckpoint, saveFile: saveHistoryFile, toggleWide: () => sheetHost.toggleWide(),
+  } });
+  if (layout.editorTab === "history") historyPanel.opened();
+});
+
+// The build of a picture disturbs nobody: no edit for a moment, no build, the page on screen.
+const QUIET_MS = 1200;
+async function whenQuiet() {
+  while (document.hidden || foregroundBuilds > 0 || compileTimer != null || variantCompileTimer != null
+      || !sessionSupported || performance.now() - Math.max(lastEditAt, lastTouchAt) < QUIET_MS)
+    await new Promise((go) => setTimeout(go, 200));
+}
+let lastTouchAt = 0;
+let pointerDown = false, sliding = false;    // `sliding`: this pointer drags a slider of the Variants tab
+window.addEventListener("pointerdown", () => { lastTouchAt = performance.now(); pointerDown = true; recorder.hold(true); }, true);
+for (const type of ["pointerup", "pointercancel", "blur"])
+  window.addEventListener(type, (e) => {
+    // The press on a slider takes the focus from another element. Only the page itself counts.
+    if (type === "blur" && e.target !== window) return;
+    lastTouchAt = performance.now();
+    pointerDown = sliding = false;
+    recorder.hold(false);
+  }, true);
+// The page can go away: do not wait for the rest of a typing pause.
+document.addEventListener("visibilitychange", () => { if (document.hidden) recorder.flush(); });
+window.addEventListener("pagehide", () => recorder.flush());
+
+/** The design as a state of the history. The value of a playing channel is a pose, no design. */
+function designState(source, overlays, params) {
+  const own = variantParams();
+  return { handle: versionsOf, path: versionsOf?.path, source,
+    files: Object.fromEntries(importedSources(source, overlays)),
+    params: Object.fromEntries(Object.entries(params).filter(([name]) => name in own)) };
+}
+const liveState = () => designState(getSourceForPath(scenePath), getOverlays(), paramVals);
+const jobOf = ({ path, source, files, params }) => {
+  const name = corePath(path);
+  return { source, path: name, overlays: { ...files, [name]: source }, params };
+};
+
+let opening = null;
+/**
+ * Open the versions of the design at `path`. Answers the parameter values of its current one,
+ * or null when another design opened in the meantime.
+ */
+function openVersions(path, source, act = "open") {
+  opening = loadVersions(path, source, act);
+  return opening;
+}
+async function loadVersions(path, source, act) {
+  if (versionsOf) history.close(versionsOf);
+  versionsOf = null;
+  await historyReady;
+  const handle = await history.open(path, { transient: isShared(path) })
+    .catch((error) => {
+      historyTrouble = `The history of this design cannot be read: ${error.message}`;
+      return history.open(path, { transient: true });
+    });
+  if (scenePath !== path) return null;
+  versionsOf = handle;
+  if (!handle.versions.size) {
+    // The design as it was found is the first version, before any edit can replace it.
+    await history.record(handle, { path, source, params: { ...(isShared(path) ? paramVals : {}) },
+      files: Object.fromEntries(importedSources(source, { ...getOverlays(), [corePath(path)]: source })) }, { kind: act });
+  } else if (isExample(path)) {
+    [handle.current] = handle.versions.keys();         // an example opens as it was made
+  }
+  if (versionsOf !== handle) return null;
+  touch(act, path);
+  historyPanel.paint();
+  return handle.versions.get(handle.current).params;
+}
+
+// Wait until the work up to now is a version, or a text that has an error.
+async function settleWork() {
+  if (compileTimer != null || variantCompileTimer != null) {
+    clearTimeout(compileTimer);
+    clearTimeout(variantCompileTimer);
+    compileTimer = variantCompileTimer = null;
+    recompile();
+  }
+  const limit = new Promise((go) => setTimeout(go, 8000, "late"));
+  while (unanswered && await Promise.race([recorder.next(), limit]) !== "late");
+  await recorder.flush();
+  await autosave();
+}
+
+// Everything that `lookAt` puts aside and `backToWork` puts back.
+const workOnScreen = () => ({ curPath, dirty, paramVals, workspaceCache, editorState: editor.state,
+  buffers: new Map(bufferSources), dirtyPaths: new Set(dirtyPaths) });
+function putBuffers(buffers, paths) {
+  bufferSources.clear();
+  for (const [path, source] of buffers) bufferSources.set(path, source);
+  dirtyPaths.clear();
+  for (const path of paths) dirtyPaths.add(path);
+}
+function clearSelection() {
+  selectedTarget = null;
+  previewDelta = previewQuat = previewScale = null;
+  sourcePill(null);
+  applyGizmo();
+}
+
+let lookTurn = 0;
+/** Show a version in the viewport and the editor. The work and the history stay as they are. */
+async function lookAt(id) {
+  if (!versionsOf || panelAsks) return;
+  const handle = versionsOf;
+  const turn = ++lookTurn;
+  if (!looking) await settleWork();
+  const state = await history.state(handle, id);
+  if (turn !== lookTurn || handle !== versionsOf) return;
+  if (looking) looking.id = id;
+  else looking = { id, saved: workOnScreen() };
+  const files = new Map([[scenePath, state.source], ...Object.entries(state.files)]);
+  putBuffers(files, []);
+  workspaceCache = { ...looking.saved.workspaceCache, ...state.files };
+  if (!files.has(curPath)) curPath = scenePath;
+  dirty = false;
+  paramVals = { ...state.params };
+  unjudged = null;
+  clearSelection();
+  resetEditor(files.get(curPath), { readOnly: true });
+  showLookBar();
+  recompile();
+}
+
+// The work as it was, with its undo list. The viewport follows with the next build.
+function restoreWork() {
+  const { saved } = looking;
+  looking = null;
+  lookTurn++;
+  ({ curPath, dirty, paramVals, workspaceCache } = saved);
+  putBuffers(saved.buffers, saved.dirtyPaths);
+  clearSelection();
+  editor.setState(saved.editorState);
+  docGen++;
+  sheetPanel?.sourceChanged();
+  showLookBar();
+}
+function backToWork() {
+  if (!looking) return;
+  restoreWork();
+  recompile();
+}
+
+function showLookBar() {
+  const v = looking && versionsOf?.versions.get(looking.id);
+  $("look-bar").hidden = !v;
+  $("view-pane").classList.toggle("is-look", !!v);
+  if (v) {
+    const older = v.at < versionsOf.versions.get(versionsOf.current).at;
+    $("look-text").replaceChildren(`You are looking at ${older ? "an older" : "another"} version: `,
+      Object.assign(document.createElement("b"), { textContent: titleOf(v) }));
+  }
+  renderVariantPane();
+  historyPanel?.paint();
+}
+
+// Put the texts and the values of a state into the work. The next build saves them.
+function adoptState({ source, files, params }) {
+  const now = getOverlays();
+  const texts = new Map([[scenePath, source], ...Object.entries(files)]);
+  for (const [path, text] of texts) {
+    if (now[corePath(path)] === text) continue;
+    bufferSources.set(path, text);
+    dirtyPaths.add(path);
+  }
+  if (!texts.has(curPath)) { stashCurrentBuffer(); curPath = scenePath; }
+  dirty = dirtyPaths.has(curPath);
+  paramVals = { ...params };
+  unjudged = null;
+  clearSelection();
+  resetEditor(texts.get(curPath));
+}
+
+const sameState = (a, b) => ["source", "files", "params"].every((key) =>
+  JSON.stringify(a[key]) === JSON.stringify(b[key]));
+const sortedState = ({ source, files, params }) => ({ source,
+  files: Object.fromEntries(Object.entries(files).sort()), params: Object.fromEntries(Object.entries(params).sort()) });
+
+/** Work on this version from now on. The next edit makes a new branch there. */
+async function continueFrom(id) {
+  if (!versionsOf || panelAsks) return;
+  const handle = versionsOf;
+  if (!looking) await settleWork();
+  const from = handle.current;
+  const [state, before] = await Promise.all([history.state(handle, id), history.state(handle, from)]);
+  if (handle !== versionsOf || panelAsks) return;
+  if (looking) restoreWork();
+  // A text with an error is no version. Keep it beside the version that it came from.
+  const { handle: own, ...live } = liveState();
+  if (id !== from && !sameState(sortedState(live), sortedState(before)))
+    await history.keepUnfinished(handle, from, live);
+  adoptState(state);
+  await autosave();                      // the files first: a crash here then loses nothing
+  await history.go(handle, id);
+  touch("open", handle.path);
+  recompile();
+}
+
+/** Continue from a version with the text that had an error there. */
+async function bringBack(id) {
+  if (!versionsOf || panelAsks) return;
+  const handle = versionsOf;
+  if (looking || handle.current !== id) await continueFrom(id);
+  else await settleWork();
+  const state = await history.unfinished(handle, id);
+  if (!state || handle !== versionsOf || handle.current !== id) return;
+  const { handle: own, ...live } = liveState();
+  const mine = !sameState(sortedState(live), sortedState(await history.state(handle, id)));
+  adoptState(state);
+  await autosave();
+  await (mine ? history.keepUnfinished(handle, id, live) : history.dropUnfinished(handle, id));
+  touch("type");
+  recompile();
+}
+
+/** Mark the work as it is now as a checkpoint. Answers its id, or null when it has an error. */
+async function saveCheckpoint() {
+  if (!versionsOf || looking) return null;
+  const handle = versionsOf;
+  await settleWork();
+  if (handle !== versionsOf) return null;
+  if (lastCheck?.parsed === false || lastCheck?.diagnostics.some((d) => d.severity === "error")) {
+    pill("pill-check", "no checkpoint: the program has an error", "err");
+    return null;
+  }
+  history.mark(handle, handle.current, { checkpoint: true });
+  return handle.current;
+}
+
+let compareView = null;
+async function compareVersions(a, b) {
+  const { createCompare } = await import("./history/compare.js");
+  const handle = versionsOf;
+  compareView ||= createCompare({
+    versions: () => [...versionsOf.versions.values()].reverse()
+      .map((v) => ({ id: v.id, title: `${titleOf(v)}${v.id === versionsOf.current ? " (you are here)" : ""}` })),
+    job: async (id) => jobOf(await history.state(versionsOf, id)),
+    changes: (x, y) => history.compare(versionsOf, x, y),
+    modal: { install: installModalBehavior, show: showModal, hide: hideModal },
+  });
+  if (handle === versionsOf) compareView.open(a, b);
+}
+
+async function saveHistoryFile() {
+  if (!versionsOf) return;
+  if (!looking) await settleWork();
+  const name = corePath(versionsOf.path);
+  downloadBlob(new Blob([await history.write(versionsOf, name)], { type: "application/json" }),
+    name.replace(/\.aitna$/, FILE_ENDING));
+}
+
+/** Open a design with its versions. It never replaces a design that is here. */
+async function openHistoryFile(text) {
+  await historyReady;
+  let name;
+  try {
+    const file = readHistory(text);
+    if (!file.ok) throw new Error(file.error);
+    name = await ws.freeName(file.name);
+    const { source, files } = await history.read(text, name);
+    for (const [path, body] of Object.entries(files)) {
+      const here = await ws.read(path);
+      if (here === body || (here !== null && !window.confirm(
+        `${path} already exists in this browser with another text. Replace it with the text of this file?`))) continue;
+      await ws.write(path, body);
+      bufferSources.delete(path);
+      dirtyPaths.delete(path);
+    }
+    await ws.write(name, source);
+  } catch (e) {
+    if (name) await history.remove(name).catch(() => {});
+    pill("pill-check", `not opened: ${e.message}`.slice(0, 120), "err");
+    return;
+  }
+  bufferSources.delete(name);
+  await loadFileList();
+  await openFile(name);
+  setPaneView("history", true);
+}
+$("look-continue-btn").onclick = () => { if (looking) continueFrom(looking.id); };
+$("look-back-btn").onclick = backToWork;
+$("export-history-btn").onclick = saveHistoryFile;
+
 // ------------------------------------------------------------ boot ---------
 sizeViewport();
 window.__ideEditor = editor;          // test hook (headless smoke drives edits)
@@ -6392,6 +7320,83 @@ window.__ideTest = {
     return loadEditorBuffer(path, source);
   },
   recompile,
+  // Fit the camera to the model, `closer` times nearer, with the model shown or not:
+  // `tools/viewport-compare.mjs` takes one picture of each.
+  frameModelTest({ closer = 1, model = true } = {}) {
+    fitCamera();
+    camera.position.sub(controls3d.target).divideScalar(closer).add(controls3d.target);
+    controls3d.update();
+    modelRoot.visible = model;
+  },
+  // One picture of the model at the current pose, for a comparison of two viewports.
+  // The pose, the camera and the picture belong to one task, so a slow frame cannot
+  // give an old picture. `view` is the camera of an earlier call. With no `view`, the camera
+  // fits the posed model, or it stands `near` times the size of the model from the
+  // point of the surface that is nearest to the centre of that picture: a camera that only moves
+  // to the centre of the box ends inside the model, or looks at air. `mask` comes from a flat render of the model alone: it
+  // does not depend on a light, a material or the background. Rows run top-down.
+  viewportPictureTest({ closer = 1.7, near = 0, view = null } = {}) {
+    renderCaptureFrame(null, captureView());   // poses the parts
+    modelRoot.updateMatrixWorld(true);
+    // `update` with damping on carries the rest of an earlier motion into this view
+    const damping = controls3d.enableDamping;
+    controls3d.enableDamping = false;
+    controls3d.update();
+    if (view) {
+      controls3d.target.set(...view.target);
+      camera.position.set(...view.pos);
+    } else {
+      fitCamera();
+      camera.position.sub(controls3d.target).divideScalar(closer).add(controls3d.target);
+    }
+    controls3d.update();
+    if (near && !view) {
+      camera.updateMatrixWorld();
+      const ray = new THREE.Raycaster();
+      let hit = null;
+      // rings of rays from the centre outwards
+      for (let r = 0; r < 24 && !hit; r++) {
+        for (let k = 0; k < Math.max(1, 6 * r) && !hit; k++) {
+          const a = (2 * Math.PI * k) / Math.max(1, 6 * r);
+          ray.setFromCamera(new THREE.Vector2(Math.cos(a), Math.sin(a)).multiplyScalar(r / 24), camera);
+          [hit] = ray.intersectObject(modelRoot, true);
+        }
+      }
+      if (hit) {
+        const size = new THREE.Box3().setFromObject(modelRoot).getSize(new THREE.Vector3()).length();
+        controls3d.target.copy(hit.point);
+        camera.position.copy(hit.point).addScaledVector(ray.ray.direction, -near * size);
+        controls3d.update();
+      }
+    }
+    controls3d.enableDamping = damping;
+    followClipPlanes(camera, controls3d.target, modelSphere);
+    const box = new THREE.Box3().setFromObject(modelRoot);
+    return withCaptureSize(camera, (w, h) => {
+      const picture = () => {
+        const c = document.createElement("canvas");
+        c.width = w; c.height = h;
+        c.getContext("2d").putImageData(new ImageData(readFrameRgba(w, h), w, h), 0, 0);
+        return c.toDataURL("image/png").split(",")[1];
+      };
+      renderCaptureFrame(null, captureView());
+      const png = picture();
+      const shown = scene.children.map((c) => c.visible);
+      const { background, overrideMaterial } = scene;
+      const flat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide,
+        toneMapped: false });
+      scene.children.forEach((c) => { c.visible = c === modelRoot; });
+      scene.background = new THREE.Color(0x000000);
+      scene.overrideMaterial = flat;
+      renderer.render(scene, camera);
+      const mask = picture();
+      Object.assign(scene, { background, overrideMaterial });
+      scene.children.forEach((c, i) => { c.visible = shown[i]; });
+      flat.dispose();
+      return { png, mask, view: { pos: camera.position.toArray(), target: controls3d.target.toArray() },
+        box: [...box.min.toArray(), ...box.max.toArray()] };
+    });
+  },
   // The pipeline timing records, newest last (see `beginPipelineRecord`).
   pipelineTimings: () => pipelineHistory.slice(),
   // True while a build (a foreground one or a geometry-channel one) runs.
@@ -6508,12 +7513,15 @@ window.__ideTest = {
   // Set one geometry slider and rebuild, as the slider does after its
   // debounce. The rebuild runs before the call returns.
   async setParamTest(name, value) {
+    touch("slider", name);
     paramVals[name] = value;
     await recompile();
     return true;
   },
   // The tracks table of the last build (`/api/tracks`).
   tracksTest: () => tracks,
+  // The parts that the last compile dropped, as the editor marks them.
+  dropsTest: () => dropDiags.map((d) => d.message || d.msg || ""),
   motionState: () => ({ pending: motion.pending,
     badge: document.getElementById("motion-state")?.textContent || "" }),
   // Scrub a channel deterministically for animation regressions. Production
@@ -6638,6 +7646,7 @@ window.__ideTest = {
     serviceUp,
     dirty,
     source: currentSource(),
+    errors: (lastCheck?.diagnostics || []).filter((d) => d.severity === "error").map((d) => `${d.code}: ${d.msg}`),
     pillSource: $("pill-source")?.textContent || "",
     pillCheck: $("pill-check")?.textContent || "",
     pillBuild: $("pill-build")?.textContent || "",
@@ -6648,6 +7657,8 @@ window.__ideTest = {
     isShared: isShared(curPath),
     sharedBannerVisible: !$("shared-banner")?.hidden,
     exportTarget,
+    viewportRenderer,
+    activeViewportRenderer: modelRoot.userData?.directThree ? "three" : "glb",
     lintTier,
     editorTab: layout.editorTab,
     editorHidden: layout.editorHidden,
@@ -6783,6 +7794,19 @@ window.__ideTest = {
   // the model drives — without a provider credential.
   agentHost,
   sheetState: () => sheetPanel.state(),
+  // The history: the versions with their texts and values, and the actions of the panel.
+  async historyState() {
+    if (!versionsOf) return null;
+    const versions = await Promise.all([...versionsOf.versions.values()].map(async (v) => {
+      const { source, files, params } = await history.state(versionsOf, v.id);
+      return { ...v, source, files, params };
+    }));
+    return { path: versionsOf.path, current: versionsOf.current, looking: looking?.id || null,
+      problem: versionsOf.problem, versions, params: { ...paramVals } };
+  },
+  history: { look: lookAt, back: backToWork, continueFrom, bringBack, settle: settleWork,
+    compare: compareVersions, recorder, api: () => history, handle: () => versionsOf,
+    file: () => history.write(versionsOf, corePath(versionsOf.path)), openFile: openHistoryFile },
   agentPanelState: () => (agentPanel ? {
     settings: agentPanel.getSettings(), budget: agentPanel.getBudget(),
     webmcp: agentPanel.webmcp, turns: agentPanel.getMessages().length,
@@ -6854,12 +7878,15 @@ function hoverAt(clientX, clientY) {
   requestProbe(tok);
 }
 
-let scrub = null;   // { from, len, startX, startValue, decimals, moved }
+// The number follows the pointer in the text and in the model. The drag becomes an edit when the
+// button goes up: one undo step, one version, one save. `state` is the editor before the drag.
+// A drag that enters the undo list and leaves it again would break the older steps there.
 function beginScrub(e, tok) {
+  if (looking) return;
   const raw = tok.text;
   const decimals = raw.includes(".") ? raw.split(".")[1].length : 0;
   scrub = {
-    from: tok.from, len: tok.to - tok.from,
+    from: tok.from, to: tok.to, raw, text: raw, state: editor.state,
     startX: e.clientX, startValue: parseFloat(raw),
     decimals, moved: false, downPos: tok.from,
   };
@@ -6868,6 +7895,7 @@ function beginScrub(e, tok) {
 
 function scrubMove(e) {
   if (!scrub) return;
+  if (!(e.buttons & 1)) { endScrub(e); return; }      // the button went up outside the page
   const dx = e.clientX - scrub.startX;
   if (!scrub.moved && Math.abs(dx) < 4) return;
   scrub.moved = true;
@@ -6877,21 +7905,34 @@ function scrubMove(e) {
   const val = scrub.startValue + Math.round(dx / 8) * step;
   const clean = (+val.toFixed(decimals)).toString();
   const insert = clean === "-0" ? "0" : clean;
-  if (insert === editor.state.sliceDoc(scrub.from, scrub.from + scrub.len)) return;
-  suppressSourcePick = true;
-  editor.dispatch({ changes: { from: scrub.from, to: scrub.from + scrub.len, insert } });
-  suppressSourcePick = false;
-  scrub.len = insert.length;
+  if (insert === scrub.text) return;
+  suppress = suppressSourcePick = true;
+  editor.dispatch({ changes: { from: scrub.from, to: scrub.from + scrub.text.length, insert } });
+  suppress = suppressSourcePick = false;
+  scrub.text = insert;
+  scheduleCompile();
   if (hoverProbe) { hoverProbe.value = +insert; setLabel(fmt(+insert), annotColor(hoverProbe)); }
 }
 
-function endScrub(e) {
+function endScrub(e, { keep = true } = {}) {
   if (!scrub) return;
-  const wasClick = !scrub.moved;
-  const pos = scrub.downPos;
+  const { from, to, raw, text, state, moved, downPos: pos } = scrub;
   scrub = null;
   document.body.style.cursor = "";
-  if (wasClick) {
+  if (moved) {
+    const { scrollTop, scrollLeft } = editor.scrollDOM;
+    editor.setState(state);
+    docGen++;
+    if (keep && Number(text) !== Number(raw)) {
+      suppressSourcePick = true;
+      editor.dispatch({ changes: { from, to, insert: text }, userEvent: "scrub", annotations: isolateHistory.of("full") });
+      suppressSourcePick = false;
+    } else {
+      sheetPanel?.sourceChanged();
+      scheduleCompile();                   // the model goes back to the first number
+    }
+    Object.assign(editor.scrollDOM, { scrollTop, scrollLeft });
+  } else if (keep) {
     // plain click on a number: behave like a normal editor click
     const at = editor.posAtCoords({ x: e.clientX, y: e.clientY }) ?? pos;
     editor.dispatch({ selection: EditorSelection.single(at) });
@@ -6909,7 +7950,7 @@ const treeExpanded = new Map();     // node key -> bool (persists re-renders)
 const treeRows = [];                // [{el, kind, name, root}] for sel sync
 
 function setPaneView(which, on) {
-  if (!["source", "tree", "variants"].includes(which)) return;
+  if (!PANES.includes(which)) return;
   const activeAndOpen = layout.editorTab === which && !layout.editorHidden;
   if (on === false || (on === undefined && activeAndOpen)) {
     layout.editorHidden = true;
@@ -6928,8 +7969,9 @@ function applyEditorTabDom() {
   $("tree-view").hidden = tab !== "tree";
   $("tree-view").classList.toggle("solo", tab === "tree");
   $("variants-view").hidden = tab !== "variants";
+  $("history-view").hidden = tab !== "history";
   $("editor-tab-title").textContent = tab === "tree" ? "structure" : tab;
-  for (const name of ["source", "tree", "variants"]) {
+  for (const name of PANES) {
     const button = $(`mode-${name}`);
     const active = !layout.editorHidden && tab === name;
     button.classList.toggle("on", active);
@@ -6937,6 +7979,7 @@ function applyEditorTabDom() {
   }
   if (tab === "tree") renderOutline();
   if (tab === "variants") renderVariantPane();
+  if (tab === "history") historyPanel?.opened(); else historyPanel?.hideHover();
 }
 
 // The structure tree is `/api/outline`, parse-only but span-driven, and not
@@ -7142,6 +8185,7 @@ function highlightOutlineSelection() {
 $("mode-source").onclick = () => setPaneView("source");
 $("mode-tree").onclick = () => setPaneView("tree");
 $("mode-variants").onclick = () => setPaneView("variants");
+$("mode-history").onclick = () => setPaneView("history");
 applyEditorTabDom();
 
 buildToolbar();
@@ -7150,7 +8194,7 @@ buildToolbar();
 // CodeMirror, fields, selectors, and ordinary desktop context menus retain
 // their native selection/copy interactions.
 for (const id of ["view-pane", "tree-view", "editor-rail",
-                  "editor-tabs", "mobile-view-modes", "variants-view"]) {
+                  "editor-tabs", "mobile-view-modes", "variants-view", "history-view"]) {
   $(id)?.addEventListener("contextmenu", (event) => {
     if (!window.matchMedia("(max-width: 700px)").matches) return;
     if (event.target.closest("input, textarea, select, [contenteditable='true'], .cm-editor")) return;
@@ -7174,6 +8218,7 @@ window.addEventListener("keydown", (e) => {
     else if (nameModal && !nameModal.hidden) closeNameModal();
     else if (controlsOpen) { controlsOpen = false; updateControlsVisibility(); }
     else if (sideState.open) setSideOpen(false);
+    else if (looking) backToWork();
     else if (paint) closePaintPanel();
     else setEditorSourceRef(null);
   }
@@ -7198,7 +8243,17 @@ editor.contentDOM.addEventListener("mousedown", (e) => {
   if (tok) beginScrub(e, tok);
 });
 document.addEventListener("mousemove", scrubMove);
-document.addEventListener("mouseup", endScrub);
+document.addEventListener("mouseup", (e) => endScrub(e));
+window.addEventListener("blur", (e) => { if (scrubbing()) endScrub(e); });
+// Escape during a drag returns the design to its state before the drag.
+window.addEventListener("keydown", (e) => {
+  const gizmo = transform.dragging && e.key === "Escape";
+  if (gizmo) { transform.reset(); transform.pointerUp(null); }
+  else if (scrubbing() && e.key === "Escape") endScrub(e, { keep: false });
+  else if (!scrubbing() || e.key === "Shift") return;      // no other key works during a drag
+  e.preventDefault();
+  e.stopImmediatePropagation();
+}, true);
 requestAnimationFrame(tick);
 // Start-up, in the order that keeps the first paint fast:
 //   1. the workspace + the first design — pure `localStorage`, microseconds;
@@ -7207,11 +8262,13 @@ requestAnimationFrame(tick);
 //   3. the wasm bundle, from an idle callback, AFTER the editor is interactive.
 // The multi-MB binary is not on the first-paint path and must stay off it.
 // A `#a1.…` link takes priority over the visitor's own last design — it opens
-// as the transient shared buffer instead (plan §6.7).
+// as the transient shared buffer instead (plan §6.7). A return from the OpenRouter
+// sign-in takes priority over both: it opens the design the visitor left.
 (async () => {
+  if (await reopenAfterRedirect(oauthReturn?.resume)) return;
   if (await tryOpenSharedLink()) return;
   await openStartFile();
-})().catch((e) => pill("pill-check", `workspace: ${e.message}`, "err"));
+})().then(() => (oauthReturn ? agentPanel?.completeOAuth(oauthReturn) : null)).catch((e) => pill("pill-check", `workspace: ${e.message}`, "err"));
 detectService();
 // The timeout is necessary: a machine that draws the viewport slowly (a software
 // renderer) has no idle period, and without it the compiler never loads.
@@ -7270,12 +8327,19 @@ ws.onExternalChange((path) => {
   ts.onchange = () => {
     exportTarget = ts.value;
     localStorage.setItem(TARGET_KEY, exportTarget);
+    // the direct viewport shows no lowering for a target
+    if (modelRoot.userData?.directThree) return;
     // The GEOMETRY is unchanged, so the geo-hash short circuit would skip the
     // rebuild — ask for it directly.
     rebuildMeshes(getSourceForPath(scenePath || curPath), getOverlays());
   };
 })();
 
+syncViewportRendererControls();
+for (const id of ["renderer-select", "mobile-renderer-select"]) {
+  const select = $(id);
+  if (select) select.onchange = () => setViewportRenderer(select.value);
+}
 for (const prefix of ["", "mobile-"]) {
   const value = $(`${prefix}keys-value`);
   const mode = $(`${prefix}keys-mode`);
@@ -7286,6 +8350,11 @@ for (const prefix of ["", "mobile-"]) {
   mode.onchange = () => setExportKeys(mode.value, 24);
 }
 syncKeyControls();
+setExportTextureSize(exportTextureSize);
+for (const id of ["texture-size-select", "mobile-texture-size-select"]) {
+  const select = $(id);
+  if (select) select.onchange = () => setExportTextureSize(Number(select.value));
+}
 
 syncLintTierControls();
 for (const id of ["lint-tier-select", "mobile-lint-tier-select"]) {
@@ -7323,6 +8392,7 @@ function setMobileMenu(open) {
     const desktopTarget = $("target-select");
     mobileTarget.innerHTML = desktopTarget.innerHTML;
     mobileTarget.value = desktopTarget.value;
+    syncViewportRendererControls();
     syncLintTierControls();
     syncMobileStatus();
   }
@@ -7344,6 +8414,7 @@ $("mobile-view-model")?.addEventListener("click", () => setMobileView("model"));
 $("mobile-view-split")?.addEventListener("click", () => setMobileView("split"));
 $("mobile-code-toggle")?.addEventListener("click", () => setMobileView("code"));
 $("mobile-export-source-btn")?.addEventListener("click", mobileAction(exportSource));
+$("mobile-export-history-btn")?.addEventListener("click", mobileAction(saveHistoryFile));
 $("mobile-export-glb-btn")?.addEventListener("click", mobileAction(exportGlb));
 $("mobile-screenshot-btn")?.addEventListener("click", mobileAction(captureScreenshot));
 $("mobile-capture-gif-btn")?.addEventListener("click", mobileAction(captureGif));
@@ -7365,6 +8436,13 @@ document.addEventListener("pointerdown", (event) => {
   pc.title = `gutter: ${DIAG_LABEL[diagLevel]} — click to cycle`;
   pc.onclick = cycleDiagLevel;
 })();
+let dragFrom = null, dragTo = null;    // the pointer at the start of the drag, and now
+for (const type of ["pointerdown", "pointermove", "pointerup"])
+  canvas.addEventListener(type, (e) => {
+    dragTo = [e.clientX, e.clientY];
+    if (type === "pointerdown") dragFrom = dragTo;
+  }, true);
+const dragPixels = () => (dragFrom && dragTo ? Math.hypot(dragTo[0] - dragFrom[0], dragTo[1] - dragFrom[1]) : Infinity);
 transform.addEventListener("dragging-changed", (e) => {
   controls3d.enabled = !e.value;
   if (e.value) {
@@ -7395,6 +8473,11 @@ transform.addEventListener("dragging-changed", (e) => {
     dragStart = null;
     dragStartQuat = null;
     dragStartScale = null;
+    // A drag that ends where it began, or that Escape stopped, writes nothing. The camera can
+    // still move a little during the drag, so the same pixel is not always the same place.
+    if (dragPixels() < 1.5) return;
+    if (delta.length() <= 1e-6 && 1 - Math.abs(q.w) <= 1e-12
+        && ["x", "y", "z"].every((k) => Math.abs(s[k] - 1) <= 1e-6)) return;
     if (gizmoMode === "rotate") {
       if (selectedTarget?.kind === "anchor" && anchorRotationEditable(selectedTarget)) {
         rewriteSelectedAnchorRotate(quatCommit);

@@ -1,157 +1,309 @@
 {
   "advisories": [
     {
-      "code": "W-CLASH",
-      "depth": 0.03874083190612932,
+      "code": "I-HIDDEN",
       "parts": [
-        "legs_a__0__limb",
-        "legs_b__0__limb"
-      ],
-      "rest": 0.01999999974737875,
-      "suppressed": false
-    },
-    {
-      "code": "W-CLASH",
-      "depth": 0.03874083332645061,
-      "parts": [
-        "legs_a__0__limb",
-        "legs_b__3__limb"
-      ],
-      "rest": 0.0,
-      "suppressed": false
-    },
-    {
-      "code": "W-CLASH",
-      "depth": 0.038740829053748385,
-      "parts": [
-        "legs_a__1__limb",
-        "legs_b__0__limb"
-      ],
-      "rest": 0.0,
-      "suppressed": false
-    },
-    {
-      "code": "W-CLASH",
-      "depth": 0.03874083190612932,
-      "parts": [
-        "legs_a__1__limb",
-        "legs_b__1__limb"
-      ],
-      "rest": 0.01999999974737875,
-      "suppressed": false
-    },
-    {
-      "code": "W-CLASH",
-      "depth": 0.03874083332645061,
-      "parts": [
-        "legs_a__2__limb",
-        "legs_b__1__limb"
-      ],
-      "rest": 0.0,
-      "suppressed": false
-    },
-    {
-      "code": "W-CLASH",
-      "depth": 0.03874083190612932,
-      "parts": [
-        "legs_a__2__limb",
-        "legs_b__2__limb"
-      ],
-      "rest": 0.01999999974737875,
-      "suppressed": false
-    },
-    {
-      "code": "W-CLASH",
-      "depth": 0.038740829053748385,
-      "parts": [
-        "legs_a__3__limb",
-        "legs_b__2__limb"
-      ],
-      "rest": 0.0,
-      "suppressed": false
-    },
-    {
-      "code": "W-CLASH",
-      "depth": 0.03874083190612932,
-      "parts": [
-        "legs_a__3__limb",
-        "legs_b__3__limb"
-      ],
-      "rest": 0.01999999974737875,
-      "suppressed": false
-    },
-    {
-      "code": "W-CUT-WIDE",
-      "parts": [
-        "legs_a__0__limb"
+        "room__valve_glow"
       ],
       "suppressed": false
     },
     {
-      "code": "W-CUT-WIDE",
+      "code": "I-SEAM",
       "parts": [
-        "legs_a__1__limb"
+        "beams",
+        "louvres"
       ],
       "suppressed": false
     },
     {
-      "code": "W-CUT-WIDE",
+      "code": "I-SEAM",
       "parts": [
-        "legs_a__2__limb"
+        "belly",
+        "eye"
       ],
       "suppressed": false
     },
     {
-      "code": "W-CUT-WIDE",
+      "code": "I-SEAM",
       "parts": [
-        "legs_a__3__limb"
+        "belly",
+        "eye_ring"
       ],
       "suppressed": false
     },
     {
-      "code": "W-CUT-WIDE",
+      "code": "I-SEAM",
       "parts": [
-        "legs_b__0__limb"
+        "crates",
+        "room__scope_rims"
       ],
       "suppressed": false
     },
     {
-      "code": "W-CUT-WIDE",
+      "code": "I-SEAM",
       "parts": [
-        "legs_b__1__limb"
+        "crates",
+        "room__scopes"
       ],
       "suppressed": false
     },
     {
-      "code": "W-CUT-WIDE",
+      "code": "I-SEAM",
       "parts": [
-        "legs_b__2__limb"
+        "legs__4__sole",
+        "rim"
       ],
       "suppressed": false
     },
     {
-      "code": "W-CUT-WIDE",
+      "code": "I-SEAM",
       "parts": [
-        "legs_b__3__limb"
+        "louvres",
+        "whips"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-SEAM",
+      "parts": [
+        "plating",
+        "room__cabinets"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-SEAM",
+      "parts": [
+        "plating",
+        "room__knobs"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-SEAM",
+      "parts": [
+        "plating",
+        "room__leds_low"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-SEAM",
+      "parts": [
+        "plating",
+        "room__modules"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-SEAM",
+      "parts": [
+        "plating",
+        "room__plinth"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-SEAM",
+      "parts": [
+        "railing",
+        "room__fibres_a"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-SEAM",
+      "parts": [
+        "railing",
+        "room__horns"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-SEAM",
+      "parts": [
+        "railing",
+        "room__rail"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-SEAM",
+      "parts": [
+        "railing",
+        "room__valve_caps"
       ],
       "suppressed": false
     }
   ],
   "eval_skips": [],
-  "islands": 9,
+  "islands": 2438,
   "ok": true,
   "parts": [
-    "body",
-    "legs_a__0__limb",
-    "legs_a__1__limb",
-    "legs_a__2__limb",
-    "legs_a__3__limb",
-    "legs_b__0__limb",
-    "legs_b__1__limb",
-    "legs_b__2__limb",
-    "legs_b__3__limb"
+    "beacon",
+    "beams",
+    "belly",
+    "belly_ribs",
+    "bowls",
+    "chassis",
+    "crates",
+    "crown",
+    "curb",
+    "dial",
+    "dial_marks",
+    "eye",
+    "eye_ring",
+    "flood_rims",
+    "floods",
+    "glass_dome",
+    "legs__0__ankle",
+    "legs__0__bearing",
+    "legs__0__coxa",
+    "legs__0__femur",
+    "legs__0__fold_barrel",
+    "legs__0__fold_rod",
+    "legs__0__foot",
+    "legs__0__lift_barrel",
+    "legs__0__lift_rod",
+    "legs__0__red_bays",
+    "legs__0__sole",
+    "legs__0__tibia",
+    "legs__0__white_bays",
+    "legs__1__ankle",
+    "legs__1__bearing",
+    "legs__1__coxa",
+    "legs__1__femur",
+    "legs__1__fold_barrel",
+    "legs__1__fold_rod",
+    "legs__1__foot",
+    "legs__1__lift_barrel",
+    "legs__1__lift_rod",
+    "legs__1__red_bays",
+    "legs__1__sole",
+    "legs__1__tibia",
+    "legs__1__white_bays",
+    "legs__2__ankle",
+    "legs__2__bearing",
+    "legs__2__coxa",
+    "legs__2__femur",
+    "legs__2__fold_barrel",
+    "legs__2__fold_rod",
+    "legs__2__foot",
+    "legs__2__lift_barrel",
+    "legs__2__lift_rod",
+    "legs__2__red_bays",
+    "legs__2__sole",
+    "legs__2__tibia",
+    "legs__2__white_bays",
+    "legs__3__ankle",
+    "legs__3__bearing",
+    "legs__3__coxa",
+    "legs__3__femur",
+    "legs__3__fold_barrel",
+    "legs__3__fold_rod",
+    "legs__3__foot",
+    "legs__3__lift_barrel",
+    "legs__3__lift_rod",
+    "legs__3__red_bays",
+    "legs__3__sole",
+    "legs__3__tibia",
+    "legs__3__white_bays",
+    "legs__4__ankle",
+    "legs__4__bearing",
+    "legs__4__coxa",
+    "legs__4__femur",
+    "legs__4__fold_barrel",
+    "legs__4__fold_rod",
+    "legs__4__foot",
+    "legs__4__lift_barrel",
+    "legs__4__lift_rod",
+    "legs__4__red_bays",
+    "legs__4__sole",
+    "legs__4__tibia",
+    "legs__4__white_bays",
+    "legs__5__ankle",
+    "legs__5__bearing",
+    "legs__5__coxa",
+    "legs__5__femur",
+    "legs__5__fold_barrel",
+    "legs__5__fold_rod",
+    "legs__5__foot",
+    "legs__5__lift_barrel",
+    "legs__5__lift_rod",
+    "legs__5__red_bays",
+    "legs__5__sole",
+    "legs__5__tibia",
+    "legs__5__white_bays",
+    "legs__6__ankle",
+    "legs__6__bearing",
+    "legs__6__coxa",
+    "legs__6__femur",
+    "legs__6__fold_barrel",
+    "legs__6__fold_rod",
+    "legs__6__foot",
+    "legs__6__lift_barrel",
+    "legs__6__lift_rod",
+    "legs__6__red_bays",
+    "legs__6__sole",
+    "legs__6__tibia",
+    "legs__6__white_bays",
+    "legs__7__ankle",
+    "legs__7__bearing",
+    "legs__7__coxa",
+    "legs__7__femur",
+    "legs__7__fold_barrel",
+    "legs__7__fold_rod",
+    "legs__7__foot",
+    "legs__7__lift_barrel",
+    "legs__7__lift_rod",
+    "legs__7__red_bays",
+    "legs__7__sole",
+    "legs__7__tibia",
+    "legs__7__white_bays",
+    "louvres",
+    "markers",
+    "plating",
+    "railing",
+    "ribs",
+    "rim",
+    "room__boards",
+    "room__cabinets",
+    "room__chips",
+    "room__fibres_a",
+    "room__fibres_b",
+    "room__fibres_c",
+    "room__fibres_d",
+    "room__fins",
+    "room__flash_a",
+    "room__flash_b",
+    "room__flash_c",
+    "room__flash_d",
+    "room__high_lamps",
+    "room__high_rotor",
+    "room__horns",
+    "room__knobs",
+    "room__leds_high",
+    "room__leds_low",
+    "room__light_pipe",
+    "room__low_bowl",
+    "room__low_rotor",
+    "room__low_tips",
+    "room__modules",
+    "room__plinth",
+    "room__rail",
+    "room__scope_rims",
+    "room__scopes",
+    "room__sensor",
+    "room__sensor_lamp",
+    "room__spindle",
+    "room__stays",
+    "room__traces",
+    "room__valve_caps",
+    "room__valve_glow",
+    "ticks",
+    "whips"
   ],
-  "pieces": 1,
+  "pieces": null,
   "rel": "aitna/eval/programs/octopod_strider.aitna",
   "shape": "octopod_strider",
   "tier": "animation"

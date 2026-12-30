@@ -1158,6 +1158,20 @@ fn hull_probe_provenance_matches_postfreeze_golden_byte_exact() {
     );
 }
 
+/// A `segment` as a section, a profile and a rail, moved and not (AF-193, AF-282).
+#[test]
+fn segment_fields_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__segment_fields_probe.aitna", "segment_fields_probe");
+}
+#[test]
+fn segment_fields_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__segment_fields_probe.aitna",
+        "segment_fields_probe",
+        "aitna/eval/programs/segment_fields_probe.aitna",
+    );
+}
+
 /// `round(r)` of a flat region: the seats on its chart, its cap and its center, byte-exact.
 #[test]
 fn region_round_probe_full_ir_matches_golden_modulo_provenance() {
@@ -1773,6 +1787,20 @@ fn tex_patterns_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "eval__programs__tex_patterns_probe.aitna",
         "tex_patterns_probe",
         "aitna/eval/programs/tex_patterns_probe.aitna",
+    );
+}
+
+/// GREEN — wood: `rings`, `frame:`, `stretch:` and the operation `phase`.
+#[test]
+fn tex_wood_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__tex_wood_probe.aitna", "tex_wood_probe");
+}
+#[test]
+fn tex_wood_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__tex_wood_probe.aitna",
+        "tex_wood_probe",
+        "aitna/eval/programs/tex_wood_probe.aitna",
     );
 }
 
@@ -2418,6 +2446,26 @@ fn dist_mark_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "eval__programs__dist_mark_probe.aitna",
         "dist_mark_probe",
         "aitna/eval/programs/dist_mark_probe.aitna",
+    );
+}
+
+/// A mark stands upright (§3.9): the four warning signs of `hazard_rail` are on the +Y wall, where
+/// the chart runs down.
+#[test]
+fn hazard_rail_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__hazard_rail.aitna", "hazard_rail");
+    let golden = fs::read_to_string(
+        root().join("aitna/golden/ir_wire_postfreeze/hazard_rail.ir.json"),
+    );
+    let text: String = golden.unwrap().replace("-0.0", "0.0").split_whitespace().collect();
+    assert_eq!(text.matches("\"tv\":[0.0,0.0,1.0]").count(), 4, "each sign has its top up");
+}
+#[test]
+fn hazard_rail_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__hazard_rail.aitna",
+        "hazard_rail",
+        "aitna/eval/programs/hazard_rail.aitna",
     );
 }
 

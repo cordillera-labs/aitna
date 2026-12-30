@@ -22,17 +22,22 @@
 //! The two schemes differ where the reference's does not: two structurally
 //! IDENTICAL subtrees at two source positions carry two ids in the reference and
 //! ONE id here. That is the honest answer for a wire that has dropped the
-//! positions, and it is sound for the consumer, because a `finish … region`
-//! target reaches this port as the target's own geo subtree
-//! (`compile.rs::seat_finish_region`, `{"kind": "provenance", "geo": …}`), which
-//! is matched by structure and by nothing else.
+//! positions. A `finish … region` target reaches this port as the target's own geo
+//! subtree (`compile.rs::seat_finish_region`, `{"kind": "provenance", "geo": …}`),
+//! so the target is matched by structure and by nothing else.
+//!
+//! The nodes BELOW the target need more. Two bevelled slabs that differ in their
+//! thickness can hold the same `quad`, and `faces from` one of them must not take
+//! the faces of the other (AF-110). So a node that occurs more than one time in the
+//! part takes an id that also names its parent ([`part_ids`]). A node that occurs
+//! one time keeps the structural id.
 
 use crate::geo::Geo;
 use crate::mat4::{Mat4, Vec3};
 use crate::realize::{Mesh, PROV_UNSET};
 use crate::region;
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 // --------------------------------------------------------------------------- //
 //  the provenance id                                                           //
@@ -350,11 +355,88 @@ fn banded(h: u64) -> u32 {
     ((h as u32) & (PROV_BAND - 1)) | PROV_BAND
 }
 
+thread_local! {
+    /// The ids of the part that this thread realizes, by the address of the node.
+    static PART: std::cell::RefCell<Option<HashMap<*const Geo, u32>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// The id of each node of a part. A node whose structure occurs one time in the part
+/// has the structural id. A node that occurs more than one time has an id that mixes
+/// the structure with the id of its parent, so equal nodes of two different operands
+/// have two ids. Equal nodes of two EQUAL operands have two ids too, and
+/// [`target_ids`] gives both.
+fn part_ids(part: &Geo) -> HashMap<*const Geo, u32> {
+    fn count(g: &Geo, seen: &mut HashMap<u32, u32>) {
+        *seen.entry(structural_id(g)).or_insert(0) += 1;
+        for c in children(g) {
+            count(c, seen);
+        }
+    }
+    fn name(g: &Geo, parent: u32, seen: &HashMap<u32, u32>, out: &mut HashMap<*const Geo, u32>) {
+        let mut id = structural_id(g);
+        if seen[&id] > 1 {
+            let mut h = Fnv::new();
+            h.u64(id as u64);
+            h.u64(parent as u64);
+            id = banded(h.0);
+        }
+        out.insert(std::ptr::from_ref(g), id);
+        for c in children(g) {
+            name(c, id, seen, out);
+        }
+    }
+    let (mut seen, mut out) = (HashMap::new(), HashMap::new());
+    count(part, &mut seen);
+    name(part, PROV_UNSET, &seen, &mut out);
+    out
+}
+
+/// Do `f`, the realization of `part`, with the ids of [`part_ids`] in force.
+pub fn with_part_ids<T>(part: &Geo, f: impl FnOnce() -> T) -> T {
+    struct Restore(Option<HashMap<*const Geo, u32>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            PART.with(|p| *p.borrow_mut() = self.0.take());
+        }
+    }
+    let ids = part_ids(part);
+    let _restore = Restore(PART.with(|p| p.borrow_mut().replace(ids)));
+    f()
+}
+
 /// A deterministic NONZERO id for one geo node, in the [`PROV_BAND`] — the
-/// structural sibling of the reference's `geo.py::prov_id`, which hashes a
-/// source span. See the module docs for why the two differ and why both answer
-/// the same question.
+/// sibling of the reference's `geo.py::prov_id`, which hashes a source span. In a
+/// part that [`with_part_ids`] realizes, the id is the one of [`part_ids`]. A node
+/// that the realizer builds itself has the structural id. See the module docs.
 pub fn prov_id(g: &Geo) -> u32 {
+    let known = PART.with(|p| p.borrow().as_ref()?.get(&std::ptr::from_ref(g)).copied());
+    known.unwrap_or_else(|| structural_id(g))
+}
+
+/// For each node of `first`, its id, and the id of the same node of `copy`, an equal shape
+/// in the part that [`with_part_ids`] realizes. The faces that a bevel or a round made on a
+/// node have ids of their own, and they are here too. Equal nodes with one id in `first`
+/// have one parent id there, so they have one id in `copy` too, and the result is a
+/// function. An id that is not here is equal in both: the span of a relief mark, and a node
+/// that the realizer built.
+pub fn ids_of_copy(first: &Geo, copy: &Geo) -> HashMap<u32, u32> {
+    fn walk(a: &Geo, b: &Geo, out: &mut HashMap<u32, u32>) {
+        let ids = (prov_id(a), prov_id(b));
+        out.insert(ids.0, ids.1);
+        for word in MADE_BY {
+            out.insert(made_id(ids.0, word), made_id(ids.1, word));
+        }
+        for (a, b) in children(a).into_iter().zip(children(b)) {
+            walk(a, b, out);
+        }
+    }
+    let mut out = HashMap::new();
+    walk(first, copy, &mut out);
+    out
+}
+
+fn structural_id(g: &Geo) -> u32 {
     banded(hash_node(g))
 }
 
@@ -419,19 +501,29 @@ fn ordered_ids(g: &Geo) -> Vec<u32> {
     out
 }
 
-/// Every provenance id under `g`, the node itself included — the forward match
-/// set for `faces from <that subtree>` (the reference's `geo.py::prov_ids`). The
-/// faces that a `bevel` or a `round` made on an operand belong to that operand.
-pub fn prov_ids(g: &Geo) -> HashSet<u32> {
-    ordered_ids(g)
-        .into_iter()
-        .flat_map(|id| [id, made_id(id, MADE_BY[0]), made_id(id, MADE_BY[1])])
-        .collect()
-}
-
-/// The match set for `faces from <that subtree>(made: by)`.
-pub fn made_ids(g: &Geo, by: &str) -> HashSet<u32> {
-    ordered_ids(g).into_iter().map(|id| made_id(id, by)).collect()
+/// The match set for `faces from target` in `part` (the reference's
+/// `geo.py::prov_ids`): the ids below each occurrence of `target`, and nothing from a
+/// different operand that holds an equal node. The faces that a `bevel` or a `round` made
+/// on the target belong to it. With `made`, only the faces that this op
+/// made on the target.
+pub fn target_ids(part: &Geo, target: &Geo, made: Option<&str>) -> HashSet<u32> {
+    fn walk(g: &Geo, want: u32, inside: bool, ids: &HashMap<*const Geo, u32>, out: &mut HashSet<u32>) {
+        let own = structural_id(g);
+        let inside = inside || own == want;
+        if inside {
+            // the realizer can build a copy of a node, and a copy has the structural id
+            out.extend([own, ids[&std::ptr::from_ref(g)]]);
+        }
+        for c in children(g) {
+            walk(c, want, inside, ids, out);
+        }
+    }
+    let mut own = HashSet::new();
+    walk(part, structural_id(target), false, &part_ids(part), &mut own);
+    match made {
+        Some(by) => own.into_iter().map(|id| made_id(id, by)).collect(),
+        None => own.iter().flat_map(|&id| [id, made_id(id, MADE_BY[0]), made_id(id, MADE_BY[1])]).collect(),
+    }
 }
 
 /// Which operand owns a face that an op makes between two faces: the FIRST one in
@@ -439,13 +531,13 @@ pub fn made_ids(g: &Geo, by: &str) -> HashSet<u32> {
 pub struct Owners {
     by: &'static str,
     /// id of a face of the child → its place in the source, and the id that owns it
-    rank: std::collections::HashMap<u32, (usize, u32)>,
+    rank: HashMap<u32, (usize, u32)>,
 }
 
 impl Owners {
     /// The owners among the faces of `child`, for the op `by`.
     pub fn new(child: &Geo, by: &'static str) -> Owners {
-        let mut rank = std::collections::HashMap::new();
+        let mut rank = HashMap::new();
         for (k, id) in ordered_ids(child).into_iter().enumerate() {
             rank.entry(id).or_insert((k, id));
             for b in MADE_BY {
@@ -553,15 +645,16 @@ pub fn has_unclaimed(m: &Mesh) -> bool {
     m.prov.len() < m.tris.len() || m.prov.contains(&PROV_UNSET)
 }
 
-/// `faces from X` — the triangles the operand `g` contributed, by PROVENANCE.
+/// `faces from X` — the triangles that the operand `g` gave to the realized `part`, by
+/// PROVENANCE.
 ///
 /// The port of `render.py::_polys_from_geo`'s fast path, and it is the whole
 /// path: the port has no proximity backstop, because it has no way to realize
 /// one operand in the frame the finished part already sits in. Where the layer
 /// cannot answer, the answer is EMPTY, and [`has_unclaimed`] reports whether the
 /// emptiness is a real one.
-pub fn faces_from(m: &Mesh, g: &Geo) -> Vec<usize> {
-    with_ids(m, &prov_ids(g))
+pub fn faces_from(m: &Mesh, part: &Geo, g: &Geo) -> Vec<usize> {
+    with_ids(m, &target_ids(part, g, None))
 }
 
 /// The triangles whose provenance id is in `ids`.
@@ -585,6 +678,38 @@ pub fn by_normal(m: &Mesh, n: Vec3, tol_deg: f64) -> Vec<usize> {
             norm(f) > 1e-9 && dot(unit(f), n) >= c
         })
         .collect()
+}
+
+/// The `planar` face of EACH copy of an array (`render.py::_polys_each_copy`): of the
+/// triangles of one copy that face `normal`, the ones in its outermost plane. `copy_of` gives
+/// the array item of each triangle, and one copy without it. The tolerance is that of
+/// [`on_plane`], from the size of the copy. A `with:` list on a face of an array reads it (AF-384).
+pub fn each_copy(m: &Mesh, normal: Vec3, copy_of: Option<&[u32]>, tol_deg: f64) -> Vec<usize> {
+    let copy = |i: usize| copy_of.map_or(0, |c| c[i]);
+    // the box and the outermost height of each copy
+    let mut pieces: HashMap<u32, (Vec3, Vec3, f64)> = HashMap::new();
+    for (i, t) in m.tris.iter().enumerate() {
+        let p = pieces.entry(copy(i)).or_insert(([f64::MAX; 3], [f64::MIN; 3], f64::MIN));
+        for &v in t {
+            for k in 0..3 {
+                p.0[k] = p.0[k].min(m.pos[v as usize][k]);
+                p.1[k] = p.1[k].max(m.pos[v as usize][k]);
+            }
+        }
+    }
+    let facing = by_normal(m, normal, tol_deg);
+    let height = |i: usize| dot(tri_center(m, i), unit(normal));
+    for &i in &facing {
+        if let Some(p) = pieces.get_mut(&copy(i)) {
+            p.2 = p.2.max(height(i));
+        }
+    }
+    let near = |i: &usize| {
+        let (lo, hi, top) = pieces[&copy(*i)];
+        let size = (hi[0] - lo[0]).max(hi[1] - lo[1]).max(hi[2] - lo[2]);
+        top - height(*i) < (0.02 * size).max(1e-3)
+    };
+    facing.into_iter().filter(near).collect()
 }
 
 /// Triangles lying IN one plane and facing its normal
@@ -876,7 +1001,7 @@ mod tests {
         };
         assert_ne!(prov_id(&u), prov_id(&v));
         // and a subtree's set holds every node under it.
-        let ids = prov_ids(&u);
+        let ids = target_ids(&u, &u, None);
         assert!(ids.contains(&prov_id(&u)));
         assert!(ids.contains(&prov_id(&a)));
         assert!(ids.contains(&prov_id(&c)));
@@ -894,9 +1019,11 @@ mod tests {
         n.stamp(prov_id(&h));
         m.extend(&n);
         assert_eq!(m.prov.len(), m.tris.len());
-        assert_eq!(faces_from(&m, &g).len(), 12);
-        assert_eq!(faces_from(&m, &h).len(), 12);
-        assert!(faces_from(&m, &g).iter().all(|&i| i < 12));
+        let part = Geo::Weld { items: vec![g.clone(), h.clone()], fillet: 0.0 };
+        assert_eq!(faces_from(&m, &part, &g).len(), 12);
+        assert_eq!(faces_from(&m, &part, &h).len(), 12);
+        assert!(faces_from(&m, &part, &g).iter().all(|&i| i < 12));
+        assert!(faces_from(&m, &g, &h).is_empty(), "an operand that the part does not hold");
         assert!(!has_unclaimed(&m));
     }
 
@@ -917,8 +1044,8 @@ mod tests {
             b: Some(Box::new(bore.clone())),
         };
         let m = crate::realize::realize(&g).unwrap().unwrap();
-        let wall = faces_from(&m, &bore);
-        let shell = faces_from(&m, &boxy);
+        let wall = faces_from(&m, &g, &bore);
+        let shell = faces_from(&m, &g, &boxy);
         assert!(!wall.is_empty() && !shell.is_empty());
         assert_eq!(wall.len() + shell.len(), m.tris.len(), "every triangle is claimed");
         assert!(!has_unclaimed(&m));
@@ -935,7 +1062,7 @@ mod tests {
         }
         // the whole tree's id set covers both operands, so `faces from <the
         // boolean>` is the whole part.
-        assert_eq!(faces_from(&m, &g).len(), m.tris.len());
+        assert_eq!(faces_from(&m, &g, &g).len(), m.tris.len());
     }
 
     #[test]

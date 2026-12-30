@@ -79,6 +79,12 @@ OPS = [
     Op("bore, then a bevel", "(s ∖ (cyl({r}, 9) |> move(({dx}, {dy}, {dz})))) |> bevel(edges(s, direction: (0, 0, 1)), radius: 0.03)"),
     Op("shell", "s |> shell(0.04)"),
     Op("offset", "s |> offset({r})", tol=2e-3, seeds=1),
+    Op("a nested blend",
+       "smoothmin(smoothmin(s, sphere(0.35) |> move(({dx}, {dy}, {dz} + 0.6)), k: 0.25), "
+       "sphere(0.3) |> scale((1, 2, 1)) |> move(({dx} + {a}, {dy}, {dz})), k: 0.1)",
+       tol=1e-2, seeds=1),     # a move of the operands moves the form on its lattice
+    Op("weld with a fillet", "weld(s, cyl({r}, 2) |> move(({dx}, {dy}, {dz})), fillet: 0.08)",
+       tol=1e-2, seeds=1),
     Op("sweep along the edges", "sweep(disc(0.03)) along edges(s, normal: (0, 0, 1))",
        tol=2e-3),     # the polygon of the profile starts at another angle after a turn
     Op("hull with a point", "hull([s, sphere(0.1) |> move(({dx}, {dy}, {dz} + {a} + 0.5))])"),
@@ -122,6 +128,40 @@ SAME_PAINT = {
     "finish, a wall of a part of an array": (
         _UNIT.format(f"finish (cylindrical(axis: (0, 0, 1)) on cap) with: {_RED}", ""),
         _UNIT.format("", f"finish (cylindrical(axis: (0, 0, 1)) on bank.cap) with: {_RED}")),
+}
+
+
+# Two programs of one form: `name -> (left, right, tolerance)`. The order of the pieces of a
+# blend does not count, and the form does not jump where the two `k` become equal.
+_THREE = ["sphere(0.3) |> move((0.35, 0, 0))", "cube(0.4) |> move((-0.17, 0.3, 0))",
+          "cyl(0.2, 0.6) |> move((-0.17, -0.3, 0))"]
+# The pieces of a law on `k` are round. At a sharp corner the extraction can choose another
+# triangle for a very small change, and the law is about the form.
+_ROUND = ["sphere(0.3) |> move((0.35, 0, 0))", "sphere(0.25) |> move((-0.17, 0.3, 0))",
+          "sphere(0.2) |> move((-0.17, -0.3, 0))"]
+
+
+# Flat pieces: the union has the exact faces, and the blend samples the same ones.
+_FLAT = ["cube(1)", "(cube(0.7) |> rotz(0.4) |> move((0.5, 0.2, 0.3)))"]
+_TWO = "law = shape {{\n  part p = {}\n}}\n"
+
+
+def _blend(order, inner: float, outer: float = 0.3, of=_THREE) -> str:
+    a, b, c = (of[i] for i in order)
+    return f"law = shape {{\n  part p = smoothmin(smoothmin({a}, {b}, k: {inner}), {c}, k: {outer})\n}}\n"
+
+
+SAME_FORM = {
+    "a blend of three pieces in two orders": (_blend((0, 1, 2), 0.3), _blend((2, 0, 1), 0.3), 1e-4),
+    "a nested blend, just below equal k": (
+        _blend((0, 1, 2), 0.3, of=_ROUND), _blend((0, 1, 2), 0.29999, of=_ROUND), 1e-4),
+    "a nested blend, just above equal k": (
+        _blend((0, 1, 2), 0.3, of=_ROUND), _blend((0, 1, 2), 0.30001, of=_ROUND), 1e-4),
+    "a blend with k: 0 is the union": (
+        _TWO.format("smoothmin({}, {}, k: 0)".format(*_FLAT)), _TWO.format("{} ∪ {}".format(*_FLAT)), TOL),
+    "a blend goes to the union with k": (      # the lattice of the blend rounds an edge
+        _TWO.format("smoothmin({}, {}, k: 0)".format(*_FLAT)),
+        _TWO.format("smoothmin({}, {}, k: 0.000001)".format(*_FLAT)), 1e-3),
 }
 
 
@@ -323,8 +363,15 @@ def run(binary: str, seeds: list[int], verbose: bool = False) -> dict[tuple[str,
                 bad[name, "rust"] = why
                 if verbose:
                     print(f"{name}\n  {why}\n{pair[1]}")
+        for i, (name, (a, b, tol)) in enumerate(SAME_FORM.items()):
+            a, b = (_export(binary, os.path.join(tmp, f"f{i}_{k}"), src) for k, src in enumerate((a, b)))
+            why = next((m for m in (a, b) if isinstance(m, str)), None) or difference(measure(b), measure(a), tol)
+            if why:
+                bad[name, "rust"] = why
+                if verbose:
+                    print(f"{name}\n  {why}")
     return bad
 
 
 def laws() -> int:
-    return sum(len(programs(op, 0)) - 1 for op in OPS) + len(SAME_PAINT)
+    return sum(len(programs(op, 0)) - 1 for op in OPS) + len(SAME_PAINT) + len(SAME_FORM)

@@ -3,7 +3,8 @@
 `grammar_freeze/gen_signatures.py` makes the cases from `vocab.SIGNATURES`. A legal call checks and
 builds. The checker and the build both refuse an unknown name, a surplus operand and an unknown
 clause, in the call form and in the piped form. The checker refuses an unknown word in each named
-argument, and for a row of `vocab.WORD_ARGS` the build does too. An argument that a row lists changes the result.
+argument, and for a row of `vocab.WORD_ARGS` the build does too. An animated number is E-ANIM
+in each place that goes into the mesh (`vocab.builds_mesh`), by name and by position. An argument that a row lists changes the result.
 The Rust test `rust/aitna-core/tests/signatures.rs` reads the same cases.
 
     python3 -m aitna.test_signatures
@@ -23,7 +24,7 @@ from .checker import check_text
 from .parser_postfreeze import parse
 
 # heads that the checker accepts and no kernel builds; a build of one must say so
-UNBUILT = {"bounds", "field", "mesh"}
+UNBUILT = {"bounds"}
 
 
 def codes(src):
@@ -59,6 +60,11 @@ def problem(case):
         if bad:
             return f"a listed argument is refused: {bad}"
         return "a listed argument changes nothing" if one == other else None
+    if kind == "animated":
+        said = [d.msg for d in check_text(src).errors if d.code == "E-ANIM"]
+        if case["builds"]:
+            return None if said else "an animated value goes into the mesh, with no message"
+        return next((f"it does not go into a mesh: {m}" for m in said if f"(`{case['head']}`)" in m), None)
     found = codes(src)
     asset, said = build(src)
     if kind == "word":

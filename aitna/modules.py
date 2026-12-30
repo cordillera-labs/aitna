@@ -2,6 +2,8 @@
 
     import "rel/path" as p     ->   p.tank   (qualified member access)
 
+    import std "surfaces" as sf   ->   a module of the standard library (`aitna/std/`)
+
 Resolution: `rel/path` is resolved relative to the IMPORTING file's directory,
 with a `.aitna` extension appended if absent. The loaded file's TOP-LEVEL
 bindings (`let` / `fn` / `shape`) are its EXPORTS; nested imports are NOT
@@ -20,7 +22,7 @@ import threading
 from typing import Dict, List, Optional
 
 from . import ast as A
-from .parser_postfreeze import ParseError
+from .parser_postfreeze import STD, ParseError
 from .parser_postfreeze import parse
 from .lexer_postfreeze import LexError
 
@@ -35,6 +37,39 @@ class ImportFailure(Exception):
         self.msg = msg
         self.line = line
         self.col = col
+
+
+# The standard library: `aitna/std/*.aitna`. It is versioned with the language and ships in
+# it, so a library module has no place on the disk of the author. Its path is virtual and is
+# the same in both kernels, because the wire holds it (`source_ref.path`). The Rust twin is
+# `modules.rs::Library`, and `gen_std.py` writes its copy of the sources.
+STD_ROOT = "/@std"
+STD_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "std")
+
+
+def std_library() -> Dict[str, str]:
+    """`{module name: source}` of the standard library."""
+    out = {}
+    for f in sorted(os.listdir(STD_DIR)) if os.path.isdir(STD_DIR) else ():
+        if f.endswith(".aitna"):
+            with open(os.path.join(STD_DIR, f), encoding="utf-8") as fh:
+                out[f[:-6]] = fh.read()
+    return out
+
+
+def std_index() -> Dict[str, Dict[str, bool]]:
+    """`{module name: {export: it can be called}}`: what an unknown name can mean."""
+    return {m: {n.name: isinstance(n, (A.FnStmt, A.ShapeDef))
+                for n in parse(src) if isinstance(n, EXPORTABLE)}
+            for m, src in std_library().items()}
+
+
+def _std_path(name: str) -> str:
+    if name not in (lib := std_library()):
+        has = ", ".join(f"`{m}`" for m in lib)
+        raise ImportFailure(f"the standard library has no module `{name}`"
+                            + (f"; it has {has}" if has else ""))
+    return f"{STD_ROOT}/{name}.aitna"
 
 
 # names that may appear at file (module) top level and form the export surface
@@ -104,8 +139,13 @@ def resolve_path(spec: str, base_dir: str) -> str:
 
     Quotes (if the lexer kept them) are stripped; a missing extension is added;
     a relative spec is taken relative to `base_dir`. Under an active `import_root`
-    an escaping path raises ImportFailure."""
+    an escaping path raises ImportFailure. A module of the standard library is inside
+    each root."""
     p = spec.strip().strip('"').strip("'")
+    if p.startswith(STD):
+        return _std_path(p[len(STD):])
+    if base_dir == STD_ROOT:                     # a library module imports its sibling
+        return _std_path(p)
     if not p.endswith(".aitna"):
         p += ".aitna"
     if not os.path.isabs(p):
@@ -118,7 +158,7 @@ def alias_of(st: A.ImportStmt) -> str:
     stem (`import "lib/parts"` -> `parts`)."""
     if st.alias:
         return st.alias
-    stem = st.path.strip().strip('"').strip("'").rstrip("/").split("/")[-1]
+    stem = st.path.strip().strip('"').strip("'").removeprefix(STD).rstrip("/").split("/")[-1]
     return stem[:-6] if stem.endswith(".aitna") else stem
 
 
@@ -136,6 +176,17 @@ class Module:
             st.name: st for st in nodes if isinstance(st, EXPORTABLE)
         }
         self.imports: Dict[str, "Module"] = {}
+        self.pick_file = None       # the elaboration of a file with picks (`picks.py`)
+
+
+def load_import(st: A.ImportStmt, base_dir: str,
+                cache: Optional[Dict[str, Module]] = None,
+                stack: Optional[List[str]] = None) -> Module:
+    """The module of an `import` statement. The elaboration of the picks (`picks.py`) binds
+    its own copy of a module to the statement, and that copy counts."""
+    bound = getattr(st, "_module", None)
+    return bound if bound is not None else load(
+        resolve_path(st.path, base_dir), cache, stack, st)
 
 
 def load(path: str,
@@ -158,6 +209,8 @@ def load(path: str,
         return cache[path]
     overlays = _active_overlays()
     src = overlays.get(path)
+    if os.path.dirname(path) == STD_ROOT:
+        src = std_library()[os.path.basename(path)[:-6]]
     if src is None and not os.path.isfile(path):
         raise ImportFailure(f"cannot find imported file '{path}'", *pos)
 

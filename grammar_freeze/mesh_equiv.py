@@ -202,12 +202,9 @@ INTEGER topology metrics Blender itself does not reproduce run to run (measured,
 not assumed — see that dict's comment). Volume, AABB and the probe distances stay
 gated on them; only the integers are excused, by name, with the reason.
 
-Expected first occupants of `KNOWN_DIVERGENCES`: the SDF trio (`weld … fillet:`,
-`smoothmin`, closed-solid `offset` — 21/2/2 corpus uses). The reference runs them
-as hand-rolled Geometry-Nodes SDF pipelines; the port runs its own grid +
-`fast-surface-nets` (Q-c). Two different isosurface extractions of one implicit
-field agree in TOPOLOGY, not to 1e-4 in volume. Those are a pinned, reviewed,
-per-part waiver — not a reason to loosen the table for every asset.
+The SDF trio (`weld … fillet:`, `smoothmin`, closed-solid `offset`) needed a waiver until
+2026-12-29, because each kernel had its own isosurface extraction. The two kernels take the
+same steps now (`sdf.rs`, `aitna/bpy/soft.py`), so the trio has the tolerance of all parts.
 
 
 THE SAMPLING RECIPE (canonical, deterministic, no RNG)
@@ -363,7 +360,6 @@ _BEVEL_WAVE = {
     ('aitna/eval/programs/scan_pylon_cluster.aitna', 'dish', 'aabb'): _BEV_R1,
     ('aitna/eval/programs/scan_pylon_cluster.aitna', 'dish', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/scan_pylon_cluster.aitna', 'head_assembly', 'probe_dist'): _BEV_R1,
-    ('aitna/eval/programs/scan_pylon_cluster.aitna', 'head_assembly', 'volume'): _BEV_R1,
     # `dish__pedestal` components/euler/volume (_BEV_R2) went stale 2026-10-19
     # with the single-rounding realizer change; the three pins are deleted.
     ('aitna/eval/programs/spaceship_patrol.aitna', 'gun__body', 'probe_dist'): _BEV_R2,
@@ -394,14 +390,9 @@ KNOWN_DIVERGENCES.update(_AF_215)
 # The SDF wave (2026-08-05, plan Part 6): the trio (`weld … fillet:`,
 # `smoothmin`, closed-solid `offset`) plus the weld `_join`-parity fallout.
 # Five reviewed classes, every number below MEASURED on the graded run.
-# S1 is the docstring's reserved treatment: two isosurface extractions of
-# one implicit field (reference = OpenVDB voxel remesh, port = own grid +
-# fast-surface-nets, ruling Q-c) agree in topology, not to 1e-4 in volume —
-# the measured spread is 6e-4..1e-2 relative, with sub-voxel aabb/probe
-# residuals. S2, S3 and S5 are retired (see below).
-_SDF_S1 = ("SDF discretization (ruling Q-c): two isosurface extractions of "
-           "one implicit field — reference OpenVDB remesh vs the port's grid "
-           "+ fast-surface-nets. Volume 6e-4..1e-2 rel, aabb/probe sub-voxel")
+# S1, the two different isosurface extractions of one field, left this table 2026-12-29
+# with its 11 parts: the two kernels take the same steps now (`sdf.rs`, `soft.py`), so
+# their meshes agree to a float32 rounding. S2, S3 and S5 are retired (see below).
 # `_SDF_S2` (weld_probe::cut), `_SDF_S3` (tower_crane::base_static) and `_SDF_S5`
 # (conveyor_curved's cleats) left this table 2026-10-22. All three were ONE
 # reference defect: a `weld` that is a boolean operand reached the EXACT solver as a
@@ -412,30 +403,7 @@ _SDF_S4 = ("tangent contact: the exact kernel keeps the vane/drum shells "
            "disjoint (6 components) where Blender's f32 EXACT solver fuses "
            "them (2); volume and probes agree")
 _SDF_WAVE = {}
-for _p, _ms in (
-    ("blended", ("volume", "aabb", "probe_dist")),
-    ("chained", ("volume", "aabb", "closed", "probe_dist")),
-    ("default_k", ("volume", "aabb", "probe_dist")),
-    ("piped", ("volume", "aabb", "probe_dist")),
-    ("zero_k", ("volume", "aabb", "probe_dist")),
-):
-    for _m in _ms:
-        _SDF_WAVE[('aitna/eval/programs/smoothmin_probe.aitna', _p, _m)] = _SDF_S1
 for _rel, _p, _ms, _r in (
-    ('aitna/eval/programs/coral_heatsink.aitna', 'coral',
-     ("volume", "aabb", "closed", "probe_dist"), _SDF_S1),
-    ('aitna/eval/programs/offset_probe.aitna', 'grown',
-     ("volume", "probe_dist"), _SDF_S1),
-    ('aitna/eval/programs/offset_probe.aitna', 'grown_piped',
-     ("volume", "probe_dist"), _SDF_S1),
-    ('aitna/eval/programs/offset_probe.aitna', 'nested',
-     ("volume", "probe_dist"), _SDF_S1),
-    ('aitna/eval/programs/offset_probe.aitna', 'shrunk',
-     ("volume", "aabb", "probe_dist"), _SDF_S1),
-    ('aitna/eval/programs/weld_probe.aitna', 'filleted',
-     ("volume", "probe_dist"), _SDF_S1),
-    ('aitna/eval/programs/weld_probe.aitna', 'piped',
-     ("volume", "aabb", "probe_dist"), _SDF_S1),
     ('aitna/eval/programs/scanner_pylon.aitna', 'head',
      ("components", "closed", "euler"), _SDF_S4),
 ):
@@ -1089,8 +1057,8 @@ def _write_json(path: str, doc: dict) -> None:
         fh.write("\n")
 
 
-def write_golden(rel: str, rec: dict) -> None:
-    _write_json(golden_path(rel), {
+def golden_doc(rel: str, rec: dict) -> dict:
+    return {
         "_": ("Blender-baked METRIC vector, NOT a mesh. Regenerate with: "
               "PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --bake-goldens "
               "(needs Blender 5.x). A moved number is a reviewed claim about what "
@@ -1099,7 +1067,11 @@ def write_golden(rel: str, rec: dict) -> None:
         "asset": rel, "shape": rec.get("shape"),
         "eval_skips": rec.get("eval_skips", []),
         "parts": rec["parts"],
-    })
+    }
+
+
+def write_golden(rel: str, rec: dict) -> None:
+    _write_json(golden_path(rel), golden_doc(rel, rec))
 
 
 # ============================================================ the Blender bake ==
@@ -1129,6 +1101,7 @@ def bake_worker(list_path: str, out_path: str, dump_path: str | None = None) -> 
     if REPO not in sys.path:
         sys.path.insert(0, REPO)
     import bpy                                     # noqa: F401
+    from aitna import picks
     from aitna.parser_postfreeze import parse
     from aitna.bpy import render as Rnd
     from aitna.bpy import evaluator as E
@@ -1149,7 +1122,7 @@ def bake_worker(list_path: str, out_path: str, dump_path: str | None = None) -> 
             Rnd._FINISH_MAT_CACHE.clear()
             Rnd._DECAL_MAT_CACHE.clear()
             src = open(os.path.join(REPO, rel)).read()
-            nodes = parse(src)
+            nodes = picks.program(parse(src), os.path.dirname(os.path.join(REPO, rel)))
             Rnd.PROGRAM = nodes
             Rnd.BASE_DIR = os.path.dirname(os.path.join(REPO, rel))
             Rnd.MAIN_SHAPE = os.path.basename(rel)[:-len(".aitna")]
@@ -1384,7 +1357,8 @@ def bake_goldens(write: bool, verbose: bool, only: str | None = None,
             if len(drift) > 60:
                 print(f"  [+{len(drift) - 60} more]")
             return 1
-        print("  bake-check: every committed golden reproduces exactly")
+        from grammar_freeze import bake_report as BR
+        BR.print_verdict((r, load_golden(r), golden_doc(r, recs[r])) for r in ok)
         return 0
 
     if only is not None:

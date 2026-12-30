@@ -195,6 +195,488 @@ pub fn dof_only(body: &[Stmt], program: &[Stmt], params: &[&str]) -> Result<Reac
     Ok(Reach { lets, names: tainted, carriers, paints })
 }
 
+/// What a param can change beside the DOF of a joint.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PartReach {
+    /// Nothing.
+    None,
+    /// The material of a finish, and no part.
+    Paint,
+    /// The place, the size or the shape of a part, or the static read cannot tell.
+    Parts,
+}
+
+type Modules = std::collections::BTreeMap<String, std::rc::Rc<crate::modules::Module>>;
+
+/// Can `param` of the shape `body` change a part other than through the DOF of a joint?
+///
+/// This asks less than [`dof_only`], which needs ONE compile to serve all values: here the
+/// DOF expression can be any expression, and the read follows an instance argument into
+/// the shape that takes it, also into a module. It is conservative in the same way.
+pub fn part_reach(body: &[Stmt], program: &[Stmt], modules: &Modules, param: &str) -> PartReach {
+    Follow { open: Vec::new() }.shape(body, program, modules, param)
+}
+
+/// Does `e` read one of `names`, or call a `fn` that is one of them? The body of such a `fn`
+/// reads the param, and its call does not name it: `move(at(0.4))` with
+/// `fn at(x: length): Vec3 = (x, 0, q)`. A builtin with the name of a param counts too, and
+/// that costs time only.
+fn reads(e: &Expr, names: &HashSet<String>) -> bool {
+    let mut calls = expr_mentions(e, names);
+    each_expr(e, &mut |x| {
+        if let ExprKind::Call { head, .. } = &x.kind {
+            calls |= matches!(&head.kind, ExprKind::Name(h) if names.contains(h));
+        }
+    });
+    calls
+}
+
+struct Follow {
+    /// The shapes and params on the way here: a shape cannot hold itself.
+    open: Vec<(usize, String)>,
+}
+
+/// Where a name of a shape comes from.
+#[derive(Clone, Copy)]
+struct Home<'a> {
+    body: &'a [Stmt],
+    program: &'a [Stmt],
+    modules: &'a Modules,
+}
+
+impl Follow {
+    fn shape(&mut self, body: &[Stmt], program: &[Stmt], modules: &Modules, param: &str) -> PartReach {
+        let declared = |st: &&Stmt| declares(st, param);
+        if !body.iter().any(|st| matches!(&st.kind, StmtKind::Param { name, .. } if name == param))
+            || body.iter().filter(declared).count() != 1
+        {
+            return PartReach::Parts;
+        }
+        let key = (body.as_ptr() as usize, param.to_string());
+        if self.open.contains(&key) || self.open.len() > 24 {
+            return PartReach::Parts;
+        }
+        self.open.push(key);
+        let home = Home { body, program, modules };
+        let mut names: HashSet<String> = HashSet::from([param.to_string()]);
+        let mut out = PartReach::None;
+        // the `let`s and the `fn`s that read it, in any order of the text
+        loop {
+            let before = names.len();
+            for st in body {
+                match &st.kind {
+                    StmtKind::Let { name, value, .. } if !names.contains(name) => {
+                        out = out.max(self.bind(name, value, &mut names, home));
+                    }
+                    StmtKind::Fn { name, body, .. } if reads(body, &names) => {
+                        names.insert(name.clone());
+                    }
+                    _ => {}
+                }
+            }
+            if names.len() == before {
+                break;
+            }
+        }
+        for st in body {
+            out = out.max(self.stmt(st, &names, home));
+        }
+        self.open.pop();
+        out
+    }
+
+    /// The `let` `name = value`: it holds an instance, or a value that reads `names`.
+    fn bind(&mut self, name: &str, value: &Expr, names: &mut HashSet<String>, home: Home<'_>) -> PartReach {
+        if !reads(value, names) {
+            return PartReach::None;
+        }
+        let through = self.value(value, names, home);
+        if through == PartReach::Parts {
+            names.insert(name.to_string());
+            return PartReach::None;
+        }
+        through
+    }
+
+    fn stmt(&mut self, st: &Stmt, names: &HashSet<String>, home: Home<'_>) -> PartReach {
+        let read = |e: &Option<Expr>| e.as_ref().is_some_and(|e| reads(e, names));
+        let parts = |yes: bool| if yes { PartReach::Parts } else { PartReach::None };
+        match &st.kind {
+            StmtKind::Let { .. } | StmtKind::Fn { .. } | StmtKind::Animate { .. }
+            | StmtKind::Where(_) | StmtKind::Import { .. } => PartReach::None,
+            StmtKind::Named { value, .. } => self.value(value, names, home),
+            StmtKind::Finish { subject, material, .. } => {
+                if reads(subject, names) {
+                    PartReach::Parts
+                } else if read(material) {
+                    PartReach::Paint
+                } else {
+                    PartReach::None
+                }
+            }
+            StmtKind::Joint { of, on, to, by, dof, .. } => {
+                let free = match dof {
+                    Some(d @ Dof::Param { domain, rest, .. }) => {
+                        let bounds = match domain {
+                            Some(Domain::Range(e)) => reads(e, names),
+                            Some(Domain::Choice(es)) => es.iter().any(|e| reads(e, names)),
+                            None => false,
+                        };
+                        dof_mentions(d, names) || bounds || read(rest)
+                    }
+                    _ => false,
+                };
+                parts(free || read(on) || read(to) || read(by)).max(self.value(of, names, home))
+            }
+            StmtKind::Attach { subject, to, by, at, roll, .. } => {
+                parts(read(to) || read(by) || read(at) || read(roll))
+                    .max(self.value(subject, names, home))
+            }
+            _ => {
+                let mut calls = mentions(st, names);
+                stmt_exprs(st, &mut |e| calls |= reads(e, names));
+                parts(calls)
+            }
+        }
+    }
+
+    /// Does the part value `e` read `names` other than as the argument of an instance whose
+    /// shape sends it to a joint?
+    fn value(&mut self, e: &Expr, names: &HashSet<String>, home: Home<'_>) -> PartReach {
+        if !reads(e, names) {
+            return PartReach::None;
+        }
+        let Ok(_in) = crate::eval::stack_level() else { return PartReach::Parts };
+        match &e.kind {
+            ExprKind::Pipe(l, r) | ExprKind::Bin(_, l, r) | ExprKind::Clause { head: l, arg: r, .. } => {
+                self.value(l, names, home).max(self.value(r, names, home))
+            }
+            ExprKind::List(items) => {
+                items.iter().map(|x| self.value(x, names, home)).max().unwrap_or(PartReach::None)
+            }
+            ExprKind::Closure { params, body } => {
+                let mut inner = names.clone();
+                for (n, _) in params {
+                    inner.remove(n);
+                }
+                let mut out = PartReach::None;
+                for st in &body.locals {
+                    let StmtKind::Let { name, value, .. } = &st.kind else { return PartReach::Parts };
+                    inner.remove(name);
+                    let mut with = inner.clone();
+                    out = out.max(self.bind(name, value, &mut with, home));
+                    inner = with;
+                }
+                out.max(self.value(&body.result, &inner, home))
+            }
+            ExprKind::Call { head, pos, named } => {
+                if pos.iter().any(|x| reads(x, names)) || reads(head, names) {
+                    return PartReach::Parts;
+                }
+                let mut out = PartReach::None;
+                for (arg, _) in named.iter().filter(|(_, x)| reads(x, names)) {
+                    out = out.max(self.argument(head, arg, home));
+                }
+                out
+            }
+            _ => PartReach::Parts,
+        }
+    }
+
+    /// What the param `arg` of the shape that `head` names can change.
+    fn argument(&mut self, head: &Expr, arg: &str, home: Home<'_>) -> PartReach {
+        fn shape<'p>(program: &'p [Stmt], name: &str) -> Option<&'p [Stmt]> {
+            let mut all = program.iter().filter(|st| declares(st, name));
+            match (all.next().map(|st| &st.kind), all.next()) {
+                (Some(StmtKind::Shape { body, .. }), None) => Some(body),
+                _ => None,
+            }
+        }
+        match &head.kind {
+            ExprKind::Name(h) if !home.body.iter().any(|st| declares(st, h)) => {
+                match shape(home.program, h) {
+                    Some(b) => self.shape(b, home.program, home.modules, arg),
+                    None => PartReach::Parts,
+                }
+            }
+            ExprKind::Field(m, h) => {
+                let ExprKind::Name(alias) = &m.kind else { return PartReach::Parts };
+                let Some(m) = home.modules.get(alias) else { return PartReach::Parts };
+                match shape(&m.nodes, h) {
+                    Some(b) => self.shape(b, &m.nodes, &m.imports, arg),
+                    None => PartReach::Parts,
+                }
+            }
+            _ => PartReach::Parts,
+        }
+    }
+}
+
+/// The body of a shape without the statements that no joint needs, for a compile that is
+/// read for its joint rests alone. `None` when [`dof_only`] refuses `params`, or when no
+/// part goes: then the full body is the one to compile.
+///
+/// It keeps each joint, each instance (its shape can hold joints) and all that these
+/// read, directly or through another name. An `attach` goes with its subject. A `finish`
+/// and a relief change no joint, so they stay only where they read one of `params`.
+///
+/// This reads names and does not resolve them, so the caller must compare the rests of
+/// one value with those of a full compile.
+pub fn joints_only(body: &[Stmt], program: &[Stmt], params: &[&str]) -> Option<Vec<Stmt>> {
+    let reach = dof_only(body, program, params).ok()?;
+    let cx = Decls { body, program };
+    // the `let`s and the `fn`s that an instance comes through
+    let mut through: HashSet<String> = HashSet::new();
+    loop {
+        let before = through.len();
+        for st in body.iter().chain(program) {
+            if let StmtKind::Let { name, value: e, .. } | StmtKind::Fn { name, body: e, .. } = &st.kind {
+                if cx.has_instance(e, &through) {
+                    through.insert(name.clone());
+                }
+            }
+        }
+        if through.len() == before {
+            break;
+        }
+    }
+    let mut read: HashSet<String> = HashSet::new();
+    let mut keep: Vec<bool> = Vec::with_capacity(body.len());
+    for (i, st) in body.iter().enumerate() {
+        keep.push(match &st.kind {
+            StmtKind::Named { value, .. } => cx.has_instance(value, &through) || reach.carriers.contains(&i),
+            StmtKind::Attach { subject, .. } => cx.has_instance(subject, &through) || reach.carriers.contains(&i),
+            StmtKind::Finish { .. } | StmtKind::Relief { .. } => mentions(st, &reach.names),
+            // Nothing evaluates a `let` or a `fn` until something reads it.
+            StmtKind::Let { .. } | StmtKind::Fn { .. } => false,
+            _ => true,
+        });
+    }
+    let mut done = vec![false; body.len()];
+    loop {
+        let before = read.len();
+        for (i, st) in body.iter().enumerate() {
+            keep[i] |= match &st.kind {
+                StmtKind::Named { name, .. } | StmtKind::Let { name, .. } | StmtKind::Fn { name, .. } => {
+                    read.contains(name)
+                }
+                StmtKind::Attach { subject, .. } => expr_mentions(subject, &read),
+                _ => false,
+            };
+            if keep[i] && !std::mem::replace(&mut done[i], true) {
+                stmt_exprs(st, &mut |e| words(e, &mut read));
+            }
+        }
+        if read.len() == before && keep == done {
+            break;
+        }
+    }
+    let part = |st: &Stmt| matches!(&st.kind, StmtKind::Named { tag: NamedTag::Part, .. });
+    if body.iter().zip(&keep).all(|(st, k)| *k || !part(st)) {
+        return None;
+    }
+    let lazy = |st: &Stmt| matches!(&st.kind, StmtKind::Let { .. } | StmtKind::Fn { .. });
+    Some(body.iter().zip(keep).filter(|(st, k)| *k || lazy(st)).map(|(st, _)| st.clone()).collect())
+}
+
+/// The body of a shape without the parts that `params` cannot reach, for a compile that is
+/// read for what the params do to the parts. `None` when no part goes.
+///
+/// It keeps each statement that reads one of `params`, directly or through another name,
+/// and all that these read. What seats a part that stays (an `attach`, a joint) stays with
+/// it, and so does a relief on it. A part that rides on one that moves reads its name.
+///
+/// This reads names and does not resolve them, so the caller must compare some results
+/// with those of a full compile.
+pub fn parts_only(body: &[Stmt], params: &[&str]) -> Option<Vec<Stmt>> {
+    let name = |st: &Stmt| match &st.kind {
+        StmtKind::Named { name, .. }
+        | StmtKind::Let { name, .. }
+        | StmtKind::Fn { name, .. }
+        | StmtKind::Param { name, .. } => Some(name.clone()),
+        _ => None,
+    };
+    // `mentions`, and the calls of a `fn` that reads one of the names
+    let mentions = |st: &Stmt, names: &HashSet<String>| {
+        let mut yes = mentions(st, names);
+        stmt_exprs(st, &mut |e| yes |= reads(e, names));
+        yes
+    };
+    let seated = |st: &Stmt, out: &mut HashSet<String>| match &st.kind {
+        StmtKind::Attach { subject: e, .. }
+        | StmtKind::Joint { of: e, .. }
+        | StmtKind::Relief { subject: e, .. } => words(e, out),
+        _ => {}
+    };
+    // the names whose value the params can change
+    let mut moves: HashSet<String> = params.iter().map(|p| p.to_string()).collect();
+    loop {
+        let before = moves.len();
+        for st in body {
+            if mentions(st, &moves) {
+                moves.extend(name(st));
+                seated(st, &mut moves);
+            }
+        }
+        if moves.len() == before {
+            break;
+        }
+    }
+    let part = |st: &Stmt| matches!(&st.kind, StmtKind::Named { tag: NamedTag::Part, .. });
+    let optional = |st: &Stmt| {
+        matches!(
+            &st.kind,
+            StmtKind::Named { .. }
+                | StmtKind::Attach { .. }
+                | StmtKind::Joint { .. }
+                | StmtKind::Relief { .. }
+                | StmtKind::Finish { .. }
+                | StmtKind::Let { .. }
+                | StmtKind::Fn { .. }
+        )
+    };
+    // All the names that `st` reads, through other names too: a relief names a mark, and
+    // the mark is a surface on its host.
+    let deep = |st: &Stmt| {
+        let mut out = HashSet::new();
+        stmt_exprs(st, &mut |e| words(e, &mut out));
+        loop {
+            let mut more = out.clone();
+            for st in body.iter().filter(|st| name(st).is_some_and(|n| out.contains(&n))) {
+                stmt_exprs(st, &mut |e| words(e, &mut more));
+            }
+            if more.len() == out.len() {
+                return out;
+            }
+            out = more;
+        }
+    };
+    let reliefs: Vec<(usize, HashSet<String>)> = (body.iter().enumerate())
+        .filter(|(_, st)| matches!(st.kind, StmtKind::Relief { .. }))
+        .map(|(i, st)| (i, deep(st)))
+        .collect();
+    let mut keep: Vec<bool> = body
+        .iter()
+        .map(|st| !optional(st) || mentions(st, &moves) || name(st).is_some_and(|n| moves.contains(&n)))
+        .collect();
+    let mut read: HashSet<String> = moves;
+    let mut done = vec![false; body.len()];
+    while keep != done {
+        for (i, st) in body.iter().enumerate() {
+            if keep[i] && !std::mem::replace(&mut done[i], true) {
+                stmt_exprs(st, &mut |e| words(e, &mut read));
+            }
+        }
+        for (i, st) in body.iter().enumerate() {
+            keep[i] |= match &st.kind {
+                StmtKind::Attach { subject: e, .. } => reads(e, &read),
+                // another joint rides `on` it by its name
+                StmtKind::Joint { name, of: e, .. } => read.contains(name) || reads(e, &read),
+                _ => name(st).is_some_and(|n| read.contains(&n)),
+            };
+        }
+        for (i, names) in &reliefs {
+            let hosts = |(st, k): (&Stmt, &bool)| *k && part(st) && name(st).is_some_and(|n| names.contains(&n));
+            keep[*i] |= body.iter().zip(&keep).any(hosts);
+        }
+    }
+    if body.iter().zip(&keep).all(|(st, k)| *k || !part(st)) {
+        return None;
+    }
+    let lazy = |st: &Stmt| matches!(&st.kind, StmtKind::Let { .. } | StmtKind::Fn { .. });
+    Some(body.iter().zip(keep).filter(|(st, k)| *k || lazy(st)).map(|(st, _)| st.clone()).collect())
+}
+
+/// Call `f` on each expression that a statement holds.
+fn stmt_exprs(st: &Stmt, f: &mut dyn FnMut(&Expr)) {
+    fn domain(d: &Domain, f: &mut dyn FnMut(&Expr)) {
+        match d {
+            Domain::Range(e) => f(e),
+            Domain::Choice(es) => es.iter().for_each(f),
+        }
+    }
+    match &st.kind {
+        StmtKind::Let { value: e, .. }
+        | StmtKind::Named { value: e, .. }
+        | StmtKind::Def { value: e, .. }
+        | StmtKind::Fn { body: e, .. }
+        | StmtKind::Where(e)
+        | StmtKind::Emit(e) => f(e),
+        StmtKind::Param { domain: d, default, .. } => {
+            d.iter().for_each(|d| domain(d, f));
+            default.iter().for_each(f);
+        }
+        StmtKind::Finish { subject, material, .. } => {
+            f(subject);
+            material.iter().for_each(f);
+        }
+        StmtKind::Relief { subject, depth, material, .. } => {
+            f(subject);
+            depth.iter().chain(material).for_each(f);
+        }
+        StmtKind::Attach { subject, to, by, at, roll, .. } => {
+            f(subject);
+            to.iter().chain(by).chain(at).chain(roll).for_each(f);
+        }
+        StmtKind::Joint { of, on, to, by, dof, .. } => {
+            f(of);
+            on.iter().chain(to).chain(by).for_each(&mut *f);
+            match dof {
+                Some(Dof::Coupled { expr, .. }) => f(expr),
+                Some(Dof::Param { domain: d, rest, .. }) => {
+                    d.iter().for_each(|d| domain(d, f));
+                    rest.iter().for_each(f);
+                }
+                None => {}
+            }
+        }
+        StmtKind::Animate { domain, period, rate, ease, .. } => {
+            domain.iter().chain(period).chain(rate).chain(ease).for_each(f);
+        }
+        StmtKind::Import { .. } => {}
+        StmtKind::Shape { body, .. } => body.iter().for_each(|s| stmt_exprs(s, f)),
+    }
+}
+
+/// Call `f` on `e` and on each expression inside it.
+fn each_expr(e: &Expr, f: &mut dyn FnMut(&Expr)) {
+    f(e);
+    match &e.kind {
+        ExprKind::Num(_) | ExprKind::Str(_) | ExprKind::Sort(_) | ExprKind::Empty(_) | ExprKind::Name(_) => {}
+        ExprKind::Unary(_, x) | ExprKind::Field(x, _) => each_expr(x, f),
+        ExprKind::Bin(_, l, r)
+        | ExprKind::Range(l, r)
+        | ExprKind::At(l, r)
+        | ExprKind::Pipe(l, r)
+        | ExprKind::Subscript(l, r)
+        | ExprKind::Clause { head: l, arg: r, .. } => {
+            each_expr(l, f);
+            each_expr(r, f);
+        }
+        ExprKind::Call { head, pos, named } => {
+            each_expr(head, f);
+            pos.iter().chain(named.iter().map(|(_, x)| x)).for_each(|x| each_expr(x, f));
+        }
+        ExprKind::Vec(items) | ExprKind::List(items) => items.iter().for_each(|x| each_expr(x, f)),
+        ExprKind::Closure { body, .. } => {
+            for st in &body.locals {
+                stmt_exprs(st, &mut |x| each_expr(x, f));
+            }
+            each_expr(&body.result, f);
+        }
+    }
+}
+
+/// Each word in `e` that can stand for a name, the heads of the calls included. A name
+/// that a closure hides is there too: one name too many keeps a statement.
+fn words(e: &Expr, out: &mut HashSet<String>) {
+    each_expr(e, &mut |x| {
+        if let ExprKind::Str(s) | ExprKind::Sort(s) | ExprKind::Name(s) = &x.kind {
+            out.insert(s.clone());
+        }
+    });
+}
+
 /// The `let`s of a stamp block that read one of `names`, added to `names`.
 pub(crate) fn block_reach(locals: &[Stmt], names: &mut HashSet<String>) {
     for st in locals {
@@ -220,6 +702,7 @@ impl Decls<'_> {
     ///
     /// `open` holds the `fn`s around `e`: a recursive `fn` is not arithmetic.
     fn scalar(&self, e: &Expr, open: &mut Vec<String>) -> bool {
+        let Ok(_in) = crate::eval::stack_level() else { return false };
         match &e.kind {
             ExprKind::Num(_) | ExprKind::Name(_) => true,
             ExprKind::Unary(op, x) => matches!(op.as_str(), "-" | "neg" | "√" | "°" | "◌") && self.scalar(x, open),
@@ -315,6 +798,16 @@ impl Decls<'_> {
             }
             _ => false,
         }
+    }
+
+    /// Does `e` name a shape, with arguments or as a bare word (`of { wing }`), or one of
+    /// `through`?
+    fn has_instance(&self, e: &Expr, through: &HashSet<String>) -> bool {
+        let mut found = false;
+        each_expr(e, &mut |x| {
+            found |= self.names_shape(x) || matches!(&x.kind, ExprKind::Name(n) if through.contains(n));
+        });
+        found
     }
 
     /// Can the head of a call name a shape of this file or of an import?

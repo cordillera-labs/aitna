@@ -199,7 +199,7 @@
           }
         },
         {
-          "area": 0.372991668,
+          "area": 0.372991655,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -238,7 +238,7 @@
           }
         }
       ],
-      "total_area": 0.372991668
+      "total_area": 0.372991655
     },
     "train__0__pin": {
       "slots": [
@@ -371,7 +371,7 @@
     "train__0__wheel": {
       "slots": [
         {
-          "area": 0.364049382,
+          "area": 0.364049406,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -402,7 +402,7 @@
           }
         }
       ],
-      "total_area": 0.364049382
+      "total_area": 0.364049406
     },
     "train__1__pin": {
       "slots": [
@@ -427,7 +427,7 @@
           }
         },
         {
-          "area": 0.0958922321,
+          "area": 0.0958922322,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -466,7 +466,7 @@
           }
         }
       ],
-      "total_area": 0.0958922321
+      "total_area": 0.0958922322
     },
     "train__1__rollers": {
       "slots": [
@@ -535,7 +535,7 @@
     "train__1__wheel": {
       "slots": [
         {
-          "area": 0.364049409,
+          "area": 0.364049402,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -566,7 +566,7 @@
           }
         }
       ],
-      "total_area": 0.364049409
+      "total_area": 0.364049402
     },
     "train__2__pin": {
       "slots": [
@@ -699,7 +699,7 @@
     "train__2__wheel": {
       "slots": [
         {
-          "area": 0.364049572,
+          "area": 0.364049587,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -730,7 +730,7 @@
           }
         }
       ],
-      "total_area": 0.364049572
+      "total_area": 0.364049587
     },
     "train__3__pin": {
       "slots": [
@@ -755,7 +755,7 @@
           }
         },
         {
-          "area": 0.0958922322,
+          "area": 0.0958922323,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -794,7 +794,7 @@
           }
         }
       ],
-      "total_area": 0.0958922322
+      "total_area": 0.0958922323
     },
     "train__3__rollers": {
       "slots": [
@@ -863,7 +863,7 @@
     "train__3__wheel": {
       "slots": [
         {
-          "area": 0.364049409,
+          "area": 0.364049413,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -894,7 +894,7 @@
           }
         }
       ],
-      "total_area": 0.364049409
+      "total_area": 0.364049413
     }
   },
   "shape": "planetary_gearbox"

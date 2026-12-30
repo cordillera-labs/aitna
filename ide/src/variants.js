@@ -6,6 +6,10 @@
  * them to a UI. In particular, a two-element choice set is NOT a range.
  */
 
+import { keepPickFocus, pickControl } from "./picks/control.js";
+import { describePick, isPick } from "./picks/picks.js";
+import { slideTrack } from "./slide.js";
+
 const finite = (value) => typeof value === "number" && Number.isFinite(value);
 const owns = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 const displayNumber = (n) => Number.isInteger(n) ? String(n)
@@ -13,6 +17,7 @@ const displayNumber = (n) => Number.isInteger(n) ? String(n)
 const friendlyName = (name) => name.replace(/_/g, " ").replace(/^./, (s) => s.toUpperCase());
 
 export function describeVariant(name, meta = {}, overrides = {}) {
+  if (isPick(meta)) return describePick(name, friendlyName(name), meta, overrides);
   const kind = String(meta.kind || "number").toLowerCase();
   const integral = ["count", "int", "integer"].includes(kind);
   const domain = Array.isArray(meta.domain) ? meta.domain.map(Number) : null;
@@ -94,6 +99,20 @@ export function sampleVariant(variant, random = Math.random) {
   return variant.min + r * (variant.max - variant.min);
 }
 
+/**
+ * True for a parameter that is a hue: a ratio with the name `hue` or `…_hue`. The language has
+ * no such kind, so the name decides. The corpus uses one colour wheel, from red at 0 round
+ * to red at 1, and that is the wheel of `hsl()`.
+ */
+export const isHue = ({ name, kind }) => kind === "ratio" && /(^|_)hue$/.test(name);
+
+/** The colour of a hue, as CSS: the pure colour, because the model sets the brightness. */
+export const hueColour = (value) => `hsl(${Math.round(value * 3600) / 10} 92% 50%)`;
+
+/** The colours from `min` to `max`, as a CSS gradient for the track of a slider. */
+export const hueStrip = (min, max) => `linear-gradient(to right, ${
+  Array.from({ length: 13 }, (_, i) => hueColour(min + (max - min) * i / 12)).join()})`;
+
 /** Values that differ from authored defaults: preview changes requiring LOCK IN. */
 export function pendingVariantValues(params = {}, overrides = {}) {
   const pending = {};
@@ -113,10 +132,11 @@ function element(tag, className, text) {
   return el;
 }
 
-function controlFor(variant, onChange) {
+function controlFor(variant, onChange, pictures) {
   const { name, type, min, max, value, options } = variant;
   if (variant.error) return element("p", "variant-error", variant.error);
 
+  if (variant.pick) return pickControl(variant, onChange, pictures);
   if (type === "choice") {
     const select = element("select", "variant-select");
     select.dataset.param = name;
@@ -150,6 +170,7 @@ function controlFor(variant, onChange) {
   if (min != null) field.min = String(min);
   if (max != null) field.max = String(max);
   field.value = String(value);
+  let paint = () => {};
 
   if (type === "range" || type === "integer-range") {
     const range = element("input", "variant-slider");
@@ -160,11 +181,18 @@ function controlFor(variant, onChange) {
     range.max = String(max);
     range.step = type === "integer-range" ? "1" : String((max - min) / 1000 || 0.001);
     range.value = String(value);
+    if (isHue(variant)) {
+      range.classList.add("variant-hue");
+      range.style.setProperty("--strip", hueStrip(min, max));
+      paint = (hue) => range.style.setProperty("--colour", hueColour(hue));
+      paint(value);
+    }
     range.addEventListener("input", () => {
       field.value = range.value;
+      paint(Number(range.value));
       onChange(name, Number(range.value));
     });
-    row.append(range);
+    row.append(slideTrack(range));
     if (type === "integer-range") {
       // Native tick marks: show all for small domains, a bounded subset for
       // large domains. Snapping still uses step=1 regardless of tick density.
@@ -194,6 +222,7 @@ function controlFor(variant, onChange) {
     onChange(name, n);
     const range = row.querySelector(".variant-slider");
     if (range) range.value = String(n);
+    paint(n);
   });
   row.append(field);
   return row;
@@ -201,10 +230,11 @@ function controlFor(variant, onChange) {
 
 /** Render values backed by the IDE's existing paramVals map, not another store. */
 export function renderVariants(container, params, overrides, callbacks, options = {}) {
+  const focusAgain = keepPickFocus(container);
   container.replaceChildren();
   const entries = Object.entries(params || {});
   const lockedNames = options.lockedNames || new Set();
-  const busy = !!options.busy;
+  const busy = !!options.busy || !!options.frozen;      // `frozen`: a text that says why
   const pending = pendingVariantValues(params, overrides);
   const pendingCount = Object.keys(pending).length;
   const head = element("div", "variants-heading");
@@ -236,8 +266,16 @@ export function renderVariants(container, params, overrides, callbacks, options 
   reset.addEventListener("click", callbacks.onResetAll);
   head.append(reset);
   container.append(head);
+  if (options.designs) {
+    const designs = element("p", "variant-designs", options.designs);
+    designs.title = "Each combination of the choices, switches and whole numbers is one design. "
+      + "Two combinations can look the same.";
+    container.append(designs);
+  }
   container.append(element("p", "variant-intro",
     "Explore and randomize parameters. Use LOCK IN to save preview values as source defaults."));
+
+  if (options.frozen) container.append(element("p", "variant-frozen", options.frozen));
 
   const commitArea = element("div", "variant-commit-area");
   const status = element("p", pendingCount ? "variant-pending-note" : "variant-saved-note",
@@ -253,7 +291,7 @@ export function renderVariants(container, params, overrides, callbacks, options 
   const reticle = element("span", "variant-reticle", "⌖");
   reticle.setAttribute("aria-hidden", "true");
   commit.append(reticle, element("span", "variant-lock-in-text", "LOCK IN"));
-  const commitCount = element("span", "variant-lock-in-count", busy ? "COMMITTING…" :
+  const commitCount = element("span", "variant-lock-in-count", options.busy ? "COMMITTING…" :
     pendingCount ? `${pendingCount} DEFAULT${pendingCount === 1 ? "" : "S"}` : "SOURCE IS CURRENT");
   commit.append(commitCount);
   commit.addEventListener("click", callbacks.onLockIn);
@@ -299,12 +337,13 @@ export function renderVariants(container, params, overrides, callbacks, options 
       reset.disabled = false;
       resetOne.disabled = false;
       callbacks.onChange(key, val);
-    });
+    }, options.pictures);
     item.append(control);
-    for (const input of item.querySelectorAll("input, select"))
+    for (const input of item.querySelectorAll("input, select, .pick-option"))
       input.disabled = busy || locked;
     if (variant.type === "integer-range" && !variant.error)
       item.append(element("div", "variant-hint", `Integers · ${displayNumber(variant.min)}–${displayNumber(variant.max)}`));
     container.append(item);
   }
+  focusAgain();
 }

@@ -21,6 +21,7 @@ Blender's glTF importer. The caller sets `AITNA_SHADED=1` BEFORE it imports
 """
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 
@@ -29,6 +30,7 @@ import numpy as np
 from mathutils import Vector
 
 from aitna.parser_postfreeze import parse
+from aitna import picks as PK
 from aitna.bpy import render as RD
 from aitna.bpy import bake as BK
 
@@ -162,7 +164,7 @@ def build_reference(path):
     RD.BASE_DIR = os.path.dirname(os.path.abspath(path))
     RD.MAIN_SHAPE = asset
     with open(path) as fh:
-        nodes = parse(fh.read())
+        nodes = PK.program(parse(fh.read()), RD.BASE_DIR)
     RD.PROGRAM = nodes
     sd = RD.main_shape(nodes)
     BK.ALWAYS = True
@@ -173,11 +175,19 @@ def build_reference(path):
 
 
 def export_glb(binary, path, out):
-    """`aitna export glb` of the asset at `path` into `out`; the CLI's
-    stderr on a failure."""
-    r = subprocess.run([binary, "export", "glb", path, "-o", out],
+    """`aitna export glb` of the asset at `path` into `out`: `(why, atlases)`, the CLI's
+    stderr on a failure and the atlas rows of its review."""
+    r = subprocess.run([binary, "export", "glb", path, "-o", out, "--json"],
                        capture_output=True, text=True, timeout=1800)
-    return None if r.returncode == 0 and os.path.exists(out) else (r.stderr or r.stdout)
+    if r.returncode != 0 or not os.path.exists(out):
+        return r.stderr or r.stdout, []
+    return None, json.loads(r.stdout).get("texture_bake", {}).get("atlases", [])
+
+
+def atlas_sizes(rows):
+    """The sizes `columns × rows` of the SOLID atlases, sorted. The two backends name a
+    material in their own way, and copies of one bake count one time."""
+    return sorted({(a["size"], a.get("rows", a["size"])) for a in rows})
 
 
 def import_glb(path):

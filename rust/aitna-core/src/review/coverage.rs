@@ -8,6 +8,13 @@
 //! for an automation (DECISIONS, "Zero errors and warnings is an achievable
 //! state": a budget skip is not a pass).
 //!
+//! One rule gives a row at a tier that does NOT ask for it: `W-OVERLAP` at `standard`,
+//! with [`Reason::Tier`], when two unrelated parts meet. Without the row a report with
+//! no finding reads as "no part goes through another part" (AF-240). "Meet" counts a
+//! contact, and a contact is a matter of rounding: on two files of the corpus
+//! (`archive_drawers`, `stewart_platform`) one kernel names a flush pair that the other
+//! does not. No golden grades the row.
+//!
 //! A rule with no subject gives NO row. An asset without a joint cannot clash,
 //! so its silence is an answer. This keeps the field empty on a complete
 //! review, and an empty field is the claim a consumer reads.
@@ -33,6 +40,8 @@ pub enum Reason {
     NoDomain,
     /// The measurement itself failed.
     Error,
+    /// The tier does not run the rule, and the asset has a subject for it.
+    Tier,
 }
 
 impl Reason {
@@ -43,6 +52,7 @@ impl Reason {
             Reason::Budget => "budget",
             Reason::NoDomain => "no-domain",
             Reason::Error => "error",
+            Reason::Tier => "tier",
         }
     }
 
@@ -156,8 +166,10 @@ pub(super) fn no_source(ir: &AssetIR, tier: Tier) -> Vec<NotRun> {
     // it, any declared channel can be the one that moves a joint.
     let animated = !ir.channels.is_empty();
     let clash = !ir.joints.is_empty() && (tier >= Tier::Mechanism || animated);
+    let rails = ir.joints.iter().any(|j| matches!(j.kind.as_str(), "travel" | "slide"));
     [
         ("W-CLASH", clash, "the motion of the joints is unknown"),
+        ("W-LEAN", rails, "the poses of the rails are unknown"),
         ("W-DETACH", animated, "the channels that rebuild the geometry are unknown"),
     ]
     .into_iter()
@@ -254,6 +266,25 @@ pub(super) mod tests {
                 vec![("W-DETACH", Reason::NoSource)]
             );
         }
+    }
+
+    /// The `standard` tier says that it does not measure an overlap, and only for two
+    /// unrelated parts that meet.
+    #[test]
+    fn the_standard_tier_names_the_overlap_that_it_does_not_measure() {
+        let src = |z: f64| {
+            format!("t = shape {{
+  part floor = cube((1, 1, 0.1))
+  part block = cube((0.3, 0.3, 0.2)) |> move((0, 0, {z}))
+}}")
+        };
+        let r = run(&src(0.05), Tier::Standard, true);
+        assert_eq!(rows(&r), vec![("W-OVERLAP", Reason::Tier)]);
+        assert_eq!(r.not_run[0].pairs, [["floor".to_string(), "block".to_string()]]);
+        assert_eq!(rows(&run(&src(0.05), Tier::Animation, true)), vec![]);
+        // flush, and apart
+        assert_eq!(rows(&run(&src(0.15), Tier::Standard, true)), vec![]);
+        assert_eq!(rows(&run(&src(0.5), Tier::Standard, true)), vec![]);
     }
 
     /// The announcement reaches both readers with the same facts.

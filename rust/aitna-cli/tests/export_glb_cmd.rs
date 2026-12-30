@@ -877,9 +877,306 @@ fn a_decal_shows_its_picture() {
         let i = ((img.h / 2 * img.w + x) * 3) as usize;
         [img.rgb[i], img.rgb[i + 1], img.rgb[i + 2]]
     };
-    // on a flat face the picture runs against the `u` of the footprint
+    // the picture is not mirrored: its left side is at the left of the footprint
     assert_eq!(
         (texel(img.w / 4), texel(img.w * 3 / 4)),
-        ([0, 0, 200], [200, 0, 0])
+        ([200, 0, 0], [0, 0, 200])
     );
+}
+
+/// A face whose colour is a texture keeps it round a decal (AF-391). The raster of the footprint
+/// alone made the rest of the face white.
+#[test]
+fn a_decal_keeps_the_pattern_of_its_face() {
+    let tones = "colours: [(0.02, 0.1, 0.4), (0.24, 0.07, 0.02)]";
+    for (name, host) in [
+        (
+            "solid",
+            format!("texture(pattern: noise, pitch: 0.05, {tones})"),
+        ),
+        (
+            "chart",
+            format!("texture(pattern: checker, scale: 9, {tones}) uv: chart"),
+        ),
+        (
+            "mixed",
+            "material(base_colour: mix((0.02, 0.1, 0.4), (0.24, 0.07, 0.02), \
+             mask: texture(pattern: noise, pitch: 0.05, range: (0, 1))))"
+                .into(),
+        ),
+    ] {
+        let src = format!(
+            "im = shape {{\n  part drum = cyl(0.1, 0.26)\n  surface wall = cylindrical on drum\n  \
+             surface label = quad(0.08, 0.08) on wall @ (75%, 50%)\n  finish wall with: {host}\n  \
+             finish label with: material(base_colour: (0.8, 0.5, 0.01))\n}}\n"
+        );
+        let (r, file) = export_with(&format!("decal_on_{name}"), &[], &src, &[], None);
+        assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+        let file = file.unwrap();
+        let (doc, bin) = glb_json(&file);
+        let mut label = 0;
+        for img in doc["images"].as_array().unwrap() {
+            let view = &doc["bufferViews"][img["bufferView"].as_u64().unwrap() as usize];
+            let at = bin + view["byteOffset"].as_u64().unwrap_or(0) as usize;
+            let len = view["byteLength"].as_u64().unwrap() as usize;
+            let img = aitna_core::png::decode_rgb8(&file[at..at + len]).unwrap();
+            for p in img.rgb.chunks(3) {
+                assert!(p[2] < 200, "{name}: a texel of no tone, {p:?}");
+                label += usize::from(p[0] > 220 && p[1] > 170 && p[2] < 40);
+            }
+        }
+        assert!(label > 1000, "{name}: {label} texels of the decal");
+    }
+}
+
+/// The default raster grows for a fine pattern, up to a limit, and a raster that is too
+/// coarse is a warning. `--texel-size` states the detail as a length.
+#[test]
+fn a_texel_length_sets_the_raster_from_the_size_of_the_part() {
+    let dir = std::env::temp_dir().join(format!("aitna-cli-{}-texel", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("plate.aitna");
+    std::fs::write(
+        &source,
+        "let grain: Texture = 0.5 * (pattern(wave, pitch: 0.002) + pattern(wave, pitch: 0.0027183))
+         let steel: Material = material(metallic: 1, roughness: 0.2 + 0.2 * grain)
+         plate = shape {
+           part body = cube((0.4, 0.3, 0.01))
+           finish body with: steel
+         }",
+    )
+    .unwrap();
+    let export = |args: &[&str]| {
+        let proc = Command::new(env!("CARGO_BIN_EXE_aitna"))
+            .args(["export", "glb"])
+            .arg(&source)
+            .arg("-o")
+            .arg(dir.join("plate.glb"))
+            .arg("--json")
+            .args(args)
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&proc.stderr).into_owned();
+        (
+            proc.status.success(),
+            serde_json::from_slice(&proc.stdout).unwrap_or_default(),
+            err,
+        )
+    };
+    let atlas = |r: &serde_json::Value| r["texture_bake"]["atlases"][0].clone();
+
+    let held = |r: &serde_json::Value| atlas(r)["density_held"].as_f64().unwrap();
+    let text = std::fs::read_to_string(&source).unwrap();
+    let (ok, plain, err) = export(&[]);
+    assert!(ok, "{err}");
+    // The grain is fine and has little contrast, so nobody sees what 1024 px lose.
+    let budget = |r: &serde_json::Value| r["texture_bake"]["budget"].clone();
+    assert!(
+        atlas(&plain)["size"] == 1024 && held(&plain) < 0.25,
+        "{plain}"
+    );
+    assert!(atlas(&plain)["loss"].as_f64() <= budget(&plain)["loss_limit"].as_f64());
+    assert!(!err.contains("W-TEX-DENSITY"), "{err}");
+    // A noise with contrast on 12 plates: no raster holds it, and the export says it.
+    let plates: String = (0..12)
+        .map(|i| {
+            let z = 0.02 * f64::from(i);
+            format!(
+                "  part p{i} = cube((0.4, 0.4, 0.002)) |> move((0, 0, {z}))\n  finish p{i} with: m\n"
+            )
+        })
+        .collect();
+    let noise = "texture(pattern: noise, pitch: 0.0006, colours: [(0, 0, 0), (1, 1, 1)])";
+    std::fs::write(
+        &source,
+        format!("let m: Material = material(base_colour: {noise})\nplate = shape {{\n{plates}}}\n"),
+    )
+    .unwrap();
+    let (ok, lost, err) = export(&[]);
+    assert!(ok && err.contains("W-TEX-DENSITY"), "{err}");
+    let spent = budget(&lost);
+    assert!(spent["memory"].as_u64() <= spent["memory_limit"].as_u64());
+    assert!(spent["file_estimate"].as_u64() <= spent["file_limit"].as_u64());
+    // `--texture-size` is the largest size: the rule still chooses, and a material that
+    // needs less keeps less
+    let (ok, small, err) = export(&["--texture-size", "512"]);
+    assert!(ok, "{err}");
+    assert_eq!(
+        (
+            atlas(&small)["size"].as_u64(),
+            budget(&small)["side_limit"].as_u64()
+        ),
+        (Some(512), Some(512))
+    );
+    let coarse = "texture(pattern: noise, pitch: 0.4, colours: [(0.4, 0.4, 0.4), (0.5, 0.5, 0.5)])";
+    std::fs::write(
+        &source,
+        format!(
+            "let m: Material = material(base_colour: {coarse})\nplate = shape {{\n{plates}}}\n"
+        ),
+    )
+    .unwrap();
+    let (ok, plain, err) = export(&["--texture-size", "4096"]);
+    assert!(
+        ok && atlas(&plain)["size"].as_u64() <= Some(1024),
+        "{plain} {err}"
+    );
+    std::fs::write(&source, &text).unwrap();
+    // AF-294: a coarse raster of a small limit is not silent, and the advice removes the
+    // warning (below)
+    let (ok, _, err) = export(&["--texture-size", "512"]);
+    assert!(ok, "{err}");
+    assert!(
+        err.contains("W-TEX-DENSITY") && err.contains("--texel-size"),
+        "{err}"
+    );
+
+    let (ok, fine, err) = export(&["--texel-size", "0.5mm"]);
+    assert!(ok, "{err}");
+    assert_eq!(atlas(&fine)["density_held"], 1.0);
+    assert!(atlas(&fine)["rows"].as_u64() < atlas(&fine)["size"].as_u64());
+    assert!(
+        !err.contains("limit") && !err.contains("W-TEX-DENSITY"),
+        "{err}"
+    );
+
+    // A long bar with a finer grain asks for more than the largest raster has.
+    std::fs::write(
+        &source,
+        text.replace("0.3, 0.01", "0.02, 0.01")
+            .replace("0.002)", "0.0003)"),
+    )
+    .unwrap();
+    let (ok, capped, err) = export(&["--texel-size", "0.02mm"]);
+    assert!(ok, "{err}");
+    assert!(atlas(&capped)["density_held"].as_f64().unwrap() < 0.9);
+    assert!(
+        err.contains("the raster is at its limit of 4096 px"),
+        "{err}"
+    );
+
+    for bad in [
+        &["--texel-size", "0.5"][..],
+        &["--texel-size", "1mm", "--texture-size", "512"],
+    ] {
+        let (ok, _, err) = export(bad);
+        assert!(!ok && err.contains("--texel-size"), "{err}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A composed `normal:` is a bump height. Waves whose pitches divide one length share a
+/// 1-D strip that holds each line, so the file stays small.
+#[test]
+fn a_brushed_metal_holds_each_line_in_a_strip() {
+    let dir = std::env::temp_dir().join(format!("aitna-cli-{}-brushed", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("plate.aitna");
+    let program = |extra: &str| {
+        format!(
+            "let grain: Texture = 0.5 * (pattern(wave, pitch: 0.2 / 953) + pattern(wave, pitch: 0.2 / 77)){extra}
+             plate = shape {{
+               part body = cube((0.4, 0.3, 0.01))
+               finish body with: material(metallic: 1, roughness: 0.2 + 0.2 * grain, normal: 0.1 * grain)
+             }}"
+        )
+    };
+    let export = |text: String| {
+        std::fs::write(&source, text).unwrap();
+        let out = dir.join("plate.glb");
+        let proc = Command::new(env!("CARGO_BIN_EXE_aitna"))
+            .args(["export", "glb", "--json"])
+            .arg(&source)
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&proc.stderr).into_owned();
+        assert!(proc.status.success(), "{err}");
+        let report: serde_json::Value = serde_json::from_slice(&proc.stdout).unwrap();
+        let glb = std::fs::read(&out).unwrap();
+        let normal = glb_json(&glb).0["materials"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["normalTexture"].is_object());
+        assert!(normal, "the bump is in the file");
+        (report["texture_bake"].clone(), glb.len(), err)
+    };
+    let (bake, bytes, err) = export(program(""));
+    let sizes: Vec<_> = bake["strips"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["size"].as_u64())
+        .collect();
+    assert_eq!(
+        sizes,
+        [Some(4096), Some(4096)],
+        "the roughness and the bump: {bake}"
+    );
+    assert!(bake["atlases"].is_null() && bytes < 300_000, "{bytes}");
+    assert!(err.is_empty(), "{err}");
+    // a noise in the bump is a field of the 3-D position, so the raster holds it
+    let (bake, _, _) = export(program(" + 0.1 * pattern(noise, pitch: 0.05)"));
+    assert!(
+        bake["strips"].is_null() && bake["atlases"].is_array(),
+        "{bake}"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A param that leaves its domain in motion loses the whole clip. The file would stand still,
+/// so the export names the reason and writes nothing.
+#[test]
+fn a_clip_that_cannot_be_baked_stops_the_export() {
+    let chain = |domain: &str| {
+        format!(
+            "let track: Path = rect(1)
+link = shape {{
+  param u: ratio {domain}= 0
+  part bead = cube(0.05)
+  joint run = travel bead to:track -> t = u
+}}
+belt = shape {{
+  param phase: ratio in 0..1 = 0
+  part links = map(count: 8) of {{ i: index -> link(u: phase + i / 8) }}
+  animate phase loop period: 4
+}}"
+        )
+    };
+    let (ok, err, file) = export_source("lost_clip", &chain("in 0..1 "), &[]);
+    assert!(!ok && file.is_none(), "{err}");
+    assert!(
+        err.contains("E-CONSTR: param `u` of shape `link`") && err.contains("no file is written"),
+        "{err}"
+    );
+    let (ok, err, file) = export_source("kept_clip", &chain(""), &[]);
+    let (doc, _) = glb_json(&file.expect("a file"));
+    let moves = doc["animations"][0]["channels"].as_array().unwrap().len();
+    assert!(ok && moves == 16, "{moves} channels: {err}");
+}
+
+/// `--clip` takes the name of a DOF, and one that two joints have stops the export.
+#[test]
+fn a_clip_of_a_dof_that_two_joints_have_stops_the_export() {
+    let hub = |name: &str| {
+        format!("  part {name} = cube(0.1)\n  joint j_{name} = spin {name} to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> turn: angle in 0..tau\n")
+    };
+    let one = format!("s = shape {{\n{}}}\n", hub("a"));
+    let two = format!("s = shape {{\n{}{}}}\n", hub("a"), hub("b"));
+    let (ok, err, file) = export_source("clip_of_two", &two, &["--clip", "idle=turn"]);
+    assert!(
+        !ok && file.is_none() && err.contains("['j_a', 'j_b']"),
+        "{err}"
+    );
+    for (src, name) in [(&one, "turn"), (&one, "j_a"), (&two, "j_b")] {
+        let (ok, err, file) =
+            export_source("clip_of_one", src, &["--clip", &format!("idle={name}")]);
+        let (doc, _) = glb_json(&file.expect("a file"));
+        assert!(
+            ok && doc["animations"][0]["name"] == "idle",
+            "{name}: {err}"
+        );
+    }
 }

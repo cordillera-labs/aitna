@@ -1,5 +1,5 @@
 {
-  "aitna_ir": 7,
+  "aitna_ir": 8,
   "aitna_ir_minor": 0,
   "anchors": [],
   "channels": [],
@@ -169,7 +169,7 @@
       "dof_kind": "ratio",
       "domain": [
         0.0,
-        1.0
+        0.0
       ],
       "drivers": [
         "reach"

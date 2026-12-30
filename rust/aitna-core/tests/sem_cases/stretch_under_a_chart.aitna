@@ -1,0 +1,5 @@
+let t = pattern(noise, pitch: 0.1, stretch: 4)
+d = shape {
+  part b = cyl(1, 1)
+  finish (cylindrical() on b) with: t uv:chart
+}

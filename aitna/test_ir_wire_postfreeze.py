@@ -30,6 +30,7 @@ import sys
 from . import ast as A
 from . import ir
 from . import parser_postfreeze as PP
+from . import picks
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -271,6 +272,11 @@ ASSETS = [
         "aitna/eval/programs/hull_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__hull_probe.aitna",
     ),
+    # a `segment` as a section, a profile and a rail: a `Path` in both kernels
+    (
+        "aitna/eval/programs/segment_fields_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__segment_fields_probe.aitna",
+    ),
     # `round(r)` of a flat region: one exact outline for every reader
     (
         "aitna/eval/programs/region_round_probe.aitna",
@@ -456,6 +462,11 @@ ASSETS = [
     (
         "aitna/eval/programs/tex_ring_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__tex_ring_probe.aitna",
+    ),
+    # `tex_wood_probe`: `rings`, `frame:`, `stretch:` and `phase:` (appearance plan §5.5).
+    (
+        "aitna/eval/programs/tex_wood_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__tex_wood_probe.aitna",
     ),
     # `tex_flow_probe`: `flow` + `flow_width` — the travelling-emissive trace,
     # SCALAR MaterialDef channels (not texture channels) carried as plain numbers.
@@ -720,6 +731,12 @@ ASSETS = [
         "aitna/eval/programs/dist_mark_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__dist_mark_probe.aitna",
     ),
+    # A mark stands UPRIGHT (§3.9): four picture decals on the +Y wall, where the chart runs
+    # down. Each has `tv = +Z`. With the axes of the chart the warning signs hung upside down.
+    (
+        "aitna/eval/programs/hazard_rail.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__hazard_rail.aitna",
+    ),
     # Combinator-level `facing:` — a DIRECT surface mount (`radial … on (revolve …)
     # facing:inward`) carries the side on the COMBINATOR, and `_chart_frames` threads
     # it into `surface_chart` (`evaluator.py:2695`). Pins the inward/outward/default
@@ -924,8 +941,8 @@ def _wire(rel_path: str, twin_path: str, shape_name: str | None = None):
     `source=rel_path` (repo-relative) keeps the golden portable; the twin BYTES
     at `twin_path` are what actually gets parsed + compiled."""
     src = open(os.path.join(ROOT, twin_path)).read()
-    nodes = PP.parse(src)
     bdir = os.path.dirname(os.path.abspath(os.path.join(ROOT, rel_path)))
+    nodes = picks.program(PP.parse(src), bdir)
     shapes = [n for n in nodes if isinstance(n, A.ShapeDef)]
     shape = (next(n for n in shapes if n.name == shape_name)
              if shape_name is not None else shapes[-1])
@@ -1150,11 +1167,12 @@ def check_version_gate() -> int:
     refuses a 4.x wire. The 6.0 release (`W-ZFIGHT` Part 2) made the value
     layer exact and changed the meaning of `Xf` (a `Mat4` writes its chain), so
     a 6.0 reader refuses a 5.x wire. The 7.0 release added the node `LoftN`,
-    which a 6.0 reader cannot draw. The major gate turns each into a
+    which a 6.0 reader cannot draw. The 8.0 release gave a pattern a frame, `rings`
+    and `phase`, which a 7.0 reader draws wrong. The major gate turns each into a
     refusal."""
     fails = 0
-    if ir.IR_MAJOR != 7 or ir.IR_MINOR != 0:
-        print(f"  FAIL  version: the shipped wire is 7.0 (the node `LoftN`), "
+    if ir.IR_MAJOR != 8 or ir.IR_MINOR != 0:
+        print(f"  FAIL  version: the shipped wire is 8.0 (patterns in a frame), "
               f"not {ir.IR_MAJOR}.{ir.IR_MINOR}")
         fails += 1
     if any(f.name == "path" for f in dataclasses.fields(ir.JointNode)):

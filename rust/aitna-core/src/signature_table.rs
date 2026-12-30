@@ -38,27 +38,25 @@ pub(crate) static SIGNATURES: &[(&str, Signature)] = &[
     ("disc", Signature { operands: &["radius"], options: &[], clauses: &["on"], blocks: &[], form: "one radius: `disc(0.5)`", either: &[] }),
     ("double_sided", Signature { operands: &[""], options: &["front", "back"], clauses: &[], blocks: &[], form: "ONE surface: `s |> double_sided`", either: &[] }),
     ("edges", Signature { operands: &[""], options: &["direction", "normal"], clauses: &["from"], blocks: &[], form: "ONE solid: `edges(s)` or `edges from s`", either: &[&["direction", "normal"]] }),
-    ("elbow", Signature { operands: &[], options: &["from", "via", "to", "fillet", "k"], clauses: &[], blocks: &[], form: "its points by name: `elbow(from: a, via: b, to: c, fillet: 0.1)`", either: &[&["fillet", "k"]] }),
+    ("elbow", Signature { operands: &[], options: &["from", "via", "to", "fillet"], clauses: &[], blocks: &[], form: "its points by name: `elbow(from: a, via: b, to: c, fillet: 0.1)`", either: &[] }),
     ("extrude", Signature { operands: &["", "height"], options: &[], clauses: &[], blocks: &[], form: "a profile and one height: `p |> extrude(0.2)`", either: &[] }),
     ("faces", Signature { operands: &[""], options: &["normal", "axis", "made"], clauses: &["from"], blocks: &[], form: "ONE solid: `faces(s)` or `faces from s`", either: &[&["normal", "axis"]] }),
-    ("field", Signature { operands: &[""], options: &[], clauses: &[], blocks: &[], form: "ONE solid: `field(s)`", either: &[] }),
     ("fill", Signature { operands: &[""], options: &[], clauses: &[], blocks: &[], form: "ONE closed shape: `fill(p)`", either: &[] }),
     ("floor", Signature { operands: &[""], options: &[], clauses: &[], blocks: &[], form: "one number: `floor(x)`", either: &[] }),
     ("fracture", Signature { operands: &[""], options: &["dist", "count", "nx", "ny", "nz", "gap", "seed"], clauses: &[], blocks: &[], form: "`s |> fracture(count: 8)`", either: &[] }),
     ("frame", Signature { operands: &["origin?"], options: &["normal", "up"], clauses: &[], blocks: &[], form: "`frame(origin: p, normal: n)`", either: &[] }),
-    ("fuse", Signature { operands: &["", "*"], options: &["fillet", "k"], clauses: &[], blocks: &[], form: "`fuse(a, b)` or `fuse([a, b], fillet: 0.1)`", either: &[&["fillet", "k"]] }),
+    ("fuse", Signature { operands: &["", "*"], options: &["fillet"], clauses: &[], blocks: &[], form: "`fuse(a, b)` or `fuse([a, b], fillet: 0.1)`", either: &[] }),
     ("grid", Signature { operands: &["?", "?", "?"], options: &["rows", "cols", "gap", "spread", "at", "facing", "by"], clauses: &["on", "of"], blocks: &["of"], form: "`grid(rows: 2, cols: 3, gap: 1) of { … }`", either: &[] }),
     ("group", Signature { operands: &[""], options: &[], clauses: &[], blocks: &[], form: "ONE list: `group([a, b])`", either: &[] }),
     ("halfspace", Signature { operands: &["?"], options: &["normal", "at"], clauses: &[], blocks: &[], form: "`halfspace(normal: (0, 0, 1), at: (0, 0, 0))`", either: &[] }),
     ("hash", Signature { operands: &["", "?"], options: &[], clauses: &[], blocks: &[], form: "an index and a stream: `hash(i, k)`", either: &[] }),
     ("hull", Signature { operands: &["", "*"], options: &["flat"], clauses: &[], blocks: &[], form: "shapes, paths or points: `hull(a, b)` or `hull([a, b])`", either: &[] }),
     ("inset", Signature { operands: &[""], options: &["size", "border", "depth"], clauses: &["on"], blocks: &[], form: "`s |> inset(size: (1, 1)) on f`", either: &[] }),
-    ("linear", Signature { operands: &["?", "?"], options: &["count", "offset", "gap", "spread", "at", "facing", "by"], clauses: &["on", "of"], blocks: &["of"], form: "`linear(count: 3, offset: (1, 0, 0)) of { … }`", either: &[] }),
+    ("linear", Signature { operands: &["?", "?"], options: &["count", "offset", "gap", "spread", "up", "roll", "at", "facing", "by"], clauses: &["on", "along", "of"], blocks: &["of"], form: "`linear(count: 3, offset: (1, 0, 0)) of { … }`", either: &[] }),
     ("loft", Signature { operands: &["", "?"], options: &["ruled"], clauses: &[], blocks: &[], form: "`loft(a, b)` or `loft([a, b, c])`", either: &[] }),
     ("map", Signature { operands: &["?"], options: &["count", "by"], clauses: &["on", "of"], blocks: &["of"], form: "`map(count: 3) of { i -> … }`", either: &[] }),
     ("material", Signature { operands: &[], options: &["name", "base_colour", "metallic", "roughness", "emission", "emission_strength", "transmission", "ior", "alpha", "normal", "flow", "flow_width"], clauses: &[], blocks: &[], form: "`material(base_colour: (1, 0, 0))`", either: &[] }),
     ("max", Signature { operands: &["", "", "*"], options: &[], clauses: &[], blocks: &[], form: "two or more numbers: `max(a, b)`", either: &[] }),
-    ("mesh", Signature { operands: &[""], options: &[], clauses: &[], blocks: &[], form: "ONE solid: `mesh(s)`", either: &[] }),
     ("min", Signature { operands: &["", "", "*"], options: &[], clauses: &[], blocks: &[], form: "two or more numbers: `min(a, b)`", either: &[] }),
     ("mirror", Signature { operands: &["axis?"], options: &["normal", "at", "by"], clauses: &["of"], blocks: &["of"], form: "`mirror(axis: x) of { … }`", either: &[&["axis", "normal"]] }),
     ("mix", Signature { operands: &["", ""], options: &["mask"], clauses: &[], blocks: &[], form: "`mix(a, b, mask: m)`", either: &[] }),
@@ -68,7 +66,7 @@ pub(crate) static SIGNATURES: &[(&str, Signature)] = &[
     ("offset", Signature { operands: &["", "distance?"], options: &[], clauses: &[], blocks: &[], form: "a shape and one distance: `s |> offset(0.02)`", either: &[] }),
     ("panel", Signature { operands: &[""], options: &["rows", "cols", "gap", "depth", "dist", "count", "seed"], clauses: &["on"], blocks: &[], form: "`s |> panel(rows: 2, cols: 3) on (planar on s)`", either: &[] }),
     ("path", Signature { operands: &[""], options: &[], clauses: &[], blocks: &[], form: "ONE axis: `path(a)`", either: &[] }),
-    ("pattern", Signature { operands: &[""], options: &["scale", "pitch"], clauses: &[], blocks: &[], form: "`pattern(noise, scale: 4)`", either: &[&["scale", "pitch"]] }),
+    ("pattern", Signature { operands: &[""], options: &["scale", "pitch", "frame", "stretch", "phase"], clauses: &[], blocks: &[], form: "`pattern(noise, scale: 4)`", either: &[&["scale", "pitch"]] }),
     ("pivot", Signature { operands: &["origin?"], options: &["about", "normal"], clauses: &[], blocks: &[], form: "`pivot(p, about: v)`", either: &[&["about", "normal"]] }),
     ("place", Signature { operands: &[""], options: &["by"], clauses: &["on", "of"], blocks: &["of"], form: "`place(frames) of { … }`", either: &[] }),
     ("planar", Signature { operands: &[], options: &["normal", "facing"], clauses: &["on"], blocks: &[], form: "`planar(normal: (0, 0, 1)) on s`", either: &[] }),
@@ -108,12 +106,12 @@ pub(crate) static SIGNATURES: &[(&str, Signature)] = &[
     ("strut", Signature { operands: &["", "thickness?"], options: &[], clauses: &[], blocks: &[], form: "a profile and a thickness: `strut(box, 0.1)`", either: &[] }),
     ("sweep", Signature { operands: &["profile"], options: &[], clauses: &["along"], blocks: &[], form: "ONE profile: `sweep(p) along r`", either: &[] }),
     ("tan", Signature { operands: &[""], options: &[], clauses: &[], blocks: &[], form: "one number: `tan(x)`", either: &[] }),
-    ("texture", Signature { operands: &[], options: &["image", "pattern", "colours", "scale", "pitch", "range", "decode", "filter"], clauses: &[], blocks: &[], form: "`texture(pattern: checker)`", either: &[&["image", "pattern"], &["scale", "pitch"]] }),
+    ("texture", Signature { operands: &[], options: &["image", "pattern", "colours", "scale", "pitch", "range", "frame", "stretch", "phase", "decode", "filter"], clauses: &[], blocks: &[], form: "`texture(pattern: checker)`", either: &[&["image", "pattern"], &["scale", "pitch"]] }),
     ("then", Signature { operands: &["", ""], options: &[], clauses: &[], blocks: &[], form: "two curves: `then(a, b)`", either: &[] }),
     ("thicken", Signature { operands: &["", "thickness?"], options: &[], clauses: &[], blocks: &[], form: "a surface and one thickness: `s |> thicken(0.04)`", either: &[] }),
     ("tubular", Signature { operands: &[], options: &["facing"], clauses: &["on"], blocks: &[], form: "`tubular on s`", either: &[] }),
     ("turns", Signature { operands: &[""], options: &[], clauses: &[], blocks: &[], form: "one number: `turns(x)`", either: &[] }),
-    ("weld", Signature { operands: &["", "*"], options: &["fillet", "k"], clauses: &[], blocks: &[], form: "`weld(a, b)` or `weld([a, b], fillet: 0.1)`", either: &[&["fillet", "k"]] }),
+    ("weld", Signature { operands: &["", "*"], options: &["fillet"], clauses: &[], blocks: &[], form: "`weld(a, b)` or `weld([a, b], fillet: 0.1)`", either: &[] }),
 ];
 
 /// `vocab.RENAMED_ARGS`: (head, old name -> present name).
@@ -121,12 +119,15 @@ pub(crate) static SIGNATURES: &[(&str, Signature)] = &[
 pub(crate) static RENAMED_ARGS: &[(&str, &str, &str)] = &[
     ("cone", "r_base", "radius_base"),
     ("cone", "r_top", "radius_top"),
+    ("elbow", "k", "fillet"),
+    ("fuse", "k", "fillet"),
     ("material", "base_color", "base_colour"),
     ("quad", "h", "height"),
     ("quad", "w", "width"),
     ("rect", "h", "height"),
     ("rect", "w", "width"),
     ("texture", "colors", "colours"),
+    ("weld", "k", "fillet"),
 ];
 
 /// `vocab.ARG_HINTS`: (head, wrong word -> what to write).
@@ -135,31 +136,30 @@ pub(crate) static ARG_HINTS: &[(&str, &str, &str)] = &[
     ("bevel", "corner", "nothing ever read it: a bevel has ONE corner form, and it has no taper"),
     ("bevel", "taper", "nothing ever read it: a bevel has ONE corner form, and it has no taper"),
     ("box", "on", "a solid does not embed on a face; to seat it write `attach(p, to: face @ (u, v))`"),
-    ("chain", "along", "the copies would ignore the path. Put each copy at a point of the path: `map(count: 9) of { i: index -> <part> |> align((path @ (i / 8))) }`"),
+    ("chain", "along", "the copies would ignore the path. A row follows a path: `linear(count: 9) along path of { … }`"),
     ("cone", "on", "a solid does not embed on a face; to seat it write `attach(p, to: face @ (u, v))`"),
     ("cube", "on", "a solid does not embed on a face; to seat it write `attach(p, to: face @ (u, v))`"),
     ("cyl", "on", "a solid does not embed on a face; to seat it write `attach(p, to: face @ (u, v))`"),
-    ("grid", "along", "the copies would ignore the path. Put each copy at a point of the path: `map(count: 9) of { i: index -> <part> |> align((path @ (i / 8))) }`"),
-    ("linear", "along", "the copies would ignore the path. Put each copy at a point of the path: `map(count: 9) of { i: index -> <part> |> align((path @ (i / 8))) }`"),
-    ("map", "along", "the copies would ignore the path. Put each copy at a point of the path: `map(count: 9) of { i: index -> <part> |> align((path @ (i / 8))) }`"),
-    ("mirror", "along", "the copies would ignore the path. Put each copy at a point of the path: `map(count: 9) of { i: index -> <part> |> align((path @ (i / 8))) }`"),
+    ("grid", "along", "the copies would ignore the path. A row follows a path: `linear(count: 9) along path of { … }`"),
+    ("map", "along", "the copies would ignore the path. A row follows a path: `linear(count: 9) along path of { … }`"),
+    ("mirror", "along", "the copies would ignore the path. A row follows a path: `linear(count: 9) along path of { … }`"),
     ("pattern", "colours", "for colours or a range write `texture(pattern: …, colours: …)`"),
     ("pattern", "decode", "it applies to an image: `texture(image: …)`"),
     ("pattern", "filter", "it applies to an image: `texture(image: …)`"),
     ("pattern", "range", "for colours or a range write `texture(pattern: …, colours: …)`"),
-    ("place", "along", "the copies would ignore the path. Put each copy at a point of the path: `map(count: 9) of { i: index -> <part> |> align((path @ (i / 8))) }`"),
+    ("place", "along", "the copies would ignore the path. A row follows a path: `linear(count: 9) along path of { … }`"),
     ("prism", "on", "a solid does not embed on a face; to seat it write `attach(p, to: face @ (u, v))`"),
-    ("radial", "along", "the copies would ignore the path. Put each copy at a point of the path: `map(count: 9) of { i: index -> <part> |> align((path @ (i / 8))) }`"),
+    ("radial", "along", "the copies would ignore the path. A row follows a path: `linear(count: 9) along path of { … }`"),
     ("radial", "gap", "it spaces the copies by `radius:` and `count:`"),
     ("radial", "spread", "it spaces the copies by `radius:` and `count:`"),
-    ("ring", "along", "the copies would ignore the path. Put each copy at a point of the path: `map(count: 9) of { i: index -> <part> |> align((path @ (i / 8))) }`"),
+    ("ring", "along", "the copies would ignore the path. A row follows a path: `linear(count: 9) along path of { … }`"),
     ("ring", "gap", "it spaces the copies by `radius:` and `count:`"),
     ("ring", "spread", "it spaces the copies by `radius:` and `count:`"),
     ("round", "corner", "nothing ever read it: a bevel has ONE corner form, and it has no taper"),
     ("round", "cuts", "it is an exact arc. For flat faces write `bevel(r, segments: n)`"),
     ("round", "segments", "it is an exact arc. For flat faces write `bevel(r, segments: n)`"),
     ("round", "taper", "nothing ever read it: a bevel has ONE corner form, and it has no taper"),
-    ("scatter", "along", "the copies would ignore the path. Put each copy at a point of the path: `map(count: 9) of { i: index -> <part> |> align((path @ (i / 8))) }`"),
+    ("scatter", "along", "the copies would ignore the path. A row follows a path: `linear(count: 9) along path of { … }`"),
     ("sphere", "on", "a solid does not embed on a face; to seat it write `attach(p, to: face @ (u, v))`"),
 ];
 
@@ -180,3 +180,49 @@ pub(crate) static WORD_ARGS: &[(&str, &str, &[&str])] = &[
     ("spherical", "facing", &["inward", "outward"]),
     ("tubular", "facing", &["inward", "outward"]),
 ];
+
+/// `vocab.NAME_ALIASES`: a called word, and what the language writes for it.
+#[rustfmt::skip]
+pub(crate) static NAME_ALIASES: &[(&str, &str)] = &[
+    ("add", "`union(a, b)` or `a ∪ b`"),
+    ("chamfer", "`bevel`"),
+    ("circ", "`disc` (filled) or `circle` (outline)"),
+    ("combine", "`union(a, b)` or `a ∪ b`"),
+    ("cylinder", "`cyl`"),
+    ("fillet", "`round`"),
+    ("intersection", "`intersect(a, b)` or `a ∩ b`"),
+    ("minus", "`difference(a, b)` or `a ∖ b`"),
+    ("rectangle", "`quad` (filled) or `rect` (outline)"),
+    ("rot", "`rotate`"),
+    ("smin", "`smoothmin`"),
+    ("sub", "`difference(a, b)` or `a ∖ b`"),
+    ("subtract", "`difference(a, b)` or `a ∖ b`"),
+    ("torus", "`sweep(disc(r)) along (circle(R))`"),
+    ("translate", "`move`"),
+    ("tube", "`annulus(inner, outer) |> extrude(height)`"),
+];
+
+/// `vocab.KEEPS_THE_MESH`, sorted.
+#[rustfmt::skip]
+pub(crate) static KEEPS_THE_MESH: &[&str] = &["abs", "acos", "align", "asin", "atan", "atan2", "axis", "bezier", "boundary", "bounds", "cap", "caps", "ceil", "chain", "clamp", "conical", "connect", "cos", "cylindrical", "deg", "double_sided", "edges", "faces", "floor", "frame", "grid", "group", "hash", "linear", "map", "material", "max", "min", "mirror", "mix", "mod", "move", "path", "pattern", "pivot", "place", "planar", "point", "radial", "rand", "remap", "reverse", "ring", "rotate", "rotx", "roty", "rotz", "scale", "scatter", "segment", "sin", "smoothstep", "spherical", "sqrt", "steps", "stops", "tan", "texture", "then", "tubular", "turns"];
+
+/// `vocab.TOPOLOGY_ARGS`, sorted.
+#[rustfmt::skip]
+pub(crate) static TOPOLOGY_ARGS: &[&str] = &["cols", "count", "density", "rows", "seed", "sides"];
+
+/// `vocab.COUNT_OPERANDS`: (head, how many of its first operands are counts).
+pub(crate) static COUNT_OPERANDS: &[(&str, usize)] = &[
+    ("grid", 2),
+    ("linear", 1),
+    ("map", 1),
+    ("radial", 1),
+    ("ring", 1),
+];
+
+/// The names of `vocab.SCALAR_FNS`.
+#[rustfmt::skip]
+pub(crate) static SCALAR_FNS: &[&str] = &["abs", "acos", "asin", "atan", "atan2", "ceil", "cos", "deg", "floor", "hash", "max", "min", "mod", "rand", "sin", "sqrt", "tan", "turns"];
+
+/// The names of `vocab.CONSTS`.
+#[rustfmt::skip]
+pub(crate) static CONST_NAMES: &[&str] = &["euler", "phi", "pi", "plastic", "supergolden", "tau", "varpi", "π", "τ", "φ", "ϖ", "ℯ"];

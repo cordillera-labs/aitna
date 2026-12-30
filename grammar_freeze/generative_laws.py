@@ -17,6 +17,12 @@ second kernel. It compares two programs of ONE kernel:
       (X @ a..b) @ t = X @ (a + (b − a)·t)    pieces compose
       C(X) builds  ⇒  C(X @ a..b) builds      a piece is the same kind of thing
 
+  SPELLING. The call form of an operator is its sign, on each sort that the sign accepts:
+      union(X, Y, Z)  =  X ∪ Y ∪ Z            the wires are equal, source locations aside
+
+  FUNCTION. A value that a `fn` returns is the value, with a result sort and with none:
+      C(op(f()))  =  C(op(X))                 where `fn f(): Sort = X`; the wires are equal
+
 `CASES` has one entry for each sort that a transform accepts, in the consumers that read
 that sort. The numbers and the motions come from a seed. Each program must also be
 ACCEPTED and BUILT, so a case that a kernel skips is red.
@@ -289,11 +295,12 @@ CASES = (
 @dataclasses.dataclass
 class Pieces:
     """Two bodies that denote the same thing. `built` true: the second one must only be
-    accepted and built whenever the first one is."""
+    accepted and built whenever the first one is. `exact` true: the wires must be equal."""
     name: str
     left: str
     right: str
     built: bool = False
+    exact: bool = False
 
 
 # a consumer of each sort that has a length or a chart; `{X}` is the value
@@ -352,8 +359,63 @@ def _pieces():
                      seat.replace("{X}", f"(({x} @ (0.2..0.7, 0.4..0.9)) @ (0.2, 0.5))"))
 
 
-PIECES = list(_pieces())
+_SPELL = {"union": "∪", "difference": "∖", "intersect": "∩"}
+_OPERANDS = {
+    "Solid": ("part p = {X}", ("cube({a})", "sphere({a})", "cyl(0.2, {b})")),
+    "Surface": ("part p = ({X}) |> extrude(0.1)",
+                ("quad({a}, {b})", "disc(0.3)", "(quad(0.2, 0.2) |> move((0.1, 0, 0)))")),
+    "Path, a selector": (
+        "let s: Solid = box((0, 0, 0), ({a}, {b}, 1))\npart p = s |> bevel({X}, radius: 0.02)",
+        ("∂ (planar(normal: (0, 0, 1)) on s)", "∂ (planar(normal: (1, 0, 0)) on s)")),
+}
+
+
+def _spellings():
+    for sort, (body, xs) in _OPERANDS.items():
+        for word, sign in _SPELL.items():
+            if sort.startswith("Path") and word != "intersect":
+                continue
+            for n in range(2, len(xs) + 1):
+                want = body.replace("{X}", f" {sign} ".join(xs[:n]))
+                forms = {"call": f"{word}({', '.join(xs[:n])})",
+                         "pipe": f"({xs[0]} |> {word}({', '.join(xs[1:n])}))"}
+                for k, x in forms.items():
+                    yield Pieces(f"{sort}: {word} of {n}, the {k} form", want,
+                                 body.replace("{X}", x), exact=True)
+
+
+    body, (x, _) = _OPERANDS["Path, a selector"]
+    for k, form in (("call", "boundary({})"), ("pipe", "(({}) |> boundary())")):
+        yield Pieces(f"Surface: boundary, the {k} form", body.replace("{X}", x),
+                     body.replace("{X}", form.replace("{}", x.removeprefix("∂ "))), exact=True)
+
+
+# a sort that has arithmetic: its annotation, a value, and the body that reads the result `v`
+_VALUES = {
+    "Texture": ("pattern(wave, pitch: {a})",
+                "part p = cube(1)\nfinish p with: material(roughness: smoothstep(v, 0.3, 0.7))"),
+    "Vec": ("({a}, {b}, 0.1)", "part p = cube(0.1) |> move(v)"),
+    "Distance": ("{a}", "part p = cyl(v, 1)"),
+}
+
+
+def _functions():
+    for sort, (x, read) in _VALUES.items():
+        for op in ("0.5 * X", "X * 0.5", "X + X", "X - 0.25 * X", "2 * (X + X)"):
+            want = f"let v = {op.replace('X', x)}\n{read}"
+            for ret in ("", f": {sort}"):
+                yield Pieces(f"{sort}: {op}, X from a fn{ret and ' with a result sort'}", want,
+                             f"fn f(){ret} = {x}\nlet v = {op.replace('X', 'f()')}\n{read}", exact=True)
+    x, read = _VALUES["Texture"]
+    for ret in ("", ": Texture"):         # a product of two scalar fields
+        yield Pieces(f"Texture: X * X, X from a fn{ret and ' with a result sort'}", f"let v = {x} * {x}\n{read}",
+                     f"fn f(){ret} = {x}\nlet v = f() * f()\n{read}", exact=True)
+
+
+PIECES = [*_pieces(), *_spellings(), *_functions()]
 for _p in PIECES:
+    if _p.exact:
+        continue
     if "@ (" in _p.name:
         if _p.name in ("quad @ (0..1, 0..1): extrude", "quad @ (0..1, 0..1): offset"):
             KNOWN[_p.name, "python"] = KNOWN[_p.name, "rust"] = _PATCH_GEOMETRY
@@ -361,6 +423,8 @@ for _p in PIECES:
         KNOWN[_p.name, "python"] = KNOWN[_p.name, "rust"] = _PART_OF_A_PATH
 
 # `generative_mesh_laws`, "operator: law"
+KNOWN["CUT, `scale:`", "python"] = KNOWN["CUT, `scale:`", "rust"] = \
+    "op-sem §3.8 reads `scale:` through the bounding box of the final part (AF-245)"
 KNOWN["sweep along the edges: POSE, a scale", "rust"] = \
     "a scale does not scale the profile that runs along an edge set"
 
@@ -390,14 +454,14 @@ def programs(case, seed: int) -> tuple[str, str, list]:
 # ------------------------------------------------------------------------------ the kernels
 def python_wire(src: str, path: str) -> dict | str:
     """The wire, or the first error or skip as text."""
-    from aitna import ir as IR
+    from aitna import ir as IR, picks
     from aitna.checker import check_text
     from aitna.parser_postfreeze import parse
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
         bad = [d for d in check_text(src, "law").diagnostics if d.severity == "error"]
         if bad:
             return f"the checker refuses it: {bad[0].code} {bad[0].msg}"
-        nodes = parse(src)
+        nodes = picks.program(parse(src), os.path.dirname(path))
         try:
             asset = IR.compile_ir(nodes[-1], {}, program=nodes, base_dir=os.path.dirname(path),
                                   source="law", source_root=None)
@@ -414,10 +478,19 @@ def rust_wire(env: dict | None) -> dict | str:
     return wire["skips"][0] if wire["skips"] else wire
 
 
+def _no_refs(v):
+    """A wire without its source locations and the name of its file."""
+    if isinstance(v, dict):
+        return {k: _no_refs(x) for k, x in v.items() if k != "source" and not k.endswith("source_ref")}
+    return [_no_refs(x) for x in v] if isinstance(v, list) else v
+
+
 def judge(case, base, moved, mat) -> str | None:
     for w in (base, moved):
         if isinstance(w, str):
             return w
+    if isinstance(case, Pieces) and case.exact:
+        return None if _no_refs(base) == _no_refs(moved) else "the two wires differ"
     if isinstance(case, Pieces):
         return None if case.built else difference(denoted(base), denoted(moved))
     return difference(posed(mat, denoted(base), case.parts, case.turns), denoted(moved))
@@ -461,6 +534,64 @@ def run(binary: str, seeds: list[int], verbose: bool) -> dict[tuple[str, str], s
     return bad
 
 
+# --------------------------------------------------------------------- the laws of a verdict
+_OPERANDS = ("sphere(1)", "cube(1)", "(sphere(1) |> scale((1, 1, 2)))", "(cube(1) |> bevel(0.1))",
+             "quad(1, 1)", "circle(1)", "(sphere(1) ∪ cube(1))")
+
+
+def verdict_pairs() -> dict[str, tuple[str, str]]:
+    """law -> two programs that each checker must refuse with the same codes, or accept.
+
+      SWAP  a rounded weld, a union and a blend have no first operand
+      NAME  `cube(g)` and `cube(size: g)` are one call, also when `g` is animated"""
+    from aitna import vocab
+    from grammar_freeze.gen_signatures import HEADS, _split, _with_g
+    shape = lambda e, pre="": f"law = shape {{\n{pre}  part p = {e}\n}}\n"
+    out = {}
+    for i, a in enumerate(_OPERANDS):
+        for b in _OPERANDS[i + 1:]:
+            for form in ("weld([{}, {}], fillet: 0.1)", "{} ∪ {}", "smoothmin({}, {}, k: 0.1)"):
+                out[f"SWAP, {form.format(a, b)}"] = shape(form.format(a, b)), shape(form.format(b, a))
+    anim = "  param g: scale in 0.1..0.9 = 0.2\n  animate g loop\n"
+    for head, sig in vocab.SIGNATURES.items():
+        pre, pos, named, clause, wrap, _ = HEADS[head]
+        args, last = _split(pos), len(_split(pos)) - 1
+        name = sig.operands[last].rstrip("?") if 0 <= last < len(sig.operands) else ""
+        if name in ("", "*") or not _with_g(args[last]) or "}\n" in pre:
+            continue
+        for what, value in (("a number", args[last]), ("an animated value", _with_g(args[last]))):
+            calls = []
+            for arg in (value, f"{name}: {value}"):
+                call = f"{head}({', '.join(args[:last] + [arg] + _split(named))}) {clause}"
+                calls.append(f"law = shape {{\n{anim}  {pre}{wrap.replace('{e}', call)}\n}}\n")
+            out[f"NAME, `{name}:` of `{head}`, {what}"] = tuple(calls)
+    return out
+
+
+def verdicts(binary: str, verbose: bool) -> dict[tuple[str, str], str]:
+    from aitna.checker import check_text
+    pairs = verdict_pairs()
+    with tempfile.TemporaryDirectory(prefix="aitna_verdicts_") as tmp:
+        files = []
+        for i, src in enumerate(s for pair in pairs.values() for s in pair):
+            files.append(os.path.join(tmp, f"{i:04d}.aitna"))
+            with open(files[-1], "w") as fh:
+                fh.write(src)
+        lines = subprocess.run([binary, "check", "--json", *files], capture_output=True, text=True,
+                               check=True).stdout.splitlines()
+    rust = iter([sorted({d["code"] for d in json.loads(ln)["diags"] if d["code"].startswith("E-")})
+                 for ln in lines])
+    bad = {}
+    for law, pair in pairs.items():
+        python = [sorted({d.code for d in check_text(s, "law").errors}) for s in pair]
+        for kernel, (a, b) in (("rust", (next(rust), next(rust))), ("python", python)):
+            if a != b:
+                bad[law, kernel] = f"one form gives {a or 'no error'}, and the other {b or 'no error'}"
+                if verbose:
+                    print(f"{kernel}: {law}\n  {bad[law, kernel]}\n{pair[1]}")
+    return bad
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(prog="python3 -m grammar_freeze.generative_laws")
     ap.add_argument("--seed", type=int, help="one seed (default: 0 to 7)")
@@ -479,6 +610,9 @@ def main() -> int:
     from grammar_freeze import generative_mesh_laws as MESH
     bad = run(os.path.abspath(binary), seeds, a.verbose)
     bad.update(MESH.run(os.path.abspath(binary), seeds[:3], a.verbose))
+    from grammar_freeze import generative_field_laws as FIELD
+    bad.update(FIELD.run(os.path.abspath(binary), seeds[:3], a.verbose))
+    bad.update(verdicts(os.path.abspath(binary), a.verbose))
     red = 0
     for key, why in bad.items():
         if key not in KNOWN:
@@ -488,7 +622,7 @@ def main() -> int:
         if key not in bad:
             red += 1
             print(f"HOLDS NOW, delete it from KNOWN: {key[1]} {key[0]}")
-    print(f"{len(CASES) + len(PIECES) + MESH.laws()} laws, {len(seeds)} seed(s), two kernels: "
+    print(f"{len(CASES) + len(PIECES) + MESH.laws() + FIELD.laws() + len(verdict_pairs())} laws, {len(seeds)} seed(s), two kernels: "
           f"{red} red, {len(bad.keys() & KNOWN.keys())} known")
     return 1 if red else 0
 

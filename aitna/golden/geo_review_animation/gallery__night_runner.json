@@ -584,7 +584,7 @@
       "code": "I-LOOSE",
       "parts": [
         "wheel_front_left__hub",
-        "wheel_front_left__spokes"
+        "wheel_front_left__spokes__bars"
       ],
       "suppressed": false
     },
@@ -600,7 +600,7 @@
       "code": "I-LOOSE",
       "parts": [
         "wheel_front_left__rim_barrel",
-        "wheel_front_left__spokes"
+        "wheel_front_left__spokes__bars"
       ],
       "suppressed": false
     },
@@ -616,7 +616,7 @@
       "code": "I-LOOSE",
       "parts": [
         "wheel_front_left__rim_light",
-        "wheel_front_left__spokes"
+        "wheel_front_left__spokes__bars"
       ],
       "suppressed": false
     },
@@ -656,7 +656,7 @@
       "code": "I-LOOSE",
       "parts": [
         "wheel_front_right__hub",
-        "wheel_front_right__spokes"
+        "wheel_front_right__spokes__bars"
       ],
       "suppressed": false
     },
@@ -672,7 +672,7 @@
       "code": "I-LOOSE",
       "parts": [
         "wheel_front_right__rim_barrel",
-        "wheel_front_right__spokes"
+        "wheel_front_right__spokes__bars"
       ],
       "suppressed": false
     },
@@ -688,7 +688,7 @@
       "code": "I-LOOSE",
       "parts": [
         "wheel_front_right__rim_light",
-        "wheel_front_right__spokes"
+        "wheel_front_right__spokes__bars"
       ],
       "suppressed": false
     },
@@ -728,7 +728,7 @@
       "code": "I-LOOSE",
       "parts": [
         "wheel_rear_left__hub",
-        "wheel_rear_left__spokes"
+        "wheel_rear_left__spokes__bars"
       ],
       "suppressed": false
     },
@@ -744,7 +744,7 @@
       "code": "I-LOOSE",
       "parts": [
         "wheel_rear_left__rim_barrel",
-        "wheel_rear_left__spokes"
+        "wheel_rear_left__spokes__bars"
       ],
       "suppressed": false
     },
@@ -760,7 +760,7 @@
       "code": "I-LOOSE",
       "parts": [
         "wheel_rear_left__rim_light",
-        "wheel_rear_left__spokes"
+        "wheel_rear_left__spokes__bars"
       ],
       "suppressed": false
     },
@@ -800,7 +800,7 @@
       "code": "I-LOOSE",
       "parts": [
         "wheel_rear_right__hub",
-        "wheel_rear_right__spokes"
+        "wheel_rear_right__spokes__bars"
       ],
       "suppressed": false
     },
@@ -816,7 +816,7 @@
       "code": "I-LOOSE",
       "parts": [
         "wheel_rear_right__rim_barrel",
-        "wheel_rear_right__spokes"
+        "wheel_rear_right__spokes__bars"
       ],
       "suppressed": false
     },
@@ -832,7 +832,7 @@
       "code": "I-LOOSE",
       "parts": [
         "wheel_rear_right__rim_light",
-        "wheel_rear_right__spokes"
+        "wheel_rear_right__spokes__bars"
       ],
       "suppressed": false
     },
@@ -1002,7 +1002,7 @@
         [
           "rear_wing__foils",
           "rear_wing__supports",
-          0.013875757474811444
+          0.014315776110469542
         ],
         [
           "tub",
@@ -1066,12 +1066,12 @@
         ],
         [
           "wheel_front_left__hub",
-          "wheel_front_left__spokes",
+          "wheel_front_left__spokes__bars",
           0.0064583753712496
         ],
         [
           "wheel_front_right__hub",
-          "wheel_front_right__spokes",
+          "wheel_front_right__spokes__bars",
           0.0064583753712496
         ],
         [
@@ -1126,22 +1126,22 @@
         ],
         [
           "wheel_rear_right__hub",
-          "wheel_rear_right__spokes",
+          "wheel_rear_right__spokes__bars",
           0.005812902040014688
         ],
         [
           "wheel_rear_left__hub",
-          "wheel_rear_left__spokes",
+          "wheel_rear_left__spokes__bars",
           0.005812874189821511
         ],
         [
           "wheel_front_left__rim_barrel",
-          "wheel_front_left__spokes",
+          "wheel_front_left__spokes__bars",
           0.005795179951266537
         ],
         [
           "wheel_front_right__rim_barrel",
-          "wheel_front_right__spokes",
+          "wheel_front_right__spokes__bars",
           0.005795179951266537
         ],
         [
@@ -1186,18 +1186,18 @@
         ],
         [
           "wheel_rear_right__rim_barrel",
-          "wheel_rear_right__spokes",
+          "wheel_rear_right__spokes__bars",
           0.005108518555552333
         ],
         [
           "wheel_rear_left__rim_barrel",
-          "wheel_rear_left__spokes",
+          "wheel_rear_left__spokes__bars",
           0.005108503656233084
         ],
         [
           "rear_wing__foils",
           "rear_wing__endplates",
-          0.004999995208891029
+          0.0049999952131542895
         ],
         [
           "exhausts",
@@ -1347,7 +1347,7 @@
         "wheel_front_left__hub",
         "wheel_front_left__rim_barrel",
         "wheel_front_left__rim_light",
-        "wheel_front_left__spokes",
+        "wheel_front_left__spokes__bars",
         "wheel_front_left__tire",
         "wheel_front_right__back_plate",
         "wheel_front_right__brake_disc",
@@ -1355,7 +1355,7 @@
         "wheel_front_right__hub",
         "wheel_front_right__rim_barrel",
         "wheel_front_right__rim_light",
-        "wheel_front_right__spokes",
+        "wheel_front_right__spokes__bars",
         "wheel_front_right__tire",
         "wheel_rear_left__back_plate",
         "wheel_rear_left__brake_disc",
@@ -1363,7 +1363,7 @@
         "wheel_rear_left__hub",
         "wheel_rear_left__rim_barrel",
         "wheel_rear_left__rim_light",
-        "wheel_rear_left__spokes",
+        "wheel_rear_left__spokes__bars",
         "wheel_rear_left__tire",
         "wheel_rear_right__back_plate",
         "wheel_rear_right__brake_disc",
@@ -1371,14 +1371,14 @@
         "wheel_rear_right__hub",
         "wheel_rear_right__rim_barrel",
         "wheel_rear_right__rim_light",
-        "wheel_rear_right__spokes",
+        "wheel_rear_right__spokes__bars",
         "wheel_rear_right__tire"
       ],
       "suppressed": false
     }
   ],
   "eval_skips": [],
-  "islands": 220,
+  "islands": 223,
   "ok": true,
   "parts": [
     "afterburners",
@@ -1413,7 +1413,7 @@
     "wheel_front_left__hub",
     "wheel_front_left__rim_barrel",
     "wheel_front_left__rim_light",
-    "wheel_front_left__spokes",
+    "wheel_front_left__spokes__bars",
     "wheel_front_left__tire",
     "wheel_front_right__back_plate",
     "wheel_front_right__brake_disc",
@@ -1421,7 +1421,7 @@
     "wheel_front_right__hub",
     "wheel_front_right__rim_barrel",
     "wheel_front_right__rim_light",
-    "wheel_front_right__spokes",
+    "wheel_front_right__spokes__bars",
     "wheel_front_right__tire",
     "wheel_rear_left__back_plate",
     "wheel_rear_left__brake_disc",
@@ -1429,7 +1429,7 @@
     "wheel_rear_left__hub",
     "wheel_rear_left__rim_barrel",
     "wheel_rear_left__rim_light",
-    "wheel_rear_left__spokes",
+    "wheel_rear_left__spokes__bars",
     "wheel_rear_left__tire",
     "wheel_rear_right__back_plate",
     "wheel_rear_right__brake_disc",
@@ -1437,7 +1437,7 @@
     "wheel_rear_right__hub",
     "wheel_rear_right__rim_barrel",
     "wheel_rear_right__rim_light",
-    "wheel_rear_right__spokes",
+    "wheel_rear_right__spokes__bars",
     "wheel_rear_right__tire"
   ],
   "pieces": 11,

@@ -13,10 +13,14 @@
  */
 
 import { docText } from "../docs/index.js";
-import { buildSystemPrompt } from "./prompt.js";
+import { makeConversationPrompt } from "./prompt.js";
 import { makeProvider, ANTHROPIC_MODELS } from "./providers.js";
+import {
+  OPENROUTER_MODELS, DEFAULT_KEY_LIMIT_USD, canUseOAuth, exchangeCode, startAuthorization,
+} from "./openrouter.js";
 import { DEFAULT_LIMITS, STOP_REASONS, runAgentTurn } from "./loop.js";
-import { loadSettings, saveSettings, isConfigured, DEFAULT_SETTINGS } from "./settings.js";
+import { loadSettings, saveSettings, isConfigured, keyFor } from "./settings.js";
+import { connectSources, canReach, unreachableMessage } from "./reach.js";
 import { registerWebMcp } from "./webmcp.js";
 import { summarizeArgs } from "./tools.js";
 
@@ -89,8 +93,11 @@ export function renderMarkdownLite(text) {
  * @param {object} o
  * @param {object} o.host      the tool host (see `tools.js`)
  * @param {function} o.getContext  () -> { path, lintTier, styleLint }
+ * @param {function} o.prepareRedirect  saves the designs before the page leaves; answers
+ *   the record that opens the same design again, or throws with a text for the visitor
+ * @param {function} o.reveal  shows the chat tab
  */
-export function installAgentPanel({ host, getContext = () => ({}) }) {
+export function installAgentPanel({ host, outsideHost = host, turn: turnHooks = {}, getContext = () => ({}), prepareRedirect, reveal }) {
   const log = $("chat-log");
   const input = $("chat-input");
   const sendBtn = $("chat-send");
@@ -109,6 +116,7 @@ export function installAgentPanel({ host, getContext = () => ({}) }) {
   let controller = null;
   let running = false;
   let cheatsheet = null;
+  let prompt = null;   // the pinned system prompt of this conversation
 
   // ---- transcript ---------------------------------------------------------
   const scroll = () => { log.scrollTop = log.scrollHeight; };
@@ -154,11 +162,23 @@ export function installAgentPanel({ host, getContext = () => ({}) }) {
     };
   }
 
+  // The policy of this page, from the header of its own address (`reach.js`).
+  const sources = fetch(location.pathname, { method: "HEAD" })
+    .then((r) => connectSources(r.headers.get("content-security-policy")))
+    .catch(() => null);
+
+  /** A text for the visitor when the page cannot call the chosen server, else "". */
+  async function refusedHost() {
+    if (settings.connector !== "openai" || !settings.baseUrl) return "";
+    return canReach(await sources, settings.baseUrl, location.origin)
+      ? "" : unreachableMessage(settings.baseUrl);
+  }
+
   // ---- connection state ---------------------------------------------------
   function syncConnection() {
     const ready = isConfigured(settings);
     if (ready) {
-      connLabel.textContent = settings.connector === "anthropic"
+      connLabel.textContent = settings.connector !== "openai"
         ? `${provider.label} · ${settings.model}`
         : `${settings.model} · ${settings.baseUrl}`;
       connLabel.classList.remove("dim");
@@ -180,6 +200,7 @@ export function installAgentPanel({ host, getContext = () => ({}) }) {
 
     const connector = el("select");
     for (const [value, label] of [["anthropic", "Anthropic (API key)"],
+      ["openrouter", "OpenRouter"],
       ["openai", "OpenAI-compatible (incl. local)"]]) {
       const option = document.createElement("option");
       option.value = value;
@@ -199,21 +220,53 @@ export function installAgentPanel({ host, getContext = () => ({}) }) {
       option.textContent = row.label;
       model.appendChild(option);
     }
+    const routerModel = el("input");
+    routerModel.type = "text";
+    routerModel.setAttribute("list", "chat-openrouter-models");
+    routerModel.placeholder = OPENROUTER_MODELS[0];
+    const suggestions = el("datalist");
+    suggestions.id = "chat-openrouter-models";
+    for (const id of OPENROUTER_MODELS) {
+      const option = document.createElement("option");
+      option.value = id;
+      suggestions.appendChild(option);
+    }
     const modelRow = labelled("model", model);
     const modelTextRow = labelled("model", modelText);
-    form.append(modelRow, modelTextRow);
+    const routerRow = labelled("model", routerModel);
+    routerRow.appendChild(suggestions);
+    form.append(modelRow, modelTextRow, routerRow);
+
+    // OpenRouter: the sign-in button, or the statement that a key is here.
+    const keyLimitInput = el("input");
+    keyLimitInput.type = "number";
+    keyLimitInput.min = "0";
+    keyLimitInput.step = "1";
+    keyLimitInput.value = String(DEFAULT_KEY_LIMIT_USD);
+    const connected = settings.connector === "openrouter" && !!settings.apiKey;
+    const connect = el("button", "chat-setup-connect", "Connect OpenRouter");
+    connect.type = "button";
+    const routerState = el("div", "chat-setup-state", connected
+      ? "Connected to OpenRouter. Disconnect erases the key from this browser."
+      : "You sign in at openrouter.ai, and it makes a key for this editor. The page leaves "
+        + "and comes back. Your design stays, and the chat starts again.");
+    const limitRow = labelled("key limit (USD)", keyLimitInput);
+    const routerBox = el("div", "chat-setup-openrouter");
+    routerBox.append(routerState);
+    if (!connected) routerBox.append(limitRow, connect);
+    form.append(routerBox);
 
     const baseUrl = el("input");
     baseUrl.type = "text";
     baseUrl.placeholder = "http://localhost:11434/v1";
     baseUrl.value = settings.baseUrl || "";
+    baseUrl.oninput = () => { key.value = keyFor(settings, connector.value, baseUrl.value); };
     const baseRow = labelled("base URL", baseUrl);
     form.append(baseRow);
 
     const key = el("input");
     key.type = "password";
     key.placeholder = "sk-…";
-    key.value = settings.apiKey || "";
     key.autocomplete = "off";
     const keyRow = labelled("API key", key);
     form.append(keyRow);
@@ -239,49 +292,117 @@ export function installAgentPanel({ host, getContext = () => ({}) }) {
 
     const save = el("button", null, "save");
     const forget = el("button", null, "forget key");
+    save.type = forget.type = "button";
     const actions = el("div", "chat-setup-actions");
     actions.append(save, forget);
     form.append(actions);
 
     function syncForm() {
-      const anthropic = connector.value === "anthropic";
-      modelRow.hidden = !anthropic;
-      modelTextRow.hidden = anthropic;
-      baseRow.hidden = anthropic;
-      keyRow.querySelector("span").textContent = anthropic ? "API key" : "API key (optional)";
-      if (anthropic) model.value = ANTHROPIC_MODELS.some((m) => m.id === settings.model)
-        ? settings.model : ANTHROPIC_MODELS[0].id;
-      else modelText.value = settings.connector === "openai" ? (settings.model || "") : "";
+      const kind = connector.value;
+      modelRow.hidden = kind !== "anthropic";
+      modelTextRow.hidden = kind !== "openai";
+      routerRow.hidden = routerBox.hidden = kind !== "openrouter";
+      baseRow.hidden = kind !== "openai";
+      keyRow.hidden = false;
+      keyRow.querySelector("span").textContent = kind === "anthropic" ? "API key"
+        : kind === "openrouter" ? "or paste a key" : "API key (optional)";
+      key.value = keyFor(settings, kind, baseUrl.value);
+      forget.textContent = kind === "openrouter" ? "disconnect" : "forget key";
+      const own = settings.connector === kind ? settings.model || "" : "";
+      if (kind === "anthropic") model.value = ANTHROPIC_MODELS.some((m) => m.id === own)
+        ? own : ANTHROPIC_MODELS[0].id;
+      else if (kind === "openai") modelText.value = own;
+      else {
+        routerModel.value = own || OPENROUTER_MODELS[0];
+        keyRow.hidden = kind === settings.connector && !!settings.apiKey;
+      }
     }
     connector.onchange = syncForm;
     syncForm();
 
+    // The form values that are not the key.
+    const choices = () => ({
+      connector: connector.value,
+      model: connector.value === "anthropic" ? model.value
+        : connector.value === "openrouter" ? routerModel.value.trim() || OPENROUTER_MODELS[0]
+          : modelText.value.trim(),
+      baseUrl: connector.value === "openai" ? baseUrl.value.trim() : "",
+      remember: remember.checked,
+      maxToolCalls: Math.max(1, Number(ceiling.value) || DEFAULT_LIMITS.maxToolCalls),
+      hardStopUsd: Math.max(0, Number(stop.value)),
+    });
+
     save.onclick = () => {
-      settings = {
-        ...settings,
-        connector: connector.value,
-        model: connector.value === "anthropic" ? model.value : modelText.value.trim(),
-        baseUrl: connector.value === "anthropic" ? "" : baseUrl.value.trim(),
-        apiKey: key.value.trim(),
-        remember: remember.checked,
-        maxToolCalls: Math.max(1, Number(ceiling.value) || DEFAULT_LIMITS.maxToolCalls),
-        hardStopUsd: Math.max(0, Number(stop.value)),
-      };
-      saveSettings(settings);
-      provider = makeProvider(settings);
+      use({ ...settings, ...choices(), apiKey: key.value.trim() });
       setup.hidden = true;
-      syncConnection();
+      refusedHost().then((refused) => { if (refused) addText("system", refused); });
     };
     forget.onclick = () => {
-      settings = { ...settings, apiKey: "", remember: false };
-      saveSettings(settings);
-      provider = makeProvider(settings);
+      use({ ...settings, apiKey: "", remember: false });
       key.value = "";
       remember.checked = false;
-      syncConnection();
+      if (connected) buildSetup();
+    };
+    connect.onclick = async () => {
+      if (!canUseOAuth(location)) {
+        addText("system", "OpenRouter sends a visitor back only to an `https` page or to `localhost`. "
+          + "Paste an OpenRouter key instead.");
+        return;
+      }
+      connect.disabled = true;
+      try {
+        const url = await startAuthorization({
+          location,
+          storage: sessionStorage,
+          crypto,
+          limit: keyLimitInput.value,
+          choices: choices(),
+          resume: await prepareRedirect(),
+        });
+        location.assign(url);
+      } catch (error) {
+        connect.disabled = false;
+        addText("system", `The page did not leave: ${error.message}`);
+      }
     };
 
     setup.appendChild(form);
+  }
+
+  /** Take new settings: store them (the key only with the opt-in) and rebuild the provider. */
+  function use(next) {
+    const moved = next.connector !== settings.connector;
+    settings = next;
+    saveSettings(settings);
+    provider = makeProvider(settings);
+    // The two wire shapes do not read each other's history.
+    if (moved && messages.length) {
+      messages = [];
+      prompt = null;
+      addText("system", "The provider changed, so the model starts a new conversation.");
+    }
+    syncConnection();
+  }
+
+  /** Finish what `takeOAuthReturn` found at boot. */
+  async function completeOAuth(found) {
+    reveal?.();
+    if (found.problem) {
+      addText("system", found.problem);
+      return;
+    }
+    try {
+      const apiKey = await exchangeCode({
+        fetchImpl: (url, init) => fetch(url, init), code: found.code, verifier: found.verifier,
+      });
+      use({ ...settings, ...found.choices, connector: "openrouter", apiKey });
+      addText("system", "OpenRouter is connected. "
+        + (settings.remember ? "This browser stores the key."
+          : "The key is in memory only: connect again after a reload."));
+    } catch (error) {
+      addText("system", `OpenRouter was not connected: ${error.message}. `
+        + "Try again, or make a key at openrouter.ai and paste it in **settings**.");
+    }
   }
 
   function labelled(text, control) {
@@ -297,8 +418,8 @@ export function installAgentPanel({ host, getContext = () => ({}) }) {
     if (!isConfigured(settings)) {
       addText("user", trimmed);
       addText("system",
-        "No model is connected. Click **connect**, choose Anthropic and paste an API key, "
-        + "or point the OpenAI-compatible connector at a local server such as "
+        "No model is connected. Click **connect**, then sign in with OpenRouter, "
+        + "paste an Anthropic API key, or point the OpenAI-compatible connector at a local server such as "
         + "`http://localhost:11434/v1`. The key stays in this browser and is sent only to "
         + "that provider. Everything else in the IDE works without one.");
       setup.hidden = false;
@@ -306,14 +427,27 @@ export function installAgentPanel({ host, getContext = () => ({}) }) {
       return;
     }
 
+    const refusal = turnHooks.refuse?.();
+    if (refusal) { addText("user", trimmed); addText("system", refusal); return; }
+
     addText("user", trimmed);
+    const refused = await refusedHost();
+    if (refused) {
+      addText("system", refused);
+      return;
+    }
+    // A second Enter can arrive while the policy loads.
+    if (running) return;
     running = true;
     controller = new AbortController();
     syncConnection();
 
-    if (cheatsheet === null) cheatsheet = (await docText("cheatsheet")) || "";
-    const system = buildSystemPrompt(cheatsheet, getContext());
-    provider.pushUser(messages, trimmed);
+    // This request is one checkpoint of the history.
+    await turnHooks.begin?.(trimmed);
+    if (cheatsheet === null) cheatsheet = (await docText("cheatsheet").catch(() => "")) || "";
+    prompt ??= makeConversationPrompt(cheatsheet);
+    const { system, text: stated } = prompt(trimmed, getContext());
+    provider.pushUser(messages, stated);
 
     const pending = new Map();
     const result = await runAgentTurn({
@@ -334,7 +468,7 @@ export function installAgentPanel({ host, getContext = () => ({}) }) {
         usage: (next) => { budget = next; syncConnection(); },
         error: () => { /* reported by the stop reason below */ },
       },
-    });
+    }).finally(() => turnHooks.end?.());
 
     running = false;
     controller = null;
@@ -347,8 +481,20 @@ export function installAgentPanel({ host, getContext = () => ({}) }) {
       [STOP_REASONS.HARD_STOP]:
         `Stopped at the hard spend stop of $${settings.hardStopUsd}. Raise it in settings to continue.`,
       [STOP_REASONS.INTERRUPTED]: "Interrupted at a tool boundary.",
-      [STOP_REASONS.REFUSAL]: "The model declined this request.",
-      [STOP_REASONS.ERROR]: `The provider call failed: ${result.detail || "unknown error"}`,
+      [STOP_REASONS.REFUSAL]:
+        `The model declined this request (stop reason: refusal${result.detail ? `, ${result.detail}` : ""}). `
+        + "The refused answer is not part of the conversation. Press **clear** before you ask "
+        + "in another way, because the request is still in the history.",
+      [STOP_REASONS.MAX_TOKENS]:
+        "The answer reached the output limit and is not complete (stop reason: max_tokens). "
+        + "No unfinished tool call ran. Say \"continue\" to go on, or ask for a smaller step.",
+      [STOP_REASONS.CONTEXT_FULL]:
+        "The conversation is too long for the model. Press **clear** to start a new one.",
+      [STOP_REASONS.ERROR]: `The provider call failed: ${result.detail || "unknown error"}`
+        + (/^https?:\/\/(localhost|127\.0\.0\.1)\b/.test(settings.baseUrl || "") && settings.connector === "openai"
+          ? `. Check that the server runs, and that it accepts requests from \`${location.origin}\` `
+            + "(for Ollama, set `OLLAMA_ORIGINS`)."
+          : ""),
     }[result.stop];
     if (note) addText("system", note);
   }
@@ -373,18 +519,19 @@ export function installAgentPanel({ host, getContext = () => ({}) }) {
   };
   clearBtn.onclick = () => {
     messages = [];
+    prompt = null;
     budget = { usd: 0, input: 0, output: 0 };
     log.innerHTML = "";
     syncConnection();
   };
 
   // The dormant second registration of the same schema (Part C item 4).
-  const webmcp = registerWebMcp(host);
+  const webmcp = registerWebMcp(outsideHost);
   if (webmcp.registered) {
     addText("system", `This browser exposes WebMCP; ${webmcp.count} IDE tools are registered for your own agent.`);
   }
 
   syncConnection();
-  return { send, getMessages: () => messages, getBudget: () => budget, webmcp,
+  return { send, completeOAuth, getMessages: () => messages, getBudget: () => budget, webmcp,
     getSettings: () => ({ ...settings, apiKey: settings.apiKey ? "<set>" : "" }) };
 }

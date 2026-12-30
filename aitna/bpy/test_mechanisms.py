@@ -33,6 +33,7 @@ from aitna.bpy import evaluator as E  # noqa: E402
 from aitna.bpy import realize as R  # noqa: E402
 from aitna.bpy import render as Rnd  # noqa: E402
 from aitna.parser_postfreeze import parse  # noqa: E402
+from aitna import picks as PK  # noqa: E402
 
 PASS, FAIL = [], []
 
@@ -96,7 +97,7 @@ TEETH = (
 
 def build(src, base):
     Rnd.clear_scene()
-    nodes = parse(src)
+    nodes = PK.program(parse(src), base)
     Rnd.PROGRAM, Rnd.BASE_DIR, Rnd.MAIN_SHAPE = nodes, base, None
     sd = Rnd.main_shape(nodes)
     with redirect_stdout(io.StringIO()):
@@ -304,14 +305,14 @@ def test_teeth():
     would not show that it can go red."""
     for shape, text, broken, sizes in TEETH:
         file, _, motion, _ports = next(m for m in T.MECHANISMS if m[1] == shape)
-        src = open(os.path.join(T.LIB, file + ".aitna")).read()
+        src = open(os.path.join(T.free_library(), file + ".aitna")).read()
         assert text in src, f"stale teeth row: {text}"
         with tempfile.TemporaryDirectory() as td:
             path = os.path.join(td, file)
             with open(path + ".aitna", "w") as f:
                 f.write(src.replace(text, broken))
             fixture = T.fixture(file, shape, motion, sizes).replace(
-                os.path.join(T.LIB, file), path)
+                os.path.join(T.free_library(), file), path)
             found = penetrations(*build(fixture, td))
         check(f"teeth: {broken}", [] if found else ["the probe saw nothing"])
 
