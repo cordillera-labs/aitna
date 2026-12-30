@@ -283,6 +283,35 @@ BOUNDARY = [
      "let m = material(roughness: texture(pattern: noise, pitch: 0.01))\n"
      "d = shape {\n  part b = sphere(1)\n  finish (spherical() on b) with: m uv:chart\n}\n",
      "E-TEX-METRIC"),
+    *((f"finish_list_{name}",
+       "d = shape {\n  let r = material(roughness: 0.3)\n  let g = material(roughness: 0.6)\n"
+       "  let peg = cyl(0.1, 2)\n  part a = cube(0.2)\n  part b = cube(0.2) |> move((0.5, 0, 0))\n"
+       f"  {line}\n}}\n", want) for name, line, want in (
+           ("of_parts", "finish [a, b] with: r", "CLEAN"),
+           ("by_name", "let both = [a, b]\n  finish both with: [r, g]", "CLEAN"),
+           ("of_faces", "finish [(planar(normal: (0, 0, 1)) on a), b] with: [r, g]", "CLEAN"),
+           ("empty", "finish [] with: r", "E-ARG"),
+           ("nested", "finish [a, [b]] with: r", "E-SORT"),
+           ("let_solid", "finish [a, peg] with: r", "E-SORT"),
+           ("faces_of_list", "finish (faces([a, b])) with: r", "E-SORT"),
+           ("no_name", "finish [a, lid] with: r", "E-NAME"))),
+    ("finish_on_a_let", "d = shape {\n  let peg = cyl(0.1, 2)\n  part a = cube(0.2)\n"
+     "  finish peg with: material(roughness: 0.3)\n}\n", "E-SORT"),
+    ("joint_on_a_list", "d = shape {\n  part a = cube(0.2)\n  part b = cube(0.2) |> move((0.5, 0, 0))\n"
+     "  joint j = hinge [a, b] to: axis(segment((0, 0, 0), (0, 1, 0))) -> t: angle in 0..1\n}\n",
+     "E-REL-SUBJECT"),
+    # a selector with no arguments needs no parentheses (AF-385)
+    ("pitch_on_bare_spherical_chart",
+     "d = shape {\n  part b = sphere(1)\n"
+     "  finish (spherical on b) with: texture(pattern: checker, pitch: 0.03) uv:chart\n}\n",
+     "E-TEX-METRIC"),
+    ("pitch_on_bare_conical_chart",
+     "d = shape {\n  part c = cone(1, 0.5, 2)\n  let s = conical on c\n"
+     "  finish s with: texture(pattern: checker, pitch: 0.03) uv:chart\n}\n",
+     "E-TEX-METRIC"),
+    ("lathe_with_both_ends_on_the_axis",
+     "d = shape {\n  let w = polyline([(0,0,0), (0.06,0,0), (0.06,0,0.09), (0,0,0.09)])\n"
+     "  part p = revolve(w, tau)\n}\n", "CLEAN"),
     ("pitch_in_mix_on_conical_chart",
      "d = shape {\n  part c = cone(1, 0.5, 2)\n  let s = conical() on c\n"
      "  finish s with: material(base_colour: mix((1, 0, 0), (0, 0, 1), mask: pattern(wave, pitch: 0.02))) uv:chart\n}\n",
@@ -1010,6 +1039,8 @@ BOUNDARY = [
         ("by_the_clause", "finish a with: skin inside: pine", "CLEAN"),
         ("on_a_face_gives_the_look", "finish (faces(a)) with: skin", "CLEAN"),
         ("of_a_face", "finish (faces(a)) with: skin inside: pine", "E-ARG"),
+        ("of_a_list_of_parts", "part b = cube(1) |> move((3, 0, 0))\n  finish [a, b] with: skin inside: [pine, pine]", "CLEAN"),
+        ("of_a_face_in_a_list", "finish [a, (faces(a))] with: skin inside: pine", "E-ARG"),
         ("under_an_inside", "finish a with: pine inside: skin", "E-ARG"),
         ("under_an_inside_key", "finish a with: material(inside: skin)", "E-ARG"),
         ("with_a_density", "finish a with: material(density: 510, inside: pine)", "E-ARG"),

@@ -210,6 +210,7 @@ impl Writer {
         // coordinate with no repeat, because the repeat has a jump.
         // The rows of a frame hold the scale, so the coordinate is ready.
         let mut ready = false;
+        let mut along = String::from("N.yzx");
         let (q, dq, input, flat) = match at {
             Reading::Solid if s.axes().is_some() => {
                 let (c, axes) = s.axes()?;
@@ -226,6 +227,8 @@ impl Writer {
                     self.constant([a[0], a[1], a[2], w])
                 });
                 ready = true;
+                let n = rows.iter().map(|r| format!("dot(normalize({r}.xyz), N)")).collect::<Vec<_>>();
+                along = format!("vec3({})", n.join(", "));
                 let i = if s.metric { "P" } else { "G" };
                 let at = |v: String| {
                     let d = rows.iter().map(|r| format!("dot({r}, {v})")).collect::<Vec<_>>();
@@ -249,6 +252,8 @@ impl Writer {
         };
         let n = self.leaves - 1;
         let w = format!("w{n}");
+        // `texbake::on_flat_face`: the rows of a frame hold its axes, times a scale
+        let on_face = at == Reading::Solid && matches!(s.kind, Kind::Checker | Kind::Grid | Kind::Dots);
         let _ = writeln!(
             self.fields,
             "  float {w} = aitnaMax(aitnaW{input}) * {a}.w;"
@@ -257,6 +262,12 @@ impl Writer {
         let (q, dq) = match ready {
             true => (q, dq),
             false => (format!("{q} * {a}.w"), format!("{dq} * {a}.w")),
+        };
+        let q = if on_face {
+            self.inputs.insert("N".into());
+            format!("aitnaFlat({q}, {along})")
+        } else {
+            q
         };
         // the one number that a banded kind reads, with its phase
         let banded = |p: &str| match (s.kind, &phase) {
@@ -448,6 +459,7 @@ fn luminances(n: &TexNode, at: Reading) -> Vec<f64> {
                     p: h.map(|v| v * side),
                     lo: [0.0; 3],
                     span: [side; 3],
+                    n: [0.0; 3],
                 }),
             };
             luminance(sample_node_at(n, &s))
@@ -497,7 +509,7 @@ pub fn lower(channels: &[(&str, &TexNode, Reading)]) -> Option<Lowered> {
     if w.leaves == 0 || w.leaves > MAX_LEAVES || w.constants.len() > MAX_CONSTANTS {
         return None;
     }
-    const AT: &str = "vec3 P, vec3 G, vec2 U0, vec2 U1, vec2 U2, vec2 U3";
+    const AT: &str = "vec3 P, vec3 G, vec3 N, vec2 U0, vec2 U1, vec2 U2, vec2 U3";
     let mut glsl = defines;
     let _ = writeln!(glsl, "uniform vec4 aitnaK[{}];", w.constants.len());
     if !outs.is_empty() {
@@ -677,7 +689,7 @@ mod tests {
             .map(|(name, node, at)| {
                 let low = lower(&[("base_colour", &node, at), ("normal", &node, at)])
                     .expect("each case has a shader form");
-                let value = |g: [f64; 3], p: [f64; 3], uv: [f64; 2]| {
+                let value = |g: [f64; 3], p: [f64; 3], uv: [f64; 2], n: [f64; 3]| {
                     let s = Sample {
                         uv,
                         puv: [uv[0].rem_euclid(1.0), (1.0 - uv[1]).rem_euclid(1.0)],
@@ -685,6 +697,7 @@ mod tests {
                             p,
                             lo: LO,
                             span: SPAN,
+                            n,
                         }),
                     };
                     let _ = g;
@@ -697,14 +710,21 @@ mod tests {
                     // the normalized position, from the float32 one
                     let g = [0, 1, 2].map(|k| f64::from(((p[k] - LO[k]) / SPAN[k]) as f32));
                     let uv = [3.0 * rand() - 1.0, 3.0 * rand() - 1.0].map(|v| f64::from(v as f32));
-                    let v = value(g, p, uv);
+                    // a face across each axis in turn, up and down, and a face across none
+                    let mut n = [0.0; 3];
+                    match points.len() % 8 {
+                        i @ 0..6 => n[i / 2] = if i % 2 == 0 { 1.0 } else { -1.0 },
+                        _ => n = [0.6, 0.0, -0.8],
+                    }
+                    let n = n.map(|c| f64::from(c as f32));
+                    let v = value(g, p, uv, n);
                     let e = 2e-6;
                     let flat = [-e, e].into_iter().all(|d| {
-                        let near = value(g, p.map(|x| x + d), uv.map(|x| x + d));
+                        let near = value(g, p.map(|x| x + d), uv.map(|x| x + d), n);
                         (0..3).all(|k| (near[k] - v[k]).abs() < 1e-3)
                     });
                     if flat {
-                        points.push(json!([p, g, uv]));
+                        points.push(json!([p, g, uv, n]));
                         values.push(json!(v.map(|x| x as f32)));
                     }
                 }

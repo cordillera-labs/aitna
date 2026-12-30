@@ -613,6 +613,19 @@ fn geometry_record(
                 .collect();
             attrs.push(("aitnaG".into(), 3, floats(&v)));
         }
+        if inputs.contains("N") {
+            // one normal for the three corners, so it does not change over the face
+            let v: Vec<[f32; 3]> = by_slot
+                .iter()
+                .flatten()
+                .flat_map(|&t| {
+                    let tex = tris[t].map(|v| pos[v as usize]);
+                    let turned = mesh.tex_of(t).linear_det() < 0.0;
+                    [aitna_core::texbake::face_normal(&tex, turned).map(|c| c as f32); 3]
+                })
+                .collect();
+            attrs.push(("aitnaN".into(), 3, floats(&v)));
+        }
     }
     let index: Vec<u8> = (packed.indices.iter().flatten())
         .flat_map(|i| i.to_le_bytes())

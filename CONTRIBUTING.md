@@ -57,6 +57,14 @@ python3 -m aitna.test_fmath                             # Python must then match
 
 Never regold it from Python. A disagreement means the Python port drifted.
 
+CI runs the Rust tests with the profile `ci`: it is optimized, and it keeps the
+assertions and the overflow checks of a debug build. A full run of the core tests is
+faster with it, and a run of one test after a small change is faster without it:
+
+```bash
+cd rust && cargo nextest run --cargo-profile ci -p aitna-core   # all, as in CI
+```
+
 The grammar conformance harness pins the frozen grammar (see `spec/GRAMMAR_SPEC.md`).
 Run from the repo root, with the root on the path so the scripts can import `aitna`:
 

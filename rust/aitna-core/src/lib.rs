@@ -37,6 +37,7 @@ pub mod chart;
 pub mod checker;
 pub mod compile;
 pub mod csg;
+mod csg_store;
 pub mod curve;
 /// Whether a `param` reaches a shape through its DOF expressions alone.
 pub mod dof_reach;

@@ -6,7 +6,7 @@
     "keypad_panel": {
       "slots": [
         {
-          "area": 0.792563233,
+          "area": 0.797843236,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 0.792563233
+      "total_area": 0.797843236
     },
     "keys__0__pad": {
       "slots": [
         {
-          "area": 0.00202400009,
+          "area": 0.00237599999,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 0.00202400009
+      "total_area": 0.00237599999
     },
     "keys__1__pad": {
       "slots": [
         {
-          "area": 0.00202400114,
+          "area": 0.00237600116,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,12 +76,12 @@
           }
         }
       ],
-      "total_area": 0.00202400114
+      "total_area": 0.00237600116
     },
     "keys__2__pad": {
       "slots": [
         {
-          "area": 0.00202400009,
+          "area": 0.00237599999,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -101,12 +101,12 @@
           }
         }
       ],
-      "total_area": 0.00202400009
+      "total_area": 0.00237599999
     },
     "keys__3__pad": {
       "slots": [
         {
-          "area": 0.00202400114,
+          "area": 0.00237600116,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -126,7 +126,7 @@
           }
         }
       ],
-      "total_area": 0.00202400114
+      "total_area": 0.00237600116
     }
   },
   "shape": "keypad_grid_probe"

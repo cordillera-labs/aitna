@@ -182,6 +182,8 @@ pub struct Mark {
     /// to `anchors`. `None` ⇒ every anchor uses the scalar `theta`.
     pub thetas: Option<Vec<f64>>,
     pub theta: f64,
+    /// Did a layout that turns its copies (`ring`, `radial`) give `theta`? Set on an instance.
+    pub turned: bool,
 }
 
 impl Mark {
@@ -224,6 +226,7 @@ impl Mark {
                 m.anchors = None;
                 m.variants = None;
                 m.thetas = None;
+                m.turned = thetas.is_some();
                 m
             })
             .collect()
@@ -240,6 +243,7 @@ impl Mark {
             u: self.u,
             v: self.v,
             theta: self.theta,
+            turned: self.turned,
         }
     }
 }
@@ -1829,7 +1833,18 @@ impl<'a> Env<'a> {
         self.dep_stack.push(HashSet::new());
         // The definition sees its own scope alone. A caller's binder or block `let`
         // can have the name of something that the definition reads.
-        let out = self.eval_in(self.scope_of_def(name, expr), expr);
+        // The file evaluates each of its names one time, as the outer `Env` of the reference
+        // does: `finish a with: red inside: pine` and `let skin = material(…, inside: pine)`
+        // hold ONE material, with one `mid`.
+        let scope = self.scope_of_def(name, expr);
+        let held = (scope == Scope::File).then(|| self.cache_file.get(name).cloned()).flatten();
+        let out = match held {
+            Some(v) => Ok(v),
+            None => self.eval_in(scope, expr),
+        };
+        if let (Scope::File, Ok(v)) = (scope, &out) {
+            self.cache_file.insert(name.to_string(), v.clone());
+        }
         let frame = self.dep_stack.pop().unwrap();
         self.deps.insert(name.to_string(), frame);
         self.resolving.pop();
@@ -2920,6 +2935,7 @@ impl<'a> Env<'a> {
                         variants: None,
                         thetas: None,
                         theta: 0.0,
+                        turned: false,
                     })));
                 }
                 _ => {}
@@ -3654,6 +3670,7 @@ impl<'a> Env<'a> {
             variants: if uniform { None } else { Some(variants) },
             thetas: if any_theta { Some(thetas) } else { None },
             theta: 0.0,
+            turned: false,
         }))
     }
 

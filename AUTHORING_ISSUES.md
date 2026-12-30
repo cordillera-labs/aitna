@@ -6723,7 +6723,8 @@ Until then, the message can say "give the `fracture` a `gap:`".
 
 **Kind:** a common program gives a wrong picture, with no message · both kernels · found with the page "Patterns" (2026-12-30)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-30):** a flat face across the cells of a `checker`, a `grid` or `dots` reads the middle of the cell inside it, in both kernels and in the live shader (op-sem, "A face across the cells").
+The finding:
 
 ```aitna
 m = shape {
@@ -6747,7 +6748,8 @@ must not count: the face is not a cut through the cells but their boundary.
 
 **Kind:** a silent no-op · both kernels · the cheatsheet does not say it · found with the page "Projection" (2026-12-30)
 
-**STATUS — OPEN, untriaged.** `finish box with: tiles uv: chart` on a `cube` keeps the solid pattern. So does
+**STATUS — FIXED (2026-12-30):** a part with no chart of its own takes the 2-D reading over the box projection, in metres for a `pitch:`. A finish that names a set of faces does too.
+The finding: `finish box with: tiles uv: chart` on a `cube` keeps the solid pattern. So does
 `finish (faces(box)) with: tiles uv: chart`, although the specification says "a `faces …` family textures per-face".
 `finish (planar(normal: (0, 0, 1)) on box) with: tiles uv: chart` works. On a whole `cyl`, the wall gets the chart and the two caps do not.
 
@@ -6761,7 +6763,8 @@ warning, and one line in the cheatsheet: "`uv: chart` needs one face or one wall
 
 **Kind:** a silent wrong result · both kernels · found with the page "Patterns" (2026-12-30)
 
-**STATUS — OPEN, untriaged.** `finish tiles with: [a, b, c]` gives each copy its entry.
+**STATUS — FIXED (2026-12-30):** copy `i` takes entry `i mod len`, and `planar` with a list names that face of each part of each copy. A finish with ONE material on a whole array of assemblies is AF-235, which stays open.
+The finding: `finish tiles with: [a, b, c]` gives each copy its entry.
 `finish (planar(normal: (0, 0, 1)) on tiles) with: [a, b, c]` paints that face of EACH copy with `a`. Both checkers accept it.
 The cheatsheet says that a list "cycles per element over an array part", and that a face selector on an array paints
 "that face of EACH part of each copy". An author puts the two together.
@@ -6772,7 +6775,8 @@ The cheatsheet says that a list "cycles per element over an array part", and tha
 
 **Kind:** the two checkers differ · Rust · found with the page "Projection" (2026-12-30)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-30):** `chart_head` reads the bare name. A comparison of 347 programs with and without the parentheses found no other rule with the gap.
+The finding:
 
 ```aitna
 m = shape {
@@ -6790,7 +6794,8 @@ Python: `E-TEX-METRIC`. Rust: no diagnostic. `chart_head` in `sem.rs` reads the 
 
 **Kind:** the file is legal and a common reader shows it wrong · found with the page "Images" (2026-12-30)
 
-**STATUS — OPEN, untriaged.** The exporter writes `magFilter` 9728 (NEAREST) with `minFilter` 9987 (LINEAR_MIPMAP_LINEAR). The
+**STATUS — FIXED (2026-12-30):** a nearest sampler has `minFilter` 9986, and Blender 5.2 imports the texture as `Closest`.
+The finding: The exporter writes `magFilter` 9728 (NEAREST) with `minFilter` 9987 (LINEAR_MIPMAP_LINEAR). The
 importer of Blender 5.2.2 then sets the image node to Linear, so pixel art is blurred. `tools/readme/studio.py` repairs it for our pictures.
 
 **Proposed fix.** Write `minFilter` 9984 or 9986 (a NEAREST filter in each level) for `filter: nearest`, and test the import.
@@ -6800,7 +6805,7 @@ importer of Blender 5.2.2 then sets the image node to Linear, so pixel art is bl
 **Kind:** the reference is wrong · found with the pages of `materials/` (2026-12-30)
 
 **STATUS — FIXED 2026-12-30.** The cheatsheet says what the kernels do in each of the five places. Points 4 and 5
-name AF-383 and AF-384, which stay open.
+name AF-383 and AF-384, which are fixed.
 
 1. **The cup has no floor.** `revolve` gives a cup as `polyline([(0.05,0,0),(0.06,0,0),(0.06,0,0.09),(0.053,0,0.09),(0.053,0,0.012),(0.05,0,0.012)])`.
    No point has the radius 0, so the result is a tube with a small lip and a hole of 10 cm in its bottom. The points
@@ -6816,7 +6821,8 @@ name AF-383 and AF-384, which stay open.
 
 **Kind:** a false suggestion · both checkers · found with the page "Glass" (2026-12-30)
 
-**STATUS — OPEN, untriaged.** The cup of AF-387, also with its first point repeated at the end, gets "part 'cup' is a
+**STATUS — FIXED (2026-12-30):** no advice for a full turn of a `polyline` or a `catmull` that ends where it starts, or on the axis (`_closed_lathe`).
+The finding: The cup of AF-387, also with its first point repeated at the end, gets "part 'cup' is a
 standalone one-sided flat — it is invisible from behind". The cheatsheet calls that form "a WATERTIGHT lathed shell
 (physically solid-walled)". An author who follows the advice makes a closed body double-sided.
 
@@ -6960,11 +6966,37 @@ vector, `rotate(0.25◌, (1, 0, 0))`. An author expects the word, because `mirro
 **Proposed fix.** Let `rotate` take the axis words `x`, `y` and `z`, as `mirror` does, or refuse the word in both
 checkers with a message that shows the vector.
 
+## AF-413 — `(quad(…) |> rotz(…)) on face` is legal in Rust only, and paints the whole part
+
+**Kind:** the two parsers disagree, and a finish goes to the wrong place with no message · found with the crate of the
+showcase (2026-12-30)
+
+**STATUS — REPAIRED on `feat/decal-any-shape` (2026-12-30).** The entry closes when that branch lands.
+
+```aitna
+let white: Material = material(base_colour: (0.72, 0.7, 0.62), roughness: 0.6)
+m = shape {
+  part b = cube(1)
+  surface front = planar(normal: (0, 1, 0)) on b
+  surface dash = (quad(0.05, 0.3) |> rotz(0.125◌)) on front @ (30%, 50%)
+  finish dash with: white
+}
+```
+
+The Python parser refuses the `on` after the bracket (`E-PARSE`). `aitna check` has no diagnostic, `aitna review` has no
+`finish_errors`, and the GLB has a white cube with no decal. A union, `(quad(0.2) ∪ disc(0.15)) on front`, does the
+same. A plain `polygon(…) on front` gives `E-CAP` in both.
+
+**Proposed fix.** Accept each flat shape as a mark: the mask of a decal needs only an inside test, and an arrow or a
+stencil letter needs `polygon`, `∪` and `rotz`. Until then, `aitna check` refuses an `on` after a bracket, as the Python
+parser does.
+
 ## AF-397 — a picture on a part is mirrored on three sides in the GLB
 
 **Kind:** a silent wrong picture · the Rust GLB only, the Blender reference is correct · found with the letter F (2026-12-30)
 
-**STATUS — OPEN.** The repair comes after the branch of the decals of any shape.
+**STATUS — DONE 2026-12-30.** Held by `the_box_unwrap_mirrors_no_side` (`texbake.rs`) and `rp_picture_sides` (render
+parity). Blender also read a repeated picture from another corner; both read it from the corner of the box now.
 
 ```aitna
 m = shape {
@@ -7015,3 +7047,49 @@ The message was "`move` moves a shape, a path, a surface or a frame, not a numbe
 looked for a declaration, because `axis: x` is written so. A declaration now wins. The `axis` of
 a `mirror` stays the word, also beside a body or a DOF with that name. No diagnostic of the 1259
 `.aitna` files of the repository changed.
+
+## AF-395 — the clip of a freed `ratio` joint ignores its rail
+
+**Kind:** a silent wrong motion · both kernels, in 0.2.0 · found with the page of the joints (2026-12-30)
+
+**STATUS — FIXED (2026-12-30).** Operational semantics, "DOF units by sort".
+
+`slide a to:(segment((0, 0, 0), (0.27, 0, 0))) -> s: ratio in 0..1 rest: 0` with `animate` moved by 1 m and
+not by 0.27 m. A hinge with `ratio in 0..0.5` turned by 0.5 rad and not by half a turn. The joint row scaled the rest
+value by the rail, and it did not scale the domain or the `over` range. The pose slider of the IDE and the
+reachable range of `W-CLASH` read the same domain.
+
+The row now has one factor, `dof_scale`, and all of them take it. An instance with a scale multiplies it. Five corpus
+clips change: `beam_scanner`, `desk_drawer_front`, `escape_pod_hatch`, `hydraulic_ram`, `stamp_press`.
+`joint_travel.rs` measures the travel against the rail, and compares each `ratio` joint with its twin in metres or radians.
+
+The same change repairs three more:
+
+1. A `distance in 0..rail` domain read the DEFAULT of the param `rail`, also when the build had another value.
+2. The clip of a slide in an instance with a scale did not take the scale.
+3. A range with no width, or one that goes down (`over 1..0`), became `0..tau`.
+
+**What the review now finds in the corpus.** `beam_scanner`: the scanner goes through `post_right`. `airlock_keypad`
+and `keypad_grid_probe`: each key sinks 10 mm into a panel that has no pocket. `conveyor_segment`: the carrier goes into the
+far roller. These were faults of the assets, and they are REPAIRED. Two of them came from one trap: DOF 0 is the place of the
+part and not the start of the rail. The cheatsheet says so at `slide` now. **OPEN:** the range that covers a rail from
+its middle, `ratio in -0.5..0.5`, is correct and gets a `W-RANGE`.
+
+**A value that leaves its domain in motion** (found here, since AF-31). With `param u: ratio in 0..1` in `link`,
+`map(count: 8) of { i: index -> link(u: phase + i / 8) }` and `animate phase loop`, `aitna check` says OK. The export
+refuses with `E-CONSTR` and writes no file (since AF-395; before, it wrote a file that stood still and said nothing). The
+message does not say that the value comes from the clip. **OPEN:** `check` compares the range of each channel, through the
+arguments of an instance, with the domain that receives it.
+
+## AF-309 — an `over` range reads the default of a param, and not its value
+
+**Kind:** a wrong motion with a slider value · both kernels · found with AF-395 (2026-12-30)
+
+**STATUS — OPEN.**
+
+`animate j over 0..rail`, with `--params '{"rail": 0.5}'` and a default of 0.27, moves by 0.27. `shape_animations`
+evaluates the `animate` line in an environment of defaults, in both kernels. Without `over`, the domain of the joint is
+correct since AF-395. Operational semantics §9.3 says that a slider value reaches every key.
+
+**Proposed fix.** Evaluate the `animate` lines with the params of the build. For an instance, use the
+arguments of the instance.

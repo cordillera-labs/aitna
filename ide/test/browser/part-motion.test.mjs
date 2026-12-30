@@ -78,3 +78,31 @@ for (const mode of ["glb", "three"]) {
       assert.ok(half.out.free[5] - half.out.free[2] > 1.2 * (rest.out.free[5] - rest.out.free[2]));
     });
 }
+
+test("the pose slider of a ratio joint takes the part to the end of its rail",
+  { timeout: 120_000 }, async (t) => {
+    const page = await harness.newPage(t);
+    await openExample(page, "faceted_gem.aitna", "faceted_gem");
+    await page.evaluate((src) => window.__ideTest.setSource(src), `s = shape {
+  part a = cube(0.02)
+  joint j = slide a to:(segment((0, 0, 0), (0.27, 0, 0))) -> d: ratio in 0..1 rest: 0
+}
+`);
+    const place = (end) => page.evaluate(async (at) => {
+      const row = [...document.querySelectorAll(".ctl-row")]
+        .find((r) => r.querySelector("label")?.title === "j");
+      const input = row.querySelector("input[type=range]");
+      input.value = input[at];
+      input.dispatchEvent(new Event("input"));
+      for (let i = 0; i < 20; i++) await new Promise((done) => requestAnimationFrame(done));
+      return [Number(input.value), ...window.__ide.partMeshes.get("a")[0].matrix.elements.slice(12, 15)];
+    }, end);
+    await page.waitForFunction(() => window.__ide.partMeshes.has("a")
+      && window.__ideTest.renderState().renderedFinal && !window.__ideTest.isBuilding()
+      && [...document.querySelectorAll(".ctl-row label")].some((l) => l.title === "j"),
+    null, { timeout: 60_000 });
+    const [lo, ...from] = await place("min"), [hi, ...to] = await place("max");
+    assert.ok(lo === 0 && Math.abs(hi - 0.27) < 1e-9, `the slider goes from ${lo} to ${hi}`);
+    const far = Math.hypot(...to.map((x, i) => x - from[i]));
+    assert.ok(Math.abs(far - 0.27) < 1e-6, `the part moves ${far}`);
+  });

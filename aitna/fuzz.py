@@ -648,7 +648,16 @@ def generate_structured(seed: int):
                         f"roughness:{_f(r, 0.2, 0.8)} metallic:{_f(r, 0.0, 1.0)}")
         # what fills the part. It takes no number of the stream, so no other program changes
         under = f" inside:{m}" if seed % 3 == 0 else ""
-        finishes.append(f"  finish {r.choice(pnames)} with:{m}{under}")
+        own = random.Random(f"{m}{len(pnames)}{lets[-1]}")     # keeps the draws below as they are
+        if len(pnames) > 1 and own.random() < 0.5:      # a list of parts, and of materials
+            some = own.sample(pnames, own.randint(1, min(len(pnames), 4)))
+            if own.random() < 0.6:
+                lets.append(f"  let {m}b: Material = material base_colour:{_rgb(own)}")
+                m = f"[{', '.join(own.choices([m, m + 'b'], k=own.randint(1, 3)))}]"
+                under = under and f" inside:{m}"
+            finishes.append(f"  finish [{', '.join(some)}] with:{m}{under}")
+        else:
+            finishes.append(f"  finish {r.choice(pnames)} with:{m}{under}")
     if seed % 7 == 0:                                 # the pieces of a part; no number of the stream
         finishes.append(f"  break {pnames[seed % npart]} with:(fracture count:{2 + seed % 5})")
 

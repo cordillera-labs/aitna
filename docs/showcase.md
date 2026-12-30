@@ -20,6 +20,33 @@ different parameters. See the [sheet of 24 cars](hypercar-sheet.md).
 set the machine: the number of planets and the number of their teeth. The combinators make
 every tooth, roller and bolt.
 
+## Crate that breaks
+
+![Animation: a green crate with rope handles falls, hits the floor on an edge, and breaks into pieces that show the oak inside](images/breakable-crate.webp)
+
+[`breakable_crate.aitna`](../aitna/gallery/breakable_crate.aitna), 54 lines. The paint is outside and
+the oak is inside, and one line breaks the crate. You choose the paint, the number of cracks and their pattern:
+
+```aitna
+finish all with: material(base_colour: paint, roughness: 0.5) inside: oak
+break all with: fracture(count: pieces, seed: pattern_no)
+```
+
+![The pieces on the floor, from near. The oak shows its rings on each broken face, and the paint stays on the old ones](images/breakable-crate-edge.webp)
+
+The grain goes through the solid wood, so each broken face shows the rings that were there. The
+export writes the pieces beside the model, each one with its mass and its shape for collisions.
+
+**Aitna did not calculate the fall.** The game engine Godot did, from the exported file. The whole
+crate falls, and at the first contact the pieces take its place with its speed. The film runs at half speed. To repeat it:
+
+1. `aitna export glb aitna/gallery/breakable_crate.aitna -o crate.glb` writes the crate, and its pieces to `crate.pieces.glb`.
+2. Copy `crate.pieces.glb` to [`tools/readme/drop/`](../tools/readme/drop/drop.gd) with the name `pieces.glb`.
+3. Run `godot --headless --path tools/readme/drop --import`, and then the same with `-s drop.gd` in place
+   of `--import`. Godot 4.5 writes the motion to `motion.json`.
+
+`python3 tools/readme/build.py crate` does all of this, and draws the film with Blender.
+
 ## Stewart platform
 
 ![Animation: a steel plate on six legs shifts, turns and tilts, and each leg changes its length and its angles](images/stewart-platform.webp)

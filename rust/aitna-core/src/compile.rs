@@ -2155,7 +2155,7 @@ fn compile_body<'a>(
         }
     }
     // ---- animation channels (S8) ----
-    let channels = shape_channels(body, program, &imports, &rel)?;
+    let channels = shape_channels(body, program, &imports, &joints)?;
 
     // ---- the ATTACH SKIP DOUBLING (`evaluator.py:5173–5179`) ----
     // A shape whose body carries an `attach` gets EVERY skip row recorded TWICE.
@@ -3398,6 +3398,7 @@ fn pose_joint_node(m: &Mat4, j: &mut JointNode) {
             j.rest = link::mul(j.rest, k);
             stretched = Some(k);
             stretch = true;
+            j.dof_scale *= k;
             if let Some(d) = &j.domain {
                 j.domain = Some(vec![d[0] * k, d[1] * k]);
             }
@@ -4383,6 +4384,11 @@ impl DofLaw {
             v.x = None;
         }
     }
+    /// The factor from the unit of the author to the unit of the row, for a range.
+    fn scale(&self) -> f64 {
+        let turn = if self.turn { 2.0 * std::f64::consts::PI } else { 1.0 };
+        self.segment.as_ref().map_or(1.0, |s| s.0) / self.rail.unwrap_or(1.0) * turn
+    }
     fn on_turn(&self, v: &mut RestLane) {
         if self.turn {
             v.rest = link::mul(v.rest, 2.0 * std::f64::consts::PI);
@@ -4798,6 +4804,31 @@ fn ease_label(node: &Expr) -> Option<String> {
     }
 }
 
+/// The range of the channel `animate name over …`: that of the freed joint it names, in the
+/// unit of the joint ([`JointNode::sweep`], AF-395), or `over` as it is for a param. A
+/// param comes before a DOF of the same name (`evaluator.py::_animated_rows`).
+pub(crate) fn animated_range(
+    body: &[Stmt],
+    joints: &[JointNode],
+    name: &str,
+    over: Option<(f64, f64)>,
+) -> Option<(f64, f64)> {
+    let freed = |j: &str| {
+        body.iter().any(|s| match &s.kind {
+            StmtKind::Joint { name, dof, .. } => {
+                name == j && matches!(dof, Some(Dof::Param { .. }))
+            }
+            _ => false,
+        })
+    };
+    let param =
+        || body.iter().any(|s| matches!(&s.kind, StmtKind::Param { name: n, .. } if n == name));
+    let own = |f: &dyn Fn(&JointNode) -> bool| joints.iter().rev().find(|j| f(j) && freed(&j.id));
+    let joint = own(&|j| j.id == name)
+        .or_else(|| own(&|j| j.dof.as_deref() == Some(name)).filter(|_| !param()));
+    joint.map_or(over, |j| j.sweep(over))
+}
+
 /// `shape_animations` + the `ChannelRec` emit (`evaluator.py:5353–5398`,
 /// `ir.py:1116–1125`): one channel per `animate` statement. `domain` comes from
 /// the animate line's own `over` range, else backfills from a (non-dead) joint's
@@ -4808,31 +4839,10 @@ fn shape_channels(
     body: &[Stmt],
     program: &[Stmt],
     imports: &Imports,
-    rel: &relations::RelationAnalysis,
+    joints: &[JointNode],
 ) -> Result<Vec<ChannelRec>, String> {
     // a defaults-only env (no build binding), mirroring `Env(sd, {})`.
     let mut env = imports.env(body, HashMap::new(), program);
-    // joint DOF domains, keyed by BOTH joint name and its DOF name.
-    let mut jdom: HashMap<String, (f64, f64)> = HashMap::new();
-    for st in body {
-        if let StmtKind::Joint { name, dof, .. } = &st.kind {
-            if rel.dead_joint_names.contains(name) {
-                continue;
-            }
-            let (dof_name, dof_domain) = match dof {
-                Some(Dof::Param { name, domain, .. }) => (Some(name.clone()), domain.as_ref()),
-                Some(Dof::Coupled { name, .. }) => (Some(name.clone()), None),
-                None => (None, None),
-            };
-            let d = domain_range(&dof_domain.cloned(), &mut env);
-            if let Some(d) = d {
-                jdom.insert(name.clone(), d);
-                if let Some(dn) = dof_name {
-                    jdom.insert(dn, d);
-                }
-            }
-        }
-    }
     let mut out = Vec::new();
     for st in body {
         let StmtKind::Animate {
@@ -4846,7 +4856,7 @@ fn shape_channels(
         else {
             continue;
         };
-        let dom = domain_range_expr(domain.as_ref(), &mut env).or_else(|| jdom.get(name).copied());
+        let dom = animated_range(body, joints, name, domain_range_expr(domain.as_ref(), &mut env));
         // timebase: period (s/cycle) wins; rate (cycles/s) is its reciprocal.
         let period_v = if let Some(p) = period {
             env.eval(p).ok().and_then(|v| match v {
@@ -4894,8 +4904,7 @@ fn cyclic_flag(
     let w = hi - lo;
     let tau = 2.0 * std::f64::consts::PI;
     let ratio = dof_kind.is_some_and(|k| units::RATIO_KINDS.contains(&k));
-    (jkind == "hinge" && dof_kind == Some("angle") && (w - tau).abs() < 1e-6)
-        || (jkind == "hinge" && ratio && (w - 1.0).abs() < 1e-6)
+    (jkind == "hinge" && (ratio || dof_kind == Some("angle")) && (w - tau).abs() < 1e-6)
         || (travel && closed && (w - 1.0).abs() < 1e-6)
 }
 
@@ -5208,7 +5217,8 @@ fn eval_direct_joints<'a>(
         }
         DofLaw::lower(&mut dof);
 
-        let domain = domain_range(&dom, env);
+        let k = law.scale();
+        let domain = domain_range(&dom, env).map(|(lo, hi)| (lo * k, hi * k));
         let closed = path
             .as_ref()
             .is_some_and(|p| p.len() >= 2 && dist3(p[0], p[p.len() - 1]) < 1e-6);
@@ -5875,6 +5885,7 @@ fn emit_joint<'a>(cls: &Classifier<'a>, j: &JointRow<'a>, env: &mut Env) -> Join
         x: j.x.wire(),
         extra,
         lanes: j.lanes.clone(),
+        dof_scale: j.law.scale(),
     }
 }
 
@@ -6010,19 +6021,21 @@ impl<'a> FinishNames<'a> {
     }
 
     /// `_region_per_copy`: the owners of `finish (<selector> on bank.body)`, `bank::0__body` and
-    /// so on, one region finish for each copy (AF-108). None for another target, and for a
-    /// member that names no part (a port of the instance): that region stays on `bank`.
-    fn copies_of(&self, subject: &Expr, target: &Value, part_ids: &[String]) -> Vec<String> {
+    /// so on, one region finish for each copy (AF-108), each with its copy index (0 for a plain
+    /// instance), which picks its entry of a `with:` list (AF-384). None for another target, and
+    /// for a member that names no part (a port of the instance): that region stays on `bank`.
+    fn copies_of(&self, subject: &Expr, target: &Value, part_ids: &[String]) -> Vec<(String, usize)> {
         let (Some("region"), Some(array)) = (target[0].as_str(), target[1].as_str()) else {
             return Vec::new();
         };
         let Some(sub) = self.subpart(self.host(subject)) else { return Vec::new() };
-        let of = |id: &&String| {
-            id.strip_prefix(array)
-                .and_then(|rest| rest.strip_prefix("::"))
-                .is_some_and(|rest| rest == sub || rest.ends_with(&format!("__{sub}")))
+        let of = |id: &String| {
+            let rest = id.strip_prefix(array)?.strip_prefix("::")?;
+            let mine = rest == sub || rest.ends_with(&format!("__{sub}"));
+            let copy = rest.split("__").next()?.parse().unwrap_or(0);
+            mine.then(|| (id.clone(), copy))
         };
-        part_ids.iter().filter(of).cloned().collect()
+        part_ids.iter().filter_map(of).collect()
     }
 
     /// `_finish_host`: the `on` of the selector, also through the name of a `surface` and
@@ -6751,6 +6764,7 @@ fn shape_finishes(
     src: &str,
 ) -> Result<Vec<Geo>, String> {
     let names = FinishNames::of(body);
+    let lets = sem::finish_lets(body);
     // `reliefs` (the `emboss`/`engrave` statements) — a `finish <mark>` on a RAISED
     // mark targets the relief faces' boolean provenance, so `_finish_target` needs
     // to know which marks were raised.
@@ -6797,47 +6811,52 @@ fn shape_finishes(
         if mats.is_empty() {
             continue;
         }
-        let look: Vec<Geo> = mats.iter().map(only_the_look).collect();
         env.check_calls(subject)?;
-        let (mut target, specificity) = crate::instance_records::suspended(|| {
-            finish_target(subject, &names, env, &reliefs, src)
-        });
-        // `_seat_plane` (`evaluator.py:5041`/`:5067`): compose the owner's world
-        // attach seat into a charted plane. Gated on the shape carrying an
-        // `attach` at all — `seat_mats` is empty otherwise, exactly like the
-        // reference's `if any(isinstance(s, A.AttachStmt) …)` guard.
-        if let Some(mat) = target.get(1).and_then(Value::as_str).and_then(|o| seat_mats.get(o)) {
-            pose_finish_region(&mut target, mat);
-        }
-        let one_per_copy = |e: &Expr| matches!(e.kind, ExprKind::List(_));
-        let owners = names.copies_of(subject, &target, part_ids);
-        let body = body_of(inside.as_ref(), &target, &mats, env)?;
-        if !body.is_empty() {
-            // two finishes: the inside fills the part, and `with:` covers it
-            let many = one_per_copy(mat_expr) || inside.as_ref().is_some_and(one_per_copy);
-            out.push(Geo::Finish {
-                target: target.clone(),
-                material: Some(Box::new(body[0].clone())),
-                uv: String::new(),
-                specificity,
-                cycle: if many { cycle_of(&body)? } else { Vec::new() },
-                covers: false,
+        let listed = |e: &Expr| matches!(e.kind, ExprKind::List(_));
+        let (many, entries) = sem::finish_entries(subject, material.as_ref(), &lets);
+        for (i, (subject, _)) in entries.into_iter().enumerate() {
+            let (mut target, specificity) = crate::instance_records::suspended(|| {
+                finish_target(subject, &names, env, &reliefs, src)
             });
-        }
-        let cycle = if one_per_copy(mat_expr) { cycle_of(&look)? } else { Vec::new() };
-        let finish = |target: Value| Geo::Finish {
-            target,
-            material: Some(Box::new(look[0].clone())),
-            uv: uv.clone().unwrap_or_default(),
-            specificity,
-            cycle: cycle.clone(),
-            covers: !body.is_empty(),
-        };
-        for own in &owners {
-            out.push(finish(json!(["region", own, target[2]])));
-        }
-        if owners.is_empty() {
-            out.push(finish(target));
+            // `_seat_plane` (`evaluator.py:5041`/`:5067`): compose the owner's world
+            // attach seat into a charted plane. Gated on the shape carrying an
+            // `attach` at all — `seat_mats` is empty otherwise, exactly like the
+            // reference's `if any(isinstance(s, A.AttachStmt) …)` guard.
+            if let Some(mat) = target.get(1).and_then(Value::as_str).and_then(|o| seat_mats.get(o)) {
+                pose_finish_region(&mut target, mat);
+            }
+            // A list of materials cycles over the copies of ONE target, or over the entries.
+            let mine = if many { std::slice::from_ref(&mats[i % mats.len()]) } else { &mats[..] };
+            let look: Vec<Geo> = mine.iter().map(only_the_look).collect();
+            let body = body_of(inside.as_ref(), &target, mine, env)?;
+            if !body.is_empty() {
+                // two finishes: the inside fills the part, and `with:` covers it
+                let cycles = !many && (listed(mat_expr) || inside.as_ref().is_some_and(listed));
+                out.push(Geo::Finish {
+                    target: target.clone(),
+                    material: Some(Box::new(body[if many { i % body.len() } else { 0 }].clone())),
+                    uv: String::new(),
+                    specificity,
+                    cycle: if cycles { cycle_of(&body)? } else { Vec::new() },
+                    covers: false,
+                });
+            }
+            let owners = names.copies_of(subject, &target, part_ids);
+            let finish = |target: Value, mat: &Geo, cycle: Vec<Value>| Geo::Finish {
+                target,
+                material: Some(Box::new(mat.clone())),
+                uv: uv.clone().unwrap_or_default(),
+                specificity,
+                cycle,
+                covers: !body.is_empty(),
+            };
+            for (own, copy) in &owners {
+                out.push(finish(json!(["region", own, target[2]]), &look[copy % look.len()], Vec::new()));
+            }
+            if owners.is_empty() {
+                let cycle = if !many && listed(mat_expr) { cycle_of(&look)? } else { Vec::new() };
+                out.push(finish(target, &look[0], cycle));
+            }
         }
     }
     Ok(out)
@@ -7916,6 +7935,7 @@ fn harvest_copy(
         let mut axis = [sj.axis[0], sj.axis[1], sj.axis[2]];
         let mut rest = sj.rest;
         let mut domain = sj.domain.clone();
+        let mut dof_scale = sj.dof_scale;
         let mut lanes = sj.lanes.clone();
         let mut jx = JointX::from_wire(sj.x.as_ref());
         for m in &mats {
@@ -7928,6 +7948,7 @@ fn harvest_copy(
                     rest = link::mul(rest, k);
                     stretched = Some(k);
                     domain = domain.map(|d| vec![d[0] * k, d[1] * k]);
+                    dof_scale *= k;
                 }
             }
             pivot = m.xform_point(pivot);
@@ -8004,6 +8025,7 @@ fn harvest_copy(
             x: None,
             extra: jextra,
             lanes,
+            dof_scale,
         });
         if let Some(jx) = &jx {
             set_joint_node_x(joints.last_mut().expect("just pushed"), jx);
@@ -10274,6 +10296,21 @@ mod tests {
             let n = ir.parts[2].geo.to_string().matches("\"kind\":\"box\"").count();
             assert_eq!(n, if q.starts_with("weld") { 2 } else { 3 }, "{q}");
         }
+    }
+
+    /// A `let` of the file is one value: the shape reads it, and `skin` reads it from the file.
+    /// So the two fillings are one material, with one `mid`, as in the reference.
+    #[test]
+    fn a_file_level_material_has_one_identity() {
+        let src = "let pine = material(density: 510)\nlet skin = material(metallic: 1, inside: pine)\n\
+            t = shape {\n  part a = cube(1)\n  part b = cube(1) |> move((3, 0, 0))\n  part c = cube(1) |> move((6, 0, 0))\n  \
+            finish [a, c] with: skin inside: pine\n  finish b with: skin\n}\n";
+        let prog = crate::parser::parse(src).expect("parses");
+        let super::StmtKind::Shape { body, .. } = &prog[2].kind else { panic!("a shape") };
+        let none = std::collections::BTreeMap::new();
+        let ir = super::compile_static_in("t", body, src, None, &none, &prog, None).expect("compiles");
+        let mids: Vec<_> = ir.finishes.iter().map(|f| f["material"]["mid"].clone()).collect();
+        assert_eq!(mids, ["m0", "m1", "m0", "m1", "m0", "m1"]);
     }
 
     /// The degenerate-float errors (÷0, √neg, mod 0) must DEGRADE a part into a

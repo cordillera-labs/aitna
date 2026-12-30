@@ -875,7 +875,7 @@ fn cmd_texture_trees(file: &Path) -> ExitCode {
         };
         let solid = case
             .get("solid")
-            .and_then(|b| Some((vec3(b.get("lo"))?, vec3(b.get("span"))?)));
+            .and_then(|b| Some((vec3(b.get("lo"))?, vec3(b.get("span"))?, vec3(b.get("n")).unwrap_or([0.0; 3]))));
         let values: Vec<[f64; 3]> = case
             .get("points")
             .and_then(serde_json::Value::as_array)
@@ -886,7 +886,7 @@ fn cmd_texture_trees(file: &Path) -> ExitCode {
                 let c = |k: usize| p.get(k).and_then(serde_json::Value::as_f64).unwrap_or(0.0);
                 let (x, y) = (c(0), c(1));
                 match solid {
-                    Some((lo, span)) => texbake::sample_node_at(
+                    Some((lo, span, n)) => texbake::sample_node_at(
                         &node,
                         &texbake::Sample {
                             uv: [x, y],
@@ -895,6 +895,7 @@ fn cmd_texture_trees(file: &Path) -> ExitCode {
                                 p: [x, y, c(2)],
                                 lo,
                                 span,
+                                n,
                             }),
                         },
                     ),
@@ -2457,6 +2458,14 @@ fn cmd_export(args: &[String]) -> ExitCode {
         let grade = if force { "warning" } else { "error" };
         eprintln!("aitna export glb: {grade}: {} image(s) did not load:", failed.len());
         eprintln!("{}", failed.join("\n"));
+    }
+    // No clip is baked, and the file would stand still.
+    if let Some(why) = report.get("animation_error").and_then(serde_json::Value::as_str) {
+        eprintln!("aitna export glb: error: {why}\naitna export glb: no file is written");
+        if json {
+            println!("{report_text}");
+        }
+        return ExitCode::FAILURE;
     }
     // Fail CLOSED: do not write a successful-looking but incomplete GLB. Each fault names
     // its own option, and one option does not permit the other fault.
