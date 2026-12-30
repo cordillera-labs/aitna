@@ -10298,6 +10298,21 @@ mod tests {
         }
     }
 
+    /// A `let` of the file is one value: the shape reads it, and `skin` reads it from the file.
+    /// So the two fillings are one material, with one `mid`, as in the reference.
+    #[test]
+    fn a_file_level_material_has_one_identity() {
+        let src = "let pine = material(density: 510)\nlet skin = material(metallic: 1, inside: pine)\n\
+            t = shape {\n  part a = cube(1)\n  part b = cube(1) |> move((3, 0, 0))\n  part c = cube(1) |> move((6, 0, 0))\n  \
+            finish [a, c] with: skin inside: pine\n  finish b with: skin\n}\n";
+        let prog = crate::parser::parse(src).expect("parses");
+        let super::StmtKind::Shape { body, .. } = &prog[2].kind else { panic!("a shape") };
+        let none = std::collections::BTreeMap::new();
+        let ir = super::compile_static_in("t", body, src, None, &none, &prog, None).expect("compiles");
+        let mids: Vec<_> = ir.finishes.iter().map(|f| f["material"]["mid"].clone()).collect();
+        assert_eq!(mids, ["m0", "m1", "m0", "m1", "m0", "m1"]);
+    }
+
     /// The degenerate-float errors (÷0, √neg, mod 0) must DEGRADE a part into a
     /// skip — the reference raises and skips per-part, so a bare fatal abort (mod)
     /// or a `null` matrix slot (÷/√) diverges. `ref_eval_skip` recognises the three
