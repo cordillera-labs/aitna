@@ -2934,27 +2934,22 @@ as topology (both directions, with and without the fix). The golden's
 `closed` value for `tank_left`/`tank_right` can flap on any rebake —
 `REFERENCE_UNSTABLE` already excuses the topology metrics there.
 
-## `weld` is a `_join` CONCATENATION, not a union — the goldens pin the double-count
+## A `weld` under a boolean needs `use_self` in Blender, and a `weld` alone is a fold of unions
 
-The docstring on the reference weld arm says "∪-fold", but `_join` is
-`bpy.ops.object.join`: it concatenates meshes. Overlapping operands keep
-both shells, and the volume metric counts the overlap twice. Measured to
-the fourth decimal: `weld_probe::loose`'s golden is exactly the kernel
-union PLUS the cube∩cylinder overlap (π·0.15²·0.4). The `fillet: r > 0`
-path then voxel-remeshes, and the flood-fill sign reads the shells as
-their union — so a FILLETED weld is the union plus fillet material, while
-an r = 0 weld stays the raw concatenation.
+A plain `weld` was a concatenation of meshes in both kernels until 2026-12-30. Overlapped items kept both
+shells, the volume counted the overlap twice, and two faces in one place rendered black (the handle of
+`woodland_camo_jerrycan`). Now it is the union (DECISIONS, "`weld` makes one solid").
 
-The port matches this denotation (ruling, 2026-08-05): r = 0 concatenates
-with no kernel call; r > 0 feeds the concatenation to `sdf::close`, whose
-winding-number sign reads the same union. One consequence needs care: a
-manifold kernel REFUSES a self-overlapping concatenation as a boolean
-operand. When a weld value flows into a boolean, the port substitutes the
-kernel fold-union of the weld's LEAVES (`realize_boolean_operand`). The
-reference instead pushes the raw concatenation through Blender's solver,
-which sometimes preserves the doubled interior (`weld_probe::cut`) and
-sometimes kills the part outright (`conveyor_curved` cleats, TODO). Those
-residues are pinned per part in `mesh_equiv.py`'s `_SDF_S2`/`_SDF_S5`.
+- **Rust:** `realize_in` sends a `weld` to `realize_boolean_operand`, the route that a boolean already used.
+  It folds a nested `weld` first, and extrusions over one slab in 2-D.
+- **Blender:** a `weld` alone folds its items with `_union`. A `weld` that is the operand of a boolean still
+  goes to the EXACT solver as ONE joined mesh with `use_self`, which resolves the overlap in that one call.
+- **A `Group` is no `weld`.** It keeps its items apart, and its mesh is still the concatenation.
+- **Blender can put a triangle outside its face.** The three blades of `desk_fan` have their flat tops in one
+  plane. In the turned frame of the asset the tops leave that plane in the last bit, the EXACT solver cuts them
+  into pieces, and `calc_loop_triangles` folded one triangle of a face with 73 corners over its edge: the face
+  has 7,344 mm², its triangles 7,681 mm². The volume does not show it, because the fold cancels; a probe distance
+  does. So the reference builds a plain `weld` in its own frame and then places it, as the Rust kernel does.
 
 ## `GeometryNodeSDFGridBoolean` UNION ignores `inputs[0]` — a silent one-operand union
 
@@ -6653,6 +6648,31 @@ mistakes gave a value from another scope (AF-320), and only one of them can pani
   not hide the `let` of the file (AF-321). `find_let` returns the value AND its scopes. In
   Python, a closure records no end span: `bound_inside` asks the nodes in it.
 
+## Where the time of a review goes (2026-12-30)
+
+One `standard` review of `strike_craft` took 21 s: 6 s of realize and 15 s of rules, and 12 s of
+the rules was one of them, `W-ZFIGHT`. It works on exact fractions, and each operation reduces
+its result.
+
+- **A coordinate is a float, so most denominators are a power of two.** Then the reduction is a
+  shift. The formula decides how many odd denominators appear: `(p − x) / (p − q)` with the
+  corners `p`, `q` has one, and `d / (d − e)` with `d = p − x`, `e = q − x` has three.
+- **A triangle of one part outside the box of the other part cannot touch the shared region.**
+  The box test came before, and it dropped the pair or nothing. `W-ZFIGHT` groups by the plane,
+  and a hull has many plates in one plane.
+- **`Mesh` cannot go to another thread,** because its texture maps hold `Rc`. The rules of the
+  review read positions, triangles and provenance only, so `review::shapes` shares those.
+- **A recorder of the stage times sees one thread.** So a review with `--timings` runs on one
+  core, and its times are not the time that a user waits.
+- **An option of a pick changes a few parts, and most of its review was the review of the
+  others.** The depth of each pair took 31 % of it, and the search trees most of the rest.
+  `review::solids` gives an equal mesh one tree, and keeps the depth of two of them. The key is
+  the bits of the meshes and the tolerance, and not the names. In Chromium one option of
+  `strike_craft` takes 6.5 s after a base review of 20 s.
+- **A worker call has a time limit.** The editor asked for all options in one call, and that call
+  took longer than the limit of 30 s, so a large design never got a row. Now one call reviews one
+  option, and the worker keeps the shapes between two calls.
+
 ## The derived reading of a tagged tree costs its depth times its size (2026-12-30)
 
 `Geo` has an internal tag (`"$"`), so the derived `Deserialize` copies the whole subtree into a
@@ -7684,6 +7704,16 @@ of the three sign-in tests of `page-policy.test.mjs`. The browser also calls ser
 a proxy that writes each `CONNECT` in a log. The harness therefore starts the browser with
 `--no-proxy-server` and `--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1`, so no name has an address.
 
+## The coincident region depends on the middle of a strip when a part crosses itself (2026-12-30)
+
+`exact2d::region` cuts at each corner and at each crossing of an edge of A with an edge of B. It takes no
+crossing of A with A. Two faces of ONE part in one plane can cross, and then their union has a corner
+that is no candidate. The section of that strip is not linear, so its answer depends on the place of the cut.
+
+A first version of the float filter took a float near the middle in place of the exact middle. It gave
+other probes for 2 of 2,963 random pairs, by some 1e-16. Both kernels must cut at the exact middle:
+`Abscissa::middle`, and `near_129` and `near_605` of `coplanar_cases.json`.
+
 ## A `fracture` lost its part for 1 seed in 11, because a cut point was calculated two times (2026-12-30)
 
 `csg::convex_cell` cuts the faces of a cell one by one. Two faces share each edge and run along it in opposite
@@ -7697,3 +7727,16 @@ When the two results are on the two sides of a rounding limit, the cell has an o
   its corners. 0 of 7,500 fail (`tests/fracture_sweep.rs`), and the volumes of the pieces add up to the solid.
   15 cells of the sweep take the hull. The most that a corner is off its hull is 7e-9 m, the rounding to f32.
 - A test of one seed would not have seen this. A generator with a `seed:` needs a sweep.
+
+## The pieces of one cut touch, and together they are no operand (2026-12-30)
+
+At `gap: 0` two pieces of a `fracture` share a face. The kernel rounds each corner to f32, so the two copies of the
+face cross by the last bit, and the input gate says "boolean operand a self-intersects".
+
+- **A cut of pieces is the cut of each piece.** `realize.rs::cut_each_piece` reads the record `Mesh::copies`, which
+  `fracture` writes, and `holds_pieces` says from the `Geo` that the record is one of pieces.
+- **A copy of a mesh loses the exemption of a kernel output.** `Mesh::mark_kernel_output` is a fingerprint of `pos`
+  and `tris`. `pieces.rs` takes one copy out of an array, so it must mark that copy again. Without it, an inlaid table
+  of 100 parts did not break, because one part is itself the result of a boolean.
+- **The cells come from the box of all the parts, before a joint moves them.** The parts of one `break` have one owner in
+  the rig, so their `geo` values are in one frame, and the cracks do not depend on the pose.

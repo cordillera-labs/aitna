@@ -208,6 +208,17 @@ impl ParseError {
                 Span { start: at, end: at }
             }
         };
+        if let Some((i, shown)) = spaced_minus(e.location, toks, spans) {
+            let (start, end) = spans[i];
+            let mut message = format!(
+                "a prefix `-` must be glued to its operand — write `-{shown}`, with no space."
+            );
+            if i > 0 && matches!(toks[i - 1], Tok::Name("result")) {
+                message += " The word `result` starts the value of a block. To subtract from a value \
+                            with that name, give it another name.";
+            }
+            return ParseError::Refused { span: Span { start, end }, message };
+        }
         if let Some((op, why)) = stray_unit(&e, toks) {
             return ParseError::StrayUnit { span, op, why };
         }
@@ -222,6 +233,9 @@ impl ParseError {
         }
         if let Some(message) = signcall::stray_word(toks, e.location) {
             return ParseError::Refused { span, message };
+        }
+        if let Some(span) = cracks_missing(&e, toks, spans) {
+            return ParseError::Refused { span, message: crate::vocab::BREAK_SYNTAX.into() };
         }
         if let Some(token) = juxtaposed_token(&e, toks) {
             return ParseError::Juxtaposed { span, token };
@@ -328,6 +342,31 @@ impl std::fmt::Display for ParseError {
     }
 }
 
+/// Does token `i + 1` start where token `i` ends?
+fn glued_after(spans: &[(u32, u32)], i: usize) -> bool {
+    spans.get(i + 1).is_some_and(|next| next.0 == spans[i].1)
+}
+
+/// A prefix `-` with a space before its operand, where the furthest parse failure lands: the
+/// token before the failure is the `-`. The result is its index and the operand as the message
+/// shows it. An infix `-` with no right operand is another fault: no operand starts there.
+fn spaced_minus(at: usize, toks: &[Tok], spans: &[(u32, u32)]) -> Option<(usize, String)> {
+    let i = at.checked_sub(1)?;
+    if !matches!(toks[i], Tok::Op { op: Op::Minus, .. }) || glued_after(spans, i) {
+        return None;
+    }
+    let shown = match toks.get(at)? {
+        Tok::Num(s) | Tok::Name(s) => (*s).to_string(),
+        Tok::Op { op: Op::LParen, .. } => "(…)".into(),
+        Tok::Str(_) | Tok::Sort(_) => "x".into(),
+        Tok::Op { op: Op::LBrack | Op::LBrace | Op::Minus | Op::Sqrt | Op::PartialD | Op::Empty, .. } => {
+            "x".into()
+        }
+        _ => return None,
+    };
+    Some((i, shown))
+}
+
 /// A postfix angle unit where the furthest parse failure lands. The grammar takes
 /// a GLUED unit after a `NUM` and after a grouping `(expr)`, so a unit token at the
 /// failure position is one it could not take. The tokens before it say why.
@@ -430,8 +469,26 @@ fn with_body_block(e: &peg::error::ParseError<usize>, toks: &[Tok]) -> bool {
 /// TECH_DEBT.md's pre/post-freeze-split entry and this commit's report).
 const STMT_KW: &[&str] = &[
     "shape", "part", "anchor", "surface", "joint", "emit", "let", "fn", "import",
-    "param", "where", "attach", "animate", "finish", "emboss", "engrave",
+    "param", "where", "attach", "animate", "finish", "break", "emboss", "engrave",
 ];
+
+/// The failure is in a statement that starts with `breakable`, or with a `break` that has no
+/// `with:`: the span of that word.
+fn cracks_missing(e: &peg::error::ParseError<usize>, toks: &[Tok], spans: &[(u32, u32)]) -> Option<Span> {
+    let before = &toks[..=e.location.min(toks.len().checked_sub(1)?)];
+    let start = before[..before.len() - 1]
+        .iter()
+        .rposition(|t| matches!(t, Tok::Newline | Tok::Op { op: Op::LBrace, .. }))
+        .map_or(0, |i| i + 1);
+    let words = &before[start..];
+    let missing = match words.first()? {
+        Tok::Name("breakable") => !matches!(words.get(1), Some(Tok::Op { op: Op::Eq, .. })),
+        Tok::Name("break") => words.len() > 2 && !words.iter().any(|t| matches!(t, Tok::Label("with"))),
+        _ => false,
+    };
+    let (start, end) = *spans.get(start)?;
+    missing.then_some(Span { start, end })
+}
 
 /// If the furthest parse failure is EXACTLY the "a complete operand, nothing
 /// extends it here" boundary, decide whether the offending token is the
@@ -620,7 +677,10 @@ fn find_applied_value(stmts: &[Stmt]) -> Option<u32> {
 fn walk_stmt_for_applied_value(s: &Stmt, hits: &mut Vec<u32>) {
     match &s.kind {
         StmtKind::Let { value, .. } => walk_expr_for_applied_value(value, hits),
-        StmtKind::Fn { body, .. } => walk_expr_for_applied_value(body, hits),
+        StmtKind::Fn { body, defaults, .. } => {
+            defaults.iter().for_each(|(_, e)| walk_expr_for_applied_value(e, hits));
+            walk_expr_for_applied_value(body, hits);
+        }
         StmtKind::Param { domain, default, .. } => {
             if let Some(d) = domain {
                 walk_domain_for_applied_value(d, hits);
@@ -633,9 +693,13 @@ fn walk_stmt_for_applied_value(s: &Stmt, hits: &mut Vec<u32>) {
         StmtKind::Named { value, .. } => walk_expr_for_applied_value(value, hits),
         StmtKind::Def { value, .. } => walk_expr_for_applied_value(value, hits),
         StmtKind::Emit(e) => walk_expr_for_applied_value(e, hits),
-        StmtKind::Finish { subject, material, .. } => {
+        StmtKind::Break { subject, fracture } => {
             walk_expr_for_applied_value(subject, hits);
-            if let Some(e) = material {
+            walk_expr_for_applied_value(fracture, hits);
+        }
+        StmtKind::Finish { subject, material, inside, .. } => {
+            walk_expr_for_applied_value(subject, hits);
+            for e in [material, inside].into_iter().flatten() {
                 walk_expr_for_applied_value(e, hits);
             }
         }
@@ -997,9 +1061,9 @@ peg::parser! {
         rule operand() -> Expr =
             lo:position!() o:prefix_op() e:operand() hi:position!() { ExprKind::Unary(o, Box::new(e)).spanned(span_of(spans, lo, hi)) }
             / postfix_nc()
-        // The canonical spelling of `-` matches the RD reference: "neg".
+        // The canonical spelling of `-` matches the RD reference: "neg". Its operand is glued.
         rule prefix_op() -> String =
-            op(Op::Minus) { "neg".into() } / op(Op::Sqrt) { "√".into() }
+            p:position!() op(Op::Minus) when(glued_after(spans, p)) { "neg".into() } / op(Op::Sqrt) { "√".into() }
             / op(Op::PartialD) { "∂".into() }
 
         // ---- postfix (with / without trailing relation clauses) ----
@@ -1127,7 +1191,7 @@ peg::parser! {
         rule block_tail() -> (Option<Stmt>, bool, Expr) =
             l:local() kw("result") e:expr() nls() { (Some(l), true, e) }
             / kw("result") e:expr() nls() { (None, true, e) }
-            / e:expr() nls() { (None, false, e) }
+            / !kw("result") e:expr() nls() { (None, false, e) }
         rule local() -> Stmt = let_stmt() / fn_stmt()
 
         // ---- annotated binding: name with an optional sort/kind slot ----
@@ -1147,10 +1211,20 @@ peg::parser! {
             lo:position!() kw("fn") name:name_t() op(Op::LParen) params:fn_params() op(Op::RParen)
             ret:(op(Op::Colon) t:sort_or_name() { t.to_string() })?
             op(Op::Eq) body:expr() hi:position!() {
-                StmtKind::Fn { name: name.to_string(), params, ret, body }.spanned(span_of(spans, lo, hi))
+                let mut defaults: Vec<(String, Expr)> = Vec::new();
+                for ((name, _), e) in &params {
+                    if let Some(e) = e.as_ref().filter(|_| !defaults.iter().any(|(p, _)| p == name)) {
+                        defaults.push((name.clone(), e.clone()));
+                    }
+                }
+                let params = params.into_iter().map(|(p, _)| p).collect();
+                StmtKind::Fn { name: name.to_string(), params, ret, body, defaults }
+                    .spanned(span_of(spans, lo, hi))
             }
-        rule fn_params() -> Vec<(String, Option<String>)> =
-            first:binding_ann() rest:(op(Op::Comma) b:binding_ann() { b })* {
+        rule fn_param() -> ((String, Option<String>), Option<Expr>) =
+            b:binding_ann() d:(op(Op::Eq) e:expr() { e })? { (b, d) }
+        rule fn_params() -> Vec<((String, Option<String>), Option<Expr>)> =
+            first:fn_param() rest:(op(Op::Comma) b:fn_param() { b })* {
                 let mut v = vec![first]; v.extend(rest); v
             }
             / { vec![] }
@@ -1192,16 +1266,23 @@ peg::parser! {
 
         rule finish_stmt() -> Stmt =
             lo:position!() kw("finish") subj:operand() opts:finish_opt()* hi:position!() {
-                let mut material = None; let mut uv = None;
+                let mut material = None; let mut inside = None; let mut uv = None;
                 for o in opts { match o {
                     FinishOpt::With(e) => material = Some(e),
+                    FinishOpt::Inside(e) => inside = Some(e),
                     FinishOpt::Uv(s) => uv = Some(s),
                 }}
-                StmtKind::Finish { subject: subj, material, uv }.spanned(span_of(spans, lo, hi))
+                StmtKind::Finish { subject: subj, material, inside, uv }.spanned(span_of(spans, lo, hi))
             }
         rule finish_opt() -> FinishOpt =
             lbl("with") e:operand() { FinishOpt::With(e) }
+            / lbl("inside") e:operand() { FinishOpt::Inside(e) }
             / lbl("uv") n:name_t() { FinishOpt::Uv(n.to_string()) }
+
+        rule break_stmt() -> Stmt =
+            lo:position!() kw("break") subject:operand() lbl("with") fracture:operand() hi:position!() {
+                StmtKind::Break { subject, fracture }.spanned(span_of(spans, lo, hi))
+            }
 
         rule relief_stmt() -> Stmt =
             lo:position!() k:relief_kw() subj:operand() opts:relief_opt()* hi:position!() {
@@ -1321,7 +1402,7 @@ peg::parser! {
         rule shape_stmt() -> Stmt =
             param_stmt() / where_stmt() / animate_stmt() / let_stmt() / fn_stmt()
             / part_stmt() / anchor_stmt() / surface_stmt()
-            / joint_stmt() / attach_stmt() / finish_stmt() / relief_stmt() / emit_stmt()
+            / joint_stmt() / attach_stmt() / finish_stmt() / break_stmt() / relief_stmt() / emit_stmt()
 
         rule shape_def() -> Stmt =
             lo:position!() name:name_t() op(Op::Eq) kw("shape") op(Op::LBrace) nls()
@@ -1534,6 +1615,7 @@ fn desugar_spins(mut body: Vec<Stmt>) -> Vec<Stmt> {
 // option carriers for the statement clause loops
 enum FinishOpt {
     With(Expr),
+    Inside(Expr),
     Uv(String),
 }
 enum ReliefOpt {
@@ -1745,6 +1827,31 @@ mod tests {
             assert!(e.message().contains(want), "{expr}: {}", e.message());
             assert_eq!(e.span().start, 4 + col, "{expr}");
         }
+    }
+
+    #[test]
+    fn a_prefix_minus_glues_to_its_operand() {
+        // the reference raises the same texts (`parser_postfreeze.minus_glue_msg`)
+        for (expr, col, want) in [
+            ("- 0.25", 0, "write `-0.25`, with no space"),
+            ("2 * - x", 4, "write `-x`, with no space"),
+            ("- (1, 2, 3)", 0, "write `-(…)`, with no space"),
+            ("1 - - 2", 4, "write `-2`, with no space"),
+            ("f(k: - √2)", 5, "write `-x`, with no space"),
+            ("(- # why\n 2)", 1, "write `-2`, with no space"),
+            ("g({ result - x })", 11, "write `-x`, with no space. The word `result` starts the value"),
+        ] {
+            let src = format!("d = {expr}");
+            let e = parse(&src).expect_err(expr);
+            assert!(e.message().contains(want), "{expr}: {}", e.message());
+            assert_eq!(e.span().start, 4 + col, "{expr}");
+        }
+        for infix in ["a - b", "a -b", "a-b", "a- b"] {
+            assert!(matches!(&one_expr(infix).kind, ExprKind::Bin(op, _, _) if op == "-"), "{infix}");
+        }
+        assert!(matches!(&one_expr("--x").kind, ExprKind::Unary(..)));
+        // an infix minus with no right operand is another fault
+        assert!(!parse("d = (1 - )").expect_err("no operand").message().contains("glued"));
     }
 
     // ---- located parse-error diagnostics (message + span for IDE use) ----

@@ -1,0 +1,18 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 6,
+  "ok": true,
+  "parts": [
+    "left_bezel",
+    "left_button",
+    "plate",
+    "right_bezel",
+    "right_button",
+    "wall"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/lift_call_plate.aitna",
+  "shape": "lift_call_plate",
+  "tier": "standard"
+}

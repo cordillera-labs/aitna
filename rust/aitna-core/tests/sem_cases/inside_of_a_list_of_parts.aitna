@@ -1,0 +1,7 @@
+s = shape {
+  let pine = material(density: 510)
+  let skin = material(metallic: 1, inside: pine)
+  part a = cube(1)
+  part b = cube(1) |> move((3, 0, 0))
+  finish [a, b] with: skin inside: [pine, pine]
+}
