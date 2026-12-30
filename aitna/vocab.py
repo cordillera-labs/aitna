@@ -176,8 +176,8 @@ SIGNATURES = {
     "segment": _sig("_ _", form="two points: `segment((0, 0, 0), (0, 0, 1))`"),
     "arc": _sig("center radius a0 a1",
                 form="a center, a radius and two angles: `arc((0, 0, 0), 0.5, 0, pi)`"),
-    "elbow": _sig("", "from via to fillet k",
-                  form="its points by name: `elbow(from: a, via: b, to: c, fillet: 0.1)`", either="fillet|k"),
+    "elbow": _sig("", "from via to fillet",
+                  form="its points by name: `elbow(from: a, via: b, to: c, fillet: 0.1)`"),
     "polyline": _sig("_", form="ONE list of points: `polyline([a, b])`"),
     "catmull": _sig("_", form="ONE list of points: `catmull([a, b])`"),
     "point": _sig("_ _? _?", form="three numbers or ONE vector: `point(0, 0, 0)`"),
@@ -200,8 +200,8 @@ SIGNATURES = {
     # one shape from others
     "group": _sig("_", form="ONE list: `group([a, b])`"),
     "hull": _sig("_ *", "flat", form="shapes, paths or points: `hull(a, b)` or `hull([a, b])`"),
-    "weld": _sig("_ *", "fillet k", form="`weld(a, b)` or `weld([a, b], fillet: 0.1)`", either="fillet|k"),
-    "fuse": _sig("_ *", "fillet k", form="`fuse(a, b)` or `fuse([a, b], fillet: 0.1)`", either="fillet|k"),
+    "weld": _sig("_ *", "fillet", form="`weld(a, b)` or `weld([a, b], fillet: 0.1)`"),
+    "fuse": _sig("_ *", "fillet", form="`fuse(a, b)` or `fuse([a, b], fillet: 0.1)`"),
     "bridge": _sig("_ _", form="two solids: `bridge(a, b)`"),
     "smoothmin": _sig("_ _", "k",
                       form="two solids: `smoothmin(a, b, k: 0.1)`; nest it for a third one"),
@@ -316,6 +316,7 @@ def builds_mesh(head, arg):
 RENAMED_ARGS = {
     ("material", "base_color"): "base_colour", ("texture", "colors"): "colours",
     ("cone", "r_base"): "radius_base", ("cone", "r_top"): "radius_top",
+    ("weld", "k"): "fillet", ("fuse", "k"): "fillet", ("elbow", "k"): "fillet",
     **{(h, k): v for h in ("quad", "rect") for k, v in (("w", "width"), ("h", "height"))},
 }
 
@@ -388,12 +389,12 @@ CODES = {
         E-IMPORT E-INSTANCE E-NAME E-PARSE E-POLYGON-FLAT E-PORT-DEFAULT E-PORT-MISSING E-PORT-PLACED
         E-PORT-SUBJECT E-PORT-VARIANT E-RANGE-CHAIN E-REL-AMBIG E-REL-CSG E-REL-CYCLE E-REL-OVERRIDE
         E-REL-SUBJECT E-RELIEF-NODEPTH E-RESEAT E-SHADOW-HEAD E-SORT E-TEX-CHANNEL E-TEX-METRIC E-UNBUILT
-        E-UNIT-DIV I-ANIM-LCM I-ANIM-OVER I-ARRAY I-CARRY I-COUPLE I-DOUBLE-SIDED I-FILLET I-FN I-HOLLOW
+        E-UNIT-DIV I-ANIM-LCM I-ANIM-OVER I-ARRAY I-CARRY I-COUPLE I-CYCLE I-DOUBLE-SIDED I-FN I-HOLLOW
         I-INERT I-LABEL-NAME I-LET I-MIRROR I-MOUNT I-PIVOT I-PLANAR-CSG I-RATIO I-REVOLVE-BAND I-RIG
         I-SEAT-TANGENT I-TRAVEL I-TRAVEL-SEG I-UNIFORM I-UNUSED-PARAM N-FINISH-OVERRIDE N-MATERIAL-COUNT
         N-RAIL-SURFACE N-SINGLETON-ARRAY S-ANNOTATE S-BEVEL S-CONSTS S-MAGIC S-NAMEDARGS S-NAMING S-SQRT
         W-ANIM-DEAD W-ANIM-MATERIAL W-ANIM-MULTI W-ANIM-PERIOD W-BEVEL-FLAT W-CONST W-DETACH W-DOF-UNITS
-        W-EASE W-EASE-WORD W-FRAMESET-PART W-IGNORE W-NAME-CONST W-PATH-PART W-RANGE W-REL-OPAQUE
+        W-EASE W-EASE-WORD W-FRAMESET-PART W-IGNORE W-NAME-CONST W-PATH-PART W-PHASE-SEAM W-RANGE W-REL-OPAQUE
         W-REL-OVERRIDE W-REL-STAMP W-RESULT-NAME W-REVOLVE-FLAT W-SEAT-TURN W-WHERE-REST""".split(),
     "standard": """
         E-DROP I-CARRY I-SEAT-APPROX I-SELF-CROSS W-CUT-MISS W-CUT-WIDE W-DECAL-DIST-CYL W-EMPTY

@@ -999,7 +999,7 @@ fn val_numx(v: Val) -> Result<Num, String> {
     }
 }
 
-fn val_num(v: Val) -> Result<f64, String> {
+pub(crate) fn val_num(v: Val) -> Result<f64, String> {
     match v {
         Val::Num(n) => Ok(n.f()),
         other => Err(format!("expected a number, got {}", other.noun())),
@@ -1212,6 +1212,11 @@ impl<'a> Imports<'a> {
     /// baker registers each one on its own `Env` (`ease: fx.breathe`).
     pub(crate) fn iter(&self) -> impl Iterator<Item = (&String, &std::rc::Rc<crate::modules::Module>)> {
         self.modules.iter()
+    }
+
+    /// The modules by alias.
+    pub(crate) fn all(&self) -> &BTreeMap<String, std::rc::Rc<crate::modules::Module>> {
+        &self.modules
     }
 
     /// One resolved module by alias — the animation baker follows an
@@ -7592,6 +7597,11 @@ fn harvest_copy(
     }
     let given: HashSet<String> = bind.keys().cloned().collect();
     bind_defaults(&inst.home, sub_body, &mut bind)?;
+    if !given.is_empty() {
+        if let Some(why) = param_refusal(sub_name, sub_body, &bind, program, home.base_dir, home.resolver) {
+            return Err(format!("E-CONSTR: {why}"));
+        }
+    }
     for (i, (pname, pkind, pdefault)) in sub_params.iter().enumerate() {
         let ae: Option<&Expr> = asked(i, pname).or(*pdefault);
         let v = &bind[*pname];
@@ -7642,7 +7652,7 @@ fn harvest_copy(
 
     // 2. compile the sub-shape to its OWN asset (un-posed, full provenance).
     let sub_ask = ask.and_then(|a| {
-        let asked = argument_lanes(inst, scope, &sub_params, parent_env, a.refused);
+        let asked = argument_lanes(inst, scope, &sub_params, &bind, parent_env, a.refused);
         if asked.is_none() {
             a.refused.set(true);
         }
@@ -8020,6 +8030,25 @@ fn bind_defaults(home: &ShapeHome, sub_body: &[Stmt], bind: &mut Params) -> Resu
     Ok(())
 }
 
+/// Why a shape cannot be built at `values`: a value outside its param's kind or domain, or a
+/// false `where`. It is the text of an `E-CONSTR`. An entry point asks this for the values that its caller gives,
+/// and an instance for the values of its call.
+pub fn param_refusal(
+    shape: &str,
+    body: &[Stmt],
+    values: &Params,
+    program: &[Stmt],
+    base_dir: Option<&std::path::Path>,
+    resolver: &crate::modules::Resolver,
+) -> Option<String> {
+    // the file scope costs a read of its imports, and a clip asks this at each of its samples
+    let own = crate::param_domain::reads_own_names_only(body, program);
+    let imports = if own { Imports::empty(resolver) } else { Imports::load(program, base_dir, resolver) };
+    let given = values.iter().map(|(n, v)| (n.clone(), v.clone())).collect();
+    let mut env = imports.env(body, given, if own { &[] } else { program });
+    crate::param_domain::refusal(shape, body, values, &mut env)
+}
+
 /// Each name that a default of `sub_body` reads, through the `let`s, the `fn`s and the
 /// defaults of other params (`evaluator.py::default_reads`).
 fn default_reads(sub_body: &[Stmt], default: &Expr) -> HashSet<String> {
@@ -8034,12 +8063,15 @@ fn default_reads(sub_body: &[Stmt], default: &Expr) -> HashSet<String> {
 
 /// What the lanes of the instancing shape ask of the sub-shape of one copy: the
 /// params whose argument reads a lane name, and their value at each lane. `None`
-/// refuses the lanes: a value is not a number there, or it is not the scalar
-/// arithmetic that [`crate::dof_reach::dof_only`] saw.
+/// refuses the lanes: a value is not a number there, the sub-shape refuses it
+/// ([`param_refusal`]), or it is not the scalar arithmetic that
+/// [`crate::dof_reach::dof_only`] saw. Each lane then costs a compile, which gives the error.
 fn argument_lanes<'s>(
     inst: &InstanceRef,
     scope: &StampScope,
     sub_params: &[(&str, Option<&str>, Option<&Expr>)],
+    // The params of the copy at the first lane.
+    bind: &Params,
     env: &mut Env,
     refused: &'s Cell<bool>,
 ) -> Option<LaneAsk<'s>> {
@@ -8107,6 +8139,21 @@ fn argument_lanes<'s>(
     env.rebind(&l, &l.first);
     for ((frame, name, _), old) in block.iter().zip(saved) {
         env.rebind_local(*frame, name, old?);
+    }
+    let home = &inst.home;
+    // Where no domain reads a param, the bounds are the same at each lane.
+    let refuses = match crate::param_domain::fixed_bounds(inst.sub_body, home.program, &out.params) {
+        Some(fixed) => out.more.iter().any(|at| {
+            fixed.iter().zip(at).any(|((kind, b), v)| crate::param_domain::fault(*kind, b, v.f()).is_some())
+        }),
+        None => out.more.iter().any(|at| {
+            let mut values = bind.clone();
+            values.extend(out.params.iter().cloned().zip(at.iter().cloned()));
+            param_refusal(inst.sub_name, inst.sub_body, &values, home.program, home.base_dir, home.resolver).is_some()
+        }),
+    };
+    if refuses {
+        return None;
     }
     (ok && env.kept_entries(&l) == kept).then_some(out)
 }

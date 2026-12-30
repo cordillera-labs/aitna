@@ -1,14 +1,5 @@
 {
-  "advisories": [
-    {
-      "code": "W-ZFIGHT",
-      "parts": [
-        "hook",
-        "lower_block"
-      ],
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
   "islands": 37,
   "ok": true,
@@ -49,7 +40,7 @@
     "upper_block",
     "upper_sheave"
   ],
-  "pieces": 21,
+  "pieces": 26,
   "rel": "aitna/eval/programs/block_and_tackle.aitna",
   "shape": "block_and_tackle",
   "tier": "standard"
