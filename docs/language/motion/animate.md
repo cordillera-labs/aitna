@@ -53,6 +53,15 @@ animate raise once
 animate raise once
 ```
 
+- `animate` also takes the name of a DOF: `animate b loop period: 2` moves `raise`. If a `param` has that name too,
+  the `param` moves, and `I-ANIM-NAME` says that the joint stands still:
+
+```aitna warns I-ANIM-NAME
+param b: angle in 0..tau = 0
+part tip = cube(0.02) |> rotz(b) |> move((0, 0, 0.3))
+animate b loop period: 2
+```
+
 See also: [Soft, snappy, bouncy](easing.md).
 
 ## Mistakes
