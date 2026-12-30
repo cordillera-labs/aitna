@@ -1062,7 +1062,8 @@ Surface attach tile to:deck.top at:(u, v) [roll:θ]             3 DOF — fully 
 
 ⚠ **A coupled driver (`-> s = grip`) reads a `param` or a `let` — NEVER another
 joint's DOF name.** A joint keeps its DOF in a namespace of its own, so a DOF name
-is not a value binding and nothing binds it at build time (`E-DOF-DRIVER`). To make
+is not a value binding and nothing binds it at build time (`E-DOF-DRIVER`). The size of
+a part cannot read it either: `param bend` … `-> q = bend` … `cyl(r, 1 + bend)`. To make
 several joints move together, declare ONE `param` and couple each joint to it:
 `param slew: angle in 0..tau = 0` … `-> mast_angle = slew` … `-> jib_angle = slew`.
 Animate the PARAM (`animate slew …`), which drives every joint coupled to it.
@@ -1888,9 +1889,9 @@ asset = shape {
 Two distinct mechanisms. Pick by what moves:
 
 **DECIDE FIRST — transform channel vs JOINT.** A `param`+transform channel (a)
-animates ONE axis of ONE part by rebuilding the mesh per frame — so **only one
-such channel renders at a time** (two transform channels don't compose; the rest
-silently don't animate — W-ANIM-MULTI). Reach for a **`joint`** (b) for anything
+moves, turns or scales whole parts. A GLB export and the live view carry it as a
+motion of the part. A Blender render rebuilds the mesh per frame instead, so
+there **only one such channel renders at a time** (W-ANIM-MULTI). Reach for a **`joint`** (b) for anything
 articulated: **multi-axis** motion (a head that pans AND tilts), an **instanced**
 limb (`place … of { leg }`), or a **mountable/importable** module — the rig drives
 any number of joints at once and replicates/mounts. A reusable articulated module
@@ -1909,6 +1910,16 @@ spinner = shape {
   animate spin loop                        # 0→tau, wraps (a full turn)
 }
 ```
+
+A scale works in the same way, about the point and along the axes that the source
+gives: `ball |> scale((1, 1, 1 + 0.4 * beat))`. One param can drive a joint and a size.
+The exported clip carries a channel when each value only moves, turns or scales the
+parts along three square axes. It cannot carry these, and `aitna export glb` says so
+(`W-ANIM-GEOM`; the part is in the file, at rest):
+- a scale of one operand of a `∪ − ∩`, because the shape changes. Scale the whole part;
+- a scale after a rotation that also moves, because the result is a shear;
+- a size of 0 at rest, and a channel that moves the axis of a joint.
+A pattern with a `pitch:` stretches with a part that scales in a clip. A build at that scale repeats it more often.
 
 `animate spin loop` is the override; `over 0..tau` is implied for an angle.
 E-ANIM if `spin` ever reaches a geometry arg (`cyl(spin, …)`, `cyl(radius: spin, …)`, `bevel(spin)`) — you can't resize a
@@ -1952,8 +1963,8 @@ gripper = shape {
 }
 ```
 
-A coupled joint moves natively (it keyframes, like (b)); only a param that feeds
-*geometry* (a, the rebuild path) can't compose with the rig in one pass.
+A coupled joint moves natively (it keyframes, like (b)). A param of kind (a) goes
+into the same clip of a GLB; a Blender render plays it only when no joint moves.
 
 **(d) Material channel — `animate` a param fed into a `finish` material.** Pulse an
 appearance (a blinking beacon, a colour shift, a fading alpha) directly — no moving
@@ -1972,7 +1983,7 @@ beacon = shape {
 ```
 
 ⚠ The `finish` must read the animated param ITSELF. A param that you pass to a sub-shape
-(`top(glow: beacon)`) is a geometry channel there (`W-ANIM-GEOM`). Paint the part of the
+(`top(glow: beacon)`) is a geometry channel there, and a Blender render rebuilds for it. Paint the part of the
 unit where you compose it: `finish top.lamps with:pulse`, with `beacon` in `pulse`.
 
 Animatable channels: base_colour / emission / emission_strength / alpha / metallic /

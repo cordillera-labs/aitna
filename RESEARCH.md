@@ -7426,6 +7426,32 @@ GLB and 8 in the mesh. `ide/test/wasm-smoke.mjs` compared vertex `i` with vertex
 shorter list, and reported `worst NaN` on each asset. The GLB was correct. Nobody saw it, because no CI job ran
 the script. It now compares each TRIANGLE, corner by corner, and `ide-ci.yml` runs it.
 
+## A mesh node holds one rest frame, so all clips must share it (2026-12-29)
+
+A scale track needs a mesh node whose axes are the axes of the scale and whose origin is the point that does
+not move. That frame is in the NODE, and a file has one node for each part. Two clips that each chose a frame
+of their own gave a correct first clip and a wrong second one. `anim.rs::part_plan` finds the frame from all
+channels together, before it makes a clip. A part that two clips move along different axes is reported.
+
+A second trap is in the comparison. A boolean gives another order of vertices when the part has another scale,
+so vertex `i` of the clip is not vertex `i` of the still export. Compare by position.
+
+## Three values of a channel do not show what it moves (2026-12-29)
+
+The first form of the part motion looked at a channel at 0, 0.38 and 1. A lid with `max(0, 1 - abs(q - 0.7) / 0.2)` is
+at rest at all three, so the clip left it still and no message said so. `q * w` is still for each channel alone. The
+search now uses the keys that the clip has anyway, and most rigs pay nothing: `dof_reach::part_reach` proves that a
+channel moves joints only. Without that proof the harbour crane took 49 s and not 5 s.
+
+A whole number of turns between two keys looks like no motion. The look between two keys is therefore at another
+share of each span (`anim.rs::rough_spans`).
+
+The static read had a hole of its own. A call names its `fn` at the head, and `expr_mentions` skips the head, because
+a builtin can have the name of a param. So `move(at(0.4))` with `fn at(x: length): Vec3 = (x, 0, q)` seemed not to
+read `q`, and the part stood still with no message. `dof_reach::reads` looks at the head too. A proof that skips work
+needs a test that does the work: `each_way_from_the_param_to_a_part_is_in_the_clip` builds random programs and compares
+each clip with full builds.
+
 ## Two atlases of different sizes fail the render parity (2026-12-29)
 
 #122 gave the GLB a raster of 2048 × 1024 for `rusty_water_tank`. The bake of the Blender reference
