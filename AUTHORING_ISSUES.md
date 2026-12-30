@@ -6897,7 +6897,7 @@ t = shape {
 The chamfer is 0.0009 wide, on ALL edges of the part, because the limit applies to the whole call. The bar and the cylinder have room for
 0.01.
 
-Three parts of the corpus stop at a facet too:
+Three parts of the corpus stopped at a facet too:
 
 | the part | in the source | built | the thinnest place of the shape |
 |---|---|---|---|
@@ -6907,7 +6907,7 @@ Three parts of the corpus stop at a facet too:
 
 **Proposed fix.** A corner of the cut passes the end of a facet and goes on along the next one, as the offset of the exact curve does
 (`bevel.rs`, `realize.py::_bevel_limit`). It does not help the three parts of the table: a cut goes in from both sides, so each needs
-twice its width, and none has it. Their width in the source is too large.
+twice its width, and none had it. Their source now has the width that is built.
 
 ## AF-320 — a name can read the value of another scope (Rust)
 

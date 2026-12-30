@@ -1,20 +1,5 @@
 {
-  "advisories": [
-    {
-      "code": "W-CUT-NARROW",
-      "parts": [
-        "dish"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-CUT-NARROW",
-      "parts": [
-        "head_assembly"
-      ],
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
   "islands": 7,
   "ok": true,

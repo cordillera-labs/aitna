@@ -1,13 +1,6 @@
 {
   "advisories": [
     {
-      "code": "W-CUT-NARROW",
-      "parts": [
-        "hull_body"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "W-ZFIGHT",
       "parts": [
         "dish__head",
