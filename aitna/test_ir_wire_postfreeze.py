@@ -1171,8 +1171,8 @@ def check_version_gate() -> int:
     and `phase`, which a 7.0 reader draws wrong. The major gate turns each into a
     refusal."""
     fails = 0
-    if ir.IR_MAJOR != 8 or ir.IR_MINOR != 0:
-        print(f"  FAIL  version: the shipped wire is 8.0 (patterns in a frame), "
+    if ir.IR_MAJOR != 8 or ir.IR_MINOR != 1:
+        print(f"  FAIL  version: the shipped wire is 8.1, "
               f"not {ir.IR_MAJOR}.{ir.IR_MINOR}")
         fails += 1
     if any(f.name == "path" for f in dataclasses.fields(ir.JointNode)):
