@@ -6457,3 +6457,17 @@ One file holds the whole design and one holds the pieces.
 
 **Why.** The pieces carry the inside material on each broken face, so their file is much larger (a painted crate:
 35 KB whole, 3.2 MB in pieces). A game loads it only when something breaks.
+
+
+## A mark stands upright (RATIFIED by Alex 2026-12-30)
+
+Alex: "Decals should stand upright by default."
+
+- **The rule.** The `y` of a mark is `+Z` projected on the face. On a face that is nearly level the mark
+  keeps the axes of the chart, on the limit that a picture in a material has.
+- **Why not the axes of the chart.** The `v` of a wall runs down on `+Y` and `−X`, so a label on the front
+  of a model stood on its head. The warning signs of `hazard_rail` did.
+- **The chart does not change.** `@ (u, v)`, the layouts and the seats of parts read the same axes as
+  before. Only the profile turns.
+- **The rule is in the mark,** so `emboss` and `engrave` follow it too. A letter must not turn when an
+  author changes `finish` to `emboss`.
