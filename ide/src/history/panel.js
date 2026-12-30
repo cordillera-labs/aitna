@@ -192,14 +192,14 @@ export function createHistoryPanel(container, { history, pictures, host }) {
     const image = card.querySelector("img"), url = agentPicture(agent);
     if (image.getAttribute("src") !== url) { image.hidden = !url; if (url) image.src = url; }
     const put = (selector, text) => { const node = card.querySelector(selector); if (node.textContent !== text) node.textContent = text; };
-    put(".hist-caption", shortText(agent.request));
+    put(".hist-caption", agent.name || shortText(agent.request));
     put(".hist-doing", agent.now);
     put(".hist-stop", works ? "Stop" : "Close");
     card.querySelector(".hist-stop").title = works ? "Stop this agent. What it made so far stays (Delete)" : "Take this card off the tree (Delete)";
-    card.title = [agent.request, agent.detail || agent.answer].filter(Boolean).join("\n\n");
+    card.title = [agent.name, agent.request, agent.detail || agent.answer].filter(Boolean).join("\n\n");
     card.classList.toggle("is-working", works);
     card.classList.toggle("is-failed", agent.state === "failed");
-    card.setAttribute("aria-label", `agent ${works ? "at work" : "ended"}: ${agent.request}. ${agent.now}`);
+    card.setAttribute("aria-label", `agent ${works ? "at work" : "ended"}: ${agent.name || agent.request}. ${agent.now}`);
     card.setAttribute("aria-busy", String(works));
     card.tabIndex = -1;
     return card;

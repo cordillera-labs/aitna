@@ -47,6 +47,10 @@ it, run \`sample_sheet\` once in \`extremes\` mode and once in \`random\` mode, 
 repair what fails. When a parameter picks a named thing (a material, a colour, a part),
 run it in \`options\` mode too. \`set_params\` shows one variant and never edits the source.
 
+When the user asks for several ideas to choose from, call \`start_ideas\` once instead of an
+edit, if you have it. Each idea then gets an agent and a branch of its own, and the user sees
+them all from the start. One request for one result is an edit of the design.
+
 ## How to answer
 
 Say what you changed and why, in one or two sentences, and name the construct
@@ -69,6 +73,7 @@ export function sessionFacts(context = {}) {
     facts.push("You work on a branch of your own: a copy of the design that nobody else changes. "
       + "The user keeps the open design, and looks at your result when you are ready.");
   }
+  if (context.ideas) facts.push(`Ideas on branches, which the user can compare: ${context.ideas}.`);
   if (context.styleLint) facts.push("The S-* style lint tier is on.");
   return facts.join("\n");
 }
@@ -78,7 +83,7 @@ export function sessionFacts(context = {}) {
  * bundled cheat sheet.
  *
  * @param {string} cheatsheet  markdown from `docs/index.js::docText("cheatsheet")`
- * @param {object} [context]   { path, lintTier, styleLint, branch }
+ * @param {object} [context]   { path, lintTier, styleLint, branch, ideas }
  */
 export function buildSystemPrompt(cheatsheet, context = {}) {
   const lines = [AGENT_INSTRUCTIONS];
