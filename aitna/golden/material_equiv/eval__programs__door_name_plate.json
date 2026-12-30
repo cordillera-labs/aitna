@@ -1,0 +1,94 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/door_name_plate.aitna",
+  "eval_skips": [],
+  "parts": {
+    "door": {
+      "slots": [
+        {
+          "area": 0.143200007,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0280000009,
+              0.0179999992,
+              0.0120000001,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.550000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.143200007
+    },
+    "plate": {
+      "slots": [
+        {
+          "area": 0.0247939566,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "tree",
+                "range": null,
+                "scale": null
+              }
+            },
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "tree",
+                "range": null,
+                "scale": null
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0247939566
+    },
+    "screws": {
+      "slots": [
+        {
+          "area": 0.000276832399,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.720000029,
+              0.730000019,
+              0.74000001,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.319999993,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.000276832399
+    }
+  },
+  "shape": "door_name_plate"
+}
