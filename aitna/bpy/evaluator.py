@@ -3155,7 +3155,7 @@ class Env:
         axis, sign, plane, (u, v), lo, hi = rect
         gap = float(self.named(call, "gap", 0.04))
         depth = float(self.named(call, "depth", 0.04))
-        dist = self._enum_word(call, "dist", "grid")
+        dist = self._enum_word(call, "dist", _vocab.cell_dist(call.named))
         if dist == "grid":
             rows = max(int(round(self.named(call, "rows", 3))), 1)
             cols = max(int(round(self.named(call, "cols", 3))), 1)
@@ -3195,7 +3195,7 @@ class Env:
         nx/ny/nz cells) or dist:voronoi / dist:poisson (organic shards, count
         seeds). `gap:` is the kerf — fragments shrink inward by gap/2 so the
         cracks read. All heavy bmesh work is deferred to the realizer."""
-        dist = self._enum_word(call, "dist", _vocab.fracture_dist(call.named))
+        dist = self._enum_word(call, "dist", _vocab.cell_dist(call.named))
         count, nx, ny, nz = (max(1, int(round(self.named(call, k, d))))
                              for k, d in (("count", 12), ("nx", 2), ("ny", 1), ("nz", 1)))
         self._check_copies("fracture", count)
@@ -8042,6 +8042,7 @@ def eval_breaks(sd: A.ShapeDef, params, program=None, base_dir=None) -> List["G.
         if names is None or named is None:
             raise EvalError(f"E-ARG: {_vocab.BREAK_FORM}")
         call = A.Call(st.line, st.col, head="fracture", named=named)
+        env._check_signature("fracture", 1, call)
         out.append(G.Break(target=("break", tuple(names)), fracture=env._xf_fracture(None, call)))
     return out
 

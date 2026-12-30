@@ -3005,7 +3005,9 @@ changes no part. It says how the parts break, for a consumer that can use the pi
   two parts that move against each other. A part breaks one time (`E-ARG`).
 - A name of an instance stands for all its parts. A `break` in a sub-shape goes with each instance.
   If the outer shape breaks the same part, the outer one replaces it.
-- A `fracture` with no `dist:` is `voronoi` if it has `count:` or `seed:`, else `grid`.
+- A `fracture` or a `panel` with no `dist:` is `voronoi` if it has `count:` or `seed:`, else `grid`. A setting
+  that the `dist:` does not read is `E-ARG`. `grid` reads `nx:`, `ny:`, `nz:` (for a `panel` `rows:`, `cols:`),
+  and `voronoi` and `poisson` read `count:` and `seed:`.
 - `map` over the pieces of a `fracture` is `E-ARG`: they exist only in the mesh. A boolean `∖` or `∩`
   of a `fracture` is the boolean of each piece, so pieces that touch can be cut.
 

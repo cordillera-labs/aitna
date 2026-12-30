@@ -6665,6 +6665,7 @@ fn shape_breaks(body: &[Stmt], env: &mut Env) -> Result<Vec<BreakRec>, String> {
         let form = || format!("E-ARG: {}", crate::vocab::BREAK_FORM);
         let parts = crate::vocab::break_names(subject, &part_names(body)).ok_or_else(form)?;
         let named = crate::sem::cracks_of_a_break(fracture).ok_or_else(form)?;
+        crate::eval::check_signature(fracture, 1)?;
         out.push(BreakRec { parts, with: serde_json::to_value(env.fracture(None, named)?).map_err(|e| e.to_string())? });
     }
     Ok(out)
