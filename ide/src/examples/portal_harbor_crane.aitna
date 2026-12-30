@@ -50,7 +50,7 @@ let ch_amber: Material = material(name: "HingeAmber", base_colour: (0.9, 0.55, 0
 let ch_slate: Material = material(name: "BenchSlate", base_colour: (0.28, 0.3, 0.34), roughness: 0.65)
 
 ch_clevis = shape {
-  param bend: angle in -0.2..1.5 = 0.35
+  param bend: angle in -0.2..1.6 = 0.35
   param pin_radius: distance in 0.008..0.04 = 0.02
   param tongue_width: distance in 0.03..0.2 = 0.08  # along the pin
   param arm_length: distance in 0.1..0.6 = 0.19  # from the pin axis to `pad`
@@ -421,7 +421,7 @@ let white_coat: Material = material(base_colour: (0.72, 0.72, 0.69), roughness: 
 
 # Four wheels in two trucks under one equalizer. `foot` mates with the sill.
 bogie_set = shape {
-  param wheel_turn: angle in 0..tau = 0
+  param wheel_turn: angle = 0
   param wheel_radius: distance in 0.02..0.03 = 0.024
   param paint_hue: ratio in 0..1 = 0.1
   param paint_value: ratio in 0..1 = 0.8

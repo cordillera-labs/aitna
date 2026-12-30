@@ -350,7 +350,8 @@ it: `aitna.test_mechanisms` and `aitna/bpy/test_mechanisms.py`. Open, for a ruli
 - **AF-39**, an instance with a `travel` joint breaks when it is moved or attached.
 - **AF-38, the open half**: an `arc` or `polyline` port does not ride the pose of its
   instance, in both kernels.
-- **AF-31 / AF-32**, nothing holds a caller to a domain or to a `where`.
+- **AF-32**, a slider does not follow a domain that reads a size. (AF-31 is fixed: a caller must hold a
+  domain and a `where`.)
 - **AF-34**, the mechanism tier misses a jointed pair that overlaps at rest. Read it
   before you trust `W-CLASH` (Rust has it since #61).
 

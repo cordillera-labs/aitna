@@ -3082,3 +3082,10 @@ with the ground rule as it is, in the Rust core over 353 files at the `animation
 
 **Exit:** the ruling is made (DECISIONS, "Contact is touch or overlap, with no share of a size"). The build of
 that rule removes the limit too.
+
+## About 80 goldens hold more digits than a bake writes now (2026-12-29)
+
+The code that writes the review and mesh goldens rounds its numbers, and the files were baked before that. A
+bake of 2026-12-29 changed `0.05000000177` to `0.05` in models that nobody changed. The gates compare with a
+tolerance, so both forms pass. The files stay as they are. **Exit:** the next full bake shows them all in its
+diff. Commit them alone, after a check that each number is equal within 1e-6.

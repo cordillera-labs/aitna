@@ -368,7 +368,7 @@ DIVERGENCE_REASONS = {
         "the spurious normal component via two corners sharing local (x,z); "
         "the cyl cap and box caps at another thickness do not — RESEARCH, "
         "the witness-sensitivity entry). It also covers a STRICT comparison "
-        "at an exact design tie (measured on `block_and_tackle`, I-CARRY: "
+        "at an exact design tie (measured on `block_and_tackle` before 2026-12-29, I-CARRY: "
         "the `above` test asks block centre z > sheave centre z, and both "
         "denote -7/5. The port computes -1.4 against -1.4 and is silent. The "
         "reference stores the sheave z-min as f32(-1.58) = -1.5800000429153442 "
@@ -481,8 +481,6 @@ _KNOWN_STANDARD: dict[tuple[str, str, tuple[str, ...]], str] = {
         'vertex-rounding',
     ('aitna/eval/programs/align_probe.aitna', 'W-ZFIGHT', ('stud_centred', 'stud_flat')):
         'f64-exactness',
-    ('aitna/eval/programs/block_and_tackle.aitna', 'W-ZFIGHT', ('hook', 'lower_block')):
-        'f64-exactness',
     ('aitna/eval/programs/sphere_grid_probe.aitna', 'W-ZFIGHT', ('grid_studs__10__stud', 'grid_studs__11__stud')):
         'f64-exactness',
     ('aitna/eval/programs/sphere_grid_probe.aitna', 'W-ZFIGHT', ('grid_studs__10__stud', 'grid_studs__8__stud')):
@@ -543,12 +541,6 @@ _KNOWN_ANIMATION_ONLY: dict[tuple[str, str, tuple[str, ...]], str] = {
     # `cmn.z < tmx.z` is an f32 TIE in the reference and breaks by 8.3e-09 in
     # the port. RESEARCH carries the measurement.
     ('aitna/eval/programs/spaceship_patrol.aitna', 'I-CARRY', ('gun__base',)):
-        'f64-exactness',
-    # `block_and_tackle` `lower_block` on the `lower_sheave` rotor: the strict
-    # `above` test at the exact tie -7/5 against -7/5. The reference breaks it
-    # (-1.399999976158142 > -1.4000000357627869, from f32(-1.58) on the sheave
-    # z-min and the f32 `shell` on the block z-max); the port does not.
-    ('aitna/eval/programs/block_and_tackle.aitna', 'I-CARRY', ('lower_block',)):
         'f64-exactness',
 }
 

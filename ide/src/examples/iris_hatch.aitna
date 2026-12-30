@@ -48,7 +48,7 @@ let ch_amber: Material = material(name: "HingeAmber", base_colour: (0.9, 0.55, 0
 let ch_slate: Material = material(name: "BenchSlate", base_colour: (0.28, 0.3, 0.34), roughness: 0.65)
 
 ch_clevis = shape {
-  param bend: angle in -0.2..1.5 = 0.35
+  param bend: angle in -0.2..1.6 = 0.35
   param pin_radius: distance in 0.008..0.04 = 0.02
   param tongue_width: distance in 0.03..0.2 = 0.08  # along the pin
   param arm_length: distance in 0.1..0.6 = 0.19  # from the pin axis to `pad`
@@ -372,7 +372,7 @@ service_shaft = shape {
 # points away from the ring. A tooth space faces the ring when `turn` is 0.
 motor_drive = shape {
   param present: index in <0, 1> = 1  # 0 leaves the motor out
-  param turn: angle in 0..tau = 0
+  param turn: angle = 0
   param pitch_radius: distance in 0.05..0.08 = 0.065
   param teeth: count in 12..20 = 14
   param tooth: distance in 0.02..0.04 = 0.028  # from one tooth to the next, on the pitch circle
@@ -418,7 +418,7 @@ power_pack = shape {
 # A lamp head with two lenses, under a guard. The head turns only while the hatch
 # moves.
 beacon = shape {
-  param sweep: angle in 0..tau = 0
+  param sweep: angle = 0
   part foot_ring = group([
     rod(0.064, 0, 0, 0, 0.003), tube(0.046, 0.064, 0.002, 0.012),
     # the guard: four hoops on the foot, and a cap that they carry
