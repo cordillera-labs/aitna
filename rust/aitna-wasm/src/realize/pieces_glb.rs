@@ -188,6 +188,9 @@ fn pieces_glb(
     used.extend([json!("OMI_physics_body"), json!("OMI_physics_shape")]);
     doc["extensionsUsed"] = json!(used);
     doc["buffers"][0]["byteLength"] = bin.len().into();
+    if let Some(place) = no_number(&doc, &bin) {
+        return Err(no_number_text(&place));
+    }
     Ok(Some(container(&doc, bin)))
 }
 

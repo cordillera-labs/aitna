@@ -903,11 +903,18 @@ def rand(lo, hi, *seed):
 # inverse trigonometric function leaves the first scope: it lowers its
 # argument (an explicit lowering point) and returns an INEXACT f64. `min`,
 # `max` and `mod` read an Exact through its comparisons and its arithmetic.
+def _in_domain(y):
+    """`y`, or an error where the function has no value: `fmath` gives NaN there."""
+    if y != y:
+        raise ValueError("math domain error")
+    return y
+
+
 MATH1 = {"cos": cos, "sin": sin, "tan": tan, "sqrt": sqrt, "deg": deg,
          "turns": turns,
          "floor": floor, "ceil": ceil, "abs": abs,
-         "asin": lambda x: fmath.asin(float(x)),
-         "acos": lambda x: fmath.acos(float(x)),
+         "asin": lambda x: _in_domain(fmath.asin(float(x))),
+         "acos": lambda x: _in_domain(fmath.acos(float(x))),
          "atan": lambda x: fmath.atan(float(x))}
 MATH2 = {"atan2": lambda y, x: fmath.atan2(float(y), float(x)),
          "min": min, "max": max, "mod": lambda a, b: a % b}

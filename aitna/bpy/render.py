@@ -1621,6 +1621,21 @@ def _copy_idx(objname, array):
     return int(head) if head.isdigit() else None
 
 
+def _below(objname, array, sub):
+    """The copy index of an object that `array.sub` holds, or None: `sub` is a path of part names
+    (`inner__cap`), and an array on the way puts the number of a copy between two of them
+    (`bank__3__inner__0__cap`). The index is the first number, or 0."""
+    rest = objname.split("__")
+    names, first = array.split("__") + sub.split("__"), None
+    for name in names:
+        while rest and rest[0] != name and rest[0].isdigit():
+            copy = int(rest.pop(0))
+            first = copy if first is None else first
+        if not rest or rest.pop(0) != name:
+            return None
+    return first or 0
+
+
 def _perp_axis(N):
     """A stable unit axis in the plane ⟂ N (deterministic: project world X, else Y)."""
     ref = Vector((1.0, 0.0, 0.0)) if abs(N.x) < 0.9 else Vector((0.0, 1.0, 0.0))
@@ -1845,6 +1860,10 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
                              if ci is not None)
             if not matches:                # a plain instance has no copy index
                 matches = [(0, ob) for ob in owned(f"{array}__{sub}")]
+            if not matches:                # a part of a part, with copies on the way
+                matches = sorted((ci, ob) for ci, ob in
+                                 ((_below(n, array, sub), ob) for n, ob in by_name.items())
+                                 if ci is not None)
             if not matches:
                 print(f"  ! finish: no sub-part '{sub}' under '{array}' — a "
                       f"single-part instance flattens to one solid, so finish "
