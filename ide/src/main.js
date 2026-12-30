@@ -77,6 +77,7 @@ import * as ws from "./workspace.js";
 import * as share from "./share.js";
 import { slideTrack } from "./slide.js";
 import { Explosion } from "./view/explosion.js";
+import xrayIcon from "./xray-hand.svg?raw";
 import { callWorker, makeWorkerClient, respawnClient, spawnClient } from "./worker-client.js";
 import { docText, DOC_LABEL } from "./docs/index.js";
 import { installAgentPanel } from "./agent/panel.js";
@@ -2974,11 +2975,14 @@ const explosion = new Explosion({
 });
 const programToBreak = () => explosion.program((asset.breaks || []).map((b) => b.parts.map(flat)),
   asset.breaks?.length ? JSON.stringify(asset) : "");
-// The x-ray prototype (agent-plans/2026-12-30-xray-view.md); no menu shows it.
-if (new URLSearchParams(location.search).has("xray")) {
-  import("./xray.js").then((x) => x.attach({ scene, camera, canvas,
-    roots: () => [modelRoot, ...explosion.groups] }));
-}
+// The cut through the model. The tool loads with its first use.
+let xray = null;
+const openXray = async () => {
+  const { XrayTool } = await import("./xray.js");
+  xray ??= new XrayTool({ scene, camera, bar: $("xray-bar"), button: xrayBtn, compile: (root) => compileScene(root),
+    roots: () => [modelRoot, ...explosion.groups] });
+  return xray;
+};
 let anchorRoot = new THREE.Group();
 scene.add(anchorRoot);
 const anchorHandles = new Map();
@@ -3265,6 +3269,7 @@ const toolBtns = new Map();
 let handlesBtn = null;
 let handlesVisible = true;
 let controlsBtn = null;
+let xrayBtn = null;
 // A desktop has room for persistent sliders. On a phone they otherwise hide
 // the model, so start closed and expose them from the same reachable toolbar.
 const controlsMedia = window.matchMedia("(max-width: 700px)");
@@ -3316,6 +3321,14 @@ function buildToolbar() {
     updateControlsVisibility();
   };
   bar.appendChild(controlsBtn);
+  xrayBtn = document.createElement("button");
+  xrayBtn.id = "xray-btn";
+  xrayBtn.innerHTML = `<span class="tool-icon" aria-hidden="true">${xrayIcon}</span><span class="tool-label">x-ray</span>`;
+  xrayBtn.title = "x-ray: cut through the model to see inside";
+  xrayBtn.setAttribute("aria-label", xrayBtn.title);
+  xrayBtn.setAttribute("aria-pressed", "false");
+  xrayBtn.onclick = async () => (await openXray()).toggle();
+  bar.appendChild(xrayBtn);
   // The staged preview (plan Part F). It lives on the viewport toolbar, which
   // the phone layout also shows, so the mode is reachable on every viewport.
   stagedBtn = document.createElement("button");
@@ -4156,6 +4169,14 @@ async function setEditorSourceRef(target, extra = "",
   if (focusEditor) editor.focus();
 }
 
+// The ray of `raycaster` through a point of the page.
+function aimAt(clientX, clientY) {
+  const rect = canvas.getBoundingClientRect();
+  pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(pointer, camera);
+}
+
 function pickTarget(clientX, clientY) {
   // nearest hit wins ACROSS anchors / mounts / parts — categorical priority
   // here made clicks land on handles hidden behind the model (wrong source
@@ -4163,10 +4184,7 @@ function pickTarget(clientX, clientY) {
   // surface is still clickable.
   const HANDLE_BIAS = 0.02;
   if (!asset) return null;
-  const rect = canvas.getBoundingClientRect();
-  pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
-  pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
-  raycaster.setFromCamera(pointer, camera);
+  aimAt(clientX, clientY);
   const candidates = [];
   for (const hit of handlesVisible ? raycaster.intersectObjects(anchorRoot.children, true) : []) {
     const anchorId = hit.object.userData.anchorId || hit.object.parent?.userData?.anchorId;
@@ -4177,6 +4195,14 @@ function pickTarget(clientX, clientY) {
     const jointId = hit.object.userData.jointId || hit.object.parent?.userData?.jointId;
     const target = jointId ? jointMountTarget(jointById(jointId)) : null;
     if (target?.source_ref) candidates.push({ target, dist: hit.distance - HANDLE_BIAS });
+  }
+  if (xray?.on) {
+    // what the cut removed takes no click, and a cut face belongs to its part
+    const hit = xray.cut.pick(raycaster);
+    const target = hit && makePartTarget(partById(hit.part));
+    if (target?.source_ref) candidates.push({ target, dist: hit.distance });
+    candidates.sort((a, b) => a.dist - b.dist);
+    return candidates[0]?.target || null;
   }
   for (const { part, distance } of explosion.hits(raycaster)) {
     const target = makePartTarget(partById(part));
@@ -5199,7 +5225,7 @@ function frameCamera() {
 }
 function freeViewport(aspect) {
   const pane = canvas.getBoundingClientRect();
-  const covers = ["viewport-context", "staged-bar", "look-bar", "controls", "vtoolbar", "viewport-feedback", "explosion-bar"].map($)
+  const covers = ["viewport-context", "staged-bar", "look-bar", "controls", "vtoolbar", "viewport-feedback", "explosion-bar", "xray-bar"].map($)
     .filter((el) => el.checkVisibility() && (el.id !== "viewport-feedback" || el.classList.contains("show")))
     .map((el) => el.getBoundingClientRect())
     .map((r) => ({ left: r.left - pane.left, right: r.right - pane.left, top: r.top - pane.top, bottom: r.bottom - pane.top }));
@@ -7849,6 +7875,8 @@ window.__ideTest = {
   // `{ keys }` replaces the key option of the visitor.
   // The pieces of a `break` on screen (`view/explosion.js`).
   explosionTest: () => explosion.state(),
+  // The cut through the model (`xray.js`).
+  openXray,
   // The place on the page of a point in the scene.
   screenOf(point) {
     const p = new THREE.Vector3(...point).project(camera), r = canvas.getBoundingClientRect();
@@ -8991,6 +9019,10 @@ canvas.addEventListener("pointerup", (e) => {
   if (gizmoMode === "paint") { paintPick(e.clientX, e.clientY); return; }
   // pointer on (or just released from) the gizmo — not a scene pick
   if (transform.dragging || (transform.enabled && transform.axis)) return;
+  if (xray?.on) {
+    aimAt(e.clientX, e.clientY);
+    if (xray.click(raycaster)) return;    // it keeps a part whole
+  }
   const target = pickTarget(e.clientX, e.clientY);
   if (!target?.source_ref) {
     setEditorSourceRef(null);

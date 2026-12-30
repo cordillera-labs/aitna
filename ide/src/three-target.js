@@ -194,6 +194,7 @@ function readGeometry(rec, data, id) {
   if (end !== rec.indices) fail(`incomplete material groups on ${id}`);
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
+  geometry.userData.closed = rec.closed === true;   // for the x-ray view
   return geometry;
 }
 

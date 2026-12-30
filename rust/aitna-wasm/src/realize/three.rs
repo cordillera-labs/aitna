@@ -588,6 +588,50 @@ fn rest_matrices(joints: &[Joint]) -> HashMap<String, [f64; 16]> {
         .collect()
 }
 
+/// Does the skin of `mesh` close around a volume? The cut face of the x-ray view shows the
+/// inside of such a part alone.
+///
+/// Each edge adds a hash of its two corners, in its direction, and takes away the hash of the
+/// other direction. So the sum is 0 when each edge runs as many times in each direction. A sum
+/// of 0 by chance has a probability of 2^-64. A table of the edges says the same, and on a
+/// scene of 3 million triangles it takes seconds. A corner counts by its place, because a mesh
+/// can hold one point twice.
+fn closes(mesh: &Mesh) -> bool {
+    let mix = |x: u64| {
+        let x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        let x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        x ^ (x >> 31)
+    };
+    let corner: Vec<u64> = (mesh.pos.iter())
+        .map(|p| {
+            // the viewport holds f32 numbers, and `+ 0.0` makes one zero of the two
+            (p.iter()).fold(0x9e37_79b9_7f4a_7c15, |h, x| {
+                mix(h ^ u64::from((*x as f32 + 0.0).to_bits()))
+            })
+        })
+        .collect();
+    let (mut sum, mut volume) = (0u64, 0.0f64);
+    for t in &mesh.tris {
+        for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+            let (a, b) = (corner[a as usize], corner[b as usize]);
+            let way = |a: u64, b: u64| mix(a.wrapping_mul(3).wrapping_add(b));
+            sum = sum.wrapping_add(way(a, b)).wrapping_sub(way(b, a));
+        }
+        let o = mesh.pos[mesh.tris[0][0] as usize];
+        let [a, b, c] = t.map(|i| {
+            let p = mesh.pos[i as usize];
+            [p[0] - o[0], p[1] - o[1], p[2] - o[2]]
+        });
+        volume += a[0] * (b[1] * c[2] - b[2] * c[1])
+            + a[1] * (b[2] * c[0] - b[0] * c[2])
+            + a[2] * (b[0] * c[1] - b[1] * c[0]);
+    }
+    let (_, span) = texture_box(&mesh.pos);
+    let size = span.iter().fold(0.0f64, |m, x| m.max(*x));
+    // a sheet with two sides closes too, and it has no inside
+    sum == 0 && volume > 1e-8 * size.powi(3)
+}
+
 /// The buffers of one part: the key of their content, the layout, and the offsets
 /// when the caller does not have them.
 fn geometry_record(
@@ -679,6 +723,7 @@ fn geometry_record(
             })
             .collect();
         rec["index"] = serde_json::json!(out.push(&index));
+        rec["closed"] = serde_json::json!(closes(mesh));
     }
     rec
 }
@@ -690,6 +735,33 @@ mod tests {
     fn scene(real: &Realized, known: &HashSet<String>) -> (serde_json::Value, usize) {
         let s = build_three_scene("x", real, None, Rasters::Full, known, true).unwrap();
         (serde_json::from_str(&s.manifest).unwrap(), s.data.len())
+    }
+
+    #[test]
+    fn a_skin_closes_around_a_volume_alone() {
+        let quad = |t: &mut Vec<[u32; 3]>, a, b, c, d| t.extend([[a, b, c], [a, c, d]]);
+        let mut m = Mesh::new();
+        let at = |i: u32, bit: u32| f64::from((i >> bit) & 1);
+        m.pos = (0..8).map(|i| [at(i, 0), at(i, 1), at(i, 2)]).collect();
+        for [a, b, c, d] in [
+            [0, 2, 3, 1],
+            [4, 5, 7, 6],
+            [0, 1, 5, 4],
+            [2, 6, 7, 3],
+            [0, 4, 6, 2],
+            [1, 3, 7, 5],
+        ] {
+            quad(&mut m.tris, a, b, c, d);
+        }
+        assert!(closes(&m), "a cube");
+        // one point twice, with the other zero
+        m.pos.push([-0.0, 0.0, 0.0]);
+        m.tris[0][0] = 8;
+        assert!(closes(&m), "a point that the mesh holds twice");
+        let lid = m.tris.split_off(10);
+        assert!(!closes(&m), "a cube with no side");
+        m.tris = lid.iter().flat_map(|t| [*t, [t[0], t[2], t[1]]]).collect();
+        assert!(!closes(&m), "a sheet with two sides");
     }
 
     fn part(id: &str, size: f64) -> PartOut {

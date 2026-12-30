@@ -3160,3 +3160,12 @@ parameters and drivers are in it), `anim`, `materials`, and `review` in its thre
 equal, so the static walks (`relations.rs`, `texdecode.rs`, `dof_reach.rs`, `level.rs`,
 `fn_memo.rs`, `sem.rs`) show no fault. The same programs with each edit of `rewrite.rs` gave
 AF-321.
+
+## The x-ray view shows one filling for an array with a list of fillings (2026-12-30)
+
+An array can take a list of materials, and its copies then have different fillings. The array is one part in the
+viewport, with one draw for its cut face. `filling` in `rust/aitna-wasm/src/realize/three.rs` gives the FIRST material
+of the list, so each copy shows that one on its cut face. The outer faces and the GLB are correct.
+
+**Exit:** the record of the part carries the filling of each triangle, as a group of the index buffer. The cut then
+draws the back faces of each group with the material of that group.

@@ -1,10 +1,9 @@
 /**
- * X-RAY, a prototype: a cut that moves through the model on screen
- * (agent-plans/2026-12-30-xray-view.md). `?xray` in the address turns it on.
+ * X-RAY: a cut that moves through the model on screen (agent-plans/2026-12-30-xray-view.md).
  *
  * The cut is a control of the view. It changes no part, no pose and no build: it adds
  * objects of its own to the scene, and it puts back each material when it goes off.
- * Its seam to the viewport is the argument of `attach`.
+ * Its seam to the viewport is the argument of `XrayTool`.
  *
  * THE REMOVED REGION is the common part of one half-space (a plane) or of three (an
  * octant): the points with `dot(n, p) > d` for each plane. It is convex.
@@ -137,45 +136,6 @@ void main() {
 
 // ---- facts of a geometry -----------------------------------------------------
 
-/** The number of edges that do not close in one skin of several geometries: 0 for the
- *  skin of a solid, all for a sheet with two sides. */
-export function openEdges(geometries) {
-  const box = new THREE.Box3();
-  for (const g of geometries) box.union(new THREE.Box3().setFromBufferAttribute(g.getAttribute("position")));
-  const { center, radius } = box.getBoundingSphere(new THREE.Sphere());
-  const step = Math.max(radius, 1e-9) * 4e-6;
-  const ids = new Map();
-  // an edge of a closed skin runs as many times in each direction
-  const edges = new Map();
-  let volume = 0;
-  const corners = [0, 1, 2].map(() => new THREE.Vector3());
-  for (const geometry of geometries) {
-    const pos = geometry.getAttribute("position");
-    const index = geometry.index.array;
-    const id = new Uint32Array(pos.count);
-    for (let i = 0; i < pos.count; i++) {
-      const k = `${Math.round(pos.getX(i) / step)},${Math.round(pos.getY(i) / step)},${Math.round(pos.getZ(i) / step)}`;
-      id[i] = ids.get(k) ?? (ids.set(k, ids.size), ids.size - 1);
-    }
-    for (let i = 0; i < index.length; i += 3) {
-      const t = [id[index[i]], id[index[i + 1]], id[index[i + 2]]];
-      if (t[0] === t[1] || t[1] === t[2] || t[2] === t[0]) continue;
-      for (let k = 0; k < 3; k++) {
-        const [a, b] = [t[k], t[(k + 1) % 3]];
-        const key = Math.min(a, b) * 0x4000000 + Math.max(a, b);
-        edges.set(key, (edges.get(key) ?? 0) + (a < b ? 1 : -1));
-      }
-      const [a, b, c] = corners.map((v, k) => v.fromBufferAttribute(pos, index[i + k]).sub(center));
-      volume += a.dot(b.cross(c)) / 6;
-    }
-  }
-  let open = 0;
-  for (const v of edges.values()) if (v) open++;
-  if (open) return open;
-  // A sheet with two sides closes too, and it has no inside.
-  return volume > 1e-8 * radius ** 3 ? 0 : edges.size;
-}
-
 // The affine map that takes each `from` to its `to` with the least error, as three rows
 // of four, and the largest error. `rows` gives `[x, y, z, u, v, w, weight]`.
 function affine(rows) {
@@ -251,7 +211,7 @@ export function textureMap(geometry) {
   return { matrix, box, error };
 }
 
-// The units of a model: `{ name, meshes, inside, space }`. `inside` is the material of the
+// The units of a model: `{ name, id, closed, meshes, inside, space }`. `inside` is the material of the
 // cut face, and `space()` takes a point of the world to the texture space of that face.
 function unitsOf(roots, facts) {
   const units = [];
@@ -272,17 +232,20 @@ function unitsOf(roots, facts) {
     if (!mesh.isMesh) continue;
     const { partName: name, inside } = mesh.userData;
     fillings.set(name, inside);
-    units.push({ name, meshes: [mesh], inside: inside ?? look([mesh]),
+    units.push({ name, id: mesh.userData.partId, closed: mesh.geometry.userData.closed === true, meshes: [mesh],
+      inside: inside ?? look([mesh]),
       space: (m) => m.copy(mesh.matrixWorld).invert().premultiply(facts(mesh.geometry).matrix) });
   }
   for (const group of groups) {
     group.traverse((node) => {
-      const name = node.userData.aitna_part_id?.replaceAll("::", "__");
-      if (!name) return;
+      const id = node.userData.aitna_part_id;
+      if (!id) return;
+      const name = id.replaceAll("::", "__");
       const meshes = node.isMesh ? [node] : node.children.filter((c) => c.isMesh);
       if (!meshes.length) return;
-      // a fragment is in the coordinates of its part, with the axes of glTF
-      units.push({ name, meshes, inside: fillings.get(name) ?? look(meshes),
+      // The kernel cuts a fragment from a solid, so it closes. It is in the coordinates of its
+      // part, with the axes of glTF.
+      units.push({ name, id, closed: true, meshes, inside: fillings.get(name) ?? look(meshes),
         space: (m) => m.copy(node.matrixWorld).invert().premultiply(Z_UP) });
     });
   }
@@ -306,7 +269,8 @@ function follow(from, to) {
 // ---- the tool ----------------------------------------------------------------
 
 export class Xray {
-  /** @param {{scene: THREE.Scene, camera: THREE.Camera, roots: () => THREE.Object3D[]}} view
+  /** @param {{scene: THREE.Scene, camera: THREE.Camera, roots: () => THREE.Object3D[],
+   *    compile: (root: THREE.Object3D) => Promise<boolean>}} view
    *    `roots` gives the model and then the groups of its pieces */
   constructor(view) {
     this.view = view;
@@ -325,8 +289,10 @@ export class Xray {
     this.root = new THREE.Group();
     this.root.name = "xray";
     this.units = [];
+    this.old = [];                  // the units of the last cut, until a frame shows the new one
+    this.shown = this.wanted = "";  // the signature of the cut on screen, and of the last one asked
+    this.compiled = new Set();
     this.facts = new WeakMap();
-    this.closed = new WeakMap();
     this.ghostMaterial = ghostMaterial(this.uniforms);
     const before = view.scene.onBeforeRender;
     // Three.js calls this after the matrices and before it lists what it draws.
@@ -351,7 +317,7 @@ export class Xray {
 
   /** The state of the units, for the panel and for a test. */
   report() {
-    return this.units.map(({ name, open, inside }) => ({ name, open, inside: inside.name,
+    return this.units.map(({ name, closed, inside }) => ({ name, closed, inside: inside.name,
       whole: this.whole.has(name) }));
   }
 
@@ -361,59 +327,58 @@ export class Xray {
     return f;
   }
 
-  openOf(meshes) {
-    const [first] = meshes;
-    if (!this.closed.has(first.geometry)) this.closed.set(first.geometry, openEdges(meshes.map((m) => m.geometry)));
-    return this.closed.get(first.geometry);
-  }
-
-  remove() {
-    for (const u of this.units) {
-      for (const d of u.draws) {
-        if (d.mesh.material === d.cut) d.mesh.material = d.source;
-        d.capGeometry?.dispose();
-      }
-      for (const [, copy] of u.copies) copy.dispose();
+  #drop(units) {
+    for (const u of units) {
+      for (const { capGeometry } of u.draws) capGeometry?.dispose();
+      for (const copy of u.copies.values()) copy.dispose();
       u.cap?.dispose();
     }
-    this.units = [];
-    this.root.clear();
-    this.root.removeFromParent();
-    this.shown = "";
   }
 
-  apply(roots) {
-    this.remove();
-    this.shown = this.signature(roots);
-    this.view.scene.add(this.root);
-    this.box = new THREE.Box3().setFromObject(roots[0]);
+  /** Put back each material of the viewport, and take the cut out of the scene. */
+  remove() {
+    for (const { draws } of this.units) {
+      for (const d of draws) if (d.mesh.material === d.cut) d.mesh.material = d.source;
+    }
+    this.#drop([...this.units, ...this.old]);
+    this.units = this.old = [];
+    this.root.clear();
+    this.root.removeFromParent();
+    this.shown = this.wanted = "";
+    this.compiled.clear();
+  }
+
+  // The materials and the added objects of a cut through `roots`; the scene does not change.
+  #build(roots) {
+    const added = [];
     const twin = (geometry, material, order) => {
       const t = new THREE.Mesh(geometry, material);
       t.matrixAutoUpdate = t.matrixWorldAutoUpdate = false;   // `frame` writes its place
       t.renderOrder = order;
       t.raycast = () => {};
-      this.root.add(t);
+      added.push(t);
       return t;
     };
-    this.units = unitsOf(roots, (g) => this.factsOf(g));
-    for (const unit of this.units) {
-      Object.assign(unit, { open: this.openOf(unit.meshes), copies: new Map(), draws: [] });
+    const units = unitsOf(roots, (g) => this.factsOf(g));
+    for (const unit of units) {
+      Object.assign(unit, { copies: new Map(), draws: [] });
       const copyOf = (m) => {
-        if (!unit.copies.has(m)) unit.copies.set(m, openMaterial(m, this.uniforms, unit.open > 0));
+        if (!unit.copies.has(m)) unit.copies.set(m, openMaterial(m, this.uniforms, !unit.closed));
         return unit.copies.get(m);
       };
       const whole = this.whole.has(unit.name);
-      if (!unit.open && !whole) {
+      if (unit.closed && !whole) {
         unit.own = { cutToP: { value: new THREE.Matrix4() },
           cutToG: { value: this.factsOf(unit.meshes[0].geometry).box } };
         unit.cap = capMaterial(unit.inside, this.uniforms, unit.own);
       }
       for (const mesh of unit.meshes) {
-        const source = mesh.material;
+        // a mesh of the cut on screen has the copy, and the source is under it
+        const source = this.sourceOf(mesh);
         const draw = { mesh, source, cut: source };
         unit.draws.push(draw);
         if (whole) continue;
-        mesh.material = draw.cut = Array.isArray(source) ? source.map(copyOf) : copyOf(source);
+        draw.cut = Array.isArray(source) ? source.map(copyOf) : copyOf(source);
         if (unit.cap) {
           // the same buffers with no groups, for one material
           const g = draw.capGeometry = new THREE.BufferGeometry();
@@ -425,6 +390,52 @@ export class Xray {
         draw.ghost = twin(mesh.geometry, this.ghostMaterial, 5);
       }
     }
+    return { units, added };
+  }
+
+  sourceOf(mesh) {
+    for (const { draws } of this.units) for (const d of draws) if (d.mesh === mesh && mesh.material === d.cut) return d.source;
+    return mesh.material;
+  }
+
+  /**
+   * Take a cut through `roots`. A new shader takes a second to compile, so the model stays
+   * whole on screen until `compile` has all of them. A shader that the last cut had compiles
+   * no more, so an edit of a number or of a part does not show the model whole.
+   */
+  apply(roots) {
+    const sign = this.wanted = this.signature(roots);
+    const { units, added } = this.#build(roots);
+    const materials = units.flatMap((u) => [...u.copies.values(), ...(u.cap ? [u.cap] : [])]);
+    const fresh = materials.filter((m) => !this.compiled.has(m.customProgramCacheKey()));
+    const take = () => {
+      for (const { draws } of this.units) for (const d of draws) if (d.mesh.material === d.cut) d.mesh.material = d.source;
+      // The programs of the last cut live until a frame has the new ones.
+      this.old.push(...this.units);
+      this.units = units;
+      this.root.clear();
+      if (added.length) this.root.add(...added);
+      this.view.scene.add(this.root);
+      this.box = new THREE.Box3().setFromObject(roots[0]);
+      for (const { draws } of units) for (const d of draws) d.mesh.material = d.cut;
+      for (const m of materials) this.compiled.add(m.customProgramCacheKey());
+      this.shown = sign;
+    };
+    if (!fresh.length) { take(); return; }
+    // each fresh material once, on the mesh that shows it
+    const stage = new THREE.Group();
+    for (const u of units) {
+      for (const d of u.draws) {
+        stage.add(new THREE.Mesh(d.mesh.geometry, d.cut));
+        if (d.cap) stage.add(new THREE.Mesh(d.capGeometry, u.cap));
+      }
+    }
+    stage.add(new THREE.Mesh(units[0]?.meshes[0].geometry, this.ghostMaterial));
+    this.view.compile(stage).then((good) => {
+      // a driver that refuses a shader of the cut leaves the model whole
+      if (good !== false && this.on && this.wanted === sign) take();
+      else this.#drop(units);
+    });
   }
 
   // Changes when the scene has other meshes, or when the user keeps another part whole.
@@ -457,8 +468,11 @@ export class Xray {
 
   frame() {
     if (!this.on) return;
+    if (this.old.length && this.seenNew) this.#drop(this.old.splice(0));
     const roots = this.view.roots();
-    if (this.signature(roots) !== this.shown) this.apply(roots);
+    if (this.signature(roots) !== this.wanted) this.apply(roots);
+    this.seenNew = this.shown === this.wanted;
+    if (!this.box) return;
     this.planes();
     for (const { draws, copies, cap, own, space, inside } of this.units) {
       // a slider of the editor writes its number into the material itself
@@ -480,116 +494,108 @@ export class Xray {
       .every((c) => c.x * p.x + c.y * p.y + c.z * p.z > c.w);
   }
 
-  /** The part that a ray sees through the cut. A cut face belongs to its part. */
+  /** The part that a ray meets first behind the cut: `{ name, part, distance }`. A cut face
+   *  belongs to its part. */
   pick(raycaster) {
     const hits = [];
-    for (const { name, meshes } of this.units) {
+    for (const { name, id, meshes } of this.units) {
       for (const mesh of meshes) {
         if (!seen(mesh)) continue;
         const { material } = mesh;
         mesh.material = this.both ??= new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
         for (const hit of raycaster.intersectObject(mesh, false)) {
-          if (this.whole.has(name) || !this.gone(hit.point)) hits.push({ name, distance: hit.distance });
+          if (this.whole.has(name) || !this.gone(hit.point)) hits.push({ name, part: id, distance: hit.distance });
         }
         mesh.material = material;
       }
     }
-    return hits.sort((a, b) => a.distance - b.distance)[0]?.name ?? null;
+    return hits.sort((a, b) => a.distance - b.distance)[0] ?? null;
   }
 }
 
-// ---- the panel of the prototype --------------------------------------------------
+// ---- the bar -------------------------------------------------------------------
 
-const STYLE = `
-#xray{position:absolute;left:12px;bottom:12px;z-index:30;display:grid;gap:8px;width:248px;padding:12px;
-  border-radius:10px;background:#141a22ee;border:1px solid #2a3440;color:#dbe4ee;font:13px/1.35 system-ui,sans-serif}
-#xray .row{display:flex;gap:4px;align-items:center}
-#xray button{flex:1;padding:6px 4px;border:1px solid #2f3b49;border-radius:6px;background:#1b232d;color:inherit;font:inherit;cursor:pointer}
-#xray button[aria-pressed=true]{background:#27577f;border-color:#4aa3ff}
-#xray button:focus-visible,#xray input:focus-visible{outline:2px solid #4aa3ff;outline-offset:1px}
-#xray input{width:100%;margin:0;accent-color:#4aa3ff}
-#xray .note{color:#9fb0c2;font-size:12px}
-#xray[data-on=false] .more{display:none}`;
+/**
+ * The tool in the editor: the button in the tool bar opens it, and `bar` holds its controls.
+ * While "Keep whole" is on, a click in the viewport is for the cut: `click` takes it.
+ */
+export class XrayTool {
+  #bar; #button; #keep = false; #slider;
 
-/** Start the prototype on the viewport of the editor. */
-export function attach({ scene, camera, canvas, roots }) {
-  const xray = new Xray({ scene, camera, roots });
-  const style = document.createElement("style");
-  style.textContent = STYLE;
-  document.head.append(style);
-  const panel = document.createElement("section");
-  panel.id = "xray";
-  panel.setAttribute("aria-label", "X-ray");
-  canvas.parentElement.append(panel);
-  let keep = false;
-
-  const button = (text, pressed, act, title) => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.textContent = text;
-    if (title) b.title = title;
-    b.setAttribute("aria-pressed", String(pressed));
-    b.addEventListener("click", () => { act(); draw(); });
-    return b;
-  };
-  const row = (...items) => {
-    const r = document.createElement("div");
-    r.className = "row more";
-    r.append(...items);
-    return r;
-  };
-  const slider = document.createElement("input");
-  Object.assign(slider, { type: "range", min: 0, max: 1, step: 0.001, value: xray.at });
-  slider.setAttribute("aria-label", "Position of the cut");
-  slider.addEventListener("input", () => xray.set({ at: Number(slider.value) }));
-
-  function draw() {
-    panel.dataset.on = String(xray.on);
-    slider.value = xray.at;
-    const top = document.createElement("div");
-    top.className = "row";
-    top.append(button("X-ray", xray.on, () => { xray.face(); xray.set({ on: !xray.on }); }));
-    const flat = xray.shape === "plane";
-    const face = (k) => {
-      if (!flat || xray.direction === k) xray.set({ flip: { ...xray.flip, [k]: -xray.flip[k] } });
-      else xray.set({ direction: k });
-    };
-    const sign = (k) => `${xray.flip[k] > 0 ? "+" : "\u2212"}${k.toUpperCase()}`;
-    const note = document.createElement("div");
-    note.className = "note more";
-    const open = xray.report().filter((p) => p.open).length;
-    note.textContent = [keep ? "Click a part to keep it whole, or to cut it again." : "",
-      open ? `${open} open ${open === 1 ? "part has" : "parts have"} no inside, so no cut face.` : ""]
-      .filter(Boolean).join(" ");
-    panel.replaceChildren(top,
-      row(button("Plane", flat, () => xray.set({ shape: "plane" })),
-        button("Corner", !flat, () => { xray.face(); xray.set({ shape: "octant" }); })),
-      row(...["x", "y", "z"].map((k) => button(sign(k), flat && xray.direction === k, () => face(k),
-        flat ? "Cut along this axis; click again for the other side" : "Take the corner from the other side")),
-      ...(flat ? [button("View", xray.direction === "view", () => xray.set({ direction: "view" }))] : [])),
-      row(slider),
-      row(button("Ghost", xray.ghost, () => xray.set({ ghost: !xray.ghost }), "Show the removed side"),
-        button("Keep whole", keep, () => { keep = !keep; })),
-      note);
+  constructor({ bar, button, ...view }) {
+    this.cut = new Xray(view);
+    this.#bar = bar;
+    this.#button = button;
+    this.#slider = Object.assign(document.createElement("input"),
+      { type: "range", min: 0, max: 1, step: 0.001, id: "xray-slider" });
+    this.#slider.setAttribute("aria-label", "position of the cut");
+    this.#slider.addEventListener("input", () => this.cut.set({ at: Number(this.#slider.value) }));
+    this.#draw();
   }
 
-  // A click, and not a drag of the camera.
-  let down = null;
-  canvas.addEventListener("pointerdown", (e) => { down = [e.clientX, e.clientY]; }, true);
-  canvas.addEventListener("pointerup", (e) => {
-    if (!xray.on || !keep || !down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
-    const r = canvas.getBoundingClientRect();
-    const ray = new THREE.Raycaster();
-    ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1,
-      1 - ((e.clientY - r.top) / r.height) * 2), camera);
-    const name = xray.pick(ray);
-    // the click is for the cut, so the editor must not select the part too
-    canvas.dispatchEvent(new PointerEvent("pointercancel", { pointerId: e.pointerId }));
-    if (!name) return;
-    if (!xray.whole.delete(name)) xray.whole.add(name);
-    draw();
-  }, true);
-  draw();
-  window.__xray = Object.assign(xray, { draw });
-  return xray;
+  get on() { return this.cut.on; }
+
+  toggle(on = !this.on) {
+    if (on) this.cut.face();
+    this.cut.set({ on });
+    this.#draw();
+  }
+
+  set(change) { this.cut.set(change); this.#draw(); }
+
+  /** A click in the viewport: true when it was for the cut. */
+  click(raycaster) {
+    if (!this.on || !this.#keep) return false;
+    const { whole } = this.cut;
+    const name = this.cut.pick(raycaster)?.name;
+    if (name && !whole.delete(name)) whole.add(name);
+    this.#draw();
+    return true;
+  }
+
+  #draw() {
+    const { cut } = this;
+    this.#bar.hidden = !cut.on;
+    this.#button.classList.toggle("on", cut.on);
+    this.#button.setAttribute("aria-pressed", String(cut.on));
+    if (!cut.on) return;
+    this.#slider.value = cut.at;
+    const make = (text, title, pressed, act) => {
+      const b = Object.assign(document.createElement("button"), { type: "button", textContent: text, title });
+      b.classList.toggle("on", pressed);
+      b.setAttribute("aria-pressed", String(pressed));
+      b.addEventListener("click", () => { act(); this.#draw(); });
+      return b;
+    };
+    const group = (label, ...items) => {
+      const g = document.createElement("div");
+      g.className = "xray-group";
+      g.setAttribute("role", "group");
+      g.setAttribute("aria-label", label);
+      g.append(...items);
+      return g;
+    };
+    const flat = cut.shape === "plane";
+    const side = (k) => {
+      const now = flat && cut.direction === k;
+      const turn = !flat || now;
+      const name = `${turn && cut.flip[k] < 0 ? "\u2212" : ""}${k.toUpperCase()}`;
+      return make(name, turn ? "remove the other side" : `cut across ${k.toUpperCase()}`, now, () => {
+        if (turn) cut.set({ flip: { ...cut.flip, [k]: -cut.flip[k] } });
+        else cut.set({ direction: k });
+      });
+    };
+    const kept = cut.whole.size;
+    this.#bar.replaceChildren(
+      group("shape of the cut",
+        make("plane", "cut with one plane", flat, () => cut.set({ shape: "plane" })),
+        make("corner", "remove a corner", !flat, () => { cut.face(); cut.set({ shape: "octant" }); })),
+      group("direction", ...["x", "y", "z"].map(side), ...(flat
+        ? [make("view", "cut across your view", cut.direction === "view", () => cut.set({ direction: "view" }))] : [])),
+      this.#slider,
+      group("parts",
+        make("ghost", "show the removed side as a ghost", cut.ghost, () => cut.set({ ghost: !cut.ghost })),
+        make(kept ? `whole ${kept}` : "whole", "click a part to keep it whole, or to cut it again", this.#keep,
+          () => { this.#keep = !this.#keep; })));
+  }
 }
