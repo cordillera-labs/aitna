@@ -5762,10 +5762,10 @@ class Checker:
     def _inf_Unary(self, e: A.Unary) -> Type:
         if e.op == "neg":
             t = self.infer(e.operand)
-            appearance = self._appearance_arith("-", t, ANY, e, unary=True)
-            if appearance is not None:
-                return appearance
-            if t.sort not in (*NUMERIC, "Any", EMPTY):
+            # `-x` is `x * -1` (DECISIONS, "A prefix minus is a multiplication by -1")
+            if t.sort == TEXTURE:
+                return self._appearance_arith("*", t, T(SCALAR), e)
+            if t.sort not in (*NUMERIC, VEC, RANGE, BOOL, "Any", EMPTY):
                 self.err("E-SORT", vocab.minus_error(t.sort), e)
             return t
         if e.op == "∂":
@@ -6239,16 +6239,15 @@ class Checker:
             return TEX_COLOUR
         return None
 
-    def _appearance_arith(self, op: str, lt: Type, rt: Type, node,
-                          unary: bool = False) -> Type | None:
-        """`+ - * /` (and unary `-`) with a Texture or Material operand.
+    def _appearance_arith(self, op: str, lt: Type, rt: Type, node) -> Type | None:
+        """`+ - * /` with a Texture or Material operand.
 
         Texture (plan §2.3, §2.5, ruling R5; step 2): `*`, `+` and `-` are the
         lifted ring operations. `*` needs one RESOLVED Scalar factor (the module
         action of a scalar field on a payload); a Colour × Colour product waits
         for the `Colour` sort, and an unresolved factor (an image, a tuple) has
         no scalar reading of its own here. `+` and `-` need two payloads that
-        agree. `/` and unary `-` are not texture operations. Material: no
+        agree. `/` is no texture operation. Material: no
         operator is defined. A refusal returns the appearance operand's own
         sort, so a channel that reads the result does not cascade."""
         lx, rx = lt.sort in (TEXTURE, MATERIAL), rt.sort in (TEXTURE, MATERIAL)
@@ -6261,11 +6260,6 @@ class Checker:
                      f"of channels, not a number; set each channel in one `material(...)`",
                      node)
             return T(sort)
-        if unary:
-            self.err("E-SORT", "unary `-` isn't defined on a Texture — write "
-                     "`-1 * t` for the negated field, or `remap(t, 1, 0)` to "
-                     "invert a [0,1] mask", node)
-            return T(TEXTURE)
         if op == "/":
             self.err("E-SORT", "'/' isn't defined on a Texture — multiply by the "
                      "reciprocal instead: `0.5 * t`", node)

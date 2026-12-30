@@ -17,10 +17,12 @@ anim_period_and_rate.aitna E-ANIM
 anim_period_negative.aitna E-CONSTR
 anim_rig_rot_replicated.aitna I-RIG
 arg_named_head_captures_nothing.aitna CLEAN
+arith_material_neg.aitna E-SORT
 arith_material_plus.aitna E-SORT
+arith_solid_neg.aitna E-SORT
 arith_solid_plus.aitna E-SORT
 arith_texture_divide.aitna E-SORT
-arith_texture_neg.aitna E-SORT
+arith_texture_neg.aitna CLEAN
 attach_1d_anchor.aitna E-DOF
 attach_at_center.aitna E-ARG
 attach_at_number.aitna E-ARG
@@ -179,7 +181,7 @@ material_unknown_chan.aitna E-ARG
 math1_arity.aitna E-ARG
 math2_arity.aitna E-ARG
 mesh_is_not_built.aitna E-UNBUILT
-minus_of_a_vector.aitna E-SORT
+minus_of_a_vector.aitna CLEAN
 mirror_word_beside_a_dof_named_x.aitna CLEAN
 mirror_word_beside_a_solid_named_y.aitna CLEAN
 mix_anim_mask.aitna W-ANIM-MATERIAL

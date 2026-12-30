@@ -651,9 +651,14 @@ def connect_error(nth, got):
 
 
 def minus_error(got):
-    """The E-SORT text for a prefix `-` on `got`, which is no number (Rust twin:
-    `signatures.rs::minus_error`)."""
-    return f"a prefix `-` takes a number, got {got}. To turn a vector round write `v * -1`"
+    """The E-SORT text for a prefix `-` on the sort `got`, which has no multiplication by a number:
+    `-x` is `x * -1` (Rust twin: `signatures.rs::minus_error`)."""
+    repair = {
+        "Solid": "; to cut it away write `a ∖ b`", "Surface": "; to cut it away write `a ∖ b`",
+        "Group": "; to cut it away write `a ∖ b`",
+        "Frame": "; for the direction of a frame `f` write `-f.normal`",
+    }.get(got, "")
+    return f"`-x` is `x * -1`: x is a number, a vector, a range or a texture, not {got}{repair}"
 
 
 def rotate_axis_error(got):

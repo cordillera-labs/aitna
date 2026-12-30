@@ -107,9 +107,11 @@ BOUNDARY = [
     ("angle_unit_solid", "d = (cube(1))°\n", "E-SORT"),
     ("turns_solid", "d = turns(cube(1))\n", "E-SORT"),
     # step 0 refused every operator on a Texture; step 2 (ruling R5) defines
-    # `*`, `+`, `-`, and `/` and a unary `-` stay E-SORT
+    # `*`, `+`, `-`, and `/` stays E-SORT. `-t` is `t * -1`.
     ("arith_texture_divide", "d = texture(pattern: noise, scale: 8) / 2\n", "E-SORT"),
-    ("arith_texture_neg", "d = -texture(pattern: noise, scale: 8)\n", "E-SORT"),
+    ("arith_texture_neg", "d = -texture(pattern: noise, scale: 8)\n", "CLEAN"),
+    ("arith_material_neg", "d = -material(roughness: 0.3)\n", "E-SORT"),
+    ("arith_solid_neg", "d = -cube(1)\n", "E-SORT"),
     ("arith_material_plus",
      "d = material(roughness: 0.3) + material(roughness: 0.5)\n", "E-SORT"),
     ("let_ann_texture_solid",
@@ -409,7 +411,7 @@ BOUNDARY = [
     ("rotate_about_a_number", "d = shape {\n  part a = cube(1) |> rotate(0.25◌, 1)\n}\n", "E-SORT"),
     ("rotate_about_a_let_named_x",
      "d = shape {\n  let x = (0, 0, 1)\n  part a = cube(1) |> rotate(0.25◌, x)\n}\n", "CLEAN"),
-    ("minus_of_a_vector", "d = shape {\n  part a = cube(1) |> move(-(1, 0, 0))\n}\n", "E-SORT"),
+    ("minus_of_a_vector", "d = shape {\n  part a = cube(1) |> move(-(1, 0, 0))\n}\n", "CLEAN"),
     ("connect_of_two_points",
      "d = shape {\n  part a = connect(point(0, 0, 0), point(0, 0, 1)) with strut(box, 0.1)\n}\n", "E-SORT"),
     ("tex_pitch_in_product_on_spherical_chart",

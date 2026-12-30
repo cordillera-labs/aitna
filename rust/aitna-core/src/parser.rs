@@ -208,6 +208,13 @@ impl ParseError {
                 Span { start: at, end: at }
             }
         };
+        if let Some((i, shown)) = spaced_minus(e.location, toks, spans) {
+            let (start, end) = spans[i];
+            let message = format!(
+                "a prefix `-` must be glued to its operand — write `-{shown}`, with no space."
+            );
+            return ParseError::Refused { span: Span { start, end }, message };
+        }
         if let Some((op, why)) = stray_unit(&e, toks) {
             return ParseError::StrayUnit { span, op, why };
         }
@@ -326,6 +333,31 @@ impl std::fmt::Display for ParseError {
             ParseError::TooDeep { .. } | ParseError::Refused { .. } => write!(f, "parse error: {}", self.message()),
         }
     }
+}
+
+/// Does token `i + 1` start where token `i` ends?
+fn glued_after(spans: &[(u32, u32)], i: usize) -> bool {
+    spans.get(i + 1).is_some_and(|next| next.0 == spans[i].1)
+}
+
+/// A prefix `-` with a space before its operand, where the furthest parse failure lands: the
+/// token before the failure is the `-`. The result is its index and the operand as the message
+/// shows it. An infix `-` with no right operand is another fault: no operand starts there.
+fn spaced_minus(at: usize, toks: &[Tok], spans: &[(u32, u32)]) -> Option<(usize, String)> {
+    let i = at.checked_sub(1)?;
+    if !matches!(toks[i], Tok::Op { op: Op::Minus, .. }) || glued_after(spans, i) {
+        return None;
+    }
+    let shown = match toks.get(at)? {
+        Tok::Num(s) | Tok::Name(s) => (*s).to_string(),
+        Tok::Op { op: Op::LParen, .. } => "(…)".into(),
+        Tok::Str(_) | Tok::Sort(_) => "x".into(),
+        Tok::Op { op: Op::LBrack | Op::LBrace | Op::Minus | Op::Sqrt | Op::PartialD | Op::Empty, .. } => {
+            "x".into()
+        }
+        _ => return None,
+    };
+    Some((i, shown))
 }
 
 /// A postfix angle unit where the furthest parse failure lands. The grammar takes
@@ -997,9 +1029,9 @@ peg::parser! {
         rule operand() -> Expr =
             lo:position!() o:prefix_op() e:operand() hi:position!() { ExprKind::Unary(o, Box::new(e)).spanned(span_of(spans, lo, hi)) }
             / postfix_nc()
-        // The canonical spelling of `-` matches the RD reference: "neg".
+        // The canonical spelling of `-` matches the RD reference: "neg". Its operand is glued.
         rule prefix_op() -> String =
-            op(Op::Minus) { "neg".into() } / op(Op::Sqrt) { "√".into() }
+            p:position!() op(Op::Minus) when(glued_after(spans, p)) { "neg".into() } / op(Op::Sqrt) { "√".into() }
             / op(Op::PartialD) { "∂".into() }
 
         // ---- postfix (with / without trailing relation clauses) ----
@@ -1127,7 +1159,7 @@ peg::parser! {
         rule block_tail() -> (Option<Stmt>, bool, Expr) =
             l:local() kw("result") e:expr() nls() { (Some(l), true, e) }
             / kw("result") e:expr() nls() { (None, true, e) }
-            / e:expr() nls() { (None, false, e) }
+            / !kw("result") e:expr() nls() { (None, false, e) }
         rule local() -> Stmt = let_stmt() / fn_stmt()
 
         // ---- annotated binding: name with an optional sort/kind slot ----
@@ -1725,6 +1757,31 @@ mod tests {
             assert!(e.message().contains(want), "{expr}: {}", e.message());
             assert_eq!(e.span().start, 4 + col, "{expr}");
         }
+    }
+
+    #[test]
+    fn a_prefix_minus_glues_to_its_operand() {
+        // the reference raises the same texts (`parser_postfreeze.minus_glue_msg`)
+        for (expr, col, want) in [
+            ("- 0.25", 0, "write `-0.25`, with no space"),
+            ("2 * - x", 4, "write `-x`, with no space"),
+            ("- (1, 2, 3)", 0, "write `-(…)`, with no space"),
+            ("1 - - 2", 4, "write `-2`, with no space"),
+            ("f(k: - √2)", 5, "write `-x`, with no space"),
+            ("(- # why\n 2)", 1, "write `-2`, with no space"),
+            ("g({ result - x })", 11, "write `-x`, with no space"),
+        ] {
+            let src = format!("d = {expr}");
+            let e = parse(&src).expect_err(expr);
+            assert!(e.message().contains(want), "{expr}: {}", e.message());
+            assert_eq!(e.span().start, 4 + col, "{expr}");
+        }
+        for infix in ["a - b", "a -b", "a-b", "a- b"] {
+            assert!(matches!(&one_expr(infix).kind, ExprKind::Bin(op, _, _) if op == "-"), "{infix}");
+        }
+        assert!(matches!(&one_expr("--x").kind, ExprKind::Unary(..)));
+        // an infix minus with no right operand is another fault
+        assert!(!parse("d = (1 - )").expect_err("no operand").message().contains("glued"));
     }
 
     // ---- located parse-error diagnostics (message + span for IDE use) ----

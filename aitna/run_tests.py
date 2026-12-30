@@ -1142,9 +1142,15 @@ thing = shape {
   part p = cube(1) |> rotate(0.25◌, 1)
 }
 """)
-NEG["a prefix minus takes a number"] = ("E-SORT", """
+NEG["a prefix minus of a solid"] = ("E-SORT", """
 thing = shape {
-  part p = cube(1) |> move(-(1, 0, 0))
+  part p = -cube(1)
+}
+""")
+NEG["a prefix minus of a frame"] = ("E-SORT", """
+thing = shape {
+  let f: Frame = frame(origin: (0, 0, 1), normal: (1, 0, 0))
+  part p = cube(1) |> align(-f)
 }
 """)
 NEG["connect joins no two points"] = ("E-SORT", """
@@ -2014,6 +2020,10 @@ for _why, _expr, _code in [
     ("an argument list after the unit", "45°(3)", "E-PARSE"),
     ("a combining mark", "0.25 \u0301", "E-PARSE"),
     ("a divisor", "1/7◌", "E-UNIT-DIV"),
+    # a prefix minus glues to its operand too
+    ("a space after a prefix minus (number)", "- 0.25", "E-PARSE"),
+    ("a space after a prefix minus (grouping)", "2 * - (1 + 2)", "E-PARSE"),
+    ("a space after the second minus", "1 - - 2", "E-PARSE"),
     ("a parenthesized divisor", "1/(7◌)", "E-UNIT-DIV"),
     ("a deeper divisor", "1/(2 + 3*45°)", "E-UNIT-DIV"),
     ("a call inside a divisor", "1/cos(30°)", "E-UNIT-DIV"),
@@ -6107,8 +6117,8 @@ bad = shape {
 
 # The texture-sort plan, step 0 closed the hole where `0.5 * t` fell through to
 # the numeric case and checked as a Scalar (the evaluator dropped `t`). Step 2
-# (ruling R5) fills it: `*`, `+` and `-` are the lifted ring operations. `/` and
-# a unary `-` stay E-SORT, and a Material has no operator at all.
+# (ruling R5) fills it: `*`, `+` and `-` are the lifted ring operations, and `-t` is
+# `t * -1`. `/` stays E-SORT, and a Material has no operator at all.
 POS["a scalar times a Texture (the lifted ring product, step 2)"] = """
 ok = shape {
   let t: Texture = texture(pattern: noise, scale: 8)
@@ -6124,12 +6134,14 @@ bad = shape {
   finish body with:material(normal: a + b)
 }
 """
-NEG["E-SORT a negated Texture (unary minus is not a texture operation)"] = ("E-SORT", """
-bad = shape {
-  part body = box((0, 0, 0), (1, 1, 1))
-  finish body with:material(roughness: -texture(pattern: noise, scale: 8))
+POS["a prefix minus is a multiplication by -1, on each sort that has it"] = """
+ok = shape {
+  param k: angle in -(0..1) = 0
+  let v = (0, 0, 1)
+  part body = box((0, 0, 0), (1, 1, 1)) |> move(-v) |> move(-(1, 0, 0)) |> rotz(k)
+  finish body with:material(normal: -texture(pattern: noise, scale: 8))
 }
-""")
+"""
 NEG["E-SORT a Texture divided by a number"] = ("E-SORT", """
 bad = shape {
   part body = box((0, 0, 0), (1, 1, 1))

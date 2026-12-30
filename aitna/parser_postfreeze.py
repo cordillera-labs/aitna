@@ -64,6 +64,13 @@ def unit_glue_msg(op: str, operand: str) -> str:
     return (f"`{op}` must be glued to its operand — write `{operand}{op}`, with no space.")
 
 
+def minus_glue_msg(t) -> str:
+    """The E-PARSE text for a prefix `-` with a space before its operand (`- x`), which starts
+    with the token `t`."""
+    shown = t.val if t.kind in ("NUM", "IDENT") else "(…)" if t.val == "(" else "x"
+    return f"a prefix `-` must be glued to its operand — write `-{shown}`, with no space."
+
+
 def unit_operand_msg(op: str, name: str = "") -> str:
     """The E-PARSE text for a unit operator on an operand it does not take
     (`frac◌`, `f(x)°`, `45°°`)."""
@@ -1264,6 +1271,9 @@ class Parser:
             return self._finish(A.Str(t.line, t.col, val=t.val))
         if t.kind == "SYM" and t.val == "-":
             self.next()
+            x = self.peek()
+            if x.ws and x.kind not in ("EOF", "NEWLINE"):
+                raise ParseError(minus_glue_msg(x), t.line, t.col)
             # unary minus binds looser than a glued call/postfix so `-deg(20)`,
             # `-cos(θ)`, `-foo.bar` negate the WHOLE value, not just the head.
             return self._finish(A.Unary(t.line, t.col, op="neg", operand=self.parse_postfix()))

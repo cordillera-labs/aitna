@@ -47,6 +47,8 @@ GRAMMAR = [
      "significant NEWLINE (logical-line rule): one statement per line; a second on the same line is a leftover"),
     ("spaced-unit",       "d = 0.25 ◌",
      "local; a postfix unit glues to its operand, and no other construct starts with `°` or `◌`"),
+    ("spaced-minus",      "d = 2 * - x",
+     "local; a prefix `-` glues to its operand, and with no left operand it has no other reading"),
     ("unit-on-name",      "d = frac◌",
      "local; a unit takes a NUM or a grouping, and `frac◌` has no competing parse"),
     ("unit-on-vector",    "d = (1, 2)°",

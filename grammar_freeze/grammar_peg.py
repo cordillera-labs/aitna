@@ -290,6 +290,8 @@ _UNARY_OP = {'-': 'neg'}
 
 def _prefix(toks, i, operand):    # `-` `√` `∂`, or None
     t = toks[i]
+    if is_op(t, '-') and not toks[i + 1].glued:         # IMMEDIATE_OPERAND — `- x` is refused
+        return None
     r = operand(toks, i + 1) if is_op(t, '-', '√', '∂') else None
     return r and (('unary', _UNARY_OP.get(t.val, t.val), r[0]), r[1])
 

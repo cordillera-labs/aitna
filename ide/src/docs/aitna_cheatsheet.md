@@ -1146,7 +1146,8 @@ TOP, offset ±half the drum length along Y. Measure the face to a Frame, read it
 The vector-arithmetic table is exactly four forms: `Vec ± Vec` component-wise,
 `Scalar × Vec` / `Vec × Scalar` and `Vec ÷ Scalar` scaling. `Vec × Vec`,
 `Vec ÷ Vec`, `Vec ± Scalar` and `Scalar ÷ Vec` are E-SORT — there is no
-component-wise product spelled `*` (DECISIONS, "Vector arithmetic"), and no prefix `-` of a vector: write `v * -1`. The
+component-wise product spelled `*` (DECISIONS, "Vector arithmetic"). A prefix `-` is `* -1`,
+for a vector too: `-v`. It touches its operand: `- v` is E-PARSE. The
 members `.normal`, `.up` and `.right` of a Frame are unit vectors here
 (`f.origin + f.normal * 0.1`):
 
@@ -1745,7 +1746,7 @@ let worn: Texture = mix((0.55, 0.57, 0.6), (0.45, 0.2, 0.1), mask: pattern(wave,
 #           colour texture; `mix((0, 0, 0), colour, mask: image)` scales by an image.
 #   a + b, a - b   one payload: two colours or two scalars (a number with a `colours:`
 #           texture is E-SORT — write (g, g, g)). Nothing is clamped.
-#   `t / 2` and `-t` are E-SORT: write `0.5 * t` and `-1 * t`.
+#   `-t` is `t * -1`. `t / 2` is E-SORT: write `0.5 * t`.
 # smoothstep(t, lo, hi)  the S-curve from 0 (where t ≤ lo) to 1 (where t ≥ hi). A
 #                        NARROW edge makes a hard-edged mask. lo ≠ hi (E-ARG); lo > hi
 #                        inverts it.

@@ -11,7 +11,7 @@ const AXIS_NUMBER: &str =
     "the axis of `rotate` is a vector or a Frame, got Scalar: write `rotate(angle, (0, 0, 1))`";
 const CONNECT: &str = "`connect(a, b)` joins the frames of two FrameSets";
 
-const MINUS: &str = "a prefix `-` takes a number, got ";
+const MINUS: &str = "`-x` is `x * -1`: x is a number, a vector, a range or a texture, not ";
 
 /// (the messages of the checker, what the build refused) for one part.
 fn both(part: &str) -> (Vec<String>, String) {
@@ -42,7 +42,7 @@ fn the_checker_and_the_build_refuse_with_one_text() {
     for (part, text) in [
         ("part a = cube(1) |> rotate(0.25◌, y)", AXIS_WORD),
         ("part a = cube(1) |> rotate(0.25◌, 1)", AXIS_NUMBER),
-        ("part a = cube(1) |> move(-(1, 0, 0))", MINUS),
+        ("part a = -cube(1)", MINUS),
         ("part a = connect(cube(1), ring(count: 3, radius: 1))", CONNECT),
         ("part a = connect(ring(count: 3, radius: 1), (0, 0, 1))", CONNECT),
     ] {
@@ -90,5 +90,41 @@ fn a_basis_member_of_a_frame_is_a_vector() {
         };
         let (got, want) = (mat(member), mat(vector));
         assert!(got.iter().zip(&want).all(|(a, b)| (a - b).abs() < 1e-12), "{member}: {got:?} {want:?}");
+    }
+}
+
+/// `-x` is `x * -1` on each sort that has the multiplication: one IR for both spellings.
+#[test]
+fn a_prefix_minus_is_a_multiplication() {
+    for (minus, times) in [
+        ("part a = cube(1) |> move(-(1, 0, 2))", "part a = cube(1) |> move((1, 0, 2) * -1)"),
+        ("let v = (1, 0, 0.1)\n  part a = cube(1) |> move(-v)", "let v = (1, 0, 0.1)\n  part a = cube(1) |> move(v * -1)"),
+        ("part a = cube(1) |> move(-frame(origin: (0, 0, 1), normal: (0, 1, 0)).normal)",
+         "part a = cube(1) |> move(frame(origin: (0, 0, 1), normal: (0, 1, 0)).normal * -1)"),
+        ("param k: angle in -(0..1) = 0\n  part a = cube(1) |> rotz(k)",
+         "param k: angle in (0..1) * -1 = 0\n  part a = cube(1) |> rotz(k)"),
+        ("part a = cube(1)\n  finish a with: material(normal: -texture(pattern: noise, scale: 8))",
+         "part a = cube(1)\n  finish a with: material(normal: texture(pattern: noise, scale: 8) * -1)"),
+    ] {
+        let ir = |part: &str| {
+            let (said, built) = both_ir(part);
+            let mut ir = built.expect("a build");
+            assert!(said.is_empty() && ir["skips"] == serde_json::json!([]), "{part}: {said:?} {}", ir["skips"]);
+            strip(&mut ir);
+            ir
+        };
+        assert_eq!(ir(minus), ir(times), "{minus}");
+    }
+}
+
+/// Drop the source positions.
+fn strip(v: &mut serde_json::Value) {
+    match v {
+        serde_json::Value::Object(m) => {
+            m.retain(|k, _| !k.starts_with("source") && !k.contains("span") && k != "expr" && k != "line" && k != "col");
+            m.values_mut().for_each(strip);
+        }
+        serde_json::Value::Array(a) => a.iter_mut().for_each(strip),
+        _ => {}
     }
 }

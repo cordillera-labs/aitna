@@ -6942,7 +6942,7 @@ one turn, with "write `30°`".
 **STATUS — FIXED (2026-12-30).** `.normal`, `.up` and `.right` of a Frame give their direction where a vector is needed, in
 both kernels: in the `frame:` of a texture, in `move`, in `rotate` and in arithmetic. The Rust kernel refused each of them. The
 Python kernel read the ORIGIN of the frame in place of the direction, with no message. A joint still reads the whole line.
-A prefix `-` of a vector passed both checkers too and did not build. It is `E-SORT`, with the repair `v * -1`.
+A prefix `-` of a vector passed both checkers too and did not build. It builds now: `-v` is `v * -1`.
 
 ```aitna
 let trunk: Frame = frame(origin: (0, 0, 0), normal: (1, 0, 0))

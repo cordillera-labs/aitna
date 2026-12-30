@@ -77,6 +77,11 @@ NEGATIVES = [
     ('a prefix word',                  'd = boundary quad(1)'),
     ('a prefix word and a grouping',   'd = boundary (quad(1))'),
     ('a boundary of two values',       'd = boundary(quad(1), quad(2))'),
+    # §3.6: a prefix minus glues to its operand
+    ('spaced prefix minus',            'd = - 0.25'),
+    ('spaced minus after an operator', 'd = 2 * - (1 + 2)'),
+    ('spaced second minus',            'd = a - - b'),
+    ('spaced minus after `result`',    'd = f({ result - x })'),
 ]
 
 # TIER-2 BOUNDARY cases: the frozen grammar must ACCEPT (permissive parse) AND

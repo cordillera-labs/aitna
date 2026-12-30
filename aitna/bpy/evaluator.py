@@ -789,11 +789,16 @@ class Env:
     def _ev_Unary(self, n: A.Unary):
         if n.op == "neg":
             v = self.eval(n.operand)
+            if isinstance(v, XN.NUM_TYPES):
+                return -v
+            # `-x` is `x * -1` for each other value that has the multiplication
+            minus = self._sx(-1)
             if isinstance(v, (G.TextureDef, G.TexOp)):
-                raise EvalError("unary `-` isn't defined on a Texture")
-            if not isinstance(v, XN.NUM_TYPES):
-                raise EvalError(f"E-SORT: {_vocab.minus_error('another value')}")
-            return -v
+                return self._tex_bin("*", v, minus)
+            v = _direction(v)
+            if isinstance(v, tuple) and all(isinstance(c, XN.NUM_TYPES) for c in v):
+                return self._num_or_vec("*", v, minus, lambda x, y: x * y)
+            raise EvalError(f"E-SORT: {_vocab.minus_error('another value')}")
         if n.op == "√":
             return XN.sqrt(self.eval(n.operand))
         if n.op in _vocab.UNIT_OPS:        # `45°` = deg(45), `(1/7)◌` = turns(1/7)

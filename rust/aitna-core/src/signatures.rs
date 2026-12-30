@@ -427,9 +427,15 @@ pub(crate) fn connect_error(nth: usize, got: &str) -> String {
     )
 }
 
-/// The E-SORT text for a prefix `-` on `got`, which is no number (`vocab.minus_error`).
+/// The E-SORT text for a prefix `-` on the sort `got`, which has no multiplication by a
+/// number: `-x` is `x * -1` (`vocab.minus_error`).
 pub(crate) fn minus_error(got: &str) -> String {
-    format!("a prefix `-` takes a number, got {got}. To turn a vector round write `v * -1`")
+    let repair = match got {
+        "Solid" | "Surface" | "Group" => "; to cut it away write `a ∖ b`",
+        "Frame" => "; for the direction of a frame `f` write `-f.normal`",
+        _ => "",
+    };
+    format!("`-x` is `x * -1`: x is a number, a vector, a range or a texture, not {got}{repair}")
 }
 
 /// The E-SORT text for the axis of `rotate`, when it is no vector and no Frame. `got` is the

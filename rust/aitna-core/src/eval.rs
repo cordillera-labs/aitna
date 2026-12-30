@@ -1866,11 +1866,13 @@ impl<'a> Env<'a> {
                 }
                 let v = self.eval(x)?;
                 match op.as_str() {
-                    "-" | "neg" if is_texture_val(&v) => {
-                        Err("unary `-` isn't defined on a Texture".to_string())
-                    }
-                    "-" | "neg" => match v {
+                    // `-x` is `x * -1` for each value that has the multiplication
+                    "-" | "neg" => match v.direction() {
                         Val::Num(n) => Ok(Val::Num(n.neg())),
+                        v if is_texture_val(&v) => {
+                            tex_op("mul", vec![tex_arg(v)?, tex_arg(Val::Num(Num::int(-1)))?])
+                        }
+                        v @ Val::Vec(_) => num_or_vec("*", &v, &Val::Num(Num::int(-1)), |x, y| x.mul(y)),
                         _ => Err(format!("E-SORT: {}", minus_error("another value"))),
                     },
                     // `√ x` → `math.sqrt` (`_ev_Unary`, evaluator.py:304). The

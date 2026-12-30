@@ -8010,14 +8010,14 @@ impl Sem {
         Type::new(TEXTURE).with_facets(facets)
     }
 
-    /// `checker.py::_appearance_arith` — `+ - * /` (and unary `-`) with a
+    /// `checker.py::_appearance_arith` — `+ - * /` with a
     /// Texture or Material operand. Texture (plan §2.3, §2.5, ruling R5; step
     /// 2): `*`, `+` and `-` are the lifted ring operations. `*` needs one
     /// RESOLVED Scalar factor; `+` and `-` need two payloads that agree. `/`
-    /// and unary `-` are not texture operations. Material: no operator is
+    /// is no texture operation. Material: no operator is
     /// defined. A refusal returns the appearance operand's own sort, so a
     /// channel that reads the result does not cascade.
-    fn appearance_arith(&mut self, op: &str, lt: &Type, rt: &Type, unary: bool) -> Option<Type> {
+    fn appearance_arith(&mut self, op: &str, lt: &Type, rt: &Type) -> Option<Type> {
         let appearance = |t: &Type| t.sort == TEXTURE || t.sort == MATERIAL;
         let sort = if appearance(lt) {
             lt.sort.clone()
@@ -8035,15 +8035,6 @@ impl Sem {
                 ),
             );
             return Some(Type::new(&sort));
-        }
-        if unary {
-            self.err(
-                "E-SORT",
-                "unary `-` isn't defined on a Texture — write `-1 * t` for the negated \
-                 field, or `remap(t, 1, 0)` to invert a [0,1] mask"
-                    .into(),
-            );
-            return Some(Type::new(TEXTURE));
         }
         if op == "/" {
             self.err(
@@ -8113,11 +8104,14 @@ impl Sem {
             self.err("E-ARG", signature_error("boundary", items.len(), &[], &[]).unwrap_or_default());
         }
         match op {
+            // `-x` is `x * -1` (DECISIONS, "A prefix minus is a multiplication by -1")
             "neg" | "-" => {
-                if let Some(appearance) = self.appearance_arith("-", &t, &Type::new(ANY), true) {
-                    return appearance;
+                if t.sort == TEXTURE {
+                    return self.appearance_arith("*", &t, &Type::new(SCALAR)).unwrap_or(t);
                 }
-                if !is_numeric(&t.sort) && t.sort != ANY && t.sort != crate::types::EMPTY {
+                if !is_numeric(&t.sort)
+                    && ![VEC, RANGE, crate::types::BOOL, ANY, crate::types::EMPTY].contains(&t.sort.as_str())
+                {
                     self.err("E-SORT", minus_error(&t.sort));
                 }
                 t
@@ -8200,7 +8194,7 @@ impl Sem {
             if lr || rr {
                 return self.infer_range_arith(op, &lt, &rt, lr, rr);
             }
-            if let Some(appearance) = self.appearance_arith(op, &lt, &rt, false) {
+            if let Some(appearance) = self.appearance_arith(op, &lt, &rt) {
                 return appearance;
             }
             // arithmetic over numerics — KIND ARITHMETIC (opsem §3.8 "DOF units
@@ -18117,8 +18111,8 @@ mod tests {
     }
 
     // The texture-sort plan, step 0 closed `0.5 * t` checking as a Scalar; step
-    // 2 (R5) makes `*`, `+`, `-` the lifted ring operations. `/` and a unary
-    // `-` stay E-SORT. Each mirrors a `run_tests.py` case.
+    // 2 (R5) makes `*`, `+`, `-` the lifted ring operations, and `-t` is
+    // `t * -1`. `/` stays E-SORT. Each mirrors a `run_tests.py` case.
     #[test]
     fn texture_ring_operations_and_their_refusals() {
         let shape = |chan: &str| {
@@ -18140,12 +18134,13 @@ mod tests {
             "roughness: t |> smoothstep(0.4, 0.6)",
             "base_colour: mix(c, (0, 0, 0), mask: smoothstep(t, 0.45, 0.55))",
             "normal: 0.5 * t + 0.25 * t",
+            "roughness: -t",
+            "base_colour: -c",
         ];
         for chan in clean {
             assert!(codes(&shape(chan)).is_empty(), "{chan}: {:?}", codes(&shape(chan)));
         }
         let refused = [
-            ("roughness: -t", "E-SORT"),
             ("roughness: t / 2", "E-SORT"),
             ("base_colour: c * c", "E-SORT"),
             ("base_colour: (0.9, 0.5, 0.5) * c", "E-SORT"),
