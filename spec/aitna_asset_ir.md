@@ -23,7 +23,7 @@ a build-time param binding and captures the **fully resolved** asset:
 | `shape`        | shape name                                                          |
 | `source`       | provenance: source file path (when the caller passes it)            |
 | `param_values` | the param binding this asset was compiled at                        |
-| `params`       | declared param metas `{kind, domain, default}`                      |
+| `params`       | declared param metas `{kind, domain, default}`; a choice set of numbers adds `choice_labels`. A param that picks a named thing has `{kind, domain: null, default, options}`: `kind` is `Material`, `Vec3`, `Solid` or `Shape`, `options` lists the names of the options in the order of the source, and `default` is one of them. A consumer that reads `domain` or a number in `default` must accept this form. |
 | `channels`     | `animate` channels: name, mode, domain, period, ease *label*        |
 | `drivers`      | fan-out `{param → [joint ids it actuates]}` across the assembly     |
 | `parts`        | `PartNode`: id, Geo payload, owner joint, attach parent, instance, source_ref, optional placement metadata (`placement_target`, `placement_kind`, `placement_source_ref`) |

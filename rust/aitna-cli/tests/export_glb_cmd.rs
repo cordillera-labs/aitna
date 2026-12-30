@@ -884,6 +884,51 @@ fn a_decal_shows_its_picture() {
     );
 }
 
+/// A face whose colour is a texture keeps it round a decal (AF-391). The raster of the footprint
+/// alone made the rest of the face white.
+#[test]
+fn a_decal_keeps_the_pattern_of_its_face() {
+    let tones = "colours: [(0.02, 0.1, 0.4), (0.24, 0.07, 0.02)]";
+    for (name, host) in [
+        (
+            "solid",
+            format!("texture(pattern: noise, pitch: 0.05, {tones})"),
+        ),
+        (
+            "chart",
+            format!("texture(pattern: checker, scale: 9, {tones}) uv: chart"),
+        ),
+        (
+            "mixed",
+            "material(base_colour: mix((0.02, 0.1, 0.4), (0.24, 0.07, 0.02), \
+             mask: texture(pattern: noise, pitch: 0.05, range: (0, 1))))"
+                .into(),
+        ),
+    ] {
+        let src = format!(
+            "im = shape {{\n  part drum = cyl(0.1, 0.26)\n  surface wall = cylindrical on drum\n  \
+             surface label = quad(0.08, 0.08) on wall @ (75%, 50%)\n  finish wall with: {host}\n  \
+             finish label with: material(base_colour: (0.8, 0.5, 0.01))\n}}\n"
+        );
+        let (r, file) = export_with(&format!("decal_on_{name}"), &[], &src, &[], None);
+        assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+        let file = file.unwrap();
+        let (doc, bin) = glb_json(&file);
+        let mut label = 0;
+        for img in doc["images"].as_array().unwrap() {
+            let view = &doc["bufferViews"][img["bufferView"].as_u64().unwrap() as usize];
+            let at = bin + view["byteOffset"].as_u64().unwrap_or(0) as usize;
+            let len = view["byteLength"].as_u64().unwrap() as usize;
+            let img = aitna_core::png::decode_rgb8(&file[at..at + len]).unwrap();
+            for p in img.rgb.chunks(3) {
+                assert!(p[2] < 200, "{name}: a texel of no tone, {p:?}");
+                label += usize::from(p[0] > 220 && p[1] > 170 && p[2] < 40);
+            }
+        }
+        assert!(label > 1000, "{name}: {label} texels of the decal");
+    }
+}
+
 /// The default raster grows for a fine pattern, up to a limit, and a raster that is too
 /// coarse is a warning. `--texel-size` states the detail as a length.
 #[test]
