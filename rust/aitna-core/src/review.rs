@@ -87,6 +87,7 @@ use crate::synthesize::point_tri_dist2;
 mod clash;
 mod coverage;
 mod detach;
+pub mod options;
 mod lean;
 
 pub use clash::{Clash, ClashSamples};
@@ -3004,8 +3005,9 @@ pub fn review(
 
     advisories.sort_by(|a, b| (&a.code, &a.parts).cmp(&(&b.code, &b.parts)));
     let sup = motion.map(|m| crate::suppress::Suppressions::scan(m.src)).unwrap_or_default();
-    // At other values of the params a row can be absent that the authored values give.
-    if motion.is_some_and(|m| m.params.is_empty()) && out.part_errors.is_empty() {
+    // At other values of the params, or with another option of a pick, a row can be absent that
+    // the directive is for.
+    if motion.is_some_and(|m| m.params.is_empty() && !crate::picks::has_picks(m.src)) && out.part_errors.is_empty() {
         let rows = advisories
             .iter()
             .flat_map(|a| sup.lines(&a.parts).into_iter().map(|l| (a.code.clone(), l)))

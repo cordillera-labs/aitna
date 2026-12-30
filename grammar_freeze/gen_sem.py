@@ -366,6 +366,16 @@ BOUNDARY = [
      "cube = shape {\n  param k: ratio in 0..1 = 0.5\n  part s = sphere(0.1 + k)\n}\n"
      "d = shape {\n  part a = cube(k: 0.25)\n}\n",
      "E-SHADOW-HEAD"),
+    # `x`, `y` and `z` are axis words, and a declaration of the name wins (AF-322).
+    # The `axis` of a `mirror` is the word in each program.
+    ("a_solid_named_z",
+     "let z: Solid = cube(1)\nd = shape {\n  part p = z |> move((1, 0, 0))\n}\n", "CLEAN"),
+    ("mirror_word_beside_a_solid_named_y",
+     "let y: Solid = cube(1)\nd = shape {\n  part p = mirror(y) of { y |> move((0, 2, 0)) }\n"
+     "  part q = mirror(axis: y) of { y |> move((3, 2, 0)) }\n}\n", "CLEAN"),
+    ("mirror_word_beside_a_dof_named_x",
+     "d = shape {\n  part a = cube(0.1)\n  part p = mirror(axis: x) of { cube(0.1) |> move((1, 0, 0)) }\n"
+     "  joint j = hinge a to:axis(segment((0, 0, 0), (0, 0, 1))) -> x: angle in 0..1 rest: 0\n}\n", "CLEAN"),
     ("tex_pitch_in_product_on_spherical_chart",
      "d = shape {\n  part b = sphere(1)\n"
      "  finish (spherical() on b) with: material(roughness: 0.5 * pattern(noise, pitch: 0.01)) uv:chart\n}\n",

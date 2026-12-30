@@ -432,12 +432,13 @@ pub fn synthesize_source(
     point: Vec3,
     normal: Option<Vec3>,
     shape: Option<&str>,
-    params: &crate::compile::Params,
+    values: &str,
     base_dir: Option<&std::path::Path>,
     resolver: &crate::modules::Resolver,
 ) -> Result<(Vec<Candidate>, String), String> {
-    let program =
-        crate::parse(source).map_err(|error| format!("source no longer parses: {error}"))?;
+    let build = crate::picks::open(source, path, shape, values, base_dir, resolver)
+        .map_err(|e| e.to_string())?;
+    let (program, params, resolver) = (build.program, &build.params, &build.resolver);
     let (shape_name, body) = crate::ide::pick_shape(&program, path, shape)?;
     // A paint hit only needs part geometry. Appearance declarations are left
     // out so an unsupported or half-edited material cannot prevent selecting a
@@ -573,7 +574,6 @@ pub fn synthesize_source(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::BTreeMap;
 
     fn synth(source: &str, part: &str, point: Vec3) -> Vec<Candidate> {
         synthesize_source(
@@ -583,7 +583,7 @@ mod tests {
             point,
             None,
             None,
-            &BTreeMap::new(),
+            "",
             None,
             &crate::modules::Resolver::default(),
         )

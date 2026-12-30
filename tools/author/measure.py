@@ -23,6 +23,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 if REPO not in sys.path:
     sys.path.insert(0, REPO)
 
+from aitna import picks  # noqa: E402
 from aitna.parser_postfreeze import parse  # noqa: E402
 from aitna.bpy import render as RD                            # noqa: E402
 
@@ -33,7 +34,7 @@ src_path = argv[0]
 
 RD.BASE_DIR = os.path.dirname(os.path.abspath(src_path))
 RD.MAIN_SHAPE = os.path.splitext(os.path.basename(src_path))[0]
-nodes = parse(open(src_path).read())
+nodes = picks.program(parse(open(src_path).read()), os.path.dirname(os.path.abspath(src_path)))
 RD.PROGRAM = nodes
 sd = RD.main_shape(nodes)
 

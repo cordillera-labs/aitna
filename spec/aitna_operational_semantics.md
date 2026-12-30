@@ -1434,7 +1434,9 @@ kinds the range REPLACES the grey ends and is not applied again (R14).
 sample (plan §10.1). The GLB writer and the Blender reference unwrap each material on its
 parts with one method (`atlas::Atlas`, `aitna/bpy/bake.py`), bake the same field into
 the atlas, and sample it through the atlas coordinate. A tree that reads only `uv` (image
-leaves) keeps the image's own tile. A decal bakes its footprint rectangle.
+leaves) keeps the image's own tile. A decal bakes its footprint rectangle. On a face with a
+texture, the GLB writer bakes the face to an atlas in each `uv:` mode, and mixes the decal over
+the base colour of the face at each texel.
 
 *The chart tile.* Under `uv:chart` the 2-D reading bakes the unit cell `[0, 1)²` once and
 the sampler repeats it. One chart unit is ONE metric length: the longer side of a flat
@@ -1451,8 +1453,10 @@ circumference repeats the cell every circumference, with no seam.
 *The metre tile.* A loft, a sweep and a revolve have no texture chart. When `uv:chart` names a
 part that has one of them anywhere in its value, or a region of such a part that has no chart,
 each procedural leaf takes the 2-D reading over the BOX projection, as an image leaf does there.
-The box projection drops the axis of the largest component of the face normal. A `pitch: p` leaf
-reads it in metres from the corner of the bounding box in texture space, and its tile repeats:
+The box projection drops the axis of the largest component of the face normal `n̂`. From
+outside, `u` runs to the right and `v` up on each side, so no picture is mirrored: `v` is `+Z` on
+a wall, `+Y` on the top and `−Y` on the bottom, and `u` is `v × n̂`. A `pitch: p` leaf
+reads it in metres from the corner of the bounding box in texture space, as an image leaf does, and its tile repeats:
 8 cells for `noise`, `voronoi` and `dots`, 2 for `checker`, 1 for `grid`, one band for `wave`
 (`texbake::metric_tile`). A `scale:` leaf reads it over the bounding box. The pattern has a seam
 where the dropped axis changes. A `gradient` or `rings` with a `pitch:`, or a `pitch:` leaf
@@ -1733,6 +1737,7 @@ it is *not* a free operand — booleans, `attach`, transforms, `extrude`, and
 | `fn f(a:T,…): R = e` | — | no | `fn` | every param annotated; body : `R`. `e` is an expr OR a block `{ (let\|fn)* result e' }` — locals then `result <expr>`; shape-level stmts (`part`/`emit`/`anchor`/`surface`/`joint`/`attach`) are rejected inside (a fn denotes a value, not a node — emit stays shape-scoped). `result` is reserved only inside a block body. Closures share the same block grammar. |
 | `part x = e` | any geometry sort or `Group` | **yes** | `part` | identity node |
 | `param x: K in D = v` | — | no | `param` | `K` a param kind; `D` a domain; `v ∈ D` |
+| `param x: S in <o₁, …> = oₖ` | — | no | `param` | a pick: `S ∈ {Material, Vec3, Solid, Shape}`, each `oᵢ : S` (§4.2) |
 | `where pred` | `Bool` | no | — | pred over params/lets only |
 | `anchor x = e` | `Frame`/`Path`/`Surface` | no | `anchor` | value sort ∈ {Frame,Path,Surface} |
 | `surface x = e` | `Surface` | no | `surface` | RHS is `planar on S …`/`X.front`/`group […]` |
@@ -1786,6 +1791,38 @@ import std "M" as a        -- the same, for the module `M` of the standard libra
 shared by the checker and the evaluator so both agree on resolution and cycles.
 It makes ZERO semantic decisions about geometry — it only binds names — so it is
 a candidate for the trusted-but-tested layer, not the proof core.
+
+### 4.2 A param that picks a named thing
+
+    param handle: Solid in <knob, lever> = knob
+
+**Meaning.** Let `P[x := o]` be the program `P` in which each read of the pick `x` in its shape is
+the option `o`. A build of `P` with the option `o` is a build of `P[x := o]`. There is no value of a
+new sort, so each rule of this document applies to `P[x := o]` as it is written. The implementation is
+one pass on the AST before the checker and the evaluator (`aitna/picks.py`, `picks.rs`).
+
+- **Options.** An option is a name, a member of an import, or a call. It reads the names of the shape
+  that declares the pick, its other params included. It must not read the pick itself, also not through a
+  `let` (`E-CONSTR`). The name of an option is its text (grammar §3.1), and two options have two names.
+- **Every option is checked.** The checker checks `P[x := o]` for each pick `x` and each option `o`, with
+  the default of each other pick. An error that only some options have begins with ``with `x` = `o`: ``.
+  The pairs of two picks are not checked, except for a pair that an instance in the program names.
+- **Ports.** If the shape reads the port `q` of a part that is the pick, each option has the port `q`.
+  Else the rule is `E-PORT-MISSING`, and its text names the option and the port.
+- **Instances.** In `s(x: e)`, `e` is the NAME of an option of the pick `x` of `s`. An importer writes the
+  member, `m.lever` for the option `lever` of a shape in `m`. The bare name `lever` is legal too, if it has no
+  value at the call. If it has one, and it is not the value of the option, the call is `E-CONSTR`: the name
+  would stand for two things. An outer pick can go on (`s(x: y)`), because the substitution of `y` comes
+  first; each option of `y` must then name an option of `x`. A value that the program computes (a closure
+  binder, a `fn` parameter) is not a name: `E-CONSTR`.
+- **Operators.** There is no rule of its own for an operator on a pick: `x + e` is legal when `o + e` is.
+  Only `animate x` is refused (`E-ANIM`), because a pick has no value between two options.
+- **Local names.** An option keeps the meaning that it has in the scope of its shape. A closure binder, a
+  block `let` or a `fn` parameter with the name of the option does not capture it.
+- **A value from outside** (`--params`, `params_json`) is the name of an option, as a string. A number or an
+  unknown name stops the build, and the message lists the names.
+- **Interface.** The IR lists the names (asset IR, `params`). An instance in the IR has the name of its
+  shape, and not of the chosen option.
 
 ---
 
@@ -1870,6 +1907,13 @@ slides multiply by |axis|; absolute travels divide by arc length), so
 (§3.2 — a fraction times a rescaled rail IS the rescaled distance) all inherit
 it with no per-site cases.
 
+The rest value, the DOMAIN of the joint and the range of an `animate` line that
+names the joint take the SAME factor (AF-395). On the wire all three are in the unit
+of the motion: metres for a `slide`, radians for a `hinge`, the arc-length fraction
+for a `travel`. A `ratio` joint and the same joint written in its own unit are
+therefore one joint: they have one clip, one pose slider and one reachable range in
+the review. An instance with a scale stretches all three with the rail.
+
 `spin` is PARSE-TIME SUGAR for a `hinge` whose DOF defaults to a full-turn cyclic
 angle (`0..tau`) and which auto-adds `animate <dof> loop` when nothing else
 animates it (a bare spin spins); downstream only ever sees `hinge`/`slide`.
@@ -1886,7 +1930,9 @@ samples — one module-level function), local **+Z aligned to the tangent**
 (cyl/spine forward convention). An **open** path clamps t at the ends; a **closed**
 path (first ≈ last point) **wraps** (t mod 1) and is reported `cyclic` — the travel
 analogue of `spin`, so an instanced chain on a closed loop circulates off one
-driver: `map count:n of { i -> link(t: phase + i/n) }`. The realizer places a
+driver: `map count:n of { i -> link(t: phase + i/n) }`. The param of the link must accept
+`phase + i/n`, which goes above 1: declare it with no domain, `param t: ratio = 0`, because
+the closed path wraps the value and a domain refuses it (`E-CONSTR`). The realizer places a
 travel follower **absolutely** on the curve (mesh parent-inverse = identity, not
 the `T(-pivot)` offset-from-rest hinge/slide use), so its local origin rides the
 sampled point. A `slide` whose anchor is an inherently curved path is steered to
@@ -3127,6 +3173,7 @@ animate elbow over -0.7..0.7 pingpong    ease: bezier(0.3, 0, 0.2, 1)
   where `phase` is the mode's timeline map (`loop`: `frac(τ/period)`; `pingpong`:
   triangle; `once`: clamp). `ease` shapes ONLY the normalized progress — it never
   sees `period`, so timebase and shape are orthogonal.
+  A range can go down (`over 1..0`), and a range with no width holds its value.
 - A baked clip, a tracks table and a material clip bake under the CURRENT param
   values of the build: each sampled key binds those values, then the channel at
   the key value. A build that states no value (the CLI, which has no slider)

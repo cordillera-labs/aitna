@@ -54,6 +54,7 @@ if SKILL not in sys.path:
 
 from aitna.checker import check_file  # noqa: E402
 from aitna.parser_postfreeze import parse  # noqa: E402
+from aitna import picks as PK                           # noqa: E402
 from aitna.bpy import render as RD                   # noqa: E402
 from aitna import rigmath as _rigmath                # noqa: E402
 
@@ -323,7 +324,7 @@ def main():
     RD.BASE_DIR = os.path.dirname(os.path.abspath(o["file"]))
     RD.MAIN_SHAPE = os.path.splitext(os.path.basename(o["file"]))[0]
     src = open(o["file"]).read()
-    nodes = parse(src)
+    nodes = PK.program(parse(src), RD.BASE_DIR)
     RD.PROGRAM = nodes
     sd = RD.main_shape(nodes)
     root_name = o["name"] or RD.MAIN_SHAPE

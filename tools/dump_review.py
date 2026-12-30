@@ -55,6 +55,7 @@ import bpy                                                        # noqa: E402
 from aitna.bpy import render as RN                                # noqa: E402
 from aitna.bpy import evaluator as E                              # noqa: E402
 from aitna.checker import unsuppressed, unused_rows                            # noqa: E402
+from aitna import picks  # noqa: E402
 from aitna.parser_postfreeze import parse                         # noqa: E402
 
 
@@ -77,7 +78,7 @@ def review(path):
     RN._FINISH_MAT_CACHE.clear()
     RN._DECAL_MAT_CACHE.clear()
     src = open(os.path.join(REPO, rel)).read()
-    nodes = parse(src)
+    nodes = picks.program(parse(src), os.path.dirname(os.path.join(REPO, rel)))
     RN.PROGRAM = nodes
     RN.BASE_DIR = os.path.dirname(os.path.join(REPO, rel))
     RN.MAIN_SHAPE = os.path.basename(rel)[:-len(".aitna")]
