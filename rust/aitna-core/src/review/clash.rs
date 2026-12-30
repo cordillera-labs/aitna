@@ -263,6 +263,9 @@ struct Planner<'a> {
     ir: &'a AssetIR,
     motion: &'a Motion<'a>,
     plan: Plan,
+    /// The answers of [`Planner::model`], by the bits of the values: a wave has each value
+    /// two times in a loop.
+    known: HashMap<Vec<(String, u64)>, (HashMap<String, f64>, usize)>,
 }
 
 impl Planner<'_> {
@@ -271,13 +274,19 @@ impl Planner<'_> {
         if drivers.is_empty() {
             return Ok((rests(self.ir), 0));
         }
+        let key: Vec<_> = drivers.iter().map(|(d, v)| (d.to_string(), v.to_bits())).collect();
+        if let Some(known) = self.known.get(&key) {
+            return Ok(known.clone());
+        }
         let ir = self.motion.compile(drivers)?;
         let dofs = rests(&ir);
         let known = std::iter::once(self.ir).chain(&self.plan.sizes).position(|m| same_model(m, &ir));
-        Ok((dofs, known.unwrap_or_else(|| {
+        let size = known.unwrap_or_else(|| {
             self.plan.sizes.push(ir);
             self.plan.sizes.len()
-        })))
+        });
+        self.known.insert(key, (dofs.clone(), size));
+        Ok((dofs, size))
     }
 
     /// Add one pose. `sizes` holds the drivers that build another model.
@@ -312,7 +321,8 @@ pub(super) fn plan(
     samples: ClashSamples,
     tier: Tier,
 ) -> Result<Plan, String> {
-    let mut out = Planner { ir, motion, plan: Plan { poses: Vec::new(), sizes: Vec::new() } };
+    let plan = Plan { poses: Vec::new(), sizes: Vec::new() };
+    let mut out = Planner { ir, motion, plan, known: HashMap::new() };
 
     let movers = movers(ir, channels);
     let n = rigmath::fair_count(samples.path, movers.iter().map(|m| m.cycles));
@@ -459,7 +469,7 @@ fn moved(s: &Island, m: &Mat4) -> Island {
     let verts: Vec<Vec3> = s.verts.iter().map(|&v| m.xform_point(v)).collect();
     let (lo, hi) = aabb(&verts);
     let bvh = s.bvh.as_ref().map(|t| t.refit(&verts, &s.tris));
-    Island { verts, tris: s.tris.clone(), lo, hi, owner: 0, bvh }
+    Island { verts, tris: s.tris.clone(), lo, hi, bvh }
 }
 
 /// Is `p` inside the solid by its WINDING NUMBER: the solid angle of the whole
@@ -1294,8 +1304,9 @@ t = shape {
                 .collect(),
             ..Default::default()
         };
-        assert_eq!(islands_of(&mesh, 0).len(), 1);
-        solid_of(&mesh)
+        let solid = solid_of(&mesh);
+        assert_eq!(islands_of(&solid).len(), 1);
+        solid
     }
 
     /// A bar through a slab: the deepest shared point lies on the slab's middle

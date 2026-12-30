@@ -6669,6 +6669,14 @@ its result.
   review read positions, triangles and provenance only, so `review::shapes` shares those.
 - **A recorder of the stage times sees one thread.** So a review with `--timings` runs on one
   core, and its times are not the time that a user waits.
+- **An option of a pick changes a few parts, and most of its review was the review of the
+  others.** The depth of each pair took 31 % of it, and the search trees most of the rest.
+  `review::solids` gives an equal mesh one tree, and keeps the depth of two of them. The key is
+  the bits of the meshes and the tolerance, and not the names. In Chromium one option of
+  `strike_craft` takes 6.5 s after a base review of 20 s.
+- **A worker call has a time limit.** The editor asked for all options in one call, and that call
+  took longer than the limit of 30 s, so a large design never got a row. Now one call reviews one
+  option, and the worker keeps the shapes between two calls.
 
 ## The derived reading of a tagged tree costs its depth times its size (2026-12-30)
 

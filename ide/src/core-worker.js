@@ -373,7 +373,7 @@ self.onmessage = async (ev) => {
         JSON.stringify(msg.overlays || {}), msg.tier || "standard");
     } else if (op === "review_options") {
       json = mod.review_options(msg.source, msg.path, JSON.stringify(msg.params || {}),
-        JSON.stringify(msg.overlays || {}), msg.tier || "standard");
+        JSON.stringify(msg.overlays || {}), msg.tier || "standard", msg.at || 0);
     } else if (op === "pick_preview") {
       // the program that shows one option of a pick; an unknown name throws
       json = JSON.stringify({

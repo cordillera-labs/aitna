@@ -3826,7 +3826,8 @@ function showReview() {
   if (el.hidden) { el.textContent = "—"; el.title = ""; return; }
   if (st?.state === "running" || st?.options_running) {
     el.className = "pill busy";
-    el.textContent = st.options_running ? "options review…" : "review running…";
+    el.textContent = !st.options_running ? "review running…"
+      : st.options_left ? `options review, ${st.options_left} left…` : "options review…";
     el.title = `the ${LINT_TIER_LABEL[lintTier]} geometry review ${st.options_running
       ? "of each other option" : ""} is running`;
   } else if (st?.state === "failed") {
@@ -3868,7 +3869,8 @@ function runCoreReview(source, path, live, overlays, tier) {
   dropCoreReview();
   if (!reviewClient.worker) spawnClient(reviewClient);
   const seq = coreReviewSeq;
-  reviewClient.timeoutMs = buildClient.timeoutMs;    // a shared design keeps its tight budget
+  // a shared design keeps its tight budget
+  reviewClient.timeoutMs = sharedUntrusted ? buildClient.timeoutMs : REVIEW_TIMEOUT_MS;
   coreReviewState = { state: "running" };
   showReview();
   coreReviewDone = coreReview(source, path, params, overlays, tier).then((r) => {
@@ -3884,12 +3886,28 @@ function runCoreReview(source, path, live, overlays, tier) {
 }
 
 // The review of each OTHER option of each pick. It builds the model once for each option,
-// so its rows come after the review of the model on screen.
+// so its rows come after the review of the model on screen: one call for each option, each
+// one when the author is idle, and the rows of an option show when they are there. An edit
+// that changes the model stops it (`dropCoreReview`).
 async function reviewOptions(seq, source, path, params, overlays, tier) {
-  const r = await coreReviewOptions(source, path, params, overlays, tier);
-  if (seq !== coreReviewSeq) return;
-  Object.assign(coreReviewState, { options_running: false }, r.ok ? { options: r.value.options }
-    : { options_not_run: [{ code: "options", reason: "error", msg: r.error || "no answer" }] });
+  const current = () => seq === coreReviewSeq;
+  const st = coreReviewState;
+  st.options = [];
+  for (let at = 0, count = 1; at < count; at += 1) {
+    if (!(await waitForIdle(current))) return;
+    const r = await coreReviewOption(source, path, params, overlays, tier, at);
+    if (!current()) return;
+    if (!r.ok) {
+      const left = at ? `${count - at} of ${count} options are not reviewed: ` : "";
+      st.options_not_run = [{ code: "options", reason: "error", msg: left + (r.error || "no answer") }];
+      break;
+    }
+    count = r.value.count;
+    st.options.push(...r.value.options);
+    st.options_left = count - at - 1;
+    showReview();
+  }
+  st.options_running = false;
   showReview();
 }
 
@@ -4189,9 +4207,10 @@ const wasmDisabled = new URLSearchParams(location.search).has("server-glb");
 const compileClient = makeWorkerClient("compile", 15000);
 const buildClient = makeWorkerClient("build", WASM_WORKER_TIMEOUT_MS, { enabled: !wasmDisabled });
 // The geometry review. It spawns with the first review, and a review that a
-// newer build made stale is stopped by a respawn: it holds no session, so the
-// only cost is one more module load.
-const reviewClient = makeWorkerClient("review", WASM_WORKER_TIMEOUT_MS);
+// newer build made stale is stopped by a respawn: it holds the shapes of the last
+// review alone, so the only cost is one more module load.
+const REVIEW_TIMEOUT_MS = 120_000;   // nothing waits for it, and an edit stops it
+const reviewClient = makeWorkerClient("review", REVIEW_TIMEOUT_MS);
 // The export. It spawns with the first export, so a long clip at a high key count
 // never holds the worker of the live view.
 const EXPORT_TIMEOUT_MS = 180_000;
@@ -4209,8 +4228,8 @@ const coreInstanceRecords = (source, path, params, overlays) =>
   callWorker(compileClient, { op: "instance_records", source, path, params, overlays });
 const coreReview = (source, path, params, overlays, tier) =>
   callWorker(reviewClient, { op: "review", source, path, params, overlays, tier });
-const coreReviewOptions = (source, path, params, overlays, tier) =>
-  callWorker(reviewClient, { op: "review_options", source, path, params, overlays, tier });
+const coreReviewOption = (source, path, params, overlays, tier, at) =>
+  callWorker(reviewClient, { op: "review_options", source, path, params, overlays, tier, at });
 const coreProbe = (source, line, col) =>
   callWorker(compileClient, { op: "probe", source, line, col });
 const coreRewrite = (source, rewriteOp, body) =>

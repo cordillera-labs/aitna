@@ -670,55 +670,62 @@ pub fn review_module(
             return refuse(format!("unknown review tier {tier:?}"));
         };
         let (resolver, base_dir) = workspace(path, overlays_json)?;
-        let build = match open(src, path, None, params_json, Some(base_dir.as_path()), &resolver) {
-            Ok(b) => b,
-            Err(e) => return refuse(e.to_string()),
+        let shapes = Default::default();
+        let target = review_target(src, path, params_json, &base_dir, &resolver, tier, &shapes);
+        let (shape, out) = match target.build() {
+            Ok(r) => r,
+            Err(e) => return refuse(e),
         };
-        let (prog, params, resolver) = (build.program, build.params, build.resolver);
-        let (shape, body) = match aitna_core::ide::pick_shape(&prog, path, None) {
-            Ok(s) => s,
-            Err(msg) => return refuse(msg),
-        };
-        // The seat-decline collector is open around the compile: that is the
-        // only moment when the evidence of `I-SEAT-APPROX` exists.
-        let (compiled, declines) = aitna_core::seat_declines::collect(|| {
-            aitna_core::compile::compile_static_with_params(
-                shape,
-                body,
-                src,
-                Some(path),
-                &params,
-                &prog,
-                Some(base_dir.as_path()),
-                &resolver,
-            )
+        let json = out.envelope(path, &shape, tier);
+        let kept = (target.count() > 0).then(|| Reviewed {
+            of: review_key(src, path, params_json, overlays_json, tier),
+            base: out.advisories,
+            shapes,
         });
-        let ir = match compiled {
-            Ok(ir) => ir,
-            Err(msg) => return refuse(msg),
-        };
-        let motion = aitna_core::review::Motion {
-            shape,
-            body,
-            src,
-            source: Some(path),
-            params: &params,
-            program: &prog,
-            base_dir: Some(base_dir.as_path()),
-            resolver: &resolver,
-        };
-        let out = aitna_core::review::review(
-            &ir, body, tier, &declines, Some(&motion), Default::default(),
-        );
-        Ok(out.envelope(path, shape, tier))
+        REVIEWED.set(kept);
+        Ok(json)
     })
 }
 
-/// The review of each OTHER option of each pick of the entry shape, one pick at a time: the
-/// `options` rows of `aitna review --json`, `{ "options": [{ param, option, error,
-/// advisories }] }`. An advisory that the build itself has is not repeated. It builds the
-/// model once for each option, so an editor calls it after [`review_module`], which answers
-/// for the build. The arguments and the refusals are those of [`review_module`].
+/// The last review of a program with picks: what the reviews of its options read.
+struct Reviewed {
+    of: [String; 5],
+    base: Vec<aitna_core::review::Advisory>,
+    shapes: aitna_core::review::Shapes,
+}
+
+thread_local! {
+    static REVIEWED: std::cell::RefCell<Option<Reviewed>> = const { std::cell::RefCell::new(None) };
+}
+
+fn review_key(src: &str, path: &str, params: &str, overlays: &str, tier: aitna_core::review::Tier) -> [String; 5] {
+    [src, path, params, overlays, &format!("{tier:?}")].map(str::to_string)
+}
+
+fn review_target<'a>(
+    src: &'a str,
+    path: &'a str,
+    values: &'a str,
+    base_dir: &'a Path,
+    resolver: &'a aitna_core::modules::Resolver,
+    tier: aitna_core::review::Tier,
+    shapes: &'a aitna_core::review::Shapes,
+) -> aitna_core::review::options::Target<'a> {
+    aitna_core::review::options::Target {
+        src, path, shape: None, values, base_dir: Some(base_dir), resolver, tier, opts: Default::default(), shapes,
+    }
+}
+
+/// The review of one OTHER option of a pick of the entry shape, with the other params as they
+/// are: `{ "options": [{ param, option, error, advisories }], "count": n }`, where `options`
+/// is the row `at` of the `options` of `aitna review --json`, and `count` is the number of
+/// those rows. An advisory that the build itself has is not repeated. With no row `at`,
+/// `options` is empty.
+///
+/// The call builds the model one more time, so an editor calls it after [`review_module`],
+/// one call for each option, and shows each row when it is there. The arguments and the
+/// refusals are those of [`review_module`]. After a call of it with equal arguments this one
+/// reads the shapes and the advisories of that review; else it makes them first.
 #[wasm_bindgen]
 pub fn review_options(
     src: &str,
@@ -726,6 +733,7 @@ pub fn review_options(
     params_json: &str,
     overlays_json: &str,
     tier: &str,
+    at: usize,
 ) -> Result<String, JsError> {
     with_timings(|| {
         let refuse = |msg: String| Ok(serde_json::json!({ "error": msg }));
@@ -736,27 +744,33 @@ pub fn review_options(
             Ok(v) => v,
             Err(e) => return refuse(format!("params: {e}")),
         };
-        if aitna_core::picks::other_options(src, path, None, &values).is_empty() {
-            return Ok(serde_json::json!({ "options": [] }));
+        let count = if t == aitna_core::review::Tier::Off { 0 } else {
+            aitna_core::picks::other_options(src, path, None, &values).len()
+        };
+        if at >= count {
+            return Ok(serde_json::json!({ "options": [], "count": count }));
         }
         let (resolver, base_dir) = workspace(path, overlays_json)?;
-        let target = aitna_core::review::options::Target {
-            src,
-            path,
-            shape: None,
-            values: params_json,
-            base_dir: Some(base_dir.as_path()),
-            resolver: &resolver,
-            tier: t,
-            opts: Default::default(),
-            shapes: &Default::default(),
+        let of = review_key(src, path, params_json, overlays_json, t);
+        let kept = match REVIEWED.take().filter(|k| k.of == of) {
+            Some(kept) => kept,
+            None => {
+                let shapes = Default::default();
+                let base = match review_target(src, path, params_json, &base_dir, &resolver, t, &shapes).build() {
+                    Ok((_, r)) => r.advisories,
+                    Err(e) => return refuse(e),
+                };
+                Reviewed { of, base, shapes }
+            }
         };
-        let base = match target.build() {
-            Ok(a) => a,
-            Err(e) => return refuse(e),
-        };
-        let rows: Vec<_> = target.options(&base).iter().map(|o| o.to_json()).collect();
-        Ok(serde_json::json!({ "options": rows }))
+        let row = review_target(src, path, params_json, &base_dir, &resolver, t, &kept.shapes)
+            .option(&kept.base, at)
+            .map(|o| o.to_json());
+        // after the last row nothing reads it
+        if at + 1 < count {
+            REVIEWED.set(Some(kept));
+        }
+        Ok(serde_json::json!({ "options": row.into_iter().collect::<Vec<_>>(), "count": count }))
     })
 }
 

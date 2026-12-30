@@ -29,6 +29,7 @@
 //! ([`super::Options::detach_samples`]). TIME IS SAMPLED, as in `W-CLASH`.
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 use crate::anim;
 use crate::ir::AssetIR;
@@ -38,7 +39,8 @@ use crate::realize::{realize_value, Mesh};
 use super::coverage::{geometry_channels, Motion, NotRun, Reason};
 use super::{
     boxes_meet, contact_tolerance, dist, inside, obj_name, overlap_depth, solid_of,
-    surfaces_touch, Advisory, Island, OVERLAP_EPS_FLOOR, OVERLAP_EPS_REL,
+    surfaces_touch, Advisory, Island, Measure, Shapes, Solid, OVERLAP_EPS_FLOOR,
+    OVERLAP_EPS_REL,
 };
 
 /// How far the centre of a part's box travels before the part "moves": the
@@ -51,6 +53,8 @@ pub(super) fn detach(
     motion: &Motion<'_>,
     channels: &[anim::Channel],
     parts: &[(String, Mesh)],
+    known: &Shapes,
+    solids: &[Arc<Solid>],
     diags: &[f64],
     samples: usize,
 ) -> (Vec<Advisory>, Vec<NotRun>) {
@@ -58,12 +62,12 @@ pub(super) fn detach(
     if geometry.is_empty() {
         return (Vec::new(), Vec::new());
     }
-    let solids: Vec<Island> = parts.iter().map(|(_, m)| solid_of(m)).collect();
     let mut joined = Vec::new();
     for a in 0..parts.len() {
         for b in a + 1..parts.len() {
             let eps = OVERLAP_EPS_FLOOR.max(OVERLAP_EPS_REL * diags[a].min(diags[b]));
-            if shared_depth(&solids[a], &solids[b], eps) > eps {
+            let (sa, sb) = (&solids[a], &solids[b]);
+            if known.measured(Measure::Joined, sa, sb, eps, || shared_depth(sa, sb, eps)) > eps {
                 joined.push((a, b));
             }
         }
@@ -75,7 +79,7 @@ pub(super) fn detach(
     let rest = Placed::of(ir);
     let tolerance = contact_tolerance(parts);
     for c in geometry {
-        let (found, failed) = sweep(motion, c, &rest, parts, &solids, &joined, tolerance, samples);
+        let (found, failed) = sweep(motion, c, &rest, parts, solids, &joined, tolerance, samples);
         rows.extend(found);
         if let Some(why) = failed.first() {
             not_run.push(NotRun {
@@ -174,7 +178,7 @@ fn sweep(
     channel: &anim::Channel,
     rest: &Placed<'_>,
     parts: &[(String, Mesh)],
-    solids: &[Island],
+    solids: &[Arc<Solid>],
     joined: &[(usize, usize)],
     tolerance: f64,
     samples: usize,
@@ -203,7 +207,7 @@ fn sweep(
             }
             let at = |i: usize| match changed.get(&i) {
                 Some(s) => s.as_ref(),
-                None => Some(&solids[i]),
+                None => Some(&**solids[i]),
             };
             if let (Some(sa), Some(sb)) = (at(a), at(b)) {
                 if !in_contact(sa, sb, tolerance) {
