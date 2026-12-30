@@ -190,6 +190,30 @@ fn flap_cut(x: Scalar, le_y: Scalar, te_y: Scalar, back: Scalar): Surface = {
   let t: Scalar = thick_at(x)
   result stand(polygon([(yh, 0.28 * t), (yh, -0.28 * t), (te_y, -0.05 * t), (te_y, 0.05 * t)]), x)
 }
+# ---- the fold of the tip -----------------------------------------------------------
+# The hinge line lies `fold_z` above the middle of the wing, just below the upper skin, because the tip
+# folds over the upper side. Each section ends `fold_gap` before the line. A dark channel fills the space
+# between them, and its floor lies below the line, so the two halves clear each other at 150 degrees.
+let fold_x: Scalar = 2.36
+# THE TWO FOLDS, as named choices of `tip_fold`. x is where the end of the tip lies in space, from the middle of
+# the ship. y is 0 for a tip that stops before the middle, and 1 for a tip that goes over and lies on the hull.
+# There is nothing between the two: at each angle between them the tips cross.
+let tips_meet: Vec3 = (0.045, 0, 0)
+let on_hull: Vec3 = (1.0, 1, 0)
+# the two rams of the fold lie inside the inner section, on these lines of y
+# in the middle of the thick part of the wing
+fn ram_at(i: Scalar, c: Scalar): Scalar = crank(fold_x, c) + (0.42 + 0.30 * i) * (lead(fold_x, c) - crank(fold_x, c))
+let fold_gap: Scalar = 0.14
+let fold_z: Scalar = 0.0984
+let tip_end: Scalar = 5.56
+fn hull_step(c: Scalar): Scalar = 0.12 * max(0, c - 0.5)
+fn full_cut(x: Scalar, le_y: Scalar, te_y: Scalar): Surface = {
+  let yh: Scalar = te_y + 0.24 * (le_y - te_y)
+  let w: Scalar = le_y - yh
+  let t: Scalar = thick_at(x)
+  result stand(polygon([(le_y, -0.10 * t), (le_y, 0.10 * t), (le_y - 0.20 * w, 0.5 * t), (yh + 0.34 * w, 0.5 * t), (yh, 0.32 * t), (te_y, 0.05 * t), (te_y, -0.05 * t), (yh, -0.32 * t), (yh + 0.34 * w, -0.5 * t), (le_y - 0.20 * w, -0.5 * t)]), x)
+}
+
 wing_panel = shape {
   param character: ratio in 0..1 = 0.5
   param livery: index in <0, 1, 2, 3, 4> = 0
@@ -197,10 +221,11 @@ wing_panel = shape {
   param seed: index = 0
   param tip: index in <0, 1> = 0
   param droop: angle in -0.4..0.4 = 0
+  param end_cut: angle in -1.6..1.6 = 0
   let c: Scalar = character
   # span stations: the inner panel, then the tip panel
-  let x0: Scalar = mixn(0.24, 2.86, tip)
-  let x1: Scalar = mixn(2.56, 5.5, tip)
+  let x0: Scalar = mixn(0.24, fold_x + fold_gap, tip)
+  let x1: Scalar = mixn(fold_x - fold_gap, 5.5, tip)
   let gap_w: Scalar = 0.022
   fn span_at(f: Scalar): Scalar = mixn(x0, x1, f)
   # six stations share the plating between five fields on each side. The tip panel has a narrow field for the line
@@ -217,7 +242,8 @@ wing_panel = shape {
   fn field(i: Scalar): Solid = loft([skin_cut(field_in(i), le_in(i, field_in(i)), te_in(i, field_in(i))), skin_cut(field_out(i), le_in(i, field_out(i)), te_in(i, field_out(i)))], ruled: true)
   fn under(i: Scalar): Solid = loft([under_cut(field_in(i), le_in(i, field_in(i)), te_in(i, field_in(i))), under_cut(field_out(i), le_in(i, field_out(i)), te_in(i, field_out(i)))], ruled: true)
   fn hot(i: Scalar): Solid = loft([hot_cut(field_in(i), le_in(i, field_in(i)), te_in(i, field_in(i))), hot_cut(field_out(i), le_in(i, field_out(i)), te_in(i, field_out(i)))], ruled: true)
-  part spar = loft([spar_at(0), spar_at(1), spar_at(2), spar_at(3), spar_at(4), spar_at(5)], ruled: true)
+  let spar_form: Solid = loft([spar_at(0), spar_at(1), spar_at(2), spar_at(3), spar_at(4), spar_at(5)], ruled: true)
+  part spar = spar_form ∖ weld(map(count: 2) of { i: index -> box((fold_x - 1.12, ram_at(i, c) - 0.055, -0.3), (fold_x + 0.3, ram_at(i, c) + 0.055, 0.3)) })
   # the livery is the same on both sides, because the lower side faces outboard when the wings stand
   let aged: Scalar = min(condition, 1)
   let fresh: Scalar = 1 - aged
@@ -237,7 +263,11 @@ wing_panel = shape {
   let f1: Scalar = span_at(0.90)
   part flap = loft([flap_in(0, f0, 0.035), flap_in(4, f1, 0.035)], ruled: true)
   part flap_ends = group([loft([flap_in(0, x0, 0), flap_in(0, f0 - 0.03, 0)], ruled: true), loft([flap_in(4, f1 + 0.03, 0), flap_in(4, x1, 0)], ruled: true)])
-  part lamp = group([map(count: tip) of { k: index -> (cube((0.05, 0.34, 0.05)) |> bevel(0.015 * style_edge)) |> move((x1 + 0.025, crank(x1, c) + 0.45 * (lead(x1, c) - crank(x1, c)), 0)) }])
+  # the end rib. Its outer face is cut at `end_cut`, so it is parallel to the part it closes against
+  part rib = group([map(count: tip) of { k: index -> loft([full_cut(x1, lead(x1, c), trail(x1, c)), full_cut(tip_end, lead(x1, c), trail(x1, c))], ruled: true) ∖ (box((0, -9, -1), (1, 9, 1)) |> roty(end_cut) |> move((tip_end - 0.034, 0, 0))) }])
+  # the lamp sits on the plating, so the plating cuts its lower side
+  fn whole(i: Scalar): Surface = full_cut(station(i), lead(station(i), c), trail(station(i), c))
+  part lamp = group([map(count: tip) of { k: index -> box((x1 - style_wing_lamp.y, crank(x1, c) + style_wing_lamp.x, 0), (x1 - style_wing_lamp.y + 0.18, crank(x1, c) + style_wing_lamp.x + 0.05, 0.5 * thick_at(x1 - 0.15) + 0.012)) ∖ loft([whole(3), whole(4), whole(5)], ruled: true) ∖ field(3) ∖ field(4) }])
   joint droop_hinge = hinge flap to:(axis(segment((f0, crank(f0, c) - 0.035, 0), (f1, crank(f1, c) - 0.035, 0)))) -> f = droop
   let paint_base: Material = material(base_colour: faded(condition, base_of(livery)), metallic: 0.05, roughness: 0.48)
   let paint_block: Material = material(base_colour: faded(condition, block_of(livery)), metallic: 0.05, roughness: 0.48)
@@ -258,6 +288,7 @@ wing_panel = shape {
   finish flap with: paint_base
   finish flap_ends with: paint_base
   finish lamp with: amber_lamp
+  finish rib with: frame_metal
 }
 
 # ---- the wing and its linkage ---------------------------------------------------
@@ -267,6 +298,8 @@ wing_panel = shape {
 #                  the wing turns 91 degrees while the truss turns 53
 #   the ram        pushes the truss up. Its reach follows from the truss angle
 #   the lock bolt  leaves its notch before the truss moves, and enters the other notch after it stops
+# the root pin of the wing on the ship
+let root_x: Scalar = 1.98
 let truss_len: Scalar = 1.5
 let tie_rise: Scalar = 0.35
 let tie_len: Scalar = 1.4088
@@ -298,8 +331,32 @@ craft_wing = shape {
   param livery: index in <0, 1, 2, 3, 4> = 0
   param condition: index in <0, 1, 2, 3> = 0
   param seed: index = 0
-  let q: Angle = truss_angle(atmosphere)
+  param tip_fold: Vec3 in <tips_meet, on_hull> = tips_meet
+  # The order on the way to air. The arch opens the tips first and then lowers the wings. From the hull both move
+  # together, because the two tips would swing through each other if they went first
+  let past: Scalar = tip_fold.y
+  let root_go: Scalar = ease(atmosphere, mixn(0.40, 0.08, past), 0.92)
+  let tip_go: Scalar = ease(atmosphere, 0.08, mixn(0.54, 0.92, past))
+  let q: Angle = deg(56 - 53 * root_go)
   let w: Angle = wing_angle(q)
+  # THE FOLD. In space the end of the tip lies at x = `end_x` from the middle of the ship. The angle follows from that.
+  # The sharp hull has a wider back, so the tip lies a little farther out on it
+  let stand_q: Scalar = deg(56)
+  let stand_w: Scalar = wing_angle(stand_q) + tau
+  let hinge_x: Scalar = root_x + truss_len * cos(stand_q) + fold_x * cos(stand_w) - fold_z * sin(stand_w)
+  let reach: Scalar = sqrt((tip_end - fold_x) * (tip_end - fold_x) + fold_z * fold_z)
+  let sag: Scalar = atan2(-fold_z, tip_end - fold_x)
+  let end_x: Scalar = tip_fold.x + past * hull_step(c)
+  let end_dir: Scalar = mixn(acos((end_x - hinge_x) / reach), tau - acos((end_x - hinge_x) / reach), past)
+  let fold_full: Scalar = end_dir - stand_w - sag
+  let fold: Angle = fold_full * (1 - tip_go)
+  # the end face of the tip is upright in the arch, and level on the back of the ship
+  let rib_cut: angle = stand_w + fold_full - mixn(1, 1.5, past) * pi
+  # the crank turns with the tip. The ram follows it
+  let crank_a: Scalar = deg(209) + fold
+  let push_x: Scalar = 0.16 * cos(crank_a) + 0.95
+  let push_z: Scalar = 0.16 * sin(crank_a) + 0.123
+  let fold_out: distance = sqrt(push_x * push_x + push_z * push_z) - 0.81
   let bolt_out: ratio = min(1, min(atmosphere, 1 - atmosphere) / 0.07)
   let ram_out: distance = sqrt(ram_dx(q) * ram_dx(q) + ram_dz(q) * ram_dz(q)) - ram_rest
   # fixed to the hull: two cheek plates, the ram foot, the lock housing, on flanges
@@ -333,15 +390,38 @@ craft_wing = shape {
   # the wing: a root with two horn plates, a panel, a hinge line, a tip panel
   let horn: Surface = hull([disc(0.12), disc(0.10) |> move((horn_x, horn_z, 0))]) ∪ hull([disc(0.12), quad(0.05, 0.12) |> move((0.215, 0, 0))])
   let c: Scalar = character
-  part root = group([mirror(axis:y) of { plate(horn, 0.60, 0.72) }, pin(0, 0, 0.06, -0.75, 0.75), mirror(axis:y) of { pin(horn_x, horn_z, 0.05, 0.70, 0.92) },
-    rod((2.71, lead(2.71, c) - 0.16, 0), (2.71, crank(2.71, c) + 0.10, 0), 0.085)]) |> move((truss_len, 0, 0))
+  # the knuckle: a channel on each side of the line, nine barrels in turn on one pin, two rams with their cranks
+  let fold_le: Scalar = lead(fold_x, c)
+  let fold_te: Scalar = trail(fold_x, c)
+  let slots: Solid = weld(map(count: 2) of { i: index -> box((fold_x - 0.4, ram_at(i, c) - 0.055, -0.3), (fold_x + 0.4, ram_at(i, c) + 0.055, 0.3)) })
+  let above: Solid = box((fold_x - 0.4, -9, fold_z - 0.042), (fold_x + 0.4, 9, 1))
+  let knuckle_y0: Scalar = fold_te + 0.30 * (fold_le - fold_te)
+  let knuckle_w: Scalar = (0.52 * (fold_le - fold_te)) / 9
+  fn barrel(i: Scalar, s: Scalar): Solid = pin(fold_x, fold_z, 0.034, knuckle_y0 + knuckle_w * i + 0.004, knuckle_y0 + knuckle_w * (i + 1) - 0.004)
+    ∪ box((fold_x + min(0, 0.050 * s), knuckle_y0 + knuckle_w * i + 0.004, fold_z - 0.050), (fold_x + max(0, 0.050 * s), knuckle_y0 + knuckle_w * (i + 1) - 0.004, fold_z - 0.012))
+  # in the hull fold a rod lies across the line of the hinge, so the pin is open there. A crank plate holds each end
+  let rod_ways: Solid = weld(map(count: 2) of { i: index -> box((fold_x - 0.1, ram_at(i, c) - 0.034, 0), (fold_x + 0.1, ram_at(i, c) + 0.021, 0.3)) })
+  let pin_hole: Solid = pin(fold_x, fold_z, 0.017, -9, 9)
+  part root = group([(loft([full_cut(fold_x - fold_gap, fold_le, fold_te), full_cut(fold_x - 0.004, fold_le, fold_te)], ruled: true) ∖ above) ∖ slots,
+    map(count: 5) of { i: index -> (barrel(2 * i, -1) ∖ pin_hole) ∖ slots }, pin(fold_x, fold_z, 0.014, knuckle_y0, knuckle_y0 + 9 * knuckle_w) ∖ rod_ways,
+    mirror(axis:y) of { plate(horn, 0.60, 0.72) }, pin(0, 0, 0.06, -0.75, 0.75), mirror(axis:y) of { pin(horn_x, horn_z, 0.05, 0.70, 0.92) }]) |> move((truss_len, 0, 0))
+  part channel_out = group([(loft([full_cut(fold_x + 0.004, fold_le, fold_te), full_cut(fold_x + fold_gap, fold_le, fold_te)], ruled: true) ∖ above) ∖ slots,
+    map(count: 4) of { i: index -> (barrel(2 * i + 1, 1) ∖ pin_hole) ∖ slots },
+    map(count: 2) of { i: index -> plate((hull([disc(0.036) |> move((fold_x, fold_z, 0)), disc(0.034) |> move((fold_x + 0.16 * cos(deg(209)), fold_z + 0.16 * sin(deg(209)), 0))]) ∖ (disc(0.017) |> move((fold_x, fold_z, 0)))), ram_at(i, c) + 0.022, ram_at(i, c) + 0.044) },
+    map(count: 2) of { i: index -> pin(fold_x + 0.16 * cos(deg(209)), fold_z + 0.16 * sin(deg(209)), 0.014, ram_at(i, c) - 0.02, ram_at(i, c) + 0.03) }]) |> move((truss_len, 0, 0))
+  # each ram lies along +x from its foot
+  part fold_barrel = map(count: 2) of { i: index -> ((rod((0.02, 0, 0), (0.70, 0, 0), 0.029) ∖ rod((0.10, 0, 0), (0.9, 0, 0), 0.022)) ∪ pin(0, 0, 0.029, -0.03, 0.03)) |> move((truss_len + fold_x - 0.95, ram_at(i, c), fold_z - 0.123)) }
+  part fold_rod = map(count: 2) of { i: index -> (rod((0.14, 0, 0), (0.785, 0, 0), 0.015) ∪ plate(annulus(0.0165, 0.030) |> move((0.81, 0, 0)), -0.014, 0.014)) |> move((truss_len + fold_x - 0.95, ram_at(i, c), fold_z - 0.123)) }
   part inboard = wing_panel(character: character, livery: livery, condition: condition, seed: seed, tip: 0, droop: 0.20 * ease(atmosphere, 0.80, 0.98)) |> move((truss_len, 0, 0))
-  part outboard = wing_panel(character: character, livery: livery, condition: condition, seed: seed, tip: 1, droop: 0.12 * ease(atmosphere, 0.80, 0.98)) |> move((truss_len, 0, 0))
+  part outboard = wing_panel(character: character, livery: livery, condition: condition, seed: seed, tip: 1, end_cut: rib_cut, droop: 0.12 * ease(atmosphere, 0.80, 0.98)) |> move((truss_len, 0, 0))
   joint draw = slide bolt to:(segment((0, 0, 0), (-0.13, 0, 0))) -> s = bolt_out
   joint swing = hinge truss to:(axis(segment((0, 1, 0), (0, -1, 0)))) -> a = q
   joint level = hinge root on swing to:(axis(segment((truss_len, 1, 0), (truss_len, -1, 0)))) -> b = w - q
   joint hold = hinge inboard on swing to:(axis(segment((truss_len, 1, 0), (truss_len, -1, 0)))) -> h = w - q
-  joint crook = hinge outboard on level to:(axis(segment((truss_len + 2.71, 1, 0), (truss_len + 2.71, -1, 0)))) -> k = 0.14 - 0.19 * travel_of(atmosphere)
+  joint crook = hinge outboard on level to:(axis(segment((truss_len + fold_x, 1, fold_z), (truss_len + fold_x, -1, fold_z)))) -> k = fold
+  joint crook_channel = hinge channel_out on level to:(axis(segment((truss_len + fold_x, 1, fold_z), (truss_len + fold_x, -1, fold_z)))) -> k2 = fold
+  joint fold_tilt = hinge fold_barrel on level to:(axis(segment((truss_len + fold_x - 0.95, 1, fold_z - 0.123), (truss_len + fold_x - 0.95, -1, fold_z - 0.123)))) -> t = atan2(push_z, push_x)
+  joint fold_push = slide fold_rod on fold_tilt to:(segment((0, 0, 0), (1, 0, 0))) -> u = fold_out
   joint cross = hinge tie to:(axis(segment((0, 1, tie_rise), (0, -1, tie_rise)))) -> d = tie_angle(q, w)
   joint tilt = hinge ram_barrel to:(axis(segment((ram_x, 1, ram_z), (ram_x, -1, ram_z)))) -> e = atan2(ram_dz(q), ram_dx(q))
   joint push = slide ram_rod on tilt to:(segment((0, 0, 0), (1, 0, 0))) -> f = ram_out
@@ -353,6 +433,9 @@ craft_wing = shape {
   finish ram_barrel with: frame_metal
   finish ram_rod with: bare_metal
   finish root with: frame_metal
+  finish channel_out with: core_dark
+  finish fold_barrel with: pipe_metal
+  finish fold_rod with: bare_metal
 }
 
 # ---- folding radiators ----------------------------------------------------------
@@ -420,19 +503,18 @@ fn on_collar(s: Solid): Solid = s ∖ (cyl(1.5, 0.6) |> move((0, 0, -0.2)))
 
 # a long antenna array: a raked boom, two stays, elements that get shorter to the tip
 mast_array = shape {
-  param present: index in <0, 1> = 1
   let top: Vec = (0, 3.15, 5.3)
   fn up_boom(f: Scalar): Vec = f * top + (0, 0, 0.08)
-  part base = group([map(count: present) of { k: index -> mast_collar() }])
-  part bolts = group([map(count: present) of { k: index -> mast_bolts() }])
-  part boom = group([map(count: present) of { k: index -> group([
+  part base = mast_collar()
+  part bolts = mast_bolts()
+  part boom = group([
     on_collar(rod(up_boom(0), up_boom(0.45), 0.062)), rod(up_boom(0.45), up_boom(0.80), 0.044), rod(up_boom(0.80), up_boom(1), 0.026),
     on_collar(cone(0.10, 0.30, 0.07) |> rotx(-0.53) |> move(up_boom(0.02))),
-    mirror(axis:x) of { on_collar(rod((0.10, 0.08, 0.05), up_boom(0.45), 0.012)) }]) }])
-  part elements = group([map(count: present) of { k: index -> map(count: 9) of { i: index ->
-    (rod(up_boom(0.52 + 0.054 * i) + (-0.78 + 0.062 * i, 0, 0), up_boom(0.52 + 0.054 * i) + (0.78 - 0.062 * i, 0, 0), 0.014) ∖ rod(up_boom(0.45), up_boom(0.80), 0.044)) ∖ rod(up_boom(0.80), up_boom(1), 0.026) } }])
-  part tuner = group([map(count: present) of { k: index -> (block(0.20, 0.20, 0.42, 0.03) ∖ rod((0, 0, -1), (0, 0, 1), 0.085)) |> rotx(-0.536) |> move(up_boom(0.36)) }])
-  part lamp = group([map(count: present) of { k: index -> (sphere(0.05) |> move(up_boom(1) + (0, 0.015, 0.03))) ∖ rod(up_boom(0.8), up_boom(1), 0.026) }])
+    mirror(axis:x) of { on_collar(rod((0.10, 0.08, 0.05), up_boom(0.45), 0.012)) }])
+  part elements = map(count: 9) of { i: index ->
+    (rod(up_boom(0.52 + 0.054 * i) + (-0.78 + 0.062 * i, 0, 0), up_boom(0.52 + 0.054 * i) + (0.78 - 0.062 * i, 0, 0), 0.014) ∖ rod(up_boom(0.45), up_boom(0.80), 0.044)) ∖ rod(up_boom(0.80), up_boom(1), 0.026) }
+  part tuner = (block(0.20, 0.20, 0.42, 0.03) ∖ rod((0, 0, -1), (0, 0, 1), 0.085)) |> rotx(-0.536) |> move(up_boom(0.36))
+  part lamp = (sphere(0.05) |> move(up_boom(1) + (0, 0.015, 0.03))) ∖ rod(up_boom(0.8), up_boom(1), 0.026)
   anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, -1), up: (0, -1, 0))
   finish base with: frame_metal
   finish bolts with: bare_metal
@@ -444,18 +526,17 @@ mast_array = shape {
 
 # a dish that looks up and forward, on a short mast with a counterweight
 mast_dish = shape {
-  param present: index in <0, 1> = 1
   let head_at: Vec = (0, 0.55, 1.95)
   let aim: angle = -0.62
-  part base = group([map(count: present) of { k: index -> mast_collar() }])
-  part bolts = group([map(count: present) of { k: index -> mast_bolts() }])
-  part post = group([map(count: present) of { k: index -> group([
+  part base = mast_collar()
+  part bolts = mast_bolts()
+  part post = group([
     on_collar(rod((0, 0, 0.0), head_at + (0, -0.10, -0.17), 0.085)), mirror(axis:x) of { on_collar(rod((0.14, -0.07, 0.0), (0.05, 0.28, 1.05), 0.018)) },
-    block(0.30, 0.34, 0.34, 0.05) |> rotx(aim, about: center) |> move(head_at + (0, -0.105, -0.147))]) }])
-  part dish = group([map(count: present) of { k: index -> revolve(polyline([(0.06, 0, 0.0), (0.45, 0, 0.09), (0.80, 0, 0.27), (1.02, 0, 0.46), (1.02, 0, 0.50), (0.99, 0, 0.50), (0.78, 0, 0.32), (0.44, 0, 0.13), (0.06, 0, 0.035), (0.06, 0, 0.0)])) |> rotx(aim) |> move(head_at) }])
-  part feed = group([map(count: present) of { k: index -> group([
-    place(ring(count: 3, radius: 0)) of { rod((0.80, 0, 0.36), (0.06, 0, 0.86), 0.013) }, cone(0.10, 0.18, 0.05) |> move((0, 0, 0.88)), rod((0, 0, 0.0), (0, 0, 0.16), 0.055)]) |> rotx(aim) |> move(head_at) }])
-  part lamp = group([map(count: present) of { k: index -> sphere(0.03) |> move((0, 0, 1.0)) |> rotx(aim, about: origin) |> move(head_at) }])
+    block(0.30, 0.34, 0.34, 0.05) |> rotx(aim, about: center) |> move(head_at + (0, -0.105, -0.147))])
+  part dish = group([revolve(polyline([(0.06, 0, 0.0), (0.45, 0, 0.09), (0.80, 0, 0.27), (1.02, 0, 0.46), (1.02, 0, 0.50), (0.99, 0, 0.50), (0.78, 0, 0.32), (0.44, 0, 0.13), (0.06, 0, 0.035), (0.06, 0, 0.0)])) |> rotx(aim) |> move(head_at)])
+  part feed = group([
+    place(ring(count: 3, radius: 0)) of { rod((0.80, 0, 0.36), (0.06, 0, 0.86), 0.013) }, cone(0.10, 0.18, 0.05) |> move((0, 0, 0.88)), rod((0, 0, 0.0), (0, 0, 0.16), 0.055)]) |> rotx(aim) |> move(head_at)
+  part lamp = sphere(0.03) |> move((0, 0, 1.0)) |> rotx(aim, about: origin) |> move(head_at)
   anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, -1), up: (0, -1, 0))
   finish base with: frame_metal
   finish bolts with: bare_metal
@@ -467,19 +548,18 @@ mast_dish = shape {
 
 # a sensor mast: a fairing with a ball of optics, a flat radar bar and two blade antennas
 mast_sensor = shape {
-  param present: index in <0, 1> = 1
   fn rung(y: Scalar, z: Scalar, w: Scalar, d: Scalar): Surface = polygon([(0, 0.5 * d), (0.5 * w, 0.12 * d), (0.32 * w, -0.5 * d), (-0.32 * w, -0.5 * d), (-0.5 * w, 0.12 * d)]) |> move((0, y, z))
-  part base = group([map(count: present) of { k: index -> mast_collar() }])
-  part bolts = group([map(count: present) of { k: index -> mast_bolts() }])
-  part fairing = group([map(count: present) of { k: index -> loft([rung(0, 0.10, 0.26, 0.30), rung(0.40, 1.0, 0.25, 0.40), rung(0.95, 2.15, 0.20, 0.36)], ruled: true) }])
+  part base = mast_collar()
+  part bolts = mast_bolts()
+  part fairing = loft([rung(0, 0.10, 0.26, 0.30), rung(0.40, 1.0, 0.25, 0.40), rung(0.95, 2.15, 0.20, 0.36)], ruled: true)
   let stem: Solid = loft([rung(0, 0.10, 0.26, 0.30), rung(0.40, 1.0, 0.25, 0.40), rung(0.95, 2.15, 0.20, 0.36)], ruled: true)
   let ball: Solid = sphere(0.20) |> move((0, 0.98, 2.45))
   let cup: Solid = (cyl(0.24, 0.20) |> bevel(0.04 * style_edge)) |> move((0, 0.98, 2.25))
-  part housing = group([map(count: present) of { k: index -> group([(cup ∖ stem) ∖ ball, (block(1.35, 0.13, 0.20, 0.04) |> move((0, 0.98, 1.62))) ∖ stem]) }])
-  part optics = group([map(count: present) of { k: index -> ball }])
-  part blades = group([map(count: present) of { k: index -> group([
-    (slab(polygon([(0.90, 2.10), (1.02, 2.10), (0.96, 3.05), (0.90, 3.05)]), -0.013, 0.013) ∖ cup) ∖ ball ∖ stem, slab(polygon([(0.50, 0.95), (0.41, 0.70), (-0.30, 1.30), (-0.25, 1.38)]), -0.012, 0.012) ∖ stem]) }])
-  part lamp = group([map(count: present) of { k: index -> mirror(axis:x) of { box((0.675, 0.95, 1.59), (0.70, 1.01, 1.65)) } }])
+  part housing = group([(cup ∖ stem) ∖ ball, (block(1.35, 0.13, 0.20, 0.04) |> move((0, 0.98, 1.62))) ∖ stem])
+  part optics = ball
+  part blades = group([
+    (slab(polygon([(0.90, 2.10), (1.02, 2.10), (0.96, 3.05), (0.90, 3.05)]), -0.013, 0.013) ∖ cup) ∖ ball ∖ stem, slab(polygon([(0.50, 0.95), (0.41, 0.70), (-0.30, 1.30), (-0.25, 1.38)]), -0.012, 0.012) ∖ stem])
+  part lamp = mirror(axis:x) of { box((0.675, 0.95, 1.59), (0.70, 1.01, 1.65)) }
   anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, -1), up: (0, -1, 0))
   finish base with: frame_metal
   finish bolts with: bare_metal
@@ -495,26 +575,24 @@ fn turret_race(): Solid = annulus(0.30, 0.42) |> extrude(0.10) |> bevel(0.02 * s
 fn turret_bolts() = place(ring(count: 12, radius: 0.36, at: (0, 0, 0.11))) of { prism(6, 0.018, 0.02) }
 
 twin_cannon_gun = shape {
-  param present: index in <0, 1> = 1
-  part cradle = group([map(count: present) of { k: index -> group([
-    (box((-0.33, -0.38, 0.45), (0.33, 0.30, 0.73)) |> bevel(0.05 * style_edge)) ∖ rod((-1, 0, 0.58), (1, 0, 0.58), 0.052), mirror(axis:x) of { rod((0.18, 0.30, 0.58), (0.18, 1.05, 0.58), 0.090) }]) }])
-  part barrels = group([map(count: present) of { k: index -> mirror(axis:x) of { group([
-    rod((0.18, 1.05, 0.58), (0.18, 2.55, 0.58), 0.052), rod((0.18, 2.55, 0.58), (0.18, 2.86, 0.58), 0.082) ∖ rod((0.18, 2.70, 0.58), (0.18, 3.0, 0.58), 0.045)]) } }])
+  part cradle = group([
+    (box((-0.33, -0.38, 0.45), (0.33, 0.30, 0.73)) |> bevel(0.05 * style_edge)) ∖ rod((-1, 0, 0.58), (1, 0, 0.58), 0.052), mirror(axis:x) of { rod((0.18, 0.30, 0.58), (0.18, 1.05, 0.58), 0.090) }])
+  part barrels = mirror(axis:x) of { group([
+    rod((0.18, 1.05, 0.58), (0.18, 2.55, 0.58), 0.052), rod((0.18, 2.55, 0.58), (0.18, 2.86, 0.58), 0.082) ∖ rod((0.18, 2.70, 0.58), (0.18, 3.0, 0.58), 0.045)]) }
   finish cradle with: frame_metal
   finish barrels with: bare_metal
 }
 twin_cannon = shape {
-  param present: index in <0, 1> = 1
   param heading: angle in -3.2..3.2 = 0
   param lift: angle in 0..0.45 = 0
   let turn_to: angle = heading
   let lift_to: angle = lift
-  part base = group([map(count: present) of { k: index -> turret_race() }])
-  part bolts = group([map(count: present) of { k: index -> turret_bolts() }])
-  part table = group([map(count: present) of { k: index -> group([
+  part base = turret_race()
+  part bolts = turret_bolts()
+  part table = group([
     cyl(0.29, 0.14) |> move((0, 0, 0.07)), loft(quad(0.96, 1.20) |> move((0, -0.10, 0.14)), quad(0.80, 1.05) |> move((0, -0.14, 0.28))),
-    mirror(axis:x) of { slab(polygon([(-0.52, 0.28), (0.22, 0.28), (0.14, 0.72), (-0.26, 0.72)]), 0.37, 0.58) |> bevel(0.015 * style_edge) }, rod((-0.37, 0, 0.58), (0.37, 0, 0.58), 0.045)]) }])
-  part gun = twin_cannon_gun(present: present)
+    mirror(axis:x) of { slab(polygon([(-0.52, 0.28), (0.22, 0.28), (0.14, 0.72), (-0.26, 0.72)]), 0.37, 0.58) |> bevel(0.015 * style_edge) }, rod((-0.37, 0, 0.58), (0.37, 0, 0.58), 0.045)])
+  part gun = twin_cannon_gun()
   joint turn = hinge table to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> a = turn_to
   joint raise = hinge gun on turn to:(axis(segment((-1, 0, 0.58), (1, 0, 0.58)))) -> b = lift_to
   anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, -1), up: (0, -1, 0))
@@ -524,26 +602,24 @@ twin_cannon = shape {
 }
 
 railgun_gun = shape {
-  param present: index in <0, 1> = 1
-  part cradle = group([map(count: present) of { k: index -> group([
+  part cradle = group([
     (box((-0.24, -0.50, 0.48), (0.24, 0.42, 0.86)) |> bevel(0.05 * style_edge)) ∖ rod((-1, 0, 0.66), (1, 0, 0.66), 0.058),
-    map(count: 6) of { i: index -> box((-0.17, 0.62 + 0.52 * i, 0.54), (0.17, 0.72 + 0.52 * i, 0.80)) ∖ box((-0.065, 0, 0.58), (0.065, 6, 0.76)) }]) }])
-  part barrels = group([map(count: present) of { k: index -> mirror(axis:x) of { box((0.028, 0.42, 0.58), (0.065, 4.10, 0.76)) } }])
+    map(count: 6) of { i: index -> box((-0.17, 0.62 + 0.52 * i, 0.54), (0.17, 0.72 + 0.52 * i, 0.80)) ∖ box((-0.065, 0, 0.58), (0.065, 6, 0.76)) }])
+  part barrels = mirror(axis:x) of { box((0.028, 0.42, 0.58), (0.065, 4.10, 0.76)) }
   finish cradle with: frame_metal
   finish barrels with: pipe_metal
 }
 railgun = shape {
-  param present: index in <0, 1> = 1
   param heading: angle in -3.2..3.2 = 0
   param lift: angle in 0..0.45 = 0
   let turn_to: angle = heading
   let lift_to: angle = lift
-  part base = group([map(count: present) of { k: index -> turret_race() }])
-  part bolts = group([map(count: present) of { k: index -> turret_bolts() }])
-  part table = group([map(count: present) of { k: index -> group([
+  part base = turret_race()
+  part bolts = turret_bolts()
+  part table = group([
     cyl(0.29, 0.14) |> move((0, 0, 0.07)), loft(quad(0.80, 1.30) |> move((0, -0.20, 0.14)), quad(0.64, 1.10) |> move((0, -0.22, 0.26))),
-    mirror(axis:x) of { slab(polygon([(-0.46, 0.26), (0.24, 0.26), (0.12, 0.79), (-0.20, 0.79)]), 0.28, 0.37) |> bevel(0.015 * style_edge) }, rod((-0.28, 0, 0.66), (0.28, 0, 0.66), 0.05)]) }])
-  part gun = railgun_gun(present: present)
+    mirror(axis:x) of { slab(polygon([(-0.46, 0.26), (0.24, 0.26), (0.12, 0.79), (-0.20, 0.79)]), 0.28, 0.37) |> bevel(0.015 * style_edge) }, rod((-0.28, 0, 0.66), (0.28, 0, 0.66), 0.05)])
+  part gun = railgun_gun()
   joint turn = hinge table to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> a = turn_to
   joint raise = hinge gun on turn to:(axis(segment((-1, 0, 0.66), (1, 0, 0.66)))) -> b = lift_to
   anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, -1), up: (0, -1, 0))
@@ -553,25 +629,23 @@ railgun = shape {
 }
 
 missile_box_gun = shape {
-  param present: index in <0, 1> = 1
   fn cell(i: Scalar): Vec = (-0.29 + 0.29 * mod(i, 3), 0, 0.61 + 0.27 * floor(i / 3))
-  part cradle = group([map(count: present) of { k: index -> ((box((-0.46, -0.48, 0.48), (0.46, 1.20, 1.01)) |> bevel(0.045 * style_edge)) ∖ weld(map(count: 6) of { i: index -> rod(cell(i) + (0, 0.80, 0), cell(i) + (0, 1.5, 0), 0.105) })) ∖ rod((-1, 0, 0.74), (1, 0, 0.74), 0.058) }])
-  part barrels = group([map(count: present) of { k: index -> map(count: 6) of { i: index -> (cone(0.10, 0.26, 0.03) |> rotx(-0.25◌)) |> move(cell(i) + (0, 0.93, 0)) } }])
+  part cradle = ((box((-0.46, -0.48, 0.48), (0.46, 1.20, 1.01)) |> bevel(0.045 * style_edge)) ∖ weld(map(count: 6) of { i: index -> rod(cell(i) + (0, 0.80, 0), cell(i) + (0, 1.5, 0), 0.105) })) ∖ rod((-1, 0, 0.74), (1, 0, 0.74), 0.058)
+  part barrels = map(count: 6) of { i: index -> (cone(0.10, 0.26, 0.03) |> rotx(-0.25◌)) |> move(cell(i) + (0, 0.93, 0)) }
   finish cradle with: light_coat
   finish barrels with: pipe_metal
 }
 missile_box = shape {
-  param present: index in <0, 1> = 1
   param heading: angle in -3.2..3.2 = 0
   param lift: angle in 0..0.45 = 0
   let turn_to: angle = heading
   let lift_to: angle = lift
-  part base = group([map(count: present) of { k: index -> turret_race() }])
-  part bolts = group([map(count: present) of { k: index -> turret_bolts() }])
-  part table = group([map(count: present) of { k: index -> group([
+  part base = turret_race()
+  part bolts = turret_bolts()
+  part table = group([
     cyl(0.29, 0.14) |> move((0, 0, 0.07)), loft(quad(0.90, 1.0) |> move((0, 0, 0.14)), quad(0.80, 0.86) |> move((0, 0, 0.24))),
-    mirror(axis:x) of { slab(polygon([(-0.30, 0.24), (0.30, 0.24), (0.12, 0.86), (-0.12, 0.86)]), 0.50, 0.58) |> bevel(0.015 * style_edge) }, mirror(axis:x) of { box((0.34, -0.28, 0.20), (0.58, 0.28, 0.24)) }, rod((-0.50, 0, 0.74), (0.50, 0, 0.74), 0.05)]) }])
-  part gun = missile_box_gun(present: present)
+    mirror(axis:x) of { slab(polygon([(-0.30, 0.24), (0.30, 0.24), (0.12, 0.86), (-0.12, 0.86)]), 0.50, 0.58) |> bevel(0.015 * style_edge) }, mirror(axis:x) of { box((0.34, -0.28, 0.20), (0.58, 0.28, 0.24)) }, rod((-0.50, 0, 0.74), (0.50, 0, 0.74), 0.05)])
+  part gun = missile_box_gun()
   joint turn = hinge table to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> a = turn_to
   joint raise = hinge gun on turn to:(axis(segment((-1, 0, 0.74), (1, 0, 0.74)))) -> b = lift_to
   anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, -1), up: (0, -1, 0))
@@ -608,13 +682,17 @@ strike_craft = shape {
   param livery: index in <0, 1, 2, 3, 4> = 0
   # 0 factory-fresh, 1 worn, 2 rust, 3 decay
   param condition: index in <0, 1, 2, 3> = 0
+  # how the wings fold in space: the tips meet above the ship as an arch, or lie on its back
+  param tip_fold: Vec3 in <tips_meet, on_hull> = tips_meet
+  # the length of the neck. In space, distance keeps the crew and the sensors away from the drive. Rings and
+  # tanks fill a longer neck. 14 is the giraffe
+  param neck: distance in 2.4..14 = 3.5
   # small differences of one craft: its number, one replaced panel, the newer tiles, the place of the wear.
   # It moves no joint and no port
   param seed: index = 0
-  # 0 long array, 1 comms dish, 2 sensor mast
-  param mast: index in <0, 1, 2> = 0
-  # 0 twin cannon, 1 railgun, 2 missile box
-  param turret: index in <0, 1, 2> = 0
+  # the antenna, and the gun below the bow
+  param mast: Shape in <mast_array, mast_dish, mast_sensor> = mast_array
+  param turret: Shape in <twin_cannon, railgun, missile_box> = twin_cannon
   param turret_heading: angle in -3.14..3.14 = 0
   param turret_lift: angle in 0..0.45 = 0.08
 
@@ -624,6 +702,9 @@ strike_craft = shape {
   let fresh: Scalar = 1 - aged
   let plate_t: Scalar = style_plate
   let line_w: Scalar = style_line
+
+  # the head and all that it carries moves with the neck
+  let bow: Vec = (0, neck - 3.5, 0)
 
   # ---- the three hull blocks. `d` moves the form inward ----
   fn form(y: Scalar, half: Scalar, lo: Scalar, hi: Scalar, tt: Scalar, bt: Scalar, ct: Scalar, cb: Scalar, d: Scalar): Surface =
@@ -635,7 +716,7 @@ strike_craft = shape {
   let nose_hi: Scalar = mixn(0.0, -0.46, c)
   # the taper to an end of a block: straight when sharp, and full like an egg when calm
   fn swell(u: Scalar): Scalar = mixn(u * u * (0.35 + 0.65 * u), u, c)
-  let deck: Scalar = mixn(0.56, 0.88, c)
+  let deck: Scalar = mixn(0.56, 0.80, c)   # its slope leaves room for a tip that is folded on the hull
   let ct_mid: Scalar = mixn(0.70, 0.46, c)
   let cb_mid: Scalar = mixn(0.50, 0.40, c)
   # u runs from the middle of the block (0) to its end (1)
@@ -701,10 +782,10 @@ strike_craft = shape {
   let patch_zone: Solid = zone(patch_y, patch_y + mixn(style_step, 1.4, when_is(patch_at, 2))) ∩ box((min(0, 3 * patch_side), -9, -3), (max(0, 3 * patch_side), 9, 3))
   let shoulder_base: Solid = (upper ∖ shoulder_block) ∖ shoulder_line
   part patch = shoulder_base ∩ patch_zone
-  fn coat_form() = group([shoulder_base ∖ patch_zone, (head_skin ∖ head_block) ∖ nose_zone, (drive_skin ∖ drive_block) ∖ drive_line])
-  fn block_form() = group([upper ∩ shoulder_block, head_skin ∩ head_block, drive_skin ∩ drive_block])
+  fn coat_form() = group([shoulder_base ∖ patch_zone, ((head_skin ∖ head_block) ∖ nose_zone) |> move(bow), (drive_skin ∖ drive_block) ∖ drive_line])
+  fn block_form() = group([upper ∩ shoulder_block, (head_skin ∩ head_block) |> move(bow), drive_skin ∩ drive_block])
   part coat_line = group([upper ∩ shoulder_line, drive_skin ∩ drive_line])
-  part nose_cap = head_skin ∩ nose_zone
+  part nose_cap = (head_skin ∩ nose_zone) |> move(bow)
   # the heat shield: tiles below the waterline
   let tile_lines: Solid = weld(map(count: floor(7.2 / style_tile)) of { i: index -> seam((-3, -3.35 + style_tile * i, -3), (3, -3.35 + style_tile * i + style_tile_line, 0)) })
     ∪ weld(map(count: 7) of { i: index -> seam(((i - 3) * style_tile - style_tile_line / 2, -4, -3), ((i - 3) * style_tile + style_tile_line / 2, 4, 0)) })
@@ -715,7 +796,7 @@ strike_craft = shape {
   # the ducts cut the shield too, because a style can lift the waterline above them
   part tiles = (shield ∖ ducts) ∖ swapped
   part tiles_new = (shield ∖ ducts) ∩ swapped
-  part cores = group([shoulder(plate_t), head(plate_t), drive(plate_t)])
+  part cores = group([shoulder(plate_t), head(plate_t) |> move(bow), drive(plate_t)])
 
   # ---- the crest: power and cooling for the wing drive ----
   let crest_hi: Scalar = mixn(1.94, 2.46, c)
@@ -728,15 +809,17 @@ strike_craft = shape {
   let crest_base: Solid = crest_skin ∖ shoulder_block
   let crest_band: Solid = crest_skin ∩ shoulder_block
   part coat = map(count: fresh) of { k: index -> group([coat_form(), crest_base, scoop_form()]) }
-  part coat_block = map(count: fresh) of { k: index -> group([block_form(), crest_band, brow_cap]) }
+  part coat_block = map(count: fresh) of { k: index -> group([block_form(), crest_band, brow_cap |> move(bow)]) }
   part coat_aged = map(count: aged) of { k: index -> group([coat_form(), crest_base, scoop_form()]) }
-  part coat_block_aged = map(count: aged) of { k: index -> group([block_form(), crest_band, brow_cap]) }
+  part coat_block_aged = map(count: aged) of { k: index -> group([block_form(), crest_band, brow_cap |> move(bow)]) }
   part crest_inside = crest_core
   part vent_slats = mirror(axis:x) of { linear(count: style_slats, offset: (0, 0.78 / (style_slats - 1), 0), at: (0.375, -2.49, 1.70)) of { cube((0.10, 0.016, 0.198)) |> rotz(style_slat_turn) } }
 
   # ---- the sponsons: the wing roots bolt to them ----
   let pocket: Solid = box((1.40, -1.33, 0.37), (1.7, -1.07, 0.63))
   part sponsons = mirror(axis:x) of { ((slab(polygon([(-2.36, -0.62), (-2.10, -1.06), (-0.30, -1.06), (-0.04, -0.62), (-0.04, 0.66), (-0.32, 1.04), (-2.08, 1.04), (-2.36, 0.66)]), 1.0, 1.62) |> bevel(0.05 * style_edge)) ∖ shoulder(0)) ∖ pocket }
+  # the cradle: the folded tip closes on it with a gap of 4 cm
+  part cradles = group([map(count: tip_fold.y) of { k: index -> weld(mirror(axis:x) of { box((-0.08, -3.00, 1.0), (0.08, -2.30, 1.366)) |> move((on_hull.x + hull_step(c), 0, 0)) }) ∖ shoulder(0) }])
   part sponson_bolts = mirror(axis:x) of { map(count: 2) of { j: index -> map(count: 5) of { i: index -> prism(6, 0.030, 0.04) |> roty(0.25◌) |> move((1.64, -2.23 + 2.06 * j, -0.50 + 0.27 * i)) } } }
   # covers over the hydraulic pumps, one before and one behind the root
   part pump_covers = mirror(axis:x) of { group([block(0.10, 0.34, 0.62, 0.025) |> move((1.47, -2.70, 0.02)), block(0.06, 0.20, 0.16, 0.015) |> move((1.45, -2.70, 0.52))]) }
@@ -756,33 +839,45 @@ strike_craft = shape {
   # a filler port for coolant on port, a grille for the air of the cabin on starboard
   part filler = group([((cyl(0.10, 0.20) |> bevel(0.02 * style_edge)) |> move((-0.60, -1.52, 1.50))) ∖ shoulder(0), prism(6, 0.05, 0.04) |> move((-0.60, -1.52, 1.62))])
   # thrusters: two clusters on the head, two on the drive
-  part thrusters = mirror(axis:x) of { group([thruster_quad() |> move((0.775, 7.72, -0.12)), thruster_quad() |> move((1.115, -6.50, 0.30))]) }
+  part thrusters = mirror(axis:x) of { group([thruster_quad() |> move((0.775, 7.72 + bow.y, -0.12)), thruster_quad() |> move((1.115, -6.50, 0.30))]) }
   # the hull number reads from the left to the right on both sides
   let craft_number: Scalar = mod(27 + 37 * seed, 100)
   part number_starboard = hull_number(craft_number, style_number, 1.06, 1.066) |> move((0, style_number_at.y, style_number_at.z))
   part number_port = hull_number(craft_number, style_number, 1.06, 1.066) |> rotz(0.5◌) |> move((0, style_number_at.y + 1.45 * style_number, style_number_at.z))
 
   # ---- the neck: a beam with its lines in the open ----
-  part beam = group([
-    loft([form(3.4, 0.36, -0.34, 0.32, 0.22, 0.22, 0.14, 0.14, 0), form(6.9, 0.33, -0.32, 0.28, 0.20, 0.20, 0.13, 0.13, 0)], ruled: true),
+  let neck_end: Scalar = 3.4 + neck
+  let neck_beam: Solid = loft([form(3.4, 0.36, -0.34, 0.32, 0.22, 0.22, 0.14, 0.14, 0), form(neck_end, 0.33, -0.32, 0.28, 0.20, 0.20, 0.13, 0.13, 0)], ruled: true)
+  # the rings keep about the same distance at each length of the neck
+  let ring_run: Scalar = neck - 0.4
+  let ring_gaps: Scalar = max(1, floor(ring_run * (style_clamps - 1) / 3.1 + 0.5))
+  fn ring_y(i: Scalar): Scalar = 3.62 + ring_run / ring_gaps * i
+  part beam = group([neck_beam,
     loft([form(-4.55, 0.50, -0.42, 0.50, 0.30, 0.30, 0.2, 0.2, 0), form(-3.7, 0.50, -0.42, 0.50, 0.30, 0.30, 0.2, 0.2, 0)], ruled: true),
-    map(count: style_clamps) of { i: index -> (loft([form(6.72 - 3.10 / (style_clamps - 1) * (style_clamps - 1 - i), 0.42, -0.40, 0.38, 0.27, 0.27, 0.15, 0.15, 0), form(6.82 - 3.10 / (style_clamps - 1) * (style_clamps - 1 - i), 0.42, -0.40, 0.38, 0.27, 0.27, 0.15, 0.15, 0)], ruled: true)) ∖ loft([form(3.4, 0.36, -0.34, 0.32, 0.22, 0.22, 0.14, 0.14, 0), form(6.9, 0.33, -0.32, 0.28, 0.20, 0.20, 0.13, 0.13, 0)], ruled: true) }])
+    map(count: ring_gaps + 1) of { i: index -> loft([form(ring_y(i), 0.42, -0.40, 0.38, 0.27, 0.27, 0.15, 0.15, 0), form(ring_y(i) + 0.10, 0.42, -0.40, 0.38, 0.27, 0.27, 0.15, 0.15, 0)], ruled: true) ∖ neck_beam }])
   # coolant to the head on port, power and data on top
+  let line_end: Scalar = neck_end - 0.18
   part lines = group([
-    map(count: 3) of { i: index -> rod((-0.475, 3.4, -0.14 + 0.11 * i), (-0.475, 6.72, -0.14 + 0.11 * i), 0.038) }, map(count: 2) of { i: index -> rod((-0.08 + 0.16 * i, 3.4, 0.425), (-0.08 + 0.16 * i, 6.72, 0.425), 0.03) },
-    box((-0.53, 6.72, -0.20), (-0.42, 6.82, 0.14)), box((-0.14, 6.72, 0.38), (0.14, 6.82, 0.47)), mirror(axis:x) of { rod((0.56, -4.55, 0.24), (0.56, -3.70, 0.24), 0.05) }])
-  part tank = (cyl(0.25, 2.0) |> bevel(0.07 * style_edge) |> rotx(0.25◌)) |> move((0.72, 5.05, -0.02))
-  part straps = map(count: 3) of { i: index -> group([plate(annulus(0.25, 0.275), 0, 0.09) |> move((0.72, 4.25 + 0.62 * i, -0.02)), box((0.42, 4.25 + 0.62 * i, -0.07), (0.46, 4.31 + 0.62 * i, 0.03))]) }
+    map(count: 3) of { i: index -> rod((-0.475, 3.4, -0.14 + 0.11 * i), (-0.475, line_end, -0.14 + 0.11 * i), 0.038) }, map(count: 2) of { i: index -> rod((-0.08 + 0.16 * i, 3.4, 0.425), (-0.08 + 0.16 * i, line_end, 0.425), 0.03) },
+    box((-0.53, line_end, -0.20), (-0.42, line_end + 0.10, 0.14)), box((-0.14, line_end, 0.38), (0.14, line_end + 0.10, 0.47)), mirror(axis:x) of { rod((0.56, -4.55, 0.24), (0.56, -3.70, 0.24), 0.05) }])
+  # one tank for each 2.3 m of neck, and a shorter one on a short neck
+  let tank_room: Scalar = neck - 1.1
+  let tanks: Scalar = max(1, floor(tank_room / 2.3))
+  let tank_len: Scalar = min(2.0, tank_room - 0.3)
+  fn tank_y(i: Scalar): Scalar = 3.85 + tank_room * (i + 0.5) / tanks
+  part tank = map(count: tanks) of { i: index -> (cyl(0.25, tank_len) |> bevel(0.07 * style_edge) |> rotx(0.25◌)) |> move((0.72, tank_y(i), -0.02)) }
+  part straps = map(count: tanks) of { i: index -> map(count: 3) of { j: index -> group([plate(annulus(0.25, 0.275), 0, 0.09) |> move((0.72, tank_y(i) - 0.045 + 0.31 * tank_len * (j - 1), -0.02)),
+    box((0.42, tank_y(i) - 0.045 + 0.31 * tank_len * (j - 1), -0.07), (0.46, tank_y(i) + 0.015 + 0.31 * tank_len * (j - 1), 0.03))]) } }
 
   # ---- the head ----
   let brow_form: Solid = loft([rib(mixn(7.30, 6.95, c), 0.27, 0.2, mixn(0.88, 1.02, c), 0.13, 0.22, 0.18, 0.05, 0), rib(7.9, 0.28, 0.2, mixn(0.93, 0.90, c), 0.13, 0.22, 0.20, 0.05, 0), rib(mixn(8.9, 9.3, c), 0.17, 0.0, mixn(0.42, 0.30, c), 0.10, 0.14, 0.06, 0.05, 0)], ruled: true) |> move((0.14, 0, 0))
   let brow_solid: Solid = brow_form ∖ head(0)
   let brow_cap: Solid = brow_solid ∖ zone(8.30, 8.92)
-  part canopy = brow_solid ∩ zone(8.30, 8.92)
+  part canopy = (brow_solid ∩ zone(8.30, 8.92)) |> move(bow)
   let probe_z: Scalar = mixn(-0.36, -0.62, c)
-  part probe = group([rod((-0.06, nose_y, probe_z), (-0.06, nose_y + 0.55, probe_z), 0.028), rod((-0.06, nose_y + 0.55, probe_z), (-0.06, nose_y + 1.35, probe_z), 0.013)])
-  part sensor = group([(rod((0, 8.05, -0.98), (0, 8.75, -0.98), 0.14) ∖ rod((0, 8.70, -0.98), (0, 8.8, -0.98), 0.10)) ∖ head(0), box((-0.05, 8.2, -0.95), (0.05, 8.6, -0.83)) ∖ head(0) ∖ rod((0, 8.05, -0.98), (0, 8.75, -0.98), 0.14)])
-  part eye = rod((0, 8.70, -0.98), (0, 8.725, -0.98), 0.045)
+  part probe = group([rod((-0.06, nose_y, probe_z), (-0.06, nose_y + 0.55, probe_z), 0.028), rod((-0.06, nose_y + 0.55, probe_z), (-0.06, nose_y + 1.35, probe_z), 0.013)]) |> move(bow)
+  part sensor = group([(rod((0, 8.05, -0.98), (0, 8.75, -0.98), 0.14) ∖ rod((0, 8.70, -0.98), (0, 8.8, -0.98), 0.10)) ∖ head(0), box((-0.05, 8.2, -0.95), (0.05, 8.6, -0.83)) ∖ head(0) ∖ rod((0, 8.05, -0.98), (0, 8.75, -0.98), 0.14)]) |> move(bow)
+  part eye = rod((0, 8.70, -0.98), (0, 8.725, -0.98), 0.045) |> move(bow)
 
   # ---- the drive ----
   part bell = group([
@@ -793,7 +888,7 @@ strike_craft = shape {
 
   # ---- moving units ----
   let glide: Scalar = travel_of(atmosphere)
-  part wings = mirror(axis:x) of { craft_wing(atmosphere: atmosphere, character: character, livery: livery, condition: condition, seed: seed) |> move((1.98, -1.2, 0.5)) }
+  part wings = mirror(axis:x) of { craft_wing(atmosphere: atmosphere, character: character, livery: livery, condition: condition, seed: seed, tip_fold: tip_fold) |> move((root_x, -1.2, 0.5)) }
   part tail = mirror(axis:x) of { radiator(tilt: mixn(1.36, 0.72, glide), span_len: mixn(1.0, 1.55, c), root_len: 1.5, rake: mixn(0.10, 1.15, c)) |> move((0.60, -5.95, 1.15)) }
   part low_radiators = mirror(axis:x) of { radiator(tilt: mixn(-1.25, 0.70, glide), span_len: 0.95, root_len: 1.2, rake: mixn(0.05, 0.32, c)) |> move((0.62, -5.78, -1.02)) }
   part steering = mirror(axis:x) of { steer_nozzle(down: 0.42 * ease(atmosphere, 0.55, 0.95)) |> move((0.84, -7.69, -0.62)) }
@@ -815,12 +910,8 @@ strike_craft = shape {
   part turret_pad = (cyl(0.50, 0.7) |> move((0, 1.45, turret_z + 0.35))) ∖ shoulder(0)
   anchor mast_port = frame(origin: (0, 1.78, mast_z), normal: (0, 0, 1), up: (0, 1, 0))
   anchor turret_port = frame(origin: (0, 1.45, turret_z), normal: (0, 0, -1), up: (0, 1, 0))
-  attach mast_array(present: when_is(mast, 0)) to:mast_port by:foot
-  attach mast_dish(present: when_is(mast, 1)) to:mast_port by:foot
-  attach mast_sensor(present: when_is(mast, 2)) to:mast_port by:foot
-  attach twin_cannon(present: when_is(turret, 0), heading: turret_heading, lift: turret_lift) to:turret_port by:foot
-  attach railgun(present: when_is(turret, 1), heading: turret_heading, lift: turret_lift) to:turret_port by:foot
-  attach missile_box(present: when_is(turret, 2), heading: turret_heading, lift: turret_lift) to:turret_port by:foot
+  attach mast to:mast_port by:foot
+  attach turret(heading: turret_heading, lift: turret_lift) to:turret_port by:foot
 
   let paint_base: Material = material(base_colour: faded(condition, base_of(livery)), metallic: 0.05, roughness: 0.48)
   let paint_block: Material = material(base_colour: faded(condition, block_of(livery)), metallic: 0.05, roughness: 0.48)
@@ -829,7 +920,7 @@ strike_craft = shape {
   let slant: Scalar = sqrt(1 + rake * rake)
   fn at_line(y: Scalar): Texture = near((0, y, 0), (0, 1 / slant, rake / slant), style_wear_line)
   let worn_shoulder: Texture = (at_line(style_first_line) + at_line(style_first_line + style_step)) + (at_line(style_first_line + 2 * style_step) + at_line(style_shoulder_block.x)) + at_line(2.62)
-  let worn_ends: Texture = (at_line(style_head_block.x) + at_line(8.62) + at_line(style_nose)) + (at_line(-7.02) + at_line(style_drive_block.x) + at_line(-5.0))
+  let worn_ends: Texture = (at_line(style_head_block.x + bow.y) + at_line(8.62 + bow.y) + at_line(style_nose + bow.y)) + (at_line(-7.02) + at_line(style_drive_block.x) + at_line(-5.0))
   let wake: Texture = near((0, 0.35, 0), (0, 1, 0), 1.0) * near((0, 0, -0.12), (0, 0, 1), 0.46)
   let seams: Texture = clamp((worn_shoulder + worn_ends) + (0.9 * near((0, 0, water), (0, 0, 1), style_wear_water) + 0.8 * wake), 0, 1)
   let runs: Texture = pattern(noise, pitch: 0.20, stretch: 12, frame: frame(origin: (0, 0, 0), normal: (0, 0.10, 1)))
@@ -845,6 +936,7 @@ strike_craft = shape {
   finish tiles_new with: ceramic_new
   finish cores with: core_dark
   finish crest_inside with: core_dark
+  finish cradles with: core_dark
   finish sponson_bolts with: bare_metal
   finish pump_covers with: light_coat
   finish hatch_frame with: frame_metal

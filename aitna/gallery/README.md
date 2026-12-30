@@ -64,6 +64,17 @@ geometry's arc-length U.
     back of the ship. The clip follows the choice. One exported file holds one choice.
   - `neck` moves the head from 2.4 m to 14 m ahead of the shoulder. Rings and tanks fill the neck at each length.
 
+## Furniture
+
+- **bombe_chest** — a chest of drawers with a bulging front, a marble top and brass handles.
+  - **Every piece is a cut of one block.** The drawer fronts, the inlaid line and the handles are
+    layers of the same loft, so `bulge` moves them all.
+  - **The dovetails fit by construction.** The sides carry the tails, from one `tail` and one
+    layout. The front and the back are what the sides leave. At the front, `lap` hides the ends.
+  - **Patterns draw the wood.** `frame:` is the trunk of the tree, `rings` are the years, and
+    `phase:` moves them. The same `phase:` makes the veins of the marble. No image is used.
+  - `show` mixes the clock with the three sliders, as in `stewart_platform`.
+
 ## Working machine
 
 - **portal_harbor_crane** — a level-luffing dockside crane at 1:20 (one unit is 20 m) that
