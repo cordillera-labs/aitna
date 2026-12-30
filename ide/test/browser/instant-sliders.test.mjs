@@ -177,7 +177,7 @@ lamp = shape {
   part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))
   anchor rail = segment((0, 0, 0), (0, 0, 2))
   joint rise = slide arm to:rail -> s = 0.5 * lift
-  finish base with: material(base_colour: mix(tint, (1, 1, 1), glow), metallic: 0, roughness: 0.4)
+  finish base with: material(base_colour: tint * (0.2 + 0.7 * glow), metallic: 0, roughness: 0.4)
 }
 `;
 const ready = (page) => page.waitForFunction(() => {
@@ -290,7 +290,7 @@ test("another version shows its own build when a slider is ahead of its build", 
   assert.equal((await drag(page, "lift", 0.8)).shown, true);
   await versions(page, 4);
   const branch = (await history(page)).versions.at(-1);
-  assert.deepEqual([branch.parent, branch.params], [first, { lift: 0.8 }]);
+  assert.deepEqual([branch.parents, branch.params], [[first], { lift: 0.8 }]);
 });
 
 test("a pick ends the link, and each option has its own instant numbers and versions", async (t) => {

@@ -478,17 +478,17 @@ fn a_link_reads_the_option_of_each_pick() {
       param tone: ratio in 0..1 = 0.4
       param lift: ratio in 0..1 = 0.3
       param tint: Vec3 in <navy, sand> = navy
-      param top: Shape in <dull, bright> = dull
+      param top: Shape in <dull(tone: tone), bright(tone: tone)> = dull(tone: tone)
       part base = cube((1, 1, 0.2))
-      part cap = top(tone: tone) |> move((0, 0, 0.6))
+      part cap = top |> move((0, 0, 0.6))
       part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))
       anchor rail = segment((0, 0, 0), (0, 0, 2))
       joint slide_arm = slide arm to:rail -> s = 0.5 * lift
-      finish base with: material(base_colour: mix(tint, (1, 1, 1), tone), metallic: 0, roughness: 0.4)
+      finish base with: material(base_colour: tint * (0.2 + 0.7 * tone), metallic: 0, roughness: 0.4)
     }";
     let mut seen = std::collections::BTreeSet::new();
     for tint in ["navy", "sand"] {
-        for top in ["dull", "bright"] {
+        for top in ["dull(tone: tone)", "bright(tone: tone)"] {
             let l = linked_with(src, &[("tint", tint), ("top", top)]).expect("it builds");
             assert_eq!(
                 l.sliders(),
