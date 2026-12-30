@@ -6441,6 +6441,28 @@ def _import_tests():
             nfail += 1
             fails.append(("IMPORT " + label, rep))
 
+    # AF-361: a head whose result sort depends on an operand of unknown sort gives an
+    # unknown sort, so a correct boolean passes. The Rust twin is `tests/unknown_sorts.rs`.
+    with tempfile.TemporaryDirectory() as d:
+        kit = ("fn flat(z: Scalar) = quad(1, 1) |> move((0, 0, z))\n"
+               "fn flat_s(z: Scalar): Surface = quad(1, 1) |> move((0, 0, z))\n"
+               "fn ring_p(z: Scalar): Path = circle(1) |> move((0, 0, z))\n")
+        with open(os.path.join(d, "kit.aitna"), "w") as f:
+            f.write(kit)
+        for pre, m in ((kit, ""), ('import "kit.aitna" as kit\n', "kit.")):
+            for fn, body, codes in (
+                    ("flat", "(loft([X(0), X(1)], ruled: true)) ∖ cube(0.2)", []),
+                    ("flat", "loft([X(0), X(1)], ruled: true)", []),
+                    ("flat", "loft([X(0), quad(1, 1) |> move((0, 0, 1))]) ∖ cube(0.2)", []),
+                    ("flat", "(X(0) |> extrude(0.2)) ∖ cube(0.2)", []),
+                    ("flat_s", "(loft([X(0), X(1)], ruled: true)) ∖ cube(0.2)", []),
+                    ("ring_p", "(loft([X(0), X(1)], ruled: true)) ∖ cube(0.2)", ["E-SORT"]),
+                    ("ring_p", "(X(0) |> extrude(0.2)) ∖ cube(0.2)", ["E-SORT"])):
+                src = f"{pre}t = shape {{\n  part a = {body.replace('X', m + fn)}\n}}\n"
+                got = [x.code for x in check_text(src, "t", base_dir=d).diagnostics
+                       if x.code[:2] == "E-" or x.code == "I-DOUBLE-SIDED"]
+                want(f"unknown sort: {m}{fn} in {body}", got == codes, str(got))
+
     with tempfile.TemporaryDirectory() as d:
         os.makedirs(os.path.join(d, "lib"))
         with open(os.path.join(d, "lib", "parts.aitna"), "w") as f:

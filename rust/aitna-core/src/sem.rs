@@ -8328,6 +8328,7 @@ impl Sem {
                 // independent joint DOFs), symmetric with the local `shape`
                 // branch's `shape_sigs` check. Degrades silently when the alias /
                 // member isn't a resolved imported shape.
+                let mut made = Type::new(ANY);
                 if let ExprKind::Field(base, mname) = &head.kind {
                     if let ExprKind::Name(alias) = &base.kind {
                         if let Some(sig) =
@@ -8354,6 +8355,12 @@ impl Sem {
                                 }
                             }
                         }
+                        if self.lookup_import_fn(&FnScope::Root, alias, mname).is_some() {
+                            // a `fn` of the module: its declared result, as for a local
+                            // `fn` (AF-361)
+                            let ty = self.modules.get(alias).and_then(|m| m.get(mname));
+                            made = ty.cloned().unwrap_or(made);
+                        }
                     }
                 }
                 self.infer(head);
@@ -8366,7 +8373,7 @@ impl Sem {
                 for (_, a) in clauses {
                     self.infer(a);
                 }
-                return Type::new(ANY);
+                return made;
             }
         };
 
@@ -9359,7 +9366,10 @@ impl Sem {
                     {
                         self.err("E-SORT", format!("extrude needs a Surface or a Path, got {}", subj.sort));
                     }
-                    t(SOLID, &[FIELD, FACES, EDGES])
+                    // a Solid or a tube shell: the sort of an unknown operand decides, so
+                    // the result is unknown too (AF-361). `revolve`, `loft` and `sweep` do
+                    // the same.
+                    if subj.sort == ANY { Type::new(ANY) } else { t(SOLID, &[FIELD, FACES, EDGES]) }
                 }
             }
             "thicken" => {
@@ -9430,6 +9440,8 @@ impl Sem {
                     } else {
                         t(SURFACE, &[ONESIDED, EDGES])
                     }
+                } else if subj.sort == ANY {
+                    Type::new(ANY)
                 } else {
                     t(SOLID, &[FIELD, EDGES])
                 }
@@ -9479,6 +9491,10 @@ impl Sem {
                     t(SURFACE, &[ONESIDED, EDGES])
                 } else if ts.len() >= 2 && ts.iter().all(|x| x.sort == SURFACE) {
                     t(SOLID, &[FIELD, EDGES])
+                } else if ts.iter().any(|x| x.sort == ANY)
+                    && ts.iter().all(|x| x.sort == ANY || x.sort == SURFACE)
+                {
+                    Type::new(ANY) // one unknown section decides (AF-361)
                 } else {
                     t(SURFACE, &[ONESIDED, EDGES])
                 }
@@ -9524,6 +9540,8 @@ impl Sem {
                 }
                 if pt.sort == PATH {
                     t(SURFACE, &[ONESIDED, EDGES, SPINE])
+                } else if pt.sort == ANY {
+                    Type::new(ANY)
                 } else {
                     t(SOLID, &[FIELD, SPINE])
                 }

@@ -7270,7 +7270,9 @@ class Checker:
                 self.err("E-CAP", "extrude needs a Planar Surface (§9.5)", e)
             elif t.sort not in (SURFACE, "Any", EMPTY):
                 self.err("E-SORT", f"extrude needs a Surface or a Path, got {t.sort} (§9.5)", e)
-            return T(SOLID, FIELD, FACES, EDGES)
+            # a Solid or a tube shell: the sort of an unknown operand decides, so the
+            # result is unknown too (AF-361). `revolve`, `loft` and `sweep` do the same.
+            return ANY if t.sort == "Any" else T(SOLID, FIELD, FACES, EDGES)
         if h == "thicken":
             t = parg(0)
             for p in e.pos[1:]: self.infer(p)
@@ -7353,7 +7355,7 @@ class Checker:
             # bevel-able/selectable EDGES (rim seams) — the realizer bevels/rounds it and
             # sweeps `edges` of it. (FACES withheld: face-mount/`faces` on the curved skin
             # is a separate chart concern; keeping it off avoids a check-pass/build gap.)
-            return T(SOLID, FIELD, EDGES)
+            return ANY if t.sort == "Any" else T(SOLID, FIELD, EDGES)
         if h == "loft":
             secs = (e.pos[0].items if len(e.pos) == 1 and isinstance(e.pos[0], A.ListLit)
                     else None)
@@ -7397,6 +7399,8 @@ class Checker:
                 # withheld (loft's face-mount chart isn't implemented → would check-pass
                 # then build-E-CAP); bevel/round/edges need only EDGES.
                 return T(SOLID, FIELD, EDGES)
+            if any(x.sort == "Any" for x in ts) and all(x.sort in ("Any", SURFACE) for x in ts):
+                return ANY          # one unknown section decides (AF-361)
             return T(SURFACE, ONESIDED, EDGES)
         if h == "bridge":
             # zero-DOF auto-face loft between two built SOLIDS (ROADMAP E2): picks each
@@ -7443,7 +7447,7 @@ class Checker:
             # — an open-profile sweep along an open rail is always orientable.
             if pt.sort == PATH:
                 return T(SURFACE, ONESIDED, EDGES, SPINE)
-            return T(SOLID, FIELD, SPINE)
+            return ANY if pt.sort == "Any" else T(SOLID, FIELD, SPINE)
         if h == "fill":
             t = parg(0)
             if t.sort == PATH:
@@ -7872,6 +7876,7 @@ class Checker:
             # with the member as pos[0]. Validate its driver keys against the
             # imported shape's authoring signature (params + independent joint DOFs)
             # exactly as the local `shape` branch does via `shape_sigs`.
+            made = ANY
             if e.pos and isinstance(e.pos[0], A.FieldAcc) \
                     and isinstance(e.pos[0].base, A.Name):
                 alias, mname = e.pos[0].base.id, e.pos[0].name
@@ -7883,9 +7888,12 @@ class Checker:
                                      f"'{k}' is not a param/DOF of shape "
                                      f"'{alias}.{mname}' "
                                      f"(drivable: {', '.join(sorted(sig)) or 'none'})", e)
+                if self._lookup_import_fn(alias, mname) is not None:
+                    # a `fn` of the module: its declared result, as for a local `fn` (AF-361)
+                    made = self.modules.get(alias, {}).get(mname, ANY)
             for p in e.pos: self.infer(p)
             self._infer_named(e)
-            return ANY
+            return made
 
         # user fn / shape instance / import namespace
         b = self.lookup(h)
