@@ -33,7 +33,13 @@ stacked branch after each landing. A golden or a baseline moves only with a reas
 BUILT, waits for review: the History tab, the store, the comparison and the history file. `ide/README.md`,
 "The history", has the table of the actions. Named checkpoints, with the small edits in a row
 between them, are BUILT too (DECISIONS, "Checkpoints are the map"). PROPOSED, waits for a ruling: what
-Ctrl-S does (today it downloads the `.aitna` file). Next: agents on branches of their own (DEFERRED).
+Ctrl-S does (today it downloads the `.aitna` file). Next: agents on
+branches of their own (`agent-plans/2026-12-30-parallel-agents.md`): slices 1 and 2 are BUILT, and the user
+looks at them before slice 3. The live models side by side, with their sliders
+and one clock (slice 4), are BUILT. Open: the instant sliders in the models side by side. The models share equal
+materials on the graphics processor, and the program of an instant slider writes into a material. So each
+model first needs its own copy of the materials that move, and a search for its program (two compiles) in a worker
+of the pool.
 
 ## 2026-12-30 — a param picks a named thing (branch `feat/named-choices`)
 

@@ -5,14 +5,18 @@
  * click on the row shows them as small cards. The panel draws what the history says and holds no
  * version itself. A click on a card LOOKS at a version; only "Continue from here" goes to it.
  *
- *   host.view()            -> { handle, looking, blocked }   `blocked` is a reason, or ""
+ *   host.view()            -> { handle, looking, blocked, agents }   `blocked` is a reason, or ""
  *   host.look(id) · host.back() · host.continueFrom(id) · host.bringBack(id)
  *   host.checkpoint() -> the id of the checkpoint that it made of the work, or null
- *   host.compare(a, b) · host.saveFile() · host.toggleWide() · host.hidden()
+ *   host.stopAgent(id) · host.dismissAgent(id)
+ *   host.compare(a, b, …) ·  host.saveFile() · host.toggleWide() · host.hidden()
+ *
+ * An agent on a branch (`agent/sessions.js`) has a translucent card below its last version while it works. The card is
+ * no version. When the agent ends, its last version is a checkpoint, and the translucent card goes.
  */
-import { changesBetween, sayName, showValue } from "./changes.js";
+import { changesBetween, sayName, shortText, showValue } from "./changes.js";
 import { el, timeText } from "./dom.js";
-import { isCheckpoint, layoutTree, neighbour, rowText, whoText } from "./tree.js";
+import { ideasOf, isCheckpoint, layoutTree, neighbour, rowText, whoText, withAgents } from "./tree.js";
 
 const SIZES = {
   large: { width: 150, checkpoint: 113 + 55, small: 52, row: 26 },
@@ -50,10 +54,12 @@ export function createHistoryPanel(container, { history, pictures, host }) {
     () => { steps = !steps; opened.clear(); paint(); });
   const sizes = button("hist-chip", "Small", "Small or large pictures", () => { small = !isSmall(); paint(); });
   const old = button("hist-chip", "Archived", "Show the archived versions too", () => { archived = !archived; paint(); });
+  const beside = button("hist-chip hist-beside", "Side by side", "See the ends of the branches beside each other, as live models",
+    () => host.compare(...ideasOf(versions().values())));
   const save = button("hist-chip", "Save file", "Download this design with its whole history as one file", () => host.saveFile());
   const wide = button("sheet-wide", "⤢", "Make this panel wider, or narrow again", () => host.toggleWide());
   wide.setAttribute("aria-label", wide.title);
-  head.append(count, point, allSteps, sizes, old, save, wide);
+  head.append(count, point, beside, allSteps, sizes, old, save, wide);
   const notice = el("p", "hist-notice");
   notice.setAttribute("role", "status");
   const scroller = el("div", "hist-scroll");
@@ -143,6 +149,62 @@ export function createHistoryPanel(container, { history, pictures, host }) {
     return box;
   }
 
+  // ---- the agents -----------------------------------------------------------
+  const agents = () => host.view().agents || [];
+  const agentAt = (itemId) => agents().find((a) => itemId === `agent:${a.id}`);
+  // The agent that made this checkpoint in this tab.
+  const agentOf = (v) => agents().find((a) => a.tip === v.id && a.state !== "working");
+  const agentUrls = new Map();               // agent id -> { blob, url }
+  function agentPicture(agent) {
+    if (!agent.picture) return pictures.url(agent.base);
+    const have = agentUrls.get(agent.id);
+    if (have?.blob === agent.picture) return have.url;
+    if (have) URL.revokeObjectURL(have.url);
+    agentUrls.set(agent.id, { blob: agent.picture, url: URL.createObjectURL(agent.picture) });
+    return agentUrls.get(agent.id).url;
+  }
+  function paintAgent(item) {
+    const agent = agentAt(item.id);
+    let card = cards.get(item.id);
+    if (!card) {
+      card = el("div", "hist-card is-agent");
+      card.dataset.id = item.id;
+      card.setAttribute("role", "treeitem");
+      card.addEventListener("keydown", onKey);
+      card.addEventListener("click", () => { const now = agentAt(item.id); if (now?.tip) press(now.tip); });
+      const image = el("img");
+      image.alt = "";
+      image.draggable = false;
+      const box = el("span", "hist-picture");
+      box.append(image);
+      const stop = button("hist-stop", "", "", (e) => {
+        e.stopPropagation();
+        const now = agentAt(item.id);
+        if (now.state === "working") host.stopAgent(now.id); else host.dismissAgent(now.id);
+      });
+      const doing = el("span", "hist-meta hist-doing");
+      doing.setAttribute("role", "status");
+      card.append(box, el("span", "hist-caption"), doing, stop);
+      tree.append(card);
+      cards.set(item.id, card);
+    }
+    const works = agent.state === "working";
+    const image = card.querySelector("img"), url = agentPicture(agent);
+    if (image.getAttribute("src") !== url) { image.hidden = !url; if (url) image.src = url; }
+    const put = (selector, text) => { const node = card.querySelector(selector); if (node.textContent !== text) node.textContent = text; };
+    put(".hist-caption", shortText(agent.request));
+    put(".hist-doing", agent.now);
+    put(".hist-stop", works ? "Stop" : "Close");
+    card.querySelector(".hist-stop").title = works ? "Stop this agent. What it made so far stays (Delete)" : "Take this card off the tree (Delete)";
+    card.title = [agent.request, agent.detail || agent.answer].filter(Boolean).join("\n\n");
+    card.classList.toggle("is-working", works);
+    card.classList.toggle("is-failed", agent.state === "failed");
+    card.setAttribute("aria-label", `agent ${works ? "at work" : "ended"}: ${agent.request}. ${agent.now}`);
+    card.setAttribute("aria-busy", String(works));
+    card.tabIndex = -1;
+    return card;
+  }
+
   // ---- the cards ------------------------------------------------------------
   function select(id, { focus = false } = {}) {
     selected = id;
@@ -213,7 +275,9 @@ export function createHistoryPanel(container, { history, pictures, host }) {
     const item = layout.items.find((i) => i.id === at);
     const v = versions().get(at);
     const next = neighbour(layout, at, e.key);
-    const acts = {
+    if (e.target !== e.currentTarget) return;          // the button in the card of an agent
+    const acts = agentAt(at) ? { Enter: () => e.currentTarget.click(), " ": () => e.currentTarget.click(),
+      Delete: () => e.currentTarget.querySelector(".hist-stop").click() } : {
       Enter: () => e.currentTarget.click(),
       " ": () => e.currentTarget.click(),
       s: () => star(v), n: () => { select(at); rename(v); }, F2: () => { select(at); rename(v); },
@@ -271,13 +335,16 @@ export function createHistoryPanel(container, { history, pictures, host }) {
   }
   function paintCard(item, { current, looking }) {
     if (item.kind === "row") return paintRow(item);
+    if (item.id.startsWith("agent:")) return paintAgent(item);
     const card = cards.get(item.id) || makeCard(item.id);
     const v = versions().get(item.id);
     const edit = item.kind === "small";
     const url = pictures.url(v.id);
+    const ended = agentOf(v);
+    const fault = ended && ended.state !== "done" ? ended.now : "";
     const tag = v.id === current ? "you are here" : v.id === looking ? "looking" : "";
     const key = JSON.stringify([edit, titleOf(v), v.star, v.archived, v.unfinished, metaText(v),
-      url, pictures.failed(v.id), tag]);
+      url, pictures.failed(v.id), tag, fault]);
     if (card.dataset.key !== key) {
       card.dataset.key = key;
       const image = picture(v, "hist-picture");
@@ -290,10 +357,10 @@ export function createHistoryPanel(container, { history, pictures, host }) {
       } else {
         if (tag) image.append(el("span", "hist-tag", tag));
         if (v.star) image.append(el("span", "hist-star", "★"));
-        if (v.unfinished) image.append(el("span", "hist-unfinished", "unfinished text"));
+        if (fault || v.unfinished) image.append(el("span", "hist-unfinished", fault || "unfinished text"));
         card.replaceChildren(image, caption, el("span", "hist-meta", metaText(v)));
       }
-      card.setAttribute("aria-label", [edit && "small edit", titleOf(v), metaText(v), v.star && "starred", v.archived && "archived", tag].filter(Boolean).join(", "));
+      card.setAttribute("aria-label", [edit && "small edit", titleOf(v), metaText(v), v.star && "starred", v.archived && "archived", fault, tag].filter(Boolean).join(", "));
       card.classList.toggle("is-edit", edit);
       card.classList.toggle("is-named", !!v.name);
       card.classList.toggle("is-archived", v.archived);
@@ -341,7 +408,7 @@ export function createHistoryPanel(container, { history, pictures, host }) {
   const wantedIds = () => {
     const { handle, looking } = host.view();
     const first = [looking, handle?.current].filter(Boolean);
-    return [...new Set([...first, ...layout.items.filter((i) => i.kind !== "row" && isNear(i)).map((i) => i.id)
+    return [...new Set([...first, ...layout.items.filter((i) => versions().has(i.id) && isNear(i)).map((i) => i.id)
       .sort((a, b) => versions().get(b).at - versions().get(a).at)])];
   };
 
@@ -359,7 +426,7 @@ export function createHistoryPanel(container, { history, pictures, host }) {
     if (!v) return;
     const { current } = handle;
     const parent = parentOf(v);
-    const key = JSON.stringify([v.id, titleOf(v), v.star, v.archived, v.unfinished, isCheckpoint(v), v.request, metaText(v), looking, current, blocked, pickFor]);
+    const key = JSON.stringify([v.id, titleOf(v), v.star, v.archived, v.unfinished, isCheckpoint(v), v.request, metaText(v), looking, current, blocked, pickFor, agentOf(v)?.now]);
     if (strip.dataset.key === key || strip.querySelector(".hist-name-input")) return;
     strip.dataset.key = key;
     strip.replaceChildren();
@@ -376,6 +443,9 @@ export function createHistoryPanel(container, { history, pictures, host }) {
       said.title = "The request to the agent";
       strip.append(said);
     }
+    const agent = agentOf(v);
+    if (agent && agent.state !== "done") strip.append(el("p", "hist-fault", [agent.now, agent.detail].filter(Boolean).join(". ")));
+    if (agent?.answer) strip.append(el("p", "hist-answer", agent.answer));
     if (v.name && ownLabel(v)) strip.append(el("p", "hist-label", v.label));
     if (parent) strip.append(changeList(v, 5));
     const main = el("div", "hist-main");
@@ -433,7 +503,7 @@ export function createHistoryPanel(container, { history, pictures, host }) {
     if (container.offsetParent === null) return;
     const current = handle?.current;
     if (!versions().has(selected)) selected = looking || current;
-    layout = layoutTree(versions().values(), { archived, steps, opened: [...opened],
+    layout = layoutTree(withAgents(versions().values(), agents()), { archived, steps, opened: [...opened],
       keep: [current, looking, selected].filter(Boolean) });
     const size = SIZES[isSmall() ? "small" : "large"];
     const { width } = size;
@@ -448,6 +518,7 @@ export function createHistoryPanel(container, { history, pictures, host }) {
     sizes.setAttribute("aria-pressed", String(isSmall()));
     const hiddenOnes = [...versions().values()].filter((v) => v.archived).length;
     old.hidden = !hiddenOnes;
+    beside.hidden = ideasOf(versions().values()).length < 2;
     old.textContent = `Archived ${hiddenOnes}`;
     old.setAttribute("aria-pressed", String(archived));
     save.hidden = !n;

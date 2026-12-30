@@ -65,6 +65,10 @@ export function sessionFacts(context = {}) {
   const facts = [];
   if (context.path) facts.push(`The open design is \`${context.path}\`.`);
   if (context.lintTier) facts.push(`The physical review runs at the \`${context.lintTier}\` tier.`);
+  if (context.branch) {
+    facts.push("You work on a branch of your own: a copy of the design that nobody else changes. "
+      + "The user keeps the open design, and looks at your result when you are ready.");
+  }
   if (context.styleLint) facts.push("The S-* style lint tier is on.");
   return facts.join("\n");
 }
@@ -74,7 +78,7 @@ export function sessionFacts(context = {}) {
  * bundled cheat sheet.
  *
  * @param {string} cheatsheet  markdown from `docs/index.js::docText("cheatsheet")`
- * @param {object} [context]   { path, lintTier, styleLint }
+ * @param {object} [context]   { path, lintTier, styleLint, branch }
  */
 export function buildSystemPrompt(cheatsheet, context = {}) {
   const lines = [AGENT_INSTRUCTIONS];
