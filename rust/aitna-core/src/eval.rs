@@ -3117,7 +3117,7 @@ impl<'a> Env<'a> {
         };
         let gap = self.named_num(named, "gap", 0.04)?;
         let depth = self.named_num(named, "depth", 0.04)?;
-        let dist = enum_word(named, "dist", "grid");
+        let dist = enum_word(named, "dist", vocab::cell_dist(named));
         let mut items: Vec<Geo> = vec![subj_geo.clone()];
         if dist == "grid" {
             // `max(int(round(x)), 1)` — Python `round` is BANKER'S.
@@ -5660,7 +5660,7 @@ impl<'a> Env<'a> {
     pub(crate) fn fracture(&mut self, child: Option<Box<Geo>>, named: &[(String, Expr)]) -> Result<Geo, String> {
         let dist = match named.iter().find(|(k, _)| k == "dist").map(|(_, e)| &e.kind) {
             Some(ExprKind::Name(id)) => id.clone(),
-            _ => vocab::fracture_dist(named).to_string(),
+            _ => vocab::cell_dist(named).to_string(),
         };
         let mut cnt = |k: &str, d: f64| {
             self.named_num(named, k, d).map(|v| (v.round_ties_even() as i64).max(1))

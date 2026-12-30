@@ -66,6 +66,7 @@ finish knobs with: enamel                              # red enamel on steel
   amber, green from left to right, write the list from right to left.
 - **A list also works on a face of an array.** `finish (planar(…) on knobs) with: [a, b]` paints that face
   of the first copy with `a`, of the second with `b`, and so on.
+- For lists of parts, see [One finish for many parts](finish-a-list.md).
 - **In a list of parts, an array is one entry**: all its copies take one material. `finish knobs with: [a, b]`
   gives each copy its own, and `finish [knobs, lid] with: [a, b]` gives `a` to all the knobs.
 - **A list of fillings repeats in the same way**: `finish [p0, p1, p2] with: cream inside: [pine, steel]` fills them

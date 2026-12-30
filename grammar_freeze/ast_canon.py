@@ -299,7 +299,7 @@ def _fold_spin_joint(t):
     domain to 0..tau, whichever of the two is still unset. A COUPLED dof
     ('dof-expr', …, driver expr) is untouched beyond the kind rename — the
     driver controls it. Returns `(folded_tuple, autoloop_dof_name | None)`;
-    the second value is the DOF name `_desugar_spins` would auto-loop (None
+    the second value is the DOF name of the spin that `_desugar_spins` would loop (None
     for a non-spin joint or a coupled spin, which is never auto-looped)."""
     _, name, kind, of, on, to, by, reversed_, dof = t
     if kind != SPIN_KIND:
@@ -320,7 +320,7 @@ def fold_spin_desugar(body):
     """Fold every `spin` joint in one shape body (a list of raw PEG shape-stmt
     tuples) to match the reference/Rust parse-time desugar: rename 'spin' to
     'hinge', fill its DOF defaults, and append a trailing
-    ('animate', dof_name, None, 'loop', None, None, None) for a bare/uncoupled
+    ('animate', name, None, 'loop', None, None, None) for a bare/uncoupled
     spin that nothing else already animates. Mirrors `_desugar_spins`
     (parser_postfreeze.py ~line 205) exactly, including its "and" gate: the
     auto-loop fires only when NEITHER the dof name NOR the joint's own name is
@@ -333,7 +333,12 @@ def fold_spin_desugar(body):
             folded_stmt, autoloop_name = _fold_spin_joint(s)
             folded.append(folded_stmt)
             if autoloop_name and autoloop_name not in animated and s[1] not in animated:
-                extra.append(('animate', autoloop_name, None, 'loop', None, None, None))
+                # `parser.own_loop_name`: the joint, where another thing has the DOF name
+                taken = any(b[0] in ('param', 'joint') and b[1] == autoloop_name
+                            or b[0] == 'joint' and b[1] != s[1] and b[-1] is not None
+                            and b[-1][1] == autoloop_name for b in body)
+                extra.append(('animate', s[1] if taken else autoloop_name,
+                              None, 'loop', None, None, None))
         else:
             folded.append(s)
     return folded + extra

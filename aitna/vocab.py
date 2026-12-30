@@ -393,7 +393,36 @@ def word_error(head, named):
         if legal and word not in legal:
             got = f"`{word}`" if word else "a value"
             return f"`{k}:` of `{head}` takes {' or '.join(f'`{w}`' for w in legal)}, not {got}"
-    return None
+    return _unread_cells(head, dict(named))
+
+
+# The settings of each kind of cell. `dist: grid` counts its cells by axis, and the organic words
+# take a number of cells and a seed. `gap:` and `depth:` belong to both.
+GRID_CELLS = {"panel": ("rows", "cols"), "fracture": ("nx", "ny", "nz")}
+ORGANIC_CELLS = ("count", "seed")
+
+
+def cell_dist(named):
+    """The `dist:` of a `fracture` or a `panel` that does not write it. Only organic cells have a
+    count and a seed, so either word asks for them (Rust twin: `vocab.rs::cell_dist`)."""
+    return "voronoi" if any(k in named for k in ORGANIC_CELLS) else "grid"
+
+
+def _unread_cells(head, words):
+    """The E-ARG text for a setting that the cells of `dist:` do not read, or None (Rust twin:
+    `signatures.rs::unread_cells`)."""
+    grid = GRID_CELLS.get(head)
+    if grid is None:
+        return None
+    dist = words.get("dist") or cell_dist(words)
+    reads, other = (grid, ORGANIC_CELLS) if dist == "grid" else (ORGANIC_CELLS, grid)
+    k = next((k for k in other if k in words), None)
+    if k is None:
+        return None
+    of = "`dist: voronoi` and `dist: poisson`" if dist == "grid" else "`dist: grid`"
+    made = "" if "dist" in words else f", because `{next(k for k in ORGANIC_CELLS if k in words)}:` asks for it"
+    return (f"`{head}` does not read `{k}:` with `dist: {dist}`{made}. `{k}:` is a setting of {of}; "
+            f"`dist: {dist}` reads {', '.join(f'`{r}:`' for r in reads[:-1])} and `{reads[-1]}:`")
 
 
 def _lev(a, b):
@@ -619,12 +648,6 @@ BREAK_JOINT = ("a `break` holds parts that move against each other ({}), and one
                "Write a `break` for each of them")
 MAP_OF_PIECES = ("the pieces of a `fracture` exist only in the mesh, so `map` cannot give you each one. "
                  "For pieces that a game can move, write `break <part> with: fracture(…)`")
-
-
-def fracture_dist(named):
-    """The `dist:` of a `fracture` that does not write it. Only organic pieces have a count and a
-    seed, so either word asks for them (Rust twin: `vocab.rs::fracture_dist`)."""
-    return "voronoi" if "count" in named or "seed" in named else "grid"
 
 
 def cracks_of_a_break(e):
