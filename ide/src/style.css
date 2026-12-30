@@ -943,6 +943,61 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
   border: 1px solid var(--edge); padding: 5px 7px; font: inherit;
 }
 #chat-input:focus { outline: none; border-color: var(--accent); }
+#chat-go { display: flex; flex-direction: column; gap: 4px; width: 104px; }
+#chat-send { flex: 1; min-height: 26px; }
+/* How many ideas: 1 edits the design, 2 to 4 start that many agents. */
+#chat-counts { display: flex; border: 1px solid var(--edge); }
+.chat-count { flex: 1; position: relative; cursor: pointer; text-align: center; font-size: 11px; line-height: 20px; color: var(--dim); }
+.chat-count + .chat-count { border-left: 1px solid var(--edge); }
+.chat-count input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.chat-count span { display: block; }
+.chat-count input:checked + span { background: var(--accent); color: var(--bg); font-weight: 600; }
+.chat-count input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* One card for each group of ideas (`agent/ideas-card.js`). A place has one height in every state, so an
+   idea that is ready moves nothing. */
+.ideas-card { margin: 0 0 12px; border: 1px solid var(--edge); background: var(--panel); }
+.ideas-card [hidden] { display: none; }
+.ideas-head { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--edge); }
+.ideas-count { flex: 1; font-size: 12.5px; }
+.ideas-card button { font-size: 11px; padding: 2px 8px; }
+.ideas-acts button:disabled, .ideas-compare:disabled { opacity: .4; cursor: default; }
+.ideas-request { margin: 0; padding: 6px 10px 0; color: var(--dim); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ideas-list { list-style: none; margin: 0; padding: 0 10px; }
+.ideas-place { display: flex; gap: 10px; height: 92px; padding: 8px 0; }
+.ideas-place + .ideas-place { border-top: 1px solid var(--edge); }
+.ideas-card .ideas-picture { flex: 0 0 100px; padding: 0; overflow: hidden; border: 1px solid var(--edge); background: var(--bg); }
+.ideas-picture:disabled { cursor: default; opacity: 1; }
+.ideas-picture img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ideas-words { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ideas-name { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ideas-state {
+  flex: 1; min-height: 0; font-size: 11.5px; line-height: 1.35; color: var(--dim); overflow: hidden;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
+.ideas-acts { display: flex; gap: 6px; }
+.ideas-place[data-state="ready"] .ideas-state { color: var(--ok); }
+.ideas-place[data-state="failed"] .ideas-state { color: var(--err); }
+.ideas-place[data-state="working"] .ideas-picture { border-color: var(--accent); animation: ideas-work 1.8s ease-in-out infinite alternate; }
+@keyframes ideas-work { from { background: var(--bg); } to { background: var(--edge); } }
+@media (prefers-reduced-motion: reduce) { .ideas-card .ideas-picture { animation: none !important; } }
+.ideas-end { margin: 0; min-height: 32px; padding: 6px 10px 8px; border-top: 1px solid var(--edge); font-size: 11.5px; }
+
+/* The count and the notices of the ideas over the viewport: they stay when the chat is closed. */
+#ideas-float {
+  position: absolute; z-index: 9; left: 50%; bottom: 10px; transform: translateX(-50%); pointer-events: none;
+  display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: min(90%, 420px);
+}
+.ideas-notices { display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: 100%; }
+#ideas-float button {
+  pointer-events: auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 5px 12px; font-size: 12px; color: var(--text); border: 1px solid var(--edge); border-radius: 16px;
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+}
+#ideas-float .ideas-pill { border-color: var(--accent); }
+#ideas-float .ideas-pill[hidden] { display: none; }
+#ideas-float .ideas-notice[data-state="ready"] { border-color: var(--ok); }
+#ideas-float .ideas-notice[data-state="failed"] { border-color: var(--err); }
 #side-chat .note { padding: 0 10px 8px; flex: 0 0 auto; }
 
 /* The workspace notice: designs live in this browser and nowhere else. */

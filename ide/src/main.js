@@ -62,6 +62,8 @@ import { timeText } from "./history/dom.js";
 import { isCheckpoint, lineTo, whoText } from "./history/tree.js";
 import { createPool } from "./agent/pool.js";
 import { createRevisions } from "./agent/revisions.js";
+import { briefOf, createIdeas, MOST_IDEAS } from "./agent/ideas.js";
+import { createIdeasView } from "./agent/ideas-card.js";
 import { createSessions } from "./agent/sessions.js";
 import { createHistory, newId } from "./history/history.js";
 import { createHistoryPanel, titleOf } from "./history/panel.js";
@@ -6938,6 +6940,12 @@ const agentHost = {
   },
 
   sampleSheet: (input) => sampleSheet(sheetPanel, sheetHost.model(), input),
+  // The tool of the chat agent alone (`START_IDEAS`).
+  async startIdeas(list) {
+    await startIdeas(panelRequest, list);
+    return { ok: true, started: list.map(({ name }) => name),
+      note: "The agents work now, and the user sees each idea in the chat. End your turn." };
+  },
 
   // The parity screenshot path (Part A gap 3), returned as a base64 image block
   // rather than a download.
@@ -6956,6 +6964,8 @@ const agentHost = {
 // OUTSIDE_REST_MS.
 const OUTSIDE_REST_MS = 8000;
 let panelAsks = false;       // a request of the chat panel is open
+let panelRequest = "";       // its text
+let branches = null;         // the agents that work on branches (`agent/sessions.js`)
 const outsideHost = {
   ...agentHost,
   async saveCheckpoint(name) {
@@ -6990,6 +7000,61 @@ async function prepareRedirect() {
   };
 }
 
+// ---- several ideas for one request (`agent/ideas.js`) ----
+const sameDesign = (handle) => handle === versionsOf || (!!handle.id && handle.id === versionsOf?.id);
+const ideaPictures = new Map();     // place id -> { blob, url }
+const ideas = createIdeas({
+  storage: sessionStorage,
+  start: (group, place) => group.ready.then(async (base) => branches.start({ id: place.id, name: place.name,
+    request: group.request, handle: group.handle, base, tier: lintTier, path: corePath(group.handle.path), locked: group.locked,
+    connection: await agentPanel.connection(briefOf(group, place), { path: displayName(group.handle.path), lintTier, branch: true }) })),
+  stopAgent: (id) => branches.stop(id),
+  changed: () => { ideasView.paint(); compareView?.refresh(); },
+  ended: (group, place) => { if (place.state !== "stopped") ideasView.tell(place); },
+});
+const ideasView = createIdeasView({ ideas, log: $("chat-log"), float: $("ideas-float"), host: {
+  here: (group) => sameDesign(group.handle),
+  current: () => versionsOf?.current,
+  blocked: agentBlocks,
+  url({ id, tip, picture }) {
+    if (!picture) {                      // after a reload: the picture from the storage
+      if (tip && !ideaPictures.has(id)) {
+        ideaPictures.set(id, { blob: null, url: "" });
+        history.picture(ideas.find(id).group.handle, tip).then((blob) => {
+          if (blob) ideaPictures.set(id, { blob, url: URL.createObjectURL(blob) });
+          ideasView.paint();
+        }).catch(() => {});
+      }
+      return ideaPictures.get(id)?.url;
+    }
+    if (ideaPictures.get(id)?.blob !== picture) {
+      URL.revokeObjectURL(ideaPictures.get(id)?.url);
+      ideaPictures.set(id, { blob: picture, url: URL.createObjectURL(picture) });
+    }
+    return ideaPictures.get(id).url;
+  },
+  look: lookAt, continueFrom, stop: ideas.stop,
+  compare: (group) => compareVersions(...ideas.placesOf(group).map(({ id, tip }) => ({ agent: id, id: tip }))),
+  reveal: () => { setSideTab("chat"); setSideOpen(true); ideasView.reveal(ideas.groups().at(-1)); },
+} });
+/** Start one agent for each idea of `list` (`{ name, brief }`), from the version on screen. */
+async function startIdeas(request, list) {
+  if (!versionsOf) throw new Error("no design is open");
+  if (ideas.working() + list.length > MOST_IDEAS)
+    throw new Error(`${ideas.working()} ideas are in work, and at most ${MOST_IDEAS} agents work at one time. Wait, or stop some of them`);
+  const handle = versionsOf, seen = looking?.id;
+  const release = history.hold(handle);
+  // The card is there before the work on screen is a version, so the agents wait for `ready`.
+  let go;
+  const group = ideas.open({ handle, request, ideas: list, ready: new Promise((done) => { go = done; }), locked: [...variantLockSet()] });
+  if (!seen) await settleWork();
+  go(seen || handle.current);
+  group.done.then(() => { release(); if (handle !== versionsOf) history.close(handle); });
+}
+function agentBlocks() {
+  return panelAsks ? "The agent works on this design. Wait until it is ready, or stop it." : "";
+}
+
 const agentPanel = installAgentPanel({
   host: agentHost,
   outsideHost,
@@ -6997,21 +7062,27 @@ const agentPanel = installAgentPanel({
     refuse: () => (looking ? LOOKING : ""),
     begin: async (request) => {
       panelAsks = true;
+      panelRequest = request;
+      ideasView.paint();
       historyPanel?.paint();
       await personRests();     // the edits before the request do not belong to it
       recorder.ask({ turn: newId(), request });
     },
     end: async () => {
       panelAsks = false;
-      try { await recorder.handBack(); } finally { historyPanel?.paint(); }
+      try { await recorder.handBack(); } finally { historyPanel?.paint(); ideasView.paint(); }
     },
   },
+  ideas: { start: startIdeas, spent: () => branches?.spent() ?? 0,
+    cleared: () => { ideas.clear(); ideasView.mount(); } },
   prepareRedirect,
   reveal: () => { setSideTab("chat"); setSideOpen(true); },
   getContext: () => ({
     path: curPath ? displayName(curPath) : null,
     lintTier,
     styleLint: styleLintOn,
+    ideas: ideas.groups().filter((group) => sameDesign(group.handle)).slice(-1)
+      .flatMap((group) => ideas.placesOf(group)).map(({ name, state }) => `“${name}” (${state})`).join(", "),
   }),
 });
 
@@ -7083,7 +7154,6 @@ sheetPanel = createSheetPanel($("variant-sheet"), sheetHost);
 // path that changes a design.
 let historyTrouble = "";
 let history = null;
-let branches = null;         // the agents that work on branches (`agent/sessions.js`)
 const historyReady = browserStore().catch((error) => {
   historyTrouble = `This browser gives the page no storage for the history (${error.message}). The versions stay in this tab only.`;
   return memoryStore();
@@ -7101,16 +7171,16 @@ const historyReady = browserStore().catch((error) => {
     sheet: (model, job, input, how) => sampleBranch(model, job, input, { ...how, look: pictureLook() }) },
   drawn: (handle, id, blob) => pictures.take(handle, id, blob),
   released: (handle) => { if (handle !== versionsOf) history.close(handle); },
-  changed: () => { historyPanel.paint(); compareView?.refresh(); } });
+  changed: () => { historyPanel.paint(); ideas.touch(); agentPanel?.sync(); } });
   historyPanel = createHistoryPanel($("history-view"), { history, pictures, host: {
     view: () => ({ handle: versionsOf, looking: looking?.id || null, agents: branches.of(versionsOf),
-      blocked: panelAsks ? "The agent works on this design. Wait until it is ready, or stop it." : "" }),
+      blocked: agentBlocks() }),
     trouble: () => historyTrouble,
     stopAgent: branches.stop, dismissAgent: branches.dismiss,
     look: lookAt, back: backToWork, continueFrom, bringBack, compare: compareVersions,
     checkpoint: saveCheckpoint, saveFile: saveHistoryFile, toggleWide: () => sheetHost.toggleWide(),
   } });
-  history.on(() => compareView?.refresh());
+  history.on(() => { compareView?.refresh(); ideasView.paint(); });
   if (layout.editorTab === "history") historyPanel.opened();
 });
 
@@ -7134,7 +7204,8 @@ for (const type of ["pointerup", "pointercancel", "blur"])
   }, true);
 // The page can go away: do not wait for the rest of a typing pause.
 document.addEventListener("visibilitychange", () => { if (document.hidden) recorder.flush(); });
-window.addEventListener("pagehide", () => recorder.flush());
+window.addEventListener("pagehide", () => { recorder.flush(); ideas.leave(true); });
+window.addEventListener("pageshow", () => ideas.leave(false));
 
 /**
  * Start an agent on a branch of its own. It works from the version on screen, and the design of the
@@ -7192,7 +7263,18 @@ async function loadVersions(path, source, act) {
   if (versionsOf !== handle) return null;
   touch(act, path);
   historyPanel.paint();
+  restoreIdeas(handle);
   return handle.versions.get(handle.current).params;
+}
+
+// The ideas of this tab before a reload. What an agent made before the reload is a checkpoint, as after a stop.
+function restoreIdeas(handle) {
+  const lineOf = (id) => [...handle.versions.values()].filter((v) => v.turn === id).map((v) => v.id);
+  for (const { id, name } of ideas.restore(handle, (turn) => lineOf(turn).at(-1) ?? null)) {
+    const line = lineOf(id);
+    if (line.length) history.handBack(handle, line, { name, request: ideas.find(id).group.request }).catch(() => {});
+  }
+  ideasView.paint();
 }
 
 // Wait until the work up to now is a version, or a text that has an error.
@@ -7372,7 +7454,7 @@ async function compareVersions(...ids) {
         state: current ? "you are here" : agent && agent.state !== "done" ? agent.now
           : [whoText(v.by), timeText(v.at)].join(" · ") };
     }),
-    tipOf: (id) => branches.of(versionsOf).find((a) => a.id === id)?.tip ?? null,
+    tipOf: (id) => branches.of(versionsOf).find((a) => a.id === id)?.tip ?? ideas.find(id)?.place.tip ?? null,
     state: (id) => history.state(versionsOf, id),
     build: buildState,
     edit: editVersion,
@@ -7398,7 +7480,8 @@ async function compareVersions(...ids) {
     changes: (x, y) => history.compare(versionsOf, x, y),
     look: (id) => { if (id === versionsOf.current) backToWork(); else lookAt(id); },
     continueFrom,
-    blocked: () => (panelAsks ? "The agent works on this design. Wait until it is ready, or stop it." : ""),
+    blocked: agentBlocks,
+    idea: (id) => ideas.find(id)?.place ?? null,
     modal: { install: installModalBehavior, show: showModal, hide: hideModal },
   });
   if (!looking) await settleWork();        // the first version on screen is the work as it is now
@@ -7482,6 +7565,8 @@ $("export-history-btn").onclick = saveHistoryFile;
 sizeViewport();
 window.__ideEditor = editor;          // test hook (headless smoke drives edits)
 window.__ideTest = {
+  ideas: { list: () => ideas.groups().map((group) => ({ request: group.request, places: ideas.placesOf(group)
+    .map(({ picture, ...place }) => ({ ...place, picture: !!picture })) })) },
   branches: { start: async (request) => (await startBranch(request)).id, stop: (id) => branches.stop(id), pool,
     list: () => branches.of(versionsOf).map(({ handle, picture, done, ...agent }) => ({ ...agent, picture: picture?.size || 0 })) },
   openFile,

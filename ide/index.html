@@ -231,6 +231,7 @@
            it is stale. It also says when the textures are a preview bake. -->
       <div id="render-state" aria-live="polite"></div>
       <div id="motion-state" aria-live="polite"></div>
+      <div id="ideas-float"></div>
       <div id="vtoolbar"></div>
       <aside id="controls"></aside>
     </section>
@@ -268,7 +269,10 @@
             <div id="chat-log"></div>
             <div id="chat-input-row">
               <textarea id="chat-input" rows="2" placeholder="ask aitna…"></textarea>
-              <button id="chat-send">send</button>
+              <div id="chat-go">
+                <div id="chat-counts" role="radiogroup" aria-label="how many ideas"></div>
+                <button id="chat-send">send</button>
+              </div>
             </div>
             <div class="note">the agent drives this IDE with your own model credential</div>
           </div>
