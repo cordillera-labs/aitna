@@ -8,7 +8,7 @@
 //! (slide: absolute, travel: fraction) and the checker warns W-DOF-UNITS.
 
 use crate::ast::{Dof, Expr, ExprKind, Stmt, StmtKind};
-use crate::types::{is_numeric, COUNT, INDEX, RATIO, SCALAR};
+use crate::types::{is_numeric, t, Type, COUNT, INDEX, RATIO, SCALAR, WHOLE};
 
 /// Numeric kinds that mean "fraction of the extent".
 pub const RATIO_KINDS: &[&str] = &["ratio"];
@@ -44,14 +44,14 @@ pub const ABS_KINDS: &[&str] = &["distance", "length"];
 /// unresolvable sub-expression the same as an untagged literal, a
 /// DOF-decider-specific bias this function's callers never need: general
 /// inference always has a CONCRETE `Type.sort` for both operands already).
-pub fn kind_join(op: &str, a: &str, b: &str) -> &'static str {
+pub fn kind_join(op: &str, a: &str, b: &str, whole: bool) -> &'static str {
     if !is_numeric(a) || !is_numeric(b) {
         return SCALAR;
     }
     // An ORDINAL under arithmetic is a MEASURE, not an ordinal (RATIFIED by
     // Alex, 2026-08-17; `aitna/units.py::kind_join` carries the same arm and the
     // same comment). `i` names a position in a run; `i * 0.18` is a distance.
-    // `Count` is deliberately NOT included — a cardinal stays a cardinal.
+    // `Count` has a rule of its own, below.
     if a == INDEX || b == INDEX {
         // ONE quotient survives the erasure: a POSITION over a CARDINALITY is a
         // fraction of the run (ratified by Alex 2026-08-17) — the `ramp`
@@ -60,6 +60,11 @@ pub fn kind_join(op: &str, a: &str, b: &str) -> &'static str {
             return RATIO;
         }
         return SCALAR;
+    }
+    // a count stays a count only while the result is a number of things
+    if a == COUNT || b == COUNT {
+        let things = if op == "*" { a == b } else { whole };
+        return if things { COUNT } else { SCALAR };
     }
     match op {
         "+" | "-" => {
@@ -97,6 +102,35 @@ pub fn kind_join(op: &str, a: &str, b: &str) -> &'static str {
         }
         _ => SCALAR,
     }
+}
+
+/// The type of `a op b` for two numbers: [`kind_join`], and the facet `Whole` of a plain integer
+/// (`units.join`).
+pub fn join(op: &str, a: &Type, b: &Type) -> Type {
+    let whole = matches!(op, "+" | "-" | "*") && whole_or_count(a) && whole_or_count(b);
+    // `2 * n` is a size or a number, and no integer to add to a count
+    if whole && a.sort != COUNT && b.sort != COUNT {
+        return t(SCALAR, &[WHOLE]);
+    }
+    Type::new(kind_join(op, &a.sort, &b.sort, whole))
+}
+
+fn whole_or_count(x: &Type) -> bool {
+    x.sort == COUNT || x.has(WHOLE)
+}
+
+/// The type of a call of a scalar function: is the result still a number of things
+/// (`units.integer_fn`)?
+pub fn integer_fn(h: &str, args: &[Type]) -> Type {
+    if matches!(h, "abs" | "min" | "max" | "mod" | "floor" | "ceil")
+        && args.iter().all(whole_or_count)
+        && args.iter().any(|x| x.sort == COUNT)
+    {
+        return Type::new(COUNT);
+    }
+    let whole = matches!(h, "floor" | "ceil")
+        || matches!(h, "abs" | "min" | "max" | "mod") && args.iter().all(whole_or_count);
+    t(SCALAR, if whole { &[WHOLE] } else { &[] })
 }
 
 /// `a`/`b` are always one of [`crate::types::NUMERIC`]'s `&'static str`
@@ -365,58 +399,60 @@ mod tests {
     fn kind_join_algebra_table() {
         use crate::types::{ANGLE, COUNT, DISTANCE, INDEX, RATIO, SCALE};
         // same-kind +/- preserves.
-        assert_eq!(kind_join("+", DISTANCE, DISTANCE), DISTANCE);
-        assert_eq!(kind_join("-", DISTANCE, DISTANCE), DISTANCE);
+        assert_eq!(kind_join("+", DISTANCE, DISTANCE, false), DISTANCE);
+        assert_eq!(kind_join("-", DISTANCE, DISTANCE, false), DISTANCE);
         // unitless Scalar coerces to the other operand's kind, either side,
         // every op.
-        assert_eq!(kind_join("+", RATIO, SCALAR), RATIO);
-        assert_eq!(kind_join("+", SCALAR, RATIO), RATIO);
-        assert_eq!(kind_join("*", DISTANCE, SCALAR), DISTANCE);
-        assert_eq!(kind_join("*", SCALAR, DISTANCE), DISTANCE);
-        assert_eq!(kind_join("/", DISTANCE, SCALAR), DISTANCE);
+        assert_eq!(kind_join("+", RATIO, SCALAR, false), RATIO);
+        assert_eq!(kind_join("+", SCALAR, RATIO, false), RATIO);
+        assert_eq!(kind_join("*", DISTANCE, SCALAR, false), DISTANCE);
+        assert_eq!(kind_join("*", SCALAR, DISTANCE, false), DISTANCE);
+        assert_eq!(kind_join("/", DISTANCE, SCALAR, false), DISTANCE);
         // Ratio / Scalar = Ratio — the `spread:(100%/12)` idiom: a ratio
         // split into N equal pitches is still a ratio.
-        assert_eq!(kind_join("/", RATIO, SCALAR), RATIO);
+        assert_eq!(kind_join("/", RATIO, SCALAR, false), RATIO);
         // ratio × K = K, for ANY numeric kind K (incl. ratio×ratio=ratio).
-        assert_eq!(kind_join("*", RATIO, DISTANCE), DISTANCE);
-        assert_eq!(kind_join("*", DISTANCE, RATIO), DISTANCE);
-        assert_eq!(kind_join("*", RATIO, RATIO), RATIO);
-        assert_eq!(kind_join("*", RATIO, ANGLE), ANGLE);
+        assert_eq!(kind_join("*", RATIO, DISTANCE, false), DISTANCE);
+        assert_eq!(kind_join("*", DISTANCE, RATIO, false), DISTANCE);
+        assert_eq!(kind_join("*", RATIO, RATIO, false), RATIO);
+        assert_eq!(kind_join("*", RATIO, ANGLE, false), ANGLE);
         // K / K = Ratio (same metric kind).
-        assert_eq!(kind_join("/", DISTANCE, DISTANCE), RATIO);
-        assert_eq!(kind_join("/", RATIO, RATIO), RATIO);
-        assert_eq!(kind_join("/", ANGLE, ANGLE), RATIO);
+        assert_eq!(kind_join("/", DISTANCE, DISTANCE, false), RATIO);
+        assert_eq!(kind_join("/", RATIO, RATIO, false), RATIO);
+        assert_eq!(kind_join("/", ANGLE, ANGLE, false), RATIO);
         // a Scalar numerator over a non-scalar divisor has no representable
         // kind and erases.
-        assert_eq!(kind_join("/", SCALAR, DISTANCE), SCALAR);
+        assert_eq!(kind_join("/", SCALAR, DISTANCE, false), SCALAR);
         // mixed distinct non-scalar kinds erase to Scalar.
-        assert_eq!(kind_join("+", DISTANCE, ANGLE), SCALAR);
-        assert_eq!(kind_join("-", DISTANCE, ANGLE), SCALAR);
-        assert_eq!(kind_join("*", DISTANCE, DISTANCE), SCALAR); // K*K, K non-ratio
-        assert_eq!(kind_join("*", DISTANCE, SCALE), SCALAR);
-        assert_eq!(kind_join("/", DISTANCE, ANGLE), SCALAR);
+        assert_eq!(kind_join("+", DISTANCE, ANGLE, false), SCALAR);
+        assert_eq!(kind_join("-", DISTANCE, ANGLE, false), SCALAR);
+        assert_eq!(kind_join("*", DISTANCE, DISTANCE, false), SCALAR); // K*K, K non-ratio
+        assert_eq!(kind_join("*", DISTANCE, SCALE, false), SCALAR);
+        assert_eq!(kind_join("/", DISTANCE, ANGLE, false), SCALAR);
         // An ORDINAL under arithmetic is a MEASURE, not an ordinal (ratified by
         // Alex 2026-08-17): an `Index` operand erases for EVERY op, on either
         // side, including Index+Index and Index/Count.
-        assert_eq!(kind_join("*", INDEX, SCALAR), SCALAR);
-        assert_eq!(kind_join("*", SCALAR, INDEX), SCALAR);
-        assert_eq!(kind_join("*", INDEX, ANGLE), SCALAR);
-        assert_eq!(kind_join("+", INDEX, SCALAR), SCALAR);
-        assert_eq!(kind_join("-", INDEX, INDEX), SCALAR);
-        assert_eq!(kind_join("/", INDEX, INDEX), SCALAR);
+        assert_eq!(kind_join("*", INDEX, SCALAR, false), SCALAR);
+        assert_eq!(kind_join("*", SCALAR, INDEX, false), SCALAR);
+        assert_eq!(kind_join("*", INDEX, ANGLE, false), SCALAR);
+        assert_eq!(kind_join("+", INDEX, SCALAR, false), SCALAR);
+        assert_eq!(kind_join("-", INDEX, INDEX, false), SCALAR);
+        assert_eq!(kind_join("/", INDEX, INDEX, false), SCALAR);
         // …with ONE exception: a position over a cardinality is a fraction of
         // the run (the `ramp` quotient). Only in that order, only for `/`.
-        assert_eq!(kind_join("/", INDEX, COUNT), RATIO);
-        assert_eq!(kind_join("/", COUNT, INDEX), SCALAR);
-        assert_eq!(kind_join("*", INDEX, COUNT), SCALAR);
-        assert_eq!(kind_join("*", INDEX, RATIO), SCALAR);
+        assert_eq!(kind_join("/", INDEX, COUNT, false), RATIO);
+        assert_eq!(kind_join("/", COUNT, INDEX, false), SCALAR);
+        assert_eq!(kind_join("*", INDEX, COUNT, false), SCALAR);
+        assert_eq!(kind_join("*", INDEX, RATIO, false), SCALAR);
         // `Count` is the sibling that does NOT erase — a cardinal stays a
         // cardinal under arithmetic.
-        assert_eq!(kind_join("-", COUNT, SCALAR), COUNT);
-        assert_eq!(kind_join("*", COUNT, SCALAR), COUNT);
+        assert_eq!(kind_join("-", COUNT, SCALAR, true), COUNT);
+        assert_eq!(kind_join("*", COUNT, SCALAR, true), SCALAR); // `6 * n` is a size
+        assert_eq!(kind_join("*", COUNT, COUNT, true), COUNT);
+        assert_eq!(kind_join("/", COUNT, COUNT, false), SCALAR);
         // a non-numeric sort on either side is always undecidable — the
         // caller (`infer_bin`) is only supposed to call this when both sides
         // are numeric, but the function itself stays defensive.
-        assert_eq!(kind_join("+", "Solid", DISTANCE), SCALAR);
+        assert_eq!(kind_join("+", "Solid", DISTANCE, false), SCALAR);
     }
 }

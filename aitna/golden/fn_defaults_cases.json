@@ -185,6 +185,18 @@
    ]
   },
   {
+   "name": "a default that is a count, for a distance",
+   "src": "import \"kit\" as mat\nfn b(n: count, w: distance = n): Solid = cube((w, w, 1))\nmodel = shape {\n  part p = b(2)\n}\n",
+   "rows": [
+    [
+     2,
+     30,
+     "E-SORT",
+     "fn `b` needs a distance for `w: distance`, and its default is a count: a number of things has no size. Multiply it by the size of one, `0.2 * n` (§16.1)"
+    ]
+   ]
+  },
+  {
    "name": "a default reads no name",
    "src": "import \"kit\" as mat\nfn b(w: distance = nope): Solid = cube(w)\nmodel = shape {\n  part p = cube(1)\n}\n",
    "rows": [

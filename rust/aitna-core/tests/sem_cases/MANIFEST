@@ -65,6 +65,10 @@ connect_of_two_points.aitna E-SORT
 connect_with_no_strut.aitna E-ARG
 const_one_element_choice.aitna W-CONST
 const_single_value_range.aitna W-CONST
+count_in_a_vector.aitna E-SORT
+count_of_max.aitna E-SORT
+count_times_a_count.aitna E-SORT
+count_times_a_number.aitna CLEAN
 disc_two_args.aitna E-ARG
 distributed_mark_nested_on.aitna E-CAP
 distributed_mark_non_disc_quad.aitna E-CAP
@@ -114,6 +118,7 @@ finish_list_of_parts.aitna CLEAN
 finish_member_missing.aitna E-NAME
 finish_on_a_let.aitna E-SORT
 finish_uv_bad_mode.aitna E-DELIM
+fn_arg_count_for_distance.aitna E-SORT
 fn_arg_named_after_head_receiving_a_number.aitna CLEAN
 fn_arg_number_for_solid.aitna E-SORT
 fn_arg_receiving_a_fn_named_after_head.aitna E-SHADOW-HEAD
@@ -214,11 +219,12 @@ mount_grid_on_solid.aitna E-SORT
 mount_shared_dependency_split_subtrees.aitna I-MOUNT
 move_by_a_number.aitna E-SORT
 noncallable_applied.aitna E-CALL
-one_number_scales.aitna CLEAN
 of_a_name.aitna E-ARG
+one_number_scales.aitna CLEAN
 param_bool_default_two.aitna E-CONSTR
 param_count_default_fraction.aitna E-CONSTR
 param_default_circle.aitna E-CONSTR
+param_default_count.aitna E-SORT
 param_default_solid.aitna E-SORT
 part_named_head_captures_nothing.aitna CLEAN
 path_part_circle_sibling.aitna W-PATH-PART

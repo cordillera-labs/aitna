@@ -146,6 +146,15 @@ CASES = {
     "an argument of an imported shape": (
         "part a = radar.drawer(width: sphere(1))",
         [("E-SORT", "shape `radar.drawer` needs a number for `width: distance`, and this argument is a Solid")]),
+    "a count for a distance": (
+        "param n: count in 1..4 = 2\npart a = radar.drawer(width: n + 1)",
+        [("E-SORT", "shape `radar.drawer` needs a distance for `width: distance`, and this argument is a count")]),
+    "a count that becomes a distance": (
+        "param n: count in 1..4 = 2\nlet step: distance = 0.1\nlet wide: distance = n\n"
+        "fn row(m: count): distance = 0.1 * m\npart a = radar.drawer(width: n * step)\n"
+        "part b = radar.drawer(width: wide) |> move((0, 2, 0))\n"
+        "part c = radar.drawer(width: row(n)) |> move((0, 4, 0))\n"
+        "part d = radar.drawer(width: 0.1 * n) |> move((0, 6, 0))", []),
     "one option": ("param p: Solid in <knob> = knob\npart a = p", [("W-CONST", "one-element choice set")]),
     "an argument by name": (
         "part a = unit(handle: lever)\npart b = unit(lever, 3) |> move((0, 1, 0))\n"

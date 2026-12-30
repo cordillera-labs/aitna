@@ -135,13 +135,22 @@ class Signature(NamedTuple):
     blocks: tuple = ()       # `head(…) <word> { … }`
     form: str = ""           # the legal form that a message shows
     either: tuple = ()       # sets of names that give ONE value: a call takes one name of a set
+    distances: tuple = ()    # the operands (by index) and names that are a distance or a place
 
 
-def _sig(operands="", options="", clauses="", blocks="", form="", either=""):
+def _sig(operands="", options="", clauses="", blocks="", form="", either="", d=""):
+    # `d` lists the distances: a name, or the index of an operand with no name
     # `_` stands for an operand with no name
     ops = tuple(o.replace("_", "", 1) if o[0] == "_" else o for o in operands.split())
     return Signature(ops, tuple(options.split()), tuple(clauses.split()),
-                     tuple(blocks.split()), form, tuple(tuple(g.split("|")) for g in either.split()))
+                     tuple(blocks.split()), form, tuple(tuple(g.split("|")) for g in either.split()),
+                     tuple(_slots(ops, d.split())))
+
+
+def _slots(ops, d):
+    """`d` with the index of each named operand beside its name: a call gives it either way."""
+    names = [o.rstrip("?") for o in ops]
+    return [str(names.index(k)) for k in d if k in names] + d
 
 
 _LAY = "at facing by"
@@ -151,38 +160,43 @@ _LAY = "at facing by"
 # the first operand.
 SIGNATURES = {
     # solids
-    "cube": _sig("size", form="`cube(1)`"),
-    "box": _sig("min max", form="`box((0, 0, 0), (1, 1, 1))`"),
-    "cyl": _sig("radius height", form="`cyl(0.5, 1)`"),
-    "cone": _sig("radius_base height radius_top?", form="`cone(0.5, 1)`"),
-    "prism": _sig("sides radius height", form="`prism(6, 0.5, 1)`"),
-    "sphere": _sig("radius", form="`sphere(0.5)`"),
-    "halfspace": _sig("_?", "normal at", form="`halfspace(normal: (0, 0, 1), at: (0, 0, 0))`"),
+    "cube": _sig("size", form="`cube(1)`", d="size"),
+    "box": _sig("min max", form="`box((0, 0, 0), (1, 1, 1))`", d="min max"),
+    "cyl": _sig("radius height", form="`cyl(0.5, 1)`", d="radius height"),
+    "cone": _sig("radius_base height radius_top?", form="`cone(0.5, 1)`",
+                d="radius_base height radius_top"),
+    "prism": _sig("sides radius height", form="`prism(6, 0.5, 1)`", d="radius height"),
+    "sphere": _sig("radius", form="`sphere(0.5)`", d="radius"),
+    "halfspace": _sig("_?", "normal at", form="`halfspace(normal: (0, 0, 1), at: (0, 0, 0))`", d="at"),
     # flat regions
-    "disc": _sig("radius", clauses="on", form="one radius: `disc(0.5)`"),
-    "quad": _sig("width height?", clauses="on", form="a width and a height: `quad(1, 0.6)`"),
-    "square": _sig("size", clauses="on", form="one side: `square(1)`"),
-    "plane": _sig("size?", "normal at", form="`plane(1)` or `plane(normal: (0, 0, 1))`"),
-    "ngon": _sig("sides radius", clauses="on", form="a side count and a radius: `ngon(6, 0.5)`"),
+    "disc": _sig("radius", clauses="on", form="one radius: `disc(0.5)`", d="radius"),
+    "quad": _sig("width height?", clauses="on", form="a width and a height: `quad(1, 0.6)`",
+                d="width height"),
+    "square": _sig("size", clauses="on", form="one side: `square(1)`", d="size"),
+    "plane": _sig("size?", "normal at", form="`plane(1)` or `plane(normal: (0, 0, 1))`", d="size at"),
+    "ngon": _sig("sides radius", clauses="on", form="a side count and a radius: `ngon(6, 0.5)`",
+                d="radius"),
     "polygon": _sig("_", clauses="on",
-                    form="ONE list of points: `polygon([(0, 0), (1, 0), (0, 1)])`"),
+                    form="ONE list of points: `polygon([(0, 0), (1, 0), (0, 1)])`", d="0"),
     "annulus": _sig("inner outer", clauses="on",
-                    form="an inner and an outer radius: `annulus(0.2, 0.4)`"),
+                    form="an inner and an outer radius: `annulus(0.2, 0.4)`", d="inner outer"),
     "sector": _sig("radius a0? a1?", clauses="on",
-                   form="a radius and two angles: `sector(0.5, 0, pi)`"),
+                   form="a radius and two angles: `sector(0.5, 0, pi)`", d="radius"),
     # paths and anchors
-    "circle": _sig("radius", form="one radius: `circle(0.5)`"),
-    "rect": _sig("width height?", form="a width and a height: `rect(1, 0.6)`"),
-    "segment": _sig("_ _", form="two points: `segment((0, 0, 0), (0, 0, 1))`"),
+    "circle": _sig("radius", form="one radius: `circle(0.5)`", d="radius"),
+    "rect": _sig("width height?", form="a width and a height: `rect(1, 0.6)`", d="width height"),
+    "segment": _sig("_ _", form="two points: `segment((0, 0, 0), (0, 0, 1))`", d="0 1"),
     "arc": _sig("center radius a0 a1",
-                form="a center, a radius and two angles: `arc((0, 0, 0), 0.5, 0, pi)`"),
+                form="a center, a radius and two angles: `arc((0, 0, 0), 0.5, 0, pi)`", d="center radius"),
     "elbow": _sig("", "from via to fillet",
-                  form="its points by name: `elbow(from: a, via: b, to: c, fillet: 0.1)`"),
-    "polyline": _sig("_", form="ONE list of points: `polyline([a, b])`"),
-    "catmull": _sig("_", form="ONE list of points: `catmull([a, b])`"),
-    "point": _sig("_ _? _?", form="three numbers or ONE vector: `point(0, 0, 0)`"),
-    "frame": _sig("origin?", "normal up", form="`frame(origin: p, normal: n)`"),
-    "pivot": _sig("origin?", "about normal", form="`pivot(p, about: v)`", either="about|normal"),
+                  form="its points by name: `elbow(from: a, via: b, to: c, fillet: 0.1)`",
+                 d="from via to fillet"),
+    "polyline": _sig("_", form="ONE list of points: `polyline([a, b])`", d="0"),
+    "catmull": _sig("_", form="ONE list of points: `catmull([a, b])`", d="0"),
+    "point": _sig("_ _? _?", form="three numbers or ONE vector: `point(0, 0, 0)`", d="0 1 2"),
+    "frame": _sig("origin?", "normal up", form="`frame(origin: p, normal: n)`", d="origin"),
+    "pivot": _sig("origin?", "about normal", form="`pivot(p, about: v)`", either="about|normal",
+                 d="origin"),
     "axis": _sig("_", form="ONE line or direction: `axis(segment(a, b))`"),
     "path": _sig("_", form="ONE axis: `path(a)`"),
     # face selectors
@@ -200,65 +214,71 @@ SIGNATURES = {
     # one shape from others
     "group": _sig("_", form="ONE list: `group([a, b])`"),
     "hull": _sig("_ *", "flat", form="shapes, paths or points: `hull(a, b)` or `hull([a, b])`"),
-    "weld": _sig("_ *", "fillet", form="`weld(a, b)` or `weld([a, b], fillet: 0.1)`"),
-    "fuse": _sig("_ *", "fillet", form="`fuse(a, b)` or `fuse([a, b], fillet: 0.1)`"),
+    "weld": _sig("_ *", "fillet", form="`weld(a, b)` or `weld([a, b], fillet: 0.1)`", d="fillet"),
+    "fuse": _sig("_ *", "fillet", form="`fuse(a, b)` or `fuse([a, b], fillet: 0.1)`", d="fillet"),
     "bridge": _sig("_ _", form="two solids: `bridge(a, b)`"),
     "smoothmin": _sig("_ _", "k",
-                      form="two solids: `smoothmin(a, b, k: 0.1)`; nest it for a third one"),
+                      form="two solids: `smoothmin(a, b, k: 0.1)`; nest it for a third one", d="k"),
     "loft": _sig("_ _?", "ruled", form="`loft(a, b)` or `loft([a, b, c])`"),
     "sweep": _sig("profile", clauses="along", form="ONE profile: `sweep(p) along r`"),
     "section": _sig("_ _?", form="a solid and a plane: `section(s, plane(normal: (0, 0, 1)))`"),
     "fill": _sig("_", form="ONE closed shape: `fill(p)`"),
     "bounds": _sig("_", form="ONE shape: `bounds(s)`"),
     "double_sided": _sig("_", "front back", form="ONE surface: `s |> double_sided`"),
-    "extrude": _sig("_ height", form="a profile and one height: `p |> extrude(0.2)`"),
-    "thicken": _sig("_ thickness?", form="a surface and one thickness: `s |> thicken(0.04)`"),
-    "shell": _sig("_ thickness?", form="a solid and one thickness: `s |> shell(0.04)`"),
-    "offset": _sig("_ distance?", form="a shape and one distance: `s |> offset(0.02)`"),
+    "extrude": _sig("_ height", form="a profile and one height: `p |> extrude(0.2)`", d="height"),
+    "thicken": _sig("_ thickness?", form="a surface and one thickness: `s |> thicken(0.04)`",
+                   d="thickness"),
+    "shell": _sig("_ thickness?", form="a solid and one thickness: `s |> shell(0.04)`", d="thickness"),
+    "offset": _sig("_ distance?", form="a shape and one distance: `s |> offset(0.02)`", d="distance"),
     "revolve": _sig("_ angle?", form="a profile and one angle: `p |> revolve(tau)`"),
     "round": _sig("_ _?", "radius fillet",
-                  form="a shape and one radius: `s |> round(0.02)`", either="radius|fillet"),
+                  form="a shape and one radius: `s |> round(0.02)`", either="radius|fillet",
+                 d="1 radius fillet"),
     "bevel": _sig("_ _?", "radius fillet segments cuts",
-                  form="a shape and one width: `s |> bevel(0.02)`", either="radius|fillet segments|cuts"),
+                  form="a shape and one width: `s |> bevel(0.02)`", either="radius|fillet segments|cuts",
+                 d="1 radius fillet"),
     # transforms
-    "move": _sig("_ _", form="ONE vector: `s |> move((1, 0, 0))`"),
+    "move": _sig("_ _", form="ONE vector: `s |> move((1, 0, 0))`", d="1"),
     "scale": _sig("_ _", form="one factor or ONE vector: `s |> scale(2)`"),
-    "rotx": _sig("_ _", "about", form="one angle: `s |> rotx(pi / 2)`"),
-    "roty": _sig("_ _", "about", form="one angle: `s |> roty(pi / 2)`"),
-    "rotz": _sig("_ _", "about", form="one angle: `s |> rotz(pi / 2)`"),
-    "rotate": _sig("_ _ _", "about", form="an angle and an axis vector: `s |> rotate(pi / 2, (0, 0, 1))`"),
+    "rotx": _sig("_ _", "about", form="one angle: `s |> rotx(pi / 2)`", d="about"),
+    "roty": _sig("_ _", "about", form="one angle: `s |> roty(pi / 2)`", d="about"),
+    "rotz": _sig("_ _", "about", form="one angle: `s |> rotz(pi / 2)`", d="about"),
+    "rotate": _sig("_ _ _", "about", form="an angle and an axis vector: `s |> rotate(pi / 2, (0, 0, 1))`",
+                  d="about"),
     "align": _sig("_ _", form="ONE frame: `s |> align(f)`"),
     # frames and copies
     "ring": _sig("_? _? _?", "count radius start " + _LAY, "on of", "of",
-                 form="`ring(count: 6, radius: 1) of { … }`"),
+                 form="`ring(count: 6, radius: 1) of { … }`", d="1 radius at"),
     "radial": _sig("_? _? _?", "count radius start " + _LAY, "on of", "of",
-                   form="`radial(count: 6, radius: 1) of { … }`"),
+                   form="`radial(count: 6, radius: 1) of { … }`", d="1 radius at"),
     "linear": _sig("_? _?", "count offset gap spread up roll " + _LAY, "on along of", "of",
-                   form="`linear(count: 3, offset: (1, 0, 0)) of { … }`"),
+                   form="`linear(count: 3, offset: (1, 0, 0)) of { … }`", d="1 offset gap at"),
     "grid": _sig("_? _? _?", "rows cols gap spread " + _LAY, "on of", "of",
-                 form="`grid(rows: 2, cols: 3, gap: 1) of { … }`"),
+                 form="`grid(rows: 2, cols: 3, gap: 1) of { … }`", d="2 gap at"),
     "map": _sig("_?", "count by", "on of", "of", form="`map(count: 3) of { i -> … }`"),
     "place": _sig("_", "by", "on of", "of", form="`place(frames) of { … }`"),
-    "chain": _sig("", "count gap", "of", "of", form="`chain(count: 3) of { … }`"),
+    "chain": _sig("", "count gap", "of", "of", form="`chain(count: 3) of { … }`", d="gap"),
     "scatter": _sig("", "count density seed scale yaw dist by", "on of", "of",
                     form="`scatter(count: 9) on s of { … }`"),
     "mirror": _sig("axis?", "normal at by", "of", "of",
-                   form="`mirror(axis: x) of { … }`", either="axis|normal"),
+                   form="`mirror(axis: x) of { … }`", either="axis|normal", d="at"),
     "connect": _sig("_ _", clauses="with", blocks="with",
                     form="two frame sets: `connect(a, b) with strut(box, 0.1)`"),
-    "strut": _sig("_ thickness?", form="a profile and a thickness: `strut(box, 0.1)`"),
+    "strut": _sig("_ thickness?", form="a profile and a thickness: `strut(box, 0.1)`", d="thickness"),
     # detail
     "panel": _sig("_", "rows cols gap depth dist count seed", "on",
-                  form="`s |> panel(rows: 2, cols: 3) on (planar on s)`"),
-    "inset": _sig("_", "size border depth", "on", form="`s |> inset(size: (1, 1)) on f`"),
-    "fracture": _sig("_", "dist count nx ny nz gap seed", form="`s |> fracture(count: 8)`"),
+                  form="`s |> panel(rows: 2, cols: 3) on (planar on s)`", d="gap depth"),
+    "inset": _sig("_", "size border depth", "on", form="`s |> inset(size: (1, 1)) on f`",
+                 d="size border depth"),
+    "fracture": _sig("_", "dist count nx ny nz gap seed", form="`s |> fracture(count: 8)`", d="gap"),
     # appearance
     "material": _sig("", "name base_colour metallic roughness emission emission_strength "
                      "transmission ior alpha normal flow flow_width",
                      form="`material(base_colour: (1, 0, 0))`"),
     "texture": _sig("", "image pattern colours scale pitch range frame stretch phase decode filter",
-                    form="`texture(pattern: checker)`", either="image|pattern scale|pitch"),
-    "pattern": _sig("_", "scale pitch frame stretch phase", form="`pattern(noise, scale: 4)`", either="scale|pitch"),
+                    form="`texture(pattern: checker)`", either="image|pattern scale|pitch", d="pitch"),
+    "pattern": _sig("_", "scale pitch frame stretch phase", form="`pattern(noise, scale: 4)`", either="scale|pitch",
+                   d="pitch"),
     "mix": _sig("_ _", "mask", form="`mix(a, b, mask: m)`"),
     "smoothstep": _sig("_ _ _", form="`smoothstep(t, 0, 1)`"),
     "clamp": _sig("_ _ _", form="`clamp(t, 0, 1)`"),
@@ -642,6 +662,29 @@ def lone_list_error(head):
     return f"`{head}` takes ONE list, or its values one by one: put every value in the list"
 
 
+NO_SIZE = "a number of things has no size. Multiply it by the size of one, "
+
+
+def distance_slots(head, clauses=()):
+    """The arguments of the built-in `head` that are a distance or a place, as names and indices of
+    operands. On a face the `at:` of a layout is a fraction (Rust twin: `signatures.rs`)."""
+    sig = SIGNATURES.get(head)
+    d = sig.distances if sig else ()
+    return tuple(k for k in d if k != "at") if "on" in clauses and head in STAMP_HEADS else d
+
+
+def count_slot_error(head, slot, vector):
+    """The E-SORT text for a count in a distance slot of a built-in head: `slot` is its name or
+    index, and `vector` says that the value is a vector with a count in it (RULED by the user,
+    2026-12-30). Rust twin: `signatures.rs::count_slot_error`."""
+    names = [o.rstrip("?") for o in SIGNATURES[head].operands]
+    name = slot if not slot.isdigit() else names[int(slot)] if int(slot) < len(names) else ""
+    said = f"`{head}` needs a distance" + (f" for `{name}:`" if name else "")
+    if vector:
+        return f"{said}, and this vector has a count in it: {NO_SIZE}`(0.2 * n, 0, 0)` (§16.1)"
+    return f"{said}, and this argument is a count: {NO_SIZE}`0.2 * n` (§16.1)"
+
+
 def two_sizes(head):
     """The E-ARG text for a `bevel` or `round` with a size by position and by name."""
     return f"`{head}` has two sizes: give it by position or as `radius:`, not both"
@@ -800,8 +843,12 @@ _ANN_FAMILY = {k.lower(): v for k, v in {      # the case of a sort name has no 
 def arg_sort_error(kind, name, param, ann, sort):
     """The E-SORT text for an argument of the sort `sort` that has no meaning for the param
     `param: ann` of the user `fn` or `shape` `name`; else None. It compares families and not
-    sorts: a Group where the param says Solid still builds. `Any` is not known here, and `∅` is
+    sorts: a Group where the param says Solid still builds. One pair of numbers is refused, a
+    Count for a distance (RULED by the user, 2026-12-30). `Any` is not known here, and `∅` is
     a legal nothing (Rust twin: `signatures.rs::arg_sort_error`)."""
+    if sort == "Count" and (ann or "").lower() in ("distance", "length"):
+        return (f"{kind} `{name}` needs a distance for `{param}: {ann}`, and this argument is a "
+                f"count: {NO_SIZE}`0.2 * n` (§16.1)")
     said, legal = _ARG_FAMILIES.get(_ANN_FAMILY.get((ann or "").lower()), (None, ()))
     if said is None or sort in ("Any", "Empty") or sort in legal:
         return None

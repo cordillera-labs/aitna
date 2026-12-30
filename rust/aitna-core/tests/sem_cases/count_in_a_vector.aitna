@@ -1,0 +1,6 @@
+s = shape {
+  param n: count in 1..4 = 2
+  let k = 1
+  let v = (n - k, 0, 0)
+  part a = cube(1) |> move(v)
+}

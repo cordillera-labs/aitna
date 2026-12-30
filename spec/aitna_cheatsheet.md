@@ -1367,6 +1367,9 @@ let     let r: Distance = 0.3                     local value/template (private;
         (sort names are CASE-INSENSITIVE: `Distance` = `distance`, `Solid` = `solid`, …)
 fn      fn cap(r: Distance): Surface = disc(r)    reusable typed function (returns a VALUE)
         An argument must have a meaning for its param: a `Solid` for `r: Distance` is E-SORT.
+        A COUNT IS NO DISTANCE: with `n: count`, `cap(n)`, `cube(n + 1)` and `move((n, 0, 0))` are E-SORT.
+        Multiply it by the size of one: `cap(0.2 * n)`, `cube(6 * n)`. A count times or divided by a number
+        is a plain number, and it fits a size and a `count:`. A literal is a legal distance: `cap(1)`.
         fn arm(p: Frame): Solid = { let a = …  let b = …  result a ∪ b }   block body: `let`/`fn`
         Legal at FILE scope and INSIDE a shape body alike (two r26 authors both hedged on this);
         a shape-body fn sees the shape's params/lets — passing them explicitly is fine but not required.

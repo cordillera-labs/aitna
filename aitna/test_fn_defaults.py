@@ -176,6 +176,9 @@ CASES = {
     "a default of another sort, with no call": (
         model(ONE, "fn b(w: distance = sphere(1)): Solid = cube(w)\n"),
         [("E-SORT", "fn `b` needs a number for `w: distance`, and its default is a Solid")]),
+    "a default that is a count, for a distance": (
+        model("part p = b(2)", "fn b(n: count, w: distance = n): Solid = cube((w, w, 1))\n"),
+        [("E-SORT", "fn `b` needs a distance for `w: distance`, and its default is a count")]),
     "a default reads no name": (model(ONE, "fn b(w: distance = nope): Solid = cube(w)\n"), [("E-NAME", "nope")]),
     "a default reads itself": (model(ONE, "fn b(w: distance = w): Solid = cube(w)\n"),
                                [("E-CONSTR", "the default of `w` depends on itself (`w` → `w`)")]),

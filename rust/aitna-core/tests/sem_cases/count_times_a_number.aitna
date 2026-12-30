@@ -1,0 +1,19 @@
+fn rod(r: distance): Solid = cube(r)
+fn row(m: count): Group = linear(count: m, offset: (1, 0, 0)) of { cube(0.1) }
+teeth = shape {
+  param m: count in 1..9 = 2
+  part t = ring(count: m, radius: 1) of { cube(0.1) }
+}
+s = shape {
+  param n: count in 1..4 = 2
+  let k = 2
+  let step: distance = 0.5
+  part a = rod(6 * n)
+  part b = rod(n * k) |> move((n / 2, 1.0 * n, n * step))
+  part c = ring(count: 2 * n, radius: 1) of { cube(0.1) }
+  part d = row(2 * n)
+  part e = grid(rows: n * k, cols: 2 * n, gap: 1) of { cube(0.1) }
+  part f = teeth(m: 2 * n)
+  part g = rod(floor(n / 2) + 1)
+  part h = map(count: 2 * n + 1) of { i: index -> cube(0.1) |> move((i, 0, 0)) }
+}

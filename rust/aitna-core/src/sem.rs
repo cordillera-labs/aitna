@@ -133,13 +133,13 @@ use crate::relations::{self, ReplacedKind};
 use crate::rigmath::DEFAULT_PERIOD;
 use crate::signature_table::ANGLE_ARGS;
 use crate::signatures::{angle_in_degrees, arg_sort_error, of_error, OF_HEADS, degrees_repair, needs_error, builds_mesh_named, builds_mesh_operand, fn_args_error, lone_list_error, operand_names, signature_error, strut_error, two_sizes,
-    UserCall, LONE_LIST, connect_error, minus_error, number_for_vector, two_sides_error, rotate_axis_error, vector_args, MIRROR_AXIS, word_error, WITH_STRUT,
+    count_slot_error, distance_slots, NO_SIZE, UserCall, LONE_LIST, connect_error, minus_error, number_for_vector, two_sides_error, rotate_axis_error, vector_args, MIRROR_AXIS, word_error, WITH_STRUT,
 };
 use crate::vecnorm::hypot2;
-use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, DISTANCE, EASE,
+use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, COUNT, COUNTED, DISTANCE, EASE,
                    EDGES, EMPTY, FACES, FRAME, FRAMED, FRAMESET, GROUP, INCIDENT, LENGTH,
                    MATERIAL, NUMERIC, ONESIDED, PATH, PLANAR, POINT, RANGE, RATIO, RIGGED, SCALAR, SOLID,
-                   SPINE, STRING, SURFACE, TEXTURE, TWOSIDED, UNBOUNDED, UNIFORM, VEC};
+                   SPINE, STRING, SURFACE, TEXTURE, TWOSIDED, UNBOUNDED, UNIFORM, VEC, WHOLE};
 
 /// A semantic diagnostic. Codes are the reference's strings (`"E-NAME"`, …) —
 /// the growing semantic code-set is kept as strings (matching `checker.py`)
@@ -5636,6 +5636,14 @@ impl Sem {
                             "E-SORT",
                             format!("{kind} depth: must be a number (a distance along the host normal), got {}", dt.sort),
                         );
+                    } else if dt.sort == COUNT {
+                        self.err(
+                            "E-SORT",
+                            format!(
+                                "{kind} depth: needs a distance, and this value is a count: \
+                                 {NO_SIZE}`0.2 * n` (§16.1)"
+                            ),
+                        );
                     }
                     // `check_relief` (4680): a non-positive depth LITERAL is E-CONSTR
                     // (relief raises/recesses BY depth — the other direction is the
@@ -7984,7 +7992,11 @@ impl Sem {
             // Python); ratified single-source: general `infer()` mints it, and
             // `leaf_sort` below no longer needs its own special case.
             ExprKind::Num(s) => {
-                Type::new(if s.ends_with('%') { RATIO } else { SCALAR })
+                let whole = const_num(s).is_some_and(|v| v.fract() == 0.0);
+                match s.ends_with('%') {
+                    true => Type::new(RATIO),
+                    false => t(SCALAR, if whole { &[WHOLE] } else { &[] }),
+                }
             }
             ExprKind::Str(_) => Type::new(crate::types::STRING),
             ExprKind::Sort(_) => Type::new(ANY),
@@ -8055,18 +8067,24 @@ impl Sem {
                 }
             }
             ExprKind::Vec(xs) => {
+                let mut any = false;
                 for x in xs {
-                    self.infer(x);
+                    any |= counted(&self.infer(x));
                 }
-                Type::new(crate::types::VEC)
+                t(VEC, if any { &[COUNTED] } else { &[] })
             }
             ExprKind::List(xs) => {
                 let mut elem = Type::new(ANY);
+                let mut any = false;
                 for (i, x) in xs.iter().enumerate() {
                     let t = self.infer(x);
+                    any |= counted(&t);
                     if i == 0 {
                         elem = t;
                     }
+                }
+                if any && elem.sort == VEC {
+                    elem = elem.add([COUNTED]);
                 }
                 group_of(elem, &[])
             }
@@ -8533,7 +8551,7 @@ impl Sem {
                 return Type::new(VEC);
             }
             if is_numeric(&lt.sort) && is_numeric(&rt.sort) {
-                return Type::new(units::kind_join(op, &lt.sort, &rt.sort));
+                return units::join(op, &lt, &rt);
             }
             // An unknown operand gives an unknown result: it can be a Vec or a
             // Texture, and `Scalar` was a guess that the next check read as a fact.
@@ -9047,6 +9065,37 @@ impl Sem {
         self.infer_call(&head_box, pos, named, clauses)
     }
 
+    /// `_check_distances`: E-SORT for a count in an argument of a built-in head that is a distance.
+    fn check_distances(
+        &mut self,
+        h: &str,
+        at: Span,
+        pos: &[Expr],
+        named: &[(String, Expr)],
+        words: &[&str],
+    ) {
+        // a group is mapped by a second call on the same node
+        if pos.first().is_some_and(|p| self.elem_override.contains_key(&expr_id(p))) {
+            return;
+        }
+        for slot in distance_slots(h, words.contains(&"on")) {
+            let arg = match slot.parse::<usize>() {
+                Ok(i) => pos.get(i),
+                Err(_) => named.iter().find(|(k, _)| k == slot).map(|(_, v)| v),
+            };
+            let Some(arg) = arg else { continue };
+            let t = self.infer_quiet(arg);
+            let row = |(i, name): (usize, &str)| name == slot || slot.parse() == Ok(i);
+            if t.sort == COUNT && vector_args(h, pos.len(), words).any(row) {
+                continue; // one number where a vector goes has a text of its own
+            }
+            if counted(&t) {
+                self.err_at(at, "E-SORT", count_slot_error(h, slot, t.sort != COUNT));
+                return;
+            }
+        }
+    }
+
     /// The head dispatch (`_inf_Call`, 4711). A head bound as a user `fn` resolves
     /// FIRST (declared-wins, GRAMMAR_SPEC §3.6 — matching the evaluator's
     /// `_maybe_fn`); otherwise the builtin vocabulary (so no builtin
@@ -9175,6 +9224,7 @@ impl Sem {
                     self.err_at(e.span, "E-SORT", number_for_vector(&what));
                 }
             }
+            self.check_distances(h, head.span, pos, named, &words);
         }
         // The stamping family's `by:` seat selector (§C) takes a BARE port name:
         // the port resolves per copy in the STAMPED shape, so an inline selector
@@ -10105,7 +10155,7 @@ impl Sem {
                         break;
                     }
                 }
-                Type::new(SCALAR)
+                units::integer_fn(h, &argts)
             }
             // ---- bevel ----
             "bevel" => {
@@ -12086,6 +12136,14 @@ fn boolean_op(op: &str) -> Option<&'static str> {
         "∩" => Some("∩"),
         "∖" => Some("∖"),
         _ => None,
+    }
+}
+
+/// `_counted`: is the value a count, or a vector (or a list of vectors) with a count in it?
+fn counted(t: &Type) -> bool {
+    match &t.elem {
+        Some(elem) if t.sort == GROUP => elem.sort == VEC && elem.has(COUNTED),
+        _ => t.sort == COUNT || t.sort == VEC && t.has(COUNTED),
     }
 }
 

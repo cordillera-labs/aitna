@@ -819,7 +819,8 @@ The claim also carries a whole-number property the author never stated —
 correct program the moment it ships. The erasure removes that landmine before
 the gate that would trip on it exists.
 
-**`Count` is deliberately NOT included.** A cardinal stays a cardinal under
+**`Count` is deliberately NOT included.** (`n * 2` CHANGED on 2026-12-30: see "A
+count is not a distance".) A cardinal stays a cardinal under
 arithmetic: `n - 1` counts things and `n * 2` counts things. Only the ORDINAL
 erases, and the asymmetry is the point — a position and a quantity are
 different, which is why they are separate kinds.
@@ -6560,3 +6561,31 @@ pipe, and there the name stays the function.
 **Why a pass on the AST.** A variant of the `fn` stands beside the `fn`, so the default has the scope of the `fn`
 with no rule of its own. Each reader of a call (the evaluators, the rig, the lints) sees a plain `fn`, and the IR does
 not change. The other way, a default at the call, would need a rename of each name that the caller hides.
+
+## A count is not a distance (the user ruled, 2026-12-30)
+
+Two rules that go together, in both checkers. The list of the cases is §3.4 of the semantics.
+
+1. **A count in the place of a distance is `E-SORT`:** at a param of a `fn` or a `shape`, and in each built-in slot
+   that is a distance (`cube(n)`, `move((n, 0, 0))`, `gap: n`). The reason of the user: both are types, so one is not
+   the other, unless the author converts it on purpose.
+2. **A count times or divided by a number is a plain number.** The user: "Count times bare number could convert to
+   the simple number type". This changes the kind arithmetic of 2026-07-29 and 2026-08-17 for the count, where a
+   plain number kept the kind.
+
+**Why rule 2.** `0.2 * n` is the size of `n` things, and it was still a count, so rule 1 alone refused the correct
+program. A first form of rule 2 kept the count for a whole number. It refused `box((-3 * bays, …), (3 * bays, …))` in
+`speedway.aitna`, where a bay is 6 m wide, and accepted the same line with a bay of 6.5 m.
+
+**A count times a count stays a count.** The words of the user do not cover it. By the principle, "is the result a
+number of things?", `rows * cols` is one.
+
+**One table says which slots are distances:** the column `distances` of `vocab.SIGNATURES`. A generated case puts a count
+in each numeric slot of each head and compares the answer with the column, in both languages.
+
+**The type holds the integer and not the text.** `Whole` (a plain integer) and `Counted` (a vector with a count in it)
+are facets of the type. So `let k = 1` and `n - k` give the same answer as `n - 1`.
+
+**Measured.** No program of the 1,303 `.aitna` files needed a repair.
+
+**Not in the rule:** a bare copy index, `move((i, 0, 0))`, and the other pairs of numeric sorts at a param.

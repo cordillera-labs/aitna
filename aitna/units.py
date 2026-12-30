@@ -10,13 +10,33 @@ FRACTION of its anchor rail/path (0→1 = the whole extent); `distance`/`length`
 is ABSOLUTE units along it. Undecidable keeps the historic default (slide:
 absolute, travel: fraction) and the checker warns W-DOF-UNITS."""
 from . import ast as A
-from .types import SCALAR, RATIO, INDEX, COUNT, NUMERIC
+from .types import SCALAR, RATIO, INDEX, COUNT, NUMERIC, WHOLE, T, Type
 
 RATIO_KINDS = ("ratio",)
 ABS_KINDS = ("distance", "length")
 
 
-def kind_join(op: str, a: str, b: str) -> str:
+def join(op: str, a: Type, b: Type) -> Type:
+    """The type of `a op b` for two numbers: `kind_join`, and the facet `Whole` of a plain
+    integer (Rust twin: `units.rs::join`)."""
+    whole = op in ("+", "-", "*") and all(t.sort == COUNT or t.has(WHOLE) for t in (a, b))
+    sort = kind_join(op, a.sort, b.sort, whole)
+    # `2 * n` is a size or a number, and no integer to add to a count
+    return T(SCALAR, WHOLE) if whole and COUNT not in (a.sort, b.sort) else T(sort)
+
+
+def integer_fn(h: str, args) -> Type:
+    """The type of a call of a scalar function: is the result still a number of things? `abs`,
+    `min`, `max` and `mod` of counts and integers with a count is one, and `floor` and `ceil`
+    round a plain number to a plain integer (Rust twin: `units.rs::integer_fn`)."""
+    counts = [t.sort == COUNT for t in args]
+    if h in ("abs", "min", "max", "mod", "floor", "ceil") \
+            and all(c or t.has(WHOLE) for c, t in zip(counts, args)):
+        return T(COUNT) if any(counts) else T(SCALAR, WHOLE)
+    return T(SCALAR, WHOLE) if h in ("floor", "ceil") else T(SCALAR)
+
+
+def kind_join(op: str, a: str, b: str, whole: bool = False) -> str:
     """Pure numeric-KIND arithmetic (opsem §3.8 "DOF units by sort", GENERALIZED
     from the DOF-expression decider below to every numeric-kind binary op —
     ratified DECISIONS.md 2026-07-29): `a`/`b` are `Type.sort` strings, each a
@@ -33,9 +53,13 @@ def kind_join(op: str, a: str, b: str) -> str:
     The algebra, exactly as opsem's DOF-units paragraph states it:
     - an `Index` operand ERASES the result to `Scalar`, for every op — an
       ordinal under arithmetic is a MEASURE, not an ordinal (`i * 0.18` is a
-      distance, `i * pi` an angle). `Count` does NOT erase. ONE exception:
+      distance, `i * pi` an angle). ONE exception:
       `Index / Count = Ratio`, a position over a cardinality being a fraction
       of the run (the `ramp` quotient).
+    - a `Count` stays a `Count` only while the result is a number of things: `n * m`, and
+      `n + m`, `n - 1` with a count or an integer (`whole`, which `join` finds). A count
+      times or divided by a number is a plain number: `6 * n` with bays of 6 m is a size
+      (RULED by the user, 2026-12-30).
     - unitless `Scalar` COERCES to the other operand's kind (`drive + 0.02`
       stays `ratio`) — for every op.
     - `+`/`-`: same-kind preserves (`distance + distance` → `distance`).
@@ -70,8 +94,7 @@ def kind_join(op: str, a: str, b: str) -> str:
     # `i * pi` is an angle. Nothing downstream wants the Index kind, and carrying
     # it would let a later integrality gate (DEFERRED, "Integrality on an authored
     # `let x: index`") refuse `i * 0.1` for a whole-number property the author
-    # never claimed. `Count` is deliberately NOT included: a cardinal stays a
-    # cardinal under arithmetic (`n - 1` counts things), so only `Index` erases.
+    # never claimed. `Count` has a rule of its own, below.
     if a == INDEX or b == INDEX:
         # ONE quotient survives the erasure: a POSITION over a CARDINALITY is a
         # fraction of the run (RATIFIED by Alex, 2026-08-17). This is the `ramp`
@@ -80,6 +103,8 @@ def kind_join(op: str, a: str, b: str) -> str:
         if op == "/" and a == INDEX and b == COUNT:
             return RATIO
         return SCALAR
+    if a == COUNT or b == COUNT:
+        return COUNT if (a == b if op == "*" else whole) else SCALAR
     if op in ("+", "-"):
         if a == b:
             return a

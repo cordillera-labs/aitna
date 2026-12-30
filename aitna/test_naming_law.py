@@ -58,6 +58,7 @@ from . import test_order
 from .checker import check_text
 from .lexer_postfreeze import lex
 from .parser_postfreeze import Parser
+from .rewrite import _walk
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GLOBS = ("aitna/eval/programs/**/*.aitna", "aitna/gallery/**/*.aitna",
@@ -404,6 +405,9 @@ class Program:
         counts = {}
         for st in self.nodes:
             count_names(st, counts)
+        cardinals = {n.name for st in self.nodes for n in _walk(st)
+                     if isinstance(n, A.ParamStmt) and n.kind == "count"
+                     or isinstance(n, A.LetStmt) and (n.ann or "").lower() == "count"}
         out = []
         for st, let, frames, shape in self.lets:
             if counts.get(st.name) != [1, 1]:
@@ -417,6 +421,10 @@ class Program:
                 if st.ann and u.slot.endswith(":dof_expr"):
                     # the annotation sets the unit of the DOF (cheatsheet, UNITS
                     # BY SORT); without the `let` it is lost
+                    continue
+                if st.ann and st.ann.lower() in ("distance", "length") \
+                        and names_in(st.expr) & cardinals:
+                    # `let wide: distance = n` is a conversion: `cube(n)` is an error
                     continue
                 if u.path[0] in ("param:domain", "param:default") and thing(st.expr):
                     continue        # the name of the `let` is the name of the option

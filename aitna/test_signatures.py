@@ -3,7 +3,8 @@
 `grammar_freeze/gen_signatures.py` makes the cases from `vocab.SIGNATURES`. A legal call checks and
 builds. The checker and the build both refuse an unknown name, a surplus operand and an unknown
 clause, in the call form and in the piped form. The checker refuses an unknown word in each named
-argument, and for a row of `vocab.WORD_ARGS` the build does too. An animated number is E-ANIM
+argument, a count is E-SORT in each place that `Signature.distances` lists and in no other
+place, and for a row of `vocab.WORD_ARGS` the build does too. An animated number is E-ANIM
 in each place that goes into the mesh (`vocab.builds_mesh`), by name and by position. An argument that a row lists changes the result.
 The Rust test `rust/aitna-core/tests/signatures.rs` reads the same cases.
 
@@ -65,6 +66,10 @@ def problem(case):
         if case["builds"]:
             return None if said else "an animated value goes into the mesh, with no message"
         return next((f"it does not go into a mesh: {m}" for m in said if f"(`{case['head']}`)" in m), None)
+    if kind == "count":
+        said = [d for d in check_text(src).errors if f"`{case['head']}` needs a distance" in d.msg]
+        return None if bool(said) == case["distance"] else \
+            "a count in a distance has no message" if case["distance"] else "it is no distance"
     found = codes(src)
     asset, said = build(src)
     if kind == "word":

@@ -477,8 +477,24 @@ a radius, a height, a width, a thickness or an angle that is no number ⇒ E-SOR
 an argument of a user fn or shape that has no meaning for its param ⇒ E-SORT, in the checker.
                       The rule compares families: a number, a vector, a place, a shape, a material, a
                       texture, an easing curve, a text. So a `Group` for `s: Solid` is legal, and so is
-                      a number for a `Vec3` (three equal components) or a `Texture` (a constant). A
-                      `Solid` for `n: Scalar` is not. An argument of the sort `Any` is not checked
+                      a number for a `Texture` (a constant). A `Solid` for `n: Scalar` is not. An
+                      argument of the sort `Any` is not checked.
+                      One pair of numbers is refused, a `Count` for a distance: next rule
+a `Count` for a distance ⇒ E-SORT, in the checker. A distance is a param of the sort `distance` or
+                      `length`, a size, a radius, a gap, a pitch, a depth or a place of a built-in
+                      head, and a component of its vector. The column `distances` of
+                      `vocab.SIGNATURES` is the list. On a face, `at:` of a layout is a fraction and
+                      not a distance. The default of a param is an argument for this rule.
+                      A plain number fits a distance, and it fits a `count:` too.
+kind of `n op x`, n a `Count` (is the result a number of things?):
+                      Count : `n + m`, `n - m`, `n * m` with a count m; `n + k`, `n - k` with a plain
+                              integer k; `-n`; `min`, `max`, `mod`, `abs` of counts and plain
+                              integers with a count; `floor(n)`, `ceil(n)`
+                      plain : `x * n`, `n / x` with each number x, also `2 * n`; `n / m`; `n * 50%`;
+                              `n * d` with a distance d; `n + 0.5`; `floor(n / 2)`
+                      A plain integer is an integer literal, `+`, `-`, `*` of plain integers, `floor`
+                      and `ceil` of a plain number, and a `let` with no sort that holds one: a name
+                      for a value never changes its kind. `let w: distance = n` declares a conversion
 bevel sel? r [segments:n] : Solid → Solid{Faces}  (chamfer; global needs Edges, OR a Path|Group sel)
                       n flat faces with sharp edges for each edge (default 1). They touch the
                       arc of `round(r)` at n + 1 points at equal angles. No setting changes n.
@@ -1999,7 +2015,8 @@ undecidable       → historic default (slide: absolute, travel: fraction) + W-D
 The kind is read from the DOF annotation (independent form), else inferred from
 the coupled expression's numeric-kind arithmetic (a bare driver param carries its
 kind; unitless literals coerce, so `drive + 0.02` stays ratio; ratio × distance
-is a distance; distance / distance is a ratio; anything opaque — fn calls, mixed
+is a distance; distance / distance is a ratio; a count times a number is a plain
+number, §3.4; anything opaque — fn calls, mixed
 kinds — is undecidable). The decider is SINGLE-SOURCED (`aitna.units`), consumed
 by both the checker's W-DOF-UNITS and the evaluator, so the warning and the
 behavior cannot disagree. Scaling happens at the joint-row source (fraction

@@ -30,7 +30,7 @@ from .types import (Type, T, group_of, range_of, subtype, accepts, DIM, AXIS,
                     RANGE, SCALAR, VEC, BOOL, NUMERIC, EASE, MATERIAL, TEXTURE, STRING,
                     ANGLE, DISTANCE, LENGTH, COUNT, INDEX, SCALE, RATIO,
                     FACES, EDGES, UNBOUNDED, PLANAR, CLOSED, ONESIDED, TWOSIDED,
-                    FRAMED, UNIFORM, INCIDENT, RIGGED, SPINE, CHARTED, is_shape)
+                    FRAMED, UNIFORM, INCIDENT, RIGGED, SPINE, CHARTED, WHOLE, COUNTED, is_shape)
 import functools
 import math as _math
 from . import fmath as _fmath
@@ -5833,7 +5833,30 @@ class Checker:
             return ANY
         return m(e)
 
-    def _inf_Num(self, e): return T(RATIO) if getattr(e, "ratio", False) else T(SCALAR)
+    def _inf_Num(self, e):
+        if getattr(e, "ratio", False):
+            return T(RATIO)
+        return T(SCALAR, WHOLE) if float(e.val).is_integer() else T(SCALAR)
+
+    @staticmethod
+    def _counted(t: Type) -> bool:
+        """Is the value a count, or a vector (or a list of vectors) with a count in it?"""
+        if t.sort == GROUP:
+            return t.elem is not None and t.elem.sort == VEC and t.elem.has(COUNTED)
+        return t.sort == COUNT or t.sort == VEC and t.has(COUNTED)
+
+    def _check_distances(self, e: A.Call, h: str):
+        """E-SORT for a count in an argument of a built-in head that is a distance."""
+        vectors = vocab.vector_args(h, len(e.pos), e.clause_expr)
+        for slot in vocab.distance_slots(h, e.clause_expr):
+            arg = e.named.get(slot) if not slot.isdigit() else \
+                e.pos[int(slot)] if int(slot) < len(e.pos) else None
+            t = self._infer_quiet(arg) if arg is not None else ANY
+            if t.sort == COUNT and any(slot in (str(i), k) for i, k in vectors):
+                continue            # one number where a vector goes: `_check_vector_args`
+            if self._counted(t):
+                self.err("E-SORT", vocab.count_slot_error(h, slot, t.sort != COUNT), e)
+                return
     def _inf_Str(self, e): return T(STRING)
     def _inf_EmptyLit(self, e):
         return T(EMPTY, elem=T(e.sort) if e.sort else None)
@@ -5883,13 +5906,14 @@ class Checker:
         return ANY
 
     def _inf_VecLit(self, e):
-        for it in e.items:
-            self.infer(it)
-        return T(VEC)
+        counted = any([self._counted(self.infer(it)) for it in e.items])
+        return T(VEC, COUNTED) if counted else T(VEC)
 
     def _inf_ListLit(self, e):
         ts = [self.infer(it) for it in e.items]
         elem = ts[0] if ts else ANY
+        if elem.sort == VEC and any(map(self._counted, ts)):
+            elem = elem.add(COUNTED)
         return group_of(elem)
 
     def _inf_ChoiceSet(self, e):
@@ -6374,7 +6398,7 @@ class Checker:
                          f"arithmetic needs numeric operands.", e)
                 return T(VEC)
             if lt.sort in NUMERIC and rt.sort in NUMERIC:
-                return T(_units.kind_join(e.op, lt.sort, rt.sort))
+                return _units.join(e.op, lt, rt)
             # an unknown operand gives an unknown result: it can be a Vec or a
             # Texture, and `Scalar` was a guess that the next check read as a fact
             if (all(t.sort == "Any" or t.sort in NUMERIC for t in (lt, rt))):
@@ -7157,6 +7181,9 @@ class Checker:
         if dt.sort != "Any" and dt.sort not in NUMERIC:
             self.err("E-SORT", f"{v} depth: must be a number (a distance along "
                      f"the host normal), got {dt.sort}", st.depth)
+        elif dt.sort == COUNT:
+            self.err("E-SORT", f"{v} depth: needs a distance, and this value is a count: "
+                     f"{vocab.NO_SIZE}`0.2 * n` (§16.1)", st.depth)
         lit = (st.depth.val if isinstance(st.depth, A.Num) else
                -st.depth.operand.val if (isinstance(st.depth, A.Unary)
                                          and st.depth.op == "neg"
@@ -7304,6 +7331,7 @@ class Checker:
             self._lint_plain_angles(e, h)
             self._check_prim_arg_sorts(e, h)
             self._check_vector_args(e, h)
+            self._check_distances(e, h)
         self._check_of(e, h)
         # The stamping family's `by:` seat selector (§C) takes a BARE port name:
         # the port resolves per copy in the STAMPED shape, so an inline selector
@@ -7861,7 +7889,7 @@ class Checker:
                 if pt.sort not in (SCALAR, "Any", EMPTY, *NUMERIC):
                     self.err("E-SORT", f"`{h}` takes scalar args, got {pt.sort}", e)
                     break
-            return T(SCALAR)
+            return _units.integer_fn(h, argts)
 
         # bevel (chamfer). Global `bevel r` (all edges) OR selective
         # `bevel <edge-selector> radius:r` where the selector is a Path or a

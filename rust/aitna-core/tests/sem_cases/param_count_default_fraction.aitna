@@ -1,4 +1,4 @@
 s = shape {
   param n: count = 2.5
-  part a = cube(n)
+  part a = cube(0.5 * n)
 }

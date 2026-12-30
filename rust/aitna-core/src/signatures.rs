@@ -25,6 +25,8 @@ pub(crate) struct Signature {
     pub form: &'static str,
     /// Sets of names that give ONE value: a call takes one name of a set.
     pub either: &'static [&'static [&'static str]],
+    /// The operands (by index) and names that are a distance or a place.
+    pub distances: &'static [&'static str],
 }
 
 /// The row of `head`, or `None` for a head that is not built in.
@@ -568,9 +570,36 @@ pub(crate) fn of_error(head: &str, said: &str, is_list: bool) -> String {
     )
 }
 
+/// `vocab.NO_SIZE`.
+pub(crate) const NO_SIZE: &str =
+    "a number of things has no size. Multiply it by the size of one, ";
+
+/// The arguments of the built-in `head` that are a distance or a place (`vocab.distance_slots`).
+/// On a face (`on_face`) the `at:` of a layout is a fraction.
+pub(crate) fn distance_slots(head: &str, on_face: bool) -> impl Iterator<Item = &'static str> {
+    let fraction = on_face && crate::vocab::STAMP_HEADS.contains(&head);
+    let d = signature(head).map_or(&[][..], |s| s.distances);
+    d.iter().copied().filter(move |k| !(fraction && *k == "at"))
+}
+
+/// The E-SORT text for a count in a distance slot of a built-in head (`vocab.count_slot_error`).
+pub(crate) fn count_slot_error(head: &str, slot: &str, vector: bool) -> String {
+    let name = match slot.parse::<usize>() {
+        Ok(i) => operand_names(head).get(i).copied().unwrap_or(""),
+        Err(_) => slot,
+    };
+    let slot = if name.is_empty() { String::new() } else { format!(" for `{name}:`") };
+    let (what, repair) = if vector {
+        ("this vector has a count in it", "`(0.2 * n, 0, 0)`")
+    } else {
+        ("this argument is a count", "`0.2 * n`")
+    };
+    format!("`{head}` needs a distance{slot}, and {what}: {NO_SIZE}{repair} (§16.1)")
+}
+
 /// The E-SORT text for an argument of the sort `sort` that has no meaning for the param
 /// `param: ann` of the user `fn` or `shape` `name`; else `None`. It compares families and not
-/// sorts (`vocab.arg_sort_error`).
+/// sorts, but for a count at a distance (`vocab.arg_sort_error`).
 pub(crate) fn arg_sort_error(
     kind: &str,
     name: &str,
@@ -585,7 +614,14 @@ pub(crate) fn arg_sort_error(
     );
     let place = shape || matches!(sort, "Anchor" | "Vec");
     // the case of a sort name has no meaning
-    let (said, legal) = match ann.to_ascii_lowercase().as_str() {
+    let ann_key = ann.to_ascii_lowercase();
+    if sort == "Count" && matches!(ann_key.as_str(), "distance" | "length") {
+        return Some(format!(
+            "{kind} `{name}` needs a distance for `{param}: {ann}`, and this argument is a count: \
+             {NO_SIZE}`0.2 * n` (§16.1)"
+        ));
+    }
+    let (said, legal) = match ann_key.as_str() {
         "scalar" | "angle" | "distance" | "length" | "count" | "index" | "scale" | "ratio"
         | "float" | "int" | "choice" => ("a number", number),
         "bool" => ("`true` or `false`", number || sort == "Bool"),

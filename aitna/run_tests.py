@@ -8407,10 +8407,20 @@ h = shape {
             ("n1 / i1",   _TYKJ.SCALAR,   []),
             ("i1 * n1",   _TYKJ.SCALAR,   []),
             ("i1 * r1",   _TYKJ.SCALAR,   []),
-            # `Count` is the sibling that does NOT erase — a cardinal stays a
-            # cardinal under arithmetic.
+            # `Count` stays while the result is a number of things. Times or
+            # divided by a number it is a plain number (RULED 2026-12-30).
             ("n1 - 1",    _TYKJ.COUNT,    []),
-            ("n1 * 2",    _TYKJ.COUNT,    []),
+            ("n1 + n1",   _TYKJ.COUNT,    []),
+            ("n1 * n1",   _TYKJ.COUNT,    []),
+            ("max(n1, 2)", _TYKJ.COUNT,   []),
+            ("floor(n1)", _TYKJ.COUNT,    []),
+            ("max(n1, 2.5)", _TYKJ.SCALAR, []),
+            ("n1 + 0.5",  _TYKJ.SCALAR,   []),
+            ("n1 * 2",    _TYKJ.SCALAR,   []),
+            ("2 * n1 + n1", _TYKJ.SCALAR, []),
+            ("n1 / 2",    _TYKJ.SCALAR,   []),
+            ("n1 / n1",   _TYKJ.SCALAR,   []),
+            ("n1 * r1",   _TYKJ.SCALAR,   []),
             # A named constant carries its KIND (AF-27, ratified 2026-08-17):
             # the circle constants are Angles, the growth constants unitless.
             # `f * tau` on a `ratio` f is therefore an ANGLE — which is what
