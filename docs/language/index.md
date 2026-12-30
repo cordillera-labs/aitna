@@ -237,6 +237,8 @@ is normative.
   *Also: chamfer too large, fillet fails, clamp overlap, bevel limit, radius too big, black triangle, dent, W-CUT-NARROW, W-CUT-WIDE, W-CUT-MISS.*
 - [Advice: shorter and clearer programs](errors/advice.md): The messages that are no errors. They show a shorter way, or a style.
   *Also: lint, warning, suggestion, style, refactor, duplicate code, ignore, suppress, silence, noqa, disable rule.*
+- [Hide a message](errors/ignore.md): A comment that hides one message of the tools on one line, when the design is right as it is.
+  *Also: suppress warning, noqa, eslint-disable, pragma, false positive, disable lint, silence, aitna-ignore.*
 - [Errors: materials and pictures](errors/materials.md): A finish that paints nothing, a pattern that does not fit, and a picture file that does not load.
   *Also: material missing, texture not showing, pink, magenta, white model, wrong colour, sRGB, image not found, blurry texture, stretched texture.*
 - [Errors: joints and animation](errors/motion.md): A motion that does nothing, stops, tears the model apart or makes a very long clip.
