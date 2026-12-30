@@ -18,10 +18,10 @@ easing_race = shape {
   part soft = box((-0.17, 0.043, 0.0105), (-0.13, 0.077, 0.04))
   part past = cyl(0.018, 0.03) |> move((-0.15, 0.12, 0.0255))
   part servo = cone(radius_base: 0.02, height: 0.035) |> move((-0.15, 0.18, 0.028))
-  joint run_even = slide even to: (segment((0, 0, 0), (1, 0, 0))) -> a: distance in 0..0.27 rest: 0
-  joint run_soft = slide soft to: (segment((0, 0, 0), (1, 0, 0))) -> b: distance in 0..0.27 rest: 0
-  joint run_past = slide past to: (segment((0, 0, 0), (1, 0, 0))) -> c: distance in 0..0.27 rest: 0
-  joint run_servo = slide servo to: (segment((0, 0, 0), (1, 0, 0))) -> d: distance in 0..0.27 rest: 0
+  joint run_even = slide even to: (segment((0, 0, 0), (0.27, 0, 0))) -> a: ratio in 0..1 rest: 0
+  joint run_soft = slide soft to: (segment((0, 0, 0), (0.27, 0, 0))) -> b: ratio in 0..1 rest: 0
+  joint run_past = slide past to: (segment((0, 0, 0), (0.27, 0, 0))) -> c: ratio in 0..1 rest: 0
+  joint run_servo = slide servo to: (segment((0, 0, 0), (0.27, 0, 0))) -> d: ratio in 0..1 rest: 0
   finish lanes with: grey
   finish even with: orange
   finish soft with: orange
@@ -33,8 +33,6 @@ easing_race = shape {
   animate run_servo pingpong period: 3 ease: steps(5)
 }
 ```
-
-<!-- AF-395: a freed `ratio` moves the wrong distance in a clip, so the slides here use `distance`. When it is repaired, show `ratio in 0..1` with a rail of the real length. -->
 
 ![Animation: a ball, a box, a cylinder and a cone cross four lanes, each in its own way](../images/motion-easing.webp)
 

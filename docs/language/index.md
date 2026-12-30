@@ -128,6 +128,8 @@ is normative.
   *Also: rgb, hex, sRGB, linear, gamma, colour picker, washed out, too bright, color, palette.*
 - [Decals and labels](materials/decals.md): A flat painted shape, stripe, label or logo on a face, with no geometry of its own.
   *Also: decal, sticker, label, logo, marking, stripes, hazard stripes, sign, badge, warning label, stencil, paint a region, text on a surface.*
+- [One finish for many parts](materials/finish-a-list.md): Paint a list of parts with one line, or let a short list of materials repeat over them.
+  *Also: alternate colours, cycle, stripes, palette, multi-material, assign material to selection, zebra, every other, colour sequence, batch.*
 - [Finish](materials/finish.md): The statement that puts a material on a part, a face, one copy of an array, or the whole shape.
   *Also: color(), apply material, assign material, material slot, paint a face, face colour, per-face material, colour a part, base coat, precedence.*
 - [Glass](materials/glass.md): Clear and tinted glass, and other materials that light goes through.

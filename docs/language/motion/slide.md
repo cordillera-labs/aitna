@@ -16,21 +16,20 @@ drawer_box = shape {
   part cabinet = box((-0.12, -0.12, 0), (0.12, 0.12, 0.12)) ∖ box((-0.11, -0.11, 0.01), (0.11, 0.2, 0.11))
   let tray: Solid = box((-0.107, -0.1, 0.0115), (0.107, 0.12, 0.107)) ∖ box((-0.098, -0.09, 0.02), (0.098, 0.108, 0.2))
   part drawer = tray ∪ box((-0.03, 0.12, 0.055), (0.03, 0.135, 0.067))
-  anchor way = segment((0, 0, 0), (0, 1, 0))         # only the direction counts
-  joint pull = slide drawer to: way -> out: distance in 0..0.16 rest: 0.1
+  anchor way = segment((0, 0, 0), (0, 0.16, 0))      # as long as the way of the drawer
+  joint pull = slide drawer to: way -> out: ratio in 0..1 rest: 0.6
   finish cabinet with: grey
   finish drawer with: orange
   animate pull pingpong period: 3 ease: sine.inOut
 }
 ```
 
-<!-- AF-395: a freed `ratio` moves the wrong distance in a clip, so the slides here use `distance`. When it is repaired, show `ratio in 0..1` with a rail of the real length. -->
-
 ![Animation: an orange drawer slides out of a grey cabinet and back](../images/motion-slide.webp)
 
 ## Rules
 
 - **Build the part where the slide is 0.** Here that is the closed drawer.
+- **With a `ratio`, 0 is closed and 1 is the full length of the line.** Make the line longer, and the drawer goes farther.
 - With `distance in 0..0.16`, the value is in metres, and the line gives only the direction.
 - The place where you draw the line does not matter: a slide adds the motion to the place of the part.
 - A slide has no friction and no stop. Its two ends are the numbers after `in`.

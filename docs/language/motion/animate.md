@@ -18,7 +18,7 @@ three_modes = shape {
   part bob = cyl(0.03, 0.05) |> move((0, 0, 0.046))
   part flag = box((0, -0.02, 0.021), (0.07, 0.02, 0.027)) |> move((0.1, 0, 0))
   joint turn = spin hand to: (axis(segment((-0.13, 0, 0), (-0.13, 0, 0.03)))) -> a: angle in 0..tau rest: 0
-  joint jump = slide bob to: (segment((0, 0, 0), (0, 0, 1))) -> s: distance in 0..0.1 rest: 0
+  joint jump = slide bob to: (segment((0, 0, 0), (0, 0, 0.1))) -> s: ratio in 0..1 rest: 0
   joint raise = hinge flag to: (axis(segment((0.1, 0, 0.021), (0.1, -0.01, 0.021)))) -> b: angle in 0..1.4 rest: 0
   finish base with: grey
   finish hand with: orange
@@ -33,8 +33,6 @@ three_modes = shape {
 animate raise once
 ```
 
-<!-- AF-395: a freed `ratio` moves the wrong distance in a clip, so the slides here use `distance`. When it is repaired, show `ratio in 0..1` with a rail of the real length. -->
-
 ![Animation: a hand turns, a cylinder jumps, and a flag lies flat on the same grey base](../images/motion-animate.webp)
 
 ## Rules
@@ -47,7 +45,7 @@ animate raise once
 
 - **`period: 2` is the time of one round in seconds.** `rate: 2` is two rounds in one second. Give one of them.
 - With no time, a round takes 1.6 seconds, and the checker reminds you with `W-ANIM-PERIOD`.
-- `over 0.2..0.8` plays only a piece of the range.
+- `over 0.2..0.8` plays only a piece of the range, in the same unit as the range.
 - **Choose periods that divide the longest one**: 6, 3 and 1.5 seconds. Then the exported clip is short and closes.
 - `once` goes to a clip of its own in the GLB:
 
