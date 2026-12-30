@@ -228,6 +228,36 @@ pub fn ease_word_msg(name: &str, form: &str) -> String {
     )
 }
 
+fn number(env: &mut Env, e: &Expr) -> Option<f64> {
+    match env.eval(e).ok()? {
+        crate::eval::Val::Num(n) => Some(n.f()),
+        _ => None,
+    }
+}
+
+/// The numbers of the one operand of `stops`: a list or a tuple, also under a name, or one number.
+/// Each value reads the scope that it is written in.
+fn list_values(e: &Expr, env: &mut Env, depth: usize) -> Option<Vec<f64>> {
+    match &e.kind {
+        ExprKind::List(xs) | ExprKind::Vec(xs) => xs.iter().map(|x| number(env, x)).collect(),
+        ExprKind::Name(id) if depth < 16 => {
+            if let Some(vs) = env.at_def(id, |env, def| list_values(def, env, depth + 1)) {
+                return vs;
+            }
+            number(env, e).map(|v| vec![v])
+        }
+        ExprKind::Field(base, member) if matches!(&base.kind, ExprKind::Name(_)) => {
+            let ExprKind::Name(alias) = &base.kind else { return None };
+            let inside = |env: &mut Env, def: &Expr| list_values(def, env, depth + 1);
+            match env.at_module_def(alias, member, inside) {
+                Some(vs) => vs,
+                None => number(env, e).map(|v| vec![v]),
+            }
+        }
+        _ => number(env, e).map(|v| vec![v]),
+    }
+}
+
 /// [`eval_ease`] with `at_pos`: is `node` at an Ease position? There an easing
 /// word is its curve first. Below a `let` hop it is not: the name scopes as in
 /// the reference evaluator (a binding first, the family second), so
@@ -270,12 +300,7 @@ fn eval_ease_at(node: &Expr, env: &mut Env, depth: usize, at_pos: bool) -> Optio
         }
         ExprKind::Call { head, pos, .. } => {
             let ExprKind::Name(h) = &head.kind else { return None };
-            let num = |env: &mut Env, e: &Expr| -> Option<f64> {
-                match env.eval(e).ok()? {
-                    crate::eval::Val::Num(n) => Some(n.f()),
-                    _ => None,
-                }
-            };
+            let num = number;
             match h.as_str() {
                 "bezier" => {
                     if pos.len() < 4 {
@@ -290,16 +315,10 @@ fn eval_ease_at(node: &Expr, env: &mut Env, depth: usize, at_pos: bool) -> Optio
                 "steps" => Some(easing::steps(num(env, pos.first()?)? as i64)),
                 "stops" => {
                     // one list/tuple argument, or the values spread positionally.
-                    let items: Vec<Expr> = match pos.first().map(|e| &e.kind) {
-                        Some(ExprKind::List(xs)) | Some(ExprKind::Vec(xs)) if pos.len() == 1 => {
-                            xs.clone()
-                        }
-                        _ => pos.clone(),
+                    let vs = match &pos[..] {
+                        [one] => list_values(one, env, 0)?,
+                        many => many.iter().map(|e| num(env, e)).collect::<Option<Vec<f64>>>()?,
                     };
-                    let mut vs = Vec::with_capacity(items.len());
-                    for it in &items {
-                        vs.push(num(env, it)?);
-                    }
                     Some(easing::stops(&vs))
                 }
                 "reverse" => Some(easing::reverse(eval_ease_at(pos.first()?, env, depth + 1, at_pos)?)),
