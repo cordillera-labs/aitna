@@ -2721,7 +2721,7 @@ impl<'a> Env<'a> {
                 relief::curv_radius(ch, (cavg_u + ox) / e_u, 0.5, (0.25 * span2d / e_u, 0.0))
             };
             if let Some(r) = radius {
-                sag = r * (1.0 - libm::cos(std::f64::consts::PI / relief::HOST_SEG));
+                sag = r * (1.0 - sticker.as_ref().map_or_else(relief::facet_cos, |st| st.facet_cos()));
                 let per_turn = if sticker.is_some() { 48.0 } else { 96.0 };
                 let step = r * (std::f64::consts::TAU / per_turn);
                 let raw = (span2d / 8.0 / step).max(1e-9).log2().ceil() as i64;

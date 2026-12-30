@@ -36,6 +36,11 @@ pub const COINCIDENCE_EPS_FRAC: f64 = 5e-4;
 pub const STRIP_PHASE: f64 = 0.381966;
 
 pub const HOST_SEG: f64 = 48.0; // realize's `_CYL_SEG` — the curved-host facet count
+
+/// The lowest place of a facet of a round wall, as a part of the radius.
+pub fn facet_cos() -> f64 {
+    libm::cos(std::f64::consts::PI / HOST_SEG)
+}
 const MAX_STEPS: i64 = 64; // conform-tessellation cap per profile axis
 
 /// A resolved mark's profile in its host chart — the byte-exact-relevant fields of
@@ -213,7 +218,7 @@ pub fn relief_mesh(
     let sag = [ru, rv]
         .into_iter()
         .flatten()
-        .map(|rr| rr * (1.0 - libm::cos(std::f64::consts::PI / HOST_SEG)))
+        .map(|rr| rr * (1.0 - facet_cos()))
         .fold(0.0_f64, f64::max);
     let sink = 2.0 * sag + (COINCIDENCE_EPS_FRAC * w.max(h)).max(0.05 * depth);
     let (z_top, z_bot) = if kind == "emboss" {

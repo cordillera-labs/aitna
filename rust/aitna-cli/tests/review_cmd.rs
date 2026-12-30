@@ -195,3 +195,59 @@ fn a_finish_on_a_part_of_an_array_has_one_verdict() {
     );
     assert!(none[0]["msg"].as_str().unwrap().contains("region of 'bank__body'"), "{none:?}");
 }
+
+/// A decal on a tube names the mesh below it, so the review reads its faces as the export does.
+#[test]
+fn a_decal_on_a_tube_is_a_finish_that_the_review_reads() {
+    let src = "t = shape {
+  part pipe = sweep(disc(0.05)) along arc((0, 0, 0), 0.3, 0, 1.6)
+  surface wall = tubular on pipe
+  surface tag = quad(0.04, 0.02) on wall @ (40%, 50%)
+  finish tag with: material(base_colour: (0.8, 0.1, 0.1))
+}
+";
+    let (env, _) = review("tube-decal", src, "standard");
+    assert_eq!(env["finish_errors"], serde_json::json!({}));
+}
+
+/// The facets of a ball lie below the face in two directions. A raised mark reaches below the
+/// lowest one, or a slot stays open between the two. `V − E + F = 2` for a ball with no slot.
+#[test]
+fn a_raised_mark_on_a_ball_leaves_no_slot_below_it() {
+    let src = "t = shape {
+  part ball = sphere(0.2)
+  surface skin = spherical on ball
+  surface isle = quad(0.04) on skin @ (35%, 45%)
+  emboss isle depth: 0.008
+}
+";
+    let dir = std::env::temp_dir().join(format!("aitna-ball-slot-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("t.aitna");
+    std::fs::write(&file, src).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_aitna"))
+        .args(["realize", "--json"])
+        .arg(&file)
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let env: serde_json::Value = serde_json::from_slice(&out.stdout).expect("one JSON envelope");
+    let part = &env["parts"][0];
+    let flat = |v: &serde_json::Value| -> Vec<serde_json::Value> {
+        let rows = v.as_array().unwrap();
+        rows.iter().flat_map(|r| r.as_array().cloned().unwrap_or_else(|| vec![r.clone()])).collect()
+    };
+    let pos = flat(&part["positions"]);
+    let point = |i: &serde_json::Value| {
+        let i = 3 * i.as_u64().unwrap() as usize;
+        format!("{:?}", &pos[i..i + 3])
+    };
+    let corners: Vec<String> = flat(&part["triangles"]).iter().map(point).collect();
+    let points: std::collections::BTreeSet<&String> = corners.iter().collect();
+    let edges: std::collections::BTreeSet<_> = corners
+        .chunks(3)
+        .flat_map(|t| [(&t[0], &t[1]), (&t[1], &t[2]), (&t[2], &t[0])])
+        .map(|(a, b)| (a.min(b), a.max(b)))
+        .collect();
+    assert_eq!(points.len() + corners.len() / 3, edges.len() + 2);
+}

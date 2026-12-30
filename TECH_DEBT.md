@@ -3138,3 +3138,11 @@ so nothing is wrong in silence.
 
 **Exit:** the chart gives the normal of the section, and the lines that divide the cells of a relief include the corners of
 the section.
+
+## A shallow engraving on a ball does not open on each facet (2026-12-30)
+
+`sphere(r)` has flat facets, and the middle of a facet lies up to 0.96 % of `r` below the ball. An `engrave` measures its depth
+from the ball. With a `depth` less than that, the floor is above the middle of a facet, so the mark has gaps there. On
+`sphere(0.2)` the limit is 1.9 mm. A wall of a cylinder has the same limit at 0.21 % of `r`. A raised mark has no such limit.
+
+**Exit:** a finer mesh of the host below a mark.

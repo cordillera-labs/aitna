@@ -468,6 +468,18 @@ for _m in ("closed", "euler"):
         ('aitna/eval/programs/tower_crane.aitna', 'yellow_super', _m)
     ] = _PINCH_W1
 
+# --------------------------------------------------------------------------
+# The marks on curved faces (2026-12-30).
+_STICKER_W1 = ("golden wrong by construction: Blender's EXACT union of the letter "
+               "on the bent tube leaves two edges at its foot that four faces use, "
+               "so its mesh is not closed and its euler is 4. The port's mesh is "
+               "closed, with euler 2 at each weld from 0 to 1e-4 m; volume, aabb "
+               "and probe_dist agree")
+for _m in ("closed", "euler"):
+    KNOWN_DIVERGENCES[
+        ('aitna/eval/programs/sticker_marks.aitna', 'pipe', _m)
+    ] = _STICKER_W1
+
 # The integer topology metrics. Exact by nature — and therefore the ones a
 # nondeterministic REFERENCE breaks first.
 TOPOLOGY = ("components", "closed", "euler", "genus")

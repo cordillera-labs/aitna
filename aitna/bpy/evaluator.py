@@ -5600,6 +5600,7 @@ def _membership_closure(sd: A.ShapeDef, dm: dict,
 # --------------------------------------------------------------------------- #
 _HOST_SEG = 48     # realize.py's _CYL_SEG — the curved-host facet-count assumption
 #                    behind the sagitta sink (margin 2× below absorbs drift)
+_SPH_SEG = 32      # realize.py's _SPH_SEG: round the ball, and half of it from pole to pole
 _MAX_STEPS = 64    # conform-tessellation cap per profile axis
 
 
@@ -6554,7 +6555,12 @@ def _apply_relief_group(env, members, raw_parts, part_ix):
         else:
             R = _curv_radius(ch, (cavg_u + ox) / E_u, 0.5, (0.25 * span2d / E_u, 0.0))
         if R:
-            sag = R * (1.0 - fmath.cos(math.pi / _HOST_SEG))
+            low = fmath.cos(math.pi / _HOST_SEG)
+            if sticker is not None and sticker.face == "sphere":
+                # the middle of a facet of a ball lies below the face in two directions
+                low = fmath.cos(math.pi / _SPH_SEG)
+                low = low * low
+            sag = R * (1.0 - low)
             step = R * (TAU / (96.0 if sticker is None else 48.0))
             subdiv = max(0, min(4, int(math.ceil(
                 math.log2(max(1e-9, span2d / 8.0 / step))))))
