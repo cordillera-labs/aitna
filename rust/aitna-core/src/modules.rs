@@ -2,7 +2,8 @@
 //! `aitna/modules.py`.
 //!
 //! ```text
-//! import "rel/path" as p     ->   p.tank   (qualified member access)
+//! import "rel/path" as p       ->   p.tank   (qualified member access)
+//! import std "surfaces" as sf  ->   a module of the standard library
 //! ```
 //!
 //! `rel/path` resolves relative to the IMPORTING file's directory, with a
@@ -25,13 +26,56 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use crate::ast::{Stmt, StmtKind};
-use crate::parser::parse;
+use crate::parser::{parse, STD};
 
 /// A resolution failure carrying a ready-to-report message (the checker attaches
 /// it as an `E-IMPORT`). Mirrors `modules.ImportFailure`.
 #[derive(Clone, Debug)]
 pub struct ImportFailure {
     pub msg: String,
+}
+
+/// The standard library: `(module name, source)`, in name order. It is versioned with the
+/// language and ships in the binary. `grammar_freeze/gen_std.py` writes the table from
+/// `aitna/std/`. A module's path is virtual and is the same in both kernels, because the wire
+/// holds it (`source_ref.path`). The default is the shipped library.
+#[derive(Clone, Copy, Debug)]
+pub struct Library(pub &'static [(&'static str, &'static str)]);
+
+/// The directory of the library modules (`modules.STD_ROOT`).
+const STD_ROOT: &str = "/@std";
+
+impl Default for Library {
+    fn default() -> Self {
+        Library(crate::std_library::MODULES)
+    }
+}
+
+impl Library {
+    fn source(&self, name: &str) -> Option<&'static str> {
+        self.0.iter().find(|(n, _)| *n == name).map(|(_, src)| *src)
+    }
+
+    fn path(&self, name: &str) -> Result<PathBuf, ImportFailure> {
+        if self.source(name).is_some() {
+            return Ok(PathBuf::from(format!("{STD_ROOT}/{name}.aitna")));
+        }
+        let has: Vec<String> = self.0.iter().map(|(n, _)| format!("`{n}`")).collect();
+        let list = if has.is_empty() { String::new() } else { format!("; it has {}", has.join(", ")) };
+        Err(ImportFailure { msg: format!("the standard library has no module `{name}`{list}") })
+    }
+
+    /// `{module name: {export: it can be called}}`: what an unknown name can mean.
+    pub(crate) fn index(&self) -> BTreeMap<String, crate::signatures::Callable> {
+        let exports = |src: &str| {
+            parse(src).unwrap_or_default().iter().filter_map(|st| match &st.kind {
+                StmtKind::Fn { name, .. } | StmtKind::Shape { name, .. } => Some((name.clone(), true)),
+                StmtKind::Let { name, .. } | StmtKind::Def { name, .. } => Some((name.clone(), false)),
+                _ => None,
+            }).collect()
+        };
+        self.0.iter().map(|(name, src)| (name.to_string(), exports(src))).collect()
+    }
 }
 
 /// Import-resolution policy shared down the whole recursion — the Rust analog of
@@ -53,6 +97,11 @@ pub struct Resolver {
     pub import_root: Option<PathBuf>,
     /// Absolute path → in-memory source, consulted before the filesystem.
     pub overlays: HashMap<PathBuf, String>,
+    /// What `import std "…"` reads. A module of it is inside each root.
+    pub library: Library,
+    /// Modules that [`load`] gives as they are, by absolute path: the elaborated modules of
+    /// a program with picks ([`crate::picks`]), which hold the variants of that program.
+    pub prepared: HashMap<PathBuf, Rc<Module>>,
 }
 
 impl Resolver {
@@ -61,7 +110,7 @@ impl Resolver {
     pub fn confined(root: &Path) -> Resolver {
         Resolver {
             import_root: Some(absnorm(root)),
-            overlays: HashMap::new(),
+            ..Resolver::default()
         }
     }
 
@@ -91,6 +140,14 @@ pub struct Module {
     pub src: String,
     /// `alias → child module` for this file's own imports (already resolved).
     pub imports: BTreeMap<String, Rc<Module>>,
+    /// The picks of the file, when [`crate::picks`] elaborated it.
+    pub picks: Option<crate::picks::FilePicks>,
+}
+
+impl std::fmt::Debug for Module {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Module({})", self.path.display())
+    }
 }
 
 /// The local name an import binds under: an explicit `as x`, else the path stem
@@ -103,6 +160,7 @@ pub fn alias_of(alias: Option<&str>, spec: &str) -> String {
         .trim()
         .trim_matches('"')
         .trim_matches('\'')
+        .trim_start_matches(STD)
         .trim_end_matches('/')
         .rsplit(['/', '\\'])
         .next()
@@ -120,12 +178,20 @@ pub fn alias_of(alias: Option<&str>, spec: &str) -> String {
 /// resolves to a stable path to report). Finally, under an active `import_root`,
 /// a path that escapes the root is rejected — confinement lives here, at the one
 /// choke point every import funnels through, so it cannot be bypassed.
+///
+/// A module of the standard library is inside each root. It imports a sibling by its name.
 pub fn resolve_path(
     spec: &str,
     base_dir: &Path,
-    import_root: Option<&Path>,
+    cfg: &Resolver,
 ) -> Result<PathBuf, ImportFailure> {
     let mut p = spec.trim().trim_matches('"').trim_matches('\'').to_string();
+    if let Some(name) = p.strip_prefix(STD) {
+        return cfg.library.path(name);
+    }
+    if base_dir == Path::new(STD_ROOT) {
+        return cfg.library.path(&p);
+    }
     if !p.ends_with(".aitna") {
         p.push_str(".aitna");
     }
@@ -144,7 +210,7 @@ pub fn resolve_path(
             .unwrap_or_else(|_| PathBuf::from("."))
             .join(joined)
     };
-    confine(lexical_normalize(&abs), import_root)
+    confine(lexical_normalize(&abs), cfg.import_root.as_deref())
 }
 
 /// Enforce an active import root (`modules._confine`): a resolved path that is
@@ -230,13 +296,15 @@ pub fn load(
             msg: format!("import cycle: {chain}"),
         });
     }
-    if let Some(m) = cache.get(path) {
+    if let Some(m) = cfg.prepared.get(path).or_else(|| cache.get(path)) {
         return Ok(m.clone());
     }
     // An overlay (in-memory source) is consulted before the filesystem, so an
     // editor / server can resolve unsaved buffers or a fully virtual workspace.
-    let src = match cfg.overlays.get(path) {
-        Some(s) => s.clone(),
+    let std = path.parent().filter(|d| *d == Path::new(STD_ROOT)).and(path.file_stem());
+    let std = std.and_then(|n| cfg.library.source(&n.to_string_lossy()));
+    let src = match std.map(str::to_string).or_else(|| cfg.overlays.get(path).cloned()) {
+        Some(s) => s,
         None => std::fs::read_to_string(path).map_err(|_| ImportFailure {
             msg: format!("cannot find imported file '{}'", path.display()),
         })?,
@@ -254,7 +322,7 @@ pub fn load(
     let mut err: Option<ImportFailure> = None;
     for st in &nodes {
         if let StmtKind::Import { path: spec, alias } = &st.kind {
-            let child = resolve_path(spec, base, cfg.import_root.as_deref())
+            let child = resolve_path(spec, base, cfg)
                 .and_then(|cp| load(&cp, cache, stack, cfg));
             match child {
                 Ok(child) => {
@@ -277,6 +345,7 @@ pub fn load(
         nodes,
         src,
         imports,
+        picks: None,
     });
     cache.insert(path.to_path_buf(), module.clone());
     Ok(module)
@@ -300,9 +369,9 @@ mod tests {
         assert_eq!(alias_of(Some("p"), "lib/parts"), "p");
     }
 
-    /// Unconfined resolution (`import_root = None`) — the common case.
+    /// Unconfined resolution  — the common case.
     fn rp(spec: &str, base: &str) -> PathBuf {
-        resolve_path(spec, Path::new(base), None).expect("unconfined resolve never fails")
+        resolve_path(spec, Path::new(base), &Resolver::default()).expect("unconfined resolve never fails")
     }
 
     #[test]
@@ -329,18 +398,17 @@ mod tests {
 
     #[test]
     fn confinement_allows_inside_and_rejects_escape() {
-        let root = Path::new("/proj/ws");
-        let inside = root; // confine takes an already-normalised root
+        let inside = &Resolver::confined(Path::new("/proj/ws"));
         // a path under the root resolves...
         assert_eq!(
-            resolve_path("lib/parts", Path::new("/proj/ws/src"), Some(inside)).unwrap(),
+            resolve_path("lib/parts", Path::new("/proj/ws/src"), inside).unwrap(),
             Path::new("/proj/ws/src/lib/parts.aitna")
         );
         // ...but a `..` traversal escaping it fails.
-        let esc = resolve_path("../../etc/passwd", Path::new("/proj/ws/src"), Some(inside));
+        let esc = resolve_path("../../etc/passwd", Path::new("/proj/ws/src"), inside);
         assert!(esc.is_err(), "escape should be rejected, got {esc:?}");
         // a sibling directory sharing a prefix is NOT inside (component-wise).
-        let sib = resolve_path("thing", Path::new("/proj/wsextra"), Some(inside));
+        let sib = resolve_path("thing", Path::new("/proj/wsextra"), inside);
         assert!(sib.is_err(), "sibling prefix should be rejected, got {sib:?}");
     }
 
@@ -351,7 +419,7 @@ mod tests {
         let base = Path::new("/virtual/ws");
         let mut r = Resolver::confined(base);
         r.add_overlay(base, "parts", "tank = cyl(0.3, 1.0)\n");
-        let path = resolve_path("parts", base, r.import_root.as_deref()).unwrap();
+        let path = resolve_path("parts", base, &r).unwrap();
         assert_eq!(path, Path::new("/virtual/ws/parts.aitna"));
         let mut cache = HashMap::new();
         let mut stack = Vec::new();

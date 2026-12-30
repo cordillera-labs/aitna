@@ -1298,6 +1298,17 @@ time. Add the repro above to the diagnostics suite in both kernels.
 **Kind:** first-classness gap · found while porting a generative-art sketch
 (2026-08-16) · BOTH kernels (Python `aitna.cli` and `rust` release `aitna check`)
 
+**STATUS — HALF FIXED (2026-12-29).** `group(v)`, `polygon(v)`, `weld(v)` and `weld(group(v))` of a named
+list check and build in both kernels: Rust now follows the name to the list. Two forms stay OPEN:
+
+- `<layout> … of v`. The checkers accept it, Rust stops, and the reference builds another part than
+  for `of [a, b]`. It should cycle `v`, by the naming law. The fix is wide: about a dozen readers in the
+  checkers and the harvest of jointed copies test for a list literal.
+- `catmull(v)`, `polyline(v)` and `loft(v)`. The checkers refuse them on purpose, so to accept them is a
+  change of the language. `agent-plans/2026-08-16-value-returning-map.md` owns it.
+
+The text below is from 2026-08-17, before the evaluator of the reference could read a named list.
+
 **STATUS — UNTRIAGED (2026-08-16); RE-SCOPED 2026-08-17.** Two corrections from
 a red-team of `agent-plans/2026-08-16-value-returning-map.md`, which carries the
 fix as its build step 6:
@@ -1752,7 +1763,12 @@ exits 1.
 **Kind:** silent acceptance · found while the mechanism library took its sizes
 as parameters (2026-12-28) · BOTH kernels
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-29); Alex approved the error.** A value outside the kind, the domain or
+a `where` of the shape is `E-CONSTR`, as the spec says (opsem section 11). The checker asks where the
+argument is a constant. The build asks for each other argument, for each copy of a `map` and for each
+sample of a clip. `aitna export glb --params` and `aitna review --params` ask too. RESEARCH, "A domain
+refused by the build finds wrong programs", has what it found. The table of cases for both kernels is
+`rust/aitna-core/tests/param_domain_cases.json`.
 
 ```
 u = shape {
@@ -1971,15 +1987,32 @@ Pass the driver as an argument, `along_rail(drive)`, and it is found.
 
 ---
 
-## AF-37 — `aitna check` does not read `# aitna-ignore`
+## AF-37 — `aitna check` and `aitna review` did not read `# aitna-ignore`
 
-**Kind:** the two command lines disagree · found with `mechanism_chain`
-(2026-12-28)
+**Kind:** a silent ignore, Rust only · found with `mechanism_chain` (2026-12-28), and again with the
+speedway (2026-12-29)
 
-**STATUS — OPEN, untriaged.** `python3 -m aitna.cli` honours the directive and
-prints no diagnostic for `aitna/assets/lib/mechanism_chain.aitna`. `aitna check`
-prints its three `I-CARRY`. The Rust review reads the directive (`review.rs`); the
-Rust check does not.
+**STATUS — FIXED (2026-12-29).** The cheatsheet documents the directive, and the Python kernel obeyed it. The Rust
+kernel had it only in the text of a message. So the CLI and the IDE printed 310 rows for `speedway.aitna`
+where the reference prints one. `suppress.rs` is the one reader now. The checker, the review and the
+build notes of an export use it. `review --json` sends the rows that a directive covers in the field `silenced`.
+
+What a directive does not touch: a code of severity `error`, an `E-` row of a build, a lost part, an
+image that does not load, and the `not_run` rows. A rule that did not run is no finding.
+`ignore_cases.json` is one table for both kernels, and `ignore_probe` holds the forms in the corpus.
+
+A directive reads the LINE of a row, and 13 codes had another line in Rust than in Python: about 400 rows of the
+corpus, for example each `I-DOUBLE-SIDED` and `I-ARRAY`. The IDE marked the wrong line too. An error after the
+operands took the span of the last operand. `infer` restores the span now, and each suggestion points at its own
+statement. `diag_surface.py` compares the line with the code, so a new difference is red.
+
+**OPEN, three forms that say nothing, equal in both kernels. Each needs a ruling:**
+1. A directive that silences nothing gives no row: `# aitna-ignore: I-CARY` (a typo), or a code that no longer fires.
+   Proposal: a note `N-IGNORE` that names the directive and the code.
+2. A directive with no legal code silences ALL codes: `# aitna-ignore: i-let` acts as `# aitna-ignore`. Proposal: the
+   form with a colon and no code is the case of item 1, and silences nothing.
+3. `W-OVERLAP` is one row for all pairs of a model. A directive on the line of ONE of the parts silences the whole row, so
+   the other pairs go too. `ignore_probe` shows it at the `animation` tier. Proposal: take the covered pairs out of the row.
 
 ---
 
@@ -1996,8 +2029,8 @@ instance now takes its pose from `Env::apply_transform`, the reader that every
 other subject uses. A path port is now in the port record, and `travel` accepts a
 `segment` (a direct `travel … to:<segment>` had no path either).
 Still open, in Rust: a path port that a second instance forwards (`anchor s =
-g.stroke`, read as `m.s`), and `path(axis(…))`, a head that the Rust evaluator
-does not have. Still open, in BOTH kernels, for a ruling: only a `segment` port
+g.stroke`, read as `m.s`).
+The Rust evaluator has the head `path(axis(…))` since 2026-12-29. Still open, in BOTH kernels, for a ruling: only a `segment` port
 rides the pose of its instance. An `arc`, `polyline` or `catmull` port stays where
 the sub-shape wrote it (`_pose_anchor_value`), so `guide() |> move(…)` leaves its
 rail behind. Rust now agrees with the reference on this. No corpus asset uses either spelling, so `ir_equiv`
@@ -2032,7 +2065,7 @@ The library uses neither spelling.
 **Kind:** wrong pose, silent · found while a curved carriage was measured on a
 bench (2026-12-28) · BOTH kernels (the IR is equal, and the pose law is shared)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — OPEN, for a ruling.** Tested again on 2026-12-29: the car is still at `(0, 2, 2)`.
 
 ```
 tram = shape {
@@ -2351,7 +2384,10 @@ not the default.
 
 ## AF-49 — a `param` default that reads a `let` of its shape fails in an instance
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-29).** Both kernels evaluate a default in the scope of its shape (op-sem,
+"Helper shape values"). The fault was larger than this entry said: they evaluated it in the scope of
+the CALLER. A caller with a `let r0 = 0.4` of its own gave the pin a radius of 0.4, with no message. A
+default that reads another param failed too.
 
 ```
 pin = shape {
@@ -2490,7 +2526,9 @@ two ranges.
 
 ## AF-54 — the Python checker refuses a named `frame.normal` as a hinge target
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-29).** A name does not change the result (`test_naming_law.py`), so the
+naming law gives the answer for both faults. In both checkers, `to:v` has the type of the member that
+`v` names. The hinge is accepted, and the bare `attach` over a named axis port is an `E-DOF`.
 
 ```
 x = shape {
@@ -2686,7 +2724,9 @@ index. The checkers must also require the argument of `scale` and `extrude`.
 
 **Kind:** both kernels · (2026-12-28)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-29).** Both checkers refuse it (E-ARG) and name `at:(0.5, 0.5)`. The spec
+gives `at:` a pair, and `center` is a word of `@ center`. The cause was wider: no checker read the `at:`
+and the `roll:` of an `attach`, so each unknown name in them passed too. They now get E-NAME.
 
 ```
 x = shape {
@@ -2697,8 +2737,8 @@ x = shape {
 }
 ```
 
-Both checkers accept it. Rust fails with `unbound name 'center'`. Python leaves
-`q` at the origin and records a skip. `at:(0.5, 0.5)` is right.
+Both checkers accepted it. Rust failed with `unbound name 'center'`. Python left
+`q` at the origin and recorded a skip. `at:(0.5, 0.5)` is right.
 
 **Proposed fix.** Read `center` as `(0.5, 0.5)`, as `@ center` does, or refuse
 it in the checkers.
@@ -3314,7 +3354,21 @@ Blender does not. For a `quad` part both report it.
 **Kind:** wrong material, silent · found while the hexapod got its worn edges
 (2026-12-28) · Rust; the Blender reference is right
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-29).** The two slabs hold the same `quad(0.4, 0.2)`, and the identity of
+a face in Rust was the structure of its node. So `faces from steel` also took the flat faces of the
+outer slab. A node that occurs more than one time in a part now has an identity that names its parent
+too (`select.rs::part_ids`; RESEARCH, "Equal nodes of two operands shared one face identity"). Rust
+gives PAINT 0.1555 and STEEL 0.0179. No GLB of the corpus changed. What stays: the rims of the two
+slabs lie in the same planes, and no rule says which operand owns a face that both have. Blender
+gives all of it to `steel`, and Rust gives the two short sides, 0.0019 m², to the outer slab.
+
+**One case stays OPEN, for a ruling.** Two operands with EQUAL text, which only the part moves apart:
+`let a = cyl(0.1, 0.4)`, `let b = cyl(0.1, 0.4)`, and `part p = plate ∪ (a |> move(…)) ∪ (b |> move(…))`.
+`faces from a` paints both bosses in Rust (0.5649 m²) and one in Blender (0.2809 m²). The wire gives
+the target as a copy of its geometry, and the two copies are equal, so no reader of the IR can tell
+them apart. It needs a new key on the wire that says WHICH occurrence. With the `move` in each `let`,
+the two operands differ, and Rust is right (`operand_faces.rs`).
+
 
 ```
 fn slab_of(thick: Scalar, chamfer: Scalar): Solid = quad(0.4, 0.2) |> extrude(thick) |> move((0, 0, -thick / 2)) |> bevel(chamfer)
@@ -3414,7 +3468,8 @@ point, which is what `loop` says.
 
 **Kind:** file size · found with AF-111 (2026-12-28) · Rust `export glb`
 
-**STATUS — OPEN, untriaged.** `map(count: 6) of { k: index -> leg(…) }` gives six legs whose
+**STATUS — FIXED (2026-12-29),** DECISIONS "Copies of a part share their vertices in the
+GLB". The hexapod is 1.46 MB for 3.23. `map(count: 6) of { k: index -> leg(…) }` gives six legs whose
 parts have equal geometry in their joint frames. The hexapod writes 146 meshes for 146
 nodes. The vertex and index data of the six legs take 2.03 MB of 3.36 MB, and one leg needs
 0.34 MB. The old hexapod did the same with 13 meshes.
@@ -3429,7 +3484,8 @@ nodes. The vertex and index data of the six legs take 2.03 MB of 3.36 MB, and on
 **Kind:** silent acceptance · found when a mast of the hexapod stood in the wrong place
 (2026-12-28) · BOTH kernels
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED** (tested on 2026-12-29 on the 0.2.0 tree): ``E-ARG fn `f` got 2 arguments. It
+takes `a` ``, and the export refuses the program. The rule is in DECISIONS.
 
 ```
 fn stud(r: Scalar, h: Scalar): Solid = cyl(r, h)
@@ -3448,7 +3504,9 @@ a parameter and one of its calls keeps the argument.
 
 **Kind:** a tool that does not see the slow assets · found with AF-111 (2026-12-28) · IDE
 
-**STATUS — OPEN, untriaged.** `ide/tools/pipeline-timings.mjs browser` reports `hexapod`,
+**STATUS — FIXED (2026-12-29).** The report opens a program that imports by a path as one file
+(`inline-imports.mjs`, `workspaceFiles`). Only `spaceship_patrol` is still skipped, by name: its library
+file imports another file. Before, `ide/tools/pipeline-timings.mjs browser` reported `hexapod`,
 `sensor_tower` and `portal_harbor_crane` as `skipped` ("imports a file that the flat browser
 workspace cannot hold"). These are the three heaviest assets that the IDE ships, and it opens
 them as folded sources.
@@ -3462,7 +3520,8 @@ them as folded sources.
 **Kind:** quality limit with no message, a second case of AF-67 · found on the hexapod
 (2026-12-28) · Rust `export glb`
 
-**STATUS — OPEN, untriaged.** The 24 keys cover the SHARED loop. With a gait of 4 s and a
+**STATUS — FIXED** (tested on 2026-12-29 on the 0.2.0 tree): clocks of 4 s and 16 s in one clip
+get 384 keys in 16 s, so 96 for each cycle of 4 s. The 24 keys cover the SHARED loop. With a gait of 4 s and a
 head that looks around in 16 s, the gait gets 6 keys per cycle, and the feet slip. With
 24 keys per cycle the slip between two keys stays under 0.13 mm for a stride of 380 mm.
 
@@ -3478,7 +3537,8 @@ variety from a second harmonic.
 **Kind:** wrong material, silent, and on another part · found by `material_equiv` on the
 hexapod (2026-12-28) · Blender backend; Rust is right
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-29),** with both parts of the proposed fix. The node has an identity, and a
+part that does not hold the operand has none of its faces.
 
 ```
 d = shape {
@@ -3508,8 +3568,11 @@ that consumes the operand.
 **Kind:** red test on `main`, and a depth limit with no message · found while the gates of the
 hexapod ran (2026-12-28) · Rust
 
-**STATUS — half fixed.** #81 gives each test thread 16 MiB (`rust/.cargo/config.toml`), so the
-test passes now. The depth limit is open. `cargo test -p aitna-core --test fn_memo_corpus` aborted
+**STATUS — DONE (2026-12-29).** #81 gives each test thread 16 MiB (`rust/.cargo/config.toml`).
+An evaluation inside more than 256 definitions is now `E-CONSTR` in both kernels, and Rust refuses
+before the end of its stack, in the browser too (RESEARCH, "The stack of the evaluator"). A `fn`
+that calls itself each time, and a chain of 1500 `let`s, ended a release build. The checker refuses
+that `fn`. `cargo test -p aitna-core --test fn_memo_corpus` aborted
 with a stack overflow on `main` at `9063ab67`, without the new hexapod. A test thread has 2 MB. With
 `RUST_MIN_STACK=4194304` the test passes. The least stack for `aitna compile` in a debug
 build, by `ulimit -s`:
@@ -3525,8 +3588,6 @@ uses less, and the browser IDE opens all three.
 
 **What the hexapod does.** It binds each joint angle of a leg to a `let` (`femur_now`), so
 the rams do not evaluate the kinematics again below the scope of the library unit.
-
-**Proposed fix.** Make the evaluator answer a depth limit with an error in place of an abort.
 
 ---
 
@@ -3921,7 +3982,9 @@ strap, a cable duct, a pipe shoe. The boxes then overlap and the rule does not f
 
 **Kind:** false negative · found with AF-100 (2026-12-28) · measured in the Rust review
 
-**STATUS — MEASURED (2026-12-29), not for 0.2.0.** The measurement is at the end.
+**STATUS — OPEN, measured, not planned (2026-12-30).** The suggestion `I-OVERLAP` is written in both kernels on the
+branch `fix/guest-overlap` and is not merged. It gives one row for each host, and it never asks about a guest
+and its host. The reason to leave it out is at the end, with what would open it again.
 
 ```
 sib = shape {
@@ -3970,8 +4033,23 @@ files and 13 IDE examples, without `scatter_dist*` and `coral_heat*`.
 - The cost: the overlap step in Rust goes from 6.0 s to 8.1 s over all files. In Blender it
   goes from 0.05 s to 6.8 s on `solar_concentrator`.
 
-**The option that stays open** is a suggestion, `I-OVERLAP`, for a pair of two guests. A correct
-model receives the finding, so the severity law asks for `I-`. It needs a ruling.
+**`I-OVERLAP` on the corpus (2026-12-30).** The rule asks only about two parts that the author attached to the SAME
+host, and the parts of one copy are one guest. It gives 11 rows on 9 assets:
+
+| assets | what the overlap is |
+|---|---|
+| `studded_plate`, `hull_detail_panel`, `raw_stamp_probe` | a fault |
+| `scatter_dist_probe` | a probe that puts its layouts on one plate on purpose |
+| `hexapod`, `octopod_strider`, `iris_hatch`, `solar_concentrator`, `portal_harbor_crane` | joins that the author made |
+
+So a correct model gets the row more often than a faulty one does. No tier fits a quiet finding: `check --styles` builds no
+mesh, and the four showcases that must review clean run the deepest tier of the review.
+
+**What opens it again:** a signal that separates a join from a fault, for example a source line that states the join.
+
+**Corrected on 2026-12-30:** the seeds of `studded_plate` and `hull_detail_panel`, so that no two pieces touch and none
+hangs over the edge. `raw_stamp_probe` stays: it tests the stamp spellings, all its stamps share one plate, and its wire golden
+is a contract.
 
 ---
 
@@ -4342,7 +4420,10 @@ with `rig = shape {`.
 **Kind:** gap in the gates · found when `texture_equiv --gate` was red on `main` for `sensor_tower`
 (2026-12-28)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-29).** `.github/workflows/gates.yml` runs the material, texture and animation
+gates, the generated files, the Python gate, the tests of `aitna-core`, and clippy. No job ran any of
+them on a pull request before, except single tests of `aitna-core`. Two generators found a difference and exited 0
+(`gen_conformance`, `gen_ast`); they exit 1 now.
 
 The gate compared 15 textures in Python with 19 in Rust. The product was right. The Python harvest
 compiled an asset without its folder, so an `import` did not resolve and its parts were skipped. The
@@ -4381,6 +4462,106 @@ and for `mirror` and `linear` over `p`. `weld(p)` and `group([p, …])` lost the
 **Cause.** `compile.rs::instance_of` followed the name of a `let` and not the name of a
 `part`. The environment then held an empty `Group` for `p`; it now holds the geometry when a
 value reads the name.
+
+**Proposed fix.** Follow the name of a part in `instance_of` and in `combinator_of`. Two
+points need care. Python evaluates a part once, so `p::a` and `q::a` share one `mid`, and
+Rust mints a `mid` for each harvest. A part that has a seat can also move before `q` reads
+it (`evaluator.py::_invalidate_moved_memos`). No corpus asset has this form.
+
+## AF-240 — a vehicle that leans the wrong way on its road raises nothing
+
+**Kind:** false negative in the review · the user saw it in a render (2026-12-29) · measured
+with the Rust CLI
+
+**STATUS — BUILT, WAITS FOR A RULING (2026-12-29).** Local commits 001992e9, aa610f02 and cae2be36
+of the racetrack session. Point 2 is the first point of AF-34, met in a real model.
+
+- **The first rule proposed below is not usable.** 69 of 354 programs hold a jointed part that is
+  deep at rest in a part outside its chain, and nearly all are true joins (a pin in a bore).
+- **Built instead: `W-LEAN`** (a proposed name), at the `animation` tier. It turns the load of a
+  `travel` or `slide` about its direction of motion. It fires when the load cuts the surface and
+  the angles that fit are one interval of 20° at most, and it states the correction. It finds the
+  car below, and it gives no row on the 55 corpus files with a rail.
+- **`not_run` names `W-OVERLAP`** with the reason `tier`, when two unrelated parts meet. The IDE
+  then says "1 check incomplete" on about 104 of 348 models at the default tier.
+- **The small form below has an error:** `thicken(-0.2)` grows the road UP, so it buries the car at
+  each lean. Use `thicken(0.2)`; the table was measured with the wrong sign.
+
+The pace car of `speedway.aitna` (branch `feat/racetrack-showcase`, ce873056) had the wrong
+sign on its lean joint. Its slope across the wheels was −0.398 in a turn where the road has
++0.404. The review reported no fault. This is the small form:
+
+```
+track = shape {
+  param pace: ratio in 0..1 = 0
+  let bank: angle = 22°
+  part road = loft(polyline([(-20, 0, 0), (20, 0, 0)]), polyline([(-20, -10, 10 * tan(bank)), (20, -10, 10 * tan(bank))])) |> thicken(-0.2)
+  let line: Path = polyline([(-15, -5, 5 * tan(bank) + 0.02), (15, -5, 5 * tan(bank) + 0.02)])
+  part car = box((-2, -0.9, 0), (2, 0.9, 1.2)) |> rotz(-pi / 2) |> rotx(-pi / 2)
+  joint run = travel car to:line -> t = pace
+  joint lean = hinge car on run to:(axis(segment((0, 0, -1), (0, 0, 1)))) -> roll = bank   # correct: -bank
+  animate pace loop period: 6
+}
+```
+
+| program | `standard` | `animation` | `mechanism` |
+|---|---|---|---|
+| the program above | nothing | nothing | no fault (`not_run`: `lean` has no domain) |
+| the same, `road` a sheet with no `thicken` | nothing | `W-CLASH`, 0.408 | not measured |
+| the same bodies, placed with no joint | nothing | not measured | `W-OVERLAP`, 0.25 |
+
+There are three causes.
+
+1. The `standard` tier does not look for an overlap, and its `not_run` list is empty. So a
+   report with no finding reads as "no part goes through another part".
+2. `W-CLASH` subtracts the depth at rest, so a part that is as deep at rest as in motion is
+   clean. No other rule reports the depth at rest of this part.
+3. No rule states contact. A car above its road, or with two wheels in the air, has no overlap
+   to report.
+
+**Proposed fix.**
+
+- Report the depth at rest of a jointed part against a part that is not in its joint chain.
+- Name `W-OVERLAP` in `not_run` when a tier does not run it.
+- Let the author state the contact, and derive the lean from it. `travel` takes a `Path`, and a
+  path gives a tangent only. If it takes a path ON a surface, the surface gives the normal, and
+  the angle of the lean is not written. This needs a design; it belongs with the rails on a
+  surface in the organic-form queue of TODO.md. A static rule for a wrong contact follows from
+  that statement and not before it, because a jump or a slide is legal.
+
+## AF-241 — an unknown name gives no hint in Rust, and no checker names the library
+
+**Kind:** weak error message · found while the user proposed the library hint (2026-12-29)
+
+**STATUS — OPEN.** Queued for after 0.2.0.
+
+```
+part p = smothmin(cube(1), cube(2), k: 0.1)   # Rust: E-NAME unknown operator or function 'smothmin'
+part p = clevis_hinge(1)                      # the file imports the module of that name as `hw`; same message
+part p = helix(radius: 0.1)                   # a future library function; same message
+```
+
+Python has `_did_you_mean` in `checker.py`: a table of aliases, then the nearest built-in head within two edits.
+Rust has no such function, and the CLI and the IDE run Rust. So the readers who need the hint do
+not get it.
+
+**Proposed fix.** One rule in both checkers, tried in this order. The message names the first match.
+
+1. The alias table (`subtract` → `difference`).
+2. A member of a module that the file imports: "`clevis_hinge` is in `hw`; write `hw.clevis_hinge`".
+3. An export of the standard library: "`helix` is in the standard library", with the complete
+   `import` line and the call.
+4. The nearest name within two edits, over the built-in heads, the names in scope and the exports
+   of 2 and 3.
+
+**The names of the library** come from an index: module, export, sort, and other words for the same
+thing (`coil`, `spring`, `screw` → `helix`). A build step makes the index from the library source,
+and a test fails when the index is stale. The checker thus reads one table and no library file.
+The index can also feed the completion list of the IDE and a table in the cheatsheet.
+
+**It needs** the import root that DECISIONS ratified (S6: a standard library under a root that the
+language owns). Today `import` takes a path beside the asset, so no message can give a line that
+works from any file. Steps 1, 2 and 4 need no library and can land first.
 
 ---
 
@@ -5017,7 +5198,7 @@ hatch had 94 of these reports.
 
 **Kind:** gap in a tool · found with AF-123 (2026-12-28) · IDE tools
 
-**STATUS — OPEN, untriaged.** The crane, the hatch and the sensor tower are the heaviest
+**STATUS — FIXED (2026-12-29), with AF-115.** The crane, the hatch and the sensor tower are the heaviest
 programs, and the browser report leaves all of them out ("skipped"). `inline-imports.mjs`
 makes one file of a program and its imports, and the report could open that file.
 
@@ -5159,7 +5340,9 @@ pass can also wait until after the first frame.
 **Kind:** gap in a gate · found when `solar_concentrator` moved from plain textures to solid
 patterns (2026-12-28)
 
-**STATUS — OPEN, untriaged.** A solid pattern bakes into an atlas (`aitna_core::atlas`), and
+**STATUS — OPEN; the first step is DONE (2026-12-29).** `texture_equiv` prints the number of texture
+trees whose atlas it does not grade, and names each asset with no graded texture: 78 trees in 15 assets,
+and 13 of these have none. The gate that compares the atlas is not built. A solid pattern bakes into an atlas (`aitna_core::atlas`), and
 `aitna textures` lists no row for it. So `texture_equiv` grades nothing of such an asset and
 prints no message. `solar_concentrator` went from 151 graded textures to 0, and its GLB
 holds four atlas images.
@@ -5188,6 +5371,29 @@ triangles that use it:
 This finds a wrong unwrap, a wrong frame and two charts that share texels. The point
 cases cannot find them. The gate needs no Blender. **First step, cheap:** print the number
 of solid slots that `texture_equiv` leaves out, so that a loss of coverage is visible.
+
+---
+
+## AF-192 — the IDE viewport ignores `ease:`, so its motion differs from the export
+
+**Kind:** IDE defect · found while the embeddable viewer was built (2026-12-29) · browser
+
+**STATUS — OPEN, untriaged.** `tick` in `ide/src/main.js` calls `sweepValue(st.meta, st.phase)`
+and passes no `ease`, although `pose.mjs::sweepValue` accepts a function for it. The clip of the
+GLB has the curve (`anim.rs`), so the same model moves in two ways.
+
+Repro: open `iris_hatch` (`animate aperture pingpong period: 4 ease: sine.inOut`) in the IDE.
+The blades move at a constant speed and turn round abruptly. In the exported GLB, and in
+`<aitna-view>`, they start and stop softly. `sensor_tower` and `solar_concentrator` also have an
+`ease:`.
+
+The IR cannot supply the curve today. Its channel record holds the NAME of the head only: for
+`ease: clamp(remap(sine.inOut, -0.1, 1.1), 0, 1)` the wire says `"ease": "clamp"`.
+
+**Proposed fix.** `channel_tracks` samples the domain of the driver evenly. Let it also return the
+evaluated curve of each channel at even phases, and let the IDE interpolate that list as the
+`ease` of `sweepValue`. This changes the tracks envelope and adds to the wasm. `phaseOfValue`
+then needs the inverse of the curve, so that a channel still starts at its rest pose.
 
 ---
 
@@ -5349,8 +5555,9 @@ checker can steer to `spread: a`.
 
 **Kind:** shape error, silent, both kernels · found in r53 on `ergonomic_saw_grip` (2026-12-29)
 
-**STATUS — OPEN, untriaged.** Each `smoothmin` meshes its result on a voxel of `0.18 k`, and the next
-one samples that mesh again. MEASURED against the field formula of the kernels on a 1 mm grid, with
+**STATUS — FIXED (2026-12-29).** A chain of `smoothmin` is one function now, and the kernels extract its surface
+once (DECISIONS, "A tree of soft operators is one function"). Before that, each `smoothmin` meshed its result on a
+voxel of `0.18 k`, and the next one sampled that mesh again. MEASURED against the field formula of the kernels on a 1 mm grid, with
 the volume of the faceted operands (`k: 0.012`, solids of 9 mm to 30 mm):
 
 | blends | formula | Rust | Blender |
@@ -5359,10 +5566,38 @@ the volume of the faceted operands (`k: 0.012`, solids of 9 mm to 30 mm):
 | 5 | 228.8 cm³ | -1.5 % | -2.5 % |
 | 9 | 303.1 cm³ | -2.2 % | -3.8 % |
 
-So the kernels also differ from each other, by 2.3 % after 12 blends. The cause is read from the code
-and from this pattern. A finer voxel is not measured yet. **Proposed fix.** A `smoothmin` of a
-`smoothmin` keeps the field, and the chain meshes one time at its end. The draft plan
-`2026-12-29-field-sort.md` (not ratified, and not on `main` yet) names the same hidden step.
+The kernels also differed from each other, by 2.3 % after 12 blends. They take the same steps now.
+`sdf.rs::a_long_chain_keeps_its_volume` holds it.
+
+---
+
+## AF-193 — a moved `segment` in a `loft` has another wire form in Rust
+
+**Kind:** wire parity · found with the wing of `night_runner` (2026-12-29) · both kernels
+
+**STATUS — FIXED (2026-12-29).** Rust moves the two ends, and `segment_fields_probe` holds the forms. Before: The geometry is the same, and only the form in the IR differs. For
+a transformed `segment` as a section of `loft([…])`, Python writes the moved `Path`, and Rust
+writes an `Xf` round the segment. `ir_equiv` reports it as a structural FAIL.
+
+```
+m = shape {
+  part a = loft([segment((0, 0, 0), (0, 0, 1)), segment((0, 0, 0), (0, 0, 1)) |> move((1, 0, 0)),
+    segment((0, 0, 0), (0, 0, 1)) |> move((2, 1, 0))])
+}
+```
+
+`$.parts[0].geo.sections[1].$` is `Path` in Python and `Xf` in Rust.
+
+**What the asset does instead.** `polyline([a, b])` in place of `segment(a, b)`. Both kernels
+then write the same bytes, and the GLB does not change.
+
+**Proposed fix.** Rust folds the transform into a `segment`, as it does for a `polyline`.
+
+---
+
+
+
+---
 
 ## AF-252 — a `Frame` of a swept tube is not orthogonal, so it shears the part it poses
 
@@ -5555,3 +5790,1362 @@ circle into the angle, so its curve is a piece of an ellipse. The spec says "an 
 **Proposed fix.** Give `bmesh.ops.bevel` a custom profile for each angle, or move the new vertices of each strip onto
 the arc after the cut. Say in the cheatsheet that `radius:` is the distance along each face: it is the radius of
 the arc at 90° only.
+
+---
+
+## AF-239 — `smoothmin` tests its first operand only
+
+**Kind:** checker hole, both checkers · found with the laws of the field algebra (2026-12-29)
+
+**STATUS — FIXED (2026-12-29).** Each solid is a legal operand on both sides, and a flat shape or a path is `E-SORT` on
+both sides. The laws SWAP of `generative_laws.py` hold it. Before that,
+`smoothmin(sphere(1), sphere(1) |> scale((1, 1, 2)), k: 0.2)` passed, and the same two solids in the other
+order were `E-CAP`. `smoothmin(sphere(1), quad(1, 1), k: 0.2)` passed too, and a flat shape has no inside.
+
+---
+
+## AF-246 — `mesh(s)` and `field(s)` passed the checkers, and no kernel builds them
+
+**Kind:** accepted and not built, loud · found with the laws of the field algebra (2026-12-29)
+
+**STATUS — `mesh` and `field` FIXED (2026-12-29), `bounds` OPEN.** `mesh(s)` is `E-UNBUILT`, as
+`superfrustum` is, and a `let mesh = …` stays legal. `field(s)` is retired (`E-NAME`): it added a tag, and
+each solid has what the tag said. `bounds(g)` has the same defect: the checkers accept it, and no kernel builds it. The
+cheatsheet recommends it as an anchor.
+
+---
+
+## AF-247 — an animated size passed the checker when the argument had a name
+
+**Kind:** checker hole, both checkers · found with the laws of the field algebra (2026-12-29)
+
+**STATUS — FIXED (2026-12-29).** `cube(g)` with an animated `g` was `E-ANIM`, and `cube(size: g)` passed.
+The export then warned and wrote one fixed size. The rule read the positional arguments of a list of heads
+and four labels. It now comes from `vocab.SIGNATURES`: each argument of a head goes into the mesh, unless the
+head is in `vocab.KEEPS_THE_MESH`. So `bevel(g)`, `offset(g)` and `weld(…, fillet: g)` are refused too. No
+committed asset changed. `signature_cases.json` has a case for each place that takes a number.
+
+**What it still does not see:** a value that goes through a shape of the file, `wheel(radius: g)`, and a
+rail, `sweep(p) along segment((0, 0, 0), (0, 0, g))`.
+
+---
+
+## AF-241 — an unknown name gives no hint in Rust, and no checker names the library
+
+**Kind:** weak error message · found while the user proposed the library hint (2026-12-29)
+
+**STATUS — all four steps are BUILT in both checkers (2026-12-29).** The library has an import root
+(`import std "M"`, op-sem §4.1) and no module yet, so step 3 gives a hint with the first module. No
+index is stored: a checker reads the exports from the sources when a name is unknown. Other words for
+an export (`coil` for `helix`) are not built; they need the first entries. The rule is `vocab.name_hint`, and its Rust twin is
+`signatures.rs::name_hint`. `tests/name_hints.json` holds both to one text. The text below is the state
+before the fix.
+
+- **The old table of Python was wrong.** For `subtract` it named `difference`, and `difference(a, b)` is
+  an `E-NAME` too. (Since the ruling of 2026-12-29 the call form is legal, and the infix word is not, so
+  `union`, `difference` and `intersect` need no hint.) A boolean now shows its call form and its sign, with the
+  operands of the author: "write `difference(body, hole)` or `body ∖ hole`". Each replacement is tested: the checker accepts it.
+- **A wrong hint is worse than none.** Two names that are equally near give no hint. Nor does a word
+  whose first letter differs (`ground`, `round`), a short word with a wrong letter (`tube`, `cube`), a
+  name that differs in a digit, a name that another shape declares, or an import that did not load.
+- **One doubtful hint is left:** `liner` gives `linear`. It lacks one letter, as `spere` lacks one of
+  `sphere`, and no general rule parts the two.
+
+```
+part p = smothmin(cube(1), cube(2), k: 0.1)   # Rust: E-NAME unknown operator or function 'smothmin'
+part p = clevis_hinge(1)                      # the file imports the module of that name as `hw`; same message
+part p = helix(radius: 0.1)                   # a future library function; same message
+```
+
+Python has `_did_you_mean` in `checker.py`: a table of aliases, then the nearest built-in head within two edits.
+Rust has no such function, and the CLI and the IDE run Rust. So the readers who need the hint do
+not get it.
+
+**Proposed fix.** One rule in both checkers, tried in this order. The message names the first match.
+
+1. The alias table (`subtract` → `difference`).
+2. A member of a module that the file imports: "`clevis_hinge` is in `hw`; write `hw.clevis_hinge`".
+3. An export of the standard library: "`helix` is in the standard library", with the complete
+   `import` line and the call.
+4. The nearest name within two edits, over the built-in heads, the names in scope and the exports
+   of 2 and 3.
+
+**The names of the library** come from an index: module, export, sort, and other words for the same
+thing (`coil`, `spring`, `screw` → `helix`). A build step makes the index from the library source,
+and a test fails when the index is stale. The checker thus reads one table and no library file.
+The index can also feed the completion list of the IDE and a table in the cheatsheet.
+
+**It needs** the import root that DECISIONS ratified (S6: a standard library under a root that the
+language owns). Today `import` takes a path beside the asset, so no message can give a line that
+works from any file. Steps 1, 2 and 4 need no library and can land first.
+
+---
+
+## AF-254 — `W-CLASH` reports a pin in its eye when a size moves both
+
+**Kind:** a false warning, mechanism tier · found with `octopod_strider` (2026-12-29) · measured in Rust only
+
+**STATUS — OPEN.** The asset has a true hole in the eye now, so it is silent.
+
+```aitna
+# A pin in a solid eye, as a ram has. `size` moves the pin and the eye by the same amount.
+ram = shape {
+  param size: distance in 1..2 = 1
+  param swing: angle in 0..1 = 0.2
+  part link = group([cube((0.1, 0.1, 0.1)), cyl(0.05, 0.4) |> move((size, 0, 0))])
+  part rod = cyl(0.09, 0.1)
+  joint turn = hinge link to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> a = swing
+  joint push = slide rod on turn to:(segment((0, 0, 0), (1, 0, 0))) -> s = size
+}
+```
+
+It gives `W-CLASH` for `link` and `rod`, 0.05 deep, at `size≈1.62`. But the pin has the same depth in
+the eye at each `size` and each `swing`. A build with `size = 1.62` as the default gives nothing.
+
+**Why.** Each pose of the sweep has its own model, with the parts at its `size`. For a pair that only a
+size moves, the baseline is the new parts at the joint values of the REVIEW (`review/clash.rs`, "A size
+moves the meshes too"). The pin is then at 1.62 and the rod still at 1, so the baseline has no overlap.
+The rule is correct for a stroke that stretches a hose, and it cannot tell the two cases apart.
+
+**Proposal.** Take the smaller of two results: the depth over that baseline, and the depth over the rest
+depth of the model of the review. An overlap that is as deep at rest is not made by the motion.
+
+**Work-around.** Drill the eye: `annulus(r_hole, r_eye) |> extrude(l)`.
+
+---
+
+## AF-255 — the mechanism golden of one asset takes 47 min to bake, and the bake stops it at 15 min
+
+**Kind:** a tool limit, reference only · found with `octopod_strider` (2026-12-29)
+
+**STATUS — FIXED in the tool (2026-12-29).** The mechanism tier has a limit of 2 h for each asset. A
+stopped asset keeps its golden, the bake exits 1, and the next `--changed` bakes it again. A full bake of
+the corpus on loaded cores had also stopped `hexapod`, `solar_concentrator` and `portal_harbor_crane`.
+The slow review itself is not faster.
+
+`geo_review_equiv.py --tier mechanism --bake-goldens` stops an asset that gives no record for 900 s
+(`_ASSET_STALL`), and then writes a golden with an error in it. `octopod_strider` took 2814 s on 4 loaded
+cores. Rust takes 23 s for the same review. A full bake of the corpus thus gives a wrong golden for this
+asset, and prints one line about it.
+
+**Why.** `stature` changes the shape of most of the 162 parts, so the sweep of `W-CLASH` builds them again
+for each size. In a sample of 40 s from the later part of the run, `realize` below `_clash_solids` took
+92 %. To key the built parts by their geometry alone, and not by name and geometry, did not help: 2722 s.
+
+**Proposal.** Give a limit for each tier, or let the worker report each model of the sweep as progress. A
+stopped asset must not write a golden.
+
+**Work-around.** Set `_ASSET_STALL` to 9000 for that run.
+
+## AF-292 — a texture that a `fn` returns became a number in arithmetic (FIXED 2026-12-29)
+
+**Kind:** a wrong refusal, both checkers · found with the brushed steel material
+
+```
+fn h(p: Scalar): Texture = pattern(wave, pitch: p)
+let s: Texture = 0.5 * h(0.1)
+let m = material(roughness: smoothstep(s, 0.3, 0.7))   # E-SORT: must be a texture
+```
+
+**Why.** `ann_type` read the result sort `Texture` as unknown (`Any`), and arithmetic with an unknown
+operand gave `Scalar`. The next check read that guess as a fact. The evaluators were correct.
+
+**The repair.** A declared `Texture` stays a Texture, with the facet `TexOpen`: the annotation does not
+say if it is a scalar field or a colour, so a product of it is accepted. An unknown operand gives an
+unknown result, for each sort. The FUNCTION law of `generative_laws.py` holds it: a value from a `fn` is
+the value, with a result sort and with none.
+
+**What it costs.** An operand with no known sort no longer makes a `Scalar`, so an error that only that
+guess found is now found by the evaluator.
+
+## AF-293 — a `wave` of `pitch: p` repeats at 0.987 p
+
+**Kind:** a wrong length in each kernel · found with the brushed steel material (2026-12-29)
+
+**STATUS — OPEN.** The repair moves each picture that uses a pitch wave, so it needs a ruling.
+
+The cheatsheet says that `pitch: 0.006` gives a brush line every 6 mm. The period is `p·π²/10`: 5.92 mm.
+`pitch: 0.0007` gives 0.691 mm. A `noise` has cells of exactly `p`, so a wave and a noise of one pitch do
+not share a period.
+
+**Why.** `WAVE_CYCLES = 10/π²` (`texbake.rs`) is the band frequency of Blender's Wave node. It is correct
+for `scale:`, which counts repeats of the node. A `pitch:` is a length, and the factor stays in it.
+
+**Proposal.** Put the factor in the conversion from `pitch:` to `scale`, for `wave` only, so that a period
+is `p`. Do it one time, with the other changes of the texture output of 0.3.
+
+## AF-294 — a fine texture falls to a coarse raster with no message
+
+**Kind:** a silent loss · found with the brushed steel material (2026-12-29)
+
+**STATUS — OPEN.** A warning is built on the local branch `feat/finished-materials`; its code name waits.
+
+A roughness of two waves, of 0.7 mm and 0.39117 mm, on a plate of 0.4 m: the default export holds 1.3 %
+of the texels that the pattern asks for, and prints nothing. The lines are gone or alias into false wide
+stripes. `texture_bake.atlases[].density_held` of the `--json` review holds the number.
+
+**Why.** The raster of a slot stops at 1024 px and covers each part with that material. One wave of one
+pitch goes in a 1-D strip and is exact; a sum of waves does not.
+
+**Proposal.** Warn when a raster holds too few texels for one repeat of a pattern, with the name of the
+material and `--texel-size`. The output does not change.
+
+# The first environment: `speedway` (2026-12-29)
+
+AF-260 to AF-282 come from `aitna/environments/speedway.aitna`, a whole racetrack in one file. The
+times are of one 4-core cloud machine, with a release build of the Rust CLI. The branch
+changes no kernel.
+
+Four questions had a good answer, and the asset uses it:
+
+- **A bank that changes along a closed path.** `loft` of two closed rails makes one closed
+  sheet. Each rail is a `catmull` through computed points. A `catmull` is linear in its
+  points, so rails with the same knots lie exactly on one surface, and neighbour strips share
+  their edge. Measured on the GLB at laps of 800, 1600 and 4000 m: no gap, no overlap, no
+  triangle that faces down.
+- **A real spacing in metres, with direction.** A `fn` that returns a `Frame`, and
+  `item |> align(station(…))` in a `map`.
+- **A gap.** The strips of the road take a `gap` argument, and the finish line fills it.
+- **Presence per copy.** `mod(k * prime, seats)` gives each person a seat of their own, so
+  the count of people is the share of full seats and no copy is empty.
+
+## AF-260 — a computed list of points cannot reach `catmull`
+
+**Kind:** language gap · Rust and Python
+
+**STATUS — OPEN, untriaged.** A second witness for AF-26 and for the plan
+`2026-08-16-value-returning-map.md`.
+
+```
+t = shape {
+  part x = sweep(disc(0.1)) along (catmull(map(count: 48) of { i: index -> (cos(i * tau / 48), sin(i * tau / 48), 0) }))
+}
+```
+
+`E-ARG`: "catmull takes a single LIST of points". The speedway writes `at(0, …)` to
+`at(64, …)` in its source, and no parameter can change the number of knots.
+
+**Proposed fix.** The plan above. This asset is a test of it: `rail` becomes one line.
+
+## AF-261 — a clip has 25 keys, so a car on a long path leaves the road
+
+**Kind:** wrong motion in the export, silent · Rust `export glb`
+
+**STATUS — FIXED for the car (2026-12-29).** An export takes 24 keys for each second of a clip now,
+so the lap of 36 s has 864 keys. With 10 keys for each second the car was at most 8 mm from the road.
+A clip that is long and fast enough can still leave its path, and nothing says so. The report: `anim::DEFAULT_KEYS` is 24 for each cycle, and the keys join
+with straight lines. The pace car travels 1600 m in one cycle, so its keys are 68 m apart.
+Between two keys in a turn the car is up to 4.0 m from its line, and up to 1.6 m above or below
+the road. No message says so. The IDE places the car on the exact path; there only the lean
+comes from a table, and it is wrong by at most 1.0° (14 mm at a wheel).
+
+The channels of one clip also share the keys. The flags swing in 3 s and the lap takes 36 s,
+so a flag has two keys for each swing. `--clip lap=pace --clip wind=wind` repairs the flags and
+not the car.
+
+**Proposed fix.** Choose the keys by an error length, as the engine-ready export plan does
+for curves: split an interval until the pose at its middle is within the error. Until then,
+warn when a `travel` leaves its path by more than that length.
+
+## AF-262 — a stamp of a `shape` makes a mesh and a material for each copy, and nothing says so
+
+**Kind:** cost with no message · Rust exporter · more evidence for AF-113 and AF-120
+
+**STATUS — OPEN, untriaged.** 4,000 cubes in a `grid`:
+
+| the element | meshes | draws | materials | file |
+|---|---|---|---|---|
+| a solid, `finish seats with:[a, b, c]` | 1 | 3 | 4 | 2.9 MB |
+| a `shape` with one part and one finish | 4,000 | 4,000 | 1,001 | 6.1 MB |
+
+The two spellings look equal to an author. The 1,001 materials are copies of one material.
+So the speedway stamps `fn`s that return solids, and has 156 draws.
+
+**Proposed fix.** After AF-113 is fixed, share equal materials too. In the cheatsheet, say
+in "Combinators" that a stamp of solids is one mesh, and a stamp of shapes is one for each part of
+each copy.
+
+## AF-263 — a procedural pattern on a long surface is one atlas, so it has no grain
+
+**Kind:** missing capability, silent · Rust exporter · **the most important finding of this asset**
+
+**STATUS — RULED 2026-12-29, not built.** Step 1 below comes after release 0.2.0, and step 2 in
+0.3. The tile stays behind `uv:chart`, and the default does not change. **CORRECTED 2026-12-29:**
+the first text said that an image does not
+repeat either. That was wrong: the probe read only `TEXCOORD_0`, and its image had not loaded.
+
+```
+road = shape {
+  part lane = loft(polyline([(0, 0, 0), (1000, 0, 0)]), polyline([(0, 10, 0), (1000, 10, 0)]))
+  finish lane with:texture(pattern: noise, pitch: 0.1)
+}
+```
+
+The GLB holds one atlas of 1024 texels for the 1000 m, so a texel is about 1 m and the noise
+of 10 cm is gone. No message says so. `uv:chart` does not change this on a loft.
+
+| the finish | on a loft | on a flat face with `uv:chart` |
+|---|---|---|
+| `texture(image:, pitch:)` as colour, roughness or bump | repeats in metres | repeats in metres |
+| `texture(pattern:, pitch:)` | one atlas | repeats in metres |
+| a composed tree with a `pitch:` leaf, such as `0.6 * img` | loses its pitch (`W-TEX-UNITS`) | loses its pitch (`W-TEX-UNITS`) |
+
+So a real asphalt in this asset needs a picture for each tone, in the source as text, although
+Aitna has the noise, the cells and the algebra to make it.
+
+**Six of the seven patterns repeat today.** Measured on a flat face with `uv:chart` and
+`pitch: 0.1`. "Seam" is the mean step of grey from the last column of the tile to the first,
+beside the largest step inside the tile:
+
+| pattern | tile | seam / inside | repeats |
+|---|---|---|---|
+| checker | 0.200 m | 107 / 107 | yes |
+| grid | 0.100 m | 0.0 / 98.6 | yes |
+| dots | 0.800 m | 0.2 / 5.2 | yes |
+| voronoi | 0.800 m | 1.1 / 1.4 | yes |
+| noise | 0.800 m | 0.8 / 1.0 | yes, its lattice wraps after 8 cells |
+| wave | 0.099 m | 1.0 / 2.0 | yes |
+| gradient | the whole face | 230 / 23 | no, it is a ramp |
+
+**Proposed fix, in two steps.**
+
+1. **Let a sheet use the tile.** `solid_trees` sends each pattern leaf to the atlas, except with
+   `uv:chart`, and a loft has no chart there. Give `uv:chart` on a loft, a sweep and a revolve the
+   box projection in metres that an image already gets. The bake (`bake_tile`), the repeating
+   sampler and the UV set in metres exist.
+2. **Keep the pitch of a composed tree.** When the tiles of all leaves have a common multiple,
+   bake that tile one time. With pitches in whole ratios it exists: 8p for noise, dots and
+   voronoi, 2p for checker, p for grid. A `wave` has a tile of π²/10 · p, so it needs its pitch
+   rounded to whole bands, as `for_chart` does now. Limit the ratio, and keep `W-TEX-UNITS` for a
+   tree with no common tile.
+
+**One point needs a ruling.** Under `uv:box` a pattern is a solid field (ruling S1), and a 2-D tile
+is another field. On a banked road the two differ. So the tile must stay behind a word of the
+author (`uv:chart`), and the default stays solid. Then the exporter should warn when the texel of
+an atlas is larger than the `pitch:` of a leaf.
+
+**The period must be longer than 8 cells.** `metric_tile` holds 8 cells of noise, dots or
+voronoi. Stones of 3 cm then repeat each 24 cm, and a baked sample of the four patterns shows
+the repeat at once. The lattice can wrap at 32 or 64 cells: 64 cells of 3 cm are a tile of 1.9 m,
+and 1024 texels give 16 to each cell. Without this, step 1 is good for a relief and a soft
+colour, but not for the stones of an asphalt.
+
+**What the road uses after each step.** After step 1: `noise` as the colour, one for each tone, and
+`voronoi` as the relief. The stones as colour over soft patches are two patterns in one channel,
+so they wait for step 2, and the generated pictures stay until then.
+
+**Size of the work.** Step 1 is small: the choice of the path for a slot, the UV writer, and the
+same choice in the Blender reference. Step 2 is of medium size: the common tile, a periodic
+evaluation of each leaf in `bake_node_tile`, its Python twin, and the op-sem. Both need cases in
+`texture_equiv`, and new goldens for the assets that change. Step 1 needs no wire change.
+
+## AF-264 — an image that the exporter cannot decode becomes the marker, with no message
+
+**Kind:** silent wrong output · Rust exporter · compare AF-142
+
+**STATUS — OPEN, untriaged.** This PNG has 2 × 2 texels and a palette of two colours:
+
+```
+im = shape {
+  part tile = quad(4, 4)
+  finish tile with:texture(image: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACAQMAAABIeJ9nAAAABlBMVEV7s4aPPo1jcmezAAAADElEQVR4nGNoYGIAAAGIAIOJdezpAAAAAElFTkSuQmCC", pitch: 1)
+}
+```
+
+`check` reports no error. `export` returns 0, prints no warning, and writes a baked picture of the
+magenta "missing texture" marker. Measured:
+
+| the file | result |
+|---|---|
+| PNG with 8 bits (RGB, RGBA, grey, palette), PNG grey with 16 bits, JPEG | correct |
+| PNG with 1 bit, PNG palette with 1 or 4 bits | the marker, **no message** |
+| GIF | the marker, with `W-TEX-IMAGE` |
+
+The GIF fails in `embedded_image`, which reads the magic number, and the warning is there. The
+PNG passes that test and fails later, where nothing reports it.
+
+**Proposed fix.** Decode the packed PNG forms: paint programs write them to save space. An image
+that does not decode is an ERROR of the export that names the file, or the first characters of a
+data URI, and the reason. A return code of 0 hides a wrong model.
+
+## AF-265 — the alpha of a base colour image does not cut holes
+
+**Kind:** silent wrong output · Rust exporter
+
+**STATUS — OPEN, untriaged.** An RGBA image as `base_colour:` keeps its alpha in the file, but the
+material has no `alphaMode`. So the holes of a wire mesh or of a leaf are filled. A flush decal
+does cut its image. The fence of the speedway is geometry for this reason.
+
+**Proposed fix.** Write `alphaMode: MASK` when the image of `base_colour:` has transparent texels.
+
+## AF-266 — each distinct `pitch:` adds a UV set to the meshes of the asset
+
+**Kind:** size of the export · Rust exporter
+
+**STATUS — OPEN, untriaged.** Each tile length gets a UV set for the whole asset, and a mesh also
+carries the sets with lower numbers. With eight pitches, a draft of the track was 42 MB and a
+vertex had up to nine UV sets. With two pitches it was 32 MB.
+
+**Proposed fix.** Write only the sets that the material of the primitive reads. Or write one set
+in metres and let `KHR_texture_transform` hold the scale.
+
+## AF-267 — a `fn` inside a block switches the memo off for all calls below it
+
+**Kind:** compile time, silent · Rust evaluator
+
+**STATUS — OPEN, untriaged.** `Env::memo_key` returns nothing while `local_fns > 0`.
+
+```
+s = shape {
+  fn wave(x: scalar): scalar = sin(x * 1°) + tan(x * 0.5°) * cos(x * 2°) + max(min(x, 9), 2) * tan(x * 3°)
+  fn rail(y: distance): Path = {
+    fn k(i: index): Vec3 = (i, y, wave(i))
+    result catmull([k(0), k(1), k(2), k(3), k(4), k(5), k(6), k(7), k(8), k(9), k(10), k(11), k(12), k(13), k(14), k(15)])
+  }
+  part strips = map(count: 60) of { i: index -> loft(rail(i + 1), rail(i)) }
+}
+```
+
+The evaluation takes 1778 ms. With `fn k(i, y)` beside `rail` in place of inside it, it takes
+41 ms, and the mesh is equal. In the speedway the same edit took the evaluation from 3.5 s to
+1.4 s.
+
+**Proposed fix.** Switch the memo off only for a call whose body can reach the name of a
+local `fn`. `FnFacts` already lists the callees.
+
+## AF-268 — `tan` of a degree value is exact, and about 80 times slower
+
+**Kind:** compile time, silent · Rust evaluator
+
+**STATUS — OPEN, untriaged.** In the program of AF-267, with `k` beside `rail`,
+`wave(x) = tan(x * 1°)` takes 843 ms and `tan(x * 0.0174533)` takes 10 ms. `sin(x * 1°)`
+takes 26 ms. An angle that a person writes in degrees is the normal case. The speedway now takes
+two tangents in all, and eases the slope and not the angle.
+
+**Proposed fix.** Find what the exact tangent does that the exact sine does not. A quotient of
+two values that the evaluator already has should not cost 30 sines.
+
+## AF-269 — each copy of a boolean is computed again
+
+**Kind:** compile time · Rust realizer
+
+**STATUS — OPEN, untriaged.**
+
+```
+t = shape {
+  let b: Solid = box((0, 0, 0), (5.2, 0.05, 0.5)) ∖ weld(linear(count: 9, offset: (0.52, 0, 0), at: (0.52, 0, 0.4)) of { cube((0.06, 1, 0.5)) })
+  part x = map(count: 14) of { k: index -> map(count: 60) of { r: index -> b |> move((0, r, r)) } |> move((k * 30, 0, 0)) }
+}
+```
+
+One `b` takes 4 ms. 840 copies take 3.1 s, although `let` binds one value. So a bench with
+slots between its seats is not possible, and the bench of the speedway is a group of quads.
+
+Plain solids pay too. The crowd of the speedway is 10,584 copies of two solids, a torso and a
+head. Alone it takes 588 ms: 314 ms to realize and 196 ms to evaluate. A box, a prism or a hull
+as the person changes the total by at most 7%, and a constant place for each person saves 9%.
+So the number of copies sets the time, and the asset cannot reduce it without fewer people.
+
+**Proposed fix.** Keep the mesh of a solid by its content hash inside one build, and move the
+copy. The copies of AF-113 then also have one source.
+
+## AF-270 — `fill` of a path disappears with no message
+
+**Kind:** silent wrong output · Rust
+
+**STATUS — FIXED (2026-12-29).** The export builds the region. The report was:
+
+```
+r = shape {
+  part field = fill(circle(3))
+  part post = cube(1)
+}
+```
+
+`aitna check` reports nothing. `aitna export glb` writes `post`, does not write `field`, prints
+"1 parts" and returns 0.
+
+**Proposed fix.** Build the region, because a closed planar path has one. Or refuse it in the
+checker.
+
+## AF-271 — a parameter set that breaks a `where` still builds
+
+**Kind:** silent · Rust `export glb --params`
+
+**STATUS — OPEN, untriaged.**
+
+```
+r = shape {
+  param size: distance in 1..4 = 1
+  where size <= 2
+  part post = cube(size)
+}
+```
+
+`aitna export glb r.aitna --params '{"size": 3}'` writes the file and prints no message. The
+cheatsheet says that "an out-of-rule tuning is rejected, not silently built". The speedway has
+such a rule, because a stand of more than 900 rows makes an array of more than 10,000 copies.
+
+**Proposed fix.** Evaluate each `where` with the parameters of the build, and refuse with
+`E-CONSTR`.
+
+## AF-272 — a rigid motion that an `align` makes is a geometry channel
+
+**Kind:** wrong classification · Rust exporter
+
+**STATUS — FIXED 2026-12-29 in the Rust export and the live view, with AF-303.** The exporter reads
+the motion from the compiled part, so an `align` is the same as a `move`. The last sentence of the
+proposal (`up:` on `travel`) is not built. The report was:
+
+`car |> align(station(drive))` with an animated `drive` moves a
+rigid body. The exporter reports `W-ANIM-GEOM` ("rebuild the mesh per frame") and writes no
+motion, and the checker reports nothing. The cheatsheet allows a channel to feed "rigid
+transforms". The author then needs `travel` for the place and a second joint for the lean.
+
+**Proposed fix.** Count `align` with `move` and `rot*`. A `Frame` on a path that also gives the
+lean would make one joint of the two: `travel car to:rail`, with `up:` from a `fn`.
+
+## AF-273 — the review reads each object of a landscape as a loose part
+
+**Kind:** false reports, and time · Rust review
+
+**STATUS — OPEN, untriaged.** The review of the speedway takes 27 s, and it reports `W-FLOAT`
+for 77 parts: trees, a wall, a car park. Nobody attaches a tree to a sheet of grass. An
+earlier version also had 19 `W-ZFIGHT`. They were real, and the asset has none now, but an
+author must find them between the others.
+
+**The false rows are gone (2026-12-29).** Above 600 separate pieces the review measured no contact, and
+it reported each unrelated part above the ground. It measures whole parts there now, in both kernels,
+and the speedway gets no `W-FLOAT`. What stays open is the opposite: the tolerance is 9.3 m on this
+scene (TECH_DEBT, "The contact tolerance grows with the scene").
+
+**Proposed fix.** A part that says that it is the ground (a word on the part, for a ruling).
+Things that stand on it or over it do not float.
+
+## AF-274 — the IDE shows nothing for a model of more than about 65 m
+
+**Kind:** the asset is invisible, no message · IDE
+
+**STATUS — OPEN, untriaged.** `ide/src/main.js` makes the camera with `near` 0.01 and `far` 100.
+`fitCamera` puts it 1.6 diagonals from the model and does not change them. So all of a model
+with a diagonal of more than about 65 m is behind the far plane. The IDE says "model ready"
+and draws a black view. The speedway has a diagonal of 1.3 km.
+
+**Proposed fix.** One line at the end of `fitCamera`, tested here in a local build and not
+committed: `camera.near = Math.max(0.01, s / 2000); camera.far = Math.max(100, s * 10);
+camera.updateProjectionMatrix();`. Do the same when a share link sets the camera. The near
+plane also needs to follow the zoom, so that a person can go down to a seat.
+
+## AF-275 — four programs that pass `check` and fail in the export
+
+**Kind:** the checker is too weak · Rust · found by the four modules of the speedway
+
+**STATUS — OPEN in part, untriaged.** The first two lines are fixed: the first is `E-ARG` in the
+checker, and the second builds. The last two still pass `check` and fail in the export. The table is the first report: no program had a diagnostic.
+
+| the line | the export says |
+|---|---|
+| `fn peg(size: distance, tall: distance): Solid = cube((size, size, tall))`, then `peg(1)` | fn 'peg' missing arg 'tall' |
+| `let place_at: Vec3 = (1, 2, 3)`, then `cube(place_at.x)` | cannot evaluate Field(…) |
+| `let empty: Scalar = 3`, then `cube(empty)` | cannot evaluate Empty(None) |
+| `loft(row(0) @ 0.2..0.6, row(1) @ 0.2..0.6)`, where `row` gives a `catmull` | `@` on this value is outside the flat-chart slice |
+
+The cheatsheet documents the last form ("path @ 0.2..0.6 → sub-Path"). An author reads VALID and
+finds the fault only in the export, and the text of the second and the third message does not
+help.
+
+**Proposed fix.** Report a missing argument as `E-ARG`, as the call of a primitive does. Refuse
+the name `empty` for a binding, or let it work. Build `.x` of a `Vec3` and the sub-path, or refuse
+both in the checker.
+
+## AF-276 — `offset` of a region with an inner corner is wrong
+
+**Kind:** wrong geometry, silent · Rust
+
+**STATUS — OPEN, untriaged.** `polygon([(0, 0), (2, 0), (2, 1), (1, 1), (1, 2), (0, 2)]) |> offset(0.1)`
+puts the outer corners at −0.071 and 2.071 and the inner corner at (0.929, 0.929). A parallel
+outline has them at −0.1, 2.1 and (1.1, 1.1). Each corner moves 0.1 away from the middle of the shape, along
+its diagonal, so the inner corner moves into the material.
+
+**Proposed fix.** Move each edge along its own normal, and intersect the neighbours.
+
+## AF-277 — a polygon that crosses itself has no diagnostic
+
+**Kind:** silent wrong output · Rust
+
+**STATUS — OPEN, untriaged.** `polygon([(0, 0), (1, 2), (2, 0), (2.15, 0), (1.15, 2), (0.15, 0)]) |> extrude(0.12)`
+passes `check`, exports, and fills the wrong area.
+
+**Proposed fix.** A warning at build time that names the two edges that cross.
+
+## AF-278 — `sweep` refuses a triangle where it accepts a square
+
+**Kind:** false refusal · Rust
+
+**STATUS — OPEN, untriaged.** `sweep(ngon(3, 0.044))` along a polyline of six points (the arms of a
+spectator) fails with "profile is wider than the rail's turn radius". The same line with
+`ngon(4, 0.044)` builds. The two profiles have one radius. The rail is
+`polyline([(-0.055, 0.3, 0.43), (-0.255, 0.05, 0.23), (-0.18, -0.01, 0.42), (0.18, -0.01, 0.42), (0.255, 0.05, 0.23), (0.055, 0.3, 0.43)])`.
+
+**Proposed fix.** Measure the width of the profile and not the sample that the message names.
+
+## AF-279 — a smooth curve has one price
+
+**Kind:** cost, language gap · both kernels
+
+**STATUS — OPEN, untriaged.** A `disc` has 48 sides at each size, and a `catmull` has 10 steps for
+each span. A disc of 1 cm radius with a height of 1 cm has 188 triangles. `ngon` has the number
+that the author wants, but it shades flat. So the crew, the crowd and the cars had to choose
+between a visible facet and ten times the triangles. The working escape is a `hull` that contains
+one small curve: it shades smooth, and that looks like a side effect and not a promise.
+
+**Proposed fix.** Choose the steps by an error length, as the engine-ready export plan does
+("one error length for all curves"). This asset is a test of it.
+
+## AF-280 — `W-LOFT-CROSS` fires on a ring that is closed in both directions
+
+**Kind:** false advisory · Rust review (`review.rs::loft_cross_advisories`)
+
+**STATUS — FIXED (2026-12-29), both kernels.** The review takes the vertices at one position as one
+vertex, so the two sides of the seam are neighbours. The Python kernel gave no report for this ring,
+because Blender holds f32 positions, but its test had the same gap.
+
+A thin tube around the track is a loft whose sections are closed
+curves, and whose last section is the first one again. The review says that its wall passes through
+itself. It does not. The mesh of this ring has 240 triangles, each edge has two faces, and the signed
+volume is positive:
+
+```aitna
+a = shape {
+  fn r(o: distance, z: distance): Path = catmull([(o, 0, z), (0, o, z), (-o, 0, z), (0, -o, z), (o, 0, z)])
+  part cable = loft([r(5, 1.02), r(4.98, 1), r(5.02, 1), r(5, 1.02)], ruled: true)
+}
+```
+
+The report goes away when the sections are open curves, and when the last section is left out. The
+part `cables` of `speedway` has nine such tubes. Not checked: the Python kernel.
+
+**Proposed fix.** The test must treat the first and the last section as neighbours when they are the
+same curve.
+
+## AF-281 — `a.y` on a `Vec3` passes both checkers, and the Rust evaluator refuses it
+
+**Kind:** checker gap · both checkers accept, Rust refuses at build
+
+**STATUS — FIXED (2026-12-29).** The Rust evaluator reads a component of a vector. The report was: This program has no diagnostic, and `aitna export glb` stops:
+
+```aitna
+a = shape {
+  fn low(a: Vec3): distance = a.y
+  part p = box((0, 0, 0), (1, low((1, 2, 3)), 1))
+}
+```
+
+The message is `cannot evaluate Field(Expr { kind: Name("a"), … }, "y")`. The author needed a cross
+product for the frame of a car on the banking. The escape: give `frame` the direction of travel as its
+normal, and turn the car into that frame.
+
+**Proposed fix.** Evaluate `.x`, `.y` and `.z` of a vector, or refuse them in the checker.
+
+## AF-282 — a `segment` as a section or a profile has another form on the wire in each kernel
+
+**Kind:** wire parity · equal numbers, different encoding · the same family as AF-193, a moved
+`segment` in a `loft`
+
+**STATUS — FIXED (2026-12-29).** A `segment` as a section or a profile is a `Path` in both kernels. Before, one
+line showed it:
+
+```aitna
+a = shape { part p = loft(segment((0, 0, 0), (1, 0, 0)), segment((0, 1, 0), (1, 1, 0))) }
+```
+
+The Python wire holds `["segment", [0, 0, 0], [1, 0, 0]]` for a section. The Rust wire holds
+`{"$": "Path", "pts": [[0, 0, 0], [1, 0, 0]]}`. `sweep(segment(…))` and `extrude(segment(…), 1)` differ in the
+same way. The points are equal, and the Rust export builds the surface. No program of the corpus
+uses `segment` there, so the IR gate is green. A small form of the speedway found it: 9 of its
+parts differed, and only in this. The speedway uses `polyline` of two points now, which is a `Path` in both kernels.
+
+`segment_fields_probe` holds the forms in the corpus.
+---
+
+## AF-257 — a `bevel` of a whole part gets narrower and says nothing
+
+**Kind:** a silent change of size (measured in Rust; Blender has the same limit) · found with `bombe_chest` (2026-12-29)
+
+**STATUS — OPEN.** The message waits on Alex.
+
+```aitna
+t = shape { part p = bevel(sphere(1) ∩ box((-0.4, -2, 0.3), (0.4, 0, 0.9)), radius: 0.03) }
+```
+
+The cut is about 0.005 wide, and `radius: 0.01` gives the same part, to the last digit of the volume. `aitna
+check` and `aitna review` give no row.
+
+**Why.** One limit holds for all edges of the part (`bevel.rs`, "the clamp"), as in Blender: the shortest
+piece of any edge sets it. A plane that cuts a curved solid leaves some very short pieces. The rule
+"nothing is ignored in silence" does not hold here.
+
+**Proposal.** `W-CUT-NARROW`, a warning of the review when the limit takes more than 5 % of the width:
+
+> part 'p' has a `bevel` of width 0.03, and it gets 0.005: the edge at (-0.4, -0.86, 0.32) is only 0.007 long.
+> All edges of one cut share the smallest width. Make the cut smaller, or name the edges to cut.
+
+The name of the edge comes first when a selector gives one. A later step is a limit for each edge, or no
+limit from a piece that continues a longer edge.
+
+**Work-around.** Name the edges with a selector, or cut the solid twice with an inset box.
+
+---
+
+## AF-256 — a `loft` of sections from a `fn` counts as a Surface
+
+**Kind:** a false error in the checker (Python and Rust) · found with `bombe_chest` (2026-12-29)
+
+**STATUS — OPEN.** The asset states the result of the `fn`, so it is clean.
+
+```aitna
+fn s(r: Scalar) = disc(r)
+t = shape { part p = loft([s(1), s(2) |> move((0, 0, 1))]) ∖ cube(0.2) }
+```
+
+It gives `E-SORT '∖' mixes a Surface and a Solid`. The same call with `disc(1)` in place of `s(1)` is clean, and
+the evaluators build a solid for both. `extrude(s(1), 0.2)` is clean too.
+
+**Proposal.** Give a section from a `fn` with no stated result the sort of the body of the `fn`, as `extrude` does,
+or no sort. A sort that the checker does not know must not become an error.
+
+**Work-around.** State the result: `fn s(r: Scalar): Surface = disc(r)`.
+
+## AF-258 — `aitna review` accepts a flag that it does not know, and `--params` is one
+
+**STATUS — FIXED 2026-12-29 (#139).** Each subcommand refuses a flag that it does not know, and `review`
+reads `--params`. Before, `aitna review --json --params '{"open_top": 0.25}' chest.aitna`
+exited with 0 and printed the review of the DEFAULT params. `--bogus 3` and `--prams=1` did the same.
+`aitna export glb` reads `--params`, so an author expects it here. I compared four settings of the
+chest and got four equal reviews. Only the equal text showed that no setting was read.
+
+---
+
+## AF-259 — two far pieces in one part waste the texture atlas, and nothing says so
+
+**Kind:** a trap in the export · found with `bombe_chest` (2026-12-29)
+
+**STATUS — OPEN.** The two sides of a drawer were one part: two boards of 12 mm, 0.77 m apart. `Atlas::layout`
+groups the triangles by the part and by the axis of the normal. So the faces of the two boards that point up share one
+chart, and that chart spans the empty 0.77 m. With `--texel-size 0.2mm` the raster stopped at 4096 px, and
+its texels were 0.59 mm. With a part for each board, and the same surface, they are 0.24 mm.
+
+**Repro.** Export `part p = box((0, 0, 0), (0.012, 0.45, 0.15)) ∪ box((0.77, 0, 0), (0.782, 0.45, 0.15))` with a
+`pitch: 0.001` noise and `--texel-size 0.2mm`. The texels are 0.33 mm. Then export the two boxes
+as two parts: 0.22 mm.
+
+**Proposal.** The layout packs the separate pieces of a part as charts of their own, so no author has to know it.
+The texture work takes this as a change of its own, after the repair of Blender's atlas and the budget rule. It
+changes `aitna/bpy/bake.py` too. No lint is necessary then.
+
+**Work-around.** Make a part for each piece.
+
+---
+
+## AF-244 — `smoothmin(a, b, k: 0)` blended by 0.05
+
+**Kind:** wrong geometry, silent, both kernels · found with the laws of the field algebra (2026-12-29)
+
+**STATUS — FIXED (2026-12-29), ruled by Alex.** Both evaluators read `named("k", 0.05) or 0.05`, and `0` is
+false in Python. So a parameter that took `k` to 0 gave a jump: the bulge got smaller, and at 0 it was back
+at 0.05. An explicit 0 stays 0 now, and both realizers build `a ∪ b` for it, with no lattice. One part of the
+corpus changed, `smoothmin_probe.zero_k`. `generative_mesh_laws.py` holds the two laws: `k: 0` is the union,
+and a very small `k` goes to it.
+
+---
+
+## AF-245 — a cut moves a `scale:` pattern on the part that stays
+
+**Kind:** surprising, by the letter of the spec · found with the laws of the field algebra (2026-12-29)
+
+**STATUS — OPEN, untriaged.** Op-sem §3.8 reads `scale: s` as `s` repeats across the bounding box of the
+final part. So a cut at one end changes the box, and the grain moves on the other end. `pitch:` reads
+metres and does not move. The law CUT of `generative_field_laws.py` shows the two cases.
+
+**Proposed fix.** Say in the cheatsheet: use `pitch:` for a grain that must survive a cut. A box taken
+before the booleans is the other way, and it moves goldens.
+
+---
+
+## AF-248 — `weld(…, k: r)` is accepted, and no kernel reads the `k:`
+
+**Kind:** an argument with no effect, silent, both kernels · found with AF-244 (2026-12-29)
+
+**STATUS — FIXED (2026-12-29).** `k:` on `weld`, `fuse` and `elbow` is `E-ARG`: "`k` is spelled `fillet`"
+(`vocab.RENAMED_ARGS`). No evaluator read the name, so `weld(…, k: 0.1)` had sharp seams and `elbow(…, k: 0.3)` had a
+sharp corner. The checkers gave only the note `I-FILLET`, which is retired. The signature cases did not see it, because
+`gen_signatures.HEADS` had `None` for that name. No committed asset used it.
+
+---
+
+## AF-290 — `I-ARRAY` calls two layouts equal when only their `of` bodies differ
+
+**Kind:** wrong advice, both checkers · found with the fixtures of slice 0 of the symmetry plan (2026-12-29)
+
+**STATUS — OPEN, untriaged.** Three parts with the same head and arguments and three different bodies get
+"parts a, b, c are structurally identical modulo a transform":
+
+```
+t = shape {
+  part a = mirror(axis: x) of { cube(0.1) |> move((1, 0, 0)) }
+  part b = mirror(axis: x) of { sphere(0.2) |> move((2, 0, 0)) }
+  part c = mirror(axis: x) of { cyl(0.1, 3) |> move((3, 0, 0)) }
+}
+```
+
+The signature that the lint compares (`checker._exact_sig`) does not hold the operand of `of`.
+
+**Proposed fix.** Put the clauses and the blocks of a call into the signature, in both checkers.
+
+---
+
+## AF-291 — `map(count: 4) of [a, b]` checks clean and does not build
+
+**Kind:** the checkers accept what the kernel refuses · found with AF-290 (2026-12-29)
+
+**STATUS — OPEN, untriaged.** `aitna export glb` stops: "`map … of` expects a `{ … }` block or an `[a, b, …]`
+list". The message names the form that the author wrote. Each other layout cycles through the list.
+
+**Proposed fix.** Let `map` cycle through the list as `linear` does, or refuse it in the checkers.
+
+---
+
+## AF-302 — a size that reads a joint value passes the checker, and the export has no such name
+
+**Kind:** a check that is not made · both kernels · found with an experiment on moving sizes (2026-12-29)
+
+**STATUS — FIXED 2026-12-29.** With `joint elbow = hinge fore to:… -> q: angle in 0..2 rest: 0`, the line
+`part muscle = sphere(1) |> scale((0.03, 0.03 * (1 + q), 0.1))` had no diagnostic. `aitna export glb` then said
+`unbound name 'q'`.
+
+**Fix.** Each expression that reads a DOF name is `E-DOF-DRIVER`, and the message gives the repair: one
+`param` that drives the joint and the size. No program of the corpus has the fault. A size that follows a
+joint is `-> q = bend` and `1 + bend`, and since AF-303 the export carries both motions.
+
+## AF-303 — an animated scale is not in the GLB
+
+**Kind:** a ratified rule that was not built · Rust exporter and live view · found with an experiment on
+moving sizes (2026-12-29)
+
+**STATUS — FIXED 2026-12-29.** `DECISIONS.md` says "scale animation → node SCALE channel". The exporter
+skipped such a channel with `W-ANIM-GEOM`, and the live view built the model again at 8 frames per second. A
+param that drove a joint AND a size, or a material AND a size, lost the size without a message.
+
+```aitna
+s = shape {
+  param beat: ratio in 0..1 = 0
+  part heart = sphere(0.1) |> scale((1, 1, 1 + 0.4 * beat)) |> move((0, 0, 0.3))
+  animate beat pingpong period: 1.2
+}
+```
+
+**Fix.** `part_motion.rs` (`DECISIONS.md`, "Animation lowers to node-TRS + morph weights"). A clip now has
+the tracks of each part that a channel moves, turns or scales, about the correct point. The live view gets a
+table of the same values, and it draws the parts at the full frame rate.
+
+The bake looks at each key with all channels together, and between the keys. So a short phase of a sequence, a
+motion that needs two channels (`q * w`), a quick turn and a step (`floor(4 * q)`) are exact too.
+
+**What stays reported.** `W-ANIM-GEOM` names the channel, the parts and the reason. Examples in the corpus: the
+legs of `millipede` change their shape, and a turning part under a moving scale is a shear.
+
+## AF-304 — `animate` with the name of a DOF moves nothing
+
+**Kind:** a documented spelling that does not work · both kernels · found with AF-303 (2026-12-29)
+
+**STATUS — FIXED (2026-12-29).** A joint comes first, then a param, then the DOF of one free joint
+(`anim.rs::animated_joint` and its twin in `evaluator.py`; semantics §9.3). Two joints with the DOF name, and a
+coupled DOF, are `E-NAME` with the line to write. `I-ANIM-NAME` names the joint that does not move when a joint or a
+param has the name first. The own loop of a `spin` keeps the name of the DOF, and it has the name of the joint where
+another thing has that name too. `--clip` finds a joint by its own name or by that of its DOF. Three clips of the corpus changed: `pipe_gate_valve`, `hull_probe` and `valve_stand` had none before, and each
+now turns its joint. **Left:** two `animate` lines for one joint (`animate turn` and `animate q`) are not refused, as
+two lines with one name are not; the last one wins.
+
+The cheatsheet says: "`animate <joint>` references the JOINT name (or its DOF
+name) — both resolve". With `joint turn = hinge hub to:… -> q: angle in 0..2 rest: 0`, `animate turn` moves the
+hub in the export, and `animate q` does not. The checker accepts both. The exporter says `W-ANIM-GEOM`: "`q`
+moves no part of the file". The same holds for a `spin` with an explicit clause (`-> turn: angle in …`), because
+its own loop has the name of the DOF. Corpus: `pipe_gate_valve`, `hull_probe`, `valve_stand`.
+
+**Proposed fix.** Find the joint by its DOF name in `resolve_channels` (`aitna/bpy/render.py`) and in its twin
+in `anim.rs`, in one commit, because `grammar_freeze/anim_equiv.py` compares the two.
+
+---
+
+# The language docs: what the pages found (2026-12-30)
+
+`tools/docs/check.py` runs each program and each wrong line of `docs/language/` in both kernels. These are the
+differences between the cheatsheet and the kernels, and the compositions that do not build.
+
+## AF-380 — `map` over the pieces of a `fracture` passes both checkers and does not build
+
+**Kind:** the checkers accept what the kernel refuses · found with the page "An inlay that breaks" (2026-12-30)
+
+**STATUS — OPEN, untriaged.**
+
+```aitna
+m = shape {
+  let shards = cube((0.4, 0.3, 0.1)) |> fracture(dist: voronoi, count: 8, gap: 0.004, seed: 3)
+  part p = map(shards) of { s: Solid -> s |> move((s @ center).origin * 0.5) }
+}
+```
+
+`aitna export glb` stops: "expected a number, got a Solid (line 3)". The checkers type a `fracture` as a
+`Group`, and `map(group([a, b]))` builds. The kernel holds one `Fracture` node, and its cells exist only in the
+mesh. So `map` reads the value as its count, and the message names the wrong thing.
+
+**Why it matters.** This is the spelling of an exploded view: each piece moves away from the centre. An author has no
+other one, because no selector names a piece.
+
+**Proposed fix.** Give the cells to the evaluator (the box of the solid must then be known there), or refuse
+`map` over a `fracture` in both checkers, with a message that says why.
+
+## AF-381 — a `fracture` with no `gap:` cannot be cut
+
+**Kind:** the default of a head does not compose · Rust · found with the same page (2026-12-30)
+
+**STATUS — OPEN, untriaged.** `gap:` is 0 by default. The pieces then touch:
+
+```aitna
+m = shape {
+  let shards: Solid = weld(cube((0.4, 0.3, 0.1)) |> fracture(dist: voronoi, count: 8, seed: 0))
+  part p = shards ∖ cyl(0.05, 1)
+}
+```
+
+Both checkers accept it, and the export loses the part: "boolean operand a self-intersects". This happens for 16 of the
+seeds 0 to 19, and for 3 of 40 on a thin board (0.4 × 0.26 × 0.036). With `gap: 0.0001` it does not happen for one of 80. The message
+has no line of the program and no repair.
+
+**Proposed fix.** Cut each cell by itself: the operand of the boolean is a list of closed solids that share faces.
+Until then, the message can say "give the `fracture` a `gap:`".
+
+## AF-382 — a solid `grid` or `checker` paints a face with one colour, or with speckles
+
+**Kind:** a common program gives a wrong picture, with no message · both kernels · found with the page "Patterns" (2026-12-30)
+
+**STATUS — FIXED (2026-12-30):** a flat face across the cells of a `checker`, a `grid` or `dots` reads the middle of the cell inside it, in both kernels and in the live shader (op-sem, "A face across the cells").
+The finding:
+
+```aitna
+m = shape {
+  part box_a = cube(0.3)
+  part box_b = cube(0.3) |> move((0.4, 0, 0))
+  finish box_a with: texture(pattern: grid, pitch: 0.1, colours: [(0.8, 0.8, 0.75), (0.05, 0.12, 0.3)])
+  finish box_b with: texture(pattern: checker, pitch: 0.1, colours: [(0.8, 0.8, 0.75), (0.05, 0.12, 0.3)])
+}
+```
+
+`box_a` is blue on all six sides, in the GLB and in the Blender reference. `box_b` has speckles in the
+GLB: each texel takes a side of the cell edge by its rounding error. A cell edge of the solid pattern lies at an odd
+multiple of half a `pitch:`, so it lies in the face of a centred part whose size is an odd number of repeats. `dots` gives a face with
+no dot there. `cube(1)` with `pitch: 0.25` and each `scale:` that was tried are correct, so the examples do not show it.
+
+**Proposed fix.** Evaluate a solid leaf a little inside the face, along the inward normal, by a fixed small part of the
+`pitch:` (the reference and the GLB alike). That cures the speckles. For the `grid`, the line of the face itself
+must not count: the face is not a cut through the cells but their boundary.
+
+## AF-383 — `uv: chart` on a whole box does nothing, and nobody says so
+
+**Kind:** a silent no-op · both kernels · the cheatsheet does not say it · found with the page "Projection" (2026-12-30)
+
+**STATUS — FIXED (2026-12-30):** a part with no chart of its own takes the 2-D reading over the box projection, in metres for a `pitch:`. A finish that names a set of faces does too.
+The finding: `finish box with: tiles uv: chart` on a `cube` keeps the solid pattern. So does
+`finish (faces(box)) with: tiles uv: chart`, although the specification says "a `faces …` family textures per-face".
+`finish (planar(normal: (0, 0, 1)) on box) with: tiles uv: chart` works. On a whole `cyl`, the wall gets the chart and the two caps do not.
+
+The cheatsheet says "chart = the region's OWN surface UVs" and "falls back to box on tubes/boolean faces". An
+author reads that a box is not in that list.
+
+**Proposed fix.** Give each flat face of a whole part its own chart: that is what the author wants. If not, a
+warning, and one line in the cheatsheet: "`uv: chart` needs one face or one wall as its target".
+
+## AF-384 — a list of materials on a face of an array uses its first entry only
+
+**Kind:** a silent wrong result · both kernels · found with the page "Patterns" (2026-12-30)
+
+**STATUS — FIXED (2026-12-30):** copy `i` takes entry `i mod len`, and `planar` with a list names that face of each part of each copy. A finish with ONE material on a whole array of assemblies is AF-235, which stays open.
+The finding: `finish tiles with: [a, b, c]` gives each copy its entry.
+`finish (planar(normal: (0, 0, 1)) on tiles) with: [a, b, c]` paints that face of EACH copy with `a`. Both checkers accept it.
+The cheatsheet says that a list "cycles per element over an array part", and that a face selector on an array paints
+"that face of EACH part of each copy". An author puts the two together.
+
+**Proposed fix.** Cycle. If not, `E-ARG` for a list whose target is not an array.
+
+## AF-385 — the Rust checker misses `E-TEX-METRIC` when the selector has no parentheses
+
+**Kind:** the two checkers differ · Rust · found with the page "Projection" (2026-12-30)
+
+**STATUS — FIXED (2026-12-30):** `chart_head` reads the bare name. A comparison of 347 programs with and without the parentheses found no other rule with the gap.
+The finding:
+
+```aitna
+m = shape {
+  part ball = sphere(0.1)
+  finish (spherical on ball) with: texture(pattern: checker, pitch: 0.03) uv: chart
+}
+```
+
+Python: `E-TEX-METRIC`. Rust: no diagnostic. `chart_head` in `sem.rs` reads the selector as a `Call` only, and
+`spherical` without parentheses is a `Name`. `conical` has the same fault.
+
+**Proposed fix.** Accept `ExprKind::Name` there, and add the bare form to the cases of `gen_sem.py`.
+
+## AF-386 — `filter: nearest` looks smooth when Blender imports the GLB
+
+**Kind:** the file is legal and a common reader shows it wrong · found with the page "Images" (2026-12-30)
+
+**STATUS — FIXED (2026-12-30):** a nearest sampler has `minFilter` 9986, and Blender 5.2 imports the texture as `Closest`.
+The finding: The exporter writes `magFilter` 9728 (NEAREST) with `minFilter` 9987 (LINEAR_MIPMAP_LINEAR). The
+importer of Blender 5.2.2 then sets the image node to Linear, so pixel art is blurred. `tools/readme/studio.py` repairs it for our pictures.
+
+**Proposed fix.** Write `minFilter` 9984 or 9986 (a NEAREST filter in each level) for `filter: nearest`, and test the import.
+
+## AF-387 — five statements of the cheatsheet that the kernels contradict
+
+**Kind:** the reference is wrong · found with the pages of `materials/` (2026-12-30)
+
+**STATUS — FIXED 2026-12-30.** The cheatsheet says what the kernels do in each of the five places. Points 4 and 5
+name AF-383 and AF-384, which are fixed.
+
+1. **The cup has no floor.** `revolve` gives a cup as `polyline([(0.05,0,0),(0.06,0,0),(0.06,0,0.09),(0.053,0,0.09),(0.053,0,0.012),(0.05,0,0.012)])`.
+   No point has the radius 0, so the result is a tube with a small lip and a hole of 10 cm in its bottom. The points
+   must start and end on the axis: `(0,0,0), (0.06,0,0), (0.06,0,0.09), (0.053,0,0.09), (0.053,0,0.012), (0,0,0.012)`.
+2. **`min` and `max`.** One line says that they "take two or more numbers and read them all". Five lines later: "take exactly
+   TWO values: a third one is dropped with no diagnostic (AF-100)". The first is true: `cube(max(1, 2, 5))` is 5 m.
+3. **A material animation is not in a GLB.** The section "Material channel" says that the renderer pulses the emission, and that a
+   button panel waves. `aitna export glb` writes the value at rest and says `W-ANIM-MATERIAL`. The cheatsheet names that code only for a texture leaf.
+4. **`uv: chart`** on a whole part: AF-383.
+5. **`finish … with: [list]`** on a selector: AF-384.
+
+## AF-388 — `I-DOUBLE-SIDED` on a closed lathed wall gives wrong advice
+
+**Kind:** a false suggestion · both checkers · found with the page "Glass" (2026-12-30)
+
+**STATUS — FIXED (2026-12-30):** no advice for a full turn of a `polyline` or a `catmull` that ends where it starts, or on the axis (`_closed_lathe`).
+The finding: The cup of AF-387, also with its first point repeated at the end, gets "part 'cup' is a
+standalone one-sided flat — it is invisible from behind". The cheatsheet calls that form "a WATERTIGHT lathed shell
+(physically solid-walled)". An author who follows the advice makes a closed body double-sided.
+
+**Proposed fix.** No advice for a `revolve` by a full turn of a path that is closed, or whose two ends are on the axis.
+
+## AF-389 — `fracture` with `dist: voronoi` fails for some seeds, and a slider of the pieces finds them
+
+**Kind:** the kernel refuses a legal program · Rust · found with the page "An inlay that breaks" (2026-12-30)
+
+**STATUS — FIXED 2026-12-30.** One calculation of a cut point serves both faces, and a cell that the kernel still
+refuses is the hull of its corners (RESEARCH, "A `fracture` lost its part"). 0 of 7,500 settings fail in
+`rust/aitna-core/tests/fracture_sweep.rs`, and 0 of the settings of the page below. Before the repair, the program of
+the page, with its `pattern_no` from 0 to 50:
+
+| pieces | the part is lost |
+|---|---|
+| 9 | 1 of 51 |
+| 30 | 19 of 51 |
+
+The message is "boolean operand b is not a closed oriented surface (an edge has no opposite face)". The smallest repro is
+`cube((0.4, 0.3, 0.1)) |> fracture(dist: voronoi, count: 8, gap: 0.004, seed: 17)`.
+
+**Cause.** `csg::convex_cell` calculates each cut point two times, one time for each face at the edge, and the two
+faces run along the edge in opposite directions. The two results differ in the last bits of the `f64`. The code trusts `weld` to
+join them at the `f32` boundary. When the two values are on the two sides of a rounding limit, `weld` does not join them, and
+the cell has an open edge. More pieces give more cut points, so the chance goes up.
+
+**Proposed fix, tried on a copy.** Calculate the point in one direction, whichever face asks:
+
+```rust
+let ((p, dp), (q, dq)) = if p < q { ((p, dp), (q, dq)) } else { ((q, dq), (p, dp)) };
+let s = dp / (dp - dq);
+```
+
+With this line, 0 of 51 fail with 9 pieces and 0 of 51 with 30. No golden and no gate was run with it. The Python reference
+builds its cells with bmesh and does not have the fault.
+
+## AF-390 — two decals on one cylinder wall land in the wrong place, and a wide one is cut
+
+**Kind:** a silent wrong picture · both kernels · found with the page "Decals" (2026-12-30)
+
+**STATUS — OPEN, untriaged.**
+
+```aitna
+m = shape {
+  part tank = cyl(0.1, 0.26)
+  surface wall = cylindrical on tank
+  surface label = quad(0.12, 0.09) on wall @ (75%, 42%)
+  surface dot = disc(0.03) on wall @ (30%, 42%)
+  finish label with: material(base_colour: (0.75, 0.2, 0.01))
+  finish dot with: material(base_colour: (0, 0.3, 0))
+}
+```
+
+The label must be on the `+Y` side. It is near `-Y`, under the dot. Without the line of the dot, the label is
+correct. With two decals, all of them are drawn relative to the place of the last one. A decal that is wider than half of the way
+round, `quad(0.62, 0.03)` here, stops at half, although `quad` accepts it. The GLB and the Blender reference agree, so no
+parity gate sees it. Several decals on a FLAT face are correct.
+
+**Proposed fix.** Give each decal its own offset on the wall, modulo one turn. Until then, a warning for a second decal
+on a cylinder wall and for a decal that is wider than half of the way round.
+
+## AF-391 — one decal on a patterned face turns the whole face white
+
+**Kind:** a silent wrong picture · the Rust GLB only, the Blender reference is correct · found by the eval r59: 3 of 6 rusted barrels (2026-12-30)
+
+**STATUS — DONE 2026-12-30.** A face with a texture and a decal bakes to an atlas. Release 0.2.0 has the
+defect. Held by `a_decal_keeps_the_pattern_of_its_face` and `rp_decal_on_pattern` (render parity).
+
+```aitna
+m = shape {
+  part drum = cyl(0.1, 0.26)
+  surface label = quad(0.08, 0.08) on (cylindrical on drum) @ (75%, 50%)
+  finish drum with: texture(pattern: noise, pitch: 0.05, colours: [(0.02, 0.1, 0.4), (0.24, 0.07, 0.02)])
+  finish label with: material(base_colour: (0.8, 0.5, 0.01))
+}
+```
+
+The wall is white round the label in the GLB, and the pattern is lost. A flat face does the same. So does a composed colour
+(`mix`). A plain host colour is correct. Three authors of the eval put a hazard label on a rusted drum, and each one lost the
+rust. A label on wood, rust or stone is the usual case for a decal.
+
+**Proposed fix.** The stack of the decals must start with the solid bake of the host on that face, not with its plain colour.
+Until then, a warning at the `finish` of the decal.
+
+## AF-392 — seven calls that no checker refuses, and that give nothing, garbage or a late error
+
+**Kind:** checks that are not made · both checkers · found with the lists of mistakes of `shapes/` and `place/` (2026-12-30)
+
+**STATUS — OPEN, untriaged.** Each line is `part p = …` in a shape. Both checkers accept it.
+
+| the call | what the Rust export does |
+|---|---|
+| `quad(0.1, 0.1) \|> extrude((0, 0, 0.1))` | stops: "expected a number, got a vector" |
+| `cube(0.1) \|> revolve(tau)` | loses the part: "revolve: profile has no boundary" |
+| `polyline([…]) \|> revolve(tau) \|> revolve(tau)` | writes a flat sheet, and says nothing |
+| `scatter(count: 9) of { sphere(0.01) }`, with no `on` | stops: "`scatter(count:9) of …` has no meaning in this position" |
+| `linear(count: 4) of { cyl(0.01, 0.05) }`, with no `offset:` | writes four copies in one place |
+| `connect(low, high)`, with no `with strut(…)` | writes bars of a size that nobody gave |
+| `polyline([…]) \|> revolve(360)`, `cube(0.1) \|> rotz(30)` | reads 360 and 30 as radians |
+
+The last row is the usual mistake of an author from OpenSCAD or CadQuery. `W-RANGE` reports an angle beyond one turn for a `param`, and
+not for a literal of a transform.
+
+**Proposed fix.** `E-SORT` for the first three, `E-ARG` for a missing `on`, `offset:` or `with`, and `W-RANGE` for a literal angle beyond
+one turn, with "write `30°`".
+
+## AF-320 — a name can read the value of another scope (Rust)
+
+**Kind:** a panic, and a wrong shape with no message · Rust kernel · found 2026-12-30 by
+`test_naming_law --rust --full` on `millipede_declared`
+
+**STATUS — FIXED (2026-12-30),** RESEARCH "Move the scope with the expression". The defects are
+older than 0.2.0. The Python kernel was correct.
+
+1. **A layout with a name, moved below a binder.** `let row = linear(…) of { leg() }` and then
+   `mirror(axis: x) of { row |> move((d, 0, 0)) }`. The kernel went to the scope of `row`, and
+   read the `move` there too. In a shape body this was a panic. For a `row` at the top of the
+   file it could be a wrong place: `d` was the one of the file, and not the one of the shape.
+2. **A file-level `let`, when the shape binds a name that it reads.** With `let d = 5` and
+   `let v = (0, 0, d)` in the file and `let d = 0.3` in the shape, `move(v)` moved by 0.3.
+3. **The items of a file-level list of colours** read the shape in the same way.
+4. **A named easing curve.** `let mine: Ease = bezier(k, 0, 1, k)` read the `k` of the shape,
+   and a curve of an imported file did too.
+## AF-394 — four faults of a mechanism that `check` accepts, and two of them have no message at all
+
+**Kind:** checks that are not made · found with the lists of mistakes of `motion/` (2026-12-30) · the Python checker and the Rust CLI; the
+Python review was not run
+
+**STATUS — OPEN, untriaged.** `check` says OK for each one. The review ran at `--tier=animation`.
+
+| the program | `check` | the review of the Rust CLI |
+|---|---|---|
+| `joint open = hinge lid -> a: angle in 0..1`, with no `to:` | OK | nothing |
+| a hinged part that stands inside another part at rest | OK | nothing |
+| `-> c = open`, where `open` is the name of a JOINT | OK | `E-DROP`: "dof frozen: unbound name 'open'" |
+| `attach sphere(0.01) to: body.nothing` | OK | the build stops: the instance has no name |
+
+**The second row.** A post, an arm and a stop; the stop has no relation to the arm:
+
+```
+t = shape {
+  part post = box((-0.02, -0.02, 0), (0.02, 0.02, 0.12))
+  part arm = box((-0.03, 0.021, 0.09), (0.24, 0.035, 0.11))
+  part stop = box((0.06, 0.015, 0), (0.09, 0.045, 0.16))
+  joint tilt = hinge arm to: (axis(segment((0, 0.04, 0.1), (0, 0, 0.1)))) -> a: angle in 0..1.3 rest: 0
+}
+```
+
+The stop goes through the arm by 14.6 mm. With no joint, the review gives `W-OVERLAP` for the pair. With the joint, it gives nothing, and
+`animate tilt pingpong` does not change that. This is the first half of AF-34, but `arm` and `stop` are not a jointed pair: the joint names only a line.
+
+**Proposed fix.** `E-DOF` for a joint with no `to:`. `E-DOF-DRIVER` for the name of a joint too, not only for the name of its value. The name of
+an anchor that a shape does not have is `E-NAME`, whatever the subject is. `W-OVERLAP` for a jointed part against each part that its joint does not name.
+
+## AF-396 — `finish [a, b, c] with: m` paints only `a`
+
+**Kind:** a silent wrong result · both kernels, measured (2026-12-30) · found by a look at the drafts of `motion/`
+
+**STATUS — FIXED (2026-12-30):** each entry of the list gets the finish, and a list of materials repeats over it. DECISIONS, "A `finish` takes a
+list of parts". Before: `finish [b, c] with: red` checks with no message in both checkers. The GLB has `b` in red and `c` in clay, and the
+Blender reference does the same for two parts. The checkers read all the names of the list: an unknown one is `E-NAME`. So an author has every
+reason to think that the list works. `aitna/gallery/stewart_platform.aitna` has `finish [cap, strip, screws] with: black`.
+
+**Proposed fix.** Paint each part of the list, as `finish all` does for the shape. If that is not wanted, `E-SORT` with "write one `finish` for each part".
+
+## AF-398 — five wrong values that `check` accepts, and one that only the Python checker refuses
+
+**Kind:** checks that are not made, and a difference between the checkers · found with the lists of mistakes of `controls/` (2026-12-30)
+
+**STATUS — OPEN, untriaged.** Each line stands alone in a shape. "Export" is the Rust CLI.
+
+| the line | Python `check` | Rust `check` | the export |
+|---|---|---|---|
+| `param n: count = 2.5`, used by a `linear` | `E-CONSTR` | **OK** | writes 2 copies |
+| `param lit: bool = 2` | `E-CONSTR` | **OK** | writes the file |
+| `finish p.nothing with: red`, where the unit `p` has no such part | OK | OK | the finish is lost, with no message |
+| `let wide: distance = n`, where `n` is a `count` | OK | OK | reads 4 as 4 m |
+| `fn half(x: distance): Solid = x / 2`, not called | OK | OK | nothing; a call gives `E-SORT` at the caller |
+| `part p = cube(sqrt(-1))` | OK | OK | stops: "math domain error" |
+
+**Proposed fix.** The Rust checker takes the rule of the Python one for the first two rows. `E-NAME` for a part that a unit does not have, with the
+names that it has. The sort after `:` of a `fn` is checked at the `fn`. `E-CONSTR` for a constant outside the domain of `sqrt`, `asin` or `acos`.
+
+## AF-416 — the animation of a unit is lost when the unit is two levels down (Rust)
+
+**Kind:** a clip that is empty, with no message · Rust only · found by the picture of `together/turrets-on-one-port` (2026-12-30)
+
+**STATUS — OPEN, untriaged.** The cheatsheet says that a sub-shape's own `animate` rides its instances.
+
+```
+u = shape {
+  part b = cube(0.1)
+  part a = cube(0.1) |> move((0, 0, 0.11))
+  joint j = spin a to: (axis((0, 0, 1))) -> t: angle in 0..tau rest: 0
+  animate j loop period: 2
+}
+m = shape {
+  part p = u()
+}
+s = shape {
+  part q = m()
+}
+```
+
+| the file ends with | the GLB of the Rust CLI |
+|---|---|
+| `m`, one level above `u` | 48 keys in 2 s |
+| `s`, two levels above `u` | **no animation** |
+
+An `attach`, a `linear` or a param that picks a shape makes no difference: each one works at one level. The Blender reference finds the
+channel at both levels (`evaluator.assembly_animations`).
+
+**Cause.** `anim.rs`, the function whose comment says "A sub-shape's own `animate` rides its instance", reads the `animate` lines of the direct
+sub-shapes only.
+
+**Proposed fix.** Go down through all levels, as the reference does.
+
+## AF-397 — a picture on a part is mirrored on three sides in the GLB
+
+**Kind:** a silent wrong picture · the Rust GLB only, the Blender reference is correct · found with the letter F (2026-12-30)
+
+**STATUS — DONE 2026-12-30.** Held by `the_box_unwrap_mirrors_no_side` (`texbake.rs`) and `rp_picture_sides` (render
+parity). Blender also read a repeated picture from another corner; both read it from the corner of the box now.
+
+```aitna
+m = shape {
+  part b = cube(0.2)
+  finish b with: material(base_colour: texture(image: "F.png"))
+}
+```
+
+Seen from outside, the F reads backwards on `-X`, `+Y` and `-Z`. It is correct on `+X`, `-Y` and `+Z`. A cylinder shows the
+same on the same sides. Blender shows no mirrored F; on the two caps its F has a quarter turn, and the GLB has none. Under `uv: chart` a
+flat face is correct in both. `texbake::box_uv` drops one axis of the position and does not read the sign of the normal.
+
+**Proposed fix.** Flip `u` on the three sides, as the image node of Blender does, and give the caps one direction in both.
+Add an image that is not symmetric to the render-parity gate: no picture of the corpus shows the defect.
+
+## AF-321 — an edit in the browser can change a number of another scope
+
+**Kind:** a wrong edit of the source with no message · both kernels, `rewrite.rs` and
+`rewrite.py` · found 2026-12-30 by a check of the readers that AF-320 left open
+
+**STATUS — FIXED (2026-12-30).** `grammar_freeze/rewrite_ref.py` (`scope_cases`) and
+`grammar_freeze/edit_ref.py` hold the cases, and the Rust tests compare both kernels on them.
+
+1. **A name was followed into the wrong scope.** With `let d = 5` and `let v = (0, 0, d)` in the
+   file and `let d = 0.3` in the shape, a drag of `cube(d) |> move(v)` changed the 0.3.
+2. **Only a `let` hid a name.** For a `param d`, a part `d` or a closure parameter `d`, a drag of
+   `move((0, 0, d))` changed the `let d` of the file. The edit now refuses, as it does for each
+   name that has no literal.
+3. **An operand could leave the closure that binds its names.** With a `let d` in the file,
+   `name_operand` on `cube(d)` in `of { d: index -> … }` made a `let` that reads the `d` of the
+   file. The edit now refuses. With no `let d` in the file, the checker refused it before.
+
+## AF-322 — a value with the name `x`, `y` or `z` was a number for the checker
+
+**Kind:** a false error · both checkers · found 2026-12-30 with the check of AF-321
+
+**STATUS — FIXED (2026-12-30).** The checker refused this file, and `aitna compile` built it:
+
+```
+let z: Solid = cube(1)
+s = shape {
+  part p = z |> move((1, 0, 0))
+}
+```
+
+The message was "`move` moves a shape, a path, a surface or a frame, not a number". `infer_name`
+(`sem.rs`) and `_inf_Name` (`checker.py`) returned a number for these three names before they
+looked for a declaration, because `axis: x` is written so. A declaration now wins. The `axis` of
+a `mirror` stays the word, also beside a body or a DOF with that name. No diagnostic of the 1259
+`.aitna` files of the repository changed.
+
+## AF-395 — the clip of a freed `ratio` joint ignores its rail
+
+**Kind:** a silent wrong motion · both kernels, in 0.2.0 · found with the page of the joints (2026-12-30)
+
+**STATUS — FIXED (2026-12-30).** Operational semantics, "DOF units by sort".
+
+`slide a to:(segment((0, 0, 0), (0.27, 0, 0))) -> s: ratio in 0..1 rest: 0` with `animate` moved by 1 m and
+not by 0.27 m. A hinge with `ratio in 0..0.5` turned by 0.5 rad and not by half a turn. The joint row scaled the rest
+value by the rail, and it did not scale the domain or the `over` range. The pose slider of the IDE and the
+reachable range of `W-CLASH` read the same domain.
+
+The row now has one factor, `dof_scale`, and all of them take it. An instance with a scale multiplies it. Five corpus
+clips change: `beam_scanner`, `desk_drawer_front`, `escape_pod_hatch`, `hydraulic_ram`, `stamp_press`.
+`joint_travel.rs` measures the travel against the rail, and compares each `ratio` joint with its twin in metres or radians.
+
+The same change repairs three more:
+
+1. A `distance in 0..rail` domain read the DEFAULT of the param `rail`, also when the build had another value.
+2. The clip of a slide in an instance with a scale did not take the scale.
+3. A range with no width, or one that goes down (`over 1..0`), became `0..tau`.
+
+**What the review now finds in the corpus.** `beam_scanner`: the scanner goes through `post_right`. `airlock_keypad`
+and `keypad_grid_probe`: each key sinks 10 mm into a panel that has no pocket. `conveyor_segment`: the carrier goes into the
+far roller. These were faults of the assets, and they are REPAIRED. Two of them came from one trap: DOF 0 is the place of the
+part and not the start of the rail. The cheatsheet says so at `slide` now. **OPEN:** the range that covers a rail from
+its middle, `ratio in -0.5..0.5`, is correct and gets a `W-RANGE`.
+
+**A value that leaves its domain in motion** (found here, since AF-31). With `param u: ratio in 0..1` in `link`,
+`map(count: 8) of { i: index -> link(u: phase + i / 8) }` and `animate phase loop`, `aitna check` says OK. The export
+refuses with `E-CONSTR` and writes no file (since AF-395; before, it wrote a file that stood still and said nothing). The
+message does not say that the value comes from the clip. **OPEN:** `check` compares the range of each channel, through the
+arguments of an instance, with the domain that receives it.
+
+## AF-309 — an `over` range reads the default of a param, and not its value
+
+**Kind:** a wrong motion with a slider value · both kernels · found with AF-395 (2026-12-30)
+
+**STATUS — OPEN.**
+
+`animate j over 0..rail`, with `--params '{"rail": 0.5}'` and a default of 0.27, moves by 0.27. `shape_animations`
+evaluates the `animate` line in an environment of defaults, in both kernels. Without `over`, the domain of the joint is
+correct since AF-395. Operational semantics §9.3 says that a slider value reaches every key.
+
+**Proposed fix.** Evaluate the `animate` lines with the params of the build. For an instance, use the
+arguments of the instance.

@@ -532,11 +532,16 @@ def build_tree(v, base_dir=None, notes=None, cache=None, depth=0):
     if tag == "TexOp":
         op, args = v.get("op") or "", v.get("args")
         arity = {"mix": 3, "smoothstep": 3, "clamp": 3, "remap": 3,
-                 "mul": 2, "add": 2, "sub": 2}.get(op)
+                 "mul": 2, "add": 2, "sub": 2, "phase": 2}.get(op)
         if arity is None:
             raise ValueError(f"unknown texture operation `{op}`")
         if not (isinstance(args, list) and len(args) == arity):
             raise ValueError(f"the texture operation `{op}` takes {arity} arguments")
+        if op == "phase":
+            leaf = build_tree(args[0], base_dir, notes, cache, depth + 1)
+            if leaf[0] != "leaf":
+                raise ValueError("the texture operation `phase` moves a pattern leaf")
+            return (op, leaf, build_tree(args[1], base_dir, notes, cache, depth + 1))
         if op in ("mix", "mul", "add", "sub"):
             return (op,) + tuple(build_tree(a, base_dir, notes, cache, depth + 1)
                                  for a in args)
@@ -587,12 +592,12 @@ def sample_tree(node, x: float, y: float):
     return TF.sample_at(_S, node, TF.Sample((x, y), (x, y)))
 
 
-def sample_tree3(node, p, lo, span):
+def sample_tree3(node, p, lo, span, n=(0.0, 0.0, 0.0)):
     """`texbake::sample_node_at` with the SOLID reading: each procedural leaf
     reads the texture-space point `p` of a part whose texture-space bounding box
-    is `lo` + `span`. An image leaf reads (p[0], p[1]) as its image coordinate:
+    is `lo` + `span`, on a face with the normal `n`. An image leaf reads (p[0], p[1]) as its image coordinate:
     the solid cases test the leaves, not a projection."""
-    return TF.sample_at(_S, node, TF.Sample((p[0], p[1]), (p[0], p[1]), (p, lo, span)))
+    return TF.sample_at(_S, node, TF.Sample((p[0], p[1]), (p[0], p[1]), (p, lo, span, n)))
 
 
 def bake_tree(node, px: int = PX, color: bool = True) -> bytes:
@@ -758,6 +763,11 @@ def tree_cases() -> list[dict]:
          "expect_error": "the texture operation `smoothstep` needs lo ≠ hi"},
         {"name": "error_clamp_bound_not_a_number", "tree": _op("clamp", 0.5, 0, [1, 1, 1]),
          "expect_error": "the bounds of the texture operation `clamp` must be numbers"},
+        {"name": "error_phase_of_a_tree",
+         "tree": _op("phase", _op("mul", 0.5, _leaf("wave", 4)), 0.5),
+         "expect_error": "the texture operation `phase` moves a pattern leaf"},
+        {"name": "phase_2d", "tree": _op("phase", _leaf("rings", 4, [ca, cb]), _raw("noise", 3))},
+        {"name": "phase_2d_wave", "tree": _op("phase", _leaf("wave", 4), 0.25)},
         {"name": "error_mix_arity", "tree": {"$": "TexOp", "op": "mix", "args": [0, 1]},
          "expect_error": "the texture operation `mix` takes 3 arguments"},
         {"name": "error_jpeg",
@@ -799,7 +809,7 @@ def solid_cases() -> list[dict]:
     rules, a flat bbox axis, and trees."""
     ca, cb = [0.9, 0.2, 0.1], [0.05, 0.4, 0.7]
     cases = []
-    for pat in ("checker", "grid", "dots", "voronoi", "wave", "noise", "gradient"):
+    for pat in ("checker", "grid", "dots", "voronoi", "wave", "noise", "gradient", "rings"):
         cases.append({"name": f"solid_{pat}_scale", "tree": _leaf(pat, 3, [ca, cb]),
                       "solid": SOLID_BOX})
         cases.append({"name": f"solid_{pat}_pitch",
@@ -809,6 +819,43 @@ def solid_cases() -> list[dict]:
                       "solid": SOLID_BOX})
         cases.append({"name": f"solid_{pat}_flat_axis", "tree": _leaf(pat, 4),
                       "solid": SOLID_FLAT})
+    # A flat face across the cells (AF-382) reads the middle of the cell inside it: up and down
+    # each axis, with the points on the cell borders, and a face just out of true.
+    for pat in ("checker", "grid", "dots", "voronoi"):
+        for k, n in enumerate(([1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0],
+                               [0.0, 0.0, -1.0], [0.0, 0.01, math.sqrt(1 - 1e-4)])):
+            for unit in ({"pitch": 0.1}, {"scale": 3}):
+                cases.append({"name": f"solid_{pat}_face{k}_{next(iter(unit))}",
+                              "tree": {"$": "TextureDef", "pattern": pat, "colours": [ca, cb], **unit},
+                              "solid": {**SOLID_BOX, "n": n}})
+    # `frame:` (plan §5.3): a tilted frame, both units, and the default one stated
+    s2, s3 = math.sqrt(0.5), math.sqrt(1 / 3)
+    tilted = [[0.03, -0.1, 0.2], [s3, s3, s3], [s2, -s2, 0.0]]
+    stated = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]
+    for pat in ("checker", "grid", "dots", "voronoi", "wave", "noise", "gradient", "rings"):
+        for unit in ({"pitch": 0.07}, {"scale": 3}):
+            cases.append({"name": f"solid_{pat}_framed_{next(iter(unit))}", "solid": SOLID_BOX,
+                          "tree": {"$": "TextureDef", "pattern": pat, "colours": [ca, cb],
+                                   "frame": tilted, **unit}})
+            if pat in ("checker", "grid", "dots"):
+                cases.append({"name": f"solid_{pat}_framed_face_{next(iter(unit))}",
+                              "solid": {**SOLID_BOX, "n": tilted[1]},
+                              "tree": cases[-1]["tree"]})
+    # `stretch:` and `phase:` (plan §5.5)
+    warp = _op("mul", 1.6, {**_raw("noise", 3), "pitch": 0.3, "stretch": 4.0, "frame": tilted})
+    for pat in ("wave", "rings"):
+        bands = {"$": "TextureDef", "pattern": pat, "pitch": 0.05, "colours": [], "frame": tilted}
+        cases += [{"name": f"solid_{pat}_phase_field", "solid": SOLID_BOX, "tree": _op("phase", bands, warp)},
+                  {"name": f"solid_{pat}_phase_number", "solid": SOLID_BOX,
+                   "tree": _op("phase", _leaf(pat, 3, [ca, cb]), 0.3)},
+                  {"name": f"solid_{pat}_phase_cut", "solid": SOLID_BOX,
+                   "tree": _mix(ca, cb, _op("smoothstep", _op("phase", bands, warp), 0.35, 0.9))}]
+    for pat, more in (("noise", {"stretch": 9.0, "frame": tilted}), ("noise", {"stretch": 0.4}),
+                      ("checker", {"stretch": 2.5}), ("wave", {"stretch": 3.0})):
+        cases.append({"name": f"solid_{pat}_stretch_{more['stretch']}", "solid": SOLID_BOX,
+                      "tree": {**_leaf(pat, 6, [ca, cb]), **more}})
+    cases.append({"name": "solid_framed_flat_axis", "solid": SOLID_FLAT,
+                  "tree": {**_leaf("wave", 4), "frame": stated}})
     noise = _raw("noise", 6)
     cases += [
         {"name": "solid_mix_two_leaves", "tree": _mix(_leaf("checker", 4, [ca, cb]),
@@ -848,7 +895,12 @@ def strip_cases() -> list[dict]:
         ("strip_noise_is_not", {"$": "TextureDef", "pattern": "noise", "pitch": 0.01,
                                 "colours": []}, False),
         ("strip_wave_scale_is_not", _leaf("wave", 6), False),
-        ("strip_two_pitches_are_not", _mix(pw(0.01), pw(0.02), 0.5), False),
+        ("strip_two_pitches", _mix(pw(0.01), pw(0.02), 0.5), True),
+        ("strip_three_pitches_of_one_length", _mix(pw(0.2 / 953), pw(0.2 / 77), pw(0.2 / 370)), True),
+        ("strip_no_short_period_is_not", _mix(pw(0.0007), pw(0.00039117), 0.5), False),
+        ("strip_phased_wave_is_not", _op("phase", pw(0.01), 0.25), False),
+        ("strip_framed_wave_is_not", {**pw(0.01), "frame": [[0, 0, 0], [0, 0, 1], [0, 1, 0]]},
+         False),
         ("strip_with_an_image_is_not", _mix(pw(0.01), _img(_tiny_uri()), 0.5), False),
     ]
     return [{"name": n, "tree": t, "solid": SOLID_BOX, "strip": True, "expect_strip": e,
@@ -871,7 +923,7 @@ def grade_strip(case: dict, rec: dict, py_node) -> tuple[str, str]:
         return "PASS", ""
     if got != want:
         return "FAIL", f"strip scale: Python {want!r}, Rust {got!r}"
-    n, ss = TF.STRIP_PX, TF.STRIP_SUBSAMPLES
+    n, ss = TF.strip_layout(py_node)[1], TF.STRIP_SUBSAMPLES
     period = TF.strip_period_m(want)
     zero, one = [0.0, 0.0, 0.0], [1.0, 1.0, 1.0]
 
@@ -998,7 +1050,7 @@ def grade_tree_case(case: dict, rec: dict | None, py_node, py_err: str | None):
     solid = case.get("solid")
     worst = 0.0
     for pt, got in zip(pts, vals):
-        ref = (sample_tree3(py_node, pt, solid["lo"], solid["span"]) if solid
+        ref = (sample_tree3(py_node, pt, **solid) if solid
                else sample_tree(py_node, pt[0], pt[1]))
         worst = max(worst, max(abs(a - b) for a, b in zip(ref, got)))
     if worst > VALUE_TOL:
@@ -1125,13 +1177,13 @@ def python_texture_defs(rel: str) -> tuple[list[dict], str | None]:
     import contextlib
     import io
 
-    from aitna import ir as IR
+    from aitna import ir as IR, picks
     from aitna import parser_postfreeze as PP
     from aitna.bpy import geo as G
     try:
         with open(os.path.join(REPO, rel)) as fh:
             src = fh.read()
-        prog = PP.parse(src)
+        prog = picks.program(PP.parse(src), os.path.dirname(os.path.join(REPO, rel)))
         shapes = [st for st in prog if type(st).__name__ == "ShapeDef"]
         if not shapes:
             return [], "no top-level shape"
@@ -1291,6 +1343,7 @@ def run(only: str | None, verbose: bool, timing: gate_timing.Table | None = None
     coverage_fail = 0
     rows: list[tuple[str, str, str, str, float, float]] = []
     worst = (1.0, "", "")
+    trees: dict[str, tuple[int, int]] = {}      # asset -> (texture trees, graded textures)
     for rel in files:
         with contextlib.ExitStack() as stack:
             if timing is not None:
@@ -1309,6 +1362,8 @@ def run(only: str | None, verbose: bool, timing: gate_timing.Table | None = None
                     asset_errors += 1
                 continue
             recs = env.get("textures", [])
+            if env.get("trees"):
+                trees[rel] = (env["trees"], len(recs))
             if pyerr is None and len(recs) != len(pyd):
                 coverage_fail += 1
                 rows.append((rel, "-", "COVERAGE",
@@ -1332,7 +1387,7 @@ def run(only: str | None, verbose: bool, timing: gate_timing.Table | None = None
 
     return {"counts": counts, "asset_errors": asset_errors,
             "coverage_fail": coverage_fail, "rows": rows, "worst": worst,
-            "assets": len(files)}
+            "assets": len(files), "trees": trees}
 
 
 # ================================================================ selftest ==
@@ -1562,6 +1617,13 @@ def main() -> int:
     print(f"\n  PASS {c['PASS']}   FAIL {c['FAIL']}   SKIP {c['SKIP']}"
           f"   coverage-fail {res['coverage_fail']}"
           f"   asset-errors {res['asset_errors']}")
+    if res["trees"]:
+        bare = sorted(rel for rel, (_, graded) in res["trees"].items() if not graded)
+        print(f"  NOT GRADED: the baked atlas of {sum(n for n, _ in res['trees'].values())} "
+              f"texture tree(s) in {len(res['trees'])} asset(s). {len(bare)} of these assets "
+              f"have no graded texture at all:")
+        for rel in bare:
+            print(f"      {rel}")
     if res["worst"][1]:
         print(f"  worst PASSING score: SSIM {res['worst'][0]:.6f} "
               f"({res['worst'][1]}::{res['worst'][2]})")

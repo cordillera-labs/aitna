@@ -37,6 +37,7 @@ pub mod chart;
 pub mod checker;
 pub mod compile;
 pub mod csg;
+mod csg_store;
 pub mod curve;
 /// Whether a `param` reaches a shape through its DOF expressions alone.
 pub mod dof_reach;
@@ -90,7 +91,10 @@ pub mod modules;
 /// the shape list, read off the parse tree's spans.
 pub mod outline;
 pub mod parser;
+pub mod part_motion;
 pub mod pathmath;
+/// A `param` that picks a named thing.
+pub mod picks;
 /// A minimal PNG encoder — the container [`texbake`] writes a baked pattern into.
 pub mod png;
 /// Numeric-literal roles for the IDE hover annotation (`/api/probe`).
@@ -104,7 +108,9 @@ pub mod rewrite;
 pub mod profile;
 pub mod pyjson;
 /// The pure-math realizer — Geo → triangle mesh (no CSG kernel).
+pub mod raster_budget;
 pub mod realize;
+mod param_domain;
 pub mod region;
 pub mod relations;
 // relief builds on `chart`/`geo` and serialises through serde_json, so it belongs to
@@ -120,13 +126,19 @@ pub mod seat_declines;
 pub mod select;
 pub mod sem;
 pub mod shade;
+pub mod shader;
 mod signature_table;
+mod signcall;
+mod std_library;
 mod signatures;
+pub use signatures::nearest_name;
 pub mod solidify;
+mod symmetry;
 /// Blender-free face-selector synthesis for IDE paint authoring.
 pub mod synthesize;
 /// The procedural-pattern rasterizer — a `TextureDef` baked to a raster the GLB
 /// can carry.
+pub mod suppress;
 pub mod texbake;
 /// The decode elaboration of image leaves (texture-sort plan §2.6, R15).
 pub mod texdecode;

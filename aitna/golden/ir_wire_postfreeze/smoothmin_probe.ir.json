@@ -1,5 +1,5 @@
 {
-  "aitna_ir": 7,
+  "aitna_ir": 8,
   "aitna_ir_minor": 0,
   "anchors": [],
   "channels": [],
@@ -341,7 +341,7 @@
               ]
             }
           },
-          "k": 0.05
+          "k": 0.0
         },
         "mat": {
           "$": "Mat4",

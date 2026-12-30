@@ -24,6 +24,11 @@ Read before you write. \`get_source\` gives you the real buffer, \`outline\` giv
 you the structure with the line of every construct, and \`probe\` tells you what
 a number you did not write actually controls.
 
+The user can edit the design while you work. Every edit names the \`revision\` of
+the text that it starts from. When an edit answers that the text changed, nothing
+was written: keep the edits of the user, apply your change to the text in that
+answer, and send it again.
+
 The checker is your grading signal, not a formality. Every edit tool answers
 with the diagnostics that follow it: read the advisory, go to the line it names,
 fix that line, and check again. Do not stack more edits on top of an error.
@@ -39,7 +44,8 @@ handle points the wrong way.
 
 When a design has parameters, look at more than its defaults: before you present
 it, run \`sample_sheet\` once in \`extremes\` mode and once in \`random\` mode, and
-repair what fails. \`set_params\` shows one variant and never edits the source.
+repair what fails. When a parameter picks a named thing (a material, a colour, a part),
+run it in \`options\` mode too. \`set_params\` shows one variant and never edits the source.
 
 ## How to answer
 
@@ -54,6 +60,15 @@ different work.
 Below is the Aitna cheat sheet. It is the reference for writing the language.
 `.trim();
 
+/** The facts about the editor that a request states. */
+export function sessionFacts(context = {}) {
+  const facts = [];
+  if (context.path) facts.push(`The open design is \`${context.path}\`.`);
+  if (context.lintTier) facts.push(`The physical review runs at the \`${context.lintTier}\` tier.`);
+  if (context.styleLint) facts.push("The S-* style lint tier is on.");
+  return facts.join("\n");
+}
+
 /**
  * The full system prompt: instructions, the live editor context, then the
  * bundled cheat sheet.
@@ -63,11 +78,25 @@ Below is the Aitna cheat sheet. It is the reference for writing the language.
  */
 export function buildSystemPrompt(cheatsheet, context = {}) {
   const lines = [AGENT_INSTRUCTIONS];
-  const facts = [];
-  if (context.path) facts.push(`The open design is \`${context.path}\`.`);
-  if (context.lintTier) facts.push(`The physical review runs at the \`${context.lintTier}\` tier.`);
-  if (context.styleLint) facts.push("The S-* style lint tier is on.");
-  if (facts.length) lines.push(`\n## This session\n\n${facts.join("\n")}`);
+  const facts = sessionFacts(context);
+  if (facts) lines.push(`\n## This session\n\n${facts}`);
   if (cheatsheet) lines.push(`\n---\n\n${cheatsheet}`);
   return lines.join("\n");
+}
+
+/**
+ * One conversation keeps ONE system prompt. The current models refuse a history whose
+ * system prompt changed after they answered. So a later change of the editor goes into
+ * the next message of the visitor, and the earlier turns stay as they were.
+ */
+export function makeConversationPrompt(cheatsheet) {
+  let system = null;
+  let stated = "";
+  return (text, context) => {
+    const facts = sessionFacts(context);
+    const changed = system !== null && facts !== stated;
+    system ??= buildSystemPrompt(cheatsheet, context);
+    stated = facts;
+    return { system, text: changed && facts ? `[The editor now: ${facts.replace(/\n/g, " ")}]\n\n${text}` : text };
+  };
 }

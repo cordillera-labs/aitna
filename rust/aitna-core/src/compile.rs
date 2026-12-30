@@ -999,7 +999,7 @@ fn val_numx(v: Val) -> Result<Num, String> {
     }
 }
 
-fn val_num(v: Val) -> Result<f64, String> {
+pub(crate) fn val_num(v: Val) -> Result<f64, String> {
     match v {
         Val::Num(n) => Ok(n.f()),
         other => Err(format!("expected a number, got {}", other.noun())),
@@ -1059,6 +1059,10 @@ fn shape_params(body: &[Stmt], program: &[Stmt], imports: &Imports) -> Result<Va
             default,
         } = &st.kind
         {
+            if let Some(meta) = crate::picks::meta(st) {
+                out.insert(name.clone(), meta);
+                continue;
+            }
             let dom = domain_value(domain, &mut env)?;
             let def = match default {
                 Some(e) => val_to_json(env.eval(e)?),
@@ -1200,7 +1204,7 @@ impl<'a> Imports<'a> {
         let mut out = BTreeMap::new();
         for st in program {
             let StmtKind::Import { path: spec, alias } = &st.kind else { continue };
-            let Ok(abs) = crate::modules::resolve_path(spec, dir, resolver.import_root.as_deref()) else { continue };
+            let Ok(abs) = crate::modules::resolve_path(spec, dir, resolver) else { continue };
             if let Ok(m) = crate::modules::load(&abs, &mut cache, &mut stack, resolver) {
                 out.insert(crate::modules::alias_of(alias.as_deref(), spec), m);
             }
@@ -1212,6 +1216,11 @@ impl<'a> Imports<'a> {
     /// baker registers each one on its own `Env` (`ease: fx.breathe`).
     pub(crate) fn iter(&self) -> impl Iterator<Item = (&String, &std::rc::Rc<crate::modules::Module>)> {
         self.modules.iter()
+    }
+
+    /// The modules by alias.
+    pub(crate) fn all(&self) -> &BTreeMap<String, std::rc::Rc<crate::modules::Module>> {
+        &self.modules
     }
 
     /// One resolved module by alias — the animation baker follows an
@@ -1315,7 +1324,10 @@ pub fn compile_static_in_with_resolver<'a>(
     resolver: &'a crate::modules::Resolver,
 ) -> Result<AssetIR, String> {
     let params: Params = param_values.iter().map(|(k, v)| (k.clone(), Num::from(*v))).collect();
-    compile_static_with_params(shape, body, src, source, &params, program, base_dir, resolver)
+    // A caller with no value for a pick builds the default of each pick.
+    let p = crate::picks::prepare(program.to_vec(), base_dir, resolver, Some(shape), &Map::new())?;
+    let own = sibling_shape(&p.program, shape).unwrap_or(body);
+    compile_static_with_params(shape, own, src, source, &params, &p.program, base_dir, &p.resolver)
 }
 
 /// The value-layer parameter binding of a compile: each value an exact
@@ -1330,11 +1342,11 @@ pub type Params = BTreeMap<String, Num>;
 /// and a JSON number is INEXACT (ruling Q9). An
 /// empty string is the empty binding.
 pub fn params_from_json(text: &str) -> Result<Params, String> {
-    if text.trim().is_empty() {
-        return Ok(Params::new());
-    }
-    let map: BTreeMap<String, serde_json::Value> =
-        serde_json::from_str(text).map_err(|e| e.to_string())?;
+    params_from_map(&crate::picks::values_from_json(text)?)
+}
+
+/// [`params_from_json`] of a map that is read already.
+pub fn params_from_map(map: &Map<String, Value>) -> Result<Params, String> {
     map.iter()
         .map(|(k, v)| Ok((k.clone(), crate::exactnum::param_value(v).map_err(|e| format!("{k}: {e}"))?)))
         .collect()
@@ -1535,6 +1547,10 @@ fn compile_body<'a>(
     ask: Option<&LaneAsk<'_>>,
 ) -> Result<AssetIR, String> {
     let _t = crate::timings::span(crate::timings::Stage::Evaluate);
+    // the name that a skip row and the IR show: a variant of a shape has the name of the shape
+    let shape: &str = &crate::picks::plain(shape);
+    // The shape of an instance is one more definition around the evaluation.
+    let _in = (crate::eval::MidScope::depth() > 0).then(crate::eval::nested).transpose()?;
     // The `mid` scope: `material(…)` spans in THIS body are line/col in `src`. The
     // outermost call also drops the mint table (see [`crate::eval::MidScope`]).
     let _mid_scope = crate::eval::MidScope::enter(src);
@@ -2132,7 +2148,7 @@ fn compile_body<'a>(
         }
     }
     // ---- animation channels (S8) ----
-    let channels = shape_channels(body, program, &imports, &rel)?;
+    let channels = shape_channels(body, program, &imports, &joints)?;
 
     // ---- the ATTACH SKIP DOUBLING (`evaluator.py:5173–5179`) ----
     // A shape whose body carries an `attach` gets EVERY skip row recorded TWICE.
@@ -2263,6 +2279,7 @@ fn py_type_name(v: &Val) -> String {
         // any tuple that is not a frame / axis / 3-point lands here
         Val::Vec(_) => "tuple".into(),
         Val::Mark(_) => "ChartedMark".into(),
+        Val::List => "list".into(),
         Val::FrameSet(_) => "FrameSet".into(),
         Val::Frame { .. } => "tuple".into(),
         Val::Axis { .. } => "tuple".into(),
@@ -3373,6 +3390,7 @@ fn pose_joint_node(m: &Mat4, j: &mut JointNode) {
             j.rest *= k;
             stretched = Some(k);
             stretch = true;
+            j.dof_scale *= k;
             if let Some(d) = &j.domain {
                 j.domain = Some(vec![d[0] * k, d[1] * k]);
             }
@@ -4358,6 +4376,11 @@ impl DofLaw {
             v.x = None;
         }
     }
+    /// The factor from the unit of the author to the unit of the row, for a range.
+    fn scale(&self) -> f64 {
+        let turn = if self.turn { 2.0 * std::f64::consts::PI } else { 1.0 };
+        self.segment.as_ref().map_or(1.0, |s| s.0) / self.rail.unwrap_or(1.0) * turn
+    }
     fn on_turn(&self, v: &mut RestLane) {
         if self.turn {
             v.rest *= 2.0 * std::f64::consts::PI;
@@ -4773,6 +4796,25 @@ fn ease_label(node: &Expr) -> Option<String> {
     }
 }
 
+/// The range of the channel `animate name over …`: that of the freed joint it drives, in the
+/// unit of the joint ([`JointNode::sweep`], AF-395), or `over` as it is for a param
+/// (`evaluator.py::_animated_rows`).
+pub(crate) fn animated_range(
+    body: &[Stmt],
+    joints: &[JointNode],
+    name: &str,
+    over: Option<(f64, f64)>,
+) -> Option<(f64, f64)> {
+    let freed = |j: &String| {
+        body.iter().any(|s| {
+            matches!(&s.kind, StmtKind::Joint { name, dof: Some(Dof::Param { .. }), .. } if name == j)
+        })
+    };
+    let id = crate::anim::animated_joint(body, name).filter(freed);
+    let joint = id.and_then(|id| joints.iter().find(|j| j.id == id));
+    joint.map_or(over, |j| j.sweep(over))
+}
+
 /// `shape_animations` + the `ChannelRec` emit (`evaluator.py:5353–5398`,
 /// `ir.py:1116–1125`): one channel per `animate` statement. `domain` comes from
 /// the animate line's own `over` range, else backfills from a (non-dead) joint's
@@ -4783,31 +4825,10 @@ fn shape_channels(
     body: &[Stmt],
     program: &[Stmt],
     imports: &Imports,
-    rel: &relations::RelationAnalysis,
+    joints: &[JointNode],
 ) -> Result<Vec<ChannelRec>, String> {
     // a defaults-only env (no build binding), mirroring `Env(sd, {})`.
     let mut env = imports.env(body, HashMap::new(), program);
-    // joint DOF domains, keyed by BOTH joint name and its DOF name.
-    let mut jdom: HashMap<String, (f64, f64)> = HashMap::new();
-    for st in body {
-        if let StmtKind::Joint { name, dof, .. } = &st.kind {
-            if rel.dead_joint_names.contains(name) {
-                continue;
-            }
-            let (dof_name, dof_domain) = match dof {
-                Some(Dof::Param { name, domain, .. }) => (Some(name.clone()), domain.as_ref()),
-                Some(Dof::Coupled { name, .. }) => (Some(name.clone()), None),
-                None => (None, None),
-            };
-            let d = domain_range(&dof_domain.cloned(), &mut env);
-            if let Some(d) = d {
-                jdom.insert(name.clone(), d);
-                if let Some(dn) = dof_name {
-                    jdom.insert(dn, d);
-                }
-            }
-        }
-    }
     let mut out = Vec::new();
     for st in body {
         let StmtKind::Animate {
@@ -4821,7 +4842,7 @@ fn shape_channels(
         else {
             continue;
         };
-        let dom = domain_range_expr(domain.as_ref(), &mut env).or_else(|| jdom.get(name).copied());
+        let dom = animated_range(body, joints, name, domain_range_expr(domain.as_ref(), &mut env));
         // timebase: period (s/cycle) wins; rate (cycles/s) is its reciprocal.
         let period_v = if let Some(p) = period {
             env.eval(p).ok().and_then(|v| match v {
@@ -4869,8 +4890,7 @@ fn cyclic_flag(
     let w = hi - lo;
     let tau = 2.0 * std::f64::consts::PI;
     let ratio = dof_kind.is_some_and(|k| units::RATIO_KINDS.contains(&k));
-    (jkind == "hinge" && dof_kind == Some("angle") && (w - tau).abs() < 1e-6)
-        || (jkind == "hinge" && ratio && (w - 1.0).abs() < 1e-6)
+    (jkind == "hinge" && (ratio || dof_kind == Some("angle")) && (w - tau).abs() < 1e-6)
         || (travel && closed && (w - 1.0).abs() < 1e-6)
 }
 
@@ -5183,7 +5203,8 @@ fn eval_direct_joints<'a>(
         }
         DofLaw::lower(&mut dof);
 
-        let domain = domain_range(&dom, env);
+        let k = law.scale();
+        let domain = domain_range(&dom, env).map(|(lo, hi)| (lo * k, hi * k));
         let closed = path
             .as_ref()
             .is_some_and(|p| p.len() >= 2 && dist3(p[0], p[p.len() - 1]) < 1e-6);
@@ -5850,6 +5871,7 @@ fn emit_joint<'a>(cls: &Classifier<'a>, j: &JointRow<'a>, env: &mut Env) -> Join
         x: j.x.wire(),
         extra,
         lanes: j.lanes.clone(),
+        dof_scale: j.law.scale(),
     }
 }
 
@@ -5985,19 +6007,21 @@ impl<'a> FinishNames<'a> {
     }
 
     /// `_region_per_copy`: the owners of `finish (<selector> on bank.body)`, `bank::0__body` and
-    /// so on, one region finish for each copy (AF-108). None for another target, and for a
-    /// member that names no part (a port of the instance): that region stays on `bank`.
-    fn copies_of(&self, subject: &Expr, target: &Value, part_ids: &[String]) -> Vec<String> {
+    /// so on, one region finish for each copy (AF-108), each with its copy index (0 for a plain
+    /// instance), which picks its entry of a `with:` list (AF-384). None for another target, and
+    /// for a member that names no part (a port of the instance): that region stays on `bank`.
+    fn copies_of(&self, subject: &Expr, target: &Value, part_ids: &[String]) -> Vec<(String, usize)> {
         let (Some("region"), Some(array)) = (target[0].as_str(), target[1].as_str()) else {
             return Vec::new();
         };
         let Some(sub) = self.subpart(self.host(subject)) else { return Vec::new() };
-        let of = |id: &&String| {
-            id.strip_prefix(array)
-                .and_then(|rest| rest.strip_prefix("::"))
-                .is_some_and(|rest| rest == sub || rest.ends_with(&format!("__{sub}")))
+        let of = |id: &String| {
+            let rest = id.strip_prefix(array)?.strip_prefix("::")?;
+            let mine = rest == sub || rest.ends_with(&format!("__{sub}"));
+            let copy = rest.split("__").next()?.parse().unwrap_or(0);
+            mine.then(|| (id.clone(), copy))
         };
-        part_ids.iter().filter(of).cloned().collect()
+        part_ids.iter().filter_map(of).collect()
     }
 
     /// `_finish_host`: the `on` of the selector, also through the name of a `surface` and
@@ -6628,6 +6652,7 @@ fn shape_finishes(
     src: &str,
 ) -> Result<Vec<Geo>, String> {
     let names = FinishNames::of(body);
+    let lets = sem::finish_lets(body);
     // `reliefs` (the `emboss`/`engrave` statements) — a `finish <mark>` on a RAISED
     // mark targets the relief faces' boolean provenance, so `_finish_target` needs
     // to know which marks were raised.
@@ -6668,53 +6693,51 @@ fn shape_finishes(
             continue;
         };
         let Some(mat_expr) = material else { continue };
-        let (mat, cycle): (Geo, Vec<Value>) = match &mat_expr.kind {
+        // The entries of a `with:` list. One material is a list of one entry with no cycle.
+        let (mats, is_list) = match &mat_expr.kind {
             ExprKind::List(items) => {
                 let mut mats = Vec::new();
                 for it in items {
-                    if let Some(m) = eval_material_geo(it, env)? {
-                        mats.push(m);
-                    }
+                    mats.extend(eval_material_geo(it, env)?);
                 }
-                if mats.is_empty() {
-                    continue;
-                }
-                let cyc = mats
-                    .iter()
-                    .map(serde_json::to_value)
-                    .collect::<Result<Vec<_>, _>>()
-                    .map_err(|e| e.to_string())?;
-                (mats[0].clone(), cyc)
+                (mats, true)
             }
-            _ => match eval_material_geo(mat_expr, env)? {
-                Some(m) => (m, Vec::new()),
-                None => continue,
-            },
+            _ => (eval_material_geo(mat_expr, env)?.into_iter().collect(), false),
         };
+        if mats.is_empty() {
+            continue;
+        }
         env.check_calls(subject)?;
-        let (mut target, specificity) = crate::instance_records::suspended(|| {
-            finish_target(subject, &names, env, &reliefs, src)
-        });
-        // `_seat_plane` (`evaluator.py:5041`/`:5067`): compose the owner's world
-        // attach seat into a charted plane. Gated on the shape carrying an
-        // `attach` at all — `seat_mats` is empty otherwise, exactly like the
-        // reference's `if any(isinstance(s, A.AttachStmt) …)` guard.
-        if let Some(mat) = target.get(1).and_then(Value::as_str).and_then(|o| seat_mats.get(o)) {
-            pose_finish_region(&mut target, mat);
-        }
-        let owners = names.copies_of(subject, &target, part_ids);
-        let finish = |target: Value| Geo::Finish {
-            target,
-            material: Some(Box::new(mat.clone())),
-            uv: uv.clone().unwrap_or_default(),
-            specificity,
-            cycle: cycle.clone(),
-        };
-        for own in &owners {
-            out.push(finish(json!(["region", own, target[2]])));
-        }
-        if owners.is_empty() {
-            out.push(finish(target));
+        let (many, entries) = sem::finish_entries(subject, material.as_ref(), &lets);
+        for (i, (subject, _)) in entries.into_iter().enumerate() {
+            let (mut target, specificity) = crate::instance_records::suspended(|| {
+                finish_target(subject, &names, env, &reliefs, src)
+            });
+            // `_seat_plane` (`evaluator.py:5041`/`:5067`): compose the owner's world
+            // attach seat into a charted plane. Gated on the shape carrying an
+            // `attach` at all — `seat_mats` is empty otherwise, exactly like the
+            // reference's `if any(isinstance(s, A.AttachStmt) …)` guard.
+            if let Some(mat) = target.get(1).and_then(Value::as_str).and_then(|o| seat_mats.get(o)) {
+                pose_finish_region(&mut target, mat);
+            }
+            let owners = names.copies_of(subject, &target, part_ids);
+            let finish = |target: Value, mat: &Geo, cycle: Vec<Value>| Geo::Finish {
+                target,
+                material: Some(Box::new(mat.clone())),
+                uv: uv.clone().unwrap_or_default(),
+                specificity,
+                cycle,
+            };
+            for (own, copy) in &owners {
+                let mat = &mats[if many { i } else { *copy } % mats.len()];
+                out.push(finish(json!(["region", own, target[2]]), mat, Vec::new()));
+            }
+            if owners.is_empty() {
+                // A list of materials cycles over the copies of ONE target, or over the entries.
+                let cycle = if is_list && !many { mats.iter().map(serde_json::to_value).collect() } else { Ok(Vec::new()) };
+                let mat = &mats[if many { i % mats.len() } else { 0 }];
+                out.push(finish(target, mat, cycle.map_err(|e| e.to_string())?));
+            }
         }
     }
     Ok(out)
@@ -7546,11 +7569,17 @@ fn harvest_copy(
     let dofs: Vec<&str> =
         given.iter().copied().filter(|k| dofs.contains(*k) && !params.contains(k)).collect();
     let call = crate::signatures::UserCall {
-        kind: "shape", name: sub_name, params: &params, by_name: &dofs, npos: pos.len(),
+        kind: "shape", name: &crate::picks::plain(sub_name), params: &params, by_name: &dofs, npos: pos.len(),
         named: &given, words: &[],
     };
     if let Some(msg) = crate::signatures::fn_args_error(&call) {
         return Err(format!("E-ARG: {msg}"));
+    }
+    if let Some(st) = sub_body.iter().find(|s| crate::picks::kind_of(s).is_some()) {
+        let name = sem::param_names(std::slice::from_ref(st)).pop().unwrap_or_default();
+        return Err(format!(
+            "the pick '{name}' of `{sub_name}` has no option here: the caller must read the program with `picks::open`"
+        ));
     }
     let mut bind: Params = BTreeMap::new();
     let mut parent_refs: HashMap<String, BTreeSet<String>> = HashMap::new();
@@ -7570,17 +7599,44 @@ fn harvest_copy(
     let defs = scope.defs(inst.at);
     let fns = sem::fnmap(scope.body); // an argument can read a param in a `fn` body
     let mut arg_recs: Vec<crate::ir::ArgBinding> = Vec::new();
-    for (i, (pname, pkind, pdefault)) in sub_params.iter().enumerate() {
-        let named_ae = named.iter().find(|(n, _)| n == pname).map(|(_, e)| e);
-        let ae: Option<&Expr> = named_ae.or_else(|| pos.get(i)).or(*pdefault);
-        let v = match ae {
-            Some(e) => val_numx(parent_env.eval_in(inst.at, e)?)?,
-            None => Num::int(0),
+    let asked = |i: usize, pname: &str| {
+        named.iter().find(|(n, _)| n == pname).map(|(_, e)| e).or_else(|| pos.get(i))
+    };
+    for (i, (pname, _, _)) in sub_params.iter().enumerate() {
+        let Some(e) = asked(i, pname) else { continue };
+        bind.insert((*pname).to_string(), val_numx(parent_env.eval_in(inst.at, e)?)?);
+        // a call that is written at the top of the file reads no param
+        let refs = if scope.file || inst.at == Scope::File {
+            BTreeSet::new()
+        } else {
+            sem::ref_closure_in(&defs, e, &fns)
+                .into_iter()
+                .filter(|n| parent_pnames.contains(n.as_str()))
+                .collect()
         };
+        parent_refs.insert((*pname).to_string(), refs);
+    }
+    let given: HashSet<String> = bind.keys().cloned().collect();
+    bind_defaults(&inst.home, sub_body, &mut bind)?;
+    if !given.is_empty() {
+        if let Some(why) = param_refusal(sub_name, sub_body, &bind, program, home.base_dir, home.resolver) {
+            return Err(format!("E-CONSTR: {why}"));
+        }
+    }
+    for (i, (pname, pkind, pdefault)) in sub_params.iter().enumerate() {
+        let ae: Option<&Expr> = asked(i, pname).or(*pdefault);
+        let v = &bind[*pname];
+        if !given.contains(*pname) {
+            // a default can read a param that the call gives
+            let reads = pdefault.map(|d| default_reads(sub_body, d)).unwrap_or_default();
+            let refs = reads.iter().filter(|n| given.contains(*n)).flat_map(|n| parent_refs[n].clone());
+            let refs: BTreeSet<String> = refs.collect();
+            parent_refs.insert((*pname).to_string(), refs);
+        }
         if recording {
             // An argument taken from the sub-shape's own DEFAULT is authored in
             // the SUB-shape's file, so its span maps against that file.
-            let from_default = named_ae.is_none() && i >= pos.len();
+            let from_default = !given.contains(*pname);
             let span_src = if from_default { src } else { parent_src };
             let span_file = crate::instance_records::AuthoringFile {
                 src: span_src.into(),
@@ -7601,26 +7657,16 @@ fn harvest_copy(
                 }),
             });
         }
-        bind.insert((*pname).to_string(), v);
-        let refs: BTreeSet<String> = match ae {
-            // a call that is written at the top of the file reads no param
-            Some(_) if scope.file || inst.at == Scope::File => BTreeSet::new(),
-            Some(e) => sem::ref_closure_in(&defs, e, &fns)
-                .into_iter()
-                .filter(|n| parent_pnames.contains(n.as_str()))
-                .collect(),
-            None => BTreeSet::new(),
-        };
-        parent_refs.insert((*pname).to_string(), refs);
     }
+    let sub_plain = crate::picks::plain(sub_name);
     if recording {
         crate::instance_records::note_call(
-            sub_name,
+            &sub_plain,
             Some(crate::instance_records::record_ref(
                 &crate::instance_records::AuthoringFile { src: parent_src.into(), path: None },
                 inst.call_span,
                 "call",
-                Some(sub_name),
+                Some(&sub_plain),
             )),
             arg_recs,
         );
@@ -7628,7 +7674,7 @@ fn harvest_copy(
 
     // 2. compile the sub-shape to its OWN asset (un-posed, full provenance).
     let sub_ask = ask.and_then(|a| {
-        let asked = argument_lanes(inst, scope, &sub_params, parent_env, a.refused);
+        let asked = argument_lanes(inst, scope, &sub_params, &bind, parent_env, a.refused);
         if asked.is_none() {
             a.refused.set(true);
         }
@@ -7763,6 +7809,7 @@ fn harvest_copy(
         let mut axis = [sj.axis[0], sj.axis[1], sj.axis[2]];
         let mut rest = sj.rest;
         let mut domain = sj.domain.clone();
+        let mut dof_scale = sj.dof_scale;
         let mut lanes = sj.lanes.clone();
         let mut jx = JointX::from_wire(sj.x.as_ref());
         for m in &mats {
@@ -7775,6 +7822,7 @@ fn harvest_copy(
                     rest *= k;
                     stretched = Some(k);
                     domain = domain.map(|d| vec![d[0] * k, d[1] * k]);
+                    dof_scale *= k;
                 }
             }
             pivot = m.xform_point(pivot);
@@ -7851,6 +7899,7 @@ fn harvest_copy(
             x: None,
             extra: jextra,
             lanes,
+            dof_scale,
         });
         if let Some(jx) = &jx {
             set_joint_node_x(joints.last_mut().expect("just pushed"), jx);
@@ -7971,14 +8020,83 @@ fn harvest_copy(
     })
 }
 
+/// Give each param of an instance that the call leaves out its default
+/// (`evaluator.py::bind_params`). A default belongs to the shape, so it reads the `let`s,
+/// the params and the file of the SHAPE, and no name of the caller (AF-49).
+fn bind_defaults(home: &ShapeHome, sub_body: &[Stmt], bind: &mut Params) -> Result<(), String> {
+    let rest: Vec<(&String, Option<&Expr>)> = sub_body
+        .iter()
+        .filter_map(|s| match &s.kind {
+            StmtKind::Param { name, default, .. } if !bind.contains_key(name) => {
+                Some((name, default.as_ref()))
+            }
+            _ => None,
+        })
+        .collect();
+    if rest.is_empty() {
+        return Ok(());
+    }
+    // the file scope costs a read of its imports, and most defaults are a number
+    let number = |d: &Option<&Expr>| d.is_none_or(|e| matches!(e.kind, ExprKind::Num(..)));
+    let imports = if rest.iter().all(|(_, d)| number(d)) {
+        Imports::empty(home.resolver)
+    } else {
+        Imports::load(home.program, home.base_dir, home.resolver)
+    };
+    let given = bind.iter().map(|(n, v)| (n.clone(), v.clone())).collect();
+    let mut env = imports.env(sub_body, given, home.program);
+    for (name, default) in rest {
+        let v = match default {
+            Some(e) => val_numx(env.eval(e)?)?,
+            None => Num::int(0),
+        };
+        bind.insert(name.clone(), v);
+    }
+    Ok(())
+}
+
+/// Why a shape cannot be built at `values`: a value outside its param's kind or domain, or a
+/// false `where`. It is the text of an `E-CONSTR`. An entry point asks this for the values that its caller gives,
+/// and an instance for the values of its call.
+pub fn param_refusal(
+    shape: &str,
+    body: &[Stmt],
+    values: &Params,
+    program: &[Stmt],
+    base_dir: Option<&std::path::Path>,
+    resolver: &crate::modules::Resolver,
+) -> Option<String> {
+    // the file scope costs a read of its imports, and a clip asks this at each of its samples
+    let own = crate::param_domain::reads_own_names_only(body, program);
+    let imports = if own { Imports::empty(resolver) } else { Imports::load(program, base_dir, resolver) };
+    let given = values.iter().map(|(n, v)| (n.clone(), v.clone())).collect();
+    let mut env = imports.env(body, given, if own { &[] } else { program });
+    crate::param_domain::refusal(shape, body, values, &mut env)
+}
+
+/// Each name that a default of `sub_body` reads, through the `let`s, the `fn`s and the
+/// defaults of other params (`evaluator.py::default_reads`).
+fn default_reads(sub_body: &[Stmt], default: &Expr) -> HashSet<String> {
+    let mut defs = sem::defmap(sub_body);
+    for s in sub_body {
+        if let StmtKind::Param { name, default: Some(d), .. } = &s.kind {
+            defs.insert(name, d);
+        }
+    }
+    sem::ref_closure_in(&defs, default, &sem::fnmap(sub_body))
+}
+
 /// What the lanes of the instancing shape ask of the sub-shape of one copy: the
 /// params whose argument reads a lane name, and their value at each lane. `None`
-/// refuses the lanes: a value is not a number there, or it is not the scalar
-/// arithmetic that [`crate::dof_reach::dof_only`] saw.
+/// refuses the lanes: a value is not a number there, the sub-shape refuses it
+/// ([`param_refusal`]), or it is not the scalar arithmetic that
+/// [`crate::dof_reach::dof_only`] saw. Each lane then costs a compile, which gives the error.
 fn argument_lanes<'s>(
     inst: &InstanceRef,
     scope: &StampScope,
     sub_params: &[(&str, Option<&str>, Option<&Expr>)],
+    // The params of the copy at the first lane.
+    bind: &Params,
     env: &mut Env,
     refused: &'s Cell<bool>,
 ) -> Option<LaneAsk<'s>> {
@@ -7995,17 +8113,24 @@ fn argument_lanes<'s>(
         crate::dof_reach::block_reach(locals, &mut names);
     }
     let mut args: Vec<&Expr> = Vec::new();
+    let mut defaults: Vec<&Expr> = Vec::new();
     for (i, (pname, _, default)) in sub_params.iter().enumerate() {
         let given = inst.named.iter().find(|(n, _)| n == pname).map(|(_, e)| e).or_else(|| inst.pos.get(i));
-        let Some(e) = given.or(*default) else { continue };
-        if crate::dof_reach::expr_mentions(e, &names) {
-            given?; // a default of the sub-shape: nobody looked at what it reads
-            out.params.push(pname.to_string());
-            args.push(e);
+        match given {
+            Some(e) if crate::dof_reach::expr_mentions(e, &names) => {
+                out.params.push(pname.to_string());
+                args.push(e);
+            }
+            Some(_) => {}
+            None => defaults.extend(*default),
         }
     }
     if args.is_empty() {
         return Some(out);
+    }
+    // a default that reads one of these params has a value of its own at each lane
+    if defaults.iter().any(|d| out.params.iter().any(|p| default_reads(inst.sub_body, d).contains(p))) {
+        return None;
     }
     // The block `let`s that read a lane name, each with the frame that holds it.
     let mut block: Vec<(usize, &str, &Expr)> = Vec::new();
@@ -8039,6 +8164,21 @@ fn argument_lanes<'s>(
     env.rebind(&l, &l.first);
     for ((frame, name, _), old) in block.iter().zip(saved) {
         env.rebind_local(*frame, name, old?);
+    }
+    let home = &inst.home;
+    // Where no domain reads a param, the bounds are the same at each lane.
+    let refuses = match crate::param_domain::fixed_bounds(inst.sub_body, home.program, &out.params) {
+        Some(fixed) => out.more.iter().any(|at| {
+            fixed.iter().zip(at).any(|((kind, b), v)| crate::param_domain::fault(*kind, b, v.f()).is_some())
+        }),
+        None => out.more.iter().any(|at| {
+            let mut values = bind.clone();
+            values.extend(out.params.iter().cloned().zip(at.iter().cloned()));
+            param_refusal(inst.sub_name, inst.sub_body, &values, home.program, home.base_dir, home.resolver).is_some()
+        }),
+    };
+    if refuses {
+        return None;
     }
     (ok && env.kept_entries(&l) == kept).then_some(out)
 }
@@ -8193,6 +8333,116 @@ pub(crate) fn chart_mount_of(head: &Expr) -> Option<(&str, &Expr, &Expr)> {
     Some((name, arg.as_ref(), inner.as_ref()))
 }
 
+/// `linear(…) along path` → `(path, the call)`: a row on a path.
+pub(crate) fn rail_mount_of(head: &Expr) -> Option<(&Expr, &Expr)> {
+    match &head.kind {
+        ExprKind::Clause { word, head: inner, arg }
+            if word == "along" && call_head_name(inner) == Some("linear") =>
+        {
+            Some((arg, inner))
+        }
+        _ => None,
+    }
+}
+
+/// The frames of `linear(…) along path` (`evaluator.py::_rail_frames`): +X along the path, +Y
+/// to the left and +Z up. This is the frame of a ribbon that `sweep` makes from a flat section.
+/// `up:` keeps +Z on one direction, and `roll:` turns each copy about the path.
+fn rail_stamps(rail: &Expr, call: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
+    let ExprKind::Call { pos, named, .. } = &call.kind else {
+        return Err("`along` needs `linear(…)`".into());
+    };
+    if let Some(msg) = crate::signatures::along_error(named, true, false) {
+        return Err(msg);
+    }
+    let rail = env.rail_value(rail, "linear")?;
+    if matches!(rail, Geo::Edges { .. }) {
+        return Err("`linear … along` takes ONE path, and an edge selection can hold several. Name \
+                    one: `along (edges(…)[0])`"
+            .into());
+    }
+    let ch = crate::chart::rail_chart(&rail);
+    if !ch.charted {
+        return Err(format!("`linear … along`: {}", ch.reason));
+    }
+    let count = call_argx(call, 0, "count", Num::int(0), env)?.round_i64();
+    vocab::check_copies("linear", &[count])?;
+    let arg = |k: &str| named.iter().find(|(n, _)| n == k).map(|(_, e)| e);
+    let step = match pos.get(1).or_else(|| arg("offset")) {
+        None => None,
+        Some(e) => match env.eval(e)? {
+            Val::Vec(_) => return Err(crate::signatures::ALONG_OFFSET.into()),
+            v => Some(AxisSpec::Scalar(val_num(v)?)),
+        },
+    };
+    let closed = ch.domain_u == crate::chart::Domain::Periodic;
+    // the row is about the middle of the path, so it leaves an open path only when it is longer
+    let us = axis_positions(step, count, ch.e_u, true, 0.5, closed);
+    let lo = us.iter().copied().fold(f64::INFINITY, f64::min);
+    let hi = us.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    if hi - lo > 1.0 + 1e-9 {
+        return Err(format!(
+            "the row is {} long and its path is {} long. Use fewer copies or a smaller `offset:`, \
+             or give no `offset:` to fill the path",
+            crate::symmetry::three_digits((hi - lo) * ch.e_u),
+            crate::symmetry::three_digits(ch.e_u)
+        ));
+    }
+    let up = match arg("up") {
+        None => None,
+        Some(e) => Some(env.eval(e)?.v3()?),
+    };
+    let roll = call_arg(call, usize::MAX, "roll", 0.0, env)?;
+    let (c, s) = (libm::cos(roll), libm::sin(roll));
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let cross = |a: [f64; 3], b: [f64; 3]| {
+        [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+    };
+    let less = |a: [f64; 3], b: [f64; 3], k: f64| [a[0] - b[0] * k, a[1] - b[1] * k, a[2] - b[2] * k];
+    // `v` with the length 1, or None when it has no direction
+    let unit = |v: [f64; 3]| {
+        let n = dot(v, v).sqrt();
+        (n >= 1e-6).then(|| [v[0] / n, v[1] / n, v[2] / n])
+    };
+    us.into_iter()
+        .map(|u| {
+            if !u.is_finite() {
+                return Err(crate::eval::ERR_CHART_COORD_NONFINITE.to_string());
+            }
+            // the point and the direction are those of `path @ u`; the ribbon has the turn
+            let left = ch.sample(u, 0.5).3;
+            let (o, along) = crate::chart::path_point(&rail, u).ok_or("`linear … along` needs a path with a length")?;
+            let none = || {
+                format!(
+                    "the path runs along `up:` at {} of its length, so a copy there has no \
+                     direction. Give another `up:`, or none",
+                    crate::symmetry::three_digits(u)
+                )
+            };
+            let (x, mut y, mut z) = match up {
+                None => {
+                    let y = unit(less(left, along, dot(along, left))).ok_or_else(none)?;
+                    (along, y, cross(along, y))
+                }
+                Some(up) => {
+                    let z = unit(up).ok_or_else(none)?;
+                    let x = unit(less(along, z, dot(along, z))).ok_or_else(none)?;
+                    (x, cross(z, x), z)
+                }
+            };
+            if roll != 0.0 {
+                let turn = |a: [f64; 3], b: [f64; 3], s: f64| [0, 1, 2].map(|i| a[i] * c + b[i] * s);
+                (y, z) = (turn(y, z, s), turn(z, y, -s));
+            }
+            let rot = Mat4::of([
+                x[0], y[0], z[0], 0.0, x[1], y[1], z[1], 0.0, x[2], y[2], z[2], 0.0, 0.0, 0.0, 0.0,
+                1.0,
+            ]);
+            Ok(Mat4::translate(o).matmul(&rot))
+        })
+        .collect()
+}
+
 fn combinator_of<'a>(
     value: &'a Expr,
     scope: &StampScope<'a>,
@@ -8222,7 +8472,7 @@ fn combinator_of<'a>(
     // Accept EITHER a charted on-mount `grid/linear … on S` (Slice 2) OR a
     // chart-free replicator: `mirror(axis:…)` / `place (radial/ring …)` with no
     // `on S` host. Everything else → None (not this pass).
-    if chart_mount_of(head).is_none() {
+    if chart_mount_of(head).is_none() && rail_mount_of(head).is_none() {
         match call_head_name(head) {
             Some("mirror") => {}
             // chart-free `linear count offset` (offset*k frames) and `map count`
@@ -8249,7 +8499,7 @@ fn combinator_of<'a>(
                 // `<layout>`, or `<layout> … on S`; another clause lays no frames
                 let bare = !matches!(&frame.kind, ExprKind::Clause { .. })
                     && matches!(call_head_name(frame), Some("radial" | "ring" | "linear" | "grid"));
-                if !bare && chart_mount_of(frame).is_none() {
+                if !bare && chart_mount_of(frame).is_none() && rail_mount_of(frame).is_none() {
                     return None;
                 }
             }
@@ -8329,6 +8579,9 @@ pub(crate) fn combinator_stamps_ctx(
     crate::eval::check_signature(head, 0)?;
     if let Some((name, surf, comb_call)) = chart_mount_of(head) {
         return chart_stamps(name, surf, comb_call, env, skips, ctx);
+    }
+    if let Some((rail, call)) = rail_mount_of(head) {
+        return rail_stamps(rail, call, env);
     }
     match call_head_name(head) {
         Some("mirror") => mirror_stamps(head, env),
@@ -9326,12 +9579,13 @@ pub(crate) fn record_provider(
     if !irec::active() {
         return p;
     }
-    // A charted head is `<layout> on S`; the reference's site node is the LAYOUT
-    // call, and the `on` clause rides it as a block.
-    let (name, site) = match chart_mount_of(head) {
-        Some((name, _, inner)) => (Some(name), inner),
-        None => (call_head_name(head), head),
-    };
+    // A charted head is `<layout> on S`, and a row on a path is `linear(…) along P`; the
+    // reference's site node is the LAYOUT call, and the clause rides it as a block.
+    let site = chart_mount_of(head)
+        .map(|(_, _, call)| call)
+        .or_else(|| rail_mount_of(head).map(|(_, call)| call))
+        .unwrap_or(head);
+    let name = call_head_name(site);
     p.provider = name.map(str::to_string);
     p.provider_source_ref = Some(irec::record_ref(file, site.span, "combinator", name));
     if name == Some("place") {
@@ -9360,6 +9614,9 @@ pub(crate) fn record_provider(
 ///   per-level `_apply_mat`.
 /// * this level's index binder stays bound while the inner level lays its stamps and
 ///   evaluates its args (the reference's scope nesting).
+/// * `parent_env` stands in the scope that READS the layout. The pipes in `comb.pose` have
+///   their scopes in it, and only the layout itself runs in `comb.at`. A `let` can hold the
+///   layout in the shape body or at the top of the file, far from the pipe.
 #[allow(clippy::too_many_arguments)]
 fn harvest_comb_level(
     st_name: &str,
@@ -9388,20 +9645,22 @@ fn harvest_comb_level(
     // `chain` is a fold (`_call_chain`): the base of copy `i` is at the top of copy
     // `i − 1`, so its stamps come one at a time, from the measured extent of each body.
     let is_chain = head == "chain";
-    let (mut stamps, count, gap) = if is_chain {
-        crate::eval::check_signature(comb.head, 0)?;
-        let count = call_arg(comb.head, 0, "count", 0.0, parent_env)?.round_ties_even() as i64;
-        vocab::check_copies("chain", &[count])?;
-        let gap = call_arg(comb.head, usize::MAX, "gap", 0.0, parent_env)?;
-        (Vec::new(), count.max(0) as usize, gap)
-    } else {
-        let stamps = combinator_stamps_ctx(comb.head, parent_env, skips, &mut seat_ctx)?;
+    let (mut stamps, count, gap) = parent_env.in_scope(comb.at, |env| {
+        if is_chain {
+            crate::eval::check_signature(comb.head, 0)?;
+            let count = call_arg(comb.head, 0, "count", 0.0, env)?.round_ties_even() as i64;
+            vocab::check_copies("chain", &[count])?;
+            let gap = call_arg(comb.head, usize::MAX, "gap", 0.0, env)?;
+            return Ok::<_, String>((Vec::new(), count.max(0) as usize, gap));
+        }
+        let stamps = combinator_stamps_ctx(comb.head, env, skips, &mut seat_ctx)?;
         let count = stamps.len();
-        (stamps, count, 0.0)
-    };
+        Ok((stamps, count, 0.0))
+    })?;
     let mut acc_z = 0.0f64; // the top of the chain so far, a naive sum as in the reference
     let mut prev_leaf: Option<String> = None; // the leaf joint of the previous link
-    // The pipes on the layout come after its stamps and before the outer level.
+    // The pipes on the layout come after its stamps and before the outer level. Each one is
+    // written in a scope of the reader, and `let row = linear(…)` can be written above it.
     let mut posed: Vec<Mat4> = Vec::new();
     if !comb.pose.is_empty() {
         let mut subject = Vec::new();
@@ -9421,73 +9680,72 @@ fn harvest_comb_level(
         seen = out.len();
         vocab::check_nested_copies(head, total)
     };
-    for idx in 0..count {
-        count_new(out)?;
-        let first = out.len();
-        if is_chain {
-            comb.scope.open(idx as i64, home, imports, parent_env)?;
-            let body = comb.body_at(idx);
-            let bb = if let Some(inner) = combinator_of(body, &comb.scope, here, home, imports) {
-                let parts = parent_env.in_scope(inner.at, |env| {
-                    measured_parts(&inner, st_name, home, imports, env, parent_body)
-                })?;
-                parts_aabb(&parts, &[])?
-            } else {
-                let inst = instance_of(body, &comb.scope, here, home, imports)
-                    .ok_or_else(|| "chain body is not a sub-shape instance".to_string())?;
-                measure_copy_aabb(&inst, parent_env)?
-            };
-            StampScope::close(parent_env);
-            let (zmin, zmax) = bb.map(|(lo, hi)| (lo[2], hi[2])).unwrap_or((0.0, 0.0));
-            stamps.push(Mat4::translate([0.0, 0.0, acc_z - zmin]));
-            acc_z += (zmax - zmin) + gap;
-        }
-        let stamp = &stamps[idx];
-        let level_prefix = format!("{prefix}{idx}__");
-        // A BINDER-FREE `mirror` evaluates its body ONCE and gives both sides the one
-        // material (`_call_mirror`), a nested layout included; every other stamper, and
-        // a `mirror` WITH a binder, evaluates per copy (`_stamp_frames`).
-        let is_mirror = call_head_name(comb.head) == Some("mirror");
-        let level_mid = if is_mirror && comb.index_name.is_none() {
-            mid_prefix.to_string()
-        } else {
-            format!("{mid_prefix}{idx}__")
-        };
-        let mut mats = vec![stamp.clone()];
-        mats.extend_from_slice(enclosing);
-        // The instance record for this copy. Two `mirror` rules ride here:
-        //  * a BINDER-FREE `mirror` (and the `of [a, b]` list form) records
-        //    NOTHING. `_call_mirror` (`evaluator.py`) opens a copy scope only in
-        //    its binder arm, because a body evaluated once for both sides has no
-        //    per-copy context to explain.
-        //  * a `mirror` REFLECTS rather than laying frames down, so its record
-        //    carries no generated frame — as `chain`'s does not.
-        let records = !(is_mirror && comb.index_name.is_none());
-        let _rec_copy = records.then(|| {
-            let mut prov = record_provider(
-                comb.head,
-                // a chain binds its first binder only
-                if is_chain { comb.params.get(..1).unwrap_or(&[]) } else { comb.params },
-                idx as i64,
-                &crate::instance_records::AuthoringFile {
-                    src: home.src.into(),
-                    path: None,
-                },
-                count,
-                false,
-            );
-            prov.frame = (!is_mirror && !is_chain).then(|| crate::instance_records::frame_axes(stamp));
-            crate::instance_records::copy_scope(idx as i64, prov)
-        });
-        comb.scope.open(idx as i64, home, imports, parent_env)?;
-        if let Some(inner) = combinator_of(comb.body_at(idx), &comb.scope, here, home, imports) {
-            if let Some(port) = by_port {
-                // A nested combinator body namespaces its ports per inner copy
-                // (`0__foot`), so the outer `by:` names nothing. The reference
-                // raises exactly this, from `_stamp_port_frame`.
-                return Err(stamp_port_missing::<()>(port, idx, &BTreeMap::new()));
+    parent_env.in_scope(comb.at, |parent_env| {
+        for idx in 0..count {
+            count_new(out)?;
+            let first = out.len();
+            if is_chain {
+                comb.scope.open(idx as i64, home, imports, parent_env)?;
+                let body = comb.body_at(idx);
+                let bb = if let Some(inner) = combinator_of(body, &comb.scope, here, home, imports) {
+                    let parts =
+                        measured_parts(&inner, st_name, home, imports, parent_env, parent_body)?;
+                    parts_aabb(&parts, &[])?
+                } else {
+                    let inst = instance_of(body, &comb.scope, here, home, imports)
+                        .ok_or_else(|| "chain body is not a sub-shape instance".to_string())?;
+                    measure_copy_aabb(&inst, parent_env)?
+                };
+                StampScope::close(parent_env);
+                let (zmin, zmax) = bb.map(|(lo, hi)| (lo[2], hi[2])).unwrap_or((0.0, 0.0));
+                stamps.push(Mat4::translate([0.0, 0.0, acc_z - zmin]));
+                acc_z += (zmax - zmin) + gap;
             }
-            parent_env.in_scope(inner.at, |env| {
+            let stamp = &stamps[idx];
+            let level_prefix = format!("{prefix}{idx}__");
+            // A BINDER-FREE `mirror` evaluates its body ONCE and gives both sides the one
+            // material (`_call_mirror`), a nested layout included; every other stamper, and
+            // a `mirror` WITH a binder, evaluates per copy (`_stamp_frames`).
+            let is_mirror = call_head_name(comb.head) == Some("mirror");
+            let level_mid = if is_mirror && comb.index_name.is_none() {
+                mid_prefix.to_string()
+            } else {
+                format!("{mid_prefix}{idx}__")
+            };
+            let mut mats = vec![stamp.clone()];
+            mats.extend_from_slice(enclosing);
+            // The instance record for this copy. Two `mirror` rules ride here:
+            //  * a BINDER-FREE `mirror` (and the `of [a, b]` list form) records
+            //    NOTHING. `_call_mirror` (`evaluator.py`) opens a copy scope only in
+            //    its binder arm, because a body evaluated once for both sides has no
+            //    per-copy context to explain.
+            //  * a `mirror` REFLECTS rather than laying frames down, so its record
+            //    carries no generated frame — as `chain`'s does not.
+            let records = !(is_mirror && comb.index_name.is_none());
+            let _rec_copy = records.then(|| {
+                let mut prov = record_provider(
+                    comb.head,
+                    // a chain binds its first binder only
+                    if is_chain { comb.params.get(..1).unwrap_or(&[]) } else { comb.params },
+                    idx as i64,
+                    &crate::instance_records::AuthoringFile {
+                        src: home.src.into(),
+                        path: None,
+                    },
+                    count,
+                    false,
+                );
+                prov.frame = (!is_mirror && !is_chain).then(|| crate::instance_records::frame_axes(stamp));
+                crate::instance_records::copy_scope(idx as i64, prov)
+            });
+            comb.scope.open(idx as i64, home, imports, parent_env)?;
+            if let Some(inner) = combinator_of(comb.body_at(idx), &comb.scope, here, home, imports) {
+                if let Some(port) = by_port {
+                    // A nested combinator body namespaces its ports per inner copy
+                    // (`0__foot`), so the outer `by:` names nothing. The reference
+                    // raises exactly this, from `_stamp_port_frame`.
+                    return Err(stamp_port_missing::<()>(port, idx, &BTreeMap::new()));
+                }
                 harvest_comb_level(
                     st_name,
                     &level_prefix,
@@ -9496,65 +9754,65 @@ fn harvest_comb_level(
                     &mats,
                     home,
                     imports,
-                    env,
+                    parent_env,
                     parent_body,
                     out,
                     skips,
                     ask,
-                )
-            })?;
+                )?;
+                StampScope::close(parent_env);
+                // This level's own pose. Set AFTER the inner level, so an inner copy's
+                // seat-adjusted pose still wins for ITS path (first write wins).
+                crate::instance_records::set_placement(
+                    crate::instance_records::frame_axes(stamp),
+                );
+                if is_chain {
+                    ride_previous(&mut out[first..], &mut prev_leaf);
+                }
+                continue;
+            }
+            let inst = instance_of(comb.body_at(idx), &comb.scope, here, home, imports)
+                .ok_or_else(|| "combinator body is not a sub-shape instance".to_string())?;
+            let seat = by_port.map(|port| StampSeat {
+                port,
+                idx,
+                contact: seat_ctx.as_ref().and_then(|c| c.contacts.get(idx).copied()),
+                host: seat_ctx.as_ref().and_then(|c| c.seat.clone()),
+            });
+            let mut copy = harvest_copy(
+                st_name,
+                &level_prefix,
+                &inst,
+                &comb.scope,
+                home.src,
+                &mats,
+                parent_env,
+                parent_body,
+                None,
+                seat.as_ref(),
+                // A copy of a PART has the materials of that part.
+                &match inst.reuses {
+                    Some(p) => format!("{p}::"),
+                    None => level_mid,
+                },
+                ask,
+            )?;
             StampScope::close(parent_env);
-            // This level's own pose. Set AFTER the inner level, so an inner copy's
-            // seat-adjusted pose still wins for ITS path (first write wins).
-            crate::instance_records::set_placement(
-                crate::instance_records::frame_axes(stamp),
+            // A pose of the layout rebases the stamp, `Mi → A·Mi·A⁻¹` (`_apply_mat`).
+            copy.stamp = Some(
+                pose.iter().fold(stamp.clone(), |mi, a| a.matmul(&mi).matmul(&a.inverse())),
             );
+            // `harvest_copy` already wrote the pose it applied (the `by:` seat when
+            // the site carries one); this is the plain-stamp fallback and is a no-op
+            // after it.
+            crate::instance_records::set_placement(crate::instance_records::frame_axes(stamp));
+            out.push(copy);
             if is_chain {
                 ride_previous(&mut out[first..], &mut prev_leaf);
             }
-            continue;
         }
-        let inst = instance_of(comb.body_at(idx), &comb.scope, here, home, imports)
-            .ok_or_else(|| "combinator body is not a sub-shape instance".to_string())?;
-        let seat = by_port.map(|port| StampSeat {
-            port,
-            idx,
-            contact: seat_ctx.as_ref().and_then(|c| c.contacts.get(idx).copied()),
-            host: seat_ctx.as_ref().and_then(|c| c.seat.clone()),
-        });
-        let mut copy = harvest_copy(
-            st_name,
-            &level_prefix,
-            &inst,
-            &comb.scope,
-            home.src,
-            &mats,
-            parent_env,
-            parent_body,
-            None,
-            seat.as_ref(),
-            // A copy of a PART has the materials of that part.
-            &match inst.reuses {
-                Some(p) => format!("{p}::"),
-                None => level_mid,
-            },
-            ask,
-        )?;
-        StampScope::close(parent_env);
-        // A pose of the layout rebases the stamp, `Mi → A·Mi·A⁻¹` (`_apply_mat`).
-        copy.stamp = Some(
-            pose.iter().fold(stamp.clone(), |mi, a| a.matmul(&mi).matmul(&a.inverse())),
-        );
-        // `harvest_copy` already wrote the pose it applied (the `by:` seat when
-        // the site carries one); this is the plain-stamp fallback and is a no-op
-        // after it.
-        crate::instance_records::set_placement(crate::instance_records::frame_axes(stamp));
-        out.push(copy);
-        if is_chain {
-            ride_previous(&mut out[first..], &mut prev_leaf);
-        }
-    }
-    count_new(out)
+        count_new(out)
+    })
 }
 
 /// The root joints of this link ride the leaf joint of the previous link
@@ -9626,22 +9884,20 @@ fn harvest_combinator(
 ) -> Result<Harvest, String> {
     let mut skips = Vec::new();
     let mut copies = Vec::new();
-    parent_env.in_scope(comb.at, |env| {
-        harvest_comb_level(
-            st_name,
-            &format!("{st_name}::"),
-            &format!("{}::", comb.reuses.unwrap_or(st_name)),
-            comb,
-            &[],
-            home,
-            imports,
-            env,
-            parent_body,
-            &mut copies,
-            &mut skips,
-            ask,
-        )
-    })?;
+    harvest_comb_level(
+        st_name,
+        &format!("{st_name}::"),
+        &format!("{}::", comb.reuses.unwrap_or(st_name)),
+        comb,
+        &[],
+        home,
+        imports,
+        parent_env,
+        parent_body,
+        &mut copies,
+        &mut skips,
+        ask,
+    )?;
     let mut parts = Vec::new();
     let mut joints = Vec::new();
     let mut finishes = Vec::new();
@@ -9743,28 +9999,13 @@ fn measure_copy_aabb(
     // bind the sub-shape's params from the args (eval in the PARENT scope, index
     // bound) — the same arg resolution `harvest_copy` uses.
     let mut bind: Params = BTreeMap::new();
-    let sub_params: Vec<(&str, Option<&Expr>)> = inst
-        .sub_body
-        .iter()
-        .filter_map(|s| match &s.kind {
-            StmtKind::Param { name, default, .. } => Some((name.as_str(), default.as_ref())),
-            _ => None,
-        })
-        .collect();
-    for (i, (pname, pdefault)) in sub_params.iter().enumerate() {
-        let ae: Option<&Expr> = inst
-            .named
-            .iter()
-            .find(|(n, _)| n == pname)
-            .map(|(_, e)| e)
-            .or_else(|| inst.pos.get(i))
-            .or(*pdefault);
-        let v = match ae {
-            Some(e) => val_numx(parent_env.eval_in(inst.at, e)?)?,
-            None => Num::int(0),
-        };
-        bind.insert((*pname).to_string(), v);
+    for (i, pname) in sem::param_names(inst.sub_body).into_iter().enumerate() {
+        let given = inst.named.iter().find(|(n, _)| n == pname).map(|(_, e)| e);
+        if let Some(e) = given.or_else(|| inst.pos.get(i)) {
+            bind.insert(pname.to_string(), val_numx(parent_env.eval_in(inst.at, e)?)?);
+        }
     }
+    bind_defaults(&inst.home, inst.sub_body, &mut bind)?;
     // The sub-shape compiles against ITS OWN file (`inst.home`), which is the
     // module's for an imported shape.
     let sub = compile_static_with_params(

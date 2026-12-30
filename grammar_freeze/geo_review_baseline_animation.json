@@ -19,7 +19,8 @@
     "I-HIDDEN",
     "W-OVERLAP",
     "W-CLASH",
-    "W-DETACH"
+    "W-DETACH",
+    "W-LEAN"
   ],
   "counts": {
     "component_diff": 0,
@@ -27,12 +28,12 @@
     "fail": 0,
     "finish_excused": 2,
     "island_diff": 17,
-    "known": 23,
-    "known_asset": 12,
+    "known": 19,
+    "known_asset": 10,
     "no_golden": 0,
     "no_shape": 3,
-    "overlap_depth_logged": 445,
-    "pass": 323,
+    "overlap_depth_logged": 465,
+    "pass": 340,
     "ref_fail": 0,
     "skip": 0,
     "stale_known": 0

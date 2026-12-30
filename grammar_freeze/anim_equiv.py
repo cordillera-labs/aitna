@@ -220,7 +220,7 @@ from grammar_freeze.mesh_equiv import (   # noqa: E402
 )
 
 from aitna import ast as A                      # noqa: E402
-from aitna import rigmath                        # noqa: E402
+from aitna import picks, rigmath                 # noqa: E402
 from aitna.parser_postfreeze import parse        # noqa: E402
 from aitna.bpy import evaluator as E             # noqa: E402
 
@@ -309,8 +309,11 @@ def _resolve_channels_pure(sd, rig_names, requested, nodes, base_dir):
     mat_drivers = E.material_drivers(sd, nodes, base_dir)
     joint_keyed, coupled, material, geom = [], [], [], []
     for name, meta in chans:
+        dof_of = E.animated_joint(sd, name)
         if name in rig_names:
             joint_keyed.append((name, meta))
+        elif dof_of in rig_names:
+            joint_keyed.append((name, {**meta, "joint": dof_of}))
         elif name in drivers:
             targets = [jn for jn in drivers[name] if jn in rig_names]
             (coupled if targets else geom).append(
@@ -374,7 +377,7 @@ def bake_asset(rel: str, sd: A.ShapeDef, nodes: list, base_dir: str) -> dict:
         channel_cyc[name] = cyc
         curve = _channel_curve(meta, cyc)
         channel_curve[name] = curve
-        dof_overrides[name] = curve
+        dof_overrides[meta.get("joint", name)] = curve
     for name, meta, targets in coupled:
         cyc = _channel_cyc(meta, T)
         channel_cyc[name] = cyc
@@ -392,7 +395,7 @@ def bake_asset(rel: str, sd: A.ShapeDef, nodes: list, base_dir: str) -> dict:
         channel_cyc[name] = cyc
         channel_curve[name] = _channel_curve(meta, cyc)
 
-    actuated = sorted({n for n, _ in joint_keyed} | {jn for *_, targets in coupled for jn in targets})
+    actuated = sorted({m.get("joint", n) for n, m in joint_keyed} | {jn for *_, targets in coupled for jn in targets})
     joint_curves: dict = {jn: [] for jn in actuated}
     for i in range(N_PHASES):
         dofs = {jn: dof_overrides[jn][i] for jn in rig_names}
@@ -422,7 +425,7 @@ def _synth_clips(joint_keyed, coupled, joints, rest_map, rest_jw) -> list:
     """Two deterministic synthetic clips (S2 §2b/§2c — no corpus asset declares
     `--clip`; it is an export-time CLI flag, not language surface). Only emitted
     when there are >= 2 joint_keyed/coupled channels to split meaningfully."""
-    members = ([("joint", n, m, [n]) for n, m in joint_keyed]
+    members = ([("joint", n, m, [m.get("joint", n)]) for n, m in joint_keyed]
               + [("coupled", n, m, t) for n, m, t in coupled])
     if len(members) < 2:
         return []
@@ -669,8 +672,8 @@ def load_index() -> dict | None:
         return None
 
 
-def write_golden(rel: str, rec: dict) -> None:
-    _write_json(golden_path(rel), {
+def golden_doc(rel: str, rec: dict) -> dict:
+    return {
         "_": ("Pure-Python animation golden — NO Blender involved. Regenerate "
               "with: PYTHONPATH=. python3 grammar_freeze/anim_equiv.py "
               "--bake-goldens. A moved number is a reviewed claim about the "
@@ -678,7 +681,11 @@ def write_golden(rel: str, rec: dict) -> None:
               "sweep curves, or pose math."),
         "asset": rel,
         **rec,
-    })
+    }
+
+
+def write_golden(rel: str, rec: dict) -> None:
+    _write_json(golden_path(rel), golden_doc(rel, rec))
 
 
 # =========================================================== the (pure) bake ==
@@ -687,7 +694,7 @@ def _load_asset(rel: str):
     parse/lookup exception (the caller records it as ref-fail)."""
     path = os.path.join(REPO, rel)
     src = open(path).read()
-    nodes = parse(src)
+    nodes = picks.program(parse(src), os.path.dirname(path))
     if not any(isinstance(n, A.ShapeDef) for n in nodes):
         raise _NoShape(rel)
     shapes = [n for n in nodes if isinstance(n, A.ShapeDef)]
@@ -764,7 +771,8 @@ def bake_goldens(write: bool, verbose: bool, only: str | None = None,
             if len(drift) > 60:
                 print(f"  [+{len(drift) - 60} more]")
             return 1
-        print("  bake-check: every committed golden reproduces exactly")
+        from grammar_freeze import bake_report as BR
+        BR.print_verdict((r, load_golden(r), golden_doc(r, animated[r])) for r in animated)
         return 0
 
     if only is not None:

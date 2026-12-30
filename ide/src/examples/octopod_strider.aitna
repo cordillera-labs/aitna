@@ -1,0 +1,488 @@
+# OCTOPOD STRIDER - a walking listening station on eight radio masts.
+#
+# One unit is 1 m. +Z is up. The station turns on the spot, over a compass dial. The
+# view holds the station still, so the dial turns under it.
+#
+# ONE LEG, EIGHT TIMES. The body has eight equal sides and the machine turns about its
+# own axis. So each leg has the same path, and leg k is `3 k / 8` of a cycle ahead of
+# the first. At least five feet are on the dial at each moment.
+#
+# FROM THE FOOT TO THE JOINTS. `turn` and `foot_up` give the place of a foot at a
+# phase. In the stance the foot turns with the dial. In the swing it lifts, and it
+# leaves and meets the dial at the speed of the dial. `yaw_now`, `femur_now` and
+# `knee_now` put the ankle there (a plane triangle, the cosine rule). The ankle cancels
+# the pitch of the leg, and the turntable of the foot gives the sole the turn of the dial.
+#
+# Each ram goes from pin to pin: its hinge follows the direction and its rod slides by
+# the distance.
+let soft: Scalar = varpi / varpi  # 1 as a float: the exact tier is not needed here
+let sides: Scalar = 8
+let duty: Scalar = 5 / 8 * soft  # the part of a cycle that a foot is on the dial
+let step_turn: angle = tau / 24 * soft  # the dial turns by this in one cycle
+let coxa_out: Scalar = 0.2 * soft  # yaw pin to femur pin
+let ankle_h: Scalar = 0.2 * soft  # ankle pin above the dial
+let hip_r: Scalar = 1.72 * soft  # yaw pin from the axis of the station
+
+# ---- the stature: from a low spider (0) to a stilt walker (1) --------------------
+fn mixn(a: Scalar, b: Scalar, t: Scalar): Scalar = a + (b - a) * t
+fn ride_for(s: Scalar): Scalar = mixn(0.80, 3.2, s) * soft  # femur pin above the dial
+fn stance_for(s: Scalar): Scalar = mixn(4.15, 3.35, s) * soft  # foot from the axis
+fn femur_for(s: Scalar): Scalar = mixn(1.60, 1.35, s) * soft
+fn tibia_for(s: Scalar): Scalar = mixn(1.70, 4.05, s) * soft
+
+# ---- shapes -----------------------------------------------------------------
+fn slab(centre: Vec, extent: Vec): Solid = cube(extent * soft) |> move(centre * soft)
+fn strut(a: Vec, b: Vec, r: Scalar): Solid = sweep(ngon(6, r * soft)) along segment(a, b)
+fn wire(r: Scalar, run: Path): Solid = sweep(ngon(6, r * soft)) along run
+fn post(r: Scalar, z0: Scalar, z1: Scalar): Solid = prism(20, r * soft, z1 - z0) |> move((0, 0, (z0 + z1) / 2) * soft)
+fn hoop(r: Scalar, thick: Scalar, z: Scalar): Solid = sweep(ngon(6, thick * soft)) along (circle(r * soft) |> move((0, 0, z)))
+# a leg is drawn flat: x runs out, y runs up, z is the width. `upright` stands it up
+fn upright(stack: Shape): Shape = stack |> rotx(pi / 2) |> rotz(pi / 2)
+fn plate(outline: Surface, across: Scalar, thick: Scalar): Solid = outline |> extrude(thick * soft) |> move((0, 0, across - thick / 2) * soft)
+fn pin(x: Scalar, y: Scalar, r: Scalar, l: Scalar): Solid = prism(16, r * soft, l * soft) |> move((x, y, 0) * soft)
+fn hash(k: Scalar): Scalar = mod(sin(k * 12.9898 + 4.1) * 437.585, 1)
+
+# ---- materials --------------------------------------------------------------
+fn paint(tint: Vec, wear: Scalar): Material = {
+  let chips: Texture = smoothstep(pattern(noise, pitch: 0.09), 0.72 - 0.12 * wear, 0.735 - 0.12 * wear)
+  result material(base_colour: mix(tint, (0.16, 0.165, 0.17), mask: chips), roughness: 0.38 + 0.2 * chips, metallic: 0.05)
+}
+fn enamel(tint: Vec): Material = material(base_colour: tint, roughness: 0.38, metallic: 0.05)
+fn lamp(tint: Vec, power: Scalar): Material = material(base_colour: tint * 0.4, emission: tint, emission_strength: power, roughness: 0.4)
+let graphite: Material = material(base_colour: (0.028, 0.031, 0.036), metallic: 0.4, roughness: 0.5)
+let gunmetal: Material = material(base_colour: (0.14, 0.145, 0.155), metallic: 0.85, roughness: 0.36)
+let steel: Material = material(base_colour: (0.56, 0.58, 0.61), metallic: 1, roughness: 0.25)
+let copper: Material = material(base_colour: (0.72, 0.30, 0.13), metallic: 1, roughness: 0.25)
+let rubber: Material = material(base_colour: (0.014, 0.014, 0.015), roughness: 0.85)
+let porcelain: Material = material(base_colour: (0.68, 0.66, 0.60), roughness: 0.22)
+
+# One leg. The origin is the yaw pin at the height of the femur pin, and +Y runs out.
+mast_leg = shape {
+  param phase: angle = 0
+  param stature: ratio in 0..1 = 0.7  # 0 is a low spider, 1 is a stilt walker
+  param step_height: distance in 0.12..0.3 = 0.22
+  param paint_hue: ratio in 0..1 = 0
+
+  # ---- the sizes that follow from the stature ----
+  let ride: Scalar = ride_for(stature)
+  let stance_r: Scalar = stance_for(stature)
+  let femur_length: Scalar = femur_for(stature)
+  let tibia_length: Scalar = tibia_for(stature)
+
+  # ---- the path of the foot, as a turn about the axis of the station ----
+  let cycle: Scalar = mod(phase / tau, 1)
+  let swing: Scalar = max((cycle - duty) / (1 - duty), 0)
+  let slope: Scalar = (duty - 1) / duty
+  let turn: angle = step_turn * duty * (0.5 - min(cycle / duty, 1) + swing * swing * (3 - 2 * swing) + slope * swing * (1 - swing) * (1 - 2 * swing))
+  let foot_up: distance = 16 * step_height * swing * swing * (1 - swing) * (1 - swing)
+  # ---- the joint angles that put the ankle there ----
+  let side: distance = stance_r * sin(turn)
+  let ahead: distance = stance_r * cos(turn) - hip_r
+  let yaw_now: angle = -atan2(side, ahead)
+  let out: distance = sqrt(side * side + ahead * ahead) - coxa_out
+  let drop: distance = ride - ankle_h - foot_up
+  let span: distance = sqrt(out * out + drop * drop)
+  let knee_now: angle = acos((femur_length * femur_length + tibia_length * tibia_length - span * span) / (2 * femur_length * tibia_length))
+  let femur_now: angle = acos((femur_length * femur_length + span * span - tibia_length * tibia_length) / (2 * femur_length * span)) - atan2(drop, out)
+
+  # ---- the rams, pin to pin ----
+  let lift_x: Scalar = 0.24 * soft
+  let lift_y: Scalar = -0.50 * soft
+  let lug_x: Scalar = 0.62 * soft
+  let lug_y: Scalar = -0.19 * soft
+  let lift_dx: distance = coxa_out + lug_x * cos(femur_now) - lug_y * sin(femur_now) - lift_x
+  let lift_dy: distance = lug_x * sin(femur_now) + lug_y * cos(femur_now) - lift_y
+  let lift_aim: angle = atan2(lift_dy, lift_dx)
+  let lift_span: distance = sqrt(lift_dx * lift_dx + lift_dy * lift_dy)
+  let fold_x: Scalar = coxa_out + 0.30
+  let fold_y: Scalar = 0.20 * soft
+  let crank: Scalar = 0.30 * soft
+  let fold_dx: distance = coxa_out + femur_length + crank * cos(knee_now) - fold_x
+  let fold_dy: distance = crank * sin(knee_now) - fold_y
+  let fold_aim: angle = atan2(fold_dy, fold_dx)
+  let fold_span: distance = sqrt(fold_dx * fold_dx + fold_dy * fold_dy)
+  # a ram drawn along x from its pin (x, y): barrel, and a rod whose eye is `l` out
+  fn barrel(x: Scalar, y: Scalar, l: Scalar, r: Scalar): Shape = group([
+    prism(16, r * soft, l * soft) |> roty(pi / 2) |> move((x + 0.05 + l / 2, y, 0)), prism(16, 1.18 * r * soft, 0.035 * soft) |> roty(pi / 2) |> move((x + 0.05 + l, y, 0)),
+    prism(16, 0.045 * soft, 0.05 * soft) |> move((x, y, 0))])
+  fn rod(x: Scalar, y: Scalar, l: Scalar, run: Scalar, r: Scalar): Shape = group([
+    prism(12, r * soft, (run - 0.03) * soft) |> roty(pi / 2) |> move((x + l - 0.03 - (run - 0.03) / 2, y, 0)), annulus(0.026 * soft, 0.044 * soft) |> extrude(0.05 * soft) |> move((x + l, y, -0.025))])
+
+  fn hue_chan(h: Scalar): Scalar = 1 - 0.97 * (0.5 - 0.5 * cos(tau * h))
+  let coat: Vec = (0.62 * hue_chan(paint_hue) * hue_chan(paint_hue), 0.62 * hue_chan(paint_hue - 1 / 3) * hue_chan(paint_hue - 1 / 3), 0.62 * hue_chan(paint_hue + 1 / 3) * hue_chan(paint_hue + 1 / 3))
+  let signal: Material = enamel(coat)
+  let white: Material = enamel((0.66, 0.66, 0.63))
+  let knee_x: Scalar = coxa_out + femur_length
+
+  # ======================= the bearing on the body, and the coxa ==========================
+  part bearing = group([post(0.13, 0.105, 0.176), post(0.13, -0.60, -0.55), post(0.035, -0.58, 0.20), slab((0, -0.09, -0.575), (0.17, 0.22, 0.05)), slab((0, -0.09, 0.1345), (0.17, 0.22, 0.065)), slab((0, -0.19, -0.2185), (0.17, 0.03, 0.763))])
+  let coxa_cheek: Surface = polygon([(-0.02, -0.52), (0.21, -0.57), (0.29, -0.53), (0.28, -0.44), (0.15, -0.24), (coxa_out + 0.07, -0.07), (coxa_out + 0.085, 0.02), (coxa_out + 0.03, 0.08), (-0.02, 0.085)])
+  part coxa = group([post(0.075, -0.535, 0.09), upright(group([plate(coxa_cheek, 0.095, 0.022), plate(coxa_cheek, -0.095, 0.022), pin(coxa_out, 0, 0.032, 0.25), pin(lift_x, lift_y, 0.024, 0.25)]))])
+  joint yaw = hinge coxa to:(axis(segment((0, 0, -0.5), (0, 0, 0.1)))) -> a = yaw_now
+  finish bearing with: graphite
+  finish coxa with: gunmetal
+
+  # ======================= femur, drawn level ==========================
+  fn reach_x(f: Scalar): Scalar = coxa_out + f * femur_length
+  let girder: Surface = polygon([(reach_x(0) - 0.055, -0.055), (reach_x(0.18), -0.115), (reach_x(0.45), -0.115), (reach_x(1) + 0.02, -0.055), (reach_x(1) + 0.06, 0), (reach_x(1) + 0.02, 0.055), (reach_x(0.5), 0.095), (reach_x(0.1), 0.095), (reach_x(0) - 0.055, 0.045)])
+  fn opening(f0: Scalar, f1: Scalar): Surface = polygon([(reach_x(f0), -0.055), (reach_x(f1), -0.05), (reach_x(f1) - 0.05, 0.05), (reach_x(f0) + 0.05, 0.05)])
+  let web: Surface = girder ∖ opening(0.18, 0.36) ∖ opening(0.40, 0.58) ∖ opening(0.62, 0.80)
+  fn lug(x: Scalar, y0: Scalar, y1: Scalar): Surface = polygon([(x - 0.08, y0), (x + 0.08, y0), (x + 0.03, y1), (x - 0.03, y1)])
+  fn pair(outline: Surface, across: Scalar, thick: Scalar): Group = group([plate(outline, across, thick), plate(outline, -across, thick)])
+  let hip_pin: Solid = upright(pin(coxa_out, 0, 0.065, 0.16))
+  let knee_pin: Solid = upright(pin(knee_x, 0, 0.034, 0.25))
+  let lug_pin: Solid = upright(pin(coxa_out + lug_x, lug_y, 0.024, 0.16))
+  let ram_pin: Solid = upright(pin(fold_x, fold_y, 0.024, 0.16))
+  part femur = group([upright(group([pair(web, 0.058, 0.018), pair(lug(fold_x, 0.07, fold_y + 0.035), 0.058, 0.018), pair(lug(coxa_out + lug_x, lug_y - 0.035, -0.08), 0.058, 0.018)])), hip_pin, knee_pin, lug_pin, ram_pin])
+  joint lift = hinge femur on yaw to:(axis(segment((-0.1, coxa_out, 0), (0.1, coxa_out, 0)))) -> a = femur_now
+  finish femur with: signal
+  finish (faces from hip_pin) with: steel
+  finish (faces from knee_pin) with: steel
+  finish (faces from lug_pin) with: steel
+  finish (faces from ram_pin) with: steel
+
+  # ======================= tibia: a lattice radio mast ==========================
+  # Four chords that bow out in the middle, `bays` bays of rungs and diagonals. The bays
+  # change colour, as on a tall mast.
+  let bays: Scalar = 9
+  let head_y: Scalar = -0.30 * soft
+  let bay: Scalar = (tibia_length - 0.54) / bays
+  fn wide(i: Scalar): Scalar = 0.034 + 0.082 * sin(pi * (0.16 + 0.72 * i / bays))
+  # a brace ends inside the chords, so that no two braces share a point
+  fn brace(a: Vec, b: Vec, r: Scalar, t: Scalar): Solid = {
+    let p: Vec = a
+    let step: Vec = (b - p) * t
+    result strut(p + step, b - step, r)
+  }
+  # one side of a bay is a chord, a rung and a diagonal, and four sides make the bay
+  fn mast_bay(i: Scalar): Shape = {
+    let w: Scalar = wide(i)
+    let v: Scalar = wide(i + 1)
+    let side: Shape = group([strut((w, w, 0), (v, v, -bay), 0.014), brace((w, w, 0), (-w, w, 0), 0.008, 0.02), brace((w, w, 0), (-v, v, -bay), 0.007, 0.012)])
+    result radial(count: 4, radius: 0) of { side } |> move((0, knee_x, head_y - i * bay))
+  }
+  let mast_seat: Vec = (0, knee_x, crank + 0.04)
+  part red_bays = group([map(count: 5) of { k: index -> mast_bay(2 * k) }]) |> move(-1 * mast_seat)
+  part white_bays = group([map(count: 4) of { k: index -> mast_bay(2 * k + 1) }]) |> move(-1 * mast_seat)
+  let arm: Surface = polygon([(-0.05, 0.02), (-0.028, crank + 0.02), (0.0, crank + 0.04), (0.028, crank + 0.02), (0.05, 0.02), (0.075, -0.32), (-0.075, -0.32)]) |> move((knee_x, 0, 0))
+  let foot_y: Scalar = -tibia_length
+  part tibia = group([upright(group([
+    plate(arm, 0.092, 0.018), plate(arm, -0.092, 0.018), plate(polygon([(-0.085, -0.305), (0.085, -0.305), (0.085, -0.285), (-0.085, -0.285)]) |> move((knee_x, 0, 0)), 0, 0.2),
+    pin(knee_x, 0, 0.055, 0.075), pin(knee_x, crank, 0.024, 0.22),
+    plate(polygon([(-0.055, 0.26), (0.055, 0.26), (0.055, 0.225), (0.032, 0.06), (0.032, -0.03), (-0.032, -0.03), (-0.032, 0.06), (-0.055, 0.225)]) |> move((knee_x, foot_y, 0)), 0, 0.05)]))])
+  joint fold = hinge tibia on lift to:(axis(segment((-0.1, knee_x, 0), (0.1, knee_x, 0)))) -> a = knee_now - pi / 2
+  finish tibia with: gunmetal
+  anchor on_tibia = (planar(normal: (0, 0, 1)) on tibia) @ center
+  attach red_bays to:on_tibia
+  attach white_bays to:on_tibia
+  finish red_bays with: signal
+  finish white_bays with: white
+
+  # ======================= the foot ==========================
+  let ground: Vec = (0, knee_x, foot_y - ankle_h)
+  let fork: Surface = polygon([(-0.06, -0.11), (0.06, -0.11), (0.035, 0.02), (0.0, 0.04), (-0.035, 0.02)]) |> move((knee_x, foot_y, 0))
+  part ankle = group([upright(group([plate(fork, 0.044, 0.022), plate(fork, -0.044, 0.022), pin(knee_x, foot_y, 0.02, 0.14)])), post(0.075, 0.078, 0.098) |> move(ground), post(0.028, 0.05, 0.08) |> move(ground)])
+  joint level = hinge ankle on fold to:(axis(segment((-0.1, knee_x, foot_y), (0.1, knee_x, foot_y)))) -> a = pi / 2 - knee_now - femur_now
+  part foot = group([
+    revolve(polyline([(0.032, 0, 0.074), (0.075, 0, 0.074), (0.09, 0, 0.055), (0.20, 0, 0.034), (0.20, 0, 0.022), (0.032, 0, 0.022), (0.032, 0, 0.074)])) |> move(ground),
+    place(ring(count: 8, radius: 0.13, at: ground)) of { slab((0, 0, 0.05), (0.10, 0.014, 0.032)) }])
+  joint plant = hinge foot on level to:(axis(segment(ground, ground + (0, 0, ankle_h)))) -> a = -turn - yaw_now
+  part sole = prism(32, 0.215 * soft, 0.022) |> move((0, 0, 0.011))
+  attach sole to:((planar(normal: (0, 0, -1)) on foot) @ center) by:(frame(origin: (0, 0, 0.022), normal: (0, 0, 1), up: (0, 1, 0)))
+  finish ankle with: gunmetal
+  finish foot with: steel
+  finish sole with: rubber
+
+  let lift_run: distance = lift_span - 1.0
+  let fold_run: distance = fold_span - 1.3
+  # ======================= the rams ==========================
+  fn at_plane(x: Scalar, y: Scalar): Vec = (0, x, y)
+  part lift_barrel = upright(barrel(lift_x, lift_y, 0.62, 0.036))
+  joint lift_swing = hinge lift_barrel on yaw to:(axis(segment((-0.1, lift_x, lift_y), (0.1, lift_x, lift_y)))) -> a = lift_aim
+  part lift_rod = upright(rod(lift_x, lift_y, 1.0, 0.62, 0.019))
+  joint lift_push = slide lift_rod on lift_swing to:(segment(at_plane(lift_x, lift_y), at_plane(lift_x + 1, lift_y))) -> s = lift_run
+  part fold_barrel = upright(barrel(fold_x, fold_y, 0.80, 0.032))
+  joint fold_swing = hinge fold_barrel on lift to:(axis(segment((-0.1, fold_x, fold_y), (0.1, fold_x, fold_y)))) -> a = fold_aim
+  part fold_rod = upright(rod(fold_x, fold_y, 1.3, 0.66, 0.017))
+  joint fold_push = slide fold_rod on fold_swing to:(segment(at_plane(fold_x, fold_y), at_plane(fold_x + 1, fold_y))) -> s = fold_run
+  finish lift_barrel with: graphite
+  finish lift_rod with: steel
+  finish fold_barrel with: graphite
+  finish fold_rod with: steel
+}
+
+# ---- light -------------------------------------------------------------------
+# 1 for a moment in each turn of the clock, else 0
+fn blink(p: angle): Scalar = max(0, cos(p)) * max(0, cos(p)) * max(0, cos(p))
+
+# What is under the glass. The origin is the middle of the deck.
+#   THE HORNS       twelve radio horns look out through the glass.
+#   THE TRANSDUCERS behind each horn a lamp blinks: radio goes in and light comes out.
+#   THE FIBRES      carry each flash to the core. The pulse runs along the fibre.
+#   THE CORE        nine optoelectronic boards in one stack around a light pipe.
+#   THE SCANNERS    two rotors that turn against each other above the core.
+receiver_room = shape {
+  param beat: angle in 0..tau = 0
+  param look: angle in 0..tau = 0.6
+  param lamp_power: ratio in 0..1 = 0.7
+
+  let rail_z: Scalar = 0.50 * soft
+  let rail_r: Scalar = 0.80 * soft
+  # ---- eight cabinets, one for each side ----
+  fn cabinet(k: Scalar): Shape = slab((0, 0.70, 0.235), (0.50, 0.26, 0.41)) |> rotz(tau * k / 8)
+  fn on_front(k: Scalar, x: Scalar, z: Scalar, thing: Shape): Shape = thing |> rotx(-pi / 2) |> move((x, 0.832, z)) |> rotz(tau * k / 8)
+  fn module(k: Scalar, i: Scalar): Shape = group([slab((0, 0.835, 0.085 + 0.1 * i), (0.46, 0.012, 0.086)), slab((-0.21, 0.846, 0.085 + 0.1 * i), (0.012, 0.018, 0.06)), slab((0.21, 0.846, 0.085 + 0.1 * i), (0.012, 0.018, 0.06))]) |> rotz(tau * k / 8)
+  part cabinets = group([map(count: 8) of { k: index -> cabinet(k) }])
+  part modules = group([map(count: 32) of { n: index -> module(floor(n / 4), mod(n, 4)) }])
+  part knobs = group([map(count: 48) of { n: index -> on_front(floor(n / 6), 0.02 + 0.055 * mod(n, 3), 0.085 + 0.2 * floor(mod(n, 6) / 3), prism(12, 0.016, 0.03) |> move((0, 0, 0.02))) }])
+  part scope_rims = group([map(count: 8) of { k: index -> on_front(k, -0.10, 0.285, annulus(0.045, 0.056) |> extrude(0.022)) }])
+  part scopes = group([map(count: 8) of { k: index -> on_front(k, -0.10, 0.285, prism(20, 0.045, 0.014) |> move((0, 0, 0.011))) }])
+  # small lamps in rows: three colours, placed by a hash
+  fn led(k: Scalar, i: Scalar): Shape = on_front(floor(i / 9), -0.17 + 0.026 * mod(i, 9), 0.085 + 0.3 * k, slab((0, 0, 0.014), (0.012, 0.022, 0.012)))
+  part leds_low = group([map(count: 72) of { i: index -> led(0, i) }])
+  part leds_high = group([map(count: 72) of { i: index -> led(1, i) }])
+  finish cabinets with: graphite
+  finish modules with: gunmetal
+  finish knobs with: porcelain
+  finish scope_rims with: steel
+  finish scopes with: lamp((0.12, 1, 0.45), 1.2 + 3 * lamp_power)
+  finish leds_low with: lamp((1, 0.45, 0.06), 8 * lamp_power * (0.35 + 0.65 * blink(3 * beat)))
+  finish leds_high with: lamp((0.10, 0.75, 1), 8 * lamp_power * (0.35 + 0.65 * blink(2 * beat + pi)))
+
+  # ---- the rail that carries the horns ----
+  part rail = group([annulus(rail_r - 0.05, rail_r + 0.05) |> extrude(0.022) |> move((0, 0, rail_z - 0.022)), radial(count: 8, radius: 0.74) of { slab((0, 0, 0.455), (0.05, 0.05, 0.05)) }])
+  # drawn on +Y, with the horn outward
+  fn mouth(y: Scalar, w: Scalar, h: Scalar): Surface = quad(w, h) |> rotx(-pi / 2) |> move((0, y, 0.10))
+  let horn: Shape = group([loft(mouth(0.05, 0.045, 0.03), mouth(0.21, 0.15, 0.11)), slab((0, 0.02, 0.10), (0.05, 0.07, 0.035)), slab((0, 0, 0.035), (0.07, 0.09, 0.07))])
+  let barrel_rings: Shape = group([map(count: 4) of { i: index -> prism(16, 0.034, 0.010) |> rotx(pi / 2) |> move((0, -0.035 - 0.022 * i, 0.10)) }])
+  let lens: Shape = prism(16, 0.030, 0.115) |> rotx(pi / 2) |> move((0, -0.078, 0.10))
+  fn around(k: Scalar, thing: Shape): Shape = thing |> move((0, rail_r, rail_z)) |> rotz(tau * k / 12)
+  part horns = group([map(count: 12) of { k: index -> around(k, horn) }])
+  part fins = group([map(count: 12) of { k: index -> around(k, barrel_rings) }])
+  # four groups of three transducers, a quarter of the clock apart
+  fn three(g: Scalar, thing: Shape): Group = group([map(count: 3) of { i: index -> around(4 * i + g, thing) }])
+  part flash_a = three(0, lens)
+  part flash_b = three(1, lens)
+  part flash_c = three(2, lens)
+  part flash_d = three(3, lens)
+  fn flash(g: Scalar): Material = lamp((1, 0.16, 0.30), 0.5 + 40 * lamp_power * blink(beat - tau * g / 4))
+  finish rail with: steel
+  finish horns with: copper
+  finish fins with: gunmetal
+  finish flash_a with: flash(0)
+  finish flash_b with: flash(1)
+  finish flash_c with: flash(2)
+  finish flash_d with: flash(3)
+
+  # ---- the fibres: from a transducer to a board of the core ----
+  let core_r: Scalar = 0.27 * soft
+  let board: Scalar = 0.062 * soft
+  let core_z: Scalar = 0.36 * soft
+  fn fibre(k: Scalar): Solid = {
+    let end_z: Scalar = core_z + board * (1 + mod(5 * k, 8)) - rail_z
+    result sweep(ngon(6, 0.0075)) along catmull([(0, -0.10, 0.10), (0, -0.20, 0.13), (0, -0.33, 0.6 * end_z + 0.10), (0, core_r - rail_r + 0.05, end_z), (0, core_r - rail_r - 0.01, end_z)])
+  }
+  fn three_fibres(g: Scalar): Group = group([map(count: 3) of { i: index -> around(4 * i + g, fibre(4 * i + g)) }])
+  part fibres_a = three_fibres(0)
+  part fibres_b = three_fibres(1)
+  part fibres_c = three_fibres(2)
+  part fibres_d = three_fibres(3)
+  fn pulse(g: Scalar): Material = lamp((1, 0.20, 0.36), 0.3 + 14 * lamp_power * blink(beat - tau * g / 4 - 0.7))
+  finish fibres_a with: pulse(0)
+  finish fibres_b with: pulse(1)
+  finish fibres_c with: pulse(2)
+  finish fibres_d with: pulse(3)
+
+  # ---- the core ----
+  part plinth = group([post(0.30, 0.02, 0.07), post(0.17, 0.07, 0.33), radial(count: 16, radius: 0.215) of { slab((0, 0, 0.20), (0.09, 0.010, 0.22)) }, post(0.29, 0.31, 0.34)])
+  part boards = group([map(count: 9) of { i: index -> ngon(12, core_r) |> extrude(0.010) |> move((0, 0, core_z + board * i)) }])
+  part traces = group([map(count: 9) of { i: index -> annulus(0.235, 0.262) |> extrude(0.003) |> move((0, 0, core_z + board * i + 0.010)) }])
+  part chips = group([map(count: 72) of { n: index -> slab((0.165, 0, 0.018), (0.05 + 0.03 * hash(n), 0.045, 0.016)) |> rotz(tau * (mod(n, 8) + 0.5 * mod(floor(n / 8), 2)) / 8) |> move((0, 0, core_z + board * floor(n / 8))) }])
+  part light_pipe = post(0.05, core_z - 0.02, core_z + 8 * board + 0.02)
+  part stays = radial(count: 4, radius: 0.215) of { post(0.009, core_z - 0.03, core_z + 8 * board + 0.05) }
+  finish plinth with: graphite
+  finish boards with: material(base_colour: (0.012, 0.10, 0.075), roughness: 0.3)
+  finish traces with: copper
+  finish chips with: graphite
+  finish light_pipe with: lamp((0.16, 0.85, 1), 2 + 14 * lamp_power * (0.55 + 0.45 * cos(4 * beat - 0.9)))
+  finish stays with: steel
+
+  # ---- valves and coils on the cabinets ----
+  part valve_glow = group([map(count: 24) of { n: index -> prism(10, 0.013, 0.075) |> move((-0.05 + 0.05 * mod(n, 3), 0.62, 0.50)) |> rotz(tau * (floor(n / 3) + 0.5) / 8) }])
+  part valve_caps = group([map(count: 24) of { n: index -> group([prism(10, 0.019, 0.022) |> move((0, 0, 0.452)), prism(10, 0.017, 0.012) |> move((0, 0, 0.542))]) |> move((-0.05 + 0.05 * mod(n, 3), 0.62, 0)) |> rotz(tau * (floor(n / 3) + 0.5) / 8) }])
+  finish valve_glow with: lamp((1, 0.42, 0.10), 1 + 5 * lamp_power)
+  finish valve_caps with: porcelain
+
+  # ---- the scanners: two rotors that turn against each other, and a sensor that bobs ----
+  let head_z: Scalar = core_z + 8 * board + 0.05
+  let low_z: Scalar = head_z + 0.15
+  let high_z: Scalar = head_z + 0.44
+  part spindle = group([post(0.12, head_z, head_z + 0.03), post(0.030, head_z + 0.03, head_z + 0.555)])
+  fn turning(z: Scalar): Path = segment((0, 0, z), (0, 0, z + 0.1))
+
+  # The low rotor: a bowl on one arm and a comb of aerials on the other.
+  let bowl: Shape = revolve(polyline([(0.02, 0, 0), (0.09, 0, 0.012), (0.15, 0, 0.036), (0.20, 0, 0.072), (0.204, 0, 0.068), (0.154, 0, 0.029), (0.09, 0, 0.003), (0.02, 0, -0.010), (0.02, 0, 0)])) |> scale(1.25) |> roty(pi / 2 - 0.25) |> move((0.50, 0, low_z + 0.05))
+  let feed: Shape = group([prism(12, 0.03, 0.05) |> move((0, 0, -0.02)), strut((0, 0, 0), (0, 0, 0.12), 0.006), radial(count: 3, radius: 0) of { strut((0.236, 0, 0.081), (0.008, 0, 0.13), 0.005) }]) |> roty(pi / 2 - 0.25) |> move((0.50, 0, low_z + 0.05))
+  fn tine(i: Scalar): Vec = (-0.20 - 0.052 * i, 0, low_z)
+  part low_rotor = group([
+    feed, post(0.075, low_z - 0.035, low_z + 0.035), slab((0.24, 0, low_z), (0.44, 0.045, 0.035)), slab((-0.38, 0, low_z), (0.64, 0.045, 0.035)), slab((0.47, 0, low_z + 0.03), (0.04, 0.05, 0.08)),
+    map(count: 10) of { i: index -> group([strut(tine(i) + (0, 0, 0.012), tine(i) + (0, 0, 0.17 - 0.009 * i), 0.0075), strut(tine(i) + (0, -0.10 + 0.006 * i, 0), tine(i) + (0, 0.10 - 0.006 * i, 0), 0.0065)]) }])
+  part low_bowl = group([bowl, post(0.085, low_z + 0.036, low_z + 0.052)])
+  part low_tips = group([map(count: 10) of { i: index -> prism(10, 0.017, 0.036) |> move(tine(i) + (0, 0, 0.185 - 0.009 * i)) }, prism(12, 0.016, 0.03) |> roty(pi / 2 - 0.25) |> move((0.625, 0, low_z + 0.082))])
+  joint low_turn = hinge low_rotor to:(axis(turning(low_z))) -> a = 2 * look
+  joint bowl_turn = hinge low_bowl to:(axis(turning(low_z))) -> a = 2 * look
+  joint tips_turn = hinge low_tips to:(axis(turning(low_z))) -> a = 2 * look
+
+  # The high rotor: three curved reflectors with a lamp on each, the other way round.
+  fn vane(a: Scalar): Vec = (0.46 * cos(a), 0.46 * sin(a), high_z)
+  let reflector: Shape = group([
+    map(count: 6) of { i: index -> slab((0, 0, 0), (0.012, 0.092, 0.20)) |> move((0.46, 0, high_z)) |> rotz(0.19 * (i - 2.5)) },
+    strut((0.05, 0, high_z), (0.455, 0, high_z), 0.016), strut((0.05, 0, high_z - 0.02), (0.45, 0, high_z + 0.08), 0.008), strut((0.05, 0, high_z + 0.02), (0.45, 0, high_z - 0.08), 0.008)])
+  part high_rotor = group([post(0.06, high_z - 0.03, high_z + 0.03), radial(count: 3, radius: 0) of { reflector }])
+  part high_lamps = radial(count: 3, radius: 0) of { group([map(count: 6) of { i: index -> group([slab((0.470, 0, high_z + 0.045), (0.010, 0.080, 0.034)), slab((0.470, 0, high_z - 0.045), (0.010, 0.080, 0.034))]) |> rotz(0.19 * (i - 2.5)) }]) }
+  joint high_turn = hinge high_rotor to:(axis(turning(high_z))) -> a = -3 * look
+  joint lamps_turn = hinge high_lamps to:(axis(turning(high_z))) -> a = -3 * look
+
+  # the sensor at the top goes up and down on the spindle
+  let top_z: Scalar = head_z + 0.565
+  part sensor = group([annulus(0.036, 0.10) |> extrude(0.018) |> move((0, 0, top_z)), annulus(0.037, 0.055) |> extrude(0.069) |> move((0, 0, top_z - 0.065)), post(0.07, top_z + 0.094, top_z + 0.110), radial(count: 6, radius: 0.076) of { post(0.005, top_z + 0.01, top_z + 0.10) }])
+  part sensor_lamp = post(0.060, top_z + 0.018, top_z + 0.094)
+  let bob: distance = 0.022 * cos(4 * look)
+  joint sensor_bob = slide sensor to:(segment((0, 0, 0), (0, 0, 1))) -> s = bob
+  joint lamp_bob = slide sensor_lamp to:(segment((0, 0, 0), (0, 0, 1))) -> s = bob
+  finish spindle with: steel
+  finish low_rotor with: steel
+  finish low_bowl with: porcelain
+  finish low_tips with: lamp((1, 0.45, 0.06), 4 + 14 * lamp_power)
+  finish high_rotor with: gunmetal
+  finish high_lamps with: lamp((1, 0.16, 0.04), 5 + 18 * lamp_power)
+  finish sensor with: steel
+  finish sensor_lamp with: lamp((0.16, 0.85, 1), 3 + 14 * lamp_power * blink(4 * look))
+}
+
+octopod_strider = shape {
+  param stature: ratio in 0..1 = 0.62  # 0 is a low spider, 1 is a stilt walker
+  param step_height: distance in 0.12..0.3 = 0.22
+  param paint_hue: ratio in 0..1 = 0
+  param wear: ratio in 0..1 = 0.4
+  param lamp_power: ratio in 0..1 = 0.7
+  param drive: angle in 0..tau = 1.0  # one cycle of the gait
+  param beat: angle in 0..tau = 0.3  # one turn of the flashes
+  param look: angle in 0..tau = 0.6  # one turn of the scanner
+
+  let white: Material = paint((0.66, 0.66, 0.63), wear)
+  let pin_drop: Scalar = 0.17 * soft  # the femur pins, under the deck
+  let deck_z: Scalar = ride_for(stature) + pin_drop
+  let edge: Scalar = 1.515 * soft  # the middle of a side of the deck, from the axis
+  fn deck_plan(apothem: Scalar): Surface = ngon(8, apothem / cos(pi / 8)) |> rotz(pi / 8)
+
+  # ======================= the body ==========================
+  part chassis = group([
+    deck_plan(edge) |> extrude(0.30 * soft) |> move((0, 0, -0.30)),
+    deck_plan(edge + 0.02) |> extrude(0.03 * soft) |> move((0, 0, -0.03))]) |> move((0, 0, deck_z))
+  anchor on_deck = (planar(normal: (0, 0, 1)) on chassis) @ center
+  finish chassis with: graphite
+  part belly = group([revolve(polyline([(0, 0, -0.30), (1.46, 0, -0.30), (1.42, 0, -0.40), (1.18, 0, -0.56), (0.80, 0, -0.68), (0.42, 0, -0.735), (0, 0, -0.75), (0, 0, -0.30)]))])
+  attach belly to:on_deck
+  # ribs over the seams of the belly, a ring of floodlights and the eye that looks down
+  part belly_ribs = group([radial(count: 16, radius: 0) of { wire(0.014, polyline([(1.45, 0, -0.33), (1.415, 0, -0.405), (1.18, 0, -0.566), (0.80, 0, -0.686), (0.46, 0, -0.738)])) }, hoop(1.18, 0.012, -0.566), post(0.46, -0.775, -0.72)])
+  part floods = radial(count: 8, radius: 1.0) of { prism(16, 0.055, 0.03) |> move((0, 0, -0.632)) } |> rotz(pi / 8)
+  part flood_rims = radial(count: 8, radius: 1.0) of { annulus(0.055, 0.075) |> extrude(0.04) |> move((0, 0, -0.655)) } |> rotz(pi / 8)
+  part eye_ring = group([annulus(0.16, 0.24) |> extrude(0.05) |> move((0, 0, -0.815)), radial(count: 12, radius: 0.33) of { prism(6, 0.016, 0.02) |> move((0, 0, -0.782)) }])
+  part eye = post(0.16, -0.805, -0.77)
+  # louvres and marker lamps on the band of the deck, on both sides of each hip
+  fn on_band(k: Scalar, x: Scalar, z: Scalar, w: Scalar, h: Scalar): Shape = slab((x, 1.521, z), (w, 0.012, h)) |> rotz(tau * k / 8)
+  fn both(n: Scalar): Scalar = 1 - 2 * mod(n, 2)
+  part louvres = group([map(count: 80) of { n: index -> on_band(floor(n / 10), 0.36 * both(n), -0.09 - 0.036 * floor(mod(n, 10) / 2), 0.34, 0.014) }])
+  part markers = group([map(count: 16) of { n: index -> on_band(floor(n / 2), 0.565 * both(n), -0.16, 0.03, 0.05) }])
+  attach louvres to:on_deck
+  attach markers to:on_deck
+  finish louvres with: steel
+  finish markers with: lamp((1, 0.45, 0.06), 6 * lamp_power)
+  attach belly_ribs to:on_deck
+  attach floods to:on_deck
+  attach flood_rims to:on_deck
+  attach eye_ring to:on_deck
+  attach eye to:on_deck
+  finish belly_ribs with: graphite
+  finish floods with: lamp((1, 0.86, 0.62), 5 * lamp_power)
+  finish flood_rims with: steel
+  finish eye_ring with: steel
+  finish eye with: lamp((0.16, 0.85, 1), 6 * lamp_power)
+  finish belly with: white
+  part legs = map(count: 8) of { k: index -> mast_leg(phase: drive + 3 * k * tau / 8, stature: stature, step_height: step_height, paint_hue: paint_hue) |> move((0, hip_r, -pin_drop)) |> rotz(tau * k / 8) }
+  attach legs to:on_deck
+
+  # ======================= the gallery and the glass ==========================
+  part plating = annulus(1.252, 1.50) |> extrude(0.008)
+  part railing = group([radial(count: 16, radius: 1.45) of { post(0.012, 0.009, 0.36) }, hoop(1.45, 0.012, 0.36), hoop(1.45, 0.008, 0.19)])
+  part curb = group([annulus(1.17, 1.25) |> extrude(0.09), radial(count: 32, radius: 1.225) of { prism(6, 0.014, 0.016) |> move((0, 0, 0.097)) }])
+  let glass_r: Scalar = 1.205 * soft
+  let glass_h: Scalar = 1.64 * soft
+  fn on_glass(a: Scalar, out: Scalar): Vec = ((glass_r + out) * cos(a), 0, 0.08 + (glass_h + out) * sin(a))
+  fn pane(k: Scalar): Vec = on_glass(0.144 * k, 0)
+  fn inner(k: Scalar): Vec = on_glass(0.144 * k, -0.014)
+  part glass_dome = revolve(polyline([pane(0), pane(1), pane(2), pane(3), pane(4), pane(5), pane(6), pane(7), pane(8), pane(9), pane(10),
+    inner(10), inner(9), inner(8), inner(7), inner(6), inner(5), inner(4), inner(3), inner(2), inner(1), inner(0), pane(0)]))
+  part ribs = group([radial(count: 8, radius: 0) of { sweep(ngon(6, 0.016)) along catmull([on_glass(0, 0.012), on_glass(0.3, 0.012), on_glass(0.6, 0.012), on_glass(0.9, 0.012), on_glass(1.2, 0.012), on_glass(1.42, 0.012)]) } |> rotz(pi / 8), hoop((glass_r + 0.012) * cos(0.72), 0.013, 0.08 + (glass_h + 0.012) * sin(0.72))])
+  part crown = group([post(0.19, 1.705, 1.75), post(0.12, 1.75, 1.82), post(0.022, 1.82, 2.45), radial(count: 8, radius: 0) of { strut((0.02, 0, 2.22), (0.24, 0, 2.00), 0.005) }, prism(16, 0.13, 0.006) |> move((0, 0, 2.24))])
+  # ---- the aerials on the gallery ----
+  fn at_side(a: Scalar, thing: Shape): Shape = thing |> move((0, 1.38, 0.008)) |> rotz(tau * a / 8)
+  # a beam aerial: a boom with nine elements, each one shorter than the one behind it
+  let beam: Shape = group([post(0.022, 0, 0.78), strut((0, -0.18, 0.80), (0, 0.72, 0.80), 0.011), slab((0, 0, 0.79), (0.05, 0.07, 0.05)), map(count: 9) of { i: index -> strut((-0.24 + 0.016 * i, -0.17 + 0.105 * i, 0.815), (0.24 - 0.016 * i, -0.17 + 0.105 * i, 0.815), 0.0055) }])
+  let whip: Shape = group([post(0.034, 0, 0.07), post(0.022, 0.07, 0.16), post(0.007, 0.16, 1.55)])
+  let bowl: Shape = group([post(0.026, 0, 0.44), slab((0, 0, 0.45), (0.10, 0.06, 0.06)), revolve(polyline([(0.02, 0, 0), (0.11, 0, 0.018), (0.19, 0, 0.055), (0.24, 0, 0.098), (0.245, 0, 0.094), (0.195, 0, 0.046), (0.11, 0, 0.008), (0.02, 0, -0.012), (0.02, 0, 0)])) |> rotx(-1.25) |> move((0, 0.05, 0.47)), strut((0, 0.05, 0.47), (0, 0.24, 0.533), 0.007), prism(10, 0.018, 0.03) |> rotx(-1.25) |> move((0, 0.24, 0.533))])
+  let crate: Shape = group([slab((0, -0.03, 0.10), (0.26, 0.13, 0.20)), slab((0, 0.038, 0.10), (0.22, 0.008, 0.16)), slab((-0.07, -0.03, 0.205), (0.05, 0.03, 0.012)), slab((0.07, -0.03, 0.205), (0.05, 0.03, 0.012))])
+  part beams = group([at_side(0.5, beam), at_side(4.5, beam)])
+  part whips = group([at_side(1.5, whip), at_side(3.5, whip), at_side(6.5, whip)])
+  part bowls = group([at_side(2.5, bowl), at_side(5.5, bowl), at_side(7.5, bowl)])
+  part crates = group([map(count: 8) of { k: index -> at_side(k, crate) }])
+  part beacon = post(0.034, 2.45, 2.52)
+  attach plating to:on_deck
+  attach railing to:on_deck
+  attach curb to:on_deck
+  attach glass_dome to:on_deck
+  attach ribs to:on_deck
+  attach crown to:on_deck
+  attach beacon to:on_deck
+  attach beams to:on_deck
+  attach whips to:on_deck
+  attach bowls to:on_deck
+  attach crates to:on_deck
+  part room = receiver_room(beat: beat, look: look, lamp_power: lamp_power)
+  attach room to:on_deck
+  finish plating with: gunmetal
+  finish railing with: steel
+  finish curb with: steel
+  finish glass_dome with: material(base_colour: (0.80, 0.93, 0.95), roughness: 0.03, transmission: 0.97, ior: 1.12, alpha: 0.10)
+  finish ribs with: steel
+  finish crown with: gunmetal
+  finish beams with: steel
+  finish whips with: graphite
+  finish bowls with: porcelain
+  finish crates with: gunmetal
+  finish beacon with: lamp((1, 0.05, 0.03), 12 * blink(beat))
+
+  # ======================= the dial ==========================
+  # The dial turns by one of its 24 sectors in a cycle, so the loop closes.
+  let dial_r: Scalar = stance_for(0) + 0.35
+  let sector: angle = tau / 24
+  let gap: Scalar = 0.008 * soft
+  let sectors: Shape = group([map(count: 24) of { k: index -> polygon([(0.9, -0.9 * tan(sector / 2) + gap), (dial_r, -dial_r * tan(sector / 2) + gap), (dial_r, dial_r * tan(sector / 2) - gap), (0.9, 0.9 * tan(sector / 2) - gap)]) |> extrude(0.05) |> move((0, 0, -0.05)) |> rotz(sector * k) }])
+  part dial = group([sectors, post(0.885, -0.05, 0)])
+  part dial_marks = group([map(count: 24) of { k: index -> slab((dial_r - 0.07, 0, 0.0005), (0.12, 0.035, 0.003)) |> rotz(sector * k) }])
+  joint turn = hinge dial to:(axis(segment((0, 0, -0.1), (0, 0, 0)))) -> a = step_turn * drive / tau
+  joint turn_marks = hinge dial_marks to:(axis(segment((0, 0, -0.1), (0, 0, 0)))) -> a = step_turn * drive / tau
+  part rim = group([annulus(dial_r + 0.05, dial_r + 0.30) |> extrude(0.10) |> move((0, 0, -0.08)), post(dial_r + 0.2, -0.12, -0.07)])
+  part ticks = group([map(count: 72) of { k: index -> slab((dial_r + 0.13 + 0.04 * min(mod(k, 6), 1), 0, 0.0005), (0.14 - 0.08 * min(mod(k, 6), 1), 0.012 + 0.014 * (1 - min(mod(k, 18), 1)), 0.003)) |> rotz(tau * k / 72) }])
+  anchor on_rim = (planar(normal: (0, 0, 1)) on rim) @ center
+  attach ticks to:on_rim
+  finish dial with: material(base_colour: (0.05, 0.055, 0.06), roughness: 0.55, metallic: 0.3)
+  finish dial_marks with: material(base_colour: (0.55, 0.55, 0.52), roughness: 0.5)
+  finish rim with: gunmetal
+  finish ticks with: material(base_colour: (0.75, 0.72, 0.62), roughness: 0.4)
+
+  animate drive loop period: 4
+  animate beat loop period: 2
+  animate look loop period: 4
+}

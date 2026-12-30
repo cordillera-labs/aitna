@@ -54,11 +54,67 @@ fn hue_rgb(h: Scalar, s: Scalar, v: Scalar): Vec = {
   result (v * r * r, v * g * g, v * b * b)
 }
 
+# ---- wheel styles: each is the set of spokes of one wheel, with the same params ----
+# a spoke bar is a loft from an inner section to an outer one: (r, turn, z), depth x width
+fn spoke_cut(r: Scalar, turn: Scalar, z: Scalar, deep: Scalar, wide: Scalar) = quad(deep, wide) |> roty(pi / 2) |> move((r, 0, z)) |> rotz(turn)
+# dished twin blades
+twin_blade = shape {
+  param radius: distance in 0.30..0.42 = 0.35
+  param tread: distance in 0.20..0.36 = 0.27
+  param spoke_count: count in <5, 6, 7, 9> = 7
+  let hub_r: Scalar = 0.15 * radius
+  let hub_z: Scalar = 0.22 * tread
+  let face_z: Scalar = 0.40 * tread
+  let out_r: Scalar = 0.735 * radius - 0.022
+  # parallel sections keep every face of a blade flat
+  part bars = place(ring(count: spoke_count, radius: 0)) of { group([
+    loft(spoke_cut(hub_r, 0, hub_z, 0.050, 0.040), spoke_cut(out_r, 0, face_z - 0.02, 0.022, 0.030) |> move((0, -0.03 * out_r, 0))) |> rotz(0.16),
+    loft(spoke_cut(hub_r, 0, hub_z, 0.050, 0.040), spoke_cut(out_r, 0, face_z - 0.02, 0.022, 0.030) |> move((0, 0.03 * out_r, 0))) |> rotz(-0.16)]) }
+}
+turbine = shape {
+  param radius: distance in 0.30..0.42 = 0.35
+  param tread: distance in 0.20..0.36 = 0.27
+  param spoke_count: count in <5, 6, 7, 9> = 7
+  let hub_r: Scalar = 0.15 * radius
+  let hub_z: Scalar = 0.22 * tread
+  let face_z: Scalar = 0.40 * tread
+  let out_r: Scalar = 0.735 * radius - 0.022
+  part bars = place(ring(count: 2 * spoke_count + 3, radius: 0)) of { group([
+    loft(spoke_cut(hub_r, 0, hub_z, 0.050, 0.022), spoke_cut(0.55 * out_r, 0.10, 0.34 * tread, 0.042, 0.022)),
+    loft(spoke_cut(0.55 * out_r, 0.10, 0.34 * tread, 0.042, 0.022), spoke_cut(out_r, 0.34, face_z - 0.015, 0.024, 0.030))]) }
+}
+# an aero cover with slots
+aero_cover = shape {
+  param radius: distance in 0.30..0.42 = 0.35
+  param tread: distance in 0.20..0.36 = 0.27
+  param spoke_count: count in <5, 6, 7, 9> = 7
+  let hub_r: Scalar = 0.15 * radius
+  let hub_z: Scalar = 0.22 * tread
+  let face_z: Scalar = 0.40 * tread
+  let out_r: Scalar = 0.735 * radius - 0.022
+  part bars = place(ring(count: spoke_count, radius: 0)) of { group([
+    loft(spoke_cut(hub_r, 0, hub_z + 0.02, 0.016, 0.9 * hub_r), spoke_cut(out_r, 0, face_z - 0.02, 0.016, 4.9 * out_r / spoke_count)),
+    loft(spoke_cut(0.45 * out_r, 0, 0.36 * tread, 0.010, 0.030), spoke_cut(0.92 * out_r, 0, face_z + 0.002, 0.014, 0.012))]) }
+}
+split_y = shape {
+  param radius: distance in 0.30..0.42 = 0.35
+  param tread: distance in 0.20..0.36 = 0.27
+  param spoke_count: count in <5, 6, 7, 9> = 7
+  let hub_r: Scalar = 0.15 * radius
+  let hub_z: Scalar = 0.22 * tread
+  let face_z: Scalar = 0.40 * tread
+  let out_r: Scalar = 0.735 * radius - 0.022
+  part bars = place(ring(count: spoke_count, radius: 0)) of { group([
+    loft(spoke_cut(hub_r, 0, hub_z, 0.055, 0.060), spoke_cut(0.52 * out_r, 0, 0.33 * tread, 0.045, 0.040)),
+    loft(spoke_cut(0.48 * out_r, 0.05, 0.32 * tread, 0.045, 0.034), spoke_cut(out_r, 1.35 / spoke_count, face_z - 0.02, 0.022, 0.022)),
+    loft(spoke_cut(0.48 * out_r, -0.05, 0.32 * tread, 0.045, 0.034), spoke_cut(out_r, -1.35 / spoke_count, face_z - 0.02, 0.022, 0.022))]) }
+}
+
 # A wheel about its hub. Local +Z is OUTBOARD; `axle_port` mates it with a hub.
 nr_wheel = shape {
   param radius: distance in 0.30..0.42 = 0.35
   param tread: distance in 0.20..0.36 = 0.27
-  param wheel_style: index in <0, 1, 2, 3> = 0
+  param wheel_style: Shape in <twin_blade, turbine, aero_cover, split_y> = twin_blade
   param spoke_count: count in <5, 6, 7, 9> = 7
   param accent_hue: ratio in 0..1 = 0.52
   param glow_power: ratio in 0..1 = 0.7
@@ -83,29 +139,7 @@ nr_wheel = shape {
     cone(hub_r * 1.25, 0.30 * tread, hub_r) |> move((0, 0, hub_z - 0.10 * tread)),
     prism(6, 0.45 * hub_r, 0.07) |> move((0, 0, hub_z + 0.06 * tread))])
 
-  # a spoke bar is a loft from an inner section to an outer one: (r, turn, z), depth x width
-  fn spoke_cut(r: Scalar, turn: Scalar, z: Scalar, deep: Scalar, wide: Scalar) = quad(deep, wide) |> roty(pi / 2) |> move((r, 0, z)) |> rotz(turn)
-  let out_r: Scalar = bead - 0.022
-  part spokes = group([
-    # 0: dished twin blades
-    map(count: when_is(wheel_style, 0)) of { k: index -> place(ring(count: spoke_count, radius: 0)) of { group([
-      # parallel sections keep every face of a blade flat
-      loft(spoke_cut(hub_r, 0, hub_z, 0.050, 0.040), spoke_cut(out_r, 0, face_z - 0.02, 0.022, 0.030) |> move((0, -0.03 * out_r, 0))) |> rotz(0.16),
-      loft(spoke_cut(hub_r, 0, hub_z, 0.050, 0.040), spoke_cut(out_r, 0, face_z - 0.02, 0.022, 0.030) |> move((0, 0.03 * out_r, 0))) |> rotz(-0.16)]) } },
-    # 1: a turbine
-    map(count: when_is(wheel_style, 1)) of { k: index -> place(ring(count: 2 * spoke_count + 3, radius: 0)) of { group([
-      loft(spoke_cut(hub_r, 0, hub_z, 0.050, 0.022), spoke_cut(0.55 * out_r, 0.10, 0.34 * tread, 0.042, 0.022)),
-      loft(spoke_cut(0.55 * out_r, 0.10, 0.34 * tread, 0.042, 0.022), spoke_cut(out_r, 0.34, face_z - 0.015, 0.024, 0.030))]) } },
-    # 2: an aero cover with slots
-    map(count: when_is(wheel_style, 2)) of { k: index -> place(ring(count: spoke_count, radius: 0)) of { group([
-      loft(spoke_cut(hub_r, 0, hub_z + 0.02, 0.016, 0.9 * hub_r), spoke_cut(out_r, 0, face_z - 0.02, 0.016, 4.9 * out_r / spoke_count)),
-      loft(spoke_cut(0.45 * out_r, 0, 0.36 * tread, 0.010, 0.030), spoke_cut(0.92 * out_r, 0, face_z + 0.002, 0.014, 0.012))]) } },
-    # 3: split Y
-    map(count: when_is(wheel_style, 3)) of { k: index -> place(ring(count: spoke_count, radius: 0)) of { group([
-      loft(spoke_cut(hub_r, 0, hub_z, 0.055, 0.060), spoke_cut(0.52 * out_r, 0, 0.33 * tread, 0.045, 0.040)),
-      loft(spoke_cut(0.48 * out_r, 0.05, 0.32 * tread, 0.045, 0.034), spoke_cut(out_r, 1.35 / spoke_count, face_z - 0.02, 0.022, 0.022)),
-      loft(spoke_cut(0.48 * out_r, -0.05, 0.32 * tread, 0.045, 0.034), spoke_cut(out_r, -1.35 / spoke_count, face_z - 0.02, 0.022, 0.022))]) } }
-  ])
+  part spokes = wheel_style(radius: radius, tread: tread, spoke_count: spoke_count)
   part brake_disc = annulus(0.24 * radius, 0.60 * radius) |> extrude(0.028) |> move((0, 0, -0.02))
   part caliper = (sector(0.64 * radius, 0.35, 1.45) ∖ disc(0.44 * radius)) |> extrude(0.075) |> move((0, 0, -0.045))
   part back_plate = disc(bead - 0.03) |> extrude(0.01) |> move((0, 0, -0.33 * tread))
@@ -134,16 +168,32 @@ nr_wing = shape {
   param wing_style: index in <0, 1, 2, 3> = 2
   param half_span: distance in 0.5..1.0 = 0.8
   param glow_power: ratio in 0..1 = 0.7
-  # an aerofoil in XZ at span station y: chord, height, sweep, attack
-  fn foil(chord: Scalar, y: Scalar, x: Scalar, z: Scalar, attack: Scalar) = polygon([
-    (-0.50 * chord, 0), (-0.485 * chord, 0.018 * chord), (-0.43 * chord, 0.038 * chord), (-0.33 * chord, 0.058 * chord), (-0.18 * chord, 0.072 * chord), (0.02 * chord, 0.070 * chord), (0.24 * chord, 0.048 * chord), (0.50 * chord, 0.012 * chord),
-    (0.50 * chord, 0), (0.20 * chord, -0.016 * chord), (-0.10 * chord, -0.028 * chord), (-0.32 * chord, -0.028 * chord), (-0.45 * chord, -0.016 * chord)]) |> rotx(pi / 2) |> roty(-attack) |> move((x, y, z))
+  # An aerofoil at span station y: chord, height, sweep, attack. `foil` is ONE spline from the
+  # lower corner of the trailing edge round the nose to the upper corner, so the skin has no
+  # edge. `thick` 0 presses it on its chord. `tail_edge` joins the two corners.
+  fn on_wing(section: Path, y: Scalar, x: Scalar, z: Scalar, attack: Scalar): Path = section |> rotx(pi / 2) |> roty(-attack) |> move((x, y, z))
+  fn foil(chord: Scalar, thick: Scalar): Path = {
+    let tall: Scalar = chord * thick
+    result catmull([(0.50 * chord, 0, 0),
+      (0.20 * chord, -0.016 * tall, 0), (-0.10 * chord, -0.028 * tall, 0), (-0.32 * chord, -0.028 * tall, 0), (-0.45 * chord, -0.016 * tall, 0), (-0.50 * chord, 0, 0), (-0.485 * chord, 0.018 * tall, 0), (-0.43 * chord, 0.038 * tall, 0),
+      (-0.33 * chord, 0.058 * tall, 0), (-0.18 * chord, 0.072 * tall, 0), (0.02 * chord, 0.070 * tall, 0), (0.24 * chord, 0.048 * tall, 0), (0.50 * chord, 0.012 * chord, 0)])
+  }
+  fn tail_edge(chord: Scalar): Path = polyline([(0.50 * chord, 0.012 * chord, 0), (0.50 * chord, 0, 0)])
   # one smooth plane from tip to tip: q = -1 .. 1, swept back and drooped by q * q
-  fn blade_cut(chord: Scalar, span: Scalar, height: Scalar, sweep: Scalar, droop: Scalar, attack: Scalar, q: Scalar) =
-    foil(chord * (1 - 0.26 * q * q), span * q, sweep * q * q, height - droop * q * q, attack)
-  fn blade(chord: Scalar, span: Scalar, height: Scalar, sweep: Scalar, droop: Scalar, attack: Scalar) = loft([
-    blade_cut(chord, span, height, sweep, droop, attack, -1), blade_cut(chord, span, height, sweep, droop, attack, -0.5), blade_cut(chord, span, height, sweep, droop, attack, 0),
-    blade_cut(chord, span, height, sweep, droop, attack, 0.5), blade_cut(chord, span, height, sweep, droop, attack, 1)])
+  fn blade_cut(chord: Scalar, span: Scalar, height: Scalar, sweep: Scalar, droop: Scalar, attack: Scalar, q: Scalar, thick: Scalar): Path =
+    on_wing(foil(chord * (1 - 0.26 * q * q), thick), span * q, sweep * q * q, height - droop * q * q, attack)
+  fn tail_cut(chord: Scalar, span: Scalar, height: Scalar, sweep: Scalar, droop: Scalar, attack: Scalar, q: Scalar): Path =
+    on_wing(tail_edge(chord * (1 - 0.26 * q * q)), span * q, sweep * q * q, height - droop * q * q, attack)
+  # the skin, the trailing edge and a flat cap on each tip: a loft through paths is open at its ends
+  fn blade(chord: Scalar, span: Scalar, height: Scalar, sweep: Scalar, droop: Scalar, attack: Scalar) = group([
+    loft([
+      blade_cut(chord, span, height, sweep, droop, attack, -1, 1), blade_cut(chord, span, height, sweep, droop, attack, -0.5, 1), blade_cut(chord, span, height, sweep, droop, attack, 0, 1),
+      blade_cut(chord, span, height, sweep, droop, attack, 0.5, 1), blade_cut(chord, span, height, sweep, droop, attack, 1, 1)]),
+    loft([
+      tail_cut(chord, span, height, sweep, droop, attack, -1), tail_cut(chord, span, height, sweep, droop, attack, -0.5), tail_cut(chord, span, height, sweep, droop, attack, 0),
+      tail_cut(chord, span, height, sweep, droop, attack, 0.5), tail_cut(chord, span, height, sweep, droop, attack, 1)]),
+    loft(blade_cut(chord, span, height, sweep, droop, attack, -1, 0), blade_cut(chord, span, height, sweep, droop, attack, -1, 1)),
+    loft(blade_cut(chord, span, height, sweep, droop, attack, 1, 1), blade_cut(chord, span, height, sweep, droop, attack, 1, 0))])
   # the light strip on the trailing edge of a blade
   fn edge_pt(chord: Scalar, span: Scalar, height: Scalar, sweep: Scalar, droop: Scalar, attack: Scalar, q: Scalar): Point = {
     let c: Scalar = 0.50 * chord * (1 - 0.26 * q * q) + 0.002
@@ -197,13 +247,13 @@ night_runner = shape {
   param accent_hue: ratio in 0..1 = 0.52
   param neon_power: ratio in 0.3..1 = 0.7
   param vent_count: count in 3..7 = 5
-  param wheel_style: index in <0, 1, 2, 3> = 0
+  param wheel_style: Shape in <twin_blade, turbine, aero_cover, split_y> = twin_blade
   param spoke_count: count in <5, 6, 7, 9> = 7
   param livery_scale: scale in 0.7..1.5 = 1
   param paint_style: index in <0, 1, 2, 3> = 0
   param wing_style: index in <0, 1, 2, 3> = 2
-  param lamp_style: index in <0, 1, 2> = 0
-  param tail_style: index in <0, 1, 2> = 0
+  param lamp_style: Shape in <blade_lamps, claw_lamps, pixel_lamps> = blade_lamps
+  param tail_style: Shape in <claw_tail, loop_tail, bar_code_tail> = claw_tail
   param neon_style: index in <0, 1, 2, 3> = 2
 
   # ---- stations and heights ----
@@ -534,36 +584,31 @@ night_runner = shape {
 
   # ---- lamps: three signatures at each end, all windows of the lens and the tail ----
   fn blade_lamp(q0: Scalar, q1: Scalar, f0: Scalar, f1: Scalar) = lens_band(q0, q1, f0, f1, 0, -0.003) |> thicken(-0.006)
-  part head_lamps = group([
-    # 0: one blade from tip to tip and a second lash
-    map(count: when_is(lamp_style, 0)) of { k: index -> group([
-      blade_lamp(-0.985 * lens_a, 0.985 * lens_a, 0.12, 0.38), mirror(axis: y) of { blade_lamp(0.34, 0.80, 0.70, 0.88) }]) },
-    # 1: three claws
-    map(count: when_is(lamp_style, 1)) of { k: index -> mirror(axis: y) of { map(count: 3) of { i: index ->
-      blade_lamp(0.24 + 0.07 * i, 0.84 - 0.07 * i, 0.12 + 0.31 * i, 0.26 + 0.31 * i) } } },
-    # 2: a pixel matrix that ends in one blade on the fender
-    map(count: when_is(lamp_style, 2)) of { k: index -> mirror(axis: y) of { group([
-      map(count: 3) of { k: index -> map(count: 10 - 2 * k) of { i: index ->
-        lens_chip(0.18 + 0.076 * k + 0.038 * i, 0.198 + 0.076 * k + 0.038 * i, 0.12 + 0.31 * k, 0.26 + 0.31 * k) } },
-      blade_lamp(0.60, 0.845, 0.16, 0.42)]) } }
-  ])
+  # one blade from tip to tip and a second lash
+  let blade_lamps = group([
+    blade_lamp(-0.985 * lens_a, 0.985 * lens_a, 0.12, 0.38), mirror(axis: y) of { blade_lamp(0.34, 0.80, 0.70, 0.88) }])
+  let claw_lamps = mirror(axis: y) of { map(count: 3) of { i: index ->
+    blade_lamp(0.24 + 0.07 * i, 0.84 - 0.07 * i, 0.12 + 0.31 * i, 0.26 + 0.31 * i) } }
+  # a pixel matrix that ends in one blade on the fender
+  let pixel_lamps = mirror(axis: y) of { group([
+    map(count: 3) of { k: index -> map(count: 10 - 2 * k) of { i: index ->
+      lens_chip(0.18 + 0.076 * k + 0.038 * i, 0.198 + 0.076 * k + 0.038 * i, 0.12 + 0.31 * k, 0.26 + 0.31 * k) } },
+    blade_lamp(0.60, 0.845, 0.16, 0.42)]) }
+  part head_lamps = lamp_style
   fn chip_row(q0: Scalar, q1: Scalar, f: Scalar): Path = catmull([lens_pt(q0, f, 0, -0.003), lens_pt(mixn(q0, q1, 0.5), f, 0, -0.003), lens_pt(q1, f, 0, -0.003)])
   fn lens_chip(q0: Scalar, q1: Scalar, f0: Scalar, f1: Scalar) = loft(chip_row(q0, q1, f0), chip_row(q0, q1, f1)) |> thicken(-0.006)
   fn tail_blade(s0: Scalar, s1: Scalar, v0: Scalar, v1: Scalar) = tail_band(s0, s1, v0, v1, -0.004) |> thicken(0.012)
   fn tail_chip_row(s0: Scalar, s1: Scalar, v: Scalar): Path = catmull([tail_pt(s0, v, -0.006), tail_pt(mixn(s0, s1, 0.5), v, -0.006), tail_pt(s1, v, -0.006)])
   fn tail_chip(s0: Scalar, s1: Scalar, v0: Scalar, v1: Scalar) = loft(tail_chip_row(s0, s1, v0), tail_chip_row(s0, s1, v1)) |> thicken(0.012)
-  part tail_lamps = group([
-    tail_chip(-0.022, 0.022, 0.55, 0.76),
-    # 0: one blade and two claws
-    map(count: when_is(tail_style, 0)) of { k: index -> group([
-      tail_blade(-0.96, 0.96, 0.20, 0.225), mirror(axis: y) of { group([tail_blade(0.45, 0.94, 0.27, 0.295), tail_blade(0.55, 0.92, 0.34, 0.365)]) }]) },
-    # 1: a loop round the whole tail
-    map(count: when_is(tail_style, 1)) of { k: index -> group([
-      tail_blade(-0.95, 0.95, 0.175, 0.20), tail_blade(-0.95, 0.95, 0.38, 0.405), mirror(axis: y) of { tail_chip(0.93, 0.95, 0.20, 0.38) }]) },
-    # 2: a bar code
-    map(count: when_is(tail_style, 2)) of { k: index -> mirror(axis: y) of { map(count: 13) of { i: index ->
-      tail_chip(0.02 + 0.072 * i, 0.040 + 0.045 * i / 13 + 0.072 * i, 0.18, 0.40) } } }
-  ])
+  # one blade and two claws
+  let claw_tail = group([
+    tail_blade(-0.96, 0.96, 0.20, 0.225), mirror(axis: y) of { group([tail_blade(0.45, 0.94, 0.27, 0.295), tail_blade(0.55, 0.92, 0.34, 0.365)]) }])
+  # a loop round the whole tail
+  let loop_tail = group([
+    tail_blade(-0.95, 0.95, 0.175, 0.20), tail_blade(-0.95, 0.95, 0.38, 0.405), mirror(axis: y) of { tail_chip(0.93, 0.95, 0.20, 0.38) }])
+  let bar_code_tail = mirror(axis: y) of { map(count: 13) of { i: index ->
+    tail_chip(0.02 + 0.072 * i, 0.040 + 0.045 * i / 13 + 0.072 * i, 0.18, 0.40) } }
+  part tail_lamps = group([tail_chip(-0.022, 0.022, 0.55, 0.76), tail_style])
 
   # ---- louvers in the bonnet, the engine deck and the spine ----
   fn spine_row(u: Scalar, lift: Scalar): Path = catmull([canopy_pt(u + 0.012, -0.30, lift), canopy_pt(u, -0.15, lift), canopy_pt(u - 0.004, 0, lift), canopy_pt(u, 0.15, lift), canopy_pt(u + 0.012, 0.30, lift)])

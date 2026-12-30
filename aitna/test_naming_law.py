@@ -52,6 +52,8 @@ from typing import Callable, Optional
 
 from . import ast as A
 from . import ir as IR
+from . import picks
+from . import vocab
 from . import test_order
 from .checker import check_text
 from .lexer_postfreeze import lex
@@ -320,6 +322,8 @@ class Program:
             pair = (n.lo, n.hi) if isinstance(n, A.Range) else (n.left, n.right)
             l, r = map(self.span, pair)
             s = (l[0], r[1]) if l and r else None
+            if s and self.toks[r[0] - 1].val in ("(", ","):
+                s = None        # `union(a, b)`: the parser lowered a call form
         return s
 
     # -- the walk
@@ -408,6 +412,8 @@ class Program:
                     # the annotation sets the unit of the DOF (cheatsheet, UNITS
                     # BY SORT); without the `let` it is lost
                     continue
+                if u.path[0] in ("param:domain", "param:default") and thing(st.expr):
+                    continue        # the name of the `let` is the name of the option
                 out.append(Site(self, st.expr, u.span, u.path, u.frames, u.shape, let=let))
         return out
 
@@ -544,7 +550,7 @@ class PythonKernel:
         home = os.path.join(REPO, os.path.dirname(rel))
         r = check_text(src, rel, improvements=False, base_dir=home)
         try:
-            nodes = Parser(lex(src)).parse_program()
+            nodes = picks.program(Parser(lex(src)).parse_program(), home)
         except Exception as e:  # noqa: BLE001 — any refusal is a result
             return {"": f"parse: {e}"}
         out = {ERRORS: sorted(d.code for d in r.errors)}
@@ -626,6 +632,12 @@ def shape(body, before=""):
     return f"{before}x = shape {{\n{body}\n}}\n"
 
 
+def thing(n):
+    """Is `n` an option of a pick, and not a number of a choice set?"""
+    return isinstance(n, (A.FieldAcc, A.VecLit, A.Pipe)) or (
+        isinstance(n, A.Call) and n.head not in vocab.SCALAR_FNS)
+
+
 def pair(before, expr, use, prelude=""):
     """`use` has one `%s`: the expression, then its name."""
     return (shape(before + use % expr, prelude),
@@ -644,6 +656,9 @@ LEG = """leg = shape {
 RINGS = ("  let hi = ring(count: 3, radius: 0.3) |> move((0, 0, 1))\n"
          "  let lo = ring(count: 3, radius: 0.4)\n")
 D = "  param d: angle in 0..1 = 0\n"
+ROW = "linear(count: 2, offset: (0, 0.3, 0)) of { i: index -> leg(t: i * 0.1) }"
+TONES = ("  finish p with:(material(base_colour: texture(pattern: checker, scale: 4, "
+         "colours: %s)))")
 PIN = ("pin = shape {\n  let r0 = 0.2\n  param r: distance in 0.1..0.5 = %s\n"
        "  part p = cyl(r, 1)\n}\n")
 
@@ -691,26 +706,13 @@ SYNTAX = [
         lambda s: s.slot == "faces from",
         *pair(PAINT + "  let c = cube(0.5)\n  part b = cube(1) ∖ (c |> move((0, 0, 0.5)))\n",
               "c(normal: (0, 0, 1))", "  finish (faces from %s) with:red")),
+    Row("option-name", "the text of an option of a pick is its NAME (opsem §4.2)", BOTH,
+        lambda s: s.root in ("param:domain", "param:default") and thing(s.node),
+        *pair("  let ball = sphere(0.1)\n", "cube(0.1)",
+              "  param pull: Solid in <ball, %s> = ball\n  part b = pull")),
 ]
 
 KNOWN = [
-    Row("AF-49", "the default of a `param` reads a `let` of its shape: an instance of the "
-        "shape cannot find it", BOTH,
-        lambda s: s.root == "param:default" and s.shape in s.prog.instanced,
-        shape("  part a = pin()", PIN % "0.2"), shape("  part a = pin()", PIN % "r0")),
-    Row("AF-54", "`joint … to:` a named direction of a Frame: the Python checker refuses it",
-        PY, lambda s: s.root == "hinge:to" and len(s.path) == 1 and s.kind == "FieldAcc"
-        and s.node.name in ("normal", "up", "right"),
-        *pair(D + "  part q = cube(0.1)\n"
-              "  let f = frame(origin: (0, 0, 1), normal: (0, 1, 0))\n", "f.normal",
-              "  joint k = hinge q to:%s -> s = d")),
-    Row("AF-25-weld", "`weld(group(v))` of a named list", BOTH,
-        lambda s: s.kind == "ListLit" and s.slot == "group#0"
-        and ("weld#0" in s.path or "|>left" in s.path),
-        *pair("", "[cube(1), sphere(1)]", "  part p = weld(group(%s))")),
-    Row("AF-25", "a named list: Rust cannot evaluate a list", RS,
-        lambda s: s.kind == "ListLit" and s.slot.endswith("#0"),
-        *pair("", "[cube(1), sphere(1)]", "  part p = group(%s)")),
     Row("AF-25-of", "`of v` of a named list", BOTH,
         lambda s: s.kind == "ListLit" and s.slot.endswith(" of"),
         *pair("", "[cube(0.1), sphere(0.1)]",
@@ -757,6 +759,48 @@ HOLDS = {
         shape(TWO % "leg(t: i * 0.1) |> move((0, 0, i * 0.2))", LEG),
         shape("  part p = map(count: 2) of { i: index ->\n    let z = i * 0.2\n"
               "    let u = leg(t: i * 0.1)\n    let v = u |> move((0, 0, z))\n    result v }", LEG)),
+    # A pipe on a layout reads the scope of the pipe, and the layout reads its own.
+    "AF-320, mirror": pair(
+        "  let d = 0.3\n", ROW, "  part p = mirror(axis: x) of { %s |> move((d, 0, 0)) }", LEG),
+    "AF-320, radial": pair(
+        "", ROW, "  part p = radial(count: 3, radius: 1) of { i: index -> %s |> rotx(i * 0.1) }", LEG),
+    "AF-320, two levels": pair(
+        "", ROW, "  part p = mirror(axis: x) of { linear(count: 2, offset: (0, 0, 1)) of "
+        "{ j: index -> %s |> move((0.3 + j, 0, 0)) } |> rotz(0.2) }", LEG),
+    "AF-320, chain": pair(
+        "  let d = 0.3\n", ROW, "  part p = chain(count: 2, gap: 0.1) of { %s |> move((d, 0, 0)) }", LEG),
+    "AF-320, a measured turn": pair(
+        "  let d = 0.3\n", ROW,
+        "  part p = mirror(axis: x) of { %s |> rotz(d, about: center) |> move((d, 0, 0)) }", LEG),
+    "AF-320, a `let` in the block": pair(
+        "  let d = 5\n", ROW, "  part p = mirror(axis: x) of {\n    let d = 0.3\n"
+        "    result %s |> move((d, 0, 0)) }", LEG),
+    "AF-320, two hops": (
+        shape("  let d = 0.3\n  part p = mirror(axis: x) of { (" + ROW
+              + " |> move((0, d, 0))) |> move((d, 0, 0)) }", LEG),
+        shape("  let d = 0.3\n  let u = " + ROW + "\n  let v = u |> move((0, d, 0))\n"
+              "  part p = mirror(axis: x) of { v |> move((d, 0, 0)) }", LEG)),
+    # A file-level `let` reads the file, whatever the shape binds.
+    "AF-320, a layout of the file": (
+        shape("  let d = 0.3\n  part p = " + ROW + " |> move((d, 0, 0))", LEG + "let d = 5\n"),
+        shape("  let d = 0.3\n  part p = v |> move((d, 0, 0))",
+              LEG + "let d = 5\nlet v = " + ROW + "\n")),
+    "AF-320, a value of the file": (
+        shape("  let d = 0.3\n  part p = cube(d) |> move((0, 0, 5))"),
+        shape("  let d = 0.3\n  part p = cube(d) |> move(v)", "let d = 5\nlet v = (0, 0, d)\n")),
+    "AF-320, a value of the file and a param": (
+        shape("  param d: distance in 0..1 = 0.3\n  part p = cube(d) |> move((0, 0, 5))"),
+        shape("  param d: distance in 0..1 = 0.3\n  part p = cube(d) |> move(v)",
+              "let d = 5\nlet v = (0, 0, d)\n")),
+    "AF-320, frames of the file": (
+        shape("  let d = 0.3\n  part p = place(ring(count: 3, radius: d) |> move((0, 0, 5))) "
+              "of { leg() }", LEG),
+        shape("  let d = 0.3\n  let r = d\n  part p = place(v) of { leg() }",
+              LEG + "let d = 5\nlet r = 9\nlet v = ring(count: 3, radius: 0.3) |> move((0, 0, d))\n")),
+    "AF-320, a list of colours of the file": (
+        shape("  let c: Colour = (0, 1, 0)\n  part p = cube(1)\n" + TONES % "[(1, 0, 0), (0, 0, 1)]"),
+        shape("  let c: Colour = (0, 1, 0)\n  part p = cube(1)\n" + TONES % "v",
+              "let c: Colour = (1, 0, 0)\nlet v = [c, (0, 0, 1)]\n")),
     "AF-41, nested layouts": (
         shape("  part p = ring(count: 2, radius: 1) of { i: index -> linear(count: 2, "
               "offset: (0, 0, 1)) of { j: index -> leg(t: i * 0.1 + j * 0.2) } }", LEG),
@@ -789,6 +833,20 @@ HOLDS = {
               "  joint k = hinge q to:(axis(segment((0, 0, 0.36), (1, 0, 0.52)))) -> s = d"),
         shape(D + "  part q = cube(0.1)\n  joint k = hinge q to:v -> s = d",
               "let v = axis(segment((0, 0, 0.36), (1, 0, 0.52)))\n")),
+    "AF-25": pair("", "[cube(1), sphere(1)]", "  part p = group(%s)"),
+    "AF-25, a polygon": pair("", "[(0, 0), (1, 0), (0, 1)]", "  part p = polygon(%s) |> extrude(1)"),
+    "AF-25, a weld": pair("", "[cube(1), sphere(1)]", "  part p = weld(%s)"),
+    "AF-25, a weld of a group": pair("", "[cube(1), sphere(1)]", "  part p = weld(group(%s))"),
+    "AF-25, in a block": (
+        shape(TWO % "group([cube(1 + i), sphere(1)])"),
+        shape("  part p = map(count: 2) of { i: index ->\n    let v = [cube(1 + i), sphere(1)]\n"
+              "    result group(v) }")),
+    "AF-49": (shape("  part a = pin()", PIN % "0.2"), shape("  part a = pin()", PIN % "r0")),
+    "AF-49, a name of the caller": (
+        shape("  let r0 = 0.4\n  part a = pin()", PIN % "0.2"),
+        shape("  let r0 = 0.4\n  part a = pin()", PIN % "r0")),
+    "AF-54": pair(D + "  part q = cube(0.1)\n  let f = frame(origin: (0, 0, 1), normal: (0, 1, 0))\n",
+                  "f.normal", "  joint k = hinge q to:%s -> s = d"),
     "AF-43": pair("", CUT % 0.5, "  part b = sphere(1) ∩ halfspace(%s)"),
     "AF-43, two hops": (
         shape(f"  part b = sphere(1) ∩ halfspace({CUT % 0.5})"),

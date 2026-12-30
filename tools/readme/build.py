@@ -41,10 +41,18 @@ MACHINES = {
         "file": {"quality": 60, "whole": True},
         "shot": {"theme": "dark", "scale": 3.05, "exposure": -0.25, "size": [640, 480], "frames": 72,
                  "camera": {"at": [-4.4, -8.8, 4.0], "look": [0.05, 0, 1.1], "lens": 78}}},
+    "bombe-chest": {
+        "source": "aitna/gallery/bombe_chest.aitna", "seconds": 8, "file": {"quality": 60},
+        "shot": {"scale": 2.0, "exposure": -0.6, "size": [640, 480], "frames": 80,
+                 "camera": {"at": [-3.6, -8.2, 3.9], "look": [0, -0.35, 0.86], "lens": 104}}},
     "hexapod": {
         "source": "aitna/eval/programs/hexapod.aitna", "seconds": 4, "file": SMALL,
         "shot": {"scale": 1.4, "exposure": -0.4, "size": [640, 480], "frames": 60,
                  "camera": {"at": [-6.0, 8.6, 4.4], "look": [0, 0, 0.95], "lens": 68}}},
+    "octopod-strider": {
+        "source": "aitna/eval/programs/octopod_strider.aitna", "seconds": 4, "file": SMALL,
+        "shot": {"theme": "dark", "scale": 0.52, "exposure": -0.4, "size": [640, 480], "frames": 60,
+                 "camera": {"at": [-4.2, -9.6, 2.7], "look": [0, 0, 1.12], "lens": 72}}},
     "iris-hatch": {
         "source": "aitna/eval/programs/iris_hatch.aitna", "seconds": 4, "file": {"quality": 42, "size": [560, 420]},
         "shot": {"scale": 2.2, "sink": 4.0, "exposure": -0.4, "size": [640, 480], "frames": 60,
@@ -67,6 +75,11 @@ STILL = {"theme": "light", "exposure": -0.6, "samples": 64, "fit": True,
          "camera": {"at": [-6.2, -9.4, 4.2], "look": [0, 0, 0], "lens": 60}}
 STILLS = {name: f"aitna/eval/programs/{name}.aitna"
           for name in ("maintenance_gantry", "work_lamp", "chipped_fire_extinguisher")}
+CLOSE = {  # a close view at given params: the source, the params, the studio job
+    "bombe-chest-corner": ("aitna/gallery/bombe_chest.aitna", {"open_top": 0.24, "show": 0}, {
+        "fit": False, "scale": 2.0, "size": [960, 645],
+        "camera": {"at": [-4.0, -2.9, 2.6], "look": [-0.85, -1.3, 1.45], "lens": 110}}),
+}
 GROUPS = {  # one picture of many small models: its columns, its theme, its models
     "parts-library": (4, "light", [f"aitna/assets/lib/{name}.aitna" for name in (
         "clevis_hinge", "double_clevis", "u_joint", "ball_socket",
@@ -185,6 +198,10 @@ def stills(cli, work):
     single = {name.replace("_", "-"): shot(source, [960, 640]) for name, source in STILLS.items()}
     groups = {name: (columns, [shot(source, [420, 360], theme=theme) for source in sources])
               for name, (columns, theme, sources) in GROUPS.items()}
+    for name, (source, params, job) in CLOSE.items():
+        glb, single[name] = work / f"{name}.glb", work / f"{name}.png"
+        export(cli, ROOT / source, glb, "--params", json.dumps(params))
+        jobs.append({**STILL, "glb": str(glb), "out": str(single[name]), **job})
     blender(jobs, work, "stills")
     for name, path in single.items():
         Image.open(path).convert("RGB").save(OUT / f"{name}.webp", quality=90, method=6)
@@ -304,4 +321,5 @@ def main():
         print(f"{picture.stat().st_size / 1000:7.0f} kB  {picture.relative_to(ROOT)}")
 
 
-main()
+if __name__ == "__main__":
+    main()

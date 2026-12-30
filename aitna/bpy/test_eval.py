@@ -5,15 +5,19 @@ suppression. Covers the tricky parse/eval edge cases:
 
 Geometry/realize rules (I-CARRY/W-ZFIGHT/I-HIDDEN) need Blender — see test_geo.py.
 """
+import contextlib
 import glob
+import io
+import json
 import math
 from .. import fmath
 from .. import test_order as _order
+from .. import vocab as _vocab
 import os
 
 from ..parser_postfreeze import parse
 from .. import ast as A
-from ..checker import scan_suppressions
+from ..checker import check_text, scan_suppressions, unsuppressed
 from . import evaluator as E
 from . import geo as G
 
@@ -91,12 +95,12 @@ def test_parser():
        and (g.col, g.end_col) == (g.operand.col - 1, g.operand.end_col + 2),
        f"{g!r} {g.col}..{g.end_col}")
 
-    # boolean word operators are infix, mapped to the canonical symbols
+    # each boolean word is a function, and the parser lowers it to the canonical symbol
     for word, sym in (("union", "∪"), ("intersect", "∩"), ("difference", "∖")):
-        b = _part(f"t = shape {{ part p = sphere(1) {word} cube(1) }}").expr
-        ok(f"parse: '{word}' is infix {sym}",
+        b = _part(f"t = shape {{ part p = {word}(sphere(1), cube(1)) }}").expr
+        ok(f"parse: '{word}(a, b)' is {sym}",
            isinstance(b, A.Bin) and b.op == sym, f"{type(b).__name__} op={getattr(b,'op','?')}")
-    # precedence: intersect binds tighter than union (a union b intersect c)
+    # precedence: intersect binds tighter than union (a ∪ b ∩ c)
     pe = _part('t = shape {\n  part p = cube(2) ∪ sphere(1) ∩ cube(1)\n}').expr
     ok("parse: intersect binds tighter than union",
        isinstance(pe, A.Bin) and pe.op == "∪" and isinstance(pe.right, A.Bin) and pe.right.op == "∩")
@@ -237,6 +241,23 @@ def test_suppressions():
 
     allc = scan_suppressions("part a = cube 1  -- aitna-ignore\n")
     ok("sup: no codes ⇒ all", allc.covers("I-CARRY", 1) and allc.covers("W-ZFIGHT", 1))
+
+
+def test_ignore_table():
+    # the table that `rust/aitna-core/tests/ignore.rs` reads too
+    with open(os.path.join(os.path.dirname(__file__), "../../rust/aitna-core/tests/ignore_cases.json")) as fh:
+        table = json.load(fh)
+    for case in table["scan"]:
+        sup = scan_suppressions(case["src"])
+        ok(f"ignore, the scan of {case['src']!r}",
+           all(sup.covers(*r) for r in case["covers"]) and not any(sup.covers(*r) for r in case["not"]))
+    for case in table["check"]:
+        got = [d.code for d in check_text(case["src"]).diagnostics]
+        ok(f"ignore, the checker on {case['src']!r}", got == case["codes"], f"{got}")
+    for case in table["review"]:
+        got = [[c, p, not unsuppressed([{"code": c, "parts": p}], case["src"])]
+               for c, p, _ in case["rows"]]
+        ok(f"ignore, a review of {case['src']!r}", got == case["rows"], f"{got}")
 
 
 def test_rig_tree():
@@ -1545,6 +1566,46 @@ t = shape {
     ok("dof-units: distance travel converts to arc fraction (1.0 of 2.0 → 0.5)",
        abs(j["dof_value"] - 0.5) < 1e-9 and j.get("dof_units") == "absolute",
        str((j["dof_value"], j.get("dof_units"))))
+
+
+def test_ratio_joint_travels_its_rail():
+    """AF-395: the domain of a freed joint and the range of its channel are in the unit of
+    its rest, so a ratio joint and its twin in the own unit have one row. The travel is
+    measured against the rail. The twin is `joint_travel.rs`."""
+    def rows(joint, line, dom, own, scale, over, params={}):
+        src = f"""
+one = shape {{
+  param rail: distance in 0.1..1 = 0.27
+  part a = cube(0.02)
+  joint j = {joint} a to:({line}) -> d: {own} in {dom[0]}..{dom[1]} rest: {dom[1]}
+  animate j {f"over {over[0]}..{over[1]}" if over else ""} pingpong period: 2
+}}
+top = shape {{ part it = one() |> scale({scale}) }}"""
+        nodes = parse(src)
+        one, top = [n for n in nodes if isinstance(n, A.ShapeDef)]
+        _, own_rows, _ = E.eval_assembly(one, params, nodes, None)
+        own_ch = E.shape_animations(one, nodes, None, own_rows)[0]
+        _, rows, _ = E.eval_assembly(top, {}, nodes, None)
+        ch = E.assembly_animations(top, {}, nodes, None)[0]
+        return [(r["domain"], r["dof_value"], c["domain"])
+                for r, c in ((own_rows[0], own_ch), (rows[0], ch))]
+
+    line = "segment((0, 0, 0), (0, rail, 0))"
+    turn = "axis(segment((0, 0, 0), (0, 0, 1)))"
+    for scale in (1, 2.5):
+        for over in (None, (0.25, 0.5)):
+            for joint, to, own, k in (("slide", line, "distance", 0.27),
+                                      ("hinge", turn, "angle", 2 * math.pi)):
+                unit = lambda r: r and (r[0] * k, r[1] * k)
+                a = rows(joint, to, (0, 0.75), "ratio", scale, over)
+                b = rows(joint, to, unit((0, 0.75)), own, scale, over and unit(over))
+                same = all(_close(x[0], y[0]) and abs(x[1] - y[1]) < 1e-9 and _close(x[2], y[2])
+                           for x, y in zip(a, b))
+                ok(f"dof-units: {joint} ratio = {own}, scale {scale}, over {over}", same, f"{a} {b}")
+    (dom, rest, sweep), _ = rows("slide", line, (0, 1), "ratio", 1, None, {"rail": 0.5})
+    ok("dof-units: a ratio slide sweeps the rail of the build",
+       _close(dom, (0, 0.5)) and abs(rest - 0.5) < 1e-9 and _close(sweep, (0, 0.5)),
+       str((dom, rest, sweep)))
 
 
 def test_const_shadowing_flip():
@@ -6314,7 +6375,7 @@ def test_manifest():
     import json
     src = """
 leg = shape {
-  param lift: angle in 0..1.2 = 0.2
+  param lift: angle = 0.2
   part thigh = box((-0.05, -0.05, 0), (0.05, 0.05, 0.6))
   anchor hip = axis(segment((0, 0, 0), (0.2, 0, 0)))
   joint h = hinge thigh to:hip -> a = lift
@@ -7581,6 +7642,100 @@ t = shape {{
     ok("copy limit: 10000 nested copies are legal", made and not skips, f"{skips}")
 
 
+def test_nested_limit():
+    # An evaluation inside more than `vocab.MAX_NESTED` definitions drops the part with a
+    # message (AF-118). `tests/nested_limit.rs` holds the same table for the Rust kernel.
+    def skips(src):
+        prog = parse(src)
+        before = len(E.EVAL_SKIPS)
+        with contextlib.redirect_stdout(io.StringIO()):
+            E.eval_shape(prog[-1], {}, program=prog)
+        out = [m for _, _, m in E.EVAL_SKIPS[before:]]
+        del E.EVAL_SKIPS[before:]
+        return out
+
+    def lets(n):
+        chain = "".join(f"  let a{i} = a{i - 1} + 0.001\n" for i in range(1, n))
+        return f"d = shape {{\n  let a0 = 1\n{chain}  part p = cube(a{n - 1})\n}}\n"
+
+    def fns(n):
+        chain = "".join(f"fn f{i}(x: Scalar): Scalar = abs(f{i - 1}(x)) + 1\n" for i in range(1, n))
+        return (f"fn f0(x: Scalar): Scalar = x\n{chain}"
+                f"d = shape {{\n  part p = cube(f{n - 1}(1))\n}}\n")
+
+    refused = [f"EvalError: {_vocab.TOO_NESTED}"]
+    n = _vocab.MAX_NESTED
+    for name, src, want in [
+        ("a chain of lets at the limit", lets(n), []),
+        ("a chain of lets over it", lets(n + 1), refused),
+        ("a chain of fns at the limit", fns(n), []),
+        ("a chain of fns over it", fns(n + 1), refused),
+        ("a fn with no end", "fn f(n: Scalar): Scalar = f(n - 1) + 1\n"
+         "d = shape {\n  part p = cube(f(9))\n}\n", refused),
+        ("a shape with no end", "leg = shape {\n  part a = leg()\n}\n"
+         "d = shape {\n  part p = leg()\n}\n", refused),
+    ]:
+        got = skips(src)
+        ok(f"nested limit: {name}", got == want, f"{got}")
+
+
+def test_instance_defaults():
+    # A default of an instance reads its own shape, and no name of the caller (AF-49).
+    # `tests/instance_defaults.rs` holds the same table for the Rust kernel.
+    pin = ("let tall = 3\npin = shape {\n  let r0 = 0.25\n  param r: distance in 0.1..5 = r0\n"
+           "  param h: distance in 0.1..50 = r * 4 + tall\n  part p = cyl(r, h)\n}\n")
+    for name, call, lets, want in [
+        ("a `let` of the shape", "pin()", "", (0.25, 4)),
+        ("equal names of the caller", "pin()", "  let r0 = 0.5\n  let r = 2\n  let tall = 9\n", (0.25, 4)),
+        ("a param that the call gives", "pin(r: 0.5)", "  let r = 2\n", (0.5, 5)),
+    ]:
+        prog = parse(f"{pin}x = shape {{\n{lets}  part a = {call}\n}}\n")
+        ((_, geo),) = E.eval_shape(prog[-1], {}, program=prog)
+        got = (float(geo.params["r"]), float(geo.params["h"]))
+        ok(f"instance default: {name}", got == want, f"{got}")
+
+
+def test_param_domain():
+    # A caller holds the domain, the kind and the `where` of a shape (AF-31). The table
+    # is shared with `tests/param_domain.rs`.
+    from ..checker import check_text
+    here = os.path.dirname(os.path.abspath(__file__))
+    with open(os.path.join(here, "..", "..", "rust", "aitna-core", "tests",
+                           "param_domain_cases.json"), encoding="utf-8") as f:
+        table = json.load(f)
+    for args, checked, built in table["cases"]:
+        src = f"{table['leg']}let five = 5\nt = shape {{\n  part a = leg({args})\n}}\n"
+        got = [d.msg for d in check_text(src, "t").diagnostics if d.code == "E-CONSTR"]
+        ok(f"param domain, checker: leg({args})", got == ([checked] if checked else []), f"{got}")
+        prog = parse(src)
+        try:
+            E.eval_shape(prog[-1], {}, program=prog, strict=True)
+            got = None
+        except E.EvalError as e:
+            got = str(e)
+        want = f"E-CONSTR: {built}" if built else None
+        ok(f"param domain, build: leg({args})", got == want, f"{got}")
+
+
+def test_clip_past_a_domain():
+    # A clip builds the instance again at each value of its driver. A dropped instance
+    # has no joint, so a silent skip would hold its last pose (AF-31).
+    src = ("leg = shape {\n  param phase: angle%s = 0\n  part a = cube(0.1)\n"
+           "  joint j = hinge a to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> q = phase\n}\n"
+           "t = shape {\n  param drive: angle in 0..tau = 0\n"
+           "  part one = leg(phase: drive + 1)\n}\n")
+    prog = parse(src % " in 0..tau")
+    try:
+        got = E.dof_values(prog[-1], {"drive": 6.0}, prog)
+    except E.EvalError as e:
+        got = str(e)
+    ok("a clip past a domain is E-CONSTR", "E-CONSTR: param `phase` of shape `leg` is 7," in str(got),
+       str(got))
+    prog = parse(src % "")
+    got = E.dof_values(prog[-1], {"drive": 6.0}, prog)
+    ok("a param with no `in` takes any value", got == {"one::j": 7.0}, str(got))
+
+
 def test_rotation_pivot_about():
     # `about: p` desugars to EXACTLY the pre-centering idiom — T(p)·R·T(−p),
     # the same three `_apply_mat` steps `move((-p)) |> rot |> move(p)` takes
@@ -7667,6 +7822,7 @@ CASES = (
     test_easing,
     test_corpus_smoke,
     test_suppressions,
+    test_ignore_table,
     test_rig_tree,
     test_on_validation,
     test_coupled_dof,
@@ -7757,6 +7913,7 @@ CASES = (
     test_halfspace_prim,
     test_revolve_flat_fold,
     test_dof_units_by_sort,
+    test_ratio_joint_travels_its_rail,
     test_const_shadowing_flip,
     test_callable_shadow_refused,
     test_ease_word_is_the_curve,
@@ -7766,6 +7923,10 @@ CASES = (
     test_mirror_oblique_rig,
     test_chart_coord_nonfinite,
     test_copy_limit,
+    test_nested_limit,
+    test_instance_defaults,
+    test_param_domain,
+    test_clip_past_a_domain,
     test_rotation_pivot_about,
     test_pattern_head,
     test_texture_decode,

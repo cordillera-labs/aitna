@@ -1,0 +1,62 @@
+# Wooden hand-saw handle, about 13 cm tall. Units are metres.
+# The side view lies in the XZ plane, the thickness is along Y, the blade side is +X.
+saw_handle = shape {
+  # One rounded cross-section of the wood. `lean` turns the section about Y,
+  # so that the section stays square to the centre line of its piece.
+  # `across` is the size in the side view, `thick` is the size along Y.
+  fn slice_at(x: Scalar, z: Scalar, lean: angle, across: Scalar, thick: Scalar): Surface =
+    quad(across, thick) |> round(0.45 * min(across, thick)) |> roty(lean) |> move((x, 0, z))
+
+  # Palm grip: it swells in the middle and leans forward.
+  let grip: Solid = field(loft([
+    slice_at(-0.039, 0.016, 10°, 0.024, 0.022),
+    slice_at(-0.036, 0.034, 8°, 0.025, 0.025),
+    slice_at(-0.032, 0.052, 14°, 0.031, 0.029),
+    slice_at(-0.026, 0.070, 19°, 0.032, 0.029),
+    slice_at(-0.019, 0.088, 22°, 0.027, 0.025),
+    slice_at(-0.013, 0.105, 22°, 0.022, 0.022)
+  ]))
+
+  # One continuous piece: top bar, then front cheek, then bottom bar.
+  let bow: Solid = field(loft([
+    slice_at(-0.018, 0.106, 90°, 0.018, 0.021),
+    slice_at(0.008, 0.109, 90°, 0.016, 0.019),
+    slice_at(0.028, 0.105, 109°, 0.018, 0.021),
+    slice_at(0.043, 0.092, 145°, 0.024, 0.026),
+    slice_at(0.048, 0.072, 175°, 0.029, 0.029),
+    slice_at(0.048, 0.050, 180°, 0.031, 0.030),
+    slice_at(0.045, 0.029, 205°, 0.028, 0.028),
+    slice_at(0.030, 0.016, 250°, 0.021, 0.022),
+    slice_at(0.010, 0.014, 270°, 0.018, 0.020),
+    slice_at(-0.010, 0.015, 272°, 0.018, 0.021),
+    slice_at(-0.030, 0.019, 282°, 0.020, 0.021)
+  ]))
+
+  # Soft pointed horn at the top rear. It sweeps back and up.
+  let top_horn: Solid = field(loft([
+    slice_at(-0.011, 0.105, -82°, 0.020, 0.022),
+    slice_at(-0.027, 0.109, -72°, 0.018, 0.019),
+    slice_at(-0.041, 0.117, -55°, 0.011, 0.013),
+    slice_at(-0.050, 0.127, -40°, 0.004, 0.005)
+  ]))
+
+  # Soft pointed horn at the bottom rear. It sweeps back and down.
+  let bottom_horn: Solid = field(loft([
+    slice_at(-0.035, 0.020, -95°, 0.023, 0.023),
+    slice_at(-0.051, 0.016, -104°, 0.018, 0.019),
+    slice_at(-0.064, 0.010, -116°, 0.011, 0.012),
+    slice_at(-0.073, 0.003, -130°, 0.004, 0.005)
+  ]))
+
+  # The saw cut in the front cheek that receives the blade.
+  let blade_slot: Solid = box((0.046, -0.0006, 0.0), (0.080, 0.0006, 0.088))
+
+  let carved: Solid = weld([grip, bow, top_horn, bottom_horn], fillet: 0.004)
+
+  part handle = carved ∖ blade_slot
+
+  let beech: Material = material(
+    base_colour: mix((0.36, 0.17, 0.06), (0.22, 0.09, 0.03), mask: smoothstep(pattern(noise, pitch: 0.012), 0.46, 0.56)),
+    roughness: 0.45)
+  finish handle with:beech
+}

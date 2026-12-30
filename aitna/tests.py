@@ -85,6 +85,7 @@ SUITES = (
      "IR wire contract, post-freeze (golden)", []),
     ("aitna.test_import_guard", "import choke-point guard", []),
     ("aitna.test_signatures", "arguments of the built-in heads", None),
+    ("aitna.test_picks", "named choices", None),
     ("aitna.bpy.test_arrange", "region arrangement (§3.9)", None),
     ("aitna.test_fmath", "fmath (byte-exact transcendentals)", []),
     ("aitna.test_rigmath", "rigmath (pure pose core)", None),
@@ -93,6 +94,7 @@ SUITES = (
     ("aitna.test_exactnum", "exact value layer + IR 6.0 wire (parity fixture)", None),
     ("aitna.test_mechanisms", "mechanism library", None),
     ("aitna.test_naming_law", "naming law (metamorphic)", []),
+    ("grammar_freeze.test_bake_report", "the bakes of the goldens (reports, stops)", None),
     ("aitna.library_compat", "library compatibility",
      lambda argv: ["--with-blender"] if "--lib-geo" in argv else []),
 )

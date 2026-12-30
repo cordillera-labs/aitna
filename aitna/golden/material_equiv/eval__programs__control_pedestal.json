@@ -72,7 +72,7 @@
       "slots": [
         {
           "area": 0.17669807,
-          "area_fraction": 0.77491317,
+          "area_fraction": 0.774913168,
           "name": "aitna_finish.001",
           "pbr": {
             "alpha": 1.0,
@@ -91,8 +91,8 @@
           }
         },
         {
-          "area": 0.051324987,
-          "area_fraction": 0.22508683,
+          "area": 0.0513249875,
+          "area_fraction": 0.225086832,
           "name": "aitna_finish.004",
           "pbr": {
             "alpha": 1.0,

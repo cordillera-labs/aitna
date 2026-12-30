@@ -1,0 +1,48 @@
+# Clay study of a big cat's standing hind leg, 80 cm tall, cut flat at the hip.
+# Units are metres. The front of the cat looks along +Y. The paw stands on z = 0.
+
+let clay: Material = material(base_colour: (0.42, 0.2, 0.11), roughness: 0.85)
+
+cat_hind_leg = shape {
+  # One smooth loft from the foot up to the hip. In each section, the first
+  # scale factor is the width (X) and the second is the depth (fore to aft).
+  # The tilt of each section follows the Z line of the leg.
+  let limb: Solid = loft([
+    disc(0.5) |> scale((0.086, 0.076, 1)) |> rotx(deg(16)) |> move((0, -0.045, 0.05)),
+    disc(0.5) |> scale((0.064, 0.06, 1)) |> rotx(deg(16)) |> move((0, -0.074, 0.14)),
+    disc(0.5) |> scale((0.066, 0.068, 1)) |> rotx(deg(7)) |> move((0, -0.098, 0.23)),
+    # heel joint
+    disc(0.5) |> scale((0.07, 0.098, 1)) |> rotx(deg(-18)) |> move((0, -0.102, 0.3)),
+    # tendon
+    disc(0.5) |> scale((0.062, 0.068, 1)) |> rotx(deg(-46)) |> move((0, -0.055, 0.362)),
+    # calf muscle
+    disc(0.5) |> scale((0.1, 0.13, 1)) |> rotx(deg(-44)) |> move((0, 0.01, 0.43)),
+    # knee
+    disc(0.5) |> scale((0.12, 0.14, 1)) |> rotx(deg(-16)) |> move((0, 0.082, 0.51)),
+    # thigh, flat from side to side
+    disc(0.5) |> scale((0.14, 0.2, 1)) |> rotx(deg(24)) |> move((0, 0.07, 0.61)),
+    disc(0.5) |> scale((0.165, 0.245, 1)) |> rotx(deg(26)) |> move((0, 0.018, 0.71)),
+    # flat cut at the hip
+    disc(0.5) |> scale((0.165, 0.25, 1)) |> move((0, -0.035, 0.8))
+  ])
+
+  # Broad paw with four rounded toes. The two middle toes reach farther.
+  let pad: Solid = sphere(0.5) |> scale((0.128, 0.12, 0.08)) |> move((0, -0.032, 0.036))
+  let toe_outer_left: Solid = sphere(0.5) |> scale((0.034, 0.068, 0.048)) |> move((-0.047, 0.018, 0.022))
+  let toe_inner_left: Solid = sphere(0.5) |> scale((0.035, 0.074, 0.052)) |> move((-0.0165, 0.036, 0.024))
+  let toe_inner_right: Solid = sphere(0.5) |> scale((0.035, 0.074, 0.052)) |> move((0.0165, 0.036, 0.024))
+  let toe_outer_right: Solid = sphere(0.5) |> scale((0.034, 0.068, 0.048)) |> move((0.047, 0.018, 0.022))
+
+  # A small blend radius keeps the grooves between the toes.
+  let paw: Solid = smoothmin(
+    smoothmin(
+      smoothmin(smoothmin(pad, toe_outer_left, k: 0.008), toe_inner_left, k: 0.008),
+      toe_inner_right, k: 0.008),
+    toe_outer_right, k: 0.008)
+
+  # A larger blend radius joins the paw to the leg as one surface.
+  # The half-space cuts the sole flat on the ground.
+  part leg = smoothmin(field(limb), paw, k: 0.025) ∩ halfspace(normal: (0, 0, 1), at: (0, 0, 0))
+
+  finish leg with: clay
+}

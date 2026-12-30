@@ -134,9 +134,9 @@ SUPPRESSION
 -----------
 The golden holds the RAW rule: `tools/dump_review.py` asks `geo_review` for the
 review with an empty source text, so no `# aitna-ignore` directive applies, and
-records each advisory's suppression verdict beside it. The Rust review has no
-suppression scanner yet, so the differential grades the raw rule on both sides.
-When the scanner lands, the golden already carries the answer to grade it with.
+records each advisory's suppression verdict beside it. The Rust review sends the
+rows that a directive covers in its own field, `silenced`. So the differential grades
+the raw rule on both sides, and then the suppressed subset by itself.
 """
 from __future__ import annotations
 
@@ -184,7 +184,7 @@ STANDARD_CODES = ("W-EMPTY", "W-FLOAT", "W-ZFIGHT", "I-SEAT-APPROX", "W-LOFT-CRO
 # What the animation rung ADDS. The reference runs these six from `animation`
 # up, so only the animation tree can grade them.
 ANIMATION_CODES = ("I-LOOSE", "I-SEAM", "I-HIDDEN", "W-OVERLAP", "W-CLASH",
-                   "W-DETACH")
+                   "W-DETACH", "W-LEAN")
 
 # The port has every code of the reference. This map names a code that the port
 # implements and that the tree of one rung cannot grade.
@@ -265,7 +265,10 @@ UNGRADED_CODES = dict(_UNGRADED_AT["standard"])
 NO_SHAPE = "no top-level shape (a library module)"
 
 BLENDER = os.environ.get("BLENDER", "blender")
+# The longest time without a record before the bake stops an asset. The mechanism tier builds
+# the parts again at each size of the sweep: `octopod_strider` takes 47 min (AF-255).
 _ASSET_STALL = 900.0
+_ASSET_STALL_AT = {"mechanism": 7200.0}
 _POLL = 2.0
 _CHUNK = 25          # assets per Blender process — `mesh_equiv.run_bake`'s reason
 
@@ -366,7 +369,7 @@ DIVERGENCE_REASONS = {
         "the spurious normal component via two corners sharing local (x,z); "
         "the cyl cap and box caps at another thickness do not — RESEARCH, "
         "the witness-sensitivity entry). It also covers a STRICT comparison "
-        "at an exact design tie (measured on `block_and_tackle`, I-CARRY: "
+        "at an exact design tie (measured on `block_and_tackle` before 2026-12-29, I-CARRY: "
         "the `above` test asks block centre z > sheave centre z, and both "
         "denote -7/5. The port computes -1.4 against -1.4 and is silent. The "
         "reference stores the sheave z-min as f32(-1.58) = -1.5800000429153442 "
@@ -426,11 +429,10 @@ DIVERGENCE_REASONS = {
         "error by accident. Measured (plan section J.7, rows 9 and 10): on "
         "`bench_grinder` the wheel face is x = 0.215 + 0.015 = "
         "0.22999999999999998 against the shaft cap x = 0.23, so the port "
-        "misses a true z-fight; on `conveyor_tee` the rail face is y = "
-        "0.1525 - 0.0125 = 0.13999999999999999 against the junction cap "
-        "y = 0.14, so a sliver of positive area makes a false z-fight. The "
-        "probes `flush_spindle_wheel` and `shared_edge_rails` hold it; the "
-        "exit is Part 3 with an exact vertex lowering for the exact prims.",
+        "misses a true z-fight. The probe `flush_spindle_wheel` holds it; the "
+        "exit is Part 3 with an exact vertex lowering for the exact prims. (The "
+        "false z-fight of `conveyor_tee`, over a sliver one rounding step wide, "
+        "is gone: `coincident_region` gives no region of that width.)",
     "reference-artifact":
         "the REFERENCE is wrong and the port is right: the reference reads "
         "an artifact of its own mesh, not the solid. Measured on `tower_crane` "
@@ -478,13 +480,7 @@ _KNOWN_STANDARD: dict[tuple[str, str, tuple[str, ...]], str] = {
         'shared-false-negative',
     ('aitna/eval/programs/bench_grinder.aitna', 'W-ZFIGHT', ('spindle', 'wheel')):
         'vertex-rounding',
-    ('aitna/eval/programs/conveyor_tee.aitna', 'W-ZFIGHT', ('junction_cap', 'out_rail_a')):
-        'vertex-rounding',
-    ('aitna/eval/programs/conveyor_tee.aitna', 'W-ZFIGHT', ('junction_cap', 'out_rail_b')):
-        'vertex-rounding',
     ('aitna/eval/programs/align_probe.aitna', 'W-ZFIGHT', ('stud_centred', 'stud_flat')):
-        'f64-exactness',
-    ('aitna/eval/programs/block_and_tackle.aitna', 'W-ZFIGHT', ('hook', 'lower_block')):
         'f64-exactness',
     ('aitna/eval/programs/sphere_grid_probe.aitna', 'W-ZFIGHT', ('grid_studs__10__stud', 'grid_studs__11__stud')):
         'f64-exactness',
@@ -546,12 +542,6 @@ _KNOWN_ANIMATION_ONLY: dict[tuple[str, str, tuple[str, ...]], str] = {
     # `cmn.z < tmx.z` is an f32 TIE in the reference and breaks by 8.3e-09 in
     # the port. RESEARCH carries the measurement.
     ('aitna/eval/programs/spaceship_patrol.aitna', 'I-CARRY', ('gun__base',)):
-        'f64-exactness',
-    # `block_and_tackle` `lower_block` on the `lower_sheave` rotor: the strict
-    # `above` test at the exact tie -7/5 against -7/5. The reference breaks it
-    # (-1.399999976158142 > -1.4000000357627869, from f32(-1.58) on the sheave
-    # z-min and the f32 `shell` on the block z-max); the port does not.
-    ('aitna/eval/programs/block_and_tackle.aitna', 'I-CARRY', ('lower_block',)):
         'f64-exactness',
 }
 
@@ -628,6 +618,7 @@ def run_bake(rels: list[str], on_record=None) -> dict:
 
     pending = list(rels)
     total = len(pending)
+    limit = _ASSET_STALL_AT.get(TIER, _ASSET_STALL)
     while pending:
         chunk, rest = pending[:_CHUNK], pending[_CHUNK:]
         cmd = [BLENDER, "--background", "--factory-startup", "--python",
@@ -643,18 +634,18 @@ def run_bake(rels: list[str], on_record=None) -> dict:
             if now != size:
                 size, mark = now, time.monotonic()
                 _drain()
-            elif time.monotonic() - mark > _ASSET_STALL:
+            elif time.monotonic() - mark > limit:
                 proc.kill()
                 stalled = True
                 break
         _o, err = proc.communicate()
-        tail = ([f"no record for {_ASSET_STALL:.0f}s — killed"] if stalled
+        tail = ([f"no record for {limit:.0f}s — killed"] if stalled
                 else (err.strip().splitlines()[-1:] if proc.returncode else []))
         _drain()
         remaining = [r for r in chunk if r not in done]
         if remaining:
             victim = remaining[0]
-            done[victim] = {"rel": victim, "ok": False,
+            done[victim] = {"rel": victim, "ok": False, "aborted": True,
                             "error": "blender aborted: "
                                      + (tail[0][:160] if tail else "no output")}
             if on_record is not None:
@@ -667,6 +658,24 @@ def run_bake(rels: list[str], on_record=None) -> dict:
         print(f"  … {len(done)}/{total} assets", flush=True)
     shutil.rmtree(tmp, ignore_errors=True)
     return done
+
+
+def kept(rec: dict) -> bool:
+    """Whether a stopped bake leaves the golden of its asset as it is. The record of a stop
+    says nothing about the asset, so it must not replace a review."""
+    path = os.path.join(GOLDEN_DIR, slug_of(rec["rel"]) + ".json")
+    if not rec.get("aborted") or not os.path.exists(path):
+        return False
+    with open(path) as fh:
+        return bool(json.load(fh).get("ok"))
+
+
+def _report_kept(rels) -> int:
+    """The exit code of a bake: 1 when it left an asset without a new golden."""
+    for r in rels:
+        print(f"!! {r}: Blender stopped, so the OLD golden stays. Bake this asset again.",
+              file=sys.stderr)
+    return 1 if rels else 0
 
 
 def bake_goldens(write: bool, only: str | None = None) -> int:
@@ -685,21 +694,28 @@ def bake_goldens(write: bool, only: str | None = None) -> int:
     changed, new = [], []
     if write:
         os.makedirs(GOLDEN_DIR, exist_ok=True)
+    stopped = [r for r in rels if r in recs and kept(recs[r])]
     for rel in rels:
+        if rel in stopped:
+            hashes.pop(rel, None)       # the next `--changed` bakes it
+            continue
         rec = recs.get(rel, {"rel": rel, "ok": False, "error": "no record"})
         path = os.path.join(GOLDEN_DIR, slug_of(rel) + ".json")
         body = json.dumps(_golden_of(rec), indent=2, sort_keys=True) + "\n"
         old = open(path).read() if os.path.exists(path) else None
+        # a file from before the rounding is the same golden, and it stays as it is
+        same = old is not None and json.dumps(
+            _round_depths(json.loads(old)), indent=2, sort_keys=True) + "\n" == body
         if old is None:
             new.append(rel)
-        elif old != body:
+        elif not same:
             changed.append(rel)
-        if write:
+        if write and not same:
             with open(path, "w") as fh:
                 fh.write(body)
 
     ref_fail = {r: recs[r].get("error") for r in rels
-                if not recs.get(r, {}).get("ok")
+                if r not in stopped and not recs.get(r, {}).get("ok")
                 and recs.get(r, {}).get("error") != NO_SHAPE}
     no_shape = [r for r in rels if recs.get(r, {}).get("error") == NO_SHAPE]
     index = index_doc(
@@ -720,7 +736,7 @@ def bake_goldens(write: bool, only: str | None = None) -> int:
     if not write and (changed or new):
         print("bake-check: the goldens MOVED — re-bake deliberately and review the diff.")
         return 1
-    return 0
+    return _report_kept(stopped)
 
 
 def index_doc(assets, blender, ref_fail, no_shape, input_hash) -> dict:
@@ -819,9 +835,16 @@ def bake_changed() -> int:
 
     doc = _filtered(idx, rels)
     recs: dict[str, dict] = {}
+    stopped: list[str] = []
 
     def on_record(rec: dict) -> None:
         rel = rec["rel"]
+        if kept(rec):
+            stopped.append(rel)
+            hashes.pop(rel, None)       # the next `--changed` bakes it
+            doc["input_hash"].pop(rel, None)
+            BC.write_json_atomic(INDEX_PATH, index_doc(**doc))
+            return
         recs[rel] = rec
         path = os.path.join(GOLDEN_DIR, slug_of(rel) + ".json")
         with open(path, "w") as fh:
@@ -852,7 +875,7 @@ def bake_changed() -> int:
     if to_bake:
         print("  COMMIT the moved goldens + index, then re-pin the baseline "
               "(--update-baseline) in the same commit.")
-    return 0
+    return _report_kept(stopped)
 
 
 def seed_cache() -> int:
@@ -893,12 +916,31 @@ def seed_cache() -> int:
     return 0
 
 
+# An overlap depth is logged and never graded. Blender gives it in two values from run to run
+# on `raw_stamp_probe` (3.5e-9 relative), so the golden holds six digits.
+DEPTH_SIG = 6
+
+
+def _round_depths(doc: dict) -> dict:
+    """`doc` with each overlap and clash depth at `DEPTH_SIG` digits."""
+    def r(x):
+        return float(f"{x:.{DEPTH_SIG}g}") if isinstance(x, float) else x
+    out = []
+    for a in doc.get("advisories") or []:
+        a = dict(a)
+        if a.get("pairs") is not None:
+            a["pairs"] = [[p, q, r(d)] for p, q, d in a["pairs"]]
+        a.update({k: r(a[k]) for k in ("depth", "rest") if k in a})
+        out.append(a)
+    return dict(doc, advisories=out) if "advisories" in doc else doc
+
+
 def _golden_of(rec: dict) -> dict:
     """The committed shape of one asset's record. Only what a verdict reads,
     plus the diagnosis columns — no timings, no Blender build string per asset."""
     if not rec.get("ok"):
         return {"rel": rec["rel"], "ok": False, "error": rec.get("error", "?")}
-    return {
+    return _round_depths({
         "rel": rec["rel"],
         "ok": True,
         "shape": rec.get("shape"),
@@ -910,7 +952,7 @@ def _golden_of(rec: dict) -> dict:
         "islands": rec.get("islands"),
         "pieces": rec.get("pieces"),
         "eval_skips": rec.get("eval_skips", []),
-    }
+    })
 
 
 def load_goldens() -> dict:
@@ -1004,7 +1046,7 @@ def port_advisories(env: dict) -> list:
     so it is folded back onto the advisory here — the mirror of
     `golden_advisories`, which folds `eval_skips` into `E-DROP`."""
     out = []
-    for a in env.get("advisories", []):
+    for a in env.get("advisories", []) + env.get("silenced", []):
         if a["code"] == "W-OVERLAP" and env.get("overlap_pairs") is not None:
             a = dict(a, pairs=env["overlap_pairs"])
         out.append(a)
@@ -1170,6 +1212,17 @@ def grade(only: str | None, verbose: bool) -> tuple[dict, list]:
                                      rel, pair, rd[pair], pd[pair]))
         want = adv_set(golden_advisories(g), codes)
         got = adv_set(port_advs, codes)
+        # The verdict of `# aitna-ignore`, on each row that both sides have.
+        key = lambda a: (a["code"], tuple(sorted(a["parts"])))
+        ref_sup = {key(a): bool(a.get("suppressed")) for a in g.get("advisories", [])}
+        port_sup = {key(a): False for a in env.get("advisories", [])}
+        port_sup.update({key(a): True for a in env.get("silenced", [])})
+        wrong = [k for k in sorted(set(ref_sup) & set(port_sup)) if ref_sup[k] != port_sup[k]]
+        if wrong:
+            counts["fail"] += 1
+            findings.extend(f"{rel}: {c} on {list(p)} is {'' if ref_sup[c, p] else 'not '}"
+                            f"silenced in the reference, and the port disagrees" for c, p in wrong)
+            continue
         if want == got:
             counts["pass"] += 1
             continue

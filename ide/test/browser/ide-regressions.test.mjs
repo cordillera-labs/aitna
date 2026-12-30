@@ -7,6 +7,66 @@ let harness;
 before(async () => { harness = await startBrowserHarness(); });
 after(async () => { await harness?.close(); });
 
+test("settings switch the viewport between GLB and direct Three.js, without changing export",
+  { timeout: 240_000 }, async (t) => {
+    const page = await harness.newPage(t);
+    await openExample(page, "chalice.aitna", "chalice");
+
+    const before = await page.evaluate(() => window.__ideTest.getState());
+    assert.equal(before.viewportRenderer, "three");
+    assert.equal(before.activeViewportRenderer, "three");
+    const originalProfile = before.exportTarget;
+    const originalSource = before.source;
+
+    await page.locator("#settings-menu > summary").click();
+    await page.selectOption("#renderer-select", "glb");
+    await page.waitForFunction(() => {
+      const state = window.__ideTest.getState();
+      return state.viewportRenderer === "glb" && state.activeViewportRenderer === "glb";
+    }, null, { timeout: 120_000 });
+    const exported = await page.evaluate(() => ({
+      mode: window.__ideTest.getState().viewportRenderer,
+      profile: window.__ideTest.getState().exportTarget,
+      source: window.__ideTest.getState().source,
+      saved: localStorage.getItem("aitna-ide-viewport-renderer"),
+      meshCount: window.__ideTest.getMeshParts().length,
+    }));
+    assert.equal(exported.saved, "glb");
+    assert.equal(exported.profile, originalProfile);
+    assert.equal(exported.source, originalSource);
+    assert.ok(exported.meshCount > 0, "the GLB viewport must display actual geometry");
+
+    await page.selectOption("#renderer-select", "three");
+    await page.waitForFunction(() => {
+      const state = window.__ideTest.getState();
+      return state.viewportRenderer === "three" && state.activeViewportRenderer === "three";
+    }, null, { timeout: 120_000 });
+    await page.reload();
+    await page.waitForFunction(() => !!window.__ideTest?.getState, null, { timeout: 30_000 });
+    const afterReload = await page.evaluate(() => ({
+      mode: window.__ideTest.getState().viewportRenderer,
+      saved: localStorage.getItem("aitna-ide-viewport-renderer"),
+      desktop: document.getElementById("renderer-select").value,
+      mobile: document.getElementById("mobile-renderer-select").value,
+    }));
+    assert.deepEqual(afterReload, {
+      mode: "three", saved: "three", desktop: "three", mobile: "three",
+    });
+  });
+
+test("mobile settings also change and persist the viewport renderer",
+  { timeout: 120_000 }, async (t) => {
+    const page = await harness.newPage(t, { viewport: { width: 390, height: 760 } });
+    await page.locator("#mobile-menu-btn").click();
+    await page.selectOption("#mobile-renderer-select", "glb");
+    const mode = await page.evaluate(() => ({
+      mobile: document.getElementById("mobile-renderer-select").value,
+      desktop: document.getElementById("renderer-select").value,
+      saved: localStorage.getItem("aitna-ide-viewport-renderer"),
+    }));
+    assert.deepEqual(mode, { mobile: "glb", desktop: "glb", saved: "glb" });
+  });
+
 test("selecting a part in an example preserves source and focuses its declaration",
   { timeout: 180_000 }, async (t) => {
     const page = await harness.newPage(t);
@@ -145,6 +205,34 @@ test("Variants drawer uses typed choices and shared, resettable model overrides"
     assert.equal(reset.source, initial.before);
     assert.equal(Object.hasOwn(reset.share.payload.view.params, "tooth_count"), false,
       "reset should remove the override instead of replacing the source default");
+  });
+
+test("a hue in the Variants drawer shows its colours, and follows the slider and the number",
+  { timeout: 180_000 }, async (t) => {
+    const page = await harness.newPage(t);
+    await openExample(page, "night_runner.aitna", "night_runner");
+    await page.evaluate(() => document.querySelector('[data-pane="variants"], #variants-tab')?.click());
+    const read = () => page.evaluate(() => {
+      const range = document.querySelector('#variants-view input[type="range"][data-param="paint_hue"]');
+      return { strip: range.style.getPropertyValue("--strip"), colour: range.style.getPropertyValue("--colour"),
+        plain: document.querySelector('#variants-view input[type="range"][data-param="wheelbase"]').className };
+    });
+    // 3·5·4·4·4·4·3·3·4 whole-number settings (TODO, the design count)
+    assert.equal(await page.textContent("#variants-view .variant-designs"),
+      "138,240 designs, with 13 sliders on each one");
+    const first = await read();
+    assert.match(first.strip, /^linear-gradient\(to right, hsl\(0 92% 50%\),/);
+    assert.equal(first.colour, "hsl(334.8 92% 50%)");
+    assert.doesNotMatch(first.plain, /hue/);
+    const set = (selector, type, value) => page.evaluate(([s, e, v]) => {
+      const el = document.querySelector(`#variants-view ${s}[data-param="paint_hue"]`);
+      el.value = v;
+      el.dispatchEvent(new Event(e, { bubbles: true }));
+    }, [selector, type, value]);
+    await set('input[type="range"]', "input", "0.6");
+    assert.equal((await read()).colour, "hsl(216 92% 50%)");
+    await set("input.variant-number", "change", "0.25");
+    assert.equal((await read()).colour, "hsl(90 92% 50%)");
   });
 
 test("randomize buttons sample declared domains without rewriting source",
@@ -388,6 +476,7 @@ test("the static page runs the physical review at the selected tier and says wha
       .filter((a) => a.code === want).map((a) => a.parts), code);
     const clashes = () => rows("W-CLASH");
     assert.deepEqual(await clashes(), [], "the standard tier does not ask for a clash");
+    await page.click("#settings-menu > summary");       // the levels are there on a narrow bar
     await page.selectOption("#lint-tier-select", "animation");
     await reviewed(page, "animation");
     assert.deepEqual(await clashes(), [["arm", "post"]]);
@@ -423,7 +512,7 @@ test("the static page runs the physical review at the selected tier and says wha
 
 test("multi-material reflector primitives retain correct culling bounds while posed",
   { timeout: 240_000 }, async (t) => {
-    const page = await harness.newPage(t);
+    const page = await harness.newPage(t, { renderer: "glb" });
     await openExample(page, "solar_concentrator.aitna", "solar_concentrator", 113);
     // The first frame does not wait for the motion, so wait for the tracks. A fixed
     // delay read the rest pose on a busy machine.
@@ -628,16 +717,17 @@ test("the staged preview replays the exported clip and names the omitted channel
       `the staged strip did not name its profile: ${spinner.barText}`);
     assert.equal(spinner.cap.silentChannels.join(","), "beam",
       `unexpected omitted-channel set: ${JSON.stringify(spinner.cap.silentChannels)}`);
-    assert.match(spinner.cap.coverage, /^1 channel is not in the exported clip: beam$/);
+    assert.match(spinner.cap.coverage, /^1 channel is not fully in the exported clip: beam$/);
     assert.equal(spinner.offAfterToggle, false, "the staged mode did not exit");
     t.diagnostic(`gear_spinner_beacon staged: ${spinner.cap.byteLength} B, `
       + `${spinner.cap.clipTracks} tracks, coverage "${spinner.cap.coverage}"`);
 
-    // A geometry channel and a material channel: both are absent from the
-    // exported clip, so the staged scene is STILL and must say why.
-    for (const [file, shape, channel] of [
-      ["gyro_gimbal.aitna", "gyro_gimbal", "spin"],
-      ["spectrum_ring.aitna", "spectrum_ring", "drive"],
+    // A material channel is absent from the exported clip, so the staged scene is
+    // STILL and must say why. The channel of the ring scales its bars and lights them:
+    // the clip holds the scale, and the note names the light that it does not hold.
+    for (const [file, shape, channel, clips] of [
+      ["gyro_gimbal.aitna", "gyro_gimbal", "spin", 0],
+      ["spectrum_ring.aitna", "spectrum_ring", "drive", 1],
     ]) {
       await openExample(page, file, shape);
       const r = await page.evaluate(async () => {
@@ -645,10 +735,10 @@ test("the staged preview replays the exported clip and names the omitted channel
         return cap;
       });
       assert.equal(r.ok, true, `${file}: ${r.reason}`);
-      assert.equal(r.clips, 0, `${file} unexpectedly exported a node clip`);
+      assert.equal(r.clips, clips, `${file} exported ${r.clips} node clips`);
       assert.deepEqual(r.silentChannels, [channel],
         `${file} named the wrong omitted channels: ${JSON.stringify(r.silentChannels)}`);
-      assert.equal(r.coverage, `1 channel is not in the exported clip: ${channel}`);
+      assert.equal(r.coverage, `1 channel is not fully in the exported clip: ${channel}`);
       t.diagnostic(`${file} staged: ${r.byteLength} B, coverage "${r.coverage}"`);
     }
 
@@ -765,6 +855,48 @@ test("mobile Variants controls remain usable when parameters are declared",
     }));
     assert.equal(pending.enabled, true);
     assert.match(pending.value, /preview change/);
+  });
+
+test("a finger scrolls past the sliders of the IDE, and a sideways drag moves one",
+  { timeout: 240_000 }, async (t) => {
+    const page = await harness.newPage(t, { viewport: { width: 390, height: 760 }, hasTouch: true });
+    await openExample(page, "night_runner.aitna", "night_runner");
+    await page.click("#mode-variants");
+    const cdp = await page.context().newCDPSession(page);
+    const range = page.locator('#variants-view input[type="range"]');
+    const touch = (type, points) => cdp.send("Input.dispatchTouchEvent",
+      { type, touchPoints: points.map(([x, y]) => ({ x, y, id: 0 })) });
+    const swipe = async (x0, y0, x1, y1) => {
+      await touch("touchStart", [[x0, y0]]);
+      for (let k = 1; k <= 12; k++) {
+        await touch("touchMove", [[x0 + (x1 - x0) * k / 12, y0 + (y1 - y0) * k / 12]]);
+        await page.waitForTimeout(16);
+      }
+      await touch("touchEnd", []);
+      await page.waitForTimeout(300);
+    };
+    const values = () => range.evaluateAll((all) => all.map((el) => el.value).join());
+    const top = () => page.evaluate(() => {
+      const first = document.querySelector("#variants-view input[type=range]");
+      return Math.round(first.getBoundingClientRect().top);
+    });
+    const before = await values();
+    for (const i of [1, 3]) {
+      await range.nth(i).scrollIntoViewIfNeeded();
+      const box = await range.nth(i).boundingBox();
+      const y = box.y + box.height / 2;
+      const from = await top();
+      await swipe(box.x + box.width * 0.1, y, box.x + box.width * 0.1 + 6, y - 90);
+      assert.notEqual(await top(), from, "the vertical swipe did not scroll the drawer");
+    }
+    assert.equal(await values(), before, "a scroll changed a slider");
+
+    await range.nth(1).scrollIntoViewIfNeeded();
+    const box = await range.nth(1).boundingBox();
+    const y = box.y + box.height / 2;
+    const was = Number(await range.nth(1).inputValue());
+    await swipe(box.x + box.width * 0.6, y, box.x + box.width * 0.3, y + 4);
+    assert.ok(Number(await range.nth(1).inputValue()) < was, "a sideways drag did not move the slider");
   });
 
 test("phone touch tools and Structure tree suppress native selection without blocking code editing",
@@ -973,4 +1105,42 @@ test("the export states its key count, obeys it, and remembers it", { timeout: 2
   await page.reload();
   await page.waitForFunction(() => document.getElementById("keys-mode").value === "count"
     && document.getElementById("keys-value").value === "37");
+});
+
+// ------------------------------- the texture size of an export, by target --
+test("a game-engine target bakes smaller textures, and the visitor's size wins", { timeout: 240_000 }, async (t) => {
+  const page = await harness.newPage(t);
+  // three materials that each lose much at 1024 px
+  const parts = [1, 2, 3].map((i) => `  part p${i} = cube((1, 1, 0.02)) |> move((${1.5 * i}, 0, 0))
+  finish p${i} with: material(base_colour: texture(pattern: checker, pitch: 0.01${i}, colours: [(0, 0, 0), (1, 1, 1)]))`);
+  await page.evaluate(([name, src]) => window.__ideTest.importDesign(name, src),
+    ["plates.aitna", `plates = shape {\n${parts.join("\n")}\n}\n`]);
+  await page.evaluate(() => window.__ideTest.openFile("plates.aitna"));
+  await page.waitForFunction(() => window.__ideTest.getState().path?.endsWith("plates.aitna")
+    && window.__ideTest.getState().asset && !window.__ideTest.isBuilding());
+  // the sides of the PNG images in the exported file
+  const sides = () => page.evaluate(async () => {
+    for (;;) {
+      const r = await window.__ideTest.exportGlbBytesTest({ bytes: true });
+      if (!r.ok && /already running/.test(r.reason)) {
+        await new Promise((done) => setTimeout(done, 200));
+        continue;
+      }
+      if (!r.ok) throw new Error(r.reason);
+      const view = new DataView(new Uint8Array(r.bytes).buffer);
+      const n = view.getUint32(12, true);
+      const doc = JSON.parse(new TextDecoder().decode(new Uint8Array(view.buffer, 20, n)));
+      return doc.images.map((im) => view.getUint32(28 + n + (doc.bufferViews[im.bufferView].byteOffset || 0) + 16));
+    }
+  });
+  await page.locator("details:has(#export-glb-btn) > summary").click();
+  const most = (list) => Math.max(...list);
+  assert.equal(most(await sides()), 4096, "no engine: the full detail");
+  await page.locator("#target-select").selectOption("godot");
+  assert.equal(most(await sides()), 2048, "a game engine: a lower limit");
+  await page.locator("#texture-size-select").selectOption("512");
+  assert.equal(most(await sides()), 512);
+  await page.reload();
+  await page.waitForFunction(() => document.getElementById("texture-size-select").value === "512"
+    && document.getElementById("mobile-texture-size-select").value === "512");
 });

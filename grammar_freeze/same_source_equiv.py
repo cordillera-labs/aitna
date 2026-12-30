@@ -87,7 +87,7 @@ PROBES = {
     # unary/op-spelling guard: `-` must parse as Unary("neg"), and BOTH the `∂`
     # glyph and the `boundary` keyword as Unary("∂"), in all three parsers.
     'neg_op':         's = shape {\n  param lean: angle in -0.5..0.5 = -0.2\n  part b = cube(1)\n}\n',
-    'boundary_op':    's = shape {\n  part a = cube(1)\n  let e1 = boundary a\n  let e2 = ∂ a\n}\n',
+    'boundary_op':    's = shape {\n  part a = cube(1)\n  let e1 = boundary(a)\n  let e2 = ∂ a\n}\n',
     # ratio (%) flag guard: the `%` suffix must survive as a RATIO in all three
     # parsers — RD carries `Num.ratio`, PEG/RUST keep the `%` in the raw literal
     # and the encoders infer it. The checker's `_inf_Num` returns RATIO vs SCALAR
@@ -99,25 +99,23 @@ PROBES = {
     'attach_flip':    's = shape {\n  part a = cube(1)\n  anchor seat = point((0,0,1))\n  attach a to:seat flip\n}\n',
     'spin_joint':     's = shape {\n  part pad = cube(1)\n  anchor hp = axis(segment((0,0,0),(0,0,1)))\n'
                       '  joint sw = spin pad to:hp -> t: angle in 0..tau\n}\n',
+    'import_std':     'import std "threads" as t\nimport std "metal"\nimport "lib/std" as std\ns = shape {\n  part b = t.coil(1)\n}\n',
     'clean_call':     's = shape {\n  part b = cube(1)\n}\n',
-    # bool-word alias guard: the ASCII word spellings (`union`/`intersect`/
-    # `difference`) must canonicalize to their glyph (`∪`/`∩`/`∖`) in every
-    # parser's AST — GRAMMAR_SPEC.md §or_expr documents them as aliases of the
-    # SAME operator, not a distinct spelling that downstream code re-checks.
-    # Caught a real RD!=RUST divergence on `aitna/eval/programs/desk_fan.aitna`
-    # (`hub union blades` parsed to Bin('union', …) in Rust vs Bin('∪', …) in
-    # RD) — the Rust or_op/and_op rules kept the bare keyword instead of
-    # folding it, unlike parser_postfreeze.py's BOOL_WORDS.
-    'bool_word_alias': 's = shape {\n  part a = cube(1)\n  part b = cube(1)\n'
-                        '  part u1 = a union b\n  part u2 = a ∪ b\n'
-                        '  part i1 = a intersect b\n  part i2 = a ∩ b\n'
-                        '  part d1 = a difference b\n  part d2 = a ∖ b\n}\n',
+    # The call form of an operator sign (GRAMMAR_SPEC §3.6) is lowered in each parser to the
+    # tree of the sign, so no later pass sees the word.
+    'sign_call_form': 's = shape {\n  part a = union(cube(1), sphere(1), cyl(1, 2))\n'
+                      '  part b = cube(1) |> difference(sphere(1), cyl(1, 2)) |> move((0,0,1))\n'
+                      '  part c = cube(1) ∖ intersect(a, b ∪ a) ∪ a\n'
+                      '  let d = boundary(union(a, b)) @ 0.5\n'
+                      '  let e = a |> boundary\n'
+                      '  part f = ring(count: 3, radius: 1) of { intersect(a, union(a, b)) }\n'
+                      '  part g = a\n    |> difference(b)\n'
+                      '  part h = union(\n    a,\n    b,\n  )\n  emit [union(a, b)]\n}\n',
     # GRAMMAR_SPEC §1.6 cond 3: a physical newline is CONTINUATION when the first
     # token of the immediately next line is a binary operator from the cond-2 set
-    # — which names `∪ ∩ ∖` and their word aliases `union intersect difference`
-    # explicitly, alongside the other cond-3 leaders. `parser_postfreeze.py`'s
-    # LEAD_OPS/CLAUSE_WORDS (aitna/lexer_postfreeze.py) omitted the three glyphs
-    # and three words, so the RD reference raised E-PARSE on a line-initial `∖`
+    # — which names `∪ ∩ ∖` explicitly, alongside the other cond-3 leaders.
+    # `parser_postfreeze.py`'s LEAD_OPS (aitna/lexer_postfreeze.py) omitted the
+    # three glyphs, so the RD reference raised E-PARSE on a line-initial `∖`
     # while grammar_peg.py and rust/aitna-core/src/lexer.rs already accepted it —
     # a same-source RD-vs-{PEG,RUST} parse divergence this probe pins shut.
     # A clause operand carries no clauses and no `@` of its own (GRAMMAR_SPEC, `operand`). The
@@ -131,13 +129,7 @@ PROBES = {
                                  '    ∩ sphere(0.5)\n'
                                  '  let c: Solid = b\n'
                                  '    ∖ sphere(0.2)\n'
-                                 '  let d: Solid = c\n'
-                                 '    union sphere(0.3)\n'
-                                 '  let e: Solid = d\n'
-                                 '    intersect sphere(0.6)\n'
-                                 '  let f: Solid = e\n'
-                                 '    difference sphere(0.1)\n'
-                                 '  part p = f\n}\n',
+                                 '  part p = c\n}\n',
     # NOTE: relief (emboss/engrave) needs surface-mounting scaffolding; ReliefStmt.kind
     # coverage comes from the corpus run, not a standalone probe.
 }
@@ -284,7 +276,7 @@ def enc_ast(n):
     if T == 'FnStmt':
         params = tuple((p, _ann(s)) for (p, s) in (n.params or []))
         return ('fn', n.name, params, _ann(getattr(n, 'ret', None)), enc_ast(n.body))
-    if T == 'ImportStmt': return ('import', n.path, n.alias)
+    if T == 'ImportStmt': return ('import', n.path, n.alias or None)
     if T == 'ShapeDef':   return ('shape', n.name, tuple(enc_ast(s) for s in n.body))
     if T == 'ExprStmt':   return ('exprstmt', enc_ast(n.expr))
     return ('UNKNOWN_AST', T)
@@ -371,6 +363,8 @@ def enc_peg(t):
         params = tuple(_peg_param(pe) for pe in t[2])
         ret = t[3] if len(t) > 4 else None       # PEG fn tuple: (fn, name, params[, ret], body)
         return ('fn', t[1], params, ret, enc_peg(t[-1]))
+    # A file-level `name = expr` is ('def', name, expr). It is a `let` with no sort.
+    if tag == 'def':    return ('let', t[1], None, enc_peg(t[-1]))
     if tag == 'import': return ('import', t[1], t[2])
     if tag == 'shape':  return ('shape', t[1], tuple(enc_peg(s) for s in t[2]))
     if tag == 'exprstmt': return ('exprstmt', enc_peg(t[1]))
@@ -480,6 +474,7 @@ def enc_rust(j):
         # RUST fuses part/anchor/surface into a tagged Named stmt
         low = {'Part': 'part', 'Anchor': 'anchor', 'Surface': 'surface'}.get(v['tag'], v['tag'].lower())
         return (low, v['name'], enc_rust(v['value']))
+    if tag == 'Def':    return ('let', v['name'], None, enc_rust(v['value']))   # at file level
     if tag == 'Let':    return ('let', v['name'], _ann(v.get('ann')), enc_rust(v.get('value', v.get('expr'))))
     if tag == 'Joint':
         return ('joint', v['name'], v['kind'], enc_rust(v.get('of')), enc_rust(v.get('on')),

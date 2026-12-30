@@ -60,7 +60,7 @@ test("the build session gives the bytes of the one-call realize", { timeout: 240
 
 test("a progressive build draws the mesh first and ends on the full-quality GLB",
   { timeout: 240_000 }, async (t) => {
-    const page = await harness.newPage(t);
+    const page = await harness.newPage(t, { renderer: "glb" });
     await openDesign(page, TEXTURED, TEXTURED_SRC);
     const r = await page.evaluate(() => {
       const recs = window.__ideTest.pipelineTimings().filter((x) => x.path === "tex_patterns_probe.aitna");
@@ -80,7 +80,7 @@ test("a progressive build draws the mesh first and ends on the full-quality GLB"
 
 test("a newer build stops a stale one, and the old render shows as stale until then",
   { timeout: 240_000 }, async (t) => {
-    const page = await harness.newPage(t);
+    const page = await harness.newPage(t, { renderer: "glb" });
     await openDesign(page, TEXTURED, TEXTURED_SRC);
     const r = await page.evaluate(async () => {
       const t = window.__ideTest;
@@ -128,7 +128,7 @@ test("a newer build stops a stale one, and the old render shows as stale until t
 // build draws its first frame before the old full bake would have ended.
 test("an edit cancels a full bake between two materials", { timeout: 240_000 },
   async (t) => {
-    const page = await harness.newPage(t);
+    const page = await harness.newPage(t, { renderer: "glb" });
     await openDesign(page, TEXTURED, TEXTURED_SRC);
     // The clean build: how long the full bake takes without an interruption.
     const clean = await page.evaluate(() => {
@@ -333,8 +333,11 @@ test("a newer edit stops the motion of an older build", { timeout: 240_000 }, as
       await sleep(10);
       if (!t.isBuilding() && !t.motionState().pending && t.tracksTest() && !t.renderState().failed) break;
     }
-    await sleep(100);
-    const recs = t.pipelineTimings().filter((x) => x.start >= from && !x.background);
+    // The motion time is written when the next frame is drawn. A loaded machine can
+    // need more than 100 ms for that frame.
+    const records = () => t.pipelineTimings().filter((x) => x.start >= from && !x.background);
+    for (let i = 0; i < 1000 && !(records().at(-1)?.motion_ms > 0); i++) await sleep(10);
+    const recs = records();
     return { broken, recs, phase: t.motionState() };
   }, [slowMotion(1.4, 2), `${slowMotion(1.4, 2)}\nshape {`, slowMotion(1.5, 2)]);
   assert.deepEqual(r.broken, { pending: false, badge: "", tracks: false });
@@ -407,6 +410,33 @@ test("an export asks before it leaves out an image that does not load", { timeou
   await ask();
   await Promise.all([page.waitForEvent("download"), page.click(".image-export-anyway")]);
   assert.match(await page.evaluate(() => document.getElementById("pill-build").textContent), /WITHOUT 1 image/);
+});
+
+// AF-118: a stack overflow in the module ends the build worker, and each later build fails.
+test("a design that nests too deep leaves the compiler alive", { timeout: 240_000 }, async (t) => {
+  const page = await harness.newPage(t);
+  const chain = (n, body) => `fn f0(x: Scalar): Scalar = x\n${Array.from({ length: n },
+    (_, i) => `fn f${i + 1}(x: Scalar): Scalar = ${body(`f${i}(x)`)}`).join("\n")}
+deep = shape {
+  part p = cube(f${n}(1))
+}
+`;
+  await openDesign(page, "deep.aitna", "deep = shape {\n  part p = cube(1)\n}\n");
+  for (const source of [chain(3000, (f) => `${f} + 1`), chain(200, (f) => `${f}${" + 1".repeat(400)}`)]) {
+    const reply = await page.evaluate(async (src) => {
+      const t = window.__ideTest;
+      const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+      const drops = () => JSON.stringify(t.dropsTest());
+      t.setSource(src);
+      for (let i = 0; i < 1000 && !drops().includes("E-CONSTR"); i++) await sleep(10);
+      const seen = drops();
+      t.setSource("deep = shape {\n  part p = cube(1)\n  part q = cube(1) |> move((2, 0, 0))\n}\n");
+      for (let i = 0; i < 6000 && !(t.getMeshParts().length === 2 && !t.isBuilding()); i++) await sleep(10);
+      return { seen, parts: t.getMeshParts().length };
+    }, source);
+    assert.match(reply.seen, /E-CONSTR: the evaluation/);
+    assert.equal(reply.parts, 2, "the next build works");
+  }
 });
 
 // AF-160: the markers of the last build stay until the next one. A shorter source must

@@ -11,6 +11,7 @@ a pipe; and for each argument that a row lists, two calls that differ in that ar
 """
 import json
 import os
+import re
 import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -37,6 +38,7 @@ _S = "let s = cube(1)\n  "
 _AB = "let a = cube(1)\n  let b = cube(1) |> move((0.7, 0, 0))\n  "
 _P = "let p = disc(0.5)\n  "
 _T = "let t = pattern(noise, scale: 4)\n  let u = pattern(wave, scale: 8)\n  "
+_FRAMES = ("frame(normal: (0, 1, 0))", "frame(normal: (0, 1, 1))")
 _RIB = "let s = sweep(segment((0, -0.2, 0), (0, 0.2, 0))) along segment((0, 0, 0), (1, 0, 0))\n  "
 _UP = "planar(normal: (0, 0, 1)) on s"
 _POS = {"about": ("origin", "(1, 0, 0)")}
@@ -68,7 +70,7 @@ HEADS = {
     "elbow": ("", "", "from: (0, 0, 0), via: (1, 0, 0), to: (1, 1, 0), fillet: 0.1", "",
               "part body = sweep(disc(0.05)) along ({e})",
               {"from": ("(0, 0, 0)", "(-1, 0, 0)"), "via": ("(1, 0, 0)", "(1.2, 0, 0)"),
-               "to": ("(1, 1, 0)", "(1, 2, 0)"), "k": None}),       # `k` is `fillet` (I-FILLET)
+               "to": ("(1, 1, 0)", "(1, 2, 0)")}),
     "polyline": ("", "[(0, 0, 0), (1, 0, 0)]", "", "", "part body = sweep(disc(0.1)) along ({e})", {}),
     "catmull": ("", "[(0, 0, 0), (1, 0, 0), (1, 1, 0)]", "", "",
                 "part body = sweep(disc(0.05)) along ({e})", {}),
@@ -100,10 +102,10 @@ HEADS = {
     "edges": (_S, "s", "", "", "part body = s |> bevel({e}, radius: 0.1)",
               {"direction": ("(0, 0, 1)", "(1, 0, 0)"), "normal": ("(0, 0, 1)", "(1, 0, 0)")}),
     "boundary": (_P, "p", "", "", "part body = sweep(disc(0.05)) along ({e})", {}),
-    "group": (_AB, "[a, b]", "", "", _PART, {}), 
+    "group": (_AB, "[a, b]", "", "", _PART, {}),
     # `flat:` states the sort, so one of its two values is always refused (`test_hull`)
     "hull": (_AB, "a, b", "", "", _PART, {"flat": None}),
-    "weld": (_AB, "a, b", "", "", _PART, {"k": None}), "fuse": (_AB, "a, b", "", "", _PART, {"k": None}),
+    "weld": (_AB, "a, b", "", "", _PART, {}), "fuse": (_AB, "a, b", "", "", _PART, {}),
     "bridge": (_AB.replace("0.7", "2"), "a, b", "", "", _PART, {}),
     "smoothmin": (_AB, "a, b", "k: 0.1", "", _PART, {"k": ("0.1", "0.2")}),
     "loft": ("let a = rect(1, 1)\n  let b = rect(1, 2) |> move((0, 0, 1))\n"
@@ -113,7 +115,6 @@ HEADS = {
               {"profile": ("disc(0.5)", "disc(0.6)")}),
     "section": (_S, "s, plane(normal: (0, 0, 1))", "", "", _PART, {}),
     "fill": ("let p = circle(1)\n  ", "p", "", "", _PART, {}),
-    "mesh": (_S, "s", "", "", _PART, {}), "field": (_S, "s", "", "", _PART, {}),
     "bounds": (_S, "s", "", "", _PART, {}),
     "double_sided": (_P, "p", "", "", _PART, {"front": None, "back": None}),
     "extrude": (_P, "p, 0.2", "", "", _PART, {}), "revolve": (
@@ -133,9 +134,11 @@ HEADS = {
     "radial": ("", "", "count: 6, radius: 1", "", _COPIES,
                {"count": ("5", "6"), "start": ("0", "0.1"), "at": ("(0, 0, 0)", "(1, 0, 0)"),
                 **_LAYF}),
+    # `up:` and `roll:` are legal beside `along` only (`run_tests`, `row_on_path.rs`)
     "linear": ("", "", "count: 3, offset: (1, 0, 0)", "", _COPIES,
                {"count": ("3", "4"), "offset": ("(1, 0, 0)", "(2, 0, 0)"),
-                "at": ("(0, 0, 0)", "(1, 0, 0)"), "gap": None, "spread": None, **_LAYF}),
+                "at": ("(0, 0, 0)", "(1, 0, 0)"), "gap": None, "spread": None, "up": None,
+                "roll": None, **_LAYF}),
     "grid": ("", "", "rows: 2, cols: 3, gap: 1", "", _COPIES,
              {"rows": ("2", "3"), "cols": ("2", "3"), "gap": ("1", "2"),
               "at": ("(0, 0, 0)", "(1, 0, 0)"), "spread": None, **_LAYF}),
@@ -176,8 +179,9 @@ HEADS = {
                 {"image": None, "pattern": ("checker", "noise"),
                  "colours": ("[(1, 0, 0), (0, 0, 1)]", "[(1, 0, 0), (0, 1, 0)]"),
                  "scale": ("4", "8"), "range": ("(0.1, 0.2)", "(0.1, 0.3)"),
+                 "frame": _FRAMES, "stretch": ("2", "3"), "phase": None,
                  "decode": None, "filter": None}),
-    "pattern": ("", "noise", "", "", _TEX, {"scale": ("4", "8")}),
+    "pattern": ("", "noise", "", "", _TEX, {"scale": ("4", "8"), "frame": _FRAMES, "stretch": ("2", "3"), "phase": None}),
     "mix": (_T, "t, u", "mask: 0.5", "", _TEX, {"mask": ("0.5", "0.6")}),
     **{h: (_T, "t, 0.2, 0.8", "", "", _TEX, {}) for h in ("smoothstep", "clamp", "remap")},
     "bezier": ("", "0.4, 0, 0.2, 1", "", "", _EASE, {}), "steps": ("", "4", "", "", _EASE, {}),
@@ -188,7 +192,7 @@ HEADS = {
     **{h: ("", "0.5, 2", "", "", _NUM, {}) for h in ("atan2", "mod", "min", "max", "hash")},
     "rand": ("", "0, 1, 3", "", "", _NUM, {}),
 }
-NO_PIPE = {"boundary", "pattern", "strut"}                      # a prefix operator; a bare word is no value
+NO_PIPE = {"pattern", "strut"}                                  # a bare word is no value
 
 
 def _s(text):
@@ -221,8 +225,52 @@ def render():
     rows += ["/// `vocab.WORD_ARGS`: (head, argument, the words that it takes).", "#[rustfmt::skip]",
              "pub(crate) static WORD_ARGS: &[(&str, &str, &[&str])] = &["]
     rows += [f"    ({_s(h)}, {_s(k)}, {_list(v)})," for (h, k), v in sorted(vocab.WORD_ARGS.items())]
+    rows += ["];", "", "/// `vocab.NAME_ALIASES`: a called word, and what the language writes for it.",
+             "#[rustfmt::skip]", "pub(crate) static NAME_ALIASES: &[(&str, &str)] = &["]
+    rows += [f"    ({_s(k)}, {_s(v)})," for k, v in sorted(vocab.NAME_ALIASES.items())]
     rows += ["];", ""]
+    for name, words in (("KEEPS_THE_MESH", vocab.KEEPS_THE_MESH), ("TOPOLOGY_ARGS", vocab.TOPOLOGY_ARGS)):
+        rows += [f"/// `vocab.{name}`, sorted.", "#[rustfmt::skip]",
+                 f"pub(crate) static {name}: &[&str] = {_list(sorted(words))};", ""]
+    rows += ["/// `vocab.COUNT_OPERANDS`: (head, how many of its first operands are counts).",
+             "pub(crate) static COUNT_OPERANDS: &[(&str, usize)] = &["]
+    rows += [f"    ({_s(h)}, {n})," for h, n in sorted(vocab.COUNT_OPERANDS.items())]
+    rows += ["];", ""]
+    for name, words in (("SCALAR_FNS", vocab.SCALAR_FNS), ("CONST_NAMES", vocab.CONSTS)):
+        rows += [f"/// The names of `vocab.{name.replace('CONST_NAMES', 'CONSTS')}`.",
+                 "#[rustfmt::skip]",
+                 f"pub(crate) static {name}: &[&str] = {_list(sorted(words))};", ""]
     return "\n".join(rows[:-1]) + "\n"
+
+
+HINTS = os.path.join(REPO, "rust", "aitna-core", "tests", "name_hints.json")
+_LIB = {"hw": {"clevis_hinge": True, "wall": False}, "kit": {"clevis_hinge": True, "gear": True}}
+_HERE = {"width": False, "arm_length": False, "wheel_1": False, "wheel_2": False, "bracket": True,
+         "brackets_a": True}
+
+
+def hints():
+    """One row for each decision of `vocab.name_hint`. The Rust twin reads the same rows."""
+    calls = (["smothmin", "extrud", "spere", "shpere", "cueb", "weldd", "poligon", "cones",
+              "unoin", "differnce"]      # typos
+             + sorted(vocab.NAME_ALIASES) + ["cylindr", "trnaslate"]                             # aliases
+             + ["cube", "sin"]                                                          # a head as it is
+             + ["ab", "cut", "cot", "leg", "well", "clone", "ground", "ridge", "chamber", "planet",
+                "traverse", "pipe", "wibble", "e"]                                     # no safe guess
+             + ["clevis_hinge", "gear", "wall", "clevis_hing", "gaer", "braket", "widht"])
+    values = ["widht", "arm_lenght", "wheel_3", "braket", "cyl", "union", "subtract", "wall", "plastc", "xq", "e"]
+    out = []
+    for name, call in [(n, True) for n in calls] + [(n, False) for n in values]:
+        for modules in ({}, _LIB):
+            out.append({"name": name, "call": call, "scope": _HERE, "modules": modules,
+                        "elsewhere": False, "text": vocab.name_hint(name, call, _HERE, modules)})
+    out.append({"name": "widht", "call": False, "scope": _HERE, "modules": {}, "elsewhere": True,
+                "text": vocab.name_hint("widht", False, _HERE, {}, True)})
+    for name in ("subtract", "add", "intersection", "fillet"):
+        two = ["body", "a_b"]
+        out.append({"name": name, "call": True, "scope": _HERE, "modules": {}, "elsewhere": False,
+                    "operands": two, "text": vocab.name_hint(name, True, _HERE, {}, False, two)})
+    return out
 
 
 def _call(head, pos, named, clause, piped=False):
@@ -245,6 +293,13 @@ def _split(text):
         else:
             cur += ch
     return out + ([cur.strip()] if cur.strip() else [])
+
+
+def _with_g(value):
+    """`value` with its last number as the parameter `g`, or None for a word, a shape or a name."""
+    if value is None or not re.match(r"[-\d(\[]", value) or not re.search(r"\d", value):
+        return None
+    return re.sub(r"\d+(\.\d+)?(?=\D*$)", "g", value)
 
 
 _C = "cube(1) |> move((0, {}, 0))"
@@ -290,6 +345,18 @@ def cases():
             if not clause:
                 word = next(w for w in ("along", "from") if w not in sig.clauses)
                 add("clause", piped, pos, named, f"{word} segment((0, 0, 0), (0, 0, 1))")
+        # an animated value in each place that takes a number: does it go into the mesh?
+        def animated(name, builds, *call, piped=False):
+            top, body = prog(_call(head, *call, piped=piped)).rsplit("d = shape {\n", 1)
+            out.append({"head": head, "kind": "animated", "name": name, "builds": builds,
+                        "src": f"{top}d = shape {{\n  param g: scale in 0.1..0.9 = 0.2\n"
+                               f"  animate g loop\n{body}"})
+
+        for piped in (False, True) if pos and head not in NO_PIPE else (False,):
+            for i, p in enumerate(pos):
+                if _with_g(p) and not (piped and i == 0):
+                    animated(f"operand {i}", vocab.builds_mesh(head, i) or head in vocab.GEOM_PRIM_HEADS,
+                             pos[:i] + [_with_g(p)] + pos[i + 1:], named, clause, piped=piped)
         if head in MORE:               # one more operand is read, or refused beside a list
             before, one, other = MORE[head]
             srcs = [prog(_call(head, _split(before) + [v], [], "")) for v in (one, other)]
@@ -307,13 +374,17 @@ def cases():
             keep = [n for n in named if n.split(":")[0] not in rivals]
             at = names.index(name) if name in names else None
             srcs = []
-            for v in pair:
+            g = _with_g(pair[0])
+            for v in pair + ((g,) if g else ()):
                 if at is None or at > len(pos):
                     args = (pos, keep + [f"{name}: {v}"])
                 else:          # the operands from this one on go by name
                     tail = [f"{names[i]}: {p}" for i, p in enumerate(pos) if i > at]
                     args = (pos[:at], [f"{name}: {v}"] + tail + keep)
-                srcs.append(prog(_call(head, *args, clause)))
+                if v is g:
+                    animated(name, vocab.builds_mesh(head, name), *args, clause)
+                else:
+                    srcs.append(prog(_call(head, *args, clause)))
             out.append({"head": head, "kind": "reads", "name": name, "src": srcs[0],
                         "other": srcs[1]})
         for name in sig.options:       # a word that nothing defines is refused, never ignored
@@ -327,7 +398,8 @@ def cases():
 
 def _files():
     rows = ",\n".join(json.dumps(c, ensure_ascii=False) for c in cases())
-    return {OUT: render(), CASES: f"[\n{rows}\n]\n"}
+    named = ",\n".join(json.dumps(c, ensure_ascii=False) for c in hints())
+    return {OUT: render(), CASES: f"[\n{rows}\n]\n", HINTS: f"[\n{named}\n]\n"}
 
 
 def stale():

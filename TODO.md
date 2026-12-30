@@ -10,6 +10,73 @@ backlog, oldest entries last.
 
 ---
 
+## STATE OF PLAY — 2026-12-30 (read this first)
+
+Release 0.3.0 closes IR 8. The next incompatible change of the wire opens IR 9.
+
+**In work, in the order of the landings:**
+
+1. The editor: instant sliders of materials and joints, live versions side by side, several ideas from
+   the chat, the layout. Then an exact build during the drag of a size.
+2. The breakables: `density:`, `inside:`, `break … with: fracture(…)`, the second file of an export, the
+   crate, and the slider that pulls the pieces apart.
+3. The language: default values of `fn` params, the three errors of a call with no effect, the glued
+   minus, `weld` as one solid, the rules of `# aitna-ignore`, the field sort.
+4. The materials of the standard library, and the pages `errors/`, `export/` and `start/` of the docs.
+5. The X-ray view, the strike craft and the inlaid table: the user approved the look of each.
+
+**The user looks first:** a body that bends, and the spelling of a cut view in the command line.
+
+**Rules of the landings.** CI starts only on a PR to `main` that has no conflict. Merge main into a
+stacked branch after each landing. A golden or a baseline moves only with a reason in the PR.
+
+## 2026-12-29 — the history of a design in the IDE (MERGED as #155)
+
+`ide/README.md`, "The history", has the table of the actions. Named checkpoints hold the small edits
+between them (DECISIONS, "Checkpoints are the map"). PROPOSED, waits for a ruling: what Ctrl-S does
+(today it downloads the `.aitna` file).
+
+## 2026-12-30 — a param picks a named thing (branch `feat/named-choices`)
+
+BUILT in both kernels, the review, the editor and the docs: `param x: Shape in <a, b> = a`. One AST pass
+puts the option in the place of the pick (`aitna/picks.py`, `picks.rs`; semantics §4.2). The example is
+`eval/programs/hall_cabinet.aitna`, and `night_runner` picks its wheels and lamps. Open: the instance
+records leave out the pick (TECH_DEBT); how one GLB carries all the options (the plan, §4); the portal
+crane, the hexapod and the iris hatch still number their options with `when_is`; a row of the review
+of an option names no line.
+
+## 2026-12-29 — a clip moves, turns and scales a part with no joint (branch `fix/anim-scale-channel`)
+
+BUILT: AF-303, with AF-272 and AF-302. `rust/aitna-core/src/part_motion.rs` holds the method, and `DECISIONS.md`,
+"Animation lowers to node-TRS + morph weights", holds the rule. AF-304 (`animate` with the name of a DOF) is BUILT too. Open:
+the three limits in `TECH_DEBT.md`. A size that changes the SHAPE is still reported and not exported.
+
+## 2026-12-29 — the direct viewport (MERGED as #52)
+
+BUILT, and the default of the IDE by a ruling of the user: `agent-plans/2026-11-10-direct-threejs-target.md`, §9.
+Patterns run in the fragment shader, and only a changed part is sent. Open: the frame time on a phone and
+on a real graphics card is not measured.
+
+## 2026-12-29 — `speedway`, a whole racetrack (branch `feat/racetrack-showcase`)
+
+`aitna/environments/speedway.aitna` is the first environment, in its second form: textured road, wire
+fence, the stand as a building with 5,400 people, pits with crews, 46 race cars, woods and hills.
+The user is content with the look for now. It has no goldens and no copy in the IDE examples:
+TECH_DEBT and `aitna/environments/README.md` say why. `rust/aitna-cli/tests/speedway.rs`
+measures each wheel against the road. The first form, for timing comparisons, is the file at commit
+59f26045.
+
+Measured on a shared 4-core machine with the CLI of the tree of `perf/joint-only-compile`: 3.07 million
+triangles, 176 MB. The export takes 23 s with the clip and 21 s without it. Before that change the
+clip took 104 s, with the same bytes. AF-260 to AF-282 file what the asset exposed. **AF-263** decides the road: step 1
+after 0.2.0 and step 2 in 0.3 let patterns replace the embedded pictures. **AF-113** decides the size.
+
+With the bundle of 00f1333, the first frame in the browser editor came after 28.5 to 28.9 s and full quality after 47 s, with
+software graphics. The worker timeout is 30 s, so a slower computer can fail to open the asset. Each
+of the 14 sections has its own crowd: 5,328 of the 5,400 people are different, and no section has two
+equal ones. That costs 3.4 s of export time against three kinds of section, and it rules out a shared
+mesh for a section. A shared body or head stays possible. Shared meshes come first; the timeout stays.
+
 ## 2026-12-29 — the generative tester builds in Rust (branch `feat/generative-rust-lane`)
 
 BUILT. CONTRIBUTING, "The `generative` baseline", says how to use it.
@@ -75,6 +142,199 @@ things from the RATIFIED plan
 
 Then a furniture showcase: curved and bevelled parts, whose grain follows from the cut.
 
+**Chamfer stops** belong to that showcase: the shape in which a chamfer ends before the end
+of its edge. A plain stop, a rounded stop and a lamb's tongue can be cut today, each from an
+outline of the cut depth along the edge. Queued by Alex: `bevel(edge @ a..b, radius: r,
+stop: S)`, where `S` is such an outline. Plain is the default, and the library holds the
+others. It needs a partial edge that builds, and an eval round for the spelling.
+
+### The target: French furniture of the 18th century style
+
+The user gave three reference pictures. Original designs only. The order goes from the piece
+that the language can build first to the piece that needs organic form.
+
+1. **A chest with curved drawers.** The body is one block that bulges, and the drawer fronts
+   are cuts of that same block, so the grain runs across all three fronts. The sides of the
+   drawers are a pale wood with end grain in the dovetails. The drawers slide. Sliders: the
+   bulge, the round of the edges, the drawers. It needs the wood material and `loft([...])`.
+2. **A round table with veneer.** The top is wedges of thin wood around a centre, and each
+   wedge turns the grain with it. The legs are curved lofts, a brass band follows the edge,
+   and the top is glass. It needs a frame of the grain for each piece of veneer.
+   **Direction from the user (2026-12-29):** black walnut is the main wood, and purpleheart is
+   the accent: inlaid floral spirals as a border of the top, and a few places on the legs. The
+   inlays are real solid wood in pockets, and the border uses the composable symmetry work.
+3. **A carved and gilded leg.** Scrolls, leaves and flutes flow into one another. The gold is
+   worn on the high places and dark in the hollows. It needs the organic form steps below, and
+   wear and grime that read the shape (composed-surface plan).
+
+**The test.** Judge the exported GLB in an engine and not the Blender render: the grain
+continues over each edge between two faces, an end cut shows rings, no seam of the bake is
+visible, and the grain is sharp at a near camera.
+
+## 2026-12-29 — QUEUED: pattern textures that repeat on a curved surface
+
+Ruled by the user on 2026-12-29. AF-213 (branch `feat/racetrack-showcase`) holds the
+measurements. The tile stays behind `uv:chart`, and the default does not change.
+
+1. Directly after release 0.2.0: `uv:chart` on a loft, a sweep or a revolve uses the
+   projection in metres that an image gets there. The bake of one tile exists.
+2. In 0.3, with the symmetry work: a composed texture keeps its pitch and bakes one tile
+   when its leaves have a common tile.
+
+## 2026-12-29 — an unknown name points to the library (AF-241; the hints and the import root are MERGED as #110 and #113)
+
+Alex asked that a name which the standard library has gives a hint with its `import` line. First
+the hints that need no library, in Rust too: today only Python has them. Then the import root (S6 in
+DECISIONS), then the index of the library exports. Do it before `helix`, `pinwheel` and `flower` ship.
+
+## 2026-12-29 — QUEUED for after 0.2.0: finished materials in the standard library
+
+Ruled by Alex (DECISIONS, "The standard library ships finished materials"). It joins step 6 of
+[the appearance plan](agent-plans/2026-10-21-composed-surface-appearance.md) and the wood grain.
+
+1. **One material to the bar first: brushed steel.** Then concrete, then wood. Render each on a
+   sphere, a flat plate and a real model, near and far, in an engine and beside a photograph.
+   Alex looks at the sheet before the next one starts.
+2. **The bake size.** `--texture-size` stops at 2048. A 4K grade needs 4096, and its time and file
+   size must be measured. State the grade as texels for each metre too: 4096 px over 2 m is 0.5 mm
+   for each texel, and over 20 m it is 5 mm.
+3. **The form.** PROPOSED: the source of a material is small and ships in the binary. A baked set of
+   images is made from that source and ships as a separate download, for a user who wants the
+   material in an engine without Aitna. The two cannot differ, because one makes the other.
+4. **An image from outside** needs a licence that permits a copy under `MIT OR Apache-2.0`, for
+   example CC0, with its source recorded. It also repeats and has no inside for a cut to show.
+5. **The format.** Core glTF reads PNG and JPEG. Check from the documents of Unity, Godot and
+   three.js how each reads KTX2 and WebP, before a choice.
+
+### Why a procedural material looks low in resolution, measured on 2026-12-29
+
+Alex reports this from other tools too. `Texels per metre` is the root of (texels × UV area / world
+area) over a primitive of the GLB, with the default options:
+
+| Model and channel | Raster | Area | Texel |
+|---|---|---|---|
+| `hazard_bollard`, colour | 1024 | 1.95 m² | 2.1 mm |
+| `hazard_bollard`, roughness | 1024 | 0.64 m² | 1.3 mm |
+| `planetary_gearbox`, normal | 1024 | 0.91 m² | 1.9 mm |
+| `stewart_platform`, normal | 1024 | 1.27 m² | 2.1 mm |
+| `planetary_gearbox`, roughness (one repeated tile) | 128 | 1.65 m² | 0.03 mm |
+
+- **A bake on a unique unwrap spreads one raster over the whole part.** The cap is
+  `AUTO_MAX_PX = 1024`, and `auto_resolution` reads the frequency of the pattern and never the size
+  of the part. So a scratch thinner than 2 mm cannot exist in the first three models.
+- **A repeated tile loses its supersampling at 1024 and more** (`bake_with`, `ss = 1`), so fine
+  detail aliases there. A raster on a unique unwrap has 2 × 2 samples at each size.
+- **A repeated tile has detail but shows its repeat,** and it cannot carry wear at an edge.
+
+**Proposed.** (1) Let the author state the detail as a length, and choose the raster from the size of
+the part. (2) Split a material by scale: a fine repeated tile for the normal and the roughness, and a
+unique raster for the slow changes of colour and wear. Core glTF gives each texture its own UV set,
+so this needs no extension. One channel cannot hold both layers, and that is the hard part of the
+design. (3) Give a library material detail at each scale, from the shape of a stain to the grain.
+(4) Filter the pattern itself to the size of the texel, and do not only add samples.
+(5) Report the texel size of each part in the export, and warn when a pattern is finer than it.
+
+## 2026-12-29 — QUEUED for after release 0.2.0: organic form, in four steps
+
+The user ruled the order. The heads are `smoothmin(a, b, k:)`, `weld(…, fillet:)` and
+`offset` of a solid. One committed asset uses them for a real model, `coral_heatsink`;
+the others are probes.
+
+### First of all: the scale and the twist of a sweep as functions of the position
+
+Alex chose the direction on 2026-12-29: `k(s)`, a number or a pair, scales any profile along its
+rail, and `φ(s)` turns it. The design, its
+limits and its open points are in the last section of
+[agent-plans/2026-12-29-field-sort.md](agent-plans/2026-12-29-field-sort.md). Order: a blind eval
+for the spelling, the ruling, both kernels, then the carved leg as the test. It does not wait for
+the other steps here.
+
+### BUILT: the review sees a load that leans the wrong way (AF-240, #121)
+
+`W-LEAN` (DECISIONS). Open: the design of a `travel` on a surface, which carries the normal of the road.
+
+### BUILT: step 1, one field for one blend, and step 2, the eval of `superfrustum`
+
+DECISIONS, "A tree of soft operators is one function". `coral_heatsink` exports in 1.7 s, and it took
+34.5 s. `superfrustum` stays reserved (DEFERRED). Open: the ring that a blend makes on a straight limb, in
+[agent-plans/2026-12-29-soft-form-one-field.md](agent-plans/2026-12-29-soft-form-one-field.md) §4.5.
+
+### Step 3 — posed form as one exact function
+
+The plan is [agent-plans/2026-12-29-posed-form-denotation.md](agent-plans/2026-12-29-posed-form-denotation.md).
+The user's requirement: a pure and exact denotation, a function of space, pose and time.
+GLB is one target, and a shader is a later one. So `deform … weights(…)` and authored
+morphs from PR #47 do not come to main as syntax; they describe a GLB.
+
+1. The experiment of §7: a tail, a stalk and an elbow, written by hand, with no change to
+   the language. Measure the GLB against the exact form.
+2. The user rules on the open questions of §8. A blind eval finds the words.
+3. Build it. Reuse the skin and morph writer of `feat/skinned-deformation-phase1`
+   (`rust/aitna-core/src/skinning.rs`, `rust/aitna-wasm/src/realize.rs`) as the GLB
+   lowering. `trajectory:` comes over almost as it is.
+
+Displacement, colour, roughness and the response to a pose are ONE field sort, read through
+maps between spaces (§3 of the plan). Do not add a second scalar algebra for them.
+The sort and its laws: [agent-plans/2026-12-29-field-sort.md](agent-plans/2026-12-29-field-sort.md).
+What each present feature denotes, and what does not fit:
+[agent-plans/2026-12-29-core-enumeration.md](agent-plans/2026-12-29-core-enumeration.md).
+
+Step 1 must obey §4 of the plan: a symmetric blend of `n` pieces, and a true distance for
+each primitive. Do not build a fast version of the present order-dependent blend.
+
+### Step 4 — showcases
+
+An anglerfish with a glowing lure on a jointed stalk that sways (round r6 had one,
+`angler_lure`, but the source is not in the repo), and a new `coral_heatsink` with
+materials. The user judges the renders, and sees an early version of the fish before the
+detail work.
+
+The fish has parameters for the opening of the jaw, the number of teeth, the length of the
+stalk, the colour of the glow and the brow. The result includes a sheet of about 12
+different fish from the one file, as for the hypercar. Step 1 comes first, because a
+slider needs a fast rebuild.
+
+## 2026-12-28 — QUEUED: bring the generative tester up to date, and build in Rust
+
+`aitna/fuzz.py` generates random programs that the checker accepts, and
+`aitna/bpy/fuzz_build.py` builds them in Blender. Three gaps, measured 2026-12-28:
+
+- **No Rust build.** A throwaway script exported 2,000 generated programs with the CLI
+  (37 s). Rust did not build 580 of the 1,782 programs that its checker accepts. About 65 of the 580
+  are refusals of the geometry, with a reason: a sweep that folds, an open operand. The
+  rest are constructs that the export does not have. The largest groups are two forms of `chain` (290: a chain of a plain solid, and a pipe after a chain; a chain of jointed links builds),
+  `f.origin` of a lambda frame (104), a layout or a seat on `surface.back` (54), `inset`
+  (20) and `map` of a collection (17). `hull` (3) lands with #87.
+- **The generator is old.** `--coverage` reports 76 of 76, but that list is written by
+  hand. In 3,000 programs there is no `edge @ a..b`, `loft([…])`, `hull([…])`,
+  `pattern`, `mix`, `if`, `fillet:`, `faces from`, selective `bevel`, `count` choice, `°`,
+  port or import, and no mathematical function except those of the rigs.
+- **It runs nowhere by itself.** No workflow and no gate calls it.
+- **The two kernels are compared on hand-written files only.** `ir_equiv` compares the
+  IR of Python and Rust and needs no Blender for most programs, but it reads the corpus. A
+  throwaway run on the same 2,000 seeds gave 1,228 equal shapes, 497 that Rust does not
+  compile, and 279 different ones. The two large groups, one program of each opened:
+  a part that Rust drops (123; `skin`, and `aitna export glb` prints no warning and
+  returns 0), and a `connect` over a moved ring (112; AF-61, which needs a ruling).
+
+The work, in this order:
+
+1. A Rust build lane and an IR comparison of the two kernels, in CI with fixed seeds, and a longer run with new seeds each night.
+2. Close the groups above, or make the CHECKER refuse them with a reason.
+3. Derive the coverage list from `vocab.py`, so a new word that no program uses is red.
+4. Generate the newer constructs, and `@` with a point and with a range on every value that
+   has a chart or a length, in every consumer that its sort permits.
+
+The laws that each program must hold:
+
+1. **Accepted means built**, in each kernel. A refusal of the geometry states its reason.
+2. **A piece is the same kind of thing.** `S @ (a..b, c..d)` keeps the sort of `S`.
+3. **The full range changes nothing.** `x @ 0..1` gives the result of `x`.
+4. **Pieces compose.** `(p @ a..b) @ t` is the frame of `p @ (a + (b − a)·t)`.
+
+`edge @ 0.3..0.7` is the case that started this: it is in the cheatsheet, both checkers
+accept it, and the Rust export stops.
+
 ## 2026-12-28 — the naming law (branch `fix/naming-law`)
 
 `aitna.test_naming_law` rewrites the corpus: `f(e)` and `let v = e` with `f(v)` must
@@ -110,7 +370,8 @@ it: `aitna.test_mechanisms` and `aitna/bpy/test_mechanisms.py`. Open, for a ruli
 - **AF-39**, an instance with a `travel` joint breaks when it is moved or attached.
 - **AF-38, the open half**: an `arc` or `polyline` port does not ride the pose of its
   instance, in both kernels.
-- **AF-31 / AF-32**, nothing holds a caller to a domain or to a `where`.
+- **AF-32**, a slider does not follow a domain that reads a size. (AF-31 is fixed: a caller must hold a
+  domain and a `where`.)
 - **AF-34**, the mechanism tier misses a jointed pair that overlaps at rest. Read it
   before you trust `W-CLASH` (Rust has it since #61).
 
@@ -417,7 +678,7 @@ not re-survey the rest of the work.
 
 ---
 
-## STATE OF PLAY — 2026-08-18 (night; read this first)
+## STATE OF PLAY — 2026-08-18 (night; SUPERSEDED by the section of 2026-12-29)
 
 ### THE ANIMATION RUNG IS GATED — the first `animation` baseline is written
 
@@ -1433,8 +1694,8 @@ radius-blind, and it rides the wire.
    needs Blender 5.x and about 25 minutes of whole-corpus build, so an on-demand
    gate would be unrunnable in CI and unrunnable for a contributor with no
    Blender. Only `--bake-goldens` needs one. The golden is the RAW rule
-   (suppression is recorded per advisory, not applied), because the port has no
-   `# aitna-ignore` scanner yet.
+   (suppression is recorded per advisory, not applied). The port sends the rows that an
+   `# aitna-ignore` directive covers in its own field, `silenced`, and the gate grades them too.
 
    THE GRADE: 291 corpus assets, 271 PASS, 0 FAIL, 4 no-shape, 16 assets carrying
    63 pinned divergences. Every divergence is enumerated in
@@ -1576,7 +1837,7 @@ case onto ONE head-agnostic message — "arguments go in parentheses — write
 which head was written. Retired the per-head `_ARG_SPLIT_HINT`/
 `_lookback_head`/`_compound_arg_error` machinery this replaced. The exclusion
 set that keeps the widened trigger from misfiring on legal grammar (clause
-words, statement keywords, the boolean word aliases, the DOF `rest:` clause)
+words, statement keywords, the DOF `rest:` clause)
 was derived by tracing every live call site that lands a token there, not
 guessed, and is pinned by a corpus sweep plus adversarial probes (see
 DECISIONS.md and this slice's session report for the full derivation).

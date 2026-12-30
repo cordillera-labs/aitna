@@ -1,16 +1,17 @@
-//! The MESH CACHE of the build session: the realized mesh of a part, kept from one
-//! edit to the next (live-edit plan, step 3).
+//! The MESH CACHE of the build session: the realized mesh of a SHAPE, kept from one
+//! edit to the next and shared by the parts of one asset (live-edit plan, step 3).
 //!
-//! `aitna_core::realize::realize_part` is a function of two values, the part's `geo`
-//! and its exact `curves`. The key holds the whole of both, and a hit compares the
-//! whole key, so a hit is the mesh that a new realize gives. No invalidation exists
-//! and none is necessary: a change of the source that reaches the mesh changes the
-//! key.
+//! `aitna_core::realize::realize_part_in` splits a part into its shape and its place,
+//! and asks this store for the mesh of the shape. The key holds all that the mesh is a
+//! function of: the shape's `geo`, its uniform scale and its exact curves. A hit
+//! compares the whole key, so a hit is the mesh that a new realize gives. No
+//! invalidation exists and none is necessary: a change of the source that reaches the
+//! mesh changes the key. The place is not in the key, so a part that only moves is a
+//! hit, and equal parts of one asset are one entry (DECISIONS, "The mesh cache keys a
+//! shape by its whole payload").
 //!
-//! The key holds the outer placement of the part too. The realizer moves the
-//! operands of a boolean BEFORE it cuts them, so the same shape at another placement
-//! can get other triangles. Two equal parts of one asset at two placements are thus
-//! two entries (DECISIONS, "The mesh cache keys a part by its whole payload").
+//! The SHADING NORMALS of a part have an entry of their own. They are a function of the
+//! placed mesh, so their key is the whole payload of the part.
 //!
 //! The store is one for each thread, because a [`super::BuildSession`] lives for one
 //! edit only. Two limits bound it: an entry leaves when the last [`KEEP_BUILDS`]
@@ -24,7 +25,9 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use aitna_core::geo::Curve;
-use aitna_core::realize::{realize_part, Mesh};
+use aitna_core::realize::{realize_part_in, shape_key, Mesh, Realized};
+
+use super::Shaded;
 
 /// An entry stays while one of this many last builds used it. Two is the value that
 /// serves an edit and its undo.
@@ -34,10 +37,17 @@ const KEEP_BUILDS: u64 = 2;
 /// so the limit holds at each insert and not only after a build.
 const CAP_BYTES: usize = 128 << 20;
 
-type Realized = Result<Option<Mesh>, String>;
+type Normals = Vec<[[f64; 3]; 3]>;
+
+/// What an entry holds. The keys of the two kinds differ in their first byte.
+#[derive(Clone, Debug, PartialEq)]
+enum Kept {
+    Shape(Box<Realized>),
+    Normals(Normals),
+}
 
 struct Entry {
-    value: Realized,
+    value: Kept,
     bytes: usize,
     /// The build that used the entry last.
     build: u64,
@@ -64,14 +74,14 @@ impl Store {
         }
     }
 
-    fn get(&mut self, key: &[u8]) -> Option<Realized> {
+    fn get(&mut self, key: &[u8]) -> Option<Kept> {
         self.tick += 1;
         let e = self.entries.get_mut(key)?;
         (e.build, e.tick) = (self.build, self.tick);
         Some(e.value.clone())
     }
 
-    fn put(&mut self, key: Vec<u8>, value: &Realized) {
+    fn put(&mut self, key: Vec<u8>, value: &Kept) {
         let bytes = key.len() + size_of(value);
         if bytes > self.cap {
             return;
@@ -124,64 +134,79 @@ pub(super) fn begin_build() {
     STORE.with(|s| s.borrow_mut().begin());
 }
 
-/// [`realize_part`], through the cache. A panic of the realizer passes through and
+/// [`super::realize_shaded`], through the cache. A panic of the realizer passes through and
 /// leaves no entry.
-pub(super) fn realize_part_cached(geo: &serde_json::Value, curves: &[Curve]) -> Realized {
-    let key = key_of(geo, curves);
-    let hit = STORE.with(|s| s.borrow_mut().get(&key));
-    aitna_core::timings::note_mesh_cache(hit.is_some());
-    if let Some(value) = hit {
-        return value;
-    }
-    let value = realize_part(geo, curves);
-    STORE.with(|s| s.borrow_mut().put(key, &value));
-    value
+pub(super) fn realize_part_cached(
+    geo: &serde_json::Value,
+    curves: &[Curve],
+) -> Result<Option<Shaded>, String> {
+    let placed = realize_part_in(geo, curves, &mut |key, make| {
+        let key = key();
+        let hit = STORE.with(|s| s.borrow_mut().get(&key));
+        aitna_core::timings::note_mesh_cache(hit.is_some());
+        if let Some(Kept::Shape(value)) = hit {
+            return *value;
+        }
+        let value = make();
+        STORE.with(|s| {
+            s.borrow_mut()
+                .put(key, &Kept::Shape(Box::new(value.clone())))
+        });
+        value
+    })?;
+    Ok(placed.map(|p| {
+        let key = normals_key(geo, curves);
+        if let Some(Kept::Normals(n)) = STORE.with(|s| s.borrow_mut().get(&key)) {
+            return (p, n);
+        }
+        let n = aitna_core::shade::corner_normals(&p.mesh);
+        STORE.with(|s| s.borrow_mut().put(key, &Kept::Normals(n.clone())));
+        (p, n)
+    }))
 }
 
-/// The two inputs as text. `serde_json` and `Debug` both write the shortest decimal
-/// that reads back as the same `f64`, and both keep the sign of a zero, so two keys
-/// are equal only for equal inputs. `Value` has an `Eq` of its own, which calls 0.0
-/// and -0.0 equal and so cannot serve.
-fn key_of(geo: &serde_json::Value, curves: &[Curve]) -> Vec<u8> {
-    let mut key = geo.to_string().into_bytes();
-    if !curves.is_empty() {
-        // JSON text holds no raw newline
-        key.extend_from_slice(format!("\n{curves:?}").as_bytes());
-    }
+/// The key of the normals of a part: the word that no key of a shape starts with, and the
+/// whole payload.
+fn normals_key(geo: &serde_json::Value, curves: &[Curve]) -> Vec<u8> {
+    let mut key = b"normals\n".to_vec();
+    key.extend_from_slice(&shape_key(1.0, geo, curves));
     key
 }
 
-/// The heap bytes of a result.
-fn size_of(value: &Realized) -> usize {
-    fn heap<T>(v: &Vec<T>) -> usize {
-        v.capacity() * std::mem::size_of::<T>()
-    }
+fn heap<T>(v: &Vec<T>) -> usize {
+    v.capacity() * std::mem::size_of::<T>()
+}
+
+/// The heap bytes of an entry.
+fn size_of(value: &Kept) -> usize {
+    let mesh = |m: &Mesh| {
+        heap(&m.pos)
+            + heap(&m.tris)
+            + heap(&m.prov)
+            + heap(&m.tex)
+            + heap(&m.tex_maps)
+            + heap(&m.field.patches)
+            + heap(&m.field.rims)
+            + heap(&m.quads)
+            + heap(&m.copies)
+    };
     match value {
-        Ok(Some(m)) => {
-            heap(&m.pos)
-                + heap(&m.tris)
-                + heap(&m.prov)
-                + heap(&m.tex)
-                + heap(&m.tex_maps)
-                + heap(&m.field.patches)
-                + heap(&m.field.rims)
-                + heap(&m.quads)
-                + heap(&m.copies)
-        }
-        Ok(None) => 0,
-        Err(msg) => msg.len(),
+        Kept::Shape(made) => match made.as_ref() {
+            Ok(m) => m.as_ref().map_or(0, mesh),
+            Err(msg) => msg.len(),
+        },
+        Kept::Normals(n) => heap(n),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
-    fn cube(m: f64) -> Realized {
+    fn cube(m: f64) -> Kept {
         let mut mesh = Mesh::default();
         mesh.pos = vec![[m; 3]; 100];
-        Ok(Some(mesh))
+        Kept::Shape(Box::new(Ok(Some(mesh))))
     }
 
     #[test]
@@ -204,10 +229,11 @@ mod tests {
     #[test]
     fn an_entry_over_the_cap_is_not_stored() {
         let mut s = Store::new(1000);
-        s.put(b"small".to_vec(), &Err("no".into()));
+        let no = Kept::Shape(Box::new(Err("no".into())));
+        s.put(b"small".to_vec(), &no);
         s.put(b"big".to_vec(), &cube(1.0));
         assert!(s.get(b"big").is_none());
-        assert_eq!(s.get(b"small"), Some(Err("no".into())));
+        assert_eq!(s.get(b"small"), Some(no));
     }
 
     #[test]
@@ -223,25 +249,5 @@ mod tests {
         }
         assert!(s.get(b"a").is_none(), "two builds did not use it");
         assert_eq!(s.bytes, 0);
-    }
-
-    /// Each input reaches the key: the sign of a zero, the last bit of a number,
-    /// and the exact curves.
-    #[test]
-    fn the_key_holds_each_bit_of_both_inputs() {
-        let at = |x: f64| key_of(&json!({ "m": [x] }), &[]);
-        assert_ne!(at(0.0), at(-0.0));
-        assert_ne!(at(0.1), at(f64::from_bits(0.1f64.to_bits() + 1)));
-        let curve = |x: f64| Curve {
-            pts: vec![[0.0; 3]],
-            pieces: vec![aitna_core::geo::Piece::Line {
-                a: [0.0; 3],
-                b: [x, 0.0, 0.0],
-            }],
-        };
-        let with = |c: &[Curve]| key_of(&json!({}), c);
-        assert_ne!(with(&[]), with(&[curve(1.0)]));
-        assert_ne!(with(&[curve(0.0)]), with(&[curve(-0.0)]));
-        assert_ne!(with(&[curve(1.0)]), with(&[curve(1.0), curve(1.0)]));
     }
 }

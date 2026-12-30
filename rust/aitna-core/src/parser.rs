@@ -15,6 +15,7 @@
 
 use crate::ast::{Block, Dof, Domain, Expr, ExprKind, NamedTag, Stmt, StmtKind};
 use crate::lexer::{lex, LexError};
+use crate::signcall;
 use crate::token::{Op, Span, Tok};
 
 /// A parse failure: either a lexing error or a grammar reject. Both carry a
@@ -76,6 +77,9 @@ pub enum ParseError {
     /// is the greatest depth of the program. Parity twin of the reference's
     /// `too_deep_msg`.
     TooDeep { span: Span, kind: &'static str, depth: usize, limit: usize },
+    /// A word of an operator sign that is not a correct call: `a union b`, `boundary a`,
+    /// `union(a)` (the texts are in `signcall.rs`), or the inner form of a library import.
+    Refused { span: Span, message: String },
 }
 
 /// The most brackets that can be open at one token. The reference holds the same
@@ -96,9 +100,14 @@ pub const MAX_OPERATORS: usize = 500;
 /// clause words between two separators (`,` or a statement end), plus the deepest
 /// operand among them, plus the same count for each bracket pair around it. A
 /// bracket pair is one level, and so is each further pair on one operand (`f(a)(b)`).
+/// A comma in the call form of a boolean is an operator: `union(a, b, c)` is
+/// `(a ∪ b) ∪ c`.
 fn check_depth(toks: &[Tok], spans: &[(u32, u32)]) -> Result<(), ParseError> {
-    // per open bracket: operators, pairs on this operand, deepest operand, deepest part
-    let mut levels = vec![[0usize; 4]];
+    // per open bracket: operators, pairs on this operand, deepest operand, deepest part,
+    // and 1 in the call form of a boolean
+    let mut levels = vec![[0usize; 5]];
+    // the token before is the word of an operator sign
+    let mut word = false;
     // the operators of the levels around the innermost one
     let mut outside = 0;
     // (the greatest depth, the index of the first token over the limit)
@@ -109,8 +118,12 @@ fn check_depth(toks: &[Tok], spans: &[(u32, u32)]) -> Result<(), ParseError> {
         let top = &mut levels[n];
         match t {
             Tok::Newline | Tok::Op { op: Op::Comma, .. } => {
-                *top = [0, 0, 0, top[3].max(top[0] + top[2])];
-                continue;
+                let fold = if matches!(t, Tok::Newline) { 0 } else { top[4] };
+                *top = [0, 0, 0, top[3].max(top[0] + top[2]) + fold, top[4]];
+                if fold == 0 {
+                    word = false;
+                    continue;
+                }
             }
             Tok::Op { op: Op::RParen | Op::RBrack | Op::RBrace, .. } => {
                 if n > 0 {
@@ -121,28 +134,26 @@ fn check_depth(toks: &[Tok], spans: &[(u32, u32)]) -> Result<(), ParseError> {
                     top[2] = top[2].max(top[1] + part);
                 }
             }
-            Tok::Op { op: Op::LParen | Op::LBrack | Op::LBrace, .. } => {
+            Tok::Op { op: op @ (Op::LParen | Op::LBrack | Op::LBrace), glued } => {
                 top[1] += 1;
                 outside += top[0] + top[1];
-                levels.push([0; 4]);
+                let fold = word && *op == Op::LParen && *glued;
+                levels.push([0, 0, 0, 0, usize::from(fold)]);
             }
             Tok::Op { op: Op::Colon | Op::Eq, .. } => {}
             // a field access stays on its operand
             Tok::Op { op: Op::Dot, .. } => top[0] += 1,
-            Tok::Op { .. }
-            | Tok::Name(
-                "union" | "difference" | "intersect" | "boundary" | "of" | "on" | "along" | "from"
-                | "with",
-            ) => {
+            Tok::Op { .. } | Tok::Name("of" | "on" | "along" | "from" | "with") => {
                 top[0] += 1;
                 top[1] = 0;
             }
             _ => {}
         }
+        word = matches!(t, Tok::Name(w) if signcall::sign_of(w).is_some());
         let top = levels[levels.len() - 1];
         for (seen, depth, limit) in [
             (&mut brackets, levels.len() - 1, MAX_BRACKETS),
-            (&mut operators, outside + top[0] + top[1].max(top[2]), MAX_OPERATORS),
+            (&mut operators, outside + top[3].max(top[0] + top[1].max(top[2])), MAX_OPERATORS),
         ] {
             seen.0 = depth.max(seen.0);
             if depth > limit && seen.1.is_none() {
@@ -209,6 +220,9 @@ impl ParseError {
         if let Some(key) = pipe_after_clause(&e, toks) {
             return ParseError::PipeAfterClause { span, key };
         }
+        if let Some(message) = signcall::stray_word(toks, e.location) {
+            return ParseError::Refused { span, message };
+        }
         if let Some(token) = juxtaposed_token(&e, toks) {
             return ParseError::Juxtaposed { span, token };
         }
@@ -226,7 +240,7 @@ impl ParseError {
             ParseError::AppliedValue { span, .. } => *span,
             ParseError::PipeAfterClause { span, .. } => *span,
             ParseError::StrayUnit { span, .. } => *span,
-            ParseError::TooDeep { span, .. } => *span,
+            ParseError::TooDeep { span, .. } | ParseError::Refused { span, .. } => *span,
         }
     }
 
@@ -278,6 +292,7 @@ impl ParseError {
                     ),
                 }
             }
+            ParseError::Refused { message, .. } => message.clone(),
             ParseError::TooDeep { kind, depth, limit, .. } => format!(
                 "this expression is too deep: {depth} levels of {kind}, and the limit is \
                  {limit}. Give an inner part of it a name with `let`."
@@ -308,7 +323,7 @@ impl std::fmt::Display for ParseError {
             ParseError::AppliedValue { .. } => write!(f, "parse error: {}", self.message()),
             ParseError::PipeAfterClause { .. } => write!(f, "parse error: {}", self.message()),
             ParseError::StrayUnit { .. } => write!(f, "parse error: {}", self.message()),
-            ParseError::TooDeep { .. } => write!(f, "parse error: {}", self.message()),
+            ParseError::TooDeep { .. } | ParseError::Refused { .. } => write!(f, "parse error: {}", self.message()),
         }
     }
 }
@@ -445,16 +460,12 @@ const STMT_KW: &[&str] = &[
 /// DIFFERENT, smaller set (just `"a name"`), so it never collides.
 ///
 /// Legal follows that must NOT be reported as a missing-paren call:
-///   - a clause word (`on`/`of`/`along`/`from`/`with`) or a boolean word alias
-///     (`union`/`difference`/`intersect`) — structurally unreachable here:
-///     `clause_op()`/`or_op()`/`and_op()` are tried UNCONDITIONALLY at every
-///     postfix/or/and boundary (not head-type-gated the way the RD reference's
+///   - a clause word (`on`/`of`/`along`/`from`/`with`) — structurally
+///     unreachable here: `clause_op()` is tried UNCONDITIONALLY at every
+///     postfix boundary (not head-type-gated the way the RD reference's
 ///     `_gather_clauses` is), so when one of these words is actually present
 ///     it is CONSUMED there and the parse continues — this failure class
-///     never arises for them. (`union`/`difference`/`intersect` are still
-///     checked below, at zero cost, as a documented belt-and-suspenders — the
-///     reference excludes them explicitly and this keeps the two lists
-///     legible as the same set.)
+///     never arises for them.
 ///   - the DOF `rest:` clause (GRAMMAR_SPEC §3.4) — same "always consumed
 ///     when present" argument inside `dof_param()`. Measured exception: a
 ///     bare `rest:` with NO enclosing `dof_param` (e.g. `cube(1) rest: 5`)
@@ -485,7 +496,7 @@ fn juxtaposed_token(e: &peg::error::ParseError<usize>, toks: &[Tok]) -> Option<S
     let tok = *toks.get(e.location)?;
     match tok {
         Tok::Name(w) => {
-            if STMT_KW.contains(&w) || matches!(w, "union" | "difference" | "intersect") {
+            if STMT_KW.contains(&w) {
                 return None;
             }
             if matches!(toks.get(e.location + 1), Some(Tok::Op { op: Op::Eq, .. })) {
@@ -582,7 +593,7 @@ fn is_applicable_head(e: &Expr) -> bool {
         &e.kind,
         ExprKind::Name(_) | ExprKind::Field(..) | ExprKind::Subscript(..)
             | ExprKind::Call { .. } | ExprKind::At(..)
-    )
+    ) && !signcall::is_form(e)
 }
 
 /// Post-parse walk for the retired "value applied like a call" shape: a
@@ -935,18 +946,13 @@ peg::parser! {
 
         rule or() -> Expr =
             first:and() rest:(o:or_op() r:and() hi:position!() { (o, r, hi) })* { fold_bin_ops(spans, first, rest) }
-        // Word aliases fold onto their canonical symbol AT PARSE TIME — the
-        // reference (`parser_postfreeze.py` BOOL_WORDS) does the same, so the
-        // AST never carries the surface spelling. Downstream code (eval,
-        // sem, checker) then dispatches on one spelling, not two.
         rule or_op() -> String =
             op(Op::Cup) { "∪".into() } / op(Op::Setminus) { "∖".into() }
-            / kw("union") { "∪".into() } / kw("difference") { "∖".into() }
 
         rule and() -> Expr =
             first:cmp() rest:(o:and_op() r:cmp() hi:position!() { (o, r, hi) })* { fold_bin_ops(spans, first, rest) }
         rule and_op() -> String =
-            op(Op::Cap) { "∩".into() } / kw("intersect") { "∩".into() }
+            op(Op::Cap) { "∩".into() }
 
         // non-associative: at most one comparison
         rule cmp() -> Expr =
@@ -991,21 +997,10 @@ peg::parser! {
         rule operand() -> Expr =
             lo:position!() o:prefix_op() e:operand() hi:position!() { ExprKind::Unary(o, Box::new(e)).spanned(span_of(spans, lo, hi)) }
             / postfix_nc()
-        // Canonical unary-op spellings match the RD reference (parser_postfreeze):
-        // `-` negates as "neg", and the `boundary` keyword is the ASCII twin of `∂`
-        // (both normalize to "∂"). Every consumer reads Unary.op on those names.
+        // The canonical spelling of `-` matches the RD reference: "neg".
         rule prefix_op() -> String =
             op(Op::Minus) { "neg".into() } / op(Op::Sqrt) { "√".into() }
             / op(Op::PartialD) { "∂".into() }
-            / kw("boundary") &operand_start() { "∂".into() }
-
-        // A lookahead guard (`&operand_start()`); `quiet!` keeps its raw token
-        // patterns out of any expected-set.
-        rule operand_start() = quiet!{
-            [Tok::Num(_)] / [Tok::Str(_)] / [Tok::Name(_)] / [Tok::Sort(_)]
-            / op(Op::LParen) / op(Op::LBrack) / op(Op::LBrace)
-            / op(Op::Empty) / op(Op::PartialD) / op(Op::Sqrt)
-        }
 
         // ---- postfix (with / without trailing relation clauses) ----
         rule postfix() -> Expr =
@@ -1317,8 +1312,9 @@ peg::parser! {
             / kw("once") { "once".into() }
 
         rule import_stmt() -> Stmt =
-            lo:position!() kw("import") path:str_t() alias:(kw("as") a:name_t() { a.to_string() })? hi:position!() {
-                StmtKind::Import { path: path.to_string(), alias }.spanned(span_of(spans, lo, hi))
+            lo:position!() kw("import") std:(kw("std") {})? path:str_t() alias:(kw("as") a:name_t() { a.to_string() })? hi:position!() {
+                let path = if std.is_some() { format!("{STD}{path}") } else { path.to_string() };
+                StmtKind::Import { path, alias }.spanned(span_of(spans, lo, hi))
             }
 
         // ================= dispatch =================
@@ -1448,6 +1444,26 @@ fn desugar_spins(mut body: Vec<Stmt>) -> Vec<Stmt> {
             _ => None,
         })
         .collect();
+    // The loop has the name of the DOF, as the author wrote it. It has the name of the
+    // joint where `animate <dof>` does not drive that joint: a param or another joint has
+    // the name, or another joint has a DOF of the name (`anim::animated_joint`).
+    let mut names: Vec<String> = Vec::new();
+    let mut dofs: Vec<(String, String)> = Vec::new();
+    for s in &body {
+        match &s.kind {
+            StmtKind::Param { name, .. } => names.push(name.clone()),
+            StmtKind::Joint { name, dof, .. } => {
+                names.push(name.clone());
+                if let Some(Dof::Param { name: d, .. } | Dof::Coupled { name: d, .. }) = dof {
+                    dofs.push((name.clone(), d.clone()));
+                }
+            }
+            _ => {}
+        }
+    }
+    let taken = |joint: &str, dof: &str| {
+        names.iter().any(|n| n == dof) || dofs.iter().any(|(j, d)| j != joint && d == dof)
+    };
     let mut extra: Vec<Stmt> = Vec::new();
     for st in body.iter_mut() {
         let at = st.span.start;
@@ -1499,7 +1515,7 @@ fn desugar_spins(mut body: Vec<Stmt>) -> Vec<Stmt> {
                 // (`parser_postfreeze.py:217`).
                 extra.push(
                     StmtKind::Animate {
-                        name: dof_name,
+                        name: if taken(name, &dof_name) { name.clone() } else { dof_name },
                         domain: None,
                         mode: Some("loop".to_string()),
                         period: None,
@@ -1566,15 +1582,37 @@ fn locate_applied_bracket(src: &str, from: u32) -> (Span, String) {
     (span, format!("'{}'", &src[span.start as usize..span.end as usize]))
 }
 
+/// How the AST holds `import std "surfaces"`: the path `std:surfaces` (GRAMMAR_SPEC §3).
+pub const STD: &str = "std:";
+
+/// The refusal of `import "std:surfaces"`, the inner form of a library import.
+fn std_path(toks: &[Tok], spans: &[(u32, u32)]) -> Option<ParseError> {
+    let i = toks.windows(2).position(
+        |w| matches!(w, [Tok::Name("import"), Tok::Str(p)] if p.starts_with(STD)),
+    )? + 1;
+    let Tok::Str(path) = toks[i] else { return None };
+    let (start, end) = spans[i];
+    let name = &path[STD.len()..];
+    let message = format!("write `import std \"{name}\"` for a module of the standard library");
+    Some(ParseError::Refused { span: Span { start, end }, message })
+}
+
 /// Parse a complete post-freeze program into its statement list.
 pub fn parse(src: &str) -> Result<Vec<Stmt>, ParseError> {
     let _t = crate::timings::span(crate::timings::Stage::Parse);
     let (toks, spans) = lex(src).map_err(ParseError::Lex)?;
     check_depth(&toks, &spans)?;
-    let stmts = aitna::program(&toks, &spans).map_err(|e| ParseError::from_peg(e, &toks, &spans))?;
+    if let Some(e) = std_path(&toks, &spans) {
+        return Err(e);
+    }
+    let mut stmts = aitna::program(&toks, &spans).map_err(|e| ParseError::from_peg(e, &toks, &spans))?;
     if let Some(from) = find_applied_value(&stmts) {
         let (span, token) = locate_applied_bracket(src, from);
         return Err(ParseError::AppliedValue { span, token });
+    }
+    if signcall::present(&toks) {
+        signcall::lower(&mut stmts)
+            .map_err(|(span, message)| ParseError::Refused { span, message })?;
     }
     if src.contains("hull") || src.contains("fill") {
         crate::level::mark(&stmts);
@@ -1586,12 +1624,16 @@ pub fn parse(src: &str) -> Result<Vec<Stmt>, ParseError> {
 pub fn parse_expr(src: &str) -> Result<Expr, ParseError> {
     let (toks, spans) = lex(src).map_err(ParseError::Lex)?;
     check_depth(&toks, &spans)?;
-    let expr = aitna::single_expr(&toks, &spans).map_err(|e| ParseError::from_peg(e, &toks, &spans))?;
+    let mut expr = aitna::single_expr(&toks, &spans).map_err(|e| ParseError::from_peg(e, &toks, &spans))?;
     let mut hits = Vec::new();
     walk_expr_for_applied_value(&expr, &mut hits);
     if let Some(from) = hits.into_iter().min() {
         let (span, token) = locate_applied_bracket(src, from);
         return Err(ParseError::AppliedValue { span, token });
+    }
+    if signcall::present(&toks) {
+        signcall::lower_one(&mut expr)
+            .map_err(|(span, message)| ParseError::Refused { span, message })?;
     }
     Ok(expr)
 }
@@ -1628,11 +1670,11 @@ mod tests {
         assert_eq!(over(&nest("(", 50000)), brackets(50000));
         assert_eq!(over(&nest("abs(", 64)), "");
         // a call is one level below its operator
-        for (op, max) in [("+1", 500), (".b", 500), (" |> f(1)", 499), (" union f(1)", 499)] {
+        for (op, max) in [("+1", 500), (".b", 500), (" |> f(1)", 499), (" ∪ f(1)", 499)] {
             assert_eq!(over(&format!("a{}", op.repeat(max))), "", "{op}");
             assert_eq!(over(&format!("a{}", op.repeat(max + 1))), operators, "{op}");
         }
-        for op in ["-", "√", "∂", "boundary "] {
+        for op in ["-", "√", "∂"] {
             assert_eq!(over(&format!("{}a", op.repeat(501))), operators, "{op}");
         }
         // a chain AFTER the brackets is above them in the tree
@@ -1642,6 +1684,11 @@ mod tests {
         // a second argument list is above the first
         assert_eq!(over(&format!("a{}", "(1)".repeat(500))), "");
         assert_eq!(over(&format!("a{}", "(1)".repeat(501))), operators);
+        // a comma of a call form is an operator, and its operands are beside each other
+        let form = |n: usize, x: &str| format!("union({})", vec![x; n].join(", "));
+        assert_eq!(over(&form(500, "a")), "");
+        assert_eq!(over(&form(501, "a")), operators);
+        assert_eq!(over(&form(400, "a ∖ b ∖ c")), "");
         // the items of a list are beside each other, not below
         assert_eq!(over(&format!("[{}a]", "a+a+a, ".repeat(2000))), "");
     }

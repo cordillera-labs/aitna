@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use aitna_core::ast::{Stmt, StmtKind};
 use aitna_core::compile::{compile_static_with_params, joint_rests, Params};
-use aitna_core::dof_reach::{dof_only, Blocker};
+use aitna_core::dof_reach::{dof_only, joints_only, Blocker};
 use aitna_core::exactnum::Num;
 use aitna_core::modules::Resolver;
 use aitna_core::timings::{collect, native_clock, Stage};
@@ -66,6 +66,23 @@ fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+/// `values` as values of a param with this record: an instance refuses a value outside the
+/// domain of its param, and no clip or slider leaves the domain of the driver.
+fn inside(param: &serde_json::Value, values: &[Num]) -> Vec<Num> {
+    let numbers = |v: &serde_json::Value| -> Vec<f64> {
+        v.as_array().into_iter().flatten().filter_map(serde_json::Value::as_f64).collect()
+    };
+    let domain = numbers(&param["domain"]);
+    let at = |v: &Num| v.f().rem_euclid(1.0);
+    match domain[..] {
+        [lo, hi] if param.get("choice_labels").is_none() => {
+            values.iter().map(|v| Num::from(lo + (hi - lo) * at(v))).collect()
+        }
+        [] => values.to_vec(),
+        _ => values.iter().map(|v| Num::from(domain[(at(v) * domain.len() as f64) as usize])).collect(),
+    }
+}
+
 /// Every param that drives a joint, in every shape of every file with an
 /// `animate`. That includes each shape that an animated one instances.
 #[test]
@@ -77,7 +94,7 @@ fn the_corpus_has_the_same_rests_bit_for_bit() {
     }
     files.sort();
     let values = probe_values();
-    let (mut animated, mut reused, mut full, mut clocks_full) = (0, 0, 0, 0);
+    let (mut animated, mut reused, mut full, mut clocks_full, mut slims) = (0, 0, 0, 0, 0);
     let mut blockers: BTreeMap<String, u32> = BTreeMap::new();
     for path in &files {
         let src = std::fs::read_to_string(path).unwrap();
@@ -96,8 +113,15 @@ fn the_corpus_has_the_same_rests_bit_for_bit() {
                 continue;
             };
             for param in ir.drivers.keys() {
+                let values = inside(&ir.params[param], &values);
                 let (got, compiles) = a.sampled(param, &values);
                 assert_eq!(got, a.full(param, &values), "{}::{name} at {param}", path.display());
+                // The bake compares one value and then trusts the body with no geometry.
+                if let (Some(slim), Ok(_)) = (joints_only(body, &prog, &[param.as_str()]), &got) {
+                    let b = Asset { body: &slim, params: Params::new(), ..a };
+                    assert_eq!(b.sampled(param, &values).0, got, "{}::{name} at {param}, slim", path.display());
+                    slims += 1;
+                }
                 let refused = dof_only(body, &prog, &[param.as_str()]).err();
                 // The first value can fail, before a refused param asks for the second.
                 if compiles == 1 && !(got.is_err() && refused.is_some()) {
@@ -125,6 +149,7 @@ fn the_corpus_has_the_same_rests_bit_for_bit() {
     // Each clock of the corpus needs one compile. A new asset can break this with a
     // clock that moves geometry AND a joint; then say so here.
     assert_eq!(clocks_full, 0, "the clocks that need a compile per key");
+    assert!(slims >= 50, "the corpus has parts that no joint needs: {slims}");
     assert!(full >= 10, "the corpus has params that need N compiles: {full}");
 }
 
@@ -274,7 +299,7 @@ fn a_dof_that_fails_at_one_value_moves_at_the_next() {
 fn each_other_read_of_the_param_needs_a_compile_per_value() {
     use Blocker::*;
     let arm = "part arm = cyl(0.1, 1)\n  ";
-    let sub = "sub = shape {\n  param x: angle in 0..1 = 0\n  part leaf = cyl(0.1, 1)\n  \
+    let sub = "sub = shape {\n  param x: angle = 0\n  part leaf = cyl(0.1, 1)\n  \
                joint j = hinge leaf to:(segment((0, 0, 0), (0, 0, 1))) -> t = x\n}\n";
     let face = "(planar(normal: (0, 0, 1)) on host)";
     let on = |s: &str| format!("{arm}{s}");
@@ -344,11 +369,11 @@ fn an_error_is_the_error_of_the_compile() {
         // after the joint layer, at each value
         ("", "finish cart with:material(name: \"m\", base_colour: (nobody, 0, 0))", 1),
         // at the values that make `p` zero: the first value compiles
-        ("sub = shape {\n  param x: distance in 0..1 = 0\n  part leaf = cyl(0.1, 1)\n}", "part g = sub(x: 1 / p)", 2),
+        ("sub = shape {\n  param x: distance = 0\n  part leaf = cyl(0.1, 1)\n}", "part g = sub(x: 1 / p)", 2),
         // a material that fails at a later value
         ("", "finish cart with:material(name: \"m\", base_colour: (0.5, 0, 0), emission_strength: 1 / p)", 2),
         ("", "let m = material(name: \"m\", base_colour: (0.5, 0, 0), emission_strength: 1 / p)\n  finish cart with:m", 2),
-        ("sub = shape {\n  param x: distance in 0..1 = 0\n  part leaf = cyl(0.1, 1)\n}",
+        ("sub = shape {\n  param x: distance = 0\n  part leaf = cyl(0.1, 1)\n}",
          "part g = ring(count: 2, radius: 1) of { i -> let k = i / p  result sub(x: k) }", 2),
     ] {
         let src = program(file, body, "p");
@@ -363,14 +388,14 @@ fn an_error_is_the_error_of_the_compile() {
 /// A slide, a travel, a ratio hinge and an instance of a second shape. `x` and `y`
 /// reach DOFs alone.
 const ARM: &str = "tip = shape {
-  param y: ratio in 0..1 = 0
+  param y: ratio = 0
   part pin = cyl(0.02, 0.1)
   part cap = cyl(0.02, 0.1) |> move((0, 0, 0.2))
   joint turn = hinge pin to:(segment((0, 0, 0), (0, 0, 1))) -> t = y
   joint lift = slide cap on turn to:(segment((0, 0, 0), (0, 0, 0.3))) -> d = 1 / y
 }
 arm = shape {
-  param x: distance in 0..1 = 0
+  param x: distance = 0
   param size: distance = 0.1
   let half = x / 2
   fn wave(a: Scalar): Scalar = sin(a) * size
@@ -427,7 +452,7 @@ fn a_param_that_moves_the_dofs_of_an_instance_needs_one_compile() {
 /// one compile for each value.
 #[test]
 fn an_instance_whose_param_moves_more_than_dofs_needs_a_compile_per_value() {
-    let shell = "mid = shape {\n  param z: ratio in 0..1 = 0\n  part a = arm(x: 0.1, size: 0.2 + z)\n  \
+    let shell = "mid = shape {\n  param z: ratio = 0\n  part a = arm(x: 0.1, size: 0.2 + z)\n  \
                  part b = arm(x: z)\n}\nlet file_scope = 2\n\
                  loose = shape {\n  param p: ratio = 0.5\n  param x: ratio = p\n  part leaf = cyl(0.1, 1)\n  \
                  joint j = hinge leaf to:(segment((0, 0, 0), (0, 0, 1))) -> t = x\n}\n";
@@ -435,8 +460,8 @@ fn an_instance_whose_param_moves_more_than_dofs_needs_a_compile_per_value() {
         "part g = arm(x: 0, size: 0.1 + p * p)",
         "part g = mid(z: p)",
         "part g = ring(count: 2, radius: 1) of { i -> mid(z: p * i) }",
-        // the default of the sub-shape reads a name of THIS shape
-        "part g = loose(p: 0.5)",
+        // the default of the sub-shape reads the param that the call moves
+        "part g = loose(p: p)",
         // the harvest does not take the second of two equal subjects
         "part g = arm(x: p)\n  joint j = hinge arm(x: p) to:(segment((0, 0, 0), (0, 0, 1))) -> t = q",
     ] {
@@ -465,4 +490,43 @@ fn the_record_counts_the_compiles() {
     };
     assert_eq!(count("part g = arm(x: p)"), (6, 1));
     assert_eq!(count("part g = arm(size: 1 + p * p)"), (0, 7));
+}
+
+/// The compile for the joints alone leaves out each statement that no joint needs.
+#[test]
+fn the_joints_alone_need_few_statements() {
+    let src = "wing = shape {\n  part w = cube(0.1)\n}\n\
+               s = shape {\n  param a: angle in 0..tau = 0\n  param k: ratio in 0..2 = 1\n  \
+               let rail: Path = segment((0, 0, 0), (0, 1, 0))\n  \
+               let made = wing()\n  \
+               fn block(x: distance): Solid = cube(x)\n  \
+               part post = block(0.2)\n  \
+               surface top = planar(normal: (0, 0, 1)) on post\n  \
+               part arm = cube(0.1)\n  \
+               part rider = cube(0.1)\n  \
+               part crowd = block(k)\n  \
+               part hat = cube(0.1)\n  \
+               part one = made\n  \
+               part pair = mirror(axis: x) of { wing }\n  \
+               attach arm to:(top @ center)\n  \
+               attach hat to:(top @ center)\n  \
+               joint turn = hinge arm to:axis(line(1)) -> t = a\n  \
+               joint run = slide rider to:rail -> r = a / tau\n  \
+               finish crowd with:material(base_colour: (1, 0, 0))\n  \
+               finish arm with:material(base_colour: (1, 0, 0))\n}\n";
+    let prog = prog_of(src);
+    let body = shape_of(&prog, "s");
+    let slim = joints_only(body, &prog, &["a"]).expect("the crowd goes");
+    let names: Vec<&str> = slim
+        .iter()
+        .filter_map(|st| match &st.kind {
+            StmtKind::Named { name, .. } => Some(name.as_str()),
+            StmtKind::Attach { .. } => Some("attach"),
+            StmtKind::Finish { .. } => Some("finish"),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(names, ["post", "top", "arm", "rider", "one", "pair", "attach"]);
+    // `k` reaches geometry, so the full shape answers
+    assert!(joints_only(body, &prog, &["k"]).is_none());
 }

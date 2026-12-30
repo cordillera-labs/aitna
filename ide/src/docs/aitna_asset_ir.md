@@ -23,12 +23,12 @@ a build-time param binding and captures the **fully resolved** asset:
 | `shape`        | shape name                                                          |
 | `source`       | provenance: source file path (when the caller passes it)            |
 | `param_values` | the param binding this asset was compiled at                        |
-| `params`       | declared param metas `{kind, domain, default}`                      |
+| `params`       | declared param metas `{kind, domain, default}`; a choice set of numbers adds `choice_labels`. A param that picks a named thing has `{kind, domain: null, default, options}`: `kind` is `Material`, `Vec3`, `Solid` or `Shape`, `options` lists the names of the options in the order of the source, and `default` is one of them. A consumer that reads `domain` or a number in `default` must accept this form. |
 | `channels`     | `animate` channels: name, mode, domain, period, ease *label*        |
 | `drivers`      | fan-out `{param → [joint ids it actuates]}` across the assembly     |
 | `parts`        | `PartNode`: id, Geo payload, owner joint, attach parent, instance, source_ref, optional placement metadata (`placement_target`, `placement_kind`, `placement_source_ref`) |
 | `anchors`      | `AnchorNode`: resolved point/axis/frame/region anchors with source_ref |
-| `joints`       | `JointNode`: expanded joint tree (direct + harvested instances), source_ref, optional mount metadata (`mount`, `mount_kind`, `mount_source_ref`). Pose payload: `pivot`, `axis`, `rest`, `dof`, `dof_kind`, `domain`, `cyclic`, `drivers`. A `travel` joint also carries `path_pieces` (wire 3.0) — see below. |
+| `joints`       | `JointNode`: expanded joint tree (direct + harvested instances), source_ref, optional mount metadata (`mount`, `mount_kind`, `mount_source_ref`). Pose payload: `pivot`, `axis`, `rest`, `dof`, `dof_kind`, `domain`, `cyclic`, `drivers`. `rest` and `domain` are in the unit of the motion: metres, radians, or an arc-length fraction for `travel`. A `travel` joint also carries `path_pieces` (wire 3.0) — see below. |
 | `instances`    | `InstanceNode`: instance boundaries (stamps of rigged sub-shapes), source_ref |
 | `edges`        | `EdgeRec`: every typed relationship (see below)                     |
 | `finishes`     | `G.Finish` material targets — EVERY finish painting the assembly: the shape's OWN direct/composition-site finishes AND propagated instanced ones, in override order (instanced/base-priority first, composition-site last). A backend renders appearance from THIS array (sort by specificity `all < part < subpart < side < region`, apply in order) and does NOT re-scan source. Direct-provenance (`faces from`) targets currently carry a provenance stub; embedding evaluated selector geo is deferred to the charting layer. Each entry's `MaterialDef` carries `mid`, the material identity token — see "Material identity" below. |
@@ -86,7 +86,7 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
 `asset_to_json(ir) → dict` / `asset_from_json(dict) → AssetIR`. Envelope:
 
 ```json
-{ "aitna_ir": 7, "aitna_ir_minor": 0, "shape": "...", "source": "...", "param_values": {...},
+{ "aitna_ir": 8, "aitna_ir_minor": 0, "shape": "...", "source": "...", "param_values": {...},
   "params": {...}, "channels": [...], "drivers": {...}, "parts": [...],
   "anchors": [...], "joints": [...], "instances": [...], "edges": [...], "finishes": [...],
   "skips": [...] }
@@ -149,8 +149,11 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   optional key `made` in a provenance target (see "A made face" below), and
   the optional keys `Bevel.faces` and `Edges.span` (see "Flat cuts" below). They
   join 7.0 because no release holds 7.0 yet: incompatible changes gather in
-  one major before it ships. The major closes with the CLI release 0.2.0, so a
-  later key of this kind needs 8.0.
+  one major before it ships. The major closed with the CLI release 0.2.0. **8.0** a
+  pattern leaf can hold `frame` and `stretch`, `pattern` has the word `rings`, and `TexOp`
+  has the operation `phase` ("Texture and material values" below). MAJOR because a 7.x
+  reader draws them wrong and reports nothing. A 7.0 wire is an 8.0 wire under a new header.
+  The major closed with the CLI release 0.3.0: a later incompatible change opens 9.0.
 - **Geo payloads** are tagged nodes: `{"$": "Prim", "kind": "box", ...}`.
   Every dataclass in `aitna/bpy/geo.py` participates automatically (the codec
   discovers them by introspection); an INEXACT `Mat4` serializes as
@@ -196,6 +199,8 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   - `ruled` is true for straight walls between two sections.
 
   Two sections, `loft(a, b)` and `loft([a, b])`, stay the node `Loft` with `a` and `b`.
+  A `segment` as a section, or as the `profile` of `Extrude`, `Revolve` or `Sweep`, is the
+  `Path` of its two ends. A moved `segment` is the `Path` of the moved ends, with no `Xf`.
 - **Canonical shapes on the wire**: tuples encode as JSON arrays; on decode an
   all-numeric array becomes a tuple (Vec and friends), any other array a list.
   Sets (e.g. rig driver sets) encode as *sorted* arrays and stay lists on
@@ -382,6 +387,14 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
      samples through `filter`, whatever slot the leaf feeds. A consumer whose
      slot reads bytes one fixed way (a glTF texture slot) reports a leaf whose
      `decode` differs from that reading (`W-TEX-DECODE`).
+     **`frame`** is a field of a pattern leaf only: `[origin, normal, up]`, three vectors
+     in the object space of the part, the last two unit and orthogonal (operational
+     semantics, "A stated frame"). **`stretch`** is a number above 0 on the same leaf. The
+     wire holds each key only when the author states it. **`rings`** is a new word of
+     `pattern`, and **`phase`** a new `op` of a `TexOp`, `args: [leaf, field]`, whose leaf is a
+     `wave` or a `rings` pattern. A reader that does not know them refuses `phase`, but it
+     draws the first three WRONG and says nothing: it ignores the two keys, and it reads an
+     unknown pattern as `gradient`. That is why 8.0 is a major.
   4. **Nullable material channels.** A `MaterialDef` channel the author did not
      state is `null` (the value `∅`, plan §6). `material()` and
      `material(metallic: 0)` are two different values on the wire. A consumer
@@ -401,9 +414,10 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
      transform does not (R18).
 
   **Migration.** `ir.migrate_wire(data)` (Rust: `AssetIR::migrate`) upgrades
-  a 3.x to 6.x wire to the current wire on an explicit call. A 4.x, 5.x or 6.x
+  a 3.x to 7.x wire to the current wire on an explicit call. A 4.x to 7.x
   wire takes the new header and nothing else: 5.0 only added operations, a 5.x
-  wire is valid 6.0 content, and 7.0 only added the node `LoftN`.
+  wire is valid 6.0 content, 7.0 only added the node `LoftN`, and 8.0 only added
+  to the patterns.
   For a 3.x wire it writes the current header,
   renames the two keys, and gives each `TextureDef` `filter: "linear"` and a
   `decode`: the decode its channel implies for an image leaf (`base_colour`

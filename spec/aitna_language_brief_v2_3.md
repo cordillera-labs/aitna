@@ -35,7 +35,7 @@ early.
   **style** tier (`S-*`, off by default, **opt-in per rule** `--style=bevel,…`)
   below improve, for art-direction + house-style nudges, bundled into **profiles**
   (`art` = bevel/smooth; `house` = namedargs/consts/annotate/naming/magic; `all`):
-  `S-BEVEL` (chamfer hard corners), `S-SMOOTH` (flag field blends vs flat-shaded),
+  `S-BEVEL` (chamfer hard corners),
   `S-NAMEDARGS` (≥3 positional args → name them), `S-CONSTS` (literal ≈ π/τ/e/φ →
   named constant; constants now `pi`, `tau`, `e`, `phi`, `plastic`, `supergolden`,
   and provisional `varpi`/`ϖ` lemniscate), `S-ANNOTATE`, `S-NAMING`,
@@ -121,7 +121,7 @@ early.
   canonical denotation is a *labeled structure tree*; SDF is one interpreter, not
   the core.
 - `smoothmin` **demoted** from precedence-privilege to a capability-gated
-  (`Field`) operator (§5).
+  operator (§5); since 2026-12-29 it takes each solid.
 - Fixes: **radians everywhere** (+ `deg()` sugar); `radial` spacing **derived
   from count**; `cube (x, y, z)` vector form lowering to *applied* geometry;
   **faceting/`sides` removed** from the language (it is tessellation — use the
@@ -138,7 +138,7 @@ early.
   `revolve`, extraction). Capabilities reframed as **extractability of
   lower-dimensional structure** (§3.1, §7, §9.5).
 - **`cone`** gains an optional top radius (a frustum is a truncated cone); added
-  the **`superfrustum`** primitive (SuperFit, `Solid{Field}`, additive — does not
+  the **`superfrustum`** primitive (SuperFit, `Solid`, additive — does not
   replace the canonical primitives) (§7).
 - **Anchors gain a dimension** — `Frame` (0-D) / `Path` (1-D) / `Surface` (2-D);
   the dimension sets which DOF a mate leaves free. 1-D anchors add **joints**
@@ -187,8 +187,8 @@ early.
   shows the route-by-kind usage.
 - **Capability grading made complete** (§3.3) — the preserve / drop / add table,
   one rule per op (primitives, transforms, booleans, build/extract, coercions),
-  under five governing patterns (isometries preserve; non-uniform scale degrades
-  `Field`; curvature-introducing ops yield `{Field}`; coercions swap; extraction
+  under five governing patterns (transforms preserve; curvature-introducing
+  ops drop `Faces` and `Edges`; extraction
   caps depend on the source). Turns "the compiler checks caps" from one `smooth`
   example into a checkable table; cross-linked from the cheatsheet.
 - **Cheatsheet is now example-driven** (§16) — every non-obvious construct carries
@@ -290,11 +290,10 @@ Every sort has an **empty** value `∅` (the lattice bottom `⊥` — identity f
 result of `a ∖ a`); see §6. The dual (an unbounded "universe") is deliberately
 *not* constructible — for the bounded-useful case use a `halfspace` (§7).
 
-**Capabilities = extractability of lower-dimensional structure (+ field):**
+**Capabilities = extractability of lower-dimensional structure:**
 
 | Facet | On | Meaning |
 |---|---|---|
-| `Field` | `Solid` | evaluable as a signed-distance field |
 | `Faces` | `Solid` | boundary surfaces extractable as `Surface`s (`faces`, `surface`, `loft`) |
 | `Edges` | `Solid`, `Surface` | edges extractable as `Path`s (selective `bevel`, `∂`) |
 | `Planar` | `Surface`, `Path` | lies in a single plane (gates 2D fusion / `extrude` / `inset` / planar `fill`) |
@@ -307,17 +306,17 @@ result of `a ∖ a`); see §6. The dual (an unbounded "universe") is deliberatel
 Orientation is one concept applied per dimension: `Frame` is an oriented `Point`,
 `Path{Framed}` an oriented curve, `Surface{OneSided}` an oriented sheet.
 
-A primitive `cube` is `Solid{Field, Faces, Edges}` — you can pull off its 6
+A primitive `cube` is `Solid{Faces, Edges}` — you can pull off its 6
 face-`Surface`s and 12 edge-`Path`s. Composition *transforms* the row (see
-grading): `smoothmin(a, b)` is `Solid{Field}` — it **drops** `Faces` and `Edges`
+grading): `smoothmin(a, b)` is `Solid` — it **drops** `Faces` and `Edges`
 (a blended blob has no extractable nameable face), and `superfrustum` is likewise
-`Solid{Field}` (its boundary structure is parameter-dependent, §7). Subtyping is
-subset, so `Solid{Field,Faces,Edges} <: Solid{Faces}` and
+`Solid` (its boundary structure is parameter-dependent, §7). Subtyping is
+subset, so `Solid{Faces,Edges} <: Solid{Faces}` and
 `Surface{Planar,OneSided} <: Surface`.
 
 ### 3.2 Subtyping
 
-Subtyping is **subset of the capability lattice**: `Solid{Field,Faces,Edges} <:
+Subtyping is **subset of the capability lattice**: `Solid{Faces,Edges} <:
 Solid{Faces}`. An operation requiring `Solid{Faces}` accepts any value whose row
 includes `Faces`.
 
@@ -327,27 +326,24 @@ Every operation is typed by **how it transforms the capability row** — which
 facets carry through, which it drops, which it adds. This is not one global rule
 but a small transfer table, one entry per op; together with §3.4 it is what makes
 the type checkable (read the input rows, apply the op's rule, type the output).
-Five patterns govern the table:
+Four patterns govern the table:
 
-1. **Isometries preserve everything** — `move` / `rotate` / *uniform* `scale`
-   return the input row unchanged.
-2. **Non-uniform `scale` keeps boundary caps, degrades `Field`** — `Faces` /
-   `Edges` / `Planar` / `Closed` survive (affine maps keep planarity & topology);
-   the signed-distance metric does not, so `Field` drops.
-3. **Curvature-introducing ops yield `{Field}` only** — `smoothmin`, `sweep`, `loft`,
+1. **Transforms preserve everything** — `move` / `rotate` / `scale` return the input
+   row unchanged (affine maps keep planarity & topology).
+2. **Curvature-introducing ops have no `Faces` and no `Edges`** — `smoothmin`, `sweep`, `loft`,
    `revolve`, `superfrustum` make a curved boundary with no nameable flat face, so
    they **drop** `Faces` / `Edges`.
-4. **Coercions swap representation caps explicitly** (their whole purpose).
-5. **Extraction's output caps depend on the source** — a face off a `cube` is
+3. **Coercions swap representation caps explicitly** (their whole purpose).
+4. **Extraction's output caps depend on the source** — a face off a `cube` is
    `Planar`; one off a curved solid is not.
 
 The per-op rules:
 
 ```
 Primitives (introduce)
-  cube · box · prism · cyl · cone   -> Solid{Field, Faces, Edges}
-  sphere · superfrustum             -> Solid{Field}
-  halfspace                         -> Solid{Field, Faces}
+  cube · box · prism · cyl · cone   -> Solid{Faces, Edges}
+  sphere · superfrustum             -> Solid
+  halfspace                         -> Solid{Faces}
   disc · quad · ngon · polygon
     · annulus · sector              -> Surface{Planar, OneSided, Edges}   (open rim, NOT Closed)
   circle · rect                     -> Path{Closed, Planar, Framed}
@@ -355,33 +351,33 @@ Primitives (introduce)
 
 Transforms
   move · rotate · uniform scale     -> row unchanged
-  non-uniform scale                 -> keep Faces/Edges/Planar/Closed ; DROP Field
+  non-uniform scale                 -> keep Faces/Edges/Planar/Closed
   bevel        Solid{Edges}         -> Solid{Faces}              (CONSUMES Edges)
 
 Booleans
-  a ∪ b · a ∩ b · a ∖ b            -> Solid{ Field iff both inputs Field, Faces, Edges }
+  a ∪ b · a ∩ b · a ∖ b            -> Solid{Faces, Edges}
        (overloaded: coplanar Surface{Planar}² -> Surface{Planar,OneSided,Edges}; §9.5)
-  smoothmin(a,b,k) Solid{Field}²    -> Solid{Field}              (DROP Faces, Edges)
+  smoothmin(a,b,k) Solid²    -> Solid              (DROP Faces, Edges)
 
 Metric offset (NOT field-gated — single-shape offset is native to every target)
   offset d · round r   Solid        -> Solid                     (row unchanged)
                        Surface{Planar} -> Surface{Planar}        (2-D contour inset/outset)
-  shell t   Surface                 -> Solid{Field, Faces, Edges}   (lift to slab; = thicken)
+  shell t   Surface                 -> Solid{Faces, Edges}   (lift to slab; = thicken)
             Solid                   -> Solid                        (hollow to a wall; row unchanged)
 
 Build ↑
-  extrude   Surface{Planar}         -> Solid{Field, Faces, Edges}
-  thicken   Surface                 -> Solid{Field, Faces, Edges}
+  extrude   Surface{Planar}         -> Solid{Faces, Edges}
+  thicken   Surface                 -> Solid{Faces, Edges}
        (if the input is TwoSided, its front/back side-names are LIFTED onto the two offset faces; §9.5)
-  revolve p         Surface|Closed p -> Solid{Field}             (solid of revolution)
+  revolve p         Surface|Closed p -> Solid             (solid of revolution)
                     open Path p      -> Surface{OneSided, Edges}  (surface of revolution / shell)
-  loft a b          both cappable    -> Solid{Field}              (capped; cappable = Surface | closed Path)
+  loft a b          both cappable    -> Solid              (capped; cappable = Surface | closed Path)
                     both open Path   -> Surface{OneSided, Edges}  (ruled, uncapped)
                     one of each       -> E-CAP                      (a loop can't rule onto an open arc)
-  sweep p along r   Closed p         -> Solid{Field}              (tube)
+  sweep p along r   Closed p         -> Solid              (tube)
                     open Path p      -> Surface{OneSided, Edges}  (ruled ribbon strip)
   fill      Path{Closed,Planar}     -> Surface{Planar, OneSided, Edges}
-            Surface{Closed}         -> Solid{Field, …}
+            Surface{Closed}         -> Solid{…}
 
 Extract ↓
   ∂   Solid -> Surface{Closed} ; Surface -> Path{Closed} ; Path -> Point…   (∂∂ = ∅)
@@ -390,9 +386,8 @@ Extract ↓
   section Solid          -> Surface{Planar, OneSided}
 
 Coercions (representation swap)
-  mesh(f)   Solid{Field} -> Solid{Faces, Edges}     (DROP Field, ADD Faces/Edges; approximate)
-  field(s)  Solid        -> Solid{Field}            (ADD Field, DROP Faces/Edges)
-  hull(g)   Group | value -> Solid{Field, Faces, Edges}, or Surface{Planar} in one plane
+  mesh(f)   Solid -> Solid{Faces, Edges}     (not built: E-UNBUILT)
+  hull(g)   Group | value -> Solid{Faces, Edges}, or Surface{Planar} in one plane
 
 Role / detail ops
   surface   Solid{Faces} -> Surface   (names a selected face; §10)
@@ -421,8 +416,7 @@ errors well, diagnostics are part of the spec: every type error must be
 Representation crossings are **explicit, typed operations** — never implicit:
 
 ```
-mesh  field_expr            -- Field -> Solid{Faces, Edges}   (sample to boundary)
-field solid_expr            -- Solid -> Solid{Field}          (distance field of)
+mesh  solid_expr            -- not built (E-UNBUILT)
 hull  group_expr            -- Group -> Solid{Faces}          (convex hull of all points)
 ```
 
@@ -590,19 +584,18 @@ part bank = place ring_t of { p.tank }    -- `p.tank` says exactly where it came
 
 Booleans are the neutral core (realizable on every target). The smooth-minimum
 blend is the prefix **`smoothmin(a, b, k:…)`** (no infix symbol — `•` is reserved,
-e.g. for a future dot product) — a *field* operation that typechecks only where
-`Field` is available (or via an explicit `mesh(…)` coercion on a remesh-capable
-target). Its parameter **`k:`** is a smoothness amount, **not** a geometric radius:
+e.g. for a future dot product) — a *field* operation. Each solid has a
+distance, so each solid is a legal operand. Its parameter **`k:`** is a smoothness amount, **not** a geometric radius:
 `smoothmin` blends two fields so the join *bulges* (organic merge). This is
 DISTINCT from `weld … fillet:r`, where `fillet:` is a true rolling-ball radius that
-rounds the union's concave seams (morphological closing). (`weld` keeps `k:` as a
-deprecated alias for its `fillet:`, via `I-FILLET`; `smoothmin` uses `k:` natively.)
+rounds the union's concave seams (morphological closing). (`k:` belongs to
+`smoothmin` alone; on a `weld` or an `elbow` it is `E-ARG`, which names `fillet:`.)
 
 **`offset` / `round` are NOT field-gated.** Unlike `smooth` — a binary blend of
 two distance fields, which is genuinely implicit-only — offsetting a *single*
 shape by a signed distance is native to every representation: a B-rep
 Minkowski-with-a-ball, a 2-D contour inset/outset, or an SDF `f(x) − d`. They are
-therefore **sort-polymorphic, not capability-gated** (gating on `Field` would
+therefore **sort-polymorphic, not capability-gated** (a gate on a distance field would
 reject portable programs): `Solid → Solid` and `Surface{Planar} → Surface{Planar}`
 (in-plane contour offset), preserving the operand's row. `round r` is the global
 fillet-all counterpart to selective `bevel` (which needs `Edges`); `offset d`
@@ -612,7 +605,7 @@ grows/shrinks (negative = inset/erode). A non-`Planar` surface operand is `E-CAP
 
 A symbol is assigned only when there is a single universally-recognized glyph for
 a common operation (booleans, the pipe, `∂` boundary, `∅` empty, `√` sqrt); every
-symbol has a keyword twin (`∂x == boundary x`, `∅ == empty`, `√x == sqrt(x)`).
+symbol has a keyword twin (`∂x == boundary(x)`, `∅ == empty`, `√x == sqrt(x)`).
 Everything else stays keyword-only (`fill`, `thicken`, `halfspace`, …) — no
 inventing notation.
 
@@ -719,12 +712,12 @@ halfspace plane               -- the unbounded solid on the back side of a plane
 
 `halfspace` is the one *unbounded* solid — everything behind an oriented plane —
 provided as the bounded-useful form of complement (the dual of `∅`, since a true
-universe `⊤` is left non-constructible). It is `Solid{Field, Faces}` (one planar
+universe `⊤` is left non-constructible). It is `Solid{Faces}` (one planar
 face) and is the clean way to cut: `part |> difference halfspace`.
 
 `superfrustum` is the smooth, low-DOF superquadric primitive the fitter searches
 (it morphs from box-ish to round to pinched via the `eps*` exponents). It is
-**`Solid{Field}`**: its boundary structure is parameter-dependent, so it carries
+**`Solid`**: its boundary structure is parameter-dependent, so it carries
 **no `Faces`/`Edges`** — you cannot `surface` / `bevel` / `loft` it. It is
 **additive** — it does *not* replace the canonical primitives; when you want a
 box with real faces you reach for `cube`, not a degenerate `superfrustum`. Its
@@ -808,8 +801,8 @@ plate ∖ weld(holes)       -- FOLD: aggregate the pattern, then subtract → on
 which the language makes explicit via **`weld`** rather than guessing — `x ∖ G`
 directly is an error pointing you at `weld`. **`weld`** is the `∪`-fold (merge a
 `Group(Solid)` into one solid — the non-convex counterpart to `hull`); add
-**`fillet:`** for a rounded (smooth-union) merge: `weld blobs fillet:0.2` (needs
-`Field` elements). Two more group aggregators double as **animation anchors**:
+**`fillet:`** for a rounded (smooth-union) merge: `weld blobs fillet:0.2`.
+Two more group aggregators double as **animation anchors**:
 `bounds g` is the axis-aligned bounding box (a `Solid` to fit/select against), and
 `g @ center` is the group's centroid `Frame` (a pivot), parameter-robust like
 `solid @ center`.
@@ -1630,7 +1623,7 @@ left implicit (both are transpiler concerns, **not** language semantics):
 ```aitna
 solid = sphere 2 ∪ cube 1
 shell = outer ∖ inner
-joint = smoothmin(sphere 0.6, cyl 0.2 1.5 |> move (0, 0, 0.4), k:0.2)   -- Field-gated
+joint = smoothmin(sphere 0.6, cyl 0.2 1.5 |> move (0, 0, 0.4), k:0.2)
 ```
 
 ### Structured authored object (radians, frames, group emit)
@@ -1786,7 +1779,6 @@ FrameSet      ring count:6 radius:2          Group   group [a,b]      ∅   empt
 
 | facet | example — needs / adds / drops |
 |---|---|
-| `Field` | `smoothmin(a,b,k:0.2)` needs it · `field(s)` adds it · `mesh(f)` drops it |
 | `Faces` | `surface`/`loft`/`faces s` need it · `smoothmin`, `superfrustum` have none |
 | `Edges` | `edges s` → `[Path]` · selective `bevel` needs it |
 | `Planar` | `extrude`/`fuse`/`inset` need it (a flat region) |
@@ -1831,7 +1823,7 @@ place     place fs of { pod }       ·  place fs of { f: Frame -> stud f }
 connect   connect ringTop ringBot with strut box 0.16  (one strut per pair; a frustum truss)
 mirror    mirror axis:x of { wing }                    (reflected copies)
 detail    panelize on face rows:3 cols:3 gap:0.08  ·  greeble on face count:9  ·  inset on face size:(.7,.4)
-coerce    mesh(fieldExpr)  ·  field(solidExpr)  ·  hull(group)
+coerce    hull(group)
 group [a,b] : Group (bundle, kept separate)   vs   a ∪ b : Solid (welded into one)
 ```
 

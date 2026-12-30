@@ -508,7 +508,14 @@ split is worth keeping at all — see TECH_DEBT "The pre/post-freeze parser spli
 Note the split is **not** just `#` vs `--`; it is also parenthesized-call-plus-
 clause vs juxtaposition, which is the construct that actually blocks these 23.
 
-## Rig diagnostics don't see INSIDE a stamping combinator — deferred, needs a fix
+## ~~Rig diagnostics don't see INSIDE a stamping combinator~~ BUILT (2026-12-29)
+
+**BUILT** in slice 0 of the symmetry plan: `check_instances` goes into the body of each layout,
+`mirror` included, and into each entry of a list. A `chain` of a segment whose joints are all free
+is `I-INERT` too, also with no driver, as the cheatsheet says. The same in another layout is silent
+on purpose: the keys of `airlock_keypad` and the buttons of `brushed_steel_panel` are free joints
+that wait for the engine. The text below is the finding as it was.
+
 
 `check_instances` (`checker.py:1120-1167`) is the gate for `E-INSTANCE` and
 `I-INERT` — "this instanced sub-shape can't move". It misses two shapes of
@@ -1190,6 +1197,28 @@ missing step, so it waits.
   such case on a chart coordinate (`orbital_ring`, plan §J.6), and the first
   scope lowers it.
 
+## Trigonometry in an asset shows a missing primitive — MEASURED, no build yet (2026-12-29)
+
+Alex: the compiler takes the positional complexity, so that a program states what the author
+means. So `sin`, `cos`, `atan2` and `acos` that only place a thing are a sign of a gap. A count
+over the 328 files of `aitna/gallery/`, `aitna/eval/programs/` and `aitna/assets/lib/`: 45 files
+have trigonometry, on 217 of 10,651 lines (2 %). A reading of the 16 files with the most gives
+three groups:
+
+1. **A joint that must reach a point.** The largest group: the hexapod legs, the Stewart legs, the rams of the
+   harbor crane, the maintenance gantry. Each writes a triangle in closed form by hand. The
+   language has no solver, by design (language brief §11), and this does not ask for one: a chain of
+   two links, and a ram between two pivots, are triangles with an exact answer. They can be
+   library functions.
+2. **A bar between two points** (`tower_crane`, `sensor_tower`): `atan2` and `sqrt` pose a cylinder.
+   `sweep(disc(r)) along segment(a, b)` says this today. So the gap is in the assets, or in how
+   the cheatsheet shows it.
+3. **Real mathematics**: an involute tooth, the sun over a mirror field, the limit of a hinge. It
+   stays.
+
+**Trigger:** the next mechanism that solves a leg or a ram by hand. Then group 1 becomes a
+library function with an eval round for its name.
+
 ---
 
 ## `superfrustum`, a smooth primitive with few parameters — RESERVED, not built
@@ -1199,7 +1228,13 @@ and a binding of the name is `E-BIND`. It names a superquadric frustum with the 
 size, roundness, taper, bulge, bend and hollow, from the SuperFrusta paper (Ganeshan et al.,
 2025). No kernel builds it. Until then, `cone`, `loft([...])` and `hull` make the shape.
 
-**Trigger:** an asset or a tool that needs one smooth primitive with few parameters.
+The blind eval r55 (2026-12-29) gave the primitive to 8 of 16 authors. Two used it, one call each, and the
+scores of the two groups were equal within the noise. The user, 2026-12-29: "keep Superfrustrum reserved
+for now. What I am interested in at this point is seeing how that might work with animation options. Agents
+don't know the Superfrustrum. That doesn't mean it's a bad shape." So the eval does not close the question.
+
+**Trigger:** the experiment with a MOVING superfrustum (a muscle, a squash, a bent stalk) shows a better
+result than `loft([...])`, or an asset or a tool needs one smooth primitive with few parameters.
 
 ---
 
@@ -1212,3 +1247,11 @@ Each member of a shape is a part with a name (`p::0__bar`), and a plain copy has
 joint would name it.
 
 **Trigger:** an asset that cannot put the plain geometry in a shape of its own.
+
+### The history of the IDE: what it does not do yet (2026-12-29)
+
+- **Agents that work in parallel.** `history.record(handle, state, act, { parent, move: false })`
+  puts a version under any version and leaves the user's work alone. An agent needs a compile
+  session of its own, because the panel's agent edits the live buffer. Trigger: that task starts.
+- **A merge of two branches.** `parents` is a list for this reason. No code writes two parents.
+- **Deleting one version.** Archive hides it. Trigger: a real history that fills the storage.

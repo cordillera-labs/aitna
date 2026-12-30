@@ -43,6 +43,8 @@ pub struct MarkGeom {
     pub u: f64,
     pub v: f64,
     pub theta: f64,
+    /// Did a layout give `theta`? Else the mark stands upright ([`MarkGeom::turn`]).
+    pub turned: bool,
 }
 
 impl MarkGeom {
@@ -53,6 +55,24 @@ impl MarkGeom {
         } else {
             (self.w, self.h)
         }
+    }
+
+    /// `_mark_turn` (`evaluator.py`): the turn `(cos, sin)` of the mark from the chart axes `tu`,
+    /// `tv` of its anchor. The `y` of the mark is `+Z` projected on the face. A face whose normal
+    /// is nearest to `±Z` keeps the chart axes, and a layout that turns its copies gives the turn.
+    fn turn(&self, n: [f64; 3], tu: [f64; 3], tv: [f64; 3]) -> (f64, f64) {
+        if self.turned {
+            if self.theta == 0.0 {
+                return (1.0, 0.0);
+            }
+            return (libm::cos(self.theta), libm::sin(self.theta));
+        }
+        if n[2].abs() > n[0].abs().max(n[1].abs()) {
+            return (1.0, 0.0);
+        }
+        let length = (tu[2] * tu[2] + tv[2] * tv[2]).sqrt();
+        let (c, s) = (tv[2] / length, -tu[2] / length);
+        if s.abs() < 1e-9 { (1f64.copysign(c), 0.0) } else { (c, s) }
     }
 }
 
@@ -179,8 +199,14 @@ pub fn relief_mesh(
     let e_v = e_guard(ch.e_v);
     let (u0, v0) = (mark.u, mark.v);
     let (w, h) = mark.wh();
-    let ru = curv_radius(ch, u0, v0, (0.5 * w / e_u, 0.0));
-    let rv = curv_radius(ch, u0, v0, (0.0, 0.5 * h / e_v));
+    let (_, n, tu, tv) = ch.sample(u0, v0);
+    let (ct, stn) = match mark.turn(n, tu, tv) {
+        // half a turn of a disc or a quad is no turn
+        (c, s) if c == -1.0 && s == 0.0 => (1.0, 0.0),
+        t => t,
+    };
+    let ru = curv_radius(ch, u0, v0, (0.5 * w * ct / e_u, 0.5 * w * stn / e_v));
+    let rv = curv_radius(ch, u0, v0, (-0.5 * h * stn / e_u, 0.5 * h * ct / e_v));
     let sag = [ru, rv]
         .into_iter()
         .flatten()
@@ -193,14 +219,8 @@ pub fn relief_mesh(
         (base_h + sink, base_h - depth)
     };
 
-    let th = mark.theta;
-    let (ct, stn) = if th != 0.0 {
-        (libm::cos(th), libm::sin(th))
-    } else {
-        (1.0, 0.0)
-    };
     let lift = |x: f64, y: f64, z: f64| -> (f64, f64, f64) {
-        let (xr, yr) = if th != 0.0 {
+        let (xr, yr) = if stn != 0.0 || ct != 1.0 {
             (x * ct - y * stn, x * stn + y * ct)
         } else {
             (x, y)
@@ -274,9 +294,8 @@ pub fn relief_footprint(ch: &Chart, mark: &MarkGeom, depth: f64, kind: &str) -> 
     let e_v = e_guard(ch.e_v);
     let (w, h) = mark.wh();
     let (o, n, tu0, tv0) = ch.sample(mark.u, mark.v);
-    let th = mark.theta;
-    let (tu, tv) = if th != 0.0 {
-        let (c, s) = (libm::cos(th), libm::sin(th));
+    let (c, s) = mark.turn(n, tu0, tv0);
+    let (tu, tv) = if s != 0.0 || c != 1.0 {
         (
             [
                 tu0[0] * c + tv0[0] * s,
@@ -292,8 +311,8 @@ pub fn relief_footprint(ch: &Chart, mark: &MarkGeom, depth: f64, kind: &str) -> 
     } else {
         (tu0, tv0)
     };
-    let ru = curv_radius(ch, mark.u, mark.v, (0.5 * w / e_u, 0.0));
-    let rv = curv_radius(ch, mark.u, mark.v, (0.0, 0.5 * h / e_v));
+    let ru = curv_radius(ch, mark.u, mark.v, (0.5 * w * c / e_u, 0.5 * w * s / e_v));
+    let rv = curv_radius(ch, mark.u, mark.v, (-0.5 * h * s / e_u, 0.5 * h * c / e_v));
     let (mut dev, mut ndot) = (0.0_f64, 0.999_f64);
     for (r, span) in [(ru, w), (rv, h)] {
         if let Some(rr) = r {
@@ -954,7 +973,11 @@ fn arrangement(
         if ok {
             break;
         }
-        rot_a += ROT0 * 1.6180339887;
+        // Ten decimals, as the reference has. The std constant has other bits, and the
+        // relief goldens hold the result of these.
+        #[allow(clippy::approx_constant)]
+        let phi = 1.6180339887;
+        rot_a += ROT0 * phi;
     }
     let rpolys: Vec<Vec<P2>> = fps.iter().map(|fp| rot(&fp.poly, rot_a)).collect();
     let signs: Vec<f64> = rpolys
@@ -1347,6 +1370,43 @@ mod tests {
     const UP: [f64; 3] = [0.0, 0.0, 1.0];
     const TU: [f64; 3] = [1.0, 0.0, 0.0];
     const TV: [f64; 3] = [0.0, 1.0, 0.0];
+
+    /// A mark stands upright on each wall and slope, and it is never mirrored.
+    #[test]
+    fn a_mark_stands_upright() {
+        let mark = MarkGeom {
+            kind: "quad".into(), w: 1.0, h: 1.0, r: 0.0, u: 0.5, v: 0.5, theta: 0.0, turned: false,
+        };
+        let (cross, dot) = (
+            |a: [f64; 3], b: [f64; 3]| {
+                [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+            },
+            |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+        );
+        for i in 0..200 {
+            let (a, b) = (f64::from(i) * 0.7, (f64::from(i) * 0.31).sin());
+            let r = (1.0 - b * b).sqrt();
+            let n = [r * a.cos(), r * a.sin(), b];
+            // any pair of axes of the face
+            let t = cross(n, if i % 2 == 0 { UP } else { TV });
+            let l = dot(t, t).sqrt();
+            let tu = t.map(|k| k / l);
+            let tv = cross(n, tu);
+            let (c, s) = mark.turn(n, tu, tv);
+            assert!((c * c + s * s - 1.0).abs() < 1e-12);
+            if n[2].abs() > n[0].abs().max(n[1].abs()) {
+                assert_eq!((c, s), (1.0, 0.0));
+                continue;
+            }
+            let x = [0, 1, 2].map(|k| c * tu[k] + s * tv[k]);
+            let y = [0, 1, 2].map(|k| c * tv[k] - s * tu[k]);
+            assert!(x[2].abs() < 1e-8 && y[2] > 0.5, "{n:?}: {x:?} {y:?}");
+        }
+        // the front of a body: the chart runs down there
+        assert_eq!(mark.turn([0.0, 1.0, 0.0], TU, [0.0, 0.0, -1.0]), (-1.0, 0.0));
+        let laid = MarkGeom { turned: true, ..mark };
+        assert_eq!(laid.turn([0.0, 1.0, 0.0], TU, [0.0, 0.0, -1.0]), (1.0, 0.0));
+    }
 
     #[allow(clippy::too_many_arguments)]
     fn fp(

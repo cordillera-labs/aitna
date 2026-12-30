@@ -49,6 +49,17 @@ geometry's arc-length U.
     travel that the sliders leave free; at 0 only the sliders move it.
   - The mechanism review samples the six sliders, alone and together, and finds no contact.
 
+## Furniture
+
+- **bombe_chest** — a chest of drawers with a bulging front, a marble top and brass handles.
+  - **Every piece is a cut of one block.** The drawer fronts, the inlaid line and the handles are
+    layers of the same loft, so `bulge` moves them all.
+  - **The dovetails fit by construction.** The sides carry the tails, from one `tail` and one
+    layout. The front and the back are what the sides leave. At the front, `lap` hides the ends.
+  - **Patterns draw the wood.** `frame:` is the trunk of the tree, `rings` are the years, and
+    `phase:` moves them. The same `phase:` makes the veins of the marble. No image is used.
+  - `show` mixes the clock with the three sliders, as in `stewart_platform`.
+
 ## Working machine
 
 - **portal_harbor_crane** — a level-luffing dockside crane at 1:20 (one unit is 20 m) that
@@ -133,3 +144,8 @@ EEVEE/shaded render to see the texturing (`AITNA_SHADED=1`); Workbench shows fla
   the same machinery — brushed (wave), cast (voronoi), shot-peened (dots), machined
   (noise) metal. The `range:` upper bound on `normal:` is the bump amplitude; smooth
   patterns need a larger swing than stepped ones. Needs `AITNA_SHADED=1`.
+
+## A whole environment
+
+`speedway`, a racetrack in one file, is in [`aitna/environments`](../environments/README.md). It is too
+large for the comparison gates that read this folder.

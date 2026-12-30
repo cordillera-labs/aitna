@@ -50,7 +50,7 @@ Keywords are the union of the §17 keyword table. A keyword is never an identifi
 
 ```
 Sort   S  ::= Point | Path | Surface | Solid | Frame | FrameSet | Group(τ) | Empty(S)
-Facet  φ  ::= Field | Faces | Edges | Planar | Closed | OneSided | TwoSided
+Facet  φ  ::= Faces | Edges | Unbounded | Planar | Closed | OneSided | TwoSided
             | Framed | Uniform
 Type   τ  ::= S{φ…}                                  (a sort + a capability set)
 ```
@@ -131,9 +131,9 @@ table is brief §3.3; this section states the ones the checker decides):
 ### 3.1 Primitives (introduce — closed rows)
 
 ```
-──────────────────────────  cube/box/cyl/cone/prism : Solid{Field,Faces,Edges}
-──────────────────────────  sphere                  : Solid{Field}
-──────────────────────────  halfspace                : Solid{Field,Faces}
+──────────────────────────  cube/box/cyl/cone/prism : Solid{Faces,Edges}
+──────────────────────────  sphere                  : Solid
+──────────────────────────  halfspace                : Solid{Unbounded,Faces}
 ──────────────────────────  disc/quad/square/ngon/polygon/plane/annulus/sector : Surface{Planar,OneSided,Edges}
 ──────────────────────────  circle/rect              : Path{Closed,Planar,Framed}
 ──────────────────────────  polyline/catmull/arc/elbow : Path{Framed}
@@ -144,12 +144,8 @@ table is brief §3.3; this section states the ones the checker decides):
 
 ```
 Γ ⊢ a : S{Φ}
-─────────────────────────────────────  move/rotx/roty/rotz/rotate/uniform-scale
-Γ ⊢ a |> move … : S{Φ}                  (row unchanged)
-
-Γ ⊢ a : S{Φ}        scale is non-uniform
-──────────────────────────────────────  scale (x,y,z), x,y,z not all equal
-Γ ⊢ a |> scale … : S{Φ \ {Field}}       (keep Faces/Edges/Planar/Closed; DROP Field)
+─────────────────────────────────────  move/rotx/roty/rotz/rotate/scale
+Γ ⊢ a |> move … : S{Φ}                  (row unchanged, also for a scale that is not uniform)
 ```
 
 The subject is geometry, a Frame, an Axis or a FrameSet. A transform of a point, a vector or
@@ -269,7 +265,7 @@ option that stays correct under `mirror` and non-uniform `scale`.
 ```
 Γ ⊢ a : Solid{Φ_a}   Γ ⊢ b : Solid{Φ_b}
 ────────────────────────────────────────────────────  a ∪ b / a ∩ b / a ∖ b
-Γ ⊢ a ⊕ b : Solid{Faces, Edges, Field iff Field∈Φ_a∩Φ_b}
+Γ ⊢ a ⊕ b : Solid{Faces, Edges}
 
 Γ ⊢ a : Surface{Planar,…}   Γ ⊢ b : Surface{Planar,…}   (coplanar†)
 ────────────────────────────────────────────────────  a ∪ b / a ∩ b / a ∖ b
@@ -296,16 +292,29 @@ option that stays correct under `mirror` and non-uniform `scale`.
   · a group on the RIGHT (`x ∖ G`) is a FOLD, not a map ⇒ E-SORT (aggregate: `x ∖ weld(G)`)
   · a heterogeneous (non-Uniform) group ⇒ E-SORT
 
-Γ ⊢ a : Solid{…,Field}   Γ ⊢ b : Solid{…,Field}
-────────────────────────────────────────────────  smoothmin(a,b,k:_)  (Field-gated)
-Γ ⊢ smoothmin(a,b) : Solid{Field}                  (DROP Faces, Edges; k = smoothness)
+Γ ⊢ a : Solid{…}   Γ ⊢ b : Solid{…}
+────────────────────────────────────────────────  smoothmin(a,b,k:_)  (any solid has a distance)
+Γ ⊢ smoothmin(a,b) : Solid                         (DROP Faces, Edges; k = smoothness)
+    a call with no `k:` has 0.05, and `smoothmin(a, b, k: 0)` = `a ∪ b`, exactly
+
+  Let d_i be the signed distance to piece i, negative inside. The solid is { x : B(x) ≤ 0 }:
+    B = min over w of  Σ w_i·d_i − (k/2)·(1 − Σ w_i²),   w_i ≥ 0, Σ w_i = 1
+  Two pieces give min(d₁, d₂) − h²k/4, with h = max(k − |d₁ − d₂|, 0)/k.
+  · nested calls with the SAME k are ONE blend of all their pieces, so the order has no effect
+  · with another k the pieces blend by the reach that both calls share, and the rest of the greater
+    k belongs to its own call. Let G(u) = ½(1 − Σ u_i²), v = w_a + w_b and m = min(k₁, k₂). Then
+    smoothmin(smoothmin(a, b, k: k₁), c, k: k₂) has
+      B = min over w of  Σ w_i·d_i − m·G(w_a, w_b, w_c) − (k₁−m)·v·G(w_a/v, w_b/v) − (k₂−m)·G(v, w_c)
+    A deeper tree has one such step between each two of its sorted k. So the solid is continuous
+    in each k
+  · each other operand gives the distance to its solid; a union of pieces gives the least d_i
 
 bevel : Solid{…,Edges} → Solid{Faces}              (CONSUMES Edges; error if no Edges)
         | Surface{Planar,Φ} → Surface{Planar,Φ}    (no effect: a region has no edge of a
                                                     solid; W-BEVEL-FLAT recommends `round`)
 
-offset d : Solid{Φ} → Solid{Φ}                     (metric offset; row UNCHANGED — NOT
-         | Surface{Planar,Φ} → Surface{Planar,Φ}    Field-gated: single-shape offset is
+offset d : Solid{Φ} → Solid{Φ}                     (metric offset; row UNCHANGED:
+         | Surface{Planar,Φ} → Surface{Planar,Φ}    a single-shape offset is
 round  r : (same signature as offset)               native to B-rep, 2-D contour, and SDF)
          on a Surface{Planar}: one exact outline, or E-CAP (§3.4, "Rounded corners of a
          flat region")
@@ -316,11 +325,11 @@ round  r : (same signature as offset)               native to B-rep, 2-D contour
 ### 3.4 Build ↑ / extract ↓ (the dimension ladder)
 
 ```
-extrude  : Surface{Planar} → Solid{Field,Faces,Edges}        (needs Planar)
-thicken  : Surface{…}      → Solid{Field,Faces,Edges}
-shell    : Surface{…}      → Solid{Field,Faces,Edges}        (lift to slab; = thicken)
+extrude  : Surface{Planar} → Solid{Faces,Edges}        (needs Planar)
+thicken  : Surface{…}      → Solid{Faces,Edges}
+shell    : Surface{…}      → Solid{Faces,Edges}        (lift to slab; = thicken)
          | Solid{Φ}        → Solid{Φ}                        (hollow to a wall; row unchanged)
-revolve  : Surface → Solid{Field} ; Path → Surface (dimension by SORT, not closedness:
+revolve  : Surface → Solid ; Path → Surface (dimension by SORT, not closedness:
            a closed loop lathes a WATERTIGHT shell{Edges} — circle → torus — with no OneSided
            flag; an open generatrix lathes an open sheet{OneSided,Edges}. Want a solid of
            revolution: revolve the filled region)
@@ -337,7 +346,7 @@ revolve  : Surface → Solid{Field} ; Path → Surface (dimension by SORT, not c
            composed transform (ẑ fixed, centre on the axis, in-plane similarity); the flat
            check transports the profile normal by the covector law (§3.2.1). Static twins:
            W-REVOLVE-FLAT (centered/unknown) · I-REVOLVE-BAND (known off-axis).
-loft a b : dimension by SORT: both Surface regions → Solid{Field} (capped); both Paths →
+loft a b : dimension by SORT: both Surface regions → Solid (capped); both Paths →
            Surface (closed loops → a seamless tube{Edges}, open chains → a sheet{OneSided,Edges});
            topology must agree (both closed or both open)
            (ruled, uncapped); one of each → E-CAP (a loop can't rule onto an arc)
@@ -348,18 +357,18 @@ loft a b : dimension by SORT: both Surface regions → Solid{Field} (capped); bo
            and no Surface → E-SORT
            which point of `b` goes with which point of `a`: the section rule below
 loft [a, b] = loft a b
-loft [a, b, c, …] : the same rule over ALL sections: only Surface regions → Solid{Field,Edges};
+loft [a, b, c, …] : the same rule over ALL sections: only Surface regions → Solid{Edges};
            at least one Path and all closed → a tube; all open Paths → a sheet; an open one
            and a closed one → E-CAP
            ONE surface, smooth through the sections, or straight between them with
            `ruled: true` ("A loft through three or more sections" below)
 sweep p along r : r Path{Framed} (rail needs Framed); result profile-keyed —
-                  p Surface | Path{Closed} → Solid{Field}        (tube)
+                  p Surface | Path{Closed} → Solid        (tube)
                   p Path (open)            → Surface{OneSided,Edges}  (ruled ribbon)
                   a TUBE whose skin folds through itself is REFUSED at realize
                   (the self-crossing side-condition below this block)
 fill     : Path (closed, in one plane) → Surface{Planar,OneSided,Edges}
-         | Surface{Closed}     → Solid{Field,Faces,Edges}
+         | Surface{Closed}     → Solid{Faces,Edges}
 
 ∂ / boundary : Solid → Surface{Closed} | Surface → Path{Closed}
              | Path → Point | (Closed value) → Empty            (∂∂ = ∅)
@@ -723,11 +732,13 @@ it explicitly or apply `f` before grouping.
 ### 3.6 Coercions (explicit representation swap)
 
 ```
-mesh  : Solid{…,Field} → Solid{Faces,Edges}     (DROP Field)
-field : Solid          → Solid{Field}           (DROP Faces,Edges)
-hull  : Group | value… → Solid{Field,Faces,Edges}   (one or more operands)
+mesh  : Solid          → Solid{Faces,Edges}     E-UNBUILT
+hull  : Group | value… → Solid{Faces,Edges}   (one or more operands)
                        | Surface{Planar,OneSided,Edges}   (the text shows one plane, or `flat: true`)
 ```
+
+**`field(s)` is retired** (`E-NAME`, 2026-12-29). It added a facet `Field`, "this solid has a distance", that
+`smoothmin` and a rounded `weld` asked for. Each solid has a distance, so the facet is gone too.
 
 **`hull`.** `hull(x)` is the convex hull of the set of all points of `x`. `hull(a, b, …)` is
 `hull([a, b, …])`, `a |> hull(b)` is `hull(a, b)`, and an operand can be a list. `hull()` is
@@ -769,13 +780,13 @@ hull  : Group | value… → Solid{Field,Faces,Edges}   (one or more operands)
 
 Group aggregators (reduce a Group to one value — the fold side of §3.5):
 ```
-weld g            : Group(Solid)          → Solid{Faces,Edges, Field iff elem Field}   (∪-fold)
+weld g            : Group(Solid)          → Solid{Faces,Edges}   (∪-fold)
                   | Group(Surface{Planar}) → Surface{Planar,OneSided,Edges}            (planar ∪-fold)
 weld g            : Group(Solid)          → Solid          (∪-fold; exact union of the group)
-weld g fillet:r   : Group(Solid{Field})   → Solid{Field}    (fillet:r rounds seams via a
-                    rolling-ball morphological closing — a true radius; needs Field ⇒ else E-CAP.
-                    k: is a kept alias for fillet: on weld. DISTINCT from smoothmin's k smoothness.)
-bounds g          : Group | shape         → Solid{Field,Faces,Edges}   (AABB box; fit/extent handle)
+weld g fillet:r   : Group(Solid)   → Solid    (fillet:r rounds seams via a
+                    rolling-ball morphological closing — a true radius; each solid has a distance, so none is refused.
+                    `k:` is E-ARG here. It is the smoothness of `smoothmin`, which is not a radius.)
+bounds g          : Group | shape         → Solid{Faces,Edges}   (AABB box; fit/extent handle)
 g @ center        : Group → Frame         (centroid pose — an animation pivot / anchor; also Solid @ center/axis)
 ```
 
@@ -1147,6 +1158,30 @@ free**: a `Group{rig}` element poses through the chart frame (§5 rest pose), so
 pivots/axes map by `χ_S` — a button's slide-depress runs along `n̂` (depresses *into* the
 deck).
 
+**A row on a path.** A framed path is a 1-D domain, as a charted surface is a 2-D one:
+
+```
+Γ ⊢ P : Path{Framed}      Γ ⊢ e : T
+─────────────────────────────────────────────
+Γ ⊢ linear(count: n, …) along P of { e } : Group{Uniform} of T
+```
+
+Copy `j` has its origin at `P @ uⱼ` and the basis `(X, Y, Z)`. With no `offset:`, `uⱼ = j/(n − 1)`, and
+`uⱼ = j/n` on a closed path; one copy sits at `u = ½`. With `offset: d`, `uⱼ = ½ + (j − (n − 1)/2)·d/L`,
+where `L` is the arc length of `P`. A row that is longer than `L` is refused at the build.
+
+- `X` is the unit tangent of `P` at `uⱼ`, exact from the pieces of `P` (§3.7.1).
+- `Y` is the chord of the ribbon `sweep(segment((−h, 0, 0), (h, 0, 0))) along P` at `uⱼ`, with its part
+  along `X` removed, and `Z = X × Y`. So a row on the path and a row on that ribbon have one law.
+- With `up: v`, `Z = v/‖v‖`, `X` is the tangent with its part along `Z` removed, and `Y = Z × X`. Where
+  the path runs along `v` there is no `X`, and the build refuses the row.
+- `roll: θ` turns `Y` and `Z` about `X`. `up:` and `roll:` together are `E-ARG`.
+
+`at:`, `gap:`, `spread:`, `facing:` and an `offset:` that is a vector are `E-ARG` with `along`, and so is
+`on S` beside it. `up:` and `roll:` without `along` are `E-ARG`. An edge selection as `P` is refused at
+the build: it can hold several paths. The result carries the rig of `e`, as each layout does. No other
+layout takes `along` (`evaluator.py::_rail_frames`, `compile.rs::rail_stamps`).
+
 **`place` and `map` refuse `on S` (`E-ARG`).** `C` in the rule above is `{grid, linear,
 ring, radial}` — the four heads that DEFINE a chart layout. `place` is the sole consumer
 of the `FrameSet` `C` produces; it poses that FrameSet's own frames and reads nothing
@@ -1159,6 +1194,14 @@ define. Both cases are `E-ARG`, steering to `grid`/`linear`/`ring`/`radial … o
 the arrays inside a copy count too. The checker refuses a constant count over the limit
 with `E-ARG`. A computed count is refused before a frame exists, with the same text.
 `panel` and `fracture` have the same limit on their pieces, at evaluation only.
+
+**The limit on nested definitions (AF-118).** An evaluation is inside at most 256 definitions
+at one time. A `let`, a `param`, a `part`, the body of a `fn` and an instance each count as one.
+One more is `E-CONSTR`, and the part that asks for it is lost. A kernel that has too little
+memory for large expressions inside these definitions refuses with `E-CONSTR` too. It must not
+end the process. The checker refuses a `fn` or a shape that needs its own value each time,
+directly or through another one (`E-CONSTR`). A use under a closure or an `of` can run zero
+times, so `map(count: min(n, 1)) of { i -> tree(n - 1) }` is legal and ends.
 
 **`by:<port>` — the stamping family's seat selector (§C of the seating decisions).**
 `place`, `grid`, `linear`, `ring`, `radial`, `scatter` and `map` take a named argument
@@ -1179,9 +1222,29 @@ procedural pattern rides the surface (geometry-following, seam-correct wrap on t
 axis of a wall) instead of the world-space `box`/`triplanar`/`generated` projections. It is
 the SAME χ_S the mount/placement consumers use, applied to loop UVs: a flat face/cap maps to
 the metric rectangle (§3.8's `metric=True` tier), a cylinder wall wraps `u` a full turn with
-`v` scaled by circumference so tiles stay square. Non-metric or non-analytic targets (tubes,
-boolean-made faces) fall back to `box` — never a silently sheared map. (A charted region has
-one chart; a `faces …` family textures per-face.)
+`v` scaled by circumference so tiles stay square. A target with no chart of its own (a whole
+part, a tube, a set of faces that is not one plane) falls back to the box projection, never to a
+silently sheared map. A pattern then takes the 2-D reading of each face (*The metre tile*,
+§ appearance). So `finish box with: tiles uv: chart` puts the pattern on each side of the box.
+A set of faces is one plane when `‖Σ Aᵢn̂ᵢ‖ ≥ 0.9999 · Σ Aᵢ` over its faces.
+
+**A `with:` list on a face selector** follows the law of the list on an array (§3): copy `i` takes
+entry `i mod len`. `finish (planar(normal: (0,0,1)) on tiles) with: [a, b]` paints the top of each
+copy. With a list, `planar` names the outermost face along the normal of EACH part of each copy
+(`select::each_copy`). On a part that is no array, a list paints its first entry.
+
+**A list as the TARGET** is one finish for each entry, in the order of the list:
+`finish [t₀ … tₙ₋₁] with: m` ≡ `finish tᵢ with: m` for each `i`, and
+`finish [t₀ … tₙ₋₁] with: [m₀ … mₖ₋₁]` ≡ `finish tᵢ with: m_(i mod k)`. So six parts with three materials
+take A B C A B C. The list of materials counts the ENTRIES: an entry that is an array takes ONE
+material on all its copies, also when it is the only entry (`finish [bank] with: [a, b]` paints the
+whole `bank` with `a`, and `finish bank with: [a, b]` cycles over its copies). An entry is a part, a
+face, `bank.cap`, an instance or `all`. The name of a `let` or a `surface` that holds a list is that
+list. A part that comes two times takes the LAST material, as two `finish` lines do
+(`N-FINISH-OVERRIDE`). More materials than entries is `N-MATERIAL-COUNT`. Each of these is an error,
+because it finishes nothing: an empty list (`E-ARG`), a list inside the list, a `let` solid that is no
+part, and a selector that reads a list (`planar(…) on [a, b]`) (`E-SORT`).
+(`refgraph.finish_entries`, `sem::finish_entries`.)
 
 **Channel-valued textures** (step 4a) ride this substrate: `roughness`/`metallic` accept a
 grayscale Texture (luminance drives the scalar over the chart — a worn/patchy PBR surface),
@@ -1195,7 +1258,8 @@ Texture, a number (a constant scalar) or a Vec3 (an unresolved constant); any ot
 sort is `E-SORT`. The checker carries a payload facet on the Texture sort (`TexScalar`
 or `TexColour`; absent = unresolved) and `TexTree` on a composed value. A `TexColour`
 mask is `E-SORT`; `a` and `b` of two different resolved payloads are `E-SORT`. A
-`TexTree` value at `normal:` or `emission:` is `E-TEX-CHANNEL`. The evaluator returns
+`TexTree` value at `emission:` is `E-TEX-CHANNEL`. At `normal:` its luminance is the bump
+height, as for a leaf. The evaluator returns
 `TexOp("mix", [a, b, m])` and refuses a tree deeper than 16 or with more than 256 nodes.
 
 **The ring operations and the point functions** (texture-sort plan step 2, ruling R5). A
@@ -1227,7 +1291,7 @@ hi)` is `smoothstep(t, lo, hi)`. Each of the three maps is one meaning on two so
 sort of the first argument selects the lift. With an Ease first, the map lifts over time
 and the result is an Ease (§9.2); with a Texture first, it lifts over the surface and the
 result is a Texture; an `Any` first argument types as `Any`. A Texture result carries
-`TexTree`, so `E-TEX-CHANNEL` applies at `normal:` and `emission:`.
+`TexTree`, so `E-TEX-CHANNEL` applies at `emission:`.
 
 The evaluator returns `TexOp("mul" | "add" | "sub", [a, b])` and `TexOp("smoothstep" |
 "clamp" | "remap", [t, lo, hi])`, under the same size bound as `mix`. It folds nothing: a
@@ -1300,6 +1364,24 @@ object space. The local axes are `z` = the normal, `y` = the up and `x = y × z`
 `local(p) = (p_y, p_z, p_x)`. A directional kernel (`wave`, `gradient`) varies along local
 `z`, which is object `X`.
 
+*A stated frame.* `frame: F` on a procedural leaf (plan §5.3, ruling S4) replaces the
+default frame. `F` is a `Frame` in the object space of the part, with origin `c`, normal
+`n̂` and up `û`. Its local axes are `a_z = n̂`, `a_y = û` and `a_x = û × n̂`. With `pitch: d`,
+`q_i = a_i·(p − c)·k`. With `scale: s`, `q_i = s·(a_i·(p − lo) − m_i) / w_i`, where
+`m_i = Σ_k min(a_ik·span_k, 0)` and `w_i = Σ_k |a_ik·span_k|` give the extent along `a_i` of
+the bounding box, and `q_i = s/2` where `w_i ≤ 10⁻¹²`. So `c` has no effect with `scale:`.
+`stretch: h` with `h > 0` then divides the coordinate along the normal, `q_z := q_z / h`, so
+the field is `h` times longer along `n̂`. It takes the default frame when no `frame:` stands.
+`frame:` or `stretch:` on an image leaf is `E-ARG`. So is a finish with `uv:chart`, or of a
+flush decal, whose material reaches such a leaf: each reads a 2-D coordinate. A value of another sort is `E-SORT`.
+(`texbake::framed_coord`, `texfield.framed_coord`.)
+
+*The phase of a banded leaf.* `phase: f` on a `wave` or a `rings` leaf `l` is the operation
+`phase(l, f)`. At a sample `σ` it adds the scalar `φ = L(f(σ))` to the number of bands before
+the kernel takes its fraction, so `φ = 1` is one whole band and gives `l` again. `f` is a scalar
+field or a number, and it reads the same sample as `l`. A coloured field is `E-SORT`, and
+`phase:` on another pattern or on an image is `E-ARG`.
+
 *The units of a solid leaf.* With `pitch: d`, `q = local(p)·k` with `k = 1 / max(d, 10⁻⁶)`:
 one repeat every `d` metres. With `scale: s`, `q = s·local(g)` with `s = max(s, 10⁻⁴)` and
 `g_a = (p_a − lo_a) / span_a` per object axis `a`, where `lo` and `span` are the bounding box
@@ -1332,6 +1414,14 @@ face of a box lies on a lattice plane of `g` at every whole `scale:`, and the of
 that face in the middle of a cell, so the field on it does not depend on the last bit of a
 coordinate.
 
+*A face across the cells.* A `pitch:` can put a flat face at any height of a cell, also in the
+border of two cells or in a line of a `grid`. Let `n` be the outward unit normal of the face in
+texture space, along the axes of `q`. For `checker`, `grid` and `dots`, each axis `a` with
+`|n_a| ≥ 1 − 10⁻⁶` reads `q'_a = ⌊q'_a − 10⁻³·sign(n_a)⌋ + ½`: the middle of the cell on the
+inner side of the face. So a face has the lines, the squares and the dots of ONE layer of cells,
+and the last bit of a coordinate decides nothing. No other face changes
+(`texbake::on_flat_face`, `texfield.on_flat_face`, `aitnaFlat`).
+
 | Kind | SOLID reading at `q` |
 |---|---|
 | `checker` | `base` where `⌊q'_x⌋ + ⌊q'_y⌋ + ⌊q'_z⌋` is even, else `accent` |
@@ -1339,7 +1429,8 @@ coordinate.
 | `dots` | `mix(base, accent, 1 − smoothstep(0.26, 0.34, F1(q', 0.35)))` |
 | `voronoi` | `mix(base, accent, clamp(F1(q', 1), 0, 1))` |
 | `noise` | `fbm(q')` |
-| `wave` | `mix(base, accent, band(q_z · 10 / π²))` |
+| `wave` | `mix(base, accent, band(q_z · 10 / π² + φ))` |
+| `rings` | `frac(√(q_x² + q_y²) + φ)` |
 | `gradient` | `clamp(q_z, 0, 1)` |
 
 The 2-D reading at `(x, y)`, with the repeat count `s` (`scale:`, or `1 / pitch`):
@@ -1351,15 +1442,16 @@ The 2-D reading at `(x, y)`, with the repeat count `s` (`scale:`, or `1 / pitch`
 | `dots` | `mix(base, accent, 1 − smoothstep(0.26, 0.34, F1₂(s·(x, y), 0.35)))` |
 | `voronoi` | `mix(base, accent, clamp(F1₂(s·(x, y), 1), 0, 1))` |
 | `noise` | `clamp(½ + ½ · Σₒ₌₀³ 2⁻ᵒ N₂(2ᵒ s·(x, y)) / 1.875, 0, 1)` |
-| `wave` | `mix(base, accent, ½ + ½ sin(20 s x / π))` |
+| `wave` | `mix(base, accent, ½ + ½ sin(20 s x / π + 2πφ))` |
+| `rings` | `frac(s·√((x − ½)² + (y − ½)²) + φ)` |
 | `gradient` | `clamp(s x, 0, 1)` |
 
 `F1₂` and `N₂` are the 2-D forms: the nine cells around `⌊·⌋` and the hash `hash2`, and a
 gradient of angle `2π·r` at each corner (`texbake::perlin`, `texbake::voronoi_f1`). A
 `pitch:` leaf on a periodic 2-D mapping bakes a seamless tile (`texbake::metric_tile`).
 
-The colour rules are the same in both readings. `noise` and `gradient` with fewer than two
-`colours:` give the grey `(f, f, f)`, and with two give `mix(base, accent, f)`. The other
+The colour rules are the same in both readings. `noise`, `gradient` and `rings` with fewer
+than two `colours:` give the grey `(f, f, f)`, and with two give `mix(base, accent, f)`. The other
 five kinds take `base` and `accent` from `colours:`, and with fewer than two the grey ends
 `(0.75, 0.75, 0.75)` and `(0.18, 0.18, 0.18)`. `range: (lo, hi)` remaps the field once at
 the leaf output, `lo + (hi − lo)·c` per component; with no `colours:` on the five two-tone
@@ -1369,7 +1461,9 @@ kinds the range REPLACES the grey ends and is not applied again (R14).
 sample (plan §10.1). The GLB writer and the Blender reference unwrap each material on its
 parts with one method (`atlas::Atlas`, `aitna/bpy/bake.py`), bake the same field into
 the atlas, and sample it through the atlas coordinate. A tree that reads only `uv` (image
-leaves) keeps the image's own tile. A decal bakes its footprint rectangle.
+leaves) keeps the image's own tile. A decal bakes its footprint rectangle. On a face with a
+texture, the GLB writer bakes the face to an atlas in each `uv:` mode, and mixes the decal over
+the base colour of the face at each texel.
 
 *The chart tile.* Under `uv:chart` the 2-D reading bakes the unit cell `[0, 1)²` once and
 the sampler repeats it. One chart unit is ONE metric length: the longer side of a flat
@@ -1378,10 +1472,23 @@ closes at `u = 1` and can pass `v = 1`. So the repeat must have no seam. For `no
 `voronoi` and `dots` the realizer takes `n = max(1, ⌊scale + ½⌋)` cells per unit, sets
 `scale = n` and wraps the lattice index modulo `n`. For `wave` it takes
 `c = max(1, ⌊scale·10/π² + ½⌋)` whole cycles and sets `scale = c·π²/10`.
-`checker`, `grid` and `gradient` keep the author's count: an odd `checker` count puts two
+`checker`, `grid`, `rings` and `gradient` keep the author's count: an odd `checker` count puts two
 like squares side by side at the wrap. A `pitch:` leaf keeps its metric tile.
 (`texbake::TexSpec::for_chart`, `texfield.for_chart`.) A wall taller than its
 circumference repeats the cell every circumference, with no seam.
+
+*The metre tile.* When `uv:chart` names a whole part, or a region that has no chart, each
+procedural leaf takes the 2-D reading over the BOX projection, as an image leaf does there.
+The box projection drops the axis of the largest component of the face normal `n̂`. From
+outside, `u` runs to the right and `v` up on each side, so no picture is mirrored: `v` is `+Z` on
+a wall, `+Y` on the top and `−Y` on the bottom, and `u` is `v × n̂`. A `pitch: p` leaf
+reads it in metres from the corner of the bounding box in texture space, as an image leaf does, and its tile repeats:
+8 cells for `noise`, `voronoi` and `dots`, 2 for `checker`, 1 for `grid`, one band for `wave`
+(`texbake::metric_tile`). A `scale:` leaf reads it over the bounding box. The pattern has a seam
+where the dropped axis changes. A `gradient` or `rings` with a `pitch:`, or a `pitch:` leaf
+inside a composed texture, has no tile, so the whole material keeps the solid reading, in which that pitch is
+metric (`finish::reads_tile`, `render.py::_reads_tile`).
+A `pitch:` leaf alone on a flat face or a cylinder wall reads the same metres.
 
 *The height of `normal:`.* The bump channel reads the luminance of the leaf as a height
 `h`. One unit of `h` is `R = BUMP_RELIEF_M` metres of relief (`texfield.BUMP_RELIEF_M`,
@@ -1403,12 +1510,16 @@ other reader of a face normal (a projection, a selector, a seat) reads the geome
 normal of the face. Under a transform the shading normal follows the covector law of
 §3.2.1.
 
-*The strip.* A tree whose leaves are all `wave` leaves with one `pitch:` p is a function
-of `t = x·10/(π²·p)` alone, where `x` is the texture-space X (the wave kernel above). An
+*The strip.* A tree whose leaves are all `wave` leaves with a `pitch:`, and no `frame:`,
+`stretch:` or `phase:`, is a function of the texture-space X alone (the wave kernel above). Let `p` be the shortest pitch of which
+the pitch of each leaf is a whole fraction; for one pitch, `p` is that pitch. The tree then
+has one period of `t = x·10/(π²·p)`. An
 atlas holds a fixed number of texels over the whole part and cannot resolve a fine pitch
 on a large part. When the texels that the tree asks for over the longest axis of a part
-pass the largest atlas side (`atlas::density`, 1024 texels unless `--texture-size` fixes
-it), the realizer holds the channel group in a 1-D strip of 128 texels per period instead.
+pass the largest atlas side (`atlas::density`, 1024 texels unless `--texture-size` is
+smaller), the realizer holds the channel group in a 1-D strip of 128 texels per period instead.
+With `n > 1` repeats of the finest wave in `p`, the strip has the smallest power of two that
+is at least `8·n` texels, from 128 to 4096, and a tree with `n > 1024` has no strip.
 The GLB writes one extra `TEXCOORD_k` with `u = t` and a `v` along the face direction
 perpendicular to X, and the texture names `texCoord: k` with a REPEAT sampler. Blender
 reads the same coordinate through a UV map. The channel groups are `base_colour`, the pair
@@ -1534,7 +1645,22 @@ generalization of §3.8's point placement: where `surf @ (u,v)` lands one Frame,
 normal, so a quad bends around a cylinder wall — an embed is a realize-layer
 conforming operation, not a rigid seat). The value carries the `Charted` facet:
 it is *not* a free operand — booleans, `attach`, transforms, `extrude`, and
-`part`-binding refuse it (`E-CAP`); its consumers are:
+`part`-binding refuse it (`E-CAP`).
+
+**A mark stands upright.** At the anchor of the mark, let `n̂` be the outward normal and `ẑ` the `+Z`
+of the shape. The `y` of the profile is `ẑ` projected on the face, `(ẑ − (ẑ·n̂) n̂)` made unit, and its
+`x` is `y × n̂`. So from outside, `x` runs to the right and `y` up on each wall and slope. Two marks
+keep other axes:
+
+- When `|n̂_z| > max(|n̂_x|, |n̂_y|)`, the face is nearly level and the projection of `ẑ` is short. The
+  mark then keeps the axes `(t̂_u, t̂_v)` of the chart: on a flat top `y` is `+Y`, and on a flat bottom
+  `−Y`. The box projection of a picture has the same limit (`texbake::box_project`).
+- A layout that turns its copies (`ring`, `radial`) gives the turn from the axes of the chart. There the
+  direction of a copy says where it is on the ring: an arrow on a `ring` points outward, and an upright
+  arrow would point outward at one copy only.
+
+The place of the mark, `@ (u, v)`, does not depend on the turn (`evaluator._mark_turn`,
+`relief::MarkGeom::turn`). The consumers of a mark are:
 
 - **`emboss <mark> depth:d [with:m]`** — raise: conform-lift → offset `+d` along
   `n̂` → boolean `∪` into the host part. **`engrave`** — recess, via `∖`.
@@ -1652,6 +1778,7 @@ it is *not* a free operand — booleans, `attach`, transforms, `extrude`, and
 | `fn f(a:T,…): R = e` | — | no | `fn` | every param annotated; body : `R`. `e` is an expr OR a block `{ (let\|fn)* result e' }` — locals then `result <expr>`; shape-level stmts (`part`/`emit`/`anchor`/`surface`/`joint`/`attach`) are rejected inside (a fn denotes a value, not a node — emit stays shape-scoped). `result` is reserved only inside a block body. Closures share the same block grammar. |
 | `part x = e` | any geometry sort or `Group` | **yes** | `part` | identity node |
 | `param x: K in D = v` | — | no | `param` | `K` a param kind; `D` a domain; `v ∈ D` |
+| `param x: S in <o₁, …> = oₖ` | — | no | `param` | a pick: `S ∈ {Material, Vec3, Solid, Shape}`, each `oᵢ : S` (§4.2) |
 | `where pred` | `Bool` | no | — | pred over params/lets only |
 | `anchor x = e` | `Frame`/`Path`/`Surface` | no | `anchor` | value sort ∈ {Frame,Path,Surface} |
 | `surface x = e` | `Surface` | no | `surface` | RHS is `planar on S …`/`X.front`/`group […]` |
@@ -1670,6 +1797,7 @@ nothing else, and nothing transitive.
 
 ```
 import "P" as a            -- bind module-alias `a`
+import std "M" as a        -- the same, for the module `M` of the standard library
 ```
 
 - **Resolution.** `P` is a path RELATIVE to the importing file's directory; a
@@ -1677,6 +1805,12 @@ import "P" as a            -- bind module-alias `a`
   recursively resolves ITS imports. The load is memoised by absolute path (a
   diamond loads once) and guarded by the active resolution chain (a cycle is
   rejected, not diverged).
+- **The standard library** (S6). `M` is the NAME of a module, and not a path. The library is
+  versioned with the language and ships in each kernel, so the import gives the same module
+  from each file and under each import root. With no `as`, the alias is `M`. The path of the
+  module in a `source_ref` is `/@std/M.aitna`. A library module imports a sibling by its name.
+  A name that the library does not have is `E-IMPORT`, and the text lists the modules. An
+  `E-NAME` for a name that the library exports gives the import line and the full name.
 - **Member access.** `a.m` is well-typed iff `m ∈ exports(P)`; its type is the
   exported binding's type (`fn` → its arrow, `shape` → instanceable `Group`,
   `let` → its value sort). `a.m` may be CALLED both with parens (`a.m(x,y)`) and
@@ -1698,6 +1832,38 @@ import "P" as a            -- bind module-alias `a`
 shared by the checker and the evaluator so both agree on resolution and cycles.
 It makes ZERO semantic decisions about geometry — it only binds names — so it is
 a candidate for the trusted-but-tested layer, not the proof core.
+
+### 4.2 A param that picks a named thing
+
+    param handle: Solid in <knob, lever> = knob
+
+**Meaning.** Let `P[x := o]` be the program `P` in which each read of the pick `x` in its shape is
+the option `o`. A build of `P` with the option `o` is a build of `P[x := o]`. There is no value of a
+new sort, so each rule of this document applies to `P[x := o]` as it is written. The implementation is
+one pass on the AST before the checker and the evaluator (`aitna/picks.py`, `picks.rs`).
+
+- **Options.** An option is a name, a member of an import, or a call. It reads the names of the shape
+  that declares the pick, its other params included. It must not read the pick itself, also not through a
+  `let` (`E-CONSTR`). The name of an option is its text (grammar §3.1), and two options have two names.
+- **Every option is checked.** The checker checks `P[x := o]` for each pick `x` and each option `o`, with
+  the default of each other pick. An error that only some options have begins with ``with `x` = `o`: ``.
+  The pairs of two picks are not checked, except for a pair that an instance in the program names.
+- **Ports.** If the shape reads the port `q` of a part that is the pick, each option has the port `q`.
+  Else the rule is `E-PORT-MISSING`, and its text names the option and the port.
+- **Instances.** In `s(x: e)`, `e` is the NAME of an option of the pick `x` of `s`. An importer writes the
+  member, `m.lever` for the option `lever` of a shape in `m`. The bare name `lever` is legal too, if it has no
+  value at the call. If it has one, and it is not the value of the option, the call is `E-CONSTR`: the name
+  would stand for two things. An outer pick can go on (`s(x: y)`), because the substitution of `y` comes
+  first; each option of `y` must then name an option of `x`. A value that the program computes (a closure
+  binder, a `fn` parameter) is not a name: `E-CONSTR`.
+- **Operators.** There is no rule of its own for an operator on a pick: `x + e` is legal when `o + e` is.
+  Only `animate x` is refused (`E-ANIM`), because a pick has no value between two options.
+- **Local names.** An option keeps the meaning that it has in the scope of its shape. A closure binder, a
+  block `let` or a `fn` parameter with the name of the option does not capture it.
+- **A value from outside** (`--params`, `params_json`) is the name of an option, as a string. A number or an
+  unknown name stops the build, and the message lists the names.
+- **Interface.** The IR lists the names (asset IR, `params`). An instance in the IR has the name of its
+  shape, and not of the chosen option.
 
 ---
 
@@ -1749,6 +1915,10 @@ joint turn   = hinge mast to:ax          -> mast_angle = slew
 joint follow = hinge jib  on turn to:ax  -> jib_angle  = slew
 ```
 
+The rule holds for each expression of the shape, not only for a driver. A part that
+reads a DOF name (`part post = cyl(1, 2 + q)`) is **E-DOF-DRIVER** too, and the repair is
+the same param. An argument of a `fn` that has the same name hides the DOF name.
+
 The refusal is a CHECK-time rule. The evaluator keeps its own guard: a DOF
 expression it cannot evaluate freezes the joint at rest and records an
 `eval_skips` row on the IR wire. That guard is now defensive — the checker refuses the
@@ -1778,9 +1948,17 @@ slides multiply by |axis|; absolute travels divide by arc length), so
 (§3.2 — a fraction times a rescaled rail IS the rescaled distance) all inherit
 it with no per-site cases.
 
+The rest value, the DOMAIN of the joint and the range of an `animate` line that
+names the joint take the SAME factor (AF-395). On the wire all three are in the unit
+of the motion: metres for a `slide`, radians for a `hinge`, the arc-length fraction
+for a `travel`. A `ratio` joint and the same joint written in its own unit are
+therefore one joint: they have one clip, one pose slider and one reachable range in
+the review. An instance with a scale stretches all three with the rail.
+
 `spin` is PARSE-TIME SUGAR for a `hinge` whose DOF defaults to a full-turn cyclic
 angle (`0..tau`) and which auto-adds `animate <dof> loop` when nothing else
-animates it (a bare spin spins); downstream only ever sees `hinge`/`slide`.
+animates it (a bare spin spins; the loop names the joint where `<dof>` also names
+another thing, §9.3); downstream only ever sees `hinge`/`slide`.
 
 `travel` is a fourth joint kind: a part moves **along a curve**. Its `to:` anchor
 is a **Path** (`polyline`/`catmull`/`arc`/`elbow`, a `.rail`/`.spine`, any Framed
@@ -1794,7 +1972,9 @@ samples — one module-level function), local **+Z aligned to the tangent**
 (cyl/spine forward convention). An **open** path clamps t at the ends; a **closed**
 path (first ≈ last point) **wraps** (t mod 1) and is reported `cyclic` — the travel
 analogue of `spin`, so an instanced chain on a closed loop circulates off one
-driver: `map count:n of { i -> link(t: phase + i/n) }`. The realizer places a
+driver: `map count:n of { i -> link(t: phase + i/n) }`. The param of the link must accept
+`phase + i/n`, which goes above 1: declare it with no domain, `param t: ratio = 0`, because
+the closed path wraps the value and a domain refuses it (`E-CONSTR`). The realizer places a
 travel follower **absolutely** on the curve (mesh parent-inverse = identity, not
 the `T(-pivot)` offset-from-rest hinge/slide use), so its local origin rides the
 sampled point. A `slide` whose anchor is an inherently curved path is steered to
@@ -2550,7 +2730,12 @@ gate declines, the inset is `0` and the body seats origin-at-frame.
   cycle is a compile error. `param`s are independent (a `param` may not be defined
   by `let`).
 - `where pred` — a pure `Bool` predicate over `param`s and `let`s. Checked
-  statically; never back-solved. A `where` that references a non-param/non-let
+  statically at the defaults; never back-solved. A caller must hold it too: a value
+  that an instance call or an entry point gives must lie in the kind and the domain
+  of its `param`, and make each `where` true. Else it is `E-CONSTR`. The checker
+  asks this of a constant argument. The build asks it of each other argument, for
+  each copy and for each sample of a clip. A `param` with no `in` takes each value of
+  its kind. A `where` that references a non-param/non-let
   name, or whose body isn't boolean, is an error.
 - geometric relations → `attach`/anchors (§5), not constraints.
 
@@ -2593,6 +2778,10 @@ ordinary value expression, not only in a stamp body:
 
 - bare `S` = instantiate helper shape `S` with its default params
 - `S(args…)` = instantiate helper shape `S` with explicit param binding
+
+An argument is evaluated in the scope of the call. A default is evaluated in the scope of
+`S`: it reads the `let`s, the params (with the values that the call gives) and the file of
+`S`, and no name of the caller.
 
 Both forms evaluate to the same kind of value-level sub-assembly (`Group{rig}` if
 the helper has joints), and rigid pipes on top preserve that value-level rig:
@@ -2779,8 +2968,8 @@ E-NAME       unresolved name / use-before-decl across the dep graph
 E-BIND       bare assignment, or wrong binding form for the value, or a
              reserved word as the name (GRAMMAR_SPEC §1.4)
 E-UNBUILT    a word of the language that no kernel builds yet. The message names
-             the spelling to use now. Today the only one is `superfrustum`
-             (DEFERRED).
+             the spelling to use now. Today: `superfrustum`
+             (DEFERRED) and `mesh`.
 E-SHADOW-HEAD a callable binding (fn / shape / let of a fn / parameter that
              receives a fn) named after a built-in operation head
 E-SORT       sort mismatch (Surface where Solid wanted, group typed Solid, …)
@@ -2791,8 +2980,8 @@ E-CAP        capability missing (surface on a smoothed solid; loft on open profi
              metric `gap` on a cone/revolved-shell/sphere; `on` an unCharted surface —
              a closed shell, a holed/annular face, a field face — §3.8)
 E-DOF        attach/joint residual DOF unaccounted (or hinge on a Surface/Solid anchor)
-E-DOF-DRIVER a joint's coupled driver reads another joint's DOF NAME — not a value
-             binding, so nothing binds it at build time (bind it under a `param`)
+E-DOF-DRIVER a joint's coupled driver, or any other expression, reads a joint's DOF
+             NAME — not a value binding, so nothing binds it at build time (bind it under a `param`)
 E-REL-OVERRIDE relation replacement would strand a live articulated chain
 E-REL-CYCLE  surviving attach ancestry forms a cycle
 E-REL-AMBIG  rebuilt attach target is derived from multiple host parts
@@ -2828,11 +3017,11 @@ I-UNIFORM    a `map` whose closure ignores its index — use a Uniform combinato
 I-DOUBLE-SIDED  a standalone one-sided flat — maybe `double_sided` (back-cull)
 I-SWEEP      a chain of segments that is a `sweep` along a path   [post-realize]
 I-HULL       a group only used as one blob that is a `hull`        [post-realize]
-N-MATERIAL-COUNT  a `finish` material list longer than its array — trailing entries unused
+N-MATERIAL-COUNT  a `finish` material list longer than its array, or than its list of parts —
+             trailing entries unused
 N-FINISH-OVERRIDE two `finish` statements on the identical target — the later silently wins
 N-SINGLETON-ARRAY a replication combinator with a literal `count:1` — an array of one
 S-BEVEL      a hard-cornered solid with no chamfer — `|> bevel` (opt-in style)
-S-SMOOTH     a smooth/field blend vs the flat-shaded look (opt-in style)
 S-NAMEDARGS  a call with ≥3 positional args — name them (opt-in style)
 S-CONSTS     a literal ≈ π/τ/ℯ/φ — use the named constant (opt-in style)
 S-ANNOTATE   a non-obvious `let` with no sort annotation (opt-in style)
@@ -2840,7 +3029,7 @@ S-NAMING     a 1–2-char param/let/part name (opt-in style)
 S-MAGIC      a literal repeated 3+ times — extract a name (opt-in style)
 S-SQRT       `sqrt(x)` — use the `√x` shorthand (opt-in style)
 ```
-Style rules are opt-in individually or via a **profile**: `art` (bevel, smooth),
+Style rules are opt-in individually or via a **profile**: `art` (bevel),
 `house` (namedargs, consts, annotate, naming, magic), or `all`. Named math
 constants: `pi`/`π`, `tau`/`τ`, `euler`/`ℯ` (bare `e` is deliberately a FREE
 author name), `phi`/`φ`, `plastic`, `supergolden`, `varpi`/`ϖ` (provisional —
@@ -3003,6 +3192,11 @@ animate spin  loop          period: 2.8  ease: sine.inOut
 animate elbow over -0.7..0.7 pingpong    ease: bezier(0.3, 0, 0.2, 1)
 ```
 
+- **The name.** `animate NAME` drives the joint NAME; else the param NAME; else the
+  one joint whose DOF has the name NAME (`anim.rs::animated_joint`). A DOF name that
+  two or more joints have is `E-NAME`, and so is the name of a coupled DOF: animate the
+  param that it follows. Where NAME is a joint or a param and also the DOF of another
+  joint, `I-ANIM-NAME` names the joint that does not move.
 - `ease:` defaults to `linear`; it must infer to `Ease` (else `E-SORT`).
 - An easing-family word at an **Ease position** names its curve, whatever binding
   has its name (RATIFIED by Alex 2026-10-21; GRAMMAR_SPEC §1.4). The Ease
@@ -3027,6 +3221,7 @@ animate elbow over -0.7..0.7 pingpong    ease: bezier(0.3, 0, 0.2, 1)
   where `phase` is the mode's timeline map (`loop`: `frac(τ/period)`; `pingpong`:
   triangle; `once`: clamp). `ease` shapes ONLY the normalized progress — it never
   sees `period`, so timebase and shape are orthogonal.
+  A range can go down (`over 1..0`), and a range with no width holds its value.
 - A baked clip, a tracks table and a material clip bake under the CURRENT param
   values of the build: each sampled key binds those values, then the channel at
   the key value. A build that states no value (the CLI, which has no slider)
@@ -3057,6 +3252,8 @@ is the one missing shaper; `period:`/`rate:` is the one missing timebase.
 
 ```
 E-SORT       ease: arg (or an Ease combinator operand) is not an Ease
+E-ANIM       an animated value goes into a mesh: an argument of a head that makes a shape,
+             by name or by position (`vocab.builds_mesh`), or a count of parts on each head
 E-ANIM       period: and rate: given together (mutually exclusive)
 E-CONSTR     period:/rate: literal ≤ 0
 W-EASE       Bézier control x outside [0,1] (non-monotonic time) — lint, not error
@@ -3070,21 +3267,38 @@ E-DECODE     an image leaf has no determined decode: it is read as a colour AND
              library image with no stated decode at a scalar slot (§ appearance,
              "The image leaf")
 E-TEX-CHANNEL  a composed texture (a `mix`, `smoothstep`, `clamp` or `remap`
-             result, or a texture `*`, `+`, `-`) is at `normal:` or `emission:`.
+             result, or a texture `*`, `+`, `-`) is at `emission:`.
              The texture sort realizes composed textures at `base_colour:`,
-             `roughness:` and `metallic:` only.
+             `roughness:`, `metallic:` and `normal:` only.
 E-TEX-METRIC  a `pitch:` texture (it repeats per metre) is under a `uv:chart`
              finish on a conical or a spherical surface, whose chart has no metric
              scale. Use `scale:` on that texture, or a metric mapping (`uv:box`).
 I-ANIM-OVER  `over A..B` repeats the channel's declared domain — drop it (use
              `over` only for a SUB-range). Applies to param AND joint channels,
              since a joint's DOF domain backfills when `over` is omitted.
+I-ANIM-NAME  `animate NAME` drives a joint or a param, and NAME is also the DOF
+             of another joint (or, for a joint, the name of a param). The row
+             names what does not move, and the line that moves it (§9.3).
 W-ANIM-PERIOD  a `loop`/`pingpong` channel (declared or default-resolved, §9.3)
              with no `period:`/`rate:` gets `rigmath.DEFAULT_PERIOD` seconds
              per cycle at export — a duration the program never states.
              Declare `period:` (or `rate:`) to state the real speed and
              silence this. A `once` channel plays its domain exactly once
              regardless of period, so it never fires this.
+W-PHASE-SEAM  a layout adds a step per copy to an `angle` param that `animate … loop`
+             drives (`gait + i * step`), and the steps over the closed layout do not
+             add to a whole number of turns at the defaults of the params. A `ring`
+             and a `radial` close after `count` copies, also as the frames of a
+             `place`; a `mirror` closes after 2, so its step is 0 or a half turn. A
+             step that is not a number at check time is not judged. I-CYCLE is its
+             companion: a body that reads the index of the copy only as `mod(i, k)`,
+             with one literal `k` from 2 to 6, is the list `of [a, b, …]`.
+W-ALTERNATE  a list `of [a, b, …]` goes round a closed layout, and the count is no
+             multiple of its length, so two entries meet out of turn at the join. The
+             layouts are `ring` and `radial`, also as the frames of a `place`, and a
+             `linear` with no `offset:` along a path that the text shows as closed
+             (`circle`, `rect`, or a `catmull` or `polyline` that ends at its first
+             point).
 W-ANIM-MATERIAL  an animated param reaches an argument of a `texture(...)`
              leaf, a `pattern(...)`, a `mix(...)`, a `smoothstep`, `clamp` or
              `remap`, or an operand of a texture `*`, `+`, `-` (a side holds a

@@ -7,6 +7,13 @@ debt we are carrying on purpose, with the reason and the eventual exit.
 
 ---
 
+## Named choices: the instance records leave out the pick
+
+An instance record (`spec/aitna_asset_ir.md`, "Instance-context records") lists the arguments of the call.
+For `drawer(handle: lever, w: 2)` it lists `w` and not `handle`, because the substitution of the pick
+(`picks.py`, `picks.rs`) removes that argument before the evaluator. The source span of the call is right.
+**Exit:** let the variant carry its chosen names, and add a record `{name, kind: "option", option}`.
+
 ## ~~An open `revolve` sheet winds against the spec front~~ — CLOSED 2026-10-21
 
 An open lathe kept the `SCREW` winding, `∂meridian × ∂angle`, which is the
@@ -1499,11 +1506,11 @@ target payload, or by giving `MeshData` stubs their `spans`. That is an IR-wire
 change with a golden, so it belongs to the slice that consumes `ir.finishes`,
 not to the substrate.
 
-## Three realizer ops drop provenance, and the healing node claims their faces (2026-08-06)
+## Two realizer ops drop provenance, and the healing node claims their faces (2026-08-06)
 
 `Mesh.prov` (`rust/aitna-core/src/realize.rs`) is carried by the boolean, the
 join, the bevel, the solidify family, the weld gate, the fracture and the
-bridge. Three paths cannot carry it, and each leaves its triangles UNSET for the
+bridge. Two paths cannot carry it, and each leaves its triangles UNSET for the
 node's own bottom-up stamp:
 
 * the SDF trio (`sdf::extract` — `weld … fillet:`, `smoothmin`, closed `offset`):
@@ -1513,13 +1520,10 @@ node's own bottom-up stamp:
 * the PLANAR leg of the boolean (`csg::planar_boolean`): the 2-D set operation
   re-triangulates the whole region through the kernel's ear-clipper, so no output
   triangle has one input triangle behind it.
-* an operand the kernel repaired: `csg::per_face_ids` refuses the pairing when
-  the import dropped or merged a triangle, and that operand goes to the kernel
-  untagged rather than mistagged.
 
-**Exit:** none planned for the first two — they are the honest answer, and the
-reference gives the same one. The third is a repair the port would rather not
-need; it shrinks as the operand gate improves.
+**Exit:** none planned — it is the honest answer, and the reference gives the same one.
+(A third path, an operand with a dropped triangle, ended on 2026-12-28: such a triangle keeps
+its own id, `csg::kernel_faces`.)
 
 ## RESOLVED — a material's IDENTITY now rides the wire as `mid` (2026-08-06)
 
@@ -1974,21 +1978,21 @@ EXIT: send only the transitive import closure of the buffer being compiled. That
 needs the import graph, which needs the parse the compile is about to do anyway,
 so it is a caching problem rather than a new capability.
 
-## `wasm-opt` is skipped on a host with binaryen below 116
+## `wasm-opt` is skipped on a local host with binaryen below 116
 
 `build-wasm.sh` refuses `wasm-opt` below version 116: v108 drops the growable
 externref table wasm-bindgen 0.2.126 emits, and the module then dies at init
-(`WebAssembly.Table.grow(): failed to grow table`). The unoptimized binary is
-CORRECT and stays inside the brotli budget — 890,592 B against the soft
-1,048,576 B — so skipping is safe, not a silent downgrade.
+(`WebAssembly.Table.grow(): failed to grow table`). The module without `wasm-opt` is
+CORRECT, and it is about 4 % larger after brotli, so a local build prints a note and
+continues. The size check then does not run.
 
-The measured numbers in this repo therefore describe an UNOPTIMIZED module. A
-build host with binaryen 116 or newer produces a smaller one, and the deploy
-build should run on such a host.
+With `CI=true` the script and the size check fail in that case. Until 2026-12-29 they
+skipped in CI too: `ide-ci.yml` did not install binaryen, and `deploy-ide.yml` installed
+the Ubuntu package, version 108. So no size check ran in CI, and the deployed module had
+no `wasm-opt`.
 
-EXIT: none needed in the code; it is a host requirement. Record the binaryen
-version beside any published size figure.
-
+EXIT: none needed in the code. Install the version of `wasm-size-baseline.json`:
+`npm install --global --ignore-scripts binaryen@134.0.0`.
 
 ## A synthesized statement is marked by `span.end == 0`, not by a field
 
@@ -2532,6 +2536,9 @@ texels it asks for (`density_held < 1` in the review's `texture_bake.atlases`). 
 holds them exactly. **Exit:** a per-profile cap above 1024, or a tile per axis-aligned
 plane for the periodic kinds (`checker`, `grid`). Not built.
 
+A `pitch:` wave with a `frame:` has no strip either, because the strip coordinate is the
+object X. **Exit:** give the strip the coordinate `n̂·(p − c)` of the frame.
+
 ## The strip normal of a `wave` is too strong on a tilted face (2026-10-22)
 
 The strip normal map holds the slope along the strip direction as if the face were
@@ -2845,7 +2852,8 @@ carry polygons in `realize.rs::Mesh` if a real asset hits one of the other cases
 
 `clash_advisories` and `detach_advisories` run the exact measure in pure Python.
 `tower_crane` takes about 60 s at `mechanism`. `millipede_drone` takes about 100 s,
-because `W-DETACH` builds the model 9 times and its legs are an SDF. The bake is
+because `W-DETACH` builds the model 9 times and its legs are an SDF. `W-LEAN` adds 22 s to
+`gondola_line` and less than 5 s to each of the 44 other rail files that were timed. The bake is
 offline. An IDE session with a Python service pays this cost at the two motion
 tiers, and the static page does not. **Exit:** let the service call the Rust review.
 
@@ -2938,17 +2946,6 @@ the decal is darker in the GLB: `warning_placard` differs by ΔE00 3.2 in the me
 
 **Exit:** bake the stack into the metallic-roughness raster and the normal raster too.
 
-## The search for jumps compiles the whole shape for each round (2026-12-29)
-
-`anim.rs::find_jumps` needs the DOF expressions and their branches. Each of its rounds calls
-`joint_rests_begin`, which evaluates every part too. A large asset pays for that: the speedway
-(2.6 million triangles) takes 10 rounds of 4.3 s each. A `min` or a `max` in a DOF costs rounds
-also where the motion does not jump, because the branch changes there. More values in one round
-do not help: 4096 in place of 1024 took `solar_concentrator` from 17 s to 46 s.
-
-**Exit:** compile a shape for its joints alone, without the parts that no joint, instance or
-`let` of a joint reads, and compare the rests of the first value with the full compile.
-
 ## The Blender mesh folds a flat face when an operand has faces on one plane (2026-12-29)
 
 The reference builds extra triangles of zero volume on some flat faces. The mesh gate sees
@@ -2969,3 +2966,178 @@ The asset bevels the plate first and cuts the window after it.
 **Exit:** find whether the n-gon of the EXACT solver or its triangulation (`loop_triangles`)
 is bad. Without the `dissolve_limit` of `_clean_coincident` the fold stays at most tilts, so
 that step is not the only cause. Compare the area in the mesh gate.
+
+## Two smoke scripts of the IDE fail, and CI does not run them (2026-12-29)
+
+Both fail with the `-Oz` and with the `-O1` bundle on `6dbadc68`.
+
+- `ide/test/static-smoke.mjs`, "mobile layout is not usable": `labelledTools` is false. The
+  script expects a visible `.tool-label` in each tool button at 390 px. #50 hides these
+  labels in the mobile rule of `ide/src/style.css`. The script stops there, so the checks
+  after it do not run.
+- `ide/test/wasm-smoke.mjs`, "counts + positions within f32 cast" on five assets: the script
+  compares vertex `i` of the GLB with vertex `i` of `aitna realize --json`. Since the
+  shading normals (#65) the GLB writes a vertex again at a sharp edge, so the two lists have
+  different lengths. The script also needs `rust/target/release/aitna`, and without it the
+  error is only `ENOENT`.
+
+**Exit:** compare the corners through the indices in `wasm-smoke.mjs`, rule whether a mobile
+tool button has a label, and then run both scripts in `ide-ci.yml`. A script that nobody runs
+does not hold a contract.
+
+## `uv:chart` in the metre tile: three gaps (2026-12-29)
+
+- **No message when the tile does not apply.** A material with a `pitch:` leaf inside a composed
+  texture, or with a `gradient` that has a `pitch:`, keeps the solid reading under `uv:chart` on a
+  loft, a sweep or a revolve. The pitch is correct, but a long part loses the grain, and no message
+  says so. **Exit:** the common tile of a composed texture. Then a warning when a texel of an atlas is
+  larger than a `pitch:`.
+- **A cycle on a plain array ignores `uv:`.** `finish bank with:[a, b]` on an array that is one mesh
+  makes its materials before the finishes apply, always with the box reading (`finish.rs`, the
+  pre-join materials). **Exit:** give that path the `uv:` word.
+- **Roughness and metallic with two tile lengths** share one glTF texture, so the GLB bakes both over
+  the region (`W-TEX-SPACE`). The Blender reference keeps both in metres.
+
+## `--texel-size` is in the Rust exporter only (2026-12-29)
+
+`aitna export glb --texel-size LENGTH` lays out the raster by a texel length
+(`atlas::Atlas::layout_texel`). `aitna/bpy/bake.py`, the Python twin of the bake, has the
+same layouts and no option for a texel length. It does not measure the loss of
+`rust/aitna-core/src/raster_budget.rs`: a caller gives it the sizes of the exporter (`bake.SIZES`), and without
+them a raster has at most 1024 px.
+Blender renders the pattern itself and needs no raster, so its picture does not change.
+
+**Exit:** port `density_texel` to `bake.py`, and give `texture_equiv.py` a
+texel length, if the Python side gets an export that a user runs.
+
+## No corpus gate reads the speedway (2026-12-29)
+
+`aitna/environments/speedway.aitna` is outside each corpus glob. At the default size its wire is
+800 MB: Rust needs 16 s and 3.9 GB for it, and the Python reference needs 486 s. Tests such as
+`fn_memo_corpus` compile each gallery file three times in a debug build, and nobody has tried that with this asset.
+
+So nothing compares its Blender mesh, materials, clips and review tiers with the port. Its own test
+measures the wheels on the road, and a second test compares the wires of a small form. The nightly workflow runs both.
+
+**Exit:** a group that repeats becomes one definition on the wire (AF-113, AF-262). Then the wire is
+small, the asset moves to `aitna/gallery`, and it gets goldens as each other asset has.
+
+## The Python reference scans the file for each call (2026-12-29)
+
+`_local_shape` in `aitna/bpy/evaluator.py` looks through all statements of the file, to find
+whether a call names a shape. The speedway has about 800 statements. In a trial script, a table of
+the names for each module took the compile of its small form from 261 s to 174 s, while other work ran.
+
+**Exit:** that table, in a commit of its own with the Python gate.
+
+## `cargo clippy -D warnings` fails with rustc 1.100.1 (2026-12-29)
+
+The gate in CLAUDE.md is red with rustc 1.100.1 and clippy 0.1.100. No workflow runs clippy, so nothing
+in CI shows it. There are seven errors from three lints:
+
+| lint | where |
+|---|---|
+| `clippy::approx_constant` (the golden ratio as a literal) | `aitna-core`: `eval.rs:6240`, `relief.rs:957`, `sem.rs:11064`, `sem.rs:11065`, `sem.rs:11089` |
+| `clippy::needless_bool` | `aitna-core`: `exact_field.rs:190` |
+| `unused_must_use` (`usage()` returns an `ExitCode`, and `--help` drops it on purpose) | `aitna-cli`: `main.rs:138` |
+
+Clippy stops at the first crate that fails, so the seventh error shows only after the first six are
+gone. With the three lints allowed, the whole workspace and its tests are clean.
+
+**Exit:** `let _ = usage();`, the boolean as one expression, and for the literals either the constant
+of `std` or an `allow` with a reason. `relief.rs` has fewer digits than the constant, so a change there
+can move a baked picture.
+
+## Limits of the part motions in a clip (2026-12-29, AF-303)
+
+- **A pattern under a scale.** A `pitch:`, the wood grain and the marble have a size in metres. A build at another
+  scale gives more cells of that size. In a clip the pattern stretches with the part, because the UVs are in the
+  mesh. **Exit:** none for a picture in a GLB; the review can say it.
+- **A step smaller than 2 %** of the whole motion of the part can slide between two keys. The search for steps and
+  quick turns looks at one point between each two keys. **Exit:** the signature of `branch.rs` for each compile.
+- **A motion shorter than one key** can be lost, for example a pulse of 32 ms in a loop of 1.6 s. A joint with such
+  a pulse does not reach its full height either. **Exit:** more keys (`--keys-per-second`), or the same signature.
+- **Two moving steps.** `rotz(w) |> scale(…)` with a moving turn and a moving size is a shear, and the part
+  loses both motions. **Exit:** two nodes, one for each step of the chain.
+
+## A `weld(…, fillet:)` is too full in a slot that ends narrow (2026-12-29)
+
+The fillet is measured from a hidden surface, which `Soft::close` extracts with a step of a fifth of the
+radius. Where two grown parts meet at a small angle, the slot between them is narrower than the step near
+its end, and the hidden surface stops before that end. MEASURED on the four arms of `coral_heatsink`, whose
+true volume is near 0.0710: 0.0716 (+0.9 %) with the present step and 0.0713 with a half of it, when the lattice is not aligned with the form. The error is
+first order in the step. The asset itself has 0.0708, because a lattice plane lies nearly in each slot. A form
+that is not symmetric about the frame does not have that luck (RESEARCH, "A root search ends on the surface").
+
+A sharp rim has the same limit. The tip of a rim of 56° that lies between two lattice planes loses up to
+0.8 of a step. At a sharp corner of a blended box a triangle can turn exactly 18°, the limit of the fold rule, and
+the corner is then chipped by about one step.
+
+**Exit:** refine the hidden lattice only in the cells near such a slot, or compute the line where the grown
+surfaces meet and measure the distance to it. A half step everywhere costs four times the triangles.
+
+## The contact tolerance grows with the scene, and `I-LOOSE` stops at 600 pieces (2026-12-29)
+
+`contact_eps` is 0.003 of the diagonal of the scene. On an asset of 1 m that is 3 mm. On the
+speedway, with its hills, it is 9.3 m. So `W-FLOAT` there reports only a part that is more than 9.3 m
+from all others, and a part 5 m in the air gives nothing. `I-LOOSE` says that two parts touch when
+they have a gap. It also does not run on a model of more than 600 separate pieces, and says nothing
+about it. A `not_run` row is the honest form, but the tests of three showcases ask for a complete
+review, and the exit below makes the row unnecessary.
+
+**Measured, and not built:** a tolerance of 0.003 of the diagonal of the SMALLER part of each pair,
+with the ground rule as it is, in the Rust core over 353 files at the `animation` tier.
+
+- 81 rows of `I-LOOSE` go away in 16 files. All 81 pairs have a gap, from 1.5 mm to 45 mm, so the
+  rows were false.
+- 3 rows of `W-FLOAT` arrive, and they are true: `wheel__rim` of `valve_stand` (gap 1.6 mm),
+  `display_screen` of `console` (5 mm) and `kerb_stripes` of `banked_racetrack` (45 mm).
+- The speedway stays silent.
+- `I-LOOSE` without its limit then gives no row on the three corpus models over 600 pieces. With the
+  tolerance of today it gives a false one on `portal_harbor_crane`: `boom_head` and `falls_d` are
+  8.5 mm apart.
+- The same tolerance in the ground rule is wrong: 26 more parts float, and nearly all of them stand on
+  the ground of a probe scene.
+
+**Exit:** the ruling is made (DECISIONS, "Contact is touch or overlap, with no share of a size"). The build of
+that rule removes the limit too.
+
+### The labels of the history read the program line by line (2026-12-29)
+
+`ide/src/history/changes.js` finds the statements with a regular expression, so a label can be
+vague ("changed body") or name a helper shape without its shape. The label is only text, and
+the comparison shows the exact lines. Exit: the core answers a list of changed statements.
+
+## About 80 goldens hold more digits than a bake writes now (2026-12-29)
+
+The code that writes the review and mesh goldens rounds its numbers, and the files were baked before that. A
+bake of 2026-12-29 changed `0.05000000177` to `0.05` in models that nobody changed. The gates compare with a
+tolerance, so both forms pass. The files stay as they are. **Exit:** the next full bake shows them all in its
+diff. Commit them alone, after a check that each number is equal within 1e-6.
+
+## An expression and its scope are two values in the Rust kernel (2026-12-30, AF-320)
+
+A name stands for an expression IN A SCOPE. The Rust kernel hands the two out apart, as
+`(expr, Scope)` from `Env::follow`, or as the expression alone from `Env::def_expr` and
+`Env::bound_def_expr`. A reader that drops the scope, or enters it for one expression too
+many, gets a value from another scope with no message. AF-320 was four such readers.
+
+**Exit.** One type `Written { expr, scope }` with private fields. `follow` and the two `def`
+functions return it, and only `Env::eval_written(&w)` and `w.sub(child)` read it. An
+evaluation in the wrong scope then does not compile. The change touches about 40 call sites in
+`eval.rs` and `compile.rs`, so it is a PR of its own.
+
+**Checked for AF-320,** with a program that gives one name another value in each scope:
+`lookup`, `resolve_def`, `resolve_param`, the layouts of a combinator (its head, its pipes,
+its elements), the frames of `place`, the arguments of an instance, `colours:`, and the curve
+after `ease:`, of the file and of a module.
+
+**Read, and not tested so:** the other callers of `Env::follow` in `eval.rs` and `compile.rs`.
+Each one evaluates in the scope that it got, or reads the KIND of the expression alone.
+
+**Checked after it (2026-12-30),** with 37 programs that give one name to the file and to the
+shape, against the same programs with two names: `check`, `module-info`, `compile` (its
+parameters and drivers are in it), `anim`, `materials`, and `review` in its three tiers. All are
+equal, so the static walks (`relations.rs`, `texdecode.rs`, `dof_reach.rs`, `level.rs`,
+`fn_memo.rs`, `sem.rs`) show no fault. The same programs with each edit of `rewrite.rs` gave
+AF-321.

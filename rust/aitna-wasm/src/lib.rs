@@ -18,6 +18,7 @@ pub use realize::{realize_glb, realize_glb_with_overlays, BuildSession, RealizeO
 use std::collections::HashMap;
 use std::path::Path;
 
+use aitna_core::picks::{open, Refusal};
 use aitna_core::rigmath::{self, Joint};
 use aitna_core::token::Span;
 use wasm_bindgen::prelude::*;
@@ -387,20 +388,14 @@ pub fn ir_wire(
     overlays_json: &str,
 ) -> Result<String, JsError> {
     with_timings(|| {
-        let params =
-            aitna_core::compile::params_from_json(params_json).map_err(|e| JsError::new(&e))?;
         let (resolver, base_dir) = workspace(path, overlays_json)?;
-        let mut env = match aitna_core::parse(src) {
-            Err(e) => serde_json::json!({ "error": format!("parse: {}", e.message()) }),
-            Ok(prog) => {
+        let base = Some(base_dir.as_path());
+        let mut env = match open(src, path, None, params_json, base, &resolver) {
+            Err(Refusal::Params(e)) => return Err(JsError::new(&e)),
+            Err(e) => serde_json::json!({ "error": e.to_string() }),
+            Ok(b) => {
                 match aitna_core::ide::ir_envelope(
-                    src,
-                    path,
-                    None,
-                    &params,
-                    &prog,
-                    Some(base_dir.as_path()),
-                    &resolver,
+                    src, path, None, &b.params, &b.program, base, &b.resolver,
                 ) {
                     Ok(v) => v,
                     Err(msg) => serde_json::json!({ "error": msg }),
@@ -410,6 +405,15 @@ pub fn ir_wire(
         relativize_paths(&mut env);
         Ok(env)
     })
+}
+
+/// The source of a model that shows ONE option of a pick of the entry shape
+/// (`param handle: Solid in <knob, lever> = knob`), for the picture of that option in the
+/// editor. It is a program like any other: build it with [`crate::BuildSession`]. An unknown
+/// param or option throws.
+#[wasm_bindgen]
+pub fn pick_preview_source(src: &str, path: &str, param: &str, option: &str) -> Result<String, JsError> {
+    aitna_core::picks::preview_source(src, path, param, option).map_err(|e| JsError::new(&e))
 }
 
 /// The INSTANCE-CONTEXT RECORDS envelope — `{ shape, records }`, the OPT-IN
@@ -432,18 +436,13 @@ pub fn instance_records(
     params_json: &str,
     overlays_json: &str,
 ) -> Result<String, JsError> {
-    let params = aitna_core::compile::params_from_json(params_json).map_err(|e| JsError::new(&e))?;
     let (resolver, base_dir) = workspace(path, overlays_json)?;
-    let mut env = match aitna_core::parse(src) {
-        Err(e) => serde_json::json!({ "error": format!("parse: {}", e.message()) }),
-        Ok(prog) => match aitna_core::ide::instance_records_envelope(
-            src,
-            path,
-            None,
-            &params,
-            &prog,
-            Some(base_dir.as_path()),
-            &resolver,
+    let base = Some(base_dir.as_path());
+    let mut env = match open(src, path, None, params_json, base, &resolver) {
+        Err(Refusal::Params(e)) => return Err(JsError::new(&e)),
+        Err(e) => serde_json::json!({ "error": e.to_string() }),
+        Ok(b) => match aitna_core::ide::instance_records_envelope(
+            src, path, None, &b.params, &b.program, base, &b.resolver,
         ) {
             Ok(v) => v,
             Err(msg) => serde_json::json!({ "error": msg }),
@@ -574,7 +573,6 @@ pub fn synthesize(
                 .map_err(|error| JsError::new(&format!("normal must be [x, y, z]: {error}")))?,
         )
     };
-    let params = aitna_core::compile::params_from_json(params_json).map_err(|e| JsError::new(&e))?;
     let (resolver, base_dir) = workspace(path, overlays_json)?;
     let (candidates, picked_shape) = aitna_core::synthesize::synthesize_source(
         src,
@@ -583,7 +581,7 @@ pub fn synthesize(
         point,
         normal,
         (!shape.is_empty()).then_some(shape),
-        &params,
+        params_json,
         Some(base_dir.as_path()),
         &resolver,
     )
@@ -613,24 +611,21 @@ pub fn channel_tracks(
     with_timings(|| {
         let (resolver, base_dir) = workspace(path, overlays_json)?;
         let n = if samples == 0 { 24 } else { samples };
-        let params = match aitna_core::compile::params_from_json(params_json) {
-            Ok(p) => p,
-            Err(e) => return Ok(serde_json::json!({ "error": format!("params: {e}") })),
-        };
-        Ok(match aitna_core::parse(src) {
-            Err(e) => serde_json::json!({ "error": format!("parse: {}", e.message()) }),
-            Ok(prog) => match aitna_core::ide::pick_shape(&prog, path, None) {
+        let base = Some(base_dir.as_path());
+        Ok(match open(src, path, None, params_json, base, &resolver) {
+            Err(e) => serde_json::json!({ "error": e.to_string() }),
+            Ok(b) => match aitna_core::ide::pick_shape(&b.program, path, None) {
                 Err(msg) => serde_json::json!({ "error": msg }),
                 Ok((name, body)) => match aitna_core::anim::channel_tracks(
                     name,
                     body,
                     src,
                     Some(path),
-                    &params,
+                    &b.params,
                     path,
-                    &prog,
-                    Some(base_dir.as_path()),
-                    &resolver,
+                    &b.program,
+                    base,
+                    &b.resolver,
                     n,
                 ) {
                     Ok(t) => t.browser_json().map_err(|e| JsError::new(&e.to_string()))?,
@@ -674,15 +669,12 @@ pub fn review_module(
         let Some(tier) = aitna_core::review::Tier::parse(tier) else {
             return refuse(format!("unknown review tier {tier:?}"));
         };
-        let params = match aitna_core::compile::params_from_json(params_json) {
-            Ok(p) => p,
-            Err(e) => return refuse(format!("params: {e}")),
-        };
         let (resolver, base_dir) = workspace(path, overlays_json)?;
-        let prog = match aitna_core::parse(src) {
-            Ok(p) => p,
-            Err(e) => return refuse(format!("parse: {}", e.message())),
+        let build = match open(src, path, None, params_json, Some(base_dir.as_path()), &resolver) {
+            Ok(b) => b,
+            Err(e) => return refuse(e.to_string()),
         };
+        let (prog, params, resolver) = (build.program, build.params, build.resolver);
         let (shape, body) = match aitna_core::ide::pick_shape(&prog, path, None) {
             Ok(s) => s,
             Err(msg) => return refuse(msg),
@@ -719,6 +711,51 @@ pub fn review_module(
             &ir, body, tier, &declines, Some(&motion), Default::default(),
         );
         Ok(out.envelope(path, shape, tier))
+    })
+}
+
+/// The review of each OTHER option of each pick of the entry shape, one pick at a time: the
+/// `options` rows of `aitna review --json`, `{ "options": [{ param, option, error,
+/// advisories }] }`. An advisory that the build itself has is not repeated. It builds the
+/// model once for each option, so an editor calls it after [`review_module`], which answers
+/// for the build. The arguments and the refusals are those of [`review_module`].
+#[wasm_bindgen]
+pub fn review_options(
+    src: &str,
+    path: &str,
+    params_json: &str,
+    overlays_json: &str,
+    tier: &str,
+) -> Result<String, JsError> {
+    with_timings(|| {
+        let refuse = |msg: String| Ok(serde_json::json!({ "error": msg }));
+        let Some(t) = aitna_core::review::Tier::parse(tier) else {
+            return refuse(format!("unknown review tier {tier:?}"));
+        };
+        let values = match aitna_core::picks::values_from_json(params_json) {
+            Ok(v) => v,
+            Err(e) => return refuse(format!("params: {e}")),
+        };
+        if aitna_core::picks::other_options(src, path, None, &values).is_empty() {
+            return Ok(serde_json::json!({ "options": [] }));
+        }
+        let (resolver, base_dir) = workspace(path, overlays_json)?;
+        let target = aitna_core::review::options::Target {
+            src,
+            path,
+            shape: None,
+            values: params_json,
+            base_dir: Some(base_dir.as_path()),
+            resolver: &resolver,
+            tier: t,
+            opts: Default::default(),
+        };
+        let base = match target.build() {
+            Ok(a) => a,
+            Err(e) => return refuse(e),
+        };
+        let rows: Vec<_> = target.options(&base).iter().map(|o| o.to_json()).collect();
+        Ok(serde_json::json!({ "options": rows }))
     })
 }
 

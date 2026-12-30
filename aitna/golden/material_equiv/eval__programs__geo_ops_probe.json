@@ -306,7 +306,7 @@
     "tube_call": {
       "slots": [
         {
-          "area": 0.682876143,
+          "area": 0.682876146,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -326,12 +326,12 @@
           }
         }
       ],
-      "total_area": 0.682876143
+      "total_area": 0.682876146
     },
     "tube_default": {
       "slots": [
         {
-          "area": 0.856141093,
+          "area": 0.856141056,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -351,12 +351,12 @@
           }
         }
       ],
-      "total_area": 0.856141093
+      "total_area": 0.856141056
     },
     "tube_piped": {
       "slots": [
         {
-          "area": 0.682876179,
+          "area": 0.682876164,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -376,12 +376,12 @@
           }
         }
       ],
-      "total_area": 0.682876179
+      "total_area": 0.682876164
     },
     "tube_piped_default": {
       "slots": [
         {
-          "area": 0.856141093,
+          "area": 0.856141123,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -401,7 +401,7 @@
           }
         }
       ],
-      "total_area": 0.856141093
+      "total_area": 0.856141123
     }
   },
   "shape": "geo_ops_probe"

@@ -76,11 +76,10 @@ pub struct Diagnostic {
 }
 
 /// The F17 reserved clause words — unbindable as names *anywhere*. Mirrors
-/// `_RESERVED_BIND` in `aitna/checker.py` (`boundary`/`empty` are deliberately
-/// NOT here — they are bindable, with a shadow lint the reference owns).
+/// `_RESERVED_BIND` in `aitna/checker.py` (`union`, `boundary` and `empty` are
+/// NOT here: they are bindable, as each built-in head is).
 const RESERVED_BIND: &[&str] = &[
     "on", "of", "along", "from", "over", "in", "as", "reversed", "flip", "with",
-    "union", "intersect", "difference",
 ];
 
 /// Check one parsed program, returning every diagnostic (in source order).
@@ -109,7 +108,7 @@ impl Checker {
     /// closure expression for a closure param — matching the `node` the Python
     /// reference passes to `err`.
     fn reserved_bind(&mut self, name: &str, kind: &str, span: Span) {
-        if crate::vocab::unbuilt_error(name).is_some() {
+        if crate::vocab::RESERVED_UNBUILT.contains(&name) {
             self.err(
                 Code::Bind,
                 format!(
