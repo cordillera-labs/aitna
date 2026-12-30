@@ -6910,6 +6910,31 @@ Three parts of the corpus stopped at a facet too:
 (`bevel.rs`, `realize.py::_bevel_limit`). It does not help the three parts of the table: a cut goes in from both sides, so each needs
 twice its width, and none had it. Their source now has the width that is built.
 
+## AF-312 — a cut beside a narrow strip of a curved wall folds the wall
+
+**Kind:** a wrong surface · both kernels · found with a picture of AF-310 (2026-12-30)
+
+**STATUS — REPORTED since 2026-12-30, not repaired.** The review gives `W-CUT-WIDE` with the place of the corner and the largest width that
+fits. A cut of each solid before the union builds with no fold.
+
+**What happens.** The bar is lower than the hub, so its corner ends inside the wall:
+
+```
+t = shape {
+  part p = (cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.12)) |> move((0.15, 0, 0)))) ∖ cyl(0.05, 1) |> round(0.01)
+}
+```
+
+The corner of the bar is 0.001 from the end of one facet. That facet goes on above and below the bar, so none of its edges vanishes, and
+the limit of the cut does not see it. The cut takes the strip between the corner and the end of the facet, and goes 0.009 past it. The
+facet then lies on itself, with a part that looks inward: 0.003 of area in Rust, and two black marks in Blender. The mesh is closed, so no
+gate reported it. The release 0.2.0 has the same fold, and its review has no row for it.
+
+**How bad it looks.** In a picture of the mesh of Rust the fold is almost out of sight: it lies just behind the cut. The black marks are
+in Blender only. No program of the corpus has such a face.
+
+**The repair** is parked with the open part of AF-310: DEFERRED, "The offset of the exact curve".
+
 ## AF-320 — a name can read the value of another scope (Rust)
 
 **Kind:** a panic, and a wrong shape with no message · Rust kernel · found 2026-12-30 by

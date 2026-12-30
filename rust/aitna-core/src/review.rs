@@ -1229,14 +1229,33 @@ fn down(x: f64) -> f64 {
     (x * scale * (1.0 + 1e-6)).floor() / scale
 }
 
+/// A point with four decimals.
+fn place(p: crate::mat4::Vec3) -> String {
+    let [x, y, z] = p.map(|v| libm::rint(v * 1e4) / 1e4 + 0.0); // no `-0`
+    format!("({x}, {y}, {z})")
+}
+
 // ------------------------------------------------------------- W-CUT-WIDE --
 
 /// `W-CUT-WIDE` — a `bevel` or a `round` that is wider than the wall between its edge and a
 /// hole of the same face, so the new edge of the face goes through the hole
 /// (`realize.py::cut_wide_advisories`). `bevel.rs` finds it where it cuts.
-fn cut_wide_advisory(part: &str, (width, fits): (f64, f64)) -> Advisory {
+fn cut_wide_advisory(part: &str, cut: crate::bevel::WideCut) -> Advisory {
+    let crate::bevel::WideCut { asked: width, fits, at } = cut;
     let (dw, df) = (digits(width), digits(fits));
     let fits = down(fits);
+    if let Some(at) = at {
+        return Advisory {
+            code: "W-CUT-WIDE".into(),
+            parts: vec![part.to_string()],
+            msg: format!(
+                "part '{part}' has a `bevel` or a `round` of width {width:.dw$}, and a face beside \
+                 the corner at {} has room for {fits:.df$} only, so the surface folds there. Make \
+                 the cut smaller, or cut each solid before you join them.",
+                place(at)
+            ),
+        };
+    }
     Advisory {
         code: "W-CUT-WIDE".into(),
         parts: vec![part.to_string()],
@@ -1255,10 +1274,10 @@ fn cut_wide_advisory(part: &str, (width, fits): (f64, f64)) -> Advisory {
 /// (`realize.py::cut_narrow_advisories`). `facet` tells a limit of the kernel from one of the
 /// shape. The kernel does not know if a wider cut fits past the facet, and the message says so.
 fn cut_narrow_advisory(part: &str, cut: crate::bevel::NarrowCut) -> Advisory {
-    let crate::bevel::NarrowCut { asked, built, facet, at: [x, y, z], long } = cut;
+    let crate::bevel::NarrowCut { asked, built, facet, at, long } = cut;
     let (da, db, dl) = (digits(asked), digits(built), digits(long));
     let built = down(built);
-    let [x, y, z] = [x, y, z].map(|v| libm::rint(v * 1e4) / 1e4 + 0.0); // no `-0`
+    let at = place(at);
     let why = if facet {
         "The cut stops at the end of one facet of a curve. The kernel causes this limit, so a \
          wider cut can fit. See first if the part is thick enough there for the width."
@@ -1271,7 +1290,7 @@ fn cut_narrow_advisory(part: &str, cut: crate::bevel::NarrowCut) -> Advisory {
         parts: vec![part.to_string()],
         msg: format!(
             "part '{part}' has a `bevel` or a `round` of width {asked:.da$}, and it is built \
-             {built:.db$} wide: the edge at ({x}, {y}, {z}) is only {long:.dl$} long. All edges of \
+             {built:.db$} wide: the edge at {at} is only {long:.dl$} long. All edges of \
              one cut share the smallest width. {why}"
         ),
     }

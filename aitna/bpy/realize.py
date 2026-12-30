@@ -1618,7 +1618,8 @@ def _split_edge(bm, p, back, ends):
     return room
 
 
-_WIDE = []           # the `(width, largest width that fits)` of the cuts that go through a hole
+_WIDE = []           # `(width, largest width that fits, corner)` of the cuts that fold a face. The
+                     # corner is `None` when the cut goes through a hole
 _NARROW = []         # `(width, width that is built, a facet of a curve is the limit, the middle of
                      # the edge that sets the limit, its length)`
 _MISSED = []         # `(edges that the solid does not have, edges that the selector names)`
@@ -1629,7 +1630,7 @@ WIDE_CUTS = []       # the worst of them for each part of the last `realize_part
 
 def _bevel_limit(bm, chosen, width):
     """`width`, or the least width at which a bevel of the edges `chosen` makes some edge of
-    a face vanish. A cut that goes through a hole of a face also goes to `_WIDE`.
+    a face vanish. A cut that folds a face also goes to `_WIDE`.
 
     Blender's own `use_clamp_overlap` reads the inner edges of a flat face that a boolean
     returned as triangles, and `bevel(0.004)` of a gear outline came back 2e-4 wide (AF-133).
@@ -1720,19 +1721,20 @@ def _bevel_limit(bm, chosen, width):
 
         def simple(w):
             return _outlines_simple([[flat_at(p + w * d) for p, d in path] for path in old])
-        if simple(limit):
+        if simple(limit) or (len(old) == 1 and not simple(0.0)):
             continue
         lo, hi = 0.0, limit
         for _ in range(24):
             mid = 0.5 * (lo + hi)
             lo, hi = (mid, hi) if simple(mid) else (lo, mid)
         if lo < limit * (1.0 - 1e-3):   # a cut as wide as the wall is a rounding from a crossing
-            _WIDE.append((width, lo))
+            _WIDE.append((width, lo, _first_to_cross(old[0], lo + 1e-4 * limit, flat_at)
+                          if len(old) == 1 else None))
     return limit
 
 
 def _outlines(step, inner):
-    """The outlines of each flat region that has a hole: a list of lists of steps."""
+    """The outlines of each flat region: a list of lists of steps."""
     region, todo = {}, {lp.face for lp in step}
     while todo:
         seed = todo.pop()
@@ -1753,7 +1755,7 @@ def _outlines(step, inner):
             path.append(lp)
             lp = step[lp]
         out.setdefault(region[first.face], []).append(path[::-1])
-    return [loops for loops in out.values() if len(loops) > 1]
+    return list(out.values())
 
 
 def _plane_axes(n):
@@ -1761,6 +1763,23 @@ def _plane_axes(n):
     u = n.orthogonal().normalized()
     v = n.cross(u)
     return lambda p: (p.dot(u), p.dot(v))
+
+
+def _first_to_cross(path, w, flat_at):
+    """The corner of the outline `path` that goes through an edge of it, at the width `w`."""
+    now, n = [flat_at(p + w * d) for p, d in path], len(path)
+    best = []
+    for i in range(n):
+        for j in range(i + 1, n):
+            a, b = (i, (i + 1) % n), (j, (j + 1) % n)
+            if _outlines_simple([[now[a[0]], now[a[1]]], [now[b[0]], now[b[1]]]]):
+                continue
+            for p, (c, d) in ((a[0], b), (a[1], b), (b[0], a), (b[1], a)):
+                (x0, y0), (x1, y1), (x, y) = now[c], now[d], now[p]
+                far = abs((x1 - x0) * (y - y0) - (y1 - y0) * (x - x0)) / math.hypot(x1 - x0, y1 - y0)
+                if path[p][1].length > 0.0:
+                    best.append((far, tuple(path[p][0])))
+    return min(best)[1] if best else None
 
 
 def _outlines_simple(loops):
@@ -4791,18 +4810,29 @@ def _down(x):
     return f"{math.floor(x * scale * (1.0 + 1e-6)) / scale:.{_digits(x)}f}"
 
 
+def _place(p):
+    """A point with four decimals."""
+    return "(" + ", ".join(f"{round(x, 4) + 0.0:.4f}".rstrip("0").rstrip(".") for x in p) + ")"
+
+
 def cut_wide_advisories():
     """W-CUT-WIDE — a `bevel` or a `round` that is wider than the wall between its edge and
-    a hole of the same face, so the new edge of the face goes through the hole. The last
-    `realize_parts` found the cuts (`_bevel_limit`)."""
+    a hole of the same face, so the new edge of the face goes through the hole, or wider than
+    a strip of a face beside its corner. The last `realize_parts` found the cuts
+    (`_bevel_limit`)."""
     return [{"code": "W-CUT-WIDE", "parts": [name],
+             "msg": (f"part '{name}' has a `bevel` or a `round` of width "
+                     f"{width:.{_digits(width)}f}, and a face beside the corner at {_place(at)} "
+                     f"has room for {_down(fits)} only, so the surface folds there. Make the cut "
+                     f"smaller, or cut each solid before you join them.")}
+            for name, width, fits, at in WIDE_CUTS if at] + [{"code": "W-CUT-WIDE", "parts": [name],
              "msg": (f"part '{name}' has a `bevel` or a `round` of width "
                      f"{width:.{_digits(width)}f}, and it "
                      f"goes through a hole of the same face, so the surface folds. The "
                      f"largest width that fits between the edge and the hole is "
                      f"{_down(fits)}. Make the cut smaller, or cut the "
                      f"hole after it.")}
-            for name, width, fits in WIDE_CUTS]
+            for name, width, fits, at in WIDE_CUTS if not at]
 
 
 def cut_narrow_advisories():
@@ -4812,7 +4842,7 @@ def cut_narrow_advisories():
     return [{"code": "W-CUT-NARROW", "parts": [name],
              "msg": (f"part '{name}' has a `bevel` or a `round` of width "
                      f"{width:.{_digits(width)}f}, and it is built {_down(built)} wide: "
-                     f"the edge at ({', '.join(f'{x:.4f}'.rstrip('0').rstrip('.') for x in at)}) is only "
+                     f"the edge at {_place(at)} is only "
                      f"{long:.{_digits(long)}f} long. All edges of one cut share the smallest width. "
                      + ("The cut stops at the end of one facet of a curve. The kernel causes "
                         "this limit, so a wider cut can fit. See first if the part is thick "

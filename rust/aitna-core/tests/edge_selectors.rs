@@ -100,6 +100,23 @@ fn a_cut_that_is_built_narrower_speaks() {
     }
 }
 
+/// `W-CUT-WIDE` on a face with one outline (AF-312). The corner of the bar is 0.0009 from the
+/// end of a facet of the hub, and that facet goes on above and below the bar.
+#[test]
+fn a_cut_that_folds_a_face_speaks() {
+    let bar = |h: &str, cut: &str| {
+        advisory("W-CUT-WIDE", &format!("let s = cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, {h})) |> move((0.15, 0, 0)))"), cut)
+    };
+    let msg = bar("0.12", "s |> round(0.01)").expect("the cut folds the hub");
+    assert!(msg.contains("corner at (0.0968, ") && msg.contains("room for 0.000899"), "{msg}");
+    assert!(bar("0.12", "s |> round(0.00091)").is_some());
+    // the two repairs of the message, and a bar that is as high as its hub
+    assert_eq!(bar("0.12", "s |> round(0.00089)"), None);
+    assert_eq!(bar("0.2", "s |> round(0.01)"), None);
+    let each = "(cyl(0.1, 0.2) |> round(0.01)) ∪ (cube((0.3, 0.05, 0.12)) |> round(0.01) |> move((0.15, 0, 0)))";
+    assert_eq!(bar("0.12", each), None);
+}
+
 /// `W-CUT-WIDE` and the width that it names (AF-216).
 #[test]
 fn a_cut_that_goes_through_a_hole_speaks() {

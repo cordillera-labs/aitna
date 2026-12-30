@@ -6827,6 +6827,18 @@ def test_edge_selectors():
                        cut)
         (PASS if len(got) == (fits is not None) and all(fits in m for m in got) else FAIL).append(
             f"{cut}: the review says that {fits} fits: {got}")
+    # W-CUT-WIDE on a face with one outline (AF-312): the corner of a low bar is 0.0009 from the
+    # end of a facet of the hub. The two repairs of the message are silent.
+    each = ("(cyl(0.1, 0.2) |> round(0.01)) ∪ "
+            "(cube((0.3, 0.05, 0.12)) |> round(0.01) |> move((0.15, 0, 0)))")
+    for h, cut, fold in ((0.12, "round(0.01)", True), (0.12, "round(0.00091)", True),
+                         (0.12, "round(0.00089)", False), (0.2, "round(0.01)", False),
+                         (None, "move((0, 0, 0))", False)):
+        got = advisory("W-CUT-WIDE", each if h is None else
+                       f"cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, {h})) |> move((0.15, 0, 0)))", cut)
+        (PASS if len(got) == fold and all(
+            "corner at (0.0968, " in m and "room for 0.000899" in m for m in got) else FAIL).append(
+            f"a bar {h} high, {cut}: the review says {got}")
     # W-CUT-NARROW: the width that is built, and where the limit is (AF-393)
     slab, kernel = "cube((1, 1, 0.06))", "The kernel causes"
     edge = "the edge at (-0.5, -0.5, 0) is only 0.06000 long"

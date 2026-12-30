@@ -547,6 +547,18 @@ pub fn bevel(
             None => r.pos[v as usize],
         };
         let mut crossed = false;
+        if let [lp] = &reg.loops[..] {
+            let of = |v: &u32| (r.pos[*v as usize], &chain[&(rid, *v)]);
+            if lp.iter().map(of).any(|(p, ch)| ch.iter().any(|q| *q != p)) {
+                let new = vec![lp.iter().flat_map(|v| of(v).1.clone()).collect::<Vec<_>>()];
+                let old = vec![lp.iter().flat_map(|v| vec![of(v).0; of(v).1.len()]).collect::<Vec<_>>()];
+                if !boundary_is_simple(&new, n) && boundary_is_simple(&old, n) {
+                    let fits = largest_simple(&old, &new, n);
+                    let at = first_to_cross(&old[0], &new[0], fits + 1e-4, n);
+                    note_wide_cut(WideCut { asked: width, fits: w * fits, at }, w);
+                }
+            }
+        }
         if reg.loops.len() > 1 || !inner.is_empty() {
             let mut faces: Vec<[Vec3; 3]> = Vec::with_capacity(reg.tris.len());
             for &ti in &reg.tris {
@@ -587,7 +599,8 @@ pub fn bevel(
                         lp.iter().flat_map(of).collect()
                     })
                     .collect();
-                note_wide_cut(width, w, w * largest_simple(&old, &bounds, n));
+                let fits = w * largest_simple(&old, &bounds, n);
+                note_wide_cut(WideCut { asked: width, fits, at: None }, w);
             }
         }
         if crossed {
@@ -1000,9 +1013,19 @@ fn drop_noise_edges(m: &Mesh) -> Option<Mesh> {
 }
 
 thread_local! {
-    /// The `(width, largest width that fits)` of the worst cut that goes through a hole since
-    /// the last [`take_wide_cut`].
-    static WIDE_CUT: std::cell::Cell<Option<(f64, f64)>> = const { std::cell::Cell::new(None) };
+    /// The worst cut that folds a face since the last [`take_wide_cut`].
+    static WIDE_CUT: std::cell::Cell<Option<WideCut>> = const { std::cell::Cell::new(None) };
+}
+
+/// A cut that is wider than a wall between two edges of one face, so the face folds.
+#[derive(Clone, Copy)]
+pub(crate) struct WideCut {
+    pub asked: f64,
+    /// The largest width that fits.
+    pub fits: f64,
+    /// The corner that goes through an edge of its own outline, in the frame of the part.
+    /// `None` when the cut goes through a hole.
+    pub at: Option<Vec3>,
 }
 
 thread_local! {
@@ -1066,16 +1089,43 @@ pub(crate) fn take_missed() -> Option<(usize, usize)> {
 
 /// Take, and clear, the worst cut of this thread that is wider than the wall between an edge
 /// and a hole. `W-CUT-WIDE` reads it for each part.
-pub(crate) fn take_wide_cut() -> Option<(f64, f64)> {
+pub(crate) fn take_wide_cut() -> Option<WideCut> {
     WIDE_CUT.with(std::cell::Cell::take)
 }
 
-/// `asked` is the width that the author wrote, and `w` the width that the clamp left of it.
-fn note_wide_cut(asked: f64, w: f64, fits: f64) {
+/// `w` is the width that the clamp left of the width that the author wrote.
+fn note_wide_cut(cut: WideCut, w: f64) {
     // a cut exactly as wide as the wall is a rounding away from a crossing
-    if fits < w * (1.0 - 1e-3) && WIDE_CUT.with(|c| c.get().is_none_or(|(_, f)| fits < f)) {
-        WIDE_CUT.with(|c| c.set(Some((asked, fits))));
+    if cut.fits < w * (1.0 - 1e-3) && WIDE_CUT.with(|c| c.get().is_none_or(|o| cut.fits < o.fits)) {
+        WIDE_CUT.with(|c| c.set(Some(cut)));
     }
+}
+
+/// The corner of the outline `old` that goes through an edge of the outline first, on the way to
+/// `new`. The outline crosses itself at the part `t` of the way.
+fn first_to_cross(old: &[Vec3], new: &[Vec3], t: f64, n: Vec3) -> Option<Vec3> {
+    let (bu, bv) = plane_basis(n);
+    let l = old.len();
+    let mid: Vec<[f64; 2]> = (0..l)
+        .map(|i| add(old[i], muls(sub(new[i], old[i]), t)))
+        .map(|p| [dot(p, bu), dot(p, bv)])
+        .collect();
+    let mut best: Option<(f64, Vec3)> = None;
+    for i in 0..l {
+        for j in i + 1..l {
+            let (i1, j1) = ((i + 1) % l, (j + 1) % l);
+            if !segs_cross(mid[i], mid[i1], mid[j], mid[j1]) {
+                continue;
+            }
+            for (p, a, b) in [(i, j, j1), (i1, j, j1), (j, i, i1), (j1, i, i1)] {
+                let far = seg2(mid[a], mid[b], mid[p]).abs() / libm::hypot(mid[b][0] - mid[a][0], mid[b][1] - mid[a][1]);
+                if old[p] != new[p] && best.is_none_or(|(d, _)| far < d) {
+                    best = Some((far, old[p]));
+                }
+            }
+        }
+    }
+    best.map(|b| b.1)
 }
 
 /// The largest `t` in `[0, 1]` for which the outlines `old + t (new − old)` do not cross. An
