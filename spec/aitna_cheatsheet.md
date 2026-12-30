@@ -1860,6 +1860,11 @@ asset = shape {
   travelling-wave instrument panel: `finish bank with:[material(emission_strength:(f(wave,0))),
   material(emission_strength:(f(wave,1))), …]` + `animate wave loop`.
 
+- **`finish [a, b, c] with:m`** finishes each part of a list, and with a list of materials entry
+  `i` takes `list[i mod len]`: 6 parts `with:[r, g, b]` give r,g,b,r,g,b. The list counts its
+  ENTRIES, so an array in it is one entry (all its copies take one material). An entry may be a
+  face: `finish [lid, (planar(normal:(0,0,1)) on base), bank.cap] with:steel`.
+
 - **Sub-shape finishes PROPAGATE, and the composition site OVERRIDES them.** A library
   part defines its own look (`finish base with:steel  finish cap with:red` inside the
   `button` shape); when you instance it (`part bank = place(ring(…)) of { i: index ->
@@ -2062,7 +2067,7 @@ animate lift over 0..0.2 pingpong rate: 0.5 ease: back.out   # 0.5 cycles/sec, o
 ```
 
 - **`period:` (seconds/cycle)** or **`rate:` (cycles/sec)** sets the timebase —
-  give ONE, not both. Omit and a `loop`/`pingpong` channel gets 1 s/cycle
+  give ONE, not both. Omit and a `loop`/`pingpong` channel gets 1.6 s/cycle
   (`rigmath.DEFAULT_PERIOD`) at export — a number your program never chose;
   `W-ANIM-PERIOD` says so and how to silence it (declare `period:`). A `once`
   channel never gets this notice — it plays its domain once regardless. In a GLB the `once`

@@ -2933,6 +2933,40 @@ lists = shape {
         FAIL.append(f"finish lists: raised {type(exc).__name__}: {exc}")
 
 
+def test_finish_lists():
+    # AF-396: `finish [a, b, …] with:` finishes each entry, and a list of materials cycles over
+    # the entries. The program and the colours are those of the GLB test,
+    # `realize_glb.rs::a_finish_list_paints_each_entry`.
+    from aitna.parser_postfreeze import parse as _parse
+    rust = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "rust",
+                        "aitna-wasm", "tests", "realize_glb.rs")
+    src = open(rust, encoding="utf-8").read().split('const FINISH_LISTS: &str = r#"')[1].split('"#')[0]
+    want = {**dict(zip(("p0", "p1", "p2", "p3", "p4", "p5"), "abcabc")), "bank": "b", "one": "a",
+            "solo": "b", "f0": "ac", "f1": "bc", "ka__cap": "a", "ka__body": "c", "kb__cap": "a",
+            "kb__body": "c", "keys__0__cap": "a", "keys__1__cap": "a", "keys__2__cap": "a"}
+    try:
+        Rnd.clear_scene()
+        Rnd.BASE_DIR = None
+        Rnd.MAIN_SHAPE = "m"
+        by = {o.name: o for o in Rnd.build(_parse(src), {})[0]}
+
+        def letters(ob):
+            out = set()
+            for i in {p.material_index for p in ob.data.polygons}:
+                nodes = ob.data.materials[i].node_tree.nodes
+                c = next(n for n in nodes if n.type == "BSDF_PRINCIPLED").inputs["Base Color"]
+                c = list(c.default_value)[:3]
+                out.add("-" if c[0] == c[1] else "abc"[c.index(max(c))])
+            return "".join(sorted(out))
+        bad = {k: letters(by[k]) for k, v in want.items() if letters(by[k]) != v}
+        if bad:
+            FAIL.append(f"a finish list paints each entry: {bad}")
+        else:
+            PASS.append("a finish list paints each entry, and materials cycle over the entries")
+    except Exception as exc:
+        FAIL.append(f"a finish list paints each entry: raised {type(exc).__name__}: {exc}")
+
+
 def test_channel_texture():
     # Channel-valued textures (plan step 4a): a grayscale Texture drives roughness /
     # metallic over the chart, an optional range:(lo,hi) remaps its [0,1] output, and a
@@ -7066,6 +7100,7 @@ def main():
     test_surface_offset()
     test_uv_chart()
     test_finish_lists_and_whole_charts()
+    test_finish_lists()
     test_channel_texture()
     test_pattern_nodes()
     test_flush_decal()

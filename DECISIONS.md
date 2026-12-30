@@ -5667,7 +5667,7 @@ programs has a smaller file; the largest gain of a showcase is `night_runner`, 1
 The build session of the IDE keeps the realized mesh of a shape from one edit to the next
 (`rust/aitna-wasm/src/realize/mesh_cache.rs`, live-edit plan step 3).
 
-- **The key is the input, not a hash of it.** `shape_key` holds the text of the shape's
+- **The key is the input, not a hash of it.** `shape_key` holds each value of the shape's
   `geo`, its uniform scale and its exact `curves`, and a hit compares all of it. So the
   cache needs no invalidation, and a hit is the mesh that a new realize gives.
   The mesh holds its record of array copies (`Mesh::copies`), so the paint of a material
@@ -5685,6 +5685,12 @@ The build session of the IDE keeps the realized mesh of a shape from one edit to
   stored. The memory of a wasm instance never shrinks.
 - **Only the session reads it.** The one-call entries, the CLI and the review realize each
   part. The review measures each boolean as it runs, so a hit would hide a crossing.
+- **A second store sits below it, for the cuts** (`rust/aitna-core/src/csg_store.rs`,
+  2026-12-30). A slider that changes a body misses the mesh cache for each part that the body
+  cuts, and those parts share the body and often whole cuts. This store holds shapes,
+  prepared operands, cuts and lofts, for each thread, up to 64 MB by an estimate, and the
+  entry of the oldest use leaves first. A hit compares the whole mesh. Each entry of the
+  kernel reads it, the CLI too, and a review does not.
 
 ## `bevel` is flat faces and `round` is the exact arc (RATIFIED by Alex 2026-12-28)
 
@@ -6127,6 +6133,22 @@ version without the jump, option C."
 - **Open:** the ring that a blend makes on a straight limb.
 
 Evidence: `agent-plans/2026-12-29-soft-form-one-field.md`.
+
+## A `finish` takes a list of parts, and a list of materials cycles over it (2026-12-30)
+
+`finish [a, b, c] with: m` painted `a` only, in both kernels, and no checker spoke (AF-396). The user
+ruled it (relayed by the coordinating session): "finishing every part [in a] list should work", with a
+cycle of materials that wraps, "if you had 6 parts and 3 materials … ABC material, ABC material".
+
+- **A list always counts its entries.** An array in the list is one entry, and `finish [bank] with: [a, b]`
+  gives `a` to the whole bank. The form with no brackets keeps its meaning. One rule for each length of
+  list is less surprising than a special case for a list of one.
+- **A part that comes two times takes the last material**, as two `finish` lines do, and
+  `N-FINISH-OVERRIDE` names it. An error would make the two spellings differ.
+- **An entry that finishes nothing is an error that names it.** So is a `finish` on a `let` solid that is
+  no part, which was silent before for one target too.
+- **The wire does not change.** Each entry is a finish of its own, with one material.
+- **A joint moves one part.** `hinge [a, b]` moved nothing and said nothing; it is `E-REL-SUBJECT`.
 
 ## `uv:chart` on a loft, a sweep or a revolve is a tile in metres (RATIFIED by Alex 2026-12-29)
 
