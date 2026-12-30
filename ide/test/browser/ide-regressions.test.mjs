@@ -476,6 +476,7 @@ test("the static page runs the physical review at the selected tier and says wha
       .filter((a) => a.code === want).map((a) => a.parts), code);
     const clashes = () => rows("W-CLASH");
     assert.deepEqual(await clashes(), [], "the standard tier does not ask for a clash");
+    await page.click("#settings-menu > summary");       // the levels are there on a narrow bar
     await page.selectOption("#lint-tier-select", "animation");
     await reviewed(page, "animation");
     assert.deepEqual(await clashes(), [["arm", "post"]]);

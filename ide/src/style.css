@@ -23,19 +23,28 @@ html, body {
   height: 40px; padding: 0 12px;
   background: var(--panel); border-bottom: 1px solid var(--edge);
 }
+#topbar > *, .file-actions > * { flex: 0 0 auto; white-space: nowrap; }
 .brand { color: var(--accent); letter-spacing: 0.25em; font: 700 13px/1 var(--mono); }
 .file-actions, #build-health {
   display: flex; align-items: center; gap: 6px; min-width: 0;
 }
-.file-actions { padding-right: 9px; border-right: 1px solid var(--edge); }
-#build-health {
-  overflow: hidden; padding-left: 2px;
+#topbar > .file-actions { flex: 0 1 auto; padding-right: 9px; border-right: 1px solid var(--edge); }
+/* The status takes the room that the controls leave. A pill that does not fit goes to a second
+   line, which is hidden, so no pill is cut. Errors come first, then warnings, so the pills that
+   go are the ones with nothing to do. */
+#topbar > #build-health {
+  flex: 1 1 0; flex-wrap: wrap; align-content: flex-start; gap: 20px 6px;
+  height: 22px; overflow: hidden; padding-left: 2px;
 }
+#build-health .pill { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+#build-health .pill.err { order: -2; }
+#build-health .pill.warn { order: -1; }
 #file-select {
   background: var(--bg); color: var(--text);
   border: 1px solid var(--edge); padding: 3px 8px; font: inherit;
   max-width: 230px;
 }
+.file-actions > #file-select { flex: 0 1 230px; width: 230px; min-width: 110px; text-overflow: ellipsis; }
 .lint-tier-control {
   display: flex; align-items: center; gap: 6px; min-width: 0;
   color: var(--dim); font-size: 11px; white-space: nowrap;
@@ -92,6 +101,10 @@ textarea:focus-visible {
   width: 100%; background: var(--bg); color: var(--text);
   border: 1px solid var(--edge); padding: 5px; font: inherit;
 }
+.settings-popover .lint-tier-control { justify-content: space-between; }
+.settings-popover .lint-tier-control select { width: auto; }
+.settings-popover #style-lint-control { flex-direction: row-reverse; }
+.settings-popover .note-inline { padding-top: 7px; border-top: 1px solid var(--edge); }
 .settings-note { margin: 0; color: var(--dim); font-size: 11px; white-space: normal; }
 
 .keys-control { display: flex; gap: 5px; min-width: 0; }
@@ -632,8 +645,7 @@ body.staged #viewport-context { display: none; }
   flex: 0 0 92px; overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap; color: var(--text); font-size: 12px;
 }
-.ctl-row .slide { min-width: auto; }
-.ctl-row input[type="range"] { flex: 1; accent-color: var(--accent); height: 14px; }
+.ctl-row input[type="range"] { flex: 1; width: 0; min-width: 0; accent-color: var(--accent); height: 14px; }
 .ctl-row .val { flex: 0 0 44px; text-align: right; color: var(--dim); font-size: 11px; }
 .ctl-row button.play {
   flex: 0 0 24px; padding: 0 0 1px; line-height: 16px; font-size: 11px;
@@ -1114,9 +1126,10 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
    windows without making the app bar horizontally scroll. */
 @media (min-width: 701px) and (max-width: 1080px) {
   #topbar { gap: 6px; padding-inline: 8px; }
-  #file-select { max-width: 170px; }
-  #ws-note, #pill-mesh, #pill-source { display: none !important; }
-  .file-actions { padding-right: 5px; }
+  .file-actions > #file-select { flex-basis: 150px; width: 150px; }
+  #pill-mesh, #pill-source { display: none !important; }
+  #topbar > .file-actions { padding-right: 5px; }
+  #topbar button, #topbar summary { padding-inline: 9px; }
   .pill { padding-inline: 7px; }
 }
 
@@ -1139,12 +1152,13 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
     overflow: visible; white-space: nowrap;
   }
   #topbar > * { min-width: 0; }
+  #topbar > .file-actions { padding: 0; border: 0; }
   #topbar button, #topbar select { min-height: 36px; padding: 4px 9px; }
   #topbar .brand {
     grid-column: 1; grid-row: 1; font-size: 11px; letter-spacing: 0.12em;
   }
   .file-actions { grid-column: 2; grid-row: 1; min-width: 0; padding: 0; border: 0; }
-  #file-select {
+  .file-actions > #file-select {
     flex: 1 1 auto; min-width: 0; width: 100%; max-width: none;
     text-overflow: ellipsis;
   }

@@ -1077,9 +1077,21 @@ function projectMountSampleDelta(target, worldDelta) {
 }
 
 // ------------------------------------------------------------ pills --------
+// The bar has no room for each control on a narrow window. The levels of the checks and the note about
+// the storage then go into the settings menu, and the room is for the status.
+const roomyBar = window.matchMedia("(min-width: 1600px)");
+function placeBarControls() {
+  if (roomyBar.matches) {
+    document.querySelector(".file-actions").append($("ws-note"));
+    $("docs-toggle").before($("lint-tier-control"), $("style-lint-control"));
+  } else document.querySelector(".settings-popover").append($("lint-tier-control"), $("style-lint-control"), $("ws-note"));
+}
+roomyBar.addEventListener("change", placeBarControls);
+placeBarControls();
+
 function pill(id, text, cls) {
   const el = $(id);
-  el.textContent = text;
+  el.textContent = el.title = text;         // a long text can be cut
   el.className = `pill ${cls || ""}`;
   // Phone layouts cannot afford a row of status pills. Mirror actionable
   // checker/build feedback into the canvas where manipulation happens.
