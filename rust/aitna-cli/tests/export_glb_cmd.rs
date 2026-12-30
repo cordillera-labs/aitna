@@ -877,10 +877,10 @@ fn a_decal_shows_its_picture() {
         let i = ((img.h / 2 * img.w + x) * 3) as usize;
         [img.rgb[i], img.rgb[i + 1], img.rgb[i + 2]]
     };
-    // on a flat face the picture runs against the `u` of the footprint
+    // the picture is not mirrored: its left side is at the left of the footprint
     assert_eq!(
         (texel(img.w / 4), texel(img.w * 3 / 4)),
-        ([0, 0, 200], [200, 0, 0])
+        ([200, 0, 0], [0, 0, 200])
     );
 }
 
