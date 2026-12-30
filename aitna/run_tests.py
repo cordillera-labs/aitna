@@ -3619,6 +3619,34 @@ t = shape {
   finish a with: heavy
 }
 """)
+_BREAK = """
+t = shape {
+  let s = cube(1)
+  part a = cube(1)
+  part b = s |> move((2, 0, 0))
+  part d = disc(1) |> move((0, 0, 3))
+  %s
+}
+"""
+for _name, _code, _line in (
+        ("a break of a let", "E-ARG", "break s with: fracture(count: 3)"),
+        ("a break with a solid in it", "E-ARG", "break a with: fracture(b, count: 3)"),
+        ("a break with another head", "E-ARG", "break a with: bevel(0.1)"),
+        ("a break of nothing", "E-ARG", "break [] with: fracture(count: 3)"),
+        ("a break with a wrong setting", "E-ARG", "break a with: fracture(pieces: 3)"),
+        ("a break with a setting that it does not read", "E-ARG", "break a with: fracture(count: 3, nx: 2)"),
+        ("a count for a grid", "E-ARG", "part m = s |> fracture(dist: grid, count: 3)"),
+        ("a grid for voronoi", "E-ARG", "part m = s |> fracture(dist: voronoi, ny: 3)"),
+        ("rows beside a count", "E-ARG", "part m = s |> (panel(count: 3, rows: 3) on (planar(normal: (0, 0, 1)) on s))"),
+        ("a part that breaks two times", "E-ARG", "break [a, a] with: fracture(count: 3)"),
+        ("a break of a sheet", "E-SORT", "break [a, d] with: fracture(count: 3)"),
+        ("a break with no cracks", "E-PARSE", "break a"),
+        ("breakable is break", "E-PARSE", "breakable a with: fracture(count: 3)"),
+        ("map over the pieces", "E-ARG", "part m = map(s |> fracture(count: 3)) of { p: Solid -> p }")):
+    NEG[f"{_name} ({_code})"] = (_code, _BREAK % _line)
+for _line in ("break a with: fracture(count: 3)", "break [a, b] with: fracture(nx: 2, gap: 0.01)",
+              "break a with: fracture()"):
+    POS[_line] = _BREAK % _line
 _INSIDE = """
 t = shape {
   let pine = material(density: 510)
@@ -8649,7 +8677,10 @@ t = shape {
     values = {"a": "a", "b": "b", "inner": "0.1", "outer": "0.2", "height": "1", "r": "0.1", "R": "1"}
     for word, new in sorted(vocab.NAME_ALIASES.items()):
         for code in re.findall("`([^`]*)`", new):
-            if " " not in code:                    # one head: its signature row says that it exists
+            if code.startswith("break "):
+                res = check_text(f"s = shape {{\n  part a = cube(1)\n  {code}\n}}\n", word)
+                ok, rep = res.valid, f"{code}: {res.report()}"
+            elif " " not in code:                  # one head: its signature row says that it exists
                 ok, rep = code in vocab.SIGNATURES, code
             else:
                 expr = re.sub(r"\b[A-Za-z]+\b", lambda m: values.get(m[0], m[0]), code)

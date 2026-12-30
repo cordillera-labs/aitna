@@ -259,7 +259,7 @@ not a raw parse error.
 1. The structural **statement keywords** and block delimiters:
 
 ```
-shape  part  let  fn  param  anchor  surface  joint  attach  finish
+shape  part  let  fn  param  anchor  surface  joint  attach  finish  break
 animate  emboss  engrave  emit  import  where  result
 ```
 
@@ -469,7 +469,7 @@ shape_stmt     ::= param_stmt | where_stmt | animate_stmt
                  | let_def   | fn_def
                  | part_stmt | anchor_stmt | surface_stmt
                  | joint_stmt | attach_stmt
-                 | finish_stmt | relief_stmt | emit_stmt
+                 | finish_stmt | break_stmt | relief_stmt | emit_stmt
 ```
 
 ### 3.1 Declarations
@@ -630,6 +630,8 @@ animates it; `travel`'s independent DOF defaults to `ratio in 0..1`.
 ```
 finish_stmt    ::= 'finish' operand finish_clause*         (* with: required *)
 finish_clause  ::= 'with:' operand | 'inside:' operand | 'uv:' IDENT
+
+break_stmt     ::= 'break' operand 'with:' operand         (* a part, a list of parts, or `all`; then `fracture(…)` *)
 
 relief_stmt    ::= ('emboss' | 'engrave') operand relief_clause*  (* depth: required *)
 relief_clause  ::= 'depth:' operand | 'with:' operand

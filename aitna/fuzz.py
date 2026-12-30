@@ -658,6 +658,8 @@ def generate_structured(seed: int):
             finishes.append(f"  finish [{', '.join(some)}] with:{m}{under}")
         else:
             finishes.append(f"  finish {r.choice(pnames)} with:{m}{under}")
+    if seed % 7 == 0:                                 # the pieces of a part; no number of the stream
+        finishes.append(f"  break {pnames[seed % npart]} with:(fracture count:{2 + seed % 5})")
 
     if r.random() < 0.5:                              # transform-channel animation
         sp = f"spin{u}"

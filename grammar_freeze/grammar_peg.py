@@ -709,6 +709,14 @@ def p_finish(toks, i):           # 'finish' operand (('with:' | 'inside:') opera
     return (('finish', node, material, uv) + ((inside,) if inside is not None else ()), j)
 
 
+def p_break(toks, i):            # 'break' operand 'with:' operand
+    r = p_operand(toks, i + 1)
+    if not r or not is_label(toks[r[1]], 'with'):
+        return None
+    w = p_operand(toks, r[1] + 1)
+    return (('break', r[0], w[0]), w[1]) if w else None
+
+
 def p_relief(toks, i):           # (emboss|engrave) operand ('depth:'|'with:' operand)*
     r = p_operand(toks, i + 1)
     if not r:
@@ -914,6 +922,7 @@ def p_shape_stmt(toks, i):
         if v == 'joint':  return p_joint(toks, i)
         if v == 'attach': return p_attach(toks, i)
         if v == 'finish': return p_finish(toks, i)
+        if v == 'break':  return p_break(toks, i)
         if v in ('emboss', 'engrave'): return p_relief(toks, i)
         if v == 'emit':   return p_emit(toks, i)
     return None

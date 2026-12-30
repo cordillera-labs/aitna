@@ -197,6 +197,7 @@ STMT_SLOTS = {
     A.JointStmt: ("of", "on", "to", "by", "dof_domain", "dof_default", "dof_expr"),
     A.AttachStmt: ("shape", "to", "by", "at", "roll"),
     A.FinishStmt: ("target", "material", "inside"),
+    A.BreakStmt: ("target", "fracture"),
     A.ReliefStmt: ("target", "depth", "material"),
     A.EmitStmt: (), A.ImportStmt: (),
 }

@@ -3117,7 +3117,7 @@ impl<'a> Env<'a> {
         };
         let gap = self.named_num(named, "gap", 0.04)?;
         let depth = self.named_num(named, "depth", 0.04)?;
-        let dist = enum_word(named, "dist", "grid");
+        let dist = enum_word(named, "dist", vocab::cell_dist(named));
         let mut items: Vec<Geo> = vec![subj_geo.clone()];
         if dist == "grid" {
             // `max(int(round(x)), 1)` — Python `round` is BANKER'S.
@@ -4442,27 +4442,8 @@ impl<'a> Env<'a> {
             // environment (so `dist:` bound to a string variable falls back to the
             // default). `seed` is `float(...)` in the reference, hence f64.
             "fracture" => {
-                let dist = match named.iter().find(|(k, _)| k == "dist").map(|(_, e)| &e.kind) {
-                    Some(ExprKind::Name(id)) => id.clone(),
-                    _ => "grid".to_string(),
-                };
-                let mut cnt = |k: &str, d: f64| {
-                    self.named_num(named, k, d).map(|v| (v.round_ties_even() as i64).max(1))
-                };
-                let (count, nx, ny, nz) =
-                    (cnt("count", 12.0)?, cnt("nx", 2.0)?, cnt("ny", 1.0)?, cnt("nz", 1.0)?);
-                vocab::check_copies("fracture", &[count])?;
-                vocab::check_copies("fracture", &[nx, ny, nz])?;
-                Ok(Val::Geo(Box::new(Geo::Fracture {
-                    child: Some(Box::new(subj.geo()?)),
-                    dist,
-                    count,
-                    nx,
-                    ny,
-                    nz,
-                    gap: self.named_num(named, "gap", 0.0)?,
-                    seed: self.named_num(named, "seed", 0.0)?,
-                })))
+                let child = Some(Box::new(subj.geo()?));
+                Ok(Val::Geo(Box::new(self.fracture(child, named)?)))
             }
             // `align <frame>` (`_xf_align`, evaluator.py:2003): the GEOMETRIC half of
             // `attach` — pose the subject AT a frame (local +Z → the frame normal,
@@ -5678,6 +5659,31 @@ impl<'a> Env<'a> {
         self.file_program.unwrap_or(self.body).iter().any(
             |s| matches!(&s.kind, StmtKind::Shape { name: n, .. } if n == name),
         )
+    }
+
+    /// The `Geo::Fracture` of these settings; a `break` gives it no `child`.
+    pub(crate) fn fracture(&mut self, child: Option<Box<Geo>>, named: &[(String, Expr)]) -> Result<Geo, String> {
+        let dist = match named.iter().find(|(k, _)| k == "dist").map(|(_, e)| &e.kind) {
+            Some(ExprKind::Name(id)) => id.clone(),
+            _ => vocab::cell_dist(named).to_string(),
+        };
+        let mut cnt = |k: &str, d: f64| {
+            self.named_num(named, k, d).map(|v| (v.round_ties_even() as i64).max(1))
+        };
+        let (count, nx, ny, nz) =
+            (cnt("count", 12.0)?, cnt("nx", 2.0)?, cnt("ny", 1.0)?, cnt("nz", 1.0)?);
+        vocab::check_copies("fracture", &[count])?;
+        vocab::check_copies("fracture", &[nx, ny, nz])?;
+        Ok(Geo::Fracture {
+            child,
+            dist,
+            count,
+            nx,
+            ny,
+            nz,
+            gap: self.named_num(named, "gap", 0.0)?,
+            seed: self.named_num(named, "seed", 0.0)?,
+        })
     }
 
     /// A material COLOUR channel (`_call_material::col`): a `Texture` rides as its

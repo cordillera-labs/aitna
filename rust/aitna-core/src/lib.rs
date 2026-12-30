@@ -89,6 +89,7 @@ pub mod lexer;
 pub mod link;
 pub mod loft;
 pub mod mass;
+pub mod pieces;
 pub mod mat4;
 pub mod modules;
 /// The IDE's authored-structure tree (`/api/outline`) — the structure pane and

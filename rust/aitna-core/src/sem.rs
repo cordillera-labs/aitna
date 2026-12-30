@@ -5435,6 +5435,7 @@ impl Sem {
             StmtKind::Emit(e) => {
                 self.infer(e);
             }
+            StmtKind::Break { subject, fracture } => self.check_break(subject, fracture),
             StmtKind::Finish { subject, material, inside, uv } => {
                 let mut targets = Vec::new();
                 // `check_finish` (4538): `finish all` — `all` is a shape-wide region
@@ -10622,7 +10623,7 @@ impl Sem {
                 if h == "scatter" {
                     self.check_mount_host(named, clauses);
                 }
-                group_of(t(SOLID, &[FACES, EDGES]), &[])
+                group_of(t(SOLID, &[FACES, EDGES]), if h == "fracture" { &[PIECES] } else { &[] })
             }
             "radial" | "grid" | "linear" | "map" | "place" | "chain" | "connect" => {
                 if h == "linear" {
@@ -10671,7 +10672,11 @@ impl Sem {
                 // time. `map` is the value functor; `place` poses.
                 if h == "map" {
                     if let Some(p0) = pos.first() {
-                        if self.infer(p0).sort == FRAMESET {
+                        let t0 = self.infer(p0);
+                        if t0.facets.contains(PIECES) {
+                            self.err("E-ARG", crate::vocab::MAP_OF_PIECES.into());
+                        }
+                        if t0.sort == FRAMESET {
                             self.err(
                                 "E-SORT",
                                 "`map` takes a count, not a FrameSet — to place copies \
@@ -11129,6 +11134,45 @@ impl Sem {
             self.err("E-ARG", crate::signatures::INSIDE_AND_DENSITY.into());
         }
         Type::new(MATERIAL).with_facets([HAS_INSIDE])
+    }
+
+    /// `check_break`: the parts stay whole in the view, and one set of cracks goes through
+    /// all of them.
+    fn check_break(&mut self, subject: &Expr, fracture: &Expr) {
+        let Some(body) = self.shape_body.clone() else { return };
+        let parts = crate::compile::part_names(&body);
+        let (Some(names), Some(named)) = (crate::vocab::break_names(subject, &parts), cracks_of_a_break(fracture)) else {
+            self.err("E-ARG", crate::vocab::BREAK_FORM.into());
+            return;
+        };
+        let part = |n: &str| Expr { kind: ExprKind::Name(n.to_string()), ..subject.clone() };
+        let mut before: Vec<String> = Vec::new();
+        for s in &body {
+            if let StmtKind::Break { subject: other, .. } = &s.kind {
+                if other.span == subject.span {
+                    break;
+                }
+                before.extend(crate::vocab::break_names(other, &parts).unwrap_or_default());
+            }
+        }
+        for n in &names {
+            let t = self.infer(&part(n));
+            if !matches!(t.sort.as_str(), s if s == SOLID || s == GROUP || s == ANY || s == crate::types::EMPTY) {
+                self.err(
+                    "E-SORT",
+                    format!("a `break` needs solids, and part `{n}` is a {}: `thicken` it, or leave it out", t.sort),
+                );
+            }
+            if before.contains(n) {
+                self.err("E-ARG", crate::vocab::break_twice(n));
+            }
+            before.push(n.clone());
+        }
+        // the settings are those of `solid |> fracture(…)`
+        let ExprKind::Call { head, .. } = &fracture.kind else { return };
+        let call = ExprKind::Call { head: head.clone(), pos: Vec::new(), named: named.to_vec() };
+        let call = Expr { kind: call, ..fracture.clone() };
+        self.infer(&Expr { kind: ExprKind::Pipe(Box::new(part(&names[0])), Box::new(call)), ..fracture.clone() });
     }
 
     /// The value of an `inside:`, of a material or of a finish: a Material with no
@@ -12860,6 +12904,10 @@ fn collect_stmt_refs(st: &Stmt, out: &mut HashSet<String>) {
             }
         }
         StmtKind::Where(e) | StmtKind::Emit(e) => refd_names(e, out),
+        StmtKind::Break { subject, fracture } => {
+            refd_names(subject, out);
+            refd_names(fracture, out);
+        }
         StmtKind::Finish { subject, material, inside, .. } => {
             refd_names(subject, out);
             for m in [material, inside].into_iter().flatten() {
@@ -14134,6 +14182,16 @@ fn head_shadowed_in(body: &[Stmt], name: &str) -> bool {
         .any(|s| matches!(&s.kind, StmtKind::Fn { name: n, .. } if n == name))
 }
 
+/// The settings of the `fracture(…)` of a `break`, which has no solid in it.
+pub(crate) fn cracks_of_a_break(e: &Expr) -> Option<&[(String, Expr)]> {
+    match &e.kind {
+        ExprKind::Call { head, pos, named }
+            if pos.is_empty() && matches!(&head.kind, ExprKind::Name(h) if h == "fracture") => Some(named),
+        ExprKind::Name(h) if h == "fracture" => Some(&[]),
+        _ => None,
+    }
+}
+
 /// The expressions of a shape body that can hold a material: its `let`s and its finishes.
 fn material_roots(body: &[Stmt]) -> Vec<&Expr> {
     body.iter()
@@ -14439,6 +14497,7 @@ fn anim_reaches_output(body: &[Stmt], name: &str) -> bool {
                     used.extend(cl(e));
                 }
             }
+            StmtKind::Break { fracture, .. } => used.extend(cl(fracture)),
             StmtKind::Finish { material, inside, .. } => {
                 for m in [material, inside].into_iter().flatten() {
                     used.extend(cl(m));
@@ -15529,6 +15588,7 @@ const TEX_SCALAR: &str = "TexScalar";
 const TEX_COLOUR: &str = "TexColour";
 const TEX_TREE: &str = "TexTree";
 /// `checker.HAS_INSIDE`: a Material that names the material under it.
+const PIECES: &str = "Pieces";
 const HAS_INSIDE: &str = "HasInside";
 /// `checker.TEX_OPEN`: a Texture that only its annotation gives (AF-292).
 const TEX_OPEN: &str = "TexOpen";

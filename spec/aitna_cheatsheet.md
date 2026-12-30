@@ -592,8 +592,20 @@ fracture  solid |> fracture(dist:grid, nx:4, ny:1, nz:2, gap:0.02)              
           solid |> fracture(dist:voronoi, count:20, gap:0.01, seed:3)            ORGANIC shards (solid ∩ Voronoi-cell per seed)
             The 3-D sibling of `panel` — WHOLE-solid, NO `on <face>` host → a group of fragment solids. `dist:` — `grid`
             (block dice: nx/ny/nz) · `voronoi` (even shards) · `poisson` (varied shards); `count:` seeds (voronoi/poisson),
+            (`count:` or `seed:` with no `dist:` means `voronoi`, for `panel` too; `count:` with `dist: grid`, or `nx:` with
+            `voronoi`, is `E-ARG`: a setting that nothing reads),
             `gap:` the crack kerf (interior cuts recede gap/2, outer surface untouched). Use for debris, cracked/shattered
             rock, diced masonry/blocks. (Reach for `panel` for RAISED plating on a face; `fracture` genuinely SPLITS a solid.)
+            All its pieces stay one part. For pieces that a game can move, write `break`:
+break     break crate with: fracture(count:20, seed:3)            a STATEMENT. The part stays whole; a consumer that can use them gets the pieces.
+          break [board, line, inlay] with: fracture(count:14)     ONE set of cracks through several parts: a piece holds all that lies in one cell
+          break all with: fracture(nx:3, ny:2)                    each part of the shape
+            An old face keeps its finish, and a NEW face shows the material that fills the part (`inside:`). `gap:` is 0, so
+            the pieces fit together and their weights add up. `count: 25` gives 25 cells, and 25 pieces for a full block: a
+            cell that lies in a hole or outside a round part gives none. A hollow part breaks into pieces of its wall. A
+            part that is an instance breaks as a whole, and each copy by itself if the sub-shape has the `break`.
+            Parts that a joint moves against each other cannot be in one `break` (E-ARG): write one for each.
+            `aitna review --json` lists the pieces under `breaks`, with the weight and the centre of mass of each.
             ⚠ `panel`/`inset`/`fracture` take EVERY setting BY NAME — `panel(depth:0.2)`, never a bare positional
             (a bare positional is dropped, depth silently stays 0.04 → E-ARG flags it now). Only the piped subject is positional.
 coerce    hull(a, b, …)          (`mesh(…)` and `field(…)` are errors: use the solid itself)

@@ -1020,6 +1020,33 @@ BOUNDARY = [
     ("a_density_in_kg_per_m3", "s = shape {\n  part a = cube(1)\n  finish a with: material(density: 510)\n}\n", "CLEAN"),
     ("a_density_in_g_per_cm3", "s = shape {\n  part a = cube(1)\n  finish a with: material(density: 7.85)\n}\n", "W-RANGE"),
     ("a_density_of_nothing", "s = shape {\n  part a = cube(1)\n  finish a with: material(density: 0)\n}\n", "E-ARG"),
+    # a setting that the cells of `dist:` do not read
+    *((f"cells_{n}", f"s = shape {{\n  part a = cube(1)\n  part b = a |> ({op})\n}}\n", code) for n, op, code in (
+        ("by_count", "fracture(count: 8)", "CLEAN"),
+        ("by_axis", "fracture(nx: 3, gap: 0.01)", "CLEAN"),
+        ("poisson", "fracture(dist: poisson, count: 8, seed: 2)", "CLEAN"),
+        ("count_of_a_grid", "fracture(dist: grid, count: 8)", "E-ARG"),
+        ("seed_of_a_grid", "fracture(dist: grid, nx: 2, seed: 8)", "E-ARG"),
+        ("axis_of_voronoi", "fracture(dist: voronoi, nx: 3)", "E-ARG"),
+        ("axis_of_poisson", "fracture(dist: poisson, nz: 3)", "E-ARG"),
+        ("count_and_axis", "fracture(count: 8, ny: 3)", "E-ARG"),
+        ("panel_by_count", "panel(count: 8) on (planar(normal: (0, 0, 1)) on a)", "CLEAN"),
+        ("panel_count_and_rows", "panel(count: 8, rows: 3) on (planar(normal: (0, 0, 1)) on a)", "E-ARG"),
+        ("panel_rows_of_voronoi", "panel(dist: voronoi, rows: 3) on (planar(normal: (0, 0, 1)) on a)", "E-ARG"))),
+    # the pieces of a break
+    *((f"break_{n}", "s = shape {\n  let c = cube(1)\n  part a = cube(1)\n  part b = c |> move((2, 0, 0))\n"
+       f"  part d = disc(1) |> move((0, 0, 3))\n  {line}\n}}\n", code) for n, line, code in (
+        ("of_a_part", "break a with: fracture(count: 3)", "CLEAN"),
+        ("of_a_list", "break [a, b] with: fracture(nx: 2, gap: 0.01)", "CLEAN"),
+        ("with_no_setting", "break a with: fracture()", "CLEAN"),
+        ("of_a_let", "break c with: fracture(count: 3)", "E-ARG"),
+        ("with_a_solid", "break a with: fracture(b, count: 3)", "E-ARG"),
+        ("with_a_bevel", "break a with: bevel(0.1)", "E-ARG"),
+        ("with_a_wrong_setting", "break a with: fracture(pieces: 3)", "E-ARG"),
+        ("with_a_setting_not_read", "break a with: fracture(count: 3, nx: 2)", "E-ARG"),
+        ("two_times", "break [a, a] with: fracture(count: 3)", "E-ARG"),
+        ("of_a_sheet", "break d with: fracture(count: 3)", "E-SORT"),
+        ("map_over_pieces", "part m = map(c |> fracture(count: 3)) of { p: Solid -> p }", "E-ARG"))),
     # what fills a part, under the look
     *((f"inside_{n}", "s = shape {\n  let pine = material(density: 510)\n  let skin = material(metallic: 1, inside: pine)\n"
        f"  part a = cube(1)\n  {line}\n}}\n", code) for n, line, code in (
