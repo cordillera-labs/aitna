@@ -41,32 +41,22 @@
       "suppressed": false
     },
     {
-      "code": "W-CLASH",
-      "depth": 0.09000003221133768,
-      "parts": [
-        "crosshead",
-        "ram"
-      ],
-      "rest": 0.0,
-      "suppressed": false
-    },
-    {
       "code": "W-OVERLAP",
       "pairs": [
         [
           "columns",
           "crosshead",
-          0.06999993389213503
+          0.0699999
         ],
         [
           "columns",
           "lower_tie",
-          0.05999999560427805
+          0.06
         ],
         [
           "flywheel",
           "connecting_rod",
-          0.019999996109399565
+          0.02
         ]
       ],
       "parts": [

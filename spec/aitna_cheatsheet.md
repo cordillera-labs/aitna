@@ -998,9 +998,18 @@ engrave medal depth:0.01 with:hazard_red          # recess + paint in one line (
   **decal** is flat-host only for now (emboss a curved wall, or place the marks
   with individual `@ (u%,v%)` anchors).
 - Hosts are the **metric** charts: any flat face/cap, or a cylinder wall
-  (`cylindrical on …`). The host part must be a **Solid**. On a cylinder wall a
+  (`cylindrical on …`). The host part must be a **Solid**. On the wall of a cylinder that stands, a
   `quad(width, height)` runs `width` **around** the wall (chart-u, the angle) and `height` **along**
   the axis (chart-v) — same u=around / v=along convention as mounting.
+- **A mark stands upright.** On each wall and slope its `y` points up and its `x` to the right, seen
+  from outside. So a picture or a label reads correctly on the front, on the back and on the side of a
+  tank that lies. Three cases:
+  ```
+  surface front = planar(normal:(0,1,0)) on crate
+  surface sign  = quad(0.2, 0.1) on front @ center                        # wall: the top of the sign is up
+  surface lid   = quad(0.2, 0.1) on (planar(normal:(0,0,1)) on crate) @ center   # flat top: its top is toward +Y (a bottom: −Y)
+  surface ticks = ring(count:12, radius:0.1) on front of { quad(0.03, 0.005) }   # a ring turns each copy: they point outward
+  ```
 - `with:m` is optional on both `emboss` and `engrave` — raise/recess and paint
   in one statement; or drop it and paint later with a separate `finish <mark>
   with:m` (the mark name is a `finish` target either way). A relief this way
@@ -1438,6 +1447,10 @@ joint   joint e = hinge fore to:elbow -> angle: angle in 0..2.4 rest: 0.6   (ind
           units. Same law for `travel` along a path, and for a `hinge`: `angle` = absolute radians,
           `ratio` = a fraction of a FULL turn (0→1 = one revolution, ×τ) — a `distance`/`length` on a
           hinge is a translation-on-rotation error (E-DOF; use `slide` for a linear stroke).
+          `animate j over 0.25..0.75` is in the unit of the DOF too: here, the middle half of the rail.
+          DOF 0 IS THE PLACE OF THE PART, not the start of the rail. With `by:` a slide seats the part at the
+          MIDDLE of the rail, so `ratio in -0.5..0.5 rest: 0` covers the rail (`W-RANGE` notes the -0.5; keep it), and
+          `0..1` goes half a rail beyond the end. With no `by:` the part stays where you draw it: draw it at the start of the rail for `0..1`.
           Kind flows through arithmetic (`drive + 0.02` stays
           ratio; `extend * stroke_len` with a typed length is an absolute stroke). If neither can be read
           off the expression the checker warns W-DOF-UNITS and the historic default applies — type the
@@ -1456,6 +1469,7 @@ joint   joint e = hinge fore to:elbow -> angle: angle in 0..2.4 rest: 0.6   (ind
           orienting +Z to the path tangent as it goes. CLOSED path ⇒ the fraction WRAPS (a conveyor/chain loop
           circulates). For a STRAIGHT axis use `slide`; `travel` is for curves (a slide on a curve won't trace it
           → I-TRAVEL). Followers on one curve = `map(count:n) of { i -> cart(t: drive + i/n) }` (see instancing).
+          `drive + i/n` goes above 1, so the cart declares `param t: ratio = 0`, with no `in 0..1`: a closed path wraps it.
           A travel part is RIGID — it gets ONE frame (point + tangent), so keep it SHORT along the path: geometry
           that extends far along the travel direction cuts curves as a chord and visibly disconnects from the
           surface it rides (→ I-TRAVEL-SEG). For a long shape (a belt cleat, a chain of plates), split it into
@@ -1759,6 +1773,8 @@ let worn_red: Material = material(
 # 50 % · 0.55 → 20-25 % · 0.58 → about 10 % · 0.60 → 6-8 % · 0.62 → 3-4 %.
 # Widen the edge for a soft rim.
 let rust: Texture = texture(image:"textures/rust.png")
+# From outside, a picture reads the right way round on every side: its top is up on a wall, toward
+# +Y on the top, and toward −Y on the bottom. `pitch: p` repeats it each `p` metres.
 # `image:` is EITHER an external path (above — best for a shared texture reused across
 # assets) OR an INLINE base64 data URI (below), which embeds the picture IN the .aitna so
 # the whole asset is ONE self-contained, shareable file. Same field, same everywhere an
@@ -2270,7 +2286,7 @@ directive in a comment: `# aitna-ignore: I-MOUNT, S-MAGIC` (this line),
 (whole file; omit codes ⇒ all). Put it on the line the diagnostic reports.
 Hard errors (`E-*`) are **never** suppressible — you can't ignore your way to
 VALID; fix the program. The same directive silences the geometry review of
-a build (e.g. `I-CARRY`). Named math constants: `pi`/`π`, `tau`/`τ`, `euler`/`ℯ`, `phi`/`φ`, `plastic`
+a build (e.g. `I-CARRY`): put it on the `part … =` line of a part that the row names. Named math constants: `pi`/`π`, `tau`/`τ`, `euler`/`ℯ`, `phi`/`φ`, `plastic`
 (3-D φ), `supergolden`, `varpi`/`ϖ` (lemniscate, provisional). Bare `e` is NOT a
 constant — it is a free author name (edge, elevation, …). Don't reuse the constant
 names as param/let/DOF names — your declaration would win (shadowing the constant,

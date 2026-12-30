@@ -28,6 +28,13 @@ the frame law of a rail, a body that bends (posed form), moving sizes, and the f
 **Rules of the landings.** CI starts only on a PR to `main` that has no conflict. Merge main into a
 stacked branch after each landing. A golden or a baseline moves only with a reason in the PR.
 
+## 2026-12-29 — the history of a design in the IDE (branch `local/edit-tree`)
+
+BUILT, waits for review: the History tab, the store, the comparison and the history file. `ide/README.md`,
+"The history", has the table of the actions. Named checkpoints, with the small edits in a row
+between them, are BUILT too (DECISIONS, "Checkpoints are the map"). PROPOSED, waits for a ruling: what
+Ctrl-S does (today it downloads the `.aitna` file). Next: agents on branches of their own (DEFERRED).
+
 ## 2026-12-30 — a param picks a named thing (branch `feat/named-choices`)
 
 BUILT in both kernels, the review, the editor and the docs: `param x: Shape in <a, b> = a`. One AST pass
@@ -1686,8 +1693,8 @@ radius-blind, and it rides the wire.
    needs Blender 5.x and about 25 minutes of whole-corpus build, so an on-demand
    gate would be unrunnable in CI and unrunnable for a contributor with no
    Blender. Only `--bake-goldens` needs one. The golden is the RAW rule
-   (suppression is recorded per advisory, not applied), because the port has no
-   `# aitna-ignore` scanner yet.
+   (suppression is recorded per advisory, not applied). The port sends the rows that an
+   `# aitna-ignore` directive covers in its own field, `silenced`, and the gate grades them too.
 
    THE GRADE: 291 corpus assets, 271 PASS, 0 FAIL, 4 no-shape, 16 assets carrying
    63 pinned divergences. Every divergence is enumerated in

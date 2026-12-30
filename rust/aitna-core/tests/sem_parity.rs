@@ -110,7 +110,7 @@ fn corpus_accepts() -> Vec<(String, String)> {
 fn sem_codes(name: &str, src: &str) -> Vec<String> {
     let prog =
         parse(src).unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
-    let mut codes: Vec<String> = sem::check(&prog)
+    let mut codes: Vec<String> = sem::check_src(&prog, src)
         .into_iter()
         .filter(|d| d.code.starts_with("E-"))
         .map(|d| d.code.to_string())
@@ -128,7 +128,7 @@ fn corpus_is_ename_clean() {
         let prog = parse(&src)
             .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         checked += 1;
-        let diags = sem::check(&prog);
+        let diags = sem::check_src(&prog, &src);
         let ename: Vec<&str> = diags
             .iter()
             .filter(|d| d.code == "E-NAME")
@@ -252,7 +252,7 @@ fn corpus_matches_w_expect() {
         checked += 1;
         let prog = parse(&src)
             .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
-        let mut got: Vec<String> = sem::check(&prog)
+        let mut got: Vec<String> = sem::check_src(&prog, &src)
             .into_iter()
             .filter(|d| d.code.starts_with("W-"))
             .map(|d| d.code.to_string())
@@ -294,7 +294,7 @@ fn corpus_is_relation_hard_error_clean() {
         let prog = parse(&src)
             .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         checked += 1;
-        let diags = sem::check(&prog);
+        let diags = sem::check_src(&prog, &src);
         let hard: Vec<&str> = diags
             .iter()
             .filter(|d| {
@@ -362,7 +362,7 @@ fn corpus_is_port_spelling_clean() {
         let prog = parse(&src)
             .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         checked += 1;
-        let hits: Vec<&str> = sem::check(&prog)
+        let hits: Vec<&str> = sem::check_src(&prog, &src)
             .iter()
             .filter(|d| PORT_CODES.contains(&d.code))
             .map(|d| d.code)
@@ -415,7 +415,7 @@ fn corpus_is_animate_channel_clean() {
         let prog = parse(&src)
             .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         checked += 1;
-        let diags = sem::check(&prog);
+        let diags = sem::check_src(&prog, &src);
         let hits: Vec<&str> = diags
             .iter()
             .filter(|d| HARD_ANIM_CODES.contains(&d.code))
@@ -466,7 +466,7 @@ fn corpus_is_where_rest_clean() {
         let prog = parse(&src)
             .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         checked += 1;
-        if sem::check(&prog).iter().any(|d| d.code == "W-WHERE-REST") {
+        if sem::check_src(&prog, &src).iter().any(|d| d.code == "W-WHERE-REST") {
             dirty.push(format!("  [{name}]"));
         }
     }
@@ -497,7 +497,7 @@ fn corpus_is_travel_seg_clean() {
         let prog = parse(&src)
             .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         checked += 1;
-        if sem::check(&prog).iter().any(|d| d.code == "I-TRAVEL-SEG") {
+        if sem::check_src(&prog, &src).iter().any(|d| d.code == "I-TRAVEL-SEG") {
             dirty.push(format!("  [{name}]"));
         }
     }
@@ -532,7 +532,7 @@ fn corpus_is_binding_cycle_clean() {
         let prog = parse(&src)
             .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         checked += 1;
-        let diags = sem::check(&prog);
+        let diags = sem::check_src(&prog, &src);
         let hits: Vec<&str> = diags
             .iter()
             .filter(|d| {
@@ -573,7 +573,7 @@ fn corpus_is_where_predicate_clean() {
         let prog = parse(&src)
             .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         checked += 1;
-        let diags = sem::check(&prog);
+        let diags = sem::check_src(&prog, &src);
         let hits: Vec<&str> = diags
             .iter()
             .filter(|d| d.code == "E-CONSTR" && d.msg.contains("must be a boolean predicate"))
@@ -615,7 +615,7 @@ fn corpus_is_param_default_domain_clean() {
         let prog = parse(&src)
             .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         checked += 1;
-        let diags = sem::check(&prog);
+        let diags = sem::check_src(&prog, &src);
         let hits: Vec<&str> = diags
             .iter()
             .filter(|d| {
@@ -662,7 +662,7 @@ fn corpus_is_instance_clean() {
         let prog = parse(&src)
             .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         checked += 1;
-        let hits: Vec<&str> = sem::check(&prog)
+        let hits: Vec<&str> = sem::check_src(&prog, &src)
             .iter()
             .filter(|d| d.code == "E-INSTANCE" || d.code == "I-INERT")
             .map(|d| d.code)
@@ -750,7 +750,7 @@ fn corpus_matches_i_expect() {
             .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         checked += 1;
         let mut got: BTreeMap<String, usize> = BTreeMap::new();
-        for d in sem::check(&prog) {
+        for d in sem::check_src(&prog, &src) {
             if d.code.starts_with("I-") {
                 *got.entry(d.code.to_string()).or_default() += 1;
             }
@@ -802,7 +802,7 @@ fn corpus_is_carry_clean() {
         let prog = parse(&src)
             .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         checked += 1;
-        if sem::check(&prog).iter().any(|d| d.code == "I-CARRY") {
+        if sem::check_src(&prog, &src).iter().any(|d| d.code == "I-CARRY") {
             dirty.push(format!("  [{name}]"));
         }
     }
@@ -897,7 +897,7 @@ fn boundary_positives() {
         let prog = parse(&src)
             .unwrap_or_else(|e| panic!("boundary fixture {name} failed to parse: {e}"));
         total += 1;
-        let got: Vec<&str> = sem::check(&prog).iter().map(|d| d.code).collect();
+        let got: Vec<&str> = sem::check_src(&prog, &src).iter().map(|d| d.code).collect();
         // `CLEAN` is a NEGATIVE case: the reference emits no E-/W- row, and
         // neither may the port (a rule that must NOT fire, e.g. E-SHADOW-HEAD on
         // a part named after a head, which captures nothing).
@@ -999,7 +999,7 @@ fn module_positives() {
 /// Count of `code` emitted by the default checker over `src`.
 fn count_code(src: &str, code: &str) -> usize {
     let prog = parse(src).unwrap_or_else(|e| panic!("source failed to parse: {e}"));
-    sem::check(&prog).iter().filter(|d| d.code == code).count()
+    sem::check_src(&prog, src).iter().filter(|d| d.code == code).count()
 }
 
 #[test]
@@ -1067,7 +1067,7 @@ fn s_bevel_is_style_gated() {
     let src = "b = shape {\n  part body = cube(1)\n}";
     let prog = parse(src).expect("parse");
     // default: style rules off — nothing.
-    assert_eq!(sem::check(&prog).iter().filter(|d| d.code == "S-BEVEL").count(), 0);
+    assert_eq!(sem::check_src(&prog, src).iter().filter(|d| d.code == "S-BEVEL").count(), 0);
     // styles enabled: the chamfer suggestion fires.
     assert_eq!(
         sem::check_styled(&prog, &["all"]).iter().filter(|d| d.code == "S-BEVEL").count(),
@@ -1087,7 +1087,7 @@ fn style_count(src: &str, code: &str) -> usize {
     let prog = parse(src).expect("parse");
     // style rules are off on the default path (parity with `styles=None`).
     assert_eq!(
-        sem::check(&prog).iter().filter(|d| d.code == code).count(),
+        sem::check_src(&prog, src).iter().filter(|d| d.code == code).count(),
         0,
         "{code} leaked into the DEFAULT (style-off) path"
     );
@@ -1492,7 +1492,7 @@ fn e_arg_fires_on_unknown_elbow_named_arg() {
 fn ename_span_covers_the_name() {
     let src = "s = shape {\n  part p = cyl(1,1) |> move(nope)\n}";
     let prog = parse(src).expect("parses");
-    let diags = sem::check(&prog);
+    let diags = sem::check_src(&prog, src);
     let d = diags
         .iter()
         .find(|d| d.code == "E-NAME" && d.msg.contains("nope"))
@@ -1508,7 +1508,7 @@ fn ename_span_covers_the_name() {
 fn two_unknown_heads_in_a_pipe_are_not_deduped() {
     let src = "s = shape {\n  part p = 1 |> nope(2) |> nope(3)\n}";
     let prog = parse(src).expect("parses");
-    let diags = sem::check(&prog);
+    let diags = sem::check_src(&prog, src);
     let unknown: Vec<_> = diags
         .iter()
         .filter(|d| d.code == "E-NAME" && d.msg.contains("unknown operator or function 'nope'"))

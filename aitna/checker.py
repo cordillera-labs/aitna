@@ -191,6 +191,21 @@ def scan_suppressions(src: str) -> _Suppressions:
     return sup
 
 
+_PART_RE = _re.compile(r"\s*part\s+(\w+)\s*=")
+
+
+def unsuppressed(advs, src: str) -> list:
+    """The rows of a build that no `# aitna-ignore` directive of `src` covers. Such a row has
+    no line, so it reads the line of each part that it names, and without one line 0, which
+    only a directive for the file covers. `suppress.rs::silences_parts` is the twin."""
+    sup = scan_suppressions(src)
+    lines = {m.group(1): i for i, raw in enumerate(src.split("\n"), 1)
+             if (m := _PART_RE.match(raw))}
+    return [a for a in advs
+            if not any(sup.covers(a["code"], ln)
+                       for ln in [lines[p] for p in a["parts"] if p in lines] or [0])]
+
+
 @dataclass
 class Diagnostic:
     code: str
@@ -5572,16 +5587,18 @@ class Checker:
         return T(EMPTY, elem=T(e.sort) if e.sort else None)
 
     def _inf_Name(self, e: A.Name) -> Type:
-        if e.id in ("x", "y", "z"):
-            return T(SCALAR)   # axis specifier (mirror axis:x) — not a variable
         if id(e) in self._ease_words:
             return T(EASE)     # an easing word at an Ease position: the curve
         b = self.lookup(e.id)
         if b is not None:      # a DECLARED name shadows built-in constants —
             # same order as Env.lookup (W-NAME-CONST warns)
             if b[0] == "dof" and not self._dof_driver:
+                if e.id in ("x", "y", "z"):
+                    return T(SCALAR)       # `mirror(axis: x)` beside a DOF `x`
                 self._err_dof_value(e)
             return b[1]
+        if e.id in ("x", "y", "z"):
+            return T(SCALAR)   # axis specifier (mirror axis:x) — not a variable
         if e.id in CONSTS or e.id in vocab.BOOLS:
             if e.id in vocab.BOOLS:
                 return T(BOOL)
@@ -7002,6 +7019,8 @@ class Checker:
             # (a bare frame-laying head is never a mirror plane, so `mirror` needs
             # none of the domain exemption the stampers do).
             for _p in e.pos:
+                if len(e.pos) == 1 and isinstance(_p, A.Name) and _p.id in ("x", "y", "z"):
+                    continue               # the axis word, also when a body has this name
                 if self._infer_quiet(_p).sort in _BODY_SORTS | {GROUP}:
                     self.err("E-ARG", self._body_rides_of_msg("mirror", e), _p)
                     break

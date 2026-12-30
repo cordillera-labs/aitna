@@ -5,6 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { readHistory } from "../../src/history/file.js";
 import { startBrowserHarness } from "./harness.mjs";
 
 let harness;
@@ -176,7 +177,7 @@ test("the sheet shows each option once, and the review names the option at fault
   assert.match((await host({ handle: 2 })).error, /handle picks a Solid.*knob, lever, far_lever/);
   const set = await host({ handle: "lever" });
   assert.deepEqual(set.params.find((param) => param.name === "handle"),
-    { name: "handle", value: "lever", default: "knob", options: OPTIONS.handle, locked: false });
+    { name: "handle", value: "lever", was: "knob", default: "knob", options: OPTIONS.handle, locked: false });
 });
 
 test("a saved value that is no option is dropped alone, and the page says so", TIMEOUT, async (t) => {
@@ -219,4 +220,27 @@ test("an option that does not build keeps its name and shows the reason", TIMEOU
   await page.waitForSelector(`${tile("handle", "lever")}[data-state="failed"]`, { timeout: 120_000 });
   assert.match(await bad.getAttribute("title"), /^lever: .*ZeroDivision/);
   assert.equal(await bad.innerText(), "lever");
+});
+
+test("the history keeps the option of each version, and its file does too", TIMEOUT, async (t) => {
+  const page = await harness.newPage(t);
+  await openDemo(page);
+  const versions = () => page.evaluate(async () => (await window.__ideTest.historyState()).versions);
+  const count = (n) => page.waitForFunction((want) => {
+    const map = window.__ideTest.history.handle()?.versions;
+    return map?.size === want && ![...map.values()].some((v) => v.unsaved);
+  }, n);
+  await count(1);
+  const [first] = await versions();
+  await choose(page, "dorsal", "railgun(len: 2)");
+  await count(2);
+  const second = (await versions()).find((v) => v.id !== first.id);
+  assert.deepEqual(second.params, { dorsal: "railgun(len: 2)" });
+  for (const { id, want } of [{ id: first.id, want: {} }, { id: second.id, want: second.params }]) {
+    await rebuilds(page, () => page.evaluate((v) => window.__ideTest.history.continueFrom(v), id));
+    assert.deepEqual(await params(page), want);
+  }
+  const file = await page.evaluate(() => window.__ideTest.history.file());
+  const read = readHistory(typeof file === "string" ? file : JSON.stringify(file));
+  assert.ok(read.ok, read.error);
 });

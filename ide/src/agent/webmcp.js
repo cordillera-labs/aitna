@@ -14,14 +14,28 @@
 
 import { TOOL_SPECS, dispatchTool } from "./tools.js";
 
+// Only for an outside agent. The request of the chat panel has an end, and it makes a checkpoint there.
+const SAVE_CHECKPOINT = {
+  name: "save_checkpoint",
+  description: "Call this when you finish what the user asked for. It makes your edits since the last "
+    + "checkpoint one named step in the history of the design. Without it, the editor names the step.",
+  input_schema: {
+    type: "object",
+    properties: { name: { type: "string", description: "What you did, in at most 60 characters." } },
+    required: ["name"],
+  },
+};
+
 /** The schema in the WebMCP tool shape: `inputSchema`, plus an async `execute`. */
 export function webmcpTools(host) {
-  return TOOL_SPECS.map((tool) => ({
+  const call = (name, input) => (name === SAVE_CHECKPOINT.name
+    ? host.saveCheckpoint(String(input?.name || "")) : dispatchTool(host, name, input));
+  return [...TOOL_SPECS, ...(host.saveCheckpoint ? [SAVE_CHECKPOINT] : [])].map((tool) => ({
     name: tool.name,
     description: tool.description,
     inputSchema: tool.input_schema,
     async execute(input) {
-      const result = await dispatchTool(host, tool.name, input);
+      const result = await call(tool.name, input);
       // The proposal's result shape is MCP's: a content block list.
       const { image, ...rest } = result || {};
       const content = [{ type: "text", text: JSON.stringify(rest) }];
