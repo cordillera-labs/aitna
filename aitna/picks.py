@@ -755,6 +755,18 @@ def prepare(nodes, base_dir=None, shape: Optional[str] = None, values: Optional[
     return root.assemble(stmts), numbers
 
 
+def other_options(nodes, shape: str, values: Optional[dict] = None) -> List[Tuple[str, str]]:
+    """`(pick, option)` for each option that a build of `shape` with `values` does not have,
+    one pick at a time and in the order of the source."""
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == shape)
+    out = []
+    for p in _File([sd]).picks.get(shape, []):
+        now = p.find((values or {}).get(p.name))
+        now = p.default if now is None else now
+        out += [(p.name, n) for i, (n, _e, ok) in enumerate(p.options) if ok and i != now]
+    return out
+
+
 def program(nodes, base_dir=None):
     """`prepare` for a build with the default of each pick."""
     return prepare(nodes, base_dir)[0]

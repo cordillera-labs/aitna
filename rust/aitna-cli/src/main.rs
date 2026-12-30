@@ -600,7 +600,27 @@ fn review_file_envelope(
     for n in &out.not_run {
         eprintln!("aitna review: {rel}: {}", n.line());
     }
-    out.envelope(rel, name, tier)
+    let mut env = out.envelope(rel, name, tier);
+    let target = aitna_core::review::options::Target {
+        src: &src,
+        path: rel,
+        shape: Some(name),
+        values: params_json,
+        base_dir: Some(base_dir),
+        resolver: &Default::default(),
+        tier,
+        opts,
+    };
+    let options = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        target.options(&out.advisories).iter().map(|o| o.to_json()).collect::<Vec<_>>()
+    }));
+    match options {
+        // the envelope of a program with no pick has no such key
+        Ok(rows) if rows.is_empty() => {}
+        Ok(rows) => env["options"] = rows.into(),
+        Err(panic) => return fail(format!("the review of an option: panic: {}", panic_message(&panic))),
+    }
+    env
 }
 
 /// The `aitna realize --json` envelope for one source file. Never panics out:

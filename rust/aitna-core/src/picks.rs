@@ -1369,6 +1369,70 @@ pub fn open(
     Ok(Build { program: p.program, resolver: p.resolver, params })
 }
 
+/// `(pick, option)` for each option that a build of the entry shape with `values` does not
+/// have, one pick at a time and in the order of the source.
+pub fn other_options(
+    src: &str,
+    path: &str,
+    want: Option<&str>,
+    values: &Map<String, Value>,
+) -> Vec<(String, String)> {
+    let Ok(program) = crate::parser::parse(src) else { return Vec::new() };
+    let Ok((_, body)) = crate::ide::pick_shape(&program, path, want) else { return Vec::new() };
+    let mut out = Vec::new();
+    for p in picks_of(body) {
+        let now = values.get(&p.name).and_then(|v| p.value(v).ok()).or(p.default);
+        for (i, o) in p.options.iter().enumerate().filter(|(_, o)| o.usable) {
+            if Some(i) != now {
+                out.push((p.name.clone(), o.name.clone()));
+            }
+        }
+    }
+    out
+}
+
+/// The text that sets the pick `st` to the value `v`: the name of an option. `None` when `st`
+/// is no pick.
+pub fn written_value(st: &Stmt, v: &Value) -> Option<Result<String, String>> {
+    let p = picks_of(std::slice::from_ref(st)).pop()?;
+    Some(p.value(v).map(|i| p.options[i].name.clone()))
+}
+
+/// The source of a model that shows ONE option of a pick of the entry shape, for the picture
+/// of that option in an editor. The entry shape keeps its name, its params, its `let`s and its
+/// `fn`s, and its one part is the option. A material or a colour paints a ball.
+pub fn preview_source(src: &str, path: &str, param: &str, option: &str) -> Result<String, String> {
+    let program = crate::parser::parse(src).map_err(|e| e.message())?;
+    let (_, body) = crate::ide::pick_shape(&program, path, None)?;
+    let p = picks_of(body).into_iter().find(|p| p.name == param);
+    let p = p.ok_or_else(|| format!("the shape has no pick '{param}'"))?;
+    p.value(&json!(option))?;
+    let show = match p.kind {
+        "Material" => format!("part option_shown = sphere(0.5)\n  finish option_shown with: {option}"),
+        "Vec3" => format!(
+            "part option_shown = sphere(0.5)\n  finish option_shown with: material(base_colour: {option})"
+        ),
+        _ => format!("part option_shown = {option}"),
+    };
+    let keeps =
+        |s: &&Stmt| matches!(s.kind, StmtKind::Let { .. } | StmtKind::Fn { .. } | StmtKind::Param { .. });
+    let mut out = src.to_string();
+    for s in body.iter().rev().filter(|s| !keeps(s)) {
+        out.replace_range(s.span.start as usize..s.span.end as usize, "");
+    }
+    // The statements that go out can be before the last one that stays, so the new part goes
+    // after the last param or `let`, and an entry shape with a pick has one.
+    let at = body.iter().filter(keeps).map(|s| s.span.end as usize).max().unwrap_or(0);
+    let gone: usize = body
+        .iter()
+        .filter(|s| !keeps(s) && (s.span.end as usize) <= at)
+        .map(|s| (s.span.end - s.span.start) as usize)
+        .sum();
+    out.insert_str(at - gone, &format!("\n  {show}\n"));
+    crate::parser::parse(&out).map_err(|e| e.message())?;
+    Ok(out)
+}
+
 /// One more check of one shape: the pick `name` has the option `option`.
 pub struct Run {
     pub shape: String,

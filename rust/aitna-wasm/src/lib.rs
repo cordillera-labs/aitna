@@ -407,6 +407,15 @@ pub fn ir_wire(
     })
 }
 
+/// The source of a model that shows ONE option of a pick of the entry shape
+/// (`param handle: Solid in <knob, lever> = knob`), for the picture of that option in the
+/// editor. It is a program like any other: build it with [`crate::BuildSession`]. An unknown
+/// param or option throws.
+#[wasm_bindgen]
+pub fn pick_preview_source(src: &str, path: &str, param: &str, option: &str) -> Result<String, JsError> {
+    aitna_core::picks::preview_source(src, path, param, option).map_err(|e| JsError::new(&e))
+}
+
 /// The INSTANCE-CONTEXT RECORDS envelope — `{ shape, records }`, the OPT-IN
 /// authoring overlay of AF-14: one record per realized copy of a distribution,
 /// with the bound binder values, the generated placement frame, the applied
@@ -702,6 +711,51 @@ pub fn review_module(
             &ir, body, tier, &declines, Some(&motion), Default::default(),
         );
         Ok(out.envelope(path, shape, tier))
+    })
+}
+
+/// The review of each OTHER option of each pick of the entry shape, one pick at a time: the
+/// `options` rows of `aitna review --json`, `{ "options": [{ param, option, error,
+/// advisories }] }`. An advisory that the build itself has is not repeated. It builds the
+/// model once for each option, so an editor calls it after [`review_module`], which answers
+/// for the build. The arguments and the refusals are those of [`review_module`].
+#[wasm_bindgen]
+pub fn review_options(
+    src: &str,
+    path: &str,
+    params_json: &str,
+    overlays_json: &str,
+    tier: &str,
+) -> Result<String, JsError> {
+    with_timings(|| {
+        let refuse = |msg: String| Ok(serde_json::json!({ "error": msg }));
+        let Some(t) = aitna_core::review::Tier::parse(tier) else {
+            return refuse(format!("unknown review tier {tier:?}"));
+        };
+        let values = match aitna_core::picks::values_from_json(params_json) {
+            Ok(v) => v,
+            Err(e) => return refuse(format!("params: {e}")),
+        };
+        if aitna_core::picks::other_options(src, path, None, &values).is_empty() {
+            return Ok(serde_json::json!({ "options": [] }));
+        }
+        let (resolver, base_dir) = workspace(path, overlays_json)?;
+        let target = aitna_core::review::options::Target {
+            src,
+            path,
+            shape: None,
+            values: params_json,
+            base_dir: Some(base_dir.as_path()),
+            resolver: &resolver,
+            tier: t,
+            opts: Default::default(),
+        };
+        let base = match target.build() {
+            Ok(a) => a,
+            Err(e) => return refuse(e),
+        };
+        let rows: Vec<_> = target.options(&base).iter().map(|o| o.to_json()).collect();
+        Ok(serde_json::json!({ "options": rows }))
     })
 }
 

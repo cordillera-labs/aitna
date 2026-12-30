@@ -101,6 +101,38 @@ fn an_option_is_the_program_with_its_text() {
 }
 
 #[test]
+fn a_preview_shows_one_option() {
+    let t = table();
+    let r = resolver(&t);
+    let law = |name: &str| {
+        let laws = t["laws"].as_array().unwrap();
+        laws.iter().find(|l| l["name"] == name).unwrap()["src"].as_str().unwrap().to_string()
+    };
+    let show = |src: &str, param: &str, option: &str| {
+        let text = picks::preview_source(src, "model.aitna", param, option).unwrap();
+        wire(&text, "", &r).unwrap()
+    };
+    let gun = show(&law("an assembly"), "p", "twin(len: 0.9)");
+    let ids: Vec<&str> = gun["parts"].as_array().unwrap().iter().map(|p| p["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["option_shown::base", "option_shown::gun"]);
+    let red = show(&law("a colour and a material"), "skin", "radar.red");
+    assert_eq!(red["parts"].as_array().unwrap().len(), 1);
+    assert_eq!(red["finishes"].as_array().unwrap().len(), 1);
+    // an option that reads a `let` and a param of the shape
+    let two = show(&law("through a let, a fn and an argument"), "q", "rod(len)");
+    assert_eq!(two["skips"], serde_json::json!([]));
+    assert!(picks::preview_source(&law("the default"), "model.aitna", "p", "pod").is_err());
+}
+
+#[test]
+fn a_default_is_written_by_name() {
+    let src = "a = cube(1)\nb = cube(2)\ns = shape {\n  param p: Solid in <a, b> = a\n  part x = p\n}\n";
+    let set = |v: Value| aitna_core::rewrite::rewrite_param_defaults(src, "s", &serde_json::json!({ "p": v }));
+    assert_eq!(set("b".into()).unwrap(), src.replace("= a\n", "= b\n"));
+    assert!(set(1.into()).unwrap_err().contains("Set it to a name: `a`, `b`"));
+}
+
+#[test]
 fn a_value_that_is_no_option_is_refused() {
     let t = table();
     let r = resolver(&t);
