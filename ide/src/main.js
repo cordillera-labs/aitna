@@ -3327,7 +3327,10 @@ function buildToolbar() {
   xrayBtn.title = "x-ray: cut through the model to see inside";
   xrayBtn.setAttribute("aria-label", xrayBtn.title);
   xrayBtn.setAttribute("aria-pressed", "false");
-  xrayBtn.onclick = async () => (await openXray()).toggle();
+  xrayBtn.onclick = async () => {
+    (await openXray()).toggle();
+    if (framed && !cameraMoved()) frameCamera();     // its bar takes a part of the viewport
+  };
   bar.appendChild(xrayBtn);
   // The staged preview (plan Part F). It lives on the viewport toolbar, which
   // the phone layout also shows, so the mode is reachable on every viewport.

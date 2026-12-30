@@ -1422,15 +1422,16 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
   #staged-bar { top: 8px; left: 8px; max-width: calc(100% - 60px); font-size: 11px; }
   #explosion-bar { position: absolute; z-index: 7; top: 46px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 16px); }
   #xray-bar { position: absolute; z-index: 7; top: 84px; left: 8px; right: 8px; border-radius: 12px; }
+  #explosion-bar[hidden] + #xray-bar { top: 46px; }
   #xray-bar button { min-height: 36px; }
   #viewport-feedback { bottom: 111px; left: 8px; max-width: calc(100% - 16px); }
   #render-state { bottom: 111px; right: 8px; }
   #motion-state { bottom: 145px; right: 8px; }
-  /* Eight accessible 44px touch targets in a 4x2 dock. The desktop column
+  /* Nine accessible 44px touch targets in a 5x2 dock. The desktop column
      covered most of a phone viewport, while a single row made tiny targets. */
   #vtoolbar {
-    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
-    top: auto; bottom: 8px; left: auto; right: 8px; width: 204px;
+    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+    top: auto; bottom: 8px; left: auto; right: 8px; width: 253px;
     gap: 4px; padding: 5px;
     border: 1px solid var(--edge); border-radius: 9px;
     background: color-mix(in srgb, var(--panel) 95%, transparent);
@@ -1539,7 +1540,7 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
   #layout, #layout.side-open {
     grid-template-rows: minmax(120px, 45dvh) minmax(120px, 1fr);
   }
-  #vtoolbar { bottom: 4px; width: 188px; gap: 3px; padding: 4px; }
+  #vtoolbar { bottom: 4px; width: 234px; gap: 3px; padding: 4px; }
   #vtoolbar button { height: 40px; line-height: 38px; }
   #vtoolbar button[data-mode] { min-width: 0; }
   #controls, #paint-panel { max-height: min(64dvh, 300px); }

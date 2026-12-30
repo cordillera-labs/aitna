@@ -795,7 +795,7 @@ test("phone header and modeling dock stay inside the viewport",
       "header elements overlap or escape a 345px phone viewport");
     assert.equal(result.horizontalScroll, false, "mobile layout scrolls horizontally");
     assert.equal(result.dockFits, true, "model tools dock escapes canvas");
-    assert.equal(result.toolCount, 8, "all eight model actions must stay reachable");
+    assert.equal(result.toolCount, 9, "all nine model actions must stay reachable");
     assert.equal(result.dockRows, 2, "modeling tools must form two compact rows");
     assert.ok(result.minTarget >= 40, `mobile tool targets too small: ${result.minTarget}`);
     assert.equal(result.tabCount, 3);
