@@ -6828,7 +6828,7 @@ def test_edge_selectors():
         (PASS if len(got) == (fits is not None) and all(fits in m for m in got) else FAIL).append(
             f"{cut}: the review says that {fits} fits: {got}")
     # W-CUT-NARROW: the width that is built, and where the limit is (AF-393)
-    slab, kernel = "cube((1, 1, 0.06))", "in the kernel"
+    slab, kernel = "cube((1, 1, 0.06))", "The kernel causes"
     handle = "cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.2)) |> move((0.15, 0, 0)))"
     notch = "cyl(0.1, 0.2) ∖ (cube((0.3, 0.05, 0.4)) |> move((0.15, 0.003, 0)))"
     for s, cut, built, facet in ((slab, "bevel(0.05)", "0.03000", False),

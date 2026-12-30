@@ -1253,13 +1253,13 @@ fn cut_wide_advisory(part: &str, (width, fits): (f64, f64)) -> Advisory {
 
 /// `W-CUT-NARROW` — the kernel builds a `bevel` or a `round` narrower than its source says
 /// (`realize.py::cut_narrow_advisories`). `facet` tells a limit of the kernel from one of the
-/// shape: the author must not repair a width that is right.
+/// shape. The kernel does not know if a wider cut fits past the facet, and the message says so.
 fn cut_narrow_advisory(part: &str, (width, built, facet): (f64, f64, bool)) -> Advisory {
     let (dw, db) = (digits(width), digits(built));
     let built = down(built);
     let why = if facet {
-        "The cut stops at the end of one facet of a curve. This limit is in the kernel and not \
-         in the shape: the width in the source is right."
+        "The cut stops at the end of one facet of a curve. The kernel causes this limit, so a \
+         wider cut can fit. See first if the part is thick enough there for the width."
     } else {
         "A wider cut makes a face or an edge of the part vanish. Write the width that is built, \
          or make the part thicker."

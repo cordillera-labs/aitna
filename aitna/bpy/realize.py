@@ -4804,13 +4804,14 @@ def cut_wide_advisories():
 
 def cut_narrow_advisories():
     """W-CUT-NARROW — the kernel builds a `bevel` or a `round` narrower than its source says. The
-    message tells a limit of the kernel from one of the shape: the author must not repair a
-    width that is right. The last `realize_parts` found the cuts (`_bevel_limit`)."""
+    message tells a limit of the kernel from one of the shape. The kernel does not know if a
+    wider cut fits past the facet, and the message says so. The last `realize_parts` found the cuts (`_bevel_limit`)."""
     return [{"code": "W-CUT-NARROW", "parts": [name],
              "msg": (f"part '{name}' has a `bevel` or a `round` of width "
                      f"{width:.{_digits(width)}f}, and it is built {_down(built)} wide. "
-                     + ("The cut stops at the end of one facet of a curve. This limit is in the "
-                        "kernel and not in the shape: the width in the source is right." if facet
+                     + ("The cut stops at the end of one facet of a curve. The kernel causes "
+                        "this limit, so a wider cut can fit. See first if the part is thick "
+                        "enough there for the width." if facet
                         else "A wider cut makes a face or an edge of the part vanish. Write the "
                         "width that is built, or make the part thicker."))}
             for name, width, built, facet in NARROW_CUTS]

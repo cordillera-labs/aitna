@@ -6881,7 +6881,7 @@ needs a message that says why. Each asset whose mesh moves is a golden to review
 
 **Kind:** a cut that is narrower than its source says · both kernels · found with the repair of `edges(direction:)` (2026-12-30)
 
-**STATUS — OPEN.** The review reports it since 2026-12-30 (`W-CUT-NARROW`, "This limit is in the kernel"). The cut is still narrow.
+**STATUS — OPEN.** The review reports it since 2026-12-30 (`W-CUT-NARROW`, "The kernel causes this limit"). The cut is still narrow.
 
 **What happens.** A cut stops at the width where an edge of a face vanishes. That is right for a thin slab. A curve is a row of short
 edges in the mesh, and where a boolean cuts a curve, one of them can be very short. The kernel then takes that piece for an edge of the
@@ -6894,16 +6894,20 @@ t = shape {
 }
 ```
 
-The chamfer is 0.0009 wide, on ALL edges of the part, because the limit applies to the whole call. In the corpus:
+The chamfer is 0.0009 wide, on ALL edges of the part, because the limit applies to the whole call. The bar and the cylinder have room for
+0.01.
 
-| the part | in the source | built |
-|---|---|---|
-| `scan_pylon_cluster`, `head_assembly` | 0.025 | 0.0018 |
-| `scan_pylon_cluster`, `dish` | 0.012 | 0.0020 |
-| `spaceship_patrol`, `hull_body` | 0.02 | 0.0084 |
+Three parts of the corpus stop at a facet too:
+
+| the part | in the source | built | the thinnest place of the shape |
+|---|---|---|---|
+| `scan_pylon_cluster`, `head_assembly` | 0.025 | 0.0018 | the crown stands 0.01 out of the yoke |
+| `scan_pylon_cluster`, `dish` | 0.012 | 0.0020 | the wall of the bowl is 0.018 thick |
+| `spaceship_patrol`, `hull_body` | 0.02 | 0.0084 | the nose stands at most 0.0375 out of a side of the spine |
 
 **Proposed fix.** A corner of the cut passes the end of a facet and goes on along the next one, as the offset of the exact curve does
-(`bevel.rs`, `realize.py::_bevel_limit`). The meshes of the two assets then move, so a person looks at them first.
+(`bevel.rs`, `realize.py::_bevel_limit`). It does not help the three parts of the table: a cut goes in from both sides, so each needs
+twice its width, and none has it. Their width in the source is too large.
 
 ## AF-320 — a name can read the value of another scope (Rust)
 
