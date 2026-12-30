@@ -7560,3 +7560,17 @@ The exporter chooses the size (`raster_budget.rs`), and the gate gives it to the
 `atlas::Atlas::grown` and `bake.auto_layout` are the one layout in two languages, and the gate fails when
 the sizes differ, whatever ΔE00 says. After a change to the size of a raster, run
 `blender -b -P aitna/bpy/test_render_parity.py`.
+
+## A `fracture` lost its part for 1 seed in 11, because a cut point was calculated two times (2026-12-30)
+
+`csg::convex_cell` cuts the faces of a cell one by one. Two faces share each edge and run along it in opposite
+directions, so they calculated the cut point two times, and the two results differ in the last bits. The kernel reads f32.
+When the two results are on the two sides of a rounding limit, the cell has an open edge, and the part is lost. A sweep of
+3,000 settings lost 282, some with 2 pieces.
+
+- The point is now calculated in one direction, whichever face asks. That left 7 of 3,000.
+- The rest came from planes that pass very near to a corner: the edge there is too short for f32. Rules with a tolerance
+  each moved the fault to another cell. The cell is convex, so a cell that fails the gate of the kernel becomes the hull of
+  its corners. 0 of 7,500 fail (`tests/fracture_sweep.rs`), and the volumes of the pieces add up to the solid.
+  15 cells of the sweep take the hull. The most that a corner is off its hull is 7e-9 m, the rounding to f32.
+- A test of one seed would not have seen this. A generator with a `seed:` needs a sweep.
