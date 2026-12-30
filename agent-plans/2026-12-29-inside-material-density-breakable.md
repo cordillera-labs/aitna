@@ -131,6 +131,11 @@ pieces fit together. As the value goes up, each piece moves from the centre of i
 own centre. It needs no physics and no rebuild: one offset for each piece. It is a control of the VIEW, not a
 `param`, so it changes no program and no export. It comes with step 3.
 
+**The settings of a break are expressions.** `break crate with: fracture(count: pieces, seed: pattern)` takes a
+`param` in each place, as the shape `fracture(…)` does today (measured: three settings, three meshes). So a
+person moves through break patterns with a slider, and the variation sheet shows many patterns at one time. A
+change of `count:` or `seed:` makes new pieces, but it must not build the whole part again: cache the whole part.
+
 **A real fall is a later option.** Rapier (Apache-2.0, WebAssembly) is a rigid body engine that a page can
 load only when a person asks for it. Measured from the npm package 0.21.0: 3.1 MB, 0.85 MB with brotli. It
 takes convex hulls and masses, which are the results of steps 1 and 4. Not decided.
