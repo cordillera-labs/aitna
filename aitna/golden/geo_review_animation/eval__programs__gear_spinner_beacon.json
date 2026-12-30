@@ -31,12 +31,17 @@
           "base_deck",
           "column",
           0.029999999817839084
-        ],
-        [
-          "column",
-          "lamp",
-          0.009999990414971975
-        ],
+        ]
+      ],
+      "parts": [
+        "base_deck",
+        "column"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "column",
           "gallery_lamps",
@@ -44,9 +49,22 @@
         ]
       ],
       "parts": [
-        "base_deck",
         "column",
-        "gallery_lamps",
+        "gallery_lamps"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "column",
+          "lamp",
+          0.009999990414971975
+        ]
+      ],
+      "parts": [
+        "column",
         "lamp"
       ],
       "suppressed": false

@@ -93,44 +93,79 @@
       "pairs": [
         [
           "body",
-          "staple",
-          0.004
-        ],
-        [
-          "handle",
-          "finial",
-          0.0035
-        ],
+          "collar",
+          0.00243956
+        ]
+      ],
+      "parts": [
+        "body",
+        "collar"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "body",
           "lip",
           0.00259552
-        ],
-        [
-          "body",
-          "collar",
-          0.00243956
-        ],
-        [
-          "collar",
-          "staple",
-          0.002
-        ],
-        [
-          "body",
-          "waist_band",
-          0.00198329
-        ],
-        [
-          "ferrule",
-          "handle",
-          0.0015
-        ],
+        ]
+      ],
+      "parts": [
+        "body",
+        "lip"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "body",
           "shoulder_band",
           0.00115042
-        ],
+        ]
+      ],
+      "parts": [
+        "body",
+        "shoulder_band"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "body",
+          "staple",
+          0.004
+        ]
+      ],
+      "parts": [
+        "body",
+        "staple"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "body",
+          "waist_band",
+          0.00198329
+        ]
+      ],
+      "parts": [
+        "body",
+        "waist_band"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "collar",
           "ferrule",
@@ -138,15 +173,53 @@
         ]
       ],
       "parts": [
-        "body",
         "collar",
+        "ferrule"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "collar",
+          "staple",
+          0.002
+        ]
+      ],
+      "parts": [
+        "collar",
+        "staple"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "ferrule",
+          "handle",
+          0.0015
+        ]
+      ],
+      "parts": [
         "ferrule",
+        "handle"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "handle",
+          "finial",
+          0.0035
+        ]
+      ],
+      "parts": [
         "finial",
-        "handle",
-        "lip",
-        "shoulder_band",
-        "staple",
-        "waist_band"
+        "handle"
       ],
       "suppressed": false
     }
