@@ -68,6 +68,8 @@ is normative.
 
 ### together/
 
+- [A crate that breaks](together/a-crate-that-breaks.md): A painted crate with oak inside, and one line that breaks it into pieces that a game engine can drop.
+  *Also: break, breakable, destructible, destruction, shatter, smash, debris, pieces, rigid body, physics, mass, collision, Godot, game asset, cell fracture, RigidBody3D.*
 - [An inlay that breaks](together/inlay-that-breaks.md): Two woods in one board, broken by one set of cracks, with the grain and the layers correct on each broken face.
   *Also: fracture, inlay, groove, inset line, flush, channel, stringing, shatter, shattered, cell fracture, voronoi, broken, cracked, destruction, debris, marquetry, intarsia, inlaid wood, pieces, shards, dice.*
 - [Legs that walk](together/legs-that-walk.md): One leg, copied and mirrored, with a phase for each copy, so that one clock makes the whole gait.

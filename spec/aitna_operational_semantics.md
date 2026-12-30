@@ -2901,6 +2901,13 @@ changes no part. It says how the parts break, for a consumer that can use the pi
 `aitna review --json` writes `breaks`: for each `break` its `parts` and its `pieces`, each with
 `parts`, `volume`, `mass`, `centre` and `inertia`, or `why` there is no mass.
 
+`aitna export glb` writes the pieces to a second file, `NAME.pieces.glb` beside `NAME.glb`. The scene has
+one node for each piece, with its origin at the centre of mass (of the volume, with no density) and at
+its place at rest. The node has the dynamic body of `OMI_physics_body`: the mass, the principal moments and
+their turn, and as the shape the convex hull of the piece (`OMI_physics_shape`). `extras.mass` has the mass
+too, for a reader that does not know the extension. The whole model has no body. If one file cannot be
+made, no file is written.
+
 ## 8. Diagnostics contract
 
 Every rejection is one of a closed set of **codes**, each localized (line, col)

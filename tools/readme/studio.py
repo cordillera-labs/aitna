@@ -10,6 +10,7 @@ With `frames`, the job plays the first animation of the GLB as n pictures, and
 `sink` lowers the model and the floor, so that the top of a tall model gets the light.
 `fit` stands any model in the middle, and sets its scale and the lens to fill the picture.
 `front`, with `fit`, turns the front of the model (+Y) to the camera.
+`apart` moves each piece of a `.pieces.glb` from the middle, by this share of its distance to it.
 `part` is the fraction of the animation to play, for a model that repeats sooner.
 """
 import json
@@ -143,6 +144,13 @@ def zoom():
     scene.camera.data.lens *= 0.44 / max(max(abs(p.x - 0.5), abs(p.y - 0.5)) for p in seen)
 
 
+def apart(share):
+    tops = [ob for ob in bpy.context.scene.objects if ob.parent is None]
+    middle = sum((ob.location for ob in tops), Vector()) / len(tops)
+    for ob in tops:
+        ob.location += (ob.location - middle) * share
+
+
 def sharp_pixels(glb):
     """Give an image with the filter NEAREST its sharp pixels. The importer reads such a sampler as linear."""
     with open(glb, "rb") as file:
@@ -160,6 +168,8 @@ def render(job):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=job["glb"])
     sharp_pixels(job["glb"])
+    if job.get("apart"):
+        apart(job["apart"])
     if job.get("fit"):
         fit(job)
     if job.get("scale", 1) != 1:

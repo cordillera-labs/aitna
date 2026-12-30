@@ -595,6 +595,7 @@ break     break crate with: fracture(count:20, seed:3)            a STATEMENT. T
             part that is an instance breaks as a whole, and each copy by itself if the sub-shape has the `break`.
             Parts that a joint moves against each other cannot be in one `break` (E-ARG): write one for each.
             `aitna review --json` lists the pieces under `breaks`, with the weight and the centre of mass of each.
+            `aitna export glb crate.aitna` writes `crate.glb` and `crate.pieces.glb`: a physics body for each piece.
             ⚠ `panel`/`inset`/`fracture` take EVERY setting BY NAME — `panel(depth:0.2)`, never a bare positional
             (a bare positional is dropped, depth silently stays 0.04 → E-ARG flags it now). Only the piped subject is positional.
 coerce    field(solidExpr)  ·  hull(a, b, …)          (`mesh(…)` is E-UNBUILT: use the solid itself)
