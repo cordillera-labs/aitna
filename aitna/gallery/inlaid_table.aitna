@@ -140,7 +140,7 @@ apron_half = shape {
   let stop: Scalar = knee - 0.0125 - 2 * drop
   fn arch(grow: Scalar): Solid = hollow((start + stop) / 2, 0.034 + grow, (stop - start) / 2 + grow)
     ∪ hollow(0, 0.008 + grow, 0.0095 + grow) ∪ hollow(knee, 0.011 + grow, 0.0125 + grow)
-  fn round_drop(y: Scalar): Solid = cyl(drop, 1) |> rotate(pi / 2, (0, 1, 0)) |> move((r, y, z0))
+  fn round_drop(y: Scalar): Solid = cyl(drop, 0.1) |> rotate(pi / 2, (0, 1, 0)) |> move((r, y, z0))
   let sheet: Solid = (plate(r, z0, z1) ∖ plate(r - 0.014, 0, 1)) ∩ box((0, 0, 0), (1, 0.68 * r + 0.02, 1))
   let line_in: Solid = arch(0.0085) ∖ arch(0.0068)
   let drops: Solid = (round_drop(0.0095 + drop) ∪ round_drop(stop + drop)) ∩ (plate(r, z0 - 0.01, z0 + 0.0005) ∖ plate(r - 0.014, 0, 1))
