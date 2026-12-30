@@ -1,0 +1,61 @@
+# Walnut side table with four legs and a maple line let into the top.
+# Lengths are metres. Z is up.
+
+# One recipe for wood: rings round a trunk, with fibres along it.
+fn timber(trunk: Frame, early: Vec3, late: Vec3): Material = {
+  let wander: Texture = 1.6 * remap(pattern(noise, pitch: 0.09, stretch: 5, frame: trunk), -1, 1)
+  let year: Texture = smoothstep(pattern(rings, pitch: 0.008, frame: trunk, phase: wander), 0.3, 0.95)
+  let fibre: Texture = smoothstep(pattern(noise, pitch: 0.0014, stretch: 30, frame: trunk), 0.42, 0.66)
+  result material(roughness: 0.35 + 0.2 * fibre,
+    base_colour: mix(early, late, mask: 0.8 * year) * (1 - 0.4 * fibre))
+}
+
+fn walnut(trunk: Frame): Material = timber(trunk, (0.17, 0.075, 0.033), (0.05, 0.02, 0.01))
+
+# One trunk for each grain direction.
+let trunk_x: Frame = frame(origin: (0, 0.03, 0.45), normal: (1, 0.04, 0.02))
+let trunk_y: Frame = frame(origin: (0.03, 0, 0.40), normal: (0.04, 1, 0.02))
+let trunk_z: Frame = frame(origin: (0.02, 0.01, 0), normal: (0.03, 0.02, 1))
+
+let maple: Material = timber(trunk_x, (0.72, 0.48, 0.26), (0.5, 0.28, 0.12))
+
+walnut_side_table = shape {
+  let table_height: Distance = 0.55
+  let top_thickness: Distance = 0.028
+  let underside: Distance = table_height - top_thickness
+
+  # The top: break one blank into the walnut field and the pale line.
+  let blank: Solid = cube((0.55, 0.42, top_thickness)) |> bevel(0.003) |> move((0, 0, table_height - 0.5 * top_thickness))
+
+  # The line is 6 mm wide, 40 mm from each edge, and 4 mm deep.
+  let groove_cutter: Solid = (quad(0.47, 0.34) ∖ quad(0.458, 0.328)) |> extrude(0.01) |> move((0, 0, table_height - 0.004))
+
+  part top = blank ∖ groove_cutter
+  part stringing = blank ∩ groove_cutter
+
+  # Four round legs, thinner at the foot.
+  fn leg(x: Distance, y: Distance): Solid =
+    cone(radius_base: 0.015, height: underside, radius_top: 0.025) |> move((x, y, 0.5 * underside))
+
+  let all_legs: Solid = union(leg(0.225, 0.16), leg(-0.225, 0.16), leg(-0.225, -0.16), leg(0.225, -0.16))
+
+  part legs = all_legs
+
+  # Rails under the top. The legs cut their ends, so each rail stops at a leg.
+  let rail_z: Distance = underside - 0.025
+  let long_pair: Solid = union(
+    cube((0.45, 0.018, 0.05)) |> move((0, 0.16, rail_z)),
+    cube((0.45, 0.018, 0.05)) |> move((0, -0.16, rail_z)))
+  let short_pair: Solid = union(
+    cube((0.018, 0.32, 0.05)) |> move((0.225, 0, rail_z)),
+    cube((0.018, 0.32, 0.05)) |> move((-0.225, 0, rail_z)))
+
+  part long_rails = long_pair ∖ all_legs
+  part short_rails = short_pair ∖ all_legs
+
+  finish top with: walnut(trunk_x)
+  finish stringing with: maple
+  finish legs with: walnut(trunk_z)
+  finish long_rails with: walnut(trunk_x)
+  finish short_rails with: walnut(trunk_y)
+}
