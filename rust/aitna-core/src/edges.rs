@@ -340,9 +340,8 @@ fn whole_edges(m: &Mesh, r: &Regions, all: &[((u32, u32), Vec<u32>)], pass: &mut
         }
     }
     let mut whole = pass.to_vec();
-    for i in 0..all.len() {
-        let e = root(&mut edge, i);
-        whole[e] &= pass[i];
+    for (i, p) in pass.iter().enumerate() {
+        whole[root(&mut edge, i)] &= *p;
     }
     for (i, p) in pass.iter_mut().enumerate() {
         *p = whole[root(&mut edge, i)];

@@ -28,11 +28,14 @@
 //!
 //! [`Mesh::signed_volume`]: crate::realize::Mesh::signed_volume
 
+use crate::csg_store;
+use crate::fn_memo::Quick;
 use crate::mat4::{Mat4, Vec3};
 use crate::realize::Mesh;
 use manifold_rust::manifold::Manifold;
 use manifold_rust::types::{Error, MeshGL, OpType};
 use std::collections::HashMap;
+use std::rc::Rc;
 
 // --------------------------------------------------------------------------- //
 //  1. quantization — the ONE f32 site                                          //
@@ -67,7 +70,7 @@ pub fn quantize(p: Vec3) -> Vec3 {
 /// kernel, so the port merges them itself. Without this the kernel sees a
 /// boundary edge where the mesh has none and reports `NotManifold`.
 fn weld(m: &Mesh) -> Mesh {
-    let mut map: HashMap<[u32; 3], u32> = HashMap::new();
+    let mut map: HashMap<[u32; 3], u32, Quick> = HashMap::default();
     let mut out = Mesh::new();
     let mut remap: Vec<u32> = Vec::with_capacity(m.pos.len());
     for p in &m.pos {
@@ -138,12 +141,70 @@ fn quantized(m: &Mesh) -> Mesh {
 /// magnitude-aware ε can separate them; only keeping the mesh's own indices
 /// can. The earlier "f32 quantization at magnitude" reading of this defect
 /// was wrong — see `RESEARCH.md`.
-fn gated(m: &Mesh) -> Mesh {
+///
+/// The second value is the answer of [`closed_and_oriented`] for the mesh returned.
+fn gated(m: &Mesh) -> (Mesh, Result<(), String>) {
     let q = quantized(m);
     if closed_and_oriented(&q).is_ok() {
-        return q;
+        return (q, Ok(()));
     }
-    weld(m)
+    let w = weld(m);
+    let closed = closed_and_oriented(&w);
+    (w, closed)
+}
+
+/// The three sides of each triangle, by the edge that they lie on. It is a bucket for each
+/// vertex and no hash map, because the gates ask each edge of each operand.
+pub(crate) struct Sides {
+    /// Vertex `v` has the entries `first[v]..first[v + 1]`.
+    first: Vec<u32>,
+    /// `(greater vertex, side)` for each side whose lesser vertex is the one of the bucket,
+    /// sorted. Side `3 * t + k` goes from corner `k` of triangle `t` to the next corner.
+    of: Vec<(u32, u32)>,
+}
+
+impl Sides {
+    pub(crate) fn of(tris: &[[u32; 3]]) -> Sides {
+        let ends = |t: &[u32; 3], k: usize| (t[k].min(t[(k + 1) % 3]), t[k].max(t[(k + 1) % 3]));
+        let most = tris.iter().flatten().max().map_or(0, |&v| v as usize + 1);
+        let mut first = vec![0u32; most + 1];
+        for t in tris {
+            (0..3).for_each(|k| first[ends(t, k).0 as usize + 1] += 1);
+        }
+        for v in 0..most {
+            first[v + 1] += first[v];
+        }
+        let mut next = first.clone();
+        let mut of = vec![(0, 0); 3 * tris.len()];
+        for (i, t) in tris.iter().enumerate() {
+            for k in 0..3 {
+                let (v, w) = ends(t, k);
+                of[next[v as usize] as usize] = (w, (3 * i + k) as u32);
+                next[v as usize] += 1;
+            }
+        }
+        for v in 0..most {
+            of[first[v] as usize..first[v + 1] as usize].sort_unstable();
+        }
+        Sides { first, of }
+    }
+
+    fn at(&self, v: usize) -> &[(u32, u32)] {
+        &self.of[self.first[v] as usize..self.first[v + 1] as usize]
+    }
+
+    /// Does the side go from its lesser vertex to its greater one?
+    fn goes_up(&self, tris: &[[u32; 3]], side: u32) -> bool {
+        let (t, k) = (tris[side as usize / 3], side as usize % 3);
+        t[k] < t[(k + 1) % 3]
+    }
+
+    /// The triangles with a side on the edge `a`–`b`, in the order of their index.
+    pub(crate) fn on_edge(&self, a: u32, b: u32) -> impl Iterator<Item = usize> + '_ {
+        let here = self.at(a.min(b) as usize);
+        let from = here.partition_point(|s| s.0 < a.max(b));
+        here[from..].iter().take_while(move |s| s.0 == a.max(b)).map(|s| s.1 as usize / 3)
+    }
 }
 
 /// Why an operand cannot go to the kernel — the message the CLI reports and
@@ -153,19 +214,21 @@ fn closed_and_oriented(m: &Mesh) -> Result<(), String> {
     // once: that is "closed" and "consistently wound" in one pass, with no
     // tolerance anywhere. A boundary edge (no reverse) or a doubled directed
     // edge (two faces wound the same way across it) both fail.
-    let mut dir: HashMap<(u32, u32), i32> = HashMap::new();
-    for t in &m.tris {
-        for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
-            *dir.entry((a, b)).or_insert(0) += 1;
+    let sides = Sides::of(&m.tris);
+    let mut open = false;
+    for v in 0..sides.first.len() - 1 {
+        // the sides of one edge stand together
+        for edge in sides.at(v).chunk_by(|a, b| a.0 == b.0) {
+            let up = edge.iter().filter(|s| sides.goes_up(&m.tris, s.1)).count();
+            let down = edge.len() - up;
+            if up > 1 || down > 1 {
+                return Err("a directed edge is used twice".into());
+            }
+            open |= up != down;
         }
     }
-    for (&(a, b), &n) in &dir {
-        if n != 1 {
-            return Err("a directed edge is used twice".into());
-        }
-        if dir.get(&(b, a)).copied().unwrap_or(0) != 1 {
-            return Err("an edge has no opposite face".into());
-        }
+    if open {
+        return Err("an edge has no opposite face".into());
     }
     Ok(())
 }
@@ -178,8 +241,8 @@ fn closed_and_oriented(m: &Mesh) -> Result<(), String> {
 /// two triangles that only touch (a tangent union, the `fuel_depot` case) do
 /// NOT cross, so the gate does not reject them.
 ///
-/// Broadphase is a uniform grid over triangle AABBs, so the cost is linear in
-/// the triangle count for the meshes this corpus builds.
+/// A tree of boxes finds the pairs whose boxes touch, so the cost is about linear in the
+/// triangle count.
 fn self_intersects(m: &Mesh) -> bool {
     let mut hit = false;
     each_crossing(m, &mut |_, _| {
@@ -205,8 +268,8 @@ pub(crate) struct Crossing {
 
 /// The [`Crossing`] of `m`, or `None` when no two of its triangles cross.
 pub(crate) fn crossing(m: &Mesh) -> Option<Crossing> {
-    // `each_crossing` walks a hash map, so its order changes from run to run, and the
-    // rounding of a sum follows the order. The sorted terms have one sum.
+    // The rounding of a sum follows the order of its terms, and the order of
+    // `each_crossing` follows its tree. The sorted terms have one sum.
     let mut depth = 0.0f64;
     let mut terms: Vec<f64> = Vec::new();
     each_crossing(m, &mut |d, area| {
@@ -274,89 +337,17 @@ fn each_crossing(m: &Mesh, visit: &mut dyn FnMut(f64, f64) -> bool) {
         let (p, q) = (tri(i), tri(j));
         tris_cross(p, q).is_some_and(|d| visit(d, area(p).min(area(q))))
     };
-    // grid cell = the mean triangle AABB diagonal, so each triangle lands in a
-    // handful of cells.
-    let mut lo = [f64::INFINITY; 3];
-    let mut hi = [f64::NEG_INFINITY; 3];
-    let mut span = 0.0f64;
-    let boxes: Vec<([f64; 3], [f64; 3])> = (0..n)
-        .map(|i| {
-            let p = tri(i);
-            let mut l = p[0];
-            let mut h = p[0];
-            for q in &p[1..] {
-                for k in 0..3 {
-                    l[k] = l[k].min(q[k]);
-                    h[k] = h[k].max(q[k]);
-                }
-            }
-            for k in 0..3 {
-                lo[k] = lo[k].min(l[k]);
-                hi[k] = hi[k].max(h[k]);
-                span += h[k] - l[k];
-            }
-            (l, h)
-        })
-        .collect();
-    let cell = (span / (3.0 * n as f64)).max(1e-9);
-    let key = |p: [f64; 3]| {
-        [
-            ((p[0] - lo[0]) / cell).floor() as i64,
-            ((p[1] - lo[1]) / cell).floor() as i64,
-            ((p[2] - lo[2]) / cell).floor() as i64,
-        ]
+    let bounds = |i: usize| {
+        let [a, b, c] = tri(i);
+        let lo: Vec3 = std::array::from_fn(|k| a[k].min(b[k]).min(c[k]));
+        let hi: Vec3 = std::array::from_fn(|k| a[k].max(b[k]).max(c[k]));
+        (lo, hi)
     };
-    // a triangle spanning more than this many cells is binned by its whole AABB
-    // corner span anyway; the guard keeps a sliver triangle from exploding the
-    // grid.
-    let mut grid: HashMap<[i64; 3], Vec<usize>> = HashMap::new();
-    let mut tested: std::collections::HashSet<(usize, usize)> = std::collections::HashSet::new();
-    for (i, &(l, h)) in boxes.iter().enumerate() {
-        let (kl, kh) = (key(l), key(h));
-        let cells = (kh[0] - kl[0] + 1) * (kh[1] - kl[1] + 1) * (kh[2] - kl[2] + 1);
-        if cells > 4096 {
-            // too coarse a grid for this triangle — compare it against all.
-            for j in 0..n {
-                if j != i && !share_vertex(m.tris[i], m.tris[j]) {
-                    let pair = if i < j { (i, j) } else { (j, i) };
-                    if !tested.insert(pair) {
-                        continue;
-                    }
-                    if crosses(pair, &mut *visit) {
-                        return;
-                    }
-                }
-            }
-            continue;
-        }
-        for x in kl[0]..=kh[0] {
-            for y in kl[1]..=kh[1] {
-                for z in kl[2]..=kh[2] {
-                    grid.entry([x, y, z]).or_default().push(i);
-                }
-            }
-        }
-    }
-    for bucket in grid.values() {
-        for (ai, &i) in bucket.iter().enumerate() {
-            for &j in &bucket[ai + 1..] {
-                if share_vertex(m.tris[i], m.tris[j]) {
-                    continue;
-                }
-                let (bi, bj) = (boxes[i], boxes[j]);
-                if (0..3).any(|k| bi.1[k] < bj.0[k] || bj.1[k] < bi.0[k]) {
-                    continue;
-                }
-                let pair = if i < j { (i, j) } else { (j, i) };
-                if !tested.insert(pair) {
-                    continue;
-                }
-                if crosses(pair, &mut *visit) {
-                    return;
-                }
-            }
-        }
-    }
+    let boxes: Vec<(Vec3, Vec3)> = (0..n).map(bounds).collect();
+    let tree = crate::shade::Tree::new(&(0..n).map(tri).collect::<Vec<_>>());
+    tree.touching_pairs(&boxes, &mut |i, j| {
+        !share_vertex(m.tris[i], m.tris[j]) && crosses((i.min(j), i.max(j)), &mut *visit)
+    });
 }
 
 fn share_vertex(a: [u32; 3], b: [u32; 3]) -> bool {
@@ -471,13 +462,14 @@ pub(crate) fn self_crosses_at_seams(m: &Mesh) -> bool {
 /// fall back to a fold-union of its constituents (coordinator ruling A,
 /// 2026-08-05).
 pub(crate) fn operand_passes_gate(m: &Mesh) -> bool {
-    check_operand(&gated(m), "").is_ok()
+    let (w, closed) = gated(m);
+    check_operand(&w, closed, "").is_ok()
 }
 
 /// The full input gate, on the WELDED mesh: closed, consistently wound,
 /// non-degenerate in volume, and free of self-crossings.
-fn check_operand(m: &Mesh, which: &str) -> Result<(), String> {
-    check_closed(m, which)?;
+fn check_operand(m: &Mesh, closed: Result<(), String>, which: &str) -> Result<(), String> {
+    check_closed(m, closed, which)?;
     if self_intersects(m) {
         return Err(format!("boolean operand {which} self-intersects"));
     }
@@ -486,11 +478,11 @@ fn check_operand(m: &Mesh, which: &str) -> Result<(), String> {
 
 /// The part of [`check_operand`] that each operand must pass: closed,
 /// consistently wound, and not zero-thickness.
-fn check_closed(m: &Mesh, which: &str) -> Result<(), String> {
+fn check_closed(m: &Mesh, closed: Result<(), String>, which: &str) -> Result<(), String> {
     if m.tris.is_empty() {
         return Err(format!("boolean operand {which} has no triangles"));
     }
-    closed_and_oriented(m).map_err(|why| {
+    closed.map_err(|why| {
         format!("boolean operand {which} is not a closed oriented surface ({why})")
     })?;
     if m.signed_volume() == 0.0 {
@@ -531,14 +523,29 @@ fn check_closed(m: &Mesh, which: &str) -> Result<(), String> {
 /// answer at OPERAND granularity, and the kernel SORTS the output triangles by
 /// it (`manifold_meshgl.rs:268-273`), so writing it would reorder the output
 /// mesh for no gain.
-fn to_kernel(m: &Mesh, which: &str) -> Result<Operand, String> {
-    let w = gated(m);
+fn to_kernel(m: &Mesh, which: &str) -> Result<Rc<Operand>, String> {
+    // A result of the kernel is seldom an operand two times, and the cut itself is kept. A
+    // review measures each operand as it arrives ([`take_admitted_crossing`]).
+    if m.is_kernel_output() || MEASURE.with(std::cell::Cell::get) {
+        return prepared(m, which);
+    }
+    let id = csg_store::shape(m);
+    if let Some(kept) = csg_store::operand(id) {
+        return Ok(kept);
+    }
+    let made = prepared(m, which)?;
+    csg_store::keep_operand(id, m.tris.len(), &made);
+    Ok(made)
+}
+
+/// [`to_kernel`] without the store.
+fn prepared(m: &Mesh, which: &str) -> Result<Rc<Operand>, String> {
+    let (w, closed) = gated(&numbered(m));
     // The kernel's own output is exempt from the crossing test, and from that test
     // alone (DECISIONS, "The kernel's own output skips the crossing test").
     if m.is_kernel_output() {
-        check_closed(&w, which)?;
-        let measured = MEASURE.with(std::cell::Cell::get).then(|| crossing(&w));
-        if let Some(c) = measured.flatten() {
+        check_closed(&w, closed, which)?;
+        if let Some(c) = MEASURE.with(std::cell::Cell::get).then(|| crossing(&w)).flatten() {
             ADMITTED.with(|x| {
                 if x.get().is_none_or(|old| old.depth < c.depth) {
                     x.set(Some(c));
@@ -546,19 +553,9 @@ fn to_kernel(m: &Mesh, which: &str) -> Result<Operand, String> {
             });
         }
     } else {
-        check_operand(&w, which)?;
+        check_operand(&w, closed, which)?;
     }
-    let mesh = MeshGL {
-        num_prop: 3,
-        vert_properties: w
-            .pos
-            .iter()
-            .flat_map(|p| [p[0] as f32, p[1] as f32, p[2] as f32])
-            .collect(),
-        tri_verts: w.tris.iter().flat_map(|t| [t[0], t[1], t[2]]).collect(),
-        ..Default::default()
-    };
-    let man = Manifold::from_mesh_gl(&mesh);
+    let (man, id) = import(&w, Vec::new());
     match man.status() {
         Error::NoError => {}
         e => {
@@ -568,100 +565,157 @@ fn to_kernel(m: &Mesh, which: &str) -> Result<Operand, String> {
             ))
         }
     }
-    if w.prov.is_empty() {
-        return Ok(Operand { man, tagged: false });
-    }
-    // The SECOND import carries the ids. See [`per_face_ids`] for why the port
-    // pays for two imports rather than stamping its own per-triangle ids
-    // straight in.
-    let Some(face_id) = per_face_ids(&man, &w) else {
-        return Ok(Operand { man, tagged: false });
-    };
-    let tagged = MeshGL { face_id, ..mesh };
-    let man2 = Manifold::from_mesh_gl(&tagged);
-    match man2.status() {
-        Error::NoError => Ok(Operand {
-            man: man2,
-            tagged: true,
-        }),
-        _ => Ok(Operand { man, tagged: false }),
-    }
+    let (faces, speaker, whole) = kernel_faces(&man, &w);
+    Ok(Rc::new(Operand { man, id, faces, speaker, whole }))
 }
 
-/// One imported operand: the kernel handle, and whether it carried provenance in.
-struct Operand {
+/// The positions and the triangles of `m`, with the index of each triangle in its
+/// provenance layer, so that [`gated`] carries the index.
+fn numbered(m: &Mesh) -> Mesh {
+    let mut out = Mesh { pos: m.pos.clone(), tris: m.tris.clone(), ..Mesh::default() };
+    out.set_prov((0u32..).take(m.tris.len()).map(|i| i | crate::select::PROV_BAND).collect());
+    out
+}
+
+/// The index that [`numbered`] gave to triangle `i` of a gated mesh.
+fn number_of(w: &Mesh, i: usize) -> u32 {
+    w.prov_of(i) & !crate::select::PROV_BAND
+}
+
+/// The import of a gated mesh, with one `face_id` for each triangle, or with none, and the
+/// number of the import. The kernel gives that number to the triangles of a result.
+fn import(w: &Mesh, face_id: Vec<u32>) -> (Manifold, u32) {
+    let id = Manifold::reserve_ids(1);
+    let man = Manifold::from_mesh_gl(&MeshGL {
+        num_prop: 3,
+        vert_properties: w
+            .pos
+            .iter()
+            .flat_map(|p| [p[0] as f32, p[1] as f32, p[2] as f32])
+            .collect(),
+        tri_verts: w.tris.iter().flat_map(|t| [t[0], t[1], t[2]]).collect(),
+        face_id,
+        run_original_id: vec![id],
+        ..Default::default()
+    });
+    (man, id)
+}
+
+/// One imported operand. It is a function of the positions and the triangles alone, so
+/// `csg_store` shares it between the booleans of a build.
+pub(crate) struct Operand {
     man: Manifold,
-    tagged: bool,
+    /// See [`import`]. No two imports have the same number.
+    id: u32,
+    /// For each face of the kernel, the first triangle of the mesh on it.
+    faces: HashMap<u32, u32, Quick>,
+    /// The rest of [`kernel_faces`].
+    speaker: Vec<u32>,
+    whole: bool,
 }
 
-/// The `face_id` to import each of `w`'s triangles with: the provenance id of
-/// the KERNEL's own coplanar face that triangle belongs to.
+/// The faces that the kernel sees on a gated mesh `w`, and the way back to the mesh.
 ///
-/// **Why the id must be constant across a face.** `face_id` is not an inert
-/// tag. `TriRef::same_face` compares it, and `edge_op::collapse_edge` refuses to
-/// collapse an edge between two triangles that are not the same face
-/// (`edge_op.rs:200-205`). Give two triangles of ONE face two different ids and
-/// the kernel keeps degenerate geometry it would otherwise remove: MEASURED on
-/// `assets/lib/u_joint.aitna::cardan__upper_fork`, a per-TRIANGLE id yields 1680
-/// vertices where the untagged import yields 1656. An id that is constant across
-/// each coplanar face leaves `same_face` exactly as it was, because two
-/// triangles of one face agree on it and two triangles of different faces
-/// already differ in `coplanar_id`.
+/// The kernel numbers its own coplanar faces (`coplanar_id`), and each triangle of a result
+/// keeps the number of the face that it was cut from. So the port reads its layers back
+/// through that number, and gives the kernel no id of its own: an id that differs inside one
+/// face stops the kernel from the removal of an edge there (`edge_op::collapse_edge` asks
+/// `TriRef::same_face`). MEASURED on `assets/lib/u_joint.aitna::cardan__upper_fork`: one id
+/// for each triangle gave 1680 vertices, and none gave 1656.
 ///
-/// The kernel's own faces are what the port must group by, not the port's
-/// ([`crate::region::merge`] answers a nearby question with its own tolerance,
-/// which is not the same answer). So the operand is imported ONCE untagged, its
-/// `coplanar_id` per triangle is read back through `get_mesh_gl`, and the second
-/// import carries one id per face. The pairing between a kernel triangle and a
-/// port triangle is by QUANTIZED POSITION — the coordinates both sides hold, bit
-/// for bit.
+/// The first triangle of a face, in the order of the kernel, speaks for the face. The two
+/// sides pair a triangle by its QUANTIZED POSITION, the coordinates that both hold, bit for
+/// bit. This is the granularity of the reference: `aitna_prov` is one id for a face.
 ///
-/// This is also the reference's own granularity: `aitna_prov` is a per-FACE
-/// Blender attribute, so a per-face id is parity, not a compromise.
-///
-/// **A triangle without a partner keeps its own id.** On import the kernel
-/// removes degenerate triangles, so an operand that is itself a boolean result
-/// often has a few slivers with no kernel triangle. Such a sliver takes its own
-/// provenance id, and every paired triangle takes the id of its face. The rule
-/// was once all or nothing: ONE dropped sliver discarded the provenance of the
-/// whole operand, and each `finish (faces from …)` on it then painted nothing.
-/// `None` remains for a kernel mesh that carries no face ids at all.
-fn per_face_ids(man: &Manifold, w: &Mesh) -> Option<Vec<u32>> {
+/// On import the kernel removes degenerate triangles, so an operand that is a boolean result
+/// often has a few slivers with no kernel triangle. The second value is the first triangle of
+/// the face of each triangle of `w`; a sliver speaks for itself. The third value says that
+/// `w` has no sliver.
+fn kernel_faces(man: &Manifold, w: &Mesh) -> (HashMap<u32, u32, Quick>, Vec<u32>, bool) {
     let g = man.get_mesh_gl(-1);
     let np = g.num_prop as usize;
-    let num_tri = g.tri_verts.len() / 3;
-    if g.face_id.len() != num_tri {
-        return None;
-    }
-    let mut by_key: HashMap<[[u32; 3]; 3], usize> = HashMap::new();
+    let mut by_key: HashMap<[[u32; 3]; 3], usize, Quick> = HashMap::default();
+    by_key.reserve(w.tris.len());
     for (i, t) in w.tris.iter().enumerate() {
-        let k = tri_key([
-            pos_key(w.pos[t[0] as usize]),
-            pos_key(w.pos[t[1] as usize]),
-            pos_key(w.pos[t[2] as usize]),
-        ]);
+        let k = tri_key(t.map(|v| pos_key(w.pos[v as usize])));
         // of two identical triangles the FIRST one pairs, by index
         by_key.entry(k).or_insert(i);
     }
     let vert = |v: u32| -> [u32; 3] {
         let o = v as usize * np;
-        [
-            f32_key(g.vert_properties[o]),
-            f32_key(g.vert_properties[o + 1]),
-            f32_key(g.vert_properties[o + 2]),
-        ]
+        std::array::from_fn(|k| f32_key(g.vert_properties[o + k]))
     };
-    let mut out: Vec<u32> = (0..w.tris.len()).map(|i| w.prov_of(i)).collect();
-    let mut face_prov: HashMap<u32, u32> = HashMap::new();
-    for (j, t) in g.tri_verts.as_chunks::<3>().0.iter().enumerate() {
-        let k = tri_key([vert(t[0]), vert(t[1]), vert(t[2])]);
-        let Some(&i) = by_key.get(&k) else { continue };
-        // FIRST triangle wins, by kernel triangle index: one coplanar face is
-        // normally one node's work, and where two nodes DO contribute coplanar
-        // triangles to one face the choice must still be deterministic.
-        out[i] = *face_prov.entry(g.face_id[j]).or_insert(w.prov_of(i));
+    let mut faces: HashMap<u32, u32, Quick> = HashMap::default();
+    let mut speaker: Vec<Option<u32>> = vec![None; w.tris.len()];
+    for (t, &face) in g.tri_verts.as_chunks::<3>().0.iter().zip(&g.face_id) {
+        if let Some(&i) = by_key.get(&tri_key(t.map(vert))) {
+            speaker[i] = Some(*faces.entry(face).or_insert(number_of(w, i)));
+        }
     }
-    Some(out)
+    let whole = speaker.iter().all(Option::is_some);
+    let own = |(i, s): (usize, Option<u32>)| s.unwrap_or(number_of(w, i));
+    (faces, speaker.into_iter().enumerate().map(own).collect(), whole)
+}
+
+/// The provenance id of triangle `i`, and the index of its texture map: its LAYERS.
+fn pair_of(m: &Mesh, i: usize) -> (u32, u32) {
+    (m.prov_of(i), m.tex.get(i).copied().unwrap_or(0))
+}
+
+fn has_one_pair(m: &Mesh) -> bool {
+    (1..m.tris.len()).all(|i| pair_of(m, i) == pair_of(m, 0))
+}
+
+/// One operand of one boolean.
+struct Side {
+    operand: Rc<Operand>,
+    /// The second import, with one id for each `(provenance id, texture map)` pair (R18),
+    /// and a triangle of the mesh for each id.
+    tagged: Option<(Manifold, u32, Vec<u32>)>,
+}
+
+impl Side {
+    /// The operand of `mesh`, for a cut that gives the numbers of its faces back (`numbered`)
+    /// or does not. The port gives the kernel an id for each pair in two cases: the numbers
+    /// do not come back, or the kernel dropped a sliver, which keeps the pair of its own. A
+    /// mesh with one pair needs neither.
+    fn new(mesh: &Mesh, operand: Rc<Operand>, numbered: bool) -> Side {
+        let mut tagged = None;
+        if !(numbered && operand.whole) && !has_one_pair(mesh) {
+            let mut ids: HashMap<(u32, u32), u32> = HashMap::new();
+            let mut back: Vec<u32> = Vec::new();
+            let face_id = operand
+                .speaker
+                .iter()
+                .map(|&s| {
+                    *ids.entry(pair_of(mesh, s as usize)).or_insert_with(|| {
+                        back.push(s);
+                        crate::select::PROV_BAND + back.len() as u32 - 1
+                    })
+                })
+                .collect();
+            let (man, id) = import(&gated(mesh).0, face_id);
+            tagged = matches!(man.status(), Error::NoError).then_some((man, id, back));
+        }
+        Side { operand, tagged }
+    }
+
+    fn man(&self) -> &Manifold {
+        self.tagged.as_ref().map_or(&self.operand.man, |t| &t.0)
+    }
+
+    fn id(&self) -> u32 {
+        self.tagged.as_ref().map_or(self.operand.id, |t| t.1)
+    }
+
+    /// The triangle of the mesh that speaks for the face `id` of a result.
+    fn source(&self, id: u32) -> u32 {
+        match &self.tagged {
+            Some((_, _, back)) => back[(id - crate::select::PROV_BAND) as usize],
+            // no entry, or a number of another numbering: the mesh has one pair
+            None => self.operand.faces.get(&id).copied().unwrap_or(0),
+        }
+    }
 }
 
 /// A triangle's position key, rotated so the smallest vertex key comes first.
@@ -672,10 +726,17 @@ fn tri_key(k: [[u32; 3]; 3]) -> [[u32; 3]; 3] {
     [k[s], k[(s + 1) % 3], k[(s + 2) % 3]]
 }
 
-/// A `Manifold` back to the port's mesh, with the kernel's per-triangle face id.
+/// The bit of [`from_kernel`]'s sources that says "operand `b`".
+const OF_B: u32 = 1 << 31;
+
+/// The result of `a op b` as the port's mesh, and for each triangle the triangle of the
+/// operand that speaks for it, with [`OF_B`] for one of `b`.
+///
+/// The kernel sorts the triangles of a result by the number of the import that they come
+/// from. An operand can be older than the other one, so the port puts those of `a` first.
 /// Reads the TRIANGLE LIST, never `is_empty()` — a coplanar intersection returns
 /// a non-empty zero-volume shell, so `is_empty()` is not an emptiness test.
-fn from_kernel(man: &Manifold) -> (Mesh, Vec<u32>) {
+fn from_kernel(man: &Manifold, a: &Side, b: &Side) -> (Mesh, Vec<u32>) {
     let g = man.get_mesh_gl(-1);
     let np = g.num_prop as usize;
     let mut out = Mesh::new();
@@ -687,10 +748,19 @@ fn from_kernel(man: &Manifold) -> (Mesh, Vec<u32>) {
             g.vert_properties[o + 2] as f64,
         ]);
     }
-    for t in g.tri_verts.as_chunks::<3>().0 {
-        out.tris.push([t[0], t[1], t[2]]);
+    let mut src: Vec<u32> = Vec::with_capacity(g.face_id.len());
+    for (side, bit) in [(a, 0), (b, OF_B)] {
+        for (run, ends) in g.run_original_id.iter().zip(g.run_index.windows(2)) {
+            if *run != side.id() {
+                continue;
+            }
+            for i in ends[0] as usize / 3..ends[1] as usize / 3 {
+                out.tris.push(std::array::from_fn(|k| g.tri_verts[3 * i + k]));
+                src.push(side.source(g.face_id[i]) | bit);
+            }
+        }
     }
-    (out, g.face_id)
+    (out, src)
 }
 
 // --------------------------------------------------------------------------- //
@@ -731,7 +801,7 @@ fn tri_islands(m: &Mesh) -> Vec<Vec<usize>> {
         }
         i
     }
-    let mut owner: HashMap<[u32; 3], usize> = HashMap::new();
+    let mut owner: HashMap<[u32; 3], usize, Quick> = HashMap::default();
     for (i, t) in m.tris.iter().enumerate() {
         for &v in t {
             let key = pos_key(m.pos[v as usize]);
@@ -748,13 +818,17 @@ fn tri_islands(m: &Mesh) -> Vec<Vec<usize>> {
             }
         }
     }
-    let mut by_root: HashMap<usize, Vec<usize>> = HashMap::new();
+    // the root of an island is its first triangle
+    let mut of_root: Vec<usize> = vec![usize::MAX; n];
+    let mut islands: Vec<Vec<usize>> = Vec::new();
     for i in 0..n {
         let r = find(&mut parent, i);
-        by_root.entry(r).or_default().push(i);
+        if of_root[r] == usize::MAX {
+            of_root[r] = islands.len();
+            islands.push(Vec::new());
+        }
+        islands[of_root[r]].push(i);
     }
-    let mut islands: Vec<Vec<usize>> = by_root.into_values().collect();
-    islands.sort_by_key(|isl| isl[0]);
     islands
 }
 
@@ -822,86 +896,6 @@ fn op_type(op: &str) -> Result<OpType, String> {
     })
 }
 
-/// The kernel id of each `(provenance id, texture map)` PAIR a boolean's
-/// operands carry, and the way back from an id to its pair.
-type PairBack = HashMap<u32, (u32, Mat4)>;
-
-/// Copies of `a` and `b` whose provenance layer holds one kernel id per
-/// `(provenance id, texture map)` pair, and no texture layer — so the pair
-/// rides the ONE channel the kernel carries, `face_id`, through the same
-/// [`gated`] and [`per_face_ids`] path the provenance id takes (R18). `None`
-/// when neither operand has a texture layer: the provenance ids then go to the
-/// kernel exactly as before, unchanged.
-///
-/// The id of a pair is the provenance id itself when that id occurs with ONE
-/// map in this boolean, so a boolean with no placement below it sends the
-/// kernel the same ids as before. A provenance id that occurs with two maps
-/// (one node's triangles under two placements, say), and an UNSET id with a
-/// non-identity map, take a fresh id in the [`crate::select::PROV_BAND`] that
-/// no operand's provenance id uses, so [`crate::select::is_prov_id`] still
-/// tells it from a kernel `coplanar_id`.
-///
-/// The first triangle of a kernel face still decides that face's id
-/// ([`per_face_ids`]), so the pair is constant across a face, and `same_face`
-/// in the kernel sees the same partition as before. The geometry does not
-/// change.
-fn pair_ids(a: &Mesh, b: &Mesh) -> Option<(Mesh, Mesh, PairBack)> {
-    if a.tex.is_empty() && b.tex.is_empty() {
-        return None;
-    }
-    type Key = (u32, [u64; 16]);
-    let key = |m: &Mesh, i: usize| -> (Key, Mat4) {
-        let t = m.tex_of(i);
-        ((m.prov_of(i), t.m.map(f64::to_bits)), t)
-    };
-    // the distinct pairs, in triangle order over `a` then `b`
-    let mut order: Vec<(Key, Mat4)> = Vec::new();
-    let mut seen: std::collections::HashSet<Key> = std::collections::HashSet::new();
-    let mut maps_of: HashMap<u32, usize> = HashMap::new();
-    for m in [a, b] {
-        for i in 0..m.tris.len() {
-            let (k, t) = key(m, i);
-            if seen.insert(k) {
-                *maps_of.entry(k.0).or_insert(0) += 1;
-                order.push((k, t));
-            }
-        }
-    }
-    let used: std::collections::HashSet<u32> = maps_of.keys().copied().collect();
-    let mut next = crate::select::PROV_BAND;
-    let mut id_of: HashMap<Key, u32> = HashMap::new();
-    let mut back: PairBack = HashMap::new();
-    for (k, t) in order {
-        let (prov, _) = k;
-        let id = if prov != crate::realize::PROV_UNSET && maps_of[&prov] == 1 {
-            prov
-        } else if prov == crate::realize::PROV_UNSET && t == Mat4::IDENT {
-            crate::realize::PROV_UNSET
-        } else {
-            while used.contains(&next) || back.contains_key(&next) {
-                next += 1;
-            }
-            next
-        };
-        id_of.insert(k, id);
-        back.insert(id, (prov, t));
-    }
-    let relabel = |m: &Mesh| -> Mesh {
-        let ids: Vec<u32> = (0..m.tris.len()).map(|i| id_of[&key(m, i).0]).collect();
-        let mut out = Mesh {
-            pos: m.pos.clone(),
-            tris: m.tris.clone(),
-            kernel_mark: m.kernel_mark, // the same positions and triangles
-            ..Mesh::default()
-        };
-        if ids.iter().any(|&i| i != crate::realize::PROV_UNSET) {
-            out.set_prov(ids);
-        }
-        out
-    };
-    Some((relabel(a), relabel(b), back))
-}
-
 /// ONE 3-D boolean, gated both sides, forced, and read back.
 ///
 /// `Ok(None)` is an EMPTY result — the whole solid was cut away. Emptiness is
@@ -909,64 +903,85 @@ fn pair_ids(a: &Mesh, b: &Mesh) -> Option<(Mesh, Mesh, PairBack)> {
 /// kernel still reports as non-empty carries no solid and no gated metric.
 pub fn boolean(a: &Mesh, b: &Mesh, op: &str) -> Result<Option<Mesh>, String> {
     let ty = op_type(op)?;
-    // the texture layer rides the provenance channel as a pair (see
-    // [`pair_ids`]); with no texture layer the operands go in as they are
-    let paired = pair_ids(a, b);
-    let (oa, ob) = match &paired {
-        Some((x, y, _)) => (x, y),
-        None => (a, b),
+    let key = (!MEASURE.with(std::cell::Cell::get)).then(|| (csg_store::shape(a), csg_store::shape(b), ty));
+    let kept = key.and_then(csg_store::cut).filter(|cut| cut.serves(a, b));
+    let cut = match kept {
+        Some(cut) => cut,
+        None => {
+            let cut = Rc::new(solve(a, b, ty)?);
+            if let Some(key) = key {
+                csg_store::keep_cut(key, &cut);
+            }
+            cut
+        }
     };
-    let ka = to_kernel(oa, "a")?;
-    let kb = to_kernel(ob, "b")?;
+    let Some((made, src)) = &cut.made else {
+        return Ok(None);
+    };
+    let mut out = made.clone();
+    // The provenance carry: a triangle of the result has the provenance id and the texture
+    // map of the operand triangle that speaks for it. One whose source has no id stays
+    // UNSET, so the realizer's bottom-up stamp claims it for the boolean node, exactly as
+    // `realize.py::_stamp_prov` does.
+    let from = |&s: &u32| (if s & OF_B == 0 { a } else { b }, (s & !OF_B) as usize);
+    if !(a.prov.is_empty() && b.prov.is_empty()) {
+        let prov: Vec<u32> = src.iter().map(from).map(|(m, i)| m.prov_of(i)).collect();
+        if prov.iter().any(|&p| p != crate::realize::PROV_UNSET) {
+            out.set_prov(prov);
+        }
+    }
+    if !(a.tex.is_empty() && b.tex.is_empty()) {
+        let maps: Vec<Mat4> = src.iter().map(from).map(|(m, i)| m.tex_of(i)).collect();
+        out.set_tex_maps(&maps);
+    }
+    out.field = both_fields(a, b, &out);
+    Ok(Some(out))
+}
+
+/// The kernel's `a op b`, without the layers of the operands.
+pub(crate) struct Cut {
+    /// The mesh, and the source of each triangle ([`from_kernel`]). `None` is an empty result.
+    pub(crate) made: Option<(Mesh, Vec<u32>)>,
+    /// Is a source of `a`, and one of `b`, exact for each mesh of the same shape? If not, it is
+    /// for a mesh with one pair of layers only.
+    exact: [bool; 2],
+    /// The kernel got ids, so the cut holds for the layers that made them only.
+    tagged: bool,
+}
+
+impl Cut {
+    /// Is this the cut of `a` and `b`, two meshes of the shapes that made it?
+    fn serves(&self, a: &Mesh, b: &Mesh) -> bool {
+        !self.tagged && [a, b].into_iter().zip(self.exact).all(|(m, exact)| exact || has_one_pair(m))
+    }
+}
+
+fn solve(a: &Mesh, b: &Mesh, ty: OpType) -> Result<Cut, String> {
+    let (oa, mut ob) = (to_kernel(a, "a")?, to_kernel(b, "b")?);
+    if oa.id == ob.id {
+        // `a op a`: the result must still tell the triangles of `b` from those of `a`
+        ob = prepared(b, "b")?;
+    }
+    // The kernel joins two solids with separate boxes, and it numbers the faces again.
+    let (ba, bb) = (oa.man.bounding_box(), ob.man.bounding_box());
+    let numbered = !matches!(ty, OpType::Add) || ba.does_overlap_box(&bb);
+    let exact = [numbered && oa.whole, numbered && ob.whole];
+    let (a, b) = (Side::new(a, oa, numbered), Side::new(b, ob, numbered));
+    let tagged = a.tagged.is_some() || b.tagged.is_some();
+    let empty = Cut { made: None, exact: [true; 2], tagged: false };
 
     // Eager: `Manifold::boolean` resolves to a triangle mesh here, on this line.
-    let res = ka.man.boolean(&kb.man, ty);
+    let res = a.man().boolean(b.man(), ty);
     match res.status() {
         Error::NoError => {}
         e => return Err(format!("kernel boolean failed: {}", e.to_str())),
     }
     if res.volume() == 0.0 {
-        return Ok(None);
+        return Ok(empty);
     }
-    let (mut out, face_ids) = from_kernel(&res);
+    let (mut out, src) = from_kernel(&res, &a, &b);
     if out.tris.is_empty() {
-        return Ok(None);
-    }
-    // The provenance carry: an output triangle's face id is the port's own id
-    // when the operand triangle behind it carried one, and the kernel's
-    // `coplanar_id` when it did not. A value outside the provenance band is the
-    // second case — a triangle the boolean itself minted — and it stays UNSET,
-    // so the realizer's bottom-up stamp claims it for the boolean node, exactly
-    // as `realize.py::_stamp_prov` does.
-    if (ka.tagged || kb.tagged) && face_ids.len() == out.tris.len() {
-        let carried: Vec<u32> = face_ids
-            .iter()
-            .map(|&f| {
-                if crate::select::is_prov_id(f) {
-                    f
-                } else {
-                    crate::realize::PROV_UNSET
-                }
-            })
-            .collect();
-        match &paired {
-            None => out.set_prov(carried),
-            Some((_, _, back)) => {
-                // each kernel id back to its pair; an id outside the band, or
-                // one no pair names, is a triangle no operand claimed
-                let unset = (crate::realize::PROV_UNSET, Mat4::IDENT);
-                let pairs: Vec<(u32, Mat4)> = carried
-                    .iter()
-                    .map(|f| back.get(f).cloned().unwrap_or_else(|| unset.clone()))
-                    .collect();
-                let prov: Vec<u32> = pairs.iter().map(|p| p.0).collect();
-                if prov.iter().any(|&p| p != crate::realize::PROV_UNSET) {
-                    out.set_prov(prov);
-                }
-                let maps: Vec<Mat4> = pairs.iter().map(|p| p.1.clone()).collect();
-                out.set_tex_maps(&maps);
-            }
-        }
+        return Ok(empty);
     }
     // the reference ends every `_boolean` with `_clean_coincident`, whose
     // last step is now `_recalc_preserve_cavities` (commit d068968). Same
@@ -979,8 +994,7 @@ pub fn boolean(a: &Mesh, b: &Mesh, op: &str) -> Result<Option<Mesh>, String> {
     closed_and_oriented(&out)
         .map_err(|why| format!("the kernel returned an open surface ({why})"))?;
     out.mark_kernel_output();
-    out.field = both_fields(a, b);
-    Ok(Some(out))
+    Ok(Cut { made: Some((out, src)), exact, tagged })
 }
 
 /// The n-ary fold order, stated once so no caller invents another.
@@ -1236,48 +1250,68 @@ fn planar_boolean_in(
     // The texture map (R18) cannot stay unset: an output triangle takes the map
     // of the operand triangle that holds its centroid, `a` first.
     if !a.tex.is_empty() || !b.tex.is_empty() {
+        let sources = [a, b].map(|m| {
+            let at: Vec<Vec3> = m.pos.iter().map(|&p| to2d(p)).map(|q| [q.x, q.y, 0.0]).collect();
+            let flat: Vec<[Vec3; 3]> = m.tris.iter().map(|t| t.map(|k| at[k as usize])).collect();
+            (m, crate::shade::Tree::new(&flat), flat)
+        });
         let maps: Vec<Mat4> = out
             .tris
             .iter()
             .map(|t| {
-                let c = [0, 1, 2].iter().fold([0.0f64; 2], |acc, &k| {
+                let c = [0, 1, 2].iter().fold([0.0f64; 3], |acc, &k| {
                     let q = to2d(out.pos[t[k] as usize]);
-                    [acc[0] + q.x / 3.0, acc[1] + q.y / 3.0]
+                    [acc[0] + q.x / 3.0, acc[1] + q.y / 3.0, 0.0]
                 });
-                [a, b]
+                sources
                     .iter()
-                    .find_map(|m| {
-                        (0..m.tris.len())
-                            .find(|&i| {
-                                let v = m.tris[i].map(|k| {
-                                    let q = to2d(m.pos[k as usize]);
-                                    [q.x, q.y]
-                                });
-                                in_tri2(c, v)
-                            })
-                            .map(|i| m.tex_of(i))
+                    .find_map(|(m, tree, flat)| {
+                        let mut first: Option<usize> = None;
+                        tree.near(c, 0.0, &mut |i| {
+                            if first.is_none_or(|f| i < f) && in_tri2(c, flat[i]) {
+                                first = Some(i);
+                            }
+                        });
+                        first.map(|i| m.tex_of(i))
                     })
                     .unwrap_or(Mat4::IDENT)
             })
             .collect();
         out.set_tex_maps(&maps);
     }
-    out.field = both_fields(a, b);
+    out.field = both_fields(a, b, &out);
     Ok(Some(out))
 }
 
-/// The normal field of a boolean: the fields of both operands. A piece of a cut
-/// face lies in the facet it came from, and `shade::corner_normals` finds it
-/// there, so the kernel needs no new face id.
-fn both_fields(a: &Mesh, b: &Mesh) -> crate::shade::NormalField {
-    let mut f = a.field.clone();
-    f.extend(&b.field);
-    f
+/// What a cut of `a` and `b` knows about their smooth surfaces. A patch away from the result
+/// `out` answers no point of it, and a chain of cuts with one large body would copy the
+/// patches of that body again and again, so they stay behind. The margin is far more than the
+/// tolerance of [`crate::shade::Reader`].
+fn both_fields(a: &Mesh, b: &Mesh, out: &Mesh) -> crate::shade::NormalField {
+    let mut lo = [f64::INFINITY; 3];
+    let mut hi = [f64::NEG_INFINITY; 3];
+    for p in &out.pos {
+        for k in 0..3 {
+            (lo[k], hi[k]) = (lo[k].min(p[k]), hi[k].max(p[k]));
+        }
+    }
+    let margin = 1e-2 * (0..3).map(|k| hi[k] - lo[k]).fold(0.0, f64::max) + 1e-4;
+    let near = |q: &&crate::shade::Patch| {
+        (0..3).all(|k| {
+            let [x, y, z] = q.p.map(|p| p[k]);
+            x.max(y).max(z) >= lo[k] - margin && x.min(y).min(z) <= hi[k] + margin
+        })
+    };
+    let patches = [a, b].into_iter().flat_map(|m| &m.field.patches).filter(near).copied();
+    crate::shade::NormalField {
+        patches: patches.collect(),
+        rims: [&a.field.rims[..], &b.field.rims].concat(),
+    }
 }
 
-/// Is `p` inside the 2-D triangle `v`? Orientation-agnostic: the three edge
+/// Is `p` inside the triangle `v`, by `x` and `y`? Orientation-agnostic: the three edge
 /// cross products agree in sign, a zero counting as either.
-fn in_tri2(p: [f64; 2], v: [[f64; 2]; 3]) -> bool {
+fn in_tri2(p: Vec3, v: [Vec3; 3]) -> bool {
     let (mut pos, mut neg) = (false, false);
     for k in 0..3 {
         let (a, b) = (v[k], v[(k + 1) % 3]);
@@ -1618,6 +1652,31 @@ mod tests {
         assert!(u.prov.is_empty(), "no operand carried a layer, so neither does the result");
     }
 
+    /// The store holds no layer: a second cut of the same shapes, with other ids and maps,
+    /// gives the same mesh with the layers of ITS operands. The two solids of the union are
+    /// apart, and there the kernel numbers the faces again.
+    #[test]
+    fn a_kept_cut_takes_the_layers_of_its_own_operands() {
+        let part = |x: f64, id: u32, map: f64| {
+            let mut m = bm_box([x, 0.0, 0.0], [x + 1.0, 1.0, 1.0]);
+            m.set_prov((0..12).map(|i| crate::select::PROV_BAND + id + i / 6).collect());
+            m.compose_tex(&Mat4::translate([map, 0.0, 0.0]));
+            m
+        };
+        for (op, x) in [("union", 0.5), ("union", 3.0), ("diff", 0.5), ("intersect", 0.5)] {
+            let cut = |id: u32, map: f64| boolean(&part(0.0, id, map), &part(x, id + 4, -map), op).unwrap().unwrap();
+            let (first, second) = (cut(16, 1.0), cut(64, 2.0));
+            assert_eq!((&first.pos, &first.tris), (&second.pos, &second.tris), "{op}");
+            for i in 0..first.tris.len() {
+                assert_eq!(first.prov_of(i) + 48, second.prov_of(i), "{op} {x}, triangle {i}");
+                assert_eq!(2.0 * first.tex_of(i).m[3], second.tex_of(i).m[3], "{op} {x}, triangle {i}");
+            }
+            // the review does not read the store
+            let measured = measuring(|| cut(64, 2.0));
+            assert_eq!(measured, second, "{op} {x}");
+        }
+    }
+
     #[test]
     fn forced_evaluation_is_eager() {
         // Integration-contract item 2: the port needs the boolean RESOLVED at
@@ -1675,7 +1734,7 @@ mod tests {
         let mut pinch = bm_box([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]);
         pinch.extend(&bm_box([1.0, 1.0, 0.0], [2.0, 2.0, 1.0]));
         assert!(closed_and_oriented(&weld(&pinch)).is_err(), "the weld pinches");
-        assert!(closed_and_oriented(&gated(&pinch)).is_ok(), "the gate does not");
+        assert!(closed_and_oriented(&gated(&pinch).0).is_ok(), "the gate does not");
 
         // A mesh that is NOT index-shared where it must be still welds: drop the
         // second box's own copy of the shared corner and the concatenation has a
@@ -1690,7 +1749,7 @@ mod tests {
             soup.tris.push([base, base + 1, base + 2]);
         }
         assert!(closed_and_oriented(&soup).is_err(), "a soup has only boundary");
-        assert!(closed_and_oriented(&gated(&soup)).is_ok(), "the weld closes it");
+        assert!(closed_and_oriented(&gated(&soup).0).is_ok(), "the weld closes it");
     }
 
     /// REGRESSION (2026-12-28). Provenance must survive a chain of unions. The
@@ -1959,7 +2018,7 @@ mod tests {
         .unwrap();
         assert!((c.signed_volume() - 1.0).abs() < 1e-12, "{}", c.signed_volume());
         // and it must be a legal boolean operand: closed, wound outward.
-        check_operand(&weld(&c), "cell").unwrap();
+        check_operand(&weld(&c), closed_and_oriented(&weld(&c)), "cell").unwrap();
     }
 
     #[test]
@@ -1971,7 +2030,7 @@ mod tests {
             ([0.0, -0.3, -0.2], [0.1, -0.9, -0.4]),
         ];
         let c = convex_cell([-1.0, -1.0, -1.0], [1.0, 1.0, 1.0], &planes).unwrap();
-        check_operand(&weld(&c), "cell").unwrap();
+        check_operand(&weld(&c), closed_and_oriented(&weld(&c)), "cell").unwrap();
         assert!(c.signed_volume() > 0.0);
     }
 
@@ -2040,5 +2099,72 @@ mod cavity_tests {
         vols.sort_by(f64::total_cmp);
         assert!(vols[0] < 0.0, "the subtract cavity must be negative: {vols:?}");
         assert!((out.signed_volume() - 7.0).abs() < 1e-9, "{}", out.signed_volume());
+    }
+}
+
+#[cfg(test)]
+mod row_cost {
+    use super::*;
+    use crate::shade::{solidify_field, GIVEN};
+
+    /// `n` flat 24-gons in a row, each with its outline and its texture map.
+    fn row(n: usize) -> Mesh {
+        let mut m = Mesh::new();
+        for i in 0..n {
+            let at = |k: u32| {
+                let t = k as f64 * std::f64::consts::TAU / 24.0;
+                ([0.3 * i as f64 + 0.1 * t.cos(), 0.1 * t.sin(), 0.0], [-t.sin(), t.cos(), 0.0])
+            };
+            let v0 = m.pos.len() as u32;
+            (0..24).for_each(|k| {
+                m.vert(at(k).0);
+            });
+            m.tris.extend((1..23).map(|k| [v0, v0 + k, v0 + k + 1]));
+            for k in 0..24 {
+                let ((a, ta), (b, tb)) = (at(k), at(k + 1));
+                m.field.push_rim(a, b, (ta, tb));
+            }
+        }
+        let maps = vec![Mat4::translate([1.0, 0.0, 0.0]); m.tris.len()];
+        m.set_tex_maps(&maps);
+        m
+    }
+
+    fn given(f: impl FnOnce()) -> usize {
+        GIVEN.with(|g| g.set(0));
+        f();
+        GIVEN.with(|g| g.get())
+    }
+
+    /// Each search was a scan of all triangles or of all rims, so a table top with
+    /// a border of 14 ornaments took 34 s. The test counts what the tree gives to a
+    /// search, because a time is not stable on a slow runner. A scan makes the count 0.
+    #[test]
+    fn twice_the_row_is_about_twice_the_work() {
+        let cut = |n: usize| {
+            let (w, r) = (0.3 * n as f64, row(n));
+            let mut plate = Mesh::new();
+            for p in [[-0.2, -0.2, 0.0], [w, -0.2, 0.0], [w, 0.2, 0.0], [-0.2, 0.2, 0.0]] {
+                plate.vert(p);
+            }
+            plate.tris = vec![[0, 1, 2], [0, 2, 3]];
+            given(|| {
+                let out = planar_boolean(&r, &plate, "union").unwrap().unwrap().unwrap();
+                assert!(!out.tex.is_empty());
+                let out = planar_boolean(&r, &plate, "intersect").unwrap().unwrap().unwrap();
+                assert_eq!(out.tris.len(), r.tris.len());
+            })
+        };
+        let wall = |n: usize| {
+            let r = row(n);
+            let mut out = Mesh::new();
+            out.pos = r.pos.iter().map(|p| [p[0], p[1], 0.1]).chain(r.pos.iter().copied()).collect();
+            given(|| solidify_field(&r, &mut out))
+        };
+        for (what, work) in [("cut", &cut as &dyn Fn(usize) -> usize), ("wall", &wall)] {
+            let (one, two) = (work(40), work(80));
+            assert!(one > 0, "{what}: the search does not use the tree");
+            assert!(two as f64 <= 2.4 * one as f64, "{what}: {one} for 40, {two} for 80");
+        }
     }
 }

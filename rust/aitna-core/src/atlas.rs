@@ -79,6 +79,30 @@ pub struct Tri {
     /// The corners' image coordinate (column, row from the top, as a fraction)
     /// for an image leaf: the projection of the finish's mode.
     pub uv: [[f64; 2]; 3],
+    /// The outward unit normal in texture space (`texbake::face_normal`).
+    pub normal: [f64; 3],
+    /// The corners' coordinate in the raster of the decals of the material, `v` down. A
+    /// material with no decal does not read it.
+    pub decal: [[f64; 2]; 3],
+}
+
+impl Tri {
+    /// The raster coordinate of the decals at the texture-space point `p` of the triangle.
+    pub fn decal_at(&self, p: [f64; 3]) -> [f64; 2] {
+        let sub = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+        let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let [a, b, c] = self.tex;
+        let (e, f, d) = (sub(b, a), sub(c, a), sub(p, a));
+        let (ee, ef, ff) = (dot(e, e), dot(e, f), dot(f, f));
+        let area = ee * ff - ef * ef;
+        if area <= 0.0 {
+            return self.decal[0];
+        }
+        let (de, df) = (dot(d, e), dot(d, f));
+        let (s, t) = ((ff * de - ef * df) / area, (ee * df - ef * de) / area);
+        let [a, b, c] = self.decal;
+        [0, 1].map(|k| a[k] + s * (b[k] - a[k]) + t * (c[k] - a[k]))
+    }
 }
 
 /// The layout of one material's atlas. See the module documentation.
@@ -957,6 +981,8 @@ mod tests {
                 pos,
                 tex: pos,
                 uv: [[0.0; 2]; 3],
+                normal: crate::texbake::face_normal(&pos, false),
+                decal: [[0.0; 2]; 3],
             })
             .collect()
     }

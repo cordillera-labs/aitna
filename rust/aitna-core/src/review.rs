@@ -88,6 +88,7 @@ use crate::synthesize::point_tri_dist2;
 mod clash;
 mod coverage;
 mod detach;
+pub mod options;
 mod lean;
 
 pub use clash::{Clash, ClashSamples};
@@ -181,6 +182,12 @@ impl Advisory {
     pub fn stage(&self) -> &'static str {
         if self.code == "E-DROP" { "build" } else { "review" }
     }
+
+    fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "code": self.code, "stage": self.stage(), "parts": self.parts, "msg": self.msg,
+        })
+    }
 }
 
 /// The review of one asset, plus the measurements a differential needs to tell a
@@ -189,6 +196,9 @@ impl Advisory {
 pub struct Review {
     /// The advisories, sorted by `(code, parts)`.
     pub advisories: Vec<Advisory>,
+    /// The findings that an `# aitna-ignore` directive of the source silences
+    /// ([`crate::suppress`]). The differential grades them; no front end shows them.
+    pub silenced: Vec<Advisory>,
     /// The parts that realized to a mesh, in IR order, under the reference's
     /// object naming (`::` becomes `__`).
     pub parts: Vec<String>,
@@ -262,12 +272,8 @@ impl Review {
             "clashes": self.clashes.iter().map(|c| serde_json::json!({
                 "parts": c.parts, "depth": c.depth, "rest": c.rest, "at": c.at,
             })).collect::<Vec<_>>(),
-            "advisories": self.advisories.iter().map(|a| serde_json::json!({
-                "code": a.code,
-                "stage": a.stage(),
-                "parts": a.parts,
-                "msg": a.msg,
-            })).collect::<Vec<_>>(),
+            "advisories": self.advisories.iter().map(Advisory::to_json).collect::<Vec<_>>(),
+            "silenced": self.silenced.iter().map(Advisory::to_json).collect::<Vec<_>>(),
             "not_run": self.not_run.iter().map(NotRun::to_json).collect::<Vec<_>>(),
         })
     }
@@ -1229,14 +1235,33 @@ fn down(x: f64) -> f64 {
     (x * scale * (1.0 + 1e-6)).floor() / scale
 }
 
+/// A point with four decimals.
+fn place(p: crate::mat4::Vec3) -> String {
+    let [x, y, z] = p.map(|v| libm::rint(v * 1e4) / 1e4 + 0.0); // no `-0`
+    format!("({x}, {y}, {z})")
+}
+
 // ------------------------------------------------------------- W-CUT-WIDE --
 
 /// `W-CUT-WIDE` — a `bevel` or a `round` that is wider than the wall between its edge and a
 /// hole of the same face, so the new edge of the face goes through the hole
 /// (`realize.py::cut_wide_advisories`). `bevel.rs` finds it where it cuts.
-fn cut_wide_advisory(part: &str, (width, fits): (f64, f64)) -> Advisory {
+fn cut_wide_advisory(part: &str, cut: crate::bevel::WideCut) -> Advisory {
+    let crate::bevel::WideCut { asked: width, fits, at } = cut;
     let (dw, df) = (digits(width), digits(fits));
     let fits = down(fits);
+    if let Some(at) = at {
+        return Advisory {
+            code: "W-CUT-WIDE".into(),
+            parts: vec![part.to_string()],
+            msg: format!(
+                "part '{part}' has a `bevel` or a `round` of width {width:.dw$}, and a face beside \
+                 the corner at {} has room for {fits:.df$} only, so the surface folds there. Make \
+                 the cut smaller, or cut each solid before you join them.",
+                place(at)
+            ),
+        };
+    }
     Advisory {
         code: "W-CUT-WIDE".into(),
         parts: vec![part.to_string()],
@@ -1255,10 +1280,10 @@ fn cut_wide_advisory(part: &str, (width, fits): (f64, f64)) -> Advisory {
 /// (`realize.py::cut_narrow_advisories`). `facet` tells a limit of the kernel from one of the
 /// shape. The kernel does not know if a wider cut fits past the facet, and the message says so.
 fn cut_narrow_advisory(part: &str, cut: crate::bevel::NarrowCut) -> Advisory {
-    let crate::bevel::NarrowCut { asked, built, facet, at: [x, y, z], long } = cut;
+    let crate::bevel::NarrowCut { asked, built, facet, at, long } = cut;
     let (da, db, dl) = (digits(asked), digits(built), digits(long));
     let built = down(built);
-    let [x, y, z] = [x, y, z].map(|v| libm::rint(v * 1e4) / 1e4 + 0.0); // no `-0`
+    let at = place(at);
     let why = if facet {
         "The cut stops at the end of one facet of a curve. The kernel causes this limit, so a \
          wider cut can fit. See first if the part is thick enough there for the width."
@@ -1271,7 +1296,7 @@ fn cut_narrow_advisory(part: &str, cut: crate::bevel::NarrowCut) -> Advisory {
         parts: vec![part.to_string()],
         msg: format!(
             "part '{part}' has a `bevel` or a `round` of width {asked:.da$}, and it is built \
-             {built:.db$} wide: the edge at ({x}, {y}, {z}) is only {long:.dl$} long. All edges of \
+             {built:.db$} wide: the edge at {at} is only {long:.dl$} long. All edges of \
              one cut share the smallest width. {why}"
         ),
     }
@@ -2758,7 +2783,11 @@ fn finish_advisories(
         let decal = sel.get("decal").filter(|d| !d.is_null());
 
         for i in targets {
-            let idxs = match resolve(&locals[i].1, geo_of(i), kind, &sel) {
+            let mesh = &locals[i].1;
+            let copies = crate::finish::copy_of(&parts[i].0, geo_of(i), mesh, owner);
+            let each = crate::finish::planar_of_list(f, &copies, mesh);
+            let of_list = each.is_some();
+            let idxs = match each.map_or_else(|| resolve(mesh, geo_of(i), kind, &sel), Ok) {
                 Ok(v) => v,
                 Err(why) => {
                     errs.entry(parts[i].0.clone()).or_insert(why);
@@ -2793,7 +2822,8 @@ fn finish_advisories(
                 painted += idxs.len();
                 continue;
             }
-            if subkind == "planarplane" {
+            // a list means the face of each copy, so more than one face is no surprise
+            if subkind == "planarplane" && !of_list {
                 ambiguous = ambiguous.max(face_components(&locals[i].1, &idxs));
             }
             painted += idxs.len();
@@ -2867,7 +2897,8 @@ fn without_copy_index(name: &str) -> String {
 /// `finish (<selector> on bank.body)` is one finish for each copy, so "it painted nothing" is a
 /// verdict on the RUN of them, and not on a copy that has no such face. `owners` is on the last
 /// finish of the run. Two neighbours are of one run when they differ in the copy index of the
-/// owner only.
+/// owner only, and no owner comes two times (a second finish on the same faces starts again at
+/// the first copy). The material can differ: a `with:` list gives each copy its own entry.
 fn authored_runs<'f>(finishes: &[&'f serde_json::Value]) -> Vec<(bool, Option<Vec<&'f str>>)> {
     let owner = |f: &'f serde_json::Value| f["target"][1].as_str();
     let bare = |f: &'f serde_json::Value| {
@@ -2878,22 +2909,22 @@ fn authored_runs<'f>(finishes: &[&'f serde_json::Value]) -> Vec<(bool, Option<Ve
     let same = |a: &'f serde_json::Value, b: &'f serde_json::Value| {
         bare(a).is_some_and(|n| Some(n) == bare(b))
             && a["target"][2] == b["target"][2]
-            && a["material"]["mid"] == b["material"]["mid"]
             && a["uv"] == b["uv"]
             && a["specificity"] == b["specificity"]
     };
-    let mut run: Vec<&str> = Vec::new();
-    (0..finishes.len())
-        .map(|i| {
-            let first = i == 0 || !same(finishes[i - 1], finishes[i]);
-            if first {
-                run.clear();
-            }
-            run.extend(owner(finishes[i]));
-            let last = i + 1 == finishes.len() || !same(finishes[i], finishes[i + 1]);
-            (first, last.then(|| run.clone()))
-        })
-        .collect()
+    let mut runs: Vec<Vec<&'f serde_json::Value>> = Vec::new();
+    for f in finishes {
+        match runs.last_mut() {
+            Some(run) if same(run[0], f) && run.iter().all(|g| owner(g) != owner(f)) => run.push(f),
+            _ => runs.push(vec![f]),
+        }
+    }
+    let of_run = |run: &Vec<&'f serde_json::Value>| {
+        let owners: Vec<&str> = run.iter().filter_map(|f| owner(f)).collect();
+        let last = run.len() - 1;
+        (0..run.len()).map(|j| (j == 0, (j == last).then(|| owners.clone()))).collect::<Vec<_>>()
+    };
+    runs.iter().flat_map(of_run).collect()
 }
 
 // ------------------------------------------------------------- the driver --
@@ -3057,7 +3088,9 @@ pub fn review(
     }
 
     advisories.sort_by(|a, b| (&a.code, &a.parts).cmp(&(&b.code, &b.parts)));
-    out.advisories = advisories;
+    let sup = motion.map(|m| crate::suppress::Suppressions::scan(m.src)).unwrap_or_default();
+    (out.silenced, out.advisories) =
+        advisories.into_iter().partition(|a| sup.silences_parts(&a.code, &a.parts));
     out
 }
 

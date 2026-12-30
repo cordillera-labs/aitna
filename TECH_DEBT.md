@@ -7,6 +7,13 @@ debt we are carrying on purpose, with the reason and the eventual exit.
 
 ---
 
+## Named choices: the instance records leave out the pick
+
+An instance record (`spec/aitna_asset_ir.md`, "Instance-context records") lists the arguments of the call.
+For `drawer(handle: lever, w: 2)` it lists `w` and not `handle`, because the substitution of the pick
+(`picks.py`, `picks.rs`) removes that argument before the evaluator. The source span of the call is right.
+**Exit:** let the variant carry its chosen names, and add a record `{name, kind: "option", option}`.
+
 ## ~~An open `revolve` sheet winds against the spec front~~ — CLOSED 2026-10-21
 
 An open lathe kept the `SCREW` winding, `∂meridian × ∂angle`, which is the
@@ -1499,11 +1506,11 @@ target payload, or by giving `MeshData` stubs their `spans`. That is an IR-wire
 change with a golden, so it belongs to the slice that consumes `ir.finishes`,
 not to the substrate.
 
-## Three realizer ops drop provenance, and the healing node claims their faces (2026-08-06)
+## Two realizer ops drop provenance, and the healing node claims their faces (2026-08-06)
 
 `Mesh.prov` (`rust/aitna-core/src/realize.rs`) is carried by the boolean, the
 join, the bevel, the solidify family, the weld gate, the fracture and the
-bridge. Three paths cannot carry it, and each leaves its triangles UNSET for the
+bridge. Two paths cannot carry it, and each leaves its triangles UNSET for the
 node's own bottom-up stamp:
 
 * the SDF trio (`sdf::extract` — `weld … fillet:`, `smoothmin`, closed `offset`):
@@ -1513,13 +1520,10 @@ node's own bottom-up stamp:
 * the PLANAR leg of the boolean (`csg::planar_boolean`): the 2-D set operation
   re-triangulates the whole region through the kernel's ear-clipper, so no output
   triangle has one input triangle behind it.
-* an operand the kernel repaired: `csg::per_face_ids` refuses the pairing when
-  the import dropped or merged a triangle, and that operand goes to the kernel
-  untagged rather than mistagged.
 
-**Exit:** none planned for the first two — they are the honest answer, and the
-reference gives the same one. The third is a repair the port would rather not
-need; it shrinks as the operand gate improves.
+**Exit:** none planned — it is the honest answer, and the reference gives the same one.
+(A third path, an operand with a dropped triangle, ended on 2026-12-28: such a triangle keeps
+its own id, `csg::kernel_faces`.)
 
 ## RESOLVED — a material's IDENTITY now rides the wire as `mid` (2026-08-06)
 
@@ -3098,6 +3102,12 @@ with the ground rule as it is, in the Rust core over 353 files at the `animation
 **Exit:** the ruling is made (DECISIONS, "Contact is touch or overlap, with no share of a size"). The build of
 that rule removes the limit too.
 
+### The labels of the history read the program line by line (2026-12-29)
+
+`ide/src/history/changes.js` finds the statements with a regular expression, so a label can be
+vague ("changed body") or name a helper shape without its shape. The label is only text, and
+the comparison shows the exact lines. Exit: the core answers a list of changed statements.
+
 ## About 80 goldens hold more digits than a bake writes now (2026-12-29)
 
 The code that writes the review and mesh goldens rounds its numbers, and the files were baked before that. A
@@ -3125,7 +3135,9 @@ after `ease:`, of the file and of a module.
 **Read, and not tested so:** the other callers of `Env::follow` in `eval.rs` and `compile.rs`.
 Each one evaluates in the scope that it got, or reads the KIND of the expression alone.
 
-**Not checked:** the static walks, which hold no `Env`: `letmap` and `defmap` in
-`relations.rs`, the names of a finish in `compile.rs`, `texdecode.rs`, `dof_reach.rs`,
-`level.rs`, `fn_memo.rs`, and the checker (`sem.rs`). A fault there gives a wrong message, or
-a clip or an edge that is absent.
+**Checked after it (2026-12-30),** with 37 programs that give one name to the file and to the
+shape, against the same programs with two names: `check`, `module-info`, `compile` (its
+parameters and drivers are in it), `anim`, `materials`, and `review` in its three tiers. All are
+equal, so the static walks (`relations.rs`, `texdecode.rs`, `dof_reach.rs`, `level.rs`,
+`fn_memo.rs`, `sem.rs`) show no fault. The same programs with each edit of `rewrite.rs` gave
+AF-321.

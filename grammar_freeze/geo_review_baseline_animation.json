@@ -8,6 +8,7 @@
     "W-LOFT-CROSS",
     "W-SEAT",
     "W-CUT-WIDE",
+    "W-CUT-NARROW",
     "W-CUT-MISS",
     "E-DROP",
     "W-FINISH-EMPTY",
@@ -32,8 +33,8 @@
     "known_asset": 10,
     "no_golden": 0,
     "no_shape": 3,
-    "overlap_depth_logged": 448,
-    "pass": 337,
+    "overlap_depth_logged": 465,
+    "pass": 340,
     "ref_fail": 0,
     "skip": 0,
     "stale_known": 0

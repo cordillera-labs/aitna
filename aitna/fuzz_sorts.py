@@ -344,6 +344,61 @@ def paint(r) -> str:
     ])
 
 
+# --------------------------------------------------------------------- a named choice
+PICKED = """\
+pin = cyl(0.05, 0.4)
+bar = cube((0.4, 0.06, 0.06))
+matt = material(base_colour: (0.2, 0.3, 0.5))
+gold = material(base_colour: (0.7, 0.5, 0.2), metallic: 1)
+picked = shape {
+  param grip: Solid in <pin, bar> = pin
+  param skin: Material in <matt, gold> = matt
+  part body = cube((0.2, 0.2, 0.1))
+  part top = grip |> move((0, 0, 0.6))
+  finish top with: skin
+}"""
+
+
+def finish_lists(seed: int, out: list) -> None:
+    """A `finish` on a list of parts and faces, with one material or a list of them (AF-396). A
+    stream of its own gives the numbers, as in `picks`."""
+    r = random.Random(f"finish lists {seed}")
+    if r.random() >= 0.3:
+        return
+    parts = [line.split()[1] for line in out if line.startswith("part ")]
+    some = r.sample(parts, r.randint(1, min(len(parts), 5)))
+    some = [f"(faces({p}))" if r.random() < 0.2 else p for p in some]
+    paints = [paint(r) for _ in range(r.randint(1, 3))]
+    with_ = paints[0] if len(paints) == 1 and r.random() < 0.7 else f"[{', '.join(paints)}]"
+    if r.random() < 0.3:
+        out.append(f"let some_parts = [{', '.join(some)}]")
+        some = None
+    out.append(f"finish {'some_parts' if some is None else '[' + ', '.join(some) + ']'} with: {with_}")
+
+
+def picks(seed: int, head: list, out: list) -> None:
+    """Params that pick a named thing: a solid, a colour and a shape, and the argument of an
+    instance that names an option. A stream of its own gives the numbers, so a seed without
+    this form is the program that it was before the form existed."""
+    r = random.Random(f"picks {seed}")
+    if r.random() >= 0.15:
+        return
+    head.append(PICKED)
+    hues = [f"({lit(r, 0, 1)}, {lit(r, 0, 1)}, {lit(r, 0, 1)})" for _ in range(2)]
+    out += [f"let grip_a: Solid = {solid(r, 1)}", f"let grip_b: Solid = {solid(r, 0)}",
+            f"let hue_a: Vec3 = {hues[0]}", f"let hue_b: Vec3 = {hues[1]}",
+            f"param grip: Solid in <grip_a, grip_b> = {r.choice(['grip_a', 'grip_b'])}",
+            f"param hue: Vec3 in <hue_a, hue_b> = {r.choice(['hue_a', 'hue_b'])}",
+            "param unit: Shape in <picked, picked(grip: bar), grip_a> = "
+            + r.choice(["picked", "picked(grip: bar)", "grip_a"]),
+            "part pick_a = grip |> move((3, 0, 0))",
+            "finish pick_a with: material(base_colour: hue)",
+            r.choice(["part pick_b = unit |> move((3, 2, 0))",
+                      f"part pick_b = {layout(r)} of {{ unit }}",
+                      "part pick_b = picked(grip: bar, skin: gold) |> move((3, 2, 0))",
+                      "part pick_b = map(count: 2) of { i: index -> unit |> move((3, 2 + i, 0)) }"])]
+
+
 # ------------------------------------------------------------------------------ a program
 def generate(seed: int) -> tuple[str, str]:
     r = random.Random(f"sorts {seed}")
@@ -398,5 +453,7 @@ def generate(seed: int) -> tuple[str, str]:
         if r.random() < 0.5:
             out += ["part rod = disc(0.2) |> extrude(1)",
                     f"finish (caps on rod) with: {paint(r)}"]
+    finish_lists(seed, out)
+    picks(seed, head, out)
     body = "\n".join(out).replace("\n", "\n  ")
     return name, "\n\n".join([*head, f"{name} = shape {{\n  {body}\n}}"]) + "\n"

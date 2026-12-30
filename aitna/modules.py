@@ -176,6 +176,17 @@ class Module:
             st.name: st for st in nodes if isinstance(st, EXPORTABLE)
         }
         self.imports: Dict[str, "Module"] = {}
+        self.pick_file = None       # the elaboration of a file with picks (`picks.py`)
+
+
+def load_import(st: A.ImportStmt, base_dir: str,
+                cache: Optional[Dict[str, Module]] = None,
+                stack: Optional[List[str]] = None) -> Module:
+    """The module of an `import` statement. The elaboration of the picks (`picks.py`) binds
+    its own copy of a module to the statement, and that copy counts."""
+    bound = getattr(st, "_module", None)
+    return bound if bound is not None else load(
+        resolve_path(st.path, base_dir), cache, stack, st)
 
 
 def load(path: str,

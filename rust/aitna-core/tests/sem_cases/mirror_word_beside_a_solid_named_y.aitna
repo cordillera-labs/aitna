@@ -1,0 +1,5 @@
+let y: Solid = cube(1)
+d = shape {
+  part p = mirror(y) of { y |> move((0, 2, 0)) }
+  part q = mirror(axis: y) of { y |> move((3, 2, 0)) }
+}

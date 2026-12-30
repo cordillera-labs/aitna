@@ -474,6 +474,8 @@ mod tests {
                 pos,
                 tex: pos,
                 uv: [[0.0; 2]; 3],
+                normal: crate::texbake::face_normal(&pos, false),
+                decal: [[0.0; 2]; 3],
             })
             .collect()
     }
