@@ -1,0 +1,54 @@
+# A layered stone block with a brass bar cast along X, broken into ten pieces.
+# Four cracks cross the block and one runs along it. Each crack cuts the stone
+# and the brass with the same cutter, so the gaps line up.
+broken_core_sample = shape {
+  let block_length: distance = 1.6
+  let block_width: distance = 0.6
+  let block_height: distance = 0.6
+  let bar_radius: distance = 0.12
+  let crack_gap: distance = 0.014
+
+  # Cross cracks, each with its own tilt. They do not meet inside the block.
+  let cross_blank: Solid = cube((crack_gap, 1.4, 1.4))
+  let crack_one: Solid = cross_blank |> rotz(0.14) |> roty(-0.08) |> move((-0.49, 0, 0))
+  let crack_two: Solid = cross_blank |> rotz(-0.11) |> roty(0.13) |> move((-0.17, 0, 0))
+  let crack_three: Solid = cross_blank |> rotz(0.09) |> roty(0.12) |> move((0.16, 0, 0))
+  let crack_four: Solid = cross_blank |> rotz(-0.13) |> roty(-0.10) |> move((0.48, 0, 0))
+
+  # The lengthwise crack passes through the bar and splits each slice in two.
+  let crack_long: Solid = cube((2.2, 1.4, crack_gap)) |> rotx(0.24) |> roty(0.03) |> move((0, 0, 0.015))
+
+  let block: Solid = cube((block_length, block_width, block_height))
+  let bar_hole: Solid = cyl(radius: bar_radius, height: block_length + 0.2) |> roty(0.25◌)
+  let bar: Solid = cyl(radius: bar_radius, height: block_length) |> roty(0.25◌)
+
+  part stone = (block
+    ∖ bar_hole
+    ∖ crack_one
+    ∖ crack_two
+    ∖ crack_three
+    ∖ crack_four
+    ∖ crack_long)
+
+  part brass = (bar
+    ∖ crack_one
+    ∖ crack_two
+    ∖ crack_three
+    ∖ crack_four
+    ∖ crack_long)
+
+  # Flat beds of stone, with a slow wander. The pattern is solid, so the
+  # broken faces show the same layers as the outside.
+  let bed: Frame = frame(origin: (0, 0, 0), normal: (0, 0, 1))
+  let wander: Texture = 1.2 * remap(pattern(noise, pitch:0.18, stretch:4, frame:bed), -1, 1)
+  let beds: Texture = smoothstep(pattern(wave, pitch:0.085, frame:bed, phase:wander), 0.3, 0.7)
+
+  let layered_stone: Material = material(
+    base_colour: mix((0.018, 0.02, 0.025), (0.085, 0.078, 0.07), mask: beds),
+    roughness: 0.65 + 0.25 * beds,
+    normal: 0.5 * beds)
+  let cast_brass: Material = material(base_colour: (0.78, 0.55, 0.2), metallic: 1.0, roughness: 0.32)
+
+  finish stone with: layered_stone
+  finish brass with: cast_brass
+}

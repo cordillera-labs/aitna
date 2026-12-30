@@ -1439,12 +1439,11 @@ pub fn convex_cell(lo: Vec3, hi: Vec3, planes: &[(Vec3, Vec3)]) -> Option<Mesh> 
                     poly.push(p);
                 }
                 if (dp < 0.0 && dq > 0.0) || (dp > 0.0 && dq < 0.0) {
-                    let s = dp / (dp - dq);
-                    let x = [
-                        p[0] + s * (q[0] - p[0]),
-                        p[1] + s * (q[1] - p[1]),
-                        p[2] + s * (q[2] - p[2]),
-                    ];
+                    // The other face at this edge runs from `q` to `p`. One direction for
+                    // both gives one point, to the last bit (AF-389).
+                    let ((a, da), (b, db)) = if p < q { ((p, dp), (q, dq)) } else { ((q, dq), (p, dp)) };
+                    let s = da / (da - db);
+                    let x: Vec3 = std::array::from_fn(|k| a[k] + s * (b[k] - a[k]));
                     poly.push(x);
                     cut.push(x);
                 } else if dp == 0.0 {
@@ -1465,10 +1464,8 @@ pub fn convex_cell(lo: Vec3, hi: Vec3, planes: &[(Vec3, Vec3)]) -> Option<Mesh> 
     }
     // The faces must SHARE their vertices, or the cell is a triangle soup with a
     // boundary edge everywhere and the kernel gate refuses it. Interning is by
-    // exact position: a box corner is the same f64 triple in every face that
-    // holds it, and a cut point that two faces compute along the same edge in
-    // opposite directions differs only in the last bits, which [`weld`] fuses at
-    // the f32 boundary.
+    // exact position: a box corner and a cut point are the same f64 triple in every
+    // face that holds them.
     //
     // Do NOT recalculate normals here. The clip preserves each face's outward
     // winding and the cap is wound about `+no`, which is the outward side of the
@@ -1490,7 +1487,19 @@ pub fn convex_cell(lo: Vec3, hi: Vec3, planes: &[(Vec3, Vec3)]) -> Option<Mesh> 
     if m.tris.is_empty() {
         return None;
     }
-    Some(m)
+    if operand_passes_gate(&m) {
+        return Some(m);
+    }
+    // A plane that passes very near to a corner makes an edge that is too short for the
+    // f32 of the kernel. The cell is convex, so the hull of its corners is the same cell,
+    // and a hull is always closed.
+    let corners: Vec<Vec3> = m.pos.iter().map(|p| quantize(*p)).collect();
+    let hull = crate::hull::convex_hull(&corners);
+    hull.is_solid().then(|| Mesh {
+        tris: hull.faces.iter().map(|f| f.map(|i| i as u32)).collect(),
+        pos: hull.verts,
+        ..Mesh::new()
+    })
 }
 
 /// The cap face of one convex section: the distinct cut points, sorted by angle
@@ -1499,10 +1508,9 @@ pub fn convex_cell(lo: Vec3, hi: Vec3, planes: &[(Vec3, Vec3)]) -> Option<Mesh> 
 fn cap_loop(cut: &[Vec3], no: Vec3) -> Option<Vec<Vec3>> {
     let mut pts: Vec<Vec3> = Vec::new();
     for &p in cut {
-        if !pts
-            .iter()
-            .any(|q| crate::vecnorm::dist3(*q, p) < 1e-9)
-        {
+        // Equal to the last bit, and not "near": the faces beside the cap keep both of two
+        // near points, so a cap with one of them leaves an open edge.
+        if !pts.contains(&p) {
             pts.push(p);
         }
     }

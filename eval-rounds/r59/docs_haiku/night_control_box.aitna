@@ -1,0 +1,16 @@
+let matte_black: Material = material(base_colour: (0.02, 0.02, 0.022), roughness: 0.8)
+let stripe_yellow: Vec3 = (0.8, 0.42, 0.01)
+let stripe_black: Vec3 = (0.015, 0.015, 0.018)
+
+fn lamp(colour: Vec3): Material = material(base_colour: (0.02, 0.02, 0.02), emission: colour, emission_strength: 1.6)
+
+night_control_box = shape {
+  part box = cube((0.3, 0.2, 0.14)) |> bevel(0.01)
+  surface front = planar(normal: (0, 1, 0)) on box
+  surface stripe = quad(0.28, 0.035) on front @ (50%, 25%)
+  part lamps = grid(rows: 1, cols: 3, gap: (0.09, 0)) on front of { disc(0.025) |> extrude(0.01) |> round(0.004) }
+
+  finish box with: matte_black
+  finish stripe with: texture(pattern: checker, pitch: 0.02, colours: [stripe_yellow, stripe_black])
+  finish lamps with: [lamp((1, 0.03, 0.01)), lamp((1, 0.35, 0.01)), lamp((0.02, 1, 0.15))]
+}

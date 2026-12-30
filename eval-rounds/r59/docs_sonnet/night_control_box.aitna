@@ -1,0 +1,19 @@
+let matte_black: Material = material(base_colour: (0.012, 0.012, 0.014), roughness: 0.85)
+let yellow: Vec3 = (0.8, 0.42, 0.01)
+let black: Vec3 = (0.015, 0.015, 0.018)
+
+fn lamp(colour: Vec3): Material = material(base_colour: (0.02, 0.02, 0.02), emission: colour, emission_strength: 1.6)
+
+night_control_box = shape {
+  part case = cube((0.36, 0.12, 0.24)) |> bevel(0.004)
+  surface front = planar(normal: (0, 1, 0)) on case
+
+  # the first copy is on the right of the viewer
+  part lamps = linear(count: 3, offset: 0.09) on (front @ (0..1, 0..0.55)) of { disc(0.026) |> extrude(0.012) |> round(0.004) }
+
+  surface stripe = quad(0.352, 0.04) on front @ (50%, 75%)
+
+  finish case with: matte_black
+  finish stripe with: texture(pattern: checker, pitch: 0.02, colours: [yellow, black])
+  finish lamps with: [lamp((0.02, 1, 0.15)), lamp((1, 0.35, 0.01)), lamp((1, 0.03, 0.01))]
+}

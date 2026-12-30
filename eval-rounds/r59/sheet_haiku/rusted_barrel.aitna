@@ -1,0 +1,23 @@
+# Steel drum: 0.9 m tall, radius 0.29 m. Base sits on z = 0 (disc extruded up).
+# Blue paint with rust patches on the body; two raised hoops; one hazard label on the front (+Y).
+
+let worn_paint: Material = material(base_colour:mix((0.03, 0.12, 0.45), (0.22, 0.07, 0.02), mask:texture(pattern:noise, scale:6)), metallic:0.3, roughness:0.6)
+let hoop_grey: Material = material(base_colour:(0.3, 0.31, 0.33), metallic:1.0, roughness:0.4)
+let hazard_yellow: Material = material(base_colour:(0.9, 0.7, 0.0), roughness:0.5)
+let mark_black: Material = material(base_colour:(0.01, 0.01, 0.01), roughness:0.6)
+
+rusted_barrel = shape {
+  part body = disc(0.29) |> extrude(0.9)
+  finish body with: worn_paint
+
+  part hoop_low = sweep(disc(0.012)) along (circle(0.3)) |> move((0, 0, 0.18))
+  part hoop_high = sweep(disc(0.012)) along (circle(0.3)) |> move((0, 0, 0.72))
+  finish hoop_low with: hoop_grey
+  finish hoop_high with: hoop_grey
+
+  surface wall = cylindrical(axis:(0, 0, 1)) on body
+  surface label = quad(0.22, 0.22) on wall @ (75%, 50%)
+  finish label with: hazard_yellow
+  surface label_mark = disc(0.04) on wall @ (75%, 50%)
+  finish label_mark with: mark_black
+}

@@ -1,0 +1,37 @@
+# Equipment plate: the front looks along +Y, the length runs along X.
+worn_brushed_plate = shape {
+  let plate_width: distance = 0.2
+  let plate_height: distance = 0.12
+  let plate_thickness: distance = 0.006
+  let edge_wear: distance = 0.0012
+  let hole_radius: distance = 0.0045
+  let hole_inset: distance = 0.012
+
+  let hole_x = plate_width / 2 - hole_inset
+  let hole_z = plate_height / 2 - hole_inset
+
+  # Brush marks: fine noise, drawn out along X.
+  let grain: Texture = pattern(noise, pitch:0.0008, stretch:60, frame:frame(normal:(1,0,0)))
+
+  let brushed_steel: Material = material(
+    base_colour: mix((0.46,0.48,0.51), (0.68,0.70,0.73), mask: smoothstep(grain, 0.4, 0.6)),
+    metallic: 1.0,
+    roughness: 0.2 + 0.3 * grain,
+    normal: 0.15 * grain)
+  let dark_coating: Material = material(base_colour:(0.025,0.028,0.032), metallic:0.1, roughness:0.55)
+  let bright_metal: Material = material(base_colour:(0.78,0.79,0.80), metallic:1.0, roughness:0.22)
+
+  # Bevel the blank before the holes, so only the outer edges are worn.
+  let blank: Solid = cube((plate_width, plate_thickness, plate_height)) |> bevel(edge_wear)
+  let drill: Solid = cyl(hole_radius, plate_thickness * 3) |> rotx(0.25◌)
+
+  part plate = difference(blank,
+    drill |> move((hole_x, 0, hole_z)),
+    drill |> move((0 - hole_x, 0, hole_z)),
+    drill |> move((hole_x, 0, 0 - hole_z)),
+    drill |> move((0 - hole_x, 0, 0 - hole_z)))
+
+  finish plate with: dark_coating
+  finish (faces(plate, normal:(0,1,0))) with: brushed_steel
+  finish (faces(plate, made: bevel)) with: bright_metal
+}
