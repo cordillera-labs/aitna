@@ -44,7 +44,8 @@ handle points the wrong way.
 
 When a design has parameters, look at more than its defaults: before you present
 it, run \`sample_sheet\` once in \`extremes\` mode and once in \`random\` mode, and
-repair what fails. \`set_params\` shows one variant and never edits the source.
+repair what fails. When a parameter picks a named thing (a material, a colour, a part),
+run it in \`options\` mode too. \`set_params\` shows one variant and never edits the source.
 
 ## How to answer
 

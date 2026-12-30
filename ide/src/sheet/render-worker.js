@@ -11,8 +11,8 @@
  * The union grows while variants arrive, so this worker keeps each model until
  * the sheet is complete and draws the older cells again when the framing moves.
  *
- * With `each`, a cell has a camera of its own instead: the pictures of the history do not
- * depend on the versions that are drawn beside them.
+ * With `each`, a cell has a camera of its own instead: a small part then fills its picture,
+ * and a picture of the history does not depend on the versions that are drawn beside it.
  *
  * In:   { op: "init", width, height, direction: [x, y, z], each }
  *       { op: "add", index, buf }      GLB bytes of one cell, or
@@ -115,12 +115,12 @@ function outlineOf(root) {
   return best.map((b) => b.point);
 }
 
-// Fit the camera to every silhouette of `shown`, whose box is `union`: centre them on the screen, and take the
+// Fit the camera to every silhouette of `shown`, whose box is `box`: centre them on the screen, and take the
 // smallest distance that shows them all.
-function frame(shown, union) {
+function frame(shown, box) {
   const { camera, key } = stage;
-  const centre = union.getCenter(new THREE.Vector3());
-  const radius = Math.max(1e-4, union.getSize(new THREE.Vector3()).length() / 2);
+  const centre = box.getCenter(new THREE.Vector3());
+  const radius = Math.max(1e-4, box.getSize(new THREE.Vector3()).length() / 2);
   const { right, up } = screenAxes();
   const points = [...shown].flatMap((m) => m.outline).map((p) => {
     const q = p.clone().sub(centre);

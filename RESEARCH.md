@@ -8,6 +8,20 @@ must agree bug-for-bug.
 
 ---
 
+## A program with picks must go through `picks::open` (2026-12-30)
+
+`param handle: Solid in <knob, lever>` has no meaning for the evaluator. `picks.py` / `picks.rs` replace each
+read of a pick before the checker and the compiler, and an instance of a shape with picks then names a
+VARIANT, `drawer‹1›`. Three things follow.
+
+- **A new caller that parses and compiles must use the entry.** `picks::open` (Rust) and `picks.prepare`
+  (Python) give the program, the resolver and the numbers. The imported modules in that resolver hold
+  the variants, so the resolver belongs to the program. Rust refuses an instance whose pick has no option.
+- **A place that makes an id or a message from the name of a shape must call `plain`.** The mark reached
+  the part ids of `attach unit(…)`, the skip rows and the instance records before a test looked for it.
+- **Two rows of one text can be two rows.** A variant and its shape have the same source lines. The dedup of
+  `Checker.err` compares the shape too, or the row of the variant hides the row of the author's shape.
+
 ## Values & Types
 
 ### BOOL_IS_A_FLOAT: `true`/`false` are numeric values (1.0/0.0), but a `Bool` *type* — two layers that must not be conflated

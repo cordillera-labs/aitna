@@ -409,7 +409,7 @@
    "error": "current one"
   },
   {
-   "name": "a parameter that is a text",
+   "name": "a parameter that is an empty text",
    "file": {
     "format": "aitna-history",
     "version": 1,
@@ -439,7 +439,7 @@
       "source": "t1",
       "files": {},
       "params": {
-       "bulge": "big"
+       "bulge": " "
       },
       "by": "sampler",
       "kind": "random",

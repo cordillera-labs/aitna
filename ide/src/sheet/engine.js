@@ -87,13 +87,15 @@ function coreClient(onCrash) {
 
 /**
  * Build one sheet. `job` is the SNAPSHOT it builds from: `{ source, path,
- * overlays, shape, target }`. `onCell(index, state)` reports each change of a cell; a
+ * overlays, shape, target }`; a cell with a `source` of its own shows that program.
+ * `onCell(index, state)` reports each change of a cell; a
  * built cell can report again, with a new bitmap, when the shared framing
  * moves. Answers `{ done, cancel }`; `done` never rejects and resolves to
  * `{ cancelled, firstMs, totalMs }`.
  *
  * The history draws its pictures with this engine too. There a cell has a `job` of its own,
- * `each` gives each cell its own camera, and `rules: false` leaves the `where` rules alone.
+ * The pictures of the options do too, with a `source` for each cell. `each` gives each cell its
+ * own camera, and `rules: false` leaves the `where` rules alone.
  */
 export function buildSheet({ cells, job, direction, width, height, timeoutMs, direct = false,
                              shaders = true, each = false, rules = true,
@@ -176,10 +178,13 @@ export function buildSheet({ cells, job, direction, width, height, timeoutMs, di
         pool.add(mine);
       }
       const { target, shape, ...module } = cell.job || job;
+      if (cell.source) module.source = cell.source;
       const deadline = performance.now() + timeoutMs;
       gen++;
       const notes = [];
-      const judged = rules ? await judge(client, cell, deadline) : {};
+      // A program of its own is a part of a checked design, with no `where` rule. It can hold a
+      // `let` that reads a part it left out: the checker refuses that, and the build does not.
+      const judged = rules && !cell.source ? await judge(client, cell, deadline) : {};
       if (over) return;
       if (judged.state) { close(cell.index, judged); continue; }
       if (judged.note) notes.push(judged.note);
