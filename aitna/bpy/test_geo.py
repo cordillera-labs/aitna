@@ -388,6 +388,14 @@ t = shape {
 """
 
 # --- hidden: a part fully inside another solid
+# AF-429: each vertex of the rod is in one of the two beams, and its middle is in the air.
+HIDDEN_ROD = """
+t = shape {
+  part beams = weld(box((0.05, 0, 0), (0.07, 0.1, 1)), box((-0.07, 0, 0), (-0.05, 0.1, 1)))
+  part rod = box((-0.06, 0.04, 0.4), (0.06, 0.06, 0.42))
+}
+"""
+
 HIDDEN = """
 t = shape {
   part shell = cube(1)
@@ -1655,6 +1663,28 @@ def test_overlap_not_asked():
     Rnd.NOT_RUN.clear()
 
 
+def test_clash_not_asked():
+    """Below `mechanism`, the review names each range that it does not sweep (AF-432)."""
+    src = """
+t = shape {
+  part post = cube((0.1, 0.1, 0.6)) |> move((0, 0.4, 0.3))
+  part arm = cube((0.7, 0.06, 0.06)) |> move((0.35, 0, 0.3))
+  joint sweep = hinge arm to: (axis(segment((0, 0, 0), (0, 0, 1)))) -> a: angle in 0..1 rest: 0
+%s}
+"""
+    for name, more, tier, want in (
+            ("still, standard", "", "standard", ["tier"]),
+            ("still, animation", "", "animation", ["tier"]),
+            ("still, mechanism", "", "mechanism", []),
+            ("moved, standard", "  animate sweep loop\n", "standard", ["tier"]),
+            ("moved, animation", "  animate sweep loop\n", "animation", [])):
+        Rnd.NOT_RUN.clear()
+        codes_for(src % more, tier)
+        got = [n["reason"] for n in Rnd.NOT_RUN if n["code"] == "W-CLASH"]
+        (PASS if got == want else FAIL).append(f"clash not asked: {name}: {got}")
+    Rnd.NOT_RUN.clear()
+
+
 # The Rust twins of the next fixtures are in `rust/aitna-core/src/review/clash.rs`
 # and `detach.rs`.
 CLASH_SEATED = """
@@ -1821,6 +1851,26 @@ def test_mechanism_tier():
           CLASH_LADDER, "animation", absent=("W-CLASH",))
     check("mechanism ladder: the DOMAIN reaches the post — mechanism tier fires",
           CLASH_LADDER, "mechanism", present=("W-CLASH",))
+
+
+# --- AF-422: a turn about a line does not change with the points that the author writes.
+SEAT_LINE = """t = shape {{
+  part hub = cyl(0.02, 0.1) |> move((0, 0, -0.1))
+  part wheel = cyl(0.05, 0.02) |> move(({x}, 0, 0))
+  joint j = hinge wheel to:({to}) -> a: angle in 0..tau rest: 0
+}}"""
+
+
+def test_seat_line():
+    for a, b in (("0", "0.05"), ("0", "1"), ("5", "6"), ("-3", "-3.01")):
+        line = f"axis(segment((0, 0, {a}), (0, 0, {b})))"
+        check(f"seat: a wheel on its line {a}..{b} is silent",
+              SEAT_LINE.format(x=0, to=line), "animation", absent=("W-SEAT",))
+        check(f"seat: a wheel far from its line {a}..{b} fires",
+              SEAT_LINE.format(x=0.5, to=line), "animation", present=("W-SEAT",))
+    check("seat: the normal of a frame names a place",
+          SEAT_LINE.format(x=0, to="pivot((0, 0, 0.5), about: (0, 0, 1)).normal"),
+          "animation", present=("W-SEAT",))
 
 
 # --- AF-419: `animate b` drives the param `b`, and not the joint whose DOF has that name.
@@ -7229,11 +7279,13 @@ def main():
     test_lean()
     test_many_pieces()
     test_overlap_not_asked()
+    test_clash_not_asked()
     test_clash_baseline()
     test_detach()
     test_mechanism_tier()
     test_seat_zero_dof()
     test_param_with_the_name_of_a_dof()
+    test_seat_line()
     test_instanced_idle_channel()
     test_export_once_clip()
     test_polygon_realizes()
@@ -7287,6 +7339,8 @@ def main():
                              CARRY_WIDE_TOP, "standard")
     check("hidden fires for an enclosed part (intensive)", HIDDEN, "intensive",
           present=["I-HIDDEN"])
+    check("hidden silent for a rod between two beams of one part", HIDDEN_ROD,
+          "intensive", absent=["I-HIDDEN"])
     check("hidden not flagged in standard tier", HIDDEN, "standard",
           absent=["I-HIDDEN"])
     check("empty fires when a boolean annihilates a part", EMPTY_ANNIH, "standard",

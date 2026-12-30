@@ -28,7 +28,7 @@ basic_solids = shape {
 ![Seven solids in a row: a block, an orange slab, a post, a cone, a bucket, a six-sided nut and a ball](../images/shapes-solids.webp)
 
 <!-- signature cube -->
-`cube(1)`. Names: `size:`.
+`cube(1)` or `cube((1, 2, 3))`. Names: `size:`.
 <!-- end -->
 <!-- signature box -->
 `box((0, 0, 0), (1, 1, 1))`. Names: `min:` `max:`.

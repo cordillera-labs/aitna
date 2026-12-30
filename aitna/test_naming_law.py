@@ -58,6 +58,7 @@ from . import test_order
 from .checker import check_text
 from .lexer_postfreeze import lex
 from .parser_postfreeze import Parser
+from .rewrite import _walk
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GLOBS = ("aitna/eval/programs/**/*.aitna", "aitna/gallery/**/*.aitna",
@@ -405,6 +406,9 @@ class Program:
         counts = {}
         for st in self.nodes:
             count_names(st, counts)
+        cardinals = {n.name for st in self.nodes for n in _walk(st)
+                     if isinstance(n, A.ParamStmt) and n.kind == "count"
+                     or isinstance(n, A.LetStmt) and (n.ann or "").lower() == "count"}
         out = []
         for st, let, frames, shape in self.lets:
             if counts.get(st.name) != [1, 1]:
@@ -418,6 +422,10 @@ class Program:
                 if st.ann and u.slot.endswith(":dof_expr"):
                     # the annotation sets the unit of the DOF (cheatsheet, UNITS
                     # BY SORT); without the `let` it is lost
+                    continue
+                if st.ann and st.ann.lower() in ("distance", "length") \
+                        and names_in(st.expr) & cardinals:
+                    # `let wide: distance = n` is a conversion: `cube(n)` is an error
                     continue
                 if u.path[0] in ("param:domain", "param:default") and thing(st.expr):
                     continue        # the name of the `let` is the name of the option
@@ -586,12 +594,12 @@ class RustKernel:
             shutil.copy(os.path.join(REPO, f), d)
 
     def _call(self, chunk):
-        def call(verb):
-            p = subprocess.run([self.bin, verb, "--json", *chunk],
+        def call(verb, *paths):
+            p = subprocess.run([self.bin, verb, "--json", *paths],
                                capture_output=True, text=True)
             return [json.loads(x) for x in p.stdout.splitlines()]
         out = {p: {} for p in chunk}
-        checked = call("check")
+        checked = call("check", *chunk)
         assert len(checked) == len(chunk), "`aitna check` gives one line for each file"
         for p, e in zip(chunk, checked):
             if e["parsed"]:
@@ -599,10 +607,22 @@ class RustKernel:
                                         if d["code"].startswith("E-"))
             else:
                 out[p][""] = f"parse: {e['parse_error']}"
-        for e in call("compile"):
+        def add(p, e):
+            out[p][e["shape"]] = strip(json.loads(e["wire"])) if "wire" in e else e["error"]
+
+        refused = set()
+        for e in call("compile", *chunk):
             if "shape" in e:
-                out[e["path"]][e["shape"]] = (strip(json.loads(e["wire"]))
-                                              if "wire" in e else e["error"])
+                add(e["path"], e)
+            elif "errors" in e:
+                refused.add(e["path"])
+        # The command refuses a FILE that the checker refuses. In a directory it compiles each
+        # one, and the law holds there too.
+        for home in sorted({os.path.dirname(p) for p in refused}):
+            for e in call("compile", home):
+                p = os.path.join(home, e["path"])
+                if p in refused and "shape" in e:
+                    add(p, e)
         return [out[p] for p in chunk]
 
     def run(self, jobs):
