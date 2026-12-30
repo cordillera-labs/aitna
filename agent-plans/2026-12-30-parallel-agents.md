@@ -81,9 +81,9 @@ that built, a line for what the agent does now, and a stop button. It is no vers
 2. **The card in the tree.** BUILT. A test starts the agents: the page has no control for it yet.
 3. **The start**: the number of ideas, and a second request while the first one runs. Each agent gets one line about
    what the others try. The page shows requests and tokens for each idea.
-4. **The ideas side by side**, as live models with sliders. The live models are BUILT for 2 to 4 versions
-   (`ide/src/view/live-views.js`, in the dialog of `ide/src/history/compare.js`). The sliders for each model are not.
-   §7 has the measurement of the choice, and of the result.
+4. **The ideas side by side**, as live models with sliders. BUILT for 2 to 4 versions, with one clock for the clips
+   (`ide/src/view/live-views.js`, in the dialog of `ide/src/history/compare.js`). §7 has the measurement of the
+   choice, and of the result.
 
 ## 7. How many live models the browser holds (MEASURED 2026-12-30, for slice 4)
 
@@ -120,21 +120,28 @@ their key, and a draw only for a view that changed. A copy from one hidden canva
 costs the same and is the way out if the scroll of the page and the one canvas do not stay together. The 2 to 4 ideas
 of one request are then all live. Not measured: a real graphics processor, a phone, and other browsers.
 
-**The built dialog, measured on the same machine** (MEASURED 2026-12-30, 3 runs each, the middle value). The versions are iris
-hatches with other values (aperture, cover, paint, blades), in a window of 1400 × 900. The times start at the click.
+**The built dialog, measured on the same machine** (MEASURED 2026-12-30). The versions are iris hatches with other values
+(aperture, cover, paint, blades), in a window of 1400 × 900. Other work ran on the machine for a part of the runs, so
+the table has the lowest and the highest value of the runs. The times start at the click or at the change.
 
-| Iris hatch | 2 versions | 4 versions |
+| Iris hatch | 2 versions (6 runs) | 4 versions (3 runs) |
 |---|---|---|
-| size of a cell | 659 × 410 | 659 × 320 |
-| first model there / all models there | 1.2 s / 2.1 s | 1.3 s / 3.7 s |
-| a frame of all cells, sharp | 167 ms | 285 ms |
-| page thread for that frame | 2.5 ms | 4.9 ms |
-| frames for each second in a turn, with fewer pixels | 11.4 | 7.1 |
-| more memory in the graphics process | 72 MB | 130 MB |
+| size of a cell | 459 × 410 | 459 × 320 |
+| first model there | 1.1 to 3.5 s | 1.2 to 1.3 s |
+| all models there | 1.9 to 5.6 s | 2.7 to 3.6 s |
+| a slider that changes a colour: the model follows after | 0.35 to 0.75 s | 0.31 to 0.35 s |
+| a slider that changes the number of blades | 0.64 to 1.0 s | 0.60 to 0.65 s |
+| a frame of all cells, sharp | 133 to 329 ms | 254 to 283 ms |
+| page thread for that frame | 2 to 11 ms | 3 to 4 ms |
+| frames for each second in a turn, with fewer pixels | 8 to 14 | 8 |
+| Play: until the motion starts | 2.6 to 5.4 s | 4.4 to 4.6 s |
+| Play: frames for each second, with fewer pixels | 9 to 16 | 9 |
+| more memory in the graphics process | 75 to 79 MB | 133 to 134 MB |
 | more WebGL contexts | 1 | 1 |
 
-A cell here has 2.2 to 2.8 times the pixels of the first measurement, and the browser draws them on the cores. So a turn
-uses at least 40 % of the pixels of each side on this machine, and the picture is sharp again when the turn ends.
+A turn and a clip use at least 40 % of the pixels of each side on this machine, and the picture is sharp again when they
+end. The browser draws them on the cores. The table of a clip is one more compile for each version, and it
+is made at the first Play. For a small design (a stool of 4 parts) the model follows a slider after 0.05 to 0.08 s.
 
 ## 8. Open questions
 

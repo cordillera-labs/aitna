@@ -35,7 +35,8 @@ BUILT, waits for review: the History tab, the store, the comparison and the hist
 between them, are BUILT too (DECISIONS, "Checkpoints are the map"). PROPOSED, waits for a ruling: what
 Ctrl-S does (today it downloads the `.aitna` file). Next: agents on
 branches of their own (`agent-plans/2026-12-30-parallel-agents.md`): slices 1 and 2 are BUILT, and the user
-looks at them before slice 3. The live models side by side (slice 4, with no sliders yet) are BUILT.
+looks at them before slice 3. The live models side by side, with their sliders
+and one clock (slice 4), are BUILT.
 
 ## 2026-12-30 — a param picks a named thing (branch `feat/named-choices`)
 
