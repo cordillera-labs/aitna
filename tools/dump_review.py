@@ -54,7 +54,7 @@ sys.path.insert(0, REPO)
 import bpy                                                        # noqa: E402
 from aitna.bpy import render as RN                                # noqa: E402
 from aitna.bpy import evaluator as E                              # noqa: E402
-from aitna.checker import unsuppressed                            # noqa: E402
+from aitna.checker import unsuppressed, unused_rows                            # noqa: E402
 from aitna.parser_postfreeze import parse                         # noqa: E402
 
 
@@ -103,9 +103,7 @@ def review(path):
         if a.get("joint"):
             rec["joint"] = a["joint"]
         if a.get("pairs") is not None:
-            # `W-OVERLAP`'s pair set with each pair's depth. The advisory names
-            # the UNION of the parts, and the claim is about the PAIRS, so the
-            # differential grades this column rather than the union.
+            # the pair of a `W-OVERLAP` row with its depth
             rec["pairs"] = [[a1, b1, d] for a1, b1, d in a["pairs"]]
         if a["code"] == "W-CLASH":
             rec["depth"], rec["rest"] = a["depth"], a["rest"]
@@ -114,6 +112,10 @@ def review(path):
             # is graded on, beside the advisory itself.
             rec["components"] = a["components"]
         out.append(rec)
+    if not E.EVAL_SKIPS:
+        ran = {"standard", "animation"} if RN.GEO_TIERS[TIER] >= 2 else {"standard"}
+        out += [{"code": a["code"], "parts": [], "suppressed": False}
+                for a in unused_rows(advs, src, ran, {n["code"] for n in RN.NOT_RUN})]
     rec = {
         "rel": rel, "ok": True, "shape": sd.name, "tier": TIER,
         "blender": bpy.app.version_string,

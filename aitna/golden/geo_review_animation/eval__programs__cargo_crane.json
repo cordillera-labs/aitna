@@ -91,17 +91,26 @@
       "pairs": [
         [
           "leg_truss",
-          "leg_columns",
-          0.054880821534521944
-        ],
-        [
-          "leg_truss",
           "base_pad",
           0.0010414406286291097
         ]
       ],
       "parts": [
         "base_pad",
+        "leg_truss"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "leg_truss",
+          "leg_columns",
+          0.054880821534521944
+        ]
+      ],
+      "parts": [
         "leg_columns",
         "leg_truss"
       ],

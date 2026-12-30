@@ -33,6 +33,5 @@ inner_rib_pipe = shape {
   # centred at half the pipe length so the fins sit mid-pipe axially.
   # place (ring …) orients each copy's +Z radially outward, so z=0 in the rib
   # sits at the bore surface and z=−rib_reach reaches inward.
-  # aitna-ignore: I-HOLLOW
   part bore_ribs = place(ring(count: rib_count, radius: pipe_inner_r, at: (0, 0, pipe_length / 2))) of { rib_fin }
 }

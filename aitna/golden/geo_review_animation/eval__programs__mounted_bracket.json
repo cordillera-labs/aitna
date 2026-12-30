@@ -21,17 +21,26 @@
       "pairs": [
         [
           "plate",
-          "column",
-          0.015000146526280064
-        ],
-        [
-          "plate",
           "bolts",
           0.0020000234310376314
         ]
       ],
       "parts": [
         "bolts",
+        "plate"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "plate",
+          "column",
+          0.015000146526280064
+        ]
+      ],
+      "parts": [
         "column",
         "plate"
       ],

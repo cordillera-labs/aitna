@@ -101,12 +101,9 @@ Compared: the set of `(code, sorted part names)` per asset, for the ported codes
 That is the advisory's whole observable claim — which rule fired, about which
 parts.
 
-`W-OVERLAP` is the one code whose advisory is not one claim. The reference emits
-a SINGLE row whose part list is the union of every interpenetrating PAIR, so the
-union would call two implementations equal that name different pairs. Both sides
-therefore carry the pair set as evidence (`pairs` in the golden,
-`overlap_pairs` in the Rust envelope) and `adv_rows` expands it into ONE GRADED
-ROW PER PAIR. The DEPTH is not graded: the reference probes area-weighted
+`W-OVERLAP` is one row for each interpenetrating PAIR on both sides, with the depth
+as evidence (`pairs` in the golden, `overlap_pairs` in the Rust envelope). The DEPTH
+is not graded: the reference probes area-weighted
 Blender POLYGONS and the port welded TRIANGLES, so the two numbers agree in
 magnitude and not to the last digit. The run reports their spread
 (`overlap_depth_logged`, and the ratio band in the matrix) the way it reports the
@@ -179,7 +176,7 @@ TIERS = ("standard", "animation", "mechanism")
 STANDARD_CODES = ("W-EMPTY", "W-FLOAT", "W-ZFIGHT", "I-SEAT-APPROX", "W-LOFT-CROSS", "W-SEAT",
                   "W-CUT-WIDE", "W-CUT-MISS",
                   "E-DROP", "W-FINISH-EMPTY", "W-FINISH-AMBIGUOUS", "I-CARRY",
-                  "W-DECAL-DIST-CYL")
+                  "W-DECAL-DIST-CYL", "W-IGNORE")
 
 # What the animation rung ADDS. The reference runs these six from `animation`
 # up, so only the animation tree can grade them.
@@ -1024,20 +1021,9 @@ def _parse_review_ndjson(lines) -> dict:
 def adv_rows(advisories) -> list:
     """One row per CLAIM: `(code, sorted part names)`.
 
-    Every code claims one thing about one part set, EXCEPT `W-OVERLAP`: its
-    single advisory names the union of every interpenetrating pair, and the pair
-    set is the claim. A row carrying `pairs` therefore expands into one row per
-    pair. An advisory with no `pairs` column (a golden baked before it existed)
-    falls back to the union, which grades the part set alone.
+    Every code claims one thing about one part set.
     """
-    out = []
-    for a in advisories:
-        pairs = a.get("pairs")
-        if a["code"] == "W-OVERLAP" and pairs:
-            out.extend(("W-OVERLAP", tuple(sorted(pr[:2]))) for pr in pairs)
-        else:
-            out.append((a["code"], tuple(sorted(a.get("parts", [])))))
-    return out
+    return [(a["code"], tuple(sorted(a.get("parts", [])))) for a in advisories]
 
 
 def adv_set(advisories, codes=None) -> set:
@@ -1049,14 +1035,14 @@ def adv_set(advisories, codes=None) -> set:
 
 
 def port_advisories(env: dict) -> list:
-    """The PORT's advisory list in the shape `adv_set` reads. `W-OVERLAP`'s pair
-    set rides the envelope's own `overlap_pairs` column rather than the advisory,
+    """The PORT's advisory list in the shape `adv_set` reads. The depth of a `W-OVERLAP`
+    pair rides the envelope's own `overlap_pairs` column rather than the advisory,
     so it is folded back onto the advisory here — the mirror of
     `golden_advisories`, which folds `eval_skips` into `E-DROP`."""
     out = []
     for a in env.get("advisories", []) + env.get("silenced", []):
         if a["code"] == "W-OVERLAP" and env.get("overlap_pairs") is not None:
-            a = dict(a, pairs=env["overlap_pairs"])
+            a = dict(a, pairs=[p for p in env["overlap_pairs"] if set(p[:2]) == set(a["parts"])])
         out.append(a)
     return out
 

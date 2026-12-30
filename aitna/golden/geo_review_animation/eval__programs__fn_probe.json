@@ -37,7 +37,17 @@
           "plate",
           "named_args",
           0.027499999925664764
-        ],
+        ]
+      ],
+      "parts": [
+        "named_args",
+        "plate"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "plate",
           "twin",
@@ -45,7 +55,6 @@
         ]
       ],
       "parts": [
-        "named_args",
         "plate",
         "twin"
       ],

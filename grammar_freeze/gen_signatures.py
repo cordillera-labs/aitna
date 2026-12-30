@@ -230,6 +230,11 @@ def render():
     for name, words in (("KEEPS_THE_MESH", vocab.KEEPS_THE_MESH), ("TOPOLOGY_ARGS", vocab.TOPOLOGY_ARGS)):
         rows += [f"/// `vocab.{name}`, sorted.", "#[rustfmt::skip]",
                  f"pub(crate) static {name}: &[&str] = {_list(sorted(words))};", ""]
+    codes = sorted({c for cs in vocab.CODES.values() for c in cs})
+    rows += ["/// `vocab.CODES`: (code, the places that can emit it), sorted by code.", "#[rustfmt::skip]",
+             "pub(crate) static CODES: &[(&str, &[&str])] = &["]
+    rows += [f"    ({_s(c)}, {_list(vocab.code_places(c))})," for c in codes]
+    rows += ["];", ""]
     rows += ["/// `vocab.COUNT_OPERANDS`: (head, how many of its first operands are counts).",
              "pub(crate) static COUNT_OPERANDS: &[(&str, usize)] = &["]
     rows += [f"    ({_s(h)}, {n})," for h, n in sorted(vocab.COUNT_OPERANDS.items())]

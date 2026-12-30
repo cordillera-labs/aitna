@@ -378,6 +378,40 @@ def _lev(a, b):
     return row[-1]
 
 
+# Each code of a diagnostic, by the command that can emit it. A `# aitna-ignore` directive reads
+# this table to tell a typo from a code whose rule did not run. `check` is the checker. `standard`
+# and `animation` are the first tier of the review that runs the rule. `build` is a note of an
+# export. A code can have two places. `test_signatures.py` compares the table with both kernels.
+CODES = {
+    "check": """
+        E-ANIM E-ARG E-BIND E-CALL E-CAP E-CONSTR E-DECODE E-DELIM E-DOF E-DOF-DRIVER E-FINISH-NOWITH E-IGNORE
+        E-IMPORT E-INSTANCE E-NAME E-PARSE E-POLYGON-FLAT E-PORT-DEFAULT E-PORT-MISSING E-PORT-PLACED
+        E-PORT-SUBJECT E-PORT-VARIANT E-RANGE-CHAIN E-REL-AMBIG E-REL-CSG E-REL-CYCLE E-REL-OVERRIDE
+        E-REL-SUBJECT E-RELIEF-NODEPTH E-RESEAT E-SHADOW-HEAD E-SORT E-TEX-CHANNEL E-TEX-METRIC E-UNBUILT
+        E-UNIT-DIV I-ANIM-LCM I-ANIM-OVER I-ARRAY I-CARRY I-COUPLE I-DOUBLE-SIDED I-FILLET I-FN I-HOLLOW
+        I-INERT I-LABEL-NAME I-LET I-MIRROR I-MOUNT I-PIVOT I-PLANAR-CSG I-RATIO I-REVOLVE-BAND I-RIG
+        I-SEAT-TANGENT I-TRAVEL I-TRAVEL-SEG I-UNIFORM I-UNUSED-PARAM N-FINISH-OVERRIDE N-MATERIAL-COUNT
+        N-RAIL-SURFACE N-SINGLETON-ARRAY S-ANNOTATE S-BEVEL S-CONSTS S-MAGIC S-NAMEDARGS S-NAMING S-SQRT
+        W-ANIM-DEAD W-ANIM-MATERIAL W-ANIM-MULTI W-ANIM-PERIOD W-BEVEL-FLAT W-CONST W-DETACH W-DOF-UNITS
+        W-EASE W-EASE-WORD W-FRAMESET-PART W-IGNORE W-NAME-CONST W-PATH-PART W-RANGE W-REL-OPAQUE
+        W-REL-OVERRIDE W-REL-STAMP W-RESULT-NAME W-REVOLVE-FLAT W-SEAT-TURN W-WHERE-REST""".split(),
+    "standard": """
+        E-DROP I-CARRY I-SEAT-APPROX I-SELF-CROSS W-CUT-MISS W-CUT-WIDE W-DECAL-DIST-CYL W-EMPTY
+        W-FINISH-AMBIGUOUS W-FINISH-EMPTY W-FLOAT W-LOFT-CROSS W-SEAT W-SELF-CROSS W-ZFIGHT""".split(),
+    "animation": """
+        I-HIDDEN I-LOOSE I-SEAM W-CLASH W-DETACH W-LEAN W-OVERLAP""".split(),
+    "build": """
+        I-ANIM-ONCE W-ANIM-CLIP W-ANIM-DEAD W-ANIM-GEOM W-ANIM-KEYS W-ANIM-MATERIAL W-FINISH-DROPPED
+        W-SEAT-DROPPED W-TEX-DECODE W-TEX-DENSITY W-TEX-IMAGE W-TEX-SPACE W-TEX-TREE W-TEX-UNITS
+        W-UV-TRIPLANAR""".split(),
+}
+
+
+def code_places(code):
+    """The keys of `CODES` that hold `code`."""
+    return [place for place, codes in CODES.items() if code in codes]
+
+
 def nearest_name(name, names):
     """The legal name that `name` most likely stands for, or None: one that starts it or that it
     starts, else one within a third of its letters."""

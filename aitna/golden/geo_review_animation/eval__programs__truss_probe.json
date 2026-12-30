@@ -149,84 +149,79 @@
       "pairs": [
         [
           "a_default",
-          "h_ulp",
-          0.0499999764491983
-        ],
-        [
-          "d_bare",
-          "h_ulp",
-          0.03999990117825834
-        ],
-        [
-          "a_default",
-          "e_short",
-          0.03540112889277103
-        ],
-        [
-          "b_cyl",
-          "h_ulp",
-          0.029935712713815066
-        ],
-        [
-          "a_default",
           "b_cyl",
           0.028786797585589552
-        ],
-        [
-          "d_bare",
-          "e_short",
-          0.026700867372716274
-        ],
+        ]
+      ],
+      "parts": [
+        "a_default",
+        "b_cyl"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "a_default",
           "c_unknown",
           0.025000000892146074
-        ],
-        [
-          "c_unknown",
-          "h_ulp",
-          0.02499998102157258
-        ],
-        [
-          "e_short",
-          "h_ulp",
-          0.01999997587323453
-        ],
-        [
-          "b_cyl",
-          "e_short",
-          0.019758510523085495
-        ],
-        [
-          "b_cyl",
-          "d_bare",
-          0.018786796132066155
-        ],
-        [
-          "c_unknown",
-          "d_bare",
-          0.014999998901276169
-        ],
-        [
-          "f_down",
-          "h_ulp",
-          0.0149678495818103
-        ],
-        [
-          "g_up",
-          "h_ulp",
-          0.014967849338757427
-        ],
-        [
-          "c_unknown",
-          "e_short",
-          0.014609312293770795
-        ],
+        ]
+      ],
+      "parts": [
+        "a_default",
+        "c_unknown"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "a_default",
           "d_bare",
           0.010000001984356376
-        ],
+        ]
+      ],
+      "parts": [
+        "a_default",
+        "d_bare"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "a_default",
+          "e_short",
+          0.03540112889277103
+        ]
+      ],
+      "parts": [
+        "a_default",
+        "e_short"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "a_default",
+          "h_ulp",
+          0.0499999764491983
+        ]
+      ],
+      "parts": [
+        "a_default",
+        "h_ulp"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "b_cyl",
           "c_unknown",
@@ -234,12 +229,171 @@
         ]
       ],
       "parts": [
-        "a_default",
         "b_cyl",
+        "c_unknown"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "b_cyl",
+          "d_bare",
+          0.018786796132066155
+        ]
+      ],
+      "parts": [
+        "b_cyl",
+        "d_bare"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "b_cyl",
+          "e_short",
+          0.019758510523085495
+        ]
+      ],
+      "parts": [
+        "b_cyl",
+        "e_short"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "b_cyl",
+          "h_ulp",
+          0.029935712713815066
+        ]
+      ],
+      "parts": [
+        "b_cyl",
+        "h_ulp"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "c_unknown",
+          "d_bare",
+          0.014999998901276169
+        ]
+      ],
+      "parts": [
         "c_unknown",
+        "d_bare"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "c_unknown",
+          "e_short",
+          0.014609312293770795
+        ]
+      ],
+      "parts": [
+        "c_unknown",
+        "e_short"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "c_unknown",
+          "h_ulp",
+          0.02499998102157258
+        ]
+      ],
+      "parts": [
+        "c_unknown",
+        "h_ulp"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "d_bare",
+          "e_short",
+          0.026700867372716274
+        ]
+      ],
+      "parts": [
         "d_bare",
+        "e_short"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "d_bare",
+          "h_ulp",
+          0.03999990117825834
+        ]
+      ],
+      "parts": [
+        "d_bare",
+        "h_ulp"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "e_short",
+          "h_ulp",
+          0.01999997587323453
+        ]
+      ],
+      "parts": [
         "e_short",
+        "h_ulp"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "f_down",
+          "h_ulp",
+          0.0149678495818103
+        ]
+      ],
+      "parts": [
         "f_down",
+        "h_ulp"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "g_up",
+          "h_ulp",
+          0.014967849338757427
+        ]
+      ],
+      "parts": [
         "g_up",
         "h_ulp"
       ],

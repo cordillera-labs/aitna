@@ -421,185 +421,365 @@
       "code": "W-OVERLAP",
       "pairs": [
         [
-          "panel_body",
-          "indicators",
-          0.02999999974329628
-        ],
-        [
-          "panel_body",
-          "ticks_alt_minor",
-          0.02949999984687889
-        ],
-        [
-          "panel_body",
-          "ticks_airspeed",
-          0.02949999984630308
-        ],
-        [
-          "panel_body",
-          "ticks_horizon",
-          0.028000000583436196
-        ],
-        [
-          "panel_body",
-          "bezel_center",
-          0.025000000886692658
-        ],
-        [
-          "panel_body",
-          "bezel_left",
-          0.025000000886533896
-        ],
-        [
-          "panel_body",
-          "bezel_right",
-          0.025000000886533896
-        ],
-        [
           "bezel_left",
           "bezel_center",
           0.025000000884774193
-        ],
+        ]
+      ],
+      "parts": [
+        "bezel_center",
+        "bezel_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "bezel_center",
           "bezel_right",
           0.02500000088475754
-        ],
-        [
-          "panel_body",
-          "switches",
-          0.023000000257113205
-        ],
-        [
-          "panel_body",
-          "ticks_alt_major",
-          0.022999997725804598
-        ],
-        [
-          "panel_body",
-          "switch_panel",
-          0.0219999997565618
-        ],
-        [
-          "panel_body",
-          "bezel_ticks_center",
-          0.020999998186416836
-        ],
-        [
-          "panel_body",
-          "needle_speed",
-          0.019999999748020792
-        ],
-        [
-          "panel_body",
-          "horizon_bar",
-          0.019999999747674368
-        ],
-        [
-          "panel_body",
-          "needle_alt",
-          0.01999999974761695
-        ],
-        [
-          "panel_body",
-          "dial_left",
-          0.014999999874157245
-        ],
-        [
-          "panel_body",
-          "dial_right",
-          0.014999999874157245
-        ],
-        [
-          "panel_body",
-          "dial_center",
-          0.014999999872617735
-        ],
-        [
-          "panel_body",
-          "glass_center",
-          0.011999998394503126
-        ],
-        [
-          "panel_body",
-          "glass_alt",
-          0.01199999839397577
-        ],
-        [
-          "panel_body",
-          "glass_right",
-          0.01199999839397577
-        ],
-        [
-          "bezel_left",
-          "bezel_ticks_center",
-          0.010999999877635622
-        ],
+        ]
+      ],
+      "parts": [
+        "bezel_center",
+        "bezel_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "bezel_center",
           "bezel_ticks_center",
           0.010999999877635622
-        ],
+        ]
+      ],
+      "parts": [
+        "bezel_center",
+        "bezel_ticks_center"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "panel_body",
+          "bezel_center",
+          0.025000000886692658
+        ]
+      ],
+      "parts": [
+        "bezel_center",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "bezel_left",
+          "bezel_ticks_center",
+          0.010999999877635622
+        ]
+      ],
+      "parts": [
+        "bezel_left",
+        "bezel_ticks_center"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "panel_body",
+          "bezel_left",
+          0.025000000886533896
+        ]
+      ],
+      "parts": [
+        "bezel_left",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "bezel_ticks_center",
           "bezel_right",
           0.010999999877635622
-        ],
+        ]
+      ],
+      "parts": [
+        "bezel_right",
+        "bezel_ticks_center"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "panel_body",
-          "bolt_tl",
-          0.009999998059140676
-        ],
+          "bezel_right",
+          0.025000000886533896
+        ]
+      ],
+      "parts": [
+        "bezel_right",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "panel_body",
-          "bolt_br",
-          0.009999998059140676
-        ],
-        [
-          "panel_body",
-          "bolt_tr",
-          0.009999998057541955
-        ],
+          "bezel_ticks_center",
+          0.020999998186416836
+        ]
+      ],
+      "parts": [
+        "bezel_ticks_center",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "panel_body",
           "bolt_bl",
           0.009999998057541955
-        ],
+        ]
+      ],
+      "parts": [
+        "bolt_bl",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
-          "horizon_bar",
-          "glass_center",
-          0.006000001017460155
-        ],
+          "panel_body",
+          "bolt_br",
+          0.009999998059140676
+        ]
+      ],
+      "parts": [
+        "bolt_br",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "panel_body",
+          "bolt_tl",
+          0.009999998059140676
+        ]
+      ],
+      "parts": [
+        "bolt_tl",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "panel_body",
+          "bolt_tr",
+          0.009999998057541955
+        ]
+      ],
+      "parts": [
+        "bolt_tr",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "panel_body",
+          "dial_center",
+          0.014999999872617735
+        ]
+      ],
+      "parts": [
+        "dial_center",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "dial_center",
           "ticks_horizon",
           0.005857595826153052
-        ],
+        ]
+      ],
+      "parts": [
+        "dial_center",
+        "ticks_horizon"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
-          "dial_right",
-          "ticks_airspeed",
-          0.00504363512963271
-        ],
-        [
+          "panel_body",
           "dial_left",
-          "ticks_alt_minor",
-          0.00499999993755523
-        ],
+          0.014999999874157245
+        ]
+      ],
+      "parts": [
+        "dial_left",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "dial_left",
           "ticks_alt_major",
           0.004999999937481765
-        ],
+        ]
+      ],
+      "parts": [
+        "dial_left",
+        "ticks_alt_major"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
+          "dial_left",
           "ticks_alt_minor",
-          "ticks_alt_major",
-          0.004989340417685645
-        ],
+          0.00499999993755523
+        ]
+      ],
+      "parts": [
+        "dial_left",
+        "ticks_alt_minor"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "panel_body",
+          "dial_right",
+          0.014999999874157245
+        ]
+      ],
+      "parts": [
+        "dial_right",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "dial_right",
+          "ticks_airspeed",
+          0.00504363512963271
+        ]
+      ],
+      "parts": [
+        "dial_right",
+        "ticks_airspeed"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "needle_alt",
           "glass_alt",
           0.0040000007054934025
-        ],
+        ]
+      ],
+      "parts": [
+        "glass_alt",
+        "needle_alt"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "panel_body",
+          "glass_alt",
+          0.01199999839397577
+        ]
+      ],
+      "parts": [
+        "glass_alt",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "horizon_bar",
+          "glass_center",
+          0.006000001017460155
+        ]
+      ],
+      "parts": [
+        "glass_center",
+        "horizon_bar"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "panel_body",
+          "glass_center",
+          0.011999998394503126
+        ]
+      ],
+      "parts": [
+        "glass_center",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "needle_speed",
           "glass_right",
@@ -607,31 +787,188 @@
         ]
       ],
       "parts": [
-        "bezel_center",
-        "bezel_left",
-        "bezel_right",
-        "bezel_ticks_center",
-        "bolt_bl",
-        "bolt_br",
-        "bolt_tl",
-        "bolt_tr",
-        "dial_center",
-        "dial_left",
-        "dial_right",
-        "glass_alt",
-        "glass_center",
         "glass_right",
+        "needle_speed"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "panel_body",
+          "glass_right",
+          0.01199999839397577
+        ]
+      ],
+      "parts": [
+        "glass_right",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "panel_body",
+          "horizon_bar",
+          0.019999999747674368
+        ]
+      ],
+      "parts": [
         "horizon_bar",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "panel_body",
+          "indicators",
+          0.02999999974329628
+        ]
+      ],
+      "parts": [
         "indicators",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "panel_body",
+          "needle_alt",
+          0.01999999974761695
+        ]
+      ],
+      "parts": [
         "needle_alt",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "panel_body",
+          "needle_speed",
+          0.019999999748020792
+        ]
+      ],
+      "parts": [
         "needle_speed",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "panel_body",
+          "switch_panel",
+          0.0219999997565618
+        ]
+      ],
+      "parts": [
         "panel_body",
-        "switch_panel",
-        "switches",
-        "ticks_airspeed",
-        "ticks_alt_major",
-        "ticks_alt_minor",
+        "switch_panel"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "panel_body",
+          "switches",
+          0.023000000257113205
+        ]
+      ],
+      "parts": [
+        "panel_body",
+        "switches"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "panel_body",
+          "ticks_airspeed",
+          0.02949999984630308
+        ]
+      ],
+      "parts": [
+        "panel_body",
+        "ticks_airspeed"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "panel_body",
+          "ticks_alt_major",
+          0.022999997725804598
+        ]
+      ],
+      "parts": [
+        "panel_body",
+        "ticks_alt_major"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "panel_body",
+          "ticks_alt_minor",
+          0.02949999984687889
+        ]
+      ],
+      "parts": [
+        "panel_body",
+        "ticks_alt_minor"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "panel_body",
+          "ticks_horizon",
+          0.028000000583436196
+        ]
+      ],
+      "parts": [
+        "panel_body",
         "ticks_horizon"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "ticks_alt_minor",
+          "ticks_alt_major",
+          0.004989340417685645
+        ]
+      ],
+      "parts": [
+        "ticks_alt_major",
+        "ticks_alt_minor"
       ],
       "suppressed": false
     },

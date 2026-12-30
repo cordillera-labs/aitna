@@ -199,79 +199,229 @@
       "pairs": [
         [
           "console_riser",
-          "dial_ring",
-          0.1700000144822337
-        ],
-        [
-          "console_riser",
           "anim_indicator",
           0.1359999767971983
-        ],
-        [
-          "console_riser",
-          "instrument_drum",
-          0.13499999054499415
-        ],
-        [
-          "instrument_drum",
-          "warning_dome",
-          0.05157452871078233
-        ],
-        [
-          "console_body",
-          "warning_dome",
-          0.04500001610576753
-        ],
-        [
-          "console_riser",
-          "warning_dome",
-          0.045000016105757656
-        ],
-        [
-          "console_riser",
-          "display_bezel",
-          0.0300000007126542
-        ],
-        [
-          "console_riser",
-          "display_screen",
-          0.024999991571813495
-        ],
-        [
-          "instrument_drum",
-          "warning_base",
-          0.024999976437547256
-        ],
-        [
-          "display_bezel",
-          "display_screen",
-          0.015000000356260486
-        ],
-        [
-          "console_riser",
-          "warning_base",
-          0.01499998583810601
-        ],
-        [
-          "console_body",
-          "warning_base",
-          0.014999985808995935
-        ],
-        [
-          "instrument_drum",
-          "dial_ring",
-          0.014967883556005807
-        ],
+        ]
+      ],
+      "parts": [
+        "anim_indicator",
+        "console_riser"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "console_body",
           "button_bank",
           0.012499988225274233
-        ],
+        ]
+      ],
+      "parts": [
+        "button_bank",
+        "console_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "console_body",
           "instrument_drum",
           0.00999999042178164
-        ],
+        ]
+      ],
+      "parts": [
+        "console_body",
+        "instrument_drum"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "console_body",
+          "warning_base",
+          0.014999985808995935
+        ]
+      ],
+      "parts": [
+        "console_body",
+        "warning_base"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "console_body",
+          "warning_dome",
+          0.04500001610576753
+        ]
+      ],
+      "parts": [
+        "console_body",
+        "warning_dome"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "console_riser",
+          "dial_ring",
+          0.1700000144822337
+        ]
+      ],
+      "parts": [
+        "console_riser",
+        "dial_ring"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "console_riser",
+          "display_bezel",
+          0.0300000007126542
+        ]
+      ],
+      "parts": [
+        "console_riser",
+        "display_bezel"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "console_riser",
+          "display_screen",
+          0.024999991571813495
+        ]
+      ],
+      "parts": [
+        "console_riser",
+        "display_screen"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "console_riser",
+          "instrument_drum",
+          0.13499999054499415
+        ]
+      ],
+      "parts": [
+        "console_riser",
+        "instrument_drum"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "console_riser",
+          "warning_base",
+          0.01499998583810601
+        ]
+      ],
+      "parts": [
+        "console_riser",
+        "warning_base"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "console_riser",
+          "warning_dome",
+          0.045000016105757656
+        ]
+      ],
+      "parts": [
+        "console_riser",
+        "warning_dome"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "instrument_drum",
+          "dial_ring",
+          0.014967883556005807
+        ]
+      ],
+      "parts": [
+        "dial_ring",
+        "instrument_drum"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "display_bezel",
+          "display_screen",
+          0.015000000356260486
+        ]
+      ],
+      "parts": [
+        "display_bezel",
+        "display_screen"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "instrument_drum",
+          "warning_base",
+          0.024999976437547256
+        ]
+      ],
+      "parts": [
+        "instrument_drum",
+        "warning_base"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "instrument_drum",
+          "warning_dome",
+          0.05157452871078233
+        ]
+      ],
+      "parts": [
+        "instrument_drum",
+        "warning_dome"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "warning_dome",
           "warning_base",
@@ -279,14 +429,6 @@
         ]
       ],
       "parts": [
-        "anim_indicator",
-        "button_bank",
-        "console_body",
-        "console_riser",
-        "dial_ring",
-        "display_bezel",
-        "display_screen",
-        "instrument_drum",
         "warning_base",
         "warning_dome"
       ],

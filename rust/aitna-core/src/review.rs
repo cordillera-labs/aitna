@@ -2504,36 +2504,18 @@ fn unasked_overlap(
     })
 }
 
-/// `W-OVERLAP` — ONE advisory naming every interpenetrating pair, deepest first.
-/// The reference emits a single row whose part list is the union of the pairs and
-/// whose message names the four deepest, because a hair's overshoot on a recess
-/// and a part buried in another need different remedies.
-fn overlap_advisory(pairs: &[(String, String, f64)]) -> Option<Advisory> {
-    if pairs.is_empty() {
-        return None;
-    }
-    let named: Vec<String> = pairs
-        .iter()
-        .take(4)
-        .map(|(a, b, d)| format!("'{a}'+'{b}' (~{d:.4})"))
-        .collect();
-    let named = named.join(", ") + if pairs.len() > 4 { ", …" } else { "" };
-    let mut parts: Vec<String> = pairs
-        .iter()
-        .flat_map(|(a, b, _)| [a.clone(), b.clone()])
-        .collect();
-    parts.sort();
-    parts.dedup();
-    Some(Advisory {
+/// `W-OVERLAP` — one row for each interpenetrating pair, so that a `# aitna-ignore` on a part
+/// hides the rows of that part and no other (DECISIONS). Each row names its depth, because a
+/// hair's overshoot on a recess and a part buried in another need different remedies.
+fn overlap_advisory((a, b, d): &(String, String, f64)) -> Advisory {
+    Advisory {
         code: "W-OVERLAP".into(),
-        parts,
+        parts: vec![a.clone(), b.clone()],
         msg: format!(
-            "{} interpenetrating part-pair(s) ({named}) — volumes overlap by the depth \
-             shown (flush contact doesn't count); trim with a boolean, bore a real \
-             clearance, or re-anchor.",
-            pairs.len()
+            "parts '{a}' and '{b}' overlap: their volumes share a depth of ~{d:.4} (flush contact \
+             doesn't count); trim with a boolean, bore a real clearance, or re-anchor."
         ),
-    })
+    }
 }
 
 // ------------------------------------------------ W-FINISH-EMPTY / -AMBIGUOUS --
@@ -2978,7 +2960,7 @@ pub fn review(
         // same way with Python's own stable sort.
         let mut pairs = overlap_pairs(&parts, &diags, &artic, &comp);
         pairs.sort_by(|a, b| b.2.total_cmp(&a.2));
-        advisories.extend(overlap_advisory(&pairs));
+        advisories.extend(pairs.iter().map(overlap_advisory));
         out.overlap_pairs = pairs;
     }
     let channels = motion
@@ -3022,6 +3004,20 @@ pub fn review(
 
     advisories.sort_by(|a, b| (&a.code, &a.parts).cmp(&(&b.code, &b.parts)));
     let sup = motion.map(|m| crate::suppress::Suppressions::scan(m.src)).unwrap_or_default();
+    // At other values of the params a row can be absent that the authored values give.
+    if motion.is_some_and(|m| m.params.is_empty()) && out.part_errors.is_empty() {
+        let rows = advisories
+            .iter()
+            .flat_map(|a| sup.lines(&a.parts).into_iter().map(|l| (a.code.clone(), l)))
+            .collect();
+        let ran = if tier >= Tier::Animation { &["standard", "animation"][..] } else { &["standard"] };
+        let unused = sup.unused(&rows, ran, |c| out.not_run.iter().any(|n| n.code == c));
+        advisories.extend(unused.into_iter().map(|(d, msg)| Advisory {
+            code: "W-IGNORE".into(),
+            parts: Vec::new(),
+            msg: format!("line {}: {msg}", d.line),
+        }));
+    }
     (out.silenced, out.advisories) =
         advisories.into_iter().partition(|a| sup.silences_parts(&a.code, &a.parts));
     out
@@ -4823,11 +4819,10 @@ mod tests {
             "the depth is the 0.3 bite, measured {}",
             pairs[0].2
         );
-        let adv = overlap_advisory(&pairs).expect("one pair fires");
+        let adv = overlap_advisory(&pairs[0]);
         assert_eq!(adv.code, "W-OVERLAP");
         assert_eq!(adv.parts, vec!["lower".to_string(), "upper".to_string()]);
-        assert!(adv.msg.starts_with("1 interpenetrating part-pair(s) "));
-        assert!(adv.msg.contains("'lower'+'upper' (~0.3000)"));
+        assert!(adv.msg.contains("'lower' and 'upper' overlap") && adv.msg.contains("~0.3000"));
     }
 
     #[test]
@@ -4908,7 +4903,6 @@ mod tests {
         ];
         let diags = vec![dist([0.0; 3], [1.0, 1.0, 1.0]); 2];
         assert!(overlap_pairs(&parts, &diags, &no_artic(), &no_comp()).is_empty());
-        assert!(overlap_advisory(&[]).is_none());
     }
 
     #[test]

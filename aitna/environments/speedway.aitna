@@ -17,7 +17,7 @@
 # THE PICTURES at the end of the file are small tiles for the asphalt, the concrete, the grass and
 # the leaves. A program made them from noise. They stay until a pattern can repeat on a loft
 # (AUTHORING_ISSUES AF-263); then the language makes them itself.
-# aitna-ignore-file: I-ARRAY, I-DOUBLE-SIDED, I-FN, I-LABEL-NAME, I-LET, I-MIRROR, I-PIVOT, I-UNIFORM
+# aitna-ignore-file: I-ARRAY, I-DOUBLE-SIDED, I-LABEL-NAME, I-LET, I-PIVOT, I-UNIFORM
 let relief: Texture = texture(image: img_asphalt_h, pitch: 2.6, decode: linear, range: (0, 2.2))
 let tone_0: Material = material(base_colour: texture(image: img_asphalt0, pitch: 2.6), normal: relief, roughness: 0.88)
 let tone_1: Material = material(base_colour: texture(image: img_asphalt1, pitch: 2.6), normal: relief, roughness: 0.89)

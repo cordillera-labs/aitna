@@ -117,39 +117,49 @@
       "pairs": [
         [
           "pylon_left",
-          "sheave_left",
-          0.09000015121354557
-        ],
-        [
-          "pylon_right",
-          "sheave_right",
-          0.09000015121354557
-        ],
-        [
-          "pylon_left",
-          "footing_left",
-          0.07500000149049839
-        ],
-        [
-          "pylon_right",
-          "footing_right",
-          0.07500000149049839
-        ],
-        [
-          "pylon_left",
           "cable",
           0.0414345113191289
-        ],
+        ]
+      ],
+      "parts": [
+        "cable",
+        "pylon_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "pylon_right",
           "cable",
           0.041432838040098466
-        ],
+        ]
+      ],
+      "parts": [
+        "cable",
+        "pylon_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "sheave_left",
           "cable",
           0.02500000088475643
-        ],
+        ]
+      ],
+      "parts": [
+        "cable",
+        "sheave_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "sheave_right",
           "cable",
@@ -158,11 +168,66 @@
       ],
       "parts": [
         "cable",
+        "sheave_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "pylon_left",
+          "footing_left",
+          0.07500000149049839
+        ]
+      ],
+      "parts": [
         "footing_left",
+        "pylon_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "pylon_right",
+          "footing_right",
+          0.07500000149049839
+        ]
+      ],
+      "parts": [
         "footing_right",
+        "pylon_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "pylon_left",
+          "sheave_left",
+          0.09000015121354557
+        ]
+      ],
+      "parts": [
         "pylon_left",
+        "sheave_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "pylon_right",
+          "sheave_right",
+          0.09000015121354557
+        ]
+      ],
+      "parts": [
         "pylon_right",
-        "sheave_left",
         "sheave_right"
       ],
       "suppressed": false

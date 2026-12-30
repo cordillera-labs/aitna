@@ -29,7 +29,17 @@
           "body",
           "chip",
           0.39999993965029373
-        ],
+        ]
+      ],
+      "parts": [
+        "body",
+        "chip"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "body",
           "end_cap",
@@ -38,7 +48,6 @@
       ],
       "parts": [
         "body",
-        "chip",
         "end_cap"
       ],
       "suppressed": false

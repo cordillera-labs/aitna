@@ -32,7 +32,7 @@ if SKILL not in sys.path:
 import re                                            # noqa: E402
 from aitna.parser_postfreeze import parse  # noqa: E402
 from aitna import ast as A                           # noqa: E402
-from aitna.checker import unsuppressed               # noqa: E402
+from aitna.checker import unsuppressed, unused_rows               # noqa: E402
 from aitna.bpy import evaluator as E                 # noqa: E402
 from aitna.bpy import realize as R                   # noqa: E402
 from aitna.bpy import shade as SH                    # noqa: E402
@@ -3045,7 +3045,10 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
     if tier == 0:
         return out
 
+    raw = []
+
     def keep(advs):
+        raw.extend(advs)
         out.extend(unsuppressed(advs, src))
 
     # THE FULL JOINT SET, at every nesting depth. `E.eval_joints` resolves the
@@ -3090,19 +3093,13 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
             # deepest first, and each pair NAMES ITS DEPTH: a hair's overshoot on a
             # recess reads nothing like a part buried in another, and the remedy differs.
             op = sorted(op, key=lambda pr: -pr[2])
-            named = ", ".join(f"'{a}'+'{b}' (~{d:.4f})" for a, b, d in op[:4]) \
-                + (", …" if len(op) > 4 else "")
-            out.append({"code": "W-OVERLAP",
-                        "parts": sorted({p for pr in op for p in pr[:2]}),
-                        # EVIDENCE, like W-FINISH-AMBIGUOUS's `components`: the
-                        # advisory names a UNION of parts, but the claim is about
-                        # PAIRS. `grammar_freeze/geo_review_equiv.py` grades the
-                        # pair set and logs the depth.
-                        "pairs": [[a, b, d] for a, b, d in op],
-                        "msg": (f"{len(op)} interpenetrating part-pair(s) ({named}) — "
-                                f"volumes overlap by the depth shown (flush contact "
-                                f"doesn't count); trim with a boolean, bore a real "
-                                f"clearance, or re-anchor.")})
+            # One row for each pair, so that a `# aitna-ignore` on a part hides the rows of
+            # that part and no other (DECISIONS). `pairs` is EVIDENCE: the differential
+            # `grammar_freeze/geo_review_equiv.py` logs the depth.
+            keep([{"code": "W-OVERLAP", "parts": [a, b], "pairs": [[a, b, d]],
+                   "msg": (f"parts '{a}' and '{b}' overlap: their volumes share a depth of "
+                           f"~{d:.4f} (flush contact doesn't count); trim with a boolean, "
+                           f"bore a real clearance, or re-anchor.")} for a, b, d in op])
         # I-SEAM — a STATIC part hand-aligned a tiny gap off another's face with no
         # relation (the "attach, don't raw-move" footgun). Skip articulated parts
         # (rig-governed; I-CARRY/W-DETACH cover them) and already-attached pairs.
@@ -3119,6 +3116,9 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
         keep(R.seam_advisories(static_objs, related))
         keep(clash_advisories(sd, objs,               # motion-swept pass-through:
                               reachable=(tier >= 3)))  # mech = the whole DOF box
+    if not E.EVAL_SKIPS:
+        ran = {"standard", "animation"} if tier >= 2 else {"standard"}
+        out.extend(unused_rows(raw, src, ran, {n["code"] for n in NOT_RUN}))
     return out
 
 

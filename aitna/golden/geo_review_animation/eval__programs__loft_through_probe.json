@@ -46,17 +46,17 @@
           "canopy",
           "m_canopy",
           0.03271369166978914
-        ],
-        [
-          "vase",
-          "m_vase",
-          0.030404603221588947
-        ],
-        [
-          "hood",
-          "m_hood",
-          0.02741012535399285
-        ],
+        ]
+      ],
+      "parts": [
+        "canopy",
+        "m_canopy"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "vase",
           "cap_pin",
@@ -64,11 +64,36 @@
         ]
       ],
       "parts": [
-        "canopy",
         "cap_pin",
+        "vase"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "hood",
+          "m_hood",
+          0.02741012535399285
+        ]
+      ],
+      "parts": [
         "hood",
-        "m_canopy",
-        "m_hood",
+        "m_hood"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "vase",
+          "m_vase",
+          0.030404603221588947
+        ]
+      ],
+      "parts": [
         "m_vase",
         "vase"
       ],

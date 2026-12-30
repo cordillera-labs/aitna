@@ -28,11 +28,6 @@
       "code": "W-OVERLAP",
       "pairs": [
         [
-          "lamp_globe",
-          "pole",
-          0.14856573586141164
-        ],
-        [
           "base_plinth",
           "pole",
           0.08000000481031168
@@ -40,6 +35,20 @@
       ],
       "parts": [
         "base_plinth",
+        "pole"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "lamp_globe",
+          "pole",
+          0.14856573586141164
+        ]
+      ],
+      "parts": [
         "lamp_globe",
         "pole"
       ],

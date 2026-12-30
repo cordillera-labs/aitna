@@ -36,17 +36,26 @@
       "pairs": [
         [
           "manifold",
-          "manifold_cap",
-          0.13970023558391934
-        ],
-        [
-          "manifold",
           "collar",
           0.05489296929464884
         ]
       ],
       "parts": [
         "collar",
+        "manifold"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "manifold",
+          "manifold_cap",
+          0.13970023558391934
+        ]
+      ],
+      "parts": [
         "manifold",
         "manifold_cap"
       ],

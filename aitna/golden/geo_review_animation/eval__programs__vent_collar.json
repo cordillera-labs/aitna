@@ -23,7 +23,17 @@
           "band",
           "bolts",
           0.024196814662110176
-        ],
+        ]
+      ],
+      "parts": [
+        "band",
+        "bolts"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "band",
           "fins",
@@ -32,7 +42,6 @@
       ],
       "parts": [
         "band",
-        "bolts",
         "fins"
       ],
       "suppressed": false

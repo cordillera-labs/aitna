@@ -2206,8 +2206,9 @@ the exact rewrite.
 **Comments & suppression:** `# …` runs to end of line (the only comment form).
 To silence a *false-positive* lint on an intentional design, add an ignore
 directive in a comment: `# aitna-ignore: I-MOUNT, S-MAGIC` (this line),
-`# aitna-ignore-next: I-CARRY` (the line below), or `# aitna-ignore-file: …`
-(whole file; omit codes ⇒ all). Put it on the line the diagnostic reports.
+`# aitna-ignore-next: I-CARRY` (the line below), or `# aitna-ignore-file: I-LET`
+(whole file). Put it on the line the diagnostic reports. Name each code: a directive
+with no code is `E-IGNORE`, and a code that matches no row is `W-IGNORE`.
 Hard errors (`E-*`) are **never** suppressible — you can't ignore your way to
 VALID; fix the program. The same directive silences the geometry review of
 a build (e.g. `I-CARRY`): put it on the `part … =` line of a part that the row names. Named math constants: `pi`/`π`, `tau`/`τ`, `euler`/`ℯ`, `phi`/`φ`, `plastic`

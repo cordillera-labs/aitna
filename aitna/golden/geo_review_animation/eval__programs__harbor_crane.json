@@ -332,20 +332,20 @@
       "code": "W-OVERLAP",
       "pairs": [
         [
-          "leg_fl",
-          "wheel_fl",
-          0.025200009093089015
-        ],
-        [
-          "leg_fr",
-          "wheel_fr",
-          0.025200009093089015
-        ],
-        [
           "leg_bl",
           "wheel_bl",
           0.025200009093089015
-        ],
+        ]
+      ],
+      "parts": [
+        "leg_bl",
+        "wheel_bl"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "leg_br",
           "wheel_br",
@@ -353,13 +353,37 @@
         ]
       ],
       "parts": [
-        "leg_bl",
         "leg_br",
+        "wheel_br"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "leg_fl",
+          "wheel_fl",
+          0.025200009093089015
+        ]
+      ],
+      "parts": [
         "leg_fl",
+        "wheel_fl"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "leg_fr",
+          "wheel_fr",
+          0.025200009093089015
+        ]
+      ],
+      "parts": [
         "leg_fr",
-        "wheel_bl",
-        "wheel_br",
-        "wheel_fl",
         "wheel_fr"
       ],
       "suppressed": false

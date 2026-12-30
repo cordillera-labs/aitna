@@ -149,59 +149,19 @@
       "pairs": [
         [
           "bus",
-          "strut_pos",
-          0.15000000298025365
-        ],
-        [
-          "bus",
-          "strut_neg",
-          0.15000000298025365
-        ],
-        [
-          "sensor_pod",
-          "nose_cone",
-          0.09452974258158879
-        ],
-        [
-          "sensor_pod",
-          "dish",
-          0.08760215570426665
-        ],
-        [
-          "bus",
-          "sensor_pod",
-          0.06999999376279939
-        ],
-        [
-          "pod_eye",
-          "nose_cone",
-          0.04788602470602767
-        ],
-        [
-          "bus",
-          "mast_rings",
-          0.03587758613182618
-        ],
-        [
-          "bus",
-          "sensor_studs",
-          0.030665785443465578
-        ],
-        [
-          "bus",
           "antenna_mast",
           0.025000005541408674
-        ],
-        [
-          "panel_pos",
-          "strut_pos",
-          0.0199999997473843
-        ],
-        [
-          "panel_neg",
-          "strut_neg",
-          0.019999999747381873
-        ],
+        ]
+      ],
+      "parts": [
+        "antenna_mast",
+        "bus"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "thruster_bell",
           "bell_instruments",
@@ -209,20 +169,158 @@
         ]
       ],
       "parts": [
-        "antenna_mast",
         "bell_instruments",
-        "bus",
-        "dish",
-        "mast_rings",
-        "nose_cone",
-        "panel_neg",
-        "panel_pos",
-        "pod_eye",
-        "sensor_pod",
-        "sensor_studs",
-        "strut_neg",
-        "strut_pos",
         "thruster_bell"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "bus",
+          "mast_rings",
+          0.03587758613182618
+        ]
+      ],
+      "parts": [
+        "bus",
+        "mast_rings"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "bus",
+          "sensor_pod",
+          0.06999999376279939
+        ]
+      ],
+      "parts": [
+        "bus",
+        "sensor_pod"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "bus",
+          "sensor_studs",
+          0.030665785443465578
+        ]
+      ],
+      "parts": [
+        "bus",
+        "sensor_studs"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "bus",
+          "strut_neg",
+          0.15000000298025365
+        ]
+      ],
+      "parts": [
+        "bus",
+        "strut_neg"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "bus",
+          "strut_pos",
+          0.15000000298025365
+        ]
+      ],
+      "parts": [
+        "bus",
+        "strut_pos"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "sensor_pod",
+          "dish",
+          0.08760215570426665
+        ]
+      ],
+      "parts": [
+        "dish",
+        "sensor_pod"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "pod_eye",
+          "nose_cone",
+          0.04788602470602767
+        ]
+      ],
+      "parts": [
+        "nose_cone",
+        "pod_eye"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "sensor_pod",
+          "nose_cone",
+          0.09452974258158879
+        ]
+      ],
+      "parts": [
+        "nose_cone",
+        "sensor_pod"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "panel_neg",
+          "strut_neg",
+          0.019999999747381873
+        ]
+      ],
+      "parts": [
+        "panel_neg",
+        "strut_neg"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "panel_pos",
+          "strut_pos",
+          0.0199999997473843
+        ]
+      ],
+      "parts": [
+        "panel_pos",
+        "strut_pos"
       ],
       "suppressed": false
     },

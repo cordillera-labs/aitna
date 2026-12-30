@@ -128,11 +128,6 @@
       "code": "W-OVERLAP",
       "pairs": [
         [
-          "bracket_upper",
-          "pin_upper",
-          0.004989280991586116
-        ],
-        [
           "bracket_lower",
           "pin_lower",
           0.004989280991586116
@@ -140,8 +135,21 @@
       ],
       "parts": [
         "bracket_lower",
+        "pin_lower"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "bracket_upper",
+          "pin_upper",
+          0.004989280991586116
+        ]
+      ],
+      "parts": [
         "bracket_upper",
-        "pin_lower",
         "pin_upper"
       ],
       "suppressed": false

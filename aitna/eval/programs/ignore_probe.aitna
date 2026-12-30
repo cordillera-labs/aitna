@@ -1,7 +1,8 @@
 # The `# aitna-ignore` directives, in each form, for the checker and for the review of a build.
 #
 # Two rows of the same code stay, `cols` and the pair `tile_c` + `slab_c`, so a kernel that
-# silences too much is as visible as one that silences nothing.
+# silences too much is as visible as one that silences nothing. The comments of `cols` and
+# `slab_c` match no row, which is `W-IGNORE`, one of the checker and one of the review.
 # aitna-ignore-file: I-UNUSED-PARAM
 ignore_probe = shape {
   param spare: distance in 0..1 = 0.5
@@ -12,8 +13,8 @@ ignore_probe = shape {
   # each tile is flush with the top of its slab, which is a z-fight
   part slab_a = cube((rows, size, 0.2))
   part tile_a = cube((0.2, 0.2, 0.1)) |> move((0, 0, 0.05))  # aitna-ignore: W-ZFIGHT
-  part slab_b = cube((cols, size, 0.2)) |> move((1, 0, 0))  # aitna-ignore
+  part slab_b = cube((cols, size, 0.2)) |> move((1, 0, 0))  # aitna-ignore: W-ZFIGHT, W-OVERLAP
   part tile_b = cube((0.2, 0.2, 0.1)) |> move((1, 0, 0.05))
-  part slab_c = cube((rows, size, 0.2)) |> move((2, 0, 0))
+  part slab_c = cube((rows, size, 0.2)) |> move((2, 0, 0))  # aitna-ignore: W-SEAT
   part tile_c = cube((0.2, 0.2, 0.1)) |> move((2, 0, 0.05))
 }

@@ -101,8 +101,9 @@ SEM_CODES = ("E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-POLYGON-FLAT", "E-DECODE", 
 BOUNDARY = [
     # E-NAME (name resolution)
     ("unresolved_name", "d = wibble\n", "E-NAME"),
-    # no `# aitna-ignore` directive silences an error
-    ("ignored_error", "# aitna-ignore-file\nd = wibble  # aitna-ignore: E-NAME\n", "E-NAME"),
+    # `rust/aitna-core/tests/ignore_cases.json` has the rest of the `# aitna-ignore` cases
+    ("ignore_with_no_code", "d = 1  # aitna-ignore\n", "E-IGNORE"),
+    ("ignore_of_nothing", "d = 1  # aitna-ignore: I-LET\n", "W-IGNORE"),
     ("bare_builtin_head_as_value", "d = cyl\n", "E-NAME"),
     ("unknown_head", "d = frobnicate(1)\n", "E-NAME"),
     ("stmt_keyword_as_expr", "d = attach(x)\n", "E-NAME"),

@@ -52,16 +52,6 @@
       "code": "W-OVERLAP",
       "pairs": [
         [
-          "wheel__hub",
-          "wheel__spokes",
-          0.01157520533834527
-        ],
-        [
-          "stem",
-          "wheel__spokes",
-          0.008000001354142923
-        ],
-        [
           "stem",
           "wheel__hub",
           0.006685640321370203
@@ -69,6 +59,35 @@
       ],
       "parts": [
         "stem",
+        "wheel__hub"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "stem",
+          "wheel__spokes",
+          0.008000001354142923
+        ]
+      ],
+      "parts": [
+        "stem",
+        "wheel__spokes"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wheel__hub",
+          "wheel__spokes",
+          0.01157520533834527
+        ]
+      ],
+      "parts": [
         "wheel__hub",
         "wheel__spokes"
       ],

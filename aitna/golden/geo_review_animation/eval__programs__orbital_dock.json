@@ -124,56 +124,6 @@
       "code": "W-OVERLAP",
       "pairs": [
         [
-          "spine",
-          "spoke_x",
-          0.48775013839665005
-        ],
-        [
-          "spine",
-          "spoke_y",
-          0.48775013839665005
-        ],
-        [
-          "spine",
-          "band_a",
-          0.24697010996605134
-        ],
-        [
-          "spine",
-          "band_b",
-          0.24697010943575542
-        ],
-        [
-          "spine",
-          "collars",
-          0.18959321758781444
-        ],
-        [
-          "habitat",
-          "dock_pylon_2__boom",
-          0.15729579424937387
-        ],
-        [
-          "habitat",
-          "spoke_x",
-          0.15605383830680922
-        ],
-        [
-          "habitat",
-          "spoke_y",
-          0.15605383781725027
-        ],
-        [
-          "habitat",
-          "dock_pylon_2__tip_plate",
-          0.10173393035142098
-        ],
-        [
-          "spoke_x",
-          "spoke_y",
-          0.049892944517302924
-        ],
-        [
           "band_a",
           "mast_pylon__boom",
           0.004989338712299413
@@ -181,13 +131,155 @@
       ],
       "parts": [
         "band_a",
+        "mast_pylon__boom"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "spine",
+          "band_a",
+          0.24697010996605134
+        ]
+      ],
+      "parts": [
+        "band_a",
+        "spine"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "spine",
+          "band_b",
+          0.24697010943575542
+        ]
+      ],
+      "parts": [
         "band_b",
+        "spine"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "spine",
+          "collars",
+          0.18959321758781444
+        ]
+      ],
+      "parts": [
         "collars",
+        "spine"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "habitat",
+          "dock_pylon_2__boom",
+          0.15729579424937387
+        ]
+      ],
+      "parts": [
         "dock_pylon_2__boom",
+        "habitat"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "habitat",
+          "dock_pylon_2__tip_plate",
+          0.10173393035142098
+        ]
+      ],
+      "parts": [
         "dock_pylon_2__tip_plate",
+        "habitat"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "habitat",
+          "spoke_x",
+          0.15605383830680922
+        ]
+      ],
+      "parts": [
         "habitat",
-        "mast_pylon__boom",
+        "spoke_x"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "habitat",
+          "spoke_y",
+          0.15605383781725027
+        ]
+      ],
+      "parts": [
+        "habitat",
+        "spoke_y"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "spine",
+          "spoke_x",
+          0.48775013839665005
+        ]
+      ],
+      "parts": [
         "spine",
+        "spoke_x"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "spine",
+          "spoke_y",
+          0.48775013839665005
+        ]
+      ],
+      "parts": [
+        "spine",
+        "spoke_y"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "spoke_x",
+          "spoke_y",
+          0.049892944517302924
+        ]
+      ],
+      "parts": [
         "spoke_x",
         "spoke_y"
       ],

@@ -29,22 +29,41 @@
       "pairs": [
         [
           "base",
-          "coral",
-          0.120919
-        ],
-        [
-          "collar",
-          "coral",
-          0.0443128
-        ],
-        [
-          "base",
           "collar",
           0.03
         ]
       ],
       "parts": [
         "base",
+        "collar"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "base",
+          "coral",
+          0.120919
+        ]
+      ],
+      "parts": [
+        "base",
+        "coral"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "collar",
+          "coral",
+          0.0443128
+        ]
+      ],
+      "parts": [
         "collar",
         "coral"
       ],

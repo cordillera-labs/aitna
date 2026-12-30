@@ -76,44 +76,124 @@
       "pairs": [
         [
           "block",
-          "face_c",
-          0.024999998556521023
-        ],
-        [
-          "block",
-          "face_edge",
-          0.02499999855647946
-        ],
-        [
-          "block",
-          "face_band__3__stud",
-          0.02000000338544609
-        ],
-        [
-          "block",
-          "face_band__4__stud",
-          0.020000003385435335
-        ],
-        [
-          "block",
-          "face_band__5__stud",
-          0.020000003385379477
-        ],
+          "face_band__0__stud",
+          0.01999999974737875
+        ]
+      ],
+      "parts": [
+        "block",
+        "face_band__0__stud"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "block",
           "face_band__1__stud",
           0.019999999747517528
-        ],
+        ]
+      ],
+      "parts": [
+        "block",
+        "face_band__1__stud"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "block",
           "face_band__2__stud",
           0.019999999747380138
-        ],
+        ]
+      ],
+      "parts": [
+        "block",
+        "face_band__2__stud"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "block",
-          "face_band__0__stud",
-          0.01999999974737875
-        ],
+          "face_band__3__stud",
+          0.02000000338544609
+        ]
+      ],
+      "parts": [
+        "block",
+        "face_band__3__stud"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "block",
+          "face_band__4__stud",
+          0.020000003385435335
+        ]
+      ],
+      "parts": [
+        "block",
+        "face_band__4__stud"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "block",
+          "face_band__5__stud",
+          0.020000003385379477
+        ]
+      ],
+      "parts": [
+        "block",
+        "face_band__5__stud"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "block",
+          "face_c",
+          0.024999998556521023
+        ]
+      ],
+      "parts": [
+        "block",
+        "face_c"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "block",
+          "face_edge",
+          0.02499999855647946
+        ]
+      ],
+      "parts": [
+        "block",
+        "face_edge"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "face_band__0__stud",
           "face_edge",
@@ -121,14 +201,7 @@
         ]
       ],
       "parts": [
-        "block",
         "face_band__0__stud",
-        "face_band__1__stud",
-        "face_band__2__stud",
-        "face_band__3__stud",
-        "face_band__4__stud",
-        "face_band__5__stud",
-        "face_c",
         "face_edge"
       ],
       "suppressed": false

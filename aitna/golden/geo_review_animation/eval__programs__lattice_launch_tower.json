@@ -28,11 +28,6 @@
       "code": "W-OVERLAP",
       "pairs": [
         [
-          "struts",
-          "upper_joints",
-          0.10976447806793724
-        ],
-        [
           "feet",
           "struts",
           0.10000000353902821
@@ -40,6 +35,20 @@
       ],
       "parts": [
         "feet",
+        "struts"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "struts",
+          "upper_joints",
+          0.10976447806793724
+        ]
+      ],
+      "parts": [
         "struts",
         "upper_joints"
       ],

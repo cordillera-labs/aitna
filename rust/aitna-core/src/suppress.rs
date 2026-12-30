@@ -4,19 +4,28 @@
 //!
 //! The checker, the geometry review and the build notes of an export each drop a row
 //! that a directive covers. A code of severity `error` stays, and so does every `E-` code
-//! of the review: no source can silence its way to VALID.
+//! of the review: no source can silence its way to VALID. A directive that names no code is
+//! `E-IGNORE`, and a code that matches no row is `W-IGNORE`.
 
 use std::collections::{HashMap, HashSet};
 
-/// The codes that one directive names. `None` is each code.
-type Codes = Option<HashSet<String>>;
+/// One `# aitna-ignore…` comment.
+#[derive(Debug)]
+pub struct Directive {
+    /// Its own line, from 1.
+    pub line: u32,
+    /// The byte offset of the word `aitna-ignore` in the source.
+    pub at: usize,
+    /// The line that it covers. `None` is the whole file.
+    pub target: Option<u32>,
+    /// The codes in the order of the text. An empty list names no code, and hides nothing.
+    pub codes: Vec<String>,
+}
 
 /// The directives of one source text.
 #[derive(Debug, Default)]
 pub struct Suppressions {
-    file: Vec<Codes>,
-    /// line (from 1) -> the directives for it
-    line: HashMap<u32, Vec<Codes>>,
+    pub directives: Vec<Directive>,
     /// part name -> the line of its last `part <name> =`
     parts: HashMap<String, u32>,
 }
@@ -26,35 +35,40 @@ fn word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
-/// The first directive of a comment: its kind (`""`, `"-next"`, `"-file"`) and the text after it.
-fn directive(comment: &str) -> Option<(&'static str, &str)> {
-    const WORD: &str = "aitna-ignore";
-    comment.match_indices(WORD).find_map(|(at, _)| {
-        let rest = &comment[at + WORD.len()..];
+const WORD: &str = "aitna-ignore";
+
+/// The first directive of a line at or after `from`: its place, its kind (`""`, `"-next"`,
+/// `"-file"`) and the text after it.
+fn directive(line: &str, from: usize) -> Option<(usize, &'static str, &str)> {
+    line[from..].match_indices(WORD).find_map(|(at, _)| {
+        let rest = &line[from + at + WORD.len()..];
         // the longer word first, and the plain one when a letter follows it (`-nextdoor`)
         ["-next", "-file", ""].into_iter().find_map(|kind| {
             let after = rest.strip_prefix(kind)?;
-            (!after.starts_with(word)).then_some((kind, after))
+            (!after.starts_with(word)).then_some((from + at, kind, after))
         })
     })
 }
 
 /// The codes in the text of a directive, up to the next comment marker.
-fn codes(text: &str) -> Codes {
+fn codes(text: &str) -> Vec<String> {
     let end = [text.find('#'), text.find("--")].into_iter().flatten().min();
     let text = &text.as_bytes()[..end.unwrap_or(text.len())];
     let tail = |b: &u8| b.is_ascii_uppercase() || b.is_ascii_digit() || *b == b'-';
-    let (mut out, mut i) = (HashSet::new(), 0);
+    let (mut out, mut i) = (Vec::new(), 0);
     while i + 2 < text.len() {
         if text[i].is_ascii_uppercase() && text[i + 1] == b'-' && tail(&text[i + 2]) {
             let n = text[i + 2..].iter().take_while(|b| tail(b)).count();
-            out.insert(String::from_utf8_lossy(&text[i..i + 2 + n]).into_owned());
+            let code = String::from_utf8_lossy(&text[i..i + 2 + n]).into_owned();
+            if !out.contains(&code) {
+                out.push(code);
+            }
             i += 2 + n;
         } else {
             i += 1;
         }
     }
-    (!out.is_empty()).then_some(out)
+    out
 }
 
 /// The name in a line `part <name> =`.
@@ -66,23 +80,62 @@ fn part_name(line: &str) -> Option<&str> {
         .then_some(&name[..end])
 }
 
+impl Directive {
+    fn takes(&self, line: u32) -> bool {
+        self.target.is_none_or(|t| t == line)
+    }
+
+    /// The text of `E-IGNORE`, for a directive that names no code.
+    pub fn no_code(&self) -> String {
+        let kind = match self.target {
+            None => "-file",
+            Some(t) if t > self.line => "-next",
+            _ => "",
+        };
+        format!(
+            "this `aitna-ignore` names no code, so it hides nothing. Write the code of the row, \
+             for example `# aitna-ignore{kind}: I-LET`"
+        )
+    }
+}
+
+/// The places of `vocab.CODES` that can emit `code`.
+fn places(code: &str) -> &'static [&'static str] {
+    let table = crate::signature_table::CODES;
+    table.binary_search_by_key(&code, |(c, _)| c).map_or(&[], |i| table[i].1)
+}
+
 impl Suppressions {
     pub fn scan(src: &str) -> Suppressions {
         let mut out = Suppressions::default();
+        let mut start = 0;
         for (line, text) in (1u32..).zip(src.split('\n')) {
+            let begin = start;
+            start += text.len() + 1;
             if let Some(name) = part_name(text) {
                 out.parts.insert(name.to_string(), line);
             }
             // `--` is the comment marker of the source before the grammar freeze
-            let Some(at) = [text.find('#'), text.find("--")].into_iter().flatten().min() else {
+            let marks = [text.find('#').map(|i| (i, 1)), text.find("--").map(|i| (i, 2))];
+            let Some((mark, width)) = marks.into_iter().flatten().min() else { continue };
+            let Some((at, kind, rest)) = directive(text, mark + width) else { continue };
+            // a directive in backticks is quoted text
+            if text[mark..at].matches('`').count() % 2 == 1 {
                 continue;
-            };
-            let Some((kind, rest)) = directive(&text[at..]) else { continue };
-            match kind {
-                "-file" => out.file.push(codes(rest)),
-                "-next" => out.line.entry(line + 1).or_default().push(codes(rest)),
-                _ => out.line.entry(line).or_default().push(codes(rest)),
             }
+            let codes = codes(rest);
+            // with no code, only the form of a directive is one: at a comment marker, or with a colon
+            let head = text[..at].trim_end();
+            let formed = head.ends_with('#') || head.ends_with("--") || rest.trim_start().starts_with(':');
+            if codes.is_empty() && !formed {
+                continue;
+            }
+            let target = match kind {
+                "-file" => None,
+                "-next" => Some(line + 1),
+                _ => Some(line),
+            };
+            out.directives.push(Directive { line, at: begin + at, target, codes });
         }
         out
     }
@@ -90,9 +143,7 @@ impl Suppressions {
     /// Does a directive cover `code` on `line`? Line 0 is a row with no line: only a directive
     /// for the file covers it.
     pub fn covers(&self, code: &str, line: u32) -> bool {
-        let names = |c: &Codes| c.as_ref().is_none_or(|c| c.contains(code));
-        self.file.iter().any(names)
-            || self.line.get(&line).is_some_and(|l| l.iter().any(names))
+        self.directives.iter().any(|d| d.takes(line) && d.codes.iter().any(|c| c == code))
     }
 
     /// Is this row of the checker silenced?
@@ -106,10 +157,61 @@ impl Suppressions {
         if code.starts_with("E-") {
             return false;
         }
-        let mut lines = parts.iter().filter_map(|p| self.parts.get(p)).peekable();
-        if lines.peek().is_none() {
-            return self.covers(code, 0);
+        self.lines(parts).iter().any(|l| self.covers(code, *l))
+    }
+
+    /// The line of each part of a row, and line 0 for a row with no known part.
+    pub fn lines(&self, parts: &[String]) -> Vec<u32> {
+        let lines: Vec<u32> = parts.iter().filter_map(|p| self.parts.get(p).copied()).collect();
+        if lines.is_empty() {
+            vec![0]
+        } else {
+            lines
         }
-        lines.any(|l| self.covers(code, *l))
+    }
+
+    /// Each code of a directive that no row of this command matches, with the text of the
+    /// `W-IGNORE` row. `rows` holds `(code, line)`. `ran` holds the places of `vocab.CODES` that
+    /// this command ran, and `quiet` tells a code of them whose rule did not run. A code that no
+    /// kernel has is a fact of the checker. The twin is `checker.py::unused_ignores`.
+    pub fn unused(
+        &self,
+        rows: &HashSet<(String, u32)>,
+        ran: &[&str],
+        quiet: impl Fn(&str) -> bool,
+    ) -> Vec<(&Directive, String)> {
+        let check = ran.contains(&"check");
+        let mut out = Vec::new();
+        for d in &self.directives {
+            for code in &d.codes {
+                let at = places(code);
+                let error = code.starts_with("E-") && !at.is_empty(); // it can match, and it stays
+                let matches = || rows.iter().any(|(c, l)| c == code && d.takes(*l));
+                if code == "W-IGNORE" || !error && matches() {
+                    continue;
+                }
+                if error {
+                    out.extend(check.then(|| {
+                        let why = "is an error, and no comment can hide an error";
+                        (d, format!("this ignore hides nothing: `{code}` {why}"))
+                    }));
+                    continue;
+                }
+                let why = if at.is_empty() {
+                    let legal: Vec<&str> =
+                        crate::signature_table::CODES.iter().map(|(c, _)| *c).collect();
+                    let near = crate::signatures::nearest_name(code, &legal);
+                    let hint = near.map(|n| format!(". Did you mean `{n}`?")).unwrap_or_default();
+                    check.then(|| format!("`{code}` is not a code{hint}"))
+                } else if at.iter().all(|p| ran.contains(p)) && !quiet(code) {
+                    let place = d.target.map_or("in this file".into(), |t| format!("on line {t}"));
+                    Some(format!("there is no `{code}` {place}. Remove the code from the comment"))
+                } else {
+                    None
+                };
+                out.extend(why.map(|w| (d, format!("this ignore matches nothing: {w}"))));
+            }
+        }
+        out
     }
 }

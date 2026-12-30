@@ -17,7 +17,7 @@ import os
 
 from ..parser_postfreeze import parse
 from .. import ast as A
-from ..checker import check_text, scan_suppressions, unsuppressed
+from ..checker import check_text, scan_suppressions, unsuppressed, unused_rows
 from . import evaluator as E
 from . import geo as G
 
@@ -240,7 +240,7 @@ def test_suppressions():
     ok("sup: file scope only its code", not f.covers("I-CARRY", 99))
 
     allc = scan_suppressions("part a = cube 1  -- aitna-ignore\n")
-    ok("sup: no codes ⇒ all", allc.covers("I-CARRY", 1) and allc.covers("W-ZFIGHT", 1))
+    ok("sup: no codes hide nothing", not allc.covers("I-CARRY", 1) and not allc.directives[0].codes)
 
 
 def test_ignore_table():
@@ -252,12 +252,22 @@ def test_ignore_table():
         ok(f"ignore, the scan of {case['src']!r}",
            all(sup.covers(*r) for r in case["covers"]) and not any(sup.covers(*r) for r in case["not"]))
     for case in table["check"]:
-        got = [d.code for d in check_text(case["src"]).diagnostics]
+        diags = check_text(case["src"]).diagnostics
+        got = [d.code for d in diags]
         ok(f"ignore, the checker on {case['src']!r}", got == case["codes"], f"{got}")
+        if "line" in case:
+            d = diags[-1]
+            at = case["src"].split("\n")[d.line - 1][d.col - 1:]
+            ok(f"ignore, the text for {case['src']!r}",
+               d.line == case["line"] and case["text"] in d.msg and at.startswith("aitna-ignore"), str(d))
     for case in table["review"]:
         got = [[c, p, not unsuppressed([{"code": c, "parts": p}], case["src"])]
                for c, p, _ in case["rows"]]
         ok(f"ignore, a review of {case['src']!r}", got == case["rows"], f"{got}")
+    for case in table["unused"]:
+        got = [a["msg"] for a in unused_rows([{"code": c, "parts": p} for c, p in case["rows"]],
+                                             case["src"], case["ran"], case["not_run"])]
+        ok(f"ignore, the unused codes of {case['src']!r}", got == case["says"], f"{got}")
 
 
 def test_rig_tree():

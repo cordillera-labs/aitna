@@ -61,19 +61,34 @@
       "pairs": [
         [
           "tank",
-          "neck",
-          0.010000020246350286
-        ],
-        [
-          "tank",
           "bracket",
           0.0050000026653280825
-        ],
+        ]
+      ],
+      "parts": [
+        "bracket",
+        "tank"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "head",
           "hose",
           0.0014514029390186437
-        ],
+        ]
+      ],
+      "parts": [
+        "head",
+        "hose"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "hose",
           "nozzle",
@@ -81,11 +96,22 @@
         ]
       ],
       "parts": [
-        "bracket",
-        "head",
         "hose",
+        "nozzle"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "tank",
+          "neck",
+          0.010000020246350286
+        ]
+      ],
+      "parts": [
         "neck",
-        "nozzle",
         "tank"
       ],
       "suppressed": false

@@ -36,16 +36,6 @@
       "code": "W-OVERLAP",
       "pairs": [
         [
-          "mast",
-          "arm",
-          0.019957177365771798
-        ],
-        [
-          "mast",
-          "board",
-          0.015293481738057281
-        ],
-        [
           "arm",
           "board",
           0.009999983730149521
@@ -53,6 +43,35 @@
       ],
       "parts": [
         "arm",
+        "board"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "mast",
+          "arm",
+          0.019957177365771798
+        ]
+      ],
+      "parts": [
+        "arm",
+        "mast"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "mast",
+          "board",
+          0.015293481738057281
+        ]
+      ],
+      "parts": [
         "board",
         "mast"
       ],

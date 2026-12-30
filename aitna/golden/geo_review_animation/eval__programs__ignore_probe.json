@@ -14,7 +14,7 @@
         "slab_b",
         "tile_b"
       ],
-      "suppressed": true
+      "suppressed": false
     },
     {
       "code": "I-LOOSE",
@@ -25,18 +25,13 @@
       "suppressed": false
     },
     {
+      "code": "W-IGNORE",
+      "parts": [],
+      "suppressed": false
+    },
+    {
       "code": "W-OVERLAP",
       "pairs": [
-        [
-          "slab_c",
-          "tile_c",
-          0.1
-        ],
-        [
-          "slab_b",
-          "tile_b",
-          0.1
-        ],
         [
           "slab_a",
           "tile_a",
@@ -45,13 +40,39 @@
       ],
       "parts": [
         "slab_a",
+        "tile_a"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "slab_b",
+          "tile_b",
+          0.1
+        ]
+      ],
+      "parts": [
         "slab_b",
-        "slab_c",
-        "tile_a",
-        "tile_b",
-        "tile_c"
+        "tile_b"
       ],
       "suppressed": true
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "slab_c",
+          "tile_c",
+          0.1
+        ]
+      ],
+      "parts": [
+        "slab_c",
+        "tile_c"
+      ],
+      "suppressed": false
     },
     {
       "code": "W-ZFIGHT",

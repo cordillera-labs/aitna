@@ -246,7 +246,7 @@ pub fn severity(code: &str) -> &'static str {
         "E-REL-SUBJECT", "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT",
         "E-REL-CSG", "E-PORT-VARIANT", "E-PORT-PLACED", "E-FINISH-NOWITH",
         "E-RELIEF-NODEPTH", "E-RANGE-CHAIN", "E-UNIT-DIV", "E-POLYGON-FLAT", "E-DECODE",
-        "E-TEX-CHANNEL", "E-TEX-METRIC", "E-SHADOW-HEAD", "E-UNBUILT",
+        "E-TEX-CHANNEL", "E-TEX-METRIC", "E-SHADOW-HEAD", "E-UNBUILT", "E-IGNORE",
     ];
     if HARD_SEV.contains(&code) {
         "error"
@@ -323,19 +323,36 @@ pub fn check_in_with_styles_src(
     s.styles_on = expand_styles(styles);
     s.root_src = src.map(str::to_string);
     s.run(program);
-    unsilenced(s.diags, src)
+    unsilenced(s.diags, src, &s.styles_on)
 }
 
 /// The diagnostics that no `# aitna-ignore` directive of the root file covers
 /// ([`crate::suppress`]). Each front end reads the checker through an entry that takes the
 /// source text, so a directive has the same effect in the CLI and in the IDE.
-fn unsilenced(mut diags: Vec<SemDiag>, src: Option<&str>) -> Vec<SemDiag> {
-    if let Some(src) = src {
-        let sup = crate::suppress::Suppressions::scan(src);
-        let ends: Vec<usize> = src.match_indices('\n').map(|(i, _)| i).collect();
-        let line = |at: u32| 1 + ends.partition_point(|&e| e < at as usize) as u32;
-        diags.retain(|d| !sup.silences(d.code, line(d.span.start)));
-    }
+fn unsilenced(mut diags: Vec<SemDiag>, src: Option<&str>, styles_on: &HashSet<String>) -> Vec<SemDiag> {
+    let Some(src) = src else { return diags };
+    let sup = crate::suppress::Suppressions::scan(src);
+    let ends: Vec<usize> = src.match_indices('\n').map(|(i, _)| i).collect();
+    let line = |d: &SemDiag| 1 + ends.partition_point(|&e| e < d.span.start as usize) as u32;
+    let row = |d: &crate::suppress::Directive, code, msg| SemDiag {
+        code,
+        msg,
+        span: Span { start: d.at as u32, end: (d.at + "aitna-ignore".len()) as u32 },
+    };
+    let bare = sup.directives.iter().filter(|d| d.codes.is_empty());
+    let mut extra: Vec<SemDiag> = bare.map(|d| row(d, "E-IGNORE", d.no_code())).collect();
+    let rows = diags.iter().map(|d| (d.code.to_string(), line(d))).collect();
+    // after an error the checker can stop before a rule, so only a wrong code is a fact then
+    let broken = diags.iter().any(|d| severity(d.code) == "error");
+    let quiet = |c: &str| {
+        broken || c.strip_prefix("S-").is_some_and(|r| {
+            !styles_on.contains("all") && !styles_on.contains(&r.to_lowercase())
+        })
+    };
+    let unused = sup.unused(&rows, &["check"], quiet);
+    extra.extend(unused.into_iter().map(|(d, msg)| row(d, "W-IGNORE", msg)));
+    diags.append(&mut extra);
+    diags.retain(|d| !sup.silences(d.code, line(d)));
     diags
 }
 
@@ -398,7 +415,7 @@ pub fn check_full_src(
     s.root_src = src.map(str::to_string);
     s.run(program);
     CheckOut {
-        diags: unsilenced(s.diags, src),
+        diags: unsilenced(s.diags, src, &s.styles_on),
         shapes: s.shapes,
         rigs: s.rigs.into_iter().collect(),
     }

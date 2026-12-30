@@ -57,12 +57,32 @@
           "columns",
           "crosshead",
           0.06999993389213503
-        ],
+        ]
+      ],
+      "parts": [
+        "columns",
+        "crosshead"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "columns",
           "lower_tie",
           0.05999999560427805
-        ],
+        ]
+      ],
+      "parts": [
+        "columns",
+        "lower_tie"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "flywheel",
           "connecting_rod",
@@ -70,11 +90,8 @@
         ]
       ],
       "parts": [
-        "columns",
         "connecting_rod",
-        "crosshead",
-        "flywheel",
-        "lower_tie"
+        "flywheel"
       ],
       "suppressed": false
     },

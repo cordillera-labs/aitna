@@ -23,7 +23,17 @@
           "body",
           "handle",
           0.010000020246398945
-        ],
+        ]
+      ],
+      "parts": [
+        "body",
+        "handle"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "body",
           "neck",
@@ -32,7 +42,6 @@
       ],
       "parts": [
         "body",
-        "handle",
         "neck"
       ],
       "suppressed": false

@@ -43,7 +43,7 @@ HARD = {"E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF",
         "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT", "E-REL-CSG",
         "E-PORT-VARIANT", "E-PORT-PLACED",
         "E-FINISH-NOWITH", "E-RELIEF-NODEPTH", "E-RANGE-CHAIN", "E-UNIT-DIV", "E-POLYGON-FLAT",
-        "E-DECODE", "E-TEX-CHANNEL", "E-TEX-METRIC", "E-SHADOW-HEAD", "E-UNBUILT"}
+        "E-DECODE", "E-TEX-CHANNEL", "E-TEX-METRIC", "E-SHADOW-HEAD", "E-UNBUILT", "E-IGNORE"}
 
 # F17: the cond-3 continuation words — reserved as BINDING NAMES (E-BIND). They
 # continue a statement across a newline, so binding one as a name is ambiguous for
@@ -130,18 +130,21 @@ _CODE_RE = _re.compile(r"[A-Z]-[A-Z0-9-]+")   # E-/W-/I-/N-/S- severity prefixes
 _DIRECTIVE_RE = _re.compile(r"aitna-ignore(-next|-file)?\b\s*:?\s*(.*)")
 
 
+@dataclass
+class _Directive:
+    line: int                # its own line and column
+    col: int
+    target: Optional[int]    # the line that it covers; None = the whole file
+    codes: list              # in the order of the text; empty = it names no code
+
+
 class _Suppressions:
-    """Per-line / per-file lint suppression parsed from `# aitna-ignore…` (or `--` pre-freeze)
-    comments. Hard errors are NEVER suppressible (checked at the call site)."""
+    """The `# aitna-ignore…` directives of one source text (`--` before the grammar freeze)."""
     def __init__(self):
-        self.file: set = set()           # codes; '*' = all
-        self.line: Dict[int, set] = {}   # line -> codes ('*' = all)
+        self.directives: List[_Directive] = []
 
     def covers(self, code: str, ln: int) -> bool:
-        if "*" in self.file or code in self.file:
-            return True
-        s = self.line.get(ln)
-        return bool(s and ("*" in s or code in s))
+        return any(code in d.codes and d.target in (None, ln) for d in self.directives)
 
 
 def scan_suppressions(src: str) -> _Suppressions:
@@ -157,31 +160,105 @@ def scan_suppressions(src: str) -> _Suppressions:
         if not starts:
             continue
         p, width = min(starts)
-        body = raw[p + width:]
         # The directive may sit ANYWHERE in the comment, not only at its head: the
         # natural authoring order is prose first, machine directive appended
-        # (`# wheel web  # aitna-ignore: I-LET`), and a suppression that silently
-        # does nothing is worse than one that is strict and says so.
-        m = _DIRECTIVE_RE.search(body)
-        if not m:
+        # (`# wheel web  # aitna-ignore: I-LET`).
+        m = _DIRECTIVE_RE.search(raw, p + width)
+        # a directive in backticks is quoted text
+        if not m or raw.count("`", p, m.start()) % 2:
             continue
         kind = m.group(1) or ""                  # '', '-next', '-file'
         # Codes bind only up to the NEXT comment marker, so a rationale appended
         # after the directive ("# aitna-ignore: I-LET  # unlike W-ZFIGHT, this
         # one is fine") can't silently enlist the codes it merely mentions.
-        codes = set(_CODE_RE.findall(
-            _re.split(r"#|--", m.group(2))[0]))
-        payload = codes if codes else {"*"}      # no codes named ⇒ all
-        if kind == "-file":
-            sup.file |= payload
-        elif kind == "-next":
-            sup.line.setdefault(idx + 1, set()).update(payload)
-        else:
-            sup.line.setdefault(idx, set()).update(payload)
+        codes = list(dict.fromkeys(_CODE_RE.findall(_re.split(r"#|--", m.group(2))[0])))
+        # with no code, only the form of a directive is one: at a comment marker, or with a colon
+        if not codes and not (raw[:m.start()].rstrip().endswith(("#", "--"))
+                              or raw[m.end(1) if m.group(1) else m.start() + len("aitna-ignore"):]
+                              .lstrip().startswith(":")):
+            continue
+        sup.directives.append(_Directive(
+            idx, m.start() + 1, None if kind == "-file" else idx + (kind == "-next"), codes))
     return sup
 
 
+def unused_rows(advs, src: str, ran, not_run=()) -> list:
+    """The `W-IGNORE` rows of a review: the directives of `src` that match no row of `advs`."""
+    sup, lines = scan_suppressions(src), _part_lines(src)
+    rows = {(a["code"], ln) for a in advs for ln in _row_lines(a["parts"], lines)}
+    return [{"code": "W-IGNORE", "parts": [], "msg": f"line {d.line}: {text}"}
+            for d, text in unused_ignores(sup, rows, ran, lambda c: c in not_run)]
+
+
+def _ran(places, ran) -> bool:
+    """Did this command run every rule that can emit the code? `ran` is a set of places."""
+    return bool(places) and all(p in ran for p in places)
+
+
+def unused_ignores(sup, rows, ran, quiet=lambda code: False) -> list:
+    """`(directive, text)` for each code of a directive that no row of this command matches. `rows`
+    holds `(code, line)`, and line 0 is a row with no line. `ran` holds the places of
+    `vocab.CODES` that this command ran, and `quiet` tells a code of them whose rule did not run.
+    A code that no kernel has is a fact of the checker. `suppress.rs::unused` is the twin."""
+    legal = sorted({c for cs in vocab.CODES.values() for c in cs})
+    out = []
+    for d in sup.directives:
+        for code in d.codes:
+            places = vocab.code_places(code)
+            error = code.startswith("E-") and bool(places)      # it can match, and it stays
+            if code == "W-IGNORE" or not error and any(
+                    c == code and d.target in (None, ln) for c, ln in rows):
+                continue
+            if not places:
+                if "check" not in ran:
+                    continue
+                near = vocab.nearest_name(code, legal)
+                why = f"`{code}` is not a code" + (f". Did you mean `{near}`?" if near else "")
+            elif error:
+                if "check" not in ran:
+                    continue
+                why = None
+            elif not _ran(places, ran) or quiet(code):
+                continue
+            else:
+                where = "in this file" if d.target is None else f"on line {d.target}"
+                why = f"there is no `{code}` {where}. Remove the code from the comment"
+            out.append((d, f"this ignore matches nothing: {why}" if why else
+                        f"this ignore hides nothing: `{code}` is an error, and no comment can hide an error"))
+    return out
+
+
+_NO_CODE = ("this `aitna-ignore` names no code, so it hides nothing. Write the code of the row, for "
+            "example `# aitna-ignore{}: I-LET`")
+
+
+def apply_ignores(res, src: str, ran) -> None:
+    """Drop the rows that a directive covers, and add the rows about the directives themselves.
+    `ran(code)` tells if the options of this run let the rule of `code` report."""
+    sup, diags = scan_suppressions(src), res.diagnostics
+    kind = lambda d: "-file" if d.target is None else "-next" if d.target > d.line else ""
+    extra = [Diagnostic("E-IGNORE", _NO_CODE.format(kind(d)), d.line, d.col)
+             for d in sup.directives if not d.codes]
+    rows = {(d.code, d.line) for d in diags}
+    # after an error the checker can stop before a rule, so only a wrong code is a fact then
+    broken = any(d.code in HARD for d in diags)
+    extra += [Diagnostic("W-IGNORE", text, d.line, d.col) for d, text in
+              unused_ignores(sup, rows, {"check"}, lambda c: broken or not ran(c))]
+    res.diagnostics = [d for d in diags if d.code in HARD or not sup.covers(d.code, d.line)]
+    res.diagnostics += [d for d in extra if d.code in HARD or not sup.covers(d.code, d.line)]
+
+
 _PART_RE = _re.compile(r"\s*part\s+(\w+)\s*=")
+
+
+def _part_lines(src: str) -> dict:
+    """part name -> the line of its last `part <name> =`"""
+    return {m.group(1): i for i, raw in enumerate(src.split("\n"), 1) if (m := _PART_RE.match(raw))}
+
+
+def _row_lines(parts, lines) -> list:
+    """The line of each part of a row of a build, and line 0 for a row with no known part."""
+    return [lines[p] for p in parts if p in lines] or [0]
 
 
 def unsuppressed(advs, src: str) -> list:
@@ -189,11 +266,9 @@ def unsuppressed(advs, src: str) -> list:
     no line, so it reads the line of each part that it names, and without one line 0, which
     only a directive for the file covers. `suppress.rs::silences_parts` is the twin."""
     sup = scan_suppressions(src)
-    lines = {m.group(1): i for i, raw in enumerate(src.split("\n"), 1)
-             if (m := _PART_RE.match(raw))}
+    lines = _part_lines(src)
     return [a for a in advs
-            if not any(sup.covers(a["code"], ln)
-                       for ln in [lines[p] for p in a["parts"] if p in lines] or [0])]
+            if not any(sup.covers(a["code"], ln) for ln in _row_lines(a["parts"], lines))]
 
 
 @dataclass
@@ -416,7 +491,7 @@ def _block_names(e) -> set:
 
 class Checker:
     def __init__(self, name: str, library: bool = False, improvements: bool = True,
-                 styles=None, suppress=None, base_dir=None, notices: bool = True,
+                 styles=None, base_dir=None, notices: bool = True,
                  _imp_cache=None, _imp_stack=None, _modtypes=None, _modrigs=None,
                  _modsigs=None):
         self.name = name
@@ -442,7 +517,6 @@ class Checker:
         self.export_types: Dict[str, Type] = {}
         self.improvements = improvements   # surface I-* suggestions?
         self.notices = notices             # surface N-* intent-reconciliation notices?
-        self.suppress = suppress           # _Suppressions (per-line/-file ignores)
         # enabled S-* style rules (opt-in; profiles expand to rule sets; "all")
         expanded = set()
         for r in (styles or ()):
@@ -490,20 +564,20 @@ class Checker:
         self._ease_words: set = set()
 
     # -- diagnostics --
-    def err(self, code, msg, node):
-        if code.startswith("I-") and not self.improvements:
-            return                          # improvements suppressed
-        if code.startswith("N-") and not self.notices:
-            return                          # notices suppressed
+    def reports(self, code) -> bool:
+        """Do the options of this run let `code` report?"""
+        if code.startswith("I-"):
+            return self.improvements
+        if code.startswith("N-"):
+            return self.notices
         if code.startswith("S-"):           # style rules are opt-in, per rule
-            rule = code[2:].lower()
-            if "all" not in self.styles_on and rule not in self.styles_on:
-                return
-        ln = getattr(node, "line", 0); cl = getattr(node, "col", 0)
-        # `# aitna-ignore` suppression — never silences a hard error (a program
-        # can't ignore its way to VALID).
-        if code not in HARD and self.suppress is not None and self.suppress.covers(code, ln):
+            return "all" in self.styles_on or code[2:].lower() in self.styles_on
+        return True
+
+    def err(self, code, msg, node):
+        if not self.reports(code):
             return
+        ln = getattr(node, "line", 0); cl = getattr(node, "col", 0)
         # dedup: an expression re-inferred (e.g. a part expr walked twice) would emit an
         # expression-level lint twice at the SAME site — identical (code, line, col, msg)
         # is always redundant.
@@ -8033,9 +8107,10 @@ def check_text(src: str, name: str = "<src>", library: bool = False,
     # string with no path).
     if base_dir is None and os.path.dirname(name):
         base_dir = os.path.dirname(os.path.abspath(name))
-    return Checker(name, library, improvements, styles,
-                   suppress=scan_suppressions(src), base_dir=base_dir,
-                   notices=notices).run(stmts)
+    checker = Checker(name, library, improvements, styles, base_dir=base_dir, notices=notices)
+    res = checker.run(stmts)
+    apply_ignores(res, src, checker.reports)
+    return res
 
 
 def check_file(path: str, library: bool = False, improvements: bool = True,

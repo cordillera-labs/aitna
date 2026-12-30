@@ -31,7 +31,17 @@
           "pole_back",
           "cloth",
           0.00383806
-        ],
+        ]
+      ],
+      "parts": [
+        "cloth",
+        "pole_back"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "pole_right",
           "cloth",
@@ -40,7 +50,6 @@
       ],
       "parts": [
         "cloth",
-        "pole_back",
         "pole_right"
       ],
       "suppressed": false

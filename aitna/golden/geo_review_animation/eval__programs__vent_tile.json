@@ -44,25 +44,50 @@
       "code": "W-OVERLAP",
       "pairs": [
         [
-          "plate",
           "grille_pocket",
-          0.021999999755451576
-        ],
+          "bolts",
+          0.008999999502804983
+        ]
+      ],
+      "parts": [
+        "bolts",
+        "grille_pocket"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "plate",
           "bolts",
           0.008999999503199728
-        ],
-        [
-          "grille_pocket",
-          "bolts",
-          0.008999999502804983
-        ],
+        ]
+      ],
+      "parts": [
+        "bolts",
+        "plate"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "plate",
-          "slats",
-          0.006000000133738614
-        ],
+          "grille_pocket",
+          0.021999999755451576
+        ]
+      ],
+      "parts": [
+        "grille_pocket",
+        "plate"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "grille_pocket",
           "slats",
@@ -70,8 +95,21 @@
         ]
       ],
       "parts": [
-        "bolts",
         "grille_pocket",
+        "slats"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "plate",
+          "slats",
+          0.006000000133738614
+        ]
+      ],
+      "parts": [
         "plate",
         "slats"
       ],
