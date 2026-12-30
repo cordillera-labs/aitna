@@ -143,7 +143,59 @@ fn gated(m: &Mesh) -> Mesh {
     if closed_and_oriented(&q).is_ok() {
         return q;
     }
+    let c = contracted(m);
+    if closed_and_oriented(&c).is_ok() {
+        return c;
+    }
+    // each triangle, also one that lost its area: the indices still close
+    let mut all = Mesh::new();
+    for p in &m.pos {
+        all.vert(quantize(*p));
+    }
+    for (i, t) in m.tris.iter().enumerate() {
+        all.push_tri_from(*t, m, i);
+    }
+    if closed_and_oriented(&all).is_ok() {
+        return all;
+    }
     weld(m)
+}
+
+/// [`quantized`], with the two ends of each edge that lost its length made one vertex.
+///
+/// A boolean can give an edge that is shorter than an f32 step. [`quantized`] drops the two
+/// triangles on it and leaves a slit, because their other edges have different indices at one
+/// position. A [`weld`] closes the slit, and it also joins each other pair at one position. This
+/// joins only the ends of the edge itself.
+fn contracted(m: &Mesh) -> Mesh {
+    fn root(to: &mut [u32], mut i: u32) -> u32 {
+        while to[i as usize] != i {
+            to[i as usize] = to[to[i as usize] as usize];
+            i = to[i as usize];
+        }
+        i
+    }
+    let pos: Vec<_> = m.pos.iter().map(|p| quantize(*p)).collect();
+    let mut to: Vec<u32> = (0..pos.len() as u32).collect();
+    for t in &m.tris {
+        for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+            if pos[a as usize] == pos[b as usize] {
+                let (a, b) = (root(&mut to, a), root(&mut to, b));
+                to[a.max(b) as usize] = a.min(b);
+            }
+        }
+    }
+    let mut out = Mesh::new();
+    for p in pos {
+        out.vert(p);
+    }
+    for (i, t) in m.tris.iter().enumerate() {
+        let t = t.map(|v| root(&mut to, v));
+        if t[0] != t[1] && t[1] != t[2] && t[2] != t[0] {
+            out.push_tri_from(t, m, i);
+        }
+    }
+    out
 }
 
 /// Why an operand cannot go to the kernel — the message the CLI reports and
