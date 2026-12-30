@@ -2351,6 +2351,20 @@ The sign always touches its operand.
 - **Measured.** The repo has 1,275 `.aitna` files with 10,797 prefix minuses, and none has a space. So no
   program moves.
 
+## One number is no vector, a `ring` has a radius and a `mirror` has a plane (RULED 2026-12-30)
+
+A call that builds something other than what it says, with no message, is an error with its repair.
+
+- **One number is no vector.** `move(1)` moved by `(1, 1, 1)`, and `frame(normal: 1)` had the diagonal as its
+  direction. `vocab.VECTOR_ARGS` lists each vector of a built-in head, and one number there is `E-SORT` in both
+  checkers. In both builds `_v3` and `Val::v3` refuse a number, so no argument can bring the rule back in silence.
+- **One number stays legal where it is a uniform size or step:** `scale(2)`, `cube(1)`, the `gap:` of a `grid`,
+  and each length or coordinate of a layout on a face or along a path.
+- **`ring` needs `radius:`** (`E-ARG`). Without it each copy was in one place. A `radial` with no radius is legal:
+  its copies turn about the axis.
+- **`mirror` needs its plane** (`E-ARG`). `mirror()` and `mirror(1)` reflected in `x`, a plane that nobody gave.
+- **Measured.** No program of the repo uses one of the three, so no program moves.
+
 ## The lean build tier is retired — one crate, one build, serde required (RATIFIED 2026-08-02)
 
 **Decision.** `aitna-core`'s `serde` feature is deleted; `serde`/`serde_json`

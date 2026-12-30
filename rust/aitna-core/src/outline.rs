@@ -460,7 +460,7 @@ mod tests {
     #[test]
     fn a_part_records_its_head_combinators_and_instances() {
         let src = "leg = shape {\n  part l = cube(1)\n}\n\
-                   body = shape {\n  part ring1 = ring(6) of { leg() }\n}\n";
+                   body = shape {\n  part ring1 = ring(6, 1) of { leg() }\n}\n";
         let o = outline(src);
         assert_eq!(o.shapes.len(), 2);
         let m = &o.shapes[1].members[0];

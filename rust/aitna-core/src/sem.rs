@@ -132,7 +132,7 @@ use crate::relations::{self, ReplacedKind};
 use crate::rigmath::DEFAULT_PERIOD;
 use crate::signature_table::ANGLE_ARGS;
 use crate::signatures::{angle_in_degrees, degrees_repair, needs_error, builds_mesh_named, builds_mesh_operand, fn_args_error, lone_list_error, operand_names, signature_error, strut_error, two_sizes,
-    UserCall, LONE_LIST, connect_error, minus_error, rotate_axis_error, word_error, WITH_STRUT,
+    UserCall, LONE_LIST, connect_error, minus_error, number_for_vector, rotate_axis_error, vector_args, MIRROR_AXIS, word_error, WITH_STRUT,
 };
 use crate::vecnorm::hypot2;
 use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, DISTANCE, EASE,
@@ -8916,6 +8916,17 @@ impl Sem {
             }
             self.lint_plain_angles(h, pos, named);
             self.check_prim_arg_sorts(h, pos, named);
+            for (i, name) in vector_args(h, pos.len(), &words) {
+                let by_name = named_get(named, name);
+                let Some(e) = by_name.or_else(|| pos.get(i)) else { continue };
+                if is_numeric(&self.infer_quiet(e).sort) {
+                    let what = match by_name {
+                        Some(_) => format!("the `{name}:` of `{h}`"),
+                        None => format!("this argument of `{h}`"),
+                    };
+                    self.err_at(e.span, "E-SORT", number_for_vector(&what));
+                }
+            }
         }
         // The stamping family's `by:` seat selector (§C) takes a BARE port name:
         // the port resolves per copy in the STAMPED shape, so an inline selector
@@ -8955,17 +8966,24 @@ impl Sem {
             // piped subject as `pos[0]`: that spelling reaches the realizer as
             // "unsupported transform 'mirror'", so refusing it at check time is the
             // point, not a casualty.
+            let word = |p: &Expr| matches!(&p.kind, ExprKind::Name(n) if matches!(n.as_str(), "x" | "y" | "z"));
+            let mut body = false;
             for p in pos {
                 // The axis word, also when a body has this name.
-                if pos.len() == 1 && matches!(&p.kind, ExprKind::Name(n) if matches!(n.as_str(), "x" | "y" | "z")) {
+                if pos.len() == 1 && word(p) {
                     continue;
                 }
                 let sort = self.infer_quiet(p).sort;
                 if matches!(sort.as_str(), "Solid" | "Surface" | "Path" | "Group") {
                     let msg = self.body_rides_of_msg("mirror");
                     self.err_at(p.span, "E-ARG", msg);
+                    body = true;
                     break;
                 }
+            }
+            let axis = named_get(named, "axis").or_else(|| pos.first().filter(|_| pos.len() == 1));
+            if let Some(a) = axis.filter(|a| !body && !word(a)) {
+                self.err_at(a.span, "E-ARG", MIRROR_AXIS.into());
             }
         } else if STAMP_HEADS.contains(&h) {
             for p in pos {
@@ -16709,7 +16727,7 @@ mod tests {
     #[test]
     fn bare_ring_part_is_wframesetpart() {
         assert_eq!(
-            wframesetpart("s = shape {\n  part b = ring(count:6)\n}\n"),
+            wframesetpart("s = shape {\n  part b = ring(count:6, radius: 1)\n}\n"),
             vec!["W-FRAMESET-PART"]
         );
     }
@@ -16720,7 +16738,7 @@ mod tests {
         // FrameSet — so it does NOT get the nudge (mirrors the reference's
         // `"of" in e.blocks or e.clause_expr.get("of")` guard).
         assert!(wframesetpart(
-            "s = shape {\n  part b = ring(count:6) of { cube(1) }\n}\n"
+            "s = shape {\n  part b = ring(count:6, radius: 1) of { cube(1) }\n}\n"
         )
         .is_empty());
     }
@@ -18644,7 +18662,7 @@ mod tests {
         // a `count:` topology label is a geometry generator on ANY head, not just a
         // primitive — a param feeding it is baked at build time (E-ANIM). The bare
         // `ring(count: n)` frameset is the smallest reproduction.
-        let src = "s = shape {\n  param n: count in 3..8 = 6\n  part b = ring(count: n)\n  \
+        let src = "s = shape {\n  param n: count in 3..8 = 6\n  part b = ring(count: n, radius: 1)\n  \
                    animate n loop period: 1\n}\n";
         assert!(anim(src).contains(&"E-ANIM"));
     }
@@ -19447,7 +19465,7 @@ mod tests {
     fn port_variant_kind_mismatch() {
         let src = "pad_a = shape {\n  part a = cube(1)\n  anchor foot = frame((0,0,0))\n}\n\
                    pad_b = shape {\n  part b = cube(1)\n  anchor foot = point((0,0,0))\n}\n\
-                   s = shape {\n  part pads = ring(count:2) of [pad_a, pad_b]\n  \
+                   s = shape {\n  part pads = ring(count:2, radius: 1) of [pad_a, pad_b]\n  \
                    anchor seat = point((0,0,1))\n  attach pads to:seat by:foot\n}\n";
         assert_eq!(codes(src), vec!["E-PORT-VARIANT"]);
     }
@@ -19459,7 +19477,7 @@ mod tests {
     fn port_missing_variant_branch() {
         let src = "pad_a = shape {\n  part a = cube(1)\n  anchor foot = point((0,0,0))\n}\n\
                    pad_b = shape {\n  part b = cube(1)\n}\n\
-                   s = shape {\n  part pads = ring(count:2) of [pad_a, pad_b]\n  \
+                   s = shape {\n  part pads = ring(count:2, radius: 1) of [pad_a, pad_b]\n  \
                    anchor seat = point((0,0,1))\n  attach pads to:seat by:foot\n}\n";
         assert_eq!(codes(src), vec!["E-PORT-MISSING"]);
     }
@@ -19483,7 +19501,7 @@ mod tests {
     #[test]
     fn port_placed_frame_binder_unused_is_clean() {
         let src = "s = shape {\n  part pad = cube(1)\n  anchor seat = point((0,0,1))\n  \
-                   part fam = place(ring(count:4)) of { f: Frame -> pad }\n  \
+                   part fam = place(ring(count:4, radius: 1)) of { f: Frame -> pad }\n  \
                    attach fam to:seat by:foot\n}\n";
         assert!(!codes(src).contains(&"E-PORT-PLACED"));
     }
@@ -19492,7 +19510,7 @@ mod tests {
     #[test]
     fn port_placed_index_binder_is_clean() {
         let src = "s = shape {\n  part pad = cube(1)\n  anchor seat = point((0,0,1))\n  \
-                   part fam = place(ring(count:4)) of { i: index -> pad }\n  \
+                   part fam = place(ring(count:4, radius: 1)) of { i: index -> pad }\n  \
                    attach fam to:seat by:foot\n}\n";
         assert!(!codes(src).contains(&"E-PORT-PLACED"));
     }

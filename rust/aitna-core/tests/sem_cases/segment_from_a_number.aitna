@@ -1,0 +1,3 @@
+d = shape {
+  part a = sweep(disc(0.05)) along segment(1, (0, 0, 2))
+}

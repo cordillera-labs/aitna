@@ -412,6 +412,11 @@ BOUNDARY = [
     ("rotate_about_a_let_named_x",
      "d = shape {\n  let x = (0, 0, 1)\n  part a = cube(1) |> rotate(0.25◌, x)\n}\n", "CLEAN"),
     ("minus_of_a_vector", "d = shape {\n  part a = cube(1) |> move(-(1, 0, 0))\n}\n", "CLEAN"),
+    ("move_by_a_number", "d = shape {\n  part a = cube(1) |> move(1)\n}\n", "E-SORT"),
+    ("segment_from_a_number",
+     "d = shape {\n  part a = sweep(disc(0.05)) along segment(1, (0, 0, 2))\n}\n", "E-SORT"),
+    ("mirror_axis_is_a_number", "d = shape {\n  part a = mirror(1) of { cube(0.1) }\n}\n", "E-ARG"),
+    ("one_number_scales", "d = shape {\n  part a = cube(1) |> scale(2)\n}\n", "CLEAN"),
     ("connect_of_two_points",
      "d = shape {\n  part a = connect(point(0, 0, 0), point(0, 0, 1)) with strut(box, 0.1)\n}\n", "E-SORT"),
     ("tex_pitch_in_product_on_spherical_chart",
@@ -1096,7 +1101,7 @@ BOUNDARY = [
     # W-FRAMESET-PART (a part whose sort is a FrameSet — a bare `ring`/`grid`/
     # `radial`/`linear` makes POSES, no geometry, so it renders nothing).
     ("frameset_part_ring",
-     "s = shape {\n  part b = ring(count:6)\n}\n", "W-FRAMESET-PART"),
+     "s = shape {\n  part b = ring(count:6, radius: 1)\n}\n", "W-FRAMESET-PART"),
     # W-PATH-PART (a part whose sort is a Path — an outline renders to zero
     # geometry). Two message variants pinned as separate boundary fixtures: the
     # outline→Surface sibling steer (`circle`→`disc`, `rect`→`quad`) and the

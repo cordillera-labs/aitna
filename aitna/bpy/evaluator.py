@@ -1262,7 +1262,7 @@ class Env:
     # -- scalars/vectors -------------------------------------------------
     def _v3(self, val) -> G.Vec:
         """STRICT vector coercion (ratified DECISIONS.md 2026-07-29, "strict vector
-        arity"): a scalar broadcasts to (v,v,v); a Frame/axis anchor (used where a
+        arity"): one number has no direction, so it is E-SORT; a Frame/axis anchor (used where a
         POINT is wanted — `move (part @ center)`, `center:(other @ center)`) yields
         its origin/pivot; a tuple must be EXACTLY 3 components — any other tuple
         arity is a loud EvalError, never silently padded/truncated. The instrumented
@@ -1279,7 +1279,13 @@ class Env:
             if len(val) != 3:
                 raise EvalError(f"a vector has exactly 3 components — got {len(val)}")
             return (float(val[0]), float(val[1]), float(val[2]))
+        if isinstance(val, XN.NUM_TYPES):
+            raise EvalError(f"E-SORT: {_vocab.number_for_vector()}")
         return (float(val), float(val), float(val))
+
+    def _uniform3(self, val) -> G.Vec:
+        """`_v3` where one number is all three components: a grey colour."""
+        return (float(val),) * 3 if isinstance(val, XN.NUM_TYPES) else self._v3(val)
 
     @staticmethod
     def _sx(c):
@@ -1305,8 +1311,7 @@ class Env:
             if len(val) != 3:
                 raise EvalError(f"a vector has exactly 3 components — got {len(val)}")
             return (self._sx(val[0]), self._sx(val[1]), self._sx(val[2]))
-        s = self._sx(val)
-        return (s, s, s)
+        return self._v3(val)
 
     @staticmethod
     def _prim(kind: str, params: dict) -> "G.Prim":
@@ -1444,7 +1449,7 @@ class Env:
             if key not in n.named:
                 return None
             v = self.eval(n.named[key])
-            return v if isinstance(v, (G.TextureDef, G.TexOp)) else self._v3(v)
+            return v if isinstance(v, (G.TextureDef, G.TexOp)) else self._uniform3(v)
         def num(key):
             return float(self.eval(n.named[key])) if key in n.named else None
         def scal(key):                             # float OR a grayscale-driving Texture
@@ -1481,7 +1486,7 @@ class Env:
         colors = []
         if "colours" in n.named:
             cv = self.eval(n.named["colours"])
-            colors = [self._v3(c) for c in cv] if isinstance(cv, list) else []
+            colors = [self._uniform3(c) for c in cv] if isinstance(cv, list) else []
         rng = None
         if "range" in n.named:
             rv = self.eval(n.named["range"])
@@ -4677,7 +4682,7 @@ class Env:
             else:
                 at = self._v3(_at_named)   # any other arity: strict _v3 refuses
         else:
-            at = self._v3(_at_named if _at_named is not None else (0.5, 0.5, 0.0))
+            at = self._uniform3(_at_named if _at_named is not None else (0.5, 0.5, 0.0))
         au, av = at[0], at[1]
         if h in ("ring", "radial"):
             count = self._count(n)
@@ -5223,6 +5228,8 @@ class Env:
             if isinstance(a, A.Name) and a.id in ("x", "y", "z"):
                 reflect = G.Mat4.scale(
                     {"x": (-1, 1, 1), "y": (1, -1, 1), "z": (1, 1, -1)}[a.id])
+            else:
+                raise EvalError(f"E-ARG: {_vocab.MIRROR_AXIS}")
         if reflect is None and "normal" in n.named:
             v = self._v3x(self.eval(n.named["normal"]))
             live = [abs(c) > 1e-6 for c in v]

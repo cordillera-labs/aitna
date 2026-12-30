@@ -346,7 +346,8 @@ ARG_HINTS = {
 _COUNT = ("", ("count", "#0"), "`count:`, the number of copies")
 _BODY = "`of { … }`, the part that it copies"
 NEEDS = {
-    "ring": (_COUNT,), "radial": (_COUNT,),
+    "ring": (_COUNT, ("", ("radius", "#1"), "`radius:`, or every copy is in one place")),
+    "radial": (_COUNT,),
     "linear": (_COUNT,
                ("", ("offset", "#1", "on", "along"), "`offset:`, the step from one copy to the next, or every "
                 "copy is in one place"),
@@ -354,7 +355,8 @@ NEEDS = {
     "map": (_COUNT, ("", ("of",), _BODY)),
     "chain": (("", ("count",), _COUNT[2]), ("", ("of",), _BODY)),
     "place": (("", ("of",), _BODY),),
-    "mirror": (("", ("of",), "`of { … }`, the part that it reflects"),),
+    "mirror": (("", ("of",), "`of { … }`, the part that it reflects"),
+               ("", ("axis", "normal", "#0"), "its plane: `axis: x`, or `normal: (1, 0, 0)`")),
     "scatter": (("", ("on",), "`on <face>`, the surface that it covers"), ("", ("of",), _BODY)),
     "elbow": tuple(("", (k,), f"`{k}:`, {what}") for k, what in
                    (("from", "its first point"), ("via", "the point of its corner"),
@@ -380,6 +382,41 @@ ANGLE_ARGS = {
     "ring": ((2, "start"),), "radial": ((2, "start"),),
     "linear": ((9, "roll"),), **{h: ((0, ""),) for h in ("sin", "cos", "tan")},
 }
+
+
+# head -> its vectors, as in `ANGLE_ARGS`. One number is no vector there. A head that reads one number
+# as a uniform size or step (`scale`, `cube`, the `gap:` of `grid`) is not in the table.
+_PLACES = ((9, "at"),)
+_LAYOUTS = ("linear", "ring", "radial", "grid")
+VECTOR_ARGS = {
+    "move": ((1, ""),), "point": ((0, ""),), "segment": ((0, ""), (1, "")), "arc": ((0, "center"),),
+    "elbow": ((9, "from"), (9, "via"), (9, "to")), "section": ((1, ""),),
+    "frame": ((0, "origin"), (9, "normal"), (9, "up")), "pivot": ((0, "origin"), (9, "about"), (9, "normal")),
+    "linear": ((1, "offset"), *_PLACES), "ring": _PLACES, "radial": _PLACES, "grid": _PLACES,
+    "mirror": ((9, "normal"), *_PLACES), "plane": ((9, "normal"), *_PLACES),
+    "planar": ((9, "normal"),), "cylindrical": ((9, "axis"),), "conical": ((9, "axis"),),
+    "spherical": ((9, "axis"),), "faces": ((9, "normal"), (9, "axis")), "edges": ((9, "direction"), (9, "normal")),
+}
+
+
+def vector_args(head, npos, words=()):
+    """The rows of `VECTOR_ARGS` for a call with `npos` operands and the clauses `words`: `point(1, 2, 3)`
+    takes three numbers, and a layout on a face or along a path reads lengths of it (Rust twin:
+    `signatures.rs::vector_args`)."""
+    if head == "point" and npos > 1 or head in _LAYOUTS and {"on", "along"} & set(words):
+        return ()
+    return VECTOR_ARGS.get(head, ())
+
+
+MIRROR_AXIS = ("the axis of `mirror` is the word `x`, `y` or `z`. For another plane write "
+               "`mirror(normal: (1, 1, 0)) of { … }`")
+
+
+def number_for_vector(what=""):
+    """The E-SORT text for one number where a vector goes: the argument `what` of a head, or `""` in
+    a build (Rust twin: `signatures.rs::number_for_vector`)."""
+    return (f"{what or 'this argument'} is a vector (x, y, z), got one number, which has no direction: "
+            f"write `(0, 0, 1)`, for example")
 
 
 def _short(x):

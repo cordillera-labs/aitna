@@ -8733,8 +8733,7 @@ fn call_argx(call: &Expr, i: usize, name: &str, default: Num, env: &mut Env) -> 
 }
 
 /// A primitive arg by position OR colon-name as a 3-vector (`_v3x` of
-/// `_parg`: a scalar broadcasts to all three lanes, a Frame/axis anchor yields
-/// its origin), else the origin. Each EXACT component stays exact (the IR 6.0
+/// `_parg`: a Frame anchor yields its origin), else the origin. Each EXACT component stays exact (the IR 6.0
 /// switch ON; `W-ZFIGHT` Part 2); the default origin is exact too.
 fn call_arg_v3x(call: &Expr, i: usize, name: &str, env: &mut Env) -> Result<[Num; 3], String> {
     let z = || [Num::int(0), Num::int(0), Num::int(0)];
@@ -9129,7 +9128,7 @@ fn chart_anchor(comb: &Expr, env: &mut Env) -> Result<(f64, f64), String> {
                     );
                 }
                 Val::Vec(t) if t.len() == 2 => [t[0], t[1], 0.0],
-                _ => v.v3()?,
+                _ => v.uniform3()?,
             }
         }
         None => [0.5, 0.5, 0.0],

@@ -969,6 +969,14 @@ thing = shape {
 }
 """
 
+POS["one number stays a uniform size or step"] = """
+thing = shape {
+  part a = cube(0.1) |> scale(2)
+  part b = grid(rows: 2, cols: 2, gap: 1) of { cube(0.1) }
+  part c = linear(count: 3, offset: 0.2) on (planar(normal: (0, 0, 1)) on a) of { cube(0.01) }
+}
+"""
+
 POS["a let with the name x is an axis"] = """
 thing = shape {
   let x = (0, 0, 1)
@@ -1151,6 +1159,47 @@ NEG["a prefix minus of a frame"] = ("E-SORT", """
 thing = shape {
   let f: Frame = frame(origin: (0, 0, 1), normal: (1, 0, 0))
   part p = cube(1) |> align(-f)
+}
+""")
+NEG["needs: ring has no radius"] = ("E-ARG", """
+thing = shape {
+  part p = ring(count: 6) of { cube(0.1) }
+}
+""")
+NEG["needs: mirror has no axis"] = ("E-ARG", """
+thing = shape {
+  part p = mirror() of { cube(0.1) }
+}
+""")
+NEG["the axis of mirror is a word"] = ("E-ARG", """
+thing = shape {
+  part p = mirror(1) of { cube(0.1) }
+}
+""")
+NEG["one number is no vector: move"] = ("E-SORT", """
+thing = shape {
+  part p = cube(1) |> move(1)
+}
+""")
+NEG["one number is no vector: move of a let"] = ("E-SORT", """
+thing = shape {
+  let k = 2
+  part p = cube(1) |> move(k)
+}
+""")
+NEG["one number is no vector: frame"] = ("E-SORT", """
+thing = shape {
+  part p = cube(1) |> align(frame(origin: (0, 0, 1), normal: 1))
+}
+""")
+NEG["one number is no vector: segment"] = ("E-SORT", """
+thing = shape {
+  part p = sweep(disc(0.05)) along segment(1, (0, 0, 2))
+}
+""")
+NEG["one number is no vector: linear in free space"] = ("E-SORT", """
+thing = shape {
+  part p = linear(count: 3, offset: 1) of { cube(0.1) }
 }
 """)
 NEG["connect joins no two points"] = ("E-SORT", """

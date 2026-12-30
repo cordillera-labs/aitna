@@ -11,6 +11,7 @@ const AXIS_NUMBER: &str =
     "the axis of `rotate` is a vector or a Frame, got Scalar: write `rotate(angle, (0, 0, 1))`";
 const CONNECT: &str = "`connect(a, b)` joins the frames of two FrameSets";
 
+const NUMBER: &str = " is a vector (x, y, z), got one number, which has no direction";
 const MINUS: &str = "`-x` is `x * -1`: x is a number, a vector, a range or a texture, not ";
 
 /// (the messages of the checker, what the build refused) for one part.
@@ -43,6 +44,9 @@ fn the_checker_and_the_build_refuse_with_one_text() {
         ("part a = cube(1) |> rotate(0.25◌, y)", AXIS_WORD),
         ("part a = cube(1) |> rotate(0.25◌, 1)", AXIS_NUMBER),
         ("part a = -cube(1)", MINUS),
+        ("part a = cube(1) |> move(1)", NUMBER),
+        ("let k = 2\n  part a = cube(1) |> align(frame(origin: (0, 0, 1), normal: k))", NUMBER),
+        ("part a = linear(count: 3, offset: 1) of { cube(0.1) }", NUMBER),
         ("part a = connect(cube(1), ring(count: 3, radius: 1))", CONNECT),
         ("part a = connect(ring(count: 3, radius: 1), (0, 0, 1))", CONNECT),
     ] {
@@ -61,6 +65,9 @@ fn the_repairs_build() {
         "part a = cube(1) |> rotate(0.25◌, point(0, 0, 1))",
         "part a = sweep(disc(0.05)) along segment((0, 0, 0), (0, 0, 1))",
         "part a = connect(ring(count: 3, radius: 1), ring(count: 3, radius: 2))",
+        // one number stays a uniform size or step
+        "part a = cube(0.1) |> scale(2)",
+        "part a = grid(rows: 2, cols: 2, gap: 1) of { cube(0.1) }",
     ] {
         assert_eq!(both(part), (vec![], String::new()), "{part}");
     }

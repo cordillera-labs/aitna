@@ -6914,8 +6914,9 @@ Until then, a warning at the `finish` of the decal.
 are angles; both checkers and both builds read them. A missing `count:`, `offset:`, `on`, `of { … }` or point of an `elbow`
 is `E-ARG`, a size that is no number and a wrong profile are `E-SORT` or `E-CAP`, and a plain number beyond one turn is
 `W-RANGE`, with both repairs in its text. A rule on 811 files gave one hit, a true mistake (`segment_fields_probe`).
-OPEN, for a ruling: `connect(low, high)` with no `with strut(…)` has a default bar, and `truss_probe` uses it; also
-`ring(count: 6)` with no `radius:`, `move(1)` and `mirror()` with no axis.
+`connect(low, high)` with no `with strut(…)` stays legal: it has a default bar, and `truss_probe` uses it. The last
+three have a ruling of 2026-12-30: `ring(count: 6)` with no `radius:` and `mirror()` with no axis are `E-ARG`, and one number where
+a vector goes, as in `move(1)`, is `E-SORT` (DECISIONS, "One number is no vector").
 
 As it was: each line is `part p = …` in a shape. Both checkers accept it.
 

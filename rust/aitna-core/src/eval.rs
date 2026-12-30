@@ -31,7 +31,7 @@ use crate::fn_memo::{self, FnMemo, Frame, Locals};
 use crate::mat4::{DirLaw, Mat4};
 use crate::relief::{self, MarkGeom};
 use crate::signatures::{needs_error, call_parts, fn_args_error, lone_list_error, signature_error, strut_error, two_sizes, UserCall, LONE_LIST,
-    word_error, connect_error, minus_error, rotate_axis_error, WITH_STRUT,
+    word_error, connect_error, minus_error, number_for_vector, rotate_axis_error, MIRROR_AXIS, WITH_STRUT,
 };
 use crate::vocab;
 
@@ -341,7 +341,7 @@ impl Val {
         }
     }
     /// `_v3` (STRICT — ratified DECISIONS.md 2026-07-29, "strict vector arity"):
-    /// a scalar broadcasts to 3; a Frame (used where a POINT is wanted, e.g.
+    /// one number has no direction, so it is E-SORT; a Frame (used where a POINT is wanted, e.g.
     /// `move(seat)`) yields its origin; a tuple must be EXACTLY 3 components —
     /// any other arity is a loud error, never silently padded/truncated. The
     /// message matches `evaluator.py::_v3`'s word-for-word (the fuzz_sem/
@@ -352,12 +352,20 @@ impl Val {
     /// pad LOCALLY instead of delegating here.
     pub(crate) fn v3(&self) -> Result<[f64; 3], String> {
         match self {
-            Val::Num(n) => Ok([n.f(), n.f(), n.f()]),
+            Val::Num(_) => Err(format!("E-SORT: {}", number_for_vector(""))),
             Val::Vec(t) if t.len() == 3 => Ok([t[0], t[1], t[2]]),
             Val::Vec(t) => Err(format!("a vector has exactly 3 components — got {}", t.len())),
             Val::Frame { origin, .. } => Ok(*origin),
             Val::Axis { dir, .. } => Ok(*dir),
             _ => Err(format!("expected a vector, got {}", self.noun())),
+        }
+    }
+    /// [`Val::v3`] where one number is all three components: a grey colour
+    /// (`evaluator.py::_uniform3`).
+    pub(crate) fn uniform3(&self) -> Result<[f64; 3], String> {
+        match self {
+            Val::Num(n) => Ok([n.f(); 3]),
+            v => v.v3(),
         }
     }
     /// `_v3x` (`evaluator.py`): [`Val::v3`] with each EXACT component kept
@@ -366,7 +374,6 @@ impl Val {
     /// size, a layout's offset).
     pub(crate) fn v3x(&self) -> Result<[Num; 3], String> {
         match self {
-            Val::Num(n) => Ok([n.clone(), n.clone(), n.clone()]),
             Val::Vec(t) if t.len() == 3 => Ok([t.num(0), t.num(1), t.num(2)]),
             Val::Frame { x: Some(x), .. } => Ok(crate::exactnum::nums3(&x[0])),
             _ => {
@@ -3842,9 +3849,8 @@ impl<'a> Env<'a> {
     /// oblique normals take the true reflection H = I − 2n̂n̂ᵀ (det −1 — the
     /// §3.2.1 pseudovector hinge law fires); the arithmetic spelling is kept in
     /// lockstep with the reference so the two agree bit-for-bit. A ZERO normal
-    /// refuses loudly (it picks no plane). A missing/unrecognized axis falls
-    /// through to the default x-reflection (matching the reference — it does
-    /// NOT error here). `pub(crate)` because the instance tier's
+    /// refuses loudly (it picks no plane), and so does an axis that is no axis
+    /// word. The signature gate refuses a call with no plane. `pub(crate)` because the instance tier's
     /// `compile::mirror_stamps` shares this exact map (one implementation, no
     /// tier drift).
     pub(crate) fn mirror_mat(&mut self, head: &Expr) -> Result<Mat4, String> {
@@ -3855,6 +3861,10 @@ impl<'a> Env<'a> {
             _ => None,
         };
         if let Some(e) = named.iter().find(|(k, _)| k == "axis").map(|(_, e)| e).or(plane) {
+            let word = matches!(&e.kind, ExprKind::Name(a) if matches!(a.as_str(), "x" | "y" | "z"));
+            if !word {
+                return Err(format!("E-ARG: {MIRROR_AXIS}"));
+            }
             if let ExprKind::Name(a) = &e.kind {
                 // the diagonal scale of integers: exact
                 let d = |x: i64, y: i64, z: i64| Mat4::scale_n(&[Num::int(x), Num::int(y), Num::int(z)]);
@@ -5500,7 +5510,7 @@ impl<'a> Env<'a> {
                         colors = self.in_scope(at, |env| {
                             items
                                 .iter()
-                                .map(|it| env.eval(it)?.v3().map(|c| json!([c[0], c[1], c[2]])))
+                                .map(|it| env.eval(it)?.uniform3().map(|c| json!([c[0], c[1], c[2]])))
                                 .collect::<Result<_, String>>()
                         })?;
                     }
@@ -5666,7 +5676,7 @@ impl<'a> Env<'a> {
             Some(e) => match self.eval(e)? {
                 Val::Geo(g) => serde_json::to_value(&*g).map_err(|x| x.to_string()),
                 v => {
-                    let a = v.v3()?;
+                    let a = v.uniform3()?;
                     Ok(json!([a[0], a[1], a[2]]))
                 }
             },

@@ -6,7 +6,7 @@
 
 use crate::ast::{Expr, ExprKind};
 use crate::signature_table::{
-    ARG_HINTS, CONST_NAMES, COUNT_OPERANDS, KEEPS_THE_MESH, NAME_ALIASES, RENAMED_ARGS, SCALAR_FNS, NEEDS,
+    ARG_HINTS, CONST_NAMES, COUNT_OPERANDS, KEEPS_THE_MESH, NAME_ALIASES, RENAMED_ARGS, SCALAR_FNS, NEEDS, VECTOR_ARGS,
     SIGNATURES, TOPOLOGY_ARGS, WORD_ARGS,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -352,6 +352,33 @@ pub(crate) fn needs_error(
     };
     let (_, _, _, text) = NEEDS.iter().find(missing)?;
     Some(format!("`{head}` needs {text}. Its form is {}", signature(head)?.form))
+}
+
+/// The rows of `VECTOR_ARGS` for a call with `npos` operands and the clauses `words`
+/// (`vocab.vector_args`).
+pub(crate) fn vector_args<'a>(
+    head: &'a str,
+    npos: usize,
+    words: &[&str],
+) -> impl Iterator<Item = (usize, &'static str)> + 'a {
+    let lengths = matches!(head, "linear" | "ring" | "radial" | "grid")
+        && words.iter().any(|w| matches!(*w, "on" | "along"));
+    let none = head == "point" && npos > 1 || lengths;
+    VECTOR_ARGS.iter().filter(move |r| r.0 == head && !none).map(|r| (r.1, r.2))
+}
+
+/// The axis of a `mirror` that is no axis word (`vocab.MIRROR_AXIS`).
+pub(crate) const MIRROR_AXIS: &str = "the axis of `mirror` is the word `x`, `y` or `z`. For another \
+     plane write `mirror(normal: (1, 1, 0)) of { … }`";
+
+/// The E-SORT text for one number where a vector goes: the argument `what` of a head, or `""`
+/// in a build (`vocab.number_for_vector`).
+pub(crate) fn number_for_vector(what: &str) -> String {
+    let what = if what.is_empty() { "this argument" } else { what };
+    format!(
+        "{what} is a vector (x, y, z), got one number, which has no direction: write \
+         `(0, 0, 1)`, for example"
+    )
 }
 
 fn short(x: f64) -> String {

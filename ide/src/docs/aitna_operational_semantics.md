@@ -166,6 +166,9 @@ height. The checker refuses a missing argument, and the evaluator refuses it wit
 same text (`E-ARG`). The axis of `rotate` is a VECTOR or a `Frame`. Another sort is
 `E-SORT`, and so is the word `x`, `y` or `z` when no declaration has that name.
 
+One number is no VECTOR: `move(1)`, `frame(normal: 1)` and `segment(1, p)` are `E-SORT`. One
+number is a uniform size or step only in `scale`, in the size of a `cube` and in the `gap:` of a `grid`.
+
 **Rotation pivot (ratified DECISIONS.md 2026-08-15).** `rotx`/`roty`/`rotz`/
 `rotate` rotate about the world origin. `about: p` names a pivot POINT `p` and
 denotes the composition

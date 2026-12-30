@@ -73,7 +73,7 @@ RUST_BIN = os.environ.get('AITNA_RUST_BIN') or \
 # ---------------------------------------------------------------------------
 PROBES = {
     'closure_sort':   's = shape {\n  part pad = cube(1)\n  anchor seat = point((0,0,1))\n'
-                      '  part fam = place(ring(count:4)) of { i: index, f: Frame -> pad @ f }\n}\n',
+                      '  part fam = place(ring(count:4, radius: 1)) of { i: index, f: Frame -> pad @ f }\n}\n',
     'range_domain':   's = shape {\n  param r: ratio in 0..1 = 0.5\n  part b = cube(r)\n}\n',
     'sqrt_sugar':     's = shape {\n  param r: ratio in 0..1 = 0.5\n  part g = box(sqrt(r))\n}\n',
     'sqrt_glyph':     's = shape {\n  param r: ratio in 0..1 = 0.5\n  part g = box(√r)\n}\n',

@@ -177,9 +177,11 @@ pub(crate) static NEEDS: &[(&str, &str, &[&str], &str)] = &[
     ("map", "", &["count", "#0"], "`count:`, the number of copies"),
     ("map", "", &["of"], "`of { … }`, the part that it copies"),
     ("mirror", "", &["of"], "`of { … }`, the part that it reflects"),
+    ("mirror", "", &["axis", "normal", "#0"], "its plane: `axis: x`, or `normal: (1, 0, 0)`"),
     ("place", "", &["of"], "`of { … }`, the part that it copies"),
     ("radial", "", &["count", "#0"], "`count:`, the number of copies"),
     ("ring", "", &["count", "#0"], "`count:`, the number of copies"),
+    ("ring", "", &["radius", "#1"], "`radius:`, or every copy is in one place"),
     ("scatter", "", &["on"], "`on <face>`, the surface that it covers"),
     ("scatter", "", &["of"], "`of { … }`, the part that it copies"),
 ];
@@ -202,6 +204,43 @@ pub(crate) static ANGLE_ARGS: &[(&str, usize, &str)] = &[
     ("sector", 2, "a1"),
     ("sin", 0, ""),
     ("tan", 0, ""),
+];
+
+/// `vocab.VECTOR_ARGS`: (head, the index of an operand that is a vector, its name).
+#[rustfmt::skip]
+pub(crate) static VECTOR_ARGS: &[(&str, usize, &str)] = &[
+    ("arc", 0, "center"),
+    ("conical", 9, "axis"),
+    ("cylindrical", 9, "axis"),
+    ("edges", 9, "direction"),
+    ("edges", 9, "normal"),
+    ("elbow", 9, "from"),
+    ("elbow", 9, "via"),
+    ("elbow", 9, "to"),
+    ("faces", 9, "normal"),
+    ("faces", 9, "axis"),
+    ("frame", 0, "origin"),
+    ("frame", 9, "normal"),
+    ("frame", 9, "up"),
+    ("grid", 9, "at"),
+    ("linear", 1, "offset"),
+    ("linear", 9, "at"),
+    ("mirror", 9, "normal"),
+    ("mirror", 9, "at"),
+    ("move", 1, ""),
+    ("pivot", 0, "origin"),
+    ("pivot", 9, "about"),
+    ("pivot", 9, "normal"),
+    ("planar", 9, "normal"),
+    ("plane", 9, "normal"),
+    ("plane", 9, "at"),
+    ("point", 0, ""),
+    ("radial", 9, "at"),
+    ("ring", 9, "at"),
+    ("section", 1, ""),
+    ("segment", 0, ""),
+    ("segment", 1, ""),
+    ("spherical", 9, "axis"),
 ];
 
 /// `vocab.WORD_ARGS`: (head, argument, the words that it takes).

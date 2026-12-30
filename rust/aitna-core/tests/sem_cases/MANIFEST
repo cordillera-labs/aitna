@@ -182,6 +182,7 @@ math1_arity.aitna E-ARG
 math2_arity.aitna E-ARG
 mesh_is_not_built.aitna E-UNBUILT
 minus_of_a_vector.aitna CLEAN
+mirror_axis_is_a_number.aitna E-ARG
 mirror_word_beside_a_dof_named_x.aitna CLEAN
 mirror_word_beside_a_solid_named_y.aitna CLEAN
 mix_anim_mask.aitna W-ANIM-MATERIAL
@@ -199,7 +200,9 @@ mount_grid_on_closed_shell.aitna E-CAP
 mount_grid_on_holed_flat.aitna E-CAP
 mount_grid_on_solid.aitna E-SORT
 mount_shared_dependency_split_subtrees.aitna I-MOUNT
+move_by_a_number.aitna E-SORT
 noncallable_applied.aitna E-CALL
+one_number_scales.aitna CLEAN
 part_named_head_captures_nothing.aitna CLEAN
 path_part_circle_sibling.aitna W-PATH-PART
 path_part_polyline_generic.aitna W-PATH-PART
@@ -257,6 +260,7 @@ scale_missing_factor.aitna E-ARG
 scale_three_scalars.aitna E-ARG
 scatter_scale_3tuple.aitna E-ARG
 seat_turn.aitna W-SEAT-TURN
+segment_from_a_number.aitna E-SORT
 segment_three_points.aitna E-ARG
 shadow_const_name.aitna W-NAME-CONST
 shadow_head_by_block_fn.aitna E-SHADOW-HEAD

@@ -230,6 +230,10 @@ def render():
              "#[rustfmt::skip]", "pub(crate) static ANGLE_ARGS: &[(&str, usize, &str)] = &["]
     rows += [f"    ({_s(h)}, {i}, {_s(name)})," for h, table in sorted(vocab.ANGLE_ARGS.items())
              for i, name in table]
+    rows += ["];", "", "/// `vocab.VECTOR_ARGS`: (head, the index of an operand that is a vector, its name).",
+             "#[rustfmt::skip]", "pub(crate) static VECTOR_ARGS: &[(&str, usize, &str)] = &["]
+    rows += [f"    ({_s(h)}, {i}, {_s(name)})," for h, table in sorted(vocab.VECTOR_ARGS.items())
+             for i, name in table]
     rows += ["];", ""]
     rows += ["/// `vocab.WORD_ARGS`: (head, argument, the words that it takes).", "#[rustfmt::skip]",
              "pub(crate) static WORD_ARGS: &[(&str, &str, &[&str])] = &["]
