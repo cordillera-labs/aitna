@@ -693,11 +693,20 @@ STRIP_PX = 128               # `texbake::STRIP_PX`
 STRIP_SUBSAMPLES = 4         # `texbake::STRIP_SUBSAMPLES`
 
 
+STRIP_MAX_PX = 4096          # `texbake::STRIP_MAX_PX`
+
+
 def strip_scale(node):
-    """The repeat count `1 / pitch` of a tree that a strip can hold, or None
-    (`texbake::TexNode::strip_scale`): a tree with a procedural leaf in which
-    every leaf is a `wave` with the same `pitch:` in the default frame, and no
-    image leaf and no `phase`."""
+    """The repeat count of a tree that a strip can hold, or None."""
+    lay = strip_layout(node)
+    return lay and lay[0]
+
+
+def strip_layout(node):
+    """`(repeat count, texels)` of the strip that holds the tree, or None
+    (`texbake::TexNode::strip_layout`): every leaf is a `wave` with a `pitch:` in the
+    default frame, there is no image leaf and no `phase`, and the waves have a common period with at most
+    `STRIP_MAX_PX / 4` repeats of the finest one."""
     scales = []
 
     def walk(n):
@@ -717,7 +726,17 @@ def strip_scale(node):
 
     if not walk(node) or not scales:
         return None
-    return scales[0] if all(x == scales[0] for x in scales) else None
+    low, high = min(scales), max(scales)
+    for k in range(1, STRIP_MAX_PX // 4 + 1):
+        base = low / k
+        repeats = high / base
+        if repeats * 4.0 > STRIP_MAX_PX:
+            return None
+        if all(abs(s / base - round(s / base)) < 1e-6 for s in scales):
+            r = round(repeats)
+            px = STRIP_PX if r == 1 else 1 << (r * 8 - 1).bit_length()
+            return base, min(max(px, STRIP_PX), STRIP_MAX_PX)
+    return None
 
 
 def strip_period_m(scale):
