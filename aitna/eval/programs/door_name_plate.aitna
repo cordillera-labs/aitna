@@ -25,7 +25,7 @@ door_name_plate = shape {
 
   # A slotted screw head with its base at the origin.
   let screw_blank: Solid = disc(screw_head_radius) |> extrude(screw_head_thickness)
-  let screw_slot: Solid = box((-0.0005, -0.005, 0.0006), (0.0005, 0.005, 0.002))
+  let screw_slot: Solid = box((-0.0006, -0.005, 0.0006), (0.0006, 0.005, 0.002))
   let screw: Solid = screw_blank ∖ screw_slot
 
   # On a top face the chart has u = +X and v = +Y, so the two rows go to the two ends.
