@@ -54,10 +54,22 @@ import { slideTrack } from "./slide.js";
 import { callWorker, makeWorkerClient, respawnClient, spawnClient } from "./worker-client.js";
 import { docText, DOC_LABEL } from "./docs/index.js";
 import { installAgentPanel } from "./agent/panel.js";
+import { takeOAuthReturn } from "./agent/openrouter.js";
 import { shouldCheck, isStale, shouldNotify } from "./version-check.js";
 import { DirectScene } from "./three-target.js";
 import { VIEWPORT_RENDERER_KEY, initialViewportRenderer, isViewportRenderer }
   from "./renderer-setting.js";
+
+// A return from the OpenRouter sign-in: take the code out of the address bar
+// before any other code of this page runs.
+const oauthReturn = (() => {
+  try {
+    // `window.history`: here, the name `history` is the undo history of the editor.
+    return takeOAuthReturn({ location, history: window.history, storage: sessionStorage });
+  } catch {
+    return null;   // a browser that refuses `sessionStorage` cannot start the sign-in
+  }
+})();
 
 // ------------------------------------------------------------ state --------
 // The client-side realizer runs in a Web Worker (see `wasmRealize` /
@@ -1117,6 +1129,19 @@ async function openStartFile() {
     : designs[0] || (FIRST_EXAMPLE ? EX_PREFIX + FIRST_EXAMPLE : null);
   if (!start) return;
   await openFile(start);
+}
+
+// Boot after the OpenRouter sign-in (`prepareRedirect` made the record).
+async function reopenAfterRedirect(resume) {
+  if (!resume) return false;
+  const designs = await loadFileList();
+  if (resume.shared) {
+    await openSharedDesign(resume.shared);
+    return true;
+  }
+  if (!resume.path || !(isExample(resume.path) || designs.includes(resume.path))) return false;
+  await openFile(resume.path);
+  return true;
 }
 
 // Boot: a `#a1.…` fragment opens as a TRANSIENT read-only buffer (plan §6.7)
@@ -3169,11 +3194,18 @@ function renderCandidates() {
     row.className = "pp-cand" + (i === paint.sel ? " sel" : "");
     const badge = c.kind === "isolable" ? "name"
       : c.family ? "family" : "single";
-    row.innerHTML =
-      `<div class="pp-cand-main"><span class="pp-cand-label">${candLabel(c)}</span>` +
-      `<span class="pp-cand-badge ${badge}">${badge}</span></div>` +
-      `<div class="pp-cand-sub"><code>${c.text || "name → faces from …"}</code>` +
-      `<span class="pp-cand-n">${c.faces}f</span></div>`;
+    // The texts come from the source, and a shared design is not ours: text nodes only.
+    const node = (tag, className, text) => {
+      const n = document.createElement(tag);
+      n.className = className;
+      n.textContent = text;
+      return n;
+    };
+    const main = node("div", "pp-cand-main", "");
+    main.append(node("span", "pp-cand-label", candLabel(c)), node("span", `pp-cand-badge ${badge}`, badge));
+    const sub = node("div", "pp-cand-sub", "");
+    sub.append(node("code", "", c.text || "name → faces from …"), node("span", "pp-cand-n", `${c.faces}f`));
+    row.append(main, sub);
     row.onclick = () => selectCandidate(i);
     row.onmouseenter = () => showPaintHighlight(c, paint.part);
     row.onmouseleave = () => {
@@ -3229,7 +3261,7 @@ async function paintPick(clientX, clientY) {
               normal: [nLocal.x, nLocal.y, nLocal.z], candidates: cands.list, sel: 0 };
     // fill the material palette from the live buffer; default to the first
     const mats = materialNames(getSourceForPath(scenePath || curPath));
-    paintEls.matList.innerHTML = mats.map((n) => `<option value="${n}">`).join("");
+    paintEls.matList.replaceChildren(...mats.map((n) => new Option("", n)));
     if (!paintEls.mat.value && mats.length) paintEls.mat.value = mats[0];
     renderCandidates();
     if (paint.candidates.length) {
@@ -3267,7 +3299,7 @@ function openNamedPaint(name) {
   paintEls.part.textContent = name;
   paintEls.name.value = "";
   const mats = materialNames(getSourceForPath(scenePath || curPath));
-  paintEls.matList.innerHTML = mats.map((n) => `<option value="${n}">`).join("");
+  paintEls.matList.replaceChildren(...mats.map((n) => new Option("", n)));
   paintNote(`re-paint “${name}” — pick a material`);
   paintEls.mat.focus();
 }
@@ -4071,6 +4103,20 @@ const KEYS_KEY = "aitna-ide-export-keys";
 const PREVIEW_KEYS = { preview: true };
 const KEY_MODES = ["per_second", "count"];
 let exportKeys = { per_second: 24 };
+// The TEXTURE SIZE option of an export (the CLI's `--texture-size`), or 0 for the automatic size
+// with the limit of the target. The live view keeps its own size.
+const TEXTURE_SIZE_KEY = "aitna-ide-export-texture-size";
+const TEXTURE_SIZES = [256, 512, 1024, 2048];
+let exportTextureSize = Number(localStorage.getItem(TEXTURE_SIZE_KEY));
+if (!TEXTURE_SIZES.includes(exportTextureSize)) exportTextureSize = 0;
+function setExportTextureSize(size) {
+  exportTextureSize = TEXTURE_SIZES.includes(size) ? size : 0;
+  localStorage.setItem(TEXTURE_SIZE_KEY, String(exportTextureSize));
+  for (const id of ["texture-size-select", "mobile-texture-size-select"]) {
+    const select = $(id);
+    if (select) select.value = exportTextureSize ? String(exportTextureSize) : "";
+  }
+}
 try {
   const saved = JSON.parse(localStorage.getItem(KEYS_KEY));
   const mode = KEY_MODES.find((m) => Number.isFinite(saved?.[m]));
@@ -4197,7 +4243,7 @@ function setExportTargetLive(profile) {
 // error anywhere. A stale bundle must be impossible to miss, so the IDE reads
 // the module's own `version()` and the realize export's ARGUMENT COUNT at
 // start-up and states a mismatch in the build pill.
-const WASM_EXPECT = { version: "0.2.0", realizeArity: 7 };
+const WASM_EXPECT = { version: "0.2.0", realizeArity: 8 };
 
 // This bundle's own build id, baked in by `vite.config.js` (`define`) from
 // the git commit of HEAD at build time — plan §8, "Cache invalidation and
@@ -4247,20 +4293,20 @@ async function loadCore() {
 // visitor's export selection; the staged preview passes `three` explicitly,
 // because that is the profile the browser can honestly replay (STAGED_PROFILE).
 async function wasmRealize(source, path, overlays, target = exportTarget,
-                           { keys = PREVIEW_KEYS, client = buildClient } = {}) {
+                           { keys = PREVIEW_KEYS, client = buildClient, size } = {}) {
   if (wasmDisabled) return null;
   if (!client.worker) spawnClient(client);
   const r = await callWorker(client, {
-    op: "realize", source, path, params: paramVals, overlays, target, keys,
+    op: "realize", source, path, params: paramVals, overlays, target, keys, size,
   });
   if (!r.ok) return { failed: true, reason: r.error || "the realizer refused this build" };
   return { buf: r.buf, review: r.review, timings: r.timings || null };
 }
 
-// The build that an EXPORT writes: the key option of the visitor, on a worker of its
+// The build that an EXPORT writes: the key and texture options of the visitor, on a worker of its
 // own. The staged preview shows this file too.
 const exportRealize = (source, path, overlays, target = exportTarget, keys = exportKeys) =>
-  wasmRealize(source, path, overlays, target, { keys, client: exportClient });
+  wasmRealize(source, path, overlays, target, { keys, client: exportClient, size: exportTextureSize });
 
 // One realize stage of the build session of generation `gen`: "mesh" (the
 // untextured preview, or the full GLB when nothing needs a raster),
@@ -6202,7 +6248,8 @@ function loadDoc(name, el) {
     el.innerHTML = `<div class="md">${marked.parse(text)}</div>`;
   }).catch((e) => {
     docCache.delete(name);
-    el.innerHTML = `<div class="doc-error">failed to load: ${e.message}</div>`;
+    el.innerHTML = '<div class="doc-error"></div>';
+    el.firstChild.textContent = `failed to load: ${e.message}`;
   });
 }
 
@@ -6543,8 +6590,28 @@ const agentHost = {
   },
 };
 
+// Before the page goes to another site (the OpenRouter sign-in): write the designs,
+// and record which design to open again. A shared design is not in the workspace, so
+// its whole payload travels in the record.
+async function prepareRedirect() {
+  // The first pass forks an edited example, the second writes what is left.
+  await autosave();
+  await autosave();
+  const unsaved = (dirty && !isShared(curPath))
+    || [...dirtyPaths].some((p) => !isShared(p) && !isExample(p));
+  if (unsaved) throw new Error("the browser did not save your design. Save it first.");
+  return {
+    path: curPath,
+    search: location.search,
+    hash: location.hash,
+    shared: isShared(curPath) ? await buildSharePayload(true) : null,
+  };
+}
+
 const agentPanel = installAgentPanel({
   host: agentHost,
+  prepareRedirect,
+  reveal: () => { setSideTab("chat"); setSideOpen(true); },
   getContext: () => ({
     path: curPath ? displayName(curPath) : null,
     lintTier,
@@ -6620,6 +6687,75 @@ window.__ideTest = {
     camera.position.sub(controls3d.target).divideScalar(closer).add(controls3d.target);
     controls3d.update();
     modelRoot.visible = model;
+  },
+  // One picture of the model at the current pose, for a comparison of two viewports.
+  // The pose, the camera and the picture belong to one task, so a slow frame cannot
+  // give an old picture. `view` is the camera of an earlier call. With no `view`, the camera
+  // fits the posed model, or it stands `near` times the size of the model from the
+  // point of the surface that is nearest to the centre of that picture: a camera that only moves
+  // to the centre of the box ends inside the model, or looks at air. `mask` comes from a flat render of the model alone: it
+  // does not depend on a light, a material or the background. Rows run top-down.
+  viewportPictureTest({ closer = 1.7, near = 0, view = null } = {}) {
+    renderCaptureFrame(null, captureView());   // poses the parts
+    modelRoot.updateMatrixWorld(true);
+    // `update` with damping on carries the rest of an earlier motion into this view
+    const damping = controls3d.enableDamping;
+    controls3d.enableDamping = false;
+    controls3d.update();
+    if (view) {
+      controls3d.target.set(...view.target);
+      camera.position.set(...view.pos);
+    } else {
+      fitCamera();
+      camera.position.sub(controls3d.target).divideScalar(closer).add(controls3d.target);
+    }
+    controls3d.update();
+    if (near && !view) {
+      camera.updateMatrixWorld();
+      const ray = new THREE.Raycaster();
+      let hit = null;
+      // rings of rays from the centre outwards
+      for (let r = 0; r < 24 && !hit; r++) {
+        for (let k = 0; k < Math.max(1, 6 * r) && !hit; k++) {
+          const a = (2 * Math.PI * k) / Math.max(1, 6 * r);
+          ray.setFromCamera(new THREE.Vector2(Math.cos(a), Math.sin(a)).multiplyScalar(r / 24), camera);
+          [hit] = ray.intersectObject(modelRoot, true);
+        }
+      }
+      if (hit) {
+        const size = new THREE.Box3().setFromObject(modelRoot).getSize(new THREE.Vector3()).length();
+        controls3d.target.copy(hit.point);
+        camera.position.copy(hit.point).addScaledVector(ray.ray.direction, -near * size);
+        controls3d.update();
+      }
+    }
+    controls3d.enableDamping = damping;
+    followClipPlanes(camera, controls3d.target, modelSphere);
+    const box = new THREE.Box3().setFromObject(modelRoot);
+    return withCaptureSize(camera, (w, h) => {
+      const picture = () => {
+        const c = document.createElement("canvas");
+        c.width = w; c.height = h;
+        c.getContext("2d").putImageData(new ImageData(readFrameRgba(w, h), w, h), 0, 0);
+        return c.toDataURL("image/png").split(",")[1];
+      };
+      renderCaptureFrame(null, captureView());
+      const png = picture();
+      const shown = scene.children.map((c) => c.visible);
+      const { background, overrideMaterial } = scene;
+      const flat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide,
+        toneMapped: false });
+      scene.children.forEach((c) => { c.visible = c === modelRoot; });
+      scene.background = new THREE.Color(0x000000);
+      scene.overrideMaterial = flat;
+      renderer.render(scene, camera);
+      const mask = picture();
+      Object.assign(scene, { background, overrideMaterial });
+      scene.children.forEach((c, i) => { c.visible = shown[i]; });
+      flat.dispose();
+      return { png, mask, view: { pos: camera.position.toArray(), target: controls3d.target.toArray() },
+        box: [...box.min.toArray(), ...box.max.toArray()] };
+    });
   },
   // The pipeline timing records, newest last (see `beginPipelineRecord`).
   pipelineTimings: () => pipelineHistory.slice(),
@@ -7440,11 +7576,13 @@ requestAnimationFrame(tick);
 //   3. the wasm bundle, from an idle callback, AFTER the editor is interactive.
 // The multi-MB binary is not on the first-paint path and must stay off it.
 // A `#a1.…` link takes priority over the visitor's own last design — it opens
-// as the transient shared buffer instead (plan §6.7).
+// as the transient shared buffer instead (plan §6.7). A return from the OpenRouter
+// sign-in takes priority over both: it opens the design the visitor left.
 (async () => {
+  if (await reopenAfterRedirect(oauthReturn?.resume)) return;
   if (await tryOpenSharedLink()) return;
   await openStartFile();
-})().catch((e) => pill("pill-check", `workspace: ${e.message}`, "err"));
+})().then(() => (oauthReturn ? agentPanel?.completeOAuth(oauthReturn) : null)).catch((e) => pill("pill-check", `workspace: ${e.message}`, "err"));
 detectService();
 // The timeout is necessary: a machine that draws the viewport slowly (a software
 // renderer) has no idle period, and without it the compiler never loads.
@@ -7526,6 +7664,11 @@ for (const prefix of ["", "mobile-"]) {
   mode.onchange = () => setExportKeys(mode.value, 24);
 }
 syncKeyControls();
+setExportTextureSize(exportTextureSize);
+for (const id of ["texture-size-select", "mobile-texture-size-select"]) {
+  const select = $(id);
+  if (select) select.onchange = () => setExportTextureSize(Number(select.value));
+}
 
 syncLintTierControls();
 for (const id of ["lint-tier-select", "mobile-lint-tier-select"]) {
