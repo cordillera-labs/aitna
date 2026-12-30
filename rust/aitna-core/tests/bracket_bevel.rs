@@ -44,3 +44,23 @@ fn a_bracket_with_soft_edges_takes_a_hole() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// The kernel builds a wider cut as half of the plate, so the face on the side has no height.
+#[test]
+fn a_plate_with_a_cut_of_half_its_height_takes_a_hole() {
+    let mut bad = Vec::new();
+    for (size, high) in [("0.1625, 0.1054", 0.0258), ("0.1215, 0.0772", 0.0244), ("0.2507, 0.1886", 0.029)] {
+        for cut in ["bevel", "round"] {
+            for pose in ["", " |> rotz(0.3)", " |> rotx(1)"] {
+                for share in [0.5, 0.6] {
+                    let soft = format!("(cube(({size}, {high})) |> {cut}({})){pose}", high * share);
+                    match (volume(&soft), volume(&format!("({soft}) ∖ (cyl(0.004, 2){pose})"))) {
+                        (Ok(whole), Ok(holed)) if holed < whole => {}
+                        other => bad.push(format!("{soft}: {other:?}")),
+                    }
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

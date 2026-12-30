@@ -7298,6 +7298,12 @@ Of 900 random brackets (an L, a U, a corner of three plates, a slot, each at two
 - 5 of the 7 are U-shapes ("a directed edge is used twice", one time "self-intersects"): the union leaves a
   point on the vertical edge of a corner, and the bevel does not move that point. `(cube((0.074, 0.09, 0.0072)) ∪ box((-0.037, -0.045, 0), (-0.0298, 0.045, 0.14)) ∪ box((0.0298, -0.045,
   0), (0.037, 0.045, 0.14))) |> bevel(0.0003)`, and then a hole.
-- 2 of the 7 are slots ("self-intersects"): the cut is wider than the wall beside the slot, so the wall folds, as in AF-312.
-  `(cube((0.293, 0.054, 0.29)) ∖ box((-0.293, -0.0135, -0.0725), (0.293, 0.0135, 0.29))) |> round(0.0137)` has a wall of 0.0135. The
-  review of this branch gives no warning for it.
+- 2 of the 7 are slots ("self-intersects"): `((cube((0.293, 0.054, 0.29)) ∖ box((-0.293, -0.0135, -0.0725), (0.293, 0.0135, 0.29))) |>
+  round(0.0137) |> rotx(1) |> move((0.1, 0.2, 0.3))) ∖ cube(0.013)`. The wall is 0.0135 thick, so the kernel makes the cut 0.00675
+  (`W-CUT-NARROW` says so), and the two rounds meet in the middle of the wall. The end face of the slot keeps a triangle with no area: its
+  third corner is on its long edge. The rounding of the turn makes it cross its neighbour. A flip of that long edge would remove it.
+
+**4. A cut of half a plate or more (repaired after the three).** `(cube((0.1625, 0.1054, 0.0258)) |> round(0.01548)) ∖ cyl(0.004, 2)`
+stopped with "self-intersects", also in the release 0.2.0. The cut is built as half the plate, so the face on the side has no height. Its
+points stayed as pairs at one place, with empty triangles between them. `bevel.rs` now joins them. Of 200 random plates 9 failed, and none
+fails now. Six programs of the corpus lose empty triangles, and their volumes are the same.
