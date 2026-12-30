@@ -1412,7 +1412,9 @@ kinds the range REPLACES the grey ends and is not applied again (R14).
 sample (plan §10.1). The GLB writer and the Blender reference unwrap each material on its
 parts with one method (`atlas::Atlas`, `aitna/bpy/bake.py`), bake the same field into
 the atlas, and sample it through the atlas coordinate. A tree that reads only `uv` (image
-leaves) keeps the image's own tile. A decal bakes its footprint rectangle.
+leaves) keeps the image's own tile. A decal bakes its footprint rectangle. On a face with a
+texture, the GLB writer bakes the face to an atlas in each `uv:` mode, and mixes the decal over
+the base colour of the face at each texel.
 
 *The chart tile.* Under `uv:chart` the 2-D reading bakes the unit cell `[0, 1)²` once and
 the sampler repeats it. One chart unit is ONE metric length: the longer side of a flat

@@ -3104,3 +3104,14 @@ The code that writes the review and mesh goldens rounds its numbers, and the fil
 bake of 2026-12-29 changed `0.05000000177` to `0.05` in models that nobody changed. The gates compare with a
 tolerance, so both forms pass. The files stay as they are. **Exit:** the next full bake shows them all in its
 diff. Commit them alone, after a check that each number is equal within 1e-6.
+
+## An `image:` on a box projection is mirrored on some faces between Blender and the GLB (2026-12-30)
+
+`finish slab with: material(base_colour: texture(image: "p.png"))` with an image that is not
+symmetric shows a mirrored picture on the top and on a side of a box in one of the two. The
+render-parity gate has no `image:` leaf of this kind. The picture is the same with a decal and
+without one. The probable cause, not yet confirmed, is the box projection of the image node
+of Blender, which takes the signs of the normal; `texbake::box_uv` does not.
+
+**Exit:** decide which reading is normative, repair the other one, and add an image that is
+not symmetric to the render-parity gate.

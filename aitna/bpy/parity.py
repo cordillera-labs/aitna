@@ -185,8 +185,9 @@ def export_glb(binary, path, out):
 
 def atlas_sizes(rows):
     """The sizes `columns × rows` of the SOLID atlases, sorted. The two backends name a
-    material in their own way, and copies of one bake count one time."""
-    return sorted({(a["size"], a.get("rows", a["size"])) for a in rows})
+    material in their own way, and copies of one bake count one time. An atlas with decals is
+    in the GLB alone: Blender mixes the decal over the atlas of the host."""
+    return sorted({(a["size"], a.get("rows", a["size"])) for a in rows if not a.get("decal")})
 
 
 def import_glb(path):
