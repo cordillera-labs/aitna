@@ -1,0 +1,169 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/lift_call_plate.aitna",
+  "eval_skips": [],
+  "parts": {
+    "left_bezel": {
+      "slots": [
+        {
+          "area": 0.00182145149,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0299999993,
+              0.0299999993,
+              0.0350000001,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.600000024,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00182145149
+    },
+    "left_button": {
+      "slots": [
+        {
+          "area": 0.00241976933,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.003",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.620000005,
+              0.629999995,
+              0.649999976,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.219999999,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00241976933
+    },
+    "plate": {
+      "slots": [
+        {
+          "area": 0.0448965574,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "tree",
+                "range": null,
+                "scale": null
+              }
+            },
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "tree",
+                "range": null,
+                "scale": null
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0448965574
+    },
+    "right_bezel": {
+      "slots": [
+        {
+          "area": 0.00182145149,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0299999993,
+              0.0299999993,
+              0.0350000001,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.600000024,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00182145149
+    },
+    "right_button": {
+      "slots": [
+        {
+          "area": 0.00241976934,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.003",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.620000005,
+              0.629999995,
+              0.649999976,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.219999999,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00241976934
+    },
+    "wall": {
+      "slots": [
+        {
+          "area": 2.1400821,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.300000012,
+              0.300000012,
+              0.289999992,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.879999995,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 2.1400821
+    }
+  },
+  "shape": "lift_call_plate"
+}

@@ -5667,7 +5667,7 @@ programs has a smaller file; the largest gain of a showcase is `night_runner`, 1
 The build session of the IDE keeps the realized mesh of a shape from one edit to the next
 (`rust/aitna-wasm/src/realize/mesh_cache.rs`, live-edit plan step 3).
 
-- **The key is the input, not a hash of it.** `shape_key` holds the text of the shape's
+- **The key is the input, not a hash of it.** `shape_key` holds each value of the shape's
   `geo`, its uniform scale and its exact `curves`, and a hit compares all of it. So the
   cache needs no invalidation, and a hit is the mesh that a new realize gives.
   The mesh holds its record of array copies (`Mesh::copies`), so the paint of a material
@@ -5685,6 +5685,12 @@ The build session of the IDE keeps the realized mesh of a shape from one edit to
   stored. The memory of a wasm instance never shrinks.
 - **Only the session reads it.** The one-call entries, the CLI and the review realize each
   part. The review measures each boolean as it runs, so a hit would hide a crossing.
+- **A second store sits below it, for the cuts** (`rust/aitna-core/src/csg_store.rs`,
+  2026-12-30). A slider that changes a body misses the mesh cache for each part that the body
+  cuts, and those parts share the body and often whole cuts. This store holds shapes,
+  prepared operands, cuts and lofts, for each thread, up to 64 MB by an estimate, and the
+  entry of the oldest use leaves first. A hit compares the whole mesh. Each entry of the
+  kernel reads it, the CLI too, and a review does not.
 
 ## `bevel` is flat faces and `round` is the exact arc (RATIFIED by Alex 2026-12-28)
 
@@ -5869,6 +5875,10 @@ concrete, wood and others, each with its colour, roughness, metallic and bump ch
 set the bar: they must look very good, at the grade of a 4K asset. A material is a function where
 that reaches the bar. An image is allowed where it does not. The file format of an image is open:
 it is whatever the game engines read well. A large image need not be in the binary.
+
+The library has ONE module for finished materials, `import std "materials"`, for metals, woods and
+the rest: each of four blind authors wrote that name. The user ruled it, and approved the six brushed
+metals, on 2026-12-30 (relayed by the coordinating session).
 
 What this record does not settle is in TODO.md, "Finished materials in the standard library".
 

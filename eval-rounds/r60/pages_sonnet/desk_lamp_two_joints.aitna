@@ -1,0 +1,36 @@
+# A desk lamp. Both arms tilt in the XZ plane, about axes along Y.
+# A positive angle tilts an arm toward +X, the side of the shade.
+let green_paint: Material = material(base_colour: (0.02, 0.12, 0.08), roughness: 0.3)
+let dark_metal: Material = material(base_colour: (0.04, 0.04, 0.045), metallic: 1, roughness: 0.4)
+
+desk_lamp_two_joints = shape {
+  # Pivot points at the built pose: shoulder (0,0,0.055), elbow (-0.11,0,0.35), head (0.14,0,0.48).
+  let foot_disc: Solid = cyl(radius: 0.11, height: 0.025) |> bevel(0.005) |> move((0, 0, 0.0125))
+  let post: Solid = cyl(radius: 0.017, height: 0.034) |> move((0, 0, 0.04))
+  let shoulder_pin: Solid = cyl(radius: 0.015, height: 0.046) |> rotx(0.25◌) |> move((0, 0, 0.055))
+  part base = foot_disc ∪ post ∪ shoulder_pin
+
+  let lower_rod: Solid = sweep(disc(0.01)) along (segment((0, 0, 0.055), (-0.11, 0, 0.35)))
+  let elbow_pin: Solid = cyl(radius: 0.017, height: 0.044) |> rotx(0.25◌) |> move((-0.11, 0, 0.35))
+  part lower_arm = lower_rod ∪ elbow_pin
+
+  # The shade is a hollow cone, open at the bottom. It is one part with the upper arm, so it rides along.
+  let shade_outer: Solid = cone(radius_base: 0.085, height: 0.11, radius_top: 0.032)
+  let shade_inner: Solid = cone(radius_base: 0.079, height: 0.11, radius_top: 0.026) |> move((0, 0, -0.006))
+  let shade: Solid = (shade_outer ∖ shade_inner)
+    |> move((0, 0, -0.055))
+    |> roty(-0.65, about: origin)
+    |> move((0.14, 0, 0.48))
+  let upper_rod: Solid = sweep(disc(0.009)) along (segment((-0.11, 0, 0.35), (0.14, 0, 0.48)))
+  let head_knob: Solid = sphere(0.018) |> move((0.14, 0, 0.48))
+  part upper_arm = upper_rod ∪ head_knob ∪ shade
+
+  anchor shoulder_axis = axis(segment((0, -0.03, 0.055), (0, 0.03, 0.055)))
+  anchor elbow_axis = axis(segment((-0.11, -0.03, 0.35), (-0.11, 0.03, 0.35)))
+
+  joint shoulder = hinge lower_arm to:shoulder_axis -> lower_tilt: angle in -0.35..0.6 rest: 0
+  joint elbow = hinge upper_arm on shoulder to:elbow_axis -> upper_tilt: angle in -0.7..0.5 rest: 0
+
+  finish all with: green_paint
+  finish base with: dark_metal
+}

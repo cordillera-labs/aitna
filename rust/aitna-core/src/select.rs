@@ -337,6 +337,57 @@ fn hash_node(g: &Geo) -> u64 {
     h.0
 }
 
+/// One node of a part, in PREORDER.
+struct Node {
+    at: *const Geo,
+    /// The [`structural_id`] of the node.
+    own: u32,
+    /// The id of the node in the part ([`part_ids`]).
+    id: u32,
+    parent: usize,
+    /// The nodes below it end before this index.
+    end: usize,
+}
+
+/// The nodes of a part and their ids. The hash of a node holds the hashes below it, so one
+/// walk from the leaves gives all of them.
+pub struct Nodes(Vec<Node>);
+
+impl Nodes {
+    pub fn of(part: &Geo) -> Nodes {
+        fn walk(g: &Geo, parent: usize, out: &mut Vec<Node>) -> u64 {
+            let me = out.len();
+            out.push(Node { at: std::ptr::from_ref(g), own: 0, id: 0, parent, end: 0 });
+            let mut h = Fnv::new();
+            hash_own(g, &mut h);
+            for c in children(g) {
+                h.u64(walk(c, me, out));
+            }
+            (out[me].own, out[me].end) = (banded(h.0), out.len());
+            h.0
+        }
+        let mut nodes = Vec::new();
+        walk(part, 0, &mut nodes);
+        let mut seen: HashMap<u32, u32> = HashMap::new();
+        nodes.iter().for_each(|n| *seen.entry(n.own).or_insert(0) += 1);
+        for i in 0..nodes.len() {
+            nodes[i].id = nodes[i].own;
+            if seen[&nodes[i].own] > 1 {
+                let mut h = Fnv::new();
+                h.u64(nodes[i].own as u64);
+                h.u64(if i == 0 { PROV_UNSET } else { nodes[nodes[i].parent].id } as u64);
+                nodes[i].id = banded(h.0);
+            }
+        }
+        Nodes(nodes)
+    }
+
+    /// Does the part hold a node with the structure of the id `own`?
+    pub fn hold(&self, own: u32) -> bool {
+        self.0.iter().any(|n| n.own == own)
+    }
+}
+
 /// The BAND every provenance id lives in: bit 30 set, so an id is `2³⁰ …
 /// 2³¹−1`.
 ///
@@ -367,29 +418,7 @@ thread_local! {
 /// have two ids. Equal nodes of two EQUAL operands have two ids too, and
 /// [`target_ids`] gives both.
 fn part_ids(part: &Geo) -> HashMap<*const Geo, u32> {
-    fn count(g: &Geo, seen: &mut HashMap<u32, u32>) {
-        *seen.entry(structural_id(g)).or_insert(0) += 1;
-        for c in children(g) {
-            count(c, seen);
-        }
-    }
-    fn name(g: &Geo, parent: u32, seen: &HashMap<u32, u32>, out: &mut HashMap<*const Geo, u32>) {
-        let mut id = structural_id(g);
-        if seen[&id] > 1 {
-            let mut h = Fnv::new();
-            h.u64(id as u64);
-            h.u64(parent as u64);
-            id = banded(h.0);
-        }
-        out.insert(std::ptr::from_ref(g), id);
-        for c in children(g) {
-            name(c, id, seen, out);
-        }
-    }
-    let (mut seen, mut out) = (HashMap::new(), HashMap::new());
-    count(part, &mut seen);
-    name(part, PROV_UNSET, &seen, &mut out);
-    out
+    Nodes::of(part).0.iter().map(|n| (n.at, n.id)).collect()
 }
 
 /// Do `f`, the realization of `part`, with the ids of [`part_ids`] in force.
@@ -436,7 +465,7 @@ pub fn ids_of_copy(first: &Geo, copy: &Geo) -> HashMap<u32, u32> {
     out
 }
 
-fn structural_id(g: &Geo) -> u32 {
+pub fn structural_id(g: &Geo) -> u32 {
     banded(hash_node(g))
 }
 
@@ -506,20 +535,14 @@ fn ordered_ids(g: &Geo) -> Vec<u32> {
 /// different operand that holds an equal node. The faces that a `bevel` or a `round` made
 /// on the target belong to it. With `made`, only the faces that this op
 /// made on the target.
-pub fn target_ids(part: &Geo, target: &Geo, made: Option<&str>) -> HashSet<u32> {
-    fn walk(g: &Geo, want: u32, inside: bool, ids: &HashMap<*const Geo, u32>, out: &mut HashSet<u32>) {
-        let own = structural_id(g);
-        let inside = inside || own == want;
-        if inside {
-            // the realizer can build a copy of a node, and a copy has the structural id
-            out.extend([own, ids[&std::ptr::from_ref(g)]]);
-        }
-        for c in children(g) {
-            walk(c, want, inside, ids, out);
-        }
-    }
+///
+/// `target` is the [`structural_id`] of the target.
+pub fn target_ids(part: &Nodes, target: u32, made: Option<&str>) -> HashSet<u32> {
     let mut own = HashSet::new();
-    walk(part, structural_id(target), false, &part_ids(part), &mut own);
+    for (i, n) in part.0.iter().enumerate().filter(|(_, n)| n.own == target) {
+        // the realizer can build a copy of a node, and a copy has the structural id
+        own.extend(part.0[i..n.end].iter().flat_map(|m| [m.own, m.id]));
+    }
     match made {
         Some(by) => own.into_iter().map(|id| made_id(id, by)).collect(),
         None => own.iter().flat_map(|&id| [id, made_id(id, MADE_BY[0]), made_id(id, MADE_BY[1])]).collect(),
@@ -654,7 +677,7 @@ pub fn has_unclaimed(m: &Mesh) -> bool {
 /// cannot answer, the answer is EMPTY, and [`has_unclaimed`] reports whether the
 /// emptiness is a real one.
 pub fn faces_from(m: &Mesh, part: &Geo, g: &Geo) -> Vec<usize> {
-    with_ids(m, &target_ids(part, g, None))
+    with_ids(m, &target_ids(&Nodes::of(part), structural_id(g), None))
 }
 
 /// The triangles whose provenance id is in `ids`.
@@ -1001,7 +1024,7 @@ mod tests {
         };
         assert_ne!(prov_id(&u), prov_id(&v));
         // and a subtree's set holds every node under it.
-        let ids = target_ids(&u, &u, None);
+        let ids = target_ids(&Nodes::of(&u), structural_id(&u), None);
         assert!(ids.contains(&prov_id(&u)));
         assert!(ids.contains(&prov_id(&a)));
         assert!(ids.contains(&prov_id(&c)));

@@ -560,15 +560,8 @@ impl Mesh {
     /// volume then fixes its global sign. An OPEN component has no meaningful
     /// sign, and no gated metric reads one.
     pub fn recalc_normals(&mut self) {
-        use std::collections::HashMap;
         let n = self.tris.len();
-        let mut by_edge: HashMap<(u32, u32), Vec<usize>> = HashMap::new();
-        for (i, t) in self.tris.iter().enumerate() {
-            for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
-                let key = if a < b { (a, b) } else { (b, a) };
-                by_edge.entry(key).or_default().push(i);
-            }
-        }
+        let sides = crate::csg::Sides::of(&self.tris);
         let mut seen = vec![false; n];
         for start in 0..n {
             if seen[start] {
@@ -580,8 +573,7 @@ impl Mesh {
             while let Some(i) = stack.pop() {
                 let t = self.tris[i];
                 for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
-                    let key = if a < b { (a, b) } else { (b, a) };
-                    for &j in by_edge.get(&key).map(|v| v.as_slice()).unwrap_or(&[]) {
+                    for j in sides.on_edge(a, b) {
                         if j == i || seen[j] {
                             continue;
                         }
@@ -3397,7 +3389,8 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
         }
 
         Geo::LoftN { sections, curves, ruled } => {
-            let mut m = bm_loft_n(curves, *ruled, loft::capped(sections));
+            let (ruled, capped) = (*ruled, loft::capped(sections));
+            let mut m = crate::csg_store::loft(curves, ruled, capped, || bm_loft_n(curves, ruled, capped));
             m.transform(mat);
             Ok(Some(m))
         }
@@ -3834,7 +3827,7 @@ pub fn realize_part_in(
     if v.is_null() {
         return Ok(None);
     }
-    let mut g: Geo = serde_json::from_value(v.clone()).map_err(|e| format!("geo decode: {e}"))?;
+    let mut g: Geo = crate::geo::decode(v).map_err(|e| format!("geo decode: {e}"))?;
     if !curves.is_empty() {
         attach_curves(&mut g, curves);
     }
@@ -3936,20 +3929,53 @@ fn is_costly(g: &Geo) -> bool {
     ) || g.children().into_iter().any(is_costly)
 }
 
-/// The key of a shape: all that its mesh is a function of. `serde_json` and `Debug` both
-/// write the shortest decimal that reads back as the same `f64`, and both keep the sign of
-/// a zero, so two keys are equal only for equal inputs. `Value` has an `Eq` of its own,
-/// which calls 0.0 and -0.0 equal and so cannot serve.
+/// The key of a shape: all that its mesh is a function of. It holds the bits of each number,
+/// and `Debug` writes the shortest decimal that reads back as the same `f64`, so two keys are
+/// equal only for equal inputs. `Value` has an `Eq` of its own, which calls 0.0 and -0.0
+/// equal and so cannot serve.
+#[inline(never)]
 pub fn shape_key(scale: f64, wire: &Value, curves: &[Curve]) -> Vec<u8> {
-    let mut key = wire.to_string().into_bytes();
-    // JSON text holds no raw newline
-    if scale != 1.0 {
-        key.extend_from_slice(format!("\nscale {scale:?}").as_bytes());
-    }
+    let mut key = Vec::new();
+    value_key(wire, &mut key);
+    key.extend_from_slice(&scale.to_bits().to_le_bytes());
     if !curves.is_empty() {
-        key.extend_from_slice(format!("\n{curves:?}").as_bytes());
+        key.extend_from_slice(format!("{curves:?}").as_bytes());
     }
     key
+}
+
+/// Append `v`: a byte for its kind, then its length or its bits, then its items. No value is
+/// the start of another one.
+fn value_key(v: &Value, key: &mut Vec<u8>) {
+    fn put(key: &mut Vec<u8>, kind: u8, word: u64) {
+        key.push(kind);
+        key.extend_from_slice(&word.to_le_bytes());
+    }
+    match v {
+        Value::Null => key.push(0),
+        Value::Bool(b) => key.push(1 + u8::from(*b)),
+        Value::Number(n) => match (n.as_u64(), n.as_i64()) {
+            (Some(n), _) => put(key, 3, n),
+            (_, Some(n)) => put(key, 4, n as u64),
+            _ => put(key, 5, n.as_f64().unwrap_or(f64::NAN).to_bits()),
+        },
+        Value::String(s) => {
+            put(key, 6, s.len() as u64);
+            key.extend_from_slice(s.as_bytes());
+        }
+        Value::Array(items) => {
+            put(key, 7, items.len() as u64);
+            items.iter().for_each(|x| value_key(x, key));
+        }
+        Value::Object(items) => {
+            put(key, 8, items.len() as u64);
+            for (name, x) in items {
+                put(key, 6, name.len() as u64);
+                key.extend_from_slice(name.as_bytes());
+                value_key(x, key);
+            }
+        }
+    }
 }
 
 /// A part split into its shape and its place: `place = pose · scale·I`.
