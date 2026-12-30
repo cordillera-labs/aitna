@@ -31,7 +31,8 @@ test("tree: an agent at work has a card below its last version, and one that mad
     { id: "u", base: "a", tip: null, turn: "u", at: 3, state: "failed" }, { id: "v", base: "a", tip: "b", turn: "v", at: 4, state: "done" }];
   const { items } = layoutTree(withAgents(list, agents));
   assert.deepEqual(items.map((i) => [i.id, i.kind, i.row, i.column, i.parent]), [["a", "checkpoint", 0, 0, null],
-    ["agent:u", "checkpoint", 1, 0, "a"], ["row:b", "row", 1, 1, "a"], ["agent:t", "checkpoint", 2, 1, "row:b"]]);
+    ["row:b", "row", 1, 0, "a"], ["agent:t", "checkpoint", 2, 0, "row:b"], ["agent:u", "checkpoint", 1, 1, "a"]],
+    "the agent that started first is on the left");
 });
 
 for (const { name, versions, options, items } of cases("tree.json"))

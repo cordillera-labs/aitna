@@ -17,12 +17,12 @@ import { newId } from "../history/history.js";
 import { runAgentTurn, STOP_REASONS } from "./loop.js";
 import { createSession } from "./session.js";
 
+// Short: the card of an agent is 150 px wide.
 const DOES = {
-  get_source: "reads the program", outline: "reads the program", probe: "reads the program",
-  set_source: "writes the program", edit_source: "changes the program", apply_rewrite: "moves a part",
-  check: "checks the program", realize: "measures the model", screenshot: "looks at the model",
-  set_params: "tries other values", set_pose: "moves a joint", pose_state: "reads the joints",
-  sample_sheet: "tries many variants", list_rewrites: "reads the tools",
+  get_source: "reads", outline: "reads", probe: "reads", pose_state: "reads", list_rewrites: "reads",
+  set_source: "writes", edit_source: "changes", apply_rewrite: "moves a part", check: "checks",
+  realize: "measures", screenshot: "looks", set_params: "tries values", set_pose: "moves a joint",
+  sample_sheet: "tries variants",
 };
 /** What the agent does, for its card. */
 export const doingText = (tool) => DOES[tool] || "works";
@@ -80,7 +80,7 @@ export function createSessions({ history, session: shared, drawn, released, chan
     try {
       result = await runAgentTurn({ provider, system, messages, host: session.host, limits, budget: agent.cost,
         signal: session.signal, spent: () => spent(agent),
-        fetchImpl: (...args) => { agent.cost.requests++; say("thinks"); return fetchImpl(...args); },
+        fetchImpl: (...args) => { agent.cost.requests++; say(agent.cost.requests > 1 ? `thinks · step ${agent.cost.requests}` : "thinks"); return fetchImpl(...args); },
         events: {
           assistant: ({ text: said }) => { if (said.trim()) agent.answer = said.trim(); },
           tool: ({ phase, name }) => { if (phase === "start") say(doingText(name)); },

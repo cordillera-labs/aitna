@@ -1009,7 +1009,8 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
 .is-working .hist-doing::before { content: "●"; margin-right: 5px; font-size: 8px; animation: hist-pulse 1.4s ease-in-out infinite; }
 @keyframes hist-pulse { 50% { opacity: 0.2; } }
 @media (prefers-reduced-motion: reduce) { .is-working .hist-doing::before { animation: none; } }
-.hist-stop { position: absolute; right: 5px; top: 5px; padding: 2px 9px; background: var(--bg); font: 11px var(--ui); }
+.hist-card .hist-doing { margin-right: 54px; }
+.hist-stop { position: absolute; right: 5px; bottom: 5px; padding: 1px 8px; background: var(--bg); font: 11px var(--ui); }
 .hist-fault { margin: 6px 0 0; color: var(--err); }
 .hist-answer { max-height: 6.2em; margin: 6px 0 0; overflow-y: auto; white-space: pre-wrap; }
 .hist-point { color: var(--accent); border-color: var(--accent); }
