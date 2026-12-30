@@ -1476,6 +1476,26 @@ fn desugar_spins(mut body: Vec<Stmt>) -> Vec<Stmt> {
             _ => None,
         })
         .collect();
+    // The loop has the name of the DOF, as the author wrote it. It has the name of the
+    // joint where `animate <dof>` does not drive that joint: a param or another joint has
+    // the name, or another joint has a DOF of the name (`anim::animated_joint`).
+    let mut names: Vec<String> = Vec::new();
+    let mut dofs: Vec<(String, String)> = Vec::new();
+    for s in &body {
+        match &s.kind {
+            StmtKind::Param { name, .. } => names.push(name.clone()),
+            StmtKind::Joint { name, dof, .. } => {
+                names.push(name.clone());
+                if let Some(Dof::Param { name: d, .. } | Dof::Coupled { name: d, .. }) = dof {
+                    dofs.push((name.clone(), d.clone()));
+                }
+            }
+            _ => {}
+        }
+    }
+    let taken = |joint: &str, dof: &str| {
+        names.iter().any(|n| n == dof) || dofs.iter().any(|(j, d)| j != joint && d == dof)
+    };
     let mut extra: Vec<Stmt> = Vec::new();
     for st in body.iter_mut() {
         let at = st.span.start;
@@ -1527,7 +1547,7 @@ fn desugar_spins(mut body: Vec<Stmt>) -> Vec<Stmt> {
                 // (`parser_postfreeze.py:217`).
                 extra.push(
                     StmtKind::Animate {
-                        name: dof_name,
+                        name: if taken(name, &dof_name) { name.clone() } else { dof_name },
                         domain: None,
                         mode: Some("loop".to_string()),
                         period: None,
