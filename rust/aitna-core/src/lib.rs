@@ -94,6 +94,8 @@ pub mod outline;
 pub mod parser;
 pub mod part_motion;
 pub mod pathmath;
+/// A `param` that picks a named thing.
+pub mod picks;
 /// A minimal PNG encoder — the container [`texbake`] writes a baked pattern into.
 pub mod png;
 /// Numeric-literal roles for the IDE hover annotation (`/api/probe`).

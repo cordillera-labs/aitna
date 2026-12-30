@@ -369,6 +369,8 @@ def enc_peg(t):
         params = tuple(_peg_param(pe) for pe in t[2])
         ret = t[3] if len(t) > 4 else None       # PEG fn tuple: (fn, name, params[, ret], body)
         return ('fn', t[1], params, ret, enc_peg(t[-1]))
+    # A file-level `name = expr` is ('def', name, expr). It is a `let` with no sort.
+    if tag == 'def':    return ('let', t[1], None, enc_peg(t[-1]))
     if tag == 'import': return ('import', t[1], t[2])
     if tag == 'shape':  return ('shape', t[1], tuple(enc_peg(s) for s in t[2]))
     if tag == 'exprstmt': return ('exprstmt', enc_peg(t[1]))
@@ -478,6 +480,7 @@ def enc_rust(j):
         # RUST fuses part/anchor/surface into a tagged Named stmt
         low = {'Part': 'part', 'Anchor': 'anchor', 'Surface': 'surface'}.get(v['tag'], v['tag'].lower())
         return (low, v['name'], enc_rust(v['value']))
+    if tag == 'Def':    return ('let', v['name'], None, enc_rust(v['value']))   # at file level
     if tag == 'Let':    return ('let', v['name'], _ann(v.get('ann')), enc_rust(v.get('value', v.get('expr'))))
     if tag == 'Joint':
         return ('joint', v['name'], v['kind'], enc_rust(v.get('of')), enc_rust(v.get('on')),

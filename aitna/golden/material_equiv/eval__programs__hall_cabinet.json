@@ -1,0 +1,233 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/hall_cabinet.aitna",
+  "eval_skips": [],
+  "parts": {
+    "case": {
+      "slots": [
+        {
+          "area": 3.34400011,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0350000001,
+              0.0700000003,
+              0.159999996,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.600000024,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 3.34400011
+    },
+    "foot__legs": {
+      "slots": [
+        {
+          "area": 0.101895077,
+          "area_fraction": 1.0,
+          "name": "brass.003",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.579999983,
+              0.25,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.280000001,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.101895077
+    },
+    "fronts": {
+      "slots": [
+        {
+          "area": 1.10123586,
+          "area_fraction": 1.0,
+          "name": "oak",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.360000014,
+              0.189999998,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.550000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.10123586
+    },
+    "pulls__0__grip": {
+      "slots": [
+        {
+          "area": 0.00625310259,
+          "area_fraction": 1.0,
+          "name": "brass",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.579999983,
+              0.25,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.280000001,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00625310259
+    },
+    "pulls__0__posts": {
+      "slots": [
+        {
+          "area": 0.00219687275,
+          "area_fraction": 1.0,
+          "name": "brass",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.579999983,
+              0.25,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.280000001,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00219687275
+    },
+    "pulls__1__grip": {
+      "slots": [
+        {
+          "area": 0.00625310196,
+          "area_fraction": 1.0,
+          "name": "brass.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.579999983,
+              0.25,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.280000001,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00625310196
+    },
+    "pulls__1__posts": {
+      "slots": [
+        {
+          "area": 0.002196873,
+          "area_fraction": 1.0,
+          "name": "brass.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.579999983,
+              0.25,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.280000001,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.002196873
+    },
+    "pulls__2__grip": {
+      "slots": [
+        {
+          "area": 0.00625310259,
+          "area_fraction": 1.0,
+          "name": "brass.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.579999983,
+              0.25,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.280000001,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00625310259
+    },
+    "pulls__2__posts": {
+      "slots": [
+        {
+          "area": 0.00219687275,
+          "area_fraction": 1.0,
+          "name": "brass.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.579999983,
+              0.25,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.280000001,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00219687275
+    }
+  },
+  "shape": "hall_cabinet"
+}
