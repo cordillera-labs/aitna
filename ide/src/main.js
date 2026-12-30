@@ -3083,7 +3083,7 @@ function syncSelectionFromEditor() {
 
 // ------------------------------------------------------------ three --------
 const canvas = $("gl");
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: true });   // `xray.js` reads the stencil
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0b0e13);
@@ -3103,6 +3103,7 @@ rim.position.set(-2, 2, 1);
 scene.add(rim);
 const grid = new THREE.GridHelper(2, 20, 0x2a3a4e, 0x1a2430);
 grid.rotation.x = Math.PI / 2;                // grid into the XY floor plane
+grid.renderOrder = 1;                         // after the depth of a cut face (`xray.js`)
 scene.add(grid);
 
 let modelRoot = new THREE.Group();
