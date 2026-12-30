@@ -483,6 +483,44 @@ pub(crate) fn along_error(named: &[(String, Expr)], along: bool, on: bool) -> Op
 pub(crate) const ALONG_OFFSET: &str = "the `offset:` of a row on a path is ONE distance along the \
     path: `linear(count: 9, offset: 0.05) along path of { … }`";
 
+/// The E-SORT text for an argument of the sort `sort` that has no meaning for the param
+/// `param: ann` of the user `fn` or `shape` `name`; else `None`. It compares families and not
+/// sorts (`vocab.arg_sort_error`).
+pub(crate) fn arg_sort_error(
+    kind: &str,
+    name: &str,
+    param: &str,
+    ann: &str,
+    sort: &str,
+) -> Option<String> {
+    let number = crate::types::is_numeric(sort);
+    let shape = matches!(
+        sort,
+        "Point" | "Path" | "Surface" | "Solid" | "Frame" | "FrameSet" | "Group" | "Axis"
+    );
+    let place = shape || matches!(sort, "Anchor" | "Vec");
+    // the case of a sort name has no meaning
+    let (said, legal) = match ann.to_ascii_lowercase().as_str() {
+        "scalar" | "angle" | "distance" | "length" | "count" | "index" | "scale" | "ratio"
+        | "float" | "int" | "choice" => ("a number", number),
+        "bool" => ("`true` or `false`", number || sort == "Bool"),
+        "vec" | "vec2" | "vec3" => ("a vector", number || place),
+        "point" | "frame" | "frameset" | "anchor" => ("a place", place),
+        "solid" | "surface" | "path" | "group" | "shape" => ("a shape", shape),
+        "material" => ("a material", sort == "Material"),
+        "texture" => ("a texture", number || matches!(sort, "Texture" | "Vec")),
+        "ease" => ("an easing curve", sort == "Ease"),
+        "string" => ("a text", sort == "String"),
+        _ => return None,
+    };
+    if legal || matches!(sort, "Any" | "Empty") {
+        return None;
+    }
+    Some(format!(
+        "{kind} `{name}` needs {said} for `{param}: {ann}`, and this argument is a {sort} (§16.1)"
+    ))
+}
+
 /// A call of a user `fn` or `shape` (`vocab.fn_args_error`).
 #[derive(Default)]
 pub(crate) struct UserCall<'a> {
@@ -494,6 +532,8 @@ pub(crate) struct UserCall<'a> {
     pub by_name: &'a [&'a str],
     pub npos: usize,
     pub named: &'a [&'a str],
+    /// The params of a `fn` with a default.
+    pub optional: &'a [&'a str],
     /// The clause words of the call.
     pub words: &'a [&'a str],
 }
@@ -540,7 +580,7 @@ pub(crate) fn fn_args_error(call: &UserCall) -> Option<String> {
     let missing = params
         .iter()
         .skip(npos)
-        .find(|p| kind == "fn" && !named.contains(p));
+        .find(|p| kind == "fn" && !named.contains(p) && !call.optional.contains(p));
     missing.map(|p| format!("fn `{name}` needs `{p}`. {takes}"))
 }
 

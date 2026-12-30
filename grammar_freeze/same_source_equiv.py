@@ -277,7 +277,8 @@ def enc_ast(n):
             items.append(enc_ast(n.expr))
         return ('emit', tuple(sorted(items, key=repr)))
     if T == 'FnStmt':
-        params = tuple((p, _ann(s)) for (p, s) in (n.params or []))
+        params = tuple((p, _ann(s), *([enc_ast(n.defaults[p])] if p in n.defaults else []))
+                       for (p, s) in (n.params or []))
         return ('fn', n.name, params, _ann(getattr(n, 'ret', None)), enc_ast(n.body))
     if T == 'ImportStmt': return ('import', n.path, n.alias or None)
     if T == 'ShapeDef':   return ('shape', n.name, tuple(enc_ast(s) for s in n.body))
@@ -366,7 +367,7 @@ def enc_peg(t):
                 items.append(enc_peg(extra))
         return ('emit', tuple(sorted(items, key=repr)))
     if tag == 'fn':
-        params = tuple(_peg_param(pe) for pe in t[2])
+        params = tuple((*_peg_param(pe[:2]), *map(enc_peg, pe[2:])) for pe in t[2])
         ret = t[3] if len(t) > 4 else None       # PEG fn tuple: (fn, name, params[, ret], body)
         return ('fn', t[1], params, ret, enc_peg(t[-1]))
     # A file-level `name = expr` is ('def', name, expr). It is a `let` with no sort.
@@ -505,7 +506,9 @@ def enc_rust(j):
         items = list(ev[1]) if isinstance(ev, tuple) and ev and ev[0] == 'list' else [ev]
         return ('emit', tuple(sorted(items, key=repr)))
     if tag == 'Fn':
-        params = tuple((p[0], _ann(p[1])) if isinstance(p, list) else (p, None) for p in v['params'])
+        dflt = {p: enc_rust(e) for p, e in v.get('defaults', [])}
+        params = tuple((*pair, *([dflt[pair[0]]] if pair[0] in dflt else [])) for pair in (
+            (p[0], _ann(p[1])) if isinstance(p, list) else (p, None) for p in v['params']))
         return ('fn', v['name'], params, _ann(v.get('ret')), enc_rust(v['body']))
     if tag == 'Import': return ('import', v['path'], v.get('alias'))
     if tag == 'Shape':  return ('shape', v['name'], tuple(enc_rust(s) for s in v['body']))

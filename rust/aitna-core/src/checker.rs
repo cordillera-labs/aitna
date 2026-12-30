@@ -149,10 +149,13 @@ impl Checker {
                 self.reserved_bind(name, "let", st.span);
                 self.walk_expr(value);
             }
-            StmtKind::Fn { name, params, body, .. } => {
+            StmtKind::Fn { name, params, body, defaults, .. } => {
                 self.reserved_bind(name, "fn", st.span);
                 for (p, _sort) in params {
                     self.reserved_bind(p, "fn arg", st.span);
+                }
+                for (_, e) in defaults {
+                    self.walk_expr(e);
                 }
                 self.walk_expr(body);
             }

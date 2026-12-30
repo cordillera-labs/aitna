@@ -47,6 +47,11 @@ materials on the graphics processor, and the program of an instant slider writes
 model first needs its own copy of the materials that move, and a search for its program (two compiles) in a worker
 of the pool.
 
+## 2026-12-30 — default values for the params of a `fn` (branch `feat/fn-defaults`)
+
+BUILT in both kernels, the three parsers, the generator, the naming law and the docs (semantics §4.3). Open: a
+default of a shape `param` has no check of its sort (`param n: distance = cube(1)` passes both checkers).
+
 ## 2026-12-30 — a param picks a named thing (branch `feat/named-choices`)
 
 BUILT in both kernels, the review, the editor and the docs: `param x: Shape in <a, b> = a`. One AST pass

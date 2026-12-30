@@ -392,7 +392,9 @@ def emit_stmt(s: A.Node) -> str:
         ann = f': {s.ann}' if s.ann else ''
         return f'let {s.name}{ann} = {emit(s.expr)}'
     if isinstance(s, A.FnStmt):
-        ps = ', '.join(p if st is None else f'{p}: {st}' for p, st in s.params)
+        ps = ', '.join((p if st is None else f'{p}: {st}')
+                       + (f' = {emit(s.defaults[p])}' if p in s.defaults else '')
+                       for p, st in s.params)
         ret = f': {s.ret}' if s.ret else ''
         body = _emit_braced('', s.body) if isinstance(s.body, A.Block) else emit(s.body)
         return f'fn {s.name}({ps}){ret} = {body}'

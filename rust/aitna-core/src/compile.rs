@@ -4795,12 +4795,13 @@ pub(crate) fn domain_range_expr(node: Option<&Expr>, env: &mut Env) -> Option<(f
 fn ease_label(node: &Expr) -> Option<String> {
     match &node.kind {
         ExprKind::Name(id) => Some(id.clone()),
-        ExprKind::Field(base, name) => Some(match ease_label(base) {
-            Some(b) => format!("{b}.{name}"),
-            None => name.clone(),
-        }),
+        ExprKind::Field(base, name) => {
+            let name = crate::picks::plain(name);
+            Some(ease_label(base).map_or_else(|| name.clone(), |b| format!("{b}.{name}")))
+        }
+        ExprKind::Call { head, .. } if matches!(head.kind, ExprKind::Field(..)) => ease_label(head),
         ExprKind::Pipe(_, r) => ease_label(r),
-        _ => call_head_name(node).map(str::to_string),
+        _ => call_head_name(node).map(crate::picks::plain),
     }
 }
 
@@ -7688,6 +7689,7 @@ fn harvest_copy(
     let dofs: Vec<&str> =
         given.iter().copied().filter(|k| dofs.contains(*k) && !params.contains(k)).collect();
     let call = crate::signatures::UserCall {
+        optional: &[],
         kind: "shape", name: &crate::picks::plain(sub_name), params: &params, by_name: &dofs, npos: pos.len(),
         named: &given, words: &[],
     };
