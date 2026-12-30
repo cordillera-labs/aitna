@@ -1,32 +1,10 @@
 {
-  "advisories": [
-    {
-      "code": "W-CLASH",
-      "depth": 0.00896077,
-      "parts": [
-        "camera_body",
-        "tilt_knuckle"
-      ],
-      "rest": 0.0,
-      "suppressed": false
-    },
-    {
-      "code": "W-CLASH",
-      "depth": 0.05,
-      "parts": [
-        "camera_body",
-        "yaw_base"
-      ],
-      "rest": 0.04,
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
-  "islands": 6,
+  "islands": 3,
   "ok": true,
   "parts": [
     "camera_body",
-    "tilt_knuckle",
     "wall_bracket",
     "yaw_base"
   ],

@@ -44,7 +44,7 @@ use crate::ast::{Domain, Expr, ExprKind, Stmt, StmtKind};
 use crate::dof_reach::{part_reach, PartReach};
 use crate::easing::{self, Ease};
 use crate::eval::Env;
-use crate::ir::AssetIR;
+use crate::ir::{AssetIR, JointNode};
 use crate::mat4::Mat4;
 use crate::part_motion::{self, PartTrack, Snapshot};
 use crate::rigmath::{self, ChannelMeta, Joint, JointKind};
@@ -518,7 +518,8 @@ pub fn dead_channels(channels: &[&Channel]) -> Vec<Advisory> {
 
 /// A channel's declaration as the `animate` line states it — `domain` keeps the
 /// PRESENT/ABSENT distinction the merge with the param's own meta needs (an
-/// absent range lets the param's declared domain survive; a present one wins).
+/// absent range lets the param's declared domain survive; a present one wins). It is
+/// the `over` range as the author writes it; a joint gives its own ([`JointNode::sweep`]).
 #[derive(Clone)]
 struct RawAnim {
     name: String,
@@ -530,37 +531,12 @@ struct RawAnim {
 
 /// The declared `animate` lines, evaluated — `evaluator.py::shape_animations`.
 fn shape_animations(body: &[Stmt], env: &mut Env) -> Vec<RawAnim> {
-    let rel = crate::relations::analyze_shape_relations(body);
-    // A joint's declared DOF domain, keyed by BOTH the joint name and its DOF
-    // name, so `animate <joint>` can omit `over` and still get its range.
-    let mut jdom: HashMap<String, (f64, f64)> = HashMap::new();
-    for st in body {
-        if let StmtKind::Joint { name, dof, .. } = &st.kind {
-            if rel.dead_joint_names.contains(name) {
-                continue;
-            }
-            let (dof_name, dof_domain) = match dof {
-                Some(crate::ast::Dof::Param { name, domain, .. }) => {
-                    (Some(name.clone()), domain.clone())
-                }
-                Some(crate::ast::Dof::Coupled { name, .. }) => (Some(name.clone()), None),
-                None => (None, None),
-            };
-            if let Some(d) = crate::compile::domain_range(&dof_domain, env) {
-                jdom.insert(name.clone(), d);
-                if let Some(dn) = dof_name {
-                    jdom.insert(dn, d);
-                }
-            }
-        }
-    }
     let mut out = Vec::new();
     for st in body {
         let StmtKind::Animate { name, domain, mode, period, rate, ease } = &st.kind else {
             continue;
         };
-        let dom = crate::compile::domain_range_expr(domain.as_ref(), env)
-            .or_else(|| jdom.get(name).copied());
+        let dom = crate::compile::domain_range_expr(domain.as_ref(), env);
         // period (s/cycle) wins; rate (cycles/s) is its reciprocal.
         let num = |env: &mut Env, e: &Expr| match env.eval(e) {
             Ok(crate::eval::Val::Num(n)) => Some(n.f()),
@@ -791,13 +767,7 @@ fn assembly_animations(
                 }
                 let mut stamped = a.clone();
                 stamped.name = j.id.clone();
-                if stamped.domain.is_none() {
-                    if let Some(d) = &j.domain {
-                        if d.len() == 2 {
-                            stamped.domain = Some((d[0], d[1]));
-                        }
-                    }
-                }
+                stamped.domain = j.sweep(a.domain);
                 out.retain(|(id, _)| id != &j.id);
                 out.push((j.id.clone(), stamped));
             }
@@ -832,7 +802,7 @@ fn vec3_or_zero(v: &[f64]) -> [f64; 3] {
 
 /// Resolve every `animate` channel of `body` into its bucket + sweep metadata.
 ///
-/// `rig_names` is the assembly's joint id set and `drivers` its
+/// `joints` are the joints of the assembly and `drivers` its
 /// `param → [joint]` fan-out, both off the compiled IR. `stamps` carries the
 /// instance-stamped channels ([`assembly_animations`]); a stamp whose name a
 /// DECLARED channel already covers is dropped, matching the reference's
@@ -840,13 +810,17 @@ fn vec3_or_zero(v: &[f64]) -> [f64; 3] {
 fn resolve_channels(
     body: &[Stmt],
     env: &mut Env,
-    rig_names: &BTreeSet<String>,
+    joints: &[JointNode],
     drivers: &BTreeMap<String, Vec<String>>,
     stamps: Vec<(String, RawAnim)>,
 ) -> Vec<Channel> {
+    let rig_names: BTreeSet<&str> = joints.iter().map(|j| j.id.as_str()).collect();
     let params = param_metas(body, env);
     let mats = material_drivers(body);
     let mut anims = shape_animations(body, env);
+    for a in &mut anims {
+        a.domain = crate::compile::animated_range(body, joints, &a.name, a.domain);
+    }
     let declared: BTreeSet<String> = anims.iter().map(|a| a.name.clone()).collect();
     anims.extend(
         stamps
@@ -861,11 +835,11 @@ fn resolve_channels(
         // an ABSENT range lets the param's declared domain survive.
         let domain = a.domain.or(pdom);
         let meta = ChannelMeta { kind, domain, mode: Some(a.mode.clone()) };
-        let (bucket, targets) = if rig_names.contains(&a.name) {
+        let (bucket, targets) = if rig_names.contains(a.name.as_str()) {
             (Bucket::JointKeyed, vec![a.name.clone()])
         } else if let Some(ds) = drivers.get(&a.name) {
             let targets: Vec<String> =
-                ds.iter().filter(|d| rig_names.contains(*d)).cloned().collect();
+                ds.iter().filter(|d| rig_names.contains(d.as_str())).cloned().collect();
             if targets.is_empty() {
                 (Bucket::Geom, Vec::new())
             } else {
@@ -1834,7 +1808,7 @@ pub fn bake(
         env.add_import(alias, m);
     }
     let stamps = assembly_animations(body, program, &imports, &ir);
-    let channels = resolve_channels(body, &mut env, &rig_names, &ir.drivers, stamps);
+    let channels = resolve_channels(body, &mut env, &ir.joints, &ir.drivers, stamps);
 
     let mut buckets = Buckets::default();
     for c in &channels {
@@ -2736,7 +2710,6 @@ pub(crate) fn resolved_channels(
     resolver: &crate::modules::Resolver,
     ir: &AssetIR,
 ) -> Vec<Channel> {
-    let rig_names: BTreeSet<String> = ir.joints.iter().map(|j| j.id.clone()).collect();
     let imports = crate::compile::Imports::load(program, base_dir, resolver);
     let mut env = Env::from_body(body);
     env.add_file_lets(program);
@@ -2744,7 +2717,7 @@ pub(crate) fn resolved_channels(
         env.add_import(alias, m);
     }
     let stamps = assembly_animations(body, program, &imports, ir);
-    resolve_channels(body, &mut env, &rig_names, &ir.drivers, stamps)
+    resolve_channels(body, &mut env, &ir.joints, &ir.drivers, stamps)
 }
 
 /// [`clip_ctx`] with the part motion of the channels.

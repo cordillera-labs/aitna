@@ -323,7 +323,7 @@ def python_wires(rel: str, root: str) -> dict:
     source at the same `source=rel`, so line/col provenance MATCHES."""
     from aitna.parser_postfreeze import parse as parse_ref
     from aitna import ast as A
-    from aitna import ir as IR
+    from aitna import ir as IR, picks
 
     abspath = os.path.join(root, rel)
     try:
@@ -333,13 +333,13 @@ def python_wires(rel: str, root: str) -> dict:
         # absence, reported as ref-fail.
         return {"__parse__": "source not materialized"}
     try:
-        nodes = parse_ref(src)
+        nodes = picks.program(parse_ref(src), os.path.dirname(abspath))
     except Exception as ex:  # noqa: BLE001 — any front-end fault is a reference load fail
         return {"__parse__": f"{type(ex).__name__}: {str(ex)[:120]}"}
     bdir = os.path.dirname(abspath)
     out: dict = {}
     for n in nodes:
-        if not isinstance(n, A.ShapeDef):
+        if not isinstance(n, A.ShapeDef) or picks.is_variant(n.name):
             continue
         try:
             asset = IR.compile_ir(n, {}, program=nodes, base_dir=bdir,

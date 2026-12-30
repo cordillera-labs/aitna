@@ -1059,6 +1059,10 @@ fn shape_params(body: &[Stmt], program: &[Stmt], imports: &Imports) -> Result<Va
             default,
         } = &st.kind
         {
+            if let Some(meta) = crate::picks::meta(st) {
+                out.insert(name.clone(), meta);
+                continue;
+            }
             let dom = domain_value(domain, &mut env)?;
             let def = match default {
                 Some(e) => val_to_json(env.eval(e)?),
@@ -1320,7 +1324,10 @@ pub fn compile_static_in_with_resolver<'a>(
     resolver: &'a crate::modules::Resolver,
 ) -> Result<AssetIR, String> {
     let params: Params = param_values.iter().map(|(k, v)| (k.clone(), Num::from(*v))).collect();
-    compile_static_with_params(shape, body, src, source, &params, program, base_dir, resolver)
+    // A caller with no value for a pick builds the default of each pick.
+    let p = crate::picks::prepare(program.to_vec(), base_dir, resolver, Some(shape), &Map::new())?;
+    let own = sibling_shape(&p.program, shape).unwrap_or(body);
+    compile_static_with_params(shape, own, src, source, &params, &p.program, base_dir, &p.resolver)
 }
 
 /// The value-layer parameter binding of a compile: each value an exact
@@ -1335,11 +1342,11 @@ pub type Params = BTreeMap<String, Num>;
 /// and a JSON number is INEXACT (ruling Q9). An
 /// empty string is the empty binding.
 pub fn params_from_json(text: &str) -> Result<Params, String> {
-    if text.trim().is_empty() {
-        return Ok(Params::new());
-    }
-    let map: BTreeMap<String, serde_json::Value> =
-        serde_json::from_str(text).map_err(|e| e.to_string())?;
+    params_from_map(&crate::picks::values_from_json(text)?)
+}
+
+/// [`params_from_json`] of a map that is read already.
+pub fn params_from_map(map: &Map<String, Value>) -> Result<Params, String> {
     map.iter()
         .map(|(k, v)| Ok((k.clone(), crate::exactnum::param_value(v).map_err(|e| format!("{k}: {e}"))?)))
         .collect()
@@ -1540,6 +1547,8 @@ fn compile_body<'a>(
     ask: Option<&LaneAsk<'_>>,
 ) -> Result<AssetIR, String> {
     let _t = crate::timings::span(crate::timings::Stage::Evaluate);
+    // the name that a skip row and the IR show: a variant of a shape has the name of the shape
+    let shape: &str = &crate::picks::plain(shape);
     // The shape of an instance is one more definition around the evaluation.
     let _in = (crate::eval::MidScope::depth() > 0).then(crate::eval::nested).transpose()?;
     // The `mid` scope: `material(…)` spans in THIS body are line/col in `src`. The
@@ -2140,7 +2149,7 @@ fn compile_body<'a>(
         }
     }
     // ---- animation channels (S8) ----
-    let channels = shape_channels(body, program, &imports, &rel)?;
+    let channels = shape_channels(body, program, &imports, &joints)?;
 
     // ---- the ATTACH SKIP DOUBLING (`evaluator.py:5173–5179`) ----
     // A shape whose body carries an `attach` gets EVERY skip row recorded TWICE.
@@ -3382,6 +3391,7 @@ fn pose_joint_node(m: &Mat4, j: &mut JointNode) {
             j.rest *= k;
             stretched = Some(k);
             stretch = true;
+            j.dof_scale *= k;
             if let Some(d) = &j.domain {
                 j.domain = Some(vec![d[0] * k, d[1] * k]);
             }
@@ -4374,6 +4384,11 @@ impl DofLaw {
             v.x = None;
         }
     }
+    /// The factor from the unit of the author to the unit of the row, for a range.
+    fn scale(&self) -> f64 {
+        let turn = if self.turn { 2.0 * std::f64::consts::PI } else { 1.0 };
+        self.segment.as_ref().map_or(1.0, |s| s.0) / self.rail.unwrap_or(1.0) * turn
+    }
     fn on_turn(&self, v: &mut RestLane) {
         if self.turn {
             v.rest *= 2.0 * std::f64::consts::PI;
@@ -4789,6 +4804,31 @@ fn ease_label(node: &Expr) -> Option<String> {
     }
 }
 
+/// The range of the channel `animate name over …`: that of the freed joint it names, in the
+/// unit of the joint ([`JointNode::sweep`], AF-395), or `over` as it is for a param. A
+/// param comes before a DOF of the same name (`evaluator.py::_animated_rows`).
+pub(crate) fn animated_range(
+    body: &[Stmt],
+    joints: &[JointNode],
+    name: &str,
+    over: Option<(f64, f64)>,
+) -> Option<(f64, f64)> {
+    let freed = |j: &str| {
+        body.iter().any(|s| match &s.kind {
+            StmtKind::Joint { name, dof, .. } => {
+                name == j && matches!(dof, Some(Dof::Param { .. }))
+            }
+            _ => false,
+        })
+    };
+    let param =
+        || body.iter().any(|s| matches!(&s.kind, StmtKind::Param { name: n, .. } if n == name));
+    let own = |f: &dyn Fn(&JointNode) -> bool| joints.iter().rev().find(|j| f(j) && freed(&j.id));
+    let joint = own(&|j| j.id == name)
+        .or_else(|| own(&|j| j.dof.as_deref() == Some(name)).filter(|_| !param()));
+    joint.map_or(over, |j| j.sweep(over))
+}
+
 /// `shape_animations` + the `ChannelRec` emit (`evaluator.py:5353–5398`,
 /// `ir.py:1116–1125`): one channel per `animate` statement. `domain` comes from
 /// the animate line's own `over` range, else backfills from a (non-dead) joint's
@@ -4799,31 +4839,10 @@ fn shape_channels(
     body: &[Stmt],
     program: &[Stmt],
     imports: &Imports,
-    rel: &relations::RelationAnalysis,
+    joints: &[JointNode],
 ) -> Result<Vec<ChannelRec>, String> {
     // a defaults-only env (no build binding), mirroring `Env(sd, {})`.
     let mut env = imports.env(body, HashMap::new(), program);
-    // joint DOF domains, keyed by BOTH joint name and its DOF name.
-    let mut jdom: HashMap<String, (f64, f64)> = HashMap::new();
-    for st in body {
-        if let StmtKind::Joint { name, dof, .. } = &st.kind {
-            if rel.dead_joint_names.contains(name) {
-                continue;
-            }
-            let (dof_name, dof_domain) = match dof {
-                Some(Dof::Param { name, domain, .. }) => (Some(name.clone()), domain.as_ref()),
-                Some(Dof::Coupled { name, .. }) => (Some(name.clone()), None),
-                None => (None, None),
-            };
-            let d = domain_range(&dof_domain.cloned(), &mut env);
-            if let Some(d) = d {
-                jdom.insert(name.clone(), d);
-                if let Some(dn) = dof_name {
-                    jdom.insert(dn, d);
-                }
-            }
-        }
-    }
     let mut out = Vec::new();
     for st in body {
         let StmtKind::Animate {
@@ -4837,7 +4856,7 @@ fn shape_channels(
         else {
             continue;
         };
-        let dom = domain_range_expr(domain.as_ref(), &mut env).or_else(|| jdom.get(name).copied());
+        let dom = animated_range(body, joints, name, domain_range_expr(domain.as_ref(), &mut env));
         // timebase: period (s/cycle) wins; rate (cycles/s) is its reciprocal.
         let period_v = if let Some(p) = period {
             env.eval(p).ok().and_then(|v| match v {
@@ -4885,8 +4904,7 @@ fn cyclic_flag(
     let w = hi - lo;
     let tau = 2.0 * std::f64::consts::PI;
     let ratio = dof_kind.is_some_and(|k| units::RATIO_KINDS.contains(&k));
-    (jkind == "hinge" && dof_kind == Some("angle") && (w - tau).abs() < 1e-6)
-        || (jkind == "hinge" && ratio && (w - 1.0).abs() < 1e-6)
+    (jkind == "hinge" && (ratio || dof_kind == Some("angle")) && (w - tau).abs() < 1e-6)
         || (travel && closed && (w - 1.0).abs() < 1e-6)
 }
 
@@ -5199,7 +5217,8 @@ fn eval_direct_joints<'a>(
         }
         DofLaw::lower(&mut dof);
 
-        let domain = domain_range(&dom, env);
+        let k = law.scale();
+        let domain = domain_range(&dom, env).map(|(lo, hi)| (lo * k, hi * k));
         let closed = path
             .as_ref()
             .is_some_and(|p| p.len() >= 2 && dist3(p[0], p[p.len() - 1]) < 1e-6);
@@ -5866,6 +5885,7 @@ fn emit_joint<'a>(cls: &Classifier<'a>, j: &JointRow<'a>, env: &mut Env) -> Join
         x: j.x.wire(),
         extra,
         lanes: j.lanes.clone(),
+        dof_scale: j.law.scale(),
     }
 }
 
@@ -7562,11 +7582,17 @@ fn harvest_copy(
     let dofs: Vec<&str> =
         given.iter().copied().filter(|k| dofs.contains(*k) && !params.contains(k)).collect();
     let call = crate::signatures::UserCall {
-        kind: "shape", name: sub_name, params: &params, by_name: &dofs, npos: pos.len(),
+        kind: "shape", name: &crate::picks::plain(sub_name), params: &params, by_name: &dofs, npos: pos.len(),
         named: &given, words: &[],
     };
     if let Some(msg) = crate::signatures::fn_args_error(&call) {
         return Err(format!("E-ARG: {msg}"));
+    }
+    if let Some(st) = sub_body.iter().find(|s| crate::picks::kind_of(s).is_some()) {
+        let name = sem::param_names(std::slice::from_ref(st)).pop().unwrap_or_default();
+        return Err(format!(
+            "the pick '{name}' of `{sub_name}` has no option here: the caller must read the program with `picks::open`"
+        ));
     }
     let mut bind: Params = BTreeMap::new();
     let mut parent_refs: HashMap<String, BTreeSet<String>> = HashMap::new();
@@ -7645,14 +7671,15 @@ fn harvest_copy(
             });
         }
     }
+    let sub_plain = crate::picks::plain(sub_name);
     if recording {
         crate::instance_records::note_call(
-            sub_name,
+            &sub_plain,
             Some(crate::instance_records::record_ref(
                 &crate::instance_records::AuthoringFile { src: parent_src.into(), path: None },
                 inst.call_span,
                 "call",
-                Some(sub_name),
+                Some(&sub_plain),
             )),
             arg_recs,
         );
@@ -7795,6 +7822,7 @@ fn harvest_copy(
         let mut axis = [sj.axis[0], sj.axis[1], sj.axis[2]];
         let mut rest = sj.rest;
         let mut domain = sj.domain.clone();
+        let mut dof_scale = sj.dof_scale;
         let mut lanes = sj.lanes.clone();
         let mut jx = JointX::from_wire(sj.x.as_ref());
         for m in &mats {
@@ -7807,6 +7835,7 @@ fn harvest_copy(
                     rest *= k;
                     stretched = Some(k);
                     domain = domain.map(|d| vec![d[0] * k, d[1] * k]);
+                    dof_scale *= k;
                 }
             }
             pivot = m.xform_point(pivot);
@@ -7883,6 +7912,7 @@ fn harvest_copy(
             x: None,
             extra: jextra,
             lanes,
+            dof_scale,
         });
         if let Some(jx) = &jx {
             set_joint_node_x(joints.last_mut().expect("just pushed"), jx);

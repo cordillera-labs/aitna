@@ -877,7 +877,7 @@
       ],
       "total_area": 0.0442469946
     },
-    "wheel_front_left__spokes": {
+    "wheel_front_left__spokes__bars": {
       "slots": [
         {
           "area": 0.405128739,
@@ -1081,7 +1081,7 @@
       ],
       "total_area": 0.0442470019
     },
-    "wheel_front_right__spokes": {
+    "wheel_front_right__spokes__bars": {
       "slots": [
         {
           "area": 0.405128739,
@@ -1285,7 +1285,7 @@
       ],
       "total_area": 0.0508456553
     },
-    "wheel_rear_left__spokes": {
+    "wheel_rear_left__spokes__bars": {
       "slots": [
         {
           "area": 0.427138416,
@@ -1489,7 +1489,7 @@
       ],
       "total_area": 0.0508456537
     },
-    "wheel_rear_right__spokes": {
+    "wheel_rear_right__spokes__bars": {
       "slots": [
         {
           "area": 0.427138415,

@@ -88,6 +88,7 @@ mod clash;
 mod coverage;
 mod detach;
 mod jump;
+pub mod options;
 mod lean;
 
 pub use clash::{Clash, ClashSamples};

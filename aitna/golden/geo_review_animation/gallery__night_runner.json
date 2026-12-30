@@ -584,7 +584,7 @@
       "code": "I-LOOSE",
       "parts": [
         "wheel_front_left__hub",
-        "wheel_front_left__spokes"
+        "wheel_front_left__spokes__bars"
       ],
       "suppressed": false
     },
@@ -600,7 +600,7 @@
       "code": "I-LOOSE",
       "parts": [
         "wheel_front_left__rim_barrel",
-        "wheel_front_left__spokes"
+        "wheel_front_left__spokes__bars"
       ],
       "suppressed": false
     },
@@ -616,7 +616,7 @@
       "code": "I-LOOSE",
       "parts": [
         "wheel_front_left__rim_light",
-        "wheel_front_left__spokes"
+        "wheel_front_left__spokes__bars"
       ],
       "suppressed": false
     },
@@ -656,7 +656,7 @@
       "code": "I-LOOSE",
       "parts": [
         "wheel_front_right__hub",
-        "wheel_front_right__spokes"
+        "wheel_front_right__spokes__bars"
       ],
       "suppressed": false
     },
@@ -672,7 +672,7 @@
       "code": "I-LOOSE",
       "parts": [
         "wheel_front_right__rim_barrel",
-        "wheel_front_right__spokes"
+        "wheel_front_right__spokes__bars"
       ],
       "suppressed": false
     },
@@ -688,7 +688,7 @@
       "code": "I-LOOSE",
       "parts": [
         "wheel_front_right__rim_light",
-        "wheel_front_right__spokes"
+        "wheel_front_right__spokes__bars"
       ],
       "suppressed": false
     },
@@ -728,7 +728,7 @@
       "code": "I-LOOSE",
       "parts": [
         "wheel_rear_left__hub",
-        "wheel_rear_left__spokes"
+        "wheel_rear_left__spokes__bars"
       ],
       "suppressed": false
     },
@@ -744,7 +744,7 @@
       "code": "I-LOOSE",
       "parts": [
         "wheel_rear_left__rim_barrel",
-        "wheel_rear_left__spokes"
+        "wheel_rear_left__spokes__bars"
       ],
       "suppressed": false
     },
@@ -760,7 +760,7 @@
       "code": "I-LOOSE",
       "parts": [
         "wheel_rear_left__rim_light",
-        "wheel_rear_left__spokes"
+        "wheel_rear_left__spokes__bars"
       ],
       "suppressed": false
     },
@@ -800,7 +800,7 @@
       "code": "I-LOOSE",
       "parts": [
         "wheel_rear_right__hub",
-        "wheel_rear_right__spokes"
+        "wheel_rear_right__spokes__bars"
       ],
       "suppressed": false
     },
@@ -816,7 +816,7 @@
       "code": "I-LOOSE",
       "parts": [
         "wheel_rear_right__rim_barrel",
-        "wheel_rear_right__spokes"
+        "wheel_rear_right__spokes__bars"
       ],
       "suppressed": false
     },
@@ -832,7 +832,7 @@
       "code": "I-LOOSE",
       "parts": [
         "wheel_rear_right__rim_light",
-        "wheel_rear_right__spokes"
+        "wheel_rear_right__spokes__bars"
       ],
       "suppressed": false
     },
@@ -962,357 +962,357 @@
         [
           "tub",
           "wells",
-          0.05325
+          0.053250014859185874
         ],
         [
           "wheel_rear_left__brake_disc",
           "wheel_rear_left__caliper",
-          0.025
+          0.025000035809611566
         ],
         [
           "wheel_rear_right__brake_disc",
           "wheel_rear_right__caliper",
-          0.025
+          0.025000035809611566
         ],
         [
           "wheel_front_right__brake_disc",
           "wheel_front_right__caliper",
-          0.025
+          0.024999976437829738
         ],
         [
           "wheel_front_left__brake_disc",
           "wheel_front_left__caliper",
-          0.025
+          0.024999976437527757
         ],
         [
           "tub",
           "diffuser_fins",
-          0.0247508
+          0.024750828278848135
         ],
         [
           "tub",
           "intake_core",
-          0.0203
+          0.020299970907590514
         ],
         [
           "tub",
           "splitter",
-          0.018
+          0.018000006280974392
         ],
         [
           "rear_wing__foils",
           "rear_wing__supports",
-          0.0143158
+          0.014315776110469542
         ],
         [
           "tub",
           "carbon_trim",
-          0.013539
+          0.013538956595483478
         ],
         [
           "wheel_rear_left__tire",
           "wheel_rear_left__rim_barrel",
-          0.0117388
+          0.011738846668320922
         ],
         [
           "wheel_rear_right__tire",
           "wheel_rear_right__rim_barrel",
-          0.0117388
+          0.011738839565219771
         ],
         [
           "wheel_front_left__tire",
           "wheel_front_left__rim_barrel",
-          0.00963471
+          0.009634707768763906
         ],
         [
           "wheel_front_right__tire",
           "wheel_front_right__rim_barrel",
-          0.00963471
+          0.009634707768763906
         ],
         [
           "body_sides",
           "carbon_trim",
-          0.0089089
+          0.008908903687402818
         ],
         [
           "body_sides",
           "intake_core",
-          0.00775
+          0.007750004627308761
         ],
         [
           "body_sides",
           "seams",
-          0.00755049
+          0.007562998120263202
         ],
         [
           "body_sides",
           "skirts",
-          0.00692126
+          0.006921263960435237
         ],
         [
           "intake",
           "rear_wing__supports",
-          0.00678045
+          0.0067804485086055116
         ],
         [
           "vent_blades",
           "rear_wing__supports",
-          0.00674498
+          0.006744983752220989
         ],
         [
           "body_shell",
           "rear_wing__supports",
-          0.00670448
+          0.0067044820073568455
         ],
         [
           "wheel_front_left__hub",
-          "wheel_front_left__spokes",
-          0.00645838
+          "wheel_front_left__spokes__bars",
+          0.0064583753712496
         ],
         [
           "wheel_front_right__hub",
-          "wheel_front_right__spokes",
-          0.00645838
+          "wheel_front_right__spokes__bars",
+          0.0064583753712496
         ],
         [
           "body_shell",
           "glazing",
-          0.00600244
+          0.0060024428375550646
         ],
         [
           "carbon_trim",
           "diffuser_fins",
-          0.00600001
+          0.006000012232770135
         ],
         [
           "body_shell",
           "vent_blades",
-          0.00599984
+          0.005999835324255349
         ],
         [
           "body_sides",
           "glazing",
-          0.00599982
+          0.005999823004277768
         ],
         [
           "carbon_trim",
           "afterburners",
-          0.00599818
+          0.005998175761751203
         ],
         [
           "body_shell",
           "canopy_shell",
-          0.00599633
+          0.005996325221408636
         ],
         [
           "body_sides",
           "pods",
-          0.00599493
+          0.005994933682749115
         ],
         [
           "body_sides",
           "gloss_band",
-          0.00599206
+          0.005992059026749189
         ],
         [
           "body_shell",
           "body_sides",
-          0.00592337
+          0.005923371295155035
         ],
         [
           "body_sides",
           "intake_blades",
-          0.00581314
+          0.005813140546139847
         ],
         [
           "wheel_rear_right__hub",
-          "wheel_rear_right__spokes",
-          0.0058129
+          "wheel_rear_right__spokes__bars",
+          0.005812902040014688
         ],
         [
           "wheel_rear_left__hub",
-          "wheel_rear_left__spokes",
-          0.00581287
+          "wheel_rear_left__spokes__bars",
+          0.005812874189821511
         ],
         [
           "wheel_front_left__rim_barrel",
-          "wheel_front_left__spokes",
-          0.00579518
+          "wheel_front_left__spokes__bars",
+          0.005795179951266537
         ],
         [
           "wheel_front_right__rim_barrel",
-          "wheel_front_right__spokes",
-          0.00579518
+          "wheel_front_right__spokes__bars",
+          0.005795179951266537
         ],
         [
           "wheel_rear_left__rim_barrel",
           "wheel_rear_left__rim_light",
-          0.0055419
+          0.005541898279849111
         ],
         [
           "wheel_rear_right__rim_barrel",
           "wheel_rear_right__rim_light",
-          0.0055419
+          0.005541898279849111
         ],
         [
           "body_shell",
           "seams",
-          0.00543627
+          0.005459982069923241
         ],
         [
           "wheel_front_left__rim_barrel",
           "wheel_front_left__rim_light",
-          0.00543421
+          0.005434207116055494
         ],
         [
           "wheel_front_right__rim_barrel",
           "wheel_front_right__rim_light",
-          0.00543419
+          0.0054341937896211345
         ],
         [
           "body_sides",
           "wells",
-          0.00540985
-        ],
-        [
-          "seams",
-          "neon",
-          0.00531169
+          0.005409849261096731
         ],
         [
           "carbon_trim",
           "exhausts",
-          0.00519615
-        ],
-        [
-          "wheel_rear_right__rim_barrel",
-          "wheel_rear_right__spokes",
-          0.00510852
-        ],
-        [
-          "wheel_rear_left__rim_barrel",
-          "wheel_rear_left__spokes",
-          0.0051085
+          0.0051961542225352235
         ],
         [
           "wells",
           "seams",
-          0.0050404
+          0.00518403500900855
+        ],
+        [
+          "wheel_rear_right__rim_barrel",
+          "wheel_rear_right__spokes__bars",
+          0.005108518555552333
+        ],
+        [
+          "wheel_rear_left__rim_barrel",
+          "wheel_rear_left__spokes__bars",
+          0.005108503656233084
         ],
         [
           "rear_wing__foils",
           "rear_wing__endplates",
-          0.005
+          0.0049999952131542895
         ],
         [
           "exhausts",
           "afterburners",
-          0.005
+          0.004999995207558759
+        ],
+        [
+          "seams",
+          "neon",
+          0.004715514002889125
         ],
         [
           "skirts",
           "seams",
-          0.00493383
+          0.004630842304695399
+        ],
+        [
+          "body_sides",
+          "neon",
+          0.004269677525030729
         ],
         [
           "gloss_band",
           "tail_lamps",
-          0.0041913
-        ],
-        [
-          "body_sides",
-          "neon",
-          0.00416287
+          0.004191300309507718
         ],
         [
           "body_sides",
           "intake",
-          0.0041329
+          0.004132904192760197
         ],
         [
           "gloss_band",
           "seams",
-          0.00400608
+          0.004059697350845266
         ],
         [
           "glazing",
           "canopy_shell",
-          0.00399036
+          0.003990358275653935
         ],
         [
           "glazing",
           "vent_blades",
-          0.0039694
+          0.003969402737890182
         ],
         [
           "glazing",
           "intake",
-          0.00393704
+          0.0039370415795741374
         ],
         [
           "carbon_trim",
           "wells",
-          0.00341461
+          0.0034146137600690016
         ],
         [
           "wheel_rear_left__rim_barrel",
           "wheel_rear_left__back_plate",
-          0.00319811
+          0.0031981124591213246
         ],
         [
           "wheel_rear_right__rim_barrel",
           "wheel_rear_right__back_plate",
-          0.00319811
+          0.0031981124591213246
         ],
         [
           "wheel_front_left__rim_barrel",
           "wheel_front_left__back_plate",
-          0.00319679
+          0.0031967949749322436
         ],
         [
           "wheel_front_right__rim_barrel",
           "wheel_front_right__back_plate",
-          0.00319679
+          0.0031967949749322436
         ],
         [
           "gloss_band",
           "intake_blades",
-          0.00299999
+          0.0029999877087903124
         ],
         [
           "canopy_shell",
           "vent_blades",
-          0.0029988
+          0.002998804269764815
         ],
         [
           "canopy_shell",
           "intake",
-          0.00298948
+          0.0029894763962693646
         ],
         [
           "rear_wing__foils",
           "rear_wing__wing_light",
-          0.00212721
+          0.002127207202383114
         ],
         [
           "carbon_trim",
           "splitter",
-          0.00163664
+          0.001636639272067829
         ],
         [
           "intake_core",
           "neon",
-          0.00111109
+          0.0011110901832580566
         ],
         [
           "skirts",
           "intake_core",
-          0.00100908
+          0.0010090783014392152
         ],
         [
           "intake",
           "afterburners",
-          0.00075795
+          0.0007579500530675094
         ]
       ],
       "parts": [
@@ -1347,7 +1347,7 @@
         "wheel_front_left__hub",
         "wheel_front_left__rim_barrel",
         "wheel_front_left__rim_light",
-        "wheel_front_left__spokes",
+        "wheel_front_left__spokes__bars",
         "wheel_front_left__tire",
         "wheel_front_right__back_plate",
         "wheel_front_right__brake_disc",
@@ -1355,7 +1355,7 @@
         "wheel_front_right__hub",
         "wheel_front_right__rim_barrel",
         "wheel_front_right__rim_light",
-        "wheel_front_right__spokes",
+        "wheel_front_right__spokes__bars",
         "wheel_front_right__tire",
         "wheel_rear_left__back_plate",
         "wheel_rear_left__brake_disc",
@@ -1363,7 +1363,7 @@
         "wheel_rear_left__hub",
         "wheel_rear_left__rim_barrel",
         "wheel_rear_left__rim_light",
-        "wheel_rear_left__spokes",
+        "wheel_rear_left__spokes__bars",
         "wheel_rear_left__tire",
         "wheel_rear_right__back_plate",
         "wheel_rear_right__brake_disc",
@@ -1371,7 +1371,7 @@
         "wheel_rear_right__hub",
         "wheel_rear_right__rim_barrel",
         "wheel_rear_right__rim_light",
-        "wheel_rear_right__spokes",
+        "wheel_rear_right__spokes__bars",
         "wheel_rear_right__tire"
       ],
       "suppressed": false
@@ -1413,7 +1413,7 @@
     "wheel_front_left__hub",
     "wheel_front_left__rim_barrel",
     "wheel_front_left__rim_light",
-    "wheel_front_left__spokes",
+    "wheel_front_left__spokes__bars",
     "wheel_front_left__tire",
     "wheel_front_right__back_plate",
     "wheel_front_right__brake_disc",
@@ -1421,7 +1421,7 @@
     "wheel_front_right__hub",
     "wheel_front_right__rim_barrel",
     "wheel_front_right__rim_light",
-    "wheel_front_right__spokes",
+    "wheel_front_right__spokes__bars",
     "wheel_front_right__tire",
     "wheel_rear_left__back_plate",
     "wheel_rear_left__brake_disc",
@@ -1429,7 +1429,7 @@
     "wheel_rear_left__hub",
     "wheel_rear_left__rim_barrel",
     "wheel_rear_left__rim_light",
-    "wheel_rear_left__spokes",
+    "wheel_rear_left__spokes__bars",
     "wheel_rear_left__tire",
     "wheel_rear_right__back_plate",
     "wheel_rear_right__brake_disc",
@@ -1437,7 +1437,7 @@
     "wheel_rear_right__hub",
     "wheel_rear_right__rim_barrel",
     "wheel_rear_right__rim_light",
-    "wheel_rear_right__spokes",
+    "wheel_rear_right__spokes__bars",
     "wheel_rear_right__tire"
   ],
   "pieces": 11,

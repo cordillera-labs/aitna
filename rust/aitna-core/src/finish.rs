@@ -762,12 +762,6 @@ impl Decal {
         }
     }
 
-    /// Is the host the wall of a cylinder? Its developed coordinate runs in the reading
-    /// direction, and that of a flat face runs against it.
-    pub fn on_wall(&self) -> bool {
-        self.axis.is_some()
-    }
-
     fn read(d: &Value, mdef: &Value) -> Option<Decal> {
         let marks: Vec<Mark> = d
             .get("marks")?

@@ -60,6 +60,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from . import ast as A
 from . import ir
 from . import modules
+from . import picks
 from . import edit as _edit          # pure-python source-mutation seam (finish/naming)
 from .checker import check_text
 from .parser_postfreeze import parse
@@ -194,7 +195,9 @@ def compile_asset(source: str, rel_path: str, shape=None, params=None, overlays=
     base_dir = os.path.dirname(os.path.join(CFG["root"], rel_path))
     with modules.source_overlays(CFG["root"], overlays):
         nodes = parse(source)
-        sd = _pick_shape(nodes, rel_path, shape)
+        name = _pick_shape(nodes, rel_path, shape).name
+        nodes, params = picks.prepare(nodes, base_dir, name, params)
+        sd = _pick_shape(nodes, rel_path, name)
         with EVAL_LOCK:
             asset = ir.compile_ir(sd, dict(params or {}), program=nodes,
                                   base_dir=base_dir,
@@ -207,7 +210,7 @@ TRACK_CACHE: dict = {}
 
 
 def channel_tracks(source: str, rel_path: str, shape=None, samples=24, overlays=None,
-                   params=None):
+                   params=None, each=map):
     """Per-channel DOF tracks: for each `animate` channel, sample the whole
     assembly's joint DOF magnitudes across the channel's domain (via
     evaluator.dof_values — the same per-frame re-assembly drive_rig uses), so a
@@ -219,12 +222,17 @@ def channel_tracks(source: str, rel_path: str, shape=None, samples=24, overlays=
     `params` is the slider binding. Every sample binds `params` plus the
     driver, so the table belongs to the design on screen. The cache compares
     `params` beside the rig key, because a slider can change a coupled DOF
-    and leave the rig record as it was."""
+    and leave the rig record as it was.
+
+    `each` is the `map` over the samples, which do not depend on each other. A
+    corpus gate gives one that uses all the cores."""
     params = dict(params or {})
     base_dir = os.path.dirname(os.path.join(CFG["root"], rel_path))
     with modules.source_overlays(CFG["root"], overlays):
         nodes = parse(source)
-        sd = _pick_shape(nodes, rel_path, shape)
+        name = _pick_shape(nodes, rel_path, shape).name
+        nodes, params = picks.prepare(nodes, base_dir, name, params)
+        sd = _pick_shape(nodes, rel_path, name)
         with EVAL_LOCK:
             from .bpy import evaluator as E
             asset = ir.compile_ir(sd, dict(params), program=nodes, base_dir=base_dir)
@@ -250,11 +258,11 @@ def channel_tracks(source: str, rel_path: str, shape=None, samples=24, overlays=
                 lo, hi = float(dom[0]), float(dom[1])
                 vals = [lo + (hi - lo) * i / (samples - 1) for i in range(samples)]
                 joints: dict = {}
-                for v in vals:
-                    # dof_values and the IR both speak the canonical `::` joint
-                    # id (A8/R7 unification) — no bridge needed.
-                    dv = E.dof_values(sd, {**params, ch.name: v}, program=nodes,
-                                      base_dir=base_dir)
+                # dof_values and the IR both speak the canonical `::` joint
+                # id (A8/R7 unification) — no bridge needed.
+                for dv in each(lambda v: E.dof_values(
+                        sd, {**params, ch.name: v}, program=nodes,
+                        base_dir=base_dir), vals):
                     for jn in asset.drivers[ch.name]:
                         joints.setdefault(jn, []).append(
                             round(dv.get(jn, 0.0), 9))
