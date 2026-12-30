@@ -6393,7 +6393,7 @@ def test_manifest():
     import json
     src = """
 leg = shape {
-  param lift: angle in 0..1.2 = 0.2
+  param lift: angle = 0.2
   part thigh = box((-0.05, -0.05, 0), (0.05, 0.05, 0.6))
   anchor hip = axis(segment((0, 0, 0), (0.2, 0, 0)))
   joint h = hinge thigh to:hip -> a = lift
@@ -7716,6 +7716,47 @@ def test_instance_defaults():
         ok(f"instance default: {name}", got == want, f"{got}")
 
 
+def test_param_domain():
+    # A caller holds the domain, the kind and the `where` of a shape (AF-31). The table
+    # is shared with `tests/param_domain.rs`.
+    from ..checker import check_text
+    here = os.path.dirname(os.path.abspath(__file__))
+    with open(os.path.join(here, "..", "..", "rust", "aitna-core", "tests",
+                           "param_domain_cases.json"), encoding="utf-8") as f:
+        table = json.load(f)
+    for args, checked, built in table["cases"]:
+        src = f"{table['leg']}let five = 5\nt = shape {{\n  part a = leg({args})\n}}\n"
+        got = [d.msg for d in check_text(src, "t").diagnostics if d.code == "E-CONSTR"]
+        ok(f"param domain, checker: leg({args})", got == ([checked] if checked else []), f"{got}")
+        prog = parse(src)
+        try:
+            E.eval_shape(prog[-1], {}, program=prog, strict=True)
+            got = None
+        except E.EvalError as e:
+            got = str(e)
+        want = f"E-CONSTR: {built}" if built else None
+        ok(f"param domain, build: leg({args})", got == want, f"{got}")
+
+
+def test_clip_past_a_domain():
+    # A clip builds the instance again at each value of its driver. A dropped instance
+    # has no joint, so a silent skip would hold its last pose (AF-31).
+    src = ("leg = shape {\n  param phase: angle%s = 0\n  part a = cube(0.1)\n"
+           "  joint j = hinge a to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> q = phase\n}\n"
+           "t = shape {\n  param drive: angle in 0..tau = 0\n"
+           "  part one = leg(phase: drive + 1)\n}\n")
+    prog = parse(src % " in 0..tau")
+    try:
+        got = E.dof_values(prog[-1], {"drive": 6.0}, prog)
+    except E.EvalError as e:
+        got = str(e)
+    ok("a clip past a domain is E-CONSTR", "E-CONSTR: param `phase` of shape `leg` is 7," in str(got),
+       str(got))
+    prog = parse(src % "")
+    got = E.dof_values(prog[-1], {"drive": 6.0}, prog)
+    ok("a param with no `in` takes any value", got == {"one::j": 7.0}, str(got))
+
+
 def test_rotation_pivot_about():
     # `about: p` desugars to EXACTLY the pre-centering idiom — T(p)·R·T(−p),
     # the same three `_apply_mat` steps `move((-p)) |> rot |> move(p)` takes
@@ -7906,6 +7947,8 @@ CASES = (
     test_copy_limit,
     test_nested_limit,
     test_instance_defaults,
+    test_param_domain,
+    test_clip_past_a_domain,
     test_rotation_pivot_about,
     test_pattern_head,
     test_texture_decode,

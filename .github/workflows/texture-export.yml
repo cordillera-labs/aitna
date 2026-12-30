@@ -42,12 +42,7 @@ jobs:
         with:
           components: rustfmt
       - name: Enforce Rust formatting
-        working-directory: rust
-        run: |
-          rustfmt --edition 2021 --check \
-            aitna-core/src/texbake.rs \
-            aitna-wasm/src/realize.rs \
-            aitna-cli/tests/export_glb_cmd.rs
+        run: bash tools/check-format.sh
       - name: 'Unit tests: rasterization, GLB PBR packing, and CLI'
         working-directory: rust
         run: |

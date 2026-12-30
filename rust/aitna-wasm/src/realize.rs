@@ -575,8 +575,6 @@ struct Realized {
     parts: Vec<PartOut>,
     finish_notes: Vec<serde_json::Value>,
     review_parts: Vec<serde_json::Value>,
-    /// The `# aitna-ignore` directives of the source.
-    sup: aitna_core::suppress::Suppressions,
 }
 
 /// How a build gets the mesh of one part: [`realize_shaded`], or
@@ -756,7 +754,6 @@ fn realize_parts(
         parts,
         finish_notes,
         review_parts,
-        sup: aitna_core::suppress::Suppressions::scan(src),
     }
 }
 
@@ -973,7 +970,6 @@ fn assemble(
         parts,
         finish_notes,
         review_parts,
-        sup,
     } = real;
     let Animation {
         clips,
@@ -1173,14 +1169,6 @@ fn assemble(
         review["failed_images"] = rows.collect();
     }
     notes.extend(finish_notes.iter().cloned());
-    // the images of `failed_images` and the lost parts are no notes, so no directive hides them
-    notes.retain(|n| {
-        let parts = n["parts"].as_array().into_iter().flatten();
-        let parts: Vec<String> = parts
-            .filter_map(|p| p.as_str().map(str::to_string))
-            .collect();
-        !sup.silences_parts(n["code"].as_str().unwrap_or(""), &parts)
-    });
     for n in &mut notes {
         n["stage"] = "build".into();
     }
@@ -2457,9 +2445,9 @@ fn solid_plan(
     let mut model = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
     for (pi, p) in parts.iter().enumerate() {
         for q in p.mesh.iter().flat_map(|m| &m.pos) {
-            for k in 0..3 {
-                model.0[k] = model.0[k].min(q[k]);
-                model.1[k] = model.1[k].max(q[k]);
+            for (k, v) in q.iter().enumerate() {
+                model.0[k] = model.0[k].min(*v);
+                model.1[k] = model.1[k].max(*v);
             }
         }
         let (Some(mesh), Some(pm)) = (&p.mesh, &p.mats) else {
