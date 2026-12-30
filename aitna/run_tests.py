@@ -962,6 +962,13 @@ tilted = shape {
 }
 """
 
+POS["linear on a face spaces its copies"] = """
+thing = shape {
+  let s = cube(1)
+  part p = linear(count: 3) on (planar(normal: (0, 0, 1)) on s) of { cube(0.1) }
+}
+"""
+
 NEG = {}
 
 NEG["E-ARG stamp by: takes a bare port name"] = ("E-ARG", """
@@ -1086,6 +1093,89 @@ thing = shape {
   let r: Path = elbow(from: (0, 0, 0), via: (0, 0, 1), to: (1, 0, 1), k: 0.2)
   let prof: Surface = disc(0.05)
   part p = sweep(prof) along r
+}
+""")
+NEG["needs: linear in free space has no step"] = ("E-ARG", """
+thing = shape {
+  part p = linear(count: 4) of { cube(0.1) }
+}
+""")
+NEG["needs: gap of linear is for a face"] = ("E-ARG", """
+thing = shape {
+  part p = linear(count: 4, offset: (1, 0, 0), gap: 0.5) of { cube(0.1) }
+}
+""")
+NEG["needs: scatter has no face"] = ("E-ARG", """
+thing = shape {
+  part p = scatter(count: 9) of { sphere(0.01) }
+}
+""")
+NEG["needs: ring has no count"] = ("E-ARG", """
+thing = shape {
+  part p = ring(radius: 1) of { cube(0.1) }
+}
+""")
+NEG["needs: mirror has no body"] = ("E-ARG", """
+thing = shape {
+  part p = mirror(axis: x)
+}
+""")
+NEG["needs: elbow has no corner"] = ("E-ARG", """
+thing = shape {
+  part p = sweep(disc(0.05)) along elbow(from: (0, 0, 0), to: (1, 1, 0))
+}
+""")
+NEG["a height is a number"] = ("E-SORT", """
+thing = shape {
+  part p = quad(0.1, 0.1) |> extrude((0, 0, 0.1))
+}
+""")
+NEG["a thickness is a number"] = ("E-SORT", """
+thing = shape {
+  part p = cube(1) |> shell((0, 0, 0.1))
+}
+""")
+NEG["an angle of a rotation is a number"] = ("E-SORT", """
+thing = shape {
+  part p = cube(1) |> rotz((0, 0, 1))
+}
+""")
+NEG["revolve takes no solid"] = ("E-SORT", """
+thing = shape {
+  part p = cube(0.1) |> revolve(tau)
+}
+""")
+NEG["revolve takes no curved surface"] = ("E-CAP", """
+thing = shape {
+  part p = polyline([(1, 0, 0), (1, 0, 1)]) |> revolve(tau) |> revolve(tau)
+}
+""")
+NEG["sweep takes no solid"] = ("E-SORT", """
+thing = shape {
+  part p = sweep(cube(1)) along segment((0, 0, 0), (0, 0, 1))
+}
+""")
+NEG["a joint needs to:"] = ("E-DOF", """
+thing = shape {
+  part body = cube(1)
+  part lid = cube(0.5) |> move((0, 0, 1))
+  joint open = hinge lid -> a: angle in 0..1
+}
+""")
+NEG["the name of a joint is no driver"] = ("E-DOF-DRIVER", """
+thing = shape {
+  part body = cube(1)
+  part lid = cube(0.5) |> move((0, 0, 1))
+  joint open = hinge lid to: axis((0, 0, 1)) -> a: angle in 0..1
+  joint bad = spin body to: axis((0, 0, 1)) -> c = open
+}
+""")
+NEG["a part has no such anchor"] = ("E-PORT-MISSING", """
+thing = shape {
+  part body = cube(1)
+  part lid = cube(0.5) |> move((0, 0, 1))
+  part ball = sphere(0.1)
+  attach ball to: body.nothing
 }
 """)
 NEG["E-ARG facing needs inward/outward"] = ("E-ARG", """
@@ -3103,6 +3193,45 @@ thing = shape {
   part p = cube(1)
 }
 """)
+LINT["degrees in a rotation"] = ("W-RANGE", """
+thing = shape {
+  part p = cube(1) |> rotz(30)
+}
+""")
+LINT["degrees behind a let"] = ("W-RANGE", """
+thing = shape {
+  let a = 360 / 8
+  part p = cube(1) |> rotz(-a)
+}
+""")
+LINT["degrees in revolve"] = ("W-RANGE", """
+thing = shape {
+  part p = polyline([(1, 0, 0), (1, 0, 1)]) |> revolve(360)
+}
+""")
+LINT["degrees by name"] = ("W-RANGE", """
+thing = shape {
+  part p = sector(1, a0: 0, a1: 90) |> extrude(0.1)
+}
+""")
+LINT["degrees in cos"] = ("W-RANGE", """
+thing = shape {
+  part p = cube(1 + cos(60))
+}
+""")
+LINT["degrees for an angle of a fn"] = ("W-RANGE", """
+thing = shape {
+  fn turned(a: angle): Solid = cube(1) |> rotz(a)
+  part p = turned(45)
+}
+""")
+LINT["degrees in over"] = ("W-RANGE", """
+thing = shape {
+  param spin: angle = 0
+  part p = cube(1) |> rotz(spin)
+  animate spin over 0..360 loop period: 2
+}
+""")
 LINT["ratio outside [0,1]"] = ("W-RANGE", """
 thing = shape {
   param r: ratio in 0..1.5 = 0.5
@@ -3665,6 +3794,15 @@ thing = shape {
   animate lift over 0..0.2 pingpong ease: sine.inOut
 }
 """)
+IMPROVE["animate a param with the name of a DOF (I-ANIM-NAME)"] = ("I-ANIM-NAME", """
+valve = shape {
+  param q: angle in 0..1 = 0
+  part hub = cyl(1, 2)
+  part vane = cube(1) |> rotz(q)
+  joint turn = hinge hub to:axis(segment((0, 0, 0), (0, 0, 1))) -> q: angle in 0..1 rest: 0
+  animate q loop period: 1
+}
+""")
 IMPROVE["incommensurate periods blow up the shared loop (I-ANIM-LCM)"] = ("I-ANIM-LCM", """
 crawler_bot = shape {
   param drive: angle in 0..tau = 0
@@ -3947,6 +4085,30 @@ tube = shape {
   part skin = sweep(prof) along disc(1)
 }
 """)
+_PARTS = """
+case = shape {
+  let r: Material = material(roughness: 0.3)
+  let g: Material = material(roughness: 0.6)
+  let peg: Solid = cyl(0.1, 2)
+  part a = cube(0.2)
+  part b = cube(0.2) |> move((0.5, 0, 0))
+  part bank = linear(count: 3, offset: (0.3, 0, 0)) of { cube(0.1) }
+  %s
+}
+"""
+NOTICE["more materials than parts in a finish list (AF-396)"] = (
+    "N-MATERIAL-COUNT", _PARTS % "finish [a, bank] with: [r, g, r]")
+NOTICE["a part two times in a finish list: the last material wins (AF-396)"] = (
+    "N-FINISH-OVERRIDE", _PARTS % "finish [a, b, a] with: [r, g]")
+NEG["a finish on an empty list (AF-396)"] = ("E-ARG", _PARTS % "finish [] with: r")
+NEG["a list inside a finish list (AF-396)"] = ("E-SORT", _PARTS % "finish [a, [b, bank]] with: r")
+NEG["a finish on a let that is no part (AF-396)"] = ("E-SORT", _PARTS % "finish [a, peg] with: r")
+NEG["a finish on the face of a list (AF-396)"] = (
+    "E-SORT", _PARTS % "finish (planar(normal: (0, 0, 1)) on [a, b]) with: r")
+NEG["a finish entry with no such name (AF-396)"] = ("E-NAME", _PARTS % "finish [a, lid] with: r")
+NEG["a joint on a list (AF-396)"] = (
+    "E-REL-SUBJECT",
+    _PARTS % "joint j = hinge [a, b] to: axis(segment((0, 0, 0), (0, 1, 0))) -> t: angle in 0..1")
 NOTICE["material list longer than array (N-MATERIAL-COUNT)"] = ("N-MATERIAL-COUNT", """
 console = shape {
   let a: Material = material(roughness: 0.3)
@@ -4391,6 +4553,16 @@ g = shape {
 # NO_LINT — assert a WARNING/lint code does NOT fire (the no-false-positive guard for
 # lints, as NO_IMPROVE is for improvements).
 NO_LINT = {}
+NO_LINT["a plain angle within one turn"] = ("W-RANGE", """
+thing = shape {
+  part p = cube(1) |> rotz(-4) |> rotx(6.28)
+}
+""")
+NO_LINT["angles beyond one turn that name their unit"] = ("W-RANGE", """
+thing = shape {
+  part p = cube(1) |> rotz(2 * tau) |> rotx(400°) |> roty(3◌)
+}
+""")
 # W-REL-STAMP fires only on the AND of (surviving attach subject) ∧ (referenced in a
 # stamp body). A plain mirror/ring of an UNATTACHED part is the common correct idiom —
 # never warn; and a legit stamp of a DIFFERENT part sitting near an attach must not
@@ -4592,6 +4764,24 @@ hoop = shape {
   part r = quad(0.2, 0.4) |> rotx(pi / 2) |> move((0.6, 0, 0)) |> revolve(tau)
 }
 """)
+NO_LINT["a lathed cup with both ends on the axis shows no back (AF-388)"] = ("I-DOUBLE-SIDED", """
+cup = shape {
+  let wall: Path = polyline([(0,0,0), (0.06,0,0), (0.06,0,0.09), (0.053,0,0.09), (0.053,0,0.012), (0,0,0.012)])
+  part body = (wall |> revolve(tau)) |> move((0, 0, 0.1))
+}
+""")
+NO_LINT["a lathed ring whose path ends where it starts shows no back (AF-388)"] = ("I-DOUBLE-SIDED", """
+ring = shape {
+  part body = revolve(polyline([(0.05,0,0), (0.06,0,0), (0.06,0,0.09), (0.05,0,0)]), 2 * pi)
+}
+""")
+IMPROVE["a lathe by a half turn is open at its two sides (AF-388)"] = ("I-DOUBLE-SIDED", """
+half = shape {
+  part body = revolve(polyline([(0,0,0), (0.06,0,0), (0.06,0,0.09), (0,0,0.09)]), pi)
+}
+""")
+NO_LINT["a list counts its entries, not the copies of an array in it (AF-396)"] = (
+    "N-MATERIAL-COUNT", _PARTS % "finish [a, b, bank] with: [r, g, r]")
 NO_LINT["closed-path revolve is a watertight shell, not one-sided (r25 vase finding)"] = ("I-DOUBLE-SIDED", """
 halo_tube = shape {
   part ring = circle(0.12) |> rotx(pi / 2) |> move((0.5, 0, 0)) |> revolve(tau)

@@ -23,6 +23,8 @@
 // actually arrives.
 //
 // Message in:  { id, op, … }
+//   op "init"     { module } — a compiled module (`shared-module.js`), before every
+//                 other message. It has no reply
 //   op "realize"  { source, path, params, overlays, target }
 //   op "check"    { source, path, overlays, styles }
 //   op "ir"       { source, path, params, overlays }
@@ -56,6 +58,9 @@
 //                        answers `{ steps }`
 //   op "session_bake_step"   { gen, index } — bake the rasters of material `index`
 //   op "session_bake_finish" { gen, target } — the realize reply of the full GLB
+//   op "session_link_step" { gen } — search for the sliders that need no compile
+//                        (`slider-link.mjs`), at most one compile; `value.more` as above
+//   op "session_link"    { gen, shaders } — `{ link, refused }` after the last step
 //   op "session_close"   { gen }
 //   A session op of a generation older than the newest one seen answers
 //   `{ id, ok: false, stale: true, error: "stale build" }`.
@@ -87,11 +92,12 @@
 let wasmMod = null;
 let initPromise = null;
 
-function ensureInit() {
+function ensureInit(compiled) {
   if (wasmMod) return Promise.resolve(wasmMod);
   if (!initPromise) {
     initPromise = import("./wasm/aitna_wasm.js").then(async (mod) => {
-      await mod.default(); // fetches aitna_wasm_bg.wasm relative to this worker module
+      // with no module it fetches aitna_wasm_bg.wasm relative to this worker module
+      await mod.default(compiled && { module_or_path: compiled });
       wasmMod = mod;
       return mod;
     });
@@ -297,6 +303,11 @@ function sessionOp(mod, msg) {
     return { ok: true, value: { more: !!t } };
   }
   if (op === "session_jump_step") return { ok: true, value: { more: !!s.jump_step?.() } };
+  if (op === "session_link_step") return { ok: true, value: { more: !!s.link_step?.() } };
+  if (op === "session_link") {
+    return { ok: true, value: s.slider_link ? JSON.parse(s.slider_link(msg.shaders !== false))
+      : { link: null, refused: [] } };
+  }
   if (op === "session_tracks") {
     const value = JSON.parse(s.channel_tracks(msg.samples || 0));
     if (value.error) return { ok: false, error: value.error };
@@ -336,11 +347,13 @@ function sessionOp(mod, msg) {
 }
 
 const SESSION_OPS = new Set(["supersede", "session_open", "session_close", "session_motion_step", "session_jump_step", "session_tracks",
+  "session_link_step", "session_link",
   "session_realize", "session_three", "session_bake_begin", "session_bake_step", "session_bake_finish"]);
 
 self.onmessage = async (ev) => {
   const msg = ev.data || {};
   const { id, op } = msg;
+  if (op === "init") { ensureInit(msg.module).catch(() => {}); return; }   // the next op reports a failure
   try {
     const mod = await ensureInit();
     if (op === "realize") {

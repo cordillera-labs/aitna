@@ -71,7 +71,7 @@ fn a_seat_inside_an_instance_keeps_its_host() {
 }
 ";
     let plain = "top = shape {\n  part u = unit() |> move((1, 0, 0))\n}\n";
-    let row = "top = shape {\n  part r = linear(count: 2, gap: 1) of { unit() }\n}\n";
+    let row = "top = shape {\n  part r = linear(count: 2, offset: (1, 0, 0)) of { unit() }\n}\n";
     for (src, root, pre) in [(seated, Some("base"), "u::"), (plain, None, "u::"), (row, None, "r::1__")] {
         let ir = compile(&format!("{UNIT}{src}"));
         let host = |p: &str| {

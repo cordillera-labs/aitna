@@ -359,6 +359,23 @@ picked = shape {
 }"""
 
 
+def finish_lists(seed: int, out: list) -> None:
+    """A `finish` on a list of parts and faces, with one material or a list of them (AF-396). A
+    stream of its own gives the numbers, as in `picks`."""
+    r = random.Random(f"finish lists {seed}")
+    if r.random() >= 0.3:
+        return
+    parts = [line.split()[1] for line in out if line.startswith("part ")]
+    some = r.sample(parts, r.randint(1, min(len(parts), 5)))
+    some = [f"(faces({p}))" if r.random() < 0.2 else p for p in some]
+    paints = [paint(r) for _ in range(r.randint(1, 3))]
+    with_ = paints[0] if len(paints) == 1 and r.random() < 0.7 else f"[{', '.join(paints)}]"
+    if r.random() < 0.3:
+        out.append(f"let some_parts = [{', '.join(some)}]")
+        some = None
+    out.append(f"finish {'some_parts' if some is None else '[' + ', '.join(some) + ']'} with: {with_}")
+
+
 def picks(seed: int, head: list, out: list) -> None:
     """Params that pick a named thing: a solid, a colour and a shape, and the argument of an
     instance that names an option. A stream of its own gives the numbers, so a seed without
@@ -436,6 +453,7 @@ def generate(seed: int) -> tuple[str, str]:
         if r.random() < 0.5:
             out += ["part rod = disc(0.2) |> extrude(1)",
                     f"finish (caps on rod) with: {paint(r)}"]
+    finish_lists(seed, out)
     picks(seed, head, out)
     body = "\n".join(out).replace("\n", "\n  ")
     return name, "\n\n".join([*head, f"{name} = shape {{\n  {body}\n}}"]) + "\n"

@@ -38,8 +38,9 @@ two_drums = shape {
 
 ## Rules
 
-- **`chart` needs one face as the target**: `finish (planar(normal: (0, 0, 1)) on box) with: tiles uv: chart`, or
-  `cylindrical on drum`. On a whole box it does nothing, and there is no message.
+- **With one face as the target**, `chart` uses the size of that face:
+  `finish (planar(normal: (0, 0, 1)) on box) with: tiles uv: chart`, or `cylindrical on drum`. With a whole part as
+  the target, it prints the pattern on each side.
 - With `chart`, X goes round a cylinder and Y goes along it. A `wave` gives lines along the axis.
 - With `chart`, a `noise`, a `voronoi` and `dots` close without a seam: Aitna rounds the number of repeats.
 - With `chart` on a sphere or a cone, use `scale:`. A size in metres has no meaning there.
