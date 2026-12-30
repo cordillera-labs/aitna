@@ -1590,6 +1590,8 @@ def _bevel_selective(obj, width, sel, mat, segments=1):
     if not chosen:
         bm.free(); return obj
     bm.normal_update()
+    if not parts:
+        bm, chosen = _pass_facets(bm, chosen, width)
     width = _bevel_limit(bm, chosen, width)
     bmesh.ops.bevel(bm, geom=list(chosen), offset=width, offset_type="OFFSET",
                     segments=max(1, int(segments)), profile=0.5, affect="EDGES",
@@ -1626,9 +1628,88 @@ MISSED_CUTS = []     # the worst of them for each part, with its name
 WIDE_CUTS = []       # the worst of them for each part of the last `realize_parts`, with its name
 
 
-def _bevel_limit(bm, chosen, width):
+def _sharp_edges(bm):
+    """The edges that a `bevel` or a `round` with no selector cuts."""
+    return {e for e in bm.edges
+            if len(e.link_faces) == 2 and e.calc_face_angle(0.0) > math.radians(40)}
+
+
+def _pass_facets(bm, chosen, width):
+    """The mesh in which a cut of the edges `chosen` has its whole `width`, and those edges.
+    `chosen` is `None` for a cut with no selector.
+
+    A curve is a row of facets, and a boolean can leave a very short one beside a corner. The
+    cut takes that facet away, so its far end goes to the corner first, on a copy
+    (`bevel.rs::join_facets`). When the whole width does not fit then, `bm` stays as it is."""
+    trial, pairs = bm.copy(), None
+    trial.normal_update()
+    if chosen is not None:                       # by their vertices: a join makes new edges
+        bm.verts.index_update()
+        trial.verts.ensure_lookup_table()
+        pairs = {frozenset(trial.verts[v.index] for v in e.verts) for e in chosen}
+    seen, first = (len(_WIDE), len(_NARROW)), True
+    while True:
+        cut = _sharp_edges(trial) if pairs is None else \
+            {e for e in trial.edges if frozenset(e.verts) in pairs}
+        joins = []
+        fits = _bevel_limit(trial, cut, width, joins) >= width * (1.0 - 1e-6)
+        del _WIDE[seen[0]:], _NARROW[seen[1]:]
+        if fits and not first:
+            bm.free()
+            return trial, cut
+        if fits or not (moved := _join_facets(trial, joins, 2.0 * width)):
+            break
+        first = False
+        if pairs is not None:
+            pairs = {frozenset(moved.get(v, v) for v in p) for p in pairs}
+    trial.free()
+    return bm, _sharp_edges(bm) if chosen is None else chosen
+
+
+def _join_facets(bm, joins, far):
+    """Put the first vertex of each of `joins` on the second. A vertex stays when it is farther
+    than `far` away, when a face beside it would turn by more than a facet of a curve does, or
+    when the solid would lose its form there. The result maps each
+    vertex that moved to its new one."""
+    turn, busy, moved = math.cos(math.radians(15.5)), set(), {}
+
+    def newell(ps):
+        return sum(((p - ps[0]).cross(q - ps[0]) for p, q in zip(ps[1:], ps[2:])), Vector())
+    # the shortest first, and then by place, so that both kernels take the same ones
+    joins = sorted(joins, key=lambda j: (round((j[0].co - j[1].co).length, 6),
+                                         [round(x, 6) for x in (*j[0].co, *j[1].co)]))
+    for v, c in joins:
+        if v in busy or c in busy or (v.co - c.co).length > far:
+            continue
+        both = [f for f in v.link_faces if c in f.verts]
+        edge = bm.edges.get((v, c))
+        beside = {q for f in both for q in f.verts}
+        common = {e.other_vert(v) for e in v.link_edges} & {e.other_vert(c) for e in c.link_edges}
+        if edge is None or len(both) != 2 or set(edge.link_faces) != set(both) \
+                or not common <= beside:
+            continue
+        flips = False
+        for f in v.link_faces:
+            if f in both and len(f.verts) == 3:
+                continue                         # it vanishes
+            old = newell([q.co for q in f.verts])
+            new = newell([c.co if q is v else q.co for q in f.verts])
+            flips |= new.length <= 1e-9 * old.length \
+                or old.normalized().dot(new.normalized()) <= turn
+        if flips:
+            continue
+        bmesh.ops.weld_verts(bm, targetmap={v: c})
+        busy |= {v, c}
+        moved[v] = c
+    bm.normal_update()
+    return moved
+
+
+def _bevel_limit(bm, chosen, width, joins=None):
     """`width`, or the least width at which a bevel of the edges `chosen` makes some edge of
-    a face vanish. A cut that goes through a hole of a face also goes to `_WIDE`.
+    a face vanish. A cut that goes through a hole of a face also goes to `_WIDE`. `joins`
+    gets the ends of each facet of a curve that limits the cut: the vertex that can move, and
+    the one that it can go to.
 
     Blender's own `use_clamp_overlap` reads the inner edges of a flat face that a boolean
     returned as triangles, and `bevel(0.004)` of a gear outline came back 2e-4 wide (AF-133).
@@ -1690,13 +1771,12 @@ def _bevel_limit(bm, chosen, width):
         return (p * ahead + q * back) / s
 
     def facet(at, lp):
-        """True when the step `lp` is a facet of a curve and the solid can take a wider cut.
-        Either the next face of a curved wall goes on at one end of the step. Or the outline
-        turns by less than 40° there, and still has an area at the width `at`, where the step
-        vanishes (`bevel.rs::stops_at_a_facet`)."""
-        if any(s.edge not in chosen and s.edge.calc_face_angle(math.pi) <= math.radians(40)
-               for s in (step[lp], after(lp))):
-            return True
+        """For each end of the step `lp`: True when the step is a facet of a curve there, and the
+        solid can take a wider cut. Either the next face of a curved wall goes on at that end.
+        Or the outline turns by less than 40° there, and still has an area at the width `at`,
+        where the step vanishes (`bevel.rs::stops_at_a_facet`)."""
+        sides, limit40 = (step[lp], after(lp)), math.radians(40)
+        wall = [s.edge not in chosen and s.edge.calc_face_angle(math.pi) <= limit40 for s in sides]
         path = [lp]
         while (n := after(path[-1])) is not lp:
             path.append(n)
@@ -1706,11 +1786,17 @@ def _bevel_limit(bm, chosen, width):
         def area(ps):
             return abs(sum((p - ps[0]).cross(q - ps[0]).dot(lp.face.normal)
                            for p, q in zip(ps[1:], ps[2:])))
-        smooth = max(dirs(step[lp])[0].dot(dirs(lp)[0]), dirs(lp)[0].dot(dirs(after(lp))[0]))
-        return smooth > math.cos(math.radians(40)) and area(new) > 1e-4 * area(old)
+        room = area(new) > 1e-4 * area(old)
+        return [w or (room and dirs(s)[0].dot(dirs(lp)[0]) > math.cos(limit40))
+                for w, s in zip(wall, sides)]
     if low:
+        ends = [(at, lp, facet(at, lp)) for at, lp in low]
         _NARROW.append((width, limit, all(
-            facet(at, lp) for at, lp in low if at <= limit * (1.0 + 1e-6))))
+            any(e) for at, _, e in ends if at <= limit * (1.0 + 1e-6))))
+        for _, lp, (start, end) in ends if joins is not None else ():
+            a, b = lp.vert, lp.link_loop_next.vert
+            if start != end:                     # not between two curves: both would get coarse
+                joins.append((a, b) if start else (b, a))
     for loops in _outlines(step, inner):
         old = [[(lp.vert.co.copy(), move(step[lp], lp)) for lp in path] for path in loops]
         flat_at = _plane_axes(loops[0][0].face.normal)
@@ -1782,9 +1868,11 @@ def _bevel(obj, width, segments=1):
     bm = bmesh.new()
     bm.from_mesh(obj.data)
     bm.normal_update()
-    width = _bevel_limit(bm, {e for e in bm.edges
-                              if len(e.link_faces) == 2 and e.calc_face_angle(0.0) > limit},
-                         max(1e-4, width))
+    width, own = max(1e-4, width), bm
+    bm, chosen = _pass_facets(bm, None, width)
+    if bm is not own:
+        bm.to_mesh(obj.data)
+    width = _bevel_limit(bm, chosen, width)
     bm.free()
     mod = obj.modifiers.new("bevel", "BEVEL")
     mod.width = width

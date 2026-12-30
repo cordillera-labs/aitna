@@ -80,6 +80,7 @@ fn a_cut_of_an_edge_that_is_gone_speaks() {
 fn a_cut_that_is_built_narrower_speaks() {
     let slot = "hull(disc(0.1) ∪ (disc(0.1) |> move((0.4, 0, 0)))) |> extrude(0.2)";
     let handle = "cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.2)) |> move((0.15, 0, 0)))";
+    let pipes = "cyl(0.1, 0.3) ∪ (cyl(0.05, 0.4) |> rotx(pi / 2))";
     let notch = "cyl(0.1, 0.2) ∖ (cube((0.3, 0.05, 0.4)) |> move((0.15, 0.003, 0)))";
     for (solid, cut, built, kernel) in [
         ("cube((1, 1, 0.06))", "bevel(0.05)", Some("0.03000"), false),
@@ -87,8 +88,9 @@ fn a_cut_that_is_built_narrower_speaks() {
         ("cube((1, 1, 0.06))", "bevel(0.03)", None, false),
         ("cyl(0.1, 1)", "round(0.15)", Some("0.09978"), false), // the whole cap vanishes
         (slot, "bevel(0.05)", None, false),
-        (handle, "bevel(0.01)", Some("0.000899"), true),
-        (notch, "bevel(0.01)", Some("0.003082"), true),
+        (handle, "bevel(0.01)", None, false), // the cut passes the facet (AF-310)
+        (notch, "bevel(0.01)", None, false),
+        (pipes, "round(0.01)", Some("0.000432"), true),
     ] {
         let msg = advisory("W-CUT-NARROW", &format!("let s = {solid}"), &format!("s |> {cut}"));
         assert_eq!(msg.is_some(), built.is_some(), "{solid} {cut}: {msg:?}");

@@ -357,7 +357,7 @@ fn cut(
                             match [wall[0] || turn[0], wall[1] || turn[1]] {
                                 [true, false] => joins.push((a, b)),
                                 [false, true] => joins.push((b, a)),
-                                [true, true] => joins.extend([(a, b), (b, a)]),
+                                // a crease between two curves: a join there makes both coarse
                                 _ => {}
                             }
                             limits.push((at, wall != [false; 2] || turn != [false; 2]));
@@ -1108,7 +1108,14 @@ fn join_facets(
     };
     let mut moved: HashMap<u32, u32> = HashMap::new();
     let mut busy: HashMap<u32, ()> = HashMap::new();
-    for (from, onto) in joins {
+    // the shortest first, and then by place, so that both kernels take the same ones
+    let place = |j: &(Vec3, Vec3)| {
+        let q = |x: f64| libm::rint(x * 1e6) as i64;
+        (q(norm(sub(j.0, j.1))), j.0.map(q), j.1.map(q))
+    };
+    let mut joins = joins.to_vec();
+    joins.sort_by_key(place);
+    for (from, onto) in &joins {
         let (Some(&v), Some(&c)) = (first.get(&bits(*from)), first.get(&bits(*onto))) else { continue };
         if v == c || norm(sub(*from, *onto)) > far || busy.contains_key(&v) || busy.contains_key(&c) {
             continue;

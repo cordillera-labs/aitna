@@ -6881,7 +6881,9 @@ needs a message that says why. Each asset whose mesh moves is a golden to review
 
 **Kind:** a cut that is narrower than its source says · both kernels · found with the repair of `edges(direction:)` (2026-12-30)
 
-**STATUS — OPEN.** The review reports it since 2026-12-30 (`W-CUT-NARROW`, "The kernel causes this limit"). The cut is still narrow.
+**STATUS — REPAIRED for a straight corner beside a curve; OPEN where two curves meet.** The end of a short facet goes to the corner before
+the cut, when the whole width fits then (`bevel.rs::join_facets`, `realize.py::_pass_facets`). Else the cut is as narrow as before, and the
+review says so (`W-CUT-NARROW`).
 
 **What happens.** A cut stops at the width where an edge of a face vanishes. That is right for a thin slab. A curve is a row of short
 edges in the mesh, and where a boolean cuts a curve, one of them can be very short. The kernel then takes that piece for an edge of the
@@ -6905,9 +6907,34 @@ Three parts of the corpus stopped at a facet too:
 | `scan_pylon_cluster`, `dish` | 0.012 | 0.0020 | the wall of the bowl is 0.018 thick |
 | `spaceship_patrol`, `hull_body` | 0.02 | 0.0084 | the nose stands at most 0.0375 out of a side of the spine |
 
-**Proposed fix.** A corner of the cut passes the end of a facet and goes on along the next one, as the offset of the exact curve does
-(`bevel.rs`, `realize.py::_bevel_limit`). It does not help the three parts of the table: a cut goes in from both sides, so each needs
-twice its width, and none had it. Their source now has the width that is built.
+It does not help the three parts of the table: a cut goes in from both sides, so each needs twice its width, and none had it. Their
+source now has the width that is built.
+
+**What is left.** Two pipes that cross, or a sphere on a cylinder: `cyl(0.1, 0.3) ∪ (cyl(0.05, 0.4) |> rotx(pi / 2)) |> round(0.01)` is
+built 0.0004 wide. The same join gives the whole width there, but it takes so many points away that both walls become coarse and the cut
+gets folds, so the kernels do not do it. The right form is the offset of the exact curve where the two surfaces meet.
+
+## AF-312 — a cut beside a narrow strip of a curved wall folds the wall
+
+**Kind:** a wrong surface, and nothing says so · both kernels · found with a picture of AF-310 (2026-12-30)
+
+**STATUS — OPEN.**
+
+**What happens.** The bar is lower than the hub, so its corner ends inside the wall:
+
+```
+t = shape {
+  part p = (cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.12)) |> move((0.15, 0, 0)))) ∖ cyl(0.05, 1) |> round(0.01)
+}
+```
+
+The corner of the bar is 0.001 from the end of one facet. That facet goes on above and below the bar, so none of its edges vanishes, and
+the limit of the cut does not see it. The cut takes the strip between the corner and the end of the facet, and goes 0.009 past it. The
+facet then lies on itself, with a part that looks inward: 0.003 of area in Rust, and two black marks in Blender. The mesh is closed, so no
+gate and no message reports it.
+
+**Proposed fix.** The offset outline of a face must not cross itself, also for a face with one outline. `boundary_is_simple` tests this for
+a face with a hole only (`W-CUT-WIDE`).
 
 ## AF-320 — a name can read the value of another scope (Rust)
 

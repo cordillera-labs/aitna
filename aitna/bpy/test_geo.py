@@ -6831,11 +6831,13 @@ def test_edge_selectors():
     slab, kernel = "cube((1, 1, 0.06))", "The kernel causes"
     handle = "cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.2)) |> move((0.15, 0, 0)))"
     notch = "cyl(0.1, 0.2) ∖ (cube((0.3, 0.05, 0.4)) |> move((0.15, 0.003, 0)))"
+    pipes = "cyl(0.1, 0.3) ∪ (cyl(0.05, 0.4) |> rotx(pi / 2))"
     for s, cut, built, facet in ((slab, "bevel(0.05)", "0.03000", False),
                                  (slab, "bevel(0.0305)", None, False),
                                  ("cyl(0.1, 1)", "round(0.15)", "0.09978", False),
-                                 (handle, "bevel(0.01)", "0.000899", True),
-                                 (notch, "bevel(0.01)", "0.003082", True)):
+                                 (handle, "bevel(0.01)", None, False),  # it passes the facet
+                                 (notch, "bevel(0.01)", None, False),
+                                 (pipes, "round(0.01)", "0.000432", True)):
         got = advisory("W-CUT-NARROW", s, cut)
         (PASS if len(got) == (built is not None)
          and all(built in m and facet == (kernel in m) for m in got) else FAIL).append(
