@@ -80,6 +80,7 @@ eval__programs__booster_tile.aitna ACCEPT
 eval__programs__bore_lamp_ring.aitna ACCEPT
 eval__programs__bore_roller_sleeve.aitna ACCEPT
 eval__programs__boundary_probe.aitna ACCEPT
+eval__programs__brass_hand_bell.aitna ACCEPT
 eval__programs__brushed_steel_panel.aitna ACCEPT
 eval__programs__bulkhead_grid.aitna ACCEPT
 eval__programs__bullseye_target.aitna ACCEPT
@@ -100,6 +101,7 @@ eval__programs__chain_probe.aitna ACCEPT
 eval__programs__chain_tentacle.aitna ACCEPT
 eval__programs__chalice.aitna ACCEPT
 eval__programs__chamfered_hex_nut.aitna ACCEPT
+eval__programs__champagne_cabinet_knob.aitna ACCEPT
 eval__programs__channel_buoy.aitna ACCEPT
 eval__programs__channel_probe.aitna ACCEPT
 eval__programs__checker_pad.aitna ACCEPT
@@ -140,6 +142,7 @@ eval__programs__dish_sensor_bowl_v2.aitna ACCEPT
 eval__programs__dist_mark_probe.aitna ACCEPT
 eval__programs__dive_helmet.aitna ACCEPT
 eval__programs__dock_beacon.aitna ACCEPT
+eval__programs__door_name_plate.aitna ACCEPT
 eval__programs__draped_cable.aitna ACCEPT
 eval__programs__drawer_cabinet.aitna ACCEPT
 eval__programs__duct_elbow.aitna ACCEPT
@@ -212,6 +215,7 @@ eval__programs__joint_probe.aitna ACCEPT
 eval__programs__junction_box.aitna ACCEPT
 eval__programs__junction_box_v2.aitna ACCEPT
 eval__programs__keypad_grid_probe.aitna ACCEPT
+eval__programs__kitchen_rail.aitna ACCEPT
 eval__programs__kneeling_walker.aitna ACCEPT
 eval__programs__landing_halo.aitna ACCEPT
 eval__programs__lattice_launch_tower.aitna ACCEPT
@@ -221,6 +225,7 @@ eval__programs__lib__materials.aitna ACCEPT
 eval__programs__lib__radar.aitna ACCEPT
 eval__programs__lib__sensor.aitna ACCEPT
 eval__programs__lib__turret.aitna ACCEPT
+eval__programs__lift_call_plate.aitna ACCEPT
 eval__programs__linear_probe.aitna ACCEPT
 eval__programs__link_plate_set.aitna ACCEPT
 eval__programs__loader_arm.aitna ACCEPT
@@ -246,6 +251,7 @@ eval__programs__nameplate_box.aitna ACCEPT
 eval__programs__nautilus_ornament.aitna ACCEPT
 eval__programs__nested_finish_probe.aitna ACCEPT
 eval__programs__nested_mirror_probe.aitna ACCEPT
+eval__programs__nested_motion_probe.aitna ACCEPT
 eval__programs__oblique_mirror_probe.aitna ACCEPT
 eval__programs__octopod_strider.aitna ACCEPT
 eval__programs__offset_probe.aitna ACCEPT
@@ -408,3 +414,4 @@ gallery__riven_monolith.aitna ACCEPT
 gallery__spectrum_ring.aitna ACCEPT
 gallery__stewart_platform.aitna ACCEPT
 gallery__tread_plate.aitna ACCEPT
+std__materials.aitna ACCEPT

@@ -1,0 +1,25 @@
+# A bedside lamp, sizes in metres. Z is up.
+
+let turned: Texture = pattern(rings, pitch: 0.0012, frame: frame(normal: (0, 0, 1)))
+let brushed_steel: Material = material(base_colour: (0.56, 0.57, 0.58), metallic: 1,
+  roughness: 0.25 + 0.15 * turned, normal: 0.04 * turned)
+let milky_glass: Material = material(base_colour: (0.95, 0.93, 0.88), roughness: 0.4,
+  transmission: 1, ior: 1.5)
+let warm_bulb: Material = material(base_colour: (0.02, 0.02, 0.02),
+  emission: (1, 0.5, 0.15), emission_strength: 2)
+let socket_black: Material = material(base_colour: (0.02, 0.02, 0.022), roughness: 0.5)
+
+bedside_lamp = shape {
+  part foot = disc(0.09) |> extrude(0.03) |> bevel(0.004)
+  part stem = cyl(0.007, 0.27) |> move((0, 0, 0.165))
+  part socket = cyl(0.018, 0.04) |> move((0, 0, 0.32))
+  part bulb = sphere(0.035) |> move((0, 0, 0.365))
+  part shade = polyline([(0.085, 0, 0), (0.1, 0, 0.07), (0.07, 0, 0.16), (0.03, 0, 0.2), (0, 0, 0.205)])
+    |> revolve(tau) |> thicken(-0.003) |> move((0, 0, 0.30))
+
+  finish foot with: brushed_steel
+  finish stem with: brushed_steel
+  finish socket with: socket_black
+  finish bulb with: warm_bulb
+  finish shade with: milky_glass
+}

@@ -56,7 +56,7 @@
     "head__blades": {
       "slots": [
         {
-          "area": 0.0290572861,
+          "area": 0.0263776719,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,7 +76,7 @@
           }
         }
       ],
-      "total_area": 0.0290572861
+      "total_area": 0.0263776719
     },
     "head__housing": {
       "slots": [

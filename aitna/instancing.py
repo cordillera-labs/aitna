@@ -135,7 +135,8 @@ def _subst(node, env, shadow=frozenset()):
                 bound.add(st.name)
             elif isinstance(st, A.FnStmt):
                 inner = bound | {p for p, _ in st.params}
-                new_stmts.append(replace(st, body=_subst(st.body, env, frozenset(inner))))
+                new_stmts.append(replace(st, body=_subst(st.body, env, frozenset(inner)), defaults={
+                    p: _subst(e, env, frozenset(inner)) for p, e in st.defaults.items()}))
                 bound.add(st.name)
             else:
                 new_stmts.append(st)

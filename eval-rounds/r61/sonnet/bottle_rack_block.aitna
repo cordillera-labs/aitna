@@ -1,0 +1,39 @@
+# A block of solid wood that holds wine bottles on their sides.
+# The mouths of the holes are on the front (+Y). The holes stop before the back.
+
+fn wood(trunk: Frame, early: Vec3, late: Vec3): Material = {
+  let wander: Texture = 1.6 * remap(pattern(noise, pitch: 0.09, stretch: 5, frame: trunk), -1, 1)
+  let year: Texture = smoothstep(pattern(rings, pitch: 0.008, frame: trunk, phase: wander), 0.3, 0.95)
+  let fibre: Texture = smoothstep(pattern(noise, pitch: 0.0014, stretch: 30, frame: trunk), 0.42, 0.66)
+  result material(roughness: 0.4 + 0.2 * fibre,
+    base_colour: mix(early, late, mask: 0.8 * year) * (1 - 0.4 * fibre))
+}
+
+# the grain goes along the width of the block
+let along_x: Frame = frame(origin: (0, 0.02, -0.03), normal: (1, 0.04, 0.02))
+let oak: Material = wood(along_x, (0.5, 0.255, 0.105), (0.2, 0.075, 0.028))
+
+bottle_rack_block = shape {
+  param across: count in 1..8 = 4
+  param tiers: count in 1..6 = 3
+  param bore: distance in 0.04..0.06 = 0.046
+
+  let web: distance = 0.018
+  let margin: distance = 0.028
+  let depth: distance = 0.25
+  let hole_deep: distance = 0.22
+  let pitch_of_holes: distance = 2 * bore + web
+  let wide: distance = (across - 1) * pitch_of_holes + 2 * bore + 2 * margin
+  let tall: distance = (tiers - 1) * pitch_of_holes + 2 * bore + 2 * margin
+
+  # round the block first, and drill after
+  let blank: Solid = box((-wide / 2, -depth / 2, 0), (wide / 2, depth / 2, tall)) |> round(0.018)
+
+  # The grid lies in X and Y with drills along Z. The turn about X stands it up:
+  # the rows then go along Z, and the drills point along Y.
+  let drill: Solid = cyl(bore, 2 * hole_deep)
+  let drills: Solid = weld(grid(rows: tiers, cols: across, gap: pitch_of_holes) of { drill }) |> rotx(90°) |> move((0, depth / 2, tall / 2))
+
+  part block = blank ∖ drills
+  finish block with: oak
+}

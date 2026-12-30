@@ -2414,8 +2414,8 @@ pub fn realize(g: &Geo) -> Result<Option<Mesh>, String> {
 }
 
 /// Realize one OPERAND of a kernel boolean (coordinator ruling A,
-/// 2026-08-05, extended to `Group`). A weld or a raw-geo Group VALUE is a
-/// `_join` CONCATENATION, but the kernel's input gate refuses a
+/// 2026-08-05, extended to `Group`), and a `weld` alone. A raw-geo Group VALUE is a
+/// CONCATENATION, but the kernel's input gate refuses a
 /// self-overlapping or non-manifold concatenation, and the honest operand is
 /// the regularized union: when either flows into a boolean, this substitutes
 /// the kernel fold-union of the CONSTITUENTS — each one individually clean —
@@ -2638,15 +2638,6 @@ fn seg_dist2(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
 /// axis, tilted out of the plane, or of another kind disqualifies the WHOLE
 /// group.
 ///
-/// **Why the standalone weld path does NOT get this recognition.**
-/// `realize_in`'s `Geo::Weld` arm is `_join` CONCATENATION parity with the
-/// reference (coordinator ruling, 2026-08-05): the reference's `_join` is
-/// `bpy.ops.object.join`, not a boolean, so overlapping leaves keep both shells
-/// and every graded metric reads the concatenation. A 2-D union there would move
-/// the volume by exactly the overlap, against the ε mesh-gate and the reference
-/// goldens. The recognition belongs ONLY where the group must become one clean
-/// kernel OPERAND.
-///
 /// **Provenance.** The route reproduces the fold path's answer by REGION rather
 /// than triangle for triangle, which no re-triangulation can do:
 ///
@@ -2846,7 +2837,7 @@ fn realize_boolean_operand_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>,
         Geo::Weld { items, .. } => {
             // The r>0 (fillet) decision needs the fillet across the WHOLE fold,
             // nested welds included — `weld_leaves` is right for that, and it is
-            // the same query the concatenation leg (`realize_in`'s `Geo::Weld`
+            // the same query as the fillet leg (`realize_in`'s `Geo::Weld`
             // arm) runs.
             let mut all_leaves: Vec<&Geo> = Vec::new();
             let mut all_fillets: Vec<f64> = Vec::new();
@@ -3559,19 +3550,7 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
                 }
                 return Ok(Some(acc));
             }
-            // `_join` PARITY (coordinator ruling, 2026-08-05): the reference
-            // CONCATENATES the realized leaves — `_join` is `bpy.ops.object.
-            // join`, not a boolean — so overlapping operands keep both shells
-            // and the graded metrics (volume, probes) read the concatenation.
-            // A kernel union here can never match those goldens: weld_probe::
-            // loose measured the gap as EXACTLY the overlap volume. No kernel
-            // call at all: r == 0 returns the concatenation; r > 0 is the
-            // field of the leaves, which reads their union.
-            let mut base = objs.remove(0);
-            for m in &objs {
-                base.extend(m);
-            }
-            if r > 0.0 { soft_mesh(g, mat) } else { Ok(Some(base)) }
+            if r > 0.0 { soft_mesh(g, mat) } else { realize_boolean_operand(g, mat) }
         }
 
         Geo::Hull { items } => hull(items, mat),

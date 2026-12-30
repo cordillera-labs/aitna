@@ -424,7 +424,10 @@ group([e1, e2 @ 0.1..0.9])        several edges, whole or in part, as ONE select
                                   Different sizes need two cuts in a chain: `s |> bevel(…) |> round(…)`,
                                   each with a selector on `s`. Their edges must not meet at a corner: the
                                   first cut makes the other edge shorter, and the review gives `W-CUT-MISS`.
-edges(s, direction:(0,0,1))       an edge FAMILY by predicate (also normal:) → Group(Path)
+edges(s, direction:(0,0,1))       an edge FAMILY by predicate (also normal:) → Group(Path). A smooth edge is
+                                  taken whole or not at all, so `direction:` never takes a round rim. The
+                                  rim of a rounded slot is one smooth edge too: `normal:` takes it whole
+                                  with its face, and nothing selects its straight sides alone.
 faces(s, normal:(0,0,1))          a face family (faces(normal:(0,0,1)) from X / axis:(…) NARROWS a provenance
                                   set to X's faces that also face that normal — e.g. an additive `panel`'s
                                   base-plate TOP, the seam floor, without the base's sides)
@@ -439,7 +442,9 @@ s |> round(SEL, radius:r)         round just SEL; round(r) alone = all edges. `r
                                   `post`, and then turns the post. Each `normal:` is in the own frame of
                                   the solid, never in the frame after the turn. A cut that is wider than
                                   the wall beside a hole folds the face: the review gives `W-CUT-WIDE`
-                                  with the largest width that fits.
+                                  with the largest width that fits. A cut that is too wide for a
+                                  thin face is built narrower: `cube((1, 1, 0.06)) |> bevel(0.05)`
+                                  gives 0.03, and the review gives `W-CUT-NARROW` with that width.
 s |> bevel(r, segments:n)         n FLAT faces with sharp edges across the edge (alias `cuts:`), as on
                                   a gem: 1 = the 45° chamfer (the default). Never shaded smooth, and no
                                   quality setting changes the count. Also `bevel(SEL, radius:r, segments:n)`.
@@ -1356,7 +1361,12 @@ fn      fn cap(r: Distance): Surface = disc(r)    reusable typed function (retur
         `emit`/etc. inside (so emit stays shape-scoped). Closures take blocks too:
         `of { f: Frame -> let s = stud(f)  result s |> bevel(0.01) }`. Single-expr form needs no
         braces. (`result` is the block-result keyword only inside `{}` — a free name elsewhere.)
-        A `fn` may take ZERO params — `fn boss(): Solid = cyl(0.05, 0.06)`, called `boss()` —
+        A param can have a DEFAULT VALUE: `fn walnut(trunk: Frame = along_x): Material = …`. Then
+        `walnut`, `walnut()` and `walnut(trunk: along_z)` are all legal, also as `mat.walnut` from an
+        import. The bare name is the call with no arguments, if EACH param has a default; else E-ARG.
+        A default reads the names around the `fn` and its other params (`h: distance = 2 * w`), and no
+        name of the caller. `x |> f` stays `f(x)`.
+        A `fn` may take ZERO params — `fn boss(): Solid = cyl(0.05, 0.06)`, called `boss()` or `boss` —
         legal wherever any other fn is (a block body, a pipe, an instance seat).
         REACH FOR IT ON REPEATED STAGES. N near-identical bodies differing in a handful of
         constants (telescope segments, a stack of struts, tiers of a mast) is the textbook `fn`:
@@ -1609,6 +1619,34 @@ widget = shape {
   member is a hard `E-NAME` that lists what IS exported.
 - **No re-export**: a module's surface is exactly its own top-level bindings;
   imports don't leak through. Missing files and **import cycles** are `E-IMPORT`.
+
+**The standard library** ships with the language. Import a module by its name, with `std`
+and no path: `import std "materials"`. It has finished materials:
+
+```
+import std "materials"
+lever = shape {
+  part body = cube((0.02, 0.12, 0.01)) |> bevel(0.002)
+  finish body with: materials.brushed_brass
+}
+```
+
+- `materials.brushed_steel` · `brushed_aluminium` · `brushed_brass` · `brushed_bronze` ·
+  `brushed_copper` · `brushed_titanium`: metal with fine straight brush lines.
+- `materials.brushed((0.8, 0.7, 0.5), 0.3)`: the same finish for any metal, from its linear
+  colour and the roughness of its smooth lines (0.24 is a clean brush, 0.35 a dull one).
+- The lines are slices of constant X of the part: along Y on a top face, along Z on a front
+  face, rings around a bar along X. A face that faces X shows no lines.
+- **To turn the lines, turn the PART and not its geometry.** `rotz(90°)` in the `part` line
+  changes the shape and the lines stay. `attach` and a joint carry the lines with the part. So
+  for an upright plate with lines from left to right, build it lying flat with its long side
+  along Y, and attach it to the wall:
+
+```
+part plate = cube((0.06, 0.2, 0.002))                  # flat, the lines run along Y
+anchor spot = frame(origin: (0, -0.02, 1.5), normal: (0, -1, 0), up: (1, 0, 0))
+attach plate to:spot                                   # upright, the lines run along X
+```
 
 ### Materials & textures — appearance is a SEPARATE layer (never inline on geometry)
 

@@ -2,7 +2,7 @@
 title: A function
 summary: A `fn` makes a shape, a number or a material from its arguments, so that you write a form once.
 heads: 
-also: module, macro, reuse, template, procedure, helper, custom node, node group, subroutine
+also: module, macro, reuse, template, procedure, helper, custom node, node group, subroutine, default argument, optional argument, keyword argument
 ---
 # A function
 
@@ -42,6 +42,15 @@ railing = shape {
 - **A `fn` gives one value, with no parts and no joints.** For a machine or a thing of two materials, use a
   [`shape`](shapes-in-shapes.md).
 - Give the arguments in order, or by name: `post(tall: 0.4, thick: 0.02, rings: 3)`.
+- **`wide: distance = 0.02`** gives an argument a default value, and a call can leave it out. A default can read
+  the other arguments.
+- If each argument has a default, the name alone is the call: `knob` is `knob()`.
+
+```aitna
+fn knob(wide: distance = 0.02, high: distance = 2 * wide): Solid = cone(wide, high, 0.5 * wide)
+part left = knob |> move((-0.22, 0, 0.46))
+part right = knob(high: 0.08) |> move((0.22, 0, 0.48))
+```
 
 See also: [Sizes that follow each other](derived-sizes.md).
 
@@ -50,4 +59,6 @@ See also: [Sizes that follow each other](derived-sizes.md).
 ```aitna wrong
 part bad = post(0.4, 0.02)  # E-ARG: give each argument
 part bad = post(0.4, 0.02, rows: 3)  # E-ARG: the name in the `fn` is `rings`
+part bad = post  # E-ARG: the name alone needs a default for each argument
+fn slab(w: distance = sphere(1)): Solid = cube(w)  # E-SORT: a distance is a number
 ```

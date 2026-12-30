@@ -24,6 +24,8 @@ import tempfile
 LIBRARY_NAME = "fuzz_parts"
 LIBRARY = """\
 fn plate(w: distance, t: distance): Solid = box((-w / 2, -w / 2, 0), (w / 2, w / 2, t))
+thin = 0.05
+fn rod(r: distance = thin, h: distance = 6 * r): Solid = cyl(r, h)
 
 bolt = shape {
   param radius: distance in 0.02..0.2 = 0.05
@@ -399,6 +401,36 @@ def picks(seed: int, head: list, out: list) -> None:
                       "part pick_b = map(count: 2) of { i: index -> unit |> move((3, 2 + i, 0)) }"])]
 
 
+# ------------------------------------------------------------------- defaults of a fn
+def defaults(seed: int, head: list, out: list) -> None:
+    """A `fn` whose params have default values, by its bare name and with some arguments. Like
+    [`picks`], it has a stream of its own."""
+    r = random.Random(f"defaults {seed}")
+    if r.random() >= 0.15:
+        return
+    wide, tall = lit(r, 0.2, 0.6), r.choice(["2 * w", "wide_d + w", lit(r, 0.2, 0.8)])
+    head.append(f"wide_d = {wide}\n"
+                f"fn slab(w: distance = wide_d, h: distance = {tall}): Solid = cube((w, w, h))\n"
+                f"fn lift(s: Solid = slab, by: distance = {lit(r, 0.5, 2)}): Solid = s |> move((0, 0, by))\n"
+                f"fn dye(c: Vec3 = ({lit(r, 0, 1)}, 0.4, 0.2), m: ratio = {lit(r, 0, 1)}): Material =\n"
+                f"  material(base_colour: c, metallic: m)")
+    calls = ["slab", "slab()", "slab(h: 0.3)", "slab(0.3)", "lift", "lift(by: 0.4)", "slab |> lift",
+             "sphere(0.2) |> lift(by: 0.3)", "(slab ∪ lift)"]
+    out += [f"let wide_d: distance = {lit(r, 1, 2)}",
+            f"part dflt_a = {r.choice(calls)} |> move((-3, 0, 0))",
+            r.choice(["part dflt_b = map(count: 2) of { i: index -> " + r.choice(calls)
+                      + " |> move((-3, 2 + 2 * i, 0)) }",
+                      "part dflt_b = linear(count: 2, offset: (0, 2, 0)) of { " + r.choice(calls) + " }",
+                      f"let one: Solid = {r.choice(calls)}\npart dflt_b = one |> move((-3, 3, 0))"]),
+            f"finish dflt_a with: {r.choice(['dye', 'dye()', 'dye(m: 0.2)'])}",
+            "finish dflt_b with: dye"]
+    if r.random() < 0.3:
+        if not any(h.startswith("import ") for h in head):
+            head.insert(0, f'import "{LIBRARY_NAME}" as lib')
+        out.append("part dflt_c = " + r.choice(["lib.rod", "lib.rod(h: 0.4)", "lib.rod |> lift"])
+                   + " |> move((-3, -2, 0))")
+
+
 # ------------------------------------------------------------------------------ a program
 def generate(seed: int) -> tuple[str, str]:
     r = random.Random(f"sorts {seed}")
@@ -455,5 +487,6 @@ def generate(seed: int) -> tuple[str, str]:
                     f"finish (caps on rod) with: {paint(r)}"]
     finish_lists(seed, out)
     picks(seed, head, out)
+    defaults(seed, head, out)
     body = "\n".join(out).replace("\n", "\n  ")
     return name, "\n\n".join([*head, f"{name} = shape {{\n  {body}\n}}"]) + "\n"

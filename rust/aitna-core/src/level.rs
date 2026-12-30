@@ -439,7 +439,11 @@ fn visit_stmts<'a>(stmts: &'a [Stmt], env: &Env<'a>) {
             StmtKind::Shape { body, .. } => {
                 visit_stmts(body, &declared(body, Some(env.clone())));
             }
-            StmtKind::Fn { params, body, .. } => visit(body, &binders(params, env)),
+            StmtKind::Fn { params, body, defaults, .. } => {
+                let env = binders(params, env);
+                defaults.iter().for_each(|(_, e)| visit(e, &env));
+                visit(body, &env);
+            }
             StmtKind::Let { value, .. }
             | StmtKind::Named { value, .. }
             | StmtKind::Def { value, .. }

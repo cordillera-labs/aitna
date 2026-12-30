@@ -38,7 +38,8 @@ const wordsOf = (text) => String(text ?? "").toLowerCase().match(/[a-z0-9]+(?:-[
 /** Points of one page for one word: its names count most, then the summary, then the text. */
 function points(page, text, word) {
   const hit = (field) => wordsOf(field).some((w) => w === word || (word.length > 3 && w.startsWith(word)));
-  return (hit(`${page.title} ${page.also}`) ? 5 : 0) + (hit(page.summary) ? 3 : 0) + (hit(text) ? 1 : 0);
+  const named = page.name.split("/")[1].split("-").includes(word); // the whole word: `join` is not `joint`
+  return (named ? 10 : 0) + (hit(`${page.title} ${page.also}`) ? 5 : 0) + (hit(page.summary) ? 3 : 0) + (hit(text) ? 1 : 0);
 }
 
 /** The best pages for `words`, best first. A page that matches more of the words comes first. */
