@@ -27,7 +27,7 @@ The language core is **stdlib-only** — no third-party packages, nothing to ins
 python3 -m aitna.tests --no-geo   # THE standard Python gate: run_tests +
                                   # test_eval + test_ir + test_ir_wire +
                                   # import_guard + test_arrange + rigmath +
-                                  # signatures + naming_law + library_compat, one exit code
+                                  # signatures + picks + naming_law + library_compat, one exit code
 python3 -m aitna.tests            # the full matrix — adds the two Blender
                                   # suites (test_geo, test_rig_parity)
 ```
@@ -147,6 +147,18 @@ a procedural texture"). The reference is the `TextureDef` on the IR wire:
 PYTHONPATH=. python3 grammar_freeze/texture_equiv.py --gate      # the ratchet
 PYTHONPATH=. python3 grammar_freeze/texture_equiv.py --selftest  # the metric's own teeth
 ```
+
+The language docs in `docs/language/` are small pages, and each program on them is a test. `tools/docs/pages.py`
+says how a page is written. After an edit:
+
+```bash
+python3 tools/docs/check.py --update   # the index and the signature lines, then the check: 2 s,
+                                       # with the release CLI (exit 2 when there is none)
+python3 tools/docs/pictures.py         # the pictures whose program changed; needs Blender
+```
+
+`docs/language/not-written.txt` lists the heads and the codes with no page. It can only get shorter: CI compares it
+with the base branch. A new head or a new code needs its page in the same change.
 
 The editor lives in `ide/` (see [ide/README.md](ide/README.md)):
 
@@ -304,6 +316,10 @@ A comparison of the kernels cannot find a defect that both have, so
 - **Built model** (`generative_mesh_laws.py`, Rust only). After each operator that has a
   selector, a direction or a side, a motion, a mirror and a scale of the result move the
   geometry and the paint, and the operator did something.
+- **Fields** (`generative_field_laws.py`). `∪`, `∩` and `∖` are `min` and `max` of the exact
+  distances, a blend contains the union, and the textures obey the laws of a ring in both
+  kernels. After a change to a boolean, a blend, an `offset` or a `weld` in `realize.py`, run the
+  solid laws on Blender by hand: `blender -b -P aitna/bpy/test_field_laws.py`.
 
 `KNOWN` in that file lists the laws that do not hold yet, each with its issue. An entry
 that holds again is red.

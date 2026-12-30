@@ -474,6 +474,7 @@ mod tests {
                 pos,
                 tex: pos,
                 uv: [[0.0; 2]; 3],
+                decal: [[0.0; 2]; 3],
             })
             .collect()
     }

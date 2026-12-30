@@ -8,6 +8,20 @@ must agree bug-for-bug.
 
 ---
 
+## A program with picks must go through `picks::open` (2026-12-30)
+
+`param handle: Solid in <knob, lever>` has no meaning for the evaluator. `picks.py` / `picks.rs` replace each
+read of a pick before the checker and the compiler, and an instance of a shape with picks then names a
+VARIANT, `drawer‹1›`. Three things follow.
+
+- **A new caller that parses and compiles must use the entry.** `picks::open` (Rust) and `picks.prepare`
+  (Python) give the program, the resolver and the numbers. The imported modules in that resolver hold
+  the variants, so the resolver belongs to the program. Rust refuses an instance whose pick has no option.
+- **A place that makes an id or a message from the name of a shape must call `plain`.** The mark reached
+  the part ids of `attach unit(…)`, the skip rows and the instance records before a test looked for it.
+- **Two rows of one text can be two rows.** A variant and its shape have the same source lines. The dedup of
+  `Checker.err` compares the shape too, or the row of the variant hides the row of the author's shape.
+
 ## Values & Types
 
 ### BOOL_IS_A_FLOAT: `true`/`false` are numeric values (1.0/0.0), but a `Bool` *type* — two layers that must not be conflated
@@ -6317,6 +6331,20 @@ a pure function of its record, so key the work, not the result. A new per-slot
 raster path needs the same memo, and a corpus asset with many instances of one
 textured part is the test.
 
+## One raster of a footprint cannot hold the texture of the face (FIXED 2026-12-30)
+
+A decal on a face with a pattern made the whole face white in the GLB (AF-391). The writer
+baked the decal to one raster over the footprint, on the plain colour of the host. The sampler
+clamps to the border of that raster outside the footprint. A textured host has no plain
+colour, so the border took the default.
+
+**Fix.** A slot with a decal and a texture takes the atlas (`solid_trees`), in each `uv:` mode.
+The raster of the decals is affine in the colour of the host, `c = paint + keep · host`, so
+one bake over black and one over white give a sheet (`texbake::DecalSheet`). The atlas mixes
+the sheet over the tree of the host at each texel. A face with a plain colour keeps the small
+raster. **Guard:** `rp_decal_on_pattern` in the render-parity gate, which compares with
+Blender. No earlier probe had a decal on a texture, so no gate saw the defect.
+
 ## The SOLID bake runs once per distinct input (FIXED 2026-10-22)
 
 `aitna export glb aitna/eval/programs/solar_concentrator.aitna` took 111 to 144 s
@@ -6573,6 +6601,26 @@ PR #41 found the defect. It existed before #41.
   takes `params`. Its `TRACK_CACHE` compares `params` beside the rig key,
   because a slider can change a coupled table and leave the rig record as it
   was. The `rig_key` formula does not change, so the Rust key stays equal.
+
+## Move the scope with the expression (2026-12-30)
+
+`Env` holds the scopes as a stack, and a `Scope` says where an expression is written. Two
+mistakes gave a value from another scope (AF-320), and only one of them can panic.
+
+- **One `in_scope` around two expressions.** A layout `row |> move(d)` has two of them: `row`
+  is written where its `let` is, and the pipe where the reader is. `harvest_comb_level` now
+  gets the environment of the READER, and it enters `comb.at` for the layout alone.
+- **An expression without its scope.** `Env::defs` holds the names of the body and, below
+  them, those of the file. `resolve_def` gave both the scope of the body. Use `Env::follow`,
+  which returns the expression AND its scope, and not `bound_def_expr`, when you evaluate
+  what you found.
+- **A test with one name for one value cannot see it.** Give the file, the shape and the
+  binder the SAME name with three values. No program of the corpus does that, so all gates
+  were green. `HOLDS` in `aitna/test_naming_law.py` has twelve such pairs.
+- **A walk of the source tree has the same duty.** The browser's edits follow a name to its
+  literal with no `Env`. They did not move the scope, and a `param` or a closure parameter did
+  not hide the `let` of the file (AF-321). `find_let` returns the value AND its scopes. In
+  Python, a closure records no end span: `bound_inside` asks the nodes in it.
 
 ## A shared sort for cold call sites saves little of the wasm download (2026-12-29)
 
@@ -7530,3 +7578,33 @@ The exporter chooses the size (`raster_budget.rs`), and the gate gives it to the
 `atlas::Atlas::grown` and `bake.auto_layout` are the one layout in two languages, and the gate fails when
 the sizes differ, whatever ΔE00 says. After a change to the size of a raster, run
 `blender -b -P aitna/bpy/test_render_parity.py`.
+
+## A `blur` listener on `window` in the capture phase also hears each element (2026-12-30)
+
+`window.addEventListener("blur", fn, true)` runs when ANY element of the page loses the focus, not only
+when the page does. The press on a slider takes the focus from another element, so `pointerdown` and
+that `blur` came together. The IDE read the `blur` as "the hand let go", and a slider drag with a pause
+made a version in the middle. Compare `event.target` with `window` first (`ide/src/main.js`,
+`ide/src/slide.js`).
+
+## A stand-in of a request does not stop the connection of the browser (2026-12-30)
+
+`context.route` of Playwright answers a request, and the browser still opened a connection to `openrouter.ai`. A
+navigation makes the browser connect to the host before the stand-in gets the request: one connection for each
+of the three sign-in tests of `page-policy.test.mjs`. The browser also calls services of its maker. MEASURED with
+a proxy that writes each `CONNECT` in a log. The harness therefore starts the browser with
+`--no-proxy-server` and `--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1`, so no name has an address.
+
+## A `fracture` lost its part for 1 seed in 11, because a cut point was calculated two times (2026-12-30)
+
+`csg::convex_cell` cuts the faces of a cell one by one. Two faces share each edge and run along it in opposite
+directions, so they calculated the cut point two times, and the two results differ in the last bits. The kernel reads f32.
+When the two results are on the two sides of a rounding limit, the cell has an open edge, and the part is lost. A sweep of
+3,000 settings lost 282, some with 2 pieces.
+
+- The point is now calculated in one direction, whichever face asks. That left 7 of 3,000.
+- The rest came from planes that pass very near to a corner: the edge there is too short for f32. Rules with a tolerance
+  each moved the fault to another cell. The cell is convex, so a cell that fails the gate of the kernel becomes the hull of
+  its corners. 0 of 7,500 fail (`tests/fracture_sweep.rs`), and the volumes of the pieces add up to the solid.
+  15 cells of the sweep take the hull. The most that a corner is off its hull is 7e-9 m, the rounding to f32.
+- A test of one seed would not have seen this. A generator with a `seed:` needs a sweep.
