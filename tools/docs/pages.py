@@ -19,7 +19,7 @@ Its first `aitna` block is THE PROGRAM: complete, and the source of the picture.
                           goes into THE PROGRAM, and the tools must then report CODE.
     ```aitna wrong CODE   one mistake that needs more than a line. With a `shape`, a complete program.
 
-A page of `errors/` has no picture. Its header can have `codes:`, the codes that it explains in its
+`picture: none` in the header is for a page that has nothing to show. The header can have `codes:`, the codes that it explains in its
 text with no program, such as an image that does not load.
 """
 import hashlib
@@ -58,7 +58,7 @@ class Page(NamedTuple):
 
     @property
     def has_picture(self):
-        return not self.name.startswith("errors/")
+        return self.head.get("picture") != "none"
 
     @property
     def picture(self):

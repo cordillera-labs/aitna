@@ -3,6 +3,7 @@ title: Advice: shorter and clearer programs
 summary: The messages that are no errors. They show a shorter way, or a style.
 heads:
 codes: I-FN I-UNIFORM S-ANNOTATE S-BEVEL S-CONSTS S-MAGIC S-NAMEDARGS S-NAMING S-SQRT
+picture: none
 also: lint, warning, suggestion, style, refactor, duplicate code, ignore, suppress, silence, noqa, disable rule
 ---
 # Advice: shorter and clearer programs

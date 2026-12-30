@@ -3,6 +3,7 @@ title: Errors: joints and animation
 summary: A motion that does nothing, stops, tears the model apart or makes a very long clip.
 heads:
 codes: I-MOUNT I-RIG I-TRAVEL-SEG I-COUPLE I-ANIM-LCM W-ANIM-CLIP W-ANIM-KEYS
+picture: none
 also: animation not working, does not move, clip empty, loop jumps, rig broken, part left behind, joint error, keyframes
 ---
 # Errors: joints and animation
@@ -98,6 +99,7 @@ walker = shape {
 
 - **`I-ANIM-LCM`**: the periods meet again only after a long time: 1.1 and 3.4 seconds need 37.4. Take 1.2 and 3.6.
 - **`W-ANIM-KEYS`**: a long clip gets fewer keys in each second. Make the periods divide each other.
-- **`W-ANIM-CLIP`**: `--clip` names a channel that is not in the file.
+- **`W-ANIM-CLIP`**: `--clip` names a joint that does not exist, or a joint is in no `--clip` and so not in the file. See
+  [Clips](../export/clips.md).
 
 See also: [Start and time a motion](../motion/animate.md), [Do the parts hit each other?](../motion/check-the-motion.md).

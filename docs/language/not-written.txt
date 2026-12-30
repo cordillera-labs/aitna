@@ -3,13 +3,6 @@
 
 # heads
 bounds
-bridge
-chain
-double_sided
-fuse
-inset
-panel
-turns
 
 # codes
 

@@ -3,6 +3,7 @@ title: Errors: materials and pictures
 summary: A finish that paints nothing, a pattern that does not fit, and a picture file that does not load.
 heads:
 codes: W-TEX-IMAGE W-TEX-DENSITY W-TEX-DECODE W-TEX-SPACE W-TEX-TREE W-TEX-UNITS W-FINISH-DROPPED
+picture: none
 also: material missing, texture not showing, pink, magenta, white model, wrong colour, sRGB, image not found, blurry texture, stretched texture
 ---
 # Errors: materials and pictures

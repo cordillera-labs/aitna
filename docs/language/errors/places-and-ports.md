@@ -3,6 +3,7 @@ title: Errors: places and ports
 summary: A part that is seated two times, on the wrong thing, or on a port that is not there.
 heads:
 codes: E-DROP I-SEAT-APPROX W-SEAT-DROPPED W-LEAN
+picture: none
 also: attach error, mount, seated twice, port missing, anchor not found, cycle, circular dependency, part disappears, wrong place
 ---
 # Errors: places and ports

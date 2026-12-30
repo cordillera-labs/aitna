@@ -7141,3 +7141,41 @@ correct since AF-395. Operational semantics §9.3 says that a slider value reach
 
 **Proposed fix.** Evaluate the `animate` lines with the params of the build. For an instance, use the
 arguments of the instance.
+
+## AF-417 — a bare `name = cube(1)` in a shape gets only a parse error from the Rust checker
+
+**Kind:** a message with no repair · Rust · found with the page of the errors of names (2026-12-30)
+
+**STATUS — OPEN, untriaged.**
+
+```
+s = shape {
+  part b = cube(1)
+  body_two = cube(0.1)
+}
+```
+
+| checker | message |
+|---|---|
+| Python | `3:3 E-BIND bare assignment 'body_two = …' — use let/fn/part` |
+| Rust | `REJECT (3:3) — parse error: expected one of a keyword, an operator or delimiter` |
+
+It is the usual mistake of an author from OpenSCAD or Python. **Proposed fix.** The Rust parser gives `E-BIND` with the same repair.
+
+## AF-418 — `slide p to: route` gives no `I-TRAVEL` when `route` is a name
+
+**Kind:** a name changes the result · both checkers · found with the page of the errors of motion (2026-12-30)
+
+**STATUS — OPEN, untriaged.**
+
+```
+s = shape {
+  part base = cube(0.02)
+  let route: Path = catmull([(0, 0, 0), (0.1, 0.05, 0), (0.2, 0, 0)])
+  part rail = sweep(disc(0.001)) along route
+  joint go = slide base to: route -> s: ratio in 0..1 rest: 0
+}
+```
+
+Both checkers say OK. With `to: (catmull([(0, 0, 0), (0.1, 0.05, 0), (0.2, 0, 0)]))` in place of the name, both give `I-TRAVEL`. A slide on a curve moves
+straight, so the author sees a wrong motion and no reason. **Proposed fix.** The rule reads through a `let`, as the naming law says.

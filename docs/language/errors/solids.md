@@ -3,6 +3,7 @@ title: Errors: solids and surfaces
 summary: Parts that go into each other, flicker, float, vanish or fold, and cuts that do not cut.
 heads:
 codes: I-SEAM I-SELF-CROSS W-SELF-CROSS W-CUT-WIDE W-CUT-MISS W-LOFT-CROSS
+picture: none
 also: z-fighting, flicker, intersecting, overlap, non-manifold, self-intersection, empty mesh, invisible, back-face culling, hollow, coplanar faces
 ---
 # Errors: solids and surfaces

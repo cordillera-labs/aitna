@@ -3,6 +3,7 @@ title: Errors: names and values
 summary: A name that does not exist or means something else, and a value that a setting cannot take.
 heads:
 codes: E-IMPORT E-BIND
+picture: none
 also: unresolved name, undefined variable, not defined, unknown, shadowing, reserved word, unused, import not found, invalid value
 ---
 # Errors: names and values
