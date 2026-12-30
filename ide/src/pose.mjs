@@ -105,6 +105,8 @@ function mat3ToQuat([a, b, c, d, e, f, g, h, i]) {
   return q[0] < 0 ? q.map((x) => -x) : q;
 }
 
+const TAU = 2 * Math.PI;
+
 // ------------------------------------------------------------ path ---------
 // The wire carries a travel rail as its EXACT pieces, and a pose is a point ON that curve
 // (AF-305). This block is the JS port of `curve.PathRead` (spec
