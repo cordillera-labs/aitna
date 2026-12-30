@@ -451,12 +451,16 @@ fn cmd_review(args: &Args) -> ExitCode {
     // The envelope is the same bytes with and without `--timings`: the record
     // goes to its own sink, never into the envelope.
     let mut one = |file: &Path, rel: &str| {
-        let (env, t) = aitna_core::timings::collect(aitna_core::timings::native_clock, || {
-            review_file_envelope(file, rel, tier, opts, params)
-        });
-        if let Some(sink) = sink.as_mut() {
-            sink.push("review", rel, &t.to_json());
-        }
+        let run = || review_file_envelope(file, rel, tier, opts, params);
+        let env = match sink.as_mut() {
+            // a recorder sees one thread, so a review uses one core below it
+            Some(sink) => {
+                let (env, t) = aitna_core::timings::collect(aitna_core::timings::native_clock, run);
+                sink.push("review", rel, &t.to_json());
+                env
+            }
+            None => run(),
+        };
         println!("{env}");
     };
     for path in paths {
@@ -628,8 +632,10 @@ fn review_file_envelope(
         base_dir: Some(base_dir),
         resolver: &resolver,
     };
+    // the reviews of the options below use the shapes of this one
+    let shapes = aitna_core::review::Shapes::default();
     let reviewed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        aitna_core::review::review(&ir, body, tier, &declines, Some(&motion), opts)
+        aitna_core::review::review_with(&ir, body, tier, &declines, Some(&motion), opts, &shapes)
     }));
     let out = match reviewed {
         Ok(r) => r,
@@ -648,6 +654,7 @@ fn review_file_envelope(
         resolver: &Default::default(),
         tier,
         opts,
+        shapes: &shapes,
     };
     let options = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         target.options(&out.advisories).iter().map(|o| o.to_json()).collect::<Vec<_>>()

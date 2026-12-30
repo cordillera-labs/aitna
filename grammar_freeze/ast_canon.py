@@ -77,7 +77,7 @@ def _canon_ast_local(s):
     if isinstance(s, A.LetStmt):
         return ('let', s.name, canon_ast(s.expr))
     if isinstance(s, A.FnStmt):
-        return ('fn', s.name, canon_ast(s.body))
+        return ('fn', s.name, canon_ast(s.body), *(canon_ast(e) for e in s.defaults.values()))
     raise NotImplementedError(f'canon_ast_local: {type(s).__name__}')
 
 
@@ -129,7 +129,8 @@ def canon_peg(t):
 
 def _canon_peg_local(t):
     if t[0] == 'let':   return ('let', t[1], canon_peg(t[-1]))  # expr is last (let tuple gained a sort slot)
-    if t[0] == 'fn':    return ('fn', t[1], canon_peg(t[-1]))   # body is last (fn tuple gained a ret slot)
+    if t[0] == 'fn':    # body is last (fn tuple gained a ret slot)
+        return ('fn', t[1], canon_peg(t[-1]), *(canon_peg(p[2]) for p in t[2] if len(p) > 2))
     raise NotImplementedError(f'canon_peg_local: {t[0]}')
 
 
@@ -175,7 +176,8 @@ def canon_ast_stmt(s):
     T = type(s).__name__
     if T == 'ImportStmt': return ('import', s.path, s.alias or None)
     if T == 'LetStmt':    return ('let', s.name, canon_ast(s.expr))
-    if T == 'FnStmt':     return ('fn', s.name, tuple(p for p, _ in s.params), canon_ast(s.body))
+    if T == 'FnStmt':     return ('fn', s.name, tuple(
+        (p, canon_ast(s.defaults[p])) if p in s.defaults else p for p, _ in s.params), canon_ast(s.body))
     if T == 'ParamStmt':  return ('param', s.name, s.kind or None, _dom_a(s.domain), _opt_a(s.default))
     if T == 'WhereStmt':  return ('where', canon_ast(s.expr))
     if T == 'AnimateStmt':
@@ -230,7 +232,8 @@ def canon_peg_stmt(t):
     # This PRECEDENCE oracle drops the let sort symmetrically (canon_ast_stmt does
     # too) — the annotation is same_source_equiv's job. Expr is the LAST element.
     if tag in ('let', 'def'): return ('let', t[1], canon_peg(t[-1]))  # top-level name=expr == let
-    if tag == 'fn':     return ('fn', t[1], tuple(p for p, _ in t[2]), canon_peg(t[-1]))
+    if tag == 'fn':     return ('fn', t[1], tuple(
+        (p[0], canon_peg(p[2])) if len(p) > 2 else p[0] for p in t[2]), canon_peg(t[-1]))
     if tag == 'param':  return ('param', t[1], t[2] or None, _dom_p(t[3]), _opt_p(t[4]))
     if tag == 'where':  return ('where', canon_peg(t[1]))
     if tag == 'animate':

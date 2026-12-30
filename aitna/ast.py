@@ -138,6 +138,7 @@ class FnStmt(Node):
     params: List[Tuple[str, str]] = field(default_factory=list)
     ret: Optional[str] = None
     body: Node = None
+    defaults: Dict[str, Node] = field(default_factory=dict)   # param -> its default value
 
 
 @dataclass

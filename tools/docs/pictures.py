@@ -48,6 +48,7 @@ SHOTS = {
     "together/border-round-an-edge.md": look(-1.6, -5.6, 6.0, size=[1120, 760], samples=64),
     "together/inlay-that-breaks.md": look(-2.4, -6.0, 5.6, samples=64),
     "together/dovetail-in-one-wood.md": look(-6.5, -5.0, 4.5, front=False),
+    "together/boards-with-one-look.md": look(-3.0, -8.0, 3.6, samples=48),
     "together/legs-that-walk.md": look(-5.2, -7.2, 4.2, size=[640, 420], samples=16, frames=40, seconds=1.6),
 }
 

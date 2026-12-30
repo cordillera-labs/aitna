@@ -165,3 +165,29 @@ test("a malformed snapshot is refused and releases what it made", async () => {
   await refuse((s) => { delete s.manifest.parts[1].geometry.attributes; }, /missing geometry of b/);
   assert.deepEqual(scene.known(), []);
 });
+
+test("a snapshot with no raster keeps the raster on screen where the UV fits", async () => {
+  const uv = ["uv", 2, [0, 1, 1, 1, 0, 0]];
+  const textured = { pbr: { name: "painted", pbrMetallicRoughness: {
+    baseColorTexture: { index: 0, texCoord: 0 } } } };
+  const bare = { pbr: { name: "painted", pbrMetallicRoughness: { baseColorFactor: [1, 0, 0, 1] } } };
+  let closed = 0;
+  const scene = new DirectScene({ decodeImage: async () => ({ width: 4, height: 4, close: () => { closed++; } }) });
+  const first = await scene.build(snapshot([{ id: "a", material: "painted", extra: [uv] }],
+    { materials: { painted: textured }, textures: [{ key: "t", sampler: 2, mime: "image/png" }] }));
+  scene.commit(first);
+  const old = meshOf(first, "a").material;
+  const parts = [{ id: "a", size: 2, material: "painted", extra: [uv] },
+    { id: "b", size: 2, material: "painted" }];
+  const input = { materials: { painted: bare } };
+  const live = await scene.build(snapshot(parts, input), { keepRasters: true });
+  assert.equal(meshOf(live, "a").material, old);
+  assert.notEqual(meshOf(live, "b").material, old, "a part with no UV cannot show the raster");
+  scene.commit(live);
+  assert.equal(closed, 0);
+  assert.ok(old.map.image, "the texture and its image stay");
+  const plain = await scene.build(snapshot(parts, input));
+  assert.equal(meshOf(plain, "a").material.map, null);
+  scene.commit(plain);
+  assert.equal(closed, 1);
+});

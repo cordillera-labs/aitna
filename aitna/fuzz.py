@@ -1224,7 +1224,7 @@ _COVERAGE_FORMS = {
     "import": r"^import ", "port of an instance": r"by: ?foot", "attach": r"\n  attach ",
     "finish": r"\n  finish ", "anchor": r"\n  anchor ", "joint": r"\n  joint ",
     "animate": r"\n  animate ", "emboss": r"\n  emboss ", "engrave": r"\n  engrave ",
-    "fn": r"(^|\n)\s*fn ", "with strut": r"with strut\(",
+    "fn": r"(^|\n)\s*fn ", "fn f(x: S = v)": r"fn \w+\(\w+: \w+ = ", "f, for f()": r"= slab ", "with strut": r"with strut\(",
 }
 COVERAGE_OPS = _vocabulary() | set(_COVERAGE_FORMS)
 

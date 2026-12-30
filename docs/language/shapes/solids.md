@@ -2,7 +2,7 @@
 title: Solids
 summary: The seven basic solids, their sizes, and where each one has its origin.
 heads: cube box cyl cone prism sphere
-also: cuboid, block, cylinder, frustum, tapered, hexagon, ball, primitive, centered, center=true
+also: torus, ring, donut, cuboid, block, cylinder, frustum, tapered, hexagon, ball, primitive, centered, center=true
 ---
 # Solids
 
@@ -56,6 +56,8 @@ basic_solids = shape {
 - `prism` takes the distance from the centre to a corner, not to a flat side.
 - Each size also has a name: `cyl(radius: 0.04, height: 0.1)`. Give a size by place or by name, not both.
 - To lay a `cyl` on its side, turn it: `|> roty(90°)` points it along X, and `|> rotx(90°)` along Y.
+- **A ring, or torus, has no word of its own**: `sweep(disc(0.012)) along (circle(0.05))`, see [Sweep](sweep.md). A flat ring is
+  `annulus(0.03, 0.05) |> extrude(0.01)`.
 - A `sphere` has no faces and no edges to select. The other five have both.
 
 See also: [Flat shapes](flat-shapes.md), [Revolve](revolve.md) for any round form.
