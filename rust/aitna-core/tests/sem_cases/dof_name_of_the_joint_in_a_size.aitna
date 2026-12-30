@@ -1,0 +1,6 @@
+s = shape {
+  part hub = cyl(1, 2)
+  anchor ax = axis(segment((0,0,0), (0,0,1)))
+  joint scan = hinge hub to:ax -> scan: ratio in 0..1 rest: 0
+  part post = cyl(1, 2 + scan)
+}

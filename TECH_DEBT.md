@@ -2997,8 +2997,10 @@ does not hold a contract.
 ## `--texel-size` is in the Rust exporter only (2026-12-29)
 
 `aitna export glb --texel-size LENGTH` lays out the raster by a texel length
-(`atlas::Atlas::layout_texel`). `aitna/bpy/bake.py`, the Python twin of the bake, has that layout and
-the automatic size (`auto_layout`), and no option for a texel length.
+(`atlas::Atlas::layout_texel`). `aitna/bpy/bake.py`, the Python twin of the bake, has the
+same layouts and no option for a texel length. It does not measure the loss of
+`rust/aitna-core/src/raster_budget.rs`: a caller gives it the sizes of the exporter (`bake.SIZES`), and without
+them a raster has at most 1024 px.
 Blender renders the pattern itself and needs no raster, so its picture does not change.
 
 **Exit:** port `density_texel` to `bake.py`, and give `texture_equiv.py` a
@@ -3041,6 +3043,18 @@ gone. With the three lints allowed, the whole workspace and its tests are clean.
 **Exit:** `let _ = usage();`, the boolean as one expression, and for the literals either the constant
 of `std` or an `allow` with a reason. `relief.rs` has fewer digits than the constant, so a change there
 can move a baked picture.
+
+## Limits of the part motions in a clip (2026-12-29, AF-303)
+
+- **A pattern under a scale.** A `pitch:`, the wood grain and the marble have a size in metres. A build at another
+  scale gives more cells of that size. In a clip the pattern stretches with the part, because the UVs are in the
+  mesh. **Exit:** none for a picture in a GLB; the review can say it.
+- **A step smaller than 2 %** of the whole motion of the part can slide between two keys. The search for steps and
+  quick turns looks at one point between each two keys. **Exit:** the signature of `branch.rs` for each compile.
+- **A motion shorter than one key** can be lost, for example a pulse of 32 ms in a loop of 1.6 s. A joint with such
+  a pulse does not reach its full height either. **Exit:** more keys (`--keys-per-second`), or the same signature.
+- **Two moving steps.** `rotz(w) |> scale(…)` with a moving turn and a moving size is a shear, and the part
+  loses both motions. **Exit:** two nodes, one for each step of the chain.
 
 ## A `weld(…, fillet:)` is too full in a slot that ends narrow (2026-12-29)
 

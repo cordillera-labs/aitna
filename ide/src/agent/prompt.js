@@ -54,6 +54,15 @@ different work.
 Below is the Aitna cheat sheet. It is the reference for writing the language.
 `.trim();
 
+/** The facts about the editor that a request states. */
+export function sessionFacts(context = {}) {
+  const facts = [];
+  if (context.path) facts.push(`The open design is \`${context.path}\`.`);
+  if (context.lintTier) facts.push(`The physical review runs at the \`${context.lintTier}\` tier.`);
+  if (context.styleLint) facts.push("The S-* style lint tier is on.");
+  return facts.join("\n");
+}
+
 /**
  * The full system prompt: instructions, the live editor context, then the
  * bundled cheat sheet.
@@ -63,11 +72,25 @@ Below is the Aitna cheat sheet. It is the reference for writing the language.
  */
 export function buildSystemPrompt(cheatsheet, context = {}) {
   const lines = [AGENT_INSTRUCTIONS];
-  const facts = [];
-  if (context.path) facts.push(`The open design is \`${context.path}\`.`);
-  if (context.lintTier) facts.push(`The physical review runs at the \`${context.lintTier}\` tier.`);
-  if (context.styleLint) facts.push("The S-* style lint tier is on.");
-  if (facts.length) lines.push(`\n## This session\n\n${facts.join("\n")}`);
+  const facts = sessionFacts(context);
+  if (facts) lines.push(`\n## This session\n\n${facts}`);
   if (cheatsheet) lines.push(`\n---\n\n${cheatsheet}`);
   return lines.join("\n");
+}
+
+/**
+ * One conversation keeps ONE system prompt. The current models refuse a history whose
+ * system prompt changed after they answered. So a later change of the editor goes into
+ * the next message of the visitor, and the earlier turns stay as they were.
+ */
+export function makeConversationPrompt(cheatsheet) {
+  let system = null;
+  let stated = "";
+  return (text, context) => {
+    const facts = sessionFacts(context);
+    const changed = system !== null && facts !== stated;
+    system ??= buildSystemPrompt(cheatsheet, context);
+    stated = facts;
+    return { system, text: changed && facts ? `[The editor now: ${facts.replace(/\n/g, " ")}]\n\n${text}` : text };
+  };
 }
