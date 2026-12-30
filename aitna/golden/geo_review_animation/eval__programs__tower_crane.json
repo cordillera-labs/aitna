@@ -17,7 +17,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.2349380802315857,
+      "depth": 0.234938,
       "parts": [
         "cab_glass",
         "hook"
@@ -27,7 +27,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.23448132646285533,
+      "depth": 0.234481,
       "parts": [
         "cab_glass",
         "hook_cables"
@@ -37,7 +37,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.3754008316922588,
+      "depth": 0.375401,
       "parts": [
         "cab_shell",
         "hook_cables"
@@ -47,7 +47,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.0799999233209457,
+      "depth": 0.0799999,
       "parts": [
         "cab_shell",
         "trolley"
@@ -57,17 +57,17 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.24582649281381264,
+      "depth": 0.245826,
       "parts": [
         "cab_shell",
         "yellow_super"
       ],
-      "rest": 0.1049999884267684,
+      "rest": 0.105,
       "suppressed": false
     },
     {
       "code": "W-CLASH",
-      "depth": 0.10239791692478223,
+      "depth": 0.102398,
       "parts": [
         "pendants",
         "trolley"
@@ -77,12 +77,12 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.11000060929326341,
+      "depth": 0.110001,
       "parts": [
         "trolley",
         "yellow_super"
       ],
-      "rest": 0.05000001108273741,
+      "rest": 0.05,
       "suppressed": false
     },
     {
@@ -91,26 +91,12 @@
         [
           "beacon_housing",
           "beacon_lens",
-          0.045000075606772855
+          0.0450001
         ]
       ],
       "parts": [
         "beacon_housing",
         "beacon_lens"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-SEAT",
-      "parts": [
-        "cab_glass"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-SEAT",
-      "parts": [
-        "cab_shell"
       ],
       "suppressed": false
     },
@@ -124,13 +110,6 @@
     {
       "code": "W-SEAT",
       "parts": [
-        "dark_super"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-SEAT",
-      "parts": [
         "hook"
       ],
       "suppressed": false
@@ -139,13 +118,6 @@
       "code": "W-SEAT",
       "parts": [
         "hook_cables"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-SEAT",
-      "parts": [
-        "pendants"
       ],
       "suppressed": false
     },

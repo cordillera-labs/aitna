@@ -3083,3 +3083,30 @@ briefs do. The lamp author also found a fault in the new glass example (its cyli
 character. The example is corrected, and the programs of the pages now write `90°`.
 
 **Still open.** A part that nothing holds: the review says `W-FLOAT`, but an author with no review does not see it.
+
+## Round r62 — the standard library of materials (2026-12-30)
+
+Question: does an author who reads only the cheatsheet find `import std "materials"`, and does it give the right material? Part 1 came
+before the library had its names: four authors knew only that a library exists, and wrote the names that they expected (DECISIONS,
+"The names of the material library"). Part 2 is this table. Two briefs, one Sonnet and one Haiku author for each, one shot, no
+checker. The briefs do not name the library. The programs are in `eval-rounds/r62/`.
+
+| brief | author | checker | materials written | export | weight |
+|---|---|---|---|---|---|
+| walnut shelf | Sonnet | OK | `mat.walnut` `mat.brushed_steel` `mat.brass` | **2 parts lost** (AF-424) | not whole |
+| walnut shelf | Haiku | OK | `mat.walnut` `mat.steel` `mat.brass` | OK | 4.2 kg |
+| tablet stand | Sonnet | OK | `mat.anodized_blue` `mat.brushed_brass` `mat.oak(trunk: mat.along_z)` | OK | 2.4 kg |
+| tablet stand | Haiku | OK | the same, and `inside: mat.aluminium` on the body | OK | 5.8 kg |
+
+**Headline.** Four of four found the library with no hint, and each name was right the first time. Both authors of the stand turned
+the grain of the feet with the trunk. The pictures show the right material on each part.
+
+**What it found.**
+
+- **AF-424**, a defect of the kernel: a `bevel` of an L of two boxes, and then a hole, loses the part at most radii. The checkers accept it.
+  With a bevel of 1 mm in place of 0.8 mm the shelf exports.
+- An author did not know if a coated material has a weight, and wrote an `inside:` that changes nothing. The cheatsheet says it now.
+- Two authors did not know which axis the columns of a bare `grid` take. The cheatsheet says it now: columns along X, rows along Y.
+
+**Limits.** One author for each cell. The orchestrator wrote the library, the briefs and the scores, and the `CLAUDE.md` of this repo was in
+the context of each author. The pictures come from the GLB of the Rust kernel in Blender. The end grain under the feet was not seen in a picture.

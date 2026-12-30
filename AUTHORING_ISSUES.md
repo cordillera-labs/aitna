@@ -7110,6 +7110,25 @@ older than 0.2.0. The Python kernel was correct.
 4. **A named easing curve.** `let mine: Ease = bezier(k, 0, 1, k)` read the `k` of the shape,
    and a curve of an imported file did too.
 
+## AF-415 — a `fn` with no call passes both checkers as a material
+
+**Kind:** the checkers accept what the kernel refuses · found with the names of the standard library (2026-12-30)
+
+**STATUS — DONE 2026-12-30.** A bare name of a `fn` is the call, if each param has a default (DECISIONS). Else it is `E-ARG` in both
+checkers, and the message shows the call.
+
+```aitna
+fn paint(c: Vec): Material = material(base_colour: c)
+m = shape {
+  part a = cube(0.2)
+  finish a with: paint
+}
+```
+
+`aitna export glb` stops: "unbound name 'paint' (line 4)". `aitna check` has no diagnostic.
+
+**Proposed fix.** `E-SORT` in both checkers: "`paint` is a function: write `paint(…)`".
+
 ## AF-393 — `edges(s, direction:)` takes the rim of a hole, and the cut of every edge becomes almost nothing
 
 **Kind:** a silent wrong result · Rust measured, the reference read and not run · found by an author of round r60 (2026-12-30)
@@ -7247,24 +7266,6 @@ channel at both levels (`evaluator.assembly_animations`).
 sub-shapes only.
 
 **Proposed fix.** Go down through all levels, as the reference does.
-
-## AF-399 — an axis word in `rotate(angle, x)` passes both checkers and does not build
-
-**Kind:** the checkers accept what the kernel refuses · found with a crate for the page of `break` (2026-12-30)
-
-**STATUS — OPEN.** The branch that refuses calls that never build owns the repair.
-
-```aitna
-m = shape {
-  part a = cube((1, 0.1, 0.1)) |> rotate(0.25◌, x)
-}
-```
-
-`aitna check` has no diagnostic. `aitna export glb` stops: "unbound name 'x' (line 2)". `rotate` takes its axis as a
-vector, `rotate(0.25◌, (1, 0, 0))`. An author expects the word, because `mirror(axis: x)` takes it.
-
-**Proposed fix.** Let `rotate` take the axis words `x`, `y` and `z`, as `mirror` does, or refuse the word in both
-checkers with a message that shows the vector.
 
 ## AF-413 — `(quad(…) |> rotz(…)) on face` is legal in Rust only, and paints the whole part
 
@@ -7534,6 +7535,58 @@ The same two solids in the same relation with no joint give `W-OVERLAP`. In r61 
 review was silent. (The review also does not measure the two parts of one joint: AF-34.) **Proposed fix.** Measure the overlap at the pose at rest for a
 part with a joint too, and report `W-OVERLAP` with the name of the joint.
 
+## AF-426 — a sort name that does not exist passes both checkers
+
+**Kind:** a check that is not made · both checkers · found 2026-12-30 with the arguments of a `fn`
+
+**STATUS — OPEN, untriaged.**
+
+```
+fn half(n: Foo): Scalar = 1
+s = shape { part a = cube(half(sphere(1))) }
+```
+
+Both checkers accept `n: Foo`. `ann_type` gives `Any` for a name that it does not know, so `n` takes each
+value, and the argument has no sort check. `n: Vector` for `Vec3` does the same. For a `param`, an
+unknown kind is `E-SORT`.
+
+**Proposed fix.** `E-SORT` at the annotation of a `fn`, with the nearest sort name. Measure first how
+many programs of the corpus have such a name, also in a `let` and in a closure binder.
+
+## AF-427 — `finish p.inner.y` paints all of `p`
+
+**Kind:** a wrong result with no message · found 2026-12-30 with `finish p.nothing` (AF-398)
+
+**STATUS — OPEN, untriaged.**
+
+```
+red = material(base_colour: (1, 0, 0))
+v = shape { part y = cube(0.3) }
+u = shape {
+  part body = cube(1)
+  part inner = v()
+}
+a = shape {
+  part p = u()
+  finish p.inner.y with: red
+}
+```
+
+The Rust CLI paints `p__body` and `p__inner__y`. `finish_target` in `compile.rs` reads one member of a name,
+and each other target gets the paint of its first name. The Blender build is not measured.
+
+**Proposed fix.** Read the path of members: the target is the part `inner__y` of `p`. Until then, refuse a
+target with two members, because `finish p.inner` is legal and paints less.
+
+## AF-428 — `linear(…) of f` passes the check and stops the export
+
+**Kind:** a check that is not made · both checkers · found 2026-12-30 with the default values of a `fn`
+
+**STATUS — FIXED (2026-12-30).** `of` takes a block or a written list, and only `scatter` takes one bare element.
+`of w`, `of cube(1)` and `of kit` (a `let` that holds a list) passed both checkers for `grid`, `linear`, `ring`,
+`radial`, `place`, `map`, `mirror` and `chain`, and so did `map(…) of [a, b]`. The export then stopped. Now each one
+is `E-ARG`, with the correct spelling in the text. No program of the corpus had the form.
+
 ## AF-440 — the inside corner of a `round` is sunk in Rust
 
 **Kind:** wrong form, visible, silent · Rust · found with the pictures of AF-310 (2026-12-30)
@@ -7559,3 +7612,84 @@ of 1e-4, but by 2e-5 with `round(0.01)`. No part of the corpus has the corner at
 
 **Proposed fix.** Make the patch as Blender does: a grid over the corner, whose edges are the ends of the three strips. The part above
 with `round(0.02)` is then a case of the mesh gate.
+
+## AF-429 — `I-HIDDEN` calls a visible rod enclosed when it stands between two arms of one part
+
+**Kind:** a false report · both kernels · found by a user of the command line (2026-12-30)
+
+**STATUS — FIXED (2026-12-30).**
+
+```
+frame_with_rod = shape {
+  part beams = weld(box((0.05, 0, 0), (0.07, 0.1, 1)), box((-0.07, 0, 0), (-0.05, 0.1, 1)))
+  part rod = box((-0.06, 0.04, 0.4), (0.06, 0.06, 0.42))
+}
+```
+
+The rule asked where the VERTICES of the part are, and the eight of the rod are in the two beams. Now the surfaces of the
+two parts must not cross either. 14 rows leave the `animation` review of the corpus, in 8 files, and no row is new.
+
+## AF-430 — `compile` and `realize` build a program that `check` refuses
+
+**Kind:** a wrong success · `aitna compile`, `aitna realize` · found by a user of the command line (2026-12-30)
+
+**STATUS — FIXED (2026-12-30).**
+
+`param s: Scalar = 1` is an `E-SORT`, and `realize --json` gave a mesh and exit code 0. `export glb` refused it. A FILE
+argument now gives `error` and the rows of `check` in `errors`, and exit code 1. Each other error of the whole file gives
+exit code 1 too. A DIRECTORY argument is the batch of the differentials: the corpus holds four programs that `check`
+refuses, and the goldens hold their meshes. So a directory does not ask the checker, and its exit code is 0.
+`review` still measures a refused program. It prints the errors of `check` first, holds them in `errors`, and gives exit code 1.
+
+## AF-431 — one part has two spellings in one IR
+
+**Kind:** two names for one thing · the wire, both kernels · found by a user of the command line (2026-12-30)
+
+**STATUS — OPEN.** A repair changes the wire and a golden. It is planned for IR 9.0, which AF-39 opens, and waits for a ruling.
+
+```
+lid = shape {
+  part b = cube(0.1)
+  finish b with: material(base_colour: (1, 0, 0))
+}
+unit = shape { part l = lid() }
+bank_test = shape { part bank = map(count: 2) of { i: index -> unit() |> move((0.3 * i, 0, 0)) } }
+```
+
+`parts` has `bank::0__l__b`, and the target of the finish is `bank::0__l::b`. The two meet only after `::` becomes `__`, which
+the realizer and the review do, and a reader of the wire does not know. The golden of `nested_finish_probe` holds both spellings.
+`spec/aitna_asset_ir.md` says that a part segment ends in `::` and that an ordinal joins with `__`: the finish follows that
+line, and the part does not. **Plan.** `finishes` takes the id of `parts`: the fewest goldens change.
+
+## AF-432 — a review does not say that it did not sweep a joint
+
+**Kind:** a silent skip · both kernels · found by a user of the command line (2026-12-30)
+
+**STATUS — FIXED (2026-12-30).**
+
+An arm folded 40 mm into itself. The `animation` review had no finding and an empty `not_run`, because no `animate` line moved
+the joint. Only `--tier=mechanism` found it. Below `mechanism`, the review now has a `not_run` row for `W-CLASH` with the reason
+`tier`. It names each joint and param with a range that the tier does not sweep: all of them at `standard`, and at
+`animation` those that no channel moves. The editor shows a row with that reason in a neutral colour, and not as a fault.
+
+## AF-433 — a joint whose DOF is a formula has no `domain` on the wire
+
+**Kind:** missing information · the wire, both kernels · found by a user of the command line (2026-12-30)
+
+**STATUS — OPEN.** A repair changes the wire and goldens. It is planned for IR 9.0, which AF-39 opens, and waits for a ruling.
+
+With `param open: angle in 0..1.2`, the joint of `… -> a = open` has `domain: [0, 1.2]`, and the joint of `… -> a = open * 1` has
+`null`. The evaluators copy the domain of a param when the expression is its bare name, and nothing else. The joints
+of `fn_probe`, `hinge_walker` and `maintenance_gantry` with a formula hold `null` in their goldens. `W-CLASH` does not need the field: it sweeps
+the param. **Plan.** `domain` holds the exact range when the formula is monotone in each param that it reads: the ends of the domains
+then give it. In each other case it stays `null`, and the spec says what `null` means: "coupled, or no exact range". The field never
+holds a bound that is wider than the true range, which interval arithmetic gives for `a - a`.
+
+## AF-434 — `compile` and `realize` do not take `--params`
+
+**Kind:** a missing option · `aitna compile`, `aitna realize` · found by a user of the command line (2026-12-30)
+
+**STATUS — FIXED (2026-12-30).**
+
+`export glb` and `review` take it. `compile` and `realize` now do too, for the entry-point shape, with the same refusals: an unknown
+name, a value outside the domain, and a text that is no JSON.
