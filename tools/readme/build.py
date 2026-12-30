@@ -321,4 +321,5 @@ def main():
         print(f"{picture.stat().st_size / 1000:7.0f} kB  {picture.relative_to(ROOT)}")
 
 
-main()
+if __name__ == "__main__":
+    main()

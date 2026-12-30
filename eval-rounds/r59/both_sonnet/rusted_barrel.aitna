@@ -1,0 +1,46 @@
+# An old steel drum: worn blue paint, rust patches, two rolling hoops and a hazard label.
+
+let patch_field: Texture = 0.75 * pattern(noise, pitch: 0.09) + 0.25 * pattern(noise, pitch: 0.018)
+let rusted: Texture = smoothstep(patch_field, 0.535, 0.55)
+let rust_tone: Texture = mix((0.24, 0.07, 0.02), (0.07, 0.025, 0.012), mask: smoothstep(pattern(noise, pitch: 0.012), 0.45, 0.55))
+let rust_grain: Texture = pattern(noise, pitch: 0.005)
+
+let worn_paint: Material = material(
+  base_colour: mix((0.012, 0.065, 0.22), rust_tone, mask: rusted),
+  metallic: 0,
+  roughness: 0.38 + 0.5 * rusted,
+  normal: 0.5 * rust_grain * rusted)
+
+let hazard_yellow: Material = material(base_colour: (0.8, 0.42, 0.01), roughness: 0.45)
+let mark_black: Material = material(base_colour: (0.015, 0.015, 0.018), roughness: 0.5)
+
+rusted_barrel = shape {
+  let drum_radius = 0.29
+  let drum_height = 0.9
+
+  let body_blank: Solid = cyl(drum_radius, drum_height) |> move((0, 0, 0.5 * drum_height))
+  let lid_recess: Solid = cyl(drum_radius - 0.016, 0.04) |> move((0, 0, drum_height))
+  let hoop_ring: Solid = sweep(disc(0.014)) along (circle(drum_radius))
+  let chime_ring: Solid = sweep(disc(0.01)) along (circle(drum_radius))
+
+  part drum = body_blank ∖ lid_recess
+  part lower_hoop = hoop_ring |> move((0, 0, 0.3))
+  part upper_hoop = hoop_ring |> move((0, 0, 0.6))
+  part bottom_chime = chime_ring |> move((0, 0, 0.01))
+  part top_chime = chime_ring |> move((0, 0, drum_height - 0.01))
+  part bung = cyl(0.03, 0.012) |> move((0.15, 0, drum_height - 0.015))
+
+  # The label and its mark are thin curved plates that follow the wall of the drum.
+  let label_window: Solid = cube((0.2, 0.2, 0.2)) |> move((0, drum_radius, 0.45))
+  part label = (cyl(drum_radius + 0.002, drum_height) |> move((0, 0, 0.5 * drum_height))) ∩ label_window
+
+  let mark_bar: Solid = cube((0.032, 0.2, 0.09)) |> move((0, drum_radius, 0.47))
+  let mark_dot: Solid = cube((0.032, 0.2, 0.032)) |> move((0, drum_radius, 0.39))
+  let mark_window: Solid = mark_bar ∪ mark_dot
+  let mark_skin: Solid = cyl(drum_radius + 0.0035, drum_height) |> move((0, 0, 0.5 * drum_height))
+  part hazard_mark = mark_skin ∩ mark_window
+
+  finish all with: worn_paint
+  finish label with: hazard_yellow
+  finish hazard_mark with: mark_black
+}

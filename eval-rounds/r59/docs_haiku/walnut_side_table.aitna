@@ -1,0 +1,29 @@
+let trunk: Frame = frame(origin: (0, 0.02, -0.03), normal: (1, 0.04, 0.02))
+let wander: Texture = 1.6 * remap(pattern(noise, pitch: 0.09, stretch: 5, frame: trunk), -1, 1)
+let year: Texture = smoothstep(pattern(rings, pitch: 0.008, frame: trunk, phase: wander), 0.3, 0.95)
+let fibre: Texture = smoothstep(pattern(noise, pitch: 0.0014, stretch: 30, frame: trunk), 0.42, 0.66)
+fn wood(early: Vec3, late: Vec3): Material = material(roughness: 0.4 + 0.2 * fibre,
+  base_colour: mix(early, late, mask: 0.8 * year) * (1 - 0.4 * fibre))
+
+let walnut: Material = wood((0.17, 0.075, 0.033), (0.05, 0.02, 0.01))
+let maple: Material = wood((0.72, 0.48, 0.26), (0.5, 0.28, 0.12))
+
+walnut_side_table = shape {
+  let top: Solid = cube((0.6, 0.6, 0.03)) |> move((0, 0, 0.715))
+  let groove: Solid = (quad(0.44) ∖ quad(0.428)) |> extrude(0.1) |> move((0, 0, 0.66))
+  let leg: Solid = cube((0.04, 0.04, 0.7))
+
+  part table_top = top ∖ groove
+  part inlay = top ∩ groove
+  part leg_a = leg |> move((0.26, 0.26, 0.35))
+  part leg_b = leg |> move((-0.26, 0.26, 0.35))
+  part leg_c = leg |> move((-0.26, -0.26, 0.35))
+  part leg_d = leg |> move((0.26, -0.26, 0.35))
+
+  finish table_top with: walnut
+  finish inlay with: maple
+  finish leg_a with: walnut
+  finish leg_b with: walnut
+  finish leg_c with: walnut
+  finish leg_d with: walnut
+}
