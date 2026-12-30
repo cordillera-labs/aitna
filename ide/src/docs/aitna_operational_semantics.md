@@ -1453,8 +1453,10 @@ circumference repeats the cell every circumference, with no seam.
 *The metre tile.* A loft, a sweep and a revolve have no texture chart. When `uv:chart` names a
 part that has one of them anywhere in its value, or a region of such a part that has no chart,
 each procedural leaf takes the 2-D reading over the BOX projection, as an image leaf does there.
-The box projection drops the axis of the largest component of the face normal. A `pitch: p` leaf
-reads it in metres from the corner of the bounding box in texture space, and its tile repeats:
+The box projection drops the axis of the largest component of the face normal `n̂`. From
+outside, `u` runs to the right and `v` up on each side, so no picture is mirrored: `v` is `+Z` on
+a wall, `+Y` on the top and `−Y` on the bottom, and `u` is `v × n̂`. A `pitch: p` leaf
+reads it in metres from the corner of the bounding box in texture space, as an image leaf does, and its tile repeats:
 8 cells for `noise`, `voronoi` and `dots`, 2 for `checker`, 1 for `grid`, one band for `wave`
 (`texbake::metric_tile`). A `scale:` leaf reads it over the bounding box. The pattern has a seam
 where the dropped axis changes. A `gradient` or `rings` with a `pitch:`, or a `pitch:` leaf
@@ -1617,7 +1619,22 @@ generalization of §3.8's point placement: where `surf @ (u,v)` lands one Frame,
 normal, so a quad bends around a cylinder wall — an embed is a realize-layer
 conforming operation, not a rigid seat). The value carries the `Charted` facet:
 it is *not* a free operand — booleans, `attach`, transforms, `extrude`, and
-`part`-binding refuse it (`E-CAP`); its consumers are:
+`part`-binding refuse it (`E-CAP`).
+
+**A mark stands upright.** At the anchor of the mark, let `n̂` be the outward normal and `ẑ` the `+Z`
+of the shape. The `y` of the profile is `ẑ` projected on the face, `(ẑ − (ẑ·n̂) n̂)` made unit, and its
+`x` is `y × n̂`. So from outside, `x` runs to the right and `y` up on each wall and slope. Two marks
+keep other axes:
+
+- When `|n̂_z| > max(|n̂_x|, |n̂_y|)`, the face is nearly level and the projection of `ẑ` is short. The
+  mark then keeps the axes `(t̂_u, t̂_v)` of the chart: on a flat top `y` is `+Y`, and on a flat bottom
+  `−Y`. The box projection of a picture has the same limit (`texbake::box_project`).
+- A layout that turns its copies (`ring`, `radial`) gives the turn from the axes of the chart. There the
+  direction of a copy says where it is on the ring: an arrow on a `ring` points outward, and an upright
+  arrow would point outward at one copy only.
+
+The place of the mark, `@ (u, v)`, does not depend on the turn (`evaluator._mark_turn`,
+`relief::MarkGeom::turn`). The consumers of a mark are:
 
 - **`emboss <mark> depth:d [with:m]`** — raise: conform-lift → offset `+d` along
   `n̂` → boolean `∪` into the host part. **`engrave`** — recess, via `∖`.
