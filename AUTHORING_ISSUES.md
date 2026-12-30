@@ -6873,3 +6873,21 @@ older than 0.2.0. The Python kernel was correct.
 3. **The items of a file-level list of colours** read the shape in the same way.
 4. **A named easing curve.** `let mine: Ease = bezier(k, 0, 1, k)` read the `k` of the shape,
    and a curve of an imported file did too.
+
+## AF-399 — an axis word in `rotate(angle, x)` passes both checkers and does not build
+
+**Kind:** the checkers accept what the kernel refuses · found with a crate for the page of `break` (2026-12-30)
+
+**STATUS — OPEN.** The branch that refuses calls that never build owns the repair.
+
+```aitna
+m = shape {
+  part a = cube((1, 0.1, 0.1)) |> rotate(0.25◌, x)
+}
+```
+
+`aitna check` has no diagnostic. `aitna export glb` stops: "unbound name 'x' (line 2)". `rotate` takes its axis as a
+vector, `rotate(0.25◌, (1, 0, 0))`. An author expects the word, because `mirror(axis: x)` takes it.
+
+**Proposed fix.** Let `rotate` take the axis words `x`, `y` and `z`, as `mirror` does, or refuse the word in both
+checkers with a message that shows the vector.
