@@ -4098,7 +4098,8 @@ face, and not for a copy that has none.
 
 **Kind:** IR divergence · found by `ir_equiv` on `solar_concentrator` (2026-12-28) · Rust only
 
-**STATUS — OPEN, untriaged.** With the shapes of AF-107,
+**STATUS — FIXED (2026-12-30, with AF-235):** both wires have the same form.
+The finding: with the shapes of AF-107,
 `finish (planar(normal: (0, 0, 1)) on bank) with: red`: the target of the Rust wire has
 `"family": false`, and the reference writes no such key. With `on bank.body` the two wires are
 equal. The mesh and the materials are equal in both forms.
@@ -4883,7 +4884,9 @@ One committed asset changes: `gauge_pod`.
 
 **Kind:** kernel divergence · found with AF-108 (2026-12-29)
 
-**STATUS — OPEN.** AF-109 is the same finish, seen on the wire. For
+**STATUS — FIXED (2026-12-30):** the user ruled that the direction is that of each copy. `planar` names the
+outermost face of each part of each copy, in both kernels (DECISIONS, "The direction of a face selector on
+copies is that of each copy"; IR 9.0). The finding: AF-109 is the same finish, seen on the wire. For
 `bank = linear(count: 3, offset: (1, 0, 0)) of { unit() }` and
 `finish (planar(normal: (0, 0, 1)) on bank) with: red`, Python charts the bounds of the whole
 array and paints the ONE highest plane. Rust has no geometry behind the name `bank` in a finish,
@@ -6769,7 +6772,7 @@ warning, and one line in the cheatsheet: "`uv: chart` needs one face or one wall
 
 **Kind:** a silent wrong result · both kernels · found with the page "Patterns" (2026-12-30)
 
-**STATUS — FIXED (2026-12-30):** copy `i` takes entry `i mod len`, and `planar` with a list names that face of each part of each copy. A finish with ONE material on a whole array of assemblies is AF-235, which stays open.
+**STATUS — FIXED (2026-12-30):** copy `i` takes entry `i mod len`, and `planar` with a list names that face of each part of each copy. A finish with ONE material does the same since AF-235.
 The finding: `finish tiles with: [a, b, c]` gives each copy its entry.
 `finish (planar(normal: (0, 0, 1)) on tiles) with: [a, b, c]` paints that face of EACH copy with `a`. Both checkers accept it.
 The cheatsheet says that a list "cycles per element over an array part", and that a face selector on an array paints
@@ -7149,3 +7152,35 @@ correct since AF-395. Operational semantics §9.3 says that a slider value reach
 
 **Proposed fix.** Evaluate the `animate` lines with the params of the build. For an instance, use the
 arguments of the instance.
+
+---
+
+## AF-425 — the `axis:` of a wall selector on copies is a direction of the world
+
+**Kind:** a silent wrong result · both kernels · found with AF-235 (2026-12-30)
+
+**STATUS — OPEN.** AF-235 gave `normal:` on copies the direction of each copy. The ruling speaks of a face
+direction only, so `axis:` did not change.
+
+**What a user sees today.** Four copies stand in a ring, and each has a lying peg:
+
+```aitna
+unit = shape {
+  part peg = cyl(0.03, 0.2) |> roty(90°)
+  part b = cube(0.05) |> move((0, 0, 0.1))
+}
+m = shape {
+  part ring8 = radial(count: 4, radius: 0.4) of { unit() }
+  finish (cylindrical(axis: (1, 0, 0)) on ring8.peg) with: material(base_colour: (0.8, 0.05, 0.05))
+}
+```
+
+Copies 0 and 2 get paint on the whole wall (0.0377 m²). The ring turns copies 1 and 3 by 90°, so `+X` lies
+across their pegs. They get paint on the two ends and on a part of the wall (0.0308 m²). No message says so.
+With a `linear`, all copies are correct.
+
+**What the consistent reading would change.** Copy `i` reads the axis `Tᵢ·a`, the vector law, with the pose `Tᵢ`
+that AF-235 uses. Each peg then gets its whole wall, as with the same finish inside the shape of the copy. The
+paint of an array changes only where its copies turn, and only for an `axis:` that the turn moves. A
+model that names the world direction for one turned copy would have to name the direction of the copy.
+A plain array needs one axis for each item on the wire, so the change belongs to an open major.

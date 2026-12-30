@@ -1,0 +1,189 @@
+{
+  "advisories": [
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "cabinets__0__body",
+        "cabinets__0__lid"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "cabinets__1__body",
+        "cabinets__1__lid"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "cabinets__2__body",
+        "cabinets__2__lid"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "cabinets__3__body",
+        "cabinets__3__lid"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "cabinets__4__body",
+        "cabinets__4__lid"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "cabinets__5__body",
+        "cabinets__5__lid"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "cabinets__6__body",
+        "cabinets__6__lid"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "cabinets__7__body",
+        "cabinets__7__lid"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "gears__0__base",
+        "gears__0__knob"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "gears__1__base",
+        "gears__1__knob"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "gears__2__base",
+        "gears__2__knob"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "gears__3__base",
+        "gears__3__knob"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "gears__4__base",
+        "gears__4__knob"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "row__0__base",
+        "row__0__knob"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "row__1__base",
+        "row__1__knob"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "row__2__base",
+        "row__2__knob"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "row__3__base",
+        "row__3__knob"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 49,
+  "ok": true,
+  "parts": [
+    "bank",
+    "cabinets__0__body",
+    "cabinets__0__lid",
+    "cabinets__1__body",
+    "cabinets__1__lid",
+    "cabinets__2__body",
+    "cabinets__2__lid",
+    "cabinets__3__body",
+    "cabinets__3__lid",
+    "cabinets__4__body",
+    "cabinets__4__lid",
+    "cabinets__5__body",
+    "cabinets__5__lid",
+    "cabinets__6__body",
+    "cabinets__6__lid",
+    "cabinets__7__body",
+    "cabinets__7__lid",
+    "gears__0__base",
+    "gears__0__knob",
+    "gears__1__base",
+    "gears__1__knob",
+    "gears__2__base",
+    "gears__2__knob",
+    "gears__3__base",
+    "gears__3__knob",
+    "gears__4__base",
+    "gears__4__knob",
+    "pair",
+    "pedestal",
+    "row__0__base",
+    "row__0__knob",
+    "row__1__base",
+    "row__1__knob",
+    "row__2__base",
+    "row__2__knob",
+    "row__3__base",
+    "row__3__knob",
+    "sign__base",
+    "sign__knob",
+    "stair"
+  ],
+  "pieces": 30,
+  "rel": "aitna/eval/programs/copy_faces_probe.aitna",
+  "shape": "copy_faces_probe",
+  "tier": "animation"
+}

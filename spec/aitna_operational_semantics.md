@@ -1228,10 +1228,26 @@ silently sheared map. A pattern then takes the 2-D reading of each face (*The me
 § appearance). So `finish box with: tiles uv: chart` puts the pattern on each side of the box.
 A set of faces is one plane when `‖Σ Aᵢn̂ᵢ‖ ≥ 0.9999 · Σ Aᵢ` over its faces.
 
+**The direction of a face selector on copies** is that of EACH COPY. Let the part `bank` hold the
+copies `Tᵢ·gᵢ`, where `Tᵢ` is the pose that the array, its body and the pipes after it give to copy
+`i`. `finish (planar(normal: n) on bank)` reads the direction `nᵢ = Tᵢ⁻ᵀ n` (the covector law of
+§3.2.1) in copy `i`, and it paints the outermost face along `nᵢ` of EACH part of the copy.
+`faces(bank, normal: n)` paints every face of copy `i` that looks along `nᵢ`. `… on bank.cap` reads the
+same direction and only that part. In detail:
+
+- A copy that is an instance has the frame of its shape. A copy that is one solid has its frame before
+  the transforms on its outside, as `planar on s` reads the frame of `s`.
+- An instance that is not in an array is one copy.
+- In an array of arrays of instances, each instance is a copy. In an array of arrays of solids, each
+  item of the outer array is a copy.
+- `group([…])` and `slab |> panel(…)` make one part from pieces, and no copies: `planar` names one face.
+- A seat (`attach`, `by:`) moves the direction with the copy.
+
+The wire holds `nᵢ` (`aitna_asset_ir.md`, "The faces of each copy").
+
 **A `with:` list on a face selector** follows the law of the list on an array (§3): copy `i` takes
 entry `i mod len`. `finish (planar(normal: (0,0,1)) on tiles) with: [a, b]` paints the top of each
-copy. With a list, `planar` names the outermost face along the normal of EACH part of each copy
-(`select::each_copy`). On a part that is no array, a list paints its first entry.
+copy. On a part that is no array, a list paints its first entry.
 
 **A list as the TARGET** is one finish for each entry, in the order of the list:
 `finish [t₀ … tₙ₋₁] with: m` ≡ `finish tᵢ with: m` for each `i`, and

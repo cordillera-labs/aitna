@@ -156,7 +156,7 @@ solar_concentrator = shape {
     }
   }
   # the faces that look out along the mirror normal: the glass (and the caps of the bearings, AF-108)
-  finish (planar(normal: (0, 0, 1)) on heliostat_field.reflector) with: silver_glass
+  finish (faces(heliostat_field.reflector, normal: (0, 0, 1))) with: silver_glass
   fn stands(row: Scalar): FrameSet = ring(count: in_row(row), radius: inner_radius + row * clear, start: pi / in_row(row) * soft)
   # the still half: a footing, a flanged mast on six bolts with its earth strap, and a control box with its cable duct
   part footings = map(count: row_count) of { row: index -> place(stands(row)) of { prism(8, 0.15, 0.05 * soft) |> move((0, 0, 0.025 * soft)) } }

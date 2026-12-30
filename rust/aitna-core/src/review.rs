@@ -2724,10 +2724,7 @@ fn finish_advisories(
 
         for i in targets {
             let mesh = &locals[i].1;
-            let copies = crate::finish::copy_of(&parts[i].0, geo_of(i), mesh, owner);
-            let each = crate::finish::planar_of_list(f, &copies, mesh);
-            let of_list = each.is_some();
-            let idxs = match each.map_or_else(|| resolve(mesh, geo_of(i), kind, &sel), Ok) {
+            let idxs = match resolve(mesh, geo_of(i), kind, &sel) {
                 Ok(v) => v,
                 Err(why) => {
                     errs.entry(parts[i].0.clone()).or_insert(why);
@@ -2762,8 +2759,7 @@ fn finish_advisories(
                 painted += idxs.len();
                 continue;
             }
-            // a list means the face of each copy, so more than one face is no surprise
-            if subkind == "planarplane" && !of_list {
+            if subkind == "planarplane" {
                 ambiguous = ambiguous.max(face_components(&locals[i].1, &idxs));
             }
             painted += idxs.len();
@@ -2780,7 +2776,7 @@ fn finish_advisories(
         let named: Vec<String> = run.iter().map(|o| export_name(o)).collect();
         if named.len() > 1 {
             // a run of copies has the name of the array and the part, `bank__body`
-            sub = without_copy_index(&named[0]);
+            sub = without_copy_index(&sel["of"].as_str().map_or_else(|| named[0].clone(), export_name));
         }
         let place = if sub.is_empty() { "any part" } else { sub.as_str() };
         if painted > 0 && subkind == "planarplane" {
@@ -2838,17 +2834,24 @@ fn without_copy_index(name: &str) -> String {
 /// verdict on the RUN of them, and not on a copy that has no such face. `owners` is on the last
 /// finish of the run. Two neighbours are of one run when they differ in the copy index of the
 /// owner only, and no owner comes two times (a second finish on the same faces starts again at
-/// the first copy). The material can differ: a `with:` list gives each copy its own entry.
+/// the first copy). The copies of a run differ in the direction too, and their selector then
+/// names the target of the finish in `of` (AF-235). The material can differ: a `with:` list gives each copy its own entry.
 fn authored_runs<'f>(finishes: &[&'f serde_json::Value]) -> Vec<(bool, Option<Vec<&'f str>>)> {
     let owner = |f: &'f serde_json::Value| f["target"][1].as_str();
+    let of = |f: &'f serde_json::Value| {
+        f["target"][2]["of"].as_str().map(|o| without_copy_index(&crate::finish::export_name(o)))
+    };
     let bare = |f: &'f serde_json::Value| {
         let own = crate::finish::export_name(owner(f).filter(|_| f["target"][0] == "region")?);
         let bare = without_copy_index(&own);
         (bare != own && f["target"][2]["kind"] != "provenance").then_some(bare)
     };
     let same = |a: &'f serde_json::Value, b: &'f serde_json::Value| {
-        bare(a).is_some_and(|n| Some(n) == bare(b))
-            && a["target"][2] == b["target"][2]
+        let one = match (of(a), of(b)) {
+            (Some(a), Some(b)) => a == b,
+            _ => bare(a).is_some_and(|n| Some(n) == bare(b)) && a["target"][2] == b["target"][2],
+        };
+        one
             && a["uv"] == b["uv"]
             && a["specificity"] == b["specificity"]
     };
@@ -4489,7 +4492,7 @@ mod tests {
             };
             let curves = [(0.4, 0.0), (0.4, 1.0), (0.2, 1.02), (r, z)].map(ring).join(",");
             AssetIR::from_wire(&format!(
-                r#"{{"aitna_ir": 8, "aitna_ir_minor": 0, "shape": "t", "parts": [
+                r#"{{"aitna_ir": 9, "aitna_ir_minor": 0, "shape": "t", "parts": [
                      {{"id": "in::pot", "geo": {{"$": "Xf", "mat": {{"$": "Mat4", "m":
                        [1.0,0.0,0.0,0.0, 0.0,1.0,0.0,0.0, 0.0,0.0,1.0,0.0, 0.0,0.0,0.0,1.0]}},
                        "child": {{"$": "LoftN", "sections": [], "ruled": false,
@@ -4507,7 +4510,7 @@ mod tests {
     /// A minimal wire with the joints and channels a `W-SEAT` test needs.
     fn ir_with(joints: &str, channels: &str) -> AssetIR {
         AssetIR::from_wire(&format!(
-            r#"{{"aitna_ir": 8, "aitna_ir_minor": 0, "shape": "t",
+            r#"{{"aitna_ir": 9, "aitna_ir_minor": 0, "shape": "t",
                  "channels": [{channels}], "joints": [{joints}]}}"#
         ))
         .expect("the test wire parses")
@@ -4694,7 +4697,7 @@ mod tests {
         // `roof::body`. All three belong to ONE attach component, so `I-LOOSE`
         // must stay silent on every pair of them.
         let ir = AssetIR::from_wire(
-            r#"{"aitna_ir": 8, "aitna_ir_minor": 0, "shape": "stacked_silo_kit",
+            r#"{"aitna_ir": 9, "aitna_ir_minor": 0, "shape": "stacked_silo_kit",
                 "parts": [
                   {"id": "base::body", "geo": {"$": "Box"}},
                   {"id": "middle::body", "geo": {"$": "Box"}, "attach_parent": "base"},
@@ -4745,7 +4748,7 @@ mod tests {
         // `radar_head -> mast_pylon`, so all of it is one component and
         // `I-LOOSE` stays silent across the two groups.
         let ir = AssetIR::from_wire(
-            r#"{"aitna_ir": 8, "aitna_ir_minor": 0, "shape": "t",
+            r#"{"aitna_ir": 9, "aitna_ir_minor": 0, "shape": "t",
                 "parts": [
                   {"id": "spine", "geo": {"$": "Box"}},
                   {"id": "mast_pylon::boom", "geo": {"$": "Box"}, "attach_parent": "spine"},
@@ -4766,7 +4769,7 @@ mod tests {
         // through their group: `attach_parent` gives a node one host, so the
         // reference cannot merge them either.
         let ir = AssetIR::from_wire(
-            r#"{"aitna_ir": 8, "aitna_ir_minor": 0, "shape": "t",
+            r#"{"aitna_ir": 9, "aitna_ir_minor": 0, "shape": "t",
                 "parts": [
                   {"id": "h1", "geo": {"$": "Box"}},
                   {"id": "h2", "geo": {"$": "Box"}},
@@ -4784,7 +4787,7 @@ mod tests {
         // A group nested two deep still takes its edge: both `a` and `a::b`
         // carry the same host, so both prefixes answer.
         let ir = AssetIR::from_wire(
-            r#"{"aitna_ir": 8, "aitna_ir_minor": 0, "shape": "t",
+            r#"{"aitna_ir": 9, "aitna_ir_minor": 0, "shape": "t",
                 "parts": [
                   {"id": "deck", "geo": {"$": "Box"}},
                   {"id": "a::b::x", "geo": {"$": "Box"}, "attach_parent": "deck"},
@@ -4802,7 +4805,7 @@ mod tests {
         );
         // A part of the shape itself has no prefix, so it mints no group edge.
         let ir = AssetIR::from_wire(
-            r#"{"aitna_ir": 8, "aitna_ir_minor": 0, "shape": "t",
+            r#"{"aitna_ir": 9, "aitna_ir_minor": 0, "shape": "t",
                 "parts": [
                   {"id": "deck", "geo": {"$": "Box"}},
                   {"id": "stud", "geo": {"$": "Box"}, "attach_parent": "deck"}]}"#,
@@ -5148,7 +5151,7 @@ mod tests {
             .map(|n| format!(r#"{{"id": "{n}", "geo": {{"$": "Box"}}}}"#))
             .collect();
         AssetIR::from_wire(&format!(
-            r#"{{"aitna_ir": 8, "aitna_ir_minor": 0, "shape": "t",
+            r#"{{"aitna_ir": 9, "aitna_ir_minor": 0, "shape": "t",
                  "parts": [{}], "finishes": [{finishes}]}}"#,
             ps.join(",")
         ))

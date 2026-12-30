@@ -1,0 +1,39 @@
+# The direction of a face selector on copies is that of each copy (AF-235).
+# Red is on the outward side of each cabinet of the ring, on the top of each step of
+# the stair, and on the base and the knob of each block. The bank and the gears take a list.
+let cream = material(base_colour: (0.75, 0.72, 0.62), roughness: 0.5)
+let red = material(base_colour: (0.75, 0.04, 0.03), roughness: 0.4)
+let blue = material(base_colour: (0.05, 0.15, 0.6), roughness: 0.4)
+
+cabinet = shape {
+  part body = cube((0.24, 0.3, 0.4)) |> move((0, 0, 0.2))
+  part lid = cube((0.28, 0.34, 0.05)) |> move((0, 0, 0.425))
+}
+
+block = shape {
+  part base = cube((0.3, 0.3, 0.1)) |> move((0, 0, 0.05))
+  part knob = cube((0.14, 0.14, 0.1)) |> move((0, 0, 0.15))
+}
+
+copy_faces_probe = shape {
+  part cabinets = radial(count: 8, radius: 0.75) of { cabinet() }
+  part stair = linear(count: 4, offset: (0.36, 0, 0.1)) of { cube((0.3, 0.5, 0.1)) } |> move((1.35, -0.45, 0.05))
+  part row = linear(count: 4, offset: (0.36, 0, 0)) of { block() } |> move((1.35, 0.5, 0))
+  part bank = radial(count: 6, radius: 0.35) of { cube((0.12, 0.2, 0.2)) } |> move((0, 1.7, 0.1))
+  part gears = radial(count: 5, radius: 0.4) of { block() } |> move((1.9, 1.7, 0))
+  part pair = mirror(normal: (1, 0, 0)) of { cube((0.2, 0.3, 0.2)) |> rotz(25°) |> move((0.3, 0, 0.1)) } |> move((0, -1.6, 0))
+  part sign = block() |> rotz(40°)
+  attach sign to: (planar(normal: (0, 0, 1)) on pedestal @ center)
+  part pedestal = cube((0.5, 0.5, 0.3)) |> move((1.9, -1.6, 0.15))
+  surface side = planar(normal: (0, 1, 0)) on sign.base
+
+  finish all with: cream
+  finish (planar(normal: (1, 0, 0)) on cabinets) with: red
+  finish (planar(normal: (0, 0, 1)) on stair) with: red
+  finish (planar(normal: (0, 0, 1)) on row) with: red
+  finish (planar(normal: (1, 0, 0)) on bank) with: [red, blue]
+  finish (planar(normal: (1, 0, 0)) on gears.base) with: [red, blue]
+  finish (faces(gears.knob, normal: (0, 1, 0))) with: blue
+  finish (planar(normal: (1, 0, 0)) on pair) with: red
+  finish side with: blue
+}

@@ -203,9 +203,9 @@ fn a_5x_wire_migrates_to_the_current_wire_by_its_header() {
         let v5 = load(old);
         assert_eq!(v5["aitna_ir"], 5, "{old} is a 5.x fixture");
         let got = AssetIR::migrate(&v5).expect("migrates");
-        assert_eq!(got["aitna_ir"], 8);
+        assert_eq!(got["aitna_ir"], 9);
         let mut header_only = v5.clone();
-        header_only["aitna_ir"] = serde_json::json!(8);
+        header_only["aitna_ir"] = serde_json::json!(9);
         assert_eq!(got, header_only, "{old}: only the header changes");
         assert!(same_lowered(&got, &lower_6(&load(new))).is_some(), "{old}");
         AssetIR::from_wire(&got.to_string()).expect("the reader reads the result");
@@ -213,11 +213,11 @@ fn a_5x_wire_migrates_to_the_current_wire_by_its_header() {
 }
 
 #[test]
-fn a_6x_and_a_7x_wire_migrate_to_the_current_wire_by_the_header() {
-    // 7.0 only added the node `LoftN` and 8.0 only added to the patterns, so the result
-    // EQUALS the current golden
+fn a_6x_to_an_8x_wire_migrates_to_the_current_wire_by_the_header() {
+    // 7.0 only added the node `LoftN`, 8.0 only added to the patterns and 9.0 only added to
+    // the finish regions, so the result EQUALS the current golden
     for (old, new) in FIXTURES_5 {
-        for major in [6, 7] {
+        for major in [6, 7, 8] {
             let v = load(&old.replace("5x", &format!("{major}x")));
             assert_eq!(v["aitna_ir"], major, "{old}");
             assert_eq!(AssetIR::migrate(&v).expect("migrates"), load(new), "{old}");
@@ -229,7 +229,8 @@ fn a_6x_and_a_7x_wire_migrate_to_the_current_wire_by_the_header() {
 fn the_reader_refuses_an_older_wire_and_names_the_migration() {
     let v6 = "aitna/golden/ir_wire_6x_fixtures/hinge_walker.ir.json";
     let v7 = "aitna/golden/ir_wire_7x_fixtures/hinge_walker.ir.json";
-    for old in [FIXTURES[1].0, FIXTURES_4[0].0, FIXTURES_5[0].0, v6, v7] {
+    let v8 = "aitna/golden/ir_wire_8x_fixtures/hinge_walker.ir.json";
+    for old in [FIXTURES[1].0, FIXTURES_4[0].0, FIXTURES_5[0].0, v6, v7, v8] {
         let v = load(old);
         let err = AssetIR::from_wire(&v.to_string()).expect_err("an old wire");
         assert!(err.contains("AssetIR::migrate"), "{err}");

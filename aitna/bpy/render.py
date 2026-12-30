@@ -1261,16 +1261,18 @@ def build_decal_material(base_mat, decal_mdef, marks, axis, uv_name, bdir=None):
     return mat
 
 
-def _polys_by_normal(obj, normal, tol_deg=33.0):
+def _polys_by_normal(obj, normal, tol_deg=33.0, own=None):
     """Polygon indices whose outward normal points (within `tol_deg`) along `normal`
     — one flat face (planar) or a coplanar family (faces). Mesh space == world here
-    (realize bakes the transform), so the authored normal compares directly."""
+    (realize bakes the transform), so the authored normal compares directly. `own` limits the
+    answer to those polygons."""
     n = Vector(normal)
     if n.length < 1e-9:
         return set()
     n.normalize()
     c = math.cos(math.radians(tol_deg))
-    return {p.index for p in obj.data.polygons
+    polys = obj.data.polygons
+    return {p.index for p in (polys if own is None else (polys[i] for i in own))
             if p.normal.length > 1e-9 and p.normal.normalized().dot(n) >= c}
 
 
@@ -1293,28 +1295,42 @@ def _has_normal(p):
     return p.area * 2.0 > FACE_NORMAL_MIN
 
 
-def _polys_each_copy(obj, normal, copies, tol_deg=33.0):
-    """The `planar` face of EACH copy of an array: of the polygons of one copy that face
-    `normal`, the ones in its outermost plane, with the tolerance of `_polys_on_plane` from
-    the size of the copy. `copies` gives the array item of each polygon, None for one copy.
-    Rust twin: `select.rs::each_copy`."""
-    copy = (lambda i: copies[i]) if copies is not None else (lambda i: 0)
+def _items_of(obj, sel):
+    """The faces of each array item of `obj`, `{item: [face]}`, for a selector with a direction
+    for each of the items. None for one direction, or with no record of the items.
+    Rust twin: `finish.rs::items_of`."""
+    items = R.copy_of_faces(obj) if len(sel["copies"]) > 1 else None
+    if items is None:
+        return None
+    by = {}
+    for i, c in enumerate(items):
+        by.setdefault(c, []).append(i)
+    return by
+
+
+def _polys_each_copy(obj, sel, tol_deg=33.0):
+    """The faces of a selector on an array or an instance, by the direction of EACH copy
+    (AF-235): of the polygons of a copy that face its direction, all of them for a family
+    (`faces`), and the ones in the outermost plane for `planar`, with the tolerance of
+    `_polys_on_plane` from the size of the copy. One direction, or a mesh with no record of its
+    items, reads the mesh as one piece. Rust twin: `select.rs::each_copy`."""
     polys, verts = obj.data.polygons, obj.data.vertices
-    box = {}
-    for p in polys:
-        lo, hi = box.setdefault(copy(p.index), ([math.inf] * 3, [-math.inf] * 3))
-        for v in p.vertices:
-            for k, x in enumerate(verts[v].co):
-                lo[k], hi[k] = min(lo[k], x), max(hi[k], x)
-    n = Vector(normal).normalized()
-    height = {i: polys[i].center.dot(n) for i in _polys_by_normal(obj, normal, tol_deg)
-              if _has_normal(polys[i])}
-    top = {}
-    for i, h in height.items():
-        top[copy(i)] = max(h, top.get(copy(i), h))
-    dtol = {c: max(1e-3, 0.02 * max(b - a for a, b in zip(lo, hi)))
-            for c, (lo, hi) in box.items()}
-    return {i for i, h in height.items() if top[copy(i)] - h < dtol[copy(i)]}
+    by, out = _items_of(obj, sel), set()
+    for c, normal in enumerate(sel["copies"]):
+        own = range(len(polys)) if by is None else by.get(c, [])
+        facing = _polys_by_normal(obj, normal, tol_deg, own)
+        if sel.get("family") or not facing:
+            out |= facing
+            continue
+        n = Vector(normal).normalized()
+        height = {i: polys[i].center.dot(n) for i in facing if _has_normal(polys[i])}
+        if not height:
+            continue
+        cos = [verts[v].co for v in {v for i in own for v in polys[i].vertices}]
+        size = max(max(p[k] for p in cos) - min(p[k] for p in cos) for k in range(3))
+        near, top = max(1e-3, 0.02 * size), max(height.values())
+        out |= {i for i, h in height.items() if top - h < near}
+    return out
 
 
 def _polys_on_plane(obj, point, normal, tol_deg=33.0):
@@ -1566,12 +1582,15 @@ def _authored_runs(finishes):
     Two neighbours are of one run when they differ in the copy index of the owner only: the same
     selector, uv and specificity, and no owner two times (a second finish on the same faces
     starts again at the first copy). The material can differ: a `with:` list gives each copy its
-    own entry. Rust twin: `review.rs::authored_runs`."""
+    own entry. The copies of a run differ in the direction too, and their selector then names
+    the target of the finish in `of` (AF-235). Rust twin: `review.rs::authored_runs`."""
     def key(f):
         t = f.target
         if t[0] != "region" or not t[1] or t[2].get("kind") == "provenance":
             return None
         own = t[1].replace("::", "__")
+        if t[2].get("of"):
+            return (_COPY_INDEX.sub("", t[2]["of"].replace("::", "__")), None, f.uv, f.specificity)
         bare = _COPY_INDEX.sub("", own)
         return None if bare == own else (
             bare, t[2], f.uv, f.specificity)
@@ -1591,6 +1610,8 @@ def _select_polys(obj, sel, bdir=None, part=None):
     `part` is the geometry that `obj` shows, where the caller knows it."""
     kind = sel.get("kind")
     if kind == "normal":
+        if sel.get("copies"):
+            return _polys_each_copy(obj, sel)
         return _polys_by_normal(obj, sel["normal"])
     if kind == "lateral":
         return _polys_lateral(obj, sel["axis"], sel["shape"], sel.get("facing", "outward"))
@@ -1726,6 +1747,18 @@ def _bake_chart_uv(ob, idxs, sel, kind):
         return False
 
 
+def _bake_chart_uv_of_copies(ob, idxs, sel, kind):
+    """`_bake_chart_uv` for the faces of a selector. The items of an array that turn, or stand
+    at different heights, are no one flat face: each item has a chart of its own (AF-235)."""
+    by = _items_of(ob, sel) if isinstance(sel, dict) and sel.get("copies") else None
+    if by is None:
+        return _bake_chart_uv(ob, idxs, sel, kind)
+    idxs = set(idxs)
+    return all([_bake_chart_uv(ob, own, {"kind": "normal", "normal": sel["copies"][c]}, kind)
+                for c, faces in sorted(by.items())
+                if (own := [i for i in faces if i in idxs])])
+
+
 def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
     """Assign materials per the finish manifest. Default clay first, then finishes in
     specificity order (all < part < side < region) so a more-specific finish wins on
@@ -1802,18 +1835,6 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
             ci = _copy_idx(ob.name, f.target[1].replace("::", "__")) if f.target[1] else None
             return ci, (R.copy_of_faces(ob) if ci is None else None)
 
-        def of_list(ob):
-            """A `planar` selector with a LIST on an array: the face of EACH copy, as the
-            list has one entry for each copy (AF-384). None for another finish.
-            Rust twin: `finish.rs::planar_of_list`."""
-            sel = f.target[2]
-            if not cyc or not isinstance(sel, dict) or sel.get("decal") or sel.get("family") \
-                    or sel.get("kind") not in ("planarplane", "normal"):
-                return None
-            ci, copies = copies_of(ob)
-            return None if ci is None and copies is None \
-                else _polys_each_copy(ob, sel["normal"], copies)
-
         def entries_of(ob, idxs):
             """The faces `idxs` by the entry of the cycle that paints them, `[(k, faces)]`
             in the order of the entries: copy `i` of the array takes entry `i mod len`, and
@@ -1879,9 +1900,7 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
         decal = f.target[2].get("decal") if isinstance(f.target[2], dict) else None
         chart_mat = {}           # by cycle entry, built on first successful uv:chart bake
         for ob in targets:
-            each = of_list(ob)
-            idxs = (each if each is not None
-                    else _polys_side(ob, f.target[2], (geos or {}).get(ob.name))
+            idxs = (_polys_side(ob, f.target[2], (geos or {}).get(ob.name))
                     if kind == "side"
                     else _select_polys(ob, f.target[2], bdir, (geos or {}).get(ob.name)))
             if not idxs:
@@ -1932,11 +1951,11 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
             # `planar` names ONE face — if the charted plane catches two disjoint coplanar
             # faces, the selector is AMBIGUOUS (mount would seat on just one; finish paints
             # both). Count components before painting so the advisory is exact.
-            if subkind == "planarplane" and each is None:
+            if subkind == "planarplane":
                 ambiguous = max(ambiguous, _face_components(ob, idxs))
             # uv:chart → bake the region's own chart UVs; on success paint with the
             # chart-reading material, else fall back to this finish's box material.
-            charted = want_chart and _bake_chart_uv(ob, idxs, f.target[2], kind)
+            charted = want_chart and _bake_chart_uv_of_copies(ob, idxs, f.target[2], kind)
             polys = ob.data.polygons
             for k, chosen in entries_of(ob, idxs):
                 if charted:
@@ -1960,7 +1979,8 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
         # a run of copies has the name of the array and the part, `bank__body`
         named = [owner] if len(run) == 1 else [o.replace("::", "__") for o in run]
         where = "any part" if not owner else owner if len(run) == 1 \
-            else _COPY_INDEX.sub("", named[0])
+            else _COPY_INDEX.sub("", (f.target[2].get("of") or named[0] if kind == "region"
+                                       else named[0]).replace("::", "__"))
         if painted and subkind == "planarplane" and ambiguous > 1:
             FINISH_MISS.append({
                 "code": "W-FINISH-AMBIGUOUS",
@@ -2067,10 +2087,11 @@ def build(nodes, params):
     group_parts = {name for name, g in parts if R.unwrap_group(g)[0] is not None}
     pre_join = {f.target[1]: [(m, _plain_mode(m, f.uv)) for m in f.cycle] for f in finishes
                 if f.cycle and f.target[0] == "part" and f.target[1] in group_parts}
-    # A list on a FACE selector (AF-384) paints in apply_finishes, which then needs the
-    # copy of each face: an empty list records it.
+    # A list on a FACE selector (AF-384) and a direction for each copy (AF-235) paint in
+    # apply_finishes, which then needs the copy of each face: an empty list records it.
     on_faces = {f.target[1] and f.target[1].replace("::", "__") for f in finishes
-                if f.cycle and f.target[0] in ("side", "region")}
+                if f.target[0] in ("side", "region")
+                and (f.cycle or isinstance(f.target[2], dict) and f.target[2].get("copies"))}
     by_copy = {name: [] for name in group_parts if on_faces & {name, None}}
     cyc_mats = {}      # pre-join plain-array cycle materials, per part name
     objs = R.realize_parts(parts, cycles={**by_copy, **pre_join},

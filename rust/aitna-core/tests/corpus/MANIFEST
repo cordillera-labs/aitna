@@ -120,6 +120,7 @@ eval__programs__conveyor_tee.aitna ACCEPT
 eval__programs__coolant_cluster.aitna ACCEPT
 eval__programs__coolant_loop.aitna ACCEPT
 eval__programs__cooling_towers.aitna ACCEPT
+eval__programs__copy_faces_probe.aitna ACCEPT
 eval__programs__coral_heatsink.aitna ACCEPT
 eval__programs__cracked_concrete_slab.aitna ACCEPT
 eval__programs__cracked_hull_plate.aitna ACCEPT

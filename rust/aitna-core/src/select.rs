@@ -680,36 +680,65 @@ pub fn by_normal(m: &Mesh, n: Vec3, tol_deg: f64) -> Vec<usize> {
         .collect()
 }
 
-/// The `planar` face of EACH copy of an array (`render.py::_polys_each_copy`): of the
-/// triangles of one copy that face `normal`, the ones in its outermost plane. `copy_of` gives
-/// the array item of each triangle, and one copy without it. The tolerance is that of
-/// [`on_plane`], from the size of the copy. A `with:` list on a face of an array reads it (AF-384).
-pub fn each_copy(m: &Mesh, normal: Vec3, copy_of: Option<&[u32]>, tol_deg: f64) -> Vec<usize> {
-    let copy = |i: usize| copy_of.map_or(0, |c| c[i]);
-    // the box and the outermost height of each copy
-    let mut pieces: HashMap<u32, (Vec3, Vec3, f64)> = HashMap::new();
-    for (i, t) in m.tris.iter().enumerate() {
-        let p = pieces.entry(copy(i)).or_insert(([f64::MAX; 3], [f64::MIN; 3], f64::MIN));
-        for &v in t {
+/// The faces of a selector on an array or an instance, by the direction of EACH copy
+/// (`render.py::_polys_each_copy`, AF-235): of the triangles of a copy that face its
+/// direction, all of them for a `family` (`faces`), and the ones in the outermost plane for
+/// `planar`. The tolerance is that of [`on_plane`], from the size of the copy. `copy_of`
+/// gives the array item of each triangle. One direction, or a mesh with no record of its
+/// items, reads the mesh as one piece.
+pub fn each_copy(
+    m: &Mesh,
+    dirs: &[Vec3],
+    copy_of: Option<&[u32]>,
+    family: bool,
+    tol_deg: f64,
+) -> Vec<usize> {
+    let mut hit: Vec<usize> = match copy_of.filter(|_| dirs.len() > 1) {
+        Some(copy_of) => {
+            let mut items = vec![Vec::new(); dirs.len()];
+            for (i, &c) in copy_of.iter().enumerate() {
+                if let Some(item) = items.get_mut(c as usize) {
+                    item.push(i);
+                }
+            }
+            dirs.iter().zip(&items).flat_map(|(&n, own)| facing(m, own, n, family, tol_deg)).collect()
+        }
+        None => {
+            let all: Vec<usize> = (0..m.tris.len()).collect();
+            dirs.iter().flat_map(|&n| facing(m, &all, n, family, tol_deg)).collect()
+        }
+    };
+    hit.sort_unstable();
+    hit.dedup();
+    hit
+}
+
+/// [`each_copy`] for the triangles `own` of one piece.
+fn facing(m: &Mesh, own: &[usize], normal: Vec3, family: bool, tol_deg: f64) -> Vec<usize> {
+    if norm(normal) < 1e-9 {
+        return Vec::new();
+    }
+    let n = unit(normal);
+    let c = libm::cos(tol_deg.to_radians());
+    let (mut lo, mut hi, mut top) = ([f64::MAX; 3], [f64::MIN; 3], f64::MIN);
+    let mut found = Vec::new();
+    for &i in own {
+        for &v in &m.tris[i] {
             for k in 0..3 {
-                p.0[k] = p.0[k].min(m.pos[v as usize][k]);
-                p.1[k] = p.1[k].max(m.pos[v as usize][k]);
+                lo[k] = lo[k].min(m.pos[v as usize][k]);
+                hi[k] = hi[k].max(m.pos[v as usize][k]);
             }
         }
-    }
-    let facing = by_normal(m, normal, tol_deg);
-    let height = |i: usize| dot(tri_center(m, i), unit(normal));
-    for &i in &facing {
-        if let Some(p) = pieces.get_mut(&copy(i)) {
-            p.2 = p.2.max(height(i));
+        let f = tri_normal(m, i);
+        if norm(f) > 1e-9 && dot(unit(f), n) >= c {
+            let h = dot(tri_center(m, i), n);
+            top = top.max(h);
+            found.push((i, h));
         }
     }
-    let near = |i: &usize| {
-        let (lo, hi, top) = pieces[&copy(*i)];
-        let size = (hi[0] - lo[0]).max(hi[1] - lo[1]).max(hi[2] - lo[2]);
-        top - height(*i) < (0.02 * size).max(1e-3)
-    };
-    facing.into_iter().filter(near).collect()
+    let size = (hi[0] - lo[0]).max(hi[1] - lo[1]).max(hi[2] - lo[2]);
+    let near = (0.02 * size).max(1e-3);
+    found.into_iter().filter(|(_, h)| family || top - h < near).map(|(i, _)| i).collect()
 }
 
 /// Triangles lying IN one plane and facing its normal

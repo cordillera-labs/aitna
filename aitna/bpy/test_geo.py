@@ -425,7 +425,7 @@ t = shape {
   finish (planar(normal: (0, 0, 1)) on box) with:m
 }
 """
-# one authored finish is one region for each copy, and copies 1 and 2 have no such face
+# one authored finish is one region for each copy
 FINISH_COPIES_SOME = """
 unit = shape {
   part body = cube(0.4)
@@ -437,6 +437,7 @@ t = shape {
 }
 """
 FINISH_COPIES_NONE = FINISH_COPIES_SOME.replace("normal: (1, 0, 0)", "normal: (1, 0, 1)")
+FINISH_COPIES_ALL = FINISH_COPIES_NONE.replace("on bank.body", "on bank")
 FINISH_PROV_CARVED = """
 t = shape {
   let m: Material = material(base_colour: (0.2, 0.3, 0.9))
@@ -2861,6 +2862,62 @@ uvpart = shape {
                         f"({wall}, v≈{vmax_expect:.3f}) box_ok={box_ok}")
     except Exception as exc:
         FAIL.append(f"uv:chart: raised {type(exc).__name__}: {exc}")
+
+
+def test_faces_of_each_copy():
+    # AF-235: the direction of a face selector on copies is that of each copy, and `planar`
+    # names the outermost face of each part of each copy. Each side of the 1 × 2 × 3 block has
+    # its own area, so an area names the side. The Rust twin is
+    # `finish.rs::a_face_of_an_array_is_the_face_of_each_copy`.
+    from aitna.parser_postfreeze import parse as _parse
+    src = """
+unit = shape {
+  part body = cube((1, 2, 3))
+  part cap = cube(0.5) |> move((0, 0, 2))
+}
+own = shape {
+  part ring3 = radial(count: 3, radius: 5) of { unit() }
+  finish (planar(normal: (1, 0, 0)) on ring3.body) with: material(base_colour: (1, 0, 0))
+}
+copies = shape {
+  let r = material(base_colour: (1, 0, 0))
+  part turned = radial(count: 5, radius: 9) of { cube((1, 2, 3)) } |> rotz(20°)
+  part stair = linear(count: 4, offset: (4, 0, 1)) of { cube((1, 2, 3)) }
+  part bank = radial(count: 5, radius: 9) of { unit() }
+  part one = unit() |> rotz(40°)
+  part family = radial(count: 5, radius: 9) of { unit() }
+  part inner = own() |> rotz(15°)
+  part glued = group([cube(1), cube(1) |> move((3, 0, 1))])
+  finish (planar(normal: (1, 0, 0)) on turned) with: r
+  finish (planar(normal: (0, 0, 1)) on stair) with: r
+  finish (planar(normal: (1, 0, 0)) on bank) with: r
+  finish (planar(normal: (0, 1, 0)) on one.body) with: r
+  finish (faces(family.body, normal: (0, 1, 0))) with: r
+  finish (planar(normal: (0, 0, 1)) on glued) with: r
+}
+"""
+    try:
+        Rnd.clear_scene()
+        Rnd.BASE_DIR = None
+        Rnd.MAIN_SHAPE = "copies"
+        by = {o.name: o for o in Rnd.build(_parse(src), {})[0]}
+
+        def painted(name):
+            me = by[name].data
+            return round(sum(p.area for p in me.polygons
+                             if me.materials[p.material_index].name != "aitna_clay"), 4)
+        want = {"turned": 30.0, "stair": 8.0, "one__body": 3.0, "one__cap": 0.0, "glued": 1.0,
+                **{f"bank__{i}__body": 6.0 for i in range(5)},
+                **{f"bank__{i}__cap": 0.25 for i in range(5)},
+                **{f"family__{i}__body": 3.0 for i in range(5)},
+                **{f"inner__ring3__{i}__body": 6.0 for i in range(3)}}
+        bad = {k: painted(k) for k, v in want.items() if painted(k) != v}
+        if not bad:
+            PASS.append("a face of an array is the face of each copy, in its own direction (AF-235)")
+        else:
+            FAIL.append(f"faces of each copy: {bad} of {want}")
+    except Exception as exc:
+        FAIL.append(f"faces of each copy: raised {type(exc).__name__}: {exc}")
 
 
 def test_finish_lists_and_whole_charts():
@@ -7226,6 +7283,8 @@ def main():
     check_finish_rows("finish-empty silent when one copy has the face", FINISH_COPIES_SOME, [])
     check_finish_rows("finish-empty speaks once for the authored finish", FINISH_COPIES_NONE,
                       [["bank__0__body", "bank__1__body", "bank__2__body"]])
+    check_finish_rows("finish-empty speaks once for all the parts of an array", FINISH_COPIES_ALL,
+                      [[f"bank__{i}__{p}" for i in range(3) for p in ("body", "cap")]])
     check("finish-ambiguous fires when planar catches two disjoint faces", FINISH_AMBIG,
           "standard", present=["W-FINISH-AMBIGUOUS"])
     check("finish-empty silent on an attached part's seated face", FINISH_ATTACHED,

@@ -433,6 +433,10 @@ class Rig:
     # by:leg.hip …`). Ride the value: namespaced per copy like parts/joints and
     # posed by _pose_rig, so a stamped copy's anchor tracks its geometry.
     anchors: dict = field(default_factory=dict)
+    # the pose of each copy, by the prefix of its parts: `0__` for copy 0 of a stamp, and the
+    # empty prefix for one instance. A face selector on the array reads its direction in the
+    # frame of each copy (AF-235).
+    frames: dict = field(default_factory=dict, metadata={"wire": False})
 
 
 @dataclass

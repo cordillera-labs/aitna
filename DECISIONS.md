@@ -6498,3 +6498,23 @@ Alex: "Decals should stand upright by default."
   before. Only the profile turns.
 - **The rule is in the mark,** so `emboss` and `engrave` follow it too. A letter must not turn when an
   author changes `finish` to `emboss`.
+
+## The direction of a face selector on copies is that of each copy (RATIFIED by the user, 2026-12-30)
+
+The coordinating session asked the user "Should a face direction on repeated parts mean each copy's own
+direction? I recommend yes", and relayed the answer: yes.
+
+- **The rule.** `finish (planar(normal: n) on bank)` reads `n` in the frame of each copy, before the array
+  places it, and paints the outermost face of each part of each copy. The operational semantics,
+  § appearance, has the text.
+- **Before.** The cheatsheet said this, and neither kernel did it. Both read the direction in the world: in
+  a ring of 8, four copies had paint, each on another side. A stair had paint on its highest step only. On an
+  array of assemblies Blender painted the highest part, and the Rust kernel painted each part (AF-235).
+- **Why.** Equal parts in a ring look equal, and a finish inside the shape of the copy already gave this
+  picture.
+- **`planar` is one face, also on `bank.cap`.** Before, `planar` on a member of an array painted every face
+  within 33° of the direction. `solar_concentrator` used that for a mirror of several facets. It now says
+  `faces(…)`, and its export has the same bytes.
+- **The wire is IR 9.0.** The backend needs one direction for each copy, and an older reader would paint a
+  turned copy wrong with no message.
+- **Not in this decision.** The `axis:` of a wall selector on copies stays in the world (AF-425).

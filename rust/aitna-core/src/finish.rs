@@ -948,22 +948,10 @@ pub(crate) fn copy_of(name: &str, geo: &Value, mesh: &Mesh, owner: Option<&str>)
     mine.then(|| mesh.copy_of_triangles()).flatten().map_or(CopyOf::No, CopyOf::Each)
 }
 
-/// The faces of a finish `f` with a `with:` LIST and a `planar` selector on an array: the face
-/// of EACH copy, as the list has one entry for each copy (AF-384). `None` for another finish,
-/// which [`resolve`] answers. Python twin: `render.py::_polys_of_list`.
-pub(crate) fn planar_of_list(f: &Value, copies: &CopyOf, mesh: &Mesh) -> Option<Vec<usize>> {
-    let sel = f["target"].get(2)?;
-    let list = f.get("cycle").and_then(Value::as_array).is_some_and(|c| !c.is_empty());
-    let planar = matches!(sel["kind"].as_str(), Some("planarplane" | "normal"));
-    if !list || !planar || sel["family"] == true || !sel["decal"].is_null() {
-        return None;
-    }
-    let copy_of = match copies {
-        CopyOf::One(_) => None,
-        CopyOf::Each(c) => Some(c.as_slice()),
-        CopyOf::No => return None,
-    };
-    Some(select::each_copy(mesh, as_vec3(sel.get("normal")), copy_of, select::NORMAL_TOL_DEG))
+/// The array item of each triangle, for a selector with a direction for each of the items.
+fn items_of(mesh: &Mesh, part_geo: &Value, sel: &Value) -> Option<Vec<u32>> {
+    let many = sel["copies"].as_array().is_some_and(|d| d.len() > 1);
+    (many && is_group_part(part_geo)).then(|| mesh.copy_of_triangles()).flatten()
 }
 
 /// Resolve one region/side selector to triangle indices, or report the construct
@@ -981,6 +969,13 @@ pub(crate) fn resolve(
         return Ok(select::side(mesh, &geo, which == "front"));
     }
     match sel.get("kind").and_then(Value::as_str).unwrap_or("") {
+        "normal" if sel["copies"].is_array() => {
+            let dirs: Vec<_> =
+                sel["copies"].as_array().into_iter().flatten().map(|n| as_vec3(Some(n))).collect();
+            let items = items_of(mesh, part_geo, sel);
+            let family = sel["family"] == true;
+            Ok(select::each_copy(mesh, &dirs, items.as_deref(), family, select::NORMAL_TOL_DEG))
+        }
         "normal" => Ok(select::by_normal(
             mesh,
             as_vec3(sel.get("normal")),
@@ -1192,6 +1187,29 @@ pub(crate) fn lateral(m: &Mesh, axis: [f64; 3], shape: &str, facing: &str) -> Ve
 /// Faces are one flat face when `‖Σ Aᵢn̂ᵢ‖ ≥ FLAT · Σ Aᵢ`: the sum of their area vectors has
 /// the length of their area only when the normals agree (0.9999 is a cone of 0.8°).
 const FLAT: f64 = 0.9999;
+
+/// [`bake_chart_uv`] for the faces of a selector. The items of an array that turn, or stand
+/// at different heights, are no one flat face: each item has a chart of its own (AF-235).
+fn chart_uv_of_copies(
+    p: &PartIn,
+    idxs: &[usize],
+    sel: &Value,
+    kind: &str,
+) -> Option<Vec<(usize, [[f64; 2]; 3])>> {
+    let Some(items) = items_of(p.mesh, p.geo, sel) else {
+        return bake_chart_uv(p.mesh, idxs, sel, kind);
+    };
+    let mut by: std::collections::BTreeMap<u32, Vec<usize>> = Default::default();
+    for &t in idxs {
+        by.entry(items[t]).or_default().push(t);
+    }
+    let mut out = Vec::new();
+    for (c, idxs) in by {
+        let own = json!({ "kind": "normal", "normal": sel["copies"][c as usize] });
+        out.extend(bake_chart_uv(p.mesh, &idxs, &own, kind)?);
+    }
+    Some(out)
+}
 
 /// The `aitna_chart` UV bake (`render.py::_bake_chart_uv`), per triangle CORNER.
 ///
@@ -1615,8 +1633,7 @@ pub fn apply_finishes(
         for i in owned(owner) {
             let p = &parts[i];
             let copies = if cycle.is_empty() { CopyOf::No } else { copy_of(p.name, p.geo, p.mesh, owner) };
-            let found = planar_of_list(f, &copies, p.mesh).map(Ok);
-            let idxs = match found.unwrap_or_else(|| resolve(p.mesh, p.geo, kind, &sel)) {
+            let idxs = match resolve(p.mesh, p.geo, kind, &sel) {
                 Ok(v) => v,
                 Err(why) => {
                     if state[i].error.is_none() {
@@ -1672,7 +1689,7 @@ pub fn apply_finishes(
                 }
                 continue;
             }
-            let uvs = want_chart.then(|| bake_chart_uv(parts[i].mesh, &idxs, &sel, kind)).flatten();
+            let uvs = want_chart.then(|| chart_uv_of_copies(p, &idxs, &sel, kind)).flatten();
             let charted = uvs.is_some();
             if charted && state[i].uv.is_empty() {
                 state[i].uv = vec![[0.0, 0.0]; parts[i].mesh.tris.len() * 3];
@@ -2110,6 +2127,54 @@ mod tests {
         assert_eq!(areas("bank__1__body"), [slot(clay, 4.0), slot(g, 1.0), slot(r, 1.0)]);
         assert_eq!(areas("bank__1__cap"), [slot(clay, 1.25), slot(g, 0.25)]);
         assert_eq!(areas("bank__2__cap"), [slot(clay, 1.25), slot(r, 0.25)]);
+    }
+
+    /// AF-235. The direction of a face selector on copies is that of each copy, and `planar`
+    /// names the outermost face of each part of each copy. Each side of the 1 × 2 × 3 block has
+    /// its own area, so an area names the side. The Python twin is
+    /// `test_geo.py::test_faces_of_each_copy`.
+    #[test]
+    fn a_face_of_an_array_is_the_face_of_each_copy() {
+        let got = resolve_source(
+            "unit = shape {\n  part body = cube((1, 2, 3))\n  part cap = cube(0.5) |> move((0, 0, 2))\n}\n\
+             own = shape {\n  part ring3 = radial(count: 3, radius: 5) of { unit() }\n\
+             \x20 finish (planar(normal: (1, 0, 0)) on ring3.body) with: material(base_colour: (1, 0, 0))\n}\n\
+             p = shape {\n\
+             \x20 let r = material(base_colour: (1, 0, 0))\n\
+             \x20 part turned = radial(count: 5, radius: 9) of { cube((1, 2, 3)) } |> rotz(20°)\n\
+             \x20 part stair = linear(count: 4, offset: (4, 0, 1)) of { cube((1, 2, 3)) }\n\
+             \x20 part bank = radial(count: 5, radius: 9) of { unit() }\n\
+             \x20 part one = unit() |> rotz(40°)\n\
+             \x20 part family = radial(count: 5, radius: 9) of { unit() }\n\
+             \x20 part inner = own() |> rotz(15°)\n\
+             \x20 part glued = group([cube(1), cube(1) |> move((3, 0, 1))])\n\
+             \x20 finish (planar(normal: (1, 0, 0)) on turned) with: r\n\
+             \x20 finish (planar(normal: (0, 0, 1)) on stair) with: r\n\
+             \x20 finish (planar(normal: (1, 0, 0)) on bank) with: r\n\
+             \x20 finish (planar(normal: (0, 1, 0)) on one.body) with: r\n\
+             \x20 finish (faces(family.body, normal: (0, 1, 0))) with: r\n\
+             \x20 finish (planar(normal: (0, 0, 1)) on glued) with: r\n\
+             }\n",
+            "p",
+        );
+        // the painted area: all slots after the clay
+        let painted = |part: &str| {
+            let g = got.iter().find(|g| g.0 == part).expect(part);
+            (g.2[1..].iter().sum::<f64>() * 1e6).round() / 1e6
+        };
+        assert_eq!(painted("turned"), 5.0 * 6.0, "+X of each copy, 2 × 3");
+        assert_eq!(painted("stair"), 4.0 * 2.0, "the top of each step, 1 × 2");
+        for i in 0..5 {
+            assert_eq!(painted(&format!("bank__{i}__body")), 6.0, "copy {i}");
+            assert_eq!(painted(&format!("bank__{i}__cap")), 0.25, "each part of copy {i}");
+            assert_eq!(painted(&format!("family__{i}__body")), 3.0, "+Y of copy {i}, 1 × 3");
+        }
+        assert_eq!(painted("one__body"), 3.0, "an instance is one copy");
+        assert_eq!(painted("one__cap"), 0.0, "`one.body` names the body alone");
+        for i in 0..3 {
+            assert_eq!(painted(&format!("inner__ring3__{i}__body")), 6.0, "an array in a shape");
+        }
+        assert_eq!(painted("glued"), 1.0, "a `group` is one part, and `planar` names one face");
     }
 
     #[test]

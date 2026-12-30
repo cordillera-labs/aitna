@@ -54,6 +54,9 @@ radio = shape {
   [a pattern goes through the part](solid-patterns.md).
 - **On the front face, the first copy is at the right side of a viewer**, because `+X` is to the left there. For red,
   amber, green from left to right, write the list from right to left.
+- **On an array, the direction is that of each copy.** `finish (planar(normal: (1, 0, 0)) on ring) with: red`
+  paints the same side of each copy, also when the ring turns them. `planar` is one face of each part of the
+  copy, and `faces(ring, normal: (1, 0, 0))` is all the faces that look that way.
 - **A list also works on a face of an array.** `finish (planar(…) on knobs) with: [a, b]` paints that face
   of the first copy with `a`, of the second with `b`, and so on.
 - For lists of parts, see [One finish for many parts](finish-a-list.md).

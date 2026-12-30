@@ -86,7 +86,7 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
 `asset_to_json(ir) → dict` / `asset_from_json(dict) → AssetIR`. Envelope:
 
 ```json
-{ "aitna_ir": 8, "aitna_ir_minor": 0, "shape": "...", "source": "...", "param_values": {...},
+{ "aitna_ir": 9, "aitna_ir_minor": 0, "shape": "...", "source": "...", "param_values": {...},
   "params": {...}, "channels": [...], "drivers": {...}, "parts": [...],
   "anchors": [...], "joints": [...], "instances": [...], "edges": [...], "finishes": [...],
   "skips": [...] }
@@ -153,7 +153,9 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   pattern leaf can hold `frame` and `stretch`, `pattern` has the word `rings`, and `TexOp`
   has the operation `phase` ("Texture and material values" below). MAJOR because a 7.x
   reader draws them wrong and reports nothing. A 7.0 wire is an 8.0 wire under a new header.
-  The major closed with the CLI release 0.3.0: a later incompatible change opens 9.0.
+  The major closed with the CLI release 0.3.0. **9.0** a `normal` region of a finish can hold
+  `copies` and `of` ("The faces of each copy" below). MAJOR because an 8.x reader paints each copy
+  by the direction of the first one and reports nothing. An 8.0 wire is a 9.0 wire under a new header.
 - **Geo payloads** are tagged nodes: `{"$": "Prim", "kind": "box", ...}`.
   Every dataclass in `aitna/bpy/geo.py` participates automatically (the codec
   discovers them by introspection); an INEXACT `Mat4` serializes as
@@ -166,6 +168,25 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   solid, or a flat region when all points lie in one plane (operational semantics §3.6). The
   Python codec of wire 7.0 writes this node already, so it is no wire change. The Rust reader
   refused it before 2026-12-28.
+
+ **The faces of each copy** (wire 9.0). The target of `finish (planar(normal: n) on bank)`, where
+  `bank` holds copies, is a `normal` region with two more keys (operational semantics § appearance):
+
+  ```json
+  {"kind": "normal", "normal": [nx, ny, nz], "family": false, "copies": [[nx, ny, nz], ...], "of": "bank"}
+  ```
+
+  - `copies` holds one direction for each copy, in world space, and `normal` is the first of them. A
+    reader uses `copies`.
+  - When the copies are the items of ONE part, `copies[i]` is the direction of item `i` of the `Group`
+    of that part. When the parts of the copies are parts of the assembly, there is one finish for each
+    part, and `copies` holds one direction.
+  - `family: false` (`planar`) is the outermost face along the direction, of each item or of the part.
+    `family: true` (`faces`) is every face along it.
+  - `of` is the target in the source, `bank` or `bank__cap`. The finishes of one statement have the
+    same `of`, so a reader can give one verdict for all of them.
+
+  A family whose copies do not turn keeps the form without the two keys.
 
  **A made face** (wire 7.0). The target of `finish (faces from X(made: bevel))` is
   `{"kind": "provenance", "geo": <X>, "made": "bevel"}`. `made` is `"bevel"` or
@@ -414,10 +435,10 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
      transform does not (R18).
 
   **Migration.** `ir.migrate_wire(data)` (Rust: `AssetIR::migrate`) upgrades
-  a 3.x to 7.x wire to the current wire on an explicit call. A 4.x to 7.x
+  a 3.x to 8.x wire to the current wire on an explicit call. A 4.x to 8.x
   wire takes the new header and nothing else: 5.0 only added operations, a 5.x
-  wire is valid 6.0 content, 7.0 only added the node `LoftN`, and 8.0 only added
-  to the patterns.
+  wire is valid 6.0 content, 7.0 only added the node `LoftN`, 8.0 only added
+  to the patterns, and 9.0 only added to the finish regions.
   For a 3.x wire it writes the current header,
   renames the two keys, and gives each `TextureDef` `filter: "linear"` and a
   `decode`: the decode its channel implies for an image leaf (`base_colour`
