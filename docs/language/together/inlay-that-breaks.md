@@ -76,5 +76,6 @@ finish border with: wood((0.6, 0.36, 0.17), (0.35, 0.17, 0.07))
 ```aitna wrong
 part bad = (blank |> fracture(count: 8, gap: 0.004)) ∖ star            # E-SORT: put `weld(…)` round the fracture
 part bad = blank |> fracture(8)                                        # E-ARG: each setting has a name, `count: 8`
+part bad = blank |> fracture(count: 8, nx: 3)                         # E-ARG: `nx:` belongs to `dist: grid`, which has no `count:`
 part bad = blank |> fracture(dist: cracks, count: 8)                   # E-ARG: the words are `grid`, `voronoi`, `poisson`
 ```

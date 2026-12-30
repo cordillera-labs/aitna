@@ -1,0 +1,4 @@
+s = shape {
+  part a = cube(1)
+  part b = a |> (fracture(dist: grid, nx: 2, seed: 8))
+}

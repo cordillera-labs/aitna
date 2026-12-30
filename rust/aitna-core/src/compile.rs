@@ -4804,28 +4804,22 @@ fn ease_label(node: &Expr) -> Option<String> {
     }
 }
 
-/// The range of the channel `animate name over …`: that of the freed joint it names, in the
-/// unit of the joint ([`JointNode::sweep`], AF-395), or `over` as it is for a param. A
-/// param comes before a DOF of the same name (`evaluator.py::_animated_rows`).
+/// The range of the channel `animate name over …`: that of the freed joint it drives, in the
+/// unit of the joint ([`JointNode::sweep`], AF-395), or `over` as it is for a param
+/// (`evaluator.py::_animated_rows`).
 pub(crate) fn animated_range(
     body: &[Stmt],
     joints: &[JointNode],
     name: &str,
     over: Option<(f64, f64)>,
 ) -> Option<(f64, f64)> {
-    let freed = |j: &str| {
-        body.iter().any(|s| match &s.kind {
-            StmtKind::Joint { name, dof, .. } => {
-                name == j && matches!(dof, Some(Dof::Param { .. }))
-            }
-            _ => false,
+    let freed = |j: &String| {
+        body.iter().any(|s| {
+            matches!(&s.kind, StmtKind::Joint { name, dof: Some(Dof::Param { .. }), .. } if name == j)
         })
     };
-    let param =
-        || body.iter().any(|s| matches!(&s.kind, StmtKind::Param { name: n, .. } if n == name));
-    let own = |f: &dyn Fn(&JointNode) -> bool| joints.iter().rev().find(|j| f(j) && freed(&j.id));
-    let joint = own(&|j| j.id == name)
-        .or_else(|| own(&|j| j.dof.as_deref() == Some(name)).filter(|_| !param()));
+    let id = crate::anim::animated_joint(body, name).filter(freed);
+    let joint = id.and_then(|id| joints.iter().find(|j| j.id == id));
     joint.map_or(over, |j| j.sweep(over))
 }
 
@@ -6665,6 +6659,7 @@ fn shape_breaks(body: &[Stmt], env: &mut Env) -> Result<Vec<BreakRec>, String> {
         let form = || format!("E-ARG: {}", crate::vocab::BREAK_FORM);
         let parts = crate::vocab::break_names(subject, &part_names(body)).ok_or_else(form)?;
         let named = crate::sem::cracks_of_a_break(fracture).ok_or_else(form)?;
+        crate::eval::check_signature(fracture, 1)?;
         out.push(BreakRec { parts, with: serde_json::to_value(env.fracture(None, named)?).map_err(|e| e.to_string())? });
     }
     Ok(out)
