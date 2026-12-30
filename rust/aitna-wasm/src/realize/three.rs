@@ -682,6 +682,7 @@ mod tests {
             parts,
             finish_notes: Vec::new(),
             review_parts: Vec::new(),
+            sup: Default::default(),
         }
     }
 

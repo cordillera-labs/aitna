@@ -80,6 +80,7 @@ pub(crate) fn fault_of(kind: Option<&str>, domain: &Bounds, v: &Num) -> Option<S
 
 /// The text of the refusal of one param.
 pub(crate) fn param_text(shape: &str, param: &str, v: f64, why: &str) -> String {
+    let shape = crate::picks::plain(shape);
     format!("param `{param}` of shape `{shape}` is {}, but {why}", shown(v))
 }
 
@@ -100,6 +101,7 @@ pub(crate) fn where_reads<'a>(body: &'a [Stmt], e: &Expr) -> Vec<&'a str> {
 /// The text of the refusal of a `where`.
 pub(crate) fn where_text(shape: &str, values: &[(&str, f64)]) -> String {
     let all: Vec<String> = values.iter().map(|(n, v)| format!("{n} = {}", shown(*v))).collect();
+    let shape = crate::picks::plain(shape);
     format!("a `where` of shape `{shape}` is false at {}", all.join(", "))
 }
 

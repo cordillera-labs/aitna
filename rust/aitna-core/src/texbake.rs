@@ -1229,9 +1229,68 @@ pub fn normalize_decal_uv(raw: [f64; 2], last: &DecalLayer, frame: &DecalFrame) 
 /// `margin` is the caller's, so the mask lands on the same fraction of the
 /// image the UV bake normalized by.
 pub fn bake_decal_stack(layers: &[DecalLayer], host: [f64; 3], margin: f64, px: u32) -> Image {
+    let lin = decal_stack_linear(layers, host, margin, px);
+    let rgb = lin.iter().flatten().map(|c| srgb(*c)).collect();
+    Image { w: px, h: px, rgb }
+}
+
+/// The layers of a decal without their host, for a host whose colour is a field.
+///
+/// The composite is affine in the colour of the host: `c = paint + keep · host`. So the bake
+/// over black gives `paint`, and the bake over white gives `keep`.
+pub struct DecalSheet {
+    px: usize,
+    texels: Vec<([f64; 3], f64)>,
+}
+
+impl DecalSheet {
+    pub fn new(layers: &[DecalLayer], margin: f64, px: u32) -> DecalSheet {
+        let paint = decal_stack_linear(layers, [0.0; 3], margin, px);
+        let white = decal_stack_linear(layers, [1.0; 3], margin, px);
+        let keep = |(p, w): ([f64; 3], [f64; 3])| (p, w[0] - p[0]);
+        DecalSheet {
+            px: px as usize,
+            texels: paint.into_iter().zip(white).map(keep).collect(),
+        }
+    }
+
+    /// The colour at the raster coordinate `uv`, `v` down, over a host of the colour `host`.
+    /// Outside the raster there is only the host.
+    pub fn over(&self, uv: [f64; 2], host: [f64; 3]) -> [f64; 3] {
+        if !uv.iter().all(|c| (0.0..=1.0).contains(c)) {
+            return host;
+        }
+        let near = |c: f64| {
+            let c = (c * self.px as f64 - 0.5).clamp(0.0, (self.px - 1) as f64);
+            (c as usize, (c as usize + 1).min(self.px - 1), c.fract())
+        };
+        let ((i0, i1, x), (j0, j1, y)) = (near(uv[0]), near(uv[1]));
+        let mut out = [0.0; 3];
+        for (i, j, w) in [
+            (i0, j0, (1.0 - x) * (1.0 - y)),
+            (i1, j0, x * (1.0 - y)),
+            (i0, j1, (1.0 - x) * y),
+            (i1, j1, x * y),
+        ] {
+            let (paint, keep) = self.texels[j * self.px + i];
+            for k in 0..3 {
+                out[k] += w * (paint[k] + keep * host[k]);
+            }
+        }
+        out
+    }
+}
+
+/// The linear colours of [`bake_decal_stack`], the top row first.
+fn decal_stack_linear(
+    layers: &[DecalLayer],
+    host: [f64; 3],
+    margin: f64,
+    px: u32,
+) -> Vec<[f64; 3]> {
     let frame = decal_stack_frame(layers, margin);
     let n = (SS * SS) as f64;
-    let mut rgb = Vec::with_capacity((px * px * 3) as usize);
+    let mut out = Vec::with_capacity((px * px) as usize);
     for j in 0..px {
         for i in 0..px {
             let mut acc = [0.0f64; 3];
@@ -1276,12 +1335,10 @@ pub fn bake_decal_stack(layers: &[DecalLayer], host: [f64; 3], margin: f64, px: 
                     }
                 }
             }
-            for c in acc {
-                rgb.push(srgb(c / n));
-            }
+            out.push(acc.map(|c| c / n));
         }
     }
-    Image { w: px, h: px, rgb }
+    out
 }
 
 // ---------------------------------------------------------------------------

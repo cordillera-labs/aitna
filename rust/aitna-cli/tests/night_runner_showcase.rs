@@ -234,11 +234,11 @@ fn night_runner_exports_default_and_topology_changing_variants() {
     // through the exact CLI --params path.
     let large = assert_glb_variant(
         "large-longtail",
-        r#"{"body_style":1,"wheelbase":3.05,"body_width":2.10,"ride_height":0.15,"wheel_scale":1.08,"nose_length":1.40,"tail_length":1,"roof_height":1.22,"cabin_shift":1,"aggression":1,"paint_style":1,"neon_style":3,"lamp_style":1,"tail_style":1,"wheel_style":1,"spoke_count":9,"wing_style":3,"vent_count":7}"#,
+        r#"{"body_style":1,"wheelbase":3.05,"body_width":2.10,"ride_height":0.15,"wheel_scale":1.08,"nose_length":1.40,"tail_length":1,"roof_height":1.22,"cabin_shift":1,"aggression":1,"paint_style":1,"neon_style":3,"lamp_style":"claw_lamps","tail_style":"loop_tail","wheel_style":"turbine","spoke_count":9,"wing_style":3,"vent_count":7}"#,
     );
     let small = assert_glb_variant(
         "small-racer",
-        r#"{"body_style":2,"wheelbase":2.56,"body_width":1.94,"ride_height":0.085,"wheel_scale":0.94,"nose_length":0.85,"tail_length":0,"roof_height":1.04,"cabin_shift":0,"aggression":0,"paint_style":2,"neon_style":0,"lamp_style":2,"tail_style":2,"wheel_style":3,"spoke_count":5,"wing_style":0,"vent_count":3}"#,
+        r#"{"body_style":2,"wheelbase":2.56,"body_width":1.94,"ride_height":0.085,"wheel_scale":0.94,"nose_length":0.85,"tail_length":0,"roof_height":1.04,"cabin_shift":0,"aggression":0,"paint_style":2,"neon_style":0,"lamp_style":"pixel_lamps","tail_style":"bar_code_tail","wheel_style":"split_y","spoke_count":5,"wing_style":0,"vent_count":3}"#,
     );
     // Here the cutter of the air slash grazed the lamp pocket under the skin,
     // and the kernel refused the union of the two.

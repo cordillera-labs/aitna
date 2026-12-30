@@ -7,6 +7,13 @@ debt we are carrying on purpose, with the reason and the eventual exit.
 
 ---
 
+## Named choices: the instance records leave out the pick
+
+An instance record (`spec/aitna_asset_ir.md`, "Instance-context records") lists the arguments of the call.
+For `drawer(handle: lever, w: 2)` it lists `w` and not `handle`, because the substitution of the pick
+(`picks.py`, `picks.rs`) removes that argument before the evaluator. The source span of the call is right.
+**Exit:** let the variant carry its chosen names, and add a record `{name, kind: "option", option}`.
+
 ## ~~An open `revolve` sheet winds against the spec front~~ — CLOSED 2026-10-21
 
 An open lathe kept the `SCREW` winding, `∂meridian × ∂angle`, which is the
@@ -3114,9 +3121,42 @@ different places. The mean is then a property of the kernels alone. This was bui
 `livery_scale` became instant. It changes the constants of the shaders, and with them the fixture
 `ide/test/shader/kernels.json`, so it needs a ruling. It waits for one.
 
+### The labels of the history read the program line by line (2026-12-29)
+
+`ide/src/history/changes.js` finds the statements with a regular expression, so a label can be
+vague ("changed body") or name a helper shape without its shape. The label is only text, and
+the comparison shows the exact lines. Exit: the core answers a list of changed statements.
+
 ## About 80 goldens hold more digits than a bake writes now (2026-12-29)
 
 The code that writes the review and mesh goldens rounds its numbers, and the files were baked before that. A
 bake of 2026-12-29 changed `0.05000000177` to `0.05` in models that nobody changed. The gates compare with a
 tolerance, so both forms pass. The files stay as they are. **Exit:** the next full bake shows them all in its
 diff. Commit them alone, after a check that each number is equal within 1e-6.
+
+## An expression and its scope are two values in the Rust kernel (2026-12-30, AF-320)
+
+A name stands for an expression IN A SCOPE. The Rust kernel hands the two out apart, as
+`(expr, Scope)` from `Env::follow`, or as the expression alone from `Env::def_expr` and
+`Env::bound_def_expr`. A reader that drops the scope, or enters it for one expression too
+many, gets a value from another scope with no message. AF-320 was four such readers.
+
+**Exit.** One type `Written { expr, scope }` with private fields. `follow` and the two `def`
+functions return it, and only `Env::eval_written(&w)` and `w.sub(child)` read it. An
+evaluation in the wrong scope then does not compile. The change touches about 40 call sites in
+`eval.rs` and `compile.rs`, so it is a PR of its own.
+
+**Checked for AF-320,** with a program that gives one name another value in each scope:
+`lookup`, `resolve_def`, `resolve_param`, the layouts of a combinator (its head, its pipes,
+its elements), the frames of `place`, the arguments of an instance, `colours:`, and the curve
+after `ease:`, of the file and of a module.
+
+**Read, and not tested so:** the other callers of `Env::follow` in `eval.rs` and `compile.rs`.
+Each one evaluates in the scope that it got, or reads the KIND of the expression alone.
+
+**Checked after it (2026-12-30),** with 37 programs that give one name to the file and to the
+shape, against the same programs with two names: `check`, `module-info`, `compile` (its
+parameters and drivers are in it), `anim`, `materials`, and `review` in its three tiers. All are
+equal, so the static walks (`relations.rs`, `texdecode.rs`, `dof_reach.rs`, `level.rs`,
+`fn_memo.rs`, `sem.rs`) show no fault. The same programs with each edit of `rewrite.rs` gave
+AF-321.

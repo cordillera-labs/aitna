@@ -1987,15 +1987,32 @@ Pass the driver as an argument, `along_rail(drive)`, and it is found.
 
 ---
 
-## AF-37 — `aitna check` does not read `# aitna-ignore`
+## AF-37 — `aitna check` and `aitna review` did not read `# aitna-ignore`
 
-**Kind:** the two command lines disagree · found with `mechanism_chain`
-(2026-12-28)
+**Kind:** a silent ignore, Rust only · found with `mechanism_chain` (2026-12-28), and again with the
+speedway (2026-12-29)
 
-**STATUS — OPEN, untriaged.** `python3 -m aitna.cli` honours the directive and
-prints no diagnostic for `aitna/assets/lib/mechanism_chain.aitna`. `aitna check`
-prints its three `I-CARRY`. The Rust review reads the directive (`review.rs`); the
-Rust check does not.
+**STATUS — FIXED (2026-12-29).** The cheatsheet documents the directive, and the Python kernel obeyed it. The Rust
+kernel had it only in the text of a message. So the CLI and the IDE printed 310 rows for `speedway.aitna`
+where the reference prints one. `suppress.rs` is the one reader now. The checker, the review and the
+build notes of an export use it. `review --json` sends the rows that a directive covers in the field `silenced`.
+
+What a directive does not touch: a code of severity `error`, an `E-` row of a build, a lost part, an
+image that does not load, and the `not_run` rows. A rule that did not run is no finding.
+`ignore_cases.json` is one table for both kernels, and `ignore_probe` holds the forms in the corpus.
+
+A directive reads the LINE of a row, and 13 codes had another line in Rust than in Python: about 400 rows of the
+corpus, for example each `I-DOUBLE-SIDED` and `I-ARRAY`. The IDE marked the wrong line too. An error after the
+operands took the span of the last operand. `infer` restores the span now, and each suggestion points at its own
+statement. `diag_surface.py` compares the line with the code, so a new difference is red.
+
+**OPEN, three forms that say nothing, equal in both kernels. Each needs a ruling:**
+1. A directive that silences nothing gives no row: `# aitna-ignore: I-CARY` (a typo), or a code that no longer fires.
+   Proposal: a note `N-IGNORE` that names the directive and the code.
+2. A directive with no legal code silences ALL codes: `# aitna-ignore: i-let` acts as `# aitna-ignore`. Proposal: the
+   form with a colon and no code is the case of item 1, and silences nothing.
+3. `W-OVERLAP` is one row for all pairs of a model. A directive on the line of ONE of the parts silences the whole row, so
+   the other pairs go too. `ignore_probe` shows it at the `animation` tier. Proposal: take the covered pairs out of the row.
 
 ---
 
@@ -5792,8 +5809,8 @@ order were `E-CAP`. `smoothmin(sphere(1), quad(1, 1), k: 0.2)` passed too, and a
 **Kind:** accepted and not built, loud · found with the laws of the field algebra (2026-12-29)
 
 **STATUS — `mesh` and `field` FIXED (2026-12-29), `bounds` OPEN.** `mesh(s)` is `E-UNBUILT`, as
-`superfrustum` is, and a `let mesh = …` stays legal. Both kernels build `field(s)` as the same
-solid. `bounds(g)` has the same defect: the checkers accept it, and no kernel builds it. The
+`superfrustum` is, and a `let mesh = …` stays legal. `field(s)` is retired (`E-NAME`): it added a tag, and
+each solid has what the tag said. `bounds(g)` has the same defect: the checkers accept it, and no kernel builds it. The
 cheatsheet recommends it as an anchor.
 
 ---
@@ -6480,6 +6497,56 @@ limit from a piece that continues a longer edge.
 
 ---
 
+## AF-256 — a `loft` of sections from a `fn` counts as a Surface
+
+**Kind:** a false error in the checker (Python and Rust) · found with `bombe_chest` (2026-12-29)
+
+**STATUS — OPEN.** The asset states the result of the `fn`, so it is clean.
+
+```aitna
+fn s(r: Scalar) = disc(r)
+t = shape { part p = loft([s(1), s(2) |> move((0, 0, 1))]) ∖ cube(0.2) }
+```
+
+It gives `E-SORT '∖' mixes a Surface and a Solid`. The same call with `disc(1)` in place of `s(1)` is clean, and
+the evaluators build a solid for both. `extrude(s(1), 0.2)` is clean too.
+
+**Proposal.** Give a section from a `fn` with no stated result the sort of the body of the `fn`, as `extrude` does,
+or no sort. A sort that the checker does not know must not become an error.
+
+**Work-around.** State the result: `fn s(r: Scalar): Surface = disc(r)`.
+
+## AF-258 — `aitna review` accepts a flag that it does not know, and `--params` is one
+
+**STATUS — FIXED 2026-12-29 (#139).** Each subcommand refuses a flag that it does not know, and `review`
+reads `--params`. Before, `aitna review --json --params '{"open_top": 0.25}' chest.aitna`
+exited with 0 and printed the review of the DEFAULT params. `--bogus 3` and `--prams=1` did the same.
+`aitna export glb` reads `--params`, so an author expects it here. I compared four settings of the
+chest and got four equal reviews. Only the equal text showed that no setting was read.
+
+---
+
+## AF-259 — two far pieces in one part waste the texture atlas, and nothing says so
+
+**Kind:** a trap in the export · found with `bombe_chest` (2026-12-29)
+
+**STATUS — OPEN.** The two sides of a drawer were one part: two boards of 12 mm, 0.77 m apart. `Atlas::layout`
+groups the triangles by the part and by the axis of the normal. So the faces of the two boards that point up share one
+chart, and that chart spans the empty 0.77 m. With `--texel-size 0.2mm` the raster stopped at 4096 px, and
+its texels were 0.59 mm. With a part for each board, and the same surface, they are 0.24 mm.
+
+**Repro.** Export `part p = box((0, 0, 0), (0.012, 0.45, 0.15)) ∪ box((0.77, 0, 0), (0.782, 0.45, 0.15))` with a
+`pitch: 0.001` noise and `--texel-size 0.2mm`. The texels are 0.33 mm. Then export the two boxes
+as two parts: 0.22 mm.
+
+**Proposal.** The layout packs the separate pieces of a part as charts of their own, so no author has to know it.
+The texture work takes this as a change of its own, after the repair of Blender's atlas and the budget rule. It
+changes `aitna/bpy/bake.py` too. No lint is necessary then.
+
+**Work-around.** Make a part for each piece.
+
+---
+
 ## AF-244 — `smoothmin(a, b, k: 0)` blended by 0.05
 
 **Kind:** wrong geometry, silent, both kernels · found with the laws of the field algebra (2026-12-29)
@@ -6489,6 +6556,19 @@ false in Python. So a parameter that took `k` to 0 gave a jump: the bulge got sm
 at 0.05. An explicit 0 stays 0 now, and both realizers build `a ∪ b` for it, with no lattice. One part of the
 corpus changed, `smoothmin_probe.zero_k`. `generative_mesh_laws.py` holds the two laws: `k: 0` is the union,
 and a very small `k` goes to it.
+
+---
+
+## AF-245 — a cut moves a `scale:` pattern on the part that stays
+
+**Kind:** surprising, by the letter of the spec · found with the laws of the field algebra (2026-12-29)
+
+**STATUS — OPEN, untriaged.** Op-sem §3.8 reads `scale: s` as `s` repeats across the bounding box of the
+final part. So a cut at one end changes the box, and the grain moves on the other end. `pitch:` reads
+metres and does not move. The law CUT of `generative_field_laws.py` shows the two cases.
+
+**Proposed fix.** Say in the cheatsheet: use `pitch:` for a grain that must survive a cut. A box taken
+before the booleans is the other way, and it moves goldens.
 
 ---
 
@@ -6744,7 +6824,10 @@ standalone one-sided flat — it is invisible from behind". The cheatsheet calls
 
 **Kind:** the kernel refuses a legal program · Rust · found with the page "An inlay that breaks" (2026-12-30)
 
-**STATUS — OPEN, the cause is confirmed.** The program of the page, with its `pattern_no` from 0 to 50:
+**STATUS — FIXED 2026-12-30.** One calculation of a cut point serves both faces, and a cell that the kernel still
+refuses is the hull of its corners (RESEARCH, "A `fracture` lost its part"). 0 of 7,500 settings fail in
+`rust/aitna-core/tests/fracture_sweep.rs`, and 0 of the settings of the page below. Before the repair, the program of
+the page, with its `pattern_no` from 0 to 50:
 
 | pieces | the part is lost |
 |---|---|
@@ -6798,7 +6881,8 @@ on a cylinder wall and for a decal that is wider than half of the way round.
 
 **Kind:** a silent wrong picture · the Rust GLB only, the Blender reference is correct · found by the eval r59: 3 of 6 rusted barrels (2026-12-30)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — DONE 2026-12-30.** A face with a texture and a decal bakes to an atlas. Release 0.2.0 has the
+defect. Held by `a_decal_keeps_the_pattern_of_its_face` and `rp_decal_on_pattern` (render parity).
 
 ```aitna
 m = shape {
@@ -6837,3 +6921,77 @@ not for a literal of a transform.
 
 **Proposed fix.** `E-SORT` for the first three, `E-ARG` for a missing `on`, `offset:` or `with`, and `W-RANGE` for a literal angle beyond
 one turn, with "write `30°`".
+
+## AF-320 — a name can read the value of another scope (Rust)
+
+**Kind:** a panic, and a wrong shape with no message · Rust kernel · found 2026-12-30 by
+`test_naming_law --rust --full` on `millipede_declared`
+
+**STATUS — FIXED (2026-12-30),** RESEARCH "Move the scope with the expression". The defects are
+older than 0.2.0. The Python kernel was correct.
+
+1. **A layout with a name, moved below a binder.** `let row = linear(…) of { leg() }` and then
+   `mirror(axis: x) of { row |> move((d, 0, 0)) }`. The kernel went to the scope of `row`, and
+   read the `move` there too. In a shape body this was a panic. For a `row` at the top of the
+   file it could be a wrong place: `d` was the one of the file, and not the one of the shape.
+2. **A file-level `let`, when the shape binds a name that it reads.** With `let d = 5` and
+   `let v = (0, 0, d)` in the file and `let d = 0.3` in the shape, `move(v)` moved by 0.3.
+3. **The items of a file-level list of colours** read the shape in the same way.
+4. **A named easing curve.** `let mine: Ease = bezier(k, 0, 1, k)` read the `k` of the shape,
+   and a curve of an imported file did too.
+
+## AF-397 — a picture on a part is mirrored on three sides in the GLB
+
+**Kind:** a silent wrong picture · the Rust GLB only, the Blender reference is correct · found with the letter F (2026-12-30)
+
+**STATUS — OPEN.** The repair comes after the branch of the decals of any shape.
+
+```aitna
+m = shape {
+  part b = cube(0.2)
+  finish b with: material(base_colour: texture(image: "F.png"))
+}
+```
+
+Seen from outside, the F reads backwards on `-X`, `+Y` and `-Z`. It is correct on `+X`, `-Y` and `+Z`. A cylinder shows the
+same on the same sides. Blender shows no mirrored F; on the two caps its F has a quarter turn, and the GLB has none. Under `uv: chart` a
+flat face is correct in both. `texbake::box_uv` drops one axis of the position and does not read the sign of the normal.
+
+**Proposed fix.** Flip `u` on the three sides, as the image node of Blender does, and give the caps one direction in both.
+Add an image that is not symmetric to the render-parity gate: no picture of the corpus shows the defect.
+
+## AF-321 — an edit in the browser can change a number of another scope
+
+**Kind:** a wrong edit of the source with no message · both kernels, `rewrite.rs` and
+`rewrite.py` · found 2026-12-30 by a check of the readers that AF-320 left open
+
+**STATUS — FIXED (2026-12-30).** `grammar_freeze/rewrite_ref.py` (`scope_cases`) and
+`grammar_freeze/edit_ref.py` hold the cases, and the Rust tests compare both kernels on them.
+
+1. **A name was followed into the wrong scope.** With `let d = 5` and `let v = (0, 0, d)` in the
+   file and `let d = 0.3` in the shape, a drag of `cube(d) |> move(v)` changed the 0.3.
+2. **Only a `let` hid a name.** For a `param d`, a part `d` or a closure parameter `d`, a drag of
+   `move((0, 0, d))` changed the `let d` of the file. The edit now refuses, as it does for each
+   name that has no literal.
+3. **An operand could leave the closure that binds its names.** With a `let d` in the file,
+   `name_operand` on `cube(d)` in `of { d: index -> … }` made a `let` that reads the `d` of the
+   file. The edit now refuses. With no `let d` in the file, the checker refused it before.
+
+## AF-322 — a value with the name `x`, `y` or `z` was a number for the checker
+
+**Kind:** a false error · both checkers · found 2026-12-30 with the check of AF-321
+
+**STATUS — FIXED (2026-12-30).** The checker refused this file, and `aitna compile` built it:
+
+```
+let z: Solid = cube(1)
+s = shape {
+  part p = z |> move((1, 0, 0))
+}
+```
+
+The message was "`move` moves a shape, a path, a surface or a frame, not a number". `infer_name`
+(`sem.rs`) and `_inf_Name` (`checker.py`) returned a number for these three names before they
+looked for a declaration, because `axis: x` is written so. A declaration now wins. The `axis` of
+a `mirror` stays the word, also beside a body or a DOF with that name. No diagnostic of the 1259
+`.aitna` files of the repository changed.

@@ -90,6 +90,8 @@ MODULE_CODES = ("E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-DE
 BOUNDARY = [
     # E-NAME (name resolution)
     ("unresolved_name", "d = wibble\n", "E-NAME"),
+    # no `# aitna-ignore` directive silences an error
+    ("ignored_error", "# aitna-ignore-file\nd = wibble  # aitna-ignore: E-NAME\n", "E-NAME"),
     ("bare_builtin_head_as_value", "d = cyl\n", "E-NAME"),
     ("unknown_head", "d = frobnicate(1)\n", "E-NAME"),
     ("stmt_keyword_as_expr", "d = attach(x)\n", "E-NAME"),
@@ -363,6 +365,16 @@ BOUNDARY = [
      "cube = shape {\n  param k: ratio in 0..1 = 0.5\n  part s = sphere(0.1 + k)\n}\n"
      "d = shape {\n  part a = cube(k: 0.25)\n}\n",
      "E-SHADOW-HEAD"),
+    # `x`, `y` and `z` are axis words, and a declaration of the name wins (AF-322).
+    # The `axis` of a `mirror` is the word in each program.
+    ("a_solid_named_z",
+     "let z: Solid = cube(1)\nd = shape {\n  part p = z |> move((1, 0, 0))\n}\n", "CLEAN"),
+    ("mirror_word_beside_a_solid_named_y",
+     "let y: Solid = cube(1)\nd = shape {\n  part p = mirror(y) of { y |> move((0, 2, 0)) }\n"
+     "  part q = mirror(axis: y) of { y |> move((3, 2, 0)) }\n}\n", "CLEAN"),
+    ("mirror_word_beside_a_dof_named_x",
+     "d = shape {\n  part a = cube(0.1)\n  part p = mirror(axis: x) of { cube(0.1) |> move((1, 0, 0)) }\n"
+     "  joint j = hinge a to:axis(segment((0, 0, 0), (0, 0, 1))) -> x: angle in 0..1 rest: 0\n}\n", "CLEAN"),
     ("tex_pitch_in_product_on_spherical_chart",
      "d = shape {\n  part b = sphere(1)\n"
      "  finish (spherical() on b) with: material(roughness: 0.5 * pattern(noise, pitch: 0.01)) uv:chart\n}\n",
@@ -973,6 +985,7 @@ BOUNDARY = [
      "  part a = hull(linear(4, (0, 0, w)) of { disc(0.1) }) |> extrude(0.1)\n}\n", "E-SORT"),
     # a reserved head with no realizer says so
     ("superfrustum_is_not_built", "s = shape {\n  part a = superfrustum(1)\n}\n", "E-UNBUILT"),
+    ("field_is_retired", "s = shape {\n  part a = field(sphere(1))\n}\n", "E-NAME"),
     ("mesh_is_not_built", "s = shape {\n  part a = mesh(sphere(1))\n}\n", "E-UNBUILT"),
     # a bare vector is a position or a direction, so a transform of it has no one meaning
     ("a_transform_of_a_point",
