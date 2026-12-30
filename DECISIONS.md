@@ -4188,6 +4188,10 @@ lint-dirty by construction. A future `I-OVERSEAT` can compare the MEASURED
 penetration against the PRESCRIBED inset, which the IR knows exactly; DEFERRED
 carries it.
 
+**Amended 2026-12-30 (AF-423).** The skip of an articulated part holds for the parts AS
+DRAWN. What a `rest:` value adds to that is a warning, and `W-CLASH` gives it: see the next
+entry. This rule and its rows do not change.
+
 **What moved, measured in isolation.** The exemption was built and graded as its
 own step, on top of the measure and before the box guard, so the row movement is
 its alone. The rung went **12 FAIL to 7 FAIL** and the unpinned divergent rows
