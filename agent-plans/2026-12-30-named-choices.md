@@ -17,7 +17,8 @@ and the editor can show only a number.
 
 - The kind is a sort. The choice set lists values of that sort. The default is one of them.
 - The meaning is substitution: a build with the option `v` is the program in which the param is `v`. So there
-  is no new value, no arithmetic on a pick, and no `animate`.
+  is no new value, and no `animate`. An operation on a pick is legal exactly when it is legal on the option
+  (`tint * 0.5` for a `Vec3`): a special rule would break "a name does not change the result".
 - The grammar accepts this today (`kind_name ::= IDENT | SORT`, the choice set takes expressions). The checker
   refuses the kind ("unknown kind"). There is no new syntax.
 - The name of an option is its name in the program. For a call, it is the text of the call.
