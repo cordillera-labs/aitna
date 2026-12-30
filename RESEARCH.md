@@ -6588,6 +6588,22 @@ PR #41 found the defect. It existed before #41.
   because a slider can change a coupled table and leave the rig record as it
   was. The `rig_key` formula does not change, so the Rust key stays equal.
 
+## Move the scope with the expression (2026-12-30)
+
+`Env` holds the scopes as a stack, and a `Scope` says where an expression is written. Two
+mistakes gave a value from another scope (AF-320), and only one of them can panic.
+
+- **One `in_scope` around two expressions.** A layout `row |> move(d)` has two of them: `row`
+  is written where its `let` is, and the pipe where the reader is. `harvest_comb_level` now
+  gets the environment of the READER, and it enters `comb.at` for the layout alone.
+- **An expression without its scope.** `Env::defs` holds the names of the body and, below
+  them, those of the file. `resolve_def` gave both the scope of the body. Use `Env::follow`,
+  which returns the expression AND its scope, and not `bound_def_expr`, when you evaluate
+  what you found.
+- **A test with one name for one value cannot see it.** Give the file, the shape and the
+  binder the SAME name with three values. No program of the corpus does that, so all gates
+  were green. `HOLDS` in `aitna/test_naming_law.py` has twelve such pairs.
+
 ## A shared sort for cold call sites saves little of the wasm download (2026-12-29)
 
 Each `sort_by` with its own closure is a full copy of the standard sort. The module holds 554
