@@ -10,30 +10,36 @@ backlog, oldest entries last.
 
 ---
 
-## STATE OF PLAY — 2026-12-29 (read this first)
+## STATE OF PLAY — 2026-12-30 (read this first)
 
-Release 0.2.0 is out. On main since then: #102, #107 to #116 and #52.
+Release 0.3.0 closes IR 8. The next incompatible change of the wire opens IR 9.
 
 **In work, in the order of the landings:**
 
-1. #117 (the sort of a texture from a `fn`), #121 (`W-LEAN`), then `fix/evaluation-depth` (AF-110, 115,
-   117, 118, 129, 193, 282) and `fix/checker-holes`.
-2. #120 and its stack: a part in its own frame, shared meshes, the merge of vertices, shared groups.
-3. #122: a texture of an export follows its finest pattern. Then #123, a composed `normal:`.
-4. #118: `uv:chart` on a loft, a sweep and a revolve. `feat/rust-motion-clash`: rule C of the blends.
+1. The editor: instant sliders of materials and joints, live versions side by side, several ideas from
+   the chat, the layout. Then an exact build during the drag of a size.
+2. The breakables: `density:`, `inside:`, `break … with: fracture(…)`, the second file of an export, the
+   crate, and the slider that pulls the pieces apart.
+3. The language: default values of `fn` params, the three errors of a call with no effect, the glued
+   minus, `weld` as one solid, the rules of `# aitna-ignore`, the field sort.
+4. The materials of the standard library, and the pages `errors/`, `export/` and `start/` of the docs.
+5. The X-ray view, the strike craft and the inlaid table: the user approved the look of each.
 
-**The user looks first:** #119 (the slots of the symmetry), #124 (the metals of the standard library),
-the frame law of a rail, a body that bends (posed form), moving sizes, and the field sort.
+**The user looks first:** a body that bends, and the spelling of a cut view in the command line.
 
 **Rules of the landings.** CI starts only on a PR to `main` that has no conflict. Merge main into a
 stacked branch after each landing. A golden or a baseline moves only with a reason in the PR.
 
-## 2026-12-29 — the history of a design in the IDE (branch `local/edit-tree`)
+## 2026-12-29 — the history of a design in the IDE (MERGED as #155)
 
-BUILT, waits for review: the History tab, the store, the comparison and the history file. `ide/README.md`,
-"The history", has the table of the actions. Named checkpoints, with the small edits in a row
-between them, are BUILT too (DECISIONS, "Checkpoints are the map"). PROPOSED, waits for a ruling: what
-Ctrl-S does (today it downloads the `.aitna` file). Next: agents on
+`ide/README.md`, "The history", has the table of the actions. Named checkpoints hold the small edits
+between them (DECISIONS, "Checkpoints are the map"). PROPOSED, waits for a ruling: what Ctrl-S does
+(today it downloads the `.aitna` file).
+Next: agents on
+branches of their own (`agent-plans/2026-12-30-parallel-agents.md`): slices 1 and 2 are BUILT, and the user
+looks at them before slice 3. The live models side by side, with their sliders
+and one clock (slice 4), are BUILT. Open: the instant sliders in the models side by side. The models share equal
+Next: agents on
 branches of their own (`agent-plans/2026-12-30-parallel-agents.md`): all four slices are BUILT, the start of several ideas from
 the chat (slice 3) on `local/chat-ideas`, and the live models side by side, with their sliders and one clock
 (slice 4). Open: the instant sliders in the models side by side. The models share equal
@@ -53,8 +59,8 @@ of an option names no line.
 ## 2026-12-29 — a clip moves, turns and scales a part with no joint (branch `fix/anim-scale-channel`)
 
 BUILT: AF-303, with AF-272 and AF-302. `rust/aitna-core/src/part_motion.rs` holds the method, and `DECISIONS.md`,
-"Animation lowers to node-TRS + morph weights", holds the rule. Open: AF-304 (`animate` with the name of a DOF),
-and the three limits in `TECH_DEBT.md`. A size that changes the SHAPE is still reported and not exported.
+"Animation lowers to node-TRS + morph weights", holds the rule. AF-304 (`animate` with the name of a DOF) is BUILT too. Open:
+the three limits in `TECH_DEBT.md`. A size that changes the SHAPE is still reported and not exported.
 
 ## 2026-12-29 — the direct viewport (MERGED as #52)
 

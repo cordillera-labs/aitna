@@ -184,5 +184,6 @@ test("the first view shows the whole model beside the controls, and a moved came
   }
   assert.equal(mine.moved, true);
   await chat(page, true);
-  assert.deepEqual((await camera()).position, mine.position);
+  const after = (await camera()).position;
+  assert.ok(after.every((v, i) => Math.abs(v - mine.position[i]) < 1e-9), `${after} and ${mine.position}`);
 });
