@@ -1,0 +1,558 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/millipede_declared.aitna",
+  "eval_skips": [],
+  "parts": {
+    "head": {
+      "slots": [
+        {
+          "area": 0.100972082,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.010",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0399999991,
+              0.159999996,
+              0.150000006,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.5,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.100972082
+    },
+    "legs__0__0__limb": {
+      "slots": [
+        {
+          "area": 0.0244590444,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.579999983,
+              0.600000024,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.300000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0244590444
+    },
+    "legs__0__1__limb": {
+      "slots": [
+        {
+          "area": 0.0244590446,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.579999983,
+              0.600000024,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.300000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0244590446
+    },
+    "legs__0__2__limb": {
+      "slots": [
+        {
+          "area": 0.0244590486,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.579999983,
+              0.600000024,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.300000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0244590486
+    },
+    "legs__0__3__limb": {
+      "slots": [
+        {
+          "area": 0.0244590523,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.003",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.579999983,
+              0.600000024,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.300000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0244590523
+    },
+    "legs__0__4__limb": {
+      "slots": [
+        {
+          "area": 0.0244590505,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.004",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.579999983,
+              0.600000024,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.300000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0244590505
+    },
+    "legs__0__5__limb": {
+      "slots": [
+        {
+          "area": 0.0244590511,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.005",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.579999983,
+              0.600000024,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.300000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0244590511
+    },
+    "legs__0__6__limb": {
+      "slots": [
+        {
+          "area": 0.0244590536,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.006",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.579999983,
+              0.600000024,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.300000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0244590536
+    },
+    "legs__0__7__limb": {
+      "slots": [
+        {
+          "area": 0.0244590558,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.007",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.579999983,
+              0.600000024,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.300000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0244590558
+    },
+    "legs__0__8__limb": {
+      "slots": [
+        {
+          "area": 0.0244590562,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.008",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.579999983,
+              0.600000024,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.300000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0244590562
+    },
+    "legs__0__9__limb": {
+      "slots": [
+        {
+          "area": 0.024459047,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.009",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.579999983,
+              0.600000024,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.300000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.024459047
+    },
+    "legs__1__0__limb": {
+      "slots": [
+        {
+          "area": 0.0244590444,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.579999983,
+              0.600000024,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.300000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0244590444
+    },
+    "legs__1__1__limb": {
+      "slots": [
+        {
+          "area": 0.0244590446,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.579999983,
+              0.600000024,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.300000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0244590446
+    },
+    "legs__1__2__limb": {
+      "slots": [
+        {
+          "area": 0.0244590487,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.579999983,
+              0.600000024,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.300000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0244590487
+    },
+    "legs__1__3__limb": {
+      "slots": [
+        {
+          "area": 0.0244590523,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.003",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.579999983,
+              0.600000024,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.300000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0244590523
+    },
+    "legs__1__4__limb": {
+      "slots": [
+        {
+          "area": 0.0244590505,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.004",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.579999983,
+              0.600000024,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.300000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0244590505
+    },
+    "legs__1__5__limb": {
+      "slots": [
+        {
+          "area": 0.0244590511,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.005",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.579999983,
+              0.600000024,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.300000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0244590511
+    },
+    "legs__1__6__limb": {
+      "slots": [
+        {
+          "area": 0.0244590536,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.006",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.579999983,
+              0.600000024,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.300000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0244590536
+    },
+    "legs__1__7__limb": {
+      "slots": [
+        {
+          "area": 0.0244590558,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.007",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.579999983,
+              0.600000024,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.300000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0244590558
+    },
+    "legs__1__8__limb": {
+      "slots": [
+        {
+          "area": 0.0244590561,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.008",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.579999983,
+              0.600000024,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.300000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0244590561
+    },
+    "legs__1__9__limb": {
+      "slots": [
+        {
+          "area": 0.024459047,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.009",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.579999983,
+              0.600000024,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.300000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.024459047
+    },
+    "spine": {
+      "slots": [
+        {
+          "area": 0.795235895,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.010",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0399999991,
+              0.159999996,
+              0.150000006,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.5,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.795235895
+    }
+  },
+  "shape": "millipede_declared"
+}

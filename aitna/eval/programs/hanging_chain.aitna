@@ -29,11 +29,11 @@ hanging_chain = shape {
   # the heavier round ring closing the bottom of the run
   let heavy_wire_radius: distance = wire_radius * 1.45
   let heavy_link_radius: distance = link_width / 2 * heavy_ring_scale
-  let heavy_ring_yaw: angle = mod(link_count, 2) * (pi / 2)
+  let heavy_ring_yaw: angle = mod(link_count, 2) * 0.25◌
   let last_link_z: distance = -link_top_offset - (link_count - 1) * link_pitch
   let heavy_ring_pitch: distance = (link_length / 2 + wire_radius + heavy_link_radius + heavy_wire_radius) * 0.5
   let heavy_ring_z: distance = last_link_z - heavy_ring_pitch
-  let links_stack: Group = linear(count: link_count, offset: (0, 0, -link_pitch)) of { i: index -> link_shape |> rotz(mod(i, 2) * (pi / 2)) |> move((0, 0, -link_top_offset)) }
+  let links_stack: Group = linear(count: link_count, offset: (0, 0, -link_pitch), at: (0, 0, -link_top_offset)) of [link_shape, link_shape |> rotz(0.25◌)]
   let heavy_ring: Solid = (sweep(disc(heavy_wire_radius)) along circle(heavy_link_radius)) |> rotx(pi / 2) |> rotz(heavy_ring_yaw) |> move((0, 0, heavy_ring_z))
   part beam_stub = box((-0.09, -0.05, 0), (0.09, 0.05, 0.07)) |> bevel(0.006)
   part hanger_eye = (sweep(disc(eye_wire_radius)) along circle(eye_link_radius)) |> move((0, 0, -eye_wire_radius))

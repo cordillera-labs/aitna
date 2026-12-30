@@ -6574,6 +6574,39 @@ PR #41 found the defect. It existed before #41.
   because a slider can change a coupled table and leave the rig record as it
   was. The `rig_key` formula does not change, so the Rust key stays equal.
 
+## A shared sort for cold call sites saves little of the wasm download (2026-12-29)
+
+Each `sort_by` with its own closure is a full copy of the standard sort. The module holds 554
+such functions, 674 kB before compression (tree `bdf80aa2`, after `wasm-opt -O1`). They
+compress well: with ALL their bodies cut out, the brotli size falls by 7.1 %, and by 5.1 %
+for the sorts that are not in a dependency.
+
+One helper sorts an index list through a `dyn Fn` and then moves the elements. A trial on 12
+cold sites saved 7,469 bytes, 0.46 %, which is 91 % of what a cut of these bodies saves. The
+ten largest groups can save 1.4 % at most. An estimate for ALL cold sites is 3.6 %, for about
+100 edits, so the trial was dropped. To measure such an idea before any code: cut the
+function bodies from the finished module and compress it again.
+
+## The JSON form of `geo` costs little, except in a model with much evaluation (2026-12-29)
+
+`PartNode::geo` is a `serde_json::Value`, and `realize_part_in` decodes it to a `Geo`. This
+looks like a large cost. A count of instructions (callgrind, native, tree `13899520`) says
+that it is not, for two of three models. "JSON" is the own cost of the functions of serde
+and of `Value`; the memory that they allocate counts under "memory".
+
+| Model | Command | JSON | Memory | Mesh kernel | Exact numbers |
+|---|---|---|---|---|---|
+| `hexapod` | `review` | 1 % | 34 % | 42 % | 0 % |
+| `night_runner` | `review` | 1 % | 39 % | 35 % | 2 % |
+| `speedway`, an early draft | `export glb` | 13 % | 39 % | 2 % | 19 % |
+
+- **A decode that borrows the `Value` gave no gain that we could measure.**
+  `Geo::deserialize(v)` in place of `from_value(v.clone())` gave the same bytes and the same
+  time on the speedway of `9b19ff72`, so the change was dropped.
+- **The clip bake is the larger cost there.** `anim::bake_clip_shared` takes 40 % of the
+  instructions of that speedway export, because it evaluates the shapes again. A compile of
+  the joints without the shapes removes that work and a part of the JSON cost with it.
+
 ## `wasm-opt -Oz` makes the first frame slower (2026-12-29)
 
 `build-wasm.sh` ran `wasm-opt -Oz`. The module without `wasm-opt` is faster, and `-O1` is

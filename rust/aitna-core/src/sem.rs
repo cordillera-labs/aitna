@@ -1208,6 +1208,10 @@ impl Sem {
         // after `check_relation_resolution` and before the anim checks, mirroring
         // the reference call order (886 between 885 and 887).
         self.check_instances(body);
+        // I-CYCLE / W-PHASE-SEAM: symmetry that is written by hand (`symmetry.rs`).
+        for (at, code, msg) in crate::symmetry::lints(body, &|h| self.is_stamp_head(h, true)) {
+            self.err_at(at, code, msg);
+        }
         // W-ANIM-MULTI (`check_anim_composition`, checker.py 2316): two or more
         // animated params that each hand-drive a rigid TRANSFORM (not a joint) —
         // the renderer composes only ONE transform channel per pass, so the extra
@@ -3054,41 +3058,52 @@ impl Sem {
             })
             .collect();
         for st in body {
-            let (pname, value) = match &st.kind {
-                StmtKind::Named { tag: NamedTag::Part, name, value } => (name, value),
-                _ => continue,
-            };
-            // the stamping call under any pipe (`while isinstance(call, A.Pipe):
-            // call = call.left`), then its `of {…}` block.
-            let mut cur = value;
-            while let ExprKind::Pipe(l, _) = &cur.kind {
-                cur = l;
+            if let StmtKind::Named { tag: NamedTag::Part, name, value } = &st.kind {
+                self.cur_span = st.span;
+                self.check_stamp(name, value, &animated, &mut HashSet::new(), 0);
             }
-            let (head_call, pos, _named, clauses) = peel_clauses(cur);
-            let head = match head_call {
-                Some(Expr { kind: ExprKind::Call { head, .. }, .. }) => match &head.kind {
-                    ExprKind::Name(h) => h.as_str(),
-                    _ => continue,
-                },
-                _ => continue,
-            };
-            if !self.is_stamp_head(head, false) {
-                continue;
+        }
+    }
+
+    /// `_check_stamp`: [`Self::check_instances`] for one layout and each layout inside it. A
+    /// layout in the body of a layout, or in its list, makes instances too.
+    fn check_stamp(
+        &mut self,
+        pname: &str,
+        node: &Expr,
+        animated: &HashSet<String>,
+        said: &mut HashSet<String>,
+        depth: u32,
+    ) {
+        // the stamping call under any pipe or block
+        let mut cur = node;
+        loop {
+            match &cur.kind {
+                ExprKind::Pipe(l, _) => cur = l,
+                ExprKind::Closure { params, body } if params.is_empty() => cur = &body.result,
+                _ => break,
             }
-            // `call.blocks.get("of")` → the closure body's result expression. The
-            // reference passes `block.body` (the closure body); the Rust `of`
-            // clause holds an `Expr::Closure` whose `body.result` is that expr.
-            let of_body = clauses.iter().find_map(|(w, a)| match &a.kind {
-                ExprKind::Closure { body, .. } if w == "of" => Some(body.result.as_ref()),
-                _ => None,
-            });
-            let of_body = match of_body {
-                Some(b) => b,
-                None => continue,
-            };
-            let ins = match self.instanced_subshape(of_body) {
-                Some(i) => i,
-                None => continue, // not a jointed instance → fine
+        }
+        let (head_call, pos, _named, clauses) = peel_clauses(cur);
+        let Some(Expr { kind: ExprKind::Call { head, .. }, .. }) = head_call else { return };
+        let ExprKind::Name(head) = &head.kind else { return };
+        if depth > 16 || !self.is_stamp_head(head, true) {
+            return;
+        }
+        // the body of the closure, or each entry of the list
+        let bodies: Vec<&Expr> = clauses
+            .iter()
+            .find(|(w, _)| w == "of")
+            .map(|(_, a)| match &a.kind {
+                ExprKind::Closure { body, .. } => vec![body.result.as_ref()],
+                ExprKind::List(items) => items.iter().collect(),
+                _ => Vec::new(),
+            })
+            .unwrap_or_default();
+        for of_body in bodies {
+            self.check_stamp(pname, of_body, animated, said, depth + 1);
+            let Some(ins) = self.instanced_subshape(of_body) else {
+                continue; // not a jointed instance → fine
             };
 
             // E-INSTANCE: `map (place …) of {…}` — a FrameSet where a count is
@@ -3128,15 +3143,17 @@ impl Sem {
                     .as_ref()
                     .is_some_and(|i| i.handles.iter().any(|h| h.coupled)),
             };
-            if !coupled
-                && !animated.is_empty()
-                && ins
-                    .named
-                    .iter()
-                    .map(|(_, v)| v)
-                    .chain(ins.pos.iter())
-                    .any(|v| refs_any(v, &animated))
+            if coupled || said.contains(&ins.sname) {
+                continue;
+            }
+            if ins
+                .named
+                .iter()
+                .map(|(_, v)| v)
+                .chain(ins.pos.iter())
+                .any(|v| refs_any(v, animated))
             {
+                said.insert(ins.sname.clone());
                 self.err(
                     "I-INERT",
                     format!(
@@ -3144,6 +3161,21 @@ impl Sem {
                          joints couple to one (every DOF is independent, `-> dof: kind …`). The \
                          instances won't move — couple a joint with `-> dof = <expr using the \
                          param>`.",
+                        ins.sname
+                    ),
+                );
+            } else if head == "chain" && ins.named.is_empty() && ins.pos.is_empty() {
+                // a chain links its copies through the DOF of the segment, so a segment
+                // with a free DOF makes a straight stack. (A free DOF in another layout is
+                // normal: the keys of a keypad wait for the engine.)
+                said.insert(ins.sname.clone());
+                self.err(
+                    "I-INERT",
+                    format!(
+                        "part '{pname}': this `chain` stacks '{}', and none of its joints couple \
+                         to a param (every DOF is independent, `-> dof: kind …`). The chain can't \
+                         bend — couple the root joint with `-> dof = <expr using a param>` and \
+                         pass that param per copy.",
                         ins.sname
                     ),
                 );
@@ -13586,7 +13618,7 @@ fn pyg(x: f64) -> String {
 
 /// Parse a `Num` token to a value (`A.Num.val`): a trailing `%` is a percent
 /// (÷100), else a plain float. `None` when it isn't a finite literal.
-fn const_num(s: &str) -> Option<f64> {
+pub(crate) fn const_num(s: &str) -> Option<f64> {
     if let Some(p) = s.strip_suffix('%') {
         return p.parse::<f64>().ok().map(|x| x / 100.0);
     }
