@@ -293,8 +293,9 @@ def _finish(o, spec, c, like):
     return c
 
 
-def sample2(o, spec, x, y):
-    """The 2-D reading of a leaf at `(x, y)`: linear RGB (`texbake::sample`)."""
+def sample2(o, spec, x, y, phase=0.0):
+    """The 2-D reading of a leaf at `(x, y)`: linear RGB (`texbake::sample`). `phase` is
+    that of `sample3`."""
     s = spec["scale"]
     base, accent = spec["base"], spec["accent"]
     k = spec["kind"]
@@ -313,8 +314,12 @@ def sample2(o, spec, x, y):
         d = clamp01(o, voronoi_f1_2(o, x * s, y * s, 1.0, spec["period"]))
         c = mix3(base, accent, d)
     elif k == "wave":
-        f = 0.5 + 0.5 * o.sin(x * s * 20.0 / PI)
+        f = 0.5 + 0.5 * o.sin(x * s * 20.0 / PI + 2.0 * PI * phase)
         c = mix3(base, accent, clamp01(o, f))
+    elif k == "rings":                                        # about the middle of the region
+        dx, dy = (x - 0.5) * s, (y - 0.5) * s
+        f = saw(o, o.sqrt(dx * dx + dy * dy) + phase)
+        c = mix3(base, accent, f) if spec["two_tone"] else [f, f, f]
     elif k == "noise":
         f = fbm2(o, x * s, y * s, spec["period"])
         c = mix3(base, accent, f) if spec["two_tone"] else [f, f, f]
@@ -484,11 +489,14 @@ def solid_coord(o, spec, p, lo, span):
 
     The default frame has normal +X and up +Z in object space: its local axes
     are x = Y, y = Z and z = X (local z is the normal, local y the up, local
-    x = y × z). A `pitch: d` leaf reads metres, `q = local(p) / d` (here as
+    x = y × z). A leaf with a `frame:` reads the axes of that frame (`framed_coord`).
+    A `pitch: d` leaf reads metres, `q = local(p) / d` (here as
     `local(p) · (1 / d)`, the spec's `scale`). A `scale: s` leaf reads the
     part's bounding box mapped to [0, 1] per axis, `q = s · local(g)` with
     `g = (p − lo) / span`, and 1/2 on an axis whose span is 0."""
     s = spec["scale"]
+    if spec.get("frame") or spec.get("stretch", 1.0) != 1.0:
+        return framed_coord(o, spec, p, lo, span)
     if spec.get("metric"):
         g = p
     elif o.numpy:
@@ -503,9 +511,56 @@ def solid_coord(o, spec, p, lo, span):
     return [g[1] * s, g[2] * s, g[0] * s]
 
 
-def sample3(o, spec, q):
+# The frame of a leaf that states none: `(origin, normal, up)`.
+DEFAULT_FRAME = ((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0))
+
+
+def rates(spec):
+    """`texbake::TexSpec::rates`: how fast the solid reading of a leaf changes along each
+    axis of the texture space; 0 is an axis with no pattern."""
+    _, z, y = spec.get("frame") or DEFAULT_FRAME
+    x = (y[1] * z[2] - y[2] * z[1], y[2] * z[0] - y[0] * z[2], y[0] * z[1] - y[1] * z[0])
+    long = 1.0 / spec.get("stretch", 1.0)
+    own = {"wave": (0.0, 0.0, long), "rings": (1.0, 1.0, 0.0)}.get(spec["kind"], (1.0, 1.0, long))
+    out = [math.sqrt(sum((own[i] * a[k]) ** 2 for i, a in enumerate((x, y, z)))) for k in range(3)]
+    return [r if r > 1e-6 else 0.0 for r in out]       # the rounding of a right angle
+
+
+def framed_coord(o, spec, p, lo, span):
+    """`solid_coord` of a leaf with a `frame:` (`texbake::framed_coord`): the frame
+    has the origin `c`, and the axes `a` = (y × z, y, z) with z its normal and y its
+    up. A `pitch:` leaf reads `q_i = a_i · (p − c) · s`. A `scale:` leaf reads the
+    box of the part as the axes see it: `a_i · p` mapped to [0, 1] over the eight
+    corners of the box. So its origin has no effect. `stretch:` divides the coordinate
+    along the normal."""
+    s, (c, z, y) = spec["scale"], spec.get("frame") or DEFAULT_FRAME
+    x = (y[1] * z[2] - y[2] * z[1], y[2] * z[0] - y[0] * z[2], y[0] * z[1] - y[1] * z[0])
+    out = []
+    for a in (x, y, z):
+        if spec.get("metric"):
+            t = a[0] * (p[0] - c[0]) + a[1] * (p[1] - c[1]) + a[2] * (p[2] - c[2])
+        else:
+            t = a[0] * (p[0] - lo[0]) + a[1] * (p[1] - lo[1]) + a[2] * (p[2] - lo[2])
+            e0, e1, e2 = a[0] * span[0], a[1] * span[1], a[2] * span[2]
+            low = o.minimum(e0, 0.0) + o.minimum(e1, 0.0) + o.minimum(e2, 0.0)
+            wide = _abs(o, e0) + _abs(o, e1) + _abs(o, e2)
+            flat = wide <= 1e-12
+            t = o.select(flat, 0.5, (t - low) / o.select(flat, 1.0, wide))
+        out.append(t * s)
+    out[2] = out[2] / spec.get("stretch", 1.0)
+    return out
+
+
+def saw(o, t):
+    """The field of `rings` at `t` rings: 0 at the start of a ring, up to 1 at its end
+    (`texbake::saw`)."""
+    return t - o.floor(t)
+
+
+def sample3(o, spec, q, phase=0.0):
     """The SOLID reading of a leaf at the kernel coordinate `q` (from
-    `solid_coord`): linear RGB (`texbake::sample3`)."""
+    `solid_coord`): linear RGB (`texbake::sample3`). `phase` moves the bands of a
+    `wave` or of `rings`, 1 for one band."""
     base, accent = spec["base"], spec["accent"]
     k = spec["kind"]
     if k in ("checker", "grid", "dots", "voronoi", "noise", "missing_texture"):
@@ -527,7 +582,10 @@ def sample3(o, spec, q):
         d = clamp01(o, voronoi_f1_3(o, x, y, z, 1.0))
         c = mix3(base, accent, d)
     elif k == "wave":
-        c = mix3(base, accent, band(o, z * WAVE_CYCLES))
+        c = mix3(base, accent, band(o, z * WAVE_CYCLES + phase))
+    elif k == "rings":
+        f = saw(o, o.sqrt(x * x + y * y) + phase)
+        c = mix3(base, accent, f) if spec["two_tone"] else [f, f, f]
     elif k == "noise":
         f = fbm3(o, x, y, z)
         c = mix3(base, accent, f) if spec["two_tone"] else [f, f, f]
@@ -566,9 +624,9 @@ def spec_of(tdef: dict, metric: bool = True) -> dict:
     if tdef.get("image"):
         return {"kind": "missing_texture", "scale": 8.0, "base": [1.0, 0.0, 1.0],
                 "accent": [0.03, 0.03, 0.03], "two_tone": True, "range": rng,
-                "period": 0, "tile_m": None, "metric": False}
+                "period": 0, "tile_m": None, "metric": False, "frame": None, "stretch": 1.0}
     pat = tdef.get("pattern") or "checker"
-    if pat not in ("checker", "grid", "dots", "voronoi", "wave", "noise"):
+    if pat not in ("checker", "grid", "dots", "voronoi", "wave", "noise", "rings"):
         pat = "gradient"       # gradient, and any unrecognised word
     # R14: `range:` remaps the RAW field. With no `colours:` a stated range
     # replaces the five two-tone patterns' default grey ends, and the output
@@ -583,7 +641,8 @@ def spec_of(tdef: dict, metric: bool = True) -> dict:
         tile_m = scale * max(float(pitch), 1e-6)
     return {"kind": pat, "scale": scale, "base": base, "accent": accent,
             "two_tone": two_tone, "range": rng, "period": period, "tile_m": tile_m,
-            "metric": bool(pitch)}
+            "metric": bool(pitch), "frame": tdef.get("frame"),
+            "stretch": float(tdef.get("stretch") or 1.0)}
 
 
 # The largest whole cell count `for_chart` gives a kernel (`texbake::MAX_CHART_CELLS`).
@@ -599,7 +658,7 @@ def for_chart(spec: dict) -> dict:
     at the leaf scale shows a seam there, so this gives the kernel a period of
     the whole unit cell: noise, voronoi and dots take `n = max(1, floor(scale +
     1/2))` cells and wrap their lattice modulo `n`; wave takes a whole number of
-    cycles. checker, grid and gradient keep the author's count, and a `pitch:`
+    cycles. checker, grid, rings and gradient keep the author's count, and a `pitch:`
     leaf (`metric`) keeps its own metric period."""
     if spec.get("metric") or spec.get("period", 0) > 0:
         return spec
@@ -637,18 +696,20 @@ STRIP_SUBSAMPLES = 4         # `texbake::STRIP_SUBSAMPLES`
 def strip_scale(node):
     """The repeat count `1 / pitch` of a tree that a strip can hold, or None
     (`texbake::TexNode::strip_scale`): a tree with a procedural leaf in which
-    every leaf is a `wave` with the same `pitch:`, and no image leaf."""
+    every leaf is a `wave` with the same `pitch:` in the default frame, and no
+    image leaf and no `phase`."""
     scales = []
 
     def walk(n):
         k = n[0]
         if k == "const":
             return True
-        if k == "image":
+        if k in ("image", "phase"):
             return False
         if k == "leaf":
             sp = n[1]
-            if sp["kind"] != "wave" or not sp.get("metric"):
+            if (sp["kind"] != "wave" or not sp.get("metric") or sp.get("frame")
+                    or sp.get("stretch", 1.0) != 1.0):
                 return False
             scales.append(sp["scale"])
             return True
@@ -720,11 +781,14 @@ def sample_at(o, node, s: Sample):
         like = s.uv[0]
         return [o.full(like, c[0]), o.full(like, c[1]), o.full(like, c[2])] if o.numpy \
             else list(c)
-    if k == "leaf":
+    if k in ("leaf", "phase"):
+        by = 0.0
+        if k == "phase":
+            by, node = luminance(sample_at(o, node[2], s)), node[1]
         if s.solid is not None:
             p, lo, span = s.solid
-            return sample3(o, node[1], solid_coord(o, node[1], p, lo, span))
-        return sample2(o, node[1], s.puv[0], s.puv[1])
+            return sample3(o, node[1], solid_coord(o, node[1], p, lo, span), by)
+        return sample2(o, node[1], s.puv[0], s.puv[1], by)
     if k == "image":
         return node[1].sample_with(o, node[2], s.uv[0], s.uv[1])
     if k in ("smoothstep", "clamp", "remap"):

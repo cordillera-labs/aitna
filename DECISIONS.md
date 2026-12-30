@@ -5593,6 +5593,24 @@ its place (`rust/aitna-wasm/src/realize/share.rs`).
 - **What it does not do.** Each part is still one draw call. Copies INSIDE one part (an array
   in a `part`) stay one mesh, because a mesh of core glTF has no copies in it.
 
+## Equal corners of a textured part are one vertex (2026-12-29)
+
+A textured part wrote one vertex for each corner of each triangle. Now two corners are one
+vertex when every attribute has the same bits: position, normal, tangent and each UV set
+(`rust/aitna-wasm/src/realize/merge.rs`). A reader that follows the indices gets the same
+bits at each corner, so no picture changes. With the short indices below, each of 346
+programs has a smaller file; the largest gain of a showcase is `night_runner`, 14.2 to
+9.0 MB.
+
+- **No tolerance.** A tolerance moves a surface or a texture, and it must be ruled for each
+  attribute. 0.0 and -0.0 are different bits, so they do not merge.
+- **An index has 16 bits** when the largest index of its primitive is below 65,535, and 32
+  bits if not. 65,535 is the restart value of a 16-bit list, so it is never an index.
+- **The vertices of a part without a texture do not change.** It had an indexed vertex array before, which
+  splits a vertex where the normals differ by more than `SAME_NORMAL`.
+- **A copy (section above) uses the vertices of the first copy** when its own UV sets and
+  tangents have one value at each of them. If not, it writes all its vertices.
+
 ## The mesh cache keys a shape by its whole payload (2026-12-29)
 
 The build session of the IDE keeps the realized mesh of a shape from one edit to the next
@@ -6181,3 +6199,26 @@ flicker".
 
 Alex: "yes to both, merge #119 and #135 once green". #119 gives warnings for symmetry that an author
 writes by hand and that has an error or a shorter form. #135 gives `linear(…) along path`.
+
+## Contact is touch or overlap, with no share of a size (RATIFIED by Alex 2026-12-29)
+
+The question was: switch to the "really touching" rule and fix the two models it caught? Alex:
+"1, 2, 4, 5 approved".
+
+- Two parts are in contact when their meshes touch or overlap. The only tolerance is what the meshes
+  lose there: the chord error of the curved faces that meet, plus the rounding. It is not a share of the
+  scene (0.003 of its diagonal, since `f1ba6db3`) and not a share of a part. RESEARCH, "`I-CARRY`'s
+  contact tolerance scaled with HALF the rotor's z-extent", has the case against a share of a part.
+- Measured on 357 programs: 99 rows of `I-LOOSE` go, and each was false. The result is the same at scale
+  0.01, 1 and 100. The write-up is `agent-plans/2026-12-29-contact-tolerance.md`.
+- The ground rule of `W-FLOAT` keeps its tolerance for now. It is known to be too large on a landscape.
+
+## `field(s)` retires (RATIFIED by Alex 2026-12-29)
+
+Each solid has a distance, so the word has no effect. It gives an error that says to remove it. In 0.2.0
+the checker accepts the word and the build refuses it, so no working program loses anything.
+
+## `--texture-size N` is the largest size, not the size of each texture (RATIFIED by Alex 2026-12-29)
+
+The texture rule chooses the size of each texture, and `N` limits it. In 0.2.0 the option gave each
+texture that size, also a plain one.

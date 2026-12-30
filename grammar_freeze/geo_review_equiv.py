@@ -429,11 +429,10 @@ DIVERGENCE_REASONS = {
         "error by accident. Measured (plan section J.7, rows 9 and 10): on "
         "`bench_grinder` the wheel face is x = 0.215 + 0.015 = "
         "0.22999999999999998 against the shaft cap x = 0.23, so the port "
-        "misses a true z-fight; on `conveyor_tee` the rail face is y = "
-        "0.1525 - 0.0125 = 0.13999999999999999 against the junction cap "
-        "y = 0.14, so a sliver of positive area makes a false z-fight. The "
-        "probes `flush_spindle_wheel` and `shared_edge_rails` hold it; the "
-        "exit is Part 3 with an exact vertex lowering for the exact prims.",
+        "misses a true z-fight. The probe `flush_spindle_wheel` holds it; the "
+        "exit is Part 3 with an exact vertex lowering for the exact prims. (The "
+        "false z-fight of `conveyor_tee`, over a sliver one rounding step wide, "
+        "is gone: `coincident_region` gives no region of that width.)",
     "reference-artifact":
         "the REFERENCE is wrong and the port is right: the reference reads "
         "an artifact of its own mesh, not the solid. Measured on `tower_crane` "
@@ -480,10 +479,6 @@ _KNOWN_STANDARD: dict[tuple[str, str, tuple[str, ...]], str] = {
     ('aitna/eval/programs/truss_probe.aitna', 'W-ZFIGHT', ('c_unknown', 'd_bare')):
         'shared-false-negative',
     ('aitna/eval/programs/bench_grinder.aitna', 'W-ZFIGHT', ('spindle', 'wheel')):
-        'vertex-rounding',
-    ('aitna/eval/programs/conveyor_tee.aitna', 'W-ZFIGHT', ('junction_cap', 'out_rail_a')):
-        'vertex-rounding',
-    ('aitna/eval/programs/conveyor_tee.aitna', 'W-ZFIGHT', ('junction_cap', 'out_rail_b')):
         'vertex-rounding',
     ('aitna/eval/programs/align_probe.aitna', 'W-ZFIGHT', ('stud_centred', 'stud_flat')):
         'f64-exactness',

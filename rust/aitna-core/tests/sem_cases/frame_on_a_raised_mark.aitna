@@ -1,0 +1,6 @@
+d = shape {
+  part b = cube(1)
+  surface tag = disc(0.2) on (planar(normal: (0, 0, 1)) on b)
+  emboss tag depth: 0.02
+  finish tag with: texture(pattern: wave, scale: 4, frame: frame(normal: (0, 1, 0)))
+}
