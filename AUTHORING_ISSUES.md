@@ -7940,3 +7940,21 @@ needs `roughness`. The same call of a local `fn` is `E-ARG`.
 the imported ones: the kind of the thing, the missing, unknown and double arguments, the sorts, the count and vector
 rules and the result of the `fn`. A generated test writes each case one time local and one time imported, and wants
 the same codes.
+
+## AF-449 — the seat of a `revolve` reads two different profile curves in the two kernels
+
+**Kind:** two kernels, two readings · `chart.py`, `chart.rs` · found by reading a merge (2026-12-30)
+
+**STATUS — OPEN.** No program is known that shows it.
+
+`chart.rs::revolve_seat` reads the profile with `meridian_pieces`, which also gives the outline of a FILLED profile.
+`chart.py::_revolve_seat` reads `_geo_path_pieces`, which gives nothing for a filled profile. So for a filled profile Rust makes a
+seat with the analytic depth, and Python makes none and would report `I-SEAT-APPROX`.
+
+These ways to put a part on such a solid do not reach the difference, on a cylinder and on a cone:
+
+- `attach g to:egg` and `grid(…) on p of { … }` are `E-SORT`: the revolve of a filled profile is a Solid.
+- `cylindrical(axis: (0, 0, 1)) on p` and `conical(axis: (0, 0, 1)) on p` give the same IR in both kernels.
+
+**Proposed fix.** `_revolve_seat` reads `_meridian_pieces`, as the other readers of a meridian in `chart.py` do. Add a case to the
+twin tests that calls the two functions with a filled profile.
