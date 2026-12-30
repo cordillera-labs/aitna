@@ -340,6 +340,10 @@ impl<'a, 'm> Walk<'a, 'm> {
                     self.expr(e, scopes);
                 }
             }
+            StmtKind::Break { subject, fracture } => {
+                self.expr(subject, scopes);
+                self.expr(fracture, scopes);
+            }
             StmtKind::Finish {
                 subject, material, inside, ..
             } => {

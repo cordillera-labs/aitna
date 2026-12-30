@@ -35,7 +35,7 @@ CLAUSE_BLOCK = {"of"}             # `of { … }` = the body closure (the only bl
 CLAUSE_EXPR = {"along", "from", "with"}
 # words that begin a statement (stop expression/arg gathering)
 STMT_KW = {"shape", "part", "anchor", "surface", "joint", "emit", "let", "fn",
-           "import", "param", "where", "attach", "animate", "finish",
+           "import", "param", "where", "attach", "animate", "finish", "break",
            "emboss", "engrave"}
 ANIM_MODES = vocab.ANIM_MODES              # single source (vocab) — shared with the checker
 ANIM_KEYARGS = {"period", "rate", "ease"}   # colon args after the mode
@@ -62,6 +62,17 @@ def applied_value_msg(bracket: str) -> str:
 def unit_glue_msg(op: str, operand: str) -> str:
     """The E-PARSE text for a spaced unit operator (`0.25 ◌`)."""
     return (f"`{op}` must be glued to its operand — write `{operand}{op}`, with no space.")
+
+
+def minus_glue_msg(t, after_result=False) -> str:
+    """The E-PARSE text for a prefix `-` with a space before its operand (`- x`), which starts
+    with the token `t`. After the word `result` of a block, the author can mean a subtraction."""
+    shown = t.val if t.kind in ("NUM", "IDENT") else "(…)" if t.val == "(" else "x"
+    text = f"a prefix `-` must be glued to its operand — write `-{shown}`, with no space."
+    if after_result:
+        text += (" The word `result` starts the value of a block. To subtract from a value with that "
+                 "name, give it another name.")
+    return text
 
 
 def unit_operand_msg(op: str, name: str = "") -> str:
@@ -405,6 +416,8 @@ class Parser:
             return self.parse_attach()
         if self.at_word("finish"):
             return self.parse_finish()
+        if self.at_word("break"):
+            return self.parse_break()
         if self.at_word("emboss", "engrave"):
             return self.parse_relief()
         if self.at_word("emit"):
@@ -416,6 +429,8 @@ class Parser:
             return self._finish(A.ExprStmt(t.line, t.col, expr=A.Bin(t.line, t.col, op="bare=",
                               left=A.Name(t.line, t.col, id=nm), right=self.parse_expr())))
         self._reject_sign_line()
+        if t.val == "breakable":
+            raise ParseError(vocab.BREAK_SYNTAX, t.line, t.col)
         raise ParseError(f"unexpected '{t.val or t.kind}' in shape body", t.line, t.col)
 
     def parse_param(self) -> A.Node:
@@ -790,6 +805,16 @@ class Parser:
         # table (spec) puts this in the checker layer.
         return self._finish(A.FinishStmt(t.line, t.col, target=target, material=material, uv=uv,
                                          inside=inside))
+
+    def parse_break(self) -> A.Node:
+        # break <part | [parts] | all> with:fracture(…): the parts break along one set of cracks
+        t = self.next()  # break
+        target = self.parse_postfix()
+        tk = self.peek()
+        if tk.kind != "KEYARG" or tk.val != "with":
+            raise ParseError(vocab.BREAK_SYNTAX, t.line, t.col)
+        self.next()
+        return self._finish(A.BreakStmt(t.line, t.col, target=target, fracture=self.parse_postfix()))
 
     def parse_relief(self) -> A.Node:
         # emboss <mark> depth:<d> [with:<m>]  /  engrave <mark> depth:<d> [with:<m>]
@@ -1273,7 +1298,12 @@ class Parser:
             self.next()
             return self._finish(A.Str(t.line, t.col, val=t.val))
         if t.kind == "SYM" and t.val == "-":
+            before = self.toks[self.i - 1] if self.i else None
             self.next()
+            x = self.peek()
+            if x.ws and x.kind not in ("EOF", "NEWLINE"):
+                raise ParseError(minus_glue_msg(x, before is not None and before.val == "result"),
+                                 t.line, t.col)
             # unary minus binds looser than a glued call/postfix so `-deg(20)`,
             # `-cos(θ)`, `-foo.bar` negate the WHOLE value, not just the head.
             return self._finish(A.Unary(t.line, t.col, op="neg", operand=self.parse_postfix()))

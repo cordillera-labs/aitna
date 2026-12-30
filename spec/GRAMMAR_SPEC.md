@@ -162,6 +162,10 @@ UNIT      one of:  °  ◌  — the postfix angle units, U+00B0 (degrees) and
 IMMEDIATE_UNIT
           a UNIT GLUED to the preceding token (no whitespace and no NEWLINE
           since it). The grammar takes only this form (§3.6).
+PREFIX_MINUS
+          a '-' GLUED to the token after it (no whitespace, no comment and no
+          NEWLINE between them). A prefix minus needs this form (§3.6). An
+          infix '-' takes each form.
 SYM       one of:  |>  ..  ->  <=  >=  ==  !=  ∪  ∩  ∖  ∂  ∅  √  •
                    ) ] { } , : * / + - < > = @ .
           ( and [ are NOT bare SYM: they always tokenize as the
@@ -259,7 +263,7 @@ not a raw parse error.
 1. The structural **statement keywords** and block delimiters:
 
 ```
-shape  part  let  fn  param  anchor  surface  joint  attach  finish
+shape  part  let  fn  param  anchor  surface  joint  attach  finish  break
 animate  emboss  engrave  emit  import  where  result
 ```
 
@@ -469,7 +473,7 @@ shape_stmt     ::= param_stmt | where_stmt | animate_stmt
                  | let_def   | fn_def
                  | part_stmt | anchor_stmt | surface_stmt
                  | joint_stmt | attach_stmt
-                 | finish_stmt | relief_stmt | emit_stmt
+                 | finish_stmt | break_stmt | relief_stmt | emit_stmt
 ```
 
 ### 3.1 Declarations
@@ -537,7 +541,7 @@ bare_range     ::= bare_dom_add '..' add_expr        (* '..' MANDATORY; the
                                                         NUM/-/√ lead *)
 bare_dom_add   ::= bare_dom_mul (('+' | '-') mul_expr)*
 bare_dom_mul   ::= bare_dom_un  (('*' | '/') at_expr)*
-bare_dom_un    ::= '-' unary | '√' unary | NUM postfix_op*
+bare_dom_un    ::= PREFIX_MINUS unary | '√' unary | NUM postfix_op*
                                             (* the leading atom of a BARE
                                                animate domain is exactly
                                                NUM / '-' / '√'; an IDENT- or
@@ -631,6 +635,8 @@ animates it; `travel`'s independent DOF defaults to `ratio in 0..1`.
 finish_stmt    ::= 'finish' operand finish_clause*         (* with: required *)
 finish_clause  ::= 'with:' operand | 'inside:' operand | 'uv:' IDENT
 
+break_stmt     ::= 'break' operand 'with:' operand         (* a part, a list of parts, or `all`; then `fracture(…)` *)
+
 relief_stmt    ::= ('emboss' | 'engrave') operand relief_clause*  (* depth: required *)
 relief_clause  ::= 'depth:' operand | 'with:' operand
 
@@ -675,7 +681,7 @@ coord_mul      ::= operand (('*' | '/') operand)*
                                            per coord; ∂ in a coordinate is
                                            grammatical (as today) and left to
                                            the checker's sort rules *)
-unary          ::= '-' unary
+unary          ::= PREFIX_MINUS unary
                  | '∂' unary
                  | '√' unary
                  | postfix
@@ -685,7 +691,7 @@ postfix_op     ::= call_args                                (* f(…) — IMMEDI
                  | '.' IDENT                                (* field / port read *)
                  | call_clause                              (* §3.7 *)
 subscript      ::= IMMEDIATE_LBRACK expr ']'
-operand        ::= ('-' | '∂' | '√') operand
+operand        ::= (PREFIX_MINUS | '∂' | '√') operand
                  | atom (call_args | subscript | '.' IDENT)*
                                                             (* postfix WITHOUT clauses —
                                                                all clause/statement
@@ -835,12 +841,22 @@ Whitespace notes (the *only* two that remain, both at the token level):
   after **any** postfix base, including a parenthesized expression — `(f)(x)`
   is `)` then `IMMEDIATE_LPAREN`, a call. *(Q3 resolved: strict-with-steer.)*
 - `-` is infix in `add_expr` and prefix in `unary`; with no juxtaposed
-  arguments the two never compete, so **whitespace around `-` carries no
-  meaning**. `√` likewise is a plain prefix operator: `√2`, `√ 2`, `√x`,
+  arguments the two never compete. So whitespace never selects between them:
+  `a - b`, `a -b` and `a-b` are one subtraction. **A prefix `-` is glued to its
+  operand** (ruled 2026-12-30): the parser refuses `- x`, and the message says
+  "write `-x`". This does not bring back the glued-against-spaced class that the
+  freeze removed. There, one text had two meanings and a space selected one. Here a
+  spaced prefix `-` has no meaning at all, so a space can cause a refusal and never
+  another result. `--x` is two prefix signs, and each is glued. `√` stays a plain
+  prefix operator: `√2`, `√ 2`, `√x`,
   `√(a+b)`, `√√2` — gluedness is style (S-SQRT prefers glued), not grammar.
 
 Unary binds looser than postfix: `-deg(20)` and `√x.len` negate/root the
 whole postfix value (`√(x.len)`, `-(deg(20))`).
+
+**`-x` denotes `x * -1`** (ruled 2026-12-30), on each sort that `*` scales by a number:
+the numeric sorts, `Vec`, `Range` and `Texture`. It has no rule of its own. Another sort
+parses, and the checker refuses it (`E-SORT`).
 
 ### 3.7 Calls, arguments, clauses
 
@@ -919,6 +935,8 @@ seam the M4 repair closed for the *locals* case (mandatory `result`); the same
 seam reopened at the zero-local `result` the same repair permitted. Resolving it
 toward the marker loses nothing — `result` is reserved and unbindable (§1.4), so
 `result - x` ("subtract from a variable `result`") is never a meaningful reading.
+The marker arm then reads `- x` as a prefix minus with a space, so the parser refuses
+`{ result - x }` and says "write `-x`" (§3.6). `{ result -x }` returns `-x`.
 (`-` is the only operator affected: `+ * / .. |> ∪ …` are infix-only, so the bare
 arm can't start with them after `result`; `∂ √` are prefix-only, so only the
 marker arm applies.) The `expr_no_initial_result` production above defines the bare
@@ -1284,8 +1302,8 @@ Python `parser_postfreeze`, and the shared checker by
   and (3) safe to reject mid-edit. Examples: retired juxtaposition (`cyl 0.3
   0.2`), spaced call paren, non-associative comparison, `empty Solid` (vs
   `empty(Solid)`), the `=` DOF default, the animate bare-domain start-set,
-  the operand and the gluedness of an angle unit (`frac◌`, `0.25 ◌`), and the
-  one-statement-per-line rule (§1.6).
+  the operand and the gluedness of an angle unit (`frac◌`, `0.25 ◌`), a prefix `-`
+  with a space (`- x`), and the one-statement-per-line rule (§1.6).
 
 - **CHECKER layer** — the grammar parses **permissively** and the *shared*
   checker rejects with a named code. Required when the rule is any of:

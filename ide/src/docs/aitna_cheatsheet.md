@@ -33,6 +33,8 @@ hidden state (§3.8, §12).
 ```
 (a, b, c)   vector / tuple — fixed-arity coords (Vec3/Vec2):  move((0,0,1)), at:(0,0,0.35)
 [a, b, c]   list — variable ordered collection:  group([a,b]), polygon([p0,p1]), emit [x,y]
+            one name has ONE declaration in a file, a shape or a block: a second `part body` is E-BIND
+            one number is no vector: `move(1)` and `frame(normal: 1)` are E-SORT (`scale(2)` is a uniform size)
             `[…]` vs `(…)`: same role you LOOP → list; distinct roles you NAME → tuple (type may vary in either)
             NO SUBSCRIPT — `x[k]` is refused; see "Why there is no indexing" below
 <a, b, c>   choice set — enumerated param domain:  count in <3,4,6>
@@ -159,7 +161,7 @@ align(<frame>)            arm |> align(dock @ center) pose AT a frame (orient +Z
 
 There is **no** `rotate axis:… angle:…` form — rotation is `rotx/roty/rotz(angle)`
 (one axis) or `rotate(angle, (x,y,z))` (arbitrary axis: angle + an axis VECTOR, grouped
-like `move`/`scale` — NOT bare scalars), or `rotate(angle, <frame>)` (axis line from the
+like `move`/`scale` — NOT bare scalars, and not the word `x`, which only `mirror` takes), or `rotate(angle, <frame>)` (axis line from the
 frame). The ONE named arg a rotation takes is `about:`; any other `name:` argument on a
 transform is an error. The angle arg's SORT is checked: a `Distance`/`Length`/`Ratio`-
 sorted value (a declared `param d: distance`, etc.) is E-SORT ("rotation takes an
@@ -206,7 +208,7 @@ local swing plane, rotated to its compass position.
 | `Edges` | `edges(s)` → `[Path]` · selective `bevel` needs it |
 | `Planar` | `extrude`/`fuse`/`inset` need it (a flat region) |
 | `Closed` | `extrude` profiles & `fill` need it; for `loft`/`sweep`/`revolve` it picks seamless-tube vs open-sheet (SORT picks Surface vs Solid, §sweeps) · `∂ closed = ∅` |
-| `OneSided`/`TwoSided` | `disc` is OneSided · `quad … \|> double_sided(front:a, back:b)` (names 2 sides; survive `thicken`/`extrude` as the slab's 2 faces — bind materials by name) |
+| `OneSided`/`TwoSided` | `disc` is OneSided · `quad … \|> double_sided(front:a, back:b)` (names 2 sides; survive `thicken`/`extrude` as the slab's 2 faces — bind materials by name); of a Solid it is E-SORT |
 | `Framed` | `sweep … along p` needs it (E-CAP) · `path @ t` → Frame when Framed, a bare point when not |
 | `Uniform` | `place`/`radial` output → `InstancedMesh` |
 
@@ -539,7 +541,7 @@ linear    linear(count:8, offset:(1,0,0), at:(0,0,1)) of { rung }   (in free spa
             `offset:0.04` = the distance between two copies ALONG the path, about its middle. `up:(0,0,1)` = each
             copy stands upright on a slope (posts, trees); `roll:90°` = a turn about the path. Not `at:`/`gap:`.
             Left and right feet: `linear(count:14) along route of [boot, boot |> scale((1,-1,1))]`
-ring      ring(count:6, radius:2, at:(0,0,1), start:(pi/4)) → FrameSet  (or positional: ring(6, 2); start:θ rotates the ring)
+ring      ring(count:6, radius:2, at:(0,0,1), start:(pi/4)) → FrameSet  (or positional: ring(6, 2); start:θ rotates the ring; no radius is E-ARG)
 place     place(fs) of { pod }  ·  place(fs) of { f: Frame -> stud(f) }  ·  fs = ANY bare combinator (place(linear(…)/grid(…)/radial(…)))
             `place` poses `fs`'s own frames — it takes no `on S` clause (the chart that made those
             frames is already gone); an `on` clause is refused (E-ARG). Lay out directly on a
@@ -573,7 +575,8 @@ map       THREE modes: `map(count:n) of { i: index -> … }` = n copies paramete
             clause is refused (E-ARG). Lay out directly on a surface with
             `ring`/`grid`/`radial`/`linear(…) on S of { … }` instead.
 connect   connect(ringTop, ringBot) with strut(box, 0.16)  (one strut per pair; a frustum truss). The
-            profile is `box` or `cyl`, then the thickness: `strut(cyl, thickness: 0.05)`
+            profile is `box` or `cyl`, then the thickness: `strut(cyl, thickness: 0.05)`. Both operands are
+            FrameSets; one bar between two points is `sweep(disc(r)) along segment(p, q)`
 mirror    mirror(axis:x) of { wing }                    (reflected copies; plane through the origin)
           mirror(normal:(1,1,0)) of { wing }            ANY plane orientation — a true reflection about the plane ⊥ the normal
           mirror(axis:x, at:(0.4, 0, 0)) of { wing }    `at:` = a POINT on the mirror plane (works with axis:/normal:); default origin
@@ -592,8 +595,21 @@ fracture  solid |> fracture(dist:grid, nx:4, ny:1, nz:2, gap:0.02)              
           solid |> fracture(dist:voronoi, count:20, gap:0.01, seed:3)            ORGANIC shards (solid ∩ Voronoi-cell per seed)
             The 3-D sibling of `panel` — WHOLE-solid, NO `on <face>` host → a group of fragment solids. `dist:` — `grid`
             (block dice: nx/ny/nz) · `voronoi` (even shards) · `poisson` (varied shards); `count:` seeds (voronoi/poisson),
+            (`count:` or `seed:` with no `dist:` means `voronoi`, for `panel` too; `count:` with `dist: grid`, or `nx:` with
+            `voronoi`, is `E-ARG`: a setting that nothing reads),
             `gap:` the crack kerf (interior cuts recede gap/2, outer surface untouched). Use for debris, cracked/shattered
             rock, diced masonry/blocks. (Reach for `panel` for RAISED plating on a face; `fracture` genuinely SPLITS a solid.)
+            All its pieces stay one part. For pieces that a game can move, write `break`:
+break     break crate with: fracture(count:20, seed:3)            a STATEMENT. The part stays whole; a consumer that can use them gets the pieces.
+          break [board, line, inlay] with: fracture(count:14)     ONE set of cracks through several parts: a piece holds all that lies in one cell
+          break all with: fracture(nx:3, ny:2)                    each part of the shape
+            An old face keeps its finish, and a NEW face shows the material that fills the part (`inside:`). `gap:` is 0, so
+            the pieces fit together and their weights add up. `count: 25` gives 25 cells, and 25 pieces for a full block: a
+            cell that lies in a hole or outside a round part gives none. A hollow part breaks into pieces of its wall. A
+            part that is an instance breaks as a whole, and each copy by itself if the sub-shape has the `break`.
+            Parts that a joint moves against each other cannot be in one `break` (E-ARG): write one for each.
+            `aitna review --json` lists the pieces under `breaks`, with the weight and the centre of mass of each.
+            `aitna export glb crate.aitna` writes `crate.glb` and `crate.pieces.glb`: a physics body for each piece.
             ⚠ `panel`/`inset`/`fracture` take EVERY setting BY NAME — `panel(depth:0.2)`, never a bare positional
             (a bare positional is dropped, depth silently stays 0.04 → E-ARG flags it now). Only the piped subject is positional.
 coerce    hull(a, b, …)          (`mesh(…)` and `field(…)` are errors: use the solid itself)
@@ -1150,7 +1166,10 @@ TOP, offset ±half the drum length along Y. Measure the face to a Frame, read it
 The vector-arithmetic table is exactly four forms: `Vec ± Vec` component-wise,
 `Scalar × Vec` / `Vec × Scalar` and `Vec ÷ Scalar` scaling. `Vec × Vec`,
 `Vec ÷ Vec`, `Vec ± Scalar` and `Scalar ÷ Vec` are E-SORT — there is no
-component-wise product spelled `*` (DECISIONS, "Vector arithmetic"):
+component-wise product spelled `*` (DECISIONS, "Vector arithmetic"). A prefix `-` is `* -1`,
+for a vector too: `-v`. It touches its operand: `- v` is E-PARSE. The
+members `.normal`, `.up` and `.right` of a Frame are unit vectors here
+(`f.origin + f.normal * 0.1`):
 
 ```
 winch = shape {
@@ -1792,7 +1811,7 @@ let worn: Texture = mix((0.55, 0.57, 0.6), (0.45, 0.2, 0.1), mask: pattern(wave,
 #           colour texture; `mix((0, 0, 0), colour, mask: image)` scales by an image.
 #   a + b, a - b   one payload: two colours or two scalars (a number with a `colours:`
 #           texture is E-SORT — write (g, g, g)). Nothing is clamped.
-#   `t / 2` and `-t` are E-SORT: write `0.5 * t` and `-1 * t`.
+#   `-t` is `t * -1`. `t / 2` is E-SORT: write `0.5 * t`.
 # smoothstep(t, lo, hi)  the S-curve from 0 (where t ≤ lo) to 1 (where t ≥ hi). A
 #                        NARROW edge makes a hard-edged mask. lo ≠ hi (E-ARG); lo > hi
 #                        inverts it.

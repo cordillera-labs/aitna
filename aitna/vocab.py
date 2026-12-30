@@ -334,6 +334,7 @@ ARG_HINTS = {
     **{("round", k): "it is an exact arc. For flat faces write `bevel(r, segments: n)`"
        for k in ("segments", "cuts")},
     **{(h, k): _SPACING for h in ("ring", "radial") for k in ("gap", "spread")},
+    ("material", "breakable"): "a part breaks, and not its material: write `break a with: fracture(count: 8)`",
     ("pattern", "colours"): _COLOURED, ("pattern", "range"): _COLOURED,
     ("pattern", "decode"): _IMAGE_KEY, ("pattern", "filter"): _IMAGE_KEY,
     **{(h, "along"): _NO_RAIL for h in ("grid", "map", "place", "ring", "radial",
@@ -348,7 +349,8 @@ ARG_HINTS = {
 _COUNT = ("", ("count", "#0"), "`count:`, the number of copies")
 _BODY = "`of { … }`, the part that it copies"
 NEEDS = {
-    "ring": (_COUNT,), "radial": (_COUNT,),
+    "ring": (_COUNT, ("", ("radius", "#1"), "`radius:`, or every copy is in one place")),
+    "radial": (_COUNT,),
     "linear": (_COUNT,
                ("", ("offset", "#1", "on", "along"), "`offset:`, the step from one copy to the next, or every "
                 "copy is in one place"),
@@ -356,7 +358,8 @@ NEEDS = {
     "map": (_COUNT, ("", ("of",), _BODY)),
     "chain": (("", ("count",), _COUNT[2]), ("", ("of",), _BODY)),
     "place": (("", ("of",), _BODY),),
-    "mirror": (("", ("of",), "`of { … }`, the part that it reflects"),),
+    "mirror": (("", ("of",), "`of { … }`, the part that it reflects"),
+               ("", ("axis", "normal", "#0"), "its plane: `axis: x`, or `normal: (1, 0, 0)`")),
     "scatter": (("", ("on",), "`on <face>`, the surface that it covers"), ("", ("of",), _BODY)),
     "elbow": tuple(("", (k,), f"`{k}:`, {what}") for k, what in
                    (("from", "its first point"), ("via", "the point of its corner"),
@@ -382,6 +385,41 @@ ANGLE_ARGS = {
     "ring": ((2, "start"),), "radial": ((2, "start"),),
     "linear": ((9, "roll"),), **{h: ((0, ""),) for h in ("sin", "cos", "tan")},
 }
+
+
+# head -> its vectors, as in `ANGLE_ARGS`. One number is no vector there. A head that reads one number
+# as a uniform size or step (`scale`, `cube`, the `gap:` of `grid`) is not in the table.
+_PLACES = ((9, "at"),)
+_LAYOUTS = ("linear", "ring", "radial", "grid")
+VECTOR_ARGS = {
+    "move": ((1, ""),), "point": ((0, ""),), "segment": ((0, ""), (1, "")), "arc": ((0, "center"),),
+    "elbow": ((9, "from"), (9, "via"), (9, "to")), "section": ((1, ""),),
+    "frame": ((0, "origin"), (9, "normal"), (9, "up")), "pivot": ((0, "origin"), (9, "about"), (9, "normal")),
+    "linear": ((1, "offset"), *_PLACES), "ring": _PLACES, "radial": _PLACES, "grid": _PLACES,
+    "mirror": ((9, "normal"), *_PLACES), "plane": ((9, "normal"), *_PLACES),
+    "planar": ((9, "normal"),), "cylindrical": ((9, "axis"),), "conical": ((9, "axis"),),
+    "spherical": ((9, "axis"),), "faces": ((9, "normal"), (9, "axis")), "edges": ((9, "direction"), (9, "normal")),
+}
+
+
+def vector_args(head, npos, words=()):
+    """The rows of `VECTOR_ARGS` for a call with `npos` operands and the clauses `words`: `point(1, 2, 3)`
+    takes three numbers, and a layout on a face or along a path reads lengths of it (Rust twin:
+    `signatures.rs::vector_args`)."""
+    if head == "point" and npos > 1 or head in _LAYOUTS and {"on", "along"} & set(words):
+        return ()
+    return VECTOR_ARGS.get(head, ())
+
+
+MIRROR_AXIS = ("the axis of `mirror` is the word `x`, `y` or `z`. For another plane write "
+               "`mirror(normal: (1, 1, 0)) of { … }`")
+
+
+def number_for_vector(what=""):
+    """The E-SORT text for one number where a vector goes: the argument `what` of a head, or `""` in
+    a build (Rust twin: `signatures.rs::number_for_vector`)."""
+    return (f"{what or 'this argument'} is a vector (x, y, z), got one number, which has no direction: "
+            f"write `(0, 0, 1)`, for example")
 
 
 def _short(x):
@@ -452,7 +490,36 @@ def word_error(head, named):
         if legal and word not in legal:
             got = f"`{word}`" if word else "a value"
             return f"`{k}:` of `{head}` takes {' or '.join(f'`{w}`' for w in legal)}, not {got}"
-    return None
+    return _unread_cells(head, dict(named))
+
+
+# The settings of each kind of cell. `dist: grid` counts its cells by axis, and the organic words
+# take a number of cells and a seed. `gap:` and `depth:` belong to both.
+GRID_CELLS = {"panel": ("rows", "cols"), "fracture": ("nx", "ny", "nz")}
+ORGANIC_CELLS = ("count", "seed")
+
+
+def cell_dist(named):
+    """The `dist:` of a `fracture` or a `panel` that does not write it. Only organic cells have a
+    count and a seed, so either word asks for them (Rust twin: `vocab.rs::cell_dist`)."""
+    return "voronoi" if any(k in named for k in ORGANIC_CELLS) else "grid"
+
+
+def _unread_cells(head, words):
+    """The E-ARG text for a setting that the cells of `dist:` do not read, or None (Rust twin:
+    `signatures.rs::unread_cells`)."""
+    grid = GRID_CELLS.get(head)
+    if grid is None:
+        return None
+    dist = words.get("dist") or cell_dist(words)
+    reads, other = (grid, ORGANIC_CELLS) if dist == "grid" else (ORGANIC_CELLS, grid)
+    k = next((k for k in other if k in words), None)
+    if k is None:
+        return None
+    of = "`dist: voronoi` and `dist: poisson`" if dist == "grid" else "`dist: grid`"
+    made = "" if "dist" in words else f", because `{next(k for k in ORGANIC_CELLS if k in words)}:` asks for it"
+    return (f"`{head}` does not read `{k}:` with `dist: {dist}`{made}. `{k}:` is a setting of {of}; "
+            f"`dist: {dist}` reads {', '.join(f'`{r}:`' for r in reads[:-1])} and `{reads[-1]}:`")
 
 
 def _lev(a, b):
@@ -488,6 +555,7 @@ NAME_ALIASES = {
     "torus": "`sweep(disc(r)) along (circle(R))`",
     "subtract": _MINUS, "minus": _MINUS, "sub": _MINUS,
     "add": _PLUS, "combine": _PLUS, "intersection": _BOTH,
+    "breakable": "`break a with: fracture(count: 8)`", "shatter": "`fracture`",
 }
 
 
@@ -644,6 +712,55 @@ def strut_error(profile):
 WITH_STRUT = "`connect(a, b) with` takes `strut(box, t)` or `strut(cyl, t)`"
 
 
+def connect_error(nth, got):
+    """The E-SORT text for operand `nth` (0 or 1) of `connect`, when it is `got` and no FrameSet
+    (Rust twin: `signatures.rs::connect_error`)."""
+    return (f"`connect(a, b)` joins the frames of two FrameSets, such as `ring(count: 6, radius: 1)`; "
+            f"got {got} as the {('first', 'second')[nth]} operand. For one bar between two points write "
+            f"`sweep(disc(0.05)) along segment(p, q)`")
+
+
+def twice_msg(kind, name, first, place):
+    """The E-BIND text for the second declaration of `name` in one `place` ("file", "shape" or
+    "block"); `first` is the kind of the first one (Rust twin: `signatures.rs::twice_msg`)."""
+    one = f", or write one part: `part {name} = a ∪ b`" if kind == first == "part" else ""
+    return (f"{kind} '{name}': this {place} already has a {first} with the name '{name}', so nobody can say "
+            f"which one a later `{name}` is. Give one of the two another name{one}")
+
+
+def two_sides_error(got):
+    """The E-SORT text for `double_sided` of the sort `got`, which is no Surface (Rust twin:
+    `signatures.rs::two_sides_error`)."""
+    repair = {
+        "Solid": ("A solid shows its outside from each direction, so remove `double_sided`, "
+                  "or write it before `thicken`"),
+        "Path": "Make a surface of it first: `fill(p) |> double_sided`",
+    }.get(got, "Write it on a surface: `quad(1, 1) |> double_sided`")
+    return f"`double_sided` shows both sides of a Surface, got {got}. {repair}"
+
+
+def minus_error(got):
+    """The E-SORT text for a prefix `-` on the sort `got`, which has no multiplication by a number:
+    `-x` is `x * -1` (Rust twin: `signatures.rs::minus_error`)."""
+    repair = {
+        "Solid": "; to cut it away write `a ∖ b`", "Surface": "; to cut it away write `a ∖ b`",
+        "Group": "; to cut it away write `a ∖ b`",
+        "Frame": "; for the direction of a frame `f` write `-f.normal`",
+    }.get(got, "")
+    return f"`-x` is `x * -1`: x is a number, a vector, a range or a texture, not {got}{repair}"
+
+
+def rotate_axis_error(got):
+    """The E-SORT text for the axis of `rotate`, when it is no vector and no Frame. `got` is the
+    sort, or the word `x`, `y` or `z` (Rust twin: `signatures.rs::rotate_axis_error`)."""
+    if got in ("x", "y", "z"):
+        vec = ", ".join("1" if w == got else "0" for w in "xyz")
+        return (f"the axis of `rotate` is a vector or a Frame, and `{got}` is only a word here: write "
+                f"`rot{got}(angle)` or `rotate(angle, ({vec}))`")
+    return (f"the axis of `rotate` is a vector or a Frame, got {got}: write "
+            f"`rotate(angle, (0, 0, 1))`")
+
+
 def fn_args_error(name, params, npos, named=(), kind="fn", words=(), by_name=(), optional=()):
     """The E-ARG text for a call of the user `fn` or `shape` `name` with an argument that has no
     parameter, that is there twice, or (`fn`) that is missing; else None. `words` are its clause
@@ -704,6 +821,35 @@ def arg_sort_error(kind, name, param, ann, sort):
     if said is None or sort in ("Any", "Empty") or sort in legal:
         return None
     return f"{kind} `{name}` needs {said} for `{param}: {ann}`, and this argument is a {sort} (§16.1)"
+
+
+BREAK_SYNTAX = "a `break` names its parts and its cracks: `break crate with: fracture(count: 20, seed: 3)`"
+BREAK_FORM = ("a `break` takes parts of this shape and its cracks: `break crate with: fracture(count: 20)`, "
+              "`break [board, inlay] with: fracture(…)` or `break all with: fracture(…)`")
+BREAK_TWICE = "part `{}` breaks two times. Its pieces come from one set of cracks: name it once"
+BREAK_JOINT = ("a `break` holds parts that move against each other ({}), and one piece cannot do that. "
+               "Write a `break` for each of them")
+MAP_OF_PIECES = ("the pieces of a `fracture` exist only in the mesh, so `map` cannot give you each one. "
+                 "For pieces that a game can move, write `break <part> with: fracture(…)`")
+
+
+def cracks_of_a_break(e):
+    """The settings of the `fracture(…)` of a `break`, which has no solid in it, or None."""
+    from . import ast as A
+    if isinstance(e, A.Name) and e.id == "fracture":        # `fracture()` with no argument
+        return {}
+    ok = isinstance(e, A.Call) and e.head == "fracture" and not (e.pos or e.blocks or e.clause_expr)
+    return e.named if ok else None
+
+
+def break_names(target, parts):
+    """The parts that the target of a `break` names, or None when it names something else."""
+    from . import ast as A
+    if isinstance(target, A.Name) and target.id == "all" and "all" not in parts:
+        return list(parts) or None
+    each = target.items if isinstance(target, A.ListLit) else [target]
+    names = [n.id for n in each if isinstance(n, A.Name) and n.id in parts]
+    return names if names and len(names) == len(each) else None
 
 
 # the texts of the errors of `inside:` (Rust twins: `signatures.rs`)

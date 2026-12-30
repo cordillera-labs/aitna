@@ -12,7 +12,7 @@
 mod realize;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use realize::realize_glb_native;
+pub use realize::{pieces_glb_native, realize_glb_native};
 pub use realize::{realize_glb, realize_glb_with_overlays, BuildSession, RealizeOut};
 
 use std::collections::HashMap;

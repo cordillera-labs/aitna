@@ -493,6 +493,12 @@ export const LANGUAGE_PAGES = [
   "also": "metres, millimeters, mm, cm, inches, degrees, radians, axis, coordinate system, z-up, y-up, forward, front, left, right, origin, scale"
  },
  {
+  "name": "together/a-crate-that-breaks",
+  "title": "A crate that breaks",
+  "summary": "A painted crate with oak inside, and one line that breaks it into pieces that a game engine can drop.",
+  "also": "break, breakable, destructible, destruction, shatter, smash, debris, pieces, rigid body, physics, mass, collision, Godot, game asset, cell fracture, RigidBody3D"
+ },
+ {
   "name": "together/boards-with-one-look",
   "title": "One look for many boards",
   "summary": "A shelf whose finish the user picks by name, with the grain along each board, upright and flat.",

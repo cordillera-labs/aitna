@@ -889,6 +889,14 @@ class Finish:
     covers: bool = field(default=False, metadata={"wire": "nondefault"})
 
 
+@dataclass
+class Break(Finish):
+    """One `break` statement. It moves with the finishes through the instances of a shape,
+    because a name of a part changes for both in one way. `ir.compile_ir` takes it out of the
+    list, so no backend sees it as a finish. `target` is ("break", names)."""
+    fracture: "Fracture" = None                  # its `child` is None: the parts are the solids
+
+
 # --------------------------------------------------------------------------- #
 #  Provenance — per-node SOURCE identity that rides into realized faces        #
 # --------------------------------------------------------------------------- #
