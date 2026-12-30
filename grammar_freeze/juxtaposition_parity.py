@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 juxtaposition_parity — pins TWO retired-juxtaposition-family PARSE-ERROR
-MESSAGES byte-identical across the reference and Rust front ends.
+MESSAGES, and the one of a number with an exponent, byte-identical across the reference and Rust front ends.
 
 Nothing else gates this. `oracle.py`/`negatives_check.py` assert only that a
 juxtaposed-call source REJECTS (parsed==False), never what it says.
@@ -106,9 +106,65 @@ APPLIED_VALUE = [
     ("grouped division subscripted with a multi-item bracket",
      "t = shape { part p = cube((0.5/2)[1,2]) }",
      f"unexpected '[': {APPLIED_MSG}"),
+    ("a call applied like a call",
+     "t = shape { part p = cube(1)(2) }",
+     f"unexpected '(': {APPLIED_MSG}"),
+    ("a place applied like a call",
+     "t = shape { part p = (s @ center)(2) }",
+     f"unexpected '(': {APPLIED_MSG}"),
     ("vector literal applied like a call",
      "t = shape { part p = cube((1,2,3)(4)) }",
      f"unexpected '(': {APPLIED_MSG}"),
+]
+
+# (name, source, expected FULL message) for a number with an exponent (AF-437): it lexes as
+# a number and a glued name, and the text shows the same value with its digits.
+def _exponent(num, repair):
+    return (f"exponent {num}", f"t = shape {{ part p = cube({num}) }}",
+            f"`{num}`: a number has no exponent; write {repair}.")
+
+
+EXPONENT = [
+    _exponent("1e-05", "`0.00001`"),
+    _exponent("1.5E3", "`1500`"),
+    _exponent("2e+3", "`2000`"),
+    _exponent("1.25e1", "`12.5`"),
+    _exponent("12.50e-1", "`1.25`"),
+    _exponent(".5e2", "`50`"),
+    _exponent("0.0e2", "`0`"),
+    _exponent("1e400", "all its digits"),
+    _exponent("1e99999999999999999999", "all its digits"),
+]
+
+# The value of a DOF in the form of a default (AF-443).
+def _dof(dof, value):
+    return (f"dof {dof}", f"t = shape {{\n  joint j = slide b to: c -> {dof}\n}}",
+            f"a DOF takes no `=`: write its value at rest as `rest: {value}`, and its range as `in lo..hi`.")
+
+
+DOF = [
+    _dof("t: distance = 0.4", "0.4"),
+    _dof("t : distance = 0.4", "0.4"),
+    _dof("t: distance in 0..1 = 0.4", "0.4"),
+    _dof("t: distance in 0..1 = open / 2", "…"),
+    _dof("t: distance rest: 0.2 = 0.4", "0.4"),
+]
+
+# A field and a clause on a value that takes none (AF-444).
+def _clause(word, expr):
+    return (f"clause {expr}", f"t = shape {{ part p = {expr} }}",
+            f"`{word}` belongs to a call or a name, and it follows another value: write the "
+            f"clause in the parentheses with its call")
+
+
+MISPLACED = [
+    ("a field of a number", "t = shape { let d = 0.y }", "a number has no field"),
+    ("a field of a decimal", "t = shape { let d = (1.5.y) }", "a number has no field"),
+    _clause("from", "1 from 0.6"),
+    _clause("of", "cube(2 of 1)"),
+    _clause("on", "cube(1) + 1 on b"),
+    _clause("on", "(planar(normal: (0, 0, 1)) + 1 on b) @ center"),
+    _clause("of", "place((ring(count: 3, radius: 1) |> rotz(1)) of { seg })"),
 ]
 
 # Sources that must NOT get EITHER message on EITHER side — the legal-follow
@@ -134,6 +190,7 @@ EXCLUSIONS = [
     ("missing-newline run-on, next stmt is a bare `name = expr` binding "
      "(Rust-only architectural difference — see parser.rs::juxtaposed_token)",
      "t = shape { part p = cube(1) } u = shape { part q = sphere(1) }"),
+    ("a name that only starts like an exponent", "t = shape { part p = cube(1) }\nu = shape { let e5x = 1\n  part p = cube(e5x) }"),
     ("legal grouped call — grouping is transparent, `(f)(x)` is just `f(x)`",
      "t = shape { part p = (cube(1)) }"),
     ("legal field-access head glued call",
@@ -194,6 +251,9 @@ def main() -> int:
 
     check_rule("JUXT", JUXTAPOSED)
     check_rule("APPLIED", APPLIED_VALUE)
+    check_rule("EXPONENT", EXPONENT)
+    check_rule("DOF", DOF)
+    check_rule("MISPLACED", MISPLACED)
 
     for name, src in EXCLUSIONS:
         py_ok, py_msg = py_reject(src)
@@ -204,10 +264,10 @@ def main() -> int:
             if rust_ok and msg in (rust_msg or ""):
                 fails.append(f"[RUST excl] {name}: wrongly got the {label} message: {rust_msg!r}")
 
-    n_j, n_a, n_e = len(JUXTAPOSED), len(APPLIED_VALUE), len(EXCLUSIONS)
+    n_j, n_a, n_e = len(JUXTAPOSED), len(APPLIED_VALUE) + len(EXPONENT) + len(DOF) + len(MISPLACED), len(EXCLUSIONS)
     if fails:
         print(f"=== JUXTAPOSITION/APPLIED-VALUE PARITY: {len(fails)} failure(s) "
-              f"(of {n_j} juxtaposed + {n_a} applied-value messages + "
+              f"(of {n_j} juxtaposed + {n_a} applied-value, exponent and DOF messages + "
               f"{n_e} exclusions checked) ===")
         for f in fails:
             print(f"  {f}")

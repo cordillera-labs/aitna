@@ -1,0 +1,5 @@
+let tan: Colour = (1, 0.5, 0)
+s = shape {
+  part a = cube(1)
+  finish a with: material(base_colour: tan)
+}
