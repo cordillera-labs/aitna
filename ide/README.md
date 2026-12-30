@@ -520,6 +520,20 @@ shows the material that fills the part. The cut belongs to the view: it changes 
 closed. An open part shows no cut face. The method and its limits are in
 [the plan](../agent-plans/2026-12-30-xray-view.md).
 
+## Pictures and films
+
+The export menu saves what the viewport shows, with the cut of the x-ray if it is on.
+
+| Button | File |
+|---|---|
+| `screenshot .png` | one picture. `no background` gives the model alone, and glass and a ghost stay translucent |
+| `capture .gif` | one cycle of the animation, 24 frames, at most 480 px |
+| `motion .webm` | one cycle of the animation, 30 frames for each second, at most 30 s |
+| `x-ray .webm` | the cut moves from the outside to its place and back, in 4 s; a channel that plays goes on |
+
+`src/film.js` encodes a film frame by frame, so a slow machine gives the same film as a fast one. It needs
+WebCodecs, and a browser without it says so.
+
 ## Share by URL
 
 `share` computes a link that carries the whole design: source, camera pose,

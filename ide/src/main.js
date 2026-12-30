@@ -1805,6 +1805,7 @@ function renderCaptureFrame(phaseOverride, view = captureView()) {
         if (m) mesh.matrix.set(...m); else mesh.matrix.identity();
       }
     }
+    explosion.frame((name) => pw.get(name), (name) => partMeshes.get(name) || []);
   }
   const gizmoWas = gizmoHelper.visible;
   const selWas = selBoxHelper.visible;
@@ -1822,22 +1823,22 @@ function renderCaptureFrame(phaseOverride, view = captureView()) {
 // stated anywhere. A capture instead resizes the renderer to a fixed long edge
 // at pixel ratio 1, renders, reads back, and restores. The aspect ratio still
 // follows the viewport, which is what keeps the visitor's framing honest.
+// A picture and a film take their edge from the export menu.
 const CAPTURE_LONG_EDGE = 1280;
 
-function captureSize() {
+function captureSize(edge = CAPTURE_LONG_EDGE) {
   const size = renderer.getSize(new THREE.Vector2());
   const w = Math.max(1, size.x), h = Math.max(1, size.y);
-  const s = CAPTURE_LONG_EDGE / Math.max(w, h);
+  const s = edge / Math.max(w, h);
   return { w: Math.max(1, Math.round(w * s)), h: Math.max(1, Math.round(h * s)) };
 }
 
 // Run `fn(width, height)` with the renderer sized for a capture, then restore
 // the viewport exactly. `camera` takes the capture aspect for the duration.
-function withCaptureSize(cam, fn) {
+function withCaptureSize(cam, fn, { w, h } = captureSize()) {
   const prevRatio = renderer.getPixelRatio();
   const prev = renderer.getSize(new THREE.Vector2());
   const prevAspect = cam.aspect;
-  const { w, h } = captureSize();
   // The picture has no controls in it, so a model that nobody moved stands in its middle.
   const shift = cam === camera && framed && !cameraMoved() && cam.view?.enabled;
   if (shift) cam.view.enabled = false;
@@ -1889,21 +1890,55 @@ function readFrameRgba(w, h) {
 // canvas. `toBlob` resolves later, while `withCaptureSize` restores the
 // viewport size in the same task — and a resize clears the drawing buffer. The
 // readback closes that race: the bytes leave WebGL before anything is restored.
-function screenshotBlob(view = captureView()) {
+function screenshotBlob(view = captureView(), { edge, clear = false } = {}) {
   const pixels = withCaptureSize(view.camera, (w, h) => {
-    renderCaptureFrame(null, view);
-    return { data: readFrameRgba(w, h), w, h };
-  });
+    const gl = renderer.getContext();
+    // a browser gives a smaller buffer than it was asked for, with no error
+    if (gl.drawingBufferWidth !== w || gl.drawingBufferHeight !== h) return null;
+    return { data: clear ? readClearRgba(w, h, view) : (renderCaptureFrame(null, view), readFrameRgba(w, h)), w, h };
+  }, captureSize(edge));
+  if (!pixels) return Promise.resolve(null);
   const c = document.createElement("canvas");
   c.width = pixels.w; c.height = pixels.h;
   c.getContext("2d").putImageData(new ImageData(pixels.data, pixels.w, pixels.h), 0, 0);
   return new Promise((resolve) => c.toBlob(resolve, "image/png"));
 }
 
+// The model alone, with no ground. The canvas has no alpha, so this takes the frame on black (`b`)
+// and on white (`w`). A pixel with the colour `c` and the coverage `a` gives `b = a c` and
+// `w = a c + (1 - a) 255`. So `a = 1 - (w - b) / 255` and `c = b / a`, also for an edge and for a ghost.
+function readClearRgba(w, h, view) {
+  const { background } = view.scene;
+  const hidden = (view.poses
+    ? [grid, anchorRoot, mountRoot, paintRoot, hoverBoxHelper, dimLine, labelSprite]
+    : view.scene.children.filter((o) => o.userData.ground)).filter((o) => o.visible);
+  for (const o of hidden) o.visible = false;
+  try {
+    const [black, white] = [0x000000, 0xffffff].map((ground) => {
+      view.scene.background = new THREE.Color(ground);
+      renderCaptureFrame(null, view);
+      return readFrameRgba(w, h);
+    });
+    for (let i = 0; i < black.length; i += 4) {
+      const gap = [0, 1, 2].reduce((n, k) => n + white[i + k] - black[i + k], 0) / 3;
+      const alpha = Math.min(1, Math.max(0, 1 - gap / 255));
+      for (let k = 0; k < 3; k++) black[i + k] = alpha ? black[i + k] / alpha : 0;
+      black[i + 3] = 255 * alpha;
+    }
+    return black;
+  } finally {
+    view.scene.background = background;
+    for (const o of hidden) o.visible = true;
+  }
+}
+
+// What the export menu says about a picture and a film.
+const pictureOptions = () => ({ edge: Number($("picture-size").value), clear: $("picture-clear").checked });
+
 async function captureScreenshot() {
   if (!curPath) return;
-  const blob = await screenshotBlob();
-  if (!blob) { pill("pill-build", "screenshot failed: canvas produced no image", "err"); return; }
+  const blob = await screenshotBlob(captureView(), pictureOptions());
+  if (!blob) { pill("pill-build", "screenshot failed: choose a smaller picture", "err"); return; }
   const stem = displayName(curPath).replace(/\.aitna$/i, "") || "design";
   downloadBlob(blob, `${stem}.png`);
   pill("pill-build", `saved ${stem}.png`, "ok");
@@ -2021,7 +2056,58 @@ const GIF_FRAMES = 24;      // one full cycle, sampled evenly
 // an explicit, one-shot action with a progress pill, so the honest option is
 // to AWAIT the rebuild — a wrong file is worse than a slow one. The budget
 // below is the refusal boundary for a design far heavier than any of these.
-const GIF_GEOMETRY_BUDGET_MS = 45_000;
+const GEOMETRY_BUDGET_MS = 45_000;
+
+// One cycle of all channels together, in `count` frames. `draw(phases)` renders and reads a frame:
+// the drawing buffer does not survive the task boundary that an `await` crosses, so it does
+// both before its first `await`. Returns the text of a refusal, or null.
+async function eachFrameOfCycle(count, view, what, draw) {
+  const names = [...channels.keys()];
+  const saved = names.map((n) => {
+    const st = channels.get(n);
+    return { name: n, phase: st.phase, playing: st.playing };
+  });
+  // Which channels rebuild geometry, and so need the worker per frame.
+  const geomNames = view.poses
+    ? names.filter((n) => isGeometryChannel(channels.get(n)))
+    : [];
+  const savedParams = { ...paramVals };
+  const started = performance.now();
+  try {
+    for (let f = 0; f < count; f++) {
+      const phase = f / count;
+      if (geomNames.length) {
+        for (const n of geomNames) {
+          paramVals[n] = sweepValue(channels.get(n).meta, phase);
+        }
+        if (performance.now() - started > GEOMETRY_BUDGET_MS) {
+          return `${what} capture refused: this design rebuilds its `
+            + "geometry every frame and the rebuild is too slow to record a cycle";
+        }
+        pill("pill-build", `capturing ${what}… frame ${f + 1}/${count}`, "busy");
+        await recompile({ background: true });
+      }
+      await draw(new Map(names.map((n) => [n, phase])), f);
+    }
+    return null;
+  } finally {
+    // Restore the live channel state exactly — the capture must not leave the
+    // viewport mid-cycle relative to what the visitor had set.
+    for (const { name, phase, playing } of saved) {
+      const st = channels.get(name);
+      if (!st) continue;
+      st.phase = phase; st.playing = playing;
+      if (st.input) st.input.value = phase;
+      if (st.val) st.val.textContent = `${(phase * 100).toFixed(0)}%`;
+    }
+    if (geomNames.length) {
+      paramVals = savedParams;
+      await recompile({ background: true });
+    }
+  }
+}
+
+const cycleSeconds = () => Math.max(...[...channels.values()].map((st) => st.period || 1.6));
 
 // Render the whole GIF as bytes, with no browser download — the shared body
 // behind the click handler and the headless test hook (mirrors `screenshotBlob`
@@ -2033,78 +2119,33 @@ const GIF_GEOMETRY_BUDGET_MS = 45_000;
 async function gifBytes(view = captureView()) {
   if (!channels.size) return { ok: false, reason: "no animation channel" };
   await motion.done;             // a cycle of a rig that has no table yet stands still
-  const names = [...channels.keys()];
-  const saved = names.map((n) => {
-    const st = channels.get(n);
-    return { name: n, phase: st.phase, playing: st.playing };
-  });
-  // Which channels rebuild geometry, and so need the worker per frame.
-  const geomNames = view.poses
-    ? names.filter((n) => isGeometryChannel(channels.get(n)))
-    : [];
-  const savedParams = { ...paramVals };
-  const restore = async () => {
-    for (const { name, phase, playing } of saved) {
-      const st = channels.get(name);
-      if (!st) continue;
-      st.phase = phase; st.playing = playing;
-      if (st.input) st.input.value = phase;
-      if (st.val) st.val.textContent = `${(phase * 100).toFixed(0)}%`;
-    }
-    if (!geomNames.length) return;
-    paramVals = savedParams;
-    await recompile({ background: true });
-  };
-
-  const started = performance.now();
+  const seconds = cycleSeconds();
   const frames = [];
   let size = null;
-  try {
-    for (let f = 0; f < GIF_FRAMES; f++) {
-      const phase = f / GIF_FRAMES;
-      const override = new Map(names.map((n) => [n, phase]));
-      if (geomNames.length) {
-        for (const n of geomNames) {
-          paramVals[n] = sweepValue(channels.get(n).meta, phase);
+  const reason = await eachFrameOfCycle(GIF_FRAMES, view, "gif", (phases) => {
+    const frame = withCaptureSize(view.camera, (fullW, fullH) => {
+      renderCaptureFrame(phases, view);
+      const rgba = readFrameRgba(fullW, fullH);
+      const scale = Math.min(1, GIF_MAX_DIM / Math.max(fullW, fullH));
+      const w = Math.max(1, Math.round(fullW * scale));
+      const h = Math.max(1, Math.round(fullH * scale));
+      // Downsample (nearest-neighbour) and quantize to the fixed palette.
+      const indices = new Uint8Array(w * h);
+      for (let y = 0; y < h; y++) {
+        const srcY = Math.min(fullH - 1, Math.round((y / h) * fullH));
+        for (let x = 0; x < w; x++) {
+          const srcX = Math.min(fullW - 1, Math.round((x / w) * fullW));
+          const o = (srcY * fullW + srcX) * 4;
+          indices[y * w + x] = quantizePixel(rgba[o], rgba[o + 1], rgba[o + 2]);
         }
-        if (performance.now() - started > GIF_GEOMETRY_BUDGET_MS) {
-          await restore();
-          return { ok: false, reason: "gif capture refused: this design rebuilds its "
-            + "geometry every frame and the rebuild is too slow to record a cycle" };
-        }
-        pill("pill-build", `capturing gif… frame ${f + 1}/${GIF_FRAMES}`, "busy");
-        await recompile({ background: true });
       }
-      // Every frame is rendered AND read in one synchronous block: the drawing
-      // buffer does not survive the task boundary an `await` crosses.
-      const frame = withCaptureSize(view.camera, (fullW, fullH) => {
-        renderCaptureFrame(override, view);
-        const rgba = readFrameRgba(fullW, fullH);
-        const scale = Math.min(1, GIF_MAX_DIM / Math.max(fullW, fullH));
-        const w = Math.max(1, Math.round(fullW * scale));
-        const h = Math.max(1, Math.round(fullH * scale));
-        // Downsample (nearest-neighbour) and quantize to the fixed palette.
-        const indices = new Uint8Array(w * h);
-        for (let y = 0; y < h; y++) {
-          const srcY = Math.min(fullH - 1, Math.round((y / h) * fullH));
-          for (let x = 0; x < w; x++) {
-            const srcX = Math.min(fullW - 1, Math.round((x / w) * fullW));
-            const o = (srcY * fullW + srcX) * 4;
-            indices[y * w + x] = quantizePixel(rgba[o], rgba[o + 1], rgba[o + 2]);
-          }
-        }
-        return { indices, w, h };
-      });
-      size = { w: frame.w, h: frame.h };
-      frames.push(frame.indices);
-    }
-  } finally {
-    // Restore the live channel state exactly — the capture must not leave the
-    // viewport mid-cycle relative to what the visitor had set.
-    await restore();
-  }
-  const totalPeriod = Math.max(...names.map((n) => channels.get(n)?.period || 1.6));
-  const delayCentis = Math.max(2, Math.round((totalPeriod * 100) / GIF_FRAMES));
+      return { indices, w, h };
+    });
+    size = { w: frame.w, h: frame.h };
+    frames.push(frame.indices);
+  });
+  if (reason) return { ok: false, reason };
+  const delayCentis = Math.max(2, Math.round((seconds * 100) / GIF_FRAMES));
   return {
     ok: true,
     bytes: buildGif(frames, size.w, size.h, delayCentis),
@@ -2113,6 +2154,63 @@ async function gifBytes(view = captureView()) {
     // the count is the decisive test for it.
     distinctFrames: new Set(frames.map(frameHash)).size,
   };
+}
+
+const FILM_FPS = 30;
+const FILM_CUT_SECONDS = 4;
+const FILM_MAX_SECONDS = 30;           // a longer cycle runs faster in the film
+
+// A film as a WebM file, with no browser download: `{ ok: true, blob }`, or `{ ok: false, reason }`.
+// "motion" is one cycle of the channels, behind the cut of the x-ray if it is on. "cut" moves
+// that cut from the outside to its place and back, and a channel that plays goes on.
+async function filmBlob(kind, view = captureView(), { edge } = pictureOptions()) {
+  const cut = kind === "cut" ? xray?.cut : null;
+  if (kind === "cut" && (!cut?.on || !view.poses)) return { ok: false, reason: "open the x-ray, and put the cut in its place" };
+  if (cut && cut.at < 0.01) return { ok: false, reason: "the cut removes nothing: move its slider first" };
+  if (!cut && !channels.size) return { ok: false, reason: "no animation channel" };
+  await motion.done;
+  const { w, h } = captureSize(edge);
+  const size = { w: Math.max(2, w & ~1), h: Math.max(2, h & ~1) };     // the encoder takes even sizes alone
+  const { Film } = await import("./film.js");
+  const film = await Film.open(size.w, size.h, FILM_FPS);
+  if (!film) return { ok: false, reason: "this browser cannot encode a film" };
+  const path = curPath, turned = controls3d.enabled;
+  controls3d.enabled = false;               // the camera stands still while the film runs
+  const add = async (phases, f, count) => {
+    if (curPath !== path) throw new Error("another design is open");
+    const rgba = withCaptureSize(view.camera, (fw, fh) => {
+      renderCaptureFrame(phases, view);
+      return readFrameRgba(fw, fh);
+    }, size);
+    await film.add(rgba);
+    if (f % 10 === 0) {
+      pill("pill-build", `film… frame ${f + 1}/${count}`, "busy");
+      await new Promise((go) => setTimeout(go));     // the page stays alive
+    }
+  };
+  const end = cut?.at;
+  try {
+    if (cut) {
+      const count = FILM_CUT_SECONDS * FILM_FPS;
+      const from = [...channels].map(([n, st]) => [n, st.phase, st.playing && !isGeometryChannel(st) ? 1 / st.period : 0]);
+      for (let f = 0; f < count; f++) {
+        if (!cut.on) throw new Error("the x-ray went off");
+        cut.set({ at: end * (1 - Math.cos((2 * Math.PI * f) / count)) / 2 });
+        await add(new Map(from.map(([n, phase, speed]) => [n, (phase + (speed * f) / FILM_FPS) % 1])), f, count);
+      }
+    } else {
+      const count = Math.max(2, Math.round(Math.min(FILM_MAX_SECONDS, cycleSeconds()) * FILM_FPS));
+      const reason = await eachFrameOfCycle(count, view, "film", (phases, f) => add(phases, f, count));
+      if (reason) return { ok: false, reason };
+    }
+    return { ok: true, blob: await film.finish() };
+  } catch (e) {
+    return { ok: false, reason: `the film stopped: ${e.message}` };
+  } finally {
+    film.stop();
+    if (cut) cut.set({ at: end });
+    controls3d.enabled = turned;
+  }
 }
 
 // FNV-1a over one frame's palette indices — a cheap identity, not a checksum.
@@ -2125,21 +2223,29 @@ function frameHash(indices) {
   return hash >>> 0;
 }
 
-let gifCapturing = false;
+let capturing = false;
 
-async function captureGif() {
-  if (!curPath || !channels.size || gifCapturing) return;
-  gifCapturing = true;
+// Make the file of a cycle or of a film, and download it.
+async function captureTo(ending, make) {
+  if (!curPath || capturing) return;
+  capturing = true;
   try {
-    const r = await gifBytes();
+    const r = await make();
     if (!r.ok) { pill("pill-build", r.reason.slice(0, 90), "err"); return; }
-    const stem = displayName(curPath).replace(/\.aitna$/i, "") || "design";
-    downloadBlob(new Blob([r.bytes], { type: "image/gif" }), `${stem}.gif`);
-    pill("pill-build", `saved ${stem}.gif`, "ok");
+    const name = `${displayName(curPath).replace(/\.aitna$/i, "") || "design"}${ending}`;
+    downloadBlob(r.blob, name);
+    pill("pill-build", `saved ${name}`, "ok");
   } finally {
-    gifCapturing = false;
+    capturing = false;
   }
 }
+
+const captureGif = () => captureTo(".gif", async () => {
+  const r = await gifBytes();
+  return r.ok ? { ok: true, blob: new Blob([r.bytes], { type: "image/gif" }) } : r;
+});
+const captureMotion = () => captureTo(".webm", () => filmBlob("motion"));
+const captureCut = () => captureTo(".cut.webm", () => filmBlob("cut"));
 
 function updateSaveButton() {
   const b = $("save-btn");
@@ -2980,7 +3086,7 @@ let xray = null;
 const openXray = async () => {
   const { XrayTool } = await import("./xray.js");
   xray ??= new XrayTool({ scene, camera, bar: $("xray-bar"), button: xrayBtn, compile: (root) => compileScene(root),
-    roots: () => [modelRoot, ...explosion.groups] });
+    roots: () => [modelRoot, ...explosion.groups], changed: () => syncCaptureButtons() });
   return xray;
 };
 let anchorRoot = new THREE.Group();
@@ -5370,6 +5476,7 @@ function buildStagedScene(root) {
   );
   ground.position.set(center.x, center.y, floorZ - radius * 0.002);
   ground.receiveShadow = true;
+  ground.userData.ground = true;
   sc.add(ground);
 
   root.traverse((o) => {
@@ -6388,11 +6495,8 @@ function buildControls({ rewind = false } = {}) {
 // The GIF capture button only makes sense with at least one animation
 // channel to cycle through (parity audit gap 3).
 function syncCaptureButtons() {
-  const disabled = channels.size === 0;
-  for (const id of ["capture-gif-btn", "mobile-capture-gif-btn"]) {
-    const btn = $(id);
-    if (btn) btn.disabled = disabled;
-  }
+  const off = { "capture-gif-btn": !channels.size, "film-motion-btn": !channels.size, "film-cut-btn": !xray?.on };
+  for (const [id, disabled] of Object.entries(off)) for (const btn of [$(id), $(`mobile-${id}`)]) btn.disabled = disabled;
 }
 
 // ------------------------------------------------------------ pose loop ----
@@ -7992,6 +8096,9 @@ window.__ideTest = {
     if (!blob) return { ok: false, reason: "canvas produced no image" };
     return { ok: true, byteLength: blob.size, mime: blob.type };
   },
+  // The picture and the film of the export menu, as a Blob.
+  pictureTest: (options) => screenshotBlob(captureView(), options),
+  filmTest: (kind, options) => filmBlob(kind, captureView(), options),
   async captureGifBytesTest() {
     if (!curPath) return { ok: false, reason: "no design open" };
     const r = await gifBytes();
@@ -8724,6 +8831,8 @@ updateSaveButton();
 $("export-glb-btn").onclick = exportGlb;
 $("screenshot-btn").onclick = captureScreenshot;
 $("capture-gif-btn").onclick = captureGif;
+$("film-motion-btn").onclick = captureMotion;
+$("film-cut-btn").onclick = captureCut;
 $("share-btn").onclick = openShareModal;
 const sharedSaveBtn = $("shared-save-btn");
 if (sharedSaveBtn) sharedSaveBtn.onclick = () => forkTransient();
@@ -8864,6 +8973,8 @@ $("mobile-export-history-btn")?.addEventListener("click", mobileAction(saveHisto
 $("mobile-export-glb-btn")?.addEventListener("click", mobileAction(exportGlb));
 $("mobile-screenshot-btn")?.addEventListener("click", mobileAction(captureScreenshot));
 $("mobile-capture-gif-btn")?.addEventListener("click", mobileAction(captureGif));
+$("mobile-film-motion-btn")?.addEventListener("click", mobileAction(captureMotion));
+$("mobile-film-cut-btn")?.addEventListener("click", mobileAction(captureCut));
 $("mobile-share-btn")?.addEventListener("click", mobileAction(openShareModal));
 $("mobile-docs-btn")?.addEventListener("click", mobileAction(() => {
   setSideTab("docs");

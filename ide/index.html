@@ -26,7 +26,7 @@
       <summary>export</summary>
       <div class="export-popover">
         <button id="save-btn" title="download source · Ctrl+S">source .aitna</button>
-        <button id="export-history-btn" title="download this design with every version of it, as one file">with history</button>
+        <button id="export-history-btn" class="wide" title="download this design with every version of it, as one file">with history</button>
         <label for="target-select">GLB target</label>
         <!-- The target consumer profile the GLB is lowered for. -->
         <select id="target-select" title="target consumer profile for the exported GLB">
@@ -57,9 +57,18 @@
           </select>
         </span>
         <output id="keys-count" class="keys-count" for="keys-value keys-mode"></output>
-        <button id="export-glb-btn" title="build and download a .glb at the profile above">model .glb</button>
-        <button id="screenshot-btn" title="save a PNG of the current viewport">screenshot .png</button>
+        <button id="export-glb-btn" class="wide" title="build and download a .glb at the profile above">model .glb</button>
+        <label for="picture-size">Picture and film</label>
+        <select id="picture-size" title="the long edge of the screenshot and of a film">
+          <option value="1280" selected>1280 px</option>
+          <option value="1920">1920 px</option>
+          <option value="3840">3840 px</option>
+        </select>
+        <label class="wide"><input id="picture-clear" type="checkbox"> screenshot with no background</label>
+        <button id="screenshot-btn" title="save a PNG of the current viewport, with the cut of the x-ray if it is on">screenshot .png</button>
         <button id="capture-gif-btn" title="save a GIF of one full animation cycle (needs a channel)" disabled>capture .gif</button>
+        <button id="film-motion-btn" title="save a film of one full animation cycle (needs a channel); a cut of the x-ray stays in its place" disabled>motion .webm</button>
+        <button id="film-cut-btn" title="save a film of the cut: it moves from the outside to its place and back (needs the x-ray)" disabled>x-ray .webm</button>
       </div>
     </details>
     <button id="share-btn" title="get a link to this design">share</button>
@@ -146,6 +155,8 @@
     <button id="mobile-export-glb-btn" type="button">export .glb</button>
     <button id="mobile-screenshot-btn" type="button">screenshot .png</button>
     <button id="mobile-capture-gif-btn" type="button" disabled>capture .gif</button>
+    <button id="mobile-film-motion-btn" type="button" disabled>motion .webm</button>
+    <button id="mobile-film-cut-btn" type="button" disabled>x-ray .webm</button>
     <label id="mobile-lint-tier-control" class="mobile-target-label"
            title="choose how strongly Aitna checks the model's physical behaviour">Lint level
       <select id="mobile-lint-tier-select" aria-label="physical review level">

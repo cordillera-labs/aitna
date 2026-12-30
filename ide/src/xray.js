@@ -520,12 +520,13 @@ export class Xray {
  * While "Keep whole" is on, a click in the viewport is for the cut: `click` takes it.
  */
 export class XrayTool {
-  #bar; #button; #keep = false; #slider;
+  #bar; #button; #changed; #keep = false; #slider;
 
-  constructor({ bar, button, ...view }) {
+  constructor({ bar, button, changed, ...view }) {
     this.cut = new Xray(view);
     this.#bar = bar;
     this.#button = button;
+    this.#changed = changed;
     this.#slider = Object.assign(document.createElement("input"),
       { type: "range", min: 0, max: 1, step: 0.001, id: "xray-slider" });
     this.#slider.setAttribute("aria-label", "position of the cut");
@@ -558,6 +559,7 @@ export class XrayTool {
     this.#bar.hidden = !cut.on;
     this.#button.classList.toggle("on", cut.on);
     this.#button.setAttribute("aria-pressed", String(cut.on));
+    this.#changed?.();
     if (!cut.on) return;
     this.#slider.value = cut.at;
     const make = (text, title, pressed, act) => {
