@@ -1,0 +1,82 @@
+walnut_side_table = shape {
+  # sizes (m)
+  let width = 0.5                  # square top
+  let height = 0.55
+  let top_t = 0.025
+  let leg_top = 0.045
+  let leg_foot = 0.028
+  let leg_in = 0.03                # leg outer face, in from the top edge
+  let apron_h = 0.06
+  let apron_t = 0.018
+  let line_in = 0.04               # inlay, in from the top edge
+  let line_w = 0.006
+  let line_d = 0.004
+
+  let under = height - top_t
+  let c = width/2 - leg_in - leg_top/2          # leg centre
+  let rail_at = c + leg_top/2 - 0.004 - apron_t/2
+  let rail_len = 2*c - leg_top
+  let outer = width - 2*line_in
+  let inner = outer - 2*line_w
+
+  # top, with a real groove, and a strip of wood that fills it flush
+  let slab: Solid = box((-width/2, -width/2, under), (width/2, width/2, height)) |> bevel(0.003)
+  let band: Surface = quad(outer, outer) ∖ quad(inner, inner)
+  let groove: Solid = band |> extrude(line_d + 0.002) |> move((0, 0, height - line_d))
+
+  part top = slab ∖ groove
+  part inlay = band |> extrude(line_d) |> move((0, 0, height - line_d))
+
+  # legs: square, straight beside the apron, tapered below it
+  let leg: Solid = loft([quad(leg_foot), quad(leg_top) |> move((0, 0, under - apron_h)), quad(leg_top) |> move((0, 0, under))], ruled: true)
+  part legs = grid(rows:2, cols:2, gap:(2*c, 2*c)) of { leg }
+
+  # apron rails between the legs
+  let rail_x: Solid = box((-rail_len/2, rail_at - apron_t/2, under - apron_h), (rail_len/2, rail_at + apron_t/2, under))
+  let rail_y: Solid = box((rail_at - apron_t/2, -rail_len/2, under - apron_h), (rail_at + apron_t/2, rail_len/2, under))
+  part aprons_x = mirror(axis:y) of { rail_x }
+  part aprons_y = mirror(axis:x) of { rail_y }
+
+  # walnut: one trunk axis for each grain direction
+  let dark_brown = (0.085, 0.036, 0.016)
+  let black_brown = (0.022, 0.01, 0.005)
+
+  let trunk_top: Frame = frame(origin:(0, 0.07, 0.42), normal:(1, 0, 0))
+  let wander_top: Texture = 1.6 * remap(pattern(noise, pitch:0.09, stretch:5, frame:trunk_top), -1, 1)
+  let year_top: Texture = smoothstep(pattern(rings, pitch:0.011, frame:trunk_top, phase:wander_top), 0.35, 0.92)
+  let fibre_top: Texture = smoothstep(pattern(noise, pitch:0.0016, stretch:30, frame:trunk_top), 0.42, 0.66)
+  let walnut_top: Material = material(roughness:0.38,
+    base_colour:mix(dark_brown, black_brown, mask:0.8 * year_top) * (1 - 0.45 * fibre_top))
+
+  let trunk_leg: Frame = frame(origin:(0.05, 0.07, 0), normal:(0, 0, 1))
+  let wander_leg: Texture = 1.6 * remap(pattern(noise, pitch:0.09, stretch:5, frame:trunk_leg), -1, 1)
+  let year_leg: Texture = smoothstep(pattern(rings, pitch:0.009, frame:trunk_leg, phase:wander_leg), 0.35, 0.92)
+  let fibre_leg: Texture = smoothstep(pattern(noise, pitch:0.0016, stretch:30, frame:trunk_leg), 0.42, 0.66)
+  let walnut_leg: Material = material(roughness:0.4,
+    base_colour:mix(dark_brown, black_brown, mask:0.8 * year_leg) * (1 - 0.45 * fibre_leg))
+
+  let trunk_x: Frame = frame(origin:(0, 0.25, 0.4), normal:(1, 0, 0))
+  let wander_x: Texture = 1.6 * remap(pattern(noise, pitch:0.09, stretch:5, frame:trunk_x), -1, 1)
+  let year_x: Texture = smoothstep(pattern(rings, pitch:0.009, frame:trunk_x, phase:wander_x), 0.35, 0.92)
+  let fibre_x: Texture = smoothstep(pattern(noise, pitch:0.0016, stretch:30, frame:trunk_x), 0.42, 0.66)
+  let walnut_x: Material = material(roughness:0.4,
+    base_colour:mix(dark_brown, black_brown, mask:0.8 * year_x) * (1 - 0.45 * fibre_x))
+
+  let trunk_y: Frame = frame(origin:(0.25, 0, 0.4), normal:(0, 1, 0))
+  let wander_y: Texture = 1.6 * remap(pattern(noise, pitch:0.09, stretch:5, frame:trunk_y), -1, 1)
+  let year_y: Texture = smoothstep(pattern(rings, pitch:0.009, frame:trunk_y, phase:wander_y), 0.35, 0.92)
+  let fibre_y: Texture = smoothstep(pattern(noise, pitch:0.0016, stretch:30, frame:trunk_y), 0.42, 0.66)
+  let walnut_y: Material = material(roughness:0.4,
+    base_colour:mix(dark_brown, black_brown, mask:0.8 * year_y) * (1 - 0.45 * fibre_y))
+
+  # pale inlay wood (maple)
+  let grain_maple: Texture = smoothstep(pattern(noise, pitch:0.002, stretch:20, frame:trunk_top), 0.42, 0.66)
+  let maple: Material = material(roughness:0.38,
+    base_colour:mix((0.68, 0.5, 0.26), (0.5, 0.34, 0.16), mask:grain_maple))
+
+  finish top with:walnut_top
+  finish inlay with:maple
+  finish legs with:walnut_leg
+  finish aprons_x with:walnut_x
+  finish aprons_y with:walnut_y
+}

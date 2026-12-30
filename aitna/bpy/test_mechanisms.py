@@ -304,14 +304,14 @@ def test_teeth():
     would not show that it can go red."""
     for shape, text, broken, sizes in TEETH:
         file, _, motion, _ports = next(m for m in T.MECHANISMS if m[1] == shape)
-        src = open(os.path.join(T.LIB, file + ".aitna")).read()
+        src = open(os.path.join(T.free_library(), file + ".aitna")).read()
         assert text in src, f"stale teeth row: {text}"
         with tempfile.TemporaryDirectory() as td:
             path = os.path.join(td, file)
             with open(path + ".aitna", "w") as f:
                 f.write(src.replace(text, broken))
             fixture = T.fixture(file, shape, motion, sizes).replace(
-                os.path.join(T.LIB, file), path)
+                os.path.join(T.free_library(), file), path)
             found = penetrations(*build(fixture, td))
         check(f"teeth: {broken}", [] if found else ["the probe saw nothing"])
 

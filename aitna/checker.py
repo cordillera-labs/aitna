@@ -17,6 +17,7 @@ from . import vocab
 from . import modules as _modules
 from . import easing as _easing
 from . import texdecode as _texdecode
+from . import param_domain as _param_domain
 from . import pathmath
 from . import exactnum as _XN
 from .lexer_postfreeze import LexError
@@ -3015,7 +3016,7 @@ class Checker:
         if h in vocab.LONE_LIST and len(sorts) > 1 and GROUP in sorts:
             self.err("E-ARG", vocab.lone_list_error(h), e)
 
-    def _scalar_folder(self, sd: A.ShapeDef, exact: bool = False):
+    def _scalar_folder(self, sd: A.ShapeDef, exact: bool = False, given=None):
         """Best-effort literal folder at the shape's REST environment (param
         defaults + `let` values + constants), over arithmetic / comparisons /
         the scalar math fns.  Returns fold(node, seen) -> value | None.
@@ -3027,7 +3028,10 @@ class Checker:
         arithmetic, comparisons and the math fns are the evaluator's
         (`exactnum.MATH1` / `MATH2`), so the lint decides a tie as the
         evaluator does. W-WHERE-REST asks for it; the static-geometry lints
-        stay f64."""
+        stay f64.
+
+        `given` holds the arguments of a call, `{param: value}`: each replaces its
+        default, and None is a value that the checker cannot read."""
         const = self._const_x if exact else self._const
         env = {}
         for st in sd.body:
@@ -3035,6 +3039,10 @@ class Checker:
                 v = const(st.default)
                 if v is not None:
                     env[st.name] = v
+        for name, v in (given or {}).items():
+            env.pop(name, None)
+            if v is not None:
+                env[name] = v
         lets = {st.name: st.expr for st in sd.body if isinstance(st, A.LetStmt)}
 
         def num(v):
@@ -3388,8 +3396,8 @@ class Checker:
                          f"values (the param defaults) — the shape you build by "
                          f"default sits OUTSIDE its own design space. Fix the "
                          f"defaults or the constraint. (`where` is a declared "
-                         f"admissible range for the params; nothing enforces it at "
-                         f"build, so this is the only diagnostic you get.)", st)
+                         f"admissible range for the params. A call or a `--params` "
+                         f"that breaks it is E-CONSTR; the defaults still build.)", st)
 
     def check_anim_timebase(self, sd: A.ShapeDef):
         """I-ANIM-LCM — declared periods whose COMMON loop blows up.  Every
@@ -6022,8 +6030,52 @@ class Checker:
                                       "shape", list(e.clause_expr) + list(e.blocks))
             if msg is not None:
                 self.err("E-ARG", msg, e)
+            else:
+                self._check_shape_values(e, h, sd, e.pos)
         for p in e.pos: self.infer(p)
         return group_of(ANY)
+
+    def _check_shape_values(self, e: A.Call, label: str, sd: A.ShapeDef, pos):
+        """E-CONSTR for a constant argument outside the kind or the domain of its param,
+        and for a `where` that is false at the arguments (AF-31). The build asks the same
+        of a computed argument (`evaluator.param_refusal`)."""
+        params = [s for s in sd.body if isinstance(s, A.ParamStmt)]
+        asked = {p.name: e.named.get(p.name, pos[i] if i < len(pos) else None)
+                 for i, p in enumerate(params)}
+        given = {k: self._const_x(a) for k, a in asked.items() if a is not None}
+        if not any(v is not None for v in given.values()):
+            return
+        fold = self._scalar_folder(sd, exact=True, given=given)
+        lets = {s.name: s.expr for s in sd.body if isinstance(s, A.LetStmt)}
+
+        def number(x):
+            v = fold(x, set())
+            return None if v is None or isinstance(v, bool) else float(v)
+
+        for p in params:
+            v = given.get(p.name)
+            if v is None:
+                continue
+            dom = lets.get(p.domain.id) if isinstance(p.domain, A.Name) else p.domain
+            bounds = None
+            if isinstance(dom, A.ChoiceSet):
+                bounds = ("choice", [number(x) for x in dom.items])
+                bounds = None if None in bounds[1] else bounds
+            elif isinstance(dom, A.Range):
+                bounds = ("range", number(dom.lo), number(dom.hi))
+                bounds = None if None in bounds else bounds
+            why = _param_domain.fault(p.kind, bounds, v)
+            if why is not None:
+                self.err("E-CONSTR", _param_domain.param_text(label, p.name, v, why), e)
+                return
+        for w in sd.body:
+            if isinstance(w, A.WhereStmt) and fold(w.expr, set()) is False:
+                reads = refgraph.ref_closure(sd, w.expr, refgraph.defmap(sd), refgraph.fnmap(sd))
+                at = sorted((p.name, number(A.Name(p.line, p.col, p.name))) for p in params
+                            if p.name in reads)
+                self.err("E-CONSTR", _param_domain.where_text(
+                    label, [(n, v) for n, v in at if v is not None]), e)
+                return
 
     def _inf_Pipe(self, e: A.Pipe) -> Type:
         # a |> f(args)  ==  f(a, args) — inject left as first positional
@@ -7891,6 +7943,9 @@ class Checker:
                 if self._lookup_import_fn(alias, mname) is not None:
                     # a `fn` of the module: its declared result, as for a local `fn` (AF-361)
                     made = self.modules.get(alias, {}).get(mname, ANY)
+                sd = self._module_shape_def(alias, mname)
+                if sd is not None:
+                    self._check_shape_values(e, mname, sd, e.pos[1:])
             for p in e.pos: self.infer(p)
             self._infer_named(e)
             return made

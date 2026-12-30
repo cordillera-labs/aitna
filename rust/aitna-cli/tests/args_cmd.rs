@@ -74,3 +74,27 @@ fn review_params_change_the_answer() {
     assert!(codes("{\"lift\": 1}").contains("W-FLOAT"), "{}", codes("{\"lift\": 1}"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// `--params` holds the domain of each param (AF-31), and a default outside its own domain
+/// is no design to review.
+#[test]
+fn params_hold_the_domain_that_the_shape_declares() {
+    let why = "--params: E-CONSTR: param `tooth_count` of shape `gear_spinner_beacon` is 13, but its choices are";
+    let error = |out: Output| -> String {
+        let env: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        env["error"].as_str().unwrap_or_default().to_string()
+    };
+    let bad = "{\"tooth_count\": 13}";
+    assert!(error(aitna("review --json --params", &[bad, MODEL])).starts_with(why));
+    let dir = std::env::temp_dir().join(format!("aitna_domain_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let glb = dir.join("out.glb");
+    let out = aitna("export glb", &[MODEL, "-o", glb.to_str().unwrap(), "--params", bad]);
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(out.status.code() == Some(2) && err.contains(why) && !glb.exists(), "{err}");
+    let file = dir.join("off.aitna");
+    std::fs::write(&file, "off = shape {\n  param n: count in <3, 4> = 5\n  part a = prism(n, 1, 1)\n}\n").unwrap();
+    let said = error(aitna("review --json", &[file.to_str().unwrap()]));
+    assert!(said.starts_with("E-CONSTR: param 'n': default 5 not in choice set") && said.ends_with("(line 2)"), "{said}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
