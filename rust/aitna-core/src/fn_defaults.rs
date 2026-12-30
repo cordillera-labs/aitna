@@ -109,15 +109,25 @@ impl Frame {
         said
     }
 
-    /// Put each variant after its `fn`.
+    /// Put each variant after its `fn`. Of two `fn`s with one name (E-BIND) a call reads the
+    /// last one, so its variants come from that one alone.
     fn close(&self, stmts: &mut Vec<Stmt>) {
         if self.wanted.is_empty() {
             return;
         }
-        for s in std::mem::take(stmts) {
+        let name_of = |s: &Stmt| match &s.kind {
+            StmtKind::Fn { name, .. } => Some(name.clone()),
+            _ => None,
+        };
+        let last: HashMap<String, usize> =
+            stmts.iter().enumerate().filter_map(|(i, s)| Some((name_of(s)?, i))).collect();
+        for (i, s) in std::mem::take(stmts).into_iter().enumerate() {
             let at = stmts.len();
             stmts.push(s);
             let StmtKind::Fn { name, .. } = &stmts[at].kind else { continue };
+            if last.get(name) != Some(&i) {
+                continue;
+            }
             let given = self.wanted.iter().filter(|(n, _)| n == name);
             let new: Vec<Stmt> = given.map(|(_, g)| variant(&stmts[at], g)).collect();
             stmts.extend(new);

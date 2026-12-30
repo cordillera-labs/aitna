@@ -233,6 +233,36 @@
    ]
   },
   {
+   "name": "two fns with one name, the last one with a default",
+   "src": "import \"kit\" as mat\nfn b(): Solid = cube(1)\nfn b(w: Scalar, d: Scalar = 2): Solid = cube(w * d)\nmodel = shape {\n  part p = b(1)\n}\n",
+   "rows": [
+    [
+     3,
+     1,
+     "E-BIND",
+     "fn 'b': this file already has a fn with the name 'b', so nobody can say which one a later `b` is. Give one of the two another name"
+    ]
+   ]
+  },
+  {
+   "name": "two fns with one name, the first one with a default",
+   "src": "import \"kit\" as mat\nfn b(w: Scalar, d: Scalar = 2): Solid = cube(w * d)\nfn b(): Solid = cube(1)\nmodel = shape {\n  part p = b(1)\n}\n",
+   "rows": [
+    [
+     3,
+     1,
+     "E-BIND",
+     "fn 'b': this file already has a fn with the name 'b', so nobody can say which one a later `b` is. Give one of the two another name"
+    ],
+    [
+     5,
+     12,
+     "E-ARG",
+     "fn `b` got 1 arguments. It takes no argument."
+    ]
+   ]
+  },
+  {
    "name": "a default with no sort",
    "src": "import \"kit\" as mat\nfn b(w = 1): Solid = cube(w)\nmodel = shape {\n  part p = cube(1)\n}\n",
    "rows": [
