@@ -6375,7 +6375,7 @@ even authoring, that's an export decision, right? About what you were actually u
 
 ## A finish fills a solid and covers a face; `density:`, `inside:`, `break` (RATIFIED by Alex 2026-12-29)
 
-Alex: "definitionally finishing a face is not volumetric", then, after the blind eval r55: "yes, approve
+Alex: "definitionally finishing a face is not volumetric", then, after the blind eval r57: "yes, approve
 the wording and both defaults, start building". The evidence is in
 `agent-plans/2026-12-29-inside-material-density-breakable.md`.
 
@@ -6393,3 +6393,67 @@ the wording and both defaults, start building". The evidence is in
   inside. A hole that the author cuts keeps the surface finish (ruling of 2026-12-28).
 - **No guess for a mass.** An export that needs a mass stops with an error that names the part whose material
   has no density.
+
+## `break [a, b, c] with: fracture(…)` breaks several parts with the same cracks (RATIFIED 2026-12-30)
+
+The box of all the parts together gives one set of cells. A piece is all that lies in one cell, of all the parts:
+one rigid body, with the materials and the mass of each part in it.
+
+**Why.** The cells of a `fracture` come from the box of its solid. So an inlaid table that breaks part by part
+cracks in one pattern in the board and in another in the inlay, and no cross section shows the layers. Parts with a
+joint between them are an error in one break, because a piece cannot hold two parts that move.
+Plan: §8 of [agent-plans/2026-12-29-inside-material-density-breakable.md](agent-plans/2026-12-29-inside-material-density-breakable.md).
+
+## A param can pick a named thing: `param x: Shape in <a, b> = a` (RATIFIED 2026-12-30)
+
+The kind of a param can be a sort: `Material`, `Vec3` (a colour), `Solid` or `Shape` (any geometry, also an
+assembly with ports and joints). Its choice set lists values of that sort, and the default is one of them.
+
+**Why.** Designs numbered their options and tested the number (`map(count: when_is(wheel_style, 1))`), so the
+number had no meaning for a reader, and the editor could show only a number. The meaning is substitution: a
+build with the option `v` is the program in which the param is `v`. There is no new value and no new syntax,
+because the grammar accepts the form already.
+
+**Evidence.** Eval r58: 4 of 4 cold authors used it correctly. Without a description, 1 of 4 wrote exactly this
+form and 3 wrote `choice in <names>`, so that spelling gets a hint.
+Plan: [agent-plans/2026-12-30-named-choices.md](agent-plans/2026-12-30-named-choices.md).
+
+## An ignore names its warning, and an ignore that does nothing says so (RATIFIED 2026-12-30)
+
+`# aitna-ignore: CODE` answers one kind of warning. Three rules:
+
+1. A directive that silences nothing gives a warning, "this ignore matches nothing". A rule that did not run in
+   this command does not count as a miss.
+2. A directive with no code is an error.
+3. A row reports one finding. `W-OVERLAP` gives one row for each pair of parts, so an answer for one pair does not
+   hide another.
+
+**Why.** Silence must be a choice that an author made and can read. A typo that does nothing, a directive that hides
+each code, and one row for many findings all hide a finding that nobody looked at (AF-37).
+
+## `weld` makes one solid (RATIFIED by the user, 2026-12-30)
+
+A plain `weld` is the union of its solids, as the semantics always said. Both kernels only joined the meshes, so
+the walls inside stayed: glass showed them, a mass counted the overlap twice, and the seam had no edge to bevel.
+An operand that is not a closed solid is an error with a repair in its text. Bodies that do not touch stay two
+bodies in one part.
+
+## `finish [a, b, c] with: …` paints each entry, and a list of materials cycles (RATIFIED by the user, 2026-12-30)
+
+One material paints each entry of the list. With a list of materials, entry `i` gets material `i mod n`: six parts
+and three materials give A B C A B C. This is the cycling law that `finish` has over the copies of an array. An
+entry that is an array counts as one entry.
+
+**Why.** Before, only the first entry got the material, with no message (AF-396).
+
+## A decal stands upright on each wall (RATIFIED by the user, 2026-12-30)
+
+The top of a decal points up on each of the four sides, as for a picture in a material. Before, a decal on +Y, −X
+or the bottom stood on its head until the author turned it. A `rotz` turns it from the upright position.
+
+## A design that breaks exports as two files (RATIFIED by the user, 2026-12-30)
+
+One file holds the whole design and one holds the pieces.
+
+**Why.** The pieces carry the inside material on each broken face, so their file is much larger (a painted crate:
+35 KB whole, 3.2 MB in pieces). A game loads it only when something breaks.
