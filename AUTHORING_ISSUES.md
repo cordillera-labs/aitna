@@ -7149,3 +7149,38 @@ correct since AF-395. Operational semantics §9.3 says that a slider value reach
 
 **Proposed fix.** Evaluate the `animate` lines with the params of the build. For an instance, use the
 arguments of the instance.
+
+## AF-424 — a hole in a bracket with soft edges stops the build
+
+**Kind:** a build error on a correct program · Rust only, also in the release 0.2.0 · found with an L-bracket (2026-12-30)
+
+**STATUS — FIXED for 99 of 100 random brackets (2026-12-30); the rest is OPEN.**
+
+```
+t = shape {
+  let l = box((0, 0, 0), (0.06, 0.04, 0.005)) ∪ box((0, 0, 0), (0.005, 0.04, 0.05))
+  part p = (l |> bevel(0.0015)) ∖ (cyl(0.004, 0.1) |> move((0.035, 0.02, 0)))
+}
+```
+
+Both checkers accept it, and Blender builds it. The Rust kernel said "boolean operand a self-intersects".
+
+**Three causes.**
+
+1. **The crossing test rounded** (`csg.rs::edge_through`). A corner of the bevel is on the line of an edge of another face. The two touch,
+   and the float signs said that they cross. `goes_through` now proves each hit in exact arithmetic.
+2. **An inner corner moves into the face** (`bevel.rs`, "the region's own triangles"). The bevel keeps the triangles of a face and moves
+   their points. At the inner corner of an L the outline then goes across those triangles. The code looked for that on a face with a hole
+   only. It now looks on each face with an inner corner, and makes new triangles where they cross.
+3. **A union leaves points on a flat face.** A point inside the face stays while the outline goes past it. A point on an edge can be on the
+   new side of an ear, and the rest of the face then folds (`bevel.rs::ear_clip`). Both cases get new triangles.
+
+Of 900 random brackets (an L, a U, a corner of three plates, a slot, each at two cuts and three poses) 342 failed before and 7 fail now.
+`rust/aitna-core/tests/bracket_bevel.rs` holds three brackets at twelve sizes.
+
+**What is left.**
+
+- "a directed edge is used twice", for about 1 in 200 of the U-shapes: the union leaves a point on the vertical edge of a corner, and the
+  bevel does not move that point. `(cube((0.074, 0.09, 0.0072)) ∪ box((-0.037, -0.045, 0), (-0.0298, 0.045, 0.14)) ∪ box((0.0298, -0.045,
+  0), (0.037, 0.045, 0.14))) |> bevel(0.0003)`, and then a hole.
+- A cut that is wider than the wall beside a slot folds the wall (AF-312). `W-CUT-WIDE` reports it, and a boolean after it stops.
