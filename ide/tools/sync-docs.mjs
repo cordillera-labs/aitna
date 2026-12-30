@@ -37,6 +37,35 @@ const DOCS = {
   rewrites: "spec/aitna_equational_rewrites.md",
 };
 
+/**
+ * The pages of `docs/language/`, as two modules for the agent (`src/agent/doc-tools.js`): the small list
+ * that the system prompt holds, and the texts, which load at the first call of a tool. The pictures and the
+ * marks of the generated signature lines stay out.
+ */
+function languageModules() {
+  const dir = join(ROOT, "docs/language");
+  const pages = [];
+  const texts = {};
+  for (const section of readdirSync(dir, { withFileTypes: true })) {
+    if (!section.isDirectory() || section.name === "images") continue;
+    for (const file of readdirSync(join(dir, section.name)).filter((f) => f.endsWith(".md"))) {
+      const [, head, body] = readFileSync(join(dir, section.name, file), "utf8").match(/^---\n(.*?)\n---\n(.*)$/s);
+      const field = (key) => (head.match(new RegExp(`^${key}: *(.*)$`, "m")) || [])[1] || "";
+      const name = `${section.name}/${file.slice(0, -3)}`;
+      const also = [field("heads").replaceAll(" ", ", "), field("also")].filter(Boolean).join(", ");
+      pages.push({ name, title: field("title"), summary: field("summary"), also });
+      texts[name] = body.replace(/^!\[.*\)\n\n/gm, "").replace(/^<!--.*-->\n/gm, "").trim();
+    }
+  }
+  pages.sort((a, b) => (a.name < b.name ? -1 : 1));
+  const made = "// Made by `ide/tools/sync-docs.mjs` from `docs/language/`. Do not edit.\n";
+  const sorted = Object.fromEntries(pages.map((p) => [p.name, texts[p.name]]));
+  return {
+    "language-index.js": `${made}export const LANGUAGE_PAGES = ${JSON.stringify(pages, null, 1)};\n`,
+    "language-pages.js": `${made}export default ${JSON.stringify(sorted, null, 1)};\n`,
+  };
+}
+
 const check = process.argv.includes("--check");
 mkdirSync(OUT, { recursive: true });
 
@@ -45,6 +74,8 @@ for (const [name, src] of Object.entries(DOCS)) {
   const file = src.split("/").pop();
   want.set(file, { text: readFileSync(join(ROOT, src), "utf8"), name, src });
 }
+
+for (const [file, text] of Object.entries(languageModules())) want.set(file, { text });
 
 let drift = 0;
 for (const [file, { text }] of want) {
