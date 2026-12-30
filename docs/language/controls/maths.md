@@ -1,7 +1,7 @@
 ---
 title: Numbers and angles
 summary: The arithmetic, the functions of a number, and angles in degrees or radians.
-heads: abs acos asin atan atan2 ceil cos deg floor max min mod sin sqrt tan
+heads: abs acos asin atan atan2 ceil cos deg floor max min mod sin sqrt tan turns
 also: math, trigonometry, sine, square root, modulo, remainder, clamp, absolute, degrees, radians, pi, power, expression
 ---
 # Numbers and angles
@@ -68,6 +68,9 @@ wave_wall = shape {
 <!-- signature tan -->
 `tan(x)`.
 <!-- end -->
+<!-- signature turns -->
+`turns(x)`.
+<!-- end -->
 
 ## Rules
 
@@ -80,7 +83,7 @@ wave_wall = shape {
 | `asin(x)`, `acos(x)`, `atan(x)`, `atan2(y, x)` | they give an angle |
 | `pi`, `tau` | half a turn and a full turn |
 
-- **An angle is in radians.** Write `30°`, or `0.25◌` for a quarter turn. `deg(30)` is the same as `30°`.
+- **An angle is in radians.** Write `30°`, or `0.25◌` for a quarter turn. For a calculated part of a turn, write `turns(i / 6)`. `deg(30)` is the same as `30°`.
 - A power is a product: `x * x`.
 - A point is three numbers in `(…)`. `p + q`, `2 * p` and `p / 2` work on all three.
 - `sqrt` of a number below 0 stops the build.

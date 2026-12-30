@@ -1,0 +1,22 @@
+# A broken porcelain plaque, repaired with gold that is flush with the surface.
+golden_repair_plaque = shape {
+  let plaque_width: distance = 0.3
+  let plaque_depth: distance = 0.22
+  let plaque_thickness: distance = 0.012
+  let crack_width: distance = 0.0022
+
+  let slab: Solid = quad(plaque_width, plaque_depth) |> round(0.014) |> extrude(plaque_thickness)
+
+  # The porcelain pieces. Each inner cut recedes by half of the crack width.
+  let shards: Group = slab |> fracture(dist:voronoi, count:8, gap:crack_width, seed:5)
+
+  # The gold is the part of the slab that the pieces leave empty, so it is flush.
+  part porcelain = shards
+  part gold_seams = slab ∖ weld(shards)
+
+  let white_porcelain: Material = material(base_colour:(0.82, 0.81, 0.77), metallic:0.0, roughness:0.12)
+  let gold: Material = material(base_colour:(1.0, 0.71, 0.29), metallic:1.0, roughness:0.26)
+
+  finish porcelain with:white_porcelain
+  finish gold_seams with:gold
+}
