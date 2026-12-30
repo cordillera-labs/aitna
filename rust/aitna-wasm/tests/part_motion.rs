@@ -657,3 +657,52 @@ fn each_way_from_the_param_to_a_part_is_in_the_clip() {
     }
     assert!(moved > count * 3 / 4, "{moved} of {count} programs move a part");
 }
+
+/// `animate` takes the name of a joint, a param or a DOF, and a joint and a param come
+/// before the DOF (AF-304).
+#[test]
+fn animate_with_the_name_of_a_dof_moves_its_joint() {
+    let hub = |rest: &str| {
+        format!(
+            "s = shape {{\n  part hub = cube(0.1)\n  part vane = cube(0.1) |> move((1, 0, 0))\n  \
+             {rest}\n}}\n"
+        )
+    };
+    let z = "to:axis(segment((0, 0, 0), (0, 0, 1)))";
+    let moved = |src: &str| {
+        let g = export(src, "", None);
+        assert!(g.notes("W-ANIM-GEOM").is_empty(), "{src}");
+        let (a, b) = (g.world(&["loop"], 0.0), g.world(&["loop"], 0.7));
+        a.keys().filter(|k| apart(&a[*k], &b[*k]).0 > 1e-3).cloned().collect::<Vec<_>>()
+    };
+    let one = |name: &str| {
+        hub(&format!("joint turn = hinge hub {z} -> q: angle in 0..1 rest: 0\n  animate {name} pingpong period: 2"))
+    };
+    assert_eq!(moved(&one("q")), ["hub"]);
+    assert_eq!(export(&one("q"), "", None).bin, export(&one("turn"), "", None).bin);
+    // the loop of a spin is the loop of its joint, whatever the name of the DOF
+    let spins = format!("joint a = spin hub {z} -> q: angle in 0..tau\n  joint b = spin vane {z} -> q: angle in 0..tau");
+    assert_eq!(moved(&hub(&spins)), ["hub", "vane"]);
+    // `--clip` takes the name of the joint or of the DOF, and not one that two joints have
+    let clip = |src: &str, name: &str| {
+        let spec = format!(r#"[{{"name":"idle","channels":["{name}"]}}]"#);
+        export(src, "", Some(&spec))
+    };
+    let own = hub(&format!("joint turn = spin hub {z} -> q: angle in 0..tau"));
+    for src in [own.as_str(), &one("q"), &one("turn")] {
+        for name in ["q", "turn"] {
+            assert_eq!(clip(src, name).doc["animations"][0]["name"], "idle", "{name}: {src}");
+        }
+    }
+    let two = clip(&hub(&spins), "q");
+    assert!(two.doc["animations"].is_null() && two.review.to_string().contains("['a', 'b']"), "{}", two.review);
+    // a param comes first
+    let both = format!(
+        "param q: angle in 0..1 = 0\n  part arm = cube(0.1) |> move((2, 0, 0)) |> rotz(q, about: origin)\n  \
+         joint turn = hinge hub {z} -> q: angle in 0..1 rest: 0\n  animate q pingpong period: 2"
+    );
+    assert_eq!(moved(&hub(&both)), ["arm"]);
+    // a joint in an instance
+    let nested = format!("{}s = shape {{\n  part c = u\n}}\n", one("q").replacen("s =", "u =", 1));
+    assert_eq!(moved(&nested), ["c__hub"]);
+}

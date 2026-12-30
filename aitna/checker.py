@@ -184,6 +184,21 @@ def scan_suppressions(src: str) -> _Suppressions:
     return sup
 
 
+_PART_RE = _re.compile(r"\s*part\s+(\w+)\s*=")
+
+
+def unsuppressed(advs, src: str) -> list:
+    """The rows of a build that no `# aitna-ignore` directive of `src` covers. Such a row has
+    no line, so it reads the line of each part that it names, and without one line 0, which
+    only a directive for the file covers. `suppress.rs::silences_parts` is the twin."""
+    sup = scan_suppressions(src)
+    lines = {m.group(1): i for i, raw in enumerate(src.split("\n"), 1)
+             if (m := _PART_RE.match(raw))}
+    return [a for a in advs
+            if not any(sup.covers(a["code"], ln)
+                       for ln in [lines[p] for p in a["parts"] if p in lines] or [0])]
+
+
 @dataclass
 class Diagnostic:
     code: str
@@ -1852,7 +1867,8 @@ class Checker:
             ty = b[1] if b else ANY
             # a standalone one-sided flat ships back-face-culled; the back may or may
             # not be seen (a scene question we can't decide) -> suggestion, not warning.
-            if ty.sort == SURFACE and ty.has(ONESIDED) and not ty.has(TWOSIDED):
+            if ty.sort == SURFACE and ty.has(ONESIDED) and not ty.has(TWOSIDED) \
+                    and not self._closed_lathe(st.expr):
                 self.err("I-DOUBLE-SIDED",
                          f"part '{st.name}' is a standalone one-sided flat — it is invisible "
                          f"from behind (back-face culled). If both faces may be seen, make it "
@@ -1989,13 +2005,54 @@ class Checker:
         groups: dict = {}
         for st in sd.body:
             if isinstance(st, A.FinishStmt):
-                groups.setdefault(self._exact_sig(st.target), []).append(st)
+                for t, _m in self._finish_entries(st):
+                    groups.setdefault(self._exact_sig(t), []).append((t, st))
         for sts in groups.values():
-            for dead in sts[:-1]:                     # all but the last are overridden
+            for t, dead in sts[:-1]:                  # all but the last are overridden
                 self.err("N-FINISH-OVERRIDE",
-                         f"`finish {self._render(dead.target)}` is overridden by a later "
+                         f"`finish {self._render(t)}` is overridden by a later "
                          f"finish on the same target — this one has no effect. Did you mean "
                          f"to target two different regions, or to drop one?", dead)
+
+    def _finish_entries(self, st: A.FinishStmt):
+        """`refgraph.finish_entries` of `st` in this shape."""
+        return refgraph.finish_entries(st.target, st.material, refgraph.finish_lets(self._sd))
+
+    def _list_host(self, target):
+        """The head of a selector that reads a LIST of parts, `planar(…) on [a, b]` or
+        `faces([a, b])`, else None: a selector reads one part (`sem.rs::list_host`)."""
+        lets = refgraph.finish_lets(self._sd)
+        e = refgraph.follow(target, lets)
+        host = None
+        if isinstance(e, A.Pipe) and isinstance(e.right, A.Call):
+            e, host = e.right, e.left
+        if not isinstance(e, A.Call):
+            return None
+        host = e.clause_expr.get("on", host or (e.pos[0] if e.head == "faces" and e.pos else None))
+        return e.head if isinstance(refgraph.follow(host, lets), A.ListLit) else None
+
+    def _finish_lets(self) -> dict:
+        return {s.name: s.expr for s in self._sd.body if isinstance(s, A.LetStmt)}
+
+    def _paints_nothing(self, target):
+        """The `let` name of a solid that no part holds: a `finish` on it has no face to
+        paint. A selector, a mark and a name of a part are no such name.
+        Rust twin: `sem.rs::paints_nothing`."""
+        lets = self._finish_lets()
+        if not isinstance(target, A.Name) or target.id not in lets:
+            return None
+        name = refgraph.last_name(target.id, lets)
+        expr = lets.get(name)
+        if isinstance(expr, A.Pipe):               # `peg |> faces(…)`
+            expr = expr.right
+        if not isinstance(expr, (A.Call, A.Bin)) or isinstance(expr, A.Call) and (
+                "on" in expr.clause_expr or "from" in expr.clause_expr
+                or vocab.surface_selector(expr.head) or expr.head in ("faces", "cap", "caps")):
+            return None
+        parts = {s.name for s in self._sd.body if isinstance(s, A.PartStmt)}
+        reach = refgraph.ref_closure(self._sd, lets[name], refgraph.defmap(self._sd),
+                                     refgraph.fnmap(self._sd))
+        return None if reach & parts else name
 
     _COUNT_HEADS = {"ring", "radial", "linear", "map"}
 
@@ -2638,6 +2695,45 @@ class Checker:
                     return self._revolve_flat_base(s.expr, depth + 1, off, certain)
         return None
 
+    def _closed_lathe(self, e, depth: int = 0) -> bool:
+        """Does `e` show a `revolve` by a full turn that encloses a volume, so no view shows
+        its back: the path ends where it starts, or both its ends are on the axis (AF-388)?
+        It reads a `polyline` or a `catmull` with literal end points, through `let` names, and
+        the pipes after the `revolve`. Rust twin: `sem.rs::closed_lathe`."""
+        if depth > 16:
+            return False
+        if isinstance(e, A.Name):
+            return self._closed_lathe(self._resolve_let_expr(e.id), depth + 1)
+        args = []
+        while isinstance(e, A.Pipe) and isinstance(e.right, A.Call) and e.right.head != "revolve":
+            e = e.left
+        if isinstance(e, A.Pipe) and isinstance(e.right, A.Call):
+            args, e = [e.left], e.right
+        if not isinstance(e, A.Call) or e.head != "revolve":
+            return False
+        args = args + list(e.pos)
+        turn = args[1] if len(args) > 1 else e.named.get("angle")
+        if turn is not None and not (isinstance(turn, A.Name) and turn.id == "tau"):
+            angle = self._const(turn)
+            if angle is None or abs(angle - 2 * _math.pi) > 1e-2:
+                return False
+        path = args[0] if args else None
+        for _ in range(16):
+            if not isinstance(path, A.Name):
+                break
+            path = self._resolve_let_expr(path.id)
+        if not isinstance(path, A.Call) or path.head not in ("polyline", "catmull") \
+                or not path.pos or not isinstance(path.pos[0], A.ListLit) \
+                or len(path.pos[0].items) < 3:
+            return False
+        ends = []
+        for p in (path.pos[0].items[0], path.pos[0].items[-1]):
+            if not isinstance(p, A.VecLit) or len(p.items) != 3:
+                return False
+            ends.append([self._const(c) for c in p.items])
+        same = None not in ends[0] and ends[0] == ends[1]
+        return same or all(p[0] == 0 and p[1] == 0 for p in ends)
+
     def _lint_revolve_flat(self, e):
         """Flat-profile revolve lints (the profile never leaves the spin plane):
 
@@ -2945,6 +3041,8 @@ class Checker:
         self._check_timebase(st)
         self._check_over_domain(st)
         self._redundant_over(st)
+        if not self._check_animate_name(sd, st, params, rel.surviving_joint_names):
+            return
         if st.name in joint_chan:
             self._check_period_declared(sd, st)
             return   # a joint DOF is a kinematic channel — animatable by default
@@ -3010,6 +3108,61 @@ class Checker:
                          f"the motion as a `joint` (hinge/slide) about an `anchor`; "
                          f"the channel then drives the rig natively (and this "
                          f"notice goes away).", st)
+
+    def _check_animate_name(self, sd: A.ShapeDef, st: A.AnimateStmt, params: set,
+                            surviving: set) -> bool:
+        """Which of a joint, a param and a DOF does `animate NAME` drive (AF-304)? The
+        joint comes first, then the param, then the DOF. Where the name of a DOF does
+        not give one free joint, E-NAME, and the result is False. Where NAME also names
+        something that the channel does not drive, I-ANIM-NAME says so."""
+        joints = [s for s in sd.body if isinstance(s, A.JointStmt) and s.name in surviving]
+        fns = refgraph.fnmap(sd)
+
+        def drivers(j):
+            """The params that a coupled DOF follows, in source order."""
+            used = refgraph.ref_closure(sd, j.dof_expr, None, fns)
+            return [s.name for s in sd.body if isinstance(s, A.ParamStmt) and s.name in used]
+
+        def line(j):
+            """The lines that move `j`: the joint, or what its DOF follows."""
+            return [j.name] if j.dof_expr is None else drivers(j)
+
+        def lines(js):
+            return " or ".join(f"`animate {n}`" for n in
+                               dict.fromkeys(n for j in js for n in line(j)))
+        named = [j for j in joints if j.dof_name == st.name]
+        is_joint = any(j.name == st.name for j in joints)
+        if is_joint or st.name in params:
+            kind = "joint" if is_joint else "param"
+            # the param that a DOF follows moves that joint too: nothing is hidden
+            others = [j for j in named if j.name != st.name
+                      and (is_joint or j.dof_expr is None or st.name not in drivers(j))]
+            what = [f"the DOF of the joint `{j.name}`" for j in others]
+            if is_joint and st.name in params:
+                what.insert(0, "the param of the same name")
+            if what:
+                fix = f" To move that joint, write {lines(others)}." if lines(others) else ""
+                self.err("I-ANIM-NAME",
+                         f"animate '{st.name}' drives the {kind} '{st.name}', and not "
+                         f"{' or '.join(what)}.{fix}", st)
+            return True
+        if len(named) > 1:
+            fix = f" Name the one to drive: {lines(named)}." if lines(named) else ""
+            self.err("E-NAME",
+                     f"animate '{st.name}' — {len(named)} joints have a DOF with this name "
+                     f"({', '.join(f'`{j.name}`' for j in named)}).{fix}", st)
+            return False
+        if named and named[0].dof_expr is not None:
+            follows = drivers(named[0])
+            fix = (f"follows {', '.join(f'`{n}`' for n in follows)}. Drive that param: "
+                   f"{lines(named)}." if follows else
+                   "follows an expression with no param. Put a `param` in that expression, "
+                   "and animate the param.")
+            self.err("E-NAME",
+                     f"animate '{st.name}' — the DOF of the joint `{named[0].name}` is coupled: "
+                     f"it {fix}", st)
+            return False
+        return True
 
     def _channel_kind(self, sd: A.ShapeDef, name: str):
         """The declared sort of an animate channel `name`: a param's `kind`
@@ -4538,6 +4691,12 @@ class Checker:
     def check_joint(self, st: A.JointStmt):
         if st.of is not None:
             self.infer(st.of)
+        if isinstance(st.of, A.ListLit):
+            self.err("E-REL-SUBJECT",
+                     f"joint '{st.name}': a joint moves ONE part or instance, not a list. Make "
+                     f"one `shape` of the parts, or write one joint for each and drive them "
+                     f"with one `param`", st)
+            return
         # joint-as-mount (`by:` slot): seats the subject exactly like attach
         # (same mate), then adds the DOF about the port normal (plan §6.2/D8).
         if st.by is not None:
@@ -6578,12 +6737,35 @@ class Checker:
                      "finish needs a material — add `with:<material>`: "
                      "`finish <region> with:<material>` (§3.5)", st)
             return
-        if not (isinstance(st.target, A.Name) and st.target.id == "all"):
-            tt = self.infer(st.target)
-            if tt.sort not in (SOLID, SURFACE, GROUP, "Any", EMPTY):
-                self.err("E-SORT", f"finish target must be a part or surface region "
+        # `finish [a, b] with: m` finishes each entry, and a `with:` list cycles over them
+        entries = self._finish_entries(st)
+        many = not (len(entries) == 1 and entries[0][0] is st.target)
+        if many and not entries:
+            self.err("E-ARG", "the list of a `finish` names no part — write the parts or the "
+                     "faces: `finish [lid, base] with: m`", st.target)
+        for i, (t, _m) in enumerate(entries):
+            if isinstance(t, A.Name) and t.id == "all":
+                continue
+            tt = self.infer(t)
+            where = f"entry {i + 1} of the `finish` list" if many else "finish target"
+            nested = refgraph.finish_entries(t, None, refgraph.finish_lets(self._sd))
+            head = self._list_host(t)
+            if many and not (len(nested) == 1 and nested[0][0] is t):
+                self.err("E-SORT", f"{where} is a list — name each part once, in one list", t)
+            elif head is not None:
+                self.err("E-SORT", f"{where}: `{head}` reads the faces of ONE part, and it has a "
+                         f"list. Write one selector for each part: `finish [(… on a), (… on b)] "
+                         f"with: m`", t)
+            elif tt.sort not in (SOLID, SURFACE, GROUP, "Any", EMPTY):
+                self.err("E-SORT", f"{where} must be a part or surface region "
                          f"(Solid/Surface), got {tt.sort} — you can't finish a "
-                         f"{tt.sort.lower()}", st.target)
+                         f"{tt.sort.lower()}", t)
+            else:
+                name = self._paints_nothing(t)
+                if name is not None:
+                    self.err("E-SORT", f"{where}: `{name}` is a `let` and not a part, so the "
+                             f"finish has nothing to paint. Finish the part that holds it, or "
+                             f"`(faces from {name})`", t)
         # `with:` takes a Material/Texture, OR a LIST of them (sugar: a bare texture
         # finishes as a plain material with it as base_colour). A list CYCLES per element
         # over an array part (`finish buttons with:[steel, brass]`).
@@ -6593,7 +6775,14 @@ class Checker:
                 if mt.sort not in (MATERIAL, TEXTURE, "Any"):
                     self.err("E-SORT", f"each entry of a `finish with:[…]` list must be a "
                              f"Material or Texture, got {mt.sort}", m)
-            self._finish_count_notice(st)
+            if many and entries and len(st.material.items) > len(entries):
+                n = len(st.material.items)
+                self.err("N-MATERIAL-COUNT",
+                         f"`finish […] with:[…]` lists {n} materials for {len(entries)} "
+                         f"entries — the last {n - len(entries)} are unused. Did the list of "
+                         f"parts shrink, or the list of materials grow?", st)
+            elif not many:
+                self._finish_count_notice(st)
         else:
             mt = self.infer(st.material)
             if mt.sort not in (MATERIAL, TEXTURE, "Any"):
@@ -6603,8 +6792,9 @@ class Checker:
         if st.uv and st.uv not in UV_MODES:
             self.err("E-DELIM", f"finish uv: must be one of "
                      f"{', '.join(sorted(UV_MODES))}, got '{st.uv}'", st)
-        self._check_pitch_mapping(st)
-        self._check_frame_mapping(st)
+        ones = [replace(st, target=t, material=m) for t, m in entries]
+        any(self._check_pitch_mapping(one) for one in ones)      # one message for the list
+        any(self._check_frame_mapping(one) for one in ones)
         # a `finish` on a charted mark resolves one of two ways (§3.9), neither a
         # static error: a RAISED mark (some emboss/engrave targets it) paints its
         # relief faces through boolean provenance; an UN-RAISED mark paints a flush
@@ -6635,6 +6825,7 @@ class Checker:
                      f"`uv:chart` on a {head} surface has no metric scale (its chart "
                      f"units are angles). Use `scale:` on that texture, or a metric "
                      f"mapping such as `uv:box`", st)
+            return True
 
     def _check_frame_mapping(self, st: A.FinishStmt):
         """A leaf with `frame:` or `stretch:` is a field in space. `uv:chart` and a flush
@@ -6654,7 +6845,7 @@ class Checker:
                 self.err("E-ARG",
                          f"the `{key}:` texture at line {leaf.line} is a field in space, but "
                          f"{where} reads a pattern along the surface. Remove `{key}:`{fix}", st)
-                return
+                return True
 
     def _chart_head(self, e, depth: int):
         if depth > 16:

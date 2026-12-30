@@ -37,6 +37,7 @@ pub mod chart;
 pub mod checker;
 pub mod compile;
 pub mod csg;
+mod csg_store;
 pub mod curve;
 /// Whether a `param` reaches a shape through its DOF expressions alone.
 pub mod dof_reach;
@@ -137,6 +138,7 @@ mod symmetry;
 pub mod synthesize;
 /// The procedural-pattern rasterizer — a `TextureDef` baked to a raster the GLB
 /// can carry.
+pub mod suppress;
 pub mod texbake;
 /// The decode elaboration of image leaves (texture-sort plan §2.6, R15).
 pub mod texdecode;

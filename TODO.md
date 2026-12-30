@@ -47,8 +47,8 @@ of an option names no line.
 ## 2026-12-29 — a clip moves, turns and scales a part with no joint (branch `fix/anim-scale-channel`)
 
 BUILT: AF-303, with AF-272 and AF-302. `rust/aitna-core/src/part_motion.rs` holds the method, and `DECISIONS.md`,
-"Animation lowers to node-TRS + morph weights", holds the rule. Open: AF-304 (`animate` with the name of a DOF),
-and the three limits in `TECH_DEBT.md`. A size that changes the SHAPE is still reported and not exported.
+"Animation lowers to node-TRS + morph weights", holds the rule. AF-304 (`animate` with the name of a DOF) is BUILT too. Open:
+the three limits in `TECH_DEBT.md`. A size that changes the SHAPE is still reported and not exported.
 
 ## 2026-12-29 — the direct viewport (MERGED as #52)
 
@@ -1692,8 +1692,8 @@ radius-blind, and it rides the wire.
    needs Blender 5.x and about 25 minutes of whole-corpus build, so an on-demand
    gate would be unrunnable in CI and unrunnable for a contributor with no
    Blender. Only `--bake-goldens` needs one. The golden is the RAW rule
-   (suppression is recorded per advisory, not applied), because the port has no
-   `# aitna-ignore` scanner yet.
+   (suppression is recorded per advisory, not applied). The port sends the rows that an
+   `# aitna-ignore` directive covers in its own field, `silenced`, and the gate grades them too.
 
    THE GRADE: 291 corpus assets, 271 PASS, 0 FAIL, 4 no-shape, 16 assets carrying
    63 pinned divergences. Every divergence is enumerated in
