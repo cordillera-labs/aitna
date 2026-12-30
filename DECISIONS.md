@@ -121,6 +121,21 @@ to → carry-on-a-morph is `cinematic`, not realtime). Per-frame procedural rebu
 (topology-changing morphs, n-gon side count, combinator copy count) has NO realtime
 form — it is authoring/preview + offline only.
 
+**Built 2026-12-29 (AF-303, AF-272), in the Rust GLB writer and in both live viewports.**
+`part_motion.rs` decides what a node can carry, from the compiled part and not from the source.
+A part is a chain of transforms over a core. `M(v)` is the product of that chain at the channel
+value `v`. If the core is the same at each value, the motion is `D(v) = M(v)·M(v₀)⁻¹`, where `v₀`
+is the value of the build. `part_motion::frame` finds one rigid frame `B` for each part, for which
+`D(v)·B = T·R·S`: its origin is the point that moves least, and its axes are the axes of the scale.
+The outer node of the part has the tracks of `T`, `R` and `S`. The mesh node below it has `B⁻¹`.
+The vertices do not change.
+
+`W-ANIM-GEOM` reports a channel that no such frame carries, with the reason and the parts: another
+shape, a shear, a size of 0 at rest, a moving joint axis. It is a warning and not the error for a
+lost part. `W-SEAT-DROPPED` is a warning for the same reason: the part IS in the file, at the place
+of the build. Only its motion is absent. The Blender export skips all of these channels with a
+note, and a Blender render builds the mesh for each frame.
+
 ## Language decisions owned by spec/ (pointers)
 
 - Grammar-freeze batch — parenthesized expression calls (replace juxtaposition;
@@ -361,6 +376,19 @@ Sites: `checker.py::_inf_Call` + `sem.rs` (the gate), `parser_postfreeze.py:867`
 `parser.rs::with_body_block` (the `with` refusal), both reading one speculative
 `_infer_quiet`/`infer_quiet` so the question does not double-report the node's own
 errors. Discharges AUTHORING_ISSUES AF-18 and AF-19.
+
+## The editor ships as a hosted web page; the desktop application is a separate project (RATIFIED 2026-12-29)
+
+The editor in `ide/` ships as a hosted web page that needs no installation. An installed desktop
+application is a separate project outside this repository. **No user starts a web server.** `vite`
+stays a tool for people who work on the editor.
+
+The editor is complete by itself. A host may supply more, for example storage in normal files or a
+native compiler, through the interfaces in Part E of `agent-plans/2026-08-14-agent-connected-ide.md`.
+The branching history of a design ("the edit tree") is part of the open editor.
+
+WHY: one editor that finds out at run time what its host gives needs no second code base, and each
+host can develop at its own speed.
 
 ## Naming & vocabulary
 
@@ -3311,6 +3339,10 @@ reach the evaluator's freeze path from source any more, so that path is
 DEFENSIVE-only (TECH_DEBT.md records the stale baked goldens the retirement
 leaves for the next Blender bake wave).
 
+**2026-12-29 (AF-302): the rule covers each expression.** The size of a part that reads a DOF name
+passed the checker, and the build then stopped with "unbound name". The checker gives the same code
+for it, at the name.
+
 ## W-ZFIGHT coplanarity is an exact predicate; the rounded key is a filter
 
 Ratified 2026-08-13, IMPLEMENTED the same day (`aitna/coplanar.py`,
@@ -5566,6 +5598,25 @@ can hold a length that no matrix scales (`round`, `shell`).
   the rounding of the move gave that cone a volume, and the boolean accepted it. The
   boolean now refuses it at each place, as it did at the origin.
 
+## Equal items of an array realize once (2026-12-29)
+
+An array in one part is a `Group`. Before, the realizer cut each copy of a boolean again
+(AF-216). Now `realize_item` (`rust/aitna-core/src/realize.rs`) applies the section above to
+an item: it realizes in its own frame, and a later item with an equal shape and scale is a
+copy of that mesh. 840 copies of a slotted bench take 0.2 s, and they took 3.0 s.
+
+- **Only an item that holds a boolean, a bevel, a hull or a fracture.** Its mesh depends on
+  the f32 positions of the kernel, or it costs more than a copy. A plain solid realizes in
+  place with the bytes of before: a copy of it is not faster than a new one.
+- **The equality is `==` on `Geo`,** with no tolerance, and it reads the curves and the
+  places inside the shape too. It takes 0.0 and -0.0 as equal, which moves no point. A group remembers 64 shapes, because the search is linear.
+- **A copy gets the face ids of its own item.** `select::part_ids` gives equal nodes of two
+  items two ids, so `faces from` can name one item. `ids_of_copy` walks both items and maps
+  each id of the first one, with the ids of its bevelled and rounded faces.
+- **The output is one merged mesh, as before.** The GLB cannot share the items of one mesh
+  (`agent-plans/2026-12-29-copies-inside-a-part.md`).
+- **A mirror, an uneven scale and an SDF realize in place,** as for a part.
+
 ## Copies of a part share their vertices in the GLB (2026-12-29)
 
 Equal parts write their vertices one time (AF-113). The first copy writes them in the frame
@@ -5799,7 +5850,7 @@ without the jump, option C."
   the larger reach belongs to its own call. So the form is continuous in each `k`. The formula, the laws
   and the times are in `agent-plans/2026-12-29-soft-form-one-field.md` §4 on `feat/rust-motion-clash`.
 - The new meshes of the four changed corpus files are approved, so their goldens may be baked again.
-- Open: if `weld(…, fillet:)` takes each solid, as `smoothmin` does now. The user judges from pictures.
+- `weld(…, fillet:)` takes each solid too (its own entry of 2026-12-29).
 - `superfrustum` stays reserved (DEFERRED).
 
 ## The sweep of a point is a path, and `helix` is a library function (RATIFIED by Alex, 2026-12-29)
@@ -6222,3 +6273,72 @@ the checker accepts the word and the build refuses it, so no working program los
 
 The texture rule chooses the size of each texture, and `N` limits it. In 0.2.0 the option gave each
 texture that size, also a plain one.
+
+## The size of each exported texture comes from what a viewer can see (RATIFIED by Alex 2026-12-29)
+
+Alex: "yes, the new texture rule and limits are good". The rule gives texels where the picture gains by
+them, and a limit stops the total. Over the 25 models that change, the files go from 100 MB to 104 MB and
+the graphics memory from 1,283 MB to 1,256 MB. So the rule does not save in total. The largest model goes
+from 235 MB of graphics memory to 107 MB.
+
+- The normal export has a limit of 128 MB of graphics memory for one model.
+- A game engine target has a limit of 2048 pixels for one side and 64 MB. Both are settings of the export.
+- The gloss of a material counts in the loss of its bumps. Without that, a polished plate gets soft.
+
+## A value outside the declared domain of a param is an error (RATIFIED by Alex 2026-12-29)
+
+Alex: "Range error is approved." The code is `E-CONSTR`, as the operational semantics say. It holds for an
+instance call, for `--params` of `export` and `review`, and for a clip that drives a param past its domain.
+
+- There is no rule that a full turn admits any angle. A param that counts turns, or a phase that wraps,
+  declares no domain: `param phase: angle = 0`. MEASURED: 7 of 74 params with a full-turn domain change the
+  form when the angle grows by one turn, and one of them was a real fault (`block_and_tackle`).
+- The message names the domain, and says to leave out `in` if the param takes any value.
+
+## A mark on a curved body lies like a sticker (RATIFIED by Alex 2026-12-29)
+
+Alex: "And yeah, decals should be like stickers." The mark keeps its shape and size on the surface: a point of
+the mark goes to the surface along the geodesic from the anchor. On a flat face and on a cylinder wall this is
+what the language does now, so no model changes. No new syntax. A projection in a direction can get a word of
+its own later; that is not ruled.
+
+The other way was the grid of the surface. On a ball it gives a badge from 46 % to 139 % of its size.
+
+## Motion follows the exact curve, and only an export setting approximates (RATIFIED by Alex 2026-12-29)
+
+Alex: "animations and a live view should both follow the exact curve. Like the language is exact
+curve denotations and exact geometry denotations. [...] the only time there should be any kind of
+snapping there is an intentional export proceeding parameter. [...] that's an authoring decision. Not
+even authoring, that's an export decision, right? About what you were actually using the model for."
+
+- **One law for a point on a path.** The pose of a part that travels along a path is a function of the
+  exact curve, in the still export, the clip and the live view. Before, the pose law (`rigmath.py`,
+  `rigmath.rs`, `pose.mjs`) read a flattened polyline, and the two answers differed by up to 0.099 rad
+  (AF-305). The `travel` vectors of `rigmath_golden.json` and section 5 of the operational semantics
+  change with this ruling.
+- **An approximation is a lowering, and a setting of the export names it.** A file format with keys or
+  triangles cannot hold a curve, so an export samples it. The number of samples is a choice of the
+  person who exports, for the use of the file: a model far from the camera can take a coarse path.
+- **No other stage approximates.** A checker, an evaluator or a view that flattens a curve and does not
+  say so has a defect.
+
+## A finish fills a solid and covers a face; `density:`, `inside:`, `break` (RATIFIED by Alex 2026-12-29)
+
+Alex: "definitionally finishing a face is not volumetric", then, after the blind eval r55: "yes, approve
+the wording and both defaults, start building". The evidence is in
+`agent-plans/2026-12-29-inside-material-density-breakable.md`.
+
+- **The dimension of the target decides.** `finish T with: m` fills `T` if `T` is a `Solid`: `m` gives the
+  look of each point of the body, and its weight. If `T` is a `Surface`, `m` covers those faces and adds no
+  weight. This is the behavior that a `finish` had before; it is now the law.
+- **`density:` is a key of `material(…)`**, in kg/m³. It is not a clause of `finish`, because one material
+  must not have two weights.
+- **`inside:`** is a clause of `finish` and a key of `material(…)`, with one meaning:
+  `finish P with: a inside: b` is `finish P with: b` and `finish (faces(P)) with: a`. There is no head `coat`.
+- **`break P with: fracture(…)`** is a statement. `P` stays whole in the view. An export for a consumer that
+  can use them holds the whole part and its pieces.
+- **Default 1:** the `gap:` of a break is 0, so the pieces fit together in the shape of the whole part.
+- **Default 2:** the old faces of a piece keep their finish. Only the faces that the break makes show the
+  inside. A hole that the author cuts keeps the surface finish (ruling of 2026-12-28).
+- **No guess for a mass.** An export that needs a mass stops with an error that names the part whose material
+  has no density.

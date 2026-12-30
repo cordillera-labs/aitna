@@ -1,0 +1,7 @@
+s = shape {
+  part hub = cyl(1, 2)
+  part arm = cube(1)
+  anchor ax = axis(segment((0,0,0), (0,0,1)))
+  joint scan = hinge hub to:ax -> scan: angle in 0..1 rest: 0
+  joint tilt = hinge arm on scan to:ax -> pitch: angle in 0..1 rest: 0
+}

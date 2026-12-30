@@ -1051,7 +1051,37 @@ impl<'a> Env<'a> {
     /// and needs to follow `ease: punch_ease` back to the `let punch_ease: Ease
     /// = bezier(…)` that declares it. This is that hop.
     pub fn def_expr(&self, name: &str) -> Option<&'a Expr> {
+        if self.file_depth > 0 {
+            return self.defs_file.get(name).copied();
+        }
         self.defs.get(name).copied()
+    }
+
+    /// Run `f` on the expression that `name` binds, in the scope that it is written in.
+    /// `None` when nothing binds the name.
+    pub(crate) fn at_def<R>(&mut self, name: &str, f: impl FnOnce(&mut Self, &'a Expr) -> R) -> Option<R> {
+        let def = self.def_expr(name)?;
+        Some(self.in_scope(self.scope_of_def(name, def), |env| f(env, def)))
+    }
+
+    /// [`Env::at_def`] for `alias.name`, a binding of an imported module.
+    pub(crate) fn at_module_def<R>(
+        &mut self,
+        alias: &str,
+        name: &str,
+        f: impl FnOnce(&mut Self, &'a Expr) -> R,
+    ) -> Option<R> {
+        let def = self.module_def_expr(alias, name)?;
+        self.in_module(alias, |env| Ok(env.in_scope(Scope::File, |env| f(env, def)))).ok()
+    }
+
+    /// The scope of `expr`, which [`Env::def_expr`] gave for `name`. `defs` also holds each
+    /// file-level name that the body does not bind, and that one sees the file alone.
+    fn scope_of_def(&self, name: &str, expr: &Expr) -> Scope {
+        match self.defs_file.get(name) {
+            Some(f) if self.file_depth == 0 && std::ptr::eq(*f, expr) => Scope::File,
+            _ => Scope::Locals(0),
+        }
     }
 
     /// The declaring expression a NAME resolves to in the current scope, in
@@ -1778,7 +1808,7 @@ impl<'a> Env<'a> {
         self.dep_stack.push(HashSet::new());
         // The definition sees its own scope alone. A caller's binder or block `let`
         // can have the name of something that the definition reads.
-        let out = self.eval_in(Scope::Locals(0), expr);
+        let out = self.eval_in(self.scope_of_def(name, expr), expr);
         let frame = self.dep_stack.pop().unwrap();
         self.deps.insert(name.to_string(), frame);
         self.resolving.pop();
@@ -3760,14 +3790,6 @@ impl<'a> Env<'a> {
         Ok(items)
     }
 
-    /// `smoothmin`'s blend amount: `float(self.named(n, "k", 0.05) or 0.05)`
-    /// (`evaluator.py:3351`). Python's `or` is FALSY-based, so a literal `k:0` (and
-    /// `k:-0.0`) also falls back to 0.05 — only a non-zero value survives.
-    fn smin_k(&mut self, named: &[(String, Expr)]) -> Result<f64, String> {
-        let k = self.named_num(named, "k", 0.05)?;
-        Ok(if k == 0.0 { 0.05 } else { k })
-    }
-
     /// A named scalar arg by colon-key (`self.named(n, key, default)`), evaluated.
     fn named_num(&mut self, named: &[(String, Expr)], key: &str, default: f64) -> Result<f64, String> {
         match named.iter().find(|(k, _)| k == key).map(|(_, e)| e) {
@@ -4923,7 +4945,7 @@ impl<'a> Env<'a> {
                 };
                 Ok(Val::Geo(Box::new(extrude_geo(profile, &t))))
             }
-            "skin" => Err(format!("E-NAME: {}", vocab::SKIN_RETIRED)),
+            "skin" | "field" => Err(format!("E-NAME: {}", vocab::retired(head))),
             "fill" => {
                 let child = self.eval(arg(pos, 0, "fill")?)?.geo()?;
                 Ok(Val::Geo(Box::new(Geo::Fill { child: Some(Box::new(child)) })))
@@ -4981,8 +5003,6 @@ impl<'a> Env<'a> {
             // one-sided surface two-sided. Geometrically a PASSTHROUGH: it emits NO
             // node, so the subject's tree reaches the wire unwrapped.
             "double_sided" => self.eval(arg(pos, 0, "double_sided")?),
-            // `field(s)` is the same solid: the kernels give each solid its distance
-            "field" => self.eval(arg(pos, 0, "field")?),
             // `group [g0, g1, …]` (`_call_group`, evaluator.py:3254) — collect raw
             // geo into one `Group` VALUE (`rig` null, `stamps` empty — `geo_to_json`
             // walks every dataclass field, so both ride the wire regardless). A
@@ -5028,7 +5048,8 @@ impl<'a> Env<'a> {
             "smoothmin" => {
                 let a = self.eval(arg(pos, 0, "smoothmin")?)?.geo()?;
                 let b = self.eval(arg(pos, 1, "smoothmin")?)?.geo()?;
-                let k = self.smin_k(named)?;
+                // 0.05 when the call has no `k:`. A written 0 stays 0: the plain union.
+                let k = self.named_num(named, "k", 0.05)?;
                 Ok(Val::Geo(Box::new(Geo::Smin {
                     a: Some(Box::new(a)),
                     b: Some(Box::new(b)),
@@ -5420,26 +5441,20 @@ impl<'a> Env<'a> {
                     None => Value::Null,
                 };
                 // A bound list (`let tones = [a, b]` then `colours: tones`) reads
-                // the same as a literal one: follow the names to the list. Before
-                // this the arm matched only a literal `[…]`, and a bound list
-                // became empty, so the pattern lost its two tones.
-                let mut colors_expr = g("colours");
-                while let Some(Expr { kind: ExprKind::Name(id), .. }) = colors_expr {
-                    let Some(bound) = self.bound_def_expr(id) else { break };
-                    self.note_dep(id);
-                    colors_expr = Some(bound);
-                }
-                let colors = match colors_expr {
-                    Some(Expr { kind: ExprKind::List(items), .. }) => {
-                        let mut out = Vec::with_capacity(items.len());
-                        for it in items {
-                            let c = self.eval(it)?.v3()?;
-                            out.push(json!([c[0], c[1], c[2]]));
-                        }
-                        out
+                // the same as a literal one: follow the names to the list, and read its
+                // items in the scope that it is written in.
+                let mut colors = Vec::new();
+                if let Some(e) = g("colours") {
+                    let (list, at) = self.follow(e);
+                    if let ExprKind::List(items) = &list.kind {
+                        colors = self.in_scope(at, |env| {
+                            items
+                                .iter()
+                                .map(|it| env.eval(it)?.v3().map(|c| json!([c[0], c[1], c[2]])))
+                                .collect::<Result<_, String>>()
+                        })?;
                     }
-                    _ => Vec::new(),
-                };
+                }
                 let range = match g("range") {
                     Some(e) => match self.eval(e)? {
                         Val::Vec(t) if t.len() >= 2 => json!([t[0], t[1]]),
@@ -6362,7 +6377,7 @@ fn head_name(head: &Expr) -> Result<&str, String> {
 
 /// Built-in math constants (`vocab.CONSTS` + `BOOLS`), resolved last — a
 /// declared name at any scope shadows them.
-fn const_val(name: &str) -> Option<f64> {
+pub(crate) fn const_val(name: &str) -> Option<f64> {
     use std::f64::consts::PI;
     Some(match name {
         "pi" | "π" => PI,

@@ -135,9 +135,9 @@ use crate::signatures::{builds_mesh_named, builds_mesh_operand, fn_args_error, l
 };
 use crate::vecnorm::hypot2;
 use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, DISTANCE, EASE,
-                   EDGES, EMPTY, FACES, FIELD, FRAME, FRAMED, FRAMESET, GROUP, INCIDENT, LENGTH,
+                   EDGES, EMPTY, FACES, FRAME, FRAMED, FRAMESET, GROUP, INCIDENT, LENGTH,
                    MATERIAL, NUMERIC, ONESIDED, PATH, PLANAR, POINT, RANGE, RATIO, RIGGED, SCALAR, SOLID,
-                   SPINE, STRING, SURFACE, TEXTURE, TWOSIDED, UNIFORM, VEC};
+                   SPINE, STRING, SURFACE, TEXTURE, TWOSIDED, UNBOUNDED, UNIFORM, VEC};
 
 /// A semantic diagnostic. Codes are the reference's strings (`"E-NAME"`, …) —
 /// the growing semantic code-set is kept as strings (matching `checker.py`)
@@ -621,6 +621,10 @@ struct Sem {
     /// namespace alone and the value environment never binds it (`checker.py`
     /// `_dof_only`, RESEARCH.md "A joint does NOT bind its name").
     shape_dof_only: HashMap<String, String>,
+    /// Inside a coupled driver, or the `on` of a joint. `check_joint_dof` reported the
+    /// DOF names of a driver, and `on` reads the joint, so `infer_name` reports neither
+    /// (`checker.py` `_dof_driver`).
+    in_dof_driver: bool,
     /// Per-node element-type override for the group functor-map (`_elem_override`
     /// in the reference, `_inf_Call` 4744): when a per-element unary op is mapped
     /// over a `Group{Uniform}`, the group operand's node is temporarily forced to
@@ -711,6 +715,7 @@ impl Sem {
             ease_words: HashSet::new(),
             shape_joint_names: HashSet::new(),
             shape_dof_only: HashMap::new(),
+            in_dof_driver: false,
             elem_override: HashMap::new(),
             base_dir: None,
             root_src: None,
@@ -1133,7 +1138,8 @@ impl Sem {
                 };
                 if !dof_name.is_empty()
                     && !dof_only.contains_key(dof_name)
-                    && self.lookup(dof_name).is_none()
+                    // a joint is no value, so its name does not hide the DOF
+                    && self.lookup(dof_name).is_none_or(|(form, _)| form == "joint")
                 {
                     dof_only.insert(dof_name.clone(), name.clone());
                 }
@@ -1202,6 +1208,10 @@ impl Sem {
         // after `check_relation_resolution` and before the anim checks, mirroring
         // the reference call order (886 between 885 and 887).
         self.check_instances(body);
+        // I-CYCLE / W-PHASE-SEAM: symmetry that is written by hand (`symmetry.rs`).
+        for (at, code, msg) in crate::symmetry::lints(body, &|h| self.is_stamp_head(h, true)) {
+            self.err_at(at, code, msg);
+        }
         // W-ANIM-MULTI (`check_anim_composition`, checker.py 2316): two or more
         // animated params that each hand-drive a rigid TRANSFORM (not a joint) —
         // the renderer composes only ONE transform channel per pass, so the extra
@@ -1475,8 +1485,8 @@ impl Sem {
                         "this `where` constraint is FALSE at the declared rest values (the param \
                          defaults) — the shape you build by default sits OUTSIDE its own design \
                          space. Fix the defaults or the constraint. (`where` is a declared \
-                         admissible range for the params; nothing enforces it at build, so this \
-                         is the only diagnostic you get.)"
+                         admissible range for the params. A call or a `--params` that breaks it is \
+                         E-CONSTR; the defaults still build.)"
                             .to_string(),
                     );
                 }
@@ -3047,41 +3057,52 @@ impl Sem {
             })
             .collect();
         for st in body {
-            let (pname, value) = match &st.kind {
-                StmtKind::Named { tag: NamedTag::Part, name, value } => (name, value),
-                _ => continue,
-            };
-            // the stamping call under any pipe (`while isinstance(call, A.Pipe):
-            // call = call.left`), then its `of {…}` block.
-            let mut cur = value;
-            while let ExprKind::Pipe(l, _) = &cur.kind {
-                cur = l;
+            if let StmtKind::Named { tag: NamedTag::Part, name, value } = &st.kind {
+                self.cur_span = st.span;
+                self.check_stamp(name, value, &animated, &mut HashSet::new(), 0);
             }
-            let (head_call, pos, _named, clauses) = peel_clauses(cur);
-            let head = match head_call {
-                Some(Expr { kind: ExprKind::Call { head, .. }, .. }) => match &head.kind {
-                    ExprKind::Name(h) => h.as_str(),
-                    _ => continue,
-                },
-                _ => continue,
-            };
-            if !self.is_stamp_head(head, false) {
-                continue;
+        }
+    }
+
+    /// `_check_stamp`: [`Self::check_instances`] for one layout and each layout inside it. A
+    /// layout in the body of a layout, or in its list, makes instances too.
+    fn check_stamp(
+        &mut self,
+        pname: &str,
+        node: &Expr,
+        animated: &HashSet<String>,
+        said: &mut HashSet<String>,
+        depth: u32,
+    ) {
+        // the stamping call under any pipe or block
+        let mut cur = node;
+        loop {
+            match &cur.kind {
+                ExprKind::Pipe(l, _) => cur = l,
+                ExprKind::Closure { params, body } if params.is_empty() => cur = &body.result,
+                _ => break,
             }
-            // `call.blocks.get("of")` → the closure body's result expression. The
-            // reference passes `block.body` (the closure body); the Rust `of`
-            // clause holds an `Expr::Closure` whose `body.result` is that expr.
-            let of_body = clauses.iter().find_map(|(w, a)| match &a.kind {
-                ExprKind::Closure { body, .. } if w == "of" => Some(body.result.as_ref()),
-                _ => None,
-            });
-            let of_body = match of_body {
-                Some(b) => b,
-                None => continue,
-            };
-            let ins = match self.instanced_subshape(of_body) {
-                Some(i) => i,
-                None => continue, // not a jointed instance → fine
+        }
+        let (head_call, pos, _named, clauses) = peel_clauses(cur);
+        let Some(Expr { kind: ExprKind::Call { head, .. }, .. }) = head_call else { return };
+        let ExprKind::Name(head) = &head.kind else { return };
+        if depth > 16 || !self.is_stamp_head(head, true) {
+            return;
+        }
+        // the body of the closure, or each entry of the list
+        let bodies: Vec<&Expr> = clauses
+            .iter()
+            .find(|(w, _)| w == "of")
+            .map(|(_, a)| match &a.kind {
+                ExprKind::Closure { body, .. } => vec![body.result.as_ref()],
+                ExprKind::List(items) => items.iter().collect(),
+                _ => Vec::new(),
+            })
+            .unwrap_or_default();
+        for of_body in bodies {
+            self.check_stamp(pname, of_body, animated, said, depth + 1);
+            let Some(ins) = self.instanced_subshape(of_body) else {
+                continue; // not a jointed instance → fine
             };
 
             // E-INSTANCE: `map (place …) of {…}` — a FrameSet where a count is
@@ -3121,15 +3142,17 @@ impl Sem {
                     .as_ref()
                     .is_some_and(|i| i.handles.iter().any(|h| h.coupled)),
             };
-            if !coupled
-                && !animated.is_empty()
-                && ins
-                    .named
-                    .iter()
-                    .map(|(_, v)| v)
-                    .chain(ins.pos.iter())
-                    .any(|v| refs_any(v, &animated))
+            if coupled || said.contains(&ins.sname) {
+                continue;
+            }
+            if ins
+                .named
+                .iter()
+                .map(|(_, v)| v)
+                .chain(ins.pos.iter())
+                .any(|v| refs_any(v, animated))
             {
+                said.insert(ins.sname.clone());
                 self.err(
                     "I-INERT",
                     format!(
@@ -3137,6 +3160,21 @@ impl Sem {
                          joints couple to one (every DOF is independent, `-> dof: kind …`). The \
                          instances won't move — couple a joint with `-> dof = <expr using the \
                          param>`.",
+                        ins.sname
+                    ),
+                );
+            } else if head == "chain" && ins.named.is_empty() && ins.pos.is_empty() {
+                // a chain links its copies through the DOF of the segment, so a segment
+                // with a free DOF makes a straight stack. (A free DOF in another layout is
+                // normal: the keys of a keypad wait for the engine.)
+                said.insert(ins.sname.clone());
+                self.err(
+                    "I-INERT",
+                    format!(
+                        "part '{pname}': this `chain` stacks '{}', and none of its joints couple \
+                         to a param (every DOF is independent, `-> dof: kind …`). The chain can't \
+                         bend — couple the root joint with `-> dof = <expr using a param>` and \
+                         pass that param per copy.",
                         ins.sname
                     ),
                 );
@@ -3471,8 +3509,9 @@ impl Sem {
 
     /// `check_anim_composition` (checker.py 2316) — W-ANIM-MULTI. Two or more
     /// animated params that each drive a rigid TRANSFORM (`move`/`rotx`/… — not a
-    /// joint DOF) are each a per-frame geometry-rebuild channel, and the renderer
-    /// composes only ONE per pass; the extra channels silently don't animate.
+    /// joint DOF) are each a per-frame geometry-rebuild channel, and the Blender
+    /// renderer composes only ONE per pass; the extra channels silently don't animate.
+    /// The GLB export of this crate carries them as node motion (AF-303).
     /// Joints don't have this limit (the rig drives any number at once), so a
     /// channel that IS a joint's own name / DOF name / coupled-DOF driver is
     /// exempt. Fires only at 2+ qualifying transform channels.
@@ -3522,10 +3561,11 @@ impl Sem {
                 "W-ANIM-MULTI",
                 format!(
                     "{} animated params ({names}) each drive a rigid transform, not a \
-                     joint — only ONE animates per render (a transform channel rebuilds \
-                     the mesh per frame and they can't compose). For multi-axis motion \
-                     drive JOINTS (hinge/slide about anchors): the rig animates them all \
-                     at once.",
+                     joint — a Blender render animates only ONE of them (it rebuilds the \
+                     mesh per frame, and two rebuilds can't compose); a GLB export \
+                     carries them as node motion. For multi-axis motion drive JOINTS \
+                     (hinge/slide about anchors): the rig animates them all at once, in \
+                     each target.",
                     geom.len()
                 ),
             );
@@ -5117,9 +5157,15 @@ impl Sem {
                 // `check_joint` (3357) resolves `of`, `to`, `on`; `by:` is a port
                 // name (like attach), never resolved locally.
                 self.infer(of);
-                for e in [on, to].into_iter().flatten() {
+                // `on scan` names the JOINT, also when its DOF has the same name.
+                self.in_dof_driver = true;
+                on.iter().for_each(|e| {
                     self.infer(e);
-                }
+                });
+                self.in_dof_driver = false;
+                to.iter().for_each(|e| {
+                    self.infer(e);
+                });
                 // The reference's control-flow prefix (3362-3391): the `by:` /
                 // instance-call E-REL-SUBJECT gates, then the D9 port-spelling law —
                 // each a hard `return` that SKIPS the DOF-accounting tail
@@ -5273,7 +5319,9 @@ impl Sem {
     fn walk_dof(&mut self, d: &Dof) {
         match d {
             Dof::Coupled { name, expr } => {
+                self.in_dof_driver = true;
                 self.infer(expr);
+                self.in_dof_driver = false;
                 self.bind(name, "dof", Type::new(SCALAR));
             }
             Dof::Param { name, kind, domain, rest } => {
@@ -5508,7 +5556,7 @@ impl Sem {
             ExprKind::List(items) => any(items),
             ExprKind::Call { pos, .. } => match call_head(&n) {
                 Some("halfspace") => true,
-                Some("field" | "mesh" | "weld") => any(pos),
+                Some("mesh" | "weld") => any(pos),
                 _ => false,
             },
             _ => false,
@@ -5533,7 +5581,7 @@ impl Sem {
         }
         let shape = t.sort == SOLID || t.sort == SURFACE;
         if shape && self.unbounded(n, 0)
-            || t.sort == SOLID && t.has(FIELD) && t.has(FACES) && !t.has(EDGES)
+            || t.has(UNBOUNDED)
         {
             self.err_at(n.span, "E-CAP", "`hull` needs a bounded solid, and a `halfspace` has no \
                 end. Cut a solid with it first: `hull(s ∩ halfspace(…))` (§3.6)".into());
@@ -7351,7 +7399,24 @@ impl Sem {
         if id == "x" || id == "y" || id == "z" {
             return Type::new(SCALAR); // axis specifier, not a variable
         }
-        if let Some((_, ty)) = self.lookup(id) {
+        if let Some((form, ty)) = self.lookup(id) {
+            // E-DOF-DRIVER, the other half (AF-302; `checker.py` `_err_dof_value`):
+            // an expression that is not a joint's driver reads a DOF NAME.
+            if form == "dof" && !self.in_dof_driver {
+                let whose = match self.shape_dof_only.get(id) {
+                    Some(owner) => format!(" of joint '{owner}'"),
+                    None => String::new(),
+                };
+                self.err(
+                    "E-DOF-DRIVER",
+                    format!(
+                        "`{id}` names the DOF{whose} — a DOF name is not a value \
+                         binding, so nothing binds it at build time. Bind the value under \
+                         a `param` (`param {id}_value: …`), couple the joint to that \
+                         param (`-> {id} = {id}_value`), and read the param here (§10)"
+                    ),
+                );
+            }
             return ty; // a DECLARED name shadows built-ins
         }
         if BOOLS.contains(&id) {
@@ -7825,12 +7890,7 @@ impl Sem {
         }
         self.require_solid(lt, op, lspan);
         self.require_solid(rt, op, rspan);
-        let field = lt.has(FIELD) && rt.has(FIELD);
-        let mut facets: Vec<&str> = vec![FACES, EDGES];
-        if field {
-            facets.push(FIELD);
-        }
-        Type::new(SOLID).with_facets(facets)
+        Type::new(SOLID).with_facets([FACES, EDGES])
     }
 
     /// `require_solid` (4379): a boolean operand must be a Solid.
@@ -8285,6 +8345,12 @@ impl Sem {
                                 }
                             }
                         }
+                        let why = self
+                            .module_shape_def(alias, mname)
+                            .and_then(|body| shape_values_fault(mname, body, pos, named));
+                        if let Some(why) = why {
+                            self.err_at(head.span, "E-CONSTR", why);
+                        }
                     }
                 }
                 self.infer(head);
@@ -8688,6 +8754,7 @@ impl Sem {
             if form == "shape" {
                 if let Some(body) = self.shape_defs.get(h) {
                     let params = param_names(body);
+                    let args = named;
                     let named: Vec<&str> = given.iter().copied().filter(|k| params.contains(k)).collect();
                     let call = UserCall {
                         kind: "shape", name: h, params: &params, npos: pos.len(), named: &named,
@@ -8695,6 +8762,8 @@ impl Sem {
                     };
                     if let Some(msg) = fn_args_error(&call) {
                         self.err_at(head.span, "E-ARG", msg);
+                    } else if let Some(why) = shape_values_fault(h, body, pos, args) {
+                        self.err_at(head.span, "E-CONSTR", why);
                     }
                 }
                 // per-instance DOF/param binding — a bad key is E-NAME.
@@ -8921,7 +8990,7 @@ impl Sem {
                 // named args only (matching the reference's `_infer_named`) — a prim
                 // rejects clauses (E-ARG above), so its clause arg is not resolved.
                 self.infer_named_and_clauses(named, &[], skip_named);
-                t(SOLID, &[FIELD, FACES, EDGES])
+                t(SOLID, &[FACES, EDGES])
             }
             "sphere" | "superfrustum" => {
                 if let Some(msg) = crate::vocab::unbuilt_error(h) {
@@ -8934,7 +9003,7 @@ impl Sem {
                 for p in pos {
                     self.infer(p);
                 }
-                t(SOLID, &[FIELD])
+                t(SOLID, &[])
             }
             "halfspace" => {
                 for p in pos {
@@ -8952,7 +9021,7 @@ impl Sem {
                         }
                     }
                 }
-                t(SOLID, &[FIELD, FACES])
+                t(SOLID, &[UNBOUNDED, FACES])
             }
             // ---- surface / path prims ----
             "disc" | "quad" | "square" | "ngon" | "polygon" | "plane" | "annulus" | "sector" => {
@@ -9005,10 +9074,6 @@ impl Sem {
                             );
                         }
                     }
-                }
-                if h == "elbow" {
-                    // `k:` is the deprecated alias of `fillet:` (I-FILLET)
-                    self.suggest_fillet("elbow", named);
                 }
                 for p in pos {
                     self.infer(p);
@@ -9216,20 +9281,10 @@ impl Sem {
             "scale" => {
                 let subj = self.parg(pos, 0);
                 self.check_transform_subject(h, &subj);
-                let uniform = scale_uniform(pos);
                 for p in pos.iter().skip(1) {
                     self.infer(p);
                 }
-                // A NON-UNIFORM scale breaks the exact signed-distance field, so
-                // the reference drops the `Field` facet (`checker.py` 4969-4974,
-                // `t if uniform else t.drop(FIELD)`). Keeping it made a scaled
-                // sphere export `Solid{Field}` where the reference has bare
-                // `Solid` (the import_equiv gate caught it on `debris_field`).
-                if uniform {
-                    subj
-                } else {
-                    subj.drop([FIELD])
-                }
+                subj
             }
             // ---- scalar math ----
             "deg" | "cos" | "sin" | "tan" | "asin" | "acos" | "atan" | "sqrt" | "abs"
@@ -9284,7 +9339,7 @@ impl Sem {
                 self.infer_named_and_clauses(named, clauses, &[]);
                 if subj.has(crate::types::CHARTED) {
                     self.err("E-CAP", "a charted mark raises into relief with `emboss <mark> depth:…` (or `engrave`), not `extrude`".into());
-                    t(SOLID, &[FIELD, FACES, EDGES])
+                    t(SOLID, &[FACES, EDGES])
                 } else if subj.sort == PATH {
                     t(SURFACE, &[ONESIDED, EDGES])
                 } else {
@@ -9294,7 +9349,7 @@ impl Sem {
                     {
                         self.err("E-SORT", format!("extrude needs a Surface or a Path, got {}", subj.sort));
                     }
-                    t(SOLID, &[FIELD, FACES, EDGES])
+                    t(SOLID, &[FACES, EDGES])
                 }
             }
             "thicken" => {
@@ -9307,7 +9362,7 @@ impl Sem {
                 {
                     self.err("E-SORT", format!("thicken needs a Surface, got {}", subj.sort));
                 }
-                t(SOLID, &[FIELD, FACES, EDGES])
+                t(SOLID, &[FACES, EDGES])
             }
             "shell" => {
                 let subj = self.parg(pos, 0);
@@ -9366,7 +9421,7 @@ impl Sem {
                         t(SURFACE, &[ONESIDED, EDGES])
                     }
                 } else {
-                    t(SOLID, &[FIELD, EDGES])
+                    t(SOLID, &[EDGES])
                 }
             }
             "loft" => {
@@ -9413,7 +9468,7 @@ impl Sem {
                     );
                     t(SURFACE, &[ONESIDED, EDGES])
                 } else if ts.len() >= 2 && ts.iter().all(|x| x.sort == SURFACE) {
-                    t(SOLID, &[FIELD, EDGES])
+                    t(SOLID, &[EDGES])
                 } else {
                     t(SURFACE, &[ONESIDED, EDGES])
                 }
@@ -9427,7 +9482,7 @@ impl Sem {
                         self.err("E-SORT", format!("bridge needs two built solids (got {} as the {nm} arg)", x.sort));
                     }
                 }
-                t(SOLID, &[FIELD])
+                t(SOLID, &[])
             }
             "sweep" => {
                 let prof = named
@@ -9460,7 +9515,7 @@ impl Sem {
                 if pt.sort == PATH {
                     t(SURFACE, &[ONESIDED, EDGES, SPINE])
                 } else {
-                    t(SOLID, &[FIELD, SPINE])
+                    t(SOLID, &[SPINE])
                 }
             }
             "fill" => {
@@ -9483,7 +9538,7 @@ impl Sem {
                     if !subj.has(CLOSED) {
                         self.err("E-CAP", "fill of a Surface needs it Closed".into());
                     }
-                    t(SOLID, &[FIELD, FACES, EDGES])
+                    t(SOLID, &[FACES, EDGES])
                 } else {
                     Type::new(ANY)
                 }
@@ -9606,10 +9661,6 @@ impl Sem {
                 self.parg(pos, 0);
                 t(SOLID, &[FACES, EDGES])
             }
-            "field" => {
-                self.parg(pos, 0);
-                t(SOLID, &[FIELD])
-            }
             "hull" => {
                 // the convex hull of a set of points (§3.6)
                 for msg in hull_arg_errors(named) {
@@ -9624,19 +9675,15 @@ impl Sem {
                         if p.in_plane.get() {
                             t(SURFACE, &[PLANAR, ONESIDED, EDGES])
                         } else {
-                            t(SOLID, &[FIELD, FACES, EDGES])
+                            t(SOLID, &[FACES, EDGES])
                         }
                     }
-                    None => t(SOLID, &[FIELD, FACES, EDGES]),
+                    None => t(SOLID, &[FACES, EDGES]),
                 }
             }
             "weld" => {
                 self.infer_named_and_clauses(named, clauses, &[]);
-                // I-FILLET (`_suggest_fillet`, checker.py 5646, call site 5267): `k:`
-                // is a deprecated alias for the rounded-seam radius; the canonical
-                // name is `fillet:`. Fires at the same site the reference does.
-                self.suggest_fillet(h, named);
-                let rounded = named.iter().any(|(k, _)| k == "fillet" || k == "k");
+                let rounded = named.iter().any(|(k, _)| k == "fillet");
                 let ops = self.weld_operand_types(pos);
                 let sorts: BTreeSet<String> = ops
                     .iter()
@@ -9644,13 +9691,13 @@ impl Sem {
                     .filter(|s| *s != ANY && *s != crate::types::EMPTY)
                     .collect();
                 if sorts.is_empty() {
-                    t(SOLID, &[FIELD, FACES, EDGES])
+                    t(SOLID, &[FACES, EDGES])
                 } else if sorts.len() > 1 {
                     self.err(
                         "E-SORT",
                         format!("weld needs a UNIFORM group — got a mix of {}", sorts.iter().cloned().collect::<Vec<_>>().join(", ")),
                     );
-                    t(SOLID, &[FIELD, FACES, EDGES])
+                    t(SOLID, &[FACES, EDGES])
                 } else {
                     let s = sorts.iter().next().unwrap().clone();
                     if s == SURFACE {
@@ -9660,25 +9707,17 @@ impl Sem {
                         t(SURFACE, &[PLANAR, ONESIDED, EDGES])
                     } else if s != SOLID {
                         self.err("E-SORT", format!("weld ∪-folds solids or coplanar planar surfaces, not {s}"));
-                        t(SOLID, &[FIELD, FACES, EDGES])
+                        t(SOLID, &[FACES, EDGES])
                     } else if rounded {
-                        if ops.iter().any(|o| o.sort == SOLID && !o.has(FIELD)) {
-                            self.err("E-CAP", "a rounded weld (`fillet:`) needs Field elements".into());
-                        }
-                        t(SOLID, &[FIELD])
+                        t(SOLID, &[])
                     } else {
-                        let field = ops.iter().all(|o| o.has(FIELD));
-                        if field {
-                            t(SOLID, &[FACES, EDGES, FIELD])
-                        } else {
-                            t(SOLID, &[FACES, EDGES])
-                        }
+                        t(SOLID, &[FACES, EDGES])
                     }
                 }
             }
             "bounds" => {
                 self.parg(pos, 0);
-                t(SOLID, &[FIELD, FACES, EDGES])
+                t(SOLID, &[FACES, EDGES])
             }
             "smoothmin" => {
                 // each solid has a distance, so no capability is necessary; a flat shape or
@@ -9693,7 +9732,7 @@ impl Sem {
                     );
                 }
                 self.infer_named_and_clauses(named, clauses, &[]);
-                t(SOLID, &[FIELD])
+                t(SOLID, &[])
             }
             "fuse" => {
                 for p in pos {
@@ -9746,12 +9785,12 @@ impl Sem {
                 }
                 t(SURFACE, &[PLANAR, ONESIDED, EDGES, INCIDENT])
             }
-            "skin" => {
-                self.err("E-NAME", crate::vocab::SKIN_RETIRED.into()); // the span of the call
+            "skin" | "field" => {
+                self.err("E-NAME", crate::vocab::retired(h).into()); // the span of the call
                 for p in pos {
                     self.infer(p);
                 }
-                Type::new(SURFACE)
+                Type::new(if h == "skin" { SURFACE } else { SOLID })
             }
             "mate" => {
                 self.infer_named_and_clauses(named, clauses, &[]);
@@ -9792,7 +9831,7 @@ impl Sem {
                 if h == "scatter" {
                     self.check_mount_host(named, clauses);
                 }
-                group_of(t(SOLID, &[FIELD, FACES, EDGES]), &[])
+                group_of(t(SOLID, &[FACES, EDGES]), &[])
             }
             "radial" | "grid" | "linear" | "map" | "place" | "chain" | "connect" => {
                 // `chain` is a sequential fold — `of { seg }` (one body), NOT a
@@ -9908,7 +9947,7 @@ impl Sem {
                 if h == "connect" && elem.sort == ANY {
                     // `connect` bridges two ports with a generated solid, so an
                     // un-inferrable body still yields a Solid (checker.py 6357).
-                    elem = t(SOLID, &[FIELD, FACES, EDGES]);
+                    elem = t(SOLID, &[FACES, EDGES]);
                 }
                 group_of(elem, &[UNIFORM])
             }
@@ -9945,7 +9984,7 @@ impl Sem {
                         self.err("E-CAP", format!("{h} needs a Planar Surface host"));
                     }
                 }
-                group_of(t(SOLID, &[FIELD, FACES, EDGES]), &[])
+                group_of(t(SOLID, &[FACES, EDGES]), &[])
             }
             "strut" => {
                 // the first positional is a profile WORD, so it is never resolved
@@ -9956,7 +9995,7 @@ impl Sem {
                     self.infer(p);
                 }
                 self.infer_named_and_clauses(named, clauses, &[]);
-                t(SOLID, &[FIELD, FACES, EDGES])
+                t(SOLID, &[FACES, EDGES])
             }
             "double_sided" => {
                 let subj = self.parg(pos, 0);
@@ -10181,25 +10220,6 @@ impl Sem {
         }
     }
 
-    /// `_suggest_fillet` (checker.py 5646) — **I-FILLET** (INFO). `k:` is a
-    /// deprecated alias for the rounded-seam radius; the canonical name is
-    /// `fillet:` (the name `weld`/`elbow` use). Carries the exact rewrite.
-    fn suggest_fillet(&mut self, head: &str, named: &[(String, Expr)]) {
-        if let Some(k) = named_get(named, "k") {
-            if named_get(named, "fillet").is_none() {
-                let v = render_expr(k);
-                self.err(
-                    "I-FILLET",
-                    format!(
-                        "`{head}(… k:{v})` — `k` is the rounded-seam radius; prefer the \
-                         canonical `fillet:{v}` (the name `weld`/`elbow` use). \
-                         Rewrite `k:{v}` → `fillet:{v}`."
-                    ),
-                );
-            }
-        }
-    }
-
     /// `_inf_material` (4411): material channels are colon-named; a colour channel
     /// takes a Vec (rgb) or Texture, unit channels are numbers. E-SORT on a
     /// wrong-sort channel value (E-ARG on an unknown channel is a different row).
@@ -10212,10 +10232,10 @@ impl Sem {
                 continue;
             }
             let vt = self.infer(v);
-            if (k == "normal" || k == "emission") && vt.facets.contains(TEX_TREE) {
+            if k == "emission" && vt.facets.contains(TEX_TREE) {
                 self.err(
                     "E-TEX-CHANNEL",
-                    format!("a composed texture on `{k}:` is not realized yet; step 1 realizes base_colour, roughness and metallic"),
+                    format!("a composed texture on `{k}:` is not realized yet; base_colour, roughness, metallic and normal take one"),
                 );
             }
             if MATERIAL_COLOR_CHANS.contains(&k.as_str()) {
@@ -11676,7 +11696,7 @@ fn ann_type(ann: Option<&str>) -> Type {
         return Type::new(ANY);
     };
     if srt == SOLID {
-        t(SOLID, &[FIELD, FACES, EDGES])
+        t(SOLID, &[FACES, EDGES])
     } else if srt == SURFACE {
         t(SURFACE, &[PLANAR, ONESIDED, EDGES, CLOSED])
     } else if srt == PATH {
@@ -12540,7 +12560,7 @@ fn nonobvious(n: &Expr) -> bool {
         ExprKind::Unary(op, _) if op == "∂" => true,
         ExprKind::Call { .. } => matches!(
             call_head(n),
-            Some("hull" | "faces" | "edges" | "section" | "mesh" | "field" | "boundary")
+            Some("hull" | "faces" | "edges" | "section" | "mesh" | "boundary")
         ),
         ExprKind::Pipe(_, r) => nonobvious(r),
         _ => false,
@@ -13552,7 +13572,7 @@ fn pyg(x: f64) -> String {
 
 /// Parse a `Num` token to a value (`A.Num.val`): a trailing `%` is a percent
 /// (÷100), else a plain float. `None` when it isn't a finite literal.
-fn const_num(s: &str) -> Option<f64> {
+pub(crate) fn const_num(s: &str) -> Option<f64> {
     if let Some(p) = s.strip_suffix('%') {
         return p.parse::<f64>().ok().map(|x| x / 100.0);
     }
@@ -14028,6 +14048,81 @@ fn math2_x(h: &str, a: Num, b: Num) -> Option<FoldX> {
     }
 }
 
+/// Why a call of `shape` cannot hold: a constant argument outside the kind or the domain of
+/// its param, or a `where` that is false at the arguments (`_check_shape_values`, AF-31).
+/// The build asks the same of a computed argument (`compile::param_refusal`).
+fn shape_values_fault(
+    shape: &str,
+    body: &[Stmt],
+    pos: &[Expr],
+    named: &[(String, Expr)],
+) -> Option<String> {
+    use crate::param_domain::{fault, param_text, where_reads, where_text, Bounds};
+    let mut env: HashMap<&str, Num> = HashMap::new();
+    let mut given: Vec<(&str, Option<&str>, Option<&Domain>, Num)> = Vec::new();
+    let mut lets: HashMap<&str, &Expr> = HashMap::new();
+    let mut i = 0;
+    for st in body {
+        match &st.kind {
+            StmtKind::Param { name, kind, domain, default } => {
+                let asked = named.iter().find(|(n, _)| n == name).map(|(_, e)| e).or_else(|| pos.get(i));
+                i += 1;
+                let Some(v) = asked.or(default.as_ref()).and_then(const_fold_x) else { continue };
+                if asked.is_some() {
+                    given.push((name, kind.as_deref(), domain.as_ref(), v.clone()));
+                }
+                env.insert(name, v);
+            }
+            StmtKind::Let { name, value, .. } => {
+                lets.insert(name, value);
+            }
+            _ => {}
+        }
+    }
+    if given.is_empty() {
+        return None;
+    }
+    let fold = |e: &Expr| scalar_fold_x(e, &env, &lets, &HashSet::new());
+    let number = |e: &Expr| match fold(e) {
+        Some(FoldX::Num(n)) => Some(n.f()),
+        _ => None,
+    };
+    for (name, kind, domain, v) in &given {
+        let bounds = match domain {
+            Some(Domain::Range(e)) => {
+                let written = match &e.kind {
+                    ExprKind::Name(n) => lets.get(n.as_str()).copied().unwrap_or(e),
+                    _ => e,
+                };
+                match &written.kind {
+                    ExprKind::Range(lo, hi) => match (number(lo), number(hi)) {
+                        (Some(lo), Some(hi)) => Bounds::Range(lo, hi),
+                        _ => Bounds::Free,
+                    },
+                    _ => Bounds::Free,
+                }
+            }
+            Some(Domain::Choice(items)) => {
+                let all: Option<Vec<f64>> = items.iter().map(number).collect();
+                all.map_or(Bounds::Free, Bounds::Choice)
+            }
+            None => Bounds::Free,
+        };
+        if let Some(why) = fault(*kind, &bounds, v.f()) {
+            return Some(param_text(shape, name, v.f(), &why));
+        }
+    }
+    body.iter().find_map(|st| {
+        let StmtKind::Where(e) = &st.kind else { return None };
+        if !matches!(fold(e), Some(FoldX::Bool(false))) {
+            return None;
+        }
+        let names = where_reads(body, e).into_iter();
+        let at: Vec<(&str, f64)> = names.filter_map(|n| Some((n, env.get(n)?.f()))).collect();
+        Some(where_text(shape, &at))
+    })
+}
+
 /// [`scalar_fold`] on the value layer: the twin of the Python folder with
 /// `exact=True`. Literals, constants, arithmetic, comparisons and the math
 /// fns are the evaluator's, so W-WHERE-REST decides a tie as the evaluator
@@ -14448,48 +14543,6 @@ fn member_kind(st: &Stmt) -> &'static str {
 /// the per-instance E-NAME on a bad `leg(hip:…)` key. (Approximates the
 /// reference's `relation_resolution` filter — it includes all jointed DOF names;
 /// over-inclusion only *misses* an E-NAME, never invents one.)
-/// `_scale_uniform` (checker.py): is a `scale` factor ISOTROPIC? A vec-literal
-/// factor whose components are all EQUAL numeric literals — or a scalar factor
-/// (`scale 2`) — is uniform; a vec with unequal or non-literal components is not.
-/// `pos[0]` is the piped subject, so the factor is a `Vec` literal among the args
-/// (`scale (x,y,z)`), or the bare numeric positionals of the glued form
-/// `scale(x,y,z)`. Conservative: a non-literal component (a name, an expression,
-/// or a negation) reads as NON-uniform, exactly as the reference's `all(isinstance
-/// i A.Num)` gate does (a `-0.5` is an `A.Unary`, not an `A.Num`).
-fn scale_uniform(pos: &[Expr]) -> bool {
-    let items: Vec<&Expr> = if let Some(xs) = pos.iter().find_map(|p| match &p.kind {
-        ExprKind::Vec(xs) => Some(xs),
-        _ => None,
-    }) {
-        xs.iter().collect()
-    } else {
-        let nums: Vec<&Expr> = pos
-            .iter()
-            .skip(1)
-            .filter(|p| matches!(&p.kind, ExprKind::Num(_) | ExprKind::Unary(..)))
-            .collect();
-        if nums.len() >= 2 {
-            nums
-        } else {
-            Vec::new()
-        }
-    };
-    if items.is_empty() {
-        return true; // scalar uniform scale (or no readable factor)
-    }
-    let vals: Option<Vec<f64>> = items
-        .iter()
-        .map(|e| match &e.kind {
-            ExprKind::Num(s) => const_num(s),
-            _ => None,
-        })
-        .collect();
-    match vals {
-        Some(vs) => vs.iter().all(|v| (v - vs[0]).abs() < 1e-12),
-        None => false, // a non-literal (or negated) component → non-uniform
-    }
-}
-
 pub(crate) fn shape_drivable(body: &[Stmt]) -> HashSet<String> {
     // Faithful to the reference's drivable set (`checker.py` `run` 641-649 /
     // `shape_sigs`): a shape's params PLUS the INDEPENDENT joint DOFs of its
@@ -17293,6 +17346,7 @@ mod tests {
             "base_colour: remap(c, 0.2, 0.8)",
             "roughness: t |> smoothstep(0.4, 0.6)",
             "base_colour: mix(c, (0, 0, 0), mask: smoothstep(t, 0.45, 0.55))",
+            "normal: 0.5 * t + 0.25 * t",
         ];
         for chan in clean {
             assert!(codes(&shape(chan)).is_empty(), "{chan}: {:?}", codes(&shape(chan)));
@@ -17307,7 +17361,7 @@ mod tests {
             ("roughness: smoothstep(0.4, 0.6, t)", "E-SORT"),
             ("roughness: smoothstep(t, 0.5, 0.5)", "E-ARG"),
             ("roughness: clamp(t, 0.5)", "E-ARG"),
-            ("normal: t + t", "E-TEX-CHANNEL"),
+            ("emission: t + t", "E-TEX-CHANNEL"),
         ];
         for (chan, code) in refused {
             assert_eq!(codes(&shape(chan)), vec![code], "{chan}");

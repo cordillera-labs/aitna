@@ -141,6 +141,11 @@ _ROUND = ["sphere(0.3) |> move((0.35, 0, 0))", "sphere(0.25) |> move((-0.17, 0.3
           "sphere(0.2) |> move((-0.17, -0.3, 0))"]
 
 
+# Flat pieces: the union has the exact faces, and the blend samples the same ones.
+_FLAT = ["cube(1)", "(cube(0.7) |> rotz(0.4) |> move((0.5, 0.2, 0.3)))"]
+_TWO = "law = shape {{\n  part p = {}\n}}\n"
+
+
 def _blend(order, inner: float, outer: float = 0.3, of=_THREE) -> str:
     a, b, c = (of[i] for i in order)
     return f"law = shape {{\n  part p = smoothmin(smoothmin({a}, {b}, k: {inner}), {c}, k: {outer})\n}}\n"
@@ -152,8 +157,11 @@ SAME_FORM = {
         _blend((0, 1, 2), 0.3, of=_ROUND), _blend((0, 1, 2), 0.29999, of=_ROUND), 1e-4),
     "a nested blend, just above equal k": (
         _blend((0, 1, 2), 0.3, of=_ROUND), _blend((0, 1, 2), 0.30001, of=_ROUND), 1e-4),
-    "field(s) is the same solid": (
-        "law = shape {\n  part p = cube(1)\n}\n", "law = shape {\n  part p = field(cube(1))\n}\n", TOL),
+    "a blend with k: 0 is the union": (
+        _TWO.format("smoothmin({}, {}, k: 0)".format(*_FLAT)), _TWO.format("{} ∪ {}".format(*_FLAT)), TOL),
+    "a blend goes to the union with k": (      # the lattice of the blend rounds an edge
+        _TWO.format("smoothmin({}, {}, k: 0)".format(*_FLAT)),
+        _TWO.format("smoothmin({}, {}, k: 0.000001)".format(*_FLAT)), 1e-3),
 }
 
 

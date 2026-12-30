@@ -76,7 +76,7 @@ fn a_clashing_hinge_is_reported_at_both_motion_tiers() {
         src.replace(from, to)
     };
     let held = std::fs::read_to_string(lib).unwrap();
-    let held = edit(&held, "param bend: angle in -0.2..1.5", "param bend: angle in -1.5..3.0");
+    let held = edit(&held, "param bend: angle in -0.2..1.6", "param bend: angle in -1.5..3.0");
     let held = edit(
         &held,
         "attach clevis(bend: 0.65 + sin(sway) * 0.8)",

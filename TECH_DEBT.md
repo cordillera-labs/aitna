@@ -2998,10 +2998,12 @@ does not hold a contract.
 
 `aitna export glb --texel-size LENGTH` lays out the raster by a texel length
 (`atlas::Atlas::layout_texel`). `aitna/bpy/bake.py`, the Python twin of the bake, has the
-layout of at most 1024 px only, and not the larger raster of a fine pattern (`AUTO_HOLD`), so `grammar_freeze/texture_equiv.py` grades the default layout only.
+same layouts and no option for a texel length. It does not measure the loss of
+`rust/aitna-core/src/raster_budget.rs`: a caller gives it the sizes of the exporter (`bake.SIZES`), and without
+them a raster has at most 1024 px.
 Blender renders the pattern itself and needs no raster, so its picture does not change.
 
-**Exit:** port `layout_texel` and `density_texel` to `bake.py`, and give `texture_equiv.py` a
+**Exit:** port `density_texel` to `bake.py`, and give `texture_equiv.py` a
 texel length, if the Python side gets an export that a user runs.
 
 ## No corpus gate reads the speedway (2026-12-29)
@@ -3042,6 +3044,18 @@ gone. With the three lints allowed, the whole workspace and its tests are clean.
 of `std` or an `allow` with a reason. `relief.rs` has fewer digits than the constant, so a change there
 can move a baked picture.
 
+## Limits of the part motions in a clip (2026-12-29, AF-303)
+
+- **A pattern under a scale.** A `pitch:`, the wood grain and the marble have a size in metres. A build at another
+  scale gives more cells of that size. In a clip the pattern stretches with the part, because the UVs are in the
+  mesh. **Exit:** none for a picture in a GLB; the review can say it.
+- **A step smaller than 2 %** of the whole motion of the part can slide between two keys. The search for steps and
+  quick turns looks at one point between each two keys. **Exit:** the signature of `branch.rs` for each compile.
+- **A motion shorter than one key** can be lost, for example a pulse of 32 ms in a loop of 1.6 s. A joint with such
+  a pulse does not reach its full height either. **Exit:** more keys (`--keys-per-second`), or the same signature.
+- **Two moving steps.** `rotz(w) |> scale(…)` with a moving turn and a moving size is a shear, and the part
+  loses both motions. **Exit:** two nodes, one for each step of the chain.
+
 ## A `weld(…, fillet:)` is too full in a slot that ends narrow (2026-12-29)
 
 The fillet is measured from a hidden surface, which `Soft::close` extracts with a step of a fifth of the
@@ -3071,3 +3085,35 @@ diagonal of the scene, which is 9.3 m on the speedway:
 
 **Exit:** a word for the ground (AF-273), and the contact of `rust/aitna-core/src/review/contact.rs` for `W-DETACH`. Each
 needs its own measurement.
+
+## About 80 goldens hold more digits than a bake writes now (2026-12-29)
+
+The code that writes the review and mesh goldens rounds its numbers, and the files were baked before that. A
+bake of 2026-12-29 changed `0.05000000177` to `0.05` in models that nobody changed. The gates compare with a
+tolerance, so both forms pass. The files stay as they are. **Exit:** the next full bake shows them all in its
+diff. Commit them alone, after a check that each number is equal within 1e-6.
+
+## An expression and its scope are two values in the Rust kernel (2026-12-30, AF-320)
+
+A name stands for an expression IN A SCOPE. The Rust kernel hands the two out apart, as
+`(expr, Scope)` from `Env::follow`, or as the expression alone from `Env::def_expr` and
+`Env::bound_def_expr`. A reader that drops the scope, or enters it for one expression too
+many, gets a value from another scope with no message. AF-320 was four such readers.
+
+**Exit.** One type `Written { expr, scope }` with private fields. `follow` and the two `def`
+functions return it, and only `Env::eval_written(&w)` and `w.sub(child)` read it. An
+evaluation in the wrong scope then does not compile. The change touches about 40 call sites in
+`eval.rs` and `compile.rs`, so it is a PR of its own.
+
+**Checked for AF-320,** with a program that gives one name another value in each scope:
+`lookup`, `resolve_def`, `resolve_param`, the layouts of a combinator (its head, its pipes,
+its elements), the frames of `place`, the arguments of an instance, `colours:`, and the curve
+after `ease:`, of the file and of a module.
+
+**Read, and not tested so:** the other callers of `Env::follow` in `eval.rs` and `compile.rs`.
+Each one evaluates in the scope that it got, or reads the KIND of the expression alone.
+
+**Not checked:** the static walks, which hold no `Env`: `letmap` and `defmap` in
+`relations.rs`, the names of a finish in `compile.rs`, `texdecode.rs`, `dof_reach.rs`,
+`level.rs`, `fn_memo.rs`, and the checker (`sem.rs`). A fault there gives a wrong message, or
+a clip or an edge that is absent.

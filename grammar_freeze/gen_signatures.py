@@ -70,7 +70,7 @@ HEADS = {
     "elbow": ("", "", "from: (0, 0, 0), via: (1, 0, 0), to: (1, 1, 0), fillet: 0.1", "",
               "part body = sweep(disc(0.05)) along ({e})",
               {"from": ("(0, 0, 0)", "(-1, 0, 0)"), "via": ("(1, 0, 0)", "(1.2, 0, 0)"),
-               "to": ("(1, 1, 0)", "(1, 2, 0)"), "k": None}),       # `k` is `fillet` (I-FILLET)
+               "to": ("(1, 1, 0)", "(1, 2, 0)")}),
     "polyline": ("", "[(0, 0, 0), (1, 0, 0)]", "", "", "part body = sweep(disc(0.1)) along ({e})", {}),
     "catmull": ("", "[(0, 0, 0), (1, 0, 0), (1, 1, 0)]", "", "",
                 "part body = sweep(disc(0.05)) along ({e})", {}),
@@ -105,7 +105,7 @@ HEADS = {
     "group": (_AB, "[a, b]", "", "", _PART, {}),
     # `flat:` states the sort, so one of its two values is always refused (`test_hull`)
     "hull": (_AB, "a, b", "", "", _PART, {"flat": None}),
-    "weld": (_AB, "a, b", "", "", _PART, {"k": None}), "fuse": (_AB, "a, b", "", "", _PART, {"k": None}),
+    "weld": (_AB, "a, b", "", "", _PART, {}), "fuse": (_AB, "a, b", "", "", _PART, {}),
     "bridge": (_AB.replace("0.7", "2"), "a, b", "", "", _PART, {}),
     "smoothmin": (_AB, "a, b", "k: 0.1", "", _PART, {"k": ("0.1", "0.2")}),
     "loft": ("let a = rect(1, 1)\n  let b = rect(1, 2) |> move((0, 0, 1))\n"
@@ -115,7 +115,7 @@ HEADS = {
               {"profile": ("disc(0.5)", "disc(0.6)")}),
     "section": (_S, "s, plane(normal: (0, 0, 1))", "", "", _PART, {}),
     "fill": ("let p = circle(1)\n  ", "p", "", "", _PART, {}),
-    "field": (_S, "s", "", "", _PART, {}), "bounds": (_S, "s", "", "", _PART, {}),
+    "bounds": (_S, "s", "", "", _PART, {}),
     "double_sided": (_P, "p", "", "", _PART, {"front": None, "back": None}),
     "extrude": (_P, "p, 0.2", "", "", _PART, {}), "revolve": (
         "let p = polyline([(1, 0, 0), (1, 0, 1)])\n  ", "p, pi", "", "", _PART, {}),
