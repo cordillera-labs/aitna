@@ -265,6 +265,28 @@ pub struct JointNode {
     /// `ratio` hinge. The range of an `animate` line takes it ([`JointNode::sweep`]).
     #[serde(skip, default = "one")]
     pub(crate) dof_scale: f64,
+    /// Not wire data. The `animate` line that the shape of this joint has for it. An
+    /// instance keeps it at each level, so the clip of the outermost shape has it.
+    #[serde(skip)]
+    pub(crate) animate: Option<Stamp>,
+}
+
+/// An `animate` line on a joint. Its easing curve is a function, so two of them are equal
+/// when the rest is equal.
+#[derive(Clone)]
+pub(crate) struct Stamp(pub(crate) std::rc::Rc<crate::anim::RawAnim>);
+
+impl PartialEq for Stamp {
+    fn eq(&self, other: &Stamp) -> bool {
+        let of = |s: &Stamp| (s.0.name.clone(), s.0.mode.clone(), s.0.domain, s.0.period);
+        of(self) == of(other)
+    }
+}
+
+impl std::fmt::Debug for Stamp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "animate {} {} {:?} {:?}", self.0.name, self.0.mode, self.0.domain, self.0.period)
+    }
 }
 
 fn one() -> f64 {

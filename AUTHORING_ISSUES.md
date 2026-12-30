@@ -7138,7 +7138,19 @@ names that it has. The sort after `:` of a `fn` is checked at the `fn`. `E-CONST
 
 **Kind:** a clip that is empty, with no message · Rust only · found by the picture of `together/turrets-on-one-port` (2026-12-30)
 
-**STATUS — OPEN, untriaged.** The cheatsheet says that a sub-shape's own `animate` rides its instances.
+**STATUS — FIXED (2026-12-30).** `rust/aitna-wasm/tests/nested_motion.rs`, `nested_motion_probe`. The cheatsheet says that a
+sub-shape's own `animate` rides its instances.
+
+The Rust kernel read the `animate` lines of the shapes that the outermost body names, and then took each joint of the
+assembly whose name has the same END. So it had a second fault: with `part q = u()` and `part r = w()`, where `w` has
+a joint of the same name and no `animate` line, `r` moved too.
+
+The compile now puts the line on the joint, as the Python kernel does, and each instance copies its joints. Depth, the
+scope of a module, a layout and a choice of a shape then need no rule of their own.
+
+No gate saw it, because no program of the corpus had an animated unit at depth two. No committed model changes.
+
+**The finding, as filed:**
 
 ```
 u = shape {
@@ -7331,6 +7343,20 @@ from, and a script of an engine does too. **Proposed fix.** `E-NAME` at the seco
 
 **STATUS — OPEN, untriaged.** `part p = cube(0.1) |> double_sided` checks with no message, and the export writes a plain cube. A solid has no front and no
 back, so the word does nothing. **Proposed fix.** `E-SORT`: a `Surface` is needed; for one side of a solid, `planar(normal: …) on p`.
+
+## AF-419 — the review moves a joint that the clip leaves still
+
+**Kind:** a wrong advisory · both kernels · found by the test of the page "animate" (2026-12-30)
+
+**STATUS — FIXED (2026-12-30).**
+
+`param b: angle in 0..tau` beside `joint raise = … -> b: angle in 0..1.4`, with `animate b loop`: the line drives the
+param, and `I-ANIM-NAME` says so. The review gave the joint the value of the param, and reported `W-CLASH` for a pose
+that no clip has. At the standard tier, `W-SEAT` and `I-CARRY` took the still hinge for an animated one.
+
+The review had rules of its own for the joint of a channel, older than AF-304. The pose plan now reads the joint
+that the clip reads (`anim::resolve_channels`), and the list of the standard tier follows the same order: joint, param,
+DOF. No advisory of the corpus changes.
 
 ## AF-422 — `W-SEAT` measures from the middle of the axis segment, and not from the line
 
