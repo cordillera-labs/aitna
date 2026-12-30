@@ -318,14 +318,19 @@ pub fn convex_hull(points: &[Vec3]) -> Hull {
             }
         }
         let Some(start) = best else { continue }; // inside the hull already
-        let visible = hull.flood_visible(p, eps, start);
-        if visible.len() == hull.faces.len() {
-            // Numerical noise only: a point outside a closed convex surface
-            // always leaves at least one face turned away from it.
-            continue;
-        }
+        // Faces that are flat to the noise of the points can give a visible set with a hole or
+        // a pinch, and no closed surface comes from that. With a wider tolerance such a face
+        // counts as not visible. When no tolerance below the distance of the point helps, the
+        // point is noise itself.
+        let patch = std::iter::successors(Some(eps), |e| Some(e * 10.0))
+            .take_while(|e| *e < best_d)
+            .find_map(|e| {
+                let visible = hull.flood_visible(p, e, start);
+                hull.horizon(&visible).map(|h| (visible, h))
+            });
+        let Some((visible, horizon)) = patch else { continue };
         verts.push(p);
-        hull.replace(&verts, &visible);
+        hull.replace(&verts, &visible, horizon);
     }
     let faces = hull.faces.iter().map(|f| f.v).collect();
 
@@ -399,11 +404,9 @@ impl Build {
         vis
     }
 
-    /// Remove the visible faces and close the opening with faces to the newest
-    /// vertex. The horizon is the directed edges of the visible faces whose opposite
-    /// edge is NOT visible. The direction is the visible face's own winding, so a new
-    /// face `[a, b, p]` inherits the outward orientation with no further test.
-    fn replace(&mut self, verts: &[Vec3], visible: &BTreeSet<usize>) {
+    /// The horizon: the directed edges of the visible faces whose opposite edge is NOT
+    /// visible. `None` when they are not ONE closed loop that meets each vertex once.
+    fn horizon(&self, visible: &BTreeSet<usize>) -> Option<Vec<(usize, usize)>> {
         let mut horizon: Vec<(usize, usize)> = Vec::new();
         for &i in visible {
             for (a, b) in edges_of(self.faces[i].v) {
@@ -412,6 +415,16 @@ impl Build {
                 }
             }
         }
+        let next: HashMap<usize, usize> = horizon.iter().copied().collect();
+        let first = horizon.first()?.0;
+        let round = std::iter::successors(next.get(&first), |v| next.get(v)).take_while(|v| **v != first).take(horizon.len());
+        (next.len() == horizon.len() && round.count() + 1 == horizon.len()).then_some(horizon)
+    }
+
+    /// Remove the visible faces and close the opening with faces to the newest
+    /// vertex, over the edges of [`Build::horizon`]. The direction is the visible face's own winding, so a new
+    /// face `[a, b, p]` inherits the outward orientation with no further test.
+    fn replace(&mut self, verts: &[Vec3], visible: &BTreeSet<usize>, horizon: Vec<(usize, usize)>) {
         for &i in visible {
             for e in edges_of(self.faces[i].v) {
                 self.at.remove(&e);
@@ -1260,5 +1273,43 @@ mod tests {
         assert_eq!(a.faces.len(), b.faces.len());
         assert_eq!(a.verts.len(), b.verts.len());
         assert!((a.signed_volume() - b.signed_volume()).abs() < 1e-12);
+    }
+
+    /// Slabs, plates and wedges whose faces hold many points, each off its plane by the f32
+    /// rounding: the clouds that the pieces of a break have.
+    #[test]
+    fn a_noisy_flat_cloud_gives_a_closed_hull() {
+        let rnd = |a: usize, b: usize, c: usize| crate::vocab::hash01(&[a as f64, b as f64, c as f64, 5.0]);
+        for seed in 0..400 {
+            let at = [rnd(seed, 0, 90) * 2.0, rnd(seed, 0, 91), rnd(seed, 0, 92)];
+            let (turn, thick) = (rnd(seed, 0, 93) * 6.0, [0.0016, 0.02, 0.3][seed % 3]);
+            let cloud: Vec<Vec3> = (0..40 + seed % 90)
+                .map(|i| {
+                    let (x, y) = (0.2 * rnd(seed, i, 1), 0.1 * rnd(seed, i, 2));
+                    // on the two faces of a slab, and on its sides
+                    let z = if rnd(seed, i, 3) < 0.5 { 0.0 } else { thick };
+                    let x = if i % 3 == 0 { (x * 10.0).round() / 10.0 } else { x };
+                    let (s, c) = turn.sin_cos();
+                    let p = [c * x - s * z, y, s * x + c * z];
+                    crate::csg::quantize(std::array::from_fn(|k| p[k] + at[k]))
+                })
+                .collect();
+            let h = convex_hull(&cloud);
+            assert_eq!(h.kind, HullKind::Solid, "seed {seed}");
+            let mut edges = std::collections::HashMap::new();
+            for f in &h.faces {
+                for (a, b) in edges_of(*f) {
+                    *edges.entry((a.min(b), a.max(b))).or_insert(0) += if a < b { 1 } else { -1 };
+                }
+                let (n, d) = match face_plane(&h.verts, f) { Some(p) => p, None => continue };
+                let area = norm(cross(sub(h.verts[f[1]], h.verts[f[0]]), sub(h.verts[f[2]], h.verts[f[0]])));
+                // the plane of a sliver says little about a point far from it
+                if area > 1e-4 {
+                    let out = cloud.iter().map(|p| dot(n, *p) - d).fold(0.0, f64::max);
+                    assert!(out < 2e-5, "seed {seed}: a point is {out} outside");
+                }
+            }
+            assert!(edges.values().all(|n| *n == 0), "seed {seed}: open");
+        }
     }
 }
