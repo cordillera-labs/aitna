@@ -1374,6 +1374,29 @@ ASSETS = [
      "A trestle: one heavy horizontal beam on two pairs of splayed legs. The two "
      "lower long edges of the beam have a chamfer that stops short of each end "
      "of the beam; its two upper long edges are rounded along their whole length."),
+    # ---- r56: the first module of the standard library, `import std "materials"`
+    # (constructs unnamed: no module, no material name, no direction word) ----
+    ("brass_hand_bell", "static",
+     "A brass hand bell with a turned dark wooden handle. The metal is not "
+     "polished: it has the fine straight lines that a wire brush leaves."),
+    ("kitchen_rail", "static",
+     "A wall rail for a kitchen, 60 cm long, on two wall brackets, with three "
+     "hooks on it. A small copper saucepan hangs from the middle hook. The rail, "
+     "the brackets and the hooks are stainless steel with a satin, finely lined "
+     "finish, and the copper has the same lined finish."),
+    ("door_name_plate", "static",
+     "A door name plate, 20 cm wide and 6 cm high, fixed on a dark door panel "
+     "with one screw at each end. The plate is satin aluminium, and its fine "
+     "brush lines run the long way, from left to right."),
+    ("champagne_cabinet_knob", "static",
+     "A round cabinet knob on a thin round backplate, on a small piece of white "
+     "cabinet door. The knob and the backplate are a pale champagne-gold metal "
+     "with a finely brushed, slightly dull finish."),
+    # r56, a second author after the fix of the cheatsheet: the direction of the lines
+    ("lift_call_plate", "static",
+     "A lift call plate on a piece of grey concrete wall that stands upright. "
+     "The plate is brushed steel, 24 cm wide and 9 cm high, and its brush lines "
+     "run horizontally. Two round push buttons sit side by side on it."),
     # ---- r59: the cheatsheet against the language docs, on materials and fracture
     # (constructs unnamed) ----
     ("walnut_side_table", "static",
