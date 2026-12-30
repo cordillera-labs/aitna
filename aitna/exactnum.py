@@ -588,7 +588,7 @@ def num(v):
 
 
 def lit(text: str, ratio: bool = False):
-    """The exact value of a numeric literal's TEXT (`12.5`, `.5`, `20%`)."""
+    """The exact value of a numeric literal's TEXT (`12.5`, `.5`, `20%`, `1e-05`)."""
     q = Fraction(text[:-1] if ratio else text)
     return Exact.rat(q / 100 if ratio else q)
 

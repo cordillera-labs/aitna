@@ -114,6 +114,41 @@ def _combining_mark_msg(src: str, i: int) -> str:
             "combining mark here. Write the composed character, or delete the mark")
 
 
+# The exponent of a number goes from -MAX_EXPONENT to MAX_EXPONENT. `lexer.rs` holds the same
+# value. Each number is exact, so a large exponent makes long integers: 300 costs nothing,
+# 1000 costs 0.1 s for some lines of arithmetic, and 10000 costs 5 s. A float ends near 308.
+MAX_EXPONENT = 300
+_DIGITS = "0123456789"
+
+
+def _exponent(src: str, start: int, j: int, line: int, col: int) -> int:
+    """The end of the number `src[start:j]` with the exponent that is glued to it, if it has
+    one. The Rust twin is `lexer.rs::exponent`, with the same texts."""
+    if src[j:j + 1] not in ("e", "E"):
+        return j
+    k = j + 1 + (src[j + 1:j + 2] in ("+", "-"))
+    end = k
+    while end < len(src) and src[end] in _DIGITS:
+        end += 1
+    if end == k:
+        after = src[k:k + 1]
+        if k == j + 1 and (after.isalnum() or after == "_"):
+            return j                                # a name, as in `0..1ease:`
+        raise LexError(f"`{src[start:k]}`: an exponent needs its digits, as in "
+                       f"`{src[start:k]}3`", line, col)
+    if src[end:end + 1] == "." and src[end + 1:end + 2] and src[end + 1] in _DIGITS:
+        far = end + 1
+        while far < len(src) and src[far] in _DIGITS:
+            far += 1
+        raise LexError(f"`{src[start:far]}`: an exponent is a whole number, as in "
+                       f"`{src[start:end]}`", line, col)
+    size = src[k:end].lstrip("0")
+    if len(size) > 3 or int(size or 0) > MAX_EXPONENT:
+        raise LexError(f"`{src[start:end]}`: an exponent goes from -{MAX_EXPONENT} to "
+                       f"{MAX_EXPONENT}", line, col)
+    return end
+
+
 def lex(src: str) -> List[Tok]:
     return resolve_logical_lines(lex_raw(src))
 
@@ -160,6 +195,7 @@ def lex_raw(src: str) -> List[Tok]:
                         break
                     seen_dot = True
                 j += 1
+            j = _exponent(src, i, j, line, col)
             # a trailing `%` glued to the digits → a ratio literal (`20%` = 0.2).
             # Only when directly adjacent; a spaced `%` is not consumed (no modulo op).
             if j < n and src[j] == "%":

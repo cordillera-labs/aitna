@@ -132,11 +132,15 @@ IDENT     an XID_Start character or '_' followed by XID_Continue*, where
           Names, heads, keywords. `π`, `τ`, `θ`, `Δh`, `radius` are IDENTs.
 SORT      an ASCII uppercase letter [A-Z] followed by XID_Continue*:
           sort/type names ONLY (Solid, Surface, Path, Frame, Axis, …)
-NUM       ([0-9]+ ('.' [0-9]+)? | '.' [0-9]+) '%'?  — the '%' is the GLUED
-          ratio suffix (20% = 0.2). No exponent form (`1e-05` is a parse
-          error, whose text gives `0.00001`); NO trailing dot
-          (`1.` is a lexical error — zero corpus uses). '..' never folds
-          into a NUM (it is the range operator), so `1..5` is NUM .. NUM.
+NUM       ([0-9]+ ('.' [0-9]+)? | '.' [0-9]+) ([eE] [+-]? [0-9]+)? '%'?
+          — the exponent and the '%' are GLUED. `1e-05` is the same exact
+          number as `0.00001`. The exponent goes from -300 to 300; one that
+          is larger, has no digits (`1e`, `1e-`) or has a point (`1e2.5`) is
+          a lexical error. A longer name after the digits is no exponent:
+          `1ease` is NUM IDENT. The '%' is the ratio suffix (20% = 0.2). NO
+          trailing dot (`1.` is a lexical error — zero corpus uses). '..'
+          never folds into a NUM (it is the range operator), so `1..5` is
+          NUM .. NUM.
 STR       "…" or '…' — single-line, no escape sequences (import paths,
           image data). A string cannot span a newline.
 LABEL     IDENT immediately followed by a GLUED ':' (no space): a named-
