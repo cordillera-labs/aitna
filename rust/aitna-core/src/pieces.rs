@@ -235,16 +235,14 @@ fn shells(mesh: &Mesh) -> Vec<Shell> {
     for tris in by_root.into_values() {
         let mut new: Boxed = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3], tris);
         for p in new.2.iter().flat_map(|&t| corner(&mesh.tris[t as usize])) {
-            for k in 0..3 {
-                (new.0[k], new.1[k]) = (new.0[k].min(p[k]), new.1[k].max(p[k]));
-            }
+            new.0 = std::array::from_fn(|k| new.0[k].min(p[k]));
+            new.1 = std::array::from_fn(|k| new.1[k].max(p[k]));
         }
         // a larger box can meet a box that the smaller one did not
         while let Some(i) = out.iter().position(|b| (0..3).all(|k| b.0[k] <= new.1[k] && new.0[k] <= b.1[k])) {
             let old = out.swap_remove(i);
-            for k in 0..3 {
-                (new.0[k], new.1[k]) = (new.0[k].min(old.0[k]), new.1[k].max(old.1[k]));
-            }
+            new.0 = std::array::from_fn(|k| new.0[k].min(old.0[k]));
+            new.1 = std::array::from_fn(|k| new.1[k].max(old.1[k]));
             new.2.extend(old.2);
         }
         out.push(new);
