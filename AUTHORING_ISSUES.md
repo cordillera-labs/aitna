@@ -2067,7 +2067,7 @@ bench (2026-12-28) · BOTH kernels (the IR is equal, and the pose law is shared)
 
 **STATUS — FIXED on 2026-12-29** (DECISIONS, "A copy of a shape with a `travel` joint moves
 as one piece"). The geometry on the wire changes, and a joint can have the new key
-`rail_turn`, in IR 8.0. The law is opsem §5, "The pose of a travel rig". The tests are
+`rail_turn`, in IR 9.0. The law is opsem §5, "The pose of a travel rig". The tests are
 `test_travel_instance_pose` (`aitna/bpy/test_eval.py`) and
 `rust/aitna-core/tests/travel_pose.rs`.
 

@@ -86,7 +86,7 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
 `asset_to_json(ir) → dict` / `asset_from_json(dict) → AssetIR`. Envelope:
 
 ```json
-{ "aitna_ir": 8, "aitna_ir_minor": 0, "shape": "...", "source": "...", "param_values": {...},
+{ "aitna_ir": 9, "aitna_ir_minor": 0, "shape": "...", "source": "...", "param_values": {...},
   "params": {...}, "channels": [...], "drivers": {...}, "parts": [...],
   "anchors": [...], "joints": [...], "instances": [...], "edges": [...], "finishes": [...],
   "skips": [...] }
@@ -152,12 +152,14 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   one major before it ships. The major closed with the CLI release 0.2.0. **8.0** a
   pattern leaf can hold `frame` and `stretch`, `pattern` has the word `rings`, and `TexOp`
   has the operation `phase` ("Texture and material values" below). MAJOR because a 7.x
-  reader draws them wrong and reports nothing. 8.0 also has the optional keys `rail_turn`
-  and `rail_uneven` of a `travel` joint (see "Travel curves" below), and the geometry of a
-  part on the carriage of a posed instance no longer holds the pose. A 7.x reader ignores
-  the keys and rolls the carriage wrongly. A 7.0 wire is an 8.0 wire under a new header.
-  No release holds 8.0 yet, so a later incompatible change joins it. The next CLI release
-  closes it.
+  reader draws them wrong and reports nothing. A 7.0 wire is an 8.0 wire under a new header.
+  The major closed with the CLI release 0.3.0. **9.0** has these changes, each MAJOR because an
+  8.x reader draws the file wrong and reports nothing. No release holds 9.0 yet, so a later
+  incompatible change joins this list; the next CLI release closes it:
+  - **The travel rail of a copy** (AF-39). The geometry of a part on the carriage of a posed
+    instance no longer holds the pose, and a `travel` joint has the optional keys `rail_turn` and
+    `rail_uneven` (see "Travel curves" below). An 8.x reader ignores the keys and rolls the
+    carriage of a turned copy wrongly. An 8.x wire is a 9.0 wire under a new header.
 - **Geo payloads** are tagged nodes: `{"$": "Prim", "kind": "box", ...}`.
   Every dataclass in `aitna/bpy/geo.py` participates automatically (the codec
   discovers them by introspection); an INEXACT `Mat4` serializes as
@@ -429,10 +431,11 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
      transform does not (R18).
 
   **Migration.** `ir.migrate_wire(data)` (Rust: `AssetIR::migrate`) upgrades
-  a 3.x to 7.x wire to the current wire on an explicit call. A 4.x to 7.x
+  a 3.x to 8.x wire to the current wire on an explicit call. A 4.x to 8.x
   wire takes the new header and nothing else: 5.0 only added operations, a 5.x
-  wire is valid 6.0 content, 7.0 only added the node `LoftN`, and 8.0 only added
-  to the patterns.
+  wire is valid 6.0 content, 7.0 only added the node `LoftN`, 8.0 only added
+  to the patterns, and an 8.x wire has no `rail_turn`, so a 9.0 reader poses it as an 8.x reader does. A copy of a shape with a
+  `travel` joint keeps the old error in such a file; a new compile repairs it.
   For a 3.x wire it writes the current header,
   renames the two keys, and gives each `TextureDef` `filter: "linear"` and a
   `decode`: the decode its channel implies for an image leaf (`base_colour`

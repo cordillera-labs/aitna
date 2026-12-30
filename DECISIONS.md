@@ -6236,7 +6236,8 @@ settings. So game engine export probably wants a configurable texture resolution
 
 An instance that is moved, turned or attached takes its track AND the part that rides on it, once. The
 part stays on its own track, and the param of each copy still drives it. Before, the pose counted
-twice for the riding part (AF-39). The wire changes for such a part, so the change is part of IR 8.0.
+twice for the riding part (AF-39). The wire changes for such a part, so the change opened IR 9.0: a
+reader of 8.x would accept the file and roll the carriage wrongly.
 
 - **What the carriage holds stays in its frame:** its parts, the child joints with their parts, the paint
   and the ports on them. From the pose they take the scale and the reflection alone. The law is opsem §5,
