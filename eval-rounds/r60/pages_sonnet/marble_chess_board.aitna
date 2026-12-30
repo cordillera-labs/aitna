@@ -1,0 +1,63 @@
+# A 40 cm chess board: 8 x 8 polished marble squares of 4 cm in a mitred walnut frame.
+
+# Marble: soft clouds, long veins and fine veins. A vein is a thin band round one level of a noise.
+fn marble(bed: Frame, ground: Vec3, cloud: Vec3, vein: Vec3): Material = {
+  let broad: Texture = pattern(noise, pitch: 0.035, stretch: 3, frame: bed)
+  let fine: Texture = pattern(noise, pitch: 0.012, stretch: 2, frame: bed)
+  let main_veins: Texture = smoothstep(broad, 0.475, 0.497) - smoothstep(broad, 0.503, 0.525)
+  let fine_veins: Texture = smoothstep(fine, 0.48, 0.498) - smoothstep(fine, 0.502, 0.52)
+  let clouds: Texture = smoothstep(pattern(noise, pitch: 0.022), 0.38, 0.66)
+  let veins: Texture = clamp(0.9 * main_veins + 0.45 * fine_veins, 0, 1)
+  result material(roughness: 0.08,
+    base_colour: mix(mix(ground, cloud, mask: clouds), vein, mask: veins))
+}
+
+# Wood: growth rings and fibres round one trunk.
+fn wood(trunk: Frame, early: Vec3, late: Vec3): Material = {
+  let wander: Texture = 1.6 * remap(pattern(noise, pitch: 0.09, stretch: 5, frame: trunk), -1, 1)
+  let year: Texture = smoothstep(pattern(rings, pitch: 0.008, frame: trunk, phase: wander), 0.3, 0.95)
+  let fibre: Texture = smoothstep(pattern(noise, pitch: 0.0014, stretch: 30, frame: trunk), 0.42, 0.66)
+  result material(roughness: 0.32 + 0.2 * fibre,
+    base_colour: mix(early, late, mask: 0.8 * year) * (1 - 0.4 * fibre))
+}
+
+let pale_bed: Frame = frame(normal: (1, 0.55, 0.25))
+let dark_bed: Frame = frame(normal: (-0.6, 1, 0.3))
+let pale_marble: Material = marble(pale_bed, (0.76, 0.72, 0.64), (0.6, 0.57, 0.51), (0.2, 0.18, 0.16))
+let dark_marble: Material = marble(dark_bed, (0.018, 0.026, 0.024), (0.045, 0.062, 0.055), (0.42, 0.45, 0.4))
+
+let walnut_early: Vec3 = (0.16, 0.07, 0.03)
+let walnut_late: Vec3 = (0.045, 0.018, 0.009)
+
+marble_chess_board = shape {
+  # One square. parity 0 gives the dark squares, parity 1 the pale squares.
+  # The hairline gap keeps squares of one colour apart at their corners.
+  fn square_at(i: index, parity: index): Solid = {
+    let row = floor(i / 4)
+    let column = 2 * mod(i, 4) + mod(row + parity, 2)
+    result cube((0.03985, 0.03985, 0.011)) |> bevel(0.0003) |> move((-0.14 + 0.04 * column, -0.14 + 0.04 * row, 0.0235))
+  }
+
+  # One mitred rail on the -Y side. The other rails are turns of it.
+  let rail: Solid = polygon([(-0.2, -0.2, 0), (0.2, -0.2, 0), (0.16, -0.16, 0), (-0.16, -0.16, 0)])
+    |> extrude(0.031) |> bevel(0.0012)
+
+  part core = box((-0.16, -0.16, 0), (0.16, 0.16, 0.018))
+  part dark_squares = weld(map(count: 32) of { i: index -> square_at(i, 0) })
+  part pale_squares = weld(map(count: 32) of { i: index -> square_at(i, 1) })
+
+  part front_rail = rail
+  part right_rail = rail |> rotz(0.25◌)
+  part back_rail = rail |> rotz(0.5◌)
+  part left_rail = rail |> rotz(0.75◌)
+
+  finish dark_squares with: dark_marble
+  finish pale_squares with: pale_marble
+
+  # Each rail has its own trunk, so the grain follows its length.
+  finish front_rail with: wood(frame(origin: (0, -0.165, -0.035), normal: (1, 0.04, 0.02)), walnut_early, walnut_late)
+  finish back_rail with: wood(frame(origin: (0.03, 0.17, -0.03), normal: (1, -0.03, 0.02)), walnut_early, walnut_late)
+  finish right_rail with: wood(frame(origin: (0.165, 0.02, -0.035), normal: (0.04, 1, 0.02)), walnut_early, walnut_late)
+  finish left_rail with: wood(frame(origin: (-0.17, -0.02, -0.03), normal: (-0.03, 1, 0.02)), walnut_early, walnut_late)
+  finish core with: wood(frame(origin: (0, 0, -0.04), normal: (1, 0.04, 0.02)), walnut_late, walnut_late)
+}

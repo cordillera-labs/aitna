@@ -69,6 +69,20 @@ export function program({ params, steps, tables, guards, outputs }) {
   };
 }
 
+/**
+ * The tables of a build with `follow(valueOf)`: the DOF of each joint that has an exact
+ * function (`curves`, `aitna-core/src/anim.rs`), at the values of the channels. A joint
+ * with no function is absent, and its table holds.
+ */
+export function followed(tracks) {
+  if (!tracks?.curves) return tracks;
+  const { joints, program: wire } = tracks.curves;
+  const run = program(wire);
+  return { ...tracks, follow: (valueOf) => named(joints, run(wire.params.map(valueOf))) };
+}
+
+const named = (joints, out) => (out ? Object.fromEntries(joints.map((id, i) => [id, out[i]])) : {});
+
 export class SliderLink {
   constructor(link) {
     if (link?.version !== VERSION) throw new Error("link: unsupported version");
@@ -84,7 +98,8 @@ export class SliderLink {
   /**
    * The numbers at `valueOf(param)`. `tracks` is the table of the channels
    * (`BuildSession::channel_tracks`), and the answer holds a new one: a full build makes
-   * the same table, one compile for each of its values.
+   * the same table, one compile for each of its values. Its `follow` (above) knows the
+   * new values of the sliders too.
    *
    * `null` when the program does not hold there.
    */
@@ -116,6 +131,13 @@ export class SliderLink {
       }
       table[name] = { ...track, joints };
     }
-    return { rests, materials, tracks: { ...tracks, channels: table } };
+    // the functions of the build, and not those of an earlier value of this link
+    const own = tracks.own ?? tracks.follow;
+    const at = [...values];
+    const follow = (now) => {
+      for (const name of this.channels) at[this.params.indexOf(name)] = now(name);
+      return { ...own?.(now), ...named(this.joints, this.run(at)) };
+    };
+    return { rests, materials, tracks: { ...tracks, channels: table, own, follow } };
   }
 }
