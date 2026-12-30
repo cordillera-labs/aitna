@@ -3159,6 +3159,14 @@ W-ANIM-PERIOD  a `loop`/`pingpong` channel (declared or default-resolved, §9.3)
              Declare `period:` (or `rate:`) to state the real speed and
              silence this. A `once` channel plays its domain exactly once
              regardless of period, so it never fires this.
+W-PHASE-SEAM  a layout adds a step per copy to an `angle` param that `animate … loop`
+             drives (`gait + i * step`), and the steps over the closed layout do not
+             add to a whole number of turns at the defaults of the params. A `ring`
+             and a `radial` close after `count` copies, also as the frames of a
+             `place`; a `mirror` closes after 2, so its step is 0 or a half turn. A
+             step that is not a number at check time is not judged. I-CYCLE is its
+             companion: a body that reads the index of the copy only as `mod(i, k)`,
+             with one literal `k` from 2 to 6, is the list `of [a, b, …]`.
 W-ANIM-MATERIAL  an animated param reaches an argument of a `texture(...)`
              leaf, a `pattern(...)`, a `mix(...)`, a `smoothstep`, `clamp` or
              `remap`, or an operand of a texture `*`, `+`, `-` (a side holds a
