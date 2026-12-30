@@ -57,7 +57,7 @@ animate raise once
   the `param` moves, and `I-ANIM-NAME` says that the joint stands still:
 
 ```aitna warns I-ANIM-NAME
-param b: angle in 0..tau = 0
+param b: angle in 0..1 = 0
 part tip = cube(0.02) |> rotz(b) |> move((0, 0, 0.3))
 animate b loop period: 2
 ```
