@@ -349,6 +349,11 @@ back from a slider is the history.
 From the keyboard: the arrow keys move, `Enter` looks, `Esc` goes back, `S` stars, `N`
 names, `K` saves a checkpoint, `A` archives, and `C` compares.
 
+**Side by side** shows the ends of the branches beside each other, at most four, as live models. **Compare**
+opens the same dialog with two versions, and adds the values and the program lines that differ. One camera
+holds all the models: a drag on one turns all of them. Each model has its name, its state and **Continue from
+here**. A click on a model looks at that version. A model whose agent works follows it to its newest version.
+
 The pictures come from the engine of the variation sheet, with one build worker. The editor
 draws them only for cards near the screen, when no edit and no build runs, and it stops
 at the first edit. They are a cache of at most 40 MB.
@@ -573,6 +578,10 @@ whole run. A newer build stops a review that still runs.
   `file.js` (the file). `history.js` is the API that each view reads, over the one-function
   storage interface of `store.js`. `panel.js`, `compare.js` and `pictures.js` are the views.
   The cases of the pure modules are JSON files in `test/fixtures/history/`.
+- `src/view/live-views.js` — several live models on ONE canvas, under one camera. The page has one more
+  WebGL context for all of them, and equal parts are shared. It draws only the cells that changed. When a turn is slow
+  it draws fewer pixels, and it draws sharp again at the end of the turn. The viewport stands still
+  behind the dialog. `src/cell-stage.js` holds the light, the ground and the framing, which the pictures use too.
 - `src/workspace.js` — the browser-storage seam for designs.
 - `src/share.js` — share-by-URL encode/decode (deflate-raw + base64url); plain
   JS over Web Streams, so it runs unchanged under node

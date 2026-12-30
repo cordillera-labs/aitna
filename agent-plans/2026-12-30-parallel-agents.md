@@ -81,7 +81,9 @@ that built, a line for what the agent does now, and a stop button. It is no vers
 2. **The card in the tree.** BUILT. A test starts the agents: the page has no control for it yet.
 3. **The start**: the number of ideas, and a second request while the first one runs. Each agent gets one line about
    what the others try. The page shows requests and tokens for each idea.
-4. **The ideas side by side**, as live models with sliders. §7 has the measurement.
+4. **The ideas side by side**, as live models with sliders. The live models are BUILT for 2 to 4 versions
+   (`ide/src/view/live-views.js`, in the dialog of `ide/src/history/compare.js`). The sliders for each model are not.
+   §7 has the measurement of the choice, and of the result.
 
 ## 7. How many live models the browser holds (MEASURED 2026-12-30, for slice 4)
 
@@ -117,6 +119,22 @@ RECOMMENDED for slice 4: one canvas behind all the cards, a scissor rectangle fo
 their key, and a draw only for a view that changed. A copy from one hidden canvas into a 2-D canvas for each card
 costs the same and is the way out if the scroll of the page and the one canvas do not stay together. The 2 to 4 ideas
 of one request are then all live. Not measured: a real graphics processor, a phone, and other browsers.
+
+**The built dialog, measured on the same machine** (MEASURED 2026-12-30, 3 runs each, the middle value). The versions are iris
+hatches with other values (aperture, cover, paint, blades), in a window of 1400 × 900. The times start at the click.
+
+| Iris hatch | 2 versions | 4 versions |
+|---|---|---|
+| size of a cell | 659 × 410 | 659 × 320 |
+| first model there / all models there | 1.2 s / 2.1 s | 1.3 s / 3.7 s |
+| a frame of all cells, sharp | 167 ms | 285 ms |
+| page thread for that frame | 2.5 ms | 4.9 ms |
+| frames for each second in a turn, with fewer pixels | 11.4 | 7.1 |
+| more memory in the graphics process | 72 MB | 130 MB |
+| more WebGL contexts | 1 | 1 |
+
+A cell here has 2.2 to 2.8 times the pixels of the first measurement, and the browser draws them on the cores. So a turn
+uses at least 40 % of the pixels of each side on this machine, and the picture is sharp again when the turn ends.
 
 ## 8. Open questions
 
