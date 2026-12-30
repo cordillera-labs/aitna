@@ -97,6 +97,7 @@ faces_from_inline_operand.aitna E-BIND
 faces_from_let_named_cube.aitna CLEAN
 faces_from_part_named_scale.aitna CLEAN
 faces_smoothed_solid.aitna E-CAP
+field_is_retired.aitna E-NAME
 fill_closed_catmull.aitna CLEAN
 fill_ends_from_a_param.aitna CLEAN
 fill_open_path.aitna E-CAP
