@@ -6215,7 +6215,7 @@ even authoring, that's an export decision, right? About what you were actually u
 
 ## A finish fills a solid and covers a face; `density:`, `inside:`, `break` (RATIFIED by Alex 2026-12-29)
 
-Alex: "definitionally finishing a face is not volumetric", then, after the blind eval r55: "yes, approve
+Alex: "definitionally finishing a face is not volumetric", then, after the blind eval r57: "yes, approve
 the wording and both defaults, start building". The evidence is in
 `agent-plans/2026-12-29-inside-material-density-breakable.md`.
 

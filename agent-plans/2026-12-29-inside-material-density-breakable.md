@@ -78,7 +78,7 @@ shape (`fracture(…, loose: true)`).
 Haiku and Sonnet authors, several for each cell, cold and blind. No build exists, so the
 orchestrator grades from the source text against a written key.
 
-## 5. Result of the eval (round r55, 2026-12-29)
+## 5. Result of the eval (round r57, 2026-12-29)
 
 16 cold authors, one shot each, 8 Haiku and 8 Sonnet. The key was written first. The forms under test:
 `density:` on a material, `inside:` on a finish or a material, `break P with: fracture(…)`.
