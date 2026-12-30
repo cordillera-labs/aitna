@@ -6921,3 +6921,15 @@ warning would find two real defects, both made by the change of the frame and no
 `W-FRAME-JUMP` finds the digits: one line made steep and flat starts. It does not find a single ribbon.
 
 **Work-around.** State the direction with `up:`, or draw the rail in the z = 0 plane and turn the result.
+
+---
+
+## AF-311 — a `sweep` of a solid and a `sweep` along a direction pass both checkers
+
+**Kind:** two checks that are not made · both kernels · found with the page "Sweep along a path" (2026-12-30)
+
+**STATUS — OPEN, untriaged.** `sweep(cube(0.05)) along mast` has no diagnostic, and the export builds a bar of 24
+triangles, so the solid was read as a profile. `sweep(quad(0.05, 0.05)) along (0, 0, 1)` has none either, and the export stops: "expected
+geometry, got a vector". An author means `segment((0, 0, 0), (0, 0, 1))`.
+
+**Proposed fix.** `E-SORT` in both checkers: a profile is flat, a path or a point, and a rail is a path or an edge set.

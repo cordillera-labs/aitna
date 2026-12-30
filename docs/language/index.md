@@ -27,11 +27,16 @@ grows them up from z = 0. `a ∪ b`, `a ∖ b`, `a ∩ b` join, cut and keep the
 `(radius, 0, height)` with `|> revolve(tau)` turn round Z, and `|> thicken(-t)` then gives a wall on the inside, if the points go up.
 `|> rotx(0.25◌)` is a quarter turn, the same as `rotx(90°)`. A pipe `|>` acts on all that is before it, so put `(…)` round one piece.
 
-Only `materials/` and `together/` have pages now. For all other subjects, read the
+`materials/` and `together/` have pages now, and `shapes/` has one. For all other subjects, read the
 [cheatsheet](../../spec/aitna_cheatsheet.md). The [specification](../../spec/aitna_operational_semantics.md)
 is normative.
 
 <!-- pages -->
+
+### shapes/
+
+- [Sweep along a path](shapes/sweep.md): A flat profile that runs along a path: a pipe, a horn that gets thin, a twisted bar, a spring.
+  *Also: sweep, follow path, bevel object, curve to mesh, pipe, tube, taper, twist, helix, coil, spring, rail, extrude along path, linear_extrude twist, multisection, sweep2rail.*
 
 ### materials/
 

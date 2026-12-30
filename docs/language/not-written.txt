@@ -94,7 +94,6 @@ square
 steps
 stops
 strut
-sweep
 tan
 then
 thicken
@@ -202,7 +201,6 @@ W-RESULT-NAME
 W-REVOLVE-FLAT
 W-SEAT
 W-SEAT-DROPPED
-W-SEAT-TURN
 W-SELF-CROSS
 W-TEX-DECODE
 W-TEX-DENSITY
