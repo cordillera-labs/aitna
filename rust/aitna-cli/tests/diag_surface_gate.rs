@@ -1,0 +1,59 @@
+//! The two checkers give the same diagnostics, and the audits of the harness hold.
+//!
+//! Each test runs one script of `grammar_freeze/`, against the binary that cargo built:
+//!
+//! * `diag_surface`: each diagnostic, with its line and column, on each program of the repo;
+//! * `fuzz_sem`: random programs. Each code of the reference is a code of the Rust checker;
+//! * `canon_completeness`: each field of the AST has a row that says if the canon reads it;
+//! * `align_audit`: the grammar and the checker refuse what `classify.py` gives to each.
+//!
+//! No job ran these scripts before 2026-12-30, and two of them were red.
+//!
+//! Skips (does not fail) when python3 is unavailable, as `ir_equiv_gate` does.
+
+use std::path::PathBuf;
+use std::process::Command;
+
+fn holds(args: &[&str]) {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let out = Command::new("python3")
+        .arg("-m")
+        .args(args)
+        .current_dir(&root)
+        .env("AITNA_RUST_BIN", env!("CARGO_BIN_EXE_aitna"))
+        .output();
+    let out = match out {
+        Ok(o) => o,
+        Err(e) => {
+            eprintln!("skipping {} — python3 unavailable ({e})", args[0]);
+            return;
+        }
+    };
+    assert!(
+        out.status.success(),
+        "{} failed.\n{}\n{}",
+        args.join(" "),
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr),
+    );
+}
+
+#[test]
+fn each_diagnostic_has_the_code_the_line_and_the_column_of_the_reference() {
+    holds(&["grammar_freeze.diag_surface"]);
+}
+
+#[test]
+fn each_code_of_the_reference_on_a_random_program_is_a_code_of_rust() {
+    holds(&["grammar_freeze.fuzz_sem", "1500"]);
+}
+
+#[test]
+fn each_field_of_the_ast_has_a_row_in_the_canon_audit() {
+    holds(&["grammar_freeze.canon_completeness"]);
+}
+
+#[test]
+fn the_grammar_and_the_checker_refuse_what_the_classification_says() {
+    holds(&["grammar_freeze.align_audit"]);
+}

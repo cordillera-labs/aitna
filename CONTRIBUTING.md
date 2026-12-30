@@ -255,10 +255,11 @@ Every step below exists because skipping it has silently cost us coverage:
    trips `W-NAME-CONST`) over freezing an avoidable diagnostic.
 4b. **Audit the whole surface, not just the frozen tiers**:
    `PYTHONPATH=. AITNA_RUST_BIN=rust/target/release/aitna python3
-   grammar_freeze/diag_surface.py` compares EVERY diagnostic code, counted, over
-   every asset with a registered twin, and exits non-zero on any divergence. Run
-   it after touching either checker — it is the only check that sees a code no
-   manifest happens to mention. (Set `AITNA_RUST_BIN` explicitly: it defaults to
+   grammar_freeze/diag_surface.py` compares EVERY diagnostic, counted, with its line
+   and column, on each `.aitna` file of the repo, and exits non-zero on any divergence.
+   Run it after touching either checker — it is the only check that sees a code or a
+   position that no manifest mentions. `cargo test -p aitna-cli --test
+   diag_surface_gate` runs it too, with three more audits. (Set `AITNA_RUST_BIN` explicitly: it defaults to
    the debug build, which is easy to leave stale.)
 5. **Add the pair to `ASSETS` in `aitna/test_ir_wire_postfreeze.py`, mint with
    `--update`, and assert from `rust/aitna-core/tests/eval_geo.rs`.** New `Geo`

@@ -32,7 +32,7 @@ if SKILL not in sys.path:
 import re                                            # noqa: E402
 from aitna.parser_postfreeze import parse  # noqa: E402
 from aitna import ast as A                           # noqa: E402
-from aitna.checker import unsuppressed               # noqa: E402
+from aitna.checker import unsuppressed, unused_rows               # noqa: E402
 from aitna import picks as PK                           # noqa: E402
 from aitna.bpy import evaluator as E                 # noqa: E402
 from aitna.bpy import realize as R                   # noqa: E402
@@ -1873,8 +1873,9 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
             continue
         if kind == "part":                # whole-object recolour (cycle = per COPY)
             objs_for = owned(f.target[1])
-            if not objs_for:
-                # a `finish <name>` whose name is no realized part — usually a
+            if not objs_for and f.target[1] not in (geos or {}):
+                # a `finish <name>` whose name is no part (a part that `optional` leaves
+                # out is one, with nothing to paint) — usually a
                 # double_sided side-handle (use `<part>.front`/`.back`) or a typo.
                 print(f"  ! finish: '{f.target[1]}' is not a part — no faces painted "
                       f"(a double_sided side is `part.front`/`part.back`, not its handle)")
@@ -3129,18 +3130,39 @@ GEO_TIERS = {"off": 0, "standard": 1, "intensive": 2, "animation": 2,
 NOT_RUN = []
 
 
+def _form(raw, name, picked):
+    """The compiled asset without what no rule of the review reads: the materials and the
+    values of the params. Two options with one form have one review. `None` when the option
+    does not compile."""
+    try:
+        nodes, numbers = PK.prepare(raw, BASE_DIR, name, picked)
+        sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == name)
+        wire = IR.asset_to_json(IR.compile_ir(sd, dict(numbers), program=nodes, base_dir=BASE_DIR))
+    except Exception:  # noqa: BLE001 — the build of the option states the reason
+        return None
+    wire.pop("param_values", None)
+    for f in wire.get("finishes", []):
+        f.pop("material", None)
+    return json.dumps(wire, sort_keys=True)
+
+
 def option_advisories(src, mode, name, base):
     """The review of each OPTION that the build does not have, for each pick of the shape
     `name` (`param handle: Solid in <knob, lever> = knob`), one pick at a time: the count of
     the builds is the sum of the options and not their product. A row of `base`, the review of
-    the build itself, is not repeated. The Rust twin is `review/options.rs`.
+    the build itself, is not repeated. An option that changes materials alone adds nothing,
+    so it is not built (`_form`). The Rust twin is `review/options.rs`.
 
     IT CLEARS THE SCENE AND BUILDS THE MODEL FOR EACH OPTION."""
     global PROGRAM
     kept, raw, out = PROGRAM, parse(src), []
     told = {(a["code"], tuple(a["parts"]), a["msg"]) for a in base}
     try:
-        for param, option in PK.other_options(raw, name):
+        others = PK.other_options(raw, name)
+        form = _form(raw, name, {}) if others else None
+        for param, option in others:
+            if form is not None and _form(raw, name, {param: option}) == form:
+                continue
             PROGRAM, numbers = PK.prepare(raw, BASE_DIR, name, {param: option})
             sd = next(n for n in PROGRAM if isinstance(n, A.ShapeDef) and n.name == name)
             clear_scene()
@@ -3185,7 +3207,10 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
     if tier == 0:
         return out
 
+    raw = []
+
     def keep(advs):
+        raw.extend(advs)
         out.extend(unsuppressed(advs, src))
 
     # THE FULL JOINT SET, at every nesting depth. `E.eval_joints` resolves the
@@ -3232,19 +3257,13 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
             # deepest first, and each pair NAMES ITS DEPTH: a hair's overshoot on a
             # recess reads nothing like a part buried in another, and the remedy differs.
             op = sorted(op, key=lambda pr: -pr[2])
-            named = ", ".join(f"'{a}'+'{b}' (~{d:.4f})" for a, b, d in op[:4]) \
-                + (", …" if len(op) > 4 else "")
-            out.append({"code": "W-OVERLAP",
-                        "parts": sorted({p for pr in op for p in pr[:2]}),
-                        # EVIDENCE, like W-FINISH-AMBIGUOUS's `components`: the
-                        # advisory names a UNION of parts, but the claim is about
-                        # PAIRS. `grammar_freeze/geo_review_equiv.py` grades the
-                        # pair set and logs the depth.
-                        "pairs": [[a, b, d] for a, b, d in op],
-                        "msg": (f"{len(op)} interpenetrating part-pair(s) ({named}) — "
-                                f"volumes overlap by the depth shown (flush contact "
-                                f"doesn't count); trim with a boolean, bore a real "
-                                f"clearance, or re-anchor.")})
+            # One row for each pair, so that a `# aitna-ignore` on a part hides the rows of
+            # that part and no other (DECISIONS). `pairs` is EVIDENCE: the differential
+            # `grammar_freeze/geo_review_equiv.py` logs the depth.
+            keep([{"code": "W-OVERLAP", "parts": [a, b], "pairs": [[a, b, d]],
+                   "msg": (f"parts '{a}' and '{b}' overlap: their volumes share a depth of "
+                           f"~{d:.4f} (flush contact doesn't count); trim with a boolean, "
+                           f"bore a real clearance, or re-anchor.")} for a, b, d in op])
         # I-SEAM — a STATIC part hand-aligned a tiny gap off another's face with no
         # relation (the "attach, don't raw-move" footgun). Skip articulated parts
         # (rig-governed; I-CARRY/W-DETACH cover them) and already-attached pairs.
@@ -3263,6 +3282,9 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
             _unasked_clash(sd, all_joints, objs, swept=True)
         keep(clash_advisories(sd, objs,               # motion-swept pass-through:
                               reachable=(tier >= 3)))  # mech = the whole DOF box
+    if not E.EVAL_SKIPS and not PK.has_picks(parse(src)):     # a row can be of another option
+        ran = {"standard", "animation"} if tier >= 2 else {"standard"}
+        out.extend(unused_rows(raw, src, ran, {n["code"] for n in NOT_RUN}))
     return out
 
 
@@ -3714,14 +3736,16 @@ def _unasked_clash(sd, joints, objs, swept):
 
 
 def _dof_box(sd, joints, drivers):
-    """`({channel: (lo, hi, joint or None)}, [a DOF with no domain, …])`: the domained
-    driver params and the domained undriven joints."""
+    """`({channel: (lo, hi, joint or None, whole)}, [a DOF with no domain, …])`: the
+    domained driver params and the domained undriven joints. `whole` is a param of kind
+    `count` or `index`, which has no value between two whole numbers."""
     doms, open_ = {}, []
     params = E.shape_params(sd, PROGRAM, BASE_DIR)
     for pname in drivers:
         d = (params.get(pname) or {}).get("domain")
         if isinstance(d, tuple):
-            doms[pname] = (float(d[0]), float(d[1]), None)
+            doms[pname] = (float(d[0]), float(d[1]), None,
+                           (params[pname]["kind"] or "").lower() in ("count", "index"))
         elif not isinstance(d, list):   # a choice set is a list of designs
             open_.append(pname)
     for j in joints:
@@ -3729,10 +3753,17 @@ def _dof_box(sd, joints, drivers):
             continue
         if j.get("domain") is not None:
             doms[j["name"]] = (float(j["domain"][0]), float(j["domain"][1]),
-                               j["name"])
+                               j["name"], False)
         else:
             open_.append(j["name"])
     return doms, open_
+
+
+def _box_at(axis, u):
+    """The value of an axis of `_dof_box` at the share `u` of its interval."""
+    lo, hi, _, whole = axis
+    v = lo + (hi - lo) * u
+    return float(math.floor(v + 0.5)) if whole else v
 
 
 def _unasked_overlap(sd, objs):
@@ -4254,19 +4285,17 @@ def _clash_poses(sd, samples, reachable, box_samples):
                    f"range is unknown and only the declared animation moved it"})
     box = sorted(doms)
     for nm in box:                      # per-channel extremes, others at rest
-        lo, hi, j = doms[nm]
+        lo, hi, j, _ = doms[nm]
         for v in (lo, hi):
             if pose([(nm, v, j)], f"{nm}={v:.2f}"):
                 sizes.add(nm)
     g = 0.6180339887498949              # low-discrepancy joint-box samples
     for nm in box:                      # a periodic size has the rest model at both ends
-        lo, hi, j = doms[nm]
-        if j is None and nm not in sizes and _clash_model(
-                sd, {nm: lo + (hi - lo) * g})[0]["key"] != base["key"]:
+        if doms[nm][2] is None and nm not in sizes and _clash_model(
+                sd, {nm: _box_at(doms[nm], g)})[0]["key"] != base["key"]:
             sizes.add(nm)
     for i in range(box_samples if box else 0):
-        vals = [(nm, doms[nm][0] + (doms[nm][1] - doms[nm][0])
-                 * (((i + 1) * ((k + 1) * g)) % 1.0), doms[nm][2])
+        vals = [(nm, _box_at(doms[nm], ((i + 1) * ((k + 1) * g)) % 1.0), doms[nm][2])
                 for k, nm in enumerate(box)]
         pose(vals, ", ".join(f"{nm}≈{v:.2f}" for nm, v, _ in vals), sizes)
     return models, out

@@ -355,7 +355,6 @@ fn materials_of(
     } else {
         let mut plan = solid_plan(parts, base_dir, size, Default::default());
         plan.pending.retain(|name, _| !shaders.contains_key(name));
-        plan.payer.retain(|_, name| !shaders.contains_key(name));
         plan.bake_all();
         plan.out
     };

@@ -32,6 +32,13 @@ fn the_checker_obeys_a_directive_and_keeps_each_error() {
         let diags = aitna_core::sem::check_src(&aitna_core::parse(src).unwrap(), src);
         let codes: Vec<&str> = diags.iter().map(|d| d.code).collect();
         assert_eq!(serde_json::json!(codes), case["codes"], "{src}");
+        if let Some(line) = case["line"].as_u64() {
+            let last = diags.last().unwrap();
+            assert!(last.msg.contains(case["text"].as_str().unwrap()), "{}", last.msg);
+            let at = last.span.start as usize;
+            assert_eq!(src[..at].matches('\n').count() as u64 + 1, line, "{src}");
+            assert!(src[at..].starts_with("aitna-ignore"));
+        }
     }
 }
 
@@ -45,6 +52,23 @@ fn a_row_of_a_build_reads_the_lines_of_its_parts() {
             assert_eq!(got, row[2].as_bool().unwrap(), "{row} in {case}");
         }
     }
+    for case in rows(&table()["unused"]) {
+        let sup = Suppressions::scan(case["src"].as_str().unwrap());
+        let mut seen = std::collections::HashSet::new();
+        for row in rows(&case["rows"]) {
+            let parts: Vec<String> = serde_json::from_value(row[1].clone()).unwrap();
+            let code = row[0].as_str().unwrap();
+            seen.extend(sup.lines(&parts).into_iter().map(|l| (code.to_string(), l)));
+        }
+        let ran: Vec<&str> = rows(&case["ran"]).iter().map(|v| v.as_str().unwrap()).collect();
+        let off = |c: &str| rows(&case["not_run"]).iter().any(|n| n == c);
+        let says: Vec<String> = sup
+            .unused(&seen, &ran, off)
+            .into_iter()
+            .map(|(d, msg)| format!("line {}: {msg}", d.line))
+            .collect();
+        assert_eq!(serde_json::json!(says), case["says"], "{case}");
+    }
     // a part that the build lost is an error, and no directive hides it
-    assert!(!Suppressions::scan("# aitna-ignore-file").silences_parts("E-DROP", &[]));
+    assert!(!Suppressions::scan("# aitna-ignore-file: E-DROP").silences_parts("E-DROP", &[]));
 }

@@ -90,8 +90,9 @@ MODULE_CODES = ("E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-DE
 BOUNDARY = [
     # E-NAME (name resolution)
     ("unresolved_name", "d = wibble\n", "E-NAME"),
-    # no `# aitna-ignore` directive silences an error
-    ("ignored_error", "# aitna-ignore-file\nd = wibble  # aitna-ignore: E-NAME\n", "E-NAME"),
+    # `rust/aitna-core/tests/ignore_cases.json` has the rest of the `# aitna-ignore` cases
+    ("ignore_with_no_code", "d = 1  # aitna-ignore\n", "E-IGNORE"),
+    ("ignore_of_nothing", "d = 1  # aitna-ignore: I-LET\n", "W-IGNORE"),
     ("bare_builtin_head_as_value", "d = cyl\n", "E-NAME"),
     ("unknown_head", "d = frobnicate(1)\n", "E-NAME"),
     ("stmt_keyword_as_expr", "d = attach(x)\n", "E-NAME"),
@@ -1547,6 +1548,17 @@ BOUNDARY = [
     ("count_times_a_count",
      "s = shape {\n  param n: count in 1..4 = 2\n  part a = cube(n * n)\n}\n", "E-SORT"),
     ("count_of_max", "s = shape {\n  param n: count in 1..4 = 2\n  part a = sphere(max(n, 3))\n}\n", "E-SORT"),
+    # found by `fuzz_sem` (2026-12-30): one mistake gives one message
+    ("weld_operand_with_an_error",
+     "s = shape {\n  part a = weld(annulus(0.5, 1), arc(1, 0, 1))\n}\n", "E-ARG"),
+    ("dof_read_above_its_joint",
+     "s = shape {\n  part arm = cube(1)\n  part c = cube(swing)\n"
+     "  joint j = hinge arm to: axis(segment((0, 0, 0), (0, 0, 1))) -> swing: angle in 0..1\n}\n",
+     "E-DOF-DRIVER"),
+    # `diag_surface_gate` compares the I- rows of this one in both checkers
+    ("closed_lathe_of_a_fn",
+     "fn wheel(r: distance): Surface = polyline([(0, 0, 0), (r, 0, 0), (r, 0, 0.1), (0, 0, 0.1)]) |> revolve(tau)\n"
+     "s = shape {\n  part a = wheel(0.5)\n}\n", "CLEAN"),
     # E-PORT-SUBJECT: a part-dotted `by:` head naming a DIFFERENT part than the
     # subject (`by:` is the subject's own mount; relative positioning is `to:`'s job).
     ("port_subject_other_part",

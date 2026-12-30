@@ -85,6 +85,7 @@ charted_at_let_distance.aitna E-SORT
 charted_grid_3tuple_gap.aitna E-ARG
 charted_linear_3tuple_offset.aitna E-ARG
 clamp_shadow_head.aitna E-SHADOW-HEAD
+closed_lathe_of_a_fn.aitna CLEAN
 closure_arg_receiving_a_fn_named_after_head.aitna E-SHADOW-HEAD
 combinator_bad_key.aitna E-ARG
 connect_of_two_points.aitna E-SORT
@@ -105,6 +106,7 @@ dof_driver_names_sibling_dof.aitna E-DOF-DRIVER
 dof_name_in_a_size.aitna E-DOF-DRIVER
 dof_name_is_the_joint_name.aitna CLEAN
 dof_name_of_the_joint_in_a_size.aitna E-DOF-DRIVER
+dof_read_above_its_joint.aitna E-DOF-DRIVER
 dof_units_railless_kind.aitna W-DOF-UNITS
 dof_units_undecidable.aitna W-DOF-UNITS
 double_sided_solid.aitna E-SORT
@@ -212,7 +214,8 @@ hull_solid_two_levels.aitna E-SORT
 hull_stated_flat.aitna CLEAN
 hull_stated_solid.aitna E-SORT
 hull_two_args.aitna CLEAN
-ignored_error.aitna E-NAME
+ignore_of_nothing.aitna W-IGNORE
+ignore_with_no_code.aitna E-IGNORE
 inset_size_3tuple.aitna E-ARG
 inset_size_a_pair.aitna CLEAN
 inset_size_one_number.aitna E-SORT
@@ -412,6 +415,7 @@ turns_solid.aitna E-SORT
 unknown_head.aitna E-NAME
 unresolved_name.aitna E-NAME
 vec_slot_arity_box_min.aitna E-ARG
+weld_operand_with_an_error.aitna E-ARG
 where_false_at_default.aitna W-WHERE-REST
 whole_count_of_a_file_let.aitna E-ARG
 whole_counts.aitna E-ARG

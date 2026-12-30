@@ -1,0 +1,4 @@
+fn wheel(r: distance): Surface = polyline([(0, 0, 0), (r, 0, 0), (r, 0, 0.1), (0, 0, 0.1)]) |> revolve(tau)
+s = shape {
+  part a = wheel(0.5)
+}

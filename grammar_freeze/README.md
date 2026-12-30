@@ -339,24 +339,20 @@ to `aitna.parser` / `aitna.lexer` and deletes `parse_any`.
   E-RELIEF-NODEPTH) — see `align_audit` below.
 
 - **`diag_surface.py`** — the FULL-SURFACE DIAGNOSTIC PARITY audit. The frozen
-  `*_EXPECT` manifests each gate one tier, and each has historically been narrower
-  than the tier it names, so a code outside every gate is invisible in BOTH
-  directions (Rust can under- or over-emit it and every suite stays green). This
-  compares the whole diagnostic multiset — every E-/W-/I-/S-/N- code, counted,
-  unfiltered — between the reference `check_text` over `aitna/**/*.aitna` and
-  `aitna check --json` over each asset's registered post-freeze twin. It rebuilds
-  an un-slugged temp tree first, so `import "lib/…"` resolves the way it does for
-  the reference (the twins are flat in `tests/corpus`). Exits non-zero on any
-  divergence.
+  `*_EXPECT` manifests each gate one tier of the corpus, with no position, so a code
+  or a position outside them can differ and every suite stays green. This compares
+  each diagnostic — every E-/W-/I-/S-/N- code, counted, with its line and its
+  column — between `check_text` and `aitna check --json --styles=all`, on each
+  tracked `.aitna` file. It also holds that the checker accepts each program of
+  `aitna/`; its table `REFUSED` names the exceptions with their reasons.
 
       PYTHONPATH=. AITNA_RUST_BIN=rust/target/release/aitna \
           python3 grammar_freeze/diag_surface.py
 
   `AITNA_RUST_BIN` defaults to the DEBUG binary — set it, or audit a stale build.
-  **Result 2026-07-28 (post-flip): 288 assets compared, 0 skipped, 0
-  divergent** — every corpus file has a registered twin since the S4 flip.
-  This is what found `I-LABEL-NAME`: `sem.rs`'s `ARG_LABELS` had transcribed 28 of
-  `checker._ARG_LABELS`' 30 words, so `segments`/`cuts` never fired.
+  `cargo test -p aitna-cli --test diag_surface_gate` runs it, with `fuzz_sem`,
+  `canon_completeness` and `align_audit`. This is what found `I-LABEL-NAME`:
+  `sem.rs`'s `ARG_LABELS` had 28 of `checker._ARG_LABELS`' 30 words.
 
 - **`classify.py`** — the authoritative RULE-CLASSIFICATION TABLE
   (GRAMMAR_SPEC §9.1): every rejectable rule assigned to the GRAMMAR layer (both

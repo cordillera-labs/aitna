@@ -2006,13 +2006,20 @@ corpus, for example each `I-DOUBLE-SIDED` and `I-ARRAY`. The IDE marked the wron
 operands took the span of the last operand. `infer` restores the span now, and each suggestion points at its own
 statement. `diag_surface.py` compares the line with the code, so a new difference is red.
 
-**OPEN, three forms that say nothing, equal in both kernels. Each needs a ruling:**
-1. A directive that silences nothing gives no row: `# aitna-ignore: I-CARY` (a typo), or a code that no longer fires.
-   Proposal: a note `N-IGNORE` that names the directive and the code.
-2. A directive with no legal code silences ALL codes: `# aitna-ignore: i-let` acts as `# aitna-ignore`. Proposal: the
-   form with a colon and no code is the case of item 1, and silences nothing.
-3. `W-OVERLAP` is one row for all pairs of a model. A directive on the line of ONE of the parts silences the whole row, so
-   the other pairs go too. `ignore_probe` shows it at the `animation` tier. Proposal: take the covered pairs out of the row.
+**Three forms that said nothing, ruled and FIXED (2026-12-30), in both kernels:**
+1. A code of a directive that matches no row is `W-IGNORE` at the line of the directive, with the nearest code after a
+   typo. `vocab.CODES` tells which command runs the rule of a code. `check` answers for the codes of the checker, and
+   `review` for the codes of its tier, with no answer for a rule that is in `not_run`. After an error in the program,
+   or a review with `--params`, only a wrong code is a fact. The review of a model with a pick gives no `W-IGNORE`: the row
+   can belong to another option.
+2. A directive with no code is `E-IGNORE`, and it hides nothing. In a sentence of prose the word alone is no directive.
+3. `W-OVERLAP` is one row for each PAIR of parts, so a directive on a part hides the rows of that part only. No other code
+   puts two findings in one row: `W-ZFIGHT`, `W-CLASH`, `W-DETACH` and `I-SEAM` give one row for a pair, `I-LOOSE` one
+   for a loose group, and the rest one for a part or a finish.
+
+**A limit.** Four codes have rules in two places: `I-CARRY` and `W-DETACH` in the checker and in the review,
+`W-ANIM-DEAD` and `W-ANIM-MATERIAL` in the checker and in an export. No command runs both, so none says
+that such a directive matches nothing.
 
 ---
 
@@ -7809,6 +7816,29 @@ In 70,800 programs with one token too many, Rust alone accepted 188 before and a
 `1e-05`, `1.5E3` and `2e+3` are numbers, each with the exact value of its digits. `1e`, `1e-`, `1e2.5` and `1e301` are errors that say
 what is right. A drag of a number in the editor moves its last digit: one step of `1e-05` is `0.00001`.
 `grammar_freeze/generative.py` writes a quarter of the numbers of its programs in this form, and no result of the 2,000 changes.
+
+## AF-436 — a call of an IMPORTED name gets no check, and only the build stops
+
+**Kind:** a check that is not made · both checkers · found 2026-12-30 with `import std "materials"`
+
+**STATUS — OPEN.**
+
+```
+import std "materials"
+t = shape {
+  part a = cube(1)
+  finish a with: materials.brushed_steel(0.3)
+}
+```
+
+Both checkers accept it, and `export glb` says "cannot call `materials.brushed_steel` here". The same call of a
+local `let` is `E-CALL`. `materials.brushed((0.5, 0.5, 0.5))` passes both too, and the export says that `brushed`
+needs `roughness`. The same call of a local `fn` is `E-ARG`.
+
+**Proposed fix.** One path for the call of a local name and of an imported name, so that a later check cannot forget
+the imported ones: the kind of the thing, the missing, unknown and double arguments, the sorts, the count and vector
+rules and the result of the `fn`. A generated test writes each case one time local and one time imported, and wants
+the same codes.
 
 ## AF-447 — a count that is not whole passes with no message
 

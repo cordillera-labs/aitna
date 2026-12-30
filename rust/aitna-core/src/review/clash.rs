@@ -72,7 +72,8 @@
 //! 2. `mechanism` only: the box of DOF domains. Each domained driver param and
 //!    each domained joint with no driver is one axis. Each axis goes to its two
 //!    ends with the others at rest, and then [`ClashSamples::domain`] points of a
-//!    Kronecker sequence with the golden ratio fill the box.
+//!    Kronecker sequence with the golden ratio fill the box. An axis of a `count` or
+//!    an `index` takes the nearest whole number.
 //!
 //! THE COUNTS ARE PARAMETERS OF THE CONTRACT. Both kernels must give the same
 //! verdict at ANY count, so a new default is a tuning choice.
@@ -210,6 +211,16 @@ struct Axis {
     hi: f64,
     /// A driver param. Else the axis is a joint's own DOF.
     driver: bool,
+    /// A param of kind `count` or `index`, which has no value between two whole numbers.
+    whole: bool,
+}
+
+impl Axis {
+    /// The value at the share `u` of the interval.
+    fn at(&self, u: f64) -> f64 {
+        let v = self.lo + (self.hi - self.lo) * u;
+        if self.whole { (v + 0.5).floor() } else { v }
+    }
 }
 
 /// The DOF domain box, by name.
@@ -225,13 +236,15 @@ fn domain_box(ir: &AssetIR) -> BTreeMap<String, Axis> {
         let ends = p.get("domain").and_then(|v| v.as_array()).map(Vec::as_slice);
         if let Some([lo, hi]) = ends {
             if let (Some(lo), Some(hi)) = (lo.as_f64(), hi.as_f64()) {
-                out.insert(d.clone(), Axis { lo, hi, driver: true });
+                let kind = p.get("kind").and_then(|k| k.as_str()).unwrap_or_default();
+                let whole = ["count", "index"].iter().any(|k| kind.eq_ignore_ascii_case(k));
+                out.insert(d.clone(), Axis { lo, hi, driver: true, whole });
             }
         }
     }
     for j in ir.joints.iter().filter(|j| j.drivers.is_empty()) {
         if let Some([lo, hi]) = j.domain.as_deref() {
-            out.insert(j.id.clone(), Axis { lo: *lo, hi: *hi, driver: false });
+            out.insert(j.id.clone(), Axis { lo: *lo, hi: *hi, driver: false, whole: false });
         }
     }
     out
@@ -365,7 +378,7 @@ pub(super) fn plan(
     // A periodic size has the model of the rest at both ends.
     for (name, a) in axes.iter().filter(|(_, a)| a.driver) {
         if !sizes.contains(name.as_str())
-            && !same_model(ir, &motion.compile(&[(name, a.lo + (a.hi - a.lo) * GOLDEN)])?)
+            && !same_model(ir, &motion.compile(&[(name, a.at(GOLDEN))])?)
         {
             sizes.insert(name);
         }
@@ -374,7 +387,7 @@ pub(super) fn plan(
         let (mut drivers, mut joints, mut label) = (Vec::new(), Vec::new(), Vec::new());
         for (k, (name, a)) in axes.iter().enumerate() {
             let u = ((i + 1) as f64 * ((k + 1) as f64 * GOLDEN)) % 1.0;
-            let v = a.lo + (a.hi - a.lo) * u;
+            let v = a.at(u);
             if a.driver { &mut drivers } else { &mut joints }.push((name.as_str(), v));
             label.push(format!("{name}≈{v:.2}"));
         }
@@ -1290,6 +1303,19 @@ mod tests {
     #[test]
     fn a_periodic_size_is_a_size() {
         assert_eq!(pairs(&run(WAVE, Tier::Mechanism, true)), []);
+    }
+
+    /// A `count` has no value of 2.5, so the sweep asks for whole counts alone.
+    #[test]
+    fn a_count_that_drives_a_joint_is_swept_at_whole_numbers() {
+        let src = "t = shape {
+  param n: count in 2..5 = 3
+  part post = cube((0.1, 0.1, 0.1)) |> move((0, 0, 2))
+  part row = linear(count: n, offset: (0.3, 0, 0)) of { cube(0.1) }
+  joint go = slide row to:(segment((0, 0, 0), (1, 0, 0))) -> s = n * 0.1
+}";
+        let r = run(src, Tier::Mechanism, true);
+        assert_eq!(reasons(&r), [], "{:?}", r.not_run);
     }
 
     #[test]
