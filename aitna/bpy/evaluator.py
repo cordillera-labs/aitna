@@ -7257,6 +7257,9 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
         z, one = XN.ZERO, XN.ONE
         pivx, axx = (z, z, z), (z, z, one)
         restx = z
+        # does the target name a PLACE: a Frame, or a direction of one (`f.normal`)? Any
+        # other axis is a line, and its pivot is a point that means nothing (AF-422)
+        place = False
         travel = st.jkind == "travel"
         path = None
         path_pieces = None
@@ -7285,6 +7288,7 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                         pivot, axis = av[1], av[2]
                     elif av[0] == "frame":
                         pivot, axis = av[1], av[2]
+                        place = True
                     elif av[0] == "segment":
                         # a Path rail (the slide law: translation ALONG it) —
                         # pivot at the midpoint, axis = the chord (its length
@@ -7321,6 +7325,10 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                 # that no diagnostic names turns the part about the wrong line
                 print(f"  ! joint '{st.name}': {e}")
                 EVAL_SKIPS.append((sd.name, f"joint {st.name}", str(e)))
+        if st.to is not None:
+            written = env.follow(st.to)[0]
+            if isinstance(written, A.FieldAcc):
+                place = written.name in ("normal", "axis", "up", "right")
         if st.reversed:
             # D8: the rotation SIGN is a free authoring param — default is RH
             # about the port's outward normal; `reversed` picks the other
@@ -7429,7 +7437,7 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                "part": part, "pivot": pivot, "axis": axis,
                "dof_value": dof_value, "drivers": drivers,
                "dof_kind": dof_kind, "domain": domain, "cyclic": cyclic,
-               "dof_units": dof_units, "dof_scale": dof_scale}
+               "dof_units": dof_units, "dof_scale": dof_scale, "place": place}
         _set_joint_x(row, pivx, axx, restx)
         if path_pieces is not None:
             row["path_pieces"] = path_pieces

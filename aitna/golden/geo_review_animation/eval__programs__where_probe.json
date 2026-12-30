@@ -1,13 +1,5 @@
 {
-  "advisories": [
-    {
-      "code": "W-SEAT",
-      "parts": [
-        "arm"
-      ],
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
   "islands": 2,
   "ok": true,

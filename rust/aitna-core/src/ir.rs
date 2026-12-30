@@ -269,6 +269,10 @@ pub struct JointNode {
     /// instance keeps it at each level, so the clip of the outermost shape has it.
     #[serde(skip)]
     pub(crate) animate: Option<Stamp>,
+    /// Not wire data. The target of the joint names a PLACE: a Frame, or a direction of one
+    /// (`f.normal`). Any other axis is a line, and `pivot` is a point of it that means nothing.
+    #[serde(skip)]
+    pub(crate) place: bool,
 }
 
 /// An `animate` line on a joint. Its easing curve is a function, so two of them are equal

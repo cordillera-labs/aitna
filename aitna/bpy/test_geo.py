@@ -1803,6 +1803,26 @@ def test_mechanism_tier():
           CLASH_LADDER, "mechanism", present=("W-CLASH",))
 
 
+# --- AF-422: a turn about a line does not change with the points that the author writes.
+SEAT_LINE = """t = shape {{
+  part hub = cyl(0.02, 0.1) |> move((0, 0, -0.1))
+  part wheel = cyl(0.05, 0.02) |> move(({x}, 0, 0))
+  joint j = hinge wheel to:({to}) -> a: angle in 0..tau rest: 0
+}}"""
+
+
+def test_seat_line():
+    for a, b in (("0", "0.05"), ("0", "1"), ("5", "6"), ("-3", "-3.01")):
+        line = f"axis(segment((0, 0, {a}), (0, 0, {b})))"
+        check(f"seat: a wheel on its line {a}..{b} is silent",
+              SEAT_LINE.format(x=0, to=line), "animation", absent=("W-SEAT",))
+        check(f"seat: a wheel far from its line {a}..{b} fires",
+              SEAT_LINE.format(x=0.5, to=line), "animation", present=("W-SEAT",))
+    check("seat: the normal of a frame names a place",
+          SEAT_LINE.format(x=0, to="pivot((0, 0, 0.5), about: (0, 0, 1)).normal"),
+          "animation", present=("W-SEAT",))
+
+
 # --- AF-419: `animate b` drives the param `b`, and not the joint whose DOF has that name.
 NAME_MIX = """t = shape {{
   param {param}: angle in 0..tau = 0
@@ -7179,6 +7199,7 @@ def main():
     test_mechanism_tier()
     test_seat_zero_dof()
     test_param_with_the_name_of_a_dof()
+    test_seat_line()
     test_instanced_idle_channel()
     test_export_once_clip()
     test_polygon_realizes()

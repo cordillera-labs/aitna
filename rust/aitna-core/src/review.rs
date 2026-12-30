@@ -1335,14 +1335,53 @@ fn drop_advisories(skips: &[String]) -> Vec<Advisory> {
 
 // ----------------------------------------------------------------- W-SEAT --
 
+/// The distance of the box `[lo, hi]` from the line `p + t·a`, or from the point `p` when
+/// `a` is 0 (`realize.py::_line_box_distance`). The square of the distance at `t` is convex,
+/// and a parabola between two values of `t` where the line meets the plane of a face. So its
+/// least value is at such a `t`, or at the vertex of one of the parabolas.
+fn line_box_distance(p: Vec3, a: Vec3, lo: Vec3, hi: Vec3) -> f64 {
+    let gap = |d: usize, t: f64| {
+        let x = p[d] + t * a[d];
+        if x < lo[d] { x - lo[d] } else if x > hi[d] { x - hi[d] } else { 0.0 }
+    };
+    let far = |t: f64| (0..3).map(|d| gap(d, t) * gap(d, t)).sum::<f64>();
+    let mut ts: Vec<f64> = (0..3)
+        .filter(|&d| a[d] != 0.0)
+        .flat_map(|d| [(lo[d] - p[d]) / a[d], (hi[d] - p[d]) / a[d]])
+        .collect();
+    ts.sort_by(f64::total_cmp);
+    let mut best = ts.iter().map(|&t| far(t)).fold(far(0.0), f64::min);
+    for w in ts.windows(2) {
+        let m = (w[0] + w[1]) / 2.0;
+        let (mut top, mut low) = (0.0, 0.0);
+        for (d, k) in a.iter().enumerate() {
+            let g = gap(d, m);
+            if g != 0.0 {
+                top += k * g;
+                low += k * k;
+            }
+        }
+        if low > 0.0 {
+            best = best.min(far((m - top / low).clamp(w[0], w[1])));
+        }
+    }
+    best.sqrt()
+}
+
 /// `W-SEAT` — a hinge subject whose pivot lies OUTSIDE its own bounds by more
 /// than half its box diagonal (`realize.py::seat_advisories`). A joint
 /// ANNOTATES placement; it does not move a part, so the author who expected it
 /// to gets a part left where it was authored, orbiting a distant anchor.
 ///
-/// The measurement is the reference's exactly: the distance from the pivot to
-/// the part's bounding box (zero inside it), against half the box diagonal. Both
-/// terms read a box, so the predicate is triangulation-invariant.
+/// THE DISTANCE IS TO THE LINE of the joint (AF-422). A turn about a line does not change
+/// when the author writes other points of it, so the advisory must not change either:
+/// `axis(segment(a, b))` says a direction and any two points. Only a target that names a
+/// PLACE, a Frame or `f.normal`, is measured from that place ([`JointNode::place`]): there
+/// the author expects the part, and a wheel under its stem is on the line and still wrong.
+///
+/// The measurement is the reference's exactly: the distance to the part's bounding
+/// box (zero inside it), against half the box diagonal. Both terms read a box, so the
+/// predicate is triangulation-invariant.
 ///
 /// BOTH SIDES ARE READ AT ZERO DOF. `JointNode::pivot` is written in the frame the
 /// author drew the part in, so the box must be too, and that is the box of the LOCAL
@@ -1372,23 +1411,20 @@ fn seat_advisories(ir: &AssetIR, locals: &HashMap<String, Mesh>, tier: Tier) -> 
         let piv = vec3_or_zero(&j.pivot);
         let diag = dist(lo, hi);
         let diag = if diag == 0.0 { 1e-9 } else { diag };
-        let mut sq = 0.0;
-        for d in 0..3 {
-            let g = (lo[d] - piv[d]).max(0.0).max(piv[d] - hi[d]);
-            sq += g * g;
-        }
-        let d = sq.sqrt();
+        let along = if j.place { [0.0; 3] } else { vec3_or_zero(&j.axis) };
+        let d = line_box_distance(piv, along, lo, hi);
         if d > diag * 0.5 {
             let name = &j.id;
             out.push(Advisory {
                 code: "W-SEAT".into(),
                 parts: vec![part.clone()],
                 msg: format!(
-                    "joint '{name}' pivots '{part}' about an anchor {d:.2} away from the \
+                    "joint '{name}' pivots '{part}' about {} {d:.2} away from the \
                      part (outside its bounds) and the part carries no seat — joints \
                      ANNOTATE placement, they don't move parts. To place it at the anchor, \
                      mount it (`{} {part} to:<anchor> by:<port>`) or author the part AT its \
                      pivot.",
+                    if j.place { "an anchor" } else { "a line" },
                     j.kind
                 ),
             });
@@ -4562,6 +4598,39 @@ mod tests {
         let mut ir = of("spin");
         ir.params = serde_json::json!({"turn": {"kind": "angle"}});
         assert!(seat_advisories(&ir, &locals, Tier::Standard).is_empty());
+    }
+
+    /// AF-422: the distance is to the line, so the points that the author writes on it do
+    /// not matter. Brute force over the line gives the same least value.
+    #[test]
+    fn the_distance_from_a_line_does_not_read_its_points() {
+        let mut seed = 422u64;
+        let mut r = |lo: f64, hi: f64| {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            lo + (hi - lo) * ((seed >> 11) as f64 / (1u64 << 53) as f64)
+        };
+        for case in 0..300 {
+            let lo = [r(-1.0, 1.0), r(-1.0, 1.0), r(-1.0, 1.0)];
+            let hi: Vec3 = std::array::from_fn(|d| lo[d] + r(0.0, 1.0));
+            let p = [r(-3.0, 3.0), r(-3.0, 3.0), r(-3.0, 3.0)];
+            let mut a = [r(-1.0, 1.0), r(-1.0, 1.0), r(-1.0, 1.0)];
+            if case % 3 == 0 {
+                a[case % 2] = 0.0;
+            }
+            let d = line_box_distance(p, a, lo, hi);
+            let (s, k) = (r(-5.0, 5.0), r(0.01, 4.0));
+            let q: Vec3 = std::array::from_fn(|i| p[i] + s * a[i]);
+            assert!((line_box_distance(q, a.map(|x| -k * x), lo, hi) - d).abs() < 1e-9);
+            let far = |t: f64| {
+                let at = |i: usize| p[i] + t * a[i];
+                let g = |i: usize| (lo[i] - at(i)).max(0.0).max(at(i) - hi[i]);
+                (0..3).map(|i| g(i) * g(i)).sum::<f64>().sqrt()
+            };
+            let near = (-40_000..=40_000).map(|i| far(i as f64 * 1e-3)).fold(f64::MAX, f64::min);
+            assert!(d <= near + 1e-9 && near - d < 2e-3, "{d} and {near}: {p:?} {a:?}");
+        }
+        // With no direction it is the distance of the point.
+        assert_eq!(line_box_distance([3.0, 0.5, 0.5], [0.0; 3], [0.0; 3], [1.0; 3]), 2.0);
     }
 
     #[test]

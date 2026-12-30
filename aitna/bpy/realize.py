@@ -3567,6 +3567,28 @@ def _world_bbox(o):
     return mn, mx
 
 
+def _line_box_distance(p, a, lo, hi):
+    """The distance of the box `[lo, hi]` from the line `p + t·a`, or from the point `p`
+    when `a` is 0. The twin is `review.rs::line_box_distance`: the square of the distance
+    is a parabola between two values of `t` where the line meets the plane of a face."""
+    def gap(d, t):
+        x = p[d] + t * a[d]
+        return x - lo[d] if x < lo[d] else x - hi[d] if x > hi[d] else 0.0
+
+    def far(t):
+        return sum(gap(d, t) ** 2 for d in range(3))
+
+    ts = sorted((b[d] - p[d]) / a[d] for d in range(3) if a[d] != 0.0 for b in (lo, hi))
+    best = min([far(0.0)] + [far(t) for t in ts])
+    for u, v in zip(ts, ts[1:]):
+        gaps = [(a[d], gap(d, (u + v) / 2)) for d in range(3)]
+        low = sum(k * k for k, g in gaps if g)
+        if low > 0.0:
+            top = sum(k * g for k, g in gaps if g)
+            best = min(best, far(min(v, max(u, (u + v) / 2 - top / low))))
+    return math.sqrt(best)
+
+
 def seat_advisories(objs, joints, part_owner=None):
     """W-SEAT — a hinge/spin subject that was never SEATED (no attach, no `by:`
     mount) pivoting about an anchor far outside its own bounds: the classic
@@ -3577,6 +3599,10 @@ def seat_advisories(objs, joints, part_owner=None):
     pivot on a seated/authored-in-place part is legitimate (a crank) — this
     only fires when the pivot lies OUTSIDE the part's bbox by more than half
     its diagonal.
+
+    THE DISTANCE IS TO THE LINE of the joint (AF-422). A turn about a line does not
+    change when the author writes other points of it. Only a target that names a PLACE, a
+    Frame or `f.normal`, is measured from that place (`row["place"]`).
 
     BOTH SIDES ARE READ AT ZERO DOF. `j["pivot"]` is written in the frame the
     author drew the part in, so the part's bounds must be too. The posed bounds
@@ -3593,17 +3619,14 @@ def seat_advisories(objs, joints, part_owner=None):
         mn, mx = _zero_dof_bbox(tgt)
         piv = Vector(j["pivot"])
         diag = (mx - mn).length or 1e-9
-        # distance from the pivot to the bbox (0 inside)
-        dx = max(mn.x - piv.x, 0, piv.x - mx.x)
-        dy = max(mn.y - piv.y, 0, piv.y - mx.y)
-        dz = max(mn.z - piv.z, 0, piv.z - mx.z)
-        d = Vector((dx, dy, dz)).length
+        place = j.get("place", False)
+        d = _line_box_distance(piv, (0.0, 0.0, 0.0) if place else j["axis"], mn, mx)
         if d > diag * 0.5:
             out.append({
                 "code": "W-SEAT",
                 "parts": [j["part"]],
-                "msg": (f"joint '{j['name']}' pivots '{j['part']}' about an anchor "
-                        f"{d:.2f} away from the part (outside its bounds) and the "
+                "msg": (f"joint '{j['name']}' pivots '{j['part']}' about "
+                        f"{'an anchor' if place else 'a line'} {d:.2f} away from the part (outside its bounds) and the "
                         f"part carries no seat — joints ANNOTATE placement, they "
                         f"don't move parts. To place it at the anchor, mount it "
                         f"(`{j.get('kind','hinge')} {j['part']} to:<anchor> "
