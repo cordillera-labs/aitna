@@ -3496,6 +3496,7 @@ for _name, _code, _line in (
         ("an inside under an inside, by the clause", "E-ARG", "finish a with: pine inside: skin"),
         ("an inside under an inside, by the key", "E-ARG", "finish a with: material(inside: skin)"),
         ("an inside of a face", "E-ARG", "finish (faces(a)) with: skin inside: pine"),
+        ("an inside of a face in a list", "E-ARG", "finish [a, (faces(a))] with: skin inside: pine"),
         ("a cover with a weight", "E-ARG", "finish a with: material(density: 510, inside: pine)"),
         ("an inside is a material", "E-SORT", "finish a with: skin inside: 3"),
         ("the inside key is a material", "E-SORT", "finish a with: material(inside: 3)")):
@@ -3503,6 +3504,8 @@ for _name, _code, _line in (
 for _name, _line in (("the clause", "finish a with: pine inside: pine"),
                      ("the key", "finish a with: skin"),
                      ("a list", "finish a with: [pine, skin] inside: [pine, pine]"),
+                     ("a list of parts", "part b = cube(1) |> move((3, 0, 0))\n  "
+                      "finish [a, b] with: skin inside: [pine, pine]"),
                      ("the look on a face", "finish (faces(a)) with: skin"),
                      ("the clause over the key", "finish a with: skin inside: pine")):
     POS[f"inside: {_name}"] = _INSIDE % _line
@@ -3996,6 +3999,30 @@ tube = shape {
   part skin = sweep(prof) along disc(1)
 }
 """)
+_PARTS = """
+case = shape {
+  let r: Material = material(roughness: 0.3)
+  let g: Material = material(roughness: 0.6)
+  let peg: Solid = cyl(0.1, 2)
+  part a = cube(0.2)
+  part b = cube(0.2) |> move((0.5, 0, 0))
+  part bank = linear(count: 3, offset: (0.3, 0, 0)) of { cube(0.1) }
+  %s
+}
+"""
+NOTICE["more materials than parts in a finish list (AF-396)"] = (
+    "N-MATERIAL-COUNT", _PARTS % "finish [a, bank] with: [r, g, r]")
+NOTICE["a part two times in a finish list: the last material wins (AF-396)"] = (
+    "N-FINISH-OVERRIDE", _PARTS % "finish [a, b, a] with: [r, g]")
+NEG["a finish on an empty list (AF-396)"] = ("E-ARG", _PARTS % "finish [] with: r")
+NEG["a list inside a finish list (AF-396)"] = ("E-SORT", _PARTS % "finish [a, [b, bank]] with: r")
+NEG["a finish on a let that is no part (AF-396)"] = ("E-SORT", _PARTS % "finish [a, peg] with: r")
+NEG["a finish on the face of a list (AF-396)"] = (
+    "E-SORT", _PARTS % "finish (planar(normal: (0, 0, 1)) on [a, b]) with: r")
+NEG["a finish entry with no such name (AF-396)"] = ("E-NAME", _PARTS % "finish [a, lid] with: r")
+NEG["a joint on a list (AF-396)"] = (
+    "E-REL-SUBJECT",
+    _PARTS % "joint j = hinge [a, b] to: axis(segment((0, 0, 0), (0, 1, 0))) -> t: angle in 0..1")
 NOTICE["material list longer than array (N-MATERIAL-COUNT)"] = ("N-MATERIAL-COUNT", """
 console = shape {
   let a: Material = material(roughness: 0.3)
@@ -4641,6 +4668,24 @@ hoop = shape {
   part r = quad(0.2, 0.4) |> rotx(pi / 2) |> move((0.6, 0, 0)) |> revolve(tau)
 }
 """)
+NO_LINT["a lathed cup with both ends on the axis shows no back (AF-388)"] = ("I-DOUBLE-SIDED", """
+cup = shape {
+  let wall: Path = polyline([(0,0,0), (0.06,0,0), (0.06,0,0.09), (0.053,0,0.09), (0.053,0,0.012), (0,0,0.012)])
+  part body = (wall |> revolve(tau)) |> move((0, 0, 0.1))
+}
+""")
+NO_LINT["a lathed ring whose path ends where it starts shows no back (AF-388)"] = ("I-DOUBLE-SIDED", """
+ring = shape {
+  part body = revolve(polyline([(0.05,0,0), (0.06,0,0), (0.06,0,0.09), (0.05,0,0)]), 2 * pi)
+}
+""")
+IMPROVE["a lathe by a half turn is open at its two sides (AF-388)"] = ("I-DOUBLE-SIDED", """
+half = shape {
+  part body = revolve(polyline([(0,0,0), (0.06,0,0), (0.06,0,0.09), (0,0,0.09)]), pi)
+}
+""")
+NO_LINT["a list counts its entries, not the copies of an array in it (AF-396)"] = (
+    "N-MATERIAL-COUNT", _PARTS % "finish [a, b, bank] with: [r, g, r]")
 NO_LINT["closed-path revolve is a watertight shell, not one-sided (r25 vase finding)"] = ("I-DOUBLE-SIDED", """
 halo_tube = shape {
   part ring = circle(0.12) |> rotx(pi / 2) |> move((0.5, 0, 0)) |> revolve(tau)

@@ -65,77 +65,17 @@
       "suppressed": false
     },
     {
-      "code": "W-CLASH",
-      "depth": 0.013936638713427502,
-      "parts": [
-        "bolt_bottom",
-        "bolt_side"
-      ],
-      "rest": 0.0,
-      "suppressed": false
-    },
-    {
-      "code": "W-CLASH",
-      "depth": 0.019999996109400953,
-      "parts": [
-        "bolt_bottom",
-        "bolt_top"
-      ],
-      "rest": 0.0,
-      "suppressed": false
-    },
-    {
-      "code": "W-CLASH",
-      "depth": 0.03999999221879913,
-      "parts": [
-        "bolt_bottom",
-        "wheel"
-      ],
-      "rest": 0.0,
-      "suppressed": false
-    },
-    {
-      "code": "W-CLASH",
-      "depth": 0.013936653853444161,
-      "parts": [
-        "bolt_side",
-        "bolt_top"
-      ],
-      "rest": 0.0,
-      "suppressed": false
-    },
-    {
-      "code": "W-CLASH",
-      "depth": 0.0399999922187993,
-      "parts": [
-        "bolt_side",
-        "wheel"
-      ],
-      "rest": 0.0,
-      "suppressed": false
-    },
-    {
-      "code": "W-CLASH",
-      "depth": 0.03999999221879918,
-      "parts": [
-        "bolt_top",
-        "wheel"
-      ],
-      "rest": 0.0,
-      "suppressed": false
-    },
-    {
       "code": "W-OVERLAP",
       "pairs": [
         [
           "bracket_upper",
           "pin_upper",
-          0.004989280991586116
+          0.00498928
         ],
         [
           "bracket_lower",
           "pin_lower",
-          0.004989280991586116
+          0.00498928
         ]
       ],
       "parts": [

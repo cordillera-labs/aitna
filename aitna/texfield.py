@@ -551,6 +551,33 @@ def framed_coord(o, spec, p, lo, span):
     return out
 
 
+# A face lies ACROSS a lattice axis when its unit normal has this length along the axis, and
+# the step from a face into the body, in cells (`texbake::ACROSS`, `texbake::INSIDE`).
+ACROSS, INSIDE = 1.0 - 1e-6, 1e-3
+
+
+def on_flat_face(o, spec, q, n):
+    """The kernel coordinate `q` of a `checker`, a `grid` or a `dots` on a face with the
+    outward unit normal `n` in texture space (`texbake::on_flat_face`, op-sem "A face
+    across the cells").
+
+    A flat face can lie across a lattice axis, at any height of a cell. It then reads the
+    MIDDLE of the cell on its inner side: along that axis the cell has no line there, all
+    its dots, and no border that the rounding decides. Another face keeps `q`. A zero `n`
+    is a sample with no face."""
+    if spec["kind"] not in ("checker", "grid", "dots", "missing_texture"):
+        return q
+    _, z, y = spec.get("frame") or DEFAULT_FRAME
+    x = (y[1] * z[2] - y[2] * z[1], y[2] * z[0] - y[0] * z[2], y[0] * z[1] - y[1] * z[0])
+    out = []
+    for v, a in zip(q, (x, y, z)):
+        along = a[0] * n[0] + a[1] * n[1] + a[2] * n[2]
+        step = o.select(along < 0.0, -INSIDE, INSIDE)
+        mid = o.floor(v + LATTICE_OFFSET - step) + 0.5 - LATTICE_OFFSET
+        out.append(o.select(_abs(o, along) < ACROSS, v, mid))
+    return out
+
+
 def saw(o, t):
     """The field of `rings` at `t` rings: 0 at the start of a ring, up to 1 at its end
     (`texbake::saw`)."""
@@ -781,9 +808,10 @@ class Sample:
 
     `uv`     the image coordinate: column `uv[0]·W`, row `uv[1]·H` from the top.
     `puv`    the 2-D reading's coordinate of a procedural leaf.
-    `solid`  `(p, lo, span)` for the SOLID reading of a procedural leaf (the
-             texture-space point and the part's texture-space bounding box), or
-             None for the 2-D reading."""
+    `solid`  `(p, lo, span, n)` for the SOLID reading of a procedural leaf (the
+             texture-space point, the part's texture-space bounding box, and the
+             outward unit normal of the face there, zero for no face), or None for
+             the 2-D reading."""
 
     __slots__ = ("uv", "puv", "solid")
 
@@ -805,8 +833,9 @@ def sample_at(o, node, s: Sample):
         if k == "phase":
             by, node = luminance(sample_at(o, node[2], s)), node[1]
         if s.solid is not None:
-            p, lo, span = s.solid
-            return sample3(o, node[1], solid_coord(o, node[1], p, lo, span), by)
+            p, lo, span, n = s.solid
+            q = solid_coord(o, node[1], p, lo, span)
+            return sample3(o, node[1], on_flat_face(o, node[1], q, n), by)
         return sample2(o, node[1], s.puv[0], s.puv[1], by)
     if k == "image":
         return node[1].sample_with(o, node[2], s.uv[0], s.uv[1])

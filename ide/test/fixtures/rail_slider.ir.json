@@ -216,7 +216,7 @@
    "dof_kind": "ratio",
    "domain": [
     0.0,
-    1.0
+    1.6
    ],
    "drivers": [],
    "id": "ride",

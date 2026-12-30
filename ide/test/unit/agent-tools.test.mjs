@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  TOOL_SPECS, TOOL_NAMES, TOOL_HANDLERS, REWRITE_OPS, EDIT_OPS,
+  START_IDEAS, TOOL_SPECS, TOOL_NAMES, TOOL_HANDLERS, REWRITE_OPS, EDIT_OPS,
   toOpenAiTools, dispatchTool, compactDiagnostics, compactRealize, compactOutline,
   clampList, clampText, numberLines, summarizeArgs, round4,
 } from "../../src/agent/tools.js";
@@ -35,7 +35,7 @@ function fakeHost(overrides = {}) {
 }
 
 test("every declared tool has a handler, and every handler is declared", () => {
-  assert.deepEqual([...TOOL_NAMES].sort(), Object.keys(TOOL_HANDLERS).sort());
+  assert.deepEqual([...TOOL_NAMES, START_IDEAS.name].sort(), Object.keys(TOOL_HANDLERS).sort());
 });
 
 test("each tool schema is a closed object schema with a description", () => {

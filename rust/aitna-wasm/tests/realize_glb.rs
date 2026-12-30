@@ -1449,6 +1449,8 @@ fn a_nearest_image_leaf_writes_a_nearest_sampler() {
     let (glb, _) = realize_src(&image_leaf_src("base_colour", ", filter: nearest"), "il", None);
     assert_eq!(glb.doc["samplers"].as_array().unwrap().len(), 4);
     assert_eq!(sampler_of(&glb, 0)["magFilter"], 9728);
+    // Blender's importer blends the texels when the minification filter does (AF-386)
+    assert_eq!(sampler_of(&glb, 0)["minFilter"], 9986);
     let (glb, _) = realize_src(&image_leaf_src("base_colour", ""), "il", None);
     assert_eq!(glb.doc["samplers"].as_array().unwrap().len(), 2);
     assert_eq!(sampler_of(&glb, 0)["magFilter"], 9729);
@@ -1906,7 +1908,72 @@ fn a_pitch_leaf_in_a_solid_tree_is_metric_and_not_reported() {
     }
 }
 
-/// `uv:chart` on a loft, a sweep or a revolve repeats a `pitch:` pattern in metres:
+/// The parts, faces, sub-parts, arrays and instances that a `finish` list can hold (AF-396).
+const FINISH_LISTS: &str = r#"
+let ma = material(base_colour: (0.8,0.05,0.05))
+let mb = material(base_colour: (0.05,0.7,0.1))
+let mc = material(base_colour: (0.05,0.1,0.8))
+key = shape {
+  part body = cube(0.05)
+  part cap = cyl(0.015, 0.02) |> move((0,0,0.035))
+  finish [cap, body] with: [ma, mc]
+}
+m = shape {
+  let c = cube(0.05)
+  part p0 = c
+  part p1 = c |> move((0.08,0,0))
+  part p2 = c |> move((0.16,0,0))
+  part p3 = c |> move((0.24,0,0))
+  part p4 = c |> move((0.32,0,0))
+  part p5 = c |> move((0.40,0,0))
+  part bank = linear(count: 3, offset: (0.08,0,0)) of { cube(0.05) } |> move((0,0.1,0))
+  part one = cube(0.05) |> move((0.32,0.1,0))
+  part ka = key() |> move((0,0.2,0))
+  part kb = key() |> move((0.08,0.2,0))
+  part keys = linear(count: 3, offset: (0.08,0,0)) of { key() } |> move((0.2,0.2,0))
+  part f0 = cube(0.05) |> move((0,0.3,0))
+  part f1 = cube(0.05) |> move((0.08,0.3,0))
+  part solo = linear(count: 3, offset: (0.08,0,0)) of { cube(0.05) } |> move((0.2,0.3,0))
+  let pair = [f0, f1]
+  finish [p0, p1, p2, p3, p4, p5] with: [ma, mb, mc]
+  finish [bank, one] with: [mb, ma, mc]
+  finish pair with: mc
+  finish [(planar(normal: (0,0,1)) on f0), (planar(normal: (0,-1,0)) on f1), keys.cap] with: [ma, mb]
+  finish [solo] with: [mb, mc]
+}
+"#;
+
+/// `finish [a, b, …] with:` finishes EACH entry, and a list of materials cycles over the
+/// entries: 6 parts with 3 materials give A B C A B C. The test reads the colours of each mesh
+/// in the GLB. `test_geo.py::test_finish_lists` reads the same program in Blender.
+#[test]
+fn a_finish_list_paints_each_entry() {
+    let (glb, _) = realize_src(FINISH_LISTS, "m", None);
+    let of = |part: &str| -> String {
+        let nodes = glb.doc["nodes"].as_array().unwrap();
+        let node = nodes.iter().find(|n| n["name"] == part && n["mesh"].is_u64()).unwrap_or_else(|| panic!("no {part}"));
+        let prims = glb.doc["meshes"][node["mesh"].as_u64().unwrap() as usize]["primitives"].as_array().unwrap();
+        let letter = |p: &Value| {
+            let m = &glb.doc["materials"][p["material"].as_u64().unwrap() as usize];
+            let c = m["pbrMetallicRoughness"]["baseColorFactor"].as_array().unwrap();
+            let c: Vec<f64> = c.iter().map(|v| v.as_f64().unwrap()).collect();
+            // a is red, b is green, c is blue, and `-` is the clay of no finish
+            if c[0] == c[1] { '-' } else { ['a', 'b', 'c'][(0..3).max_by(|i, j| c[*i].total_cmp(&c[*j])).unwrap()] }
+        };
+        prims.iter().map(letter).collect()
+    };
+    let row = |parts: &[&str]| parts.iter().map(|p| of(p)).collect::<Vec<_>>().join(" ");
+    assert_eq!(row(&["p0", "p1", "p2", "p3", "p4", "p5"]), "a b c a b c", "6 parts, 3 materials");
+    assert_eq!(row(&["bank", "one"]), "b a", "an array is ONE entry, and the third material is unused");
+    assert_eq!(row(&["solo"]), "b", "a list of one array counts its entry");
+    // `pair` names a list with one material, and then two faces take their own
+    assert_eq!(row(&["f0", "f1"]), "ca cb");
+    // a list in a shape that is instanced two times, and in an array of it
+    assert_eq!(row(&["ka__cap", "ka__body", "kb__cap", "kb__body"]), "a c a c");
+    assert_eq!(row(&["keys__0__cap", "keys__1__cap", "keys__2__cap", "keys__2__body"]), "a a a c");
+}
+
+/// `uv:chart` on a part with no chart of its own repeats a `pitch:` pattern in metres:
 /// a tile and a metric UV set, and no atlas. The default stays the solid reading.
 #[test]
 fn uv_chart_on_a_surface_with_no_chart_is_a_tile_in_metres() {
@@ -1943,8 +2010,9 @@ fn uv_chart_on_a_surface_with_no_chart_is_a_tile_in_metres() {
     assert!(!tiled(pipe, "lane", noise, ""), "the default is solid");
     let cut = "(sweep(disc(0.1)) along segment((0, 0, 0), (3, 0, 0))) ∖ cube((0.1, 0.1, 0.1))";
     assert!(tiled(cut, "lane", noise, "uv:chart"), "a cut keeps the tile");
-    // a solid with no such surface, and a pitch that has no tile, keep the solid reading
-    assert!(!tiled("cube((1, 1, 1))", "lane", noise, "uv:chart"));
+    assert!(tiled("cube((1, 1, 1))", "lane", noise, "uv:chart"), "a box has no chart of its own");
+    assert!(tiled("cube((1, 1, 1))", "(faces(lane))", noise, "uv:chart"));
+    // a pitch that has no tile keeps the solid reading
     assert!(!tiled(road, "lane", "texture(pattern: gradient, pitch: 0.1)", "uv:chart"));
     assert!(!tiled(road, "lane", "mix((1, 0, 0), (0, 0, 1), mask: pattern(noise, pitch: 0.1))", "uv:chart"));
 }
@@ -2046,7 +2114,7 @@ fn solid_value(tree: &Value, p: [f64; 3], lo: [f64; 3], span: [f64; 3]) -> [f64;
         &aitna_core::texbake::Sample {
             uv: [0.0; 2],
             puv: [0.0; 2],
-            solid: Some(aitna_core::texbake::SolidAt { p, lo, span }),
+            solid: Some(aitna_core::texbake::SolidAt { p, lo, span, n: [0.0; 3] }),
         },
     )
 }
