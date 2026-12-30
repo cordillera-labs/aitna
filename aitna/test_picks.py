@@ -1,0 +1,290 @@
+"""A param that picks a named thing (`picks.py`): the messages, and the law of substitution.
+
+    python3 -m aitna.test_picks             # the Python kernel
+    python3 -m aitna.test_picks --update    # write the cases for the Rust kernel
+
+`CASES` holds programs and their rows. `LAWS` holds the meaning: a build with the option `v`
+has the IR of the program in which the param is `v`, written by hand. The file
+`golden/picks_cases.json` gives both tables to `rust/aitna-core/tests/picks.rs`, so the two
+kernels answer the same programs with the same text."""
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+import sys
+
+from . import ast as A
+from . import ir, modules, picks
+from .checker import check_text
+from .parser_postfreeze import parse
+
+GOLDEN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "golden", "picks_cases.json")
+ROOT = "/ws"
+
+RADAR = """red = material(base_colour: (0.8, 0.1, 0.1))
+lever = cube((0.3, 0.05, 0.05))
+knob = sphere(0.1)
+pole = shape {
+  param height: distance in 0.2..1 = 0.5
+  part rod = cyl(0.02, height)
+  anchor foot = cap(at: start) on rod
+  anchor tip = cap(at: end) on rod
+}
+drawer = shape {
+  param handle: Solid in <knob, lever> = knob
+  param width: distance in 0.5..1 = 0.8
+  part front = cube((width, 0.05, 0.3))
+  part grip = handle |> move((0, 0.1, 0))
+}
+"""
+CAB = """import "radar" as r
+wide = r.drawer(handle: lever, width: 0.9)
+"""
+FILES = {"radar.aitna": RADAR, "cab.aitna": CAB}
+
+HEAD = """import "radar" as radar
+import "cab" as cab
+steel = material(base_colour: (0.5, 0.5, 0.5), metallic: 1)
+fresh = material(base_colour: (0.9, 0.8, 0.5))
+navy = (0.1, 0.1, 0.4)
+sand = (0.8, 0.7, 0.5)
+knob = sphere(0.1)
+lever = cube((0.3, 0.05, 0.05))
+fn rod(len: distance): Solid = cyl(0.03, len)
+fn when_is(option: Scalar, k: Scalar): Scalar = max(0, 1 - abs(option - k))
+pod = shape {
+  part base = cube(0.2)
+  anchor foot = planar(normal: (0, 0, -1)) on base
+}
+twin = shape {
+  param len: distance in 0.2..1 = 0.5
+  part base = cube((0.2, 0.2, 0.1))
+  part gun = cyl(0.03, len) |> move((0, 0, 0.3))
+  anchor foot = planar(normal: (0, 0, -1)) on base
+  anchor tip = cap(at: end) on gun
+  joint pan = hinge gun to: (axis((0, 0, 1))) -> aim: angle in 0..1 rest: 0.2
+  animate aim loop period: 2
+  finish gun with: steel
+}
+unit = shape {
+  param handle: Solid in <knob, lever> = knob
+  param size: count in 1..4 = 2
+  part grips = map(count: size) of { i: index -> handle |> move((i, 0, 0)) }
+}
+"""
+
+
+def shape(body: str) -> str:
+    return HEAD + "model = shape {\n" + "\n".join("  " + s for s in body.split("\n")) + "\n}\n"
+
+
+# name -> (the body of the shape, the rows: `(code, a part of the message)`)
+CASES = {
+    "solid": ("param p: Solid in <knob, lever, rod(0.4)> = knob\npart a = p", []),
+    "kind in lower case": ("param p: solid in <knob, lever> = knob\npart a = p", []),
+    "assembly": (
+        "param p: Shape in <twin, twin(len: 0.9), radar.pole(height: 0.7)> = twin\n"
+        "part hull = cube(1)\npart gun = p\npart ball = sphere(0.02)\n"
+        "attach gun to: ((planar(normal: (0, 0, 1)) on hull) @ center) by: foot\n"
+        "attach ball to: (gun.tip @ center)", []),
+    "no choice set": ("param p: Solid = knob\npart a = p", [("E-DELIM", "`param p: Solid in <a, b> = a`")]),
+    "a range": ("param p: Vec3 in 0..1 = navy\npart a = knob\nfinish a with: material(base_colour: p)",
+                [("E-DELIM", "needs a choice set of names")]),
+    "no default": ("param p: Solid in <knob, lever>\npart a = p", [("E-CONSTR", "`= knob`")]),
+    "default is no option": ("param p: Solid in <knob, lever> = pod\npart a = p",
+                             [("E-CONSTR", "the default `pod` is not one of its options: `knob`, `lever`")]),
+    "one name twice": ("param p: Solid in <knob, lever, knob> = knob\npart a = p",
+                       [("E-CONSTR", "two options with the name `knob`")]),
+    "a literal has no name": (
+        "param p: Vec3 in <navy, (1, 0, 0)> = navy\npart a = knob\n"
+        "finish a with: material(base_colour: p)", [("E-CONSTR", "option 2 has no name")]),
+    "a pipe has no name": ("param p: Solid in <knob, (lever |> rotz(1))> = knob\npart a = p",
+                           [("E-CONSTR", "option 2 has no name")]),
+    "an option reads the pick": (
+        "let q = p |> move((1, 0, 0))\nparam p: Solid in <knob, q> = knob\npart a = p",
+        [("E-CONSTR", "the option `q` reads 'p'")]),
+    "animate": ("param p: Solid in <knob, lever> = knob\npart a = p\nanimate p loop",
+                [("E-ANIM", "animate 'p': a pick has no value between two options")]),
+    "arithmetic": ("param p: Vec3 in <navy, sand> = navy\npart a = knob\n"
+                   "finish a with: material(base_colour: p * 0.5)", [("E-SORT", "`*` on 'p'")]),
+    "a minus sign": ("param p: Solid in <knob, lever> = knob\npart a = -p", [("E-SORT", "`-` on 'p'")]),
+    "a test": ("param p: Solid in <knob, lever> = knob\npart a = p\nwhere p == knob",
+               [("E-SORT", "`==` on 'p'")]),
+    "a test through a fn": (
+        "param p: Solid in <knob, lever> = knob\n"
+        "part a = map(count: when_is(p, 1)) of { i: index -> p |> move((i, 0, 0)) }",
+        [("E-SORT", "`when_is` on 'p'")]),
+    "the sort of an option": (
+        "param p: Material in <steel, knob> = steel\npart a = knob\nfinish a with: p",
+        [("E-SORT", "with `p` = `knob`: param 'p': the option `knob` is a Solid, and the kind is Material")]),
+    "a Solid pick of an assembly": (
+        "param p: Solid in <knob, pod> = knob\npart a = p",
+        [("E-SORT", "the option `pod` is a Group, and the kind is Solid. Write `Shape`")]),
+    "an option that is not there": ("param p: Solid in <knob, levr> = knob\npart a = p",
+                                    [("E-NAME", "with `p` = `levr`: unresolved name 'levr'")]),
+    "a sort with no pick": ("param p: Texture in <knob, lever> = knob\npart a = knob\npart b = p",
+                            [("E-SORT", "unknown kind 'Texture'")]),
+    "choice of things": (
+        "param p: choice in <fresh, steel> = fresh\npart a = knob\nfinish a with: p",
+        [("E-SORT", "write its sort as the kind: `param p: Material in <fresh, steel> = fresh`"),
+         ("E-SORT", "finish `with:` must be a Material")]),
+    "choice of numbers": ("let small = 1\nlet big = 2\nparam p: choice in <small, big> = small\npart a = cube(p)", []),
+    "a missing port": (
+        "param p: Shape in <twin, pod> = twin\npart hull = cube(1)\npart gun = p\n"
+        "part ball = sphere(0.02)\nattach gun to: ((planar(normal: (0, 0, 1)) on hull) @ center) by: foot\n"
+        "attach ball to: (gun.tip @ center)",
+        [("E-PORT-MISSING", "param 'p': the option `pod` has no port `tip`, and `gun.tip` reads it")]),
+    "a missing port of the subject": (
+        "param p: Shape in <pod, rod(0.4)> = pod\npart hull = cube(1)\npart gun = p\n"
+        "attach gun to: ((planar(normal: (0, 0, 1)) on hull) @ center) by: foot",
+        [("E-PORT-MISSING", "the option `rod(0.4)` has no port `foot`, and `by: foot` reads it")]),
+    "one option": ("param p: Solid in <knob> = knob\npart a = p", [("W-CONST", "one-element choice set")]),
+    "an argument by name": (
+        "part a = unit(handle: lever)\npart b = unit(lever, 3) |> move((0, 1, 0))\n"
+        "part c = radar.drawer(handle: lever) |> move((0, 2, 0))\n"
+        "part d = radar.drawer(handle: radar.lever) |> move((0, 3, 0))\npart e = cab.wide |> move((0, 4, 0))", []),
+    "a pick goes on": ("param handle: Solid in <knob, lever> = lever\npart a = unit(handle: handle)", []),
+    "an argument by number": ("part a = unit(handle: 1)",
+                              [("E-CONSTR", "`1` is not an option of 'handle'")]),
+    "an argument that is another thing": ("part a = unit(handle: pod)",
+                                          [("E-CONSTR", "`pod` is not an option of 'handle'")]),
+    "an argument two times": ("part a = unit(lever, handle: knob)", [("E-ARG", "gets 'handle' two times")]),
+    "an argument that the program computes": (
+        "part a = map([knob, lever]) of { h: Solid -> unit(handle: h) }",
+        [("E-CONSTR", "`h` is not an option of 'handle'")]),
+    "a local name in the way": (
+        "param p: Solid in <knob, lever> = knob\n"
+        "part a = map(count: 2) of { knob: index -> p |> move((knob, 0, 0)) }",
+        [("E-BIND", "would read the wrong `knob`")]),
+    "arguments two times": ("param p: Shape in <pod, twin(len: 0.3)> = pod\npart a = p()",
+                            [("E-CALL", "the option `twin(len: 0.3)` already has its arguments")]),
+}
+
+# name -> (body, values, the body of the program in which the param is that value)
+LAWS = {
+    "a solid": ("param p: Solid in <knob, lever> = knob\npart a = p |> move((1, 0, 0))\npart b = knob ∪ p",
+                {"p": "lever"}, "part a = lever |> move((1, 0, 0))\npart b = knob ∪ lever"),
+    "the default": ("param p: Solid in <knob, lever> = lever\npart a = p", {}, "part a = lever"),
+    "a colour and a material": (
+        "param tint: Vec3 in <navy, sand> = navy\nparam skin: Material in <steel, fresh, radar.red> = steel\n"
+        "part a = cube(1)\npart b = knob |> move((0, 0, 1))\nfinish a with: skin\n"
+        "finish b with: material(base_colour: tint)", {"tint": "sand", "skin": "radar.red"},
+        "part a = cube(1)\npart b = knob |> move((0, 0, 1))\nfinish a with: radar.red\n"
+        "finish b with: material(base_colour: sand)"),
+    "an assembly": (
+        "param p: Shape in <pod, twin(len: 0.9)> = pod\npart hull = cube(1)\npart gun = p\n"
+        "attach gun to: ((planar(normal: (0, 0, 1)) on hull) @ center) by: foot", {"p": "twin(len: 0.9)"},
+        "part hull = cube(1)\npart gun = twin(len: 0.9)\n"
+        "attach gun to: ((planar(normal: (0, 0, 1)) on hull) @ center) by: foot"),
+    "the subject of an attach": (
+        "param p: Shape in <pod, twin(len: 0.9)> = pod\npart hull = cube(1)\n"
+        "attach p to: ((planar(normal: (0, 0, 1)) on hull) @ center) by: foot", {"p": "twin(len: 0.9)"},
+        "part hull = cube(1)\nattach twin(len: 0.9) to: ((planar(normal: (0, 0, 1)) on hull) @ center) by: foot"),
+    "layouts": (
+        "param p: Shape in <pod, twin> = pod\npart a = map(count: 3) of { i: index -> p |> move((i, 0, 0)) }\n"
+        "part b = place(ring(count: 3, radius: 2)) of { p }\npart c = mirror(axis: x) of { p |> move((4, 0, 0)) }",
+        {"p": "twin"},
+        "part a = map(count: 3) of { i: index -> twin |> move((i, 0, 0)) }\n"
+        "part b = place(ring(count: 3, radius: 2)) of { twin }\npart c = mirror(axis: x) of { twin |> move((4, 0, 0)) }"),
+    "through a let, a fn and an argument": (
+        "param p: Solid in <knob, lever> = knob\nparam len: distance in 0.1..1 = 0.3\n"
+        "param q: Solid in <rod(len), p> = rod(len)\nlet two = p ∪ (p |> move((0, 1, 0)))\n"
+        "fn lift(s: Solid): Solid = s ∪ (p |> move((0, 0, 1)))\npart a = two\npart b = lift(q)",
+        {"p": "lever", "q": "p"},
+        "param len: distance in 0.1..1 = 0.3\nlet two = lever ∪ (lever |> move((0, 1, 0)))\n"
+        "fn lift(s: Solid): Solid = s ∪ (lever |> move((0, 0, 1)))\npart a = two\npart b = lift(lever)"),
+    "a flat hull": (
+        "let low = (0, 0, 0)\nlet high = (0, 1, 0)\nparam p: Vec3 in <low, high> = low\n"
+        "part a = hull([p, (1, 0, 0), (1, 1, 0)]) |> extrude(0.1)", {"p": "high"},
+        "let low = (0, 0, 0)\nlet high = (0, 1, 0)\npart a = hull([high, (1, 0, 0), (1, 1, 0)]) |> extrude(0.1)"),
+}
+
+# a value that a caller sets, and the refusal
+VALUES = [({"p": "pod"}, "param 'p' picks a Solid, and `pod` is not one of its options. Set it to a name: `knob`, `lever`"),
+          ({"p": 2}, "param 'p' picks a Solid, and `2` is not one of its options. Set it to a name: `knob`, `lever`")]
+VALUE_BODY = "param p: Solid in <knob, lever> = knob\npart a = p"
+
+
+@contextlib.contextmanager
+def _files():
+    with modules.source_overlays(ROOT, FILES), modules.import_root(ROOT):
+        yield
+
+
+def rows(src: str) -> list:
+    with _files():
+        res = check_text(src, name=ROOT + "/model.aitna", base_dir=ROOT, improvements=False)
+    return sorted([d.line, d.col, d.code, d.msg] for d in res.diagnostics if d.code[0] in "EW")
+
+
+PROVENANCE = {"params", "param_values", "source"}
+
+
+def _strip(v):
+    if isinstance(v, dict):
+        return {k: _strip(x) for k, x in v.items() if k not in PROVENANCE and "source_ref" not in k}
+    return [_strip(x) for x in v] if isinstance(v, list) else v
+
+
+def wire(src: str, values: dict) -> dict:
+    with _files(), contextlib.redirect_stdout(io.StringIO()):
+        nodes, numbers = picks.prepare(parse(src), ROOT, "model", values)
+        sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "model")
+        return ir.asset_to_json(ir.compile_ir(sd, numbers, program=nodes, base_dir=ROOT, source="model.aitna"))
+
+
+def table() -> dict:
+    return {
+        "files": FILES,
+        "rows": [{"name": n, "src": shape(b), "rows": rows(shape(b))} for n, (b, _w) in CASES.items()],
+        "laws": [{"name": n, "src": shape(a), "values": v, "same": shape(b)} for n, (a, v, b) in LAWS.items()],
+        "values": [{"src": shape(VALUE_BODY), "values": v, "error": e} for v, e in VALUES],
+    }
+
+
+def main(argv=None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    npass, fails = 0, []
+
+    def note(ok, text):
+        nonlocal npass
+        npass += bool(ok)
+        if not ok:
+            fails.append(text)
+
+    for name, (body, want) in CASES.items():
+        got = rows(shape(body))
+        note(len(got) == len(want) and all(any(r[2] == c and m in r[3] for r in got) for c, m in want),
+             f"rows of `{name}`: got {got}; want {want}")
+        note(not any("‹" in r[3] for r in got), f"rows of `{name}`: the mark of a variant shows: {got}")
+    for name, (body, values, same) in LAWS.items():
+        a, b = wire(shape(body), values), wire(shape(same), {})
+        note(not a["skips"] and _strip(a) == _strip(b), f"law `{name}`: {a['skips'] or 'the IR differs'}")
+        note("‹" not in json.dumps(a, ensure_ascii=False), f"law `{name}`: the mark of a variant is in the wire")
+        note(not rows(shape(body)), f"law `{name}`: {rows(shape(body))}")
+    for values, want in VALUES:
+        try:
+            wire(shape(VALUE_BODY), values)
+            got = "a build"
+        except picks.PickError as e:
+            got = str(e)
+        note(got == want, f"values {values}: got {got}; want {want}")
+    meta = wire(shape(CASES["solid"][0]), {})["params"]["p"]
+    note(meta == {"kind": "Solid", "domain": None, "default": "knob",
+                  "options": ["knob", "lever", "rod(0.4)"]}, f"the interface record: {meta}")
+    text = json.dumps(table(), indent=1, ensure_ascii=False) + "\n"
+    if "--update" in argv:
+        with open(GOLDEN, "w", encoding="utf-8") as f:
+            f.write(text)
+    current = open(GOLDEN, encoding="utf-8").read() if os.path.exists(GOLDEN) else ""
+    note(current == text, "golden/picks_cases.json is old: run `python3 -m aitna.test_picks --update`")
+    print(f"named choices: {npass} passed, {len(fails)} failed")
+    for f in fails:
+        print("  FAIL", f)
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -18,6 +18,7 @@ pub use realize::{realize_glb, realize_glb_with_overlays, BuildSession, RealizeO
 use std::collections::HashMap;
 use std::path::Path;
 
+use aitna_core::picks::{open, Refusal};
 use aitna_core::rigmath::{self, Joint};
 use aitna_core::token::Span;
 use wasm_bindgen::prelude::*;
@@ -387,20 +388,14 @@ pub fn ir_wire(
     overlays_json: &str,
 ) -> Result<String, JsError> {
     with_timings(|| {
-        let params =
-            aitna_core::compile::params_from_json(params_json).map_err(|e| JsError::new(&e))?;
         let (resolver, base_dir) = workspace(path, overlays_json)?;
-        let mut env = match aitna_core::parse(src) {
-            Err(e) => serde_json::json!({ "error": format!("parse: {}", e.message()) }),
-            Ok(prog) => {
+        let base = Some(base_dir.as_path());
+        let mut env = match open(src, path, None, params_json, base, &resolver) {
+            Err(Refusal::Params(e)) => return Err(JsError::new(&e)),
+            Err(e) => serde_json::json!({ "error": e.to_string() }),
+            Ok(b) => {
                 match aitna_core::ide::ir_envelope(
-                    src,
-                    path,
-                    None,
-                    &params,
-                    &prog,
-                    Some(base_dir.as_path()),
-                    &resolver,
+                    src, path, None, &b.params, &b.program, base, &b.resolver,
                 ) {
                     Ok(v) => v,
                     Err(msg) => serde_json::json!({ "error": msg }),
@@ -432,18 +427,13 @@ pub fn instance_records(
     params_json: &str,
     overlays_json: &str,
 ) -> Result<String, JsError> {
-    let params = aitna_core::compile::params_from_json(params_json).map_err(|e| JsError::new(&e))?;
     let (resolver, base_dir) = workspace(path, overlays_json)?;
-    let mut env = match aitna_core::parse(src) {
-        Err(e) => serde_json::json!({ "error": format!("parse: {}", e.message()) }),
-        Ok(prog) => match aitna_core::ide::instance_records_envelope(
-            src,
-            path,
-            None,
-            &params,
-            &prog,
-            Some(base_dir.as_path()),
-            &resolver,
+    let base = Some(base_dir.as_path());
+    let mut env = match open(src, path, None, params_json, base, &resolver) {
+        Err(Refusal::Params(e)) => return Err(JsError::new(&e)),
+        Err(e) => serde_json::json!({ "error": e.to_string() }),
+        Ok(b) => match aitna_core::ide::instance_records_envelope(
+            src, path, None, &b.params, &b.program, base, &b.resolver,
         ) {
             Ok(v) => v,
             Err(msg) => serde_json::json!({ "error": msg }),
@@ -574,7 +564,6 @@ pub fn synthesize(
                 .map_err(|error| JsError::new(&format!("normal must be [x, y, z]: {error}")))?,
         )
     };
-    let params = aitna_core::compile::params_from_json(params_json).map_err(|e| JsError::new(&e))?;
     let (resolver, base_dir) = workspace(path, overlays_json)?;
     let (candidates, picked_shape) = aitna_core::synthesize::synthesize_source(
         src,
@@ -583,7 +572,7 @@ pub fn synthesize(
         point,
         normal,
         (!shape.is_empty()).then_some(shape),
-        &params,
+        params_json,
         Some(base_dir.as_path()),
         &resolver,
     )
@@ -613,24 +602,21 @@ pub fn channel_tracks(
     with_timings(|| {
         let (resolver, base_dir) = workspace(path, overlays_json)?;
         let n = if samples == 0 { 24 } else { samples };
-        let params = match aitna_core::compile::params_from_json(params_json) {
-            Ok(p) => p,
-            Err(e) => return Ok(serde_json::json!({ "error": format!("params: {e}") })),
-        };
-        Ok(match aitna_core::parse(src) {
-            Err(e) => serde_json::json!({ "error": format!("parse: {}", e.message()) }),
-            Ok(prog) => match aitna_core::ide::pick_shape(&prog, path, None) {
+        let base = Some(base_dir.as_path());
+        Ok(match open(src, path, None, params_json, base, &resolver) {
+            Err(e) => serde_json::json!({ "error": e.to_string() }),
+            Ok(b) => match aitna_core::ide::pick_shape(&b.program, path, None) {
                 Err(msg) => serde_json::json!({ "error": msg }),
                 Ok((name, body)) => match aitna_core::anim::channel_tracks(
                     name,
                     body,
                     src,
                     Some(path),
-                    &params,
+                    &b.params,
                     path,
-                    &prog,
-                    Some(base_dir.as_path()),
-                    &resolver,
+                    &b.program,
+                    base,
+                    &b.resolver,
                     n,
                 ) {
                     Ok(t) => t.browser_json().map_err(|e| JsError::new(&e.to_string()))?,
@@ -674,15 +660,12 @@ pub fn review_module(
         let Some(tier) = aitna_core::review::Tier::parse(tier) else {
             return refuse(format!("unknown review tier {tier:?}"));
         };
-        let params = match aitna_core::compile::params_from_json(params_json) {
-            Ok(p) => p,
-            Err(e) => return refuse(format!("params: {e}")),
-        };
         let (resolver, base_dir) = workspace(path, overlays_json)?;
-        let prog = match aitna_core::parse(src) {
-            Ok(p) => p,
-            Err(e) => return refuse(format!("parse: {}", e.message())),
+        let build = match open(src, path, None, params_json, Some(base_dir.as_path()), &resolver) {
+            Ok(b) => b,
+            Err(e) => return refuse(e.to_string()),
         };
+        let (prog, params, resolver) = (build.program, build.params, build.resolver);
         let (shape, body) = match aitna_core::ide::pick_shape(&prog, path, None) {
             Ok(s) => s,
             Err(msg) => return refuse(msg),

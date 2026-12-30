@@ -20,6 +20,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from .. import ast as A
 from .. import refgraph
 from .. import modules as _modules
+from .. import picks as _picks
 from .. import texdecode as _texdecode
 from .. import easing as _easing
 from .. import instancing as _instancing
@@ -467,8 +468,7 @@ class Env:
         evaluator simply leaves the alias unbound (member access then errors,
         and eval_shape skips the affected part)."""
         try:
-            path = _modules.resolve_path(st.path, self.base_dir)
-            mod = _modules.load(path, self._loadcache)
+            mod = _modules.load_import(st, self.base_dir, self._loadcache)
         except _modules.ImportFailure:
             return
         self.modules[_modules.alias_of(st)] = Env(
@@ -8231,7 +8231,9 @@ def shape_params(sd: A.ShapeDef, program=None, base_dir=None) -> Dict[str, dict]
     out = {}
     env = Env(sd, {}, base_dir=base_dir, outer=_file_scope(program, base_dir))
     for st in sd.body:
-        if isinstance(st, A.ParamStmt):
+        if _picks.kind_of(st):
+            out[st.name] = _picks.meta(st)
+        elif isinstance(st, A.ParamStmt):
             dom = _domain_range(env, st.domain)
             if dom is None and isinstance(st.domain, A.ChoiceSet):
                 dom = [env.eval(x) for x in st.domain.items]

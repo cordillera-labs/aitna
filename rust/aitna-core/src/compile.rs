@@ -1059,6 +1059,10 @@ fn shape_params(body: &[Stmt], program: &[Stmt], imports: &Imports) -> Result<Va
             default,
         } = &st.kind
         {
+            if let Some(meta) = crate::picks::meta(st) {
+                out.insert(name.clone(), meta);
+                continue;
+            }
             let dom = domain_value(domain, &mut env)?;
             let def = match default {
                 Some(e) => val_to_json(env.eval(e)?),
@@ -1320,7 +1324,10 @@ pub fn compile_static_in_with_resolver<'a>(
     resolver: &'a crate::modules::Resolver,
 ) -> Result<AssetIR, String> {
     let params: Params = param_values.iter().map(|(k, v)| (k.clone(), Num::from(*v))).collect();
-    compile_static_with_params(shape, body, src, source, &params, program, base_dir, resolver)
+    // A caller with no value for a pick builds the default of each pick.
+    let p = crate::picks::prepare(program.to_vec(), base_dir, resolver, Some(shape), &Map::new())?;
+    let own = sibling_shape(&p.program, shape).unwrap_or(body);
+    compile_static_with_params(shape, own, src, source, &params, &p.program, base_dir, &p.resolver)
 }
 
 /// The value-layer parameter binding of a compile: each value an exact
@@ -1335,11 +1342,11 @@ pub type Params = BTreeMap<String, Num>;
 /// and a JSON number is INEXACT (ruling Q9). An
 /// empty string is the empty binding.
 pub fn params_from_json(text: &str) -> Result<Params, String> {
-    if text.trim().is_empty() {
-        return Ok(Params::new());
-    }
-    let map: BTreeMap<String, serde_json::Value> =
-        serde_json::from_str(text).map_err(|e| e.to_string())?;
+    params_from_map(&crate::picks::values_from_json(text)?)
+}
+
+/// [`params_from_json`] of a map that is read already.
+pub fn params_from_map(map: &Map<String, Value>) -> Result<Params, String> {
     map.iter()
         .map(|(k, v)| Ok((k.clone(), crate::exactnum::param_value(v).map_err(|e| format!("{k}: {e}"))?)))
         .collect()

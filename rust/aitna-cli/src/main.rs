@@ -414,13 +414,11 @@ fn cmd_review(args: &Args) -> ExitCode {
         eprintln!("aitna: unknown review tier {tier_arg:?}");
         return ExitCode::from(2);
     };
-    let params = match aitna_core::compile::params_from_json(args.value("--params").unwrap_or("")) {
-        Ok(p) => p,
-        Err(e) => {
-            eprintln!("aitna review: --params: {e}");
-            return ExitCode::from(2);
-        }
-    };
+    let params = args.value("--params").unwrap_or("");
+    if let Err(e) = aitna_core::picks::values_from_json(params) {
+        eprintln!("aitna review: --params: {e}");
+        return ExitCode::from(2);
+    }
     let mut opts = aitna_core::review::Options::default();
     // `N` or `N,M`: the samples of the animation, and of the domain box.
     if let Some(v) = args.value("--clash-samples") {
@@ -454,7 +452,7 @@ fn cmd_review(args: &Args) -> ExitCode {
     // goes to its own sink, never into the envelope.
     let mut one = |file: &Path, rel: &str| {
         let (env, t) = aitna_core::timings::collect(aitna_core::timings::native_clock, || {
-            review_file_envelope(file, rel, tier, opts, &params)
+            review_file_envelope(file, rel, tier, opts, params)
         });
         if let Some(sink) = sink.as_mut() {
             sink.push("review", rel, &t.to_json());
@@ -488,7 +486,7 @@ fn cmd_review(args: &Args) -> ExitCode {
 /// for it would change nothing, and the answer would be that of the defaults.
 fn unknown_param(
     body: &[aitna_core::ast::Stmt],
-    params: &aitna_core::compile::Params,
+    params: &serde_json::Map<String, serde_json::Value>,
 ) -> Option<String> {
     let names: Vec<&str> = body
         .iter()
@@ -515,7 +513,7 @@ fn review_file_envelope(
     rel: &str,
     tier: aitna_core::review::Tier,
     opts: aitna_core::review::Options,
-    params: &aitna_core::compile::Params,
+    params_json: &str,
 ) -> serde_json::Value {
     use aitna_core::ast::StmtKind;
 
@@ -544,11 +542,22 @@ fn review_file_envelope(
     let Some((name, body)) = entry.copied() else {
         return fail("no top-level shape to review (a library module)".into());
     };
-    if let Some(why) = unknown_param(body, params) {
+    let known = aitna_core::picks::values_from_json(params_json);
+    if let Some(why) = known.ok().and_then(|v| unknown_param(body, &v)) {
         return fail(why);
     }
     let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
-    let resolver = aitna_core::modules::Resolver::default();
+    let build = match aitna_core::picks::open(
+        &src, rel, Some(name), params_json, Some(base_dir), &Default::default(),
+    ) {
+        Ok(b) => b,
+        Err(e) => return fail(e.to_string()),
+    };
+    let (prog, params, resolver) = (&build.program, &build.params, build.resolver);
+    let (name, body) = match aitna_core::ide::pick_shape(prog, rel, Some(name)) {
+        Ok(s) => s,
+        Err(e) => return fail(e),
+    };
     // The compile runs inside a seat-decline collector: `I-SEAT-APPROX` is not a
     // geometry rule, and its evidence exists only while the seat pass runs
     // (`seat_declines`, and `E.EVAL_SEAT_DECLINES` in the reference).
@@ -560,7 +569,7 @@ fn review_file_envelope(
                 &src,
                 Some(rel),
                 params,
-                &prog,
+                prog,
                 Some(base_dir),
                 &resolver,
             )
@@ -577,7 +586,7 @@ fn review_file_envelope(
         src: &src,
         source: Some(rel),
         params,
-        program: &prog,
+        program: prog,
         base_dir: Some(base_dir),
         resolver: &resolver,
     };
@@ -1791,9 +1800,16 @@ fn anim_file_envelope_impl(path: &Path, rel: &str) -> Option<serde_json::Value> 
         .or_else(|| shapes.last());
     // No top-level shape at all is a library module: silent, like an asset with
     // no `animate` — neither is part of this differential.
-    let (name, body) = entry.copied()?;
+    let (name, _) = entry.copied()?;
     let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
-    let resolver = aitna_core::modules::Resolver::default();
+    let build =
+        aitna_core::picks::open(&src, rel, Some(name), "", Some(base_dir), &Default::default());
+    let build = match build {
+        Ok(b) => b,
+        Err(e) => return fail(e.to_string()),
+    };
+    let (prog, resolver) = (build.program, build.resolver);
+    let (name, body) = aitna_core::ide::pick_shape(&prog, rel, Some(name)).ok()?;
     let baked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         aitna_core::anim::bake(
             name,
@@ -2240,7 +2256,7 @@ fn cmd_export(args: &[String]) -> ExitCode {
     // know is an ignored argument, and the model is then wrong. A text that does not parse
     // goes on, and the build reports it.
     let errors = check_errors(&text, source);
-    let bound = match aitna_core::compile::params_from_json(params) {
+    let bound = match aitna_core::picks::values_from_json(params) {
         Ok(bound) => bound,
         Err(e) => return refuse(format!("--params: {e}")),
     };
@@ -2248,6 +2264,10 @@ fn cmd_export(args: &[String]) -> ExitCode {
         let entry = aitna_core::ide::pick_shape(&prog, source, None);
         if let Some(why) = entry.ok().and_then(|(_, body)| unknown_param(body, &bound)) {
             return refuse(why);
+        }
+        let dir = Path::new(source).parent();
+        if let Err(e) = aitna_core::picks::open(&text, source, None, params, dir, &Default::default()) {
+            return refuse(format!("--{e}"));
         }
     }
     if !errors.is_empty() {
