@@ -1349,6 +1349,12 @@ part    part body = cube(1,1,1)                   output node (identity; emitted
 param   param n: count in <3,4,6> = 4             interface param, set at build (BUILD DOF)
         kinds are DISTINCT types (count·index·angle·distance·length·scale·ratio·bool·choice);
         omit `in …` ⇒ full math domain. Hard: count/index = int≥0, length ≥0, default ∈ domain.
+        A caller must stay inside too: `leg(n: 5)` and `--params '{"n": 5}'` are E-CONSTR for the
+        `n` above, and so are values that make a `where` of the shape false. A computed value and
+        each sample of a clip are checked at build.
+        ⚠ A WINDING NUMBER needs no `in`. If a caller drives the param past one turn or one lap
+        (`leg(phase: drive + i * tau / 4)`), leave `in` out: `param phase: angle = 0`. Do not wrap
+        the argument with `mod(…, tau)`: the joint then runs back from the end to the start in a clip.
         Lint only (W-RANGE, still valid): angle beyond ±tau, ratio outside [0,1], scale ≤0, zero size.
         A bare `param` is a BUILD DOF (set when the asset is built/imported; baked at build) — NOT animated.
 animate animate spin loop · animate aperture over 0..1 pingpong · animate tilt 0..1 once
@@ -1399,8 +1405,10 @@ pick    param inlay: Material in <fresh, aged, brass.old> = aged        a param 
         (`<spokes(n: spoke_count), turbine>`). A literal has no name: bind it with `let` first.
         EACH option must be legal, not only the default: its sort, and each port that the shape reads
         (`gun.tip` needs `anchor tip = …` in every option, else E-PORT-MISSING names the option and the port).
-        No arithmetic, no `==`, no `animate` on a pick: it has no value between two options.
-        Pass one on by name: `cab.drawer(handle: lever)`. The name is an option of the shape that you call.
+        An operator works on a pick as on the option: `tint * 0.5` for a `Vec3`, `handle ∪ plate` for a `Solid`.
+        `animate` of a pick is E-ANIM: it has no value between two options.
+        Pass one on by name: `cab.drawer(handle: cab.lever)`, or `drawer(handle: lever)` in the same file.
+        A pick can go on to a part: `mount(gun: dorsal)`, when each option of `dorsal` is an option of `gun`.
         From outside: `--params '{"handle": "lever"}'`. `param x: choice in <a, b>` stays a choice of NUMBERS.
 constraints — route by kind:  a = expr  → `let a = expr` (derived, acyclic; NOT a param)
                               a < b / relation must hold → `where a < b`  (pure check, compile-time;

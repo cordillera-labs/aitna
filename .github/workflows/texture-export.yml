@@ -59,15 +59,15 @@ jobs:
         run: |
           rustup target add wasm32-unknown-unknown
           cargo check --locked -p aitna-wasm --target wasm32-unknown-unknown
-      - name: 'Real GLB smoke: automatic + high resolution'
+      - name: 'Real GLB smoke: automatic + limited resolution'
         run: |
           set -euo pipefail
           mkdir -p evidence
           rust/target/debug/aitna export glb aitna/eval/programs/tex_patterns_probe.aitna \
             --texture-size auto -o evidence/auto.glb --json > evidence/auto.json
           rust/target/debug/aitna export glb aitna/eval/programs/tex_patterns_probe.aitna \
-            --texture-size 1024 -o evidence/1024.glb --json > evidence/1024.json
-          python3 packaging/validate-glb.py evidence/auto.glb evidence/1024.glb
+            --texture-size 512 -o evidence/512.glb --json > evidence/512.json
+          python3 packaging/validate-glb.py evidence/auto.glb evidence/512.glb
           python3 - <<'PY'
           import json, struct
           from pathlib import Path
@@ -84,13 +84,14 @@ jobs:
                       result.append(struct.unpack_from('>I',data,p+16)[0])
               return result
           auto=widths('evidence/auto.glb')
-          fixed=widths('evidence/1024.glb')
-          assert auto and fixed, (auto,fixed)
+          limited=widths('evidence/512.glb')
+          assert auto and limited, (auto,limited)
           # a SOLID atlas per material (composed-surface-appearance plan
-          # §10.1): between atlas::MIN_PX and texbake::AUTO_MAX_PX.
-          assert all(256 <= px <= 1024 for px in auto), auto
-          assert set(fixed)=={1024},fixed
-          print('Auto:',auto,'Fixed:',fixed)
+          # §10.1): between atlas::MIN_PX and texbake::FINE_MAX_PX.
+          assert all(256 <= px <= 4096 for px in auto), auto
+          # `--texture-size` is the largest size.
+          assert max(limited)==512 and max(auto)>512, (auto,limited)
+          print('Auto:',auto,'At most 512:',limited)
           PY
       - name: Build optimized CLI for real local material comparison
         working-directory: rust

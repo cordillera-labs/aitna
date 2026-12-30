@@ -107,15 +107,10 @@ CASES = {
         [("E-CONSTR", "the option `q` reads 'p'")]),
     "animate": ("param p: Solid in <knob, lever> = knob\npart a = p\nanimate p loop",
                 [("E-ANIM", "animate 'p': a pick has no value between two options")]),
-    "arithmetic": ("param p: Vec3 in <navy, sand> = navy\npart a = knob\n"
-                   "finish a with: material(base_colour: p * 0.5)", [("E-SORT", "`*` on 'p'")]),
-    "a minus sign": ("param p: Solid in <knob, lever> = knob\npart a = -p", [("E-SORT", "`-` on 'p'")]),
-    "a test": ("param p: Solid in <knob, lever> = knob\npart a = p\nwhere p == knob",
-               [("E-SORT", "`==` on 'p'")]),
-    "a test through a fn": (
-        "param p: Solid in <knob, lever> = knob\n"
-        "part a = map(count: when_is(p, 1)) of { i: index -> p |> move((i, 0, 0)) }",
-        [("E-SORT", "`when_is` on 'p'")]),
+    "arithmetic on a colour": ("param p: Vec3 in <navy, sand> = navy\npart a = knob\n"
+                               "finish a with: material(base_colour: p * 0.5)", []),
+    "arithmetic on a material": ("param p: Material in <steel, fresh> = steel\npart a = knob\nfinish a with: (p * 0.5)",
+                                 [("E-SORT", "'*' isn't defined on a Material")]),
     "the sort of an option": (
         "param p: Material in <steel, knob> = steel\npart a = knob\nfinish a with: p",
         [("E-SORT", "with `p` = `knob`: param 'p': the option `knob` is a Solid, and the kind is Material")]),
@@ -145,7 +140,7 @@ CASES = {
     "one option": ("param p: Solid in <knob> = knob\npart a = p", [("W-CONST", "one-element choice set")]),
     "an argument by name": (
         "part a = unit(handle: lever)\npart b = unit(lever, 3) |> move((0, 1, 0))\n"
-        "part c = radar.drawer(handle: lever) |> move((0, 2, 0))\n"
+        "part c = radar.drawer(handle: radar.knob) |> move((0, 2, 0))\n"
         "part d = radar.drawer(handle: radar.lever) |> move((0, 3, 0))\npart e = cab.wide |> move((0, 4, 0))", []),
     "a pick goes on": ("param handle: Solid in <knob, lever> = lever\npart a = unit(handle: handle)", []),
     "an argument by number": ("part a = unit(handle: 1)",
@@ -156,10 +151,21 @@ CASES = {
     "an argument that the program computes": (
         "part a = map([knob, lever]) of { h: Solid -> unit(handle: h) }",
         [("E-CONSTR", "`h` is not an option of 'handle'")]),
-    "a local name in the way": (
-        "param p: Solid in <knob, lever> = knob\n"
-        "part a = map(count: 2) of { knob: index -> p |> move((knob, 0, 0)) }",
-        [("E-BIND", "would read the wrong `knob`")]),
+    "a local name of an option that is called": (
+        "param p: Shape in <pod, twin> = pod\npart a = map(count: 2) of { pod: index -> p() }",
+        [("E-BIND", "`p(…)` calls the option `pod`")]),
+    "a name of the caller": (
+        "part a = radar.drawer(handle: lever)",
+        [("E-CONSTR", "`lever` names another thing here. Write `radar.lever` for the option")]),
+    "a name of the caller in the same file": (
+        "let lever = cube(2)\npart a = unit(handle: lever)",
+        [("E-CONSTR", "`lever` names another thing here. Give one of the two another name")]),
+    "one option of an outer pick does not fit": (
+        "param handle: Solid in <knob, rod(0.4)> = knob\npart a = unit(handle: handle)",
+        [("E-CONSTR", "`rod(0.4)` is not an option of 'handle'")]),
+    "a pick through the argument of a fn": (
+        "param handle: Solid in <knob, lever> = knob\nfn two(h: Solid): Shape = unit(handle: h)\npart a = two(handle)",
+        [("E-CONSTR", "`h` is not an option of 'handle'")]),
     "arguments two times": ("param p: Shape in <pod, twin(len: 0.3)> = pod\npart a = p()",
                             [("E-CALL", "the option `twin(len: 0.3)` already has its arguments")]),
 }
@@ -197,6 +203,24 @@ LAWS = {
         {"p": "lever", "q": "p"},
         "param len: distance in 0.1..1 = 0.3\nlet two = lever ∪ (lever |> move((0, 1, 0)))\n"
         "fn lift(s: Solid): Solid = s ∪ (lever |> move((0, 0, 1)))\npart a = two\npart b = lift(lever)"),
+    "a binder with the name of the option": (
+        "param p: Solid in <knob, lever> = knob\n"
+        "part a = map(count: 2) of { lever: index -> p |> move((lever, 0, 0)) }\n"
+        "part b = map(count: 2) of { i: index -> let lever = i\nresult p |> move((lever, 2, 0)) }\n"
+        "fn put(lever: distance): Solid = p |> move((0, 0, lever))\npart c = put(3)", {"p": "lever"},
+        "part a = map(count: 2) of { i: index -> lever |> move((i, 0, 0)) }\n"
+        "part b = map(count: 2) of { i: index -> lever |> move((i, 2, 0)) }\n"
+        "fn put(up: distance): Solid = lever |> move((0, 0, up))\npart c = put(3)"),
+    "a shape under a binder with its name": (
+        "param p: Shape in <pod, twin> = pod\n"
+        "part a = map(count: 2) of { twin: index -> p |> move((twin, 0, 0)) }", {"p": "twin"},
+        "part a = map(count: 2) of { i: index -> twin |> move((i, 0, 0)) }"),
+    "operators of the sort": (
+        "param p: Solid in <knob, lever> = knob\nparam tint: Vec3 in <navy, sand> = navy\n"
+        "part a = p ∪ rod(0.4)\npart b = cube(1) ∖ p\nfinish a with: material(base_colour: tint * 0.5 + navy)",
+        {"p": "lever", "tint": "sand"},
+        "part a = lever ∪ rod(0.4)\npart b = cube(1) ∖ lever\n"
+        "finish a with: material(base_colour: sand * 0.5 + navy)"),
     "a flat hull": (
         "let low = (0, 0, 0)\nlet high = (0, 1, 0)\nparam p: Vec3 in <low, high> = low\n"
         "part a = hull([p, (1, 0, 0), (1, 1, 0)]) |> extrude(0.1)", {"p": "high"},

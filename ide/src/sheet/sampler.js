@@ -125,6 +125,20 @@ export function refuseValues(params, locked, overrides, values) {
 }
 
 /**
+ * Split the saved values of a view into the ones that the model accepts and the
+ * reason of each refusal. A refused parameter keeps the value of the source.
+ */
+export function splitSavedValues(params, values) {
+  const kept = {}, refused = [];
+  for (const [name, value] of Object.entries(values)) {
+    const reason = refuseValues(params, new Set(), {}, { [name]: value });
+    if (reason) refused.push(reason);
+    else kept[name] = value;
+  }
+  return { kept, refused };
+}
+
+/**
  * The order of the values in a caption that has room for a few. A choice set
  * comes first, because each option is a different design. Then come the ranges,
  * the widest first in proportion to their largest value. Equal ones keep their

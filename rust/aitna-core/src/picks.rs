@@ -28,10 +28,6 @@ use crate::modules::{self, Module, Resolver};
 use crate::sem::{peel_transforms, OPERATOR_HEADS};
 use crate::token::Span;
 
-const NUMERIC_KINDS: &[&str] = &[
-    "count", "index", "angle", "distance", "length", "scale", "ratio", "choice", "bool", "scalar",
-];
-const ARITH: &[&str] = &["+", "-", "*", "/", "<", ">", "<=", ">=", "==", "!="];
 /// The members that a value has without a port (`f.up`, `ribbon.front`, `p.x`).
 const FIELDS: &[&str] =
     &["front", "back", "x", "y", "z", "origin", "pos", "normal", "axis", "up", "right"];
@@ -439,21 +435,25 @@ struct Subst<'a> {
     /// The name of a pick → `(option name, expression)`.
     chosen: &'a BTreeMap<String, (String, Expr)>,
     rows: &'a mut Rows,
+    /// The picks whose option a local name would hide.
+    kept: BTreeSet<String>,
+}
+
+/// The `let` that holds the option of a pick, away from the local names. [`plain`] gives the
+/// name of the pick again.
+fn use_name(pick: &str) -> String {
+    format!("{pick}‹›")
 }
 
 impl Subst<'_> {
+    /// The option in the place of the read. A binder can have a name that the option reads, and
+    /// the option must keep its meaning. It then gets a `let` of its own in the shape
+    /// ([`build`]), with a name that no source can write.
     fn take(&mut self, name: &str, span: Span, bound: &Names) -> Expr {
-        let (opt, e) = &self.chosen[name];
-        if let Some(v) = free(e).into_iter().find(|v| bound.contains(v)) {
-            self.rows.add(
-                "E-BIND",
-                format!(
-                    "'{name}' picks `{opt}` at a place where `{v}` names a local value, so the \
-                     option would read the wrong `{v}`. Give the local value another name (§11)"
-                ),
-                span,
-            );
-            return ExprKind::Name(name.to_string()).spanned(span);
+        let (_, e) = &self.chosen[name];
+        if free(e).iter().any(|v| bound.contains(v)) {
+            self.kept.insert(name.to_string());
+            return ExprKind::Name(use_name(name)).spanned(span);
         }
         at(e, span)
     }
@@ -489,8 +489,17 @@ impl Walk for Subst<'_> {
                     *e = at(option, span);
                     return true;
                 }
-                if !builtin {
-                    **head = self.take(&n, head.span, bound);
+                if let Some(v) = free(option).into_iter().find(|v| !builtin && bound.contains(v)) {
+                    self.rows.add(
+                        "E-BIND",
+                        format!(
+                            "`{n}(…)` calls the option `{opt}` at a place where `{v}` names a local \
+                             value. Give the local value another name (§11)"
+                        ),
+                        span,
+                    );
+                } else if !builtin {
+                    **head = at(option, head.span);
                 }
                 pos.iter_mut().for_each(|x| go(self, x, bound));
                 named.iter_mut().for_each(|(_, x)| go(self, x, bound));
@@ -627,7 +636,7 @@ fn settled(picks: &[Pick], chosen: &Chosen, rows: &mut Rows) -> BTreeMap<String,
             }
         }
         let mut e = opt.expr.clone();
-        go(&mut Subst { chosen: out, rows }, &mut e, &Names::new());
+        go(&mut Subst { chosen: out, rows, kept: BTreeSet::new() }, &mut e, &Names::new());
         out.insert(p.name.clone(), (opt.name.clone(), e));
     }
     let mut out = BTreeMap::new();
@@ -641,6 +650,36 @@ fn settled(picks: &[Pick], chosen: &Chosen, rows: &mut Rows) -> BTreeMap<String,
 struct Variants<'a> {
     files: &'a mut [File],
     file: usize,
+    /// The shape that the walk is in.
+    shape: Option<&'a str>,
+}
+
+/// Where the value of `name` is written: its file and its statement. It goes through a `let`
+/// that gives another name to a value. `None` for a name with no value.
+fn origin(files: &[File], file: usize, shape: Option<&str>, name: &str) -> Option<(usize, u32)> {
+    let (mut file, mut name) = (file, name);
+    let mut body = shape.and_then(|s| body_of(&files[file].nodes, s));
+    let find = |b: &'_ [Stmt], n: &str| b.iter().position(|s| stmt_name(s) == Some(n));
+    let mut at = None;
+    for _ in 0..32 {
+        let local = body.and_then(|b| find(b, name).map(|i| &b[i]));
+        if local.is_none() {
+            body = None;
+        }
+        let nodes = &files[file].nodes;
+        let st = local.or_else(|| find(nodes, name).map(|i| &nodes[i]))?;
+        at = Some((file, st.span.start));
+        let (StmtKind::Let { value, .. } | StmtKind::Def { value, .. }) = &st.kind else { break };
+        match reference(value) {
+            Some((None, n)) => name = n,
+            Some((Some(a), n)) if body.is_none_or(|b| find(b, a).is_none()) => {
+                let Some(f) = files[file].imports.get(a) else { break };
+                (file, body, name) = (*f, None, n);
+            }
+            _ => break,
+        }
+    }
+    at
 }
 
 impl Variants<'_> {
@@ -662,10 +701,41 @@ impl Variants<'_> {
 
     /// The argument `e` names an option of the shape that the call builds. An importer can
     /// also write the member: `cab.lever` is the option `lever` of a shape in `cab`.
-    fn choose(&mut self, p: &Pick, e: &Expr, alias: Option<&str>, shape: &str, bound: &Names) -> Option<usize> {
+    fn choose(
+        &mut self,
+        f: usize,
+        p: &Pick,
+        e: &Expr,
+        alias: Option<&str>,
+        shape: &str,
+        bound: &Names,
+    ) -> Option<usize> {
         let t = text_of(e);
-        let local = free(e).iter().any(|n| bound.contains(n));
+        // a binder has no value that the text shows; a name of the shape or of the file has one
+        let own = self.shape.and_then(|s| body_of(&self.files[self.file].nodes, s));
+        let own = own.map(binds).unwrap_or_default();
+        let local = free(e).iter().any(|n| bound.contains(n) && !own.contains(n));
         let mut i = t.as_ref().filter(|_| !local).and_then(|t| p.find(t));
+        if let (Some(_), Some(t)) = (i, &t) {
+            // a name with no value here can only be the option
+            let two_things = |n: &String| {
+                let here = origin(self.files, self.file, self.shape, n);
+                here.is_some() && here != origin(self.files, f, Some(shape), n)
+            };
+            if let Some(other) = free(e).into_iter().find(two_things) {
+                let fix = match alias {
+                    Some(a) => format!("Write `{a}.{t}` for the option"),
+                    None => "Give one of the two another name".to_string(),
+                };
+                let msg = format!(
+                    "`{shape}({0}: …)`: `{t}` is an option of '{0}', and `{other}` names another \
+                     thing here. {fix} (§11)",
+                    p.name
+                );
+                self.refuse("E-CONSTR", msg, e.span);
+                return None;
+            }
+        }
         if let (None, Some(a), Some(t)) = (i, alias.filter(|a| !bound.contains(*a)), &t) {
             i = t.strip_prefix(a).and_then(|r| r.strip_prefix('.')).and_then(|r| p.find(r));
         }
@@ -731,7 +801,7 @@ impl Walk for Variants<'_> {
             if named.iter().any(|(n, _)| *n == p.name) {
                 let msg = format!("`{name}` gets '{}' two times. Give it once (§11)", p.name);
                 self.refuse("E-ARG", msg, span);
-            } else if let Some(o) = self.choose(p, &x, alias, &name, bound) {
+            } else if let Some(o) = self.choose(f, p, &x, alias, &name, bound) {
                 chosen[k] = Some(o);
             }
         }
@@ -739,7 +809,7 @@ impl Walk for Variants<'_> {
         for (k, p) in picks.iter().enumerate() {
             if let Some(j) = named.iter().position(|(n, _)| *n == p.name) {
                 let (_, x) = named.remove(j);
-                if let Some(o) = self.choose(p, &x, alias, &name, bound) {
+                if let Some(o) = self.choose(f, p, &x, alias, &name, bound) {
                     chosen[k] = Some(o);
                 }
             }
@@ -752,12 +822,12 @@ impl Walk for Variants<'_> {
     }
 }
 
-/// The uses of a pick that have no meaning: motion, arithmetic and a test.
+/// What the shape does with its picks: the reads, the ports, and `animate`, which has no
+/// meaning for a pick. Each other use is legal when it is legal for the option.
 struct Uses<'a> {
     picks: &'a mut Vec<Pick>,
     /// A name that holds a pick → the index of the pick.
     units: HashMap<String, usize>,
-    fns: HashMap<String, Vec<(String, Option<String>)>>,
     rows: &'a mut Rows,
 }
 
@@ -765,16 +835,6 @@ impl Uses<'_> {
     fn pick(&self, e: &Expr, bound: &Names) -> Option<usize> {
         let ExprKind::Name(n) = &e.kind else { return None };
         self.picks.iter().position(|p| p.name == *n).filter(|_| !bound.contains(n))
-    }
-
-    fn refuse(&mut self, word: &str, k: usize, span: Span) {
-        let p = &self.picks[k];
-        let msg = format!(
-            "`{word}` on '{0}': this param picks a {1}, and a pick has no arithmetic and no \
-             comparison. Make one option for each case, and use '{0}' as the thing itself (§11)",
-            p.name, p.kind
-        );
-        self.rows.add("E-SORT", msg, span);
     }
 }
 
@@ -789,46 +849,6 @@ impl Walk for Uses<'_> {
                     let unit = self.units.get(n).filter(|_| !bound.contains(n)).copied();
                     if let Some(k) = unit.filter(|_| !FIELDS.contains(&m.as_str())) {
                         self.picks[k].ports.push((m.clone(), format!("{n}.{m}"), e.span));
-                    }
-                }
-            }
-            ExprKind::Bin(op, a, b) if ARITH.contains(&op.as_str()) => {
-                for side in [a, b] {
-                    if let Some(k) = self.pick(side, bound) {
-                        self.refuse(op, k, e.span);
-                    }
-                }
-            }
-            ExprKind::Unary(op, x) if matches!(op.as_str(), "-" | "neg" | "√") || is_unit(op) => {
-                if let Some(k) = self.pick(x, bound) {
-                    self.refuse(if op == "neg" { "-" } else { op }, k, e.span);
-                }
-            }
-            ExprKind::Call { head, pos, named } => {
-                if let ExprKind::Name(h) = &head.kind {
-                    if bound.contains(h) {
-                        return false;
-                    }
-                    let params = self.fns.get(h).cloned();
-                    let numeric = |ann: Option<&Option<String>>| {
-                        ann.and_then(|a| a.as_deref())
-                            .is_some_and(|a| NUMERIC_KINDS.contains(&a.to_ascii_lowercase().as_str()))
-                    };
-                    let scalar = crate::signature_table::SCALAR_FNS.contains(&h.as_str());
-                    let mut hits = Vec::new();
-                    for (i, x) in pos.iter().enumerate() {
-                        let n = params.as_ref().map_or(scalar, |p| numeric(p.get(i).map(|(_, a)| a)));
-                        hits.extend(self.pick(x, bound).filter(|_| n));
-                    }
-                    for (key, x) in named {
-                        let n = params.as_ref().map_or(scalar, |p| {
-                            numeric(p.iter().find(|(q, _)| q == key).map(|(_, a)| a))
-                        });
-                        hits.extend(self.pick(x, bound).filter(|_| n));
-                    }
-                    let h = h.clone();
-                    for k in hits {
-                        self.refuse(&h, k, e.span);
                     }
                 }
             }
@@ -998,12 +1018,6 @@ fn check_file(files: &mut [File], file: usize) {
             check_default(p, &mut rows);
         }
         let mut defs: HashMap<&str, &Expr> = HashMap::new();
-        let mut fns: HashMap<String, Vec<(String, Option<String>)>> = HashMap::new();
-        for st in files[file].nodes.iter().chain(&body) {
-            if let StmtKind::Fn { name, params, .. } = &st.kind {
-                fns.insert(name.clone(), params.clone());
-            }
-        }
         for st in &body {
             if let StmtKind::Let { name, value, .. }
             | StmtKind::Named { tag: NamedTag::Part, name, value } = &st.kind
@@ -1028,7 +1042,7 @@ fn check_file(files: &mut [File], file: usize) {
         }
         units.extend(picks.iter().enumerate().map(|(k, p)| (p.name.clone(), k)));
         files[file].units.insert(shape.clone(), units.keys().cloned().collect());
-        let mut uses = Uses { picks: &mut picks, units, fns, rows: &mut rows };
+        let mut uses = Uses { picks: &mut picks, units, rows: &mut rows };
         for st in &body {
             go_stmt(&mut uses, &mut st.clone(), &Names::new());
         }
@@ -1136,14 +1150,19 @@ fn build(files: &mut [File], file: usize, shape: &str, chosen: &Chosen, name: Op
     let picks = f.picks(shape).to_vec();
     if !picks.is_empty() {
         let opts = settled(&picks, chosen, &mut f.rows);
-        let mut w = Subst { chosen: &opts, rows: &mut f.rows };
+        let mut w = Subst { chosen: &opts, rows: &mut f.rows, kept: BTreeSet::new() };
         body.iter_mut().for_each(|st| go_stmt(&mut w, st, &Names::new()));
+        body.extend(w.kept.iter().map(|n| {
+            let value = opts[n].1.clone();
+            let span = value.span;
+            StmtKind::Let { name: use_name(n), ann: None, value }.spanned(span)
+        }));
     }
     if let Some(n) = name {
         body.retain(|st| kind_of(st).is_none());
         *own = n.to_string();
     }
-    let mut w = Variants { files, file };
+    let mut w = Variants { files, file, shape: Some(shape) };
     body.iter_mut().for_each(|st| go_stmt(&mut w, st, &names));
     node
 }
@@ -1171,7 +1190,7 @@ fn stmts(files: &mut [File], file: usize, top: Option<(&str, &Chosen)>) -> Vec<S
                 };
                 return build(files, file, name, &chosen, None);
             }
-            go_stmt(&mut Variants { files, file }, &mut n, &Names::new());
+            go_stmt(&mut Variants { files, file, shape: None }, &mut n, &Names::new());
             n
         })
         .collect()
@@ -1493,7 +1512,7 @@ pub fn plan(
                 let mut value = settled(&picks, &chosen, &mut Rows::default())
                     .remove(&p.name)
                     .map_or_else(|| o.expr.clone(), |(_, e)| e);
-                go(&mut Variants { files, file: 0 }, &mut value, &bound);
+                go(&mut Variants { files, file: 0, shape: None }, &mut value, &bound);
                 if Some(i) == p.default {
                     values.insert((shape.clone(), p.name.clone()), value);
                     continue;

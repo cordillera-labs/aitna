@@ -1464,8 +1464,8 @@ the pitch of each leaf is a whole fraction; for one pitch, `p` is that pitch. Th
 has one period of `t = x·10/(π²·p)`. An
 atlas holds a fixed number of texels over the whole part and cannot resolve a fine pitch
 on a large part. When the texels that the tree asks for over the longest axis of a part
-pass the largest atlas side (`atlas::density`, 1024 texels unless `--texture-size` fixes
-it), the realizer holds the channel group in a 1-D strip of 128 texels per period instead.
+pass the largest atlas side (`atlas::density`, 1024 texels unless `--texture-size` is
+smaller), the realizer holds the channel group in a 1-D strip of 128 texels per period instead.
 With `n > 1` repeats of the finest wave in `p`, the strip has the smallest power of two that
 is at least `8·n` texels, from 128 to 4096, and a tree with `n > 1024` has no strip.
 The GLB writes one extra `TEXCOORD_k` with `u = t` and a `v` along the face direction
@@ -2651,7 +2651,12 @@ gate declines, the inset is `0` and the body seats origin-at-frame.
   cycle is a compile error. `param`s are independent (a `param` may not be defined
   by `let`).
 - `where pred` — a pure `Bool` predicate over `param`s and `let`s. Checked
-  statically; never back-solved. A `where` that references a non-param/non-let
+  statically at the defaults; never back-solved. A caller must hold it too: a value
+  that an instance call or an entry point gives must lie in the kind and the domain
+  of its `param`, and make each `where` true. Else it is `E-CONSTR`. The checker
+  asks this of a constant argument. The build asks it of each other argument, for
+  each copy and for each sample of a clip. A `param` with no `in` takes each value of
+  its kind. A `where` that references a non-param/non-let
   name, or whose body isn't boolean, is an error.
 - geometric relations → `attach`/anchors (§5), not constraints.
 

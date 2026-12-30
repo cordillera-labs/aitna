@@ -18,6 +18,7 @@ import os
 from typing import Any, Dict, List, Optional, Tuple
 
 from .. import ast as A
+from .. import param_domain as _param_domain
 from .. import refgraph
 from .. import modules as _modules
 from .. import picks as _picks
@@ -4061,6 +4062,9 @@ class Env:
                 refs = refgraph.ref_closure(self.sd, ae, dm, fns) if self.sd is not None else set()
                 parent_refs[name] = refs & pnames
         params = bind_params(sub, given, prog, bdir)
+        why = param_refusal(sub, params, prog, bdir) if given else None
+        if why is not None:
+            raise EvalError(f"E-CONSTR: {why}")
         for p in sparams:                       # a default can read a param that the call gives
             if p.name not in given:
                 reads = default_reads(sub, p) & given.keys()
@@ -5239,6 +5243,47 @@ def bind_params(sub: A.ShapeDef, given: Dict[str, Any], program, base_dir) -> Di
     env = Env(sub, given, base_dir=base_dir,
               outer=_file_scope(program, base_dir) if names else None)
     return {st.name: given[st.name] if st.name in given else env.lookup(st.name) for st in params}
+
+
+def param_refusal(sub: A.ShapeDef, values: Dict[str, Any], program, base_dir) -> Optional[str]:
+    """Why `sub` cannot be built at `values`, or None: a value outside its param's kind or
+    domain, or a false `where`. A domain and a `where` can read the other params."""
+    params = [st for st in sub.body if isinstance(st, A.ParamStmt) and st.name in values]
+    wheres = [st.expr for st in sub.body if isinstance(st, A.WhereStmt)]
+    exprs = [x for st in params for x in (
+        [st.domain.lo, st.domain.hi] if isinstance(st.domain, A.Range) else
+        st.domain.items if isinstance(st.domain, A.ChoiceSet) else
+        [st.domain] if st.domain is not None else [])]
+    # the file scope costs a read of its imports, and most domains are numbers
+    plain = not wheres and all(isinstance(x, A.Num) for x in exprs)
+    env = Env(sub, values, base_dir=base_dir,
+              outer=None if plain else _file_scope(program, base_dir))
+    for st in params:
+        try:
+            if isinstance(st.domain, A.ChoiceSet):
+                bounds = ("choice", [float(env.eval(x)) for x in st.domain.items])
+            else:
+                pair = _domain_range(env, st.domain)
+                bounds = ("range", *map(float, pair)) if pair is not None else None
+        except (EvalError, TypeError, ValueError, ZeroDivisionError):
+            bounds = None                       # a domain that is no number says nothing
+        why = _param_domain.fault(st.kind, bounds, values[st.name])
+        if why is not None:
+            return _param_domain.param_text(sub.name, st.name, values[st.name], why)
+    for e in wheres:
+        # a number that is no comparison says nothing, as in W-WHERE-REST
+        if not (isinstance(e, A.Bin) and e.op in ("<", ">", "<=", ">=", "==", "!=")):
+            continue
+        try:
+            holds = bool(env.eval(e))
+        except (EvalError, TypeError, ValueError, ZeroDivisionError):
+            continue
+        if not holds:
+            reads = refgraph.ref_closure(sub, e, refgraph.defmap(sub), refgraph.fnmap(sub))
+            names = sorted(s.name for s in sub.body
+                           if isinstance(s, A.ParamStmt) and s.name in reads)
+            return _param_domain.where_text(sub.name, [(n, env.lookup(n)) for n in names])
+    return None
 
 
 def default_reads(sub: A.ShapeDef, param: A.ParamStmt) -> set:
@@ -8102,8 +8147,15 @@ def dof_values(sd: A.ShapeDef, params: Dict[str, float],
     """{joint_name: actuated DOF magnitude at `params`} across the whole assembly.
     Animation re-assembles at each frame's driver value and reads these — every
     coupled DOF (however deeply nested/imported) is evaluated in its own scope, so
-    a sub-shape's `gait(phase)` resolves against the sub-shape, not the caller."""
+    a sub-shape's `gait(phase)` resolves against the sub-shape, not the caller.
+
+    An instance that refuses its value (`E-CONSTR`) is an error here: its joints are
+    gone, and a caller would read each one as 0."""
+    seen = len(EVAL_SKIPS)
     _, joints, _ = eval_assembly(sd, params, program, base_dir)
+    for _shape, part, why in EVAL_SKIPS[seen:]:
+        if "E-CONSTR: " in why:
+            raise EvalError(f"part '{part}': {why.removeprefix('EvalError: ')}")
     return {j["name"]: float(j.get("dof_value", 0.0)) for j in joints}
 
 

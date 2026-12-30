@@ -30,9 +30,6 @@ from . import modules as _modules
 from . import vocab
 
 KINDS = {k.lower(): k for k in ("Material", "Vec3", "Solid", "Shape")}
-NUMERIC_KINDS = {"count", "index", "angle", "distance", "length", "scale", "ratio", "choice",
-                 "bool", "scalar"}
-_ARITH = {"+", "-", "*", "/", "<", ">", "<=", ">=", "==", "!="}
 _MARK = re.compile("‹[0-9,]*›")
 
 
@@ -229,22 +226,28 @@ def _at(e, use):
     return new
 
 
+def use_name(pick: str) -> str:
+    """The `let` that holds the option of a pick, away from the local names. `plain` gives
+    the name of the pick again."""
+    return f"{pick}‹›"
+
+
 class _Subst(_Walk):
     """Put the chosen option in the place of each pick. `chosen` maps the name of a pick to
     `(option name, expression)`."""
 
     def __init__(self, chosen, report):
         self.chosen, self.report = chosen, report
+        self.kept: Dict[str, A.Node] = {}       # pick -> the option that a local name would hide
 
     def _take(self, name, use, bound):
-        opt, e = self.chosen[name]
-        caught = sorted(_free(e) & bound)
-        if caught:
-            v = caught[0]
-            self.report("E-BIND", f"'{name}' picks `{opt}` at a place where `{v}` names a local "
-                        f"value, so the option would read the wrong `{v}`. Give the local "
-                        f"value another name (§11)", use)
-            return A.Name(use.line, use.col, id=name)
+        """The option in the place of the read. A binder can have a name that the option reads,
+        and the option must keep its meaning. It then gets a `let` of its own in the shape
+        (`body`), with a name that no source can write."""
+        e = self.chosen[name][1]
+        if _free(e) & bound:
+            self.kept[name] = e
+            return A.Name(use.line, use.col, use_name(name), end_line=use.end_line, end_col=use.end_col)
         return _at(e, use)
 
     def leaf(self, n, bound):
@@ -260,7 +263,11 @@ class _Subst(_Walk):
                             f"arguments. Write `{n.head}` without arguments, or put the "
                             f"arguments in the choice set (§11)", n)
                 return _at(e, n)
-            e = self._take(n.head, n, bound)
+            if v := sorted(_free(e) & bound):
+                self.report("E-BIND", f"`{n.head}(…)` calls the option `{opt}` at a place where `{v[0]}` "
+                            f"names a local value. Give the local value another name (§11)", n)
+                return self.kids(n, bound)
+            e = _at(e, n)
             new = self.kids(n, bound)
             if isinstance(e, A.Name):
                 new.head = e.id
@@ -273,8 +280,8 @@ class _Subst(_Walk):
 class _Variants(_Walk):
     """Name the variant that each instance of a shape with picks builds."""
 
-    def __init__(self, file: "_File"):
-        self.file = file
+    def __init__(self, file: "_File", sd=None):
+        self.file, self.sd = file, sd       # the shape that the walk is in, or None
 
     def _target(self, alias, name, bound):
         """`(file, shape)` that a reference names, when that shape has picks."""
@@ -335,29 +342,65 @@ class _Variants(_Walk):
             if i not in picks:
                 keep.append(e)
             elif picks[i].name not in named:
-                self._choose(chosen, picks[i], e, alias, shape, bound)
+                self._choose(f, chosen, picks[i], e, alias, shape, bound)
             else:
                 self.file.report("E-ARG", f"`{shape}` gets '{picks[i].name}' two times. "
                                  f"Give it once (§11)", call)
         for p in f.picks[shape]:
             if p.name in named:
-                self._choose(chosen, p, named.pop(p.name), alias, shape, bound)
+                self._choose(f, chosen, p, named.pop(p.name), alias, shape, bound)
         return chosen, keep, named
 
-    def _choose(self, chosen, p, e, alias, shape, bound):
+    def _choose(self, f, chosen, p, e, alias, shape, bound):
         """The argument `e` names an option of the shape that the call builds. An importer
         can also write the member: `cab.lever` is the option `lever` of a shape in `cab`."""
         t = text_of(e)
-        i = None if _free(e) & bound else p.find(t)
-        if i is None and alias is not None and t is not None and t.startswith(alias + "."):
-            i = None if alias in bound else p.find(t[len(alias) + 1:])
+        said = f"`{t}`" if t is not None else "this value"
+        # a binder has no value that the text shows; a name of the shape or of the file has one
+        binders = bound - (_binds(self.sd.body) if self.sd is not None else set())
+        i = None if _free(e) & binders else p.find(t)
+        if i is not None:
+            other = next((n for n in sorted(_free(e)) if self._two_things(f, alias, shape, n)), None)
+            if other is not None:
+                fix = (f"Write `{alias}.{t}` for the option" if alias is not None else
+                       "Give one of the two another name")
+                self.file.report("E-CONSTR", f"`{shape}({p.name}: …)`: {said} is an option of '{p.name}', and "
+                                 f"`{other}` names another thing here. {fix} (§11)", e)
+                return
+        elif alias is not None and alias not in bound and t is not None and t.startswith(alias + "."):
+            i = p.find(t[len(alias) + 1:])
         if i is not None:
             chosen[p.name] = i
         elif p.names():
-            said = f"`{t}`" if t is not None else "this value"
             self.file.report("E-CONSTR", f"`{shape}({p.name}: …)`: {said} is not an option of "
                              f"'{p.name}'. A pick takes the name of one of its options: "
                              f"{p.listed()} (§11)", e)
+
+    def _two_things(self, f, alias, shape, name) -> bool:
+        """Does `name` have a value here that is not its value in the shape that the call
+        builds? A name with no value here can only be the option."""
+        here = _origin(self.file, self.sd, name)
+        return here is not None and here != _origin(f, f.shapes[shape], name)
+
+
+def _origin(f: "_File", sd, name):
+    """Where the value of `name` is written: `(file, statement)`. It goes through a `let` that
+    gives another name to a value. None for a name with no value."""
+    for _ in range(32):
+        st = _local(sd, name)
+        if st is None:
+            st, sd = next((n for n in f.nodes if getattr(n, "name", None) == name), None), None
+        if st is None:
+            return None
+        e = st.expr if isinstance(st, A.LetStmt) else None
+        if isinstance(e, A.Name):
+            name = e.id
+        elif isinstance(e, A.FieldAcc) and isinstance(e.base, A.Name) and e.base.id in f.imports \
+                and _local(sd, e.base.id) is None:
+            f, sd, name = f.imports[e.base.id], None, e.name
+        else:
+            break
+    return id(f), st.line, st.col
 
 
 # ------------------------------------------------------------ the files of a program
@@ -366,7 +409,6 @@ class _File:
         self.nodes, self.path = nodes, path
         self.imports: Dict[str, "_File"] = {}
         self.shapes = {n.name: n for n in nodes if isinstance(n, A.ShapeDef)}
-        self.fns = {n.name: n for n in nodes if isinstance(n, A.FnStmt)}
         self.picks: Dict[str, List[Pick]] = {}
         self.units: Dict[str, set] = {}     # shape -> the names that hold a pick
         self.diags: List[tuple] = []        # (code, message, node, shape name)
@@ -467,11 +509,14 @@ class _File:
         stmts = sd.body
         if picks:
             opts = _settled(picks, chosen, self.report)
-            stmts = [_Subst(opts, self.report).go(st) for st in stmts]
+            subst = _Subst(opts, self.report)
+            stmts = [subst.go(st) for st in stmts]
+            stmts += [A.LetStmt(e.line, e.col, name=use_name(n), expr=_Walk().go(e),
+                                end_line=e.end_line, end_col=e.end_col) for n, e in subst.kept.items()]
         if name is not None:
             stmts = [st for st in stmts if not kind_of(st)]
         bound = frozenset(_binds(sd.body))
-        walk = _Variants(self)
+        walk = _Variants(self, sd)
         new = copy.copy(sd)
         new.body = [walk.go(st, bound) for st in stmts]
         new.name = name or sd.name
@@ -605,7 +650,8 @@ def _reach(sd, e) -> set:
 
 
 class _Uses(_Walk):
-    """The uses of a pick that have no meaning: motion, arithmetic and a test."""
+    """What the shape does with its picks: the reads, the ports, and `animate`, which has no
+    meaning for a pick. Each other use is legal when it is legal for the option."""
 
     def __init__(self, file, sd, picks):
         self.file, self.picks = file, picks
@@ -619,15 +665,6 @@ class _Uses(_Walk):
                     break
                 seen.add(e.id)
                 e = defs.get(e.id)
-        self.fns = {**file.fns, **{s.name: s for s in sd.body if isinstance(s, A.FnStmt)}}
-
-    def _pick(self, e, bound):
-        return self.picks.get(e.id) if isinstance(e, A.Name) and e.id not in bound else None
-
-    def _refuse(self, word, p, node):
-        self.file.report("E-SORT", f"`{word}` on '{p.name}': this param picks a {p.kind}, and a "
-                         f"pick has no arithmetic and no comparison. Make one option for each "
-                         f"case, and use '{p.name}' as the thing itself (§11)", node)
 
     def leaf(self, n, bound):
         if isinstance(n, A.ParamStmt) and kind_of(n):
@@ -646,28 +683,6 @@ class _Uses(_Walk):
             self.file.report("E-ANIM", f"animate '{n.name}': a pick has no value between two "
                              f"options, so it cannot move. Animate a joint or a number param, "
                              f"and set '{n.name}' for each build (§11)", n)
-        if isinstance(n, A.Bin) and n.op in _ARITH:
-            for side in (n.left, n.right):
-                if p := self._pick(side, bound):
-                    self._refuse(n.op, p, n)
-        if isinstance(n, A.Unary) and n.op in ("neg", "√", *vocab.UNIT_OPS):
-            if p := self._pick(n.operand, bound):
-                self._refuse("-" if n.op == "neg" else n.op, p, n)
-        if isinstance(n, A.Call) and n.head not in bound:
-            fn = self.fns.get(n.head)
-            args = list(enumerate(n.pos)) + list(n.named.items())
-            for k, e in args:
-                p = self._pick(e, bound)
-                if p is None:
-                    continue
-                if fn is not None:
-                    ann = dict(fn.params).get(k) if isinstance(k, str) else (
-                        fn.params[k][1] if k < len(fn.params) else None)
-                    number = ann is not None and ann.lower() in NUMERIC_KINDS
-                else:
-                    number = n.head in vocab.SCALAR_FNS
-                if number:
-                    self._refuse(n.head, p, n)
         return None
 
 

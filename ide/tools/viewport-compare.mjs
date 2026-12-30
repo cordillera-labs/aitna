@@ -8,7 +8,8 @@
  * and one JSON line for each design:
  * the time to the first frame and to the full-quality frame, the calls of each build,
  * and the difference of the two pictures (the mean and the 99th percentile of the
- * largest channel difference per pixel of the model, 0 to 255). `--edit 'A=>B'`
+ * largest channel difference per pixel of the model, 0 to 255). Both pictures use the
+ * camera of the first one, and the pixels of the model come from a flat render of it. `--edit 'A=>B'`
  * then replaces the text A by B in the source and times that edit too.
  */
 import { spawn } from "node:child_process";
@@ -63,7 +64,8 @@ const times = (r) => ({
       .filter((s) => s.ms >= 1).map((s) => [s.stage, Math.round(s.ms)]))])),
 });
 
-async function run(file, mode) {
+// `views` are the cameras of the first viewport: the second one takes the same.
+async function run(file, mode, views = []) {
   const context = await browser.newContext({ viewport: { width: 1180, height: 760 } });
   try {
     await context.addInitScript((m) => {
@@ -85,49 +87,54 @@ async function run(file, mode) {
       const t = window.__ideTest;
       for (const c of t.getState().asset.channels ?? []) t.setChannelPhase(c.name, 0.2);
     });
-    await page.addStyleTag({ content: "body * { visibility: hidden !important } "
-      + "canvas { visibility: visible !important }" });
-    const shot = async (view) => {
-      await page.evaluate((v) => window.__ideTest.frameModelTest(v), view);
-      await delay(600);
-      return page.locator("canvas").first().screenshot();
-    };
-    const pngs = [];
-    for (const [tag, closer] of [["", 1.7], [".near", 6]]) {
-      const png = await shot({ closer });
-      writeFileSync(join(out, `${name.replace(".aitna", "")}${tag}.${mode}.png`), png);
-      pngs.push(png.toString("base64"), (await shot({ closer, model: false })).toString("base64"));
+    // The pose can start a build of a moving shape. A picture before its end shows the old one.
+    await page.waitForFunction(() => {
+      const t = window.__ideTest;
+      return !t.isBuilding() && !t.motionState().pending;
+    }, null, { timeout: 60_000 });
+    const shots = [];
+    for (const [i, [tag, near]] of [["", 0], [".near", 0.3]].entries()) {
+      const shot = await page.evaluate((v) => window.__ideTest.viewportPictureTest(v),
+        { near, view: views[i]?.view ?? null });
+      writeFileSync(join(out, `${name.replace(".aitna", "")}${tag}.${mode}.png`),
+        Buffer.from(shot.png, "base64"));
+      shots.push(shot);
     }
     const again = edit ? times(await build(page, "edit", edit)) : undefined;
-    return { rec, again, errors, pngs };
+    return { rec, again, errors, shots };
   } finally {
     await context.close();
   }
 }
 
-// The difference over the pixels that the model covers in `a`: those that differ from
-// `empty`, the same view with no model.
-async function difference(a, b, empty) {
+// The difference over the pixels that the model covers in both pictures. `silhouette` is
+// the number of pixels that only one of the two covers: a large one means that the two
+// viewports do not show the same shape or the same pose.
+async function difference(a, b) {
   const page = await browser.newPage();
-  const d = await page.evaluate(async ([a, b, empty]) => {
+  const d = await page.evaluate(async (all) => {
     const read = async (s) => {
       const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${s}`)).blob());
       const c = new OffscreenCanvas(img.width, img.height).getContext("2d");
       c.drawImage(img, 0, 0);
       return c.getImageData(0, 0, img.width, img.height).data;
     };
-    const [x, y, e] = [await read(a), await read(b), await read(empty)];
+    const [x, y, mx, my] = await Promise.all(all.map(read));
     const diffs = [];
+    let silhouette = 0;
     for (let i = 0; i < x.length; i += 4) {
-      const d = Math.max(...[0, 1, 2].map((k) => Math.abs(x[i + k] - y[i + k])));
-      if ([0, 1, 2].some((k) => x[i + k] !== e[i + k] || y[i + k] !== e[i + k])) diffs.push(d);
+      const [p, q] = [mx[i] > 127, my[i] > 127];
+      if (p !== q) silhouette++;
+      if (p && q) diffs.push(Math.max(...[0, 1, 2].map((k) => Math.abs(x[i + k] - y[i + k]))));
     }
     diffs.sort((p, q) => p - q);
     const mean = diffs.reduce((s, v) => s + v, 0) / Math.max(1, diffs.length);
     return { mean: +mean.toFixed(2), p99: diffs[Math.floor(diffs.length * 0.99)] ?? 0,
-      pixels: diffs.length };
-  }, [a, b, empty]);
+      pixels: diffs.length, silhouette };
+  }, [a.png, b.png, a.mask, b.mask]);
   await page.close();
+  // A comparison of no pixels finds no difference. That is not a result.
+  if (d.pixels < 1000) throw new Error(`the model covers ${d.pixels} pixels of the view`);
   return d;
 }
 
@@ -136,9 +143,9 @@ try {
   for (const file of files) {
     try {
       const glb = await run(file, "glb");
-      const three = await run(file, "three");
-      console.log(JSON.stringify({ file: basename(file), diff: await difference(glb.pngs[0], three.pngs[0], glb.pngs[1]),
-        near: await difference(glb.pngs[2], three.pngs[2], glb.pngs[3]),
+      const three = await run(file, "three", glb.shots);
+      console.log(JSON.stringify({ file: basename(file), diff: await difference(glb.shots[0], three.shots[0]),
+        near: await difference(glb.shots[1], three.shots[1]),
         glb: glb.rec, three: three.rec, edit: edit && { glb: glb.again, three: three.again },
         errors: [...glb.errors, ...three.errors] }));
     } catch (e) {

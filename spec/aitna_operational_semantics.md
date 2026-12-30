@@ -1464,8 +1464,8 @@ the pitch of each leaf is a whole fraction; for one pitch, `p` is that pitch. Th
 has one period of `t = x·10/(π²·p)`. An
 atlas holds a fixed number of texels over the whole part and cannot resolve a fine pitch
 on a large part. When the texels that the tree asks for over the longest axis of a part
-pass the largest atlas side (`atlas::density`, 1024 texels unless `--texture-size` fixes
-it), the realizer holds the channel group in a 1-D strip of 128 texels per period instead.
+pass the largest atlas side (`atlas::density`, 1024 texels unless `--texture-size` is
+smaller), the realizer holds the channel group in a 1-D strip of 128 texels per period instead.
 With `n > 1` repeats of the finest wave in `p`, the strip has the smallest power of two that
 is at least `8·n` texels, from 128 to 4096, and a tree with `n > 1024` has no strip.
 The GLB writes one extra `TEXCOORD_k` with `u = t` and a `v` along the face direction
@@ -1783,14 +1783,16 @@ one pass on the AST before the checker and the evaluator (`aitna/picks.py`, `pic
   The pairs of two picks are not checked, except for a pair that an instance in the program names.
 - **Ports.** If the shape reads the port `q` of a part that is the pick, each option has the port `q`.
   Else the rule is `E-PORT-MISSING`, and its text names the option and the port.
-- **Instances.** In `s(x: e)`, `e` is the NAME of an option of the pick `x` of `s`. An importer can also
-  write the member, `m.lever` for the option `lever` of a shape in `m`. An expression that the program
-  computes (a closure binder, a `fn` parameter) is not a name: `E-CONSTR`. An outer pick can go on
-  (`s(x: y)`), because the substitution of `y` comes first.
-- **What a pick refuses.** `animate x`: `E-ANIM`. An arithmetic operator, a comparison, or `x` as the
-  argument of a scalar function or of a `fn` parameter with a numeric kind: `E-SORT`.
-- **Capture.** A read of `x` can be in a closure whose binder has a name that `o` reads. The substitution
-  would then read the binder, so the checker refuses the program (`E-BIND`).
+- **Instances.** In `s(x: e)`, `e` is the NAME of an option of the pick `x` of `s`. An importer writes the
+  member, `m.lever` for the option `lever` of a shape in `m`. The bare name `lever` is legal too, if it has no
+  value at the call. If it has one, and it is not the value of the option, the call is `E-CONSTR`: the name
+  would stand for two things. An outer pick can go on (`s(x: y)`), because the substitution of `y` comes
+  first; each option of `y` must then name an option of `x`. A value that the program computes (a closure
+  binder, a `fn` parameter) is not a name: `E-CONSTR`.
+- **Operators.** There is no rule of its own for an operator on a pick: `x + e` is legal when `o + e` is.
+  Only `animate x` is refused (`E-ANIM`), because a pick has no value between two options.
+- **Local names.** An option keeps the meaning that it has in the scope of its shape. A closure binder, a
+  block `let` or a `fn` parameter with the name of the option does not capture it.
 - **A value from outside** (`--params`, `params_json`) is the name of an option, as a string. A number or an
   unknown name stops the build, and the message lists the names.
 - **Interface.** The IR lists the names (asset IR, `params`). An instance in the IR has the name of its
@@ -2651,7 +2653,12 @@ gate declines, the inset is `0` and the body seats origin-at-frame.
   cycle is a compile error. `param`s are independent (a `param` may not be defined
   by `let`).
 - `where pred` — a pure `Bool` predicate over `param`s and `let`s. Checked
-  statically; never back-solved. A `where` that references a non-param/non-let
+  statically at the defaults; never back-solved. A caller must hold it too: a value
+  that an instance call or an entry point gives must lie in the kind and the domain
+  of its `param`, and make each `where` true. Else it is `E-CONSTR`. The checker
+  asks this of a constant argument. The build asks it of each other argument, for
+  each copy and for each sample of a clip. A `param` with no `in` takes each value of
+  its kind. A `where` that references a non-param/non-let
   name, or whose body isn't boolean, is an error.
 - geometric relations → `attach`/anchors (§5), not constraints.
 
