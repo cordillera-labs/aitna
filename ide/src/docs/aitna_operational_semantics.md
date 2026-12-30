@@ -1640,12 +1640,12 @@ Its consumers are:
     decal — stacked decals layer in source order). Where the mask is 1 the
     decal covers EACH channel of the base: colour, metal, roughness, light and
     bump. Where the mask is 0 the base shows through unchanged. The host is a flat
-    face, or the wall of a cylinder, a cone or a sphere. Another host is `E-CAP`, as it
-    is for a relief. `finish` and a relief are thus **orthogonal
+    face, or the wall of a cylinder, a cone, a sphere or a swept tube. Another host is
+    `E-CAP`, as it is for a relief. `finish` and a relief are thus **orthogonal
     consumers of one element** — raised wins, so a decal is strictly the
     un-raised path.
 
-**A mark on a cone or a sphere is a sticker.** Such a face has no one plane for all marks, so each
+**A mark on a cone, a sphere or a swept tube is a sticker.** Such a face has no one plane for all marks, so each
 anchor `p` has its own. Let `n̂` be the outward normal at `p`, `x̂` the tangent `t̂_u` of the chart and
 `ŷ = n̂ × x̂`. A point `(x, y)` of the shape, in metres, goes to
 
@@ -1659,8 +1659,14 @@ never mirrored. On a flat face and on a cylinder wall the development is this sa
   the angle `ψ` in the wedge is at the angle `ψ / k` about the axis.
 - *A sphere* of radius `R`: the angle at the centre is `d / R`, `d = √(x² + y²)`. A length ACROSS the geodesic
   shrinks by `sin(d/R) / (d/R)`, which is 0.96 for a mark of radius `R / 2`.
-- *A mark that meets itself* is `E-CAP`: one that reaches `π·R` on a sphere, or the ray opposite the anchor
-  on a cone. The message gives the reach that fits.
+- *A swept tube* (`tubular on`): `x̂` runs along the rail. With `s` metres along the rail and `y` metres round the
+  section, a length on the wall is `dℓ² = f² ds² + dy²`, where `f = 1 − κ(s)·p` is the length of the wall for one metre of the
+  rail, `κ` the curvature of the rail and `p` the point of the section. The geodesic at the angle `φ` to the rail obeys
+  `ds/dℓ = cos φ / f`, `dy/dℓ = sin φ`, `dφ/dℓ = (∂f/∂y / f)·cos φ`, and both kernels follow it with the same steps of
+  Runge and Kutta (`chart._tube_sticker`, `tube.rs`). A straight tube is a cylinder wall.
+- *A mark that meets itself* is `E-CAP`: one that reaches `π·R` on a sphere, the ray opposite the anchor
+  on a cone, or half of the way round a tube. So is a mark on a tube over a corner of the rail (a turn of more than
+  0.35 rad at one point). The message gives the reach that fits.
 - *The edge of the face.* A decal stops there. A relief that goes past it is `E-CAP`, because there is no
   surface to raise. The seam of the chart has no effect.
 - *Marks that overlap* add as on a flat face, in the plane of the mark in the middle. A row whose marks overlap
@@ -1680,7 +1686,7 @@ never mirrored. On a flat face and on a cylinder wall the development is this sa
   per anchor — `emboss`/`engrave` emit one relief per anchor (all sharing the
   statement span, so `finish <mark>` paints every copy and the REGION law
   composes them), and a flush `finish` paints one decal per anchor. Each consumer
-  distributes on each host: a flat face, a cap and the wall of a cylinder, a cone or a sphere.
+  distributes on each host: a flat face, a cap and the wall of a cylinder, a cone, a sphere or a swept tube.
   Where two marks of one layout overlap, the later one gives the footprint
   coordinate.
 - *ADDITIVE HEIGHT — the REGION law (fully declarative, order-independent)*:
@@ -1718,8 +1724,8 @@ never mirrored. On a flat face and on a cylinder wall the development is this sa
   outline that made them) — `finish <mark>` paints the raised button, not the
   pedestal it stands on.
 - *Host tier*: a host is a `metric=True` chart that is also finitely
-  isometric (any flat face/cap and the cylinder wall), or a cone or a sphere,
-  where the map above is exact. A charted host with no such map (a swept tube, a
+  isometric (any flat face/cap and the cylinder wall), or a cone, a sphere or a
+  swept tube, with the map above. A charted host with no such map (a
   warped loft) is refused at build (`E-CAP`) — no silently sheared marks.
 - *Transversality (ε-sink)*: the realized host is a CHORDAL mesh lying up to a
   sagitta below the analytic surface — the relief base sinks by

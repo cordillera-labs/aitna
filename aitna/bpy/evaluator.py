@@ -5614,6 +5614,7 @@ def _placed_marks(ch, mark, name, relief):
     if ch.metric:
         return [(ch, m) for m in mark.instances(ch)]
     out = []
+    who = f"the mark '{name}'" if name != "?" else "a mark"
     for i, (u, v) in enumerate(mark.positions()):
         st = _chart.sticker_chart(ch, u, v)
         if st is None:
@@ -5626,17 +5627,17 @@ def _placed_marks(ch, mark, name, relief):
         far = max(math.hypot(*p) for p in pts)
         if st.face == "tube" and not all(st.fits(*p) for p in pts):
             raise EvalError(
-                f"E-CAP: the mark '{name}' goes more than half way round this tube and would meet "
+                f"E-CAP: {who} goes more than half way round this tube and would meet "
                 f"itself, or the rail has a corner below it. Half of the way round is "
                 f"{st.reach:.3f} m. Make the mark smaller, or move its anchor (§3.9)")
         if st.face != "tube" and far > 0.999 * st.reach:
             raise EvalError(
-                f"E-CAP: the mark '{name}' reaches {far:.3f} m from its anchor and would meet "
+                f"E-CAP: {who} reaches {far:.3f} m from its anchor and would meet "
                 f"itself on this face, where at most {st.reach:.3f} m fits. Make it smaller, or "
                 f"lay a row of marks around the body (§3.9)")
         if relief and not all(st.holds(*p) for p in pts):
             raise EvalError(
-                f"E-CAP: the mark '{name}' goes past the edge of its face, and a relief has no "
+                f"E-CAP: {who} goes past the edge of its face, and a relief has no "
                 f"surface there. Move its anchor, or make it smaller (§3.9)")
         out.append((st, m_i))
     return out

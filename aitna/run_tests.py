@@ -5456,14 +5456,14 @@ s = shape {
   finish m with: material(base_colour: (0.8, 0.05, 0.05))
 }
 """
-NEG["E-CAP a mark on a tube has no flat development"] = ("E-CAP", """
+POS["a mark on a swept tube is a sticker"] = """
 s = shape {
   part h = sweep(disc(0.2)) along polyline([(0, 0, 0), (0, 0, 0.5), (0.3, 0, 0.9)])
   surface f = tubular on h
   surface m = disc(0.1) on f @ center
   finish m with: material(base_colour: (0.8, 0.05, 0.05))
 }
-""")
+"""
 POS["a layout of marks on a sphere is a sticker"] = """
 s = shape {
   part h = sphere(0.4)

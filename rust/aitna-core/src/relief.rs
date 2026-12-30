@@ -850,6 +850,7 @@ pub fn placed_marks(
         return Ok(mark.instances(ch).iter().map(|m| (None, m.geom())).collect());
     }
     let mut out = Vec::new();
+    let who = if name == "?" { "a mark".into() } else { format!("the mark '{name}'") };
     for (i, (u, v)) in mark.positions().into_iter().enumerate() {
         let st = Sticker::new(ch, u, v).ok_or_else(|| no_mark_here(ch))?;
         let m = mark.at_anchor(i).instances(&st.chart()).swap_remove(0).geom();
@@ -859,7 +860,7 @@ pub fn placed_marks(
         if st.is_tube() {
             if !pts.iter().all(|p| st.fits(p.0, p.1, 1.0)) {
                 return Err(format!(
-                    "E-CAP: the mark '{name}' goes more than half way round this tube and would meet \
+                    "E-CAP: {who} goes more than half way round this tube and would meet \
                      itself, or the rail has a corner below it. Half of the way round is {:.3} m. \
                      Make the mark smaller, or move its anchor (§3.9)",
                     st.reach
@@ -867,7 +868,7 @@ pub fn placed_marks(
             }
         } else        if far > 0.999 * st.reach {
             return Err(format!(
-                "E-CAP: the mark '{name}' reaches {far:.3} m from its anchor and would meet itself on \
+                "E-CAP: {who} reaches {far:.3} m from its anchor and would meet itself on \
                  this face, where at most {:.3} m fits. Make it smaller, or lay a row of marks \
                  around the body (§3.9)",
                 st.reach
@@ -875,7 +876,7 @@ pub fn placed_marks(
         }
         if relief && !pts.iter().all(|p| st.holds(p.0, p.1)) {
             return Err(format!(
-                "E-CAP: the mark '{name}' goes past the edge of its face, and a relief has no \
+                "E-CAP: {who} goes past the edge of its face, and a relief has no \
                  surface there. Move its anchor, or make it smaller (§3.9)"
             ));
         }

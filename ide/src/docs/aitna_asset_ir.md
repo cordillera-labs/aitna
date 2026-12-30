@@ -268,6 +268,7 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   | `loops` | on a `region` only (wire 8.0): the outline, a list of closed loops of `[x, y]` in the frame of the footprint. A point is in the mark when a ray from it crosses the loops an ODD number of times, so a hole is one more loop and the direction of a loop has no meaning |
   | `radius` | on a cylinder wall only: the signed radius, so that the axis goes through `o − n·radius`. It is negative on the wall of a bore |
   | `sticker` | on a cone and a sphere only (wire 8.0): `{"o", "n", "x", "y", "at"}` and one of `"sphere": R` or `"cone": [r, dr, h]`. `o`, `n`, `x`, `y` are the frame at the ANCHOR, `at` is `[x, y, θ]`, the place and the turn of the footprint in the plane of the sticker, and `r` is the radius at the anchor. The map is in op-sem §3.9 |
+  | `cells` | on a swept tube only (wire 8.0): the part of the mesh below the mark. `s` and `w` are its lines, in metres along the rail and round the section. For each node, `w` first, `at` is its point and `xy` its place in the plane of the sticker. `turn` is `[length of a closed rail or 0, length round]`, `box` the footprint `[s, s, w, w]`, and `place` its `[x, y, θ]` in that plane. A reader interpolates `xy` over a cell |
   | `ztol` | the largest distance of the face from the plane of `o`, for a reader that selects the triangles under a mark |
 
   A reader paints the mark where the signed distance to the outline is above 0, in the plane of

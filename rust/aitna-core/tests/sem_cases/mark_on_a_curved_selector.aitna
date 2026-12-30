@@ -1,4 +1,0 @@
-s = shape {
-  part b = sweep(disc(0.2)) along polyline([(0,0,0), (0,0,1), (0.4,0,1.6)])
-  surface m = disc(0.1) on (tubular on b) @ center
-}

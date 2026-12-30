@@ -298,3 +298,49 @@ fn lines(knots: &[f64], turn: f64, lo: f64, hi: f64) -> Vec<f64> {
     let last = at.iter().position(|&x| x >= hi).unwrap_or(at.len() - 1);
     at[first.saturating_sub(1)..(last + 2).min(at.len())].to_vec()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The wall of a torus, whose geodesics obey Clairaut: `f·cos φ` keeps its value. `f` is the
+    /// distance from the axis as a part of the radius of the rail.
+    #[test]
+    fn a_geodesic_of_a_ring_obeys_clairaut() {
+        let (big, r) = (0.6, 0.15);
+        let turn = |n: usize, k: usize| std::f64::consts::TAU * k as f64 / n as f64;
+        let rail: Vec<Vec3> =
+            (0..=192).map(|k| turn(192, k)).map(|a| [big * a.cos(), big * a.sin(), 0.0]).collect();
+        let frames: Vec<_> =
+            (0..=192).map(|k| turn(192, k)).zip(&rail).map(|(a, p)| (*p, [a.cos(), a.sin(), 0.0], [0.0, 0.0, 1.0])).collect();
+        let sec: Vec<[f64; 2]> =
+            (0..192).map(|k| turn(192, k)).map(|a| [r * a.cos(), r * a.sin()]).collect();
+        let seg = vec![turn(192, 1) * big; 192];
+        let per = vec![turn(192, 1) * r; 192];
+        let (e_u, e_v) = (std::f64::consts::TAU * big, std::f64::consts::TAU * r);
+        let b = Rc::new(Bends::new(&frames, &seg, &sec, &per, (e_u, e_v), (e_u, e_v), true));
+        let face: SampleFn = Rc::new(|_, _| ([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0; 3]));
+        let t = Tube::new(b.clone(), (face, true), (0.3, 0.2), 1.0);
+        let clairaut = |x: f64, y: f64| {
+            let (s, w, turned) = t.walk(x, y);
+            b.f(s, w).0 * (libm::atan2(y, x) + turned).cos()
+        };
+        for k in 0..24 {
+            let a = 0.26 * f64::from(k);
+            let (x, y) = (0.2 * a.cos(), 0.2 * a.sin());
+            let start = clairaut(1e-9 * a.cos(), 1e-9 * a.sin());
+            assert!((clairaut(x, y) - start).abs() < 2e-3, "{a}: {start} {}", clairaut(x, y));
+            let (s, w, _) = t.walk(x, y);
+            let (i, j) = t.find(s + e_u, w - e_v, true);
+            assert!((i - x).abs() + (j - y).abs() < 1e-9, "{a}: {i} {j}");
+        }
+        // a straight pipe is flat
+        let up = [([0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]), ([0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0])];
+        let b = Rc::new(Bends::new(&up, &[1.0], &sec, &per, (1.0, e_v), (1.0, e_v), false));
+        let face: SampleFn = Rc::new(|_, _| ([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0; 3]));
+        let t = Tube::new(b, (face, false), (0.5, 0.5), 1.0);
+        let (s, w, _) = t.walk(0.2, -0.1);
+        assert!((s - 0.7).abs() < 1e-14 && (w - (0.5 * e_v - 0.1)).abs() < 1e-14);
+        assert!(t.holds(0.4, 0.0) && !t.holds(0.6, 0.0) && !t.fits(0.0, 0.5));
+    }
+}

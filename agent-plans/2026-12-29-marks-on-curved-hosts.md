@@ -1,8 +1,8 @@
 # A mark on a curved host is a sticker (2026-12-29)
 
 **Status:** the direction is RATIFIED by Alex 2026-12-29 ("decals should be like stickers"). The answers in
-§3 are the design of the build and are not ratified one by one. The cone and the sphere are BUILT (2026-12-30, op-sem
-§3.9), as reliefs, as decals and in layouts. The numeric form (§3.4) is not. A projection from a direction is not
+§3 are the design of the build and are not ratified one by one. The cone, the sphere and the swept tube are BUILT
+(2026-12-30, op-sem §3.9), as reliefs, as decals and in layouts. The wall of a loft waits for a name (§5). A projection from a direction is not
 ruled (§5).
 
 ## 1. The map
@@ -82,6 +82,12 @@ decal on a wall is a question for Alex (§5).
   mark whose corner lies on a crease vertex can split; §3.2 refuses it.
 
 ### 3.4 The step of the numeric form
+
+**As built for a tube:** the wall has the simple metric `dℓ² = f² ds² + dy²`, so the geodesic is three ordinary equations in
+`(s, y, φ)`, and no step needs Newton. A step is a quarter of the radius of the tube, with the fourth order of Runge and
+Kutta. Against an exact ring the error is at most 0.4 mm for a mark of 0.4 m on a tube of 0.34 m. A first form walked over the
+facets of the mesh. It is exact on the mesh, and it tears by 3 mm on the same tube, because all curvature sits at the
+vertices. The text below is the design for a loft, whose metric has no such form.
 
 One step goes by `h` along the tangent, then to the surface with Newton in `(u, v)`, and turns the direction into the
 new tangent plane without a change of length. The midpoint form makes the error `O(h²)`.

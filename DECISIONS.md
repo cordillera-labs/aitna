@@ -6246,7 +6246,7 @@ a projection from a direction. A point of the mark goes to the surface along the
 keeps its shape and its size, and on a flat face and a cylinder wall no program changes. On a ball, the grid of the
 surface gives a mark from 46 % to 139 % of its size.
 
-**BUILT 2026-12-30 for a cone and a sphere** (op-sem §3.9), for `finish`, `emboss` and `engrave`, alone and in a
-layout. A swept tube needs the numeric form of the map. The wall of a solid loft has no name in the language, so no mark
+**BUILT 2026-12-30 for a cone, a sphere and a swept tube** (op-sem §3.9), for `finish`, `emboss` and `engrave`, alone
+and in a layout. The wall of a solid loft has no name in the language, so no mark
 can be written there. The plan is `agent-plans/2026-12-29-marks-on-curved-hosts.md`. A projection is not
 ruled (DEFERRED).

@@ -3070,3 +3070,13 @@ with the ground rule as it is, in the Rust core over 353 files at the `animation
 
 **Exit:** the ruling is made (DECISIONS, "Contact is touch or overlap, with no share of a size"). The build of
 that rule removes the limit too.
+
+## A relief on a tube with a tight corner in its section can fail (2026-12-30)
+
+2 of 300 random reliefs on swept tubes end with "boolean operand b self-intersects". Both sections have a corner: a hexagon, and
+a rectangle with rounded corners. The normal of the tube chart points away from the CENTRE of the section and not
+square to its side, and the cells of the relief can be larger than the round of the corner. The export stops with that error,
+so nothing is wrong in silence.
+
+**Exit:** the chart gives the normal of the section, and the lines that divide the cells of a relief include the corners of
+the section.

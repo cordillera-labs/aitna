@@ -3008,6 +3008,7 @@ mod planar_on_lathe_and_loft_tests {
     /// size at all on a cone, and a frame that is not mirrored.
     #[test]
     fn a_sticker_keeps_lengths_and_finds_its_way_back() {
+        use super::*;
         use crate::seat::SeatHost;
         let cone = |r0: f64, dr: f64, h: f64| {
             let f: SampleFn = std::rc::Rc::new(move |u, v| {

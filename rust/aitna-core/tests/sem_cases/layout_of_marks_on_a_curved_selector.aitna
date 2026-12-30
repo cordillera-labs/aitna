@@ -1,5 +1,0 @@
-s = shape {
-  part b = sweep(disc(0.2)) along polyline([(0,0,0), (0,0,1), (0.4,0,1.6)])
-  surface f = tubular on b
-  surface m = grid(rows: 1, cols: 2, spread: (0.3..0.7, 0.5..0.5)) on f of { disc(0.05) }
-}
