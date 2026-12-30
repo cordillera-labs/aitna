@@ -44,7 +44,7 @@ import {
 } from "./variants.js";
 import { createSheetPanel } from "./sheet/panel.js";
 import { sampleSheet } from "./sheet/agent.js";
-import { refuseValues, variantAccepts } from "./sheet/sampler.js";
+import { refuseValues, splitSavedValues, variantAccepts } from "./sheet/sampler.js";
 import { matmul, partMotion, partWorlds, phaseOfValue, sweepValue, trackDofs } from "./pose.mjs";
 import { countDesigns, designText, importsOf } from "./design-count.js";
 import { browserStore, memoryStore } from "./history/store.js";
@@ -169,6 +169,7 @@ function applyServiceState() {
 let scenePath = null;
 let curPath = null;
 let asset = null;          // canonical IR (wire JSON)
+let assetSource = null;    // the program that `asset` came from
 let owner = {};            // part id -> joint id
 let tracks = null;         // /api/tracks result
 // The MOTION of the design on screen: the table that poses its coupled joints
@@ -183,6 +184,9 @@ let geoHash = null;
 let renderedGeoHash = null; // hash of the mesh currently mounted in the viewport
 let renderedFinal = true;   // false while that mesh is a progressive-render preview
 let paramVals = {};        // geometry-param slider overrides
+// The values of a shared design that no compile has judged yet, `{name, values}`: a link can
+// carry a value that the model no longer accepts (`splitSavedValues`).
+let unjudged = null;
 let dofOverrides = {};     // joint-slider overrides (joint id -> dof)
 const channels = new Map(); // name -> {playing, phase, meta, period, row}
 let building = false;
@@ -475,7 +479,7 @@ async function loadEditorBuffer(path, source, { markDirty = false, recompileScen
   sourcePill(null);
   replaceEditorSource(source);
   if (recompileScene) {
-    paramVals = {}; dofOverrides = {}; channels.clear();
+    paramVals = {}; unjudged = null; dofOverrides = {}; channels.clear();
     tracks = null; geoHash = null; renderedGeoHash = null; dirty = markDirty;
     selectedTarget = null;
     if (params) {
@@ -1267,6 +1271,7 @@ async function openSharedDesign(payload) {
   const view = (payload.view && typeof payload.view === "object") ? payload.view : {};
   if (typeof view.profile === "string") setExportTargetLive(view.profile);
   if (view.params && typeof view.params === "object") paramVals = { ...view.params };
+  unjudged = Object.keys(paramVals).length ? { name, values: { ...paramVals } } : null;
   if (view.pose && typeof view.pose === "object") dofOverrides = { ...view.pose };
   if (view.anim && view.anim.phase && typeof view.anim.phase === "object") {
     for (const [chName, phase] of Object.entries(view.anim.phase)) {
@@ -1289,12 +1294,13 @@ async function openSharedDesign(payload) {
   await recompile();
 }
 
-function showSharedBanner(name) {
+function showSharedBanner(name, refused = []) {
   const b = $("shared-banner");
   if (!b) return;
   b.hidden = false;
   const label = b.querySelector("span");
-  if (label) label.textContent = `shared design (not saved) — ${name}`;
+  if (label) label.textContent = `shared design (not saved) — ${name}`
+    + (refused.length ? `. The model does not accept: ${refused.join("; ")}` : "");
 }
 
 function hideSharedBanner() {
@@ -2426,24 +2432,59 @@ async function recompileTimed(pipe, { background = false } = {}) {
     // The session compiles once in the build worker; without one, the IR and
     // the tracks are separate compiles in the compile worker.
     const session = sessionSupported && buildClient.worker ? gen : null;
+    // The text and the values stay. The controls come from the model at the values of the source,
+    // so a person can change or reset the value that is wrong, also after a reload.
+    const refuseBuild = async (reason, model = null) => {
+      answer(null);
+      pill("pill-build", `compile: ${reason}`.slice(0, 60), "err");
+      $("pill-build").title = reason;
+      setRenderState({ stale: true, failed: true });
+      if (background) return;
+      renderVariantPane();
+      if (assetSource === sceneSource || !Object.keys(params).length) return;
+      model ||= (await coreIr(sceneSource, corePath(rootPath), {}, overlays)).value?.asset;
+      if (!model || !stillCurrent()) return;
+      if (tracks && (!asset || rigShape(asset) !== rigShape(model))) tracks = null;
+      asset = model;
+      assetSource = sceneSource;
+      buildControls({ rewind: true });
+    };
     const rr = await timedCall(pipe, "ir", () => (session
       ? sessionCall({ op: "session_open", gen: session, source: sceneSource,
         path: corePath(rootPath), params, overlays })
       : coreIr(sceneSource, corePath(rootPath), params, overlays)));
     if (!stillCurrent() || rr.stale) { pipe.stop = "stale"; await keepAgentEdit(); return; }
     if (!rr.ok) {
-      answer(null);
-      pill("pill-build", `compile: ${rr.error}`.slice(0, 60), "err");
-      setRenderState({ stale: true, failed: true });
-      return;
+      if (unjudged && Object.keys(params).length) {
+        // An instance can refuse a saved value. The model at the values of the source
+        // gives the domains, and the next lines judge the saved values with them.
+        paramVals = {};
+        return recompile({ background });
+      }
+      unjudged = null;
+      return refuseBuild(rr.error);
     }
     const ir = rr.value;
+    if (unjudged) {
+      const { name, values } = unjudged;
+      unjudged = null;
+      const { kept, refused } = splitSavedValues(ir.asset.params || {}, values);
+      paramVals = kept;
+      if (refused.length) showSharedBanner(name, refused);
+      if (JSON.stringify(kept) !== JSON.stringify(params)) return recompile({ background });
+    }
+    // An old version can hold a value that is outside the domain of its param.
+    const own = background ? {} : variantParams(ir.asset);
+    const refusal = refuseValues(own, new Set(), {},
+      Object.fromEntries(Object.entries(params).filter(([name]) => name in own)));
+    if (refusal) return refuseBuild(refusal, ir.asset);
     // The first frame does not wait for the motion. The old table stays while the
     // new one is made when the rig did not change: it still names these joints and
     // drives them over the same domains, so the motion goes on through an edit.
     // Otherwise the model stands at its rest pose until the new table arrives.
     const oldRig = tracks && asset ? rigShape(asset) : null;
     asset = ir.asset;
+    assetSource = sceneSource;
     const driven = Object.keys(asset.drivers || {}).length > 0;
     const newRig = oldRig !== rigShape(asset);
     if (newRig) tracks = null;
@@ -4239,6 +4280,20 @@ const KEYS_KEY = "aitna-ide-export-keys";
 const PREVIEW_KEYS = { preview: true };
 const KEY_MODES = ["per_second", "count"];
 let exportKeys = { per_second: 24 };
+// The TEXTURE SIZE option of an export (the CLI's `--texture-size`), or 0 for the automatic size
+// with the limit of the target. The live view keeps its own size.
+const TEXTURE_SIZE_KEY = "aitna-ide-export-texture-size";
+const TEXTURE_SIZES = [256, 512, 1024, 2048];
+let exportTextureSize = Number(localStorage.getItem(TEXTURE_SIZE_KEY));
+if (!TEXTURE_SIZES.includes(exportTextureSize)) exportTextureSize = 0;
+function setExportTextureSize(size) {
+  exportTextureSize = TEXTURE_SIZES.includes(size) ? size : 0;
+  localStorage.setItem(TEXTURE_SIZE_KEY, String(exportTextureSize));
+  for (const id of ["texture-size-select", "mobile-texture-size-select"]) {
+    const select = $(id);
+    if (select) select.value = exportTextureSize ? String(exportTextureSize) : "";
+  }
+}
 try {
   const saved = JSON.parse(localStorage.getItem(KEYS_KEY));
   const mode = KEY_MODES.find((m) => Number.isFinite(saved?.[m]));
@@ -4365,7 +4420,7 @@ function setExportTargetLive(profile) {
 // error anywhere. A stale bundle must be impossible to miss, so the IDE reads
 // the module's own `version()` and the realize export's ARGUMENT COUNT at
 // start-up and states a mismatch in the build pill.
-const WASM_EXPECT = { version: "0.2.0", realizeArity: 7 };
+const WASM_EXPECT = { version: "0.2.0", realizeArity: 8 };
 
 // This bundle's own build id, baked in by `vite.config.js` (`define`) from
 // the git commit of HEAD at build time — plan §8, "Cache invalidation and
@@ -4415,20 +4470,20 @@ async function loadCore() {
 // visitor's export selection; the staged preview passes `three` explicitly,
 // because that is the profile the browser can honestly replay (STAGED_PROFILE).
 async function wasmRealize(source, path, overlays, target = exportTarget,
-                           { keys = PREVIEW_KEYS, client = buildClient } = {}) {
+                           { keys = PREVIEW_KEYS, client = buildClient, size } = {}) {
   if (wasmDisabled) return null;
   if (!client.worker) spawnClient(client);
   const r = await callWorker(client, {
-    op: "realize", source, path, params: paramVals, overlays, target, keys,
+    op: "realize", source, path, params: paramVals, overlays, target, keys, size,
   });
   if (!r.ok) return { failed: true, reason: r.error || "the realizer refused this build" };
   return { buf: r.buf, review: r.review, timings: r.timings || null };
 }
 
-// The build that an EXPORT writes: the key option of the visitor, on a worker of its
+// The build that an EXPORT writes: the key and texture options of the visitor, on a worker of its
 // own. The staged preview shows this file too.
 const exportRealize = (source, path, overlays, target = exportTarget, keys = exportKeys) =>
-  wasmRealize(source, path, overlays, target, { keys, client: exportClient });
+  wasmRealize(source, path, overlays, target, { keys, client: exportClient, size: exportTextureSize });
 
 // One realize stage of the build session of generation `gen`: "mesh" (the
 // untextured preview, or the full GLB when nothing needs a raster),
@@ -5349,13 +5404,13 @@ function toggleVariantLock(name) {
   else locks.add(name);
   renderVariantPane();
 }
-function variantParams() {
-  if (!asset) return {};
+function variantParams(model = asset) {
+  if (!model) return {};
   // A non-animated param may also drive a joint: it is still authored
   // variance, and the usual rebuild/pose pipeline evaluates that binding.
   // Animated params stay with the channel controller, whose tick owns them.
-  const channelNames = new Set(asset.channels.map((ch) => ch.name));
-  return Object.fromEntries(Object.entries(asset.params || {})
+  const channelNames = new Set(model.channels.map((ch) => ch.name));
+  return Object.fromEntries(Object.entries(model.params || {})
     .filter(([name]) => !channelNames.has(name)));
 }
 function scheduleVariantCompile() {
@@ -7014,6 +7069,7 @@ async function lookAt(id) {
   if (!files.has(curPath)) curPath = scenePath;
   dirty = false;
   paramVals = { ...state.params };
+  unjudged = null;
   clearSelection();
   resetEditor(files.get(curPath), { readOnly: true });
   showLookBar();
@@ -7064,6 +7120,7 @@ function adoptState({ source, files, params }) {
   if (!texts.has(curPath)) { stashCurrentBuffer(); curPath = scenePath; }
   dirty = dirtyPaths.has(curPath);
   paramVals = { ...params };
+  unjudged = null;
   clearSelection();
   resetEditor(texts.get(curPath));
 }
@@ -7197,6 +7254,75 @@ window.__ideTest = {
     camera.position.sub(controls3d.target).divideScalar(closer).add(controls3d.target);
     controls3d.update();
     modelRoot.visible = model;
+  },
+  // One picture of the model at the current pose, for a comparison of two viewports.
+  // The pose, the camera and the picture belong to one task, so a slow frame cannot
+  // give an old picture. `view` is the camera of an earlier call. With no `view`, the camera
+  // fits the posed model, or it stands `near` times the size of the model from the
+  // point of the surface that is nearest to the centre of that picture: a camera that only moves
+  // to the centre of the box ends inside the model, or looks at air. `mask` comes from a flat render of the model alone: it
+  // does not depend on a light, a material or the background. Rows run top-down.
+  viewportPictureTest({ closer = 1.7, near = 0, view = null } = {}) {
+    renderCaptureFrame(null, captureView());   // poses the parts
+    modelRoot.updateMatrixWorld(true);
+    // `update` with damping on carries the rest of an earlier motion into this view
+    const damping = controls3d.enableDamping;
+    controls3d.enableDamping = false;
+    controls3d.update();
+    if (view) {
+      controls3d.target.set(...view.target);
+      camera.position.set(...view.pos);
+    } else {
+      fitCamera();
+      camera.position.sub(controls3d.target).divideScalar(closer).add(controls3d.target);
+    }
+    controls3d.update();
+    if (near && !view) {
+      camera.updateMatrixWorld();
+      const ray = new THREE.Raycaster();
+      let hit = null;
+      // rings of rays from the centre outwards
+      for (let r = 0; r < 24 && !hit; r++) {
+        for (let k = 0; k < Math.max(1, 6 * r) && !hit; k++) {
+          const a = (2 * Math.PI * k) / Math.max(1, 6 * r);
+          ray.setFromCamera(new THREE.Vector2(Math.cos(a), Math.sin(a)).multiplyScalar(r / 24), camera);
+          [hit] = ray.intersectObject(modelRoot, true);
+        }
+      }
+      if (hit) {
+        const size = new THREE.Box3().setFromObject(modelRoot).getSize(new THREE.Vector3()).length();
+        controls3d.target.copy(hit.point);
+        camera.position.copy(hit.point).addScaledVector(ray.ray.direction, -near * size);
+        controls3d.update();
+      }
+    }
+    controls3d.enableDamping = damping;
+    followClipPlanes(camera, controls3d.target, modelSphere);
+    const box = new THREE.Box3().setFromObject(modelRoot);
+    return withCaptureSize(camera, (w, h) => {
+      const picture = () => {
+        const c = document.createElement("canvas");
+        c.width = w; c.height = h;
+        c.getContext("2d").putImageData(new ImageData(readFrameRgba(w, h), w, h), 0, 0);
+        return c.toDataURL("image/png").split(",")[1];
+      };
+      renderCaptureFrame(null, captureView());
+      const png = picture();
+      const shown = scene.children.map((c) => c.visible);
+      const { background, overrideMaterial } = scene;
+      const flat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide,
+        toneMapped: false });
+      scene.children.forEach((c) => { c.visible = c === modelRoot; });
+      scene.background = new THREE.Color(0x000000);
+      scene.overrideMaterial = flat;
+      renderer.render(scene, camera);
+      const mask = picture();
+      Object.assign(scene, { background, overrideMaterial });
+      scene.children.forEach((c, i) => { c.visible = shown[i]; });
+      flat.dispose();
+      return { png, mask, view: { pos: camera.position.toArray(), target: controls3d.target.toArray() },
+        box: [...box.min.toArray(), ...box.max.toArray()] };
+    });
   },
   // The pipeline timing records, newest last (see `beginPipelineRecord`).
   pipelineTimings: () => pipelineHistory.slice(),
@@ -7447,6 +7573,7 @@ window.__ideTest = {
     serviceUp,
     dirty,
     source: currentSource(),
+    errors: (lastCheck?.diagnostics || []).filter((d) => d.severity === "error").map((d) => `${d.code}: ${d.msg}`),
     pillSource: $("pill-source")?.textContent || "",
     pillCheck: $("pill-check")?.textContent || "",
     pillBuild: $("pill-build")?.textContent || "",
@@ -8150,6 +8277,11 @@ for (const prefix of ["", "mobile-"]) {
   mode.onchange = () => setExportKeys(mode.value, 24);
 }
 syncKeyControls();
+setExportTextureSize(exportTextureSize);
+for (const id of ["texture-size-select", "mobile-texture-size-select"]) {
+  const select = $(id);
+  if (select) select.onchange = () => setExportTextureSize(Number(select.value));
+}
 
 syncLintTierControls();
 for (const id of ["lint-tier-select", "mobile-lint-tier-select"]) {
