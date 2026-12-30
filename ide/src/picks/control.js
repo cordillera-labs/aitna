@@ -3,7 +3,7 @@
  * on each tile, a Solid or a Shape a small picture. `pictures.get(param, option)` answers
  * `null` (not made yet), `{ colour }`, `{ url }` or `{ reason }`; `pictures.js` makes them.
  */
-import { radioTarget } from "./picks.js";
+import { radioTarget } from "../../shared/picks.js";
 
 function paint(tile, picture) {
   const { option } = tile.dataset;

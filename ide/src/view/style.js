@@ -1,17 +1,21 @@
 /**
  * The style of `<aitna-view>`. A page sets the colours with the custom properties
  * `--aitna-ink`, `--aitna-quiet`, `--aitna-line` and `--aitna-ground`; the defaults
- * follow `color-scheme`. The element draws no background of its own.
+ * follow `color-scheme`. `--aitna-accent` is the colour of the sign that the compiler works.
+ * The element draws no background of its own.
  */
+import { BUSY_CSS } from "../../shared/busy.js";
+
 export const CSS = new CSSStyleSheet();
-CSS.replaceSync(`
+CSS.replaceSync(`${BUSY_CSS}
 :host {
   display: block; position: relative; container-type: inline-size; aspect-ratio: 4 / 3;
   --ink: var(--aitna-ink, light-dark(#1d2126, #e6e8ea));
   --quiet: var(--aitna-quiet, light-dark(#5c636b, #9aa1a9));
   --line: var(--aitna-line, light-dark(#00000026, #ffffff2e));
   --ground: var(--aitna-ground, light-dark(#ffffffb8, #1a1d21b8));
-  color: var(--ink); font: 14px/1.4 system-ui, sans-serif;
+  --busy: var(--aitna-accent, #ff5a14); --busy-ground: var(--ground); --busy-ink: var(--ink);
+  color: var(--ink); font: 14px/1.4 var(--aitna-font, system-ui, sans-serif);
 }
 :host([hidden]), [hidden] { display: none !important; }
 :host([level="sliders"]), :host([level="code"]) { aspect-ratio: auto; }
@@ -39,6 +43,10 @@ canvas:focus-visible { outline: 2px solid var(--ink); outline-offset: -4px; }
   .layout:not(.sliders) .frame:hover .clock, .layout:not(.sliders) .clock:focus-within { opacity: 1; }
 }
 
+.apart { display: flex; align-items: center; gap: 10px; flex: 1; max-width: 360px; }
+.apart .slide { flex: 1; }
+.explosion-note { font-size: 12px; color: var(--quiet); white-space: nowrap; }
+
 .sliders { display: grid; grid-template: "frame" auto "panel" auto "code" auto / minmax(0, 1fr); height: auto; }
 .sliders .frame { grid-area: frame; height: auto; aspect-ratio: 1; }
 .panel { grid-area: panel; padding: 16px 20px 20px; display: flex; flex-direction: column; min-height: 180px; }
@@ -46,6 +54,7 @@ slot[name="code"] { grid-area: code; }
 @container (min-width: 760px) {
   .sliders { grid-template: "frame panel" minmax(0, 1fr) "code code" auto / minmax(0, 1fr) 300px; height: 100%; }
   .sliders .frame { height: 100%; aspect-ratio: auto; }
+  .sliders.alone { grid-template-columns: minmax(0, 1fr) 0; }
   .panel { min-height: 0; padding: 24px 28px 20px 4px; }
   .params { overflow-y: auto; min-height: 0; margin: 0 -14px 0 -6px; padding: 4px 14px 4px 6px; scrollbar-width: thin; }
   .params.on { mask-image: linear-gradient(#000 calc(100% - 36px), transparent); }
@@ -53,6 +62,8 @@ slot[name="code"] { grid-area: code; }
 .params { display: grid; gap: 14px; align-content: start; }
 .row { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; border: 0; margin: 0; padding: 0; min-width: 0; }
 .slide, .choice { grid-column: 1 / -1; }
+.row { position: relative; }
+.row.busy::before { content: ""; position: absolute; left: -10px; top: .3em; width: 3px; height: 1em; background: var(--busy); }
 legend { padding: 0; margin-bottom: 4px; float: left; }
 output { color: var(--quiet); font-variant-numeric: tabular-nums; }
 input[type="range"] { appearance: none; width: 100%; height: 24px; margin: 0; background: none; cursor: pointer; }

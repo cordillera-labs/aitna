@@ -1445,7 +1445,7 @@ failure class `travel` still carries, fixed on one side only.
 
 Architectural inversion worth knowing: the BETTER law lives in the non-portable,
 non-golden-pinned Blender backend; the WORSE one is the pinned cross-language
-contract (`golden/rigmath_golden.json`, re-implemented in `ide/src/pose.mjs`). So
+contract (`golden/rigmath_golden.json`, re-implemented in `ide/shared/pose.mjs`). So
 "port the framing" and "fix the framing" point in opposite directions until they
 are unified.
 
@@ -7698,7 +7698,7 @@ work, because `buildControls` makes new states in each foreground build.
 when the page does. The press on a slider takes the focus from another element, so `pointerdown` and
 that `blur` came together. The IDE read the `blur` as "the hand let go", and a slider drag with a pause
 made a version in the middle. Compare `event.target` with `window` first (`ide/src/main.js`,
-`ide/src/slide.js`).
+`ide/shared/slide.js`).
 
 ## A stand-in of a request does not stop the connection of the browser (2026-12-30)
 
@@ -7790,6 +7790,18 @@ where the extents have no effect. A test of a chart needs a corner.
 The profile was read as a path, so a `fill(…)` had no cap (`E-CAP`), and a `polygon` or an `annulus` got a line at its
 largest |x|. The reader now takes the outline that `loft` reads (`loft.section`). A region with two outlines has the
 bounds of the outer one.
+
+## A gate that walks the repo builds four times the programs that it grades (2026-12-30)
+
+`mesh_equiv`, `material_equiv` and `anim_equiv` gave the repo root to the Rust CLI. The repo holds 1,456 programs: the
+copies of the Rust tests, the examples of the IDE, the rounds of the evals. The gates grade 362 of them.
+`mesh_equiv.graded_root` makes a root with only the graded directories, as links. It also links `aitna/assets/lib`:
+the resolver of the imports collapses `..` in the text of the path and does not follow the link, so a program finds
+its library only under the same root.
+
+The rest of the time was Python on one core of four. `forkmap.fork_map` gives each core an item, and `weight` starts
+the heaviest item first. Grade a PART and not an asset where one asset is large: the speedway kept one core busy for
+two minutes after the others stopped. On four cores: mesh 525 s → 116 s, texture 638 s → 119 s.
 
 ## Two worktrees that share one cargo target folder can test the wrong code (2026-12-30)
 
