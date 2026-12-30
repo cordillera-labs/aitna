@@ -140,7 +140,7 @@ change of `count:` or `seed:` makes new pieces, but it must not build the whole 
 load only when a person asks for it. Measured from the npm package 0.21.0: 3.1 MB, 0.85 MB with brotli. It
 takes convex hulls and masses, which are the results of steps 1 and 4. Not decided.
 
-## 8. A break through several parts (idea of Alex, 2026-12-30; UNRATIFIED)
+## 8. A break through several parts (RATIFIED 2026-12-30)
 
 "being able to break an inlaid table and see the inlay cross sections". Tried on main with the shape
 `fracture(…)`: a walnut board, a maple line and a purple inlay, three parts. It works: each crack goes through
@@ -149,10 +149,10 @@ the three materials, and the cut faces show the layers.
 One trick was needed. The cells of `fracture` come from the box of ITS solid, so three parts break in three
 different patterns. The test put two specks of 0.4 mm in the corners of the small parts, so that the boxes are equal.
 
-**Proposal:** `break [board, line, inlay] with: fracture(count: 14)`. The box of all the parts together gives one
+**The rule:** `break [board, line, inlay] with: fracture(count: 14)`. The box of all the parts together gives one
 set of cells. A piece is all that lies in one cell, of all the parts: one rigid body, with the materials and the mass
 of each part in it. Parts that move against each other (a joint between them) in one break are an error.
-Open: the list form needs the word of the user, and a check that an author finds it.
+It is a part of step 3. The cheatsheet shows the list form, and an eval checks that an author finds it.
 
 **A break needs complete solids.** An export may one day drop faces that nobody can see (the floor of an inlay
 pocket). The pieces are cut from the solids of the program, never from that lighter mesh.

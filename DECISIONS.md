@@ -6234,6 +6234,16 @@ the wording and both defaults, start building". The evidence is in
 - **No guess for a mass.** An export that needs a mass stops with an error that names the part whose material
   has no density.
 
+## `break [a, b, c] with: fracture(…)` breaks several parts with the same cracks (RATIFIED 2026-12-30)
+
+The box of all the parts together gives one set of cells. A piece is all that lies in one cell, of all the parts:
+one rigid body, with the materials and the mass of each part in it.
+
+**Why.** The cells of a `fracture` come from the box of its solid. So an inlaid table that breaks part by part
+cracks in one pattern in the board and in another in the inlay, and no cross section shows the layers. Parts with a
+joint between them are an error in one break, because a piece cannot hold two parts that move.
+Plan: §8 of [agent-plans/2026-12-29-inside-material-density-breakable.md](agent-plans/2026-12-29-inside-material-density-breakable.md).
+
 ## A param can pick a named thing: `param x: Shape in <a, b> = a` (RATIFIED 2026-12-30)
 
 The kind of a param can be a sort: `Material`, `Vec3` (a colour), `Solid` or `Shape` (any geometry, also an
