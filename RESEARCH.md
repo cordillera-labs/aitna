@@ -18,8 +18,9 @@ must agree bug-for-bug.
 - **The slice reads names and resolves no scope**, so it can be wrong. It is compiled at rest first, and its reads must be reads
   of the full model. That check sees a lost statement and not a param that the walk missed. For that, compare the slice
   with the full model at each sampled value over the corpus: 553 values in 501 programs, no read missing (2026-12-30).
-- **A slice can build where the model does not.** A part with no frame can refuse a value. The rule then has an answer
-  that it did not have before. A failure in the slice is a failure of the model too.
+- **A slice can build where the model does not.** A part with no frame can refuse a value. A row must not
+  name a value that the author can never see, so the full model builds once before a new row counts. A failure in
+  the slice is a failure of the model too.
 
 ---
 

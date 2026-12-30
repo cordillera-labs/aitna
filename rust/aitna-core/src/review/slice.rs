@@ -11,7 +11,8 @@
 //! of the full model, the full model answers.
 //!
 //! One thing differs from the full model: a value at which only a statement outside the slice
-//! does not build gives an answer here.
+//! does not build gives an answer here. For example, a `param` feeds a frame and also a part with a
+//! narrower domain. The caller builds the full model before such an answer becomes a row.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};

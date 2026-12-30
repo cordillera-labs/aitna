@@ -178,6 +178,15 @@ pub(super) fn jump(
         spent.set(spent.get() + r.len().max(1));
         Ok(r)
     };
+    // A slice can build where the model does not. A value that the author can never see gives no
+    // row, so the full model builds before a new row counts.
+    let seen_by_author = |found: &BTreeMap<Site, Advisory>, all: &Sites, now: &Sites, at: &[(&str, f64)]| {
+        let new = |(site, reads): (&Site, &Vec<Read>)| {
+            !found.contains_key(site)
+                && all.get(site).is_none_or(|seen| fast(reads).is_some() || both(seen, reads).is_some())
+        };
+        if now.iter().any(new) { m.compile(at).map(|_| ()) } else { Ok(()) }
+    };
     let (mut found, mut failed) = (BTreeMap::<Site, Advisory>::new(), Vec::new());
     for (site, reads) in &rest {
         if let Some(r) = fast(reads) {
@@ -232,6 +241,10 @@ pub(super) fn jump(
                     continue;
                 }
             };
+            if let Err(why) = seen_by_author(&found, &all, &now, &[(name, v)]) {
+                failed.push(format!("{name} = {}: {why}", short(v)));
+                continue;
+            }
             for (site, reads) in &now {
                 let seen = all.entry(site.clone()).or_default();
                 if let (Some(r), false) = (fast(reads), found.contains_key(site)) {
@@ -253,9 +266,10 @@ pub(super) fn jump(
         for i in 0..JOINT {
             let at = boxed(&ranges, &moving, i);
             let label = at.iter().map(|(n, v)| format!("`{n}` = {}", short(*v))).collect::<Vec<_>>();
-            match read(&at) {
-                Ok(r) => {
-                    for (site, reads) in sites(r) {
+            let now = read(&at).map(sites).and_then(|now| seen_by_author(&found, &all, &now, &at).map(|()| now));
+            match now {
+                Ok(now) => {
+                    for (site, reads) in now {
                         let seen = all.entry(site.clone()).or_default();
                         if let (Some(r), false) = (fast(&reads), found.contains_key(&site)) {
                             let how = format!(" at {}", label.join(", "));
@@ -532,6 +546,20 @@ mod tests {
              along segment((0, 0, 0), (n - 0.5, 0, 1))",
         );
         assert_eq!(not_run, vec!["error"]);
+    }
+
+    /// `post` holds no frame, so the slice of `tilt` builds at each value, and the model does not.
+    #[test]
+    fn a_value_at_which_the_model_does_not_build_gives_no_jump() {
+        let model = |top: &str| {
+            format!(
+                "{TILT}part a = sweep(quad(0.2, 0.05)) along {RAIL}\npart post = post(h: tilt)\n}}\n\
+                 post = shape {{\n  param h: distance in 0..{top} = 0.1\n  part p = cube(1 + h)"
+            )
+        };
+        let (rows, not_run) = review(&model("0.3"));
+        assert_eq!((rows.len(), not_run), (0, vec!["error"]));
+        assert_eq!(review(&model("1")).0.len(), 1);
     }
 
     #[test]
