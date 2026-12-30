@@ -10,7 +10,7 @@ also: fillet, chamfer, smooth edge, edge break, radius, soft edge, bevel modifie
 let grey: Material = material(base_colour: (0.35, 0.37, 0.4), roughness: 0.45)
 let orange: Material = material(base_colour: (0.7, 0.16, 0.01), roughness: 0.35)
 
-three_blocks = shape {
+four_blocks = shape {
   let raw: Solid = box((-0.04, -0.04, 0), (0.04, 0.04, 0.05))
   part sharp = raw |> move((-0.1, 0, 0))
   part flat_edges = raw |> bevel(0.01)
