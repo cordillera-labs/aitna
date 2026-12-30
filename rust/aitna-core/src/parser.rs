@@ -1864,9 +1864,9 @@ mod tests {
         let chain = |n: usize| format!("{}{}", nest("(", 60), "+1".repeat(n));
         assert_eq!(over(&chain(440)), "");
         assert_eq!(over(&chain(441)), operators);
-        // a second argument list is above the first
-        assert_eq!(over(&format!("a{}", "(1)".repeat(500))), "");
-        assert_eq!(over(&format!("a{}", "(1)".repeat(501))), operators);
+        // a second subscript is above the first
+        assert_eq!(over(&format!("a{}", "[1]".repeat(500))), "");
+        assert_eq!(over(&format!("a{}", "[1]".repeat(501))), operators);
         // a comma of a call form is an operator, and its operands are beside each other
         let form = |n: usize, x: &str| format!("union({})", vec![x; n].join(", "));
         assert_eq!(over(&form(500, "a")), "");
