@@ -29,23 +29,41 @@
       "pairs": [
         [
           "panel_body",
-          "key_grid_bottom",
-          0.020000010661334534
-        ],
-        [
-          "panel_body",
-          "key_grid_top_right",
-          0.01999999301711674
-        ],
-        [
-          "panel_body",
           "gauge",
           0.019000072529044523
         ]
       ],
       "parts": [
         "gauge",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "panel_body",
+          "key_grid_bottom",
+          0.020000010661334534
+        ]
+      ],
+      "parts": [
         "key_grid_bottom",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "panel_body",
+          "key_grid_top_right",
+          0.01999999301711674
+        ]
+      ],
+      "parts": [
         "key_grid_top_right",
         "panel_body"
       ],

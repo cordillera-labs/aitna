@@ -404,60 +404,20 @@
       "code": "W-OVERLAP",
       "pairs": [
         [
-          "upper__ears",
-          "upper__bail",
-          0.00733861
-        ],
-        [
           "lower__ears",
           "lower__bail",
           0.00713866
-        ],
-        [
-          "middle__ears",
-          "middle__bail",
-          0.00548821
-        ],
-        [
-          "middle__front",
-          "middle__line",
-          0.000999769
-        ],
-        [
-          "middle__front",
-          "middle__shield",
-          0.000998115
-        ],
-        [
-          "upper__front",
-          "upper__line",
-          0.000992964
-        ],
-        [
-          "middle__front",
-          "middle__ears",
-          0.000989342
-        ],
-        [
-          "upper__front",
-          "upper__shield",
-          0.000951535
-        ],
-        [
-          "lower__front",
-          "lower__line",
-          0.000950844
-        ],
-        [
-          "upper__front",
-          "upper__ears",
-          0.000930825
-        ],
-        [
-          "lower__front",
-          "lower__shield",
-          0.000921317
-        ],
+        ]
+      ],
+      "parts": [
+        "lower__bail",
+        "lower__ears"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "lower__front",
           "lower__ears",
@@ -465,20 +425,157 @@
         ]
       ],
       "parts": [
-        "lower__bail",
         "lower__ears",
+        "lower__front"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "lower__front",
+          "lower__line",
+          0.000950844
+        ]
+      ],
+      "parts": [
         "lower__front",
-        "lower__line",
-        "lower__shield",
+        "lower__line"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "lower__front",
+          "lower__shield",
+          0.000921317
+        ]
+      ],
+      "parts": [
+        "lower__front",
+        "lower__shield"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "middle__ears",
+          "middle__bail",
+          0.00548821
+        ]
+      ],
+      "parts": [
         "middle__bail",
+        "middle__ears"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "middle__front",
+          "middle__ears",
+          0.000989342
+        ]
+      ],
+      "parts": [
         "middle__ears",
+        "middle__front"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "middle__front",
+          "middle__line",
+          0.000999769
+        ]
+      ],
+      "parts": [
         "middle__front",
-        "middle__line",
-        "middle__shield",
+        "middle__line"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "middle__front",
+          "middle__shield",
+          0.000998115
+        ]
+      ],
+      "parts": [
+        "middle__front",
+        "middle__shield"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "upper__ears",
+          "upper__bail",
+          0.00733861
+        ]
+      ],
+      "parts": [
         "upper__bail",
+        "upper__ears"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "upper__front",
+          "upper__ears",
+          0.000930825
+        ]
+      ],
+      "parts": [
         "upper__ears",
+        "upper__front"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "upper__front",
+          "upper__line",
+          0.000992964
+        ]
+      ],
+      "parts": [
         "upper__front",
-        "upper__line",
+        "upper__line"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "upper__front",
+          "upper__shield",
+          0.000951535
+        ]
+      ],
+      "parts": [
+        "upper__front",
         "upper__shield"
       ],
       "suppressed": false

@@ -209,7 +209,8 @@ hull_solid_two_levels.aitna E-SORT
 hull_stated_flat.aitna CLEAN
 hull_stated_solid.aitna E-SORT
 hull_two_args.aitna CLEAN
-ignored_error.aitna E-NAME
+ignore_of_nothing.aitna W-IGNORE
+ignore_with_no_code.aitna E-IGNORE
 inset_size_3tuple.aitna E-ARG
 inset_size_a_pair.aitna CLEAN
 inset_size_one_number.aitna E-SORT
