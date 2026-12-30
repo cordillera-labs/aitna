@@ -170,6 +170,11 @@ fn name_of(e: &Expr) -> Option<String> {
             ExprKind::Call { head, .. } => head_str(head).to_string(),
             _ => "@apply".to_string(),
         }),
+        // `finish [lid, base] with: …`
+        ExprKind::List(items) => {
+            let names = items.iter().map(|x| name_of(x).unwrap_or_else(|| "…".into()));
+            Some(names.collect::<Vec<_>>().join(", "))
+        }
         _ => None,
     }
 }

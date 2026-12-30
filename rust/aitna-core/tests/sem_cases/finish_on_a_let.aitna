@@ -1,0 +1,5 @@
+d = shape {
+  let peg = cyl(0.1, 2)
+  part a = cube(0.2)
+  finish peg with: material(roughness: 0.3)
+}

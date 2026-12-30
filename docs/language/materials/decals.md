@@ -42,18 +42,9 @@ surface ticks = ring(count: 12, radius: 0.08) on lid of { quad(0.02, 0.004) }
 finish ticks with: material(base_colour: black, roughness: 0.5)
 ```
 
-- **The host needs a plain colour.** On a wooden, rusted or patterned face, one decal turns the whole face white today,
-  with no message (AF-391). Use a thin part there:
-
-```aitna
-let rusty: Material = material(base_colour: mix((0.02, 0.1, 0.4), (0.24, 0.07, 0.02),
-  mask: smoothstep(pattern(noise, pitch: 0.05), 0.5, 0.52)))
-let place: Vec3 = (0.4, 0, 0.02)
-part drum = cyl(0.12, 0.3) |> move(place)
-part drum_label = (cyl(0.121, 0.1) ∩ box((-0.05, 0, -0.05), (0.05, 0.2, 0.05)) ∖ cyl(0.12, 1)) |> move(place)
-finish drum with: rusty
-finish drum_label with: material(base_colour: orange, roughness: 0.5)
-```
+- **The host can have a pattern.** A label on a wooden, rusted or patterned face keeps the pattern round it.
+- **A decal stands upright** on each wall and slope: its top points up, and a picture reads correctly from outside.
+  On a flat top its top points to `+Y`, and on a flat bottom to `−Y`. A `ring` turns its copies itself.
 
 - **On a round wall, use one decal**, not wider than half of the way round. `surface wall = cylindrical on tank`, then
   `quad(0.12, 0.09) on wall @ (75%, 50%)` is on the front (`+Y`), 50 % is `+X`, 25 % is the back. Two decals on one

@@ -87,19 +87,13 @@ fn reads_tile(mdef: &Value) -> bool {
     pattern
 }
 
-/// True when a loft, a sweep or a revolve is somewhere in the value `geo`: a
-/// surface that `uv:chart` has no chart for. `render.py::_holds_sheet` is the
-/// Python twin.
-fn holds_sheet(geo: &Value) -> bool {
-    match geo {
-        Value::Object(o) => {
-            matches!(
-                o.get("$").and_then(Value::as_str),
-                Some("Loft" | "LoftN" | "Skin" | "Sweep" | "Revolve")
-            ) || o.values().any(holds_sheet)
-        }
-        Value::Array(a) => a.iter().any(holds_sheet),
-        _ => false,
+/// The reading of a slot whose faces have no chart: `tile` under `uv:chart` when the material
+/// has it ([`reads_tile`]), else [`projection_mode`]. `render.py::_plain_mode` is the twin.
+fn plain_mode(mdef: &Value, uv: Option<&str>) -> &'static str {
+    if uv == Some("chart") && reads_tile(&crate::geo::complete_json(mdef)) {
+        "tile"
+    } else {
+        projection_mode(mdef, uv)
     }
 }
 
@@ -411,7 +405,7 @@ fn material_pbr(m: &Value, base_dir: Option<&Path>) -> Value {
     // one field glTF core cannot carry: it rides as the string "flow".
     let (ecolor, estrength) = match vec3(&em) {
         Some(c) if !flow.is_null() => (json!([c[0], c[1], c[2]]), json!("flow")),
-        Some(c) if strength.abs() > 1e-9 => (json!([c[0], c[1], c[2]]), json!(strength)),
+        Some(c) if crate::link::above(strength, 1e-9) || strength < -1e-9 => (json!([c[0], c[1], c[2]]), json!(strength)),
         _ => (Value::Null, Value::Null),
     };
     json!({
@@ -429,6 +423,42 @@ fn material_pbr(m: &Value, base_dir: Option<&Path>) -> Value {
 // ---------------------------------------------------------------------------
 // The pass
 // ---------------------------------------------------------------------------
+
+/// What a slot holds of a complete `MaterialDef`: its record, its textures and its flow.
+#[allow(clippy::type_complexity)]
+fn paint(mdef: &Value, base_dir: Option<&Path>) -> (Value, Vec<(String, Value)>, Option<(f64, f64, f64)>) {
+    let pbr = material_pbr(mdef, base_dir);
+    // The RAW texture records, for the rasterizer. The reference treats
+    // `normal:` as Bump HEIGHT, not a ready tangent-space normal image.
+    // The GLB writer now converts that height field into a tangent-space
+    // normal map, retaining the authored texture record as metadata.
+    let tex: Vec<(String, Value)> =
+        ["base_colour", "metallic", "roughness", "emission", "normal"]
+            .iter()
+            .filter_map(|k| {
+                let v = mdef.get(*k)?;
+                (is_texture(v) || crate::texbake::is_tree(v))
+                    .then(|| ((*k).to_string(), v.clone()))
+            })
+            .collect();
+    let flow = mdef.get("flow").and_then(Value::as_f64).map(|f| {
+        (
+            f,
+            f64_at(mdef, "flow_width", 0.1),
+            f64_at(mdef, "emission_strength", 1.0),
+        )
+    });
+    (pbr, tex, flow)
+}
+
+impl Slot {
+    /// This slot with the material `mdef`: what the finish pass gives a slot whose
+    /// material has other numbers ([`crate::link`]). The decals stay.
+    pub fn with_material(&self, mdef: &Value, base_dir: Option<&Path>) -> Slot {
+        let (pbr, tex, flow) = paint(&crate::geo::complete_json(mdef), base_dir);
+        Slot { pbr, tex, flow, ..self.clone() }
+    }
+}
 
 /// The material table one asset builds, keyed the way the reference keys it.
 struct Table {
@@ -467,27 +497,7 @@ impl Table {
             .filter(|s| !s.is_empty())
             .unwrap_or("aitna_finish");
         let name = self.names.claim(base);
-        let pbr = material_pbr(mdef, self.base_dir.as_deref());
-        // The RAW texture records, for the rasterizer. The reference treats
-        // `normal:` as Bump HEIGHT, not a ready tangent-space normal image.
-        // The GLB writer now converts that height field into a tangent-space
-        // normal map, retaining the authored texture record as metadata.
-        let tex: Vec<(String, Value)> =
-            ["base_colour", "metallic", "roughness", "emission", "normal"]
-                .iter()
-                .filter_map(|k| {
-                    let v = mdef.get(*k)?;
-                    (is_texture(v) || crate::texbake::is_tree(v))
-                        .then(|| ((*k).to_string(), v.clone()))
-                })
-                .collect();
-        let flow = mdef.get("flow").and_then(Value::as_f64).map(|f| {
-            (
-                f,
-                f64_at(mdef, "flow_width", 0.1),
-                f64_at(mdef, "emission_strength", 1.0),
-            )
-        });
+        let (pbr, tex, flow) = paint(mdef, self.base_dir.as_deref());
         self.mats.push(Slot {
             name,
             mid: key.0.clone(),
@@ -713,7 +723,7 @@ pub const DECAL_MARGIN: f64 = 1.25;
 
 /// One mark's DEVELOPED frame on a cylinder wall: the mark origin, the wall
 /// radius under it, the two wall tangents, and the mark's height on the axis.
-type CylMark = ([f64; 3], f64, [f64; 3], [f64; 3], f64);
+type CylMark<'a> = (&'a Mark, f64, [f64; 3], [f64; 3], f64);
 
 #[derive(Clone, Debug, PartialEq)]
 struct Mark {
@@ -742,6 +752,8 @@ pub struct Decal {
     pub color: [f64; 3],
     /// The decal material's own base-colour texture, when it has one.
     pub tex: Option<Value>,
+    /// The identity of the decal material ([`mat_identity`]).
+    pub mid: String,
     marks: Vec<Mark>,
     axis: Option<[f64; 3]>,
 }
@@ -781,12 +793,6 @@ impl Decal {
         }
     }
 
-    /// Is the host the wall of a cylinder? Its developed coordinate runs in the reading
-    /// direction, and that of a flat face runs against it.
-    pub fn on_wall(&self) -> bool {
-        self.axis.is_some()
-    }
-
     fn read(d: &Value, mdef: &Value) -> Option<Decal> {
         let marks: Vec<Mark> = d
             .get("marks")?
@@ -802,6 +808,7 @@ impl Decal {
         let rep = d.get("marks")?.as_array()?.first()?;
         let bc = mdef.get("base_colour");
         Some(Decal {
+            mid: mat_identity(mdef),
             kind: rep
                 .get("kind")
                 .and_then(Value::as_str)
@@ -871,17 +878,17 @@ impl Decal {
                         let r0 = [d[0] - a[0] * ad, d[1] - a[1] * ad, d[2] - a[2] * ad];
                         let r = norm3(r0).max(1e-6);
                         let e1 = [r0[0] / r, r0[1] / r, r0[2] / r];
-                        (mk.o, r, e1, cross3(a, e1), ad)
+                        (mk, r, e1, cross3(a, e1), ad)
                     })
                     .collect();
                 for &t in idxs {
                     for (k, v) in m.tris[t].iter().enumerate() {
                         let p = m.pos[*v as usize];
-                        let (_, r, e1, e2, h0) = cyl
+                        let (mk, r, e1, e2, h0) = cyl
                             .iter()
                             .min_by(|x, y| {
-                                let dx = norm3(sub3(p, x.0));
-                                let dy = norm3(sub3(p, y.0));
+                                let dx = norm3(sub3(p, x.0.o));
+                                let dy = norm3(sub3(p, y.0.o));
                                 dx.partial_cmp(&dy).unwrap_or(std::cmp::Ordering::Equal)
                             })
                             .copied()
@@ -893,7 +900,9 @@ impl Decal {
                         let c2 = if ang.abs() > std::f64::consts::FRAC_PI_2 {
                             OFF
                         } else {
-                            [ang * r, aw - h0]
+                            // the wall unrolls on the tangent plane of the mark
+                            let q = [0, 1, 2].map(|k| ang * r * e2[k] + (aw - h0) * a[k]);
+                            [dot3(q, mk.tu), dot3(q, mk.tv)]
                         };
                         put(&mut uv, t * 3 + k, c2);
                     }
@@ -937,6 +946,43 @@ impl Decal {
         }
         uv
     }
+}
+
+/// Which copy of the array `owner` a part of the assembly shows.
+pub(crate) enum CopyOf {
+    /// The part is in one copy of a rigged array: `bank__2__cap` is in copy 2.
+    One(usize),
+    /// The part is a plain array: the array item of each triangle.
+    Each(Vec<u32>),
+    /// The part is no copy of `owner`.
+    No,
+}
+
+pub(crate) fn copy_of(name: &str, geo: &Value, mesh: &Mesh, owner: Option<&str>) -> CopyOf {
+    let owner = owner.map(export_name);
+    if let Some(i) = owner.as_deref().and_then(|o| copy_idx(name, o)) {
+        return CopyOf::One(i);
+    }
+    let mine = owner.is_none_or(|o| o == name) && is_group_part(geo);
+    mine.then(|| mesh.copy_of_triangles()).flatten().map_or(CopyOf::No, CopyOf::Each)
+}
+
+/// The faces of a finish `f` with a `with:` LIST and a `planar` selector on an array: the face
+/// of EACH copy, as the list has one entry for each copy (AF-384). `None` for another finish,
+/// which [`resolve`] answers. Python twin: `render.py::_polys_of_list`.
+pub(crate) fn planar_of_list(f: &Value, copies: &CopyOf, mesh: &Mesh) -> Option<Vec<usize>> {
+    let sel = f["target"].get(2)?;
+    let list = f.get("cycle").and_then(Value::as_array).is_some_and(|c| !c.is_empty());
+    let planar = matches!(sel["kind"].as_str(), Some("planarplane" | "normal"));
+    if !list || !planar || sel["family"] == true || !sel["decal"].is_null() {
+        return None;
+    }
+    let copy_of = match copies {
+        CopyOf::One(_) => None,
+        CopyOf::Each(c) => Some(c.as_slice()),
+        CopyOf::No => return None,
+    };
+    Some(select::each_copy(mesh, as_vec3(sel.get("normal")), copy_of, select::NORMAL_TOL_DEG))
 }
 
 /// Resolve one region/side selector to triangle indices, or report the construct
@@ -1162,6 +1208,10 @@ pub(crate) fn lateral(m: &Mesh, axis: [f64; 3], shape: &str, facing: &str) -> Ve
     keep
 }
 
+/// Faces are one flat face when `‖Σ Aᵢn̂ᵢ‖ ≥ FLAT · Σ Aᵢ`: the sum of their area vectors has
+/// the length of their area only when the normals agree (0.9999 is a cone of 0.8°).
+const FLAT: f64 = 0.9999;
+
 /// The `aitna_chart` UV bake (`render.py::_bake_chart_uv`), per triangle CORNER.
 ///
 /// Returns `None` exactly where the reference returns False and the caller falls
@@ -1289,12 +1339,18 @@ fn bake_chart_uv(
     } else {
         // area-weighted normal over the selection
         let mut acc = [0.0; 3];
+        let mut area = 0.0;
         for &i in idxs {
             let cs = corners(i);
             let fx = crossv(subv(cs[1], cs[0]), subv(cs[2], cs[0]));
             for k in 0..3 {
                 acc[k] += fx[k] / 2.0; // area-scaled normal already
             }
+            area += lenv(fx) / 2.0;
+        }
+        // a whole body, or the faces of an operand, can turn: one plane then shears the map
+        if matches!(subk, "whole" | "provenance") && lenv(acc) < FLAT * area {
+            return None;
         }
         (acc, allco[0])
     };
@@ -1380,7 +1436,8 @@ pub fn apply_finishes(
         // them in a dict with the part as the key.
         if let Some((_, f)) = pre_join.iter().rfind(|(n, _)| *n == p.name) {
             if let Some(c) = f.get("cycle").and_then(Value::as_array) {
-                let mats = c.iter().map(|m| table.get(m, "box")).collect();
+                let uv = f.get("uv").and_then(Value::as_str);
+                let mats = c.iter().map(|m| table.get(m, plain_mode(m, uv))).collect();
                 cycled.insert(p.name, mats);
             }
         }
@@ -1487,7 +1544,7 @@ pub fn apply_finishes(
         };
         let kind = target.first().and_then(Value::as_str).unwrap_or("");
         let uv = f.get("uv").and_then(Value::as_str);
-        let mat = table.get(mdef, projection_mode(mdef, uv));
+        table.get(mdef, projection_mode(mdef, uv));
         let cycle: &[Value] = f
             .get("cycle")
             .and_then(Value::as_array)
@@ -1496,20 +1553,12 @@ pub fn apply_finishes(
             .iter()
             .map(|m| table.get(m, projection_mode(m, uv)))
             .collect();
-        // `uv:chart` on a part, or on a region with no chart: the TILE slot of
-        // the material (of entry `k` of the cycle), when the part has a loft,
-        // a sweep or a revolve. It is made at its first use, as the chart slot is.
+        // `uv:chart` on a part, or on a region with no chart: the TILE slot of the material
+        // (of entry `k` of the cycle). It is made at its first use, as the chart slot is.
         let want_chart = uv == Some("chart");
-        let tile_of = |table: &mut Table, geo: &Value, k: Option<usize>| -> usize {
-            let (def, plain) = match k {
-                Some(k) => (&cycle[k], cyc[k]),
-                None => (mdef, mat),
-            };
-            if want_chart && reads_tile(&crate::geo::complete_json(def)) && holds_sheet(geo) {
-                table.get(def, "tile")
-            } else {
-                plain
-            }
+        let plain = |table: &mut Table, k: Option<usize>| -> usize {
+            let def = k.map_or(mdef, |k| &cycle[k]);
+            table.get(def, plain_mode(def, uv))
         };
 
         if kind == "all" {
@@ -1517,7 +1566,7 @@ pub fn apply_finishes(
                 if skip.contains(p.name) {
                     continue;
                 }
-                let m = tile_of(&mut table, p.geo, None);
+                let m = plain(&mut table, None);
                 if !covers(f) {
                     state[i].body = vec![m];
                     state[i].density = vec![density(mdef)];
@@ -1547,7 +1596,7 @@ pub fn apply_finishes(
             }
             for (ci, i) in matches {
                 let k = (!cyc.is_empty()).then(|| ci % cyc.len());
-                let m = tile_of(&mut table, parts[i].geo, k);
+                let m = plain(&mut table, k);
                 if !covers(f) {
                     state[i].body = vec![m];
                     state[i].density = vec![density(k.map_or(mdef, |k| &cycle[k]))];
@@ -1565,7 +1614,7 @@ pub fn apply_finishes(
                         .unwrap_or(0);
                     ci % cyc.len()
                 });
-                let m = tile_of(&mut table, parts[i].geo, k);
+                let m = plain(&mut table, k);
                 if !covers(f) {
                     state[i].body = vec![m];
                     state[i].density = vec![density(k.map_or(mdef, |k| &cycle[k]))];
@@ -1578,9 +1627,33 @@ pub fn apply_finishes(
         // side / region — paint only the resolved faces.
         let owner = target.get(1).and_then(Value::as_str);
         let sel = target.get(2).cloned().unwrap_or(Value::Null);
-        let mut chart_mat: Option<usize> = None;
+        // The triangles `idxs` of part `i` by the entry of the cycle that paints them, in
+        // the order of the entries: copy `c` of the array takes entry `c % len` (AF-384), and
+        // a part that is no copy takes entry 0. The key is `None` with no list.
+        let entries_of = |copies: &CopyOf, idxs: &[usize]| -> Vec<(Option<usize>, Vec<usize>)> {
+            if cycle.is_empty() {
+                return vec![(None, idxs.to_vec())];
+            }
+            let entry = |t: usize| {
+                let copy = match copies {
+                    CopyOf::One(i) => *i,
+                    CopyOf::Each(c) => c[t] as usize,
+                    CopyOf::No => 0,
+                };
+                copy % cycle.len()
+            };
+            let mut by: std::collections::BTreeMap<usize, Vec<usize>> = Default::default();
+            for &t in idxs {
+                by.entry(entry(t)).or_default().push(t);
+            }
+            by.into_iter().map(|(k, ts)| (Some(k), ts)).collect()
+        };
+        let mut chart_mat: HashMap<Option<usize>, usize> = HashMap::new();
         for i in owned(owner) {
-            let idxs = match resolve(parts[i].mesh, parts[i].geo, kind, &sel) {
+            let p = &parts[i];
+            let copies = if cycle.is_empty() { CopyOf::No } else { copy_of(p.name, p.geo, p.mesh, owner) };
+            let found = planar_of_list(f, &copies, p.mesh).map(Ok);
+            let idxs = match found.unwrap_or_else(|| resolve(p.mesh, p.geo, kind, &sel)) {
                 Ok(v) => v,
                 Err(why) => {
                     if state[i].error.is_none() {
@@ -1610,49 +1683,51 @@ pub fn apply_finishes(
                 if dec.marks.len() > 1 && dec.axis.is_some() {
                     continue;
                 }
-                // distinct current slots, in first-appearance order — the
-                // reference's dict insertion order over ascending face index.
-                let mut bases: Vec<u32> = Vec::new();
-                for &t in &idxs {
-                    let b = state[i].tri[t];
-                    if !bases.contains(&b) {
-                        bases.push(b);
-                    }
-                }
                 let uv = dec.footprint_uv(parts[i].mesh, &idxs);
-                for b in bases {
-                    let host = state[i].slots[b as usize];
-                    let dm = table.decal_of(host, mdef, &dec);
-                    let si = state[i].slot_for(dm);
+                let was = state[i].tri.clone();
+                for (k, idxs) in entries_of(&copies, &idxs) {
+                    let entry = k.map(|k| crate::geo::complete_json(&cycle[k]));
+                    let mdef = entry.as_ref().unwrap_or(mdef);
+                    let Some(dec) = Decal::read(d, mdef) else { continue };
+                    // distinct current slots, in first-appearance order — the
+                    // reference's dict insertion order over ascending face index.
+                    let mut bases: Vec<u32> = Vec::new();
                     for &t in &idxs {
-                        if state[i].tri[t] == b {
-                            state[i].tri[t] = si;
+                        if !bases.contains(&was[t]) {
+                            bases.push(was[t]);
                         }
                     }
-                    state[i].slot_uv.insert(si as usize, uv.clone());
+                    for b in bases {
+                        let host = state[i].slots[b as usize];
+                        let dm = table.decal_of(host, mdef, &dec);
+                        let si = state[i].slot_for(dm);
+                        for &t in idxs.iter().filter(|&&t| was[t] == b) {
+                            state[i].tri[t] = si;
+                        }
+                        state[i].slot_uv.insert(si as usize, uv.clone());
+                    }
                 }
                 continue;
             }
-            let mut use_mat = mat;
-            if want_chart {
-                if let Some(uvs) = bake_chart_uv(parts[i].mesh, &idxs, &sel, kind) {
-                    let cm = *chart_mat.get_or_insert_with(|| table.get(mdef, "chart"));
-                    use_mat = cm;
-                    if state[i].uv.is_empty() {
-                        state[i].uv = vec![[0.0, 0.0]; parts[i].mesh.tris.len() * 3];
-                    }
-                    for (t, uv) in uvs {
-                        for (k, c) in uv.iter().enumerate() {
-                            state[i].uv[t * 3 + k] = *c;
-                        }
-                    }
-                } else {
-                    use_mat = tile_of(&mut table, parts[i].geo, None);
-                }
+            let uvs = want_chart.then(|| bake_chart_uv(parts[i].mesh, &idxs, &sel, kind)).flatten();
+            let charted = uvs.is_some();
+            if charted && state[i].uv.is_empty() {
+                state[i].uv = vec![[0.0, 0.0]; parts[i].mesh.tris.len() * 3];
             }
-            let si = state[i].slot_for(use_mat);
-            for t in idxs {
-                state[i].tri[t] = si;
+            for (t, uv) in uvs.into_iter().flatten() {
+                state[i].uv[t * 3..t * 3 + 3].copy_from_slice(&uv);
+            }
+            for (k, idxs) in entries_of(&copies, &idxs) {
+                let use_mat = if charted {
+                    let def = k.map_or(mdef, |k| &cycle[k]);
+                    *chart_mat.entry(k).or_insert_with(|| table.get(def, "chart"))
+                } else {
+                    plain(&mut table, k)
+                };
+                let si = state[i].slot_for(use_mat);
+                for t in idxs {
+                    state[i].tri[t] = si;
+                }
             }
         }
     }
@@ -2060,6 +2135,36 @@ mod tests {
         assert_eq!(bank.1, ["aitna_finish", "aitna_finish.001"]);
         assert!((bank.2[0] - 18.0).abs() < 1e-9, "copies 0, 2, 4: {:?}", bank.2);
         assert!((bank.2[1] - 12.0).abs() < 1e-9, "copies 1, 3: {:?}", bank.2);
+    }
+
+    /// REGRESSION (AF-384). A list on a FACE of an array used its first entry only. A plain
+    /// array stacked along the normal has one top for each copy, and a rigged array has one
+    /// for each part of each copy.
+    #[test]
+    fn a_list_on_a_face_of_an_array_paints_each_copy() {
+        let got = resolve_source(
+            "unit = shape {\n  part body = cube(1)\n  part cap = cube(0.5) |> move((0, 0, 2))\n}\n\
+             p = shape {\n\
+             \x20 let r = material(base_colour: (1, 0, 0))\n  let g = material(base_colour: (0, 1, 0))\n\
+             \x20 part plain = linear(count: 5, offset: (0, 0, 2)) of { cube(1) }\n\
+             \x20 part bank = linear(count: 3, offset: (4, 0, 0)) of { unit() }\n\
+             \x20 finish (planar(normal: (0, 0, 1)) on plain) with:[r, g]\n\
+             \x20 finish (planar(normal: (0, 0, 1)) on bank) with:[r, g]\n\
+             \x20 finish (planar(normal: (1, 0, 0)) on bank.body) with:[g, r]\n\
+             }\n",
+            "p",
+        );
+        let areas = |part: &str| {
+            let g = got.iter().find(|g| g.0 == part).expect("the part");
+            g.1.iter().cloned().zip(g.2.iter().map(|a| (a * 1e6).round() / 1e6)).collect::<Vec<_>>()
+        };
+        let slot = |n: &str, a: f64| (n.to_string(), a);
+        let (clay, r, g) = ("aitna_clay", "aitna_finish", "aitna_finish.001");
+        assert_eq!(areas("plain"), [slot(clay, 25.0), slot(r, 3.0), slot(g, 2.0)]);
+        assert_eq!(areas("bank__0__body"), [slot(clay, 4.0), slot(r, 1.0), slot(g, 1.0)]);
+        assert_eq!(areas("bank__1__body"), [slot(clay, 4.0), slot(g, 1.0), slot(r, 1.0)]);
+        assert_eq!(areas("bank__1__cap"), [slot(clay, 1.25), slot(g, 0.25)]);
+        assert_eq!(areas("bank__2__cap"), [slot(clay, 1.25), slot(r, 0.25)]);
     }
 
     #[test]
