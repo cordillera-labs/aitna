@@ -68,7 +68,7 @@ finish border with: wood((0.6, 0.36, 0.17), (0.35, 0.17, 0.07))
 ## Where it stops
 
 - The gap is a saw cut: it takes material away, and the pieces do not move apart. All pieces are one part, so you
-  cannot move or paint one of them. For pieces that a game can move, write `break`.
+  cannot move or paint one of them. For pieces that a game can move, write [`break`](a-crate-that-breaks.md).
 - The cells are flat on each side. A splinter along the grain needs a cutter that you draw.
 
 ## Mistakes

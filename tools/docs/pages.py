@@ -89,10 +89,10 @@ def pages():
 
 
 def inside(program, lines, replace=False):
-    """THE PROGRAM with `lines` at the end of its last shape. With `replace`, a line `part X =` or
-    `finish X with:` takes the place of the statement that starts with the same words."""
+    """THE PROGRAM with `lines` at the end of its last shape. With `replace`, a line `part X =`,
+    `finish X with:` or `break X with:` takes the place of the statement that starts with the same words."""
     if replace:
-        for start in re.findall(r"^(?:part \w+ =|finish [\w.]+ with:)", lines, re.M):
+        for start in re.findall(r"^(?:part \w+ =|finish [\w.]+ with:|break \w+ with:)", lines, re.M):
             # the statement goes on in the lines that are indented more than its first line
             program = re.sub(rf"^( *){re.escape(start)}.*\n(?:\1 .*\n)*", "", program, flags=re.M)
     body, brace, _ = program.rstrip().rpartition("}")
