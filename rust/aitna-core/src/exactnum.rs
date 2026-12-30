@@ -205,11 +205,16 @@ impl Exact {
         Exact::P(vec![(1, Coef::Q(qi(2)))])
     }
 
-    /// The exact value of a numeric literal's TEXT (`12.5`, `.5`, `20%`).
+    /// The exact value of a numeric literal's TEXT (`12.5`, `.5`, `20%`, `1e-05`).
     pub fn literal(text: &str) -> Result<Exact, String> {
         let (body, ratio) = match text.strip_suffix('%') {
             Some(b) => (b, true),
             None => (text, false),
+        };
+        let bad = || format!("bad numeric literal {text:?}");
+        let (body, exp) = match body.split_once(['e', 'E']) {
+            Some((b, e)) => (b, e.parse::<i32>().map_err(|_| bad())?),
+            None => (body, 0),
         };
         let (ip, fp) = match body.split_once('.') {
             Some((a, b)) => (a, b),
@@ -217,8 +222,10 @@ impl Exact {
         };
         let digits = format!("{ip}{fp}");
         let digits = if digits.is_empty() { "0".to_string() } else { digits };
-        let n: BigInt = digits.parse().map_err(|_| format!("bad numeric literal {text:?}"))?;
+        let mut n: BigInt = digits.parse().map_err(|_| bad())?;
         let mut d = BigInt::from(10u32).pow(fp.len() as u32);
+        let power = BigInt::from(10u32).pow(exp.unsigned_abs());
+        *(if exp < 0 { &mut d } else { &mut n }) *= power;
         if ratio {
             d *= 100;
         }
@@ -1519,6 +1526,11 @@ mod tests {
         assert_eq!(lit("12.5").lower(), 12.5);
         assert_eq!(lit(".5").lower(), 0.5);
         assert_eq!(lit("20%").lower(), 0.2);
+        for (e, d) in [("1e-05", "0.00001"), ("1.5E3", "1500"), (".5e+1", "5"), ("0e9", "0"), ("2.5e1%", "25%")] {
+            assert!(lit(e) == lit(d), "{e} is {d}");
+        }
+        assert_eq!(lit("1e300").lower(), 1e300);
+        assert_eq!(lit("1e-300").lower(), 1e-300);
         let s = lit("0.1").add(&lit("0.2")).unwrap();
         assert_eq!(s.lower(), 0.3);
         assert!(s == lit("0.3"));

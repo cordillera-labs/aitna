@@ -124,22 +124,11 @@ well-typed wrong tree, so the checker is green and only the geometry is wrong.
 The differential fuzzer + realize-vs-check divergence checks are what catch this
 family — a type-only test never will.
 
-### A numeric literal has NO exponent syntax — `1e999` doesn't overflow, it doesn't even lex as one token
+### A long literal overflows to `inf` with no message
 
-Reaching for `1e999` to manufacture a silent-`inf` literal (chasing the chart-
-coordinate overflow bug, 2026-07-31) doesn't work: the `NUM` token
-(`aitna/lexer.py`) only consumes `[0-9]` and a single `.` — no `e`/`E` exponent
-grammar exists at all. `1e999` lexes as `NUM("1")` immediately followed by
-`IDENT("e999")`, a parse error in any numeric-slot context, not an overflowed
-float. The REAL overflow vector is digit COUNT, not scientific notation: the
-parser (`aitna/parser.py`) calls Python's `float()` directly on the raw digit
-string with no length/range check, so a literal with 300+ digits silently
-overflows to `inf` (`float("1" + "0"*400) == inf`) — and the checker never
-notices, because no pass inspects a numeric literal's MAGNITUDE, only its SORT
-(`_inf_Num`/`_inf_Bin` are purely structural). `inf − inf` (two such literals
-subtracted) gives NaN the same way, equally silently. Confirmed empirically:
-`check_text` returns 0 diagnostics either way. If you need a manufactured
-non-finite value for a probe/fixture, use a long digit string, not `e`-notation.
+The value layer is exact, and its lowering is a float. A literal of 400 digits lowers to `inf`, and no pass of the checker looks at the
+size of a literal, only at its SORT. `inf − inf` gives NaN in the same silent way. An exponent cannot do it: it ends at 300 (GRAMMAR_SPEC
+§1.3). For a probe that needs a value that is not finite, write a long digit string, and not `1e999`, which is a lexical error.
 
 ### E-CALL: `height-wall` is a juxtaposed call `height(-wall)`, not subtraction
 

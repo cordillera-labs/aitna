@@ -5962,7 +5962,8 @@ guess found is now found by the evaluator.
 
 **Kind:** a wrong length in each kernel · found with the brushed steel material (2026-12-29)
 
-**STATUS — OPEN.** The repair moves each picture that uses a pitch wave, so it needs a ruling.
+**STATUS — FIXED (2026-12-30):** the user ruled that a wave repeats at exactly its `pitch:`. The factor is
+in `texbake::pitch_scale` and `texfield.pitch_scale`, for `wave` only, and `scale:` keeps its meaning.
 
 The cheatsheet says that `pitch: 0.006` gives a brush line every 6 mm. The period is `p·π²/10`: 5.92 mm.
 `pitch: 0.0007` gives 0.691 mm. A `noise` has cells of exactly `p`, so a wave and a noise of one pitch do
@@ -6115,8 +6116,7 @@ beside the largest step inside the tile:
    sampler and the UV set in metres exist.
 2. **Keep the pitch of a composed tree.** When the tiles of all leaves have a common multiple,
    bake that tile one time. With pitches in whole ratios it exists: 8p for noise, dots and
-   voronoi, 2p for checker, p for grid. A `wave` has a tile of π²/10 · p, so it needs its pitch
-   rounded to whole bands, as `for_chart` does now. Limit the ratio, and keep `W-TEX-UNITS` for a
+   voronoi, 2p for checker, p for grid and for wave (since AF-293). Limit the ratio, and keep `W-TEX-UNITS` for a
    tree with no common tile.
 
 **One point needs a ruling.** Under `uv:box` a pattern is a solid field (ruling S1), and a 2-D tile
@@ -7206,7 +7206,19 @@ reason to think that the list works. `aitna/gallery/stewart_platform.aitna` has 
 
 **Kind:** checks that are not made, and a difference between the checkers · found with the lists of mistakes of `controls/` (2026-12-30)
 
-**STATUS — OPEN, untriaged.** Each line stands alone in a shape. "Export" is the Rust CLI.
+**STATUS — FIXED (2026-12-30).** Each row is an error in both checkers now, but for `let wide: distance = n`: there
+the author declares the conversion (DECISIONS, "A count is not a distance"). A computed `sqrt(x)`, `acos(x)` or `asin(x)` with no
+value stops the build of the part in both kernels. `cube(acos(x))` wrote a file with no numbers in it, so the export has a last guard:
+it writes no file with a value that is no number, whatever made the value.
+
+**One number where a vector goes.** `inset(size: 0.4)` passed both checkers, and the build ignored the number: it took 0.8 of the face. It is `E-SORT`
+now, with the repair `size: (0.4, 0.4)`. The idea to read one number as a square, as `cube` does, stays open: an error can get that meaning
+later without harm. `texture(stretch: 2)` takes one number only, and a vector is `E-SORT`.
+
+**The result of a `fn` follows the rule of a `let`.** `fn wheel(…): Solid` in `portal_harbor_crane` gave a Surface, and `fn course_strip(…): Surface`
+in `speedway` gave a Solid. Both have the correct word now.
+
+The report of 2026-12-30: each line stands alone in a shape. "Export" is the Rust CLI.
 
 | the line | Python `check` | Rust `check` | the export |
 |---|---|---|---|
@@ -7539,7 +7551,8 @@ part with a joint too, and report `W-OVERLAP` with the name of the joint.
 
 **Kind:** a check that is not made · both checkers · found 2026-12-30 with the arguments of a `fn`
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-30).** `E-SORT` in a `let`, a `fn` and a binder, with the nearest sort. Of the 1,389 files one had such a name:
+`camo_supply_crate` wrote `Colour` for `Vec3`. The case of a sort has no meaning now, as the cheatsheet says: `let a: solid = 3` had no check.
 
 ```
 fn half(n: Foo): Scalar = 1
@@ -7557,7 +7570,8 @@ many programs of the corpus have such a name, also in a `let` and in a closure b
 
 **Kind:** a wrong result with no message · found 2026-12-30 with `finish p.nothing` (AF-398)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-30), in both kernels.** The target is `["subpart", "p", "inner__y"]`. The same change repairs `finish q.inner`, where `q` is
+an array and `inner` has parts of its own: it painted nothing, with no message.
 
 ```
 red = material(base_colour: (1, 0, 0))
@@ -7702,7 +7716,8 @@ name, a value outside the domain, and a text that is no JSON.
 
 `param x: distance = 1e-05` gave "unexpected 'e': arguments go in parentheses". A number has no exponent, so the text lexes as a
 number and a name. The message is now "`1e-05`: a number has no exponent; write `0.00001`", with the value of the
-source. Whether the grammar takes an exponent is an open question for Alex. `grammar_freeze/juxtaposition_parity.py` holds
+source. The grammar takes an exponent since AF-445, and this text
+is gone. `grammar_freeze/juxtaposition_parity.py` holds
 the text in both parsers, and `cargo test` now runs it.
 
 In `--params`, a JSON number can have an exponent: `{"x": 1e-05}` is the same value as `{"x": 0.00001}`. Each JSON number there is an
@@ -7784,3 +7799,13 @@ that a number has no dot at its end.
 
 In 70,800 programs with one token too many, Rust alone accepted 188 before and accepts a few now: a field after a closure, as in
 `mirror(axis: x) of { … }.y`, which the tree cannot tell from the form in parentheses.
+
+## AF-445 — a number can have an exponent
+
+**Kind:** a new form · the lexers, GRAMMAR_SPEC §1.3 · from AF-437 (2026-12-30)
+
+**STATUS — BUILT (2026-12-30).** See DECISIONS, "A number can have an exponent".
+
+`1e-05`, `1.5E3` and `2e+3` are numbers, each with the exact value of its digits. `1e`, `1e-`, `1e2.5` and `1e301` are errors that say
+what is right. A drag of a number in the editor moves its last digit: one step of `1e-05` is `0.00001`.
+`grammar_freeze/generative.py` writes a quarter of the numbers of its programs in this form, and no result of the 2,000 changes.

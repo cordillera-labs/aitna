@@ -58,9 +58,19 @@ def joint_kind_words():
 # byte-exactness contract (DECISIONS, ruling Q-e). `sqrt` and `deg` stay on
 # `math` — `sqrt` is a correctly-rounded hardware instruction and `deg` is one
 # multiplication. `turns(q)` is one multiplication by the f64 `tau`.
+def _in_domain(f):
+    """`f` with an error where it has no value: `fmath` gives NaN, as the C library does."""
+    def g(x):
+        y = f(x)
+        if y != y:
+            raise ValueError("math domain error")
+        return y
+    return g
+
+
 MATH1 = {
     "cos": fmath.cos, "sin": fmath.sin, "tan": fmath.tan,
-    "asin": fmath.asin, "acos": fmath.acos, "atan": fmath.atan,
+    "asin": _in_domain(fmath.asin), "acos": _in_domain(fmath.acos), "atan": fmath.atan,
     "sqrt": math.sqrt, "abs": abs, "deg": math.radians,
     "turns": lambda q: q * math.tau,
     # `floor`/`ceil` round toward -inf / +inf — EXACT on a double, so they stay on
@@ -430,6 +440,8 @@ def vector_args(head, npos, words=()):
         return ()
     return VECTOR_ARGS.get(head, ())
 
+
+INSET_SIZE = "the `size:` of `inset` is a width and a height on the face, got one number: write `size: (0.4, 0.4)`"
 
 MIRROR_AXIS = ("the axis of `mirror` is the word `x`, `y` or `z`. For another plane write "
                "`mirror(normal: (1, 1, 0)) of { … }`")
@@ -871,6 +883,58 @@ _ANN_FAMILY = {k.lower(): v for k, v in {      # the case of a sort name has no 
     "Solid": "shape", "Surface": "shape", "Path": "shape", "Group": "shape", "Shape": "shape",
     "Material": "Material", "Texture": "Texture", "Ease": "Ease", "String": "String",
 }.items()}
+
+
+# each name that can stand after `:` in a `let`, a `fn` or a binder. The case has no meaning.
+SORT_NAMES = ("Solid", "Surface", "Path", "Point", "Frame", "FrameSet", "Group", "Shape", "Axis", "Anchor",
+              "Vec", "Vec2", "Vec3", "Material", "Texture", "Ease", "String", "Range", "Scalar", "distance",
+              "length", "angle", "ratio", "scale", "count", "index", "bool")
+_ALSO_SORTS = ("float", "int", "choice", "any")
+SORT_ALIASES = {
+    "colour": "Vec3", "color": "Vec3", "rgb": "Vec3", "vector": "Vec3", "position": "Vec3",
+    "number": "Scalar", "real": "Scalar", "double": "Scalar", "integer": "count", "boolean": "bool",
+    "curve": "Path", "wire": "Path", "line": "Path", "face": "Surface", "region": "Surface", "sheet": "Surface",
+    "body": "Solid", "mesh": "Solid", "geometry": "Shape", "text": "String", "radians": "angle", "list": "Group"}
+
+
+def sort_name_error(ann):
+    """The E-SORT text for an annotation that is no sort, or None (Rust twin:
+    `signatures.rs::sort_name_error`)."""
+    low = (ann or "").lower()
+    names = {n.lower(): n for n in SORT_NAMES}
+    if not low or low in names or low in _ALSO_SORTS:
+        return None
+    near = SORT_ALIASES.get(low) or names.get(nearest_name(low, list(names)))
+    if near:
+        return f"there is no sort `{ann}`; did you mean `{near}`? (§16.1)"
+    return f"there is no sort `{ann}`. The sorts are {', '.join(f'`{n}`' for n in SORT_NAMES)} (§16.1)"
+
+
+def result_sort_error(name, ret, sort):
+    """The E-SORT text for a `fn` whose body does not fit its result, or None. A Solid, a Surface,
+    a Path, a Frame, a FrameSet and a Group are six sorts, as in a `let`. A number of one kind for a number of another kind is a conversion that the author
+    declares: `fn row(n: count): distance = n` (Rust twin: `signatures.rs::result_sort_error`)."""
+    exact = next((x for x in ("Solid", "Surface", "Path", "Frame", "FrameSet", "Group")
+                  if x.lower() == (ret or "").lower()), None)
+    if exact and sort in _SHAPE_SORTS + ("Axis",) and sort not in ("Empty", exact):
+        return f"fn `{name}` gives a {exact} by its `: {ret}`, and its body is a {sort} (§16.1)"
+    if sort in _NUMBER_SORTS and _ANN_FAMILY.get((ret or "").lower()) == "number" \
+            or arg_sort_error("fn", name, "", ret, sort) is None:
+        return None
+    return f"fn `{name}` gives {_ARG_FAMILIES[_ANN_FAMILY[ret.lower()]][0]} by its `: {ret}`, and its " \
+           f"body is {'one number' if sort in _NUMBER_SORTS else f'a {sort}'} (§16.1)"
+
+
+def domain_error(head, x):
+    """The E-CONSTR text for a constant `x` for which `head` has no value, or None. `/` and `mod`
+    give the divisor (Rust twin: `signatures.rs::domain_error`)."""
+    if head == "sqrt" and x < 0:
+        return f"`sqrt({_short(x)})` has no value: `sqrt` takes 0 or more (§3.3)"
+    if head in ("asin", "acos") and abs(x) > 1:
+        return f"`{head}({_short(x)})` has no value: `{head}` takes -1 to 1 (§3.3)"
+    if head in ("/", "mod") and x == 0:
+        return f"`{head}` with the divisor 0 has no value (§3.3)"
+    return None
 
 
 def arg_sort_error(kind, name, param, ann, sort):

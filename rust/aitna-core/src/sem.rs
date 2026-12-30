@@ -132,8 +132,8 @@ use crate::units;
 use crate::relations::{self, ReplacedKind};
 use crate::rigmath::DEFAULT_PERIOD;
 use crate::signature_table::ANGLE_ARGS;
-use crate::signatures::{angle_in_degrees, arg_sort_error, of_error, OF_HEADS, degrees_repair, needs_error, builds_mesh_named, builds_mesh_operand, fn_args_error, lone_list_error, operand_names, signature_error, strut_error, two_sizes,
-    count_slot_error, distance_slots, NO_SIZE, UserCall, LONE_LIST, connect_error, minus_error, number_for_vector, two_sides_error, rotate_axis_error, vector_args, MIRROR_AXIS, word_error, WITH_STRUT,
+use crate::signatures::{domain_error, result_sort_error, sort_name_error, angle_in_degrees, arg_sort_error, of_error, OF_HEADS, degrees_repair, needs_error, builds_mesh_named, builds_mesh_operand, fn_args_error, lone_list_error, operand_names, signature_error, strut_error, two_sizes,
+    count_slot_error, distance_slots, INSET_SIZE, NO_SIZE, UserCall, LONE_LIST, connect_error, minus_error, number_for_vector, two_sides_error, rotate_axis_error, vector_args, MIRROR_AXIS, word_error, WITH_STRUT,
 };
 use crate::vecnorm::hypot2;
 use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, COUNT, COUNTED, DISTANCE, EASE,
@@ -1218,9 +1218,9 @@ impl Sem {
                         self.in_shape = Rc::from("");
                     }
                 }
-                StmtKind::Fn { name, params, body, defaults, .. } => {
+                StmtKind::Fn { name, params, body, defaults, ret } => {
                     self.cur_span = st.span;
-                    self.check_fn(name, params, body, defaults);
+                    self.check_fn(name, params, body, defaults, ret.as_deref());
                 }
                 StmtKind::Let { name, value, .. } | StmtKind::Def { name, value } => {
                     self.cur_span = st.span;
@@ -4823,6 +4823,7 @@ impl Sem {
         params: &Vec<(String, Option<String>)>,
         body: &Expr,
         defaults: &fn_defaults::Defaults,
+        ret: Option<&str>,
     ) {
         if fn_defaults::is_variant(name) {
             return; // the check of its `fn` counts
@@ -4839,11 +4840,18 @@ impl Sem {
                     format!("fn '{name}' parameter '{p}' must be annotated (§16.1)"),
                 );
             }
+            self.check_sort_name(sort.as_deref().unwrap_or(""), format!("`{p}` of fn `{name}`"));
             self.flag_binding_shadows(p, "fn arg");
             self.bind(p, "arg", ann_type(sort.as_deref()));
         }
+        let ret = ret.unwrap_or("");
+        let at = self.cur_span;
+        self.check_sort_name(ret, format!("the result of fn `{name}`"));
         self.check_fn_defaults(name, params, defaults);
-        self.infer(body);
+        let ty = self.infer(body);
+        if let (false, Some(msg)) = (self.fn_valued(body, 0), result_sort_error(name, ret, &ty.sort)) {
+            self.err_at(at, "E-SORT", msg);
+        }
         self.pop();
     }
 
@@ -4944,6 +4952,20 @@ impl Sem {
         None
     }
 
+    /// `_check_sort_name`: E-SORT for an annotation that names no sort: it was read as "each value".
+    fn check_sort_name(&mut self, ann: &str, who: String) {
+        if let Some(msg) = sort_name_error(ann) {
+            self.err("E-SORT", format!("{who}: {msg}"));
+        }
+    }
+
+    /// `_check_domain`: E-CONSTR for a constant for which `h` has no value.
+    fn check_domain(&mut self, h: &str, arg: &Expr) {
+        if let Some(msg) = self.const_fold(arg).and_then(|x| domain_error(h, x)) {
+            self.err("E-CONSTR", msg);
+        }
+    }
+
     /// `check_let_ann` (checker.py 742): a `let name: Sort = rhs` whose declared
     /// sort contradicts the inferred RHS sort → E-SORT. Only the geometry sorts
     /// (Solid/Surface/Path/Frame/FrameSet/Group) and the numeric kinds are
@@ -4952,6 +4974,7 @@ impl Sem {
     /// never conflicts. Group↔Solid gets a §6 weld/bundle-specific hint.
     fn check_let_ann(&mut self, name: &str, ann: &Option<String>, ty: &Type) {
         let Some(ann) = ann else { return };
+        self.check_sort_name(ann, format!("`{name}`"));
         let Some(want) = ann_sort(ann) else { return };
         if ty.sort == ANY {
             return;
@@ -5439,7 +5462,7 @@ impl Sem {
                 if let Some(frame) = self.block_fns.last_mut() {
                     frame.insert(name.clone(), FnSig::of(params, defaults));
                 }
-                self.check_fn(name, params, body, defaults);
+                self.check_fn(name, params, body, defaults, ret.as_deref());
             }
             StmtKind::Where(e) => {
                 // `check_member` WhereStmt (checker.py 2042): a `where` predicate
@@ -8456,6 +8479,9 @@ impl Sem {
         if matches!(op, "<" | ">" | "<=" | ">=" | "==" | "!=") {
             return Type::new(crate::types::BOOL);
         }
+        if op == "/" {
+            self.check_domain("/", right);
+        }
         if matches!(op, "+" | "-" | "*" | "/") {
             let (lr, rr) = (lt.sort == RANGE, rt.sort == RANGE);
             if lr || rr {
@@ -9014,6 +9040,7 @@ impl Sem {
                 }
                 self.bind(p, "param", Type::new(crate::types::INDEX));
             } else {
+                self.check_sort_name(sort.as_deref().unwrap_or(""), format!("`{p}`"));
                 self.bind(p, "param", Type::new(ANY));
             }
         }
@@ -9574,6 +9601,9 @@ impl Sem {
         // to read only sz[0]/sz[1]).
         if h == "inset" {
             if let Some((_, snode)) = named.iter().find(|(n, _)| n == "size") {
+                if is_numeric(&self.infer_quiet(snode).sort) {
+                    self.err_at(snode.span, "E-SORT", INSET_SIZE.to_string());
+                }
                 if let ExprKind::Vec(items) = &snode.kind {
                     if items.len() >= 3 {
                         self.err_at(
@@ -10179,6 +10209,9 @@ impl Sem {
                         self.err("E-SORT", format!("`{h}` takes scalar args, got {}", pt.sort));
                         break;
                     }
+                }
+                if let Some(last) = pos.last() {
+                    self.check_domain(h, last);
                 }
                 units::integer_fn(h, &argts)
             }
@@ -11929,14 +11962,17 @@ impl Sem {
     /// `_finish_member`: is the target of a `finish` a part of an instance (`p.body`)? A name
     /// that no part has is E-NAME: the build has nothing to paint.
     fn finish_member(&mut self, e: &Expr) -> bool {
-        let ExprKind::Field(base, name) = &e.kind else { return false };
-        let ExprKind::Name(part) = &base.kind else { return false };
-        let Some(has) = self.finish_parts.get(part).filter(|_| !surface_member(name)) else {
+        let Some(path) = field_path(e).filter(|p| !surface_member(p[p.len() - 1])) else {
             return false;
         };
-        if !has.contains(name) {
-            let msg = crate::picks::member_text(part, name, has);
-            self.err_at(e.span, "E-NAME", msg);
+        for i in 1..path.len() {
+            let on = path[..i].join(".");
+            let Some(has) = self.finish_parts.get(&on) else { return i > 1 };
+            if !has.iter().any(|n| n == path[i]) {
+                let msg = crate::picks::member_text(&on, path[i], has);
+                self.err_at(e.span, "E-NAME", msg);
+                return true;
+            }
         }
         true
     }
@@ -12769,33 +12805,33 @@ fn appearance_ann_ok(want: &str, ty: &Type) -> bool {
 /// `ANN_SORT` (checker.py 251): a `let`/`fn` sort-annotation NAME → the internal
 /// sort it asserts. Most are identity; the aliases (`Float`/`Int`→Scalar,
 /// `Vec3`/`Vec2`→Vec) and the non-geometry entries mirror the reference table.
-/// Returns `None` for an unknown annotation (no check fires).
+/// The case of the name has no meaning. `None` for an unknown one (`check_sort_name`).
 fn ann_sort(ann: &str) -> Option<&'static str> {
     use crate::types::*;
-    Some(match ann {
-        "Solid" => SOLID,
-        "Surface" => SURFACE,
-        "Path" => PATH,
-        "Point" => POINT,
-        "Frame" => FRAME,
-        "FrameSet" => FRAMESET,
-        "Group" => GROUP,
-        "Shape" => "Shape",
-        "Vec3" | "Vec2" | "Vec" => VEC,
-        "Float" | "Int" => SCALAR,
-        "Bool" => BOOL,
-        "Anchor" => ANCHORV,
-        "Ease" => EASE,
-        "Material" => MATERIAL,
-        "Texture" => TEXTURE,
-        "String" => STRING,
-        "Distance" => DISTANCE,
-        "Angle" => ANGLE,
-        "Scale" => SCALE,
-        "Ratio" => RATIO,
-        "Length" => LENGTH,
-        "Count" => COUNT,
-        "Index" => INDEX,
+    Some(match ann.to_ascii_lowercase().as_str() {
+        "solid" => SOLID,
+        "surface" => SURFACE,
+        "path" => PATH,
+        "point" => POINT,
+        "frame" => FRAME,
+        "frameset" => FRAMESET,
+        "group" => GROUP,
+        "shape" => "Shape",
+        "vec3" | "vec2" | "vec" => VEC,
+        "float" | "int" => SCALAR,
+        "bool" => BOOL,
+        "anchor" => ANCHORV,
+        "ease" => EASE,
+        "material" => MATERIAL,
+        "texture" => TEXTURE,
+        "string" => STRING,
+        "distance" => DISTANCE,
+        "angle" => ANGLE,
+        "scale" => SCALE,
+        "ratio" => RATIO,
+        "length" => LENGTH,
+        "count" => COUNT,
+        "index" => INDEX,
         _ => return None,
     })
 }
@@ -13268,6 +13304,22 @@ pub(crate) fn letmap(body: &[Stmt]) -> HashMap<&str, &Expr> {
             _ => None,
         })
         .collect()
+}
+
+/// `p.inner.lid` as `["p", "inner", "lid"]`, or `None` for another expression
+/// (`refgraph.field_path`).
+pub(crate) fn field_path(e: &Expr) -> Option<Vec<&str>> {
+    match &e.kind {
+        ExprKind::Field(base, name) => {
+            let mut path = match &base.kind {
+                ExprKind::Name(root) => vec![root.as_str()],
+                _ => field_path(base)?,
+            };
+            path.push(name);
+            Some(path)
+        }
+        _ => None,
+    }
 }
 
 /// `refgraph.finish_lets`: name → expression of each `let` and `surface` of a shape, the names
@@ -14093,7 +14145,7 @@ pub(crate) fn render_expr(e: &Expr) -> String {
             || s.clone(),
             |v| {
                 if (v - v.round()).abs() < 1e-9 {
-                    format!("{}", v as i64)
+                    format!("{}", v.trunc())
                 } else {
                     fmt_num(v)
                 }
@@ -18021,7 +18073,7 @@ mod tests {
         // `walk_member` call inside `infer_closure`) mints too.
         assert_eq!(
             codes(
-                "fn mk(): Solid = {\n  let base = box((-0.5,-0.5,-0.1), (0.5,0.5,0.1))\n  let top: Surface = planar(normal:(0,0,1)) on base\n  let d: Distance = 0.3\n  result grid(rows:2, cols:2, at:(d, 0.3)) on top of { cube(0.05) }\n}\ns = shape {\n  part b = mk()\n}"
+                "fn mk(): Group = {\n  let base = box((-0.5,-0.5,-0.1), (0.5,0.5,0.1))\n  let top: Surface = planar(normal:(0,0,1)) on base\n  let d: Distance = 0.3\n  result grid(rows:2, cols:2, at:(d, 0.3)) on top of { cube(0.05) }\n}\ns = shape {\n  part b = mk()\n}"
             ),
             vec!["E-SORT"]
         );
@@ -18407,7 +18459,7 @@ mod tests {
     fn fn_param_lowercase_numeric_kind_mint_reaches_charted_at_gate() {
         assert_eq!(
             codes(concat!(
-                "fn mk(rr: distance): Solid = {\n",
+                "fn mk(rr: distance): Group = {\n",
                 "  let base = box((-0.5,-0.5,-0.1), (0.5,0.5,0.1))\n",
                 "  let top: Surface = planar(normal:(0,0,1)) on base\n",
                 "  result grid(rows:2, cols:2, at:(rr, 0.3)) on top of { cube(0.05) }\n",
@@ -18421,7 +18473,7 @@ mod tests {
         // capitalized one).
         assert_eq!(
             codes(concat!(
-                "fn mk(rr: Distance): Solid = {\n",
+                "fn mk(rr: Distance): Group = {\n",
                 "  let base = box((-0.5,-0.5,-0.1), (0.5,0.5,0.1))\n",
                 "  let top: Surface = planar(normal:(0,0,1)) on base\n",
                 "  result grid(rows:2, cols:2, at:(rr, 0.3)) on top of { cube(0.05) }\n",
@@ -18433,7 +18485,7 @@ mod tests {
         // boundary: the same param fed into `gap:` (its legitimate metric
         // home) stays clean — the mint doesn't over-fire.
         assert!(codes(concat!(
-            "fn mk(rr: distance): Solid = {\n",
+            "fn mk(rr: distance): Group = {\n",
             "  let base = box((-0.5,-0.5,-0.1), (0.5,0.5,0.1))\n",
             "  let top: Surface = planar(normal:(0,0,1)) on base\n",
             "  result grid(rows:2, cols:2, gap:(rr, 0.3)) on top of { cube(0.05) }\n",

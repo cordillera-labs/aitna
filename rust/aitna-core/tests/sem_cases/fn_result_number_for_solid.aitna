@@ -1,0 +1,4 @@
+fn f(): Solid = 3
+s = shape {
+  part a = cube(1)
+}

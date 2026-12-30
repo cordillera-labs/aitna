@@ -48,7 +48,7 @@ export const aitnaLanguage = StreamLanguage.define({
     if (stream.eatSpace()) return null;
     if (stream.match(/^"[^"\n]*"?/) || stream.match(/^'[^'\n]*'?/)) return "string";
     if (stream.match(/^\d+(\.\d+)?([eE][+-]?\d+)?/)) return "number";
-    if (stream.match(/^\.\d+/)) return "number";
+    if (stream.match(/^\.\d+([eE][+-]?\d+)?/)) return "number";
     if (stream.match(/^[A-Za-zπτφℯϖ_][\w]*/)) {
       const w = stream.current();
       if (stream.match(/^\s*:/, false) && !SORTS.has(w) && !KEYWORDS.has(w)) {
