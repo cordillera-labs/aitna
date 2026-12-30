@@ -127,8 +127,10 @@ def main():
         if why is not None:
             fails.append(f"{name}: the GLB export failed: {why.strip()[:200]}")
             continue
+        # The exporter chooses the size of each atlas from a loss that Blender does not measure.
+        P.BK.SIZES = {a["material"]: a["size"] for a in atlases}
         pngs = P.render_pair(path, glb, out, res=int(o["res"]), samples=int(o["samples"]))
-        # One rule gives the size of an atlas to both (`atlas::Atlas::auto_layout`, `bake.auto_layout`).
+        # One rule gives the layout of an atlas to both (`atlas::Atlas::grown`, `bake.auto_layout`).
         # At two sizes a hard edge has two blurs, and ΔE00 then measures the size.
         ours, theirs = P.atlas_sizes(P.RD.BAKE_ATLASES), P.atlas_sizes(atlases)
         if ours != theirs:

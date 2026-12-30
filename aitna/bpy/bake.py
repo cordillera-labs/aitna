@@ -46,10 +46,8 @@ SUBSAMPLES = (2, 2)             # `atlas::SUBSAMPLES`, along u and v
 AUTO_MAX_PX = 1024              # `texbake::AUTO_MAX_PX`
 AUTO_HOLD = 0.25                # `texbake::AUTO_HOLD`
 EDGE_HOLD = 0.5                 # `texbake::EDGE_HOLD`
-FINE_MAX_PX = 4096              # `texbake::FINE_MAX_PX`
-FINE_MAX_ROWS = FINE_MAX_PX     # `texbake::FINE_MAX_ROWS` of the command
+FINE_MAX_ROWS = 2048            # `texbake::FINE_MAX_ROWS`, and the largest tile
 LONG_TEXEL = 8.0                # `atlas::LONG_TEXEL`
-COARSE = 1.0 / 3.0              # `atlas::COARSE`
 FINE_SUBSAMPLES = (4, 2)        # the sub-samples of `atlas::layout_texel`, along u and v
 TILE_PX = 256                   # `texbake::PX`
 DECAL_MARGIN = 1.25             # `finish::DECAL_MARGIN`
@@ -61,6 +59,10 @@ O = TF.numpy_ops(np)
 _JOBS: list = []
 # Set by a caller (the render-parity gate) to fix every atlas size.
 FIXED_PX = None
+# The columns of the atlas of each material, by name, as the exporter chose them
+# (`rust/aitna-core/src/raster_budget.rs`). The review of an export has them in
+# `texture_bake.atlases`. A material that is not here takes at most `AUTO_MAX_PX`.
+SIZES: dict = {}
 # True: bake the pixels even for a render that does not show them (a Workbench
 # render shows the flat base colour). The Blender GLB export sets it.
 ALWAYS = False
@@ -175,7 +177,7 @@ def auto_resolution(spec) -> int:
     need = max(math.ceil(spec["scale"] * per), TILE_PX)
     fine = need * (EDGE_HOLD if spec["kind"] in ("checker", "dots", "grid") else AUTO_HOLD)
     if fine > AUTO_MAX_PX:          # 1024 cannot hold it: a larger tile
-        return 1 << math.ceil(math.log2(int(min(fine, FINE_MAX_PX))))
+        return 1 << math.ceil(math.log2(int(min(fine, FINE_MAX_ROWS))))
     n = int(min(need, AUTO_MAX_PX))
     p = 1
     while p < n:
@@ -531,26 +533,18 @@ def _pack(charts, lam, n, rows):
     return at if y + shelf <= rows else None
 
 
-def auto_layout(polys, dens, axes):
-    """`atlas::Atlas::auto_layout`: the layout of an automatic size. `dens[p]` is
-    the density of part `p` (`density`) and `axes[p]` what its patterns need on each axis
-    (`density_axes`). A raster of `AUTO_MAX_PX` that does not hold the patterns
-    gives way to a finer one, unless the largest one cannot show them either."""
+def auto_layout(polys, dens, axes, size=None):
+    """The layout of an automatic size. `dens[p]` is the density of part `p` (`density`)
+    and `axes[p]` what its patterns need on each axis (`density_axes`). `size` is the number
+    of columns that the exporter chose. One larger than the smallest layout is
+    `atlas::Atlas::grown`: every texel shrinks by the same factor, and an axis with no pattern gives its
+    room away."""
     base = layout(polys, dens, None, AUTO_MAX_PX)
-    used = sorted({p["part"] for p in polys})
-    need = max(max(axes[p]) / dens[p] for p in used)
-    if base["scale"] >= need:
+    if not size or size <= base["size"]:
         return base
-    scale, fine = 1.0, None
-    for _ in range(6):
-        ask = [[max(k, base["scale"] * d / scale) if k > 0.0 else k for k in ks]
-               for ks, d in zip(axes, dens)]
-        fine = layout(polys, ask, None, FINE_MAX_PX, FINE_MAX_ROWS)
-        settled = fine["scale"] >= 0.98 * scale
-        scale = min(fine["scale"], 1.0)
-        if settled:
-            break
-    return fine if scale >= COARSE else base
+    full = 1e4                      # the layout only scales down
+    ask = [[full * d if k > 0.0 else 0.0 for k in ks] for ks, d in zip(axes, dens)]
+    return layout(polys, ask, None, size, min(size, FINE_MAX_ROWS))
 
 
 def layout(polys, dens, fixed, max_px, max_rows=None):
@@ -786,6 +780,9 @@ def bake_pending(objs, pixels=True):
             _write_strips(strips, recs, polys, meshes, parts)
         if not gjobs:
             continue
+        name = next((m.name for ob in meshes for m in ob.data.materials
+                     if m is not None and m.node_tree is not None
+                     and m.node_tree.as_pointer() == group), "?")
         # a constant channel has no raster in the GLB, so it asks for no texel
         asks = [j["tree"] for j in gjobs
                 if any(n[0] in ("leaf", "image") for n in _walk(j["tree"]))]
@@ -795,7 +792,7 @@ def bake_pending(objs, pixels=True):
         else:
             axes = [[max(k) for k in zip(*(density_axes(t, pr["span"]) for t in asks))]
                     for pr in parts]
-            lay = auto_layout(recs, dens, axes)
+            lay = auto_layout(recs, dens, axes, SIZES.get(name))
         n, rows, corner = lay["size"], lay["rows"], lay["corner"]
         # the UV map: Blender's v runs up the image.
         for (oi, _), r, c in zip(polys, recs, corner):
@@ -804,9 +801,6 @@ def bake_pending(objs, pixels=True):
             for li, (x, y) in zip(r["loops"], c):
                 uvl.data[li].uv = (x / n, 1.0 - y / rows)
         _bake_group(gjobs, recs, parts, lay)
-        name = next((m.name for ob in meshes for m in ob.data.materials
-                     if m is not None and m.node_tree is not None
-                     and m.node_tree.as_pointer() == group), "?")
         out.append({"material": name, "size": n, "rows": rows,
                     "charts": lay["charts"], "folds": lay["folds"]})
     return out

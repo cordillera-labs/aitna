@@ -1763,7 +1763,12 @@ exits 1.
 **Kind:** silent acceptance · found while the mechanism library took its sizes
 as parameters (2026-12-28) · BOTH kernels
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-29); Alex approved the error.** A value outside the kind, the domain or
+a `where` of the shape is `E-CONSTR`, as the spec says (opsem section 11). The checker asks where the
+argument is a constant. The build asks for each other argument, for each copy of a `map` and for each
+sample of a clip. `aitna export glb --params` and `aitna review --params` ask too. RESEARCH, "A domain
+refused by the build finds wrong programs", has what it found. The table of cases for both kernels is
+`rust/aitna-core/tests/param_domain_cases.json`.
 
 ```
 u = shape {
