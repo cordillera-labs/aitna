@@ -44,7 +44,7 @@ import {
 } from "./variants.js";
 import { createSheetPanel } from "./sheet/panel.js";
 import { sampleBranch, sampleSheet } from "./sheet/agent.js";
-import { coreClient, poolSize } from "./sheet/engine.js";
+import { coreClient, partWarning, poolSize } from "./sheet/engine.js";
 import { refuseHeld, refuseValues, splitSavedValues, variantAccepts } from "./sheet/sampler.js";
 import { matmul, partMotion, partWorlds, phaseOfValue, sweepValue, trackDofs } from "./pose.mjs";
 import { countDesigns, designText, importsOf } from "./design-count.js";
@@ -52,6 +52,9 @@ import { browserStore, memoryStore } from "./history/store.js";
 import { editMessage, rewriteMessage } from "./core-edit.js";
 import { sharedModule } from "./shared-module.js";
 import { createPainter } from "./agent/painter.js";
+import { buildModel } from "./build-model.js";
+import { timeText } from "./history/dom.js";
+import { whoText } from "./history/tree.js";
 import { createPool } from "./agent/pool.js";
 import { createRevisions } from "./agent/revisions.js";
 import { createSessions } from "./agent/sessions.js";
@@ -6162,6 +6165,8 @@ async function flushGeometryChannel() {
 let last = performance.now();
 function tick(now) {
   requestAnimationFrame(tick);
+  // The versions side by side cover the viewport, so it stands still and leaves them the graphics processor.
+  if (compareView?.isOpen() && !pipelineFrame) { last = now; return; }
   if (pipelineFrame && !stagedOn) markPipeline(pipelineFrame, "frame_tick_start");
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
@@ -6942,7 +6947,7 @@ const historyReady = browserStore().catch((error) => {
     sheet: (model, job, input, how) => sampleBranch(model, job, input, { ...how, look: pictureLook() }) },
   drawn: (handle, id, blob) => pictures.take(handle, id, blob),
   released: (handle) => { if (handle !== versionsOf) history.close(handle); },
-  changed: () => historyPanel.paint() });
+  changed: () => { historyPanel.paint(); compareView?.refresh(); } });
   historyPanel = createHistoryPanel($("history-view"), { history, pictures, host: {
     view: () => ({ handle: versionsOf, looking: looking?.id || null, agents: branches.of(versionsOf),
       blocked: panelAsks ? "The agent works on this design. Wait until it is ready, or stop it." : "" }),
@@ -6951,6 +6956,7 @@ const historyReady = browserStore().catch((error) => {
     look: lookAt, back: backToWork, continueFrom, bringBack, compare: compareVersions,
     checkpoint: saveCheckpoint, saveFile: saveHistoryFile, toggleWide: () => sheetHost.toggleWide(),
   } });
+  history.on(() => compareView?.refresh());
   if (layout.editorTab === "history") historyPanel.opened();
 });
 
@@ -7195,17 +7201,39 @@ async function saveCheckpoint() {
 }
 
 let compareView = null;
-async function compareVersions(a, b) {
+async function compareVersions(...ids) {
   const { createCompare } = await import("./history/compare.js");
   const handle = versionsOf;
+  const agentAt = (id) => branches.of(versionsOf).find((a) => a.tip === id);
   compareView ||= createCompare({
-    versions: () => [...versionsOf.versions.values()].reverse()
-      .map((v) => ({ id: v.id, title: `${titleOf(v)}${v.id === versionsOf.current ? " (you are here)" : ""}` })),
-    job: async (id) => jobOf(await history.state(versionsOf, id)),
+    versions: () => [...versionsOf.versions.values()].reverse().map((v) => {
+      const agent = agentAt(v.id), current = v.id === versionsOf.current;
+      return { id: v.id, title: titleOf(v), current, agent: agent?.state === "working" ? agent.id : null,
+        state: current ? "you are here" : agent && agent.state !== "done" ? agent.now
+          : [whoText(v.by), timeText(v.at)].join(" · ") };
+    }),
+    tipOf: (id) => branches.of(versionsOf).find((a) => a.id === id)?.tip ?? null,
+    build: buildVersion,
     changes: (x, y) => history.compare(versionsOf, x, y),
+    look: (id) => { if (id === versionsOf.current) backToWork(); else lookAt(id); },
+    continueFrom,
+    blocked: () => (panelAsks ? "The agent works on this design. Wait until it is ready, or stop it." : ""),
     modal: { install: installModalBehavior, show: showModal, hide: hideModal },
   });
-  if (handle === versionsOf) compareView.open(a, b);
+  if (handle === versionsOf) compareView.open(...ids);
+}
+/** The live model of a version. A person waits for it, so it goes before the agents. */
+async function buildVersion(id, { signal, direct = true }) {
+  const job = jobOf(await history.state(versionsOf, id));
+  const look = pictureLook(), until = performance.now() + look.timeoutMs;
+  const client = await pool.lease({ first: true, signal });
+  try {
+    const model = await buildModel((msg) => client.call(msg, until), job, { ...look, direct: direct && look.direct });
+    if (!model.ok) return model;
+    const refusal = refuseHeld(variantParams(model.opened.asset), job.params);
+    return refusal ? { ok: false, error: refusal }
+      : { ...model, note: partWarning(model.opened.drops, model.review.advisories) };
+  } finally { client.stop(); }
 }
 
 async function saveHistoryFile() {
@@ -7747,7 +7775,7 @@ window.__ideTest = {
       problem: versionsOf.problem, versions, params: { ...paramVals } };
   },
   history: { look: lookAt, back: backToWork, continueFrom, bringBack, settle: settleWork,
-    compare: compareVersions, recorder, api: () => history, handle: () => versionsOf,
+    compare: compareVersions, compareStats: () => compareView?.stats(), recorder, api: () => history, handle: () => versionsOf,
     file: () => history.write(versionsOf, corePath(versionsOf.path)), openFile: openHistoryFile },
   agentPanelState: () => (agentPanel ? {
     settings: agentPanel.getSettings(), budget: agentPanel.getBudget(),

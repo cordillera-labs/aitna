@@ -56,6 +56,16 @@ export function tipsOf(versions) {
   return [...kids].filter(([, list]) => !list.length).map(([id]) => id);
 }
 
+/**
+ * The versions to see side by side: the ends of the branches that are not archived, the newest `most` of them,
+ * from the oldest to the newest.
+ */
+export function ideasOf(versions, most = 4) {
+  const live = [...versions].filter((v) => !v.archived);
+  const tips = new Set(tipsOf(live));
+  return live.filter((v) => tips.has(v.id)).sort(byAge).slice(-most).map((v) => v.id);
+}
+
 /** The versions from the first one to `id`, which is the last item. */
 export function lineTo(versions, id) {
   const by = new Map([...versions].map((v) => [v.id, v]));

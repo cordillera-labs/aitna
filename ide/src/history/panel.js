@@ -9,14 +9,14 @@
  *   host.look(id) · host.back() · host.continueFrom(id) · host.bringBack(id)
  *   host.checkpoint() -> the id of the checkpoint that it made of the work, or null
  *   host.stopAgent(id) · host.dismissAgent(id)
- *   host.compare(a, b) · host.saveFile() · host.toggleWide() · host.hidden()
+ *   host.compare(a, b, …) ·  host.saveFile() · host.toggleWide() · host.hidden()
  *
  * An agent on a branch (`agent/sessions.js`) has a translucent card below its last version while it works. The card is
  * no version. When the agent ends, its last version is a checkpoint, and the translucent card goes.
  */
 import { changesBetween, sayName, shortText, showValue } from "./changes.js";
 import { el, timeText } from "./dom.js";
-import { isCheckpoint, layoutTree, neighbour, rowText, whoText, withAgents } from "./tree.js";
+import { ideasOf, isCheckpoint, layoutTree, neighbour, rowText, whoText, withAgents } from "./tree.js";
 
 const SIZES = {
   large: { width: 150, checkpoint: 113 + 55, small: 52, row: 26 },
@@ -54,10 +54,12 @@ export function createHistoryPanel(container, { history, pictures, host }) {
     () => { steps = !steps; opened.clear(); paint(); });
   const sizes = button("hist-chip", "Small", "Small or large pictures", () => { small = !isSmall(); paint(); });
   const old = button("hist-chip", "Archived", "Show the archived versions too", () => { archived = !archived; paint(); });
+  const beside = button("hist-chip hist-beside", "Side by side", "See the ends of the branches beside each other, as live models",
+    () => host.compare(...ideasOf(versions().values())));
   const save = button("hist-chip", "Save file", "Download this design with its whole history as one file", () => host.saveFile());
   const wide = button("sheet-wide", "⤢", "Make this panel wider, or narrow again", () => host.toggleWide());
   wide.setAttribute("aria-label", wide.title);
-  head.append(count, point, allSteps, sizes, old, save, wide);
+  head.append(count, point, beside, allSteps, sizes, old, save, wide);
   const notice = el("p", "hist-notice");
   notice.setAttribute("role", "status");
   const scroller = el("div", "hist-scroll");
@@ -516,6 +518,7 @@ export function createHistoryPanel(container, { history, pictures, host }) {
     sizes.setAttribute("aria-pressed", String(isSmall()));
     const hiddenOnes = [...versions().values()].filter((v) => v.archived).length;
     old.hidden = !hiddenOnes;
+    beside.hidden = ideasOf(versions().values()).length < 2;
     old.textContent = `Archived ${hiddenOnes}`;
     old.setAttribute("aria-pressed", String(archived));
     save.hidden = !n;
