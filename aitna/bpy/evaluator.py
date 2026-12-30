@@ -5603,8 +5603,8 @@ def _no_mark_here(ch):
     """The error for a mark on a face that has no flat development. The reason of the chart can
     end in advice for a mounting (`spread`), which does not help a mark."""
     why = ch.metric_reason.removesuffix(" — use `spread`").removesuffix("; use `spread`")
-    return ("E-CAP: a mark lies on a flat face, or on the wall of a cylinder, a cone or a "
-            f"sphere, and {why} (§3.9)")
+    return ("E-CAP: a mark lies on a flat face, or on the wall of a cylinder, a cone, a sphere "
+            f"or a swept tube, and {why} (§3.9)")
 
 
 def _placed_marks(ch, mark, name, relief):
@@ -5624,7 +5624,12 @@ def _placed_marks(ch, mark, name, relief):
         m_i = one.instances(st)[0]
         pts = [p for c in _loops_in_chart(m_i) for p in c]
         far = max(math.hypot(*p) for p in pts)
-        if far > 0.999 * st.reach:
+        if st.face == "tube" and not all(st.fits(*p) for p in pts):
+            raise EvalError(
+                f"E-CAP: the mark '{name}' goes more than half way round this tube and would meet "
+                f"itself, or the rail has a corner below it. Half of the way round is "
+                f"{st.reach:.3f} m. Make the mark smaller, or move its anchor (§3.9)")
+        if st.face != "tube" and far > 0.999 * st.reach:
             raise EvalError(
                 f"E-CAP: the mark '{name}' reaches {far:.3f} m from its anchor and would meet "
                 f"itself on this face, where at most {st.reach:.3f} m fits. Make it smaller, or "
@@ -5987,7 +5992,9 @@ def _fp_relation(a, b):
     anything else is an interaction (grouped, never refused)."""
     if "sticker" in a and "sticker" in b and a["plane"][0] == b["plane"][0]:
         # two marks that are far apart: the outline of one can go round the far point of the other
-        x, y = b["sticker"].locate(a["o"])
+        if math.dist(a["o"], b["o"]) > math.hypot(a["hw"], a["hh"]) + math.hypot(b["hw"], b["hh"]):
+            return "disjoint"
+        x, y = b["sticker"].find(a["sticker"].place(a["plane"][1], a["plane"][2]))
         x0, y0 = b["plane"][1], b["plane"][2]
         if math.hypot(x - x0, y - y0) > math.hypot(a["hw"], a["hh"]) \
                 + math.hypot(b["hw"], b["hh"]):
@@ -6073,7 +6080,7 @@ def _loops_on_sticker(fp, st):
             n = max(1, math.ceil(math.hypot(q[0] - p[0], q[1] - p[1]) / step))
             pts += [(p[0] + (q[0] - p[0]) * k / n, p[1] + (q[1] - p[1]) * k / n)
                     for k in range(n)]
-        out.append([st.locate(own.sample(*p)[0]) for p in pts])
+        out.append([st.find(own.place(*p)) for p in pts])
     return out
 
 
@@ -6311,13 +6318,14 @@ def _group_sticker(members):
     """The one chart for marks that overlap on a cone or a sphere: that of the mark in the
     middle. A row can overlap in a chain that goes round the body, and no one chart holds it."""
     def far(st):
-        return max(math.hypot(*st.locate(m["fp"]["o"])) + math.hypot(m["fp"]["hw"], m["fp"]["hh"])
-                   for m in members)
+        return max(math.hypot(*st.find(m["ch"].place(m["mark"].u, m["mark"].v)))
+                   + math.hypot(m["fp"]["hw"], m["fp"]["hh"]) for m in members)
     best = members[0]["ch"]
     for m in members[1:]:
         if far(m["ch"]) < far(best) * (1.0 - 1e-9):
             best = m["ch"]
-    if len(members) > 1 and far(best) > 0.5 * best.reach:
+    if len(members) > 1 and (far(best) > 0.5 * best.reach if best.face != "tube" else not all(
+            best.fits(*p) for m in members for c in _loops_on_sticker(m["fp"], best) for p in c)):
         names = "', '".join(dict.fromkeys(m["name"] for m in members))
         raise EvalError(f"E-CAP: the marks '{names}' overlap in a chain that goes too far round "
                         f"the body. Leave a gap between the marks of the row (§3.9)")

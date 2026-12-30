@@ -4609,25 +4609,7 @@ impl Sem {
             }
             _ => {}
         }
-        if let Some(host) = Self::clause(clauses, "on") {
-            self.check_mark_host(host);
-        }
         true
-    }
-
-    /// A mark lies on a flat face or on the wall of a cylinder, a cone or a sphere. The word of
-    /// the selector shows another face; the build refuses a face that has no selector
-    /// (`_check_mark_host`, checker.py).
-    fn check_mark_host(&mut self, host: &Expr) {
-        let head = self.mount_curved_head(host);
-        if head.as_deref() == Some("tubular") {
-            self.err(
-                "E-CAP",
-                "a mark lies on a flat face, or on the wall of a cylinder, a cone or a sphere, \
-                 and a `tubular` face is none of these (§3.9)"
-                    .into(),
-            );
-        }
     }
 
     /// `_lays_marks`: does the layout put flat shapes on a face? The type of its first body
@@ -10853,9 +10835,6 @@ impl Sem {
                         .into(),
                 );
             }
-        }
-        if let Some(host) = Self::clause(clauses, "on") {
-            self.check_mark_host(host);
         }
         // a charted mark takes only `on <face>` (+ `@ (u%,v%)` outside the call);
         // any other clause/block is E-ARG.

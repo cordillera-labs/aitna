@@ -721,12 +721,17 @@ pub enum Relation {
 
 /// `same_host` says that both marks are on one host surface value.
 pub fn fp_relation(a: &Footprint, b: &Footprint, same_host: bool) -> Relation {
-    if let (true, Some(_), Some(st)) = (same_host, &a.sticker, &b.sticker) {
+    if let (true, Some(own), Some(st)) = (same_host, &a.sticker, &b.sticker) {
         // two marks that are far apart: the outline of one can go round the far point of the
         // other
-        let (x, y) = st.locate(a.o);
+        let near = hypot2(a.hw, a.hh) + hypot2(b.hw, b.hh);
+        if crate::vecnorm::dist3(a.o, b.o) > near {
+            return Relation::Disjoint;
+        }
+        let [ax, ay, ..] = a.plane;
+        let (x, y) = own.find_in(st, ax, ay);
         let [x0, y0, ..] = b.plane;
-        if hypot2(x - x0, y - y0) > hypot2(a.hw, a.hh) + hypot2(b.hw, b.hh) {
+        if hypot2(x - x0, y - y0) > near {
             return Relation::Disjoint;
         }
         let m = COINCIDENCE_EPS_FRAC * a.hw.max(a.hh).max(b.hw).max(b.hh);
@@ -824,7 +829,7 @@ pub fn loops_on_sticker(fp: &Footprint, st: &Sticker) -> Loops {
             for k in 0..n as usize {
                 let k = k as f64;
                 let at = (p.0 + (q.0 - p.0) * k / n, p.1 + (q.1 - p.1) * k / n);
-                out.push(st.locate(own.sample(at.0, at.1).0));
+                out.push(own.find_in(st, at.0, at.1));
             }
         }
         out
@@ -851,7 +856,16 @@ pub fn placed_marks(
         let fp = relief_footprint(&st.chart(), &m, 0.0, "emboss");
         let pts: Vec<P2> = loops_on_sticker(&fp, &st).into_iter().flatten().collect();
         let far = pts.iter().map(|p| hypot2(p.0, p.1)).fold(0.0, f64::max);
-        if far > 0.999 * st.reach {
+        if st.is_tube() {
+            if !pts.iter().all(|p| st.fits(p.0, p.1, 1.0)) {
+                return Err(format!(
+                    "E-CAP: the mark '{name}' goes more than half way round this tube and would meet \
+                     itself, or the rail has a corner below it. Half of the way round is {:.3} m. \
+                     Make the mark smaller, or move its anchor (§3.9)",
+                    st.reach
+                ));
+            }
+        } else        if far > 0.999 * st.reach {
             return Err(format!(
                 "E-CAP: the mark '{name}' reaches {far:.3} m from its anchor and would meet itself on \
                  this face, where at most {:.3} m fits. Make it smaller, or lay a row of marks \
@@ -876,7 +890,8 @@ pub fn placed_marks(
 pub(crate) fn group_sticker<'a>(marks: &[&'a crate::eval::GroupRec]) -> Result<&'a Sticker, String> {
     let far = |st: &Sticker| {
         let to = |f: &Footprint| {
-            let (x, y) = st.locate(f.o);
+            let (own, [u, v, ..]) = (f.sticker.as_ref().unwrap_or(st), f.plane);
+            let (x, y) = own.find_in(st, u, v);
             hypot2(x, y) + hypot2(f.hw, f.hh)
         };
         marks.iter().map(|m| to(&m.fp)).fold(0.0, f64::max)
@@ -888,7 +903,13 @@ pub(crate) fn group_sticker<'a>(marks: &[&'a crate::eval::GroupRec]) -> Result<&
             best = st;
         }
     }
-    if marks.len() > 1 && far(best) > 0.5 * best.reach {
+    let holds = if best.is_tube() {
+        let mut all = marks.iter().flat_map(|m| loops_on_sticker(&m.fp, best)).flatten();
+        all.all(|p| best.fits(p.0, p.1, 1.0))
+    } else {
+        far(best) <= 0.5 * best.reach
+    };
+    if marks.len() > 1 && !holds {
         let mut names: Vec<&str> = Vec::new();
         for m in marks {
             if !names.contains(&m.name.as_str()) {
@@ -974,8 +995,8 @@ pub fn no_mark_here(ch: &Chart) -> String {
     let why = why.strip_suffix(" — use `spread`").unwrap_or(why);
     let why = why.strip_suffix("; use `spread`").unwrap_or(why);
     format!(
-        "E-CAP: a mark lies on a flat face, or on the wall of a cylinder, a cone or a sphere, \
-         and {why} (§3.9)"
+        "E-CAP: a mark lies on a flat face, or on the wall of a cylinder, a cone, a sphere or a \
+         swept tube, and {why} (§3.9)"
     )
 }
 
