@@ -45,6 +45,7 @@ animate raise once
 
 - **`period: 2` is the time of one round in seconds.** `rate: 2` is two rounds in one second. Give one of them.
 - With no time, a round takes 1.6 seconds, and the checker reminds you with `W-ANIM-PERIOD`.
+- `animate` takes the name of the joint. The name of its value works too, if no joint or `param` has that name.
 - `over 0.2..0.8` plays only a piece of the range, in the same unit as the range.
 - **Choose periods that divide the longest one**: 6, 3 and 1.5 seconds. Then the exported clip is short and closes.
 - `once` goes to a clip of its own in the GLB:
@@ -60,4 +61,5 @@ See also: [Soft, snappy, bouncy](easing.md).
 ```aitna wrong
 animate turn loop  # W-ANIM-PERIOD: give a time, `period: 2`
 animate base loop period: 1  # E-NAME: the name of a joint or a `param`, not of a part
+joint tilt = hinge base to: (axis(segment((0, 0, 0), (0.01, 0, 0)))) -> jump: angle in 0..0.1 rest: 0  # I-ANIM-NAME: `animate jump` moves the joint `jump`, not this value; give it a name of its own
 ```
