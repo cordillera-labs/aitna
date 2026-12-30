@@ -1,0 +1,5 @@
+d = shape {
+  part c = cone(1, 0.5, 2)
+  let s = conical on c
+  finish s with: texture(pattern: checker, pitch: 0.03) uv:chart
+}

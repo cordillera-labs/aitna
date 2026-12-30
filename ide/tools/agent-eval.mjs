@@ -50,7 +50,8 @@ export function withoutMaterials(sheet) {
 export function systemPrompt(condition, sheet) {
   const full = buildSystemPrompt(condition === "pages" ? withoutMaterials(sheet) : sheet, { path: "design.aitna" });
   if (condition === "pages") return full;
-  return full.replace(/\n\nThe language pages below[^]*?start from its program\./, "")
+  return full.replace(/\n\nEach subject of the language has[^]*?code, search for it\./, "")
+    .replace(/ Each of those agents has these pages[^]*?how to write it\./, "")
     .replace(/\n## The language pages\n[^]*?\n\n---\n/, "\n---\n");
 }
 

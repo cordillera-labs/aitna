@@ -184,6 +184,9 @@ fn surface_uv(
 ) -> Vec<[f32; 2]> {
     let mut out = Vec::new();
     let boxuv = texbake::box_uv(tex_pos, tex_tris);
+    let flowuv = pm
+        .is_some_and(|pm| pm.slots.iter().any(|s| s.flow.is_some()))
+        .then(|| texbake::flow_uv(tex_pos, tex_tris));
     // `uv:generated` on an image material (`finish::projection_mode`);
     // `uv:triplanar` reads the box unwrap, because one glTF UV set cannot blend
     // three projections (the review notes the loss).
@@ -198,27 +201,7 @@ fn surface_uv(
         // (`texbake::decal_stack_frame`, shared with the composite bake in
         // `gltf_material`, so a texel and the vertex sampling it always agree on
         // where it is).
-        let decals = pm.map(|pm| &pm.slots[si].decal).filter(|d| !d.is_empty());
-        let layers: Vec<texbake::DecalLayer> = decals
-            .map(|ds| {
-                ds.iter()
-                    .map(|d| {
-                        let (o, tu, tv) = d.frame();
-                        texbake::DecalLayer {
-                            is_disc: d.kind == "disc",
-                            hw: d.hw,
-                            hh: d.hh,
-                            o,
-                            tu,
-                            tv,
-                            color: d.color,
-                            pattern: None,
-                            image: None,
-                        }
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let layers = pm.map_or_else(Vec::new, |pm| super::decal_layers(&pm.slots[si]));
         let frame = (!layers.is_empty())
             .then(|| texbake::decal_stack_frame(&layers, aitna_core::finish::DECAL_MARGIN));
         let dec = pm.and_then(|pm| pm.slot_uv.get(&si));
@@ -232,6 +215,9 @@ fn surface_uv(
         let charted = dec.is_none()
             && chart.is_some()
             && pm.is_some_and(|pm| pm.slots[si].uv_mode == "chart");
+        let flow = flowuv
+            .as_ref()
+            .filter(|_| pm.is_some_and(|pm| pm.slots[si].flow.is_some()));
         let atlas = pm.and_then(|pm| spec.solid.get(&pm.slots[si].name));
         for &t in tris {
             // A SOLID slot reads its atlas, which is in glTF's own convention
@@ -253,7 +239,7 @@ fn surface_uv(
                     ),
                     (None, _, true, Some(c)) => c[3 * t + k],
                     _ if generated => genuv[3 * t + k],
-                    _ => boxuv[3 * t + k],
+                    _ => flow.unwrap_or(&boxuv)[3 * t + k],
                 };
                 // glTF's V axis points DOWN the image, and both bakes measure V
                 // up from the region's origin.

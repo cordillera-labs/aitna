@@ -246,7 +246,8 @@ def _eval(node, uv, puv, solid=None):
                       None if solid is None else
                       ([solid[0][k][sl] for k in range(3)],
                        [solid[1][k][sl] for k in range(3)],
-                       [solid[2][k][sl] for k in range(3)]))
+                       [solid[2][k][sl] for k in range(3)],
+                       [solid[3][k][sl] for k in range(3)]))
         c = TF.sample_at(O, node, s)
         for k in range(3):
             out[sl, k] = c[k]
@@ -377,6 +378,13 @@ def _tile_image(nt, node_tree, kind, uv_map, record):
     return _image_node(nt, img, uv_map, "EXTEND" if gradient else "REPEAT", record)
 
 
+# By `_group`: does `u`, and does `v`, run against its axis on this side of the box? With this,
+# no picture is mirrored from outside (`texbake::box_project`).
+BOX_TURN = {(0, True): (False, False), (0, False): (True, False),
+            (1, True): (True, False), (1, False): (False, False),
+            (2, True): (False, False), (2, False): (False, True)}
+
+
 def write_box_uvs(objs):
     """Write the box projection of each part that has a tile material, one time for each
     mesh: `aitna_box` over its bounding box (`texbake::box_uv`) and `aitna_metre` in
@@ -396,17 +404,20 @@ def write_box_uvs(objs):
         me.loops.foreach_get("vertex_index", loop_vert)
         at = tex[loop_vert]
         axes = np.empty((len(me.loops), 2), dtype=np.int64)
+        turned = np.zeros((len(me.loops), 2), dtype=bool)
         for p in me.polygons:
-            axis = _group(_newell(at[p.loop_start:p.loop_start + p.loop_total]))[0]
-            axes[p.loop_start:p.loop_start + p.loop_total] = [(1, 2), (0, 2), (0, 1)][axis]
+            side = _group(_newell(at[p.loop_start:p.loop_start + p.loop_total]))
+            axes[p.loop_start:p.loop_start + p.loop_total] = [(1, 2), (0, 2), (0, 1)][side[0]]
+            turned[p.loop_start:p.loop_start + p.loop_total] = BOX_TURN[side]
         flat = span <= 1e-12
         for name in sorted(wants):
             g = at - lo
             if name == BOX_UV:
                 g = np.where(flat, 0.5, g / np.where(flat, 1.0, span))
             uvl = me.uv_layers.get(name) or me.uv_layers.new(name=name)
-            uvl.data.foreach_set("uv", np.take_along_axis(g, axes, axis=1)
-                                 .astype(np.float32).ravel())
+            uv = np.take_along_axis(g, axes, axis=1)
+            uv = np.where(turned, (1.0 if name == BOX_UV else 0.0) - uv, uv)
+            uvl.data.foreach_set("uv", uv.astype(np.float32).ravel())
 
 
 def _newell(ring):
@@ -755,7 +766,14 @@ def bake_pending(objs, pixels=True):
             co, tex = _positions(me)
             lo, span = _tex_frame(ob, tex)
             part_of[oi] = len(parts)
-            parts.append({"ob": ob, "co": co, "tex": tex, "lo": lo, "span": span})
+            near = {}               # the neighbours of a vertex, for `_face_normal`
+            for e in () if np.array_equal(co, tex) else me.edges:
+                a, b = e.vertices
+                near.setdefault(a, []).append(b)
+                near.setdefault(b, []).append(a)
+            parts.append({"ob": ob, "co": co, "tex": tex, "lo": lo, "span": span, "near": near,
+                          "framed": any(n[0] == "leaf" and n[1].get("frame")
+                                        for j in gjobs for n in _walk(j["tree"]))})
             loop_vert = np.empty(len(me.loops), dtype=np.int64)
             me.loops.foreach_get("vertex_index", loop_vert)
             tris_of = {}
@@ -854,7 +872,7 @@ def _strip_array(job, scale):
     zeros, ones = np.zeros_like(t), np.ones_like(t)
     x = TF.strip_period_m(scale) * t
     c = _eval(job["tree"], (zeros, zeros), (zeros, zeros),
-              ([x, zeros, zeros], [zeros] * 3, [ones] * 3))
+              ([x, zeros, zeros], [zeros] * 3, [ones] * 3, [zeros] * 3))
     c = c.reshape(n, ss, 3).mean(axis=1)
     if job["kind"] != "colour":
         c = np.repeat(_lum(c)[:, None], 3, axis=1)
@@ -883,6 +901,34 @@ def _write_strips(strips, recs, polys, meshes, parts):
             uvl = me.uv_layers.get(name) or me.uv_layers.new(name=name)
             for li, p in zip(r["loops"], ps):
                 uvl.data[li].uv = TF.strip_uv(p, d, scale)
+
+
+def _face_normal(tri, part, verts):
+    """The outward unit normal in texture space of the triangle `tri` of the polygon
+    `verts` (`texbake::face_normal`), or zero for no area.
+
+    The texture-space map of a mirrored copy reverses the orientation, and the mesh does not
+    keep the map. An edge that leaves the plane of the polygon shows it: the edge is on the
+    same side of the polygon in both spaces, or the map is a mirror. A flat sheet has no
+    such edge, and no inside."""
+    n = np.cross(tri[1] - tri[0], tri[2] - tri[0])
+    size = math.sqrt(float(n @ n))
+    if size <= 0.0:
+        return np.zeros(3)
+    n = n / size
+    if np.abs(n).max() < TF.ACROSS and not part["framed"]:
+        return n                        # no lattice axis is near, so the side has no use
+    co, tex = part["co"], part["tex"]
+    a, b, c = (co[verts[k]] for k in (0, 1, 2))
+    m = np.cross(b - a, c - a)
+    t = np.cross(tex[verts[1]] - tex[verts[0]], tex[verts[2]] - tex[verts[0]])
+    best = 0.0
+    for v in verts:
+        for w in part["near"].get(v, ()):
+            s, u = float((co[w] - co[v]) @ m), float((tex[w] - tex[v]) @ t)
+            if abs(s * u) > abs(best):
+                best = s * u
+    return -n if best < 0.0 else n
 
 
 def _bake_group(gjobs, recs, parts, lay):
@@ -922,12 +968,14 @@ def _bake_group(gjobs, recs, parts, lay):
     uvv = np.empty((len(px), 3, 2))
     lo = np.empty((len(px), 3))
     span = np.empty((len(px), 3))
+    normal = np.empty((len(px), 3))
     for ti, (pi, t) in enumerate(zip(tri_poly, tri_k)):
         r = recs[pi]
         pr = parts[r["part"]]
         vs = [r["verts"][k] for k in t]
         tex[ti] = pr["tex"][vs]
         lo[ti], span[ti] = pr["lo"], pr["span"]
+        normal[ti] = _face_normal(tex[ti], pr, r["verts"])
         uvv[ti] = _uv_view(tex[ti], pr["lo"], pr["span"], gjobs[0]["uv_mode"])
     acc = {id(j): np.zeros((len(tid), 3)) for j in gjobs}
     for sj in range(sv):
@@ -940,7 +988,8 @@ def _bake_group(gjobs, recs, parts, lay):
             l = _bary_v(t, a, x, y)
             p = [sum(l[k] * tex[tid, k, c] for k in range(3)) for c in range(3)]
             u = [sum(l[k] * uvv[tid, k, c] for k in range(3)) for c in range(2)]
-            sol = (p, [lo[tid, c] for c in range(3)], [span[tid, c] for c in range(3)])
+            sol = (p, [lo[tid, c] for c in range(3)], [span[tid, c] for c in range(3)],
+                   [normal[tid, c] for c in range(3)])
             for j in gjobs:
                 acc[id(j)] += _eval(j["tree"], u, u, sol)
     for j in gjobs:
@@ -963,10 +1012,10 @@ def _uv_view(tex, lo, span, uv_mode):
         return np.stack([g[:, 0], 1.0 - g[:, 1]], axis=1)
     e1, e2 = tex[1] - tex[0], tex[2] - tex[0]
     nrm = np.cross(e1, e2)
-    ax = np.abs(nrm)
-    axis = 0 if (ax[0] >= ax[1] and ax[0] >= ax[2]) else (1 if ax[1] >= ax[2] else 2)
-    u, v = {0: (1, 2), 1: (0, 2), 2: (0, 1)}[axis]
-    return np.stack([g[:, u], 1.0 - g[:, v]], axis=1)
+    side = _group(nrm)
+    u, v = {0: (1, 2), 1: (0, 2), 2: (0, 1)}[side[0]]
+    tu, tv = BOX_TURN[side]
+    return np.stack([1.0 - g[:, u] if tu else g[:, u], g[:, v] if tv else 1.0 - g[:, v]], axis=1)
 
 
 def _bary(t, a, x, y):

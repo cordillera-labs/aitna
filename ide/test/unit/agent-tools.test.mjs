@@ -7,11 +7,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  TOOL_SPECS, TOOL_NAMES, TOOL_HANDLERS, REWRITE_OPS, EDIT_OPS,
+  START_IDEAS, TOOL_SPECS, TOOL_NAMES, TOOL_HANDLERS, REWRITE_OPS, EDIT_OPS,
   toOpenAiTools, dispatchTool, compactDiagnostics, compactRealize, compactOutline,
   clampList, clampText, numberLines, summarizeArgs, round4,
 } from "../../src/agent/tools.js";
 import { loadSettings, saveSettings, isConfigured, AGENT_SETTINGS_KEY } from "../../src/agent/settings.js";
+import { createRevisions } from "../../src/agent/revisions.js";
 import { registerWebMcp } from "../../src/agent/webmcp.js";
 import { buildSystemPrompt } from "../../src/agent/prompt.js";
 import { LANGUAGE_PAGES } from "../../src/docs/language-index.js";
@@ -36,7 +37,7 @@ function fakeHost(overrides = {}) {
 }
 
 test("every declared tool has a handler, and every handler is declared", () => {
-  assert.deepEqual([...TOOL_NAMES].sort(), Object.keys(TOOL_HANDLERS).sort());
+  assert.deepEqual([...TOOL_NAMES, START_IDEAS.name].sort(), Object.keys(TOOL_HANDLERS).sort());
 });
 
 test("each tool schema is a closed object schema with a description", () => {
@@ -110,6 +111,32 @@ test("every edit tool attaches the checker's verdict — the loop's grading sign
   const written = await dispatchTool(host, "set_source",
     { source: "x", diagnostics: undefined });
   assert.equal(written.ok, true);
+});
+
+test("a write names its revision, and a changed text comes back with what changed", async () => {
+  const revisions = createRevisions();
+  let text = "a = shape {\n  part p = cube(1)\n}";
+  const setSource = async (next, revision) => {
+    const now = revisions.conflict(revision, "a", text);
+    if (now) return { ok: false, conflict: { path: "a.aitna", ...now } };
+    text = next;
+    return { ok: true, diagnostics: [], revision: revisions.of("a", text) };
+  };
+  const host = fakeHost({ setSource, getSource: () => ({ path: "a.aitna", source: text, revision: revisions.of("a", text) }) });
+  const read = await dispatchTool(host, "get_source", {});
+  text = text.replace("cube(1)", "cube(2)");
+  const refused = await dispatchTool(host, "set_source", { source: "mine", revision: read.revision });
+  assert.equal(refused.ok, false);
+  assert.equal(refused.changes, "  a = shape {\n-   part p = cube(1)\n+   part p = cube(2)\n  }");
+  assert.match(refused.source, /2 \|   part p = cube\(2\)/);
+  const blind = await dispatchTool(host, "set_source", { source: "mine" });
+  assert.deepEqual([blind.ok, blind.changes, blind.revision], [false, undefined, refused.revision]);
+  const written = await dispatchTool(host, "set_source", { source: "mine", revision: refused.revision });
+  assert.equal(written.ok, true);
+  assert.equal((await dispatchTool(host, "set_source", { source: "more", revision: written.revision })).ok, true);
+  assert.notEqual(revisions.of("a", "x"), revisions.of("b", "x"), "two designs with one text");
+  for (const name of ["set_source", "edit_source", "apply_rewrite"])
+    assert.ok(TOOL_SPECS.find((t) => t.name === name).input_schema.required.includes("revision"), name);
 });
 
 test("a refused edit reports the refusal and does not claim a diagnostics run", async () => {
@@ -305,4 +332,14 @@ test("the system prompt lists each page", () => {
   const prompt = buildSystemPrompt("SHEET");
   for (const { name } of LANGUAGE_PAGES) assert.ok(prompt.includes(`\`${name}\``), name);
   assert.ok(prompt.endsWith("SHEET"));
+});
+
+test("only an outside agent gets the tool that names a checkpoint", async () => {
+  let provided = null;
+  const names = [];
+  registerWebMcp({ ...fakeHost(), saveCheckpoint: async (name) => { names.push(name); return { ok: true }; } },
+    { modelContext: { provideContext: (arg) => { provided = arg; } } });
+  assert.ok(!TOOL_NAMES.includes("save_checkpoint"));
+  await provided.tools.find((t) => t.name === "save_checkpoint").execute({ name: "a lid" });
+  assert.deepEqual(names, ["a lid"]);
 });

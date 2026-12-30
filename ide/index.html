@@ -16,9 +16,9 @@
     <div class="file-actions" aria-label="design files">
       <select id="file-select" aria-label="open design"></select>
       <button id="new-btn" title="start a new design">new</button>
-      <button id="import-btn" title="load one or more .aitna files into this browser">open</button>
+      <button id="import-btn" title="load .aitna files, or a design with its history, into this browser">open</button>
       <button id="delete-btn" title="delete this local design from this browser">delete</button>
-      <input id="import-input" type="file" accept=".aitna,text/plain" multiple hidden>
+      <input id="import-input" type="file" accept=".aitna,.aitna-history,text/plain" multiple hidden>
       <!-- Designs live in THIS BROWSER's storage; there is no server copy. -->
       <span id="ws-note" class="note-inline">saved in this browser</span>
     </div>
@@ -26,6 +26,7 @@
       <summary>export</summary>
       <div class="export-popover">
         <button id="save-btn" title="download source · Ctrl+S">source .aitna</button>
+        <button id="export-history-btn" title="download this design with every version of it, as one file">with history</button>
         <label for="target-select">GLB target</label>
         <!-- The target consumer profile the GLB is lowered for. -->
         <select id="target-select" title="target consumer profile for the exported GLB">
@@ -118,6 +119,7 @@
       </select>
     </label>
     <button id="mobile-export-source-btn" type="button">export .aitna</button>
+    <button id="mobile-export-history-btn" type="button">export with history</button>
     <label class="mobile-target-label">GLB target
       <select id="mobile-target-select" title="target consumer profile"></select>
     </label>
@@ -184,6 +186,8 @@
                 data-tip="Structure" title="show structure tree" aria-pressed="false"></button>
         <button id="mode-variants" class="editor-rail-ico" type="button"
                 data-tip="Variants" title="show model variants" aria-pressed="false"></button>
+        <button id="mode-history" class="editor-rail-ico" type="button"
+                data-tip="History" title="show every version of this design" aria-pressed="false"></button>
       </nav>
       <div id="editor-body">
         <nav id="editor-tabs">
@@ -196,6 +200,7 @@
             <section id="variant-sheet" aria-label="variation sheet" hidden></section>
             <div id="variant-params"></div>
           </div>
+          <div id="history-view" hidden></div>
           <div id="source-view"></div>
         </div>
       </div>
@@ -203,24 +208,43 @@
     <div class="lay-gutter" id="gutter-editor" title="drag to resize · double-click to hide"></div>
     <section id="view-pane">
       <canvas id="gl"></canvas>
-      <!-- The staged preview's own status (plan Part F). It names the consumer
-           profile the pixels actually are, and reports the channels the
-           exported clip does not carry. Both facts stop the beauty view from
-           implying a fidelity or a motion the file does not hold. -->
-      <div id="staged-bar" hidden aria-live="polite">
-        <span id="staged-note"></span>
-        <span id="staged-coverage" class="staged-warn" hidden></span>
-        <button id="staged-exit-btn" type="button">exit staged</button>
+      <!-- The layout keeps the texts and the controls over the model apart, at every width. -->
+      <div id="view-over">
+        <div id="view-head">
+          <div id="view-says">
+            <!-- The staged preview's own status (plan Part F). It names the consumer
+                 profile the pixels actually are, and reports the channels the
+                 exported clip does not carry. Both facts stop the beauty view from
+                 implying a fidelity or a motion the file does not hold. -->
+            <div id="staged-bar" hidden aria-live="polite">
+              <span id="staged-note"></span>
+              <span id="staged-coverage" class="staged-warn" hidden></span>
+              <button id="staged-exit-btn" type="button">exit staged</button>
+            </div>
+            <!-- The viewport shows another version of the design. Nothing of the work changes
+                 until the reader chooses "Continue from here". -->
+            <div id="look-bar" role="status" hidden>
+              <span id="look-text"></span>
+              <button id="look-continue-btn" type="button">Continue from here</button>
+              <button id="look-back-btn" type="button">Back</button>
+            </div>
+            <div id="viewport-context" aria-live="polite">no selection · select</div>
+          </div>
+          <aside id="controls"></aside>
+        </div>
+        <div id="view-foot">
+          <div id="viewport-feedback" aria-live="polite"></div>
+          <div id="ideas-float"></div>
+          <div id="view-states">
+            <!-- Ruling P3 (live-edit plan): while a new build runs, or after a build
+                 that failed, the viewport keeps the last good render and says that
+                 it is stale. It also says when the textures are a preview bake. -->
+            <div id="render-state" aria-live="polite"></div>
+            <div id="motion-state" aria-live="polite"></div>
+          </div>
+        </div>
       </div>
-      <div id="viewport-context" aria-live="polite">no selection · select</div>
-      <div id="viewport-feedback" aria-live="polite"></div>
-      <!-- Ruling P3 (live-edit plan): while a new build runs, or after a build
-           that failed, the viewport keeps the last good render and says that
-           it is stale. It also says when the textures are a preview bake. -->
-      <div id="render-state" aria-live="polite"></div>
-      <div id="motion-state" aria-live="polite"></div>
       <div id="vtoolbar"></div>
-      <aside id="controls"></aside>
     </section>
     <div class="lay-gutter" id="gutter-side" title="drag to resize"></div>
     <section id="side-pane">
@@ -256,7 +280,10 @@
             <div id="chat-log"></div>
             <div id="chat-input-row">
               <textarea id="chat-input" rows="2" placeholder="ask aitna…"></textarea>
-              <button id="chat-send">send</button>
+              <div id="chat-go">
+                <div id="chat-counts" role="radiogroup" aria-label="how many ideas"></div>
+                <button id="chat-send">send</button>
+              </div>
             </div>
             <div class="note">the agent drives this IDE with your own model credential</div>
           </div>

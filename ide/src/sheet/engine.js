@@ -1,12 +1,12 @@
 /**
  * The variation sheet's engine: builds the planned cells and draws them.
  *
- * The engine owns its workers. A small POOL of core workers (`core-worker.js`)
- * compiles and realizes the cells, and ONE render worker (`render-worker.js`)
- * draws them. The live model keeps its own compile worker and build worker, so
- * an edit or a slider never waits behind a sheet. The workers start with the
- * sheet and stop with it: an idle page holds no extra wasm memory and no extra
- * WebGL context.
+ * A few core workers (`core-worker.js`) compile and realize the cells, and ONE render
+ * worker (`render-worker.js`) draws them. `client` gives a core worker: the page passes the
+ * leases of its pool (`agent/pool.js`). The live model keeps its own compile worker and build
+ * worker, so an edit or a slider never waits behind a sheet. The render worker starts with the
+ * sheet and stops with it, and an idle pool stops its workers: an idle page holds no
+ * extra wasm memory and no extra WebGL context.
  *
  * A cell ends in one of these states, and no cell is ever dropped:
  *   built      it has an image; `warning` names the parts that did not build
@@ -54,8 +54,10 @@ export function partWarning(drops = [], advisories = []) {
     ? `${lines.length} part${lines.length === 1 ? "" : "s"} missing. ${lines.join(" · ")}` : "";
 }
 
-function coreClient(onCrash) {
+/** One core worker that holds one request at a time. `module` is a compiled wasm module, or null. */
+export function coreClient(onCrash, module = null) {
   const worker = new Worker(new URL("../core-worker.js", import.meta.url), { type: "module" });
+  if (module) worker.postMessage({ op: "init", module });
   let waiting = null;           // a pool worker holds one request at a time
   const settle = (reply) => {
     const w = waiting;
@@ -87,15 +89,19 @@ function coreClient(onCrash) {
 
 /**
  * Build one sheet. `job` is the SNAPSHOT it builds from: `{ source, path,
- * overlays, shape, target }`; a cell with a `source` of its own shows that program. `solo`
- * gives each cell its own framing. `onCell(index, state)` reports each change of a cell; a
+ * overlays, shape, target }`; a cell with a `source` of its own shows that program.
+ * `onCell(index, state)` reports each change of a cell; a
  * built cell can report again, with a new bitmap, when the shared framing
  * moves. Answers `{ done, cancel }`; `done` never rejects and resolves to
  * `{ cancelled, firstMs, totalMs }`.
+ *
+ * The history draws its pictures with this engine too. There a cell has a `job` of its own,
+ * The pictures of the options do too, with a `source` for each cell. `each` gives each cell its
+ * own camera, and `rules: false` leaves the `where` rules alone.
  */
 export function buildSheet({ cells, job, direction, width, height, timeoutMs, direct = false,
-                             shaders = true, solo = false,
-                             workers = poolSize(), onCell }) {
+                             shaders = true, each = false, rules = true,
+                             workers = poolSize(), client: makeClient = coreClient, onCell }) {
   const started = performance.now();
   const queue = [...cells];
   const open = new Set(cells.map((cell) => cell.index));   // cells with no final state
@@ -140,7 +146,7 @@ export function buildSheet({ cells, job, direction, width, height, timeoutMs, di
     else if (data.op === "fatal") fatal(data.error);
     else if (data.op === "done") end(false);
   };
-  painter.postMessage({ op: "init", width, height, direction, solo });
+  painter.postMessage({ op: "init", width, height, direction, each });
 
   // Check the cell's values as source defaults. Answers a final state, or `{}`.
   async function judge(client, cell, deadline) {
@@ -169,18 +175,19 @@ export function buildSheet({ cells, job, direction, width, height, timeoutMs, di
       const cell = queue.shift();
       onCell(cell.index, { state: "building" });
       if (!client) {
-        const mine = coreClient(() => { if (client === mine) drop(); });
+        const mine = await makeClient(() => { if (client === mine) drop(); });
+        if (over) { mine.stop(); return; }
         client = mine;
         pool.add(mine);
       }
-      const { target, shape, ...module } = job;
+      const { target, shape, ...module } = cell.job || job;
       if (cell.source) module.source = cell.source;
       const deadline = performance.now() + timeoutMs;
       gen++;
       const notes = [];
       // A program of its own is a part of a checked design, with no `where` rule. It can hold a
       // `let` that reads a part it left out: the checker refuses that, and the build does not.
-      const judged = cell.source ? {} : await judge(client, cell, deadline);
+      const judged = rules && !cell.source ? await judge(client, cell, deadline) : {};
       if (over) return;
       if (judged.state) { close(cell.index, judged); continue; }
       if (judged.note) notes.push(judged.note);

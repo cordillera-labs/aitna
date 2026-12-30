@@ -10,6 +10,11 @@ const CHROMIUM = process.env.CHROMIUM_PATH || "/snap/bin/chromium";
 const PORT = Number(process.env.AITNA_REGRESSION_PORT || 55180);
 const HOST = `http://127.0.0.1:${PORT}`;
 
+// No test touches the network. A stand-in (`context.route`) answers a request, but the browser
+// opens a connection to the host of a navigation before the stand-in sees it, and it calls its
+// own services too. So no name has an address here.
+export const NO_NETWORK = ["--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1"];
+
 async function waitForServer(timeoutMs = 20_000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -50,7 +55,7 @@ export async function startBrowserHarness({ preview = false } = {}) {
     browser = await chromium.launch({
       executablePath: CHROMIUM,
       headless: true,
-      args: ["--no-sandbox", "--use-angle=swiftshader"],
+      args: ["--no-sandbox", "--use-angle=swiftshader", ...NO_NETWORK],
     });
   } catch (error) {
     server.kill("SIGTERM");

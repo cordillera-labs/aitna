@@ -37,6 +37,7 @@ pub mod chart;
 pub mod checker;
 pub mod compile;
 pub mod csg;
+mod csg_store;
 pub mod curve;
 /// Whether a `param` reaches a shape through its DOF expressions alone.
 pub mod dof_reach;
@@ -83,6 +84,8 @@ pub mod wire6;
 /// Which `hull(…)` gives a flat region: the level of an expression in the text.
 pub mod level;
 pub mod lexer;
+/// From a param to the numbers that it reaches, as a program (instant sliders).
+pub mod link;
 pub mod loft;
 pub mod mat4;
 pub mod modules;
@@ -137,6 +140,7 @@ mod symmetry;
 pub mod synthesize;
 /// The procedural-pattern rasterizer — a `TextureDef` baked to a raster the GLB
 /// can carry.
+pub mod suppress;
 pub mod texbake;
 /// The decode elaboration of image leaves (texture-sort plan §2.6, R15).
 pub mod texdecode;

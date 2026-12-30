@@ -13,9 +13,9 @@ export const DOC_TOOL_SPECS = [
     name: "search_docs",
     description:
       "Find the language page for a subject. Each page is short: a tested program, the rules, and the "
-      + "usual mistakes with their codes. Call it before you write materials, textures, wood, metal, glass, "
-      + "light, decals, wear or a fracture, and when a diagnostic code is not clear. Words of other tools "
-      + "work too (\"principled BSDF\", \"color ramp\", \"shatter\").",
+      + "usual mistakes with their codes. Call it before you write a construct that is not in the design yet "
+      + "(a joint, a sweep, a material, a pattern, a row of copies), and when a diagnostic code is not clear. "
+      + "Words of other tools work too (\"principled BSDF\", \"rig\", \"chamfer\").",
     input_schema: {
       type: "object", additionalProperties: false, required: ["words"],
       properties: { words: { type: "string", description: "What to look for, for example `brushed metal` or `E-SORT`." } },
@@ -72,7 +72,7 @@ export const DOC_TOOL_HANDLERS = {
   },
 };
 
-/** The list of the pages for the system prompt. */
+/** The list of the pages for the system prompt. The words of other tools are for `search_docs` alone. */
 export function pageList() {
-  return LANGUAGE_PAGES.map((p) => `- \`${p.name}\`: ${p.summary} Also: ${p.also}.`).join("\n");
+  return LANGUAGE_PAGES.map((p) => `- \`${p.name}\`: ${p.summary}`).join("\n");
 }

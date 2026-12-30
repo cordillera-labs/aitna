@@ -28,6 +28,19 @@ the frame law of a rail, a body that bends (posed form), moving sizes, and the f
 **Rules of the landings.** CI starts only on a PR to `main` that has no conflict. Merge main into a
 stacked branch after each landing. A golden or a baseline moves only with a reason in the PR.
 
+## 2026-12-29 — the history of a design in the IDE (branch `local/edit-tree`)
+
+BUILT, waits for review: the History tab, the store, the comparison and the history file. `ide/README.md`,
+"The history", has the table of the actions. Named checkpoints, with the small edits in a row
+between them, are BUILT too (DECISIONS, "Checkpoints are the map"). PROPOSED, waits for a ruling: what
+Ctrl-S does (today it downloads the `.aitna` file). Next: agents on
+branches of their own (`agent-plans/2026-12-30-parallel-agents.md`): all four slices are BUILT, the start of several ideas from
+the chat (slice 3) on `local/chat-ideas`, and the live models side by side, with their sliders and one clock
+(slice 4). Open: the instant sliders in the models side by side. The models share equal
+materials on the graphics processor, and the program of an instant slider writes into a material. So each
+model first needs its own copy of the materials that move, and a search for its program (two compiles) in a worker
+of the pool.
+
 ## 2026-12-30 — a param picks a named thing (branch `feat/named-choices`)
 
 BUILT in both kernels, the review, the editor and the docs: `param x: Shape in <a, b> = a`. One AST pass
@@ -40,14 +53,19 @@ of an option names no line.
 ## 2026-12-29 — a clip moves, turns and scales a part with no joint (branch `fix/anim-scale-channel`)
 
 BUILT: AF-303, with AF-272 and AF-302. `rust/aitna-core/src/part_motion.rs` holds the method, and `DECISIONS.md`,
-"Animation lowers to node-TRS + morph weights", holds the rule. Open: AF-304 (`animate` with the name of a DOF),
-and the three limits in `TECH_DEBT.md`. A size that changes the SHAPE is still reported and not exported.
+"Animation lowers to node-TRS + morph weights", holds the rule. AF-304 (`animate` with the name of a DOF) is BUILT too. Open:
+the three limits in `TECH_DEBT.md`. A size that changes the SHAPE is still reported and not exported.
 
 ## 2026-12-29 — the direct viewport (MERGED as #52)
 
 BUILT, and the default of the IDE by a ruling of the user: `agent-plans/2026-11-10-direct-threejs-target.md`, §9.
 Patterns run in the fragment shader, and only a changed part is sent. Open: the frame time on a phone and
 on a real graphics card is not measured.
+
+**Instant sliders** (branch `feat/instant-sliders`, §10 of the same plan) are BUILT: a slider of a material or
+of a joint shows its value in the next frame, with no compile. 28 of the 98 sliders of the corpus are instant.
+Waiting for a ruling: the vertices of a part as functions of the params, and the mean of a pattern
+(TECH_DEBT, "The mean of a pattern under a `smoothstep` depends on the pitch").
 
 ## 2026-12-29 — `speedway`, a whole racetrack (branch `feat/racetrack-showcase`)
 
@@ -1686,8 +1704,8 @@ radius-blind, and it rides the wire.
    needs Blender 5.x and about 25 minutes of whole-corpus build, so an on-demand
    gate would be unrunnable in CI and unrunnable for a contributor with no
    Blender. Only `--bake-goldens` needs one. The golden is the RAW rule
-   (suppression is recorded per advisory, not applied), because the port has no
-   `# aitna-ignore` scanner yet.
+   (suppression is recorded per advisory, not applied). The port sends the rows that an
+   `# aitna-ignore` directive covers in its own field, `silenced`, and the gate grades them too.
 
    THE GRADE: 291 corpus assets, 271 PASS, 0 FAIL, 4 no-shape, 16 assets carrying
    63 pinned divergences. Every divergence is enumerated in
