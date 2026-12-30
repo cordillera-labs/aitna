@@ -3470,7 +3470,10 @@ def _overlap_depth(xsoup, ybvh, ysoup, ybox, band, floor=0.0, confirm=False):
         belongs to the measure and not to one kernel's ray."""
         if any(c[k] < ymn[k] or c[k] > ymx[k] for k in range(3)):
             return False
-        return (R.bvh_parity_inside(ybvh, c)
+        # `shin_bone` of `strider_mech` lies in `shin` as drawn, and +Z runs along the
+        # edge where bone and pad meet: all four corners read as outside.
+        return ((R.bvh_parity_inside(ybvh, c)
+                 or (confirm and R.bvh_parity_inside(ybvh, c, R.SKEW)))
                 and not R.on_surface(ysoup, tuple(c), rad)
                 and (not confirm or R.winds(ysoup, c)))
 
@@ -3962,6 +3965,12 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
     def relative(w, a, b):
         return w.get(b, still_at).inverted() @ w.get(a, still_at)
 
+    def tolerance(da, db, reachable=reachable):
+        """The penetration threshold: the game-asset allowance, or surface tolerance
+        at the mechanism tier (any real penetration is a fail)."""
+        small = min(da, db)
+        return max(1e-5, 5e-4 * small) if reachable else max(2e-4, 0.02 * small)
+
     def pair_groups(a, b):
         """`[[body a, body b, eps, rest map, [(pose, map), …]], …]`: the poses that
         can fire, by the meshes and the baseline they share."""
@@ -3979,10 +3988,7 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
                                 for i in range(4) for k in range(4))), None)
             if rel0 is None:
                 continue                # still at each rest
-            small = min(da, db)
-            # penetration threshold: the game-asset allowance, or surface
-            # tolerance at the mechanism tier (any real penetration is a fail)
-            eps = max(1e-5, 5e-4 * small) if reachable else max(2e-4, 0.02 * small)
+            eps = tolerance(da, db)
             g = groups.setdefault((ba, bb, tuple(x for row in rel0 for x in row)),
                                   [ba, bb, eps, rel0, {}])
             g[4].setdefault(tuple(x for row in rel for x in row), (s, rel))
@@ -4017,6 +4023,27 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
                                worst - beat, eps / 16.0)
         return (worst, pose, base) if worst - base > beat else None
 
+    def kept(a, b, s):
+        """Do the poses move the pair, and does each one keep the overlap of the rest
+        pose `s`? A change is a `measure` that fires from the rest pose to the other, or
+        back, over the surface tolerance: the corners of a bent arm change by 1 to 2 % of
+        the part. A pose with another mesh is a change."""
+        slot, now, _ = at[s]
+        ba, bb, rest = slot[a][0], slot[b][0], relative(now, a, b)
+        eps, seen = tolerance(solids[ba][2], solids[bb][2], True), [rest]
+        for t, (slot, now, _) in enumerate(at):
+            if a not in slot or b not in slot or (slot[a][0], slot[b][0]) != (ba, bb):
+                return False
+            rel = relative(now, a, b)
+            if any(all(abs(r[i][k] - rel[i][k]) < 1e-6 for i in range(4) for k in range(4))
+                   for r in seen):
+                continue
+            if (measure(ba, bb, eps, rel, {0: (s, rest)}, eps)
+                    or measure(ba, bb, eps, rest, {0: (t, rel)}, eps)):
+                return False
+            seen.append(rel)
+        return len(seen) > 1
+
     out = []
     names = sorted({n for slot in slots for n in slot})
     for i, a in enumerate(names):
@@ -4028,6 +4055,17 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
             if found is None:
                 continue                # the motion creates no penetration
             worst, pose, base = found
+            if poses[pose][1] == REST_POSE:
+                if kept(a, b, pose):
+                    continue            # a wheel that turns in the road
+                drawn = f", against ~{base:.3f} as drawn" if base >= 5e-4 else ""
+                out.append({
+                    "code": "W-CLASH", "parts": [a, b], "depth": worst, "rest": base, "still": True,
+                    "msg": (f"the rest values of the joints put '{a}' and '{b}' through each "
+                            f"other (penetrating ~{worst:.3f}{drawn}) — the still model shows "
+                            f"it. Change a `rest:` value or the default of its param, move the "
+                            f"pivot, or reshape the parts to clear.")})
+                continue
             span = ("somewhere in their DOF range" if reachable
                     else "during the declared animation")
             at_rest = f", against ~{base:.3f} at rest" if base >= 5e-4 else ""
@@ -4039,8 +4077,12 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
                         f"~{worst:.3f}{at_rest}) — a real mechanism never sweeps one part "
                         f"through another. Bound the DOF domain to the clear "
                         f"range, move the pivot, or reshape the parts to clear.")})
-    return out + lean_advisories(models[0], rails, poses, slots[0], solids,
-                                 [set(a["parts"]) for a in out])
+    # `W-LEAN` names the correction, so it goes before a clash of the rest pose.
+    moving = [a for a in out if not a.get("still")]
+    lean = lean_advisories(models[0], rails, [p for p in poses if p[1] != REST_POSE],
+                           slots[0], solids, [set(a["parts"]) for a in moving])
+    return [a for a in out if not a.get("still")
+            or not any(set(a["parts"]) <= set(b["parts"]) for b in lean)] + lean
 
 
 LEAN_RANGE, LEAN_WINDOW = 60, 20        # degrees
@@ -4225,6 +4267,9 @@ def _clash_solids(models, objs):
     return slots, solids
 
 
+REST_POSE = "the rest pose"
+
+
 def _clash_poses(sd, samples, reachable, box_samples):
     """`(models, [(dofs, label, model, [rest dofs, …]), …])`: the pose plan of
     `W-CLASH`. Model 0 is the model of the review. The others are those that a param
@@ -4268,6 +4313,11 @@ def _clash_poses(sd, samples, reachable, box_samples):
                     label, size, rests))
         return size
 
+    # 0. the rest pose, against the parts AS DRAWN: each DOF at 0, and a `travel` at its
+    #    rest, because its part has no other place (AF-423, the module note of clash.rs)
+    drawn = {j["name"]: rest[j["name"]] if j["kind"] == "travel" else 0.0 for j in joints}
+    if drawn != rest:
+        out.append((dict(rest), REST_POSE, 0, [drawn]))
     # 1. the declared-animation path (both tiers)
     for i in range(n if movers else 0):
         pose([(nm, t[i], j) for (nm, _, j), t in zip(movers, tracks)],

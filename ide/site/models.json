@@ -12,6 +12,15 @@
       "manual": { "show": 0 }
     },
     {
+      "name": "bombe_chest",
+      "source": "aitna/gallery/bombe_chest.aitna",
+      "title": "Bombé chest",
+      "text": "A chest of drawers with a bulging front. Every piece is cut from a solid block, so the grain of the wood and the veins of the marble run through it.",
+      "alt": "A dark wooden chest of three drawers with a curved front, brass handles and a marble top.",
+      "view": [-4.2, -7.6, 3.6],
+      "manual": { "show": 0 }
+    },
+    {
       "name": "planetary_gearbox",
       "source": "aitna/gallery/planetary_gearbox.aitna",
       "title": "Planetary gearbox",
