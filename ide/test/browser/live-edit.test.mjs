@@ -333,8 +333,11 @@ test("a newer edit stops the motion of an older build", { timeout: 240_000 }, as
       await sleep(10);
       if (!t.isBuilding() && !t.motionState().pending && t.tracksTest() && !t.renderState().failed) break;
     }
-    await sleep(100);
-    const recs = t.pipelineTimings().filter((x) => x.start >= from && !x.background);
+    // The motion time is written when the next frame is drawn. A loaded machine can
+    // need more than 100 ms for that frame.
+    const records = () => t.pipelineTimings().filter((x) => x.start >= from && !x.background);
+    for (let i = 0; i < 1000 && !(records().at(-1)?.motion_ms > 0); i++) await sleep(10);
+    const recs = records();
     return { broken, recs, phase: t.motionState() };
   }, [slowMotion(1.4, 2), `${slowMotion(1.4, 2)}\nshape {`, slowMotion(1.5, 2)]);
   assert.deepEqual(r.broken, { pending: false, badge: "", tracks: false });

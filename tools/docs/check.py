@@ -39,8 +39,9 @@ INDEX = P.DOCS / "index.md"
 LINES = 120          # a page is one screen, more or less
 CODE = re.compile(r"\b[EWINS]-[A-Z][A-Z0-9-]*[A-Z0-9]\b")
 SIGNATURE = re.compile(r"<!-- signature (\w+) -->\n(?:.*?<!-- end -->\n)?", re.S)
-# The check bakes small textures for speed, so a fine pattern does not fit in them.
-OF_THE_SMALL_BAKE = {"W-TEX-DENSITY"}
+# The check bakes small textures for speed, so a fine pattern does not fit in them. And the objects of a
+# picture can stand side by side with no contact.
+OF_THE_PICTURE = {"W-TEX-DENSITY", "W-FLOAT"}
 
 
 # ── the generated parts ──────────────────────────────────────────────────────
@@ -116,7 +117,7 @@ def build(path):
     # `I-` of the review is advice, such as an `attach` for two parts that only touch
     found = {a["code"] for a in review.get("advisories", ()) if a["code"][0] != "I"} | set(CODE.findall(said))
     lost = [f"{k}: {v}" for part in ("part_errors", "finish_errors") for k, v in review.get(part, {}).items()]
-    return found - OF_THE_SMALL_BAKE, said if failed else review.get("error") or "; ".join(lost)
+    return found - OF_THE_PICTURE, said if failed else review.get("error") or "; ".join(lost)
 
 
 def problems(programs, work):
