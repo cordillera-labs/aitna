@@ -218,6 +218,8 @@ pub fn realize_glb(
 /// need not be listed (`src`/`path` already carry it). Resolution is confined
 /// to a virtual `/ws` root and served purely from the overlay map — a missing
 /// import still reports as the owning part's `error`, never a panic.
+// The parameters are the call contract with `ide/src/core-worker.js`.
+#[allow(clippy::too_many_arguments)]
 #[wasm_bindgen]
 pub fn realize_glb_with_overlays(
     src: &str,
