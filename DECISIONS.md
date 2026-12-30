@@ -5837,7 +5837,7 @@ without the jump, option C."
   the larger reach belongs to its own call. So the form is continuous in each `k`. The formula, the laws
   and the times are in `agent-plans/2026-12-29-soft-form-one-field.md` §4 on `feat/rust-motion-clash`.
 - The new meshes of the four changed corpus files are approved, so their goldens may be baked again.
-- Open: if `weld(…, fillet:)` takes each solid, as `smoothmin` does now. The user judges from pictures.
+- `weld(…, fillet:)` takes each solid too (its own entry of 2026-12-29).
 - `superfrustum` stays reserved (DEFERRED).
 
 ## The sweep of a point is a path, and `helix` is a library function (RATIFIED by Alex, 2026-12-29)
