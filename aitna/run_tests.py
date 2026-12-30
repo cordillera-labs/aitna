@@ -985,6 +985,13 @@ thing = shape {
 }
 """
 
+POS["connect takes each layout with no body"] = """
+thing = shape {
+  part a = connect(radial(count: 3, radius: 1), radial(count: 3, radius: 1) |> move((0, 0, 1)))
+  part b = connect(linear(count: 3, offset: (1, 0, 0)), grid(rows: 1, cols: 3)) with strut(cyl, 0.04)
+}
+"""
+
 POS["one number stays a uniform size or step"] = """
 thing = shape {
   part a = cube(0.1) |> scale(2)

@@ -10601,9 +10601,11 @@ impl Sem {
                 };
                 if h == "connect" {
                     for (i, p) in pos.iter().take(2).enumerate() {
-                        let srt = self.infer(p).sort;
-                        if !matches!(srt.as_str(), s if s == FRAMESET || s == ANY || s == crate::types::EMPTY) {
-                            self.err_at(p.span, "E-SORT", connect_error(i, &srt));
+                        let ty = self.infer(p);
+                        // a layout with no body has the sort Group of an unknown element: its frames
+                        let frames = ty.sort == GROUP && ty.elem.as_deref().is_none_or(|e| e.sort == ANY);
+                        if !frames && ![FRAMESET, ANY, crate::types::EMPTY].contains(&ty.sort.as_str()) {
+                            self.err_at(p.span, "E-SORT", connect_error(i, &ty.sort));
                         }
                     }
                 }

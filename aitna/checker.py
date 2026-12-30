@@ -8352,9 +8352,11 @@ class Checker:
             return group_of(elem, *((UNIFORM, RIGGED) if self._stamp_is_rigged(e) else (UNIFORM,)))
         if h == "connect":
             for i, p in enumerate(e.pos):
-                srt = self.infer(p).sort
-                if i < 2 and srt not in (FRAMESET, "Any", EMPTY):
-                    self.err("E-SORT", vocab.connect_error(i, srt), p)
+                pt = self.infer(p)
+                # a layout with no body has the sort Group of an unknown element: its frames
+                frames = pt.sort == GROUP and (pt.elem is None or pt.elem.sort == "Any")
+                if i < 2 and pt.sort not in (FRAMESET, "Any", EMPTY) and not frames:
+                    self.err("E-SORT", vocab.connect_error(i, pt.sort), p)
             wexpr = e.clause_expr.get("with")
             if wexpr is not None:
                 w = wexpr

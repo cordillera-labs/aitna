@@ -49,6 +49,7 @@ fn the_checker_and_the_build_refuse_with_one_text() {
         ("part a = linear(count: 3, offset: 1) of { cube(0.1) }", NUMBER),
         ("part a = connect(cube(1), ring(count: 3, radius: 1))", CONNECT),
         ("part a = connect(ring(count: 3, radius: 1), (0, 0, 1))", CONNECT),
+        ("part a = connect(ring(count: 3, radius: 1), radial(count: 3, radius: 1) of { cube(0.1) })", CONNECT),
     ] {
         let (said, built) = both(part);
         assert!(said.len() == 1 && said[0].contains(text), "{part}: {said:?}");
@@ -65,6 +66,8 @@ fn the_repairs_build() {
         "part a = cube(1) |> rotate(0.25◌, point(0, 0, 1))",
         "part a = sweep(disc(0.05)) along segment((0, 0, 0), (0, 0, 1))",
         "part a = connect(ring(count: 3, radius: 1), ring(count: 3, radius: 2))",
+        "part a = connect(radial(count: 3, radius: 1), radial(count: 3, radius: 1) |> move((0, 0, 1)))",
+        "part a = connect(linear(count: 3, offset: (1, 0, 0)), grid(rows: 1, cols: 3))",
         // one number stays a uniform size or step
         "part a = cube(0.1) |> scale(2)",
         "part a = grid(rows: 2, cols: 2, gap: 1) of { cube(0.1) }",
