@@ -123,3 +123,14 @@ the old faces of the pieces (yes); if a break works on a hollow part.
    `2026-12-28-engine-ready-export.md`. Where the pieces go in a GLB (a second scene, hidden nodes, a second
    file) needs a test in Godot and Unity first, and a ruling.
 5. **The standard library:** metals and woods with real densities, finished materials with an `inside:`.
+
+## 7. How a person sees the break in the IDE (idea of Alex, 2026-12-29)
+
+**The explosion slider.** For a design with a `break`, the viewport shows a slider from 0 to 1. At 0 the
+pieces fit together. As the value goes up, each piece moves from the centre of its part, along the line to its
+own centre. It needs no physics and no rebuild: one offset for each piece. It is a control of the VIEW, not a
+`param`, so it changes no program and no export. It comes with step 3.
+
+**A real fall is a later option.** Rapier (Apache-2.0, WebAssembly) is a rigid body engine that a page can
+load only when a person asks for it. Measured from the npm package 0.21.0: 3.1 MB, 0.85 MB with brotli. It
+takes convex hulls and masses, which are the results of steps 1 and 4. Not decided.
