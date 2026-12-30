@@ -6,13 +6,6 @@
         "head"
       ],
       "suppressed": false
-    },
-    {
-      "code": "W-ZFIGHT",
-      "parts": [
-        "legs"
-      ],
-      "suppressed": false
     }
   ],
   "eval_skips": [],

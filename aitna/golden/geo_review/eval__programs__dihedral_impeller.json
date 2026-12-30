@@ -1,0 +1,15 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 14,
+  "ok": true,
+  "parts": [
+    "blades",
+    "disc_plate",
+    "hub"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/dihedral_impeller.aitna",
+  "shape": "dihedral_impeller",
+  "tier": "standard"
+}

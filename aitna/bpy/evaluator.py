@@ -5213,10 +5213,11 @@ class Env:
     _call_fuse = _call_weld   # `union` is NOT a weld alias — it's the infix ∪
 
     def _call_smoothmin(self, n: A.Call):
-        # binary smooth-minimum (organic field blend); `k:` = smoothness amount.
+        # binary smooth-minimum (organic field blend); `k:` = smoothness amount. It is 0.05 when
+        # the call has none, and a written 0 stays 0: the plain union.
         a = self.eval(n.pos[0])
         b = self.eval(n.pos[1])
-        k = float(self.named(n, "k", 0.05) or 0.05)
+        k = float(self.named(n, "k", 0.05))
         return G.Smin(a, b, k)
 
     # =================== booleans ===================

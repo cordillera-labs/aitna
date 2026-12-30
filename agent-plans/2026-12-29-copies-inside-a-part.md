@@ -2,7 +2,7 @@
 
 **Status: MEASURED, PARTLY RULED (2026-12-29).** The vertex merge (§5) is BUILT, see
 DECISIONS "Equal corners of a textured part are one vertex". Instancing and compression
-(§3, §4) are RULED as options (§5); their questions Q1 to Q3 are open.
+(§3, §4) are RULED as options (§5); their questions are open (§6).
 
 Related: AF-113 (equal PARTS share their vertices, BUILT), AF-216 (a copy of a boolean is
 computed again, build time only), `2026-12-28-engine-ready-export.md`,
@@ -109,7 +109,50 @@ Godot 4.9-dev reads neither. glTFast reads both, each with one more package.
   the target decides". An option that a named target does not support is an error.
 - Targets that read (b) first: three.js and Blender. Godot: off, for both options. Unity:
   instancing off until a run shows that thousands of GameObjects cost less than they give.
-- Q1. The least number of copies in a group: a constant, or a setting?
-- Q2. Does the place of a copy hold a scale? The gain is the trees. A shape with a length
-  that no matrix scales (`round`, `shell`) must keep its scale inside.
-- Q3. The bound on the error of compression, in metres.
+
+## 6. Open questions for the user
+
+Each one is a public name or a format choice. Nothing here is built.
+
+**Q1. The spelling of instancing.** The CLI writes a value after a space today
+(`--texture-size 1024`, `--target three`).
+
+| | Spelling | For | Against |
+|---|---|---|---|
+| A | `--instancing 50` | One option states "on" and the least number of copies in a group. That number decides the trade of §2 | The author must know a number |
+| B | `--instancing` | Shortest | A constant in the exporter decides the trade, and §2 shows no constant that is right for each model |
+| C | nothing: `--target three` turns it on | No new name | A target would change the form of a file, and the user ruled that it is an option |
+
+RECOMMENDATION: A, off when absent. `--instancing` with a target that cannot read it
+(`generic`, `godot`, `unity`, `unreal`) is an error that names the targets that can.
+
+**Q2. A scale in the place of a copy.** RECOMMENDATION: not in the first version. The rule of
+AF-113 and AF-216 (one key, a rigid place) then serves here too. On the speedway it gives
+115 MB at 50 copies, and the scale gives 107. Add it when a model with many trees needs it.
+
+**Q3. The form of compression.** Read in the source of each importer, except where noted:
+
+| | three.js | Blender 5.2 | Babylon 9.40 | glTFast | Godot 4.9-dev | Speedway | after gzip |
+|---|---|---|---|---|---|---|---|
+| `KHR_mesh_quantization` alone | yes | yes | yes | yes | no | 120.0 MB | 42.0 MB |
+| `EXT_meshopt_compression` | with a decoder that the page adds | yes | yes | with a package | no | 30.4 MB | 12.7 MB |
+| `KHR_draco_mesh_compression` | with a decoder that the page adds | yes | yes | with a package | no | 13.3 MB | 8.8 MB |
+
+The sizes are for the file of today, after the vertex merge and the short indices: 155.0 MB,
+and 49.2 MB after gzip. All use the 14-bit default of the tool, so each one loses precision.
+
+RECOMMENDATION: `--compress meshopt` first. It also shrinks the index list and the
+animations, and its decoder is small. Draco gives the smallest file, but its decoder is
+larger and it stores no animation. Quantization alone is not worth an option: it loses the
+same precision and saves 15 % after gzip.
+
+**Q4. The bound on the error.** The defaults of the tool moved the hills by 94 mm and the car
+shells by 28 mm. RECOMMENDATION: `--max-error 0.001`, in metres, needed with `--compress`,
+with no default at first. The exporter takes the fewest bits that hold the bound for each
+part, and it refuses a part that 16 bits cannot hold (a part of 2 km holds 16 mm at best). A
+message then names the part.
+
+**Q5. Who writes the encoder.** The Rust crate for meshoptimizer builds C++ code, and
+`aitna-core` has no C++ today; the wasm bundle would grow too. The other way is our own
+encoder of the vertex and index streams. RECOMMENDATION: decide after Q3, with the size of
+both measured.

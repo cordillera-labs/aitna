@@ -1,0 +1,26 @@
+# A crawler with one leg and two layouts: `mirror` makes the sides and `linear` the rows,
+# so no sign appears. `millipede_drone` threads `side: +1/-1` through each leg by hand.
+let shell_paint: Material = material(base_colour: (0.04, 0.16, 0.15), metallic: 0.5, roughness: 0.35)
+let chrome: Material = material(base_colour: (0.55, 0.58, 0.60), metallic: 1, roughness: 0.3)
+leg = shape {
+  param phase: angle = 0
+  param leg_len: length in 0.1..0.18 = 0.14
+  part limb = weld([segment_rod((0, 0, 0), (leg_len * 1.05, 0, 0.03)), segment_rod((leg_len * 1.05, 0, 0.03), (leg_len * 1.45, 0, -0.10)), sphere(0.015) |> move((leg_len * 1.45, 0, -0.10))])
+  joint reach = hinge limb to:(axis(segment((0, 0, -0.02), (0, 0, 0.02)))) -> a = -0.35 * cos(phase)
+  joint raise = hinge limb on reach to:(axis(segment((0, 0.02, 0), (0, -0.02, 0)))) -> b = 0.35 * max(0, sin(phase))
+  finish limb with: chrome
+}
+fn segment_rod(a: Vec, b: Vec): Solid = sweep(disc(0.011)) along segment(a, b)
+millipede_declared = shape {
+  param rings: count in <8, 10, 12> = 10
+  param wave_turns: scale in 1..2.5 = 1.6
+  param gait: angle in 0..tau = 0.6
+  animate gait loop period: 1.6
+  let run: length = 1.4
+  let ring_pitch: length = run / rings
+  part spine = linear(count: rings, offset: (0, ring_pitch, 0), at: (0, -run / 2, 0)) of { cyl(0.07, ring_pitch * 0.9) |> rotx(pi / 2) |> bevel(0.012) }
+  part head = sphere(0.09) |> move((0, run / 2 - 0.02, 0))
+  part legs = mirror(axis: x) of { linear(count: rings, offset: (0, ring_pitch, 0), at: (0, -run / 2, 0)) of { i: index -> leg(phase: gait + i * wave_turns * tau / rings) } |> move((0.076, 0, 0)) }
+  finish spine with: shell_paint
+  finish head with: shell_paint
+}

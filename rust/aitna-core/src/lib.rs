@@ -92,6 +92,7 @@ pub mod modules;
 pub mod outline;
 pub mod outline2;
 pub mod parser;
+pub mod part_motion;
 pub mod pathmath;
 /// A minimal PNG encoder — the container [`texbake`] writes a baked pattern into.
 pub mod png;
@@ -129,6 +130,7 @@ mod std_library;
 mod signatures;
 pub use signatures::nearest_name;
 pub mod solidify;
+mod symmetry;
 /// Blender-free face-selector synthesis for IDE paint authoring.
 pub mod synthesize;
 /// The procedural-pattern rasterizer — a `TextureDef` baked to a raster the GLB
