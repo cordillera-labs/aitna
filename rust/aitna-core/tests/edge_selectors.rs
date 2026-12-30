@@ -82,7 +82,11 @@ fn a_cut_that_is_built_narrower_speaks() {
     let handle = "cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.2)) |> move((0.15, 0, 0)))";
     let pipes = "cyl(0.1, 0.3) ∪ (cyl(0.05, 0.4) |> rotx(pi / 2))";
     let notch = "cyl(0.1, 0.2) ∖ (cube((0.3, 0.05, 0.4)) |> move((0.15, 0.003, 0)))";
+    // the wall beside the slot is 0.0135 thick (AF-424)
+    let channel = "cube((0.293, 0.054, 0.29)) ∖ box((-0.293, -0.0135, -0.0725), (0.293, 0.0135, 0.29))";
     for (solid, cut, built, kernel) in [
+        (channel, "round(0.0137)", Some("0.006750"), false),
+        (channel, "round(0.0067)", None, false),
         ("cube((1, 1, 0.06))", "bevel(0.05)", Some("0.03000"), false),
         ("cube((1, 1, 0.06))", "bevel(0.0305)", None, false), // 1.6 %
         ("cube((1, 1, 0.06))", "bevel(0.03)", None, false),

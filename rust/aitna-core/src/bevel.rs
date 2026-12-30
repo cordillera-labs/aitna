@@ -952,6 +952,19 @@ fn cut(
     Ok((!whole_width || !is_closed(whole) || is_closed(&out)).then_some(out))
 }
 
+/// True when each edge of `m` has one triangle on each side.
+fn is_closed(m: &Mesh) -> bool {
+    let mut open: HashMap<([u64; 3], [u64; 3]), i32> = HashMap::new();
+    for t in &m.tris {
+        let p = t.map(|v| bits(m.pos[v as usize]));
+        for (a, b) in [(p[0], p[1]), (p[1], p[2]), (p[2], p[0])] {
+            *open.entry((a, b)).or_default() += 1;
+            *open.entry((b, a)).or_default() -= 1;
+        }
+    }
+    open.values().all(|n| *n == 0)
+}
+
 /// The inner point `p` of an edge of `m`, moved onto that edge exactly, and the end of the
 /// edge past it, seen from `back`. `None` when `p` is a vertex already.
 ///
@@ -1214,19 +1227,6 @@ fn join_facets(
     let on = |p: Vec3| near.get(&key5(p)).copied().unwrap_or(p);
     let sel = sel.map(|s| s.iter().map(|(p, q)| (on(*p), on(*q))).filter(|(p, q)| p != q).collect());
     Some((out, sel))
-}
-
-/// True when each edge of `m` has one triangle on each side.
-fn is_closed(m: &Mesh) -> bool {
-    let mut open: HashMap<([u64; 3], [u64; 3]), i32> = HashMap::new();
-    for t in &m.tris {
-        let p = t.map(|v| bits(m.pos[v as usize]));
-        for (a, b) in [(p[0], p[1]), (p[1], p[2]), (p[2], p[0])] {
-            *open.entry((a, b)).or_default() += 1;
-            *open.entry((b, a)).or_default() -= 1;
-        }
-    }
-    open.values().all(|n| *n == 0)
 }
 
 /// The largest turn of a triangle that [`join_facets`] allows: about two facets of a cylinder.

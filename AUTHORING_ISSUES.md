@@ -7006,35 +7006,6 @@ gets folds, so the kernels do not do it. The right form is the offset of the exa
 
 ## AF-312 — a cut beside a narrow strip of a curved wall folds the wall
 
-**Kind:** a wrong surface, and nothing says so · both kernels · found with a picture of AF-310 (2026-12-30)
-
-**STATUS — OPEN.**
-
-**What happens.** The bar is lower than the hub, so its corner ends inside the wall:
-
-```
-t = shape {
-  part p = (cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.12)) |> move((0.15, 0, 0)))) ∖ cyl(0.05, 1) |> round(0.01)
-}
-```
-
-The corner of the bar is 0.001 from the end of one facet. That facet goes on above and below the bar, so none of its edges vanishes, and
-the limit of the cut does not see it. The cut takes the strip between the corner and the end of the facet, and goes 0.009 past it. The
-facet then lies on itself, with a part that looks inward: 0.003 of area in Rust, and two black marks in Blender. The mesh is closed, so no
-gate and no message reports it. The release 0.2.0 has the same fold, and its review has no row for it either.
-
-**How bad it looks.** In a picture of the mesh of Rust the fold is almost out of sight: it lies just behind the cut. The black marks are
-in Blender only. No program of the corpus has such a face.
-
-**What does not work.** The repair of AF-310 cannot be carried over: a point of the smooth edge that goes to the corner of the bar bends
-the next facet out of its plane, and the cut then makes a larger and visible fold. A try in Rust showed this (2026-12-30).
-
-**Proposed fix.** The offset of the exact curve, as for the open part of AF-310: the corner of the bar goes along the wall, and not along
-the plane of one facet. Until then a message can report the face: its offset outline crosses itself, and `boundary_is_simple` tests this
-for a face with a hole only (`W-CUT-WIDE`).
-
-## AF-312 — a cut beside a narrow strip of a curved wall folds the wall
-
 **Kind:** a wrong surface · both kernels · found with a picture of AF-310 (2026-12-30)
 
 **STATUS — REPORTED since 2026-12-30, not repaired.** The review gives `W-CUT-WIDE` with the place of the corner and the largest width that
@@ -7055,6 +7026,9 @@ gate reported it. The release 0.2.0 has the same fold, and its review has no row
 
 **How bad it looks.** In a picture of the mesh of Rust the fold is almost out of sight: it lies just behind the cut. The black marks are
 in Blender only. No program of the corpus has such a face.
+
+**What does not work.** The repair of AF-310 cannot be carried over: a point of the smooth edge that goes to the corner of the bar bends
+the next facet out of its plane, and the cut then makes a larger and visible fold. A try in Rust showed this (2026-12-30).
 
 **The repair** is parked with the open part of AF-310: DEFERRED, "The offset of the exact curve".
 
