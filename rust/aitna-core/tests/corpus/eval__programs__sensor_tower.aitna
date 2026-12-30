@@ -297,7 +297,7 @@ surface_radar = shape {
 
   let hub: Solid = cone(radius_base: 0.1, radius_top: 0.065, height: 0.09) |> move((0, 0, bearing_z + 0.045))
   let array_body: Solid = cube((span, 0.15, 0.15)) |> bevel(0.03) |> move((0, 0, bearing_z + 0.155))
-  let end_caps: Solid = weld(mirror(axis: x) of { cube((0.05, 0.162, 0.162)) |> bevel(0.03) |> move((span / 2 - 0.02, 0, bearing_z + 0.155)) })
+  let end_caps: Solid = weld(mirror(axis: x) of { cube((0.05, 0.162, 0.162)) |> bevel(0.025) |> move((span / 2 - 0.02, 0, bearing_z + 0.155)) })
   let aperture: Solid = box((-span / 2 + 0.08, 0.05, bearing_z + 0.115), (span / 2 - 0.08, 0.085, bearing_z + 0.195))
   part rotor = hub ∪ array_body ∪ end_caps ∪ aperture
 

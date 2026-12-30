@@ -127,10 +127,12 @@ use crate::modules;
 use crate::parser::unit_fn;
 use crate::texdecode;
 use crate::token::Span;
+use crate::fn_defaults;
 use crate::units;
 use crate::relations::{self, ReplacedKind};
 use crate::rigmath::DEFAULT_PERIOD;
-use crate::signatures::{builds_mesh_named, builds_mesh_operand, fn_args_error, lone_list_error, operand_names, signature_error, strut_error, two_sizes,
+use crate::signature_table::ANGLE_ARGS;
+use crate::signatures::{angle_in_degrees, arg_sort_error, degrees_repair, needs_error, builds_mesh_named, builds_mesh_operand, fn_args_error, lone_list_error, operand_names, signature_error, strut_error, two_sizes,
     UserCall, LONE_LIST, word_error, WITH_STRUT,
 };
 use crate::vecnorm::hypot2;
@@ -219,7 +221,12 @@ fn checked(
         s
     };
     match crate::picks::plan(program, base_dir, &resolver) {
-        Err(load_cache) => {
+        Err(mut load_cache) => {
+            let new = fn_defaults::expand(&[program], &[], base_dir, &resolver, &mut load_cache);
+            let (program, resolver) = match &new {
+                Some(e) => (e.roots[0].as_slice(), e.resolver.clone()),
+                None => (program, resolver),
+            };
             let ctx = ModuleCtx { resolver, load_cache, ..ModuleCtx::default() };
             let mut s = fresh(&Rc::new(RefCell::new(ctx)));
             s.run(program);
@@ -481,6 +488,7 @@ pub fn module_surface_with(
     // path always is), matching the reference recording its export surface. The
     // drivable `shape_sigs` are populated unconditionally in the pre-bind pass.
     let exports: BTreeMap<String, Type> = s.export_types.iter()
+        .filter(|(k, _)| !fn_defaults::is_variant(k))
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
     let sigs: BTreeMap<String, BTreeSet<String>> = s.shape_sigs.iter()
@@ -638,8 +646,8 @@ struct Sem {
     /// (values). The E-SHADOW-HEAD value rules read them (`fn_valued`,
     /// `fn_params`) — the port of `checker.py::_top_fns` / `_block_fns` /
     /// `_block_lets`.
-    top_fns: HashMap<String, Vec<String>>,
-    block_fns: Vec<HashMap<String, Vec<String>>>,
+    top_fns: HashMap<String, FnSig>,
+    block_fns: Vec<HashMap<String, FnSig>>,
     block_lets: Vec<HashMap<String, Expr>>,
     /// The source spans of the easing-word `Name`s at an Ease position of the
     /// `ease:` value being checked (`anim::ease_position_words`): `infer` types
@@ -1044,9 +1052,9 @@ impl Sem {
         let key = (self.in_shape.to_string(), name.to_string());
         let Some(e) = self.pick_values.get(&key).cloned() else { return };
         let n = self.diags.len();
-        let ty = self.infer(&e);
-        let want = ann_sort(kind).unwrap_or(ANY);
         let is_fn = self.fn_valued(&e, 0);
+        let ty = if is_fn { Type::new(ANY) } else { self.infer(&e) };
+        let want = ann_sort(kind).unwrap_or(ANY);
         if is_fn {
             let said = crate::picks::text_of(&e).unwrap_or_default();
             self.err_at(
@@ -1129,9 +1137,8 @@ impl Sem {
                 StmtKind::Let { name, value, .. } => {
                     self.top_lets.insert(name.clone(), value.clone());
                 }
-                StmtKind::Fn { name, params, .. } => {
-                    self.top_fns
-                        .insert(name.clone(), params.iter().map(|(p, _)| p.clone()).collect());
+                StmtKind::Fn { name, params, defaults, .. } => {
+                    self.top_fns.insert(name.clone(), FnSig::of(params, defaults));
                 }
                 _ => {}
             }
@@ -1205,7 +1212,10 @@ impl Sem {
                         self.in_shape = Rc::from("");
                     }
                 }
-                StmtKind::Fn { name, params, body, .. } => self.check_fn(name, params, body),
+                StmtKind::Fn { name, params, body, defaults, .. } => {
+                    self.cur_span = st.span;
+                    self.check_fn(name, params, body, defaults);
+                }
                 StmtKind::Let { name, value, .. } | StmtKind::Def { name, value } => {
                     self.cur_span = st.span;
                     self.let_fn_shadow(name, value);
@@ -1228,6 +1238,10 @@ impl Sem {
             }
         }
         self.check_endless(stmts);
+        // `let cube = big`: E-SHADOW-HEAD names the fault, and the fault gets one row
+        if self.diags.iter().any(|d| d.code == "E-SHADOW-HEAD") {
+            self.diags.retain(|d| !d.msg.contains(BARE_FN));
+        }
         // the decode elaboration of image leaves (`checker.py::run`, texture-sort
         // plan §2.6): one pure pass per file. A message names a line when the caller
         // gave the root source text (`check_full_src`), else a byte offset.
@@ -3910,7 +3924,7 @@ impl Sem {
         // 2. the timebase / over-domain / redundant-over sub-checks (run for EVERY
         //    channel, before the joint/param early returns — checker.py 2250-2252).
         self.check_timebase(st_name, st_period, st_rate, st_ease);
-        self.check_over_domain(st_name, st_domain);
+        self.check_over_domain(st_name, st_domain, body);
         self.redundant_over(st_name, st_domain, body);
         if !self.check_animate_name(st_name, body, &params, &rel.surviving_joint_names) {
             return;
@@ -4212,8 +4226,15 @@ impl Sem {
     /// `_check_over_domain` (checker.py 2202) — `animate … over <dom>` needs a
     /// RANGE (§3.6). A non-range operand (a vector, a bare scalar) is a loud
     /// E-SORT — without it a 2-vector slips into the manifest as a bogus sub-range.
-    fn check_over_domain(&mut self, st_name: &str, domain: Option<&Expr>) {
+    fn check_over_domain(&mut self, st_name: &str, domain: Option<&Expr>, body: &[Stmt]) {
         let Some(dom) = domain else { return };
+        if let (ExprKind::Range(lo, hi), Some("angle")) =
+            (&dom.kind, self.channel_kind(st_name, body).as_deref())
+        {
+            for e in [lo, hi] {
+                self.lint_plain_angle(&format!("`over` of the angle `{st_name}`"), e);
+            }
+        }
         let dt = self.infer(dom);
         if dt.sort == RANGE || dt.sort == ANY || dt.sort == crate::types::EMPTY {
             return;
@@ -4656,14 +4677,14 @@ impl Sem {
     /// The parameter names of the `fn` a call `name(…)` resolves to: a block-local
     /// fn first, then the current shape body, then file scope
     /// (`checker.py::_fn_stmt`).
-    fn fn_params(&self, name: &str) -> Option<Vec<String>> {
+    fn fn_params(&self, name: &str) -> Option<FnSig> {
         if let Some(ps) = self.block_fns.iter().rev().find_map(|f| f.get(name)) {
             return Some(ps.clone());
         }
         let in_body = self.shape_body.as_ref().and_then(|b| {
             b.iter().find_map(|st| match &st.kind {
-                StmtKind::Fn { name: n, params, .. } if n == name => {
-                    Some(params.iter().map(|(p, _)| p.clone()).collect())
+                StmtKind::Fn { name: n, params, defaults, .. } if n == name => {
+                    Some(FnSig::of(params, defaults))
                 }
                 _ => None,
             })
@@ -4671,13 +4692,23 @@ impl Sem {
         in_body.or_else(|| self.top_fns.get(name).cloned())
     }
 
+    /// The `fn` that an import alias exports under `member`.
+    fn module_fn(&self, alias: &str, member: &str) -> Option<FnSig> {
+        self.module_defs.get(alias)?.nodes.iter().find_map(|s| match &s.kind {
+            StmtKind::Fn { name, params, defaults, .. } if name == member => {
+                Some(FnSig::of(params, defaults))
+            }
+            _ => None,
+        })
+    }
+
     /// E-SHADOW-HEAD on a fn PARAMETER named after a head that receives a fn
     /// value: inside the body the parameter is then callable. Arguments match
     /// the evaluator's `call_fn` — a named argument first, else the positional
     /// slot. Port of `checker.py::_fn_arg_shadow`.
     fn fn_arg_shadow(&mut self, h: &str, pos: &[Expr], named: &[(String, Expr)], span: Span) {
-        let Some(params) = self.fn_params(h) else { return };
-        for (i, pn) in params.iter().enumerate() {
+        let Some(sig) = self.fn_params(h) else { return };
+        for (i, (pn, _)) in sig.params.iter().enumerate() {
             if !OPERATOR_HEADS.contains(&pn.as_str()) {
                 continue;
             }
@@ -4758,7 +4789,16 @@ impl Sem {
     }
 
     /// Check a function: params bind in a fresh scope, then the body is inferred.
-    fn check_fn(&mut self, name: &str, params: &[(String, Option<String>)], body: &Expr) {
+    fn check_fn(
+        &mut self,
+        name: &str,
+        params: &Vec<(String, Option<String>)>,
+        body: &Expr,
+        defaults: &fn_defaults::Defaults,
+    ) {
+        if fn_defaults::is_variant(name) {
+            return; // the check of its `fn` counts
+        }
         self.push();
         for (p, sort) in params {
             // `check_fn` (checker.py 762): every fn param MUST be annotated
@@ -4774,8 +4814,64 @@ impl Sem {
             self.flag_binding_shadows(p, "fn arg");
             self.bind(p, "arg", ann_type(sort.as_deref()));
         }
+        self.check_fn_defaults(name, params, defaults);
         self.infer(body);
         self.pop();
+    }
+
+    /// `_check_fn_defaults`: a default reads what the body reads. A fault of a default is a fault
+    /// of the `fn`, also when no call uses it.
+    fn check_fn_defaults(
+        &mut self,
+        name: &str,
+        params: &Vec<(String, Option<String>)>,
+        defaults: &fn_defaults::Defaults,
+    ) {
+        let of = |p: &str| defaults.iter().find(|(q, _)| q == p).map(|(_, e)| e);
+        for (p, ann) in params {
+            let Some(e) = of(p) else { continue };
+            let sort = self.infer(e).sort;
+            let ann = ann.as_deref().unwrap_or("");
+            if let Some(msg) = arg_sort_error("fn", name, p, ann, sort.as_ref()) {
+                self.err_at(e.span, "E-SORT", msg.replace("this argument", "its default"));
+            }
+            if ann_type(Some(ann)).sort == crate::types::ANGLE {
+                self.lint_plain_angle(&format!("the default of `{p}` of `{name}`"), e);
+            }
+        }
+        let circle = fn_defaults::circle(params, defaults);
+        if let Some(e) = circle.first().and_then(|p| of(p)) {
+            let way: Vec<String> =
+                circle.iter().chain(circle.first()).map(|p| format!("`{p}`")).collect();
+            let msg = format!(
+                "fn `{name}`: the default of `{}` depends on itself ({}). Give one of them a value \
+                 that reads no other param (§16.1)",
+                circle[0],
+                way.join(" → ")
+            );
+            self.err_at(e.span, "E-CONSTR", msg);
+        }
+    }
+
+    /// `_bare_fn`: E-ARG for the name of a `fn` where a value is wanted, when a param has no
+    /// default. The name of another `fn` is a call by now ([`crate::fn_defaults`]).
+    fn bare_fn(&mut self, name: &str, sig: &FnSig) {
+        let need: Vec<&(String, Option<String>)> =
+            sig.params.iter().filter(|(p, _)| !sig.optional.contains(p)).collect();
+        let Some((first, sort)) = need.first() else { return };
+        let list = |f: &dyn Fn(&str) -> String| {
+            need.iter().map(|(p, _)| f(p)).collect::<Vec<_>>().join(", ")
+        };
+        self.err(
+            "E-ARG",
+            format!(
+                "`{name}` is a `fn` and needs {}, {BARE_FN}. Call it: \
+                 `{name}({})`, or give each of these params a default, `{first}: {} = …` (§16.1)",
+                list(&|p| format!("`{p}`")),
+                list(&|p| format!("{p}: …")),
+                sort.as_deref().unwrap_or("Scalar"),
+            ),
+        );
     }
 
     /// `_charted_binding` (`checker.py`): is `name` bound to a charted-mark
@@ -5299,16 +5395,16 @@ impl Sem {
                     Type::new(kind.as_deref().map_or(SCALAR, param_kind_sort)),
                 );
             }
-            StmtKind::Fn { name, params, body, ret } => {
+            StmtKind::Fn { name, params, body, ret, defaults } => {
                 // Re-bind to the annotated return sort (not `Any`), matching the
                 // prebind pass and the reference: `check_fn` never rebinds the fn
                 // name, so a fn referenced as a value keeps its declared sort
                 // (`fn mk(): Solid = …` then `let s: Path = mk` → E-SORT).
                 self.bind(name, "fn", ann_type(ret.as_deref()));
                 if let Some(frame) = self.block_fns.last_mut() {
-                    frame.insert(name.clone(), params.iter().map(|(p, _)| p.clone()).collect());
+                    frame.insert(name.clone(), FnSig::of(params, defaults));
                 }
-                self.check_fn(name, params, body);
+                self.check_fn(name, params, body, defaults);
             }
             StmtKind::Where(e) => {
                 // `check_member` WhereStmt (checker.py 2042): a `where` predicate
@@ -6347,10 +6443,11 @@ impl Sem {
                 "W-RANGE",
                 format!(
                     "param '{name}': angle {label} {v} exceeds ±tau — beyond one full turn is \
-                     redundant (rotation is periodic); did you mean radians? If this is a \
+                     redundant (rotation is periodic). An angle is in radians{}. If this is a \
                      deliberate multi-turn accumulator (a spiral param), don't declare it \
                      `kind: angle` — carry it as a plain `distance`/unitless value and scale \
-                     by `tau` at the use site (§6)"
+                     by `tau` at the use site (§6)",
+                    degrees_repair(v)
                 ),
             ),
             "ratio" if !(-1e-9..=1.0 + 1e-9).contains(&v) => self.err(
@@ -7046,6 +7143,15 @@ impl Sem {
                 format!("joint '{name}': `reversed` flips a rotation/slide sense — travel has none"),
             );
         }
+        if to.is_none() {
+            self.err(
+                "E-DOF",
+                format!(
+                    "joint '{name}': it needs `to:`, the line or the frame that it moves about or \
+                     along: `{kind} <part> to: <anchor>`"
+                ),
+            );
+        }
         let asort = to.and_then(|e| self.anchor_type(e)).map(|ty| ty.sort);
         let asort = asort.as_deref();
         // A region port determines a centre FRAME but no motion axis — a rectangular
@@ -7168,6 +7274,22 @@ impl Sem {
             if let Some(Dof::Coupled { name: dof_name, expr }) = dof {
                 let mut refd = HashSet::new();
                 refd_names(expr, &mut refd);
+                let mut joints: Vec<&String> = refd
+                    .iter()
+                    .filter(|d| *d != dof_name && !self.shape_dof_only.contains_key(*d))
+                    .filter(|d| self.lookup(d).is_some_and(|(form, _)| form == "joint"))
+                    .collect();
+                joints.sort();
+                for d in joints {
+                    self.err(
+                        "E-DOF-DRIVER",
+                        format!(
+                            "joint '{name}': the driver `{d}` names a joint, and a joint is no \
+                             value. Bind the driver under a `param` (`param {d}_value: …`) and \
+                             couple both joints to that param (§10)"
+                        ),
+                    );
+                }
                 let mut offenders: Vec<&String> = refd
                     .iter()
                     .filter(|d| *d != dof_name && self.shape_dof_only.contains_key(*d))
@@ -7551,6 +7673,37 @@ impl Sem {
             && matches!(self.lookup(h), None | Some(("shape", _)))
     }
 
+    /// `_is_pick_unit`: is `subject` a part that a pick makes? `picks.rs` reports a missing
+    /// port of it.
+    fn is_pick_unit(&self, subject: &Expr) -> bool {
+        matches!(&subject.kind, ExprKind::Name(s) if self.pick_shapes.iter()
+            .any(|p| *p.shape == *self.in_shape && p.units.contains(s)))
+    }
+
+    /// `_check_target_port`: E-PORT-MISSING for `to: part.name` when the part has no anchor of
+    /// that name (AF-394). A part that the text does not resolve stays silent.
+    fn check_target_port(&mut self, to: &Expr, sd: Option<&[Stmt]>) -> bool {
+        let e = if let ExprKind::At(base, _) = &to.kind { base } else { to };
+        let ExprKind::Field(base, port) = &e.kind else { return false };
+        let ExprKind::Name(part) = &base.kind else { return false };
+        if BUILT_IN_PORTS.contains(&port.as_str()) {
+            return false;
+        }
+        let (Some(ports), true, _) = self.subject_static_ports(base, sd) else { return false };
+        if ports.contains(port) || self.is_pick_unit(base) {
+            return false;
+        }
+        let list = if ports.is_empty() { "(none declared)".to_string() } else { ports.join(", ") };
+        self.err(
+            "E-PORT-MISSING",
+            format!(
+                "`to: {part}.{port}`: the part '{part}' has no anchor '{port}' — its anchors: \
+                 {list}. Name one of them, or select a face: `(planar(normal: …) on {part}) @ center`"
+            ),
+        );
+        true
+    }
+
     /// `_check_port_spellings` (3733): the D9 law shared by `attach` and
     /// joint-as-mount. Returns `true` if an error was emitted (the caller returns).
     /// The internal ORDER is load-bearing: the dotted-port trap for BOTH slots
@@ -7591,6 +7744,9 @@ impl Sem {
                      it inline (`planar on <part> … @ center`). Ports on '{shape_name}': {plist}"
                 ),
             );
+            return true;
+        }
+        if to_e.is_some_and(|e| self.check_target_port(e, sd)) {
             return true;
         }
         // D9.1: bare `by:` resolves in the SUBJECT's ports only — never host scope.
@@ -7659,8 +7815,7 @@ impl Sem {
             }
             let (ports, resolvable, has_shape_body) = self.subject_static_ports(subject, sd);
             // `picks.rs` reports a port of a pick
-            let told = matches!(&subject.kind, ExprKind::Name(s) if self.pick_shapes.iter()
-                .any(|p| *p.shape == *self.in_shape && p.units.contains(s)));
+            let told = self.is_pick_unit(subject);
             if resolvable && !told && !ports.as_ref().is_some_and(|p| p.contains(by_id)) {
                 // a SHAPE-level `anchor foo = …` with the same name is a
                 // different binding entirely — not a port of the subject at
@@ -7960,6 +8115,11 @@ impl Sem {
     fn infer_name(&mut self, id: &str) -> Type {
         let axis = matches!(id, "x" | "y" | "z");
         if let Some((form, ty)) = self.lookup(id) {
+            if form == "fn" {
+                if let Some(sig) = self.fn_params(id) {
+                    self.bare_fn(id, &sig);
+                }
+            }
             // E-DOF-DRIVER, the other half (AF-302; `checker.py` `_err_dof_value`):
             // an expression that is not a joint's driver reads a DOF NAME.
             if form == "dof" && !self.in_dof_driver {
@@ -8697,9 +8857,14 @@ impl Sem {
         if let ExprKind::Name(bid) = &base.kind {
             if let Some(members) = self.modules.get(bid) {
                 if let Some(ty) = members.get(name) {
-                    return ty.clone();
+                    let ty = ty.clone();
+                    if let Some(sig) = self.module_fn(bid, name) {
+                        self.bare_fn(&format!("{bid}.{name}"), &sig);
+                    }
+                    return ty;
                 }
-                let mut keys: Vec<String> = members.keys().cloned().collect();
+                let mut keys: Vec<String> =
+                    members.keys().filter(|k| !fn_defaults::is_variant(k)).cloned().collect();
                 keys.sort();
                 let avail = if keys.is_empty() {
                     "(none)".to_string()
@@ -8921,7 +9086,11 @@ impl Sem {
                         }
                     }
                 }
-                self.infer(head);
+                let callee = matches!(&head.kind, ExprKind::Field(b, m)
+                    if matches!(&b.kind, ExprKind::Name(a) if self.module_fn(a, m).is_some()));
+                if !callee {
+                    self.infer(head); // the `fn` is no value
+                }
                 for a in pos {
                     self.infer(a);
                 }
@@ -8954,7 +9123,10 @@ impl Sem {
         let words: Vec<&str> = clauses.iter().map(|(w, _)| w.as_str()).collect();
         let given: Vec<&str> = named.iter().map(|(k, _)| k.as_str()).collect();
         if !shadowed {
-            if let Some(msg) = signature_error(h, pos.len(), named, &words).or_else(|| word_error(h, named)) {
+            if let Some(msg) = signature_error(h, pos.len(), named, &words)
+                .or_else(|| word_error(h, named))
+                .or_else(|| needs_error(h, pos.len(), named, &words))
+            {
                 self.err_at(head.span, "E-ARG", msg);
                 // one refusal; a bare word can be an enum (`pattern(noise)`)
                 for p in pos.iter().filter(|p| !matches!(p.kind, ExprKind::Name(_))) {
@@ -8962,6 +9134,8 @@ impl Sem {
                 }
                 return Type::new(ANY);
             }
+            self.lint_plain_angles(h, pos, named);
+            self.check_prim_arg_sorts(h, pos, named);
         }
         // The stamping family's `by:` seat selector (§C) takes a BARE port name:
         // the port resolves per copy in the STAMPED shape, so an inline selector
@@ -9091,7 +9265,8 @@ impl Sem {
                 format!(
                     "bare `{h}` has no bounded [0,1] domain to normalize `spread:` against — \
                      that's the charted form's ratio-fill (`{h} … on <surface> spread:(…)`); \
-                     in free space use `gap:` (metric pitch) or `offset:` (fixed step) instead"
+                     in free space write `{}`, the step between the copies",
+                    if h == "grid" { "gap:" } else { "offset:" }
                 ),
             );
         }
@@ -9331,7 +9506,7 @@ impl Sem {
                     let named: Vec<&str> = given.iter().copied().filter(|k| params.contains(k)).collect();
                     let call = UserCall {
                         kind: "shape", name: h, params: &params, npos: pos.len(), named: &named,
-                        words: &words, by_name: &[],
+                        words: &words, by_name: &[], optional: &[],
                     };
                     if let Some(msg) = fn_args_error(&call) {
                         self.err_at(head.span, "E-ARG", msg);
@@ -9362,14 +9537,21 @@ impl Sem {
             // fn: a genuine call — recurse args, return the binding's type.
             if form == "fn" {
                 self.fn_arg_shadow(h, pos, named, head.span);
-                if let Some(params) = self.fn_params(h) {
-                    let params: Vec<&str> = params.iter().map(String::as_str).collect();
+                if let Some(sig) = self.fn_params(h) {
+                    let params: Vec<&str> = sig.params.iter().map(|(p, _)| p.as_str()).collect();
+                    let optional: Vec<&str> = sig.optional.iter().map(String::as_str).collect();
                     let call = UserCall {
                         kind: "fn", name: h, params: &params, npos: pos.len(), named: &given,
-                        words: &words, by_name: &[],
+                        words: &words, by_name: &[], optional: &optional,
                     };
                     if let Some(msg) = fn_args_error(&call) {
                         self.err_at(head.span, "E-ARG", msg);
+                    }
+                    for (i, (p, ann)) in sig.params.iter().enumerate() {
+                        let arg = named_get(named, p).or_else(|| pos.get(i));
+                        if let (Some(e), true) = (arg, ann_type(ann.as_deref()).sort == crate::types::ANGLE) {
+                            self.lint_plain_angle(&format!("`{p}` of `{h}`"), e);
+                        }
                     }
                 }
             }
@@ -9556,7 +9738,6 @@ impl Sem {
             "mix" => self.infer_mix(pos, named),
             // ---- solid primitives ----
             "cube" | "box" | "cyl" | "cone" | "prism" => {
-                self.check_prim_arg_sorts(h, pos, named);
                 for p in pos {
                     self.infer(p);
                 }
@@ -9570,7 +9751,6 @@ impl Sem {
                     self.err("E-UNBUILT", msg);
                 }
                 if h == "sphere" {
-                    self.check_prim_arg_sorts(h, pos, named);
                     self.infer_named_and_clauses(named, &[], skip_named);
                 }
                 for p in pos {
@@ -9778,7 +9958,13 @@ impl Sem {
                 // angle arg — not gated.
                 if matches!(h, "rotx" | "roty" | "rotz" | "rotate") && pos.len() > 1 {
                     let angle_t = self.parg(pos, 1);
-                    if matches!(angle_t.sort.as_str(), s if s == DISTANCE || s == LENGTH || s == RATIO)
+                    if !is_numeric(&angle_t.sort) && angle_t.sort != ANY && angle_t.sort != crate::types::EMPTY {
+                        self.err_at(
+                            pos[1].span,
+                            "E-SORT",
+                            format!("'{h}' angle must be a number, got {}.", angle_t.sort),
+                        );
+                    } else if matches!(angle_t.sort.as_str(), s if s == DISTANCE || s == LENGTH || s == RATIO)
                     {
                         self.err_at(
                             pos[1].span,
@@ -9987,6 +10173,11 @@ impl Sem {
                     self.infer(p);
                 }
                 self.infer_named_and_clauses(named, clauses, &[]);
+                if subj.sort == SURFACE && !subj.has(PLANAR) {
+                    self.err("E-CAP", "revolve needs a Path or a flat Surface; this surface is not flat".into());
+                } else if ![PATH, SURFACE, ANY, crate::types::EMPTY].contains(&subj.sort.as_str()) {
+                    self.err("E-SORT", format!("revolve needs a Path or a flat Surface as its profile, got {}", subj.sort));
+                }
                 if subj.sort == PATH {
                     if subj.has(CLOSED) {
                         t(SURFACE, &[EDGES])
@@ -10084,6 +10275,9 @@ impl Sem {
                     }
                 } else {
                     self.err("E-SORT", "sweep needs `along <path>`".into());
+                }
+                if ![PATH, SURFACE, ANY, crate::types::EMPTY].contains(&pt.sort.as_str()) {
+                    self.err("E-SORT", format!("sweep needs a Path or a Surface as its profile, got {}", pt.sort));
                 }
                 if pt.sort == PATH {
                     t(SURFACE, &[ONESIDED, EDGES, SPINE])
@@ -10268,14 +10462,14 @@ impl Sem {
                 } else if sorts.len() > 1 {
                     self.err(
                         "E-SORT",
-                        format!("weld needs a UNIFORM group — got a mix of {}", sorts.iter().cloned().collect::<Vec<_>>().join(", ")),
+                        format!("weld needs a UNIFORM group — got a mix of {}. A `weld` is one solid: make a solid of each surface first (`extrude`, `thicken`)", sorts.iter().cloned().collect::<Vec<_>>().join(", ")),
                     );
                     t(SOLID, &[FACES, EDGES])
                 } else {
                     let s = sorts.iter().next().unwrap().clone();
                     if s == SURFACE {
                         if ops.iter().any(|o| o.sort == SURFACE && !o.has(PLANAR)) {
-                            self.err("E-CAP", "weld of surfaces folds coplanar PLANAR surfaces — a curved surface can't ∪-fold".into());
+                            self.err("E-CAP", "weld of surfaces folds coplanar PLANAR surfaces — a curved surface has no inside, so it can't ∪-fold. Give it a thickness first: `s |> thicken(0.01)`. To keep surfaces apart in one part, use `group`".into());
                         }
                         t(SURFACE, &[PLANAR, ONESIDED, EDGES])
                     } else if s != SOLID {
@@ -10609,6 +10803,48 @@ impl Sem {
             _ => return,
         };
         self.err("E-SORT", transform_subject_error(h, &noun));
+    }
+
+    /// `_plain_number`: the value of a constant with no unit in it: a number, or arithmetic of
+    /// numbers, also behind the name of a `let`. `None` for each other expression (`pi`,
+    /// `30°`, a parameter).
+    fn plain_number(&self, e: &Expr, depth: u32) -> Option<f64> {
+        if depth > 32 {
+            return None;
+        }
+        match &e.kind {
+            ExprKind::Num(s) => const_num(s),
+            ExprKind::Name(id) => self.plain_number(&self.resolve_let_expr(id)?, depth + 1),
+            ExprKind::Unary(op, x) if op == "neg" || op == "-" => {
+                self.plain_number(x, depth + 1).map(|v| -v)
+            }
+            ExprKind::Bin(op, l, r) => {
+                let (a, b) = (self.plain_number(l, depth + 1)?, self.plain_number(r, depth + 1)?);
+                match op.as_str() {
+                    "+" => Some(a + b),
+                    "-" => Some(a - b),
+                    "*" => Some(a * b),
+                    "/" if b != 0.0 => Some(a / b),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    fn lint_plain_angle(&mut self, what: &str, e: &Expr) {
+        if let Some(msg) = self.plain_number(e, 0).and_then(|v| angle_in_degrees(what, v)) {
+            self.err_at(e.span, "W-RANGE", msg);
+        }
+    }
+
+    /// `_lint_plain_angles`: W-RANGE for an angle of a built-in head that looks like degrees.
+    fn lint_plain_angles(&mut self, h: &str, pos: &[Expr], named: &[(String, Expr)]) {
+        for (_, i, name) in ANGLE_ARGS.iter().filter(|a| a.0 == h) {
+            if let Some(e) = named_get(named, name).or_else(|| pos.get(*i)) {
+                self.lint_plain_angle(&format!("`{h}`"), e);
+            }
+        }
     }
 
     /// `_check_prim_arg_sorts` (1879): a primitive arg must carry the sort its slot
@@ -11778,6 +12014,11 @@ const ARG_LABELS: &[&str] = &[
     "normal", "up", "origin", "fillet", "axis", "roll", "face_out", "segments", "cuts",
 ];
 /// Easing family names — a bare use is an `Ease` value (`easing.FAMILIES`).
+pub(crate) fn is_ease_family(word: &str) -> bool {
+    EASING_FAMILIES.contains(&word)
+}
+
+/// The words that [`is_ease_family`] knows.
 const EASING_FAMILIES: &[&str] = &[
     "linear", "sine", "quad", "cubic", "quart", "quint", "expo", "circ", "back", "elastic",
     "bounce", "spring",
@@ -12027,7 +12268,10 @@ pub(crate) fn expr_children<'a>(e: &'a Expr, out: &mut Vec<&'a Expr>) {
             for local in &body.locals {
                 match &local.kind {
                     StmtKind::Let { value, .. } | StmtKind::Def { value, .. } => out.push(value),
-                    StmtKind::Fn { body: b, .. } => out.push(b),
+                    StmtKind::Fn { body: b, defaults, .. } => {
+                        out.extend(defaults.iter().map(|(_, e)| e));
+                        out.push(b);
+                    }
                     _ => {}
                 }
             }
@@ -12392,7 +12636,7 @@ fn subst_block(block: &Block, env: &HashMap<String, Expr>, shadow: &HashSet<Stri
                 );
                 bound.insert(name.clone());
             }
-            StmtKind::Fn { name, params, ret, body } => {
+            StmtKind::Fn { name, params, ret, body, defaults } => {
                 let mut inner = bound.clone();
                 inner.extend(params.iter().map(|(p, _)| p.clone()));
                 locals.push(
@@ -12401,6 +12645,10 @@ fn subst_block(block: &Block, env: &HashMap<String, Expr>, shadow: &HashSet<Stri
                         params: params.clone(),
                         ret: ret.clone(),
                         body: subst(body, env, &inner),
+                        defaults: defaults
+                            .iter()
+                            .map(|(p, e)| (p.clone(), subst(e, env, &inner)))
+                            .collect(),
                     }
                     .bare(),
                 );
@@ -12550,7 +12798,10 @@ fn collect_stmt_refs(st: &Stmt, out: &mut HashSet<String>) {
         StmtKind::Let { value, .. } | StmtKind::Named { value, .. } | StmtKind::Def { value, .. } => {
             refd_names(value, out);
         }
-        StmtKind::Fn { body, .. } => refd_names(body, out),
+        StmtKind::Fn { body, defaults, .. } => {
+            defaults.iter().for_each(|(_, e)| refd_names(e, out));
+            refd_names(body, out);
+        }
         StmtKind::Param { domain, default, .. } => {
             if let Some(d) = domain {
                 domain_refs(d, out);
@@ -13410,7 +13661,10 @@ fn names_in_block(b: &Block, out: &mut HashSet<String>) {
     for local in &b.locals {
         match &local.kind {
             StmtKind::Let { value, .. } | StmtKind::Def { value, .. } => names_in(value, out),
-            StmtKind::Fn { body, .. } => names_in(body, out),
+            StmtKind::Fn { body, defaults, .. } => {
+                defaults.iter().for_each(|(_, e)| names_in(e, out));
+                names_in(body, out);
+            }
             _ => {}
         }
     }
@@ -14265,6 +14519,23 @@ fn const_name_val(id: &str) -> Option<f64> {
         _ => CONST_VALS.iter().find(|(n, _)| *n == id).map(|(_, v)| *v),
     }
 }
+/// In the text of [`Sem::bare_fn`].
+const BARE_FN: &str = "so its name alone is no value";
+
+/// The params of a `fn`, and the names of those with a default.
+#[derive(Clone)]
+struct FnSig {
+    params: Vec<(String, Option<String>)>,
+    optional: Vec<String>,
+}
+
+impl FnSig {
+    fn of(params: &[(String, Option<String>)], defaults: &fn_defaults::Defaults) -> FnSig {
+        let optional = defaults.iter().map(|(p, _)| p.clone()).collect();
+        FnSig { params: params.to_vec(), optional }
+    }
+}
+
 /// The params of a shape body, in order: the positional arguments of its instances.
 pub(crate) fn param_names(body: &[Stmt]) -> Vec<&str> {
     body.iter()
@@ -14274,6 +14545,10 @@ pub(crate) fn param_names(body: &[Stmt]) -> Vec<&str> {
         })
         .collect()
 }
+
+/// Members that a value has with no declaration (`checker.py`, `_BUILT_IN_PORTS` and
+/// `SURFACE_EDGE_ROLES`).
+const BUILT_IN_PORTS: &[&str] = &["axis", "back", "edge", "end_cap", "front", "left_rail", "normal", "origin", "pos", "rail", "rail_a", "rail_b", "right", "right_rail", "rim", "rim_0", "rim_1", "seam", "seam_end", "seam_start", "side_end", "side_start", "spine", "start_cap", "track", "up"];
 
 /// The per-param sort category of a primitive (`_PRIM_ARG_SORT`): "num", "vec",
 /// or "num|vec". `None` for a primitive with no arg-sort spec.
@@ -14285,6 +14560,15 @@ fn prim_arg_spec(h: &str) -> Option<&'static [(&'static str, &'static str)]> {
         "cyl" => Some(&[("radius", "num"), ("height", "num")]),
         "cone" => Some(&[("radius_base", "num"), ("height", "num"), ("radius_top", "num")]),
         "prism" => Some(&[("sides", "num"), ("radius", "num"), ("height", "num")]),
+        "disc" | "circle" => Some(&[("radius", "num")]),
+        "square" => Some(&[("size", "num")]),
+        "quad" | "rect" => Some(&[("width", "num"), ("height", "num")]),
+        "ngon" => Some(&[("sides", "num"), ("radius", "num")]),
+        "annulus" => Some(&[("inner", "num"), ("outer", "num")]),
+        "sector" | "arc" => Some(&[("radius", "num"), ("a0", "num"), ("a1", "num")]),
+        "extrude" => Some(&[("height", "num")]),
+        "revolve" => Some(&[("angle", "num")]),
+        "thicken" | "shell" => Some(&[("thickness", "num")]),
         _ => None,
     }
 }
@@ -16745,6 +17029,57 @@ mod tests {
     #[test]
     fn boolean_mixes_surface_and_solid() {
         assert_eq!(codes("d = disc(1) ∪ cube(1)"), vec!["E-SORT"]);
+    }
+
+    #[test]
+    fn a_plain_angle_beyond_one_turn_is_w_range() {
+        for e in [
+            "cube(1) |> rotz(30)",
+            "cube(1) |> rotate(-90, (0, 0, 1))",
+            "segment((1, 0, 0), (1, 0, 1)) |> revolve(360)",
+            "sector(1, a0: 0, a1: 90) |> extrude(0.1)",
+            "cube(1 + cos(60))",
+            "cube(1) |> rotz(360 / 8)",
+        ] {
+            assert!(codes(&format!("d = {e}")).contains(&"W-RANGE"), "{e}");
+        }
+        for e in ["rotz(6.28)", "rotz(-4)", "rotz(2 * tau)", "rotz(400°)", "rotz(3◌)"] {
+            assert!(!codes(&format!("d = cube(1) |> {e}")).contains(&"W-RANGE"), "{e}");
+        }
+        let shape = |body: &str| codes(&format!("s = shape {{\n{body}\n}}"));
+        let call = "fn t(a: angle): Solid = cube(1) |> rotz(a)\npart p = t(45)";
+        assert!(shape(call).contains(&"W-RANGE"));
+        let over = "param spin: angle = 0\npart p = cube(1) |> rotz(spin)\n\
+                    animate spin over 0..360 loop period: 2";
+        assert!(shape(over).contains(&"W-RANGE"));
+        assert!(shape("let a = 45\npart p = cube(1) |> rotz(a)").contains(&"W-RANGE"));
+    }
+
+    #[test]
+    fn a_relation_needs_a_target_that_exists() {
+        let rig = |tail: &str| {
+            codes(&format!(
+                "s = shape {{\npart body = cube(1)\npart lid = cube(0.5) |> move((0, 0, 1))\n{tail}\n}}"
+            ))
+        };
+        assert!(rig("joint open = hinge lid -> a: angle in 0..1").contains(&"E-DOF"));
+        let open = "joint open = hinge lid to: axis((0, 0, 1)) -> a: angle in 0..1";
+        assert!(!rig(open).iter().any(|c| c.starts_with("E-")));
+        let bad = format!("{open}\njoint bad = spin body to: axis((0, 0, 1)) -> c = open");
+        assert!(rig(&bad).contains(&"E-DOF-DRIVER"));
+        assert!(rig("attach lid to: body.nothing").contains(&"E-PORT-MISSING"));
+    }
+
+    #[test]
+    fn a_profile_and_a_size_have_their_sorts() {
+        assert_eq!(codes("d = cube(0.1) |> revolve(tau)"), vec!["E-SORT"]);
+        assert_eq!(codes("d = quad(1, 1) |> extrude((0, 0, 1))"), vec!["E-SORT"]);
+        assert_eq!(codes("d = cube(1) |> shell((0, 0, 1))"), vec!["E-SORT"]);
+        assert_eq!(codes("d = cube(1) |> rotz((0, 0, 1))"), vec!["E-SORT"]);
+        let solid = "d = sweep(cube(1)) along segment((0, 0, 0), (0, 0, 1))";
+        assert_eq!(codes(solid), vec!["E-SORT"]);
+        let twice = "d = segment((1, 0, 0), (1, 0, 1)) |> revolve(tau) |> revolve(tau)";
+        assert_eq!(codes(twice), vec!["E-CAP"]);
     }
 
     #[test]

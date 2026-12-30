@@ -2,7 +2,7 @@
 title: Errors: solids and surfaces
 summary: Parts that go into each other, flicker, float, vanish or fold, and cuts that do not cut.
 heads:
-codes: I-SEAM I-SELF-CROSS W-SELF-CROSS W-CUT-WIDE W-CUT-MISS W-LOFT-CROSS
+codes: I-SEAM I-SELF-CROSS W-SELF-CROSS W-LOFT-CROSS
 picture: none
 also: z-fighting, flicker, intersecting, overlap, non-manifold, self-intersection, empty mesh, invisible, back-face culling, hollow, coplanar faces
 ---
@@ -55,10 +55,8 @@ part sign = quad(0.2, 0.1) |> move((0, 0, 0.3))                      # I-DOUBLE-
 part cut = quad(0.1, 0.1) |> bevel(0.01) |> extrude(0.01) |> move((0, 0, 0.3))    # W-BEVEL-FLAT: use `round` on a flat shape, or `bevel` after `extrude`
 ```
 
-- **`W-CUT-WIDE`**: the cut is so wide that it runs into a hole of the same face. The message has the largest size that fits.
-- **`W-CUT-MISS`**: the selector names edges that this solid does not have, because an earlier cut changed them. Select on the solid just before the
-  cut: `s |> bevel(edges(s, …), …)`.
-- A `bevel` that is much smaller than you wrote: a small edge is near it. Bevel first, and drill after.
+- `W-CUT-NARROW`, `W-CUT-WIDE` and `W-CUT-MISS`: the cut is narrower than you wrote, folds the face, or misses an edge. See
+  [A cut that does not fit](a-cut-that-does-not-fit.md).
 
 ## Simpler ways
 

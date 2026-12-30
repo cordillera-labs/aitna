@@ -70,7 +70,7 @@ export const LANGUAGE_PAGES = [
   "name": "controls/functions",
   "title": "A function",
   "summary": "A `fn` makes a shape, a number or a material from its arguments, so that you write a form once.",
-  "also": "module, macro, reuse, template, procedure, helper, custom node, node group, subroutine"
+  "also": "module, macro, reuse, template, procedure, helper, custom node, node group, subroutine, default argument, optional argument, keyword argument"
  },
  {
   "name": "controls/limits-between-knobs",
@@ -101,6 +101,12 @@ export const LANGUAGE_PAGES = [
   "title": "A component with its own knobs",
   "summary": "Use one `shape` inside another, and give each copy its own values and materials.",
   "also": "move several parts together, one joint many parts, sub-assembly, component, instance, sub-assembly, prefab, class, nested, block, collection instance, module"
+ },
+ {
+  "name": "errors/a-cut-that-does-not-fit",
+  "title": "A cut that does not fit",
+  "summary": "What to do when the review says that a `bevel` or a `round` is too wide for its face, folds it, or misses an edge.",
+  "also": "chamfer too large, fillet fails, clamp overlap, bevel limit, radius too big, black triangle, dent, W-CUT-NARROW, W-CUT-WIDE, W-CUT-MISS"
  },
  {
   "name": "errors/advice",

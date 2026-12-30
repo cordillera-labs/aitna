@@ -2803,7 +2803,9 @@ class Env:
             c = call if call is not None else A.Call(0, 0, head=h)
             msg = _vocab.signature_error(h, n, c.named, c.clause_expr, c.blocks) \
                 or _vocab.word_error(h, [(k, v.id if isinstance(v, A.Name) else None)
-                                         for k, v in c.named.items()])
+                                         for k, v in c.named.items()]) \
+                or call is not None and _vocab.needs_error(h, n, c.named, [*c.clause_expr, *c.blocks]) \
+                or None
             if msg is not None:
                 raise EvalError(f"E-ARG: {msg}")
 
@@ -8446,10 +8448,12 @@ def _ease_label(node) -> Optional[str]:
     if isinstance(node, A.Name):
         return node.id
     if isinstance(node, A.FieldAcc):
-        base = _ease_label(node.base)
-        return f"{base}.{node.name}" if base else node.name
+        base, name = _ease_label(node.base), _picks.plain(node.name)
+        return f"{base}.{name}" if base else name
     if isinstance(node, A.Call):
-        return node.head
+        if node.head == "@apply" and node.pos:
+            return _ease_label(node.pos[0])
+        return _picks.plain(node.head)
     if isinstance(node, A.Pipe):
         return _ease_label(node.right)
     return None
