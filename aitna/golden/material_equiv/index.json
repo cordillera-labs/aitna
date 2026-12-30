@@ -351,6 +351,7 @@
     "aitna/gallery/riven_monolith.aitna",
     "aitna/gallery/spectrum_ring.aitna",
     "aitna/gallery/stewart_platform.aitna",
+    "aitna/gallery/strike_craft.aitna",
     "aitna/gallery/tread_plate.aitna"
   ],
   "blender": [
@@ -711,6 +712,7 @@
     "aitna/gallery/riven_monolith.aitna": "fb2a0bac6771801b06ed93d57ffa918fd415a22eb76d9355b74caa85efdb5194",
     "aitna/gallery/spectrum_ring.aitna": "4293310426487168ae1ef76ff81346847bd6f4c5b6b4e9223e7f45b03667b136",
     "aitna/gallery/stewart_platform.aitna": "6110613db185adf0a74e1da165632ecc4bd961a85748ae256903ac9053735a17",
+    "aitna/gallery/strike_craft.aitna": "d3dae71176f3b3e9486ab8711be751ce536b01a650f71d831ec99019a5530842",
     "aitna/gallery/tread_plate.aitna": "d1f9410cff8f656037eefe1d24856a0b7f1017b17b3688a6a04bcc0774ba4eb9"
   },
   "no_shape": [
