@@ -1,38 +1,7 @@
 {
-  "advisories": [
-    {
-      "code": "W-FLOAT",
-      "parts": [
-        "wheel_front_left__hub"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-FLOAT",
-      "parts": [
-        "wheel_front_right__hub"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-FLOAT",
-      "parts": [
-        "wheel_rear_left__hub"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-FLOAT",
-      "parts": [
-        "wheel_rear_right__hub"
-      ],
-      "suppressed": false
-    }
-  ],
-  "eval_skips": [
-    "nr_wheel.spokes: EvalError: unsupported head 'wheel_style'"
-  ],
-  "islands": 167,
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 223,
   "ok": true,
   "parts": [
     "afterburners",
@@ -67,6 +36,7 @@
     "wheel_front_left__hub",
     "wheel_front_left__rim_barrel",
     "wheel_front_left__rim_light",
+    "wheel_front_left__spokes__bars",
     "wheel_front_left__tire",
     "wheel_front_right__back_plate",
     "wheel_front_right__brake_disc",
@@ -74,6 +44,7 @@
     "wheel_front_right__hub",
     "wheel_front_right__rim_barrel",
     "wheel_front_right__rim_light",
+    "wheel_front_right__spokes__bars",
     "wheel_front_right__tire",
     "wheel_rear_left__back_plate",
     "wheel_rear_left__brake_disc",
@@ -81,6 +52,7 @@
     "wheel_rear_left__hub",
     "wheel_rear_left__rim_barrel",
     "wheel_rear_left__rim_light",
+    "wheel_rear_left__spokes__bars",
     "wheel_rear_left__tire",
     "wheel_rear_right__back_plate",
     "wheel_rear_right__brake_disc",
@@ -88,9 +60,10 @@
     "wheel_rear_right__hub",
     "wheel_rear_right__rim_barrel",
     "wheel_rear_right__rim_light",
+    "wheel_rear_right__spokes__bars",
     "wheel_rear_right__tire"
   ],
-  "pieces": 15,
+  "pieces": 11,
   "rel": "aitna/gallery/night_runner.aitna",
   "shape": "night_runner",
   "tier": "standard"

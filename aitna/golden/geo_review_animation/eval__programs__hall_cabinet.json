@@ -86,14 +86,12 @@
       "suppressed": false
     }
   ],
-  "eval_skips": [
-    "hall_cabinet.attach@73: EvalError: attach must name an already-declared part",
-    "hall_cabinet.foot: EvalError: unsupported head 'stand'"
-  ],
-  "islands": 13,
+  "eval_skips": [],
+  "islands": 17,
   "ok": true,
   "parts": [
     "case",
+    "foot__legs",
     "fronts",
     "pulls__0__grip",
     "pulls__0__posts",
