@@ -3,9 +3,13 @@
  * new parameter values, with the real compiler in ONE worker for the whole page.
  *
  * The worker holds one build session (`core-worker.js`), so the models take turns. A
- * build has two parts. The FAST part gives the mesh, the motion and small textures. The
- * FULL part bakes the textures at their full size. It starts when nobody has moved a
- * slider for a moment, and a new value stops it between two materials.
+ * build gives a SNAPSHOT (`three-target.js`): the mesh, the motion, and each pattern as a
+ * shader, which is sharp at once. A model whose patterns are all shaders needs no more.
+ *
+ * Without a snapshot (a pattern with no shader, or a driver that refuses one) a build has
+ * two parts. The FAST part gives the mesh, the motion and small textures. The FULL part
+ * bakes the textures at their full size. It starts when nobody has moved a slider for a
+ * moment, and a new value stops it between two materials.
  *
  * A slider that moves joints only needs neither part (`move`, and `pose-table.js`).
  */
@@ -23,6 +27,7 @@ let client = null;
 let generation = 0;
 let holder = null;                         // the model of the open session
 let running = false;
+let snapshots = true;                      // false after this browser refused one
 
 // A browser refuses a worker script from another origin. A page that embeds the viewer
 // from another site gets a local worker that imports the script.
@@ -51,7 +56,8 @@ export function startCompiler() {
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * One model. `onModel(bytes, { asset, params })` gets each picture and `onPose(joints)` each
+ * One model. `onModel(bytes, { asset, params })` gets each picture, where `bytes` is a GLB or
+ * `{ three, asset, tracks }` (it throws when the browser cannot draw that), and `onPose(joints)` each
  * pose. `onError(reason)` gets a refusal: the last good model stays. `onBusy(busy)` reports
  * the fast part. `rig` is the `rigKey` of the model on screen.
  */
@@ -199,10 +205,29 @@ async function buildFast(model) {
   const current = () => revision === model.revision;
   const ir = await open(model, current);
   if (!ir) return;
+  model.asset = ir.asset;
+  if (snapshots) {
+    const [three, tracks] = [await call("session_three", { stage: "preview", size: TEXTURE_PX }), await call("session_tracks")];
+    if (!current()) return;
+    if (three.ok && tracks.ok) {
+      try {
+        await model.onModel({ three: three.three, asset: ir.asset, tracks: tracks.value },
+          { asset: ir.asset, params: model.params, final: three.final });
+        if (!current()) return;
+        model.rig = rigKey(ir);
+        model.needs = three.final ? null : "full";
+        model.onBusy(false);
+        return;
+      } catch (error) {
+        console.warn("aitna-view: this browser draws the model with textures:", error);
+        snapshots = false;
+        if (!current()) return;
+      }
+    }
+  }
   const reply = await call("session_realize", { stage: "preview", target: TARGET, size: TEXTURE_PX });
   if (!current()) return;
   if (!reply.ok) { refuse(model, reply.error); return; }
-  model.asset = ir.asset;
   model.rig = rigKey(ir);
   model.needs = reply.final === false ? "full" : null;
   model.onBusy(false);
