@@ -730,7 +730,7 @@ fn review_file_envelope(
     // the reviews of the options below use the shapes of this one
     let shapes = aitna_core::review::Shapes::default();
     let reviewed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        aitna_core::review::review_with(&ir, body, tier, &declines, Some(&motion), opts, &shapes)
+        aitna_core::review::review_with(&ir, body, tier, &declines, Some(&motion), opts, &shapes, None)
     }));
     let out = match reviewed {
         Ok(r) => r,

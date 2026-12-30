@@ -33,6 +33,7 @@ export function spawnClient(c) {
     const msg = ev.data || {};
     const pending = c.pending.get(msg.id);
     if (!pending || pending.gen !== gen) return;   // stale — superseded worker
+    if (msg.rows) { pending.onRows?.(msg.rows); return; }    // the review goes on
     c.pending.delete(msg.id);
     clearTimeout(pending.timer);
     pending.resolve(msg);
@@ -61,8 +62,8 @@ export function respawnClient(c, reason = `${c.name} worker restarted`) {
 
 // One request. Resolves to the worker's reply — `{ok:true, …}` or
 // `{ok:false, error}` — and NEVER rejects, so every call site handles the
-// failure in one place.
-export function callWorker(c, msg, transfer) {
+// failure in one place. `onRows` gets the rows of a review that goes on (`review-rows.js`).
+export function callWorker(c, msg, transfer, onRows) {
   if (!c.worker) return Promise.resolve({ ok: false, error: `${c.name} worker not ready` });
   const id = ++requestId;
   const gen = c.gen;
@@ -72,7 +73,7 @@ export function callWorker(c, msg, transfer) {
       // resolves this (and every other pending) request
       respawnClient(c, `the ${c.name} took more than ${c.timeoutMs / 1000} s and was stopped`);
     }, c.timeoutMs);
-    c.pending.set(id, { gen, timer, resolve });
+    c.pending.set(id, { gen, timer, resolve, onRows });
     try {
       c.worker.postMessage({ id, ...msg }, transfer || []);
     } catch (e) {
