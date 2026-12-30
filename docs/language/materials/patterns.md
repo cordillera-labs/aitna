@@ -48,10 +48,10 @@ pattern_blocks = shape {
 ## Rules
 
 - Give `pitch:` for a material, and `scale:` for a decoration that must fit its part.
-- A pattern goes [through the part](solid-patterns.md): a `checker` is cubes in space, and `dots` are balls. So a
-  `grid` or a `checker` needs a part that is an **even** number of repeats in each direction (here 6 × 6 × 2). With
-  an odd number, a cell edge lies in the face, and the face shows one colour or speckles.
-- For a `checker`, a `grid` or `dots` on one face, `uv: chart` is safer: see [Projection](projection.md).
+- A pattern goes [through the part](solid-patterns.md): a `checker` is cubes in space, and `dots` are balls. A
+  flat face shows the layer of cells just inside it. A part that is an **even** number of repeats in each direction
+  (here 6 × 6 × 2) has whole cells at its edges.
+- For a `checker`, a `grid` or `dots` on one face, use `uv: chart`: see [Projection](projection.md).
 - `noise` stays near its middle value, so it gives soft clouds. For hard spots, see [Wear](wear.md).
 - Text is not a pattern. For letters and logos, use an [image](images.md) as a [decal](decals.md).
 

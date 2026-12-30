@@ -251,6 +251,7 @@ pub(crate) static CODES: &[(&str, &[&str])] = &[
     ("E-UNBUILT", &["check"]),
     ("E-UNIT-DIV", &["check"]),
     ("I-ANIM-LCM", &["check"]),
+    ("I-ANIM-NAME", &["check"]),
     ("I-ANIM-ONCE", &["build"]),
     ("I-ANIM-OVER", &["check"]),
     ("I-ARRAY", &["check"]),

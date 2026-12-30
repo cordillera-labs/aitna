@@ -2705,7 +2705,11 @@ fn finish_advisories(
         let decal = sel.get("decal").filter(|d| !d.is_null());
 
         for i in targets {
-            let idxs = match resolve(&locals[i].1, geo_of(i), kind, &sel) {
+            let mesh = &locals[i].1;
+            let copies = crate::finish::copy_of(&parts[i].0, geo_of(i), mesh, owner);
+            let each = crate::finish::planar_of_list(f, &copies, mesh);
+            let of_list = each.is_some();
+            let idxs = match each.map_or_else(|| resolve(mesh, geo_of(i), kind, &sel), Ok) {
                 Ok(v) => v,
                 Err(why) => {
                     errs.entry(parts[i].0.clone()).or_insert(why);
@@ -2740,7 +2744,8 @@ fn finish_advisories(
                 painted += idxs.len();
                 continue;
             }
-            if subkind == "planarplane" {
+            // a list means the face of each copy, so more than one face is no surprise
+            if subkind == "planarplane" && !of_list {
                 ambiguous = ambiguous.max(face_components(&locals[i].1, &idxs));
             }
             painted += idxs.len();
@@ -2814,7 +2819,8 @@ fn without_copy_index(name: &str) -> String {
 /// `finish (<selector> on bank.body)` is one finish for each copy, so "it painted nothing" is a
 /// verdict on the RUN of them, and not on a copy that has no such face. `owners` is on the last
 /// finish of the run. Two neighbours are of one run when they differ in the copy index of the
-/// owner only.
+/// owner only, and no owner comes two times (a second finish on the same faces starts again at
+/// the first copy). The material can differ: a `with:` list gives each copy its own entry.
 fn authored_runs<'f>(finishes: &[&'f serde_json::Value]) -> Vec<(bool, Option<Vec<&'f str>>)> {
     let owner = |f: &'f serde_json::Value| f["target"][1].as_str();
     let bare = |f: &'f serde_json::Value| {
@@ -2825,22 +2831,22 @@ fn authored_runs<'f>(finishes: &[&'f serde_json::Value]) -> Vec<(bool, Option<Ve
     let same = |a: &'f serde_json::Value, b: &'f serde_json::Value| {
         bare(a).is_some_and(|n| Some(n) == bare(b))
             && a["target"][2] == b["target"][2]
-            && a["material"]["mid"] == b["material"]["mid"]
             && a["uv"] == b["uv"]
             && a["specificity"] == b["specificity"]
     };
-    let mut run: Vec<&str> = Vec::new();
-    (0..finishes.len())
-        .map(|i| {
-            let first = i == 0 || !same(finishes[i - 1], finishes[i]);
-            if first {
-                run.clear();
-            }
-            run.extend(owner(finishes[i]));
-            let last = i + 1 == finishes.len() || !same(finishes[i], finishes[i + 1]);
-            (first, last.then(|| run.clone()))
-        })
-        .collect()
+    let mut runs: Vec<Vec<&'f serde_json::Value>> = Vec::new();
+    for f in finishes {
+        match runs.last_mut() {
+            Some(run) if same(run[0], f) && run.iter().all(|g| owner(g) != owner(f)) => run.push(f),
+            _ => runs.push(vec![f]),
+        }
+    }
+    let of_run = |run: &Vec<&'f serde_json::Value>| {
+        let owners: Vec<&str> = run.iter().filter_map(|f| owner(f)).collect();
+        let last = run.len() - 1;
+        (0..run.len()).map(|j| (j == 0, (j == last).then(|| owners.clone()))).collect::<Vec<_>>()
+    };
+    runs.iter().flat_map(of_run).collect()
 }
 
 // ------------------------------------------------------------- the driver --
