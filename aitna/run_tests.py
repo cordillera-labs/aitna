@@ -8333,7 +8333,10 @@ t = shape {
     values = {"a": "a", "b": "b", "inner": "0.1", "outer": "0.2", "height": "1", "r": "0.1", "R": "1"}
     for word, new in sorted(vocab.NAME_ALIASES.items()):
         for code in re.findall("`([^`]*)`", new):
-            if " " not in code:                    # one head: its signature row says that it exists
+            if code.startswith("break "):
+                res = check_text(f"s = shape {{\n  part a = cube(1)\n  {code}\n}}\n", word)
+                ok, rep = res.valid, f"{code}: {res.report()}"
+            elif " " not in code:                  # one head: its signature row says that it exists
                 ok, rep = code in vocab.SIGNATURES, code
             else:
                 expr = re.sub(r"\b[A-Za-z]+\b", lambda m: values.get(m[0], m[0]), code)

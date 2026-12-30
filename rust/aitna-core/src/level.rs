@@ -444,6 +444,10 @@ fn visit_stmts<'a>(stmts: &'a [Stmt], env: &Env<'a>) {
             | StmtKind::Named { value, .. }
             | StmtKind::Def { value, .. }
             | StmtKind::Emit(value) => visit(value, env),
+            StmtKind::Break { subject, fracture } => {
+                visit(subject, env);
+                visit(fracture, env);
+            }
             StmtKind::Finish { subject, material, inside, .. } => {
                 visit(subject, env);
                 material.iter().chain(inside).for_each(|e| visit(e, env));

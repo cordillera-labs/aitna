@@ -425,6 +425,12 @@ pub fn build_outline(src: &str, prog: &[Stmt]) -> Outline {
                     meta: mode.clone().unwrap_or_default(),
                     ..Member::default()
                 },
+                StmtKind::Break { subject, .. } => Member {
+                    kind: "break",
+                    name: name_of(subject).filter(|s| !s.is_empty()).unwrap_or_else(|| "break".into()),
+                    span,
+                    ..Member::default()
+                },
                 StmtKind::Finish { subject, material, .. } => Member {
                     kind: "finish",
                     name: name_of(subject)

@@ -216,6 +216,8 @@ class Parser:
             nm = self.next().val; self.expect_sym("=")
             return self._finish(A.ExprStmt(t.line, t.col, expr=A.Bin(t.line, t.col, op="bare=",
                               left=A.Name(t.line, t.col, id=nm), right=self.parse_expr())))
+        if t.val == "breakable":
+            raise ParseError(vocab.BREAK_SYNTAX, t.line, t.col)
         raise ParseError(f"unexpected '{t.val or t.kind}' in shape body", t.line, t.col)
 
     def parse_param(self) -> A.Node:
@@ -589,8 +591,7 @@ class Parser:
         target = self.parse_postfix()
         tk = self.peek()
         if tk.kind != "KEYARG" or tk.val != "with":
-            raise ParseError("break needs its cracks — add `with: fracture(…)`: "
-                             "`break crate with: fracture(count: 20, seed: 3)`", t.line, t.col)
+            raise ParseError(vocab.BREAK_SYNTAX, t.line, t.col)
         self.next()
         return self._finish(A.BreakStmt(t.line, t.col, target=target, fracture=self.parse_postfix()))
 

@@ -335,6 +335,7 @@ ARG_HINTS = {
     **{("round", k): "it is an exact arc. For flat faces write `bevel(r, segments: n)`"
        for k in ("segments", "cuts")},
     **{(h, k): _SPACING for h in ("ring", "radial") for k in ("gap", "spread")},
+    ("material", "breakable"): "a part breaks, and not its material: write `break a with: fracture(count: 8)`",
     ("pattern", "colours"): _COLOURED, ("pattern", "range"): _COLOURED,
     ("pattern", "decode"): _IMAGE_KEY, ("pattern", "filter"): _IMAGE_KEY,
     **{(h, "along"): _NO_RAIL for h in ("linear", "grid", "map", "place", "ring", "radial",
@@ -405,6 +406,7 @@ NAME_ALIASES = {
     "torus": "`sweep(disc(r)) along (circle(R))`",
     "subtract": _MINUS, "minus": _MINUS, "sub": _MINUS,
     "add": _PLUS, "combine": _PLUS, "intersection": _BOTH,
+    "breakable": "`break a with: fracture(count: 8)`", "shatter": "`fracture`",
 }
 
 
@@ -586,6 +588,7 @@ def fn_args_error(name, params, npos, named=(), kind="fn", words=(), by_name=())
     return None
 
 
+BREAK_SYNTAX = "a `break` names its parts and its cracks: `break crate with: fracture(count: 20, seed: 3)`"
 BREAK_FORM = ("a `break` takes parts of this shape and its cracks: `break crate with: fracture(count: 20)`, "
               "`break [board, inlay] with: fracture(…)` or `break all with: fracture(…)`")
 BREAK_TWICE = "part `{}` breaks two times. Its pieces come from one set of cracks: name it once"
@@ -599,6 +602,15 @@ def fracture_dist(named):
     """The `dist:` of a `fracture` that does not write it. Only organic pieces have a count and a
     seed, so either word asks for them (Rust twin: `vocab.rs::fracture_dist`)."""
     return "voronoi" if "count" in named or "seed" in named else "grid"
+
+
+def cracks_of_a_break(e):
+    """The settings of the `fracture(…)` of a `break`, which has no solid in it, or None."""
+    from . import ast as A
+    if isinstance(e, A.Name) and e.id == "fracture":        # `fracture()` with no argument
+        return {}
+    ok = isinstance(e, A.Call) and e.head == "fracture" and not (e.pos or e.blocks or e.clause_expr)
+    return e.named if ok else None
 
 
 def break_names(target, parts):

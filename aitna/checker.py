@@ -6472,7 +6472,8 @@ class Checker:
         parts = [s.name for s in self._sd.body if isinstance(s, A.PartStmt)]
         names = vocab.break_names(st.target, parts)
         call = st.fracture
-        if names is None or not (isinstance(call, A.Call) and call.head == "fracture" and not call.pos):
+        named = vocab.cracks_of_a_break(call)
+        if names is None or named is None:
             self.err("E-ARG", vocab.BREAK_FORM, st)
             return
         for i, n in enumerate(names):
@@ -6487,7 +6488,7 @@ class Checker:
                 self.err("E-ARG", vocab.BREAK_TWICE.format(n), st)
         # the settings are those of `solid |> fracture(…)`
         one = A.Call(call.line, call.col, head="fracture", pos=[A.Name(st.target.line, st.target.col, id=names[0])],
-                     named=call.named, blocks=call.blocks, clause_expr=call.clause_expr)
+                     named=named)
         one._piped = True
         self.infer(one)
 

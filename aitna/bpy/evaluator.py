@@ -7939,9 +7939,10 @@ def eval_breaks(sd: A.ShapeDef, params, program=None, base_dir=None) -> List["G.
     out = []
     for st in stmts:
         names = _vocab.break_names(st.target, parts)
-        call = st.fracture
-        if names is None or not (isinstance(call, A.Call) and call.head == "fracture" and not call.pos):
+        named = _vocab.cracks_of_a_break(st.fracture)
+        if names is None or named is None:
             raise EvalError(f"E-ARG: {_vocab.BREAK_FORM}")
+        call = A.Call(st.line, st.col, head="fracture", named=named)
         out.append(G.Break(target=("break", tuple(names)), fracture=env._xf_fracture(None, call)))
     return out
 

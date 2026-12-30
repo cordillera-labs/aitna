@@ -223,6 +223,9 @@ impl ParseError {
         if let Some(message) = signcall::stray_word(toks, e.location) {
             return ParseError::Refused { span, message };
         }
+        if let Some(span) = cracks_missing(&e, toks, spans) {
+            return ParseError::Refused { span, message: crate::vocab::BREAK_SYNTAX.into() };
+        }
         if let Some(token) = juxtaposed_token(&e, toks) {
             return ParseError::Juxtaposed { span, token };
         }
@@ -430,8 +433,26 @@ fn with_body_block(e: &peg::error::ParseError<usize>, toks: &[Tok]) -> bool {
 /// TECH_DEBT.md's pre/post-freeze-split entry and this commit's report).
 const STMT_KW: &[&str] = &[
     "shape", "part", "anchor", "surface", "joint", "emit", "let", "fn", "import",
-    "param", "where", "attach", "animate", "finish", "emboss", "engrave",
+    "param", "where", "attach", "animate", "finish", "break", "emboss", "engrave",
 ];
+
+/// The failure is in a statement that starts with `breakable`, or with a `break` that has no
+/// `with:`: the span of that word.
+fn cracks_missing(e: &peg::error::ParseError<usize>, toks: &[Tok], spans: &[(u32, u32)]) -> Option<Span> {
+    let before = &toks[..=e.location.min(toks.len().checked_sub(1)?)];
+    let start = before[..before.len() - 1]
+        .iter()
+        .rposition(|t| matches!(t, Tok::Newline | Tok::Op { op: Op::LBrace, .. }))
+        .map_or(0, |i| i + 1);
+    let words = &before[start..];
+    let missing = match words.first()? {
+        Tok::Name("breakable") => !matches!(words.get(1), Some(Tok::Op { op: Op::Eq, .. })),
+        Tok::Name("break") => words.len() > 2 && !words.iter().any(|t| matches!(t, Tok::Label("with"))),
+        _ => false,
+    };
+    let (start, end) = *spans.get(start)?;
+    missing.then_some(Span { start, end })
+}
 
 /// If the furthest parse failure is EXACTLY the "a complete operand, nothing
 /// extends it here" boundary, decide whether the offending token is the
@@ -633,6 +654,10 @@ fn walk_stmt_for_applied_value(s: &Stmt, hits: &mut Vec<u32>) {
         StmtKind::Named { value, .. } => walk_expr_for_applied_value(value, hits),
         StmtKind::Def { value, .. } => walk_expr_for_applied_value(value, hits),
         StmtKind::Emit(e) => walk_expr_for_applied_value(e, hits),
+        StmtKind::Break { subject, fracture } => {
+            walk_expr_for_applied_value(subject, hits);
+            walk_expr_for_applied_value(fracture, hits);
+        }
         StmtKind::Finish { subject, material, inside, .. } => {
             walk_expr_for_applied_value(subject, hits);
             for e in [material, inside].into_iter().flatten() {
@@ -1205,6 +1230,11 @@ peg::parser! {
             / lbl("inside") e:operand() { FinishOpt::Inside(e) }
             / lbl("uv") n:name_t() { FinishOpt::Uv(n.to_string()) }
 
+        rule break_stmt() -> Stmt =
+            lo:position!() kw("break") subject:operand() lbl("with") fracture:operand() hi:position!() {
+                StmtKind::Break { subject, fracture }.spanned(span_of(spans, lo, hi))
+            }
+
         rule relief_stmt() -> Stmt =
             lo:position!() k:relief_kw() subj:operand() opts:relief_opt()* hi:position!() {
                 let mut depth = None; let mut material = None;
@@ -1323,7 +1353,7 @@ peg::parser! {
         rule shape_stmt() -> Stmt =
             param_stmt() / where_stmt() / animate_stmt() / let_stmt() / fn_stmt()
             / part_stmt() / anchor_stmt() / surface_stmt()
-            / joint_stmt() / attach_stmt() / finish_stmt() / relief_stmt() / emit_stmt()
+            / joint_stmt() / attach_stmt() / finish_stmt() / break_stmt() / relief_stmt() / emit_stmt()
 
         rule shape_def() -> Stmt =
             lo:position!() name:name_t() op(Op::Eq) kw("shape") op(Op::LBrace) nls()

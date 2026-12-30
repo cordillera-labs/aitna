@@ -144,6 +144,7 @@ pub(crate) static ARG_HINTS: &[(&str, &str, &str)] = &[
     ("grid", "along", "the copies would ignore the path. Put each copy at a point of the path: `map(count: 9) of { i: index -> <part> |> align((path @ (i / 8))) }`"),
     ("linear", "along", "the copies would ignore the path. Put each copy at a point of the path: `map(count: 9) of { i: index -> <part> |> align((path @ (i / 8))) }`"),
     ("map", "along", "the copies would ignore the path. Put each copy at a point of the path: `map(count: 9) of { i: index -> <part> |> align((path @ (i / 8))) }`"),
+    ("material", "breakable", "a part breaks, and not its material: write `break a with: fracture(count: 8)`"),
     ("mirror", "along", "the copies would ignore the path. Put each copy at a point of the path: `map(count: 9) of { i: index -> <part> |> align((path @ (i / 8))) }`"),
     ("pattern", "colours", "for colours or a range write `texture(pattern: …, colours: …)`"),
     ("pattern", "decode", "it applies to an image: `texture(image: …)`"),
@@ -187,6 +188,7 @@ pub(crate) static WORD_ARGS: &[(&str, &str, &[&str])] = &[
 #[rustfmt::skip]
 pub(crate) static NAME_ALIASES: &[(&str, &str)] = &[
     ("add", "`union(a, b)` or `a ∪ b`"),
+    ("breakable", "`break a with: fracture(count: 8)`"),
     ("chamfer", "`bevel`"),
     ("circ", "`disc` (filled) or `circle` (outline)"),
     ("combine", "`union(a, b)` or `a ∪ b`"),
@@ -196,6 +198,7 @@ pub(crate) static NAME_ALIASES: &[(&str, &str)] = &[
     ("minus", "`difference(a, b)` or `a ∖ b`"),
     ("rectangle", "`quad` (filled) or `rect` (outline)"),
     ("rot", "`rotate`"),
+    ("shatter", "`fracture`"),
     ("smin", "`smoothmin`"),
     ("sub", "`difference(a, b)` or `a ∖ b`"),
     ("subtract", "`difference(a, b)` or `a ∖ b`"),

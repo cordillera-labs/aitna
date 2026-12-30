@@ -464,6 +464,15 @@ pub struct ChannelRec {
     pub ease: Option<String>,
 }
 
+/// Parts that break with one set of cracks. The parts are whole in `parts`: a consumer
+/// that can use the pieces makes them ([`crate::pieces`]).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BreakRec {
+    pub parts: Vec<String>,
+    /// A `Geo::Fracture` with no child.
+    pub with: Value,
+}
+
 /// The canonical asset IR — the exact `asset_to_json` wire envelope.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AssetIR {
@@ -493,6 +502,9 @@ pub struct AssetIR {
     pub edges: Vec<EdgeRec>,
     #[serde(default)]
     pub finishes: Vec<Value>,
+    /// One entry for each `break` statement. The key is absent when there is none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub breaks: Vec<BreakRec>,
     #[serde(default)]
     pub skips: Vec<String>,
     /// The OPT-IN authoring overlay: empty unless the caller compiled through

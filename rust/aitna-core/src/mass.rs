@@ -19,6 +19,13 @@ pub struct Solid {
     pub inertia: [f64; 6],
 }
 
+impl Solid {
+    /// The solid with the density `rho`, in kg/m³.
+    pub fn body(&self, rho: f64) -> Body {
+        Body { mass: rho * self.volume, volume: self.volume, centre: self.centre, inertia: self.inertia.map(|x| rho * x), twice: Some(0.0) }
+    }
+}
+
 /// Why a mesh has no volume.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoVolume {
@@ -138,8 +145,7 @@ pub fn together(bodies: &[Body]) -> Option<Body> {
 /// entry `i % len`.
 pub fn body(m: &Mesh, density: &[Option<f64>]) -> Result<Body, NoMass> {
     let of = |m: &Mesh, rho: f64| {
-        let s = solid(m).map_err(NoMass::NoVolume)?;
-        Ok(Body { mass: rho * s.volume, volume: s.volume, centre: s.centre, inertia: s.inertia.map(|x| rho * x), twice: Some(0.0) })
+        Ok(solid(m).map_err(NoMass::NoVolume)?.body(rho))
     };
     let known: Vec<f64> = density.iter().map(|d| d.ok_or(NoMass::NoDensity)).collect::<Result<_, _>>()?;
     let out = match known[..] {

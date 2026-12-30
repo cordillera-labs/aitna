@@ -215,6 +215,8 @@ pub struct Review {
     /// The pairs that `W-CLASH` reported, with the depth that the verdict rests
     /// on. The depth is evidence, like the depth of [`Review::overlap_pairs`].
     pub clashes: Vec<Clash>,
+    /// The pieces of each `break`.
+    pub breaks: Vec<crate::pieces::Broken>,
     /// The weight of each part, at the rest pose in the space of the asset. EMPTY for an
     /// asset with no `density:`. A part whose material has none says so.
     pub masses: Vec<(String, Result<crate::mass::Body, crate::mass::NoMass>)>,
@@ -272,6 +274,9 @@ impl Review {
             })).collect::<Vec<_>>(),
             "not_run": self.not_run.iter().map(NotRun::to_json).collect::<Vec<_>>(),
         });
+        if !self.breaks.is_empty() {
+            out["breaks"] = self.breaks.iter().map(crate::pieces::Broken::to_json).collect();
+        }
         if !self.masses.is_empty() {
             out["mass"] = self.mass_json();
         }
@@ -351,6 +356,31 @@ fn obj_name(id: &str) -> String {
     id.replace("::", "__")
 }
 
+/// The place of each part at rest, by the part id. A part that no joint owns has no entry.
+pub(crate) fn rest_worlds(ir: &AssetIR) -> HashMap<String, crate::mat4::Mat4> {
+    use crate::rigmath::{Joint, JointKind};
+
+    let joints: Vec<Joint> = ir
+        .joints
+        .iter()
+        .map(|j| Joint {
+            id: j.id.clone(),
+            kind: JointKind::from(j.kind.as_str()),
+            pivot: vec3_or_zero(&j.pivot),
+            axis: vec3_or_zero(&j.axis),
+            path_pieces: j.path_pieces.clone(),
+            parent: j.parent.clone(),
+            rest: j.rest,
+        })
+        .collect();
+    let owner: HashMap<String, String> = ir
+        .parts
+        .iter()
+        .filter_map(|p| p.owner.clone().map(|o| (p.id.clone(), o)))
+        .collect();
+    rest_part_worlds(&joints, &owner)
+}
+
 /// Realize every part of `ir` into WORLD space at the rest pose, exactly as
 /// `aitna realize --json` does.
 ///
@@ -387,27 +417,7 @@ fn realize_parts(
     Vec<SelfCrossing>,
     Vec<Advisory>,
 ) {
-    use crate::rigmath::{Joint, JointKind};
-
-    let joints: Vec<Joint> = ir
-        .joints
-        .iter()
-        .map(|j| Joint {
-            id: j.id.clone(),
-            kind: JointKind::from(j.kind.as_str()),
-            pivot: vec3_or_zero(&j.pivot),
-            axis: vec3_or_zero(&j.axis),
-            path_pieces: j.path_pieces.clone(),
-            parent: j.parent.clone(),
-            rest: j.rest,
-        })
-        .collect();
-    let owner: HashMap<String, String> = ir
-        .parts
-        .iter()
-        .filter_map(|p| p.owner.clone().map(|o| (p.id.clone(), o)))
-        .collect();
-    let worlds = rest_part_worlds(&joints, &owner);
+    let worlds = rest_worlds(ir);
 
     let mut out = Vec::with_capacity(ir.parts.len());
     let mut boxes = Vec::with_capacity(ir.parts.len());
@@ -2989,6 +2999,7 @@ pub fn review(
     out.finish_errors = fin.errors;
     out.finish_components = fin.components;
     out.masses = masses(ir, &parts);
+    out.breaks = crate::pieces::broken(ir, None);
 
     let (touch, islands, capped) = contact_analysis(&parts);
     out.islands = islands;
