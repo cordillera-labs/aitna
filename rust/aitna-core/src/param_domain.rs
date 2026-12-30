@@ -8,6 +8,7 @@
 use crate::ast::{Domain, Expr, ExprKind, Stmt, StmtKind};
 use crate::compile::Params;
 use crate::eval::{Env, Val};
+use crate::exactnum::Num;
 
 /// A value may miss a bound by this much, relative to the bound, and at least by this much:
 /// a clip computes the last key of `lo..hi`, and a JSON number is an f64.
@@ -52,6 +53,29 @@ pub(crate) fn fault(kind: Option<&str>, domain: &Bounds, v: f64) -> Option<Strin
             format!("its choices are {}", all.join(", "))
         }),
     }
+}
+
+/// [`fault`] for a value that a slider can move. A tape ([`crate::link`]) then holds while the
+/// value stays in its interval. A whole number and a choice have no such interval.
+pub(crate) fn fault_of(kind: Option<&str>, domain: &Bounds, v: &Num) -> Option<String> {
+    let is = |names: &[&str]| kind.is_some_and(|k| names.iter().any(|n| k.eq_ignore_ascii_case(n)));
+    let slack = |b: f64| SLACK * b.abs().max(1.0);
+    let (mut lo, mut hi) = (f64::NEG_INFINITY, f64::INFINITY);
+    match domain {
+        Bounds::Choice(_) => return fault(kind, domain, v.f()),
+        Bounds::Range(a, b) => {
+            lo = a.min(*b) - slack(a.min(*b));
+            hi = a.max(*b) + slack(a.max(*b));
+        }
+        Bounds::Free => {}
+    }
+    if is(&["count", "index", "bool"]) {
+        return fault(kind, domain, v.f());
+    }
+    if is(&["length"]) {
+        lo = lo.max(-SLACK);
+    }
+    fault(kind, domain, crate::link::within(v, lo, hi))
 }
 
 /// The text of the refusal of one param.
@@ -204,7 +228,7 @@ pub(crate) fn refusal(shape: &str, body: &[Stmt], values: &Params, env: &mut Env
     for st in body {
         let StmtKind::Param { name, kind, domain, .. } = &st.kind else { continue };
         let Some(v) = values.get(name) else { continue };
-        if let Some(why) = fault(kind.as_deref(), &bounds(env, domain.as_ref()), v.f()) {
+        if let Some(why) = fault_of(kind.as_deref(), &bounds(env, domain.as_ref()), v) {
             return Some(param_text(shape, name, v.f(), &why));
         }
     }

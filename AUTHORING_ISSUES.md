@@ -6659,7 +6659,15 @@ legs of `millipede` change their shape, and a turning part under a moving scale 
 
 **Kind:** a documented spelling that does not work · both kernels · found with AF-303 (2026-12-29)
 
-**STATUS — OPEN, untriaged.** The cheatsheet says: "`animate <joint>` references the JOINT name (or its DOF
+**STATUS — FIXED (2026-12-29).** A joint comes first, then a param, then the DOF of one free joint
+(`anim.rs::animated_joint` and its twin in `evaluator.py`; semantics §9.3). Two joints with the DOF name, and a
+coupled DOF, are `E-NAME` with the line to write. `I-ANIM-NAME` names the joint that does not move when a joint or a
+param has the name first. The own loop of a `spin` keeps the name of the DOF, and it has the name of the joint where
+another thing has that name too. `--clip` finds a joint by its own name or by that of its DOF. Three clips of the corpus changed: `pipe_gate_valve`, `hull_probe` and `valve_stand` had none before, and each
+now turns its joint. **Left:** two `animate` lines for one joint (`animate turn` and `animate q`) are not refused, as
+two lines with one name are not; the last one wins.
+
+The cheatsheet says: "`animate <joint>` references the JOINT name (or its DOF
 name) — both resolve". With `joint turn = hinge hub to:… -> q: angle in 0..2 rest: 0`, `animate turn` moves the
 hub in the export, and `animate q` does not. The checker accepts both. The exporter says `W-ANIM-GEOM`: "`q`
 moves no part of the file". The same holds for a `spin` with an explicit clause (`-> turn: angle in …`), because
@@ -7256,3 +7264,40 @@ correct since AF-395. Operational semantics §9.3 says that a slider value reach
 
 **Proposed fix.** Evaluate the `animate` lines with the params of the build. For an instance, use the
 arguments of the instance.
+
+## AF-424 — a hole in a bracket with soft edges stops the build
+
+**Kind:** a build error on a correct program · Rust only, also in the release 0.2.0 · found with an L-bracket (2026-12-30)
+
+**STATUS — FIXED for 99 of 100 random brackets (2026-12-30); the rest is OPEN.**
+
+```
+t = shape {
+  let l = box((0, 0, 0), (0.06, 0.04, 0.005)) ∪ box((0, 0, 0), (0.005, 0.04, 0.05))
+  part p = (l |> bevel(0.0015)) ∖ (cyl(0.004, 0.1) |> move((0.035, 0.02, 0)))
+}
+```
+
+Both checkers accept it, and Blender builds it. The Rust kernel said "boolean operand a self-intersects".
+
+**Three causes.**
+
+1. **The crossing test rounded** (`csg.rs::edge_through`). A corner of the bevel is on the line of an edge of another face. The two touch,
+   and the float signs said that they cross. `goes_through` now proves each hit in exact arithmetic.
+2. **An inner corner moves into the face** (`bevel.rs`, "the region's own triangles"). The bevel keeps the triangles of a face and moves
+   their points. At the inner corner of an L the outline then goes across those triangles. The code looked for that on a face with a hole
+   only. It now looks on each face with an inner corner, and makes new triangles where they cross.
+3. **A union leaves points on a flat face.** A point inside the face stays while the outline goes past it. A point on an edge can be on the
+   new side of an ear, and the rest of the face then folds (`bevel.rs::ear_clip`). Both cases get new triangles.
+
+Of 900 random brackets (an L, a U, a corner of three plates, a slot, each at two cuts and three poses) 342 failed before and 7 fail now.
+`rust/aitna-core/tests/bracket_bevel.rs` holds three brackets at twelve sizes.
+
+**What is left.**
+
+- 5 of the 7 are U-shapes ("a directed edge is used twice", one time "self-intersects"): the union leaves a
+  point on the vertical edge of a corner, and the bevel does not move that point. `(cube((0.074, 0.09, 0.0072)) ∪ box((-0.037, -0.045, 0), (-0.0298, 0.045, 0.14)) ∪ box((0.0298, -0.045,
+  0), (0.037, 0.045, 0.14))) |> bevel(0.0003)`, and then a hole.
+- 2 of the 7 are slots ("self-intersects"): the cut is wider than the wall beside the slot, so the wall folds, as in AF-312.
+  `(cube((0.293, 0.054, 0.29)) ∖ box((-0.293, -0.0135, -0.0725), (0.293, 0.0135, 0.29))) |> round(0.0137)` has a wall of 0.0135. The
+  review of this branch gives no warning for it.
