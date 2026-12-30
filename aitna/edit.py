@@ -27,7 +27,7 @@ import re
 from collections import Counter
 
 from . import ast as A
-from .rewrite import _parse, _offset_at, _span_contains
+from .rewrite import _parse, _offset_at, _span_contains, _walk, bound_inside
 from .checker import check_text
 
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -244,6 +244,16 @@ def extract_to_let(source, span, name, ann=None, shape=None, base_dir=None):
     if e_off <= s_off:
         raise ValueError("empty extraction span")
     expr_text = source[s_off:e_off]
+    # The new `let` stands outside the closures of the statement. A name that one
+    # of them binds has a different value there, or no value.
+    at = tuple(int(v) for v in span)
+    read = [n.id if isinstance(n, A.Name) else n.head for n in _walk(owner)
+            if isinstance(n, (A.Name, A.Call)) and n.end_line
+            and at[:2] <= (n.line, n.col) and (n.end_line, n.end_col) <= at[2:]]
+    for n in [*read, name]:
+        if isinstance(n, str) and bound_inside(owner, at, n):
+            raise ValueError(f'"{n}" is bound inside this statement — '
+                             "the expression cannot move out of it")
 
     o_off = _offset_at(source, owner.line, owner.col)
     o_bol = source.rfind("\n", 0, o_off) + 1

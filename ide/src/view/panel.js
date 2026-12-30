@@ -11,6 +11,7 @@ const LINE = 34;                           // letters that fit in one row of seg
 
 /** The text of a value: an angle in degrees, a number with the digits that `span`, the width of its range, needs. */
 export function valueText(kind, value, span = 1) {
+  if (typeof value === "string") return value;                 // the name of an option
   if (kind === "angle") return `${Math.round(value * 180 / Math.PI)}°`;
   if (Number.isInteger(value)) return String(value);
   return value.toFixed(Math.min(6, Math.max(0, 2 - Math.floor(Math.log10(span)))));

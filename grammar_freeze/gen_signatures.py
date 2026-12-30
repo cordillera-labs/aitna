@@ -134,9 +134,11 @@ HEADS = {
     "radial": ("", "", "count: 6, radius: 1", "", _COPIES,
                {"count": ("5", "6"), "start": ("0", "0.1"), "at": ("(0, 0, 0)", "(1, 0, 0)"),
                 **_LAYF}),
+    # `up:` and `roll:` are legal beside `along` only (`run_tests`, `row_on_path.rs`)
     "linear": ("", "", "count: 3, offset: (1, 0, 0)", "", _COPIES,
                {"count": ("3", "4"), "offset": ("(1, 0, 0)", "(2, 0, 0)"),
-                "at": ("(0, 0, 0)", "(1, 0, 0)"), "gap": None, "spread": None, **_LAYF}),
+                "at": ("(0, 0, 0)", "(1, 0, 0)"), "gap": None, "spread": None, "up": None,
+                "roll": None, **_LAYF}),
     "grid": ("", "", "rows: 2, cols: 3, gap: 1", "", _COPIES,
              {"rows": ("2", "3"), "cols": ("2", "3"), "gap": ("1", "2"),
               "at": ("(0, 0, 0)", "(1, 0, 0)"), "spread": None, **_LAYF}),

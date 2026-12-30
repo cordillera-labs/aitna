@@ -42,6 +42,7 @@ SHOTS = {
     "materials/patterns.md": look(-1.2, -5.0, 6.5, front=False),
     "materials/projection.md": look(0.0, -8.0, 3.6, size=[1120, 560]),
     "together/a-crate-that-breaks.md": look(-4.5, -7.5, 4.2, apart=0.6, size=[960, 760]),
+    "together/border-round-an-edge.md": look(-1.6, -5.6, 6.0, size=[1120, 760], samples=64),
     "together/inlay-that-breaks.md": look(-2.4, -6.0, 5.6, samples=64),
     "together/legs-that-walk.md": look(-5.2, -7.2, 4.2, size=[640, 420], samples=16, frames=40, seconds=1.6),
 }
