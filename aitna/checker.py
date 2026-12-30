@@ -451,6 +451,8 @@ class Checker:
                  styles=None, suppress=None, base_dir=None, notices: bool = True,
                  _imp_cache=None, _imp_stack=None, _modtypes=None, _modrigs=None,
                  _modsigs=None):
+        self._types = {}          # the last type of each node, by `id` (`_check_slots`)
+        self._spoke = set()       # the calls that have an error of their own
         self._dof_only = {}       # the DOF names of the shape in hand (`check_shape`)
         self.name = name
         self.library = library
@@ -853,6 +855,11 @@ class Checker:
         variants = plan.file.variants
         told = {d.key for d in rows if d.shape not in variants}
         refused = {(d.line, d.col) for d in out}
+
+        def twice(d):
+            # `p(…)` for a pick `p` that is hidden: the picks said it with E-BIND
+            return d.code == "E-CALL" and (d.line, d.col) in refused
+        rows = [d for d in rows if not twice(d)]
         for d in rows:
             if d.shape in variants or (d.severity != "error" and (d.line, d.col) in refused):
                 continue
@@ -867,7 +874,7 @@ class Checker:
             for option, seen in runs:
                 for d in seen:
                     place = {(x.code, x.line, x.col) for x in rows}
-                    if d.shape not in (shape, "") or d.key in told or (
+                    if d.shape not in (shape, "") or d.key in told or twice(d) or (
                             d.severity != "error" and (d.code, d.line, d.col) in place):
                         continue
                     out.append(d.under(f"`{name}` = `{option}`"))
@@ -5883,7 +5890,8 @@ class Checker:
         m = getattr(self, "_inf_" + type(e).__name__, None)
         if m is None:
             return ANY
-        return m(e)
+        ty = self._types[id(e)] = m(e)
+        return ty
 
     def _inf_Num(self, e):
         if getattr(e, "ratio", False):
@@ -6141,7 +6149,18 @@ class Checker:
             # `face @ center` — the chart CENTRE (0.5,0.5) seat: the SAME Frame as
             # `face @ (0.5,0.5)`, a natural spelling for the middle of a face.
             return T(FRAME)
+        # (a Solid can have a wall chart: `loft(a, b) @ (0.2, 0.4)`)
+        if base.sort in NUMERIC or base.sort in (VEC, POINT, FRAME, MATERIAL, TEXTURE):
+            self.infer(e.coord)
+            self.err("E-SORT", vocab.at_base_error(vocab.sort_noun(base.sort)), e.base)
+            return ANY
         ctype = self.infer(e.coord)
+        # a swept surface has its rail too: `tube @ 0.5`
+        msg = None if base.has(SPINE) and ctype.sort in NUMERIC else \
+            vocab.at_coord_error(base.sort, ctype.sort)
+        if msg is not None:
+            self.err("E-SORT", msg, e.coord)
+            return ANY
         # a coord band is a RANGE whether spelled `a..b` or bound to a name (§3.6):
         # detect it by SORT, per component. A surface sub-rect `(a..b, c..d)` needs
         # BOTH axes to be bands; a MIX of a band and a point is a loud error (parity
@@ -6642,6 +6661,11 @@ class Checker:
         `binding` is `(form, type, statement, the names that an instance can drive)`. Both
         kinds of name end here, so a check cannot forget one of them."""
         form, ty, st, drivable = binding or (None, ANY, None, None)
+        if form == "shape" and getattr(e, "_piped", False):
+            for p in pos: self.infer(p)
+            self._infer_named(e)
+            self.err("E-CALL", vocab.piped_shape_error(name), e)
+            return ANY
         if form == "fn":
             self._check_fn_args(e, name, st, pos)
             return ty
@@ -6649,7 +6673,7 @@ class Checker:
             return self._inf_shape_call(e, name, st, drivable, pos)
         for p in pos: self.infer(p)
         self._infer_named(e)
-        if form is not None and (pos or e.named or e.clause_expr or e.blocks):
+        if form is not None:
             # a non-callable binding applied to arguments: the evaluator has
             # no head for it — a guaranteed silent part drop. The classic trigger is UNSPACED subtraction: after an
             # identifier `-x` reads as a juxtaposed (negative) call
@@ -7459,6 +7483,33 @@ class Checker:
         return all(not lf.ratio for lf in leaves)
 
     def _inf_Call(self, e: A.Call) -> Type:
+        n = len(self.diags)
+        ty = self._inf_call(e)
+        if e.head in vocab.SLOT_SORTS:
+            here = (e.line, e.col, e.head)
+            if any(d.code.startswith("E-") for d in self.diags[n:]):
+                self._spoke.add(here)
+            if here not in self._spoke and not self._head_shadowed(e.head):
+                self._check_slots(e)
+        return ty
+
+    def _check_slots(self, e: A.Call):
+        """E-SORT for an argument of a built-in head that `vocab.SLOT_SORTS` refuses. It runs last,
+        so an argument with an error of its own has one message."""
+        for slot, kind in vocab.SLOT_SORTS[e.head]:
+            at = int(slot) if slot.isdigit() else None
+            arg = e.pos[at] if at is not None and at < len(e.pos) else None if at is not None else \
+                e.named.get(slot) or e.clause_expr.get(slot) or e.blocks.get(slot)
+            for node in arg.items if isinstance(arg, A.ListLit) and kind in "gl" else [arg]:
+                ty = self._types.get(id(node))
+                while ty is not None and ty.sort == GROUP and kind in "sglmr":
+                    ty = ty.elem
+                msg = vocab.slot_sort_error(e.head, slot, kind, ty.sort) if ty is not None else None
+                if msg is not None:
+                    self.err("E-SORT", msg, node)
+                    return
+
+    def _inf_call(self, e: A.Call) -> Type:
         h = e.head
         # DECLARED-WINS (GRAMMAR_SPEC §3.6): "a user binding shadows any unreserved
         # word within its scope". The evaluator implements this by resolving

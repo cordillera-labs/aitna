@@ -166,6 +166,11 @@ height. The checker refuses a missing argument, and the evaluator refuses it wit
 same text (`E-ARG`). The axis of `rotate` is a VECTOR or a `Frame`. Another sort is
 `E-SORT`, and so is the word `x`, `y` or `z` when no declaration has that name.
 
+Each ARGUMENT of a built-in head has a sort, and another sort is `E-SORT`: a solid is no
+vector (`move(lump)`), a vector is no number (`count: step`), and a material is no shape
+(`steel |> move(v)`). `vocab.SLOT_SORTS` lists the arguments. A call of a value is `E-CALL`,
+also with no arguments (`lump()`). A pipe makes no instance of a `shape` (`E-CALL`).
+
 One number is no VECTOR: `move(1)`, `frame(normal: 1)` and `segment(1, p)` are `E-SORT`. One
 number is a uniform size or step only in `scale`, in the size of a `cube` and in the `gap:` of a `grid`.
 

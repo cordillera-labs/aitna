@@ -520,11 +520,20 @@ enum Callee {
         /// The text for a constant argument outside the domain of its param.
         wrong_value: Option<String>,
     },
+    /// `x |> unit` with a shape: the build makes no instance from a pipe.
+    PipedShape,
     /// The form of the binding (`let`, `param`, `part`) and its type.
     Value(&'static str, Type),
 }
 
 impl Callee {
+    fn after_a_pipe(self, piped: bool) -> Callee {
+        match self {
+            Callee::Shape { .. } if piped => Callee::PipedShape,
+            other => other,
+        }
+    }
+
     fn shape(
         h: &str,
         body: &[Stmt],
@@ -697,6 +706,10 @@ struct Sem {
     /// namespace alone and the value environment never binds it (`checker.py`
     /// `_dof_only`, RESEARCH.md "A joint does NOT bind its name").
     shape_dof_only: HashMap<String, String>,
+    /// The last type of each node, by its span (`_types`, for `check_slots`).
+    last_types: HashMap<(u32, u32), Type>,
+    /// The heads whose call has an error of its own.
+    spoke: HashSet<u32>,
     /// Inside a coupled driver, or the `on` of a joint. `check_joint_dof` reported the
     /// DOF names of a driver, and `on` reads the joint, so `infer_name` reports neither
     /// (`checker.py` `_dof_driver`).
@@ -802,6 +815,8 @@ impl Sem {
             ease_words: HashSet::new(),
             shape_joint_names: HashSet::new(),
             shape_dof_only: HashMap::new(),
+            last_types: HashMap::new(),
+            spoke: HashSet::new(),
             in_dof_driver: false,
             elem_override: HashMap::new(),
             base_dir: None,
@@ -1029,6 +1044,9 @@ impl Sem {
         let (of_variants, rows): (Vec<_>, Vec<_>) =
             rows.into_iter().partition(|d| variants.contains_key(&*d.shape));
         let refused: HashSet<u32> = out.iter().map(|d| d.span.start).collect();
+        // `p(…)` for a pick `p` that is hidden: the picks said it with E-BIND
+        let twice = |d: &SemDiag| d.code == "E-CALL" && refused.contains(&d.span.start);
+        let rows: Vec<SemDiag> = rows.into_iter().filter(|d| !twice(d)).collect();
         for d in &rows {
             if !is_error(d) && refused.contains(&d.span.start) {
                 continue;
@@ -1049,7 +1067,7 @@ impl Sem {
         let mut told: Vec<&SemDiag> = rows.iter().collect();
         for ((shape, name), runs) in &others {
             for (option, seen) in runs {
-                for d in seen {
+                for d in seen.iter().filter(|d| !twice(d)) {
                     let known = rows.iter().any(|x| {
                         x.key() == d.key()
                             || (!is_error(d) && x.code == d.code && x.span.start == d.span.start)
@@ -8090,6 +8108,7 @@ m.span,
         // the default again after it.
         let parent = std::mem::replace(&mut self.cur_span, e.span);
         let ty = self.infer_node(e);
+        self.last_types.insert((e.span.start, e.span.end), ty.clone());
         self.cur_span = parent;
         ty
     }
@@ -8913,7 +8932,21 @@ m.span,
                 return Type::new(FRAME);
             }
         }
+        // (a Solid can have a wall chart: `loft(a, b) @ (0.2, 0.4)`)
+        if is_numeric(&bt.sort) || ["Vec", "Point", "Frame", "Material", "Texture"].contains(&bt.sort.as_str()) {
+            self.infer(coord);
+            let noun = crate::signatures::sort_noun(&bt.sort);
+            self.err_at(base.span, "E-SORT", crate::signatures::at_base_error(&noun));
+            return Type::new(ANY);
+        }
         let ctype = self.infer(coord);
+        // a swept surface has its rail too: `tube @ 0.5`
+        let on_rail = bt.has(SPINE) && is_numeric(&ctype.sort);
+        let fault = crate::signatures::at_coord_error(&bt.sort, &ctype.sort);
+        if let Some(msg) = fault.filter(|_| !on_rail) {
+            self.err_at(coord.span, "E-SORT", msg);
+            return Type::new(ANY);
+        }
         // a coord band is a Range (spelled `a..b` or a bound range name); a surface
         // sub-rect `(a..b, c..d)` needs BOTH axes to be bands.
         let is_range = match &coord.kind {
@@ -9251,6 +9284,7 @@ m.span,
         named: &[(String, Expr)],
         clauses: &[(String, Expr)],
     ) -> Type {
+        let before = self.diags.len();
         // Read before any recursion: a call nested in this one's args is not piped.
         let piped = std::mem::take(&mut self.piped_head);
         // A non-Name head (`(expr)(args)`, `p.fn(args)`) — infer the head as a
@@ -9267,7 +9301,7 @@ m.span,
                             return Type::new(ANY);
                         };
                         let name = format!("{alias}.{member}");
-                        return self.user_call(&name, callee, pos, named, clauses, head.span);
+                        return self.user_call(&name, callee.after_a_pipe(piped), pos, named, clauses, head.span);
                     }
                 }
                 self.infer(head);
@@ -9695,6 +9729,7 @@ m.span,
         if !shadowed {
             self.check_of(h, clauses, head.span);
             if let Some(ty) = self.infer_builtin_call(h, pos, named, clauses) {
+                self.check_slots(h, pos, named, clauses, head.span, before);
                 return ty;
             }
         }
@@ -9713,7 +9748,7 @@ m.span,
                 }
                 _ => Callee::Value(form, ty),
             };
-            return self.user_call(h, callee, pos, named, clauses, head.span);
+            return self.user_call(h, callee.after_a_pipe(piped), pos, named, clauses, head.span);
         }
 
         // A statement keyword used in expression position → E-NAME (specific).
@@ -9895,7 +9930,8 @@ m.span,
                         let kt = self.infer(v);
                         if !matches!(kt.sort.as_str(), s if s == VEC || s == POINT || s == ANY || s == crate::types::EMPTY)
                         {
-                            self.err(
+                            self.err_at(
+                                v.span,
                                 "E-SORT",
                                 format!("halfspace {k}: expects a vector/point, got {}", kt.sort),
                             );
@@ -9941,7 +9977,8 @@ m.span,
                                 let st = self.infer(it);
                                 if !matches!(st.sort.as_str(), s if s == VEC || s == POINT || s == ANY || s == crate::types::EMPTY)
                                 {
-                                    self.err(
+                                    self.err_at(
+                                        it.span,
                                         "E-SORT",
                                         format!("{h} points must be (x,y,z) vectors, got {}", st.sort),
                                     );
@@ -11963,6 +12000,11 @@ m.span,
                 self.infer_fn_call(h, sig, pos, named, clauses, span);
                 ty
             }
+            Callee::PipedShape => {
+                self.infer_call_args(pos, named, clauses, &[]);
+                self.err_at(span, "E-CALL", crate::signatures::piped_shape_error(h));
+                Type::new(ANY)
+            }
             Callee::Shape { params, drivable, wrong_value } => {
                 let names: Vec<&str> = params.iter().map(|(p, _)| p.as_str()).collect();
                 let given: Vec<&str> =
@@ -12002,26 +12044,24 @@ m.span,
                 // (negative) call argument, so `height-wall` parses as `height
                 // (-wall)`. (`faces from notch axis:(0,0,1)` nests the filter arg under the
                 // name, and the `faces` arm reads that operand.)
-                if !(pos.is_empty() && named.is_empty() && clauses.is_empty()) {
-                    let neg = pos.len() == 1
-                        && matches!(&pos[0].kind, ExprKind::Unary(op, _) if op == "-" || op == "neg");
-                    let hint = if neg {
-                        format!(
-                            " Unspaced subtraction parses as a call — `{h}-x` reads as \
-                             `{h} (-x)`; space it: `{h} - x`."
-                        )
-                    } else {
-                        String::new()
-                    };
-                    self.err_at(
-                        span,
-                        "E-CALL",
-                        format!(
-                            "'{h}' is a {form}, not a function or shape — it cannot \
-                             take arguments.{hint}"
-                        ),
-                    );
-                }
+                let neg = pos.len() == 1
+                    && matches!(&pos[0].kind, ExprKind::Unary(op, _) if op == "-" || op == "neg");
+                let hint = if neg {
+                    format!(
+                        " Unspaced subtraction parses as a call — `{h}-x` reads as \
+                         `{h} (-x)`; space it: `{h} - x`."
+                    )
+                } else {
+                    String::new()
+                };
+                self.err_at(
+                    span,
+                    "E-CALL",
+                    format!(
+                        "'{h}' is a {form}, not a function or shape — it cannot \
+                         take arguments.{hint}"
+                    ),
+                );
                 ty
             }
         }
@@ -12052,6 +12092,48 @@ m.span,
         }
         for (_, a) in clauses {
             self.infer(a);
+        }
+    }
+
+    /// `_check_slots`: E-SORT for an argument of a built-in head that `SLOT_SORTS` refuses. It runs
+    /// last, so an argument with an error of its own has one message. `before` is the number of
+    /// diagnostics at the start of the call.
+    fn check_slots(
+        &mut self,
+        h: &str,
+        pos: &[Expr],
+        named: &[(String, Expr)],
+        clauses: &[(String, Expr)],
+        span: Span,
+        before: usize,
+    ) {
+        if self.diags[before.min(self.diags.len())..].iter().any(|d| d.code.starts_with("E-")) {
+            self.spoke.insert(span.start);
+        }
+        if self.spoke.contains(&span.start) {
+            return;
+        }
+        for (slot, kind) in crate::signatures::slot_sorts(h) {
+            let arg = match slot.parse::<usize>() {
+                Ok(i) => pos.get(i),
+                Err(_) => named_get(named, slot).or_else(|| Self::clause(clauses, slot)),
+            };
+            let Some(arg) = arg else { continue };
+            let nodes = match &arg.kind {
+                ExprKind::List(items) if "gl".contains(kind) => items.as_slice(),
+                _ => std::slice::from_ref(arg),
+            };
+            for node in nodes {
+                let mut ty = self.last_types.get(&(node.span.start, node.span.end));
+                while let Some(t) = ty.filter(|t| t.sort == GROUP && "sglmr".contains(kind)) {
+                    ty = t.elem.as_deref();
+                }
+                let msg = ty.and_then(|t| crate::signatures::slot_sort_error(h, slot, kind, &t.sort));
+                if let Some(msg) = msg {
+                    self.err_at(node.span, "E-SORT", msg);
+                    return;
+                }
+            }
         }
     }
 
@@ -20239,7 +20321,7 @@ mod tests {
     #[test]
     fn port_placed_frame_binder_consumed() {
         let src = "s = shape {\n  part pad = cube(1)\n  anchor seat = point((0,0,1))\n  \
-                   part fam = place(ring(count:4, radius:0.3)) of { f: Frame -> pad @ f }\n  \
+                   part fam = place(ring(count:4, radius:0.3)) of { f: Frame -> pad |> move(f) }\n  \
                    attach fam to:seat by:foot\n}\n";
         assert_eq!(codes(src), vec!["E-PORT-PLACED"]);
     }

@@ -9,6 +9,7 @@ import math
 from typing import NamedTuple
 
 from . import fmath
+from .types import NUMERIC
 
 TAU = 2.0 * math.pi
 PHI = (1 + 5 ** 0.5) / 2              # golden ratio (2-D proportion)
@@ -423,7 +424,7 @@ _PLACES = ((9, "at"),)
 _LAYOUTS = ("linear", "ring", "radial", "grid")
 VECTOR_ARGS = {
     "move": ((1, ""),), "point": ((0, ""),), "segment": ((0, ""), (1, "")), "arc": ((0, "center"),),
-    "elbow": ((9, "from"), (9, "via"), (9, "to")), "section": ((1, ""),),
+    "elbow": ((9, "from"), (9, "via"), (9, "to")),
     "frame": ((0, "origin"), (9, "normal"), (9, "up")), "pivot": ((0, "origin"), (9, "about"), (9, "normal")),
     "linear": ((1, "offset"), *_PLACES), "ring": _PLACES, "radial": _PLACES, "grid": _PLACES,
     "mirror": ((9, "normal"), *_PLACES), "plane": ((9, "normal"), *_PLACES),
@@ -452,6 +453,88 @@ def number_for_vector(what=""):
     a build (Rust twin: `signatures.rs::number_for_vector`)."""
     return (f"{what or 'this argument'} is a vector (x, y, z), got one number, which has no direction: "
             f"write `(0, 0, 1)`, for example")
+
+
+# head -> the sort that each argument reads, `slot:kind` (AF-441). A slot is the index of an operand, a
+# name, or a clause word. The build refuses the other sorts, and one check of both languages reads
+# the table when the special checks of a head find no error. The kinds are the keys of `_KINDS`.
+_AXES = "normal:v axis:v direction:v on:s 0:s"
+_COPIES = "of:s at:w seed:n"
+SLOT_SORTS = {
+    "move": "0:m 1:v", "scale": "0:m 1:w", "align": "0:m", "rotate": "0:m 1:n 2:v about:v",
+    **{h: "0:m 1:n about:v" for h in ("rotx", "roty", "rotz")},
+    "weld": "fillet:n", "fuse": "fillet:n", "smoothmin": "0:s 1:s k:n", "group": "0:g",
+    "sweep": "along:r", "fill": "0:r", "polygon": "0:l", "section": "0:s 1:f", "offset": "0:s 1:n distance:n",
+    "round": "0:s radius:n fillet:n", "bevel": "0:s radius:n fillet:n segments:n cuts:n",
+    "point": "0:v", "segment": "0:v 1:v", "arc": "0:v center:v",
+    "elbow": "from:v via:v to:v fillet:n", "frame": "0:v origin:v normal:v up:v",
+    "pivot": "0:v origin:v about:v normal:v", "plane": "normal:v at:v", "halfspace": "normal:v at:v",
+    **{h: _AXES for h in ("planar", "cylindrical", "conical", "spherical", "tubular", "cap", "caps",
+                          "faces", "edges")},
+    "linear": f"0:n count:n 1:v offset:v gap:w roll:n up:v {_COPIES}",
+    **{h: f"0:n count:n 1:n radius:n 2:n start:n {_COPIES}" for h in ("ring", "radial")},
+    "grid": f"0:n rows:n 1:n cols:n 2:w gap:w {_COPIES}",
+    "map": "count:n", "chain": "count:n gap:n of:s", "place": "of:s",
+    "scatter": "count:n density:n dist:n seed:n of:s on:s", "mirror": "normal:v at:v of:s",
+    "panel": "0:s rows:n cols:n depth:n dist:n count:n seed:n", "inset": "0:s border:n depth:n",
+    "fracture": "0:s dist:n count:n nx:n ny:n nz:n gap:n seed:n",
+}
+SLOT_SORTS = {h: tuple(tuple(x.split(":")) for x in row.split()) for h, row in SLOT_SORTS.items()}
+# kind -> (what the argument is, the families of sorts that it cannot read)
+_KINDS = {
+    "n": ("a number", "vector shape paint"),
+    "v": ("a vector (x, y, z)", "shape paint"),          # `VECTOR_ARGS` has the numbers
+    "w": ("a number or a vector", "shape paint"),
+    "s": ("a shape", "number vector paint"),
+    "g": ("a list of shapes or points", "number paint"),
+    "r": ("a path", "number vector solid paint"),
+    "l": ("a list of points", "number shape paint"),
+    "m": ("a shape or a frame", "paint"),
+    "f": ("a `plane(…)`, a frame or an axis", "number triple solid paint"),   # `plane(…)` is a Surface
+}
+_FAMILIES = {
+    "Vec": "vector triple", "Point": "vector", "Frame": "vector", "FrameSet": "vector",
+    "Solid": "shape solid", "Surface": "shape", "Path": "shape",
+    "Material": "paint", "Texture": "paint",
+}
+
+
+def sort_noun(sort):
+    """A value of `sort` in a message."""
+    return "a number" if sort in NUMERIC else f"a {sort}"
+
+
+def slot_sort_error(head, slot, kind, sort):
+    """The E-SORT text for a value of `sort` in the argument `slot` of a head, or None when
+    `SLOT_SORTS` accepts it (Rust twin: `signatures.rs::slot_sort_error`)."""
+    wanted, refused = _KINDS[kind]
+    family = "number" if sort in NUMERIC else _FAMILIES.get(sort, "")
+    if not set(family.split()) & set(refused.split()):
+        return None
+    what = "this argument" if slot.isdigit() else f"`{slot}`" if slot in ("of", "on", "along") else f"`{slot}:`"
+    return f"{what} of `{head}` is {wanted}, got {sort_noun(sort)}"
+
+
+def at_base_error(noun):
+    """The E-SORT text for `value @ coordinate` (Rust twin: `signatures.rs::at_base_error`)."""
+    return (f"`@` with a coordinate needs a Surface or a Path before it, and this is {noun}. For a "
+            f"face of a solid write `(planar(normal: (0, 0, 1)) on s) @ (u, v)`")
+
+
+def at_coord_error(base, coord):
+    """The E-SORT text for a coordinate of `@` that a value of the sort `base` cannot read, or None
+    (Rust twin: `signatures.rs::at_coord_error`)."""
+    family = "number" if coord in NUMERIC else _FAMILIES.get(coord, "").partition(" ")[0]
+    if base == "Path" and family in ("vector", "shape", "paint"):
+        return f"a place on a Path is one number, `p @ 0.5`, got {sort_noun(coord)}"
+    if base == "Surface" and (family in ("number", "shape", "paint") or coord == "Frame"):
+        return f"a place on a Surface is a pair, `s @ (0.5, 0.5)`, got {sort_noun(coord)}"
+    return None
+
+
+def piped_shape_error(name):
+    """The E-CALL text for `x |> unit` (Rust twin: `signatures.rs::piped_shape_error`)."""
+    return f"`|>` makes no instance of a shape: write `{name}(…)` with the value as an argument"
 
 
 def _short(x):
@@ -861,23 +944,23 @@ def of_error(head, said, is_list):
 
 
 _SHAPE_SORTS = ("Point", "Path", "Surface", "Solid", "Frame", "FrameSet", "Group", "Empty")
-_NUMBER_SORTS = ("Scalar", "Angle", "Distance", "Length", "Count", "Index", "Scale", "Ratio")
+_NUMERIC = ("Scalar", "Angle", "Distance", "Length", "Count", "Index", "Scale", "Ratio")
 _PLACE_SORTS = _SHAPE_SORTS + ("Axis", "Anchor", "Vec")
 # family of a param -> (what the text says, the sorts of an argument that can have a meaning).
 # A number stands for a constant texture. It is no vector.
 _ARG_FAMILIES = {
-    "number": ("a number", _NUMBER_SORTS),
-    "bool": ("`true` or `false`", ("Bool",) + _NUMBER_SORTS),
+    "number": ("a number", _NUMERIC),
+    "bool": ("`true` or `false`", ("Bool",) + _NUMERIC),
     "vec": ("a vector", _PLACE_SORTS),
     "place": ("a place", _PLACE_SORTS),
     "shape": ("a shape", _SHAPE_SORTS + ("Axis",)),
     "Material": ("a material", ("Material",)),
-    "Texture": ("a texture", ("Texture", "Vec") + _NUMBER_SORTS),
+    "Texture": ("a texture", ("Texture", "Vec") + _NUMERIC),
     "Ease": ("an easing curve", ("Ease",)),
     "String": ("a text", ("String",)),
 }
 _ANN_FAMILY = {k.lower(): v for k, v in {      # the case of a sort name has no meaning
-    **{k: "number" for k in _NUMBER_SORTS + ("Float", "Int", "choice")},
+    **{k: "number" for k in _NUMERIC + ("Float", "Int", "choice")},
     "Bool": "bool", "Vec": "vec", "Vec2": "vec", "Vec3": "vec",
     "Point": "place", "Frame": "place", "FrameSet": "place", "Anchor": "place",
     "Solid": "shape", "Surface": "shape", "Path": "shape", "Group": "shape", "Shape": "shape",
@@ -918,11 +1001,11 @@ def result_sort_error(name, ret, sort):
                   if x.lower() == (ret or "").lower()), None)
     if exact and sort in _SHAPE_SORTS + ("Axis",) and sort not in ("Empty", exact):
         return f"fn `{name}` gives a {exact} by its `: {ret}`, and its body is a {sort} (§16.1)"
-    if sort in _NUMBER_SORTS and _ANN_FAMILY.get((ret or "").lower()) == "number" \
+    if sort in _NUMERIC and _ANN_FAMILY.get((ret or "").lower()) == "number" \
             or arg_sort_error("fn", name, "", ret, sort) is None:
         return None
     return f"fn `{name}` gives {_ARG_FAMILIES[_ANN_FAMILY[ret.lower()]][0]} by its `: {ret}`, and its " \
-           f"body is {'one number' if sort in _NUMBER_SORTS else f'a {sort}'} (§16.1)"
+           f"body is {'one number' if sort in _NUMERIC else f'a {sort}'} (§16.1)"
 
 
 def domain_error(head, x):
@@ -949,7 +1032,7 @@ def arg_sort_error(kind, name, param, ann, sort):
     said, legal = _ARG_FAMILIES.get(_ANN_FAMILY.get((ann or "").lower()), (None, ()))
     if said is None or sort in ("Any", "Empty") or sort in legal:
         return None
-    if said == "a vector" and sort in _NUMBER_SORTS:       # RULED 2026-12-30
+    if said == "a vector" and sort in _NUMERIC:       # RULED 2026-12-30
         return (f"{kind} `{name}` needs a vector for `{param}: {ann}`, and this argument is one number: "
                 f"write `{'(1, 1)' if ann.lower() == 'vec2' else '(1, 1, 1)'}` (§16.1)")
     return f"{kind} `{name}` needs {said} for `{param}: {ann}`, and this argument is a {sort} (§16.1)"
