@@ -1377,9 +1377,11 @@ replacing a joint that has live `on`-dependents → hard error
 
 ```
 let     let r: Distance = 0.3                     local value/template (private; `: T` optional)
-        (sort names are CASE-INSENSITIVE: `Distance` = `distance`, `Solid` = `solid`, …)
+        (sort names are CASE-INSENSITIVE: `Distance` = `distance`, `Solid` = `solid`, …; a word that
+        is no sort is E-SORT. A colour is a `Vec3`)
 fn      fn cap(r: Distance): Surface = disc(r)    reusable typed function (returns a VALUE)
         An argument must have a meaning for its param: a `Solid` for `r: Distance` is E-SORT.
+        The body must fit the sort after `)`: `fn f(): Solid = 3` is E-SORT.
         ONE NUMBER IS NO VECTOR: with `v: Vec`, `f(1)` and the default `v: Vec = 1` are E-SORT. Write `f((1, 1, 1))`.
         A COUNT IS NO DISTANCE: with `n: count`, `cap(n)`, `cube(n + 1)` and `move((n, 0, 0))` are E-SORT.
         Multiply it by the size of one: `cap(0.2 * n)`, `cube(6 * n)`. A count times or divided by a number
@@ -1957,7 +1959,7 @@ asset = shape {
   (per-copy CYCLE over the caps) or `finish bank.base with:brass` (uniform). Composition
   always wins over the inherited default (it's strictly more specific). `finish bank
   with:[…]` (no sub-part) cycles whole buttons. A single instance takes the same
-  target: `part knob = button(…)`, then `finish knob.cap with:red`. A part that is not there is E-NAME. Materials ride the
+  target: `part knob = button(…)`, then `finish knob.cap with:red`, and `finish desk.lamp.lid with:red` for a part of a part. A part that is not there is E-NAME. Materials ride the
   objects, so animation (a slide-depress on the cap) composes for free.
   - A face of every copy, in one line: `finish (planar(normal:(0,0,1)) on bank) with:glass`
     paints that face of EACH part of each copy, in the copy's own frame. `… on bank.cap` paints

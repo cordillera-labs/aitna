@@ -625,21 +625,30 @@ def sample3(o, spec, q, phase=0.0):
 # ============================================================= the leaf spec ==
 
 # kind → (cells per tile, lattice period): `texbake::metric_tile`'s table.
+# The length of one `wave` band at scale 1: `1 / WAVE_CYCLES`.
+WAVE_SCALE = PI * PI / 10.0
+
 METRIC_TILE = {"checker": (2.0, 0), "grid": (1.0, 0), "dots": (8.0, 8),
                "voronoi": (8.0, 8), "noise": (8.0, 8),
-               "wave": (math.pi * math.pi / 10.0, 0)}
+               "wave": (WAVE_SCALE, 0)}
+
+
+def pitch_scale(pattern: str, pitch: float) -> float:
+    """The `scale` of a `pitch:` leaf, so that the pattern repeats each `pitch` metres
+    (`texbake::pitch_scale`). A `wave` of scale 1 has a band of `WAVE_SCALE` units (AF-293)."""
+    return (WAVE_SCALE if pattern == "wave" else 1.0) / max(float(pitch), 1e-6)
 
 
 def spec_of(tdef: dict, metric: bool = True) -> dict:
     """A `TextureDef` wire record reduced to what a kernel reads —
     `texbake::spec_from_def`. `metric=False` is `region_spec_from_def`: a
-    `pitch:` leaf is `1 / pitch` repeats over the region, with no seamless tile.
+    `pitch:` leaf is one repeat each `pitch` over the region, with no seamless tile.
     The key `metric` is true for a `pitch:` leaf: its SOLID reading is metric.
     An image leaf gives the loud magenta marker (the caller filters out an image
     that loads)."""
     pitch = tdef.get("pitch")
     if pitch:
-        scale = 1.0 / max(float(pitch), 1e-6)
+        scale = pitch_scale(tdef.get("pattern"), pitch)
     else:
         scale = max(float(tdef.get("scale") or 1.0), 1e-4)
     colors = [list(map(float, c)) for c in (tdef.get("colours") or []) if c]
@@ -665,7 +674,8 @@ def spec_of(tdef: dict, metric: bool = True) -> dict:
     period, tile_m = 0, None
     if pitch and metric and pat in METRIC_TILE:
         scale, period = METRIC_TILE[pat]
-        tile_m = scale * max(float(pitch), 1e-6)
+        # one band of a `wave` is one pitch
+        tile_m = (1.0 if pat == "wave" else scale) * max(float(pitch), 1e-6)
     return {"kind": pat, "scale": scale, "base": base, "accent": accent,
             "two_tone": two_tone, "range": rng, "period": period, "tile_m": tile_m,
             "metric": bool(pitch), "frame": tdef.get("frame"),

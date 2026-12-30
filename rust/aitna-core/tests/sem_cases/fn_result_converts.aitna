@@ -1,0 +1,6 @@
+fn row(n: count): distance = n
+fn all(): Group = group([cube(1), cube(2)])
+s = shape {
+  part a = cube(row(2))
+  part b = all()
+}

@@ -1425,6 +1425,49 @@ BOUNDARY = [
     ("shape_arg_vec_for_number",
      "arm = shape {\n  param len: distance in 0.5..2 = 1\n  part p = cube(len)\n}\n"
      "s = shape {\n  part a = arm(len: (1,2,3))\n}\n", "E-SORT"),
+    # a part of a part: `p.top.lid`, also with an array on the way
+    ("finish_part_of_a_part",
+     "red = material(base_colour: (1,0,0))\nlamp = shape {\n  part lid = cube(1)\n  part base = cube(2)\n}\nunit = shape {\n  part body = cube(1)\n  part top = lamp()\n  part row = linear(count: 2, offset: (3, 0, 0)) of { lamp() }\n}\n"
+     "s = shape {\n  part p = unit()\n  part q = linear(count: 2, offset: (9, 0, 0)) of { unit() }\n"
+     "  finish p.top.lid with: red\n  finish [q.top, q.row.base, p.row.lid] with: red\n}\n", "CLEAN"),
+    ("finish_part_of_a_part_missing",
+     "red = material(base_colour: (1,0,0))\nlamp = shape {\n  part lid = cube(1)\n  part base = cube(2)\n}\nunit = shape {\n  part body = cube(1)\n  part top = lamp()\n  part row = linear(count: 2, offset: (3, 0, 0)) of { lamp() }\n}\n"
+     "s = shape {\n  part p = unit()\n  finish p.top.lamp with: red\n}\n", "E-NAME"),
+    # a thick sheet is one piece: `cover` is a name of its side, and only `p.front` paints it
+    ("finish_part_of_a_thick_sheet",
+     "red = material(base_colour: (1,0,0))\ns = shape {\n  part p = quad(0.1) |> double_sided(front: cover, back: inside) |> thicken(0.002)\n"
+     "  finish p.cover with: red\n}\n", "E-NAME"),
+    ("finish_side_of_a_thick_sheet",
+     "red = material(base_colour: (1,0,0))\ns = shape {\n  part p = quad(0.1) |> double_sided |> thicken(0.002)\n"
+     "  finish p.front with: red\n}\n", "CLEAN"),
+    # E-SORT: the body of a `fn` against its result. A number for a number is a conversion.
+    ("fn_result_number_for_solid", "fn f(): Solid = 3\ns = shape {\n  part a = cube(1)\n}\n", "E-SORT"),
+    ("fn_result_number_for_vector",
+     "fn f(): Vec = 1\ns = shape {\n  part a = cube(1) |> move(f())\n}\n", "E-SORT"),
+    ("fn_result_surface_for_solid",
+     "fn f(): Solid = revolve(polyline([(1, 0, 0), (1, 0, 1)]))\ns = shape {\n  part a = f()\n}\n", "E-SORT"),
+    ("fn_result_solid_for_group", "fn f(): Group = cube(1)\ns = shape {\n  part a = f()\n}\n", "E-SORT"),
+    ("inset_size_one_number",
+     "s = shape {\n  let b = cube(1)\n  part a = b |> inset(size: 0.4) on (planar(normal: (0, 0, 1)) on b)\n}\n", "E-SORT"),
+    ("inset_size_a_pair",
+     "s = shape {\n  let b = cube(1)\n  part a = b |> inset(size: (0.4, 0.4)) on (planar(normal: (0, 0, 1)) on b)\n}\n", "CLEAN"),
+    ("fn_result_converts",
+     "fn row(n: count): distance = n\nfn all(): Group = group([cube(1), cube(2)])\ns = shape {\n  part a = cube(row(2))\n  part b = all()\n}\n",
+     "CLEAN"),
+    # E-SORT: a word after `:` that is no sort. The case of a sort has no meaning.
+    ("sort_name_unknown",
+     "let tan: Colour = (1, 0.5, 0)\ns = shape {\n  part a = cube(1)\n  finish a with: material(base_colour: tan)\n}\n", "E-SORT"),
+    ("sort_name_unknown_in_a_fn", "fn f(n: Foo): Solid = cube(1)\ns = shape {\n  part a = f(1)\n}\n", "E-SORT"),
+    ("sort_name_in_any_case",
+     "fn f(n: DISTANCE, s: solid): SOLID = s |> move((n, 0, 0))\ns = shape {\n  let k: scalar = 2\n"
+     "  let a: Axis = axis((0, 0, 1))\n  part b = f(k, cube(1))\n  part c = cyl(0.1, 3) |> align(frame(origin: a.origin))\n}\n", "CLEAN"),
+    ("sort_in_small_letters_is_checked", "s = shape {\n  let a: solid = 3\n  part b = cube(1)\n}\n", "E-SORT"),
+    # E-CONSTR: a constant for which the function has no value.
+    ("root_of_a_negative", "s = shape {\n  part a = cube(sqrt(-1))\n}\n", "E-CONSTR"),
+    ("acos_beyond_one", "s = shape {\n  part a = cube(1) |> rotz(acos(1 + 1))\n}\n", "E-CONSTR"),
+    ("divisor_zero", "s = shape {\n  part a = cube(1 / (2 - 2))\n}\n", "E-CONSTR"),
+    ("functions_at_their_limits",
+     "s = shape {\n  part a = cube(1 + sqrt(0) + acos(1) + asin(-1) + acos(-1) + mod(3, 2) / 4)\n}\n", "CLEAN"),
     # E-SORT: one number is no vector, at a call and at a default. `cube` and `scale` take both.
     ("fn_arg_number_for_vector",
      "fn f(v: Vec): Solid = cube(1) |> move(v)\ns = shape {\n  part a = f(1)\n}\n", "E-SORT"),
