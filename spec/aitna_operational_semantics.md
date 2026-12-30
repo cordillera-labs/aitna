@@ -2854,7 +2854,10 @@ or a part of an instance. A finish of a side or of a region covers faces and add
 
 - `finish P with: a inside: b` is two finishes with the target `P`: `b` fills `P`, then `a` covers its
   faces. The second gives the look and adds no weight. `P` is a part, all parts, or a part of an
-  instance; on a face, the clause is `E-ARG`. A more specific finish still wins on its faces.
+  instance; on a face, the clause is `E-ARG`.
+  The cover has the specificity of `P`, so a more specific finish wins on its faces, in each order of the
+  lines. With `finish (faces from door) with: red` before `finish chest with: paint inside: oak`, the door
+  is red, the other faces are painted, and the chest weighs what oak weighs.
 - A material can name what is under it: `material(…, inside: b)`. On a part, `finish P with: a` is then
   `finish P with: a inside: b`. On a face, `a` gives its look. A clause `inside:` replaces the key.
 - `uv:` belongs to the look. A `with: […]` or an `inside: […]` on an array gives entry `i % len` to copy `i`.

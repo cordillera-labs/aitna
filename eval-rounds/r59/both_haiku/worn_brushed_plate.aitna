@@ -1,0 +1,13 @@
+let brush: Frame = frame(normal: (1, 0, 0))
+let marks: Texture = pattern(noise, pitch: 0.0009, stretch: 60, frame: brush)
+let brushed_steel: Material = material(base_colour: (0.56, 0.57, 0.58), metallic: 1, roughness: 0.22 + 0.2 * marks, normal: 0.05 * marks)
+let bright_steel: Material = material(base_colour: (0.9, 0.9, 0.92), metallic: 1, roughness: 0.15)
+let dark_coat: Material = material(base_colour: (0.04, 0.04, 0.045), metallic: 0, roughness: 0.5)
+
+worn_brushed_plate = shape {
+  let hole = cyl(0.004, 0.01) |> rotx(0.25◌)
+  part plate = difference((cube((0.2, 0.003, 0.3)) |> bevel(0.0008)), (hole |> move((0.085, 0, 0.135))), (hole |> move((-0.085, 0, 0.135))), (hole |> move((0.085, 0, -0.135))), (hole |> move((-0.085, 0, -0.135))))
+  finish plate with: dark_coat
+  finish (planar(normal: (0, 1, 0)) on plate) with: brushed_steel
+  finish (faces(plate, made: bevel)) with: bright_steel
+}

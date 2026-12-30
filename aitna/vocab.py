@@ -625,11 +625,11 @@ def break_names(target, parts):
 
 # the texts of the errors of `inside:` (Rust twins: `signatures.rs`)
 INSIDE_TWICE = ("the material of an `inside:` has an `inside:` of its own. A part has one body: "
-                "give `inside:` the material that fills it")
+                "write the material that fills it, one with no `inside:`")
 INSIDE_OF_A_FACE = ("`inside:` fills a part, and this target is a face, which has no inside. "
-                    "Write `inside:` in the finish of the part")
+                    "Leave it out here, and write it on the part: `finish crate with: paint inside: pine`")
 INSIDE_AND_DENSITY = ("a material with an `inside:` covers a part, and a cover has no weight. "
-                      "Give `density:` to the material of the `inside:`")
+                      "Write the weight in the material under it: `inside: material(density: 510)`")
 
 
 def density_fault(v):

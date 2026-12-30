@@ -242,8 +242,8 @@ fn eval_ease_at(node: &Expr, env: &mut Env, depth: usize, at_pos: bool) -> Optio
             if family && at_pos {
                 return easing::family(id, "inOut");
             }
-            match env.def_expr(id) {
-                Some(def) => eval_ease_at(def, env, depth + 1, false),
+            match env.at_def(id, |env, def| eval_ease_at(def, env, depth + 1, false)) {
+                Some(curve) => curve,
                 None if family => easing::family(id, "inOut"),
                 None => None,
             }
@@ -260,11 +260,10 @@ fn eval_ease_at(node: &Expr, env: &mut Env, depth: usize, at_pos: bool) -> Optio
                     return easing::family(fam, member);
                 }
                 // `fx.breathe` — an imported module's own `let breathe: Ease`.
-                if let Some(def) = env.module_def_expr(fam, member) {
-                    // The member's declaration lives in the module's file scope;
-                    // its own free names resolve there, which for every corpus
-                    // preset is a bare family or a constructor call.
-                    return eval_ease_at(&def.clone(), env, depth + 1, false);
+                // Its own names resolve in the scope of that module.
+                let curve = |env: &mut Env, def: &Expr| eval_ease_at(def, env, depth + 1, false);
+                if let Some(curve) = env.at_module_def(fam, member, curve) {
+                    return curve;
                 }
             }
             None
