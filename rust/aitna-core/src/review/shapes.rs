@@ -22,6 +22,8 @@ struct Bare {
     pos: Vec<crate::mat4::Vec3>,
     tris: Vec<[u32; 3]>,
     prov: Vec<u32>,
+    /// A list of materials, and the weight of an array, go by the copy.
+    copies: Vec<(u32, u32)>,
 }
 
 /// One realized shape, and what the realizer noted on the way.
@@ -40,7 +42,7 @@ impl Made {
     /// `None` is a panic of the realizer.
     pub fn mesh(&self) -> Option<Result<Option<Mesh>, String>> {
         let copy = |b: &Bare| {
-            let mut m = Mesh { pos: b.pos.clone(), tris: b.tris.clone(), ..Mesh::default() };
+            let mut m = Mesh { pos: b.pos.clone(), tris: b.tris.clone(), copies: b.copies.clone(), ..Mesh::default() };
             m.set_prov(b.prov.clone());
             m
         };
@@ -49,7 +51,7 @@ impl Made {
 
     fn bytes(&self) -> usize {
         match &self.mesh {
-            Some(Ok(Some(b))) => 24 * b.pos.len() + 12 * b.tris.len() + 4 * b.prov.len(),
+            Some(Ok(Some(b))) => 24 * b.pos.len() + 12 * b.tris.len() + 4 * b.prov.len() + 8 * b.copies.len(),
             _ => 0,
         }
     }
@@ -142,7 +144,7 @@ fn realize(geo: &Value, measure: bool) -> Made {
             out.crossing = [left, admitted].into_iter().flatten().max_by(|a, b| a.depth.total_cmp(&b.depth));
         }
     }
-    let bare = |m: Mesh| Bare { pos: m.pos, tris: m.tris, prov: m.prov };
+    let bare = |m: Mesh| Bare { pos: m.pos, tris: m.tris, prov: m.prov, copies: m.copies };
     out.mesh = made.ok().map(|r| r.map(|m| m.map(bare)));
     out
 }
@@ -250,5 +252,17 @@ mod tests {
         assert!(Arc::ptr_eq(&made, &shapes.get(&two, true)));
         let mesh = made.get().unwrap().mesh().unwrap().unwrap().unwrap();
         assert_eq!(mesh, crate::realize::realize_value(&two).unwrap().unwrap());
+    }
+
+    /// The review weighs and paints an array copy by copy, so the record of the copies stays.
+    #[test]
+    fn a_shared_shape_keeps_its_copies() {
+        let cube = |x: f64| {
+            serde_json::json!({"$": "Prim", "kind": "box", "params": {"min": [x, 0, 0], "max": [x + 0.5, 1, 1]}})
+        };
+        let geo = serde_json::json!({"$": "Group", "items": [cube(0.0), cube(1.0), cube(2.0)]});
+        let mesh = Shapes::default().get(&geo, true).get().unwrap().mesh().unwrap().unwrap().unwrap();
+        assert_eq!(mesh.copies.len(), 3);
+        assert!(mesh.copy_of_triangles().is_some());
     }
 }
