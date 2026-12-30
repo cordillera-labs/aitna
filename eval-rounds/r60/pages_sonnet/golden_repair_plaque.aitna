@@ -1,0 +1,21 @@
+# A white porcelain plaque, broken into eight pieces and repaired with gold (kintsugi).
+let porcelain: Material = material(name: "porcelain", base_colour: (0.8, 0.79, 0.75), roughness: 0.12)
+let gold: Material = material(name: "gold", base_colour: (1, 0.77, 0.34), metallic: 1, roughness: 0.22)
+
+golden_repair_plaque = shape {
+  param pieces: count in 6..10 = 8
+  param crack: distance in 0.001..0.004 = 0.0018
+  param pattern_no: index in 0..50 = 7
+
+  # 30 cm wide, 20 cm deep, 12 mm thick, lying flat on the ground.
+  let blank: Solid = box((-0.15, -0.1, 0), (0.15, 0.1, 0.012))
+
+  # One set of cracks. The gold is what the cracks removed from the blank,
+  # so it is flush with each surface and each edge.
+  let shards: Solid = weld(blank |> fracture(dist: voronoi, count: pieces, gap: crack, seed: pattern_no))
+  part tiles = shards
+  part seams = blank ∖ shards
+
+  finish tiles with: porcelain
+  finish seams with: gold
+}

@@ -1,0 +1,31 @@
+# A round cabinet knob on a thin backplate, on a sample of white cabinet door.
+# Units are metres. The door front looks along +Y.
+import std "materials"
+
+champagne_cabinet_knob = shape {
+  # Pale champagne gold: scene-linear colour, dull brushed roughness.
+  let champagne_gold: Material = materials.brushed((0.72, 0.60, 0.41), 0.35)
+  let white_paint: Material = material(base_colour: (0.80, 0.80, 0.78), metallic: 0.0, roughness: 0.4)
+
+  part door = box((-0.06, -0.018, -0.075), (0.06, 0.0, 0.075)) |> bevel(0.0015)
+
+  # The plate and the knob have their base at the origin and grow along +Z.
+  part backplate = disc(0.022) |> extrude(0.0024) |> bevel(0.0006)
+
+  # One smooth body through evenly spaced sections: foot, neck, head, soft face.
+  part knob = loft([
+    disc(0.0085),
+    disc(0.0060) |> move((0, 0, 0.005)),
+    disc(0.0082) |> move((0, 0, 0.010)),
+    disc(0.0150) |> move((0, 0, 0.015)),
+    disc(0.0162) |> move((0, 0, 0.020)),
+    disc(0.0125) |> move((0, 0, 0.025))
+  ])
+
+  attach backplate to:((planar(normal: (0, 1, 0)) on door) @ center)
+  attach knob to:((planar(normal: (0, 0, 1)) on backplate) @ center)
+
+  finish door with: white_paint
+  finish backplate with: champagne_gold
+  finish knob with: champagne_gold
+}

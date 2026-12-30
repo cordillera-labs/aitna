@@ -6472,7 +6472,8 @@ parts differed, and only in this. The speedway uses `polyline` of two points now
 
 **Kind:** a silent change of size (measured in Rust; Blender has the same limit) · found with `bombe_chest` (2026-12-29)
 
-**STATUS — OPEN.** The message waits on Alex.
+**STATUS — BUILT 2026-12-30 (`W-CUT-NARROW`, both kernels).** It speaks from 2 % of the width, and it gives the width that is built. It
+names the middle of the edge that sets the limit, in the frame of the part, and its length.
 
 ```aitna
 t = shape { part p = bevel(sphere(1) ∩ box((-0.4, -2, 0.3), (0.4, 0, 0.9)), radius: 0.03) }
@@ -6918,7 +6919,14 @@ Until then, a warning at the `finish` of the decal.
 
 **Kind:** checks that are not made · both checkers · found with the lists of mistakes of `shapes/` and `place/` (2026-12-30)
 
-**STATUS — OPEN, untriaged.** Each line is `part p = …` in a shape. Both checkers accept it.
+**STATUS — FIXED (2026-12-30).** `vocab.NEEDS` lists what a head cannot do without, and `vocab.ANGLE_ARGS` which arguments
+are angles; both checkers and both builds read them. A missing `count:`, `offset:`, `on`, `of { … }` or point of an `elbow`
+is `E-ARG`, a size that is no number and a wrong profile are `E-SORT` or `E-CAP`, and a plain number beyond one turn is
+`W-RANGE`, with both repairs in its text. A rule on 811 files gave one hit, a true mistake (`segment_fields_probe`).
+OPEN, for a ruling: `connect(low, high)` with no `with strut(…)` has a default bar, and `truss_probe` uses it; also
+`ring(count: 6)` with no `radius:`, `move(1)` and `mirror()` with no axis.
+
+As it was: each line is `part p = …` in a shape. Both checkers accept it.
 
 | the call | what the Rust export does |
 |---|---|
@@ -6935,6 +6943,86 @@ not for a literal of a transform.
 
 **Proposed fix.** `E-SORT` for the first three, `E-ARG` for a missing `on`, `offset:` or `with`, and `W-RANGE` for a literal angle beyond
 one turn, with "write `30°`".
+
+## AF-311 — `faces(s, normal: …)` also takes the facets of a round wall
+
+**Kind:** a selector that reads the tessellation · both kernels · found with the repair of `edges(direction:)` (2026-12-30)
+
+**STATUS — OPEN.** The repair goes with the repair of AF-310.
+
+**What happens.** The filter takes each flat face whose normal is within 15° of the direction. The wall of a cylinder has no flat face,
+but its mesh has 48 of them, so the filter takes four:
+
+```
+t = shape {
+  let s = cyl(0.1, 0.2)
+  part p = map(faces(s, normal: (1, 0, 0))) of { f: Surface -> f |> thicken(0.02) }
+}
+```
+
+The part is four thin slabs side by side on the wall. The count changes with the number of facets, so it changes with the quality of
+the mesh and not with the shape.
+
+**Proposed fix.** The rule that `edges` has now: a filter takes a face of the SHAPE whole or not at all. The facets of one curved wall
+are one face, and a curved wall has no single normal, so `normal:` does not take it. The call above then names no face, and the author
+needs a message that says why. Each asset whose mesh moves is a golden to review.
+
+## AF-310 — a `bevel` or a `round` stops at the end of one facet of a curve
+
+**Kind:** a cut that is narrower than its source says · both kernels · found with the repair of `edges(direction:)` (2026-12-30)
+
+**STATUS — OPEN.** The review reports it since 2026-12-30 (`W-CUT-NARROW`, "The kernel causes this limit"). The cut is still narrow.
+
+**What happens.** A cut stops at the width where an edge of a face vanishes. That is right for a thin slab. A curve is a row of short
+edges in the mesh, and where a boolean cuts a curve, one of them can be very short. The kernel then takes that piece for an edge of the
+shape:
+
+```
+t = shape {
+  let s = cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.2)) |> move((0.15, 0, 0)))
+  part p = s |> bevel(0.01)
+}
+```
+
+The chamfer is 0.0009 wide, on ALL edges of the part, because the limit applies to the whole call. The bar and the cylinder have room for
+0.01.
+
+Three parts of the corpus stopped at a facet too:
+
+| the part | in the source | built | the thinnest place of the shape |
+|---|---|---|---|
+| `scan_pylon_cluster`, `head_assembly` | 0.025 | 0.0018 | the crown stands 0.01 out of the yoke |
+| `scan_pylon_cluster`, `dish` | 0.012 | 0.0020 | the wall of the bowl is 0.018 thick |
+| `spaceship_patrol`, `hull_body` | 0.02 | 0.0084 | the nose stands at most 0.0375 out of a side of the spine |
+
+**Proposed fix.** A corner of the cut passes the end of a facet and goes on along the next one, as the offset of the exact curve does
+(`bevel.rs`, `realize.py::_bevel_limit`). It does not help the three parts of the table: a cut goes in from both sides, so each needs
+twice its width, and none had it. Their source now has the width that is built.
+
+## AF-312 — a cut beside a narrow strip of a curved wall folds the wall
+
+**Kind:** a wrong surface · both kernels · found with a picture of AF-310 (2026-12-30)
+
+**STATUS — REPORTED since 2026-12-30, not repaired.** The review gives `W-CUT-WIDE` with the place of the corner and the largest width that
+fits. A cut of each solid before the union builds with no fold.
+
+**What happens.** The bar is lower than the hub, so its corner ends inside the wall:
+
+```
+t = shape {
+  part p = (cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.12)) |> move((0.15, 0, 0)))) ∖ cyl(0.05, 1) |> round(0.01)
+}
+```
+
+The corner of the bar is 0.001 from the end of one facet. That facet goes on above and below the bar, so none of its edges vanishes, and
+the limit of the cut does not see it. The cut takes the strip between the corner and the end of the facet, and goes 0.009 past it. The
+facet then lies on itself, with a part that looks inward: 0.003 of area in Rust, and two black marks in Blender. The mesh is closed, so no
+gate reported it. The release 0.2.0 has the same fold, and its review has no row for it.
+
+**How bad it looks.** In a picture of the mesh of Rust the fold is almost out of sight: it lies just behind the cut. The black marks are
+in Blender only. No program of the corpus has such a face.
+
+**The repair** is parked with the open part of AF-310: DEFERRED, "The offset of the exact curve".
 
 ## AF-320 — a name can read the value of another scope (Rust)
 
@@ -6953,6 +7041,38 @@ older than 0.2.0. The Python kernel was correct.
 3. **The items of a file-level list of colours** read the shape in the same way.
 4. **A named easing curve.** `let mine: Ease = bezier(k, 0, 1, k)` read the `k` of the shape,
    and a curve of an imported file did too.
+
+## AF-393 — `edges(s, direction:)` takes the rim of a hole, and the cut of every edge becomes almost nothing
+
+**Kind:** a silent wrong result · Rust measured, the reference read and not run · found by an author of round r60 (2026-12-30)
+
+**STATUS — OPEN, untriaged.**
+
+```
+probe = shape {
+  let raw: Solid = box((-0.03, -0.02, -0.015), (0.03, 0.02, 0.015)) ∖ cyl(radius: 0.004, height: 0.04)
+  part block = raw |> bevel(edges(raw, direction: (1, 0, 0)), radius: 0.0008)
+}
+```
+
+The author asks for a chamfer of 0.8 mm on the four long edges. The GLB has 0.069 mm. A radius of 2 mm gives 0.069 mm too. `check` says
+OK, and `export` says nothing.
+
+| the cut in the block | chamfer |
+|---|---|
+| no hole | 0.8 mm |
+| a round hole, radius 4 mm | 0.069 mm |
+| a hole with a rectangular section | 0.8 mm |
+
+**Cause.** `edge_passes` in `rust/aitna-core/src/edges.rs` accepts an edge within 15° of the direction (`> 0.966`). The rim of a round hole is a
+polygon, so some of its short sides pass. The clamp of `bevel.rs` is global: the shortest chosen edge sets the width for all of them.
+`realize.py:2499` has the same limit of 15°.
+
+**Way round it.** Make the chamfer first and the hole second: `(blank |> bevel(edges(blank, direction: …), radius: r)) ∖ bore`.
+
+**Proposed fix.** The selector must not take a facet of a curved rim: a rim is one curve, and its direction is not constant. A review
+warning is also necessary when the clamp makes a cut much smaller than the number that the author wrote.
+
 ## AF-394 — four faults of a mechanism that `check` accepts, and two of them have no message at all
 
 **Kind:** checks that are not made · found with the lists of mistakes of `motion/` (2026-12-30) · the Python checker and the Rust CLI; the
@@ -6995,7 +7115,7 @@ reason to think that the list works. `aitna/gallery/stewart_platform.aitna` has 
 
 **Proposed fix.** Paint each part of the list, as `finish all` does for the shape. If that is not wanted, `E-SORT` with "write one `finish` for each part".
 
-## AF-398 — five wrong values that `check` accepts, and one that only the Python checker refuses
+## AF-398 — six wrong values that `check` accepts, and one that only the Python checker refuses
 
 **Kind:** checks that are not made, and a difference between the checkers · found with the lists of mistakes of `controls/` (2026-12-30)
 
@@ -7006,6 +7126,7 @@ reason to think that the list works. `aitna/gallery/stewart_platform.aitna` has 
 | `param n: count = 2.5`, used by a `linear` | `E-CONSTR` | **OK** | writes 2 copies |
 | `param lit: bool = 2` | `E-CONSTR` | **OK** | writes the file |
 | `finish p.nothing with: red`, where the unit `p` has no such part | OK | OK | the finish is lost, with no message |
+| `finish p.cover with: red`, where `p` is `quad(0.1) \|> double_sided(front: cover, back: inside) \|> thicken(0.002)` | OK | OK | the finish is lost: only `p.front` and `p.back` exist |
 | `let wide: distance = n`, where `n` is a `count` | OK | OK | reads 4 as 4 m |
 | `fn half(x: distance): Solid = x / 2`, not called | OK | OK | nothing; a call gives `E-SORT` at the caller |
 | `part p = cube(sqrt(-1))` | OK | OK | stops: "math domain error" |
@@ -7186,3 +7307,64 @@ Of 900 random brackets (an L, a U, a corner of three plates, a slot, each at two
 - 2 of the 7 are slots ("self-intersects"): the cut is wider than the wall beside the slot, so the wall folds, as in AF-312.
   `(cube((0.293, 0.054, 0.29)) ∖ box((-0.293, -0.0135, -0.0725), (0.293, 0.0135, 0.29))) |> round(0.0137)` has a wall of 0.0135. The
   review of this branch gives no warning for it.
+
+## AF-417 — a bare `name = cube(1)` in a shape gets only a parse error from the Rust checker
+
+**Kind:** a message with no repair · Rust · found with the page of the errors of names (2026-12-30)
+
+**STATUS — OPEN, untriaged.**
+
+```
+s = shape {
+  part b = cube(1)
+  body_two = cube(0.1)
+}
+```
+
+| checker | message |
+|---|---|
+| Python | `3:3 E-BIND bare assignment 'body_two = …' — use let/fn/part` |
+| Rust | `REJECT (3:3) — parse error: expected one of a keyword, an operator or delimiter` |
+
+It is the usual mistake of an author from OpenSCAD or Python. **Proposed fix.** The Rust parser gives `E-BIND` with the same repair.
+
+## AF-418 — `slide p to: route` gives no `I-TRAVEL` when `route` is a name
+
+**Kind:** a name changes the result · both checkers · found with the page of the errors of motion (2026-12-30)
+
+**STATUS — OPEN, untriaged.**
+
+```
+s = shape {
+  part base = cube(0.02)
+  let route: Path = catmull([(0, 0, 0), (0.1, 0.05, 0), (0.2, 0, 0)])
+  part rail = sweep(disc(0.001)) along route
+  joint go = slide base to: route -> s: ratio in 0..1 rest: 0
+}
+```
+
+Both checkers say OK. With `to: (catmull([(0, 0, 0), (0.1, 0.05, 0), (0.2, 0, 0)]))` in place of the name, both give `I-TRAVEL`. A slide on a curve moves
+straight, so the author sees a wrong motion and no reason. **Proposed fix.** The rule reads through a `let`, as the naming law says.
+
+## AF-420 — two parts with one name pass both checkers
+
+**Kind:** a check that is not made · both checkers · found with the page of the first shape (2026-12-30)
+
+**STATUS — OPEN, untriaged.**
+
+```
+s = shape {
+  part body = cube(1)
+  part body = sphere(0.1) |> move((3, 0, 0))
+}
+```
+
+Both checkers say OK. The GLB has two nodes with the name `body`. A `finish body`, a `joint … body` or an `attach` then has two parts to choose
+from, and a script of an engine does too. **Proposed fix.** `E-NAME` at the second `part`, with the line of the first one.
+
+## AF-421 — `double_sided` takes a solid
+
+**Kind:** a check that is not made · both checkers · found with the page of the two sides (2026-12-30)
+
+**STATUS — OPEN, untriaged.** `part p = cube(0.1) |> double_sided` checks with no message, and the export writes a plain cube. A solid has no front and no
+back, so the word does nothing. **Proposed fix.** `E-SORT`: a `Surface` is needed; for one side of a solid, `planar(normal: …) on p`.

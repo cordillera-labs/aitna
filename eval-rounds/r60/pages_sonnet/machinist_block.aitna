@@ -1,0 +1,34 @@
+# A ground steel block with a flush brass pin. Sizes in metres.
+
+let grind_long: Texture = pattern(noise, pitch: 0.0006, stretch: 60, frame: frame(normal: (1, 0, 0)))
+let grind_cross: Texture = pattern(noise, pitch: 0.0006, stretch: 60, frame: frame(normal: (0, 1, 0)))
+
+# marks run along X
+let ground_steel: Material = material(base_colour: (0.56, 0.57, 0.58), metallic: 1,
+  roughness: 0.22 + 0.2 * grind_long, normal: 0.05 * grind_long)
+# the end faces: marks run along Y
+let ground_end: Material = material(base_colour: (0.56, 0.57, 0.58), metallic: 1,
+  roughness: 0.22 + 0.2 * grind_cross, normal: 0.05 * grind_cross)
+let polished_steel: Material = material(base_colour: (0.56, 0.57, 0.58), metallic: 1, roughness: 0.07)
+let brass: Material = material(base_colour: (0.7, 0.45, 0.14), metallic: 1, roughness: 0.2)
+
+machinist_block = shape {
+  param block_length: distance in 0.08..0.16 = 0.1
+  param block_width: distance in 0.04..0.08 = 0.05
+  param block_height: distance in 0.025..0.06 = 0.035
+  param pin_radius: distance in 0.005..0.014 = 0.009
+  param chamfer: distance in 0.001..0.003 = 0.002
+
+  let stock: Solid = cube((block_length, block_width, block_height))
+  let chamfered: Solid = stock |> bevel(edges(stock, direction: (1, 0, 0)), radius: chamfer)
+  let bore: Solid = cyl(pin_radius, block_height * 2)
+
+  part block = (chamfered ∖ bore) |> move((0, 0, block_height / 2))
+  part pin = cyl(pin_radius, block_height) |> move((0, 0, block_height / 2))
+
+  finish block with: ground_steel
+  finish (planar(normal: (1, 0, 0)) on block) with: ground_end
+  finish (planar(normal: (-1, 0, 0)) on block) with: ground_end
+  finish (faces(block, made: bevel)) with: polished_steel
+  finish pin with: brass
+}
