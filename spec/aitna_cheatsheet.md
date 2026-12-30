@@ -526,7 +526,8 @@ grid      grid(rows:4, cols:3, gap:(2,2), at:(0,0,1)) of { tile }   (2-D pitch o
             normalize against; use `gap:`/`offset:` or mount `on <surface>` for the charted ratio-fill).
             `gap:` is a METRIC pitch (bare or charted) — a Ratio-sorted value there is E-SORT too,
             belongs in `spread:` instead
-linear    linear(count:8, offset:(1,0,0), at:(0,0,1)) of { rung }   (bare `at:` is the place of COPY 0, a
+linear    linear(count:8, offset:(1,0,0), at:(0,0,1)) of { rung }   (in free space it needs `offset:`; `gap:` is
+            for `on <face>`. Bare `at:` is the place of COPY 0, a
             3-axis point; the row is not centred on it; bare `spread:` refused — same reason as grid)
           linear(count:12) along path of { rivet }      a row that FOLLOWS a path: +X of a copy along the path,
             +Y to the left, +Z up. The copies fill the path, both ends included; a closed path has no double copy.
@@ -586,7 +587,8 @@ fracture  solid |> fracture(dist:grid, nx:4, ny:1, nz:2, gap:0.02)              
           solid |> fracture(dist:voronoi, count:20, gap:0.01, seed:3)            ORGANIC shards (solid ∩ Voronoi-cell per seed)
             The 3-D sibling of `panel` — WHOLE-solid, NO `on <face>` host → a group of fragment solids. `dist:` — `grid`
             (block dice: nx/ny/nz) · `voronoi` (even shards) · `poisson` (varied shards); `count:` seeds (voronoi/poisson),
-            (`count:` or `seed:` with no `dist:` means `voronoi`),
+            (`count:` or `seed:` with no `dist:` means `voronoi`, for `panel` too; `count:` with `dist: grid`, or `nx:` with
+            `voronoi`, is `E-ARG`: a setting that nothing reads),
             `gap:` the crack kerf (interior cuts recede gap/2, outer surface untouched). Use for debris, cracked/shattered
             rock, diced masonry/blocks. (Reach for `panel` for RAISED plating on a face; `fracture` genuinely SPLITS a solid.)
             All its pieces stay one part. For pieces that a game can move, write `break`:
@@ -1009,9 +1011,18 @@ engrave medal depth:0.01 with:hazard_red          # recess + paint in one line (
   **decal** is flat-host only for now (emboss a curved wall, or place the marks
   with individual `@ (u%,v%)` anchors).
 - Hosts are the **metric** charts: any flat face/cap, or a cylinder wall
-  (`cylindrical on …`). The host part must be a **Solid**. On a cylinder wall a
+  (`cylindrical on …`). The host part must be a **Solid**. On the wall of a cylinder that stands, a
   `quad(width, height)` runs `width` **around** the wall (chart-u, the angle) and `height` **along**
   the axis (chart-v) — same u=around / v=along convention as mounting.
+- **A mark stands upright.** On each wall and slope its `y` points up and its `x` to the right, seen
+  from outside. So a picture or a label reads correctly on the front, on the back and on the side of a
+  tank that lies. Three cases:
+  ```
+  surface front = planar(normal:(0,1,0)) on crate
+  surface sign  = quad(0.2, 0.1) on front @ center                        # wall: the top of the sign is up
+  surface lid   = quad(0.2, 0.1) on (planar(normal:(0,0,1)) on crate) @ center   # flat top: its top is toward +Y (a bottom: −Y)
+  surface ticks = ring(count:12, radius:0.1) on front of { quad(0.03, 0.005) }   # a ring turns each copy: they point outward
+  ```
 - `with:m` is optional on both `emboss` and `engrave` — raise/recess and paint
   in one statement; or drop it and paint later with a separate `finish <mark>
   with:m` (the mark name is a `finish` target either way). A relief this way
@@ -1376,7 +1387,7 @@ param   param n: count in <3,4,6> = 4             interface param, set at build 
         ⚠ A WINDING NUMBER needs no `in`. If a caller drives the param past one turn or one lap
         (`leg(phase: drive + i * tau / 4)`), leave `in` out: `param phase: angle = 0`. Do not wrap
         the argument with `mod(…, tau)`: the joint then runs back from the end to the start in a clip.
-        Lint only (W-RANGE, still valid): angle beyond ±tau, ratio outside [0,1], scale ≤0, zero size.
+        Lint only (W-RANGE, still valid): angle beyond ±tau (also a plain `rotz(30)`), ratio outside [0,1], scale ≤0, zero size.
         A bare `param` is a BUILD DOF (set when the asset is built/imported; baked at build) — NOT animated.
 animate animate spin loop · animate aperture over 0..1 pingpong · animate tilt 0..1 once
         marks a param OR a joint as a RUNTIME animation channel (the renderer/exporter drive it
@@ -1449,6 +1460,10 @@ joint   joint e = hinge fore to:elbow -> angle: angle in 0..2.4 rest: 0.6   (ind
           units. Same law for `travel` along a path, and for a `hinge`: `angle` = absolute radians,
           `ratio` = a fraction of a FULL turn (0→1 = one revolution, ×τ) — a `distance`/`length` on a
           hinge is a translation-on-rotation error (E-DOF; use `slide` for a linear stroke).
+          `animate j over 0.25..0.75` is in the unit of the DOF too: here, the middle half of the rail.
+          DOF 0 IS THE PLACE OF THE PART, not the start of the rail. With `by:` a slide seats the part at the
+          MIDDLE of the rail, so `ratio in -0.5..0.5 rest: 0` covers the rail (`W-RANGE` notes the -0.5; keep it), and
+          `0..1` goes half a rail beyond the end. With no `by:` the part stays where you draw it: draw it at the start of the rail for `0..1`.
           Kind flows through arithmetic (`drive + 0.02` stays
           ratio; `extend * stroke_len` with a typed length is an absolute stroke). If neither can be read
           off the expression the checker warns W-DOF-UNITS and the historic default applies — type the
@@ -1467,6 +1482,7 @@ joint   joint e = hinge fore to:elbow -> angle: angle in 0..2.4 rest: 0.6   (ind
           orienting +Z to the path tangent as it goes. CLOSED path ⇒ the fraction WRAPS (a conveyor/chain loop
           circulates). For a STRAIGHT axis use `slide`; `travel` is for curves (a slide on a curve won't trace it
           → I-TRAVEL). Followers on one curve = `map(count:n) of { i -> cart(t: drive + i/n) }` (see instancing).
+          `drive + i/n` goes above 1, so the cart declares `param t: ratio = 0`, with no `in 0..1`: a closed path wraps it.
           A travel part is RIGID — it gets ONE frame (point + tangent), so keep it SHORT along the path: geometry
           that extends far along the travel direction cuts curves as a chord and visibly disconnects from the
           surface it rides (→ I-TRAVEL-SEG). For a long shape (a belt cleat, a chain of plates), split it into
@@ -1658,6 +1674,7 @@ and a `finish` block reads as the paint list.
 #   finish (faces(crate)) with: paint          and it looks painted
 # `inside:` says the same in one line: what fills the part, under the look of `with:`.
 #   finish crate with: paint inside: pine
+#   finish [box, lid, tray] with: paint inside: [pine, oak]     # pine, oak, pine
 #   let anodized = material(metallic: 0.9, inside: aluminium)   # or in the material itself
 # A hole that you cut has the look of `with:`, as each other face of the part has. The material of
 # an `inside:` has no `inside:` of its own, and a finish of faces takes no `inside:` (`E-ARG`).
@@ -1805,6 +1822,8 @@ let worn_red: Material = material(
 # 50 % · 0.55 → 20-25 % · 0.58 → about 10 % · 0.60 → 6-8 % · 0.62 → 3-4 %.
 # Widen the edge for a soft rim.
 let rust: Texture = texture(image:"textures/rust.png")
+# From outside, a picture reads the right way round on every side: its top is up on a wall, toward
+# +Y on the top, and toward −Y on the bottom. `pitch: p` repeats it each `p` metres.
 # `image:` is EITHER an external path (above — best for a shared texture reused across
 # assets) OR an INLINE base64 data URI (below), which embeds the picture IN the .aitna so
 # the whole asset is ONE self-contained, shareable file. Same field, same everywhere an
@@ -1851,12 +1870,11 @@ asset = shape {
                                            #   procedural pattern is SOLID in all three: a
                                            #   field of the part's position, with no seam.
   finish (cylindrical(axis:(0,0,1)) on tank) with:grid uv:chart  # chart = the region's OWN surface UVs:
-                                           #   geometry-following, seam-correct wrap around a wall.
-                                           #   The target must be ONE face or wall: on a whole box it
-                                           #   does nothing, with no message (AF-383);
+                                           #   geometry-following, seam-correct wrap around a wall,
                                            #   square tiles (metric tier = any flat face/cap + cylinder
-                                           #   wall). Falls back to box on tubes/boolean faces
-                                           #   (in metres on a loft, sweep or revolve). Prefer
+                                           #   wall). On a whole part, a tube or boolean faces it
+                                           #   projects each face along its main axis, and a
+                                           #   `pitch:` pattern repeats in metres there. Prefer
                                            #   uv:chart for a checker/grid/image that should ride the
                                            #   surface; box for a material look (wood, noise, rust).
                                            #   Under uv:chart a pattern tiles its [0,1] cell: a whole
@@ -1878,17 +1896,24 @@ asset = shape {
   `spherical` / `tubular` name the same face family whether you MOUNT on it
   (`… on (cylindrical on s …)`) or FINISH it (`finish (cylindrical on s …) with:m`) —
   one registry, so anything mountable is paintable and vice versa.
-- **`finish <array> with:[m0, m1, …]`** (the whole array: on a face selector only `m0` is used, AF-384) colours an array part's COPIES per element,
+- **`finish <array> with:[m0, m1, …]`** colours an array part's COPIES per element,
   CYCLING the list to cover them all: `finish buttons with:[lit, dim]` alternates,
   `with:[a,b,c]` over a ring of 8 repeats a,b,c,a,b,c,a,b. A list **as long as the
   array** names every element exactly (the "one hero element" case); a **shorter** list
   is a repeating pattern; a list **longer** than the array leaves trailing materials
-  unused → **N-MATERIAL-COUNT** (a *notice* — verify intent, not a defect). Entries may
+  unused → **N-MATERIAL-COUNT** (a *notice* — verify intent, not a defect). A list on a FACE
+  of the array follows the same rule: `finish (planar(normal:(0,0,1)) on tiles) with:[a, b]`
+  paints the top of each copy with its entry. Entries may
   be Materials or Textures; works on `linear`/`ring`/`radial`/`grid`/`place`/`mirror`.
   A cycle entry may reference an `animate`d param — then that entry PULSES (each copy it
   paints animates on the entry's phase). A full-length list with a per-index phase is a
   travelling-wave instrument panel: `finish bank with:[material(emission_strength:(f(wave,0))),
   material(emission_strength:(f(wave,1))), …]` + `animate wave loop`.
+
+- **`finish [a, b, c] with:m`** finishes each part of a list, and with a list of materials entry
+  `i` takes `list[i mod len]`: 6 parts `with:[r, g, b]` give r,g,b,r,g,b. The list counts its
+  ENTRIES, so an array in it is one entry (all its copies take one material). An entry may be a
+  face: `finish [lid, (planar(normal:(0,0,1)) on base), bank.cap] with:steel`.
 
 - **Sub-shape finishes PROPAGATE, and the composition site OVERRIDES them.** A library
   part defines its own look (`finish base with:steel  finish cap with:red` inside the
@@ -2029,7 +2054,9 @@ arm = shape {
 }
 ```
 
-`animate <joint>` references the JOINT name (or its DOF name) — both resolve.
+`animate NAME` drives the joint NAME, else the param NAME, else the joint whose DOF has
+that name. Write the JOINT name: two joints can have one DOF name, and that is `E-NAME`.
+The name of a coupled DOF (`-> s = grip`) is `E-NAME` too — animate its param.
 Declare an `animate` per channel; all of them play simultaneously. **`over <range>`
 is OPTIONAL everywhere** — omit it and the channel uses its own declared domain (a
 param's `in lo..hi`, or a joint's DOF range). Use `over` *only* to drive a
@@ -2090,7 +2117,7 @@ animate lift over 0..0.2 pingpong rate: 0.5 ease: back.out   # 0.5 cycles/sec, o
 ```
 
 - **`period:` (seconds/cycle)** or **`rate:` (cycles/sec)** sets the timebase —
-  give ONE, not both. Omit and a `loop`/`pingpong` channel gets 1 s/cycle
+  give ONE, not both. Omit and a `loop`/`pingpong` channel gets 1.6 s/cycle
   (`rigmath.DEFAULT_PERIOD`) at export — a number your program never chose;
   `W-ANIM-PERIOD` says so and how to silence it (declare `period:`). A `once`
   channel never gets this notice — it plays its domain once regardless. In a GLB the `once`
@@ -2316,7 +2343,7 @@ directive in a comment: `# aitna-ignore: I-MOUNT, S-MAGIC` (this line),
 (whole file; omit codes ⇒ all). Put it on the line the diagnostic reports.
 Hard errors (`E-*`) are **never** suppressible — you can't ignore your way to
 VALID; fix the program. The same directive silences the geometry review of
-a build (e.g. `I-CARRY`). Named math constants: `pi`/`π`, `tau`/`τ`, `euler`/`ℯ`, `phi`/`φ`, `plastic`
+a build (e.g. `I-CARRY`): put it on the `part … =` line of a part that the row names. Named math constants: `pi`/`π`, `tau`/`τ`, `euler`/`ℯ`, `phi`/`φ`, `plastic`
 (3-D φ), `supergolden`, `varpi`/`ϖ` (lemniscate, provisional). Bare `e` is NOT a
 constant — it is a free author name (edge, elevation, …). Don't reuse the constant
 names as param/let/DOF names — your declaration would win (shadowing the constant,
@@ -2338,7 +2365,8 @@ points/sizes parametrically instead of hand-baking literals — e.g. a point on 
 ring of radius `r` at angle `θ` is `(r*cos(θ), r*sin(θ), 0)`, and `atan2(dy, dx)`
 recovers an angle (so a `param` radius stays robust).
 
-**Angles.** A bare number is radians: `rotz(pi/2)`. Two unit suffixes: `45°` is
+**Angles.** A bare number is radians: `rotz(pi/2)`. For degrees write the sign: `rotz(30°)`, and not
+`rotz(30)`, which is 4.77 turns (`W-RANGE`). Two unit suffixes: `45°` is
 degrees, and `◌` is turns, where `1◌` is one full rotation: `0.25◌` is a quarter
 turn. A suffix glues to a number or to a parenthesized expression, so a fraction
 with no exact decimal is written `(1/7)◌` (a seventh of a turn). `turns(q)` is the

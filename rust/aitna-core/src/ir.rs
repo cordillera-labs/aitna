@@ -72,6 +72,7 @@ use serde_json::Value;
 // decoder that re-derived direct finishes must reject a v2 wire.
 pub const IR_MAJOR: u32 = 8;
 /// Wire minor — an additive optional field bumps this.
+/// 8.1: optional keys that change no picture: `density` of a material, `covers` of a finish, `breaks`.
 /// 8.0: BREAKING — the frame, `rings` and `phase` of a pattern, above.
 /// 7.0: BREAKING — the node `LoftN` above.
 /// 6.0: BREAKING — the exact value layer above.
@@ -91,7 +92,7 @@ pub const IR_MAJOR: u32 = 8;
 /// `region_form/region_host/region_u0..region_v1`) — a Surface-valued anchor
 /// now emits a node. 2.1: geo `Bevel` nodes carry a `segments` cut-count field
 /// (default 1).
-pub const IR_MINOR: u32 = 0;
+pub const IR_MINOR: u32 = 1;
 
 /// Refuse a `TexOp` anywhere in `v` whose `op` is not in [`crate::geo::TEX_OPS`].
 /// The Python twin is the check in `ir.geo_from_json`.
@@ -260,6 +261,27 @@ pub struct JointNode {
     /// each of them.
     #[serde(skip)]
     pub(crate) lanes: Vec<RestLane>,
+    /// Not wire data. From the unit in which the author writes the DOF to the unit of
+    /// `rest` and `domain`: the length of the rail for a `ratio` slide, a full turn for a
+    /// `ratio` hinge. The range of an `animate` line takes it ([`JointNode::sweep`]).
+    #[serde(skip, default = "one")]
+    pub(crate) dof_scale: f64,
+}
+
+fn one() -> f64 {
+    1.0
+}
+
+impl JointNode {
+    /// The range of a channel that drives this joint, in the unit of `rest`: the `over`
+    /// range of its `animate` line, or else the domain of the joint.
+    pub(crate) fn sweep(&self, over: Option<(f64, f64)>) -> Option<(f64, f64)> {
+        let k = self.dof_scale;
+        over.map(|(lo, hi)| (lo * k, hi * k)).or(match self.domain.as_deref() {
+            Some([lo, hi]) => Some((*lo, *hi)),
+            _ => None,
+        })
+    }
 }
 
 /// [`JointNode::rest`] at one lane, with its exact value where it has one.
@@ -575,7 +597,7 @@ impl AssetIR {
         Ok(ir)
     }
 
-    /// A 3.x to 7.x wire `v`, upgraded to the current wire (8.0). The twin of
+    /// A 3.x to 7.x wire `v`, upgraded to the current wire (8.1). The twin of
     /// `ir.migrate_wire`. A 4.x to 7.x wire gets the new header and nothing
     /// else: 5.0 only added `TexOp` operations, a 5.x wire is valid 6.0 content
     /// (every number is an INEXACT f64, a `Mat4` keeps `m`), 7.0 only added the node

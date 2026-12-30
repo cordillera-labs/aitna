@@ -1,0 +1,4 @@
+s = shape {
+  part a = cube(1)
+  part b = a |> (panel(count: 8, rows: 3) on (planar(normal: (0, 0, 1)) on a))
+}

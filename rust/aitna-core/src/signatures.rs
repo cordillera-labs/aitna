@@ -6,7 +6,7 @@
 
 use crate::ast::{Expr, ExprKind};
 use crate::signature_table::{
-    ARG_HINTS, CONST_NAMES, COUNT_OPERANDS, KEEPS_THE_MESH, NAME_ALIASES, RENAMED_ARGS, SCALAR_FNS,
+    ARG_HINTS, CONST_NAMES, COUNT_OPERANDS, KEEPS_THE_MESH, NAME_ALIASES, RENAMED_ARGS, SCALAR_FNS, NEEDS,
     SIGNATURES, TOPOLOGY_ARGS, WORD_ARGS,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -100,6 +100,38 @@ pub(crate) fn word_error(head: &str, named: &[(String, Expr)]) -> Option<String>
         let words: Vec<String> = legal.iter().map(|w| format!("`{w}`")).collect();
         Some(format!("`{k}:` of `{head}` takes {}, not {got}", words.join(" or ")))
     })
+    .or_else(|| unread_cells(head, named))
+}
+
+/// The E-ARG text for a setting that the cells of `dist:` do not read, or `None`
+/// (`vocab._unread_cells`).
+fn unread_cells(head: &str, named: &[(String, Expr)]) -> Option<String> {
+    let grid: &[&'static str] = match head {
+        "panel" => &["rows", "cols"],
+        "fracture" => &["nx", "ny", "nz"],
+        _ => return None,
+    };
+    let organic: &[&'static str] = &crate::vocab::ORGANIC_CELLS;
+    let first = |ks: &[&'static str]| ks.iter().copied().find(|k| named.iter().any(|(n, _)| n == k));
+    let word = named.iter().find(|(n, _)| n == "dist").and_then(|(_, v)| match &v.kind {
+        ExprKind::Name(w) => Some(w.as_str()),
+        _ => None,
+    });
+    let dist = word.unwrap_or_else(|| crate::vocab::cell_dist(named));
+    let (reads, other) = if dist == "grid" { (grid, organic) } else { (organic, grid) };
+    let k = first(other)?;
+    let of = if dist == "grid" { "`dist: voronoi` and `dist: poisson`" } else { "`dist: grid`" };
+    let made = match word {
+        None => format!(", because `{}:` asks for it", first(organic)?),
+        Some(_) => String::new(),
+    };
+    let (last, others) = reads.split_last()?;
+    let others: Vec<String> = others.iter().map(|r| format!("`{r}:`")).collect();
+    Some(format!(
+        "`{head}` does not read `{k}:` with `dist: {dist}`{made}. `{k}:` is a setting of {of}; \
+         `dist: {dist}` reads {} and `{last}:`",
+        others.join(", ")
+    ))
 }
 
 fn lev(a: &str, b: &str) -> usize {
@@ -334,6 +366,55 @@ pub(crate) fn signature_error(
         format!("{n} operands")
     };
     Some(format!("`{head}` takes {} (got {got})", sig.form))
+}
+
+/// The E-ARG text for a call without a thing that `NEEDS` lists, or `None`. `words` holds its
+/// clauses and its blocks (`vocab.needs_error`).
+pub(crate) fn needs_error(
+    head: &str,
+    npos: usize,
+    named: &[(String, Expr)],
+    words: &[&str],
+) -> Option<String> {
+    let given = |w: &str| {
+        w.is_empty()
+            || w.strip_prefix('#').is_some_and(|i| i.parse().is_ok_and(|i: usize| i < npos))
+            || words.contains(&w)
+            || named.iter().any(|(k, _)| k == w)
+    };
+    let missing = |r: &&(&str, &str, &[&str], &str)| {
+        r.0 == head && given(r.1) && !r.2.iter().any(|w| given(w))
+    };
+    let (_, _, _, text) = NEEDS.iter().find(missing)?;
+    Some(format!("`{head}` needs {text}. Its form is {}", signature(head)?.form))
+}
+
+fn short(x: f64) -> String {
+    let s = format!("{x:.4}");
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+/// The end of a W-RANGE text for an angle: a whole number is most likely meant in degrees
+/// (`vocab.degrees_repair`).
+pub(crate) fn degrees_repair(v: f64) -> String {
+    if v.fract() == 0.0 {
+        format!("; for degrees write `{}°`", short(v))
+    } else {
+        String::new()
+    }
+}
+
+/// The W-RANGE text for a plain number `v` beyond one turn, where an angle goes, or `None`
+/// (`vocab.angle_in_degrees`).
+pub(crate) fn angle_in_degrees(what: &str, v: f64) -> Option<String> {
+    let tau = std::f64::consts::TAU;
+    let (n, turns) = (short(v), short(v / tau));
+    (v.abs() > tau + 1e-9).then(|| {
+        format!(
+            "{what} reads radians, and {n} is {turns} turns. For degrees write `{n}°`. \
+             For the turns write `{turns}◌`"
+        )
+    })
 }
 
 /// The heads that take ONE list or its values one by one (`vocab.LONE_LIST`).

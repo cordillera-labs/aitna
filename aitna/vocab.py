@@ -343,6 +343,66 @@ ARG_HINTS = {
 }
 
 
+# What a call cannot do without. Each row is (a given word or "", the words of which ONE must be
+# there, what is missing). `#0` is the first operand, by position. A row says that without these
+# the call draws nothing, or puts every copy in one place. `needs_error` makes the message.
+_COUNT = ("", ("count", "#0"), "`count:`, the number of copies")
+_BODY = "`of { … }`, the part that it copies"
+NEEDS = {
+    "ring": (_COUNT,), "radial": (_COUNT,),
+    "linear": (_COUNT,
+               ("", ("offset", "#1", "on", "along"), "`offset:`, the step from one copy to the next, or every "
+                "copy is in one place"),
+               ("gap", ("on", "along"), "`on <face>` with `gap:`; in free space the step is `offset:`")),
+    "map": (_COUNT, ("", ("of",), _BODY)),
+    "chain": (("", ("count",), _COUNT[2]), ("", ("of",), _BODY)),
+    "place": (("", ("of",), _BODY),),
+    "mirror": (("", ("of",), "`of { … }`, the part that it reflects"),),
+    "scatter": (("", ("on",), "`on <face>`, the surface that it covers"), ("", ("of",), _BODY)),
+    "elbow": tuple(("", (k,), f"`{k}:`, {what}") for k, what in
+                   (("from", "its first point"), ("via", "the point of its corner"),
+                    ("to", "its last point"))),
+}
+
+
+def needs_error(head, npos, named=(), words=()):
+    """The E-ARG text for a call without a thing that `NEEDS` lists, or None. `words` holds its
+    clauses and its blocks (Rust twin: `signatures.rs::needs_error`)."""
+    given = {"", *named, *words, *(f"#{i}" for i in range(npos))}
+    for when, one_of, text in NEEDS.get(head, ()):
+        if when in given and not given & set(one_of):
+            return f"`{head}` needs {text}. Its form is {SIGNATURES[head].form}"
+    return None
+
+
+# head -> its angles: (the index of the operand, its name). The angles are in radians. An index beyond
+# the operands stands for an argument that has a name only.
+ANGLE_ARGS = {
+    **{h: ((1, ""),) for h in ("rotx", "roty", "rotz", "rotate")},
+    "revolve": ((1, "angle"),), "sector": ((1, "a0"), (2, "a1")), "arc": ((2, "a0"), (3, "a1")),
+    "ring": ((2, "start"),), "radial": ((2, "start"),),
+    "linear": ((9, "roll"),), **{h: ((0, ""),) for h in ("sin", "cos", "tan")},
+}
+
+
+def _short(x):
+    return f"{x:.4f}".rstrip("0").rstrip(".")
+
+
+def degrees_repair(v):
+    """The end of a W-RANGE text for an angle: a whole number is most likely meant in degrees."""
+    return f"; for degrees write `{_short(v)}°`" if v == int(v) else ""
+
+
+def angle_in_degrees(what, v):
+    """The W-RANGE text for a plain number `v` beyond one turn, where an angle goes, or None. A
+    number with a unit, `pi` or `tau` in it is no plain number: its author thought of the unit."""
+    if abs(v) <= math.tau + 1e-9:
+        return None
+    return (f"{what} reads radians, and {_short(v)} is {_short(v / math.tau)} turns. For degrees write "
+            f"`{_short(v)}°`. For the turns write `{_short(v / math.tau)}◌`")
+
+
 def along_error(named, along, on):
     """The E-ARG text for the arguments of a `linear` that do not fit its place: `named` are its
     argument names, `along` and `on` say which clause it has; else None (Rust twin:
@@ -393,7 +453,36 @@ def word_error(head, named):
         if legal and word not in legal:
             got = f"`{word}`" if word else "a value"
             return f"`{k}:` of `{head}` takes {' or '.join(f'`{w}`' for w in legal)}, not {got}"
-    return None
+    return _unread_cells(head, dict(named))
+
+
+# The settings of each kind of cell. `dist: grid` counts its cells by axis, and the organic words
+# take a number of cells and a seed. `gap:` and `depth:` belong to both.
+GRID_CELLS = {"panel": ("rows", "cols"), "fracture": ("nx", "ny", "nz")}
+ORGANIC_CELLS = ("count", "seed")
+
+
+def cell_dist(named):
+    """The `dist:` of a `fracture` or a `panel` that does not write it. Only organic cells have a
+    count and a seed, so either word asks for them (Rust twin: `vocab.rs::cell_dist`)."""
+    return "voronoi" if any(k in named for k in ORGANIC_CELLS) else "grid"
+
+
+def _unread_cells(head, words):
+    """The E-ARG text for a setting that the cells of `dist:` do not read, or None (Rust twin:
+    `signatures.rs::unread_cells`)."""
+    grid = GRID_CELLS.get(head)
+    if grid is None:
+        return None
+    dist = words.get("dist") or cell_dist(words)
+    reads, other = (grid, ORGANIC_CELLS) if dist == "grid" else (ORGANIC_CELLS, grid)
+    k = next((k for k in other if k in words), None)
+    if k is None:
+        return None
+    of = "`dist: voronoi` and `dist: poisson`" if dist == "grid" else "`dist: grid`"
+    made = "" if "dist" in words else f", because `{next(k for k in ORGANIC_CELLS if k in words)}:` asks for it"
+    return (f"`{head}` does not read `{k}:` with `dist: {dist}`{made}. `{k}:` is a setting of {of}; "
+            f"`dist: {dist}` reads {', '.join(f'`{r}:`' for r in reads[:-1])} and `{reads[-1]}:`")
 
 
 def _lev(a, b):
@@ -619,12 +708,6 @@ BREAK_JOINT = ("a `break` holds parts that move against each other ({}), and one
                "Write a `break` for each of them")
 MAP_OF_PIECES = ("the pieces of a `fracture` exist only in the mesh, so `map` cannot give you each one. "
                  "For pieces that a game can move, write `break <part> with: fracture(…)`")
-
-
-def fracture_dist(named):
-    """The `dist:` of a `fracture` that does not write it. Only organic pieces have a count and a
-    seed, so either word asks for them (Rust twin: `vocab.rs::fracture_dist`)."""
-    return "voronoi" if "count" in named or "seed" in named else "grid"
 
 
 def cracks_of_a_break(e):

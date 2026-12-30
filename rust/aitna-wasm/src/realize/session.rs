@@ -66,6 +66,7 @@ use aitna_core::profile::Profile;
 use aitna_core::texbake::TexRes;
 use wasm_bindgen::prelude::*;
 
+use super::link;
 use super::three::{build_three_scene, Rasters};
 use super::{
     assemble, bake_animation_shared, compile_entry, entry_index, fail, material_clips, mesh_cache,
@@ -110,6 +111,8 @@ pub struct BuildSession {
     mat_clips: HashMap<&'static str, Vec<MaterialClip>>,
     /// The staged full bake that [`BuildSession::bake_begin`] planned.
     staged: Option<Staged>,
+    /// The search for the sliders with a program.
+    linker: aitna_core::link::Linker,
 }
 
 /// A staged full bake: the baked work, and the material for each stage.
@@ -495,6 +498,7 @@ impl BuildSession {
             anim: None,
             mat_clips: HashMap::new(),
             staged: None,
+            linker: Default::default(),
         }
     }
 
@@ -721,6 +725,61 @@ impl BuildSession {
         let mut out = out.map_err(|e| JsError::new(&e))?;
         out.timings = t.to_json().to_string();
         Ok(out)
+    }
+
+    /// Search for the sliders that need no compile: at most one compile. Returns what
+    /// [`BuildSession::motion_step`] returns. The IDE takes these steps after the last
+    /// stage of the build, so they cost the build nothing.
+    pub fn link_step(&mut self) -> String {
+        let (more, t) = aitna_core::timings::collect(crate::clock, || self.step_link());
+        if more {
+            t.to_json().to_string()
+        } else {
+            String::new()
+        }
+    }
+
+    fn step_link(&mut self) -> bool {
+        if self.params.is_err() || self.workspace.is_err() || self.entry_name().is_err() {
+            return false;
+        }
+        self.compiled();
+        let args = entry_args(
+            &self.prog,
+            &self.ir,
+            &self.params,
+            &self.workspace,
+            &self.src,
+            &self.path,
+        );
+        args.is_some_and(|(a, ir)| self.linker.step(&a, ir))
+    }
+
+    /// The link of the snapshot ([`super::link`]) after the last
+    /// [`BuildSession::link_step`], as JSON: `{link, refused}`. `link` is `null` when no
+    /// slider has one, and `refused` holds `[param, reason]` for each other param.
+    /// `shaders` is the one of [`BuildSession::realize_three`]. A second call has no link.
+    pub fn slider_link(&mut self, shaders: bool) -> String {
+        let mut refused = self.linker.refused().to_vec();
+        let out = match (self.linker.take(), self.prepare_parts(None)) {
+            (Some(traced), Ok(_)) => {
+                let (Some(Ok(ir)), Some(real), Ok((_, base_dir))) =
+                    (&self.ir, &self.realized, &self.workspace)
+                else {
+                    unreachable!("prepared")
+                };
+                link::build(
+                    traced,
+                    ir,
+                    &real.parts,
+                    Some(base_dir.as_path()),
+                    shaders,
+                    &mut refused,
+                )
+            }
+            _ => None,
+        };
+        serde_json::json!({ "link": out, "refused": refused }).to_string()
     }
 
     /// The FIRST FRAME: the GLB at the rest pose, with no texture channel and no

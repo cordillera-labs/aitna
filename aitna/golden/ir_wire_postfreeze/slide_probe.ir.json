@@ -1,6 +1,6 @@
 {
   "aitna_ir": 8,
-  "aitna_ir_minor": 0,
+  "aitna_ir_minor": 1,
   "anchors": [],
   "channels": [],
   "drivers": {
@@ -38,7 +38,7 @@
       "dof_kind": "ratio",
       "domain": [
         0.0,
-        1.0
+        2.0
       ],
       "drivers": [
         "drive"

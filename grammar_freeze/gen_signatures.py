@@ -163,8 +163,8 @@ HEADS = {
               "part body = connect(a, b) with {e}", {"thickness": ("0.1", "0.2")}),
     "panel": (_S, "s", "rows: 2, cols: 3", "on (" + _UP + ")", _PART,
               {"rows": ("2", "3"), "cols": ("2", "3"), "gap": ("0.02", "0.05"),
-               "depth": ("0.02", "0.05"), "dist": ("voronoi", "poisson"), "count": None,
-               "seed": None}),
+               "depth": ("0.02", "0.05"), "dist": ("voronoi", "poisson"), "count": ("8", "9"),
+               "seed": ("1", "2")}),
     "inset": (_S, "s", "size: (0.5, 0.5)", "on (" + _UP + ")", _PART,
               {"size": ("(0.5, 0.5)", "(0.6, 0.5)"), "border": ("0.02", "0.05"),
                "depth": ("0.02", "0.05")}),
@@ -223,6 +223,15 @@ def render():
                  f"pub(crate) static {name}: &[(&str, &str, &str)] = &["]
         rows += [f"    ({_s(h)}, {_s(k)}, {_s(v)})," for (h, k), v in sorted(table.items())]
         rows += ["];", ""]
+    rows += ["/// `vocab.NEEDS`: (head, a given word, the words of which one must be there, what is missing).",
+             "#[rustfmt::skip]", "pub(crate) static NEEDS: &[(&str, &str, &[&str], &str)] = &["]
+    rows += [f"    ({_s(h)}, {_s(when)}, {_list(any_)}, {_s(text)}),"
+             for h, table in sorted(vocab.NEEDS.items()) for when, any_, text in table]
+    rows += ["];", "", "/// `vocab.ANGLE_ARGS`: (head, the index of an operand that is an angle, its name).",
+             "#[rustfmt::skip]", "pub(crate) static ANGLE_ARGS: &[(&str, usize, &str)] = &["]
+    rows += [f"    ({_s(h)}, {i}, {_s(name)})," for h, table in sorted(vocab.ANGLE_ARGS.items())
+             for i, name in table]
+    rows += ["];", ""]
     rows += ["/// `vocab.WORD_ARGS`: (head, argument, the words that it takes).", "#[rustfmt::skip]",
              "pub(crate) static WORD_ARGS: &[(&str, &str, &[&str])] = &["]
     rows += [f"    ({_s(h)}, {_s(k)}, {_list(v)})," for (h, k), v in sorted(vocab.WORD_ARGS.items())]
@@ -346,6 +355,16 @@ def cases():
             if not clause:
                 word = next(w for w in ("along", "from") if w not in sig.clauses)
                 add("clause", piped, pos, named, f"{word} segment((0, 0, 0), (0, 0, 1))")
+        for when, one_of, _text in vocab.NEEDS.get(head, ()):      # the call without that thing
+            cut = [int(w[1:]) for w in one_of if w[0] == "#"]
+            kept = clause
+            for word in one_of:
+                kept = re.sub(rf"\b{word} (\{{.*\}}|\(.*?\)\) on s\)|\(.*?\) on s\)|\S+)\s*", "", kept).strip()
+            out.append({"head": head, "kind": "needs", "name": when or one_of[0], "src": prog(_call(
+                head, pos[:min(cut)] if cut else pos,
+                [n for n in named if n.split(":")[0] not in one_of] + ([f"{when}: 0.5"] if when else []),
+                kept))})
+
         # an animated value in each place that takes a number: does it go into the mesh?
         def animated(name, builds, *call, piped=False):
             top, body = prog(_call(head, *call, piped=piped)).rsplit("d = shape {\n", 1)
@@ -372,6 +391,8 @@ def cases():
             if pair is None:
                 continue
             rivals = {name} | {n for g in sig.either if name in g for n in g}
+            if head in vocab.GRID_CELLS and name not in ("gap", "depth"):      # the cells of one `dist:`
+                rivals |= {*vocab.GRID_CELLS[head], *vocab.ORGANIC_CELLS}
             keep = [n for n in named if n.split(":")[0] not in rivals]
             at = names.index(name) if name in names else None
             srcs = []

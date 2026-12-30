@@ -1,9 +1,8 @@
 /**
  * The pictures of the versions: a cache that fills itself while nobody works.
  *
- * The sheet's engine draws them, with one build worker and one render worker of their own. A batch
- * starts when `idle` allows it, and `stop` ends it at once when an edit starts. The workers
- * stop after each batch, so an idle page holds none.
+ * The sheet's engine draws them, with one worker of the pool (`client`) and one render worker. A batch
+ * starts when `idle` allows it, and `stop` ends it at once when an edit starts.
  *
  *   plan(handle, id)  -> { job, overrides }   what to build for a version
  *   look()            -> { direct, shaders, timeoutMs }
@@ -16,13 +15,14 @@ const WIDTH = 640, HEIGHT = 480;
 const BATCH = 6;
 const DIRECTION = [0.9, -1.1, 0.65];       // one side for all, so that two pictures compare
 
-async function encode(bitmap) {
+export const PICTURE = { width: WIDTH, height: HEIGHT, direction: DIRECTION };
+export async function encode(bitmap) {
   const canvas = new OffscreenCanvas(WIDTH, HEIGHT);
   canvas.getContext("bitmaprenderer").transferFromImageBitmap(bitmap);
   return canvas.convertToBlob({ type: "image/webp", quality: 0.85 });
 }
 
-export function createPictures({ history, plan, look, idle, changed }) {
+export function createPictures({ history, plan, look, idle, changed, client }) {
   const urls = new Map();
   const failed = new Set();
   let handle = null;
@@ -55,7 +55,7 @@ export function createPictures({ history, plan, look, idle, changed }) {
     if (mine !== handle || run) return;
     const saved = [];
     const sheet = buildSheet({ cells, ...look(), width: WIDTH, height: HEIGHT, direction: DIRECTION,
-      workers: 1, each: true, rules: false,
+      workers: 1, each: true, rules: false, client,
       onCell(index, { state, bitmap }) {
         const id = ids[index];
         if (state === "failed" && mine === handle) { failed.add(id); changed(); }
@@ -93,6 +93,11 @@ export function createPictures({ history, plan, look, idle, changed }) {
       if (next !== handle) { run?.cancel(); forget(); handle = next; }
       wanted = ids;
       if (handle) pump();
+    },
+    /** Somebody else drew this version: the agent that made it. */
+    take(of, id, blob) {
+      history.putPicture(of, id, blob);
+      if (of === handle && !urls.has(id)) { failed.delete(id); keep(id, blob); }
     },
     url: (id) => urls.get(id) || "",
     failed: (id) => failed.has(id),
