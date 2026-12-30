@@ -6379,7 +6379,7 @@ fn head_name(head: &Expr) -> Result<&str, String> {
 
 /// Built-in math constants (`vocab.CONSTS` + `BOOLS`), resolved last — a
 /// declared name at any scope shadows them.
-fn const_val(name: &str) -> Option<f64> {
+pub(crate) fn const_val(name: &str) -> Option<f64> {
     use std::f64::consts::PI;
     Some(match name {
         "pi" | "π" => PI,

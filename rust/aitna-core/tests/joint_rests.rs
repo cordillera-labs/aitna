@@ -66,6 +66,23 @@ fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+/// `values` as values of a param with this record: an instance refuses a value outside the
+/// domain of its param, and no clip or slider leaves the domain of the driver.
+fn inside(param: &serde_json::Value, values: &[Num]) -> Vec<Num> {
+    let numbers = |v: &serde_json::Value| -> Vec<f64> {
+        v.as_array().into_iter().flatten().filter_map(serde_json::Value::as_f64).collect()
+    };
+    let domain = numbers(&param["domain"]);
+    let at = |v: &Num| v.f().rem_euclid(1.0);
+    match domain[..] {
+        [lo, hi] if param.get("choice_labels").is_none() => {
+            values.iter().map(|v| Num::from(lo + (hi - lo) * at(v))).collect()
+        }
+        [] => values.to_vec(),
+        _ => values.iter().map(|v| Num::from(domain[(at(v) * domain.len() as f64) as usize])).collect(),
+    }
+}
+
 /// Every param that drives a joint, in every shape of every file with an
 /// `animate`. That includes each shape that an animated one instances.
 #[test]
@@ -96,6 +113,7 @@ fn the_corpus_has_the_same_rests_bit_for_bit() {
                 continue;
             };
             for param in ir.drivers.keys() {
+                let values = inside(&ir.params[param], &values);
                 let (got, compiles) = a.sampled(param, &values);
                 assert_eq!(got, a.full(param, &values), "{}::{name} at {param}", path.display());
                 // The bake compares one value and then trusts the body with no geometry.
@@ -281,7 +299,7 @@ fn a_dof_that_fails_at_one_value_moves_at_the_next() {
 fn each_other_read_of_the_param_needs_a_compile_per_value() {
     use Blocker::*;
     let arm = "part arm = cyl(0.1, 1)\n  ";
-    let sub = "sub = shape {\n  param x: angle in 0..1 = 0\n  part leaf = cyl(0.1, 1)\n  \
+    let sub = "sub = shape {\n  param x: angle = 0\n  part leaf = cyl(0.1, 1)\n  \
                joint j = hinge leaf to:(segment((0, 0, 0), (0, 0, 1))) -> t = x\n}\n";
     let face = "(planar(normal: (0, 0, 1)) on host)";
     let on = |s: &str| format!("{arm}{s}");
@@ -351,11 +369,11 @@ fn an_error_is_the_error_of_the_compile() {
         // after the joint layer, at each value
         ("", "finish cart with:material(name: \"m\", base_colour: (nobody, 0, 0))", 1),
         // at the values that make `p` zero: the first value compiles
-        ("sub = shape {\n  param x: distance in 0..1 = 0\n  part leaf = cyl(0.1, 1)\n}", "part g = sub(x: 1 / p)", 2),
+        ("sub = shape {\n  param x: distance = 0\n  part leaf = cyl(0.1, 1)\n}", "part g = sub(x: 1 / p)", 2),
         // a material that fails at a later value
         ("", "finish cart with:material(name: \"m\", base_colour: (0.5, 0, 0), emission_strength: 1 / p)", 2),
         ("", "let m = material(name: \"m\", base_colour: (0.5, 0, 0), emission_strength: 1 / p)\n  finish cart with:m", 2),
-        ("sub = shape {\n  param x: distance in 0..1 = 0\n  part leaf = cyl(0.1, 1)\n}",
+        ("sub = shape {\n  param x: distance = 0\n  part leaf = cyl(0.1, 1)\n}",
          "part g = ring(count: 2, radius: 1) of { i -> let k = i / p  result sub(x: k) }", 2),
     ] {
         let src = program(file, body, "p");
@@ -370,14 +388,14 @@ fn an_error_is_the_error_of_the_compile() {
 /// A slide, a travel, a ratio hinge and an instance of a second shape. `x` and `y`
 /// reach DOFs alone.
 const ARM: &str = "tip = shape {
-  param y: ratio in 0..1 = 0
+  param y: ratio = 0
   part pin = cyl(0.02, 0.1)
   part cap = cyl(0.02, 0.1) |> move((0, 0, 0.2))
   joint turn = hinge pin to:(segment((0, 0, 0), (0, 0, 1))) -> t = y
   joint lift = slide cap on turn to:(segment((0, 0, 0), (0, 0, 0.3))) -> d = 1 / y
 }
 arm = shape {
-  param x: distance in 0..1 = 0
+  param x: distance = 0
   param size: distance = 0.1
   let half = x / 2
   fn wave(a: Scalar): Scalar = sin(a) * size
@@ -434,7 +452,7 @@ fn a_param_that_moves_the_dofs_of_an_instance_needs_one_compile() {
 /// one compile for each value.
 #[test]
 fn an_instance_whose_param_moves_more_than_dofs_needs_a_compile_per_value() {
-    let shell = "mid = shape {\n  param z: ratio in 0..1 = 0\n  part a = arm(x: 0.1, size: 0.2 + z)\n  \
+    let shell = "mid = shape {\n  param z: ratio = 0\n  part a = arm(x: 0.1, size: 0.2 + z)\n  \
                  part b = arm(x: z)\n}\nlet file_scope = 2\n\
                  loose = shape {\n  param p: ratio = 0.5\n  param x: ratio = p\n  part leaf = cyl(0.1, 1)\n  \
                  joint j = hinge leaf to:(segment((0, 0, 0), (0, 0, 1))) -> t = x\n}\n";

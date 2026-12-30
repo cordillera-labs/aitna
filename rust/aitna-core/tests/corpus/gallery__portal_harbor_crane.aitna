@@ -93,7 +93,7 @@ let white_coat: Material = material(base_colour: (0.72, 0.72, 0.69), roughness: 
 
 # Four wheels in two trucks under one equalizer. `foot` mates with the sill.
 bogie_set = shape {
-  param wheel_turn: angle in 0..tau = 0
+  param wheel_turn: angle = 0
   param wheel_radius: distance in 0.02..0.03 = 0.024
   param paint_hue: ratio in 0..1 = 0.1
   param paint_value: ratio in 0..1 = 0.8
