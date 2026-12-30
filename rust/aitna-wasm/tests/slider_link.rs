@@ -7,7 +7,8 @@
 //! geometry key, the rest of each joint and the table of each channel. So a slider that
 //! changes a thing outside its link fails too.
 //!
-//! The run over every example takes minutes, so it is `#[ignore]`d:
+//! CI runs three examples and 40 random programs. The run over every example is
+//! `#[ignore]`d, because a debug build takes minutes for it:
 //!
 //! ```text
 //! cargo test -p aitna-wasm --release --test slider_link -- --ignored
@@ -200,6 +201,12 @@ impl Linked {
                 ));
             }
         }
+        // the motion of the parts with no joint, and the channels that need a build
+        for key in ["parts", "rebuild"] {
+            if let Some(d) = difference(&self.base.tracks[key], &want.tracks[key], key) {
+                return Err(d);
+            }
+        }
         let empty = serde_json::Map::new();
         for (name, track) in want.tracks["channels"].as_object().unwrap_or(&empty) {
             let own = &self.base.tracks["channels"][name];
@@ -390,35 +397,37 @@ fn what_a_program_cannot_say_refuses_the_slider() {
     }
 }
 
+/// A channel can move a part that has no joint. A slider beside it stays right, and a
+/// slider of that motion waits for the build.
 #[test]
-fn the_sliders_of_a_model_with_a_motion() {
-    let l = linked(&example("stewart_platform.aitna")).unwrap();
-    assert_eq!(l.sliders(), ["rx", "ry", "rz", "show", "x", "y", "z"]);
-    let mut rng = Rng(7);
-    for _ in 0..2 {
-        let values = l.values(&mut rng);
-        assert_eq!(l.check(&values), Ok(true), "{values:?}");
-    }
+fn a_part_that_moves_with_no_joint_keeps_its_motion() {
+    let src = "thing = shape {
+      param hue: ratio in 0..1 = 0.3
+      param far: distance in 0.1..1 = 0.5
+      param t: ratio in 0..1 = 0
+      part base = cube((1, 1, 0.2))
+      part lid = cube((0.2, 0.2, 0.2)) |> move((far * t, 0, 1))
+      finish base with: material(base_colour: (hue, 0.5, 0.5), metallic: 0, roughness: 0.4)
+      animate t loop
+    }";
+    let l = linked(src).unwrap();
+    assert!(l.base.tracks["parts"]["t"].is_object(), "{}", l.base.tracks);
+    assert_eq!(l.sliders(), ["hue"]);
+    assert!(l.refused.contains_key("far"));
+    let values = BTreeMap::from([("hue".to_string(), 0.8)]);
+    assert_eq!(l.check(&values), Ok(true));
 }
 
-#[test]
-#[ignore = "minutes: run it in release"]
-fn every_example_gives_the_numbers_of_the_full_build() {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../ide/src/examples");
-    let mut rng = Rng(11);
+/// `points` builds at random values for each example. The result is the number of the
+/// sliders with a program, and the number of the points where it held.
+fn examples(names: &[String], seed: u64, points: usize) -> (usize, usize) {
+    let mut rng = Rng(seed);
     let (mut sliders, mut held) = (0, 0);
-    let mut names: Vec<_> = (std::fs::read_dir(dir).unwrap())
-        .map(|e| e.unwrap().file_name().into_string().unwrap())
-        .filter(|n| n.ends_with(".aitna"))
-        .collect();
-    names.sort();
     for name in names {
-        let Some(l) = linked(&example(&name)) else {
-            panic!("{name} does not build")
-        };
+        let l = linked(&example(name)).unwrap_or_else(|| panic!("{name} does not build"));
         let live = l.sliders().len();
         sliders += live;
-        for _ in 0..if live > 0 { 6 } else { 0 } {
+        for _ in 0..if live > 0 { points } else { 0 } {
             let values = l.values(&mut rng);
             match l.check(&values) {
                 Ok(h) => held += usize::from(h),
@@ -427,6 +436,28 @@ fn every_example_gives_the_numbers_of_the_full_build() {
         }
         eprintln!("{name}: {live} live, {held} points so far");
     }
+    (sliders, held)
+}
+
+/// The law on three real models, in each run of CI: joints with a clock, materials with
+/// patterns beside a clock, and one slider that feeds both.
+#[test]
+fn three_examples_give_the_numbers_of_the_full_build() {
+    let names = ["stewart_platform", "iris_hatch", "solar_concentrator"];
+    let names = names.map(|n| format!("{n}.aitna"));
+    assert_eq!(examples(&names, 7, 2), (13, 6));
+}
+
+#[test]
+#[ignore = "minutes: run it in release"]
+fn every_example_gives_the_numbers_of_the_full_build() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../ide/src/examples");
+    let mut names: Vec<_> = (std::fs::read_dir(dir).unwrap())
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n.ends_with(".aitna"))
+        .collect();
+    names.sort();
+    let (sliders, held) = examples(&names, 11, 6);
     let (live, points) = random_programs(2, 600);
     eprintln!("{sliders} sliders of the examples; {live} random programs, {points} points");
     assert!(sliders >= 28, "{sliders} sliders are instant, and 28 were");

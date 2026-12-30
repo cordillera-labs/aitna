@@ -837,7 +837,7 @@ const WHOLE_KINDS: [&str; 2] = ["count", "index"];
 fn inputs(a: &PhaseArgs<'_>, ir: &AssetIR) -> Vec<Input> {
     let empty = serde_json::Map::new();
     let metas = ir.params.as_object().unwrap_or(&empty);
-    let mut out: Vec<Input> = (metas.iter())
+    let (mut out, channels): (Vec<Input>, Vec<Input>) = (metas.iter())
         .filter_map(|(name, m)| {
             let whole = m["kind"].as_str().is_some_and(|k| WHOLE_KINDS.contains(&k));
             if whole || m.get("choice_labels").is_some() {
@@ -858,9 +858,9 @@ fn inputs(a: &PhaseArgs<'_>, ir: &AssetIR) -> Vec<Input> {
                 channel,
             })
         })
-        .collect();
+        .partition(|i| !i.channel);
     // the sliders first: a mask holds `MAX_PARAMS` params
-    out.sort_by_key(|i| i.channel);
+    out.extend(channels);
     out.truncate(MAX_PARAMS);
     out
 }

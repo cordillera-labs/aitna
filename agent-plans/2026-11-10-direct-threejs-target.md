@@ -355,7 +355,8 @@ instant slider makes no new search.
 ### 10.5 What is measured, and what is open
 
 From the input event to the end of the frame with the new value, headless Chromium with a software GPU, a
-shared machine with 4 cores, the median of 20:
+shared machine with 4 cores, the median of 20. Both columns are this branch: the first one has the link
+switched off, and it is not a build of `main`:
 
 | | with a build, as before | instant | one frame of the model |
 | --- | --- | --- | --- |
@@ -369,11 +370,12 @@ real graphics card shows it sooner. That is not measured.
 The search costs two compiles and 11 to 38 ms, native: 127 ms for `stewart_platform` and 560 ms for
 `night_runner`. It runs after the build, when the author is idle, and it stops between two compiles when a newer
 build starts. A compile with no search takes the time that it took before, to the noise of the measurement (5 %), and
-the IR and the GLB have the same bytes. The program is 5 to 25 kB of JSON. The wasm bundle grows by 37 kB of
-brotli (2.3 %), above the margin of the size check.
+the IR and the GLB have the same bytes. The program is 5 to 25 kB of JSON. The wasm bundle grows by 33 kB of
+brotli (1.9 %), and the size baseline moves with that reason.
 
 `rust/aitna-wasm/tests/slider_link.rs` compares the numbers with a new build at random values: 42 points on the
-examples and 1,785 points on 595 random programs, to 1e-6. It also breaks a step of a program, and the
+examples and 1,785 points on 595 random programs, to 1e-6. CI runs three examples and 40
+random programs, in one minute. It also breaks a step of a program, and the
 comparison fails.
 
 A build of an instant slider waits until the pointer lets go. A build draws the Variants tab again, and that takes
@@ -381,8 +383,5 @@ the slider from the pointer.
 
 Open:
 
-- The mean of a `smoothstep` is a sample of the pattern at 256 points, and the points depend on the pitch. So
-  a slider of one pitch among several moves the mean by noise, and the second witness refuses it
-  (`livery_scale`). A sample in cells, not in metres, repairs this. It changes the fixture
-  `ide/test/shader/kernels.json`, so it needs a ruling.
-- A param that sets a size needs vertices as functions of the params. That is the next step, with 19 sliders.
+- `livery_scale`: TECH_DEBT, "The mean of a pattern under a `smoothstep` depends on the pitch".
+- A param that sets a size needs vertices as functions of the params. 19 sliders have only that. UNRATIFIED.

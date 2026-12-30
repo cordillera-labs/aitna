@@ -317,6 +317,23 @@ word of its own has a row in `_COVERAGE_FORMS`.
 The nightly workflow runs seeds that the baseline does not hold, and it is
 red for each finding whose key the baseline does not list.
 
+## An instant slider equals the full build
+
+The core gives a program from a slider to the numbers of the viewport (`rust/aitna-core/src/link.rs`).
+The law is: at each value of the slider, these numbers are those of a new build, to 1e-6.
+`rust/aitna-wasm/tests/slider_link.rs` holds it. CI runs three examples and 40 random programs. After a
+change to the evaluator, a material, a pattern or a joint, also run every example and 600 programs:
+
+```bash
+cd rust && cargo test -p aitna-wasm --release --test slider_link -- --ignored --nocapture
+```
+
+It takes about one minute after the build. A failure names the slider values and the first number that
+differs. Do not loosen the tolerance: make `link.rs` refuse the operation, or teach it.
+
+`ide/src/slider-link.mjs` is the twin of `Program::eval`. After a change to an operation, run
+`REGOLD=1 cargo test -p aitna-core --lib link::tests`, and then `npm run test:unit` in `ide/`.
+
 ## The `mesh_equiv` baseline and its tolerances (the ε tier)
 
 `ir_equiv` gates the port byte-exact up to the IR wire. Below the wire,

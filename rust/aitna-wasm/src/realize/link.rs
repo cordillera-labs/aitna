@@ -135,23 +135,22 @@ fn nodes_in(tape: &Tape, v: &Value, out: &mut Vec<u32>) {
     }
 }
 
-/// `v` with each number that has a node replaced by the value of that node.
-fn at_point(tape: &Tape, v: &Value, values: &HashMap<u32, f64>) -> Value {
+/// Replace each number of `v` that has a node by the value of that node.
+fn at_point(tape: &Tape, v: &mut Value, values: &HashMap<u32, f64>) {
     match v {
-        Value::Number(n) => match n.as_f64().and_then(|x| tape.node_of(x)) {
-            Some(t) => json!(values[&t]),
-            None => v.clone(),
-        },
-        Value::Array(a) => a.iter().map(|v| at_point(tape, v, values)).collect(),
-        Value::Object(o) => (o.iter())
-            .map(|(k, v)| (k.clone(), at_point(tape, v, values)))
-            .collect(),
-        _ => v.clone(),
+        Value::Number(n) => {
+            if let Some(t) = n.as_f64().and_then(|x| tape.node_of(x)) {
+                *v = json!(values[&t]);
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(|v| at_point(tape, v, values)),
+        Value::Object(o) => o.values_mut().for_each(|v| at_point(tape, v, values)),
+        _ => {}
     }
 }
 
 /// Call `f` with the path and the value of each number of a record.
-fn each_number(v: &Value, path: &mut Vec<Value>, f: &mut impl FnMut(&[Value], f64)) {
+fn each_number(v: &Value, path: &mut Vec<Value>, f: &mut dyn FnMut(&[Value], f64)) {
     match v {
         Value::Number(n) => f(path, n.as_f64().unwrap_or(f64::NAN)),
         Value::Array(a) => {
@@ -184,12 +183,16 @@ fn all_numbers(look: &Look) -> Vec<f64> {
 
 /// Do two lowerings of one material differ in their numbers only?
 fn same_form(a: &Look, b: &Look) -> bool {
-    fn form(v: &Value) -> Value {
-        match v {
-            Value::Number(_) => Value::Null,
-            Value::Array(a) => a.iter().map(form).collect(),
-            Value::Object(o) => o.iter().map(|(k, v)| (k.clone(), form(v))).collect(),
-            _ => v.clone(),
+    fn form(a: &Value, b: &Value) -> bool {
+        match (a, b) {
+            (Value::Number(_), Value::Number(_)) => true,
+            (Value::Array(x), Value::Array(y)) => {
+                x.len() == y.len() && x.iter().zip(y).all(|(x, y)| form(x, y))
+            }
+            (Value::Object(x), Value::Object(y)) => {
+                x.len() == y.len() && x.iter().all(|(k, x)| y.get(k).is_some_and(|y| form(x, y)))
+            }
+            _ => a == b,
         }
     }
     let shader = match (&a.shader, &b.shader) {
@@ -199,7 +202,7 @@ fn same_form(a: &Look, b: &Look) -> bool {
         }
         _ => false,
     };
-    shader && form(&a.pbr) == form(&b.pbr)
+    shader && form(&a.pbr, &b.pbr)
 }
 
 /// Equal to a float32, which is what the viewport holds.
@@ -357,9 +360,8 @@ pub(super) fn build(
         };
         held += 1;
         let values = read.iter().copied().zip(values).collect();
-        let defs = (moving.iter())
-            .map(|(mid, d)| (mid.clone(), at_point(&tape, d, &values)))
-            .collect();
+        let mut defs = moving.clone();
+        defs.values_mut().for_each(|d| at_point(&tape, d, &values));
         let (looks, _) = scene.looks(&defs);
         let mut given: HashMap<usize, HashMap<usize, f64>> = HashMap::new();
         for ((k, place, _), v) in places.iter().zip(want) {
