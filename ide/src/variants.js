@@ -16,6 +16,12 @@ const displayNumber = (n) => Number.isInteger(n) ? String(n)
   : String(Number(n.toPrecision(7)));
 const friendlyName = (name) => name.replace(/_/g, " ").replace(/^./, (s) => s.toUpperCase());
 
+/* the table of `asset` without the animated parameters, which stay with their channels */
+export function variantParamsOf(asset) {
+  const channels = new Set(asset?.channels.map((ch) => ch.name));
+  return Object.fromEntries(Object.entries(asset?.params || {}).filter(([name]) => !channels.has(name)));
+}
+
 export function describeVariant(name, meta = {}, overrides = {}) {
   if (isPick(meta)) return describePick(name, friendlyName(name), meta, overrides);
   const kind = String(meta.kind || "number").toLowerCase();
@@ -132,7 +138,10 @@ function element(tag, className, text) {
   return el;
 }
 
-function controlFor(variant, onChange, pictures) {
+let ticksMade = 0;
+
+/** The control of one parameter (`describeVariant`). The Variants tab and the versions side by side use it. */
+export function controlFor(variant, onChange, pictures) {
   const { name, type, min, max, value, options } = variant;
   if (variant.error) return element("p", "variant-error", variant.error);
 
@@ -197,7 +206,7 @@ function controlFor(variant, onChange, pictures) {
       // Native tick marks: show all for small domains, a bounded subset for
       // large domains. Snapping still uses step=1 regardless of tick density.
       const ticks = element("datalist");
-      const id = `variant-ticks-${name.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+      const id = `variant-ticks-${++ticksMade}`;
       ticks.id = id;
       range.setAttribute("list", id);
       const increment = Math.max(1, Math.ceil((max - min) / 12));
@@ -226,6 +235,16 @@ function controlFor(variant, onChange, pictures) {
   });
   row.append(field);
   return row;
+}
+
+/** Mark the sliders `names`: the model follows them in the next frame (`instant.js`). */
+export function markInstant(container, names) {
+  for (const item of container?.querySelectorAll(".variant-item") ?? []) {
+    const on = names.has(item.dataset.param);
+    item.classList.toggle("is-instant", on);
+    item.querySelector(".variant-title").title = on
+      ? `${item.dataset.param}: the model follows this slider at once` : item.dataset.param;
+  }
 }
 
 /** Render values backed by the IDE's existing paramVals map, not another store. */

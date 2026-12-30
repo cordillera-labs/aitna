@@ -46,6 +46,7 @@ use aitna_core::realize::{Mesh, Placed};
 use aitna_core::rigmath::{Joint, JointKind};
 use wasm_bindgen::prelude::*;
 
+mod link;
 mod merge;
 mod mesh_cache;
 mod pack;
@@ -558,6 +559,8 @@ struct Realized {
     parts: Vec<PartOut>,
     finish_notes: Vec<serde_json::Value>,
     review_parts: Vec<serde_json::Value>,
+    /// The `# aitna-ignore` directives of the source.
+    sup: aitna_core::suppress::Suppressions,
 }
 
 /// How a build gets the mesh of one part: [`realize_shaded`], or
@@ -737,6 +740,7 @@ fn realize_parts(
         parts,
         finish_notes,
         review_parts,
+        sup: aitna_core::suppress::Suppressions::scan(src),
     }
 }
 
@@ -953,6 +957,7 @@ fn assemble(
         parts,
         finish_notes,
         review_parts,
+        sup,
     } = real;
     let Animation {
         clips,
@@ -1152,6 +1157,14 @@ fn assemble(
         review["failed_images"] = rows.collect();
     }
     notes.extend(finish_notes.iter().cloned());
+    // the images of `failed_images` and the lost parts are no notes, so no directive hides them
+    notes.retain(|n| {
+        let parts = n["parts"].as_array().into_iter().flatten();
+        let parts: Vec<String> = parts
+            .filter_map(|p| p.as_str().map(str::to_string))
+            .collect();
+        !sup.silences_parts(n["code"].as_str().unwrap_or(""), &parts)
+    });
     for n in &mut notes {
         n["stage"] = "build".into();
     }
@@ -1352,6 +1365,9 @@ const WRAP_CLAMP: u32 = 33071;
 /// is `filter: nearest` (texture-sort plan R6).
 const MAG_LINEAR: u32 = 9729;
 const MAG_NEAREST: u32 = 9728;
+/// The minification of a NEAREST sampler: `NEAREST_MIPMAP_LINEAR`. Blender's importer shows
+/// a texture with no blend only when BOTH filters are of the nearest kind (AF-386).
+const MIN_NEAREST: u32 = 9986;
 
 impl TexBank {
     /// The PNG of one raster of a SOLID bake, encoded once for every slot that
@@ -1857,7 +1873,7 @@ struct MetricSets {
 }
 
 /// One extra UV set of a GLB: a metric tile length, or a 1-D strip.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum UvSet {
     /// Box-projected metres ÷ the length ([`aitna_core::texbake::metric_tile`]).
     Tile(f64),
@@ -2531,7 +2547,12 @@ fn solid_at(
         &texbake::Sample {
             uv,
             puv: if space { uv } else { [uv[0], 1.0 - uv[1]] },
-            solid: space.then_some(texbake::SolidAt { p, lo, span }),
+            solid: space.then_some(texbake::SolidAt {
+                p,
+                lo,
+                span,
+                n: t.normal,
+            }),
         },
     )
 }
@@ -2670,7 +2691,8 @@ fn solid_plan(
             } else {
                 boxuv.get_or_insert_with(|| texbake::box_uv(tex_pos, tex_tris))
             };
-            let tt = tex_tris[i];
+            let tex = tex_tris[i].map(|v| tex_pos[v as usize]);
+            let turned = mesh.tex_of(i).linear_det() < 0.0;
             let acc = accs.get_mut(&slot.name).expect("inserted above");
             let down = |c: [f64; 2]| [c[0], 1.0 - c[1]];
             let decal = match (&acc.sheet, pm.slot_uv.get(&si)) {
@@ -2706,9 +2728,10 @@ fn solid_plan(
             let tri = atlas::Tri {
                 part: pi,
                 pos: t.map(|v| mesh.pos[v as usize]),
-                tex: tt.map(|v| tex_pos[v as usize]),
+                tex,
                 uv: uv.map(down),
                 decal,
+                normal: texbake::face_normal(&tex, turned),
             };
             if acc.last_part != pi {
                 acc.last_part = pi;
@@ -2721,6 +2744,7 @@ fn solid_plan(
             for v in tri.tex.iter().flatten().chain(tri.uv.iter().flatten()) {
                 acc.key.extend_from_slice(&key_bits(*v));
             }
+            acc.key.push(u8::from(turned));
             if acc.sheet.is_some() {
                 for v in tri.decal.iter().flatten() {
                     acc.key.extend_from_slice(&key_bits(*v));
@@ -3138,7 +3162,6 @@ fn decal_image(
             _ => texbake::Decode::Srgb,
         },
         nearest: word("filter") == Some("nearest"),
-        flip: !d.on_wall(),
     })
 }
 
@@ -4346,11 +4369,11 @@ fn build_glb(
         ]);
         if bank.uses_nearest {
             // Samplers 2 and 3 are 0 and 1 with NEAREST magnification, for an
-            // image leaf that states `filter: nearest`. Minification stays
-            // mipmapped: it is an export setting, not the denotation (R6).
+            // image leaf that states `filter: nearest`. Minification stays mipmapped, an
+            // export setting and not the denotation (R6), and reads each level with NEAREST.
             let more = serde_json::json!([
-                { "wrapS": WRAP_REPEAT, "wrapT": WRAP_REPEAT, "magFilter": MAG_NEAREST, "minFilter": 9987 },
-                { "wrapS": WRAP_CLAMP, "wrapT": WRAP_CLAMP, "magFilter": MAG_NEAREST, "minFilter": 9987 },
+                { "wrapS": WRAP_REPEAT, "wrapT": WRAP_REPEAT, "magFilter": MAG_NEAREST, "minFilter": MIN_NEAREST },
+                { "wrapS": WRAP_CLAMP, "wrapT": WRAP_CLAMP, "magFilter": MAG_NEAREST, "minFilter": MIN_NEAREST },
             ]);
             if let (Some(a), Some(b)) = (doc["samplers"].as_array_mut(), more.as_array()) {
                 a.extend(b.iter().cloned());
