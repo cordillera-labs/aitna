@@ -460,6 +460,10 @@ pub enum Geo {
         /// The direction that the Y of the profile follows along the rail ([`crate::frame_law::axes_up`]).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         up: Option<[f64; 3]>,
+        /// The exact direction in which a curved rail starts ([`crate::frame_law::curve_start`]):
+        /// the points of the rail do not hold it, and the first section reads it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        start: Option<[f64; 3]>,
     },
 
     /// A surface/solid of revolution: an open meridian profile lathed about Z

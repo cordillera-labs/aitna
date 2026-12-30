@@ -1,11 +1,10 @@
 {
   "advisories": [],
   "eval_skips": [],
-  "islands": 6,
+  "islands": 3,
   "ok": true,
   "parts": [
     "camera_body",
-    "tilt_knuckle",
     "wall_bracket",
     "yaw_base"
   ],

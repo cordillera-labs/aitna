@@ -6185,7 +6185,8 @@ does jump is given a warning that steers towards the up vector. To resolve it ex
 
 What the build adds to this record (2026-12-29):
 
-- **The wire.** `Sweep.law`, `Sweep.up` and the frame law are part of IR 8.0. The migration does not turn a
+- **The wire.** `Sweep.law`, `Sweep.up`, `Sweep.start` and the frame law are part of IR 8.0. `start` is the exact start
+  direction of a curved rail: the first section reads it, and the points on the wire do not hold it. The migration does not turn a
   profile.
 - **The formula and the plain sentence** are in op-sem §3.7.1, "The frame of a direction". A `frame(normal: n)` and a `path @ s`
   with no `up:` read the same function as a sweep, one time at the start of a rail. `generative_mesh_laws.SAME_FORM`

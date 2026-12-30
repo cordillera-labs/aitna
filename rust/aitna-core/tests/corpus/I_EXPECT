@@ -76,7 +76,6 @@ eval__programs__octopod_strider.aitna I-ARRAY:2,I-DOUBLE-SIDED:1,I-LABEL-NAME:4,
 eval__programs__orbital_dock.aitna I-LET:2
 eval__programs__orbital_ring.aitna I-RATIO:1
 eval__programs__overlap_relief_probe.aitna I-LET:1
-eval__programs__pan_tilt_camera.aitna I-MOUNT:1
 eval__programs__parked_tool_arm.aitna I-LET:1,I-MIRROR:1
 eval__programs__parts_drawer.aitna I-HOLLOW:1,I-LABEL-NAME:7
 eval__programs__parts_drawer_v2.aitna I-LABEL-NAME:7

@@ -7501,3 +7501,17 @@ The exporter chooses the size (`raster_budget.rs`), and the gate gives it to the
 `atlas::Atlas::grown` and `bake.auto_layout` are the one layout in two languages, and the gate fails when
 the sizes differ, whatever ΔE00 says. After a change to the size of a raster, run
 `blender -b -P aitna/bpy/test_render_parity.py`.
+
+## A rule of the geometry must not read the exact curve in memory (2026-12-30)
+
+`Geo::Path.pieces` and `PartNode::curves` hold the exact curve of a rail, and the wire holds only its points. The export
+realizes a part with `realize_part(geo, curves)`. The review, `aitna realize`, the clash sweep and each foreign reader
+use `realize_value(geo)`, which has no curve. A smooth normal can differ between the two. A POSITION must not.
+
+The first form of the frame law read the start direction of a curved rail from the pieces. The first section then stood 3.7°
+apart in the two paths, for the same part. The review measured a solid that nobody exports. `mesh_equiv` found it, because
+the Blender kernel always has the pieces. The direction is on the wire now (`Sweep.start`), and
+`shading_normals.rs::a_reader_of_the_wire_sweeps_the_same_solid` compares the two readers.
+
+The same gate found that the Blender kernel ignored `up:` on a sweep with no `scale:` and no `twist:`. It has two builders of a
+swept solid (`_bm_sweep`, `_bm_law_sweep`). A new field of `Sweep` goes into both.

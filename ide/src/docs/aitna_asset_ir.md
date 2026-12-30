@@ -151,8 +151,8 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   join 7.0 because no release holds 7.0 yet: incompatible changes gather in
   one major before it ships. The major closed with the CLI release 0.2.0. **8.0** a
   pattern leaf can hold `frame` and `stretch`, `pattern` has the word `rings`, and `TexOp`
-  has the operation `phase` ("Texture and material values" below). A `Sweep` can hold `law`
-  and `up` (below), and a `Sweep` with no `up` stands in the frame law of op-sem §3.7.1. MAJOR
+  has the operation `phase` ("Texture and material values" below). A `Sweep` can hold `law`,
+  `up` and `start` (below), and a `Sweep` with no `up` stands in the frame law of op-sem §3.7.1. MAJOR
   because a 7.x reader draws them wrong and reports nothing. A 7.0 wire is an 8.0 wire under a
   new header: the migration does not turn a profile, so an old sweep on a rail near the
   vertical can stand 90° from the picture that a 7.x reader drew.
@@ -205,9 +205,11 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   Two sections, `loft(a, b)` and `loft([a, b])`, stay the node `Loft` with `a` and `b`.
   A `segment` as a section, or as the `profile` of `Extrude`, `Revolve` or `Sweep`, is the
   `Path` of its two ends. A moved `segment` is the `Path` of the moved ends, with no `Xf`.
-- **`Sweep` has two optional fields** (wire 8.0). `law` is the table `[[s, k₁, k₂, φ], …]` of the scale and the
+- **`Sweep` has three optional fields** (wire 8.0). `law` is the table `[[s, k₁, k₂, φ], …]` of the scale and the
   turn of the section along the rail. `up` is the direction that the Y of the profile follows at
-  each point of the rail, `[x, y, z]`, in the frame of the rail. A node without them holds a constant
+  each point of the rail, `[x, y, z]`, in the frame of the rail. `start` is the exact direction in
+  which an open curved rail starts, `[x, y, z]`; it is absent where the first step of the points has the same direction,
+  and where `up` is there. A node without them holds a constant
   section in the frame of the frame law (op-sem §3.7.1).
 - **Canonical shapes on the wire**: tuples encode as JSON arrays; on decode an
   all-numeric array becomes a tuple (Vec and friends), any other array a list.

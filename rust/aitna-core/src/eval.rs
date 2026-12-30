@@ -2871,11 +2871,16 @@ impl<'a> Env<'a> {
                     if sweep_law::is_plain(&law) {
                         law.clear();
                     }
+                    let start = match up {
+                        None => rail_direction(&rail, &on).and_then(|t| crate::frame_law::curve_start(&on, t)),
+                        Some(_) => None,
+                    };
                     return Ok(Val::Geo(Box::new(Geo::Sweep {
                         profile: Some(Box::new(profile.geo()?)),
                         rail: Some(Box::new(rail)),
                         law,
                         up,
+                        start,
                     })));
                 }
             }

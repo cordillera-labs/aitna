@@ -128,6 +128,16 @@ def tangents(pts, closed):
     return [_unit(one(i)) for i in range(n)]
 
 
+def curve_start(pts, start):
+    """`start`, the exact direction of a rail at its start, when the polyline `pts` cannot tell it:
+    an OPEN rail whose first step has another direction. Else None."""
+    if is_loop(pts):
+        return None
+    chord = _unit(_sub(pts[1], pts[0]))
+    turned = _len(_cross(start, chord)) > 1e-9 and _dot(start, chord) > 0
+    return tuple(start) if turned else None
+
+
 def rail_frames(pts, start=None, up=None):
     """The frame `(P, X, Y)` at each point of the polyline `pts`. `start` is the exact direction of
     an OPEN rail at its start; the first chord stands in for it. On a CLOSED rail (the last point

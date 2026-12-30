@@ -276,8 +276,8 @@ beacon = shape {
   param sweep: angle in 0..tau = 0
   part foot_ring = group([
     rod(0.064, 0, 0, 0, 0.003), tube(0.046, 0.064, 0.002, 0.012),
-    # the guard: four hoops on the foot, and a cap that they carry
-    place(ring(count: 4, radius: 0, start: tau / 8)) of { sweep(ngon(6, 0.0034)) along (polyline([(0.055, 0, 0.008), (0.056, 0, 0.042), (0.051, 0, 0.060), (0.038, 0, 0.075), (0.019, 0, 0.0835), (0, 0, 0.085)])) },
+    # the guard: four hoops on the foot, and a cap that hides their ends and that they carry
+    place(ring(count: 4, radius: 0, start: tau / 8)) of { sweep(ngon(6, 0.0034)) along (polyline([(0.055, 0, 0.008), (0.056, 0, 0.042), (0.051, 0, 0.060), (0.038, 0, 0.075), (0.019, 0, 0.0835), (0.001, 0, 0.085)])) },
     rod(0.014, 0, 0, 0.081, 0.089)])
   part head = group([
     rod(0.034, 0, 0, 0.0045, 0.010), rod(0.027, 0, 0, 0.009, 0.056), cone(radius_base: 0.027, height: 0.012, radius_top: 0.016) |> move((0, 0, 0.0615)),

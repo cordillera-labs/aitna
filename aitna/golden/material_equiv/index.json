@@ -564,7 +564,7 @@
     "aitna/eval/programs/orbital_ring.aitna": "1cc6475b5991e0ba373b361d963c488e628425b24106405f57967ba090e9f79c",
     "aitna/eval/programs/ornithopter_drone.aitna": "4a6c1f0cb697e889754fd9942fa2015c6fa15562bcc5a6593745a82b5a2dfcb5",
     "aitna/eval/programs/overlap_relief_probe.aitna": "dc19256e29ab7ce12b26b09a87936ae294780b42a1e14f7b5a0043d69abfd2ba",
-    "aitna/eval/programs/pan_tilt_camera.aitna": "ec704565730565407a0bdb3125c431c7e123d7689f8b4d14aead176fe90fd602",
+    "aitna/eval/programs/pan_tilt_camera.aitna": "5ec71a0f54582ba636881f1665e6101bc37b67b6e9f104198207534058023ff2",
     "aitna/eval/programs/pan_tilt_sentry.aitna": "e7b9d2423800a2bd80b0a6be15f817dcea984dd1f64ab05175ce7f036137902b",
     "aitna/eval/programs/panel_probe.aitna": "f084382bc314fad84ce6ee414a40c3a62b2aa99263f03ced62e8422594033421",
     "aitna/eval/programs/parked_tool_arm.aitna": "c58c92eea65311944bcf8de6cadebf235cf91c092069e1b48f7e95f85de7e48a",

@@ -751,7 +751,7 @@ def _open_meridian(prof_geo):
     return pts[:-1] if closed else pts, sides, closed
 
 
-def _bm_sweep(prof_geo, rail_pts, check=False, rail_sides=None, field=None, up=None):
+def _bm_sweep(prof_geo, rail_pts, check=False, rail_sides=None, field=None, up=None, start=None):
     """Sweep a profile along a polyline rail. The profile may be a flat REGION
     (disc/quad/ngon/polygon/annulus/sector/planar-CSG → a solid tube) OR a Path:
     a CLOSED path (circle/rect) → a tube, an OPEN path (polyline/catmull, e.g. an
@@ -763,7 +763,8 @@ def _bm_sweep(prof_geo, rail_pts, check=False, rail_sides=None, field=None, up=N
     false for an `Edges` rail — an edge trace is decoration, not an operand.
 
     `field` receives the wall's normals. `rail_sides` holds the rail's step tangents.
-    `up` is the `up:` of the sweep (`frame_law.axes_up`)."""
+    `up` is the `up:` of the sweep (`frame_law.axes_up`), and `start` the exact direction of a
+    curved rail at its start."""
     pts = [Vector(p) for p in rail_pts]
     if len(pts) < 2:
         return _bm_box((-0.025, -0.025, 0), (0.025, 0.025, 0.01))
@@ -778,7 +779,7 @@ def _bm_sweep(prof_geo, rail_pts, check=False, rail_sides=None, field=None, up=N
     verts2d, loops, faces, sides = _profile_section(prof_geo)
 
     bm = bmesh.new()
-    frames = _section_frames(pts, rail_closed, rail_sides[0][0] if rail_sides else None, up)
+    frames = _section_frames(pts, rail_closed, start, up)
     rings = [[bm.verts.new(P + u * x + v * y) for (x, y) in verts2d]
              for (P, u, v) in frames]
     # arc-length U per ring (normalized 0..1 ALONG the rail) — the coordinate a
@@ -842,7 +843,7 @@ def _bm_law_sweep(g, rail_pts, rail_sides, field):
             out += [p, *cuts.get((p, q), ()), *reversed(cuts.get((q, p), ()))]
         return out
     faces = [with_cuts(f) for f in faces]
-    poses = _law.poses(rows, fr, _frame_law.rail_frames(rail_pts, rail_sides[0][0], g.up))
+    poses = _law.poses(rows, fr, _frame_law.rail_frames(rail_pts, g.start, g.up))
     rings = [_law.ring(r, f, verts2d) for r, f in zip(rows, poses)]
     to = _law.closing(rows, verts2d, loops) if closed else None
     wall = _law.Wall(rows, rings, _law.smooth_rows(rows, rail_sides, _shade.smooth_join, closed), to)
@@ -3247,8 +3248,8 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
                 if len(pts) < 2:
                     continue
                 objs.append(_obj_from_bm(
-                    _bm_sweep(g.profile, pts, rail_sides=_shade.edge_sides(pts),
-                              field=_FIELD), "edge_tube"))
+                    _bm_sweep(g.profile, pts, rail_sides=(ends := _shade.edge_sides(pts)),
+                              field=_FIELD, start=ends[0][0]), "edge_tube"))
             return _join([o for o in objs if o is not None])
         rail_pts = _mesh_pts(g.rail) if g.rail else []
         field = _shade.NormalField()
@@ -3256,7 +3257,7 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
         if g.law:
             bm = _bm_law_sweep(g, [tuple(p) for p in rail_pts], sides, field)
         else:
-            bm = _bm_sweep(g.profile, rail_pts, check=True, field=field, rail_sides=sides, up=g.up)
+            bm = _bm_sweep(g.profile, rail_pts, check=True, field=field, rail_sides=sides, up=g.up, start=g.start)
         _posed_field(field, mat)
         _bake(bm, mat)
         return _obj_from_bm(bm, "sweep")

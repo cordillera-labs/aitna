@@ -116,6 +116,16 @@ pub fn rail_start(pts: &[V3], start: V3) -> V3 {
     }
 }
 
+/// `start`, the exact direction of a rail at its start, when the polyline `pts` cannot tell it: an
+/// OPEN rail whose first step has another direction.
+pub fn curve_start(pts: &[V3], start: V3) -> Option<V3> {
+    if pts.len() < 2 || is_loop(pts) {
+        return None;
+    }
+    let chord = unit(sub(pts[1], pts[0]));
+    (len(cross(start, chord)) > 1e-9 && dot(start, chord) > 0.0).then_some(start)
+}
+
 /// The direction at each point of a rail; a closed one is without its repeated point.
 pub fn rail_tangents(pts: &[V3]) -> Vec<V3> {
     let closed = is_loop(pts);

@@ -566,7 +566,7 @@
     "aitna/eval/programs/orbital_ring.aitna": "b5f69e8f3f4d5d5b3c8a633d5e8959f42fc5f6c163f4161bda9b62186871d311",
     "aitna/eval/programs/ornithopter_drone.aitna": "50cf3c6c3a4e0a17cd3ffa893e3d74ba250fa0f6a8f636d81eb173be5a18175f",
     "aitna/eval/programs/overlap_relief_probe.aitna": "2be0ca3a4eae5897d170ddcd0885cc13c76508ddd1e27c26d2dbcd16f7162b72",
-    "aitna/eval/programs/pan_tilt_camera.aitna": "1917a0222ffe120378fedd34c1e502b56418e9bdef30d827962ec7c82120173b",
+    "aitna/eval/programs/pan_tilt_camera.aitna": "09b95bff58ecd36173396bcf956ab50c70752e1c3b83be3a59b0e89e4cef5584",
     "aitna/eval/programs/pan_tilt_sentry.aitna": "7f34dcabd7f37f1ae03e7ea88e806939ce68b44f67b9aac1acafbc0e1c511864",
     "aitna/eval/programs/panel_probe.aitna": "acc0d76b30a21cb03171f8da54061ced2b5d74a9660c901b68f1ca2e9c9f9276",
     "aitna/eval/programs/parked_tool_arm.aitna": "04f6274710114abc504aa1e1b995c51ed884f87df0db04620df51083f2d2bcbb",
