@@ -6722,7 +6722,8 @@ Until then, the message can say "give the `fracture` a `gap:`".
 
 **Kind:** a common program gives a wrong picture, with no message · both kernels · found with the page "Patterns" (2026-12-30)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-30):** a flat face across the cells of a `checker`, a `grid` or `dots` reads the middle of the cell inside it, in both kernels and in the live shader (op-sem, "A face across the cells").
+The finding:
 
 ```aitna
 m = shape {
@@ -6746,7 +6747,8 @@ must not count: the face is not a cut through the cells but their boundary.
 
 **Kind:** a silent no-op · both kernels · the cheatsheet does not say it · found with the page "Projection" (2026-12-30)
 
-**STATUS — OPEN, untriaged.** `finish box with: tiles uv: chart` on a `cube` keeps the solid pattern. So does
+**STATUS — FIXED (2026-12-30):** a part with no chart of its own takes the 2-D reading over the box projection, in metres for a `pitch:`. A finish that names a set of faces does too.
+The finding: `finish box with: tiles uv: chart` on a `cube` keeps the solid pattern. So does
 `finish (faces(box)) with: tiles uv: chart`, although the specification says "a `faces …` family textures per-face".
 `finish (planar(normal: (0, 0, 1)) on box) with: tiles uv: chart` works. On a whole `cyl`, the wall gets the chart and the two caps do not.
 
@@ -6760,7 +6762,8 @@ warning, and one line in the cheatsheet: "`uv: chart` needs one face or one wall
 
 **Kind:** a silent wrong result · both kernels · found with the page "Patterns" (2026-12-30)
 
-**STATUS — OPEN, untriaged.** `finish tiles with: [a, b, c]` gives each copy its entry.
+**STATUS — FIXED (2026-12-30):** copy `i` takes entry `i mod len`, and `planar` with a list names that face of each part of each copy. A finish with ONE material on a whole array of assemblies is AF-235, which stays open.
+The finding: `finish tiles with: [a, b, c]` gives each copy its entry.
 `finish (planar(normal: (0, 0, 1)) on tiles) with: [a, b, c]` paints that face of EACH copy with `a`. Both checkers accept it.
 The cheatsheet says that a list "cycles per element over an array part", and that a face selector on an array paints
 "that face of EACH part of each copy". An author puts the two together.
@@ -6771,7 +6774,8 @@ The cheatsheet says that a list "cycles per element over an array part", and tha
 
 **Kind:** the two checkers differ · Rust · found with the page "Projection" (2026-12-30)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-30):** `chart_head` reads the bare name. A comparison of 347 programs with and without the parentheses found no other rule with the gap.
+The finding:
 
 ```aitna
 m = shape {
@@ -6789,7 +6793,8 @@ Python: `E-TEX-METRIC`. Rust: no diagnostic. `chart_head` in `sem.rs` reads the 
 
 **Kind:** the file is legal and a common reader shows it wrong · found with the page "Images" (2026-12-30)
 
-**STATUS — OPEN, untriaged.** The exporter writes `magFilter` 9728 (NEAREST) with `minFilter` 9987 (LINEAR_MIPMAP_LINEAR). The
+**STATUS — FIXED (2026-12-30):** a nearest sampler has `minFilter` 9986, and Blender 5.2 imports the texture as `Closest`.
+The finding: The exporter writes `magFilter` 9728 (NEAREST) with `minFilter` 9987 (LINEAR_MIPMAP_LINEAR). The
 importer of Blender 5.2.2 then sets the image node to Linear, so pixel art is blurred. `tools/readme/studio.py` repairs it for our pictures.
 
 **Proposed fix.** Write `minFilter` 9984 or 9986 (a NEAREST filter in each level) for `filter: nearest`, and test the import.
@@ -6799,7 +6804,7 @@ importer of Blender 5.2.2 then sets the image node to Linear, so pixel art is bl
 **Kind:** the reference is wrong · found with the pages of `materials/` (2026-12-30)
 
 **STATUS — FIXED 2026-12-30.** The cheatsheet says what the kernels do in each of the five places. Points 4 and 5
-name AF-383 and AF-384, which stay open.
+name AF-383 and AF-384, which are fixed.
 
 1. **The cup has no floor.** `revolve` gives a cup as `polyline([(0.05,0,0),(0.06,0,0),(0.06,0,0.09),(0.053,0,0.09),(0.053,0,0.012),(0.05,0,0.012)])`.
    No point has the radius 0, so the result is a tube with a small lip and a hole of 10 cm in its bottom. The points
@@ -6815,7 +6820,8 @@ name AF-383 and AF-384, which stay open.
 
 **Kind:** a false suggestion · both checkers · found with the page "Glass" (2026-12-30)
 
-**STATUS — OPEN, untriaged.** The cup of AF-387, also with its first point repeated at the end, gets "part 'cup' is a
+**STATUS — FIXED (2026-12-30):** no advice for a full turn of a `polyline` or a `catmull` that ends where it starts, or on the axis (`_closed_lathe`).
+The finding: The cup of AF-387, also with its first point repeated at the end, gets "part 'cup' is a
 standalone one-sided flat — it is invisible from behind". The cheatsheet calls that form "a WATERTIGHT lathed shell
 (physically solid-walled)". An author who follows the advice makes a closed body double-sided.
 
@@ -6940,6 +6946,99 @@ older than 0.2.0. The Python kernel was correct.
 3. **The items of a file-level list of colours** read the shape in the same way.
 4. **A named easing curve.** `let mine: Ease = bezier(k, 0, 1, k)` read the `k` of the shape,
    and a curve of an imported file did too.
+## AF-394 — four faults of a mechanism that `check` accepts, and two of them have no message at all
+
+**Kind:** checks that are not made · found with the lists of mistakes of `motion/` (2026-12-30) · the Python checker and the Rust CLI; the
+Python review was not run
+
+**STATUS — OPEN, untriaged.** `check` says OK for each one. The review ran at `--tier=animation`.
+
+| the program | `check` | the review of the Rust CLI |
+|---|---|---|
+| `joint open = hinge lid -> a: angle in 0..1`, with no `to:` | OK | nothing |
+| a hinged part that stands inside another part at rest | OK | nothing |
+| `-> c = open`, where `open` is the name of a JOINT | OK | `E-DROP`: "dof frozen: unbound name 'open'" |
+| `attach sphere(0.01) to: body.nothing` | OK | the build stops: the instance has no name |
+
+**The second row.** A post, an arm and a stop; the stop has no relation to the arm:
+
+```
+t = shape {
+  part post = box((-0.02, -0.02, 0), (0.02, 0.02, 0.12))
+  part arm = box((-0.03, 0.021, 0.09), (0.24, 0.035, 0.11))
+  part stop = box((0.06, 0.015, 0), (0.09, 0.045, 0.16))
+  joint tilt = hinge arm to: (axis(segment((0, 0.04, 0.1), (0, 0, 0.1)))) -> a: angle in 0..1.3 rest: 0
+}
+```
+
+The stop goes through the arm by 14.6 mm. With no joint, the review gives `W-OVERLAP` for the pair. With the joint, it gives nothing, and
+`animate tilt pingpong` does not change that. This is the first half of AF-34, but `arm` and `stop` are not a jointed pair: the joint names only a line.
+
+**Proposed fix.** `E-DOF` for a joint with no `to:`. `E-DOF-DRIVER` for the name of a joint too, not only for the name of its value. The name of
+an anchor that a shape does not have is `E-NAME`, whatever the subject is. `W-OVERLAP` for a jointed part against each part that its joint does not name.
+
+## AF-396 — `finish [a, b, c] with: m` paints only `a`
+
+**Kind:** a silent wrong result · both kernels, measured (2026-12-30) · found by a look at the drafts of `motion/`
+
+**STATUS — FIXED (2026-12-30):** each entry of the list gets the finish, and a list of materials repeats over it. DECISIONS, "A `finish` takes a
+list of parts". Before: `finish [b, c] with: red` checks with no message in both checkers. The GLB has `b` in red and `c` in clay, and the
+Blender reference does the same for two parts. The checkers read all the names of the list: an unknown one is `E-NAME`. So an author has every
+reason to think that the list works. `aitna/gallery/stewart_platform.aitna` has `finish [cap, strip, screws] with: black`.
+
+**Proposed fix.** Paint each part of the list, as `finish all` does for the shape. If that is not wanted, `E-SORT` with "write one `finish` for each part".
+
+## AF-398 — five wrong values that `check` accepts, and one that only the Python checker refuses
+
+**Kind:** checks that are not made, and a difference between the checkers · found with the lists of mistakes of `controls/` (2026-12-30)
+
+**STATUS — OPEN, untriaged.** Each line stands alone in a shape. "Export" is the Rust CLI.
+
+| the line | Python `check` | Rust `check` | the export |
+|---|---|---|---|
+| `param n: count = 2.5`, used by a `linear` | `E-CONSTR` | **OK** | writes 2 copies |
+| `param lit: bool = 2` | `E-CONSTR` | **OK** | writes the file |
+| `finish p.nothing with: red`, where the unit `p` has no such part | OK | OK | the finish is lost, with no message |
+| `let wide: distance = n`, where `n` is a `count` | OK | OK | reads 4 as 4 m |
+| `fn half(x: distance): Solid = x / 2`, not called | OK | OK | nothing; a call gives `E-SORT` at the caller |
+| `part p = cube(sqrt(-1))` | OK | OK | stops: "math domain error" |
+
+**Proposed fix.** The Rust checker takes the rule of the Python one for the first two rows. `E-NAME` for a part that a unit does not have, with the
+names that it has. The sort after `:` of a `fn` is checked at the `fn`. `E-CONSTR` for a constant outside the domain of `sqrt`, `asin` or `acos`.
+
+## AF-416 — the animation of a unit is lost when the unit is two levels down (Rust)
+
+**Kind:** a clip that is empty, with no message · Rust only · found by the picture of `together/turrets-on-one-port` (2026-12-30)
+
+**STATUS — OPEN, untriaged.** The cheatsheet says that a sub-shape's own `animate` rides its instances.
+
+```
+u = shape {
+  part b = cube(0.1)
+  part a = cube(0.1) |> move((0, 0, 0.11))
+  joint j = spin a to: (axis((0, 0, 1))) -> t: angle in 0..tau rest: 0
+  animate j loop period: 2
+}
+m = shape {
+  part p = u()
+}
+s = shape {
+  part q = m()
+}
+```
+
+| the file ends with | the GLB of the Rust CLI |
+|---|---|
+| `m`, one level above `u` | 48 keys in 2 s |
+| `s`, two levels above `u` | **no animation** |
+
+An `attach`, a `linear` or a param that picks a shape makes no difference: each one works at one level. The Blender reference finds the
+channel at both levels (`evaluator.assembly_animations`).
+
+**Cause.** `anim.rs`, the function whose comment says "A sub-shape's own `animate` rides its instance", reads the `animate` lines of the direct
+sub-shapes only.
+
+**Proposed fix.** Go down through all levels, as the reference does.
 
 ---
 

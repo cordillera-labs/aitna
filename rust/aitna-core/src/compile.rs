@@ -6021,19 +6021,21 @@ impl<'a> FinishNames<'a> {
     }
 
     /// `_region_per_copy`: the owners of `finish (<selector> on bank.body)`, `bank::0__body` and
-    /// so on, one region finish for each copy (AF-108). None for another target, and for a
-    /// member that names no part (a port of the instance): that region stays on `bank`.
-    fn copies_of(&self, subject: &Expr, target: &Value, part_ids: &[String]) -> Vec<String> {
+    /// so on, one region finish for each copy (AF-108), each with its copy index (0 for a plain
+    /// instance), which picks its entry of a `with:` list (AF-384). None for another target, and
+    /// for a member that names no part (a port of the instance): that region stays on `bank`.
+    fn copies_of(&self, subject: &Expr, target: &Value, part_ids: &[String]) -> Vec<(String, usize)> {
         let (Some("region"), Some(array)) = (target[0].as_str(), target[1].as_str()) else {
             return Vec::new();
         };
         let Some(sub) = self.subpart(self.host(subject)) else { return Vec::new() };
-        let of = |id: &&String| {
-            id.strip_prefix(array)
-                .and_then(|rest| rest.strip_prefix("::"))
-                .is_some_and(|rest| rest == sub || rest.ends_with(&format!("__{sub}")))
+        let of = |id: &String| {
+            let rest = id.strip_prefix(array)?.strip_prefix("::")?;
+            let mine = rest == sub || rest.ends_with(&format!("__{sub}"));
+            let copy = rest.split("__").next()?.parse().unwrap_or(0);
+            mine.then(|| (id.clone(), copy))
         };
-        part_ids.iter().filter(of).cloned().collect()
+        part_ids.iter().filter_map(of).collect()
     }
 
     /// `_finish_host`: the `on` of the selector, also through the name of a `surface` and
@@ -6664,6 +6666,7 @@ fn shape_finishes(
     src: &str,
 ) -> Result<Vec<Geo>, String> {
     let names = FinishNames::of(body);
+    let lets = sem::finish_lets(body);
     // `reliefs` (the `emboss`/`engrave` statements) — a `finish <mark>` on a RAISED
     // mark targets the relief faces' boolean provenance, so `_finish_target` needs
     // to know which marks were raised.
@@ -6704,53 +6707,51 @@ fn shape_finishes(
             continue;
         };
         let Some(mat_expr) = material else { continue };
-        let (mat, cycle): (Geo, Vec<Value>) = match &mat_expr.kind {
+        // The entries of a `with:` list. One material is a list of one entry with no cycle.
+        let (mats, is_list) = match &mat_expr.kind {
             ExprKind::List(items) => {
                 let mut mats = Vec::new();
                 for it in items {
-                    if let Some(m) = eval_material_geo(it, env)? {
-                        mats.push(m);
-                    }
+                    mats.extend(eval_material_geo(it, env)?);
                 }
-                if mats.is_empty() {
-                    continue;
-                }
-                let cyc = mats
-                    .iter()
-                    .map(serde_json::to_value)
-                    .collect::<Result<Vec<_>, _>>()
-                    .map_err(|e| e.to_string())?;
-                (mats[0].clone(), cyc)
+                (mats, true)
             }
-            _ => match eval_material_geo(mat_expr, env)? {
-                Some(m) => (m, Vec::new()),
-                None => continue,
-            },
+            _ => (eval_material_geo(mat_expr, env)?.into_iter().collect(), false),
         };
+        if mats.is_empty() {
+            continue;
+        }
         env.check_calls(subject)?;
-        let (mut target, specificity) = crate::instance_records::suspended(|| {
-            finish_target(subject, &names, env, &reliefs, src)
-        });
-        // `_seat_plane` (`evaluator.py:5041`/`:5067`): compose the owner's world
-        // attach seat into a charted plane. Gated on the shape carrying an
-        // `attach` at all — `seat_mats` is empty otherwise, exactly like the
-        // reference's `if any(isinstance(s, A.AttachStmt) …)` guard.
-        if let Some(mat) = target.get(1).and_then(Value::as_str).and_then(|o| seat_mats.get(o)) {
-            pose_finish_region(&mut target, mat);
-        }
-        let owners = names.copies_of(subject, &target, part_ids);
-        let finish = |target: Value| Geo::Finish {
-            target,
-            material: Some(Box::new(mat.clone())),
-            uv: uv.clone().unwrap_or_default(),
-            specificity,
-            cycle: cycle.clone(),
-        };
-        for own in &owners {
-            out.push(finish(json!(["region", own, target[2]])));
-        }
-        if owners.is_empty() {
-            out.push(finish(target));
+        let (many, entries) = sem::finish_entries(subject, material.as_ref(), &lets);
+        for (i, (subject, _)) in entries.into_iter().enumerate() {
+            let (mut target, specificity) = crate::instance_records::suspended(|| {
+                finish_target(subject, &names, env, &reliefs, src)
+            });
+            // `_seat_plane` (`evaluator.py:5041`/`:5067`): compose the owner's world
+            // attach seat into a charted plane. Gated on the shape carrying an
+            // `attach` at all — `seat_mats` is empty otherwise, exactly like the
+            // reference's `if any(isinstance(s, A.AttachStmt) …)` guard.
+            if let Some(mat) = target.get(1).and_then(Value::as_str).and_then(|o| seat_mats.get(o)) {
+                pose_finish_region(&mut target, mat);
+            }
+            let owners = names.copies_of(subject, &target, part_ids);
+            let finish = |target: Value, mat: &Geo, cycle: Vec<Value>| Geo::Finish {
+                target,
+                material: Some(Box::new(mat.clone())),
+                uv: uv.clone().unwrap_or_default(),
+                specificity,
+                cycle,
+            };
+            for (own, copy) in &owners {
+                let mat = &mats[if many { i } else { *copy } % mats.len()];
+                out.push(finish(json!(["region", own, target[2]]), mat, Vec::new()));
+            }
+            if owners.is_empty() {
+                // A list of materials cycles over the copies of ONE target, or over the entries.
+                let cycle = if is_list && !many { mats.iter().map(serde_json::to_value).collect() } else { Ok(Vec::new()) };
+                let mat = &mats[if many { i % mats.len() } else { 0 }];
+                out.push(finish(target, mat, cycle.map_err(|e| e.to_string())?));
+            }
         }
     }
     Ok(out)

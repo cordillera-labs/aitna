@@ -649,7 +649,15 @@ def generate_structured(seed: int):
         else:
             lets.append(f"  let {m}: Material = material base_colour:{_rgb(r)} "
                         f"roughness:{_f(r, 0.2, 0.8)} metallic:{_f(r, 0.0, 1.0)}")
-        finishes.append(f"  finish {r.choice(pnames)} with:{m}")
+        own = random.Random(f"{m}{len(pnames)}{lets[-1]}")     # keeps the draws below as they are
+        if len(pnames) > 1 and own.random() < 0.5:      # a list of parts, and of materials
+            some = own.sample(pnames, own.randint(1, min(len(pnames), 4)))
+            if own.random() < 0.6:
+                lets.append(f"  let {m}b: Material = material base_colour:{_rgb(own)}")
+                m = f"[{', '.join(own.choices([m, m + 'b'], k=own.randint(1, 3)))}]"
+            finishes.append(f"  finish [{', '.join(some)}] with:{m}")
+        else:
+            finishes.append(f"  finish {r.choice(pnames)} with:{m}")
 
     if r.random() < 0.5:                              # transform-channel animation
         sp = f"spin{u}"

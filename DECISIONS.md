@@ -5672,7 +5672,7 @@ programs has a smaller file; the largest gain of a showcase is `night_runner`, 1
 The build session of the IDE keeps the realized mesh of a shape from one edit to the next
 (`rust/aitna-wasm/src/realize/mesh_cache.rs`, live-edit plan step 3).
 
-- **The key is the input, not a hash of it.** `shape_key` holds the text of the shape's
+- **The key is the input, not a hash of it.** `shape_key` holds each value of the shape's
   `geo`, its uniform scale and its exact `curves`, and a hit compares all of it. So the
   cache needs no invalidation, and a hit is the mesh that a new realize gives.
   The mesh holds its record of array copies (`Mesh::copies`), so the paint of a material
@@ -5690,6 +5690,12 @@ The build session of the IDE keeps the realized mesh of a shape from one edit to
   stored. The memory of a wasm instance never shrinks.
 - **Only the session reads it.** The one-call entries, the CLI and the review realize each
   part. The review measures each boolean as it runs, so a hit would hide a crossing.
+- **A second store sits below it, for the cuts** (`rust/aitna-core/src/csg_store.rs`,
+  2026-12-30). A slider that changes a body misses the mesh cache for each part that the body
+  cuts, and those parts share the body and often whole cuts. This store holds shapes,
+  prepared operands, cuts and lofts, for each thread, up to 64 MB by an estimate, and the
+  entry of the oldest use leaves first. A hit compares the whole mesh. Each entry of the
+  kernel reads it, the CLI too, and a review does not.
 
 ## `bevel` is flat faces and `round` is the exact arc (RATIFIED by Alex 2026-12-28)
 
@@ -6133,6 +6139,22 @@ version without the jump, option C."
 
 Evidence: `agent-plans/2026-12-29-soft-form-one-field.md`.
 
+## A `finish` takes a list of parts, and a list of materials cycles over it (2026-12-30)
+
+`finish [a, b, c] with: m` painted `a` only, in both kernels, and no checker spoke (AF-396). The user
+ruled it (relayed by the coordinating session): "finishing every part [in a] list should work", with a
+cycle of materials that wraps, "if you had 6 parts and 3 materials … ABC material, ABC material".
+
+- **A list always counts its entries.** An array in the list is one entry, and `finish [bank] with: [a, b]`
+  gives `a` to the whole bank. The form with no brackets keeps its meaning. One rule for each length of
+  list is less surprising than a special case for a list of one.
+- **A part that comes two times takes the last material**, as two `finish` lines do, and
+  `N-FINISH-OVERRIDE` names it. An error would make the two spellings differ.
+- **An entry that finishes nothing is an error that names it.** So is a `finish` on a `let` solid that is
+  no part, which was silent before for one target too.
+- **The wire does not change.** Each entry is a finish of its own, with one material.
+- **A joint moves one part.** `hinge [a, b]` moved nothing and said nothing; it is `E-REL-SUBJECT`.
+
 ## `uv:chart` on a loft, a sweep or a revolve is a tile in metres (RATIFIED by Alex 2026-12-29)
 
 A procedural pattern on a long surface was one atlas of at most 1024 texels, so a grain of 10 cm on
@@ -6144,6 +6166,11 @@ a road of 1 km was lost. An image with a `pitch:` already repeated there.
   banked road the two readings differ, so the author asks for the tile.
 - **A part counts when a loft, a sweep or a revolve is anywhere in its value**, so a hole in a road
   does not change the texture of the road.
+- **Widened 2026-12-30: each part counts, a plain box included.** The user answered yes to "Should
+  `uv: chart` work on every part, plain boxes included?" (relayed by the coordinating session). Before,
+  `uv: chart` on a whole box or a whole extrusion did nothing, with no message (AF-383). An author who
+  writes `uv: chart` asks for a pattern on the surface, so each part, and each region with no chart of
+  its own, now takes the box projection in metres. The default with no `uv:` word stays solid.
 - **Later:** a composed texture that keeps its pitch and bakes one tile when its leaves have a
   common tile (0.3), and a period that is longer than 8 cells.
 
@@ -6494,3 +6521,17 @@ One file holds the whole design and one holds the pieces.
 
 **Why.** The pieces carry the inside material on each broken face, so their file is much larger (a painted crate:
 35 KB whole, 3.2 MB in pieces). A game loads it only when something breaks.
+
+
+## A mark stands upright (RATIFIED by Alex 2026-12-30)
+
+Alex: "Decals should stand upright by default."
+
+- **The rule.** The `y` of a mark is `+Z` projected on the face. On a face that is nearly level the mark
+  keeps the axes of the chart, on the limit that a picture in a material has.
+- **Why not the axes of the chart.** The `v` of a wall runs down on `+Y` and `−X`, so a label on the front
+  of a model stood on its head. The warning signs of `hazard_rail` did.
+- **The chart does not change.** `@ (u, v)`, the layouts and the seats of parts read the same axes as
+  before. Only the profile turns.
+- **The rule is in the mark,** so `emboss` and `engrave` follow it too. A letter must not turn when an
+  author changes `finish` to `emboss`.

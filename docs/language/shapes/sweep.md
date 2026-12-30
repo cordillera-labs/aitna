@@ -1,10 +1,10 @@
 ---
-title: Sweep along a path
-summary: A flat profile that runs along a path: a pipe, a horn that gets thin, a twisted bar, a spring.
+title: Sweep
+summary: Pull a flat profile along a path: pipes, cables, handles, frames, a horn that gets thin, a twisted bar, a spring.
 heads: sweep
-also: follow path, bevel object, curve to mesh, pipe, tube, taper, twist, helix, coil, spring, rail, extrude along path, linear_extrude twist, multisection, sweep2rail
+also: follow path, bevel object, curve to mesh, pipe, tube, taper, twist, helix, coil, spring, rail, extrude along path, linear_extrude twist, multisection, sweep2rail, hose, cable, wire, torus, handle, moulding, extrude along curve, donut
 ---
-# Sweep along a path
+# Sweep
 
 `sweep(profile) along rail` moves a flat shape along a path. `scale:` and `twist:` change it on the way: they
 are functions of `s`, and `s` goes from 0 at the start of the rail to 1 at its end.
@@ -35,13 +35,25 @@ three_sweeps = shape {
 `sweep(p) along r`. Names: `profile:` `scale:` `twist:` `up:`.
 <!-- end -->
 
+## A pipe with a bend, and a ring
+
+```aitna
+swept_parts = shape {
+  let route: Path = elbow(from: (0, 0, 0), via: (0, 0, 0.14), to: (0.16, 0, 0.14), fillet: 0.05)
+  part pipe = sweep(annulus(0.016, 0.02)) along route
+  part torus = sweep(disc(0.012)) along (circle(0.05)) |> move((-0.1, 0, 0.012))
+}
+```
+
+A closed route gives a closed ring, so the second part is a torus.
+
 ## Which profile
 
 | the profile | the result |
 |---|---|
 | a filled shape: `disc`, `quad`, `ngon`, `polygon` | a solid |
 | `annulus(0.03, 0.04)` | a hollow pipe |
-| an open line: `segment`, `polyline` | a ribbon with no thickness |
+| an open line: `segment`, `polyline` | a ribbon with no thickness; `\|> thicken(0.004)` gives it a body |
 | `point(0.05, 0, 0)` with `twist:` | a path: the helix, for a spring |
 
 ## Rules
@@ -54,7 +66,8 @@ three_sweeps = shape {
   the vertical.
 - **`up:` states the direction**: `sweep(quad(0.06, 0.02), up: (0, 1, 0)) along rail` keeps the Y of the profile toward +Y on the
   whole rail. Use it when one line makes bars in many directions, or when a `param` tilts the rail.
-- A bend that is tighter than the profile is an error, because the wall would go through itself.
+- **The section must fit the bend.** If it is wider than the tightest turn of the route, the build stops and prints that radius. Make
+  the bend wider or the section smaller. A `catmull` with points close together turns much harder than it looks.
 
 ## A bar that a param tilts
 
@@ -77,10 +90,14 @@ lever = shape {
 }
 ```
 
+See also: [Paths](paths.md), and [Loft](loft.md) for a section that changes its shape.
+
 ## Mistakes
 
 ```aitna wrong
 part bar = sweep(quad(0.05, 0.05), up: (0, 0, 1)) along mast        # E-ARG: `up:` runs along the rail; write `(0, 1, 0)`
 part bar = sweep(quad(0.05, 0.05), taper: 0.5) along mast           # E-ARG: the word is `scale:`
 part bar = sweep(quad(0.05, 0.05), scale: (0.5, 0.5, 0.5)) along mast   # E-SORT: a section is flat, so a pair at most
+part bar = sweep(quad(0.05, 0.05), mast)                                # E-ARG: write `sweep(quad(0.05, 0.05)) along mast`
+part bar = sweep(disc(0.01)) along (disc(0.05))                         # N-RAIL-SURFACE: the rail is a line: `circle(0.05)`
 ```

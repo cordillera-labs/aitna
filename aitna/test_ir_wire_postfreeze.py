@@ -731,6 +731,12 @@ ASSETS = [
         "aitna/eval/programs/dist_mark_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__dist_mark_probe.aitna",
     ),
+    # A mark stands UPRIGHT (§3.9): four picture decals on the +Y wall, where the chart runs
+    # down. Each has `tv = +Z`. With the axes of the chart the warning signs hung upside down.
+    (
+        "aitna/eval/programs/hazard_rail.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__hazard_rail.aitna",
+    ),
     # Combinator-level `facing:` — a DIRECT surface mount (`radial … on (revolve …)
     # facing:inward`) carries the side on the COMBINATOR, and `_chart_frames` threads
     # it into `surface_chart` (`evaluator.py:2695`). Pins the inward/outward/default

@@ -1342,6 +1342,26 @@ fn n_singleton_array_fires_on_literal_count_one() {
     assert_eq!(count_code(param, "N-SINGLETON-ARRAY"), 0);
 }
 
+/// The two notices on a `finish` with a LIST of parts (AF-396): the materials count against the
+/// entries and not against the copies of an array in the list, and a part that comes two times
+/// takes the last material. Each case is also in `run_tests.py`.
+#[test]
+fn notices_on_a_finish_list() {
+    let count = |line: &str, code: &str| {
+        let src = format!(
+            "d = shape {{\n  let r = material(roughness: 0.3)\n  let g = material(roughness: 0.6)\n  \
+             part a = cube(0.2)\n  part bank = linear(count: 3, offset: (0.3, 0, 0)) of {{ cube(0.1) }}\n  \
+             {line}\n}}\n"
+        );
+        count_code(&src, code)
+    };
+    assert_eq!(count("finish [a, bank] with: [r, g, r]", "N-MATERIAL-COUNT"), 1);
+    assert_eq!(count("finish [bank] with: [r, g]", "N-MATERIAL-COUNT"), 1);
+    assert_eq!(count("finish [a, bank] with: [r, g]", "N-MATERIAL-COUNT"), 0);
+    assert_eq!(count("finish [a, bank, a] with: [r, g]", "N-FINISH-OVERRIDE"), 1);
+    assert_eq!(count("finish [a, bank] with: r\n  finish a with: g", "N-FINISH-OVERRIDE"), 1);
+}
+
 /// N-MATERIAL-COUNT — a `finish X with:[…]` list LONGER than X's literal array
 /// count: the trailing materials are unused. A shorter/equal list is silent.
 #[test]

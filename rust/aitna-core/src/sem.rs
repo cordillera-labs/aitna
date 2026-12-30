@@ -2595,7 +2595,7 @@ impl Sem {
             let one_sided = self
                 .lookup(name)
                 .is_some_and(|(_, ty)| ty.sort == SURFACE && ty.has(ONESIDED) && !ty.has(TWOSIDED));
-            if one_sided {
+            if one_sided && !self.closed_lathe(expr, 0) {
                 self.err(
                     "I-DOUBLE-SIDED",
                     format!(
@@ -2826,13 +2826,15 @@ impl Sem {
     fn suggest_finish_override(&mut self, body: &[Stmt]) {
         let mut order: Vec<String> = Vec::new();
         let mut groups: HashMap<String, Vec<(Span, String)>> = HashMap::new();
+        let lets = finish_lets(body);
         for st in body {
-            if let StmtKind::Finish { subject, .. } = &st.kind {
-                let sig = exact_sig(subject);
+            let StmtKind::Finish { subject, .. } = &st.kind else { continue };
+            for (t, _) in finish_entries(subject, None, &lets).1 {
+                let sig = exact_sig(t);
                 if !groups.contains_key(&sig) {
                     order.push(sig.clone());
                 }
-                groups.entry(sig).or_default().push((st.span, render_expr(subject)));
+                groups.entry(sig).or_default().push((st.span, render_expr(t)));
             }
         }
         let mut msgs: Vec<(Span, String)> = Vec::new();
@@ -5150,14 +5152,50 @@ impl Sem {
                 // `check_finish` (4538): `finish all` — `all` is a shape-wide region
                 // keyword, not a reference. Else the target must be a Solid/Surface/
                 // Group region (E-SORT), and `with:` a Material/Texture (or a list).
-                if !matches!(&subject.kind, ExprKind::Name(n) if n == "all") {
-                    let tt = self.infer(subject);
-                    if !matches!(tt.sort.as_str(),
+                // `finish [a, b] with: m` finishes each entry, and a `with:` list cycles
+                // over them (`finish_entries`).
+                let body = self.shape_body.clone().unwrap_or_default();
+                let lets = finish_lets(&body);
+                let (many, entries) = finish_entries(subject, material.as_ref(), &lets);
+                if many && entries.is_empty() {
+                    self.err(
+                        "E-ARG",
+                        "the list of a `finish` names no part — write the parts or the faces: \
+                         `finish [lid, base] with: m`"
+                            .into(),
+                    );
+                }
+                for (i, (t, _)) in entries.iter().enumerate() {
+                    if matches!(&t.kind, ExprKind::Name(n) if n == "all") {
+                        continue;
+                    }
+                    let tt = self.infer(t);
+                    let entry = if many { format!("entry {} of the `finish` list", i + 1) } else { "finish target".into() };
+                    if many && finish_entries(t, None, &lets).0 {
+                        self.err("E-SORT", format!("{entry} is a list — name each part once, in one list"));
+                    } else if let Some(head) = list_host(t, &lets) {
+                        self.err(
+                            "E-SORT",
+                            format!(
+                                "{entry}: `{head}` reads the faces of ONE part, and it has a list. \
+                                 Write one selector for each part: `finish [(… on a), (… on b)] with: m`"
+                            ),
+                        );
+                    } else if !matches!(tt.sort.as_str(),
                         s if s == SOLID || s == SURFACE || s == GROUP || s == ANY || s == crate::types::EMPTY)
                     {
                         self.err(
                             "E-SORT",
-                            format!("finish target must be a part or surface region (Solid/Surface), got {}", tt.sort),
+                            format!("{entry} must be a part or surface region (Solid/Surface), got {}", tt.sort),
+                        );
+                    } else if let Some(name) = paints_nothing(t, &body) {
+                        self.err(
+                            "E-SORT",
+                            format!(
+                                "{entry}: `{name}` is a `let` and not a part, so the finish has \
+                                 nothing to paint. Finish the part that holds it, or `(faces from \
+                                 {name})`"
+                            ),
                         );
                     }
                 }
@@ -5179,7 +5217,20 @@ impl Sem {
                             // N-MATERIAL-COUNT (`_finish_count_notice`, checker.py
                             // 1494, call site 4578): a `with:[…]` list longer than
                             // the target array's literal count.
-                            self.finish_count_notice(subject, items.len());
+                            let (n, k) = (items.len(), entries.len());
+                            if !many {
+                                self.finish_count_notice(subject, n);
+                            } else if k > 0 && n > k {
+                                self.err(
+                                    "N-MATERIAL-COUNT",
+                                    format!(
+                                        "`finish […] with:[…]` lists {n} materials for {k} entries \
+                                         — the last {} are unused. Did the list of parts shrink, or \
+                                         the list of materials grow?",
+                                        n - k
+                                    ),
+                                );
+                            }
                         }
                         _ => {
                             let mt = self.infer(m);
@@ -5193,8 +5244,10 @@ impl Sem {
                         }
                     }
                 }
-                self.check_pitch_mapping(subject, material.as_ref(), uv.as_deref());
-                self.check_frame_mapping(subject, material.as_ref(), uv.as_deref());
+                // one message for the list
+                let uv_mode = uv.as_deref();
+                let _ = entries.iter().any(|(t, m)| self.check_pitch_mapping(t, *m, uv_mode));
+                let _ = entries.iter().any(|(t, m)| self.check_frame_mapping(t, *m, uv_mode));
                 // `check_finish` (4738): a `uv:` mode outside the closed delimiter
                 // set (box / triplanar / generated / chart) is E-DELIM. `uv` is a
                 // parsed keyword, not an expression — no inference needed.
@@ -5413,7 +5466,16 @@ impl Sem {
                 // before the tail), and only splice the NEW relational gates ahead of
                 // it. See below for the gate-4/gate-5 ordering carve-out.
                 let of_is_call = matches!(&of.kind, ExprKind::Call { .. });
-                if by.is_some() && *kind == *"travel" {
+                if matches!(&of.kind, ExprKind::List(_)) {
+                    self.err(
+                        "E-REL-SUBJECT",
+                        format!(
+                            "joint '{name}': a joint moves ONE part or instance, not a list. Make \
+                             one `shape` of the parts, or write one joint for each and drive them \
+                             with one `param`"
+                        ),
+                    );
+                } else if by.is_some() && *kind == *"travel" {
                     // gate 1: `check_joint_dof` emits the E-DOF and returns before
                     // the tail; no port-spelling (the reference returns at gate 1).
                     self.check_joint_dof(name, kind, to.as_ref(), by.as_ref(), *reversed, dof.as_ref());
@@ -5648,14 +5710,14 @@ impl Sem {
     /// `uv:chart` on a conical or a spherical surface has none (`chart.rs`:
     /// `metric = false`), so the finish is refused. The walk follows `let`
     /// names, `material(...)`, `mix(...)` and lists.
-    fn check_pitch_mapping(&mut self, subject: &Expr, material: Option<&Expr>, uv: Option<&str>) {
+    fn check_pitch_mapping(&mut self, subject: &Expr, material: Option<&Expr>, uv: Option<&str>) -> bool {
         if uv != Some("chart") {
-            return;
+            return false;
         }
-        let Some(m) = material else { return };
-        let Some(head) = self.chart_head(subject, 0) else { return };
+        let Some(m) = material else { return false };
+        let Some(head) = self.chart_head(subject, 0) else { return false };
         if head != "conical" && head != "spherical" {
-            return;
+            return false;
         }
         if let Some(start) = self.pitch_leaf(m, 0, "pitch") {
             let at = crate::texdecode::position(self.root_src.as_deref(), start);
@@ -5667,7 +5729,9 @@ impl Sem {
                      `scale:` on that texture, or a metric mapping such as `uv:box`"
                 ),
             );
+            return true;
         }
+        false
     }
 
     /// `_resolve_let_expr` (checker.py): the shape body first, then file scope.
@@ -5684,12 +5748,10 @@ impl Sem {
         }
         match &e.kind {
             ExprKind::Name(n) => self.tex_let_expr(n).and_then(|r| self.chart_head(&r, depth + 1)),
+            // a selector with no arguments needs no parentheses: `spherical on ball`
             ExprKind::Clause { word, head, .. } if word == "on" => match &head.kind {
-                ExprKind::Call { head: h, .. } => match &h.kind {
-                    ExprKind::Name(n) => Some(n.clone()),
-                    _ => None,
-                },
-                _ => None,
+                ExprKind::Name(n) => Some(n.clone()),
+                _ => ref_call_head(head).map(str::to_string),
             },
             _ => None,
         }
@@ -5698,13 +5760,13 @@ impl Sem {
     /// `_check_frame_mapping`: a leaf with `frame:` or `stretch:` is a field in space.
     /// `uv:chart` and a flush decal (a mark that no `emboss` or `engrave` raises) read a
     /// pattern in 2-D, where neither has a meaning.
-    fn check_frame_mapping(&mut self, subject: &Expr, material: Option<&Expr>, uv: Option<&str>) {
+    fn check_frame_mapping(&mut self, subject: &Expr, material: Option<&Expr>, uv: Option<&str>) -> bool {
         let decal = matches!(&subject.kind, ExprKind::Name(n) if self.is_charted_binding(n)
             && !self.shape_body.iter().flat_map(|b| b.iter()).any(|s| {
                 matches!(&s.kind, StmtKind::Relief { subject: raised, .. }
                     if matches!(&raised.kind, ExprKind::Name(t) if *t == *n))
             }));
-        let Some(m) = material.filter(|_| decal || uv == Some("chart")) else { return };
+        let Some(m) = material.filter(|_| decal || uv == Some("chart")) else { return false };
         let (place, fix) =
             if decal { ("a flat decal", "") } else { ("`uv:chart`", ", or use `uv:box`") };
         for key in ["frame", "stretch"] {
@@ -5717,9 +5779,10 @@ impl Sem {
                          pattern along the surface. Remove `{key}:`{fix}"
                     ),
                 );
-                return;
+                return true;
             }
         }
+        false
     }
 
     /// The byte offset of the first leaf with the argument `key` that `e` reaches.
@@ -6329,6 +6392,57 @@ impl Sem {
             }
             _ => None,
         }
+    }
+
+    /// `_closed_lathe` (checker.py): does `e` show a `revolve` by a full turn that encloses
+    /// a volume, so no view shows its back: the path ends where it starts, or both its ends
+    /// are on the axis (AF-388)? It reads a `polyline` or a `catmull` with literal end points,
+    /// through `let` names, and the pipes after the `revolve`.
+    fn closed_lathe(&self, e: &Expr, depth: u32) -> bool {
+        let mut e = e;
+        let mut args: Vec<&Expr> = Vec::new();
+        if let ExprKind::Name(n) = &e.kind {
+            return depth <= 16
+                && self.tex_let_expr(n).is_some_and(|r| self.closed_lathe(&r, depth + 1));
+        }
+        while let ExprKind::Pipe(left, right) = &e.kind {
+            if call_head(right) == Some("revolve") {
+                args.push(left);
+                e = right;
+            } else if matches!(right.kind, ExprKind::Call { .. }) {
+                e = left;
+            } else {
+                break;
+            }
+        }
+        let ExprKind::Call { pos, named, .. } = &e.kind else { return false };
+        if call_head(e) != Some("revolve") {
+            return false;
+        }
+        args.extend(pos);
+        let turn = args.get(1).copied().or_else(|| named.iter().find(|(k, _)| k == "angle").map(|(_, v)| v));
+        let full = turn.is_none_or(|t| {
+            matches!(&t.kind, ExprKind::Name(n) if n == "tau")
+                || self.const_fold(t).is_some_and(|v| (v - std::f64::consts::TAU).abs() <= 1e-2)
+        });
+        let Some(mut path) = args.first().map(|p| (*p).clone()) else { return false };
+        for _ in 0..16 {
+            let ExprKind::Name(n) = &path.kind else { break };
+            let Some(next) = self.tex_let_expr(n) else { return false };
+            path = next;
+        }
+        if !full || !matches!(call_head(&path), Some("polyline" | "catmull")) {
+            return false;
+        }
+        let ExprKind::Call { pos, .. } = &path.kind else { return false };
+        let Some(Expr { kind: ExprKind::List(points), .. }) = pos.first() else { return false };
+        let end = |p: Option<&Expr>| match p.map(|p| &p.kind) {
+            Some(ExprKind::Vec(c)) if c.len() == 3 => Some([0, 1, 2].map(|k| self.const_fold(&c[k]))),
+            _ => None,
+        };
+        let (Some(a), Some(b)) = (end(points.first()), end(points.last())) else { return false };
+        let on_axis = |p: [Option<f64>; 3]| p[0] == Some(0.0) && p[1] == Some(0.0);
+        points.len() >= 3 && ((a == b && !a.contains(&None)) || (on_axis(a) && on_axis(b)))
     }
 
     /// `_lint_revolve_flat` (checker.py 1987-2035): a `revolve` whose profile is
@@ -12464,6 +12578,108 @@ pub(crate) fn letmap(body: &[Stmt]) -> HashMap<&str, &Expr> {
             _ => None,
         })
         .collect()
+}
+
+/// `refgraph.finish_lets`: name → expression of each `let` and `surface` of a shape, the names
+/// that can stand for the target of a `finish`.
+pub(crate) fn finish_lets(body: &[Stmt]) -> HashMap<&str, &Expr> {
+    let mut lets = letmap(body);
+    lets.extend(body.iter().filter_map(|s| match &s.kind {
+        StmtKind::Named { tag: NamedTag::Surface, name, value } => Some((name.as_str(), value)),
+        _ => None,
+    }));
+    lets
+}
+
+/// `_list_host` (checker.py): the head of a selector that reads a LIST of parts, `planar(…) on
+/// [a, b]` or `faces([a, b])`: a selector reads one part.
+fn list_host<'a>(target: &'a Expr, lets: &HashMap<&'a str, &'a Expr>) -> Option<&'a str> {
+    let end = |mut e: &'a Expr| {
+        for _ in 0..64 {
+            let ExprKind::Name(n) = &e.kind else { break };
+            let Some(next) = lets.get(n.as_str()) else { break };
+            e = next;
+        }
+        e
+    };
+    let (mut e, mut host) = (end(target), None);
+    if let ExprKind::Pipe(left, right) = &e.kind {
+        (e, host) = (right, Some(&**left));
+    }
+    if let ExprKind::Clause { word, head, arg } = &e.kind {
+        if word == "on" {
+            (e, host) = (head, Some(&**arg));
+        }
+    }
+    let head = match &e.kind {
+        ExprKind::Name(n) => n.as_str(),
+        _ => call_head(e)?,
+    };
+    if let (None, "faces", ExprKind::Call { pos, .. }) = (host, head, &e.kind) {
+        host = pos.first();
+    }
+    matches!(end(host?).kind, ExprKind::List(_)).then_some(head)
+}
+
+/// `refgraph.finish_entries`: `(target, material)`, one pair for each entry of a `finish`.
+///
+/// `finish [a, b, c] with: m` finishes each entry with `m`, and `with: [p, q]` gives entry `i`
+/// the material `i mod 2`. So one material of the list belongs to one entry, also when the
+/// entry is an array. A target that is no list is one pair, and its `with:` list stays whole:
+/// it cycles over the copies of an array. `lets` maps a name to its expression: the target can
+/// be the name of a list. The flag is true for a list.
+pub(crate) fn finish_entries<'a>(
+    target: &'a Expr,
+    material: Option<&'a Expr>,
+    lets: &HashMap<&'a str, &'a Expr>,
+) -> (bool, Vec<(&'a Expr, Option<&'a Expr>)>) {
+    let mut items = target;
+    for _ in 0..64 {
+        let ExprKind::Name(n) = &items.kind else { break };
+        let Some(next) = lets.get(n.as_str()) else { break };
+        items = next;
+    }
+    let ExprKind::List(items) = &items.kind else { return (false, vec![(target, material)]) };
+    let mats: &[Expr] = match material.map(|m| &m.kind) {
+        Some(ExprKind::List(mats)) => mats,
+        _ => &[],
+    };
+    let of = |i: usize| if mats.is_empty() { material } else { mats.get(i % mats.len()) };
+    (true, items.iter().enumerate().map(|(i, t)| (t, of(i))).collect())
+}
+
+/// `_paints_nothing` (checker.py): the `let` name of a solid that no part holds: a `finish` on
+/// it has no face to paint. A selector, a mark and a name of a part are no such name.
+fn paints_nothing<'a>(target: &'a Expr, body: &'a [Stmt]) -> Option<&'a str> {
+    let lets = letmap(body);
+    let ExprKind::Name(n) = &target.kind else { return None };
+    if !lets.contains_key(n.as_str()) {
+        return None;
+    }
+    let name = last_name(n, &lets);
+    let whole = *lets.get(name)?;
+    let expr = match &whole.kind {
+        ExprKind::Pipe(_, right) => right, // `peg |> faces(…)`
+        _ => whole,
+    };
+    let mut head = expr;
+    while let ExprKind::Clause { word, head: inner, .. } = &head.kind {
+        if word == "on" || word == "from" {
+            return None;
+        }
+        head = inner;
+    }
+    const FACES: &[&str] =
+        &["planar", "cylindrical", "conical", "spherical", "tubular", "faces", "cap", "caps"];
+    let selects = call_head(head).is_some_and(|h| FACES.contains(&h));
+    if selects || !matches!(head.kind, ExprKind::Call { .. } | ExprKind::Bin(..)) {
+        return None;
+    }
+    let reach = ref_closure_thru_fns(body, whole, &fnmap(body));
+    let is_part = |s: &Stmt| {
+        matches!(&s.kind, StmtKind::Named { tag: NamedTag::Part, name, .. } if reach.contains(name))
+    };
+    (!body.iter().any(is_part)).then_some(name)
 }
 
 /// `refgraph.last_name` — the last name of the chain `let a = b`, `let b = …` from

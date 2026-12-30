@@ -1,0 +1,4 @@
+d = shape {
+  part b = sphere(1)
+  finish (spherical on b) with: texture(pattern: checker, pitch: 0.03) uv:chart
+}

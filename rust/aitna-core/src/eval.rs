@@ -182,6 +182,8 @@ pub struct Mark {
     /// to `anchors`. `None` ⇒ every anchor uses the scalar `theta`.
     pub thetas: Option<Vec<f64>>,
     pub theta: f64,
+    /// Did a layout that turns its copies (`ring`, `radial`) give `theta`? Set on an instance.
+    pub turned: bool,
 }
 
 impl Mark {
@@ -224,6 +226,7 @@ impl Mark {
                 m.anchors = None;
                 m.variants = None;
                 m.thetas = None;
+                m.turned = thetas.is_some();
                 m
             })
             .collect()
@@ -240,6 +243,7 @@ impl Mark {
             u: self.u,
             v: self.v,
             theta: self.theta,
+            turned: self.turned,
         }
     }
 }
@@ -3039,6 +3043,7 @@ impl<'a> Env<'a> {
                         variants: None,
                         thetas: None,
                         theta: 0.0,
+                        turned: false,
                     })));
                 }
                 _ => {}
@@ -3773,6 +3778,7 @@ impl<'a> Env<'a> {
             variants: if uniform { None } else { Some(variants) },
             thetas: if any_theta { Some(thetas) } else { None },
             theta: 0.0,
+            turned: false,
         }))
     }
 
