@@ -1,7 +1,8 @@
 /**
  * Two to four versions side by side: live models under ONE camera (`view/live-views.js`), each with its name,
  * its state and its sliders. A drag on one model turns all of them, a click on a model looks at that version, and
- * "Continue from here" goes to it. With two versions the values and the lines of the program
+ * "Continue from here" goes to it. An idea with no version yet has a cell too, which says what its agent does.
+ * With two versions the values and the lines of the program
  * that differ are below them.
  *
  * THE SLIDERS are the controls of the Variants tab. First come the values that differ between the versions, and
@@ -11,6 +12,7 @@
  *   host.versions()       -> [{ id, title, state, current, agent }] for the lists. `agent` is the id of the agent
  *                            that works at the end of this version, if there is one
  *   host.tipOf(agent)     -> the newest version of that agent, or null
+ *   host.idea(agent)      -> { name, words, tip } of an idea in the chat (`agent/ideas.js`), or null
  *   host.state(id)        -> the texts and the values of a version
  *   host.build(state, { signal, direct, known })  -> a model (`build-model.js`), with a `note`
  *   host.edit(id, state, about)  -> the new version below `id`, or null when nothing changed
@@ -62,7 +64,7 @@ export function createCompare(host) {
   more.addEventListener("click", () => {
     const shown = new Set(sides.map((side) => side.id));
     const next = host.versions().find((v) => !shown.has(v.id));
-    if (next) { addSide(next.id); arrange(); }
+    if (next) { addSide({ id: next.id }); arrange(); }
   });
 
   let sides = [];                          // { key, id, agent, root, pick, stage, note, state, go, off, panel, work }
@@ -73,7 +75,7 @@ export function createCompare(host) {
   let started = 0;
   let drawing = Promise.resolve();         // the pictures of the picks
 
-  function addSide(id) {
+  function addSide({ id, agent = null }) {
     const root = el("figure", "compare-side");
     const pick = el("select");
     const off = el("button", "compare-off", "×");
@@ -98,7 +100,7 @@ export function createCompare(host) {
     body.append(stage, panel);
     root.append(top, body, foot);
     models.append(root);
-    const side = { key: {}, id, agent: null, root, pick, stage, note, state, go, off, panel, work: null, ms: 0 };
+    const side = { key: {}, id, agent, root, pick, stage, note, state, go, off, panel, work: null, ms: 0 };
     panel.addEventListener("pointerdown", () => { held = true; side.work?.edit?.hold(true); }, true);
     bindInput(stage, orbit, { always: true, press: () => leave(host.look, side) });
     pick.addEventListener("change", () => { side.id = pick.value; side.agent = null; load(side); arrange(); });
@@ -117,7 +119,7 @@ export function createCompare(host) {
   }
   // The last change of the slider first becomes a version, and the person goes to that one.
   async function leave(act, side) {
-    if (host.blocked()) return;
+    if (host.blocked() || !side.id) return;
     await side.work.edit?.settle();
     if (back.hidden || !sides.includes(side)) return;
     const { id } = side;
@@ -129,31 +131,39 @@ export function createCompare(host) {
   function arrange() {
     models.dataset.count = sides.length;
     paint();
-    text.hidden = sides.length !== 2;
+    text.hidden = sides.length !== 2 || sides.some((side) => !side.id);
     if (!text.hidden) facts();
   }
   const put = (node, words) => { if (node.textContent !== words) node.textContent = words; };
   function paint() {
-    const versions = host.versions();
+    // The newest version of an agent at work has the name of its idea, as in the chat.
+    const versions = host.versions().map((v) => {
+      const name = v.agent && host.idea(v.agent)?.name;
+      return name ? { ...v, title: `${name} (in work)` } : v;
+    });
     const by = new Map(versions.map((v) => [v.id, v]));
     const blocked = host.blocked();
     more.hidden = sides.length >= MOST || versions.length <= sides.length;
     for (const [i, side] of sides.entries()) {
       const { id, pick, stage, state, go, off } = side;
-      const list = JSON.stringify(versions.map((v) => [v.id, v.title]));
+      const idea = side.agent && host.idea(side.agent);
+      // An idea with no version yet stands in the list too, as the empty choice.
+      const none = id ? [] : [{ id: "", title: `${idea?.name || "an idea"} (no model yet)` }];
+      const list = JSON.stringify([...none, ...versions].map((v) => [v.id, v.title]));
       if (pick.dataset.list !== list) {
         pick.dataset.list = list;
-        pick.replaceChildren(...versions.map((v) => Object.assign(el("option", "", v.title), { value: v.id })));
+        pick.replaceChildren(...[...none, ...versions].map((v) => Object.assign(el("option", "", v.title), { value: v.id })));
       }
-      pick.value = id;
+      pick.value = id || "";
       pick.setAttribute("aria-label", `version ${i + 1}`);
       const v = by.get(id);
       if (!side.work.own) side.agent = v?.agent ?? side.agent;
-      stage.setAttribute("aria-label", `the model of ${v?.title}. Enter looks at it, and the arrow keys turn all the models`);
-      put(state, v?.state || "");
+      if (!id) put(side.note, idea?.words || "no model");
+      stage.setAttribute("aria-label", `the model of ${v?.title || idea?.name}. Enter looks at it, and the arrow keys turn all the models`);
+      put(state, v?.state || idea?.words || "");
       state.classList.toggle("is-working", !!v?.agent);
-      go.disabled = !!blocked || !!v?.current;
-      go.title = blocked || (v?.current ? "You work on this version" : "Work on this version. Every other version stays.");
+      go.disabled = !id || !!blocked || !!v?.current;
+      go.title = blocked || (!id && "This idea has no model yet") || (v?.current ? "You work on this version" : "Work on this version. Every other version stays.");
       off.hidden = sides.length <= 2;
     }
   }
@@ -191,6 +201,7 @@ export function createCompare(host) {
     retire(side.work);
     const work = side.work = { stop: new AbortController(), over: false, own: false, asset: null, edit: null, tracks: null, pictures: null };
     const { id } = side;
+    if (!id) return;                       // an idea that made nothing yet: `paint` says what its agent does
     side.note.textContent = "building…";
     try {
       const state = await host.state(id);
@@ -324,6 +335,7 @@ export function createCompare(host) {
 
   async function facts() {
     const [a, b] = sides.map((side) => side.id);
+    if (!a || !b) return;
     const { params, locked, items, texts } = await host.changes(a, b);
     if (sides.length !== 2 || sides[0].id !== a || sides[1].id !== b) return;
     text.replaceChildren();
@@ -374,7 +386,8 @@ export function createCompare(host) {
   }
 
   return {
-    open(...ids) {
+    /** Each one is the id of a version, or `{ id, agent }` for an idea. Its `id` can be null while its agent works. */
+    open(...which) {
       close();
       started = performance.now();
       orbit.reset();
@@ -383,7 +396,7 @@ export function createCompare(host) {
       play.disabled = false;
       play.hidden = every.hidden = true;
       paintPlay();
-      for (const id of [...new Set(ids)].slice(0, MOST)) addSide(id);
+      for (const one of [...new Set(which)].slice(0, MOST)) addSide(typeof one === "string" ? { id: one } : one);
       arrange();
     },
     /** The history or an agent changed. A side whose agent has a newer version follows it. */
