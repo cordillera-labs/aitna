@@ -4208,6 +4208,27 @@ Corpus-wide the exemption halves the rule's traffic: the shared pair count the
 differential logs went from **903 to 451**. The unrelated embeddings stay — no
 row was added anywhere in the corpus.
 
+## The rest pose is the first pose of `W-CLASH` (ruled by the user 2026-12-30)
+
+**The rule.** The pose plan of `W-CLASH` starts with the rest pose, and its baseline is the parts AS DRAWN: each
+DOF at 0. A `travel` joint keeps its rest there, because its part has no other place than the one on the rail. The rule
+holds with and without `animate`. Where `W-LEAN` explains the same pair, only `W-LEAN` speaks.
+
+**Why it is not `W-OVERLAP`.** That rule leaves out a jointed part (above), because a seat can prescribe an overlap. That
+ruling stays. But a `rest:` that is not 0 has moved the part from where it is drawn, and what the MOVE creates is no seat.
+It is the measure of `W-CLASH`, so it has the name and the level of `W-CLASH`.
+
+**An elbow counts too.** Two square links that are bent at rest go into each other at their corners. The user ruled that
+this is a warning, at the same level as in motion. The way out for an author: a gap of `w · sin θ` for a link of half
+width `w` and an angle `θ`, or ends that taper.
+
+**What moved.** 34 pairs in 12 programs. `orbital_dock` and `stamp_press` had parts in the wrong place, and they are
+repaired. These keep their rows, and none of them is in the gallery or in the examples of the editor:
+
+- elbows of programs that authors of the eval wrote or that show a rig: `chain_tentacle`, `tentacle_lash`,
+  `loader_arm`, `loader_arm_v2`, `frigate`, `strider_mech`, `mining_crawler`, `sensor_mast_array`;
+- `port_carry_probe`, a fixture whose places serve its test.
+
 ## Zero errors and warnings is an achievable state (RATIFIED by Alex 2026-08-19)
 
 A correctly authored, high-quality model reaches ZERO errors and warnings.
