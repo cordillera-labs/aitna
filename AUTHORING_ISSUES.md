@@ -6999,7 +6999,7 @@ reason to think that the list works. `aitna/gallery/stewart_platform.aitna` has 
 
 **Proposed fix.** Paint each part of the list, as `finish all` does for the shape. If that is not wanted, `E-SORT` with "write one `finish` for each part".
 
-## AF-397 — five wrong values that `check` accepts, and one that only the Python checker refuses
+## AF-398 — five wrong values that `check` accepts, and one that only the Python checker refuses
 
 **Kind:** checks that are not made, and a difference between the checkers · found with the lists of mistakes of `controls/` (2026-12-30)
 
