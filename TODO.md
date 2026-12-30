@@ -47,6 +47,11 @@ materials on the graphics processor, and the program of an instant slider writes
 model first needs its own copy of the materials that move, and a search for its program (two compiles) in a worker
 of the pool.
 
+## 2026-12-30 — default values for the params of a `fn` (branch `feat/fn-defaults`)
+
+BUILT in both kernels, the three parsers, the generator, the naming law and the docs (semantics §4.3). Open: a
+default of a shape `param` has no check of its sort (`param n: distance = cube(1)` passes both checkers).
+
 ## 2026-12-30 — a param picks a named thing (branch `feat/named-choices`)
 
 BUILT in both kernels, the review, the editor and the docs: `param x: Shape in <a, b> = a`. One AST pass
@@ -70,6 +75,10 @@ on a real graphics card is not measured.
 
 **Instant sliders** (branch `feat/instant-sliders`, §10 of the same plan) are BUILT: a slider of a material or
 of a joint shows its value in the next frame, with no compile. 28 of the 98 sliders of the corpus are instant.
+**The live build** (branch `feat/live-exact`, §11) is BUILT: a drag of any other slider builds again and
+again, one build at a time, and each picture is an exact build of the newest value.
+**The exact clock** (same branch, §12) is BUILT: each joint is a function of the time of the frame, and no line
+between samples. A part that moves with no joint has denser poses.
 Waiting for a ruling: the vertices of a part as functions of the params, and the mean of a pattern
 (TECH_DEBT, "The mean of a pattern under a `smoothstep` depends on the pitch").
 

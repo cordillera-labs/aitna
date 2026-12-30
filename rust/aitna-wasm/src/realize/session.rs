@@ -195,6 +195,8 @@ fn untextured(pm: &PartMaterials) -> PartMaterials {
         tri_slot: pm.tri_slot.clone(),
         uv: Vec::new(),
         slot_uv: HashMap::new(),
+        density: pm.density.clone(),
+        body: pm.body.clone(),
         error: pm.error.clone(),
     };
     for s in &mut out.slots {
@@ -591,13 +593,8 @@ impl BuildSession {
             let motion = self
                 .motion
                 .get_or_insert_with(|| Motion::new(&a, ir, n, PREVIEW_KEYS));
-            let tracks =
-                aitna_core::anim::channel_tracks_shared(&a, &self.path, n, ir, &mut motion.memo);
-            Ok(match tracks {
-                Ok(mut t) => {
-                    motion.add_jumps(&mut t);
-                    t.browser_json().map_err(|e| JsError::new(&e.to_string()))?
-                }
+            Ok(match motion.tracks(&a, &self.path, ir) {
+                Ok(t) => t.browser_json().map_err(|e| JsError::new(&e.to_string()))?,
                 Err(msg) => serde_json::json!({ "error": msg }),
             })
         })

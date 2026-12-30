@@ -45,15 +45,17 @@ SHOTS = {
     "materials/wood.md": look(-5.6, -6.4, 4.4),
     "materials/patterns.md": look(-1.2, -5.0, 6.5, front=False),
     "materials/projection.md": look(0.0, -8.0, 3.6, size=[1120, 560]),
+    "together/a-crate-that-breaks.md": look(-4.5, -7.5, 4.2, apart=0.6, size=[960, 760]),
     "together/border-round-an-edge.md": look(-1.6, -5.6, 6.0, size=[1120, 760], samples=64),
     "together/inlay-that-breaks.md": look(-2.4, -6.0, 5.6, samples=64),
     "together/dovetail-in-one-wood.md": look(-6.5, -5.0, 4.5, front=False),
+    "together/boards-with-one-look.md": look(-3.0, -8.0, 3.6, samples=48),
     "together/legs-that-walk.md": look(-5.2, -7.2, 4.2, size=[640, 420], samples=16, frames=40, seconds=1.6),
 }
 
 # The seconds of one round of the page, which its picture plays as a loop.
 LOOPS = {
-    "motion/animate.md": 2, "motion/blink-and-pulse.md": 1.6, "motion/check-the-motion.md": 2, "motion/crank.md": 2.4,
+    "start/first-shape.md": 3, "motion/tail.md": 3, "motion/animate.md": 2, "motion/blink-and-pulse.md": 1.6, "motion/check-the-motion.md": 2, "motion/crank.md": 2.4,
     "motion/easing.md": 3, "motion/gears.md": 6, "motion/hinge.md": 3, "motion/joint-on-a-joint.md": 6,
     "motion/machine-with-ports.md": 3, "motion/one-param-many-joints.md": 3, "motion/slide.md": 3, "motion/spin.md": 1.2,
     "motion/travel.md": 6, "together/flower-that-opens.md": 5, "together/line-that-never-ends.md": 0.8,
@@ -72,7 +74,7 @@ def made_from():
 
 
 def stale(pages):
-    lock = made_from()
+    lock, pages = made_from(), [p for p in pages if p.has_picture]
     for p in pages:
         if not p.picture.exists():
             yield f"{p.name}: no picture; run tools/docs/pictures.py"
@@ -91,7 +93,8 @@ def make(pages, work):
         name, job = p.picture.stem, shot(p)
         (work / f"{name}.aitna").write_text(p.program)
         export(cli, work / f"{name}.aitna", work / f"{name}.glb", "--texture-size", "2048")
-        job = {**job, "glb": str(work / f"{name}.glb")}
+        # the pieces of a `break` are in the file beside the model
+        job = {**job, "glb": str(work / f"{name}{'.pieces' if 'apart' in job else ''}.glb")}
         if "frames" in job:      # one half of the frames for each of the two Blender processes
             jobs += [{**job, "out": str(work / f"{name}-{{}}.png"), "from": i, "step": 2} for i in (0, 1)]
         else:
@@ -113,7 +116,7 @@ def make(pages, work):
 
 
 def main():
-    pages, lock = P.pages(), made_from()
+    pages, lock = [p for p in P.pages() if p.has_picture], made_from()
     if sys.argv[1:]:
         todo = [p for p in pages if p.name in sys.argv[1:]]
         if len(todo) != len(sys.argv[1:]):

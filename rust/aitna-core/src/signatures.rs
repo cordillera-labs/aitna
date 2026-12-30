@@ -6,7 +6,7 @@
 
 use crate::ast::{Expr, ExprKind};
 use crate::signature_table::{
-    ARG_HINTS, CONST_NAMES, COUNT_OPERANDS, KEEPS_THE_MESH, NAME_ALIASES, RENAMED_ARGS, SCALAR_FNS, NEEDS,
+    ARG_HINTS, CONST_NAMES, COUNT_OPERANDS, KEEPS_THE_MESH, NAME_ALIASES, RENAMED_ARGS, SCALAR_FNS, NEEDS, VECTOR_ARGS,
     SIGNATURES, TOPOLOGY_ARGS, WORD_ARGS,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -44,6 +44,9 @@ pub(crate) fn operand_names(head: &str) -> Vec<&'static str> {
 /// Does the argument `name` of the built-in `head` go into the mesh (`vocab.builds_mesh`)?
 /// A head that is not built in has only its counts.
 pub(crate) fn builds_mesh_named(head: &str, name: &str) -> bool {
+    if (head, name) == ("material", "density") {
+        return false; // a weight; `scatter(density:)` makes copies
+    }
     TOPOLOGY_ARGS.contains(&name) || signature(head).is_some() && !KEEPS_THE_MESH.contains(&head)
 }
 
@@ -97,6 +100,38 @@ pub(crate) fn word_error(head: &str, named: &[(String, Expr)]) -> Option<String>
         let words: Vec<String> = legal.iter().map(|w| format!("`{w}`")).collect();
         Some(format!("`{k}:` of `{head}` takes {}, not {got}", words.join(" or ")))
     })
+    .or_else(|| unread_cells(head, named))
+}
+
+/// The E-ARG text for a setting that the cells of `dist:` do not read, or `None`
+/// (`vocab._unread_cells`).
+fn unread_cells(head: &str, named: &[(String, Expr)]) -> Option<String> {
+    let grid: &[&'static str] = match head {
+        "panel" => &["rows", "cols"],
+        "fracture" => &["nx", "ny", "nz"],
+        _ => return None,
+    };
+    let organic: &[&'static str] = &crate::vocab::ORGANIC_CELLS;
+    let first = |ks: &[&'static str]| ks.iter().copied().find(|k| named.iter().any(|(n, _)| n == k));
+    let word = named.iter().find(|(n, _)| n == "dist").and_then(|(_, v)| match &v.kind {
+        ExprKind::Name(w) => Some(w.as_str()),
+        _ => None,
+    });
+    let dist = word.unwrap_or_else(|| crate::vocab::cell_dist(named));
+    let (reads, other) = if dist == "grid" { (grid, organic) } else { (organic, grid) };
+    let k = first(other)?;
+    let of = if dist == "grid" { "`dist: voronoi` and `dist: poisson`" } else { "`dist: grid`" };
+    let made = match word {
+        None => format!(", because `{}:` asks for it", first(organic)?),
+        Some(_) => String::new(),
+    };
+    let (last, others) = reads.split_last()?;
+    let others: Vec<String> = others.iter().map(|r| format!("`{r}:`")).collect();
+    Some(format!(
+        "`{head}` does not read `{k}:` with `dist: {dist}`{made}. `{k}:` is a setting of {of}; \
+         `dist: {dist}` reads {} and `{last}:`",
+        others.join(", ")
+    ))
 }
 
 fn lev(a: &str, b: &str) -> usize {
@@ -354,6 +389,33 @@ pub(crate) fn needs_error(
     Some(format!("`{head}` needs {text}. Its form is {}", signature(head)?.form))
 }
 
+/// The rows of `VECTOR_ARGS` for a call with `npos` operands and the clauses `words`
+/// (`vocab.vector_args`).
+pub(crate) fn vector_args<'a>(
+    head: &'a str,
+    npos: usize,
+    words: &[&str],
+) -> impl Iterator<Item = (usize, &'static str)> + 'a {
+    let lengths = matches!(head, "linear" | "ring" | "radial" | "grid")
+        && words.iter().any(|w| matches!(*w, "on" | "along"));
+    let none = head == "point" && npos > 1 || lengths;
+    VECTOR_ARGS.iter().filter(move |r| r.0 == head && !none).map(|r| (r.1, r.2))
+}
+
+/// The axis of a `mirror` that is no axis word (`vocab.MIRROR_AXIS`).
+pub(crate) const MIRROR_AXIS: &str = "the axis of `mirror` is the word `x`, `y` or `z`. For another \
+     plane write `mirror(normal: (1, 1, 0)) of { … }`";
+
+/// The E-SORT text for one number where a vector goes: the argument `what` of a head, or `""`
+/// in a build (`vocab.number_for_vector`).
+pub(crate) fn number_for_vector(what: &str) -> String {
+    let what = if what.is_empty() { "this argument" } else { what };
+    format!(
+        "{what} is a vector (x, y, z), got one number, which has no direction: write \
+         `(0, 0, 1)`, for example"
+    )
+}
+
 fn short(x: f64) -> String {
     let s = format!("{x:.4}");
     s.trim_end_matches('0').trim_end_matches('.').to_string()
@@ -416,6 +478,73 @@ pub(crate) fn strut_error(profile: &Expr) -> Option<String> {
 /// The operand of `connect(…) with` that is no `strut(…)` (`vocab.WITH_STRUT`).
 pub(crate) const WITH_STRUT: &str = "`connect(a, b) with` takes `strut(box, t)` or `strut(cyl, t)`";
 
+/// The E-SORT text for operand `nth` (0 or 1) of `connect`, when it is `got` and no FrameSet
+/// (`vocab.connect_error`).
+pub(crate) fn connect_error(nth: usize, got: &str) -> String {
+    let nth = ["first", "second"][nth];
+    format!(
+        "`connect(a, b)` joins the frames of two FrameSets, such as `ring(count: 6, radius: 1)`; \
+         got {got} as the {nth} operand. For one bar between two points write \
+         `sweep(disc(0.05)) along segment(p, q)`"
+    )
+}
+
+/// The E-BIND text for the second declaration of `name` in one `place` ("file", "shape" or
+/// "block"); `first` is the kind of the first one (`vocab.twice_msg`).
+pub(crate) fn twice_msg(kind: &str, name: &str, first: &str, place: &str) -> String {
+    let one = if kind == "part" && first == "part" {
+        format!(", or write one part: `part {name} = a ∪ b`")
+    } else {
+        String::new()
+    };
+    format!(
+        "{kind} '{name}': this {place} already has a {first} with the name '{name}', so nobody can \
+         say which one a later `{name}` is. Give one of the two another name{one}"
+    )
+}
+
+/// The E-SORT text for `double_sided` of the sort `got`, which is no Surface
+/// (`vocab.two_sides_error`).
+pub(crate) fn two_sides_error(got: &str) -> String {
+    let repair = match got {
+        "Solid" => "A solid shows its outside from each direction, so remove `double_sided`, or write it before `thicken`",
+        "Path" => "Make a surface of it first: `fill(p) |> double_sided`",
+        _ => "Write it on a surface: `quad(1, 1) |> double_sided`",
+    };
+    format!("`double_sided` shows both sides of a Surface, got {got}. {repair}")
+}
+
+/// The E-SORT text for a prefix `-` on the sort `got`, which has no multiplication by a
+/// number: `-x` is `x * -1` (`vocab.minus_error`).
+pub(crate) fn minus_error(got: &str) -> String {
+    let repair = match got {
+        "Solid" | "Surface" | "Group" => "; to cut it away write `a ∖ b`",
+        "Frame" => "; for the direction of a frame `f` write `-f.normal`",
+        _ => "",
+    };
+    format!("`-x` is `x * -1`: x is a number, a vector, a range or a texture, not {got}{repair}")
+}
+
+/// The E-SORT text for the axis of `rotate`, when it is no vector and no Frame. `got` is the
+/// sort, or the word `x`, `y` or `z` (`vocab.rotate_axis_error`).
+pub(crate) fn rotate_axis_error(got: &str) -> String {
+    let vec = match got {
+        "x" => "1, 0, 0",
+        "y" => "0, 1, 0",
+        "z" => "0, 0, 1",
+        _ => {
+            return format!(
+                "the axis of `rotate` is a vector or a Frame, got {got}: write \
+                 `rotate(angle, (0, 0, 1))`"
+            )
+        }
+    };
+    format!(
+        "the axis of `rotate` is a vector or a Frame, and `{got}` is only a word here: write \
+         `rot{got}(angle)` or `rotate(angle, ({vec}))`"
+    )
+}
+
 /// The E-ARG text for the arguments of a `linear` that do not fit its place
 /// (`vocab.along_error`): the argument names, and which clauses it has.
 pub(crate) fn along_error(named: &[(String, Expr)], along: bool, on: bool) -> Option<String> {
@@ -448,6 +577,44 @@ pub(crate) fn along_error(named: &[(String, Expr)], along: bool, on: bool) -> Op
 pub(crate) const ALONG_OFFSET: &str = "the `offset:` of a row on a path is ONE distance along the \
     path: `linear(count: 9, offset: 0.05) along path of { … }`";
 
+/// The E-SORT text for an argument of the sort `sort` that has no meaning for the param
+/// `param: ann` of the user `fn` or `shape` `name`; else `None`. It compares families and not
+/// sorts (`vocab.arg_sort_error`).
+pub(crate) fn arg_sort_error(
+    kind: &str,
+    name: &str,
+    param: &str,
+    ann: &str,
+    sort: &str,
+) -> Option<String> {
+    let number = crate::types::is_numeric(sort);
+    let shape = matches!(
+        sort,
+        "Point" | "Path" | "Surface" | "Solid" | "Frame" | "FrameSet" | "Group" | "Axis"
+    );
+    let place = shape || matches!(sort, "Anchor" | "Vec");
+    // the case of a sort name has no meaning
+    let (said, legal) = match ann.to_ascii_lowercase().as_str() {
+        "scalar" | "angle" | "distance" | "length" | "count" | "index" | "scale" | "ratio"
+        | "float" | "int" | "choice" => ("a number", number),
+        "bool" => ("`true` or `false`", number || sort == "Bool"),
+        "vec" | "vec2" | "vec3" => ("a vector", number || place),
+        "point" | "frame" | "frameset" | "anchor" => ("a place", place),
+        "solid" | "surface" | "path" | "group" | "shape" => ("a shape", shape),
+        "material" => ("a material", sort == "Material"),
+        "texture" => ("a texture", number || matches!(sort, "Texture" | "Vec")),
+        "ease" => ("an easing curve", sort == "Ease"),
+        "string" => ("a text", sort == "String"),
+        _ => return None,
+    };
+    if legal || matches!(sort, "Any" | "Empty") {
+        return None;
+    }
+    Some(format!(
+        "{kind} `{name}` needs {said} for `{param}: {ann}`, and this argument is a {sort} (§16.1)"
+    ))
+}
+
 /// A call of a user `fn` or `shape` (`vocab.fn_args_error`).
 #[derive(Default)]
 pub(crate) struct UserCall<'a> {
@@ -459,6 +626,8 @@ pub(crate) struct UserCall<'a> {
     pub by_name: &'a [&'a str],
     pub npos: usize,
     pub named: &'a [&'a str],
+    /// The params of a `fn` with a default.
+    pub optional: &'a [&'a str],
     /// The clause words of the call.
     pub words: &'a [&'a str],
 }
@@ -505,8 +674,37 @@ pub(crate) fn fn_args_error(call: &UserCall) -> Option<String> {
     let missing = params
         .iter()
         .skip(npos)
-        .find(|p| kind == "fn" && !named.contains(p));
+        .find(|p| kind == "fn" && !named.contains(p) && !call.optional.contains(p));
     missing.map(|p| format!("fn `{name}` needs `{p}`. {takes}"))
+}
+
+/// The texts of the errors of `inside:` (`vocab.py`).
+pub(crate) const INSIDE_TWICE: &str = "the material of an `inside:` has an `inside:` of its own. \
+     A part has one body: write the material that fills it, one with no `inside:`";
+pub(crate) const INSIDE_OF_A_FACE: &str = "`inside:` fills a part, and this target is a face, which \
+     has no inside. Leave it out here, and write it on the part: `finish crate with: paint inside: pine`";
+pub(crate) const INSIDE_AND_DENSITY: &str = "a material with an `inside:` covers a part, and a cover \
+     has no weight. Write the weight in the material under it: `inside: material(density: 510)`";
+
+/// The code and the text for a `density:` of a material that cannot be right. The unit is
+/// kg/m³ (`vocab.density_fault`).
+pub(crate) fn density_fault(v: f64) -> Option<(&'static str, String)> {
+    if !(v > 0.0 && v.is_finite()) {
+        return Some(("E-ARG", format!("`density:` is a weight in kg/m³, and it must be more than 0; got {v}")));
+    }
+    if v < 25.0 {
+        return Some((
+            "W-RANGE",
+            format!(
+                "`density: {v}` is in kg/m³, so this material is lighter than most foams. \
+                 If the number is in g/cm³, write `density: {}`",
+                v * 1000.0
+            ),
+        ));
+    }
+    (v > 23000.0).then(|| {
+        ("W-RANGE", format!("`density: {v}` is in kg/m³, and no material on Earth is so heavy (osmium has 22600)"))
+    })
 }
 
 #[cfg(test)]

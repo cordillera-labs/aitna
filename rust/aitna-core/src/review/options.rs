@@ -6,13 +6,15 @@
 //! is the sum of the options and not their product.
 //!
 //! A row that the build itself has is not repeated, so the answer holds what an option adds.
+//! The reviews run beside each other and share the shapes of the parts ([`Shapes`]); the rows
+//! come in the order of the options.
 //! `aitna/bpy/render.py::option_advisories` is the reference side.
 
 use std::path::Path;
 
 use serde_json::{json, Map, Value};
 
-use super::{review, Advisory, Motion, Options, Tier};
+use super::{review_with, shapes, Advisory, Motion, Options, Review, Shapes, Tier};
 use crate::modules::Resolver;
 use crate::picks;
 
@@ -52,12 +54,27 @@ pub struct Target<'a> {
     pub resolver: &'a Resolver,
     pub tier: Tier,
     pub opts: Options,
+    /// The shapes of the review of the build, or none yet.
+    pub shapes: &'a Shapes,
 }
 
-impl Target<'_> {
-    fn run(&self, values: &Map<String, Value>) -> Result<Vec<Advisory>, String> {
+/// The part of a [`Target`] that each review shares, and that can go to another thread.
+#[derive(Clone, Copy)]
+struct Common<'a> {
+    src: &'a str,
+    path: &'a str,
+    shape: Option<&'a str>,
+    base_dir: Option<&'a Path>,
+    tier: Tier,
+    opts: Options,
+    shapes: &'a Shapes,
+}
+
+impl Common<'_> {
+    /// The review, and the name of the shape that it is of.
+    fn run(&self, values: &Map<String, Value>, resolver: &Resolver) -> Result<(String, Review), String> {
         let text = Value::Object(values.clone()).to_string();
-        let b = picks::open(self.src, self.path, self.shape, &text, self.base_dir, self.resolver)
+        let b = picks::open(self.src, self.path, self.shape, &text, self.base_dir, resolver)
             .map_err(|e| e.to_string())?;
         let (shape, body) = crate::ide::pick_shape(&b.program, self.path, self.shape)?;
         let (ir, declines) = crate::seat_declines::collect(|| {
@@ -76,31 +93,72 @@ impl Target<'_> {
             base_dir: self.base_dir,
             resolver: &b.resolver,
         };
-        Ok(review(&ir, body, self.tier, &declines, Some(&motion), self.opts).advisories)
+        let out = review_with(&ir, body, self.tier, &declines, Some(&motion), self.opts, self.shapes);
+        Ok((shape.to_string(), out))
     }
 
-    /// The advisories of the build itself.
-    pub fn build(&self) -> Result<Vec<Advisory>, String> {
-        self.run(&picks::values_from_json(self.values)?)
+    /// The build with `option` in the place of the value of `param`.
+    fn option(&self, (param, option): &(String, String), values: &Map<String, Value>, resolver: &Resolver, base: &[Advisory]) -> OptionReview {
+        let mut v = values.clone();
+        v.insert(param.clone(), json!(option));
+        let (advisories, error) = match self.run(&v, resolver) {
+            Ok((_, r)) => (r.advisories.into_iter().filter(|a| !base.contains(a)).collect(), None),
+            Err(e) => (Vec::new(), Some(e)),
+        };
+        OptionReview { param: param.clone(), option: option.clone(), advisories, error }
+    }
+}
+
+impl<'a> Target<'a> {
+    fn common(&self) -> Common<'a> {
+        let Target { src, path, shape, base_dir, tier, opts, shapes, .. } = *self;
+        Common { src, path, shape, base_dir, tier, opts, shapes }
+    }
+
+    /// The review of the build itself, and the name of the shape that it is of.
+    pub fn build(&self) -> Result<(String, Review), String> {
+        self.common().run(&picks::values_from_json(self.values)?, self.resolver)
+    }
+
+    fn others(&self) -> (Map<String, Value>, Vec<(String, String)>) {
+        let values = picks::values_from_json(self.values).unwrap_or_default();
+        let others = if self.tier == Tier::Off { Vec::new() } else {
+            picks::other_options(self.src, self.path, self.shape, &values)
+        };
+        (values, others)
+    }
+
+    /// How many other options the picks have: the number of the rows of [`Target::options`].
+    pub fn count(&self) -> usize {
+        self.others().1.len()
+    }
+
+    /// The row `at` of [`Target::options`], for a caller that shows each row when it is there.
+    pub fn option(&self, base: &[Advisory], at: usize) -> Option<OptionReview> {
+        let (values, others) = self.others();
+        Some(self.common().option(others.get(at)?, &values, self.resolver, base))
     }
 
     /// Review each other option of each pick. `base` is the review of the build itself.
     pub fn options(&self, base: &[Advisory]) -> Vec<OptionReview> {
-        if self.tier == Tier::Off {
-            return Vec::new();
+        let (values, others) = self.others();
+        let common = self.common();
+        let one = |other: &(String, String), resolver: &Resolver| common.option(other, &values, resolver, base);
+        if !self.resolver.prepared.is_empty() {
+            return others.iter().map(|o| one(o, self.resolver)).collect();
         }
-        let values = picks::values_from_json(self.values).unwrap_or_default();
-        let mut out = Vec::new();
-        for (param, option) in picks::other_options(self.src, self.path, self.shape, &values) {
-            let mut v = values.clone();
-            v.insert(param.clone(), json!(option));
-            let (advisories, error) = match self.run(&v) {
-                Ok(a) => (a.into_iter().filter(|a| !base.contains(a)).collect(), None),
-                Err(e) => (Vec::new(), Some(e)),
+        // A resolver with prepared modules cannot go to another thread, and this one has
+        // none: each job makes its own from the other three fields.
+        let Resolver { import_root, overlays, library, prepared: _ } = self.resolver;
+        shapes::map_on_all_cores(&others, |other| {
+            let own = Resolver {
+                import_root: import_root.clone(),
+                overlays: overlays.clone(),
+                library: *library,
+                prepared: Default::default(),
             };
-            out.push(OptionReview { param, option, advisories, error });
-        }
-        out
+            one(other, &own)
+        })
     }
 }
 
@@ -112,13 +170,20 @@ mod tests {
         param p: Solid in <pin, bar> = pin\n  part a = p\n  part b = cube(0.2) |> move((1.2, 0, 0))\n}\n";
 
     fn run(values: &str) -> Vec<OptionReview> {
-        let none = Resolver::default();
+        let (none, shapes) = (Resolver::default(), Shapes::default());
         let t = Target {
             src: SRC, path: "model.aitna", shape: None, values, base_dir: None, resolver: &none,
-            tier: Tier::Animation, opts: Options::default(),
+            tier: Tier::Animation, opts: Options::default(), shapes: &shapes,
         };
-        let base = t.build().unwrap();
-        t.options(&base)
+        let base = t.build().unwrap().1.advisories;
+        let out = t.options(&base);
+        // one at a time gives the same rows
+        assert_eq!(t.count(), out.len());
+        assert!(t.option(&base, out.len()).is_none());
+        for (at, o) in out.iter().enumerate() {
+            assert_eq!(t.option(&base, at).unwrap().to_json(), o.to_json());
+        }
+        out
     }
 
     #[test]
@@ -140,11 +205,12 @@ mod tests {
     fn a_directive_for_another_option_is_not_an_unused_one() {
         let none = Resolver::default();
         let codes = |src: &str| {
+            let shapes = Shapes::default();
             let t = Target {
                 src, path: "model.aitna", shape: None, values: "", base_dir: None, resolver: &none,
-                tier: Tier::Animation, opts: Options::default(),
+                tier: Tier::Animation, opts: Options::default(), shapes: &shapes,
             };
-            t.build().unwrap().into_iter().map(|a| a.code).collect::<Vec<_>>()
+            t.build().unwrap().1.advisories.into_iter().map(|a| a.code).collect::<Vec<_>>()
         };
         let src = SRC.replace("part a = p", "part a = p  # aitna-ignore: W-OVERLAP");
         assert!(!codes(&src).contains(&"W-IGNORE".to_string()));
