@@ -7222,3 +7222,17 @@ same list of five names stands five times in the file, and a sixth wood needs fi
 
 **Options.** (a) A param of a component with no choice set takes any `Vec3`, `Material` or `Solid`, and the editor
 shows no control for it. (b) A name for the set: `let woods = <deep_purple, fresh_purple>` and `param wood: Vec3 in woods`.
+
+## AF-426 — Blender's boolean returns an open mesh, and the review names it as an overlap
+
+**Kind:** a wrong mesh with no message · Python kernel · found with the inlaid table (2026-12-30)
+
+**STATUS — OPEN, untriaged.** `slice ∩ cutter(…) ∖ cutter(…)`, where the cutter is a `weld` of a vine, leaves, a flower
+and a tall leaf, was right at 13 of 15 angles of the ring. At the other two the result had 22 edges with
+one face and lost 4 % of its volume. The review said only that the line enters a leaf by 0.16 mm. The Rust kernel
+gives the same volume at each angle.
+
+**Work-around.** One cut for each piece, and no cutter face through the vertices of a curve.
+
+**Proposed fix.** `_boolean` in `aitna/bpy/realize.py` tests the result for open edges, as `csg::boolean` does in Rust,
+and says so.

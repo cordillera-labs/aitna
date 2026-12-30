@@ -59,12 +59,17 @@ fn rib(l: Scalar, w: Scalar, t: Scalar): Vec = (l * t, 2 * w * t * (1 - t), 0)
 fn lens(l: Scalar, w: Scalar): Solid = polygon([rib(l, -w, 0), rib(l, -w, 0.125), rib(l, -w, 0.25), rib(l, -w, 0.375), rib(l, -w, 0.5), rib(l, -w, 0.625), rib(l, -w, 0.75), rib(l, -w, 0.875),
   rib(l, -w, 1), rib(l, w, 0.875), rib(l, w, 0.75), rib(l, w, 0.625), rib(l, w, 0.5), rib(l, w, 0.375), rib(l, w, 0.25), rib(l, w, 0.125)]) |> extrude(thick)
 fn leaf(m: Scalar, u: Scalar, v: Scalar, a: Scalar, l: Scalar, w: Scalar, g: Scalar): Solid = lens(l + 3 * g, w + 2 * g) |> move((-1.5 * g, 0, 0)) |> rotate(pi / 2 - a + u / m, (0, 0, 1), about: origin) |> move(at_uv(m, u, v))
-fn leaves(m: Scalar, k: Scalar, g: Scalar): Solid = weld(leaf(m, 0.0158 * k, 0.0108 * k, deg(142), 0.0115 * k, 0.0044 * k, g), leaf(m, 0.0195 * k, -0.0092 * k, deg(207), 0.0145 * k, 0.0048 * k, g),
-  leaf(m, 0.0402 * k, 0.0116 * k, deg(38), 0.0085 * k, 0.004 * k, g), leaf(m, 0.0455 * k, -0.0112 * k, deg(194), 0.0145 * k, 0.0046 * k, g))
+# two leaves grow out of the vine, and two stand free
+fn outer_leaf(m: Scalar, k: Scalar, g: Scalar): Solid = leaf(m, 0.0195 * k, -0.0092 * k, deg(207), 0.0145 * k, 0.0048 * k, g)
+fn inner_leaf(m: Scalar, k: Scalar, g: Scalar): Solid = leaf(m, 0.0402 * k, 0.0116 * k, deg(38), 0.0085 * k, 0.004 * k, g)
+fn leaves(m: Scalar, k: Scalar, g: Scalar): Solid = weld(leaf(m, 0.0158 * k, 0.0108 * k, deg(142), 0.0115 * k, 0.0044 * k, g), outer_leaf(m, k, g), inner_leaf(m, k, g),
+  leaf(m, 0.0455 * k, -0.0112 * k, deg(194), 0.0145 * k, 0.0046 * k, g))
 fn petal_of(k: Scalar, g: Scalar): Solid = lens(0.0096 * k + 3 * g, 0.0062 * k + 2 * g) |> move((0.0021 * k - 1.5 * g, 0, 0))
 fn bloom(m: Scalar, k: Scalar, g: Scalar): Solid = (weld(place(ring(count: 6, radius: 0)) of { petal_of(k, g) }) ∪ (cyl(0.003 * k + g, thick) |> move((0, 0, thick / 2)))) |> move((m, 0, 0))
 fn spear(m: Scalar, half: Scalar, k: Scalar, g: Scalar): Solid = leaf(m, half * m, -0.0135 * k, deg(90), 0.026 * k, 0.0046 * k, g)
-fn cutter(m: Scalar, half: Scalar, k: Scalar, g: Scalar): Solid = weld(stem(m, k, g + 0.0003 * k), leaves(m, k, g), bloom(m, k, g), spear(m, half, k, g)) |> scale((1, 1, 3)) |> move((0, 0, -thick))
+# a flat piece, made deep enough to cut through the veneer
+fn deep(s: Solid): Solid = s |> scale((1, 1, 3)) |> move((0, 0, -thick))
+fn cutter(m: Scalar, half: Scalar, k: Scalar, g: Scalar): Solid = deep(weld(stem(m, k, g + 0.0003 * k), leaves(m, k, g), bloom(m, k, g), spear(m, half, k, g)))
 
 # Half a cell of the border. The top mirrors it and repeats the pair round the ring.
 half_cell = shape {
@@ -77,8 +82,9 @@ half_cell = shape {
   let room: Solid = cutter(m, half, k, pale)
   let slice: Solid = (sector(0.5, 0, half) |> extrude(thick)) ∩ (wheel(m + 0.02 * k) ∖ wheel(m - 0.02 * k))
   part ground = slice ∖ room
-  part line = slice ∩ cutter(m, half, k, pale - kerf) ∖ cutter(m, half, k, kerf)
-  part vine = (stem(m, k, 0.0003 * k) ∖ (weld(leaves(m, k, kerf), spear(m, half, k, kerf)) |> scale((1, 1, 3)) |> move((0, 0, -thick)))) |> move(raised)
+  # one cut for each piece: a cut with the whole motif is hard for the boolean kernels
+  part line = slice ∩ cutter(m, half, k, pale - kerf) ∖ deep(stem(m, k, kerf + 0.0003 * k)) ∖ deep(leaves(m, k, kerf)) ∖ deep(bloom(m, k, kerf)) ∖ deep(spear(m, half, k, kerf))
+  part vine = (stem(m, k, 0.0003 * k) ∖ deep(outer_leaf(m, k, kerf)) ∖ deep(inner_leaf(m, k, kerf))) |> move(raised)
   part sprays = leaves(m, k, 0) |> move(raised)
   finish ground with: walnut(frame(origin: (0.1, 0, -0.04), normal: (sin(half / 2), cos(half / 2), 0.06)))
   finish line with: maple
@@ -144,13 +150,13 @@ apron_half = shape {
     ∪ hollow(0, 0.008 + grow, 0.0095 + grow) ∪ hollow(knee, 0.011 + grow, 0.0125 + grow)
   fn round_drop(y: Scalar): Solid = cyl(drop, 0.1) |> rotate(pi / 2, (0, 1, 0)) |> move((r, y, z0))
   let inside: Solid = plate(r - 0.014, 0, 1)
-  let sheet: Solid = (plate(r, z0, z1) ∖ inside) ∩ box((0, 0, 0), (1, 0.68 * r + 0.02, 1))
+  let sheet: Solid = (plate(r, z0, z1) ∖ inside) ∩ box((0, 0.00002, 0), (1, 0.68 * r + 0.02, 1))
   let skin: Solid = plate(r - 0.0003, 0, 1)      # behind the outer 0.3 mm
   let line_in: Solid = arch(0.0085) ∖ arch(0.0068)
   let drops: Solid = (round_drop(0.0095 + drop) ∪ round_drop(stop + drop)) ∩ (plate(r, z0 - 0.01, z0 + 0.0005) ∖ inside)
   part wood = (sheet ∖ arch(0) ∪ drops) ∖ post ∖ (line_in ∩ (plate(r + 0.01, z0, z1) ∖ skin))
   # the line stands 0.3 mm before the veneer
-  part line = line_in ∩ (plate(r + 0.0003, z0, z1) ∖ skin) ∩ box((0, 0, z0 + 0.0005), (1, 0.68 * r + 0.019, 1)) ∖ post
+  part line = line_in ∩ (plate(r + 0.0003, z0, z1) ∖ skin) ∩ box((0, 0.00002, z0 + 0.0005), (1, 0.68 * r + 0.019, 1)) ∖ post
   finish wood with: walnut(frame(origin: (0.25, 0.06, 0.3), normal: (0, sin(deg(52)), cos(deg(52)))))
   finish line with: maple
 }
@@ -179,12 +185,12 @@ leg = shape {
   # a sprig of the border: a curl, a tall leaf, a small leaf and a bud, all from one point
   fn from_knot(a: Angle, s: Solid): Solid = s |> rotate(a, (0, 0, 1), about: origin) |> move((0.0159, -0.0062, 0))
   # as deep as the leg, before the union: a boolean runs in its flat frame only below an even scale
-  fn deep(s: Solid): Solid = s |> scale((1, 1, 60))
-  fn spray(g: Scalar): Solid = (deep(stem(1, 0.6, g + 0.0002)) |> move((-1, -0.0162, 0)) |> rotate(deg(172), (0, 0, 1), about: origin) |> move((0.0102, 0.0086, 0)))
-    ∪ from_knot(deg(9), deep(lens(0.041 + 3 * g, 0.0084 + 2 * g)) |> move((-0.0006 - 1.5 * g, 0, 0)))
-    ∪ from_knot(-deg(34), deep(lens(0.02 + 3 * g, 0.006 + 2 * g)) |> move((-0.001 - 1.5 * g, 0, 0)))
-    ∪ from_knot(deg(56), deep(lens(0.0125 + 3 * g, 0.0072 + 2 * g)) |> move((-0.001 - 1.5 * g, 0.0004, 0)))
-    ∪ from_knot(0, deep(cyl(0.0024 + g, thick) |> move((0.0004, 0, thick / 2))))   # it covers the points where the leaves meet
+  fn long(s: Solid): Solid = s |> scale((1, 1, 60))
+  fn spray(g: Scalar): Solid = (long(stem(1, 0.6, g + 0.0002)) |> move((-1, -0.0162, 0)) |> rotate(deg(172), (0, 0, 1), about: origin) |> move((0.0102, 0.0086, 0)))
+    ∪ from_knot(deg(9), long(lens(0.041 + 3 * g, 0.0084 + 2 * g)) |> move((-0.0006 - 1.5 * g, 0, 0)))
+    ∪ from_knot(-deg(34), long(lens(0.02 + 3 * g, 0.006 + 2 * g)) |> move((-0.001 - 1.5 * g, 0, 0)))
+    ∪ from_knot(deg(56), long(lens(0.0125 + 3 * g, 0.0072 + 2 * g)) |> move((-0.001 - 1.5 * g, 0.0004, 0)))
+    ∪ from_knot(0, long(cyl(0.0024 + g, thick) |> move((0.0004, 0, thick / 2))))   # it covers the points where the leaves meet
   # one face is cut, and the other one is its mirror image
   fn both(s: Solid): Solid = weld(mirror(axis: y) of { s })
   # the pocket goes past the face, so nothing of the walnut stays before the inlay
