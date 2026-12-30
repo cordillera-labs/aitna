@@ -52,6 +52,8 @@ from typing import Callable, Optional
 
 from . import ast as A
 from . import ir as IR
+from . import picks
+from . import vocab
 from . import test_order
 from .checker import check_text
 from .lexer_postfreeze import lex
@@ -410,6 +412,8 @@ class Program:
                     # the annotation sets the unit of the DOF (cheatsheet, UNITS
                     # BY SORT); without the `let` it is lost
                     continue
+                if u.path[0] in ("param:domain", "param:default") and thing(st.expr):
+                    continue        # the name of the `let` is the name of the option
                 out.append(Site(self, st.expr, u.span, u.path, u.frames, u.shape, let=let))
         return out
 
@@ -546,7 +550,7 @@ class PythonKernel:
         home = os.path.join(REPO, os.path.dirname(rel))
         r = check_text(src, rel, improvements=False, base_dir=home)
         try:
-            nodes = Parser(lex(src)).parse_program()
+            nodes = picks.program(Parser(lex(src)).parse_program(), home)
         except Exception as e:  # noqa: BLE001 — any refusal is a result
             return {"": f"parse: {e}"}
         out = {ERRORS: sorted(d.code for d in r.errors)}
@@ -628,6 +632,12 @@ def shape(body, before=""):
     return f"{before}x = shape {{\n{body}\n}}\n"
 
 
+def thing(n):
+    """Is `n` an option of a pick, and not a number of a choice set?"""
+    return isinstance(n, (A.FieldAcc, A.VecLit, A.Pipe)) or (
+        isinstance(n, A.Call) and n.head not in vocab.SCALAR_FNS)
+
+
 def pair(before, expr, use, prelude=""):
     """`use` has one `%s`: the expression, then its name."""
     return (shape(before + use % expr, prelude),
@@ -696,6 +706,10 @@ SYNTAX = [
         lambda s: s.slot == "faces from",
         *pair(PAINT + "  let c = cube(0.5)\n  part b = cube(1) ∖ (c |> move((0, 0, 0.5)))\n",
               "c(normal: (0, 0, 1))", "  finish (faces from %s) with:red")),
+    Row("option-name", "the text of an option of a pick is its NAME (opsem §4.2)", BOTH,
+        lambda s: s.root in ("param:domain", "param:default") and thing(s.node),
+        *pair("  let ball = sphere(0.1)\n", "cube(0.1)",
+              "  param pull: Solid in <ball, %s> = ball\n  part b = pull")),
 ]
 
 KNOWN = [

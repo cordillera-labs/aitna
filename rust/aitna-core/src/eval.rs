@@ -1946,7 +1946,8 @@ impl<'a> Env<'a> {
             // `<selector> on <solid>` → a `SurfaceSel` mount value.
             // `<layout> on S` with no body is the FrameSet of its seats, for `place`
             ExprKind::Clause { word, .. }
-                if word == "on" && crate::compile::chart_mount_of(e).is_some() =>
+                if (word == "on" && crate::compile::chart_mount_of(e).is_some())
+                    || crate::compile::rail_mount_of(e).is_some() =>
             {
                 let mut skips = Vec::new();
                 let mats = crate::compile::combinator_stamps(e, self, &mut skips)?;
@@ -2719,6 +2720,33 @@ impl<'a> Env<'a> {
         Ok(wraps)
     }
 
+    /// The path of an `along` clause (`evaluator.py::_rail`): a `Path`, or `Edges`.
+    pub(crate) fn rail_value(&mut self, arg: &Expr, head: &str) -> Result<Geo, String> {
+        match self.eval(arg)?.geo()? {
+            rail @ Geo::Path { .. } => Ok(rail),
+            // An `Edges` rail sweeps EACH assembled path (M2 — the
+            // group-map rule); a single loop gives one tube. It rides
+            // through UNCHANGED — taking its rim points would collapse a
+            // twelve-edge wireframe to one polyline.
+            rail @ Geo::Edges { .. } => Ok(rail),
+            other => {
+                let pts = chart::geo_path_pts(&other).ok_or_else(|| {
+                    format!("{head} needs a Path rail (`along <path>`)")
+                })?;
+                let arr: Vec<Value> =
+                    pts.iter().map(|p| json!([p[0], p[1], p[2]])).collect();
+                // NB no pieces: this rail is a rim BAKED to world
+                // coords by `geo_path_pts`, and phase D2 does not
+                // bake a transform into a piece (see the plan's §E).
+                Ok(Geo::Path {
+                    pts: json!(arr),
+                    pieces: Vec::new(),
+                    seg: None,
+                })
+            }
+        }
+    }
+
     /// A trailing relation clause. `<planar|cylindrical|conical|spherical|tubular>
     /// on <solid>` → a `SurfaceSel` mount value (`_surface_sel`, `evaluator.py:897`).
     fn eval_clause(&mut self, e: &Expr) -> Result<Val, String> {
@@ -2744,30 +2772,7 @@ impl<'a> Env<'a> {
             if let ExprKind::Call { head: h, pos, named } = &head.kind {
                 if head_name(h)? == "sweep" {
                     let profile = self.parg(pos, named, 0, "profile")?.geo()?;
-                    let rail_val = self.eval(arg)?.geo()?;
-                    let rail = match rail_val {
-                        Geo::Path { .. } => rail_val,
-                        // An `Edges` rail sweeps EACH assembled path (M2 — the
-                        // group-map rule); a single loop gives one tube. It rides
-                        // through UNCHANGED — taking its rim points would collapse a
-                        // twelve-edge wireframe to one polyline.
-                        Geo::Edges { .. } => rail_val,
-                        other => {
-                            let pts = chart::geo_path_pts(&other).ok_or_else(|| {
-                                "sweep needs a Path rail (`along <path>`)".to_string()
-                            })?;
-                            let arr: Vec<Value> =
-                                pts.iter().map(|p| json!([p[0], p[1], p[2]])).collect();
-                            // NB no pieces: this rail is a rim BAKED to world
-                            // coords by `geo_path_pts`, and phase D2 does not
-                            // bake a transform into a piece (see the plan's §E).
-                            Geo::Path {
-                                pts: json!(arr),
-                                pieces: Vec::new(),
-                                seg: None,
-                            }
-                        }
-                    };
+                    let rail = self.rail_value(arg, "sweep")?;
                     return Ok(Val::Geo(Box::new(Geo::Sweep {
                         profile: Some(Box::new(profile)),
                         rail: Some(Box::new(rail)),
@@ -5905,6 +5910,9 @@ enum StampBody<'e> {
 fn stamp_head_kind(head: &Expr) -> Option<(&str, bool)> {
     if let Some((name, _, _)) = crate::compile::chart_mount_of(head) {
         return Some((name, true));
+    }
+    if crate::compile::rail_mount_of(head).is_some() {
+        return Some(("linear", false));
     }
     match crate::compile::call_head_name(head) {
         Some(n @ ("grid" | "linear" | "ring" | "radial" | "place" | "map" | "chain")) => {
