@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { briefOf, countText, createIdeas, directions, endText, readIdeas } from "../../src/agent/ideas.js";
+import { briefOf, countText, createIdeas, directions, endText, readIdeas, wordsOf } from "../../src/agent/ideas.js";
 import { dispatchTool, START_IDEAS, TOOL_NAMES } from "../../src/agent/tools.js";
 
 const handle = { id: "d1" };
@@ -112,6 +112,13 @@ test("the tool reads 2 to 4 named ideas, and only the agent of the chat has it",
   for (const bad of [undefined, [], THREE.slice(1, 2), [...THREE, ...THREE], [THREE[0], THREE[0]], [THREE[0], { name: "x" }]])
     assert.equal((await dispatchTool(host, "start_ideas", { ideas: bad })).ok, false);
   assert.match(readIdeas([{ name: "a  very\nlong name that no place on the card can hold", brief: "b" }, THREE[0]]).ideas[0].name, /^a very long.*…$/);
+});
+
+test("an agent of an idea has the language pages, and its card says so when it reads one", () => {
+  for (const step of ["search_docs", "read_doc"]) {
+    assert.ok(TOOL_NAMES.includes(step));
+    assert.equal(wordsOf("working", { step }), "working: reads the language pages");
+  }
 });
 
 test("each agent reads the request, its own idea, and the names of the others", () => {
