@@ -34,6 +34,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from aitna import ast as A                                    # noqa: E402
 from aitna import ir                                          # noqa: E402
 from aitna.parser_postfreeze import parse                      # noqa: E402
+from grammar_freeze.forkmap import fork_map                    # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -88,7 +89,7 @@ def main() -> int:
     # while the work runs, so stdout carries the JSON document alone.
     real, sys.stdout = sys.stdout, sys.stderr
     try:
-        out = {rel: one(rel) for rel in rels}
+        out = dict(zip(rels, fork_map(one, rels)))
     finally:
         sys.stdout = real
     json.dump(out, sys.stdout)
