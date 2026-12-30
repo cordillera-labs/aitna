@@ -35,5 +35,6 @@ The neck keeps its length in flight. The user ruled on 2026-12-30 against a neck
 
 - `mast`, `turret` and `tip_fold` are named choices. `livery` is still an `index`, because one livery is three colours and a
   pick names one `Vec3`.
-- `condition` writes the painted parts twice (AF-362). A named choice of a Material removes the second copy.
+- `condition` writes the painted parts twice, because a texture that a constant 0 removes had its full cost when the ship was
+  made. That cost is gone since #187, so the second copy can go.
 - The chips of the worn paint are soft from near, because the raster of the export has a budget.

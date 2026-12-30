@@ -1,7 +1,7 @@
 # Direct Three.js realization target — live browser scenes without the GLB round-trip
 
 **Date:** 2026-11-10  
-**Status:** Phases 0 to 2 are BUILT, and the direct viewport is the default (RULED 2026-12-29; §9 says what differs from the plan). Phases 3 and 4 are not built and UNRATIFIED.  
+**Status:** Phases 0 to 2 are BUILT, and the direct viewport is the default (RULED 2026-12-29; §9 says what differs from the plan). The instant sliders of materials and motions are BUILT (§10). Phases 3 and 4 are not built and UNRATIFIED.  
 **Scope:** Add a first-class `three` realization target alongside `bpy` and configurable `glb` export, initially for the static browser IDE. Preserve the Typed IR contract, existing GLB exporter, and Blender backend.  
 **Retirement:** Ratify actual choices in `DECISIONS.md`; park deliberate omissions in `DEFERRED.md`; move this plan to `agent-plans/completed/` after the accepted phases ship.
 
@@ -273,3 +273,184 @@ answer another question.
 The sheet needs one thing that the viewport does not: it has no pose engine, so a snapshot holds the matrix
 of the rest pose for each part (`rest_matrices`). It is not faster for that (four cells of `octopod_strider`: 7.9
 and 8.4 s), because a cell bakes at 256 texels.
+
+## 10. Instant sliders: materials and motions (BUILT 2026-12-29)
+
+A slider whose param reaches only the numbers of a material, or the rest of a joint, shows its new value in
+the next frame. No compile runs before that frame. The exact build starts when the slider rests, and it
+replaces the picture.
+
+| Part | File |
+| --- | --- |
+| The tape, the program `slot = f(params)`, and the search for the params that have one | `rust/aitna-core/src/link.rs` |
+| The materials of the link, and the second witness for them | `rust/aitna-wasm/src/realize/link.rs` |
+| The evaluation of a program in the browser | `ide/src/slider-link.mjs` |
+| When a slider is instant, and what the frame shows | `ide/src/instant.js` |
+
+### 10.1 What the sliders of the corpus change
+
+`cargo run --release -p aitna-wasm --example param_classes -- FILE…` compares the pictures of two builds for
+each param. The count is over the examples of the IDE and the two gallery models with a param and no
+example, for a step of 1/50 of the domain.
+
+| What changes | sliders and choices | channels |
+| --- | --- | --- |
+| the numbers of materials | 22 | 7 |
+| the places of rigid parts | 9 | 10 |
+| both | 1 | 1 |
+| the vertices, with one topology | 19 | 1 |
+| the topology, or the list of parts | 46 | 0 |
+| nothing | 1 | 2 |
+| **all** | **98** | **21** |
+
+So 32 of 98 sliders are in reach of a link with no vertices. 51 of the 119 params feed more than one kind of
+change, and in most of them one kind is a vertex.
+
+**28 of these 32 are instant.** The other four: `paint_style` of `night_runner` is a choice, `step_height`
+of `hexapod` also sets a size, `lamp_power` of `portal_harbor_crane` is in a raster, and `livery_scale` of
+`night_runner` has a mean that the program does not follow (10.5).
+
+### 10.2 The three ways that were compared
+
+| Way | Cost for one value | Verdict |
+| --- | --- | --- |
+| the compiler follows each number, and the client evaluates a program | 4 to 24 µs, and 0.01 to 2.3 ms with the table of each channel | chosen |
+| the worker runs the program again with no mesh | 40 to 270 ms native, and more in the browser; the worker is busy while a build runs | no frame rate |
+| samples of the value, and a line between them | none | right only where the function is a line, and a proof of that needs the first way |
+
+### 10.3 How a wrong picture is impossible by default
+
+1. **The type refuses.** A `Num` of a param that is followed has a mark. Each operation that the tape
+   knows gives a mark to its result. Each other read of the f64 makes the params below it LOST, with the
+   source line that read it as the reason. A new head of the language is thus refused until somebody teaches it.
+2. **Two compiles must agree.** The search compiles again at a point far from the values of the build. Each
+   part, anchor, joint, channel and finish must be equal, except the numbers with a program, and that program
+   must give the number of the build.
+3. **The lowering of a material is run again** at the two ends and two places of each slider, and at four
+   points where all sliders move. The shader text must stay, and each number must be the one of the program.
+4. **A threshold is a guard.** Where the lowering asks `x > 0`, the program holds only on the side of the
+   build. On the other side it gives no value, and the slider waits for the build. The domain of a param of an
+   instance is such a threshold too: a value outside it is an `E-CONSTR` of the build, so the program stops at
+   the edge of that domain.
+
+What the tape follows: `+ − × ÷`, `neg`, `abs`, `floor`, `ceil`, `min`, `max`, `mod`, `sqrt`, the
+trigonometric functions, the numbers of a material and of a pattern, and the DOF of a hinge, a slide or a
+travel. What it refuses: a size or a place of a solid, a count, a choice, a condition, `where`, `hash`,
+`frame:`, an image, a decal, a flow trace, and each head that is not in the first list.
+
+**The rule is all or nothing.** A slider is instant when the program gives EVERY number that its param
+reaches. A slider that also bends a part waits for its build, as before, so the viewport never shows one half
+of a change. The Variants tab marks each instant slider with ⚡, and the badge of the viewport says "live · the
+exact build follows". A model with a change that waits says "stale · rebuilding…", and no slider is
+instant until that build is complete.
+
+### 10.4 The contract with a client
+
+The link is data. A program is a list of steps over the params, with no name of a viewer in it.
+`Program::from_json` and `Program::eval` are the reference, and any client of the core can use them. The
+fixture `ide/test/fixtures/link-programs.json` holds each operation with its values, for a twin in another
+language. A later step can give the vertices of a part as outputs of the same program.
+
+The link of a build stays good while the source and each param outside the link stay. So the build after an
+instant slider makes no new search.
+
+### 10.5 What is measured, and what is open
+
+From the input event to the end of the frame with the new value, headless Chromium with a software GPU, a
+shared machine with 4 cores, the median of 20. Both columns are this branch: the first one has the link
+switched off, and it is not a build of `main`. Other jobs ran beside it, with a load of 4 at the start and 9 at the
+end, so only the two numbers of one row compare:
+
+| | with a build, as before | instant | one frame of the model |
+| --- | --- | --- | --- |
+| `paint_hue` of `iris_hatch` | 853 ms | 76 ms | 47 ms |
+| `z` of `stewart_platform` | 797 ms | 211 ms | 74 ms |
+| `paint_hue` of `night_runner` | 1948 ms | 295 ms | 143 ms |
+
+The first column holds the debounce of 300 ms. The second one is two to three frames of the software GPU, so a
+real graphics card shows it sooner. That is not measured.
+
+The search costs two compiles and 11 to 38 ms, native: 127 ms for `stewart_platform` and 560 ms for
+`night_runner`. It runs after the build, when the author is idle, and it stops between two compiles when a newer
+build starts. A compile with no search takes the time that it took before, to the noise of the measurement (5 %), and
+the IR and the GLB have the same bytes. The program is 5 to 25 kB of JSON. The wasm bundle grows by 27 kB of
+brotli (1.6 %), and the size baseline moves with that reason.
+
+`rust/aitna-wasm/tests/slider_link.rs` compares the numbers with a new build at random values: 42 points on the
+examples and 1,785 points on 595 random programs, to 1e-6. CI runs three examples and 40
+random programs, in one minute. It also breaks a step of a program, and the
+comparison fails.
+
+A build of an instant slider waits until the pointer lets go. A build draws the Variants tab again, and that takes
+the slider from the pointer.
+
+Open:
+
+- `livery_scale`: TECH_DEBT, "The mean of a pattern under a `smoothstep` depends on the pitch".
+- A param that sets a size needs vertices as functions of the params. 19 sliders have only that. UNRATIFIED.
+
+## 11. The live build: a drag of any other slider (BUILT 2026-12-30)
+
+A slider that is not instant (§10) moves a solid, so its new value needs a build. During a drag the IDE
+builds again and again, and each picture is an exact build of one value. `ide/src/live-build.js` holds the order:
+
+- One build runs at a time, and there is no queue. A build in flight goes on to its picture, and the next one
+  takes the NEWEST value. If each new value stopped the build before it, a quick drag would show nothing.
+- The old picture stays until the new one is complete. The model, its joints and its pose change between the same
+  two frames, and the camera does not move.
+- The checker, the review, the outline, the textures and the controls wait for the release. A slot that needs a
+  raster keeps the raster on screen where the part still has the UV that it reads.
+- The last value gets its live picture, and then ONE full build follows. The history holds one version for a drag.
+- An edit, an undo or a pick stops the live builds until the next press.
+
+**The clocks.** The tables of a motion can cost more than the model: 19 compiles for `iris_hatch`. So a live build
+takes the present value of each clock as a param, and it needs no table. The pose is exact, and the
+motion goes in steps of one build. After the release the clocks stand at the last picture until the full build has
+its tables, and the motion then goes on from there.
+
+From the input event with a value to the frame that shows it, headless Chromium with a software GPU, wasm, a
+shared machine with 4 cores and a load of 4 to 5 from other jobs (the median of one drag of 8 s, and the largest):
+
+| | input to picture | largest | one build | pictures each second |
+| --- | --- | --- | --- | --- |
+| `body_h` of `hazard_bollard` | 40 ms | 73 ms | 39 ms | 15.4 |
+| `shaft_depth` of `iris_hatch` | 446 ms | 601 ms | 385 ms | 2.5 |
+| `boom_length` of `portal_harbor_crane` | 500 ms | 814 ms | 417 ms | 2.3 |
+| `outreach` of `portal_harbor_crane` | 642 ms | 901 ms | 531 ms | 1.9 |
+| `stature` of `octopod_strider` | 1011 ms | 1130 ms | 923 ms | 1.1 |
+| `edge` of `bombe_chest` | 1465 ms | 1511 ms | 931 ms | 1.1 |
+| `bulge` of `bombe_chest` | 2390 ms | 2455 ms | 2260 ms | 0.45 |
+
+At a load of 7 to 8 the same drags gave 0.3 to 1.5 pictures each second.
+
+Open: the two large parts of a build are the compile (`ir`) and the solids that change. The software GPU and
+the build worker share the four cores, so a machine with a graphics card is quicker. That is not measured.
+
+## 12. The exact clock (BUILT 2026-12-30)
+
+The user ruled: "animations and a live view should both follow the exact curve". The tables of a motion had 24
+samples and a player goes straight between two of them. At the phase 0.9 of `portal_harbor_crane` that put a part
+6 cm from its place, on a crane with a boom of 4.65 m.
+
+**A joint is evaluated at the time of the frame.** After the tables, the core compiles the joints ONE more time with
+each clock as a live param of the tape of §10, and gives each DOF as a program of the clocks (`Curves` in
+`aitna-core/src/anim.rs`, the key `curves` in the envelope of the browser). It is plain data with no three.js in it, so
+another client of the core can read it. The client evaluates all joints in 4 to 24 µs for a frame, so samples are not
+necessary. A turn goes along its arc, because the program gives the angle.
+
+- **The tables are the proof.** A joint keeps its program only where the program gives the value of EVERY sample to
+  1e-9 of it. With two clocks or more, one more compile moves all of them together, because a table moves one.
+  A joint that fails keeps its table.
+- In all 16 examples each joint that a clock moves has a program. The greatest difference from a new build at the same
+  moment is 9e-16. The tables were away by 6e-2 on the crane at phase 0.9.
+- An instant slider gives the programs its new value, so the motion stays exact during that drag also.
+- The side by side view and the live view of the editor take the same path.
+
+**A part that a clock moves with no joint** has a table of poses, because the tape does not follow the matrices of a
+solid. Each span now gets the samples that keep the straight way half a pixel from the motion, where the whole
+motion fills 1000 pixels. Between two poses a turn goes along its arc about the point that moves least. A circle
+with no turn gets about 100 poses. Each pose is a compile, in the idle time after the picture, and
+a table stops at 400 poses.
+
+Open: the clip of an exported GLB keeps its keys, because its format has no functions. A DOF with a `hash` of the
+clock keeps a table of 24 samples. The size of 1000 pixels is a constant and does not follow the zoom.

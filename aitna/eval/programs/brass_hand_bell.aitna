@@ -1,0 +1,63 @@
+# Brass hand bell with a turned dark wooden handle and a swinging clapper.
+# Units are metres. The mouth of the bell is at z = 0.
+import std "materials"
+
+brass_hand_bell = shape {
+  let dark_wood: Material = material(
+    base_colour: mix((0.028, 0.013, 0.006), (0.075, 0.035, 0.015), mask: pattern(wave, pitch: 0.0045)),
+    metallic: 0.0,
+    roughness: 0.38)
+
+  # The inner meridian runs from the rim up to the crown, so `thicken` grows outward.
+  let meridian: Path = catmull([
+    (0.064, 0, 0.000),
+    (0.054, 0, 0.012),
+    (0.047, 0, 0.028),
+    (0.042, 0, 0.047),
+    (0.039, 0, 0.066),
+    (0.034, 0, 0.084),
+    (0.024, 0, 0.099),
+    (0.014, 0, 0.105),
+    (0.006, 0, 0.105)])
+
+  part body = meridian |> revolve(tau) |> thicken(0.004)
+  part lip = sweep(disc(0.0038)) along (circle(0.066) |> move((0, 0, 0.002)))
+  part waist_band = sweep(disc(0.0017)) along (circle(0.0508) |> move((0, 0, 0.028)))
+  part shoulder_band = sweep(disc(0.0014)) along (circle(0.0427) |> move((0, 0, 0.069)))
+
+  part collar = cyl(radius: 0.019, height: 0.009) |> bevel(0.002) |> move((0, 0, 0.1115))
+  part ferrule = cyl(radius: 0.0125, height: 0.012) |> bevel(0.0015) |> move((0, 0, 0.1215))
+
+  # Turned handle: one smooth body through evenly spaced round sections.
+  part handle = loft([
+    disc(0.0115) |> move((0, 0, 0.126)),
+    disc(0.0085) |> move((0, 0, 0.137)),
+    disc(0.0115) |> move((0, 0, 0.148)),
+    disc(0.0150) |> move((0, 0, 0.159)),
+    disc(0.0160) |> move((0, 0, 0.170)),
+    disc(0.0135) |> move((0, 0, 0.181)),
+    disc(0.0105) |> move((0, 0, 0.192)),
+    disc(0.0145) |> move((0, 0, 0.203)),
+    disc(0.0100) |> move((0, 0, 0.214))])
+  part finial = sphere(0.0065) |> move((0, 0, 0.217))
+
+  # The staple holds the clapper under the crown.
+  part staple = cyl(radius: 0.0045, height: 0.009) |> move((0, 0, 0.1045))
+
+  # The clapper is built hanging at rest, with its pivot at z = 0.099.
+  let eye: Solid = sphere(0.0048) |> move((0, 0, 0.099))
+  let stem: Solid = cyl(radius: 0.0025, height: 0.084) |> move((0, 0, 0.057))
+  let knocker: Solid = sphere(0.0115) |> move((0, 0, 0.012))
+  part clapper = eye ∪ stem ∪ knocker
+
+  anchor swing_axis = axis(segment((-0.02, 0, 0.099), (0.02, 0, 0.099)))
+  anchor sway_axis = axis(segment((0, -0.02, 0.099), (0, 0.02, 0.099)))
+
+  joint swing = hinge clapper to:swing_axis -> swing_angle: angle in -0.35..0.35 rest: 0
+  joint sway = hinge clapper on swing to:sway_axis -> sway_angle: angle in -0.35..0.35 rest: 0
+
+  animate swing pingpong period: 0.8 ease: sine.inOut
+
+  finish all with: materials.brushed_brass
+  finish handle with: dark_wood
+}

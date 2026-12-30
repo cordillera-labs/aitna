@@ -1,0 +1,459 @@
+//! The LINK of a snapshot: which sliders reach only numbers that the viewport holds,
+//! and the program that gives those numbers ([`aitna_core::link`]).
+//!
+//! The core gives a traced compile. This module lowers its materials with the lowering
+//! of the snapshot ([`super::three`]), and it finds the node of each number that the
+//! lowering writes. Then it lowers each material again at other points of the domain,
+//! with no tape, and compares. So a step of the lowering that the tape does not know
+//! makes a refusal, and never a wrong picture.
+
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+
+use aitna_core::finish::{mat_identity, Slot};
+use aitna_core::ir::AssetIR;
+use aitna_core::link::{self, near, Input, Program, Tape, Traced};
+use aitna_core::profile;
+use aitna_core::texbake::TexRes;
+use serde_json::{json, Value};
+
+use super::three::{boxes_of, shaders_of, shown_slots, ShaderSlot};
+use super::{gltf_material, MetricSets, PartOut, TexBank};
+
+/// The version of the wire form. `ide/src/slider-link.mjs` refuses another one.
+const VERSION: u32 = 1;
+
+/// A material as the viewport holds it: the record, and the shader.
+struct Look {
+    pbr: Value,
+    shader: Option<ShaderSlot>,
+}
+
+/// One number of a material.
+#[derive(Clone, Debug)]
+enum Place {
+    /// The path in the glTF record.
+    Pbr(Vec<Value>),
+    /// `aitnaK[i][k]`.
+    Constant(usize, usize),
+}
+
+/// The bounds of each part that shows one slot.
+type Boxes = Vec<([f64; 3], [f64; 3])>;
+
+/// The scene of one asset, for many lowerings of its materials.
+struct Scene<'a> {
+    slots: Vec<&'a Slot>,
+    boxes: HashMap<String, Boxes>,
+    base_dir: Option<&'a Path>,
+    shaders: bool,
+}
+
+impl Scene<'_> {
+    /// The materials with the records `defs`, by slot name, and the UV sets that they read.
+    fn looks(&self, defs: &HashMap<String, Value>) -> (Vec<(String, Look)>, Vec<super::UvSet>) {
+        let slots: Vec<Slot> = (self.slots.iter())
+            .map(|s| match defs.get(&s.mid) {
+                Some(d) => s.with_material(d, self.base_dir),
+                None => (*s).clone(),
+            })
+            .collect();
+        let mut sets = MetricSets::default();
+        let mut shaders = if self.shaders {
+            let boxes = |name: &str| self.boxes[name].clone();
+            shaders_of(&slots, &boxes, self.base_dir, &mut sets)
+        } else {
+            HashMap::new()
+        };
+        let tiles = sets.tiles.clone();
+        let looks = slots
+            .into_iter()
+            .map(|mut slot| {
+                slot.tex.clear();
+                slot.flow = None;
+                slot.decal.clear();
+                let (mut bank, mut bin, mut views) = Default::default();
+                let bank: &mut TexBank = &mut bank;
+                let mut pbr = gltf_material(
+                    &slot,
+                    bank,
+                    &mut bin,
+                    &mut views,
+                    self.base_dir,
+                    &profile::GENERIC,
+                    TexRes::Auto,
+                    &mut sets,
+                    None,
+                    1.0,
+                );
+                if let Some(m) = pbr.as_object_mut() {
+                    m.remove("extras");
+                }
+                let shader = shaders.remove(&slot.name);
+                (slot.name, Look { pbr, shader })
+            })
+            .collect();
+        (looks, tiles)
+    }
+}
+
+/// Each `MaterialDef` of an asset by its identity token. `None` for a token with two
+/// different records: the finish pass takes the first one, and this module does not say
+/// which one that is.
+fn defs_of(ir: &AssetIR) -> HashMap<String, Option<Value>> {
+    let mut out: HashMap<String, Option<Value>> = HashMap::new();
+    for fin in &ir.finishes {
+        let cycle = fin
+            .get("cycle")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten();
+        for m in fin
+            .get("material")
+            .into_iter()
+            .chain(cycle)
+            .filter(|m| !m.is_null())
+        {
+            out.entry(mat_identity(m))
+                .and_modify(|d| {
+                    if d.as_ref() != Some(m) {
+                        *d = None;
+                    }
+                })
+                .or_insert_with(|| Some(m.clone()));
+        }
+    }
+    out
+}
+
+/// The nodes that a record holds.
+fn nodes_in(tape: &Tape, v: &Value, out: &mut Vec<u32>) {
+    match v {
+        Value::Number(n) => out.extend(n.as_f64().and_then(|x| tape.node_of(x))),
+        Value::Array(a) => a.iter().for_each(|v| nodes_in(tape, v, out)),
+        Value::Object(o) => o.values().for_each(|v| nodes_in(tape, v, out)),
+        _ => {}
+    }
+}
+
+/// Replace each number of `v` that has a node by the value of that node.
+fn at_point(tape: &Tape, v: &mut Value, values: &HashMap<u32, f64>) {
+    match v {
+        Value::Number(n) => {
+            if let Some(t) = n.as_f64().and_then(|x| tape.node_of(x)) {
+                *v = json!(values[&t]);
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(|v| at_point(tape, v, values)),
+        Value::Object(o) => o.values_mut().for_each(|v| at_point(tape, v, values)),
+        _ => {}
+    }
+}
+
+/// Call `f` with the path and the value of each number of a record.
+fn each_number(v: &Value, path: &mut Vec<Value>, f: &mut dyn FnMut(&[Value], f64)) {
+    match v {
+        Value::Number(n) => f(path, n.as_f64().unwrap_or(f64::NAN)),
+        Value::Array(a) => {
+            for (i, v) in a.iter().enumerate() {
+                path.push(json!(i));
+                each_number(v, path, f);
+                path.pop();
+            }
+        }
+        Value::Object(o) => {
+            for (k, v) in o {
+                path.push(json!(k));
+                each_number(v, path, f);
+                path.pop();
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Every number of a material, in one order for each lowering of it.
+fn all_numbers(look: &Look) -> Vec<f64> {
+    let mut out = Vec::new();
+    each_number(&look.pbr, &mut Vec::new(), &mut |_, x| out.push(x));
+    if let Some(s) = &look.shader {
+        out.extend(s.low.constants.iter().flatten().map(|x| f64::from(*x)));
+    }
+    out
+}
+
+/// Do two lowerings of one material differ in their numbers only?
+fn same_form(a: &Look, b: &Look) -> bool {
+    fn form(a: &Value, b: &Value) -> bool {
+        match (a, b) {
+            (Value::Number(_), Value::Number(_)) => true,
+            (Value::Array(x), Value::Array(y)) => {
+                x.len() == y.len() && x.iter().zip(y).all(|(x, y)| form(x, y))
+            }
+            (Value::Object(x), Value::Object(y)) => {
+                x.len() == y.len() && x.iter().all(|(k, x)| y.get(k).is_some_and(|y| form(x, y)))
+            }
+            _ => a == b,
+        }
+    }
+    let shader = match (&a.shader, &b.shader) {
+        (None, None) => true,
+        (Some(x), Some(y)) => {
+            x.low.glsl == y.low.glsl && x.low.inputs == y.low.inputs && x.channels == y.channels
+        }
+        _ => false,
+    };
+    shader && form(&a.pbr, &b.pbr)
+}
+
+/// Equal to a float32, which is what the viewport holds.
+fn same_f32(a: f64, b: f64) -> bool {
+    (a - b).abs() <= 1e-6 * a.abs().max(b.abs()).max(1e-3)
+}
+
+/// The points where a lowering must agree with the program: the ends and two places of
+/// each param with the other values of the build, and then some points where all move.
+/// The index names the one param that moves.
+fn probes(params: &[Input]) -> Vec<(Option<usize>, Vec<f64>)> {
+    let base: Vec<f64> = params.iter().map(|i| i.value).collect();
+    let mut out = vec![(None, base.clone())];
+    for (k, i) in params.iter().enumerate() {
+        for u in [0.0, 0.29, 0.71, 1.0] {
+            let mut p = base.clone();
+            p[k] = i.domain[0] + (i.domain[1] - i.domain[0]) * u;
+            out.push((Some(k), p));
+        }
+    }
+    for s in 1..=4 {
+        let u = |k: usize| ((k * 4 + s) as f64 * 0.754_877_666_246_692_7).fract();
+        let all = (params.iter().enumerate())
+            .map(|(k, i)| i.domain[0] + (i.domain[1] - i.domain[0]) * u(k))
+            .collect();
+        out.push((None, all));
+    }
+    out
+}
+
+/// The link of a build: its wire form, or `None` when no slider has one. Each slider that
+/// this module refuses goes to `refused`, with the reason.
+pub(super) fn build(
+    traced: Traced,
+    ir: &AssetIR,
+    parts: &[PartOut],
+    base_dir: Option<&Path>,
+    shaders: bool,
+    refused: &mut Vec<(String, String)>,
+) -> Option<Value> {
+    let Traced {
+        ir: far,
+        mut tape,
+        params,
+        joints,
+    } = traced;
+    let slots = shown_slots(parts);
+    let boxes = (slots.iter())
+        .map(|s| (s.name.clone(), boxes_of(parts, &s.name)))
+        .collect();
+    let scene = Scene {
+        slots,
+        boxes,
+        base_dir,
+        shaders,
+    };
+
+    // ---- the records with a node, and those that this module cannot follow
+    let defs = defs_of(&far);
+    let mut moving: HashMap<String, Value> = HashMap::new();
+    let mut nodes: HashMap<String, Vec<u32>> = HashMap::new();
+    for (mid, def) in &defs {
+        let mut found = Vec::new();
+        match def {
+            Some(d) => nodes_in(&tape, d, &mut found),
+            None => (far.finishes.iter()).for_each(|f| nodes_in(&tape, f, &mut found)),
+        }
+        if found.is_empty() {
+            continue;
+        }
+        let mut shown = scene.slots.iter().filter(|s| s.mid == *mid).peekable();
+        let decal = (scene.slots.iter()).any(|s| s.decal.iter().any(|d| d.mid == *mid));
+        if shown.peek().is_none() && !decal {
+            continue; // no triangle has this material
+        }
+        // a decal is a raster over another material, and so is a trace that travels
+        let baked = decal || shown.any(|s| !s.decal.is_empty() || s.flow.is_some());
+        if def.is_none() || baked {
+            for n in found {
+                tape.refuse(n, "a material that the viewport shows as a raster");
+            }
+            continue;
+        }
+        moving.insert(mid.clone(), def.clone().expect("checked"));
+        nodes.insert(mid.clone(), found);
+    }
+
+    // ---- the lowering of the build, and of the traced compile
+    let own: HashMap<String, Value> = (defs_of(ir).into_iter())
+        .filter(|(mid, _)| moving.contains_key(mid))
+        .filter_map(|(mid, d)| Some((mid, d?)))
+        .collect();
+    let (shown, shown_tiles) = scene.looks(&HashMap::new());
+    let (rebuilt, _) = scene.looks(&own);
+    let ((marked, tiles), mut tape) = link::resume(tape, || scene.looks(&moving));
+    let mids: Vec<&str> = scene.slots.iter().map(|s| s.mid.as_str()).collect();
+    let refuse = |tape: &mut Tape, mid: &str, why: &str| {
+        for n in nodes.get(mid).into_iter().flatten() {
+            tape.refuse(*n, why);
+        }
+    };
+    if tiles != shown_tiles {
+        // a tile length is in the UV of the vertices
+        for mid in moving.keys() {
+            refuse(&mut tape, mid, "the length of a tile, which is in the mesh");
+        }
+    }
+    let mut places: Vec<(usize, Place, u32)> = Vec::new();
+    for (k, ((_, a), (_, b))) in shown.iter().zip(&marked).enumerate() {
+        if !moving.contains_key(mids[k]) {
+            continue;
+        }
+        let raster = !scene.slots[k].tex.is_empty() && a.shader.is_none();
+        let same = same_form(a, b)
+            && (all_numbers(a).iter().zip(all_numbers(&rebuilt[k].1))).all(|(x, y)| near(*x, y));
+        if raster || !same {
+            refuse(
+                &mut tape,
+                mids[k],
+                "a material that the viewport shows as a raster",
+            );
+            continue;
+        }
+        each_number(&b.pbr, &mut Vec::new(), &mut |path, x| {
+            if let Some(n) = tape.node_of(x) {
+                places.push((k, Place::Pbr(path.to_vec()), n));
+            }
+        });
+        for (i, row) in b.shader.iter().flat_map(|s| s.low.nodes.iter().enumerate()) {
+            for (j, n) in row.iter().enumerate().filter(|(_, n)| **n != 0) {
+                places.push((k, Place::Constant(i, j), *n));
+            }
+        }
+    }
+
+    // ---- the second witness: the lowering at other points
+    let outputs: Vec<u32> = places.iter().map(|p| p.2).collect();
+    let program = tape.program(&outputs);
+    let mut read: Vec<u32> = nodes.values().flatten().copied().collect();
+    read.sort_unstable();
+    read.dedup();
+    let records = Program {
+        guards: Vec::new(),
+        ..tape.program(&read)
+    };
+    const WRONG: &str = "a number of a material that the program does not give";
+    let mut wrong: HashSet<usize> = HashSet::new();
+    let mut held = 0;
+    for (one, mut point) in probes(&params) {
+        for k in wrong.iter().filter(|_| one.is_none()) {
+            point[*k] = params[*k].value;
+        }
+        let (Some(want), Some(values)) = (program.eval(&point), records.eval(&point)) else {
+            continue; // the client asks for a build here
+        };
+        held += 1;
+        let values = read.iter().copied().zip(values).collect();
+        let mut defs = moving.clone();
+        defs.values_mut().for_each(|d| at_point(&tape, d, &values));
+        let (looks, _) = scene.looks(&defs);
+        let mut given: HashMap<usize, HashMap<usize, f64>> = HashMap::new();
+        for ((k, place, _), v) in places.iter().zip(want) {
+            given
+                .entry(*k)
+                .or_default()
+                .insert(position(&looks[*k].1, place), v);
+        }
+        for (k, (_, look)) in looks.iter().enumerate() {
+            if !moving.contains_key(mids[k]) {
+                continue;
+            }
+            let none = HashMap::new();
+            let given = given.get(&k).unwrap_or(&none);
+            let right = same_form(look, &shown[k].1)
+                && (all_numbers(look).iter().zip(all_numbers(&shown[k].1)))
+                    .enumerate()
+                    .all(|(i, (x, still))| same_f32(*x, *given.get(&i).unwrap_or(&still)));
+            match one {
+                _ if right => {}
+                Some(p) => {
+                    tape.refuse_param(&params[p].name, WRONG);
+                    wrong.insert(p);
+                }
+                None => refuse(&mut tape, mids[k], WRONG),
+            }
+        }
+    }
+    if held == 0 {
+        return None;
+    }
+
+    // ---- the wire form
+    refused.extend(tape.lost());
+    let lost: HashSet<String> = tape.lost().into_iter().map(|(n, _)| n).collect();
+    let sliders: Vec<&str> = (params.iter())
+        .filter(|i| !i.channel && !lost.contains(&i.name))
+        .map(|i| i.name.as_str())
+        .collect();
+    if sliders.is_empty() {
+        return None;
+    }
+    let reached = |n: u32| (tape.params_of(n).iter()).any(|p| !lost.contains(*p));
+    let places: Vec<_> = places.into_iter().filter(|(_, _, n)| reached(*n)).collect();
+    let joints: Vec<_> = joints.into_iter().filter(|(_, n)| reached(*n)).collect();
+    let outputs: Vec<u32> = (joints.iter().map(|j| j.1))
+        .chain(places.iter().map(|p| p.2))
+        .collect();
+    let mut materials = serde_json::Map::new();
+    for (i, (k, place, _)) in places.iter().enumerate() {
+        let rec = materials
+            .entry(shown[*k].0.clone())
+            .or_insert_with(|| json!({ "pbr": [], "constants": [] }));
+        let out = joints.len() + i;
+        let (list, item) = match place {
+            Place::Pbr(path) => ("pbr", json!([path, out])),
+            Place::Constant(i, j) => ("constants", json!([i, j, out])),
+        };
+        rec[list].as_array_mut().expect("a list").push(item);
+    }
+    let channels = |baked: bool| -> Vec<&str> {
+        (params
+            .iter()
+            .filter(|i| i.channel && lost.contains(&i.name) == baked))
+        .map(|i| i.name.as_str())
+        .collect()
+    };
+    Some(json!({
+        "version": VERSION,
+        "sliders": sliders,
+        "values": params.iter().map(|i| i.value).collect::<Vec<f64>>(),
+        "channels": channels(false),
+        // these change a raster too, so they need a build, and the program still reads them
+        "baked": channels(true),
+        "program": tape.program(&outputs).to_json(),
+        "joints": joints.iter().map(|j| &j.0).collect::<Vec<_>>(),
+        "materials": materials,
+    }))
+}
+
+/// The position of `place` in [`all_numbers`].
+fn position(look: &Look, place: &Place) -> usize {
+    let (mut n, mut at) = (0, None);
+    each_number(&look.pbr, &mut Vec::new(), &mut |path, _| {
+        if matches!(place, Place::Pbr(p) if p == path) {
+            at = Some(n);
+        }
+        n += 1;
+    });
+    match place {
+        Place::Constant(i, j) => n + 4 * i + j,
+        Place::Pbr(_) => at.unwrap_or(usize::MAX),
+    }
+}

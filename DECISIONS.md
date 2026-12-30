@@ -2336,6 +2336,35 @@ its own entry, not as a pun on `*`.
 refusal is loud, so any author who wants an accidental arm will surface
 immediately with a clear E-SORT in hand.
 
+## A prefix minus is a multiplication by -1, and it touches its operand (RULED 2026-12-30)
+
+The rule holds for each sort that has the multiplication, and not for vectors alone, so an author learns it once.
+The sign always touches its operand.
+
+- **One law.** `-x` is `x * -1` on each sort that `*` scales by a number: the numeric sorts, `Vec`, `Range`
+  and `Texture`. Both kernels lower it to the multiplication, so no sort has a second rule. Another sort is
+  `E-SORT` in the checker. Before this, `-v` and `-cube(1)` passed the checker and stopped the export.
+- **This changes ruling R5 of the texture sort** for one point: `-t` was `E-SORT`, with `-1 * t` as the repair.
+- **It adds no arm to the table of vector arithmetic** (the entry above): `Vec × Scalar` is in it.
+- **The operand is glued.** The parser refuses `- x`. An infix minus takes each spacing. A space never
+  selects one of two meanings: with a left operand the sign is infix, and with none it is prefix.
+- **Measured.** The repo has 1,275 `.aitna` files with 10,797 prefix minuses, and none has a space. So no
+  program moves.
+
+## One number is no vector, a `ring` has a radius and a `mirror` has a plane (RULED 2026-12-30)
+
+A call that builds something other than what it says, with no message, is an error with its repair.
+
+- **One number is no vector.** `move(1)` moved by `(1, 1, 1)`, and `frame(normal: 1)` had the diagonal as its
+  direction. `vocab.VECTOR_ARGS` lists each vector of a built-in head, and one number there is `E-SORT` in both
+  checkers. In both builds `_v3` and `Val::v3` refuse a number, so no argument can bring the rule back in silence.
+- **One number stays legal where it is a uniform size or step:** `scale(2)`, `cube(1)`, the `gap:` of a `grid`,
+  and each length or coordinate of a layout on a face or along a path.
+- **`ring` needs `radius:`** (`E-ARG`). Without it each copy was in one place. A `radial` with no radius is legal:
+  its copies turn about the axis.
+- **`mirror` needs its plane** (`E-ARG`). `mirror()` and `mirror(1)` reflected in `x`, a plane that nobody gave.
+- **Measured.** No program of the repo uses one of the three, so no program moves.
+
 ## The lean build tier is retired — one crate, one build, serde required (RATIFIED 2026-08-02)
 
 **Decision.** `aitna-core`'s `serde` feature is deleted; `serde`/`serde_json`
@@ -3511,12 +3540,8 @@ to every leaf and is applied once at the end, so a part attached at an angle
 negative costs one profile realize and the old fold runs unchanged; a false
 positive would be a correctness bug, so every test is `==`, never a tolerance.
 
-**The standalone weld path does NOT get the recognition.** `realize_in`'s
-`Geo::Weld` arm is `_join` CONCATENATION parity with the reference: `_join` is
-`bpy.ops.object.join`, not a boolean, so overlapping leaves keep both shells
-and every graded metric reads the concatenation. A 2-D union there would move
-the volume by exactly the overlap. The recognition belongs only where the
-group must become one clean kernel OPERAND.
+**The standalone weld path gets it too, since 2026-12-30** ("`weld` makes one solid"). Before, it was a
+concatenation of meshes, and the recognition was for an operand alone.
 
 **Provenance is reproduced by REGION, not triangle for triangle** — no
 re-triangulation can do the latter. A cap triangle takes the provenance of the
@@ -5667,7 +5692,7 @@ programs has a smaller file; the largest gain of a showcase is `night_runner`, 1
 The build session of the IDE keeps the realized mesh of a shape from one edit to the next
 (`rust/aitna-wasm/src/realize/mesh_cache.rs`, live-edit plan step 3).
 
-- **The key is the input, not a hash of it.** `shape_key` holds the text of the shape's
+- **The key is the input, not a hash of it.** `shape_key` holds each value of the shape's
   `geo`, its uniform scale and its exact `curves`, and a hit compares all of it. So the
   cache needs no invalidation, and a hit is the mesh that a new realize gives.
   The mesh holds its record of array copies (`Mesh::copies`), so the paint of a material
@@ -5685,6 +5710,12 @@ The build session of the IDE keeps the realized mesh of a shape from one edit to
   stored. The memory of a wasm instance never shrinks.
 - **Only the session reads it.** The one-call entries, the CLI and the review realize each
   part. The review measures each boolean as it runs, so a hit would hide a crossing.
+- **A second store sits below it, for the cuts** (`rust/aitna-core/src/csg_store.rs`,
+  2026-12-30). A slider that changes a body misses the mesh cache for each part that the body
+  cuts, and those parts share the body and often whole cuts. This store holds shapes,
+  prepared operands, cuts and lofts, for each thread, up to 64 MB by an estimate, and the
+  entry of the oldest use leaves first. A hit compares the whole mesh. Each entry of the
+  kernel reads it, the CLI too, and a review does not.
 
 ## `bevel` is flat faces and `round` is the exact arc (RATIFIED by Alex 2026-12-28)
 
@@ -5869,6 +5900,10 @@ concrete, wood and others, each with its colour, roughness, metallic and bump ch
 set the bar: they must look very good, at the grade of a 4K asset. A material is a function where
 that reaches the bar. An image is allowed where it does not. The file format of an image is open:
 it is whatever the game engines read well. A large image need not be in the binary.
+
+The library has ONE module for finished materials, `import std "materials"`, for metals, woods and
+the rest: each of four blind authors wrote that name. The user ruled it, and approved the six brushed
+metals, on 2026-12-30 (relayed by the coordinating session).
 
 What this record does not settle is in TODO.md, "Finished materials in the standard library".
 
@@ -6425,6 +6460,19 @@ cracks in one pattern in the board and in another in the inlay, and no cross sec
 joint between them are an error in one break, because a piece cannot hold two parts that move.
 Plan: §8 of [agent-plans/2026-12-29-inside-material-density-breakable.md](agent-plans/2026-12-29-inside-material-density-breakable.md).
 
+## A model that breaks exports as two files (RATIFIED by Alex 2026-12-30)
+
+Alex, by dictation: "Breakable models exporting as 2 files is improved" (approved), in answer to that question.
+
+`aitna export glb crate.aitna` writes `crate.glb`, the whole model as before, and `crate.pieces.glb`, the pieces at their
+places. Each piece is a node at its centre of mass, with the dynamic body of `OMI_physics_body`, a convex shape, and
+`extras.mass`. The whole model has only its look: a body on it would make each model fall.
+
+**Why.** Measured with Godot 4.5 and Blender 5.2: Godot drops a second scene with no message, and both show the pieces of
+`KHR_node_visibility` on top of the whole model. A second file is correct in both, and Godot reads each piece as a
+`RigidBody3D`. The cost is that each file has its own textures. Unity and Unreal are not tested.
+The measurement is in [agent-plans/2026-12-29-inside-material-density-breakable.md](agent-plans/2026-12-29-inside-material-density-breakable.md).
+
 ## A param can pick a named thing: `param x: Shape in <a, b> = a` (RATIFIED 2026-12-30)
 
 The kind of a param can be a sort: `Material`, `Vec3` (a colour), `Solid` or `Shape` (any geometry, also an
@@ -6452,18 +6500,31 @@ Plan: [agent-plans/2026-12-30-named-choices.md](agent-plans/2026-12-30-named-cho
 **Why.** Silence must be a choice that an author made and can read. A typo that does nothing, a directive that hides
 each code, and one row for many findings all hide a finding that nobody looked at (AF-37).
 
-## `weld` makes one solid (RATIFIED by the user, 2026-12-30)
+## `weld` makes one solid (RULED 2026-12-30)
 
-A plain `weld` is the union of its solids, as the semantics always said. Both kernels only joined the meshes, so
-the walls inside stayed: glass showed them, a mass counted the overlap twice, and the seam had no edge to bevel.
-An operand that is not a closed solid is an error with a repair in its text. Bodies that do not touch stay two
-bodies in one part.
+One mesh that is not one solid has no meaning for an author. The spec said `∪`-fold, and both kernels put the meshes together instead. The kernels
+follow the spec now. Before, glass showed the walls inside, a mass counted the overlap twice, and a
+seam had no edge to bevel.
+
+- **The rule.** `weld(a, b, …)` is `a ∪ b ∪ …`. Walls inside are gone. Items that do not touch stay two
+  bodies in one part, as `∪` gives them. Each face keeps the material and the name of its item.
+- **An open surface has no inside,** so a `weld` of one is refused (`E-SORT`, `E-CAP`). `group` keeps
+  things apart in one part.
+- **This ends the ruling of 2026-08-05** ("`_join` parity"), which made the port follow the reference and
+  not the spec.
+- **What moved.** Of 48 files with a `weld`, six: `desk_fan`, `turnstile`, `spiral_conduit`,
+  `millipede_declared`, `woodland_camo_jerrycan` and `weld_probe`, with 29 parts in all. Volumes fall by
+  0.3 % to 39 %, by the overlap that counted twice. The black areas on two of them are gone. The
+  pictures of the six were approved on 2026-12-30.
 
 ## `finish [a, b, c] with: …` paints each entry, and a list of materials cycles (RATIFIED by the user, 2026-12-30)
 
 One material paints each entry of the list. With a list of materials, entry `i` gets material `i mod n`: six parts
 and three materials give A B C A B C. This is the cycling law that `finish` has over the copies of an array. An
 entry that is an array counts as one entry.
+
+A list in `inside:` follows the same law, on its own count: `finish [a, b, c] with: m inside: [p, q]` fills
+`a` with `p`, `b` with `q` and `c` with `p`. This reads the ruling above for `inside:`; it is not a second ruling.
 
 **Why.** Before, only the first entry got the material, with no message (AF-396).
 
@@ -6492,3 +6553,26 @@ Alex: "Decals should stand upright by default."
   before. Only the profile turns.
 - **The rule is in the mark,** so `emboss` and `engrave` follow it too. A letter must not turn when an
   author changes `finish` to `emboss`.
+
+## The param of a `fn` can have a default value, and a bare name calls the `fn` (RATIFIED by the user, 2026-12-30)
+
+The user's words, on the question of the default values of a `fn`: "yes to both, new names and default values for
+functions".
+
+    fn walnut(trunk: Frame = along_x): Material = …
+    finish shelf with: mat.walnut
+    finish leg with: mat.walnut(trunk: mat.along_z)
+
+A `fn` behaves as a `shape` does. A bare name of a `fn` whose params all have a default is the call with no
+arguments, as `part a = w` is `part a = w()` for a shape `w`. The rule is §4.3 of the semantics.
+
+**Why.** Four authors used the materials library with no help. Two wrote the bare name and two wrote the call.
+Before, the bare name passed both checkers and stopped the export (AF-415).
+
+**No place has two readings.** A `fn` is not a value in Aitna: both checkers refuse a call through a `let`, an
+argument or a binder that holds one. The one place that takes a function by its bare name is the right side of a
+pipe, and there the name stays the function.
+
+**Why a pass on the AST.** A variant of the `fn` stands beside the `fn`, so the default has the scope of the `fn`
+with no rule of its own. Each reader of a call (the evaluators, the rig, the lints) sees a plain `fn`, and the IR does
+not change. The other way, a default at the call, would need a rename of each name that the caller hides.

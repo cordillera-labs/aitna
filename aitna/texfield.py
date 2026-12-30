@@ -869,3 +869,39 @@ def reads(node, solid: bool) -> frozenset:
     if k == "image":
         return frozenset(["chart"])
     return frozenset().union(*(reads(c, solid) for c in node[1:] if isinstance(c, tuple)))
+
+
+def _nodes(n):
+    yield n
+    for c in n[1:]:
+        if isinstance(c, tuple):
+            yield from _nodes(c)
+
+
+def folded(n):
+    """The tree without the parts that a constant removes: `0 · t` is 0, `1 · t` and `t ± 0` are
+    `t`, a `mix` by the constant 0 is its first end, and an operation on constants is a constant
+    (`texbake::TexNode::folded`). No sample changes, and a pattern that no sample can show
+    costs no raster (AF-362)."""
+    if n[0] in ("const", "leaf", "image"):
+        return n
+
+    def const(x, v):
+        return x[0] == "const" and list(x[1]) == [v] * 3
+    n = tuple(folded(x) if isinstance(x, tuple) else x for x in n)
+    op, a, b = n[0], n[1], n[2]
+    if op == "mix" and const(n[3], 0.0):
+        return a
+    if op == "mul":
+        if const(a, 0.0) or const(b, 0.0):
+            return ("const", [0.0] * 3)
+        if const(a, 1.0) or const(b, 1.0):
+            return b if const(a, 1.0) else a
+    if op == "add" and (const(a, 0.0) or const(b, 0.0)):
+        return b if const(a, 0.0) else a
+    if op in ("sub", "phase") and const(b, 0.0):
+        return a
+    if any(x[0] in ("leaf", "image") for x in _nodes(n)):
+        return n
+    s = Sample((0.0, 0.0), (0.0, 0.0))
+    return ("const", [float(c) for c in sample_at(SCALAR, n, s)])

@@ -560,15 +560,8 @@ impl Mesh {
     /// volume then fixes its global sign. An OPEN component has no meaningful
     /// sign, and no gated metric reads one.
     pub fn recalc_normals(&mut self) {
-        use std::collections::HashMap;
         let n = self.tris.len();
-        let mut by_edge: HashMap<(u32, u32), Vec<usize>> = HashMap::new();
-        for (i, t) in self.tris.iter().enumerate() {
-            for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
-                let key = if a < b { (a, b) } else { (b, a) };
-                by_edge.entry(key).or_default().push(i);
-            }
-        }
+        let sides = crate::csg::Sides::of(&self.tris);
         let mut seen = vec![false; n];
         for start in 0..n {
             if seen[start] {
@@ -580,8 +573,7 @@ impl Mesh {
             while let Some(i) = stack.pop() {
                 let t = self.tris[i];
                 for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
-                    let key = if a < b { (a, b) } else { (b, a) };
-                    for &j in by_edge.get(&key).map(|v| v.as_slice()).unwrap_or(&[]) {
+                    for j in sides.on_edge(a, b) {
                         if j == i || seen[j] {
                             continue;
                         }
@@ -2122,7 +2114,7 @@ pub(crate) fn bm_loft_n(curves: &[Vec<crate::geo::Piece>], ruled: bool, capped: 
 // --------------------------------------------------------------------------- //
 
 /// The world-space AABB of a realized mesh (`realize.py::_mesh_bbox`).
-fn mesh_bbox(m: &Mesh) -> Option<(Vec3, Vec3)> {
+pub(crate) fn mesh_bbox(m: &Mesh) -> Option<(Vec3, Vec3)> {
     if m.pos.is_empty() {
         return None;
     }
@@ -2223,6 +2215,65 @@ fn seeds3d(n: usize, seed: f64, dist: &str, lo: Vec3, hi: Vec3) -> Vec<Vec3> {
 /// an interior cut recedes by `gap/2` per side so the crack reads, and the
 /// outer surface — trimmed by the solid itself — stays untouched.
 fn fracture(src: &Mesh, g: &Geo) -> Result<Option<Mesh>, String> {
+    let Some((lo, hi)) = mesh_bbox(src) else {
+        return Ok(None);
+    };
+    let mut out = Mesh::new();
+    let mut any = false;
+    for cell in &fracture_cells(lo, hi, g)? {
+        if let Some(mut frag) = crate::csg::boolean(src, cell, "intersect")? {
+            if !frag.tris.is_empty() {
+                // each fragment reads the one field of the source, set below
+                frag.field = NormalField::default();
+                out.extend(&frag);
+                out.copies.push((out.copies.len() as u32, out.tris.len() as u32));
+                any = true;
+            }
+        }
+    }
+    out.field = src.field.clone();
+    Ok(if any { Some(out) } else { None })
+}
+
+/// Is the value the pieces of one `fracture`, moved or cut?
+fn holds_pieces(g: &Geo) -> bool {
+    match g {
+        Geo::Fracture { .. } => true,
+        Geo::Xf { child: Some(c), .. } => holds_pieces(c),
+        Geo::Weld { items, .. } | Geo::Group { items, .. } => matches!(&items[..], [one] if holds_pieces(one)),
+        Geo::Op { op, a: Some(a), .. } => op != "union" && holds_pieces(a),
+        _ => false,
+    }
+}
+
+/// A cut of the pieces of a `fracture` is the cut of each piece. With no `gap:` the pieces touch,
+/// and the f32 rounding makes them cross, so together they are no operand (AF-381).
+fn cut_each_piece(pieces: &Mesh, by: &Mesh, op: &str) -> Result<Option<Mesh>, String> {
+    let mut out = Mesh::new();
+    let mut start = 0;
+    for &(_, end) in &pieces.copies {
+        let mut one = Mesh { field: pieces.field.clone(), ..Mesh::default() };
+        for t in start..end {
+            let ids = pieces.tris[t as usize].map(|v| one.vert(pieces.pos[v as usize]));
+            one.push_tri_from(ids, pieces, t as usize);
+        }
+        start = end;
+        one.mark_kernel_output(); // the kernel made each piece, and a pose keeps the exemption
+        if let Some(mut m) = crate::csg::boolean(&one, by, op)? {
+            if out.tris.is_empty() {
+                out.field = std::mem::take(&mut m.field);
+            }
+            m.field = NormalField::default();
+            out.extend(&m);
+            out.copies.push((out.copies.len() as u32, out.tris.len() as u32));
+        }
+    }
+    Ok((!out.tris.is_empty()).then_some(out))
+}
+
+/// The cells of the `Geo::Fracture` `g` over the box from `lo` to `hi`: convex solids that
+/// together cover the box, less the gap.
+pub(crate) fn fracture_cells(lo: Vec3, hi: Vec3, g: &Geo) -> Result<Vec<Mesh>, String> {
     let Geo::Fracture {
         dist,
         count,
@@ -2241,9 +2292,6 @@ fn fracture(src: &Mesh, g: &Geo) -> Result<Option<Mesh>, String> {
     // single-cap-at-the-end defect is fixed at the source) and the fracture
     // goldens are rebaked from the corrected cells. `fracture_probe::tie_down`
     // tiles its kerf-0 block exactly on both sides.
-    let Some((lo, hi)) = mesh_bbox(src) else {
-        return Ok(None);
-    };
     let half = gap * 0.5;
     let mut cells: Vec<Mesh> = Vec::new();
     if dist == "grid" {
@@ -2313,20 +2361,7 @@ fn fracture(src: &Mesh, g: &Geo) -> Result<Option<Mesh>, String> {
             }
         }
     }
-    let mut out = Mesh::new();
-    let mut any = false;
-    for cell in &cells {
-        if let Some(mut frag) = crate::csg::boolean(src, cell, "intersect")? {
-            if !frag.tris.is_empty() {
-                // each fragment reads the one field of the source, set below
-                frag.field = NormalField::default();
-                out.extend(&frag);
-                any = true;
-            }
-        }
-    }
-    out.field = src.field.clone();
-    Ok(if any { Some(out) } else { None })
+    Ok(cells)
 }
 
 // --------------------------------------------------------------------------- //
@@ -2422,8 +2457,8 @@ pub fn realize(g: &Geo) -> Result<Option<Mesh>, String> {
 }
 
 /// Realize one OPERAND of a kernel boolean (coordinator ruling A,
-/// 2026-08-05, extended to `Group`). A weld or a raw-geo Group VALUE is a
-/// `_join` CONCATENATION, but the kernel's input gate refuses a
+/// 2026-08-05, extended to `Group`), and a `weld` alone. A raw-geo Group VALUE is a
+/// CONCATENATION, but the kernel's input gate refuses a
 /// self-overlapping or non-manifold concatenation, and the honest operand is
 /// the regularized union: when either flows into a boolean, this substitutes
 /// the kernel fold-union of the CONSTITUENTS — each one individually clean —
@@ -2442,7 +2477,7 @@ pub fn realize(g: &Geo) -> Result<Option<Mesh>, String> {
 ///   (disjoint or cleanly-touching constituents) is used as-is;
 /// * an `Xf` chain is peeled with the same composition as the `Xf` arm, so
 ///   `weld(…) |> move(…)` is seen through.
-fn realize_boolean_operand(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
+pub(crate) fn realize_boolean_operand(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
     let mut out = realize_boolean_operand_dispatch(g, mat)?;
     if let Some(m) = out.as_mut() {
         m.tex_fill_unclaimed();
@@ -2646,15 +2681,6 @@ fn seg_dist2(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
 /// axis, tilted out of the plane, or of another kind disqualifies the WHOLE
 /// group.
 ///
-/// **Why the standalone weld path does NOT get this recognition.**
-/// `realize_in`'s `Geo::Weld` arm is `_join` CONCATENATION parity with the
-/// reference (coordinator ruling, 2026-08-05): the reference's `_join` is
-/// `bpy.ops.object.join`, not a boolean, so overlapping leaves keep both shells
-/// and every graded metric reads the concatenation. A 2-D union there would move
-/// the volume by exactly the overlap, against the ε mesh-gate and the reference
-/// goldens. The recognition belongs ONLY where the group must become one clean
-/// kernel OPERAND.
-///
 /// **Provenance.** The route reproduces the fold path's answer by REGION rather
 /// than triangle for triangle, which no re-triangulation can do:
 ///
@@ -2854,7 +2880,7 @@ fn realize_boolean_operand_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>,
         Geo::Weld { items, .. } => {
             // The r>0 (fillet) decision needs the fillet across the WHOLE fold,
             // nested welds included — `weld_leaves` is right for that, and it is
-            // the same query the concatenation leg (`realize_in`'s `Geo::Weld`
+            // the same query as the fillet leg (`realize_in`'s `Geo::Weld`
             // arm) runs.
             let mut all_leaves: Vec<&Geo> = Vec::new();
             let mut all_fillets: Vec<f64> = Vec::new();
@@ -3397,7 +3423,8 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
         }
 
         Geo::LoftN { sections, curves, ruled } => {
-            let mut m = bm_loft_n(curves, *ruled, loft::capped(sections));
+            let (ruled, capped) = (*ruled, loft::capped(sections));
+            let mut m = crate::csg_store::loft(curves, ruled, capped, || bm_loft_n(curves, ruled, capped));
             m.transform(mat);
             Ok(Some(m))
         }
@@ -3440,6 +3467,9 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
                     "'{op}' of non-coplanar planar surfaces — a planar 2-D boolean \
                      needs both surfaces in ONE plane"
                 ));
+            }
+            if op != "union" && !ma.copies.is_empty() && a.as_deref().is_some_and(holds_pieces) {
+                return cut_each_piece(&ma, &mb, op);
             }
             crate::csg::boolean(&ma, &mb, op)
         }
@@ -3566,19 +3596,7 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
                 }
                 return Ok(Some(acc));
             }
-            // `_join` PARITY (coordinator ruling, 2026-08-05): the reference
-            // CONCATENATES the realized leaves — `_join` is `bpy.ops.object.
-            // join`, not a boolean — so overlapping operands keep both shells
-            // and the graded metrics (volume, probes) read the concatenation.
-            // A kernel union here can never match those goldens: weld_probe::
-            // loose measured the gap as EXACTLY the overlap volume. No kernel
-            // call at all: r == 0 returns the concatenation; r > 0 is the
-            // field of the leaves, which reads their union.
-            let mut base = objs.remove(0);
-            for m in &objs {
-                base.extend(m);
-            }
-            if r > 0.0 { soft_mesh(g, mat) } else { Ok(Some(base)) }
+            if r > 0.0 { soft_mesh(g, mat) } else { realize_boolean_operand(g, mat) }
         }
 
         Geo::Hull { items } => hull(items, mat),
@@ -3834,7 +3852,7 @@ pub fn realize_part_in(
     if v.is_null() {
         return Ok(None);
     }
-    let mut g: Geo = serde_json::from_value(v.clone()).map_err(|e| format!("geo decode: {e}"))?;
+    let mut g: Geo = crate::geo::decode(v).map_err(|e| format!("geo decode: {e}"))?;
     if !curves.is_empty() {
         attach_curves(&mut g, curves);
     }
@@ -3936,20 +3954,53 @@ fn is_costly(g: &Geo) -> bool {
     ) || g.children().into_iter().any(is_costly)
 }
 
-/// The key of a shape: all that its mesh is a function of. `serde_json` and `Debug` both
-/// write the shortest decimal that reads back as the same `f64`, and both keep the sign of
-/// a zero, so two keys are equal only for equal inputs. `Value` has an `Eq` of its own,
-/// which calls 0.0 and -0.0 equal and so cannot serve.
+/// The key of a shape: all that its mesh is a function of. It holds the bits of each number,
+/// and `Debug` writes the shortest decimal that reads back as the same `f64`, so two keys are
+/// equal only for equal inputs. `Value` has an `Eq` of its own, which calls 0.0 and -0.0
+/// equal and so cannot serve.
+#[inline(never)]
 pub fn shape_key(scale: f64, wire: &Value, curves: &[Curve]) -> Vec<u8> {
-    let mut key = wire.to_string().into_bytes();
-    // JSON text holds no raw newline
-    if scale != 1.0 {
-        key.extend_from_slice(format!("\nscale {scale:?}").as_bytes());
-    }
+    let mut key = Vec::new();
+    value_key(wire, &mut key);
+    key.extend_from_slice(&scale.to_bits().to_le_bytes());
     if !curves.is_empty() {
-        key.extend_from_slice(format!("\n{curves:?}").as_bytes());
+        key.extend_from_slice(format!("{curves:?}").as_bytes());
     }
     key
+}
+
+/// Append `v`: a byte for its kind, then its length or its bits, then its items. No value is
+/// the start of another one.
+fn value_key(v: &Value, key: &mut Vec<u8>) {
+    fn put(key: &mut Vec<u8>, kind: u8, word: u64) {
+        key.push(kind);
+        key.extend_from_slice(&word.to_le_bytes());
+    }
+    match v {
+        Value::Null => key.push(0),
+        Value::Bool(b) => key.push(1 + u8::from(*b)),
+        Value::Number(n) => match (n.as_u64(), n.as_i64()) {
+            (Some(n), _) => put(key, 3, n),
+            (_, Some(n)) => put(key, 4, n as u64),
+            _ => put(key, 5, n.as_f64().unwrap_or(f64::NAN).to_bits()),
+        },
+        Value::String(s) => {
+            put(key, 6, s.len() as u64);
+            key.extend_from_slice(s.as_bytes());
+        }
+        Value::Array(items) => {
+            put(key, 7, items.len() as u64);
+            items.iter().for_each(|x| value_key(x, key));
+        }
+        Value::Object(items) => {
+            put(key, 8, items.len() as u64);
+            for (name, x) in items {
+                put(key, 6, name.len() as u64);
+                key.extend_from_slice(name.as_bytes());
+                value_key(x, key);
+            }
+        }
+    }
 }
 
 /// A part split into its shape and its place: `place = pose · scale·I`.

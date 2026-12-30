@@ -48,7 +48,8 @@ IGNORED = 'eval-ignored'       # dropped by canon AND ignored by the evaluator
 DISPOSITION = {
     # ---- expressions: all structural, all in canon ----
     ('Num', 'val'):          (CANON, 'the numeric value'),
-    ('Num', 'ratio'):        (IGNORED, '`%` is baked into val at parse; evaluator uses the number, ratio flag read only in tests'),
+    ('Num', 'text'):         (CANON, 'the exact value layer reads the digits that the author wrote'),
+    ('Num', 'ratio'):        (IGNORED, 'the `%` is in val, and in the text; the flag alone changes no number'),
     ('Name', 'id'):          (CANON, 'identifier'),
     ('Str', 'val'):          (CANON, 'string literal (texture path)'),
     ('VecLit', 'items'):     (CANON, 'tuple components'),
@@ -89,6 +90,7 @@ DISPOSITION = {
     ('FnStmt', 'params'):    (CANON, 'param NAMES (sorts are type hints discarded at apply)'),
     ('FnStmt', 'ret'):       (IGNORED, 'return type hint; FnVal/evaluator never read it'),
     ('FnStmt', 'body'):      (CANON, 'function body'),
+    ('FnStmt', 'defaults'):  (CANON, 'the default value of a param'),
     ('ParamStmt', 'name'):   (CANON, 'param name'),
     ('ParamStmt', 'kind'):   (CANON, 'GEOMETRY-AFFECTING: a joint DOF referencing this param inherits its kind for the unit/cyclicity decision (evaluator `dof_kind = dof_kind or p.kind`)'),
     ('ParamStmt', 'domain'): (CANON, 'param domain'),
@@ -127,6 +129,9 @@ DISPOSITION = {
     ('FinishStmt', 'target'):(CANON, 'finish region'),
     ('FinishStmt', 'material'):(CANON, 'material'),
     ('FinishStmt', 'uv'):    (CANON, 'uv projection hint'),
+    ('FinishStmt', 'inside'):(CANON, 'the material that fills the part'),
+    ('BreakStmt', 'target'):(CANON, 'the parts that break'),
+    ('BreakStmt', 'fracture'):(CANON, 'the cracks'),
     ('ReliefStmt', 'kind'):  (CANON, 'emboss/engrave'),
     ('ReliefStmt', 'target'):(CANON, 'charted mark'),
     ('ReliefStmt', 'depth'): (CANON, 'relief depth'),
@@ -185,6 +190,9 @@ def _cases():
         ('FnStmt.ret+params-sort', IGNORED,
          A.FnStmt(name='f', params=[('x', None)], ret=None, body=N('x')),
          A.FnStmt(name='f', params=[('x', 'length')], ret='Solid', body=N('x'))),
+        ('FnStmt.defaults', CANON,
+         A.FnStmt(name='f', params=[('x', None)], body=N('x')),
+         A.FnStmt(name='f', params=[('x', None)], body=N('x'), defaults={'x': A.Num(val=1)})),
         ('Closure.params-sort', IGNORED,
          A.Closure(params=[('i', None)], body=N('i')),
          A.Closure(params=[('i', 'index')], body=N('i'))),
@@ -197,6 +205,9 @@ def _cases():
                      dof_kind='angle', dof_domain=None, dof_default=None),
          A.JointStmt(name='j', jkind='hinge', of=N('p'), dof_name='a',
                      dof_kind='ratio', dof_domain=None, dof_default=None)),
+        # two literals with one f64 are two exact values
+        ('Num.text', CANON,
+         A.Num(val=0.1, text='0.1'), A.Num(val=0.1, text='0.10000000000000000001')),
         # a plain canon field, proving the harness detects a real change
         ('Name.id', CANON, A.Name(id='a'), A.Name(id='b')),
     ]

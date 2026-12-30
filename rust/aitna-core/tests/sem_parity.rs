@@ -865,6 +865,7 @@ fn boundary_positives() {
                     | "W-SEAT-TURN"
                     | "W-REVOLVE-FLAT"
                     | "I-ANIM-LCM"
+                    | "I-ANIM-NAME"
                     | "W-ANIM-MULTI"
                     | "W-ANIM-DEAD"
                     | "W-DETACH"

@@ -2436,7 +2436,7 @@ def drive_rig(sd, rig, joint_keyed, coupled, nframes, nodes=None, base_dir=None,
         n = T / m["period"] if (T and m.get("period")) else 1.0
         return [_rigmath.sweep_value(m, i / nframes * n) for i in range(nframes + 1)]
     for nm, meta in joint_keyed:
-        keyframe_joint(rig[nm], values(meta))
+        keyframe_joint(rig[keyed_joint(nm, meta)], values(meta))
     for pname, meta, targets in coupled:
         sweep = values(meta)
         tracks = {jn: [] for jn in targets}
@@ -2499,8 +2499,9 @@ def pose_rig(sd, rig, nodes, base_dir, requested=None, nframes=24):
 
 def resolve_channels(sd, rig, requested, nodes=None, base_dir=None):
     """Classify the animation channels into three kinds:
-      * joint_keyed — (name, meta): the name IS a joint/DOF in the rig; keyframe
-        its pivot node directly with the channel's sweep values.
+      * joint_keyed — (name, meta): the name is a joint in the rig, or the DOF of the
+        joint `meta["joint"]` (`E.animated_joint`); keyframe its pivot node directly
+        with the channel's sweep values. `keyed_joint` gives the joint.
       * coupled     — (driver, meta, [joint, …]): the name is a DRIVER PARAM that
         actuates one or more joints' coupled DOF, ANYWHERE in the assembly (direct,
         instanced, nested, or imported — discovered off the value-level rig by
@@ -2588,8 +2589,11 @@ def resolve_channels(sd, rig, requested, nodes=None, base_dir=None):
     mat_drivers = E.material_drivers(sd, nodes, base_dir)
     joint_keyed, coupled, material, geom = [], [], [], []
     for name, meta in chans:
+        dof_of = E.animated_joint(sd, name)
         if name in rig:
             joint_keyed.append((name, meta))
+        elif dof_of in rig:
+            joint_keyed.append((name, {**meta, "joint": dof_of}))
         elif name in drivers:
             targets = [jn for jn in drivers[name] if jn in rig]
             (coupled if targets else geom).append(
@@ -2601,6 +2605,11 @@ def resolve_channels(sd, rig, requested, nodes=None, base_dir=None):
         else:
             geom.append((name, meta))
     return joint_keyed, coupled, material, geom
+
+
+def keyed_joint(name, meta):
+    """The joint of a `joint_keyed` channel: the channel can have the name of its DOF."""
+    return meta.get("joint", name)
 
 
 def _loop_timebase(periods):
@@ -2999,7 +3008,7 @@ def main():
         render_to(o["out"])
         return
 
-    moving = {n for n, _ in joint_keyed} | {jn for _, _, ts in coupled for jn in ts}
+    moving = {keyed_joint(n, m) for n, m in joint_keyed} | {jn for _, _, ts in coupled for jn in ts}
     for a in geo_review(sd, src, objs, o["geo"],
                         anim_target=moving | {n for n, _ in geom}):
         print(f"{a['code']}: {a['msg']}")
@@ -3135,6 +3144,7 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
                    coplanar faces — a visible defect, motion or not) +
                    W-LOFT-CROSS (a loft that passes through itself) +
                    W-CUT-WIDE (a bevel that goes through a hole) +
+                   W-CUT-NARROW (a cut that is built narrower than written) +
                    W-CUT-MISS (an edge that a selective cut did not find).
        animation — "a plausible animated model" (legacy alias: intensive):
                    I-CARRY on EVERY joint + W-ZFIGHT + I-HIDDEN + W-OVERLAP
@@ -3175,8 +3185,8 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
         chan = {a["name"] for a in E.shape_animations(sd, PROGRAM, BASE_DIR)}
         if anim_target:
             chan |= ({anim_target} if isinstance(anim_target, str) else set(anim_target))
-        joints = [j for j in joints
-                  if j["name"] in chan or j.get("dof") in chan]
+        named = {_direct_joint(sd, all_joints, c) for c in chan}
+        joints = [j for j in joints if j["name"] in named]
     keep(R.empty_advisories(objs))                    # all tiers — a part built nothing
     keep(list(FINISH_MISS))                           # all tiers — a finish that painted nothing
     keep(R.carry_advisories(objs, joints, mounted=_explicit_hosts(sd),
@@ -3186,6 +3196,7 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
     keep(seat_approx_advisories())                     # all tiers — I-SEAT-APPROX
     keep(R.loft_cross_advisories(graph.assembly_parts))  # all tiers — W-LOFT-CROSS
     keep(R.cut_wide_advisories())                     # all tiers — W-CUT-WIDE
+    keep(R.cut_narrow_advisories())                   # all tiers — W-CUT-NARROW
     keep(R.cut_miss_advisories())                     # all tiers — W-CUT-MISS
     keep(relation_advisories(sd, objs, intensive=(tier >= 2),  # W-FLOAT (+I-LOOSE)
                              analysis=analysis))
@@ -3252,9 +3263,9 @@ def detach_advisories(sd, nodes, params=None, samples=8):
     params = dict(params or {})
     _, joints, _ = E.eval_assembly(sd, params, PROGRAM, BASE_DIR)
     drivers = E.assembly_drivers(sd, params, PROGRAM, BASE_DIR)
-    skip = (set(_direct_joints(joints, drivers)) | set(drivers)
-            | set(E.material_drivers(sd, PROGRAM, BASE_DIR)))
-    channels = [(nm, m) for nm, m in _declared_channels(sd) if nm not in skip]
+    skip = set(drivers) | set(E.material_drivers(sd, PROGRAM, BASE_DIR))
+    channels = [(nm, m) for nm, m in _declared_channels(sd)
+                if nm not in skip and _direct_joint(sd, joints, nm) is None]
     if not channels:
         return []
 
@@ -4126,11 +4137,11 @@ def _clash_poses(sd, samples, reachable, box_samples):
     if not joints:
         return models, []
     drivers = E.assembly_drivers(sd, {}, PROGRAM, BASE_DIR)
-    to_joint = _direct_joints(joints, drivers)
     movers = []                         # (channel, meta, joint or None)
     for nm, meta in _declared_channels(sd):
-        if nm in to_joint:
-            movers.append((nm, meta, to_joint[nm]))
+        joint = _direct_joint(sd, joints, nm)
+        if joint is not None:
+            movers.append((nm, meta, joint))
         elif nm in drivers:
             movers.append((nm, meta, None))
     movers.sort(key=lambda m: m[0])
@@ -4244,14 +4255,15 @@ def _declared_channels(sd):
                   if a["name"] not in seen]
 
 
-def _direct_joints(joints, drivers):
-    """channel name → the joint it keys directly: the joint of that name, else the
-    joint whose DOF has it. A name that DRIVES a coupled joint is a driver, also
-    when a joint of a sub-shape has a DOF of the same name."""
-    out = {j["dof"]: j["name"] for j in joints
-           if j.get("dof") and j["dof"] not in drivers}
-    out.update({j["name"]: j["name"] for j in joints})
-    return out
+def _direct_joint(sd, joints, name):
+    """The joint of the assembly that the channel `name` keys directly, or None: the joint
+    of that name, else the joint that `E.animated_joint` finds by the name of its DOF. A
+    param comes before a DOF of the same name (AF-419)."""
+    names = {j["name"] for j in joints}
+    if name in names:
+        return name
+    joint = E.animated_joint(sd, name)
+    return joint if joint in names else None
 
 
 def keyframe_joint(info, vals):

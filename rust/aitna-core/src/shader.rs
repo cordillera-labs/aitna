@@ -18,6 +18,7 @@
 use std::collections::HashMap;
 use std::fmt::Write;
 
+use crate::link;
 use crate::texbake::{
     luminance, sample_node_at, Kind, Sample, SolidAt, TexNode, TexSpec, BUMP_RELIEF_M,
 };
@@ -61,6 +62,9 @@ pub struct Lowered {
     pub constants: Vec<[f32; 4]>,
     /// The coordinates the text reads: `P`, `G`, and `U0` to `U3`.
     pub inputs: Vec<String>,
+    /// The nodes of `constants` on the tape that ran, 0 for a number that no param
+    /// reaches ([`crate::link`]). Empty when no tape ran.
+    pub nodes: Vec<[u32; 4]>,
 }
 
 /// A value in the shader text: its variable, and the variables that hold the
@@ -83,6 +87,7 @@ struct Writer {
     /// Whether this function takes the mean of its taps.
     taps: bool,
     constants: Vec<[f32; 4]>,
+    nodes: Vec<[u32; 4]>,
     inputs: std::collections::BTreeSet<String>,
     leaves: usize,
     vars: usize,
@@ -102,7 +107,7 @@ const VORONOI_MEAN: (&str, &str) = ("0.4294", "0.5209");
 const DOTS_MEAN: (&str, &str) = ("0.2853", "0.1118");
 
 fn is_zero(n: &TexNode) -> bool {
-    matches!(n, TexNode::Const(c) if *c == [0.0; 3])
+    matches!(n, TexNode::Const(c) if c.iter().all(|x| !link::above(*x, 0.0) && *x == 0.0))
 }
 
 fn kernel(kind: Kind) -> Option<&'static str> {
@@ -146,6 +151,9 @@ impl Writer {
 
     fn constant(&mut self, v: [f64; 4]) -> String {
         self.constants.push(v.map(|x| x as f32));
+        if link::active() {
+            self.nodes.push(v.map(link::node_of));
+        }
         format!("aitnaK[{}]", self.constants.len() - 1)
     }
 
@@ -191,9 +199,9 @@ impl Writer {
         // the cells in one unit of the input: of the axis that a banded kind reads, or the most
         let cells = match s.kind {
             _ if at != Reading::Solid => s.scale,
-            Kind::Wave | Kind::Gradient => s.scale / s.stretch,
+            Kind::Wave | Kind::Gradient => link::div(s.scale, s.stretch),
             Kind::Rings => s.scale,
-            _ => s.scale * (1.0 / s.stretch).max(1.0),
+            _ => link::mul(s.scale, link::max(link::div(1.0, s.stretch), 1.0)),
         };
         let a = self.constant([a[0], a[1], a[2], cells]);
         let b = self.constant([b[0], b[1], b[2], f64::from(s.period)]);
@@ -211,10 +219,11 @@ impl Writer {
                 if !s.metric && s.frame.is_some() {
                     return None;
                 }
-                let k = [s.scale, s.scale, s.scale / s.stretch];
+                let k = [s.scale, s.scale, link::div(s.scale, s.stretch)];
                 let rows = [0, 1, 2].map(|i| {
-                    let a = axes[i].map(|x| x * k[i]);
-                    let w = -(a[0] * c[0] + a[1] * c[1] + a[2] * c[2]);
+                    let a = axes[i].map(|x| link::mul(x, k[i]));
+                    let [x, y, z] = [0, 1, 2].map(|j| link::mul(a[j], c[j]));
+                    let w = link::neg(link::add(link::add(x, y), z));
                     self.constant([a[0], a[1], a[2], w])
                 });
                 ready = true;
@@ -390,8 +399,11 @@ impl Writer {
             // `f` of the mean of `t`, so each one fades to its OWN mean when a
             // pixel holds a full cell of its slowest leaf.
             TexNode::Smoothstep(t, lo, hi) | TexNode::Clamp(t, lo, hi) => {
-                let t = self.node(t, at)?;
-                let k = self.constant([*lo, *hi, mean(n, at), 0.0]);
+                let inner = t;
+                let t = self.node(inner, at)?;
+                let step = matches!(n, TexNode::Smoothstep(..));
+                let mean = link::mean(step, *lo, *hi, || luminances(inner, at));
+                let k = self.constant([*lo, *hi, mean.unwrap_or_else(|| mean_of(n, at)), 0.0]);
                 let l = format!("aitnaLum({})", t.name);
                 let v = match n {
                     TexNode::Smoothstep(..) => format!("aitnaStep({l}, {k}.x, {k}.y)"),
@@ -411,7 +423,13 @@ impl Writer {
 
 /// The mean luminance of a tree over a domain of many cells: 256 points of a
 /// Halton sequence. A `scale:` leaf reads the whole bounding box.
-fn mean(n: &TexNode, at: Reading) -> f64 {
+fn mean_of(n: &TexNode, at: Reading) -> f64 {
+    let all = luminances(n, at);
+    all.iter().sum::<f64>() / all.len() as f64
+}
+
+/// The luminance of the tree at each point of [`mean_of`].
+fn luminances(n: &TexNode, at: Reading) -> Vec<f64> {
     fn slowest(n: &TexNode) -> f64 {
         let own = match n {
             TexNode::Leaf(s) if s.metric => s.scale,
@@ -431,7 +449,7 @@ fn mean(n: &TexNode, at: Reading) -> f64 {
     let cell = slowest(n);
     let side = if cell.is_finite() { 64.0 / cell } else { 1.0 };
     const N: usize = 256;
-    let sum: f64 = (1..=N)
+    (1..=N)
         .map(|i| {
             let h = [halton(i, 2), halton(i, 3), halton(i, 5)];
             let s = Sample {
@@ -446,8 +464,7 @@ fn mean(n: &TexNode, at: Reading) -> f64 {
             };
             luminance(sample_node_at(n, &s))
         })
-        .sum();
-    sum / N as f64
+        .collect()
 }
 
 /// The shader of a material, from `(channel, tree, reading)`: a channel of
@@ -511,6 +528,7 @@ pub fn lower(channels: &[(&str, &TexNode, Reading)]) -> Option<Lowered> {
     Some(Lowered {
         glsl,
         constants: w.constants,
+        nodes: w.nodes,
         inputs: w.inputs.into_iter().collect(),
     })
 }

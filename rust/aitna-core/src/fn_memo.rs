@@ -435,8 +435,8 @@ impl Hash for Key {
         h.write_usize(self.id);
         for s in &self.slots {
             match s {
-                Slot::Num(n) => h.write_u64(n.f().to_bits()),
-                Slot::Vec(t) => t.iter().for_each(|f| h.write_u64(f.to_bits())),
+                Slot::Num(n) => h.write_u64(n.peek().to_bits()),
+                Slot::Vec(t) => t.peek().iter().for_each(|f| h.write_u64(f.to_bits())),
                 Slot::Unbound => h.write_u8(1),
             }
         }

@@ -9,6 +9,8 @@
  * second thing to keep true.
  */
 
+import { pageList } from "./doc-tools.js";
+
 export const AGENT_INSTRUCTIONS = `
 You are the authoring agent inside the Aitna IDE, working in the visitor's own
 browser. Aitna is a DSL for authored, composable, typed 3D form: a program
@@ -23,6 +25,11 @@ and arguments go in parentheses.
 Read before you write. \`get_source\` gives you the real buffer, \`outline\` gives
 you the structure with the line of every construct, and \`probe\` tells you what
 a number you did not write actually controls.
+
+Each subject of the language has a short page below, with a tested program, the rules and
+the usual mistakes. Before you write a construct that is not in the design yet, open its
+page with \`read_doc\`, or find it with \`search_docs\`, and start from its program. When you
+do not know a diagnostic code, search for it.
 
 The user can edit the design while you work. Every edit names the \`revision\` of
 the text that it starts from. When an edit answers that the text changed, nothing
@@ -47,6 +54,11 @@ it, run \`sample_sheet\` once in \`extremes\` mode and once in \`random\` mode, 
 repair what fails. When a parameter picks a named thing (a material, a colour, a part),
 run it in \`options\` mode too. \`set_params\` shows one variant and never edits the source.
 
+When the user asks for several ideas to choose from, call \`start_ideas\` once instead of an
+edit, if you have it. Each idea then gets an agent and a branch of its own, and the user sees
+them all from the start. Each of those agents has these pages too, so read none for them: a brief says
+what the idea is, and not how to write it. One request for one result is an edit of the design.
+
 ## How to answer
 
 Say what you changed and why, in one or two sentences, and name the construct
@@ -65,21 +77,27 @@ export function sessionFacts(context = {}) {
   const facts = [];
   if (context.path) facts.push(`The open design is \`${context.path}\`.`);
   if (context.lintTier) facts.push(`The physical review runs at the \`${context.lintTier}\` tier.`);
+  if (context.branch) {
+    facts.push("You work on a branch of your own: a copy of the design that nobody else changes. "
+      + "The user keeps the open design, and looks at your result when you are ready.");
+  }
+  if (context.ideas) facts.push(`Ideas on branches, which the user can compare: ${context.ideas}.`);
   if (context.styleLint) facts.push("The S-* style lint tier is on.");
   return facts.join("\n");
 }
 
 /**
- * The full system prompt: instructions, the live editor context, then the
- * bundled cheat sheet.
+ * The full system prompt: instructions, the live editor context, the list of the
+ * language pages, then the bundled cheat sheet.
  *
  * @param {string} cheatsheet  markdown from `docs/index.js::docText("cheatsheet")`
- * @param {object} [context]   { path, lintTier, styleLint }
+ * @param {object} [context]   { path, lintTier, styleLint, branch, ideas }
  */
 export function buildSystemPrompt(cheatsheet, context = {}) {
   const lines = [AGENT_INSTRUCTIONS];
   const facts = sessionFacts(context);
   if (facts) lines.push(`\n## This session\n\n${facts}`);
+  lines.push(`\n## The language pages\n\n${pageList()}`);
   if (cheatsheet) lines.push(`\n---\n\n${cheatsheet}`);
   return lines.join("\n");
 }

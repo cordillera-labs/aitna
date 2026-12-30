@@ -138,6 +138,7 @@ class FnStmt(Node):
     params: List[Tuple[str, str]] = field(default_factory=list)
     ret: Optional[str] = None
     body: Node = None
+    defaults: Dict[str, Node] = field(default_factory=dict)   # param -> its default value
 
 
 @dataclass
@@ -208,10 +209,17 @@ class AttachStmt(Node):
 
 
 @dataclass
-class FinishStmt(Node):             # finish <region> with:<material> [uv:box|triplanar|generated]
+class FinishStmt(Node):             # finish <region> with:<material> [inside:<material>] [uv:box|triplanar|generated]
     target: Node = None            # part name / .front/.back / region selector (Solid|Surface)
     material: Node = None          # an expr of sort Material
     uv: str = ""                   # texture projection hint ("" = backend default)
+    inside: Node = None            # the Material that fills the part; `with:` then covers it
+
+
+@dataclass
+class BreakStmt(Node):              # break <part | [parts] | all> with:fracture(…)
+    target: Node = None            # the parts that break with one set of cracks
+    fracture: Node = None          # a `fracture(…)` call with no solid in it
 
 
 @dataclass
@@ -237,3 +245,13 @@ class ShapeDef(Node):
 @dataclass
 class ExprStmt(Node):
     expr: Node = None
+
+
+def own_loop_name(body, st) -> str:
+    """The name in the own loop of the `spin` `st`: its DOF, as the author wrote it. The
+    joint, where `animate <dof>` does not drive this joint: a param or another joint has
+    that name, or another joint has a DOF of that name (`evaluator.animated_joint`)."""
+    taken = any(isinstance(s, (ParamStmt, JointStmt)) and s.name == st.dof_name
+                or isinstance(s, JointStmt) and s.name != st.name
+                and s.dof_name == st.dof_name for s in body)
+    return st.name if taken else st.dof_name

@@ -415,7 +415,7 @@ hub = shape {
 
 POS["materials"] = """
 asset = shape {
-  part hull = cube(1) |> double_sided(front: outer, back: inner)
+  part hull = quad(1, 1) |> double_sided(front: outer, back: inner)
   part canopy = sphere(0.4)
   part strip = cyl(0.5, 0.1)
   let steel: Material = material(base_colour: (0.55, 0.58, 0.62), metallic: 1, roughness: 0.3)
@@ -962,6 +962,60 @@ tilted = shape {
 }
 """
 
+POS["linear on a face spaces its copies"] = """
+thing = shape {
+  let s = cube(1)
+  part p = linear(count: 3) on (planar(normal: (0, 0, 1)) on s) of { cube(0.1) }
+}
+"""
+
+POS["one name in two shapes, and a joint with the name of its part"] = """
+door = shape {
+  let w = 1
+  part lid = cube(w)
+  joint lid = hinge lid to: axis(segment((0, 0, 0), (0, 0, 1))) -> a: angle in 0..1 rest: 0
+}
+thing = shape {
+  fn w(): Scalar = {
+    let a = 1
+    result a
+  }
+  let a = 2
+  part lid = cube(w() + a)
+}
+"""
+
+POS["connect takes each layout with no body"] = """
+thing = shape {
+  part a = connect(radial(count: 3, radius: 1), radial(count: 3, radius: 1) |> move((0, 0, 1)))
+  part b = connect(linear(count: 3, offset: (1, 0, 0)), grid(rows: 1, cols: 3)) with strut(cyl, 0.04)
+}
+"""
+
+POS["a default value has a prefix minus"] = """
+thing = shape {
+  let w = 2
+  fn f(a: Scalar = -0.1, b: Scalar = -w, v: Vec = -(0, 0, 1)): Solid = cube(5 + a + b) |> move(-v)
+  part p = f()
+  part q = f(1)
+}
+"""
+
+POS["one number stays a uniform size or step"] = """
+thing = shape {
+  part a = cube(0.1) |> scale(2)
+  part b = grid(rows: 2, cols: 2, gap: 1) of { cube(0.1) }
+  part c = linear(count: 3, offset: 0.2) on (planar(normal: (0, 0, 1)) on a) of { cube(0.01) }
+}
+"""
+
+POS["a let with the name x is an axis"] = """
+thing = shape {
+  let x = (0, 0, 1)
+  part p = cube(1) |> rotate(0.25◌, x)
+}
+"""
+
 NEG = {}
 
 NEG["E-ARG stamp by: takes a bare port name"] = ("E-ARG", """
@@ -1086,6 +1140,203 @@ thing = shape {
   let r: Path = elbow(from: (0, 0, 0), via: (0, 0, 1), to: (1, 0, 1), k: 0.2)
   let prof: Surface = disc(0.05)
   part p = sweep(prof) along r
+}
+""")
+NEG["needs: linear in free space has no step"] = ("E-ARG", """
+thing = shape {
+  part p = linear(count: 4) of { cube(0.1) }
+}
+""")
+NEG["needs: gap of linear is for a face"] = ("E-ARG", """
+thing = shape {
+  part p = linear(count: 4, offset: (1, 0, 0), gap: 0.5) of { cube(0.1) }
+}
+""")
+NEG["needs: scatter has no face"] = ("E-ARG", """
+thing = shape {
+  part p = scatter(count: 9) of { sphere(0.01) }
+}
+""")
+NEG["needs: ring has no count"] = ("E-ARG", """
+thing = shape {
+  part p = ring(radius: 1) of { cube(0.1) }
+}
+""")
+NEG["needs: mirror has no body"] = ("E-ARG", """
+thing = shape {
+  part p = mirror(axis: x)
+}
+""")
+NEG["needs: elbow has no corner"] = ("E-ARG", """
+thing = shape {
+  part p = sweep(disc(0.05)) along elbow(from: (0, 0, 0), to: (1, 1, 0))
+}
+""")
+NEG["the axis of rotate is no word"] = ("E-SORT", """
+thing = shape {
+  part p = cube(1) |> rotate(0.25◌, x)
+}
+""")
+NEG["the axis of rotate is no number"] = ("E-SORT", """
+thing = shape {
+  part p = cube(1) |> rotate(0.25◌, 1)
+}
+""")
+NEG["a prefix minus of a solid"] = ("E-SORT", """
+thing = shape {
+  part p = -cube(1)
+}
+""")
+NEG["a prefix minus of a frame"] = ("E-SORT", """
+thing = shape {
+  let f: Frame = frame(origin: (0, 0, 1), normal: (1, 0, 0))
+  part p = cube(1) |> align(-f)
+}
+""")
+NEG["needs: ring has no radius"] = ("E-ARG", """
+thing = shape {
+  part p = ring(count: 6) of { cube(0.1) }
+}
+""")
+NEG["needs: mirror has no axis"] = ("E-ARG", """
+thing = shape {
+  part p = mirror() of { cube(0.1) }
+}
+""")
+NEG["the axis of mirror is a word"] = ("E-ARG", """
+thing = shape {
+  part p = mirror(1) of { cube(0.1) }
+}
+""")
+NEG["one number is no vector: move"] = ("E-SORT", """
+thing = shape {
+  part p = cube(1) |> move(1)
+}
+""")
+NEG["one number is no vector: move of a let"] = ("E-SORT", """
+thing = shape {
+  let k = 2
+  part p = cube(1) |> move(k)
+}
+""")
+NEG["one number is no vector: frame"] = ("E-SORT", """
+thing = shape {
+  part p = cube(1) |> align(frame(origin: (0, 0, 1), normal: 1))
+}
+""")
+NEG["one number is no vector: segment"] = ("E-SORT", """
+thing = shape {
+  part p = sweep(disc(0.05)) along segment(1, (0, 0, 2))
+}
+""")
+NEG["one number is no vector: linear in free space"] = ("E-SORT", """
+thing = shape {
+  part p = linear(count: 3, offset: 1) of { cube(0.1) }
+}
+""")
+NEG["two parts have one name"] = ("E-BIND", """
+thing = shape {
+  part body = cube(1)
+  part body = sphere(0.1) |> move((3, 0, 0))
+}
+""")
+NEG["a let and a part have one name"] = ("E-BIND", """
+thing = shape {
+  let body = 3
+  part body = cube(1)
+}
+""")
+NEG["two shapes have one name"] = ("E-BIND", """
+thing = shape {
+  part a = cube(1)
+}
+thing = shape {
+  part a = cube(2)
+}
+""")
+NEG["two lets of a block have one name"] = ("E-BIND", """
+fn f(): Scalar = {
+  let a = 1
+  let a = 2
+  result a
+}
+thing = shape {
+  part p = cube(f())
+}
+""")
+NEG["two params of a fn have one name"] = ("E-BIND", """
+thing = shape {
+  fn f(a: Scalar, a: Scalar = 2): Solid = cube(a)
+  part p = f(1)
+}
+""")
+NEG["a prefix minus of a default touches its operand"] = ("E-PARSE", """
+thing = shape {
+  fn f(a: Scalar = - 0.1): Solid = cube(1 + a)
+  part p = f()
+}
+""")
+NEG["a solid has no two sides"] = ("E-SORT", """
+thing = shape {
+  part p = cube(1) |> double_sided
+}
+""")
+NEG["connect joins no two points"] = ("E-SORT", """
+thing = shape {
+  part p = connect(point(0, 0, 0), point(0, 0, 1)) with strut(box, 0.1)
+}
+""")
+NEG["a height is a number"] = ("E-SORT", """
+thing = shape {
+  part p = quad(0.1, 0.1) |> extrude((0, 0, 0.1))
+}
+""")
+NEG["a thickness is a number"] = ("E-SORT", """
+thing = shape {
+  part p = cube(1) |> shell((0, 0, 0.1))
+}
+""")
+NEG["an angle of a rotation is a number"] = ("E-SORT", """
+thing = shape {
+  part p = cube(1) |> rotz((0, 0, 1))
+}
+""")
+NEG["revolve takes no solid"] = ("E-SORT", """
+thing = shape {
+  part p = cube(0.1) |> revolve(tau)
+}
+""")
+NEG["revolve takes no curved surface"] = ("E-CAP", """
+thing = shape {
+  part p = polyline([(1, 0, 0), (1, 0, 1)]) |> revolve(tau) |> revolve(tau)
+}
+""")
+NEG["sweep takes no solid"] = ("E-SORT", """
+thing = shape {
+  part p = sweep(cube(1)) along segment((0, 0, 0), (0, 0, 1))
+}
+""")
+NEG["a joint needs to:"] = ("E-DOF", """
+thing = shape {
+  part body = cube(1)
+  part lid = cube(0.5) |> move((0, 0, 1))
+  joint open = hinge lid -> a: angle in 0..1
+}
+""")
+NEG["the name of a joint is no driver"] = ("E-DOF-DRIVER", """
+thing = shape {
+  part body = cube(1)
+  part lid = cube(0.5) |> move((0, 0, 1))
+  joint open = hinge lid to: axis((0, 0, 1)) -> a: angle in 0..1
+  joint bad = spin body to: axis((0, 0, 1)) -> c = open
+}
+""")
+NEG["a part has no such anchor"] = ("E-PORT-MISSING", """
+thing = shape {
+  part body = cube(1)
+  part lid = cube(0.5) |> move((0, 0, 1))
+  part ball = sphere(0.1)
+  attach ball to: body.nothing
 }
 """)
 NEG["E-ARG facing needs inward/outward"] = ("E-ARG", """
@@ -1897,6 +2148,10 @@ for _why, _expr, _code in [
     ("an argument list after the unit", "45°(3)", "E-PARSE"),
     ("a combining mark", "0.25 \u0301", "E-PARSE"),
     ("a divisor", "1/7◌", "E-UNIT-DIV"),
+    # a prefix minus glues to its operand too
+    ("a space after a prefix minus (number)", "- 0.25", "E-PARSE"),
+    ("a space after a prefix minus (grouping)", "2 * - (1 + 2)", "E-PARSE"),
+    ("a space after the second minus", "1 - - 2", "E-PARSE"),
     ("a parenthesized divisor", "1/(7◌)", "E-UNIT-DIV"),
     ("a deeper divisor", "1/(2 + 3*45°)", "E-UNIT-DIV"),
     ("a call inside a divisor", "1/cos(30°)", "E-UNIT-DIV"),
@@ -3103,6 +3358,51 @@ thing = shape {
   part p = cube(1)
 }
 """)
+LINT["degrees in a rotation"] = ("W-RANGE", """
+thing = shape {
+  part p = cube(1) |> rotz(30)
+}
+""")
+LINT["degrees behind a let"] = ("W-RANGE", """
+thing = shape {
+  let a = 360 / 8
+  part p = cube(1) |> rotz(-a)
+}
+""")
+LINT["degrees in revolve"] = ("W-RANGE", """
+thing = shape {
+  part p = polyline([(1, 0, 0), (1, 0, 1)]) |> revolve(360)
+}
+""")
+LINT["degrees by name"] = ("W-RANGE", """
+thing = shape {
+  part p = sector(1, a0: 0, a1: 90) |> extrude(0.1)
+}
+""")
+LINT["degrees in cos"] = ("W-RANGE", """
+thing = shape {
+  part p = cube(1 + cos(60))
+}
+""")
+LINT["degrees for an angle of a fn"] = ("W-RANGE", """
+thing = shape {
+  fn turned(a: angle): Solid = cube(1) |> rotz(a)
+  part p = turned(45)
+}
+""")
+LINT["degrees for the default of a fn"] = ("W-RANGE", """
+thing = shape {
+  fn turned(a: angle = 45): Solid = cube(1) |> rotz(a)
+  part p = turned
+}
+""")
+LINT["degrees in over"] = ("W-RANGE", """
+thing = shape {
+  param spin: angle = 0
+  part p = cube(1) |> rotz(spin)
+  animate spin over 0..360 loop period: 2
+}
+""")
 LINT["ratio outside [0,1]"] = ("W-RANGE", """
 thing = shape {
   param r: ratio in 0..1.5 = 0.5
@@ -3469,6 +3769,86 @@ scanner = shape {
   part head = box((-0.1, -0.1, 0), (0.1, 0.1, 0.2)) |> rotx(tilt) |> rotz(spin)
 }
 """)
+LINT["a density in g/cm³ (W-RANGE)"] = ("W-RANGE", """
+t = shape {
+  part a = cube(1)
+  finish a with: material(density: 7.85)
+}
+""")
+LINT["an animated density (W-ANIM-MATERIAL)"] = ("W-ANIM-MATERIAL", """
+t = shape {
+  param g: scale in 100..900 = 200
+  animate g loop
+  let heavy = material(density: g)
+  part a = cube(1)
+  finish a with: heavy
+}
+""")
+_BREAK = """
+t = shape {
+  let s = cube(1)
+  part a = cube(1)
+  part b = s |> move((2, 0, 0))
+  part d = disc(1) |> move((0, 0, 3))
+  %s
+}
+"""
+for _name, _code, _line in (
+        ("a break of a let", "E-ARG", "break s with: fracture(count: 3)"),
+        ("a break with a solid in it", "E-ARG", "break a with: fracture(b, count: 3)"),
+        ("a break with another head", "E-ARG", "break a with: bevel(0.1)"),
+        ("a break of nothing", "E-ARG", "break [] with: fracture(count: 3)"),
+        ("a break with a wrong setting", "E-ARG", "break a with: fracture(pieces: 3)"),
+        ("a break with a setting that it does not read", "E-ARG", "break a with: fracture(count: 3, nx: 2)"),
+        ("a count for a grid", "E-ARG", "part m = s |> fracture(dist: grid, count: 3)"),
+        ("a grid for voronoi", "E-ARG", "part m = s |> fracture(dist: voronoi, ny: 3)"),
+        ("rows beside a count", "E-ARG", "part m = s |> (panel(count: 3, rows: 3) on (planar(normal: (0, 0, 1)) on s))"),
+        ("a part that breaks two times", "E-ARG", "break [a, a] with: fracture(count: 3)"),
+        ("a break of a sheet", "E-SORT", "break [a, d] with: fracture(count: 3)"),
+        ("a break with no cracks", "E-PARSE", "break a"),
+        ("breakable is break", "E-PARSE", "breakable a with: fracture(count: 3)"),
+        ("map over the pieces", "E-ARG", "part m = map(s |> fracture(count: 3)) of { p: Solid -> p }")):
+    NEG[f"{_name} ({_code})"] = (_code, _BREAK % _line)
+for _line in ("break a with: fracture(count: 3)", "break [a, b] with: fracture(nx: 2, gap: 0.01)",
+              "break a with: fracture()"):
+    POS[_line] = _BREAK % _line
+_INSIDE = """
+t = shape {
+  let pine = material(density: 510)
+  let skin = material(metallic: 1, inside: pine)
+  part a = cube(1)
+  %s
+}
+"""
+for _name, _code, _line in (
+        ("an inside under an inside, by the clause", "E-ARG", "finish a with: pine inside: skin"),
+        ("an inside under an inside, by the key", "E-ARG", "finish a with: material(inside: skin)"),
+        ("an inside of a face", "E-ARG", "finish (faces(a)) with: skin inside: pine"),
+        ("an inside of a face in a list", "E-ARG", "finish [a, (faces(a))] with: skin inside: pine"),
+        ("a cover with a weight", "E-ARG", "finish a with: material(density: 510, inside: pine)"),
+        ("an inside is a material", "E-SORT", "finish a with: skin inside: 3"),
+        ("the inside key is a material", "E-SORT", "finish a with: material(inside: 3)")):
+    NEG[f"{_name} ({_code})"] = (_code, _INSIDE % _line)
+for _name, _line in (("the clause", "finish a with: pine inside: pine"),
+                     ("the key", "finish a with: skin"),
+                     ("a list", "finish a with: [pine, skin] inside: [pine, pine]"),
+                     ("a list of parts", "part b = cube(1) |> move((3, 0, 0))\n  "
+                      "finish [a, b] with: skin inside: [pine, pine]"),
+                     ("the look on a face", "finish (faces(a)) with: skin"),
+                     ("the clause over the key", "finish a with: skin inside: pine")):
+    POS[f"inside: {_name}"] = _INSIDE % _line
+NEG["a density of nothing (E-ARG)"] = ("E-ARG", """
+t = shape {
+  part a = cube(1)
+  finish a with: material(density: 0)
+}
+""")
+NEG["a density is a number (E-SORT)"] = ("E-SORT", """
+t = shape {
+  part a = cube(1)
+  finish a with: material(density: (1, 2, 3))
+}
+""")
 LINT["where false by the third number of max (W-WHERE-REST)"] = ("W-WHERE-REST", """
 thing = shape {
   param w: length in 0..1 = 0.5
@@ -3663,6 +4043,15 @@ thing = shape {
   param lift: distance in 0..0.2 = 0
   part p = cyl(0.3, 0.2) |> move((0, 0, lift))
   animate lift over 0..0.2 pingpong ease: sine.inOut
+}
+""")
+IMPROVE["animate a param with the name of a DOF (I-ANIM-NAME)"] = ("I-ANIM-NAME", """
+valve = shape {
+  param q: angle in 0..1 = 0
+  part hub = cyl(1, 2)
+  part vane = cube(1) |> rotz(q)
+  joint turn = hinge hub to:axis(segment((0, 0, 0), (0, 0, 1))) -> q: angle in 0..1 rest: 0
+  animate q loop period: 1
 }
 """)
 IMPROVE["incommensurate periods blow up the shared loop (I-ANIM-LCM)"] = ("I-ANIM-LCM", """
@@ -4415,6 +4804,16 @@ g = shape {
 # NO_LINT — assert a WARNING/lint code does NOT fire (the no-false-positive guard for
 # lints, as NO_IMPROVE is for improvements).
 NO_LINT = {}
+NO_LINT["a plain angle within one turn"] = ("W-RANGE", """
+thing = shape {
+  part p = cube(1) |> rotz(-4) |> rotx(6.28)
+}
+""")
+NO_LINT["angles beyond one turn that name their unit"] = ("W-RANGE", """
+thing = shape {
+  part p = cube(1) |> rotz(2 * tau) |> rotx(400°) |> roty(3◌)
+}
+""")
 # W-REL-STAMP fires only on the AND of (surviving attach subject) ∧ (referenced in a
 # stamp body). A plain mirror/ring of an UNATTACHED part is the common correct idiom —
 # never warn; and a legit stamp of a DIFFERENT part sitting near an attach must not
@@ -5941,8 +6340,8 @@ bad = shape {
 
 # The texture-sort plan, step 0 closed the hole where `0.5 * t` fell through to
 # the numeric case and checked as a Scalar (the evaluator dropped `t`). Step 2
-# (ruling R5) fills it: `*`, `+` and `-` are the lifted ring operations. `/` and
-# a unary `-` stay E-SORT, and a Material has no operator at all.
+# (ruling R5) fills it: `*`, `+` and `-` are the lifted ring operations, and `-t` is
+# `t * -1`. `/` stays E-SORT, and a Material has no operator at all.
 POS["a scalar times a Texture (the lifted ring product, step 2)"] = """
 ok = shape {
   let t: Texture = texture(pattern: noise, scale: 8)
@@ -5958,12 +6357,14 @@ bad = shape {
   finish body with:material(normal: a + b)
 }
 """
-NEG["E-SORT a negated Texture (unary minus is not a texture operation)"] = ("E-SORT", """
-bad = shape {
-  part body = box((0, 0, 0), (1, 1, 1))
-  finish body with:material(roughness: -texture(pattern: noise, scale: 8))
+POS["a prefix minus is a multiplication by -1, on each sort that has it"] = """
+ok = shape {
+  param k: angle in -(0..1) = 0
+  let v = (0, 0, 1)
+  part body = box((0, 0, 0), (1, 1, 1)) |> move(-v) |> move(-(1, 0, 0)) |> rotz(k)
+  finish body with:material(normal: -texture(pattern: noise, scale: 8))
 }
-""")
+"""
 NEG["E-SORT a Texture divided by a number"] = ("E-SORT", """
 bad = shape {
   part body = box((0, 0, 0), (1, 1, 1))
@@ -8330,6 +8731,12 @@ bad = shape {
              r_dir is not None and abs(r_dir[0]) < 0.1 and r_dir[2] < -0.9,
              f"+X maps to {r_dir} (a 90° turn about Y should give ~(0,0,-1))")
 
+    # a basis member of a Frame gives its direction where a vector goes (AF-414)
+    r_dir = _xf_dir("let f: Frame = frame(origin: (0, 0, 3), normal: (1, 0, 0), up: (0, 0, 1))\n"
+                    "d = shape { part p = cube(1) |> rotate(tau / 4, f.up) }", (1.0, 0.0, 0.0))
+    geo_want("rotate about f.up turns +X to +Y",
+             r_dir is not None and abs(r_dir[0]) < 1e-9 and abs(r_dir[1] - 1) < 1e-9, str(r_dir))
+
     # build-time E-CAP: metric gap on a curved/non-metric surface rejects at eval
     try:
         _leaves("""d = shape {
@@ -8443,7 +8850,10 @@ t = shape {
     values = {"a": "a", "b": "b", "inner": "0.1", "outer": "0.2", "height": "1", "r": "0.1", "R": "1"}
     for word, new in sorted(vocab.NAME_ALIASES.items()):
         for code in re.findall("`([^`]*)`", new):
-            if " " not in code:                    # one head: its signature row says that it exists
+            if code.startswith("break "):
+                res = check_text(f"s = shape {{\n  part a = cube(1)\n  {code}\n}}\n", word)
+                ok, rep = res.valid, f"{code}: {res.report()}"
+            elif " " not in code:                  # one head: its signature row says that it exists
                 ok, rep = code in vocab.SIGNATURES, code
             else:
                 expr = re.sub(r"\b[A-Za-z]+\b", lambda m: values.get(m[0], m[0]), code)

@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
+import { CUP, HANDLE, LID, ide, history, waitCount, ready, openCup, showSource, type, continueFrom, source, call, DONE, connectAgent, gate } from "./design.mjs";
 import { openExample, startBrowserHarness } from "./harness.mjs";
 
 let harness;
@@ -12,47 +13,7 @@ before(async () => { harness = await startBrowserHarness(); });
 after(async () => { await harness?.close(); });
 
 const TIMEOUT = { timeout: 240_000 };
-const CUP = `cup = shape {
-  param bulge: ratio in 0..1 = 0.6
-  param size: ratio in 0..1 = 0.5
-  part body = cube((0.2 + bulge, 0.4, size + 0.2))
-}
-`;
-const HANDLE = CUP.replace("\n}", "\n  part handle = sphere(0.2) |> move((0.5, 0, 0))\n}");
-const LID = CUP.replace("\n}", "\n  part lid = cube((0.5, 0.5, 0.05)) |> move((0, 0, 0.6))\n}");
-
-const ide = (page, fn, arg) => page.evaluate(fn, arg);
-const history = (page) => ide(page, () => window.__ideTest.historyState());
 const labels = async (page) => (await history(page)).versions.map((v) => v.label);
-// `stored` is false when the storage refuses the newest one.
-const waitCount = (page, n, stored = true) => page.waitForFunction(([count, all]) => {
-  const versions = window.__ideTest.history.handle()?.versions;
-  return versions?.size === count && !(all && [...versions.values()].some((v) => v.unsaved));
-}, [n, stored], { timeout: 60_000 });
-const ready = (page, path = "cup.aitna") => page.waitForFunction((name) => {
-  const state = window.__ideTest.getState();
-  return state.path === name && state.asset && !window.__ideTest.isBuilding()
-    && window.__ideTest.history.handle()?.versions.size > 0;
-}, path, { timeout: 90_000 });
-async function openCup(page, source = CUP) {
-  await ide(page, async (text) => {
-    await window.__ideTest.importDesign("cup.aitna", text);
-    await window.__ideTest.openFile("cup.aitna");
-  }, source);
-  await ready(page);
-  await waitCount(page, 1);
-}
-// A click on the button of the open tab closes the pane.
-const showSource = (page) => ide(page, () => window.__ideTest.setPaneView("source", true));
-// A real edit in the editor: one paste, as a person does it.
-async function type(page, source) {
-  await showSource(page);
-  await page.click(".cm-content");
-  await page.keyboard.press("Control+A");
-  await page.keyboard.insertText(source);
-}
-const continueFrom = (page, id) => ide(page, (v) => window.__ideTest.history.continueFrom(v), id);
-const source = (page) => ide(page, () => window.__ideTest.getState().source);
 // Count the writes of the design to the browser storage from now on. Answers the number of `param
 // bulge` in each of them.
 async function watchSaves(page) {
@@ -249,34 +210,6 @@ test("Escape in a drag on a number, and a drag that ends where it began, change 
   assert.equal(await source(page), WIDE, "Ctrl+Z undoes the edit before the two drags");
 });
 
-// A model that gives `answers`, one for each call. An answer can be a function, which the test can hold.
-const call = (name, args) => ({ choices: [{ finish_reason: "tool_calls", message: { role: "assistant",
-  content: "", tool_calls: [{ id: `${name}${Math.random()}`, type: "function", function: { name, arguments: JSON.stringify(args) } }] } }] });
-const DONE = { choices: [{ finish_reason: "stop", message: { role: "assistant", content: "Done." } }] };
-// The model names the last revision that a tool gave it, and it reads the source first when it has none.
-// Answers the list of the tool results that the model got.
-const WRITES = ["set_source", "edit_source", "apply_rewrite"];
-async function connectAgent(page, answers) {
-  const heard = [];
-  await page.route("**/fake-model/chat/completions", async (route) => {
-    const results = route.request().postDataJSON().messages.filter((m) => m.role === "tool").map((m) => m.content);
-    heard.splice(0, Infinity, ...results);
-    let answer = answers.shift();
-    if (typeof answer === "function") answer = await answer();
-    const tool = answer.choices[0].message.tool_calls?.[0].function;
-    if (WRITES.includes(tool?.name)) {
-      const revision = results.join("\n").match(/"revision":\s*"[^"]+"/g)?.at(-1).split('"').at(-2);
-      if (revision) tool.arguments = JSON.stringify({ ...JSON.parse(tool.arguments), revision });
-      else { answers.unshift(answer); answer = call("get_source", {}); }
-    }
-    await route.fulfill({ json: answer }).catch(() => {});
-  });
-  await ide(page, () => localStorage.setItem("aitna-ide-agent", JSON.stringify({ connector: "openai",
-    baseUrl: `${location.origin}/fake-model`, model: "m", remember: true, apiKey: "k" })));
-  await page.reload({ waitUntil: "load" });
-  await ready(page);
-  return heard;
-}
 // An agent of the browser: the tools that the editor registers.
 async function openOutside(page) {
   await page.addInitScript(() => {
@@ -293,7 +226,6 @@ const ask = (page, text) => ide(page, (request) => {
 }, text);
 const waitCheckpoints = (page, n) => page.waitForFunction((count) =>
   [...window.__ideTest.history.handle().versions.values()].filter((v) => v.checkpoint).length === count, n, { timeout: 60_000 });
-const gate = () => { let open; const wait = new Promise((go) => { open = go; }); return { wait, open }; };
 const makers = async (page) => (await history(page)).versions.map((v) => [v.by, v.checkpoint, v.name]);
 // The items of the tree in the page: the text of a row, or the name of a card.
 const items = (page) => ide(page, () => [...document.querySelectorAll(".hist-card")]

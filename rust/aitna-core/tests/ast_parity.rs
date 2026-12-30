@@ -116,7 +116,16 @@ fn tag_str(t: NamedTag) -> &'static str {
 fn cs(s: &Stmt) -> Value {
     match &s.kind {
         StmtKind::Let { name, ann, value } => json!(["let", name, ostr(ann), cx(value)]),
-        StmtKind::Fn { name, params, ret, body } => json!(["fn", name, params, ret, cx(body)]),
+        StmtKind::Fn { name, params, ret, body, defaults } => {
+            let param = |(p, sort): &(String, Option<String>)| {
+                match defaults.iter().find(|(q, _)| q == p) {
+                    Some((_, e)) => json!([p, sort, cx(e)]),
+                    None => json!([p, sort]),
+                }
+            };
+            let params: Vec<Value> = params.iter().map(param).collect();
+            json!(["fn", name, params, ret, cx(body)])
+        }
         StmtKind::Param {
             name,
             kind,
@@ -127,11 +136,17 @@ fn cs(s: &Stmt) -> Value {
         StmtKind::Named { tag, name, value } => json!([tag_str(*tag), name, cx(value)]),
         StmtKind::Def { name, value } => json!(["def", name, cx(value)]),
         StmtKind::Emit(e) => json!(["emit", cx(e)]),
+        StmtKind::Break { subject, fracture } => json!(["break", cx(subject), cx(fracture)]),
         StmtKind::Finish {
             subject,
             material,
+            inside,
             uv,
-        } => json!(["finish", cx(subject), opt(material), ostr(uv)]),
+        } => {
+            let mut row = vec![json!("finish"), cx(subject), opt(material), ostr(uv)];
+            row.extend(inside.as_ref().map(cx));
+            json!(row)
+        }
         StmtKind::Relief {
             kind,
             subject,
