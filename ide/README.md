@@ -492,6 +492,22 @@ clip. The line under it states the count for the open design, from the core that
 writes the file. The browser remembers the choice. The live view does not read it.
 The export runs on a worker of its own, so the view stays usable during a long one.
 
+A design with a `break` gives a second file, `NAME.pieces.glb`, as `aitna export glb` does. A browser may ask
+once if the page can save more than one file.
+
+## The pieces of a `break`
+
+A design with a `break` shows the slider `pieces` in the viewport. At 0 the model is whole. As the value goes up, each piece
+moves from the middle of its break, along the line to its own centre. The slider belongs to the view: it changes no
+program and no export, and the history does not record it.
+
+`src/view/explosion.js` holds all of it. The first move of the slider asks the worker of the export for the file
+of the pieces (`pieces_glb_with_overlays`), so a design that nobody pulls apart pays nothing. The crate of the gallery takes
+about 4 s. After an edit the old pieces stay until the new ones are ready, and one request runs at a time.
+The pieces ride on the first part of the break, so a joint and the clock move them.
+
+A click on a piece selects nothing: the pieces are no parts of the program.
+
 ## Share by URL
 
 `share` computes a link that carries the whole design: source, camera pose,

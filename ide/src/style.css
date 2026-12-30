@@ -564,6 +564,17 @@ body.resizing #gl { pointer-events: none; }
 #viewport-feedback.warn { color: var(--warn); border-color: var(--warn); }
 #viewport-feedback.err { color: var(--err); border-color: var(--err); }
 
+/* the pieces of a `break` (`view/explosion.js`) */
+#explosion-bar {
+  position: absolute; z-index: 7; left: 50%; bottom: 10px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 8px; padding: 5px 12px; max-width: calc(100% - 20px);
+  color: var(--text); font-size: 12px; border: 1px solid var(--edge); border-radius: 16px;
+  background: color-mix(in srgb, var(--panel) 92%, transparent); box-shadow: 0 3px 12px #0007;
+}
+#explosion-bar[hidden] { display: none; }
+#explosion-bar input { width: min(180px, 34vw); }
+#explosion-bar .explosion-note { min-width: 62px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 /* Ruling P3: the render-state badge. It shows only after a short delay, so a
    build that finishes fast does not make it flash on each edit. */
 #render-state {
@@ -1361,6 +1372,7 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
 
   #viewport-context { top: 8px; left: 8px; max-width: calc(100% - 16px); }
   #staged-bar { top: 8px; left: 8px; max-width: calc(100% - 60px); font-size: 11px; }
+  #explosion-bar { top: 46px; bottom: auto; }
   #viewport-feedback { bottom: 111px; left: 8px; max-width: calc(100% - 16px); }
   #render-state { bottom: 111px; right: 8px; }
   #motion-state { bottom: 145px; right: 8px; }

@@ -26,6 +26,8 @@
 //   op "init"     { module } — a compiled module (`shared-module.js`), before every
 //                 other message. It has no reply
 //   op "realize"  { source, path, params, overlays, target }
+//   op "pieces"   { source, path, params, overlays, target, size } — the GLB of the pieces
+//                 of each `break`; its `buf` is empty when nothing breaks
 //   op "check"    { source, path, overlays, styles }
 //   op "ir"       { source, path, params, overlays }
 //   op "tracks"   { source, path, params, overlays, samples }
@@ -360,6 +362,12 @@ self.onmessage = async (ev) => {
       const r = realize(mod, msg);
       const { transfer, ...body } = r;
       self.postMessage({ id, ...body }, transfer || []);
+      return;
+    }
+    if (op === "pieces") {
+      const { buffer } = mod.pieces_glb_with_overlays(msg.source, msg.path, JSON.stringify(msg.params || {}),
+        JSON.stringify(msg.overlays || {}), msg.target || "generic", msg.size || undefined);
+      self.postMessage({ id, ok: true, buf: buffer }, [buffer]);
       return;
     }
     let json;

@@ -1,0 +1,156 @@
+/**
+ * The explosion slider: for a design with a `break`, the viewport can pull its pieces apart.
+ *
+ * It is a control of the VIEW. It changes no program, no param and no export. At 0 the
+ * viewport shows the model itself. Above 0 it shows the pieces in place of the parts that
+ * break: each piece moves from the middle of its break, along the line to its own centre.
+ *
+ * The pieces are the file that `aitna export glb` writes beside the model
+ * (`rust/aitna-wasm/src/realize/pieces_glb.rs`). The first move of the slider asks for it, so a
+ * design that nobody pulls apart pays nothing. A new program makes new pieces: the old ones stay
+ * until they arrive, and one request runs at a time, so a fast slider of a param makes no queue.
+ *
+ * The seam to the renderer is small: `scene`, `request` and `restOf` of the design on screen,
+ * and two calls, `program` and `frame`. This module knows no build and no pose engine.
+ */
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { slideTrack } from "../slide.js";
+
+// glTF has Y up, and the scene of the editor has Z up
+const Z_UP = new THREE.Matrix4().makeRotationX(Math.PI / 2);
+const matrix = (m) => (m ? new THREE.Matrix4().set(...m) : new THREE.Matrix4());
+
+export class Explosion {
+  #scene; #request; #restOf; #bar; #input; #note;
+  #breaks = [];            // the parts of each `break`, as the pose engine names them
+  #key = "";               // the program that they come from
+  #pieces = [];            // { group, parts, rest, nodes: [{ node, home, away }] }, one for each `break`
+  #made = "";              // the program of `#pieces`
+  #busy = false;
+
+  /**
+   * `request()` resolves to the bytes of the pieces, or to `{ error }`. `restOf(part)` is the
+   * place where the part rests, as 16 numbers by rows, or nothing for a part that no joint moves.
+   */
+  constructor({ scene, bar, request, restOf }) {
+    this.#scene = scene;
+    this.#request = request;
+    this.#restOf = restOf;
+    this.#bar = bar;
+    this.#input = Object.assign(document.createElement("input"),
+      { type: "range", min: 0, max: 1, step: 0.01, value: 0, id: "explosion-slider" });
+    this.#input.setAttribute("aria-label", "pull the pieces apart");
+    this.#note = document.createElement("span");
+    this.#note.className = "explosion-note";
+    const label = document.createElement("label");
+    label.htmlFor = this.#input.id;
+    label.textContent = "pieces";
+    label.title = "pull the pieces of the break apart. The design does not change";
+    bar.replaceChildren(label, slideTrack(this.#input), this.#note);
+    this.#input.addEventListener("input", () => this.#load());
+  }
+
+  get value() { return Number(this.#input.value); }
+
+  /** What the viewport shows now, for a test. */
+  state() {
+    return { shown: !this.#bar.hidden, value: this.value, note: this.#note.textContent,
+      pieces: this.#pieces.flatMap((b) => b.nodes.map(({ node }) => (
+        node.getWorldPosition(new THREE.Vector3()).toArray()))) };
+  }
+
+  /** The program of the design. `breaks` lists the parts of each `break`; `key` changes with the program. */
+  program(breaks, key) {
+    if (key === this.#key) return;
+    this.#breaks = breaks;
+    this.#key = key;
+    this.#bar.hidden = !breaks.length;
+    this.#note.textContent = "";
+    if (breaks.length) {
+      this.#load();
+    } else {
+      this.#input.value = 0;
+      this.#show([], "");
+    }
+  }
+
+  async #load() {
+    if (this.#busy || !this.value || this.#made === this.#key) return;
+    const [key, breaks] = [this.#key, this.#breaks];
+    const rests = breaks.map((parts) => matrix(this.#restOf(parts[0])));
+    this.#busy = true;
+    this.#note.textContent = "breaking…";
+    let answer;
+    try {
+      answer = await this.#request();
+      if (!answer.error) answer = { root: (await new GLTFLoader().parseAsync(answer, "")).scene };
+    } catch (e) {
+      answer = { error: String(e?.message || e) };
+    }
+    this.#busy = false;
+    if (key !== this.#key) {               // the program changed while the pieces were made
+      if (answer.root) release(answer.root);
+      this.#load();
+      return;
+    }
+    this.#show(breaks.map((parts, i) => {
+      const nodes = (answer.root?.children ?? []).filter((n) => n.userData.aitna_break === i);
+      const middle = nodes.reduce((sum, n) => sum.add(n.position), new THREE.Vector3())
+        .divideScalar(Math.max(1, nodes.length));
+      const group = new THREE.Group();
+      group.matrixAutoUpdate = false;
+      return { group, parts, rest: rests[i].invert(), nodes: nodes.map((node) => {
+        const home = node.position.clone();
+        group.add(node);
+        return { node, home, away: home.clone().sub(middle) };
+      }) };
+    }).filter((b) => b.nodes.length), key);
+    const count = this.#pieces.reduce((n, b) => n + b.nodes.length, 0);
+    this.#note.textContent = answer.error?.slice(0, 120) ?? `${count} piece${count === 1 ? "" : "s"}`;
+  }
+
+  // Take `pieces` in place of the old ones.
+  #show(pieces, key) {
+    for (const { group, parts } of this.#pieces) {
+      this.#scene.remove(group);
+      release(group);
+      this.#left.push(...parts);
+    }
+    this.#pieces = pieces;
+    this.#made = key;
+    for (const { group } of pieces) {
+      group.visible = false;
+      this.#scene.add(group);
+    }
+  }
+
+  #left = [];              // the parts that old pieces hid: the next frame shows them again
+
+  /**
+   * One frame. `placeOf(part)` is the place of a part now, as `restOf`; `meshesOf(part)` are its
+   * meshes. The pieces ride on the first part of the break.
+   */
+  frame(placeOf, meshesOf) {
+    for (const part of this.#left.splice(0)) for (const mesh of meshesOf(part)) mesh.visible = true;
+    const apart = this.value;
+    for (const { group, parts, rest, nodes } of this.#pieces) {
+      group.visible = apart > 0;
+      for (const part of parts) for (const mesh of meshesOf(part)) mesh.visible = apart === 0;
+      if (!apart) continue;
+      group.matrix.copy(matrix(placeOf(parts[0]))).multiply(rest).multiply(Z_UP);
+      group.matrixWorldNeedsUpdate = true;
+      for (const { node, home, away } of nodes) node.position.copy(home).addScaledVector(away, apart);
+    }
+  }
+}
+
+function release(root) {
+  root.traverse((o) => {
+    o.geometry?.dispose();
+    for (const m of [o.material ?? []].flat()) {
+      for (const v of Object.values(m)) if (v?.isTexture) { v.dispose(); v.source?.data?.close?.(); }
+      m.dispose();
+    }
+  });
+}

@@ -33,7 +33,7 @@
 //! f32 position cast glTF requires — is IEEE round-to-nearest on every target.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use aitna_core::anim::{
     bake_clips_shared, bake_material_clips, bake_named_clips, GltfClip, KeyRate, MaterialClip,
@@ -246,24 +246,10 @@ pub fn realize_glb_with_overlays(
             Ok(k) => k,
             Err(e) => return fail(e),
         };
-        let overlays: HashMap<String, String> = if overlays_json.trim().is_empty() {
-            HashMap::new()
-        } else {
-            match serde_json::from_str(overlays_json) {
-                Ok(o) => o,
-                Err(e) => return fail(format!("overlays: {e}")),
-            }
+        let (base_dir, resolver) = match workspace(path, overlays_json) {
+            Ok(w) => w,
+            Err(e) => return fail(e),
         };
-        // A virtual workspace root; every overlay path is taken relative to it —
-        // the same convention `check_module` uses, so the IDE's ONE overlay map
-        // serves both the check path and this one unchanged.
-        let root = Path::new("/ws");
-        let mut resolver = aitna_core::modules::Resolver::confined(root);
-        for (rel, contents) in &overlays {
-            resolver.add_overlay(root, rel, contents);
-        }
-        let base_dir = root.join(path);
-        let base_dir = base_dir.parent().unwrap_or(root).to_path_buf();
         realize_envelope(
             src,
             path,
@@ -276,6 +262,27 @@ pub fn realize_glb_with_overlays(
             keys,
         )
     })
+}
+
+/// The virtual workspace root `/ws` with its files: the directory of `path`, and the resolver.
+/// Every overlay path is relative to the root, the same convention that `check_module` uses, so
+/// the ONE overlay map of the IDE serves the check and each export.
+fn workspace(
+    path: &str,
+    overlays_json: &str,
+) -> Result<(PathBuf, aitna_core::modules::Resolver), String> {
+    let overlays: HashMap<String, String> = if overlays_json.trim().is_empty() {
+        HashMap::new()
+    } else {
+        serde_json::from_str(overlays_json).map_err(|e| format!("overlays: {e}"))?
+    };
+    let root = Path::new("/ws");
+    let mut resolver = aitna_core::modules::Resolver::confined(root);
+    for (rel, contents) in &overlays {
+        resolver.add_overlay(root, rel, contents);
+    }
+    let base = root.join(path).parent().unwrap_or(root).to_path_buf();
+    Ok((base, resolver))
 }
 
 /// The refusal of a fixed raster side that no export takes.
