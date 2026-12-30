@@ -7072,9 +7072,6 @@ class Checker:
                             self.err("E-SORT",
                                      f"{h} points must be (x,y,z) vectors, got "
                                      f"{st.sort} (`{h} [(x,y,z), …]`)", it)
-            if h == "elbow":
-                # `k:` is the deprecated alias of `fillet:` (I-FILLET)
-                self._suggest_fillet(e, "elbow")
             for p in e.pos: self.infer(p)
             self._infer_named(e)
             return T(PATH, FRAMED)
@@ -7568,8 +7565,7 @@ class Checker:
             # coplanar planar surfaces; `fillet:` rounds solid seams (rolling-ball
             # closing). Paths/mixed → E-SORT; curved surfaces → E-CAP. (§3.5/§6/§9.5)
             self._infer_named(e)
-            self._suggest_fillet(e, h)
-            rounded = "fillet" in e.named or "k" in e.named   # k: kept as a deprecated alias
+            rounded = "fillet" in e.named
             ops = self._weld_operands(e)
             sorts = {o.sort for o in ops if o is not None and o.sort not in ("Any", EMPTY)}
             if not sorts:                                     # unresolved/empty → tolerate
@@ -7591,10 +7587,7 @@ class Checker:
                          f"weld ∪-folds solids or coplanar planar surfaces, not {s} "
                          f"(∪ is undefined on {s}) (§6)", e)
                 return T(SOLID, FIELD, FACES, EDGES)
-            if rounded:
-                if any(o is not None and not o.has(FIELD) for o in ops):
-                    self.err("E-CAP",
-                             "a rounded weld (`fillet:`) needs Field elements (§5)", e)
+            if rounded:                                       # each solid has a distance
                 return T(SOLID, FIELD)                        # rounded fold drops Faces/Edges
             field = all(o is not None and o.has(FIELD) for o in ops)
             return T(SOLID, *([FACES, EDGES] + ([FIELD] if field else [])))
@@ -7614,8 +7607,7 @@ class Checker:
             if any(o.sort in (SURFACE, PATH) for o in (parg(0), parg(1))):
                 self.err("E-SORT", "smoothmin blends two solids, and a flat shape or a path "
                          "has no inside: write `extrude(h)` or `thicken(t)` first", e)
-            self._infer_named(e)              # `k:` smoothness (NOT fillet: — a smin
-                                              # has no geometric radius, so no I-FILLET)
+            self._infer_named(e)              # `k:` is a smoothness, and `fillet:` a radius
             return T(SOLID, FIELD)            # smooth-min drops Faces/Edges
         if h == "fuse":
             for p in e.pos: self.infer(p)
@@ -7951,16 +7943,6 @@ class Checker:
         # the second operand of `bevel` and `round` is a size or an edge selector
         if second is not None and second.sort in NUMERIC and {"radius", "fillet"} & set(e.named):
             self.err("E-ARG", vocab.two_sizes(e.head), e)
-
-    def _suggest_fillet(self, e: A.Call, head: str):
-        # `k:` is a deprecated alias for the rounded-seam radius; the canonical name
-        # is `fillet:` (the same word weld/elbow use). Carry the exact rewrite.
-        if "k" in e.named and "fillet" not in e.named:
-            v = self._render(e.named["k"])
-            self.err("I-FILLET",
-                     f"`{head}(… k:{v})` — `k` is the rounded-seam radius; prefer the "
-                     f"canonical `fillet:{v}` (the name `weld`/`elbow` use). "
-                     f"Rewrite `k:{v}` → `fillet:{v}`.", e)
 
     def _weld_operands(self, e: A.Call):
         """Element Types a `weld` folds: from a list literal (`weld [a,b]`, items

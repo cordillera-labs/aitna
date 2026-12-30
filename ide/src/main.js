@@ -54,10 +54,22 @@ import { slideTrack } from "./slide.js";
 import { callWorker, makeWorkerClient, respawnClient, spawnClient } from "./worker-client.js";
 import { docText, DOC_LABEL } from "./docs/index.js";
 import { installAgentPanel } from "./agent/panel.js";
+import { takeOAuthReturn } from "./agent/openrouter.js";
 import { shouldCheck, isStale, shouldNotify } from "./version-check.js";
 import { DirectScene } from "./three-target.js";
 import { VIEWPORT_RENDERER_KEY, initialViewportRenderer, isViewportRenderer }
   from "./renderer-setting.js";
+
+// A return from the OpenRouter sign-in: take the code out of the address bar
+// before any other code of this page runs.
+const oauthReturn = (() => {
+  try {
+    // `window.history`: here, the name `history` is the undo history of the editor.
+    return takeOAuthReturn({ location, history: window.history, storage: sessionStorage });
+  } catch {
+    return null;   // a browser that refuses `sessionStorage` cannot start the sign-in
+  }
+})();
 
 // ------------------------------------------------------------ state --------
 // The client-side realizer runs in a Web Worker (see `wasmRealize` /
@@ -1117,6 +1129,19 @@ async function openStartFile() {
     : designs[0] || (FIRST_EXAMPLE ? EX_PREFIX + FIRST_EXAMPLE : null);
   if (!start) return;
   await openFile(start);
+}
+
+// Boot after the OpenRouter sign-in (`prepareRedirect` made the record).
+async function reopenAfterRedirect(resume) {
+  if (!resume) return false;
+  const designs = await loadFileList();
+  if (resume.shared) {
+    await openSharedDesign(resume.shared);
+    return true;
+  }
+  if (!resume.path || !(isExample(resume.path) || designs.includes(resume.path))) return false;
+  await openFile(resume.path);
+  return true;
 }
 
 // Boot: a `#a1.…` fragment opens as a TRANSIENT read-only buffer (plan §6.7)
@@ -3169,11 +3194,18 @@ function renderCandidates() {
     row.className = "pp-cand" + (i === paint.sel ? " sel" : "");
     const badge = c.kind === "isolable" ? "name"
       : c.family ? "family" : "single";
-    row.innerHTML =
-      `<div class="pp-cand-main"><span class="pp-cand-label">${candLabel(c)}</span>` +
-      `<span class="pp-cand-badge ${badge}">${badge}</span></div>` +
-      `<div class="pp-cand-sub"><code>${c.text || "name → faces from …"}</code>` +
-      `<span class="pp-cand-n">${c.faces}f</span></div>`;
+    // The texts come from the source, and a shared design is not ours: text nodes only.
+    const node = (tag, className, text) => {
+      const n = document.createElement(tag);
+      n.className = className;
+      n.textContent = text;
+      return n;
+    };
+    const main = node("div", "pp-cand-main", "");
+    main.append(node("span", "pp-cand-label", candLabel(c)), node("span", `pp-cand-badge ${badge}`, badge));
+    const sub = node("div", "pp-cand-sub", "");
+    sub.append(node("code", "", c.text || "name → faces from …"), node("span", "pp-cand-n", `${c.faces}f`));
+    row.append(main, sub);
     row.onclick = () => selectCandidate(i);
     row.onmouseenter = () => showPaintHighlight(c, paint.part);
     row.onmouseleave = () => {
@@ -3229,7 +3261,7 @@ async function paintPick(clientX, clientY) {
               normal: [nLocal.x, nLocal.y, nLocal.z], candidates: cands.list, sel: 0 };
     // fill the material palette from the live buffer; default to the first
     const mats = materialNames(getSourceForPath(scenePath || curPath));
-    paintEls.matList.innerHTML = mats.map((n) => `<option value="${n}">`).join("");
+    paintEls.matList.replaceChildren(...mats.map((n) => new Option("", n)));
     if (!paintEls.mat.value && mats.length) paintEls.mat.value = mats[0];
     renderCandidates();
     if (paint.candidates.length) {
@@ -3267,7 +3299,7 @@ function openNamedPaint(name) {
   paintEls.part.textContent = name;
   paintEls.name.value = "";
   const mats = materialNames(getSourceForPath(scenePath || curPath));
-  paintEls.matList.innerHTML = mats.map((n) => `<option value="${n}">`).join("");
+  paintEls.matList.replaceChildren(...mats.map((n) => new Option("", n)));
   paintNote(`re-paint “${name}” — pick a material`);
   paintEls.mat.focus();
 }
@@ -6202,7 +6234,8 @@ function loadDoc(name, el) {
     el.innerHTML = `<div class="md">${marked.parse(text)}</div>`;
   }).catch((e) => {
     docCache.delete(name);
-    el.innerHTML = `<div class="doc-error">failed to load: ${e.message}</div>`;
+    el.innerHTML = '<div class="doc-error"></div>';
+    el.firstChild.textContent = `failed to load: ${e.message}`;
   });
 }
 
@@ -6543,8 +6576,28 @@ const agentHost = {
   },
 };
 
+// Before the page goes to another site (the OpenRouter sign-in): write the designs,
+// and record which design to open again. A shared design is not in the workspace, so
+// its whole payload travels in the record.
+async function prepareRedirect() {
+  // The first pass forks an edited example, the second writes what is left.
+  await autosave();
+  await autosave();
+  const unsaved = (dirty && !isShared(curPath))
+    || [...dirtyPaths].some((p) => !isShared(p) && !isExample(p));
+  if (unsaved) throw new Error("the browser did not save your design. Save it first.");
+  return {
+    path: curPath,
+    search: location.search,
+    hash: location.hash,
+    shared: isShared(curPath) ? await buildSharePayload(true) : null,
+  };
+}
+
 const agentPanel = installAgentPanel({
   host: agentHost,
+  prepareRedirect,
+  reveal: () => { setSideTab("chat"); setSideOpen(true); },
   getContext: () => ({
     path: curPath ? displayName(curPath) : null,
     lintTier,
@@ -7440,11 +7493,13 @@ requestAnimationFrame(tick);
 //   3. the wasm bundle, from an idle callback, AFTER the editor is interactive.
 // The multi-MB binary is not on the first-paint path and must stay off it.
 // A `#a1.…` link takes priority over the visitor's own last design — it opens
-// as the transient shared buffer instead (plan §6.7).
+// as the transient shared buffer instead (plan §6.7). A return from the OpenRouter
+// sign-in takes priority over both: it opens the design the visitor left.
 (async () => {
+  if (await reopenAfterRedirect(oauthReturn?.resume)) return;
   if (await tryOpenSharedLink()) return;
   await openStartFile();
-})().catch((e) => pill("pill-check", `workspace: ${e.message}`, "err"));
+})().then(() => (oauthReturn ? agentPanel?.completeOAuth(oauthReturn) : null)).catch((e) => pill("pill-check", `workspace: ${e.message}`, "err"));
 detectService();
 // The timeout is necessary: a machine that draws the viewport slowly (a software
 // renderer) has no idle period, and without it the compiler never loads.

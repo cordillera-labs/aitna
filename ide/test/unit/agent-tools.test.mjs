@@ -220,15 +220,15 @@ function fakeStorage() {
 
 test("a key reaches storage only behind the explicit opt-in", () => {
   const storage = fakeStorage();
-  saveSettings({ connector: "anthropic", model: "claude-sonnet-5", apiKey: "sk-secret", remember: false }, storage);
+  saveSettings({ connector: "anthropic", model: "claude-sonnet-5-6", apiKey: "sk-secret", remember: false }, storage);
   assert.equal(storage.map.get(AGENT_SETTINGS_KEY).includes("sk-secret"), false);
   assert.equal(loadSettings(storage).apiKey, "");
 
-  saveSettings({ connector: "anthropic", model: "claude-sonnet-5", apiKey: "sk-secret", remember: true }, storage);
+  saveSettings({ connector: "anthropic", model: "claude-sonnet-5-6", apiKey: "sk-secret", remember: true }, storage);
   assert.equal(loadSettings(storage).apiKey, "sk-secret");
 
   // Unticking the box must ERASE the stored key, not merely stop showing it.
-  saveSettings({ connector: "anthropic", model: "claude-sonnet-5", apiKey: "sk-secret", remember: false }, storage);
+  saveSettings({ connector: "anthropic", model: "claude-sonnet-5-6", apiKey: "sk-secret", remember: false }, storage);
   assert.equal(storage.map.get(AGENT_SETTINGS_KEY).includes("sk-secret"), false);
 });
 
