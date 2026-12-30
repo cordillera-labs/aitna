@@ -1,4 +1,32 @@
-# Cloudflare Pages cache headers — the §8 invalidation design
+# Response headers of the static IDE (Cloudflare Pages format). This file is the ONE
+# source of the page policy: `vite preview` reads the `/*` block from it too
+# (`tools/headers.mjs`), so a browser test runs under the same policy.
+#
+# Content-Security-Policy, by directive:
+#   default-src 'none'     each kind of load needs its own line below.
+#   script-src             the bundle only. 'wasm-unsafe-eval' lets the page and the
+#                          workers compile the wasm compiler. No inline script, no eval.
+#   style-src              'unsafe-inline' is necessary: the code editor (CodeMirror)
+#                          adds its own <style> element while it runs.
+#   img-src  data:         the empty icon in index.html.
+#            blob:         the textures inside an exported GLB, which three.js reads.
+#   connect-src 'self'     the wasm file, `version.json` and the optional local service.
+#            blob:         three.js fetches the textures of a GLB from blob: addresses.
+#            https hosts   the providers of the chat agent (and the OpenRouter sign-in).
+#            localhost     a model server on the visitor's computer, on any port.
+#   worker-src             the compile, build and picture workers.
+#   frame-ancestors 'none' no page can put the IDE in a frame. The IDE has no embed
+#                          mode; `<aitna-view>` is a different build.
+#
+# To let a hosted copy reach another model server, add its origin to connect-src here
+# and build again. The chat panel reads the policy and names a host that it refuses.
+
+/*
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob: https://api.anthropic.com https://api.openai.com https://openrouter.ai http://localhost:* https://localhost:* http://127.0.0.1:* https://127.0.0.1:*; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+
+# Cache headers — the §8 invalidation design
 # (agent-plans/2026-08-08-static-serverless-ide.md). Hashed assets are
 # immutable; the two unhashed entry files must revalidate every load.
 

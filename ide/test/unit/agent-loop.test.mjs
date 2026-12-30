@@ -13,7 +13,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { anthropicProvider, openaiProvider, ANTHROPIC_MODELS } from "../../src/agent/providers.js";
 import { runAgentTurn, estimateCost, DEFAULT_LIMITS, STOP_REASONS } from "../../src/agent/loop.js";
-import { buildSystemPrompt } from "../../src/agent/prompt.js";
+import { buildSystemPrompt, makeConversationPrompt } from "../../src/agent/prompt.js";
+import { loadSettings, AGENT_SETTINGS_KEY } from "../../src/agent/settings.js";
 
 const host = {
   getSource: async () => ({ path: "demo.aitna", source: "a = shape {}" }),
@@ -51,20 +52,20 @@ const openaiTurn = (message, finish = "stop") =>
 // ------------------------------------------------------------- Anthropic ----
 
 test("the Anthropic request carries the browser-access opt-in and the key", () => {
-  const provider = anthropicProvider({ apiKey: "sk-test", model: "claude-sonnet-5" });
+  const provider = anthropicProvider({ apiKey: "sk-test", model: "claude-sonnet-5-6" });
   const request = provider.buildRequest({ system: "S", messages: [], tools: [], maxTokens: 4096 });
   assert.equal(request.url, "https://api.anthropic.com/v1/messages");
   assert.equal(request.headers["anthropic-dangerous-direct-browser-access"], "true");
   assert.equal(request.headers["x-api-key"], "sk-test");
   assert.equal(request.headers["anthropic-version"], "2023-06-01");
-  assert.equal(request.body.model, "claude-sonnet-5");
+  assert.equal(request.body.model, "claude-sonnet-5-6");
   assert.equal(request.body.max_tokens, 4096);
 });
 
-test("the default model is Sonnet 5 and each named model carries a price row", () => {
-  assert.equal(ANTHROPIC_MODELS[0].id, "claude-sonnet-5");
-  assert.deepEqual(ANTHROPIC_MODELS.map((m) => m.id),
-    ["claude-sonnet-5", "claude-opus-5", "claude-haiku-4-5-20251001"]);
+test("the default model is Sonnet 5.6 and each named model carries a price row", () => {
+  assert.equal(ANTHROPIC_MODELS[0].id, "claude-sonnet-5-6");
+  assert.deepEqual(ANTHROPIC_MODELS.map((m) => [m.id, m.input, m.output]),
+    [["claude-sonnet-5-6", 2, 10], ["claude-opus-5-6", 4, 20], ["claude-haiku-5-5", 0.1, 0.5]]);
   for (const model of ANTHROPIC_MODELS) {
     assert.ok(model.input > 0 && model.output > 0, `${model.id} needs a price for the spend estimate`);
   }
@@ -222,13 +223,13 @@ test("the hard spend stop fires before the next request, from the API's usage fi
       usage: { input_tokens: 1_000_000, output_tokens: 1_000_000 } },
     anthropicTurn([{ type: "text", text: "never reached" }]),
   ]);
-  const provider = anthropicProvider({ apiKey: "k", model: "claude-sonnet-5" });
+  const provider = anthropicProvider({ apiKey: "k", model: "claude-sonnet-5-6" });
   const result = await runAgentTurn({
     provider, fetchImpl: script.impl, system: "S", messages: [], host,
     limits: { hardStopUsd: 1 },
   });
   assert.equal(result.stop, STOP_REASONS.HARD_STOP);
-  assert.equal(Math.round(result.budget.usd), 18, "3 USD in + 15 USD out per million");
+  assert.equal(Math.round(result.budget.usd), 12, "2 USD in + 10 USD out per million");
   assert.equal(script.calls.length, 1);
 });
 
@@ -298,4 +299,92 @@ test("the system prompt carries the instructions, the session and the cheat shee
   assert.match(prompt, /Aitna cheat sheet/);
   // The reference is the BUNDLED file, appended once — never restated here.
   assert.equal(prompt.split("# Aitna cheat sheet").length, 2);
+});
+
+// ------------------------------------------- the current Anthropic models ----
+
+test("the request holds nothing that the current models refuse", () => {
+  const { body } = anthropicProvider({ apiKey: "k" })
+    .buildRequest({ system: "S", messages: [], tools: [], maxTokens: 16000 });
+  assert.deepEqual(Object.keys(body).sort(), ["max_tokens", "messages", "model", "system", "tools"]);
+});
+
+test("Haiku costs more for a prompt above 100K tokens", () => {
+  const price = ANTHROPIC_MODELS.find((m) => m.id === "claude-haiku-5-5");
+  assert.equal(estimateCost({ input: 100_000, output: 1e6 }, price), 0.51);
+  assert.equal(estimateCost({ input: 200_000, output: 1e6 }, price), 2.6);
+});
+
+test("a settings record with an older model id gets the current model of its family", () => {
+  const load = (record) => loadSettings({ getItem: (k) => (k === AGENT_SETTINGS_KEY ? JSON.stringify(record) : null) });
+  for (const [old, now] of [["claude-sonnet-5", "claude-sonnet-5-6"], ["claude-opus-5", "claude-opus-5-6"],
+    ["claude-haiku-4-5-20251001", "claude-haiku-5-5"], ["claude-opus-5-6", "claude-opus-5-6"]]) {
+    const loaded = load({ connector: "anthropic", model: old, remember: true, apiKey: "k" });
+    assert.equal(loaded.model, now);
+    assert.equal(loaded.apiKey, "k");
+  }
+  assert.equal(load({ connector: "openai", model: "llama3.1" }).model, "llama3.1");
+});
+
+test("one conversation keeps one system prompt", () => {
+  const prompt = makeConversationPrompt("SHEET");
+  const first = prompt("go", { path: "a.aitna" });
+  const second = prompt("again", { path: "b.aitna" });
+  assert.equal(second.system, first.system);
+  assert.equal(first.text, "go");
+  assert.match(second.text, /b\.aitna[^]*again$/);
+  assert.equal(prompt("more", { path: "b.aitna" }).text, "more");
+});
+
+async function oneTurn(provider, body) {
+  const script = scriptedFetch([body]);
+  const messages = [];
+  provider.pushUser(messages, "go");
+  const ran = [];
+  const result = await runAgentTurn({
+    provider, fetchImpl: script.impl, system: "S", messages, host,
+    events: { tool: (e) => ran.push(e.name) },
+  });
+  return { result, messages, ran, sent: script.calls[0].body };
+}
+
+test("a refusal runs no call and adds nothing to the history", async () => {
+  const body = { ...anthropicTurn([{ type: "tool_use", id: "t", name: "check", input: {} }], "refusal"),
+    stop_details: { category: "cyber" } };
+  const { result, messages, ran } = await oneTurn(anthropicProvider({ apiKey: "k" }), body);
+  assert.equal(result.stop, STOP_REASONS.REFUSAL);
+  assert.equal(result.detail, "cyber");
+  assert.deepEqual(ran, []);
+  assert.equal(messages.length, 1);
+});
+
+test("a cut-off response runs no call, and every call has a result", async () => {
+  const thinking = { type: "thinking", thinking: "", signature: "sig" };
+  const call = { type: "tool_use", id: "t", name: "set_source", input: {} };
+  const { result, messages, ran, sent } = await oneTurn(
+    anthropicProvider({ apiKey: "k" }), anthropicTurn([thinking, call], "max_tokens"));
+  assert.equal(result.stop, STOP_REASONS.MAX_TOKENS);
+  assert.equal(sent.max_tokens, 16000);
+  assert.deepEqual(ran, []);
+  assert.deepEqual(messages[1].content, [thinking, call], "the thinking block is unchanged");
+  assert.equal(messages[2].content[0].tool_use_id, "t");
+  assert.equal(messages[2].content[0].is_error, true);
+});
+
+test("an empty cut-off response leaves no empty turn", async () => {
+  const { result, messages } = await oneTurn(
+    anthropicProvider({ apiKey: "k" }), anthropicTurn([], "max_tokens"));
+  assert.equal(result.stop, STOP_REASONS.MAX_TOKENS);
+  assert.equal(messages.length, 1);
+});
+
+test("the OpenAI wire: length, content_filter, and an error in a 200 answer", async () => {
+  for (const [body, stop] of [
+    [openaiTurn({ role: "assistant", content: "half" }, "length"), STOP_REASONS.MAX_TOKENS],
+    [openaiTurn({ role: "assistant", content: null }, "content_filter"), STOP_REASONS.REFUSAL],
+    [{ error: { message: "no credit" } }, STOP_REASONS.ERROR],
+  ]) {
+    const { result } = await oneTurn(openaiProvider({}), body);
+    assert.equal(result.stop, stop);
+  }
 });

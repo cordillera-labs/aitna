@@ -1,6 +1,6 @@
 {
-  "brotli_bytes": 1632677,
-  "wasm_opt_bytes": 6335582,
+  "brotli_bytes": 1685075,
+  "wasm_opt_bytes": 6552533,
   "toolchain": {
     "rustc": "rustc 1.98.0 (88d9e12ae 2026-08-18)",
     "wasm_bindgen": "0.2.129",

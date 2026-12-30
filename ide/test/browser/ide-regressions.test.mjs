@@ -716,16 +716,17 @@ test("the staged preview replays the exported clip and names the omitted channel
       `the staged strip did not name its profile: ${spinner.barText}`);
     assert.equal(spinner.cap.silentChannels.join(","), "beam",
       `unexpected omitted-channel set: ${JSON.stringify(spinner.cap.silentChannels)}`);
-    assert.match(spinner.cap.coverage, /^1 channel is not in the exported clip: beam$/);
+    assert.match(spinner.cap.coverage, /^1 channel is not fully in the exported clip: beam$/);
     assert.equal(spinner.offAfterToggle, false, "the staged mode did not exit");
     t.diagnostic(`gear_spinner_beacon staged: ${spinner.cap.byteLength} B, `
       + `${spinner.cap.clipTracks} tracks, coverage "${spinner.cap.coverage}"`);
 
-    // A geometry channel and a material channel: both are absent from the
-    // exported clip, so the staged scene is STILL and must say why.
-    for (const [file, shape, channel] of [
-      ["gyro_gimbal.aitna", "gyro_gimbal", "spin"],
-      ["spectrum_ring.aitna", "spectrum_ring", "drive"],
+    // A material channel is absent from the exported clip, so the staged scene is
+    // STILL and must say why. The channel of the ring scales its bars and lights them:
+    // the clip holds the scale, and the note names the light that it does not hold.
+    for (const [file, shape, channel, clips] of [
+      ["gyro_gimbal.aitna", "gyro_gimbal", "spin", 0],
+      ["spectrum_ring.aitna", "spectrum_ring", "drive", 1],
     ]) {
       await openExample(page, file, shape);
       const r = await page.evaluate(async () => {
@@ -733,10 +734,10 @@ test("the staged preview replays the exported clip and names the omitted channel
         return cap;
       });
       assert.equal(r.ok, true, `${file}: ${r.reason}`);
-      assert.equal(r.clips, 0, `${file} unexpectedly exported a node clip`);
+      assert.equal(r.clips, clips, `${file} exported ${r.clips} node clips`);
       assert.deepEqual(r.silentChannels, [channel],
         `${file} named the wrong omitted channels: ${JSON.stringify(r.silentChannels)}`);
-      assert.equal(r.coverage, `1 channel is not in the exported clip: ${channel}`);
+      assert.equal(r.coverage, `1 channel is not fully in the exported clip: ${channel}`);
       t.diagnostic(`${file} staged: ${r.byteLength} B, coverage "${r.coverage}"`);
     }
 

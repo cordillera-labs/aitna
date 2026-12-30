@@ -32,10 +32,11 @@ millipede_drone = shape {
   let shin: Solid = cyl(0.01, leg_len * 0.8) |> roty(side * pi / 2) |> move((side * leg_len, 0, -leg_len * 0.6))
   let foot: Solid = sphere(0.014) |> move((side * (leg_len + 0.01), 0, -leg_len * 0.6))
   let limb: Solid = thigh ∪ shin ∪ foot
-  # animated pose: swing rotates the whole limb fore/aft about the body axis (Z),
+  # animated pose: swing rotates the whole limb fore/aft about the vertical (Z), and
+  # `side` turns the left foot the other way, so both feet push the body forward;
   # lift rotates it up about the travel axis (Y). Both are pure rotations driven
   # by the gait-derived angles → legal runtime channel feed.
-  result limb |> rotz(swing) |> roty(side * lift)
+  result limb |> rotz(side * swing) |> roty(side * lift)
 }
   # one leg PAIR (left + right) as a function of phase, kept as a Group.
   fn leg_pair(local_phase: angle): Group = { 

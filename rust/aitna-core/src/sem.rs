@@ -621,6 +621,10 @@ struct Sem {
     /// namespace alone and the value environment never binds it (`checker.py`
     /// `_dof_only`, RESEARCH.md "A joint does NOT bind its name").
     shape_dof_only: HashMap<String, String>,
+    /// Inside a coupled driver, or the `on` of a joint. `check_joint_dof` reported the
+    /// DOF names of a driver, and `on` reads the joint, so `infer_name` reports neither
+    /// (`checker.py` `_dof_driver`).
+    in_dof_driver: bool,
     /// Per-node element-type override for the group functor-map (`_elem_override`
     /// in the reference, `_inf_Call` 4744): when a per-element unary op is mapped
     /// over a `Group{Uniform}`, the group operand's node is temporarily forced to
@@ -711,6 +715,7 @@ impl Sem {
             ease_words: HashSet::new(),
             shape_joint_names: HashSet::new(),
             shape_dof_only: HashMap::new(),
+            in_dof_driver: false,
             elem_override: HashMap::new(),
             base_dir: None,
             root_src: None,
@@ -1133,7 +1138,8 @@ impl Sem {
                 };
                 if !dof_name.is_empty()
                     && !dof_only.contains_key(dof_name)
-                    && self.lookup(dof_name).is_none()
+                    // a joint is no value, so its name does not hide the DOF
+                    && self.lookup(dof_name).is_none_or(|(form, _)| form == "joint")
                 {
                     dof_only.insert(dof_name.clone(), name.clone());
                 }
@@ -1202,6 +1208,10 @@ impl Sem {
         // after `check_relation_resolution` and before the anim checks, mirroring
         // the reference call order (886 between 885 and 887).
         self.check_instances(body);
+        // I-CYCLE / W-PHASE-SEAM: symmetry that is written by hand (`symmetry.rs`).
+        for (at, code, msg) in crate::symmetry::lints(body, &|h| self.is_stamp_head(h, true)) {
+            self.err_at(at, code, msg);
+        }
         // W-ANIM-MULTI (`check_anim_composition`, checker.py 2316): two or more
         // animated params that each hand-drive a rigid TRANSFORM (not a joint) —
         // the renderer composes only ONE transform channel per pass, so the extra
@@ -3047,41 +3057,52 @@ impl Sem {
             })
             .collect();
         for st in body {
-            let (pname, value) = match &st.kind {
-                StmtKind::Named { tag: NamedTag::Part, name, value } => (name, value),
-                _ => continue,
-            };
-            // the stamping call under any pipe (`while isinstance(call, A.Pipe):
-            // call = call.left`), then its `of {…}` block.
-            let mut cur = value;
-            while let ExprKind::Pipe(l, _) = &cur.kind {
-                cur = l;
+            if let StmtKind::Named { tag: NamedTag::Part, name, value } = &st.kind {
+                self.cur_span = st.span;
+                self.check_stamp(name, value, &animated, &mut HashSet::new(), 0);
             }
-            let (head_call, pos, _named, clauses) = peel_clauses(cur);
-            let head = match head_call {
-                Some(Expr { kind: ExprKind::Call { head, .. }, .. }) => match &head.kind {
-                    ExprKind::Name(h) => h.as_str(),
-                    _ => continue,
-                },
-                _ => continue,
-            };
-            if !self.is_stamp_head(head, false) {
-                continue;
+        }
+    }
+
+    /// `_check_stamp`: [`Self::check_instances`] for one layout and each layout inside it. A
+    /// layout in the body of a layout, or in its list, makes instances too.
+    fn check_stamp(
+        &mut self,
+        pname: &str,
+        node: &Expr,
+        animated: &HashSet<String>,
+        said: &mut HashSet<String>,
+        depth: u32,
+    ) {
+        // the stamping call under any pipe or block
+        let mut cur = node;
+        loop {
+            match &cur.kind {
+                ExprKind::Pipe(l, _) => cur = l,
+                ExprKind::Closure { params, body } if params.is_empty() => cur = &body.result,
+                _ => break,
             }
-            // `call.blocks.get("of")` → the closure body's result expression. The
-            // reference passes `block.body` (the closure body); the Rust `of`
-            // clause holds an `Expr::Closure` whose `body.result` is that expr.
-            let of_body = clauses.iter().find_map(|(w, a)| match &a.kind {
-                ExprKind::Closure { body, .. } if w == "of" => Some(body.result.as_ref()),
-                _ => None,
-            });
-            let of_body = match of_body {
-                Some(b) => b,
-                None => continue,
-            };
-            let ins = match self.instanced_subshape(of_body) {
-                Some(i) => i,
-                None => continue, // not a jointed instance → fine
+        }
+        let (head_call, pos, _named, clauses) = peel_clauses(cur);
+        let Some(Expr { kind: ExprKind::Call { head, .. }, .. }) = head_call else { return };
+        let ExprKind::Name(head) = &head.kind else { return };
+        if depth > 16 || !self.is_stamp_head(head, true) {
+            return;
+        }
+        // the body of the closure, or each entry of the list
+        let bodies: Vec<&Expr> = clauses
+            .iter()
+            .find(|(w, _)| w == "of")
+            .map(|(_, a)| match &a.kind {
+                ExprKind::Closure { body, .. } => vec![body.result.as_ref()],
+                ExprKind::List(items) => items.iter().collect(),
+                _ => Vec::new(),
+            })
+            .unwrap_or_default();
+        for of_body in bodies {
+            self.check_stamp(pname, of_body, animated, said, depth + 1);
+            let Some(ins) = self.instanced_subshape(of_body) else {
+                continue; // not a jointed instance → fine
             };
 
             // E-INSTANCE: `map (place …) of {…}` — a FrameSet where a count is
@@ -3121,15 +3142,17 @@ impl Sem {
                     .as_ref()
                     .is_some_and(|i| i.handles.iter().any(|h| h.coupled)),
             };
-            if !coupled
-                && !animated.is_empty()
-                && ins
-                    .named
-                    .iter()
-                    .map(|(_, v)| v)
-                    .chain(ins.pos.iter())
-                    .any(|v| refs_any(v, &animated))
+            if coupled || said.contains(&ins.sname) {
+                continue;
+            }
+            if ins
+                .named
+                .iter()
+                .map(|(_, v)| v)
+                .chain(ins.pos.iter())
+                .any(|v| refs_any(v, animated))
             {
+                said.insert(ins.sname.clone());
                 self.err(
                     "I-INERT",
                     format!(
@@ -3137,6 +3160,21 @@ impl Sem {
                          joints couple to one (every DOF is independent, `-> dof: kind …`). The \
                          instances won't move — couple a joint with `-> dof = <expr using the \
                          param>`.",
+                        ins.sname
+                    ),
+                );
+            } else if head == "chain" && ins.named.is_empty() && ins.pos.is_empty() {
+                // a chain links its copies through the DOF of the segment, so a segment
+                // with a free DOF makes a straight stack. (A free DOF in another layout is
+                // normal: the keys of a keypad wait for the engine.)
+                said.insert(ins.sname.clone());
+                self.err(
+                    "I-INERT",
+                    format!(
+                        "part '{pname}': this `chain` stacks '{}', and none of its joints couple \
+                         to a param (every DOF is independent, `-> dof: kind …`). The chain can't \
+                         bend — couple the root joint with `-> dof = <expr using a param>` and \
+                         pass that param per copy.",
                         ins.sname
                     ),
                 );
@@ -3471,8 +3509,9 @@ impl Sem {
 
     /// `check_anim_composition` (checker.py 2316) — W-ANIM-MULTI. Two or more
     /// animated params that each drive a rigid TRANSFORM (`move`/`rotx`/… — not a
-    /// joint DOF) are each a per-frame geometry-rebuild channel, and the renderer
-    /// composes only ONE per pass; the extra channels silently don't animate.
+    /// joint DOF) are each a per-frame geometry-rebuild channel, and the Blender
+    /// renderer composes only ONE per pass; the extra channels silently don't animate.
+    /// The GLB export of this crate carries them as node motion (AF-303).
     /// Joints don't have this limit (the rig drives any number at once), so a
     /// channel that IS a joint's own name / DOF name / coupled-DOF driver is
     /// exempt. Fires only at 2+ qualifying transform channels.
@@ -3522,10 +3561,11 @@ impl Sem {
                 "W-ANIM-MULTI",
                 format!(
                     "{} animated params ({names}) each drive a rigid transform, not a \
-                     joint — only ONE animates per render (a transform channel rebuilds \
-                     the mesh per frame and they can't compose). For multi-axis motion \
-                     drive JOINTS (hinge/slide about anchors): the rig animates them all \
-                     at once.",
+                     joint — a Blender render animates only ONE of them (it rebuilds the \
+                     mesh per frame, and two rebuilds can't compose); a GLB export \
+                     carries them as node motion. For multi-axis motion drive JOINTS \
+                     (hinge/slide about anchors): the rig animates them all at once, in \
+                     each target.",
                     geom.len()
                 ),
             );
@@ -5117,9 +5157,15 @@ impl Sem {
                 // `check_joint` (3357) resolves `of`, `to`, `on`; `by:` is a port
                 // name (like attach), never resolved locally.
                 self.infer(of);
-                for e in [on, to].into_iter().flatten() {
+                // `on scan` names the JOINT, also when its DOF has the same name.
+                self.in_dof_driver = true;
+                on.iter().for_each(|e| {
                     self.infer(e);
-                }
+                });
+                self.in_dof_driver = false;
+                to.iter().for_each(|e| {
+                    self.infer(e);
+                });
                 // The reference's control-flow prefix (3362-3391): the `by:` /
                 // instance-call E-REL-SUBJECT gates, then the D9 port-spelling law —
                 // each a hard `return` that SKIPS the DOF-accounting tail
@@ -5273,7 +5319,9 @@ impl Sem {
     fn walk_dof(&mut self, d: &Dof) {
         match d {
             Dof::Coupled { name, expr } => {
+                self.in_dof_driver = true;
                 self.infer(expr);
+                self.in_dof_driver = false;
                 self.bind(name, "dof", Type::new(SCALAR));
             }
             Dof::Param { name, kind, domain, rest } => {
@@ -7351,7 +7399,24 @@ impl Sem {
         if id == "x" || id == "y" || id == "z" {
             return Type::new(SCALAR); // axis specifier, not a variable
         }
-        if let Some((_, ty)) = self.lookup(id) {
+        if let Some((form, ty)) = self.lookup(id) {
+            // E-DOF-DRIVER, the other half (AF-302; `checker.py` `_err_dof_value`):
+            // an expression that is not a joint's driver reads a DOF NAME.
+            if form == "dof" && !self.in_dof_driver {
+                let whose = match self.shape_dof_only.get(id) {
+                    Some(owner) => format!(" of joint '{owner}'"),
+                    None => String::new(),
+                };
+                self.err(
+                    "E-DOF-DRIVER",
+                    format!(
+                        "`{id}` names the DOF{whose} — a DOF name is not a value \
+                         binding, so nothing binds it at build time. Bind the value under \
+                         a `param` (`param {id}_value: …`), couple the joint to that \
+                         param (`-> {id} = {id}_value`), and read the param here (§10)"
+                    ),
+                );
+            }
             return ty; // a DECLARED name shadows built-ins
         }
         if BOOLS.contains(&id) {
@@ -9006,10 +9071,6 @@ impl Sem {
                         }
                     }
                 }
-                if h == "elbow" {
-                    // `k:` is the deprecated alias of `fillet:` (I-FILLET)
-                    self.suggest_fillet("elbow", named);
-                }
                 for p in pos {
                     self.infer(p);
                 }
@@ -9632,11 +9693,7 @@ impl Sem {
             }
             "weld" => {
                 self.infer_named_and_clauses(named, clauses, &[]);
-                // I-FILLET (`_suggest_fillet`, checker.py 5646, call site 5267): `k:`
-                // is a deprecated alias for the rounded-seam radius; the canonical
-                // name is `fillet:`. Fires at the same site the reference does.
-                self.suggest_fillet(h, named);
-                let rounded = named.iter().any(|(k, _)| k == "fillet" || k == "k");
+                let rounded = named.iter().any(|(k, _)| k == "fillet");
                 let ops = self.weld_operand_types(pos);
                 let sorts: BTreeSet<String> = ops
                     .iter()
@@ -9662,9 +9719,7 @@ impl Sem {
                         self.err("E-SORT", format!("weld ∪-folds solids or coplanar planar surfaces, not {s}"));
                         t(SOLID, &[FIELD, FACES, EDGES])
                     } else if rounded {
-                        if ops.iter().any(|o| o.sort == SOLID && !o.has(FIELD)) {
-                            self.err("E-CAP", "a rounded weld (`fillet:`) needs Field elements".into());
-                        }
+                        // each solid has a distance
                         t(SOLID, &[FIELD])
                     } else {
                         let field = ops.iter().all(|o| o.has(FIELD));
@@ -10178,25 +10233,6 @@ impl Sem {
         let by_name = named.iter().any(|(k, _)| k == "radius" || k == "fillet");
         if by_name && second.is_some_and(|t| is_numeric(&t.sort)) {
             self.err("E-ARG", two_sizes(h));
-        }
-    }
-
-    /// `_suggest_fillet` (checker.py 5646) — **I-FILLET** (INFO). `k:` is a
-    /// deprecated alias for the rounded-seam radius; the canonical name is
-    /// `fillet:` (the name `weld`/`elbow` use). Carries the exact rewrite.
-    fn suggest_fillet(&mut self, head: &str, named: &[(String, Expr)]) {
-        if let Some(k) = named_get(named, "k") {
-            if named_get(named, "fillet").is_none() {
-                let v = render_expr(k);
-                self.err(
-                    "I-FILLET",
-                    format!(
-                        "`{head}(… k:{v})` — `k` is the rounded-seam radius; prefer the \
-                         canonical `fillet:{v}` (the name `weld`/`elbow` use). \
-                         Rewrite `k:{v}` → `fillet:{v}`."
-                    ),
-                );
-            }
         }
     }
 
@@ -13552,7 +13588,7 @@ fn pyg(x: f64) -> String {
 
 /// Parse a `Num` token to a value (`A.Num.val`): a trailing `%` is a percent
 /// (÷100), else a plain float. `None` when it isn't a finite literal.
-fn const_num(s: &str) -> Option<f64> {
+pub(crate) fn const_num(s: &str) -> Option<f64> {
     if let Some(p) = s.strip_suffix('%') {
         return p.parse::<f64>().ok().map(|x| x / 100.0);
     }
