@@ -255,4 +255,23 @@ mod tests {
         assert!(same("cube(0.2)"));
         assert!(!same("cube(0.2) |> move(c)"));
     }
+
+    #[test]
+    fn a_directive_for_another_option_is_not_an_unused_one() {
+        let none = Resolver::default();
+        let codes = |src: &str| {
+            let shapes = Shapes::default();
+            let t = Target {
+                src, path: "model.aitna", shape: None, values: "", base_dir: None, resolver: &none,
+                tier: Tier::Animation, opts: Options::default(), shapes: &shapes,
+            };
+            // an answer before the last one leaves the question open
+            let early = |_: &str, r: Review| assert!(r.advisories.iter().all(|a| a.code != "W-IGNORE"));
+            t.build(Some(&early)).unwrap().1.advisories.into_iter().map(|a| a.code).collect::<Vec<_>>()
+        };
+        let src = SRC.replace("part a = p", "part a = p  # aitna-ignore: W-OVERLAP");
+        assert!(!codes(&src).contains(&"W-IGNORE".to_string()));
+        let plain = src.replace("  param p: Solid in <pin, bar> = pin\n", "").replace("= p ", "= pin ");
+        assert!(codes(&plain).contains(&"W-IGNORE".to_string()));
+    }
 }
