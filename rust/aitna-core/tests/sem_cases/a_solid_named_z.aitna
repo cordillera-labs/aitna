@@ -1,0 +1,4 @@
+let z: Solid = cube(1)
+d = shape {
+  part p = z |> move((1, 0, 0))
+}

@@ -130,8 +130,9 @@ def _span_contains(node: A.Node, line: int, col: int) -> bool:
 def _locate(source: str, ref: dict):
     """(statement, scopes) for the statement whose span contains the ref start.
 
-    scopes = statement lists to resolve names against, innermost first
-    (the enclosing shape body, then the file's top level).
+    scopes = what a name of the statement resolves in, innermost first: the
+    statement itself (its closures and its `fn` bind names inside it), the
+    enclosing shape body, then the file's top level.
     """
     line = int(ref.get("line") or 0)
     col = int(ref.get("col") or 1)
@@ -150,8 +151,8 @@ def _locate(source: str, ref: dict):
     for n in nodes:
         if isinstance(n, A.ShapeDef):
             for st in n.body:
-                consider(st, [n.body, nodes])
-        consider(n, [nodes])
+                consider(st, [st, n.body, nodes])
+        consider(n, [n, nodes])
     if best is None:
         raise ValueError(f"no statement at source_ref {line}:{col} "
                          f"(stale ref? recompile first)")
@@ -177,41 +178,76 @@ def _node_span(node: A.Node) -> Tuple[int, int, int, int]:
     return (node.line, node.col, node.end_line, node.end_col)
 
 
+def _binds(st, name: str) -> bool:
+    """True if the statement binds `name` in its scope."""
+    if isinstance(st, A.ImportStmt):
+        return st.alias == name
+    if isinstance(st, A.JointStmt) and st.dof_name == name:
+        return True
+    return not isinstance(st, A.AnimateStmt) and getattr(st, "name", None) == name
+
+
+def bound_inside(stmt, at, name: str) -> bool:
+    """True if a closure or a `fn` that contains the span `at` binds `name`."""
+    def holds(body):                 # a closure records no end span: ask its nodes
+        return any(n.line and n.end_line and (n.line, n.col) <= at[:2]
+                   and at[2:] <= (n.end_line, n.end_col) for n in _walk(body))
+    for n in _walk(stmt):
+        if isinstance(n, A.FnStmt):
+            if holds(n.body) and any(p[0] == name for p in n.params):
+                return True
+        elif isinstance(n, A.Closure) and holds(n.body):
+            if any(p[0] == name for p in n.params):
+                return True
+            if isinstance(n.body, A.Block) and any(_binds(s, name) for s in n.body.stmts):
+                return True
+    return False
+
+
+def _find_let(expr: A.Name, scopes, seen):
+    """(the `let` value that the name denotes, the scopes that it is written in).
+
+    The value of a file-level `let` does not read the names of a shape. The
+    nearest binder of the name decides: if it is not a `let` (a `param`, a part,
+    a closure parameter), the name has no literal here: (None, None)."""
+    for i, scope in enumerate(scopes):
+        if isinstance(scope, A.Node):
+            if bound_inside(scope, _node_span(expr), expr.id):
+                break
+            continue
+        st = next((s for s in scope if _binds(s, expr.id)), None)
+        if st is None:
+            continue
+        if not isinstance(st, A.LetStmt) or id(st) in seen:
+            break
+        seen.add(id(st))
+        return st.expr, scopes[i:]
+    return None, None
+
+
 def _scalar_slot(expr, scopes, seen=None) -> Optional[Slot]:
     if isinstance(expr, A.Num):
         return Slot(float(expr.val), _node_span(expr))
     if isinstance(expr, A.Unary) and expr.op == "neg" and isinstance(expr.operand, A.Num):
         return Slot(-float(expr.operand.val), _node_span(expr))
     if isinstance(expr, A.Name):
-        st = _find_let(expr.id, scopes, seen)
-        if st is not None:
-            return _scalar_slot(st.expr, scopes, seen)
-    return None
-
-
-def _find_let(name: str, scopes, seen=None) -> Optional[A.LetStmt]:
-    seen = set() if seen is None else seen
-    if name in seen:
-        return None
-    seen.add(name)
-    for scope in scopes:
-        for st in scope:
-            if isinstance(st, A.LetStmt) and st.name == name:
-                return st
+        seen = set() if seen is None else seen
+        value, scopes = _find_let(expr, scopes, seen)
+        if value is not None:
+            return _scalar_slot(value, scopes, seen)
     return None
 
 
 def _vec3_slots(expr, scopes, seen=None) -> Optional[List[Slot]]:
     if isinstance(expr, A.Name):
-        st = _find_let(expr.id, scopes, seen or set())
-        if st is not None:
-            return _vec3_slots(st.expr, scopes, seen or set())
-        return None
+        seen = set() if seen is None else seen
+        value, scopes = _find_let(expr, scopes, seen)
+        return None if value is None else _vec3_slots(value, scopes, seen)
     if not isinstance(expr, A.VecLit) or len(expr.items) != 3:
         return None
     slots = []
     for item in expr.items:
-        s = _scalar_slot(item, scopes)
+        s = _scalar_slot(item, scopes, set(seen or ()))
         if s is None:
             return None
         slots.append(s)

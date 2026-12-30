@@ -1,0 +1,58 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/footprint_trail.aitna",
+  "eval_skips": [],
+  "parts": {
+    "ground": {
+      "slots": [
+        {
+          "area": 10.0000005,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.419999987,
+              0.5,
+              0.579999983,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.899999976,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 10.0000005
+    },
+    "trail": {
+      "slots": [
+        {
+          "area": 0.66071786,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0199999996,
+              0.0500000007,
+              0.100000001,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.800000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.66071786
+    }
+  },
+  "shape": "footprint_trail"
+}
