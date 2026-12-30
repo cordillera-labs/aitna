@@ -49,6 +49,7 @@ use wasm_bindgen::prelude::*;
 mod merge;
 mod mesh_cache;
 mod pack;
+mod pieces_glb;
 mod session;
 mod share;
 mod three;
@@ -348,6 +349,9 @@ pub fn realize_glb_native(
         )
     })
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+pub use pieces_glb::pieces_glb_native;
 
 /// The `--target` word → its capability row. `None` or an empty string is
 /// `generic` (plan Q2, RATIFIED): an export whose consumer nobody named must
@@ -4326,9 +4330,13 @@ fn build_glb(
         doc["extensionsUsed"] = serde_json::json!(report.extensions);
     }
 
-    // GLB container: 12-byte header, JSON chunk padded with spaces, BIN chunk
-    // padded with zeros, both to 4-byte multiples.
-    let mut json = serde_json::to_vec(&doc).expect("a Value serializes");
+    (container(&doc, bin), report)
+}
+
+/// The GLB container: a 12-byte header, the JSON chunk padded with spaces, and the BIN chunk
+/// padded with zeros, both to 4-byte multiples.
+fn container(doc: &serde_json::Value, mut bin: Vec<u8>) -> Vec<u8> {
+    let mut json = serde_json::to_vec(doc).expect("a Value serializes");
     while !json.len().is_multiple_of(4) {
         json.push(b' ');
     }
@@ -4346,7 +4354,7 @@ fn build_glb(
     out.extend_from_slice(&(bin.len() as u32).to_le_bytes());
     out.extend_from_slice(b"BIN\0");
     out.extend_from_slice(&bin);
-    (out, report)
+    out
 }
 
 /// The buffer views and accessors one animation pass appends, and where they
