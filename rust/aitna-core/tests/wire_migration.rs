@@ -206,6 +206,7 @@ fn a_5x_wire_migrates_to_the_current_wire_by_its_header() {
         assert_eq!(got["aitna_ir"], 8);
         let mut header_only = v5.clone();
         header_only["aitna_ir"] = serde_json::json!(8);
+        header_only["aitna_ir_minor"] = serde_json::json!(aitna_core::ir::IR_MINOR);
         assert_eq!(got, header_only, "{old}: only the header changes");
         assert!(same_lowered(&got, &lower_6(&load(new))).is_some(), "{old}");
         AssetIR::from_wire(&got.to_string()).expect("the reader reads the result");
