@@ -7716,7 +7716,8 @@ name, a value outside the domain, and a text that is no JSON.
 
 `param x: distance = 1e-05` gave "unexpected 'e': arguments go in parentheses". A number has no exponent, so the text lexes as a
 number and a name. The message is now "`1e-05`: a number has no exponent; write `0.00001`", with the value of the
-source. Whether the grammar takes an exponent is an open question for Alex. `grammar_freeze/juxtaposition_parity.py` holds
+source. The grammar takes an exponent since AF-445, and this text
+is gone. `grammar_freeze/juxtaposition_parity.py` holds
 the text in both parsers, and `cargo test` now runs it.
 
 In `--params`, a JSON number can have an exponent: `{"x": 1e-05}` is the same value as `{"x": 0.00001}`. Each JSON number there is an
@@ -7798,3 +7799,13 @@ that a number has no dot at its end.
 
 In 70,800 programs with one token too many, Rust alone accepted 188 before and accepts a few now: a field after a closure, as in
 `mirror(axis: x) of { … }.y`, which the tree cannot tell from the form in parentheses.
+
+## AF-445 — a number can have an exponent
+
+**Kind:** a new form · the lexers, GRAMMAR_SPEC §1.3 · from AF-437 (2026-12-30)
+
+**STATUS — BUILT (2026-12-30).** See DECISIONS, "A number can have an exponent".
+
+`1e-05`, `1.5E3` and `2e+3` are numbers, each with the exact value of its digits. `1e`, `1e-`, `1e2.5` and `1e301` are errors that say
+what is right. A drag of a number in the editor moves its last digit: one step of `1e-05` is `0.00001`.
+`grammar_freeze/generative.py` writes a quarter of the numbers of its programs in this form, and no result of the 2,000 changes.

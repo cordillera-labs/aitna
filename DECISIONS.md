@@ -6671,3 +6671,14 @@ holds, or no file is written. `--allow-partial` does not change that.
 **Why at the end.** `acos(2)` was the case that somebody found. A check of `acos` alone leaves each other way to such a value open (a very
 large size, a very large strength of a light), and a viewer shows an empty scene with no reason. The checker and the build still refuse
 the cases that they know, because there the message names the expression.
+
+## A number can have an exponent (RULED 2026-12-30)
+
+`1e-05` is a number (AF-445). Before, it was a parse error.
+
+- **The value is exact.** `1e-05` is the rational 1/100000, as `0.00001` is. No float is on the way, so the two texts give the same IR.
+- **The exponent goes from -300 to 300.** A larger one makes long integers in the exact layer. Measured with a few products and sums of
+  one number: 300 digits cost nothing, 1,000 cost 0.1 s, and 10,000 cost 5 s. A float ends near 308, so no model needs more.
+- **A bad exponent is an error of the lexer,** with the text of the correct form. `1e` was a number and a name before, and no program
+  could have the two side by side, so no accepted program changes its meaning.
+- **What we write does not change.** A slider and an edit write the digits as before.

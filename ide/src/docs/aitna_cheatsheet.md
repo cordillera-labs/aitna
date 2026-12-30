@@ -45,6 +45,8 @@ a .. b      range — continuous interval:  distance in 1.4..2.0,  path @ 0.2..0
             range scales/divides by a scalar (`dom * 0.5`, `span / 2`). Inline literals
             parenthesize before an op: `(0..1) - (2..3)`. `..` is loosest, so `0..tau/2`
             stays endpoint arithmetic. A driven `over` range goes AFTER the mode word.
+1e-05       a number with an EXPONENT, the same exact value as `0.00001`; also `1.5e3`, `2E+3`. The
+            exponent is a whole number from -300 to 300, glued to the digits
 N%          RATIO literal — `20%` = 0.2 (a `Ratio`, not a bare scalar). Self-documents a fraction
             inline: `@ (20%, 50%)`, `spread:(20%,20%)`, `ratio in 0..1 = 25%`, ranges `0..100%` /
             `20%..80%`. (`%` must GLUE to the digits; there is NO infix modulo — a spaced `20 % 3`

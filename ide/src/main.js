@@ -88,6 +88,7 @@ import { docText, DOC_LABEL } from "./docs/index.js";
 import { installAgentPanel } from "./agent/panel.js";
 import { takeOAuthReturn } from "./agent/openrouter.js";
 import { shouldCheck, isStale, shouldNotify } from "./version-check.js";
+import { scrubbed } from "./number-scrub.js";
 import { DirectScene } from "./three-target.js";
 import { VIEWPORT_RENDERER_KEY, initialViewportRenderer, isViewportRenderer }
   from "./renderer-setting.js";
@@ -8563,7 +8564,7 @@ window.__ideTest = {
 // just places the cursor.
 function numberTokenAt(pos) {
   const line = editor.state.doc.lineAt(pos);
-  const re = /\d+(?:\.\d+)?/g;
+  const re = /\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
   let m;
   while ((m = re.exec(line.text)) !== null) {
     let from = line.from + m.index;
@@ -8626,11 +8627,9 @@ function hoverAt(clientX, clientY) {
 function beginScrub(e, tok) {
   if (looking) return;
   const raw = tok.text;
-  const decimals = raw.includes(".") ? raw.split(".")[1].length : 0;
   scrub = {
     from: tok.from, to: tok.to, raw, text: raw, state: editor.state,
-    startX: e.clientX, startValue: parseFloat(raw),
-    decimals, moved: false, downPos: tok.from,
+    startX: e.clientX, moved: false, downPos: tok.from,
   };
   e.preventDefault();
 }
@@ -8642,11 +8641,7 @@ function scrubMove(e) {
   if (!scrub.moved && Math.abs(dx) < 4) return;
   scrub.moved = true;
   document.body.style.cursor = "ew-resize";
-  const decimals = scrub.decimals + (e.shiftKey ? 1 : 0);
-  const step = Math.pow(10, -decimals);
-  const val = scrub.startValue + Math.round(dx / 8) * step;
-  const clean = (+val.toFixed(decimals)).toString();
-  const insert = clean === "-0" ? "0" : clean;
+  const insert = scrubbed(scrub.raw, Math.round(dx / 8), e.shiftKey);
   if (insert === scrub.text) return;
   suppress = suppressSourcePick = true;
   editor.dispatch({ changes: { from: scrub.from, to: scrub.from + scrub.text.length, insert } });
