@@ -1,5 +1,5 @@
 {
-  "_": "The geometry-review goldens. Bake with: PYTHONPATH=. python3 grammar_freeze/geo_review_equiv.py --bake-goldens (needs Blender); re-bake only the moved assets with --bake-goldens --changed. `input_hash` keys the bake-side cache — see grammar_freeze/bake_cache.py.",
+  "_": "The geometry-review goldens. Bake with: PYTHONPATH=. python3 grammar_freeze/geo_review_equiv.py --bake-goldens (needs Blender); re-bake only the moved assets with --bake-goldens --changed. `input_hash` keys the bake-side cache \u2014 see grammar_freeze/bake_cache.py.",
   "assets": [
     "aitna/eval/programs/access_panel.aitna",
     "aitna/eval/programs/adjustable_rack.aitna",
@@ -342,6 +342,7 @@
     "aitna/eval/programs/worn_ammo_box.aitna",
     "aitna/eval/programs/worn_tool_chest.aitna",
     "aitna/gallery/bombe_chest.aitna",
+    "aitna/gallery/breakable_crate.aitna",
     "aitna/gallery/decal_placard.aitna",
     "aitna/gallery/faceted_gem.aitna",
     "aitna/gallery/gyro_gimbal.aitna",
