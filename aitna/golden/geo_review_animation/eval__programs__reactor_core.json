@@ -38,12 +38,32 @@
           "cage_band",
           "cage_struts",
           0.029871938805034637
-        ],
+        ]
+      ],
+      "parts": [
+        "cage_band",
+        "cage_struts"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "cage_struts",
           "pole_bot",
           0.029871029838870754
-        ],
+        ]
+      ],
+      "parts": [
+        "cage_struts",
+        "pole_bot"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "cage_struts",
           "pole_top",
@@ -51,9 +71,7 @@
         ]
       ],
       "parts": [
-        "cage_band",
         "cage_struts",
-        "pole_bot",
         "pole_top"
       ],
       "suppressed": false
