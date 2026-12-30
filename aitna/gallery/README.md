@@ -49,6 +49,18 @@ geometry's arc-length U.
     travel that the sliders leave free; at 0 only the sliders move it.
   - The mechanism review samples the six sliders, alone and together, and finds no contact.
 
+## Spacecraft
+
+- **strike_craft** — a slender ship, 18.6 m long, whose wings stand in space and fall to level in the air.
+  - **The wing is a true four-bar chain.** A truss turns 53 degrees, and two tie rods that cross it
+    turn the wing 91 degrees. A ram pushes the truss, and a bolt locks it at both ends. One
+    clock, `atmosphere`, also opens the intakes, turns the nozzles, folds the radiators and droops the flaps.
+  - **`character` moves the whole design**, from round and calm to swept and sharp: the taper of the hull,
+    the corners, the plan of the wing, the nose, the crest, the tail and the rake of the panel lines.
+  - **The stripes are geometry.** The plating is cut into colour regions, so a stripe crosses the panel lines
+    with a sharp edge. A fresh ship holds no texture. `condition` adds chips, stains, rust and soot.
+  - Three masts and three turrets share two ports. The mechanism review finds no error and no warning.
+
 ## Working machine
 
 - **portal_harbor_crane** — a level-luffing dockside crane at 1:20 (one unit is 20 m) that

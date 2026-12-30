@@ -6604,3 +6604,25 @@ import (`m.sec(0)`). Without the boolean the part builds as a Solid, and the che
 one-sided flat".
 
 **Proposed fix.** Give the call of an imported or a not annotated `fn` the type of its body, as for a local annotated one.
+
+## AF-362 — a texture that a constant 0 removes still costs its full size in the export
+
+**Kind:** cost with no effect · Rust export (the Python bake is not checked) · found with the strike craft (2026-12-30)
+
+**STATUS — OPEN, untriaged.** An option such as "worn paint" is a mask times a param. At 0 the picture has one colour,
+and the export still bakes it:
+
+```aitna
+probe = shape {
+  param aged: ratio in 0..1 = 0
+  let chips: Texture = aged * smoothstep(pattern(noise, pitch: 0.11), 0.56, 0.58)
+  part a = cube((2, 6, 1.5))
+  finish a with: material(base_colour: mix((0.7, 0.66, 0.56), (0.2, 0.2, 0.2), mask: chips), roughness: 0.5 + 0.2 * chips)
+}
+```
+
+At `aged = 0` the GLB holds two pictures of 2048 × 1024, which are 22 MB of graphics memory. The language has no
+choice of a material by a param, so an author must write each part twice, with a count of 0 or 1. `strike_craft` does that.
+
+**Proposed fix.** Fold a texture tree at build: `0 * t` is 0, and `mix(a, b, mask: 0)` is `a`. A tree with no pattern left
+is a constant. The choice of a Material by a named param (`feat/named-choices`) removes the need for the second part.
