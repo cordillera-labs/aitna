@@ -1,0 +1,39 @@
+{
+  "advisories": [
+    {
+      "code": "W-CLASH",
+      "depth": 0.00195085,
+      "parts": [
+        "left_button",
+        "plate"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.00195085,
+      "parts": [
+        "plate",
+        "right_button"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 6,
+  "ok": true,
+  "parts": [
+    "left_bezel",
+    "left_button",
+    "plate",
+    "right_bezel",
+    "right_button",
+    "wall"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/lift_call_plate.aitna",
+  "shape": "lift_call_plate",
+  "tier": "mechanism"
+}

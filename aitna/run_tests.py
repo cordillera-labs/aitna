@@ -992,6 +992,15 @@ thing = shape {
 }
 """
 
+POS["a default value has a prefix minus"] = """
+thing = shape {
+  let w = 2
+  fn f(a: Scalar = -0.1, b: Scalar = -w, v: Vec = -(0, 0, 1)): Solid = cube(5 + a + b) |> move(-v)
+  part p = f()
+  part q = f(1)
+}
+"""
+
 POS["one number stays a uniform size or step"] = """
 thing = shape {
   part a = cube(0.1) |> scale(2)
@@ -1253,6 +1262,18 @@ fn f(): Scalar = {
 }
 thing = shape {
   part p = cube(f())
+}
+""")
+NEG["two params of a fn have one name"] = ("E-BIND", """
+thing = shape {
+  fn f(a: Scalar, a: Scalar = 2): Solid = cube(a)
+  part p = f(1)
+}
+""")
+NEG["a prefix minus of a default touches its operand"] = ("E-PARSE", """
+thing = shape {
+  fn f(a: Scalar = - 0.1): Solid = cube(1 + a)
+  part p = f()
 }
 """)
 NEG["a solid has no two sides"] = ("E-SORT", """
@@ -3367,6 +3388,12 @@ LINT["degrees for an angle of a fn"] = ("W-RANGE", """
 thing = shape {
   fn turned(a: angle): Solid = cube(1) |> rotz(a)
   part p = turned(45)
+}
+""")
+LINT["degrees for the default of a fn"] = ("W-RANGE", """
+thing = shape {
+  fn turned(a: angle = 45): Solid = cube(1) |> rotz(a)
+  part p = turned
 }
 """)
 LINT["degrees in over"] = ("W-RANGE", """

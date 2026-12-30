@@ -1,0 +1,16 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 7,
+  "ok": true,
+  "parts": [
+    "brackets",
+    "hooks",
+    "rail",
+    "saucepan"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/kitchen_rail.aitna",
+  "shape": "kitchen_rail",
+  "tier": "mechanism"
+}

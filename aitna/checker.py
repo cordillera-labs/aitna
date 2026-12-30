@@ -16,6 +16,7 @@ from . import symmetry_lints as _symmetry
 from . import vocab
 from . import modules as _modules
 from . import picks as _picks
+from . import fn_defaults as _fn_defaults
 from . import easing as _easing
 from . import texdecode as _texdecode
 from . import param_domain as _param_domain
@@ -305,6 +306,7 @@ PARAM_KIND_SORT = {
     "index": INDEX, "scale": SCALE, "ratio": RATIO, "bool": BOOL, "choice": SCALAR,
 }
 PARAM_KINDS = set(PARAM_KIND_SORT)
+BARE_FN = "so its name alone is no value"      # in the text of `_bare_fn`
 # ---- appearance (§ materials) ----
 # `material` channels: COLOR channels accept a Vec (rgb in 0..1) OR a Texture;
 # UNIT channels are a number in [0,1]; ior/emission_strength are non-negative.
@@ -446,6 +448,7 @@ class Checker:
         self._only: Optional[str] = None
         self._pick_values: Dict[tuple, A.Node] = {}
         self._pick_file = None
+        self._callee = None         # the head `alias.f` of the call in hand
         # the rows of an option that is wrong by itself: its uses need no row of their own
         self._bad_options: Dict[tuple, list] = {}
         # import resolution: base_dir locates relative paths; the caches are
@@ -764,6 +767,12 @@ class Checker:
                 self.err("E-BIND", vocab.twice_msg(kind, name, seen[key], place), st)
             elif kind and name:
                 seen[key] = kind
+            if isinstance(st, A.FnStmt):
+                if _fn_defaults.is_variant(st.name):       # the check of its `fn` counts
+                    continue
+                params = [p for p, _ann in st.params]
+                for p in sorted({p for p in params if params.count(p) > 1}, key=params.index):
+                    self.err("E-BIND", vocab.twice_msg("param", p, "param", "fn"), st)
             if isinstance(st, A.ShapeDef):
                 self._check_declared_once(st.body, "shape")
             else:
@@ -934,6 +943,9 @@ class Checker:
                 self.check_bare(st)
                 self.infer(st.expr)
         self.check_endless(stmts)
+        # `let cube = big`: E-SHADOW-HEAD names the fault, and the fault gets one row
+        if any(d.code == "E-SHADOW-HEAD" for d in self.diags):
+            self.diags = [d for d in self.diags if BARE_FN not in d.msg]
         # record this file's own export surface (top-level let/fn/shape types) so
         # an importer can type its qualified member accesses.
         for st in stmts:
@@ -1250,12 +1262,23 @@ class Checker:
             if a is not None and self._fn_valued(a):
                 self.err("E-SHADOW-HEAD", vocab.shadow_head_msg("fn arg", pn), e)
 
+    def _bare_fn(self, name, st, e):
+        """E-ARG for the name of a `fn` where a value is wanted, when a param has no default.
+        The name of another `fn` is a call by now (`fn_defaults.py`)."""
+        need = _fn_defaults.needed(st) if st is not None else []
+        if need:
+            self.err("E-ARG", f"`{name}` is a `fn` and needs {', '.join(f'`{p}`' for p in need)}, "
+                     f"{BARE_FN}. Call it: "
+                     f"`{name}({', '.join(f'{p}: …' for p in need)})`, or give each of these params "
+                     f"a default, `{need[0]}: {dict(st.params)[need[0]] or 'Scalar'} = …` (§16.1)", e)
+
     def _check_fn_args(self, e: A.Call, h: str):
         """E-ARG for an argument of a user `fn` that has no parameter (AF-114)."""
         st = self._fn_stmt(h)
         if st is not None:
             msg = vocab.fn_args_error(h, [p for p, _ann in st.params], len(e.pos), e.named,
-                                      words=list(e.clause_expr) + list(e.blocks))
+                                      words=list(e.clause_expr) + list(e.blocks),
+                                      optional=st.defaults)
             if msg is not None:
                 self.err("E-ARG", msg, e)
             for i, (p, ann) in enumerate(st.params):
@@ -4244,11 +4267,11 @@ class Checker:
             self._bad_options[self._in_shape, st.name] = self.diags[n:]
 
     def _check_option(self, st, kind, e):
-        ty = self.infer(e)
         if self._fn_valued(e):
             self.err("E-SORT", f"param '{st.name}': the option `{e.id}` is a `fn`, and a pick takes a "
                      f"thing. Call it in the choice set: `{e.id}(…)` (§11)", e)
             return
+        ty = self.infer(e)
         want = ANN_SORT[kind]
         if ty.sort in ("Any", EMPTY) or ty.sort == want or (want == "Shape" and is_shape(ty)):
             return
@@ -4589,6 +4612,8 @@ class Checker:
         return None
 
     def check_fn(self, st: A.FnStmt):
+        if _fn_defaults.is_variant(st.name):        # the check of its `fn` counts
+            return
         self.push()
         for (pn, pann) in st.params:
             if pann is None:
@@ -4596,8 +4621,28 @@ class Checker:
                          f"fn '{st.name}' parameter '{pn}' must be annotated (§16.1)", st)
             self._flag_binding_shadows(pn, st, "fn arg")
             self.bind(pn, "arg", self.ann_type(pann))
+        self._check_fn_defaults(st)
         ty = self.infer(st.body)
         self.pop()
+
+    def _check_fn_defaults(self, st: A.FnStmt):
+        """A default reads what the body reads: each param and each name around the `fn`. A
+        fault of a default is a fault of the `fn`, also when no call uses it."""
+        for pn, pann in st.params:
+            e = st.defaults.get(pn)
+            if e is None:
+                continue
+            msg = vocab.arg_sort_error("fn", st.name, pn, pann, self.infer(e).sort)
+            if msg is not None:
+                self.err("E-SORT", msg.replace("this argument", "its default"), e)
+            if self.ann_type(pann).sort == ANGLE:
+                self._lint_plain_angle(f"the default of `{pn}` of `{st.name}`", e)
+        circle = _fn_defaults.circle(st)
+        if circle:
+            way = " → ".join(f"`{p}`" for p in circle + circle[:1])
+            self.err("E-CONSTR", f"fn `{st.name}`: the default of `{circle[0]}` depends on itself "
+                     f"({way}). Give one of them a value that reads no other param (§16.1)",
+                     st.defaults[circle[0]])
 
     def check_emit(self, st: A.EmitStmt):
         for it in st.items:
@@ -5773,6 +5818,8 @@ class Checker:
         b = self.lookup(e.id)
         if b is not None:      # a DECLARED name shadows built-in constants —
             # same order as Env.lookup (W-NAME-CONST warns)
+            if b[0] == "fn":
+                self._bare_fn(e.id, self._fn_stmt(e.id), e)
             if b[0] == "dof" and not self._dof_driver:
                 if e.id in ("x", "y", "z"):
                     return T(SCALAR)       # `mirror(axis: x)` beside a DOF `x`
@@ -5897,8 +5944,12 @@ class Checker:
         if isinstance(e.base, A.Name) and e.base.id in self.modules:
             members = self.modules[e.base.id]
             if e.name in members:
+                st = getattr(self.module_defs.get(e.base.id), "exports", {}).get(e.name)
+                if isinstance(st, A.FnStmt) and e is not self._callee:
+                    self._bare_fn(f"{e.base.id}.{e.name}", st, e)
                 return members[e.name]
-            avail = ", ".join(sorted(members)) or "(none)"
+            avail = ", ".join(sorted(m for m in members if not _fn_defaults.is_variant(m))) \
+                or "(none)"
             self.err("E-NAME",
                      f"module '{e.base.id}' has no member '{e.name}' "
                      f"(exports: {avail})", e)
@@ -8442,6 +8493,8 @@ class Checker:
                 sd = self._module_shape_def(alias, mname)
                 if sd is not None:
                     self._check_shape_values(e, mname, sd, e.pos[1:])
+            at = int(getattr(e, "_piped", False))      # the `fn` is no value
+            self._callee = e.pos[at] if len(e.pos) > at else None
             for p in e.pos: self.infer(p)
             self._infer_named(e)
             return ANY
@@ -8629,8 +8682,10 @@ def check_text(src: str, name: str = "<src>", library: bool = False,
         return Checker(name, library, improvements, styles,
                        suppress=scan_suppressions(src), base_dir=base_dir,
                        notices=notices, **shared)
-    plan = _picks.plan(stmts, base_dir)
-    return checker().run(stmts) if plan is None else checker().run_plan(plan, checker)
+    plan = _picks.plan(stmts, base_dir, shared["_imp_cache"])
+    if plan is None:
+        return checker().run(_fn_defaults.expand(stmts, base_dir, shared["_imp_cache"]))
+    return checker().run_plan(plan, checker)
 
 
 def check_file(path: str, library: bool = False, improvements: bool = True,

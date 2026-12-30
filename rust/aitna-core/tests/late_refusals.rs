@@ -108,6 +108,8 @@ fn a_basis_member_of_a_frame_is_a_vector() {
 fn a_prefix_minus_is_a_multiplication() {
     for (minus, times) in [
         ("part a = cube(1) |> move(-(1, 0, 2))", "part a = cube(1) |> move((1, 0, 2) * -1)"),
+        ("fn f(v: Vec = -(1, 0, 2)): Solid = cube(1) |> move(-v)\n  part a = f()",
+         "fn f(v: Vec = (1, 0, 2) * -1): Solid = cube(1) |> move(v * -1)\n  part a = f()"),
         ("let v = (1, 0, 0.1)\n  part a = cube(1) |> move(-v)", "let v = (1, 0, 0.1)\n  part a = cube(1) |> move(v * -1)"),
         ("part a = cube(1) |> move(-frame(origin: (0, 0, 1), normal: (0, 1, 0)).normal)",
          "part a = cube(1) |> move(frame(origin: (0, 0, 1), normal: (0, 1, 0)).normal * -1)"),
@@ -152,6 +154,7 @@ fn a_name_has_one_declaration() {
         ("d = shape {\n  let a = 1\n  part a = cube(2)\n}\n", "this shape already has a let"),
         ("let a = 1\nfn a(): Scalar = 2\n", "this file already has a let"),
         ("fn f(): Scalar = {\n  let a = 1\n  let a = 2\n  result a\n}\n", "this block already has a let"),
+        ("fn f(a: Scalar, a: Scalar = 2): Scalar = a\n", "this fn already has a param"),
     ] {
         let said = codes(src);
         assert!(said.len() == 1 && said[0].0 == "E-BIND" && said[0].1.contains(place), "{src}: {said:?}");

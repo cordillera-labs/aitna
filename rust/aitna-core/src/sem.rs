@@ -127,11 +127,12 @@ use crate::modules;
 use crate::parser::unit_fn;
 use crate::texdecode;
 use crate::token::Span;
+use crate::fn_defaults;
 use crate::units;
 use crate::relations::{self, ReplacedKind};
 use crate::rigmath::DEFAULT_PERIOD;
 use crate::signature_table::ANGLE_ARGS;
-use crate::signatures::{angle_in_degrees, degrees_repair, needs_error, builds_mesh_named, builds_mesh_operand, fn_args_error, lone_list_error, operand_names, signature_error, strut_error, two_sizes,
+use crate::signatures::{angle_in_degrees, arg_sort_error, degrees_repair, needs_error, builds_mesh_named, builds_mesh_operand, fn_args_error, lone_list_error, operand_names, signature_error, strut_error, two_sizes,
     UserCall, LONE_LIST, connect_error, minus_error, number_for_vector, two_sides_error, rotate_axis_error, vector_args, MIRROR_AXIS, word_error, WITH_STRUT,
 };
 use crate::vecnorm::hypot2;
@@ -220,7 +221,12 @@ fn checked(
         s
     };
     match crate::picks::plan(program, base_dir, &resolver) {
-        Err(load_cache) => {
+        Err(mut load_cache) => {
+            let new = fn_defaults::expand(&[program], &[], base_dir, &resolver, &mut load_cache);
+            let (program, resolver) = match &new {
+                Some(e) => (e.roots[0].as_slice(), e.resolver.clone()),
+                None => (program, resolver),
+            };
             let ctx = ModuleCtx { resolver, load_cache, ..ModuleCtx::default() };
             let mut s = fresh(&Rc::new(RefCell::new(ctx)));
             s.run(program);
@@ -482,6 +488,7 @@ pub fn module_surface_with(
     // path always is), matching the reference recording its export surface. The
     // drivable `shape_sigs` are populated unconditionally in the pre-bind pass.
     let exports: BTreeMap<String, Type> = s.export_types.iter()
+        .filter(|(k, _)| !fn_defaults::is_variant(k))
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
     let sigs: BTreeMap<String, BTreeSet<String>> = s.shape_sigs.iter()
@@ -639,8 +646,8 @@ struct Sem {
     /// (values). The E-SHADOW-HEAD value rules read them (`fn_valued`,
     /// `fn_params`) — the port of `checker.py::_top_fns` / `_block_fns` /
     /// `_block_lets`.
-    top_fns: HashMap<String, FnParams>,
-    block_fns: Vec<HashMap<String, FnParams>>,
+    top_fns: HashMap<String, FnSig>,
+    block_fns: Vec<HashMap<String, FnSig>>,
     block_lets: Vec<HashMap<String, Expr>>,
     /// The source spans of the easing-word `Name`s at an Ease position of the
     /// `ease:` value being checked (`anim::ease_position_words`): `infer` types
@@ -1045,9 +1052,9 @@ impl Sem {
         let key = (self.in_shape.to_string(), name.to_string());
         let Some(e) = self.pick_values.get(&key).cloned() else { return };
         let n = self.diags.len();
-        let ty = self.infer(&e);
-        let want = ann_sort(kind).unwrap_or(ANY);
         let is_fn = self.fn_valued(&e, 0);
+        let ty = if is_fn { Type::new(ANY) } else { self.infer(&e) };
+        let want = ann_sort(kind).unwrap_or(ANY);
         if is_fn {
             let said = crate::picks::text_of(&e).unwrap_or_default();
             self.err_at(
@@ -1130,9 +1137,8 @@ impl Sem {
                 StmtKind::Let { name, value, .. } => {
                     self.top_lets.insert(name.clone(), value.clone());
                 }
-                StmtKind::Fn { name, params, .. } => {
-                    self.top_fns
-                        .insert(name.clone(), params.clone());
+                StmtKind::Fn { name, params, defaults, .. } => {
+                    self.top_fns.insert(name.clone(), FnSig::of(params, defaults));
                 }
                 _ => {}
             }
@@ -1206,7 +1212,10 @@ impl Sem {
                         self.in_shape = Rc::from("");
                     }
                 }
-                StmtKind::Fn { name, params, body, .. } => self.check_fn(name, params, body),
+                StmtKind::Fn { name, params, body, defaults, .. } => {
+                    self.cur_span = st.span;
+                    self.check_fn(name, params, body, defaults);
+                }
                 StmtKind::Let { name, value, .. } | StmtKind::Def { name, value } => {
                     self.cur_span = st.span;
                     self.let_fn_shadow(name, value);
@@ -1229,6 +1238,10 @@ impl Sem {
             }
         }
         self.check_endless(stmts);
+        // `let cube = big`: E-SHADOW-HEAD names the fault, and the fault gets one row
+        if self.diags.iter().any(|d| d.code == "E-SHADOW-HEAD") {
+            self.diags.retain(|d| !d.msg.contains(BARE_FN));
+        }
         // the decode elaboration of image leaves (`checker.py::run`, texture-sort
         // plan §2.6): one pure pass per file. A message names a line when the caller
         // gave the root source text (`check_full_src`), else a byte offset.
@@ -4664,14 +4677,14 @@ impl Sem {
     /// The parameter names of the `fn` a call `name(…)` resolves to: a block-local
     /// fn first, then the current shape body, then file scope
     /// (`checker.py::_fn_stmt`).
-    fn fn_params(&self, name: &str) -> Option<FnParams> {
+    fn fn_params(&self, name: &str) -> Option<FnSig> {
         if let Some(ps) = self.block_fns.iter().rev().find_map(|f| f.get(name)) {
             return Some(ps.clone());
         }
         let in_body = self.shape_body.as_ref().and_then(|b| {
             b.iter().find_map(|st| match &st.kind {
-                StmtKind::Fn { name: n, params, .. } if n == name => {
-                    Some(params.clone())
+                StmtKind::Fn { name: n, params, defaults, .. } if n == name => {
+                    Some(FnSig::of(params, defaults))
                 }
                 _ => None,
             })
@@ -4679,13 +4692,23 @@ impl Sem {
         in_body.or_else(|| self.top_fns.get(name).cloned())
     }
 
+    /// The `fn` that an import alias exports under `member`.
+    fn module_fn(&self, alias: &str, member: &str) -> Option<FnSig> {
+        self.module_defs.get(alias)?.nodes.iter().find_map(|s| match &s.kind {
+            StmtKind::Fn { name, params, defaults, .. } if name == member => {
+                Some(FnSig::of(params, defaults))
+            }
+            _ => None,
+        })
+    }
+
     /// E-SHADOW-HEAD on a fn PARAMETER named after a head that receives a fn
     /// value: inside the body the parameter is then callable. Arguments match
     /// the evaluator's `call_fn` — a named argument first, else the positional
     /// slot. Port of `checker.py::_fn_arg_shadow`.
     fn fn_arg_shadow(&mut self, h: &str, pos: &[Expr], named: &[(String, Expr)], span: Span) {
-        let Some(params) = self.fn_params(h) else { return };
-        for (i, (pn, _)) in params.iter().enumerate() {
+        let Some(sig) = self.fn_params(h) else { return };
+        for (i, (pn, _)) in sig.params.iter().enumerate() {
             if !OPERATOR_HEADS.contains(&pn.as_str()) {
                 continue;
             }
@@ -4766,7 +4789,16 @@ impl Sem {
     }
 
     /// Check a function: params bind in a fresh scope, then the body is inferred.
-    fn check_fn(&mut self, name: &str, params: &[(String, Option<String>)], body: &Expr) {
+    fn check_fn(
+        &mut self,
+        name: &str,
+        params: &Vec<(String, Option<String>)>,
+        body: &Expr,
+        defaults: &fn_defaults::Defaults,
+    ) {
+        if fn_defaults::is_variant(name) {
+            return; // the check of its `fn` counts
+        }
         self.push();
         for (p, sort) in params {
             // `check_fn` (checker.py 762): every fn param MUST be annotated
@@ -4782,8 +4814,64 @@ impl Sem {
             self.flag_binding_shadows(p, "fn arg");
             self.bind(p, "arg", ann_type(sort.as_deref()));
         }
+        self.check_fn_defaults(name, params, defaults);
         self.infer(body);
         self.pop();
+    }
+
+    /// `_check_fn_defaults`: a default reads what the body reads. A fault of a default is a fault
+    /// of the `fn`, also when no call uses it.
+    fn check_fn_defaults(
+        &mut self,
+        name: &str,
+        params: &Vec<(String, Option<String>)>,
+        defaults: &fn_defaults::Defaults,
+    ) {
+        let of = |p: &str| defaults.iter().find(|(q, _)| q == p).map(|(_, e)| e);
+        for (p, ann) in params {
+            let Some(e) = of(p) else { continue };
+            let sort = self.infer(e).sort;
+            let ann = ann.as_deref().unwrap_or("");
+            if let Some(msg) = arg_sort_error("fn", name, p, ann, sort.as_ref()) {
+                self.err_at(e.span, "E-SORT", msg.replace("this argument", "its default"));
+            }
+            if ann_type(Some(ann)).sort == crate::types::ANGLE {
+                self.lint_plain_angle(&format!("the default of `{p}` of `{name}`"), e);
+            }
+        }
+        let circle = fn_defaults::circle(params, defaults);
+        if let Some(e) = circle.first().and_then(|p| of(p)) {
+            let way: Vec<String> =
+                circle.iter().chain(circle.first()).map(|p| format!("`{p}`")).collect();
+            let msg = format!(
+                "fn `{name}`: the default of `{}` depends on itself ({}). Give one of them a value \
+                 that reads no other param (§16.1)",
+                circle[0],
+                way.join(" → ")
+            );
+            self.err_at(e.span, "E-CONSTR", msg);
+        }
+    }
+
+    /// `_bare_fn`: E-ARG for the name of a `fn` where a value is wanted, when a param has no
+    /// default. The name of another `fn` is a call by now ([`crate::fn_defaults`]).
+    fn bare_fn(&mut self, name: &str, sig: &FnSig) {
+        let need: Vec<&(String, Option<String>)> =
+            sig.params.iter().filter(|(p, _)| !sig.optional.contains(p)).collect();
+        let Some((first, sort)) = need.first() else { return };
+        let list = |f: &dyn Fn(&str) -> String| {
+            need.iter().map(|(p, _)| f(p)).collect::<Vec<_>>().join(", ")
+        };
+        self.err(
+            "E-ARG",
+            format!(
+                "`{name}` is a `fn` and needs {}, {BARE_FN}. Call it: \
+                 `{name}({})`, or give each of these params a default, `{first}: {} = …` (§16.1)",
+                list(&|p| format!("`{p}`")),
+                list(&|p| format!("{p}: …")),
+                sort.as_deref().unwrap_or("Scalar"),
+            ),
+        );
     }
 
     /// `_charted_binding` (`checker.py`): is `name` bound to a charted-mark
@@ -5307,16 +5395,16 @@ impl Sem {
                     Type::new(kind.as_deref().map_or(SCALAR, param_kind_sort)),
                 );
             }
-            StmtKind::Fn { name, params, body, ret } => {
+            StmtKind::Fn { name, params, body, ret, defaults } => {
                 // Re-bind to the annotated return sort (not `Any`), matching the
                 // prebind pass and the reference: `check_fn` never rebinds the fn
                 // name, so a fn referenced as a value keeps its declared sort
                 // (`fn mk(): Solid = …` then `let s: Path = mk` → E-SORT).
                 self.bind(name, "fn", ann_type(ret.as_deref()));
                 if let Some(frame) = self.block_fns.last_mut() {
-                    frame.insert(name.clone(), params.clone());
+                    frame.insert(name.clone(), FnSig::of(params, defaults));
                 }
-                self.check_fn(name, params, body);
+                self.check_fn(name, params, body, defaults);
             }
             StmtKind::Where(e) => {
                 // `check_member` WhereStmt (checker.py 2042): a `where` predicate
@@ -8027,6 +8115,11 @@ impl Sem {
     fn infer_name(&mut self, id: &str) -> Type {
         let axis = matches!(id, "x" | "y" | "z");
         if let Some((form, ty)) = self.lookup(id) {
+            if form == "fn" {
+                if let Some(sig) = self.fn_params(id) {
+                    self.bare_fn(id, &sig);
+                }
+            }
             // E-DOF-DRIVER, the other half (AF-302; `checker.py` `_err_dof_value`):
             // an expression that is not a joint's driver reads a DOF NAME.
             if form == "dof" && !self.in_dof_driver {
@@ -8766,9 +8859,14 @@ impl Sem {
         if let ExprKind::Name(bid) = &base.kind {
             if let Some(members) = self.modules.get(bid) {
                 if let Some(ty) = members.get(name) {
-                    return ty.clone();
+                    let ty = ty.clone();
+                    if let Some(sig) = self.module_fn(bid, name) {
+                        self.bare_fn(&format!("{bid}.{name}"), &sig);
+                    }
+                    return ty;
                 }
-                let mut keys: Vec<String> = members.keys().cloned().collect();
+                let mut keys: Vec<String> =
+                    members.keys().filter(|k| !fn_defaults::is_variant(k)).cloned().collect();
                 keys.sort();
                 let avail = if keys.is_empty() {
                     "(none)".to_string()
@@ -8990,7 +9088,11 @@ impl Sem {
                         }
                     }
                 }
-                self.infer(head);
+                let callee = matches!(&head.kind, ExprKind::Field(b, m)
+                    if matches!(&b.kind, ExprKind::Name(a) if self.module_fn(a, m).is_some()));
+                if !callee {
+                    self.infer(head); // the `fn` is no value
+                }
                 for a in pos {
                     self.infer(a);
                 }
@@ -9424,7 +9526,7 @@ impl Sem {
                     let named: Vec<&str> = given.iter().copied().filter(|k| params.contains(k)).collect();
                     let call = UserCall {
                         kind: "shape", name: h, params: &params, npos: pos.len(), named: &named,
-                        words: &words, by_name: &[],
+                        words: &words, by_name: &[], optional: &[],
                     };
                     if let Some(msg) = fn_args_error(&call) {
                         self.err_at(head.span, "E-ARG", msg);
@@ -9456,15 +9558,16 @@ impl Sem {
             if form == "fn" {
                 self.fn_arg_shadow(h, pos, named, head.span);
                 if let Some(sig) = self.fn_params(h) {
-                    let params: Vec<&str> = sig.iter().map(|(p, _)| p.as_str()).collect();
+                    let params: Vec<&str> = sig.params.iter().map(|(p, _)| p.as_str()).collect();
+                    let optional: Vec<&str> = sig.optional.iter().map(String::as_str).collect();
                     let call = UserCall {
                         kind: "fn", name: h, params: &params, npos: pos.len(), named: &given,
-                        words: &words, by_name: &[],
+                        words: &words, by_name: &[], optional: &optional,
                     };
                     if let Some(msg) = fn_args_error(&call) {
                         self.err_at(head.span, "E-ARG", msg);
                     }
-                    for (i, (p, ann)) in sig.iter().enumerate() {
+                    for (i, (p, ann)) in sig.params.iter().enumerate() {
                         let arg = named_get(named, p).or_else(|| pos.get(i));
                         if let (Some(e), true) = (arg, ann_type(ann.as_deref()).sort == crate::types::ANGLE) {
                             self.lint_plain_angle(&format!("`{p}` of `{h}`"), e);
@@ -11961,6 +12064,11 @@ const ARG_LABELS: &[&str] = &[
     "normal", "up", "origin", "fillet", "axis", "roll", "face_out", "segments", "cuts",
 ];
 /// Easing family names — a bare use is an `Ease` value (`easing.FAMILIES`).
+pub(crate) fn is_ease_family(word: &str) -> bool {
+    EASING_FAMILIES.contains(&word)
+}
+
+/// The words that [`is_ease_family`] knows.
 const EASING_FAMILIES: &[&str] = &[
     "linear", "sine", "quad", "cubic", "quart", "quint", "expo", "circ", "back", "elastic",
     "bounce", "spring",
@@ -12210,7 +12318,10 @@ pub(crate) fn expr_children<'a>(e: &'a Expr, out: &mut Vec<&'a Expr>) {
             for local in &body.locals {
                 match &local.kind {
                     StmtKind::Let { value, .. } | StmtKind::Def { value, .. } => out.push(value),
-                    StmtKind::Fn { body: b, .. } => out.push(b),
+                    StmtKind::Fn { body: b, defaults, .. } => {
+                        out.extend(defaults.iter().map(|(_, e)| e));
+                        out.push(b);
+                    }
                     _ => {}
                 }
             }
@@ -12575,7 +12686,7 @@ fn subst_block(block: &Block, env: &HashMap<String, Expr>, shadow: &HashSet<Stri
                 );
                 bound.insert(name.clone());
             }
-            StmtKind::Fn { name, params, ret, body } => {
+            StmtKind::Fn { name, params, ret, body, defaults } => {
                 let mut inner = bound.clone();
                 inner.extend(params.iter().map(|(p, _)| p.clone()));
                 locals.push(
@@ -12584,6 +12695,10 @@ fn subst_block(block: &Block, env: &HashMap<String, Expr>, shadow: &HashSet<Stri
                         params: params.clone(),
                         ret: ret.clone(),
                         body: subst(body, env, &inner),
+                        defaults: defaults
+                            .iter()
+                            .map(|(p, e)| (p.clone(), subst(e, env, &inner)))
+                            .collect(),
                     }
                     .bare(),
                 );
@@ -12733,7 +12848,10 @@ fn collect_stmt_refs(st: &Stmt, out: &mut HashSet<String>) {
         StmtKind::Let { value, .. } | StmtKind::Named { value, .. } | StmtKind::Def { value, .. } => {
             refd_names(value, out);
         }
-        StmtKind::Fn { body, .. } => refd_names(body, out),
+        StmtKind::Fn { body, defaults, .. } => {
+            defaults.iter().for_each(|(_, e)| refd_names(e, out));
+            refd_names(body, out);
+        }
         StmtKind::Param { domain, default, .. } => {
             if let Some(d) = domain {
                 domain_refs(d, out);
@@ -13593,7 +13711,10 @@ fn names_in_block(b: &Block, out: &mut HashSet<String>) {
     for local in &b.locals {
         match &local.kind {
             StmtKind::Let { value, .. } | StmtKind::Def { value, .. } => names_in(value, out),
-            StmtKind::Fn { body, .. } => names_in(body, out),
+            StmtKind::Fn { body, defaults, .. } => {
+                defaults.iter().for_each(|(_, e)| names_in(e, out));
+                names_in(body, out);
+            }
             _ => {}
         }
     }
@@ -14448,6 +14569,23 @@ fn const_name_val(id: &str) -> Option<f64> {
         _ => CONST_VALS.iter().find(|(n, _)| *n == id).map(|(_, v)| *v),
     }
 }
+/// In the text of [`Sem::bare_fn`].
+const BARE_FN: &str = "so its name alone is no value";
+
+/// The params of a `fn`, and the names of those with a default.
+#[derive(Clone)]
+struct FnSig {
+    params: Vec<(String, Option<String>)>,
+    optional: Vec<String>,
+}
+
+impl FnSig {
+    fn of(params: &[(String, Option<String>)], defaults: &fn_defaults::Defaults) -> FnSig {
+        let optional = defaults.iter().map(|(p, _)| p.clone()).collect();
+        FnSig { params: params.to_vec(), optional }
+    }
+}
+
 /// The params of a shape body, in order: the positional arguments of its instances.
 pub(crate) fn param_names(body: &[Stmt]) -> Vec<&str> {
     body.iter()
@@ -14461,9 +14599,6 @@ pub(crate) fn param_names(body: &[Stmt]) -> Vec<&str> {
 /// Members that a value has with no declaration (`checker.py`, `_BUILT_IN_PORTS` and
 /// `SURFACE_EDGE_ROLES`).
 const BUILT_IN_PORTS: &[&str] = &["axis", "back", "edge", "end_cap", "front", "left_rail", "normal", "origin", "pos", "rail", "rail_a", "rail_b", "right", "right_rail", "rim", "rim_0", "rim_1", "seam", "seam_end", "seam_start", "side_end", "side_start", "spine", "start_cap", "track", "up"];
-
-/// The parameters of a `fn`: each name with its annotation.
-type FnParams = Vec<(String, Option<String>)>;
 
 /// The per-param sort category of a primitive (`_PRIM_ARG_SORT`): "num", "vec",
 /// or "num|vec". `None` for a primitive with no arg-sort spec.

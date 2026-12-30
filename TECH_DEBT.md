@@ -3131,6 +3131,22 @@ bake of 2026-12-29 changed `0.05000000177` to `0.05` in models that nobody chang
 tolerance, so both forms pass. The files stay as they are. **Exit:** the next full bake shows them all in its
 diff. Commit them alone, after a check that each number is equal within 1e-6.
 
+## The Python `W-ZFIGHT` kernel is slow on two large faces that touch (2026-12-30)
+
+`aitna/coplanar.py` and `exact2d.rs` cut the shared plane at each corner of both faces. Python reads
+each remaining triangle at each cut, in exact fractions. The two kernels give the same probes and the
+same area: `coplanar_cases.json` has 62 random pairs at the tie, and 8,900 more agreed.
+
+The Rust kernel no longer has that cost. It reads only the triangles that reach a cut, and a float with
+a proven bound decides each question that the bound cannot turn. A walnut top with an inlaid border of 14
+ornaments has 40,000 triangles in one plane. Its review had no end in 10 minutes, and it takes 15 s now.
+
+**Exit for Python:** the same sweep and the same filter (`Sweep`, `End::cmp`). The time of the Blender
+review on such a part is not measured. The corpus has no such part.
+
+**Exit for the 15 s:** most of it is the exact area of 204,000 pieces. A sum in fixed point with a bound,
+as `sum_to_f64` has, can also make the terms.
+
 ## An expression and its scope are two values in the Rust kernel (2026-12-30, AF-320)
 
 A name stands for an expression IN A SCOPE. The Rust kernel hands the two out apart, as

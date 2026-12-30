@@ -585,6 +585,7 @@ def p_let(toks, i):          # 'let' (LABEL sort | NAME) '=' expr
 
 
 def p_fn(toks, i):           # 'fn' NAME '(' params? ')' (':' sort)? '=' body
+    # a param is `name: sort ('=' expr)?`; with a default its tuple has a third item
     if toks[i + 1].kind != 'NAME':
         return None
     name = toks[i + 1].val
@@ -598,7 +599,13 @@ def p_fn(toks, i):           # 'fn' NAME '(' params? ')' (':' sort)? '=' body
             r = _binding_ann(toks, j)
             if not r:
                 return None
-            params.append((r[0], r[1])); j = r[2]   # (name, sort) — sort retained
+            p = (r[0], r[1]); j = r[2]              # (name, sort) — sort retained
+            if is_op(toks[j], '='):                 # ('=' expr)?
+                d = p_expr(toks, j + 1)
+                if not d:
+                    return None
+                p += (d[0],); j = d[1]
+            params.append(p)
             if is_op(toks[j], ','):
                 j += 1; continue
             break

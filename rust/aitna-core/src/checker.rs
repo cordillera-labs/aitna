@@ -167,10 +167,17 @@ impl Checker {
                 self.reserved_bind(name, "let", st.span);
                 self.walk_expr(value);
             }
-            StmtKind::Fn { name, params, body, .. } => {
+            StmtKind::Fn { name, params, body, defaults, .. } => {
                 self.reserved_bind(name, "fn", st.span);
-                for (p, _sort) in params {
+                for (i, (p, _sort)) in params.iter().enumerate() {
                     self.reserved_bind(p, "fn arg", st.span);
+                    let before = params[..i].iter().filter(|(q, _)| q == p).count();
+                    if before == 1 {
+                        self.err(Code::Bind, twice_msg("param", p, "param", "fn"), st.span);
+                    }
+                }
+                for (_, e) in defaults {
+                    self.walk_expr(e);
                 }
                 self.walk_expr(body);
             }

@@ -17,7 +17,7 @@ flat_plates = shape {
   part washer = annulus(0.02, 0.045) |> extrude(0.008) |> move((-0.24, 0, 0))
   part bracket = polygon([(0, 0), (0.09, 0), (0.09, 0.03), (0.03, 0.03), (0.03, 0.09), (0, 0.09)]) |> extrude(0.012) |> move((-0.17, -0.045, 0))
   part plate = ((quad(0.12, 0.09) |> round(0.015)) ∖ disc(0.02) ∖ (bolt_hole |> move((0.045, 0.03, 0))) ∖ (bolt_hole |> move((-0.045, -0.03, 0)))) |> extrude(0.01)
-  part wedge = sector(0.06, 0, 0.2◌) |> extrude(0.02) |> move((0.1, -0.03, 0))
+  part wedge = sector(0.06, 0, 72°) |> extrude(0.02) |> move((0.1, -0.03, 0))
   part hexagon = ngon(6, 0.045) |> extrude(0.015) |> move((0.23, 0, 0))
   finish all with: grey
   finish plate with: orange

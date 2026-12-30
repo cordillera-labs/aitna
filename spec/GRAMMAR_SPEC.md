@@ -493,7 +493,7 @@ domain         ::= range
 let_def        ::= 'let' (labeled_name sort_ann | binding_name) '=' expr
 fn_def         ::= 'fn' IDENT '(' fn_params? ')' (':' sort_ann)? '=' fn_body
 fn_params      ::= fn_param (',' fn_param)*
-fn_param       ::= labeled_name sort_ann | binding_name
+fn_param       ::= (labeled_name sort_ann | binding_name) ('=' expr)?
 fn_body        ::= '{' block_body '}' | expr
 
 part_stmt      ::= 'part'    IDENT '=' expr
@@ -508,6 +508,9 @@ where_stmt     ::= 'where' expr
 
 Alternative priority: in `fn_body`, a `{` **always** begins a block body —
 a fn that returns a closure value parenthesizes it (`fn f() = ({ … })`).
+
+The `expr` of a `fn_param` is the default value of the param. It ends at the `,` or the `)` of the
+list. Meaning: operational semantics §4.3.
 
 A **pick** is a `param_stmt` whose `kind_name` is `Material`, `Vec3`, `Solid` or `Shape` (no
 new syntax: `kind_name` admits a SORT and the choice set admits expressions). The checker, not

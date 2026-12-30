@@ -575,11 +575,15 @@ class Parser:
         t = self.next()  # fn
         name = self.expect_kind("IDENT").val
         self.expect_sym("(")
-        params = []
-        if not self.at_sym(")"):
-            params.append(self.parse_fn_param())
-            while self.at_sym(","):
-                self.next(); params.append(self.parse_fn_param())
+        params, defaults = [], {}
+        while not self.at_sym(")") or params:
+            nm, ann = self.parse_fn_param()
+            params.append((nm, ann))
+            if self.at_sym("="):
+                self.next(); defaults.setdefault(nm, self.parse_expr())
+            if not self.at_sym(","):
+                break
+            self.next()
         self.expect_sym(")")
         ret = None
         if self.at_sym(":"):
@@ -591,7 +595,8 @@ class Parser:
             self.expect_sym("}")
         else:
             body = self.parse_expr()
-        return self._finish(A.FnStmt(t.line, t.col, name=name, params=params, ret=ret, body=body))
+        return self._finish(A.FnStmt(t.line, t.col, name=name, params=params, ret=ret, body=body,
+                                     defaults=defaults))
 
     # locals (`let`/`fn`) + one result expression, between an already-consumed
     # `{` … `}` (a fn block body, or a closure body after `->`). The result is

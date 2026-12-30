@@ -1,12 +1,12 @@
 ---
 title: Do the parts hit each other?
-summary: `aitna review` plays each joint and names two parts that pass through each other, a part that floats, and a pivot in the wrong place.
+summary: `aitna review` plays the animations and names two parts that pass through each other, a part that floats, and a pivot in the wrong place.
 heads: 
 also: collision, clash, interference, clearance, penetration, range of motion, limits, validate rig, debug animation, wrong pivot
 ---
 # Do the parts hit each other?
 
-`aitna review FILE` plays the joints and looks for parts that go through each other.
+`aitna review FILE` plays each joint that has an `animate`, and looks for parts that go through each other.
 
 ```aitna
 let grey: Material = material(base_colour: (0.35, 0.37, 0.4), roughness: 0.45)
@@ -40,7 +40,8 @@ part stop = box((0.15, 0.015, 0), (0.18, 0.045, 0.11))
 - `W-SEAT` says that the pivot is far from the part: the part was not drawn at its joint.
 - `W-FLOAT` says that a part touches nothing.
 - If a message is not a fault here, write `# aitna-ignore: W-FLOAT` at the end of the line of the part that it names.
-- **Look at the pose at rest yourself.** If a part with a joint already stands inside another part at rest, the review can say nothing.
+- **Look at the pose at rest yourself.** If a part with a joint already stands inside another part at rest, the review says nothing, also when
+  the joint has an `animate`. A joint with no `animate` is not played at all.
 
 This stop is in the way of the arm:
 

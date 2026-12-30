@@ -18,6 +18,7 @@
 //! | `I-SEAT-APPROX` | all | `render.py::seat_approx_advisories` |
 //! | `W-LOFT-CROSS` | all | `realize.py::loft_cross_advisories` |
 //! | `W-CUT-WIDE` | all | `realize.py::cut_wide_advisories` |
+//! | `W-CUT-NARROW` | all | `realize.py::cut_narrow_advisories` |
 //! | `W-CUT-MISS` | all | `realize.py::cut_miss_advisories` |
 //! | `E-DROP` | all | `ide_worker.py` (the `EVAL_SKIPS` loop) |
 //! | `W-SEAT` | standard | `realize.py::seat_advisories` |
@@ -80,7 +81,7 @@ use crate::exact2d::{coincident_region, face_plane, plane_normal, PlaneKey};
 use crate::geo::Piece;
 use crate::ir::AssetIR;
 use crate::mat4::Vec3;
-use crate::realize::{realize_value, rest_part_worlds, Mesh};
+use crate::realize::{rest_part_worlds, Mesh};
 use crate::seat_declines::SeatDecline;
 use crate::synthesize::point_tri_dist2;
 
@@ -88,6 +89,8 @@ mod clash;
 mod coverage;
 mod detach;
 pub mod options;
+mod shapes;
+pub use shapes::Shapes;
 mod lean;
 
 pub use clash::{Clash, ClashSamples};
@@ -310,6 +313,7 @@ fn realize_parts(
     ir: &AssetIR,
     want_local: bool,
     rotor_names: &HashSet<String>,
+    shapes: &Shapes,
 ) -> (
     Vec<(String, Mesh)>,
     BTreeMap<String, String>,
@@ -350,21 +354,20 @@ fn realize_parts(
     let mut errs = BTreeMap::new();
     let mut crossings = Vec::new();
     let mut wide = Vec::new();
+    shapes.fill(&ir.parts.iter().map(|p| &p.geo).collect::<Vec<_>>(), true);
     for (pi, p) in ir.parts.iter().enumerate() {
         let name = obj_name(&p.id);
-        let realized = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let made = {
             let _t = crate::timings::span_labelled(crate::timings::Stage::Realize, || p.id.clone());
-            crate::csg::take_admitted_crossing();
-            crate::bevel::take_wide_cut();
-            crate::bevel::take_missed();
-            crate::csg::measuring(|| realize_value(&p.geo))
-        }));
-        if let Ok(Ok(Some(m))) = &realized {
-            wide.extend(crate::bevel::take_wide_cut().map(|c| cut_wide_advisory(&name, c)));
-            wide.extend(crate::bevel::take_missed().map(|c| cut_miss_advisory(&name, c)));
-            let left = m.is_kernel_output().then(|| crate::csg::crossing(m)).flatten();
-            let admitted = crate::csg::take_admitted_crossing();
-            if let Some(c) = [left, admitted].into_iter().flatten().max_by(|a, b| a.depth.total_cmp(&b.depth)) {
+            shapes.get(&p.geo, true)
+        };
+        let made = made.get().expect("`get` realized it");
+        let realized = made.mesh();
+        if let Some(Ok(Some(m))) = &realized {
+            wide.extend(made.wide_cut.map(|c| cut_wide_advisory(&name, c)));
+            wide.extend(made.narrow_cut.map(|c| cut_narrow_advisory(&name, c)));
+            wide.extend(made.missed.map(|c| cut_miss_advisory(&name, c)));
+            if let Some(c) = made.crossing {
                 let (lo, hi) = aabb(&m.pos);
                 let noise = CROSS_NOISE * dist(lo, hi);
                 crossings.push(SelfCrossing {
@@ -377,20 +380,19 @@ fn realize_parts(
             }
         }
         let mut mesh = match realized {
-            Ok(Ok(Some(m))) => m,
+            Some(Ok(Some(m))) => m,
             // No mesh of its own (a bare Path/Edges value) — the reference emits
             // no object for it either, so it is not a part of the review.
-            Ok(Ok(None)) if has_no_object(&p.geo) => continue,
+            Some(Ok(None)) if has_no_object(&p.geo) => continue,
             // A boolean that left nothing. The reference emits an object with no
             // vertices, and `W-EMPTY` reads it.
-            Ok(Ok(None)) => Mesh::default(),
-            Ok(Err(msg)) => {
+            Some(Ok(None)) => Mesh::default(),
+            Some(Err(msg)) => {
                 errs.insert(name, msg);
                 continue;
             }
-            Err(panic) => {
+            None => {
                 errs.insert(name, "panic in the realizer".to_string());
-                let _ = panic;
                 continue;
             }
         };
@@ -608,6 +610,11 @@ fn islands_of(mesh: &Mesh, owner: usize) -> Vec<Island> {
                 continue;
             }
             tris.push([local[&a], local[&(t[1] as usize)], local[&(t[2] as usize)]]);
+        }
+        // An operation can leave a vertex that no triangle uses, for example on the axis of a
+        // lathed wall. It is no piece of the part and nothing shows it.
+        if tris.is_empty() {
+            continue;
         }
         let (lo, hi) = aabb(&verts);
         let bvh = Bvh::build(&verts, &tris);
@@ -961,6 +968,7 @@ fn world_faces(mesh: &Mesh) -> Vec<Face> {
 
 /// The whole mesh as one [`Island`], for the ray-parity test. No island split:
 /// `_inside` casts against the object's WHOLE mesh.
+#[inline(never)]
 fn solid_of(mesh: &Mesh) -> Island {
     let verts = mesh.pos.clone();
     let tris: Vec<[usize; 3]> = mesh
@@ -1221,15 +1229,44 @@ fn seat_approx_advisories(declines: &[SeatDecline]) -> Vec<Advisory> {
         .collect()
 }
 
+/// How many decimals show four digits of `x` that are not a leading zero.
+fn digits(x: f64) -> usize {
+    (3.0 - x.max(1e-12).log10().floor()).max(0.0) as usize
+}
+
+/// `x` with four digits, rounded down: a cut of that width still fits.
+fn down(x: f64) -> f64 {
+    let scale = 10f64.powi(digits(x) as i32);
+    (x * scale * (1.0 + 1e-6)).floor() / scale
+}
+
+/// A point with four decimals.
+fn place(p: crate::mat4::Vec3) -> String {
+    let [x, y, z] = p.map(|v| libm::rint(v * 1e4) / 1e4 + 0.0); // no `-0`
+    format!("({x}, {y}, {z})")
+}
+
 // ------------------------------------------------------------- W-CUT-WIDE --
 
 /// `W-CUT-WIDE` — a `bevel` or a `round` that is wider than the wall between its edge and a
 /// hole of the same face, so the new edge of the face goes through the hole
 /// (`realize.py::cut_wide_advisories`). `bevel.rs` finds it where it cuts.
-fn cut_wide_advisory(part: &str, (width, fits): (f64, f64)) -> Advisory {
-    let digits = |x: f64| (3.0 - x.max(1e-12).log10().floor()).max(0.0) as usize; // four of them
+fn cut_wide_advisory(part: &str, cut: crate::bevel::WideCut) -> Advisory {
+    let crate::bevel::WideCut { asked: width, fits, at } = cut;
     let (dw, df) = (digits(width), digits(fits));
-    let fits = (fits * 10f64.powi(df as i32)).floor() / 10f64.powi(df as i32);
+    let fits = down(fits);
+    if let Some(at) = at {
+        return Advisory {
+            code: "W-CUT-WIDE".into(),
+            parts: vec![part.to_string()],
+            msg: format!(
+                "part '{part}' has a `bevel` or a `round` of width {width:.dw$}, and a face beside \
+                 the corner at {} has room for {fits:.df$} only, so the surface folds there. Make \
+                 the cut smaller, or cut each solid before you join them.",
+                place(at)
+            ),
+        };
+    }
     Advisory {
         code: "W-CUT-WIDE".into(),
         parts: vec![part.to_string()],
@@ -1238,6 +1275,34 @@ fn cut_wide_advisory(part: &str, (width, fits): (f64, f64)) -> Advisory {
              a hole of the same face, so the surface folds. The largest width that fits \
              between the edge and the hole is {fits:.df$}. Make the cut smaller, or cut the \
              hole after it."
+        ),
+    }
+}
+
+// ----------------------------------------------------------- W-CUT-NARROW --
+
+/// `W-CUT-NARROW` — the kernel builds a `bevel` or a `round` narrower than its source says
+/// (`realize.py::cut_narrow_advisories`). `facet` tells a limit of the kernel from one of the
+/// shape. The kernel does not know if a wider cut fits past the facet, and the message says so.
+fn cut_narrow_advisory(part: &str, cut: crate::bevel::NarrowCut) -> Advisory {
+    let crate::bevel::NarrowCut { asked, built, facet, at, long } = cut;
+    let (da, db, dl) = (digits(asked), digits(built), digits(long));
+    let built = down(built);
+    let at = place(at);
+    let why = if facet {
+        "The cut stops at the end of one facet of a curve. The kernel causes this limit, so a \
+         wider cut can fit. See first if the part is thick enough there for the width."
+    } else {
+        "A wider cut makes a face or an edge of the part vanish. Write the width that is built, \
+         or make the part thicker."
+    };
+    Advisory {
+        code: "W-CUT-NARROW".into(),
+        parts: vec![part.to_string()],
+        msg: format!(
+            "part '{part}' has a `bevel` or a `round` of width {asked:.da$}, and it is built \
+             {built:.db$} wide: the edge at {at} is only {long:.dl$} long. All edges of \
+             one cut share the smallest width. {why}"
         ),
     }
 }
@@ -1353,18 +1418,14 @@ fn drop_advisories(skips: &[String]) -> Vec<Advisory> {
 /// ones below the animation tier, so the standard rung asks the question only
 /// of a hinge some `animate` channel drives. Above it, every hinge is asked.
 fn seat_advisories(ir: &AssetIR, locals: &HashMap<String, Mesh>, tier: Tier) -> Vec<Advisory> {
-    let chan: HashSet<&str> = ir.channels.iter().map(|c| c.name.as_str()).collect();
+    let named = coverage::named_joints(ir);
     let mut out = Vec::new();
     for j in &ir.joints {
         if j.kind != "hinge" {
             continue;
         }
-        if tier < Tier::Animation {
-            let driven = chan.contains(j.id.as_str())
-                || j.dof.as_deref().is_some_and(|d| chan.contains(d));
-            if !driven {
-                continue;
-            }
+        if tier < Tier::Animation && !named.contains(j.id.as_str()) {
+            continue;
         }
         let Some(part) = j.part.as_deref().map(obj_name) else {
             continue;
@@ -1693,7 +1754,7 @@ fn carry_advisories(
         .collect();
     let by: HashMap<&str, &crate::ir::JointNode> =
         ir.joints.iter().map(|j| (j.id.as_str(), j)).collect();
-    let chan: HashSet<&str> = ir.channels.iter().map(|c| c.name.as_str()).collect();
+    let named = coverage::named_joints(ir);
 
     // The candidate's world solid, its BVH and its hull, all built once.
     let mut hulls: HashMap<usize, crate::hull::Hull> = HashMap::new();
@@ -1701,12 +1762,8 @@ fn carry_advisories(
 
     let mut out = Vec::new();
     for j in &ir.joints {
-        if tier < Tier::Animation {
-            let driven = chan.contains(j.id.as_str())
-                || j.dof.as_deref().is_some_and(|d| chan.contains(d));
-            if !driven {
-                continue;
-            }
+        if tier < Tier::Animation && !named.contains(j.id.as_str()) {
+            continue;
         }
         let Some(target) = j.part.as_deref().map(obj_name) else {
             continue;
@@ -2210,6 +2267,8 @@ fn plane_param(p: Vec3, q: Vec3, t: [Vec3; 3]) -> Option<f64> {
 /// `skip` leaves a candidate out of `C(X, Y)`. It runs only on a candidate that
 /// is strictly inside and deeper than every earlier one. `W-CLASH` uses it to
 /// confirm the parity answer.
+// four calls, and the browser build pays for each copy
+#[inline(never)]
 fn overlap_depth(
     x: &Island,
     y: &Island,
@@ -2332,6 +2391,7 @@ fn overlap_depth(
 /// `cabinet |> bevel(...)`, five faces coincident): the deciding vertex of
 /// `cabinet` is index 6 of 8. The reference scans the same way
 /// (`render.py::overlap_pairs`, `islands_inside`).
+#[inline(never)]
 fn island_verts(mesh: &Mesh) -> Vec<Vec<Vec3>> {
     islands_of(mesh, 0).into_iter().map(|isl| isl.verts).collect()
 }
@@ -2344,6 +2404,7 @@ fn island_verts(mesh: &Mesh) -> Vec<Vec<Vec3>> {
 /// than a verdict. A parity the boundary makes arbitrary can only admit a pair
 /// [`overlap_depth`] then measures at ~0, which `eps` refuses. The verdict's
 /// own boundary law is exact and lives in that measure.
+#[inline(never)]
 fn islands_inside(verts: &[Vec<Vec3>], solid: &Island) -> bool {
     verts.iter().flatten().any(|&v| {
         (0..3).all(|d| v[d] >= solid.lo[d] && v[d] <= solid.hi[d]) && inside(solid, v)
@@ -2384,81 +2445,59 @@ fn overlap_pairs(
 ) -> Vec<(String, String, f64)> {
     let n = parts.len();
     let live: Vec<usize> = (0..n).filter(|&i| !parts[i].1.pos.is_empty()).collect();
-    let mut solids: Vec<Option<Island>> = Vec::new();
-    solids.resize_with(n, || None);
-    let mut reps: Vec<Option<Vec<Vec<Vec3>>>> = Vec::new();
-    reps.resize_with(n, || None);
-    let mut out = Vec::new();
+    let mut pairs: Vec<(usize, usize)> = Vec::new();
     for (ii, &i) in live.iter().enumerate() {
-        if artic.contains(&parts[i].0) {
-            continue;
-        }
         for &k in &live[ii + 1..] {
-            if artic.contains(&parts[k].0) {
-                continue;
-            }
-            if let (Some(a), Some(b)) = (comp.get(&parts[i].0), comp.get(&parts[k].0)) {
-                if a == b {
-                    continue;
-                }
-            }
-            if solids[i].is_none() {
-                solids[i] = Some(solid_of(&parts[i].1));
-            }
-            if solids[k].is_none() {
-                solids[k] = Some(solid_of(&parts[k].1));
-            }
-            let (si, sk) = (
-                solids[i].as_ref().expect("just built"),
-                solids[k].as_ref().expect("just built"),
-            );
-            let (band_i, band_k) = match (&si.bvh, &sk.bvh) {
-                (Some(ba), Some(bb)) => ba.overlap_bands(si, bb, sk),
-                _ => (HashSet::new(), HashSet::new()),
-            };
-            if band_i.is_empty() {
-                if !boxes_meet(si, sk) {
-                    continue;
-                }
-                if reps[i].is_none() {
-                    reps[i] = Some(island_verts(&parts[i].1));
-                }
-                if reps[k].is_none() {
-                    reps[k] = Some(island_verts(&parts[k].1));
-                }
-                let (si, sk) = (
-                    solids[i].as_ref().expect("just built"),
-                    solids[k].as_ref().expect("just built"),
-                );
-                let a_in_b = islands_inside(reps[i].as_ref().expect("just built"), sk);
-                let b_in_a = islands_inside(reps[k].as_ref().expect("just built"), si);
-                if !a_in_b && !b_in_a {
-                    continue;
-                }
-            }
-            let eps = OVERLAP_EPS_FLOOR.max(OVERLAP_EPS_REL * diags[i].min(diags[k]));
-            let (si, sk) = (
-                solids[i].as_ref().expect("just built"),
-                solids[k].as_ref().expect("just built"),
-            );
-            // A ray of the parity walk that clips a thin wall counts one of its two
-            // hits, and a point in the air then reads as inside. So a pair that fires
-            // is measured again, and each witness needs the winding number too, as in
-            // `W-CLASH` (`review/clash.rs`, "Each witness is confirmed").
-            let measure = |confirm: bool| {
-                overlap_depth(si, sk, &band_i, 0.0, &|c| confirm && !clash::winds(sk, c))
-                    .max(overlap_depth(sk, si, &band_k, 0.0, &|c| confirm && !clash::winds(si, c)))
-            };
-            let mut depth = measure(false);
-            if depth > eps {
-                depth = measure(true);
-            }
-            if depth > eps {
-                out.push((parts[i].0.clone(), parts[k].0.clone(), depth));
+            let (a, b) = (&parts[i].0, &parts[k].0);
+            let related = matches!((comp.get(a), comp.get(b)), (Some(x), Some(y)) if x == y);
+            if !related && !artic.contains(a) && !artic.contains(b) {
+                pairs.push((i, k));
             }
         }
     }
-    out
+    // A `Mesh` cannot go to another thread, so this one reads the meshes.
+    let solids: Vec<Island> = parts.iter().map(|(_, m)| solid_of(m)).collect();
+    let bands = shapes::map_on_all_cores(&pairs, |(i, k)| {
+        let (si, sk) = (&solids[*i], &solids[*k]);
+        match (&si.bvh, &sk.bvh) {
+            (Some(ba), Some(bb)) => ba.overlap_bands(si, bb, sk),
+            _ => (HashSet::new(), HashSet::new()),
+        }
+    });
+    // one part can hold the other whole: ask the vertices of each island
+    let mut verts: Vec<Vec<Vec<Vec3>>> = vec![Vec::new(); n];
+    let mut met = Vec::new();
+    for (&(i, k), band) in pairs.iter().zip(&bands) {
+        if band.0.is_empty() {
+            if !boxes_meet(&solids[i], &solids[k]) {
+                continue;
+            }
+            for i in [i, k] {
+                if verts[i].is_empty() {
+                    verts[i] = island_verts(&parts[i].1);
+                }
+            }
+        }
+        met.push((i, k, band));
+    }
+    let depths = shapes::map_on_all_cores(&met, |(i, k, (band_i, band_k))| {
+        let (si, sk) = (&solids[*i], &solids[*k]);
+        if band_i.is_empty() && !islands_inside(&verts[*i], sk) && !islands_inside(&verts[*k], si) {
+            return None;
+        }
+        let eps = OVERLAP_EPS_FLOOR.max(OVERLAP_EPS_REL * diags[*i].min(diags[*k]));
+        // A ray of the parity walk that clips a thin wall counts one of its two
+        // hits, and a point in the air then reads as inside. So a pair that fires
+        // is measured again, and each witness needs the winding number too, as in
+        // `W-CLASH` (`review/clash.rs`, "Each witness is confirmed").
+        let measure = |confirm: bool| {
+            overlap_depth(si, sk, band_i, 0.0, &|c| confirm && !clash::winds(sk, c))
+                .max(overlap_depth(sk, si, band_k, 0.0, &|c| confirm && !clash::winds(si, c)))
+        };
+        (measure(false) > eps).then(|| measure(true)).filter(|&depth| depth > eps)
+    });
+    let deep = met.iter().zip(depths);
+    deep.filter_map(|((i, k, _), d)| Some((parts[*i].0.clone(), parts[*k].0.clone(), d?))).collect()
 }
 
 /// The `not_run` row of `W-OVERLAP` at the `standard` tier, which does not run the
@@ -2893,6 +2932,19 @@ pub fn review(
     motion: Option<&Motion<'_>>,
     opts: Options,
 ) -> Review {
+    review_with(ir, body, tier, declines, motion, opts, &Shapes::default())
+}
+
+/// [`review`], with the shapes that another review of the same program realized.
+pub fn review_with(
+    ir: &AssetIR,
+    body: &[Stmt],
+    tier: Tier,
+    declines: &[SeatDecline],
+    motion: Option<&Motion<'_>>,
+    opts: Options,
+    shapes: &Shapes,
+) -> Review {
     let _t = crate::timings::span(crate::timings::Stage::Review);
     let mut out = Review::default();
     if tier == Tier::Off {
@@ -2916,7 +2968,7 @@ pub fn review(
         .filter_map(|j| j.part.as_deref().map(obj_name))
         .collect();
     let (parts, part_errors, boxes, locals, diags, rotor_locals, self_crossings, wide_cuts) =
-        realize_parts(ir, want_local, &rotor_names);
+        realize_parts(ir, want_local, &rotor_names, shapes);
     out.parts = parts.iter().map(|(n, _)| n.clone()).collect();
     out.part_errors = part_errors;
 
@@ -3000,7 +3052,7 @@ pub fn review(
         match clash::plan(ir, m, ch, opts.clash_samples, tier) {
             Ok(plan) => {
                 let ceiling = opts.clash_ceiling.unwrap_or(tier.clash_ceiling());
-                let swept = clash::sweep(ir, &locals, &plan, tier, ceiling);
+                let swept = clash::sweep(ir, &locals, &plan, tier, ceiling, shapes);
                 let (rows, left) = lean::lean(ir, &locals, Some(&plan), &swept.hits, ceiling);
                 advisories.extend(rows.iter().map(lean::advisory));
                 out.not_run.extend(left);
@@ -3260,6 +3312,7 @@ impl Bvh {
     /// carrying that edge meet the triangle it crosses. So the midpoint term
     /// costs the contact region and not the whole surface, and the maximum is
     /// unchanged.
+    #[inline(never)]
     fn overlap_bands(
         &self,
         mine: &Island,
@@ -4078,6 +4131,20 @@ mod tests {
     use super::*;
     use crate::realize::{bm_box, bm_sphere};
 
+    /// A vertex that no triangle uses is no piece: the wall of `brass_hand_bell` keeps ten of
+    /// them on its axis, and the review counted 15 pieces for the 10 of the other kernel.
+    #[test]
+    fn a_vertex_with_no_triangle_is_no_island() {
+        let mut m = Mesh::new();
+        for p in [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 5.0]] {
+            m.vert(p);
+        }
+        m.tris.push([0, 1, 2]);
+        let got = islands_of(&m, 0);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].verts.len(), 3);
+    }
+
     fn moved(mut m: Mesh, d: Vec3) -> Mesh {
         m.transform(&crate::mat4::Mat4::translate(d));
         m
@@ -4551,6 +4618,25 @@ mod tests {
         );
         assert!(seat_advisories(&ir, &locals, Tier::Standard).is_empty());
         assert_eq!(seat_advisories(&ir, &locals, Tier::Animation).len(), 1);
+    }
+
+    /// A param with the name of the DOF takes the `animate` line (AF-419), and a joint of an
+    /// instance has no DOF name in the shape above it.
+    #[test]
+    fn a_param_with_the_name_of_the_dof_is_the_animated_one() {
+        let locals = HashMap::from([("wheel".to_string(), bm_box([0.0; 3], [1.0, 1.0, 1.0]))]);
+        let of = |id: &str| {
+            let joint = format!(
+                r#"{{"id": "{id}", "kind": "hinge", "part": "wheel", "dof": "turn",
+                    "pivot": [5.0, 0.5, 0.5]}}"#
+            );
+            ir_with(&joint, r#"{"name": "turn", "mode": ""}"#)
+        };
+        assert_eq!(seat_advisories(&of("spin"), &locals, Tier::Standard).len(), 1);
+        assert!(seat_advisories(&of("unit::spin"), &locals, Tier::Standard).is_empty());
+        let mut ir = of("spin");
+        ir.params = serde_json::json!({"turn": {"kind": "angle"}});
+        assert!(seat_advisories(&ir, &locals, Tier::Standard).is_empty());
     }
 
     #[test]
@@ -5306,7 +5392,7 @@ mod tests {
         let built =
             crate::compile::compile_static(name, body, &src, None, &BTreeMap::new(), &program)
                 .unwrap();
-        let mesh = realize_value(&built.parts[0].geo).unwrap().unwrap();
+        let mesh = crate::realize::realize_value(&built.parts[0].geo).unwrap().unwrap();
         assert!(crate::csg::crossing(&mesh).is_none(), "the finished part must be clean");
         assert!(crate::csg::take_admitted_crossing().is_none(), "a build does not measure");
         let r = coverage::tests::run(&src, Tier::Standard, false);
