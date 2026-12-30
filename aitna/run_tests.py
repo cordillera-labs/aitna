@@ -3499,6 +3499,10 @@ for _name, _code, _line in (
         ("a break with another head", "E-ARG", "break a with: bevel(0.1)"),
         ("a break of nothing", "E-ARG", "break [] with: fracture(count: 3)"),
         ("a break with a wrong setting", "E-ARG", "break a with: fracture(pieces: 3)"),
+        ("a break with a setting that it does not read", "E-ARG", "break a with: fracture(count: 3, nx: 2)"),
+        ("a count for a grid", "E-ARG", "part m = s |> fracture(dist: grid, count: 3)"),
+        ("a grid for voronoi", "E-ARG", "part m = s |> fracture(dist: voronoi, ny: 3)"),
+        ("rows beside a count", "E-ARG", "part m = s |> (panel(count: 3, rows: 3) on (planar(normal: (0, 0, 1)) on s))"),
         ("a part that breaks two times", "E-ARG", "break [a, a] with: fracture(count: 3)"),
         ("a break of a sheet", "E-SORT", "break [a, d] with: fracture(count: 3)"),
         ("a break with no cracks", "E-PARSE", "break a"),
@@ -3739,6 +3743,15 @@ thing = shape {
   param lift: distance in 0..0.2 = 0
   part p = cyl(0.3, 0.2) |> move((0, 0, lift))
   animate lift over 0..0.2 pingpong ease: sine.inOut
+}
+""")
+IMPROVE["animate a param with the name of a DOF (I-ANIM-NAME)"] = ("I-ANIM-NAME", """
+valve = shape {
+  param q: angle in 0..1 = 0
+  part hub = cyl(1, 2)
+  part vane = cube(1) |> rotz(q)
+  joint turn = hinge hub to:axis(segment((0, 0, 0), (0, 0, 1))) -> q: angle in 0..1 rest: 0
+  animate q loop period: 1
 }
 """)
 IMPROVE["incommensurate periods blow up the shared loop (I-ANIM-LCM)"] = ("I-ANIM-LCM", """

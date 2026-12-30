@@ -8,7 +8,7 @@ JOBS.json is a list of jobs. A job is one GLB in one theme:
 With `frames`, the job plays the first animation of the GLB as n pictures, and
 `out` holds a `{}` for the number. `from` and `step` select a part of the n.
 `sink` lowers the model and the floor, so that the top of a tall model gets the light.
-`fit` stands any model in the middle, and sets its scale and the lens to fill the picture.
+`fit` stands any model in the middle, and sets its scale and the lens to fill the picture, in every pose of a loop.
 `front`, with `fit`, turns the front of the model (+Y) to the camera.
 `apart` moves each piece of a `.pieces.glb` from the middle, by this share of its distance to it.
 `part` is the fraction of the animation to play, for a model that repeats sooner.
@@ -112,15 +112,27 @@ def camera(spec):
     bpy.context.scene.camera = ob
 
 
-def points():
-    return [ob.matrix_world @ v.co for ob in bpy.context.scene.objects
-            if ob.type == "MESH" and ob.name != "backdrop" for v in ob.data.vertices]
+def clip():
+    """The first and the last frame of the animation."""
+    return [f(a.frame_range[i] for a in bpy.data.actions) for i, f in ((0, min), (1, max))]
+
+
+def points(job):
+    """The vertices of the model: at rest, or in 12 poses of the loop that the job plays."""
+    poses, out = 12 if job.get("frames") and bpy.data.actions else 1, []
+    for k in range(poses):
+        if poses > 1:
+            first, last = clip()
+            bpy.context.scene.frame_set(int(first + (last - first) * job.get("part", 1) * k / poses))
+        bpy.context.view_layer.update()
+        out += [ob.matrix_world @ v.co for ob in bpy.context.scene.objects
+                if ob.type == "MESH" and ob.name != "backdrop" for v in ob.data.vertices]
+    return out
 
 
 def fit(job):
     """Give the model a size of about 4 units on the floor at the origin, and aim at it."""
-    bpy.context.view_layer.update()
-    spots = points()
+    spots = points(job)
     low, high = (Vector([f(p[i] for p in spots) for i in range(3)]) for f in (min, max))
     scale = 5.2 / (high - low).length
     root = bpy.data.objects.new("root", None)
@@ -136,11 +148,10 @@ def fit(job):
     job["camera"] = {**job["camera"], "look": middle, "at": middle + Vector(job["camera"]["at"])}
 
 
-def zoom():
+def zoom(job):
     """Set the lens so that the model fills 88 % of the picture."""
     scene = bpy.context.scene
-    bpy.context.view_layer.update()
-    seen = [world_to_camera_view(scene, scene.camera, p) for p in points()]
+    seen = [world_to_camera_view(scene, scene.camera, p) for p in points(job)]
     scene.camera.data.lens *= 0.44 / max(max(abs(p.x - 0.5), abs(p.y - 0.5)) for p in seen)
 
 
@@ -187,7 +198,7 @@ def render(job):
     camera(job["camera"])
     settings(job)
     if job.get("fit"):
-        zoom()
+        zoom(job)
     scene = bpy.context.scene
     n = job.get("frames")
     if not n:
@@ -195,7 +206,7 @@ def render(job):
         bpy.ops.render.render(write_still=True)
         return
     # the frames are the loop: the last one is the step before the first
-    first, last = (f(a.frame_range[i] for a in bpy.data.actions) for i, f in ((0, min), (1, max)))
+    first, last = clip()
     for i in range(job["from"], n, job["step"]):
         at = first + (last - first) * job.get("part", 1) * i / n
         scene.frame_set(int(at), subframe=at % 1)

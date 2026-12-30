@@ -1233,3 +1233,27 @@ belt = shape {{
     let moves = doc["animations"][0]["channels"].as_array().unwrap().len();
     assert!(ok && moves == 16, "{moves} channels: {err}");
 }
+
+/// `--clip` takes the name of a DOF, and one that two joints have stops the export.
+#[test]
+fn a_clip_of_a_dof_that_two_joints_have_stops_the_export() {
+    let hub = |name: &str| {
+        format!("  part {name} = cube(0.1)\n  joint j_{name} = spin {name} to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> turn: angle in 0..tau\n")
+    };
+    let one = format!("s = shape {{\n{}}}\n", hub("a"));
+    let two = format!("s = shape {{\n{}{}}}\n", hub("a"), hub("b"));
+    let (ok, err, file) = export_source("clip_of_two", &two, &["--clip", "idle=turn"]);
+    assert!(
+        !ok && file.is_none() && err.contains("['j_a', 'j_b']"),
+        "{err}"
+    );
+    for (src, name) in [(&one, "turn"), (&one, "j_a"), (&two, "j_b")] {
+        let (ok, err, file) =
+            export_source("clip_of_one", src, &["--clip", &format!("idle={name}")]);
+        let (doc, _) = glb_json(&file.expect("a file"));
+        assert!(
+            ok && doc["animations"][0]["name"] == "idle",
+            "{name}: {err}"
+        );
+    }
+}

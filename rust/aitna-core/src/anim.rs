@@ -81,8 +81,8 @@ pub enum Bucket {
 pub struct Channel {
     pub name: String,
     pub bucket: Bucket,
-    /// The joints this channel actuates — itself for `joint_keyed`, the driven
-    /// set for `coupled`, empty otherwise.
+    /// The joints this channel actuates — one for `joint_keyed` (`name` is that joint or
+    /// its DOF), the driven set for `coupled`, empty otherwise.
     pub targets: Vec<String>,
     /// `kind` / `domain` / `mode`, the three fields [`rigmath::sweep_value`]
     /// reads.
@@ -510,6 +510,35 @@ struct RawAnim {
     ease: Option<Ease>,
 }
 
+/// The joint that `animate name` drives directly, or `None`: a joint comes first, then a
+/// param, then the DOF of a joint. Two joints with that DOF name, or a coupled DOF, give
+/// none (the checker refuses both) — `evaluator.py::animated_joint` (AF-304).
+pub(crate) fn animated_joint(body: &[Stmt], name: &str) -> Option<String> {
+    let rel = crate::relations::analyze_shape_relations(body);
+    let joints = || {
+        body.iter().filter_map(|s| match &s.kind {
+            StmtKind::Joint { name, dof, .. } if !rel.dead_joint_names.contains(name) => {
+                Some((name, dof))
+            }
+            _ => None,
+        })
+    };
+    if joints().any(|(j, _)| j == name) {
+        return Some(name.to_string());
+    }
+    if body.iter().any(|s| matches!(&s.kind, StmtKind::Param { name: n, .. } if n == name)) {
+        return None;
+    }
+    let mut named = joints().filter(|(_, dof)| match dof {
+        Some(crate::ast::Dof::Param { name: d, .. } | crate::ast::Dof::Coupled { name: d, .. }) => d == name,
+        None => false,
+    });
+    match (named.next(), named.next()) {
+        (Some((j, Some(crate::ast::Dof::Param { .. }))), None) => Some(j.clone()),
+        _ => None,
+    }
+}
+
 /// The declared `animate` lines, evaluated — `evaluator.py::shape_animations`.
 fn shape_animations(body: &[Stmt], env: &mut Env) -> Vec<RawAnim> {
     let mut out = Vec::new();
@@ -720,25 +749,8 @@ fn assembly_animations(
         if anims.is_empty() {
             continue;
         }
-        // sub-shape joint name → the DOF name that also selects it.
-        let mut sub_joints: Vec<(String, Option<String>)> = Vec::new();
-        for st in sub_body {
-            if let StmtKind::Joint { name, dof, .. } = &st.kind {
-                let dn = match dof {
-                    Some(crate::ast::Dof::Param { name, .. })
-                    | Some(crate::ast::Dof::Coupled { name, .. }) => Some(name.clone()),
-                    None => None,
-                };
-                sub_joints.push((name.clone(), dn));
-            }
-        }
         for a in &anims {
-            let Some((jname, _)) = sub_joints
-                .iter()
-                .find(|(n, d)| *n == a.name || d.as_deref() == Some(a.name.as_str()))
-            else {
-                continue;
-            };
+            let Some(jname) = animated_joint(sub_body, &a.name) else { continue };
             for j in &ir.joints {
                 if !j.drivers.is_empty() {
                     continue;
@@ -819,6 +831,9 @@ fn resolve_channels(
         let meta = ChannelMeta { kind, domain, mode: Some(a.mode.clone()) };
         let (bucket, targets) = if rig_names.contains(a.name.as_str()) {
             (Bucket::JointKeyed, vec![a.name.clone()])
+        } else if let Some(j) = animated_joint(body, &a.name).filter(|j| rig_names.contains(j.as_str())) {
+            // the channel keeps the name of the DOF; the target is the joint
+            (Bucket::JointKeyed, vec![j])
         } else if let Some(ds) = drivers.get(&a.name) {
             let targets: Vec<String> =
                 ds.iter().filter(|d| rig_names.contains(d.as_str())).cloned().collect();
@@ -1842,7 +1857,7 @@ pub fn bake(
         channel_cyc.insert(c.name.clone(), cyc);
         match c.bucket {
             Bucket::JointKeyed => {
-                dof_tracks.insert(c.name.clone(), curve.clone());
+                dof_tracks.insert(c.targets[0].clone(), curve.clone());
             }
             Bucket::Coupled => {
                 // Re-assemble at each phase's driver value and read every target
@@ -2536,6 +2551,33 @@ fn plays_once(c: &Channel) -> bool {
     }
 }
 
+/// The channel that a `--clip` list names. An author writes the name of a channel, or for
+/// a channel that drives a joint, the name of that joint or of its DOF. A DOF name of two
+/// joints that move is an error. Any other name comes back as it is, and a note names it.
+fn clip_channel(name: &str, channels: &[Channel], ir: &AssetIR) -> Result<String, String> {
+    if channels.iter().any(|c| c.name == name) {
+        return Ok(name.to_string());
+    }
+    let direct = || channels.iter().filter(|c| c.bucket == Bucket::JointKeyed);
+    if let Some(c) = direct().find(|c| c.targets[0] == name) {
+        return Ok(c.name.clone());
+    }
+    let dof = |id: &str| ir.joints.iter().find(|j| j.id == id).and_then(|j| j.dof.as_deref());
+    let named: BTreeMap<&str, &str> = direct()
+        .filter(|c| dof(&c.targets[0]) == Some(name))
+        .map(|c| (c.targets[0].as_str(), c.name.as_str()))
+        .collect();
+    if named.len() > 1 {
+        let joints: Vec<String> = named.keys().map(|j| j.to_string()).collect();
+        return Err(format!(
+            "--clip: '{name}' is the DOF of {} joints that move: {}. Name the joint",
+            joints.len(),
+            py_list(&joints)
+        ));
+    }
+    Ok(named.values().next().map_or(name, |c| c).to_string())
+}
+
 /// Bake one NAMED clip per `specs` entry — the `--clip NAME=chan,chan` mode of
 /// `aitna/bpy/export.py`, which the reroute engine consumes as glTF animation
 /// names it selects by state (`idle` / `walk` / …).
@@ -2594,8 +2636,9 @@ pub fn bake_named_clips(
             Vec::new()
         });
         for c in chans {
-            if !slot.contains(c) {
-                slot.push(c.clone());
+            let c = clip_channel(c, &ctx.channels, ir)?;
+            if !slot.contains(&c) {
+                slot.push(c);
             }
         }
     }
@@ -2936,7 +2979,7 @@ fn find_jumps(
     // the DOFs of each joint at two moments
     let dofs = |a: f64, b: f64, memo: &PhaseMemo| -> Vec<(&str, f64, f64)> {
         if !coupled {
-            return vec![(&c.name, a, b)];
+            return vec![(c.targets.first().unwrap_or(&c.name), a, b)];
         }
         let (ra, rb) = (memo.rests(&c.name, a), memo.rests(&c.name, b));
         c.targets.iter().filter_map(|j| Some((j.as_str(), *ra.get(j)?, *rb.get(j)?))).collect()
@@ -3180,7 +3223,7 @@ fn bake_from_ctx(
         let start = channel_at(c, cyc, Moment::at(1.0)).0;
         let end = curve[samples - 1];
         let same = match c.bucket {
-            Bucket::JointKeyed => !poses.differ(&c.name, start, end),
+            Bucket::JointKeyed => !poses.differ(&c.targets[0], start, end),
             Bucket::Coupled => {
                 // one compile for the curve and the pose of the start
                 let all: Vec<f64> = curve.iter().copied().chain([start]).collect();
@@ -3198,8 +3241,8 @@ fn bake_from_ctx(
         }
         match c.bucket {
             Bucket::JointKeyed => {
-                dof_tracks.insert(c.name.clone(), curve);
-                actuated.insert(c.name.clone());
+                dof_tracks.insert(c.targets[0].clone(), curve);
+                actuated.insert(c.targets[0].clone());
             }
             Bucket::Coupled => {
                 let mut tracks: HashMap<&str, Vec<f64>> =
