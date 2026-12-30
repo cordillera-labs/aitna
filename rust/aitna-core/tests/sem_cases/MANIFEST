@@ -54,6 +54,7 @@ charted_linear_3tuple_offset.aitna E-ARG
 clamp_shadow_head.aitna E-SHADOW-HEAD
 closure_arg_receiving_a_fn_named_after_head.aitna E-SHADOW-HEAD
 combinator_bad_key.aitna E-ARG
+connect_of_two_points.aitna E-SORT
 connect_with_no_strut.aitna E-ARG
 const_one_element_choice.aitna W-CONST
 const_single_value_range.aitna W-CONST
@@ -244,6 +245,9 @@ relief_host_surface_shell.aitna E-CAP
 revolve_flat_disc.aitna W-REVOLVE-FLAT
 revolve_flat_sector.aitna W-REVOLVE-FLAT
 rings_with_a_phase_field.aitna CLEAN
+rotate_about_a_let_named_x.aitna CLEAN
+rotate_about_a_number.aitna E-SORT
+rotate_about_an_axis_word.aitna E-SORT
 rotz_distance_angle_arg.aitna E-SORT
 round_curved_surface.aitna E-CAP
 scale_missing_factor.aitna E-ARG

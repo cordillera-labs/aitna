@@ -642,6 +642,25 @@ def strut_error(profile):
 WITH_STRUT = "`connect(a, b) with` takes `strut(box, t)` or `strut(cyl, t)`"
 
 
+def connect_error(nth, got):
+    """The E-SORT text for operand `nth` (0 or 1) of `connect`, when it is `got` and no FrameSet
+    (Rust twin: `signatures.rs::connect_error`)."""
+    return (f"`connect(a, b)` joins the frames of two FrameSets, such as `ring(count: 6, radius: 1)`; "
+            f"got {got} as the {('first', 'second')[nth]} operand. For one bar between two points write "
+            f"`sweep(disc(0.05)) along segment(p, q)`")
+
+
+def rotate_axis_error(got):
+    """The E-SORT text for the axis of `rotate`, when it is no vector and no Frame. `got` is the
+    sort, or the word `x`, `y` or `z` (Rust twin: `signatures.rs::rotate_axis_error`)."""
+    if got in ("x", "y", "z"):
+        vec = ", ".join("1" if w == got else "0" for w in "xyz")
+        return (f"the axis of `rotate` is a vector or a Frame, and `{got}` is only a word here: write "
+                f"`rot{got}(angle)` or `rotate(angle, ({vec}))`")
+    return (f"the axis of `rotate` is a vector or a Frame, got {got}: write "
+            f"`rotate(angle, (0, 0, 1))`")
+
+
 def fn_args_error(name, params, npos, named=(), kind="fn", words=(), by_name=()):
     """The E-ARG text for a call of the user `fn` or `shape` `name` with an argument that has no
     parameter, that is there twice, or (`fn`) that is missing; else None. `words` are its clause

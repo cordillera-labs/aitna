@@ -416,6 +416,37 @@ pub(crate) fn strut_error(profile: &Expr) -> Option<String> {
 /// The operand of `connect(…) with` that is no `strut(…)` (`vocab.WITH_STRUT`).
 pub(crate) const WITH_STRUT: &str = "`connect(a, b) with` takes `strut(box, t)` or `strut(cyl, t)`";
 
+/// The E-SORT text for operand `nth` (0 or 1) of `connect`, when it is `got` and no FrameSet
+/// (`vocab.connect_error`).
+pub(crate) fn connect_error(nth: usize, got: &str) -> String {
+    let nth = ["first", "second"][nth];
+    format!(
+        "`connect(a, b)` joins the frames of two FrameSets, such as `ring(count: 6, radius: 1)`; \
+         got {got} as the {nth} operand. For one bar between two points write \
+         `sweep(disc(0.05)) along segment(p, q)`"
+    )
+}
+
+/// The E-SORT text for the axis of `rotate`, when it is no vector and no Frame. `got` is the
+/// sort, or the word `x`, `y` or `z` (`vocab.rotate_axis_error`).
+pub(crate) fn rotate_axis_error(got: &str) -> String {
+    let vec = match got {
+        "x" => "1, 0, 0",
+        "y" => "0, 1, 0",
+        "z" => "0, 0, 1",
+        _ => {
+            return format!(
+                "the axis of `rotate` is a vector or a Frame, got {got}: write \
+                 `rotate(angle, (0, 0, 1))`"
+            )
+        }
+    };
+    format!(
+        "the axis of `rotate` is a vector or a Frame, and `{got}` is only a word here: write \
+         `rot{got}(angle)` or `rotate(angle, ({vec}))`"
+    )
+}
+
 /// The E-ARG text for the arguments of a `linear` that do not fit its place
 /// (`vocab.along_error`): the argument names, and which clauses it has.
 pub(crate) fn along_error(named: &[(String, Expr)], along: bool, on: bool) -> Option<String> {

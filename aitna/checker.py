@@ -7616,6 +7616,12 @@ class Checker:
                              f"plain translate use `move`; to also make it a CHILD use `attach`.", e)
             # `rotate(a, F, about: p)` states two pivots — the Frame already
             # carries one (its origin). Refuse the conflict here, statically.
+            if h == "rotate" and len(argts) > 1 \
+                    and argts[1].sort not in (VEC, POINT, FRAME, "Any", EMPTY):
+                ax = e.pos[2]
+                word = isinstance(ax, A.Name) and ax.id in ("x", "y", "z") \
+                    and (self.lookup(ax.id) or ("dof",))[0] == "dof"
+                self.err("E-SORT", vocab.rotate_axis_error(ax.id if word else argts[1].sort), ax)
             _axis_is_frame = (h == "rotate" and len(argts) > 1
                               and argts[1].sort == FRAME)
             if _axis_is_frame and "about" in e.named:
@@ -8248,7 +8254,10 @@ class Checker:
             elem = self._block_elem(e)
             return group_of(elem, *((UNIFORM, RIGGED) if self._stamp_is_rigged(e) else (UNIFORM,)))
         if h == "connect":
-            for p in e.pos: self.infer(p)
+            for i, p in enumerate(e.pos):
+                srt = self.infer(p).sort
+                if i < 2 and srt not in (FRAMESET, "Any", EMPTY):
+                    self.err("E-SORT", vocab.connect_error(i, srt), p)
             wexpr = e.clause_expr.get("with")
             if wexpr is not None:
                 w = wexpr

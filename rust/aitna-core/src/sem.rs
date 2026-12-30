@@ -132,7 +132,7 @@ use crate::relations::{self, ReplacedKind};
 use crate::rigmath::DEFAULT_PERIOD;
 use crate::signature_table::ANGLE_ARGS;
 use crate::signatures::{angle_in_degrees, degrees_repair, needs_error, builds_mesh_named, builds_mesh_operand, fn_args_error, lone_list_error, operand_names, signature_error, strut_error, two_sizes,
-    UserCall, LONE_LIST, word_error, WITH_STRUT,
+    UserCall, LONE_LIST, connect_error, rotate_axis_error, word_error, WITH_STRUT,
 };
 use crate::vecnorm::hypot2;
 use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, DISTANCE, EASE,
@@ -9765,6 +9765,23 @@ impl Sem {
                         );
                     }
                 }
+                if h == "rotate"
+                    && argts.get(1).is_some_and(|a| {
+                        !matches!(a.sort.as_str(), s if s == VEC || s == POINT || s == FRAME
+                            || s == ANY || s == crate::types::EMPTY)
+                    })
+                {
+                    let word = match &pos[2].kind {
+                        ExprKind::Name(w)
+                            if matches!(w.as_str(), "x" | "y" | "z")
+                                && self.lookup(w).is_none_or(|(form, _)| form == "dof") =>
+                        {
+                            w
+                        }
+                        _ => &argts[1].sort,
+                    };
+                    self.err_at(pos[2].span, "E-SORT", rotate_axis_error(word));
+                }
                 // `rotate(a, F, about: p)` states two pivots — the Frame already
                 // carries one (its origin). Refuse the conflict statically.
                 let axis_is_frame = h == "rotate"
@@ -10442,6 +10459,14 @@ impl Sem {
                 } else {
                     &[]
                 };
+                if h == "connect" {
+                    for (i, p) in pos.iter().take(2).enumerate() {
+                        let srt = self.infer(p).sort;
+                        if !matches!(srt.as_str(), s if s == FRAMESET || s == ANY || s == crate::types::EMPTY) {
+                            self.err_at(p.span, "E-SORT", connect_error(i, &srt));
+                        }
+                    }
+                }
                 if let (true, Some(w)) = (h == "connect", Self::clause(clauses, "with")) {
                     let w = match &w.kind {
                         ExprKind::Name(id) => self.resolve_let_expr(id).unwrap_or(w.clone()),

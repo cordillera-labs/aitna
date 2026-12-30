@@ -2748,8 +2748,9 @@ class Env:
     def _call_connect(self, n: A.Call):
         a = self.eval(n.pos[0])
         b = self.eval(n.pos[1])
-        if not (isinstance(a, G.FrameSet) and isinstance(b, G.FrameSet)):
-            raise EvalError("connect spans two FrameSets")
+        for i, v in enumerate((a, b)):
+            if not isinstance(v, G.FrameSet):
+                raise EvalError(f"E-SORT: {_vocab.connect_error(i, 'another value')}")
         shape, thick = "box", 0.08
         w, scope = self.follow(n.clause_expr.get("with"))
         if w is not None:
@@ -3269,7 +3270,16 @@ class Env:
         # (F.origin, F.normal), the same (pivot, axis) reading a joint gives a
         # frame — as the composed T(o)·R(n̂,a)·T(−o) (opsem §3.2).
         a = self.eval(call.pos[0])
-        axv = self.eval(call.pos[1])
+        ax = call.pos[1]
+        try:
+            axv = self.eval(ax)
+        except EvalError as err:
+            if isinstance(ax, A.Name) and ax.id in ("x", "y", "z") \
+                    and str(err).startswith("unbound name"):
+                raise EvalError(f"E-SORT: {_vocab.rotate_axis_error(ax.id)}")
+            raise
+        if isinstance(axv, XN.NUM_TYPES):
+            raise EvalError(f"E-SORT: {_vocab.rotate_axis_error('Scalar')}")
         if isinstance(axv, tuple) and len(axv) == 5 and axv[0] == "frame":
             if "about" in call.named:
                 raise EvalError("`rotate(angle, <frame>)` already pivots about "

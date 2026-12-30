@@ -969,6 +969,13 @@ thing = shape {
 }
 """
 
+POS["a let with the name x is an axis"] = """
+thing = shape {
+  let x = (0, 0, 1)
+  part p = cube(1) |> rotate(0.25◌, x)
+}
+"""
+
 NEG = {}
 
 NEG["E-ARG stamp by: takes a bare port name"] = ("E-ARG", """
@@ -1123,6 +1130,21 @@ thing = shape {
 NEG["needs: elbow has no corner"] = ("E-ARG", """
 thing = shape {
   part p = sweep(disc(0.05)) along elbow(from: (0, 0, 0), to: (1, 1, 0))
+}
+""")
+NEG["the axis of rotate is no word"] = ("E-SORT", """
+thing = shape {
+  part p = cube(1) |> rotate(0.25◌, x)
+}
+""")
+NEG["the axis of rotate is no number"] = ("E-SORT", """
+thing = shape {
+  part p = cube(1) |> rotate(0.25◌, 1)
+}
+""")
+NEG["connect joins no two points"] = ("E-SORT", """
+thing = shape {
+  part p = connect(point(0, 0, 0), point(0, 0, 1)) with strut(box, 0.1)
 }
 """)
 NEG["a height is a number"] = ("E-SORT", """

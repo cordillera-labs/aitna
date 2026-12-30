@@ -6935,6 +6935,21 @@ not for a literal of a transform.
 **Proposed fix.** `E-SORT` for the first three, `E-ARG` for a missing `on`, `offset:` or `with`, and `W-RANGE` for a literal angle beyond
 one turn, with "write `30°`".
 
+## AF-399 — an axis word in `rotate(angle, x)` passes both checkers and does not build
+
+**Kind:** the checkers accept what the kernel refuses · found with a crate for the page of `break` (2026-12-30)
+
+**STATUS — FIXED (2026-12-30).** The axis of `rotate` is a vector or a Frame; another sort is `E-SORT` in both checkers and
+both builds, with the repair for the word: "write `rotx(angle)` or `rotate(angle, (1, 0, 0))`". The same check covers
+`rotate(0.25◌, 1)`, which turned about `(1, 1, 1)` with no message. A `let x = (0, 0, 1)` stays legal. `connect` of two
+values that are no FrameSets had the same defect: the export stopped, and the checkers said nothing. It is `E-SORT` too.
+
+```aitna
+m = shape {
+  part a = cube((1, 0.1, 0.1)) |> rotate(0.25◌, x)
+}
+```
+
 ## AF-320 — a name can read the value of another scope (Rust)
 
 **Kind:** a panic, and a wrong shape with no message · Rust kernel · found 2026-12-30 by

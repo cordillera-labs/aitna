@@ -31,7 +31,7 @@ use crate::fn_memo::{self, FnMemo, Frame, Locals};
 use crate::mat4::{DirLaw, Mat4};
 use crate::relief::{self, MarkGeom};
 use crate::signatures::{needs_error, call_parts, fn_args_error, lone_list_error, signature_error, strut_error, two_sizes, UserCall, LONE_LIST,
-    word_error, WITH_STRUT,
+    word_error, connect_error, rotate_axis_error, WITH_STRUT,
 };
 use crate::vocab;
 
@@ -2952,9 +2952,9 @@ impl<'a> Env<'a> {
     fn eval_connect(&mut self, pos: &[Expr], with_arg: Option<&Expr>) -> Result<Val, String> {
         let a = self.eval(&pos[0])?;
         let b = self.eval(&pos[1])?;
-        let (Val::FrameSet(fa), Val::FrameSet(fb)) = (a, b) else {
-            return Err("connect spans two FrameSets".into());
-        };
+        let no = |i| format!("E-SORT: {}", connect_error(i, "another value"));
+        let Val::FrameSet(fa) = a else { return Err(no(0)) };
+        let Val::FrameSet(fb) = b else { return Err(no(1)) };
         let (mut shape, mut thick) = ("box", 0.08);
         if let Some(w) = with_arg {
             let (w, at) = self.follow(w);
@@ -4301,7 +4301,17 @@ impl<'a> Env<'a> {
                 // the line (F.origin, F.normal), the same (pivot, axis) reading a
                 // joint gives a frame — as the composed T(o)·R(n̂,a)·T(−o)
                 // (`_xf_rotate`, evaluator.py; opsem §3.2).
-                let axv = self.eval(&pos[1])?;
+                let axv = self.eval(&pos[1]).map_err(|err| match &pos[1].kind {
+                    ExprKind::Name(w)
+                        if matches!(w.as_str(), "x" | "y" | "z") && err.starts_with("unbound name") =>
+                    {
+                        format!("E-SORT: {}", rotate_axis_error(w))
+                    }
+                    _ => err,
+                })?;
+                if matches!(axv, Val::Num(_)) {
+                    return Err(format!("E-SORT: {}", rotate_axis_error("Scalar")));
+                }
                 if let Val::Frame { origin, normal, x, .. } = axv {
                     if named.iter().any(|(k, _)| k == "about") {
                         return Err("`rotate(angle, <frame>)` already pivots about \

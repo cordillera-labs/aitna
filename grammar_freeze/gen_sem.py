@@ -404,6 +404,13 @@ BOUNDARY = [
     ("mirror_word_beside_a_dof_named_x",
      "d = shape {\n  part a = cube(0.1)\n  part p = mirror(axis: x) of { cube(0.1) |> move((1, 0, 0)) }\n"
      "  joint j = hinge a to:axis(segment((0, 0, 0), (0, 0, 1))) -> x: angle in 0..1 rest: 0\n}\n", "CLEAN"),
+    # What the build refuses late, both checkers refuse (AF-399).
+    ("rotate_about_an_axis_word", "d = shape {\n  part a = cube(1) |> rotate(0.25◌, x)\n}\n", "E-SORT"),
+    ("rotate_about_a_number", "d = shape {\n  part a = cube(1) |> rotate(0.25◌, 1)\n}\n", "E-SORT"),
+    ("rotate_about_a_let_named_x",
+     "d = shape {\n  let x = (0, 0, 1)\n  part a = cube(1) |> rotate(0.25◌, x)\n}\n", "CLEAN"),
+    ("connect_of_two_points",
+     "d = shape {\n  part a = connect(point(0, 0, 0), point(0, 0, 1)) with strut(box, 0.1)\n}\n", "E-SORT"),
     ("tex_pitch_in_product_on_spherical_chart",
      "d = shape {\n  part b = sphere(1)\n"
      "  finish (spherical() on b) with: material(roughness: 0.5 * pattern(noise, pitch: 0.01)) uv:chart\n}\n",
