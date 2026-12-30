@@ -6,6 +6,8 @@
  * them to a UI. In particular, a two-element choice set is NOT a range.
  */
 
+import { keepPickFocus, pickControl } from "./picks/control.js";
+import { describePick, isPick } from "./picks/picks.js";
 import { slideTrack } from "./slide.js";
 
 const finite = (value) => typeof value === "number" && Number.isFinite(value);
@@ -15,6 +17,7 @@ const displayNumber = (n) => Number.isInteger(n) ? String(n)
 const friendlyName = (name) => name.replace(/_/g, " ").replace(/^./, (s) => s.toUpperCase());
 
 export function describeVariant(name, meta = {}, overrides = {}) {
+  if (isPick(meta)) return describePick(name, friendlyName(name), meta, overrides);
   const kind = String(meta.kind || "number").toLowerCase();
   const integral = ["count", "int", "integer"].includes(kind);
   const domain = Array.isArray(meta.domain) ? meta.domain.map(Number) : null;
@@ -129,10 +132,11 @@ function element(tag, className, text) {
   return el;
 }
 
-function controlFor(variant, onChange) {
+function controlFor(variant, onChange, pictures) {
   const { name, type, min, max, value, options } = variant;
   if (variant.error) return element("p", "variant-error", variant.error);
 
+  if (variant.pick) return pickControl(variant, onChange, pictures);
   if (type === "choice") {
     const select = element("select", "variant-select");
     select.dataset.param = name;
@@ -226,6 +230,7 @@ function controlFor(variant, onChange) {
 
 /** Render values backed by the IDE's existing paramVals map, not another store. */
 export function renderVariants(container, params, overrides, callbacks, options = {}) {
+  const focusAgain = keepPickFocus(container);
   container.replaceChildren();
   const entries = Object.entries(params || {});
   const lockedNames = options.lockedNames || new Set();
@@ -330,12 +335,13 @@ export function renderVariants(container, params, overrides, callbacks, options 
       reset.disabled = false;
       resetOne.disabled = false;
       callbacks.onChange(key, val);
-    });
+    }, options.pictures);
     item.append(control);
-    for (const input of item.querySelectorAll("input, select"))
+    for (const input of item.querySelectorAll("input, select, .pick-option"))
       input.disabled = busy || locked;
     if (variant.type === "integer-range" && !variant.error)
       item.append(element("div", "variant-hint", `Integers · ${displayNumber(variant.min)}–${displayNumber(variant.max)}`));
     container.append(item);
   }
+  focusAgain();
 }
