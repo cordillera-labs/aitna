@@ -1,0 +1,41 @@
+# An old steel drum, 0.9 m tall, with two raised rolling hoops.
+# Blue paint is worn in patches that show bare steel and brown rust.
+# One square yellow hazard label with a black mark is on the front (+Y).
+
+let paint_blue: Vec3 = (0.05, 0.12, 0.45)
+let bare_steel: Vec3 = (0.5, 0.5, 0.52)
+let rust_brown: Vec3 = (0.24, 0.07, 0.02)
+let hazard_yellow: Vec3 = (0.9, 0.7, 0.02)
+let mark_black: Vec3 = (0.01, 0.01, 0.01)
+
+# Patches of bare steel (about 20 %) and rust (about 10 %), from one noise each.
+let bare: Texture = smoothstep(pattern(noise, pitch: 0.06), 0.55, 0.57)
+let rust: Texture = smoothstep(pattern(noise, pitch: 0.08), 0.58, 0.6)
+
+let drum_paint: Material = material(
+  base_colour: mix(mix(paint_blue, bare_steel, mask: bare), rust_brown, mask: rust),
+  metallic: bare,
+  roughness: 0.4 + 0.5 * rust)
+
+let hoop_steel: Material = material(base_colour: bare_steel, metallic: 1.0, roughness: 0.35)
+let label_yellow: Material = material(base_colour: hazard_yellow, roughness: 0.5)
+let label_black: Material = material(base_colour: mark_black, roughness: 0.5)
+
+rusted_barrel = shape {
+  part body = cyl(radius: 0.285, height: 0.9)
+  # Two raised rolling hoops: a solid torus, lying flat, moved to z = -0.25 and z = +0.25.
+  part hoop_low = sweep(disc(0.012)) along (circle(0.292)) |> move((0, 0, -0.25))
+  part hoop_high = sweep(disc(0.012)) along (circle(0.292)) |> move((0, 0, 0.25))
+
+  finish body with: drum_paint
+  finish hoop_low with: hoop_steel
+  finish hoop_high with: hoop_steel
+
+  # Front label on the round wall: 75 % of the way round is +Y, 50 % of the height is the middle.
+  surface wall = cylindrical(axis: (0, 0, 1)) on body
+  surface label = quad(0.3, 0.3) on wall @ (75%, 50%)
+  surface mark = disc(0.05) on wall @ (75%, 50%)
+
+  finish label with: label_yellow
+  finish mark with: label_black
+}

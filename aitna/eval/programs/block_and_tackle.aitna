@@ -8,18 +8,18 @@
 # with a travel joint that positions it along the hoist loop path.
 # `link_phase` (coupled from the parent's `drive + i/n`) drives arc-fraction.
 chain_link = shape {
-  param link_phase: angle in 0..tau = 0
+  param link_phase: angle = 0
   param weave: angle = 0  # 0 / pi/2: successive links alternate about the chain axis
   # geometry
   let link_outer_radius: distance = 0.045
   let link_inner_radius: distance = 0.025
   let link_thickness: distance = 0.016
   # The hoist loop path — a closed catmull approximating the over-and-under route.
-  # (Closed because the last point connects back to the first.)
+  # (Closed because the last point repeats the first.)
   # Coordinates: X = lateral, Z = vertical (Y = depth, flat loop).
-  let loop_half_span: distance = 0.18  # matches sheave_radius in parent
+  let loop_half_span: distance = 0.18  # matches chain_radius in parent
   let loop_drop: distance = 1.4  # matches hoist_drop in parent
-  let loop_path: Path = catmull([(loop_half_span, 0, 0), (loop_half_span, 0, -(loop_drop * 0.5)), (loop_half_span, 0, -loop_drop), (0, 0, -(loop_drop + loop_half_span)), (-loop_half_span, 0, -loop_drop), (-loop_half_span, 0, -(loop_drop * 0.5)), (-loop_half_span, 0, 0), (0, 0, loop_half_span)])
+  let loop_path: Path = catmull([(loop_half_span, 0, 0), (loop_half_span, 0, -(loop_drop * 0.5)), (loop_half_span, 0, -loop_drop), (0, 0, -(loop_drop + loop_half_span)), (-loop_half_span, 0, -loop_drop), (-loop_half_span, 0, -(loop_drop * 0.5)), (-loop_half_span, 0, 0), (0, 0, loop_half_span), (loop_half_span, 0, 0)])
   # The washer extrudes with its face normal on +Z, but travel maps +Z to the
   # chain tangent — a real link's ring PLANE contains the chain, so stand the
   # ring up (rotx) and let `weave` alternate successive links about the tangent.
@@ -39,17 +39,19 @@ block_and_tackle = shape {
   # to `drive`, so the whole hoist runs off this one channel.
   animate drive loop period: 3
   # ── proportions ────────────────────────────────────────────────────────
-  let sheave_radius: distance = 0.18
+  let chain_radius: distance = 0.18  # the chain's wrap, top and bottom
+  let link_reach: distance = 0.045  # a link stands out this far from the chain line
+  let sheave_radius: distance = chain_radius - link_reach - 0.01  # the links run round the rim
   let sheave_thickness: distance = 0.06
   let hoist_drop: distance = 1.4  # centre-to-centre, upper to lower block
   let chain_link_count: count = 28
   # Upper block housing size
   let ub_width: distance = 0.14
-  let ub_height: distance = 0.28
+  let ub_height: distance = 0.15
   let ub_depth: distance = 0.22
   # Lower (hook) block housing size
   let lb_width: distance = 0.12
-  let lb_height: distance = 0.22
+  let lb_height: distance = 0.18
   let lb_depth: distance = 0.22
   # ── upper block ────────────────────────────────────────────────────────
   # Hollow housing: a true even-thickness shell of the outer box
@@ -59,11 +61,17 @@ block_and_tackle = shape {
   let lug_body: Solid = box(min: (-0.035, -0.035, 0), max: (0.035, 0.035, 0.1))
   let lug_bolt: Solid = cyl(radius: 0.015, height: 0.11) |> move((0, 0, 0.055))
   let mount_lug: Solid = lug_body ∖ lug_bolt
-  part upper_block = upper_shell ∪ (mount_lug |> move((0, 0, ub_height * 0.5)))
+  # A stirrup takes the load past the chain: two straps beside it, and a bridge over it
+  let strap_y: distance = link_reach + 0.03
+  let bridge_z: distance = chain_radius + link_reach + 0.02
+  let strap: Solid = box(min: (-0.03, strap_y, 0.05), max: (0.03, strap_y + 0.02, bridge_z + 0.018))
+  let bridge: Solid = box(min: (-0.035, -(strap_y + 0.02), bridge_z), max: (0.035, strap_y + 0.02, bridge_z + 0.02))
+  let stirrup: Solid = strap ∪ (strap |> move((0, -(2 * strap_y + 0.02), 0))) ∪ bridge
+  part upper_block = upper_shell ∪ stirrup ∪ (mount_lug |> move((0, 0, bridge_z + 0.015)))
   # Sheave wheel: annulus extruded (face normal +Z), centred, then stood
   # UPRIGHT (rotx: normal → +Y, matching the Y axle and the chain plane).
-  # One wheel serves both blocks — the chain loop's falls sit at x ±0.18 =
-  # sheave_radius, so the chain wraps this rim exactly, top and bottom.
+  # One wheel serves both blocks: the chain loop's falls sit at x ±chain_radius,
+  # and the links clear the rim, top and bottom.
   let sheave_profile: Surface = annulus(sheave_radius - 0.045, sheave_radius)
   let sheave_wheel: Solid = sheave_profile |> extrude(sheave_thickness) |> move((0, 0, -(sheave_thickness * 0.5))) |> rotx(pi / 2)
   part upper_sheave = sheave_wheel
@@ -88,10 +96,10 @@ block_and_tackle = shape {
   let hook_arc: Path = arc((0, 0, 0), radius: 0.09, a0: 0, a1: tau * 0.65)
   let hook_section: Surface = disc(0.017)
   let hook_curve: Solid = (sweep(hook_section) along hook_arc) |> rotx(pi / 2) |> move((0, 0, -0.16))
-  # Shank: short cylinder from the block's underside down to the hook curve
+  # Shank: short cylinder from the bridge's underside down to the hook curve
   let hook_shank: Solid = cyl(radius: 0.019, height: 0.14)
-  part hook = hook_curve ∪ hook_shank |> move((0, 0, lb_z - lb_height * 0.5 - 0.07))
-  part lower_block = lower_shell |> move(lower_centre)
+  part hook = hook_curve ∪ hook_shank |> move((0, 0, lb_z - bridge_z - 0.02 - 0.07))
+  part lower_block = lower_shell ∪ (stirrup |> rotx(pi)) |> move(lower_centre)
   # Lower sheave spin (coupled to same drive, same period — same surface speed)
   anchor lower_sheave_pivot = axis(segment((0, -(lb_depth * 0.5 + 0.02), lb_z), (0, lb_depth * 0.5 + 0.02, lb_z)))
   joint lower_wheel_spin = hinge lower_sheave to:lower_sheave_pivot -> wheel_angle = drive
@@ -103,6 +111,6 @@ block_and_tackle = shape {
   # each copy's loop path about Z and corkscrew the chain into a helix.)
   part chain_falls = map(count: chain_link_count) of { idx: index -> chain_link(link_phase: drive + idx * tau / chain_link_count, weave: mod(idx, 2) * (pi / 2)) }
   # ── anchors ────────────────────────────────────────────────────────────
-  anchor ceiling_mount = point((0, 0, ub_height * 0.5 + 0.1))
-  anchor hook_tip = point((0, 0, -hoist_drop - lb_height * 0.5 - 0.3))
+  anchor ceiling_mount = point((0, 0, bridge_z + 0.115))
+  anchor hook_tip = point((0, 0, lb_z - bridge_z - 0.02 - 0.32))
 }

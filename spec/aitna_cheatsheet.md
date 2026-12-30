@@ -12,6 +12,10 @@ on: it is not an exhaustive account of the operational semantics, and it does no
 describe implementation detail an author does not need. Full detail is in the
 cited sections.
 
+**Materials, textures, wood, glass, wear, decals and `fracture`: read the pages of
+[docs/language/index.md](../docs/language/index.md) first.** They are short, and each has a program that
+works. If you cannot open them, read the section "Materials & textures" near the end of this file. One read may stop before it.
+
 If you cannot find an answer here that an author needs, that is a defect in this
 document — fix it here, or file it in `AUTHORING_ISSUES.md`.
 
@@ -253,9 +257,10 @@ revolve   prof |> revolve(tau)                 lathes the profile about world +Z
             planarity and stays legal, as does a bare 2-tuple.
             Author the
             profile as a `polyline`/`catmull` of `(radius, 0, height)` points in the XZ plane — these KEEP z. A
-            CLOSED loop of points (trace outer wall up, across the rim, inner wall down, floor) lathes a SOLID
-            thin wall + floor; an OPEN silhouette lathes a bare shell (add `|> thicken(t)` for a wall). E.g. a cup:
-            `polyline([(0.05,0,0),(0.06,0,0),(0.06,0,0.09),(0.053,0,0.09),(0.053,0,0.012),(0.05,0,0.012)]) |> revolve(tau)`.
+            line of points that starts AND ends on the axis (outer wall up, across the rim, inner wall down, floor)
+            lathes a closed wall + floor; an OPEN silhouette lathes a bare shell (add `|> thicken(t)` for a wall). E.g. a cup:
+            `polyline([(0,0,0),(0.06,0,0),(0.06,0,0.09),(0.053,0,0.09),(0.053,0,0.012),(0,0,0.012)]) |> revolve(tau)`.
+            With no point at x = 0 the bottom has a hole.
 loft      loft(profA, profB)                   two profiles, joined by a STRAIGHT wall. BOTH filled
             Surfaces → capped Solid; two closed loops with at least one Path outline → uncapped tube; two OPEN Paths → an open SHEET
             (`thicken` for a panel). TOPOLOGY must agree (both open, or both closed loops) else E-CAP.
@@ -1348,6 +1353,12 @@ part    part body = cube(1,1,1)                   output node (identity; emitted
 param   param n: count in <3,4,6> = 4             interface param, set at build (BUILD DOF)
         kinds are DISTINCT types (count·index·angle·distance·length·scale·ratio·bool·choice);
         omit `in …` ⇒ full math domain. Hard: count/index = int≥0, length ≥0, default ∈ domain.
+        A caller must stay inside too: `leg(n: 5)` and `--params '{"n": 5}'` are E-CONSTR for the
+        `n` above, and so are values that make a `where` of the shape false. A computed value and
+        each sample of a clip are checked at build.
+        ⚠ A WINDING NUMBER needs no `in`. If a caller drives the param past one turn or one lap
+        (`leg(phase: drive + i * tau / 4)`), leave `in` out: `param phase: angle = 0`. Do not wrap
+        the argument with `mod(…, tau)`: the joint then runs back from the end to the start in a clip.
         Lint only (W-RANGE, still valid): angle beyond ±tau, ratio outside [0,1], scale ≤0, zero size.
         A bare `param` is a BUILD DOF (set when the asset is built/imported; baked at build) — NOT animated.
 animate animate spin loop · animate aperture over 0..1 pingpong · animate tilt 0..1 once
@@ -1360,7 +1371,8 @@ animate animate spin loop · animate aperture over 0..1 pingpong · animate tilt
         naturally an animation channel, a geometry param bakes at build so it can't be one.
         A baked clip (GLB export, tracks) uses the slider values of the build for every OTHER
         param, so `-> az = swivel * k` with `k` at 2 bakes twice the turn.
-        MATERIAL (appearance) channels ARE animatable — a `param` fed into a `finish` material's
+        MATERIAL (appearance) channels ARE animatable in a Blender render and the live view, but NOT in a
+        GLB: the export keeps the value at rest and says `W-ANIM-MATERIAL` — a `param` fed into a `finish` material's
         base_colour / emission / emission_strength / alpha / metallic / roughness pulses over the
         frame range (the renderer keyframes the shading node input per frame; no mesh rebuild, so it
         composes natively with the rig — a pulsing light on a spinning part). Spelling is the SAME
@@ -1602,7 +1614,7 @@ let brushed: Material = material(base_colour:(0.62,0.64,0.68), metallic:1.0,
   normal:(texture(pattern:wave, pitch:0.006, range:(0,1.0))))    # a brush line every 6mm
 let cast: Material = material(base_colour:(0.42,0.43,0.46), metallic:0.85, roughness:0.55,
   normal:(texture(pattern:voronoi, pitch:0.01, range:(0,2.2))))  # hammer cells every 1cm
-let glass: Material = material(base_colour:(0.3,0.5,0.7), roughness:0.05, transmission:0.9, ior:1.45, alpha:0.4)
+let glass: Material = material(base_colour:(0.3,0.5,0.7), roughness:0.03, transmission:1.0, ior:1.5)   # no `alpha:`: it makes glass milky
 let glow:  Material = material(base_colour:(0.9,0.4,0.1), emission:(1,0.4,0.1), emission_strength:6)
 # A material is baked at build from the param REST values, BUT a channel fed by an `animate`d
 # param pulses over the frame range (blinking beacon, colour shift — see `animate`). Every
@@ -1769,7 +1781,9 @@ asset = shape {
                                            #   procedural pattern is SOLID in all three: a
                                            #   field of the part's position, with no seam.
   finish (cylindrical(axis:(0,0,1)) on tank) with:grid uv:chart  # chart = the region's OWN surface UVs:
-                                           #   geometry-following, seam-correct wrap around a wall,
+                                           #   geometry-following, seam-correct wrap around a wall.
+                                           #   The target must be ONE face or wall: on a whole box it
+                                           #   does nothing, with no message (AF-383);
                                            #   square tiles (metric tier = any flat face/cap + cylinder
                                            #   wall). Falls back to box on tubes/boolean faces
                                            #   (in metres on a loft, sweep or revolve). Prefer
@@ -1794,7 +1808,7 @@ asset = shape {
   `spherical` / `tubular` name the same face family whether you MOUNT on it
   (`… on (cylindrical on s …)`) or FINISH it (`finish (cylindrical on s …) with:m`) —
   one registry, so anything mountable is paintable and vice versa.
-- **`finish <array> with:[m0, m1, …]`** colours an array part's COPIES per element,
+- **`finish <array> with:[m0, m1, …]`** (the whole array: on a face selector only `m0` is used, AF-384) colours an array part's COPIES per element,
   CYCLING the list to cover them all: `finish buttons with:[lit, dim]` alternates,
   `with:[a,b,c]` over a ring of 8 repeats a,b,c,a,b,c,a,b. A list **as long as the
   array** names every element exactly (the "one hero element" case); a **shorter** list
@@ -2242,8 +2256,7 @@ Scalar functions (all return a number, usable in any coordinate/size expression)
 `min` and `max` take two or more numbers and read them all: `max(a, b, c)`. `atan2` and
 `mod` take two, and the others take one. Another count is `E-ARG`. (`mod(x, n)`
 = x wrapped into `[0, n)` — the prefix modulo for tiling/texture coords; there is no
-infix `%`.) `min` and `max` take exactly TWO values: a third one is dropped with no
-diagnostic (AF-100), so write `max(max(a, b), c)`. `floor`/`ceil` round toward −∞/+∞ and are the explicit way to do
+infix `%`.) `floor`/`ceil` round toward −∞/+∞ and are the explicit way to do
 integer-ish work: `Index` is a KIND, not an integer type, so an ordinal is an exact
 whole number in the ordinary numeric tower (DECISIONS.md). There is no `trunc` — it
 equals `floor` on a non-negative ordinal and DISAGREES on the negatives you actually

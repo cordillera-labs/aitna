@@ -3,12 +3,13 @@
 JOBS.json is a list of jobs. A job is one GLB in one theme:
   {"glb": path, "out": path.png, "theme": "light" | "dark", "size": [w, h],
    "samples": n, "camera": {"at": [x, y, z], "look": [x, y, z], "lens": mm},
-   "scale": s, "sink": h, "fit": true, "exposure": stops, "frames": n, "from": i, "step": k, "part": p}
+   "scale": s, "sink": h, "fit": true, "front": true, "exposure": stops, "frames": n, "from": i, "step": k, "part": p}
 `scale` multiplies the model, so that a small model fits the studio of a car.
 With `frames`, the job plays the first animation of the GLB as n pictures, and
 `out` holds a `{}` for the number. `from` and `step` select a part of the n.
 `sink` lowers the model and the floor, so that the top of a tall model gets the light.
 `fit` stands any model in the middle, and sets its scale and the lens to fill the picture.
+`front`, with `fit`, turns the front of the model (+Y) to the camera.
 `part` is the fraction of the animation to play, for a model that repeats sooner.
 """
 import json
@@ -127,7 +128,9 @@ def fit(job):
         if ob.parent is None and ob is not root:
             ob.parent = root
     root.scale = [scale] * 3
-    root.location = (-(low.x + high.x) / 2 * scale, -(low.y + high.y) / 2 * scale, -low.z * scale)
+    side = -1 if job.get("front") else 1
+    root.rotation_euler.z = math.pi if job.get("front") else 0
+    root.location = (-side * (low.x + high.x) / 2 * scale, -side * (low.y + high.y) / 2 * scale, -low.z * scale)
     middle = Vector((0, 0, (high.z - low.z) / 2 * scale))
     job["camera"] = {**job["camera"], "look": middle, "at": middle + Vector(job["camera"]["at"])}
 
@@ -140,9 +143,23 @@ def zoom():
     scene.camera.data.lens *= 0.44 / max(max(abs(p.x - 0.5), abs(p.y - 0.5)) for p in seen)
 
 
+def sharp_pixels(glb):
+    """Give an image with the filter NEAREST its sharp pixels. The importer reads such a sampler as linear."""
+    with open(glb, "rb") as file:
+        head = file.read(20)
+        gltf = json.loads(file.read(int.from_bytes(head[12:16], "little")))
+    sharp = {f"Image_{t['source']}" for t in gltf.get("textures", ())
+             if "sampler" in t and gltf["samplers"][t["sampler"]].get("magFilter") == 9728}
+    for mat in bpy.data.materials:
+        for node in mat.node_tree.nodes if mat.node_tree else ():
+            if node.type == "TEX_IMAGE" and node.image and node.image.name in sharp:
+                node.interpolation = "Closest"
+
+
 def render(job):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=job["glb"])
+    sharp_pixels(job["glb"])
     if job.get("fit"):
         fit(job)
     if job.get("scale", 1) != 1:

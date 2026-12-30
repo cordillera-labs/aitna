@@ -1,0 +1,31 @@
+# Rectangular equipment plate, 20 cm wide, four corner holes.
+# Front (+Y) is brushed steel; other faces are dark coating;
+# the outer edges are bevelled and the bevel is finished bright steel.
+worn_brushed_plate = shape {
+  let w = 0.20
+  let h = 0.12
+  let t = 0.003
+  let edge = 0.0015
+  let hole_r = 0.004
+  let hx = w/2 - 0.015
+  let hz = h/2 - 0.015
+
+  let coat: Material = material(base_colour:(0.05,0.05,0.06), metallic:0.0, roughness:0.5)
+  let bright: Material = material(base_colour:(0.62,0.64,0.68), metallic:1.0, roughness:0.25)
+  let brushed: Material = material(base_colour:(0.62,0.64,0.68), metallic:1.0,
+    roughness:(texture(pattern:wave, pitch:0.006, frame:frame(normal:(0,0,1)), range:(0.22,0.4))),
+    normal:(texture(pattern:wave, pitch:0.006, frame:frame(normal:(0,0,1)), range:(0,1.0))))
+
+  let body: Solid = cube((w, t, h)) |> bevel(edge)
+  let hole: Solid = cyl(hole_r, 0.01) |> rotx(pi/2)
+
+  part plate = difference(body,
+    (hole |> move((hx, 0, hz))),
+    (hole |> move((-hx, 0, hz))),
+    (hole |> move((hx, 0, -hz))),
+    (hole |> move((-hx, 0, -hz))))
+
+  finish plate with:coat
+  finish (planar(normal:(0,1,0)) on plate) with:brushed
+  finish (faces(plate, made: bevel)) with:bright
+}
