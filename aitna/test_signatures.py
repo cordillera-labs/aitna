@@ -14,6 +14,8 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
+import re
 import sys
 
 from grammar_freeze import gen_signatures
@@ -85,8 +87,52 @@ def problem(case):
     return None
 
 
+# the calls of the cheatsheet that show a refused form, and the call of a `shape` of the text
+WRONG_IN_THE_SHEET = {"box(0.6, 0.4, 1.2)", "elbow(a, c, b, 0.1)",
+                      "segment(bend: gait(phase - i*lag))"}
+
+
+def sheet_calls(text):
+    """`(line, call, head, operands, names)` of each call of a built-in head in `text`."""
+    for n, line in enumerate(text.splitlines(), 1):
+        for m in re.finditer(r"(?<![\w.])([a-z_]+)\(", line):
+            if m[1] not in vocab.SIGNATURES or line[:m.start()].rstrip().endswith("fn"):
+                continue
+            depth, args = 0, [""]
+            for at in range(m.end() - 1, len(line)):
+                c = line[at]
+                depth += (c in "([{") - (c in ")]}")
+                if depth == 0:
+                    break
+                if c == "," and depth == 1:
+                    args.append("")
+                elif at >= m.end():
+                    args[-1] += c
+            else:
+                continue                        # the call goes on in the next line
+            args = [a.strip() for a in args if a.strip()]
+            names = [a.split(":")[0] for a in args if re.match(r"[a-z_]+:", a)]
+            optional = any("…" in a or a == "..." or a.startswith("[") and "]" in a and a[1:2].isalpha() for a in args)
+            if not optional:
+                yield n, line[m.start():at + 1], m[1], len(args) - len(names), names
+
+
+def sheet_fails():
+    """The calls of the cheatsheet that their signature refuses. A call with no subject can
+    be the text after a `|>`, so it can have one operand more."""
+    path = os.path.join(os.path.dirname(__file__), "..", "spec", "aitna_cheatsheet.md")
+    with open(path, encoding="utf-8") as fh:
+        calls = list(sheet_calls(fh.read()))
+    out = [f"spec/aitna_cheatsheet.md:{n}: `{call}`: {why}" for n, call, head, npos, names in calls
+           if call not in WRONG_IN_THE_SHEET
+           and (why := vocab.signature_error(head, npos, names))
+           and vocab.signature_error(head, npos + 1, names)]
+    return out if len(calls) > 300 else [f"only {len(calls)} calls in the cheatsheet: read the test"]
+
+
 def main():
-    fails = [f"stale file {p}: run python3 grammar_freeze/gen_signatures.py"
+    fails = sheet_fails()
+    fails += [f"stale file {p}: run python3 grammar_freeze/gen_signatures.py"
              for p in gen_signatures.stale()]
     cases, calls = gen_signatures.cases(), {}
     for case in cases:

@@ -223,6 +223,9 @@ impl ParseError {
         if let Some(message) = signcall::stray_word(toks, e.location) {
             return ParseError::Refused { span, message };
         }
+        if let Some((span, message)) = exponent(e.location, toks, spans) {
+            return ParseError::Refused { span, message };
+        }
         if let Some(token) = juxtaposed_token(&e, toks) {
             return ParseError::Juxtaposed { span, token };
         }
@@ -517,6 +520,48 @@ fn juxtaposed_token(e: &peg::error::ParseError<usize>, toks: &[Tok]) -> Option<S
         }
         _ => None,
     }
+}
+
+/// `1e-05`: a number has no exponent (GRAMMAR_SPEC §1.4), so it lexes as a number and a
+/// name, and the parse stops at the name (`parser_postfreeze.py::_reject_exponent`).
+fn exponent(at: usize, toks: &[Tok], spans: &[(u32, u32)]) -> Option<(Span, String)> {
+    let num = at.checked_sub(1)?;
+    let glued = |i: usize| spans.get(i).is_some_and(|s| s.0 == spans[i - 1].1);
+    let (Tok::Num(n), true) = (toks.get(num)?, glued(at)) else { return None };
+    let (Tok::Name(word) | Tok::Sort(word)) = toks.get(at)? else { return None };
+    let sign = match toks.get(at + 1) {
+        Some(Tok::Op { op: Op::Plus, .. }) => "+",
+        Some(Tok::Op { op: Op::Minus, .. }) => "-",
+        _ => "",
+    };
+    let (tail, last) = match toks.get(at + 2) {
+        Some(Tok::Num(d)) if word.len() == 1 && !sign.is_empty() && glued(at + 1) && glued(at + 2) => {
+            (format!("{word}{sign}{d}"), at + 2)
+        }
+        _ => (word.to_string(), at),
+    };
+    let digits = tail.strip_prefix(['e', 'E'])?.trim_start_matches(['+', '-']);
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    Some((Span { start: spans[num].0, end: spans[last].1 }, exponent_msg(n, &tail)))
+}
+
+/// The text for `1e-05`, the tokens `1` and `e-05` (`parser_postfreeze.py::exponent_msg`).
+fn exponent_msg(num: &str, tail: &str) -> String {
+    let (whole, frac) = num.split_once('.').unwrap_or((num, ""));
+    // the place of the point in the digits
+    let at = tail[1..].parse::<i64>().ok().and_then(|e| e.checked_add(whole.len() as i64));
+    let Some(at) = at.filter(|at| at.abs() <= 40 && !num.contains('%')) else {
+        return format!("`{num}{tail}`: a number has no exponent; write all its digits.");
+    };
+    let mut digits = "0".repeat(at.min(0).unsigned_abs() as usize) + whole + frac;
+    let at = at.max(0) as usize;
+    digits.push_str(&"0".repeat(at.saturating_sub(digits.len())));
+    let (left, right) = (digits[..at].trim_start_matches('0'), digits[at..].trim_end_matches('0'));
+    let left = if left.is_empty() { "0" } else { left };
+    let dot = if right.is_empty() { "" } else { "." };
+    format!("`{num}{tail}`: a number has no exponent; write `{left}{dot}{right}`.")
 }
 
 /// A GLUED `[` that fails to parse as a subscript because it holds a

@@ -62,7 +62,7 @@ you still want the non-geometric ones refused. It is a family, not a sort — yo
 never see `Shape` in a diagnostic's "got …" position, only the concrete sort.
 
 ```
-Solid(3)      cube(s) | cube(x,y,z) · box((xmin,ymin,zmin), (xmax,ymax,zmax)) · cyl(radius, height)
+Solid(3)      cube(s) | cube((x,y,z)) · box((xmin,ymin,zmin), (xmax,ymax,zmax)) · cyl(radius, height)
               ⚠ `box` takes two CORNER POINTS, not W/D/H — `box(0.6, 0.4, 1.2)` is WRONG (a scalar in a
                 corner slot is E-SORT). For a sized W×D×H box use `cube((0.6,0.4,1.2))`. (Primitive args
                 are sort-checked: a number for radius/height/size, a point for a box corner — E-SORT otherwise.)
@@ -106,7 +106,7 @@ Argument order is fixed (`cyl(radius, height)`, `cone(radius_base, height)`, `bo
 every size has a full-word name that also works: `quad(width: 1, height: 0.6)`, `|> extrude(height: 0.3)`,
 `|> thicken(thickness: 0.02)`, `|> shell(thickness: 0.04)`, `|> offset(distance: 0.02)`, `|> revolve(angle: tau)`.
 Give a size by position or by name, never both. **An argument that a call does not know is E-ARG, never
-ignored**, and the message gives the legal names. **`cube(s)` / `cube(w,d,h)` is CENTRED on the origin** (spans
+ignored**, and the message gives the legal names. **`cube(s)` / `cube((w,d,h))` is CENTRED on the origin** (spans
 ±w/2,±d/2,±h/2) — like `cyl`/`cone`/`prism`/`sphere`, and UNLIKE `box` (two explicit
 corners). So a part's local origin is its geometric centre; to seat a face flush on a
 mount, model it with `box((…,0), (…,t))` so its back sits at the origin instead. The round
@@ -1374,7 +1374,7 @@ fn      fn cap(r: Distance): Surface = disc(r)    reusable typed function (retur
         (it matches sub-expressions TEXTUALLY, so no two stages collide) — I-FN is the rule that
         can. Worked example: `eval/programs/telescoping_mast_v2.aitna`, whose five segments are
         one `fn tube(…)` called five times while the joint chain stays explicit.
-part    part body = cube(1,1,1)                   output node (identity; emitted by default)
+part    part body = cube((1,1,1))                 output node (identity; emitted by default)
 param   param n: count in <3,4,6> = 4             interface param, set at build (BUILD DOF)
         kinds are DISTINCT types (count·index·angle·distance·length·scale·ratio·bool·choice);
         omit `in …` ⇒ full math domain. Hard: count/index = int≥0, length ≥0, default ∈ domain.

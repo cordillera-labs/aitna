@@ -741,7 +741,7 @@ drops its first sample) is what keeps the two consistent.
 `box (xmin,ymin,zmin) (xmax,ymax,zmax)` — two corner points, not three scalar
 dimensions. `box a b c` parses as `min=a, max=b` (the third arg is dropped),
 giving a degenerate zero-volume solid that realizes to an empty part.
-**For a sized box use `cube(x, y, z)`.** This once produced a false "boxes render
+**For a sized box use `cube((x, y, z))`.** This once produced a false "boxes render
 empty on SwiftShader" finding — there is no such bug, it was this misuse. Now
 caught at the type level (`_check_prim_arg_sorts` / `_PRIM_ARG_SORT`:
 scalar-in-corner or vec-in-radius is E-SORT).

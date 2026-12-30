@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 juxtaposition_parity — pins TWO retired-juxtaposition-family PARSE-ERROR
-MESSAGES byte-identical across the reference and Rust front ends.
+MESSAGES, and the one of a number with an exponent, byte-identical across the reference and Rust front ends.
 
 Nothing else gates this. `oracle.py`/`negatives_check.py` assert only that a
 juxtaposed-call source REJECTS (parsed==False), never what it says.
@@ -111,6 +111,25 @@ APPLIED_VALUE = [
      f"unexpected '(': {APPLIED_MSG}"),
 ]
 
+# (name, source, expected FULL message) for a number with an exponent (AF-437): it lexes as
+# a number and a glued name, and the text shows the same value with its digits.
+def _exponent(num, repair):
+    return (f"exponent {num}", f"t = shape {{ part p = cube({num}) }}",
+            f"`{num}`: a number has no exponent; write {repair}.")
+
+
+EXPONENT = [
+    _exponent("1e-05", "`0.00001`"),
+    _exponent("1.5E3", "`1500`"),
+    _exponent("2e+3", "`2000`"),
+    _exponent("1.25e1", "`12.5`"),
+    _exponent("12.50e-1", "`1.25`"),
+    _exponent(".5e2", "`50`"),
+    _exponent("0.0e2", "`0`"),
+    _exponent("1e400", "all its digits"),
+    _exponent("1e99999999999999999999", "all its digits"),
+]
+
 # Sources that must NOT get EITHER message on EITHER side — the legal-follow
 # exclusion set, kept alongside the fixtures it guards so an "obviously safe"
 # widening of either trigger cannot silently reopen one of these without a
@@ -134,6 +153,7 @@ EXCLUSIONS = [
     ("missing-newline run-on, next stmt is a bare `name = expr` binding "
      "(Rust-only architectural difference — see parser.rs::juxtaposed_token)",
      "t = shape { part p = cube(1) } u = shape { part q = sphere(1) }"),
+    ("a name that only starts like an exponent", "t = shape { part p = cube(1) }\nu = shape { let e5x = 1\n  part p = cube(e5x) }"),
     ("legal grouped call — grouping is transparent, `(f)(x)` is just `f(x)`",
      "t = shape { part p = (cube(1)) }"),
     ("legal field-access head glued call",
@@ -194,6 +214,7 @@ def main() -> int:
 
     check_rule("JUXT", JUXTAPOSED)
     check_rule("APPLIED", APPLIED_VALUE)
+    check_rule("EXPONENT", EXPONENT)
 
     for name, src in EXCLUSIONS:
         py_ok, py_msg = py_reject(src)
@@ -204,10 +225,10 @@ def main() -> int:
             if rust_ok and msg in (rust_msg or ""):
                 fails.append(f"[RUST excl] {name}: wrongly got the {label} message: {rust_msg!r}")
 
-    n_j, n_a, n_e = len(JUXTAPOSED), len(APPLIED_VALUE), len(EXCLUSIONS)
+    n_j, n_a, n_e = len(JUXTAPOSED), len(APPLIED_VALUE) + len(EXPONENT), len(EXCLUSIONS)
     if fails:
         print(f"=== JUXTAPOSITION/APPLIED-VALUE PARITY: {len(fails)} failure(s) "
-              f"(of {n_j} juxtaposed + {n_a} applied-value messages + "
+              f"(of {n_j} juxtaposed + {n_a} applied-value and exponent messages + "
               f"{n_e} exclusions checked) ===")
         for f in fails:
             print(f"  {f}")

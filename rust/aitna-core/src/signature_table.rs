@@ -31,7 +31,7 @@ pub(crate) static SIGNATURES: &[(&str, Signature)] = &[
     ("conical", Signature { operands: &[], options: &["axis", "facing"], clauses: &["on"], blocks: &[], form: "`conical on s`", either: &[] }),
     ("connect", Signature { operands: &["", ""], options: &[], clauses: &["with"], blocks: &["with"], form: "two frame sets: `connect(a, b) with strut(box, 0.1)`", either: &[] }),
     ("cos", Signature { operands: &[""], options: &[], clauses: &[], blocks: &[], form: "one number: `cos(x)`", either: &[] }),
-    ("cube", Signature { operands: &["size"], options: &[], clauses: &[], blocks: &[], form: "`cube(1)`", either: &[] }),
+    ("cube", Signature { operands: &["size"], options: &[], clauses: &[], blocks: &[], form: "`cube(1)` or `cube((1, 2, 3))`", either: &[] }),
     ("cyl", Signature { operands: &["radius", "height"], options: &[], clauses: &[], blocks: &[], form: "`cyl(0.5, 1)`", either: &[] }),
     ("cylindrical", Signature { operands: &[], options: &["axis", "facing"], clauses: &["on"], blocks: &[], form: "`cylindrical on s`", either: &[] }),
     ("deg", Signature { operands: &[""], options: &[], clauses: &[], blocks: &[], form: "one number: `deg(x)`", either: &[] }),

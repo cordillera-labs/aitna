@@ -7483,3 +7483,28 @@ holds a bound that is wider than the true range, which interval arithmetic gives
 
 `export glb` and `review` take it. `compile` and `realize` now do too, for the entry-point shape, with the same refusals: an unknown
 name, a value outside the domain, and a text that is no JSON.
+
+## AF-437 — the message for `1e-05` names the wrong fault
+
+**Kind:** a wrong message · both parsers · found by a user of the command line (2026-12-30)
+
+**STATUS — FIXED (2026-12-30).**
+
+`param x: distance = 1e-05` gave "unexpected 'e': arguments go in parentheses". A number has no exponent, so the text lexes as a
+number and a name. The message is now "`1e-05`: a number has no exponent; write `0.00001`", with the value of the
+source. Whether the grammar takes an exponent is an open question for Alex. `grammar_freeze/juxtaposition_parity.py` holds
+the text in both parsers, and `cargo test` now runs it.
+
+In `--params`, a JSON number can have an exponent: `{"x": 1e-05}` is the same value as `{"x": 0.00001}`. Each JSON number there is an
+INEXACT f64, with or without an exponent (DECISIONS, "Q9, `param_values`"). The exact form is the text `"1/100000"`.
+
+## AF-438 — the cheatsheet shows a form of `cube` that the checker refuses
+
+**Kind:** a wrong document · found by a user of the command line (2026-12-30)
+
+**STATUS — FIXED (2026-12-30).**
+
+Three lines had `cube(x,y,z)`, and `cube(1, 2, 3)` is `E-ARG`. The form is `cube((x, y, z))`, and the message now names it:
+"`cube` takes `cube(1)` or `cube((1, 2, 3))` (got 3 operands)". `aitna.test_signatures` reads each call of a built-in head in the
+cheatsheet, 646 of them, and asks its signature about the count and the names of the arguments. It found no other head. It does not
+check the sorts of the arguments. The pages in `docs/language/` were right.

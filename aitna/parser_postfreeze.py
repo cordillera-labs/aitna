@@ -15,6 +15,7 @@ cutover this file becomes `aitna/parser.py`.
 """
 from __future__ import annotations
 import dataclasses
+import re
 import sys
 from typing import List
 from .lexer_postfreeze import Tok, lex
@@ -51,6 +52,19 @@ def pipe_after_clause_msg(key: str) -> str:
     return (f"unexpected '|>' after the `{key}:` value — a clause value is one term, and "
             f"the statement ends before the pipe. Put the pipe in parentheses, "
             f"`{key}: (v |> f(…))`, or write the call, `{key}: f(v, …)`{eg}.")
+
+
+def exponent_msg(num, tail):
+    """The text for `1e-05`, the tokens `1` and `e-05`. Rust twin: `parser.rs::exponent_msg`."""
+    whole, _, frac = num.partition(".")
+    at = len(whole) + int(tail[1:])             # the place of the point in the digits
+    if "%" in num or abs(at) > 40:
+        return f"`{num}{tail}`: a number has no exponent; write all its digits."
+    digits = (whole + frac).rjust(len(whole + frac) - min(at, 0), "0").ljust(at, "0")
+    at = max(at, 0)
+    left, right = digits[:at].lstrip("0") or "0", digits[at:].rstrip("0")
+    return (f"`{num}{tail}`: a number has no exponent; write "
+            f"`{left}{'.' if right else ''}{right}`.")
 
 
 def applied_value_msg(bracket: str) -> str:
@@ -999,6 +1013,17 @@ class Parser:
         if not (self.peek(1).val == "(" and not self.peek(1).ws):
             self._reject_sign_word()
 
+    def _reject_exponent(self):
+        """`1e-05`: a number has no exponent (GRAMMAR_SPEC §1.4), so it lexes as a number and
+        a name. The text shows the same value with its digits."""
+        num = self.toks[max(0, self.i - 1)]
+        tail = [self.peek(k) for k in range(3)]
+        text = tail[0].val
+        if text in ("e", "E") and tail[1].val in ("+", "-") and not tail[1].ws and not tail[2].ws:
+            text += tail[1].val + tail[2].val
+        if num.kind == "NUM" and not tail[0].ws and re.fullmatch(r"[eE][+-]?[0-9]+", text):
+            raise ParseError(exponent_msg(num.val, text), num.line, num.col)
+
     def _reject_juxtaposition(self, node: A.Node):
         """POST-FREEZE: application is parenthesised (§3.7). Two DISTINCT
         retired-grammar shapes are caught here, head-agnostic in both —
@@ -1026,6 +1051,7 @@ class Parser:
         ('rest:' expr)?`) is the one place a KEYARG legally follows a bare
         domain expr with no parens, so rule 1 excludes it explicitly."""
         t = self.peek()
+        self._reject_exponent()
         if t.kind == "KEYARG" and t.val == "rest":
             return
         if t.kind == "IDENT" and (t.val in self._FOLLOW_CLAUSE_WORDS

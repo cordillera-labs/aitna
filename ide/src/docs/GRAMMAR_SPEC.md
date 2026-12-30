@@ -133,7 +133,8 @@ IDENT     an XID_Start character or '_' followed by XID_Continue*, where
 SORT      an ASCII uppercase letter [A-Z] followed by XID_Continue*:
           sort/type names ONLY (Solid, Surface, Path, Frame, Axis, …)
 NUM       ([0-9]+ ('.' [0-9]+)? | '.' [0-9]+) '%'?  — the '%' is the GLUED
-          ratio suffix (20% = 0.2). No exponent form; NO trailing dot
+          ratio suffix (20% = 0.2). No exponent form (`1e-05` is a parse
+          error, whose text gives `0.00001`); NO trailing dot
           (`1.` is a lexical error — zero corpus uses). '..' never folds
           into a NUM (it is the range operator), so `1..5` is NUM .. NUM.
 STR       "…" or '…' — single-line, no escape sequences (import paths,

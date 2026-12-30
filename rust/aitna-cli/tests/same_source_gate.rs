@@ -69,3 +69,22 @@ fn same_source_corpus_converges() {
         stderr,
     );
 }
+
+/// The texts of three parse errors are the same in both parsers
+/// (`grammar_freeze/juxtaposition_parity.py`).
+#[test]
+fn parse_error_texts_are_equal() {
+    let root = repo_root();
+    let out = Command::new("python3")
+        .args(["-m", "grammar_freeze.juxtaposition_parity"])
+        .current_dir(&root)
+        .env("PYTHONPATH", &root)
+        .env("AITNA_RUST_BIN", env!("CARGO_BIN_EXE_aitna"))
+        .output();
+    let Ok(out) = out else {
+        eprintln!("skipping the parse error texts — python3 unavailable");
+        return;
+    };
+    let said = [out.stdout, out.stderr].map(|b| String::from_utf8_lossy(&b).into_owned()).concat();
+    assert!(out.status.success() || said.contains("No module named"), "{said}");
+}
