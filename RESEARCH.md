@@ -1445,7 +1445,7 @@ failure class `travel` still carries, fixed on one side only.
 
 Architectural inversion worth knowing: the BETTER law lives in the non-portable,
 non-golden-pinned Blender backend; the WORSE one is the pinned cross-language
-contract (`golden/rigmath_golden.json`, re-implemented in `ide/src/pose.mjs`). So
+contract (`golden/rigmath_golden.json`, re-implemented in `ide/shared/pose.mjs`). So
 "port the framing" and "fix the framing" point in opposite directions until they
 are unified.
 
@@ -7698,7 +7698,7 @@ work, because `buildControls` makes new states in each foreground build.
 when the page does. The press on a slider takes the focus from another element, so `pointerdown` and
 that `blur` came together. The IDE read the `blur` as "the hand let go", and a slider drag with a pause
 made a version in the middle. Compare `event.target` with `window` first (`ide/src/main.js`,
-`ide/src/slide.js`).
+`ide/shared/slide.js`).
 
 ## A stand-in of a request does not stop the connection of the browser (2026-12-30)
 

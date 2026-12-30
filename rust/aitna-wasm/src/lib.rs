@@ -9,6 +9,9 @@
 //! Build: `cargo build -p aitna-wasm --target wasm32-unknown-unknown --profile wasm-release`
 //! then run `wasm-bindgen` on the artifact (or use `wasm-pack`).
 
+// The viewer bundle leaves the entry points of the editor out (`Cargo.toml`, feature `editor`).
+#![cfg_attr(not(feature = "editor"), allow(dead_code, unused_imports))]
+
 mod realize;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -187,6 +190,7 @@ fn parse_styles(styles: &str) -> Vec<String> {
 
 /// Parse Aitna source; return the AST as JSON (serde form), or the parse error
 /// as a JS exception.
+#[cfg(feature = "editor")]
 #[wasm_bindgen]
 pub fn parse(src: &str) -> Result<String, JsError> {
     let prog = aitna_core::parse(src).map_err(|e| JsError::new(&format!("{e:?}")))?;
@@ -207,6 +211,7 @@ pub fn parse(src: &str) -> Result<String, JsError> {
 /// workspace, use [`check_module`].
 ///
 /// `styles` opts in the STYLE tier (see [`parse_styles`]); `""` = OFF (default).
+#[cfg(feature = "editor")]
 #[wasm_bindgen]
 pub fn check(src: &str, styles: &str) -> Result<String, JsError> {
     let rules = parse_styles(styles);
@@ -230,6 +235,7 @@ pub fn check(src: &str, styles: &str) -> Result<String, JsError> {
 /// confined to a virtual root and served purely from the overlay map (no disk),
 /// so a missing import is `E-IMPORT` exactly as on the server. `styles` opts in
 /// the STYLE tier (see [`parse_styles`]); `""` = OFF (default).
+#[cfg(feature = "editor")]
 #[wasm_bindgen]
 pub fn check_module(
     src: &str,
@@ -343,12 +349,14 @@ fn worlds(
 
 /// Per-joint WORLD matrices for a joint tree at the given DOF bindings.
 /// `joints_json` = `[Joint, …]`, `dofs_json` = `{ id: value, … }`.
+#[cfg(feature = "editor")]
 #[wasm_bindgen]
 pub fn joint_worlds(joints_json: &str, dofs_json: &str) -> Result<String, JsError> {
     worlds(joints_json, dofs_json, rigmath::joint_worlds)
 }
 
 /// Per-part WORLD matrices. `owner_json` = `{ part_id: joint_id, … }`.
+#[cfg(feature = "editor")]
 #[wasm_bindgen]
 pub fn part_worlds(
     joints_json: &str,
@@ -411,6 +419,7 @@ pub fn ir_wire(
 /// (`param handle: Solid in <knob, lever> = knob`), for the picture of that option in the
 /// editor. It is a program like any other: build it with [`crate::BuildSession`]. An unknown
 /// param or option throws.
+#[cfg(feature = "editor")]
 #[wasm_bindgen]
 pub fn pick_preview_source(src: &str, path: &str, param: &str, option: &str) -> Result<String, JsError> {
     aitna_core::picks::preview_source(src, path, param, option).map_err(|e| JsError::new(&e))
@@ -429,6 +438,7 @@ pub fn pick_preview_source(src: &str, path: &str, param: &str, option: &str) -> 
 /// Arguments read like [`ir_wire`]'s: `path` names the buffer and picks the
 /// entry point, `params_json` is the geometry-slider binding, `overlays_json`
 /// the workspace map. A refusal answers `{ "error": "…" }`, not an exception.
+#[cfg(feature = "editor")]
 #[wasm_bindgen]
 pub fn instance_records(
     src: &str,
@@ -464,6 +474,7 @@ pub fn instance_records(
 /// REFUSES is not an exception: it answers `{ outline: null, error: "…" }`,
 /// which is what `aitna/service.py::_outline` answers, so a mid-edit parse
 /// break just leaves the tree as it was.
+#[cfg(feature = "editor")]
 #[wasm_bindgen]
 pub fn outline(src: &str) -> Result<String, JsError> {
     let env = match aitna_core::parse(src) {
@@ -479,6 +490,7 @@ pub fn outline(src: &str) -> Result<String, JsError> {
 /// given 1-based source coordinate.
 ///
 /// A malformed edit answers `{ "probe": null }`, like the service endpoint.
+#[cfg(feature = "editor")]
 #[wasm_bindgen]
 pub fn probe(src: &str, line: u32, col: u32) -> Result<String, JsError> {
     let value = match aitna_core::parse(src) {
@@ -492,6 +504,7 @@ pub fn probe(src: &str, line: u32, col: u32) -> Result<String, JsError> {
 /// Span-exact direct-modelling rewrite. `body_json` is the service route body
 /// without transport-only fields (`path`, `overlays`); the caller owns buffer
 /// routing, while the core owns the authored-source mutation.
+#[cfg(feature = "editor")]
 #[wasm_bindgen]
 pub fn rewrite(src: &str, op: &str, body_json: &str) -> Result<String, JsError> {
     let body: serde_json::Value = serde_json::from_str(body_json)
@@ -505,6 +518,7 @@ pub fn rewrite(src: &str, op: &str, body_json: &str) -> Result<String, JsError> 
 /// request without routing-only fields. `path` and `overlays_json` provide the
 /// same import-resolving checker context as [`check_module`], so an edit cannot
 /// introduce a workspace-only error the compile loop would later discover.
+#[cfg(feature = "editor")]
 #[wasm_bindgen]
 pub fn edit(
     src: &str,
@@ -551,6 +565,7 @@ pub fn edit(
 /// Blender-free face-paint reverse lookup. The point and optional normal are
 /// in the world space of the browser's baked GLB; `overlays_json` supplies the
 /// same in-memory import workspace as every other IDE export.
+#[cfg(feature = "editor")]
 #[wasm_bindgen]
 #[allow(clippy::too_many_arguments)]
 pub fn synthesize(
@@ -641,6 +656,7 @@ pub fn channel_tracks(
 /// writes it: the number an editor shows beside its export button. `duration` and
 /// `grid` are the `clip` field of [`channel_tracks`]. An invalid `keys_json` throws
 /// the refusal of the export.
+#[cfg(feature = "editor")]
 #[wasm_bindgen]
 pub fn clip_keys(duration: f64, grid: usize, keys_json: Option<String>) -> Result<usize, JsError> {
     let rate = realize::parse_keys(keys_json.as_deref()).map_err(|e| JsError::new(&e))?;
@@ -661,6 +677,7 @@ pub fn clip_keys(duration: f64, grid: usize, keys_json: Option<String>) -> Resul
 /// Above `standard`, the function `on_rows` gets the envelope of the rows that are there
 /// before the slow rules run, one or two times. Its `not_run` names each rule that is left, with
 /// the reason `unfinished`: it is what a caller shows when it stops the review.
+#[cfg(feature = "editor")]
 #[wasm_bindgen]
 pub fn review_module(
     src: &str,
@@ -746,6 +763,7 @@ fn review_target<'a>(
 /// one call for each option, and shows each row when it is there. The arguments and the
 /// refusals are those of [`review_module`]. After a call of it with equal arguments this one
 /// reads the shapes and the advisories of that review; else it makes them first.
+#[cfg(feature = "editor")]
 #[wasm_bindgen]
 pub fn review_options(
     src: &str,
@@ -797,6 +815,7 @@ pub fn review_options(
 /// Read an `aitna_ir` wire string and re-emit it in canonical form (validates
 /// the version + normalizes formatting). Round-trips byte-for-byte on
 /// well-formed wire; a wrong major or malformed JSON throws.
+#[cfg(feature = "editor")]
 #[wasm_bindgen]
 pub fn ir_normalize(wire: &str) -> Result<String, JsError> {
     let ir = aitna_core::ir::AssetIR::from_wire(wire).map_err(|e| JsError::new(&e))?;

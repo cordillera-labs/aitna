@@ -18,7 +18,18 @@
       "text": "A chest of drawers with a bulging front. Every piece is cut from a solid block, so the grain of the wood and the veins of the marble run through it.",
       "alt": "A dark wooden chest of three drawers with a curved front, brass handles and a marble top.",
       "view": [-4.2, -7.6, 3.6],
-      "manual": { "show": 0 }
+      "manual": { "show": 0 },
+      "labels": { "tails": "Dovetails at each corner", "flare": "Slant of the dovetails" }
+    },
+    {
+      "name": "breakable_crate",
+      "source": "aitna/gallery/breakable_crate.aitna",
+      "title": "Breakable crate",
+      "text": "One line at the end of the file breaks it. Paint is on the outside, and each piece shows the oak that it is made of. Pull the pieces apart, change how many there are, or pick another pattern of cracks.",
+      "alt": "A green wooden crate with a stencil and two rope handles, pulled apart into pieces with raw oak inside.",
+      "view": [3.6, 5.2, 2.6],
+      "apart": 0.35,
+      "labels": { "pattern_no": "Pattern of cracks" }
     },
     {
       "name": "planetary_gearbox",

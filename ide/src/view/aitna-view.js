@@ -21,6 +21,10 @@
  *             model by hand. For a model whose clock and whose sliders move the same joints.
  *             The first slider then pauses the clock, and Play gives the joints back to it.
  *             These parameters have no control of their own.
+ *   labels    JSON, {"name": "text"}: another title for a parameter, for a name that says too little.
+ *   pieces    the GLB of the pieces of each `break` of the model, plain or with gzip. The element then
+ *             shows a slider that pulls them apart.
+ *   apart     how far the pieces are apart at the start, 0 to 1.
  *   first     "name,name,…": the controls to show at once. A button shows the others. With no
  *             names, all the controls show.
  *   still     do not move before the reader asks. `prefers-reduced-motion` does the same.
@@ -33,9 +37,11 @@
  * element loads the 3D code when it comes near the viewport and the compiler when
  * the reader goes to a slider.
  */
-import { slideTrack } from "../slide.js";
+import { slideTrack } from "../../shared/slide.js";
+import { createBusy } from "../../shared/busy.js";
 import { CSS } from "./style.js";
 
+const READY_MS = 1200;                     // the page is calm: get the compiler
 const NEAR = "60% 0px";                    // load this far outside the viewport
 const template = document.createElement("template");
 template.innerHTML = `
@@ -46,6 +52,7 @@ template.innerHTML = `
     <div class="clock" part="clock" hidden>
       <button type="button" class="play"><svg viewBox="0 0 16 16" aria-hidden="true"><path/></svg></button>
       <input class="scrub" type="range" min="0" max="1" step="0.001" value="0" aria-label="Time">
+      <div class="apart" hidden></div>
     </div>
   </div>
   <div class="panel" part="panel" role="group" aria-label="Parameters" hidden></div>
@@ -63,11 +70,9 @@ class AitnaView extends HTMLElement {
   #loading = null;
   #abort = null;
   #wantsPlay = null;                       // null until the reader presses the button
-  #refit = false;
   #hot = false;                            // the pointer or the focus is here (`hover`)
   #byHand = false;                         // the sliders hold the joints, not the clip
-  #values = {};                            // the values of the panel that differ from the source
-  #clipOf = "{}";                          // the values that the clip on screen was made for
+  #sign = null;                            // the sign that the compiler works
 
   constructor() {
     super();
@@ -75,6 +80,7 @@ class AitnaView extends HTMLElement {
     root.adoptedStyleSheets = [CSS];
     root.append(template.content.cloneNode(true));
     this.$ = (q) => root.querySelector(q);
+    this.#sign = createBusy(this.$(".frame"));
     const scrub = this.$(".scrub");
     const place = scrub.nextSibling;
     place.before(slideTrack(scrub));
@@ -189,6 +195,8 @@ class AitnaView extends HTMLElement {
       }
       const model = await view.show(glb);
       if (mine !== this.#loading) { view.dispose(); return; }
+      await this.#pullApart(model.extras.aitna);
+      if (mine !== this.#loading) return;
       view.setVisible(this.#seen);
       this.#play(this.#wantsPlay);
       this.dispatchEvent(new CustomEvent("aitna-ready"));
@@ -219,83 +227,122 @@ class AitnaView extends HTMLElement {
     this.#view?.setPlaying(playing);
   }
 
-  // The clock takes the joints again. The clip on screen plays at once, and a clip for the
-  // values of the sliders replaces it when it is ready.
+  // The clock takes the joints again.
   #giveBack() {
     if (!this.#byHand) return;
     this.#byHand = false;
     this.#view?.letGo();
-    if (JSON.stringify(this.#values) !== this.#clipOf) this.#live.build(this.#values);
+    this.#live?.letGo();
   }
 
   #status(text, bad) { this.#panel?.say(text, bad); }
+
+  // The compiler makes the picture for the parameter `name`, or for all of them.
+  #busy(what, name) {
+    const title = name ? this.#panel?.title(name) : "";
+    this.$(".layout").classList.toggle("busy", !!what);
+    this.#panel?.busy(what ? name : null);
+    if (!what) { this.#sign.hide(); return; }
+    const text = what === "motion" ? "Preparing the motion" : what === "pieces" ? "Breaking it again" : title ? `Building \u00b7 ${title}` : "Building the model";
+    this.#sign.show(text);
+    if (what !== "motion") this.#status(`${text}\u2026`);
+  }
 
   async #sliders(source, prebuilt) {
     const [{ createPanel, panelParams }, { LiveModel, startCompiler }] =
       await Promise.all([import("./panel.js"), import("./live.js")]);
     if (!this.isConnected) return;
+    const { signal } = this.#abort;
     const box = this.$(".panel");
-    let asked = 0;
-    const manual = Object.fromEntries((this.getAttribute("manual") || "").split(",").filter(Boolean)
-      .map((pair) => [pair.split(":")[0].trim(), Number(pair.split(":")[1])]));
+    const words = (name) => (this.getAttribute(name) || "").split(",").map((s) => s.trim()).filter(Boolean);
+    const manual = Object.fromEntries(words("manual").map((pair) => pair.split(":")).map(([k, v]) => [k.trim(), Number(v)]));
+    const labels = JSON.parse(this.getAttribute("labels") || "{}");
+    // Sliders can pose a model that has no clock, or one that says how to set its clock aside.
+    const byHand = Object.keys(manual).length > 0;
+    let asked = 0, changed = null;         // when the reader moved a control, and its name
+    let took = "";                         // the time until the first new picture
     const build = (asset) => {
-      // Sliders can pose a model that has no clock, or one that says how to set its clock aside.
-      const posable = !asset.channels.length || Object.keys(manual).length > 0;
       this.#panel = createPanel(box, panelParams(asset, source, Object.keys(manual)), {
-        first: (this.getAttribute("first") || "").split(",").map((s) => s.trim()).filter(Boolean),
-        onAim: (values, slider) => { if (posable) this.#live.aim({ ...values, ...manual }, slider); },
-        onChange: (values, slider) => {
+        first: words("first"), labels,
+        onChange: (values, name) => {
+          if (byHand && !this.#byHand) { this.#byHand = true; this.#play(false); }
           asked = performance.now();
-          this.#values = values;
-          this.#refit = !Object.keys(values).length;     // Reset also gives the first framing
-          if (posable) this.#live.move({ ...values, ...manual }, slider);
-          else this.#live.build(values);
+          took = "";
+          changed = name;
+          if (this.#live.change(values, this.#byHand)) { this.#busy(""); this.#status(""); asked = 0; }
+          this.#breakUp();
         },
       });
     };
-    const name = this.getAttribute("source").split(/[?#]/)[0].split("/").pop();
+    const file = this.getAttribute("source").split(/[?#]/)[0].split("/").pop();
     this.#live = new LiveModel({
       // The compiler takes the main shape from the file name, without the hash of the build.
-      source, rig: prebuilt?.rig, path: `${this.getAttribute("name") || name.replace(/\.aitna$/, "")}.aitna`,
-      onBusy: (busy) => {
-        this.$(".layout").classList.toggle("busy", busy);
-        if (busy) this.#status("Compiling…");
-      },
-      onError: (reason) => this.#status(reason, true),
-      onPose: (joints) => {
-        // The first pose by hand goes there from the pose of the clip. Later ones follow the
-        // slider, and an exact compile between them is a short step.
-        const first = !this.#byHand;
-        this.#byHand = true;
-        if (first) this.#play(false);
-        const now = performance.now();
-        this.#view?.hold(joints, first ? 0.3 : now - asked < 30 ? 0 : 0.12);
-        this.dispatchEvent(new CustomEvent("aitna-pose"));
-      },
-      onModel: async (bytes, { asset, params, final }) => {
-        if (!this.#panel) build(asset);
-        const shown = await this.#view?.show(bytes, { refit: this.#refit });
-        if (!shown) return;
-        const mine = Object.fromEntries(Object.entries(params).filter(([key]) => !(key in manual)));
-        const forHand = Object.keys(manual).some((key) => key in params);
-        this.#clipOf = forHand ? "" : JSON.stringify(mine);
-        if (forHand) { this.#byHand = true; this.#play(false); this.#view.hold(asset.joints); }
-        if (asked) {
-          this.#status(`Compiled in ${((performance.now() - asked) / 1000).toFixed(1)} s`);
-          asked = 0;
-        }
-        this.dispatchEvent(new CustomEvent("aitna-model", { detail: { final } }));
+      source, path: `${this.getAttribute("name") || file.replace(/\.aitna$/, "")}.aitna`,
+      asset: prebuilt ?? null, manual, stage: this.#view,
+      on: {
+        busy: (what) => this.#busy(what, changed),
+        error: (reason) => this.#status(reason, true),
+        instant: (names) => this.dispatchEvent(new CustomEvent("aitna-instant", { detail: { names: [...names] } })),
+        picture: ({ asset, final, moving }) => {
+          if (!this.#panel) build(asset);
+          const { changed: parts, count } = this.#view.model;
+          // New pieces with the same parts have a word of their own.
+          if (asked && (parts || !this.#breaks)) {
+            took ||= `${((performance.now() - asked) / 1000).toFixed(1)} s`;
+            this.#status(parts && parts < count ? `Changed ${parts} of ${count} parts in ${took}` : `Built in ${took}`);
+          }
+          if (moving) { asked = 0; this.#play(this.#wantsPlay); }
+          this.#breakUp();
+          this.dispatchEvent(new CustomEvent("aitna-model", { detail: { final, moving, changed: parts } }));
+        },
       },
     });
-    if (prebuilt) {
-      build(prebuilt);
-      // The compiler is the largest file. It loads when the reader goes to the panel.
-      // A finger on the panel may only scroll, so a touch waits for the first change.
-      const start = (e) => { if (e.pointerType !== "touch") startCompiler(); };
-      for (const type of ["pointerenter", "pointerdown", "focusin"]) {
-        box.addEventListener(type, start, { signal: this.#abort.signal });
-      }
-    } else this.#live.build({});
+    if (!prebuilt) { this.#live.start(); return; }
+    build(prebuilt);
+    // The compiler is the largest file. It loads when the reader goes to the panel, and it then makes the
+    // sliders ready. A finger on the panel may only scroll, so a touch waits for the first change.
+    const start = (e) => {
+      if (e.pointerType === "touch") return;
+      startCompiler();
+      this.#live?.prepare();
+    };
+    for (const type of ["pointerenter", "pointerdown", "focusin"]) box.addEventListener(type, start, { signal });
+    // With a mouse, and with no wish to save data, the sliders are ready before the reader goes there.
+    if (globalThis.matchMedia?.("(pointer: fine)").matches && !navigator.connection?.saveData) {
+      const timer = setTimeout(() => start({}), READY_MS);
+      signal.addEventListener("abort", () => clearTimeout(timer));
+    }
+  }
+
+  // The slider that pulls the pieces of a `break` apart. The file `pieces` has those of the source.
+  async #pullApart(asset) {
+    if (!asset?.breaks?.length) return;
+    const apart = Number(this.getAttribute("apart")) || 0;
+    const { fetchModel } = await import("./stage.js");
+    const url = this.getAttribute("pieces");
+    const bar = this.$(".apart");
+    bar.hidden = this.hasAttribute("passive");
+    this.#breaks = asset.breaks.map((parts) => parts.map((id) => id.replaceAll("::", "__")));
+    this.#view.breaks({ bar, value: apart,
+      request: async () => {
+        const live = this.#live;
+        if (url && !Object.keys(live?.values ?? {}).length) return fetchModel(url, this.#abort.signal);
+        if (!live) return { error: "the compiler is not here" };
+        const start = performance.now();
+        this.#busy("pieces");
+        const bytes = await live.pieces();
+        if (!live.needs) this.#busy("");
+        if (!bytes.error) this.#status(`Broken again in ${((performance.now() - start) / 1000).toFixed(1)} s`);
+        return bytes;
+      } });
+    this.#breakUp();
+    await this.#view.pieces.idle();
+    this.#view?.measure(true);
+  }
+  #breaks = null;
+
+  #breakUp() {
+    if (this.#breaks) this.#view?.pieces?.program(this.#breaks, JSON.stringify([this.#live?.values ?? {}]));
   }
 
   /** For the build of the posters and for tests. */

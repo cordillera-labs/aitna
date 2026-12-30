@@ -1,10 +1,10 @@
 /**
  * The parameter panel of `<aitna-view level="sliders">`. The compiler's declared
- * domains decide every control (`variants.js`), so a control cannot leave the limits
+ * domains decide every control (`shared/params.js`), so a control cannot leave the limits
  * of the source.
  */
-import { canRandomizeVariant, describeVariant, hueColour, hueStrip, isHue, sampleVariant } from "../variants.js";
-import { slideTrack } from "../slide.js";
+import { canRandomizeVariant, describeVariant, hueColour, hueStrip, isHue, sampleVariant } from "../../shared/params.js";
+import { slideTrack } from "../../shared/slide.js";
 
 const SEGMENTS = 5;                        // a longer choice becomes a menu
 const LINE = 34;                           // letters that fit in one row of segments
@@ -42,12 +42,11 @@ function element(tag, props = {}, ...children) {
 let ids = 0;
 
 /**
- * Build the controls. `onChange(values, slider)` gets the values that differ from the source,
- * and the range slider that moved, `{ name, value, domain }`, or null for another change.
- * `onAim(slider)` says that the reader is about to move that slider. `first` names the
- * controls to show at once; a button shows the others. With no names, all show.
+ * Build the controls. `onChange(values, name)` gets the values that differ from the source, and the name of the
+ * parameter that changed, or null for all of them. `first` names the controls to show at once; a button shows the others.
+ * With no names, all show. `labels` gives a parameter another title: `{ name: text }`.
  */
-export function createPanel(container, params, { onChange, onAim = () => {}, first = [], random = Math.random }) {
+export function createPanel(container, params, { onChange, first = [], labels = {}, random = Math.random }) {
   const values = {};
   const rows = new Map();
   const set = (name, value) => {
@@ -56,31 +55,20 @@ export function createPanel(container, params, { onChange, onAim = () => {}, fir
     rows.get(name).show(value);
     reset.disabled = !Object.keys(values).length;
   };
-  const sliderOf = (name, value) => {
-    const { type, min, max } = rows.get(name).variant;
-    return type === "range" ? { name, value, domain: [min, max] } : null;
-  };
-  const change = (name, value) => { set(name, value); onChange({ ...values }, sliderOf(name, value)); };
+  const change = (name, value) => { set(name, value); onChange({ ...values }, name); };
 
   const list = element("div", { className: "params" });
   const rest = [];
   const short = first.length > 0;
   for (const [name, meta] of params) {
     const variant = describeVariant(name, meta);
+    if (labels[name]) variant.title = labels[name];
     if (variant.error || !["choice", "range", "integer-range"].includes(variant.type)) continue;
     const id = `p${++ids}`;
     const row = variant.type === "choice" ? choiceRow(variant, id, change) : rangeRow(variant, id, change);
-    rows.set(name, { variant, show: row.show });
+    rows.set(name, { variant, show: row.show, el: row.el });
     if (short && !first.includes(name)) rest.push(row.el);
     list.append(row.el);
-    if (variant.type === "range") {
-      const aim = () => onAim({ ...values }, sliderOf(name, values[name] ?? variant.defaultValue));
-      // A finger that lands on a row may only scroll, so a touch aims when its drag starts.
-      for (const event of ["pointerenter", "pointerdown", "focusin"]) {
-        row.el.addEventListener(event, (e) => { if (e.pointerType !== "touch") aim(); });
-      }
-      row.onStart(aim);
-    }
     row.show(variant.value);
   }
 
@@ -126,7 +114,13 @@ export function createPanel(container, params, { onChange, onAim = () => {}, fir
   }
   container.replaceChildren(list, more, element("div", { className: "actions" }, dice, reset), status);
   dice.disabled = !rows.size;
-  return { count: rows.size, say(text, bad = false) { status.textContent = text; status.classList.toggle("bad", bad); } };
+  return {
+    count: rows.size,
+    title: (name) => rows.get(name)?.variant.title ?? "",
+    /** Mark the row that the compiler works on, or none. */
+    busy(name) { for (const [key, { el }] of rows) el.classList.toggle("busy", key === name); },
+    say(text, bad = false) { status.textContent = text; status.classList.toggle("bad", bad); },
+  };
 }
 
 function rangeRow({ name, title, kind, type, min, max }, id, change) {
@@ -140,10 +134,8 @@ function rangeRow({ name, title, kind, type, min, max }, id, change) {
     input.style.setProperty("--strip", hueStrip(min, max));
   }
   input.oninput = () => change(name, Number(input.value));
-  let start = () => {};
   return {
-    onStart(fn) { start = fn; },
-    el: element("div", { className: "row" }, element("label", { htmlFor: id, textContent: title }), value, slideTrack(input, () => start())),
+    el: element("div", { className: "row" }, element("label", { htmlFor: id, textContent: title }), value, slideTrack(input)),
     show(v) {
       if (Number(input.value) !== v) input.value = v;
       if (hue) {

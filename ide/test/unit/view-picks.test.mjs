@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
-import { labelOptions } from "../../src/picks/picks.js";
+import { labelOptions } from "../../shared/picks.js";
 import { describeVariant } from "../../src/variants.js";
 import { createPanel } from "../../src/view/panel.js";
 

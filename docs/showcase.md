@@ -4,7 +4,7 @@ Each model on this page is one Aitna program with typed parameters. Click a file
 its source. The compiler wrote each GLB, and [one command](../tools/readme/build.py) makes
 the pictures again, except those of the racetrack, which have a scene of their own.
 
-Ten of the models have a [live page](https://cordillera-labs.github.io/aitna/): turn the model and move its sliders in your
+Eleven of the models have a [live page](https://cordillera-labs.github.io/aitna/): turn the model and move its sliders in your
 browser. Click a picture to open its page.
 
 ## Hypercar
@@ -36,6 +36,8 @@ break all with: fracture(count: pieces, seed: pattern_no)
 ```
 
 ![The pieces on the floor, from near. The oak shows its rings on each broken face, and the paint stays on the old ones](images/breakable-crate-edge.webp)
+
+**[Break it in your browser](https://cordillera-labs.github.io/aitna/breakable_crate/)**: pull the pieces apart, and choose how many there are.
 
 The grain goes through the solid wood, so each broken face shows the rings that were there. The
 export writes the pieces beside the model, each one with its mass and its shape for collisions.
