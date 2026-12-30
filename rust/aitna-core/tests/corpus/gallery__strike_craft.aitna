@@ -667,7 +667,7 @@ fn cell_at(d: Scalar, k: Scalar): Scalar = k * cell_on(d, k) + 14 * (1 - cell_on
 fn digit_cell(d: Scalar, k: Scalar, size: Scalar, x0: Scalar, x1: Scalar): Solid =
   box((x0, 0.62 / 3 * size * mod(cell_at(d, k), 3), 0.2 * size * (4 - floor(cell_at(d, k) / 3))), (x1, 0.62 / 3 * size * (mod(cell_at(d, k), 3) + 1), 0.2 * size * (5 - floor(cell_at(d, k) / 3))))
 fn digit_row(d: Scalar, r: Scalar, size: Scalar, x0: Scalar, x1: Scalar): Solid = digit_cell(d, 3 * r, size, x0, x1) ∪ digit_cell(d, 3 * r + 1, size, x0, x1) ∪ digit_cell(d, 3 * r + 2, size, x0, x1)
-# `∪` and not `weld`: a weld keeps the shared faces of cells that touch (AF-363)
+# `∪` joins the cells that touch, so the inner walls go
 fn digit(d: Scalar, size: Scalar, x0: Scalar, x1: Scalar): Solid =
   digit_row(d, 0, size, x0, x1) ∪ digit_row(d, 1, size, x0, x1) ∪ digit_row(d, 2, size, x0, x1) ∪ digit_row(d, 3, size, x0, x1) ∪ digit_row(d, 4, size, x0, x1)
 fn hull_number(value: Scalar, size: Scalar, x0: Scalar, x1: Scalar): Group = group([digit(floor(value / 10), size, x0, x1), digit(mod(value, 10), size, x0, x1) |> move((0, 0.80 * size, 0))])
