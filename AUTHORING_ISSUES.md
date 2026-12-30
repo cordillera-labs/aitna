@@ -6455,7 +6455,8 @@ parts differed, and only in this. The speedway uses `polyline` of two points now
 
 **Kind:** a silent change of size (measured in Rust; Blender has the same limit) · found with `bombe_chest` (2026-12-29)
 
-**STATUS — OPEN.** The message waits on Alex.
+**STATUS — BUILT 2026-12-30 (`W-CUT-NARROW`, both kernels).** It speaks from 2 % of the width, and it gives the width that is built. It
+does not name the edge. The ruling on the message is open.
 
 ```aitna
 t = shape { part p = bevel(sphere(1) ∩ box((-0.4, -2, 0.3), (0.4, 0, 0.9)), radius: 0.03) }
