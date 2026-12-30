@@ -365,6 +365,20 @@ class Scope:
             self.env.locals = full
 
 
+ALONG_EDGES = ("`linear … along` takes ONE path, and an edge selection can hold several. Name one: "
+               "`along (edges(…)[0])`")
+
+
+def _cross3(a, b):
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+def _rail_unit(v):
+    """`v` with the length 1, or None when it has no direction."""
+    n = math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
+    return None if n < 1e-6 else (v[0] / n, v[1] / n, v[2] / n)
+
+
 _NESTED = [0]       # the definitions that the evaluation is inside (`vocab.MAX_NESTED`)
 _INSTANCES = [0]    # the instances among them
 
@@ -1401,13 +1415,6 @@ class Env:
         return self.eval(n.pos[0])
 
     def _xf_double_sided(self, subj, call):
-        return subj
-
-    def _call_field(self, n: A.Call):
-        # the same solid: the kernels give each solid its distance (`soft.py`)
-        return self.eval(n.pos[0])
-
-    def _xf_field(self, subj, call):
         return subj
 
     # =================== appearance (§ materials) ===================
@@ -2691,20 +2698,23 @@ class Env:
         return _pathmath.catmull_rom(P, spp)
 
     def _call_sweep(self, n: A.Call):
-        prof = _seg_path(self._parg(n, 0, "profile"))
+        return G.Sweep(_seg_path(self._parg(n, 0, "profile")), self._rail(n))
+
+    def _rail(self, n: A.Call):
+        """The path of an `along` clause: a `Path`, or `Edges`."""
         rail = self.eval(n.clause_expr["along"])
         if isinstance(rail, G.Edges):
             # edges as a rail: a multi-path edge value sweeps EACH assembled path (M2 —
             # the group-map rule); a single loop → one tube. The realizer expands it.
-            return G.Sweep(prof, rail)
+            return rail
         if not isinstance(rail, G.Path):
             # `circle`/`rect` are closed Paths in the type system but evaluate to a
             # filled Prim — take their rim as the rail loop (handles a transformed one).
             pts = self._geo_path_pts(rail)
             if pts is None:
-                raise EvalError("sweep needs a Path rail (`along <path>`)")
+                raise EvalError(f"{n.head} needs a Path rail (`along <path>`)")
             rail = G.Path(pts)
-        return G.Sweep(prof, rail)
+        return rail
 
     # =================== connect (truss) ===================
     @staticmethod
@@ -3551,7 +3561,8 @@ class Env:
         return G.Fill(v)
 
     def _call_skin(self, n: A.Call):
-        raise EvalError(f"E-NAME: {_vocab.SKIN_RETIRED}")
+        raise EvalError(f"E-NAME: {_vocab.RETIRED[n.head]}")
+    _call_field = _xf_field = _call_skin
 
     def _lone_list(self, n: A.Call):
         """The values of a call that takes ONE list or its values one by one."""
@@ -4195,6 +4206,8 @@ class Env:
         for ring/radial/linear/grid/map/place, shared by the _call_* stampers and
         the instance-expansion pass (expand.py)."""
         h = n.head
+        if h == "linear" and n.clause_expr.get("along") is not None:
+            return self._rail_frames(n)
         if h in ("grid", "linear", "ring", "radial") and \
                 n.clause_expr.get("on") is not None:
             return self._chart_frames(n, ctx=ctx)
@@ -4299,6 +4312,61 @@ class Env:
             return fs
         return G.FrameSet([G.Frame((f.pos[0] + at[0], f.pos[1] + at[1], f.pos[2] + at[2]),
                                     f.rot) for f in fs.frames])
+
+    # ---- a row on a path (§3.5): lay the frames of `linear` along a rail ---------
+    def _rail_frames(self, n: A.Call) -> G.FrameSet:
+        """The frames of `linear(…) along path`: +X along the path, +Y to the left and +Z up.
+        This is the frame of a ribbon that `sweep` makes from a flat section, so a row on the
+        path and a row on that ribbon are the same. `up:` keeps +Z on one direction."""
+        msg = _vocab.along_error(n.named, True, n.clause_expr.get("on") is not None)
+        if msg:
+            raise EvalError(msg)
+        rail = self._rail(n)
+        if isinstance(rail, G.Edges):
+            raise EvalError(ALONG_EDGES)
+        ch = _chart.rail_chart(self, rail)
+        if not ch.charted:
+            raise EvalError(f"`linear … along`: {ch.reason}")
+        count = int(round(self._parg(n, 0, "count")))
+        self._check_copies("linear", count)
+        step = self._parg(n, 1, "offset") if len(n.pos) > 1 or "offset" in n.named else None
+        if isinstance(step, tuple):
+            raise EvalError(_vocab.ALONG_OFFSET)
+        us = self._axis_positions(step, count, ch.E_u, True, 0.5, periodic=ch.periodic_u)
+        if us and max(us) - min(us) > 1.0 + 1e-9:
+            raise EvalError(f"the row is {(max(us) - min(us)) * ch.E_u:.3g} long and its path is "
+                            f"{ch.E_u:.3g} long. Use fewer copies or a smaller `offset:`, or give "
+                            f"no `offset:` to fill the path")
+        up = self.named(n, "up", None)
+        up = None if up is None else self._v3(up)
+        roll = float(self.named(n, "roll", 0.0))
+        c, s = fmath.cos(roll), fmath.sin(roll)
+        frames = []
+        for u in us:
+            _require_finite_uv(u, 0.5)
+            # the point and the direction are those of `path @ u`; the ribbon has the turn
+            y = ch.sample(u, 0.5)[3]
+            o, x = self._path_at(rail, rail.pts, u)
+            if up is None:
+                k = x[0] * y[0] + x[1] * y[1] + x[2] * y[2]
+                y = _rail_unit((y[0] - x[0] * k, y[1] - x[1] * k, y[2] - x[2] * k))
+                z = _cross3(x, y)
+            else:
+                z = _rail_unit(up)
+                k = 0.0 if z is None else x[0] * z[0] + x[1] * z[1] + x[2] * z[2]
+                x = z and _rail_unit((x[0] - z[0] * k, x[1] - z[1] * k, x[2] - z[2] * k))
+                if x is None:
+                    raise EvalError(f"the path runs along `up:` at {u:.3g} of its length, so a copy "
+                                    f"there has no direction. Give another `up:`, or none")
+                y = _cross3(z, x)
+            if roll:
+                y, z = (tuple(y[i] * c + z[i] * s for i in range(3)),
+                        tuple(z[i] * c - y[i] * s for i in range(3)))
+            frames.append(G.Frame(o, G.Mat4([x[0], y[0], z[0], 0.0,
+                                             x[1], y[1], z[1], 0.0,
+                                             x[2], y[2], z[2], 0.0,
+                                             0.0, 0.0, 0.0, 1.0])))
+        return G.FrameSet(frames)
 
     # ---- surface mounting (§3.8): lay a combinator's frames in S's chart -------
     def _chart_frames(self, n: A.Call, ctx=None) -> G.FrameSet:

@@ -41,7 +41,6 @@ pub(crate) static SIGNATURES: &[(&str, Signature)] = &[
     ("elbow", Signature { operands: &[], options: &["from", "via", "to", "fillet"], clauses: &[], blocks: &[], form: "its points by name: `elbow(from: a, via: b, to: c, fillet: 0.1)`", either: &[] }),
     ("extrude", Signature { operands: &["", "height"], options: &[], clauses: &[], blocks: &[], form: "a profile and one height: `p |> extrude(0.2)`", either: &[] }),
     ("faces", Signature { operands: &[""], options: &["normal", "axis", "made"], clauses: &["from"], blocks: &[], form: "ONE solid: `faces(s)` or `faces from s`", either: &[&["normal", "axis"]] }),
-    ("field", Signature { operands: &[""], options: &[], clauses: &[], blocks: &[], form: "ONE solid: `field(s)`", either: &[] }),
     ("fill", Signature { operands: &[""], options: &[], clauses: &[], blocks: &[], form: "ONE closed shape: `fill(p)`", either: &[] }),
     ("floor", Signature { operands: &[""], options: &[], clauses: &[], blocks: &[], form: "one number: `floor(x)`", either: &[] }),
     ("fracture", Signature { operands: &[""], options: &["dist", "count", "nx", "ny", "nz", "gap", "seed"], clauses: &[], blocks: &[], form: "`s |> fracture(count: 8)`", either: &[] }),
@@ -53,7 +52,7 @@ pub(crate) static SIGNATURES: &[(&str, Signature)] = &[
     ("hash", Signature { operands: &["", "?"], options: &[], clauses: &[], blocks: &[], form: "an index and a stream: `hash(i, k)`", either: &[] }),
     ("hull", Signature { operands: &["", "*"], options: &["flat"], clauses: &[], blocks: &[], form: "shapes, paths or points: `hull(a, b)` or `hull([a, b])`", either: &[] }),
     ("inset", Signature { operands: &[""], options: &["size", "border", "depth"], clauses: &["on"], blocks: &[], form: "`s |> inset(size: (1, 1)) on f`", either: &[] }),
-    ("linear", Signature { operands: &["?", "?"], options: &["count", "offset", "gap", "spread", "at", "facing", "by"], clauses: &["on", "of"], blocks: &["of"], form: "`linear(count: 3, offset: (1, 0, 0)) of { … }`", either: &[] }),
+    ("linear", Signature { operands: &["?", "?"], options: &["count", "offset", "gap", "spread", "up", "roll", "at", "facing", "by"], clauses: &["on", "along", "of"], blocks: &["of"], form: "`linear(count: 3, offset: (1, 0, 0)) of { … }`", either: &[] }),
     ("loft", Signature { operands: &["", "?"], options: &["ruled"], clauses: &[], blocks: &[], form: "`loft(a, b)` or `loft([a, b, c])`", either: &[] }),
     ("map", Signature { operands: &["?"], options: &["count", "by"], clauses: &["on", "of"], blocks: &["of"], form: "`map(count: 3) of { i -> … }`", either: &[] }),
     ("material", Signature { operands: &[], options: &["name", "base_colour", "metallic", "roughness", "emission", "emission_strength", "transmission", "ior", "alpha", "normal", "flow", "flow_width"], clauses: &[], blocks: &[], form: "`material(base_colour: (1, 0, 0))`", either: &[] }),
@@ -137,31 +136,30 @@ pub(crate) static ARG_HINTS: &[(&str, &str, &str)] = &[
     ("bevel", "corner", "nothing ever read it: a bevel has ONE corner form, and it has no taper"),
     ("bevel", "taper", "nothing ever read it: a bevel has ONE corner form, and it has no taper"),
     ("box", "on", "a solid does not embed on a face; to seat it write `attach(p, to: face @ (u, v))`"),
-    ("chain", "along", "the copies would ignore the path. Put each copy at a point of the path: `map(count: 9) of { i: index -> <part> |> align((path @ (i / 8))) }`"),
+    ("chain", "along", "the copies would ignore the path. A row follows a path: `linear(count: 9) along path of { … }`"),
     ("cone", "on", "a solid does not embed on a face; to seat it write `attach(p, to: face @ (u, v))`"),
     ("cube", "on", "a solid does not embed on a face; to seat it write `attach(p, to: face @ (u, v))`"),
     ("cyl", "on", "a solid does not embed on a face; to seat it write `attach(p, to: face @ (u, v))`"),
-    ("grid", "along", "the copies would ignore the path. Put each copy at a point of the path: `map(count: 9) of { i: index -> <part> |> align((path @ (i / 8))) }`"),
-    ("linear", "along", "the copies would ignore the path. Put each copy at a point of the path: `map(count: 9) of { i: index -> <part> |> align((path @ (i / 8))) }`"),
-    ("map", "along", "the copies would ignore the path. Put each copy at a point of the path: `map(count: 9) of { i: index -> <part> |> align((path @ (i / 8))) }`"),
-    ("mirror", "along", "the copies would ignore the path. Put each copy at a point of the path: `map(count: 9) of { i: index -> <part> |> align((path @ (i / 8))) }`"),
+    ("grid", "along", "the copies would ignore the path. A row follows a path: `linear(count: 9) along path of { … }`"),
+    ("map", "along", "the copies would ignore the path. A row follows a path: `linear(count: 9) along path of { … }`"),
+    ("mirror", "along", "the copies would ignore the path. A row follows a path: `linear(count: 9) along path of { … }`"),
     ("pattern", "colours", "for colours or a range write `texture(pattern: …, colours: …)`"),
     ("pattern", "decode", "it applies to an image: `texture(image: …)`"),
     ("pattern", "filter", "it applies to an image: `texture(image: …)`"),
     ("pattern", "range", "for colours or a range write `texture(pattern: …, colours: …)`"),
-    ("place", "along", "the copies would ignore the path. Put each copy at a point of the path: `map(count: 9) of { i: index -> <part> |> align((path @ (i / 8))) }`"),
+    ("place", "along", "the copies would ignore the path. A row follows a path: `linear(count: 9) along path of { … }`"),
     ("prism", "on", "a solid does not embed on a face; to seat it write `attach(p, to: face @ (u, v))`"),
-    ("radial", "along", "the copies would ignore the path. Put each copy at a point of the path: `map(count: 9) of { i: index -> <part> |> align((path @ (i / 8))) }`"),
+    ("radial", "along", "the copies would ignore the path. A row follows a path: `linear(count: 9) along path of { … }`"),
     ("radial", "gap", "it spaces the copies by `radius:` and `count:`"),
     ("radial", "spread", "it spaces the copies by `radius:` and `count:`"),
-    ("ring", "along", "the copies would ignore the path. Put each copy at a point of the path: `map(count: 9) of { i: index -> <part> |> align((path @ (i / 8))) }`"),
+    ("ring", "along", "the copies would ignore the path. A row follows a path: `linear(count: 9) along path of { … }`"),
     ("ring", "gap", "it spaces the copies by `radius:` and `count:`"),
     ("ring", "spread", "it spaces the copies by `radius:` and `count:`"),
     ("round", "corner", "nothing ever read it: a bevel has ONE corner form, and it has no taper"),
     ("round", "cuts", "it is an exact arc. For flat faces write `bevel(r, segments: n)`"),
     ("round", "segments", "it is an exact arc. For flat faces write `bevel(r, segments: n)`"),
     ("round", "taper", "nothing ever read it: a bevel has ONE corner form, and it has no taper"),
-    ("scatter", "along", "the copies would ignore the path. Put each copy at a point of the path: `map(count: 9) of { i: index -> <part> |> align((path @ (i / 8))) }`"),
+    ("scatter", "along", "the copies would ignore the path. A row follows a path: `linear(count: 9) along path of { … }`"),
     ("sphere", "on", "a solid does not embed on a face; to seat it write `attach(p, to: face @ (u, v))`"),
 ];
 
@@ -206,7 +204,7 @@ pub(crate) static NAME_ALIASES: &[(&str, &str)] = &[
 
 /// `vocab.KEEPS_THE_MESH`, sorted.
 #[rustfmt::skip]
-pub(crate) static KEEPS_THE_MESH: &[&str] = &["abs", "acos", "align", "asin", "atan", "atan2", "axis", "bezier", "boundary", "bounds", "cap", "caps", "ceil", "chain", "clamp", "conical", "connect", "cos", "cylindrical", "deg", "double_sided", "edges", "faces", "field", "floor", "frame", "grid", "group", "hash", "linear", "map", "material", "max", "min", "mirror", "mix", "mod", "move", "path", "pattern", "pivot", "place", "planar", "point", "radial", "rand", "remap", "reverse", "ring", "rotate", "rotx", "roty", "rotz", "scale", "scatter", "segment", "sin", "smoothstep", "spherical", "sqrt", "steps", "stops", "tan", "texture", "then", "tubular", "turns"];
+pub(crate) static KEEPS_THE_MESH: &[&str] = &["abs", "acos", "align", "asin", "atan", "atan2", "axis", "bezier", "boundary", "bounds", "cap", "caps", "ceil", "chain", "clamp", "conical", "connect", "cos", "cylindrical", "deg", "double_sided", "edges", "faces", "floor", "frame", "grid", "group", "hash", "linear", "map", "material", "max", "min", "mirror", "mix", "mod", "move", "path", "pattern", "pivot", "place", "planar", "point", "radial", "rand", "remap", "reverse", "ring", "rotate", "rotx", "roty", "rotz", "scale", "scatter", "segment", "sin", "smoothstep", "spherical", "sqrt", "steps", "stops", "tan", "texture", "then", "tubular", "turns"];
 
 /// `vocab.TOPOLOGY_ARGS`, sorted.
 #[rustfmt::skip]
@@ -293,6 +291,7 @@ pub(crate) static CODES: &[(&str, &[&str])] = &[
     ("S-NAMEDARGS", &["check"]),
     ("S-NAMING", &["check"]),
     ("S-SQRT", &["check"]),
+    ("W-ALTERNATE", &["check"]),
     ("W-ANIM-CLIP", &["build"]),
     ("W-ANIM-DEAD", &["check", "build"]),
     ("W-ANIM-GEOM", &["build"]),

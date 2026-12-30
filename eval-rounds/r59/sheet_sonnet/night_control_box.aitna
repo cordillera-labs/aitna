@@ -1,0 +1,45 @@
+# Matte black control box for a dark room. The front looks along +Y.
+night_control_box = shape {
+  let box_width: distance = 0.39        # 13 stripe squares
+  let box_depth: distance = 0.16
+  let box_height: distance = 0.22
+  let lamp_radius: distance = 0.028
+  let lamp_depth: distance = 0.014
+  let square_size: distance = 0.03
+  # The black squares are a hair smaller, so no two outlines coincide.
+  let black_square_size: distance = 0.0299
+
+  let matte_black: Material = material(base_colour:(0.012, 0.012, 0.013), metallic:0.0, roughness:0.9)
+  let yellow_paint: Material = material(base_colour:(0.85, 0.6, 0.0), metallic:0.0, roughness:0.7)
+  let black_paint: Material = material(base_colour:(0.004, 0.004, 0.004), metallic:0.0, roughness:0.7)
+  let red_glow: Material = material(base_colour:(0.3, 0.01, 0.01), roughness:0.3,
+    emission:(1.0, 0.02, 0.01), emission_strength:5.0)
+  let amber_glow: Material = material(base_colour:(0.3, 0.14, 0.0), roughness:0.3,
+    emission:(1.0, 0.45, 0.0), emission_strength:5.0)
+  let green_glow: Material = material(base_colour:(0.01, 0.25, 0.04), roughness:0.3,
+    emission:(0.02, 1.0, 0.12), emission_strength:5.0)
+
+  part body = box((-box_width/2, -box_depth/2, 0), (box_width/2, box_depth/2, box_height))
+
+  # Chart of the front face: u runs along +X, v runs down.
+  surface front_face = planar(normal:(0, 1, 0)) on body
+
+  # Seen from the front, +X is on the left: red, amber, green from left to right.
+  part red_lamp = disc(lamp_radius) |> extrude(lamp_depth)
+  part amber_lamp = disc(lamp_radius) |> extrude(lamp_depth)
+  part green_lamp = disc(lamp_radius) |> extrude(lamp_depth)
+  attach red_lamp to:(front_face @ (75%, 35%))
+  attach amber_lamp to:(front_face @ (50%, 35%))
+  attach green_lamp to:(front_face @ (25%, 35%))
+
+  # Flat painted stripe across the whole front: yellow at both ends.
+  surface yellow_squares = linear(count:7, offset:0.06, at:(50%, 78%)) on front_face of { quad(square_size, square_size) }
+  surface black_squares = linear(count:6, offset:0.06, at:(50%, 78%)) on front_face of { quad(black_square_size, black_square_size) }
+
+  finish body with:matte_black
+  finish yellow_squares with:yellow_paint
+  finish black_squares with:black_paint
+  finish red_lamp with:red_glow
+  finish amber_lamp with:amber_glow
+  finish green_lamp with:green_glow
+}

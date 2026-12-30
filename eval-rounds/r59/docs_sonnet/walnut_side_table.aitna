@@ -1,0 +1,41 @@
+# The grain of the top runs along X.
+let trunk: Frame = frame(origin: (0, 0.02, 0.44), normal: (1, 0.05, 0.02))
+let wander: Texture = 1.6 * remap(pattern(noise, pitch: 0.09, stretch: 5, frame: trunk), -1, 1)
+let year: Texture = smoothstep(pattern(rings, pitch: 0.008, frame: trunk, phase: wander), 0.3, 0.95)
+let fibre: Texture = smoothstep(pattern(noise, pitch: 0.0014, stretch: 30, frame: trunk), 0.42, 0.66)
+fn wood(early: Vec3, late: Vec3): Material = material(roughness: 0.4 + 0.2 * fibre,
+  base_colour: mix(early, late, mask: 0.8 * year) * (1 - 0.4 * fibre))
+
+# The grain of the legs runs along Z.
+let leg_trunk: Frame = frame(origin: (0.03, 0.02, 0.3), normal: (0.02, 0.04, 1))
+let leg_wander: Texture = 1.6 * remap(pattern(noise, pitch: 0.09, stretch: 5, frame: leg_trunk), -1, 1)
+let leg_year: Texture = smoothstep(pattern(rings, pitch: 0.008, frame: leg_trunk, phase: leg_wander), 0.3, 0.95)
+let leg_fibre: Texture = smoothstep(pattern(noise, pitch: 0.0014, stretch: 30, frame: leg_trunk), 0.42, 0.66)
+fn leg_wood(early: Vec3, late: Vec3): Material = material(roughness: 0.4 + 0.2 * leg_fibre,
+  base_colour: mix(early, late, mask: 0.8 * leg_year) * (1 - 0.4 * leg_fibre))
+
+let walnut: Material = wood((0.11, 0.048, 0.022), (0.032, 0.013, 0.007))
+let walnut_leg: Material = leg_wood((0.11, 0.048, 0.022), (0.032, 0.013, 0.007))
+let maple: Material = wood((0.72, 0.48, 0.26), (0.5, 0.28, 0.12))
+
+walnut_side_table = shape {
+  # Top: 50 cm square, 3 cm thick, with its upper face at 0.56 m.
+  let blank: Solid = cube((0.5, 0.5, 0.03)) |> bevel(0.003) |> move((0, 0, 0.545))
+
+  # The inlay line: 6 mm wide, 3 mm deep, its outer edge 4 cm from the edge of the top.
+  let line: Solid = (quad(0.42, 0.42) ∖ quad(0.408, 0.408)) |> extrude(0.01) |> move((0, 0, 0.557))
+
+  part top = blank ∖ line
+  part inlay = blank ∩ line
+
+  # Four square legs, from the floor to the underside of the top.
+  let leg: Solid = cube((0.038, 0.038, 0.53)) |> bevel(0.003)
+  part leg_front_right = leg |> move((0.205, 0.205, 0.265))
+  part leg_front_left = leg |> move((-0.205, 0.205, 0.265))
+  part leg_back_right = leg |> move((0.205, -0.205, 0.265))
+  part leg_back_left = leg |> move((-0.205, -0.205, 0.265))
+
+  finish all with: walnut_leg
+  finish top with: walnut
+  finish inlay with: maple
+}

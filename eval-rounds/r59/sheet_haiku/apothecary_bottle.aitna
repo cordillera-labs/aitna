@@ -1,0 +1,18 @@
+# Empty hollow apothecary bottle: clear amber glass, 16 cm tall, round body,
+# narrow neck, cork in the neck. Sizes in metres. Z is up.
+
+let amber: Material = material(base_colour:(0.8, 0.45, 0.08), roughness:0.05, transmission:0.9, ior:1.5, alpha:0.4)
+let cork_m: Material = material(base_colour:(0.62, 0.46, 0.28), roughness:0.9)
+
+apothecary_bottle = shape {
+  # Glass wall: one lathed profile in the XZ plane (x = radius, z = height).
+  # Outer wall up from the floor, shoulder, neck, rim, inner wall back down.
+  # The line starts and ends on the axis, so it closes the floor.
+  part glass = polyline([(0,0,0), (0.04,0,0), (0.04,0,0.09), (0.02,0,0.125), (0.012,0,0.135), (0.012,0,0.16), (0.009,0,0.16), (0.009,0,0.135), (0.017,0,0.123), (0.037,0,0.09), (0.037,0,0.003), (0,0,0.003)]) |> revolve(tau)
+
+  # Cork: a solid cylinder standing in the neck, base at z = 0.13, top at z = 0.155.
+  part cork = disc(0.0088) |> extrude(0.025) |> move((0, 0, 0.13))
+
+  finish glass with:amber
+  finish cork with:cork_m
+}

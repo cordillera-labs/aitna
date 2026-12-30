@@ -569,6 +569,7 @@ def _stamp(r):
         f"ring count:{r.randint(3, 8)} radius:{_f(r, 0.4, 1.2)} of {{ {body} }}",
         f"radial count:{r.randint(3, 8)} radius:{_f(r, 0.4, 1.2)} of {{ {body} }}",
         f"linear count:{r.randint(2, 6)} offset:{_vec(r, 0.2, 0.6)} of {{ {body} }}",
+        f"linear count:{r.randint(2, 6)} along ({_rail(r)}) roll:{_f(r, 0, 3)} of {{ {body} }}",
         f"grid rows:{r.randint(2, 4)} cols:{r.randint(2, 4)} gap:{_vec(r, 0.3, 0.6)} of {{ {body} }}",
         f"mirror axis:{r.choice(['x', 'y', 'z'])} of {{ {body} |> move {_vec(r, 0.2, 0.5)} }}",
         # place a body at each frame of a bare layout combinator (a FrameSet)
@@ -1172,10 +1173,10 @@ def soundness(n: int = 400):
 # The hand-written list before this one said 76 of 76 while 45 words had no program.
 COVERAGE_EXCLUDED = {
     **{word: "no kernel builds it (E-UNBUILT)" for word in ("superfrustum", "mesh")},
-    "skin": "retired, and both checkers refuse it",
+    **{word: "retired, and both checkers refuse it" for word in ("skin", "field")},
     # No generator writes these yet. `gen_signatures.py` makes a legal call of each one.
     **{word: "only the signature cases have it" for word in (
-        "bezier", "boundary", "bounds", "field", "frame", "fuse", "path", "point",
+        "bezier", "boundary", "bounds", "frame", "fuse", "path", "point",
         "reverse", "steps", "stops", "then", "cuts:", "made:", "up:", "alpha:", "colours:",
         "decode:", "emission:", "emission_strength:", "filter:", "flow:", "flow_width:", "frame:",
         "stretch:", "phase:",
