@@ -58,6 +58,7 @@ from . import test_order
 from .checker import check_text
 from .lexer_postfreeze import lex
 from .parser_postfreeze import Parser
+from .rewrite import _walk
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GLOBS = ("aitna/eval/programs/**/*.aitna", "aitna/gallery/**/*.aitna",
@@ -197,6 +198,7 @@ STMT_SLOTS = {
     A.JointStmt: ("of", "on", "to", "by", "dof_domain", "dof_default", "dof_expr"),
     A.AttachStmt: ("shape", "to", "by", "at", "roll"),
     A.FinishStmt: ("target", "material", "inside"),
+    A.BreakStmt: ("target", "fracture"),
     A.ReliefStmt: ("target", "depth", "material"),
     A.EmitStmt: (), A.ImportStmt: (),
 }
@@ -404,6 +406,9 @@ class Program:
         counts = {}
         for st in self.nodes:
             count_names(st, counts)
+        cardinals = {n.name for st in self.nodes for n in _walk(st)
+                     if isinstance(n, A.ParamStmt) and n.kind == "count"
+                     or isinstance(n, A.LetStmt) and (n.ann or "").lower() == "count"}
         out = []
         for st, let, frames, shape in self.lets:
             if counts.get(st.name) != [1, 1]:
@@ -417,6 +422,10 @@ class Program:
                 if st.ann and u.slot.endswith(":dof_expr"):
                     # the annotation sets the unit of the DOF (cheatsheet, UNITS
                     # BY SORT); without the `let` it is lost
+                    continue
+                if st.ann and st.ann.lower() in ("distance", "length") \
+                        and names_in(st.expr) & cardinals:
+                    # `let wide: distance = n` is a conversion: `cube(n)` is an error
                     continue
                 if u.path[0] in ("param:domain", "param:default") and thing(st.expr):
                     continue        # the name of the `let` is the name of the option
@@ -712,6 +721,10 @@ SYNTAX = [
         lambda s: s.slot == "faces from",
         *pair(PAINT + "  let c = cube(0.5)\n  part b = cube(1) ∖ (c |> move((0, 0, 0.5)))\n",
               "c(normal: (0, 0, 1))", "  finish (faces from %s) with:red")),
+    Row("break-cracks", "the cracks of a `break` are written there: a `fracture(…)` with no solid is "
+        "no value", BOTH,
+        lambda s: s.root == "break:fracture" and len(s.path) == 1,
+        *pair("  part b = cube(1)\n", "fracture(count: 5)", "  break b with:%s"), "E-ARG"),
     Row("option-name", "the text of an option of a pick is its NAME (opsem §4.2)", BOTH,
         lambda s: s.root in ("param:domain", "param:default") and thing(s.node),
         *pair("  let ball = sphere(0.1)\n", "cube(0.1)",

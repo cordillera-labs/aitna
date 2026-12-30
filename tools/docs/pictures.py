@@ -45,6 +45,7 @@ SHOTS = {
     "materials/wood.md": look(-5.6, -6.4, 4.4),
     "materials/patterns.md": look(-1.2, -5.0, 6.5, front=False),
     "materials/projection.md": look(0.0, -8.0, 3.6, size=[1120, 560]),
+    "together/a-crate-that-breaks.md": look(-4.5, -7.5, 4.2, apart=0.6, size=[960, 760]),
     "together/border-round-an-edge.md": look(-1.6, -5.6, 6.0, size=[1120, 760], samples=64),
     "together/inlay-that-breaks.md": look(-2.4, -6.0, 5.6, samples=64),
     "together/dovetail-in-one-wood.md": look(-6.5, -5.0, 4.5, front=False),
@@ -92,7 +93,8 @@ def make(pages, work):
         name, job = p.picture.stem, shot(p)
         (work / f"{name}.aitna").write_text(p.program)
         export(cli, work / f"{name}.aitna", work / f"{name}.glb", "--texture-size", "2048")
-        job = {**job, "glb": str(work / f"{name}.glb")}
+        # the pieces of a `break` are in the file beside the model
+        job = {**job, "glb": str(work / f"{name}{'.pieces' if 'apart' in job else ''}.glb")}
         if "frames" in job:      # one half of the frames for each of the two Blender processes
             jobs += [{**job, "out": str(work / f"{name}-{{}}.png"), "from": i, "step": 2} for i in (0, 1)]
         else:

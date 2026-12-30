@@ -1,0 +1,54 @@
+# A crate that breaks: paint outside, oak inside. The last line of the shape makes the pieces.
+let trunk: Frame = frame(origin: (0.05, 0.4, -0.35), normal: (1, 0.06, 0.03))
+let wander: Texture = 1.6 * remap(pattern(noise, pitch: 0.12, stretch: 5, frame: trunk), -1, 1)
+let year: Texture = smoothstep(pattern(rings, pitch: 0.017, frame: trunk, phase: wander), 0.3, 0.95)
+let fibre: Texture = smoothstep(pattern(noise, pitch: 0.002, stretch: 30, frame: trunk), 0.42, 0.66)
+let oak: Material = material(density: 700, roughness: 0.6,
+  base_colour: mix((0.6, 0.39, 0.2), (0.33, 0.18, 0.075), mask: 0.8 * year) * (1 - 0.35 * fibre))
+let green: Vec3 = (0.02, 0.085, 0.06)
+let navy: Vec3 = (0.02, 0.05, 0.14)
+let red_lead: Vec3 = (0.24, 0.028, 0.014)
+let slate: Vec3 = (0.045, 0.05, 0.058)
+let steel: Material = material(base_colour: (0.3, 0.3, 0.31), metallic: 1, roughness: 0.45, density: 7850)
+let rope: Material = material(base_colour: (0.5, 0.36, 0.2), roughness: 0.9, density: 900)
+let marks: String = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQgAAACYAQMAAAAiKeVLAAAABlBMVEXe2s3e2s3TJB4RAAAAAnRSTlMA/1uRIrUAAAHtSURBVHja7ddLbsMgEABQRkj10kfgKFylN8G7LnuEXsVSF70GvYGXXkSe2gwwQwO2FVWqWnkWIXaenPmAlCh1xWFoXGNW68sY7zzT8lSISYqJlr4UcCS8ZgEzrWZoCX2j1Y5SjN2RGHoW3UKr802BUUxSKMOijwJLYVkYDEUAzkIspRhJ3ArhWFh6owtxU8jCoaeEl7aYSKAQMwiBJPpSaBaAVMRa/8BigiPhRS0aqQjLgwqCe9ohFeEQ42Bo73QHwofXIY6FikBMgwF665IwZAExDQZCx7bE9sQinhFnSK3OYv0w5+FCXiH1RYgRdoTK52XgSyoJhQiDEZdRDHzr1iUBUZhvYk59om1L1Yv9cCeWKLzKyc8mZd5h7k8hJptEyBDpyWkwQbhSDCRmFj4LQwKk2HLyeQohQxxDwmkw273PQ/GeL0MN6ENJaTDbN39kgVQEJYwsXjitSmzidVdsD3w7FJYbeELcnexwhByPqSFwV1D7zoixKeC0GJpCnRaqLZyc9IPCyv30oDByX1dFL09PVXQnhd8RuhhLTUDR9JpQRdOrwsmWVoWVDasKU5yWmuiL01ITWhZbFSCLrYq1mEXti14e66oA8SV1UcQvCi0adolLXOISDdH4b/l/xJ8MLKL2i+0Sf1Vc8dPxBchqsL8kldLwAAAAAElFTkSuQmCC"
+
+breakable_crate = shape {
+  param pieces: count in 8..60 = 30
+  param pattern_no: index in 0..50 = 4
+  param paint: Vec3 in <green, navy, red_lead, slate> = green
+  let w = 0.8
+  let d = 0.5
+  let h = 0.5
+  let thick = 0.022
+
+  # the boards: five round the sides, and seven in the floor and in the lid. The room inside is raw wood
+  let room: Solid = cube((w - 2 * thick, d - 2 * thick, h + 0.004))
+  let row: Solid = cube((w, d, h / 5)) |> bevel(0.004)
+  let board: Solid = cube((w / 7, d, thick)) |> bevel(0.004)
+  part walls = weld(map(count: 5) of { i: index -> row |> move((0, 0, (i - 2) * h / 5)) }) ∖ room
+  part lids = weld(map(count: 14) of { i: index -> board |> move(((mod(i, 7) - 3) * w / 7, 0, (h + thick) * (floor(i / 7) - 0.5))) }) ∖ room
+
+  # two bands of battens, with nails, and a rope handle in a cleat at each end
+  let tall = h + 2 * thick
+  let band: Solid = (cube((0.075, d + 2 * thick, tall + 2 * thick)) |> bevel(0.003)) ∖ box((-1, -d / 2, -tall / 2), (1, d / 2, tall / 2))
+  part bands = linear(count: 2, offset: (0.52, 0, 0), at: (-0.26, 0, 0)) of { band }
+  let handle: Solid = sweep(disc(0.012)) along (catmull([(0.41, -0.1, 0.1), (0.445, -0.1, 0.09), (0.465, -0.06, 0.02),
+    (0.467, 0, 0), (0.465, 0.06, 0.02), (0.445, 0.1, 0.09), (0.41, 0.1, 0.1)]))
+  let cleat: Solid = cube((thick, d - 0.1, 0.075)) |> bevel(0.003) |> move(((w + thick) / 2, 0, 0.1))
+  part handles = mirror(axis: x) of { handle }
+  part cleats = weld(mirror(axis: x) of { cleat }) ∖ weld(handles)
+  let nails: Group = map(count: 5) of { i: index -> cyl(0.006, 0.004) |> rotx(0.25◌) |> move((0.26 + 0.02 * (2 * mod(i, 2) - 1), d / 2 + thick + 0.002, (i - 2) * h / 5)) }
+  part nail_heads = mirror(axis: x) of { mirror(axis: y) of { nails } }
+
+  # the stencil marks: this way up, and fragile
+  surface front = planar(normal: (0, 1, 0)) on walls
+  surface stencil = quad(0.33, 0.19) on front @ (50%, 50%)
+
+  finish all with: material(base_colour: paint, roughness: 0.5) inside: oak
+  finish (faces from room) with: oak
+  finish nail_heads with: steel
+  finish handles with: rope
+  finish stencil with: texture(image: marks)
+  break all with: fracture(count: pieces, seed: pattern_no)
+}

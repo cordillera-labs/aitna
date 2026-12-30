@@ -208,6 +208,8 @@ is normative.
 
 ### together/
 
+- [A crate that breaks](together/a-crate-that-breaks.md): A painted crate with oak inside, and one line that breaks it into pieces that a game engine can drop.
+  *Also: break, breakable, destructible, destruction, shatter, smash, debris, pieces, rigid body, physics, mass, collision, Godot, game asset, cell fracture, RigidBody3D.*
 - [One look for many boards](together/boards-with-one-look.md): A shelf whose finish the user picks by name, with the grain along each board, upright and flat.
   *Also: cabinet, cupboard, shelf, bookcase, furniture, grain direction, plank, frame, wood or paint, material variants, finish options.*
 - [A border round an edge](together/border-round-an-edge.md): Draw one half of a motif; a mirror makes it whole, and `linear … along` repeats it round any outline and closes.
