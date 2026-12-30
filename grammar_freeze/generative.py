@@ -104,7 +104,7 @@ def verdict(who: str, msg: str) -> tuple[str, str]:
 # ----------------------------------------------------------------------- one chunk of seeds
 def _python_side(name: str, src: str, path: str):
     """`(error codes, wire | None, failure | None)` from the Python reference."""
-    from aitna import ast as A, ir as IR
+    from aitna import ast as A, ir as IR, picks
     from aitna.checker import check_text
     from aitna.parser_postfreeze import parse
     # the evaluator reports its skips and advisories as text; the wire holds them too
@@ -113,7 +113,7 @@ def _python_side(name: str, src: str, path: str):
         codes = sorted({d.code for d in found if d.severity == "error"})
         if codes:
             return codes, None, None
-        nodes = parse(src)
+        nodes = picks.program(parse(src), os.path.dirname(path))
         shape = [n for n in nodes if isinstance(n, A.ShapeDef)][-1]
         try:
             asset = IR.compile_ir(shape, {}, program=nodes, base_dir=os.path.dirname(path),

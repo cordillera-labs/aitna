@@ -27,7 +27,7 @@ The language core is **stdlib-only** — no third-party packages, nothing to ins
 python3 -m aitna.tests --no-geo   # THE standard Python gate: run_tests +
                                   # test_eval + test_ir + test_ir_wire +
                                   # import_guard + test_arrange + rigmath +
-                                  # signatures + naming_law + library_compat, one exit code
+                                  # signatures + picks + naming_law + library_compat, one exit code
 python3 -m aitna.tests            # the full matrix — adds the two Blender
                                   # suites (test_geo, test_rig_parity)
 ```

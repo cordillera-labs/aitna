@@ -134,9 +134,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 95,
-        "end_line": 17,
+        "end_line": 21,
         "kind": "part",
-        "line": 17,
+        "line": 21,
         "name": "keys",
         "path": "aitna/eval/programs/keypad_grid_probe.aitna"
       }
@@ -153,7 +153,7 @@
       "dof": "keys::0__press",
       "dof_kind": "ratio",
       "domain": [
-        -1.0,
+        -0.01,
         0.0
       ],
       "drivers": [],
@@ -189,9 +189,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 95,
-        "end_line": 17,
+        "end_line": 21,
         "kind": "part",
-        "line": 17,
+        "line": 21,
         "name": "keys",
         "path": "aitna/eval/programs/keypad_grid_probe.aitna"
       },
@@ -212,7 +212,7 @@
       "dof": "keys::1__press",
       "dof_kind": "ratio",
       "domain": [
-        -1.0,
+        -0.01,
         0.0
       ],
       "drivers": [],
@@ -248,9 +248,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 95,
-        "end_line": 17,
+        "end_line": 21,
         "kind": "part",
-        "line": 17,
+        "line": 21,
         "name": "keys",
         "path": "aitna/eval/programs/keypad_grid_probe.aitna"
       },
@@ -271,7 +271,7 @@
       "dof": "keys::2__press",
       "dof_kind": "ratio",
       "domain": [
-        -1.0,
+        -0.01,
         0.0
       ],
       "drivers": [],
@@ -307,9 +307,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 95,
-        "end_line": 17,
+        "end_line": 21,
         "kind": "part",
-        "line": 17,
+        "line": 21,
         "name": "keys",
         "path": "aitna/eval/programs/keypad_grid_probe.aitna"
       },
@@ -330,7 +330,7 @@
       "dof": "keys::3__press",
       "dof_kind": "ratio",
       "domain": [
-        -1.0,
+        -0.01,
         0.0
       ],
       "drivers": [],
@@ -366,9 +366,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 95,
-        "end_line": 17,
+        "end_line": 21,
         "kind": "part",
-        "line": 17,
+        "line": 21,
         "name": "keys",
         "path": "aitna/eval/programs/keypad_grid_probe.aitna"
       },
@@ -403,44 +403,290 @@
     {
       "attach_parent": null,
       "geo": {
-        "$": "Bevel",
-        "child": {
-          "$": "Prim",
-          "kind": "box",
-          "params": {
-            "max": [
-              [
-                "rat",
-                "3/10"
+        "$": "Op",
+        "a": {
+          "$": "Bevel",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                [
+                  "rat",
+                  "3/10"
+                ],
+                [
+                  "rat",
+                  "3/10"
+                ],
+                [
+                  "rat",
+                  "1/50"
+                ]
               ],
-              [
-                "rat",
-                "3/10"
-              ],
-              [
-                "rat",
-                "1/50"
+              "min": [
+                [
+                  "rat",
+                  "-3/10"
+                ],
+                [
+                  "rat",
+                  "-3/10"
+                ],
+                [
+                  "rat",
+                  "-1/50"
+                ]
               ]
-            ],
-            "min": [
-              [
-                "rat",
-                "-3/10"
-              ],
-              [
-                "rat",
-                "-3/10"
-              ],
-              [
-                "rat",
-                "-1/50"
-              ]
-            ]
-          }
+            }
+          },
+          "segments": 1,
+          "sel": null,
+          "width": 0.008
         },
-        "segments": 1,
-        "sel": null,
-        "width": 0.008
+        "b": {
+          "$": "Weld",
+          "fillet": 0.0,
+          "items": [
+            {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "box",
+                "params": {
+                  "max": [
+                    [
+                      "rat",
+                      "11/1000"
+                    ],
+                    [
+                      "rat",
+                      "11/1000"
+                    ],
+                    [
+                      "rat",
+                      "3/200"
+                    ]
+                  ],
+                  "min": [
+                    [
+                      "rat",
+                      "-11/1000"
+                    ],
+                    [
+                      "rat",
+                      "-11/1000"
+                    ],
+                    [
+                      "rat",
+                      "-3/200"
+                    ]
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "m": [
+                  1.0,
+                  0.0,
+                  0.0,
+                  0.1323,
+                  0.0,
+                  1.0,
+                  0.0,
+                  -0.20159999999999997,
+                  0.0,
+                  0.0,
+                  1.0,
+                  0.02,
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0
+                ]
+              },
+              "place": true
+            },
+            {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "box",
+                "params": {
+                  "max": [
+                    [
+                      "rat",
+                      "11/1000"
+                    ],
+                    [
+                      "rat",
+                      "11/1000"
+                    ],
+                    [
+                      "rat",
+                      "3/200"
+                    ]
+                  ],
+                  "min": [
+                    [
+                      "rat",
+                      "-11/1000"
+                    ],
+                    [
+                      "rat",
+                      "-11/1000"
+                    ],
+                    [
+                      "rat",
+                      "-3/200"
+                    ]
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "m": [
+                  1.0,
+                  0.0,
+                  0.0,
+                  0.24569999999999997,
+                  0.0,
+                  1.0,
+                  0.0,
+                  -0.20159999999999997,
+                  0.0,
+                  0.0,
+                  1.0,
+                  0.02,
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0
+                ]
+              },
+              "place": true
+            },
+            {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "box",
+                "params": {
+                  "max": [
+                    [
+                      "rat",
+                      "11/1000"
+                    ],
+                    [
+                      "rat",
+                      "11/1000"
+                    ],
+                    [
+                      "rat",
+                      "3/200"
+                    ]
+                  ],
+                  "min": [
+                    [
+                      "rat",
+                      "-11/1000"
+                    ],
+                    [
+                      "rat",
+                      "-11/1000"
+                    ],
+                    [
+                      "rat",
+                      "-3/200"
+                    ]
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "m": [
+                  1.0,
+                  0.0,
+                  0.0,
+                  0.1323,
+                  0.0,
+                  1.0,
+                  0.0,
+                  0.20160000000000003,
+                  0.0,
+                  0.0,
+                  1.0,
+                  0.02,
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0
+                ]
+              },
+              "place": true
+            },
+            {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "box",
+                "params": {
+                  "max": [
+                    [
+                      "rat",
+                      "11/1000"
+                    ],
+                    [
+                      "rat",
+                      "11/1000"
+                    ],
+                    [
+                      "rat",
+                      "3/200"
+                    ]
+                  ],
+                  "min": [
+                    [
+                      "rat",
+                      "-11/1000"
+                    ],
+                    [
+                      "rat",
+                      "-11/1000"
+                    ],
+                    [
+                      "rat",
+                      "-3/200"
+                    ]
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "m": [
+                  1.0,
+                  0.0,
+                  0.0,
+                  0.24569999999999997,
+                  0.0,
+                  1.0,
+                  0.0,
+                  0.20160000000000003,
+                  0.0,
+                  0.0,
+                  1.0,
+                  0.02,
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0
+                ]
+              },
+              "place": true
+            }
+          ]
+        },
+        "op": "diff"
       },
       "id": "keypad_panel",
       "instance": null,
@@ -474,10 +720,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 86,
-        "end_line": 14,
+        "end_col": 43,
+        "end_line": 18,
         "kind": "part",
-        "line": 14,
+        "line": 18,
         "name": "keypad_panel",
         "path": "aitna/eval/programs/keypad_grid_probe.aitna"
       }
@@ -503,7 +749,7 @@
                 ],
                 [
                   "rat",
-                  "3/500"
+                  "1/125"
                 ]
               ],
               "min": [
@@ -517,7 +763,7 @@
                 ],
                 [
                   "rat",
-                  "-3/500"
+                  "-1/125"
                 ]
               ]
             }
@@ -537,7 +783,7 @@
                 ],
                 [
                   "rat",
-                  "3/500"
+                  "1/250"
                 ]
               ]
             ]
@@ -599,9 +845,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 95,
-        "end_line": 17,
+        "end_line": 21,
         "kind": "part",
-        "line": 17,
+        "line": 21,
         "name": "keys",
         "path": "aitna/eval/programs/keypad_grid_probe.aitna"
       }
@@ -627,7 +873,7 @@
                 ],
                 [
                   "rat",
-                  "3/500"
+                  "1/125"
                 ]
               ],
               "min": [
@@ -641,7 +887,7 @@
                 ],
                 [
                   "rat",
-                  "-3/500"
+                  "-1/125"
                 ]
               ]
             }
@@ -661,7 +907,7 @@
                 ],
                 [
                   "rat",
-                  "3/500"
+                  "1/250"
                 ]
               ]
             ]
@@ -723,9 +969,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 95,
-        "end_line": 17,
+        "end_line": 21,
         "kind": "part",
-        "line": 17,
+        "line": 21,
         "name": "keys",
         "path": "aitna/eval/programs/keypad_grid_probe.aitna"
       }
@@ -751,7 +997,7 @@
                 ],
                 [
                   "rat",
-                  "3/500"
+                  "1/125"
                 ]
               ],
               "min": [
@@ -765,7 +1011,7 @@
                 ],
                 [
                   "rat",
-                  "-3/500"
+                  "-1/125"
                 ]
               ]
             }
@@ -785,7 +1031,7 @@
                 ],
                 [
                   "rat",
-                  "3/500"
+                  "1/250"
                 ]
               ]
             ]
@@ -847,9 +1093,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 95,
-        "end_line": 17,
+        "end_line": 21,
         "kind": "part",
-        "line": 17,
+        "line": 21,
         "name": "keys",
         "path": "aitna/eval/programs/keypad_grid_probe.aitna"
       }
@@ -875,7 +1121,7 @@
                 ],
                 [
                   "rat",
-                  "3/500"
+                  "1/125"
                 ]
               ],
               "min": [
@@ -889,7 +1135,7 @@
                 ],
                 [
                   "rat",
-                  "-3/500"
+                  "-1/125"
                 ]
               ]
             }
@@ -909,7 +1155,7 @@
                 ],
                 [
                   "rat",
-                  "3/500"
+                  "1/250"
                 ]
               ]
             ]
@@ -971,9 +1217,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 95,
-        "end_line": 17,
+        "end_line": 21,
         "kind": "part",
-        "line": 17,
+        "line": 21,
         "name": "keys",
         "path": "aitna/eval/programs/keypad_grid_probe.aitna"
       }

@@ -31,6 +31,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from . import ast as A
 from . import exactnum as _XN
 from . import vocab
+from .picks import plain
 from .bpy import geo as G
 
 # The frame-basis selectors (`_ev_FieldAcc`, evaluator.py): each names ONE axis of
@@ -614,7 +615,7 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
         graph = E._assembly_graph_with_instances(sd, params, program, base_dir,
                                                  strict=strict)
         raw_records = []
-    skips = [f"{shape}:{part}: {msg}"
+    skips = [f"{plain(shape)}:{part}: {plain(msg)}"
              for shape, part, msg in E.EVAL_SKIPS[skips_before:]]
 
     inst_of = {e.child: e.parent for e in graph.assembly_edges
@@ -1538,7 +1539,7 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
     elabel = {st.name: E._ease_label(st.ease)
               for st in sd.body if isinstance(st, A.AnimateStmt)}
     channels = []
-    for a in E.shape_animations(sd, program, base_dir):
+    for a in E.shape_animations(sd, program, base_dir, graph.assembly_joints):
         dom = a.get("domain")
         channels.append(ChannelRec(
             name=a["name"], mode=a.get("mode", ""),

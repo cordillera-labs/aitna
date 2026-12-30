@@ -139,11 +139,52 @@ def positive_cases():
     return out
 
 
+# A file-level name and a shape name that are equal. `scope_cases` holds the
+# source that each edit must write, or None for a refusal.
+CLASH = """let d = 5
+let v = (0, 0, d)
+let w = v
+let n = 1
+s = shape {
+  let d = 0.3
+  param n: count in 1..3 = 2
+  let e = (0, 0, d)
+  part a = cube(d) |> move(w)
+  part b = cube(d) |> move(e)
+  part c = cube(d) |> move((0, 0, n))
+  part f = linear(count: 2, offset: (9, 0, 0)) of { d: index -> cube(1) |> move((0, 0, d)) }
+  part g = linear(count: 2, offset: (9, 0, 0)) of { i: index -> cube(1) |> move((0, 0, d)) }
+}
+fn h(d: length): Solid = cube(1) |> move((0, 0, d))
+"""
+
+
+def scope_cases():
+    """The scope rule: a value reads the names of the place it is written in."""
+    want = {"a": CLASH.replace("d = 5", "d = 5.25"), "b": CLASH.replace("d = 0.3", "d = 0.55"),
+            "c": None, "f": None, "g": CLASH.replace("d = 0.3", "d = 0.55"), "h": None}
+    nodes = parse(CLASH)
+    out = []
+    for st in [*next(n for n in nodes if isinstance(n, A.ShapeDef)).body, nodes[-1]]:
+        if st.name not in want:
+            continue
+        body = {"source_ref": ref(st), "axis": "z", "delta": 0.25}
+        try:
+            got = list(rewrite.rewrite_move_literal(CLASH, ref(st), "z", 0.25))
+        except ValueError as ex:
+            got, error = None, str(ex)
+        assert (got[0] if got else None) == want.pop(st.name), (st.name, got)
+        out.append({"source": CLASH, "op": "rewrite_move", "body": body,
+                    **({"ok": got} if got else {"error": error})})
+    assert not want, want
+    return out
+
+
 def main():
     root = sys.argv[1]
     names = sorted(name for name in os.listdir(root) if name.endswith(".aitna"))
     output = dict(zip(names, fork_map(lambda name: one(name, open(os.path.join(root, name)).read()), names)))
-    json.dump({"corpus": output, "positive": positive_cases()}, sys.stdout, default=lambda value: list(value) if isinstance(value, tuple) else dataclasses.asdict(value))
+    json.dump({"corpus": output, "positive": positive_cases() + scope_cases()}, sys.stdout, default=lambda value: list(value) if isinstance(value, tuple) else dataclasses.asdict(value))
 
 
 if __name__ == "__main__":

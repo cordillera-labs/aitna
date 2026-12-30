@@ -7721,7 +7721,9 @@ h = shape {
                            ("Distance", ["E-SORT"]),   # …and the capital spelling is the SAME kind
                            ("ratio",    []),           # a ratio is what the slot wants
                            ("Ratio",    []),
-                           ("Solid",    ["E-SORT"])]:  # still not a kind_name
+                           ("Texture",  ["E-SORT"]),   # a sort that no param can pick
+                           # a sort that a param CAN pick: a pick needs a choice set
+                           ("Solid",    ["E-DELIM"])]:
             got = _pk_codes(kind)
             if got == want:
                 npass += 1

@@ -97,7 +97,7 @@ export function renderMarkdownLite(text) {
  *   the record that opens the same design again, or throws with a text for the visitor
  * @param {function} o.reveal  shows the chat tab
  */
-export function installAgentPanel({ host, getContext = () => ({}), prepareRedirect, reveal }) {
+export function installAgentPanel({ host, outsideHost = host, turn: turnHooks = {}, getContext = () => ({}), prepareRedirect, reveal }) {
   const log = $("chat-log");
   const input = $("chat-input");
   const sendBtn = $("chat-send");
@@ -427,6 +427,9 @@ export function installAgentPanel({ host, getContext = () => ({}), prepareRedire
       return;
     }
 
+    const refusal = turnHooks.refuse?.();
+    if (refusal) { addText("user", trimmed); addText("system", refusal); return; }
+
     addText("user", trimmed);
     const refused = await refusedHost();
     if (refused) {
@@ -439,7 +442,9 @@ export function installAgentPanel({ host, getContext = () => ({}), prepareRedire
     controller = new AbortController();
     syncConnection();
 
-    if (cheatsheet === null) cheatsheet = (await docText("cheatsheet")) || "";
+    // This request is one checkpoint of the history.
+    await turnHooks.begin?.(trimmed);
+    if (cheatsheet === null) cheatsheet = (await docText("cheatsheet").catch(() => "")) || "";
     prompt ??= makeConversationPrompt(cheatsheet);
     const { system, text: stated } = prompt(trimmed, getContext());
     provider.pushUser(messages, stated);
@@ -463,7 +468,7 @@ export function installAgentPanel({ host, getContext = () => ({}), prepareRedire
         usage: (next) => { budget = next; syncConnection(); },
         error: () => { /* reported by the stop reason below */ },
       },
-    });
+    }).finally(() => turnHooks.end?.());
 
     running = false;
     controller = null;
@@ -521,7 +526,7 @@ export function installAgentPanel({ host, getContext = () => ({}), prepareRedire
   };
 
   // The dormant second registration of the same schema (Part C item 4).
-  const webmcp = registerWebMcp(host);
+  const webmcp = registerWebMcp(outsideHost);
   if (webmcp.registered) {
     addText("system", `This browser exposes WebMCP; ${webmcp.count} IDE tools are registered for your own agent.`);
   }
