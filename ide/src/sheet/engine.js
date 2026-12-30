@@ -1,12 +1,12 @@
 /**
  * The variation sheet's engine: builds the planned cells and draws them.
  *
- * The engine owns its workers. A small POOL of core workers (`core-worker.js`)
- * compiles and realizes the cells, and ONE render worker (`render-worker.js`)
- * draws them. The live model keeps its own compile worker and build worker, so
- * an edit or a slider never waits behind a sheet. The workers start with the
- * sheet and stop with it: an idle page holds no extra wasm memory and no extra
- * WebGL context.
+ * A few core workers (`core-worker.js`) compile and realize the cells, and ONE render
+ * worker (`render-worker.js`) draws them. `client` gives a core worker: the page passes the
+ * leases of its pool (`agent/pool.js`). The live model keeps its own compile worker and build
+ * worker, so an edit or a slider never waits behind a sheet. The render worker starts with the
+ * sheet and stops with it, and an idle pool stops its workers: an idle page holds no
+ * extra wasm memory and no extra WebGL context.
  *
  * A cell ends in one of these states, and no cell is ever dropped:
  *   built      it has an image; `warning` names the parts that did not build
@@ -54,8 +54,10 @@ export function partWarning(drops = [], advisories = []) {
     ? `${lines.length} part${lines.length === 1 ? "" : "s"} missing. ${lines.join(" · ")}` : "";
 }
 
-function coreClient(onCrash) {
+/** One core worker that holds one request at a time. `module` is a compiled wasm module, or null. */
+export function coreClient(onCrash, module = null) {
   const worker = new Worker(new URL("../core-worker.js", import.meta.url), { type: "module" });
+  if (module) worker.postMessage({ op: "init", module });
   let waiting = null;           // a pool worker holds one request at a time
   const settle = (reply) => {
     const w = waiting;
@@ -97,7 +99,7 @@ function coreClient(onCrash) {
  */
 export function buildSheet({ cells, job, direction, width, height, timeoutMs, direct = false,
                              shaders = true, each = false, rules = true,
-                             workers = poolSize(), onCell }) {
+                             workers = poolSize(), client: makeClient = coreClient, onCell }) {
   const started = performance.now();
   const queue = [...cells];
   const open = new Set(cells.map((cell) => cell.index));   // cells with no final state
@@ -171,7 +173,8 @@ export function buildSheet({ cells, job, direction, width, height, timeoutMs, di
       const cell = queue.shift();
       onCell(cell.index, { state: "building" });
       if (!client) {
-        const mine = coreClient(() => { if (client === mine) drop(); });
+        const mine = await makeClient(() => { if (client === mine) drop(); });
+        if (over) { mine.stop(); return; }
         client = mine;
         pool.add(mine);
       }

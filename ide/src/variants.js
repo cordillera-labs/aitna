@@ -14,6 +14,12 @@ const displayNumber = (n) => Number.isInteger(n) ? String(n)
   : String(Number(n.toPrecision(7)));
 const friendlyName = (name) => name.replace(/_/g, " ").replace(/^./, (s) => s.toUpperCase());
 
+/* the table of `asset` without the animated parameters, which stay with their channels */
+export function variantParamsOf(asset) {
+  const channels = new Set(asset?.channels.map((ch) => ch.name));
+  return Object.fromEntries(Object.entries(asset?.params || {}).filter(([name]) => !channels.has(name)));
+}
+
 export function describeVariant(name, meta = {}, overrides = {}) {
   const kind = String(meta.kind || "number").toLowerCase();
   const integral = ["count", "int", "integer"].includes(kind);

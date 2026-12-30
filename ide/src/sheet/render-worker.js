@@ -12,13 +12,16 @@
  * the sheet is complete and draws the older cells again when the framing moves.
  *
  * With `each`, a cell has a camera of its own instead: the pictures of the history do not
- * depend on the versions that are drawn beside them.
+ * depend on the versions that are drawn beside them. No other cell moves that camera, so the worker
+ * draws the cell once and lets its model go.
  *
  * In:   { op: "init", width, height, direction: [x, y, z], each }
  *       { op: "add", index, buf }      GLB bytes of one cell, or
- *       { op: "add", index, three }    its direct snapshot (`three-target.js`)
+ *       { op: "add", index, three, pose }  its direct snapshot (`three-target.js`). `pose` is a
+ *                                      list of [part name, world matrix at rest, posed one]
  *       { op: "finish" }               no more cells will come
- * Out:  { op: "image", index, bitmap }
+ * Out:  { op: "image", index, bitmap, parts }   `parts` (with `each`): the box of each part
+ *                                      at rest, `{ name, min, max }`
  *       { op: "error", index, error }  this cell's GLB did not load
  *       { op: "fatal", error }         this browser cannot draw a sheet
  *       { op: "done" }                 every image is final; all is released
@@ -171,7 +174,22 @@ function draw(index) {
   scene.remove(model.root);
   model.framing = framing;
   const bitmap = canvas.transferToImageBitmap();
-  self.postMessage({ op: "image", index, bitmap }, [bitmap]);
+  self.postMessage({ op: "image", index, bitmap, parts: model.parts }, [bitmap]);
+  if (each) { release(model.root); models.delete(index); }
+}
+
+// The geometry of a snapshot is in the frame of the design at rest. A GLB has its parts as nodes.
+function partBoxes(root) {
+  const boxes = new Map();
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    const direct = o.userData.partName;
+    const box = direct ? o.geometry.boundingBox : new THREE.Box3().setFromObject(o);
+    const name = direct || o.name || o.parent?.name;
+    if (!box.isEmpty()) boxes.set(name, (boxes.get(name) || new THREE.Box3()).union(box));
+  });
+  return [...boxes].map(([name, { min, max }]) => ({ name, min: min.toArray(), max: max.toArray() }))
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 // Draw ONE cell for each turn of the event loop, so a cell that arrives is not
@@ -211,8 +229,12 @@ async function fromGlb(buf) {
 }
 
 // The model of a snapshot. It is Z-up, and each part names its place in the rest pose.
-async function fromSnapshot(three) {
-  const { root } = await new DirectScene().build(three);
+async function fromSnapshot(three, pose = []) {
+  const { root, partMeshes } = await new DirectScene().build(three);
+  for (const [name, rest, posed] of pose) {
+    const move = new THREE.Matrix4().set(...posed).multiply(new THREE.Matrix4().set(...rest).invert());
+    for (const mesh of partMeshes.get(name) || []) mesh.matrix.premultiply(move);
+  }
   const { renderer, camera, scene } = stage;
   let refused = "";
   renderer.debug.onShaderError = (gl, program, vertex, fragment) => {
@@ -229,15 +251,15 @@ async function fromSnapshot(three) {
   return root;
 }
 
-async function add({ index, buf, three }) {
+async function add({ index, buf, three, pose }) {
   parsing++;
   try {
-    const root = await (three ? fromSnapshot(three) : fromGlb(buf));
+    const root = await (three ? fromSnapshot(three, pose) : fromGlb(buf));
     root.updateMatrixWorld(true);
     root.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
     const box = new THREE.Box3().setFromObject(root);
     if (box.isEmpty()) throw new Error("the model has no visible geometry");
-    models.set(index, { root, box, outline: outlineOf(root), framing: null });
+    models.set(index, { root, box, outline: outlineOf(root), framing: null, parts: each ? partBoxes(root) : undefined });
     if (!each && !union.containsBox(box)) {
       union.union(box);
       framing++;

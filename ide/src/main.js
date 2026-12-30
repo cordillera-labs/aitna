@@ -40,15 +40,21 @@ import { marked } from "marked";
 import { aitnaLanguage } from "./lang.js";
 import { legacyMaterialArgEdits } from "./legacy-material-args.js";
 import {
-  describeVariant, pendingVariantValues, renderVariants, sampleVariant,
+  describeVariant, pendingVariantValues, renderVariants, sampleVariant, variantParamsOf,
 } from "./variants.js";
 import { createSheetPanel } from "./sheet/panel.js";
-import { sampleSheet } from "./sheet/agent.js";
+import { sampleBranch, sampleSheet } from "./sheet/agent.js";
+import { coreClient, poolSize } from "./sheet/engine.js";
 import { refuseValues, variantAccepts } from "./sheet/sampler.js";
 import { matmul, partMotion, partWorlds, phaseOfValue, sweepValue, trackDofs } from "./pose.mjs";
 import { countDesigns, designText, importsOf } from "./design-count.js";
 import { browserStore, memoryStore } from "./history/store.js";
+import { editMessage, rewriteMessage } from "./core-edit.js";
+import { sharedModule } from "./shared-module.js";
+import { createPainter } from "./agent/painter.js";
+import { createPool } from "./agent/pool.js";
 import { createRevisions } from "./agent/revisions.js";
+import { createSessions } from "./agent/sessions.js";
 import { createHistory, newId } from "./history/history.js";
 import { createHistoryPanel, titleOf } from "./history/panel.js";
 import { createPictures } from "./history/pictures.js";
@@ -2133,7 +2139,11 @@ async function deleteCurrentDesign() {
   }
   try {
     await recorder.flush();
-    if (versionsOf?.path === name) { history.close(versionsOf); versionsOf = null; }
+    if (versionsOf?.path === name) {
+      await branches?.drop(versionsOf);
+      history.close(versionsOf);
+      versionsOf = null;
+    }
     await ws.remove(name);
     await history.remove(name).catch((e) => console.warn("the history was not deleted:", e));
     bufferSources.delete(name);
@@ -4145,40 +4155,18 @@ const coreProbe = (source, line, col) =>
   callWorker(compileClient, { op: "probe", source, line, col });
 const coreRewrite = (source, rewriteOp, body) =>
   callWorker(compileClient, { op: "rewrite", source, rewriteOp, body });
-const coreEdit = (source, editOp, body, path, overlays) =>
-  callWorker(compileClient, { op: "edit", source, editOp, body, path, overlays });
 const coreSynthesize = (source, path, part, point, normal, shape, params, overlays) =>
   callWorker(compileClient, { op: "synthesize", source, path, part, point, normal, shape, params, overlays });
 
-function rewriteViaCore(op, body) {
-  const paths = new Set();
-  const visit = (value) => {
-    if (!value || typeof value !== "object") return;
-    if (typeof value.path === "string") paths.add(value.path);
-    for (const child of Object.values(value)) visit(child);
-  };
-  for (const key of ["source_ref", "refs", "normal_refs", "up_refs", "start_refs", "end_refs"]) visit(body?.[key]);
-  if (paths.size > 1) return Promise.reject(new Error("rewrite refs must target one source file"));
-  const path = [...paths][0] || body?.path || curPath;
-  const source = path === body?.path ? body.source : body?.overlays?.[path];
-  if (typeof source !== "string") return Promise.reject(new Error(`rewrite source unavailable: ${path}`));
-  const { path: _path, source: _source, overlays: _overlays, ...request } = body || {};
-  return coreRewrite(source, op, request).then((reply) => {
-    if (!reply.ok) throw new Error(reply.error || "rewrite failed");
-    return { ...reply.value, path };
-  });
+// The edits of the text on screen (`core-edit.js`).
+async function askCore({ path, message }, what) {
+  const reply = await callWorker(compileClient, message);
+  if (!reply.ok) throw new Error(reply.error || `${what} failed`);
+  return { ...reply.value, path };
 }
-
-function editViaCore(body) {
-  const path = body?.path || curPath;
-  const source = path === body?.path ? body.source : body?.overlays?.[path];
-  if (typeof source !== "string") return Promise.reject(new Error(`edit source unavailable: ${path}`));
-  const { path: _path, source: _source, overlays: _overlays, op, ...request } = body || {};
-  return coreEdit(source, op, request, path, body?.overlays || {}).then((reply) => {
-    if (!reply.ok) throw new Error(reply.error || "edit failed");
-    return { ...reply.value, path };
-  });
-}
+const onScreen = (body) => ({ ...body, path: body?.path || curPath });
+const rewriteViaCore = async (op, body) => askCore(rewriteMessage(op, onScreen(body)), "rewrite");
+const editViaCore = async (body) => askCore(editMessage(onScreen(body)), "edit");
 
 function synthesizeViaCore(body) {
   const path = body?.path || curPath;
@@ -5349,15 +5337,10 @@ function toggleVariantLock(name) {
   else locks.add(name);
   renderVariantPane();
 }
-function variantParams() {
-  if (!asset) return {};
-  // A non-animated param may also drive a joint: it is still authored
-  // variance, and the usual rebuild/pose pipeline evaluates that binding.
-  // Animated params stay with the channel controller, whose tick owns them.
-  const channelNames = new Set(asset.channels.map((ch) => ch.name));
-  return Object.fromEntries(Object.entries(asset.params || {})
-    .filter(([name]) => !channelNames.has(name)));
-}
+// A non-animated param may also drive a joint: it is still authored
+// variance, and the usual rebuild/pose pipeline evaluates that binding.
+// Animated params stay with the channel controller, whose tick owns them.
+const variantParams = () => variantParamsOf(asset);
 function scheduleVariantCompile() {
   clearTimeout(variantCompileTimer);
   variantCompileTimer = setTimeout(() => { variantCompileTimer = null; recompile(); }, 300);
@@ -6824,6 +6807,18 @@ const agentPanel = installAgentPanel({
 // The sheet (`src/sheet/`) builds from a SNAPSHOT of the open design in its own
 // workers. This host is its only door to the live model.
 const SHEET_PANE_FRACTION = 0.6;
+// The workers of everything that is not the live design: the sheet, the pictures of the history, and
+// the agents on branches. The person's own work goes first.
+const EDIT_REST_MS = 300;
+const pool = createPool({
+  size: poolSize(),
+  create: async (onCrash) => coreClient(onCrash, await sharedModule()),
+  busy: () => foregroundBuilds > 0 || compileTimer != null || variantCompileTimer != null || sliding
+    || scrubbing() || performance.now() - lastEditAt < EDIT_REST_MS,
+});
+const workerFor = (first) => (onCrash) => pool.lease({ first, onCrash });
+const pictureLook = () => ({ direct: viewportRenderer === "three" && directThreeCapability === true,
+      shaders: patternShaders, timeoutMs: buildClient.timeoutMs * 4 });
 let paneWidthBeforeSheet = null;
 const sheetHost = {
   model() {
@@ -6843,6 +6838,7 @@ const sheetHost = {
       // the cells follow the viewport; `shaders` is false when this driver refused one
       direct: viewportRenderer === "three" && directThreeCapability === true,
       shaders: patternShaders,
+      client: workerFor(true),
       direction: eye.toArray(),            // the sheet looks from the visitor's own side
       // The budget of one cell. The cells share the machine with each other and
       // with the live build, so a cell takes longer than the same live build. The
@@ -6875,6 +6871,7 @@ sheetPanel = createSheetPanel($("variant-sheet"), sheetHost);
 // path that changes a design.
 let historyTrouble = "";
 let history = null;
+let branches = null;         // the agents that work on branches (`agent/sessions.js`)
 const historyReady = browserStore().catch((error) => {
   historyTrouble = `This browser gives the page no storage for the history (${error.message}). The versions stay in this tab only.`;
   return memoryStore();
@@ -6887,12 +6884,17 @@ const historyReady = browserStore().catch((error) => {
       const { params, ...job } = jobOf(await history.state(handle, id));
       return { job: { ...job, target: STAGED_PROFILE }, overrides: params };
     },
-    look: () => ({ direct: viewportRenderer === "three" && directThreeCapability === true,
-      shaders: patternShaders, timeoutMs: buildClient.timeoutMs * 4 }) });
+    client: workerFor(false), look: pictureLook });
+  branches = createSessions({ history, session: { lease: pool.lease, paint: createPainter().paint, look: pictureLook,
+    sheet: (model, job, input, how) => sampleBranch(model, job, input, { ...how, look: pictureLook() }) },
+  drawn: (handle, id, blob) => pictures.take(handle, id, blob),
+  released: (handle) => { if (handle !== versionsOf) history.close(handle); },
+  changed: () => historyPanel.paint() });
   historyPanel = createHistoryPanel($("history-view"), { history, pictures, host: {
-    view: () => ({ handle: versionsOf, looking: looking?.id || null,
+    view: () => ({ handle: versionsOf, looking: looking?.id || null, agents: branches.of(versionsOf),
       blocked: panelAsks ? "The agent works on this design. Wait until it is ready, or stop it." : "" }),
     trouble: () => historyTrouble,
+    stopAgent: branches.stop, dismissAgent: branches.dismiss,
     look: lookAt, back: backToWork, continueFrom, bringBack, compare: compareVersions,
     checkpoint: saveCheckpoint, saveFile: saveHistoryFile, toggleWide: () => sheetHost.toggleWide(),
   } });
@@ -6920,6 +6922,19 @@ for (const type of ["pointerup", "pointercancel", "blur"])
 // The page can go away: do not wait for the rest of a typing pause.
 document.addEventListener("visibilitychange", () => { if (document.hidden) recorder.flush(); });
 window.addEventListener("pagehide", () => recorder.flush());
+
+/**
+ * Start an agent on a branch of its own. It works from the version on screen, and the design of the
+ * person does not change. Answers its record (`agent/sessions.js`), or throws the reason.
+ */
+async function startBranch(request) {
+  if (!versionsOf) throw new Error("no design is open");
+  if (!looking) await settleWork();
+  const handle = versionsOf, base = looking?.id || handle.current;
+  const connection = await agentPanel.connection(request, { path: displayName(handle.path), lintTier, branch: true });
+  return branches.start({ handle, base, request, connection, tier: lintTier, path: corePath(handle.path),
+    locked: [...variantLockSet()] });
+}
 
 /** The design as a state of the history. The value of a playing channel is a pose, no design. */
 function designState(source, overlays, params) {
@@ -7182,6 +7197,8 @@ $("export-history-btn").onclick = saveHistoryFile;
 sizeViewport();
 window.__ideEditor = editor;          // test hook (headless smoke drives edits)
 window.__ideTest = {
+  branches: { start: async (request) => (await startBranch(request)).id, stop: (id) => branches.stop(id), pool,
+    list: () => branches.of(versionsOf).map(({ handle, picture, done, ...agent }) => ({ ...agent, picture: picture?.size || 0 })) },
   openFile,
   // Show another file in the code pane and keep the scene, as a click on a part of an
   // imported file does.

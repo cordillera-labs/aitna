@@ -532,6 +532,17 @@ export function installAgentPanel({ host, outsideHost = host, turn: turnHooks = 
   }
 
   syncConnection();
-  return { send, completeOAuth, getMessages: () => messages, getBudget: () => budget, webmcp,
+  /** What an agent on a branch needs to call the model: the settings of the chat, and no message of it. */
+  async function connection(request, context) {
+    if (!isConfigured(settings)) throw new Error("no model is connected. Connect one in the chat.");
+    const refused = await refusedHost();
+    if (refused) throw new Error(refused);
+    if (cheatsheet === null) cheatsheet = (await docText("cheatsheet").catch(() => "")) || "";
+    const { system, text } = makeConversationPrompt(cheatsheet)(request, context);
+    return { provider: makeProvider(settings), fetchImpl: (url, init) => fetch(url, init), system, text,
+      limits: { maxToolCalls: settings.maxToolCalls, hardStopUsd: settings.hardStopUsd } };
+  }
+
+  return { send, connection, completeOAuth, getMessages: () => messages, getBudget: () => budget, webmcp,
     getSettings: () => ({ ...settings, apiKey: settings.apiKey ? "<set>" : "" }) };
 }

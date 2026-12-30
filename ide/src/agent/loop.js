@@ -68,11 +68,12 @@ const emit = (events, type, payload) => { try { events?.[type]?.(payload); } cat
  * @param {AbortSignal} [o.signal]  aborts the fetch AND the next tool boundary
  * @param {object} [o.events]  { assistant, tool, usage, error }
  * @param {object} [o.budget]  { usd, input, output } carried across turns
+ * @param {function} [o.spent]  money that others spent under the same hard stop, in USD
  * @returns {Promise<{stop, budget, steps, toolCalls}>}
  */
 export async function runAgentTurn({
   provider, fetchImpl, system, messages, host,
-  limits = {}, signal, events = {}, budget = { usd: 0, input: 0, output: 0 },
+  limits = {}, signal, events = {}, budget = { usd: 0, input: 0, output: 0 }, spent = () => 0,
 }) {
   const cfg = {
     ...DEFAULT_LIMITS,
@@ -91,7 +92,7 @@ export async function runAgentTurn({
   for (;;) {
     if (signal?.aborted) return finish(STOP_REASONS.INTERRUPTED);
     if (steps >= cfg.maxSteps) return finish(STOP_REASONS.STEP_CEILING);
-    if (budget.usd >= cfg.hardStopUsd) return finish(STOP_REASONS.HARD_STOP);
+    if (budget.usd + spent() >= cfg.hardStopUsd) return finish(STOP_REASONS.HARD_STOP);
     steps += 1;
 
     const { url, headers, body } = provider.buildRequest({

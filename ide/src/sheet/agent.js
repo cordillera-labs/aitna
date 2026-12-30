@@ -2,7 +2,8 @@
  * The sheet for the agent: the same engine and the same panel as the user's
  * sheet, answered as ONE contact-sheet image and one text row for each cell.
  */
-import { MAX_SHEET_CELLS, refuseValues, SHEET_MODES } from "./sampler.js";
+import { buildSheet } from "./engine.js";
+import { MAX_SHEET_CELLS, planSheet, refuseValues, SHEET_MODES } from "./sampler.js";
 
 const TILE_W = 360, TILE_H = 270, GAP = 6;
 
@@ -62,7 +63,34 @@ export async function sampleSheet(panel, model, input) {
   if (request.error) return { ok: false, error: request.error };
   const started = panel.start(request);
   if (started.error) return { ok: false, error: started.error };
-  const sheet = await started.done;
+  return answerOf(request, await started.done);
+}
+
+/**
+ * The same sheet for an agent on a branch. No panel shows it. `model` is `{ params, overrides, locked }`, `look` is
+ * `{ direct, shaders, timeoutMs }`, and `client` gives the workers.
+ */
+export async function sampleBranch(model, job, input, { look, signal, client }) {
+  const request = sheetRequest(input, model);
+  if (request.error) return { ok: false, error: request.error };
+  const plan = planSheet({ ...model, ...request });
+  if (!plan.cells.length) return { ok: false, error: "Every parameter is locked or has no range to sample." };
+  const cells = plan.cells.map((cell) => ({ ...cell, state: "waiting", reason: "", warning: "", canvas: null }));
+  const run = buildSheet({ cells: plan.cells, job, ...look, width: TILE_W, height: TILE_H, workers: 1, client,
+    onCell(index, { bitmap, ...change }) {
+      const cell = Object.assign(cells[index], change);
+      if (!bitmap) return;
+      cell.canvas ||= Object.assign(document.createElement("canvas"), { width: TILE_W, height: TILE_H });
+      cell.canvas.getContext("2d").drawImage(bitmap, 0, 0);
+      bitmap.close();
+    } });
+  signal.addEventListener("abort", run.cancel, { once: true });
+  const result = await run.done;
+  signal.removeEventListener("abort", run.cancel);
+  return answerOf(request, { plan, cells, result });
+}
+
+function answerOf(request, sheet) {
   return {
     ok: true, seed: request.seed, mode: request.mode, cancelled: sheet.result.cancelled,
     varied: sheet.plan.varied, held: sheet.plan.held, note: sheet.plan.note || undefined,
