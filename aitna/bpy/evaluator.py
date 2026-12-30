@@ -3247,6 +3247,8 @@ class Env:
             raise EvalError("`inset`'s `size:` is a 2-D rect (w, h) on the "
                             "face — a 3-tuple has no third axis to price; "
                             "give `size:(w, h)`")
+        if sz is not None and not isinstance(sz, (tuple, list)):
+            raise EvalError(f"E-SORT: {_vocab.INSET_SIZE}")
         cu = (lo[u] + hi[u]) / 2; cv = (lo[v] + hi[v]) / 2
         if isinstance(sz, (tuple, list)) and len(sz) >= 2:
             w, h = float(sz[0]), float(sz[1])
@@ -7921,13 +7923,14 @@ def _finish_target(node, parts: set, bindings: dict, env=None, reliefs=None) -> 
             # the name of a solid that reads no part: the build reports it as
             # "not a part", and a whole region with no owner would paint every part
         return ("part", name)
-    if isinstance(node, A.FieldAcc) and isinstance(node.base, A.Name):
-        base = refgraph.last_name(node.base.id, bindings)
-        if node.name in ("front", "back"):
-            return ("side", base, node.name)
+    path = refgraph.field_path(node)
+    if path:
+        base = refgraph.last_name(path[0], bindings)
+        if path[-1] in ("front", "back"):
+            return ("side", "__".join([base, *path[1:-1]]), path[-1])
         # `bank.cap` — a named SUB-PART of an instanced array (resolved by name against
-        # the namespaced copies `bank__<i>__cap`).
-        return ("subpart", base, node.name)
+        # the namespaced copies `bank__<i>__cap`); `bank.inner.cap` is a part of a part.
+        return ("subpart", base, "__".join(path[1:]))
     mexpr = refgraph.mark_call(node, bindings)
     if mexpr is not None:                     # an inline mark: no `emboss` can name it
         return _mark_decal_region(node, mexpr, parts, bindings, env, reliefs)

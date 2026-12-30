@@ -15,7 +15,7 @@ eval__programs__boom_crane.aitna I-ANIM-OVER:1,I-LET:1
 eval__programs__booster_tile.aitna I-HOLLOW:1,I-LET:1
 eval__programs__brass_hand_bell.aitna I-COUPLE:1
 eval__programs__brushed_steel_panel.aitna I-LABEL-NAME:1,I-RATIO:1
-eval__programs__cap_probe.aitna I-ARRAY:1,I-LET:1
+eval__programs__cap_probe.aitna I-ARRAY:2,I-LET:3
 eval__programs__cargo_crane.aitna I-LET:1
 eval__programs__catmull_elbow_probe.aitna I-COUPLE:1,I-DOUBLE-SIDED:4,I-LET:1
 eval__programs__centrifuge.aitna I-MOUNT:1
@@ -109,7 +109,7 @@ eval__programs__spiral_conduit.aitna I-UNUSED-PARAM:2
 eval__programs__sponsor_gantry.aitna I-LET:1
 eval__programs__strider_body.aitna I-ANIM-OVER:1
 eval__programs__sweep_scanner.aitna I-ANIM-LCM:1,I-LET:1
-eval__programs__sweep_tube_probe.aitna I-LET:2
+eval__programs__sweep_tube_probe.aitna I-LET:1
 eval__programs__telescoping_mast.aitna I-MOUNT:10
 eval__programs__timber_trestle.aitna I-LET:1
 eval__programs__tower_crane.aitna I-LET:9,I-MOUNT:61

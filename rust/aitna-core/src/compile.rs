@@ -1115,11 +1115,11 @@ const UNSUPPORTED_HEAD: &str = "unsupported head '";
 fn ref_eval_skip(err: &str, program: &[Stmt], body: &[Stmt]) -> Option<String> {
     // Degenerate float ops the reference raises on (÷0, mod 0, √neg): the message
     // is already the reference's `f"{type(e).__name__}: {e}"` note verbatim
-    // (`eval::ERR_DIV_ZERO`/`ERR_SQRT_DOMAIN`/the `mod` arm), so pass it straight
+    // (`eval::ERR_DIV_ZERO`/`ERR_DOMAIN`/the `mod` arm), so pass it straight
     // through — the part is dropped and one skip row is recorded, exactly as the
     // reference does, instead of `inf`/`NaN` serialising as a `null` matrix slot.
     if err == crate::eval::ERR_DIV_ZERO
-        || err == crate::eval::ERR_SQRT_DOMAIN
+        || err == crate::eval::ERR_DOMAIN
         || err == "ZeroDivisionError: float modulo"
     {
         return Some(err.to_string());
@@ -6139,8 +6139,19 @@ fn finish_target(
             ExprKind::Name(b) if name == "front" || name == "back" => {
                 (json!(["side", sem::last_name(b, dm), name]), 2)
             }
-            ExprKind::Name(b) => (json!(["subpart", sem::last_name(b, dm), name]), 1),
-            _ => whole(subject),
+            _ => match sem::field_path(subject) {
+                // `bank.cap`, and `bank.inner.cap` for a part of a part
+                Some(path) => {
+                    let base = sem::last_name(path[0], dm);
+                    if name == "front" || name == "back" {
+                        let on = [&[base], &path[1..path.len() - 1]].concat().join("__");
+                        (json!(["side", on, name]), 2)
+                    } else {
+                        (json!(["subpart", base, path[1..].join("__")]), 1)
+                    }
+                }
+                None => whole(subject),
+            },
         },
         // an inline mark: no `emboss` can name it
         _ if sem::mark_host(subject, dm).is_some() => {
@@ -10346,7 +10357,7 @@ mod tests {
         // the three degenerate messages pass through verbatim as the skip note
         for msg in [
             crate::eval::ERR_DIV_ZERO,
-            crate::eval::ERR_SQRT_DOMAIN,
+            crate::eval::ERR_DOMAIN,
             "ZeroDivisionError: float modulo",
         ] {
             assert_eq!(ref_eval_skip(msg, none, none).as_deref(), Some(msg));
