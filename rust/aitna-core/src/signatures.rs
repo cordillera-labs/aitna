@@ -367,6 +367,38 @@ pub(crate) fn strut_error(profile: &Expr) -> Option<String> {
 /// The operand of `connect(…) with` that is no `strut(…)` (`vocab.WITH_STRUT`).
 pub(crate) const WITH_STRUT: &str = "`connect(a, b) with` takes `strut(box, t)` or `strut(cyl, t)`";
 
+/// The E-ARG text for the arguments of a `linear` that do not fit its place
+/// (`vocab.along_error`): the argument names, and which clauses it has.
+pub(crate) fn along_error(named: &[(String, Expr)], along: bool, on: bool) -> Option<String> {
+    let first = |ks: &[&'static str]| ks.iter().copied().find(|k| named.iter().any(|(n, _)| n == k));
+    if !along {
+        return first(&["up", "roll"]).map(|k| {
+            format!(
+                "`{k}:` turns the copies of a row on a path: `linear(count: 9, {k}: …) along path \
+                 of {{ … }}`"
+            )
+        });
+    }
+    if on {
+        return Some("`linear` follows a path (`along`) or lies on a face (`on`), not both".into());
+    }
+    if let Some(k) = first(&["at", "gap", "spread", "facing"]) {
+        return Some(format!(
+            "`linear … along` does not read `{k}:`. `count:` copies fill the path, or `offset:` \
+             gives the distance between two copies along it"
+        ));
+    }
+    (first(&["up"]).is_some() && first(&["roll"]).is_some()).then(|| {
+        "`up:` gives the whole turn of a copy about the path, so `roll:` beside it has no meaning. \
+         Use one of them"
+            .into()
+    })
+}
+
+/// `vocab.ALONG_OFFSET`.
+pub(crate) const ALONG_OFFSET: &str = "the `offset:` of a row on a path is ONE distance along the \
+    path: `linear(count: 9, offset: 0.05) along path of { … }`";
+
 /// A call of a user `fn` or `shape` (`vocab.fn_args_error`).
 #[derive(Default)]
 pub(crate) struct UserCall<'a> {
