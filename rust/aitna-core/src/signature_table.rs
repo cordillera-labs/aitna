@@ -55,7 +55,7 @@ pub(crate) static SIGNATURES: &[(&str, Signature)] = &[
     ("linear", Signature { operands: &["?", "?"], options: &["count", "offset", "gap", "spread", "up", "roll", "at", "facing", "by"], clauses: &["on", "along", "of"], blocks: &["of"], form: "`linear(count: 3, offset: (1, 0, 0)) of { … }`", either: &[] }),
     ("loft", Signature { operands: &["", "?"], options: &["ruled"], clauses: &[], blocks: &[], form: "`loft(a, b)` or `loft([a, b, c])`", either: &[] }),
     ("map", Signature { operands: &["?"], options: &["count", "by"], clauses: &["on", "of"], blocks: &["of"], form: "`map(count: 3) of { i -> … }`", either: &[] }),
-    ("material", Signature { operands: &[], options: &["name", "base_colour", "metallic", "roughness", "emission", "emission_strength", "transmission", "ior", "alpha", "normal", "flow", "flow_width"], clauses: &[], blocks: &[], form: "`material(base_colour: (1, 0, 0))`", either: &[] }),
+    ("material", Signature { operands: &[], options: &["name", "base_colour", "metallic", "roughness", "emission", "emission_strength", "transmission", "ior", "alpha", "normal", "flow", "flow_width", "density", "inside"], clauses: &[], blocks: &[], form: "`material(base_colour: (1, 0, 0))`", either: &[] }),
     ("max", Signature { operands: &["", "", "*"], options: &[], clauses: &[], blocks: &[], form: "two or more numbers: `max(a, b)`", either: &[] }),
     ("min", Signature { operands: &["", "", "*"], options: &[], clauses: &[], blocks: &[], form: "two or more numbers: `min(a, b)`", either: &[] }),
     ("mirror", Signature { operands: &["axis?"], options: &["normal", "at", "by"], clauses: &["of"], blocks: &["of"], form: "`mirror(axis: x) of { … }`", either: &[&["axis", "normal"]] }),
@@ -142,6 +142,7 @@ pub(crate) static ARG_HINTS: &[(&str, &str, &str)] = &[
     ("cyl", "on", "a solid does not embed on a face; to seat it write `attach(p, to: face @ (u, v))`"),
     ("grid", "along", "the copies would ignore the path. A row follows a path: `linear(count: 9) along path of { … }`"),
     ("map", "along", "the copies would ignore the path. A row follows a path: `linear(count: 9) along path of { … }`"),
+    ("material", "breakable", "a part breaks, and not its material: write `break a with: fracture(count: 8)`"),
     ("mirror", "along", "the copies would ignore the path. A row follows a path: `linear(count: 9) along path of { … }`"),
     ("pattern", "colours", "for colours or a range write `texture(pattern: …, colours: …)`"),
     ("pattern", "decode", "it applies to an image: `texture(image: …)`"),
@@ -177,9 +178,11 @@ pub(crate) static NEEDS: &[(&str, &str, &[&str], &str)] = &[
     ("map", "", &["count", "#0"], "`count:`, the number of copies"),
     ("map", "", &["of"], "`of { … }`, the part that it copies"),
     ("mirror", "", &["of"], "`of { … }`, the part that it reflects"),
+    ("mirror", "", &["axis", "normal", "#0"], "its plane: `axis: x`, or `normal: (1, 0, 0)`"),
     ("place", "", &["of"], "`of { … }`, the part that it copies"),
     ("radial", "", &["count", "#0"], "`count:`, the number of copies"),
     ("ring", "", &["count", "#0"], "`count:`, the number of copies"),
+    ("ring", "", &["radius", "#1"], "`radius:`, or every copy is in one place"),
     ("scatter", "", &["on"], "`on <face>`, the surface that it covers"),
     ("scatter", "", &["of"], "`of { … }`, the part that it copies"),
 ];
@@ -204,6 +207,43 @@ pub(crate) static ANGLE_ARGS: &[(&str, usize, &str)] = &[
     ("tan", 0, ""),
 ];
 
+/// `vocab.VECTOR_ARGS`: (head, the index of an operand that is a vector, its name).
+#[rustfmt::skip]
+pub(crate) static VECTOR_ARGS: &[(&str, usize, &str)] = &[
+    ("arc", 0, "center"),
+    ("conical", 9, "axis"),
+    ("cylindrical", 9, "axis"),
+    ("edges", 9, "direction"),
+    ("edges", 9, "normal"),
+    ("elbow", 9, "from"),
+    ("elbow", 9, "via"),
+    ("elbow", 9, "to"),
+    ("faces", 9, "normal"),
+    ("faces", 9, "axis"),
+    ("frame", 0, "origin"),
+    ("frame", 9, "normal"),
+    ("frame", 9, "up"),
+    ("grid", 9, "at"),
+    ("linear", 1, "offset"),
+    ("linear", 9, "at"),
+    ("mirror", 9, "normal"),
+    ("mirror", 9, "at"),
+    ("move", 1, ""),
+    ("pivot", 0, "origin"),
+    ("pivot", 9, "about"),
+    ("pivot", 9, "normal"),
+    ("planar", 9, "normal"),
+    ("plane", 9, "normal"),
+    ("plane", 9, "at"),
+    ("point", 0, ""),
+    ("radial", 9, "at"),
+    ("ring", 9, "at"),
+    ("section", 1, ""),
+    ("segment", 0, ""),
+    ("segment", 1, ""),
+    ("spherical", 9, "axis"),
+];
+
 /// `vocab.WORD_ARGS`: (head, argument, the words that it takes).
 #[rustfmt::skip]
 pub(crate) static WORD_ARGS: &[(&str, &str, &[&str])] = &[
@@ -226,6 +266,7 @@ pub(crate) static WORD_ARGS: &[(&str, &str, &[&str])] = &[
 #[rustfmt::skip]
 pub(crate) static NAME_ALIASES: &[(&str, &str)] = &[
     ("add", "`union(a, b)` or `a ∪ b`"),
+    ("breakable", "`break a with: fracture(count: 8)`"),
     ("chamfer", "`bevel`"),
     ("circ", "`disc` (filled) or `circle` (outline)"),
     ("combine", "`union(a, b)` or `a ∪ b`"),
@@ -235,6 +276,7 @@ pub(crate) static NAME_ALIASES: &[(&str, &str)] = &[
     ("minus", "`difference(a, b)` or `a ∖ b`"),
     ("rectangle", "`quad` (filled) or `rect` (outline)"),
     ("rot", "`rotate`"),
+    ("shatter", "`fracture`"),
     ("smin", "`smoothmin`"),
     ("sub", "`difference(a, b)` or `a ∖ b`"),
     ("subtract", "`difference(a, b)` or `a ∖ b`"),

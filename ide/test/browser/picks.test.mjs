@@ -168,7 +168,13 @@ test("the sheet shows each option once, and the review names the option at fault
   assert.deepEqual(sheet.cells.map((cell) => cell.state), Array(7).fill("built"));
 
   // `far_lever` floats above the body, and the build with `knob` does not.
-  await page.waitForFunction(() => window.__ideTest.getState().coreReview?.options, null, { timeout: 120_000 });
+  await page.waitForFunction(() => {
+    const review = window.__ideTest.getState().coreReview;
+    return review?.options_running === false;
+  }, null, { timeout: 120_000 });
+  const rows = await page.evaluate(() => window.__ideTest.getState().coreReview.options);
+  assert.deepEqual(rows.map((row) => [row.param, row.option]), [["inlay", "fresh"], ["inlay", "maple"],
+    ["tint", "sand"], ["handle", "lever"], ["handle", "far_lever"], ["dorsal", "railgun(len: 2)"]]);
   assert.match(await page.locator("#pill-relate").getAttribute("title"),
     /W-FLOAT: with `handle` = `far_lever`/);
 
@@ -178,6 +184,14 @@ test("the sheet shows each option once, and the review names the option at fault
   const set = await host({ handle: "lever" });
   assert.deepEqual(set.params.find((param) => param.name === "handle"),
     { name: "handle", value: "lever", was: "knob", default: "knob", options: OPTIONS.handle, locked: false });
+
+  // The new model has a review of its own, and its other options.
+  await page.waitForFunction(() => {
+    const review = window.__ideTest.getState().coreReview;
+    return review?.options_running === false && review.options.some((row) => row.option === "knob");
+  }, null, { timeout: 120_000 });
+  const now = await page.evaluate(() => window.__ideTest.getState().coreReview.options);
+  assert.deepEqual(now.filter((row) => row.param === "handle").map((row) => row.option), ["knob", "far_lever"]);
 });
 
 test("a saved value that is no option is dropped alone, and the page says so", TIMEOUT, async (t) => {

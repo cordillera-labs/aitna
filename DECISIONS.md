@@ -2336,6 +2336,35 @@ its own entry, not as a pun on `*`.
 refusal is loud, so any author who wants an accidental arm will surface
 immediately with a clear E-SORT in hand.
 
+## A prefix minus is a multiplication by -1, and it touches its operand (RULED 2026-12-30)
+
+The rule holds for each sort that has the multiplication, and not for vectors alone, so an author learns it once.
+The sign always touches its operand.
+
+- **One law.** `-x` is `x * -1` on each sort that `*` scales by a number: the numeric sorts, `Vec`, `Range`
+  and `Texture`. Both kernels lower it to the multiplication, so no sort has a second rule. Another sort is
+  `E-SORT` in the checker. Before this, `-v` and `-cube(1)` passed the checker and stopped the export.
+- **This changes ruling R5 of the texture sort** for one point: `-t` was `E-SORT`, with `-1 * t` as the repair.
+- **It adds no arm to the table of vector arithmetic** (the entry above): `Vec × Scalar` is in it.
+- **The operand is glued.** The parser refuses `- x`. An infix minus takes each spacing. A space never
+  selects one of two meanings: with a left operand the sign is infix, and with none it is prefix.
+- **Measured.** The repo has 1,275 `.aitna` files with 10,797 prefix minuses, and none has a space. So no
+  program moves.
+
+## One number is no vector, a `ring` has a radius and a `mirror` has a plane (RULED 2026-12-30)
+
+A call that builds something other than what it says, with no message, is an error with its repair.
+
+- **One number is no vector.** `move(1)` moved by `(1, 1, 1)`, and `frame(normal: 1)` had the diagonal as its
+  direction. `vocab.VECTOR_ARGS` lists each vector of a built-in head, and one number there is `E-SORT` in both
+  checkers. In both builds `_v3` and `Val::v3` refuse a number, so no argument can bring the rule back in silence.
+- **One number stays legal where it is a uniform size or step:** `scale(2)`, `cube(1)`, the `gap:` of a `grid`,
+  and each length or coordinate of a layout on a face or along a path.
+- **`ring` needs `radius:`** (`E-ARG`). Without it each copy was in one place. A `radial` with no radius is legal:
+  its copies turn about the axis.
+- **`mirror` needs its plane** (`E-ARG`). `mirror()` and `mirror(1)` reflected in `x`, a plane that nobody gave.
+- **Measured.** No program of the repo uses one of the three, so no program moves.
+
 ## The lean build tier is retired — one crate, one build, serde required (RATIFIED 2026-08-02)
 
 **Decision.** `aitna-core`'s `serde` feature is deleted; `serde`/`serde_json`
@@ -6431,6 +6460,19 @@ cracks in one pattern in the board and in another in the inlay, and no cross sec
 joint between them are an error in one break, because a piece cannot hold two parts that move.
 Plan: §8 of [agent-plans/2026-12-29-inside-material-density-breakable.md](agent-plans/2026-12-29-inside-material-density-breakable.md).
 
+## A model that breaks exports as two files (RATIFIED by Alex 2026-12-30)
+
+Alex, by dictation: "Breakable models exporting as 2 files is improved" (approved), in answer to that question.
+
+`aitna export glb crate.aitna` writes `crate.glb`, the whole model as before, and `crate.pieces.glb`, the pieces at their
+places. Each piece is a node at its centre of mass, with the dynamic body of `OMI_physics_body`, a convex shape, and
+`extras.mass`. The whole model has only its look: a body on it would make each model fall.
+
+**Why.** Measured with Godot 4.5 and Blender 5.2: Godot drops a second scene with no message, and both show the pieces of
+`KHR_node_visibility` on top of the whole model. A second file is correct in both, and Godot reads each piece as a
+`RigidBody3D`. The cost is that each file has its own textures. Unity and Unreal are not tested.
+The measurement is in [agent-plans/2026-12-29-inside-material-density-breakable.md](agent-plans/2026-12-29-inside-material-density-breakable.md).
+
 ## A param can pick a named thing: `param x: Shape in <a, b> = a` (RATIFIED 2026-12-30)
 
 The kind of a param can be a sort: `Material`, `Vec3` (a colour), `Solid` or `Shape` (any geometry, also an
@@ -6480,6 +6522,9 @@ seam had no edge to bevel.
 One material paints each entry of the list. With a list of materials, entry `i` gets material `i mod n`: six parts
 and three materials give A B C A B C. This is the cycling law that `finish` has over the copies of an array. An
 entry that is an array counts as one entry.
+
+A list in `inside:` follows the same law, on its own count: `finish [a, b, c] with: m inside: [p, q]` fills
+`a` with `p`, `b` with `q` and `c` with `p`. This reads the ruling above for `inside:`; it is not a second ruling.
 
 **Why.** Before, only the first entry got the material, with no message (AF-396).
 
