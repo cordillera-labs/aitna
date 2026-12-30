@@ -484,8 +484,28 @@ fn cmd_review(args: &Args) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// Why `--params` cannot hold for a shape: a name that the shape does not declare. A value
-/// for it would change nothing, and the answer would be that of the defaults.
+/// Why `--params` cannot hold for a shape: a name that the shape does not declare, a value
+/// outside the kind or the domain of its param, or a `where` that is false at the values
+/// (E-CONSTR).
+fn bad_param(
+    shape: &str,
+    body: &[aitna_core::ast::Stmt],
+    params: &aitna_core::compile::Params,
+    program: &[aitna_core::ast::Stmt],
+    base_dir: &Path,
+) -> Option<String> {
+    if params.is_empty() {
+        return None; // the checker judges the defaults
+    }
+    unknown_param(body, params).or_else(|| {
+        let resolver = aitna_core::modules::Resolver::default();
+        aitna_core::compile::param_refusal(shape, body, params, program, Some(base_dir), &resolver)
+            .map(|why| format!("--params: E-CONSTR: {why}"))
+    })
+}
+
+/// A value for a name that the shape does not declare would change nothing, and the answer
+/// would be that of the defaults.
 fn unknown_param(
     body: &[aitna_core::ast::Stmt],
     params: &aitna_core::compile::Params,
@@ -544,10 +564,18 @@ fn review_file_envelope(
     let Some((name, body)) = entry.copied() else {
         return fail("no top-level shape to review (a library module)".into());
     };
-    if let Some(why) = unknown_param(body, params) {
+    let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
+    if let Some(why) = bad_param(name, body, params, &prog, base_dir) {
         return fail(why);
     }
-    let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
+    // a default outside its own domain is no design of the program
+    let constr = check_errors(&src, &path.to_string_lossy())
+        .into_iter()
+        .find(|e| e["code"] == "E-CONSTR");
+    if let Some(e) = constr {
+        let msg = e["msg"].as_str().unwrap_or_default();
+        return fail(format!("E-CONSTR: {msg} (line {})", e["line"]));
+    }
     let resolver = aitna_core::modules::Resolver::default();
     // The compile runs inside a seat-decline collector: `I-SEAT-APPROX` is not a
     // geometry rule, and its evidence exists only while the seat pass runs
@@ -2246,7 +2274,9 @@ fn cmd_export(args: &[String]) -> ExitCode {
     };
     if let Ok(prog) = aitna_core::parse(&text) {
         let entry = aitna_core::ide::pick_shape(&prog, source, None);
-        if let Some(why) = entry.ok().and_then(|(_, body)| unknown_param(body, &bound)) {
+        let base_dir = Path::new(source).parent().unwrap_or_else(|| Path::new("."));
+        let why = entry.ok().and_then(|(name, body)| bad_param(name, body, &bound, &prog, base_dir));
+        if let Some(why) = why {
             return refuse(why);
         }
     }

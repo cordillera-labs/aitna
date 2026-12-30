@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  parseSeed, captionOrder, planSheet, refuseValues, unitValue, valueText, variantAccepts,
+  parseSeed, captionOrder, planSheet, refuseValues, splitSavedValues, unitValue, valueText, variantAccepts,
 } from "../../src/sheet/sampler.js";
 import { sheetRequest, sheetRow } from "../../src/sheet/agent.js";
 import { describeVariant } from "../../src/variants.js";
@@ -188,6 +188,14 @@ test("values from a caller stay in the domain, and never move a lock", () => {
   assert.match(refuse({ ribs: "5" }), /outside its domain/);
   assert.match(refuse({ girth: 1 }), /no parameter named girth.*height, ribs/);
   assert.match(refuse(null), /object/);
+});
+
+test("a saved view keeps the values that the model accepts, and names the others", () => {
+  const { kept, refused } = splitSavedValues(PARAMS, { height: 1.2, teeth: 13, girth: 1 });
+  assert.deepEqual(kept, { height: 1.2 });
+  assert.equal(refused.length, 2);
+  assert.match(refused[0], /teeth = 13 is outside its domain: 12, 16, 20/);
+  assert.match(refused[1], /no parameter named girth/);
 });
 
 test("a sheet request fills its defaults and refuses what a sheet cannot do", () => {
