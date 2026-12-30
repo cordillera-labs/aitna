@@ -1,0 +1,434 @@
+//! The numbers of a link are the numbers of a full build.
+//!
+//! [`aitna_wasm::BuildSession::slider_link`] gives a program from the sliders to the
+//! numbers that the viewport holds. Each case here takes the link of ONE build, writes its
+//! numbers at random values into the snapshot of that build, and compares the result with
+//! a NEW build at those values: every number and every text of each material, each
+//! geometry key, the rest of each joint and the table of each channel. So a slider that
+//! changes a thing outside its link fails too.
+//!
+//! The run over every example takes minutes, so it is `#[ignore]`d:
+//!
+//! ```text
+//! cargo test -p aitna-wasm --release --test slider_link -- --ignored
+//! ```
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use aitna_core::link::Program;
+use aitna_wasm::BuildSession;
+use serde_json::{json, Value};
+
+/// SplitMix64.
+struct Rng(u64);
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+    fn unit(&mut self) -> f64 {
+        (self.next() >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+/// What the viewport reads of one build.
+struct Built {
+    asset: Value,
+    scene: Value,
+    tracks: Value,
+}
+
+fn built(s: &mut BuildSession) -> Option<Built> {
+    let ir: Value = serde_json::from_str(&s.ir_wire().ok()?).unwrap();
+    ir["asset"].as_object()?;
+    let three = s.realize_three("rest", 64, "[]", true).ok()?;
+    let tracks = serde_json::from_str(&s.channel_tracks(24).ok()?).unwrap();
+    Some(Built {
+        asset: ir["asset"].clone(),
+        scene: serde_json::from_str(&three.manifest()).unwrap(),
+        tracks,
+    })
+}
+
+struct Linked {
+    src: String,
+    base: Built,
+    link: Value,
+    refused: BTreeMap<String, String>,
+}
+
+fn linked(src: &str) -> Option<Linked> {
+    let mut s = BuildSession::new(src, "a.aitna", "{}", "{}");
+    let base = built(&mut s)?;
+    while !s.link_step().is_empty() {}
+    let v: Value = serde_json::from_str(&s.slider_link(true)).unwrap();
+    let refused = (v["refused"].as_array().unwrap().iter())
+        .map(|r| (r[0].as_str().unwrap().into(), r[1].as_str().unwrap().into()))
+        .collect();
+    Some(Linked {
+        src: src.into(),
+        base,
+        link: v["link"].clone(),
+        refused,
+    })
+}
+
+fn close(a: f64, b: f64, scale: f64) -> bool {
+    (a - b).abs() <= 1e-6 * a.abs().max(b.abs()).max(scale)
+}
+
+/// The first difference of two values.
+fn difference(a: &Value, b: &Value, at: &str) -> Option<String> {
+    let say = || Some(format!("{at}: {a} and {b}"));
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => {
+            // a colour or a uniform near 0 is equal below one level of a display
+            let same = close(x.as_f64().unwrap(), y.as_f64().unwrap(), 1e-2);
+            (!same).then(say).flatten()
+        }
+        (Value::Array(x), Value::Array(y)) if x.len() == y.len() => (x.iter().zip(y).enumerate())
+            .find_map(|(i, (x, y))| difference(x, y, &format!("{at}[{i}]"))),
+        (Value::Object(x), Value::Object(y)) if x.keys().eq(y.keys()) => x
+            .iter()
+            .find_map(|(k, x)| difference(x, &y[k], &format!("{at}.{k}"))),
+        _ if a == b => None,
+        _ => say(),
+    }
+}
+
+impl Linked {
+    fn sliders(&self) -> Vec<&str> {
+        self.link["sliders"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect()
+    }
+
+    fn meta(&self, name: &str) -> (f64, [f64; 2]) {
+        let m = &self.base.asset["params"][name];
+        let own = m["value"].as_f64().or(m["default"].as_f64()).unwrap();
+        (
+            own,
+            [
+                m["domain"][0].as_f64().unwrap(),
+                m["domain"][1].as_f64().unwrap(),
+            ],
+        )
+    }
+
+    /// Random values of some of the sliders.
+    fn values(&self, rng: &mut Rng) -> BTreeMap<String, f64> {
+        let all = self.sliders();
+        let one = rng.below(all.len());
+        let mut out = BTreeMap::new();
+        for (i, name) in all.iter().enumerate() {
+            if i == one || rng.below(2) == 0 {
+                let [lo, hi] = self.meta(name).1;
+                out.insert((*name).to_string(), lo + (hi - lo) * rng.unit());
+            }
+        }
+        out
+    }
+
+    /// Compare the link at `values` with a new build. `Ok(false)` when the program holds
+    /// no value there: the viewport then waits for the build.
+    fn check(&self, values: &BTreeMap<String, f64>) -> Result<bool, String> {
+        let program = Program::from_json(&self.link["program"]).expect("a program");
+        let mut point: Vec<f64> = (program.params.iter())
+            .map(|n| values.get(n).copied().unwrap_or_else(|| self.meta(n).0))
+            .collect();
+        let Some(out) = program.eval(&point) else {
+            return Ok(false);
+        };
+        let give = |i: &Value| json!(out[i.as_u64().unwrap() as usize]);
+
+        let mut s = BuildSession::new(&self.src, "a.aitna", &json!(values).to_string(), "{}");
+        let want = built(&mut s).ok_or("the full build failed")?;
+
+        let mut got = self.base.scene["materials"].clone();
+        for (name, places) in self.link["materials"].as_object().unwrap() {
+            for p in places["pbr"].as_array().unwrap() {
+                let path = p[0].as_array().unwrap();
+                let slot = path
+                    .iter()
+                    .fold(&mut got[name]["pbr"], |v, k| match k.as_u64() {
+                        Some(i) => &mut v[i as usize],
+                        None => &mut v[k.as_str().unwrap()],
+                    });
+                *slot = give(&p[1]);
+            }
+            for p in places["constants"].as_array().unwrap() {
+                let at = |k: usize| p[k].as_u64().unwrap() as usize;
+                got[name]["shader"]["constants"][at(0)][at(1)] = give(&p[2]);
+            }
+        }
+        if let Some(d) = difference(&got, &want.scene["materials"], "materials") {
+            return Err(d);
+        }
+        let still = |b: &Built| -> Value {
+            (b.scene["parts"].as_array().unwrap().iter())
+                .map(|p| json!([p["id"], p["geometry"]["key"], p["materials"]]))
+                .collect()
+        };
+        if still(&self.base) != still(&want) {
+            return Err("the meshes differ".into());
+        }
+
+        let ids: Vec<&str> = self.link["joints"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        let list = |b: &Built| b.asset["joints"].as_array().unwrap().clone();
+        for (own, full) in list(&self.base).iter().zip(&list(&want)) {
+            let k = ids.iter().position(|id| own["id"] == *id);
+            let rest = k.map_or(own["rest"].as_f64().unwrap(), |k| out[k]);
+            if !close(rest, full["rest"].as_f64().unwrap(), 1.0) {
+                return Err(format!(
+                    "the rest of {}: {rest} and {}",
+                    own["id"], full["rest"]
+                ));
+            }
+        }
+        let empty = serde_json::Map::new();
+        for (name, track) in want.tracks["channels"].as_object().unwrap_or(&empty) {
+            let own = &self.base.tracks["channels"][name];
+            let clock = program.params.iter().position(|p| p == name);
+            for (i, x) in track["values"].as_array().unwrap().iter().enumerate() {
+                let sample = clock.map(|c| {
+                    let keep = std::mem::replace(&mut point[c], x.as_f64().unwrap());
+                    let v = program.eval(&point);
+                    point[c] = keep;
+                    v
+                });
+                if sample == Some(None) {
+                    return Ok(false);
+                }
+                for (id, full) in track["joints"].as_object().unwrap() {
+                    let got = match (ids.iter().position(|j| j == id), &sample) {
+                        (Some(k), Some(Some(v))) => v[k],
+                        (Some(_), _) => return Err(format!("the table of {name} moves {id}")),
+                        _ => own["joints"][id][i].as_f64().unwrap(),
+                    };
+                    if !close(got, full[i].as_f64().unwrap(), 1.0) {
+                        return Err(format!("{id} at {name} = {x}: {got} and {}", full[i]));
+                    }
+                }
+            }
+        }
+        Ok(true)
+    }
+}
+
+/// An expression of three ratios. Some forms have no program.
+fn expr(rng: &mut Rng, depth: usize) -> String {
+    if depth == 0 || rng.below(6) == 0 {
+        return match rng.below(5) {
+            k @ 0..=2 => ["p", "q", "r"][k].into(),
+            _ => format!("{}", (rng.unit() * 200.0).round() / 100.0),
+        };
+    }
+    let mut e = || expr(rng, depth - 1);
+    let (a, b) = (e(), e());
+    match rng.below(14) {
+        0 | 1 => format!("({a} + {b})"),
+        2 => format!("({a} - {b})"),
+        3 | 4 => format!("({a} * {b})"),
+        5 => format!("({a} / (1.5 + {b} * {b}))"),
+        6 => format!("min({a}, {b})"),
+        7 => format!("max({a}, {b})"),
+        8 => format!("abs({a})"),
+        9 => format!("(-{a})"),
+        10 => format!("sin(3 * {a})"),
+        11 => format!("cos(2 * {a})"),
+        12 => format!("sqrt(abs({a}))"),
+        _ => format!("floor(4 * {a}) / 4"),
+    }
+}
+
+fn program(rng: &mut Rng) -> String {
+    let mut e = || {
+        let depth = 1 + rng.below(3);
+        expr(rng, depth)
+    };
+    // most colours stay in their interval
+    let unit = |a: String| format!("(0.5 + 0.4 * sin({a}))");
+    let size = if e().len() % 9 == 0 {
+        unit(e())
+    } else {
+        "0.5".into()
+    };
+    format!(
+        "thing = shape {{\n  param p: ratio in 0..1 = 0.3\n  param q: ratio in 0..1 = 0.6\n  \
+         param r: ratio in 0..1 = 0.9\n  part base = cube((1, 1, 0.2))\n  \
+         part arm = cube((0.1, 0.1, {size})) |> move((0, 0, 1))\n  \
+         anchor rail = segment((0, 0, 0), (0, 0, 2))\n  \
+         joint lift = slide arm to:rail -> s = {}\n  \
+         finish base with: material(base_colour: ({}, {}, 0.5), metallic: 0.2, roughness: {})\n  \
+         finish arm with: material(base_colour: ({}, 0.3, 0.2), metallic: 0, \
+         roughness: smoothstep(pattern(noise, pitch: 0.05 + 0.1 * {}), 0.2 * {}, 0.95))\n}}\n",
+        unit(e()),
+        unit(e()),
+        unit(e()),
+        unit(e()),
+        unit(e()),
+        unit(e()),
+        unit(e()),
+    )
+}
+
+/// `(programs with a link, points where the link held)`.
+fn random_programs(seed: u64, count: usize) -> (usize, usize) {
+    let mut rng = Rng(seed);
+    let (mut live, mut held) = (0, 0);
+    for k in 0..count {
+        let src = program(&mut rng);
+        let l = linked(&src).unwrap_or_else(|| panic!("{seed}/{k} does not build:\n{src}"));
+        if l.link.is_null() {
+            continue;
+        }
+        live += 1;
+        for _ in 0..3 {
+            let values = l.values(&mut rng);
+            match l.check(&values) {
+                Ok(h) => held += usize::from(h),
+                Err(e) => panic!("{seed}/{k} at {values:?}: {e}\n{src}"),
+            }
+        }
+    }
+    (live, held)
+}
+
+#[test]
+fn a_random_program_gives_the_numbers_of_the_full_build() {
+    let (live, held) = random_programs(1, 40);
+    assert!(
+        live >= 30 && held >= 80,
+        "the test is empty: {live} programs, {held} points"
+    );
+}
+
+fn example(name: &str) -> String {
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../ide/src/examples")
+        .join(name);
+    std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
+}
+
+#[test]
+fn a_wrong_program_fails_the_comparison() {
+    let src = "thing = shape {
+      param p: ratio in 0..1 = 0.3
+      param t: ratio in 0..1 = 0.1
+      part base = cube((1, 1, 0.2))
+      part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))
+      anchor rail = segment((0, 0, 0), (0, 0, 2))
+      joint lift = slide arm to:rail -> s = 0.5 * p
+      finish base with: material(base_colour: (0.2, p * p, 0.5), metallic: 0, roughness: 0.4)
+    }";
+    let l = linked(src).unwrap();
+    let values = BTreeMap::from([("p".to_string(), 0.77)]);
+    assert_eq!(l.check(&values), Ok(true));
+    let steps = l.link["program"]["steps"].as_array().unwrap().len();
+    let mut caught = 0;
+    for k in 0..steps {
+        let mut wrong = linked(src).unwrap();
+        let step = &mut wrong.link["program"]["steps"][k];
+        match step[0].as_str().unwrap() {
+            "const" => step[1] = json!(step[1].as_f64().unwrap() * 1.00001 + 1e-5),
+            "mul" => step[0] = json!("add"),
+            _ => continue,
+        }
+        assert!(
+            wrong.check(&values).is_err(),
+            "step {k} is wrong and nobody saw it"
+        );
+        caught += 1;
+    }
+    assert!(caught >= 3, "{caught}");
+    // a place that the link leaves out
+    let mut short = linked(src).unwrap();
+    short.link["materials"] = json!({});
+    assert!(short.check(&values).is_err());
+}
+
+/// Each of these params reaches a thing that no program says, so the slider waits.
+#[test]
+fn what_a_program_cannot_say_refuses_the_slider() {
+    let with = |body: &str| {
+        format!(
+            "thing = shape {{\n param p: ratio in 0.2..1 = 0.4\n param q: ratio in 0..1 = 0.5\n \
+             part base = cube((1, 1, 0.2))\n {body}\n \
+             finish base with: material(base_colour: (q, 0.5, 0.5), metallic: 0, roughness: 0.4)\n}}"
+        )
+    };
+    for (what, body) in [
+        ("a size", "part b = cube((p, 0.1, 0.1)) |> move((0, 0, 1))"),
+        ("a place of a solid", "part b = cube((0.1, 0.1, 0.1)) |> move((0, p, 1))"),
+        ("both, with a colour",
+         "part b = cube((p, 0.1, 0.1)) |> move((0, 0, 1))\n finish b with: material(base_colour: (p, 0.5, 0.5), metallic: 0, roughness: 0.4)"),
+        ("a random number",
+         "part b = cube((0.1, 0.1, 0.1)) |> move((0, 0, 1))\n finish b with: material(base_colour: (hash(p), 0.5, 0.5), metallic: 0, roughness: 0.4)"),
+        ("the number of copies",
+         "part row = map(count: floor(1 + 3 * p)) of { k: index -> cube((0.1, 0.1, 0.1)) |> move((0.2 * k, 0, 1)) }"),
+    ] {
+        let src = with(body);
+        let l = linked(&src).unwrap_or_else(|| panic!("{what} does not build"));
+        assert!(l.refused.contains_key("p"), "{what}: {:?}", l.refused);
+        assert_eq!(l.sliders(), ["q"], "{what}");
+        assert_eq!(l.check(&BTreeMap::from([("q".to_string(), 0.9)])), Ok(true), "{what}");
+    }
+}
+
+#[test]
+fn the_sliders_of_a_model_with_a_motion() {
+    let l = linked(&example("stewart_platform.aitna")).unwrap();
+    assert_eq!(l.sliders(), ["rx", "ry", "rz", "show", "x", "y", "z"]);
+    let mut rng = Rng(7);
+    for _ in 0..2 {
+        let values = l.values(&mut rng);
+        assert_eq!(l.check(&values), Ok(true), "{values:?}");
+    }
+}
+
+#[test]
+#[ignore = "minutes: run it in release"]
+fn every_example_gives_the_numbers_of_the_full_build() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../ide/src/examples");
+    let mut rng = Rng(11);
+    let (mut sliders, mut held) = (0, 0);
+    let mut names: Vec<_> = (std::fs::read_dir(dir).unwrap())
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n.ends_with(".aitna"))
+        .collect();
+    names.sort();
+    for name in names {
+        let Some(l) = linked(&example(&name)) else {
+            panic!("{name} does not build")
+        };
+        let live = l.sliders().len();
+        sliders += live;
+        for _ in 0..if live > 0 { 6 } else { 0 } {
+            let values = l.values(&mut rng);
+            match l.check(&values) {
+                Ok(h) => held += usize::from(h),
+                Err(e) => panic!("{name} at {values:?}: {e}"),
+            }
+        }
+        eprintln!("{name}: {live} live, {held} points so far");
+    }
+    let (live, points) = random_programs(2, 600);
+    eprintln!("{sliders} sliders of the examples; {live} random programs, {points} points");
+    assert!(sliders >= 28, "{sliders} sliders are instant, and 28 were");
+    assert!(held >= 40, "{held}");
+}

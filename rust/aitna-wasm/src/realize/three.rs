@@ -108,9 +108,10 @@ fn zup(v: [f32; 3]) -> [f32; 3] {
 }
 
 /// A slot that the viewport draws with a shader.
-struct ShaderSlot {
-    low: shader::Lowered,
-    channels: Vec<String>,
+#[derive(PartialEq)]
+pub(super) struct ShaderSlot {
+    pub(super) low: shader::Lowered,
+    pub(super) channels: Vec<String>,
 }
 
 /// The shader of a slot, or `None` when the slot needs the bake. The rules of the
@@ -200,23 +201,76 @@ fn texture_box(pos: &[[f64; 3]]) -> ([f64; 3], [f64; 3]) {
     (lo, [0, 1, 2].map(|k| hi[k] - lo[k]))
 }
 
-/// Whether each part that shows the slot `name` is small enough for a float32
-/// kernel coordinate ([`shader::fits`]).
-fn fits_every_part(parts: &[PartOut], name: &str, base_dir: Option<&Path>) -> bool {
-    parts.iter().all(|p| {
-        let (Some(mesh), Some(pm)) = (&p.mesh, &p.mats) else {
-            return true;
-        };
-        let Some(slot) = pm.slots.iter().find(|s| s.name == name) else {
-            return true;
-        };
-        let Some(trees) = solid_trees(slot, base_dir) else {
-            return true; // a tile reads one unit cell
-        };
-        let space = mesh.texture_space();
-        let (lo, span) = texture_box(space.as_ref().map_or(&mesh.pos, |(p, _)| p));
-        trees.iter().all(|(_, n)| shader::fits(n, lo, span))
+/// A texture-space box: its low corner and its size.
+type TextureBox = ([f64; 3], [f64; 3]);
+
+/// The texture-space box of each part that shows the slot `name`.
+pub(super) fn boxes_of(parts: &[PartOut], name: &str) -> Vec<TextureBox> {
+    parts
+        .iter()
+        .filter_map(|p| {
+            let (mesh, pm) = (p.mesh.as_ref()?, p.mats.as_ref()?);
+            pm.slots.iter().find(|s| s.name == name)?;
+            let space = mesh.texture_space();
+            Some(texture_box(space.as_ref().map_or(&mesh.pos, |(p, _)| p)))
+        })
+        .collect()
+}
+
+/// Whether each part that shows `slot` is small enough for a float32 kernel coordinate
+/// ([`shader::fits`]). A tile reads one unit cell, so it always is.
+fn fits_every_part(
+    slot: &aitna_core::finish::Slot,
+    boxes: impl FnOnce() -> Vec<TextureBox>,
+    base_dir: Option<&Path>,
+) -> bool {
+    solid_trees(slot, base_dir).is_none_or(|trees| {
+        boxes()
+            .iter()
+            .all(|(lo, span)| trees.iter().all(|(_, n)| shader::fits(n, *lo, *span)))
     })
+}
+
+/// The slots that the scene shows, one for each name. A slot with no triangle has no
+/// material (`build_glb`).
+pub(super) fn shown_slots(parts: &[PartOut]) -> Vec<&aitna_core::finish::Slot> {
+    let mut slots: Vec<&aitna_core::finish::Slot> = Vec::new();
+    for p in parts {
+        let (Some(mesh), Some(pm)) = (&p.mesh, &p.mats) else {
+            continue;
+        };
+        for (slot, tris) in pm.slots.iter().zip(triangles_by_slot(Some(pm), mesh)) {
+            if !tris.is_empty() && !slots.iter().any(|s| s.name == slot.name) {
+                slots.push(slot);
+            }
+        }
+    }
+    slots
+}
+
+/// The shader of each slot that has one, by slot name. `boxes` gives [`boxes_of`] a name.
+pub(super) fn shaders_of<'s>(
+    slots: impl IntoIterator<Item = &'s aitna_core::finish::Slot>,
+    boxes: &dyn Fn(&str) -> Vec<TextureBox>,
+    base_dir: Option<&Path>,
+    sets: &mut MetricSets,
+) -> HashMap<String, ShaderSlot> {
+    let mut shaders = HashMap::new();
+    for slot in slots {
+        let mut trial = MetricSets {
+            tiles: sets.tiles.clone(),
+            ..MetricSets::default()
+        };
+        if let Some(s) = shader_of(slot, base_dir, &mut trial) {
+            if trial.tiles.len() < MAX_UV_SETS
+                && fits_every_part(slot, || boxes(&slot.name), base_dir)
+            {
+                sets.tiles = trial.tiles;
+                shaders.insert(slot.name.clone(), s);
+            }
+        }
+    }
+    shaders
 }
 
 /// The materials of the scene, by slot name.
@@ -239,33 +293,13 @@ fn materials_of(
     with_shaders: bool,
 ) -> Materials {
     let mut sets = MetricSets::default();
-    let mut shaders: HashMap<String, ShaderSlot> = HashMap::new();
-    let mut slots: Vec<&aitna_core::finish::Slot> = Vec::new();
-    for p in parts {
-        let (Some(mesh), Some(pm)) = (&p.mesh, &p.mats) else {
-            continue;
-        };
-        // a slot with no triangle has no material (`build_glb`)
-        for (slot, tris) in pm.slots.iter().zip(triangles_by_slot(Some(pm), mesh)) {
-            if tris.is_empty() || slots.iter().any(|s| s.name == slot.name) {
-                continue;
-            }
-            slots.push(slot);
-            if !with_shaders {
-                continue;
-            }
-            let mut trial = MetricSets {
-                tiles: sets.tiles.clone(),
-                ..MetricSets::default()
-            };
-            if let Some(s) = shader_of(slot, base_dir, &mut trial) {
-                if trial.tiles.len() < MAX_UV_SETS && fits_every_part(parts, &slot.name, base_dir) {
-                    sets.tiles = trial.tiles;
-                    shaders.insert(slot.name.clone(), s);
-                }
-            }
-        }
-    }
+    let slots = shown_slots(parts);
+    let mut shaders = if with_shaders {
+        let boxes = |name: &str| boxes_of(parts, name);
+        shaders_of(slots.iter().copied(), &boxes, base_dir, &mut sets)
+    } else {
+        HashMap::new()
+    };
     let size = match rasters {
         Rasters::Preview(px) => Some(px),
         _ => None,
