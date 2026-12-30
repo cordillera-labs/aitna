@@ -28,12 +28,9 @@
  */
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { release, studio } from "../studio.js";
+import { aim, axesOf, cellEnvironment, cellRenderer, cellScene, compileShaders, fit, FOV, outlineOf } from "../cell-stage.js";
+import { release } from "../studio.js";
 import { DirectScene } from "../three-target.js";
-
-const FOV = 28;             // a long lens: variants compare better with less perspective
-const MARGIN = 1.1;
-const OUTLINE = 16;         // support directions that stand for a model's silhouette
 
 const loader = new GLTFLoader();
 const models = new Map();   // cell index -> { root, box, outline, framing }
@@ -50,117 +47,23 @@ function init({ width, height, direction: dir, each: own }) {
   each = !!own;
   if (dir) direction.set(...dir).normalize();
   const canvas = new OffscreenCanvas(width, height);
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  const renderer = cellRenderer(canvas);
   renderer.setSize(width, height, false);
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.NoToneMapping;      // as the live viewport draws
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x212b3a);
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const sky = studio();
-  const env = pmrem.fromEquirectangular(sky);
-  sky.dispose();
-  pmrem.dispose();
-  scene.environment = env.texture;
-  scene.environmentIntensity = 0.62;
-  const key = new THREE.DirectionalLight(0xffffff, 1.6);
-  key.castShadow = true;
-  key.shadow.mapSize.set(1024, 1024);
-  const rim = new THREE.DirectionalLight(0x9fc4ff, 0.6);
-  rim.position.set(-2, 2, 1);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(1, 1),
-    new THREE.ShadowMaterial({ opacity: 0.5 }));
-  floor.receiveShadow = true;
-  scene.add(key, key.target, rim, floor);
+  const env = cellEnvironment(renderer);
   const camera = new THREE.PerspectiveCamera(FOV, width / height, 0.01, 100);
   camera.up.set(0, 0, 1);                 // Aitna is Z-up
-  stage = { renderer, canvas, scene, camera, key, floor, env };
-}
-
-// The screen axes of the shared camera, which never turns during a sheet.
-function screenAxes() {
-  const right = new THREE.Vector3().crossVectors(stage.camera.up, direction);
-  if (right.lengthSq() < 1e-6) right.set(1, 0, 0);
-  right.normalize();
-  return { right, up: new THREE.Vector3().crossVectors(direction, right) };
-}
-
-// The vertices that lie farthest in each of OUTLINE screen directions. They
-// stand for the silhouette: the corners of a bounding box lie far outside a
-// round model, and a camera fitted to them leaves the model small in its cell.
-function outlineOf(root) {
-  const { right, up } = screenAxes();
-  const best = Array.from({ length: OUTLINE }, (_, i) => {
-    const angle = (2 * Math.PI * i) / OUTLINE;
-    return { x: Math.cos(angle), y: Math.sin(angle), reach: -Infinity, point: new THREE.Vector3() };
-  });
-  const v = new THREE.Vector3();
-  const local = new THREE.Matrix4();
-  root.traverse((o) => {
-    const positions = o.isMesh && o.geometry.getAttribute("position");
-    if (!positions) return;
-    for (let copy = 0; copy < (o.isInstancedMesh ? o.count : 1); copy++) {
-      local.copy(o.matrixWorld);
-      if (o.isInstancedMesh) { const m = new THREE.Matrix4(); o.getMatrixAt(copy, m); local.multiply(m); }
-      for (let i = 0; i < positions.count; i++) {
-        v.fromBufferAttribute(positions, i).applyMatrix4(local);
-        const x = v.dot(right), y = v.dot(up);
-        for (const b of best) {
-          const reach = b.x * x + b.y * y;
-          if (reach > b.reach) { b.reach = reach; b.point.copy(v); }
-        }
-      }
-    }
-  });
-  return best.map((b) => b.point);
+  stage = { renderer, canvas, camera, env, ...cellScene(env) };
 }
 
 // Fit the camera to every silhouette of `shown`, whose box is `union`: centre them on the screen, and take the
 // smallest distance that shows them all.
 function frame(shown, union) {
-  const { camera, key } = stage;
+  const { camera, light } = stage;
   const centre = union.getCenter(new THREE.Vector3());
   const radius = Math.max(1e-4, union.getSize(new THREE.Vector3()).length() / 2);
-  const { right, up } = screenAxes();
-  const points = [...shown].flatMap((m) => m.outline).map((p) => {
-    const q = p.clone().sub(centre);
-    return { x: q.dot(right), y: q.dot(up), z: q.dot(direction) };
-  });
-  const tanV = Math.tan(THREE.MathUtils.degToRad(FOV / 2)) / MARGIN;
-  const tanH = tanV * camera.aspect;
-  let sx = 0, sy = 0, distance = radius;
-  for (let pass = 0; pass < 4; pass++) {
-    distance = radius * 0.1;
-    for (const p of points) {
-      distance = Math.max(distance, p.z + Math.abs(p.x - sx) / tanH, p.z + Math.abs(p.y - sy) / tanV);
-    }
-    const xs = points.map((p) => (p.x - sx) / (distance - p.z));
-    const ys = points.map((p) => (p.y - sy) / (distance - p.z));
-    sx += (Math.max(...xs) + Math.min(...xs)) / 2 * distance;
-    sy += (Math.max(...ys) + Math.min(...ys)) / 2 * distance;
-  }
-  const target = centre.clone().addScaledVector(right, sx).addScaledVector(up, sy);
-  camera.position.copy(target).addScaledVector(direction, distance);
-  camera.lookAt(target);
-  camera.near = Math.max(radius * 0.01, distance - radius * 2.5);
-  camera.far = distance + radius * 12;
-  camera.updateProjectionMatrix();
-
-  key.position.copy(centre).add(new THREE.Vector3(0.7, -1.2, 2.2).normalize()
-    .multiplyScalar(radius * 4));
-  key.target.position.copy(centre);
-  const s = key.shadow.camera;
-  s.left = s.bottom = -radius * 1.6;
-  s.right = s.top = radius * 1.6;
-  s.near = radius * 0.5;
-  s.far = radius * 9;
-  s.updateProjectionMatrix();
-  key.shadow.normalBias = radius * 0.01;
-  key.shadow.bias = -0.0009;
-  stage.floor.scale.setScalar(radius * 12);
+  const points = [...shown].flatMap((m) => m.outline);
+  aim(camera, fit(points, centre, radius, axesOf(direction), camera.aspect), direction, radius);
+  light(centre, radius);
 }
 
 function draw(index) {
@@ -236,18 +139,7 @@ async function fromSnapshot(three, pose = []) {
     for (const mesh of partMeshes.get(name) || []) mesh.matrix.premultiply(move);
   }
   const { renderer, camera, scene } = stage;
-  let refused = "";
-  renderer.debug.onShaderError = (gl, program, vertex, fragment) => {
-    refused = gl.getShaderInfoLog(fragment) || "the driver refused a pattern";
-  };
-  await renderer.compileAsync(root, camera, scene);
-  root.traverse((o) => {
-    for (const m of [o.material].flat()) {
-      if (m) renderer.properties.get(m).currentProgram?.getUniforms();
-    }
-  });
-  renderer.debug.onShaderError = null;
-  if (refused) { release(root); throw new Error(refused); }
+  try { await compileShaders(renderer, root, camera, scene); } catch (error) { release(root); throw error; }
   return root;
 }
 
@@ -259,7 +151,7 @@ async function add({ index, buf, three, pose }) {
     root.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
     const box = new THREE.Box3().setFromObject(root);
     if (box.isEmpty()) throw new Error("the model has no visible geometry");
-    models.set(index, { root, box, outline: outlineOf(root), framing: null, parts: each ? partBoxes(root) : undefined });
+    models.set(index, { root, box, outline: outlineOf(root, axesOf(direction)), framing: null, parts: each ? partBoxes(root) : undefined });
     if (!each && !union.containsBox(box)) {
       union.union(box);
       framing++;
