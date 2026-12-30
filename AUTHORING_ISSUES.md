@@ -6455,7 +6455,8 @@ parts differed, and only in this. The speedway uses `polyline` of two points now
 
 **Kind:** a silent change of size (measured in Rust; Blender has the same limit) · found with `bombe_chest` (2026-12-29)
 
-**STATUS — OPEN.** The message waits on Alex.
+**STATUS — BUILT 2026-12-30 (`W-CUT-NARROW`, both kernels).** It speaks from 2 % of the width, and it gives the width that is built. It
+names the middle of the edge that sets the limit, in the frame of the part, and its length.
 
 ```aitna
 t = shape { part p = bevel(sphere(1) ∩ box((-0.4, -2, 0.3), (0.4, 0, 0.9)), radius: 0.03) }
@@ -6931,7 +6932,7 @@ t = shape {
 The corner of the bar is 0.001 from the end of one facet. That facet goes on above and below the bar, so none of its edges vanishes, and
 the limit of the cut does not see it. The cut takes the strip between the corner and the end of the facet, and goes 0.009 past it. The
 facet then lies on itself, with a part that looks inward: 0.003 of area in Rust, and two black marks in Blender. The mesh is closed, so no
-gate and no message reports it.
+gate and no message reports it. The release 0.2.0 has the same fold, and its review has no row for it either.
 
 **Proposed fix.** The offset outline of a face must not cross itself, also for a face with one outline. `boundary_is_simple` tests this for
 a face with a hole only (`W-CUT-WIDE`).

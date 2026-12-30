@@ -320,7 +320,8 @@ fn cut(
         let mut lim = f64::INFINITY;
         let on_curve: HashMap<(u32, u32), ()> =
             face_edges.iter().filter(|e| e.angle <= ANGLE_LIMIT).map(|e| ((e.a, e.b), ())).collect();
-        let mut limits: Vec<(f64, bool)> = Vec::new(); // under `w`, and if it is one of a facet
+        // under `w`: the limit, if it is one of a facet, and the ends of the edge
+        let mut limits: Vec<(f64, bool, Vec3, Vec3)> = Vec::new();
         let mut joins: Vec<(Vec3, Vec3)> = Vec::new(); // the smooth end of such a facet, and the other
         let mut pt: HashMap<(u32, u32), Vec3> = HashMap::new();
         for c in &corners {
@@ -360,7 +361,7 @@ fn cut(
                                 // a crease between two curves: a join there makes both coarse
                                 _ => {}
                             }
-                            limits.push((at, wall != [false; 2] || turn != [false; 2]));
+                            limits.push((at, wall != [false; 2] || turn != [false; 2], a, b));
                         }
                     }
                 }
@@ -380,9 +381,14 @@ fn cut(
         if whole_width && lim < w * (1.0 - 1e-9) {
             return Ok(None);
         }
-        let mut least = limits.iter().filter(|(at, _)| *at <= lim * (1.0 + 1e-6)).peekable();
+        let mut least = limits.iter().filter(|(at, ..)| *at <= lim * (1.0 + 1e-5)).peekable();
         if least.peek().is_some() {
-            note_narrow_cut(width, lim, least.all(|(_, facet)| *facet));
+            let least: Vec<_> = least.collect();
+            let q = |x: f64| libm::rint(x * 1e4) as i64;
+            let edge = least.iter().map(|(_, _, a, b)| (muls(add(*a, *b), 0.5), norm(sub(*b, *a))));
+            let (at, long) = edge.min_by_key(|(at, _)| at.map(q)).expect("a limit");
+            let facet = least.iter().all(|l| l.1);
+            note_narrow_cut(NarrowCut { asked: width, built: lim, facet, at, long });
         }
         if !inner.is_empty() && lim < w * (1.0 - 1e-9) {
             // a stop is as long as the cut is wide, so its tip moves too
@@ -1042,9 +1048,20 @@ thread_local! {
 }
 
 thread_local! {
-    /// The `(width, width that is built, true when a facet of a curve is the limit)` of the cut
-    /// that lost the largest part of its width since the last [`take_narrow_cut`].
-    static NARROW_CUT: std::cell::Cell<Option<(f64, f64, bool)>> = const { std::cell::Cell::new(None) };
+    /// The cut that lost the largest part of its width since the last [`take_narrow_cut`].
+    static NARROW_CUT: std::cell::Cell<Option<NarrowCut>> = const { std::cell::Cell::new(None) };
+}
+
+/// A cut that is built narrower than its source says.
+#[derive(Clone, Copy)]
+pub(crate) struct NarrowCut {
+    pub asked: f64,
+    pub built: f64,
+    /// The edge that sets the limit is a facet of a curve.
+    pub facet: bool,
+    /// The middle of that edge, in the frame of the part, and its length.
+    pub at: Vec3,
+    pub long: f64,
 }
 
 /// A cut that keeps this part of its width, or more, says nothing: `W-CUT-NARROW`.
@@ -1052,14 +1069,14 @@ const TOLD: f64 = 0.98;
 
 /// Take, and clear, the worst cut of this thread that the clamp made narrower than its source
 /// says. `W-CUT-NARROW` reads it for each part.
-pub(crate) fn take_narrow_cut() -> Option<(f64, f64, bool)> {
+pub(crate) fn take_narrow_cut() -> Option<NarrowCut> {
     NARROW_CUT.with(std::cell::Cell::take)
 }
 
-fn note_narrow_cut(asked: f64, built: f64, facet: bool) {
-    let left = |(a, b, _): (f64, f64, bool)| b / a;
-    if NARROW_CUT.with(|c| c.get().is_none_or(|n| built / asked < left(n))) {
-        NARROW_CUT.with(|c| c.set(Some((asked, built, facet))));
+fn note_narrow_cut(cut: NarrowCut) {
+    let left = |n: NarrowCut| n.built / n.asked;
+    if NARROW_CUT.with(|c| c.get().is_none_or(|n| left(cut) < left(n))) {
+        NARROW_CUT.with(|c| c.set(Some(cut)));
     }
 }
 

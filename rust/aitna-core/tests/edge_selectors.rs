@@ -97,6 +97,8 @@ fn a_cut_that_is_built_narrower_speaks() {
         let Some(msg) = msg else { continue };
         assert!(built.is_none_or(|b| msg.contains(b)), "{solid} {cut}: {msg}");
         assert_eq!(msg.contains("The kernel causes"), kernel, "{solid} {cut}: {msg}");
+        let edge = "the edge at (-0.5, -0.5, 0) is only 0.06000 long";
+        assert_eq!(msg.contains(edge), solid.contains("0.06"), "{solid} {cut}: {msg}");
     }
 }
 

@@ -1254,9 +1254,11 @@ fn cut_wide_advisory(part: &str, (width, fits): (f64, f64)) -> Advisory {
 /// `W-CUT-NARROW` — the kernel builds a `bevel` or a `round` narrower than its source says
 /// (`realize.py::cut_narrow_advisories`). `facet` tells a limit of the kernel from one of the
 /// shape. The kernel does not know if a wider cut fits past the facet, and the message says so.
-fn cut_narrow_advisory(part: &str, (width, built, facet): (f64, f64, bool)) -> Advisory {
-    let (dw, db) = (digits(width), digits(built));
+fn cut_narrow_advisory(part: &str, cut: crate::bevel::NarrowCut) -> Advisory {
+    let crate::bevel::NarrowCut { asked, built, facet, at: [x, y, z], long } = cut;
+    let (da, db, dl) = (digits(asked), digits(built), digits(long));
     let built = down(built);
+    let [x, y, z] = [x, y, z].map(|v| libm::rint(v * 1e4) / 1e4 + 0.0); // no `-0`
     let why = if facet {
         "The cut stops at the end of one facet of a curve. The kernel causes this limit, so a \
          wider cut can fit. See first if the part is thick enough there for the width."
@@ -1268,8 +1270,9 @@ fn cut_narrow_advisory(part: &str, (width, built, facet): (f64, f64, bool)) -> A
         code: "W-CUT-NARROW".into(),
         parts: vec![part.to_string()],
         msg: format!(
-            "part '{part}' has a `bevel` or a `round` of width {width:.dw$}, and it is built \
-             {built:.db$} wide. {why}"
+            "part '{part}' has a `bevel` or a `round` of width {asked:.da$}, and it is built \
+             {built:.db$} wide: the edge at ({x}, {y}, {z}) is only {long:.dl$} long. All edges of \
+             one cut share the smallest width. {why}"
         ),
     }
 }

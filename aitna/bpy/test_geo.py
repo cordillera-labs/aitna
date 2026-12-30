@@ -6829,6 +6829,7 @@ def test_edge_selectors():
             f"{cut}: the review says that {fits} fits: {got}")
     # W-CUT-NARROW: the width that is built, and where the limit is (AF-393)
     slab, kernel = "cube((1, 1, 0.06))", "The kernel causes"
+    edge = "the edge at (-0.5, -0.5, 0) is only 0.06000 long"
     handle = "cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.2)) |> move((0.15, 0, 0)))"
     notch = "cyl(0.1, 0.2) ∖ (cube((0.3, 0.05, 0.4)) |> move((0.15, 0.003, 0)))"
     pipes = "cyl(0.1, 0.3) ∪ (cyl(0.05, 0.4) |> rotx(pi / 2))"
@@ -6840,7 +6841,8 @@ def test_edge_selectors():
                                  (pipes, "round(0.01)", "0.000432", True)):
         got = advisory("W-CUT-NARROW", s, cut)
         (PASS if len(got) == (built is not None)
-         and all(built in m and facet == (kernel in m) for m in got) else FAIL).append(
+         and all(built in m and facet == (kernel in m) and (s == slab) == (edge in m)
+                 for m in got) else FAIL).append(
             f"{s} {cut}: the review says that it is built {built}: {got}")
     # W-CUT-MISS: two cuts in a chain whose edges meet, and two whose edges do not (AF-219)
     for b, c, want in (("(1, 0, 0)", "(0, -1, 0)", True), ("(0, 0, -1)", "(0, 1, 0)", False)):

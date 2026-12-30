@@ -479,7 +479,7 @@ round/offset sel? r : Solid|Surface{Planar} → (row unchanged)  (selective via 
                       A width at which an edge of a face vanishes is the limit of ALL cuts of the
                       call. The kernel builds a wider cut at that width. When this takes more than
                       2 % of the width, the review gives `W-CUT-NARROW` with the width that is
-                      built. It also says if the edge is a facet of a curve: then the kernel
+                      built and the place of that edge. It also says if the edge is a facet of a curve: then the kernel
                       causes the limit, and a wider cut can fit.
 edge @ lo..hi : Path{Incident} → Path{Incident}   (a part of an edge of a solid, 0 ≤ lo < hi ≤ 1)
                       Fractions of the LENGTH of the path. Fraction 0 is the end that is first in
