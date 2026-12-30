@@ -1502,12 +1502,31 @@ BOUNDARY = [
     ("fn_default_count_fraction",
      "fn row(n: count = 2.5): Group = linear(count: n, offset: (1, 0, 0)) of { cube(0.1) }\n"
      "s = shape {\n  part a = row(3)\n}\n", "E-ARG"),
-    ("whole_counts_accepted",
-     "fn row(n: count, k: index): Group = linear(count: n, offset: (1, 0, 0)) of { cube(0.1 * k) }\ns = shape {\n  param w: distance in 1..3 = 2\n  param n: count in 1..9 = 5\n"
+    ("count_can_have_a_fraction",
+     "fn when(a: Scalar): Scalar = max(0, 1 - abs(a))\nfn half(n: count): count = n / 2\n"
+     "fn row(n: count, k: index): Group = linear(count: n, offset: (1, 0, 0)) of { cube(0.1) }\n"
+     "sub = shape {\n  param m: count in 1..9 = 2\n  part a = cube(m * 0.1)\n}\n"
+     "s = shape {\n  param w: distance in 1..3 = 2\n  param n: count in 1..9 = 5\n  let third: count = w / 3\n"
      "  part a = linear(count: w / 0.3, offset: (0.3, 0, 0)) of { cube(0.1) }\n"
-     "  part b = ring(count: n / 2, radius: 1) of { cube(0.1) }\n"
+     "  part b = ring(count: n / 2, radius: 1) of { cube(0.1) }\n  part c = map(when(n)) of { i: index -> cube(0.1) }\n"
+     "  part d = row(n * 0.5, w)\n  part e = sub(m: w)\n  part f = prism(n + 0.5, 1, 1)\n}\n", "E-ARG"),
+    ("fn_param_with_no_whole_sort",
+     "fn row(n: Scalar): Group = linear(count: 2 * n, offset: (1, 0, 0)) of { cube(0.1) }\n"
+     "s = shape {\n  part a = row(3)\n}\n", "E-ARG"),
+    ("whole_counts_accepted",
+     "fn when(a: index, k: index): count = max(0, 1 - abs(a - k))\n"
+     "fn row(n: count, k: index): Group = linear(count: n, offset: (1, 0, 0)) of { cube(0.1 * k) }\n"
+     "fn pair(n: count): count = {\n  let twice = 2 * n\n  result twice - 1\n}\n"
+     "s = shape {\n  param w: distance in 1..3 = 2\n  param n: count in 1..9 = 5\n  param style: choice in <0, 1, 2> = 1\n"
+     "  let m = 2 * n\n  let cells: count = ceil(w / 0.3)\n"
+     "  part a = linear(count: floor(w / 0.3), offset: (0.3, 0, 0)) of { cube(0.1) }\n"
+     "  part b = ring(count: m - 1, radius: 1) of { i: index -> map(count: i * 2 + 1) of { j: index -> cube(0.1) |> move((0, 0, j)) } }\n"
      "  part c = ring(count: 0.1 * 30, radius: 1) of { cube(0.1) }\n  part d = prism(6.0, 1, 1)\n"
-     "  part e = ring(count: 0, radius: 1) of { cube(0.1) }\n  part f = row(n / 2, 0.5)\n}\n", "CLEAN"),
+     "  part e = ring(count: 0, radius: 1) of { cube(0.1) }\n  part f = row(floor(n / 2), n - 1)\n"
+     "  part g = map(when(style, 1) * cells) of { i: index -> cube(0.1) |> move((i, 0, 0)) }\n"
+     "  part h = map(min(mod(n, 3), 1)) of { i: index -> cube(0.1) |> move((i, 0, 0)) }\n"
+     "  part k = map(count: n > 3) of { i: index -> cube(0.1) |> move((i, 0, 0)) }\n"
+     "  part l = ring(count: pair(n), radius: 2) of { cube(0.1) }\n}\n", "CLEAN"),
     ("fn_arg_count_for_distance",
      "fn rod(r: distance): Solid = cube(r)\ns = shape {\n  param n: count in 1..4 = 2\n  part a = rod(n + 1)\n}\n",
      "E-SORT"),

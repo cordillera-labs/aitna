@@ -468,16 +468,44 @@ WHOLE_ARGS = {
 }
 
 
-def not_whole(head, name, v):
-    """The E-ARG text for the constant `v` that is no whole number of 0 or more, in the argument
-    `name` of `head`, or None (AF-447). Rust twin: `signatures.rs::not_whole`."""
-    said = f"the `{name}:` of `{head}`" if name else f"`{head}`"
+def whole_slot(head, name):
+    """The first words of the two texts below, for the argument `name` of `head`."""
+    return (f"the `{name}:` of `{head}`" if name else f"`{head}`") + " takes a whole number"
+
+
+def not_whole(said, v):
+    """The E-ARG text for the constant `v` that is no whole number of 0 or more, where `said`
+    expects a count, or None (AF-447). Rust twin: `signatures.rs::not_whole`."""
     if v <= -1e-9:
-        return f"{said} takes a whole number of 0 or more, and this is {_short(v)}"
+        return f"{said} of 0 or more, and this is {_short(v)}"
     if v >= 1e15 or abs(v - round(v)) <= 1e-9 * max(v, 1.0):
         return None
     low = math.floor(v)
-    return f"{said} takes a whole number, and this is {_short(v)}: write {low} or {low + 1}"
+    return f"{said}, and this is {_short(v)}: write {low} or {low + 1}"
+
+
+def built_fraction(head, name, v):
+    """The E-ARG text of a build for a count of the value `v` that has a fraction, or None. The
+    checker does not see each one: the element of a list has no declared sort. Rust twin:
+    `signatures.rs::built_count`."""
+    v = float(v)
+    if not math.isfinite(v) or abs(v) >= 1e15 or abs(v - round(v)) <= 1e-9 * max(abs(v), 1.0):
+        return None
+    return f"{whole_slot(head, name)}, and its value is {_short(v)}: write `floor(…)` or `ceil(…)`"
+
+
+def maybe_fraction(said, shown, loose):
+    """The E-ARG text for the expression `shown` (None when it has no short text), which can have a
+    fraction, where `said` expects a count. `loose` is `("param" | "fn", name)` when a declaration
+    repairs it, or None (AF-447). Rust twin: `signatures.rs::maybe_fraction`."""
+    short = shown if shown is not None and len(shown) <= 40 else None
+    said = f"{said}, and {f'`{short}`' if short else 'this'} can have a fraction: "
+    x = short or "…"
+    if loose is None:
+        return f"{said}write `floor({x})` or `ceil({x})`"
+    kind, what = loose
+    return (said + (f"declare `{what}: count` or `{what}: index`" if kind == "param" else f"let the fn `{what}` give a `count`")
+            + f", or write `floor({x})`")
 
 
 def _short(x):

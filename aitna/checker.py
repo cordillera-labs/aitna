@@ -30,7 +30,7 @@ from .types import (Type, T, group_of, range_of, subtype, accepts, DIM, AXIS,
                     RANGE, SCALAR, VEC, BOOL, NUMERIC, EASE, MATERIAL, TEXTURE, STRING,
                     ANGLE, DISTANCE, LENGTH, COUNT, INDEX, SCALE, RATIO,
                     FACES, EDGES, UNBOUNDED, PLANAR, CLOSED, ONESIDED, TWOSIDED,
-                    FRAMED, UNIFORM, INCIDENT, RIGGED, SPINE, CHARTED, WHOLE, COUNTED, is_shape)
+                    FRAMED, UNIFORM, INCIDENT, RIGGED, SPINE, CHARTED, WHOLE, COUNTED, INTEGRAL, is_shape)
 import functools
 import math as _math
 from . import fmath as _fmath
@@ -1064,6 +1064,8 @@ class Checker:
         if not st.ann:
             return
         self._check_sort_name(st.ann, f"`{st.name}`", st)
+        if st.ann.lower() in ("count", "index"):
+            self._check_whole(f"`{st.name}` is a `{st.ann}`", st.expr, ty)
         want = ann_sort(st.ann)
         if want is None or ty.sort in ("Any",):
             return
@@ -1318,8 +1320,9 @@ class Checker:
                 vocab.arg_sort_error(kind, h, name, ann, ty.sort)
             if msg is not None:
                 self.err("E-SORT", msg, e)
-            elif kind == "fn" and (ann or "").lower() == "count":   # a shape: `_check_shape_values`
-                self._check_whole(h, name, arg)
+            elif (ann or "").lower() in ("count", "index") \
+                    and (kind == "fn" or self._plain_number(arg) is None):  # `_check_shape_values`
+                self._check_whole(vocab.whole_slot(h, name), arg, ty)
 
         for i, a in enumerate(pos):
             one(*(params[i] if i < len(params) else (None, None)), a)
@@ -2735,13 +2738,51 @@ class Checker:
         for name, i in vocab.WHOLE_ARGS.get(h, ()):
             n = e.named.get(name) or (e.pos[i] if i is not None and i < len(e.pos) else None)
             if n is not None:
-                self._check_whole(h, name, n)
+                self._check_whole(vocab.whole_slot(h, name), n)
 
-    def _check_whole(self, h: str, name: str, n):
+    def _check_whole(self, said: str, n, t=None):
+        """E-ARG for an expression that is not known to be whole, where `said` expects a count.
+        The sorts `count` and `index` are the proof, so each value that gets one is checked too.
+        `t` is the type of `n`, if the caller has it."""
         v = self._plain_number(n)
-        msg = None if v is None else vocab.not_whole(h, name, v)
+        if v is None and t is None:
+            t = self._infer_quiet(n)
+        if v is not None:
+            msg = vocab.not_whole(said, v)
+        elif _units.integral(t) or t.sort not in (*NUMERIC, "Any"):
+            return
+        else:
+            loose = self._loose(n)
+            if t.sort == "Any" and loose is None:
+                return                      # another error, or an import
+            msg = vocab.maybe_fraction(said, _picks.text_of(n), loose)
         if msg:
             self.err("E-ARG", msg, n)
+
+    def _loose(self, n, depth=0):
+        """`("param" | "fn", name)` of the first number in `n` whose sort does not say if it is
+        whole, and that a declaration as `count` repairs; else None."""
+        if depth > 32:
+            return None
+        if isinstance(n, A.Name):
+            b = self.lookup(n.id)
+            if b is None or b[1].sort != "Any":
+                return None
+            return ("param", n.id) if b[0] == "arg" else self._loose(self._resolve_let_expr(n.id), depth + 1)
+        if isinstance(n, A.Call):
+            b = self.lookup(n.head)
+            if b is not None:
+                return ("fn", n.head) if b[0] == "fn" and b[1].sort == "Any" else None
+            if n.head not in ("abs", "min", "max", "mod"):
+                return None
+            kids = n.pos
+        elif isinstance(n, A.Unary) and n.op == "neg":
+            kids = [n.operand]
+        elif isinstance(n, A.Bin) and n.op in ("+", "-", "*"):
+            kids = [n.left, n.right]
+        else:
+            return None
+        return next((x for x in (self._loose(k, depth + 1) for k in kids) if x), None)
 
     def _check_vector_args(self, e: A.Call, h: str):
         """E-SORT for one number where a built-in head reads a vector: `move(1)`."""
@@ -4306,12 +4347,19 @@ class Checker:
                 self.err("E-DELIM",
                          f"param '{st.name}' domain must be <a,b,c> (choice) or lo..hi "
                          f"(range) (§16)", st)
-        self.bind(st.name, "param", T(PARAM_KIND_SORT.get(st.kind, SCALAR)))
+        ptype = T(PARAM_KIND_SORT.get(st.kind, SCALAR))
+        if ptype.sort == SCALAR and isinstance(st.domain, A.ChoiceSet):
+            picks = [self._plain_number(it) for it in st.domain.items]
+            if None not in picks and all(float(v).is_integer() for v in picks):
+                ptype = ptype.add(INTEGRAL)
+        self.bind(st.name, "param", ptype)
         if st.default is not None and st.kind in PARAM_KINDS - {"choice"}:   # else a row of its own
             msg = vocab.arg_sort_error("param", st.name, st.name, st.kind,
                                        self._infer_quiet(st.default).sort)
             if msg is not None:
                 self.err("E-SORT", msg.replace("this argument", "its default"), st.default)
+            elif st.kind in ("count", "index") and self._plain_number(st.default) is None:
+                self._check_whole(f"param `{st.name}` is a `{st.kind}`", st.default)
         if st.kind == "choice":
             self._choice_of_things(st)
         self.check_param_domain(st)
@@ -4718,6 +4766,9 @@ class Checker:
         msg = None if self._fn_valued(st.body) else vocab.result_sort_error(st.name, st.ret, ty.sort)
         if msg is not None:
             self.err("E-SORT", msg, st)
+        elif (st.ret or "").lower() in ("count", "index"):
+            body = st.body.result if isinstance(st.body, A.Block) else st.body
+            self._check_whole(f"fn `{st.name}` gives a `{st.ret}`", body, ty)
         self.pop()
 
     def _check_fn_defaults(self, st: A.FnStmt):
@@ -4730,8 +4781,8 @@ class Checker:
             msg = vocab.arg_sort_error("fn", st.name, pn, pann, self.infer(e).sort)
             if msg is not None:
                 self.err("E-SORT", msg.replace("this argument", "its default"), e)
-            elif (pann or "").lower() == "count":
-                self._check_whole(st.name, pn, e)
+            elif (pann or "").lower() in ("count", "index"):
+                self._check_whole(vocab.whole_slot(st.name, pn), e)
             if self.ann_type(pann).sort == ANGLE:
                 self._lint_plain_angle(f"the default of `{pn}` of `{st.name}`", e)
         circle = _fn_defaults.circle(st)
@@ -6222,7 +6273,7 @@ class Checker:
             else:
                 self._check_sort_name(pann, f"`{pn}`", e)
                 pt = self.ann_type(pann)
-            self.bind(pn, "arg", pt)
+            self.bind(pn, "binder", pt)
         ty = self.infer(e.body)
         self.pop()
         return ty

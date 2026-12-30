@@ -8,7 +8,7 @@
 //! (slide: absolute, travel: fraction) and the checker warns W-DOF-UNITS.
 
 use crate::ast::{Dof, Expr, ExprKind, Stmt, StmtKind};
-use crate::types::{is_numeric, t, Type, COUNT, INDEX, RATIO, SCALAR, WHOLE};
+use crate::types::{is_numeric, t, Type, BOOL, COUNT, INDEX, INTEGRAL, RATIO, SCALAR, WHOLE};
 
 /// Numeric kinds that mean "fraction of the extent".
 pub const RATIO_KINDS: &[&str] = &["ratio"];
@@ -112,7 +112,15 @@ pub fn join(op: &str, a: &Type, b: &Type) -> Type {
     if whole && a.sort != COUNT && b.sort != COUNT {
         return t(SCALAR, &[WHOLE]);
     }
-    Type::new(kind_join(op, &a.sort, &b.sort, whole))
+    let sort = kind_join(op, &a.sort, &b.sort, whole);
+    let known = sort != COUNT && matches!(op, "+" | "-" | "*") && integral(a) && integral(b);
+    t(sort, if known { &[INTEGRAL] } else { &[] })
+}
+
+/// Has a value of this type no fraction? `false` says that the type does not know
+/// (`units.integral`).
+pub fn integral(x: &Type) -> bool {
+    [COUNT, INDEX, BOOL].contains(&x.sort.as_str()) || x.has(WHOLE) || x.has(INTEGRAL)
 }
 
 fn whole_or_count(x: &Type) -> bool {
@@ -130,7 +138,8 @@ pub fn integer_fn(h: &str, args: &[Type]) -> Type {
     }
     let whole = matches!(h, "floor" | "ceil")
         || matches!(h, "abs" | "min" | "max" | "mod") && args.iter().all(whole_or_count);
-    t(SCALAR, if whole { &[WHOLE] } else { &[] })
+    let known = matches!(h, "abs" | "min" | "max" | "mod") && args.iter().all(integral);
+    t(SCALAR, if whole { &[WHOLE] } else if known { &[INTEGRAL] } else { &[] })
 }
 
 /// `a`/`b` are always one of [`crate::types::NUMERIC`]'s `&'static str`

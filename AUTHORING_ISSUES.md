@@ -7803,20 +7803,15 @@ In 70,800 programs with one token too many, Rust alone accepted 188 before and a
 
 **Kind:** a silent error · both checkers · found in a review of AF-445 (2026-12-30)
 
-**STATUS — FIXED for a constant (2026-12-30). A computed count is rounded, as the spec says.**
+**STATUS — FIXED (2026-12-30).** See DECISIONS, "A count is never rounded".
 
 `radial(count: 1.5, radius: 0.5) of { … }` and `count: 2.4` both built 2 copies. Each head with a count did the same in both kernels:
 `linear`, `ring`, `radial`, `map`, `chain`, `scatter`, `grid`, `panel`, `fracture`, `bevel` (`segments:`, `cuts:`), `prism`, `ngon` and
-`steps`. `steps(4.5)` cut the fraction off, and the others rounded.
+`steps`. `steps(4.5)` cut the fraction off, and the others rounded. `fn row(n: count)` accepted `row(2.5)`, and `count: -3` made no
+copies with no message.
 
-A constant that is not whole is now `E-ARG`, with the two whole numbers beside it. A constant is a number, arithmetic of numbers, or a
-`let` of one. The Rust checker did not follow a `let` at the top of the file in such checks, and now it does.
+An expression that is not known to be whole is now `E-ARG` where a count is expected, with `floor(…)` and `ceil(…)` in the text, or the
+declaration that is the cause. The Rust checker did not follow a `let` at the top of the file in such checks, and now it does.
 
-**A computed count.** `count: length / pitch` is rounded, half to even, with no message. In the 1,449 `.aitna` files of the repository
-only two probes rounded a count at the values that they declare, and they did it on purpose. With random values for the params, inside
-their ranges, 267 programs compiled and none rounded a count. So a refusal would break no program that we have. But a slider for `length` would then stop the
-build at most of its values, and the author would not see it before a person moves the slider. The rounding stays, unless a ruling
-changes it.
-
-**With it, for a constant:** a negative count, `ring(count: -3, …)`, made no copies with no message, and `fn row(n: count)` accepted
-`row(2.5)`, although a shape with the same param refused it. Both are `E-ARG` now. A count of 0 stays legal.
+Eight programs needed an edit, and no GLB file of them moved. In six the repair is a more exact declaration, `fn when_is(…): count` for
+`: Scalar`. `speedway` gave a param that it declared `index` the value `n + (0.1 + 3 * i) / 12.2`. Two probes tested the rounding.

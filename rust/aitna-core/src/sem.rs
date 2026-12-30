@@ -133,13 +133,13 @@ use crate::relations::{self, ReplacedKind};
 use crate::rigmath::DEFAULT_PERIOD;
 use crate::signature_table::ANGLE_ARGS;
 use crate::signatures::{domain_error, result_sort_error, sort_name_error, angle_in_degrees, arg_sort_error, of_error, OF_HEADS, degrees_repair, needs_error, builds_mesh_named, builds_mesh_operand, fn_args_error, lone_list_error, operand_names, signature_error, strut_error, two_sizes,
-    count_slot_error, distance_slots, INSET_SIZE, NO_SIZE, UserCall, LONE_LIST, connect_error, minus_error, not_whole, number_for_vector, whole_args, two_sides_error, rotate_axis_error, vector_args, MIRROR_AXIS, word_error, WITH_STRUT,
+    count_slot_error, distance_slots, INSET_SIZE, NO_SIZE, UserCall, LONE_LIST, connect_error, minus_error, maybe_fraction, not_whole, number_for_vector, whole_args, whole_slot, Loose, two_sides_error, rotate_axis_error, vector_args, MIRROR_AXIS, word_error, WITH_STRUT,
 };
 use crate::vecnorm::hypot2;
 use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, COUNT, COUNTED, DISTANCE, EASE,
                    EDGES, EMPTY, FACES, FRAME, FRAMED, FRAMESET, GROUP, INCIDENT, LENGTH,
                    MATERIAL, NUMERIC, ONESIDED, PATH, PLANAR, POINT, RANGE, RATIO, RIGGED, SCALAR, SOLID,
-                   SPINE, STRING, SURFACE, TEXTURE, TWOSIDED, UNBOUNDED, UNIFORM, VEC, WHOLE};
+                   INTEGRAL, SPINE, STRING, SURFACE, TEXTURE, TWOSIDED, UNBOUNDED, UNIFORM, VEC, WHOLE};
 
 /// A semantic diagnostic. Codes are the reference's strings (`"E-NAME"`, …) —
 /// the growing semantic code-set is kept as strings (matching `checker.py`)
@@ -1227,7 +1227,7 @@ impl Sem {
                     self.let_fn_shadow(name, value);
                     let ty = self.infer(value);
                     let ann = if let StmtKind::Let { ann, .. } = &st.kind {
-                        self.check_let_ann(name, ann, &ty);
+                        self.check_let_ann(name, ann, value, &ty);
                         ann.clone()
                     } else {
                         None
@@ -4770,6 +4770,18 @@ impl Sem {
         }
     }
 
+    /// The type of a param. A choice of whole numbers is whole too.
+    fn param_type(&self, kind: Option<&str>, domain: Option<&Domain>) -> Type {
+        let sort = kind.map_or(SCALAR, param_kind_sort);
+        let whole = match domain {
+            Some(Domain::Choice(items)) if sort == SCALAR => {
+                items.iter().all(|x| self.plain_number(x, 0).is_some_and(|v| v.fract() == 0.0))
+            }
+            _ => false,
+        };
+        t(sort, if whole { &[INTEGRAL] } else { &[] })
+    }
+
     fn prebind_member(&mut self, st: &Stmt) {
         // The binding statement is the diagnostic span for the shadow/label
         // nudges below (no children are inferred here, so it stays accurate) —
@@ -4784,11 +4796,10 @@ impl Sem {
             self.flag_binding_shadows(dof_name, "joint DOF");
         }
         match &st.kind {
-            StmtKind::Param { name, kind, .. } => self.bind(
-                name,
-                "param",
-                Type::new(kind.as_deref().map_or(SCALAR, param_kind_sort)),
-            ),
+            StmtKind::Param { name, kind, domain, .. } => {
+                let ty = self.param_type(kind.as_deref(), domain.as_ref());
+                self.bind(name, "param", ty)
+            }
             StmtKind::Let { name, .. } | StmtKind::Def { name, .. } => {
                 self.bind(name, "let", Type::new(ANY))
             }
@@ -4850,6 +4861,12 @@ impl Sem {
         let ty = self.infer(body);
         if let (false, Some(msg)) = (self.fn_valued(body, 0), result_sort_error(name, ret, &ty.sort)) {
             self.err_at(at, "E-SORT", msg);
+        } else if is_count_kind(ret) {
+            let value = match &body.kind {
+                ExprKind::Closure { params, body } if params.is_empty() => &body.result,
+                _ => body,
+            };
+            self.check_whole(&format!("fn `{name}` gives a `{ret}`"), value, Some(&ty));
         }
         self.pop();
     }
@@ -4869,8 +4886,8 @@ impl Sem {
             let ann = ann.as_deref().unwrap_or("");
             if let Some(msg) = arg_sort_error("fn", name, p, ann, sort.as_ref()) {
                 self.err_at(e.span, "E-SORT", msg.replace("this argument", "its default"));
-            } else if ann.eq_ignore_ascii_case("count") {
-                self.check_whole(name, p, e);
+            } else if is_count_kind(ann) {
+                self.check_whole(&whole_slot(name, p), e, None);
             }
             if ann_type(Some(ann)).sort == crate::types::ANGLE {
                 self.lint_plain_angle(&format!("the default of `{p}` of `{name}`"), e);
@@ -4973,9 +4990,12 @@ impl Sem {
     /// validated; Material/Texture/Point/etc. annotations are accepted as-is (the
     /// reference's ANN_SORT lists them but no branch fires). `Any`/`Empty` RHS
     /// never conflicts. Group↔Solid gets a §6 weld/bundle-specific hint.
-    fn check_let_ann(&mut self, name: &str, ann: &Option<String>, ty: &Type) {
+    fn check_let_ann(&mut self, name: &str, ann: &Option<String>, value: &Expr, ty: &Type) {
         let Some(ann) = ann else { return };
         self.check_sort_name(ann, format!("`{name}`"));
+        if is_count_kind(ann) {
+            self.check_whole(&format!("`{name}` is a `{ann}`"), value, Some(ty));
+        }
         let Some(want) = ann_sort(ann) else { return };
         if ty.sort == ANY {
             return;
@@ -5304,7 +5324,7 @@ impl Sem {
                 }
                 let ty = self.infer(value);
                 let ann = if let StmtKind::Let { ann, .. } = &st.kind {
-                    self.check_let_ann(name, ann, &ty);
+                    self.check_let_ann(name, ann, value, &ty);
                     ann.clone()
                 } else {
                     None
@@ -5437,6 +5457,9 @@ impl Sem {
                     let msg = arg_sort_error("param", name, name, kind, sort.as_ref());
                     if let Some(msg) = msg.filter(|_| number) {
                         self.err_at(e.span, "E-SORT", msg.replace("this argument", "its default"));
+                    } else if is_count_kind(kind) && self.plain_number(e, 0).is_none() {
+                        let said = format!("param `{name}` is a `{}`", kind.to_lowercase());
+                        self.check_whole(&said, e, None);
                     }
                 }
                 // W-RANGE: the declared domain's natural-band nudges per kind.
@@ -5448,10 +5471,11 @@ impl Sem {
                 // get this one, since `check_joint` calls `check_param_domain`
                 // directly and never constructs a full `ParamStmt`).
                 self.check_param_const(name, domain.as_ref());
+                let ty = self.param_type(kind.as_deref(), domain.as_ref());
                 self.bind(
                     name,
                     "param",
-                    Type::new(kind.as_deref().map_or(SCALAR, param_kind_sort)),
+                    ty,
                 );
             }
             StmtKind::Fn { name, params, body, ret, defaults } => {
@@ -9110,11 +9134,56 @@ impl Sem {
         self.infer_call(&head_box, pos, named, clauses)
     }
 
-    /// `_check_whole`: E-ARG for a constant that is no whole number of 0 or more, where `h`
-    /// counts things.
-    fn check_whole(&mut self, h: &str, name: &str, e: &Expr) {
-        if let Some(msg) = self.plain_number(e, 0).and_then(|v| not_whole(h, name, v)) {
+    /// `_check_whole`: E-ARG for an expression that is not known to be whole, where `said` expects a
+    /// count. The sorts `count` and `index` are the proof, so each value that gets one is checked
+    /// too. `ty` is the type of `e`, if the caller has it.
+    fn check_whole(&mut self, said: &str, e: &Expr, ty: Option<&Type>) {
+        let msg = match self.plain_number(e, 0) {
+            Some(v) => not_whole(said, v),
+            None => {
+                let ty = ty.cloned().unwrap_or_else(|| self.infer_quiet(e));
+                if units::integral(&ty) || ty.sort != ANY && !is_numeric(&ty.sort) {
+                    return;
+                }
+                let loose = self.loose(e, 0);
+                if ty.sort == ANY && loose.is_none() {
+                    return; // another error, or an import
+                }
+                Some(maybe_fraction(said, crate::picks::text_of(e), loose))
+            }
+        };
+        if let Some(msg) = msg {
             self.err_at(e.span, "E-ARG", msg);
+        }
+    }
+
+    /// `_loose`: the first number in `e` whose sort does not say if it is whole, and that a
+    /// declaration as `count` repairs.
+    fn loose(&self, e: &Expr, depth: u32) -> Option<Loose> {
+        if depth > 32 {
+            return None;
+        }
+        match &e.kind {
+            ExprKind::Name(id) => match self.lookup(id)? {
+                (_, ty) if ty.sort != ANY => None,
+                ("arg", _) => Some(Loose::Param(id.clone())),
+                _ => self.loose(&self.resolve_let_expr(id)?, depth + 1),
+            },
+            ExprKind::Call { head, pos, .. } => {
+                let ExprKind::Name(h) = &head.kind else { return None };
+                match self.lookup(h) {
+                    Some((form, ty)) => (form == "fn" && ty.sort == ANY).then(|| Loose::Fn(h.clone())),
+                    None if matches!(h.as_str(), "abs" | "min" | "max" | "mod") => {
+                        pos.iter().find_map(|x| self.loose(x, depth + 1))
+                    }
+                    None => None,
+                }
+            }
+            ExprKind::Unary(op, x) if op == "neg" || op == "-" => self.loose(x, depth + 1),
+            ExprKind::Bin(op, a, b) if matches!(op.as_str(), "+" | "-" | "*") => {
+                self.loose(a, depth + 1).or_else(|| self.loose(b, depth + 1))
+            }
+            _ => None,
         }
     }
 
@@ -9280,7 +9349,7 @@ impl Sem {
             self.check_distances(h, head.span, pos, named, &words);
             for &(name, i) in whole_args(h) {
                 let Some(e) = named_get(named, name).or_else(|| pos.get(i?)) else { continue };
-                self.check_whole(h, name, e);
+                self.check_whole(&whole_slot(h, name), e, None);
             }
         }
         // The stamping family's `by:` seat selector (§C) takes a BARE port name:
@@ -11934,15 +12003,17 @@ impl Sem {
         let by_pos = pos.iter().enumerate().map(|(i, a)| (params.get(i), a));
         let by_name = named.iter().map(|(k, a)| (params.iter().find(|(p, _)| p == k), a));
         for (param, arg) in by_pos.chain(by_name) {
-            let sort = self.infer(arg).sort;
+            let ty = self.infer(arg);
+            let sort = &ty.sort;
             let Some((p, Some(ann))) = param else { continue };
             if self.fn_valued(arg, 0) {
                 continue;
             }
             if let Some(msg) = arg_sort_error(kind, h, p, ann, sort.as_ref()) {
                 self.err_at(span, "E-SORT", msg);
-            } else if kind == "fn" && ann.eq_ignore_ascii_case("count") {
-                self.check_whole(h, p, arg); // a shape refuses it by the kind of its param
+            } else if is_count_kind(ann) && (kind == "fn" || self.plain_number(arg, 0).is_none()) {
+                // a shape refuses a constant by the kind of its param
+                self.check_whole(&whole_slot(h, p), arg, Some(&ty));
             }
         }
         for (_, a) in clauses {
@@ -12862,6 +12933,11 @@ fn ann_sort(ann: &str) -> Option<&'static str> {
 /// annotation is already resolved by `ann_sort` above, and
 /// `param_kind_sort_opt`'s `"bool"` entry (→ Bool, not numeric) is correctly
 /// excluded here.
+/// Does the annotation or the kind say that the value is a whole number?
+fn is_count_kind(ann: &str) -> bool {
+    ["count", "index"].iter().any(|k| ann.eq_ignore_ascii_case(k))
+}
+
 fn ann_type(ann: Option<&str>) -> Type {
     use crate::types::*;
     let Some(ann_str) = ann else {

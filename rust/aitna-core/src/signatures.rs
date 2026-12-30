@@ -437,18 +437,55 @@ pub(crate) fn whole_args(head: &str) -> &'static [(&'static str, Option<usize>)]
     }
 }
 
-/// The E-ARG text for the constant `v` that is no whole number of 0 or more, in the argument
-/// `name` of `head` (`vocab.not_whole`).
-pub(crate) fn not_whole(head: &str, name: &str, v: f64) -> Option<String> {
+/// The first words of the two texts below, for the argument `name` of `head` (`vocab.whole_slot`).
+pub(crate) fn whole_slot(head: &str, name: &str) -> String {
     let said = if name.is_empty() { format!("`{head}`") } else { format!("the `{name}:` of `{head}`") };
+    format!("{said} takes a whole number")
+}
+
+/// The E-ARG text for the constant `v` that is no whole number of 0 or more, where `said`
+/// expects a count (`vocab.not_whole`).
+pub(crate) fn not_whole(said: &str, v: f64) -> Option<String> {
     if v <= -1e-9 {
-        return Some(format!("{said} takes a whole number of 0 or more, and this is {}", short(v)));
+        return Some(format!("{said} of 0 or more, and this is {}", short(v)));
     }
     if v >= 1e15 || (v - v.round_ties_even()).abs() <= 1e-9 * v.max(1.0) {
         return None;
     }
     let low = v.floor() as i64;
-    Some(format!("{said} takes a whole number, and this is {}: write {low} or {}", short(v), low + 1))
+    Some(format!("{said}, and this is {}: write {low} or {}", short(v), low + 1))
+}
+
+/// The whole number of a build for a count of the value `v`, or the E-ARG text when it has a
+/// fraction (`vocab.built_fraction`). The checker does not see each one: the element of a list
+/// has no declared sort.
+pub(crate) fn built_count(head: &str, name: &str, v: f64) -> Result<i64, String> {
+    let near = v.round_ties_even();
+    if v.is_finite() && v.abs() < 1e15 && (v - near).abs() > 1e-9 * v.abs().max(1.0) {
+        let (slot, v) = (whole_slot(head, name), short(v));
+        return Err(format!("E-ARG: {slot}, and its value is {v}: write `floor(…)` or `ceil(…)`"));
+    }
+    Ok(near as i64)
+}
+
+/// A number whose declaration does not say if it is whole.
+pub(crate) enum Loose {
+    Param(String),
+    Fn(String),
+}
+
+/// The E-ARG text for the expression `shown`, which can have a fraction, where `said` expects a
+/// count (`vocab.maybe_fraction`).
+pub(crate) fn maybe_fraction(said: &str, shown: Option<String>, loose: Option<Loose>) -> String {
+    let shown = shown.filter(|s| s.chars().count() <= 40);
+    let this = shown.as_ref().map_or("this".to_string(), |s| format!("`{s}`"));
+    let x = shown.as_deref().unwrap_or("…");
+    let repair = match loose {
+        None => format!("write `floor({x})` or `ceil({x})`"),
+        Some(Loose::Param(p)) => format!("declare `{p}: count` or `{p}: index`, or write `floor({x})`"),
+        Some(Loose::Fn(f)) => format!("let the fn `{f}` give a `count`, or write `floor({x})`"),
+    };
+    format!("{said}, and {this} can have a fraction: {repair}")
 }
 
 fn short(x: f64) -> String {

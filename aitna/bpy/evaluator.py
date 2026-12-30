@@ -263,6 +263,14 @@ class EvalError(Exception):
     pass
 
 
+def _count_of(head: str, name: str, v) -> int:
+    """The whole number of a count argument. A value with a fraction is an error."""
+    msg = _vocab.built_fraction(head, name, v)
+    if msg:
+        raise EvalError(f"E-ARG: {msg}")
+    return int(round(v))
+
+
 def _refuse_callable_head(kind: str, name: str):
     """E-SHADOW-HEAD at evaluation (RATIFIED by Alex 2026-10-21): a CALLABLE
     binding named after a built-in head is refused, as the checker refuses it,
@@ -1174,7 +1182,7 @@ class Env:
         if h == "bezier":
             return _easing.bezier(*[float(self.eval(p)) for p in n.pos[:4]])
         if h == "steps":
-            return _easing.steps(int(self.eval(n.pos[0])))
+            return _easing.steps(_count_of("steps", "", self.eval(n.pos[0])))
         if h == "stops":
             return _easing.stops(self._lone_list(n))
         if h == "reverse":
@@ -1600,7 +1608,7 @@ class Env:
 
     def _call_prism(self, n: A.Call):
         a = self._pargs(n, "prism")
-        return self._prim("prism", {"sides": int(round(a["sides"])),
+        return self._prim("prism", {"sides": _count_of(n.head, "sides", a["sides"]),
                                     "r": self._sx(a["radius"]), "h": self._sx(a["height"])})
 
     # planar prims route through _pargs (vocab.PRIM_PARAMS) so NAMED args work
@@ -1677,7 +1685,7 @@ class Env:
 
     def _call_ngon(self, n: A.Call):
         a = self._pargs(n, "ngon")
-        return self._prim("ngon", {"sides": int(round(a["sides"])),
+        return self._prim("ngon", {"sides": _count_of(n.head, "sides", a["sides"]),
                                    "r": self._sx(a["radius"])})
 
     def _call_polygon(self, n: A.Call):
@@ -3182,8 +3190,8 @@ class Env:
         depth = float(self.named(call, "depth", 0.04))
         dist = self._enum_word(call, "dist", _vocab.cell_dist(call.named))
         if dist == "grid":
-            rows = max(int(round(self.named(call, "rows", 3))), 1)
-            cols = max(int(round(self.named(call, "cols", 3))), 1)
+            rows = max(_count_of("panel", "rows", self.named(call, "rows", 3)), 1)
+            cols = max(_count_of("panel", "cols", self.named(call, "cols", 3)), 1)
             self._check_copies("panel", rows, cols)
             cw = (hi[u] - lo[u] - gap * (cols + 1)) / cols
             ch = (hi[v] - lo[v] - gap * (rows + 1)) / rows
@@ -3200,7 +3208,7 @@ class Env:
             return G.Group(items)
         # organic Voronoi cells: seed distribution (relaxed for voronoi, poisson for
         # poisson) → cells → inset by gap → extrude into raised panels.
-        count = max(1, int(round(self.named(call, "count", 16))))
+        count = max(1, _count_of("panel", "count", self.named(call, "count", 16)))
         self._check_copies("panel", count)
         seed = float(self.named(call, "seed", 0))
         seed_dist = "poisson" if dist == "poisson" else "voronoi"
@@ -3221,7 +3229,7 @@ class Env:
         seeds). `gap:` is the kerf — fragments shrink inward by gap/2 so the
         cracks read. All heavy bmesh work is deferred to the realizer."""
         dist = self._enum_word(call, "dist", _vocab.cell_dist(call.named))
-        count, nx, ny, nz = (max(1, int(round(self.named(call, k, d))))
+        count, nx, ny, nz = (max(1, _count_of("fracture", k, self.named(call, k, d)))
                              for k, d in (("count", 12), ("nx", 2), ("ny", 1), ("nz", 1)))
         self._check_copies("fracture", count)
         self._check_copies("fracture", nx, ny, nz)
@@ -3409,8 +3417,9 @@ class Env:
         w = 0.02 if size is None else float(size)
         # A `bevel` is one flat cut, or `segments:` (alias `cuts:`) flat cuts. A `round` is
         # an arc, and it takes no count.
-        segs = 4 if call.head == "round" else max(1, int(round(float(
-            self.named(call, "segments", self.named(call, "cuts", 1))))))
+        segs = 4 if call.head == "round" else max(1, _count_of(
+            "bevel", "segments" if "segments" in call.named else "cuts",
+            self.named(call, "segments", self.named(call, "cuts", 1))))
         base = subj
         while isinstance(base, G.Xf):
             base = base.child
@@ -4268,7 +4277,7 @@ class Env:
         """count from a `count N` label or the first positional arg."""
         if "count" not in n.named and not n.pos:
             raise EvalError(f"'{n.head}' needs a count")
-        count = int(round(self.eval(n.named["count"] if "count" in n.named else n.pos[0])))
+        count = _count_of(n.head, "count", self.eval(n.named["count"] if "count" in n.named else n.pos[0]))
         self._check_copies(n.head, count)
         return count
 
@@ -4294,11 +4303,11 @@ class Env:
             if not isinstance(c0, XN.NUM_TYPES):
                 raise EvalError("`map` takes a count, not a FrameSet — to place "
                                 "copies on a ring use `place (ring …) of {…}`")
-            count = int(round(c0))
+            count = _count_of(h, "count", c0)
             self._check_copies(h, count)
             return G.FrameSet([G.Frame((0, 0, 0), G.Mat4()) for _ in range(count)])
         if h in ("ring", "radial"):
-            count = int(round(self._parg(n, 0, "count")))
+            count = _count_of(n.head, "count", self._parg(n, 0, "count"))
             self._check_copies(h, count)
             # an omitted radius or start is the exact 0
             radius = self._sx(self._parg(n, 1, "radius", 0))
@@ -4306,13 +4315,13 @@ class Env:
             start = self._sx(self.named(n, "start", 0))
             return self._frames_ring(count, radius, at, start=start)
         if h == "linear":
-            count = int(round(self._parg(n, 0, "count")))
+            count = _count_of(n.head, "count", self._parg(n, 0, "count"))
             self._check_copies(h, count)
             offset = self._v3x(self._parg(n, 1, "offset", (0, 0, 0)))
             return self._recentre(self._frames_linear(count, offset), n)
         if h == "grid":
-            rows = int(round(self._parg(n, 0, "rows", 1)))
-            cols = int(round(self._parg(n, 1, "cols", 1)))
+            rows = _count_of("grid", "rows", self._parg(n, 0, "rows", 1))
+            cols = _count_of("grid", "cols", self._parg(n, 1, "cols", 1))
             self._check_copies(h, rows, cols)
             gap = self._parg(n, 2, "gap", 1)
             # FORWARD-COMPAT: a bare `grid` is a 2-D rows×cols lattice — there is
@@ -4400,7 +4409,7 @@ class Env:
         ch = _chart.rail_chart(self, rail)
         if not ch.charted:
             raise EvalError(f"`linear … along`: {ch.reason}")
-        count = int(round(self._parg(n, 0, "count")))
+        count = _count_of(n.head, "count", self._parg(n, 0, "count"))
         self._check_copies("linear", count)
         step = self._parg(n, 1, "offset") if len(n.pos) > 1 or "offset" in n.named else None
         if isinstance(step, tuple):
@@ -4573,7 +4582,7 @@ class Env:
         ch = _chart.surface_chart(self, surf)
         if not ch.charted:
             raise EvalError(f"E-CAP: cannot scatter on this surface — {ch.reason}")
-        count = int(round(self.named(n, "count", 12)))
+        count = _count_of("scatter", "count", self.named(n, "count", 12))
         self._check_copies("scatter", count)
         density = max(0.0, min(1.0, float(self.named(n, "density", 1.0))))
         seed = float(self.named(n, "seed", 0))
@@ -4778,8 +4787,8 @@ class Env:
                                       periodic=ch.periodic_u)
             return [(u, av, 0.0) for u in us]
         # grid
-        rows = int(round(self._parg(n, 0, "rows", 1)))
-        cols = int(round(self._parg(n, 1, "cols", 1)))
+        rows = _count_of("grid", "rows", self._parg(n, 0, "rows", 1))
+        cols = _count_of("grid", "cols", self._parg(n, 1, "cols", 1))
         self._check_copies(h, rows, cols)
         spec = None
         if "gap" in n.named:
