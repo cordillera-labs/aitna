@@ -163,3 +163,181 @@ test("a slider that the link does not cover waits for its build, and has no mark
     { timeout: 120_000 });
   assert.equal((await drag(page, "paint_hue", 0.1)).shown, true);
 });
+
+// ---- the history, and the params that pick a named thing --------------------------
+
+const LAMP = `dusk = (0.05, 0.1, 0.35)
+sand = (0.8, 0.68, 0.45)
+lamp = shape {
+  param glow: ratio in 0..1 = 0.3
+  param lift: ratio in 0..1 = 0.4
+  param size: ratio in 0..1 = 0.5
+  param tint: Vec3 in <dusk, sand> = dusk
+  part base = cube((0.5 + size, 1, 0.2))
+  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))
+  anchor rail = segment((0, 0, 0), (0, 0, 2))
+  joint rise = slide arm to:rail -> s = 0.5 * lift
+  finish base with: material(base_colour: tint * (0.2 + 0.7 * glow), metallic: 0, roughness: 0.4)
+}
+`;
+const ready = (page) => page.waitForFunction(() => {
+  const t = window.__ideTest;
+  return t.instantTest().sliders.length === 2 && !t.instantTest().shown && !t.isBuilding()
+    && t.renderState().renderedFinal && !t.renderState().stale;
+}, null, { timeout: 120_000 });
+async function openLamp(t) {
+  const page = await harness.newPage(t);
+  await page.evaluate(async (text) => {
+    await window.__ideTest.importDesign("lamp.aitna", text);
+    await window.__ideTest.openFile("lamp.aitna");
+    window.__ideTest.setPaneView("variants", true);
+  }, LAMP);
+  await ready(page);
+  await reader(page);
+  return page;
+}
+const history = (page) => page.evaluate(() => window.__ideTest.historyState());
+const versions = (page, n) => page.waitForFunction((count) =>
+  window.__ideTest.history.handle()?.versions.size === count, n, { timeout: 60_000 });
+const read = (page) => page.evaluate(() => window.read());
+// Do `action`, and wait for the end of the build that it starts.
+async function rebuilt(page, action) {
+  const old = await page.evaluate(() => window.__ideTest.renderState().buildGen);
+  await action();
+  await page.waitForFunction((gen) => window.__ideTest.renderState().buildGen > gen, old);
+  return exact(page);
+}
+const pointer = async (page, name) => {
+  const box = await page.locator(`.variant-slider[data-param="${name}"]`).boundingBox();
+  return (u) => page.mouse.move(box.x + 8 + (box.width - 16) * u, box.y + box.height / 2);
+};
+
+test("one drag of an instant slider is one version, and a drag that Escape stops is none", async (t) => {
+  const page = await openLamp(t);
+  const start = await read(page);
+  const to = await pointer(page, "glow");
+  await to(0.3);
+  await page.mouse.down();
+  for (const u of [0.4, 0.6, 0.8]) await to(u);
+  assert.equal(await page.evaluate(() => window.__ideTest.instantTest().shown), true);
+  await page.keyboard.press("Escape");
+  await to(0.9);
+  await page.waitForTimeout(700);
+  await page.mouse.up();
+  await page.waitForTimeout(2500);
+  assert.equal((await history(page)).versions.length, 1, "Escape made no version");
+  assert.ok(distance(start.materials, (await exact(page)).materials) < 1e-6);
+
+  await to(0.3);
+  await page.mouse.down();
+  for (let i = 0; i < 30; i++) await to(0.3 + i / 100);
+  await page.waitForTimeout(1500);
+  for (let i = 30; i < 50; i++) await to(0.3 + i / 100);
+  await page.waitForTimeout(1500);
+  assert.equal((await history(page)).versions.length, 1, "a pause ends no drag");
+  await page.mouse.up();
+  await versions(page, 2);
+  const last = (await history(page)).versions.at(-1);
+  assert.deepEqual(Object.keys(last.params), ["glow"]);
+  assert.ok(last.params.glow > 0.7, `${last.params.glow}`);
+  await page.waitForTimeout(1500);
+  assert.equal((await history(page)).versions.length, 2);
+});
+
+test("another version shows its own build when a slider is ahead of its build", async (t) => {
+  const page = await openLamp(t);
+  const start = await read(page);
+  const first = (await history(page)).current;
+  // drag and look in one step, so no build of the drag can be there
+  const ahead = (name, u, then, id) => page.evaluate(async ([param, value, act, version]) => {
+    const range = document.querySelector(`.variant-slider[data-param="${param}"]`);
+    range.value = String(value);
+    range.dispatchEvent(new Event("input", { bubbles: true }));
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    await frame();
+    await frame();
+    const seen = { ...window.read(), shown: window.__ideTest.instantTest().shown };
+    await window.__ideTest.history[act](version);
+    return seen;
+  }, [name, u, then, id]);
+
+  let work;
+  const looked = await rebuilt(page, async () => { work = await ahead("glow", 0.9, "look", first); });
+  assert.equal(work.shown, true);
+  assert.ok(distance(start.materials, work.materials) > 0.1);
+  assert.ok(distance(start.materials, looked.materials) < 1e-6, "the first version is on screen");
+  assert.deepEqual((await history(page)).versions.map((v) => v.params), [{}, { glow: 0.9 }]);
+  // the sliders are frozen, and an event does not move them
+  assert.equal(await page.isDisabled('.variant-slider[data-param="glow"]'), true);
+  const frozen = await drag(page, "glow", 0.1);
+  assert.equal(frozen.shown, false);
+  assert.ok(distance(start.materials, frozen.materials) < 1e-6);
+  assert.deepEqual(await page.evaluate(() => window.__ideTest.instantTest().sliders), []);
+
+  const back = await rebuilt(page, () => page.click("#look-back-btn"));
+  assert.ok(distance(work.materials, back.materials) < 1e-6);
+  await ready(page);
+
+  const from = await rebuilt(page, () => ahead("lift", 1, "continueFrom", first));
+  assert.ok(distance(start.places, from.places) < 1e-9 && distance(start.materials, from.materials) < 1e-6);
+  const now = await history(page);
+  assert.deepEqual(now.versions.map((v) => v.params), [{}, { glow: 0.9 }, { glow: 0.9, lift: 1 }]);
+  assert.equal(now.current, first);
+  assert.deepEqual(now.params, {});
+
+  // the sliders are instant again, and their version is a branch of the first one
+  await ready(page);
+  assert.equal((await drag(page, "lift", 0.8)).shown, true);
+  await versions(page, 4);
+  const branch = (await history(page)).versions.at(-1);
+  assert.deepEqual([branch.parents, branch.params], [[first], { lift: 0.8 }]);
+});
+
+test("a pick ends the link, and each option has its own instant numbers and versions", async (t) => {
+  const page = await openLamp(t);
+  const first = (await history(page)).current;
+  const choose = (option) => page.click(`.pick-option[data-param="tint"][data-option="${option}"]`);
+  const colour = {};
+  for (const option of ["sand", "dusk", "sand"]) {
+    await rebuilt(page, async () => {
+      await choose(option);
+      assert.deepEqual(await page.evaluate(() => window.__ideTest.instantTest().sliders), [],
+        "the program of the other option does not hold");
+    });
+    await ready(page);
+    for (const u of [0.15, 0.7]) {
+      const now = await drag(page, "glow", u);
+      assert.equal(now.shown, true);
+      assert.ok(distance(now.materials, (await exact(page)).materials) < 1e-6, `${option} at ${u}`);
+      colour[`${option} ${u}`] = JSON.stringify(now.materials);
+      await page.waitForTimeout(900);
+    }
+  }
+  assert.equal(new Set(Object.values(colour)).size, 4);
+  const all = (await history(page)).versions;
+  assert.deepEqual(all.map((v) => v.params), [{}, { tint: "sand" }, { glow: 0.15, tint: "sand" },
+    { glow: 0.7, tint: "sand" }, { glow: 0.7 }, { glow: 0.15 }, { glow: 0.7 },
+    { glow: 0.7, tint: "sand" }, { glow: 0.15, tint: "sand" }, { glow: 0.7, tint: "sand" }]);
+  const sand = await rebuilt(page, () => page.evaluate((id) => window.__ideTest.history.look(id), all[3].id));
+  assert.equal(JSON.stringify(sand.materials), JSON.stringify((await rebuilt(page,
+    () => page.click("#look-back-btn"))).materials), "one state, one picture");
+  await rebuilt(page, () => page.evaluate((id) => window.__ideTest.history.continueFrom(id), first));
+  assert.equal(await page.getAttribute('.pick-option[data-param="tint"][data-option="dusk"]', "aria-checked"), "true");
+});
+
+test("Reset all shows the build again when a second slider ended the link", async (t) => {
+  const page = await openLamp(t);
+  const start = await read(page);
+  const end = await rebuilt(page, () => page.evaluate(async () => {
+    const move = (name, value) => {
+      const range = document.querySelector(`.variant-slider[data-param="${name}"]`);
+      range.value = String(value);
+      range.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    move("glow", 0.95);
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    move("size", 0.9);
+    document.querySelector("#variants-view .variant-reset-all").click();
+  }));
+  assert.ok(distance(start.materials, end.materials) < 1e-6);
+});
