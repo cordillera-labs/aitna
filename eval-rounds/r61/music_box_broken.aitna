@@ -1,0 +1,25 @@
+# The program of the repair brief, with its four errors, as the authors got it. This file does not pass the checker on purpose.
+let paint: Material = material(base_colour: (0.05, 0.2, 0.45), roughness: 0.4)
+let brass: Material = material(base_colour: (0.8, 0.6, 0.25), metallic: 1, roughness: 0.25)
+
+music_box = shape {
+  param wide: distance in 0.1..0.3 = 0.18
+  param pins: count in 4..16 = 8
+  let deep: distance = 0.12
+  let tall: distance = 0.08
+  let wall: distance = 0.006
+
+  part body = box((-wide / 2, -deep / 2, 0), (wide / 2, deep / 2, tall)) ∖ box((-wide / 2 + wall, -deep / 2 + wall, wall), (wide / 2 - wall, deep / 2 - wall, 1))
+  part lid = box((-wide / 2, -deep / 2, tall + 0.0005), (wide / 2, deep / 2, tall + 0.01)) |> bevel(0.002)
+  joint open = hinge lid to: body -> angle: angle in 0..1.8 rest: 0.9
+
+  part drum = cylinder(0.015, wide - 0.04) |> roty(90°) |> move((0, 0, 0.035))
+  part teeth = radial(count: pins, radius: 0.015) of { cube(0.004) } |> roty(90°) |> move((0, 0, 0.035))
+  part shaft = cyl(0.003, 0.05) |> roty(90°) |> move((wide / 2 + 0.005, 0, 0.035))
+  joint turn = spin [drum, teeth, shaft] to: axis(segment((0, 0, 0.035), (1, 0, 0.035))) -> phase: angle in 0..tau rest: 0
+  animate turn loop period: 4
+
+  finish body with: paint
+  finish lid with: (0.05, 0.2, 0.45)
+  finish [drum, teeth, shaft] with: brass
+}
