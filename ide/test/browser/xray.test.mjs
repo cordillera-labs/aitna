@@ -226,12 +226,69 @@ test("each copy of an array shows its own filling, in the cut and in its pieces"
   await open(page, row("[red, green, red]", { body: "cube((0.2, 0.6, 0.3)) ∖ (cube((1, 2, 1)) |> move((0, -1, 0)))" }));
   const real = await picture(page, VIEW);
   const same = await difference(page, { ...shown, mask: real.mask }, real);
-  assert.ok(same.pixels > 10_000 && same.share < 0.035, JSON.stringify(same));
+  assert.ok(same.pixels > 10_000 && same.share < 0.015, JSON.stringify(same));
 
   // the first entry fills a body that the copies weld into, as it fills its pieces
   await open(page, row("paint inside: [red, green, red]", { weld: true }));
   await cut(page, half);
   assert.deepEqual(await hues(0.15), Array(5).fill("red"));
+});
+
+test("what lies in a solid behind its cut face does not show", async (t) => {
+  const page = await harness.newPage(t);
+  // the picture with the part `deep`, and without it
+  const both = async () => {
+    const shot = (visible) => page.evaluate(async (v) => {
+      const [mesh] = window.__ide.partMeshes.get("deep");
+      mesh.visible = v;
+      const { png } = await window.__ideTest.viewportPictureTest({ view: { pos: [0, -3, 0.4], target: [0, 0, 0] } });
+      mesh.visible = true;
+      return png;
+    }, visible);
+    return [await shot(true), await shot(false)];
+  };
+  const CASES = { "an open sheet": ["quad(0.6, 0.6) |> rotx(90°) |> move((0, 0.2, 0))", "paint"],
+    "a ball of glass": ["sphere(0.12) |> move((0, 0.25, 0))", "glass"] };
+  for (const [what, [shape, look]] of Object.entries(CASES)) for (const ghost of [false, true]) {
+    const where = `${what}, ${ghost ? "with" : "without"} the ghost`;
+    await open(page, `${LOOKS}let glass: Material = material(base_colour: (0.9, 0.5, 0.7), roughness: 0.03, transmission: 1.0, ior: 1.5)
+scene = shape {
+  part box = cube(1)
+  part deep = ${shape}
+  finish box with: wood
+  finish deep with: ${look}
+}
+`);
+    await page.evaluate(() => window.cutTool?.cut.whole.clear());
+    await cut(page, { shape: "plane", direction: "y", at: 0.5, flip: { x: 1, y: -1, z: 1 }, ghost: false });
+    if (ghost) {
+      // The ghost of the part itself is in front of the cut, and it shows by right.
+      await page.evaluate(() => window.cutTool.cut.set({ ghost: true }));
+      await frames(page);
+    }
+    const [shown, without] = await both();
+    assert.ok(shown === without, `${where}: it is in the box, and it does not show`);
+    // the control: the same part shows when it stays whole in front of the cut
+    await page.evaluate(() => window.cutTool.cut.whole.add("deep"));
+    await cut(page, { at: 0.8, ghost });
+    const [whole, gone] = await both();
+    assert.ok(whole !== gone, `${where}: a whole part in front of the cut shows`);
+    // a picture with no background: the cut face is solid, and the ground is not there
+    await page.evaluate(() => window.cutTool.cut.whole.clear());
+    await cut(page, { at: 0.5, ghost });
+    const alpha = await page.evaluate(async () => {
+      const img = await createImageBitmap(await window.__ideTest.pictureTest({ edge: 800, clear: true }), { premultiplyAlpha: "none" });
+      const c = new OffscreenCanvas(img.width, img.height).getContext("2d");
+      c.drawImage(img, 0, 0);
+      const { cut } = window.cutTool, { camera } = cut.view, out = [];
+      for (const x of [-0.4, -0.2, 0, 0.2, 0.4]) for (const z of [-0.4, 0, 0.4]) {
+        const at = cut.box.max.clone().set(x, 0, z).project(camera);
+        out.push(c.getImageData((at.x + 1) / 2 * img.width, (1 - at.y) / 2 * img.height, 1, 1).data[3]);
+      }
+      return { face: Math.min(...out), corner: c.getImageData(0, 0, 1, 1).data[3] };
+    });
+    assert.deepEqual(alpha, { face: 255, corner: 0 }, where);
+  }
 });
 
 test("a click takes what the cut shows, and keeps a part whole", async (t) => {
