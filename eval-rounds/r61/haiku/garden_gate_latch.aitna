@@ -1,0 +1,48 @@
+# A wooden garden gate between two square posts, with black metal hinges.
+# Sizes are in metres. The gate is drawn closed, and a param opens it by a quarter turn.
+
+let upright: Frame = frame(origin: (0, 0, 0.15), normal: (0.03, 0.02, 1))
+
+fn wood(trunk: Frame, early: Vec3, late: Vec3): Material = {
+  let wander: Texture = 1.6 * remap(pattern(noise, pitch: 0.09, stretch: 5, frame: trunk), -1, 1)
+  let year: Texture = smoothstep(pattern(rings, pitch: 0.008, frame: trunk, phase: wander), 0.3, 0.95)
+  let fibre: Texture = smoothstep(pattern(noise, pitch: 0.0014, stretch: 30, frame: trunk), 0.42, 0.66)
+  result material(roughness: 0.4 + 0.2 * fibre,
+    base_colour: mix(early, late, mask: 0.8 * year) * (1 - 0.4 * fibre))
+}
+
+let oak_wood: Material = wood(upright, (0.5, 0.255, 0.105), (0.2, 0.075, 0.028))
+let black_metal: Material = material(base_colour: (0.03, 0.03, 0.034), metallic: 0.6, roughness: 0.45)
+
+garden_gate_latch = shape {
+  param swing: ratio in 0..1 = 0
+
+  # The posts. The opening between them is 0.9 m. The gate leaf is 0.88 m wide, so 0.01 m is free on each side.
+  part post_left = box((-0.6, -0.075, 0), (-0.45, 0.075, 1.3))
+  part post_right = box((0.45, -0.075, 0), (0.6, 0.075, 1.3))
+
+  # The gate: seven upright boards, and two cross boards that lie over them.
+  let boards: Solid = weld(linear(count: 7, offset: (0.125, 0, 0), at: (-0.375, 0, 0.65)) of { cube((0.1, 0.02, 1.0)) })
+  let rail_low: Solid = box((-0.44, -0.01, 0.25), (0.44, 0.01, 0.3))
+  let rail_high: Solid = box((-0.44, -0.01, 0.95), (0.44, 0.01, 1.0))
+  part gate = boards ∪ rail_low ∪ rail_high
+
+  # The black metal: two straps on the gate, and two plates on the left post.
+  part strap_low = box((-0.44, -0.014, 0.22), (-0.18, -0.01, 0.28))
+  part strap_high = box((-0.44, -0.014, 0.9), (-0.18, -0.01, 0.96))
+  part hinge_plate_low = box((-0.45, -0.012, 0.2), (-0.44, 0.012, 0.3))
+  part hinge_plate_high = box((-0.45, -0.012, 0.88), (-0.44, 0.012, 0.98))
+
+  # The hinge line: vertical, on the hinged edge of the gate.
+  anchor pin = axis(segment((-0.44, 0, 0.15), (-0.44, 0, 1.15)))
+
+  # The gate and its straps turn together, by a quarter turn at most.
+  joint gate_turn = hinge gate to: pin -> a = 90° * swing
+  joint strap_low_turn = hinge strap_low to: pin -> a = 90° * swing
+  joint strap_high_turn = hinge strap_high to: pin -> a = 90° * swing
+
+  animate swing pingpong period: 3 ease: sine.inOut
+
+  finish all with: oak_wood
+  finish [strap_low, strap_high, hinge_plate_low, hinge_plate_high] with: black_metal
+}

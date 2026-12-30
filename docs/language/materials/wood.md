@@ -2,7 +2,7 @@
 title: Wood
 summary: A recipe for walnut, oak or maple: growth rings and fibres round one trunk, correct on each side and each cut.
 heads:
-also: wood grain, grain direction, table leg, walnut, oak, maple, pine, timber, plank, board, end grain, growth rings, veneer, furniture, table, knots
+also: turned wood, round base, disc, grain direction, wood grain, grain direction, table leg, walnut, oak, maple, pine, timber, plank, board, end grain, growth rings, veneer, furniture, table, knots
 ---
 # Wood
 
@@ -49,6 +49,21 @@ let upright: Frame = frame(origin: (0.05, 0, 0), normal: (0.03, 0.02, 1))
 part leg = cube((0.05, 0.05, 0.4)) |> move((-0.12, 0, -0.24))
 finish leg with: wood(upright, (0.17, 0.075, 0.033), (0.05, 0.02, 0.01))
 ```
+
+## A round base, a turned post, a ball
+
+The grain does not follow the round form: a turned part is cut from a board or a bar. **A base is cut from a board that lies**, so its trunk lies too.
+A post and the ball on it are cut from an upright bar:
+
+```aitna
+let bar: Frame = frame(origin: (0.05, 0.3, 0), normal: (0.03, 0.02, 1))
+part base = disc(0.09) |> extrude(0.025) |> round(0.006) |> move((0, 0.3, 0))
+part post = cyl(0.012, 0.2) |> move((0, 0.3, 0.1255))
+finish base with: walnut
+finish post with: wood(bar, (0.17, 0.075, 0.033), (0.05, 0.02, 0.01))
+```
+
+For boards in two directions that share one finish, see [one look for many boards](../together/boards-with-one-look.md).
 
 ## Other woods
 
