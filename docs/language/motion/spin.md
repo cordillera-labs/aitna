@@ -2,7 +2,7 @@
 title: A wheel or a fan
 summary: A part that turns without an end.
 heads: 
-also: rotor, propeller, turntable, continuous rotation, motor, revolve about axis
+also: shaft, axle, bearing, drum, spin several parts, rotor, propeller, turntable, continuous rotation, motor, revolve about axis
 ---
 # A wheel or a fan
 
@@ -33,6 +33,9 @@ desk_fan = shape {
 - Write `animate turn loop period: 1.2` for another speed. `rate: 2` is two turns in one second.
 - Draw the part round its line. If the line is not in the middle, the wheel wobbles.
 - For the other direction, add `reversed`.
+- **A spin turns one part.** `weld` the drum, its pins and its shaft, as the hub and the blades here. For parts with different materials, see
+  [one joint, several parts](../controls/shapes-in-shapes.md#one-joint-several-parts).
+- A shaft through a wall needs a hole with some play: `wall ∖ cyl(r + 0.0005, 1)`, turned and moved as the shaft.
 
 See also: [Gears that mesh](gears.md), [A lid or a door](hinge.md).
 

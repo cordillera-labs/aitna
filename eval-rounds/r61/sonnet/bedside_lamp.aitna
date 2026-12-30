@@ -1,0 +1,39 @@
+# A bedside lamp: brushed foot, thin stem, milky glass shade, warm bulb.
+
+# The metal has turned brush marks that go round the upright axis.
+let turned: Texture = pattern(rings, pitch: 0.0012, frame: frame(normal: (0, 0, 1)))
+let brushed_metal: Material = material(name: "BrushedMetal", base_colour: (0.56, 0.57, 0.58), metallic: 1,
+  roughness: 0.24 + 0.16 * turned, normal: 0.04 * turned)
+
+# Milky glass is frosted and almost white. A faint warm light keeps it visible in a viewer
+# that does not trace the light of the bulb.
+let milk_glass: Material = material(name: "MilkGlass", base_colour: (0.86, 0.83, 0.78), roughness: 0.45,
+  transmission: 1, ior: 1.5, emission: (1, 0.55, 0.2), emission_strength: 0.15)
+
+let warm_bulb: Material = material(name: "WarmBulb", base_colour: (0.02, 0.02, 0.02),
+  emission: (1, 0.5, 0.12), emission_strength: 3)
+
+bedside_lamp = shape {
+  # The foot and the stem.
+  let foot: Solid = cyl(0.085, 0.03) |> bevel(0.006) |> move((0, 0, 0.015))
+  let stem: Solid = cyl(0.006, 0.244) |> move((0, 0, 0.15))
+  let socket: Solid = cyl(0.018, 0.045) |> bevel(0.002) |> move((0, 0, 0.2875))
+
+  # The shade: an outline from the open bottom rim to the closed top, with a 4 mm wall inside.
+  let shade_glass: Solid = polyline([(0.14, 0, 0.27), (0.085, 0, 0.43), (0, 0, 0.43)])
+    |> revolve(tau) |> thicken(-0.004)
+
+  # Three thin arms hold the shade. The cut stops each arm at the inner side of the glass.
+  let arm: Solid = cyl(0.0025, 0.119) |> roty(0.25◌) |> move((0.0715, 0, 0.29))
+  let arms: Solid = weld(radial(count: 3) of { arm }) ∖ shade_glass
+
+  part stand = weld([foot, stem, socket, arms])
+  part shade = shade_glass
+
+  # The bulb: a neck on the socket, and a round top.
+  part bulb = (cone(0.012, 0.022, 0.018) |> move((0, 0, 0.321))) ∪ (sphere(0.03) |> move((0, 0, 0.352)))
+
+  finish stand with: brushed_metal
+  finish shade with: milk_glass
+  finish bulb with: warm_bulb
+}

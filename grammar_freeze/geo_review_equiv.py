@@ -177,7 +177,7 @@ TIERS = ("standard", "animation", "mechanism")
 # The codes the port implements at the standard rung. Grow it in the commit that
 # ports the code — never to make a red run green.
 STANDARD_CODES = ("W-EMPTY", "W-FLOAT", "W-ZFIGHT", "I-SEAT-APPROX", "W-LOFT-CROSS", "W-SEAT",
-                  "W-CUT-WIDE", "W-CUT-MISS",
+                  "W-CUT-WIDE", "W-CUT-NARROW", "W-CUT-MISS",
                   "E-DROP", "W-FINISH-EMPTY", "W-FINISH-AMBIGUOUS", "I-CARRY",
                   "W-DECAL-DIST-CYL")
 

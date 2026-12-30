@@ -1,0 +1,27 @@
+# Materials stand at the top, outside the shape.
+let brush: Frame = frame(normal: (1, 0, 0))
+let marks: Texture = pattern(noise, pitch: 0.0009, stretch: 60, frame: brush)
+let brushed_metal: Material = material(base_colour: (0.56, 0.57, 0.58), metallic: 1,
+  roughness: 0.22 + 0.2 * marks, normal: 0.05 * marks)
+let milk_glass: Material = material(base_colour: (0.95, 0.93, 0.88), roughness: 0.5, transmission: 0.7, ior: 1.5,
+  emission: (1, 0.6, 0.3), emission_strength: 0.25)
+let warm_bulb: Material = material(base_colour: (0.02, 0.02, 0.02), emission: (1, 0.55, 0.2), emission_strength: 3)
+
+bedside_lamp = shape {
+  # The sizes that follow from one another.
+  let foot_height: distance = 0.03
+  let stem_top: distance = 0.33
+  let shade_radius: distance = 0.1
+
+  # The parts.
+  part foot = cyl(0.07, foot_height) |> bevel(0.002) |> move((0, 0, foot_height / 2))
+  part stem = cyl(0.006, stem_top - foot_height) |> move((0, 0, (stem_top + foot_height) / 2))
+  part shade = ((sphere(shade_radius) |> shell(0.003)) ∩ halfspace(normal: (0, 0, 1), at: (0, 0, 0))) |> move((0, 0, stem_top))
+  part bulb = sphere(0.03) |> move((0, 0, stem_top + 0.05))
+
+  # The look.
+  finish foot with: brushed_metal
+  finish stem with: brushed_metal
+  finish shade with: milk_glass
+  finish bulb with: warm_bulb
+}

@@ -13,17 +13,10 @@
         "piped"
       ],
       "suppressed": false
-    },
-    {
-      "code": "W-ZFIGHT",
-      "parts": [
-        "mixed"
-      ],
-      "suppressed": false
     }
   ],
   "eval_skips": [],
-  "islands": 21,
+  "islands": 16,
   "ok": true,
   "parts": [
     "cut",

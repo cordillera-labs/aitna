@@ -233,6 +233,9 @@ def load(path: str,
             if isinstance(st, A.ImportStmt):
                 child = load(resolve_path(st.path, base), cache, stack, st)
                 mod.imports[alias_of(st)] = child
+    except ImportFailure:
+        del cache[path]         # half a module: a later load must report the failure too
+        raise
     finally:
         stack.pop()
     return mod
