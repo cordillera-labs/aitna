@@ -60,10 +60,8 @@ channel stays in the atlas:
   1 give it: `tread_plate`.
 - `pitch: 0.2 / n` is a choice of the AUTHOR of the library material. A user who needs a line of 0.7 mm
   writes 0.7 mm.
-- **A `wave` of `pitch: p` repeats at `p·π²/10`, which is 0.987 p, in each kernel.** The factor is the
-  band frequency of Blender's Wave node (`texbake::WAVE_CYCLES`, AF-293). So 0.7 mm gives 0.691 mm. A `noise` has
-  cells of exactly `p`. To make the pitch of a `wave` true is a change of each picture that uses one, so
-  it needs a ruling.
+- **At the time of these measurements a `wave` of `pitch: p` repeated at `p·π²/10`, which is 0.987 p.** The user
+  ruled on 2026-12-30 that it repeats at `p` (AF-293). The numbers above are from before that change.
 
 ### A 2-D tile
 

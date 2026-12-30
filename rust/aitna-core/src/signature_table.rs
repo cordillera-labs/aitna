@@ -31,7 +31,7 @@ pub(crate) static SIGNATURES: &[(&str, Signature)] = &[
     ("conical", Signature { operands: &[], options: &["axis", "facing"], clauses: &["on"], blocks: &[], form: "`conical on s`", either: &[], distances: &[] }),
     ("connect", Signature { operands: &["", ""], options: &[], clauses: &["with"], blocks: &["with"], form: "two frame sets: `connect(a, b) with strut(box, 0.1)`", either: &[], distances: &[] }),
     ("cos", Signature { operands: &[""], options: &[], clauses: &[], blocks: &[], form: "one number: `cos(x)`", either: &[], distances: &[] }),
-    ("cube", Signature { operands: &["size"], options: &[], clauses: &[], blocks: &[], form: "`cube(1)`", either: &[], distances: &["0", "size"] }),
+    ("cube", Signature { operands: &["size"], options: &[], clauses: &[], blocks: &[], form: "`cube(1)` or `cube((1, 2, 3))`", either: &[], distances: &["0", "size"] }),
     ("cyl", Signature { operands: &["radius", "height"], options: &[], clauses: &[], blocks: &[], form: "`cyl(0.5, 1)`", either: &[], distances: &["0", "1", "radius", "height"] }),
     ("cylindrical", Signature { operands: &[], options: &["axis", "facing"], clauses: &["on"], blocks: &[], form: "`cylindrical on s`", either: &[], distances: &[] }),
     ("deg", Signature { operands: &[""], options: &[], clauses: &[], blocks: &[], form: "one number: `deg(x)`", either: &[], distances: &[] }),
@@ -283,6 +283,37 @@ pub(crate) static NAME_ALIASES: &[(&str, &str)] = &[
     ("torus", "`sweep(disc(r)) along (circle(R))`"),
     ("translate", "`move`"),
     ("tube", "`annulus(inner, outer) |> extrude(height)`"),
+];
+
+/// `vocab.SORT_NAMES`: each name that can stand after `:`.
+#[rustfmt::skip]
+pub(crate) static SORT_NAMES: &[&str] = &["Solid", "Surface", "Path", "Point", "Frame", "FrameSet", "Group", "Shape", "Axis", "Anchor", "Vec", "Vec2", "Vec3", "Material", "Texture", "Ease", "String", "Range", "Scalar", "distance", "length", "angle", "ratio", "scale", "count", "index", "bool"];
+
+/// `vocab.SORT_ALIASES`: a word that is no sort, and the sort that its author wants.
+#[rustfmt::skip]
+pub(crate) static SORT_ALIASES: &[(&str, &str)] = &[
+    ("body", "Solid"),
+    ("boolean", "bool"),
+    ("color", "Vec3"),
+    ("colour", "Vec3"),
+    ("curve", "Path"),
+    ("double", "Scalar"),
+    ("face", "Surface"),
+    ("geometry", "Shape"),
+    ("integer", "count"),
+    ("line", "Path"),
+    ("list", "Group"),
+    ("mesh", "Solid"),
+    ("number", "Scalar"),
+    ("position", "Vec3"),
+    ("radians", "angle"),
+    ("real", "Scalar"),
+    ("region", "Surface"),
+    ("rgb", "Vec3"),
+    ("sheet", "Surface"),
+    ("text", "String"),
+    ("vector", "Vec3"),
+    ("wire", "Path"),
 ];
 
 /// `vocab.KEEPS_THE_MESH`, sorted.

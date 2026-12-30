@@ -6609,6 +6609,17 @@ pipe, and there the name stays the function.
 with no rule of its own. Each reader of a call (the evaluators, the rig, the lints) sees a plain `fn`, and the IR does
 not change. The other way, a default at the call, would need a rename of each name that the caller hides.
 
+## A `wave` of `pitch: p` repeats every `p` metres (RATIFIED by the user, 2026-12-30)
+
+The coordinating session asked the user "Should wave patterns repeat at exactly the size you write? I
+recommend yes", and relayed the answer: yes.
+
+- **The rule.** The conversion from `pitch:` to the scale of the kernel holds the factor `π²/10` for `wave`
+  (`texbake::pitch_scale`). A `scale:` keeps the count of the Wave node of Blender.
+- **Before.** The period was `p·π²/10`, which is 0.987 p, so a `wave` and a `noise` of one pitch did not
+  share a period (AF-293).
+- **The cost.** Each picture with a `wave` of a `pitch:` moves by 1.3 %.
+
 ## A count is not a distance (the user ruled, 2026-12-30)
 
 Two rules that go together, in both checkers. The list of the cases is §3.4 of the semantics.
@@ -6652,3 +6663,17 @@ gives a number to such a param.
 
 **Not in the rule:** a built-in slot that takes one number or a vector (`scale`, the size of `cube`, the `gap:` of
 `grid`, `offset:` and `at:` of a layout on a face or a path).
+
+## A word after `:` that names no sort is an error (2026-12-30)
+
+`let tan: Colour = (1, 0.5, 0)` passed, and the value had no check of its sort. `E-SORT` now names the nearest sort. `Colour` gives `Vec3`,
+because the language has no such sort today. A new sort makes its name legal at that time.
+
+## No file with a value that is no number (2026-12-30)
+
+The export has one guard at its end: each float of an accessor and each number of the JSON chunk is a number that a 32-bit float
+holds, or no file is written. `--allow-partial` does not change that.
+
+**Why at the end.** `acos(2)` was the case that somebody found. A check of `acos` alone leaves each other way to such a value open (a very
+large size, a very large strength of a light), and a viewer shows an empty scene with no reason. The checker and the build still refuse
+the cases that they know, because there the message names the expression.

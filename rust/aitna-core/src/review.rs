@@ -3062,10 +3062,20 @@ pub fn review(
     motion: Option<&Motion<'_>>,
     opts: Options,
 ) -> Review {
-    review_with(ir, body, tier, declines, motion, opts, &Shapes::default())
+    review_with(ir, body, tier, declines, motion, opts, &Shapes::default(), None)
 }
 
+/// A caller that shows rows before the review is complete ([`review_with`]).
+pub type Early<'a> = Option<&'a dyn Fn(Review)>;
+
 /// [`review`], with the shapes that another review of the same program realized.
+///
+/// Above the `standard` tier, `early` gets the rows of the review that are there: one time
+/// before the rules that `animation` adds for the model at rest, and one time before the
+/// rules about motion, which take the longest. Its `not_run` has a row for each rule that the
+/// review did not get to, with [`Reason::Unfinished`], so it is a true answer if no other one
+/// comes. The complete review holds each of its rows and does nothing two times for it.
+#[allow(clippy::too_many_arguments)]
 pub fn review_with(
     ir: &AssetIR,
     body: &[Stmt],
@@ -3074,6 +3084,7 @@ pub fn review_with(
     motion: Option<&Motion<'_>>,
     opts: Options,
     shapes: &Shapes,
+    early: Early<'_>,
 ) -> Review {
     let _t = crate::timings::span(crate::timings::Stage::Review);
     let mut out = Review::default();
@@ -3148,7 +3159,24 @@ pub fn review_with(
     advisories.extend(loft_cross_advisories(ir, shapes));
     advisories.extend(rail_scale_advisories(ir));
     advisories.extend(wide_cuts);
+    let sup = motion.map(|m| crate::suppress::Suppressions::scan(m.src)).unwrap_or_default();
+    let settle = |mut out: Review, mut advisories: Vec<Advisory>| {
+        advisories.sort_by(|a, b| (&a.code, &a.parts).cmp(&(&b.code, &b.parts)));
+        (out.silenced, out.advisories) =
+            advisories.into_iter().partition(|a| sup.silences_parts(&a.code, &a.parts));
+        out
+    };
+    let channels = motion
+        .filter(|_| tier >= Tier::Animation)
+        .map(|m| m.channels(ir));
+    let tell = |out: &Review, advisories: &[Advisory], at_rest: &[&str]| {
+        let not_run = coverage::unfinished(ir, tier, channels.as_deref(), at_rest);
+        if let (Some(early), false) = (early, not_run.is_empty()) {
+            early(settle(Review { not_run, ..out.clone() }, advisories.to_vec()));
+        }
+    };
     if tier >= Tier::Animation {
+        tell(&out, &advisories, &["I-HIDDEN", "I-LOOSE", "I-SEAM", "W-OVERLAP"]);
         // TECH_DEBT, "The contact tolerance grows with the scene": the limit goes away
         // together with that tolerance.
         if !capped {
@@ -3174,10 +3202,8 @@ pub fn review_with(
         pairs.sort_by(|a, b| b.2.total_cmp(&a.2));
         advisories.extend(overlap_advisory(&pairs));
         out.overlap_pairs = pairs;
+        tell(&out, &advisories, &[]);
     }
-    let channels = motion
-        .filter(|_| tier >= Tier::Animation)
-        .map(|m| m.channels(ir));
     if let (Some(m), Some(ch)) = (motion, &channels) {
         let _t = crate::timings::span_labelled(crate::timings::Stage::Review, || "W-CLASH".into());
         if tier >= Tier::Mechanism {
@@ -3217,11 +3243,7 @@ pub fn review_with(
         out.not_run.extend(unasked_overlap(&parts, &solids, &diags, &artic, &comp));
     }
 
-    advisories.sort_by(|a, b| (&a.code, &a.parts).cmp(&(&b.code, &b.parts)));
-    let sup = motion.map(|m| crate::suppress::Suppressions::scan(m.src)).unwrap_or_default();
-    (out.silenced, out.advisories) =
-        advisories.into_iter().partition(|a| sup.silences_parts(&a.code, &a.parts));
-    out
+    settle(out, advisories)
 }
 
 // ------------------------------------------------------------- primitives --

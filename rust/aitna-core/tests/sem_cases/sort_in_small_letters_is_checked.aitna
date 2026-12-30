@@ -1,0 +1,4 @@
+s = shape {
+  let a: solid = 3
+  part b = cube(1)
+}
