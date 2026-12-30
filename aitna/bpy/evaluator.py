@@ -1429,7 +1429,12 @@ class Env:
         def tex(key):
             return self.eval(n.named[key]) if key in n.named else None
         nm = self.eval(n.named["name"]) if "name" in n.named else None
+        density = num("density")
+        fault = _vocab.density_fault(density) if density is not None else None
+        if fault is not None and fault[0].startswith("E-"):
+            raise EvalError(f"{fault[0]}: {fault[1]}")
         return G.MaterialDef(
+            density=density,
             base_colour=col("base_colour"),
             metallic=scal("metallic"),
             roughness=scal("roughness"),

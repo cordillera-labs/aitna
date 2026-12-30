@@ -1,5 +1,8 @@
 a_cycle_of_a_shape_and_a_solid.aitna E-SORT
 a_cycle_of_two_shapes.aitna CLEAN
+a_density_in_g_per_cm3.aitna W-RANGE
+a_density_in_kg_per_m3.aitna CLEAN
+a_density_of_nothing.aitna E-ARG
 a_scale_of_a_number.aitna E-SORT
 a_transform_of_a_point.aitna E-SORT
 anchor_named_head_captures_nothing.aitna CLEAN

@@ -281,7 +281,7 @@ MATERIAL_COLOR_CHANS = {"base_colour", "emission"}
 # channel over the chart — a worn/patchy PBR surface), transmission/alpha/flow scalar-only.
 MATERIAL_SCALAR_TEX_CHANS = {"metallic", "roughness"}
 MATERIAL_UNIT_CHANS = {"transmission", "alpha", "flow"} | MATERIAL_SCALAR_TEX_CHANS
-MATERIAL_SCALAR_CHANS = {"emission_strength", "ior", "flow_width"}
+MATERIAL_SCALAR_CHANS = {"emission_strength", "ior", "flow_width", "density"}
 MATERIAL_TEX_CHANS = {"normal"}           # texture-only channels (normal map)
 # `texture` patterns (procedural) — bare enum words, like animate's mode words
 TEXTURE_PATTERNS = {"checker", "grid", "noise", "gradient", "dots", "voronoi", "wave", "rings"}
@@ -3524,6 +3524,13 @@ class Checker:
                 roots.append(s.expr)
             elif isinstance(s, (A.FinishStmt, A.ReliefStmt)) and s.material is not None:
                 roots.append(s.material)
+        weights = [call.named["density"] for root in roots for call in self._walk_calls(root)
+                   if call.head == "material" and "density" in call.named]
+        if any(self._refs_any(w, tainted) for w in weights):
+            self.err("W-ANIM-MATERIAL",
+                     f"animate '{st.name}' reaches the `density:` of a material — a weight does not "
+                     f"change in a clip, so each export reads it at the param's default. Give "
+                     f"`density:` a value of its own.", st)
         heads = ("texture", "pattern") + TEX_OP_HEADS
 
         def fire(what):
@@ -6117,6 +6124,10 @@ class Checker:
                     kind = ("a number or a Texture" if k in MATERIAL_SCALAR_TEX_CHANS
                             else "a number")
                     self.err("E-SORT", f"material '{k}' must be {kind}, got {vt.sort}", v)
+                if k == "density" and (c := self._const(v)) is not None:
+                    fault = vocab.density_fault(c)
+                    if fault is not None:
+                        self.err(*fault, v)
                 if k in MATERIAL_UNIT_CHANS and isinstance(v, A.Num) \
                         and not (-1e-9 <= v.val <= 1.0 + 1e-9):
                     self.err("W-RANGE", f"material '{k}'={v.val} is outside [0,1] "

@@ -3697,6 +3697,16 @@ impl Sem {
                 ),
             );
         }
+        if anim_reaches_density(body, &tainted) {
+            self.err(
+                "W-ANIM-MATERIAL",
+                format!(
+                    "animate '{st_name}' reaches the `density:` of a material — a weight does \
+                     not change in a clip, so each export reads it at the param's default. Give \
+                     `density:` a value of its own."
+                ),
+            );
+        }
         // 8. a PARAM hand-driving rigid transforms on a REPLICATED assembly wants the
         //    rig: a `move` slides the mount off the body (W-DETACH); a rotation leaves
         //    the attachment unverifiable (I-RIG).
@@ -10284,6 +10294,11 @@ impl Sem {
                     };
                     self.err("E-SORT", format!("material '{k}' must be {kind}, got {}", vt.sort));
                 }
+                if k == "density" {
+                    if let Some((code, why)) = self.const_fold(v).and_then(crate::signatures::density_fault) {
+                        self.err(code, why);
+                    }
+                }
                 // W-RANGE: a unit-ratio channel given a literal outside [0,1].
                 if MATERIAL_UNIT_CHANS.contains(&k.as_str()) {
                     if let ExprKind::Num(s) = &v.kind {
@@ -13178,6 +13193,32 @@ fn head_shadowed_in(body: &[Stmt], name: &str) -> bool {
         .any(|s| matches!(&s.kind, StmtKind::Fn { name: n, .. } if n == name))
 }
 
+/// The expressions of a shape body that can hold a material: its `let`s and its finishes.
+fn material_roots(body: &[Stmt]) -> Vec<&Expr> {
+    body.iter()
+        .filter_map(|s| match &s.kind {
+            StmtKind::Let { value, .. } => Some(value),
+            StmtKind::Finish { material, .. } | StmtKind::Relief { material, .. } => material.as_ref(),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Does an animated value reach the `density:` of a `material(…)`? No export animates a weight.
+fn anim_reaches_density(body: &[Stmt], tainted: &HashSet<String>) -> bool {
+    let mut calls = Vec::new();
+    for root in material_roots(body) {
+        walk_calls(root, &mut calls);
+    }
+    calls.iter().any(|c| match &c.kind {
+        ExprKind::Call { head, named, .. } => {
+            matches!(&head.kind, ExprKind::Name(h) if h == "material")
+                && named.iter().any(|(k, v)| k == "density" && refs_any(v, tainted))
+        }
+        _ => false,
+    })
+}
+
 /// `checker.py::_check_anim_texture` — true if a tainted name reaches an
 /// argument of a `texture(...)` leaf in a `let`, a `finish … with:` or a relief
 /// `with:`. No realizer animates a texture leaf (Blender does not keyframe one;
@@ -13186,15 +13227,7 @@ fn head_shadowed_in(body: &[Stmt], name: &str) -> bool {
 /// froze the leaf (the texture-sort plan, step 0 and §7).
 fn anim_reaches_texture(body: &[Stmt], tainted: &HashSet<String>) -> Option<String> {
     const HEADS: &[&str] = &["texture", "pattern", "mix", "smoothstep", "clamp", "remap"];
-    let mut roots: Vec<&Expr> = Vec::new();
-    for s in body {
-        match &s.kind {
-            StmtKind::Let { value, .. } => roots.push(value),
-            StmtKind::Finish { material: Some(m), .. }
-            | StmtKind::Relief { material: Some(m), .. } => roots.push(m),
-            _ => {}
-        }
-    }
+    let roots = material_roots(body);
     let head_of = |call: &Expr| match &call.kind {
         ExprKind::Call { head, .. } => match &head.kind {
             ExprKind::Name(h) if HEADS.contains(&h.as_str()) => Some(h.clone()),

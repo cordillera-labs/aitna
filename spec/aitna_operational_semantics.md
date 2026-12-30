@@ -2846,6 +2846,26 @@ lowering and the chains in both kernels (`aitna/test_exactnum.py`,
 
 ---
 
+### 7.2 The weight of a part
+
+A finish fills a solid and covers a face. For a part `P`, let `m` be the material of the last
+finish, in the order of specificity, whose target is a solid that holds `P` whole: `all`, the part,
+or a part of an instance. A finish of a side or of a region covers faces and adds no weight.
+
+- The mass of `P` is `ρ · V`. `ρ` is the `density:` of `m`, in kg/m³, and `V` is the volume that the
+  realized mesh of `P` encloses. A round part has the volume of its mesh, a little less than that of
+  the curve. The centre of mass and the inertia are the integrals over the same mesh.
+- A `with: […]` list on an array gives each copy the density of its own entry.
+- `density:` must be more than 0 (`E-ARG`). There is no default. A part whose material has no density
+  has no mass, and neither has a sum that contains it: a producer says which part, and does not guess.
+- An open mesh encloses nothing, so a `Surface` part has no mass.
+- Two copies in one part can overlap. The mesh has both, so `V` counts the overlap twice. A producer
+  says how much, or that it did not check. The mass of that part is then not known.
+
+`aitna review --json` writes this as `mass`: `parts` by name, and `total`. The unit is kg, m, m³ and
+kg·m². `inertia` is about the centre of mass, in the axes of the asset at the rest pose:
+`[xx, yy, zz, xy, yz, zx]`, the entries of the tensor.
+
 ## 8. Diagnostics contract
 
 Every rejection is one of a closed set of **codes**, each localized (line, col)

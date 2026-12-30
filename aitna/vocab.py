@@ -255,7 +255,7 @@ SIGNATURES = {
     "fracture": _sig("_", "dist count nx ny nz gap seed", form="`s |> fracture(count: 8)`"),
     # appearance
     "material": _sig("", "name base_colour metallic roughness emission emission_strength "
-                     "transmission ior alpha normal flow flow_width",
+                     "transmission ior alpha normal flow flow_width density",
                      form="`material(base_colour: (1, 0, 0))`"),
     "texture": _sig("", "image pattern colours scale pitch range frame stretch phase decode filter",
                     form="`texture(pattern: checker)`", either="image|pattern scale|pitch"),
@@ -303,6 +303,8 @@ def builds_mesh(head, arg):
     the mesh? The subject of a pipe is operand 0 (Rust twin: `signatures.rs::builds_mesh`). An
     operand with no name is a shape; `offset(s |> move(d), r)` moves `s`, and `r` is the size."""
     if isinstance(arg, str):
+        if (head, arg) == ("material", "density"):    # a weight; `scatter(density:)` makes copies
+            return False
         return arg in TOPOLOGY_ARGS or head in SIGNATURES and head not in KEEPS_THE_MESH
     if arg < COUNT_OPERANDS.get(head, 0):
         return True
@@ -581,6 +583,19 @@ def fn_args_error(name, params, npos, named=(), kind="fn", words=(), by_name=())
     for p in params[npos:]:
         if kind == "fn" and p not in named:
             return f"fn `{name}` needs `{p}`. {takes}"
+    return None
+
+
+def density_fault(v):
+    """(code, text) for a `density:` of a material that cannot be right, or None. The unit is
+    kg/m³ (Rust twin: `signatures.rs::density_fault`)."""
+    if not v > 0 or v == float("inf"):
+        return "E-ARG", f"`density:` is a weight in kg/m³, and it must be more than 0; got {v:g}"
+    if v < 25:
+        return "W-RANGE", (f"`density: {v:g}` is in kg/m³, so this material is lighter than most foams. "
+                           f"If the number is in g/cm³, write `density: {v * 1000:g}`")
+    if v > 23000:
+        return "W-RANGE", f"`density: {v:g}` is in kg/m³, and no material on Earth is so heavy (osmium has 22600)"
     return None
 
 

@@ -405,6 +405,10 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
      `geo::MATERIAL_DEFAULTS`). `emission`, `normal` and `flow` have no
      default and stay `null`. A completed material is also a valid 4.0
      material.
+     `density` is no channel. A `MaterialDef` has the key only where the author
+     wrote it: a number in kg/m³, more than 0. It has no default, and
+     `complete` does not add it, because a reader must not guess a weight. A
+     reader that does not know the key draws the same picture. (IR 8.0.)
   5. **The placement mark `Xf.place`.** An `Xf` that PLACES its child (an
      instance pose, an `attach` seat, a stamper copy) carries `"place": true`.
      A modelling transform (a `|> move` pipe inside a part's definition)
