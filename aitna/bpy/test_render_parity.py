@@ -95,7 +95,7 @@ def _binary():
 
 def _args():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    o = {"only": None, "keep": None, "res": str(RES), "samples": str(SAMPLES)}
+    o = {"only": None, "keep": None, "res": str(RES), "samples": str(SAMPLES), "part": "1/1"}
     i = 0
     while i < len(argv):
         k = argv[i].lstrip("-")
@@ -120,7 +120,9 @@ def main():
     out = o["keep"] or tempfile.mkdtemp(prefix="aitna_render_parity_")
     os.makedirs(out, exist_ok=True)
     rows = []
-    for path in SLICE:
+    # `--part 2/3`: the second of three runs that share the slice. The slow assets stand together.
+    part, parts = map(int, o["part"].split("/"))
+    for path in SLICE[part - 1::parts]:
         name = os.path.splitext(os.path.basename(path))[0]
         if o["only"] and o["only"] not in name:
             continue
