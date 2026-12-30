@@ -751,7 +751,7 @@ def _open_meridian(prof_geo):
     return pts[:-1] if closed else pts, sides, closed
 
 
-def _bm_sweep(prof_geo, rail_pts, check=False, rail_sides=None, field=None):
+def _bm_sweep(prof_geo, rail_pts, check=False, rail_sides=None, field=None, up=None):
     """Sweep a profile along a polyline rail. The profile may be a flat REGION
     (disc/quad/ngon/polygon/annulus/sector/planar-CSG → a solid tube) OR a Path:
     a CLOSED path (circle/rect) → a tube, an OPEN path (polyline/catmull, e.g. an
@@ -762,7 +762,8 @@ def _bm_sweep(prof_geo, rail_pts, check=False, rail_sides=None, field=None):
     `check` REFUSES a tube whose wall folds through itself (`_check_walls`). It is
     false for an `Edges` rail — an edge trace is decoration, not an operand.
 
-    `field` receives the wall's normals. `rail_sides` holds the rail's step tangents."""
+    `field` receives the wall's normals. `rail_sides` holds the rail's step tangents.
+    `up` is the `up:` of the sweep (`frame_law.axes_up`)."""
     pts = [Vector(p) for p in rail_pts]
     if len(pts) < 2:
         return _bm_box((-0.025, -0.025, 0), (0.025, 0.025, 0.01))
@@ -777,7 +778,7 @@ def _bm_sweep(prof_geo, rail_pts, check=False, rail_sides=None, field=None):
     verts2d, loops, faces, sides = _profile_section(prof_geo)
 
     bm = bmesh.new()
-    frames = _section_frames(pts, rail_closed, rail_sides[0][0] if rail_sides else None)
+    frames = _section_frames(pts, rail_closed, rail_sides[0][0] if rail_sides else None, up)
     rings = [[bm.verts.new(P + u * x + v * y) for (x, y) in verts2d]
              for (P, u, v) in frames]
     # arc-length U per ring (normalized 0..1 ALONG the rail) — the coordinate a
@@ -3253,7 +3254,7 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
         if g.law:
             bm = _bm_law_sweep(g, [tuple(p) for p in rail_pts], sides, field)
         else:
-            bm = _bm_sweep(g.profile, rail_pts, check=True, field=field, rail_sides=sides)
+            bm = _bm_sweep(g.profile, rail_pts, check=True, field=field, rail_sides=sides, up=g.up)
         _posed_field(field, mat)
         _bake(bm, mat)
         return _obj_from_bm(bm, "sweep")

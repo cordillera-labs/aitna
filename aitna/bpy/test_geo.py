@@ -2214,6 +2214,21 @@ def test_sweep_frame_no_twist():
         FAIL.append(f"sweep frame no twist: raised {type(exc).__name__}: {exc}")
 
 
+def test_sweep_up_turns_the_profile():
+    # `up: (1, 0, 0)` on a rail straight up puts the Y of the profile on world X, with and without
+    # a taper. The two forms have two builders, and one of them did not read `up`.
+    import aitna.bpy.render as Rnd
+    for name, extra in (("plain", ""), ("tapered", ", scale: { s -> 1 - 0.1 * s }")):
+        try:
+            o = Rnd.build(parse("t = shape { part b = sweep(quad(0.4, 0.1), up: (1, 0, 0)" + extra
+                                 + ") along segment((0, 0, 0), (0, 0, 1)) }"), {})[0][0]
+            d = [max(c) - min(c) for c in zip(*(v.co for v in o.data.vertices))]
+            ok = abs(d[0] - 0.1) < 1e-5 and abs(d[1] - 0.4) < 1e-5
+            (PASS if ok else FAIL).append(f"sweep `up:`, {name}: the profile follows it {d if not ok else ''}")
+        except Exception as exc:
+            FAIL.append(f"sweep `up:`, {name}: raised {type(exc).__name__}: {exc}")
+
+
 def test_closed_loop_no_seam_twist():
     # A CLOSED non-planar rail carries holonomy: the parallel-transport section frame
     # comes back rotated after one loop (the Möbius drift), which naive closure dumps as
@@ -6916,6 +6931,7 @@ def main():
     test_extrude_linear_sweep()
     test_sweep_along_segment()
     test_sweep_frame_no_twist()
+    test_sweep_up_turns_the_profile()
     test_closed_loop_no_seam_twist()
     test_sweep_no_self_intersection()
     test_planar_csg_dispatch()
