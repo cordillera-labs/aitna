@@ -8,6 +8,20 @@ must agree bug-for-bug.
 
 ---
 
+## A program with picks must go through `picks::open` (2026-12-30)
+
+`param handle: Solid in <knob, lever>` has no meaning for the evaluator. `picks.py` / `picks.rs` replace each
+read of a pick before the checker and the compiler, and an instance of a shape with picks then names a
+VARIANT, `drawer‹1›`. Three things follow.
+
+- **A new caller that parses and compiles must use the entry.** `picks::open` (Rust) and `picks.prepare`
+  (Python) give the program, the resolver and the numbers. The imported modules in that resolver hold
+  the variants, so the resolver belongs to the program. Rust refuses an instance whose pick has no option.
+- **A place that makes an id or a message from the name of a shape must call `plain`.** The mark reached
+  the part ids of `attach unit(…)`, the skip rows and the instance records before a test looked for it.
+- **Two rows of one text can be two rows.** A variant and its shape have the same source lines. The dedup of
+  `Checker.err` compares the shape too, or the row of the variant hides the row of the author's shape.
+
 ## Values & Types
 
 ### BOOL_IS_A_FLOAT: `true`/`false` are numeric values (1.0/0.0), but a `Bool` *type* — two layers that must not be conflated
@@ -6603,6 +6617,10 @@ mistakes gave a value from another scope (AF-320), and only one of them can pani
 - **A test with one name for one value cannot see it.** Give the file, the shape and the
   binder the SAME name with three values. No program of the corpus does that, so all gates
   were green. `HOLDS` in `aitna/test_naming_law.py` has twelve such pairs.
+- **A walk of the source tree has the same duty.** The browser's edits follow a name to its
+  literal with no `Env`. They did not move the scope, and a `param` or a closure parameter did
+  not hide the `let` of the file (AF-321). `find_let` returns the value AND its scopes. In
+  Python, a closure records no end span: `bound_inside` asks the nodes in it.
 
 ## A shared sort for cold call sites saves little of the wasm download (2026-12-29)
 
