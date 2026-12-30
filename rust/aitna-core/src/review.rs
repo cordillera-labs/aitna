@@ -80,7 +80,7 @@ use crate::exact2d::{coincident_region, face_plane, plane_normal, PlaneKey};
 use crate::geo::Piece;
 use crate::ir::AssetIR;
 use crate::mat4::Vec3;
-use crate::realize::{realize_value, rest_part_worlds, Mesh};
+use crate::realize::{rest_part_worlds, Mesh};
 use crate::seat_declines::SeatDecline;
 use crate::synthesize::point_tri_dist2;
 
@@ -88,6 +88,8 @@ mod clash;
 mod coverage;
 mod detach;
 pub mod options;
+mod shapes;
+pub use shapes::Shapes;
 mod lean;
 
 pub use clash::{Clash, ClashSamples};
@@ -305,6 +307,7 @@ fn realize_parts(
     ir: &AssetIR,
     want_local: bool,
     rotor_names: &HashSet<String>,
+    shapes: &Shapes,
 ) -> (
     Vec<(String, Mesh)>,
     BTreeMap<String, String>,
@@ -345,21 +348,19 @@ fn realize_parts(
     let mut errs = BTreeMap::new();
     let mut crossings = Vec::new();
     let mut wide = Vec::new();
+    shapes.fill(&ir.parts.iter().map(|p| &p.geo).collect::<Vec<_>>(), true);
     for (pi, p) in ir.parts.iter().enumerate() {
         let name = obj_name(&p.id);
-        let realized = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let made = {
             let _t = crate::timings::span_labelled(crate::timings::Stage::Realize, || p.id.clone());
-            crate::csg::take_admitted_crossing();
-            crate::bevel::take_wide_cut();
-            crate::bevel::take_missed();
-            crate::csg::measuring(|| realize_value(&p.geo))
-        }));
-        if let Ok(Ok(Some(m))) = &realized {
-            wide.extend(crate::bevel::take_wide_cut().map(|c| cut_wide_advisory(&name, c)));
-            wide.extend(crate::bevel::take_missed().map(|c| cut_miss_advisory(&name, c)));
-            let left = m.is_kernel_output().then(|| crate::csg::crossing(m)).flatten();
-            let admitted = crate::csg::take_admitted_crossing();
-            if let Some(c) = [left, admitted].into_iter().flatten().max_by(|a, b| a.depth.total_cmp(&b.depth)) {
+            shapes.get(&p.geo, true)
+        };
+        let made = made.get().expect("`get` realized it");
+        let realized = made.mesh();
+        if let Some(Ok(Some(m))) = &realized {
+            wide.extend(made.wide_cut.map(|c| cut_wide_advisory(&name, c)));
+            wide.extend(made.missed.map(|c| cut_miss_advisory(&name, c)));
+            if let Some(c) = made.crossing {
                 let (lo, hi) = aabb(&m.pos);
                 let noise = CROSS_NOISE * dist(lo, hi);
                 crossings.push(SelfCrossing {
@@ -372,20 +373,19 @@ fn realize_parts(
             }
         }
         let mut mesh = match realized {
-            Ok(Ok(Some(m))) => m,
+            Some(Ok(Some(m))) => m,
             // No mesh of its own (a bare Path/Edges value) — the reference emits
             // no object for it either, so it is not a part of the review.
-            Ok(Ok(None)) if has_no_object(&p.geo) => continue,
+            Some(Ok(None)) if has_no_object(&p.geo) => continue,
             // A boolean that left nothing. The reference emits an object with no
             // vertices, and `W-EMPTY` reads it.
-            Ok(Ok(None)) => Mesh::default(),
-            Ok(Err(msg)) => {
+            Some(Ok(None)) => Mesh::default(),
+            Some(Err(msg)) => {
                 errs.insert(name, msg);
                 continue;
             }
-            Err(panic) => {
+            None => {
                 errs.insert(name, "panic in the realizer".to_string());
-                let _ = panic;
                 continue;
             }
         };
@@ -2379,81 +2379,60 @@ fn overlap_pairs(
 ) -> Vec<(String, String, f64)> {
     let n = parts.len();
     let live: Vec<usize> = (0..n).filter(|&i| !parts[i].1.pos.is_empty()).collect();
-    let mut solids: Vec<Option<Island>> = Vec::new();
-    solids.resize_with(n, || None);
-    let mut reps: Vec<Option<Vec<Vec<Vec3>>>> = Vec::new();
-    reps.resize_with(n, || None);
-    let mut out = Vec::new();
+    let mut pairs: Vec<(usize, usize)> = Vec::new();
     for (ii, &i) in live.iter().enumerate() {
-        if artic.contains(&parts[i].0) {
-            continue;
-        }
         for &k in &live[ii + 1..] {
-            if artic.contains(&parts[k].0) {
-                continue;
-            }
-            if let (Some(a), Some(b)) = (comp.get(&parts[i].0), comp.get(&parts[k].0)) {
-                if a == b {
-                    continue;
-                }
-            }
-            if solids[i].is_none() {
-                solids[i] = Some(solid_of(&parts[i].1));
-            }
-            if solids[k].is_none() {
-                solids[k] = Some(solid_of(&parts[k].1));
-            }
-            let (si, sk) = (
-                solids[i].as_ref().expect("just built"),
-                solids[k].as_ref().expect("just built"),
-            );
-            let (band_i, band_k) = match (&si.bvh, &sk.bvh) {
-                (Some(ba), Some(bb)) => ba.overlap_bands(si, bb, sk),
-                _ => (HashSet::new(), HashSet::new()),
-            };
-            if band_i.is_empty() {
-                if !boxes_meet(si, sk) {
-                    continue;
-                }
-                if reps[i].is_none() {
-                    reps[i] = Some(island_verts(&parts[i].1));
-                }
-                if reps[k].is_none() {
-                    reps[k] = Some(island_verts(&parts[k].1));
-                }
-                let (si, sk) = (
-                    solids[i].as_ref().expect("just built"),
-                    solids[k].as_ref().expect("just built"),
-                );
-                let a_in_b = islands_inside(reps[i].as_ref().expect("just built"), sk);
-                let b_in_a = islands_inside(reps[k].as_ref().expect("just built"), si);
-                if !a_in_b && !b_in_a {
-                    continue;
-                }
-            }
-            let eps = OVERLAP_EPS_FLOOR.max(OVERLAP_EPS_REL * diags[i].min(diags[k]));
-            let (si, sk) = (
-                solids[i].as_ref().expect("just built"),
-                solids[k].as_ref().expect("just built"),
-            );
-            // A ray of the parity walk that clips a thin wall counts one of its two
-            // hits, and a point in the air then reads as inside. So a pair that fires
-            // is measured again, and each witness needs the winding number too, as in
-            // `W-CLASH` (`review/clash.rs`, "Each witness is confirmed").
-            let measure = |confirm: bool| {
-                overlap_depth(si, sk, &band_i, 0.0, &|c| confirm && !clash::winds(sk, c))
-                    .max(overlap_depth(sk, si, &band_k, 0.0, &|c| confirm && !clash::winds(si, c)))
-            };
-            let mut depth = measure(false);
-            if depth > eps {
-                depth = measure(true);
-            }
-            if depth > eps {
-                out.push((parts[i].0.clone(), parts[k].0.clone(), depth));
+            let (a, b) = (&parts[i].0, &parts[k].0);
+            let related = matches!((comp.get(a), comp.get(b)), (Some(x), Some(y)) if x == y);
+            if !related && !artic.contains(a) && !artic.contains(b) {
+                pairs.push((i, k));
             }
         }
     }
-    out
+    // A `Mesh` cannot go to another thread, so this one reads the meshes.
+    let mut solids: BTreeMap<usize, Island> = BTreeMap::new();
+    for &i in pairs.iter().flat_map(|(i, k)| [i, k]) {
+        solids.entry(i).or_insert_with(|| solid_of(&parts[i].1));
+    }
+    let bands = shapes::map_on_all_cores(&pairs, |(i, k)| {
+        let (si, sk) = (&solids[i], &solids[k]);
+        match (&si.bvh, &sk.bvh) {
+            (Some(ba), Some(bb)) => ba.overlap_bands(si, bb, sk),
+            _ => (HashSet::new(), HashSet::new()),
+        }
+    });
+    // one part can hold the other whole: ask the vertices of each island
+    let mut verts: BTreeMap<usize, Vec<Vec<Vec3>>> = BTreeMap::new();
+    let mut met = Vec::new();
+    for (&(i, k), band) in pairs.iter().zip(&bands) {
+        if band.0.is_empty() {
+            if !boxes_meet(&solids[&i], &solids[&k]) {
+                continue;
+            }
+            for i in [i, k] {
+                verts.entry(i).or_insert_with(|| island_verts(&parts[i].1));
+            }
+        }
+        met.push((i, k, band));
+    }
+    let depths = shapes::map_on_all_cores(&met, |(i, k, (band_i, band_k))| {
+        let (si, sk) = (&solids[i], &solids[k]);
+        if band_i.is_empty() && !islands_inside(&verts[i], sk) && !islands_inside(&verts[k], si) {
+            return None;
+        }
+        let eps = OVERLAP_EPS_FLOOR.max(OVERLAP_EPS_REL * diags[*i].min(diags[*k]));
+        // A ray of the parity walk that clips a thin wall counts one of its two
+        // hits, and a point in the air then reads as inside. So a pair that fires
+        // is measured again, and each witness needs the winding number too, as in
+        // `W-CLASH` (`review/clash.rs`, "Each witness is confirmed").
+        let measure = |confirm: bool| {
+            overlap_depth(si, sk, band_i, 0.0, &|c| confirm && !clash::winds(sk, c))
+                .max(overlap_depth(sk, si, band_k, 0.0, &|c| confirm && !clash::winds(si, c)))
+        };
+        (measure(false) > eps).then(|| measure(true)).filter(|&depth| depth > eps)
+    });
+    let deep = met.iter().zip(depths);
+    deep.filter_map(|((i, k, _), d)| Some((parts[*i].0.clone(), parts[*k].0.clone(), d?))).collect()
 }
 
 /// The `not_run` row of `W-OVERLAP` at the `standard` tier, which does not run the
@@ -2882,6 +2861,19 @@ pub fn review(
     motion: Option<&Motion<'_>>,
     opts: Options,
 ) -> Review {
+    review_with(ir, body, tier, declines, motion, opts, &Shapes::default())
+}
+
+/// [`review`], with the shapes that another review of the same program realized.
+pub fn review_with(
+    ir: &AssetIR,
+    body: &[Stmt],
+    tier: Tier,
+    declines: &[SeatDecline],
+    motion: Option<&Motion<'_>>,
+    opts: Options,
+    shapes: &Shapes,
+) -> Review {
     let _t = crate::timings::span(crate::timings::Stage::Review);
     let mut out = Review::default();
     if tier == Tier::Off {
@@ -2905,7 +2897,7 @@ pub fn review(
         .filter_map(|j| j.part.as_deref().map(obj_name))
         .collect();
     let (parts, part_errors, boxes, locals, diags, rotor_locals, self_crossings, wide_cuts) =
-        realize_parts(ir, want_local, &rotor_names);
+        realize_parts(ir, want_local, &rotor_names, shapes);
     out.parts = parts.iter().map(|(n, _)| n.clone()).collect();
     out.part_errors = part_errors;
 
@@ -2989,7 +2981,7 @@ pub fn review(
         match clash::plan(ir, m, ch, opts.clash_samples, tier) {
             Ok(plan) => {
                 let ceiling = opts.clash_ceiling.unwrap_or(tier.clash_ceiling());
-                let swept = clash::sweep(ir, &locals, &plan, tier, ceiling);
+                let swept = clash::sweep(ir, &locals, &plan, tier, ceiling, shapes);
                 let (rows, left) = lean::lean(ir, &locals, Some(&plan), &swept.hits, ceiling);
                 advisories.extend(rows.iter().map(lean::advisory));
                 out.not_run.extend(left);
@@ -5293,7 +5285,7 @@ mod tests {
         let built =
             crate::compile::compile_static(name, body, &src, None, &BTreeMap::new(), &program)
                 .unwrap();
-        let mesh = realize_value(&built.parts[0].geo).unwrap().unwrap();
+        let mesh = crate::realize::realize_value(&built.parts[0].geo).unwrap().unwrap();
         assert!(crate::csg::crossing(&mesh).is_none(), "the finished part must be clean");
         assert!(crate::csg::take_admitted_crossing().is_none(), "a build does not measure");
         let r = coverage::tests::run(&src, Tier::Standard, false);

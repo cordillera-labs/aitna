@@ -6653,6 +6653,23 @@ mistakes gave a value from another scope (AF-320), and only one of them can pani
   not hide the `let` of the file (AF-321). `find_let` returns the value AND its scopes. In
   Python, a closure records no end span: `bound_inside` asks the nodes in it.
 
+## Where the time of a review goes (2026-12-30)
+
+One `standard` review of `strike_craft` took 21 s: 6 s of realize and 15 s of rules, and 12 s of
+the rules was one of them, `W-ZFIGHT`. It works on exact fractions, and each operation reduces
+its result.
+
+- **A coordinate is a float, so most denominators are a power of two.** Then the reduction is a
+  shift. The formula decides how many odd denominators appear: `(p − x) / (p − q)` with the
+  corners `p`, `q` has one, and `d / (d − e)` with `d = p − x`, `e = q − x` has three.
+- **A triangle of one part outside the box of the other part cannot touch the shared region.**
+  The box test came before, and it dropped the pair or nothing. `W-ZFIGHT` groups by the plane,
+  and a hull has many plates in one plane.
+- **`Mesh` cannot go to another thread,** because its texture maps hold `Rc`. The rules of the
+  review read positions, triangles and provenance only, so `review::shapes` shares those.
+- **A recorder of the stage times sees one thread.** So a review with `--timings` runs on one
+  core, and its times are not the time that a user waits.
+
 ## The derived reading of a tagged tree costs its depth times its size (2026-12-30)
 
 `Geo` has an internal tag (`"$"`), so the derived `Deserialize` copies the whole subtree into a

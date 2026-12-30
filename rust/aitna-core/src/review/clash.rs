@@ -605,6 +605,7 @@ fn models<'a>(
     ir: &'a AssetIR,
     sizes: &'a [AssetIR],
     locals: &[(usize, Mesh)],
+    shapes: &super::Shapes,
 ) -> (Vec<Model<'a>>, Vec<Body>, BTreeMap<String, String>) {
     let mut bodies: Vec<Body> = Vec::new();
     let mut known: HashMap<&str, Vec<(&serde_json::Value, Option<usize>)>> = HashMap::new();
@@ -635,22 +636,30 @@ fn models<'a>(
         let name = part.split_once(':').map_or(part, |(_, name)| name);
         failed.entry(name.to_string()).or_insert_with(|| why.to_string());
     }
+    // the shapes that the loop below realizes
+    let mut new: Vec<&serde_json::Value> = Vec::new();
+    for p in std::iter::once(ir).chain(sizes).flat_map(|m| &m.parts) {
+        let here = known.get(p.id.as_str()).is_some_and(|v| v.iter().any(|(g, _)| **g == p.geo));
+        if !here {
+            new.push(&p.geo);
+        }
+    }
+    shapes.fill(&new, false);
     for m in std::iter::once(ir).chain(sizes) {
         let joints = anim::joints_of(m);
         let ids: HashSet<&str> = m.joints.iter().map(|j| j.id.as_str()).collect();
         let mut slots = BTreeMap::new();
         for p in &m.parts {
-            let shapes = known.entry(&p.id).or_default();
-            let body = match shapes.iter().find(|(g, _)| **g == p.geo) {
+            let seen = known.entry(&p.id).or_default();
+            let body = match seen.iter().find(|(g, _)| **g == p.geo) {
                 Some((_, b)) => *b,
                 None => {
                     let _t = crate::timings::span_labelled(crate::timings::Stage::Realize, || {
                         format!("W-CLASH {}", p.id)
                     });
-                    let mesh = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        crate::realize::realize_value(&p.geo)
-                    }))
-                    .unwrap_or_else(|_| Err("panic in the realizer".into()));
+                    let made = shapes.get(&p.geo, false);
+                    let mesh = made.get().and_then(|m| m.mesh());
+                    let mesh = mesh.unwrap_or_else(|| Err("panic in the realizer".into()));
                     let b = match mesh {
                         Ok(mesh) => mesh.and_then(|mesh| add(&mesh)),
                         Err(why) => {
@@ -658,7 +667,7 @@ fn models<'a>(
                             None
                         }
                     };
-                    shapes.push((&p.geo, b));
+                    seen.push((&p.geo, b));
                     b
                 }
             };
@@ -688,8 +697,9 @@ pub(super) fn sweep(
     plan: &Plan,
     tier: Tier,
     ceiling: u64,
+    shapes: &super::Shapes,
 ) -> Swept {
-    let (models, bodies, failed) = models(ir, &plan.sizes, locals);
+    let (models, bodies, failed) = models(ir, &plan.sizes, locals, shapes);
     let at: Vec<Placed> = plan
         .poses
         .iter()

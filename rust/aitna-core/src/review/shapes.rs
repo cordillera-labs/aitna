@@ -1,0 +1,226 @@
+//! The realized shapes of a review, shared by the reviews that belong together.
+//!
+//! The review of a program builds many models: the design, each other option of a pick, and
+//! each size of a `W-CLASH` sweep. Most parts are equal in all of them. [`Shapes`] realizes
+//! an equal part one time, on as many threads as the machine has. The mesh of a part is a
+//! function of its geo, so the rows of a review and their order do not depend on it.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
+
+use serde_json::Value;
+
+use crate::csg::Crossing;
+use crate::realize::Mesh;
+
+/// The most bytes of meshes that stay. A shape over the limit is realized each time.
+const CAP: usize = 256 << 20;
+
+/// What the review reads of a mesh. A `Mesh` holds exact texture maps too, which cannot go
+/// to another thread, and no rule of the review reads them.
+struct Bare {
+    pos: Vec<crate::mat4::Vec3>,
+    tris: Vec<[u32; 3]>,
+    prov: Vec<u32>,
+}
+
+/// One realized shape, and what the realizer noted on the way.
+#[derive(Default)]
+pub(super) struct Made {
+    /// The mesh, or no mesh. `Err` is the refusal of the realizer.
+    mesh: Option<Result<Option<Bare>, String>>,
+    /// The deepest crossing of the result and of each operand of the kernel's own making.
+    pub crossing: Option<Crossing>,
+    pub wide_cut: Option<(f64, f64)>,
+    pub missed: Option<(usize, usize)>,
+}
+
+impl Made {
+    /// `None` is a panic of the realizer.
+    pub fn mesh(&self) -> Option<Result<Option<Mesh>, String>> {
+        let copy = |b: &Bare| {
+            let mut m = Mesh { pos: b.pos.clone(), tris: b.tris.clone(), ..Mesh::default() };
+            m.set_prov(b.prov.clone());
+            m
+        };
+        self.mesh.as_ref().map(|r| r.as_ref().map(|m| m.as_ref().map(copy)).map_err(String::clone))
+    }
+
+    fn bytes(&self) -> usize {
+        match &self.mesh {
+            Some(Ok(Some(b))) => 24 * b.pos.len() + 12 * b.tris.len() + 4 * b.prov.len(),
+            _ => 0,
+        }
+    }
+}
+
+type Key = (Vec<u8>, bool);
+
+/// See the module docs.
+#[derive(Default)]
+pub struct Shapes {
+    known: Mutex<HashMap<Key, Arc<OnceLock<Made>>>>,
+    bytes: Mutex<usize>,
+}
+
+impl Shapes {
+    /// The shape of `geo`. With `measure` it has the crossing, which takes longer to find.
+    pub(super) fn get(&self, geo: &Value, measure: bool) -> Arc<OnceLock<Made>> {
+        let key = (crate::realize::shape_key(1.0, geo, &[]), measure);
+        let cell = {
+            let mut known = self.known.lock().unwrap();
+            let measured = known.get(&(key.0.clone(), true)).filter(|c| c.get().is_some());
+            match measured {
+                Some(cell) => cell.clone(),
+                None => known.entry(key.clone()).or_default().clone(),
+            }
+        };
+        let mut mine = 0;
+        // a second thread that wants the shape waits here for the first one
+        cell.get_or_init(|| {
+            let made = realize(geo, measure);
+            mine = made.bytes();
+            made
+        });
+        if mine > 0 {
+            let mut bytes = self.bytes.lock().unwrap();
+            if *bytes + mine > CAP {
+                self.known.lock().unwrap().remove(&key);
+            } else {
+                *bytes += mine;
+            }
+        }
+        cell
+    }
+
+    /// Realize the shapes on all cores, so that [`Shapes::get`] finds them.
+    pub(super) fn fill(&self, geos: &[&Value], measure: bool) {
+        on_all_cores(geos.len(), |i| drop(self.get(geos[i], measure)));
+    }
+}
+
+fn realize(geo: &Value, measure: bool) -> Made {
+    crate::csg::take_admitted_crossing();
+    crate::bevel::take_wide_cut();
+    crate::bevel::take_missed();
+    let run = || crate::realize::realize_value(geo);
+    let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if measure { crate::csg::measuring(run) } else { run() }
+    }));
+    let mut out = Made::default();
+    if let Ok(Ok(Some(m))) = &made {
+        out.wide_cut = crate::bevel::take_wide_cut();
+        out.missed = crate::bevel::take_missed();
+        if measure {
+            let left = m.is_kernel_output().then(|| crate::csg::crossing(m)).flatten();
+            let admitted = crate::csg::take_admitted_crossing();
+            out.crossing = [left, admitted].into_iter().flatten().max_by(|a, b| a.depth.total_cmp(&b.depth));
+        }
+    }
+    let bare = |m: Mesh| Bare { pos: m.pos, tris: m.tris, prov: m.prov };
+    out.mesh = made.ok().map(|r| r.map(|m| m.map(bare)));
+    out
+}
+
+/// `items.map(job)`, on all cores.
+pub(super) fn map_on_all_cores<T: Sync, R: Send>(items: &[T], job: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let slots: Vec<Mutex<Option<R>>> = items.iter().map(|_| Mutex::new(None)).collect();
+    on_all_cores(items.len(), |i| {
+        let made = job(&items[i]);
+        *slots[i].lock().unwrap() = Some(made);
+    });
+    slots.into_iter().filter_map(|s| s.into_inner().unwrap()).collect()
+}
+
+/// Do `job(0)`, `job(1)`, … on all cores, and return when each one is done. In wasm, inside
+/// another call of it, and under a recorder of the stage times, which sees one thread, the
+/// jobs run here, one after the other. A panic of a job comes out of this call, the first job
+/// first.
+pub(super) fn on_all_cores(count: usize, job: impl Fn(usize) + Sync) {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        thread_local! {
+            static INSIDE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        }
+        /// The evaluator descends once for each nested expression. The system gives the pages
+        /// when they are used.
+        const STACK: usize = 256 << 20;
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get()).min(count);
+        if cores > 1 && !INSIDE.get() && !crate::timings::active() {
+            let (next, mode) = (AtomicUsize::new(0), crate::fn_memo::mode());
+            let panics = Mutex::new(Vec::new());
+            let work = || {
+                INSIDE.set(true);
+                crate::eval::set_stack_budget(STACK - (STACK >> 2));
+                crate::fn_memo::set_mode(mode);
+                loop {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    if i >= count {
+                        return;
+                    }
+                    if let Err(e) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(i))) {
+                        panics.lock().unwrap().push((i, e));
+                    }
+                }
+            };
+            std::thread::scope(|scope| {
+                let start = || std::thread::Builder::new().stack_size(STACK).spawn_scoped(scope, work);
+                // with no thread to have, this one does the work below
+                (0..cores).filter(|_| start().is_ok()).count()
+            });
+            let mut panics = panics.into_inner().unwrap();
+            panics.sort_by_key(|(i, _)| *i);
+            if let Some((_, first)) = panics.into_iter().next() {
+                std::panic::resume_unwind(first);
+            }
+            (next.load(Ordering::Relaxed)..count).for_each(job);
+            return;
+        }
+    }
+    (0..count).for_each(job);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn the_answers_come_in_the_order_of_the_items() {
+        let items: Vec<usize> = (0..200).collect();
+        let calls = AtomicUsize::new(0);
+        let out = map_on_all_cores(&items, |i| {
+            calls.fetch_add(1, Ordering::Relaxed);
+            // a call inside a call runs on the thread that it is on
+            map_on_all_cores(&[1, 2], |k| i * k).into_iter().sum::<usize>()
+        });
+        assert_eq!(out, items.iter().map(|i| 3 * i).collect::<Vec<_>>());
+        assert_eq!(calls.into_inner(), 200);
+    }
+
+    #[test]
+    fn the_panic_of_the_first_job_comes_out() {
+        let out = std::panic::catch_unwind(|| {
+            on_all_cores(50, |i| assert!(i % 20 != 7, "job {i}"));
+        });
+        let said = out.unwrap_err().downcast::<String>().unwrap();
+        assert_eq!(*said, "job 7");
+    }
+
+    /// An equal shape is one realize, also from many threads, and a measured one serves both.
+    #[test]
+    fn an_equal_shape_is_realized_one_time() {
+        let geo = |x: f64| {
+            serde_json::json!({"$": "Prim", "kind": "box", "params": {"min": [0, 0, 0], "max": [x, 1, 1]}})
+        };
+        let (one, two) = (geo(1.0), geo(2.0));
+        let shapes = Shapes::default();
+        shapes.fill(&[&one, &two, &one, &one, &two], true);
+        assert_eq!(shapes.known.lock().unwrap().len(), 2);
+        let made = shapes.get(&geo(2.0), false);
+        assert!(Arc::ptr_eq(&made, &shapes.get(&two, true)));
+        let mesh = made.get().unwrap().mesh().unwrap().unwrap().unwrap();
+        assert_eq!(mesh, crate::realize::realize_value(&two).unwrap().unwrap());
+    }
+}
