@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
 import { createPool } from "../../src/agent/pool.js";
+import { createSession } from "../../src/agent/session.js";
 import { createSessions } from "../../src/agent/sessions.js";
 import { createHistory } from "../../src/history/history.js";
 import { memoryStore } from "../../src/history/store.js";
@@ -235,4 +236,28 @@ test("a session keeps the handle of its design, and the page can open the design
   go();
   await agent.done;
   assert.equal(b.handle.versions.size, 2);
+});
+
+test("realize does not wait for a long review: it answers with the first rows and ends the worker", async () => {
+  const log = [];
+  const rows = { advisories: [{ code: "W-FLOAT", parts: ["lid"] }],
+    not_run: [{ code: "W-CLASH", reason: "unfinished", msg: "the review did not get to this check" }] };
+  const pool = createPool({ size: 1, create: async (crash) => {
+    const worker = fakeWorker(log)(crash);
+    return { ...worker, call: (msg, until, onRows) => {
+      if (msg.op !== "review") return worker.call(msg, until);
+      onRows(rows);
+      return new Promise(() => {});
+    } };
+  } });
+  const { host } = createSession({
+    start: { state: { path: "cup.aitna", source: START, files: {}, params: {} }, base: "v1", tier: "mechanism" },
+    deps: { lease: pool.lease, look: () => ({ direct: true, timeoutMs: 5000 }), reviewMs: 20, record: async () => null,
+      paint: async () => ({ blob: new Blob(["x"]), parts: [] }), drawn() {}, changed() {} } });
+  const told = await host.realizeSummary();
+  assert.equal(told.ok, true);
+  assert.deepEqual(told.advisories, rows.advisories);
+  assert.match(told.not_run[0].msg, /did not get to this check: the review was stopped after 0\.02 s/);
+  assert.equal(log.at(-1), "stop", "a review that nobody reads does not go on");
+  assert.equal((await host.check()).parsed, true, "the next call has a new worker");
 });

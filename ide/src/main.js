@@ -50,6 +50,7 @@ import { refuseHeld, refuseValues, splitSavedValues, variantAccepts } from "./sh
 import { paintPicks } from "./picks/control.js";
 import { createPickNotice } from "./picks/notice.js";
 import { missedPill } from "./review-pill.js";
+import { AGENT_WAIT_MS, progressText, stoppedRows } from "./review-rows.js";
 import { hasPicks, optionAdvisories, paramLine, splitValues } from "./picks/picks.js";
 import { createPickPictures } from "./picks/pictures.js";
 import { matmul, partMotion, partWorlds, phaseOfValue, sweepValue, trackDofs } from "./pose.mjs";
@@ -3083,7 +3084,7 @@ function syncSelectionFromEditor() {
 
 // ------------------------------------------------------------ three --------
 const canvas = $("gl");
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: true });   // `xray.js` reads the stencil
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0b0e13);
@@ -3103,6 +3104,7 @@ rim.position.set(-2, 2, 1);
 scene.add(rim);
 const grid = new THREE.GridHelper(2, 20, 0x2a3a4e, 0x1a2430);
 grid.rotation.x = Math.PI / 2;                // grid into the XY floor plane
+grid.renderOrder = 1;                         // after the depth of a cut face (`xray.js`)
 scene.add(grid);
 
 let modelRoot = new THREE.Group();
@@ -4085,17 +4087,19 @@ let lastReview = null;
 // The geometry review of the Rust core, for the model on screen:
 //   null                          — no core review belongs to this model (the
 //                                   service reviewed it, or no final frame yet)
-//   { state: "running" }          — the review worker has it
+//   { state: "running" }          — the review worker has it. With `advisories` and `not_run` it
+//                                   has the first rows (`review-rows.js`)
 //   { state: "failed", reason }   — it gave no answer: NOTHING was measured
 //   { state: "done", tier, advisories, not_run } — the answer
 // Only `done` with an empty `not_run` lets a short advisory list read as clean.
 let coreReviewState = null;
 let buildReview = null;              // the realizer's own envelope, kept to merge
 let coreReviewDone = Promise.resolve();   // settles when the newest review does
+let coreReviewRows = Promise.resolve();   // settles when it has its first rows
 let coreReviewSeq = 0;
 
 function showReview() {
-  const core = coreReviewState?.state === "done" ? coreReviewState : null;
+  const core = coreReviewState?.advisories ? coreReviewState : null;
   applyReview(!buildReview ? null : {
     ...buildReview,
     advisories: [...(buildReview.advisories || []), ...(core?.advisories || []),
@@ -4110,7 +4114,7 @@ function showReview() {
   if (el.hidden) { el.textContent = "—"; el.title = ""; return; }
   if (st?.state === "running" || st?.options_running) {
     el.className = "pill busy";
-    el.textContent = !st.options_running ? "review running…"
+    el.textContent = !st.options_running ? progressText(st.advisories && st)
       : st.options_left ? `options review, ${st.options_left} left…` : "options review…";
     el.title = `the ${LINT_TIER_LABEL[lintTier]} geometry review ${st.options_running
       ? "of each other option" : ""} is running`;
@@ -4156,12 +4160,25 @@ function runCoreReview(source, path, live, overlays, tier) {
   reviewClient.timeoutMs = sharedUntrusted ? buildClient.timeoutMs : REVIEW_TIMEOUT_MS;
   coreReviewState = { state: "running" };
   showReview();
-  coreReviewDone = coreReview(source, path, params, overlays, tier).then((r) => {
+  let rows = null, first = () => {};
+  coreReviewRows = new Promise((go) => { first = go; });
+  const show = (state, value) => {
+    coreReviewState = { state, tier, advisories: value.advisories || [], not_run: value.not_run || [] };
+  };
+  coreReviewDone = coreReview(source, path, params, overlays, tier, (value) => {
     if (seq !== coreReviewSeq) return;
-    coreReviewState = r.ok
-      ? { state: "done", tier, advisories: r.value.advisories || [], not_run: r.value.not_run || [] }
-      : { state: "failed", reason: r.error || "no answer" };
-    const more = r.ok && hasPicks(asset?.params);
+    show("running", rows = value);
+    showReview();
+    first();
+  }).then((r) => {
+    if (seq !== coreReviewSeq) return;
+    const why = r.error || "no answer";
+    // a review that stops keeps the rows that it has
+    if (r.ok || rows) show("done", r.ok ? r.value : stoppedRows(rows, why));
+    else coreReviewState = { state: "failed", reason: why };
+    const picks = hasPicks(asset?.params), more = r.ok && picks;
+    if (!r.ok && rows && picks)
+      coreReviewState.options_not_run = [{ code: "options", reason: "unfinished", msg: `no other option is reviewed: ${why}` }];
     if (more) coreReviewState.options_running = true;
     showReview();
     return more && reviewOptions(seq, source, path, params, overlays, tier);
@@ -4526,8 +4543,8 @@ const coreOutline = (source) =>
   callWorker(compileClient, { op: "outline", source });
 const coreInstanceRecords = (source, path, params, overlays) =>
   callWorker(compileClient, { op: "instance_records", source, path, params, overlays });
-const coreReview = (source, path, params, overlays, tier) =>
-  callWorker(reviewClient, { op: "review", source, path, params, overlays, tier });
+const coreReview = (source, path, params, overlays, tier, onRows) =>
+  callWorker(reviewClient, { op: "review", source, path, params, overlays, tier }, undefined, onRows);
 const coreReviewOption = (source, path, params, overlays, tier, at) =>
   callWorker(reviewClient, { op: "review_options", source, path, params, overlays, tier, at });
 const coreProbe = (source, line, col) =>
@@ -7252,7 +7269,10 @@ const agentHost = {
   async realizeSummary() {
     await recompile();
     if (!asset) return { ok: false, error: "the design did not compile — run check first" };
-    await coreReviewDone;
+    // The agent does not wait for a long check of the motion: `not_run` names what is left.
+    await Promise.race([coreReviewDone,
+      Promise.all([coreReviewRows, new Promise((go) => setTimeout(go, AGENT_WAIT_MS))])]);
+    const st = coreReviewState, goesOn = "it still runs. Call `realize` again to read it";
     const whole = new THREE.Box3();
     const parts = [];
     for (const [name, meshes] of partMeshes) {
@@ -7279,7 +7299,9 @@ const agentHost = {
       // The rules that gave no answer. The agent must not read them as clean.
       not_run: coreReviewState?.state === "failed"
         ? [{ code: "*", reason: "error", msg: coreReviewState.reason }]
-        : lastReview?.not_run || [],
+        : [...(st?.state === "running" ? stoppedRows(st, goesOn).not_run : lastReview?.not_run || []),
+          ...(st?.options_running ? [{ code: "options", reason: "unfinished",
+            msg: `the review of the other options is not complete: ${goesOn}` }] : [])],
     };
   },
 
@@ -8532,6 +8554,7 @@ window.__ideTest = {
   } : null),
   getWasmWorkerState: () => ({ hasWorker: !!buildClient.worker, gen: buildClient.gen, disabled: wasmDisabled }),
   respawnWasmWorkerTest: () => respawnClient(buildClient),
+  stopReviewTest: () => respawnClient(reviewClient, "stopped by hand"),
 };
 // ------------------------------------------------ number hover + scrub ----
 // Learnable-Programming affordances: hovering a numeric literal shows what it

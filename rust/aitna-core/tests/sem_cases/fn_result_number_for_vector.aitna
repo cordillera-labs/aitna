@@ -1,0 +1,4 @@
+fn f(): Vec = 1
+s = shape {
+  part a = cube(1) |> move(f())
+}

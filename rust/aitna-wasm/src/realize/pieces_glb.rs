@@ -159,9 +159,16 @@ fn pieces_glb(
     let mut shapes = Vec::new();
     for (name, piece, kids, at_break) in &nodes {
         let kids: Vec<usize> = kids.iter().filter_map(|k| at.get(k).copied()).collect();
+        if kids.len() != piece.fragments.len() {
+            return Err(format!("piece `{name}` lost a part of its model"));
+        }
         let origin = piece.body.map_or(piece.centre, |b| b.centre);
-        for k in &kids {
+        for (k, f) in kids.iter().zip(&piece.fragments) {
             doc["nodes"][*k]["translation"] = json!(yup(origin.map(|x| -x)));
+            // the material that fills it: each copy of an array can have its own
+            if let Some(s) = f.mats.body.first() {
+                doc["nodes"][*k]["extras"]["aitna_inside"] = json!(s.name);
+            }
         }
         shapes.push(json!({ "type": "convex", "convex": { "mesh": hull(&mut doc, &mut bin, name, piece, origin) } }));
         roots.push(doc["nodes"].as_array().map_or(0, Vec::len));
@@ -181,6 +188,9 @@ fn pieces_glb(
     used.extend([json!("OMI_physics_body"), json!("OMI_physics_shape")]);
     doc["extensionsUsed"] = json!(used);
     doc["buffers"][0]["byteLength"] = bin.len().into();
+    if let Some(place) = no_number(&doc, &bin) {
+        return Err(no_number_text(&place));
+    }
     Ok(Some(container(&doc, bin)))
 }
 

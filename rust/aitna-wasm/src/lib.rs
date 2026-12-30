@@ -657,6 +657,10 @@ pub fn clip_keys(duration: f64, grid: usize, keys_json: Option<String>) -> Resul
 /// or `mechanism`. The review realizes every part again, and the call blocks its
 /// thread until it ends: the IDE gives it a worker of its own. A refusal answers
 /// `{ "error": "…" }`, not an exception.
+///
+/// Above `standard`, the function `on_rows` gets the envelope of the rows that are there
+/// before the slow rules run, one or two times. Its `not_run` names each rule that is left, with
+/// the reason `unfinished`: it is what a caller shows when it stops the review.
 #[wasm_bindgen]
 pub fn review_module(
     src: &str,
@@ -664,6 +668,7 @@ pub fn review_module(
     params_json: &str,
     overlays_json: &str,
     tier: &str,
+    on_rows: Option<OnRows>,
 ) -> Result<String, JsError> {
     with_timings(|| {
         let refuse = |msg: String| Ok(serde_json::json!({ "error": msg }));
@@ -673,7 +678,13 @@ pub fn review_module(
         let (resolver, base_dir) = workspace(path, overlays_json)?;
         let shapes = Default::default();
         let target = review_target(src, path, params_json, &base_dir, &resolver, tier, &shapes);
-        let (shape, out) = match target.build() {
+        let early = on_rows.as_ref().map(|f| {
+            move |shape: &str, r: aitna_core::review::Review| {
+                f.call(&JsValue::NULL, &r.envelope(path, shape, tier).to_string());
+            }
+        });
+        let early = early.as_ref().map(|f| f as &dyn Fn(&str, aitna_core::review::Review));
+        let (shape, out) = match target.build(early) {
             Ok(r) => r,
             Err(e) => return refuse(e),
         };
@@ -686,6 +697,14 @@ pub fn review_module(
         REVIEWED.set(kept);
         Ok(json)
     })
+}
+
+#[wasm_bindgen]
+extern "C" {
+    /// A function of one text.
+    pub type OnRows;
+    #[wasm_bindgen(method, js_name = call)]
+    fn call(this: &OnRows, me: &JsValue, json: &str);
 }
 
 /// The last review of a program with picks: what the reviews of its options read.
@@ -757,7 +776,7 @@ pub fn review_options(
             Some(kept) => kept,
             None => {
                 let shapes = Default::default();
-                let base = match review_target(src, path, params_json, &base_dir, &resolver, t, &shapes).build() {
+                let base = match review_target(src, path, params_json, &base_dir, &resolver, t, &shapes).build(None) {
                     Ok((_, r)) => r.advisories,
                     Err(e) => return refuse(e),
                 };

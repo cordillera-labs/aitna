@@ -1,0 +1,7 @@
+fn f(n: DISTANCE, s: solid): SOLID = s |> move((n, 0, 0))
+s = shape {
+  let k: scalar = 2
+  let a: Axis = axis((0, 0, 1))
+  part b = f(k, cube(1))
+  part c = cyl(0.1, 3) |> align(frame(origin: a.origin))
+}
