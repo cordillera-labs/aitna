@@ -694,7 +694,7 @@ pub const DECAL_MARGIN: f64 = 1.25;
 
 /// One mark's DEVELOPED frame on a cylinder wall: the mark origin, the wall
 /// radius under it, the two wall tangents, and the mark's height on the axis.
-type CylMark = ([f64; 3], f64, [f64; 3], [f64; 3], f64);
+type CylMark<'a> = (&'a Mark, f64, [f64; 3], [f64; 3], f64);
 
 #[derive(Clone, Debug, PartialEq)]
 struct Mark {
@@ -846,17 +846,17 @@ impl Decal {
                         let r0 = [d[0] - a[0] * ad, d[1] - a[1] * ad, d[2] - a[2] * ad];
                         let r = norm3(r0).max(1e-6);
                         let e1 = [r0[0] / r, r0[1] / r, r0[2] / r];
-                        (mk.o, r, e1, cross3(a, e1), ad)
+                        (mk, r, e1, cross3(a, e1), ad)
                     })
                     .collect();
                 for &t in idxs {
                     for (k, v) in m.tris[t].iter().enumerate() {
                         let p = m.pos[*v as usize];
-                        let (_, r, e1, e2, h0) = cyl
+                        let (mk, r, e1, e2, h0) = cyl
                             .iter()
                             .min_by(|x, y| {
-                                let dx = norm3(sub3(p, x.0));
-                                let dy = norm3(sub3(p, y.0));
+                                let dx = norm3(sub3(p, x.0.o));
+                                let dy = norm3(sub3(p, y.0.o));
                                 dx.partial_cmp(&dy).unwrap_or(std::cmp::Ordering::Equal)
                             })
                             .copied()
@@ -868,7 +868,9 @@ impl Decal {
                         let c2 = if ang.abs() > std::f64::consts::FRAC_PI_2 {
                             OFF
                         } else {
-                            [ang * r, aw - h0]
+                            // the wall unrolls on the tangent plane of the mark
+                            let q = [0, 1, 2].map(|k| ang * r * e2[k] + (aw - h0) * a[k]);
+                            [dot3(q, mk.tu), dot3(q, mk.tv)]
                         };
                         put(&mut uv, t * 3 + k, c2);
                     }

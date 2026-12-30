@@ -1025,15 +1025,17 @@ def _bake_mark_uv(ob, idxs, marks, axis, uv_name):
         for m in marks:
             o = Vector(m["o"]); r0 = (o - C) - A * (o - C).dot(A)
             R = max(r0.length, 1e-6); e1 = r0.normalized()
-            cyl.append((o, R, e1, A.cross(e1), (o - C).dot(A)))
+            cyl.append((o, R, e1, A.cross(e1), (o - C).dot(A), Vector(m["tu"]), Vector(m["tv"])))
         for i in idxs:
             for li in polys[i].loop_indices:
                 c = verts[loops[li].vertex_index].co
-                o, R, e1, e2, h0 = min(cyl, key=lambda k: (c - k[0]).length_squared)
+                o, R, e1, e2, h0, tu, tv = min(cyl, key=lambda k: (c - k[0]).length_squared)
                 w = c - C; wr = w - A * w.dot(A)
                 ang = math.atan2(wr.dot(e2), wr.dot(e1))
+                # the wall unrolls on the tangent plane of the mark
+                q = e2 * (ang * R) + A * (w.dot(A) - h0)
                 data[li].uv = ((1.0e4, 1.0e4) if abs(ang) > math.pi / 2
-                               else (ang * R, w.dot(A) - h0))
+                               else (q.dot(tu), q.dot(tv)))
         return
     n0 = Vector(marks[0]["n"])                       # ---- flat face: tangent projection ----
     tu = Vector(marks[0]["tu"]); tv = Vector(marks[0]["tv"])
