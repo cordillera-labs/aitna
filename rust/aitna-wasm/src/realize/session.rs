@@ -271,7 +271,12 @@ impl BuildSession {
                 Err(_) => (&none, None),
             };
             let opened = aitna_core::picks::open(
-                &self.src, &self.path, None, &self.params_json, base, resolver,
+                &self.src,
+                &self.path,
+                None,
+                &self.params_json,
+                base,
+                resolver,
             );
             self.prog = Some(match opened {
                 Ok(b) => {
