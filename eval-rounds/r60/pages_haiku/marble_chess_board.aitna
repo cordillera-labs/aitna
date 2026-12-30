@@ -1,0 +1,38 @@
+# A marble chess board, 40 cm square, in a dark walnut frame. Sizes in metres.
+# The board is 8 by 8 squares of 4 cm: pale and dark marble, veined.
+
+fn wood(trunk: Frame, early: Vec3, late: Vec3): Material = {
+  let wander: Texture = 1.6 * remap(pattern(noise, pitch: 0.09, stretch: 5, frame: trunk), -1, 1)
+  let year: Texture = smoothstep(pattern(rings, pitch: 0.008, frame: trunk, phase: wander), 0.3, 0.95)
+  let fibre: Texture = smoothstep(pattern(noise, pitch: 0.0014, stretch: 30, frame: trunk), 0.42, 0.66)
+  result material(roughness: 0.4 + 0.2 * fibre,
+    base_colour: mix(early, late, mask: 0.8 * year) * (1 - 0.4 * fibre))
+}
+
+marble_chess_board = shape {
+  let vein_frame: Frame = frame(normal: (1, 0.6, 0.2))
+  let wander: Texture = remap(pattern(noise, pitch: 0.1), -0.8, 0.8)
+  let veins: Texture = smoothstep(pattern(wave, pitch: 0.06, frame: vein_frame, phase: wander), 0.4, 0.6)
+  let squares: Texture = pattern(checker, pitch: 0.04)
+  let pale: Vec3 = (0.82, 0.8, 0.74)
+  let dark: Vec3 = (0.06, 0.06, 0.07)
+  let marble: Material = material(roughness: 0.18,
+    base_colour: mix(pale, dark, mask: squares) * (0.6 + 0.4 * veins))
+
+  let trunk_x: Frame = frame(origin: (0, 0, 0.015), normal: (1, 0.04, 0.02))
+  let trunk_y: Frame = frame(origin: (0, 0, 0.015), normal: (0.02, 1, 0.04))
+  let walnut_x: Material = wood(trunk_x, (0.17, 0.075, 0.033), (0.05, 0.02, 0.01))
+  let walnut_y: Material = wood(trunk_y, (0.17, 0.075, 0.033), (0.05, 0.02, 0.01))
+
+  part board = box((-0.16, -0.16, 0), (0.16, 0.16, 0.03))
+  part rail_front = box((-0.2, -0.2, 0), (0.2, -0.16, 0.03))
+  part rail_back = box((-0.2, 0.16, 0), (0.2, 0.2, 0.03))
+  part rail_left = box((-0.2, -0.16, 0), (-0.16, 0.16, 0.03))
+  part rail_right = box((0.16, -0.16, 0), (0.2, 0.16, 0.03))
+
+  finish board with: marble
+  finish rail_front with: walnut_x
+  finish rail_back with: walnut_x
+  finish rail_left with: walnut_y
+  finish rail_right with: walnut_y
+}

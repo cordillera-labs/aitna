@@ -1,0 +1,32 @@
+# A chess board. The playing field is 0.40 m wide, with 8 x 8 squares of 0.05 m.
+# The dark wood frame adds 0.05 m on each side. Units are metres.
+marble_chess_board = shape {
+  # Marble: a wave field, bent by a noise, drawn as thin veins.
+  let marble_wander: Texture = 1.2 * remap(pattern(noise, pitch: 0.05), -1, 1)
+  let marble_vein: Texture = smoothstep(pattern(wave, pitch: 0.03, phase: marble_wander), 0.48, 0.52)
+
+  let pale_marble: Material = material(
+    base_colour: mix((0.86, 0.85, 0.82), (0.42, 0.42, 0.45), mask: 0.6 * marble_vein),
+    roughness: 0.15)
+  let dark_marble: Material = material(
+    base_colour: mix((0.07, 0.07, 0.08), (0.55, 0.55, 0.56), mask: 0.5 * marble_vein),
+    roughness: 0.15)
+
+  # Wood: growth rings and fibres about one trunk frame.
+  let wood_trunk: Frame = frame(origin: (0, 0, 0), normal: (1, 0, 0))
+  let wood_wander: Texture = 1.6 * remap(pattern(noise, pitch: 0.09, stretch: 5, frame: wood_trunk), -1, 1)
+  let wood_year: Texture = smoothstep(pattern(rings, pitch: 0.008, frame: wood_trunk, phase: wood_wander), 0.35, 0.92)
+  let wood_fibre: Texture = smoothstep(pattern(noise, pitch: 0.0016, stretch: 30, frame: wood_trunk), 0.42, 0.66)
+  let dark_wood: Material = material(roughness: 0.5,
+    base_colour: mix((0.12, 0.05, 0.02), (0.04, 0.02, 0.01), mask: 0.75 * wood_year) * (1 - 0.5 * wood_fibre))
+
+  # Geometry. The base top is at z 0.02 and the frame top is at z 0.03.
+  part board_base = cube((0.4, 0.4, 0.02)) |> move((0, 0, 0.01))
+  part wood_frame = difference(cube((0.5, 0.5, 0.03)), cube((0.4, 0.4, 0.03))) |> move((0, 0, 0.015))
+  part square_grid = grid(rows: 8, cols: 8, gap: (0.05, 0.05), at: (0, 0, 0.025)) of { cube((0.049, 0.049, 0.01)) }
+
+  finish board_base with: dark_wood
+  finish wood_frame with: dark_wood
+  # The 16-entry cycle alternates along each row and each column, so the squares form a checker.
+  finish square_grid with: [pale_marble, dark_marble, pale_marble, dark_marble, pale_marble, dark_marble, pale_marble, dark_marble, dark_marble, pale_marble, dark_marble, pale_marble, dark_marble, pale_marble, dark_marble, pale_marble]
+}

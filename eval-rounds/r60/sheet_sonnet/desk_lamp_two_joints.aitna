@@ -1,0 +1,52 @@
+# A desk lamp: round base, two arms, cone shade. It reaches toward +X.
+# The geometry is built with both arms upright. The joint rest values give the pose.
+desk_lamp_two_joints = shape {
+  let shoulder_z: distance = 0.05
+  let lower_length: distance = 0.3
+  let upper_length: distance = 0.27
+  let elbow_z: distance = shoulder_z + lower_length
+  let arm_radius: distance = 0.009
+
+  # Direction of the shade opening in the build pose, measured from +Z toward +X.
+  # The two rest angles add 65 degrees, so the shade looks down and a little forward.
+  let shade_aim: angle = 100°
+
+  let paint: Material = material(base_colour:(0.03, 0.12, 0.11), metallic:0.3, roughness:0.35)
+  let steel: Material = material(base_colour:(0.55, 0.58, 0.62), metallic:1.0, roughness:0.3)
+  let warm: Material = material(base_colour:(0.9, 0.75, 0.5), emission:(1.0, 0.75, 0.4), emission_strength:5)
+
+  # base with a post for the lower pivot
+  let foot_disc: Solid = disc(0.11) |> extrude(0.025) |> bevel(0.004)
+  let post: Solid = cyl(0.018, 0.03) |> move((0, 0, 0.037))
+  part base = foot_disc ∪ post
+
+  let shoulder_ball: Solid = sphere(0.017) |> move((0, 0, shoulder_z))
+  let lower_rod: Solid = cyl(arm_radius, lower_length) |> move((0, 0, shoulder_z + lower_length / 2))
+  let elbow_ball: Solid = sphere(0.017) |> move((0, 0, elbow_z))
+  part lower = lower_rod ∪ shoulder_ball ∪ elbow_ball
+
+  part upper = cyl(arm_radius, upper_length) |> move((0, 0, elbow_z + upper_length / 2))
+
+  # shade: its origin is the neck ball, and it hangs along -Z before the turn
+  let hood: Solid = polyline([(0.075, 0, -0.105), (0.025, 0, -0.01)]) |> revolve(tau) |> thicken(0.003)
+  let socket: Solid = cyl(0.028, 0.016) |> move((0, 0, -0.01))
+  let neck: Solid = sphere(0.015)
+  let bulb: Solid = sphere(0.022) |> move((0, 0, -0.038))
+  part shade = (hood ∪ socket ∪ neck ∪ bulb) |> roty(shade_aim - 180°)
+
+  # the shade sits on the top end of the upper arm and rides with it
+  attach shade to:(planar(normal:(0, 0, 1)) on upper) at:(0.5, 0.5)
+
+  # both pivot lines run along +Y: a positive angle leans toward +X
+  anchor shoulder_axis = axis(segment((0, -0.02, shoulder_z), (0, 0.02, shoulder_z)))
+  anchor elbow_axis = axis(segment((0, -0.02, elbow_z), (0, 0.02, elbow_z)))
+
+  joint shoulder = hinge lower to:shoulder_axis -> lower_tilt: angle in -45°..45° rest: -20°
+  joint elbow = hinge upper on shoulder to:elbow_axis -> elbow_tilt: angle in 0°..120° rest: 85°
+
+  finish base with:paint
+  finish lower with:steel
+  finish upper with:steel
+  finish shade with:paint
+  finish (faces from bulb) with:warm
+}
