@@ -1,0 +1,36 @@
+let along_x: Frame = frame(origin: (0, 0.02, -0.03), normal: (1, 0.04, 0.02))
+let upright: Frame = frame(origin: (0.05, 0, 0), normal: (0.03, 0.02, 1))
+
+fn wood(trunk: Frame, early: Vec3, late: Vec3): Material = {
+  let wander: Texture = 1.6 * remap(pattern(noise, pitch: 0.09, stretch: 5, frame: trunk), -1, 1)
+  let year: Texture = smoothstep(pattern(rings, pitch: 0.008, frame: trunk, phase: wander), 0.3, 0.95)
+  let fibre: Texture = smoothstep(pattern(noise, pitch: 0.0014, stretch: 30, frame: trunk), 0.42, 0.66)
+  result material(roughness: 0.4 + 0.2 * fibre,
+    base_colour: mix(early, late, mask: 0.8 * year) * (1 - 0.4 * fibre))
+}
+
+walnut_side_table = shape {
+  let walnut: Material = wood(along_x, (0.17, 0.075, 0.033), (0.05, 0.02, 0.01))
+  let pale: Material = wood(along_x, (0.72, 0.48, 0.26), (0.5, 0.28, 0.12))
+  let leg_wood: Material = wood(upright, (0.17, 0.075, 0.033), (0.05, 0.02, 0.01))
+
+  # The top is a slab, 0.6 m by 0.4 m. The groove is a ring, 5 cm in from the edge,
+  # 8 mm wide and 4 mm deep, cut from the top face.
+  let top_block: Solid = box((-0.3, -0.2, 0.7), (0.3, 0.2, 0.73))
+  let groove: Solid = (box((-0.25, -0.15, 0.726), (0.25, 0.15, 0.76)) ∖ box((-0.242, -0.142, 0.7), (0.242, 0.142, 0.8)))
+
+  # The board loses the groove. The line is the part of the top inside the groove, so it fills it flush.
+  part top = top_block ∖ groove
+  part line = top_block ∩ groove
+  finish top with: walnut
+  finish line with: pale
+
+  part leg_front_left = cube((0.04, 0.04, 0.7)) |> move((-0.26, -0.16, 0.35))
+  part leg_front_right = cube((0.04, 0.04, 0.7)) |> move((0.26, -0.16, 0.35))
+  part leg_back_left = cube((0.04, 0.04, 0.7)) |> move((-0.26, 0.16, 0.35))
+  part leg_back_right = cube((0.04, 0.04, 0.7)) |> move((0.26, 0.16, 0.35))
+  finish leg_front_left with: leg_wood
+  finish leg_front_right with: leg_wood
+  finish leg_back_left with: leg_wood
+  finish leg_back_right with: leg_wood
+}

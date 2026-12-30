@@ -72,7 +72,9 @@ def is_shape(t: "Type") -> bool:
 DIM = {POINT: 0, FRAME: 0, PATH: 1, AXIS: 1, SURFACE: 2, SOLID: 3}
 
 # Capability facets.
-FIELD, FACES, EDGES = "Field", "Faces", "Edges"
+FACES, EDGES = "Faces", "Edges"
+# Unbounded = a `halfspace`, moved or not: it has no end, so a `hull` refuses it.
+UNBOUNDED = "Unbounded"
 PLANAR, CLOSED = "Planar", "Closed"
 ONESIDED, TWOSIDED, FRAMED, UNIFORM = "OneSided", "TwoSided", "Framed", "Uniform"
 # Incident = a face/edge that lies on a Solid's boundary (a true B-rep feature),

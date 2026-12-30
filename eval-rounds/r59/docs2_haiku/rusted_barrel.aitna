@@ -1,0 +1,37 @@
+// An old steel drum, 0.9 m tall, with two raised rolling hoops.
+// Blue paint worn in patches, showing rust. One yellow label on the front.
+
+let paint_blue: Vec3 = (0.02, 0.06, 0.25)
+let rust_light: Vec3 = (0.55, 0.24, 0.008)
+let rust_dark: Vec3 = (0.24, 0.07, 0.02)
+let rust_deep: Vec3 = (0.07, 0.025, 0.012)
+let label_yellow: Vec3 = (0.8, 0.42, 0.01)
+let ink_black: Vec3 = (0.02, 0.02, 0.022)
+
+let bare: Texture = smoothstep(pattern(noise, pitch: 0.02), 0.59, 0.61)
+let eaten: Texture = smoothstep(pattern(noise, pitch: 0.05), 0.5, 0.56)
+let tone: Texture = mix(rust_dark, rust_deep, mask: pattern(noise, pitch: 0.008))
+let rust: Texture = mix(rust_light, tone, mask: eaten)
+
+let drum_paint: Material = material(
+  base_colour: mix(paint_blue, rust, mask: bare),
+  metallic: 0,
+  roughness: 0.4 + 0.4 * eaten)
+
+let hoop_steel: Material = material(base_colour: (0.2, 0.2, 0.21), metallic: 1, roughness: 0.35)
+let label_paint: Material = material(base_colour: label_yellow, roughness: 0.5)
+let mark_paint: Material = material(base_colour: ink_black, roughness: 0.5)
+
+rusted_barrel = shape {
+  part drum = cyl(0.3, 0.9)
+  part hoop_low = cyl(0.31, 0.05) |> move((0, 0, -0.3))
+  part hoop_high = cyl(0.31, 0.05) |> move((0, 0, 0.3))
+  part label = ((cyl(0.302, 0.2) ∩ box((-0.1, 0, -0.1), (0.1, 0.4, 0.1))) ∖ cyl(0.3, 1))
+  part mark = box((-0.03, 0.3, -0.03), (0.03, 0.31, 0.03))
+
+  finish drum with: drum_paint
+  finish hoop_low with: hoop_steel
+  finish hoop_high with: hoop_steel
+  finish label with: label_paint
+  finish mark with: mark_paint
+}

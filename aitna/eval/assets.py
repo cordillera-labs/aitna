@@ -1397,4 +1397,32 @@ ASSETS = [
      "A lift call plate on a piece of grey concrete wall that stands upright. "
      "The plate is brushed steel, 24 cm wide and 9 cm high, and its brush lines "
      "run horizontally. Two round push buttons sit side by side on it."),
+    # ---- r59: the cheatsheet against the language docs, on materials and fracture
+    # (constructs unnamed) ----
+    ("walnut_side_table", "static",
+     "A small wooden side table with four legs, made of a dark brown wood with a "
+     "visible grain. A thin line of a pale wood is let into the top, all the way "
+     "round, a few centimetres from the edge. It is real wood in a real groove, "
+     "flush with the top, and not paint."),
+    ("rusted_barrel", "static",
+     "An old steel drum, 0.9 m tall, with two raised rolling hoops. Its blue paint "
+     "is coming off in patches and shows rough brown rust. On the front it has one "
+     "square yellow hazard label with a black mark in the middle."),
+    ("worn_brushed_plate", "static",
+     "A rectangular equipment plate, 20 cm wide, with a hole near each corner. The "
+     "front is brushed steel with fine straight marks along its length. The plate "
+     "has a dark coating on all other sides, and on all its outer edges the coating "
+     "is worn off to bright metal."),
+    ("apothecary_bottle", "static",
+     "An empty hollow bottle of clear amber glass, 16 cm tall, with a round body, a "
+     "narrow neck and a cork in it. You can see through it to the other side."),
+    ("broken_core_sample", "static",
+     "A rectangular block of dark layered stone with a thick bar of brass cast "
+     "through it from one end to the other. The block is shattered into about ten "
+     "pieces that still lie in place with open cracks between them. Each crack goes "
+     "straight through the stone and the brass, and the broken faces show both materials."),
+    ("night_control_box", "static",
+     "A matte black control box for a dark room. Its front has a row of three round "
+     "lamps that glow red, amber and green, and below them a flat painted stripe of "
+     "yellow and black squares across the whole front."),
 ]
