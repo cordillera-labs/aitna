@@ -148,6 +148,13 @@ float aitnaChecker(vec3 p, float w, int period) {
   p += 0.5;
   return 0.5 - 0.5 * aitnaSquare(p.x, w) * aitnaSquare(p.y, w) * aitnaSquare(p.z, w);
 }
+// The coordinate of a `checker`, a `grid` or a `dots` on a face with the normal `n` along
+// the axes of the pattern. A flat face across an axis reads the middle of the cell on its
+// inner side (`texbake::on_flat_face`, with its two numbers).
+vec3 aitnaFlat(vec3 q, vec3 n) {
+  vec3 mid = floor(q + 0.5 - 1e-3 * sign(n));
+  return mix(q, mid, step(vec3(1.0 - 1e-6), abs(n)));
+}
 // The part of the width `w` that is NOT the mortar line of a `grid` axis.
 float aitnaPane(float x, float w) {
   if (w < 1e-3) { float f = fract(x); return f < 0.04 || f > 0.96 ? 0.0 : 1.0; }

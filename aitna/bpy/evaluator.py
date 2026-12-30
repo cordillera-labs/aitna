@@ -4117,9 +4117,9 @@ class Env:
         # joint name keys it). A DRIVEN joint is skipped — its parent coupling
         # owns the motion, not the sub-shape's idle.
         for a in shape_animations(sub, program=prog, base_dir=bdir, joints=joints):
+            jn = animated_joint(sub, a["name"])
             for j in joints:
-                if (a["name"] == j["name"] or a["name"] == j.get("dof")) \
-                        and not j.get("drivers"):
+                if j["name"] == jn and not j.get("drivers"):
                     j["animate"] = {k: v for k, v in a.items() if k != "name"}
         # the sub-shape's OWN finishes ride into the assembly as base-priority defaults
         # (a library part keeps its look; the composition site can override). `all` is
@@ -7795,15 +7795,20 @@ def _finish_host(node, bindings):
 def _region_per_copy(f: "G.Finish", sub: str, names) -> List["G.Finish"]:
     """`finish (<selector> on bank.body)` as one region finish for each copy, with the owner
     `bank::0__body`, … (AF-108). `names` are the parts of the assembly. A member that names no
-    part (a port of the instance) keeps the region on the whole of `bank`."""
+    part (a port of the instance) keeps the region on the whole of `bank`. A `with:` LIST
+    gives copy `i` its entry `i mod len`, so the finish of one copy has one material (AF-384)."""
+    def of_copy(rest):
+        copy = rest.split("__", 1)[0]          # `0__body`; a plain instance has no index
+        k = int(copy) if copy.isdigit() else 0
+        return f.cycle[k % len(f.cycle)] if f.cycle else f.material
     head, own = f.target[1] + "::", []
     for n in names:
         # the graph has the export names, `bank__0__body`
         rest = n[len(head):] if n.replace("::", "__").startswith(f.target[1] + "__") else ""
         if rest == sub or rest.endswith("__" + sub):
-            own.append(head + rest)
-    return [G.Finish((f.target[0], o, f.target[2]), f.material, f.uv, f.specificity, f.cycle)
-            for o in own] or [f]
+            own.append(rest)
+    return [G.Finish((f.target[0], head + r, f.target[2]), of_copy(r), f.uv, f.specificity, [])
+            for r in own] or [f]
 
 
 def _finish_target(node, parts: set, bindings: dict, env=None, reliefs=None) -> tuple:
@@ -8017,8 +8022,10 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
     seat_mats: Dict[str, G.Mat4] = {}
     names: List[str] = []
     # `… on bank.body` takes one finish for each copy, so it needs the parts of the assembly
-    subs = {id(s): _finish_subpart(_finish_host(s.target, bindings), parts, bindings)
-            for s in sd.body if isinstance(s, A.FinishStmt)}
+    lets = refgraph.finish_lets(sd)
+    subs = {id(t): _finish_subpart(_finish_host(t, bindings), parts, bindings)
+            for s in sd.body if isinstance(s, A.FinishStmt)
+            for t, _m in refgraph.finish_entries(s.target, s.material, lets)}
     if any(subs.values()) or any(
             isinstance(s, A.AttachStmt)
             or (isinstance(s, A.JointStmt) and s.by is not None)
@@ -8063,22 +8070,24 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
         if not isinstance(st, A.FinishStmt):
             continue
         # an error of a material refuses the build, as in `finish.rs`: a dropped finish is silent
-        cycle = []
-        if isinstance(st.material, A.ListLit):         # per-element cycle over an array
-            cycle = [_as_material(it) for it in st.material.items]
-            cycle = [m for m in cycle if m is not None]
-        mat = cycle[0] if cycle else _as_material(st.material)
-        if mat is None:
+        listed = isinstance(st.material, A.ListLit)
+        mats = [_as_material(m) for m in (st.material.items if listed else [st.material])]
+        mats = [m for m in mats if m is not None]
+        if not mats:
             continue
-        with _irec.suspended():
-            tgt = _finish_target(st.target, parts, bindings, env, reliefs)
-        # The region is in the part's OWN frame; an attached part moved onto its host.
-        f = _pose_finish_region(
-            G.Finish(target=tgt, material=mat, uv=st.uv,
-                     specificity=SPEC.get(tgt[0], 0), cycle=cycle),
-            seat_mats.get(tgt[1]))
-        sub = subs[id(st)] if tgt[0] == "region" and tgt[1] else None
-        out += _region_per_copy(f, sub, names) if sub else [f]
+        entries = refgraph.finish_entries(st.target, st.material, lets)
+        one = len(entries) == 1 and entries[0][0] is st.target
+        for i, (node, _m) in enumerate(entries):
+            with _irec.suspended():
+                tgt = _finish_target(node, parts, bindings, env, reliefs)
+            # The region is in the part's OWN frame; an attached part moved onto its host.
+            # A list of materials cycles over the copies of ONE target, or over the entries.
+            f = _pose_finish_region(
+                G.Finish(target=tgt, material=mats[0 if one else i % len(mats)], uv=st.uv,
+                         specificity=SPEC.get(tgt[0], 0), cycle=mats if one and listed else []),
+                seat_mats.get(tgt[1]))
+            sub = subs[id(node)] if tgt[0] == "region" and tgt[1] else None
+            out += _region_per_copy(f, sub, names) if sub else [f]
     return out
 
 
@@ -8323,24 +8332,35 @@ def _scaled(dom, k: float):
     return None if dom is None else (dom[0] * k, dom[1] * k)
 
 
-def _animated_rows(sd: A.ShapeDef, program, base_dir, joints) -> Dict[str, dict]:
-    """{joint name or DOF name: joint row} for the freed joints of `sd` that an `animate`
-    line can name. A param comes before a DOF of the same name."""
+def animated_joint(sd: A.ShapeDef, name: str) -> Optional[str]:
+    """The joint that `animate name` drives directly, or None (§9, AF-304).
+
+    A joint comes first, then a param, then the DOF of a joint. `checker.check_animate`
+    refuses a DOF name of two joints and the name of a coupled DOF, so neither gives a
+    joint here. The twin is `anim.rs::animated_joint`."""
     _, dead, _ = _resolve_part_relations(sd)
-    freed = {s.name for s in sd.body
-             if isinstance(s, A.JointStmt) and s.name not in dead and s.dof_expr is None}
-    params = {s.name for s in sd.body if isinstance(s, A.ParamStmt)}
-    dofs = {s.dof_name for s in sd.body
-            if isinstance(s, A.JointStmt) and s.name in freed and s.dof_name} - params
-    if not any(isinstance(s, A.AnimateStmt) and s.name in freed | dofs for s in sd.body):
+    joints = [s for s in sd.body if isinstance(s, A.JointStmt) and s.name not in dead]
+    if any(j.name == name for j in joints):
+        return name
+    if any(isinstance(s, A.ParamStmt) and s.name == name for s in sd.body):
+        return None
+    named = [j for j in joints if j.dof_name == name]
+    return named[0].name if len(named) == 1 and named[0].dof_expr is None else None
+
+
+def _animated_rows(sd: A.ShapeDef, program, base_dir, joints) -> Dict[str, dict]:
+    """{name of an `animate` line: the row of the freed joint that it drives}."""
+    freed = {s.name for s in sd.body if isinstance(s, A.JointStmt) and s.dof_expr is None}
+    drives = {s.name: animated_joint(sd, s.name) for s in sd.body if isinstance(s, A.AnimateStmt)}
+    drives = {n: j for n, j in drives.items() if j in freed}
+    if not drives:
         return {}
     if joints is None:
         skips = len(EVAL_SKIPS)
         joints = eval_joints(sd, {}, program, base_dir)
         del EVAL_SKIPS[skips:]                 # the build reports them
-    rows = [j for j in joints if j["name"] in freed]
-    return {**{j["dof"]: j for j in rows if j.get("dof") in dofs},
-            **{j["name"]: j for j in rows}}
+    by = {j["name"]: j for j in joints}
+    return {n: by[j] for n, j in drives.items() if j in by}
 
 
 def shape_animations(sd: A.ShapeDef, program=None, base_dir=None,
