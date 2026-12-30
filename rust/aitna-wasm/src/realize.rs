@@ -2445,9 +2445,9 @@ fn solid_plan(
     let mut model = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
     for (pi, p) in parts.iter().enumerate() {
         for q in p.mesh.iter().flat_map(|m| &m.pos) {
-            for k in 0..3 {
-                model.0[k] = model.0[k].min(q[k]);
-                model.1[k] = model.1[k].max(q[k]);
+            for (k, v) in q.iter().enumerate() {
+                model.0[k] = model.0[k].min(*v);
+                model.1[k] = model.1[k].max(*v);
             }
         }
         let (Some(mesh), Some(pm)) = (&p.mesh, &p.mats) else {
