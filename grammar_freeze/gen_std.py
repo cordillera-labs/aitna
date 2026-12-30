@@ -18,7 +18,7 @@ import sys
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
 
-from aitna import ir as IR, modules  # noqa: E402
+from aitna import ir as IR, modules, picks  # noqa: E402
 from aitna.checker import check_text  # noqa: E402
 from aitna.modules import std_library  # noqa: E402
 from aitna.parser_postfreeze import parse  # noqa: E402
@@ -52,7 +52,7 @@ def cases() -> list:
                 errors = [[d.code, d.msg] for d in check_text(src, "rod", base_dir="/ws").errors]
                 wire = None
                 if not errors:
-                    nodes = parse(src)
+                    nodes = picks.program(parse(src))
                     wire = IR.asset_to_json(IR.compile_ir(
                         nodes[-1], {}, program=nodes, source="rod.aitna", base_dir="/ws"))
                 out.append({"src": src, "errors": errors, "wire": wire})

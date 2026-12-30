@@ -528,6 +528,11 @@ grid      grid(rows:4, cols:3, gap:(2,2), at:(0,0,1)) of { tile }   (2-D pitch o
             belongs in `spread:` instead
 linear    linear(count:8, offset:(1,0,0), at:(0,0,1)) of { rung }   (bare `at:` is the place of COPY 0, a
             3-axis point; the row is not centred on it; bare `spread:` refused — same reason as grid)
+          linear(count:12) along path of { rivet }      a row that FOLLOWS a path: +X of a copy along the path,
+            +Y to the left, +Z up. The copies fill the path, both ends included; a closed path has no double copy.
+            `offset:0.04` = the distance between two copies ALONG the path, about its middle. `up:(0,0,1)` = each
+            copy stands upright on a slope (posts, trees); `roll:90°` = a turn about the path. Not `at:`/`gap:`.
+            Left and right feet: `linear(count:14) along route of [boot, boot |> scale((1,-1,1))]`
 ring      ring(count:6, radius:2, at:(0,0,1), start:(pi/4)) → FrameSet  (or positional: ring(6, 2); start:θ rotates the ring)
 place     place(fs) of { pod }  ·  place(fs) of { f: Frame -> stud(f) }  ·  fs = ANY bare combinator (place(linear(…)/grid(…)/radial(…)))
             `place` poses `fs`'s own frames — it takes no `on S` clause (the chart that made those
@@ -992,9 +997,18 @@ engrave medal depth:0.01 with:hazard_red          # recess + paint in one line (
   **decal** is flat-host only for now (emboss a curved wall, or place the marks
   with individual `@ (u%,v%)` anchors).
 - Hosts are the **metric** charts: any flat face/cap, or a cylinder wall
-  (`cylindrical on …`). The host part must be a **Solid**. On a cylinder wall a
+  (`cylindrical on …`). The host part must be a **Solid**. On the wall of a cylinder that stands, a
   `quad(width, height)` runs `width` **around** the wall (chart-u, the angle) and `height` **along**
   the axis (chart-v) — same u=around / v=along convention as mounting.
+- **A mark stands upright.** On each wall and slope its `y` points up and its `x` to the right, seen
+  from outside. So a picture or a label reads correctly on the front, on the back and on the side of a
+  tank that lies. Three cases:
+  ```
+  surface front = planar(normal:(0,1,0)) on crate
+  surface sign  = quad(0.2, 0.1) on front @ center                        # wall: the top of the sign is up
+  surface lid   = quad(0.2, 0.1) on (planar(normal:(0,0,1)) on crate) @ center   # flat top: its top is toward +Y (a bottom: −Y)
+  surface ticks = ring(count:12, radius:0.1) on front of { quad(0.03, 0.005) }   # a ring turns each copy: they point outward
+  ```
 - `with:m` is optional on both `emboss` and `engrave` — raise/recess and paint
   in one statement; or drop it and paint later with a separate `finish <mark>
   with:m` (the mark name is a `finish` target either way). A relief this way
@@ -1397,6 +1411,24 @@ animate animate spin loop · animate aperture over 0..1 pingpong · animate tilt
         A param that picks a DESIGN (a tooth count, a number of planets) takes a choice set:
         `param teeth: count in <13, 17, 21> = 17`. A range `lo..hi` is a value that a hand can sweep, so the
         `mechanism` review moves it through the range as if it were a motion. It does not move a choice.
+pick    param inlay: Material in <fresh, aged, brass.old> = aged        a param that picks a NAMED THING
+        param tint: Vec3 in <navy, sand> = navy                         (a colour)
+        param handle: Solid in <knob, lever> = knob
+        param dorsal: Shape in <twin_cannon, radar.dish(), radar.pole(height: 2)> = twin_cannon
+        The kind is `Material`, `Vec3`, `Solid` or `Shape`. `Shape` is any geometry, also an assembly with
+        ports and joints; `Solid` refuses an assembly. Use the param as the thing itself:
+          finish body with: inlay  ·  part gun = dorsal  ·  attach gun to: … by: foot  ·  map(count: 3) of { i -> handle |> … }
+        A build with the option `v` IS the program with `v` in the place of the param. So do NOT number the
+        styles and test the number (`when_is(style, 1)`): write one shape, `let` or `fn` call for each style.
+        An option is a name, a member of an import or a call. It can read the other params
+        (`<spokes(n: spoke_count), turbine>`). A literal has no name: bind it with `let` first.
+        EACH option must be legal, not only the default: its sort, and each port that the shape reads
+        (`gun.tip` needs `anchor tip = …` in every option, else E-PORT-MISSING names the option and the port).
+        An operator works on a pick as on the option: `tint * 0.5` for a `Vec3`, `handle ∪ plate` for a `Solid`.
+        `animate` of a pick is E-ANIM: it has no value between two options.
+        Pass one on by name: `cab.drawer(handle: cab.lever)`, or `drawer(handle: lever)` in the same file.
+        A pick can go on to a part: `mount(gun: dorsal)`, when each option of `dorsal` is an option of `gun`.
+        From outside: `--params '{"handle": "lever"}'`. `param x: choice in <a, b>` stays a choice of NUMBERS.
 constraints — route by kind:  a = expr  → `let a = expr` (derived, acyclic; NOT a param)
                               a < b / relation must hold → `where a < b`  (pure check, compile-time;
                               the checker also FOLDS each predicate at the param DEFAULTS —
@@ -1414,6 +1446,10 @@ joint   joint e = hinge fore to:elbow -> angle: angle in 0..2.4 rest: 0.6   (ind
           units. Same law for `travel` along a path, and for a `hinge`: `angle` = absolute radians,
           `ratio` = a fraction of a FULL turn (0→1 = one revolution, ×τ) — a `distance`/`length` on a
           hinge is a translation-on-rotation error (E-DOF; use `slide` for a linear stroke).
+          `animate j over 0.25..0.75` is in the unit of the DOF too: here, the middle half of the rail.
+          DOF 0 IS THE PLACE OF THE PART, not the start of the rail. With `by:` a slide seats the part at the
+          MIDDLE of the rail, so `ratio in -0.5..0.5 rest: 0` covers the rail (`W-RANGE` notes the -0.5; keep it), and
+          `0..1` goes half a rail beyond the end. With no `by:` the part stays where you draw it: draw it at the start of the rail for `0..1`.
           Kind flows through arithmetic (`drive + 0.02` stays
           ratio; `extend * stroke_len` with a typed length is an absolute stroke). If neither can be read
           off the expression the checker warns W-DOF-UNITS and the historic default applies — type the
@@ -1432,6 +1468,7 @@ joint   joint e = hinge fore to:elbow -> angle: angle in 0..2.4 rest: 0.6   (ind
           orienting +Z to the path tangent as it goes. CLOSED path ⇒ the fraction WRAPS (a conveyor/chain loop
           circulates). For a STRAIGHT axis use `slide`; `travel` is for curves (a slide on a curve won't trace it
           → I-TRAVEL). Followers on one curve = `map(count:n) of { i -> cart(t: drive + i/n) }` (see instancing).
+          `drive + i/n` goes above 1, so the cart declares `param t: ratio = 0`, with no `in 0..1`: a closed path wraps it.
           A travel part is RIGID — it gets ONE frame (point + tangent), so keep it SHORT along the path: geometry
           that extends far along the travel direction cuts curves as a chord and visibly disconnects from the
           surface it rides (→ I-TRAVEL-SEG). For a long shape (a belt cleat, a chain of plates), split it into
@@ -1763,6 +1800,8 @@ let worn_red: Material = material(
 # 50 % · 0.55 → 20-25 % · 0.58 → about 10 % · 0.60 → 6-8 % · 0.62 → 3-4 %.
 # Widen the edge for a soft rim.
 let rust: Texture = texture(image:"textures/rust.png")
+# From outside, a picture reads the right way round on every side: its top is up on a wall, toward
+# +Y on the top, and toward −Y on the bottom. `pitch: p` repeats it each `p` metres.
 # `image:` is EITHER an external path (above — best for a shared texture reused across
 # assets) OR an INLINE base64 data URI (below), which embeds the picture IN the .aitna so
 # the whole asset is ONE self-contained, shareable file. Same field, same everywhere an
@@ -1809,12 +1848,11 @@ asset = shape {
                                            #   procedural pattern is SOLID in all three: a
                                            #   field of the part's position, with no seam.
   finish (cylindrical(axis:(0,0,1)) on tank) with:grid uv:chart  # chart = the region's OWN surface UVs:
-                                           #   geometry-following, seam-correct wrap around a wall.
-                                           #   The target must be ONE face or wall: on a whole box it
-                                           #   does nothing, with no message (AF-383);
+                                           #   geometry-following, seam-correct wrap around a wall,
                                            #   square tiles (metric tier = any flat face/cap + cylinder
-                                           #   wall). Falls back to box on tubes/boolean faces
-                                           #   (in metres on a loft, sweep or revolve). Prefer
+                                           #   wall). On a whole part, a tube or boolean faces it
+                                           #   projects each face along its main axis, and a
+                                           #   `pitch:` pattern repeats in metres there. Prefer
                                            #   uv:chart for a checker/grid/image that should ride the
                                            #   surface; box for a material look (wood, noise, rust).
                                            #   Under uv:chart a pattern tiles its [0,1] cell: a whole
@@ -1836,17 +1874,24 @@ asset = shape {
   `spherical` / `tubular` name the same face family whether you MOUNT on it
   (`… on (cylindrical on s …)`) or FINISH it (`finish (cylindrical on s …) with:m`) —
   one registry, so anything mountable is paintable and vice versa.
-- **`finish <array> with:[m0, m1, …]`** (the whole array: on a face selector only `m0` is used, AF-384) colours an array part's COPIES per element,
+- **`finish <array> with:[m0, m1, …]`** colours an array part's COPIES per element,
   CYCLING the list to cover them all: `finish buttons with:[lit, dim]` alternates,
   `with:[a,b,c]` over a ring of 8 repeats a,b,c,a,b,c,a,b. A list **as long as the
   array** names every element exactly (the "one hero element" case); a **shorter** list
   is a repeating pattern; a list **longer** than the array leaves trailing materials
-  unused → **N-MATERIAL-COUNT** (a *notice* — verify intent, not a defect). Entries may
+  unused → **N-MATERIAL-COUNT** (a *notice* — verify intent, not a defect). A list on a FACE
+  of the array follows the same rule: `finish (planar(normal:(0,0,1)) on tiles) with:[a, b]`
+  paints the top of each copy with its entry. Entries may
   be Materials or Textures; works on `linear`/`ring`/`radial`/`grid`/`place`/`mirror`.
   A cycle entry may reference an `animate`d param — then that entry PULSES (each copy it
   paints animates on the entry's phase). A full-length list with a per-index phase is a
   travelling-wave instrument panel: `finish bank with:[material(emission_strength:(f(wave,0))),
   material(emission_strength:(f(wave,1))), …]` + `animate wave loop`.
+
+- **`finish [a, b, c] with:m`** finishes each part of a list, and with a list of materials entry
+  `i` takes `list[i mod len]`: 6 parts `with:[r, g, b]` give r,g,b,r,g,b. The list counts its
+  ENTRIES, so an array in it is one entry (all its copies take one material). An entry may be a
+  face: `finish [lid, (planar(normal:(0,0,1)) on base), bank.cap] with:steel`.
 
 - **Sub-shape finishes PROPAGATE, and the composition site OVERRIDES them.** A library
   part defines its own look (`finish base with:steel  finish cap with:red` inside the
@@ -2237,7 +2282,8 @@ so the binding is not read there; rename the binding,
 `W-DETACH` an animated param that `move`s a replicated limb — it slides the whole
 limb, mount and all, off the body; pivot it with a `joint`/`anchor` instead,
 `W-PHASE-SEAM` a looped phase whose steps do not add to whole turns round a `ring`/`radial`,
-or are not 0 or a half turn on a `mirror` — the motion jumps at the seam) ›
+or are not 0 or a half turn on a `mirror` — the motion jumps at the seam,
+`W-ALTERNATE` a list on a closed ring or path whose count is no multiple of its length) ›
 `E-INSTANCE` a jointed sub-shape instanced in a form that can't replicate its rig
 (block/piped body, transform on the part, or `map` fed a FrameSet) — would silently
 drop the part at render) › **improve** `I-*` (a *suggestion* of an op you might want
@@ -2273,7 +2319,7 @@ directive in a comment: `# aitna-ignore: I-MOUNT, S-MAGIC` (this line),
 (whole file; omit codes ⇒ all). Put it on the line the diagnostic reports.
 Hard errors (`E-*`) are **never** suppressible — you can't ignore your way to
 VALID; fix the program. The same directive silences the geometry review of
-a build (e.g. `I-CARRY`). Named math constants: `pi`/`π`, `tau`/`τ`, `euler`/`ℯ`, `phi`/`φ`, `plastic`
+a build (e.g. `I-CARRY`): put it on the `part … =` line of a part that the row names. Named math constants: `pi`/`π`, `tau`/`τ`, `euler`/`ℯ`, `phi`/`φ`, `plastic`
 (3-D φ), `supergolden`, `varpi`/`ϖ` (lemniscate, provisional). Bare `e` is NOT a
 constant — it is a free author name (edge, elevation, …). Don't reuse the constant
 names as param/let/DOF names — your declaration would win (shadowing the constant,

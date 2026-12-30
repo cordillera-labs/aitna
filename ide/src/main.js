@@ -20,7 +20,7 @@
  * edits all run through the same Rust/WASM compile worker, so a static page has
  * the complete authoring loop without a server.
  */
-import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import { defaultKeymap, history as undoList, historyKeymap, isolateHistory } from "@codemirror/commands";
 import { lintGutter, setDiagnostics } from "@codemirror/lint";
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
 import { EditorSelection, EditorState, StateEffect, StateField } from "@codemirror/state";
@@ -44,9 +44,21 @@ import {
 } from "./variants.js";
 import { createSheetPanel } from "./sheet/panel.js";
 import { sampleSheet } from "./sheet/agent.js";
+import { buildSheet } from "./sheet/engine.js";
+import { paintPicks } from "./picks/control.js";
+import { createPickNotice } from "./picks/notice.js";
+import { hasPicks, optionAdvisories, paramLine, splitValues } from "./picks/picks.js";
+import { createPickPictures } from "./picks/pictures.js";
 import { refuseValues, splitSavedValues, variantAccepts } from "./sheet/sampler.js";
 import { matmul, partMotion, partWorlds, phaseOfValue, sweepValue, trackDofs } from "./pose.mjs";
 import { countDesigns, designText, importsOf } from "./design-count.js";
+import { browserStore, memoryStore } from "./history/store.js";
+import { createRevisions } from "./agent/revisions.js";
+import { createHistory, newId } from "./history/history.js";
+import { createHistoryPanel, titleOf } from "./history/panel.js";
+import { createPictures } from "./history/pictures.js";
+import { createRecorder } from "./history/recorder.js";
+import { FILE_ENDING, readHistory } from "./history/file.js";
 import { EXAMPLES, FIRST_EXAMPLE, exampleSource } from "./examples/index.js";
 import * as ws from "./workspace.js";
 import * as share from "./share.js";
@@ -162,6 +174,7 @@ function applyServiceState() {
 let scenePath = null;
 let curPath = null;
 let asset = null;          // canonical IR (wire JSON)
+let assetSource = null;    // the program that `asset` came from
 let owner = {};            // part id -> joint id
 let tracks = null;         // /api/tracks result
 // The MOTION of the design on screen: the table that poses its coupled joints
@@ -317,37 +330,62 @@ const targetHighlightTheme = EditorView.baseTheme({
 });
 
 let suppress = false;
+let scrub = null;          // the drag on a number in the program (`beginScrub`)
+const scrubbing = () => !!scrub?.moved;
 let sheetPanel = null;     // the variation sheet (`sheet/panel.js`), set at boot
+// The history of the open design (`history/`, and "the history" below).
+let versionsOf = null;     // the handle of the design on screen
+let looking = null;        // { id, saved }: the viewport shows another version
+let historyPanel = null;
+let pictures = null;
+const LOOKING = "You are looking at another version. Choose “Continue from here” or “Back” first.";
+const recorder = createRecorder({
+  commit: ({ handle, ...state }, act) => history.record(handle, state, act).then((v) => v && { handle, id: v.id }),
+  // A request can change more than one design. Each of them gets a checkpoint.
+  checkpoint: async (made, about) => {
+    const byDesign = new Map();
+    for (const one of await Promise.all(made))
+      if (one) byDesign.set(one.handle, [...(byDesign.get(one.handle) || []), one.id]);
+    for (const [handle, ids] of byDesign) await history.handBack(handle, ids, about);
+    return byDesign.size > 0;
+  },
+});
+// Say that a person or a tool changed the design (`history/recorder.js`).
+function touch(kind, key, by) {
+  pictures?.stop();
+  recorder.touch(kind, key, by);
+}
+const editorExtensions = [
+  lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(),
+  undoList(), bracketMatching(), highlightSelectionMatches(), lintGutter(),
+  syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
+  aitnaLanguage, oneDark,
+  targetHighlightField, targetHighlightTheme,
+  keymap.of([
+    { key: "Mod-s", run: () => (exportSource(), true) },
+    ...defaultKeymap, ...historyKeymap, ...searchKeymap,
+  ]),
+  EditorView.updateListener.of((u) => {
+    if (u.docChanged) docGen++;
+    if (u.docChanged && !suppress) {
+      dirty = true;
+      // A drag on a number is complete here. The typing can go on.
+      if (u.transactions.some((tr) => tr.isUserEvent("scrub"))) touch("number", docGen);
+      else touch("type");
+      // A REAL edit (not the programmatic replace `loadEditorBuffer` does
+      // to load a buffer — that sets `suppress`) means the visitor has
+      // taken a shared design as their own. Only then does its build
+      // budget go back to the normal 30 s (plan §6.6, `SHARE_BUILD_TIMEOUT_MS`).
+      if (sharedUntrusted) { sharedUntrusted = false; buildClient.timeoutMs = WASM_WORKER_TIMEOUT_MS; }
+      scheduleCompile();
+    }
+    if (u.docChanged) sheetPanel?.sourceChanged();
+    if (u.selectionSet && !suppressSourcePick) syncSelectionFromEditor();
+  }),
+];
 const editor = new EditorView({
   parent: $("source-view"),
-  state: EditorState.create({
-    doc: "# loading…",
-    extensions: [
-      lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(),
-      history(), bracketMatching(), highlightSelectionMatches(), lintGutter(),
-      syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
-      aitnaLanguage, oneDark,
-      targetHighlightField, targetHighlightTheme,
-      keymap.of([
-        { key: "Mod-s", run: () => (exportSource(), true) },
-        ...defaultKeymap, ...historyKeymap, ...searchKeymap,
-      ]),
-      EditorView.updateListener.of((u) => {
-        if (u.docChanged) docGen++;
-        if (u.docChanged && !suppress) {
-          dirty = true;
-          // A REAL edit (not the programmatic replace `loadEditorBuffer` does
-          // to load a buffer — that sets `suppress`) means the visitor has
-          // taken a shared design as their own. Only then does its build
-          // budget go back to the normal 30 s (plan §6.6, `SHARE_BUILD_TIMEOUT_MS`).
-          if (sharedUntrusted) { sharedUntrusted = false; buildClient.timeoutMs = WASM_WORKER_TIMEOUT_MS; }
-          scheduleCompile();
-        }
-        if (u.docChanged) sheetPanel?.sourceChanged();
-        if (u.selectionSet && !suppressSourcePick) syncSelectionFromEditor();
-      }),
-    ],
-  }),
+  state: EditorState.create({ doc: "# loading…", extensions: editorExtensions }),
 });
 
 let compileTimer = null;   // set while a debounced recompile waits to start
@@ -358,10 +396,27 @@ function scheduleCompile() {
   compileTimer = setTimeout(() => { compileTimer = null; recompile(); }, 400);
 }
 
+// Only the part that differs is replaced, so the cursor of a person stays in its place when an agent
+// or a tool writes the text.
 function replaceEditorSource(source) {
+  const now = currentSource();
+  let from = 0, end = 0;
+  const most = Math.min(now.length, source.length);
+  while (from < most && now[from] === source[from]) from++;
+  while (end < most - from && now.at(-1 - end) === source.at(-1 - end)) end++;
   suppress = true;
-  editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: source } });
+  editor.dispatch({ changes: { from, to: now.length - end, insert: source.slice(from, source.length - end) } });
   suppress = false;
+}
+
+// Put a text in the editor with an undo list of its own. Ctrl+Z then never goes from one
+// version of the history to another.
+function resetEditor(source, { readOnly = false } = {}) {
+  editor.setState(EditorState.create({ doc: source, extensions: readOnly
+    ? [editorExtensions, EditorState.readOnly.of(true), EditorState.changeFilter.of(() => suppress), EditorView.editorAttributes.of({ class: "is-look" })]
+    : editorExtensions }));
+  docGen++;
+  sheetPanel?.sourceChanged();
 }
 
 function currentSource() {
@@ -418,7 +473,9 @@ function currentEditRequest() {
   };
 }
 
-async function loadEditorBuffer(path, source, { markDirty = false, recompileScene = false } = {}) {
+// `params` is a promise of the slider values of the scene, or of null when another design
+// opened in the meantime. The text is on screen before that, and an edit that comes first stays.
+async function loadEditorBuffer(path, source, { markDirty = false, recompileScene = false, params = null } = {}) {
   curPath = path;
   bufferSources.set(path, source);
   dirty = markDirty;
@@ -430,12 +487,20 @@ async function loadEditorBuffer(path, source, { markDirty = false, recompileScen
     paramVals = {}; unjudged = null; dofOverrides = {}; channels.clear();
     tracks = null; geoHash = null; renderedGeoHash = null; dirty = markDirty;
     selectedTarget = null;
+    if (params) {
+      const values = await params;
+      if (!values) return;
+      paramVals = { ...values, ...paramVals };
+    }
     await recompile();
   }
 }
 
-async function applyRewriteResponse(r) {
+// `kind` is the kind of the action for the history.
+async function applyRewriteResponse(r, kind = "edit", by) {
   if (!r?.source) return;
+  if (looking) throw new Error(LOOKING);
+  touch(kind, "", by);
   const path = r.path || curPath;
   bufferSources.set(path, r.source);
   dirtyPaths.add(path);
@@ -1021,9 +1086,21 @@ function projectMountSampleDelta(target, worldDelta) {
 }
 
 // ------------------------------------------------------------ pills --------
+// The bar has no room for each control on a narrow window. The levels of the checks and the note about
+// the storage then go into the settings menu, and the room is for the status.
+const roomyBar = window.matchMedia("(min-width: 1600px)");
+function placeBarControls() {
+  if (roomyBar.matches) {
+    document.querySelector(".file-actions").append($("ws-note"));
+    $("docs-toggle").before($("lint-tier-control"), $("style-lint-control"));
+  } else document.querySelector(".settings-popover").append($("lint-tier-control"), $("style-lint-control"), $("ws-note"));
+}
+roomyBar.addEventListener("change", placeBarControls);
+placeBarControls();
+
 function pill(id, text, cls) {
   const el = $(id);
-  el.textContent = text;
+  el.textContent = el.title = text;         // a long text can be cut
   el.className = `pill ${cls || ""}`;
   // Phone layouts cannot afford a row of status pills. Mirror actionable
   // checker/build feedback into the canvas where manipulation happens.
@@ -1177,6 +1254,8 @@ function shareDisplayName(raw) {
 // the workspace only when the visitor edits it (`autosave` → `forkTransient`)
 // or clicks "save a copy" directly.
 async function openSharedDesign(payload) {
+  if (looking) backToWork();
+  recorder.flush();
   stashCurrentBuffer();
   const name = shareDisplayName(payload.name);
   const path = SHARE_PREFIX + name;
@@ -1216,6 +1295,7 @@ async function openSharedDesign(payload) {
   // themselves (plan §6.6; the `docChanged` listener restores the normal one).
   sharedUntrusted = true;
   buildClient.timeoutMs = SHARE_BUILD_TIMEOUT_MS;
+  await openVersions(path, payload.src);
   await recompile();
 }
 
@@ -1272,7 +1352,10 @@ function hideUpdateBanner() {
   if (b) b.hidden = true;
 }
 
-async function openFile(path, { skipStash = false } = {}) {
+// `act` is the kind of the action for the history: "open", "new" or "import".
+async function openFile(path, { skipStash = false, act = "open" } = {}) {
+  if (looking) backToWork();
+  recorder.flush();
   if (!skipStash) stashCurrentBuffer();
   scenePath = path;
   sheetPanel?.reset();
@@ -1288,7 +1371,9 @@ async function openFile(path, { skipStash = false } = {}) {
     pill("pill-check", `no such design: ${path}`, "err");
     return;
   }
-  await loadEditorBuffer(path, source, { markDirty: dirtyPaths.has(path), recompileScene: true });
+  if (scenePath !== path) return;        // the visitor chose another design in the meantime
+  await loadEditorBuffer(path, source, { markDirty: dirtyPaths.has(path), recompileScene: true,
+    params: openVersions(path, source, act) });
   updateSaveButton();
 }
 
@@ -1303,6 +1388,7 @@ async function openFile(path, { skipStash = false } = {}) {
 // explicit "save a copy" action (`forkTransient`, wired to `#shared-save-btn`
 // and to autosave-on-write below), never silently on a keystroke.
 async function autosave() {
+  if (looking || scrubbing()) return;    // the texts on screen are not the work
   if (curPath && dirty && isExample(curPath)) {
     await forkTransient();
     return;
@@ -1336,7 +1422,14 @@ async function autosave() {
 // Copy-on-write: the first edit of a read-only buffer — an example or a
 // shared link (plan §6.7) — becomes the visitor's own design, under a free
 // name.
-async function forkTransient() {
+let forking = null;
+function forkTransient() {
+  forking ||= forkNow().finally(() => { forking = null; });     // one edit, one copy
+  return forking;
+}
+async function forkNow() {
+  if (looking) backToWork();
+  await opening;             // the versions go with the copy
   const source = currentSource();
   const pathBeforeFork = curPath;
   const wasShared = isShared(curPath);
@@ -1353,13 +1446,15 @@ async function forkTransient() {
   dirtyPaths.delete(name);
   curPath = name;
   if (wasScene) scenePath = name;
+  // The versions of the example or the shared design go on in the new design.
+  if (wasScene && versionsOf) await history.rename(versionsOf, name);
   // The user locked controls on the transient example/share before promoting
   // it to a writable design; retain those locks under the new design key.
   if (variantLocksByDesign.has(pathBeforeFork)) {
     variantLocksByDesign.set(name, variantLocksByDesign.get(pathBeforeFork));
     variantLocksByDesign.delete(pathBeforeFork);
   }
-  dirty = false;
+  dirty = currentSource() !== source;      // a person can type while the copy is made
   if (wasShared) { sharedBuffer = null; hideSharedBanner(); }
   await ws.lastFile(name);
   await loadFileList();
@@ -2033,7 +2128,7 @@ async function newDesign() {
     + `  part body = cube(0.8, 0.5, 0.3)\n}\n`;
   await ws.write(name, src);
   await loadFileList();
-  await openFile(name);
+  await openFile(name, { act: "new" });
 }
 
 async function deleteCurrentDesign() {
@@ -2041,12 +2136,17 @@ async function deleteCurrentDesign() {
     pill("pill-check", "only local designs can be deleted", "warn");
     return false;
   }
+  if (looking) backToWork();
   const name = curPath;
-  if (!window.confirm(`Delete ${name} from this browser?\n\nExport it first if you may need it again.`)) {
+  const count = versionsOf?.path === name ? versionsOf.versions.size : 0;
+  if (!window.confirm(`Delete ${name} from this browser?\n\n${count > 1 ? `Its ${count} versions go too. ` : ""}Export it first if you may need it again.`)) {
     return false;
   }
   try {
+    await recorder.flush();
+    if (versionsOf?.path === name) { history.close(versionsOf); versionsOf = null; }
     await ws.remove(name);
+    await history.remove(name).catch((e) => console.warn("the history was not deleted:", e));
     bufferSources.delete(name);
     dirtyPaths.delete(name);
     dirty = false;
@@ -2070,9 +2170,14 @@ async function deleteCurrentDesign() {
 async function importLocalFiles(files) {
   const selected = [...(files || [])].filter((file) => file?.name);
   if (!selected.length) return;
+  if (looking) backToWork();
+  const withHistory = selected.filter((file) => file.name.endsWith(FILE_ENDING));
+  for (const file of withHistory) await openHistoryFile(await file.text());
+  if (withHistory.length === selected.length) return;
   const loaded = [];
   try {
     for (const file of selected) {
+      if (withHistory.includes(file)) continue;
       const name = ws.safeName(file.name);
       const source = await file.text();
       const existing = await ws.read(name);
@@ -2099,7 +2204,7 @@ async function importLocalFiles(files) {
     dirty = false;
   }
   await loadFileList();
-  await openFile(loaded[0], { skipStash: replacedCurrent });
+  await openFile(loaded[0], { skipStash: replacedCurrent, act: "import" });
   pill("pill-check", `opened ${loaded.length} design${loaded.length > 1 ? "s" : ""}`, "ok");
 }
 
@@ -2130,7 +2235,9 @@ function applyDiags() {
 function advisoryToCM(adv) {
   const name = adv.parts && adv.parts[0];
   const part = name ? (asset?.parts || []).find((p) => flat(p.id) === name) : null;
-  const ref = part?.source_ref;
+  // A row about an option with no part (`review_options`) goes on the line of its param.
+  const at = !part && adv.param && curPath === (scenePath || curPath) ? paramLine(currentSource(), adv.param) : 0;
+  const ref = at ? { path: curPath, line: at, col: 1, end_line: at, end_col: 1 } : part?.source_ref;
   if (!ref || ref.path !== curPath) return null;
   const r = refToRange(ref);
   if (!r) return null;
@@ -2225,14 +2332,15 @@ function cycleDiagLevel() {
 
 // The foreground recompiles in flight (`flushGeometryChannel` waits for them).
 let foregroundBuilds = 0;
+let unanswered = false;    // a foreground recompile did not say yet whether the program compiles
 
 async function recompile({ background = false } = {}) {
   const pipe = beginPipelineRecord(scenePath || curPath, background);
-  if (!background) foregroundBuilds++;
+  if (!background) { foregroundBuilds++; unanswered = true; pictures?.stop(); picksPause(); }
   try {
     await recompileTimed(pipe, { background });
   } finally {
-    if (!background) foregroundBuilds--;
+    if (!background) { foregroundBuilds--; pickPictures.wake(); }
     // A build that stopped (an edit, a checker error) makes no motion, and neither
     // does the build that it replaced. A newer build says itself what is pending.
     if (motion.pending && pipe.gen === buildGen) setMotionPending(false, { held: !tracks });
@@ -2257,9 +2365,26 @@ async function recompileTimed(pipe, { background = false } = {}) {
   // render and marks it stale. A background rebuild (a geometry channel, a
   // GIF frame) is no edit, so it does not mark the render.
   if (!background) setRenderState({ stale: true });
+  // The edit of an agent, as the agent wrote it. A person can type while this build waits for the
+  // storage or for the compiler, and the build then stops or holds both edits. `keepAgentEdit` makes
+  // a version of the edit of the agent alone, before any build with the edit of the person answers.
+  const early = recorder.ticket();
+  let mine = background || looking || early.act.by !== "agent" ? null : { source: getSourceForPath(scenePath || curPath),
+    path: corePath(scenePath || curPath), overlays: getOverlays(), params: { ...paramVals }, handle: versionsOf };
+  const keepAgentEdit = async () => {
+    const edit = mine;
+    mine = null;
+    if (!edit) return;
+    const { source, path, overlays, params, handle } = edit;
+    const check = await coreCheck(source, path, overlays, "");
+    if (!check.ok || !check.value.parsed || check.value.diagnostics.some((d) => d.severity === "error")) return;
+    if (!(await coreIr(source, path, params, overlays)).ok || handle !== versionsOf || looking) return;
+    recorder.compiled(early, designState(source, overlays, params));
+  };
   // Persist first: an edited example may fork into the workspace, changing
   // its path. Wait for that transition before taking the compile snapshot.
   await autosave();
+  if (recorder.ticket().n !== early.n) await keepAgentEdit();
   markPipeline(pipe, "autosave_end");
   // Worker replies can arrive after the visitor selected another design (or
   // typed newer source). Never let an old compile repaint the new selection.
@@ -2272,6 +2397,16 @@ async function recompileTimed(pipe, { background = false } = {}) {
   const sceneSource = getSourceForPath(rootPath);
   const overlays = getOverlays();
   const params = { ...paramVals };
+  const ticket = recorder.ticket();
+  // A number that a hand drags is no edit yet: the model follows, and nothing else does.
+  const preview = scrubbing();
+  const answer = (state) => {
+    if (background || preview) return;
+    unanswered = false;
+    if (looking || !versionsOf) return;
+    if (state) recorder.compiled(ticket, state); else recorder.refused();
+    mine = null;
+  };
   // The first design opens before the wasm bundle is even requested (that
   // happens from an idle callback, after first paint). Say "loading" rather
   // than "error" — `loadCore` recompiles once the worker answers.
@@ -2281,8 +2416,9 @@ async function recompileTimed(pipe, { background = false } = {}) {
   }
   const cr = await timedCall(pipe, "check",
     () => coreCheck(editorSource, corePath(editorPath), overlays, styleLintOn ? "all" : ""));
-  if (!stillCurrent()) { pipe.stop = "stale"; return; }
+  if (!stillCurrent()) { pipe.stop = "stale"; await keepAgentEdit(); return; }
   if (!cr.ok) {
+    answer(null);
     pill("pill-check", `checker: ${cr.error}`.slice(0, 60), "err");
     setRenderState({ stale: true, failed: true });
     return;
@@ -2293,6 +2429,7 @@ async function recompileTimed(pipe, { background = false } = {}) {
   const errs = check.diagnostics.filter((d) => d.severity === "error").length;
   if (!check.parsed || errs) {
     // Keep the last good model, marked stale (ruling P3).
+    answer(null);
     pipe.stop = "check-error";
     setRenderState({ stale: true, failed: true });
     return;
@@ -2302,11 +2439,28 @@ async function recompileTimed(pipe, { background = false } = {}) {
     // The session compiles once in the build worker; without one, the IR and
     // the tracks are separate compiles in the compile worker.
     const session = sessionSupported && buildClient.worker ? gen : null;
+    // The text and the values stay. The controls come from the model at the values of the source,
+    // so a person can change or reset the value that is wrong, also after a reload.
+    const refuseBuild = async (reason, model = null) => {
+      answer(null);
+      pill("pill-build", `compile: ${reason}`.slice(0, 60), "err");
+      $("pill-build").title = reason;
+      setRenderState({ stale: true, failed: true });
+      if (background) return;
+      renderVariantPane();
+      if (assetSource === sceneSource || !Object.keys(params).length) return;
+      model ||= (await coreIr(sceneSource, corePath(rootPath), {}, overlays)).value?.asset;
+      if (!model || !stillCurrent()) return;
+      if (tracks && (!asset || rigShape(asset) !== rigShape(model))) tracks = null;
+      asset = model;
+      assetSource = sceneSource;
+      buildControls({ rewind: true });
+    };
     const rr = await timedCall(pipe, "ir", () => (session
       ? sessionCall({ op: "session_open", gen: session, source: sceneSource,
         path: corePath(rootPath), params, overlays })
       : coreIr(sceneSource, corePath(rootPath), params, overlays)));
-    if (!stillCurrent() || rr.stale) { pipe.stop = "stale"; return; }
+    if (!stillCurrent() || rr.stale) { pipe.stop = "stale"; await keepAgentEdit(); return; }
     if (!rr.ok) {
       if (unjudged && Object.keys(params).length) {
         // An instance can refuse a saved value. The model at the values of the source
@@ -2315,9 +2469,11 @@ async function recompileTimed(pipe, { background = false } = {}) {
         return recompile({ background });
       }
       unjudged = null;
-      pill("pill-build", `compile: ${rr.error}`.slice(0, 60), "err");
-      setRenderState({ stale: true, failed: true });
-      return;
+      if (await dropStaleParams(sceneSource, rootPath, params, overlays, stillCurrent)) {
+        await recompileTimed(pipe, { background });
+        return;
+      }
+      return refuseBuild(rr.error);
     }
     const ir = rr.value;
     if (unjudged) {
@@ -2328,12 +2484,18 @@ async function recompileTimed(pipe, { background = false } = {}) {
       if (refused.length) showSharedBanner(name, refused);
       if (JSON.stringify(kept) !== JSON.stringify(params)) return recompile({ background });
     }
+    // An old version can hold a value that is outside the domain of its param.
+    const own = background ? {} : variantParams(ir.asset);
+    const refusal = refuseValues(own, new Set(), {},
+      Object.fromEntries(Object.entries(params).filter(([name]) => name in own)));
+    if (refusal) return refuseBuild(refusal, ir.asset);
     // The first frame does not wait for the motion. The old table stays while the
     // new one is made when the rig did not change: it still names these joints and
     // drives them over the same domains, so the motion goes on through an edit.
     // Otherwise the model stands at its rest pose until the new table arrives.
     const oldRig = tracks && asset ? rigShape(asset) : null;
     asset = ir.asset;
+    assetSource = sceneSource;
     const driven = Object.keys(asset.drivers || {}).length > 0;
     const newRig = oldRig !== rigShape(asset);
     if (newRig) tracks = null;
@@ -2345,6 +2507,7 @@ async function recompileTimed(pipe, { background = false } = {}) {
       motion.done = refreshTracks(sceneSource, overlays, rootPath, pipe, session, params, stillCurrent);
       return motion.done;
     };
+    answer(designState(sceneSource, overlays, params));
     rotationalDofs = new Set(asset.joints
       .filter((joint) => !["slide", "travel"].includes(joint.kind))
       .map((joint) => joint.id));
@@ -3326,6 +3489,7 @@ function openNamedPaint(name) {
 
 async function applyPaint() {
   if (!paint) return;
+  if (looking) { paintNote(LOOKING, "err"); return; }
   if (paint.named) {                              // tree re-paint of a named surface
     const m = paintEls.mat.value.trim();
     if (!m) { paintNote("choose a material", "err"); paintEls.mat.focus(); return; }
@@ -3368,9 +3532,13 @@ async function nameFaceAndPaint(selector, name, mat) {
     paintNote(`refused: ${e.message}`.slice(0, 90), "err");
     return;
   }
-  await applyRewriteResponse(r);
-  // finish the NAME against the now-updated buffer (commitFinish closes the panel)
-  await commitFinish(name, mat);
+  // The two edits are one version of the history.
+  recorder.begin("paint");
+  try {
+    await applyRewriteResponse(r, "paint");
+    // finish the NAME against the now-updated buffer (commitFinish closes the panel)
+    await commitFinish(name, mat);
+  } finally { recorder.end(); }
 }
 
 // Author `finish (<selector>) with:<mat>` on the part's shape. A refusal (the
@@ -3388,7 +3556,7 @@ async function commitFinish(selector, mat) {
       selector, material: mat, shape: paint && paint.shape,
     });
     closePaintPanel();
-    await applyRewriteResponse(r);
+    await applyRewriteResponse(r, "paint");
   } catch (e) {
     paintNote(`refused: ${e.message}`.slice(0, 90), "err");
   }
@@ -3646,19 +3814,21 @@ function showReview() {
   const core = coreReviewState?.state === "done" ? coreReviewState : null;
   applyReview(!buildReview ? null : {
     ...buildReview,
-    advisories: [...(buildReview.advisories || []), ...(core?.advisories || [])],
-    not_run: core?.not_run || buildReview.not_run || [],
+    advisories: [...(buildReview.advisories || []), ...(core?.advisories || []),
+      ...optionAdvisories(core?.options)],
+    not_run: core ? [...core.not_run, ...(core.options_not_run || [])] : buildReview.not_run || [],
   });
   const el = $("pill-review");
   if (!el) return;
   const st = coreReviewState;
   const missed = lastReview?.not_run || [];
-  el.hidden = !st ? !missed.length : (st.state === "done" && !missed.length);
+  el.hidden = !st ? !missed.length : (st.state === "done" && !missed.length && !st.options_running);
   if (el.hidden) { el.textContent = "—"; el.title = ""; return; }
-  if (st?.state === "running") {
+  if (st?.state === "running" || st?.options_running) {
     el.className = "pill busy";
-    el.textContent = "review running…";
-    el.title = `the ${LINT_TIER_LABEL[lintTier]} geometry review is running`;
+    el.textContent = st.options_running ? "options review…" : "review running…";
+    el.title = `the ${LINT_TIER_LABEL[lintTier]} geometry review ${st.options_running
+      ? "of each other option" : ""} is running`;
   } else if (st?.state === "failed") {
     el.className = "pill warn";
     el.textContent = "⚠ review not run";
@@ -3693,7 +3863,8 @@ function dropCoreReview() {
 // foreground frame replaces the model. The build generation does not serve here.
 // A geometry channel that plays starts a background build for each frame, and
 // those builds would drop every answer.
-function runCoreReview(source, path, params, overlays, tier) {
+function runCoreReview(source, path, live, overlays, tier) {
+  const params = { ...live };       // the review of the options starts later
   dropCoreReview();
   if (!reviewClient.worker) spawnClient(reviewClient);
   const seq = coreReviewSeq;
@@ -3705,8 +3876,21 @@ function runCoreReview(source, path, params, overlays, tier) {
     coreReviewState = r.ok
       ? { state: "done", tier, advisories: r.value.advisories || [], not_run: r.value.not_run || [] }
       : { state: "failed", reason: r.error || "no answer" };
+    const more = r.ok && hasPicks(asset?.params);
+    if (more) coreReviewState.options_running = true;
     showReview();
+    return more && reviewOptions(seq, source, path, params, overlays, tier);
   });
+}
+
+// The review of each OTHER option of each pick. It builds the model once for each option,
+// so its rows come after the review of the model on screen.
+async function reviewOptions(seq, source, path, params, overlays, tier) {
+  const r = await coreReviewOptions(source, path, params, overlays, tier);
+  if (seq !== coreReviewSeq) return;
+  Object.assign(coreReviewState, { options_running: false }, r.ok ? { options: r.value.options }
+    : { options_not_run: [{ code: "options", reason: "error", msg: r.error || "no answer" }] });
+  showReview();
 }
 
 // An advisory reaches this file from two writers with two spellings of the same
@@ -4025,6 +4209,8 @@ const coreInstanceRecords = (source, path, params, overlays) =>
   callWorker(compileClient, { op: "instance_records", source, path, params, overlays });
 const coreReview = (source, path, params, overlays, tier) =>
   callWorker(reviewClient, { op: "review", source, path, params, overlays, tier });
+const coreReviewOptions = (source, path, params, overlays, tier) =>
+  callWorker(reviewClient, { op: "review_options", source, path, params, overlays, tier });
 const coreProbe = (source, line, col) =>
   callWorker(compileClient, { op: "probe", source, line, col });
 const coreRewrite = (source, rewriteOp, body) =>
@@ -5247,13 +5433,13 @@ function toggleVariantLock(name) {
   else locks.add(name);
   renderVariantPane();
 }
-function variantParams() {
-  if (!asset) return {};
+function variantParams(model = asset) {
+  if (!model) return {};
   // A non-animated param may also drive a joint: it is still authored
   // variance, and the usual rebuild/pose pipeline evaluates that binding.
   // Animated params stay with the channel controller, whose tick owns them.
-  const channelNames = new Set(asset.channels.map((ch) => ch.name));
-  return Object.fromEntries(Object.entries(asset.params || {})
+  const channelNames = new Set(model.channels.map((ch) => ch.name));
+  return Object.fromEntries(Object.entries(model.params || {})
     .filter(([name]) => !channelNames.has(name)));
 }
 function scheduleVariantCompile() {
@@ -5262,8 +5448,10 @@ function scheduleVariantCompile() {
 }
 function changeVariantParam(name, value) {
   const params = variantParams();
-  if (variantCommitting || variantLockSet().has(name)
+  if (variantCommitting || looking || variantLockSet().has(name)
       || !Object.prototype.hasOwnProperty.call(params, name)) return;
+  touch("slider", name);
+  sliding = pointerDown;
   const sourceDefault = describeVariant(name, params[name]).defaultValue;
   if (value === sourceDefault) delete paramVals[name];
   else paramVals[name] = value;
@@ -5310,7 +5498,7 @@ function refreshVariantPreviewStatus() {
 function randomizeVariantParams(names) {
   const params = variantParams();
   let sampled = 0;
-  if (variantCommitting) return;
+  if (variantCommitting || looking) return;
   const locks = variantLockSet();
   for (const name of names) {
     if (locks.has(name) || !Object.prototype.hasOwnProperty.call(params, name)) continue;
@@ -5320,6 +5508,7 @@ function randomizeVariantParams(names) {
     sampled++;
   }
   if (sampled) {
+    touch("random");
     renderVariantPane();
     scheduleVariantCompile();
   }
@@ -5331,13 +5520,15 @@ function randomizeAllVariantParams() {
   randomizeVariantParams(Object.keys(variantParams()));
 }
 function resetVariantParam(name) {
-  if (variantCommitting || variantLockSet().has(name)) return;
+  if (variantCommitting || looking || variantLockSet().has(name)) return;
+  touch("reset");
   delete paramVals[name];
   renderVariantPane();
   scheduleVariantCompile();
 }
 function resetAllVariantParams() {
-  if (variantCommitting) return;
+  if (variantCommitting || looking) return;
+  touch("reset");
   for (const name of Object.keys(variantParams())) {
     if (!variantLockSet().has(name)) delete paramVals[name];
   }
@@ -5347,11 +5538,14 @@ function resetAllVariantParams() {
 // Put one sheet cell in the live model: every unlocked parameter takes the
 // cell's value, in ONE batch and ONE rebuild. Answers the locked parameters that
 // differ from the cell, or null when the model cannot change now.
-function applyVariantOverrides(overrides) {
-  if (variantCommitting || !asset) return null;
+function applyVariantOverrides(overrides, by) {
+  if (variantCommitting || looking || !asset) return null;
+  const { values, dropped } = splitValues(asset.params, overrides);
+  pickNotice.show(dropped, scenePath || curPath);
+  touch("pick", "", by);
   const heldBack = [];
   for (const [name, meta] of Object.entries(variantParams())) {
-    const value = overrides[name];
+    const value = values[name];
     if (value === paramVals[name]) continue;
     if (variantLockSet().has(name)) { heldBack.push(name); continue; }
     const variant = describeVariant(name, meta);
@@ -5363,7 +5557,13 @@ function applyVariantOverrides(overrides) {
   return heldBack;
 }
 async function lockInVariantDefaults() {
-  if (variantCommitting) return false;
+  if (variantCommitting || looking) return false;
+  if (variantCompileTimer != null || unanswered) {     // the slider values are a version of their own
+    variantCommitting = true;
+    renderVariantPane();
+    try { await settleWork(); } finally { variantCommitting = false; }
+  }
+  recorder.flush();
   const values = pendingVariants();
   if (!Object.keys(values).length) return true;
   const root = scenePath || curPath;
@@ -5407,7 +5607,7 @@ async function lockInVariantDefaults() {
     }
     // Applying the checked rewrite runs one ordinary rebuild and autosave,
     // including the examples' existing copy-on-write behavior.
-    await applyRewriteResponse({ path: root, source: nextSource });
+    await applyRewriteResponse({ path: root, source: nextSource }, "lock-in");
     pill("pill-check", `LOCKED IN ${Object.keys(values).length} source defaults`, "ok");
     return true;
   } catch (error) {
@@ -5423,9 +5623,8 @@ async function lockInVariantDefaults() {
 // its key, so an equal pane stays in the document: a rebuild between
 // pointer-down and pointer-up loses the click. `paramVals` also holds the
 // animated values, which the pane does not show, so the key omits them.
-/** The programs that a program imports, at any depth, from the workspace. */
-function importedSources(source) {
-  const files = getOverlays();
+/** The programs that a program imports, at any depth, from `files`: a Map from name to text. */
+function importedSources(source, files = getOverlays()) {
   const seen = new Map();
   const visit = (text) => {
     for (const path of importsOf(text)) {
@@ -5437,13 +5636,51 @@ function importedSources(source) {
     }
   };
   visit(source);
-  return [...seen.values()];
+  return seen;
 }
 function designsLine(params) {
   const source = getSourceForPath(scenePath || curPath);
-  return designText(countDesigns(params, source, importedSources(source)));
+  return designText(countDesigns(params, source, [...importedSources(source).values()]));
 }
 let variantPaneKey = null;
+
+// ---- the params that pick a named thing (`src/picks/`) ----
+const pickNotice = createPickNotice($("shared-banner"));
+const pictureClient = makeWorkerClient("pictures", 60_000);
+const pickPictures = createPickPictures({
+  snapshot() {
+    const params = variantParams();
+    if (!hasPicks(params) || !sheetHost.model().ok) return null;
+    const { direction, ...rest } = sheetHost.snapshot();
+    return { ...rest, params, imports: importedSources(rest.job.source) };
+  },
+  busy: () => building || foregroundBuilds > 0 || compileTimer != null
+    || variantCompileTimer != null || sheetPanel.isRunning(),
+  ask(msg) {
+    if (!pictureClient.worker) spawnClient(pictureClient);
+    return callWorker(pictureClient, msg);
+  },
+  build: buildSheet,
+  onChange: () => paintPicks($("variant-params"), pickPictures),
+});
+// A build of the user starts: the pictures stop, and those of another design go.
+function picksPause() {
+  pickPictures.pause();
+  pickPictures.forget(corePath(scenePath || curPath));
+  pickNotice.follow(scenePath || curPath);
+}
+// The compiler refused the build. When a saved value no longer fits its param (an old share
+// link, an option with a new name), drop that value, say so, and answer true: build again.
+async function dropStaleParams(source, path, params, overlays, isCurrent) {
+  if (!Object.keys(params).length) return false;
+  const plain = await coreIr(source, corePath(path), {}, overlays);
+  if (!plain.ok || !isCurrent()) return false;
+  const { dropped } = splitValues(plain.value.asset.params, params);
+  for (const { name } of dropped) delete paramVals[name];
+  pickNotice.show(dropped, path);
+  return dropped.length > 0;
+}
+
 function renderVariantPane() {
   sheetPanel?.refresh();
   const container = $("variant-params");
@@ -5451,7 +5688,7 @@ function renderVariantPane() {
   const params = variantParams();
   const overrides = Object.keys(params).map((name) => paramVals[name] ?? null);
   const designs = designsLine(params);
-  const key = JSON.stringify([params, overrides, [...variantLockSet()], variantCommitting, designs]);
+  const key = JSON.stringify([params, overrides, [...variantLockSet()], variantCommitting, designs, !!looking]);
   if (key === variantPaneKey && container.childElementCount) return;
   variantPaneKey = key;
   renderVariants(container, params, paramVals, {
@@ -5466,7 +5703,8 @@ function renderVariantPane() {
       setPaneView("source", true);
       if (window.matchMedia("(max-width: 700px)").matches) setMobileView("code");
     },
-  }, { lockedNames: variantLockSet(), busy: variantCommitting, designs });
+  }, { lockedNames: variantLockSet(), busy: variantCommitting, designs, pictures: pickPictures,
+    frozen: looking ? "These are the values of another version. Choose “Continue from here” to change them." : "" });
 }
 
 const fmtVec = (v) => Array.isArray(v)
@@ -6239,6 +6477,10 @@ const EDITOR_TAB_META = {
     label: "Structure",
     icon: SVG('<circle cx="4" cy="3" r="1.5"/><circle cx="11.5" cy="7.5" r="1.5"/><circle cx="4" cy="13" r="1.5"/><path d="M4 4.5v7M5.5 7.5H10"/>'),
   },
+  history: {
+    label: "History",
+    icon: SVG('<path d="M2.4 4.6A6.2 6.2 0 1 1 1.8 8"/><path d="M2.2 1.8v3h3"/><path d="M8 4.6V8l2.4 1.6"/>'),
+  },
   variants: {
     label: "Variants",
     icon: SVG('<path d="M2 4h12M2 8h12M2 12h12"/><circle cx="6" cy="4" r="2" fill="currentColor" stroke="none"/><circle cx="11" cy="8" r="2" fill="currentColor" stroke="none"/><circle cx="5" cy="12" r="2" fill="currentColor" stroke="none"/>'),
@@ -6358,6 +6600,7 @@ applySideDom();
 
 // ---- resizable / hideable panes -------------------------------------------
 const LAYOUT_KEY = "aitna-ide-layout";
+const PANES = ["source", "tree", "variants", "history"];
 const layout = {
   editorW: 480, sideW: 340, editorHidden: false, editorTab: "source", mobileView: "split",
 };
@@ -6367,7 +6610,7 @@ try {
     if (s.editorW > 0) layout.editorW = s.editorW;
     if (s.sideW > 0) layout.sideW = s.sideW;
     layout.editorHidden = !!s.editorHidden;
-    if (["source", "tree", "variants"].includes(s.editorTab)) layout.editorTab = s.editorTab;
+    if (PANES.includes(s.editorTab)) layout.editorTab = s.editorTab;
   }
 } catch { /* ignore malformed layout */ }
 
@@ -6380,7 +6623,7 @@ function applyLayout() {
   L.classList.toggle("editor-hidden", layout.editorHidden);
   L.classList.toggle("mobile-model", layout.mobileView === "model");
   L.classList.toggle("mobile-code", layout.mobileView === "code");
-  for (const tab of ["source", "tree", "variants"]) {
+  for (const tab of PANES) {
     const button = $(`mode-${tab}`);
     const active = !layout.editorHidden && layout.editorTab === tab;
     button?.classList.toggle("on", active);
@@ -6447,20 +6690,65 @@ applyLayout();
 // IDE's own UI already makes — the agent gets the SAME endpoints the visitor
 // does, never a privileged one. Answers are compact and structured; the compaction
 // itself lives in `agent/tools.js`, which is pure and unit-tested.
+// An edit of the agent waits until the person lets go of a number or a slider, and until the
+// edits of the person are versions.
+async function personRests() {
+  while (scrubbing() || sliding) await new Promise((go) => setTimeout(go, 50));
+  if (compileTimer != null || variantCompileTimer != null || unanswered) await settleWork();
+}
+// The revisions of the text in the code pane. The first version of a design never changes, so it
+// names the design, also when an example becomes the user's own copy.
+const revisions = createRevisions();
+const revisionPlace = () => `${versionsOf?.versions.keys().next().value} ${curPath === scenePath ? "" : curPath}`;
+const revisionOf = (text) => revisions.of(revisionPlace(), text);
+// The answer to an agent whose text is not the text on screen, or null.
+function staleText(revision) {
+  const now = revisions.conflict(revision, revisionPlace(), currentSource());
+  return now && { ok: false, conflict: { path: displayName(curPath || ""), ...now } };
+}
+// Ask the core for a new text, and write it when the text did not change in the meantime.
+async function agentRewrite(revision, ask) {
+  try {
+    if (!curPath) return { ok: false, error: "no design is open" };
+    await personRests();
+    if (looking) return { ok: false, error: LOOKING };
+    const before = staleText(revision);
+    if (before) return before;
+    const reply = await ask({ path: curPath, source: currentSource(), overlays: getOverlays() });
+    if (scrubbing()) await personRests();
+    if (looking) return { ok: false, error: LOOKING };
+    const after = staleText(revision);
+    if (after) return after;
+    const written = revisionOf((reply.path || curPath) === curPath ? reply.source : currentSource());
+    await applyRewriteResponse(reply, "edit", "agent");
+    return { ok: true, revision: written, line: reply?.let_line ?? null };
+  } catch (e) {
+    return { ok: false, error: e.message || String(e) };
+  }
+}
+
 const agentHost = {
   getSource() {
-    return { path: displayName(curPath || ""), source: currentSource() };
+    const source = currentSource();
+    return { path: displayName(curPath || ""), source, revision: revisionOf(source) };
   },
 
   // A whole-buffer replacement goes through the SAME update path a keystroke
   // takes, then waits for the compile loop, so the diagnostics we report are the
   // diagnostics of the text we just wrote.
-  async setSource(text) {
+  async setSource(text, revision) {
     if (!curPath) return { ok: false, error: "no design is open" };
+    if (looking) return { ok: false, error: LOOKING };
+    await personRests();
+    if (looking) return { ok: false, error: LOOKING };
+    const stale = staleText(revision);
+    if (stale) return stale;
+    const written = revisionOf(text);
+    touch("edit", "", "agent");
     replaceEditorSource(text);
     dirty = true;
     await recompile();
-    return { ok: true, parsed: lastCheck?.parsed !== false, diagnostics: lastCheck?.diagnostics || [] };
+    return { ok: true, revision: written, parsed: lastCheck?.parsed !== false, diagnostics: lastCheck?.diagnostics || [] };
   },
 
   async check() {
@@ -6470,30 +6758,9 @@ const agentHost = {
 
   // The checker-gated structured edits — the same door the paint and naming UI
   // uses. A refused edit leaves the buffer untouched.
-  async editSource(op, args) {
-    if (!curPath) return { ok: false, error: "no design is open" };
-    try {
-      const reply = await editViaCore({
-        ...args, op, path: curPath, source: getSourceForPath(curPath), overlays: getOverlays(),
-      });
-      await applyRewriteResponse(reply);
-      return { ok: true, line: reply?.let_line ?? null };
-    } catch (e) {
-      return { ok: false, error: e.message || String(e) };
-    }
-  },
+  editSource: (op, args, revision) => agentRewrite(revision, (now) => editViaCore({ ...args, op, ...now })),
 
-  async applyRewrite(op, args) {
-    try {
-      const reply = await rewriteViaCore(op, {
-        ...args, path: curPath, source: getSourceForPath(curPath), overlays: getOverlays(),
-      });
-      await applyRewriteResponse(reply);
-      return { ok: true };
-    } catch (e) {
-      return { ok: false, error: e.message || String(e) };
-    }
-  },
+  applyRewrite: (op, args, revision) => agentRewrite(revision, (now) => rewriteViaCore(op, { ...args, ...now })),
 
   // Part list plus REST-POSE WORLD boxes, taken from the realized geometry that
   // is already mounted. The GLB's vertex data is world-baked at dof 0, so a
@@ -6580,19 +6847,23 @@ const agentHost = {
   // The preview values, on the sliders' own path: no source edit, and a lock of
   // the user holds. All the values apply, or none.
   async setParams(values) {
+    await personRests();
     const model = sheetHost.model();
     if (!model.ok) return { ok: false, error: model.reason };
     const refusal = refuseValues(model.params, model.locked, paramVals, values);
     if (refusal) return { ok: false, error: refusal };
-    if (applyVariantOverrides({ ...paramVals, ...values }) === null)
+    const was = Object.fromEntries(Object.entries(model.params).map(([name, meta]) =>
+      [name, describeVariant(name, meta, paramVals).value]));
+    if (applyVariantOverrides({ ...paramVals, ...values }, "agent") === null)
       return { ok: false, error: "the model cannot change now" };
     clearTimeout(variantCompileTimer);
     variantCompileTimer = null;
     await recompile();
     if (renderState.failed) return { ok: false, error: `the values are set, but the model did not build: ${$("pill-build").textContent}` };
     return { ok: true, params: Object.entries(variantParams()).map(([name, meta]) => {
-      const { value, defaultValue } = describeVariant(name, meta, paramVals);
-      return { name, value, default: defaultValue, locked: variantLockSet().has(name) };
+      const { value, defaultValue, pick } = describeVariant(name, meta, paramVals);
+      return { name, value, ...(was[name] === value ? {} : { was: was[name] }), default: defaultValue,
+        ...(pick ? { options: meta.options } : {}), locked: variantLockSet().has(name) };
     }) };
   },
 
@@ -6609,6 +6880,27 @@ const agentHost = {
     return { mediaType: blob.type || "image/png", base64: btoa(binary) };
   },
 };
+
+// An agent of the browser (WebMCP) calls one tool at a time and never says that its request
+// ends. Its last version is a checkpoint when it calls `save_checkpoint`, or when it is silent for
+// OUTSIDE_REST_MS.
+const OUTSIDE_REST_MS = 8000;
+let panelAsks = false;       // a request of the chat panel is open
+const outsideHost = {
+  ...agentHost,
+  async saveCheckpoint(name) {
+    if (panelAsks) return { ok: false, error: "another agent works on this design" };
+    return await recorder.handBack({ name }) ? { ok: true }
+      : { ok: false, error: "you changed nothing since your last checkpoint" };
+  },
+};
+for (const name of ["setSource", "editSource", "applyRewrite", "setParams"]) {
+  outsideHost[name] = async (...args) => {
+    await personRests();       // the edits before the request do not belong to it
+    recorder.ask({ turn: newId() }, { idle: OUTSIDE_REST_MS });
+    try { return await agentHost[name](...args); } finally { recorder.rested(); }
+  };
+}
 
 // Before the page goes to another site (the OpenRouter sign-in): write the designs,
 // and record which design to open again. A shared design is not in the workspace, so
@@ -6630,6 +6922,20 @@ async function prepareRedirect() {
 
 const agentPanel = installAgentPanel({
   host: agentHost,
+  outsideHost,
+  turn: {
+    refuse: () => (looking ? LOOKING : ""),
+    begin: async (request) => {
+      panelAsks = true;
+      historyPanel?.paint();
+      await personRests();     // the edits before the request do not belong to it
+      recorder.ask({ turn: newId(), request });
+    },
+    end: async () => {
+      panelAsks = false;
+      try { await recorder.handBack(); } finally { historyPanel?.paint(); }
+    },
+  },
   prepareRedirect,
   reveal: () => { setSideTab("chat"); setSideOpen(true); },
   getContext: () => ({
@@ -6674,7 +6980,7 @@ const sheetHost = {
     return getSourceForPath(root) === job.source
       && (curPath === root || currentSource() === job.overlays[corePath(curPath)]);
   },
-  apply: applyVariantOverrides,
+  apply: (overrides) => applyVariantOverrides(overrides),
   toggleWide() {
     const full = $("layout").clientWidth;
     const wide = Math.min(full * SHEET_PANE_FRACTION, full - 440);
@@ -6687,6 +6993,317 @@ const sheetHost = {
   },
 };
 sheetPanel = createSheetPanel($("variant-sheet"), sheetHost);
+
+// ------------------------------------------------------- the history -------
+// `src/history/` holds the versions, the rule that makes them, and the tree. This part is
+// its only door to the live model. The table "What makes a version" in the README lists each
+// path that changes a design.
+let historyTrouble = "";
+let history = null;
+const historyReady = browserStore().catch((error) => {
+  historyTrouble = `This browser gives the page no storage for the history (${error.message}). The versions stay in this tab only.`;
+  return memoryStore();
+}).then((store) => {
+  const channel = store.kind === "browser" && "BroadcastChannel" in window
+    ? new BroadcastChannel("aitna-history") : null;
+  history = createHistory(store, { channel });
+  pictures = createPictures({ history, idle: whenQuiet, changed: () => historyPanel.paint(),
+    plan: async (handle, id) => {
+      const { params, ...job } = jobOf(await history.state(handle, id));
+      return { job: { ...job, target: STAGED_PROFILE }, overrides: params };
+    },
+    look: () => ({ direct: viewportRenderer === "three" && directThreeCapability === true,
+      shaders: patternShaders, timeoutMs: buildClient.timeoutMs * 4 }) });
+  historyPanel = createHistoryPanel($("history-view"), { history, pictures, host: {
+    view: () => ({ handle: versionsOf, looking: looking?.id || null,
+      blocked: panelAsks ? "The agent works on this design. Wait until it is ready, or stop it." : "" }),
+    trouble: () => historyTrouble,
+    look: lookAt, back: backToWork, continueFrom, bringBack, compare: compareVersions,
+    checkpoint: saveCheckpoint, saveFile: saveHistoryFile, toggleWide: () => sheetHost.toggleWide(),
+  } });
+  if (layout.editorTab === "history") historyPanel.opened();
+});
+
+// The build of a picture disturbs nobody: no edit for a moment, no build, the page on screen.
+const QUIET_MS = 1200;
+async function whenQuiet() {
+  while (document.hidden || foregroundBuilds > 0 || compileTimer != null || variantCompileTimer != null
+      || !sessionSupported || performance.now() - Math.max(lastEditAt, lastTouchAt) < QUIET_MS)
+    await new Promise((go) => setTimeout(go, 200));
+}
+let lastTouchAt = 0;
+let pointerDown = false, sliding = false;    // `sliding`: this pointer drags a slider of the Variants tab
+window.addEventListener("pointerdown", () => { lastTouchAt = performance.now(); pointerDown = true; recorder.hold(true); }, true);
+for (const type of ["pointerup", "pointercancel", "blur"])
+  window.addEventListener(type, (e) => {
+    // The press on a slider takes the focus from another element. Only the page itself counts.
+    if (type === "blur" && e.target !== window) return;
+    lastTouchAt = performance.now();
+    pointerDown = sliding = false;
+    recorder.hold(false);
+  }, true);
+// The page can go away: do not wait for the rest of a typing pause.
+document.addEventListener("visibilitychange", () => { if (document.hidden) recorder.flush(); });
+window.addEventListener("pagehide", () => recorder.flush());
+
+/** The design as a state of the history. The value of a playing channel is a pose, no design. */
+function designState(source, overlays, params) {
+  const own = variantParams();
+  return { handle: versionsOf, path: versionsOf?.path, source,
+    files: Object.fromEntries(importedSources(source, overlays)),
+    params: Object.fromEntries(Object.entries(params).filter(([name]) => name in own)) };
+}
+const liveState = () => designState(getSourceForPath(scenePath), getOverlays(), paramVals);
+const jobOf = ({ path, source, files, params }) => {
+  const name = corePath(path);
+  return { source, path: name, overlays: { ...files, [name]: source }, params };
+};
+
+let opening = null;
+/**
+ * Open the versions of the design at `path`. Answers the parameter values of its current one,
+ * or null when another design opened in the meantime.
+ */
+function openVersions(path, source, act = "open") {
+  opening = loadVersions(path, source, act);
+  return opening;
+}
+async function loadVersions(path, source, act) {
+  if (versionsOf) history.close(versionsOf);
+  versionsOf = null;
+  await historyReady;
+  const handle = await history.open(path, { transient: isShared(path) })
+    .catch((error) => {
+      historyTrouble = `The history of this design cannot be read: ${error.message}`;
+      return history.open(path, { transient: true });
+    });
+  if (scenePath !== path) return null;
+  versionsOf = handle;
+  if (!handle.versions.size) {
+    // The design as it was found is the first version, before any edit can replace it.
+    await history.record(handle, { path, source, params: { ...(isShared(path) ? paramVals : {}) },
+      files: Object.fromEntries(importedSources(source, { ...getOverlays(), [corePath(path)]: source })) }, { kind: act });
+  } else if (isExample(path)) {
+    [handle.current] = handle.versions.keys();         // an example opens as it was made
+  }
+  if (versionsOf !== handle) return null;
+  touch(act, path);
+  historyPanel.paint();
+  return handle.versions.get(handle.current).params;
+}
+
+// Wait until the work up to now is a version, or a text that has an error.
+async function settleWork() {
+  if (compileTimer != null || variantCompileTimer != null) {
+    clearTimeout(compileTimer);
+    clearTimeout(variantCompileTimer);
+    compileTimer = variantCompileTimer = null;
+    recompile();
+  }
+  const limit = new Promise((go) => setTimeout(go, 8000, "late"));
+  while (unanswered && await Promise.race([recorder.next(), limit]) !== "late");
+  await recorder.flush();
+  await autosave();
+}
+
+// Everything that `lookAt` puts aside and `backToWork` puts back.
+const workOnScreen = () => ({ curPath, dirty, paramVals, workspaceCache, editorState: editor.state,
+  buffers: new Map(bufferSources), dirtyPaths: new Set(dirtyPaths) });
+function putBuffers(buffers, paths) {
+  bufferSources.clear();
+  for (const [path, source] of buffers) bufferSources.set(path, source);
+  dirtyPaths.clear();
+  for (const path of paths) dirtyPaths.add(path);
+}
+function clearSelection() {
+  selectedTarget = null;
+  previewDelta = previewQuat = previewScale = null;
+  sourcePill(null);
+  applyGizmo();
+}
+
+let lookTurn = 0;
+/** Show a version in the viewport and the editor. The work and the history stay as they are. */
+async function lookAt(id) {
+  if (!versionsOf || panelAsks) return;
+  const handle = versionsOf;
+  const turn = ++lookTurn;
+  if (!looking) await settleWork();
+  const state = await history.state(handle, id);
+  if (turn !== lookTurn || handle !== versionsOf) return;
+  if (looking) looking.id = id;
+  else looking = { id, saved: workOnScreen() };
+  const files = new Map([[scenePath, state.source], ...Object.entries(state.files)]);
+  putBuffers(files, []);
+  workspaceCache = { ...looking.saved.workspaceCache, ...state.files };
+  if (!files.has(curPath)) curPath = scenePath;
+  dirty = false;
+  paramVals = { ...state.params };
+  unjudged = null;
+  clearSelection();
+  resetEditor(files.get(curPath), { readOnly: true });
+  showLookBar();
+  recompile();
+}
+
+// The work as it was, with its undo list. The viewport follows with the next build.
+function restoreWork() {
+  const { saved } = looking;
+  looking = null;
+  lookTurn++;
+  ({ curPath, dirty, paramVals, workspaceCache } = saved);
+  putBuffers(saved.buffers, saved.dirtyPaths);
+  clearSelection();
+  editor.setState(saved.editorState);
+  docGen++;
+  sheetPanel?.sourceChanged();
+  showLookBar();
+}
+function backToWork() {
+  if (!looking) return;
+  restoreWork();
+  recompile();
+}
+
+function showLookBar() {
+  const v = looking && versionsOf?.versions.get(looking.id);
+  $("look-bar").hidden = !v;
+  $("view-pane").classList.toggle("is-look", !!v);
+  if (v) {
+    const older = v.at < versionsOf.versions.get(versionsOf.current).at;
+    $("look-text").replaceChildren(`You are looking at ${older ? "an older" : "another"} version: `,
+      Object.assign(document.createElement("b"), { textContent: titleOf(v) }));
+  }
+  renderVariantPane();
+  historyPanel?.paint();
+}
+
+// Put the texts and the values of a state into the work. The next build saves them.
+function adoptState({ source, files, params }) {
+  const now = getOverlays();
+  const texts = new Map([[scenePath, source], ...Object.entries(files)]);
+  for (const [path, text] of texts) {
+    if (now[corePath(path)] === text) continue;
+    bufferSources.set(path, text);
+    dirtyPaths.add(path);
+  }
+  if (!texts.has(curPath)) { stashCurrentBuffer(); curPath = scenePath; }
+  dirty = dirtyPaths.has(curPath);
+  paramVals = { ...params };
+  unjudged = null;
+  clearSelection();
+  resetEditor(texts.get(curPath));
+}
+
+const sameState = (a, b) => ["source", "files", "params"].every((key) =>
+  JSON.stringify(a[key]) === JSON.stringify(b[key]));
+const sortedState = ({ source, files, params }) => ({ source,
+  files: Object.fromEntries(Object.entries(files).sort()), params: Object.fromEntries(Object.entries(params).sort()) });
+
+/** Work on this version from now on. The next edit makes a new branch there. */
+async function continueFrom(id) {
+  if (!versionsOf || panelAsks) return;
+  const handle = versionsOf;
+  if (!looking) await settleWork();
+  const from = handle.current;
+  const [state, before] = await Promise.all([history.state(handle, id), history.state(handle, from)]);
+  if (handle !== versionsOf || panelAsks) return;
+  if (looking) restoreWork();
+  // A text with an error is no version. Keep it beside the version that it came from.
+  const { handle: own, ...live } = liveState();
+  if (id !== from && !sameState(sortedState(live), sortedState(before)))
+    await history.keepUnfinished(handle, from, live);
+  adoptState(state);
+  await autosave();                      // the files first: a crash here then loses nothing
+  await history.go(handle, id);
+  touch("open", handle.path);
+  recompile();
+}
+
+/** Continue from a version with the text that had an error there. */
+async function bringBack(id) {
+  if (!versionsOf || panelAsks) return;
+  const handle = versionsOf;
+  if (looking || handle.current !== id) await continueFrom(id);
+  else await settleWork();
+  const state = await history.unfinished(handle, id);
+  if (!state || handle !== versionsOf || handle.current !== id) return;
+  const { handle: own, ...live } = liveState();
+  const mine = !sameState(sortedState(live), sortedState(await history.state(handle, id)));
+  adoptState(state);
+  await autosave();
+  await (mine ? history.keepUnfinished(handle, id, live) : history.dropUnfinished(handle, id));
+  touch("type");
+  recompile();
+}
+
+/** Mark the work as it is now as a checkpoint. Answers its id, or null when it has an error. */
+async function saveCheckpoint() {
+  if (!versionsOf || looking) return null;
+  const handle = versionsOf;
+  await settleWork();
+  if (handle !== versionsOf) return null;
+  if (lastCheck?.parsed === false || lastCheck?.diagnostics.some((d) => d.severity === "error")) {
+    pill("pill-check", "no checkpoint: the program has an error", "err");
+    return null;
+  }
+  history.mark(handle, handle.current, { checkpoint: true });
+  return handle.current;
+}
+
+let compareView = null;
+async function compareVersions(a, b) {
+  const { createCompare } = await import("./history/compare.js");
+  const handle = versionsOf;
+  compareView ||= createCompare({
+    versions: () => [...versionsOf.versions.values()].reverse()
+      .map((v) => ({ id: v.id, title: `${titleOf(v)}${v.id === versionsOf.current ? " (you are here)" : ""}` })),
+    job: async (id) => jobOf(await history.state(versionsOf, id)),
+    changes: (x, y) => history.compare(versionsOf, x, y),
+    modal: { install: installModalBehavior, show: showModal, hide: hideModal },
+  });
+  if (handle === versionsOf) compareView.open(a, b);
+}
+
+async function saveHistoryFile() {
+  if (!versionsOf) return;
+  if (!looking) await settleWork();
+  const name = corePath(versionsOf.path);
+  downloadBlob(new Blob([await history.write(versionsOf, name)], { type: "application/json" }),
+    name.replace(/\.aitna$/, FILE_ENDING));
+}
+
+/** Open a design with its versions. It never replaces a design that is here. */
+async function openHistoryFile(text) {
+  await historyReady;
+  let name;
+  try {
+    const file = readHistory(text);
+    if (!file.ok) throw new Error(file.error);
+    name = await ws.freeName(file.name);
+    const { source, files } = await history.read(text, name);
+    for (const [path, body] of Object.entries(files)) {
+      const here = await ws.read(path);
+      if (here === body || (here !== null && !window.confirm(
+        `${path} already exists in this browser with another text. Replace it with the text of this file?`))) continue;
+      await ws.write(path, body);
+      bufferSources.delete(path);
+      dirtyPaths.delete(path);
+    }
+    await ws.write(name, source);
+  } catch (e) {
+    if (name) await history.remove(name).catch(() => {});
+    pill("pill-check", `not opened: ${e.message}`.slice(0, 120), "err");
+    return;
+  }
+  bufferSources.delete(name);
+  await loadFileList();
+  await openFile(name);
+  setPaneView("history", true);
+}
+$("look-continue-btn").onclick = () => { if (looking) continueFrom(looking.id); };
+$("look-back-btn").onclick = backToWork;
+$("export-history-btn").onclick = saveHistoryFile;
 
 // ------------------------------------------------------------ boot ---------
 sizeViewport();
@@ -6893,6 +7510,7 @@ window.__ideTest = {
   // Set one geometry slider and rebuild, as the slider does after its
   // debounce. The rebuild runs before the call returns.
   async setParamTest(name, value) {
+    touch("slider", name);
     paramVals[name] = value;
     await recompile();
     return true;
@@ -7025,6 +7643,7 @@ window.__ideTest = {
     serviceUp,
     dirty,
     source: currentSource(),
+    errors: (lastCheck?.diagnostics || []).filter((d) => d.severity === "error").map((d) => `${d.code}: ${d.msg}`),
     pillSource: $("pill-source")?.textContent || "",
     pillCheck: $("pill-check")?.textContent || "",
     pillBuild: $("pill-build")?.textContent || "",
@@ -7172,6 +7791,19 @@ window.__ideTest = {
   // the model drives — without a provider credential.
   agentHost,
   sheetState: () => sheetPanel.state(),
+  // The history: the versions with their texts and values, and the actions of the panel.
+  async historyState() {
+    if (!versionsOf) return null;
+    const versions = await Promise.all([...versionsOf.versions.values()].map(async (v) => {
+      const { source, files, params } = await history.state(versionsOf, v.id);
+      return { ...v, source, files, params };
+    }));
+    return { path: versionsOf.path, current: versionsOf.current, looking: looking?.id || null,
+      problem: versionsOf.problem, versions, params: { ...paramVals } };
+  },
+  history: { look: lookAt, back: backToWork, continueFrom, bringBack, settle: settleWork,
+    compare: compareVersions, recorder, api: () => history, handle: () => versionsOf,
+    file: () => history.write(versionsOf, corePath(versionsOf.path)), openFile: openHistoryFile },
   agentPanelState: () => (agentPanel ? {
     settings: agentPanel.getSettings(), budget: agentPanel.getBudget(),
     webmcp: agentPanel.webmcp, turns: agentPanel.getMessages().length,
@@ -7243,12 +7875,15 @@ function hoverAt(clientX, clientY) {
   requestProbe(tok);
 }
 
-let scrub = null;   // { from, len, startX, startValue, decimals, moved }
+// The number follows the pointer in the text and in the model. The drag becomes an edit when the
+// button goes up: one undo step, one version, one save. `state` is the editor before the drag.
+// A drag that enters the undo list and leaves it again would break the older steps there.
 function beginScrub(e, tok) {
+  if (looking) return;
   const raw = tok.text;
   const decimals = raw.includes(".") ? raw.split(".")[1].length : 0;
   scrub = {
-    from: tok.from, len: tok.to - tok.from,
+    from: tok.from, to: tok.to, raw, text: raw, state: editor.state,
     startX: e.clientX, startValue: parseFloat(raw),
     decimals, moved: false, downPos: tok.from,
   };
@@ -7257,6 +7892,7 @@ function beginScrub(e, tok) {
 
 function scrubMove(e) {
   if (!scrub) return;
+  if (!(e.buttons & 1)) { endScrub(e); return; }      // the button went up outside the page
   const dx = e.clientX - scrub.startX;
   if (!scrub.moved && Math.abs(dx) < 4) return;
   scrub.moved = true;
@@ -7266,21 +7902,34 @@ function scrubMove(e) {
   const val = scrub.startValue + Math.round(dx / 8) * step;
   const clean = (+val.toFixed(decimals)).toString();
   const insert = clean === "-0" ? "0" : clean;
-  if (insert === editor.state.sliceDoc(scrub.from, scrub.from + scrub.len)) return;
-  suppressSourcePick = true;
-  editor.dispatch({ changes: { from: scrub.from, to: scrub.from + scrub.len, insert } });
-  suppressSourcePick = false;
-  scrub.len = insert.length;
+  if (insert === scrub.text) return;
+  suppress = suppressSourcePick = true;
+  editor.dispatch({ changes: { from: scrub.from, to: scrub.from + scrub.text.length, insert } });
+  suppress = suppressSourcePick = false;
+  scrub.text = insert;
+  scheduleCompile();
   if (hoverProbe) { hoverProbe.value = +insert; setLabel(fmt(+insert), annotColor(hoverProbe)); }
 }
 
-function endScrub(e) {
+function endScrub(e, { keep = true } = {}) {
   if (!scrub) return;
-  const wasClick = !scrub.moved;
-  const pos = scrub.downPos;
+  const { from, to, raw, text, state, moved, downPos: pos } = scrub;
   scrub = null;
   document.body.style.cursor = "";
-  if (wasClick) {
+  if (moved) {
+    const { scrollTop, scrollLeft } = editor.scrollDOM;
+    editor.setState(state);
+    docGen++;
+    if (keep && Number(text) !== Number(raw)) {
+      suppressSourcePick = true;
+      editor.dispatch({ changes: { from, to, insert: text }, userEvent: "scrub", annotations: isolateHistory.of("full") });
+      suppressSourcePick = false;
+    } else {
+      sheetPanel?.sourceChanged();
+      scheduleCompile();                   // the model goes back to the first number
+    }
+    Object.assign(editor.scrollDOM, { scrollTop, scrollLeft });
+  } else if (keep) {
     // plain click on a number: behave like a normal editor click
     const at = editor.posAtCoords({ x: e.clientX, y: e.clientY }) ?? pos;
     editor.dispatch({ selection: EditorSelection.single(at) });
@@ -7298,7 +7947,7 @@ const treeExpanded = new Map();     // node key -> bool (persists re-renders)
 const treeRows = [];                // [{el, kind, name, root}] for sel sync
 
 function setPaneView(which, on) {
-  if (!["source", "tree", "variants"].includes(which)) return;
+  if (!PANES.includes(which)) return;
   const activeAndOpen = layout.editorTab === which && !layout.editorHidden;
   if (on === false || (on === undefined && activeAndOpen)) {
     layout.editorHidden = true;
@@ -7317,8 +7966,9 @@ function applyEditorTabDom() {
   $("tree-view").hidden = tab !== "tree";
   $("tree-view").classList.toggle("solo", tab === "tree");
   $("variants-view").hidden = tab !== "variants";
+  $("history-view").hidden = tab !== "history";
   $("editor-tab-title").textContent = tab === "tree" ? "structure" : tab;
-  for (const name of ["source", "tree", "variants"]) {
+  for (const name of PANES) {
     const button = $(`mode-${name}`);
     const active = !layout.editorHidden && tab === name;
     button.classList.toggle("on", active);
@@ -7326,6 +7976,7 @@ function applyEditorTabDom() {
   }
   if (tab === "tree") renderOutline();
   if (tab === "variants") renderVariantPane();
+  if (tab === "history") historyPanel?.opened(); else historyPanel?.hideHover();
 }
 
 // The structure tree is `/api/outline`, parse-only but span-driven, and not
@@ -7531,6 +8182,7 @@ function highlightOutlineSelection() {
 $("mode-source").onclick = () => setPaneView("source");
 $("mode-tree").onclick = () => setPaneView("tree");
 $("mode-variants").onclick = () => setPaneView("variants");
+$("mode-history").onclick = () => setPaneView("history");
 applyEditorTabDom();
 
 buildToolbar();
@@ -7539,7 +8191,7 @@ buildToolbar();
 // CodeMirror, fields, selectors, and ordinary desktop context menus retain
 // their native selection/copy interactions.
 for (const id of ["view-pane", "tree-view", "editor-rail",
-                  "editor-tabs", "mobile-view-modes", "variants-view"]) {
+                  "editor-tabs", "mobile-view-modes", "variants-view", "history-view"]) {
   $(id)?.addEventListener("contextmenu", (event) => {
     if (!window.matchMedia("(max-width: 700px)").matches) return;
     if (event.target.closest("input, textarea, select, [contenteditable='true'], .cm-editor")) return;
@@ -7563,6 +8215,7 @@ window.addEventListener("keydown", (e) => {
     else if (nameModal && !nameModal.hidden) closeNameModal();
     else if (controlsOpen) { controlsOpen = false; updateControlsVisibility(); }
     else if (sideState.open) setSideOpen(false);
+    else if (looking) backToWork();
     else if (paint) closePaintPanel();
     else setEditorSourceRef(null);
   }
@@ -7587,7 +8240,17 @@ editor.contentDOM.addEventListener("mousedown", (e) => {
   if (tok) beginScrub(e, tok);
 });
 document.addEventListener("mousemove", scrubMove);
-document.addEventListener("mouseup", endScrub);
+document.addEventListener("mouseup", (e) => endScrub(e));
+window.addEventListener("blur", (e) => { if (scrubbing()) endScrub(e); });
+// Escape during a drag returns the design to its state before the drag.
+window.addEventListener("keydown", (e) => {
+  const gizmo = transform.dragging && e.key === "Escape";
+  if (gizmo) { transform.reset(); transform.pointerUp(null); }
+  else if (scrubbing() && e.key === "Escape") endScrub(e, { keep: false });
+  else if (!scrubbing() || e.key === "Shift") return;      // no other key works during a drag
+  e.preventDefault();
+  e.stopImmediatePropagation();
+}, true);
 requestAnimationFrame(tick);
 // Start-up, in the order that keeps the first paint fast:
 //   1. the workspace + the first design — pure `localStorage`, microseconds;
@@ -7748,6 +8411,7 @@ $("mobile-view-model")?.addEventListener("click", () => setMobileView("model"));
 $("mobile-view-split")?.addEventListener("click", () => setMobileView("split"));
 $("mobile-code-toggle")?.addEventListener("click", () => setMobileView("code"));
 $("mobile-export-source-btn")?.addEventListener("click", mobileAction(exportSource));
+$("mobile-export-history-btn")?.addEventListener("click", mobileAction(saveHistoryFile));
 $("mobile-export-glb-btn")?.addEventListener("click", mobileAction(exportGlb));
 $("mobile-screenshot-btn")?.addEventListener("click", mobileAction(captureScreenshot));
 $("mobile-capture-gif-btn")?.addEventListener("click", mobileAction(captureGif));
@@ -7769,6 +8433,13 @@ document.addEventListener("pointerdown", (event) => {
   pc.title = `gutter: ${DIAG_LABEL[diagLevel]} — click to cycle`;
   pc.onclick = cycleDiagLevel;
 })();
+let dragFrom = null, dragTo = null;    // the pointer at the start of the drag, and now
+for (const type of ["pointerdown", "pointermove", "pointerup"])
+  canvas.addEventListener(type, (e) => {
+    dragTo = [e.clientX, e.clientY];
+    if (type === "pointerdown") dragFrom = dragTo;
+  }, true);
+const dragPixels = () => (dragFrom && dragTo ? Math.hypot(dragTo[0] - dragFrom[0], dragTo[1] - dragFrom[1]) : Infinity);
 transform.addEventListener("dragging-changed", (e) => {
   controls3d.enabled = !e.value;
   if (e.value) {
@@ -7799,6 +8470,11 @@ transform.addEventListener("dragging-changed", (e) => {
     dragStart = null;
     dragStartQuat = null;
     dragStartScale = null;
+    // A drag that ends where it began, or that Escape stopped, writes nothing. The camera can
+    // still move a little during the drag, so the same pixel is not always the same place.
+    if (dragPixels() < 1.5) return;
+    if (delta.length() <= 1e-6 && 1 - Math.abs(q.w) <= 1e-12
+        && ["x", "y", "z"].every((k) => Math.abs(s[k] - 1) <= 1e-6)) return;
     if (gizmoMode === "rotate") {
       if (selectedTarget?.kind === "anchor" && anchorRotationEditable(selectedTarget)) {
         rewriteSelectedAnchorRotate(quatCommit);

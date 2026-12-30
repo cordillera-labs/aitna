@@ -92,6 +92,8 @@ pub mod outline;
 pub mod parser;
 pub mod part_motion;
 pub mod pathmath;
+/// A `param` that picks a named thing.
+pub mod picks;
 /// A minimal PNG encoder — the container [`texbake`] writes a baked pattern into.
 pub mod png;
 /// Numeric-literal roles for the IDE hover annotation (`/api/probe`).
@@ -135,6 +137,7 @@ mod symmetry;
 pub mod synthesize;
 /// The procedural-pattern rasterizer — a `TextureDef` baked to a raster the GLB
 /// can carry.
+pub mod suppress;
 pub mod texbake;
 /// The decode elaboration of image leaves (texture-sort plan §2.6, R15).
 pub mod texdecode;
