@@ -8591,7 +8591,7 @@ pub(crate) fn combinator_stamps_ctx(
     skips: &mut Vec<String>,
     ctx: &mut Option<StampSeatCtx>,
 ) -> Result<Vec<Mat4>, String> {
-    crate::eval::check_signature(head, 0)?;
+    crate::eval::check_stamp_signature(head)?;
     if let Some((name, surf, comb_call)) = chart_mount_of(head) {
         return chart_stamps(name, surf, comb_call, env, skips, ctx);
     }
@@ -9662,7 +9662,7 @@ fn harvest_comb_level(
     let is_chain = head == "chain";
     let (mut stamps, count, gap) = parent_env.in_scope(comb.at, |env| {
         if is_chain {
-            crate::eval::check_signature(comb.head, 0)?;
+            crate::eval::check_stamp_signature(comb.head)?;
             let count = call_arg(comb.head, 0, "count", 0.0, env)?.round_ties_even() as i64;
             vocab::check_copies("chain", &[count])?;
             let gap = call_arg(comb.head, usize::MAX, "gap", 0.0, env)?;

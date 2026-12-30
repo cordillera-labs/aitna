@@ -483,6 +483,13 @@ f(x, …) = x |> f(…)   for every head that a pipe takes: move, scale, rotx/y/
 an argument that the signature of f does not list ⇒ E-ARG, in the checker and in the build:
                       an unknown name, a surplus operand, an unknown clause, one value given twice.
                       `vocab.SIGNATURES` is the table; the same rule holds for a user `fn` and `shape`
+a call that can only draw nothing, or put each copy in one place ⇒ E-ARG, in the checker and in
+                      the build (`vocab.NEEDS`): `ring`, `radial`, `linear`, `map` and `chain` need
+                      `count:`; `map`, `chain`, `place`, `mirror` and `scatter` need `of { … }`;
+                      `scatter` needs `on`; `linear` needs `offset:`, `on` or `along`; its `gap:` needs
+                      `on`; `elbow` needs `from:`, `via:` and `to:`
+a radius, a height, a width, a thickness or an angle that is no number ⇒ E-SORT; a `revolve`
+                      takes a Path or a Surface{Planar}, and a `sweep` a Path or a Surface
 bevel sel? r [segments:n] : Solid → Solid{Faces}  (chamfer; global needs Edges, OR a Path|Group sel)
                       n flat faces with sharp edges for each edge (default 1). They touch the
                       arc of `round(r)` at n + 1 points at equal angles. No setting changes n.
@@ -3034,9 +3041,12 @@ E-ARG        wrong/unknown keyword for the op (e.g. `gap`/`spread` on a polar co
 E-CAP        capability missing (surface on a smoothed solid; loft on open profile;
              metric `gap` on a cone/revolved-shell/sphere; `on` an unCharted surface —
              a closed shell, a holed/annular face, a field face — §3.8)
-E-DOF        attach/joint residual DOF unaccounted (or hinge on a Surface/Solid anchor)
+E-DOF        attach/joint residual DOF unaccounted (or hinge on a Surface/Solid anchor), or a
+             joint or an attach with no `to:`
+E-PORT-MISSING `by: name` or `to: part.name`, and the part has no anchor of that name
 E-DOF-DRIVER a joint's coupled driver, or any other expression, reads a joint's DOF
-             NAME — not a value binding, so nothing binds it at build time (bind it under a `param`)
+             NAME, or a coupled driver reads the name of a JOINT — not a value binding, so
+             nothing binds it at build time (bind it under a `param`)
 E-REL-OVERRIDE relation replacement would strand a live articulated chain
 E-REL-CYCLE  surviving attach ancestry forms a cycle
 E-REL-AMBIG  rebuilt attach target is derived from multiple host parts
@@ -3046,7 +3056,12 @@ E-CONSTR     where not boolean / let cycle / param defined by let /
 E-TARGET     library code uses a non-portable op (target-polymorphism, §3.7)
 E-IMPORT     import cannot resolve: missing file, cycle, or an invalid module (§4.1)
 W-RANGE      param value legal but outside its kind's natural band
-             (angle beyond ±tau, ratio outside [0,1], scale ≤ 0, zero-size)
+             (angle beyond ±tau, ratio outside [0,1], scale ≤ 0, zero-size); also a PLAIN number
+             beyond ±tau where an angle goes: a rotation, `revolve`, `sector`, `arc`, `start:` of
+             a `ring` or `radial`, `sin`/`cos`/`tan`, an angle parameter of a `fn`, and `over` of
+             an angle channel. Plain = numbers and + − × ÷ of numbers, also behind the name of a
+             `let`. A value with `°`, `◌`, `pi` or `tau` in it is not plain, so `2 * tau` is
+             silent. The text shows both repairs: `30°`, or the same turns with `◌`
 W-BEVEL-FLAT a `bevel` of a flat region: it has no effect, and the region stays as it is
 W-FRAME-JUMP (review) one place of the source makes frames on both sides of the limit of the
              frame law (§3.7.1), by its copies, its callers or a param — state it with `up:`

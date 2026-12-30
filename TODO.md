@@ -40,6 +40,10 @@ Next: agents on
 branches of their own (`agent-plans/2026-12-30-parallel-agents.md`): slices 1 and 2 are BUILT, and the user
 looks at them before slice 3. The live models side by side, with their sliders
 and one clock (slice 4), are BUILT. Open: the instant sliders in the models side by side. The models share equal
+Next: agents on
+branches of their own (`agent-plans/2026-12-30-parallel-agents.md`): all four slices are BUILT, the start of several ideas from
+the chat (slice 3) on `local/chat-ideas`, and the live models side by side, with their sliders and one clock
+(slice 4). Open: the instant sliders in the models side by side. The models share equal
 materials on the graphics processor, and the program of an instant slider writes into a material. So each
 model first needs its own copy of the materials that move, and a search for its program (two compiles) in a worker
 of the pool.

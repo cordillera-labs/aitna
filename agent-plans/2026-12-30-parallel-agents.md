@@ -1,8 +1,8 @@
 # Agents that work in parallel, each on a branch of its own
 
-**Status:** IN WORK on `local/parallel-agents`, 2026-12-30. The goal is the user's: many ideas at one time,
-and a person who walks from one to the next and moves its sliders. Slices 1 and 2 of
-§6 are BUILT. Slices 3 and 4 wait until the user sees slice 2. The design is UNRATIFIED.
+**Status:** BUILT, all four slices of §6, 2026-12-30. The goal is the user's: many ideas at one time,
+and a person who walks from one to the next and moves its sliders. How the chat starts the ideas and shows them is
+RULED (§9). The rest of the design is UNRATIFIED.
 
 **How this file retires:** the rules of §2 and §3 go to `DECISIONS.md` when the user accepts them. The file then
 moves to `completed/`.
@@ -78,9 +78,10 @@ that built, a line for what the agent does now, and a stop button. It is no vers
 
 1. **The session and the pool**, with tests: two agents that write at the same time, one that fails, one that is
    cancelled, and a person who edits in between. BUILT.
-2. **The card in the tree.** BUILT. A test starts the agents: the page has no control for it yet.
-3. **The start**: the number of ideas, and a second request while the first one runs. Each agent gets one line about
-   what the others try. The page shows requests and tokens for each idea.
+2. **The card in the tree.** BUILT.
+3. **The start**: BUILT as §9 says. A second request can start while the first one runs, up to four agents at one time.
+   Each agent reads the names of the other ideas. Not built: the requests and the tokens of each idea on the page.
+   The chat shows one sum.
 4. **The ideas side by side**, as live models with sliders. BUILT for 2 to 4 versions, with one clock for the clips
    (`ide/src/view/live-views.js`, in the dialog of `ide/src/history/compare.js`). §7 has the measurement of the
    choice, and of the result.
@@ -145,6 +146,35 @@ is made at the first Play. For a small design (a stool of 4 parts) the model fol
 
 ## 8. Open questions
 
-- Does the single agent of the chat also move to a branch? Today it edits the design on screen, and the person
-  edits with it. Slice 3 must choose: one idea in place, or one idea on a branch.
 - Two ideas can each have a good half. A merge of two branches is not part of this plan.
+
+## 9. RULING of the user, 2026-12-30: one request edits the design, several ideas get a branch each
+
+The question was: a single request changes the design directly, and a request for several ideas gives each its own
+branch. Is that how the agent of the chat works? The answer of the user:
+
+> This is a really cool idea, but what we need to present that to the user very clearly. I would say probably when
+> you dispatch a parallel requests like that, they are like there's a clear UI element that shows you how many agents
+> are working and tells you when each of them are done. I'm half tempted to say that we should hold them and then
+> present the user all three or all n at once, but maybe one at a time as they're ready is better. But there needs to
+> be a clear UI element showing all of them having started together.
+
+What follows from it, and what is BUILT (`ide/src/agent/ideas.js`, `ideas-card.js`):
+
+- **One card for the group.** All its places are there at once, before the first agent starts: "3 ideas · 1 ready · 2
+  working". The places keep their order and their height, so nothing on the card moves when an idea is ready.
+- **One at a time, as each is ready.** The user leans to it. A picture comes only with a ready idea. The card says when
+  the last one is ready.
+- **A place says what is true**: waiting, working with what the agent does, checking, ready, failed with the
+  reason, or stopped. A failed or stopped agent keeps its place. An agent that ended and changed nothing is
+  "failed: it changed nothing". A reload ends each agent at work, and its place then says so.
+- **The count stays when the chat is closed**, over the viewport, with a short notice for each agent that ends.
+- **Side by side shows every idea**, also those with no model yet. Such a cell says what its agent does, and it
+  gets its model when the first version is there.
+- **Two ways to start.** The agent of the chat calls `start_ideas` with 2 to 4 names and briefs. Or the person
+  chooses a number beside the send button, and no model decides. The ideas are then "Direct", "Simple", "Bold" and
+  "Unexpected", each with a direction of that name.
+- **One spend limit** for the chat and all its agents.
+
+The card is kept in the storage of the tab (`sessionStorage`), and not in the history. Another tab, or this one after it
+closed, shows the ideas as checkpoints in the tree only.
