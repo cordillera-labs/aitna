@@ -29,6 +29,7 @@
  */
 
 import { SHEET_MODES } from "../sheet/sampler.js";
+import { DOC_TOOL_HANDLERS, DOC_TOOL_SPECS } from "./doc-tools.js";
 
 /** The 18 span-exact direct-modelling rewrites (`aitna_core::rewrite`). */
 export const REWRITE_OPS = [
@@ -221,6 +222,7 @@ export const TOOL_SPECS = [
           + "the user locked is always held." },
     }),
   },
+  ...DOC_TOOL_SPECS,
 ];
 
 export const TOOL_NAMES = TOOL_SPECS.map((tool) => tool.name);
@@ -353,6 +355,8 @@ const fail = (error) => ({ ok: false, error: String(error) });
  * exported so a test can assert the two stay in step.
  */
 export const TOOL_HANDLERS = {
+  ...DOC_TOOL_HANDLERS,
+
   async get_source(host, input) {
     const { path, source } = await host.getSource();
     return {

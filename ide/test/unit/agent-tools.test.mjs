@@ -13,6 +13,8 @@ import {
 } from "../../src/agent/tools.js";
 import { loadSettings, saveSettings, isConfigured, AGENT_SETTINGS_KEY } from "../../src/agent/settings.js";
 import { registerWebMcp } from "../../src/agent/webmcp.js";
+import { buildSystemPrompt } from "../../src/agent/prompt.js";
+import { LANGUAGE_PAGES } from "../../src/docs/language-index.js";
 
 function fakeHost(overrides = {}) {
   return {
@@ -263,4 +265,44 @@ test("WebMCP registers the SAME schema when the browser exposes it", async () =>
   const answer = await check.execute({});
   assert.equal(answer.isError, false);
   assert.equal(JSON.parse(answer.content[0].text).ok, true);
+});
+
+// ---------------------------------------------------------- language pages --
+
+const search = async (words) => (await dispatchTool(fakeHost(), "search_docs", { words })).pages.map((p) => p.name);
+
+test("search_docs finds the page from the words of other tools", async () => {
+  for (const [words, page] of [
+    ["principled BSDF", "materials/material"], ["color ramp", "materials/mix"], ["normal map", "materials/bumps"],
+    ["brushed metal", "materials/metals"], ["shatter", "together/inlay-that-breaks"], ["walnut end grain", "materials/wood"],
+    ["walk cycle", "together/legs-that-walk"], ["hazard stripes on a crate", "materials/decals"],
+  ]) assert.equal((await search(words))[0], page, words);
+});
+
+test("search_docs says so when no page has the words", async () => {
+  const reply = await dispatchTool(fakeHost(), "search_docs", { words: "xylophone" });
+  assert.deepEqual([reply.ok, reply.pages], [true, []]);
+  assert.match(reply.note, /cheat sheet/);
+});
+
+test("read_doc gives each page, with no picture and no generated mark", async () => {
+  for (const { name, title } of LANGUAGE_PAGES) {
+    const { ok, text } = await dispatchTool(fakeHost(), "read_doc", { name });
+    assert.ok(ok && text.startsWith(`# ${title}`), name);
+    assert.match(text, /```aitna\n/);
+    assert.doesNotMatch(text, /!\[|<!--/);
+  }
+});
+
+test("read_doc takes the links of a page, and names the pages when it has none", async () => {
+  const body = async (name) => (await dispatchTool(fakeHost(), "read_doc", { name })).text;
+  const wood = await body("materials/wood");
+  for (const link of ["wood", "wood.md", "../materials/wood.md#other-woods"]) assert.equal(await body(link), wood);
+  assert.match((await dispatchTool(fakeHost(), "read_doc", { name: "nope" })).error, /materials\/wood/);
+});
+
+test("the system prompt lists each page", () => {
+  const prompt = buildSystemPrompt("SHEET");
+  for (const { name } of LANGUAGE_PAGES) assert.ok(prompt.includes(`\`${name}\``), name);
+  assert.ok(prompt.endsWith("SHEET"));
 });

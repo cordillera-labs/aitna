@@ -9,6 +9,8 @@
  * second thing to keep true.
  */
 
+import { pageList } from "./doc-tools.js";
+
 export const AGENT_INSTRUCTIONS = `
 You are the authoring agent inside the Aitna IDE, working in the visitor's own
 browser. Aitna is a DSL for authored, composable, typed 3D form: a program
@@ -23,6 +25,10 @@ and arguments go in parentheses.
 Read before you write. \`get_source\` gives you the real buffer, \`outline\` gives
 you the structure with the line of every construct, and \`probe\` tells you what
 a number you did not write actually controls.
+
+The language pages below have tested programs. Before you write materials,
+textures, wood, metal, glass, light, decals, wear or a fracture, open the page
+with \`read_doc\`, or find it with \`search_docs\`, and start from its program.
 
 The checker is your grading signal, not a formality. Every edit tool answers
 with the diagnostics that follow it: read the advisory, go to the line it names,
@@ -65,8 +71,8 @@ export function sessionFacts(context = {}) {
 }
 
 /**
- * The full system prompt: instructions, the live editor context, then the
- * bundled cheat sheet.
+ * The full system prompt: instructions, the live editor context, the list of the
+ * language pages, then the bundled cheat sheet.
  *
  * @param {string} cheatsheet  markdown from `docs/index.js::docText("cheatsheet")`
  * @param {object} [context]   { path, lintTier, styleLint }
@@ -75,6 +81,7 @@ export function buildSystemPrompt(cheatsheet, context = {}) {
   const lines = [AGENT_INSTRUCTIONS];
   const facts = sessionFacts(context);
   if (facts) lines.push(`\n## This session\n\n${facts}`);
+  lines.push(`\n## The language pages\n\n${pageList()}`);
   if (cheatsheet) lines.push(`\n---\n\n${cheatsheet}`);
   return lines.join("\n");
 }
