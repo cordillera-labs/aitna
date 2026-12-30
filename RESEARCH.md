@@ -7579,6 +7579,22 @@ The exporter chooses the size (`raster_budget.rs`), and the gate gives it to the
 the sizes differ, whatever ΔE00 says. After a change to the size of a raster, run
 `blender -b -P aitna/bpy/test_render_parity.py`.
 
+## A `blur` listener on `window` in the capture phase also hears each element (2026-12-30)
+
+`window.addEventListener("blur", fn, true)` runs when ANY element of the page loses the focus, not only
+when the page does. The press on a slider takes the focus from another element, so `pointerdown` and
+that `blur` came together. The IDE read the `blur` as "the hand let go", and a slider drag with a pause
+made a version in the middle. Compare `event.target` with `window` first (`ide/src/main.js`,
+`ide/src/slide.js`).
+
+## A stand-in of a request does not stop the connection of the browser (2026-12-30)
+
+`context.route` of Playwright answers a request, and the browser still opened a connection to `openrouter.ai`. A
+navigation makes the browser connect to the host before the stand-in gets the request: one connection for each
+of the three sign-in tests of `page-policy.test.mjs`. The browser also calls services of its maker. MEASURED with
+a proxy that writes each `CONNECT` in a log. The harness therefore starts the browser with
+`--no-proxy-server` and `--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1`, so no name has an address.
+
 ## A `fracture` lost its part for 1 seed in 11, because a cut point was calculated two times (2026-12-30)
 
 `csg::convex_cell` cuts the faces of a cell one by one. Two faces share each edge and run along it in opposite
