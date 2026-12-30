@@ -484,8 +484,28 @@ fn cmd_review(args: &Args) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// Why `--params` cannot hold for a shape: a name that the shape does not declare. A value
-/// for it would change nothing, and the answer would be that of the defaults.
+/// Why `--params` cannot hold for a shape: a name that the shape does not declare, a value
+/// outside the kind or the domain of its param, or a `where` that is false at the values
+/// (E-CONSTR).
+fn bad_param(
+    shape: &str,
+    body: &[aitna_core::ast::Stmt],
+    params: &aitna_core::compile::Params,
+    program: &[aitna_core::ast::Stmt],
+    base_dir: &Path,
+) -> Option<String> {
+    if params.is_empty() {
+        return None; // the checker judges the defaults
+    }
+    unknown_param(body, params).or_else(|| {
+        let resolver = aitna_core::modules::Resolver::default();
+        aitna_core::compile::param_refusal(shape, body, params, program, Some(base_dir), &resolver)
+            .map(|why| format!("--params: E-CONSTR: {why}"))
+    })
+}
+
+/// A value for a name that the shape does not declare would change nothing, and the answer
+/// would be that of the defaults.
 fn unknown_param(
     body: &[aitna_core::ast::Stmt],
     params: &aitna_core::compile::Params,
@@ -544,10 +564,18 @@ fn review_file_envelope(
     let Some((name, body)) = entry.copied() else {
         return fail("no top-level shape to review (a library module)".into());
     };
-    if let Some(why) = unknown_param(body, params) {
+    let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
+    if let Some(why) = bad_param(name, body, params, &prog, base_dir) {
         return fail(why);
     }
-    let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
+    // a default outside its own domain is no design of the program
+    let constr = check_errors(&src, &path.to_string_lossy())
+        .into_iter()
+        .find(|e| e["code"] == "E-CONSTR");
+    if let Some(e) = constr {
+        let msg = e["msg"].as_str().unwrap_or_default();
+        return fail(format!("E-CONSTR: {msg} (line {})", e["line"]));
+    }
     let resolver = aitna_core::modules::Resolver::default();
     // The compile runs inside a seat-decline collector: `I-SEAT-APPROX` is not a
     // geometry rule, and its evidence exists only while the seat pass runs
@@ -2249,7 +2277,9 @@ fn cmd_export(args: &[String]) -> ExitCode {
     };
     if let Ok(prog) = aitna_core::parse(&text) {
         let entry = aitna_core::ide::pick_shape(&prog, source, None);
-        if let Some(why) = entry.ok().and_then(|(_, body)| unknown_param(body, &bound)) {
+        let base_dir = Path::new(source).parent().unwrap_or_else(|| Path::new("."));
+        let why = entry.ok().and_then(|(name, body)| bad_param(name, body, &bound, &prog, base_dir));
+        if let Some(why) = why {
             return refuse(why);
         }
     }
@@ -2489,8 +2519,69 @@ fn cmd_export(args: &[String]) -> ExitCode {
             clip,
             glb.len()
         );
+        if let Some(line) = budget_line(&report["texture_bake"], &built.timings()) {
+            println!("{line}");
+        }
     }
     ExitCode::SUCCESS
+}
+
+/// What the automatic textures spent, and the materials that the budget holds back
+/// (`aitna_core::raster_budget`). `None` when no texture had an automatic budget.
+fn budget_line(bake: &serde_json::Value, timings: &str) -> Option<String> {
+    let b = bake.get("budget")?;
+    let mb = |k: &str| b[k].as_f64().unwrap_or(0.0) / f64::from(1 << 20);
+    let ms = serde_json::from_str::<serde_json::Value>(timings)
+        .ok()
+        .and_then(|t| {
+            let mut stages = t["stages"].as_array()?.iter();
+            stages.find(|s| s["stage"] == "bake")?["ms"].as_f64()
+        })
+        .unwrap_or(0.0);
+    // Two reasons hold a material back: its size is above the largest side, or the
+    // budget has no room for it.
+    let side = b["side_limit"].as_u64().unwrap_or(0);
+    let by = |over: bool| -> Vec<String> {
+        b["refused"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|r| (r["size"].as_u64() > Some(side)) == over)
+            .map(|r| {
+                format!(
+                    "`{}` (loses {} of 255; asks for {} x {} px)",
+                    r["material"].as_str().unwrap_or(""),
+                    r["loss"],
+                    r["size"],
+                    r["rows"]
+                )
+            })
+            .collect()
+    };
+    let (tall, cut) = (by(true), by(false));
+    let mut held = String::new();
+    if !tall.is_empty() {
+        let who = match b["requested"].as_u64() {
+            Some(n) => format!("--texture-size {n}"),
+            None => format!("the limit of this target, {side} px,"),
+        };
+        held += &format!("; {who} holds back {}", tall.join(", "));
+    }
+    if !cut.is_empty() {
+        held += &format!("; the budget holds back {}", cut.join(", "));
+    }
+    if !held.is_empty() {
+        held += ". For more detail, use --texel-size, or a larger --texture-size";
+    }
+    Some(format!(
+        "textures of solid patterns: {:.0} of {:.0} MB of graphics memory, about {:.1} of {:.0} MB in the \
+         file, {:.1} s to bake{held}",
+        mb("memory"),
+        mb("memory_limit"),
+        mb("file_estimate"),
+        mb("file_limit"),
+        ms / 1000.0,
+    ))
 }
 
 #[cfg(test)]

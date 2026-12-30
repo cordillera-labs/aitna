@@ -15,7 +15,7 @@
 # In the frame of the rider, +Z is the direction of travel, +Y is the axis of the
 # loop, and the loop goes toward +X on its −Y side.
 lane_cleat = shape {
-  param phase: ratio in 0..1 = 0
+  param phase: ratio = 0
   param span: distance = 0.88  # end to end, along the lane
   let turn: distance = 0.028  # the radius of the two ends
   part cleat = cube((0.03, 0.22, 0.04))

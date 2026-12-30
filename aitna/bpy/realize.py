@@ -2954,8 +2954,6 @@ def _soft_obj(g, mat):
     f = _soft_of(g, G.Mat4())
     if f is None:
         return None
-    if type(g).__name__ == "Smin" and isinstance(f, _soft.Union):
-        return _join([realize(x, mat) for x in (g.a, g.b) if x is not None])
     co, tri = _soft.surface(f)
     if not len(tri):
         return None
@@ -3216,6 +3214,8 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
         return _join(objs)
 
     if t == "Smin":
+        if g.k <= 0:       # `k: 0` is the plain union, and a union needs no lattice: `a ∪ b`
+            return realize(G.Op("union", g.a, g.b), mat)
         return _soft_obj(g, mat)
 
     if t == "Extrude":

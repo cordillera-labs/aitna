@@ -17,7 +17,7 @@ let belt_half: distance = 0.44  # half the width of the belt, in Y
 # In the frame of the rider, +Z is the direction of travel and +Y is the axis of the
 # loop. −X points away from the belt, so the bar stands on it.
 conveyor_cleat = shape {
-  param cleat_phase: ratio in 0..1 = 0  # where the cleat is on the loop
+  param cleat_phase: ratio = 0  # where the cleat is on the loop
   let reach: distance = belt_half - 0.01  # a little short of the belt's edge
   part bar = box((-0.014, -reach, -0.012), (0, reach, 0.012))
   joint cleat_travel = travel bar to:(∂ belt_outline) -> travel_t = cleat_phase
