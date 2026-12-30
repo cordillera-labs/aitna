@@ -2493,7 +2493,12 @@ def drive_materials(sd, material_chans, nframes, nodes=None, base_dir=None,
     sweeps = {name: sweep_values(meta, nframes, cyc(meta)) for name, meta in material_chans}
     for fi in range(nframes):
         pv = {name: sweeps[name][fi] for name in sweeps}
-        finishes_v = _ANIM_SUB_FIN + E.eval_materials(sd, pv, program=nodes, base_dir=base_dir)
+        own = E.eval_materials(sd, pv, program=nodes, base_dir=base_dir)
+        sub = _ANIM_SUB_FIN
+        if any(map(E.is_clock, pv)):               # the finishes of the instances change
+            E.eval_assembly(sd, pv, program=nodes, base_dir=base_dir)
+            sub = E.EVAL_FINISHES[:len(E.EVAL_FINISHES) - len(own)]
+        finishes_v = sub + own
         for j, bmats, is_cycle in _ANIM_MAT_PLAN:
             if j >= len(finishes_v):
                 continue
@@ -2558,42 +2563,24 @@ def resolve_channels(sd, rig, requested, nodes=None, base_dir=None):
     chans += [(a["name"], {**a, "declared": True})
               for a in E.assembly_animations(sd, {}, nodes, base_dir)
               if a["name"] not in seen]
-    # a nested sub-shape's OWN `animate` on a MATERIAL-only param (no joint DOF)
-    # carries no joint to stamp, so assembly_animations never sees it — it is
-    # otherwise a SILENT drop (TECH_DEBT.md, "nested material-channel
-    # animation"). Name it here instead of letting it vanish into the `geom`
-    # fallback with an unbound namespaced param (a no-op that still prints
-    # "animating param …", RESEARCH.md "nested material-only animate").
-    nested_mat = [a for a in E.assembly_material_animations(sd, nodes, base_dir)
-                  if a["name"] not in seen]
-    if nested_mat:
-        names = ", ".join(a["name"] for a in nested_mat)
-        print(f"note: declared animation channel(s) [{names}] live inside a "
-              f"nested sub-shape and drive only a material — nested "
-              f"material-channel animation is not supported yet "
-              f"(TECH_DEBT.md); they will not animate.")
+    # a param that the shape of an instance animates (`E.assembly_clocks`)
+    clocks = E.clock_channels(sd, nodes, base_dir)
+    chans += list({c[0]: (c[0], c[1]) for b in clocks for c in b}.values())
     if requested:
         exact = [c for c in chans if c[0] == requested]
         if exact:
             chans = exact
         else:
-            leaf = [c for c in chans if c[0].rsplit("::", 1)[-1] == requested]
-            nested_leaf = [a for a in nested_mat
-                           if requested in (a["name"], a["name"].rsplit("::", 1)[-1])]
+            leaf = [c for c in chans
+                    if c[0].rsplit("::", 1)[-1].rsplit(".", 1)[-1] == requested]
             if len(leaf) == 1:
                 print(f"note: --anim '{requested}' matched the nested channel "
-                      f"'{leaf[0][0]}' (bare leaf name, unambiguous)")
+                      f"'{leaf[0][0]}' (the last part of its name, unambiguous)")
                 chans = leaf
             elif len(leaf) > 1:
                 cand = ", ".join(c[0] for c in leaf)
                 print(f"note: --anim '{requested}' is ambiguous — matches "
-                      f"[{cand}]; use the full '::' path to pick one.")
-                chans = []
-            elif nested_leaf:
-                print(f"note: --anim '{requested}' names the material-only "
-                      f"channel '{nested_leaf[0]['name']}', declared inside a "
-                      f"nested sub-shape — not supported yet (TECH_DEBT.md); "
-                      f"rendering the rest pose.")
+                      f"[{cand}]; use the full name to pick one.")
                 chans = []
             else:
                 nm, meta = pick_anim_param(sd, requested)
@@ -2622,8 +2609,11 @@ def resolve_channels(sd, rig, requested, nodes=None, base_dir=None):
                 material.append((name, meta))     # blink a lamp
         elif name in mat_drivers:       # feeds a finish material → keyframe appearance
             material.append((name, meta))
-        else:
+        elif not E.is_clock(name):
             geom.append((name, meta))
+    left = {name for name, _ in chans}
+    for own, more in zip((coupled, material, geom), clocks):
+        own += [c for c in more if c[0] in left]
     return joint_keyed, coupled, material, geom
 
 
@@ -4395,9 +4385,10 @@ def _declared_channels(sd):
     out = [(a["name"], {**params.get(a["name"], {}), **a})
            for a in E.shape_animations(sd, PROGRAM, BASE_DIR)]
     seen = {n for n, _ in out}
-    return out + [(a["name"], a)
-                  for a in E.assembly_animations(sd, {}, PROGRAM, BASE_DIR)
-                  if a["name"] not in seen]
+    out += [(a["name"], a)
+            for a in E.assembly_animations(sd, {}, PROGRAM, BASE_DIR)
+            if a["name"] not in seen]
+    return out + [(c["name"], c) for c in E.assembly_clocks(sd, PROGRAM, BASE_DIR)]
 
 
 def _direct_joint(sd, joints, name):

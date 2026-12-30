@@ -7448,6 +7448,31 @@ The report of 2026-12-30: each line stands alone in a shape. "Export" is the Rus
 **Proposed fix.** The Rust checker takes the rule of the Python one for the first two rows. `E-NAME` for a part that a unit does not have, with the
 names that it has. The sort after `:` of a `fn` is checked at the `fn`. `E-CONSTR` for a constant outside the domain of `sqrt`, `asin` or `acos`.
 
+## AF-448 — the `animate` of a param inside a copy is lost
+
+**Kind:** a clip that is empty, with no message · Rust; the Blender reference had a note for a material only · found with the
+strike craft (2026-12-30)
+
+**STATUS — FIXED (2026-12-30).** `own_clock_probe`, `rust/aitna-wasm/tests/nested_motion.rs`. See RESEARCH, "A param that a
+unit animates is ONE channel of the assembly".
+
+```aitna
+gun = shape {
+  param flex: ratio in 0..1 = 0
+  part barrel = cyl(0.03, 0.2) |> move((0, 0, 0.05 * flex))
+  animate flex pingpong period: 2
+}
+craft = shape {
+  part hull = cube(0.4)
+  part one = gun() |> move((0, 0, 0.5))
+}
+```
+
+`gun` alone had 48 keys in 2 s, and `craft` had **no animation**, with no diagnostic. It was the same for a param that
+drives a joint (`-> a = flex`) and for one in a material. AF-416 repaired the lines that name a joint.
+
+**Still open:** the live view of the editor plays no channel of a copy, by a joint or by a param.
+
 ## AF-416 — the animation of a unit is lost when the unit is two levels down (Rust)
 
 **Kind:** a clip that is empty, with no message · Rust only · found by the picture of `together/turrets-on-one-port` (2026-12-30)

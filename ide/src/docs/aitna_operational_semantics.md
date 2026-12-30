@@ -3419,6 +3419,12 @@ animate elbow over -0.7..0.7 pingpong    ease: bezier(0.3, 0, 0.2, 1)
   two or more joints have is `E-NAME`, and so is the name of a coupled DOF: animate the
   param that it follows. Where NAME is a joint or a param and also the DOF of another
   joint, `I-ANIM-NAME` names the joint that does not move.
+- **In an instance.** The `animate` lines of a shape play in each instance of it, at each
+  depth. A param that the shape animates runs on the clock of the shape in each instance
+  that leaves the param out, so these instances show one motion. An instance that gives the
+  param a value has no such line: `gun(flex: 0.5)` stands still, and `gun(flex: q)` follows
+  `q`. A joint that a param of the outer shape drives follows that param (`anim.rs::Clock`,
+  `evaluator.py::assembly_clocks`).
 - `ease:` defaults to `linear`; it must infer to `Ease` (else `E-SORT`).
 - An easing-family word at an **Ease position** names its curve, whatever binding
   has its name (RATIFIED by Alex 2026-10-21; GRAMMAR_SPEC §1.4). The Ease

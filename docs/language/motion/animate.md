@@ -55,6 +55,8 @@ finish pin with: orange
 animate b pingpong period: 2
 ```
 
+- **A shape plays its own `animate` in each copy.** A copy that gets the `param` from the call follows the call:
+  `gun(flex: 0.5)` stands still, and `gun(flex: q)` follows `q`.
 - `over 0.2..0.8` plays only a piece of the range, in the same unit as the range.
 - **Choose periods that divide the longest one**: 6, 3 and 1.5 seconds. Then the exported clip is short and closes.
 - `once` goes to a clip of its own in the GLB:

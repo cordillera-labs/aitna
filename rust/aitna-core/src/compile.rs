@@ -2191,6 +2191,7 @@ fn compile_body<'a>(
         // must not carry it: its copies' records already live in the enclosing
         // build's collector, under the enclosing copy's path.
         instance_records: Vec::new(),
+        clocks: std::mem::take(&mut env.clocks),
     })
 }
 
@@ -6061,6 +6062,7 @@ fn emit_joint<'a>(cls: &Classifier<'a>, j: &JointRow<'a>, env: &mut Env) -> Join
         lanes: j.lanes.clone(),
         dof_scale: j.law.scale(),
         animate: None,
+        clocks: BTreeSet::new(),
         place: j.place,
     }
 }
@@ -7948,6 +7950,19 @@ fn harvest_copy(
         };
         parent_refs.insert((*pname).to_string(), refs);
     }
+    // A param that the shape animates runs on its own clock where the call leaves it out.
+    // The call owns a param that it gives.
+    let clock_of: HashMap<String, String> = crate::anim::own_clocks(sub_body)
+        .filter(|p| !bind.contains_key(*p))
+        .map(|p| (p.to_string(), crate::anim::Clock::name(home.src, home.source, sub_name, p)))
+        .collect();
+    let at: Params = parent_env.clock_values().map(|(n, v)| (n.clone(), v.clone())).collect();
+    for (p, clock) in &clock_of {
+        if let Some(v) = at.get(clock) {
+            bind.insert(p.clone(), v.clone());
+            parent_refs.insert(p.clone(), BTreeSet::new());
+        }
+    }
     let given: HashSet<String> = bind.keys().cloned().collect();
     bind_defaults(&inst.home, sub_body, &mut bind)?;
     if !given.is_empty() {
@@ -8012,12 +8027,22 @@ fn harvest_copy(
         }
         asked.filter(|q| !q.params.is_empty())
     });
+    // the clocks of deeper instances go down by their names
+    let below: Params = bind.clone().into_iter().chain(at.clone()).collect();
     let sub = compile_shape(
-        sub_name, sub_body, src, source, &bind, program, home.base_dir, home.resolver, sub_ask.as_ref(),
+        sub_name, sub_body, src, source, &below, program, home.base_dir, home.resolver, sub_ask.as_ref(),
     )?;
 
     // the imports of the SUB-SHAPE's own file, for its ports and its finishes
     let imports = Imports::load(program, home.base_dir, home.resolver);
+    if at.is_empty() {
+        let own = crate::anim::clocks_of(sub_body, program, &imports, &clock_of);
+        for c in own.into_iter().chain(sub.clocks.iter().cloned()) {
+            if !parent_env.clocks.contains(&c) {
+                parent_env.clocks.push(c);
+            }
+        }
+    }
 
     // 3. the pose = the pipe transforms (with the index bound) then `extra_mats`.
     let mut mats = pose_mats(&inst.transforms, &sub.parts, parent_env)?;
@@ -8147,7 +8172,9 @@ fn harvest_copy(
         // host_owner or None`; see the `h_joints` patch loop over `blocks`).
         let local_parent = sj.parent.as_ref().map(|p| ns_joint(p));
         let mut drivers: BTreeSet<String> = BTreeSet::new();
+        let mut clocks = sj.clocks.clone();
         for d in &sj.drivers {
+            clocks.extend(clocks_behind(sub_body, d, &clock_of));
             if let Some(refs) = parent_refs.get(d) {
                 drivers.extend(refs.iter().cloned());
             }
@@ -8181,6 +8208,7 @@ fn harvest_copy(
             dof: sj.dof.as_ref().map(|d| ns_joint(d)),
             drivers: drivers.into_iter().collect(),
             animate,
+            clocks,
             ..sj // mount_* + source_ref/mount_source_ref inherited
         });
     }
@@ -8360,6 +8388,23 @@ pub fn param_refusal(
     let given = values.iter().map(|(n, v)| (n.clone(), v.clone())).collect();
     let mut env = imports.env(body, given, if own { &[] } else { program });
     crate::param_domain::refusal(shape, body, values, &mut env)
+}
+
+/// The clocks that the param `name` of `sub_body` follows: its own, or those of the params
+/// that its default reads.
+fn clocks_behind(sub_body: &[Stmt], name: &str, clock_of: &HashMap<String, String>) -> Vec<String> {
+    if clock_of.is_empty() {
+        return Vec::new();
+    }
+    if let Some(c) = clock_of.get(name) {
+        return vec![c.clone()];
+    }
+    let default = sub_body.iter().find_map(|s| match &s.kind {
+        StmtKind::Param { name: n, default, .. } if n == name => default.as_ref(),
+        _ => None,
+    });
+    let reads = default.map(|d| default_reads(sub_body, d)).unwrap_or_default();
+    clock_of.iter().filter(|(p, _)| reads.contains(*p)).map(|(_, c)| c.clone()).collect()
 }
 
 /// Each name that a default of `sub_body` reads, through the `let`s, the `fn`s and the

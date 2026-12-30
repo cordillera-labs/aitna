@@ -490,6 +490,10 @@ pub fn joints_only(body: &[Stmt], program: &[Stmt], params: &[&str]) -> Option<V
 /// This reads names and does not resolve them, so the caller must compare some results
 /// with those of a full compile.
 pub fn parts_only(body: &[Stmt], params: &[&str]) -> Option<Vec<Stmt>> {
+    // no name of `body` shows what the clock of an instance moves
+    if params.iter().any(|p| crate::anim::Clock::is_name(p)) {
+        return None;
+    }
     let name = |st: &Stmt| match &st.kind {
         StmtKind::Named { name, .. }
         | StmtKind::Let { name, .. }

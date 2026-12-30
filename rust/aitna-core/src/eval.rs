@@ -460,6 +460,11 @@ pub fn mid_depth() -> usize {
     MID_DEPTH.with(|d| d.get())
 }
 
+/// Is `src` the text of the file that the outermost open compile reads?
+pub(crate) fn in_entry_file(src: &str) -> bool {
+    MID_SRC.with(|s| s.borrow().first().is_none_or(|first| **first == *src))
+}
+
 /// Drop the mint table. The top-level compile entry calls this, so the same
 /// program compiled twice mints the same tokens.
 pub fn reset_material_ids() {
@@ -803,6 +808,8 @@ pub struct Env<'a> {
     /// The further values of the shape's params that the harvest evaluates the
     /// arguments of an instance at.
     pub(crate) lanes: Option<Rc<Lanes>>,
+    /// The clocks of the instances that the compile of this shape met.
+    pub(crate) clocks: Vec<crate::anim::Clock>,
 }
 
 /// More values of some params of a shape, one LANE for each. A compile gives the
@@ -919,7 +926,13 @@ impl<'a> Env<'a> {
             fn_ids,
             local_fns: 0,
             lanes: None,
+            clocks: Vec::new(),
         }
+    }
+
+    /// The values that the caller gives to clocks of instances ([`crate::anim::Clock`]).
+    pub(crate) fn clock_values(&self) -> impl Iterator<Item = (&String, &Num)> {
+        self.binding.iter().filter(|(n, _)| crate::anim::Clock::is_name(n))
     }
 
     /// The value of a numeric literal under `unit`, parsed on the first use of

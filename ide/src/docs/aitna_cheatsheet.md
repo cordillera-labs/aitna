@@ -1512,8 +1512,9 @@ joint   joint e = hinge fore to:elbow -> angle: angle in 0..2.4 rest: 0.6   (ind
           (`spin wheel to:axle -> turn: angle in 0..tau rest: 0`) — a `spin` takes a `->` DOF clause
           exactly like a hinge, and the clause replaces the cyclic default. Use this, NOT a `rotz spin` transform channel.
           A sub-shape's own channels ride its INSTANCES: a helper shape's bare `spin` (or its own `animate`
-          on a joint) keeps running in every copy — an instanced clock hand sweeps, an idling beacon head
-          scans — while a copy whose DOF you couple (`-> r = driver`) follows your driver instead.)
+          on a joint or a param) keeps running in every copy — an instanced clock hand sweeps, an idling
+          beacon head scans — while a copy whose DOF you couple (`-> r = driver`) follows your driver
+          instead, and so does a copy whose param you give: `gun(flex: q)`; `gun(flex: 0.5)` stands still.)
         joint run = travel cart to:track -> t = drive                   (move a part ALONG a curve: `to:` is a
           PATH (polyline/catmull/arc/.rail), the DOF an arc-length `ratio in 0..1` (0=start, 1=end), the part
           orienting +Z to the path tangent as it goes. CLOSED path ⇒ the fraction WRAPS (a conveyor/chain loop

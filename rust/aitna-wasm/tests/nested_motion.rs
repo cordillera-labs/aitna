@@ -130,3 +130,145 @@ fn a_unit_with_no_line_stands_still() {
     );
     assert_eq!(names(&src), ["q::j"]);
 }
+
+/// The clips of the GLB: `node.path` → the values of its keys. The review comes second.
+fn tracks(src: &str, overlays: &str) -> (BTreeMap<String, Vec<f32>>, String) {
+    let out = aitna_wasm::realize_glb_with_overlays(
+        src, "s.aitna", "", overlays, None, None, None, None,
+    );
+    let b = out.glb();
+    assert!(b.len() > 20, "{src}\n{}", out.review());
+    let n = u32::from_le_bytes(b[12..16].try_into().unwrap()) as usize;
+    let doc: Value = serde_json::from_slice(&b[20..20 + n]).unwrap();
+    let bin = &b[28 + n..];
+    let mut found = BTreeMap::new();
+    for a in doc["animations"].as_array().into_iter().flatten() {
+        for c in a["channels"].as_array().unwrap() {
+            let s = &a["samplers"][c["sampler"].as_u64().unwrap() as usize];
+            let acc = &doc["accessors"][s["output"].as_u64().unwrap() as usize];
+            let wide = match acc["type"].as_str().unwrap() {
+                "SCALAR" => 1,
+                "VEC3" => 3,
+                _ => 4,
+            };
+            let view = &doc["bufferViews"][acc["bufferView"].as_u64().unwrap() as usize];
+            let at = view["byteOffset"].as_u64().unwrap_or(0) + acc["byteOffset"].as_u64().unwrap_or(0);
+            let count = acc["count"].as_u64().unwrap() as usize * wide;
+            let bytes = &bin[at as usize..][..4 * count];
+            let values = bytes.chunks(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect();
+            let node = c["target"]["node"].as_u64().unwrap() as usize;
+            let name = doc["nodes"][node]["name"].as_str().unwrap();
+            found.insert(format!("{name}.{}", c["target"]["path"].as_str().unwrap()), values);
+        }
+    }
+    (found, out.review())
+}
+
+fn keys(src: &str) -> Vec<String> {
+    tracks(src, "{}").0.into_keys().collect()
+}
+
+/// `reach` has a default that reads the param.
+const GUN: &str = "gun = shape {
+  param flex: ratio in 0..1 = 0
+  param reach: ratio in 0..1 = 1 - flex
+  part barrel = cyl(0.03, 0.2) |> move((0, 0, 0.5 * flex))
+  part rod = cyl(0.01, 0.1) |> move((0.1, 0, 0.5 * reach))
+  animate flex pingpong period: 2
+}
+";
+
+/// A param that the unit animates itself (AF-448): a copy moves as the unit alone does.
+#[test]
+fn a_copy_keeps_the_param_that_its_shape_animates() {
+    let alone = tracks(GUN, "{}").0;
+    assert_eq!(alone.len(), 2);
+    let src = format!("{GUN}pod = shape {{ part g = gun() }}\ns = shape {{ part q = pod() }}\n");
+    let copy = tracks(&src, "{}").0;
+    let as_copy: BTreeMap<String, Vec<f32>> =
+        alone.into_iter().map(|(k, v)| (format!("q__g__{k}"), v)).collect();
+    assert_eq!(copy, as_copy);
+}
+
+#[test]
+fn each_copy_in_a_layout_or_a_let_moves() {
+    let src = format!(
+        "{GUN}let g = gun()
+s = shape {{
+  part row = linear(count: 2, offset: (0, 1, 0)) of {{ gun() }}
+  part one = g |> move((1, 0, 0))
+}}
+"
+    );
+    let want = ["one__barrel", "one__rod", "row__0__barrel", "row__0__rod", "row__1__barrel", "row__1__rod"];
+    assert_eq!(keys(&src), want.map(|p| format!("{p}__motion.translation")));
+}
+
+/// The call owns a param that it gives: a constant stands still, and a param of the outer
+/// shape moves the copy with its own line.
+#[test]
+fn a_value_from_the_call_stops_the_line_of_the_shape() {
+    let src = |arg: &str, line: &str| {
+        format!("{GUN}s = shape {{\n  param q: ratio in 0..1 = 0\n  part a = gun({arg})\n  part b = cube(0.1 + 0 * q)\n  {line}\n}}\n")
+    };
+    assert_eq!(keys(&src("flex: 0.5", "")), Vec::<String>::new());
+    assert_eq!(keys(&src("flex: q", "")), Vec::<String>::new());
+    let host = &tracks(&src("flex: q", "animate q loop period: 2"), "{}").0;
+    let own = &tracks(&src("", ""), "{}").0;
+    let barrel = "a__barrel__motion.translation";
+    assert_ne!(host[barrel], own[barrel], "a loop is no pingpong");
+}
+
+#[test]
+fn a_copy_keeps_a_joint_that_its_param_drives() {
+    let src = "wing = shape {
+  param open: ratio in 0..1 = 0
+  let swing: angle = open * 90°
+  part root = cube(0.1)
+  part flap = cube(0.1) |> move((0, 0, 0.11))
+  joint h = hinge flap to:(axis((0, 1, 0))) -> a = swing
+  animate open pingpong period: 2
+}
+s = shape { part pair = mirror(axis: x) of { wing() |> move((0.5, 0, 0)) } }
+";
+    assert_eq!(names(src), ["pair::0__h", "pair::1__h"]);
+}
+
+/// A size of a copy is morph targets, and a material of a copy has the row of a material.
+#[test]
+fn a_size_and_a_material_of_a_copy_are_not_lost() {
+    let size = "m = shape {
+  param flex: ratio in 0..1 = 0
+  part belly = cyl(0.03 + 0.01 * flex, 0.2)
+  animate flex pingpong period: 2
+}
+s = shape { part a = m() }
+";
+    assert_eq!(keys(size), ["a__belly.weights"]);
+    let lamp = "lamp = shape {
+  param glow: ratio in 0..1 = 0
+  let light: Material = material(emission: (1, 0, 0), emission_strength: 1 + glow)
+  part bulb = cube(0.1)
+  finish bulb with: light
+  animate glow loop period: 1
+}
+s = shape { part a = lamp() }
+";
+    let review = tracks(lamp, "{}").1;
+    assert!(review.contains("W-ANIM-MATERIAL") && review.contains("lamp.glow"), "{review}");
+}
+
+/// Two files can have a shape of one name. Each one keeps its own line.
+#[test]
+fn two_shapes_of_one_name_have_two_clocks() {
+    let files = serde_json::json!({ "arms.aitna": GUN }).to_string();
+    let own = GUN.replace("0.5 * flex", "0.2 * flex").replace("pingpong", "loop");
+    let src = format!("import \"arms\" as arms\n{own}s = shape {{\n  part a = arms.gun()\n  part b = gun()\n}}\n");
+    let found = tracks(&src, &files).0;
+    let top = |k: &str| {
+        let t: &Vec<f32> = &found[&format!("{k}__barrel__motion.translation")];
+        t.iter().copied().fold(f32::MIN, f32::max) - t.iter().copied().fold(f32::MAX, f32::min)
+    };
+    assert!((top("a") - 0.5).abs() < 1e-6, "{}", top("a"));
+    assert!((top("b") - 0.2).abs() < 1e-6, "{}", top("b"));
+}

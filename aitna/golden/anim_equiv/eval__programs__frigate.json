@@ -2,6 +2,25 @@
   "_": "Pure-Python animation golden — NO Blender involved. Regenerate with: PYTHONPATH=. python3 grammar_freeze/anim_equiv.py --bake-goldens. A moved number is a reviewed claim about the Python reference's channel classification, loop timebase, sweep curves, or pose math.",
   "asset": "aitna/eval/programs/frigate.aitna",
   "channel_curve": {
+    "beacon.glow": [
+      0.0,
+      0.176470588,
+      0.352941176,
+      0.529411765,
+      0.705882353,
+      0.882352941,
+      0.058823529,
+      0.235294118,
+      0.411764706,
+      0.588235294,
+      0.764705882,
+      0.941176471,
+      0.117647059,
+      0.294117647,
+      0.470588235,
+      0.647058824,
+      0.823529412
+    ],
     "slew": [
       0.0,
       0.369599136,
@@ -23,6 +42,7 @@
     ]
   },
   "channel_cyc": {
+    "beacon.glow": 3,
     "slew": 1
   },
   "channels": {
@@ -31,7 +51,9 @@
     ],
     "geom": [],
     "joint_keyed": [],
-    "material": []
+    "material": [
+      "beacon.glow"
+    ]
   },
   "clips": [],
   "joint_curves": {
