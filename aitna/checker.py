@@ -5763,7 +5763,11 @@ class Checker:
         if e.op == "neg":
             t = self.infer(e.operand)
             appearance = self._appearance_arith("-", t, ANY, e, unary=True)
-            return t if appearance is None else appearance
+            if appearance is not None:
+                return appearance
+            if t.sort not in (*NUMERIC, "Any", EMPTY):
+                self.err("E-SORT", vocab.minus_error(t.sort), e)
+            return t
         if e.op == "∂":
             if isinstance(e.operand, A.VecLit):       # `boundary(a, b)`
                 self.err("E-ARG", vocab.signature_error("boundary", len(e.operand.items)), e)

@@ -1999,7 +1999,8 @@ length), and either takes a **Frame** (`frame`/`pivot`/`@center`/`path @ t`/
 never a silent subtype. A Frame
 supplies **pivot = origin, axis = normal** (the default DOF axis). `frame.normal`/
 `.up`/`.right` select a specific basis axis (each a 1-D directed line through the
-origin), so a **2-DOF construction on one part = two hinges sharing ONE frame**
+origin). Where a VECTOR is needed, such a member gives its direction, a unit vector: `move(f.up * 0.1)`,
+`f.normal.z`, `frame(normal: f.up)`. The value is the f64 lowering. So a **2-DOF construction on one part = two hinges sharing ONE frame**
 (origin auto-shared, two orthogonal axes). `pivot (p) about:(v)` is sugar for
 `frame origin:(p) normal:(v)`. Both build a Frame value — the renderer reads the
 same `(pivot, axis)` from either anchor form.

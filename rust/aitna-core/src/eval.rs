@@ -31,7 +31,7 @@ use crate::fn_memo::{self, FnMemo, Frame, Locals};
 use crate::mat4::{DirLaw, Mat4};
 use crate::relief::{self, MarkGeom};
 use crate::signatures::{needs_error, call_parts, fn_args_error, lone_list_error, signature_error, strut_error, two_sizes, UserCall, LONE_LIST,
-    word_error, connect_error, rotate_axis_error, WITH_STRUT,
+    word_error, connect_error, minus_error, rotate_axis_error, WITH_STRUT,
 };
 use crate::vocab;
 
@@ -325,6 +325,14 @@ impl Val {
             _ => Err(format!("expected a number, got {}", self.noun())),
         }
     }
+    /// An axis value where a vector is needed: its direction (`f.normal * 0.1`, `f.up.z`).
+    /// Another value stays as it is (`evaluator.py::_direction`).
+    fn direction(self) -> Val {
+        match self {
+            Val::Axis { dir, .. } => Val::Vec(NumVec::from(dir.to_vec())),
+            v => v,
+        }
+    }
     /// Coerce to a value-layer scalar, exact when it is exact.
     pub(crate) fn as_num(&self) -> Result<Num, String> {
         match self {
@@ -348,6 +356,7 @@ impl Val {
             Val::Vec(t) if t.len() == 3 => Ok([t[0], t[1], t[2]]),
             Val::Vec(t) => Err(format!("a vector has exactly 3 components — got {}", t.len())),
             Val::Frame { origin, .. } => Ok(*origin),
+            Val::Axis { dir, .. } => Ok(*dir),
             _ => Err(format!("expected a vector, got {}", self.noun())),
         }
     }
@@ -1860,7 +1869,10 @@ impl<'a> Env<'a> {
                     "-" | "neg" if is_texture_val(&v) => {
                         Err("unary `-` isn't defined on a Texture".to_string())
                     }
-                    "-" | "neg" => Ok(Val::Num(v.as_num()?.neg())),
+                    "-" | "neg" => match v {
+                        Val::Num(n) => Ok(Val::Num(n.neg())),
+                        _ => Err(format!("E-SORT: {}", minus_error("another value"))),
+                    },
                     // `√ x` → `math.sqrt` (`_ev_Unary`, evaluator.py:304). The
                     // prefix-glyph spelling of the `sqrt` builtin; IEEE-exact on the
                     // domain, and RAISES on a negative like CPython (`sqrt(-0.0)` is
@@ -2007,10 +2019,8 @@ impl<'a> Env<'a> {
                 // nested inside another expression — `deck.origin + (…)` building
                 // a second anchor — fell through to the instance-port arm above
                 // and failed even though `deck` itself evaluates fine. `.origin`/
-                // `.pos` is the only member representable as a `Val` today (a
-                // plain point); `.normal`/`.axis`/`.up`/`.right` yield the
-                // reference's tagged `("axis", o, n)` triple, which has no `Val`
-                // counterpart yet and stays on the `to:`-only special case.
+                // `.pos` is a plain point; `.normal`/`.axis`/`.up`/`.right` is an
+                // axis, and a vector position reads its direction (AF-414).
                 if matches!(member.as_str(), "origin" | "pos") {
                     if let Ok(Val::Frame { origin, x, .. }) = self.eval(base) {
                         // an exact frame gives its exact origin (ruling Q15)
@@ -2020,7 +2030,15 @@ impl<'a> Env<'a> {
                         return Ok(Val::Vec(NumVec::from(origin.to_vec())));
                     }
                 }
-                match (self.eval(base)?, member.as_str()) {
+                let base = match (self.eval(base)?, member.as_str()) {
+                    (Val::Frame { origin, normal: dir, .. }, "normal" | "axis")
+                    | (Val::Frame { origin, up: dir, .. }, "up")
+                    | (Val::Frame { origin, right: dir, .. }, "right") => {
+                        return Ok(Val::Axis { origin, dir })
+                    }
+                    (v, _) => v.direction(),
+                };
+                match (base, member.as_str()) {
                     // a component of a point or a vector, exact when it is exact
                     (Val::Vec(v), "x" | "y" | "z") if v.len() == 3 => {
                         let i = usize::from(member.as_bytes()[0] - b'x');
@@ -4116,6 +4134,7 @@ impl<'a> Env<'a> {
             };
             return tex_op(name, vec![tex_arg(a)?, tex_arg(b)?]);
         }
+        let (a, b) = (a.direction(), b.direction());
         // Division is the one arithmetic op that can RAISE: the reference is Python
         // `x / y`, which throws `ZeroDivisionError` on a zero divisor (`_num_or_vec`,
         // evaluator.py:340). A bare `x / y` in Rust would instead yield `inf`/`NaN`
@@ -5149,6 +5168,9 @@ impl<'a> Env<'a> {
                     .first()
                     .ok_or_else(|| "axis(): missing argument".to_string())?;
                 let v = self.eval(arg)?;
+                if matches!(v, Val::Axis { .. }) {
+                    return Ok(v);
+                }
                 let spine = match &v {
                     Val::Geo(g) => chart::geo_path_pts(g),
                     _ => None,

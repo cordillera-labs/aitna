@@ -650,6 +650,12 @@ def connect_error(nth, got):
             f"`sweep(disc(0.05)) along segment(p, q)`")
 
 
+def minus_error(got):
+    """The E-SORT text for a prefix `-` on `got`, which is no number (Rust twin:
+    `signatures.rs::minus_error`)."""
+    return f"a prefix `-` takes a number, got {got}. To turn a vector round write `v * -1`"
+
+
 def rotate_axis_error(got):
     """The E-SORT text for the axis of `rotate`, when it is no vector and no Frame. `got` is the
     sort, or the word `x`, `y` or `z` (Rust twin: `signatures.rs::rotate_axis_error`)."""

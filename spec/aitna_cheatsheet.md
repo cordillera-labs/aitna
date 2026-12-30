@@ -1146,7 +1146,9 @@ TOP, offset ±half the drum length along Y. Measure the face to a Frame, read it
 The vector-arithmetic table is exactly four forms: `Vec ± Vec` component-wise,
 `Scalar × Vec` / `Vec × Scalar` and `Vec ÷ Scalar` scaling. `Vec × Vec`,
 `Vec ÷ Vec`, `Vec ± Scalar` and `Scalar ÷ Vec` are E-SORT — there is no
-component-wise product spelled `*` (DECISIONS, "Vector arithmetic"):
+component-wise product spelled `*` (DECISIONS, "Vector arithmetic"), and no prefix `-` of a vector: write `v * -1`. The
+members `.normal`, `.up` and `.right` of a Frame are unit vectors here
+(`f.origin + f.normal * 0.1`):
 
 ```
 winch = shape {

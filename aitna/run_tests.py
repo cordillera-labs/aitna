@@ -1142,6 +1142,11 @@ thing = shape {
   part p = cube(1) |> rotate(0.25◌, 1)
 }
 """)
+NEG["a prefix minus takes a number"] = ("E-SORT", """
+thing = shape {
+  part p = cube(1) |> move(-(1, 0, 0))
+}
+""")
 NEG["connect joins no two points"] = ("E-SORT", """
 thing = shape {
   part p = connect(point(0, 0, 0), point(0, 0, 1)) with strut(box, 0.1)
@@ -8490,6 +8495,12 @@ bad = shape {
     geo_want("rotate(a (x,y,z)) turns +X→−Z about Y",
              r_dir is not None and abs(r_dir[0]) < 0.1 and r_dir[2] < -0.9,
              f"+X maps to {r_dir} (a 90° turn about Y should give ~(0,0,-1))")
+
+    # a basis member of a Frame gives its direction where a vector goes (AF-414)
+    r_dir = _xf_dir("let f: Frame = frame(origin: (0, 0, 3), normal: (1, 0, 0), up: (0, 0, 1))\n"
+                    "d = shape { part p = cube(1) |> rotate(tau / 4, f.up) }", (1.0, 0.0, 0.0))
+    geo_want("rotate about f.up turns +X to +Y",
+             r_dir is not None and abs(r_dir[0]) < 1e-9 and abs(r_dir[1] - 1) < 1e-9, str(r_dir))
 
     # build-time E-CAP: metric gap on a curved/non-metric surface rejects at eval
     try:

@@ -175,6 +175,12 @@ JOINT_TARGET_MSG = ("the `to:` target gives no line — it needs an axis, a Fram
                     "a Path")
 
 
+def _direction(v):
+    """An axis value where a vector is needed: its direction (`f.normal * 0.1`, `f.up.z`).
+    Another value stays as it is (Rust twin: `eval::Val::direction`)."""
+    return v[2] if isinstance(v, tuple) and len(v) == 3 and v[0] == "axis" else v
+
+
 def exact_target_expr(r) -> bool:
     """Does a joint target's EXPRESSION, behind its names (`Env.follow`), admit
     an exact `axis` / `segment` value? The Rust joint layer reads them off the
@@ -760,6 +766,7 @@ class Env:
         # a surface value (the .back chart flips a tangent so n̂ stays outward).
         if n.name in ("front", "back") and self._is_surface_value(base):
             return G.SideRef(base, n.name)
+        base = _direction(base)
         # scalar component of a plain point/vector value (`f.origin.z`) — the
         # checker already types .x/.y/.z as Scalar; groundwork for measured
         # `where` constraints (DEFERRED: posed-extent queries).
@@ -784,6 +791,8 @@ class Env:
             v = self.eval(n.operand)
             if isinstance(v, (G.TextureDef, G.TexOp)):
                 raise EvalError("unary `-` isn't defined on a Texture")
+            if not isinstance(v, XN.NUM_TYPES):
+                raise EvalError(f"E-SORT: {_vocab.minus_error('another value')}")
             return -v
         if n.op == "√":
             return XN.sqrt(self.eval(n.operand))
@@ -817,6 +826,7 @@ class Env:
         a, b = self.eval(n.left), self.eval(n.right)
         if isinstance(a, (G.TextureDef, G.TexOp)) or isinstance(b, (G.TextureDef, G.TexOp)):
             return self._tex_bin(op, a, b)
+        a, b = _direction(a), _direction(b)
         if op == "+":
             return self._num_or_vec(op, a, b, lambda x, y: x + y)
         if op == "-":
@@ -1260,7 +1270,7 @@ class Env:
         The old `fill` parameter is gone — nothing overrode it (grep-confirmed)."""
         if isinstance(val, tuple):
             if val and val[0] in ("frame", "axis"):
-                return self._v3(val[1])
+                return self._v3(val[1] if val[0] == "frame" else val[2])
             if len(val) != 3:
                 raise EvalError(f"a vector has exactly 3 components — got {len(val)}")
             return (float(val[0]), float(val[1]), float(val[2]))
@@ -1282,11 +1292,11 @@ class Env:
         Part 2 (a transform's parameters, a prim's size, a layout's offset).
         Every other site reads `_v3`, which is an explicit lowering point."""
         if isinstance(val, tuple):
-            fx = frame_x(val)
+            fx = frame_x(val) if val and val[0] == "frame" else None
             if fx is not None:
                 return fx[0]
             if val and val[0] in ("frame", "axis"):
-                return self._v3x(val[1])
+                return self._v3(val[1] if val[0] == "frame" else val[2])
             if len(val) != 3:
                 raise EvalError(f"a vector has exactly 3 components — got {len(val)}")
             return (self._sx(val[0]), self._sx(val[1]), self._sx(val[2]))
@@ -1763,6 +1773,8 @@ class Env:
 
     def _call_axis(self, n: A.Call):
         s = self.eval(n.pos[0])
+        if isinstance(s, tuple) and s and s[0] == "axis":
+            return s
         if isinstance(s, tuple) and s and s[0] == "segment":
             _, a, b = s
             d = (b[0] - a[0], b[1] - a[1], b[2] - a[2])

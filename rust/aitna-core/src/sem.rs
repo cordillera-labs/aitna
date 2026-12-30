@@ -132,7 +132,7 @@ use crate::relations::{self, ReplacedKind};
 use crate::rigmath::DEFAULT_PERIOD;
 use crate::signature_table::ANGLE_ARGS;
 use crate::signatures::{angle_in_degrees, degrees_repair, needs_error, builds_mesh_named, builds_mesh_operand, fn_args_error, lone_list_error, operand_names, signature_error, strut_error, two_sizes,
-    UserCall, LONE_LIST, connect_error, rotate_axis_error, word_error, WITH_STRUT,
+    UserCall, LONE_LIST, connect_error, minus_error, rotate_axis_error, word_error, WITH_STRUT,
 };
 use crate::vecnorm::hypot2;
 use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, DISTANCE, EASE,
@@ -8113,7 +8113,15 @@ impl Sem {
             self.err("E-ARG", signature_error("boundary", items.len(), &[], &[]).unwrap_or_default());
         }
         match op {
-            "neg" | "-" => self.appearance_arith("-", &t, &Type::new(ANY), true).unwrap_or(t),
+            "neg" | "-" => {
+                if let Some(appearance) = self.appearance_arith("-", &t, &Type::new(ANY), true) {
+                    return appearance;
+                }
+                if !is_numeric(&t.sort) && t.sort != ANY && t.sort != crate::types::EMPTY {
+                    self.err("E-SORT", minus_error(&t.sort));
+                }
+                t
+            }
             "∂" | "boundary" => match t.sort.as_str() {
                 s if s == SOLID => Type::new(SURFACE).with_facets([CLOSED, INCIDENT]),
                 s if s == SURFACE => {

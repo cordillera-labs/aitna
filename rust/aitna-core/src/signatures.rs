@@ -427,6 +427,11 @@ pub(crate) fn connect_error(nth: usize, got: &str) -> String {
     )
 }
 
+/// The E-SORT text for a prefix `-` on `got`, which is no number (`vocab.minus_error`).
+pub(crate) fn minus_error(got: &str) -> String {
+    format!("a prefix `-` takes a number, got {got}. To turn a vector round write `v * -1`")
+}
+
 /// The E-SORT text for the axis of `rotate`, when it is no vector and no Frame. `got` is the
 /// sort, or the word `x`, `y` or `z` (`vocab.rotate_axis_error`).
 pub(crate) fn rotate_axis_error(got: &str) -> String {
