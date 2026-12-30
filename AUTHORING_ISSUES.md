@@ -7180,7 +7180,9 @@ Of 900 random brackets (an L, a U, a corner of three plates, a slot, each at two
 
 **What is left.**
 
-- "a directed edge is used twice", for about 1 in 200 of the U-shapes: the union leaves a point on the vertical edge of a corner, and the
-  bevel does not move that point. `(cube((0.074, 0.09, 0.0072)) ∪ box((-0.037, -0.045, 0), (-0.0298, 0.045, 0.14)) ∪ box((0.0298, -0.045,
+- 5 of the 7 are U-shapes ("a directed edge is used twice", one time "self-intersects"): the union leaves a
+  point on the vertical edge of a corner, and the bevel does not move that point. `(cube((0.074, 0.09, 0.0072)) ∪ box((-0.037, -0.045, 0), (-0.0298, 0.045, 0.14)) ∪ box((0.0298, -0.045,
   0), (0.037, 0.045, 0.14))) |> bevel(0.0003)`, and then a hole.
-- A cut that is wider than the wall beside a slot folds the wall (AF-312). `W-CUT-WIDE` reports it, and a boolean after it stops.
+- 2 of the 7 are slots ("self-intersects"): the cut is wider than the wall beside the slot, so the wall folds, as in AF-312.
+  `(cube((0.293, 0.054, 0.29)) ∖ box((-0.293, -0.0135, -0.0725), (0.293, 0.0135, 0.29))) |> round(0.0137)` has a wall of 0.0135. The
+  review of this branch gives no warning for it.
