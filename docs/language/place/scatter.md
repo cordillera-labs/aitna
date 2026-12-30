@@ -6,6 +6,8 @@ also: random, greeble, particles, instances on faces, distribute points, foliage
 ---
 # Scatter
 
+`scatter` spreads parts over a face at random. The same `seed:` always gives the same picture.
+
 ```aitna
 let grey: Material = material(base_colour: (0.35, 0.37, 0.4), roughness: 0.45)
 let orange: Material = material(base_colour: (0.7, 0.16, 0.01), roughness: 0.35)
@@ -21,7 +23,22 @@ scattered_parts = shape {
 }
 ```
 
+![A grey plate with orange pebbles and small posts spread over it](../images/place-scatter.webp)
 
+<!-- signature scatter -->
+`scatter(count: 9) on s of { … }`. Names: `count:` `density:` `seed:` `scale:` `yaw:` `dist:` `by:`.
+<!-- end -->
+
+## Rules
+
+- **A list is a mix.** Write a shape two times to get more of it, as the program does with the pebble.
+- `dist: poisson` keeps the copies apart, `voronoi` spreads them very evenly, and `jittered` is a loose grid.
+- `count:` is a target. With `poisson`, you get fewer copies when there is no more room.
+- `yaw: free` turns each copy, and `scale: (0.6, 1.4)` sets the smallest and the largest size.
+- The origin of a copy lands on the face. A ball sinks in by half. To stand a part on the face, build it up from z = 0.
+- Use a new `seed:` until you like the result.
+
+See also: [Each copy different](each-copy-different.md).
 
 ## Mistakes
 

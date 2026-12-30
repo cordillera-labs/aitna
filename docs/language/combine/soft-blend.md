@@ -6,6 +6,8 @@ also: metaball, blend, smooth union, fillet between parts, organic, sculpt, SDF,
 ---
 # Shapes that flow into each other
 
+`smoothmin` joins two solids with a smooth neck between them. `k:` is the width of the neck.
+
 ```aitna
 let grey: Material = material(base_colour: (0.35, 0.37, 0.4), roughness: 0.45)
 let orange: Material = material(base_colour: (0.7, 0.16, 0.01), roughness: 0.35)
@@ -22,6 +24,22 @@ pear = shape {
   finish stalk with: grey
 }
 ```
+
+![An orange pear made from two balls that flow together, and beside it two grey balls that only touch](../images/combine-soft-blend.webp)
+
+<!-- signature smoothmin -->
+`smoothmin(a, b, k: 0.1)`; nest it for a third one. Names: `k:`.
+<!-- end -->
+
+## Rules
+
+- **A small `k:` is almost a plain `∪`, and a large one melts the two together.** Start with half the size of the smaller solid.
+- The blend adds material round the joint. The rest of each solid keeps its form.
+- For a third solid, nest it: `smoothmin(smoothmin(a, b, k: 0.02), c, k: 0.02)`.
+- The result is one skin with many small faces. It has no flat face and no edge to select.
+- Use it for bodies, limbs, fruit and handles. For a machine part, use [a fillet](weld-with-a-fillet.md).
+
+See also: [Loft](../shapes/loft.md), [Hull](../shapes/hull.md).
 
 ## Mistakes
 

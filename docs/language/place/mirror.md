@@ -6,6 +6,8 @@ also: symmetry, reflect, mirror modifier, left and right, pair, bilateral, flip
 ---
 # Mirror
 
+Build one half, and `mirror` makes the other half.
+
 ```aitna
 let grey: Material = material(base_colour: (0.35, 0.37, 0.4), roughness: 0.45)
 let orange: Material = material(base_colour: (0.7, 0.16, 0.01), roughness: 0.35)
@@ -19,7 +21,23 @@ glider = shape {
 }
 ```
 
+![An orange glider with two equal wings and a tail with two fins](../images/place-mirror.webp)
 
+<!-- signature mirror -->
+`mirror(axis: x) of { … }`. Names: `axis:` `normal:` `at:` `by:`. Give one of `axis:` and `normal:`.
+<!-- end -->
+
+## Rules
+
+- **`axis: x` makes the left side from the right side.** The mirror stands at x = 0.
+- Build the half on one side of the plane, and draw the middle part only once, outside the `mirror`.
+- `at: (0.4, 0, 0)` moves the plane, and `normal: (1, 1, 0)` turns it.
+- The two halves are copies in one part. `weld(…)` makes one solid from them.
+- `{ side: index -> … }` gives 0 for the half that you build and 1 for the copy.
+- A half with joints moves as a mirror image too: see [Legs that walk](../together/legs-that-walk.md).
+- For one mirrored copy without the first one: `wing |> scale((-1, 1, 1))`.
+
+See also: [Rings](rings.md).
 
 ## Mistakes
 

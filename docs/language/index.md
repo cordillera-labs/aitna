@@ -24,7 +24,7 @@ file holds `name = shape { … }`, and in it `let` names a value, `part` makes a
 [Solids](shapes/solids.md). `a ∪ b`, `a ∖ b` and `a ∩ b` join, cut and keep the common part. A pipe `|>` acts on all that is before
 it, so put `(…)` round one piece. `|> move((x, y, z))` moves, and `|> rotz(90°)` turns about Z.
 
-Only `shapes/`, `materials/` and `together/` have pages now. For all other subjects, read the
+Only `shapes/`, `combine/`, `place/`, `materials/` and `together/` have pages now. For all other subjects, read the
 [cheatsheet](../../spec/aitna_cheatsheet.md). The [specification](../../spec/aitna_operational_semantics.md)
 is normative.
 
@@ -52,6 +52,44 @@ is normative.
   *Also: sweep, pipe, tube, hose, cable, wire, torus, handle, moulding, follow path, extrude along curve, donut.*
 - [Walls and thickness](shapes/thickness.md): Hollow a solid, thicken a sheet, or make a shape larger or smaller.
   *Also: shell, thicken, offset, hollow, solidify, wall thickness, inset, outset, grow, shrink, minkowski, box with lid, enclosure.*
+
+### combine/
+
+- [Cut one solid with another](combine/cut.md): `∖` takes away the second solid: a hole, a slot, a pocket.
+  *Also: difference, subtract, boolean, drill, hole, pocket, slot, carve, minus, countersink.*
+- [Join solids](combine/join.md): `∪` makes one solid from two, and `weld` makes one from many, with no walls inside.
+  *Also: weld, union, boolean, merge, add, fuse, combine, attach, glue, one mesh, join.*
+- [Keep only the overlap](combine/keep-the-overlap.md): `∩` keeps the volume that is in both solids.
+  *Also: intersection, common, boolean, trim, clip, limit, crop.*
+- [Round or bevel the edges](combine/round-the-edges.md): `round` makes a curve on each edge and `bevel` a flat facet, on all edges or on those that you name.
+  *Also: bevel, round, fillet, chamfer, smooth edge, edge break, radius, soft edge, bevel modifier.*
+- [Shapes that flow into each other](combine/soft-blend.md): `smoothmin` joins solids as if they were soft clay, with a smooth neck between them.
+  *Also: smoothmin, metaball, blend, smooth union, fillet between parts, organic, sculpt, SDF, melt, goo, voxel remesh.*
+- [A joint with a fillet](combine/weld-with-a-fillet.md): `weld(…, fillet:)` joins solids and fills the inner corner between them.
+  *Also: weld bead, fillet, blend radius, casting, gusset, concave edge, cove.*
+
+### place/
+
+- [Struts between places](place/connect.md): Join two rings or rows of places with bars: trusses, towers, cages.
+  *Also: connect, strut, truss, lattice, scaffold, frame, beam, cage, space frame, bars between points.*
+- [Each copy different](place/each-copy-different.md): Give each copy its own size, turn or place from its number.
+  *Also: map, group, for loop, index, i, instance attributes, random, variation, list comprehension, staircase, spiral, loop.*
+- [Name a face or an edge](place/faces-and-edges.md): Select a face or an edge by its meaning, to bevel it, finish it or build on it.
+  *Also: faces, edges, boundary, selector, face index, edge index, select edges, selection, tag, chamfer one edge, top face, rim.*
+- [Frames and axes](place/frames.md): A place with a direction: where a part sits, and the line that a joint turns about.
+  *Also: frame, point, pivot, axis, path, align, coordinate system, workplane, empty, origin, local axes, datum, reference frame, orientation, locator.*
+- [Mirror](place/mirror.md): Make the other half of a symmetric model, with its joints.
+  *Also: mirror, symmetry, reflect, mirror modifier, left and right, pair, bilateral, flip.*
+- [Move, turn and scale](place/move-and-turn.md): Put a part somewhere, turn it round an axis, or change its size.
+  *Also: move, rotx, roty, rotz, rotate, scale, translate, rotate, transform, location, orientation, euler, pivot, degrees, radians, mirror, stretch.*
+- [Put a part on a face](place/on-a-face.md): Seat a part on the top, the side or the wall of another one, so that it follows.
+  *Also: planar, cap, caps, cylindrical, conical, spherical, tubular, attach, snap to face, mate, workplane, align to surface, parent, seat, mount, on top of.*
+- [Rings](place/rings.md): Repeat a part round a circle: bolts, spokes, teeth, chairs.
+  *Also: ring, radial, place, circular pattern, polar array, polar pattern, radial array, spokes, bolt circle, gear teeth, around an axis.*
+- [Rows and grids](place/rows-and-grids.md): Repeat a part in a row or in a grid, in space or on a face.
+  *Also: linear, grid, array, array modifier, pattern, linear pattern, rectangular pattern, for loop, repeat, duplicate, copies, spacing.*
+- [Scatter](place/scatter.md): Spread parts over a face at random, the same way each time.
+  *Also: scatter, random, greeble, particles, instances on faces, distribute points, foliage, grass, rocks, debris, noise placement.*
 
 ### materials/
 

@@ -6,6 +6,8 @@ also: for loop, index, i, instance attributes, random, variation, list comprehen
 ---
 # Each copy different
 
+`map` makes copies and gives each one its number. From the number you work out the size, the turn and the place.
+
 ```aitna
 let grey: Material = material(base_colour: (0.35, 0.37, 0.4), roughness: 0.45)
 let orange: Material = material(base_colour: (0.7, 0.16, 0.01), roughness: 0.35)
@@ -20,7 +22,25 @@ different_copies = shape {
 }
 ```
 
+![An orange spiral stair round a grey column, and nine grey stones of different sizes](../images/place-each-copy-different.webp)
 
+<!-- signature map -->
+`map(count: 3) of { i -> … }`. Names: `count:` `by:`.
+<!-- end -->
+<!-- signature group -->
+`group([a, b])`.
+<!-- end -->
+
+## Rules
+
+- **`{ i: index -> … }` names the number of the copy.** It starts at 0.
+- The copies all start at the origin, so move each one: `|> move((0, 0, 0.02 * i))`.
+- `ring`, `radial`, `linear`, `grid` and `mirror` give a number in the same way. Use them when the places are regular.
+- `rand(0.012, 0.028, i)` is a random size that is the same at each build.
+- For a table of rows and columns: `mod(i, 3)` is the column, and `floor(i / 3)` is the row.
+- `group([a, b])` holds different shapes together, so that one word can act on all of them.
+
+See also: [Rings](rings.md), [Rows and grids](rows-and-grids.md), [Scatter](scatter.md).
 
 ## Mistakes
 

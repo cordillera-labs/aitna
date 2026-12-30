@@ -6,6 +6,8 @@ also: difference, subtract, boolean, drill, hole, pocket, slot, carve, minus, co
 ---
 # Cut one solid with another
 
+`∖` takes the second solid away from the first one. Draw the hole as a solid, and cut with it.
+
 ```aitna
 let orange: Material = material(base_colour: (0.7, 0.16, 0.01), roughness: 0.35)
 
@@ -20,6 +22,19 @@ bracket = shape {
   finish angle_plate with: orange
 }
 ```
+
+![An orange angle bracket with a round-cornered window and two screw holes with wide tops](../images/combine-cut.webp)
+
+## Rules
+
+- **Make the tool longer than the wall.** A tool that ends exactly at the face can leave a thin skin.
+- For a pocket, stop the tool inside the body.
+- Draw a hole with its wide top as one tool, and use copies of it.
+- **One `weld` round the copies**, then one cut: `plate ∖ weld(linear(…) of { screw })`.
+- Bevel the plate before the cut, if the rim of the hole must stay sharp.
+- `difference(body, a, b)` is another way to write `body ∖ a ∖ b`.
+
+See also: [Flat shapes](../shapes/flat-shapes.md) for holes in a plate, [Cut with a plane](../shapes/cut-with-a-plane.md).
 
 ## Mistakes
 
