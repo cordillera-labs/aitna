@@ -10,6 +10,10 @@ With `frames`, the job plays the first animation of the GLB as n pictures, and
 `sink` lowers the model and the floor, so that the top of a tall model gets the light.
 `fit` stands any model in the middle, and sets its scale and the lens to fill the picture, in every pose of a loop.
 `front`, with `fit`, turns the front of the model (+Y) to the camera.
+`apart` moves each piece of a `.pieces.glb` from the middle, by this share of its distance to it.
+`motion` is a JSON file with the place of each piece in each step, as `drop/drop.gd` writes it: the
+job draws the steps that `picks` names.
+`floor` is the grey of the backdrop, in place of that of the theme.
 `part` is the fraction of the animation to play, for a model that repeats sooner.
 """
 import json
@@ -54,7 +58,7 @@ def softbox(name, at, look, size, watts, skip=None, only=None):
         ob.light_linking.receiver_collection = lit
 
 
-def studio(theme, sink=0):
+def studio(theme, sink=0, floor=None):
     look = THEMES[theme]
     # a floor that curves up into a wall behind the car (+Y is away from the camera)
     rows = [(-30, 0)] + [(9 + 5 * math.sin(a), 5 - 5 * math.cos(a))
@@ -66,7 +70,7 @@ def studio(theme, sink=0):
     mesh.polygons.foreach_set("use_smooth", [True] * len(faces))
     ob = bpy.data.objects.new("backdrop", mesh)
     ob.location.z = -sink
-    ob.data.materials.append(plain("backdrop", look["floor"], look["rough"]))
+    ob.data.materials.append(plain("backdrop", (floor,) * 3 if floor else look["floor"], look["rough"]))
     bpy.context.collection.objects.link(ob)
     world = bpy.context.scene.world or bpy.data.worlds.new("world")
     bpy.context.scene.world = world
@@ -154,6 +158,27 @@ def zoom(job):
     scene.camera.data.lens *= 0.44 / max(max(abs(p.x - 0.5), abs(p.y - 0.5)) for p in seen)
 
 
+def apart(share):
+    tops = [ob for ob in bpy.context.scene.objects if ob.parent is None]
+    middle = sum((ob.location for ob in tops), Vector()) / len(tops)
+    for ob in tops:
+        ob.location += (ob.location - middle) * share
+
+
+def moving(job):
+    """Draw the steps of a motion that a physics engine wrote. Its up is +Y; here it is +Z."""
+    motion = json.load(open(job["motion"]))
+    root = bpy.data.objects["root"]
+    root.location.z, root.rotation_euler.z = 0, math.pi  # the front of the model (+Y) to the camera
+    for i, step in job["picks"][job.get("from", 0)::job.get("step", 1)]:
+        for name, (x, y, z, a, b, c, w) in motion[step].items():
+            ob = bpy.data.objects[name]
+            ob.rotation_mode = "QUATERNION"
+            ob.location, ob.rotation_quaternion = (x, -z, y), (w, a, -c, b)
+        bpy.context.scene.render.filepath = job["out"].format(f"{i:03d}")
+        bpy.ops.render.render(write_still=True)
+
+
 def sharp_pixels(glb):
     """Give an image with the filter NEAREST its sharp pixels. The importer reads such a sampler as linear."""
     with open(glb, "rb") as file:
@@ -171,6 +196,8 @@ def render(job):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=job["glb"])
     sharp_pixels(job["glb"])
+    if job.get("apart"):
+        apart(job["apart"])
     if job.get("fit"):
         fit(job)
     if job.get("scale", 1) != 1:
@@ -184,11 +211,14 @@ def render(job):
         root.location.z = -job.get("sink", 0) - min(
             (ob.matrix_world @ Vector(c)).z for ob in bpy.context.scene.objects if ob.type == "MESH"
             for c in ob.bound_box)
-    studio(job["theme"], job.get("sink", 0))
+    studio(job["theme"], job.get("sink", 0), job.get("floor"))
     camera(job["camera"])
     settings(job)
     if job.get("fit"):
         zoom(job)
+    if job.get("motion"):
+        moving(job)
+        return
     scene = bpy.context.scene
     n = job.get("frames")
     if not n:

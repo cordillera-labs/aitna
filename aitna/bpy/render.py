@@ -3158,6 +3158,7 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
                    coplanar faces — a visible defect, motion or not) +
                    W-LOFT-CROSS (a loft that passes through itself) +
                    W-CUT-WIDE (a bevel that goes through a hole) +
+                   W-CUT-NARROW (a cut that is built narrower than written) +
                    W-CUT-MISS (an edge that a selective cut did not find).
        animation — "a plausible animated model" (legacy alias: intensive):
                    I-CARRY on EVERY joint + W-ZFIGHT + I-HIDDEN + W-OVERLAP
@@ -3198,8 +3199,8 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
         chan = {a["name"] for a in E.shape_animations(sd, PROGRAM, BASE_DIR)}
         if anim_target:
             chan |= ({anim_target} if isinstance(anim_target, str) else set(anim_target))
-        joints = [j for j in joints
-                  if j["name"] in chan or j.get("dof") in chan]
+        named = {_direct_joint(sd, all_joints, c) for c in chan}
+        joints = [j for j in joints if j["name"] in named]
     keep(R.empty_advisories(objs))                    # all tiers — a part built nothing
     keep(list(FINISH_MISS))                           # all tiers — a finish that painted nothing
     keep(R.carry_advisories(objs, joints, mounted=_explicit_hosts(sd),
@@ -3210,10 +3211,12 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
     keep(R.loft_cross_advisories(graph.assembly_parts))  # all tiers — W-LOFT-CROSS
     keep(rail_scale_advisories(all_joints))            # all tiers — W-RAIL-SCALE
     keep(R.cut_wide_advisories())                     # all tiers — W-CUT-WIDE
+    keep(R.cut_narrow_advisories())                   # all tiers — W-CUT-NARROW
     keep(R.cut_miss_advisories())                     # all tiers — W-CUT-MISS
     keep(relation_advisories(sd, objs, intensive=(tier >= 2),  # W-FLOAT (+I-LOOSE)
                              analysis=analysis))
     if tier == 1:
+        _unasked_clash(sd, all_joints, objs, swept=False)
         _unasked_overlap(sd, objs)
     if tier >= 2:
         keep(R.hidden_advisories(objs))
@@ -3252,6 +3255,8 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
         except Exception:
             pass
         keep(R.seam_advisories(static_objs, related))
+        if tier == 2:
+            _unasked_clash(sd, all_joints, objs, swept=True)
         keep(clash_advisories(sd, objs,               # motion-swept pass-through:
                               reachable=(tier >= 3)))  # mech = the whole DOF box
     return out
@@ -3276,9 +3281,9 @@ def detach_advisories(sd, nodes, params=None, samples=8):
     params = dict(params or {})
     _, joints, _ = E.eval_assembly(sd, params, PROGRAM, BASE_DIR)
     drivers = E.assembly_drivers(sd, params, PROGRAM, BASE_DIR)
-    skip = (set(_direct_joints(joints, drivers)) | set(drivers)
-            | set(E.material_drivers(sd, PROGRAM, BASE_DIR)))
-    channels = [(nm, m) for nm, m in _declared_channels(sd) if nm not in skip]
+    skip = set(drivers) | set(E.material_drivers(sd, PROGRAM, BASE_DIR))
+    channels = [(nm, m) for nm, m in _declared_channels(sd)
+                if nm not in skip and _direct_joint(sd, joints, nm) is None]
     if not channels:
         return []
 
@@ -3685,6 +3690,45 @@ def overlap_pairs(objs, artic=(), comp=None):
             if depth > eps:
                 out.append((a.name, b.name, depth))
     return out
+
+
+def _unasked_clash(sd, joints, objs, swept):
+    """The `NOT_RUN` row of `W-CLASH` below the `mechanism` tier: the DOFs with a range
+    that this review does not sweep. With `swept` the review poses the declared
+    animation, so a DOF that a channel moves is no subject. The Rust port is
+    `review/clash.rs::unasked`."""
+    doms, _open = _dof_box(sd, joints, E.assembly_drivers(sd, {}, PROGRAM, BASE_DIR))
+    for nm, _meta in _declared_channels(sd) if swept else ():
+        doms.pop(_direct_joint(sd, joints, nm) or nm, None)
+    if doms and len(objs) > 1:
+        n = len(doms)
+        what = "1 joint or param" if n == 1 else f"{n} joints or params"
+        NOT_RUN.append({
+            "code": "W-CLASH", "reason": "tier", "pairs": [],
+            "msg": f"{what} can move ({', '.join(sorted(doms)[:4])}{', …' if n > 4 else ''}), "
+                   f"and this tier does not sweep the range. The `mechanism` tier does"})
+
+
+def _dof_box(sd, joints, drivers):
+    """`({channel: (lo, hi, joint or None)}, [a DOF with no domain, …])`: the domained
+    driver params and the domained undriven joints."""
+    doms, open_ = {}, []
+    params = E.shape_params(sd, PROGRAM, BASE_DIR)
+    for pname in drivers:
+        d = (params.get(pname) or {}).get("domain")
+        if isinstance(d, tuple):
+            doms[pname] = (float(d[0]), float(d[1]), None)
+        elif not isinstance(d, list):   # a choice set is a list of designs
+            open_.append(pname)
+    for j in joints:
+        if j.get("drivers"):
+            continue
+        if j.get("domain") is not None:
+            doms[j["name"]] = (float(j["domain"][0]), float(j["domain"][1]),
+                               j["name"])
+        else:
+            open_.append(j["name"])
+    return doms, open_
 
 
 def _unasked_overlap(sd, objs):
@@ -4150,11 +4194,11 @@ def _clash_poses(sd, samples, reachable, box_samples):
     if not joints:
         return models, []
     drivers = E.assembly_drivers(sd, {}, PROGRAM, BASE_DIR)
-    to_joint = _direct_joints(joints, drivers)
     movers = []                         # (channel, meta, joint or None)
     for nm, meta in _declared_channels(sd):
-        if nm in to_joint:
-            movers.append((nm, meta, to_joint[nm]))
+        joint = _direct_joint(sd, joints, nm)
+        if joint is not None:
+            movers.append((nm, meta, joint))
         elif nm in drivers:
             movers.append((nm, meta, None))
     movers.sort(key=lambda m: m[0])
@@ -4193,22 +4237,7 @@ def _clash_poses(sd, samples, reachable, box_samples):
     # 2. the DOF domain box: domained driver params + domained undriven joint
     #    DOFs (couplings map the param box through their exprs, so the reachable
     #    set is exactly what a user can dial in)
-    doms, open_ = {}, []                # channel → (lo, hi, joint or None)
-    params = E.shape_params(sd, PROGRAM, BASE_DIR)
-    for pname in drivers:
-        d = (params.get(pname) or {}).get("domain")
-        if isinstance(d, tuple):
-            doms[pname] = (float(d[0]), float(d[1]), None)
-        elif not isinstance(d, list):   # a choice set is a list of designs
-            open_.append(pname)
-    for j in joints:
-        if j.get("drivers"):
-            continue
-        if j.get("domain") is not None:
-            doms[j["name"]] = (float(j["domain"][0]), float(j["domain"][1]),
-                               j["name"])
-        else:
-            open_.append(j["name"])
+    doms, open_ = _dof_box(sd, joints, drivers)
     if open_:
         NOT_RUN.append({
             "code": "W-CLASH", "reason": "no-domain", "pairs": [],
@@ -4268,14 +4297,15 @@ def _declared_channels(sd):
                   if a["name"] not in seen]
 
 
-def _direct_joints(joints, drivers):
-    """channel name → the joint it keys directly: the joint of that name, else the
-    joint whose DOF has it. A name that DRIVES a coupled joint is a driver, also
-    when a joint of a sub-shape has a DOF of the same name."""
-    out = {j["dof"]: j["name"] for j in joints
-           if j.get("dof") and j["dof"] not in drivers}
-    out.update({j["name"]: j["name"] for j in joints})
-    return out
+def _direct_joint(sd, joints, name):
+    """The joint of the assembly that the channel `name` keys directly, or None: the joint
+    of that name, else the joint that `E.animated_joint` finds by the name of its DOF. A
+    param comes before a DOF of the same name (AF-419)."""
+    names = {j["name"] for j in joints}
+    if name in names:
+        return name
+    joint = E.animated_joint(sd, name)
+    return joint if joint in names else None
 
 
 def keyframe_joint(info, vals):
