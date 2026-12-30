@@ -645,7 +645,8 @@ def generate_structured(seed: int):
         else:
             lets.append(f"  let {m}: Material = material base_colour:{_rgb(r)} "
                         f"roughness:{_f(r, 0.2, 0.8)} metallic:{_f(r, 0.0, 1.0)}")
-        under = f" inside:{m}" if r.random() < 0.3 else ""        # what fills the part
+        # what fills the part. It takes no number of the stream, so no other program changes
+        under = f" inside:{m}" if seed % 3 == 0 else ""
         finishes.append(f"  finish {r.choice(pnames)} with:{m}{under}")
     if r.random() < 0.15:
         finishes.append(f"  break {r.choice(pnames)} with:(fracture count:{r.randint(2, 6)})")
