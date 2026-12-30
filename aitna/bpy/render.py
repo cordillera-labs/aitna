@@ -1873,8 +1873,9 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
             continue
         if kind == "part":                # whole-object recolour (cycle = per COPY)
             objs_for = owned(f.target[1])
-            if not objs_for:
-                # a `finish <name>` whose name is no realized part — usually a
+            if not objs_for and f.target[1] not in (geos or {}):
+                # a `finish <name>` whose name is no part (a part that `optional` leaves
+                # out is one, with nothing to paint) — usually a
                 # double_sided side-handle (use `<part>.front`/`.back`) or a typo.
                 print(f"  ! finish: '{f.target[1]}' is not a part — no faces painted "
                       f"(a double_sided side is `part.front`/`part.back`, not its handle)")

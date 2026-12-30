@@ -315,14 +315,14 @@ fn a_posed_and_a_scaled_part_have_the_right_world_normals() {
     assert!(turned > 0, "no node carries the pose");
 }
 
-/// cap_probe, a plain prim/cap asset: 10 parts of 8 verts / 12 tris each, and
+/// cap_probe, a plain prim/cap asset: 14 parts of 8 verts / 12 tris each, and
 /// the first part's positions are finite, non-empty and inside a sane bound
 /// once mapped back to Z-up.
 #[test]
 fn cap_probe_parts_and_positions() {
     let (glb, review) = realize("eval__programs__cap_probe.aitna");
     let got = glb_parts(&glb);
-    assert_eq!(got.len(), 10);
+    assert_eq!(got.len(), 14);
     assert_eq!(got[0].0, "cyl_band__0__stud");
     for (name, verts, tris) in &got {
         assert_eq!((*verts, *tris), (8, 12), "{name}");
@@ -334,7 +334,7 @@ fn cap_probe_parts_and_positions() {
             assert!(c.is_finite() && c.abs() < 10.0, "coordinate {c}");
         }
     }
-    assert_eq!(review["parts"].as_array().unwrap().len(), 10);
+    assert_eq!(review["parts"].as_array().unwrap().len(), 14);
     // node extras carry both part keys the IDE's mesh walk reads. (The IR id
     // of an instance stamp is `cyl_band::0__stud` — stamping already joins the
     // inner path with `__` — so the flat name is `id.replace("::", "__")`.)

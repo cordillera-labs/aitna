@@ -7798,3 +7798,26 @@ that a number has no dot at its end.
 
 In 70,800 programs with one token too many, Rust alone accepted 188 before and accepts a few now: a field after a closure, as in
 `mirror(axis: x) of { … }.y`, which the tree cannot tell from the form in parentheses.
+
+## AF-436 — a call of an IMPORTED name gets no check, and only the build stops
+
+**Kind:** a check that is not made · both checkers · found 2026-12-30 with `import std "materials"`
+
+**STATUS — OPEN.**
+
+```
+import std "materials"
+t = shape {
+  part a = cube(1)
+  finish a with: materials.brushed_steel(0.3)
+}
+```
+
+Both checkers accept it, and `export glb` says "cannot call `materials.brushed_steel` here". The same call of a
+local `let` is `E-CALL`. `materials.brushed((0.5, 0.5, 0.5))` passes both too, and the export says that `brushed`
+needs `roughness`. The same call of a local `fn` is `E-ARG`.
+
+**Proposed fix.** One path for the call of a local name and of an imported name, so that a later check cannot forget
+the imported ones: the kind of the thing, the missing, unknown and double arguments, the sorts, the count and vector
+rules and the result of the `fn`. A generated test writes each case one time local and one time imported, and wants
+the same codes.

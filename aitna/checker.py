@@ -451,6 +451,7 @@ class Checker:
                  styles=None, suppress=None, base_dir=None, notices: bool = True,
                  _imp_cache=None, _imp_stack=None, _modtypes=None, _modrigs=None,
                  _modsigs=None):
+        self._dof_only = {}       # the DOF names of the shape in hand (`check_shape`)
         self.name = name
         self.library = library
         # the picks (`picks.py`): the shape that `err` is in, the one shape to check in one
@@ -1469,6 +1470,7 @@ class Checker:
         self.check_travel_seg(sd)
         self.check_seat_turn(sd)
         self.check_style(sd)
+        self._dof_only = {}
         self.pop()
 
     # ---- sub-shape rig instancing (E-INSTANCE / I-INERT) --------------------
@@ -2842,12 +2844,14 @@ class Checker:
                     return self._revolve_flat_base(s.expr, depth + 1, off, certain)
         return None
 
-    def _closed_lathe(self, e, depth: int = 0) -> bool:
+    def _closed_lathe(self, e, depth: int = 0, hidden=()) -> bool:
         """Does `e` show a `revolve` by a full turn that encloses a volume, so no view shows
         its back: the path ends where it starts, or both its ends are on the axis (AF-388)?
         It reads a `polyline` or a `catmull` with literal end points, through `let` names, and
-        the pipes after the `revolve`. Rust twin: `sem.rs::closed_lathe`."""
-        if depth > 16:
+        the pipes after the `revolve`, and it reads the one expression of a `fn`. `hidden` holds
+        the params of that `fn`: their values are not known here. Rust twin:
+        `sem.rs::closed_lathe`."""
+        if depth > 16 or isinstance(e, A.Name) and e.id in hidden:
             return False
         if isinstance(e, A.Name):
             return self._closed_lathe(self._resolve_let_expr(e.id), depth + 1)
@@ -2856,6 +2860,9 @@ class Checker:
             e = e.left
         if isinstance(e, A.Pipe) and isinstance(e.right, A.Call):
             args, e = [e.left], e.right
+        st = self._fn_stmt(e.head) if isinstance(e, A.Call) and not args else None
+        if st is not None:
+            return self._closed_lathe(st.body, depth + 1, [p for p, _ann in st.params])
         if not isinstance(e, A.Call) or e.head != "revolve":
             return False
         args = args + list(e.pos)
@@ -2868,7 +2875,7 @@ class Checker:
         for _ in range(16):
             if not isinstance(path, A.Name):
                 break
-            path = self._resolve_let_expr(path.id)
+            path = self._resolve_let_expr(path.id) if path.id not in hidden else None
         if not isinstance(path, A.Call) or path.head not in ("polyline", "catmull") \
                 or not path.pos or not isinstance(path.pos[0], A.ListLit) \
                 or len(path.pos[0].items) < 3:
@@ -4877,7 +4884,7 @@ class Checker:
                          f"value. Bind the driver under a `param` (`param {d}_value: …`) and "
                          f"couple both joints to that param (§10)", st)
         offenders = sorted((refgraph.refd_names(st.dof_expr)
-                            & set(getattr(self, "_dof_only", {}))) - {st.dof_name})
+                            & set(self._dof_only)) - {st.dof_name})
         for d in offenders:
             owner = self._dof_only[d]
             self.err("E-DOF-DRIVER",
@@ -4954,8 +4961,8 @@ class Checker:
             # joint binding in the value table (riding a spinning part must still work).
             if on_name is None or on_name not in getattr(self, "_joint_names", ()):
                 self.err("E-NAME",
-                         f"joint '{st.name}': `on {on_name or st.on}` must name a "
-                         f"declared joint it rides", st)
+                         f"joint '{st.name}': `on {on_name or '…'}` must name a "
+                         f"declared joint it rides", st.on)
             elif on_name == st.name:
                 self.err("E-NAME", f"joint '{st.name}' cannot ride itself", st)
         if st.to is None:
@@ -5922,6 +5929,11 @@ class Checker:
             return b[1]
         if e.id in ("x", "y", "z"):
             return T(SCALAR)   # axis specifier (mirror axis:x) — not a variable
+        if e.id in self._dof_only:
+            # the joint is below this read, or an error kept its DOF out of the table of values
+            if not self._dof_driver:
+                self._err_dof_value(e)
+            return ANY
         if e.id in CONSTS or e.id in vocab.BOOLS:
             if e.id in vocab.BOOLS:
                 return T(BOOL)
@@ -6314,7 +6326,7 @@ class Checker:
                     self.err("E-SORT",
                              f"`x {e.op} G` over a Group is a FOLD, not a map — aggregate "
                              f"the group first: `x {e.op} weld(G)` (the group must be the "
-                             f"left/subject to broadcast) (§3.5)", e)
+                             f"left/subject to broadcast) (§3.5)", e.right)
                     return lt
             # overloaded on sorts (§3.3 Solid³, §9.5 coplanar Surface{Planar}², §10 Path∩Path).
             if lt.sort == PATH or rt.sort == PATH:
@@ -8382,7 +8394,7 @@ class Checker:
                 return T(SOLID, FACES, EDGES)
             s = sorts.pop()
             if s == SURFACE:
-                if any(o is not None and not o.has(PLANAR) for o in ops):
+                if any(o is not None and o.sort == SURFACE and not o.has(PLANAR) for o in ops):
                     self.err("E-CAP",
                              "weld of surfaces folds coplanar PLANAR surfaces — a curved "
                              "surface has no inside, so it can't ∪-fold. Give it a thickness first: `s |> thicken(0.01)`. To keep surfaces apart in one part, use `group`", e)

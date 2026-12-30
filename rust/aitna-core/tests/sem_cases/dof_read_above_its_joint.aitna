@@ -1,0 +1,5 @@
+s = shape {
+  part arm = cube(1)
+  part c = cube(swing)
+  joint j = hinge arm to: axis(segment((0, 0, 0), (0, 0, 1))) -> swing: angle in 0..1
+}
