@@ -12,8 +12,11 @@ Each `*.aitna` file here is a module: `import std "surfaces" as sf` reads `surfa
 
 ## Densities
 
-`density:` is in kg/m³. The metals have the typical value of one alloy, from tables of alloy properties (read through a web
-search on 2026-12-30; the pages themselves were not open to the machine that wrote this):
+`density:` is in kg/m³. **All numbers here come from the results of a web search (2026-12-30). The pages of the
+sources were not opened**, because the network of that machine did not permit it. Compare them with the pages before
+the library ships.
+
+The metals have the typical value of one alloy:
 
 | material | alloy | kg/m³ | source |
 |---|---|---|---|
@@ -26,9 +29,10 @@ search on 2026-12-30; the pages themselves were not open to the machine that wro
 | copper | C11000 | 8890 | [alloy table](https://www.scribd.com/doc/53017404/alloys) |
 | titanium | grade 2 | 4510 | [Titanium.com guidebook](https://titanium.com/wp-content/uploads/2018/09/Alloy-Datasheet-Guidebook-09-20181.pdf) |
 
-The woods are dry in air, at a moisture of about 12 %. A real board differs by 10 % or more.
+The density of wood depends on its moisture. The values of AmesWeb are for wood dry in air, at a moisture content of 12 %.
+The source of teak says only "average dry weight", with no moisture. A real board differs by 10 % or more.
 
-| wood | kg/m³ | source |
+| wood | kg/m³ at 12 % moisture | source |
 |---|---|---|
 | black walnut | 609 | [AmesWeb](https://amesweb.info/Materials/Density-of-Wood.aspx) |
 | black cherry | 561 | the same |
@@ -36,4 +40,4 @@ The woods are dry in air, at a moisture of about 12 %. A real board differs by 1
 | white oak | 753 | the same |
 | white ash | 673 | the same |
 | eastern white pine | 400 | the same |
-| teak | 660 | [Inch Calculator](https://www.inchcalculator.com/lumber-weight-calculator/), average of dry wood |
+| teak | 660 | [Inch Calculator](https://www.inchcalculator.com/lumber-weight-calculator/), moisture not stated |
