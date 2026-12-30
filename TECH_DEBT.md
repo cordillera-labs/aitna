@@ -3097,3 +3097,28 @@ with the ground rule as it is, in the Rust core over 353 files at the `animation
 
 **Exit:** the ruling is made (DECISIONS, "Contact is touch or overlap, with no share of a size"). The build of
 that rule removes the limit too.
+
+## An expression and its scope are two values in the Rust kernel (2026-12-30, AF-320)
+
+A name stands for an expression IN A SCOPE. The Rust kernel hands the two out apart, as
+`(expr, Scope)` from `Env::follow`, or as the expression alone from `Env::def_expr` and
+`Env::bound_def_expr`. A reader that drops the scope, or enters it for one expression too
+many, gets a value from another scope with no message. AF-320 was four such readers.
+
+**Exit.** One type `Written { expr, scope }` with private fields. `follow` and the two `def`
+functions return it, and only `Env::eval_written(&w)` and `w.sub(child)` read it. An
+evaluation in the wrong scope then does not compile. The change touches about 40 call sites in
+`eval.rs` and `compile.rs`, so it is a PR of its own.
+
+**Checked for AF-320,** with a program that gives one name another value in each scope:
+`lookup`, `resolve_def`, `resolve_param`, the layouts of a combinator (its head, its pipes,
+its elements), the frames of `place`, the arguments of an instance, `colours:`, and the curve
+after `ease:`, of the file and of a module.
+
+**Read, and not tested so:** the other callers of `Env::follow` in `eval.rs` and `compile.rs`.
+Each one evaluates in the scope that it got, or reads the KIND of the expression alone.
+
+**Not checked:** the static walks, which hold no `Env`: `letmap` and `defmap` in
+`relations.rs`, the names of a finish in `compile.rs`, `texdecode.rs`, `dof_reach.rs`,
+`level.rs`, `fn_memo.rs`, and the checker (`sem.rs`). A fault there gives a wrong message, or
+a clip or an edge that is absent.

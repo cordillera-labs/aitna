@@ -1051,7 +1051,37 @@ impl<'a> Env<'a> {
     /// and needs to follow `ease: punch_ease` back to the `let punch_ease: Ease
     /// = bezier(…)` that declares it. This is that hop.
     pub fn def_expr(&self, name: &str) -> Option<&'a Expr> {
+        if self.file_depth > 0 {
+            return self.defs_file.get(name).copied();
+        }
         self.defs.get(name).copied()
+    }
+
+    /// Run `f` on the expression that `name` binds, in the scope that it is written in.
+    /// `None` when nothing binds the name.
+    pub(crate) fn at_def<R>(&mut self, name: &str, f: impl FnOnce(&mut Self, &'a Expr) -> R) -> Option<R> {
+        let def = self.def_expr(name)?;
+        Some(self.in_scope(self.scope_of_def(name, def), |env| f(env, def)))
+    }
+
+    /// [`Env::at_def`] for `alias.name`, a binding of an imported module.
+    pub(crate) fn at_module_def<R>(
+        &mut self,
+        alias: &str,
+        name: &str,
+        f: impl FnOnce(&mut Self, &'a Expr) -> R,
+    ) -> Option<R> {
+        let def = self.module_def_expr(alias, name)?;
+        self.in_module(alias, |env| Ok(env.in_scope(Scope::File, |env| f(env, def)))).ok()
+    }
+
+    /// The scope of `expr`, which [`Env::def_expr`] gave for `name`. `defs` also holds each
+    /// file-level name that the body does not bind, and that one sees the file alone.
+    fn scope_of_def(&self, name: &str, expr: &Expr) -> Scope {
+        match self.defs_file.get(name) {
+            Some(f) if self.file_depth == 0 && std::ptr::eq(*f, expr) => Scope::File,
+            _ => Scope::Locals(0),
+        }
     }
 
     /// The declaring expression a NAME resolves to in the current scope, in
@@ -1777,10 +1807,8 @@ impl<'a> Env<'a> {
         self.resolving.push(name.to_string());
         self.dep_stack.push(HashSet::new());
         // The definition sees its own scope alone. A caller's binder or block `let`
-        // can have the name of something that the definition reads. `defs` also holds each
-        // file-level name that the body does not bind, and that one sees the file alone.
-        let of_file = self.defs_file.get(name).is_some_and(|f| std::ptr::eq(*f, expr));
-        let out = self.eval_in(if of_file { Scope::File } else { Scope::Locals(0) }, expr);
+        // can have the name of something that the definition reads.
+        let out = self.eval_in(self.scope_of_def(name, expr), expr);
         let frame = self.dep_stack.pop().unwrap();
         self.deps.insert(name.to_string(), frame);
         self.resolving.pop();

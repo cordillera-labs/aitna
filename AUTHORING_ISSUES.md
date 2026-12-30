@@ -6580,3 +6580,5 @@ older than 0.2.0. The Python kernel was correct.
 2. **A file-level `let`, when the shape binds a name that it reads.** With `let d = 5` and
    `let v = (0, 0, d)` in the file and `let d = 0.3` in the shape, `move(v)` moved by 0.3.
 3. **The items of a file-level list of colours** read the shape in the same way.
+4. **A named easing curve.** `let mine: Ease = bezier(k, 0, 1, k)` read the `k` of the shape,
+   and a curve of an imported file did too.
