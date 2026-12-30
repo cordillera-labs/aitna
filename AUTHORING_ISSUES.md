@@ -4025,8 +4025,8 @@ mesh, and the four showcases that must review clean run the deepest tier of the 
 
 **What opens it again:** a signal that separates a join from a fault, for example a source line that states the join.
 
-**Corrected on 2026-12-30:** the seeds of `studded_plate` and `hull_detail_panel`, so that no stud is in a fitting and no box is
-in a vent. `raw_stamp_probe` stays: it tests the stamp spellings, all its stamps share one plate, and its wire golden
+**Corrected on 2026-12-30:** the seeds of `studded_plate` and `hull_detail_panel`, so that no two pieces touch and none
+hangs over the edge. `raw_stamp_probe` stays: it tests the stamp spellings, all its stamps share one plate, and its wire golden
 is a contract.
 
 ---
