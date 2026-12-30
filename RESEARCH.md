@@ -7425,3 +7425,34 @@ The fixtures use `thicken(0.2)`.
 GLB and 8 in the mesh. `ide/test/wasm-smoke.mjs` compared vertex `i` with vertex `i`, read past the end of the
 shorter list, and reported `worst NaN` on each asset. The GLB was correct. Nobody saw it, because no CI job ran
 the script. It now compares each TRIANGLE, corner by corner, and `ide-ci.yml` runs it.
+
+## A number that a param follows is inexact, so two compiles differ in their last bits (2026-12-29)
+
+`link.rs` compiles an asset with a mark on each param, and it compares the result with the ordinary compile. The
+first form compared every number for equality, at the values of the build, and it refused almost every
+asset with "the parts differ". A marked `Num` has no exact form, so a sum that was exact becomes a float sum, and
+the last bit of a vertex moves. The comparison is now run only after the params that reach such a number are
+gone, and the numbers with a program are compared at 1e-9.
+
+## An f64 can carry its own name through JSON (2026-12-29)
+
+A material leaves the evaluator as JSON, and a `Value` has no place for a mark. `link::out` gives each node a
+value of its OWN bits: it moves the number by about 1e-11 until no other node has these bits. The lowering finds the
+node again with `link::node_of(x)`. Two sliders with the same default of 0.5 stay two sliders. Do not
+round a number between `link::out` and `link::node_of`, and do not compute with it in plain f64:
+the node is lost, and the second witness refuses the slider.
+
+## A resource with a content key must lose the key when its content changes (2026-12-29)
+
+`DirectScene` keeps a material under the digest of its record. An instant slider writes new numbers into that
+material. If the key stays, a later build of the FIRST values finds the key, reuses the material and shows the
+last value of the drag. `DirectScene.adjust` gives each such material a key that no snapshot can name.
+
+## The table of a channel holds the rests, so a slider moves the table too (2026-12-29)
+
+`BuildSession::channel_tracks` samples the DOF of each coupled joint over one channel. The samples include every
+other param. If a slider writes only the `rest` of a joint, a model with a motion keeps its old pose, because the
+table wins over the rest. `SliderLink.at` thus evaluates the program again for each sample of each channel. The IDE
+also compared the old rig with the new one by text, and a rest from a program differs in its last
+bits. The table was then dropped after each drag, and the motion started again: a visible jump. `sameRig` in
+`main.js` compares the rests with a tolerance.
