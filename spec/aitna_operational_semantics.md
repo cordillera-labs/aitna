@@ -1198,10 +1198,16 @@ procedural pattern rides the surface (geometry-following, seam-correct wrap on t
 axis of a wall) instead of the world-space `box`/`triplanar`/`generated` projections. It is
 the SAME χ_S the mount/placement consumers use, applied to loop UVs: a flat face/cap maps to
 the metric rectangle (§3.8's `metric=True` tier), a cylinder wall wraps `u` a full turn with
-`v` scaled by circumference so tiles stay square. Non-metric or non-analytic targets (tubes,
-boolean-made faces) fall back to `box` — never a silently sheared map. On a part that has a
-loft, a sweep or a revolve, that fallback is the 2-D reading (*The metre tile*, § appearance). (A charted region has
-one chart; a `faces …` family textures per-face.)
+`v` scaled by circumference so tiles stay square. A target with no chart of its own (a whole
+part, a tube, a set of faces that is not one plane) falls back to the box projection, never to a
+silently sheared map. A pattern then takes the 2-D reading of each face (*The metre tile*,
+§ appearance). So `finish box with: tiles uv: chart` puts the pattern on each side of the box.
+A set of faces is one plane when `‖Σ Aᵢn̂ᵢ‖ ≥ 0.9999 · Σ Aᵢ` over its faces.
+
+**A `with:` list on a face selector** follows the law of the list on an array (§3): copy `i` takes
+entry `i mod len`. `finish (planar(normal: (0,0,1)) on tiles) with: [a, b]` paints the top of each
+copy. With a list, `planar` names the outermost face along the normal of EACH part of each copy
+(`select::each_copy`). On a part that is no array, a list paints its first entry.
 
 **Channel-valued textures** (step 4a) ride this substrate: `roughness`/`metallic` accept a
 grayscale Texture (luminance drives the scalar over the chart — a worn/patchy PBR surface),
@@ -1371,6 +1377,14 @@ face of a box lies on a lattice plane of `g` at every whole `scale:`, and the of
 that face in the middle of a cell, so the field on it does not depend on the last bit of a
 coordinate.
 
+*A face across the cells.* A `pitch:` can put a flat face at any height of a cell, also in the
+border of two cells or in a line of a `grid`. Let `n` be the outward unit normal of the face in
+texture space, along the axes of `q`. For `checker`, `grid` and `dots`, each axis `a` with
+`|n_a| ≥ 1 − 10⁻⁶` reads `q'_a = ⌊q'_a − 10⁻³·sign(n_a)⌋ + ½`: the middle of the cell on the
+inner side of the face. So a face has the lines, the squares and the dots of ONE layer of cells,
+and the last bit of a coordinate decides nothing. No other face changes
+(`texbake::on_flat_face`, `texfield.on_flat_face`, `aitnaFlat`).
+
 | Kind | SOLID reading at `q` |
 |---|---|
 | `checker` | `base` where `⌊q'_x⌋ + ⌊q'_y⌋ + ⌊q'_z⌋` is even, else `accent` |
@@ -1424,16 +1438,15 @@ like squares side by side at the wrap. A `pitch:` leaf keeps its metric tile.
 (`texbake::TexSpec::for_chart`, `texfield.for_chart`.) A wall taller than its
 circumference repeats the cell every circumference, with no seam.
 
-*The metre tile.* A loft, a sweep and a revolve have no texture chart. When `uv:chart` names a
-part that has one of them anywhere in its value, or a region of such a part that has no chart,
-each procedural leaf takes the 2-D reading over the BOX projection, as an image leaf does there.
+*The metre tile.* When `uv:chart` names a whole part, or a region that has no chart, each
+procedural leaf takes the 2-D reading over the BOX projection, as an image leaf does there.
 The box projection drops the axis of the largest component of the face normal. A `pitch: p` leaf
 reads it in metres from the corner of the bounding box in texture space, and its tile repeats:
 8 cells for `noise`, `voronoi` and `dots`, 2 for `checker`, 1 for `grid`, one band for `wave`
 (`texbake::metric_tile`). A `scale:` leaf reads it over the bounding box. The pattern has a seam
 where the dropped axis changes. A `gradient` or `rings` with a `pitch:`, or a `pitch:` leaf
 inside a composed texture, has no tile, so the whole material keeps the solid reading, in which that pitch is
-metric (`finish::reads_tile`, `finish::holds_sheet`; `render.py::_reads_tile`, `_holds_sheet`).
+metric (`finish::reads_tile`, `render.py::_reads_tile`).
 A `pitch:` leaf alone on a flat face or a cylinder wall reads the same metres.
 
 *The height of `normal:`.* The bump channel reads the luminance of the leaf as a height

@@ -2389,7 +2389,7 @@ impl Sem {
             let one_sided = self
                 .lookup(name)
                 .is_some_and(|(_, ty)| ty.sort == SURFACE && ty.has(ONESIDED) && !ty.has(TWOSIDED));
-            if one_sided {
+            if one_sided && !self.closed_lathe(expr, 0) {
                 self.err(
                     "I-DOUBLE-SIDED",
                     format!(
@@ -5425,12 +5425,10 @@ impl Sem {
         }
         match &e.kind {
             ExprKind::Name(n) => self.tex_let_expr(n).and_then(|r| self.chart_head(&r, depth + 1)),
+            // a selector with no arguments needs no parentheses: `spherical on ball`
             ExprKind::Clause { word, head, .. } if word == "on" => match &head.kind {
-                ExprKind::Call { head: h, .. } => match &h.kind {
-                    ExprKind::Name(n) => Some(n.clone()),
-                    _ => None,
-                },
-                _ => None,
+                ExprKind::Name(n) => Some(n.clone()),
+                _ => ref_call_head(head).map(str::to_string),
             },
             _ => None,
         }
@@ -6070,6 +6068,57 @@ impl Sem {
             }
             _ => None,
         }
+    }
+
+    /// `_closed_lathe` (checker.py): does `e` show a `revolve` by a full turn that encloses
+    /// a volume, so no view shows its back: the path ends where it starts, or both its ends
+    /// are on the axis (AF-388)? It reads a `polyline` or a `catmull` with literal end points,
+    /// through `let` names, and the pipes after the `revolve`.
+    fn closed_lathe(&self, e: &Expr, depth: u32) -> bool {
+        let mut e = e;
+        let mut args: Vec<&Expr> = Vec::new();
+        if let ExprKind::Name(n) = &e.kind {
+            return depth <= 16
+                && self.tex_let_expr(n).is_some_and(|r| self.closed_lathe(&r, depth + 1));
+        }
+        while let ExprKind::Pipe(left, right) = &e.kind {
+            if call_head(right) == Some("revolve") {
+                args.push(left);
+                e = right;
+            } else if matches!(right.kind, ExprKind::Call { .. }) {
+                e = left;
+            } else {
+                break;
+            }
+        }
+        let ExprKind::Call { pos, named, .. } = &e.kind else { return false };
+        if call_head(e) != Some("revolve") {
+            return false;
+        }
+        args.extend(pos);
+        let turn = args.get(1).copied().or_else(|| named.iter().find(|(k, _)| k == "angle").map(|(_, v)| v));
+        let full = turn.is_none_or(|t| {
+            matches!(&t.kind, ExprKind::Name(n) if n == "tau")
+                || self.const_fold(t).is_some_and(|v| (v - std::f64::consts::TAU).abs() <= 1e-2)
+        });
+        let Some(mut path) = args.first().map(|p| (*p).clone()) else { return false };
+        for _ in 0..16 {
+            let ExprKind::Name(n) = &path.kind else { break };
+            let Some(next) = self.tex_let_expr(n) else { return false };
+            path = next;
+        }
+        if !full || !matches!(call_head(&path), Some("polyline" | "catmull")) {
+            return false;
+        }
+        let ExprKind::Call { pos, .. } = &path.kind else { return false };
+        let Some(Expr { kind: ExprKind::List(points), .. }) = pos.first() else { return false };
+        let end = |p: Option<&Expr>| match p.map(|p| &p.kind) {
+            Some(ExprKind::Vec(c)) if c.len() == 3 => Some([0, 1, 2].map(|k| self.const_fold(&c[k]))),
+            _ => None,
+        };
+        let (Some(a), Some(b)) = (end(points.first()), end(points.last())) else { return false };
+        let on_axis = |p: [Option<f64>; 3]| p[0] == Some(0.0) && p[1] == Some(0.0);
+        points.len() >= 3 && ((a == b && !a.contains(&None)) || (on_axis(a) && on_axis(b)))
     }
 
     /// `_lint_revolve_flat` (checker.py 1987-2035): a `revolve` whose profile is

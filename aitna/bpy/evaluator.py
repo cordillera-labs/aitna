@@ -7693,15 +7693,20 @@ def _finish_host(node, bindings):
 def _region_per_copy(f: "G.Finish", sub: str, names) -> List["G.Finish"]:
     """`finish (<selector> on bank.body)` as one region finish for each copy, with the owner
     `bank::0__body`, … (AF-108). `names` are the parts of the assembly. A member that names no
-    part (a port of the instance) keeps the region on the whole of `bank`."""
+    part (a port of the instance) keeps the region on the whole of `bank`. A `with:` LIST
+    gives copy `i` its entry `i mod len`, so the finish of one copy has one material (AF-384)."""
+    def of_copy(rest):
+        copy = rest.split("__", 1)[0]          # `0__body`; a plain instance has no index
+        k = int(copy) if copy.isdigit() else 0
+        return f.cycle[k % len(f.cycle)] if f.cycle else f.material
     head, own = f.target[1] + "::", []
     for n in names:
         # the graph has the export names, `bank__0__body`
         rest = n[len(head):] if n.replace("::", "__").startswith(f.target[1] + "__") else ""
         if rest == sub or rest.endswith("__" + sub):
-            own.append(head + rest)
-    return [G.Finish((f.target[0], o, f.target[2]), f.material, f.uv, f.specificity, f.cycle)
-            for o in own] or [f]
+            own.append(rest)
+    return [G.Finish((f.target[0], head + r, f.target[2]), of_copy(r), f.uv, f.specificity, [])
+            for r in own] or [f]
 
 
 def _finish_target(node, parts: set, bindings: dict, env=None, reliefs=None) -> tuple:

@@ -5993,19 +5993,21 @@ impl<'a> FinishNames<'a> {
     }
 
     /// `_region_per_copy`: the owners of `finish (<selector> on bank.body)`, `bank::0__body` and
-    /// so on, one region finish for each copy (AF-108). None for another target, and for a
-    /// member that names no part (a port of the instance): that region stays on `bank`.
-    fn copies_of(&self, subject: &Expr, target: &Value, part_ids: &[String]) -> Vec<String> {
+    /// so on, one region finish for each copy (AF-108), each with its copy index (0 for a plain
+    /// instance), which picks its entry of a `with:` list (AF-384). None for another target, and
+    /// for a member that names no part (a port of the instance): that region stays on `bank`.
+    fn copies_of(&self, subject: &Expr, target: &Value, part_ids: &[String]) -> Vec<(String, usize)> {
         let (Some("region"), Some(array)) = (target[0].as_str(), target[1].as_str()) else {
             return Vec::new();
         };
         let Some(sub) = self.subpart(self.host(subject)) else { return Vec::new() };
-        let of = |id: &&String| {
-            id.strip_prefix(array)
-                .and_then(|rest| rest.strip_prefix("::"))
-                .is_some_and(|rest| rest == sub || rest.ends_with(&format!("__{sub}")))
+        let of = |id: &String| {
+            let rest = id.strip_prefix(array)?.strip_prefix("::")?;
+            let mine = rest == sub || rest.ends_with(&format!("__{sub}"));
+            let copy = rest.split("__").next()?.parse().unwrap_or(0);
+            mine.then(|| (id.clone(), copy))
         };
-        part_ids.iter().filter(of).cloned().collect()
+        part_ids.iter().filter_map(of).collect()
     }
 
     /// `_finish_host`: the `on` of the selector, also through the name of a `surface` and
@@ -6676,29 +6678,20 @@ fn shape_finishes(
             continue;
         };
         let Some(mat_expr) = material else { continue };
-        let (mat, cycle): (Geo, Vec<Value>) = match &mat_expr.kind {
+        // The entries of a `with:` list. One material is a list of one entry with no cycle.
+        let (mats, is_list) = match &mat_expr.kind {
             ExprKind::List(items) => {
                 let mut mats = Vec::new();
                 for it in items {
-                    if let Some(m) = eval_material_geo(it, env)? {
-                        mats.push(m);
-                    }
+                    mats.extend(eval_material_geo(it, env)?);
                 }
-                if mats.is_empty() {
-                    continue;
-                }
-                let cyc = mats
-                    .iter()
-                    .map(serde_json::to_value)
-                    .collect::<Result<Vec<_>, _>>()
-                    .map_err(|e| e.to_string())?;
-                (mats[0].clone(), cyc)
+                (mats, true)
             }
-            _ => match eval_material_geo(mat_expr, env)? {
-                Some(m) => (m, Vec::new()),
-                None => continue,
-            },
+            _ => (eval_material_geo(mat_expr, env)?.into_iter().collect(), false),
         };
+        if mats.is_empty() {
+            continue;
+        }
         env.check_calls(subject)?;
         let (mut target, specificity) = crate::instance_records::suspended(|| {
             finish_target(subject, &names, env, &reliefs, src)
@@ -6711,18 +6704,20 @@ fn shape_finishes(
             pose_finish_region(&mut target, mat);
         }
         let owners = names.copies_of(subject, &target, part_ids);
-        let finish = |target: Value| Geo::Finish {
+        let finish = |target: Value, mat: &Geo, cycle: Vec<Value>| Geo::Finish {
             target,
             material: Some(Box::new(mat.clone())),
             uv: uv.clone().unwrap_or_default(),
             specificity,
-            cycle: cycle.clone(),
+            cycle,
         };
-        for own in &owners {
-            out.push(finish(json!(["region", own, target[2]])));
+        for (own, copy) in &owners {
+            let mat = &mats[copy % mats.len()];
+            out.push(finish(json!(["region", own, target[2]]), mat, Vec::new()));
         }
         if owners.is_empty() {
-            out.push(finish(target));
+            let cycle = if is_list { mats.iter().map(serde_json::to_value).collect() } else { Ok(Vec::new()) };
+            out.push(finish(target, &mats[0], cycle.map_err(|e| e.to_string())?));
         }
     }
     Ok(out)

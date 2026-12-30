@@ -771,6 +771,57 @@ fn framed_coord(
     q
 }
 
+/// A face lies ACROSS a lattice axis when its unit normal has this length along the axis.
+pub(crate) const ACROSS: f64 = 1.0 - 1e-6;
+
+/// The step from a face into the body, in cells. It is wider than the rounding of a
+/// coordinate, so a face that lies in a cell border has ONE side for all its texels.
+pub(crate) const INSIDE: f64 = 1e-3;
+
+/// The kernel coordinate `q` of a `checker`, a `grid` or a `dots` on a face with the
+/// outward unit normal `n` in texture space (op-sem, "A face across the cells").
+///
+/// A flat face can lie across a lattice axis, at any height of a cell. It then reads the
+/// MIDDLE of the cell on its inner side: along that axis the cell has no line there, all its
+/// dots, and no border that the rounding decides. Another face keeps `q`. A zero `n` is a
+/// sample with no face. `texfield.on_flat_face` is the twin.
+fn on_flat_face(spec: &TexSpec, q: [f64; 3], n: [f64; 3]) -> [f64; 3] {
+    if !matches!(
+        spec.kind,
+        Kind::Checker | Kind::Grid | Kind::Dots | Kind::MissingTexture
+    ) {
+        return q;
+    }
+    let along = match spec.axes() {
+        Some((_, axes)) => axes.map(|a| a[0] * n[0] + a[1] * n[1] + a[2] * n[2]),
+        None => [n[1], n[2], n[0]],
+    };
+    [0, 1, 2].map(|k| {
+        if along[k].abs() < ACROSS {
+            return q[k];
+        }
+        (q[k] + LATTICE_OFFSET - INSIDE.copysign(along[k])).floor() + 0.5 - LATTICE_OFFSET
+    })
+}
+
+/// The outward unit normal, in texture space, of a triangle with the texture-space corners
+/// `tex`. `turned` says that the texture-space map of the triangle reverses the orientation
+/// (a mirrored copy). A triangle with no area gives zero.
+pub fn face_normal(tex: &[[f64; 3]; 3], turned: bool) -> [f64; 3] {
+    let e = |k: usize| [0, 1, 2].map(|i| tex[k][i] - tex[0][i]);
+    let (a, b) = (e(1), e(2));
+    let n = [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ];
+    let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+    if len <= 0.0 {
+        return [0.0; 3];
+    }
+    n.map(|c| if turned { -c / len } else { c / len })
+}
+
 /// The field of `rings` at `t` rings: 0 at the start of a ring, up to 1 at its end.
 fn saw(t: f64) -> f64 {
     t - t.floor()
@@ -2056,6 +2107,9 @@ pub struct SolidAt {
     pub p: [f64; 3],
     pub lo: [f64; 3],
     pub span: [f64; 3],
+    /// The outward unit normal of the face in texture space ([`face_normal`]), or zero for
+    /// a sample with no face.
+    pub n: [f64; 3],
 }
 
 /// The views of one surface sample that a tree reads (composed-surface-
@@ -2099,7 +2153,10 @@ pub(crate) fn sample3(spec: &TexSpec, q: [f64; 3]) -> [f64; 3] {
 /// A leaf at one surface sample, with its bands moved by `phase`.
 fn leaf_at(spec: &TexSpec, s: &Sample, phase: f64) -> [f64; 3] {
     match &s.solid {
-        Some(at) => sample3_phased(spec, solid_coord(spec, at.p, at.lo, at.span), phase),
+        Some(at) => {
+            let q = solid_coord(spec, at.p, at.lo, at.span);
+            sample3_phased(spec, on_flat_face(spec, q, at.n), phase)
+        }
         None => sample_phased(spec, s.puv[0], s.puv[1], phase),
     }
 }
@@ -2381,6 +2438,7 @@ fn strip_eval(node: &TexNode, scale: f64, t: f64) -> [f64; 3] {
                 p: [strip_period_m(scale) * t, 0.0, 0.0],
                 lo: [0.0; 3],
                 span: [1.0; 3],
+                n: [0.0; 3],
             }),
         },
     )
@@ -3307,6 +3365,48 @@ mod tree_tests {
         )
     }
 
+    /// REGRESSION (AF-382). The top of `cube(0.3)` lies in a cell border of a `pitch: 0.1`
+    /// pattern: a grid painted it with its line colour, and a checker took a side at random.
+    #[test]
+    fn a_flat_face_in_a_cell_border_reads_the_cell_inside_it() {
+        let leaf =
+            |p: &str| build(&json!({"$": "TextureDef", "pattern": p, "pitch": 0.1, "colours": []}));
+        let at = |n: &TexNode, x: f64, z: f64, up: f64| {
+            let solid = SolidAt {
+                p: [x, 0.0, z],
+                lo: [-0.15; 3],
+                span: [0.3; 3],
+                n: [0.0, 0.0, up],
+            };
+            sample_node_at(
+                n,
+                &Sample {
+                    uv: [0.0; 2],
+                    puv: [0.0; 2],
+                    solid: Some(solid),
+                },
+            )
+        };
+        let (grid, checker, dots) = (leaf("grid"), leaf("checker"), leaf("dots"));
+        for side in [1.0, -1.0] {
+            for noise in [-1e-9, 0.0, 1e-9] {
+                let z = side * 0.15 + noise;
+                // the line at x = 0.05 and the pane beside it
+                assert_ne!(at(&grid, 0.05, z, side), at(&grid, 0.0, z, side));
+                assert_eq!(
+                    at(&checker, 0.0, z, side),
+                    at(&checker, 0.0, side * 0.1, 0.0)
+                );
+                assert_eq!(at(&dots, 0.01, z, side), at(&dots, 0.01, side * 0.1, 0.0));
+            }
+        }
+        // a mirrored copy turns the winding in texture space, and the normal stays outward
+        let t = [[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
+        assert_eq!(face_normal(&t, false), [0.0, 0.0, 1.0]);
+        assert_eq!(face_normal(&t, true), [0.0, 0.0, -1.0]);
+        assert_eq!(face_normal(&[[0.0; 3]; 3], false), [0.0; 3]);
+    }
+
     #[test]
     fn a_solid_tree_reads_the_solid_view_and_an_image_the_uv() {
         let leaf = build(&json!({"$": "TextureDef", "pattern": "wave", "scale": 3, "colours": []}));
@@ -3317,6 +3417,7 @@ mod tree_tests {
                 p: [x, 0.5, 0.5],
                 lo: [0.0; 3],
                 span: [1.0; 3],
+                n: [0.0; 3],
             }),
         };
         assert_eq!(

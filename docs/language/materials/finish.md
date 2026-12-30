@@ -52,8 +52,8 @@ radio = shape {
   [a pattern goes through the part](solid-patterns.md).
 - **On the front face, the first copy is at the right side of a viewer**, because `+X` is to the left there. For red,
   amber, green from left to right, write the list from right to left.
-- **A list needs the whole array.** `finish (planar(…) on knobs) with: [a, b]` paints that face of each
-  copy with the first entry only.
+- **A list also works on a face of an array.** `finish (planar(…) on knobs) with: [a, b]` paints that face
+  of the first copy with `a`, of the second with `b`, and so on.
 - A `shape` keeps its own finishes when you use it as an instance. The shape that uses it can
   replace them, and wins.
 - `with:` also takes a texture. It becomes the `base_colour:` of a plain material.

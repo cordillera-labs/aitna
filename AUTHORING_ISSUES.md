@@ -6654,7 +6654,8 @@ Until then, the message can say "give the `fracture` a `gap:`".
 
 **Kind:** a common program gives a wrong picture, with no message · both kernels · found with the page "Patterns" (2026-12-30)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-30):** a flat face across the cells of a `checker`, a `grid` or `dots` reads the middle of the cell inside it, in both kernels and in the live shader (op-sem, "A face across the cells").
+The finding:
 
 ```aitna
 m = shape {
@@ -6678,7 +6679,8 @@ must not count: the face is not a cut through the cells but their boundary.
 
 **Kind:** a silent no-op · both kernels · the cheatsheet does not say it · found with the page "Projection" (2026-12-30)
 
-**STATUS — OPEN, untriaged.** `finish box with: tiles uv: chart` on a `cube` keeps the solid pattern. So does
+**STATUS — FIXED (2026-12-30):** a part with no chart of its own takes the 2-D reading over the box projection, in metres for a `pitch:`. A finish that names a set of faces does too.
+The finding: `finish box with: tiles uv: chart` on a `cube` keeps the solid pattern. So does
 `finish (faces(box)) with: tiles uv: chart`, although the specification says "a `faces …` family textures per-face".
 `finish (planar(normal: (0, 0, 1)) on box) with: tiles uv: chart` works. On a whole `cyl`, the wall gets the chart and the two caps do not.
 
@@ -6692,7 +6694,8 @@ warning, and one line in the cheatsheet: "`uv: chart` needs one face or one wall
 
 **Kind:** a silent wrong result · both kernels · found with the page "Patterns" (2026-12-30)
 
-**STATUS — OPEN, untriaged.** `finish tiles with: [a, b, c]` gives each copy its entry.
+**STATUS — FIXED (2026-12-30):** copy `i` takes entry `i mod len`, and `planar` with a list names that face of each part of each copy. A finish with ONE material on a whole array of assemblies is AF-235, which stays open.
+The finding: `finish tiles with: [a, b, c]` gives each copy its entry.
 `finish (planar(normal: (0, 0, 1)) on tiles) with: [a, b, c]` paints that face of EACH copy with `a`. Both checkers accept it.
 The cheatsheet says that a list "cycles per element over an array part", and that a face selector on an array paints
 "that face of EACH part of each copy". An author puts the two together.
@@ -6703,7 +6706,8 @@ The cheatsheet says that a list "cycles per element over an array part", and tha
 
 **Kind:** the two checkers differ · Rust · found with the page "Projection" (2026-12-30)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-30):** `chart_head` reads the bare name. A comparison of 347 programs with and without the parentheses found no other rule with the gap.
+The finding:
 
 ```aitna
 m = shape {
@@ -6721,7 +6725,8 @@ Python: `E-TEX-METRIC`. Rust: no diagnostic. `chart_head` in `sem.rs` reads the 
 
 **Kind:** the file is legal and a common reader shows it wrong · found with the page "Images" (2026-12-30)
 
-**STATUS — OPEN, untriaged.** The exporter writes `magFilter` 9728 (NEAREST) with `minFilter` 9987 (LINEAR_MIPMAP_LINEAR). The
+**STATUS — FIXED (2026-12-30):** a nearest sampler has `minFilter` 9986, and Blender 5.2 imports the texture as `Closest`.
+The finding: The exporter writes `magFilter` 9728 (NEAREST) with `minFilter` 9987 (LINEAR_MIPMAP_LINEAR). The
 importer of Blender 5.2.2 then sets the image node to Linear, so pixel art is blurred. `tools/readme/studio.py` repairs it for our pictures.
 
 **Proposed fix.** Write `minFilter` 9984 or 9986 (a NEAREST filter in each level) for `filter: nearest`, and test the import.
@@ -6731,7 +6736,7 @@ importer of Blender 5.2.2 then sets the image node to Linear, so pixel art is bl
 **Kind:** the reference is wrong · found with the pages of `materials/` (2026-12-30)
 
 **STATUS — FIXED 2026-12-30.** The cheatsheet says what the kernels do in each of the five places. Points 4 and 5
-name AF-383 and AF-384, which stay open.
+name AF-383 and AF-384, which are fixed.
 
 1. **The cup has no floor.** `revolve` gives a cup as `polyline([(0.05,0,0),(0.06,0,0),(0.06,0,0.09),(0.053,0,0.09),(0.053,0,0.012),(0.05,0,0.012)])`.
    No point has the radius 0, so the result is a tube with a small lip and a hole of 10 cm in its bottom. The points
@@ -6747,7 +6752,8 @@ name AF-383 and AF-384, which stay open.
 
 **Kind:** a false suggestion · both checkers · found with the page "Glass" (2026-12-30)
 
-**STATUS — OPEN, untriaged.** The cup of AF-387, also with its first point repeated at the end, gets "part 'cup' is a
+**STATUS — FIXED (2026-12-30):** no advice for a full turn of a `polyline` or a `catmull` that ends where it starts, or on the axis (`_closed_lathe`).
+The finding: The cup of AF-387, also with its first point repeated at the end, gets "part 'cup' is a
 standalone one-sided flat — it is invisible from behind". The cheatsheet calls that form "a WATERTIGHT lathed shell
 (physically solid-walled)". An author who follows the advice makes a closed body double-sided.
 

@@ -79,6 +79,8 @@ pub struct Tri {
     /// The corners' image coordinate (column, row from the top, as a fraction)
     /// for an image leaf: the projection of the finish's mode.
     pub uv: [[f64; 2]; 3],
+    /// The outward unit normal in texture space (`texbake::face_normal`).
+    pub normal: [f64; 3],
 }
 
 /// The layout of one material's atlas. See the module documentation.
@@ -957,6 +959,7 @@ mod tests {
                 pos,
                 tex: pos,
                 uv: [[0.0; 2]; 3],
+                normal: crate::texbake::face_normal(&pos, false),
             })
             .collect()
     }
