@@ -62,9 +62,16 @@ parameters that set the clock aside, for example `"manual": { "show": 0 }`. The 
 pauses the clock and takes the joints. Play gives them back. Those parameters get no control.
 A model that has a clock and no `manual` compiles a new clip for each change.
 
+## A new model after a change
+
+The first model of a page is the GLB, with textures. After a change the viewer shows a snapshot
+of the compiler (`src/three-target.js`), as the editor does: each pattern is a shader, so it is
+sharp at once and there is no bake. When a pattern has no shader, or the browser refuses one,
+the viewer shows small textures first and bakes the full ones after that.
+
 ## Limits
 
-- The motion is the clip of the GLB, so a clock that changes a material stands still: the glow
+- The motion is the clip of the GLB, or the same motion of a snapshot, so a clock that changes a material stands still: the glow
   of `solar_concentrator`, `blink` of the crane and `beacon` of the sensor tower.
 - A parameter that a clock drives has no slider. `sensor_tower` has no other parameters.
 - The viewer does not check a `where` rule. No model of the list has one.

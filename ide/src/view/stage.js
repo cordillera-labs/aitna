@@ -1,5 +1,6 @@
 /**
- * The 3D half of `<aitna-view>`: it loads a GLB, plays its clip and draws it.
+ * The 3D half of `<aitna-view>`: it loads a model, plays its clip and draws it. A model is
+ * a GLB, or a snapshot of the compiler (`three-target.js`), whose patterns are shaders.
  *
  * ONE WebGL context draws every element of the page. A browser allows about 16
  * contexts and fewer on a phone. The shared renderer draws a view into its own
@@ -12,8 +13,11 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
-import { jointLocal, matmul, translate } from "../pose.mjs";
+import { compileShaders } from "../cell-stage.js";
+import { dofsAt, ownersOf, poseAt, rigOf } from "../clip.js";
+import { jointLocal, matmul, partWorlds, translate } from "../pose.mjs";
 import { release, studio } from "../studio.js";
+import { DirectScene } from "../three-target.js";
 import { Orbit } from "./orbit.js";
 
 const FOV = 26;
@@ -127,6 +131,7 @@ export class View {
     this.visible = false;
     this.dirty = false;
     this.model = null;
+    this.parts = new DirectScene();           // the resources that two snapshots share
     this.fit = null;
     const d = new THREE.Vector3(...(direction || DEFAULT_VIEW)).normalize();
     this.orbit = new Orbit(Math.atan2(d.y, d.x), Math.acos(d.z), () => this.redraw());
@@ -150,9 +155,46 @@ export class View {
   /** True when the picture can move: a clip plays, and a model without one turns. */
   get moves() { return !!this.model; }
 
-  /** Load the bytes of a GLB and swap it in. The time and the camera stay. */
-  async show(bytes, { refit = false } = {}) {
+  /**
+   * Swap a model in: the bytes of a GLB, or `{ three, asset, tracks }` of the compiler. The
+   * time and the camera stay. It throws when the browser cannot draw a snapshot, and the
+   * model on screen stays.
+   */
+  async show(source, { refit = false } = {}) {
     const turn = this.turn = (this.turn || 0) + 1;
+    const model = source.three ? await this.fromSnapshot(source, turn) : await this.fromGlb(source, turn);
+    if (!model) return null;
+    this.model = model;
+    this.held = null;
+    this.scene.add(model.root);
+    this.scene.environment = gl().environment;
+    this.measure(refit);
+    this.redraw();
+    return model;
+  }
+
+  async fromSnapshot({ three, asset, tracks }, turn) {
+    const built = await this.parts.build(three);
+    const { root } = built;
+    try {
+      root.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
+      if (built.fresh && turn === this.turn) {
+        this.scene.environment = gl().environment;
+        await compileShaders(gl().renderer, root, this.camera, this.scene);
+      }
+    } catch (error) { this.parts.abandon(built); throw error; }
+    if (turn !== this.turn) { this.parts.abandon(built); return null; }
+    this.drop(built);
+    const meshes = [...built.partMeshes].map(([name, list]) => ({ name, list, rest: list.map((m) => m.matrix.clone()) }));
+    const rig = rigOf(asset, tracks);
+    // The clip of a GLB starts each channel at the start of its domain. The first model is a GLB,
+    // so a snapshot does the same and the motion does not jump.
+    for (const channel of rig?.channels ?? []) channel.start = 0;
+    return { root, mixer: null, clip: rig && { duration: rig.loop }, rig, meshes, joints: asset.joints,
+      owner: ownersOf(asset), extras: {} };
+  }
+
+  async fromGlb(bytes, turn) {
     const gltf = await loader.parseAsync(bytes, "");
     if (turn !== this.turn) { release(gltf.scene); return null; }
     const root = new THREE.Group();
@@ -176,23 +218,19 @@ export class View {
           scale: o.scale.clone() });
       }
     });
-    this.model = { root, mixer, clip, joints, moving, extras: gltf.scene.userData || {} };
-    this.held = null;
-    this.scene.add(root);
-    this.scene.environment = gl().environment;
-    this.measure(refit);
-    this.redraw();
-    return this.model;
+    return { root, mixer, clip, joints, moving, extras: gltf.scene.userData || {} };
   }
 
   relight() { if (this.model) { this.scene.environment = gl().environment; this.redraw(); } }
 
-  /** Release the model. The 2D canvas keeps the last picture. */
-  drop() {
+  /** Release the model, but not what the snapshot `next` uses again. The 2D canvas keeps the last picture. */
+  drop(next = null) {
+    if (next) this.parts.commit(next);
     if (!this.model) return;
     this.model.mixer?.stopAllAction();
     this.scene.remove(this.model.root);
-    release(this.model.root);
+    if (!this.model.meshes) release(this.model.root);
+    else if (!next) this.parts.clear();
     this.model = null;
   }
 
@@ -206,9 +244,27 @@ export class View {
   }
 
   pose(time) {
-    const { mixer, root } = this.model;
-    if (!this.held) mixer?.setTime(time);
+    const { mixer, root, rig, meshes } = this.model;
+    if (!this.held) {
+      mixer?.setTime(time);
+      if (rig) this.place(poseAt(rig, time));
+    } else if (meshes) this.place(partWorlds(this.held.records, this.model.owner, this.held.dofs));
     root.updateMatrixWorld(true);
+  }
+
+  // Write the places of the parts of a snapshot. A part that is not in `places` is at rest.
+  place(places) {
+    for (const { name, list, rest } of this.model.meshes) {
+      const at = places.get(name);
+      list.forEach((mesh, i) => (at ? mesh.matrix.set(...at) : mesh.matrix.copy(rest[i])));
+    }
+  }
+
+  // The joint values of the picture now, for a snapshot.
+  dofsNow() {
+    const { joints, rig } = this.model;
+    return { ...Object.fromEntries(joints.map((j) => [j.id, j.rest ?? 0])),
+      ...(this.held ? this.held.dofs : rig && dofsAt(rig, this.time)) };
   }
 
   /**
@@ -217,6 +273,18 @@ export class View {
    */
   hold(records, seconds = 0) {
     if (!this.model) return;
+    if (this.model.meshes) {
+      const from = this.dofsNow();
+      const targets = records.map((j) => {
+        const to = j.rest ?? 0, by = to - (from[j.id] ?? to);
+        // A joint that turns takes the short way.
+        return { id: j.id, to, by: ["slide", "travel"].includes(j.kind) ? by : by - 2 * Math.PI * Math.round(by / (2 * Math.PI)) };
+      });
+      this.held = { records, targets, dofs: from, seconds, at: 0 };
+      this.approach(0);
+      this.redraw();
+      return;
+    }
     const by = new Map(records.map((j) => [j.id, j]));
     const m = new THREE.Matrix4();
     const targets = [];
@@ -248,6 +316,10 @@ export class View {
     if (!held || held.at >= 1) return false;
     held.at = held.seconds ? Math.min(1, held.at + dt / held.seconds) : 1;
     const k = held.at * (2 - held.at);
+    if (held.records) {
+      held.dofs = Object.fromEntries(held.targets.map(({ id, to, by }) => [id, to - by * (1 - k)]));
+      return true;
+    }
     for (const { node, position0, position, quaternion0, quaternion, scale0, scale } of held.targets) {
       node.position.lerpVectors(position0, position, k);
       node.quaternion.slerpQuaternions(quaternion0, quaternion, k);
