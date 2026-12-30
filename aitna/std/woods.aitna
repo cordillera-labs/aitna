@@ -1,0 +1,31 @@
+# Solid woods. The grain goes through the part, so each cut and each broken face shows it.
+# A wood needs the trunk that it comes from: its heart, and as `normal:` its direction.
+# `along_x` and the others are trunks with the heart a little below the part.
+# The densities are of wood dried in air, at a moisture of 12 % (README, "Densities").
+
+let along_x: Frame = frame(origin: (0, 0.03, -0.09), normal: (1, 0.035, 0.02))
+let along_y: Frame = frame(origin: (0.03, 0, -0.09), normal: (0.035, 1, 0.02))
+let along_z: Frame = frame(origin: (0.03, -0.09, 0), normal: (0.02, 0.035, 1))
+
+# Any wood. `early` and `late` are the colours of the spring and of the summer. `year` is the
+# width of one ring, and `pores` goes from 0 (smooth, as maple) to 1 (open, as oak).
+fn wood(trunk: Frame, early: Vec, late: Vec, year: distance, pores: Ratio, density: Scalar): Material = {
+  let bend: Texture = remap(pattern(noise, pitch: 0.11, stretch: 5, frame: trunk), -1, 1)
+  let weather: Texture = remap(pattern(noise, pitch: 3.5 * year, stretch: 30, frame: trunk), -1, 1)
+  let ring: Texture = smoothstep(pattern(rings, pitch: year, frame: trunk, phase: 0.02 / year * bend + 0.7 * weather), 0.15, 1)
+  let tone: Texture = pattern(noise, pitch: 0.028, stretch: 8, frame: trunk)
+  let fibre: Texture = pattern(noise, pitch: 0.0011, stretch: 45, frame: trunk)
+  let pore: Texture = smoothstep(pattern(noise, pitch: 0.0013, stretch: 18, frame: trunk), 0.52, 0.72)
+  result material(density: density,
+    base_colour: mix(early, late, mask: ring * (0.3 + 0.7 * tone)) * (0.82 + 0.3 * fibre + 0.1 * tone) * (1 - 0.5 * pores * pore * (0.4 + 0.6 * ring)),
+    roughness: 0.42 + 0.12 * fibre + 0.2 * pores * pore)
+}
+
+fn walnut(trunk: Frame): Material = wood(trunk, (0.17, 0.082, 0.04), (0.062, 0.027, 0.014), 0.009, 0.7, 609)
+fn white_oak(trunk: Frame): Material = wood(trunk, (0.5, 0.31, 0.155), (0.3, 0.165, 0.072), 0.007, 1, 753)
+fn red_oak(trunk: Frame): Material = wood(trunk, (0.5, 0.285, 0.145), (0.3, 0.145, 0.065), 0.008, 1, 705)
+fn maple(trunk: Frame): Material = wood(trunk, (0.73, 0.52, 0.31), (0.57, 0.36, 0.185), 0.008, 0.1, 705)
+fn cherry(trunk: Frame): Material = wood(trunk, (0.37, 0.165, 0.075), (0.23, 0.085, 0.036), 0.008, 0.15, 561)
+fn ash(trunk: Frame): Material = wood(trunk, (0.68, 0.5, 0.31), (0.42, 0.265, 0.14), 0.006, 0.9, 673)
+fn white_pine(trunk: Frame): Material = wood(trunk, (0.75, 0.52, 0.28), (0.52, 0.27, 0.1), 0.011, 0.05, 400)
+fn teak(trunk: Frame): Material = wood(trunk, (0.36, 0.19, 0.075), (0.19, 0.088, 0.032), 0.006, 0.5, 660)
