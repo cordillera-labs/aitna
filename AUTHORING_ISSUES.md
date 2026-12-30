@@ -6687,7 +6687,8 @@ differences between the cheatsheet and the kernels, and the compositions that do
 
 **Kind:** the checkers accept what the kernel refuses · found with the page "An inlay that breaks" (2026-12-30)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED 2026-12-30, by a refusal.** `map` over the pieces is `E-ARG` in both checkers, and the message says to write
+`break <part> with: fracture(…)`. That statement gives a consumer each piece, with its place and its mass. The report was:
 
 ```aitna
 m = shape {
@@ -6710,7 +6711,8 @@ other one, because no selector names a piece.
 
 **Kind:** the default of a head does not compose · Rust · found with the same page (2026-12-30)
 
-**STATUS — OPEN, untriaged.** `gap:` is 0 by default. The pieces then touch:
+**STATUS — FIXED 2026-12-30.** `∖` and `∩` of a `fracture` cut each piece by itself (`realize.rs::cut_each_piece`,
+`tests/breaks.rs`). The report was: `gap:` is 0 by default. The pieces then touch:
 
 ```aitna
 m = shape {
@@ -7179,6 +7181,24 @@ channel at both levels (`evaluator.assembly_animations`).
 sub-shapes only.
 
 **Proposed fix.** Go down through all levels, as the reference does.
+
+## AF-399 — an axis word in `rotate(angle, x)` passes both checkers and does not build
+
+**Kind:** the checkers accept what the kernel refuses · found with a crate for the page of `break` (2026-12-30)
+
+**STATUS — OPEN.** The branch that refuses calls that never build owns the repair.
+
+```aitna
+m = shape {
+  part a = cube((1, 0.1, 0.1)) |> rotate(0.25◌, x)
+}
+```
+
+`aitna check` has no diagnostic. `aitna export glb` stops: "unbound name 'x' (line 2)". `rotate` takes its axis as a
+vector, `rotate(0.25◌, (1, 0, 0))`. An author expects the word, because `mirror(axis: x)` takes it.
+
+**Proposed fix.** Let `rotate` take the axis words `x`, `y` and `z`, as `mirror` does, or refuse the word in both
+checkers with a message that shows the vector.
 
 ## AF-397 — a picture on a part is mirrored on three sides in the GLB
 

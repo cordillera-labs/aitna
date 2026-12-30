@@ -48,8 +48,8 @@ broken_inlay = shape {
   each new face shows the wood that was there: see [a pattern goes through the part](../materials/solid-patterns.md).
 - **The cracks belong to the blank.** `fracture` makes its cells from the box of the solid that it breaks. If you
   break the board and the inlay one by one, their boxes are different, and the cracks do not meet.
-- **`weld` makes one solid from the pieces.** `fracture` gives a group, and `∖` and `∩` need a solid. The pieces stay
-  apart, because a gap is between them.
+- **`weld` makes one solid from the pieces.** `fracture` gives a group, and `∖` and `∩` need a solid. Each piece is cut
+  by itself, so this works with no gap too.
 
 ## Change it
 
@@ -67,9 +67,8 @@ finish border with: wood((0.6, 0.36, 0.17), (0.35, 0.17, 0.07))
 
 ## Where it stops
 
-- **Give `gap:` a value above 0**, if you cut the pieces afterwards. With no gap the pieces touch, and the build can stop.
 - The gap is a saw cut: it takes material away, and the pieces do not move apart. All pieces are one part, so you
-  cannot move or paint one of them.
+  cannot move or paint one of them. For pieces that a game can move, write `break`.
 - The cells are flat on each side. A splinter along the grain needs a cutter that you draw.
 
 ## Mistakes
@@ -77,5 +76,6 @@ finish border with: wood((0.6, 0.36, 0.17), (0.35, 0.17, 0.07))
 ```aitna wrong
 part bad = (blank |> fracture(count: 8, gap: 0.004)) ∖ star            # E-SORT: put `weld(…)` round the fracture
 part bad = blank |> fracture(8)                                        # E-ARG: each setting has a name, `count: 8`
+part bad = blank |> fracture(count: 8, nx: 3)                         # E-ARG: `nx:` belongs to `dist: grid`, which has no `count:`
 part bad = blank |> fracture(dist: cracks, count: 8)                   # E-ARG: the words are `grid`, `voronoi`, `poisson`
 ```

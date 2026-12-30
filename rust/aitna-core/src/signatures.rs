@@ -100,6 +100,38 @@ pub(crate) fn word_error(head: &str, named: &[(String, Expr)]) -> Option<String>
         let words: Vec<String> = legal.iter().map(|w| format!("`{w}`")).collect();
         Some(format!("`{k}:` of `{head}` takes {}, not {got}", words.join(" or ")))
     })
+    .or_else(|| unread_cells(head, named))
+}
+
+/// The E-ARG text for a setting that the cells of `dist:` do not read, or `None`
+/// (`vocab._unread_cells`).
+fn unread_cells(head: &str, named: &[(String, Expr)]) -> Option<String> {
+    let grid: &[&'static str] = match head {
+        "panel" => &["rows", "cols"],
+        "fracture" => &["nx", "ny", "nz"],
+        _ => return None,
+    };
+    let organic: &[&'static str] = &crate::vocab::ORGANIC_CELLS;
+    let first = |ks: &[&'static str]| ks.iter().copied().find(|k| named.iter().any(|(n, _)| n == k));
+    let word = named.iter().find(|(n, _)| n == "dist").and_then(|(_, v)| match &v.kind {
+        ExprKind::Name(w) => Some(w.as_str()),
+        _ => None,
+    });
+    let dist = word.unwrap_or_else(|| crate::vocab::cell_dist(named));
+    let (reads, other) = if dist == "grid" { (grid, organic) } else { (organic, grid) };
+    let k = first(other)?;
+    let of = if dist == "grid" { "`dist: voronoi` and `dist: poisson`" } else { "`dist: grid`" };
+    let made = match word {
+        None => format!(", because `{}:` asks for it", first(organic)?),
+        Some(_) => String::new(),
+    };
+    let (last, others) = reads.split_last()?;
+    let others: Vec<String> = others.iter().map(|r| format!("`{r}:`")).collect();
+    Some(format!(
+        "`{head}` does not read `{k}:` with `dist: {dist}`{made}. `{k}:` is a setting of {of}; \
+         `dist: {dist}` reads {} and `{last}:`",
+        others.join(", ")
+    ))
 }
 
 fn lev(a: &str, b: &str) -> usize {

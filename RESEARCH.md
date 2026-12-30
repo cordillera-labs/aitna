@@ -7735,3 +7735,16 @@ When the two results are on the two sides of a rounding limit, the cell has an o
   its corners. 0 of 7,500 fail (`tests/fracture_sweep.rs`), and the volumes of the pieces add up to the solid.
   15 cells of the sweep take the hull. The most that a corner is off its hull is 7e-9 m, the rounding to f32.
 - A test of one seed would not have seen this. A generator with a `seed:` needs a sweep.
+
+## The pieces of one cut touch, and together they are no operand (2026-12-30)
+
+At `gap: 0` two pieces of a `fracture` share a face. The kernel rounds each corner to f32, so the two copies of the
+face cross by the last bit, and the input gate says "boolean operand a self-intersects".
+
+- **A cut of pieces is the cut of each piece.** `realize.rs::cut_each_piece` reads the record `Mesh::copies`, which
+  `fracture` writes, and `holds_pieces` says from the `Geo` that the record is one of pieces.
+- **A copy of a mesh loses the exemption of a kernel output.** `Mesh::mark_kernel_output` is a fingerprint of `pos`
+  and `tris`. `pieces.rs` takes one copy out of an array, so it must mark that copy again. Without it, an inlaid table
+  of 100 parts did not break, because one part is itself the result of a boolean.
+- **The cells come from the box of all the parts, before a joint moves them.** The parts of one `break` have one owner in
+  the rig, so their `geo` values are in one frame, and the cracks do not depend on the pose.
