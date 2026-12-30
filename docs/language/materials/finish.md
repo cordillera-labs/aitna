@@ -43,6 +43,7 @@ radio = shape {
 | some parts or faces | `finish [lid, base, knob] with: steel` |
 | some parts, each with its own | `finish [p0, p1, p2, p3] with: [brass, steel]`: brass, steel, brass, steel |
 | a part inside an instance | `finish knob.cap with: steel`, where `part knob = my_knob()` |
+| a part inside an instance inside an instance | `finish desk.lamp.lid with: steel` |
 | a flat shape on a face | a [decal](decals.md) |
 | all parts | `finish all with: brass` |
 
@@ -80,6 +81,7 @@ finish knobs with: enamel                              # red enamel on steel
 
 ```aitna wrong
 finish body with: 0.5                                         # E-SORT: give a material or a texture
+finish body.lid with: steel                                   # E-NAME: `body` is one piece, and it has no part `lid`
 finish body with: chrome                                      # E-NAME: no such name; write the `let` first
 finish (faces(body, made: bevel)) with: steel                 # W-FINISH-EMPTY: this body has a `round` and no `bevel`, so nothing is painted
 finish knobs with: [brass, steel, brass, steel, cream]        # N-MATERIAL-COUNT: five materials for four copies

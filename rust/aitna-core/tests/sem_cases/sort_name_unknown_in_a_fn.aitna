@@ -1,0 +1,4 @@
+fn f(n: Foo): Solid = cube(1)
+s = shape {
+  part a = f(1)
+}

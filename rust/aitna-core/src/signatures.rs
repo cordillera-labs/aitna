@@ -7,7 +7,7 @@
 use crate::ast::{Expr, ExprKind};
 use crate::signature_table::{
     ARG_HINTS, CONST_NAMES, COUNT_OPERANDS, KEEPS_THE_MESH, NAME_ALIASES, RENAMED_ARGS, SCALAR_FNS, NEEDS, VECTOR_ARGS,
-    SIGNATURES, TOPOLOGY_ARGS, WORD_ARGS,
+    SIGNATURES, SORT_ALIASES, SORT_NAMES, TOPOLOGY_ARGS, WORD_ARGS,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -404,6 +404,10 @@ pub(crate) fn vector_args<'a>(
     VECTOR_ARGS.iter().filter(move |r| r.0 == head && !none).map(|r| (r.1, r.2))
 }
 
+/// `vocab.INSET_SIZE`: one number for the `size:` of an `inset`.
+pub(crate) const INSET_SIZE: &str = "the `size:` of `inset` is a width and a height on the face, got \
+    one number: write `size: (0.4, 0.4)`";
+
 /// The axis of a `mirror` that is no axis word (`vocab.MIRROR_AXIS`).
 pub(crate) const MIRROR_AXIS: &str = "the axis of `mirror` is the word `x`, `y` or `z`. For another \
      plane write `mirror(normal: (1, 1, 0)) of { … }`";
@@ -632,16 +636,67 @@ pub(crate) fn count_slot_error(head: &str, slot: &str, vector: bool) -> String {
     format!("`{head}` needs a distance{slot}, and {what}: {NO_SIZE}{repair} (§16.1)")
 }
 
-/// The E-SORT text for an argument of the sort `sort` that has no meaning for the param
-/// `param: ann` of the user `fn` or `shape` `name`; else `None`. It compares families and not
-/// sorts, but for a count at a distance (`vocab.arg_sort_error`).
-pub(crate) fn arg_sort_error(
-    kind: &str,
-    name: &str,
-    param: &str,
-    ann: &str,
-    sort: &str,
-) -> Option<String> {
+/// The E-SORT text for an annotation that is no sort, or `None` (`vocab.sort_name_error`).
+pub(crate) fn sort_name_error(ann: &str) -> Option<String> {
+    let low = ann.to_ascii_lowercase();
+    let known = |n: &&&str| n.eq_ignore_ascii_case(ann);
+    if SORT_NAMES.iter().any(|n| known(&n)) || matches!(low.as_str(), "" | "float" | "int" | "choice" | "any") {
+        return None;
+    }
+    let lower: Vec<String> = SORT_NAMES.iter().map(|n| n.to_ascii_lowercase()).collect();
+    let names: Vec<&str> = lower.iter().map(String::as_str).collect();
+    let alias = SORT_ALIASES.iter().find(|(k, _)| *k == low).map(|(_, v)| *v);
+    let near = alias.or_else(|| {
+        let near = nearest_name(&low, &names)?;
+        names.iter().position(|n| *n == near).map(|i| SORT_NAMES[i])
+    });
+    Some(match near {
+        Some(near) => format!("there is no sort `{ann}`; did you mean `{near}`? (§16.1)"),
+        None => {
+            let all: Vec<String> = SORT_NAMES.iter().map(|n| format!("`{n}`")).collect();
+            format!("there is no sort `{ann}`. The sorts are {} (§16.1)", all.join(", "))
+        }
+    })
+}
+
+/// The E-SORT text for a `fn` whose body does not fit its result, or `None`
+/// (`vocab.result_sort_error`). Six sorts of geometry are compared, as in a `let`. A number for a number is a conversion that the author declares.
+pub(crate) fn result_sort_error(name: &str, ret: &str, sort: &str) -> Option<String> {
+    let six = ["Solid", "Surface", "Path", "Frame", "FrameSet", "Group"];
+    let exact = six.iter().find(|s| s.eq_ignore_ascii_case(ret));
+    let shape = six.contains(&sort) || matches!(sort, "Point" | "Axis");
+    if let Some(exact) = exact.filter(|e| shape && **e != sort) {
+        return Some(format!(
+            "fn `{name}` gives a {exact} by its `: {ret}`, and its body is a {sort} (§16.1)"
+        ));
+    }
+    let (said, legal) = family(ret, sort)?;
+    if legal || matches!(sort, "Any" | "Empty") {
+        return None;
+    }
+    let body = match crate::types::is_numeric(sort) {
+        true => "one number".to_string(),
+        false => format!("a {sort}"),
+    };
+    Some(format!("fn `{name}` gives {said} by its `: {ret}`, and its body is {body} (§16.1)"))
+}
+
+/// The E-CONSTR text for a constant `x` for which `head` has no value, or `None`
+/// (`vocab.domain_error`). `/` and `mod` give the divisor.
+pub(crate) fn domain_error(head: &str, x: f64) -> Option<String> {
+    let v = short(x);
+    match head {
+        "sqrt" if x < 0.0 => Some(format!("`sqrt({v})` has no value: `sqrt` takes 0 or more (§3.3)")),
+        "asin" | "acos" if x.abs() > 1.0 => {
+            Some(format!("`{head}({v})` has no value: `{head}` takes -1 to 1 (§3.3)"))
+        }
+        "/" | "mod" if x == 0.0 => Some(format!("`{head}` with the divisor 0 has no value (§3.3)")),
+        _ => None,
+    }
+}
+
+/// The family of the sorts that `ann` stands for, and whether `sort` is in it.
+fn family(ann: &str, sort: &str) -> Option<(&'static str, bool)> {
     let number = crate::types::is_numeric(sort);
     let shape = matches!(
         sort,
@@ -649,14 +704,7 @@ pub(crate) fn arg_sort_error(
     );
     let place = shape || matches!(sort, "Anchor" | "Vec");
     // the case of a sort name has no meaning
-    let ann_key = ann.to_ascii_lowercase();
-    if sort == "Count" && matches!(ann_key.as_str(), "distance" | "length") {
-        return Some(format!(
-            "{kind} `{name}` needs a distance for `{param}: {ann}`, and this argument is a count: \
-             {NO_SIZE}`0.2 * n` (§16.1)"
-        ));
-    }
-    let (said, legal) = match ann_key.as_str() {
+    Some(match ann.to_ascii_lowercase().as_str() {
         "scalar" | "angle" | "distance" | "length" | "count" | "index" | "scale" | "ratio"
         | "float" | "int" | "choice" => ("a number", number),
         "bool" => ("`true` or `false`", number || sort == "Bool"),
@@ -668,7 +716,28 @@ pub(crate) fn arg_sort_error(
         "ease" => ("an easing curve", sort == "Ease"),
         "string" => ("a text", sort == "String"),
         _ => return None,
-    };
+    })
+}
+
+/// The E-SORT text for an argument of the sort `sort` that has no meaning for the param
+/// `param: ann` of the user `fn` or `shape` `name`; else `None`. It compares families and not
+/// sorts, but for a count at a distance (`vocab.arg_sort_error`).
+pub(crate) fn arg_sort_error(
+    kind: &str,
+    name: &str,
+    param: &str,
+    ann: &str,
+    sort: &str,
+) -> Option<String> {
+    let number = crate::types::is_numeric(sort);
+    let ann_key = ann.to_ascii_lowercase();
+    if sort == "Count" && matches!(ann_key.as_str(), "distance" | "length") {
+        return Some(format!(
+            "{kind} `{name}` needs a distance for `{param}: {ann}`, and this argument is a count: \
+             {NO_SIZE}`0.2 * n` (§16.1)"
+        ));
+    }
+    let (said, legal) = family(ann, sort)?;
     if legal || matches!(sort, "Any" | "Empty") {
         return None;
     }

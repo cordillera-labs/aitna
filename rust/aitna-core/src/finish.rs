@@ -592,6 +592,24 @@ fn copy_idx(objname: &str, array: &str) -> Option<usize> {
     head.parse::<usize>().ok()
 }
 
+/// The copy index of an object that `array.sub` holds (`render.py::_below`). `sub` is a path of
+/// part names (`inner__cap`), and an array on the way puts the number of a copy between two of them
+/// (`bank__3__inner__0__cap`). The index is the first number, or 0.
+fn below(objname: &str, array: &str, sub: &str) -> Option<usize> {
+    let mut rest = objname.split("__").peekable();
+    let mut first = None;
+    for name in array.split("__").chain(sub.split("__")) {
+        while let Some(copy) = rest.peek().filter(|r| **r != name).and_then(|r| r.parse().ok()) {
+            first = first.or(Some(copy));
+            rest.next();
+        }
+        if rest.next() != Some(name) {
+            return None;
+        }
+    }
+    Some(first.unwrap_or(0))
+}
+
 /// Does this part's Geo peel (through `Xf` wrappers) to a `Group`? That is the
 /// reference's `unwrap_group` test, and it decides whether an array cycle paints
 /// per COPY of the array ([`Mesh::copies`]).
@@ -1636,6 +1654,12 @@ pub fn apply_finishes(
             if matches.is_empty() {
                 // a plain instance has no copy index
                 matches = owned(Some(&format!("{array}__{sub}"))).into_iter().map(|i| (0, i)).collect();
+            }
+            if matches.is_empty() {
+                // a part of a part, with copies on the way
+                let found = parts.iter().enumerate();
+                matches = found.filter_map(|(i, p)| below(p.name, array, sub).map(|c| (c, i))).collect();
+                matches.sort_unstable();
             }
             for (ci, i) in matches {
                 let k = (!cyc.is_empty()).then(|| ci % cyc.len());
