@@ -345,7 +345,11 @@ impl Scan<'_> {
     /// A closure body's local statements. Only `let` and `fn` reach here.
     fn stmt(&mut self, st: &Stmt) {
         match &st.kind {
-            StmtKind::Let { value, .. } | StmtKind::Fn { body: value, .. } => self.expr(value),
+            StmtKind::Let { value, .. } => self.expr(value),
+            StmtKind::Fn { body, defaults, .. } => {
+                defaults.iter().for_each(|(_, e)| self.expr(e));
+                self.expr(body);
+            }
             _ => {}
         }
     }

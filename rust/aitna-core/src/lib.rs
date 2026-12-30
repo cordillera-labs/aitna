@@ -65,6 +65,7 @@ pub mod exactnum;
 pub mod finish;
 pub mod fmath;
 /// The memo of repeated user `fn` calls inside one evaluation environment.
+pub mod fn_defaults;
 pub mod fn_memo;
 pub mod geo;
 pub mod geom;

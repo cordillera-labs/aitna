@@ -1446,4 +1446,15 @@ ASSETS = [
     ("spiral_stair", "static",
      "A spiral staircase with sixteen steps round a central post, with a thin post on the "
      "outer end of each step and one handrail that follows the spiral above them."),
+    # ---- r61: the language pages alone, with no cheat sheet (constructs unnamed) ----
+    ("garden_gate_latch", "animated",
+     "A wooden garden gate between two square posts. The gate is made of upright boards and two cross boards. It swings open by a quarter turn on the left post and closes again, over and over, and it does not go through the posts. The metal parts that carry it are black."),
+    ("bathroom_cabinet", "static",
+     "A small wall cabinet with two doors that can open, one shelf inside and a round knob on each door. The person who uses the design can choose the finish of the whole cabinet from three named looks: oak, white paint and dark green paint. They can also change the width, and the doors must still fit."),
+    ("bottle_rack_block", "static",
+     "A block of solid wood that holds wine bottles on their sides. Its front has three rows of four round holes that go deep into the block but not through the back. The edges of the block are rounded. The number of rows and columns can change, and the block grows with them."),
+    ("ring_stacker_toy", "static",
+     "A wooden toy for a small child: a round base, an upright post and five thick rounded rings stacked on the post. The rings become smaller toward the top and each has a different bright colour. A ball sits on the top of the post. The wood of the base shows grain."),
+    ("bedside_lamp", "static",
+     "A bedside lamp: a heavy round brushed-metal foot, a thin stem, and a hollow shade of milky glass that is open at the bottom. Inside the shade is a bulb that glows warm, and you can see its light through the glass."),
 ]

@@ -2999,3 +2999,87 @@ nothing. The prompt is 13 % smaller, but the authors read pages in its place: th
 
 **Decision.** None yet. The materials part stays in the prompt until a real run with `agent-eval.mjs` gives at least the same score on
 each brief.
+
+## Round r61 — authors with the language pages alone (2026-12-30)
+
+Question: can an author who has only the list of the pages, `search_docs` and `read_doc` write a correct program? There was no
+cheatsheet, no prompt of the editor and no checker. Six briefs, one Sonnet and one Haiku author for each: 12 programs, in
+`eval-rounds/r61/`. The sixth brief is the repair of `music_box_broken.aitna`, with the text of the checker. The transcripts
+show that each author read only the list and the two commands, and wrote its file one time.
+
+| author | builds first time | picture, of 12 | searches | pages read, for each author |
+|---|---|---|---|---|
+| Sonnet | 6 of 6 | 12 | 16 | 19 to 27 |
+| Haiku | 6 of 6 | 7 | 39 | 14 to 22 |
+
+2 is right, 1 has one fault or more, 0 lost the main point. The orchestrator knew who wrote each program: the scores are not blind.
+
+| brief | Sonnet | Haiku | the fault of Haiku |
+|---|---|---|---|
+| garden gate, quarter turn | 2 | 1 | the gate hangs on the right post, and the straps are on the back |
+| cabinet with three named looks | 2 | 1 | one trunk, so the grain runs across the doors; the knobs are half inside the doors |
+| bottle rack, rows and columns change | 2 | 2 | |
+| toy with five rings | 2 | 1 | the rings hang in the air with gaps, and do not lie on each other |
+| lamp with glow and milky glass | 2 | 1 | the shade has flat facets and nothing holds it |
+| repair of four errors | 2 | 1 | all four errors are gone, but the lid hangs on the front edge and turns down through the box |
+
+The cabinets build with each of the three looks and at both ends of the width. The racks build at both ends of rows and columns.
+
+**Headline.** The pages alone are enough to write a program that builds: 12 of 12. No fault in a picture came from the syntax.
+Two of the five faults of Haiku come from left and right, or front and back.
+
+**What the authors looked for and did not find.** The number is the number of authors, of 12, from their reports and the search logs.
+
+| gap | authors | what the docs say today |
+|---|---|---|
+| one joint that moves several parts | 3 | the way out (a shape in a shape, or a `weld`) is on `controls/shapes-in-shapes`, with no word such as "several parts" |
+| the grain for a part with boards in two directions, or for one named look | 3 | `materials/wood` says one trunk for each direction, and not how, when one finish covers all |
+| the grain on a round base or post | 2 | only blocks and a leg |
+| a ring or torus as a word | 2 | the form is on `shapes/sweep`; the page of solids does not name it |
+| milky glass, and a bulb seen through glass | 2 | "milky" stands only in a warning about `alpha:`, which one author found unclear |
+| the plane of a `grid` in space, and which way `rows` and `cols` go | 2 | not said |
+| whether `gap:` is a step or a clear space | 1 | not said: `offset:` of `linear` is "the step", `gap:` has no such line |
+| holes in the front face, not through | 2 | no example; `combine/cut` has the rule in words |
+| `weld` round a `map` | 1 | only round `linear`, `grid` and `radial` |
+| parts that lie on each other: touch, or a gap | 2 | `errors/solids` gives the codes, and no advice for a stack |
+| a shaft that turns in a hole | 1 | no page |
+
+**Defects that the round found.**
+
+- **The search does not find a page by its name.** `points()` in `ide/src/agent/doc-tools.js` reads the title, the `also:` words, the
+  summary and the text, but not the name. For 12 of the 88 pages, a search for the words of the name does not give the page in
+  the first five: `join`, `a-part-that-can-go`, `functions`, `maths`, `shapes-in-shapes`, `material`, `solid-patterns`, `animate`,
+  `hinge`, `slide`, `spin`, `turrets-on-one-port`. One author searched for `spin` and did not get `motion/spin`. The list of the
+  pages in the prompt hid the defect.
+- **`W-SEAT` measures from the middle of the axis segment, not from the line.** A wheel on the line from `(0, 0, 0)` to `(0, 0, 1)`
+  gets `W-SEAT` "0.45 away" (AF-422). The same wheel on the segment to `(0, 0, 0.05)`, which is the same line, gets none. Both music
+  boxes and the straps of one gate got this false report.
+- **The review does not report a part that stands inside another one at its `rest:` pose** (AF-423). The lid of the Haiku music box stands inside the
+  box at rest, and the review is silent. `motion/check-the-motion` says "plays the joints", which is too much.
+- Four of 12 programs got `I-LABEL-NAME`, for `width`, `depth`, `rows`, `cols`, `height`, `gap` and `inner`. Only the page of errors names the rule.
+
+**What the round cannot show.** One author for each cell. No author with the cheatsheet wrote these briefs, so the scores say nothing
+about pages against cheatsheet. The CLAUDE.md of this repo was in the context of each author. The scores of r60 are on other briefs.
+
+**Done after the round, on the same branch.** The search counts the name of a page, with a test that each page is in the first five for its own
+name. Each gap in the table has its text, and a test searches with nine of the queries that failed. New: `together/boards-with-one-look`, the table
+"which way it opens" on `motion/hinge`, "one joint, several parts" on `controls/shapes-in-shapes`, "holes in the front" on `combine/cut`, and milky glass on
+`materials/glass`. The two defects of the review are AF-422 and AF-423.
+
+**Second run.** Five fresh Haiku authors got the five briefs where Haiku had a fault, with the changed pages (`eval-rounds/r61/haiku_after/`). All
+five programs build. The score on these briefs is 8 of 10, and it was 5 of 10.
+
+| brief | before | after | what is different |
+|---|---|---|---|
+| garden gate | 1 | 1 | the left post is right, and the straps are on the front; but the gate hangs 3 cm from its post, and no metal goes across |
+| cabinet | 1 | 2 | the grain goes up the doors, and the knobs stand out |
+| toy with rings | 1 | 2 | the rings lie on each other |
+| lamp | 1 | 1 | a smooth shade of milky glass that looks lit; still nothing holds it |
+| repair | 1 | 2 | the lid opens up, on its back edge; the shaft has its hole |
+
+The authors named the new text as their source: the table on `motion/hinge`, "one joint, several parts", the trunk of a round base, and the milky glass. It
+is one author for each cell, on the briefs that the text was written for: the pages repaired these faults, and the run does not say how other
+briefs do. The lamp author also found a fault in the new glass example (its cylinder cut nothing), and the cabinet author read `◌` as a stray
+character. The example is corrected, and the programs of the pages now write `90°`.
+
+**Still open.** A part that nothing holds: the review says `W-FLOAT`, but an author with no review does not see it.
