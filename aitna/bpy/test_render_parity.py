@@ -134,7 +134,9 @@ def main():
         # One rule gives the layout of an atlas to both (`atlas::Atlas::grown`, `bake.auto_layout`).
         # At two sizes a hard edge has two blurs, and ΔE00 then measures the size.
         ours, theirs = P.atlas_sizes(P.RD.BAKE_ATLASES), P.atlas_sizes(atlases)
-        if ours != theirs:
+        # A face with a decal and a texture has an atlas of its own in the GLB alone: Blender
+        # mixes the decal over the atlas of the host. The faces then split in another way.
+        if ours != theirs and not any(a.get("decal") for a in atlases):
             fails.append(f"{name}: the atlases are {ours} in Blender and {theirs} in the GLB")
         for view, (pa, pb) in pngs.items():
             m = P.grade(pa, pb)
