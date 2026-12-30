@@ -558,15 +558,24 @@ fn rest_depth(a: &Island, b: &Island, floor: f64, enough: f64, slack: f64) -> f6
         return floor;
     }
     let mut best = floor;
+    // The climb stays in the shared box and takes at most CLIMB_STEPS (AF-435). The ray of
+    // `inside` can be wrong along an edge, and outside the solids the distance grows
+    // without end: on `hangar_lamp` with `tilt = 0` the climb never came back. A climb
+    // that the limit stops gives a lower bound, as each other climb does.
     let climb = |mut p: Vec3, mut v: f64, mut step: f64, best: &mut f64| {
-        while step > 0.25 * slack {
+        for _ in 0..CLIMB_STEPS {
+            if step <= 0.25 * slack {
+                break;
+            }
             let next = (0..6)
                 .map(|k| {
                     let mut q = p;
                     q[k / 2] += if k % 2 == 0 { step } else { -step };
                     (value(q), q)
                 })
-                .filter(|((d, both), _)| *both && *d > v)
+                .filter(|((d, both), q)| {
+                    *both && *d > v && (0..3).all(|k| q[k] >= lo[k] && q[k] <= hi[k])
+                })
                 .max_by(|x, y| x.0 .0.total_cmp(&y.0 .0));
             match next {
                 Some(((d, _), q)) => (p, v) = (q, d),
@@ -826,6 +835,9 @@ fn job(bodies: &[Body], a: &str, b: &str, at: &[Placed], tier: Tier) -> Option<J
 /// The most boxes that [`rest_depth`] splits for one pair.
 const REST_CELLS: usize = 16384;
 
+/// The most steps of one climb of [`rest_depth`]. The corpus needs at most 34.
+const CLIMB_STEPS: usize = 256;
+
 /// The ceiling came before the end of the pair.
 struct Refused;
 
@@ -1037,6 +1049,22 @@ mod tests {
             // The post is 0.1 thick, so no point is deeper than half of that.
             assert!((0.04..=0.05).contains(&r.clashes[0].depth), "{:?}", r.clashes);
             assert_eq!(r.clashes[0].rest, 0.0);
+        }
+    }
+
+    /// AF-435: the arms of `hangar_lamp` touch in the post at rest. A wrong ray took the
+    /// climb of [`rest_depth`] out of the solids, and the review never ended.
+    #[test]
+    fn the_climb_to_the_rest_depth_ends() {
+        let src = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/corpus/eval__programs__hangar_lamp.aitna"
+        ))
+        .unwrap();
+        let flat = src.replace("param tilt: angle in -0.2..0.75 = 0.15", "param tilt: angle in -0.2..0.75 = 0");
+        assert_ne!(flat, src);
+        for tier in [Tier::Animation, Tier::Mechanism] {
+            assert_eq!(reasons(&run(&flat, tier, true)), [], "{tier:?}");
         }
     }
 

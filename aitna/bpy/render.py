@@ -3762,17 +3762,22 @@ def _rest_depth(a, b, floor, enough, slack, cells=16384):
     hi = [min(ahi[d], bhi[d]) for d in range(3)]
     if any(lo[d] >= hi[d] for d in range(3)):
         return floor
-    best = floor
+    best, shared = floor, (lo, hi)
 
     def climb(p, v, step):
+        # In the shared box only, and at most 256 steps (AF-435): a wrong ray says
+        # "inside" out there, and the distance grows without end.
         nonlocal best
-        while step > 0.25 * slack:
+        for _ in range(256):
+            if step <= 0.25 * slack:
+                break
             top = None
             for k in range(6):
                 q = p.copy()
                 q[k // 2] += step if k % 2 == 0 else -step
                 d, _deep, both = value(q)
-                if both and d > v and (top is None or d > top[0]):
+                if both and d > v and (top is None or d > top[0]) \
+                        and all(shared[0][i] <= q[i] <= shared[1][i] for i in range(3)):
                     top = (d, q)
             if top is None:
                 step *= 0.5

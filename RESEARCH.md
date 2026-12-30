@@ -7735,3 +7735,11 @@ When the two results are on the two sides of a rounding limit, the cell has an o
   its corners. 0 of 7,500 fail (`tests/fracture_sweep.rs`), and the volumes of the pieces add up to the solid.
   15 cells of the sweep take the hull. The most that a corner is off its hull is 7e-9 m, the rounding to f32.
 - A test of one seed would not have seen this. A generator with a `seed:` needs a sweep.
+
+## A ray along an edge misreads "inside", so a search on the distance needs a box and a limit (2026-12-30)
+
+AF-435. `rest_depth` climbs to the deepest point that two parts share. It asked `inside`, whose ray goes along +Z. The ray
+can run exactly along an edge, and then its count is wrong. On `hangar_lamp` with `param tilt = 0`, the wrong answer took the climb
+out of the solids. The distance to the surface grows without end there, so each step was better than the last, and
+the review of the Rust core never ended (z = -139,000 m after 20 s). The float ray of Python answers right there. The climb now stays in the box that the two parts share, and takes at most
+256 steps. The corpus needs at most 34. A climb that stops early gives a lower bound, as each other climb does.
