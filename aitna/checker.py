@@ -5978,10 +5978,10 @@ class Checker:
                              "name:\"steel\"", v)
                 continue
             vt = self.infer(v)
-            if k in ("normal", "emission") and TEX_TREE in vt.facets:
+            if k == "emission" and TEX_TREE in vt.facets:
                 self.err("E-TEX-CHANNEL",
-                         f"a composed texture on `{k}:` is not realized yet; step 1 "
-                         f"realizes base_colour, roughness and metallic", v)
+                         f"a composed texture on `{k}:` is not realized yet; "
+                         f"base_colour, roughness, metallic and normal take one", v)
             if k in MATERIAL_COLOR_CHANS:
                 if vt.sort not in (VEC, TEXTURE, "Any"):
                     self.err("E-SORT", f"material '{k}' must be a colour (r,g,b) or a "
