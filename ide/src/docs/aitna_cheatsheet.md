@@ -33,6 +33,7 @@ hidden state (§3.8, §12).
 ```
 (a, b, c)   vector / tuple — fixed-arity coords (Vec3/Vec2):  move((0,0,1)), at:(0,0,0.35)
 [a, b, c]   list — variable ordered collection:  group([a,b]), polygon([p0,p1]), emit [x,y]
+            one name has ONE declaration in a file, a shape or a block: a second `part body` is E-BIND
             one number is no vector: `move(1)` and `frame(normal: 1)` are E-SORT (`scale(2)` is a uniform size)
             `[…]` vs `(…)`: same role you LOOP → list; distinct roles you NAME → tuple (type may vary in either)
             NO SUBSCRIPT — `x[k]` is refused; see "Why there is no indexing" below
@@ -207,7 +208,7 @@ local swing plane, rotated to its compass position.
 | `Edges` | `edges(s)` → `[Path]` · selective `bevel` needs it |
 | `Planar` | `extrude`/`fuse`/`inset` need it (a flat region) |
 | `Closed` | `extrude` profiles & `fill` need it; for `loft`/`sweep`/`revolve` it picks seamless-tube vs open-sheet (SORT picks Surface vs Solid, §sweeps) · `∂ closed = ∅` |
-| `OneSided`/`TwoSided` | `disc` is OneSided · `quad … \|> double_sided(front:a, back:b)` (names 2 sides; survive `thicken`/`extrude` as the slab's 2 faces — bind materials by name) |
+| `OneSided`/`TwoSided` | `disc` is OneSided · `quad … \|> double_sided(front:a, back:b)` (names 2 sides; survive `thicken`/`extrude` as the slab's 2 faces — bind materials by name); of a Solid it is E-SORT |
 | `Framed` | `sweep … along p` needs it (E-CAP) · `path @ t` → Frame when Framed, a bare point when not |
 | `Uniform` | `place`/`radial` output → `InstancedMesh` |
 

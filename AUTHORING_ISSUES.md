@@ -6936,6 +6936,25 @@ not for a literal of a transform.
 **Proposed fix.** `E-SORT` for the first three, `E-ARG` for a missing `on`, `offset:` or `with`, and `W-RANGE` for a literal angle beyond
 one turn, with "write `30°`".
 
+## AF-420 — two parts with one name pass both checkers
+
+**STATUS — FIXED (2026-12-30).** A second declaration of a name in one file, one shape or one block is `E-BIND` in both
+checkers, for each kind: `part`, `let`, `param`, `anchor`, `surface`, `fn`, `shape` and an import name. The last one won with
+no message. The joints have names of their own, so `joint lid = hinge lid …` stays legal. No program of the repo has a name
+twice.
+
+```aitna
+m = shape {
+  part body = cube(1)
+  part body = sphere(0.1) |> move((3, 0, 0))
+}
+```
+
+## AF-421 — `cube(0.1) |> double_sided` passes both checkers and does nothing
+
+**STATUS — FIXED (2026-12-30).** `double_sided` of a value that is no Surface is `E-SORT` in both checkers. A solid shows its
+outside from each direction, so the repair is to remove the call.
+
 ## AF-414 — `.up` of a frame passes both checkers and does not build in a texture
 
 **Kind:** the checkers accept what the kernel refuses · found with the woods of the standard library (2026-12-30)

@@ -454,6 +454,31 @@ pub(crate) fn connect_error(nth: usize, got: &str) -> String {
     )
 }
 
+/// The E-BIND text for the second declaration of `name` in one `place` ("file", "shape" or
+/// "block"); `first` is the kind of the first one (`vocab.twice_msg`).
+pub(crate) fn twice_msg(kind: &str, name: &str, first: &str, place: &str) -> String {
+    let one = if kind == "part" && first == "part" {
+        format!(", or write one part: `part {name} = a ∪ b`")
+    } else {
+        String::new()
+    };
+    format!(
+        "{kind} '{name}': this {place} already has a {first} with the name '{name}', so nobody can \
+         say which one a later `{name}` is. Give one of the two another name{one}"
+    )
+}
+
+/// The E-SORT text for `double_sided` of the sort `got`, which is no Surface
+/// (`vocab.two_sides_error`).
+pub(crate) fn two_sides_error(got: &str) -> String {
+    let repair = match got {
+        "Solid" => "A solid shows its outside from each direction, so remove `double_sided`, or write it before `thicken`",
+        "Path" => "Make a surface of it first: `fill(p) |> double_sided`",
+        _ => "Write it on a surface: `quad(1, 1) |> double_sided`",
+    };
+    format!("`double_sided` shows both sides of a Surface, got {got}. {repair}")
+}
+
 /// The E-SORT text for a prefix `-` on the sort `got`, which has no multiplication by a
 /// number: `-x` is `x * -1` (`vocab.minus_error`).
 pub(crate) fn minus_error(got: &str) -> String {

@@ -766,7 +766,7 @@ hull  : Group | value… → Solid{Faces,Edges}   (one or more operands)
   `z = c`. A flat primitive, `circle` and `rect` have the level 0. A point has the level `z`,
   and a list, a `Group`, a `weld`, a boolean, a path through points and a `hull` have the level
   that all their items share. `move((x, y, z))` adds `z`. `rotz`, `round`, `bevel`, `offset`,
-  `double_sided` and `fill` keep the level, and `scale` multiplies it. `radial`, `grid`, `map`,
+  `double_sided` (of a Surface; another sort is `E-SORT`) and `fill` keep the level, and `scale` multiplies it. `radial`, `grid`, `map`,
   `mirror(axis: x | y)` and a `linear` with no z step keep the level of their body. A `let`, a
   block and a `fn` of the file are read through. Each z must be a number that the text states,
   or arithmetic on such numbers. A `param`, a DOF and a binder are not such numbers. Every
@@ -3058,7 +3058,8 @@ for agents (an agent-forward language), ASCII twins serve human keyboards and
 autoreplace. SCOPING: constants resolve LAST, at
 the root scope — a declared name (param / let / DOF) at any scope SHADOWS a
 constant of the same name (Env.lookup: locals → params → cache → defs → outer →
-CONSTS), so a program means what its author declared. Creating such a shadow is
+CONSTS), so a program means what its author declared. One file, one shape and one
+block declare each name ONE time (`E-BIND`); only the joints have names of their own. Creating such a shadow is
 itself warned (W-NAME-CONST): a scope where `pi` isn't π taxes every later reader.
 An operation head is never captured (E-SHADOW-HEAD, RATIFIED by Alex 2026-10-21):
 a CALLABLE binding may not take a head's name. The callable forms are a `fn` (a

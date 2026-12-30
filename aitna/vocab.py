@@ -687,6 +687,25 @@ def connect_error(nth, got):
             f"`sweep(disc(0.05)) along segment(p, q)`")
 
 
+def twice_msg(kind, name, first, place):
+    """The E-BIND text for the second declaration of `name` in one `place` ("file", "shape" or
+    "block"); `first` is the kind of the first one (Rust twin: `signatures.rs::twice_msg`)."""
+    one = f", or write one part: `part {name} = a ∪ b`" if kind == first == "part" else ""
+    return (f"{kind} '{name}': this {place} already has a {first} with the name '{name}', so nobody can say "
+            f"which one a later `{name}` is. Give one of the two another name{one}")
+
+
+def two_sides_error(got):
+    """The E-SORT text for `double_sided` of the sort `got`, which is no Surface (Rust twin:
+    `signatures.rs::two_sides_error`)."""
+    repair = {
+        "Solid": ("A solid shows its outside from each direction, so remove `double_sided`, "
+                  "or write it before `thicken`"),
+        "Path": "Make a surface of it first: `fill(p) |> double_sided`",
+    }.get(got, "Write it on a surface: `quad(1, 1) |> double_sided`")
+    return f"`double_sided` shows both sides of a Surface, got {got}. {repair}"
+
+
 def minus_error(got):
     """The E-SORT text for a prefix `-` on the sort `got`, which has no multiplication by a number:
     `-x` is `x * -1` (Rust twin: `signatures.rs::minus_error`)."""

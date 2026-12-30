@@ -415,7 +415,7 @@ hub = shape {
 
 POS["materials"] = """
 asset = shape {
-  part hull = cube(1) |> double_sided(front: outer, back: inner)
+  part hull = quad(1, 1) |> double_sided(front: outer, back: inner)
   part canopy = sphere(0.4)
   part strip = cyl(0.5, 0.1)
   let steel: Material = material(base_colour: (0.55, 0.58, 0.62), metallic: 1, roughness: 0.3)
@@ -969,6 +969,22 @@ thing = shape {
 }
 """
 
+POS["one name in two shapes, and a joint with the name of its part"] = """
+door = shape {
+  let w = 1
+  part lid = cube(w)
+  joint lid = hinge lid to: axis(segment((0, 0, 0), (0, 0, 1))) -> a: angle in 0..1 rest: 0
+}
+thing = shape {
+  fn w(): Scalar = {
+    let a = 1
+    result a
+  }
+  let a = 2
+  part lid = cube(w() + a)
+}
+"""
+
 POS["one number stays a uniform size or step"] = """
 thing = shape {
   part a = cube(0.1) |> scale(2)
@@ -1200,6 +1216,41 @@ thing = shape {
 NEG["one number is no vector: linear in free space"] = ("E-SORT", """
 thing = shape {
   part p = linear(count: 3, offset: 1) of { cube(0.1) }
+}
+""")
+NEG["two parts have one name"] = ("E-BIND", """
+thing = shape {
+  part body = cube(1)
+  part body = sphere(0.1) |> move((3, 0, 0))
+}
+""")
+NEG["a let and a part have one name"] = ("E-BIND", """
+thing = shape {
+  let body = 3
+  part body = cube(1)
+}
+""")
+NEG["two shapes have one name"] = ("E-BIND", """
+thing = shape {
+  part a = cube(1)
+}
+thing = shape {
+  part a = cube(2)
+}
+""")
+NEG["two lets of a block have one name"] = ("E-BIND", """
+fn f(): Scalar = {
+  let a = 1
+  let a = 2
+  result a
+}
+thing = shape {
+  part p = cube(f())
+}
+""")
+NEG["a solid has no two sides"] = ("E-SORT", """
+thing = shape {
+  part p = cube(1) |> double_sided
 }
 """)
 NEG["connect joins no two points"] = ("E-SORT", """

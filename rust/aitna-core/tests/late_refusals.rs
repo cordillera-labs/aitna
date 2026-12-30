@@ -135,3 +135,25 @@ fn strip(v: &mut serde_json::Value) {
         _ => {}
     }
 }
+
+/// One file, shape or block declares a name one time, and the joints have names of their own
+/// (AF-420).
+#[test]
+fn a_name_has_one_declaration() {
+    let codes = |src: &str| {
+        let prog = aitna_core::parse(src).expect("a program");
+        aitna_core::checker::check(&prog).into_iter().map(|d| (d.code.label(), d.msg)).collect::<Vec<_>>()
+    };
+    for (src, place) in [
+        ("d = shape {\n  part a = cube(1)\n  part a = cube(2)\n}\n", "this shape already has a part"),
+        ("d = shape {\n  let a = 1\n  part a = cube(2)\n}\n", "this shape already has a let"),
+        ("let a = 1\nfn a(): Scalar = 2\n", "this file already has a let"),
+        ("fn f(): Scalar = {\n  let a = 1\n  let a = 2\n  result a\n}\n", "this block already has a let"),
+    ] {
+        let said = codes(src);
+        assert!(said.len() == 1 && said[0].0 == "E-BIND" && said[0].1.contains(place), "{src}: {said:?}");
+    }
+    let joint = "d = shape {\n  part a = cube(1)\n  joint a = hinge a to: axis((0, 0, 1)) -> x: angle in 0..1 rest: 0\n}\n\
+                 e = shape {\n  part a = cube(1)\n}\n";
+    assert_eq!(codes(joint), vec![]);
+}

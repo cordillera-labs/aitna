@@ -132,7 +132,7 @@ use crate::relations::{self, ReplacedKind};
 use crate::rigmath::DEFAULT_PERIOD;
 use crate::signature_table::ANGLE_ARGS;
 use crate::signatures::{angle_in_degrees, degrees_repair, needs_error, builds_mesh_named, builds_mesh_operand, fn_args_error, lone_list_error, operand_names, signature_error, strut_error, two_sizes,
-    UserCall, LONE_LIST, connect_error, minus_error, number_for_vector, rotate_axis_error, vector_args, MIRROR_AXIS, word_error, WITH_STRUT,
+    UserCall, LONE_LIST, connect_error, minus_error, number_for_vector, two_sides_error, rotate_axis_error, vector_args, MIRROR_AXIS, word_error, WITH_STRUT,
 };
 use crate::vecnorm::hypot2;
 use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, DISTANCE, EASE,
@@ -10598,6 +10598,9 @@ impl Sem {
                 }
                 for (_, a) in clauses {
                     self.infer(a);
+                }
+                if subj.sort != SURFACE && subj.sort != ANY && subj.sort != crate::types::EMPTY {
+                    self.err("E-SORT", two_sides_error(&subj.sort));
                 }
                 if subj.sort == SURFACE {
                     t(SURFACE, &[PLANAR, TWOSIDED, EDGES])

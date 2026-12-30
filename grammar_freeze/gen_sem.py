@@ -417,6 +417,7 @@ BOUNDARY = [
      "d = shape {\n  part a = sweep(disc(0.05)) along segment(1, (0, 0, 2))\n}\n", "E-SORT"),
     ("mirror_axis_is_a_number", "d = shape {\n  part a = mirror(1) of { cube(0.1) }\n}\n", "E-ARG"),
     ("one_number_scales", "d = shape {\n  part a = cube(1) |> scale(2)\n}\n", "CLEAN"),
+    ("double_sided_solid", "d = shape {\n  part a = cube(1) |> double_sided\n}\n", "E-SORT"),
     ("connect_of_two_points",
      "d = shape {\n  part a = connect(point(0, 0, 0), point(0, 0, 1)) with strut(box, 0.1)\n}\n", "E-SORT"),
     ("tex_pitch_in_product_on_spherical_chart",
