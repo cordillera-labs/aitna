@@ -251,6 +251,7 @@ eval__programs__nameplate_box.aitna ACCEPT
 eval__programs__nautilus_ornament.aitna ACCEPT
 eval__programs__nested_finish_probe.aitna ACCEPT
 eval__programs__nested_mirror_probe.aitna ACCEPT
+eval__programs__nested_motion_probe.aitna ACCEPT
 eval__programs__oblique_mirror_probe.aitna ACCEPT
 eval__programs__octopod_strider.aitna ACCEPT
 eval__programs__offset_probe.aitna ACCEPT
@@ -400,6 +401,7 @@ eval__showcase__banked_chicane.aitna ACCEPT
 eval__showcase__corkscrew.aitna ACCEPT
 eval__showcase__neon_loop.aitna ACCEPT
 gallery__bombe_chest.aitna ACCEPT
+gallery__breakable_crate.aitna ACCEPT
 gallery__decal_placard.aitna ACCEPT
 gallery__faceted_gem.aitna ACCEPT
 gallery__gyro_gimbal.aitna ACCEPT

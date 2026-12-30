@@ -9,11 +9,12 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use serde_json::Value;
 
+use super::solids::{Asked, Solid};
 use crate::csg::Crossing;
 use crate::realize::Mesh;
 
 /// The most bytes of meshes that stay. A shape over the limit is realized each time.
-const CAP: usize = 256 << 20;
+pub(super) const CAP: usize = 256 << 20;
 
 /// What the review reads of a mesh. A `Mesh` holds exact texture maps too, which cannot go
 /// to another thread, and no rule of the review reads them.
@@ -21,6 +22,8 @@ struct Bare {
     pos: Vec<crate::mat4::Vec3>,
     tris: Vec<[u32; 3]>,
     prov: Vec<u32>,
+    /// A list of materials, and the weight of an array, go by the copy.
+    copies: Vec<(u32, u32)>,
 }
 
 /// One realized shape, and what the realizer noted on the way.
@@ -30,7 +33,8 @@ pub(super) struct Made {
     mesh: Option<Result<Option<Bare>, String>>,
     /// The deepest crossing of the result and of each operand of the kernel's own making.
     pub crossing: Option<Crossing>,
-    pub wide_cut: Option<(f64, f64)>,
+    pub wide_cut: Option<crate::bevel::WideCut>,
+    pub narrow_cut: Option<crate::bevel::NarrowCut>,
     pub missed: Option<(usize, usize)>,
 }
 
@@ -38,7 +42,7 @@ impl Made {
     /// `None` is a panic of the realizer.
     pub fn mesh(&self) -> Option<Result<Option<Mesh>, String>> {
         let copy = |b: &Bare| {
-            let mut m = Mesh { pos: b.pos.clone(), tris: b.tris.clone(), ..Mesh::default() };
+            let mut m = Mesh { pos: b.pos.clone(), tris: b.tris.clone(), copies: b.copies.clone(), ..Mesh::default() };
             m.set_prov(b.prov.clone());
             m
         };
@@ -47,7 +51,7 @@ impl Made {
 
     fn bytes(&self) -> usize {
         match &self.mesh {
-            Some(Ok(Some(b))) => 24 * b.pos.len() + 12 * b.tris.len() + 4 * b.prov.len(),
+            Some(Ok(Some(b))) => 24 * b.pos.len() + 12 * b.tris.len() + 4 * b.prov.len() + 8 * b.copies.len(),
             _ => 0,
         }
     }
@@ -60,7 +64,13 @@ type Key = (Vec<u8>, bool);
 pub struct Shapes {
     /// Sorted by the key: a map is 2 kB more in the browser build.
     known: Mutex<Vec<(Key, Arc<OnceLock<Made>>)>>,
-    bytes: Mutex<usize>,
+    pub(super) bytes: Mutex<usize>,
+    /// `review/solids.rs`: each solid with the fingerprint of its mesh, and the measures
+    /// of two of them, sorted.
+    pub(super) solids: Mutex<Vec<(u64, Arc<Solid>)>>,
+    pub(super) asked: Mutex<Vec<(Asked, f64)>>,
+    /// The answers of [`Shapes::loft_crosses`].
+    lofts: Mutex<Vec<(Vec<u8>, Option<bool>)>>,
 }
 
 impl Shapes {
@@ -97,6 +107,17 @@ impl Shapes {
         cell
     }
 
+    /// `make()`, or what it gave for an equal loft.
+    pub(super) fn loft_crosses(&self, loft: &Value, make: impl FnOnce() -> Option<bool>) -> Option<bool> {
+        let key = crate::realize::shape_key(1.0, loft, &[]);
+        if let Some((_, known)) = self.lofts.lock().unwrap().iter().find(|e| e.0 == key) {
+            return *known;
+        }
+        let out = make();
+        self.lofts.lock().unwrap().push((key, out));
+        out
+    }
+
     /// Realize the shapes on all cores, so that [`Shapes::get`] finds them.
     pub(super) fn fill(&self, geos: &[&Value], measure: bool) {
         on_all_cores(geos.len(), |i| drop(self.get(geos[i], measure)));
@@ -106,6 +127,7 @@ impl Shapes {
 fn realize(geo: &Value, measure: bool) -> Made {
     crate::csg::take_admitted_crossing();
     crate::bevel::take_wide_cut();
+    crate::bevel::take_narrow_cut();
     crate::bevel::take_missed();
     let run = || crate::realize::realize_value(geo);
     let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -114,6 +136,7 @@ fn realize(geo: &Value, measure: bool) -> Made {
     let mut out = Made::default();
     if let Ok(Ok(Some(m))) = &made {
         out.wide_cut = crate::bevel::take_wide_cut();
+        out.narrow_cut = crate::bevel::take_narrow_cut();
         out.missed = crate::bevel::take_missed();
         if measure {
             let left = m.is_kernel_output().then(|| crate::csg::crossing(m)).flatten();
@@ -121,7 +144,7 @@ fn realize(geo: &Value, measure: bool) -> Made {
             out.crossing = [left, admitted].into_iter().flatten().max_by(|a, b| a.depth.total_cmp(&b.depth));
         }
     }
-    let bare = |m: Mesh| Bare { pos: m.pos, tris: m.tris, prov: m.prov };
+    let bare = |m: Mesh| Bare { pos: m.pos, tris: m.tris, prov: m.prov, copies: m.copies };
     out.mesh = made.ok().map(|r| r.map(|m| m.map(bare)));
     out
 }
@@ -229,5 +252,17 @@ mod tests {
         assert!(Arc::ptr_eq(&made, &shapes.get(&two, true)));
         let mesh = made.get().unwrap().mesh().unwrap().unwrap().unwrap();
         assert_eq!(mesh, crate::realize::realize_value(&two).unwrap().unwrap());
+    }
+
+    /// The review weighs and paints an array copy by copy, so the record of the copies stays.
+    #[test]
+    fn a_shared_shape_keeps_its_copies() {
+        let cube = |x: f64| {
+            serde_json::json!({"$": "Prim", "kind": "box", "params": {"min": [x, 0, 0], "max": [x + 0.5, 1, 1]}})
+        };
+        let geo = serde_json::json!({"$": "Group", "items": [cube(0.0), cube(1.0), cube(2.0)]});
+        let mesh = Shapes::default().get(&geo, true).get().unwrap().mesh().unwrap().unwrap().unwrap();
+        assert_eq!(mesh.copies.len(), 3);
+        assert!(mesh.copy_of_triangles().is_some());
     }
 }

@@ -35,7 +35,7 @@ CLAUSE_BLOCK = {"of"}             # `of { … }` = the body closure (the only bl
 CLAUSE_EXPR = {"along", "from", "with"}
 # words that begin a statement (stop expression/arg gathering)
 STMT_KW = {"shape", "part", "anchor", "surface", "joint", "emit", "let", "fn",
-           "import", "param", "where", "attach", "animate", "finish",
+           "import", "param", "where", "attach", "animate", "finish", "break",
            "emboss", "engrave"}
 ANIM_MODES = vocab.ANIM_MODES              # single source (vocab) — shared with the checker
 ANIM_KEYARGS = {"period", "rate", "ease"}   # colon args after the mode
@@ -405,6 +405,8 @@ class Parser:
             return self.parse_attach()
         if self.at_word("finish"):
             return self.parse_finish()
+        if self.at_word("break"):
+            return self.parse_break()
         if self.at_word("emboss", "engrave"):
             return self.parse_relief()
         if self.at_word("emit"):
@@ -416,6 +418,8 @@ class Parser:
             return self._finish(A.ExprStmt(t.line, t.col, expr=A.Bin(t.line, t.col, op="bare=",
                               left=A.Name(t.line, t.col, id=nm), right=self.parse_expr())))
         self._reject_sign_line()
+        if t.val == "breakable":
+            raise ParseError(vocab.BREAK_SYNTAX, t.line, t.col)
         raise ParseError(f"unexpected '{t.val or t.kind}' in shape body", t.line, t.col)
 
     def parse_param(self) -> A.Node:
@@ -564,11 +568,15 @@ class Parser:
         t = self.next()  # fn
         name = self.expect_kind("IDENT").val
         self.expect_sym("(")
-        params = []
-        if not self.at_sym(")"):
-            params.append(self.parse_fn_param())
-            while self.at_sym(","):
-                self.next(); params.append(self.parse_fn_param())
+        params, defaults = [], {}
+        while not self.at_sym(")") or params:
+            nm, ann = self.parse_fn_param()
+            params.append((nm, ann))
+            if self.at_sym("="):
+                self.next(); defaults.setdefault(nm, self.parse_expr())
+            if not self.at_sym(","):
+                break
+            self.next()
         self.expect_sym(")")
         ret = None
         if self.at_sym(":"):
@@ -580,7 +588,8 @@ class Parser:
             self.expect_sym("}")
         else:
             body = self.parse_expr()
-        return self._finish(A.FnStmt(t.line, t.col, name=name, params=params, ret=ret, body=body))
+        return self._finish(A.FnStmt(t.line, t.col, name=name, params=params, ret=ret, body=body,
+                                     defaults=defaults))
 
     # locals (`let`/`fn`) + one result expression, between an already-consumed
     # `{` … `}` (a fn block body, or a closure body after `->`). The result is
@@ -767,10 +776,13 @@ class Parser:
         target = self.parse_postfix()
         material = None
         uv = ""
+        inside = None
         while True:
             tk = self.peek()
             if tk.kind == "KEYARG" and tk.val == "with":
                 self.next(); material = self.parse_postfix()
+            elif tk.kind == "KEYARG" and tk.val == "inside":
+                self.next(); inside = self.parse_postfix()
             elif tk.kind == "KEYARG" and tk.val == "uv":
                 self.next(); uv = self.expect_kind("IDENT").val
             else:
@@ -780,7 +792,18 @@ class Parser:
         # FinishStmt (material=None) so an editor mid-edit still has the node and
         # can complete the `with:` clause (the recovery argument). The classify
         # table (spec) puts this in the checker layer.
-        return self._finish(A.FinishStmt(t.line, t.col, target=target, material=material, uv=uv))
+        return self._finish(A.FinishStmt(t.line, t.col, target=target, material=material, uv=uv,
+                                         inside=inside))
+
+    def parse_break(self) -> A.Node:
+        # break <part | [parts] | all> with:fracture(…): the parts break along one set of cracks
+        t = self.next()  # break
+        target = self.parse_postfix()
+        tk = self.peek()
+        if tk.kind != "KEYARG" or tk.val != "with":
+            raise ParseError(vocab.BREAK_SYNTAX, t.line, t.col)
+        self.next()
+        return self._finish(A.BreakStmt(t.line, t.col, target=target, fracture=self.parse_postfix()))
 
     def parse_relief(self) -> A.Node:
         # emboss <mark> depth:<d> [with:<m>]  /  engrave <mark> depth:<d> [with:<m>]

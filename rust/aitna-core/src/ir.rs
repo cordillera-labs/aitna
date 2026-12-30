@@ -72,6 +72,7 @@ use serde_json::Value;
 // decoder that re-derived direct finishes must reject a v2 wire.
 pub const IR_MAJOR: u32 = 8;
 /// Wire minor — an additive optional field bumps this.
+/// 8.1: optional keys that change no picture: `density` of a material, `covers` of a finish, `breaks`.
 /// 8.0: BREAKING — the frame, `rings` and `phase` of a pattern, above.
 /// 7.0: BREAKING — the node `LoftN` above.
 /// 6.0: BREAKING — the exact value layer above.
@@ -91,7 +92,7 @@ pub const IR_MAJOR: u32 = 8;
 /// `region_form/region_host/region_u0..region_v1`) — a Surface-valued anchor
 /// now emits a node. 2.1: geo `Bevel` nodes carry a `segments` cut-count field
 /// (default 1).
-pub const IR_MINOR: u32 = 0;
+pub const IR_MINOR: u32 = 1;
 
 /// Refuse a `TexOp` anywhere in `v` whose `op` is not in [`crate::geo::TEX_OPS`].
 /// The Python twin is the check in `ir.geo_from_json`.
@@ -265,6 +266,28 @@ pub struct JointNode {
     /// `ratio` hinge. The range of an `animate` line takes it ([`JointNode::sweep`]).
     #[serde(skip, default = "one")]
     pub(crate) dof_scale: f64,
+    /// Not wire data. The `animate` line that the shape of this joint has for it. An
+    /// instance keeps it at each level, so the clip of the outermost shape has it.
+    #[serde(skip)]
+    pub(crate) animate: Option<Stamp>,
+}
+
+/// An `animate` line on a joint. Its easing curve is a function, so two of them are equal
+/// when the rest is equal.
+#[derive(Clone)]
+pub(crate) struct Stamp(pub(crate) std::rc::Rc<crate::anim::RawAnim>);
+
+impl PartialEq for Stamp {
+    fn eq(&self, other: &Stamp) -> bool {
+        let of = |s: &Stamp| (s.0.name.clone(), s.0.mode.clone(), s.0.domain, s.0.period);
+        of(self) == of(other)
+    }
+}
+
+impl std::fmt::Debug for Stamp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "animate {} {} {:?} {:?}", self.0.name, self.0.mode, self.0.domain, self.0.period)
+    }
 }
 
 fn one() -> f64 {
@@ -485,6 +508,15 @@ pub struct ChannelRec {
     pub ease: Option<String>,
 }
 
+/// Parts that break with one set of cracks. The parts are whole in `parts`: a consumer
+/// that can use the pieces makes them ([`crate::pieces`]).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BreakRec {
+    pub parts: Vec<String>,
+    /// A `Geo::Fracture` with no child.
+    pub with: Value,
+}
+
 /// The canonical asset IR — the exact `asset_to_json` wire envelope.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AssetIR {
@@ -514,6 +546,9 @@ pub struct AssetIR {
     pub edges: Vec<EdgeRec>,
     #[serde(default)]
     pub finishes: Vec<Value>,
+    /// One entry for each `break` statement. The key is absent when there is none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub breaks: Vec<BreakRec>,
     #[serde(default)]
     pub skips: Vec<String>,
     /// The OPT-IN authoring overlay: empty unless the caller compiled through
@@ -584,7 +619,7 @@ impl AssetIR {
         Ok(ir)
     }
 
-    /// A 3.x to 7.x wire `v`, upgraded to the current wire (8.0). The twin of
+    /// A 3.x to 7.x wire `v`, upgraded to the current wire (8.1). The twin of
     /// `ir.migrate_wire`. A 4.x to 7.x wire gets the new header and nothing
     /// else: 5.0 only added `TexOp` operations, a 5.x wire is valid 6.0 content
     /// (every number is an INEXACT f64, a `Mat4` keeps `m`), 7.0 only added the node

@@ -171,14 +171,14 @@ fn weld_probe_parts_match_cli() {
     let (glb, review) = realize("eval__programs__weld_probe.aitna");
     assert_eq!(review["shape"], "weld_probe");
     let want: &[(&str, usize, usize)] = &[
-        ("loose", 104, 200),
-        ("grouped", 586, 1160),
+        ("loose", 200, 396),
+        ("grouped", 682, 1356),
         ("ring_fold", 384, 752),
         ("filleted", 5096, 10188),
-        ("fillet_zero", 104, 200),
+        ("fillet_zero", 200, 396),
         ("fused", 490, 972),
         ("piped", 38140, 76272),
-        ("mixed", 682, 1348),
+        ("mixed", 704, 1400),
         ("cut", 200, 396),
     ];
     // The pins count MESH vertices. `mixed` holds two parts that touch, so 96 of its
@@ -929,11 +929,14 @@ fn digest(bytes: &[u8]) -> (usize, u64) {
 /// "Equal corners of a textured part are one vertex"): the two textured assets write fewer
 /// vertices, and all three write 16-bit indices. Read through the indices, each corner has
 /// the same bits in each attribute as before.
+///
+/// Re-pinned a ninth time, deliberately, for the plain `weld` (DECISIONS, "`weld` makes one
+/// solid"): four parts of `weld_probe` have no walls inside. The other two assets do not move.
 #[test]
 fn the_generic_output_is_byte_identical_to_the_output_before_profiles() {
     // (asset, byte length, FNV-1a 64 of the whole GLB)
     let want: &[(&str, usize, u64)] = &[
-        ("eval__programs__weld_probe.aitna", 1_702_068, 0x216c_1d51_fce5_3624),
+        ("eval__programs__weld_probe.aitna", 1_714_624, 0xffd9_5b5a_1a1d_472e),
         ("eval__programs__hologram_conduit_cube.aitna", 65_736, 0x5468_56b6_fd76_05a6),
         ("eval__programs__tex_flow_probe.aitna", 5_348, 0xf1a1_498d_c0e8_8350),
     ];
@@ -1971,6 +1974,26 @@ fn a_finish_list_paints_each_entry() {
     // a list in a shape that is instanced two times, and in an array of it
     assert_eq!(row(&["ka__cap", "ka__body", "kb__cap", "kb__body"]), "a c a c");
     assert_eq!(row(&["keys__0__cap", "keys__1__cap", "keys__2__cap", "keys__2__body"]), "a a a c");
+}
+
+/// AF-362: an option that is off costs no texture, and the colour and the roughness are factors.
+#[test]
+fn a_pattern_times_zero_costs_no_texture() {
+    let src = |aged: f64| {
+        format!(
+            "probe = shape {{\n  let chips: Texture = {aged} * smoothstep(pattern(noise, pitch: 0.11), 0.56, 0.58)\n  \
+             part a = cube((2, 6, 1.5))\n  finish a with: material(base_colour: mix((0.7, 0.66, 0.56), \
+             (0.2, 0.2, 0.2), mask: chips), roughness: 0.5 + 0.2 * chips)\n}}\n"
+        )
+    };
+    let (glb, review) = realize_src(&src(0.0), "probe", None);
+    assert!(glb.doc.get("images").is_none(), "{:?}", glb.doc["images"]);
+    assert!(!review.to_string().contains("W-TEX"), "{review}");
+    let pbr = &the_material(&glb)["pbrMetallicRoughness"];
+    assert_eq!(pbr["baseColorFactor"], serde_json::json!([0.7, 0.66, 0.56, 1.0]));
+    assert_eq!(pbr["roughnessFactor"], 0.5);
+    let (glb, _) = realize_src(&src(1.0), "probe", None);
+    assert!(!glb.doc["images"].as_array().unwrap().is_empty(), "the option is on");
 }
 
 /// `uv:chart` on a part with no chart of its own repeats a `pitch:` pattern in metres:

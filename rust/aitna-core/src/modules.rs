@@ -141,7 +141,7 @@ pub struct Module {
     /// `alias → child module` for this file's own imports (already resolved).
     pub imports: BTreeMap<String, Rc<Module>>,
     /// The picks of the file, when [`crate::picks`] elaborated it.
-    pub picks: Option<crate::picks::FilePicks>,
+    pub picks: Option<Rc<crate::picks::FilePicks>>,
 }
 
 impl std::fmt::Debug for Module {
