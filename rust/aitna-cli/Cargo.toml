@@ -1,6 +1,6 @@
 [package]
 name = "aitna-cli"
-version = "0.2.0"
+version = "0.3.0"
 description = "Command-line front-end for the Aitna language core (parse / pose)."
 edition.workspace = true
 license.workspace = true
