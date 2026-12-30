@@ -256,6 +256,9 @@ fn same_model(a: &AssetIR, b: &AssetIR) -> bool {
         && a.parts.iter().zip(&b.parts).all(|(x, y)| x.id == y.id && x.owner == y.owner && x.geo == y.geo)
 }
 
+/// The DOF of every joint, and the model as [`Pose::size`] counts it.
+type Modelled = (HashMap<String, f64>, usize);
+
 /// Builds the plan. A driver param re-enters the compile, which is how a nested or
 /// imported coupled DOF resolves in its own scope. All drivers of one pose bind
 /// together, because one joint can read two of them.
@@ -265,12 +268,12 @@ struct Planner<'a> {
     plan: Plan,
     /// The answers of [`Planner::model`], by the bits of the values: a wave has each value
     /// two times in a loop.
-    known: HashMap<Vec<(String, u64)>, (HashMap<String, f64>, usize)>,
+    known: HashMap<Vec<(String, u64)>, Modelled>,
 }
 
 impl Planner<'_> {
     /// The compile at `drivers`, and its model.
-    fn model(&mut self, drivers: &[(&str, f64)]) -> Result<(HashMap<String, f64>, usize), String> {
+    fn model(&mut self, drivers: &[(&str, f64)]) -> Result<Modelled, String> {
         if drivers.is_empty() {
             return Ok((rests(self.ir), 0));
         }

@@ -48,6 +48,7 @@ use super::{
 const MOVED: f64 = 1e-3;
 
 /// The rows of every geometry channel, and what gave no answer.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn detach(
     ir: &AssetIR,
     motion: &Motion<'_>,
