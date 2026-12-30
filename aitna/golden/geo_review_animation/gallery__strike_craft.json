@@ -124,16 +124,6 @@
       "code": "W-OVERLAP",
       "pairs": [
         [
-          "tiles",
-          "cores",
-          0.00922632
-        ],
-        [
-          "tiles_new",
-          "cores",
-          0.00332714
-        ],
-        [
           "patch",
           "cores",
           0.0024324
@@ -141,8 +131,36 @@
       ],
       "parts": [
         "cores",
-        "patch",
-        "tiles",
+        "patch"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "tiles",
+          "cores",
+          0.00922632
+        ]
+      ],
+      "parts": [
+        "cores",
+        "tiles"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "tiles_new",
+          "cores",
+          0.00332714
+        ]
+      ],
+      "parts": [
+        "cores",
         "tiles_new"
       ],
       "suppressed": false
