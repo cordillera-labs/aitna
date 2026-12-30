@@ -3965,7 +3965,9 @@ strap, a cable duct, a pipe shoe. The boxes then overlap and the rule does not f
 
 **Kind:** false negative · found with AF-100 (2026-12-28) · measured in the Rust review
 
-**STATUS — MEASURED (2026-12-29), not for 0.2.0.** The measurement is at the end.
+**STATUS — OPEN, measured, not planned (2026-12-30).** The suggestion `I-OVERLAP` is written in both kernels on the
+branch `fix/guest-overlap` and is not merged. It gives one row for each host, and it never asks about a guest
+and its host. The reason to leave it out is at the end, with what would open it again.
 
 ```
 sib = shape {
@@ -4014,8 +4016,23 @@ files and 13 IDE examples, without `scatter_dist*` and `coral_heat*`.
 - The cost: the overlap step in Rust goes from 6.0 s to 8.1 s over all files. In Blender it
   goes from 0.05 s to 6.8 s on `solar_concentrator`.
 
-**The option that stays open** is a suggestion, `I-OVERLAP`, for a pair of two guests. A correct
-model receives the finding, so the severity law asks for `I-`. It needs a ruling.
+**`I-OVERLAP` on the corpus (2026-12-30).** The rule asks only about two parts that the author attached to the SAME
+host, and the parts of one copy are one guest. It gives 11 rows on 9 assets:
+
+| assets | what the overlap is |
+|---|---|
+| `studded_plate`, `hull_detail_panel`, `raw_stamp_probe` | a fault |
+| `scatter_dist_probe` | a probe that puts its layouts on one plate on purpose |
+| `hexapod`, `octopod_strider`, `iris_hatch`, `solar_concentrator`, `portal_harbor_crane` | joins that the author made |
+
+So a correct model gets the row more often than a faulty one does. No tier fits a quiet finding: `check --styles` builds no
+mesh, and the four showcases that must review clean run the deepest tier of the review.
+
+**What opens it again:** a signal that separates a join from a fault, for example a source line that states the join.
+
+**Corrected on 2026-12-30:** the seeds of `studded_plate` and `hull_detail_panel`, so that no two pieces touch and none
+hangs over the edge. `raw_stamp_probe` stays: it tests the stamp spellings, all its stamps share one plate, and its wire golden
+is a contract.
 
 ---
 
