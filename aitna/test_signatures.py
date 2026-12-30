@@ -13,6 +13,7 @@ The Rust test `rust/aitna-core/tests/signatures.rs` reads the same cases.
 from __future__ import annotations
 
 import contextlib
+import glob
 import io
 import json
 import os
@@ -92,6 +93,23 @@ def problem(case):
     return None
 
 
+def code_faults():
+    """Where `vocab.CODES` differs from the codes that the sources of the two kernels write."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    files = [f for d in (here, os.path.join(here, "bpy")) for f in glob.glob(os.path.join(d, "*.py"))
+             if "test" not in os.path.basename(f) and os.path.basename(f) != "vocab.py"]
+    for crate in ("aitna-core", "aitna-wasm", "aitna-cli"):
+        files += [f for f in glob.glob(os.path.join(here, "../rust", crate, "src/**/*.rs"), recursive=True)
+                  if not f.endswith("signature_table.rs")]
+    seen = set()
+    for f in files:
+        with open(f, encoding="utf-8") as fh:
+            seen |= set(re.findall(r'"([EWINS]-[A-Z][A-Z0-9-]*[A-Z0-9])"', fh.read()))
+    known = {c for codes_ in vocab.CODES.values() for c in codes_}
+    return [f"vocab.CODES has no {c}, and a kernel writes it" for c in sorted(seen - known)] + \
+           [f"vocab.CODES has {c}, and no kernel writes it" for c in sorted(known - seen)]
+
+
 # the calls of the cheatsheet that show a refused form, and the call of a `shape` of the text
 WRONG_IN_THE_SHEET = {"box(0.6, 0.4, 1.2)", "elbow(a, c, b, 0.1)",
                       "segment(bend: gait(phase - i*lag))"}
@@ -136,7 +154,7 @@ def sheet_fails():
 
 
 def main():
-    fails = sheet_fails()
+    fails = code_faults() + sheet_fails()
     fails += [f"stale file {p}: run python3 grammar_freeze/gen_signatures.py"
              for p in gen_signatures.stale()]
     cases, calls = gen_signatures.cases(), {}

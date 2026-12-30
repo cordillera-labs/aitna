@@ -15,6 +15,7 @@
     "W-FINISH-AMBIGUOUS",
     "I-CARRY",
     "W-DECAL-DIST-CYL",
+    "W-IGNORE",
     "I-LOOSE",
     "I-SEAM",
     "I-HIDDEN",

@@ -31,7 +31,17 @@
           "hull_body",
           "nose",
           0.0299999716086184
-        ],
+        ]
+      ],
+      "parts": [
+        "hull_body",
+        "nose"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "nose",
           "sensor",
@@ -39,7 +49,6 @@
         ]
       ],
       "parts": [
-        "hull_body",
         "nose",
         "sensor"
       ],

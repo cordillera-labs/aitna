@@ -14,7 +14,8 @@
     "W-FINISH-EMPTY",
     "W-FINISH-AMBIGUOUS",
     "I-CARRY",
-    "W-DECAL-DIST-CYL"
+    "W-DECAL-DIST-CYL",
+    "W-IGNORE"
   ],
   "counts": {
     "component_diff": 0,

@@ -809,7 +809,17 @@
           "left_rail_b",
           "junction_cap",
           0.019999999747387424
-        ],
+        ]
+      ],
+      "parts": [
+        "junction_cap",
+        "left_rail_b"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "right_rail_a",
           "junction_cap",
@@ -818,7 +828,6 @@
       ],
       "parts": [
         "junction_cap",
-        "left_rail_b",
         "right_rail_a"
       ],
       "suppressed": false

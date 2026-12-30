@@ -41,17 +41,26 @@
       "pairs": [
         [
           "mast",
-          "upper_pod__mount",
-          0.04
-        ],
-        [
-          "mast",
           "lower_pod__mount",
           0.04
         ]
       ],
       "parts": [
         "lower_pod__mount",
+        "mast"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "mast",
+          "upper_pod__mount",
+          0.04
+        ]
+      ],
+      "parts": [
         "mast",
         "upper_pod__mount"
       ],
