@@ -306,6 +306,25 @@ test("search_docs finds the page from the words of other tools", async () => {
   ]) assert.equal((await search(words))[0], page, words);
 });
 
+test("search_docs finds each page by its own name", async () => {
+  for (const { name } of LANGUAGE_PAGES) {
+    const words = name.split("/")[1].replaceAll("-", " ");
+    assert.ok((await search(words)).includes(name), `${words}: ${await search(words)}`);
+  }
+  for (const page of ["motion/hinge", "motion/spin", "motion/slide", "materials/material", "combine/join"])
+    assert.equal((await search(page.split("/")[1]))[0], page);
+});
+
+// what the authors of round r61 looked for and did not find
+test("search_docs finds what the authors of r61 missed", async () => {
+  for (const [words, page] of [
+    ["move several parts together with one joint", "controls/shapes-in-shapes"], ["several parts turn together as one spin", "motion/spin"],
+    ["torus ring donut", "shapes/solids"], ["lamp shade milky", "materials/glass"], ["shelf", "together/boards-with-one-look"],
+    ["grid in the XZ plane facing front", "place/rows-and-grids"], ["grain on a turned disc wood trunk vertical", "materials/wood"],
+    ["holes in the front face, pocket not through, grid lying along Y", "combine/cut"], ["motor shaft through a hole bore", "motion/spin"],
+  ]) assert.ok((await search(words)).slice(0, 3).includes(page), `${words}: ${await search(words)}`);
+});
+
 test("search_docs says so when no page has the words", async () => {
   const reply = await dispatchTool(fakeHost(), "search_docs", { words: "xylophone" });
   assert.deepEqual([reply.ok, reply.pages], [true, []]);

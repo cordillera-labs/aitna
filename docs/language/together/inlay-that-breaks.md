@@ -23,7 +23,7 @@ broken_inlay = shape {
   param pattern_no: index in 0..50 = 7
 
   let blank: Solid = cube((0.42, 0.27, 0.04))
-  let star: Solid = (quad(0.14) ∪ (quad(0.14) |> rotz(0.125◌))) |> extrude(0.1) |> move((0, 0, 0.004))
+  let star: Solid = (quad(0.14) ∪ (quad(0.14) |> rotz(45°))) |> extrude(0.1) |> move((0, 0, 0.004))
 
   # Break the blank first. Then cut the two woods from the same pieces.
   let shards: Solid = weld(blank |> fracture(dist: voronoi, count: pieces, gap: crack, seed: pattern_no))

@@ -713,6 +713,10 @@ SYNTAX = [
         lambda s: s.slot == "faces from",
         *pair(PAINT + "  let c = cube(0.5)\n  part b = cube(1) ∖ (c |> move((0, 0, 0.5)))\n",
               "c(normal: (0, 0, 1))", "  finish (faces from %s) with:red")),
+    Row("break-cracks", "the cracks of a `break` are written there: a `fracture(…)` with no solid is "
+        "no value", BOTH,
+        lambda s: s.root == "break:fracture" and len(s.path) == 1,
+        *pair("  part b = cube(1)\n", "fracture(count: 5)", "  break b with:%s"), "E-ARG"),
     Row("option-name", "the text of an option of a pick is its NAME (opsem §4.2)", BOTH,
         lambda s: s.root in ("param:domain", "param:default") and thing(s.node),
         *pair("  let ball = sphere(0.1)\n", "cube(0.1)",

@@ -1224,12 +1224,6 @@ impl<'a> Imports<'a> {
         &self.modules
     }
 
-    /// One resolved module by alias — the animation baker follows an
-    /// `alias.shape` instancing reference into the module that declares it.
-    pub(crate) fn module(&self, alias: &str) -> Option<&std::rc::Rc<crate::modules::Module>> {
-        self.modules.get(alias)
-    }
-
     /// The environment of a shape body: its file's bindings and `fn`s, and the file
     /// scope of each import (`Env(sd, params, outer=_file_scope(program, base_dir))`),
     /// so `alias.member` reads the module's own binding.
@@ -2155,7 +2149,7 @@ fn compile_body<'a>(
         }
     }
     // ---- animation channels (S8) ----
-    let channels = shape_channels(body, program, &imports, &joints)?;
+    let channels = shape_channels(body, program, &imports, &mut joints)?;
 
     // ---- the ATTACH SKIP DOUBLING (`evaluator.py:5173–5179`) ----
     // A shape whose body carries an `attach` gets EVERY skip row recorded TWICE.
@@ -4830,14 +4824,22 @@ pub(crate) fn animated_range(
 /// DOF domain keyed by joint name OR dof name — a bare param channel keeps its
 /// domain null (the param's declared domain merges in at a higher layer). `mode`
 /// defaults to `""`; `period` = the period (or `1/rate`); `ease` = the label.
+///
+/// It also puts each line on the joint that it drives ([`JointNode::animate`]).
 fn shape_channels(
     body: &[Stmt],
     program: &[Stmt],
     imports: &Imports,
-    joints: &[JointNode],
+    joints: &mut [JointNode],
 ) -> Result<Vec<ChannelRec>, String> {
     // a defaults-only env (no build binding), mirroring `Env(sd, {})`.
     let mut env = imports.env(body, HashMap::new(), program);
+    for a in crate::anim::shape_animations(body, &mut env) {
+        let id = crate::anim::animated_joint(body, &a.name);
+        if let Some(j) = joints.iter_mut().find(|j| Some(&j.id) == id.as_ref()) {
+            j.animate = Some(crate::ir::Stamp(std::rc::Rc::new(a)));
+        }
+    }
     let mut out = Vec::new();
     for st in body {
         let StmtKind::Animate {
@@ -5881,6 +5883,7 @@ fn emit_joint<'a>(cls: &Classifier<'a>, j: &JointRow<'a>, env: &mut Env) -> Join
         extra,
         lanes: j.lanes.clone(),
         dof_scale: j.law.scale(),
+        animate: None,
     }
 }
 
@@ -8002,6 +8005,10 @@ fn harvest_copy(
         // recursively-compiled sub-asset's OWN correct fields — need no override.
         let jextra = sj.extra.clone(); // mount_* + source_ref/mount_source_ref inherited
         let _ = outer_extra; // still read by the PART branch above (doubly nested part)
+        // The unit that has the joint decides, one time: a joint that a param of this shape
+        // drives has the motion of that param.
+        let animate =
+            sj.animate.clone().filter(|_| sj.id.contains("::") || drivers.is_empty());
         joints.push(JointNode {
             id: local_name.clone(),
             kind: sj.kind.clone(),
@@ -8021,6 +8028,7 @@ fn harvest_copy(
             extra: jextra,
             lanes,
             dof_scale,
+            animate,
         });
         if let Some(jx) = &jx {
             set_joint_node_x(joints.last_mut().expect("just pushed"), jx);
@@ -8850,8 +8858,7 @@ fn call_argx(call: &Expr, i: usize, name: &str, default: Num, env: &mut Env) -> 
 }
 
 /// A primitive arg by position OR colon-name as a 3-vector (`_v3x` of
-/// `_parg`: a scalar broadcasts to all three lanes, a Frame/axis anchor yields
-/// its origin), else the origin. Each EXACT component stays exact (the IR 6.0
+/// `_parg`: a Frame anchor yields its origin), else the origin. Each EXACT component stays exact (the IR 6.0
 /// switch ON; `W-ZFIGHT` Part 2); the default origin is exact too.
 fn call_arg_v3x(call: &Expr, i: usize, name: &str, env: &mut Env) -> Result<[Num; 3], String> {
     let z = || [Num::int(0), Num::int(0), Num::int(0)];
@@ -9246,7 +9253,7 @@ fn chart_anchor(comb: &Expr, env: &mut Env) -> Result<(f64, f64), String> {
                     );
                 }
                 Val::Vec(t) if t.len() == 2 => [t[0], t[1], 0.0],
-                _ => v.v3()?,
+                _ => v.uniform3()?,
             }
         }
         None => [0.5, 0.5, 0.0],

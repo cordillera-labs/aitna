@@ -7,7 +7,8 @@
  * channels are realized in the browser at a deliberately modest cadence.
  * Posing runs entirely client-side: the pose engine (pose.mjs, conformance-
  * tested against rigmath's golden vectors) drives per-part world matrices;
- * coupled drivers interpolate the DOF tables wasm `channel_tracks` bakes.
+ * coupled drivers evaluate the functions that wasm `channel_tracks` makes of each DOF,
+ * and interpolate its tables where a DOF has no function.
  *
  * NOTHING on that loop calls a server. The page serves statically: designs live
  * in browser storage (`workspace.js`), the examples and the two reference docs
@@ -52,6 +53,8 @@ import { hasPicks, optionAdvisories, paramLine, splitValues } from "./picks/pick
 import { createPickPictures } from "./picks/pictures.js";
 import { matmul, partMotion, partWorlds, phaseOfValue, sweepValue, trackDofs } from "./pose.mjs";
 import { InstantSliders } from "./instant.js";
+import { LiveBuild } from "./live-build.js";
+import { followed } from "./slider-link.mjs";
 import { countDesigns, designText, importsOf } from "./design-count.js";
 import { browserStore, memoryStore } from "./history/store.js";
 import { editMessage, rewriteMessage } from "./core-edit.js";
@@ -76,6 +79,7 @@ import { EXAMPLES, FIRST_EXAMPLE, exampleSource } from "./examples/index.js";
 import * as ws from "./workspace.js";
 import * as share from "./share.js";
 import { slideTrack } from "./slide.js";
+import { Explosion } from "./view/explosion.js";
 import { callWorker, makeWorkerClient, respawnClient, spawnClient } from "./worker-client.js";
 import { docText, DOC_LABEL } from "./docs/index.js";
 import { installAgentPanel } from "./agent/panel.js";
@@ -229,11 +233,15 @@ function setRenderState({ stale = false, failed = false, preview = false } = {})
   // An instant slider keeps the picture up to date while its build runs.
   const live = stale && !failed && instant.shown;
   if (live) stale = false;
+  const follows = stale && !failed && liveBuild.on;
   Object.assign(renderState, { stale, failed, preview });
   const el = document.getElementById("render-state");
   if (!el) return;
   el.className = "";
-  if (stale) {
+  if (follows) {
+    el.textContent = "live · the full build follows the release";
+    el.classList.add("show");
+  } else if (stale) {
     el.textContent = failed ? "stale · showing the last good render" : "stale · rebuilding…";
     el.classList.add("show", "stale");
     if (failed) el.classList.add("failed");
@@ -271,6 +279,7 @@ function setMotionPending(pending, { quiet = false, held = false } = {}) {
 // the number covers the GL command submit, not the compositor's present.
 const PIPELINE_HISTORY = 50;
 const pipelineHistory = [];
+const liveHistory = [];    // the builds of a drag have a list of their own, because they are many
 let pipelineFrame = null;
 // The record whose motion waits for its frame: `motion_ms` is the time to the first
 // frame that poses the coupled joints from the table of this build.
@@ -313,8 +322,9 @@ function closePipelineRecord(rec, outcome) {
   if (rec.outcome !== outcome) rec.full_stop = outcome;
   rec.total_ms = performance.now() - rec.start;
   if (rec.outcome === "frame" && rec.first_frame_ms == null) rec.first_frame_ms = rec.total_ms;
-  pipelineHistory.push(rec);
-  if (pipelineHistory.length > PIPELINE_HISTORY) pipelineHistory.shift();
+  const list = rec.live ? liveHistory : pipelineHistory;
+  list.push(rec);
+  if (list.length > PIPELINE_HISTORY) list.shift();
 }
 let dirty = false;
 let selectedTarget = null;
@@ -1699,32 +1709,45 @@ async function exportGlb({ skipPreviewWarning = false, allowPartial = false } = 
       () => exportGlb({ skipPreviewWarning: true, allowPartial: true }));
     return;
   }
+  const download = () => downloadGlb(r, asset.breaks?.length ? { source, path, overlays } : null);
   const failed = r.review?.failedImages || [];
   if (failed.length) {
     pill("pill-build", `glb not exported: ${failed.length} image(s) did not load`, "err");
-    showImageExportWarning(failed, () => downloadGlb(r));
+    showImageExportWarning(failed, () => download());
     return;
   }
-  downloadGlb(r);
+  await download();
 }
 
-// Write the bytes of one export build to a file.
-function downloadGlb(r) {
+// Write the bytes of one export build to a file. A design with a `break` gives a second file,
+// `NAME.pieces.glb`, as `aitna export glb` does: `broken` is the program that it comes from.
+async function downloadGlb(r, broken = null) {
   // State the PROFILE THE BYTES ACTUALLY ARE, read from the realizer's own
   // review — not just echoed from the dropdown — so a race between the
   // dropdown and an in-flight build can never mislabel the file.
   const profile = r.review?.target?.profile || exportTarget;
   const stem = displayName(curPath).replace(/\.aitna$/i, "") || "design";
-  const url = URL.createObjectURL(new Blob([r.buf], { type: "model/gltf-binary" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `${stem}.glb`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const glb = (buf) => new Blob([buf], { type: "model/gltf-binary" });
+  downloadBlob(glb(r.buf), `${stem}.glb`);
+  let second = "";
+  if (broken) {
+    pill("pill-build", `exported ${stem}.glb · writing its pieces…`, "busy");
+    exporting = true;
+    const p = await corePieces(broken.source, broken.path, broken.overlays, exportTextureSize)
+      .finally(() => { exporting = false; });
+    if (!p.ok) {
+      pill("pill-build", `exported ${stem}.glb, but not its pieces: ${p.error}`.slice(0, 160), "err");
+      return;
+    }
+    if (p.buf.byteLength) {
+      downloadBlob(glb(p.buf), `${stem}.pieces.glb`);
+      second = ` and ${stem}.pieces.glb`;
+    }
+  }
   // the file holds one key more, which closes the loop
   const keys = r.review?.animation ? `, ${r.review.animation.keys - 1} keys` : "";
   const lost = r.review?.failedImages?.length;
-  pill("pill-build", `exported ${stem}.glb (${profile}${keys})`
+  pill("pill-build", `exported ${stem}.glb${second} (${profile}${keys})`
     + (lost ? ` WITHOUT ${lost} image(s)` : ""), lost ? "warn" : "ok");
 }
 
@@ -1772,17 +1795,23 @@ function placedParts(dofs, phaseOf) {
   return pw;
 }
 
+// The DOF of each joint with every channel at `phaseOf(channel)`. A joint with an exact
+// function takes that, and the table of its channel gives the others.
+function dofsAt(phaseOf) {
+  const dofs = { ...tracks?.live?.dofs };
+  const values = new Map([...channels.values()].map((st) => [st.name, sweepValue(st.meta, phaseOf(st))]));
+  for (const st of channels.values()) {
+    const v = values.get(st.name);
+    if (st.direct) dofs[st.direct] = v;
+    const table = tracks?.channels?.[st.name];
+    if (table) Object.assign(dofs, trackDofs(table, v, rotationalDofs));
+  }
+  return Object.assign(dofs, tracks?.follow?.((name) => values.get(name)), dofOverrides);
+}
+
 function renderCaptureFrame(phaseOverride, view = captureView()) {
   if (view.poses && asset) {
-    const dofs = {};
-    for (const st of channels.values()) {
-      const phase = phaseOverride ? (phaseOverride.get(st.name) ?? st.phase) : st.phase;
-      const v = sweepValue(st.meta, phase);
-      if (st.direct) dofs[st.direct] = v;
-      const table = tracks?.channels?.[st.name];
-      if (table) Object.assign(dofs, trackDofs(table, v, rotationalDofs));
-    }
-    Object.assign(dofs, dofOverrides);
+    const dofs = dofsAt((st) => phaseOverride?.get(st.name) ?? st.phase);
     const pw = placedParts(dofs, (st) => phaseOverride?.get(st.name) ?? st.phase);
     for (const [name, meshes] of partMeshes) {
       const m = pw.get(name);
@@ -2365,7 +2394,13 @@ let unanswered = false;    // a foreground recompile did not say yet whether the
 
 async function recompile({ background = false } = {}) {
   const pipe = beginPipelineRecord(scenePath || curPath, background);
-  if (!background) { foregroundBuilds++; unanswered = true; pictures?.stop(); picksPause(); }
+  if (!background) {
+    liveBuild.cancel();
+    foregroundBuilds++;
+    unanswered = true;
+    pictures?.stop();
+    picksPause();
+  }
   try {
     await recompileTimed(pipe, { background });
   } finally {
@@ -2525,20 +2560,21 @@ async function recompileTimed(pipe, { background = false } = {}) {
     assetSource = sceneSource;
     instant.built(params);
     const driven = Object.keys(asset.drivers || {}).length > 0;
-    const newRig = !oldAsset || !sameRig(oldAsset, asset);
+    const newRig = !oldAsset || !(tracks.live ? sameJoints : sameRig)(oldAsset, asset);
     if (newRig) tracks = null;
     // A rebuild for a channel that has no table finds no table either.
     const moves = driven || (movesParts(asset) && !(background && tracks));
     setMotionPending(moves, { quiet: background });
-    const loadMotion = () => {
-      if (!moves) return Promise.resolve(false);
-      motion.done = refreshTracks(sceneSource, overlays, rootPath, pipe, session, params, stillCurrent);
+    const loadMotion = (show) => {
+      if (!moves) {
+        const done = () => { if (tracks?.live) tracks = null; };
+        return show ? show().then(done) : Promise.resolve(done());
+      }
+      motion.done = refreshTracks(sceneSource, overlays, rootPath, pipe, session, params, stillCurrent, show);
       return motion.done;
     };
     answer(designState(sceneSource, overlays, params));
-    rotationalDofs = new Set(asset.joints
-      .filter((joint) => !["slide", "travel"].includes(joint.kind))
-      .map((joint) => joint.id));
+    takeJoints();
     // IR drops (a part the build dropped/errored — e.g. an attach onto an
     // un-chartable face → E-CAP) become editor error markers, so a silently
     // vanished part is visible instead of a mystery.
@@ -2546,8 +2582,7 @@ async function recompileTimed(pipe, { background = false } = {}) {
     applyDiags();
     if (ir.drops && ir.drops.length)
       pill("pill-check", `${ir.drops.length} part${ir.drops.length > 1 ? "s" : ""} dropped`, "err");
-    owner = Object.fromEntries(asset.parts.filter((p) => p.owner)
-                                          .map((p) => [flat(p.id), p.owner]));
+    programToBreak();
     rebuildAnchorOverlays();
     rebuildMountOverlays();
     buildControls({ rewind: newRig });
@@ -2571,6 +2606,7 @@ async function recompileTimed(pipe, { background = false } = {}) {
     await beside;
     // Not awaited: the build is complete, and only the sliders and a jump of a joint get
     // better.
+    if (!background) explosion.idle();
     if (session && !background) {
       findInstantSliders(session, stillCurrent).then(() => (driven
         ? refineTracks(session, stillCurrent)
@@ -2579,6 +2615,15 @@ async function recompileTimed(pipe, { background = false } = {}) {
       sessionCall({ op: "session_close", gen: session });
     }
   }
+}
+
+// Read from `asset` what the pose engine asks of each joint and of each part.
+function takeJoints() {
+  rotationalDofs = new Set(asset.joints
+    .filter((joint) => !["slide", "travel"].includes(joint.kind))
+    .map((joint) => joint.id));
+  owner = Object.fromEntries(asset.parts.filter((p) => p.owner)
+                                        .map((p) => [flat(p.id), p.owner]));
 }
 
 // The workspace-relative path the core sees. An example or a shared link is
@@ -2611,36 +2656,43 @@ const sourceRefIsInCurrentBuffer = (ref) =>
 const rigShape = (a) => JSON.stringify([a.drivers,
   a.joints.map((j) => [j.id, j.kind, j.dof, j.domain, j.parent]),
   a.channels.map((c) => [c.name, c.domain, c.mode])]);
+// The picture of a live build takes the clocks as params, so the rests of its joints differ.
+const sameJoints = (a, b) => [a, b].map((x) => JSON.stringify([
+  x.joints.map((j) => [j.id, j.kind, j.parent]), x.channels.map((c) => c.name)]))
+  .every((x, _, all) => x === all[0]);
 const sameRig = (a, b) => rigShape(a) === rigShape(b)
   && a.joints.every((j, i) => Math.abs(j.rest - b.joints[i].rest) <= 1e-9 * Math.max(1, Math.abs(j.rest)));
 
 // Can a channel move a part with no joint? The compiler says which ones do, with the
 // tables. This is the question before they arrive.
 const movesParts = (a) => (a.channels || []).some((c) => (
-  !a.joints.some((j) => j.id === c.name || j.dof === c.name)));
+  !a.joints.some((j) => j.id === c.name || (j.dof === c.name && !a.params[c.name]))));
+
+// The tables of the build session `gen`, in steps of one compile.
+async function motionOf(gen, isCurrent) {
+  for (;;) {
+    if (!isCurrent()) return { ok: false, stale: true };
+    const step = await sessionCall({ op: "session_motion_step", gen });
+    if (!step.ok) return step;
+    if (!step.value.more) return sessionCall({ op: "session_tracks", gen, samples: 24 });
+  }
+}
 
 // The table of the coupled joints. `session` is the generation of the build session
 // that holds this compile (`recompileTimed`), or null for the one-call request to
 // the compile worker. A session makes the table in steps of one compile, so a newer
-// build waits for one step at most.
+// build waits for one step at most. `show` puts the new model on screen: the model and the
+// table then change between the same two frames.
 async function refreshTracks(source, overlays, rootPath = scenePath || curPath, pipe = null,
-                             session = null, params = {}, isCurrent = () => true) {
-  const stale = { ok: false, stale: true };
-  const inSteps = async () => {
-    for (;;) {
-      if (!isCurrent()) return stale;
-      const step = await sessionCall({ op: "session_motion_step", gen: session });
-      if (!step.ok) return step;
-      if (!step.value.more) return sessionCall({ op: "session_tracks", gen: session, samples: 24 });
-    }
-  };
+                             session = null, params = {}, isCurrent = () => true, show = null) {
   const r = await timedCall(pipe, "tracks", () => (session
-    ? inSteps() : coreTracks(source, corePath(rootPath), params, overlays)));
+    ? motionOf(session, isCurrent) : coreTracks(source, corePath(rootPath), params, overlays)));
   // A newer build replaces this table, and says itself what is pending.
   if (r.stale || !isCurrent() || rootPath !== (scenePath || curPath)) return false;
+  if (show && !(await show())) return false;
   // A refusal is not an error the user must act on: coupled channels stay at
   // rest until a table arrives, exactly as they did when the service was slow.
-  tracks = r.ok ? r.value : null;
+  tracks = r.ok ? followed(r.value) : null;
   instant.built(params);
   syncKeyControls();
   if (r.ok && pipe && motion.pending) motionFrame = pipe;
@@ -2648,11 +2700,16 @@ async function refreshTracks(source, overlays, rootPath = scenePath || curPath, 
   return true;
 }
 
+// Is there a joint that takes its table, because it has no exact function (`followed`)?
+const readsTable = () => Object.entries(tracks?.channels || {}).some(([, { joints }]) => (
+  Object.keys(joints).some((id) => !tracks.curves?.joints.includes(id))));
+
 // Give the table two samples where a joint jumps (a `mod` that starts again). Without
 // them the joint slides back across one sample. The search can need many compiles, so it
 // is the last work of a build: it waits until the author is idle, and it stops between two
 // compiles when a newer build starts.
 async function refineTracks(session, isCurrent) {
+  if (!readsTable()) return;
   if (!(await waitForIdle(isCurrent))) return;
   for (let more = true; more;) {
     const step = await sessionCall({ op: "session_jump_step", gen: session });
@@ -2661,7 +2718,7 @@ async function refineTracks(session, isCurrent) {
   }
   const r = await sessionCall({ op: "session_tracks", gen: session, samples: 24 });
   if (r.ok && isCurrent()) {
-    tracks = r.value;
+    tracks = followed(r.value);
     instant.renew();
   }
 }
@@ -2943,6 +3000,21 @@ scene.add(grid);
 let modelRoot = new THREE.Group();
 scene.add(modelRoot);
 const partMeshes = new Map();                 // flat part name -> [Mesh]
+// The pieces of a `break` in the viewport. The file that an export writes serves here too.
+const explosion = new Explosion({
+  scene,
+  bar: $("explosion-bar"),
+  request: async () => {
+    const path = scenePath || curPath;
+    const r = await corePieces(getSourceForPath(path), corePath(path), getOverlays(), PIECES_VIEW_PX,
+      { client: piecesClient });
+    return r.ok ? r.buf : { error: r.error };
+  },
+  cancel: () => respawnClient(piecesClient, "a newer program"),
+  restOf: (part) => partWorlds(asset.joints, owner, {}).get(part),
+});
+const programToBreak = () => explosion.program((asset.breaks || []).map((b) => b.parts.map(flat)),
+  asset.breaks?.length ? JSON.stringify(asset) : "");
 let anchorRoot = new THREE.Group();
 scene.add(anchorRoot);
 const anchorHandles = new Map();
@@ -3910,7 +3982,8 @@ function showReview() {
   if (el.hidden) { el.textContent = "—"; el.title = ""; return; }
   if (st?.state === "running" || st?.options_running) {
     el.className = "pill busy";
-    el.textContent = st.options_running ? "options review…" : "review running…";
+    el.textContent = !st.options_running ? "review running…"
+      : st.options_left ? `options review, ${st.options_left} left…` : "options review…";
     el.title = `the ${LINT_TIER_LABEL[lintTier]} geometry review ${st.options_running
       ? "of each other option" : ""} is running`;
   } else if (st?.state === "failed") {
@@ -3952,7 +4025,8 @@ function runCoreReview(source, path, live, overlays, tier) {
   dropCoreReview();
   if (!reviewClient.worker) spawnClient(reviewClient);
   const seq = coreReviewSeq;
-  reviewClient.timeoutMs = buildClient.timeoutMs;    // a shared design keeps its tight budget
+  // a shared design keeps its tight budget
+  reviewClient.timeoutMs = sharedUntrusted ? buildClient.timeoutMs : REVIEW_TIMEOUT_MS;
   coreReviewState = { state: "running" };
   showReview();
   coreReviewDone = coreReview(source, path, params, overlays, tier).then((r) => {
@@ -3968,12 +4042,28 @@ function runCoreReview(source, path, live, overlays, tier) {
 }
 
 // The review of each OTHER option of each pick. It builds the model once for each option,
-// so its rows come after the review of the model on screen.
+// so its rows come after the review of the model on screen: one call for each option, each
+// one when the author is idle, and the rows of an option show when they are there. An edit
+// that changes the model stops it (`dropCoreReview`).
 async function reviewOptions(seq, source, path, params, overlays, tier) {
-  const r = await coreReviewOptions(source, path, params, overlays, tier);
-  if (seq !== coreReviewSeq) return;
-  Object.assign(coreReviewState, { options_running: false }, r.ok ? { options: r.value.options }
-    : { options_not_run: [{ code: "options", reason: "error", msg: r.error || "no answer" }] });
+  const current = () => seq === coreReviewSeq;
+  const st = coreReviewState;
+  st.options = [];
+  for (let at = 0, count = 1; at < count; at += 1) {
+    if (!(await waitForIdle(current))) return;
+    const r = await coreReviewOption(source, path, params, overlays, tier, at);
+    if (!current()) return;
+    if (!r.ok) {
+      const left = at ? `${count - at} of ${count} options are not reviewed: ` : "";
+      st.options_not_run = [{ code: "options", reason: "error", msg: left + (r.error || "no answer") }];
+      break;
+    }
+    count = r.value.count;
+    st.options.push(...r.value.options);
+    st.options_left = count - at - 1;
+    showReview();
+  }
+  st.options_running = false;
   showReview();
 }
 
@@ -4142,7 +4232,11 @@ function pickTarget(clientX, clientY) {
     const target = jointId ? jointMountTarget(jointById(jointId)) : null;
     if (target?.source_ref) candidates.push({ target, dist: hit.distance - HANDLE_BIAS });
   }
-  for (const hit of raycaster.intersectObjects(modelRoot.children, false)) {
+  for (const { part, distance } of explosion.hits(raycaster)) {
+    const target = makePartTarget(partById(part));
+    if (target?.source_ref) candidates.push({ target, dist: distance });
+  }
+  for (const hit of raycaster.intersectObjects(modelRoot.children.filter((m) => m.visible), false)) {
     const partId = hit.object.userData.partId;
     const name = hit.object.userData.partName;
     const part = partId ? partById(partId)
@@ -4273,9 +4367,10 @@ const wasmDisabled = new URLSearchParams(location.search).has("server-glb");
 const compileClient = makeWorkerClient("compile", 15000);
 const buildClient = makeWorkerClient("build", WASM_WORKER_TIMEOUT_MS, { enabled: !wasmDisabled });
 // The geometry review. It spawns with the first review, and a review that a
-// newer build made stale is stopped by a respawn: it holds no session, so the
-// only cost is one more module load.
-const reviewClient = makeWorkerClient("review", WASM_WORKER_TIMEOUT_MS);
+// newer build made stale is stopped by a respawn: it holds the shapes of the last
+// review alone, so the only cost is one more module load.
+const REVIEW_TIMEOUT_MS = 120_000;   // nothing waits for it, and an edit stops it
+const reviewClient = makeWorkerClient("review", REVIEW_TIMEOUT_MS);
 // The export. It spawns with the first export, so a long clip at a high key count
 // never holds the worker of the live view.
 const EXPORT_TIMEOUT_MS = 180_000;
@@ -4293,8 +4388,8 @@ const coreInstanceRecords = (source, path, params, overlays) =>
   callWorker(compileClient, { op: "instance_records", source, path, params, overlays });
 const coreReview = (source, path, params, overlays, tier) =>
   callWorker(reviewClient, { op: "review", source, path, params, overlays, tier });
-const coreReviewOptions = (source, path, params, overlays, tier) =>
-  callWorker(reviewClient, { op: "review_options", source, path, params, overlays, tier });
+const coreReviewOption = (source, path, params, overlays, tier, at) =>
+  callWorker(reviewClient, { op: "review_options", source, path, params, overlays, tier, at });
 const coreProbe = (source, line, col) =>
   callWorker(compileClient, { op: "probe", source, line, col });
 const coreRewrite = (source, rewriteOp, body) =>
@@ -4575,6 +4670,15 @@ async function wasmRealize(source, path, overlays, target = exportTarget,
 // own. The staged preview shows this file too.
 const exportRealize = (source, path, overlays, target = exportTarget, keys = exportKeys) =>
   wasmRealize(source, path, overlays, target, { keys, client: exportClient, size: exportTextureSize });
+
+// The file of the pieces of each `break`. `buf` is empty when nothing breaks. The viewport has a
+// worker of its own, because an edit stops the work that nobody asked for yet.
+const PIECES_VIEW_PX = 1024;
+const piecesClient = makeWorkerClient("pieces", EXPORT_TIMEOUT_MS);
+function corePieces(source, path, overlays, size, { target = exportTarget, client = exportClient } = {}) {
+  if (!client.worker) spawnClient(client);
+  return callWorker(client, { op: "pieces", source, path, params: paramVals, overlays, target, size });
+}
 
 // One realize stage of the build session of generation `gen`: "mesh" (the
 // untextured preview, or the full GLB when nothing needs a raster),
@@ -4891,6 +4995,9 @@ async function rebuildThree({ pipe, background, session, hash, loadMotion, sourc
   }
   // An instant slider shows the new picture already, so no stage with less of it.
   const params = { ...paramVals };
+  // The picture of a live build holds the pose of its clocks. It is up to date, so it stays
+  // until the new model AND its motion are complete.
+  const live = !!tracks?.live;
   const stages = background || instant.shown ? ["full"] : ["rest", "preview", "full"];
   for (let at = 0; at < stages.length; at++) {
     const stage = stages[at];
@@ -4900,8 +5007,14 @@ async function rebuildThree({ pipe, background, session, hash, loadMotion, sourc
       () => sessionRealizeThree(session, stage, directScene.known()));
     if (r.stale || !isCurrent()) return stale();
     if (r.failed) return { instead: r.reason };
-    const swapped = await showThreeModel(r.three, r.review,
-      { pipe, background, hash, final: r.final, sfx, isCurrent });
+    let swapped = false;
+    const show = async () => {
+      swapped = await showThreeModel(r.three, r.review,
+        { pipe, background, hash, final: r.final, sfx, isCurrent });
+      return swapped === true;
+    };
+    const together = live && at === 0 && !!loadMotion;
+    await (together ? loadMotion(show) : show());
     if (swapped === true) instant.built(params);
     if (swapped === "no-shaders") {
       patternShaders = false;
@@ -4909,7 +5022,7 @@ async function rebuildThree({ pipe, background, session, hash, loadMotion, sourc
       continue;
     }
     if (!swapped) return stale();
-    if (at === 0 && loadMotion) await loadMotion();
+    if (at === 0 && loadMotion && !together) await loadMotion();
     if (!isCurrent()) return stale();
     // a preview raster is never final
     if (r.final && stage !== "preview") return { done: true };
@@ -4930,17 +5043,7 @@ async function showThreeModel(three, review, { pipe, background, hash, final, sf
     return isCurrent() ? "no-shaders" : false;
   }
   const compiled = performance.now();
-  const old = modelRoot;
-  modelRoot = built.root;
-  partMeshes.clear();
-  for (const [name, meshes] of built.partMeshes) partMeshes.set(name, meshes);
-  scene.remove(old);
-  scene.add(modelRoot);
-  // the scene of the direct viewport releases its own resources, here in `commit`
-  if (!old.userData?.directThree) disposeGroup(old);
-  directScene.commit(built);
-  renderedGeoHash = hash;
-  renderedFinal = final;
+  putOnScreen(built, { hash, final });
   if (pipe) {
     pipe.calls[`three_build${sfx}`] = made - start;
     pipe.calls[`three_compile${sfx}`] = compiled - made;
@@ -4959,8 +5062,87 @@ async function showThreeModel(three, review, { pipe, background, hash, final, sf
   pill("pill-mesh", `${partMeshes.size}/${asset.parts.length} parts`);
   takeBuildReview(review, { background });
   if (!fitted) { frameCamera(); fitted = true; }
-  modelSphere = sphereOf(modelRoot);
   return true;
+}
+
+// Swap a scene that `DirectScene.build` made in, between two frames.
+function putOnScreen(built, { hash, final }) {
+  const old = modelRoot;
+  modelRoot = built.root;
+  partMeshes.clear();
+  for (const [name, meshes] of built.partMeshes) partMeshes.set(name, meshes);
+  scene.remove(old);
+  scene.add(modelRoot);
+  // the scene of the direct viewport releases its own resources, here in `commit`
+  if (!old.userData?.directThree) disposeGroup(old);
+  directScene.commit(built);
+  renderedGeoHash = hash;
+  renderedFinal = final;
+  modelSphere = sphereOf(modelRoot);
+}
+
+// ---- the live build (`live-build.js`) ------------------------------------------
+const liveBuild = new LiveBuild({ build: buildLive, drop: () => { buildGen++; } });
+
+// Only the direct viewport takes a build part by part.
+const canBuildLive = () => viewportRenderer === "three" && directThreeCapability === true
+  && sessionSupported && !!buildClient.worker && !!modelRoot.userData?.directThree
+  && !stagedOn && !looking && compileTimer == null && !scrubbing();
+
+// Build the values of now and show them. The controls stay as they are, because a new slider
+// would leave the hand that drags the old one. The checker, the review, the outline and the
+// textures wait for the build at the release.
+//
+// The tables of the motion can cost more than the model. So the build takes the value that
+// each clock has now, as it takes a param, and the pose of the picture is exact too. The
+// clocks then run in steps of one build. `tracks.live` holds the pose.
+async function buildLive() {
+  const pipe = { ...beginPipelineRecord(scenePath || curPath, true), live: true };
+  const gen = pipe.gen = ++buildGen;
+  const root = scenePath || curPath, doc = docGen;
+  const isCurrent = () => gen === buildGen && doc === docGen && root === (scenePath || curPath)
+    && canBuildLive();
+  const clocks = [...channels.values()].filter((st) => !st.direct).map((st) => [st, st.phase]);
+  const params = { ...paramVals,
+    ...Object.fromEntries(clocks.map(([st, phase]) => [st.name, sweepValue(st.meta, phase)])) };
+  pipe.params = params;
+  setRenderState({ stale: true });
+  let built = null;
+  try {
+    const source = getSourceForPath(root);
+    const opened = await timedCall(pipe, "ir", () => sessionCall({ op: "session_open", gen, source,
+      path: corePath(root), params, overlays: getOverlays() }));
+    // A value that the model refuses keeps the picture. The build at the release says why.
+    if (!opened.ok || !isCurrent()) return;
+    const next = opened.value.asset;
+    const r = await timedCall(pipe, "realize_three",
+      () => sessionRealizeThree(gen, "rest", directScene.known()));
+    if (r.failed || !isCurrent()) return;
+    built = await directScene.build(r.three, { keepRasters: true });
+    if (built.fresh && !(await compileScene(built.root))) return;
+    if (!isCurrent()) return;
+    asset = next;
+    assetSource = source;
+    const driven = new Set(Object.values(next.drivers || {}).flat());
+    tracks = { live: { clocks, dofs: Object.fromEntries(next.joints
+      .filter((j) => driven.has(j.id)).map((j) => [j.id, j.rest])) } };
+    setMotionPending(false);
+    geoHash = opened.value.geo_hash;
+    takeJoints();
+    // no hash: the build at the release must show its own model, also at the same value
+    putOnScreen(built, { hash: null, final: false });
+    built = null;
+    instant.built(params);
+    if (pipelineFrame) closePipelineRecord(pipelineFrame, "superseded");
+    pipelineFrame = pipe;
+    pipe.build_done = true;
+  } catch (error) {
+    console.warn("live build:", error);
+  } finally {
+    if (built) directScene.abandon(built);
+    sessionCall({ op: "session_close", gen });
+    if (pipelineFrame !== pipe) closePipelineRecord(pipe, isCurrent() ? "no-build" : "stale");
+  }
 }
 
 // Load one GLB and swap it into the viewport. `final` is false for a preview
@@ -5150,7 +5332,7 @@ function frameCamera() {
 }
 function freeViewport(aspect) {
   const pane = canvas.getBoundingClientRect();
-  const covers = ["viewport-context", "staged-bar", "look-bar", "controls", "vtoolbar", "viewport-feedback"].map($)
+  const covers = ["viewport-context", "staged-bar", "look-bar", "controls", "vtoolbar", "viewport-feedback", "explosion-bar"].map($)
     .filter((el) => el.checkVisibility() && (el.id !== "viewport-feedback" || el.classList.contains("show")))
     .map((el) => el.getBoundingClientRect())
     .map((r) => ({ left: r.left - pane.left, right: r.right - pane.left, top: r.top - pane.top, bottom: r.bottom - pane.top }));
@@ -5558,15 +5740,17 @@ function scheduleVariantCompile() {
   instant.change();
   startVariantCompile();
 }
-function startVariantCompile() {
+function startVariantCompile(wait = 300) {
   clearTimeout(variantCompileTimer);
   variantCompileTimer = setTimeout(() => {
     variantCompileTimer = null;
     // A build draws the tab again, and that takes the slider from the pointer. The picture
-    // of an instant slider is up to date, so its build waits until the pointer lets go.
-    if (variantBuildHeld || (instant.shown && sliding)) startVariantCompile();
+    // of an instant slider is up to date and a live build follows the hand, so the full
+    // build waits until the pointer lets go.
+    if (liveBuild.running) startVariantCompile(50);
+    else if (variantBuildHeld || (sliding && (instant.shown || liveBuild.on))) startVariantCompile();
     else recompile();
-  }, 300);
+  }, wait);
 }
 function changeVariantParam(name, value) {
   const params = variantParams();
@@ -5582,6 +5766,9 @@ function changeVariantParam(name, value) {
   refreshVariantPreviewStatus();
   sheetPanel?.refresh();
   scheduleVariantCompile();
+  if (!sliding) return;
+  lastTouchAt = performance.now();
+  if (!instant.shown && canBuildLive() && liveBuild.change(name)) picksPause();
 }
 function refreshVariantPreviewStatus() {
   const pending = pendingVariants();
@@ -6340,6 +6527,8 @@ function isGeometryChannel(st) {
 }
 
 function awaitsMotion(st) {
+  // after a drag the clocks stand at the last picture, until the model has its motion again
+  if (tracks?.live && !st.direct) return !liveBuild.on;
   return (motion.pending || motion.held) && !st.direct && !tracks?.channels?.[st.name]
     && !tracks?.parts?.[st.name] && !tracks?.rebuild?.includes(st.name);
 }
@@ -6349,7 +6538,10 @@ function queueGeometryChannel(st, value, immediate = false) {
   // The staged preview shows exported bytes and takes its motion from the
   // exported clip. Rebuilding the hidden work mesh behind it costs a worker
   // round trip per tick and changes nothing the visitor can see.
-  if (stagedOn) return;
+  if (stagedOn || tracks?.live) return;
+  // A clock that stands still asks for one build, not for one in each interval.
+  // (`paramVals` holds the value that the last request asked for.)
+  if (paramVals[st.name] === value && !immediate) return;
   paramVals[st.name] = value;
   // A channel that moves the numbers of a material alone needs no build either.
   if (instant.follows(st.name)) { instant.change(); return; }
@@ -6374,8 +6566,9 @@ async function flushGeometryChannel() {
   }
   // A foreground recompile (an edit) runs first. A background rebuild takes
   // a newer build generation, so it would cancel that edit's build; it waits
-  // instead. The edit cancels a background rebuild, never the reverse.
-  if (building || foregroundBuilds > 0 || instant.searching) {
+  // instead. The edit cancels a background rebuild, never the reverse. A live build
+  // takes the value of the channel with it.
+  if (building || foregroundBuilds > 0 || instant.searching || liveBuild.on) {
     geometryChannelTimer = setTimeout(flushGeometryChannel, GEOMETRY_CHANNEL_INTERVAL_MS);
     return;
   }
@@ -6415,20 +6608,23 @@ function tick(now) {
 
   if (asset) {
     instant.frame();
-    const dofs = {};
+    if (tracks?.live && !liveBuild.on && !tracks.live.held) {
+      // The drag is over: each clock goes back to the moment of the picture.
+      tracks.live.held = true;
+      for (const [{ name }, phase] of tracks.live.clocks) {
+        const st = channels.get(name);
+        if (st) st.phase = phase;
+      }
+    }
     for (const st of channels.values()) {
       if (st.playing && !awaitsMotion(st)) {
         st.phase = (st.phase + dt / st.period) % 1;
         st.input.value = st.phase;
         st.val.textContent = (st.phase * 100).toFixed(0) + "%";
       }
-      const v = sweepValue(st.meta, st.phase);
-      if (st.direct) dofs[st.direct] = v;
-      const table = tracks?.channels?.[st.name];
-      if (table) Object.assign(dofs, trackDofs(table, v, rotationalDofs));
-      queueGeometryChannel(st, v);
+      queueGeometryChannel(st, sweepValue(st.meta, st.phase));
     }
-    Object.assign(dofs, dofOverrides);
+    const dofs = dofsAt((st) => st.phase);
     const pw = placedParts(dofs, (st) => st.phase);
     window.__ide = { asset, owner, tracks, dofs, pw, partMeshes };
     if (selectedTarget?.kind === "part") {
@@ -6545,6 +6741,7 @@ function tick(now) {
         else mesh.matrix.identity();
       }
     }
+    explosion.frame((name) => pw.get(name), (name) => partMeshes.get(name) || []);
     // face-paint highlight: track the part's pose + a smooth opacity pulse
     // (anti-flicker: a slow sine, never a sub-pixel strobe)
     if (paintRoot.children.length) {
@@ -7269,7 +7466,7 @@ async function whenQuiet() {
 }
 let lastTouchAt = 0;
 let pointerDown = false, sliding = false;    // `sliding`: this pointer drags a slider of the Variants tab
-window.addEventListener("pointerdown", () => { lastTouchAt = performance.now(); pointerDown = true; recorder.hold(true); }, true);
+window.addEventListener("pointerdown", () => { lastTouchAt = performance.now(); pointerDown = true; liveBuild.arm(); recorder.hold(true); }, true);
 for (const type of ["pointerup", "pointercancel", "blur"])
   window.addEventListener(type, (e) => {
     // The press on a slider takes the focus from another element. Only the page itself counts.
@@ -7277,6 +7474,9 @@ for (const type of ["pointerup", "pointercancel", "blur"])
     lastTouchAt = performance.now();
     pointerDown = sliding = false;
     recorder.hold(false);
+    // A browser can send the last value of a slider after the release, so wait for it.
+    if (liveBuild.on) startVariantCompile(50);
+    liveBuild.release();
   }, true);
 // The page can go away: do not wait for the rest of a typing pause.
 document.addEventListener("visibilitychange", () => { if (document.hidden) recorder.flush(); });
@@ -7742,8 +7942,9 @@ window.__ideTest = {
   },
   // The pipeline timing records, newest last (see `beginPipelineRecord`).
   pipelineTimings: () => pipelineHistory.slice(),
-  // True while a build (a foreground one or a geometry-channel one) runs.
-  isBuilding: () => building || geometryChannelBuilding,
+  // True while a build (a foreground one or a geometry-channel one) runs, and in a live
+  // drag: the full build of its last value is still to come.
+  isBuilding: () => building || geometryChannelBuilding || liveBuild.on,
   // Ruling P3's render state (`setRenderState`) and whether the viewport
   // shows the full-quality mesh.
   renderState: () => ({ ...renderState, renderedFinal, buildGen }),
@@ -7801,6 +8002,15 @@ window.__ideTest = {
   // headless smoke can assert against them directly.
   // `{ bytes: true }` adds the bytes themselves, as an array of numbers.
   // `{ keys }` replaces the key option of the visitor.
+  // The pieces of a `break` on screen (`view/explosion.js`).
+  explosionTest: () => explosion.state(),
+  // The place on the page of a point in the scene.
+  screenOf(point) {
+    const p = new THREE.Vector3(...point).project(camera), r = canvas.getBoundingClientRect();
+    return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height };
+  },
+  // Pose one joint, as its slider does.
+  setDof(id, value) { dofOverrides[id] = value; },
   async exportGlbBytesTest({ bytes = false, allowPartial = false, keys = exportKeys } = {}) {
     if (!curPath) return { ok: false, reason: "no design open" };
     if (building) return { ok: false, reason: "a build is already running — wait for it to finish" };
@@ -7867,6 +8077,9 @@ window.__ideTest = {
   // While it is held, a slider starts no build, so a test can read the picture before the
   // build on a machine of any speed.
   holdVariantBuildTest(on) { variantBuildHeld = on; },
+  // Does a drag build live (`live-build.js`), and does one of its builds run?
+  liveTest: () => ({ on: liveBuild.on, running: !!liveBuild.running, posed: !!tracks?.live,
+    builds: liveHistory, camera: camera.matrixWorld.toArray() }),
   // Forget the link, so the next value waits for its build.
   forgetInstantTest: () => instant.take(null),
   // Each number of the materials on screen, and the values of the shaders.

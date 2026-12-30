@@ -197,6 +197,7 @@ function readGeometry(rec, data, id) {
   return geometry;
 }
 
+const MAPS = ["map", "metalnessMap", "roughnessMap", "normalMap", "emissiveMap"];
 const DISPOSE = {
   geometries: (g) => g.dispose(),
   materials: (m) => m.dispose(),
@@ -223,9 +224,13 @@ export class DirectScene {
    * Build the scene of a snapshot. The model on screen does not change: call
    * `commit` to take the new one, or `abandon` to drop it.
    *
+   * With `keepRasters`, a slot whose snapshot has no raster keeps the material on screen,
+   * if that one has a raster and each part has the UV that it reads. So a snapshot with no
+   * textures does not take them off the model.
+   *
    * @param {{manifest: object, data: Uint8Array}} snapshot
    */
-  async build({ manifest, data } = {}) {
+  async build({ manifest, data } = {}, { keepRasters = false } = {}) {
     if (manifest?.aitna_three !== VERSION || !Array.isArray(manifest.parts)
         || !(data instanceof Uint8Array)) fail("unsupported scene manifest");
     const live = this.#live;
@@ -281,9 +286,26 @@ export class DirectScene {
         const mat = take("materials", text,
           () => standardMaterial(name ?? "aitna_default", rec, texture, manifest.kernels));
         // a material from the last scene brings its textures
-        for (const slot of ["map", "metalnessMap", "roughnessMap", "normalMap", "emissiveMap"]) {
-          for (const [k, t] of live.textures) if (mat[slot] === t) next.textures.set(k, t);
+        bring(mat);
+        return mat;
+      };
+      const bring = (mat) => {
+        for (const [k, t] of live.textures) {
+          if (!MAPS.some((slot) => mat[slot] === t)) continue;
+          next.textures.set(k, t);
+          const image = k.slice(0, k.indexOf("/"));
+          if (live.images.has(image)) next.images.set(image, live.images.get(image));
         }
+      };
+      // The material on screen with a raster that this snapshot leaves out, or nothing.
+      const kept = (name, geometry) => {
+        const rec = manifest.materials[name];
+        if (!keepRasters || !rec || rec.shader || JSON.stringify(rec).includes('"index"')) return null;
+        const reads = (m) => MAPS.map((slot) => m[slot]).filter(Boolean);
+        const [key, mat] = [...live.materials].find(([, m]) => m.name === name && reads(m).length) ?? [];
+        if (!mat || reads(mat).some((t) => !geometry.hasAttribute(t.channel ? `uv${t.channel}` : "uv"))) return null;
+        next.materials.set(key, mat);
+        bring(mat);
         return mat;
       };
       const seen = new Set();
@@ -293,7 +315,8 @@ export class DirectScene {
         const geometry = take("geometries", part.geometry.key, () => (part.geometry.attributes
           ? readGeometry(part.geometry, data, part.id) : fail(`missing geometry of ${part.id}`)));
         const materials = part.materials.map((name, i) => (
-          geometry.groups.some((g) => g.materialIndex === i) ? material(name) : null));
+          geometry.groups.some((g) => g.materialIndex === i)
+            ? kept(name, geometry) ?? material(name) : null));
         if (geometry.groups.some((g) => !materials[g.materialIndex])) {
           fail(`invalid material group on ${part.id}`);
         }

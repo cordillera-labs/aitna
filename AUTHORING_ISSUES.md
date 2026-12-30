@@ -6472,7 +6472,8 @@ parts differed, and only in this. The speedway uses `polyline` of two points now
 
 **Kind:** a silent change of size (measured in Rust; Blender has the same limit) · found with `bombe_chest` (2026-12-29)
 
-**STATUS — OPEN.** The message waits on Alex.
+**STATUS — BUILT 2026-12-30 (`W-CUT-NARROW`, both kernels).** It speaks from 2 % of the width, and it gives the width that is built. It
+names the middle of the edge that sets the limit, in the frame of the part, and its length.
 
 ```aitna
 t = shape { part p = bevel(sphere(1) ∩ box((-0.4, -2, 0.3), (0.4, 0, 0.9)), radius: 0.03) }
@@ -6924,8 +6925,9 @@ Until then, a warning at the `finish` of the decal.
 are angles; both checkers and both builds read them. A missing `count:`, `offset:`, `on`, `of { … }` or point of an `elbow`
 is `E-ARG`, a size that is no number and a wrong profile are `E-SORT` or `E-CAP`, and a plain number beyond one turn is
 `W-RANGE`, with both repairs in its text. A rule on 811 files gave one hit, a true mistake (`segment_fields_probe`).
-OPEN, for a ruling: `connect(low, high)` with no `with strut(…)` has a default bar, and `truss_probe` uses it; also
-`ring(count: 6)` with no `radius:`, `move(1)` and `mirror()` with no axis.
+`connect(low, high)` with no `with strut(…)` stays legal: it has a default bar, and `truss_probe` uses it. The last
+three have a ruling of 2026-12-30: `ring(count: 6)` with no `radius:` and `mirror()` with no axis are `E-ARG`, and one number where
+a vector goes, as in `move(1)`, is `E-SORT` (DECISIONS, "One number is no vector").
 
 As it was: each line is `part p = …` in a shape. Both checkers accept it.
 
@@ -6944,6 +6946,137 @@ not for a literal of a transform.
 
 **Proposed fix.** `E-SORT` for the first three, `E-ARG` for a missing `on`, `offset:` or `with`, and `W-RANGE` for a literal angle beyond
 one turn, with "write `30°`".
+
+## AF-420 — two parts with one name pass both checkers
+
+**STATUS — FIXED (2026-12-30).** A second declaration of a name in one file, one shape or one block is `E-BIND` in both
+checkers, for each kind: `part`, `let`, `param`, `anchor`, `surface`, `fn`, `shape` and an import name. The last one won with
+no message. The joints have names of their own, so `joint lid = hinge lid …` stays legal. No program of the repo has a name
+twice.
+
+```aitna
+m = shape {
+  part body = cube(1)
+  part body = sphere(0.1) |> move((3, 0, 0))
+}
+```
+
+## AF-421 — `cube(0.1) |> double_sided` passes both checkers and does nothing
+
+**STATUS — FIXED (2026-12-30).** `double_sided` of a value that is no Surface is `E-SORT` in both checkers. A solid shows its
+outside from each direction, so the repair is to remove the call.
+
+## AF-414 — `.up` of a frame passes both checkers and does not build in a texture
+
+**Kind:** the checkers accept what the kernel refuses · found with the woods of the standard library (2026-12-30)
+
+**STATUS — FIXED (2026-12-30).** `.normal`, `.up` and `.right` of a Frame give their direction where a vector is needed, in
+both kernels: in the `frame:` of a texture, in `move`, in `rotate` and in arithmetic. The Rust kernel refused each of them. The
+Python kernel read the ORIGIN of the frame in place of the direction, with no message. A joint still reads the whole line.
+A prefix `-` of a vector passed both checkers too and did not build. It builds now: `-v` is `v * -1`.
+
+```aitna
+let trunk: Frame = frame(origin: (0, 0, 0), normal: (1, 0, 0))
+m = shape {
+  part a = cube(1)
+  finish a with: texture(pattern: noise, pitch: 0.1, stretch: 4, frame: frame(origin: trunk.origin, normal: trunk.up))
+}
+```
+
+## AF-399 — an axis word in `rotate(angle, x)` passes both checkers and does not build
+
+**Kind:** the checkers accept what the kernel refuses · found with a crate for the page of `break` (2026-12-30)
+
+**STATUS — FIXED (2026-12-30).** The axis of `rotate` is a vector or a Frame; another sort is `E-SORT` in both checkers and
+both builds, with the repair for the word: "write `rotx(angle)` or `rotate(angle, (1, 0, 0))`". The same check covers
+`rotate(0.25◌, 1)`, which turned about `(1, 1, 1)` with no message. A `let x = (0, 0, 1)` stays legal. `connect` of two
+values that are no FrameSets had the same defect: the export stopped, and the checkers said nothing. It is `E-SORT` too.
+
+```aitna
+m = shape {
+  part a = cube((1, 0.1, 0.1)) |> rotate(0.25◌, x)
+}
+```
+
+## AF-311 — `faces(s, normal: …)` also takes the facets of a round wall
+
+**Kind:** a selector that reads the tessellation · both kernels · found with the repair of `edges(direction:)` (2026-12-30)
+
+**STATUS — OPEN.** The repair goes with the repair of AF-310.
+
+**What happens.** The filter takes each flat face whose normal is within 15° of the direction. The wall of a cylinder has no flat face,
+but its mesh has 48 of them, so the filter takes four:
+
+```
+t = shape {
+  let s = cyl(0.1, 0.2)
+  part p = map(faces(s, normal: (1, 0, 0))) of { f: Surface -> f |> thicken(0.02) }
+}
+```
+
+The part is four thin slabs side by side on the wall. The count changes with the number of facets, so it changes with the quality of
+the mesh and not with the shape.
+
+**Proposed fix.** The rule that `edges` has now: a filter takes a face of the SHAPE whole or not at all. The facets of one curved wall
+are one face, and a curved wall has no single normal, so `normal:` does not take it. The call above then names no face, and the author
+needs a message that says why. Each asset whose mesh moves is a golden to review.
+
+## AF-310 — a `bevel` or a `round` stops at the end of one facet of a curve
+
+**Kind:** a cut that is narrower than its source says · both kernels · found with the repair of `edges(direction:)` (2026-12-30)
+
+**STATUS — OPEN.** The review reports it since 2026-12-30 (`W-CUT-NARROW`, "The kernel causes this limit"). The cut is still narrow.
+
+**What happens.** A cut stops at the width where an edge of a face vanishes. That is right for a thin slab. A curve is a row of short
+edges in the mesh, and where a boolean cuts a curve, one of them can be very short. The kernel then takes that piece for an edge of the
+shape:
+
+```
+t = shape {
+  let s = cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.2)) |> move((0.15, 0, 0)))
+  part p = s |> bevel(0.01)
+}
+```
+
+The chamfer is 0.0009 wide, on ALL edges of the part, because the limit applies to the whole call. The bar and the cylinder have room for
+0.01.
+
+Three parts of the corpus stopped at a facet too:
+
+| the part | in the source | built | the thinnest place of the shape |
+|---|---|---|---|
+| `scan_pylon_cluster`, `head_assembly` | 0.025 | 0.0018 | the crown stands 0.01 out of the yoke |
+| `scan_pylon_cluster`, `dish` | 0.012 | 0.0020 | the wall of the bowl is 0.018 thick |
+| `spaceship_patrol`, `hull_body` | 0.02 | 0.0084 | the nose stands at most 0.0375 out of a side of the spine |
+
+**Proposed fix.** A corner of the cut passes the end of a facet and goes on along the next one, as the offset of the exact curve does
+(`bevel.rs`, `realize.py::_bevel_limit`). It does not help the three parts of the table: a cut goes in from both sides, so each needs
+twice its width, and none had it. Their source now has the width that is built.
+
+## AF-312 — a cut beside a narrow strip of a curved wall folds the wall
+
+**Kind:** a wrong surface · both kernels · found with a picture of AF-310 (2026-12-30)
+
+**STATUS — REPORTED since 2026-12-30, not repaired.** The review gives `W-CUT-WIDE` with the place of the corner and the largest width that
+fits. A cut of each solid before the union builds with no fold.
+
+**What happens.** The bar is lower than the hub, so its corner ends inside the wall:
+
+```
+t = shape {
+  part p = (cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.12)) |> move((0.15, 0, 0)))) ∖ cyl(0.05, 1) |> round(0.01)
+}
+```
+
+The corner of the bar is 0.001 from the end of one facet. That facet goes on above and below the bar, so none of its edges vanishes, and
+the limit of the cut does not see it. The cut takes the strip between the corner and the end of the facet, and goes 0.009 past it. The
+facet then lies on itself, with a part that looks inward: 0.003 of area in Rust, and two black marks in Blender. The mesh is closed, so no
+gate reported it. The release 0.2.0 has the same fold, and its review has no row for it.
+
+**How bad it looks.** In a picture of the mesh of Rust the fold is almost out of sight: it lies just behind the cut. The black marks are
+in Blender only. No program of the corpus has such a face.
+
+**The repair** is parked with the open part of AF-310: DEFERRED, "The offset of the exact curve".
 
 ## AF-320 — a name can read the value of another scope (Rust)
 
@@ -6965,7 +7098,7 @@ older than 0.2.0. The Python kernel was correct.
 
 ## AF-424 — a `bevel` of an L of two boxes, and then a cut, loses the part
 
-**Kind:** a common part does not build, and both checkers accept it · Rust · found by an author of round r61 (2026-12-30)
+**Kind:** a common part does not build, and both checkers accept it · Rust · found by an author of round r62 (2026-12-30)
 
 **STATUS — OPEN.**
 
@@ -7004,22 +7137,6 @@ m = shape {
 
 **Proposed fix.** `E-SORT` in both checkers: "`paint` is a function: write `paint(…)`".
 
-## AF-414 — `.up` of a frame passes both checkers and does not build in a texture
-
-**Kind:** the checkers accept what the kernel refuses · found with the woods of the standard library (2026-12-30)
-
-**STATUS — OPEN.** It belongs with the calls that never build (AF-392, AF-399).
-
-```aitna
-let trunk: Frame = frame(origin: (0, 0, 0), normal: (1, 0, 0))
-m = shape {
-  part a = cube(1)
-  finish a with: texture(pattern: noise, pitch: 0.1, stretch: 4, frame: frame(origin: trunk.origin, normal: trunk.up))
-}
-```
-
-`aitna export glb` stops: "cannot evaluate member access '.up' (line 4)". `trunk.origin` builds. So the woods of the library
-find the direction of the rays from the place of the heart, and not from the frame.
 ## AF-393 — `edges(s, direction:)` takes the rim of a hole, and the cut of every edge becomes almost nothing
 
 **Kind:** a silent wrong result · Rust measured, the reference read and not run · found by an author of round r60 (2026-12-30)
@@ -7116,7 +7233,19 @@ names that it has. The sort after `:` of a `fn` is checked at the `fn`. `E-CONST
 
 **Kind:** a clip that is empty, with no message · Rust only · found by the picture of `together/turrets-on-one-port` (2026-12-30)
 
-**STATUS — OPEN, untriaged.** The cheatsheet says that a sub-shape's own `animate` rides its instances.
+**STATUS — FIXED (2026-12-30).** `rust/aitna-wasm/tests/nested_motion.rs`, `nested_motion_probe`. The cheatsheet says that a
+sub-shape's own `animate` rides its instances.
+
+The Rust kernel read the `animate` lines of the shapes that the outermost body names, and then took each joint of the
+assembly whose name has the same END. So it had a second fault: with `part q = u()` and `part r = w()`, where `w` has
+a joint of the same name and no `animate` line, `r` moved too.
+
+The compile now puts the line on the joint, as the Python kernel does, and each instance copies its joints. Depth, the
+scope of a module, a layout and a choice of a shape then need no rule of their own.
+
+No gate saw it, because no program of the corpus had an animated unit at depth two. No committed model changes.
+
+**The finding, as filed:**
 
 ```
 u = shape {
@@ -7146,23 +7275,30 @@ sub-shapes only.
 
 **Proposed fix.** Go down through all levels, as the reference does.
 
-## AF-399 — an axis word in `rotate(angle, x)` passes both checkers and does not build
+## AF-413 — `(quad(…) |> rotz(…)) on face` is legal in Rust only, and paints the whole part
 
-**Kind:** the checkers accept what the kernel refuses · found with a crate for the page of `break` (2026-12-30)
+**Kind:** the two parsers disagree, and a finish goes to the wrong place with no message · found with the crate of the
+showcase (2026-12-30)
 
-**STATUS — OPEN.** The branch that refuses calls that never build owns the repair.
+**STATUS — REPAIRED on `feat/decal-any-shape` (2026-12-30).** The entry closes when that branch lands.
 
 ```aitna
+let white: Material = material(base_colour: (0.72, 0.7, 0.62), roughness: 0.6)
 m = shape {
-  part a = cube((1, 0.1, 0.1)) |> rotate(0.25◌, x)
+  part b = cube(1)
+  surface front = planar(normal: (0, 1, 0)) on b
+  surface dash = (quad(0.05, 0.3) |> rotz(0.125◌)) on front @ (30%, 50%)
+  finish dash with: white
 }
 ```
 
-`aitna check` has no diagnostic. `aitna export glb` stops: "unbound name 'x' (line 2)". `rotate` takes its axis as a
-vector, `rotate(0.25◌, (1, 0, 0))`. An author expects the word, because `mirror(axis: x)` takes it.
+The Python parser refuses the `on` after the bracket (`E-PARSE`). `aitna check` has no diagnostic, `aitna review` has no
+`finish_errors`, and the GLB has a white cube with no decal. A union, `(quad(0.2) ∪ disc(0.15)) on front`, does the
+same. A plain `polygon(…) on front` gives `E-CAP` in both.
 
-**Proposed fix.** Let `rotate` take the axis words `x`, `y` and `z`, as `mirror` does, or refuse the word in both
-checkers with a message that shows the vector.
+**Proposed fix.** Accept each flat shape as a mark: the mask of a decal needs only an inside test, and an arrow or a
+stencil letter needs `polygon`, `∪` and `rotz`. Until then, `aitna check` refuses an `on` after a bracket, as the Python
+parser does.
 
 ## AF-397 — a picture on a part is mirrored on three sides in the GLB
 
@@ -7305,25 +7441,61 @@ s = shape {
 Both checkers say OK. With `to: (catmull([(0, 0, 0), (0.1, 0.05, 0), (0.2, 0, 0)]))` in place of the name, both give `I-TRAVEL`. A slide on a curve moves
 straight, so the author sees a wrong motion and no reason. **Proposed fix.** The rule reads through a `let`, as the naming law says.
 
-## AF-420 — two parts with one name pass both checkers
+## AF-419 — the review moves a joint that the clip leaves still
 
-**Kind:** a check that is not made · both checkers · found with the page of the first shape (2026-12-30)
+**Kind:** a wrong advisory · both kernels · found by the test of the page "animate" (2026-12-30)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-30).**
+
+`param b: angle in 0..tau` beside `joint raise = … -> b: angle in 0..1.4`, with `animate b loop`: the line drives the
+param, and `I-ANIM-NAME` says so. The review gave the joint the value of the param, and reported `W-CLASH` for a pose
+that no clip has. At the standard tier, `W-SEAT` and `I-CARRY` took the still hinge for an animated one.
+
+The review had rules of its own for the joint of a channel, older than AF-304. The pose plan now reads the joint
+that the clip reads (`anim::resolve_channels`), and the list of the standard tier follows the same order: joint, param,
+DOF. No advisory of the corpus changes.
+
+## AF-422 — `W-SEAT` measures from the middle of the axis segment, and not from the line
+
+**Kind:** a false report · `aitna review` · found with the eval round r61 (2026-12-30)
+
+**STATUS — OPEN, untriaged.** Assigned to the work on joints.
 
 ```
-s = shape {
-  part body = cube(1)
-  part body = sphere(0.1) |> move((3, 0, 0))
+wheel_test = shape {
+  part axle_box = cube(0.05)
+  part wheel = cyl(0.05, 0.02) |> move((0, 0, 0.0355))
+  joint turn = spin wheel to: (axis(segment((0, 0, 0), (0, 0, 1)))) -> a: angle in 0..tau rest: 0
 }
 ```
 
-Both checkers say OK. The GLB has two nodes with the name `body`. A `finish body`, a `joint … body` or an `attach` then has two parts to choose
-from, and a script of an engine does too. **Proposed fix.** `E-NAME` at the second `part`, with the line of the first one.
+`aitna review --tier=animation` gives `W-SEAT`: "about an anchor 0.45 away from the part". The line goes through the middle of the wheel. With
+`segment((0, 0, 0), (0, 0, 0.05))`, which is the same line, there is no message. 0.45 is the distance from the point `(0, 0, 0.5)`, the middle of the
+segment, to the box of the wheel. Three of the 12 programs of r61 got the false report. **Proposed fix.** For a hinge and a spin, measure the distance from
+the infinite line to the box of the part.
 
-## AF-421 — `double_sided` takes a solid
+## AF-423 — the review does not report a part that stands inside another one at its `rest:` pose
 
-**Kind:** a check that is not made · both checkers · found with the page of the two sides (2026-12-30)
+**Kind:** a report that is not made · `aitna review` · found with the eval round r61 (2026-12-30)
 
-**STATUS — OPEN, untriaged.** `part p = cube(0.1) |> double_sided` checks with no message, and the export writes a plain cube. A solid has no front and no
-back, so the word does nothing. **Proposed fix.** `E-SORT`: a `Surface` is needed; for one side of a solid, `planar(normal: …) on p`.
+**STATUS — OPEN, untriaged.** Assigned to the work on joints.
+
+```
+arm_test = shape {
+  part post = cube((0.1, 0.1, 0.2))
+  part arm = box((0.0601, -0.02, 0), (0.4, 0.02, 0.04))
+  part stop = box((0.3, -0.05, 0.1), (0.35, 0.05, 0.3))
+  joint lift = hinge arm to: (axis(segment((0.06, 0.03, 0.02), (0.06, -0.03, 0.02)))) -> a: angle in 0..1 rest: 0.5
+}
+```
+
+At rest the arm goes through the stop. The table says what `aitna review --tier=animation` reports for the arm and the stop:
+
+| | no `animate` | `animate lift pingpong period: 2` |
+|---|---|---|
+| `rest: 0.5`, inside the stop | nothing | nothing |
+| `rest: 0`, clear of the stop | nothing (the pose at rest is clear) | `W-CLASH` at lift ≈ 0.33 |
+
+The same two solids in the same relation with no joint give `W-OVERLAP`. In r61 the lid of a music box turned down through the box at rest, and the
+review was silent. (The review also does not measure the two parts of one joint: AF-34.) **Proposed fix.** Measure the overlap at the pose at rest for a
+part with a joint too, and report `W-OVERLAP` with the name of the joint.

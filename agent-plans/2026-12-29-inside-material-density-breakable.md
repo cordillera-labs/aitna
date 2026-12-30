@@ -3,7 +3,7 @@
 **Status:** RATIFIED (Alex, 2026-12-29: "yes, approve the wording and both defaults, start building").
 The ruling is in `DECISIONS.md`, "A finish fills a solid and covers a face". Steps 1 (`density:`), 2
 (`inside:`) and 3 (`break`, with the list of section 8) of section 6 are BUILT, and so is
-the file of the pieces (step 4); the slider of section 7 and the library of step 5 are not. A cover keeps the
+the file of the pieces (step 4); the slider of section 7 too; the library of step 5 is not. A cover keeps the
 specificity of the part, so a finish of a face still wins on that face, in any order of the lines.
 
 Today a solid has one material, and a solid texture (wood) makes its cut faces correct.
@@ -151,7 +151,8 @@ Test files with two boxes, imported with Godot 4.5 (the import of the editor) an
 **The explosion slider.** For a design with a `break`, the viewport shows a slider from 0 to 1. At 0 the
 pieces fit together. As the value goes up, each piece moves from the centre of its part, along the line to its
 own centre. It needs no physics and no rebuild: one offset for each piece. It is a control of the VIEW, not a
-`param`, so it changes no program and no export. It comes with step 3.
+`param`, so it changes no program and no export. **BUILT 2026-12-30** (`ide/src/view/explosion.js`), with the
+second file in the export of the IDE. A change of the break makes all the pieces again: no cache holds the whole part.
 
 **The settings of a break are expressions.** `break crate with: fracture(count: pieces, seed: pattern)` takes a
 `param` in each place, as the shape `fracture(…)` does today (measured: three settings, three meshes). So a

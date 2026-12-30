@@ -415,7 +415,7 @@ hub = shape {
 
 POS["materials"] = """
 asset = shape {
-  part hull = cube(1) |> double_sided(front: outer, back: inner)
+  part hull = quad(1, 1) |> double_sided(front: outer, back: inner)
   part canopy = sphere(0.4)
   part strip = cyl(0.5, 0.1)
   let steel: Material = material(base_colour: (0.55, 0.58, 0.62), metallic: 1, roughness: 0.3)
@@ -969,6 +969,53 @@ thing = shape {
 }
 """
 
+POS["one name in two shapes, and a joint with the name of its part"] = """
+door = shape {
+  let w = 1
+  part lid = cube(w)
+  joint lid = hinge lid to: axis(segment((0, 0, 0), (0, 0, 1))) -> a: angle in 0..1 rest: 0
+}
+thing = shape {
+  fn w(): Scalar = {
+    let a = 1
+    result a
+  }
+  let a = 2
+  part lid = cube(w() + a)
+}
+"""
+
+POS["connect takes each layout with no body"] = """
+thing = shape {
+  part a = connect(radial(count: 3, radius: 1), radial(count: 3, radius: 1) |> move((0, 0, 1)))
+  part b = connect(linear(count: 3, offset: (1, 0, 0)), grid(rows: 1, cols: 3)) with strut(cyl, 0.04)
+}
+"""
+
+POS["a default value has a prefix minus"] = """
+thing = shape {
+  let w = 2
+  fn f(a: Scalar = -0.1, b: Scalar = -w, v: Vec = -(0, 0, 1)): Solid = cube(5 + a + b) |> move(-v)
+  part p = f()
+  part q = f(1)
+}
+"""
+
+POS["one number stays a uniform size or step"] = """
+thing = shape {
+  part a = cube(0.1) |> scale(2)
+  part b = grid(rows: 2, cols: 2, gap: 1) of { cube(0.1) }
+  part c = linear(count: 3, offset: 0.2) on (planar(normal: (0, 0, 1)) on a) of { cube(0.01) }
+}
+"""
+
+POS["a let with the name x is an axis"] = """
+thing = shape {
+  let x = (0, 0, 1)
+  part p = cube(1) |> rotate(0.25◌, x)
+}
+"""
+
 NEG = {}
 
 NEG["E-ARG stamp by: takes a bare port name"] = ("E-ARG", """
@@ -1123,6 +1170,120 @@ thing = shape {
 NEG["needs: elbow has no corner"] = ("E-ARG", """
 thing = shape {
   part p = sweep(disc(0.05)) along elbow(from: (0, 0, 0), to: (1, 1, 0))
+}
+""")
+NEG["the axis of rotate is no word"] = ("E-SORT", """
+thing = shape {
+  part p = cube(1) |> rotate(0.25◌, x)
+}
+""")
+NEG["the axis of rotate is no number"] = ("E-SORT", """
+thing = shape {
+  part p = cube(1) |> rotate(0.25◌, 1)
+}
+""")
+NEG["a prefix minus of a solid"] = ("E-SORT", """
+thing = shape {
+  part p = -cube(1)
+}
+""")
+NEG["a prefix minus of a frame"] = ("E-SORT", """
+thing = shape {
+  let f: Frame = frame(origin: (0, 0, 1), normal: (1, 0, 0))
+  part p = cube(1) |> align(-f)
+}
+""")
+NEG["needs: ring has no radius"] = ("E-ARG", """
+thing = shape {
+  part p = ring(count: 6) of { cube(0.1) }
+}
+""")
+NEG["needs: mirror has no axis"] = ("E-ARG", """
+thing = shape {
+  part p = mirror() of { cube(0.1) }
+}
+""")
+NEG["the axis of mirror is a word"] = ("E-ARG", """
+thing = shape {
+  part p = mirror(1) of { cube(0.1) }
+}
+""")
+NEG["one number is no vector: move"] = ("E-SORT", """
+thing = shape {
+  part p = cube(1) |> move(1)
+}
+""")
+NEG["one number is no vector: move of a let"] = ("E-SORT", """
+thing = shape {
+  let k = 2
+  part p = cube(1) |> move(k)
+}
+""")
+NEG["one number is no vector: frame"] = ("E-SORT", """
+thing = shape {
+  part p = cube(1) |> align(frame(origin: (0, 0, 1), normal: 1))
+}
+""")
+NEG["one number is no vector: segment"] = ("E-SORT", """
+thing = shape {
+  part p = sweep(disc(0.05)) along segment(1, (0, 0, 2))
+}
+""")
+NEG["one number is no vector: linear in free space"] = ("E-SORT", """
+thing = shape {
+  part p = linear(count: 3, offset: 1) of { cube(0.1) }
+}
+""")
+NEG["two parts have one name"] = ("E-BIND", """
+thing = shape {
+  part body = cube(1)
+  part body = sphere(0.1) |> move((3, 0, 0))
+}
+""")
+NEG["a let and a part have one name"] = ("E-BIND", """
+thing = shape {
+  let body = 3
+  part body = cube(1)
+}
+""")
+NEG["two shapes have one name"] = ("E-BIND", """
+thing = shape {
+  part a = cube(1)
+}
+thing = shape {
+  part a = cube(2)
+}
+""")
+NEG["two lets of a block have one name"] = ("E-BIND", """
+fn f(): Scalar = {
+  let a = 1
+  let a = 2
+  result a
+}
+thing = shape {
+  part p = cube(f())
+}
+""")
+NEG["two params of a fn have one name"] = ("E-BIND", """
+thing = shape {
+  fn f(a: Scalar, a: Scalar = 2): Solid = cube(a)
+  part p = f(1)
+}
+""")
+NEG["a prefix minus of a default touches its operand"] = ("E-PARSE", """
+thing = shape {
+  fn f(a: Scalar = - 0.1): Solid = cube(1 + a)
+  part p = f()
+}
+""")
+NEG["a solid has no two sides"] = ("E-SORT", """
+thing = shape {
+  part p = cube(1) |> double_sided
+}
+""")
+NEG["connect joins no two points"] = ("E-SORT", """
+thing = shape {
+  part p = connect(point(0, 0, 0), point(0, 0, 1)) with strut(box, 0.1)
 }
 """)
 NEG["a height is a number"] = ("E-SORT", """
@@ -1987,6 +2148,10 @@ for _why, _expr, _code in [
     ("an argument list after the unit", "45°(3)", "E-PARSE"),
     ("a combining mark", "0.25 \u0301", "E-PARSE"),
     ("a divisor", "1/7◌", "E-UNIT-DIV"),
+    # a prefix minus glues to its operand too
+    ("a space after a prefix minus (number)", "- 0.25", "E-PARSE"),
+    ("a space after a prefix minus (grouping)", "2 * - (1 + 2)", "E-PARSE"),
+    ("a space after the second minus", "1 - - 2", "E-PARSE"),
     ("a parenthesized divisor", "1/(7◌)", "E-UNIT-DIV"),
     ("a deeper divisor", "1/(2 + 3*45°)", "E-UNIT-DIV"),
     ("a call inside a divisor", "1/cos(30°)", "E-UNIT-DIV"),
@@ -3223,6 +3388,12 @@ LINT["degrees for an angle of a fn"] = ("W-RANGE", """
 thing = shape {
   fn turned(a: angle): Solid = cube(1) |> rotz(a)
   part p = turned(45)
+}
+""")
+LINT["degrees for the default of a fn"] = ("W-RANGE", """
+thing = shape {
+  fn turned(a: angle = 45): Solid = cube(1) |> rotz(a)
+  part p = turned
 }
 """)
 LINT["degrees in over"] = ("W-RANGE", """
@@ -6169,8 +6340,8 @@ bad = shape {
 
 # The texture-sort plan, step 0 closed the hole where `0.5 * t` fell through to
 # the numeric case and checked as a Scalar (the evaluator dropped `t`). Step 2
-# (ruling R5) fills it: `*`, `+` and `-` are the lifted ring operations. `/` and
-# a unary `-` stay E-SORT, and a Material has no operator at all.
+# (ruling R5) fills it: `*`, `+` and `-` are the lifted ring operations, and `-t` is
+# `t * -1`. `/` stays E-SORT, and a Material has no operator at all.
 POS["a scalar times a Texture (the lifted ring product, step 2)"] = """
 ok = shape {
   let t: Texture = texture(pattern: noise, scale: 8)
@@ -6186,12 +6357,14 @@ bad = shape {
   finish body with:material(normal: a + b)
 }
 """
-NEG["E-SORT a negated Texture (unary minus is not a texture operation)"] = ("E-SORT", """
-bad = shape {
-  part body = box((0, 0, 0), (1, 1, 1))
-  finish body with:material(roughness: -texture(pattern: noise, scale: 8))
+POS["a prefix minus is a multiplication by -1, on each sort that has it"] = """
+ok = shape {
+  param k: angle in -(0..1) = 0
+  let v = (0, 0, 1)
+  part body = box((0, 0, 0), (1, 1, 1)) |> move(-v) |> move(-(1, 0, 0)) |> rotz(k)
+  finish body with:material(normal: -texture(pattern: noise, scale: 8))
 }
-""")
+"""
 NEG["E-SORT a Texture divided by a number"] = ("E-SORT", """
 bad = shape {
   part body = box((0, 0, 0), (1, 1, 1))
@@ -8557,6 +8730,12 @@ bad = shape {
     geo_want("rotate(a (x,y,z)) turns +X→−Z about Y",
              r_dir is not None and abs(r_dir[0]) < 0.1 and r_dir[2] < -0.9,
              f"+X maps to {r_dir} (a 90° turn about Y should give ~(0,0,-1))")
+
+    # a basis member of a Frame gives its direction where a vector goes (AF-414)
+    r_dir = _xf_dir("let f: Frame = frame(origin: (0, 0, 3), normal: (1, 0, 0), up: (0, 0, 1))\n"
+                    "d = shape { part p = cube(1) |> rotate(tau / 4, f.up) }", (1.0, 0.0, 0.0))
+    geo_want("rotate about f.up turns +X to +Y",
+             r_dir is not None and abs(r_dir[0]) < 1e-9 and abs(r_dir[1] - 1) < 1e-9, str(r_dir))
 
     # build-time E-CAP: metric gap on a curved/non-metric surface rejects at eval
     try:

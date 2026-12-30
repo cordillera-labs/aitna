@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import * as THREE from "three";
 import { InstantSliders } from "../../src/instant.js";
-import { program, SliderLink } from "../../src/slider-link.mjs";
+import { followed, program, SliderLink } from "../../src/slider-link.mjs";
 import { DirectScene } from "../../src/three-target.js";
 
 const link = (over = {}) => ({
@@ -59,6 +59,28 @@ test("the link gives the rests, the materials and the table of each channel", ()
   assert.deepEqual(tracks.channels.t.joints["m::j"], [9, 9], "the table of the build stays");
   // a table whose channel is not in the program cannot follow
   assert.equal(l.at(() => 0, { channels: { u: { values: [0], joints: { "m::j": [1] } } } }), null);
+});
+
+test("the exact motion of a build follows the clock, and then the sliders of the link", () => {
+  assert.equal(followed(null), null);
+  const plain = { channels: {} };
+  assert.equal(followed(plain), plain);
+  // the build has a function for `m::j` and `m::other`, and the link has one for `m::j`
+  const curves = { joints: ["m::j", "m::other"], program: { ...link().program, params: ["t"],
+    steps: [["param", 0], ["add", 0, 0]], outputs: [1, 0], guards: [] } };
+  const own = followed({ samples: 2, curves,
+    channels: { t: { values: [0, 1], joints: { "m::j": [0, 2] } } } });
+  assert.deepEqual(own.follow(() => 0.25), { "m::j": 0.5, "m::other": 0.25 });
+  const l = new SliderLink(link({ program: { ...link().program, outputs: [4, 3] },
+    materials: { paint: { pbr: [], constants: [[0, 0, 1]] } } }));
+  const at = (p, tracks) => l.at((n) => ({ p, t: 0.5 })[n], tracks).tracks;
+  const first = at(3, own);
+  assert.deepEqual(first.follow(() => 0.25), { "m::j": 6.25, "m::other": 0.25 });
+  // a later value reads the functions of the build again, and not those of the value before it
+  const second = at(4, first);
+  assert.equal(second.own, own.follow);
+  assert.equal(second.follow(() => 0.25)["m::j"], 8.25);
+  assert.equal(first.follow(() => 0.25)["m::j"], 6.25, "the older pose stays");
 });
 
 // ---- the controller ------------------------------------------------------------

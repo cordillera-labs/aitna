@@ -2,7 +2,7 @@
 title: Rows and grids
 summary: Repeat a part in a row or in a grid, in space or on a face.
 heads: linear grid
-also: array, array modifier, pattern, linear pattern, rectangular pattern, for loop, repeat, duplicate, copies, spacing
+also: rows and columns, direction of a grid, plane, wall of holes, array, array modifier, pattern, linear pattern, rectangular pattern, for loop, repeat, duplicate, copies, spacing
 ---
 # Rows and grids
 
@@ -35,7 +35,11 @@ repeated_parts = shape {
 ## Rules
 
 - **In space, `offset:` is the step from one copy to the next.** `at:` is the place of the first copy: the row does not have its middle there.
-- A `grid` in space takes `gap:`, one number or two, and has its middle at `at:`.
+- **A `grid` in space lies flat: `cols` go along +X, and `rows` along +Y.** It has its middle at `at:`.
+- `gap:` of a `grid` is the step too, from the middle of one copy to the middle of the next, and not the free space between them. Two numbers are the
+  step along X and the step along Y: `gap: (0.1, 0.15)`.
+- **For a grid that stands up, in the XZ plane, turn the copies as one**: `weld(grid(…) of { … }) |> rotx(90°)`. The rows then go up. See
+  [holes in a front](../combine/cut.md#holes-in-the-front).
 - `on face` puts the copies on a face, and each one points out of it.
 - On a face, `spread: (8%..60%, 15%..85%)` says which part of the face to fill. `face @ (0.65..1, 0..1)` is a part of the face too.
 - `linear(count: 12) along route of { … }` follows a path, with both ends.

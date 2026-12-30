@@ -132,8 +132,8 @@ use crate::units;
 use crate::relations::{self, ReplacedKind};
 use crate::rigmath::DEFAULT_PERIOD;
 use crate::signature_table::ANGLE_ARGS;
-use crate::signatures::{arg_sort_error, angle_in_degrees, degrees_repair, needs_error, builds_mesh_named, builds_mesh_operand, fn_args_error, lone_list_error, operand_names, signature_error, strut_error, two_sizes,
-    UserCall, LONE_LIST, word_error, WITH_STRUT,
+use crate::signatures::{angle_in_degrees, arg_sort_error, degrees_repair, needs_error, builds_mesh_named, builds_mesh_operand, fn_args_error, lone_list_error, operand_names, signature_error, strut_error, two_sizes,
+    UserCall, LONE_LIST, connect_error, minus_error, number_for_vector, two_sides_error, rotate_axis_error, vector_args, MIRROR_AXIS, word_error, WITH_STRUT,
 };
 use crate::vecnorm::hypot2;
 use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, DISTANCE, EASE,
@@ -4845,6 +4845,9 @@ impl Sem {
             if let Some(msg) = arg_sort_error("fn", name, p, ann, sort.as_ref()) {
                 self.err_at(e.span, "E-SORT", msg.replace("this argument", "its default"));
             }
+            if ann_type(Some(ann)).sort == crate::types::ANGLE {
+                self.lint_plain_angle(&format!("the default of `{p}` of `{name}`"), e);
+            }
         }
         let circle = fn_defaults::circle(params, defaults);
         if let Some(e) = circle.first().and_then(|p| of(p)) {
@@ -8245,14 +8248,14 @@ impl Sem {
         Type::new(TEXTURE).with_facets(facets)
     }
 
-    /// `checker.py::_appearance_arith` — `+ - * /` (and unary `-`) with a
+    /// `checker.py::_appearance_arith` — `+ - * /` with a
     /// Texture or Material operand. Texture (plan §2.3, §2.5, ruling R5; step
     /// 2): `*`, `+` and `-` are the lifted ring operations. `*` needs one
     /// RESOLVED Scalar factor; `+` and `-` need two payloads that agree. `/`
-    /// and unary `-` are not texture operations. Material: no operator is
+    /// is no texture operation. Material: no operator is
     /// defined. A refusal returns the appearance operand's own sort, so a
     /// channel that reads the result does not cascade.
-    fn appearance_arith(&mut self, op: &str, lt: &Type, rt: &Type, unary: bool) -> Option<Type> {
+    fn appearance_arith(&mut self, op: &str, lt: &Type, rt: &Type) -> Option<Type> {
         let appearance = |t: &Type| t.sort == TEXTURE || t.sort == MATERIAL;
         let sort = if appearance(lt) {
             lt.sort.clone()
@@ -8270,15 +8273,6 @@ impl Sem {
                 ),
             );
             return Some(Type::new(&sort));
-        }
-        if unary {
-            self.err(
-                "E-SORT",
-                "unary `-` isn't defined on a Texture — write `-1 * t` for the negated \
-                 field, or `remap(t, 1, 0)` to invert a [0,1] mask"
-                    .into(),
-            );
-            return Some(Type::new(TEXTURE));
         }
         if op == "/" {
             self.err(
@@ -8348,7 +8342,18 @@ impl Sem {
             self.err("E-ARG", signature_error("boundary", items.len(), &[], &[]).unwrap_or_default());
         }
         match op {
-            "neg" | "-" => self.appearance_arith("-", &t, &Type::new(ANY), true).unwrap_or(t),
+            // `-x` is `x * -1` (DECISIONS, "A prefix minus is a multiplication by -1")
+            "neg" | "-" => {
+                if t.sort == TEXTURE {
+                    return self.appearance_arith("*", &t, &Type::new(SCALAR)).unwrap_or(t);
+                }
+                if !is_numeric(&t.sort)
+                    && ![VEC, RANGE, crate::types::BOOL, ANY, crate::types::EMPTY].contains(&t.sort.as_str())
+                {
+                    self.err("E-SORT", minus_error(&t.sort));
+                }
+                t
+            }
             "∂" | "boundary" => match t.sort.as_str() {
                 s if s == SOLID => Type::new(SURFACE).with_facets([CLOSED, INCIDENT]),
                 s if s == SURFACE => {
@@ -8427,7 +8432,7 @@ impl Sem {
             if lr || rr {
                 return self.infer_range_arith(op, &lt, &rt, lr, rr);
             }
-            if let Some(appearance) = self.appearance_arith(op, &lt, &rt, false) {
+            if let Some(appearance) = self.appearance_arith(op, &lt, &rt) {
                 return appearance;
             }
             // arithmetic over numerics — KIND ARITHMETIC (opsem §3.8 "DOF units
@@ -9158,6 +9163,17 @@ impl Sem {
             }
             self.lint_plain_angles(h, pos, named);
             self.check_prim_arg_sorts(h, pos, named);
+            for (i, name) in vector_args(h, pos.len(), &words) {
+                let by_name = named_get(named, name);
+                let Some(e) = by_name.or_else(|| pos.get(i)) else { continue };
+                if is_numeric(&self.infer_quiet(e).sort) {
+                    let what = match by_name {
+                        Some(_) => format!("the `{name}:` of `{h}`"),
+                        None => format!("this argument of `{h}`"),
+                    };
+                    self.err_at(e.span, "E-SORT", number_for_vector(&what));
+                }
+            }
         }
         // The stamping family's `by:` seat selector (§C) takes a BARE port name:
         // the port resolves per copy in the STAMPED shape, so an inline selector
@@ -9197,17 +9213,24 @@ impl Sem {
             // piped subject as `pos[0]`: that spelling reaches the realizer as
             // "unsupported transform 'mirror'", so refusing it at check time is the
             // point, not a casualty.
+            let word = |p: &Expr| matches!(&p.kind, ExprKind::Name(n) if matches!(n.as_str(), "x" | "y" | "z"));
+            let mut body = false;
             for p in pos {
                 // The axis word, also when a body has this name.
-                if pos.len() == 1 && matches!(&p.kind, ExprKind::Name(n) if matches!(n.as_str(), "x" | "y" | "z")) {
+                if pos.len() == 1 && word(p) {
                     continue;
                 }
                 let sort = self.infer_quiet(p).sort;
                 if matches!(sort.as_str(), "Solid" | "Surface" | "Path" | "Group") {
                     let msg = self.body_rides_of_msg("mirror");
                     self.err_at(p.span, "E-ARG", msg);
+                    body = true;
                     break;
                 }
+            }
+            let axis = named_get(named, "axis").or_else(|| pos.first().filter(|_| pos.len() == 1));
+            if let Some(a) = axis.filter(|a| !body && !word(a)) {
+                self.err_at(a.span, "E-ARG", MIRROR_AXIS.into());
             }
         } else if STAMP_HEADS.contains(&h) {
             for p in pos {
@@ -10010,6 +10033,23 @@ impl Sem {
                         );
                     }
                 }
+                if h == "rotate"
+                    && argts.get(1).is_some_and(|a| {
+                        !matches!(a.sort.as_str(), s if s == VEC || s == POINT || s == FRAME
+                            || s == ANY || s == crate::types::EMPTY)
+                    })
+                {
+                    let word = match &pos[2].kind {
+                        ExprKind::Name(w)
+                            if matches!(w.as_str(), "x" | "y" | "z")
+                                && self.lookup(w).is_none_or(|(form, _)| form == "dof") =>
+                        {
+                            w
+                        }
+                        _ => &argts[1].sort,
+                    };
+                    self.err_at(pos[2].span, "E-SORT", rotate_axis_error(word));
+                }
                 // `rotate(a, F, about: p)` states two pivots — the Frame already
                 // carries one (its origin). Refuse the conflict statically.
                 let axis_is_frame = h == "rotate"
@@ -10484,14 +10524,14 @@ impl Sem {
                 } else if sorts.len() > 1 {
                     self.err(
                         "E-SORT",
-                        format!("weld needs a UNIFORM group — got a mix of {}", sorts.iter().cloned().collect::<Vec<_>>().join(", ")),
+                        format!("weld needs a UNIFORM group — got a mix of {}. A `weld` is one solid: make a solid of each surface first (`extrude`, `thicken`)", sorts.iter().cloned().collect::<Vec<_>>().join(", ")),
                     );
                     t(SOLID, &[FACES, EDGES])
                 } else {
                     let s = sorts.iter().next().unwrap().clone();
                     if s == SURFACE {
                         if ops.iter().any(|o| o.sort == SURFACE && !o.has(PLANAR)) {
-                            self.err("E-CAP", "weld of surfaces folds coplanar PLANAR surfaces — a curved surface can't ∪-fold".into());
+                            self.err("E-CAP", "weld of surfaces folds coplanar PLANAR surfaces — a curved surface has no inside, so it can't ∪-fold. Give it a thickness first: `s |> thicken(0.01)`. To keep surfaces apart in one part, use `group`".into());
                         }
                         t(SURFACE, &[PLANAR, ONESIDED, EDGES])
                     } else if s != SOLID {
@@ -10691,6 +10731,16 @@ impl Sem {
                 } else {
                     &[]
                 };
+                if h == "connect" {
+                    for (i, p) in pos.iter().take(2).enumerate() {
+                        let ty = self.infer(p);
+                        // a layout with no body has the sort Group of an unknown element: its frames
+                        let frames = ty.sort == GROUP && ty.elem.as_deref().is_none_or(|e| e.sort == ANY);
+                        if !frames && ![FRAMESET, ANY, crate::types::EMPTY].contains(&ty.sort.as_str()) {
+                            self.err_at(p.span, "E-SORT", connect_error(i, &ty.sort));
+                        }
+                    }
+                }
                 if let (true, Some(w)) = (h == "connect", Self::clause(clauses, "with")) {
                     let w = match &w.kind {
                         ExprKind::Name(id) => self.resolve_let_expr(id).unwrap_or(w.clone()),
@@ -10802,6 +10852,9 @@ impl Sem {
                 }
                 for (_, a) in clauses {
                     self.infer(a);
+                }
+                if subj.sort != SURFACE && subj.sort != ANY && subj.sort != crate::types::EMPTY {
+                    self.err("E-SORT", two_sides_error(&subj.sort));
                 }
                 if subj.sort == SURFACE {
                     t(SURFACE, &[PLANAR, TWOSIDED, EDGES])
@@ -17067,7 +17120,7 @@ mod tests {
     #[test]
     fn bare_ring_part_is_wframesetpart() {
         assert_eq!(
-            wframesetpart("s = shape {\n  part b = ring(count:6)\n}\n"),
+            wframesetpart("s = shape {\n  part b = ring(count:6, radius: 1)\n}\n"),
             vec!["W-FRAMESET-PART"]
         );
     }
@@ -17078,7 +17131,7 @@ mod tests {
         // FrameSet — so it does NOT get the nudge (mirrors the reference's
         // `"of" in e.blocks or e.clause_expr.get("of")` guard).
         assert!(wframesetpart(
-            "s = shape {\n  part b = ring(count:6) of { cube(1) }\n}\n"
+            "s = shape {\n  part b = ring(count:6, radius: 1) of { cube(1) }\n}\n"
         )
         .is_empty());
     }
@@ -18469,8 +18522,8 @@ mod tests {
     }
 
     // The texture-sort plan, step 0 closed `0.5 * t` checking as a Scalar; step
-    // 2 (R5) makes `*`, `+`, `-` the lifted ring operations. `/` and a unary
-    // `-` stay E-SORT. Each mirrors a `run_tests.py` case.
+    // 2 (R5) makes `*`, `+`, `-` the lifted ring operations, and `-t` is
+    // `t * -1`. `/` stays E-SORT. Each mirrors a `run_tests.py` case.
     #[test]
     fn texture_ring_operations_and_their_refusals() {
         let shape = |chan: &str| {
@@ -18492,12 +18545,13 @@ mod tests {
             "roughness: t |> smoothstep(0.4, 0.6)",
             "base_colour: mix(c, (0, 0, 0), mask: smoothstep(t, 0.45, 0.55))",
             "normal: 0.5 * t + 0.25 * t",
+            "roughness: -t",
+            "base_colour: -c",
         ];
         for chan in clean {
             assert!(codes(&shape(chan)).is_empty(), "{chan}: {:?}", codes(&shape(chan)));
         }
         let refused = [
-            ("roughness: -t", "E-SORT"),
             ("roughness: t / 2", "E-SORT"),
             ("base_colour: c * c", "E-SORT"),
             ("base_colour: (0.9, 0.5, 0.5) * c", "E-SORT"),
@@ -19001,7 +19055,7 @@ mod tests {
         // a `count:` topology label is a geometry generator on ANY head, not just a
         // primitive — a param feeding it is baked at build time (E-ANIM). The bare
         // `ring(count: n)` frameset is the smallest reproduction.
-        let src = "s = shape {\n  param n: count in 3..8 = 6\n  part b = ring(count: n)\n  \
+        let src = "s = shape {\n  param n: count in 3..8 = 6\n  part b = ring(count: n, radius: 1)\n  \
                    animate n loop period: 1\n}\n";
         assert!(anim(src).contains(&"E-ANIM"));
     }
@@ -19804,7 +19858,7 @@ mod tests {
     fn port_variant_kind_mismatch() {
         let src = "pad_a = shape {\n  part a = cube(1)\n  anchor foot = frame((0,0,0))\n}\n\
                    pad_b = shape {\n  part b = cube(1)\n  anchor foot = point((0,0,0))\n}\n\
-                   s = shape {\n  part pads = ring(count:2) of [pad_a, pad_b]\n  \
+                   s = shape {\n  part pads = ring(count:2, radius: 1) of [pad_a, pad_b]\n  \
                    anchor seat = point((0,0,1))\n  attach pads to:seat by:foot\n}\n";
         assert_eq!(codes(src), vec!["E-PORT-VARIANT"]);
     }
@@ -19816,7 +19870,7 @@ mod tests {
     fn port_missing_variant_branch() {
         let src = "pad_a = shape {\n  part a = cube(1)\n  anchor foot = point((0,0,0))\n}\n\
                    pad_b = shape {\n  part b = cube(1)\n}\n\
-                   s = shape {\n  part pads = ring(count:2) of [pad_a, pad_b]\n  \
+                   s = shape {\n  part pads = ring(count:2, radius: 1) of [pad_a, pad_b]\n  \
                    anchor seat = point((0,0,1))\n  attach pads to:seat by:foot\n}\n";
         assert_eq!(codes(src), vec!["E-PORT-MISSING"]);
     }
@@ -19840,7 +19894,7 @@ mod tests {
     #[test]
     fn port_placed_frame_binder_unused_is_clean() {
         let src = "s = shape {\n  part pad = cube(1)\n  anchor seat = point((0,0,1))\n  \
-                   part fam = place(ring(count:4)) of { f: Frame -> pad }\n  \
+                   part fam = place(ring(count:4, radius: 1)) of { f: Frame -> pad }\n  \
                    attach fam to:seat by:foot\n}\n";
         assert!(!codes(src).contains(&"E-PORT-PLACED"));
     }
@@ -19849,7 +19903,7 @@ mod tests {
     #[test]
     fn port_placed_index_binder_is_clean() {
         let src = "s = shape {\n  part pad = cube(1)\n  anchor seat = point((0,0,1))\n  \
-                   part fam = place(ring(count:4)) of { i: index -> pad }\n  \
+                   part fam = place(ring(count:4, radius: 1)) of { i: index -> pad }\n  \
                    attach fam to:seat by:foot\n}\n";
         assert!(!codes(src).contains(&"E-PORT-PLACED"));
     }

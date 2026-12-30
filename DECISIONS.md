@@ -2336,6 +2336,35 @@ its own entry, not as a pun on `*`.
 refusal is loud, so any author who wants an accidental arm will surface
 immediately with a clear E-SORT in hand.
 
+## A prefix minus is a multiplication by -1, and it touches its operand (RULED 2026-12-30)
+
+The rule holds for each sort that has the multiplication, and not for vectors alone, so an author learns it once.
+The sign always touches its operand.
+
+- **One law.** `-x` is `x * -1` on each sort that `*` scales by a number: the numeric sorts, `Vec`, `Range`
+  and `Texture`. Both kernels lower it to the multiplication, so no sort has a second rule. Another sort is
+  `E-SORT` in the checker. Before this, `-v` and `-cube(1)` passed the checker and stopped the export.
+- **This changes ruling R5 of the texture sort** for one point: `-t` was `E-SORT`, with `-1 * t` as the repair.
+- **It adds no arm to the table of vector arithmetic** (the entry above): `Vec × Scalar` is in it.
+- **The operand is glued.** The parser refuses `- x`. An infix minus takes each spacing. A space never
+  selects one of two meanings: with a left operand the sign is infix, and with none it is prefix.
+- **Measured.** The repo has 1,275 `.aitna` files with 10,797 prefix minuses, and none has a space. So no
+  program moves.
+
+## One number is no vector, a `ring` has a radius and a `mirror` has a plane (RULED 2026-12-30)
+
+A call that builds something other than what it says, with no message, is an error with its repair.
+
+- **One number is no vector.** `move(1)` moved by `(1, 1, 1)`, and `frame(normal: 1)` had the diagonal as its
+  direction. `vocab.VECTOR_ARGS` lists each vector of a built-in head, and one number there is `E-SORT` in both
+  checkers. In both builds `_v3` and `Val::v3` refuse a number, so no argument can bring the rule back in silence.
+- **One number stays legal where it is a uniform size or step:** `scale(2)`, `cube(1)`, the `gap:` of a `grid`,
+  and each length or coordinate of a layout on a face or along a path.
+- **`ring` needs `radius:`** (`E-ARG`). Without it each copy was in one place. A `radial` with no radius is legal:
+  its copies turn about the axis.
+- **`mirror` needs its plane** (`E-ARG`). `mirror()` and `mirror(1)` reflected in `x`, a plane that nobody gave.
+- **Measured.** No program of the repo uses one of the three, so no program moves.
+
 ## The lean build tier is retired — one crate, one build, serde required (RATIFIED 2026-08-02)
 
 **Decision.** `aitna-core`'s `serde` feature is deleted; `serde`/`serde_json`
@@ -3511,12 +3540,8 @@ to every leaf and is applied once at the end, so a part attached at an angle
 negative costs one profile realize and the old fold runs unchanged; a false
 positive would be a correctness bug, so every test is `==`, never a tolerance.
 
-**The standalone weld path does NOT get the recognition.** `realize_in`'s
-`Geo::Weld` arm is `_join` CONCATENATION parity with the reference: `_join` is
-`bpy.ops.object.join`, not a boolean, so overlapping leaves keep both shells
-and every graded metric reads the concatenation. A 2-D union there would move
-the volume by exactly the overlap. The recognition belongs only where the
-group must become one clean kernel OPERAND.
+**The standalone weld path gets it too, since 2026-12-30** ("`weld` makes one solid"). Before, it was a
+concatenation of meshes, and the recognition was for an operand alone.
 
 **Provenance is reproduced by REGION, not triangle for triangle** — no
 re-triangulation can do the latter. A cap triangle takes the provenance of the
@@ -6475,12 +6500,22 @@ Plan: [agent-plans/2026-12-30-named-choices.md](agent-plans/2026-12-30-named-cho
 **Why.** Silence must be a choice that an author made and can read. A typo that does nothing, a directive that hides
 each code, and one row for many findings all hide a finding that nobody looked at (AF-37).
 
-## `weld` makes one solid (RATIFIED by the user, 2026-12-30)
+## `weld` makes one solid (RULED 2026-12-30)
 
-A plain `weld` is the union of its solids, as the semantics always said. Both kernels only joined the meshes, so
-the walls inside stayed: glass showed them, a mass counted the overlap twice, and the seam had no edge to bevel.
-An operand that is not a closed solid is an error with a repair in its text. Bodies that do not touch stay two
-bodies in one part.
+One mesh that is not one solid has no meaning for an author. The spec said `∪`-fold, and both kernels put the meshes together instead. The kernels
+follow the spec now. Before, glass showed the walls inside, a mass counted the overlap twice, and a
+seam had no edge to bevel.
+
+- **The rule.** `weld(a, b, …)` is `a ∪ b ∪ …`. Walls inside are gone. Items that do not touch stay two
+  bodies in one part, as `∪` gives them. Each face keeps the material and the name of its item.
+- **An open surface has no inside,** so a `weld` of one is refused (`E-SORT`, `E-CAP`). `group` keeps
+  things apart in one part.
+- **This ends the ruling of 2026-08-05** ("`_join` parity"), which made the port follow the reference and
+  not the spec.
+- **What moved.** Of 48 files with a `weld`, six: `desk_fan`, `turnstile`, `spiral_conduit`,
+  `millipede_declared`, `woodland_camo_jerrycan` and `weld_probe`, with 29 parts in all. Volumes fall by
+  0.3 % to 39 %, by the overlap that counted twice. The black areas on two of them are gone. The
+  pictures of the six were approved on 2026-12-30.
 
 ## `finish [a, b, c] with: …` paints each entry, and a list of materials cycles (RATIFIED by the user, 2026-12-30)
 
@@ -6518,7 +6553,7 @@ names below and on default values for the params of a `fn`: "yes to both, new na
 - **A brushed metal is a finish ON a metal:** `mat.brushed(colour, roughness, metal: mat.brass)`. The lines cover the metal, and the
   metal gives the weight and the look of a broken face. With no `metal:` it is steel, and the page says so.
 
-**Why these names.** They are what four cold authors wrote (round r61, 2 Haiku and 2 Sonnet, one shot each), who knew only that a library exists:
+**Why these names.** They are what four cold authors wrote (round r62, 2 Haiku and 2 Sonnet, one shot each), who knew only that a library exists:
 
 | | what the authors wrote | the first draft |
 |---|---|---|
