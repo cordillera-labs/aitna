@@ -42,6 +42,16 @@ block_let_named_head_captures_nothing.aitna CLEAN
 body_let_holding_a_fn_named_after_head.aitna E-SHADOW-HEAD
 boolean_surface_solid.aitna E-SORT
 boundary_two_args.aitna E-ARG
+break_map_over_pieces.aitna E-ARG
+break_of_a_let.aitna E-ARG
+break_of_a_list.aitna CLEAN
+break_of_a_part.aitna CLEAN
+break_of_a_sheet.aitna E-SORT
+break_two_times.aitna E-ARG
+break_with_a_bevel.aitna E-ARG
+break_with_a_solid.aitna E-ARG
+break_with_a_wrong_setting.aitna E-ARG
+break_with_no_setting.aitna CLEAN
 bridge_one_arg.aitna E-ARG
 cap_at_enum.aitna E-ARG
 cap_binding_without_host.aitna CLEAN

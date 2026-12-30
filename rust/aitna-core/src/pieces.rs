@@ -163,7 +163,8 @@ fn pieces(parts: &[&Solid<'_>], cracks: &serde_json::Value, place: &Mat4) -> Res
     for cell in crate::realize::fracture_cells(lo, hi, &cracks)? {
         let mut fragments = Vec::new();
         for w in &wholes {
-            if let Some(mesh) = crate::csg::boolean(&w.mesh, &cell, "intersect")? {
+            let cut = crate::csg::boolean(&w.mesh, &cell, "intersect");
+            if let Some(mesh) = cut.map_err(|why| format!("part `{}` does not break: {why}", parts[w.part].id))? {
                 fragments.push(fragment(parts[w.part], w, mesh));
             }
         }
@@ -249,7 +250,7 @@ fn cut_uv(whole: &Mesh, cut: &Mesh, source: &[Option<u32>], uv: &[[f64; 2]]) -> 
 /// cross each other (a `weld` with no `fillet:`), and a cut needs the one solid that they make.
 fn solid_mesh(geo: &serde_json::Value) -> Result<Mesh, String> {
     let mesh = crate::realize::realize_value(geo)?.ok_or("it is empty")?;
-    if copies(0, &mesh).iter().all(|w| crate::csg::operand_passes_gate(&w.mesh)) {
+    if mesh.is_kernel_output() || copies(0, &mesh).iter().all(|w| crate::csg::operand_passes_gate(&w.mesh)) {
         return Ok(mesh);
     }
     let geo: Geo = serde_json::from_value(geo.clone()).map_err(|e| e.to_string())?;
@@ -262,6 +263,9 @@ fn copies(part: usize, mesh: &Mesh) -> Vec<Whole> {
         let tris = of.iter().map(|&t| mesh.tris[t as usize]).collect();
         let mut m = Mesh { pos: mesh.pos.clone(), tris, field: mesh.field.clone(), ..Mesh::default() };
         m.set_prov((0..of.len() as u32).map(|i| PROV_BAND + i).collect());
+        if mesh.is_kernel_output() {
+            m.mark_kernel_output(); // the kernel takes its own output back (`csg::to_kernel`)
+        }
         Whole { part, copy, mesh: m, of }
     };
     let all = 0..mesh.tris.len() as u32;

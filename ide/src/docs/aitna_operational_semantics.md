@@ -2877,6 +2877,30 @@ or a part of an instance. A finish of a side or of a region covers faces and add
 kg·m². `inertia` is about the centre of mass, in the axes of the asset at the rest pose:
 `[xx, yy, zz, xy, yz, zx]`, the entries of the tensor.
 
+### 7.3 The pieces of a break
+
+`break T with: fracture(…)`: `T` is a part of the shape, a list of parts, or `all`. The statement
+changes no part. It says how the parts break, for a consumer that can use the pieces.
+
+- Let `B` be the box of all parts of `T` together, in the frame of the shape before a joint moves
+  them. `fracture(…)` gives its cells `C₁ … Cₙ` over `B`, as for one solid with the box `B`.
+- Piece `i` is `{ P ∩ Cᵢ : P in T }` without the empty ones: one rigid body. A cell with no solid in
+  it gives no piece. At `gap: 0` the pieces of `P` fill `P`, so their masses add up to the mass of `P`.
+- A face of a piece that lies on `P` keeps the finish that it has on `P`. A face that the cut makes
+  shows the material that fills `P` (§7.2). A face that the author cuts belongs to `P`.
+- The mass, the centre and the inertia of a piece are those of its solids together. A solid whose
+  material has no density gives the piece no mass.
+- All parts of one `break` have the same owner in the rig. Else it is `E-ARG`: one body cannot hold
+  two parts that move against each other. A part breaks one time (`E-ARG`).
+- A name of an instance stands for all its parts. A `break` in a sub-shape goes with each instance.
+  If the outer shape breaks the same part, the outer one replaces it.
+- A `fracture` with no `dist:` is `voronoi` if it has `count:` or `seed:`, else `grid`.
+- `map` over the pieces of a `fracture` is `E-ARG`: they exist only in the mesh. A boolean `∖` or `∩`
+  of a `fracture` is the boolean of each piece, so pieces that touch can be cut.
+
+`aitna review --json` writes `breaks`: for each `break` its `parts` and its `pieces`, each with
+`parts`, `volume`, `mass`, `centre` and `inertia`, or `why` there is no mass.
+
 ## 8. Diagnostics contract
 
 Every rejection is one of a closed set of **codes**, each localized (line, col)
