@@ -45,6 +45,8 @@ pub struct Decal {
     pub tex: Option<Value>,
     /// The whole `MaterialDef`: a decal covers each channel of its host.
     pub mat: Value,
+    /// The identity of the decal material (`finish::mat_identity`).
+    pub mid: String,
     marks: Vec<Mark>,
     /// The axis of the wall that holds the marks. A flat face has none.
     axis: Option<Vec3>,
@@ -123,6 +125,7 @@ impl Decal {
             color: v3(bc).unwrap_or([0.8, 0.8, 0.8]),
             tex: bc.filter(|v| crate::finish::is_texture(v)).cloned(),
             mat: mdef.clone(),
+            mid: crate::finish::mat_identity(mdef),
             marks,
             axis,
         })

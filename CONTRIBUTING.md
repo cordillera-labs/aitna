@@ -57,6 +57,14 @@ python3 -m aitna.test_fmath                             # Python must then match
 
 Never regold it from Python. A disagreement means the Python port drifted.
 
+CI runs the Rust tests with the profile `ci`: it is optimized, and it keeps the
+assertions and the overflow checks of a debug build. A full run of the core tests is
+faster with it, and a run of one test after a small change is faster without it:
+
+```bash
+cd rust && cargo nextest run --cargo-profile ci -p aitna-core   # all, as in CI
+```
+
 The grammar conformance harness pins the frozen grammar (see `spec/GRAMMAR_SPEC.md`).
 Run from the repo root, with the root on the path so the scripts can import `aitna`:
 
@@ -332,6 +340,23 @@ word of its own has a row in `_COVERAGE_FORMS`.
 
 The nightly workflow runs seeds that the baseline does not hold, and it is
 red for each finding whose key the baseline does not list.
+
+## An instant slider equals the full build
+
+The core gives a program from a slider to the numbers of the viewport (`rust/aitna-core/src/link.rs`).
+The law is: at each value of the slider, these numbers are those of a new build, to 1e-6.
+`rust/aitna-wasm/tests/slider_link.rs` holds it. CI runs three examples and 40 random programs. After a
+change to the evaluator, a material, a pattern or a joint, also run every example and 600 programs:
+
+```bash
+cd rust && cargo test -p aitna-wasm --release --test slider_link -- --ignored --nocapture
+```
+
+It takes about one minute after the build. A failure names the slider values and the first number that
+differs. Do not loosen the tolerance: make `link.rs` refuse the operation, or teach it.
+
+`ide/src/slider-link.mjs` is the twin of `Program::eval`. After a change to an operation, run
+`REGOLD=1 cargo test -p aitna-core --lib link::tests`, and then `npm run test:unit` in `ide/`.
 
 ## The `mesh_equiv` baseline and its tolerances (the ε tier)
 
