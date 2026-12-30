@@ -3110,18 +3110,39 @@ GEO_TIERS = {"off": 0, "standard": 1, "intensive": 2, "animation": 2,
 NOT_RUN = []
 
 
+def _form(raw, name, picked):
+    """The compiled asset without what no rule of the review reads: the materials and the
+    values of the params. Two options with one form have one review. `None` when the option
+    does not compile."""
+    try:
+        nodes, numbers = PK.prepare(raw, BASE_DIR, name, picked)
+        sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == name)
+        wire = IR.asset_to_json(IR.compile_ir(sd, dict(numbers), program=nodes, base_dir=BASE_DIR))
+    except Exception:  # noqa: BLE001 — the build of the option states the reason
+        return None
+    wire.pop("param_values", None)
+    for f in wire.get("finishes", []):
+        f.pop("material", None)
+    return json.dumps(wire, sort_keys=True)
+
+
 def option_advisories(src, mode, name, base):
     """The review of each OPTION that the build does not have, for each pick of the shape
     `name` (`param handle: Solid in <knob, lever> = knob`), one pick at a time: the count of
     the builds is the sum of the options and not their product. A row of `base`, the review of
-    the build itself, is not repeated. The Rust twin is `review/options.rs`.
+    the build itself, is not repeated. An option that changes materials alone adds nothing,
+    so it is not built (`_form`). The Rust twin is `review/options.rs`.
 
     IT CLEARS THE SCENE AND BUILDS THE MODEL FOR EACH OPTION."""
     global PROGRAM
     kept, raw, out = PROGRAM, parse(src), []
     told = {(a["code"], tuple(a["parts"]), a["msg"]) for a in base}
     try:
-        for param, option in PK.other_options(raw, name):
+        others = PK.other_options(raw, name)
+        form = _form(raw, name, {}) if others else None
+        for param, option in others:
+            if form is not None and _form(raw, name, {param: option}) == form:
+                continue
             PROGRAM, numbers = PK.prepare(raw, BASE_DIR, name, {param: option})
             sd = next(n for n in PROGRAM if isinstance(n, A.ShapeDef) and n.name == name)
             clear_scene()

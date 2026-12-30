@@ -6,6 +6,7 @@
 //! is the sum of the options and not their product.
 //!
 //! A row that the build itself has is not repeated, so the answer holds what an option adds.
+//! An option that changes materials alone adds nothing, so it is not built ([`Target::form`]).
 //! `aitna/bpy/render.py::option_advisories` is the reference side.
 
 use std::path::Path;
@@ -79,6 +80,23 @@ impl Target<'_> {
         Ok(review(&ir, body, self.tier, &declines, Some(&motion), self.opts).advisories)
     }
 
+    /// The compiled asset without what no rule of the review reads: the materials and the
+    /// values of the params. Two options with one form have one review.
+    fn form(&self, values: &Map<String, Value>) -> Result<Value, String> {
+        let text = Value::Object(values.clone()).to_string();
+        let b = picks::open(self.src, self.path, self.shape, &text, self.base_dir, self.resolver)
+            .map_err(|e| e.to_string())?;
+        let (shape, body) = crate::ide::pick_shape(&b.program, self.path, self.shape)?;
+        let mut ir = crate::compile::compile_static_with_params(
+            shape, body, self.src, Some(self.path), &b.params, &b.program, self.base_dir, &b.resolver,
+        )?;
+        ir.param_values.clear();
+        for f in ir.finishes.iter_mut().filter_map(Value::as_object_mut) {
+            f.remove("material");
+        }
+        serde_json::to_value(&ir).map_err(|e| e.to_string())
+    }
+
     /// The advisories of the build itself.
     pub fn build(&self) -> Result<Vec<Advisory>, String> {
         self.run(&picks::values_from_json(self.values)?)
@@ -91,10 +109,14 @@ impl Target<'_> {
         }
         let values = picks::values_from_json(self.values).unwrap_or_default();
         let mut out = Vec::new();
-        for (param, option) in picks::other_options(self.src, self.path, self.shape, &values) {
+        let others = picks::other_options(self.src, self.path, self.shape, &values);
+        let form = if others.is_empty() { None } else { self.form(&values).ok() };
+        for (param, option) in others {
             let mut v = values.clone();
             v.insert(param.clone(), json!(option));
-            let (advisories, error) = match self.run(&v) {
+            let same = form.is_some() && self.form(&v).ok() == form;
+            let made = if same { Ok(Vec::new()) } else { self.run(&v) };
+            let (advisories, error) = match made {
                 Ok(a) => (a.into_iter().filter(|a| !base.contains(a)).collect(), None),
                 Err(e) => (Vec::new(), Some(e)),
             };
@@ -134,5 +156,27 @@ mod tests {
         let out = run("{\"p\": \"bar\"}");
         assert_eq!(out[0].option, "pin");
         assert!(out[0].advisories.iter().all(|a| a.code != "W-OVERLAP"));
+    }
+
+    /// A pick of a colour or of a material does not change the form. A pick that also moves a
+    /// piece does.
+    #[test]
+    fn an_option_that_changes_a_material_has_the_form_of_the_build() {
+        let same = |part: &str| {
+            let src = format!(
+                "let red: Vec3 = (0.5, 0, 0)\nlet blue: Vec3 = (0, 0, 0.5)\nm = shape {{\n  \
+                 param c: Vec3 in <red, blue> = red\n  part a = {part}\n  \
+                 finish a with: material(base_colour: c)\n}}\n"
+            );
+            let none = Resolver::default();
+            let t = Target {
+                src: &src, path: "m.aitna", shape: None, values: "", base_dir: None, resolver: &none,
+                tier: Tier::Animation, opts: Options::default(),
+            };
+            let pick = |c: &str| t.form(json!({ "c": c }).as_object().unwrap()).unwrap();
+            pick("red") == pick("blue")
+        };
+        assert!(same("cube(0.2)"));
+        assert!(!same("cube(0.2) |> move(c)"));
     }
 }
