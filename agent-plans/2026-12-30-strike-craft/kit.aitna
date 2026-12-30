@@ -1,0 +1,24 @@
+# Shared shapes of the stage 1 sketches. +Y is the bow, +Z is up, +X is starboard. Metres.
+fn mixn(a: Scalar, b: Scalar, t: Scalar): Scalar = a + (b - a) * t
+# a hull section across Y: a chamfered block. `tt` and `bt` are the half widths of the top and the bottom flat.
+fn cut(y: Scalar, half: Scalar, lo: Scalar, hi: Scalar, tt: Scalar, bt: Scalar, ct: Scalar, cb: Scalar): Surface =
+  polygon([(-bt, lo), (bt, lo), (half, lo + cb), (half, hi - ct), (tt, hi), (-tt, hi), (-half, hi - ct), (-half, lo + cb)]) |> rotx(0.25◌) |> move((0, y, 0))
+# a wing section across X: le and te are the edges along Y, thick is the depth
+fn foil(x: Scalar, le: Scalar, te: Scalar, thick: Scalar, z: Scalar): Surface = {
+  let c: Scalar = le - te
+  result polygon([(le, z - 0.12 * thick), (le, z + 0.12 * thick), (le - 0.16 * c, z + 0.5 * thick), (te + 0.34 * c, z + 0.5 * thick), (te, z + 0.12 * thick), (te, z - 0.12 * thick), (te + 0.34 * c, z - 0.5 * thick), (le - 0.16 * c, z - 0.5 * thick)]) |> rotx(0.25◌) |> rotz(0.25◌) |> move((x, 0, 0))
+}
+# a side outline (y, z) as a slab about x = 0
+fn slab(outline: Surface, width: Scalar, chamfer: Scalar): Solid =
+  outline |> extrude(width) |> bevel(chamfer) |> move((0, 0, -width / 2)) |> rotx(0.25◌) |> rotz(0.25◌)
+fn rod(a: Vec, b: Vec, r: Scalar): Solid = sweep(disc(r)) along (segment(a, b))
+# an engine bell that opens to -Y, throat at the origin
+fn bell(r: Scalar, len: Scalar): Solid = revolve(polyline([(0.5 * r, 0, 0), (0.62 * r, 0, 0), (0.88 * r, 0, 0.45 * len), (r, 0, len), (0.92 * r, 0, len), (0.78 * r, 0, 0.45 * len), (0.5 * r, 0, 0.1 * len), (0.5 * r, 0, 0)])) |> rotx(0.25◌)
+# a box truss along +X from 0 to len
+fn truss(len: Scalar, w: Scalar, h: Scalar, r: Scalar, bays: Scalar) = group([
+  map(count: 2) of { s: index -> map(count: 2) of { q: index -> rod((0, (s - 0.5) * w, (q - 0.5) * h), (len, (s - 0.5) * w, (q - 0.5) * h), r) } },
+  map(count: bays) of { i: index -> group([
+    rod((i * len / bays, -w / 2, h / 2), ((i + 1) * len / bays, w / 2, h / 2), 0.6 * r),
+    rod((i * len / bays, w / 2, -h / 2), ((i + 1) * len / bays, -w / 2, -h / 2), 0.6 * r),
+    rod((i * len / bays, w / 2, -h / 2), ((i + 1) * len / bays, w / 2, h / 2), 0.6 * r),
+    rod((i * len / bays, -w / 2, h / 2), ((i + 1) * len / bays, -w / 2, -h / 2), 0.6 * r)]) }])

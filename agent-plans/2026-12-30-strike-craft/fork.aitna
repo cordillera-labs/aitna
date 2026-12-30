@@ -1,0 +1,26 @@
+import "kit" as k
+# C: a great wheel drum with a short hull. Heavy wings point forward past the bow, like a fork, and open to a forward sweep.
+c_wing = shape {
+  param atmosphere: ratio in 0..1 = 1
+  let arm_len: Scalar = 1.7
+  part arm = group([k.truss(arm_len, 0.8, 0.8, 0.06, 3), cyl(0.66, 1.0) |> bevel(0.1) |> move((arm_len, 0, 0))])
+  part blade = group([
+    loft([k.foil(0.5, 1.05, -0.95, 0.84, 0), k.foil(1.3, 1.05, -1.75, 0.84, 0), k.foil(6.0, 1.05, -1.55, 0.56, 0), k.foil(8.2, -0.45, -1.35, 0.26, 0)], ruled: true),
+    cyl(0.17, 2.6) |> bevel(0.05) |> roty(0.25◌) |> move((7.5, -1.45, 0))]) |> move((arm_len, 0, 0))
+  joint open = hinge arm to:(axis(segment((0, 0, -1), (0, 0, 1)))) -> q = 0.10 * (1 - atmosphere)
+  joint fold = hinge blade on open to:(axis(segment((arm_len, 0, -1), (arm_len, 0, 1)))) -> w = 1.44 - 0.98 * atmosphere
+}
+ship = shape {
+  param atmosphere: ratio in 0..1 = 1
+  part drum = cyl(2.15, 1.7) |> bevel(0.26) |> roty(0.25◌) |> move((0, -2.6, 0.2))
+  part rims = mirror(axis:x) of { annulus(1.35, 1.75) |> extrude(0.2) |> bevel(0.05) |> roty(0.25◌) |> move((0.82, -2.6, 0.2)) }
+  part hubs = mirror(axis:x) of { cyl(0.95, 0.8) |> bevel(0.14) |> roty(0.25◌) |> move((1.2, -2.6, 0.2)) }
+  part body = loft([k.cut(-2.0, 0.98, -1.0, 0.9, 0.6, 0.6, 0.35, 0.35), k.cut(3.1, 0.98, -0.95, 0.75, 0.6, 0.6, 0.35, 0.35), k.cut(4.2, 0.86, -0.75, 0.35, 0.6, 0.6, 0.22, 0.25)], ruled: true)
+  part chin = loft([k.cut(-0.2, 0.7, -1.35, -0.8, 0.7, 0.5, 0.05, 0.2), k.cut(2.6, 0.9, -1.75, -0.8, 0.9, 0.62, 0.05, 0.28), k.cut(3.7, 0.9, -1.45, -0.8, 0.9, 0.62, 0.05, 0.22)], ruled: true)
+  part drive = loft([k.cut(-6.0, 0.80, -0.66, 1.0, 0.5, 0.5, 0.34, 0.34), k.cut(-4.0, 1.05, -0.95, 1.35, 0.62, 0.62, 0.45, 0.45)], ruled: true)
+  part bells = group([k.bell(0.80, 1.1) |> move((0, -5.9, 0.17))])
+  part cabin = loft([k.cut(0.3, 0.52, 0.6, 1.95, 0.34, 0.52, 0.22, 0.05), k.cut(2.0, 0.52, 0.6, 1.80, 0.34, 0.52, 0.22, 0.05), k.cut(2.9, 0.44, 0.5, 0.9, 0.3, 0.44, 0.1, 0.05)], ruled: true) |> move((0.40, 0, 0))
+  part mast = group([k.rod((-0.55, 0.4, 0.8), (-0.55, -0.6, 6.2), 0.06), k.rod((-0.95, -0.4, 5.2), (-0.15, -0.4, 5.2), 0.035), k.rod((-0.95, -0.25, 4.5), (-0.15, -0.25, 4.5), 0.035), k.rod((-0.5, 1.5, 0.7), (-0.55, -0.1, 3.7), 0.03)])
+  part gun = group([cyl(0.4, 0.3) |> move((0, 1.5, -1.8)), cube((0.8, 1.2, 0.45)) |> bevel(0.1) |> move((0, 1.5, -2.1)), mirror(axis:x) of { k.rod((0.22, 2.0, -2.1), (0.22, 5.0, -2.1), 0.075) }])
+  part wings = mirror(axis:x) of { c_wing(atmosphere: atmosphere) |> move((1.58, -2.6, 0.2)) }
+}

@@ -1,0 +1,27 @@
+import "kit" as k
+# B: a tall narrow keel. The wings stand up like a sail and fall to level.
+b_wing = shape {
+  param atmosphere: ratio in 0..1 = 1
+  let arm_len: Scalar = 1.8
+  part arm = group([k.truss(arm_len, 1.5, 0.30, 0.05, 3), cyl(0.24, 3.0) |> bevel(0.05) |> rotx(0.25◌) |> move((arm_len, 0, 0))])
+  part panel_in = group([loft([k.foil(0.28, 1.9, -2.3, 0.40, 0), k.foil(3.0, 1.0, -2.6, 0.32, 0)], ruled: true), cyl(0.14, 2.6) |> rotx(0.25◌) |> move((3.12, -0.8, 0))]) |> move((arm_len, 0, 0))
+  part panel_out = loft([k.foil(3.28, 1.0, -2.6, 0.28, 0), k.foil(6.4, -0.9, -3.0, 0.12, 0)], ruled: true) |> move((arm_len, 0, 0))
+  joint rise = hinge arm to:(axis(segment((0, 1, 0), (0, -1, 0)))) -> q = 1.40 * (1 - atmosphere) + 0.12 * atmosphere
+  joint level = hinge panel_in on rise to:(axis(segment((arm_len, 1, 0), (arm_len, -1, 0)))) -> w = 0.17 - 0.21 * atmosphere
+  joint crook = hinge panel_out on level to:(axis(segment((arm_len + 3.12, 1, 0), (arm_len + 3.12, -1, 0)))) -> c = 0.10 - 0.22 * atmosphere
+}
+ship = shape {
+  param atmosphere: ratio in 0..1 = 1
+  part core = k.slab(polygon([(-4.4, -1.9), (-3.4, -3.3), (0.6, -3.7), (2.4, -3.0), (2.4, -0.6), (1.5, 0.3), (1.5, 1.35), (8.6, 1.70), (9.2, 2.1), (8.2, 2.75), (2.6, 3.3), (1.6, 3.9), (-3.0, 3.6), (-4.4, 2.5)]), 1.05, 0.16)
+  part cheeks = k.slab(polygon([(-4.0, -1.2), (-2.8, -2.2), (0.2, -2.4), (0.6, -0.4), (0.6, 2.2), (0.0, 3.0), (-2.7, 2.8), (-4.0, 1.9)]), 1.95, 0.24)
+  part boom_armour = k.slab(polygon([(2.4, 1.62), (5.4, 1.75), (5.9, 2.2), (5.3, 2.7), (2.4, 2.98)]), 1.5, 0.16)
+  part foot = k.slab(polygon([(-2.6, -3.1), (0.5, -3.35), (1.8, -2.85), (1.8, -2.5), (-2.6, -2.5)]), 1.7, 0.14)
+  part drive = k.slab(polygon([(-6.0, -1.5), (-4.2, -1.8), (-4.2, 2.6), (-6.0, 2.3)]), 1.35, 0.18)
+  part bells = map(count: 3) of { i: index -> k.bell(0.56, 1.0) |> move((0, -5.95, -0.86 + 1.26 * i)) }
+  part bridge = loft([k.cut(5.9, 0.40, 2.3, 3.16, 0.22, 0.40, 0.3, 0.02), k.cut(6.8, 0.38, 2.2, 3.06, 0.20, 0.38, 0.3, 0.02), k.cut(8.4, 0.26, 2.0, 2.44, 0.12, 0.26, 0.1, 0.02)], ruled: true)
+  part mast = group([k.rod((0.0, -0.4, -3.4), (0.0, -1.0, -7.0), 0.055), k.rod((0, 0.4, -3.4), (0, -0.75, -5.6), 0.03), k.rod((-0.5, -0.86, -6.2), (0.5, -0.86, -6.2), 0.035)])
+  part gun = group([cube((0.74, 1.6, 0.66)) |> bevel(0.1) |> move((0, 2.7, -1.5)), k.rod((0, 3.4, -1.45), (0, 7.4, -1.45), 0.09)])
+  part whisker = group([k.rod((-0.3, 1.2, 3.6), (-0.3, 0.7, 6.0), 0.04)])
+  part roots = mirror(axis:x) of { cube((0.4, 1.9, 0.6)) |> bevel(0.1) |> move((1.05, -1.6, 0.6)) }
+  part wings = mirror(axis:x) of { b_wing(atmosphere: atmosphere) |> move((1.28, -1.6, 0.6)) }
+}

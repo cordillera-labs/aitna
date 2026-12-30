@@ -1,0 +1,30 @@
+import "kit" as k
+# A: a long neck with a blunt head. Slender wings lie aft along the drive and swing out on trusses.
+a_wing = shape {
+  param atmosphere: ratio in 0..1 = 1
+  let arm_len: Scalar = 2.2
+  part arm = group([k.truss(arm_len, 0.62, 0.34, 0.045, 4), cyl(0.38, 0.62) |> bevel(0.06) |> move((arm_len, 0, 0))])
+  part blade = group([
+    loft([k.foil(0.30, 1.00, -0.50, 0.40, 0), k.foil(2.4, 0.92, -0.44, 0.32, 0), k.foil(7.6, 0.40, -0.22, 0.12, 0)], ruled: true),
+    cube((0.22, 2.0, 0.26)) |> bevel(0.07) |> move((7.7, 0.12, 0)),
+    k.rod((3.2, 0.6, 0), (3.2, 1.9, 0), 0.07)]) |> move((arm_len, 0, 0))
+  joint swing = hinge arm to:(axis(segment((0, 0, -1), (0, 0, 1)))) -> q = atmosphere * 1.56 - 1.42
+  joint fold = hinge blade on swing to:(axis(segment((arm_len, 0, -1), (arm_len, 0, 1)))) -> w = -0.15 - 0.30 * atmosphere
+}
+ship = shape {
+  param atmosphere: ratio in 0..1 = 1
+  part beam = loft([k.cut(-5.0, 0.52, -0.42, 0.50, 0.32, 0.32, 0.2, 0.2), k.cut(7.4, 0.36, -0.34, 0.30, 0.22, 0.22, 0.14, 0.14)], ruled: true)
+  part head = loft([k.cut(6.9, 0.46, -0.52, 0.42, 0.30, 0.30, 0.18, 0.18), k.cut(7.4, 0.72, -0.84, 0.60, 0.42, 0.46, 0.28, 0.28), k.cut(8.8, 0.68, -0.84, 0.46, 0.40, 0.46, 0.24, 0.26), k.cut(10.0, 0.48, -0.74, -0.24, 0.34, 0.34, 0.12, 0.14)], ruled: true)
+  part brow = loft([k.cut(7.3, 0.28, 0.4, 0.96, 0.16, 0.28, 0.2, 0.02), k.cut(8.0, 0.26, 0.3, 0.86, 0.14, 0.26, 0.2, 0.02), k.cut(8.9, 0.18, 0.2, 0.46, 0.10, 0.18, 0.06, 0.02)], ruled: true) |> move((0.16, 0, 0))
+  part shoulders = loft([k.cut(-3.5, 1.10, -0.92, 1.22, 0.60, 0.60, 0.42, 0.40), k.cut(-2.8, 1.50, -1.22, 1.62, 0.84, 0.84, 0.60, 0.54), k.cut(0.6, 1.50, -1.30, 1.46, 0.84, 0.84, 0.60, 0.54), k.cut(3.4, 0.74, -0.86, 0.56, 0.42, 0.46, 0.26, 0.28)], ruled: true)
+  part crest = loft([k.cut(-3.2, 0.46, 1.3, 2.46, 0.24, 0.46, 0.36, 0.1), k.cut(-1.4, 0.46, 1.3, 2.32, 0.24, 0.46, 0.36, 0.1), k.cut(0.3, 0.32, 1.2, 1.56, 0.18, 0.32, 0.08, 0.02)], ruled: true)
+  part drive = loft([k.cut(-7.4, 0.84, -0.70, 0.84, 0.46, 0.46, 0.36, 0.36), k.cut(-6.8, 1.06, -0.92, 1.06, 0.60, 0.60, 0.44, 0.44), k.cut(-5.0, 1.06, -0.92, 1.06, 0.60, 0.60, 0.44, 0.44), k.cut(-4.6, 0.80, -0.66, 0.80, 0.46, 0.46, 0.32, 0.32)], ruled: true)
+  part bells = group([k.bell(0.72, 1.2) |> move((0, -7.3, 0.07))])
+  part radiator = k.slab(polygon([(-6.9, 0.9), (-5.0, 0.9), (-5.9, 2.7), (-8.0, 2.7)]), 0.14, 0.04)
+  part radiator_low = k.slab(polygon([(-6.8, -0.8), (-5.4, -0.8), (-6.0, -1.8), (-7.5, -1.8)]), 0.14, 0.04)
+  part tanks = cyl(0.27, 2.2) |> bevel(0.08) |> rotx(0.25◌) |> move((0.60, 5.0, -0.10))
+  part mast = group([k.rod((-0.30, -1.8, 2.0), (-0.30, -4.8, 5.9), 0.055), k.rod((-0.30, -0.8, 1.8), (-0.30, -3.55, 4.28), 0.03), k.rod((-0.9, -4.2, 5.12), (0.3, -4.2, 5.12), 0.035)])
+  part gun = group([cube((0.66, 1.8, 0.56)) |> bevel(0.1) |> move((0, 1.2, -1.44)), k.rod((0, 2.0, -1.50), (0, 5.8, -1.50), 0.10)])
+  part roots = mirror(axis:x) of { cube((0.5, 1.2, 0.9)) |> bevel(0.12) |> move((1.46, -0.8, 0.12)) }
+  part wings = mirror(axis:x) of { a_wing(atmosphere: atmosphere) |> move((1.70, -0.8, 0.12)) }
+}
