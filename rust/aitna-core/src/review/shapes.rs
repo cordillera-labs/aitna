@@ -9,11 +9,12 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use serde_json::Value;
 
+use super::solids::{Asked, Solid};
 use crate::csg::Crossing;
 use crate::realize::Mesh;
 
 /// The most bytes of meshes that stay. A shape over the limit is realized each time.
-const CAP: usize = 256 << 20;
+pub(super) const CAP: usize = 256 << 20;
 
 /// What the review reads of a mesh. A `Mesh` holds exact texture maps too, which cannot go
 /// to another thread, and no rule of the review reads them.
@@ -61,7 +62,13 @@ type Key = (Vec<u8>, bool);
 pub struct Shapes {
     /// Sorted by the key: a map is 2 kB more in the browser build.
     known: Mutex<Vec<(Key, Arc<OnceLock<Made>>)>>,
-    bytes: Mutex<usize>,
+    pub(super) bytes: Mutex<usize>,
+    /// `review/solids.rs`: each solid with the fingerprint of its mesh, and the measures
+    /// of two of them, sorted.
+    pub(super) solids: Mutex<Vec<(u64, Arc<Solid>)>>,
+    pub(super) asked: Mutex<Vec<(Asked, f64)>>,
+    /// The answers of [`Shapes::loft_crosses`].
+    lofts: Mutex<Vec<(Vec<u8>, Option<bool>)>>,
 }
 
 impl Shapes {
@@ -96,6 +103,17 @@ impl Shapes {
             }
         }
         cell
+    }
+
+    /// `make()`, or what it gave for an equal loft.
+    pub(super) fn loft_crosses(&self, loft: &Value, make: impl FnOnce() -> Option<bool>) -> Option<bool> {
+        let key = crate::realize::shape_key(1.0, loft, &[]);
+        if let Some((_, known)) = self.lofts.lock().unwrap().iter().find(|e| e.0 == key) {
+            return *known;
+        }
+        let out = make();
+        self.lofts.lock().unwrap().push((key, out));
+        out
     }
 
     /// Realize the shapes on all cores, so that [`Shapes::get`] finds them.
