@@ -136,6 +136,7 @@ fn cs(s: &Stmt) -> Value {
         StmtKind::Named { tag, name, value } => json!([tag_str(*tag), name, cx(value)]),
         StmtKind::Def { name, value } => json!(["def", name, cx(value)]),
         StmtKind::Emit(e) => json!(["emit", cx(e)]),
+        StmtKind::Break { subject, fracture } => json!(["break", cx(subject), cx(fracture)]),
         StmtKind::Finish {
             subject,
             material,

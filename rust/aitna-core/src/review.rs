@@ -231,6 +231,8 @@ pub struct Review {
     /// The pairs that `W-CLASH` reported, with the depth that the verdict rests
     /// on. The depth is evidence, like the depth of [`Review::overlap_pairs`].
     pub clashes: Vec<Clash>,
+    /// The pieces of each `break`.
+    pub breaks: Vec<crate::pieces::Broken>,
     /// The weight of each part, at the rest pose in the space of the asset. EMPTY for an
     /// asset with no `density:`. A part whose material has none says so.
     pub masses: Vec<(String, Result<crate::mass::Body, crate::mass::NoMass>)>,
@@ -284,6 +286,9 @@ impl Review {
             "silenced": self.silenced.iter().map(Advisory::to_json).collect::<Vec<_>>(),
             "not_run": self.not_run.iter().map(NotRun::to_json).collect::<Vec<_>>(),
         });
+        if !self.breaks.is_empty() {
+            out["breaks"] = self.breaks.iter().map(crate::pieces::Broken::to_json).collect();
+        }
         if !self.masses.is_empty() {
             out["mass"] = self.mass_json();
         }
@@ -363,6 +368,31 @@ fn obj_name(id: &str) -> String {
     id.replace("::", "__")
 }
 
+/// The place of each part at rest, by the part id. A part that no joint owns has no entry.
+pub(crate) fn rest_worlds(ir: &AssetIR) -> HashMap<String, crate::mat4::Mat4> {
+    use crate::rigmath::{Joint, JointKind};
+
+    let joints: Vec<Joint> = ir
+        .joints
+        .iter()
+        .map(|j| Joint {
+            id: j.id.clone(),
+            kind: JointKind::from(j.kind.as_str()),
+            pivot: vec3_or_zero(&j.pivot),
+            axis: vec3_or_zero(&j.axis),
+            path_pieces: j.path_pieces.clone(),
+            parent: j.parent.clone(),
+            rest: j.rest,
+        })
+        .collect();
+    let owner: HashMap<String, String> = ir
+        .parts
+        .iter()
+        .filter_map(|p| p.owner.clone().map(|o| (p.id.clone(), o)))
+        .collect();
+    rest_part_worlds(&joints, &owner)
+}
+
 /// Realize every part of `ir` into WORLD space at the rest pose, exactly as
 /// `aitna realize --json` does.
 ///
@@ -400,27 +430,7 @@ fn realize_parts(
     Vec<SelfCrossing>,
     Vec<Advisory>,
 ) {
-    use crate::rigmath::{Joint, JointKind};
-
-    let joints: Vec<Joint> = ir
-        .joints
-        .iter()
-        .map(|j| Joint {
-            id: j.id.clone(),
-            kind: JointKind::from(j.kind.as_str()),
-            pivot: vec3_or_zero(&j.pivot),
-            axis: vec3_or_zero(&j.axis),
-            path_pieces: j.path_pieces.clone(),
-            parent: j.parent.clone(),
-            rest: j.rest,
-        })
-        .collect();
-    let owner: HashMap<String, String> = ir
-        .parts
-        .iter()
-        .filter_map(|p| p.owner.clone().map(|o| (p.id.clone(), o)))
-        .collect();
-    let worlds = rest_part_worlds(&joints, &owner);
+    let worlds = rest_worlds(ir);
 
     let mut out = Vec::with_capacity(ir.parts.len());
     let mut boxes = Vec::with_capacity(ir.parts.len());
@@ -2189,6 +2199,8 @@ fn hidden_advisories(
                 .pos
                 .iter()
                 .all(|&v| classify(sy, v) == Side::In)
+                // vertices in two arms of one part leave the middle in the air (AF-429)
+                && !matches!((&solids[x].bvh, &sy.bvh), (Some(a), Some(b)) if a.overlaps(&solids[x], b, sy))
                 // a ray that clips a thin wall reads a part in the air as inside
                 && parts[x].1.pos.first().is_none_or(|&v| clash::winds(sy, v))
             {
@@ -3074,6 +3086,7 @@ pub fn review_with(
     out.finish_errors = fin.errors;
     out.finish_components = fin.components;
     out.masses = masses(ir, &parts);
+    out.breaks = crate::pieces::broken(ir, None);
 
     let solids: Vec<Arc<Solid>> = parts.iter().map(|(_, m)| shapes.solid(m)).collect();
     let (touch, islands, capped) = contact_analysis(&parts, &solids);
@@ -3175,6 +3188,9 @@ pub fn review_with(
         out.not_run.extend(not_run);
     } else {
         out.not_run = coverage::no_source(ir, tier);
+    }
+    if tier < Tier::Mechanism && (channels.is_some() || tier == Tier::Standard) {
+        out.not_run.extend(clash::unasked(ir, channels.as_deref().unwrap_or_default()));
     }
     if tier == Tier::Standard {
         out.not_run.extend(unasked_overlap(&parts, &solids, &diags, &artic, &comp));
@@ -4245,7 +4261,8 @@ mod tests {
             m.vert(p);
         }
         m.tris.push([0, 1, 2]);
-        let got = islands_of(&solid_of(&m));
+        let solid = Shapes::default().solid(&m);
+        let got = solid.pieces();
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].verts.len(), 3);
     }
@@ -4906,6 +4923,24 @@ mod tests {
             ([0.5, 0.5, 1.0], [1.5, 1.5, 3.0]),
         ];
         assert!(hidden_advisories(&parts, &solids(&parts), &boxes).is_empty());
+    }
+
+    /// Each vertex of the rod is in one of the two beams, and the middle of it is in the air.
+    #[test]
+    fn a_rod_between_two_beams_of_one_part_is_not_hidden() {
+        let mut beams = bm_box([-0.07, 0.0, 0.0], [-0.05, 0.1, 1.0]);
+        let right = bm_box([0.05, 0.0, 0.0], [0.07, 0.1, 1.0]);
+        let n = beams.pos.len() as u32;
+        beams.pos.extend(right.pos);
+        beams.tris.extend(right.tris.iter().map(|t| t.map(|i| i + n)));
+        let hidden = |x0: f64, x1: f64| {
+            let (lo, hi) = ([x0, 0.04, 0.4], [x1, 0.06, 0.42]);
+            let parts = vec![("beams".to_string(), beams.clone()), ("rod".to_string(), bm_box(lo, hi))];
+            let boxes = vec![([-0.07, 0.0, 0.0], [0.07, 0.1, 1.0]), (lo, hi)];
+            hidden_advisories(&parts, &solids(&parts), &boxes).len()
+        };
+        assert_eq!(hidden(-0.06, 0.06), 0);
+        assert_eq!(hidden(0.055, 0.065), 1, "a rod in one beam");
     }
 
     // ------------------------------------------- the attach-component map --

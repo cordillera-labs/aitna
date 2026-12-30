@@ -30,6 +30,8 @@ stool = shape {
 
 - **A `param` has a name, a sort, a range and a value**: `param tall: distance in 0.3..0.8 = 0.5`.
 - The sort says what the number is: `distance`, `angle`, `count` (a whole number), `ratio` (0 to 1), `scale`, `index` or `bool`.
+- **A count is not a distance.** With `legs: count`, `cube(legs)` is an error. Multiply it by the size of one:
+  `cube(0.1 * legs)`.
 - `in <13, 17, 21>` gives a set of values in place of a range.
 - A value outside the range is an error, also when another shape gives it.
 - **Make all the sizes follow the knobs.** Here the legs know the height and the lean, so the stool always stands.

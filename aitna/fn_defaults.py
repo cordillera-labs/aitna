@@ -122,11 +122,12 @@ class _Frame:
         return name
 
     def close(self, stmts):
-        """`stmts` with the variants, each one after its `fn`."""
-        out = []
+        """`stmts` with the variants, each one after its `fn`. Of two `fn`s with one name
+        (E-BIND) a call reads the last one, so its variants come from that one alone."""
+        out, last = [], {s.name: s for s in stmts if isinstance(s, A.FnStmt)}
         for s in stmts:
             out.append(s)
-            if isinstance(s, A.FnStmt):
+            if isinstance(s, A.FnStmt) and last[s.name] is s:
                 out += [_variant(s, g) for g in self.wanted.get(s.name, {}).values()]
         return out
 

@@ -250,6 +250,11 @@ pub enum StmtKind {
         inside: Option<Expr>,
         uv: Option<String>,
     },
+    /// `break <part | [parts] | all> with:fracture(…)`: one set of cracks for all the parts.
+    Break {
+        subject: Expr,
+        fracture: Expr,
+    },
     Relief {
         /// `emboss` or `engrave`.
         kind: String,

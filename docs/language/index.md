@@ -155,6 +155,8 @@ is normative.
   *Also: emission, emissive, neon, LED, lamp, light, bloom, blink, pulse, hologram, screen, sci-fi, animated material, flash.*
 - [Images](materials/images.md): A picture file (PNG, JPEG) as a colour, a roughness or a label, from a path or inside the source.
   *Also: image texture, texture map, bitmap, photo, PNG, JPG, logo, UV map, roughness map, PBR texture set, data URI, base64, pixel art, magenta checker.*
+- [Ready-made materials](materials/library.md): One import gives finished metals and woods with their real weight, such as anodized aluminium in any colour or walnut.
+  *Also: standard library, std, preset, material library, anodized, anodised, aluminium, aluminum, 6061, stainless steel, chrome, brushed steel, brass, bronze, copper, titanium, cast iron, powder coat, black oxide, walnut, oak, maple, cherry, ash, pine, teak, density.*
 - [Material](materials/material.md): The look of a surface as a value (colour, metal, roughness, light) that a `finish` gives to a part.
   *Also: material, density, weight, mass, kg, PBR, principled BSDF, shader, paint, plastic, rubber, metal, gloss, matte, specular, appearance.*
 - [Metals](materials/metals.md): Recipes for brushed steel, turned aluminium, cast iron, brass and dark oxide, with the brush marks as fine relief.
@@ -208,6 +210,8 @@ is normative.
 
 ### together/
 
+- [A crate that breaks](together/a-crate-that-breaks.md): A painted crate with oak inside, and one line that breaks it into pieces that a game engine can drop.
+  *Also: break, breakable, destructible, destruction, shatter, smash, debris, pieces, rigid body, physics, mass, collision, Godot, game asset, cell fracture, RigidBody3D.*
 - [One look for many boards](together/boards-with-one-look.md): A shelf whose finish the user picks by name, with the grain along each board, upright and flat.
   *Also: cabinet, cupboard, shelf, bookcase, furniture, grain direction, plank, frame, wood or paint, material variants, finish options.*
 - [A border round an edge](together/border-round-an-edge.md): Draw one half of a motif; a mirror makes it whole, and `linear … along` repeats it round any outline and closes.

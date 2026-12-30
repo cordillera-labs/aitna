@@ -7752,3 +7752,16 @@ can run exactly along an edge, and then its count is wrong. On `hangar_lamp` wit
 out of the solids. The distance to the surface grows without end there, so each step was better than the last, and
 the review of the Rust core never ended (z = -139,000 m after 20 s). The float ray of Python answers right there. The climb now stays in the box that the two parts share, and takes at most
 256 steps. The corpus needs at most 34. A climb that stops early gives a lower bound, as each other climb does.
+
+## The pieces of one cut touch, and together they are no operand (2026-12-30)
+
+At `gap: 0` two pieces of a `fracture` share a face. The kernel rounds each corner to f32, so the two copies of the
+face cross by the last bit, and the input gate says "boolean operand a self-intersects".
+
+- **A cut of pieces is the cut of each piece.** `realize.rs::cut_each_piece` reads the record `Mesh::copies`, which
+  `fracture` writes, and `holds_pieces` says from the `Geo` that the record is one of pieces.
+- **A copy of a mesh loses the exemption of a kernel output.** `Mesh::mark_kernel_output` is a fingerprint of `pos`
+  and `tris`. `pieces.rs` takes one copy out of an array, so it must mark that copy again. Without it, an inlaid table
+  of 100 parts did not break, because one part is itself the result of a boolean.
+- **The cells come from the box of all the parts, before a joint moves them.** The parts of one `break` have one owner in
+  the rig, so their `geo` values are in one frame, and the cracks do not depend on the pose.

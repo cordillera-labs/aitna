@@ -388,6 +388,14 @@ t = shape {
 """
 
 # --- hidden: a part fully inside another solid
+# AF-429: each vertex of the rod is in one of the two beams, and its middle is in the air.
+HIDDEN_ROD = """
+t = shape {
+  part beams = weld(box((0.05, 0, 0), (0.07, 0.1, 1)), box((-0.07, 0, 0), (-0.05, 0.1, 1)))
+  part rod = box((-0.06, 0.04, 0.4), (0.06, 0.06, 0.42))
+}
+"""
+
 HIDDEN = """
 t = shape {
   part shell = cube(1)
@@ -1652,6 +1660,28 @@ def test_overlap_not_asked():
         got = [n["pairs"] for n in Rnd.NOT_RUN if n["reason"] == "tier"]
         (PASS.append if got == ([want] if want else []) else FAIL.append)(
             f"overlap at standard: {name}: {got}")
+    Rnd.NOT_RUN.clear()
+
+
+def test_clash_not_asked():
+    """Below `mechanism`, the review names each range that it does not sweep (AF-432)."""
+    src = """
+t = shape {
+  part post = cube((0.1, 0.1, 0.6)) |> move((0, 0.4, 0.3))
+  part arm = cube((0.7, 0.06, 0.06)) |> move((0.35, 0, 0.3))
+  joint sweep = hinge arm to: (axis(segment((0, 0, 0), (0, 0, 1)))) -> a: angle in 0..1 rest: 0
+%s}
+"""
+    for name, more, tier, want in (
+            ("still, standard", "", "standard", ["tier"]),
+            ("still, animation", "", "animation", ["tier"]),
+            ("still, mechanism", "", "mechanism", []),
+            ("moved, standard", "  animate sweep loop\n", "standard", ["tier"]),
+            ("moved, animation", "  animate sweep loop\n", "animation", [])):
+        Rnd.NOT_RUN.clear()
+        codes_for(src % more, tier)
+        got = [n["reason"] for n in Rnd.NOT_RUN if n["code"] == "W-CLASH"]
+        (PASS if got == want else FAIL).append(f"clash not asked: {name}: {got}")
     Rnd.NOT_RUN.clear()
 
 
@@ -7055,11 +7085,13 @@ def test_edge_selectors():
     edge = "the edge at (-0.5, -0.5, 0) is only 0.06000 long"
     handle = "cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.2)) |> move((0.15, 0, 0)))"
     notch = "cyl(0.1, 0.2) ∖ (cube((0.3, 0.05, 0.4)) |> move((0.15, 0.003, 0)))"
+    pipes = "cyl(0.1, 0.3) ∪ (cyl(0.05, 0.4) |> rotx(pi / 2))"
     for s, cut, built, facet in ((slab, "bevel(0.05)", "0.03000", False),
                                  (slab, "bevel(0.0305)", None, False),
                                  ("cyl(0.1, 1)", "round(0.15)", "0.09978", False),
-                                 (handle, "bevel(0.01)", "0.000899", True),
-                                 (notch, "bevel(0.01)", "0.003082", True)):
+                                 (handle, "bevel(0.01)", None, False),  # it passes the facet
+                                 (notch, "bevel(0.01)", None, False),
+                                 (pipes, "round(0.01)", "0.000432", True)):
         got = advisory("W-CUT-NARROW", s, cut)
         (PASS if len(got) == (built is not None)
          and all(built in m and facet == (kernel in m) and (s == slab) == (edge in m)
@@ -7290,6 +7322,7 @@ def main():
     test_lean()
     test_many_pieces()
     test_overlap_not_asked()
+    test_clash_not_asked()
     test_clash_baseline()
     test_detach()
     test_mechanism_tier()
@@ -7350,6 +7383,8 @@ def main():
                              CARRY_WIDE_TOP, "standard")
     check("hidden fires for an enclosed part (intensive)", HIDDEN, "intensive",
           present=["I-HIDDEN"])
+    check("hidden silent for a rod between two beams of one part", HIDDEN_ROD,
+          "intensive", absent=["I-HIDDEN"])
     check("hidden not flagged in standard tier", HIDDEN, "standard",
           absent=["I-HIDDEN"])
     check("empty fires when a boolean annihilates a part", EMPTY_ANNIH, "standard",

@@ -1,20 +1,6 @@
 {
   "advisories": [
     {
-      "code": "I-HIDDEN",
-      "parts": [
-        "lower_axle"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-HIDDEN",
-      "parts": [
-        "upper_axle"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "I-LOOSE",
       "parts": [
         "hook",

@@ -217,6 +217,12 @@ export const LANGUAGE_PAGES = [
   "also": "image texture, texture map, bitmap, photo, PNG, JPG, logo, UV map, roughness map, PBR texture set, data URI, base64, pixel art, magenta checker"
  },
  {
+  "name": "materials/library",
+  "title": "Ready-made materials",
+  "summary": "One import gives finished metals and woods with their real weight, such as anodized aluminium in any colour or walnut.",
+  "also": "standard library, std, preset, material library, anodized, anodised, aluminium, aluminum, 6061, stainless steel, chrome, brushed steel, brass, bronze, copper, titanium, cast iron, powder coat, black oxide, walnut, oak, maple, cherry, ash, pine, teak, density"
+ },
+ {
   "name": "materials/material",
   "title": "Material",
   "summary": "The look of a surface as a value (colour, metal, roughness, light) that a `finish` gives to a part.",
@@ -491,6 +497,12 @@ export const LANGUAGE_PAGES = [
   "title": "Units and directions",
   "summary": "Lengths are metres, angles are radians, Z is up, and the front looks along +Y.",
   "also": "metres, millimeters, mm, cm, inches, degrees, radians, axis, coordinate system, z-up, y-up, forward, front, left, right, origin, scale"
+ },
+ {
+  "name": "together/a-crate-that-breaks",
+  "title": "A crate that breaks",
+  "summary": "A painted crate with oak inside, and one line that breaks it into pieces that a game engine can drop.",
+  "also": "break, breakable, destructible, destruction, shatter, smash, debris, pieces, rigid body, physics, mass, collision, Godot, game asset, cell fracture, RigidBody3D"
  },
  {
   "name": "together/boards-with-one-look",

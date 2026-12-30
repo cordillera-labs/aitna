@@ -175,6 +175,12 @@ JOINT_TARGET_MSG = ("the `to:` target gives no line — it needs an axis, a Fram
                     "a Path")
 
 
+def _direction(v):
+    """An axis value where a vector is needed: its direction (`f.normal * 0.1`, `f.up.z`).
+    Another value stays as it is (Rust twin: `eval::Val::direction`)."""
+    return v[2] if isinstance(v, tuple) and len(v) == 3 and v[0] == "axis" else v
+
+
 def exact_target_expr(r) -> bool:
     """Does a joint target's EXPRESSION, behind its names (`Env.follow`), admit
     an exact `axis` / `segment` value? The Rust joint layer reads them off the
@@ -760,6 +766,7 @@ class Env:
         # a surface value (the .back chart flips a tangent so n̂ stays outward).
         if n.name in ("front", "back") and self._is_surface_value(base):
             return G.SideRef(base, n.name)
+        base = _direction(base)
         # scalar component of a plain point/vector value (`f.origin.z`) — the
         # checker already types .x/.y/.z as Scalar; groundwork for measured
         # `where` constraints (DEFERRED: posed-extent queries).
@@ -782,9 +789,16 @@ class Env:
     def _ev_Unary(self, n: A.Unary):
         if n.op == "neg":
             v = self.eval(n.operand)
+            if isinstance(v, XN.NUM_TYPES):
+                return -v
+            # `-x` is `x * -1` for each other value that has the multiplication
+            minus = self._sx(-1)
             if isinstance(v, (G.TextureDef, G.TexOp)):
-                raise EvalError("unary `-` isn't defined on a Texture")
-            return -v
+                return self._tex_bin("*", v, minus)
+            v = _direction(v)
+            if isinstance(v, tuple) and all(isinstance(c, XN.NUM_TYPES) for c in v):
+                return self._num_or_vec("*", v, minus, lambda x, y: x * y)
+            raise EvalError(f"E-SORT: {_vocab.minus_error('another value')}")
         if n.op == "√":
             return XN.sqrt(self.eval(n.operand))
         if n.op in _vocab.UNIT_OPS:        # `45°` = deg(45), `(1/7)◌` = turns(1/7)
@@ -817,6 +831,7 @@ class Env:
         a, b = self.eval(n.left), self.eval(n.right)
         if isinstance(a, (G.TextureDef, G.TexOp)) or isinstance(b, (G.TextureDef, G.TexOp)):
             return self._tex_bin(op, a, b)
+        a, b = _direction(a), _direction(b)
         if op == "+":
             return self._num_or_vec(op, a, b, lambda x, y: x + y)
         if op == "-":
@@ -1247,7 +1262,7 @@ class Env:
     # -- scalars/vectors -------------------------------------------------
     def _v3(self, val) -> G.Vec:
         """STRICT vector coercion (ratified DECISIONS.md 2026-07-29, "strict vector
-        arity"): a scalar broadcasts to (v,v,v); a Frame/axis anchor (used where a
+        arity"): one number has no direction, so it is E-SORT; a Frame/axis anchor (used where a
         POINT is wanted — `move (part @ center)`, `center:(other @ center)`) yields
         its origin/pivot; a tuple must be EXACTLY 3 components — any other tuple
         arity is a loud EvalError, never silently padded/truncated. The instrumented
@@ -1260,11 +1275,17 @@ class Env:
         The old `fill` parameter is gone — nothing overrode it (grep-confirmed)."""
         if isinstance(val, tuple):
             if val and val[0] in ("frame", "axis"):
-                return self._v3(val[1])
+                return self._v3(val[1] if val[0] == "frame" else val[2])
             if len(val) != 3:
                 raise EvalError(f"a vector has exactly 3 components — got {len(val)}")
             return (float(val[0]), float(val[1]), float(val[2]))
+        if isinstance(val, XN.NUM_TYPES):
+            raise EvalError(f"E-SORT: {_vocab.number_for_vector()}")
         return (float(val), float(val), float(val))
+
+    def _uniform3(self, val) -> G.Vec:
+        """`_v3` where one number is all three components: a grey colour."""
+        return (float(val),) * 3 if isinstance(val, XN.NUM_TYPES) else self._v3(val)
 
     @staticmethod
     def _sx(c):
@@ -1282,16 +1303,15 @@ class Env:
         Part 2 (a transform's parameters, a prim's size, a layout's offset).
         Every other site reads `_v3`, which is an explicit lowering point."""
         if isinstance(val, tuple):
-            fx = frame_x(val)
+            fx = frame_x(val) if val and val[0] == "frame" else None
             if fx is not None:
                 return fx[0]
             if val and val[0] in ("frame", "axis"):
-                return self._v3x(val[1])
+                return self._v3(val[1] if val[0] == "frame" else val[2])
             if len(val) != 3:
                 raise EvalError(f"a vector has exactly 3 components — got {len(val)}")
             return (self._sx(val[0]), self._sx(val[1]), self._sx(val[2]))
-        s = self._sx(val)
-        return (s, s, s)
+        return self._v3(val)
 
     @staticmethod
     def _prim(kind: str, params: dict) -> "G.Prim":
@@ -1429,7 +1449,7 @@ class Env:
             if key not in n.named:
                 return None
             v = self.eval(n.named[key])
-            return v if isinstance(v, (G.TextureDef, G.TexOp)) else self._v3(v)
+            return v if isinstance(v, (G.TextureDef, G.TexOp)) else self._uniform3(v)
         def num(key):
             return float(self.eval(n.named[key])) if key in n.named else None
         def scal(key):                             # float OR a grayscale-driving Texture
@@ -1497,7 +1517,7 @@ class Env:
         colors = []
         if "colours" in n.named:
             cv = self.eval(n.named["colours"])
-            colors = [self._v3(c) for c in cv] if isinstance(cv, list) else []
+            colors = [self._uniform3(c) for c in cv] if isinstance(cv, list) else []
         rng = None
         if "range" in n.named:
             rv = self.eval(n.named["range"])
@@ -1794,6 +1814,8 @@ class Env:
 
     def _call_axis(self, n: A.Call):
         s = self.eval(n.pos[0])
+        if isinstance(s, tuple) and s and s[0] == "axis":
+            return s
         if isinstance(s, tuple) and s and s[0] == "segment":
             _, a, b = s
             d = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
@@ -2779,8 +2801,9 @@ class Env:
     def _call_connect(self, n: A.Call):
         a = self.eval(n.pos[0])
         b = self.eval(n.pos[1])
-        if not (isinstance(a, G.FrameSet) and isinstance(b, G.FrameSet)):
-            raise EvalError("connect spans two FrameSets")
+        for i, v in enumerate((a, b)):
+            if not isinstance(v, G.FrameSet):
+                raise EvalError(f"E-SORT: {_vocab.connect_error(i, 'another value')}")
         shape, thick = "box", 0.08
         w, scope = self.follow(n.clause_expr.get("with"))
         if w is not None:
@@ -3157,7 +3180,7 @@ class Env:
         axis, sign, plane, (u, v), lo, hi = rect
         gap = float(self.named(call, "gap", 0.04))
         depth = float(self.named(call, "depth", 0.04))
-        dist = self._enum_word(call, "dist", "grid")
+        dist = self._enum_word(call, "dist", _vocab.cell_dist(call.named))
         if dist == "grid":
             rows = max(int(round(self.named(call, "rows", 3))), 1)
             cols = max(int(round(self.named(call, "cols", 3))), 1)
@@ -3197,7 +3220,7 @@ class Env:
         nx/ny/nz cells) or dist:voronoi / dist:poisson (organic shards, count
         seeds). `gap:` is the kerf — fragments shrink inward by gap/2 so the
         cracks read. All heavy bmesh work is deferred to the realizer."""
-        dist = self._enum_word(call, "dist", "grid")
+        dist = self._enum_word(call, "dist", _vocab.cell_dist(call.named))
         count, nx, ny, nz = (max(1, int(round(self.named(call, k, d))))
                              for k, d in (("count", 12), ("nx", 2), ("ny", 1), ("nz", 1)))
         self._check_copies("fracture", count)
@@ -3300,7 +3323,16 @@ class Env:
         # (F.origin, F.normal), the same (pivot, axis) reading a joint gives a
         # frame — as the composed T(o)·R(n̂,a)·T(−o) (opsem §3.2).
         a = self.eval(call.pos[0])
-        axv = self.eval(call.pos[1])
+        ax = call.pos[1]
+        try:
+            axv = self.eval(ax)
+        except EvalError as err:
+            if isinstance(ax, A.Name) and ax.id in ("x", "y", "z") \
+                    and str(err).startswith("unbound name"):
+                raise EvalError(f"E-SORT: {_vocab.rotate_axis_error(ax.id)}")
+            raise
+        if isinstance(axv, XN.NUM_TYPES):
+            raise EvalError(f"E-SORT: {_vocab.rotate_axis_error('Scalar')}")
         if isinstance(axv, tuple) and len(axv) == 5 and axv[0] == "frame":
             if "about" in call.named:
                 raise EvalError("`rotate(angle, <frame>)` already pivots about "
@@ -4165,7 +4197,7 @@ class Env:
         # `::`→`__`, so they line up with the flattened part names exactly.
         subg = _assembly_graph_with_instances(sub, params, program=prog, base_dir=bdir,
                                               seed_own_finishes=False)
-        fin = fin + list(subg.assembly_finishes)
+        fin = fin + list(subg.assembly_finishes) + eval_breaks(sub, params, prog, bdir)
         # the sub-shape's OWN surviving attach seats ride the rig (namespaced per
         # copy like parts/joints) so a stamp of this sub-shape carries its seat
         # provenance into the assembly IR (host-less/opaque attaches are dropped —
@@ -4681,7 +4713,7 @@ class Env:
             else:
                 at = self._v3(_at_named)   # any other arity: strict _v3 refuses
         else:
-            at = self._v3(_at_named if _at_named is not None else (0.5, 0.5, 0.0))
+            at = self._uniform3(_at_named if _at_named is not None else (0.5, 0.5, 0.0))
         au, av = at[0], at[1]
         if h in ("ring", "radial"):
             count = self._count(n)
@@ -5227,6 +5259,8 @@ class Env:
             if isinstance(a, A.Name) and a.id in ("x", "y", "z"):
                 reflect = G.Mat4.scale(
                     {"x": (-1, 1, 1), "y": (1, -1, 1), "z": (1, 1, -1)}[a.id])
+            else:
+                raise EvalError(f"E-ARG: {_vocab.MIRROR_AXIS}")
         if reflect is None and "normal" in n.named:
             v = self._v3x(self.eval(n.named["normal"]))
             live = [abs(c) > 1e-6 for c in v]
@@ -7153,7 +7187,8 @@ def _project_assembly_graph(graph: _AssemblyGraph) -> _AssemblyGraph:
         _export_graph_name(p): _export_graph_name(h)
         for p, h in graph.attach_parent.items()
     }
-    graph.assembly_finishes = [_ns_finish(f, _export_graph_name) for f in graph.assembly_finishes]
+    graph.assembly_finishes = [_ns_finish(f, _export_graph_name) for f in graph.assembly_finishes
+                               if not isinstance(f, G.Break)]
     # An edge's `child`/`parent` name a PART or a JOINT depending on `kind` —
     # `part`/`host_part` are always a part. `joint-parent` and
     # `instance-joint-parent` relate two joints (child+parent both joint-space).
@@ -7219,7 +7254,8 @@ def _assembly_graph_with_instances_inner(sd: A.ShapeDef, params: Dict[str, float
     # `_full_assembly_graph`, so seeding there would recurse through eval_materials).
     if seed_own_finishes:
         graph.assembly_finishes = graph.assembly_finishes + eval_materials(
-            sd, params, program=program, base_dir=base_dir)
+            sd, params, program=program, base_dir=base_dir) + eval_breaks(
+            sd, params, program, base_dir)
     return graph
 
 
@@ -8018,6 +8054,8 @@ def _ns_finish(f: "G.Finish", ns, copy=None) -> "G.Finish":
     """Prefix a finish's target owner name(s) with `ns(name)` (the copy/part prefix),
     so a propagated finish tracks its namespaced parts (`cap` → `bank__0__cap`)."""
     t = f.target
+    if t[0] == "break":
+        return replace(f, target=("break", tuple(ns(n) for n in t[1])))
     if t[0] == "part":
         nt = ("part", ns(t[1]))
     elif t[0] == "side":
@@ -8032,6 +8070,25 @@ def _ns_finish(f: "G.Finish", ns, copy=None) -> "G.Finish":
     else:
         nt = t
     return G.Finish(nt, f.material, f.uv, f.specificity, f.cycle, f.covers)
+
+
+def eval_breaks(sd: A.ShapeDef, params, program=None, base_dir=None) -> List["G.Break"]:
+    """The `break` statements of the shape, each with the names of its parts."""
+    stmts = [s for s in sd.body if isinstance(s, A.BreakStmt)]
+    if not stmts:
+        return []
+    env = Env(sd, params, base_dir=base_dir, outer=_file_scope(program, base_dir))
+    parts = [s.name for s in sd.body if isinstance(s, A.PartStmt)]
+    out = []
+    for st in stmts:
+        names = _vocab.break_names(st.target, parts)
+        named = _vocab.cracks_of_a_break(st.fracture)
+        if names is None or named is None:
+            raise EvalError(f"E-ARG: {_vocab.BREAK_FORM}")
+        call = A.Call(st.line, st.col, head="fracture", named=named)
+        env._check_signature("fracture", 1, call)
+        out.append(G.Break(target=("break", tuple(names)), fracture=env._xf_fracture(None, call)))
+    return out
 
 
 def _body_of(st, tgt, mats, entries):
