@@ -32,6 +32,7 @@ a build-time param binding and captures the **fully resolved** asset:
 | `instances`    | `InstanceNode`: instance boundaries (stamps of rigged sub-shapes), source_ref |
 | `edges`        | `EdgeRec`: every typed relationship (see below)                     |
 | `finishes`     | `G.Finish` material targets — EVERY finish painting the assembly: the shape's OWN direct/composition-site finishes AND propagated instanced ones, in override order (instanced/base-priority first, composition-site last). A backend renders appearance from THIS array (sort by specificity `all < part < subpart < side < region`, apply in order) and does NOT re-scan source. Direct-provenance (`faces from`) targets currently carry a provenance stub; embedding evaluated selector geo is deferred to the charting layer. Each entry's `MaterialDef` carries `mid`, the material identity token — see "Material identity" below. |
+| `breaks`       | One entry for each `break`: `{"parts": [part id], "with": Fracture}`, the `Fracture` with `child: null`. The parts are whole in `parts`. A producer writes the key only when the list is not empty, and a reader may ignore it. (IR 8.0.) |
 | `skips`        | diagnostics: parts skipped during a non-strict compile              |
 
 Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,

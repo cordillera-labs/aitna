@@ -64,7 +64,7 @@ fn a_list_breaks_with_the_same_cracks() {
 /// An old face keeps its material. A face that the break makes shows the inside, also under a list.
 #[test]
 fn a_new_face_shows_the_inside() {
-    let colour = |f: &aitna_core::pieces::Fragment, t: usize| f.slots[f.slot[t] as usize].pbr["base_color"][2] == 1.0;
+    let colour = |f: &aitna_core::pieces::Fragment, t: usize| f.mats.slots[f.mats.tri_slot[t] as usize].pbr["base_color"][2] == 1.0;
     for finish in ["finish a with: paint inside: pine", "finish a with: [paint, paint] inside: [pine]", "finish a with: pine\n  finish (faces(a)) with: paint"] {
         let array = if finish.contains('[') { "linear(count: 2, offset: (2, 0, 0)) of { cube(1) }" } else { "cube(1)" };
         let p = pieces(&shape(&format!("  part a = {array}\n  {finish}\n  break a with: fracture(count: 7, seed: 1)\n"))).unwrap();
