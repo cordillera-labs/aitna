@@ -44,7 +44,9 @@ let style_new_tiles: Scalar = 15         # how many tiles are newer
 let style_number: Scalar = 0.46          # the height of the hull number
 let style_number_at: Vec = (0, -6.72, -0.46)   # its aft lower corner on the drive
 let style_grain: Scalar = 0.24           # the size of a chip in worn paint
-let style_groups: Scalar = 1.3           # the size of a worn area
+let style_groups: Scalar = 1.3           # the length over which the wear comes and goes along an edge
+let style_wear_line: Scalar = 0.17       # how far the wear reaches from a panel line
+let style_wear_water: Scalar = 0.34      # and up from the edge of the heat shield
 let style_edge: Scalar = 1               # the chamfers of all fittings, times this. 0.2 is a tight machined edge
 let style_lean: Vec = (0, 0.80, 0)       # the lean of the panel lines and stripes: x at the calm end, y at the sharp end
 let style_waterline: Scalar = -0.70      # the height of the edge of the heat shield
@@ -119,17 +121,22 @@ fn by_state(k: Scalar, fresh: Scalar, worn: Scalar, rust: Scalar, decay: Scalar)
 let sun_bleach: Vec = (0.40, 0.37, 0.32)
 fn faded(k: Scalar, paint: Vec): Vec = (1 - by_state(k, 0, 0.12, 0.22, 0.50)) * paint + by_state(k, 0, 0.12, 0.22, 0.50) * sun_bleach
 fn bared(k: Scalar): Vec = when_is(k, 1) * (0.24, 0.24, 0.235) + when_is(k, 2) * (0.17, 0.055, 0.016) + when_is(k, 3) * (0.12, 0.075, 0.045)
-# Paint fails at an edge first, and in groups. `edges` is 1 in a narrow band at a panel line, and `groups` is a
-# slow noise that decides where the damage collects. The large areas between them stay whole.
+# A wave repeats at 0.987 of its pitch (AF-293). This is the pitch of a wave that repeats at `period`.
+fn wave_pitch(period: Scalar): Scalar = period * 10 / (pi * pi)
+# WHERE THE WEAR SITS. `near` is 1 on a plane and 0 at the distance `reach` from it. It is the crest of a very
+# long wave, so it has one place on the ship.
+fn near(o: Vec, n: Vec, reach: Scalar): Texture = smoothstep(pattern(wave, pitch: wave_pitch(40), frame: frame(origin: o - 10 * n, normal: n)), 1 - (pi * reach / 40) * (pi * reach / 40), 1)
+# Paint fails at an edge first. `edges` is 1 there, and it decides where the damage is. The noise only breaks the
+# edge up, and `groups` lets it come and go. The middle of a panel stays whole, also in decay.
 fn aged_paint(k: Scalar, paint: Vec, edges: Texture, runs: Texture, soot: Texture, seed: Scalar): Texture = {
   # the seed moves the slow noise, so each craft is worn at other places
   let groups: Texture = pattern(noise, pitch: style_groups, frame: frame(origin: (31 * hash(seed, 7), 31 * hash(seed, 8), 0), normal: (0, 0, 1)))
-  let damage: Texture = pattern(noise, pitch: style_grain) + groups + 0.15 * edges
-  let limit: Scalar = by_state(k, 2, 1.215, 1.165, 1.110)
+  let damage: Texture = pattern(noise, pitch: style_grain) + 0.6 * groups + 0.24 * edges
+  let limit: Scalar = by_state(k, 2, 1.060, 1.025, 0.990)
   let grime: Vec = (0.10, 0.080, 0.055) + when_is(k, 2) * (0.10, 0.0, -0.03)
-  let streaks: Texture = smoothstep(runs + groups, by_state(k, 1, 1.09, 1.04, 1.0), by_state(k, 2, 1.24, 1.20, 1.16))
-  let stained: Texture = mix(faded(k, paint), grime, mask: by_state(k, 0, 0.38, 0.58, 0.62) * streaks)
-  let bleed: Texture = mix(stained, 0.35 * faded(k, paint) + 0.65 * bared(k), mask: by_state(k, 0, 0.30, 0.75, 0.70) * smoothstep(damage, limit - 0.09, limit))
+  let streaks: Texture = smoothstep(runs + 0.6 * groups, by_state(k, 1, 0.89, 0.86, 0.83), by_state(k, 2, 1.02, 0.99, 0.97))
+  let stained: Texture = mix(faded(k, paint), grime, mask: by_state(k, 0, 0.36, 0.55, 0.60) * streaks)
+  let bleed: Texture = mix(stained, 0.35 * faded(k, paint) + 0.65 * bared(k), mask: by_state(k, 0, 0.30, 0.70, 0.65) * smoothstep(damage, limit - 0.08, limit))
   let chipped: Texture = mix(bleed, bared(k), mask: smoothstep(damage, limit, limit + 0.012))
   result mix(chipped, (0.020, 0.019, 0.018), mask: by_state(k, 0, 0.72, 0.78, 0.82) * soot)
 }
@@ -235,7 +242,7 @@ wing_panel = shape {
   let paint_base: Material = material(base_colour: faded(condition, base_of(livery)), metallic: 0.05, roughness: 0.48)
   let paint_block: Material = material(base_colour: faded(condition, block_of(livery)), metallic: 0.05, roughness: 0.48)
   let paint_line: Material = material(base_colour: faded(condition, line_of(livery)), metallic: 0.05, roughness: 0.48)
-  let seams: Texture = smoothstep(pattern(wave, pitch: (x1 - x0) / mixn(5, 4, tip), frame: frame(origin: (x0 - 0.25 * (x1 - x0) / 5, 0, 0), normal: (1, 0, 0))), 0.86, 0.96)
+  let seams: Texture = smoothstep(pattern(wave, pitch: wave_pitch((x1 - x0) / mixn(5, 4, tip)), frame: frame(origin: (x0 - 0.25 * (x1 - x0) / 5, 0, 0), normal: (1, 0, 0))), 0.86, 0.995)
   let runs: Texture = pattern(noise, pitch: 0.20, stretch: 12, frame: frame(origin: (0, 0, 0), normal: (0, 1, 0)))
   let no_soot: Texture = pattern(wave, pitch: 90, frame: frame(origin: (0, 0, 22), normal: (0, 0, 1)))
   finish coat_aged with: material(base_colour: aged_paint(condition, base_of(livery), seams, runs, no_soot, seed), roughness: 0.68)
@@ -818,9 +825,13 @@ strike_craft = shape {
   let paint_base: Material = material(base_colour: faded(condition, base_of(livery)), metallic: 0.05, roughness: 0.48)
   let paint_block: Material = material(base_colour: faded(condition, block_of(livery)), metallic: 0.05, roughness: 0.48)
   let paint_line: Material = material(base_colour: faded(condition, line_of(livery)), metallic: 0.05, roughness: 0.48)
-  # the panel lines of the shoulder lie one step apart on raked planes. `seams` has its crests on them
+  # the edges that wear: each panel line of the three blocks, the edge of the heat shield, and the wake of the intakes
   let slant: Scalar = sqrt(1 + rake * rake)
-  let seams: Texture = smoothstep(pattern(wave, pitch: style_step / slant, frame: frame(origin: (0, style_first_line - 0.25 * style_step, 0), normal: (0, 1, rake))), 0.95, 0.99)
+  fn at_line(y: Scalar): Texture = near((0, y, 0), (0, 1 / slant, rake / slant), style_wear_line)
+  let worn_shoulder: Texture = (at_line(style_first_line) + at_line(style_first_line + style_step)) + (at_line(style_first_line + 2 * style_step) + at_line(style_shoulder_block.x)) + at_line(2.62)
+  let worn_ends: Texture = (at_line(style_head_block.x) + at_line(8.62) + at_line(style_nose)) + (at_line(-7.02) + at_line(style_drive_block.x) + at_line(-5.0))
+  let wake: Texture = near((0, 0.35, 0), (0, 1, 0), 1.0) * near((0, 0, -0.12), (0, 0, 1), 0.46)
+  let seams: Texture = clamp((worn_shoulder + worn_ends) + (0.9 * near((0, 0, water), (0, 0, 1), style_wear_water) + 0.8 * wake), 0, 1)
   let runs: Texture = pattern(noise, pitch: 0.20, stretch: 12, frame: frame(origin: (0, 0, 0), normal: (0, 0.10, 1)))
   let soot: Texture = smoothstep(pattern(wave, pitch: 48, frame: frame(origin: (0, -6.3, 0), normal: (0, -1, 0))) + 0.10 * pattern(noise, pitch: 0.35), 0.545, 0.64)
   finish coat_aged with: material(base_colour: aged_paint(condition, base_of(livery), seams, runs, soot, seed), roughness: 0.68)
