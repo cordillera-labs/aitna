@@ -17,6 +17,7 @@ import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
 import { dedup, meshopt, prune, textureCompress, weld } from "@gltf-transform/functions";
 import { MeshoptEncoder } from "meshoptimizer";
 import sharp from "sharp";
+import { labelOptions } from "../src/picks/picks.js";
 import { rigKey } from "../src/view/pose-table.js";
 import { inlineImports } from "../tools/inline-imports.mjs";
 
@@ -51,10 +52,9 @@ const { params, channels } = ir.asset;
 // because a wrong name on an option is worse than a number.
 for (const [param, names] of Object.entries(JSON.parse(choices))) {
   const meta = params[param];
-  if (!meta?.choice_labels || meta.domain.length !== names.length) {
-    throw new Error(`${name}: models.json names ${names.length} options of "${param}", and the source declares ${JSON.stringify(meta?.domain ?? null)}`);
+  if (!labelOptions(meta, names)) {
+    throw new Error(`${name}: models.json names ${names.length} options of "${param}", and the source declares ${JSON.stringify(meta?.options ?? meta?.domain ?? null)}`);
   }
-  meta.choice_labels = names;
 }
 const scene = doc.getRoot().getDefaultScene() || doc.getRoot().listScenes()[0];
 scene.setExtras({ ...scene.getExtras(), aitna: { params, channels: channels.map((c) => ({ name: c.name })), rig: rigKey(ir) } });

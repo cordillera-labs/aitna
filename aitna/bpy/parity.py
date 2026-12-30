@@ -30,6 +30,7 @@ import numpy as np
 from mathutils import Vector
 
 from aitna.parser_postfreeze import parse
+from aitna import picks as PK
 from aitna.bpy import render as RD
 from aitna.bpy import bake as BK
 
@@ -163,7 +164,7 @@ def build_reference(path):
     RD.BASE_DIR = os.path.dirname(os.path.abspath(path))
     RD.MAIN_SHAPE = asset
     with open(path) as fh:
-        nodes = parse(fh.read())
+        nodes = PK.program(parse(fh.read()), RD.BASE_DIR)
     RD.PROGRAM = nodes
     sd = RD.main_shape(nodes)
     BK.ALWAYS = True

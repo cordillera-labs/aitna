@@ -39,6 +39,8 @@ const EXAMPLES = [
     "One page: choose a planet count and a tooth count, and involute gears, bearings and bolts follow."],
   ["aitna/gallery/stewart_platform.aitna", "stewart_platform.aitna",
     "A motion platform: six sliders give the pose of the plate, and each of the six legs solves its own two bends and its own stroke."],
+  ["aitna/gallery/bombe_chest.aitna", "bombe_chest.aitna",
+    "A chest with a bulging front: every piece is a cut of one block, the drawers have dovetails, and patterns draw the wood and the marble."],
   ["aitna/eval/programs/hexapod.aitna", "hexapod.aitna",
     "A six-legged walker: one clock, six legs from one expression, and the leg solves its joints and its rams from the path of the foot."],
   ["aitna/eval/programs/octopod_strider.aitna", "octopod_strider.aitna",

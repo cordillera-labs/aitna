@@ -8,7 +8,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::ast::{Stmt, StmtKind};
+use crate::ast::{ExprKind, Stmt, StmtKind};
+use crate::rewrite::{bound_inside, walk_stmt};
 use crate::token::Span;
 
 fn parse(source: &str) -> Result<Vec<Stmt>, String> {
@@ -407,6 +408,18 @@ fn extract_to_let(
         return Err("empty extraction span".to_string());
     }
     let expr = &source[start..end];
+    // The new `let` stands outside the closures of the statement. A name that
+    // one of them binds has a different value there, or no value.
+    let at = Span { start: start as u32, end: end as u32 };
+    let mut exprs = Vec::new();
+    walk_stmt(owner, &mut exprs);
+    let read = exprs.into_iter().filter_map(|e| match &e.kind {
+        ExprKind::Name(n) if at.start <= e.span.start && e.span.end <= at.end => Some(n.as_str()),
+        _ => None,
+    });
+    if let Some(n) = read.chain([name]).find(|n| bound_inside(owner, at, n)) {
+        return Err(format!("{n:?} is bound inside this statement — the expression cannot move out of it"));
+    }
     let owner_start = owner.span.start as usize;
     let bol = source[..owner_start].rfind('\n').map_or(0, |n| n + 1);
     let (_, owner_col) = line_col(source, owner_start);

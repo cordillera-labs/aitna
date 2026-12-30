@@ -80,7 +80,7 @@ shape (`fracture(…, loose: true)`).
 Haiku and Sonnet authors, several for each cell, cold and blind. No build exists, so the
 orchestrator grades from the source text against a written key.
 
-## 5. Result of the eval (round r55, 2026-12-29)
+## 5. Result of the eval (round r57, 2026-12-29)
 
 16 cold authors, one shot each, 8 Haiku and 8 Sonnet. The key was written first. The forms under test:
 `density:` on a material, `inside:` on a finish or a material, `break P with: fracture(…)`.
@@ -125,3 +125,36 @@ the old faces of the pieces (yes); if a break works on a hollow part.
    `2026-12-28-engine-ready-export.md`. Where the pieces go in a GLB (a second scene, hidden nodes, a second
    file) needs a test in Godot and Unity first, and a ruling.
 5. **The standard library:** metals and woods with real densities, finished materials with an `inside:`.
+
+## 7. How a person sees the break in the IDE (idea of Alex, 2026-12-29)
+
+**The explosion slider.** For a design with a `break`, the viewport shows a slider from 0 to 1. At 0 the
+pieces fit together. As the value goes up, each piece moves from the centre of its part, along the line to its
+own centre. It needs no physics and no rebuild: one offset for each piece. It is a control of the VIEW, not a
+`param`, so it changes no program and no export. It comes with step 3.
+
+**The settings of a break are expressions.** `break crate with: fracture(count: pieces, seed: pattern)` takes a
+`param` in each place, as the shape `fracture(…)` does today (measured: three settings, three meshes). So a
+person moves through break patterns with a slider, and the variation sheet shows many patterns at one time. A
+change of `count:` or `seed:` makes new pieces, but it must not build the whole part again: cache the whole part.
+
+**A real fall is a later option.** Rapier (Apache-2.0, WebAssembly) is a rigid body engine that a page can
+load only when a person asks for it. Measured from the npm package 0.21.0: 3.1 MB, 0.85 MB with brotli. It
+takes convex hulls and masses, which are the results of steps 1 and 4. Not decided.
+
+## 8. A break through several parts (RATIFIED 2026-12-30)
+
+"being able to break an inlaid table and see the inlay cross sections". Tried on main with the shape
+`fracture(…)`: a walnut board, a maple line and a purple inlay, three parts. It works: each crack goes through
+the three materials, and the cut faces show the layers.
+
+One trick was needed. The cells of `fracture` come from the box of ITS solid, so three parts break in three
+different patterns. The test put two specks of 0.4 mm in the corners of the small parts, so that the boxes are equal.
+
+**The rule:** `break [board, line, inlay] with: fracture(count: 14)`. The box of all the parts together gives one
+set of cells. A piece is all that lies in one cell, of all the parts: one rigid body, with the materials and the mass
+of each part in it. Parts that move against each other (a joint between them) in one break are an error.
+It is a part of step 3. The cheatsheet shows the list form, and an eval checks that an author finds it.
+
+**A break needs complete solids.** An export may one day drop faces that nobody can see (the floor of an inlay
+pocket). The pieces are cut from the solids of the program, never from that lighter mesh.

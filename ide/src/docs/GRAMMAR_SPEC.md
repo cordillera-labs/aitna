@@ -505,6 +505,12 @@ where_stmt     ::= 'where' expr
 Alternative priority: in `fn_body`, a `{` **always** begins a block body —
 a fn that returns a closure value parenthesizes it (`fn f() = ({ … })`).
 
+A **pick** is a `param_stmt` whose `kind_name` is `Material`, `Vec3`, `Solid` or `Shape` (no
+new syntax: `kind_name` admits a SORT and the choice set admits expressions). The checker, not
+the grammar, asks for the choice set, the default, and a name for each option: an option is an
+`IDENT`, a member `a.b`, or a call. Its NAME is its text with one space after each `,` and `:`,
+so `rod( 2,h:3 )` has the name `rod(2, h: 3)`. Meaning: operational semantics §4.2.
+
 Note: `param x: kind = default` keeps `=` for its default — a param has no
 coupled form, so no pun arises. The DOF clause is the only place `=` was
 ambiguous, and it changes (§3.4).

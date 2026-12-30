@@ -7,10 +7,12 @@ choked on) so we can see what the bpy backend still needs.
 """
 import sys
 import glob
+import os
 
 from ..parser_postfreeze import parse
 from . import evaluator as E
 from .. import ast as A
+from .. import picks as PK
 
 
 def count_geo(g, c):
@@ -35,7 +37,7 @@ def main(argv):
         src = open(path).read()
         name = path.split("/")[-1]
         try:
-            nodes = parse(src)
+            nodes = PK.program(parse(src), os.path.dirname(os.path.abspath(path)))
             sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
             parts = E.eval_shape(sd, {})
             kinds = {}
