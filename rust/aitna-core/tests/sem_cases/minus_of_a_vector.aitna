@@ -1,0 +1,3 @@
+d = shape {
+  part a = cube(1) |> move(-(1, 0, 0))
+}

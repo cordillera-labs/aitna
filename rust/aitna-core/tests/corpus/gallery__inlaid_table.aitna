@@ -192,16 +192,17 @@ leg = shape {
   fn on_face(s: Solid): Solid = to_face(s) ∩ box((0, 0.0003, 0), (2, 1, 2))
   # a sprig of the border: a curl, a tall leaf, a small leaf and a bud, all from one point
   fn from_knot(a: Angle, s: Solid): Solid = s |> rotate(a, (0, 0, 1), about: origin) |> move((0.0159, -0.0062, 0))
-  # as deep as the leg, before the union: a boolean runs in its flat frame only below an even scale
-  fn long(s: Solid): Solid = s |> scale((1, 1, 60))
+  # as deep as the leg. Each piece has its own depth `n`: a union is not safe when the ends of the
+  # pieces are in one plane and the union is turned
+  fn long(n: Scalar, s: Solid): Solid = s |> scale((1, 1, 60 + n)) |> move((0, 0, -0.0002 * n))
   fn curl(g: Scalar): Solid = stem(1, 0.6, g + 0.0002, 60 * thick) |> move((-1, -0.0162, 0)) |> rotate(deg(172), (0, 0, 1), about: origin) |> move((0.0102, 0.0086, 0))
-  fn tall_blade(g: Scalar): Solid = from_knot(deg(9), long(lens(0.041 + 3 * g, 0.0084 + 2 * g)) |> move((-0.0006 - 1.5 * g, 0, 0)))
-  fn small_blade(g: Scalar): Solid = from_knot(-deg(34), long(lens(0.02 + 3 * g, 0.006 + 2 * g)) |> move((-0.001 - 1.5 * g, 0, 0)))
-  fn bud(g: Scalar): Solid = from_knot(deg(56), long(lens(0.0125 + 3 * g, 0.0072 + 2 * g)) |> move((-0.001 - 1.5 * g, 0.0004, 0)))
-  fn knot(g: Scalar): Solid = from_knot(0, long(cyl(0.0024 + g, thick) |> move((0.0004, 0, thick / 2))))   # it covers the points where the leaves meet
+  fn tall_blade(g: Scalar): Solid = from_knot(deg(9), long(1, lens(0.041 + 3 * g, 0.0084 + 2 * g)) |> move((-0.0006 - 1.5 * g, 0, 0)))
+  fn small_blade(g: Scalar): Solid = from_knot(-deg(34), long(2, lens(0.02 + 3 * g, 0.006 + 2 * g)) |> move((-0.001 - 1.5 * g, 0, 0)))
+  fn bud(g: Scalar): Solid = from_knot(deg(56), long(3, lens(0.0125 + 3 * g, 0.0072 + 2 * g)) |> move((-0.001 - 1.5 * g, 0.0004, 0)))
+  fn knot(g: Scalar): Solid = from_knot(0, long(4, cyl(0.0024 + g, thick) |> move((0.0004, 0, thick / 2))))   # it covers the points where the leaves meet
   fn spray(g: Scalar): Solid = curl(g) ∪ tall_blade(g) ∪ small_blade(g) ∪ bud(g) ∪ knot(g)
   # one face is cut, and the other one is its mirror image
-  fn both(s: Solid): Solid = weld(mirror(axis: y) of { s })
+  fn both(s: Solid): Solid = group(mirror(axis: y) of { s })
   # the pocket goes past the face, so nothing of the walnut stays before the inlay
   let room: Solid = both(on_face(spray(pale)) ∖ limb(x, top, curve, -0.0014))
   part post = wood_of ∖ box((0, -1, -1), (1, 1, 0.032)) ∖ room

@@ -22,14 +22,6 @@ pub fn pieces_glb_native(
     profile: Option<&str>,
     texture_size: impl Into<aitna_core::texbake::TexRes>,
 ) -> Result<Option<Vec<u8>>, String> {
-    let said = |e: RealizeOut| {
-        let review: Value = serde_json::from_str(&e.review).unwrap_or_default();
-        review["error"]
-            .as_str()
-            .unwrap_or("the build failed")
-            .to_string()
-    };
-    let prof = parse_profile(profile).map_err(said)?;
     let base = Path::new(path).parent();
     let base = base.map(|p| {
         if p.as_os_str().is_empty() {
@@ -38,7 +30,66 @@ pub fn pieces_glb_native(
             p
         }
     });
-    let build = aitna_core::picks::open(src, path, None, params_json, base, &Default::default())
+    let size = texture_size.into();
+    from_source(
+        src,
+        path,
+        params_json,
+        base,
+        &Default::default(),
+        profile,
+        size,
+    )
+}
+
+/// The same file in the browser, with the imports of the workspace (`overlays_json`, as for
+/// [`realize_glb_with_overlays`]). It is empty when no part breaks. `ide/src/view/explosion.js`
+/// and the export of the IDE read it.
+#[wasm_bindgen]
+pub fn pieces_glb_with_overlays(
+    src: &str,
+    path: &str,
+    params_json: &str,
+    overlays_json: &str,
+    profile: Option<String>,
+    texture_size: Option<u32>,
+) -> Result<Vec<u8>, JsError> {
+    let (base, resolver) = workspace(path, overlays_json).map_err(|e| JsError::new(&e))?;
+    let size = texture_size.into();
+    from_source(
+        src,
+        path,
+        params_json,
+        Some(&base),
+        &resolver,
+        profile.as_deref(),
+        size,
+    )
+    .map(Option::unwrap_or_default)
+    .map_err(|e| JsError::new(&e))
+}
+
+fn from_source(
+    src: &str,
+    path: &str,
+    params_json: &str,
+    base: Option<&Path>,
+    resolver: &aitna_core::modules::Resolver,
+    profile: Option<&str>,
+    texture_size: aitna_core::texbake::TexRes,
+) -> Result<Option<Vec<u8>>, String> {
+    let said = |e: RealizeOut| {
+        let review: Value = serde_json::from_str(&e.review).unwrap_or_default();
+        review["error"]
+            .as_str()
+            .unwrap_or("the build failed")
+            .to_string()
+    };
+    if let Some(e) = bad_texture_size(texture_size) {
+        return Err(said(e));
+    }
+    let prof = parse_profile(profile).map_err(said)?;
+    let build = aitna_core::picks::open(src, path, None, params_json, base, resolver)
         .map_err(|e| e.to_string())?;
     let prog = build.program;
     let (name, body) = shape_at(&prog, entry_index(&prog, path).ok_or(NO_ENTRY)?);
@@ -52,7 +103,7 @@ pub fn pieces_glb_native(
         base,
         &build.resolver,
     )?;
-    pieces_glb(&ir, base, prof, texture_size.into())
+    pieces_glb(&ir, base, prof, texture_size)
 }
 
 fn pieces_glb(
@@ -63,7 +114,7 @@ fn pieces_glb(
 ) -> Result<Option<Vec<u8>>, String> {
     let mut parts = Vec::new();
     let mut nodes = Vec::new();
-    for b in broken(ir, base_dir) {
+    for (at, b) in broken(ir, base_dir).into_iter().enumerate() {
         let of = b
             .parts
             .first()
@@ -89,7 +140,7 @@ fn pieces_glb(
                     error: None,
                 });
             }
-            nodes.push((name, piece, kids));
+            nodes.push((name, piece, kids, at));
         }
     }
     if parts.is_empty() {
@@ -106,7 +157,7 @@ fn pieces_glb(
         .collect();
     let mut roots = Vec::new();
     let mut shapes = Vec::new();
-    for (name, piece, kids) in &nodes {
+    for (name, piece, kids, at_break) in &nodes {
         let kids: Vec<usize> = kids.iter().filter_map(|k| at.get(k).copied()).collect();
         let origin = piece.body.map_or(piece.centre, |b| b.centre);
         for k in &kids {
@@ -114,7 +165,9 @@ fn pieces_glb(
         }
         shapes.push(json!({ "type": "convex", "convex": { "mesh": hull(&mut doc, &mut bin, name, piece, origin) } }));
         roots.push(doc["nodes"].as_array().map_or(0, Vec::len));
-        let node = piece_node(name, piece, origin, &kids, shapes.len() - 1);
+        let mut node = piece_node(name, piece, origin, &kids, shapes.len() - 1);
+        // the number of its `break` in the source
+        node["extras"]["aitna_break"] = json!(at_break);
         if let Some(n) = doc["nodes"].as_array_mut() {
             n.push(node);
         }

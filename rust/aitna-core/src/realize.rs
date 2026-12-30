@@ -2698,9 +2698,10 @@ fn seg_dist2(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
 /// run the 3-D fold unchanged.
 ///
 /// The height of the slab is a length of the group's frame, so a scale in `mat` moves the
-/// finished solid (see `realize_dispatch`).
+/// finished solid (see `realize_dispatch`). A mirror does too: it turns the outline round,
+/// and `solidify` lifts to the side that the outline faces.
 fn compose_same_slab_group(items: &[Geo], mat: &Mat4) -> Option<Mesh> {
-    if !keeps_lengths(mat) {
+    if !keeps_lengths(mat) || mat.linear_det() < 0.0 {
         let mut m = compose_same_slab_group(items, &Mat4::IDENT)?;
         m.transform(mat);
         return Some(m);
@@ -4978,6 +4979,20 @@ mod tests {
         let rotor: Geo = serde_json::from_str(&src).expect("rotor fixture");
         let m = realize(&rotor).expect("the rotor realizes").expect("non-empty");
         assert!(m.signed_volume() > 4.0e-5, "hub ∪ blades: {}", m.signed_volume());
+    }
+
+    /// A mirror across the axis of the slab turns each outline round. The solid stays on its
+    /// own side of the plane.
+    #[test]
+    fn a_mirrored_same_slab_group_stays_on_its_side() {
+        let blades = weld_of(&[blade_leaf(0.0), blade_leaf(120.0)]);
+        let span = |mat: &Mat4| {
+            let m = realize_boolean_operand(&blades, mat).expect("realizes").expect("non-empty");
+            assert!(m.signed_volume() > 0.0);
+            let z = m.pos.iter().map(|p| p[2]);
+            (z.clone().fold(f64::INFINITY, f64::min), z.fold(f64::NEG_INFINITY, f64::max))
+        };
+        assert_eq!(span(&Mat4::IDENT), span(&Mat4::scale([1.0, -1.0, 1.0])));
     }
 
     /// The recognition NEGATIVE: one leaf moved along the extrusion axis leaves
