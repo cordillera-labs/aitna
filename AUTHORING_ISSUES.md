@@ -6925,6 +6925,23 @@ older than 0.2.0. The Python kernel was correct.
 4. **A named easing curve.** `let mine: Ease = bezier(k, 0, 1, k)` read the `k` of the shape,
    and a curve of an imported file did too.
 
+## AF-414 — `.up` of a frame passes both checkers and does not build in a texture
+
+**Kind:** the checkers accept what the kernel refuses · found with the woods of the standard library (2026-12-30)
+
+**STATUS — OPEN.** It belongs with the calls that never build (AF-392, AF-399).
+
+```aitna
+let trunk: Frame = frame(origin: (0, 0, 0), normal: (1, 0, 0))
+m = shape {
+  part a = cube(1)
+  finish a with: texture(pattern: noise, pitch: 0.1, stretch: 4, frame: frame(origin: trunk.origin, normal: trunk.up))
+}
+```
+
+`aitna export glb` stops: "cannot evaluate member access '.up' (line 4)". `trunk.origin` builds. So `woods.aitna`
+finds the direction of the rays from the place of the heart, and not from the frame.
+
 ## AF-399 — an axis word in `rotate(angle, x)` passes both checkers and does not build
 
 **Kind:** the checkers accept what the kernel refuses · found with a crate for the page of `break` (2026-12-30)
