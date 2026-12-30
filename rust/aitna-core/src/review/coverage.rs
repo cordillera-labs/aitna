@@ -47,6 +47,8 @@ pub enum Reason {
     Error,
     /// The tier does not run the rule, and the asset has a subject for it.
     Tier,
+    /// The review did not get to the rule yet ([`super::Early`]).
+    Unfinished,
 }
 
 impl Reason {
@@ -58,6 +60,7 @@ impl Reason {
             Reason::NoDomain => "no-domain",
             Reason::Error => "error",
             Reason::Tier => "tier",
+            Reason::Unfinished => "unfinished",
         }
     }
 
@@ -157,12 +160,8 @@ pub(super) fn geometry_channels(channels: &[Channel]) -> Vec<&Channel> {
         .collect()
 }
 
-/// The `not_run` rows of a caller that gave no [`Motion`]: each rule about motion
-/// that has a possible subject.
-pub(super) fn no_source(ir: &AssetIR, tier: Tier) -> Vec<NotRun> {
-    if tier < Tier::Animation {
-        return Vec::new();
-    }
+/// The rules about motion that have a possible subject, each with what it needs to know.
+fn motion_rules(ir: &AssetIR, tier: Tier) -> impl Iterator<Item = (&'static str, &'static str)> {
     // A joint moves at the `mechanism` rung whatever the program animates. Below
     // it, any declared channel can be the one that moves a joint.
     let animated = !ir.channels.is_empty();
@@ -174,14 +173,39 @@ pub(super) fn no_source(ir: &AssetIR, tier: Tier) -> Vec<NotRun> {
         ("W-DETACH", animated, "the channels that rebuild the geometry are unknown"),
     ]
     .into_iter()
-    .filter(|(_, subject, _)| *subject)
-    .map(|(code, _, what)| NotRun {
+    .filter(move |(_, subject, _)| *subject && tier >= Tier::Animation)
+    .map(|(code, _, what)| (code, what))
+}
+
+/// The `not_run` rows of a caller that gave no [`Motion`]: each rule about motion
+/// that has a possible subject.
+pub(super) fn no_source(ir: &AssetIR, tier: Tier) -> Vec<NotRun> {
+    let row = |(code, what): (&str, &str)| NotRun {
         code: code.into(),
         reason: Reason::NoSource,
         msg: format!("the caller gave no source program, so {what}"),
         pairs: Vec::new(),
-    })
-    .collect()
+    };
+    motion_rules(ir, tier).map(row).collect()
+}
+
+/// The `not_run` rows of a review that is not complete: the rules `at_rest` and the rules
+/// about motion. `channels` says if a channel rebuilds the geometry.
+pub(super) fn unfinished(
+    ir: &AssetIR,
+    tier: Tier,
+    channels: Option<&[Channel]>,
+    at_rest: &[&str],
+) -> Vec<NotRun> {
+    let still = channels.is_some_and(|c| geometry_channels(c).is_empty());
+    let motion = motion_rules(ir, tier).map(|r| r.0).filter(|c| !(still && *c == "W-DETACH"));
+    let row = |code: &str| NotRun {
+        code: code.into(),
+        reason: Reason::Unfinished,
+        msg: "the review did not get to this check".into(),
+        pairs: Vec::new(),
+    };
+    at_rest.iter().copied().chain(motion).map(row).collect()
 }
 
 #[cfg(test)]

@@ -72,7 +72,12 @@ struct Common<'a> {
 
 impl Common<'_> {
     /// The review, and the name of the shape that it is of.
-    fn run(&self, values: &Map<String, Value>, resolver: &Resolver) -> Result<(String, Review), String> {
+    fn run(
+        &self,
+        values: &Map<String, Value>,
+        resolver: &Resolver,
+        early: Option<&dyn Fn(&str, Review)>,
+    ) -> Result<(String, Review), String> {
         let text = Value::Object(values.clone()).to_string();
         let b = picks::open(self.src, self.path, self.shape, &text, self.base_dir, resolver)
             .map_err(|e| e.to_string())?;
@@ -93,7 +98,9 @@ impl Common<'_> {
             base_dir: self.base_dir,
             resolver: &b.resolver,
         };
-        let out = review_with(&ir, body, self.tier, &declines, Some(&motion), self.opts, self.shapes);
+        let tell = early.map(|f| move |r: Review| f(shape, r));
+        let early = tell.as_ref().map(|f| f as &dyn Fn(Review));
+        let out = review_with(&ir, body, self.tier, &declines, Some(&motion), self.opts, self.shapes, early);
         Ok((shape.to_string(), out))
     }
 
@@ -101,7 +108,7 @@ impl Common<'_> {
     fn option(&self, (param, option): &(String, String), values: &Map<String, Value>, resolver: &Resolver, base: &[Advisory]) -> OptionReview {
         let mut v = values.clone();
         v.insert(param.clone(), json!(option));
-        let (advisories, error) = match self.run(&v, resolver) {
+        let (advisories, error) = match self.run(&v, resolver, None) {
             Ok((_, r)) => (r.advisories.into_iter().filter(|a| !base.contains(a)).collect(), None),
             Err(e) => (Vec::new(), Some(e)),
         };
@@ -116,8 +123,9 @@ impl<'a> Target<'a> {
     }
 
     /// The review of the build itself, and the name of the shape that it is of.
-    pub fn build(&self) -> Result<(String, Review), String> {
-        self.common().run(&picks::values_from_json(self.values)?, self.resolver)
+    /// `early` gets the name and the rows that are there before the end ([`super::Early`]).
+    pub fn build(&self, early: Option<&dyn Fn(&str, Review)>) -> Result<(String, Review), String> {
+        self.common().run(&picks::values_from_json(self.values)?, self.resolver, early)
     }
 
     fn others(&self) -> (Map<String, Value>, Vec<(String, String)>) {
@@ -175,7 +183,7 @@ mod tests {
             src: SRC, path: "model.aitna", shape: None, values, base_dir: None, resolver: &none,
             tier: Tier::Animation, opts: Options::default(), shapes: &shapes,
         };
-        let base = t.build().unwrap().1.advisories;
+        let base = t.build(None).unwrap().1.advisories;
         let out = t.options(&base);
         // one at a time gives the same rows
         assert_eq!(t.count(), out.len());

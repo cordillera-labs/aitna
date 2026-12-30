@@ -7508,3 +7508,23 @@ Three lines had `cube(x,y,z)`, and `cube(1, 2, 3)` is `E-ARG`. The form is `cube
 "`cube` takes `cube(1)` or `cube((1, 2, 3))` (got 3 operands)". `aitna.test_signatures` reads each call of a built-in head in the
 cheatsheet, 646 of them, and asks its signature about the count and the names of the arguments. It found no other head. It does not
 check the sorts of the arguments. The pages in `docs/language/` were right.
+
+## AF-439 — a review that is stopped loses the rows that it has
+
+**Kind:** lost information · the editor and its agents · found with AF-435 (2026-12-30)
+
+**STATUS — FIXED (2026-12-30).**
+
+The editor stops a review at its time limit. The review was one call with one answer, so the pill said "review not run", and the
+rows of the fast rules were lost with those of the slow ones. The agent waited for the end of that call before it could read any row.
+
+The review now gives its rows in steps (`review.rs::Early`). The first step comes before the rules that `animation` adds for the
+model at rest, and the second one before the rules about motion. Each step is a true answer: its `not_run` names each rule that is
+left, with the reason `unfinished`. It computes nothing two times: in Chromium the `animation` review of the strike craft takes 18 s
+with the steps and without them, and the rows are there after 10 s and 13 s.
+
+- **The pill** says "checks done, motion check running…". A review that stops keeps its rows, and the checks that are left count as
+  incomplete, with the reason of the stop.
+- **`realize` of an agent** answers with the complete review, or after 10 s with the rows that are there. `not_run` says that a
+  check still runs (the design on screen) or was stopped (an idea, whose worker ends).
+- The first step can take long itself. Before it, the pill says "review running…", and a stop still loses everything.

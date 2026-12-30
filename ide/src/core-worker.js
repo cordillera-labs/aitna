@@ -383,7 +383,8 @@ self.onmessage = async (ev) => {
         msg.samples || 0);
     } else if (op === "review") {
       json = mod.review_module(msg.source, msg.path, JSON.stringify(msg.params || {}),
-        JSON.stringify(msg.overlays || {}), msg.tier || "standard");
+        JSON.stringify(msg.overlays || {}), msg.tier || "standard",
+        (rows) => self.postMessage({ id, rows: JSON.parse(rows) }));
     } else if (op === "review_options") {
       json = mod.review_options(msg.source, msg.path, JSON.stringify(msg.params || {}),
         JSON.stringify(msg.overlays || {}), msg.tier || "standard", msg.at || 0);
