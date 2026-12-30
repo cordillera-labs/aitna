@@ -6735,6 +6735,8 @@ corpus file has one.
 
 **STATUS — REPAIRED (2026-12-30).** Each curve takes an uneven scale exactly. An `Arc` holds the ellipse in its `u` and
 `v`, and the wire says so (9.0). `@ t`, a length, a `travel` joint and the split of a `loft` section read the ellipse.
+Where a path turns back, as `catmull([a, b, a])` does at `b`, its speed is zero. The follower stood upright there for one
+instant. Its direction there is now the direction of the path.
 
 ```aitna
 s = shape {

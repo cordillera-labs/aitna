@@ -58,12 +58,17 @@ ELLIPSE_PANELS = 48
 CIRCLE_REL = 1e-8
 
 # Safeguarded-Newton steps for the arc-length inversion inside ONE piece
-# (QuadBez / Cubic; Line and Arc invert in closed form). Fixed count, no early
-# exit; a step that leaves the bracket or divides by a zero derivative becomes a
+# (an ellipse, QuadBez, Cubic; a Line and a circle invert in closed form). A step that leaves the bracket or divides by a zero derivative becomes a
 # bisection step, so the iteration is total and deterministic. MEASURED over the
 # same 107 cubics: the residual reaches the QUADRATURE floor by 6 steps and does
 # not move after it, so 8 carries two steps of margin.
 NEWTON_STEPS = 8
+
+# Where a curve turns back, its speed is zero, and a Newton step from a residual that is only
+# rounding goes far away. So at a speed and a residual below these parts of the length, the
+# parameter is the answer.
+TURN_SPEED = 1e-6
+TURN_REST = 1e-15
 
 # A matrix counts as a SIMILARITY when its three linear columns are equal in
 # norm and pairwise orthogonal to this RELATIVE tolerance. This is a
@@ -195,6 +200,21 @@ def piece_deriv(pc, t):
         return tuple(pc.c1[k] + 2 * pc.c2[k] * t + 3 * pc.c3[k] * t * t
                      for k in range(3))
     raise TypeError(f"unknown piece kind {type(pc).__name__}")
+
+
+def turn_direction(pc, t):
+    """The direction of a piece where its speed is zero: there the curve turns back, and
+    p″ points along the way that it leaves. At t = 1 it is the way that it arrives.
+    Not a unit vector, and zero when p″ is."""
+    if isinstance(pc, G.Arc):
+        w = _sub(pc.center, piece_point(pc, t))              # p″ = (a1 − a0)²·(c − p)
+    elif isinstance(pc, G.QuadBez):
+        w = tuple(pc.p2[k] - 2 * pc.p1[k] + pc.p0[k] for k in range(3))
+    elif isinstance(pc, G.Cubic):
+        w = tuple(pc.c2[k] + 3 * pc.c3[k] * t for k in range(3))
+    else:
+        w = (0.0, 0.0, 0.0)
+    return tuple(-c for c in w) if t == 1.0 else w
 
 
 # --------------------------------------------------------------------------- #
@@ -457,8 +477,8 @@ def piece_invert(pc, s, length):
 
     A Line and a circle travel at constant speed, so the inversion is the exact
     division s/length. An ellipse, a QuadBez and a Cubic use SAFEGUARDED NEWTON: a bracket
-    [lo, hi] that starts at [0, 1] and never widens, `NEWTON_STEPS` steps with
-    no early exit, and a bisection step whenever the Newton candidate leaves the
+    [lo, hi] that starts at [0, 1] and never widens, at most `NEWTON_STEPS`
+    steps, and a bisection step whenever the Newton candidate leaves the
     bracket or the speed is exactly zero. The first guess is the constant-speed
     one, s/length.
 
@@ -468,7 +488,7 @@ def piece_invert(pc, s, length):
     test rejects that candidate, bisects away from the answer, and the remaining
     fixed-count steps wander: measured, it turned a 1e-16 result into 2e-2. The
     non-strict test makes the converged point a FIXED POINT of the iteration, so
-    running out the full step count costs nothing and no early exit is needed.
+    running out the full step count costs nothing.
     A NaN candidate still fails the test and falls to bisection."""
     if length <= 0.0:
         return 0.0
@@ -483,6 +503,8 @@ def piece_invert(pc, s, length):
         else:
             lo = t
         d = _norm3(piece_deriv(pc, t))
+        if d <= TURN_SPEED * length and abs(f) <= TURN_REST * length:
+            return t
         nt = (t - f / d) if d > 0.0 else (0.5 * (lo + hi))
         if not (lo <= nt <= hi):
             nt = 0.5 * (lo + hi)
@@ -617,7 +639,9 @@ def _posed(pc, u, mat):
     p = mat.xform_point(piece_point(pc, u))
     d = mat.xform_dir(piece_deriv(pc, u), "vector")
     if d == (0.0, 0.0, 0.0):
-        return (tuple(p), (0.0, 0.0, 1.0))
+        d = mat.xform_dir(turn_direction(pc, u), "vector")
+        if d == (0.0, 0.0, 0.0):
+            d = (0.0, 0.0, 1.0)
     return (tuple(p), _unit(d))
 
 

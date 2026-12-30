@@ -6046,6 +6046,9 @@ def test_exact_curve():
     ok("exact: `@ t` of that ellipse is on it, and its tangent too", all(
         abs(p[0] ** 2 + p[1] ** 2 / 4 - 1) < 1e-12 and abs(d[0] * p[0] + d[1] * p[1] / 4) < 1e-12
         for p, d in (oval.at(k / 16) for k in range(16))))
+    back = C.PathRead.of(([G.Cubic(*c) for c in _pm.catmull_pieces([(0, 0, 0), (1, 0, 0), (0, 0, 0)])], IDENT))
+    ok("exact: where a path turns back, the tangent is on the path",
+       back.at(0.5) == ((1.0, 0.0, 0.0), (1.0, 0.0, 0.0)), repr(back.at(0.5)))
     cub = G.Cubic((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0), (1.0, 1.0, 1.0))
     ok("exact: a cubic under an uneven scale stays a cubic",
        C.transform_pieces([cub], nonu) == [G.Cubic((0.0, 0.0, 0.0), (1.0, 0.0, 0.0),

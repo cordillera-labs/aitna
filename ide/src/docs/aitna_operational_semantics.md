@@ -897,14 +897,18 @@ exactly. An ellipse, a `QuadBez` and a `Cubic` use SAFEGUARDED NEWTON:
 
 ```
 lo, hi ← 0.0, 1.0 ;  t ← s/L
-repeat NEWTON_STEPS = 8 times, with no early exit:
+repeat NEWTON_STEPS = 8 times:
     f  ← F(pc, t) − s
     if f > 0 then hi ← t else lo ← t
     d  ← |p′(t)|
+    stop if d ≤ 1e-6·L and |f| ≤ 1e-15·L
     nt ← t − f/d          if d > 0, else (lo + hi)/2
     if not (lo ≤ nt ≤ hi) then nt ← (lo + hi)/2
     t  ← nt
 ```
+
+The one early exit is for a point where the curve turns back. The speed is zero there, and
+a step from a residual that is only rounding goes far away.
 
 The bracket test is NON-STRICT and that is load-bearing. Once Newton converges
 `f` is exactly 0, so the next candidate EQUALS the current `t`, which the bracket
@@ -950,8 +954,10 @@ closed path WRAPS `t` (`t mod 1`), an open one CLAMPS it to `[0, 1]`. The walk
 takes the FIRST piece whose accumulated length reaches `t·total`, inverts the
 remaining local length inside it, and returns
 `(mat·p(t), unit(M·p′(t)))` — the tangent by the TRUE VECTOR law (§3.2.1), since
-a path tangent is a displacement direction. A zero tangent reports `(0, 0, 1)`,
-matching `sample_polyline`.
+a path tangent is a displacement direction. Where `p′(t)` is zero the curve turns back, as
+`catmull([a, b, a])` does at `b`. The tangent there is `unit(M·p″(t))`, the way that the
+curve leaves, and `−p″(1)` at `t = 1`, the way that it arrives. When `p″` is zero too, it is
+`(0, 0, 1)`, matching `sample_polyline`.
 
 A wire reader that poses a `travel` joint takes this read too, on `path_pieces` with the
 identity for `mat` (§5). Implementations: `curve.PathRead`, `curve::PathRead`, and

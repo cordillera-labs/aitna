@@ -165,6 +165,16 @@ function pieceDeriv(pc, t) {
   }
 }
 
+/** The direction of a piece where its speed is zero (`curve.turn_direction`): there the
+ *  curve turns back. */
+function turnDirection(pc, t) {
+  let w = [0, 0, 0];
+  if (pc.$ === "Arc") w = sub(pc.center, piecePoint(pc, t));
+  if (pc.$ === "QuadBez") w = add(sub(pc.p2, mul(pc.p1, 2)), pc.p0);
+  if (pc.$ === "Cubic") w = add(pc.c2, mul(pc.c3, 3 * t));
+  return norm(w) > 0 ? mul(w, (t === 1 ? -1 : 1) / norm(w)) : [0, 0, 1];
+}
+
 /** An uneven scale makes an ellipse of an `Arc`: its `u` and `v` are then not orthonormal. */
 const isEllipse = (pc) => pc.$ === "Arc" && (Math.abs(dot(pc.u, pc.u) - 1) > 1e-8
   || Math.abs(dot(pc.v, pc.v) - 1) > 1e-8 || Math.abs(dot(pc.u, pc.v)) > 1e-8);
@@ -215,7 +225,9 @@ function invert(pc, s, length) {
   for (let i = 0; i < NEWTON_STEPS; i++) {
     const f = partialLength(pc, t) - s;
     if (f > 0) hi = t; else lo = t;
-    const next = t - f / norm(pieceDeriv(pc, t));
+    const d = norm(pieceDeriv(pc, t));
+    if (d <= 1e-6 * length && Math.abs(f) <= 1e-15 * length) return t;     // it turns back here
+    const next = t - f / d;
     t = next >= lo && next <= hi ? next : (lo + hi) / 2;
   }
   return t;
@@ -252,7 +264,7 @@ export function railAt(pieces, t) {
     acc += lens[i];
   }
   const d = pieceDeriv(...at), n = norm(d);
-  return { point: piecePoint(...at), tangent: n > 0 ? mul(d, 1 / n) : [0, 0, 1] };
+  return { point: piecePoint(...at), tangent: n > 0 ? mul(d, 1 / n) : turnDirection(...at) };
 }
 
 // ------------------------------------------------- joint locals + worlds ----

@@ -54,6 +54,12 @@ pub const ELLIPSE_PANELS: usize = 48;
 /// than `SIMILARITY_REL`, so an arc under a similarity stays a circle.
 pub const CIRCLE_REL: f64 = 1e-8;
 
+/// Where a curve turns back, its speed is zero, and a Newton step from a residual that is only
+/// rounding goes far away. So at a speed and a residual below these parts of the length, the
+/// parameter is the answer.
+pub const TURN_SPEED: f64 = 1e-6;
+pub const TURN_REST: f64 = 1e-15;
+
 /// Safeguarded-Newton steps for the arc-length inversion inside ONE piece.
 pub const NEWTON_STEPS: usize = 8;
 
@@ -225,6 +231,20 @@ pub fn piece_deriv(pc: &Piece, t: f64) -> Vec3 {
             c1[2] + 2.0 * c2[2] * t + 3.0 * c3[2] * t * t,
         ],
     }
+}
+
+/// The direction of a piece where its speed is zero: there the curve turns back, and p″
+/// points along the way that it leaves. At `t = 1` it is the way that it arrives.
+/// Not a unit vector, and zero when p″ is.
+fn turn_direction(pc: &Piece, t: f64) -> Vec3 {
+    let w = match pc {
+        // p″ = (a1 − a0)²·(c − p)
+        Piece::Arc { center, .. } => sub(*center, piece_point(pc, t)),
+        Piece::QuadBez { p0, p1, p2 } => std::array::from_fn(|k| p2[k] - 2.0 * p1[k] + p0[k]),
+        Piece::Cubic { c2, c3, .. } => std::array::from_fn(|k| c2[k] + 3.0 * c3[k] * t),
+        Piece::Line { .. } => [0.0; 3],
+    };
+    if t == 1.0 { w.map(|c| -c) } else { w }
 }
 
 // --------------------------------------------------------------------------- //
@@ -552,8 +572,8 @@ fn speed_integral(pc: &Piece, t: f64, k: usize) -> f64 {
 ///
 /// A `Line` and a circle travel at constant speed, so the inversion is the exact
 /// division `s/length`. An ellipse, a `QuadBez` and a `Cubic` use SAFEGUARDED NEWTON: a
-/// bracket `[lo, hi]` that starts at `[0, 1]` and never widens, `NEWTON_STEPS`
-/// steps with no early exit, and a bisection step whenever the Newton
+/// bracket `[lo, hi]` that starts at `[0, 1]` and never widens, at most `NEWTON_STEPS`
+/// steps, and a bisection step whenever the Newton
 /// candidate leaves the bracket or the speed is exactly zero.
 ///
 /// The bracket test is NON-STRICT (`lo <= nt && nt <= hi`) and that is
@@ -562,7 +582,7 @@ fn speed_integral(pc: &Piece, t: f64, k: usize) -> f64 {
 /// an endpoint. A strict test rejects that candidate, bisects away from the
 /// answer, and the remaining fixed-count steps wander. The non-strict test
 /// makes the converged point a FIXED POINT of the iteration, so running out
-/// the full step count costs nothing and no early exit is needed. A NaN
+/// the full step count costs nothing. A NaN
 /// candidate still fails the test (Rust float comparisons are false on NaN,
 /// same as Python's `not (lo <= nt <= hi)`) and falls to bisection.
 pub fn piece_invert(pc: &Piece, s: f64, length: f64) -> f64 {
@@ -582,6 +602,9 @@ pub fn piece_invert(pc: &Piece, s: f64, length: f64) -> f64 {
             lo = t;
         }
         let d = norm3(piece_deriv(pc, t));
+        if d <= TURN_SPEED * length && f.abs() <= TURN_REST * length {
+            return t;
+        }
         let mut nt = if d > 0.0 { t - f / d } else { 0.5 * (lo + hi) };
         if !(lo <= nt && nt <= hi) {
             nt = 0.5 * (lo + hi);
@@ -728,12 +751,11 @@ pub fn path_sample_at(got: Option<(Vec<Piece>, Mat4)>, t: f64) -> Option<(Vec3, 
 
 fn posed(pc: &Piece, u: f64, mat: &Mat4) -> (Vec3, Vec3) {
     let p = mat.xform_point(piece_point(pc, u));
-    let d = mat.xform_dir(piece_deriv(pc, u), DirLaw::Vector);
+    let mut d = mat.xform_dir(piece_deriv(pc, u), DirLaw::Vector);
     if d == [0.0, 0.0, 0.0] {
-        (p, [0.0, 0.0, 1.0])
-    } else {
-        (p, unit(d))
+        d = mat.xform_dir(turn_direction(pc, u), DirLaw::Vector);
     }
+    (p, if d == [0.0, 0.0, 0.0] { [0.0, 0.0, 1.0] } else { unit(d) })
 }
 
 /// `(start, end)` of a path-like value's exact curve — the two points a

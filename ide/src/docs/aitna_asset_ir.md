@@ -161,9 +161,10 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
     `rail_uneven` (see "Travel curves" below). An 8.x reader ignores the keys and rolls the
     carriage of a turned copy wrongly. An 8.x wire is a 9.0 wire under a new header.
   - **A rail that is an ellipse** (AF-306). An `Arc` in `path_pieces` can have a `u` and a `v`
-    that are not unit or not perpendicular, as in the `curves` of a `LoftN`. An 8.x reader takes
-    the speed on it as constant, and the follower is at a wrong place of the right curve. An 8.x
-    writer wrote 48 `Line`s for it.
+    that are not unit or not perpendicular, as in the `curves` of a `LoftN`:
+    `p(θ) = center + radius·(cos θ·u + sin θ·v)` holds. The speed along such an `Arc` is not
+    constant, so a reader must take the length by the arc-length law and not by the angle. An
+    8.x reader takes the angle, and the follower is at a wrong place of the right curve.
 - **Geo payloads** are tagged nodes: `{"$": "Prim", "kind": "box", ...}`.
   Every dataclass in `aitna/bpy/geo.py` participates automatically (the codec
   discovers them by introspection); an INEXACT `Mat4` serializes as
