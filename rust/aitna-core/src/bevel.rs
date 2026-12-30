@@ -191,6 +191,21 @@ pub fn bevel(
     ends: &[(Vec3, Vec3)],
     owners: Option<&crate::select::Owners>,
 ) -> Result<Mesh, String> {
+    Ok(cut(m, width, segments, flat, sel, ends, owners, false)?.unwrap_or_else(|| m.clone()))
+}
+
+/// [`bevel`]. With `whole_width`, `None` when the solid has no room for the width.
+#[allow(clippy::too_many_arguments)]
+fn cut(
+    m: &Mesh,
+    width: f64,
+    segments: i64,
+    flat: bool,
+    sel: Option<&[(Vec3, Vec3)]>,
+    ends: &[(Vec3, Vec3)],
+    owners: Option<&crate::select::Owners>,
+    whole_width: bool,
+) -> Result<Option<Mesh>, String> {
     let whole = m;
     let segs = segments.max(1) as usize;
     let w = if sel.is_some() {
@@ -199,9 +214,9 @@ pub fn bevel(
         width.max(WIDTH_FLOOR)
     };
     if w <= 0.0 {
-        return Ok(m.clone());
+        return Ok(Some(m.clone()));
     }
-    let welded = drop_noise_edges(m);
+    let welded = drop_noise_edges(m, false);
     let m = welded.as_ref().unwrap_or(m);
     let (mut split, mut w, mut inner) = (None, w, Vec::new());
     for &(p, back) in ends {
@@ -231,7 +246,7 @@ pub fn bevel(
     let m = split.as_ref().unwrap_or(m);
     let r = region::merge(m);
     if r.tris.is_empty() {
-        return Ok(m.clone());
+        return Ok(Some(m.clone()));
     }
 
     // ---------------------------------------------------------------- pick
@@ -280,7 +295,7 @@ pub fn bevel(
         }
     }
     if beveled.is_empty() {
-        return Ok(m.clone());
+        return Ok(Some(m.clone()));
     }
     let ekey = |a: u32, b: u32| if a < b { (a, b) } else { (b, a) };
     let is_bev = |a: u32, b: u32| beveled.contains_key(&ekey(a, b));
@@ -307,6 +322,7 @@ pub fn bevel(
             face_edges.iter().filter(|e| e.angle <= ANGLE_LIMIT).map(|e| ((e.a, e.b), ())).collect();
         // under `w`: the limit, if it is one of a facet, and the ends of the edge
         let mut limits: Vec<(f64, bool, Vec3, Vec3)> = Vec::new();
+        let mut joins: Vec<(Vec3, Vec3)> = Vec::new(); // the smooth end of such a facet, and the other
         let mut pt: HashMap<(u32, u32), Vec3> = HashMap::new();
         for c in &corners {
             pt.insert((c.region, c.v), c.pt);
@@ -336,14 +352,34 @@ pub fn bevel(
                             };
                             let now: Vec<(Vec3, Vec3)> = (0..l).map(corner).collect();
                             // the step is one facet of a curved wall, and the wall goes on
-                            let wall = [k + l - 1, k + 1].iter().any(|i| {
-                                on_curve.contains_key(&ekey(lp[i % l], lp[(i + 1) % l]))
-                            });
-                            limits.push((at, wall || stops_at_a_facet(&now, k, reg.normal), a, b));
+                            let wall = [k + l - 1, k + 1]
+                                .map(|i| on_curve.contains_key(&ekey(lp[i % l], lp[(i + 1) % l])));
+                            let turn = stops_at_a_facet(&now, k, reg.normal);
+                            match [wall[0] || turn[0], wall[1] || turn[1]] {
+                                [true, false] => joins.push((a, b)),
+                                [false, true] => joins.push((b, a)),
+                                // a crease between two curves: a join there makes both coarse
+                                _ => {}
+                            }
+                            limits.push((at, wall != [false; 2] || turn != [false; 2], a, b));
                         }
                     }
                 }
             }
+        }
+        if ends.is_empty() {
+            if let Some((m, sel)) = join_facets(m, &joins, sel, 2.0 * w) {
+                let (wide, missed) = (WIDE_CUT.with(|c| c.get()), MISSED.with(|c| c.get()));
+                let past = cut(&m, width, segments, flat, sel.as_deref(), ends, owners, true)?;
+                if past.is_some() {
+                    return Ok(past);
+                }
+                WIDE_CUT.with(|c| c.set(wide));
+                MISSED.with(|c| c.set(missed));
+            }
+        }
+        if whole_width && lim < w * (1.0 - 1e-9) {
+            return Ok(None);
         }
         let mut least = limits.iter().filter(|(at, ..)| *at <= lim * (1.0 + 1e-5)).peekable();
         if least.peek().is_some() {
@@ -356,7 +392,7 @@ pub fn bevel(
         }
         if !inner.is_empty() && lim < w * (1.0 - 1e-9) {
             // a stop is as long as the cut is wide, so its tip moves too
-            return bevel(whole, lim, segments, flat, sel, ends, owners);
+            return cut(whole, lim, segments, flat, sel, ends, owners, false);
         }
         if lim < w {
             w = lim;
@@ -527,10 +563,11 @@ pub fn bevel(
     // A cut that stops inside an edge breaks it too: the outline goes in at the stop, across
     // the triangles that met on the edge.
     //
-    // Else only a region with a HOLE is checked. The failure needs two boundaries
-    // that move TOWARDS each other, which one loop does not have, and the check
-    // is quadratic in the region's size — running it over every flat face in
-    // the corpus would cost the whole realize sweep for no known case.
+    // So does an inner corner of ONE outline, as on the side of an L-bracket: it moves
+    // into the face, across the triangles that met there (AF-424). A union can also leave a
+    // point INSIDE a face. That point stays, and the outline can go past it. Any other
+    // outline stays convex, so each of its triangles stays inside, and it needs no check.
+    // The check is quadratic in the size of the region.
     for (rid, reg) in r.regions.iter().enumerate() {
         let dom = r.dominant_prov(m, rid);
         // the source triangle a rebuilt face copies its id and its texture map
@@ -559,7 +596,16 @@ pub fn bevel(
                 }
             }
         }
-        if reg.loops.len() > 1 || !inner.is_empty() {
+        let rim: std::collections::HashSet<u32> = reg.loops.iter().flatten().copied().collect();
+        let point_inside = reg.tris.iter().flat_map(|&t| r.tris[t as usize]).any(|v| !rim.contains(&v));
+        let inner_corner = |lp: &Vec<u32>| {
+            let at = |k: usize| r.pos[lp[k % lp.len()] as usize];
+            (0..lp.len()).any(|k| {
+                let (a, b) = (sub(at(k + 1), at(k)), sub(at(k + 2), at(k + 1)));
+                dot(n, cross(a, b)) < -STRAIGHT * norm(a) * norm(b)
+            })
+        };
+        if reg.loops.len() > 1 || !inner.is_empty() || point_inside || reg.loops.iter().any(inner_corner) {
             let mut faces: Vec<[Vec3; 3]> = Vec::with_capacity(reg.tris.len());
             for &ti in &reg.tris {
                 let t = r.tris[ti as usize];
@@ -898,7 +944,25 @@ pub fn bevel(
         }
         out.set_prov(prov);
     }
-    Ok(out)
+    // Two cuts that meet in the middle of a wall leave a face with no width. Its points go
+    // together, or the rounding of a later turn makes its triangles cross (AF-424).
+    if let Some(joined) = drop_noise_edges(&out, true).filter(|j| is_closed(j) || !is_closed(&out)) {
+        out = joined;
+    }
+    Ok((!whole_width || !is_closed(whole) || is_closed(&out)).then_some(out))
+}
+
+/// True when each edge of `m` has one triangle on each side.
+fn is_closed(m: &Mesh) -> bool {
+    let mut open: HashMap<([u64; 3], [u64; 3]), i32> = HashMap::new();
+    for t in &m.tris {
+        let p = t.map(|v| bits(m.pos[v as usize]));
+        for (a, b) in [(p[0], p[1]), (p[1], p[2]), (p[2], p[0])] {
+            *open.entry((a, b)).or_default() += 1;
+            *open.entry((b, a)).or_default() -= 1;
+        }
+    }
+    open.values().all(|n| *n == 0)
 }
 
 /// The inner point `p` of an edge of `m`, moved onto that edge exactly, and the end of the
@@ -971,12 +1035,13 @@ fn extent(m: &Mesh) -> f64 {
 const NOISE_EDGE: f64 = 1e-6;
 
 /// `m` with the two ends of each noise edge joined, or `None` when it has no such edge.
+/// `equal`: an edge between two vertices at one position counts too.
 ///
 /// A boolean can put two points 1e-9 apart where three faces meet. The clamp is the
 /// smallest `length / rate` over all edges, so one such edge took the bevel of all of
 /// `octopod_strider`'s leg away. The direction of the edge is noise too, so the corners at
 /// its ends would move by a random amount: the points must go, not the limit alone.
-fn drop_noise_edges(m: &Mesh) -> Option<Mesh> {
+fn drop_noise_edges(m: &Mesh, equal: bool) -> Option<Mesh> {
     let eps = NOISE_EDGE * extent(m);
     let mut to: Vec<u32> = (0..m.pos.len() as u32).collect();
     fn root(to: &[u32], mut i: u32) -> u32 {
@@ -990,10 +1055,10 @@ fn drop_noise_edges(m: &Mesh) -> Option<Mesh> {
         for k in 0..3 {
             let (a, b) = (root(&to, t[k]), root(&to, t[(k + 1) % 3]));
             let d = norm(sub(m.pos[a as usize], m.pos[b as usize]));
-            // two vertices at ONE position are the exact weld of `region::merge`
+            // in the input, two vertices at ONE position are the exact weld of `region::merge`
             if a != b && d <= eps {
                 to[a.max(b) as usize] = a.min(b);
-                found |= d > 0.0;
+                found |= equal || d > 0.0;
             }
         }
     }
@@ -1070,7 +1135,7 @@ fn note_narrow_cut(cut: NarrowCut) {
 /// True when the step `k` of an outline is a facet of a curve and the face can take a wider
 /// cut: the outline turns by less than the angle limit at one end of the step, and it still has
 /// an area where the step vanishes. `at` holds each corner before the cut and at that width.
-fn stops_at_a_facet(at: &[(Vec3, Vec3)], k: usize, n: Vec3) -> bool {
+fn stops_at_a_facet(at: &[(Vec3, Vec3)], k: usize, n: Vec3) -> [bool; 2] {
     let l = at.len();
     let step = |i: usize| unit(sub(at[(i + 1) % l].0, at[i % l].0));
     let smooth = |i: usize| dot(step(i), step(i + 1)) > libm::cos(ANGLE_LIMIT);
@@ -1078,8 +1143,95 @@ fn stops_at_a_facet(at: &[(Vec3, Vec3)], k: usize, n: Vec3) -> bool {
         let o = of(&at[0]);
         (1..l).map(|i| dot(n, cross(sub(of(&at[i]), o), sub(of(&at[(i + 1) % l]), o)))).sum::<f64>().abs()
     };
-    (smooth(k + l - 1) || smooth(k)) && area(|p| p.1) > 1e-4 * area(|p| p.0)
+    if area(|p| p.1) > 1e-4 * area(|p| p.0) { [smooth(k + l - 1), smooth(k)] } else { [false; 2] }
 }
+
+/// `m` and `sel` with the first point of each of `joins` put on the second, or `None` when no
+/// point can move. The cut takes the surface between the two points away, so the facet beside
+/// it can start at the corner. A point stays when it is farther than `far` away, when a triangle
+/// beside it would turn by more than a facet of a curve does, or when the solid would lose its
+/// form there.
+#[allow(clippy::type_complexity)]
+fn join_facets(
+    m: &Mesh,
+    joins: &[(Vec3, Vec3)],
+    sel: Option<&[(Vec3, Vec3)]>,
+    far: f64,
+) -> Option<(Mesh, Option<Vec<(Vec3, Vec3)>>)> {
+    if joins.is_empty() {
+        return None;
+    }
+    let mut first: HashMap<[u64; 3], u32> = HashMap::new();
+    let ids: Vec<u32> =
+        m.pos.iter().enumerate().map(|(i, p)| *first.entry(bits(*p)).or_insert(i as u32)).collect();
+    let mut tris: Vec<Option<[u32; 3]>> =
+        m.tris.iter().map(|t| Some(t.map(|v| ids[v as usize]))).collect();
+    let mut of: HashMap<u32, Vec<usize>> = HashMap::new();
+    for (i, t) in tris.iter().enumerate() {
+        for v in t.iter().flatten() {
+            of.entry(*v).or_default().push(i);
+        }
+    }
+    let normal = |t: [u32; 3]| {
+        let [a, b, c] = t.map(|v| m.pos[v as usize]);
+        cross(sub(b, a), sub(c, a))
+    };
+    let mut moved: HashMap<u32, u32> = HashMap::new();
+    let mut busy: HashMap<u32, ()> = HashMap::new();
+    // the shortest first, and then by place, so that both kernels take the same ones
+    let place = |j: &(Vec3, Vec3)| {
+        let q = |x: f64| libm::rint(x * 1e6) as i64;
+        (q(norm(sub(j.0, j.1))), j.0.map(q), j.1.map(q))
+    };
+    let mut joins = joins.to_vec();
+    joins.sort_by_key(place);
+    for (from, onto) in &joins {
+        let (Some(&v), Some(&c)) = (first.get(&bits(*from)), first.get(&bits(*onto))) else { continue };
+        if v == c || norm(sub(*from, *onto)) > far || busy.contains_key(&v) || busy.contains_key(&c) {
+            continue;
+        }
+        let around = |x: u32| -> std::collections::BTreeSet<u32> {
+            of[&x].iter().filter_map(|&i| tris[i]).flatten().filter(|&q| q != x).collect()
+        };
+        let common: Vec<u32> = around(v).intersection(&around(c)).copied().collect();
+        let gone = of[&v].iter().filter(|&&i| tris[i].is_some_and(|t| t.contains(&c))).count();
+        let holds = of[&v].iter().filter_map(|&i| tris[i]).filter(|t| !t.contains(&c)).all(|t| {
+            let (old, new) = (normal(t), normal(t.map(|q| if q == v { c } else { q })));
+            norm(new) > 1e-9 * norm(old) && dot(unit(old), unit(new)) > libm::cos(FACET_TURN)
+        });
+        if gone != 2 || common.len() != 2 || !holds {
+            continue;
+        }
+        for i in of[&v].clone() {
+            let t = tris[i].map(|t| t.map(|q| if q == v { c } else { q }));
+            tris[i] = t.filter(|t| t[0] != t[1] && t[1] != t[2] && t[2] != t[0]);
+            if tris[i].is_some() {
+                of.get_mut(&c).unwrap().push(i);
+            }
+        }
+        busy.extend([(v, ()), (c, ())]);
+        moved.insert(v, c);
+    }
+    if moved.is_empty() {
+        return None;
+    }
+    let mut out = Mesh::new();
+    out.pos = m.pos.clone();
+    out.field = m.field.clone();
+    for (i, t) in tris.iter().enumerate() {
+        if let Some(t) = t {
+            out.push_tri_from(*t, m, i);
+        }
+    }
+    let near: HashMap<[i64; 3], Vec3> =
+        moved.iter().map(|(v, c)| (key5(m.pos[*v as usize]), m.pos[*c as usize])).collect();
+    let on = |p: Vec3| near.get(&key5(p)).copied().unwrap_or(p);
+    let sel = sel.map(|s| s.iter().map(|(p, q)| (on(*p), on(*q))).filter(|(p, q)| p != q).collect());
+    Some((out, sel))
+}
+
+/// The largest turn of a triangle that [`join_facets`] allows: about two facets of a cylinder.
+const FACET_TURN: f64 = 15.5 * core::f64::consts::PI / 180.0;
 
 /// Take, and clear, the count of the selected edges that a cut of this thread did not find.
 /// `W-CUT-MISS` reads it for each part.
@@ -1409,7 +1561,32 @@ fn bridge_ok(
 }
 
 /// Ear-clip a simple polygon, wound counter-clockwise in the 2D basis.
+///
+/// A union leaves points inside the straight edges of a face. An ear whose new side goes
+/// through such a point leaves a rest that folds. So a result that does not tile the polygon
+/// is made again, and each ear then stays off all other points (AF-424).
 fn ear_clip(poly: &[u32], to2: &dyn Fn(u32) -> [f64; 2]) -> Option<Vec<[u32; 3]>> {
+    let twice = |t: &[u32; 3]| seg2(to2(t[0]), to2(t[1]), to2(t[2]));
+    let o = to2(poly[0]);
+    let whole: f64 = (1..poly.len()).map(|k| seg2(o, to2(poly[k]), to2(poly[(k + 1) % poly.len()]))).sum();
+    let tiles = |ts: &Vec<[u32; 3]>| ts.iter().map(|t| twice(t).abs()).sum::<f64>() <= whole * (1.0 + 1e-6);
+    let first = clip_ears(poly, to2, false);
+    if first.as_ref().is_some_and(&tiles) {
+        return first;
+    }
+    clip_ears(poly, to2, true).filter(tiles).or(first)
+}
+
+/// Is `p` on the segment from `a` to `b`, up to a rounding?
+fn on_side(a: [f64; 2], b: [f64; 2], p: [f64; 2]) -> bool {
+    let d = [b[0] - a[0], b[1] - a[1]];
+    let long2 = d[0] * d[0] + d[1] * d[1];
+    let at = d[0] * (p[0] - a[0]) + d[1] * (p[1] - a[1]);
+    at > 0.0 && at < long2 && seg2(a, b, p).abs() <= 1e-6 * long2
+}
+
+/// The ears of `poly`. With `off`, no ear has another point on its new side.
+fn clip_ears(poly: &[u32], to2: &dyn Fn(u32) -> [f64; 2], off: bool) -> Option<Vec<[u32; 3]>> {
     let mut idx: Vec<usize> = (0..poly.len()).collect();
     let pts: Vec<[f64; 2]> = poly.iter().map(|&v| to2(v)).collect();
     let mut out: Vec<[u32; 3]> = Vec::new();
@@ -1431,6 +1608,7 @@ fn ear_clip(poly: &[u32], to2: &dyn Fn(u32) -> [f64; 2]) -> Option<Vec<[u32; 3]>
                     return true;
                 }
                 !(seg2(a, b, p) > 0.0 && seg2(b, c, p) > 0.0 && seg2(c, a, p) > 0.0)
+                    && !(off && on_side(c, a, p))
             });
             if clear {
                 cut = Some(k);
