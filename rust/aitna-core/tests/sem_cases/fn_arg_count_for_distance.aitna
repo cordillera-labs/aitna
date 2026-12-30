@@ -1,0 +1,5 @@
+fn rod(r: distance): Solid = cube(r)
+s = shape {
+  param n: count in 1..4 = 2
+  part a = rod(n + 1)
+}

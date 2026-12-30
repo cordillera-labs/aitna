@@ -383,6 +383,28 @@ pub(super) fn plan(
     Ok(out.plan)
 }
 
+/// The DOFs with a range that this review does not sweep, below the `mechanism` tier: each
+/// one that no channel in `channels` moves. The `standard` tier sweeps none, so it gives no
+/// channel here.
+pub(super) fn unasked(ir: &AssetIR, channels: &[Channel]) -> Option<NotRun> {
+    let mut still = domain_box(ir);
+    for m in movers(channels) {
+        still.remove(m.joint.unwrap_or(&m.channel.name));
+    }
+    let names: Vec<&str> = still.keys().map(String::as_str).collect();
+    (!names.is_empty() && ir.parts.len() > 1).then(|| NotRun {
+        code: "W-CLASH".into(),
+        reason: Reason::Tier,
+        msg: format!(
+            "{} can move ({}{}), and this tier does not sweep the range. The `mechanism` tier does",
+            if names.len() == 1 { "1 joint or param".into() } else { format!("{} joints or params", names.len()) },
+            names[..names.len().min(4)].join(", "),
+            if names.len() > 4 { ", …" } else { "" }
+        ),
+        pairs: Vec::new(),
+    })
+}
+
 /// The DOFs that declare no domain: the `mechanism` tier asks for their whole
 /// reachable range, and only the declared animation moves them.
 pub(super) fn open_domains(ir: &AssetIR) -> Option<NotRun> {
@@ -1308,10 +1330,23 @@ mod tests {
         assert_eq!(reasons(&run(&src, Tier::Animation, true)), []);
     }
 
+    /// Below the `mechanism` tier the review names each range that it does not sweep.
+    #[test]
+    fn a_range_that_the_tier_does_not_sweep_is_announced() {
+        let still = swing("pi").replace("animate", "# animate");
+        assert_ne!(still, swing("pi"));
+        assert_eq!(reasons(&run(&still, Tier::Standard, true)), [Reason::Tier]);
+        assert_eq!(reasons(&run(&still, Tier::Animation, true)), [Reason::Tier]);
+        assert_eq!(reasons(&run(&still, Tier::Mechanism, true)), []);
+        // the declared animation moves the joint, and only that tier reads it
+        assert_eq!(reasons(&run(&swing("pi"), Tier::Standard, true)), [Reason::Tier]);
+        assert_eq!(reasons(&run(&swing("pi"), Tier::Animation, true)), []);
+    }
+
     #[test]
     fn a_review_without_the_source_says_so() {
         assert_eq!(reasons(&run(&swing("pi"), Tier::Animation, false)), [Reason::NoSource]);
-        assert_eq!(reasons(&run(&swing("pi"), Tier::Standard, false)), []);
+        assert_eq!(reasons(&run(&swing("pi"), Tier::Standard, false)), [Reason::Tier]);
     }
 
     /// The only channel belongs to an instanced sub-shape. The reference returns
