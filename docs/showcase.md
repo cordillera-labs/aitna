@@ -39,6 +39,18 @@ brass are cuts of one bulging block. One tree trunk runs through that block, so 
 growth rings cross from the body to a drawer and back. There is no image file: patterns draw the wood and the
 marble. The dovetails follow the curve, and two parameters set their number and their angle.
 
+## Strike craft
+
+![Animation: a slender orange and white ship opens an arch of wings above its hull, lowers them on trusses until they are level, and folds them up again](images/strike-craft.webp)
+
+![A close view of the same ship with its wing tips folded down over the back of the hull](images/strike-craft-hull.webp)
+
+[`strike_craft.aitna`](../aitna/gallery/strike_craft.aitna). A ship for space that opens its wings to fly in air.
+Each wing hangs on a true linkage: a truss, two crossed tie rods, a ram and a lock bolt. One clock moves the
+wings, the intakes, the nozzles and the radiators. The antenna, the gun and the fold of the wing tips are named
+choices, one slider goes from calm to sharp, and another sets the length of the neck. The stripes and the panel
+lines are geometry, so a new ship has no image file.
+
 ## Racetrack
 
 ![Three race cars and a silver pace car on the start line at dusk, beside a full grandstand](images/speedway.webp)
