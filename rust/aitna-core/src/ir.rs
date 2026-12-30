@@ -177,6 +177,19 @@ fn migrate_node(v: &Value, chan: Option<&str>) -> Value {
     }
 }
 
+/// The owner of each finish target becomes the id of that part (AF-431). A shape inside a
+/// shape gives `arm::stud::dome`, and the part is `arm::stud__dome`. An owner that is no part
+/// (an instance, an array) keeps its name. `ir.py::_target_on_part`.
+pub(crate) fn finishes_on_part_ids<'a>(finishes: &mut [Value], parts: impl Iterator<Item = &'a str>) {
+    let ids: std::collections::HashMap<String, &str> = parts.map(|p| (p.replace("::", "__"), p)).collect();
+    for f in finishes {
+        let Some(owner) = f.get_mut("target").and_then(|t| t.get_mut(1)) else { continue };
+        if let Some(id) = owner.as_str().and_then(|o| ids.get(&o.replace("::", "__"))) {
+            *owner = Value::from(*id);
+        }
+    }
+}
+
 /// Source-level provenance for one authored declaration.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SourceRef {
@@ -674,6 +687,12 @@ impl AssetIR {
         } else {
             migrate_node(v, None)
         };
+        let parts: Vec<String> = (out["parts"].as_array().into_iter().flatten())
+            .filter_map(|p| p["id"].as_str().map(str::to_string))
+            .collect();
+        if let Some(finishes) = out.get_mut("finishes").and_then(Value::as_array_mut) {
+            finishes_on_part_ids(finishes, parts.iter().map(String::as_str));
+        }
         out["aitna_ir"] = Value::from(IR_MAJOR);
         out["aitna_ir_minor"] = Value::from(IR_MINOR);
         Ok(out)

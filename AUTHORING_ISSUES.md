@@ -7821,7 +7821,7 @@ refuses, and the goldens hold their meshes. So a directory does not ask the chec
 
 **Kind:** two names for one thing · the wire, both kernels · found by a user of the command line (2026-12-30)
 
-**STATUS — OPEN.** A repair changes the wire and a golden. It is planned for IR 9.0, which AF-39 opens, and waits for a ruling.
+**STATUS — FIXED in IR 9.0.** The owner of a finish target is the id of the part that it paints, and `migrate_wire` repairs an older wire.
 
 ```
 lid = shape {
@@ -7835,7 +7835,7 @@ bank_test = shape { part bank = map(count: 2) of { i: index -> unit() |> move((0
 `parts` has `bank::0__l__b`, and the target of the finish is `bank::0__l::b`. The two meet only after `::` becomes `__`, which
 the realizer and the review do, and a reader of the wire does not know. The golden of `nested_finish_probe` holds both spellings.
 `spec/aitna_asset_ir.md` says that a part segment ends in `::` and that an ordinal joins with `__`: the finish follows that
-line, and the part does not. **Plan.** `finishes` takes the id of `parts`: the fewest goldens change.
+line, and the part does not. The repair was in `finishes`, because that moved the fewest goldens: 11 lines in 2 files.
 
 ## AF-432 — a review does not say that it did not sweep a joint
 

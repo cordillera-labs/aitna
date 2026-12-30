@@ -227,6 +227,22 @@ fn a_6x_to_an_8x_wire_migrates_to_the_current_wire_by_the_header() {
     }
 }
 
+/// AF-431: an 8.x wire has `arm::stud::dome` where the part is `arm::stud__dome`.
+#[test]
+fn a_finish_target_of_an_older_wire_becomes_the_id_of_its_part() {
+    let new = load("aitna/golden/ir_wire_postfreeze/nested_finish_probe.ir.json");
+    let mut old = new.clone();
+    old["aitna_ir"] = serde_json::json!(8);
+    let mut moved = 0;
+    for f in old["finishes"].as_array_mut().unwrap() {
+        let id = f["target"][1].as_str().unwrap().to_string();
+        f["target"][1] = id.replace("__dome", "::dome").replace("__shaft", "::shaft").into();
+        moved += usize::from(f["target"][1] != id.as_str());
+    }
+    assert_eq!(moved, 6);
+    assert_eq!(AssetIR::migrate(&old).expect("migrates"), new);
+}
+
 #[test]
 fn the_reader_refuses_an_older_wire_and_names_the_migration() {
     let v6 = "aitna/golden/ir_wire_6x_fixtures/hinge_walker.ir.json";

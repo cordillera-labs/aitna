@@ -167,6 +167,7 @@ def _test_reader_rule():
     fails += _test_image_leaf_wire()
     fails += _test_texop_wire()
     fails += _test_migration()
+    fails += _test_finish_owner_migration()
     return fails
 
 
@@ -417,6 +418,23 @@ def _strip_4_only(v):
             if d is not None and out.get(k) is None:
                 out[k] = ir.geo_to_json(d)
     return out
+
+
+def _test_finish_owner_migration():
+    """AF-431: an 8.x wire has `arm::stud::dome` where the part is `arm::stud__dome`."""
+    new = json.load(open(os.path.join(HERE, "golden", "ir_wire_postfreeze",
+                                      "nested_finish_probe.ir.json")))
+    old = json.loads(json.dumps(new))
+    old["aitna_ir"], moved = 8, 0
+    for f in old["finishes"]:
+        name = f["target"][1].replace("__dome", "::dome").replace("__shaft", "::shaft")
+        moved += name != f["target"][1]
+        f["target"][1] = name
+    if moved == 6 and ir.migrate_wire(old) == new:
+        print("  ok    migration: a finish target becomes the id of its part")
+        return 0
+    print("  FAIL  migration: a finish target keeps the 8.x name of its part")
+    return 1
 
 
 def _test_migration():

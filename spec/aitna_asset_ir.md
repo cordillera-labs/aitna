@@ -163,7 +163,12 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   - **The travel rail of a copy** (AF-39). The geometry of a part on the carriage of a posed
     instance no longer holds the pose, and a `travel` joint has the optional keys `rail_turn` and
     `rail_uneven` (see "Travel curves" below). An 8.x reader ignores the keys and rolls the
-    carriage of a turned copy wrongly. An 8.x wire is a 9.0 wire under a new header.
+    carriage of a turned copy wrongly.
+  - **A finish names its part by the id of the part** (AF-431). When the owner of a finish target
+    is a part, it is that id: `["part", "arm::stud__dome"]`. An 8.x wire had
+    `arm::stud::dome` for a shape inside a shape, which no part has. An owner can also be an
+    instance or an array: it stands for each part whose id starts with it and then has `::` or
+    `__`. A migration writes the ids.
 - **Geo payloads** are tagged nodes: `{"$": "Prim", "kind": "box", ...}`.
   Every dataclass in `aitna/bpy/geo.py` participates automatically (the codec
   discovers them by introspection); an INEXACT `Mat4` serializes as

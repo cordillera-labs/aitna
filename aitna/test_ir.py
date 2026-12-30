@@ -209,6 +209,10 @@ def test_projection_purity():
                [ir.geo_to_json(E._ns_finish(f, ir.flat_name)) for f in a.finishes]
                == [ir.geo_to_json(f)
                    for f in ir.canonical_material_ids(flat.assembly_finishes)])
+        # an owner is a part, or an instance that stands for the parts whose id starts with it
+        _check(f"finish targets {shape}",
+               all(any(p.id == f.target[1] or p.id.startswith((f.target[1] + "::", f.target[1] + "__"))
+                       for p in a.parts) for f in a.finishes if f.target[0] == "part"))
 
 
 # --------------------------------------------------------------------------- #
