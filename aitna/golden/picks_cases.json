@@ -252,6 +252,42 @@
    ]
   },
   {
+   "name": "a pick for a number",
+   "src": "import \"radar\" as radar\nimport \"cab\" as cab\nsteel = material(base_colour: (0.5, 0.5, 0.5), metallic: 1)\nfresh = material(base_colour: (0.9, 0.8, 0.5))\nnavy = (0.1, 0.1, 0.4)\nsand = (0.8, 0.7, 0.5)\nknob = sphere(0.1)\nlever = cube((0.3, 0.05, 0.05))\nfn rod(len: distance): Solid = cyl(0.03, len)\nfn when_is(option: Scalar, k: Scalar): Scalar = max(0, 1 - abs(option - k))\npod = shape {\n  part base = cube(0.2)\n  anchor foot = planar(normal: (0, 0, -1)) on base\n}\ntwin = shape {\n  param len: distance in 0.2..1 = 0.5\n  part base = cube((0.2, 0.2, 0.1))\n  part gun = cyl(0.03, len) |> move((0, 0, 0.3))\n  anchor foot = planar(normal: (0, 0, -1)) on base\n  anchor tip = cap(at: end) on gun\n  joint pan = hinge gun to: (axis((0, 0, 1))) -> aim: angle in 0..1 rest: 0.2\n  animate aim loop period: 2\n  finish gun with: steel\n}\nunit = shape {\n  param handle: Solid in <knob, lever> = knob\n  param size: count in 1..4 = 2\n  part grips = map(count: size) of { i: index -> handle |> move((i, 0, 0)) }\n}\nmodel = shape {\n  param p: Solid in <knob, lever> = knob\n  part a = cube(1 + when_is(p, 1))\n}\n",
+   "rows": [
+    [
+     32,
+     21,
+     "E-SORT",
+     "fn `when_is` needs a number for `option: Scalar`, and this argument is a Solid (§16.1)"
+    ]
+   ]
+  },
+  {
+   "name": "a port of an import",
+   "src": "import \"radar\" as radar\nimport \"cab\" as cab\nsteel = material(base_colour: (0.5, 0.5, 0.5), metallic: 1)\nfresh = material(base_colour: (0.9, 0.8, 0.5))\nnavy = (0.1, 0.1, 0.4)\nsand = (0.8, 0.7, 0.5)\nknob = sphere(0.1)\nlever = cube((0.3, 0.05, 0.05))\nfn rod(len: distance): Solid = cyl(0.03, len)\nfn when_is(option: Scalar, k: Scalar): Scalar = max(0, 1 - abs(option - k))\npod = shape {\n  part base = cube(0.2)\n  anchor foot = planar(normal: (0, 0, -1)) on base\n}\ntwin = shape {\n  param len: distance in 0.2..1 = 0.5\n  part base = cube((0.2, 0.2, 0.1))\n  part gun = cyl(0.03, len) |> move((0, 0, 0.3))\n  anchor foot = planar(normal: (0, 0, -1)) on base\n  anchor tip = cap(at: end) on gun\n  joint pan = hinge gun to: (axis((0, 0, 1))) -> aim: angle in 0..1 rest: 0.2\n  animate aim loop period: 2\n  finish gun with: steel\n}\nunit = shape {\n  param handle: Solid in <knob, lever> = knob\n  param size: count in 1..4 = 2\n  part grips = map(count: size) of { i: index -> handle |> move((i, 0, 0)) }\n}\nmodel = shape {\n  part a = radar.drawer()\n  part b = cube(0.1)\n  attach b to: a.nope\n}\n",
+   "rows": [
+    [
+     33,
+     16,
+     "E-PORT-MISSING",
+     "`a.nope`: 'a' has no ports. Select a place on it instead, for example `(planar(normal: (0, 0, 1)) on a) @ center`, or build it from a shape with `anchor nope = …` (§10)"
+    ]
+   ]
+  },
+  {
+   "name": "an argument of an imported shape",
+   "src": "import \"radar\" as radar\nimport \"cab\" as cab\nsteel = material(base_colour: (0.5, 0.5, 0.5), metallic: 1)\nfresh = material(base_colour: (0.9, 0.8, 0.5))\nnavy = (0.1, 0.1, 0.4)\nsand = (0.8, 0.7, 0.5)\nknob = sphere(0.1)\nlever = cube((0.3, 0.05, 0.05))\nfn rod(len: distance): Solid = cyl(0.03, len)\nfn when_is(option: Scalar, k: Scalar): Scalar = max(0, 1 - abs(option - k))\npod = shape {\n  part base = cube(0.2)\n  anchor foot = planar(normal: (0, 0, -1)) on base\n}\ntwin = shape {\n  param len: distance in 0.2..1 = 0.5\n  part base = cube((0.2, 0.2, 0.1))\n  part gun = cyl(0.03, len) |> move((0, 0, 0.3))\n  anchor foot = planar(normal: (0, 0, -1)) on base\n  anchor tip = cap(at: end) on gun\n  joint pan = hinge gun to: (axis((0, 0, 1))) -> aim: angle in 0..1 rest: 0.2\n  animate aim loop period: 2\n  finish gun with: steel\n}\nunit = shape {\n  param handle: Solid in <knob, lever> = knob\n  param size: count in 1..4 = 2\n  part grips = map(count: size) of { i: index -> handle |> move((i, 0, 0)) }\n}\nmodel = shape {\n  part a = radar.drawer(width: sphere(1))\n}\n",
+   "rows": [
+    [
+     31,
+     12,
+     "E-SORT",
+     "shape `radar.drawer` needs a number for `width: distance`, and this argument is a Solid (§16.1)"
+    ]
+   ]
+  },
+  {
    "name": "one option",
    "src": "import \"radar\" as radar\nimport \"cab\" as cab\nsteel = material(base_colour: (0.5, 0.5, 0.5), metallic: 1)\nfresh = material(base_colour: (0.9, 0.8, 0.5))\nnavy = (0.1, 0.1, 0.4)\nsand = (0.8, 0.7, 0.5)\nknob = sphere(0.1)\nlever = cube((0.3, 0.05, 0.05))\nfn rod(len: distance): Solid = cyl(0.03, len)\nfn when_is(option: Scalar, k: Scalar): Scalar = max(0, 1 - abs(option - k))\npod = shape {\n  part base = cube(0.2)\n  anchor foot = planar(normal: (0, 0, -1)) on base\n}\ntwin = shape {\n  param len: distance in 0.2..1 = 0.5\n  part base = cube((0.2, 0.2, 0.1))\n  part gun = cyl(0.03, len) |> move((0, 0, 0.3))\n  anchor foot = planar(normal: (0, 0, -1)) on base\n  anchor tip = cap(at: end) on gun\n  joint pan = hinge gun to: (axis((0, 0, 1))) -> aim: angle in 0..1 rest: 0.2\n  animate aim loop period: 2\n  finish gun with: steel\n}\nunit = shape {\n  param handle: Solid in <knob, lever> = knob\n  param size: count in 1..4 = 2\n  part grips = map(count: size) of { i: index -> handle |> move((i, 0, 0)) }\n}\nmodel = shape {\n  param p: Solid in <knob> = knob\n  part a = p\n}\n",
    "rows": [

@@ -1,0 +1,5 @@
+s = shape {
+  param n: distance = 2 * k
+  param k: distance = n
+  part a = cube(n)
+}

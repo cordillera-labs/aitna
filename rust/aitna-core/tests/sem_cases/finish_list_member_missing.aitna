@@ -1,0 +1,8 @@
+red = material(base_colour: (1,0,0))
+unit = shape {
+  part body = cube(1)
+}
+s = shape {
+  part a = unit()
+  finish [a.body, a.nothing] with: red
+}

@@ -105,14 +105,19 @@ finish_list_by_name.aitna CLEAN
 finish_list_empty.aitna E-ARG
 finish_list_faces_of_list.aitna E-SORT
 finish_list_let_solid.aitna E-SORT
+finish_list_member_missing.aitna E-NAME
 finish_list_nested.aitna E-SORT
 finish_list_no_name.aitna E-NAME
 finish_list_of_faces.aitna CLEAN
+finish_list_of_members.aitna CLEAN
 finish_list_of_parts.aitna CLEAN
+finish_member_missing.aitna E-NAME
 finish_on_a_let.aitna E-SORT
 finish_uv_bad_mode.aitna E-DELIM
 fn_arg_named_after_head_receiving_a_number.aitna CLEAN
+fn_arg_number_for_solid.aitna E-SORT
 fn_arg_receiving_a_fn_named_after_head.aitna E-SHADOW-HEAD
+fn_arg_solid_for_number.aitna E-SORT
 fn_named_after_transform_head.aitna E-SHADOW-HEAD
 fn_value_ret_sort_inshape.aitna E-SORT
 fn_value_ret_sort_toplevel.aitna E-SORT
@@ -174,6 +179,7 @@ loft_solid_profile.aitna E-SORT
 loft_three_profiles.aitna E-ARG
 loft_topology_mismatch.aitna E-CAP
 loft_unknown_named.aitna E-ARG
+map_of_a_list.aitna E-ARG
 map_on_s.aitna E-ARG
 map_over_frameset.aitna E-SORT
 mark_on_closed_shell.aitna E-CAP
@@ -209,6 +215,11 @@ mount_shared_dependency_split_subtrees.aitna I-MOUNT
 move_by_a_number.aitna E-SORT
 noncallable_applied.aitna E-CALL
 one_number_scales.aitna CLEAN
+of_a_name.aitna E-ARG
+param_bool_default_two.aitna E-CONSTR
+param_count_default_fraction.aitna E-CONSTR
+param_default_circle.aitna E-CONSTR
+param_default_solid.aitna E-SORT
 part_named_head_captures_nothing.aitna CLEAN
 path_part_circle_sibling.aitna W-PATH-PART
 path_part_polyline_generic.aitna W-PATH-PART
@@ -234,6 +245,7 @@ polyline_not_list.aitna E-ARG
 polyline_one_point.aitna E-ARG
 port_default_to_shape_dotted.aitna E-PORT-DEFAULT
 port_missing_bare_by.aitna E-PORT-MISSING
+port_missing_read.aitna E-PORT-MISSING
 port_subject_other_part.aitna E-PORT-SUBJECT
 prim_arg_vec_radius.aitna E-SORT
 prim_arity_short.aitna E-ARG
@@ -273,6 +285,7 @@ shadow_head_by_block_fn.aitna E-SHADOW-HEAD
 shadow_head_by_shape.aitna E-SHADOW-HEAD
 shadow_operator_head.aitna E-SHADOW-HEAD
 shadow_result_keyword.aitna W-RESULT-NAME
+shape_arg_vec_for_number.aitna E-SORT
 shape_named_cube_is_refused_alone.aitna E-SHADOW-HEAD
 shell_surface.aitna E-SORT
 skin_is_retired.aitna E-NAME

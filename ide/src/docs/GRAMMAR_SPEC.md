@@ -892,8 +892,8 @@ part grid   = faces from peg                        # argless heads stay bare
 
 An operand that is itself piped or composed must be parenthesized
 (`along (rail |> r)`), exactly as today. `of { … }` takes a closure;
-`of [ … ]` takes a cycle list; `of` with a bare operand is the element form
-used by chart layouts.
+`of [ … ]` takes a cycle list. `of` with a bare operand is the element of a `scatter`. For each other
+head the checker refuses it (`E-ARG`): write `of { e }`.
 
 Vector arguments (Q1, resolved — checker-level, not grammar): two or more
 positional scalars filling a single vector-typed parameter coerce to a

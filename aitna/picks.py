@@ -588,26 +588,46 @@ def _settled(picks, chosen, report):
 _FIELDS = {"front", "back", "x", "y", "z", "origin", "pos", "normal", "axis", "up", "right"}
 
 
-def _ports(f: _File, sd, e, depth=0) -> Optional[List[str]]:
+def _ports(f: _File, sd, e, depth=0, kind=A.AnchorStmt) -> Optional[List[str]]:
     """The ports of the instance that `e` builds, in their order, with no port for plain
-    geometry. None when the text does not show what `e` builds."""
+    geometry. None when the text does not show what `e` builds. With `kind=A.PartStmt` they
+    are the parts, and an array has the parts of its copies."""
     if depth > 32:
         return None
     e = instancing.peel_transforms(e)
-    if isinstance(e, A.Bin):
-        return []
+    if isinstance(e, A.Bin):        # `a - b` can be a vector
+        return [] if e.op in ("∪", "∩", "∖") else None
+    if isinstance(e, A.Call) and e.head in _ARRAYS and kind is A.PartStmt and "of" in e.blocks:
+        sd, e = _copy_of(sd, e.blocks["of"])
+        return None if e is None else _ports(f, sd, e, depth + 1, kind)
     if isinstance(e, A.Call) and e.head == "@apply":
         e = e.pos[0] if e.pos else None
     if isinstance(e, A.FieldAcc) and isinstance(e.base, A.Name):
         g = f.imports.get(e.base.id)
-        return None if g is None or _local(sd, e.base.id) else _ports_named(g, None, e.name, depth)
+        return None if g is None or _local(sd, e.base.id) \
+            else _ports_named(g, None, e.name, depth, kind)
     name = e.id if isinstance(e, A.Name) else e.head if isinstance(e, A.Call) else None
     if name is None:
         return None
-    got = _ports_named(f, sd, name, depth)
+    got = _ports_named(f, sd, name, depth, kind)
     if got is None and isinstance(e, A.Call) and vocab.prim_kind(name):
         return []
     return got
+
+
+_ARRAYS = ("grid", "linear", "ring", "radial", "place", "map", "mirror", "scatter")
+
+
+def _copy_of(sd, body):
+    """`(scope, expression)` of one copy of an array; the expression is None for a body with
+    statements and for a list of variants."""
+    if isinstance(body, A.Closure):
+        sd = A.ShapeDef(body=[A.ParamStmt(name=p) for p, _ in body.params]
+                        + (sd.body if sd else []))
+        body = body.body
+    if isinstance(body, A.Block):
+        body = body.result if not body.stmts else None
+    return sd, None if isinstance(body, A.ListLit) else body
 
 
 def _local(sd, name):
@@ -615,19 +635,102 @@ def _local(sd, name):
     return next((s for s in sd.body if getattr(s, "name", None) == name), None) if sd else None
 
 
-def _ports_named(f: _File, sd, name, depth):
+def _ports_named(f: _File, sd, name, depth, kind=A.AnchorStmt):
     st, scope = _local(sd, name), sd
     if st is None:
         st, scope = next((n for n in f.nodes if getattr(n, "name", None) == name), None), None
     if isinstance(st, A.ShapeDef):
-        return [s.name for s in st.body if isinstance(s, A.AnchorStmt)]
-    if isinstance(st, A.LetStmt):
-        return _ports(f, scope, st.expr, depth + 1)
+        return [s.name for s in st.body if isinstance(s, kind)]
+    if isinstance(st, (A.LetStmt, A.PartStmt)):
+        return _ports(f, scope, st.expr, depth + 1, kind)
     if isinstance(st, A.FnStmt):
         inner = A.ShapeDef(body=[A.ParamStmt(name=p) for p, _ in st.params]
                            + (scope.body if scope else []))
-        return _ports(f, inner, st.body, depth + 1)
+        return _ports(f, inner, st.body, depth + 1, kind)
     return None
+
+
+def member_parts(nodes, imports, sd, name) -> Optional[List[str]]:
+    """The parts that `finish <name>.part` can name, or None when the text does not show them."""
+    f = _File([])
+    f.nodes, f.imports = nodes, imports
+    st = _local(sd, name)
+    return _ports(f, sd, st.expr, kind=A.PartStmt) if isinstance(st, A.PartStmt) else None
+
+
+def member_text(name, member, has) -> str:
+    if not has:
+        return (f"`finish {name}.{member}`: '{name}' is one piece, and it has no part `{member}`. "
+                f"Write `finish {name}`, or select a face: `finish (planar(normal: (0, 0, 1)) on "
+                f"{name})` (§10)")
+    return (f"`finish {name}.{member}`: '{name}' has no part `{member}`. Its parts: "
+            f"{', '.join(f'`{x}`' for x in has)} (§10)")
+
+
+def missing_ports(nodes, imports, sd, picked, roles):
+    """`(message, node)` for each `inst.port` in a value of `sd` that `inst` does not have.
+    `picked` are the names that hold a pick, and `roles` the sides and the edges that a
+    surface names."""
+    f = _File([])
+    f.nodes, f.imports = nodes, imports
+    held = {s.name: s.expr for s in sd.body if isinstance(s, (A.LetStmt, A.PartStmt))}
+    out = []
+    painted = {}        # `let t = p.body`, a name for `finish t`: it has no other use
+
+    class Reads(_Walk):
+        def leaf(self, n, bound):
+            if isinstance(n, A.Name) and n.id in painted and n.id not in bound:
+                out.append(painted[n.id])
+            if not (isinstance(n, A.FieldAcc) and isinstance(n.base, A.Name)):
+                return
+            name, port = n.base.id, n.name
+            if name not in held or name in bound or name in picked or port in roles:
+                return
+            has = _ports(f, sd, held[name])
+            if has is not None and port not in has:
+                out.append((port_text(name, port, has), n))
+
+    def seat(subject, by):      # a port of another part is E-PORT-SUBJECT
+        other = isinstance(by, A.FieldAcc) and isinstance(by.base, A.Name) \
+            and not (isinstance(subject, A.Name) and subject.id == by.base.id)
+        return None if other else by
+
+    def entries(e):             # `let t = [p.lid, p.base]`, the list of a `finish`
+        return e.items if isinstance(e, A.ListLit) else [e]
+
+    for st in sd.body:
+        for e in entries(st.expr) if isinstance(st, A.LetStmt) else ():
+            if not (isinstance(e, A.FieldAcc) and isinstance(e.base, A.Name)):
+                continue
+            name, member = e.base.id, e.name
+            has = _ports(f, sd, held[name]) if name in held and name not in picked else None
+            if has is not None and member not in has \
+                    and member in (_ports(f, sd, held[name], kind=A.PartStmt) or ()):
+                painted.setdefault(st.name, (port_text(name, member, has), e))
+    more = True
+    while more:                 # `let u = t`, in any order
+        more = {n: painted[x.id] for n, e in held.items() if n not in painted
+                for x in entries(e) if isinstance(x, A.Name) and x.id in painted}
+        painted.update(more)
+    for st in sd.body:
+        if isinstance(st, A.LetStmt) and st.name in painted:
+            continue
+        for e in (st.to, seat(st.shape, st.by), st.at, st.roll) if isinstance(st, A.AttachStmt) \
+                else (st.to, seat(st.of, st.by), st.dof_expr) if isinstance(st, A.JointStmt) \
+                else (st,) if isinstance(st, (A.LetStmt, A.PartStmt, A.AnchorStmt, A.SurfaceStmt,
+                                              A.FnStmt)) else ():
+            Reads().go(e)
+    return out
+
+
+def port_text(name, port, has) -> str:
+    if not has:
+        return (f"`{name}.{port}`: '{name}' has no ports. Select a place on it instead, for "
+                f"example `(planar(normal: (0, 0, 1)) on {name}) @ center`, or build it from a "
+                f"shape with `anchor {port} = …` (§10)")
+    return (f"`{name}.{port}`: '{name}' has no port `{port}`. Its ports: "
+            f"{', '.join(f'`{x}`' for x in has)}. Read one of these, or add `anchor {port} = …` "
+            f"to its shape (§10)")
 
 
 def _reach(sd, e) -> set:

@@ -1,0 +1,4 @@
+s = shape {
+  param n: distance = sphere(1)
+  part a = cube(n)
+}

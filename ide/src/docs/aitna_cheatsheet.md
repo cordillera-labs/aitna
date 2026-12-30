@@ -667,6 +667,10 @@ same statement whether `<thing>` is a part or a profile — the element's SORT p
   SAME `of {…}` (uniform) / `of { i: index -> … }` (per-copy) applies; a `ring`/`radial`
   orients each mark. (A single mark stays profile-first: `disc(r) on face @ (u,v)`.)
 
+**`of` takes a block or a written list:** `linear(count: 4, offset: 1) of { bolt }`. A bare `of bolt` or
+`of cube(1)` is E-ARG, and so is the name of a list. Only `scatter` takes a bare element. `map` and `chain` take a
+block only.
+
 **`of [a, b, …]` CYCLES the mounted thing per copy** — the same law as material cycles
 (`finish with:[…]`) and scatter kits: entry `i` = `list[i mod len]`, so a short list repeats
 (`of [x, y]` over 6 frames → x,y,x,y,x,y) and a list as long as the count names each copy. Works
@@ -1067,6 +1071,8 @@ engrave medal depth:0.01 with:hazard_red          # recess + paint in one line (
 
 ```
 attach B to:a [by:<port>]              seat B onto anchor a (a Frame `by:` MATES, below); residual DOF = dim(a)
+  `to: arm.tip` reads the port `tip` of the part `arm`: its shape has `anchor tip = …`. A port that it does not
+  have is E-PORT-MISSING. A `cube` has no ports: select a place, `(planar(normal: (0, 0, 1)) on box) @ center`.
   `attach`/`joint`/`anchor`/`surface` are STATEMENTS (own line in the shape body), NOT
   expressions — never `part p = attach …` / `let f = joint …`. To seat a free Solid onto
   a derived frame, attach it: `attach valve to:(spine @ 0.5)` (a part by that name appears).
@@ -1360,6 +1366,7 @@ replacing a joint that has live `on`-dependents → hard error
 let     let r: Distance = 0.3                     local value/template (private; `: T` optional)
         (sort names are CASE-INSENSITIVE: `Distance` = `distance`, `Solid` = `solid`, …)
 fn      fn cap(r: Distance): Surface = disc(r)    reusable typed function (returns a VALUE)
+        An argument must have a meaning for its param: a `Solid` for `r: Distance` is E-SORT.
         fn arm(p: Frame): Solid = { let a = …  let b = …  result a ∪ b }   block body: `let`/`fn`
         Legal at FILE scope and INSIDE a shape body alike (two r26 authors both hedged on this);
         a shape-body fn sees the shape's params/lets — passing them explicitly is fine but not required.
@@ -1920,7 +1927,7 @@ asset = shape {
   (per-copy CYCLE over the caps) or `finish bank.base with:brass` (uniform). Composition
   always wins over the inherited default (it's strictly more specific). `finish bank
   with:[…]` (no sub-part) cycles whole buttons. A single instance takes the same
-  target: `part knob = button(…)`, then `finish knob.cap with:red`. Materials ride the
+  target: `part knob = button(…)`, then `finish knob.cap with:red`. A part that is not there is E-NAME. Materials ride the
   objects, so animation (a slide-depress on the cap) composes for free.
   - A face of every copy, in one line: `finish (planar(normal:(0,0,1)) on bank) with:glass`
     paints that face of EACH part of each copy, in the copy's own frame. `… on bank.cap` paints

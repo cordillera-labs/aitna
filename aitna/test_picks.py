@@ -137,6 +137,15 @@ CASES = {
         "param p: Shape in <pod, rod(0.4)> = pod\npart hull = cube(1)\npart gun = p\n"
         "attach gun to: ((planar(normal: (0, 0, 1)) on hull) @ center) by: foot",
         [("E-PORT-MISSING", "the option `rod(0.4)` has no port `foot`, and `by: foot` reads it")]),
+    "a pick for a number": (
+        "param p: Solid in <knob, lever> = knob\npart a = cube(1 + when_is(p, 1))",
+        [("E-SORT", "fn `when_is` needs a number for `option: Scalar`, and this argument is a Solid")]),
+    "a port of an import": (
+        "part a = radar.drawer()\npart b = cube(0.1)\nattach b to: a.nope",
+        [("E-PORT-MISSING", "`a.nope`: 'a' has no port")]),
+    "an argument of an imported shape": (
+        "part a = radar.drawer(width: sphere(1))",
+        [("E-SORT", "shape `radar.drawer` needs a number for `width: distance`, and this argument is a Solid")]),
     "one option": ("param p: Solid in <knob> = knob\npart a = p", [("W-CONST", "one-element choice set")]),
     "an argument by name": (
         "part a = unit(handle: lever)\npart b = unit(lever, 3) |> move((0, 1, 0))\n"

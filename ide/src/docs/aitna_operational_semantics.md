@@ -465,7 +465,8 @@ f(x, …) = x |> f(…)   for every head that a pipe takes: move, scale, rotx/y/
                       with a subject. The operands of `f` stay: x |> weld(b) = weld(x, b)
 an argument that the signature of f does not list ⇒ E-ARG, in the checker and in the build:
                       an unknown name, a surplus operand, an unknown clause, one value given twice.
-                      `vocab.SIGNATURES` is the table; the same rule holds for a user `fn` and `shape`
+                      `vocab.SIGNATURES` is the table; the same rule holds for a user `fn` and `shape`,
+                      also for one of an import
 a call that can only draw nothing, or put each copy in one place ⇒ E-ARG, in the checker and in
                       the build (`vocab.NEEDS`): `ring`, `radial`, `linear`, `map` and `chain` need
                       `count:`; `map`, `chain`, `place`, `mirror` and `scatter` need `of { … }`;
@@ -473,6 +474,11 @@ a call that can only draw nothing, or put each copy in one place ⇒ E-ARG, in t
                       `on`; `elbow` needs `from:`, `via:` and `to:`
 a radius, a height, a width, a thickness or an angle that is no number ⇒ E-SORT; a `revolve`
                       takes a Path or a Surface{Planar}, and a `sweep` a Path or a Surface
+an argument of a user fn or shape that has no meaning for its param ⇒ E-SORT, in the checker.
+                      The rule compares families: a number, a vector, a place, a shape, a material, a
+                      texture, an easing curve, a text. So a `Group` for `s: Solid` is legal, and so is
+                      a number for a `Vec3` (three equal components) or a `Texture` (a constant). A
+                      `Solid` for `n: Scalar` is not. An argument of the sort `Any` is not checked
 bevel sel? r [segments:n] : Solid → Solid{Faces}  (chamfer; global needs Edges, OR a Path|Group sel)
                       n flat faces with sharp edges for each edge (default 1). They touch the
                       arc of `round(r)` at n + 1 points at equal angles. No setting changes n.
@@ -1694,6 +1700,9 @@ The place of the mark, `@ (u, v)`, does not depend on the turn (`evaluator._mark
   `n̂` → boolean `∪` into the host part. **`engrave`** — recess, via `∖`.
   A relief is **constructive** (it edits the host part's mesh) and a **topology
   change** — `depth` reading an animated param is `E-ANIM`.
+- **`finish <inst>.<part> with:m`** paints the part `<part>` of an instance, or of each copy of an array.
+  If the text shows what `<inst>` builds and it has no such part, the statement is `E-NAME`, and the
+  message lists the parts.
 - **`finish <mark> with:m`** — dispatches on whether the mark is RAISED:
   - *raised* (some `emboss`/`engrave` targets it): paints the RELIEF's faces,
     resolved by the relief solid's **boolean provenance** (prov ids are a pure
@@ -2062,6 +2071,10 @@ into the other is a keyword change, not a placement change. A joint then frees i
 DOF about pivot = the target frame's origin, axis = its normal, with the DOF zero
 at the default — the SAME `(pivot, axis)` the pre-seat reading gave, so a part
 authored at its own origin articulates exactly as before, after being placed.
+
+An `inst.q` in a value reads the port `q` of the part or the `let` `inst`. If the text shows what `inst`
+builds and it has no port `q`, the read is `E-PORT-MISSING`, and the message lists the ports. Plain geometry
+has none, but a surface has its sides (`.front`, `.back`) and its named edges.
 
 Four joint targets are **pivot geometry** and never seat. Each keeps the part
 exactly where it was built:

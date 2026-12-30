@@ -7431,3 +7431,55 @@ At rest the arm goes through the stop. The table says what `aitna review --tier=
 The same two solids in the same relation with no joint give `W-OVERLAP`. In r61 the lid of a music box turned down through the box at rest, and the
 review was silent. (The review also does not measure the two parts of one joint: AF-34.) **Proposed fix.** Measure the overlap at the pose at rest for a
 part with a joint too, and report `W-OVERLAP` with the name of the joint.
+
+## AF-426 — a sort name that does not exist passes both checkers
+
+**Kind:** a check that is not made · both checkers · found 2026-12-30 with the arguments of a `fn`
+
+**STATUS — OPEN, untriaged.**
+
+```
+fn half(n: Foo): Scalar = 1
+s = shape { part a = cube(half(sphere(1))) }
+```
+
+Both checkers accept `n: Foo`. `ann_type` gives `Any` for a name that it does not know, so `n` takes each
+value, and the argument has no sort check. `n: Vector` for `Vec3` does the same. For a `param`, an
+unknown kind is `E-SORT`.
+
+**Proposed fix.** `E-SORT` at the annotation of a `fn`, with the nearest sort name. Measure first how
+many programs of the corpus have such a name, also in a `let` and in a closure binder.
+
+## AF-427 — `finish p.inner.y` paints all of `p`
+
+**Kind:** a wrong result with no message · found 2026-12-30 with `finish p.nothing` (AF-398)
+
+**STATUS — OPEN, untriaged.**
+
+```
+red = material(base_colour: (1, 0, 0))
+v = shape { part y = cube(0.3) }
+u = shape {
+  part body = cube(1)
+  part inner = v()
+}
+a = shape {
+  part p = u()
+  finish p.inner.y with: red
+}
+```
+
+The Rust CLI paints `p__body` and `p__inner__y`. `finish_target` in `compile.rs` reads one member of a name,
+and each other target gets the paint of its first name. The Blender build is not measured.
+
+**Proposed fix.** Read the path of members: the target is the part `inner__y` of `p`. Until then, refuse a
+target with two members, because `finish p.inner` is legal and paints less.
+
+## AF-428 — `linear(…) of f` passes the check and stops the export
+
+**Kind:** a check that is not made · both checkers · found 2026-12-30 with the default values of a `fn`
+
+**STATUS — FIXED (2026-12-30).** `of` takes a block or a written list, and only `scatter` takes one bare element.
+`of w`, `of cube(1)` and `of kit` (a `let` that holds a list) passed both checkers for `grid`, `linear`, `ring`,
+`radial`, `place`, `map`, `mirror` and `chain`, and so did `map(…) of [a, b]`. The export then stopped. Now each one
+is `E-ARG`, with the correct spelling in the text. No program of the corpus had the form.

@@ -754,6 +754,24 @@ def fn_args_error(name, params, npos, named=(), kind="fn", words=(), by_name=(),
     return None
 
 
+# the heads that build copies of their `of` body; `scatter` takes one element too
+OF_HEADS = ("grid", "linear", "ring", "radial", "place", "map", "mirror", "chain")
+
+
+def of_error(head, said, is_list):
+    """The E-ARG text for an `of` that is no block and no written list. `said` is the text of the
+    operand, and `is_list` says that it is a list or the name of one (Rust twin: `signatures.rs`)."""
+    if is_list and head not in ("map", "chain"):
+        return (f"`{head}(…) of {said}`: write the list itself, `of [a, b]`. The name of a list "
+                f"builds no copy (§3.7)")
+    if is_list:
+        return (f"`{head}(…) of [a, b]`: `{head}` takes a block, `of {{ i: index -> … }}`. To cycle "
+                f"through a list, use `place`, `grid` or `linear` (§3.7)")
+    also = "" if head in ("map", "chain") else ", or a list, `of [a, b]`"
+    return (f"`{head}(…) of {said}`: `of` takes a block, `of {{ {said} }}`{also}. A name or a call "
+            f"alone builds no copy (§3.7)")
+
+
 _SHAPE_SORTS = ("Point", "Path", "Surface", "Solid", "Frame", "FrameSet", "Group", "Empty")
 _NUMBER_SORTS = ("Scalar", "Angle", "Distance", "Length", "Count", "Index", "Scale", "Ratio")
 _PLACE_SORTS = _SHAPE_SORTS + ("Axis", "Anchor", "Vec")

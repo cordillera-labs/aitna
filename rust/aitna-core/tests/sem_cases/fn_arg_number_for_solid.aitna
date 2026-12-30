@@ -1,0 +1,4 @@
+fn soft(s: Solid): Solid = s |> bevel(0.01)
+s = shape {
+  part a = soft(3)
+}

@@ -1346,6 +1346,41 @@ BOUNDARY = [
     ("port_missing_bare_by",
      "s = shape {\n  part b = cube(1)\n  anchor seat = point((0,0,1))\n"
      "  attach b to:seat by:nope\n}\n", "E-PORT-MISSING"),
+    # E-PORT-MISSING (read): `inst.port` in a value, a port that the instance lacks.
+    ("port_missing_read",
+     "arm = shape {\n  part p = cube(1)\n  anchor tip = frame(origin: (0,0,1), normal: (0,0,1))\n}\n"
+     "s = shape {\n  part a = arm()\n  part b = cube(0.2)\n  attach b to:a.nope\n}\n", "E-PORT-MISSING"),
+    # E-CONSTR: a literal that no param of the kind can have (AF-398).
+    ("param_count_default_fraction", "s = shape {\n  param n: count = 2.5\n  part a = cube(n)\n}\n", "E-CONSTR"),
+    ("param_bool_default_two", "s = shape {\n  param lit: bool = 2\n  part a = cube(1 + lit)\n}\n", "E-CONSTR"),
+    # E-ARG: an `of` that is no block and no list (AF-428).
+    ("of_a_name", "w = shape {\n  part b = cube(1)\n}\ns = shape {\n"
+     "  part a = linear(count: 2, offset: (2,0,0)) of w\n}\n", "E-ARG"),
+    ("map_of_a_list", "s = shape {\n  part a = map(count: 2) of [cube(1), sphere(1)]\n}\n", "E-ARG"),
+    # the default of a param: its sort, and a circle.
+    ("param_default_solid", "s = shape {\n  param n: distance = sphere(1)\n  part a = cube(n)\n}\n", "E-SORT"),
+    ("param_default_circle",
+     "s = shape {\n  param n: distance = 2 * k\n  param k: distance = n\n  part a = cube(n)\n}\n", "E-CONSTR"),
+    # E-NAME: a `finish` of a part that the instance lacks (AF-398).
+    ("finish_member_missing",
+     "red = material(base_colour: (1,0,0))\nunit = shape {\n  part body = cube(1)\n}\n"
+     "s = shape {\n  part a = unit()\n  finish a.nothing with: red\n}\n", "E-NAME"),
+    ("finish_list_member_missing",
+     "red = material(base_colour: (1,0,0))\nunit = shape {\n  part body = cube(1)\n}\n"
+     "s = shape {\n  part a = unit()\n  finish [a.body, a.nothing] with: red\n}\n", "E-NAME"),
+    ("finish_list_of_members",
+     "red = material(base_colour: (1,0,0))\nunit = shape {\n  part lid = cube(1)\n  part base = cube(2)\n}\n"
+     "s = shape {\n  part a = unit()\n  let lid = a.lid\n  let both = [lid, a.base]\n  finish both with: red\n}\n",
+     "CLEAN"),
+    # E-SORT: an argument that the param of a `fn` or a shape cannot read.
+    ("fn_arg_solid_for_number",
+     "fn twice(n: Scalar): Scalar = 2 * n\ns = shape {\n  part a = cube(twice(sphere(1)))\n}\n",
+     "E-SORT"),
+    ("fn_arg_number_for_solid",
+     "fn soft(s: Solid): Solid = s |> bevel(0.01)\ns = shape {\n  part a = soft(3)\n}\n", "E-SORT"),
+    ("shape_arg_vec_for_number",
+     "arm = shape {\n  param len: distance in 0.5..2 = 1\n  part p = cube(len)\n}\n"
+     "s = shape {\n  part a = arm(len: (1,2,3))\n}\n", "E-SORT"),
     # E-PORT-SUBJECT: a part-dotted `by:` head naming a DIFFERENT part than the
     # subject (`by:` is the subject's own mount; relative positioning is `to:`'s job).
     ("port_subject_other_part",

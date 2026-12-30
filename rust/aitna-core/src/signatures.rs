@@ -542,6 +542,32 @@ pub(crate) fn along_error(named: &[(String, Expr)], along: bool, on: bool) -> Op
 pub(crate) const ALONG_OFFSET: &str = "the `offset:` of a row on a path is ONE distance along the \
     path: `linear(count: 9, offset: 0.05) along path of { … }`";
 
+/// The heads that build copies of their `of` body (`vocab.OF_HEADS`).
+pub(crate) const OF_HEADS: &[&str] =
+    &["grid", "linear", "ring", "radial", "place", "map", "mirror", "chain"];
+
+/// The E-ARG text for an `of` that is no block and no written list (`vocab.of_error`). `is_list`
+/// says that the operand is a list or the name of one.
+pub(crate) fn of_error(head: &str, said: &str, is_list: bool) -> String {
+    if is_list && !matches!(head, "map" | "chain") {
+        return format!(
+            "`{head}(…) of {said}`: write the list itself, `of [a, b]`. The name of a list builds \
+             no copy (§3.7)"
+        );
+    }
+    if is_list {
+        return format!(
+            "`{head}(…) of [a, b]`: `{head}` takes a block, `of {{ i: index -> … }}`. To cycle \
+             through a list, use `place`, `grid` or `linear` (§3.7)"
+        );
+    }
+    let also = if matches!(head, "map" | "chain") { "" } else { ", or a list, `of [a, b]`" };
+    format!(
+        "`{head}(…) of {said}`: `of` takes a block, `of {{ {said} }}`{also}. A name or a call alone \
+         builds no copy (§3.7)"
+    )
+}
+
 /// The E-SORT text for an argument of the sort `sort` that has no meaning for the param
 /// `param: ann` of the user `fn` or `shape` `name`; else `None`. It compares families and not
 /// sorts (`vocab.arg_sort_error`).

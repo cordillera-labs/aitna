@@ -49,8 +49,7 @@ of the pool.
 
 ## 2026-12-30 — default values for the params of a `fn` (branch `feat/fn-defaults`)
 
-BUILT in both kernels, the three parsers, the generator, the naming law and the docs (semantics §4.3). Open: a
-default of a shape `param` has no check of its sort (`param n: distance = cube(1)` passes both checkers).
+BUILT in both kernels, the three parsers, the generator, the naming law and the docs (semantics §4.3).
 
 ## 2026-12-30 — a param picks a named thing (branch `feat/named-choices`)
 
