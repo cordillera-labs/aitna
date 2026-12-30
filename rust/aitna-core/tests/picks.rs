@@ -101,6 +101,21 @@ fn an_option_is_the_program_with_its_text() {
 }
 
 #[test]
+fn a_variant_has_the_name_of_its_shape() {
+    let t = table();
+    let want = &t["names"];
+    let w = wire(want["src"].as_str().unwrap(), "", &resolver(&t)).unwrap();
+    let ids: Vec<&Value> = w["parts"].as_array().unwrap().iter().map(|p| &p["id"]).collect();
+    assert_eq!(serde_json::json!(ids), want["parts"]);
+    let edges: Vec<Value> = w["edges"].as_array().unwrap().iter()
+        .map(|e| serde_json::json!([e["kind"], e["child"], e["parent"]])).collect();
+    assert_eq!(serde_json::json!(edges), want["edges"]);
+    let skips: std::collections::BTreeSet<&str> =
+        w["skips"].as_array().unwrap().iter().map(|s| s.as_str().unwrap()).collect();
+    assert_eq!(serde_json::json!(skips), want["skips"]);
+}
+
+#[test]
 fn a_preview_shows_one_option() {
     let t = table();
     let r = resolver(&t);

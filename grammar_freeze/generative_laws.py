@@ -452,14 +452,14 @@ def programs(case, seed: int) -> tuple[str, str, list]:
 # ------------------------------------------------------------------------------ the kernels
 def python_wire(src: str, path: str) -> dict | str:
     """The wire, or the first error or skip as text."""
-    from aitna import ir as IR
+    from aitna import ir as IR, picks
     from aitna.checker import check_text
     from aitna.parser_postfreeze import parse
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
         bad = [d for d in check_text(src, "law").diagnostics if d.severity == "error"]
         if bad:
             return f"the checker refuses it: {bad[0].code} {bad[0].msg}"
-        nodes = parse(src)
+        nodes = picks.program(parse(src), os.path.dirname(path))
         try:
             asset = IR.compile_ir(nodes[-1], {}, program=nodes, base_dir=os.path.dirname(path),
                                   source="law", source_root=None)

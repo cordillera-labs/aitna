@@ -33,6 +33,7 @@ from aitna.bpy import evaluator as E  # noqa: E402
 from aitna.bpy import realize as R  # noqa: E402
 from aitna.bpy import render as Rnd  # noqa: E402
 from aitna.parser_postfreeze import parse  # noqa: E402
+from aitna import picks as PK  # noqa: E402
 
 PASS, FAIL = [], []
 
@@ -96,7 +97,7 @@ TEETH = (
 
 def build(src, base):
     Rnd.clear_scene()
-    nodes = parse(src)
+    nodes = PK.program(parse(src), base)
     Rnd.PROGRAM, Rnd.BASE_DIR, Rnd.MAIN_SHAPE = nodes, base, None
     sd = Rnd.main_shape(nodes)
     with redirect_stdout(io.StringIO()):

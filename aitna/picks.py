@@ -45,6 +45,11 @@ def plain(text: str) -> str:
     return _MARK.sub("", text) if "‹" in text else text
 
 
+def is_variant(name: str) -> bool:
+    """Is `name` the name of a variant? A list of the shapes of a file leaves it out."""
+    return "‹" in name
+
+
 def kind_of(st) -> Optional[str]:
     """`Material`, `Vec3`, `Solid` or `Shape` if `st` is a param that picks, else None."""
     return KINDS.get(st.kind.lower()) if isinstance(st, A.ParamStmt) else None

@@ -4045,7 +4045,7 @@ class Env:
         dofs = [s.dof_name for s in sub.body
                 if isinstance(s, A.JointStmt) and s.dof_name and s.dof_domain is not None]
         words = [*site.clause_expr, *site.blocks] if isinstance(site, A.Call) else ()
-        msg = _vocab.fn_args_error(sub.name, [s.name for s in sparams], len(pos), named, "shape",
+        msg = _vocab.fn_args_error(_picks.plain(sub.name), [s.name for s in sparams], len(pos), named, "shape",
                                    words, dofs)
         if msg is not None:
             raise EvalError(f"E-ARG: {msg}")
@@ -4076,7 +4076,7 @@ class Env:
                     **_arg_value(params[pst.name])})
         if _irec.active() is not None:
             # the sub-shape call this copy instances — AF-14's third question
-            _irec.note_call(sub.name, None, self._span(site), self.source_path,
+            _irec.note_call(_picks.plain(sub.name), None, self._span(site), self.source_path,
                             arg_recs)
         parts = eval_shape(sub, params, program=prog, base_dir=bdir,
                            strict=getattr(self, "_strict", False))

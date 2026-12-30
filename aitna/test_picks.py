@@ -201,6 +201,18 @@ LAWS = {
         "let low = (0, 0, 0)\nlet high = (0, 1, 0)\npart a = hull([high, (1, 0, 0), (1, 1, 0)]) |> extrude(0.1)"),
 }
 
+# The names in the IR of a program that mounts, stamps and mirrors a shape with a pick, and
+# whose shape has a part that does not build: ids, edges and skip rows have the plain name.
+NAMES = shape("""part hull = cube(1)
+attach unit(handle: lever) to: ((planar(normal: (0, 0, 1)) on hull) @ center) by: foot
+attach unit(size: 1) to: ((planar(normal: (1, 0, 0)) on hull) @ center) by: foot
+spin unit to: ((planar(normal: (0, 1, 0)) on hull) @ center) by: foot
+part other = place(ring(count: 2, radius: 3), by: foot) of { unit(handle: lever, size: 3) }
+part two = mirror(axis: x) of [unit, unit(lever)]
+part three = map(count: 2) of { i: index -> unit(handle: lever, size: 1) |> move((i, 4, 0)) }""").replace(
+    "  part grips =", "  anchor foot = pivot((0, 0, 0), about: (0, 0, 1))\n  part broken = cube(1 / 0)\n  part grips =", 1
+).replace("spin unit to:", "attach unit() to:")
+
 # a value that a caller sets, and the refusal
 VALUES = [({"p": "pod"}, "param 'p' picks a Solid, and `pod` is not one of its options. Set it to a name: `knob`, `lever`"),
           ({"p": 2}, "param 'p' picks a Solid, and `2` is not one of its options. Set it to a name: `knob`, `lever`")]
@@ -235,11 +247,18 @@ def wire(src: str, values: dict) -> dict:
         return ir.asset_to_json(ir.compile_ir(sd, numbers, program=nodes, base_dir=ROOT, source="model.aitna"))
 
 
+def names() -> dict:
+    w = wire(NAMES, {})
+    return {"src": NAMES, "parts": [p["id"] for p in w["parts"]], "skips": sorted(set(w["skips"])),
+            "edges": [[e["kind"], e.get("child"), e.get("parent")] for e in w["edges"]]}
+
+
 def table() -> dict:
     return {
         "files": FILES,
         "rows": [{"name": n, "src": shape(b), "rows": rows(shape(b))} for n, (b, _w) in CASES.items()],
         "laws": [{"name": n, "src": shape(a), "values": v, "same": shape(b)} for n, (a, v, b) in LAWS.items()],
+        "names": names(),
         "values": [{"src": shape(VALUE_BODY), "values": v, "error": e} for v, e in VALUES],
     }
 
@@ -271,6 +290,9 @@ def main(argv=None) -> int:
         except picks.PickError as e:
             got = str(e)
         note(got == want, f"values {values}: got {got}; want {want}")
+    said = names()
+    note("‹" not in json.dumps(said, ensure_ascii=False) and "unit::grips" in said["parts"]
+         and "unit_2::grips" in said["parts"], f"names in the IR: {said}")
     meta = wire(shape(CASES["solid"][0]), {})["params"]["p"]
     note(meta == {"kind": "Solid", "domain": None, "default": "knob",
                   "options": ["knob", "lever", "rod(0.4)"]}, f"the interface record: {meta}")

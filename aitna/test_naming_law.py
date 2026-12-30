@@ -52,6 +52,7 @@ from typing import Callable, Optional
 
 from . import ast as A
 from . import ir as IR
+from . import picks
 from . import test_order
 from .checker import check_text
 from .lexer_postfreeze import lex
@@ -546,7 +547,7 @@ class PythonKernel:
         home = os.path.join(REPO, os.path.dirname(rel))
         r = check_text(src, rel, improvements=False, base_dir=home)
         try:
-            nodes = Parser(lex(src)).parse_program()
+            nodes = picks.program(Parser(lex(src)).parse_program(), home)
         except Exception as e:  # noqa: BLE001 — any refusal is a result
             return {"": f"parse: {e}"}
         out = {ERRORS: sorted(d.code for d in r.errors)}

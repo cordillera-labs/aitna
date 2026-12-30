@@ -1547,6 +1547,8 @@ fn compile_body<'a>(
     ask: Option<&LaneAsk<'_>>,
 ) -> Result<AssetIR, String> {
     let _t = crate::timings::span(crate::timings::Stage::Evaluate);
+    // the name that a skip row and the IR show: a variant of a shape has the name of the shape
+    let shape: &str = &crate::picks::plain(shape);
     // The shape of an instance is one more definition around the evaluation.
     let _in = (crate::eval::MidScope::depth() > 0).then(crate::eval::nested).transpose()?;
     // The `mid` scope: `material(…)` spans in THIS body are line/col in `src`. The
@@ -7561,7 +7563,7 @@ fn harvest_copy(
     let dofs: Vec<&str> =
         given.iter().copied().filter(|k| dofs.contains(*k) && !params.contains(k)).collect();
     let call = crate::signatures::UserCall {
-        kind: "shape", name: sub_name, params: &params, by_name: &dofs, npos: pos.len(),
+        kind: "shape", name: &crate::picks::plain(sub_name), params: &params, by_name: &dofs, npos: pos.len(),
         named: &given, words: &[],
     };
     if let Some(msg) = crate::signatures::fn_args_error(&call) {
@@ -7639,14 +7641,15 @@ fn harvest_copy(
             });
         }
     }
+    let sub_plain = crate::picks::plain(sub_name);
     if recording {
         crate::instance_records::note_call(
-            sub_name,
+            &sub_plain,
             Some(crate::instance_records::record_ref(
                 &crate::instance_records::AuthoringFile { src: parent_src.into(), path: None },
                 inst.call_span,
                 "call",
-                Some(sub_name),
+                Some(&sub_plain),
             )),
             arg_recs,
         );
