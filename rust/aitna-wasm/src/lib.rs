@@ -682,7 +682,7 @@ pub fn review_module(
         };
         // The seat-decline collector is open around the compile: that is the
         // only moment when the evidence of `I-SEAT-APPROX` exists.
-        let (compiled, declines) = aitna_core::seat_declines::collect(|| {
+        let compile = || {
             aitna_core::compile::compile_static_with_params(
                 shape,
                 body,
@@ -693,7 +693,9 @@ pub fn review_module(
                 Some(base_dir.as_path()),
                 &resolver,
             )
-        });
+        };
+        let ((compiled, reads), declines) =
+            aitna_core::seat_declines::collect(|| aitna_core::frame_reads::collect(compile));
         let ir = match compiled {
             Ok(ir) => ir,
             Err(msg) => return refuse(msg),
@@ -707,6 +709,7 @@ pub fn review_module(
             program: &prog,
             base_dir: Some(base_dir.as_path()),
             resolver: &resolver,
+            reads: Some(&reads),
         };
         let out = aitna_core::review::review(
             &ir, body, tier, &declines, Some(&motion), Default::default(),

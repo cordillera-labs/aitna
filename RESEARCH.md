@@ -8,6 +8,21 @@ must agree bug-for-bug.
 
 ---
 
+## A rule that samples the params must not compile the whole model each time (2026-12-30)
+
+`W-FRAME-JUMP` asks one model at 18 to 144 values, and a compile of the `speedway` takes 10 s. In `night_runner` 3 of
+32 parts hold a frame, and they take 8 % of the compile. `review/slice.rs` compiles only those.
+
+- **A part that HOLDS a frame is not a part whose frame MOVES.** Each leg of `hexapod` holds two rails, and 11 params reach the
+  leg. One of them, `femur_length`, reaches a rail. So the slice follows an argument into the shape that receives it.
+- **The slice reads names and resolves no scope**, so it can be wrong. It is compiled at rest first, and its reads must be reads
+  of the full model. That check sees a lost statement and not a param that the walk missed. For that, compare the slice
+  with the full model at each sampled value over the corpus: 553 values in 501 programs, no read missing (2026-12-30).
+- **A slice can build where the model does not.** A part with no frame can refuse a value. The rule then has an answer
+  that it did not have before. A failure in the slice is a failure of the model too.
+
+---
+
 ## A program with picks must go through `picks::open` (2026-12-30)
 
 `param handle: Solid in <knob, lever>` has no meaning for the evaluator. `picks.py` / `picks.rs` replace each

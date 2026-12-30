@@ -93,6 +93,7 @@ pub mod options;
 mod shapes;
 pub use shapes::Shapes;
 mod lean;
+mod slice;
 
 pub use clash::{Clash, ClashSamples};
 pub use coverage::{Motion, NotRun, Reason};

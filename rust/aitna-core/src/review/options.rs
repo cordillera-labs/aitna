@@ -76,11 +76,12 @@ impl Common<'_> {
         let b = picks::open(self.src, self.path, self.shape, &text, self.base_dir, resolver)
             .map_err(|e| e.to_string())?;
         let (shape, body) = crate::ide::pick_shape(&b.program, self.path, self.shape)?;
-        let (ir, declines) = crate::seat_declines::collect(|| {
+        let compile = || {
             crate::compile::compile_static_with_params(
                 shape, body, self.src, Some(self.path), &b.params, &b.program, self.base_dir, &b.resolver,
             )
-        });
+        };
+        let ((ir, reads), declines) = crate::seat_declines::collect(|| crate::frame_reads::collect(compile));
         let ir = ir?;
         let motion = Motion {
             shape,
@@ -91,6 +92,7 @@ impl Common<'_> {
             program: &b.program,
             base_dir: self.base_dir,
             resolver: &b.resolver,
+            reads: Some(&reads),
         };
         Ok(review_with(&ir, body, self.tier, &declines, Some(&motion), self.opts, self.shapes).advisories)
     }

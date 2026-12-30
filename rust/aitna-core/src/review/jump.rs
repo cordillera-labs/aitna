@@ -31,7 +31,8 @@
 //! build by itself, a model past [`CEILING`], a param with no domain that moves a direction, and a
 //! review without the source.
 //!
-//! The reference has no twin: the rule compiles the program up to about a hundred times.
+//! The reference has no twin: the rule compiles the program up to about a hundred times. Here, each
+//! compile is only the part of the program that the changed params and a frame share (`slice.rs`).
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -41,6 +42,7 @@ use crate::frame_reads::{Kind, Read};
 use crate::ir::AssetIR;
 
 use super::coverage::{geometry_channels, Motion, NotRun, Reason};
+use super::slice::Slices;
 use super::{obj_name, Advisory};
 
 const CODE: &str = "W-FRAME-JUMP";
@@ -160,19 +162,21 @@ pub(super) fn jump(
                    and this review has only the model";
         return (Vec::new(), vec![row(Reason::NoSource, msg.into())]);
     };
+    let rest = match m.reads.map_or_else(|| m.frame_reads(&[]), |r| Ok(r.to_vec())) {
+        Ok(r) => r,
+        Err(why) => return (Vec::new(), vec![row(Reason::Error, why)]),
+    };
     // The work is counted in uses of the law and not in time, so each machine gives one answer.
-    let spent = Cell::new(0);
+    let spent = Cell::new(rest.len().max(1));
+    let slices = Slices::new(m, rest.clone());
+    let rest = sites(rest);
     let read = |at: &[(&str, f64)]| -> Result<Vec<Read>, String> {
         if spent.get() > ceiling {
             return Err(OVER.into());
         }
-        let r = m.frame_reads(at)?;
+        let r = slices.reads(at)?;
         spent.set(spent.get() + r.len().max(1));
         Ok(r)
-    };
-    let rest = match read(&[]) {
-        Ok(r) => sites(r),
-        Err(why) => return (Vec::new(), vec![row(Reason::Error, why)]),
     };
     let (mut found, mut failed) = (BTreeMap::<Site, Advisory>::new(), Vec::new());
     for (site, reads) in &rest {
@@ -438,6 +442,7 @@ mod tests {
         let StmtKind::Shape { name, body } = &program[0].kind else { unreachable!() };
         let (params, resolver) = Default::default();
         let m = Motion {
+            reads: None,
             shape: name,
             body,
             src: &src,

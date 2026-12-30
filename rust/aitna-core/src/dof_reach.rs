@@ -588,7 +588,7 @@ pub fn parts_only(body: &[Stmt], params: &[&str]) -> Option<Vec<Stmt>> {
 }
 
 /// Call `f` on each expression that a statement holds.
-fn stmt_exprs(st: &Stmt, f: &mut dyn FnMut(&Expr)) {
+pub(crate) fn stmt_exprs(st: &Stmt, f: &mut dyn FnMut(&Expr)) {
     fn domain(d: &Domain, f: &mut dyn FnMut(&Expr)) {
         match d {
             Domain::Range(e) => f(e),
@@ -639,7 +639,7 @@ fn stmt_exprs(st: &Stmt, f: &mut dyn FnMut(&Expr)) {
 }
 
 /// Call `f` on `e` and on each expression inside it.
-fn each_expr(e: &Expr, f: &mut dyn FnMut(&Expr)) {
+pub(crate) fn each_expr(e: &Expr, f: &mut dyn FnMut(&Expr)) {
     f(e);
     match &e.kind {
         ExprKind::Num(_) | ExprKind::Str(_) | ExprKind::Sort(_) | ExprKind::Empty(_) | ExprKind::Name(_) => {}
@@ -669,7 +669,7 @@ fn each_expr(e: &Expr, f: &mut dyn FnMut(&Expr)) {
 
 /// Each word in `e` that can stand for a name, the heads of the calls included. A name
 /// that a closure hides is there too: one name too many keeps a statement.
-fn words(e: &Expr, out: &mut HashSet<String>) {
+pub(crate) fn words(e: &Expr, out: &mut HashSet<String>) {
     each_expr(e, &mut |x| {
         if let ExprKind::Str(s) | ExprKind::Sort(s) | ExprKind::Name(s) = &x.kind {
             out.insert(s.clone());
