@@ -709,23 +709,32 @@ fn applied_value_bracket_token(
     None
 }
 
-/// Is this expression shape one that can legally take a GLUED call
-/// (`head(args)`)? Mirrors the UNION of the reference's two related checks:
-/// `parse_postfix`'s glued-call-continuation restriction (`Name`/`FieldAcc`/
-/// `Subscript` — what may legitimately GROW into a call) and
-/// `_reject_juxtaposition`'s `_CALLABLE_NODE` (`Name`/`Call`/`FieldAcc`/`At`
-/// — what is left alone as "someone else's problem", e.g. a chained
-/// `cube(1)(2)` — a separate, pre-existing, unrelated gap in BOTH front
-/// ends this slice does not touch). This grammar has no separate
-/// glued-call-continuation restriction at all (`call_op()` fires after any
-/// atom), so `find_applied_value` needs the union to reproduce the two
-/// reference checks' combined effect in one pass.
+/// What a value takes that is no call and no name (AF-444). The grammar is generic there
+/// (`postfix_op*` follows any atom), and no evaluator can build one of these.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Misplaced {
+    /// An argument list: `(0.5/2)(1,2,3)`, `cube(1)(2)`.
+    Args,
+    /// A field of a number: `0.y`.
+    Field,
+    /// A clause: `1 of { … }`, `(a + b) on c`.
+    Clause,
+}
+
+/// Can this expression take a GLUED call (`head(args)`)? The twin of the reference's
+/// `parse_postfix`, where a call grows from a name, a member and a subscript alone.
 fn is_applicable_head(e: &Expr) -> bool {
+    matches!(&e.kind, ExprKind::Name(_) | ExprKind::Field(..) | ExprKind::Subscript(..))
+        && !signcall::is_form(e)
+}
+
+/// Can this expression take a clause (`parser_postfreeze.py::parse_app`)? The word of a
+/// boolean has a refusal of its own (`signcall.rs`).
+fn takes_clause(e: &Expr) -> bool {
     matches!(
         &e.kind,
-        ExprKind::Name(_) | ExprKind::Field(..) | ExprKind::Subscript(..)
-            | ExprKind::Call { .. } | ExprKind::At(..)
-    ) && !signcall::is_form(e)
+        ExprKind::Name(_) | ExprKind::Field(..) | ExprKind::Call { .. } | ExprKind::Clause { .. }
+    )
 }
 
 /// Post-parse walk for the retired "value applied like a call" shape: a
@@ -741,15 +750,15 @@ fn is_applicable_head(e: &Expr) -> bool {
 /// where the disallowed glued `(` begins, since `call_op()` only ever
 /// matches GLUED, i.e. no whitespace between `head` and `(`), matching what
 /// a left-to-right recursive-descent scan would hit first.
-fn find_applied_value(stmts: &[Stmt]) -> Option<u32> {
-    let mut hits: Vec<u32> = Vec::new();
+fn find_applied_value(stmts: &[Stmt]) -> Option<(u32, Misplaced)> {
+    let mut hits = Vec::new();
     for s in stmts {
         walk_stmt_for_applied_value(s, &mut hits);
     }
     hits.into_iter().min()
 }
 
-fn walk_stmt_for_applied_value(s: &Stmt, hits: &mut Vec<u32>) {
+fn walk_stmt_for_applied_value(s: &Stmt, hits: &mut Vec<(u32, Misplaced)>) {
     match &s.kind {
         StmtKind::Let { value, .. } => walk_expr_for_applied_value(value, hits),
         StmtKind::Fn { body, defaults, .. } => {
@@ -816,7 +825,7 @@ fn walk_stmt_for_applied_value(s: &Stmt, hits: &mut Vec<u32>) {
     }
 }
 
-fn walk_domain_for_applied_value(d: &Domain, hits: &mut Vec<u32>) {
+fn walk_domain_for_applied_value(d: &Domain, hits: &mut Vec<(u32, Misplaced)>) {
     match d {
         Domain::Range(e) => walk_expr_for_applied_value(e, hits),
         Domain::Choice(items) => {
@@ -827,7 +836,7 @@ fn walk_domain_for_applied_value(d: &Domain, hits: &mut Vec<u32>) {
     }
 }
 
-fn walk_dof_for_applied_value(d: &Dof, hits: &mut Vec<u32>) {
+fn walk_dof_for_applied_value(d: &Dof, hits: &mut Vec<(u32, Misplaced)>) {
     match d {
         Dof::Coupled { expr, .. } => walk_expr_for_applied_value(expr, hits),
         Dof::Param { domain, rest, .. } => {
@@ -841,14 +850,14 @@ fn walk_dof_for_applied_value(d: &Dof, hits: &mut Vec<u32>) {
     }
 }
 
-fn walk_block_for_applied_value(b: &Block, hits: &mut Vec<u32>) {
+fn walk_block_for_applied_value(b: &Block, hits: &mut Vec<(u32, Misplaced)>) {
     for s in &b.locals {
         walk_stmt_for_applied_value(s, hits);
     }
     walk_expr_for_applied_value(&b.result, hits);
 }
 
-fn walk_expr_for_applied_value(e: &Expr, hits: &mut Vec<u32>) {
+fn walk_expr_for_applied_value(e: &Expr, hits: &mut Vec<(u32, Misplaced)>) {
     match &e.kind {
         ExprKind::Num(_) | ExprKind::Str(_) | ExprKind::Sort(_)
         | ExprKind::Empty(_) | ExprKind::Name(_) => {}
@@ -858,14 +867,19 @@ fn walk_expr_for_applied_value(e: &Expr, hits: &mut Vec<u32>) {
             walk_expr_for_applied_value(l, hits);
             walk_expr_for_applied_value(r, hits);
         }
-        ExprKind::Field(b, _) => walk_expr_for_applied_value(b, hits),
+        ExprKind::Field(b, _) => {
+            if matches!(b.kind, ExprKind::Num(_)) {
+                hits.push((b.span.end, Misplaced::Field));
+            }
+            walk_expr_for_applied_value(b, hits);
+        }
         ExprKind::Subscript(b, i) => {
             walk_expr_for_applied_value(b, hits);
             walk_expr_for_applied_value(i, hits);
         }
         ExprKind::Call { head, pos, named } => {
             if !is_applicable_head(head) {
-                hits.push(head.span.end);
+                hits.push((head.span.end, Misplaced::Args));
             }
             walk_expr_for_applied_value(head, hits);
             for p in pos {
@@ -876,6 +890,9 @@ fn walk_expr_for_applied_value(e: &Expr, hits: &mut Vec<u32>) {
             }
         }
         ExprKind::Clause { head, arg, .. } => {
+            if !takes_clause(head) {
+                hits.push((head.span.end, Misplaced::Clause));
+            }
             walk_expr_for_applied_value(head, hits);
             walk_expr_for_applied_value(arg, hits);
         }
@@ -1273,7 +1290,7 @@ peg::parser! {
         // (name, sort_or_kind). The kind is retained because a param/DOF kind is
         // geometry-affecting (drives the DOF unit/cyclicity decision).
         rule binding_ann() -> (String, Option<String>) =
-            l:label_any() s:sort_or_name()? { (l.to_string(), s.map(|x| x.to_string())) }
+            l:label_any() s:sort_or_name() { (l.to_string(), Some(s.to_string())) }
             / n:name_t() s:(op(Op::Colon) t:sort_or_name() { t })? {
                 (n.to_string(), s.map(|x| x.to_string()))
             }
@@ -1717,9 +1734,8 @@ enum AnimOpt {
     Over(Expr),
 }
 
-/// Resolve an `AppliedValue` hit (a byte offset AT OR BEFORE the disallowed
-/// glued `(`/`[`) to that bracket's own 1-byte `Span`, plus its quoted
-/// display text. `find_applied_value`/`walk_expr_for_applied_value` report
+/// The refusal of a hit: a byte offset AT OR BEFORE the disallowed token, which is a glued
+/// `(`, a `.` or the word of a clause. `find_applied_value`/`walk_expr_for_applied_value` report
 /// `head.span.end` — the end of the CALLED value's own expression — but a
 /// grouped head's parens are transparent in the AST (`paren()`'s
 /// single-item case returns the inner expr UNCHANGED, so `(0.5/2)`'s span is
@@ -1729,14 +1745,26 @@ enum AnimOpt {
 /// zero-or-more `)`s (from stripped grouping) and whitespace, never another
 /// token, since `head` would otherwise have consumed it — to the actual
 /// `(`/`[`.
-fn locate_applied_bracket(src: &str, from: u32) -> (Span, String) {
-    let bytes = src.as_bytes();
-    let mut i = from as usize;
-    while i < bytes.len() && bytes[i] != b'(' && bytes[i] != b'[' {
-        i += 1;
+fn misplaced(src: &str, (from, what): (u32, Misplaced)) -> ParseError {
+    let rest = &src[from as usize..];
+    let skip = rest.len() - rest.trim_start_matches(|c: char| c.is_whitespace() || c == ')').len();
+    let start = from + skip as u32;
+    let word: String = rest[skip..].chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+    let span = Span { start, end: start + word.len().max(1) as u32 };
+    match what {
+        Misplaced::Args => ParseError::AppliedValue {
+            span,
+            token: format!("'{}'", &src[start as usize..span.end as usize]),
+        },
+        Misplaced::Field => ParseError::Refused { span, message: "a number has no field".into() },
+        Misplaced::Clause => ParseError::Refused {
+            span,
+            message: format!(
+                "`{word}` belongs to a call or a name, and it follows another value: write the \
+                 clause in the parentheses with its call"
+            ),
+        },
     }
-    let span = Span { start: i as u32, end: (i + 1).min(bytes.len()) as u32 };
-    (span, format!("'{}'", &src[span.start as usize..span.end as usize]))
 }
 
 /// How the AST holds `import std "surfaces"`: the path `std:surfaces` (GRAMMAR_SPEC §3).
@@ -1763,9 +1791,8 @@ pub fn parse(src: &str) -> Result<Vec<Stmt>, ParseError> {
         return Err(e);
     }
     let mut stmts = aitna::program(&toks, &spans).map_err(|e| ParseError::from_peg(e, &toks, &spans))?;
-    if let Some(from) = find_applied_value(&stmts) {
-        let (span, token) = locate_applied_bracket(src, from);
-        return Err(ParseError::AppliedValue { span, token });
+    if let Some(hit) = find_applied_value(&stmts) {
+        return Err(misplaced(src, hit));
     }
     if signcall::present(&toks) {
         signcall::lower(&mut stmts)
@@ -1784,9 +1811,8 @@ pub fn parse_expr(src: &str) -> Result<Expr, ParseError> {
     let mut expr = aitna::single_expr(&toks, &spans).map_err(|e| ParseError::from_peg(e, &toks, &spans))?;
     let mut hits = Vec::new();
     walk_expr_for_applied_value(&expr, &mut hits);
-    if let Some(from) = hits.into_iter().min() {
-        let (span, token) = locate_applied_bracket(src, from);
-        return Err(ParseError::AppliedValue { span, token });
+    if let Some(hit) = hits.into_iter().min() {
+        return Err(misplaced(src, hit));
     }
     if signcall::present(&toks) {
         signcall::lower_one(&mut expr)

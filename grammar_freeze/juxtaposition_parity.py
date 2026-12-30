@@ -106,6 +106,12 @@ APPLIED_VALUE = [
     ("grouped division subscripted with a multi-item bracket",
      "t = shape { part p = cube((0.5/2)[1,2]) }",
      f"unexpected '[': {APPLIED_MSG}"),
+    ("a call applied like a call",
+     "t = shape { part p = cube(1)(2) }",
+     f"unexpected '(': {APPLIED_MSG}"),
+    ("a place applied like a call",
+     "t = shape { part p = (s @ center)(2) }",
+     f"unexpected '(': {APPLIED_MSG}"),
     ("vector literal applied like a call",
      "t = shape { part p = cube((1,2,3)(4)) }",
      f"unexpected '(': {APPLIED_MSG}"),
@@ -142,6 +148,23 @@ DOF = [
     _dof("t: distance in 0..1 = 0.4", "0.4"),
     _dof("t: distance in 0..1 = open / 2", "…"),
     _dof("t: distance rest: 0.2 = 0.4", "0.4"),
+]
+
+# A field and a clause on a value that takes none (AF-444).
+def _clause(word, expr):
+    return (f"clause {expr}", f"t = shape {{ part p = {expr} }}",
+            f"`{word}` belongs to a call or a name, and it follows another value: write the "
+            f"clause in the parentheses with its call")
+
+
+MISPLACED = [
+    ("a field of a number", "t = shape { let d = 0.y }", "a number has no field"),
+    ("a field of a decimal", "t = shape { let d = (1.5.y) }", "a number has no field"),
+    _clause("from", "1 from 0.6"),
+    _clause("of", "cube(2 of 1)"),
+    _clause("on", "cube(1) + 1 on b"),
+    _clause("on", "(planar(normal: (0, 0, 1)) + 1 on b) @ center"),
+    _clause("of", "place((ring(count: 3, radius: 1) |> rotz(1)) of { seg })"),
 ]
 
 # Sources that must NOT get EITHER message on EITHER side — the legal-follow
@@ -230,6 +253,7 @@ def main() -> int:
     check_rule("APPLIED", APPLIED_VALUE)
     check_rule("EXPONENT", EXPONENT)
     check_rule("DOF", DOF)
+    check_rule("MISPLACED", MISPLACED)
 
     for name, src in EXCLUSIONS:
         py_ok, py_msg = py_reject(src)
@@ -240,7 +264,7 @@ def main() -> int:
             if rust_ok and msg in (rust_msg or ""):
                 fails.append(f"[RUST excl] {name}: wrongly got the {label} message: {rust_msg!r}")
 
-    n_j, n_a, n_e = len(JUXTAPOSED), len(APPLIED_VALUE) + len(EXPONENT) + len(DOF), len(EXCLUSIONS)
+    n_j, n_a, n_e = len(JUXTAPOSED), len(APPLIED_VALUE) + len(EXPONENT) + len(DOF) + len(MISPLACED), len(EXCLUSIONS)
     if fails:
         print(f"=== JUXTAPOSITION/APPLIED-VALUE PARITY: {len(fails)} failure(s) "
               f"(of {n_j} juxtaposed + {n_a} applied-value, exponent and DOF messages + "

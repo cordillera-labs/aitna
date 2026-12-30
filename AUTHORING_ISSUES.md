@@ -7607,9 +7607,9 @@ with the steps and without them, and the rows are there after 10 s and 13 s.
 
 **Kind:** two parsers, two languages · `aitna/parser_postfreeze.py` · found by a user of the command line (2026-12-30)
 
-**STATUS — FIXED (2026-12-30).**
+**STATUS — FIXED (2026-12-30).** The case of the report is not on the post-freeze parser.
 
-The report was about `joint … -> t: distance = 0.4`. On this branch both parsers refuse it at the `=`, and neither text helped. Both
+The report was about `joint … -> t: distance = 0.4`, on an older tree. Both parsers of today refuse it at the `=`, and neither text helped. Both
 now say: "a DOF takes no `=`: write its value at rest as `rest: 0.4`, and its range as `in lo..hi`".
 
 `grammar_freeze/token_insertion.py` puts one more token into the corpus programs and compares the two parsers. It found five
@@ -7630,19 +7630,21 @@ the corpus has one of these forms. `cargo test` runs a sample, and it fails when
 
 **Kind:** a silent error · Rust, and GRAMMAR_SPEC §3.6 · found with AF-443 (2026-12-30)
 
-**STATUS — OPEN.**
+**STATUS — FIXED (2026-12-30).**
 
-`aitna check` has no diagnostic for these lines, and the Python parser refuses each one:
+`aitna check` had no diagnostic for these lines, and the Python parser refused each one:
 
 ```
 part a = cube(1)(1)
-let d: distance = cos(1)(1)
 let d: distance = 0.y
-let d: distance = 1 from - 0.6
-part a = cube(2 of - 1)
+let d: distance = 1 from 0.6
+part a = cube(1) + 1 on b
 ```
 
-The grammar permits them (`postfix ::= atom postfix_op*`), so this is a hole in the checker and in the spec, and not in the Rust
-parser. **Proposed fix.** The checker refuses an argument list and a field on a call or on a number, and a clause on anything that is
-no call and no name. The two parsers can then differ on the text of the refusal alone.
-`python3 -m grammar_freeze.token_insertion --verbose` lists the forms.
+The rule `postfix ::= atom postfix_op*` is generic, and no evaluator can build one of these. Both parsers now refuse them at the
+argument list, the `.` or the word, with one text (`parser.rs::Misplaced`), so a build refuses them too. GRAMMAR_SPEC §3.6 states it.
+A label with no type, `fn f(x: )`, is also a parse error in both now. In the lexer of the reference, `1.` was a number; the spec says
+that a number has no dot at its end.
+
+In 70,800 programs with one token too many, Rust alone accepted 188 before and accepts a few now: a field after a closure, as in
+`mirror(axis: x) of { … }.y`, which the tree cannot tell from the form in parentheses.

@@ -830,6 +830,11 @@ checks fire where it is consumed.
 
 Whitespace notes (the *only* two that remain, both at the token level):
 
+- **What a value takes.** `postfix ::= atom postfix_op*` is generic, and three
+  combinations are parse errors, because no evaluator can build one: an argument
+  list on anything that is no name, member or subscript (`cube(1)(2)`,
+  `(a / b)(1)`); a field of a number (`0.y`); and a clause on anything that is no
+  call, name or member (`1 of { … }`, `cube(1) + 1 on b`).
 - A call's `(` and a subscript's `[` are **glued** to their base — the lexer
   emits them as `IMMEDIATE_LPAREN`/`IMMEDIATE_LBRACK` (§1.3), distinct from
   the spaced `LPAREN`/`LBRACK`, so `call_args`/`subscript` vs

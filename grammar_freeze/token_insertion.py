@@ -8,8 +8,8 @@ A program with one token too many is refused in most places, and both parsers mu
 
   * PYTHON ACCEPTS what Rust refuses: a FAILURE. Each one was a token that the reference
     parser skipped, or read in a place where GRAMMAR_SPEC has none (AF-443).
-  * RUST ACCEPTS what Python refuses: a count, and `--verbose` lists the forms. The grammar
-    permits most of them and the checker must refuse them (AF-444).
+  * RUST ACCEPTS what Python refuses: a failure when it is not rare, and `--verbose` lists the forms. Two forms are
+    left: a field after a closure, and an `emit` of an expression (AF-444).
 
 The mutants are a function of `--seed`. A failure prints its line and its token.
 
@@ -36,6 +36,7 @@ RUST_BIN = os.environ.get("AITNA_RUST_BIN", os.path.join(REPO, "rust", "target",
 TOKENS = ["= 0.4", "0.4", "x", "(1)", "x:", "Solid", "*", "|>", ",", "[1]", ")", "{ }", "@", ".y",
           '"s"', "in", "of", "with", "on", "to:", "rest:", "-> t", "..", "%", "+ 1", "loop", "from",
           "by:", "and", "∪", "°", "let"]
+RARE = 1000             # Rust alone may accept one mutant in this many
 LONGEST = 9000          # bytes: one mutant costs a parse of its whole program
 
 
@@ -106,7 +107,7 @@ def main():
         print(f"  RUST ACCEPTS    {row}")
     print(f"token insertion: {len(rows)} programs with one more token, seed {a.seed}: Python alone "
           f"accepts {len(loose)}, Rust alone {len(wide)}")
-    return 1 if loose else 0
+    return 1 if loose or len(wide) * RARE > len(rows) else 0
 
 
 if __name__ == "__main__":

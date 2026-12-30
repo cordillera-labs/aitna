@@ -79,6 +79,12 @@ def applied_value_msg(bracket: str) -> str:
             f"arguments belong in the head's own parentheses, `head(a, b)`.")
 
 
+def stray_clause_msg(word: str) -> str:
+    """The E-PARSE text for a clause on a value that takes none (`1 of { … }`, AF-444)."""
+    return (f"`{word}` belongs to a call or a name, and it follows another value: write the "
+            f"clause in the parentheses with its call")
+
+
 def unit_glue_msg(op: str, operand: str) -> str:
     """The E-PARSE text for a spaced unit operator (`0.25 ◌`)."""
     return (f"`{op}` must be glued to its operand — write `{operand}{op}`, with no space.")
@@ -1014,6 +1020,9 @@ class Parser:
             node = head
         else:
             node = head
+            t = self.peek()
+            if clauses and t.kind == "IDENT" and t.val in self._FOLLOW_CLAUSE_WORDS:
+                raise ParseError(stray_clause_msg(t.val), t.line, t.col)
         # postfix @ coord (evaluation) binds after application
         while at and self.at_sym("@") and not self._in_coord:
             self.next()
@@ -1041,7 +1050,7 @@ class Parser:
     # clause/@-coord) — i.e. it denotes something CALLABLE/APPLICABLE, not a
     # plain value. Used only to classify the node already built (a type check,
     # not a backward token scan — no lookback, no per-head table).
-    _CALLABLE_NODE = (A.Name, A.Call, A.FieldAcc, A.At)
+    _CALLABLE_NODE = (A.Name, A.FieldAcc)
 
     def _reject_sign_word(self, before: str = ""):
         """`a union b`, and `boundary a` when `before` is the bare name `boundary`: the
@@ -1089,9 +1098,7 @@ class Parser:
            retired) — a value simply cannot be applied; only a call's own
            head has parentheses. (A GLUED `(`/`[` after a `_CALLABLE_NODE` is
            never seen here — `parse_postfix` already consumed it as the next
-           call/subscript, except when `node` is already an `A.Call`/`A.At`,
-           where CHAINING a second glued call is a pre-existing, unrelated
-           grammar/implementation gap this slice does not touch.)
+           call/subscript. A second call on a call, `cube(1)(2)`, is a value too.)
 
         The DOF `rest:` clause (§3.4, `dof_dom ::= kind_name ('in' domain)?
         ('rest:' expr)?`) is the one place a KEYARG legally follows a bare
@@ -1286,6 +1293,8 @@ class Parser:
                 self.expect_sym("]")
                 node = self._finish(A.Subscript(node.line, node.col, base=node, index=idx))
             elif self.peek().kind == "SYM" and self.peek().val == "." :
+                if isinstance(node, A.Num) and self.peek(1).kind == "IDENT":
+                    raise ParseError("a number has no field", self.peek().line, self.peek().col)
                 self.next()
                 nm = self.expect_kind("IDENT").val
                 node = self._finish(A.FieldAcc(node.line, node.col, base=node, name=nm))
