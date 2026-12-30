@@ -2245,9 +2245,12 @@ def _tube_sticker(ch, u, v):
         u = u - math.floor(u)
     if ch.domain_v == DOMAIN_PERIODIC:
         v = v - math.floor(v)
-    o, n, x_, tv = ch.sample(u, v)
+    o, n, x_, _tv = ch.sample(u, v)
     y_ = _cross(n, x_)
-    side = 1.0 if _dot(y_, tv) >= 0.0 else -1.0         # `y` runs with `w`, or against it
+    # does `y` run with `w`, or against it? `t̂_v` of a chart that was moved is `n̂ × t̂_u`, so the
+    # points say it
+    way = _sub(ch.sample(u, v + 1e-3)[0], ch.sample(u, v - 1e-3)[0])
+    side = 1.0 if _dot(y_, way) >= 0.0 else -1.0
     s0, w0 = u * B.E_u, v * B.E_v
     hop = B.E_v / (8.0 * math.pi)
 

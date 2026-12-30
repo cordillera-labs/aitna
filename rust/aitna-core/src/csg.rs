@@ -1587,6 +1587,34 @@ mod tests {
         assert_eq!(quantize1(0.5), 0.5);
     }
 
+    /// The smallest operand that the weld alone cannot repair: a tetrahedron with a corner made of
+    /// two vertices less than an f32 step apart, and a second one that touches it along an edge.
+    /// [`quantized`] opens the short edge; [`weld`] closes it, and joins the two edges that touch.
+    #[test]
+    fn an_edge_shorter_than_an_f32_step_stays_closed_beside_a_touching_body() {
+        let mut m = Mesh::new();
+        let (a, b) = ([0.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+        for p in [a, b, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0 + 1e-12, 0.0, 0.0]] {
+            m.vert(p);
+        }
+        for t in [[0, 3, 2], [0, 2, 4], [0, 4, 1], [2, 3, 4], [4, 3, 1], [0, 1, 3]] {
+            m.push_tri(t, PROV_UNSET);
+        }
+        for p in [a, b, [-1.0, 0.0, 0.0], [0.0, -1.0, 0.0]] {
+            m.vert(p);
+        }
+        for t in [[5, 8, 7], [5, 7, 6], [7, 8, 6], [5, 6, 8]] {
+            m.push_tri(t, PROV_UNSET);
+        }
+        closed_and_oriented(&m).unwrap();
+        assert!(closed_and_oriented(&quantized(&m)).is_err());
+        assert!(closed_and_oriented(&weld(&m)).is_err());
+        let out = gated(&m);
+        closed_and_oriented(&out).unwrap();
+        assert_eq!(out.tris.len(), 8);
+        assert!((out.signed_volume() - m.signed_volume()).abs() < 1e-9);
+    }
+
     /// Two test provenance ids, in the band the kernel round-trips
     /// (`select::PROV_BAND`).
     const ID_A: u32 = crate::select::PROV_BAND | 11;

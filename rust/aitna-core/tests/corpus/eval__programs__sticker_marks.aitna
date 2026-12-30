@@ -3,7 +3,8 @@
 #   funnel — a cone that opens upward, so the tip of its development is below the mark;
 #   ball   — a sphere: a letter and a turned plate as decals, and a decal over the pole;
 #   globe  — a sphere: raised marks of a layout, and two marks that overlap with two anchors;
-#   pipe   — a bent tube: a raised badge on the bend, and a row of decals along the rail;
+#   pipe   — a bent tube that was turned: a raised letter on the bend, which must not read
+#            mirrored, and a row of decals along the rail;
 #   wheel  — a tube that closes: a row of decals past the seam of the rail.
 sticker_marks = shape {
   let red: Material = material(base_colour: (0.80, 0.10, 0.08), roughness: 0.4)
@@ -46,9 +47,9 @@ sticker_marks = shape {
   emboss isle depth: 0.008
   engrave lake depth: 0.004
 
-  part pipe = sweep(disc(0.06)) along arc((1.2, 0, 0), 0.3, 0, 1.6)
+  part pipe = sweep(disc(0.06)) along arc((0, 0, 0), 0.3, 0, 1.6) |> rotx(90°) |> move((1.2, 0, 0))
   surface skin_p = tubular on pipe
-  surface valve = quad(0.05, 0.03) on skin_p @ (30%, 50%)
+  surface valve = (letter |> scale(0.6)) on skin_p @ (30%, 50%)
   surface tags = linear(count: 3, spread: 45%..85%) on skin_p of { badge(0.02) }
   emboss valve depth: 0.006 with: red
   finish tags with: steel

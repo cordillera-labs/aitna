@@ -133,8 +133,8 @@
     },
     "globe": {
       "areas": [
-        0.49920785944131946,
-        0.004907395016196806
+        0.49920789018368766,
+        0.004907395056195234
       ],
       "name": "globe",
       "slots": [
@@ -292,6 +292,115 @@
             "ior": 1.4500000476837158,
             "metallic": 0.0,
             "roughness": 0.4000000059604645,
+            "transmission": 0.0
+          }
+        }
+      ]
+    },
+    "pipe": {
+      "areas": [
+        0.17894112664791287,
+        0.004347492899496038,
+        0.022051591785476516
+      ],
+      "name": "pipe",
+      "slots": [
+        {
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000011920929,
+              0.800000011920929,
+              0.800000011920929,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "name": "aitna_finish.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000011920929,
+              0.10000000149011612,
+              0.07999999821186066,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.4500000476837158,
+            "metallic": 0.0,
+            "roughness": 0.4000000059604645,
+            "transmission": 0.0
+          }
+        },
+        {
+          "name": "aitna_decal.007",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000011920929,
+              0.800000011920929,
+              0.800000011920929,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ]
+    },
+    "wheel": {
+      "areas": [
+        0.3565126179485541,
+        0.03728626559917712
+      ],
+      "name": "wheel",
+      "slots": [
+        {
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.8999999761581421,
+              0.8600000143051147,
+              0.7400000095367432,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.4500000476837158,
+            "metallic": 0.0,
+            "roughness": 0.6000000238418579,
+            "transmission": 0.0
+          }
+        },
+        {
+          "name": "aitna_decal.008",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.8999999761581421,
+              0.8600000143051147,
+              0.7400000095367432,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.4500000476837158,
+            "metallic": 0.0,
+            "roughness": 0.6000000238418579,
             "transmission": 0.0
           }
         }

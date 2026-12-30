@@ -6,18 +6,34 @@
         "funnel"
       ],
       "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "pipe"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "wheel"
+      ],
+      "suppressed": false
     }
   ],
   "eval_skips": [],
-  "islands": 4,
+  "islands": 6,
   "ok": true,
   "parts": [
     "ball",
     "funnel",
     "globe",
-    "hat"
+    "hat",
+    "pipe",
+    "wheel"
   ],
-  "pieces": 4,
+  "pieces": 6,
   "rel": "aitna/eval/programs/sticker_marks.aitna",
   "shape": "sticker_marks",
   "tier": "standard"

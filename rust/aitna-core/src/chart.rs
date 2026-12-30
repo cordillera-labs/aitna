@@ -327,9 +327,12 @@ impl Sticker {
         if let Some(bends) = &ch.bends {
             let fold = |x: f64, d: Domain| if d == Domain::Periodic { x - x.floor() } else { x };
             let (u, v) = (fold(u, ch.domain_u), fold(v, ch.domain_v));
-            let (o, n, x, tv) = ch.sample(u, v);
+            let (o, n, x, _tv) = ch.sample(u, v);
             let y = cross(n, x);
-            let side = if dot(y, tv) >= 0.0 { 1.0 } else { -1.0 };
+            // does `y` run with `w`, or against it? `t̂_v` of a chart that was moved is
+            // `n̂ × t̂_u`, so the points say it
+            let way = sub(ch.sample(u, v + 1e-3).0, ch.sample(u, v - 1e-3).0);
+            let side = if dot(y, way) >= 0.0 { 1.0 } else { -1.0 };
             let face = (ch.sample_fn.clone(), ch.domain_u == Domain::Periodic);
             let tube = crate::tube::Tube::new(bends.clone(), face, (u, v), side);
             let reach = 0.5 * bends.e_v;
@@ -3052,5 +3055,42 @@ mod planar_on_lathe_and_loft_tests {
         }
         let far = Sticker::new(&cone(0.4, -0.3, 0.8), 0.2, 0.4).unwrap();
         assert!(far.holds(0.0, 0.1) && !far.holds(0.0, -0.5));
+    }
+
+    /// A letter on a bent tube reads the same after the body is turned or mirrored: `+y` of the
+    /// mark is `n̂ × x̂` on the body too. `t̂_v` of a moved chart cannot say how `v` runs.
+    #[test]
+    fn a_sticker_on_a_tube_is_never_mirrored() {
+        use super::*;
+        use crate::tube::Bends;
+        let (big, r) = (0.6, 0.15);
+        let turn = |k: usize| TAU * k as f64 / 192.0;
+        // `v` runs against `n̂ × t̂_u` for `way` = −1
+        for way in [1.0, -1.0] {
+            let frames: Vec<_> = (0..=192)
+                .map(turn)
+                .map(|a| ([big * a.cos(), big * a.sin(), 0.0], [a.cos(), a.sin(), 0.0], [0.0, 0.0, way]))
+                .collect();
+            let sec: Vec<[f64; 2]> = (0..192).map(turn).map(|a| [r * a.cos(), r * a.sin()]).collect();
+            let (seg, per) = (vec![turn(1) * big; 192], vec![turn(1) * r; 192]);
+            let e = (TAU * big, TAU * r);
+            let ring: SampleFn = std::rc::Rc::new(move |u, v| {
+                let (a, b) = (TAU * u, TAU * v);
+                let (out, up) = (b.cos(), way * b.sin());
+                let n = [out * a.cos(), out * a.sin(), up];
+                let tv = [-b.sin() * a.cos(), -b.sin() * a.sin(), way * b.cos()];
+                (add([big * a.cos(), big * a.sin(), 0.0], mul(n, r)), n, [-a.sin(), a.cos(), 0.0], tv)
+            });
+            for pose in [Mat4::ident(), crate::eval::align_z([0.6, 0.64, 0.48]), Mat4::scale([-1.0, 1.0, 1.0])] {
+                let mut ch = Chart::new(ring.clone(), e.0, e.1);
+                ch.bends = Some(Bends::new(&frames, &seg, &sec, &per, e, e, true).into());
+                let st = Sticker::new(&ch.transformed(pose), 0.3, 0.2).unwrap();
+                let (at, d) = (|x, y| st.sample(x, y).0, 1e-3);
+                let (_, n, x, y) = st.sample(0.0, 0.0);
+                assert!(dot(norm(sub(at(d, 0.0), at(-d, 0.0))), x) > 0.999);
+                assert!(dot(norm(sub(at(0.0, d), at(0.0, -d))), y) > 0.999, "way {way}");
+                assert!(dot(cross(x, y), n) > 0.999);
+            }
+        }
     }
 }
