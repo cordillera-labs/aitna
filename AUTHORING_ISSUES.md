@@ -6873,11 +6873,11 @@ older than 0.2.0. The Python kernel was correct.
    `name_operand` on `cube(d)` in `of { d: index -> … }` made a `let` that reads the `d` of the
    file. The edit now refuses. With no `let d` in the file, the checker refused it before.
 
-## AF-322 — a value with the name `x`, `y` or `z` is a number for the checker
+## AF-322 — a value with the name `x`, `y` or `z` was a number for the checker
 
 **Kind:** a false error · both checkers · found 2026-12-30 with the check of AF-321
 
-**STATUS — OPEN, untriaged.** The checker refuses this file, and `aitna compile` builds it:
+**STATUS — FIXED (2026-12-30).** The checker refused this file, and `aitna compile` built it:
 
 ```
 let z: Solid = cube(1)
@@ -6886,10 +6886,8 @@ s = shape {
 }
 ```
 
-The message is "`move` moves a shape, a path, a surface or a frame, not a number". `infer_name`
-(`sem.rs`) and `_inf_Name` (`checker.py`) return a number for these three names before they look
-for a declaration, because `axis: x` is written so.
-
-**Proposed fix.** Look for a declaration first, and keep the axis word for an `axis:` argument.
-Then run the corpus: a `fn` parameter `x: length` gets its own sort there, and a rule that did not
-fire before can fire.
+The message was "`move` moves a shape, a path, a surface or a frame, not a number". `infer_name`
+(`sem.rs`) and `_inf_Name` (`checker.py`) returned a number for these three names before they
+looked for a declaration, because `axis: x` is written so. A declaration now wins. The `axis` of
+a `mirror` stays the word, also beside a body or a DOF with that name. No diagnostic of the 1259
+`.aitna` files of the repository changed.
