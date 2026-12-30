@@ -11,6 +11,8 @@ With `frames`, the job plays the first animation of the GLB as n pictures, and
 `fit` stands any model in the middle, and sets its scale and the lens to fill the picture.
 `front`, with `fit`, turns the front of the model (+Y) to the camera.
 `apart` moves each piece of a `.pieces.glb` from the middle, by this share of its distance to it.
+`motion` is a JSON file with the place of each piece in each step, as `drop/drop.gd` writes it: the
+job draws the steps that `picks` names.
 `part` is the fraction of the animation to play, for a model that repeats sooner.
 """
 import json
@@ -151,6 +153,20 @@ def apart(share):
         ob.location += (ob.location - middle) * share
 
 
+def moving(job):
+    """Draw the steps of a motion that a physics engine wrote. Its up is +Y; here it is +Z."""
+    motion = json.load(open(job["motion"]))
+    root = bpy.data.objects["root"]
+    root.location.z, root.rotation_euler.z = 0, math.pi  # the front of the model (+Y) to the camera
+    for i, step in job["picks"][job.get("from", 0)::job.get("step", 1)]:
+        for name, (x, y, z, a, b, c, w) in motion[step].items():
+            ob = bpy.data.objects[name]
+            ob.rotation_mode = "QUATERNION"
+            ob.location, ob.rotation_quaternion = (x, -z, y), (w, a, -c, b)
+        bpy.context.scene.render.filepath = job["out"].format(f"{i:03d}")
+        bpy.ops.render.render(write_still=True)
+
+
 def sharp_pixels(glb):
     """Give an image with the filter NEAREST its sharp pixels. The importer reads such a sampler as linear."""
     with open(glb, "rb") as file:
@@ -188,6 +204,9 @@ def render(job):
     settings(job)
     if job.get("fit"):
         zoom()
+    if job.get("motion"):
+        moving(job)
+        return
     scene = bpy.context.scene
     n = job.get("frames")
     if not n:

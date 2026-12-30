@@ -6891,3 +6891,29 @@ vector, `rotate(0.25◌, (1, 0, 0))`. An author expects the word, because `mirro
 
 **Proposed fix.** Let `rotate` take the axis words `x`, `y` and `z`, as `mirror` does, or refuse the word in both
 checkers with a message that shows the vector.
+
+## AF-413 — `(quad(…) |> rotz(…)) on face` is legal in Rust only, and paints the whole part
+
+**Kind:** the two parsers disagree, and a finish goes to the wrong place with no message · found with the crate of the
+showcase (2026-12-30)
+
+**STATUS — OPEN.**
+
+```aitna
+let white: Material = material(base_colour: (0.72, 0.7, 0.62), roughness: 0.6)
+m = shape {
+  part b = cube(1)
+  surface front = planar(normal: (0, 1, 0)) on b
+  surface dash = (quad(0.05, 0.3) |> rotz(0.125◌)) on front @ (30%, 50%)
+  finish dash with: white
+}
+```
+
+The Python parser refuses the `on` after the bracket (`E-PARSE`). `aitna check` has no diagnostic, `aitna review` has no
+`finish_errors`, and the GLB has a white cube with no decal. A union, `(quad(0.2) ∪ disc(0.15)) on front`, does the
+same. A plain `polygon(…) on front` gives `E-CAP` in both.
+
+**Proposed fix.** Accept each flat shape as a mark: the mask of a decal needs only an inside test, and an arrow or a
+stencil letter needs `polygon`, `∪` and `rotz`. Until then, `aitna check` refuses an `on` after a bracket, as the Python
+parser does.
+
