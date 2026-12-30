@@ -75,4 +75,9 @@ is normative.
 - [Legs that walk](together/legs-that-walk.md): One leg, copied and mirrored, with a phase for each copy, so that one clock makes the whole gait.
   *Also: walk cycle, gait, hexapod, spider, insect, robot, crawler, rig, armature, driver, instance, symmetry, offset animation, phase, wave, array modifier.*
 
+### errors/
+
+- [A copy with a track](errors/a-copy-with-a-track.md): Move, turn, mirror or scale a copy of a shape with a `travel` joint, and what to do instead of an uneven scale.
+  *Also: instance of a railway, scaled path, stretched curve, non-uniform scale, wagon leaves the rail, W-RAIL-SCALE.*
+
 <!-- end -->
