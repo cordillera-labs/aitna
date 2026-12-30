@@ -1,7 +1,7 @@
 //! Which places of the source read the frame law ([`crate::frame_law::axes`]) with no `up:`, and
 //! with which direction: the evidence of `W-FRAME-JUMP` (`review/jump.rs`).
 //!
-//! A place is a call in a file: a `sweep`, a `frame` or a `pivot`, and an `@` on a path. The law
+//! A place is a call in a file: a `sweep`, a `linear … along`, a `frame` or a `pivot`, and an `@` on a path. The law
 //! has two parts with a jump between them, so a place that reads both parts makes frames that
 //! differ by a turn. With no sink open every entry point returns after one thread-local read.
 
@@ -17,6 +17,8 @@ pub enum Kind {
     Sweep,
     Frame,
     Rail,
+    /// The copies of a `linear(…) along path`.
+    Row,
     /// A `sweep` with `up:`. The frame law is not read, but near `up:` the section turns fast.
     Stated {
         up: [f64; 3],
@@ -60,9 +62,9 @@ pub(crate) fn note(kind: Kind, span: Span, t: [f64; 3]) {
     push(kind, span, t, || Rc::new([t]));
 }
 
-/// Note a sweep with no `up:` along `pts`, which starts in the direction `t`.
-pub(crate) fn note_sweep(span: Span, t: [f64; 3], pts: &[[f64; 3]]) {
-    push(Kind::Sweep, span, t, || crate::frame_law::rail_tangents(pts).into());
+/// Note a sweep or a row with no `up:` along `pts`, which starts in the direction `t`.
+pub(crate) fn note_along(kind: Kind, span: Span, t: [f64; 3], pts: &[[f64; 3]]) {
+    push(kind, span, t, || crate::frame_law::rail_tangents(pts).into());
 }
 
 fn push(kind: Kind, span: Span, t: [f64; 3], all: impl FnOnce() -> Rc<[[f64; 3]]>) {

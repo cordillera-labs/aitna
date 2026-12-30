@@ -233,7 +233,7 @@ SIGNATURES = {
                  form="`ring(count: 6, radius: 1) of { … }`"),
     "radial": _sig("_? _? _?", "count radius start " + _LAY, "on of", "of",
                    form="`radial(count: 6, radius: 1) of { … }`"),
-    "linear": _sig("_? _?", "count offset gap spread " + _LAY, "on of", "of",
+    "linear": _sig("_? _?", "count offset gap spread up roll " + _LAY, "on along of", "of",
                    form="`linear(count: 3, offset: (1, 0, 0)) of { … }`"),
     "grid": _sig("_? _? _?", "rows cols gap spread " + _LAY, "on of", "of",
                  form="`grid(rows: 2, cols: 3, gap: 1) of { … }`"),
@@ -325,8 +325,8 @@ _COLOURED = "for colours or a range write `texture(pattern: …, colours: …)`"
 _IMAGE_KEY = "it applies to an image: `texture(image: …)`"
 _SEAT = "a solid does not embed on a face; to seat it write `attach(p, to: face @ (u, v))`"
 _CORNER = "nothing ever read it: a bevel has ONE corner form, and it has no taper"
-_NO_RAIL = "the copies would ignore the path. Put each copy at a point of the path: " \
-           "`map(count: 9) of { i: index -> <part> |> align((path @ (i / 8))) }`"
+_NO_RAIL = "the copies would ignore the path. A row follows a path: " \
+           "`linear(count: 9) along path of { … }`"
 ARG_HINTS = {
     **{(h, k): _CORNER for h in ("bevel", "round") for k in ("corner", "taper")},
     **{("round", k): "it is an exact arc. For flat faces write `bevel(r, segments: n)`"
@@ -334,10 +334,34 @@ ARG_HINTS = {
     **{(h, k): _SPACING for h in ("ring", "radial") for k in ("gap", "spread")},
     ("pattern", "colours"): _COLOURED, ("pattern", "range"): _COLOURED,
     ("pattern", "decode"): _IMAGE_KEY, ("pattern", "filter"): _IMAGE_KEY,
-    **{(h, "along"): _NO_RAIL for h in ("linear", "grid", "map", "place", "ring", "radial",
+    **{(h, "along"): _NO_RAIL for h in ("grid", "map", "place", "ring", "radial",
                                         "chain", "scatter", "mirror")},
     **{(h, "on"): _SEAT for h in ("cube", "box", "cyl", "cone", "prism", "sphere")},
 }
+
+
+def along_error(named, along, on):
+    """The E-ARG text for the arguments of a `linear` that do not fit its place: `named` are its
+    argument names, `along` and `on` say which clause it has; else None (Rust twin:
+    `signatures.rs::along_error`)."""
+    if not along:
+        k = next((k for k in ("up", "roll") if k in named), None)
+        return k and (f"`{k}:` turns the copies of a row on a path: "
+                      f"`linear(count: 9, {k}: …) along path of {{ … }}`")
+    if on:
+        return "`linear` follows a path (`along`) or lies on a face (`on`), not both"
+    k = next((k for k in ("at", "gap", "spread", "facing") if k in named), None)
+    if k:
+        return (f"`linear … along` does not read `{k}:`. `count:` copies fill the path, or "
+                f"`offset:` gives the distance between two copies along it")
+    if "up" in named and "roll" in named:
+        return ("`up:` gives the whole turn of a copy about the path, so `roll:` beside it has no "
+                "meaning. Use one of them")
+    return None
+
+
+ALONG_OFFSET = ("the `offset:` of a row on a path is ONE distance along the path: "
+                "`linear(count: 9, offset: 0.05) along path of { … }`")
 
 
 MADE_BY = ("bevel", "round")   # the ops that make faces on the edges of a solid (`made:`)

@@ -6093,6 +6093,21 @@ This replaces the part of AF-142 that made the export warn and return 0.
 - `crate_double_label` and `tex_image_probe` name images that are not in the repo, so an export of
   them needs `--force`.
 
+## `linear(…) along path` (RATIFIED by Alex 2026-12-29, BUILT the same day)
+
+A row of copies follows a path, with +X of a copy along the path and +Z up (R2 of the symmetry plan). The
+op-sem has the law ("A row on a path").
+
+- **Only `linear`.** `map` binds a value, and `grid` and `ring` need two dimensions. Each of them
+  refuses `along` and shows the `linear` form.
+- **One law with `sweep`.** The turn of a copy is that of the ribbon that `sweep` makes, so a row on the
+  path and a row on the ribbon agree. The direction is the exact tangent, as in `path @ t`.
+- **`offset:` is the distance along the path.** Nothing snaps: a row that is longer than its path is an
+  error, because a silent change of a stated length is worse.
+- **Open, for the next steps of slice 1:** one frame law for `path @ t` and `travel` (R1), which changes
+  the wire; a warning for an `offset:` that does not divide a closed path; one row for each edge of an
+  edge selection. `path @ a..b` as the path waits for AF-225.
+
 ## A tree of soft operators is one function, with rule C for a nested blend (RATIFIED by Alex 2026-12-29)
 
 Alex, on the pictures: "The new shapes on the blending work look good. The blends should use the smooth

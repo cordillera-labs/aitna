@@ -403,7 +403,13 @@ fn advisory(reads: &[Read], how: &str) -> Advisory {
         Kind::Sweep => "the profile of this `sweep`",
         Kind::Frame => "this frame",
         Kind::Rail => "the frame at this place of a path",
+        Kind::Row => "each copy of this row",
         Kind::Stated { .. } => unreachable!("returned above"),
+    };
+    let law = match r.kind {
+        Kind::Row => "Within 25.8° of vertical the +Y of a copy stays near the +X of the model, and on a \
+                      flatter path the +Z of a copy points up",
+        _ => "Within 25.8° of vertical a profile stands as drawn, and on a flatter rail its Y points up",
     };
     let mut parts: Vec<String> = reads.iter().filter_map(|r| r.part.as_deref().map(obj_name)).collect();
     parts.sort();
@@ -412,8 +418,7 @@ fn advisory(reads: &[Read], how: &str) -> Advisory {
         code: CODE.into(),
         parts,
         msg: format!(
-            "{place}: {what} turns with a jump, because {how}. Within 25.8° of vertical a profile stands \
-             as drawn, and on a flatter rail its Y points up. {fix}"
+            "{place}: {what} turns with a jump, because {how}. {law}. {fix}"
         ),
     }
 }
@@ -457,6 +462,14 @@ mod tests {
         assert!(rows[0].starts_with("line 3: "), "{}", rows[0]);
         assert!(rows[0].contains("`tilt` is about 0.451"), "{}", rows[0]);
         assert!(rows[0].contains("`sweep(quad(0.2, 0.05), up: (0, 1, 0))`"), "{}", rows[0]);
+    }
+
+    #[test]
+    fn a_row_on_a_path_jumps_as_its_ribbon_does() {
+        let row = |head: &str| review(&format!("{TILT}part a = {head} along {RAIL} of {{ cube(0.05) }}")).0;
+        let rows = row("linear(count: 3)");
+        assert!(rows.len() == 1 && rows[0].contains("`linear(count: 3, up: (0, 1, 0))`"), "{rows:?}");
+        assert!(row("linear(count: 3, up: (0, 1, 0))").is_empty());
     }
 
     #[test]

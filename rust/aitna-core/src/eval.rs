@@ -1947,7 +1947,8 @@ impl<'a> Env<'a> {
             // `<selector> on <solid>` → a `SurfaceSel` mount value.
             // `<layout> on S` with no body is the FrameSet of its seats, for `place`
             ExprKind::Clause { word, .. }
-                if word == "on" && crate::compile::chart_mount_of(e).is_some() =>
+                if (word == "on" && crate::compile::chart_mount_of(e).is_some())
+                    || crate::compile::rail_mount_of(e).is_some() =>
             {
                 let mut skips = Vec::new();
                 let mats = crate::compile::combinator_stamps(e, self, &mut skips)?;
@@ -2788,13 +2789,13 @@ impl<'a> Env<'a> {
         }
         let (scale, twist) = (self.rail_fn(scale)?, self.rail_fn(twist)?);
         let mut f = |s: f64| -> Result<[f64; 3], String> {
-            let k = match self.rail_value(&scale, s)? {
+            let k = match self.law_value(&scale, s)? {
                 None => [1.0, 1.0],
                 Some(Val::Num(n)) => [n.f(), n.f()],
                 Some(Val::Vec(v)) if v.len() == 2 => [v[0], v[1]],
                 _ => return Err(RAIL_FN_SORT.into()),
             };
-            match self.rail_value(&twist, s)? {
+            match self.law_value(&twist, s)? {
                 None => Ok([k[0], k[1], 0.0]),
                 Some(Val::Num(n)) => Ok([k[0], k[1], n.f()]),
                 _ => Err(RAIL_FN_SORT.into()),
@@ -2818,7 +2819,7 @@ impl<'a> Env<'a> {
         })
     }
 
-    fn rail_value(&mut self, f: &RailFn, s: f64) -> Result<Option<Val>, String> {
+    fn law_value(&mut self, f: &RailFn, s: f64) -> Result<Option<Val>, String> {
         Ok(match f {
             RailFn::None => None,
             RailFn::Value(v) => Some(v.clone()),
@@ -2830,6 +2831,33 @@ impl<'a> Env<'a> {
                 Some(v?)
             }
         })
+    }
+
+    /// The path of an `along` clause (`evaluator.py::_rail`): a `Path`, or `Edges`.
+    pub(crate) fn rail_value(&mut self, arg: &Expr, head: &str) -> Result<Geo, String> {
+        match self.eval(arg)?.geo()? {
+            rail @ Geo::Path { .. } => Ok(rail),
+            // An `Edges` rail sweeps EACH assembled path (M2 — the
+            // group-map rule); a single loop gives one tube. It rides
+            // through UNCHANGED — taking its rim points would collapse a
+            // twelve-edge wireframe to one polyline.
+            rail @ Geo::Edges { .. } => Ok(rail),
+            other => {
+                let pts = chart::geo_path_pts(&other).ok_or_else(|| {
+                    format!("{head} needs a Path rail (`along <path>`)")
+                })?;
+                let arr: Vec<Value> =
+                    pts.iter().map(|p| json!([p[0], p[1], p[2]])).collect();
+                // NB no pieces: this rail is a rim BAKED to world
+                // coords by `geo_path_pts`, and phase D2 does not
+                // bake a transform into a piece (see the plan's §E).
+                Ok(Geo::Path {
+                    pts: json!(arr),
+                    pieces: Vec::new(),
+                    seg: None,
+                })
+            }
+        }
     }
 
     /// A trailing relation clause. `<planar|cylindrical|conical|spherical|tubular>
@@ -2857,41 +2885,18 @@ impl<'a> Env<'a> {
             if let ExprKind::Call { head: h, pos, named } = &head.kind {
                 if head_name(h)? == "sweep" {
                     let profile = self.parg(pos, named, 0, "profile")?;
-                    let rail_val = self.eval(arg)?.geo()?;
-                    let rail = match rail_val {
-                        Geo::Path { .. } => rail_val,
-                        // An `Edges` rail sweeps EACH assembled path (M2 — the
-                        // group-map rule); a single loop gives one tube. It rides
-                        // through UNCHANGED — taking its rim points would collapse a
-                        // twelve-edge wireframe to one polyline.
-                        Geo::Edges { .. } if named.iter().any(|(k, _)| k != "profile") => {
-                            return Err("E-ARG: `sweep` along an edge set takes no `scale:`, no \
-                                        `twist:` and no `up:`; sweep along one path"
-                                .into())
-                        }
-                        Geo::Edges { .. } => rail_val,
-                        other => {
-                            let pts = chart::geo_path_pts(&other).ok_or_else(|| {
-                                "sweep needs a Path rail (`along <path>`)".to_string()
-                            })?;
-                            let arr: Vec<Value> =
-                                pts.iter().map(|p| json!([p[0], p[1], p[2]])).collect();
-                            // NB no pieces: this rail is a rim BAKED to world
-                            // coords by `geo_path_pts`, and phase D2 does not
-                            // bake a transform into a piece (see the plan's §E).
-                            Geo::Path {
-                                pts: json!(arr),
-                                pieces: Vec::new(),
-                                seg: None,
-                            }
-                        }
-                    };
+                    let rail = self.rail_value(arg, "sweep")?;
+                    if matches!(rail, Geo::Edges { .. }) && named.iter().any(|(k, _)| k != "profile") {
+                        return Err("E-ARG: `sweep` along an edge set takes no `scale:`, no `twist:` \
+                                    and no `up:`; sweep along one path"
+                            .into());
+                    }
                     let on = chart::geo_path_pts(&rail).unwrap_or_default();
                     let up = self.sweep_up(named, &on, head.span)?;
                     let round = matches!(&profile, Val::Geo(g) if is_round(g));
                     if up.is_none() && !round {
                         if let Some(t) = rail_direction(&rail, &on) {
-                            crate::frame_reads::note_sweep(head.span, t, &on);
+                            crate::frame_reads::note_along(crate::frame_reads::Kind::Sweep, head.span, t, &on);
                         }
                     }
                     if let Val::Vec(_) | Val::Frame { .. } = &profile {
@@ -6038,6 +6043,9 @@ fn stamp_head_kind(head: &Expr) -> Option<(&str, bool)> {
     if let Some((name, _, _)) = crate::compile::chart_mount_of(head) {
         return Some((name, true));
     }
+    if crate::compile::rail_mount_of(head).is_some() {
+        return Some(("linear", false));
+    }
     match crate::compile::call_head_name(head) {
         Some(n @ ("grid" | "linear" | "ring" | "radial" | "place" | "map" | "chain")) => {
             Some((n, false))
@@ -6852,7 +6860,7 @@ fn make_frame_val(origin: [f64; 3], normal: [f64; 3]) -> Val {
 }
 
 /// The direction in which a sweep along `rail` starts.
-fn rail_direction(rail: &Geo, pts: &[[f64; 3]]) -> Option<[f64; 3]> {
+pub(crate) fn rail_direction(rail: &Geo, pts: &[[f64; 3]]) -> Option<[f64; 3]> {
     curve::path_sample_at(chart::geo_path_pieces(rail), 0.0)
         .or_else(|| crate::pathmath::sample_polyline(pts, 0.0))
         .map(|p| crate::frame_law::rail_start(pts, p.1))

@@ -1179,6 +1179,19 @@ fn sweep_ribbon(profile: Option<&Geo>, rail: Option<&Geo>, up: Option<V3>, facin
     ch
 }
 
+/// `(point, unit tangent)` of `path @ t` (`evaluator.py::_path_at`): exact from the pieces of
+/// the path, else from its samples.
+pub(crate) fn path_point(path: &Geo, t: f64) -> Option<(V3, V3)> {
+    curve::path_sample_at(geo_path_pieces(path), t)
+        .or_else(|| sample_polyline(&geo_path_pts(path)?, t))
+}
+
+/// The chart of a path as a ribbon (`chart.py::rail_chart`): `sample(u, 0.5)` is
+/// `(point, up, along, left)`.
+pub(crate) fn rail_chart(rail: &Geo) -> Chart {
+    sweep_ribbon(None, Some(rail), None, "outward")
+}
+
 /// Arc-length walk of a tube rail: `rail_at` (`chart.py:742`) → (point, e_u, e_v, tangent).
 fn rail_at_tube(rail: &[V3], frames: &[(V3, V3, V3)], seglen: &[f64], total: f64, u: f64) -> (V3, V3, V3, V3) {
     // Bounds-clamp only — non-finite u is refused upstream, see `at_u_ribbon`.
