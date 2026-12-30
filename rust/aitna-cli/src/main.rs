@@ -2486,8 +2486,69 @@ fn cmd_export(args: &[String]) -> ExitCode {
             clip,
             glb.len()
         );
+        if let Some(line) = budget_line(&report["texture_bake"], &built.timings()) {
+            println!("{line}");
+        }
     }
     ExitCode::SUCCESS
+}
+
+/// What the automatic textures spent, and the materials that the budget holds back
+/// (`aitna_core::raster_budget`). `None` when no texture had an automatic budget.
+fn budget_line(bake: &serde_json::Value, timings: &str) -> Option<String> {
+    let b = bake.get("budget")?;
+    let mb = |k: &str| b[k].as_f64().unwrap_or(0.0) / f64::from(1 << 20);
+    let ms = serde_json::from_str::<serde_json::Value>(timings)
+        .ok()
+        .and_then(|t| {
+            let mut stages = t["stages"].as_array()?.iter();
+            stages.find(|s| s["stage"] == "bake")?["ms"].as_f64()
+        })
+        .unwrap_or(0.0);
+    // Two reasons hold a material back: its size is above the largest side, or the
+    // budget has no room for it.
+    let side = b["side_limit"].as_u64().unwrap_or(0);
+    let by = |over: bool| -> Vec<String> {
+        b["refused"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|r| (r["size"].as_u64() > Some(side)) == over)
+            .map(|r| {
+                format!(
+                    "`{}` (loses {} of 255; asks for {} x {} px)",
+                    r["material"].as_str().unwrap_or(""),
+                    r["loss"],
+                    r["size"],
+                    r["rows"]
+                )
+            })
+            .collect()
+    };
+    let (tall, cut) = (by(true), by(false));
+    let mut held = String::new();
+    if !tall.is_empty() {
+        let who = match b["requested"].as_u64() {
+            Some(n) => format!("--texture-size {n}"),
+            None => format!("the limit of this target, {side} px,"),
+        };
+        held += &format!("; {who} holds back {}", tall.join(", "));
+    }
+    if !cut.is_empty() {
+        held += &format!("; the budget holds back {}", cut.join(", "));
+    }
+    if !held.is_empty() {
+        held += ". For more detail, use --texel-size, or a larger --texture-size";
+    }
+    Some(format!(
+        "textures of solid patterns: {:.0} of {:.0} MB of graphics memory, about {:.1} of {:.0} MB in the \
+         file, {:.1} s to bake{held}",
+        mb("memory"),
+        mb("memory_limit"),
+        mb("file_estimate"),
+        mb("file_limit"),
+        ms / 1000.0,
+    ))
 }
 
 #[cfg(test)]
