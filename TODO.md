@@ -31,7 +31,9 @@ stacked branch after each landing. A golden or a baseline moves only with a reas
 ## 2026-12-29 — the history of a design in the IDE (branch `local/edit-tree`)
 
 BUILT, waits for review: the History tab, the store, the comparison and the history file. `ide/README.md`,
-"The history", has the table of the actions. Next: agents on branches of their own (DEFERRED).
+"The history", has the table of the actions. Named checkpoints, with the small edits in a row
+between them, are BUILT too (DECISIONS, "Checkpoints are the map"). PROPOSED, waits for a ruling: what
+Ctrl-S does (today it downloads the `.aitna` file). Next: agents on branches of their own (DEFERRED).
 
 ## 2026-12-29 — a clip moves, turns and scales a part with no joint (branch `fix/anim-scale-channel`)
 

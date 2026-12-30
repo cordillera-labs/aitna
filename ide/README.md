@@ -288,7 +288,10 @@ tool edits the source or moves a parameter that the user locked.
 
 ## The history
 
-The **History** tab shows every version of the open design as a tree of pictures. A click
+The **History** tab shows the versions of the open design as a tree of pictures. A **checkpoint** is a
+full card. The small edits between two checkpoints are one slim row, for example "4 · agent, 2 · you".
+A click on the row shows them as small cards, and a second click closes it. The current version, the
+end of a branch and a small edit where a branch starts always have a card. A click on a card
 shows a version in the viewport and changes nothing. **Continue from here** goes to it, and
 the next edit makes a new branch there. No version is ever changed or deleted by an edit.
 `Ctrl+Z` stays the undo of the text.
@@ -301,15 +304,33 @@ made it, a label and a time. A camera, a selection and a joint pose are not part
 
 | Action | When the version is made |
 |---|---|
-| typing, text undo and redo, a quick fix, a drag on a number | 1.5 s after the last edit, with the pointer up |
+| typing, text undo and redo, a quick fix | 1.5 s after the last edit, with the pointer up |
+| a drag on a number in the program | when the button goes up |
 | a slider, a field or a choice of the Variants tab | 0.6 s after the last change of that slider, with the pointer up |
 | randomize, reset, a cell of the sheet, LOCK IN | at once; a slider that waits is a version before it |
 | the gizmo, a nudge, a paint, a rewrite | at once; a name and its paint are one version |
-| one request to the agent of the panel | at the end of the request, with all its edits |
-| a tool call of an outside agent (WebMCP) | after 8 s without a call, or when a person edits |
+| a tool call of an agent that changes the design | at once |
 | a new design, a file that a person opens | the first version, or a version when the file replaces a design |
 | a first look at an old design or an example | the first version, before any edit |
 | a text that another tab wrote | when this browser opens the design again |
+
+**What makes a checkpoint.**
+
+- The first version.
+- The end of a request to the agent of the panel, also when it stopped or failed. The last version of
+  the agent becomes the checkpoint. Its name is the start of the request, and the panel shows the full
+  request below the tree. A request that changed nothing makes no checkpoint.
+- An outside agent (WebMCP) never says that its request ends. It can call `save_checkpoint` with a
+  name. Without that call, a silence of 8 s makes the checkpoint, and its name says what changed.
+- A person names or stars a version, or presses **Save checkpoint** (`K` on a card).
+
+A person can edit during a request. Those edits are versions of the person in the same line. An
+edit of the agent waits until the person lets go of a number or a slider.
+
+**A drag is one edit.** The model follows a drag on a number, a slider or the gizmo. The undo list, the
+history and the storage get only the value at the release. `Esc` during the drag returns the first
+value. A drag that ends where it began changes nothing. The undo list holds the text only: the way
+back from a slider is the history.
 
 - **A program with an error** makes no version. The workspace keeps its text. When a person
   continues from another version, the text stays beside the version that it came from, and
@@ -324,7 +345,7 @@ made it, a label and a time. A camera, a selection and a joint pose are not part
   contract of that file is [HISTORY_FORMAT.md](HISTORY_FORMAT.md).
 
 From the keyboard: the arrow keys move, `Enter` looks, `Esc` goes back, `S` stars, `N`
-names, `A` archives, and `C` compares.
+names, `K` saves a checkpoint, `A` archives, and `C` compares.
 
 The pictures come from the engine of the variation sheet, with one build worker. The editor
 draws them only for cards near the screen, when no edit and no build runs, and it stops
@@ -501,8 +522,8 @@ whole run. A newer build stops a review that still runs.
   up ALL their stamps. Press-and-drag horizontally on any number to scrub it
   (step = the literal's own decimal precision, Shift = 10x finer); the source
   updates live and the model follows through the normal compile loop.
-  The Rust probe is parse-only, so it works with no service. Scrubbing is a
-  plain text edit through the normal compile loop.
+  The Rust probe is parse-only, so it works with no service. The drag is one
+  text edit, made when the button goes up; `Esc` returns the first number.
 - **Structure tree**: the left pane's bottom bar toggles source and tree views
   independently (either or both, VS-Code style). The tree is the AUTHORED
   structure (the `outline` wasm export, parse-only, so it needs no service):

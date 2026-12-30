@@ -7495,3 +7495,11 @@ no CI job ran it then, so #122 was green. `blender.yml` runs it now.
 `atlas::Atlas::auto_layout` and `bake.auto_layout` are now the one rule in two languages, and the gate fails when
 the sizes differ, whatever ΔE00 says. After a change to the size of a raster, run
 `blender -b -P aitna/bpy/test_render_parity.py`.
+
+## A `blur` listener on `window` in the capture phase also hears each element (2026-12-30)
+
+`window.addEventListener("blur", fn, true)` runs when ANY element of the page loses the focus, not only
+when the page does. The press on a slider takes the focus from another element, so `pointerdown` and
+that `blur` came together. The IDE read the `blur` as "the hand let go", and a slider drag with a pause
+made a version in the middle. Compare `event.target` with `window` first (`ide/src/main.js`,
+`ide/src/slide.js`).

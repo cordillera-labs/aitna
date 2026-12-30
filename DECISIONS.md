@@ -6276,3 +6276,20 @@ each version stands alone, so a damaged one costs no other, and equal texts are 
 - **The rules are pure modules with JSON cases, over a storage interface of one function.** Another
   host of the editor brings its own storage and runs the same cases.
 - **The file is a contract**: `ide/HISTORY_FORMAT.md`.
+
+### Checkpoints are the map, and the small edits are between them (2026-12-30)
+
+The user ruled it: the end of a request to an agent is a named checkpoint, and each edit between two
+checkpoints, of the agent or of a person, is nameless and collapsed. This replaces "one request is one
+version".
+
+- **The versions stay equal, and `checkpoint` is a mark.** WHY: the end of a request is known after its
+  last version exists. A second version with the same state would say nothing. Compare, star,
+  archive and "Continue from here" therefore work on a small edit too.
+- **A star or a name makes a checkpoint without a write of `checkpoint`.** WHY: a star that the user
+  removes then leaves no trace, and a file from before the field opens in the same way.
+- **`turn` marks the versions of one request, and a row does not go across its start.** WHY: the edits
+  that a person made before the request stay apart from the edits of the agent.
+- **A drag is one edit, made at the release.** The editor goes back to its state before the drag and
+  then takes one change. WHY not a drag outside the undo list: CodeMirror moves the older undo steps
+  through each such change, and a step on the same number then restores the wrong text.
