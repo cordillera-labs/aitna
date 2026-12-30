@@ -992,9 +992,13 @@ engrave medal depth:0.01 with:hazard_red          # recess + paint in one line (
   **decal** is flat-host only for now (emboss a curved wall, or place the marks
   with individual `@ (u%,v%)` anchors).
 - Hosts are the **metric** charts: any flat face/cap, or a cylinder wall
-  (`cylindrical on …`). The host part must be a **Solid**. On a cylinder wall a
+  (`cylindrical on …`). The host part must be a **Solid**. On the wall of a cylinder that stands, a
   `quad(width, height)` runs `width` **around** the wall (chart-u, the angle) and `height` **along**
   the axis (chart-v) — same u=around / v=along convention as mounting.
+- **A mark stands upright.** On each wall and slope its `y` points up and its `x` to the right, seen
+  from outside. So a picture or a label reads correctly on the front, on the back and on the side of a
+  tank that lies. On a flat top, up is `+Y`; on a flat bottom, `−Y`. A `ring` or `radial` turns its copies
+  itself.
 - `with:m` is optional on both `emboss` and `engrave` — raise/recess and paint
   in one statement; or drop it and paint later with a separate `finish <mark>
   with:m` (the mark name is a `finish` target either way). A relief this way

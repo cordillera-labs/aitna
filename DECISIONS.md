@@ -6342,3 +6342,16 @@ the wording and both defaults, start building". The evidence is in
   inside. A hole that the author cuts keeps the surface finish (ruling of 2026-12-28).
 - **No guess for a mass.** An export that needs a mass stops with an error that names the part whose material
   has no density.
+
+## A mark stands upright (RATIFIED by Alex 2026-12-30)
+
+Alex: "Decals should stand upright by default."
+
+- **The rule.** The `y` of a mark is `+Z` projected on the face. On a face that is nearly level the mark
+  keeps the axes of the chart, on the limit that a picture in a material has.
+- **Why not the axes of the chart.** The `v` of a wall runs down on `+Y` and `−X`, so a label on the front
+  of a model stood on its head. The warning signs of `hazard_rail` did.
+- **The chart does not change.** `@ (u, v)`, the layouts and the seats of parts read the same axes as
+  before. Only the profile turns.
+- **The rule is in the mark,** so `emboss` and `engrave` follow it too. A letter must not turn when an
+  author changes `finish` to `emboss`.
