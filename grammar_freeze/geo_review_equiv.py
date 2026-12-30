@@ -1399,6 +1399,10 @@ def main() -> int:
             print("--update-baseline needs the WHOLE sweep; drop --only",
                   file=sys.stderr)
             return 2
+        if counts["skip"]:
+            print(f"{counts['skip']} reviews did not come back from Rust; the baseline stays",
+                  file=sys.stderr)
+            return 1
         with open(BASELINE_PATH, "w") as fh:
             fh.write(json.dumps({
                 "_": ("Committed ratchet for grammar_freeze/geo_review_equiv.py "

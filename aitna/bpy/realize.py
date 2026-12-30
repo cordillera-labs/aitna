@@ -4309,7 +4309,10 @@ def _bvh_world(o):
     return BVHTree.FromPolygons(verts, polys)
 
 
-def bvh_parity_inside(bvh, p):
+SKEW = (0.4242640687, 0.5291502622, 0.7348469228)     # a unit vector along no edge
+
+
+def bvh_parity_inside(bvh, p, along=(0, 0, 1)):
     """Is the point inside the closed surface the BVH holds? A +Z parity ray,
     counting the crossings and restarting `1e-4` past each hit.
 
@@ -4322,10 +4325,12 @@ def bvh_parity_inside(bvh, p):
     +Z. Parity does not depend on the direction for a closed surface, so any
     direction answers the same question — the two kernels agree only when they
     pick the SAME one, which is why the world-space callers on both sides cast
-    world +Z."""
+    world +Z. Only the confirmed measure of `W-CLASH` asks along `SKEW` too, because
+    this ray is a float: along an edge it can drop a crossing that the port's exact
+    walk counts."""
     if bvh is None:
         return False
-    d = Vector((0, 0, 1))
+    d = Vector(along)
     hits, cur = 0, Vector(p)
     for _ in range(64):
         loc = bvh.ray_cast(cur, d)[0]

@@ -1859,6 +1859,13 @@ def test_rest_clash():
     check("rest pose: an overlap as drawn belongs to the seat",
           REST_CLASH.format(rest=0).replace("(0, 0.4, 0.3)", "(0.4, 0, 0.3)"),
           "animation", absent=("W-CLASH",))
+    # The bone is an operand of the shin and a part too, so it lies in the shin as drawn.
+    # +Z from its corners runs along the edge where bone and pad meet.
+    check("rest pose: the depth as drawn is right where +Z runs along an edge", """t = shape {
+  part bone = box((0.229, -0.051, 0.04), (0.331, 0.051, 0.4))
+  part shin = bone ∪ box((0.196, -0.12, 0.01), (0.364, 0.12, 0.06))
+  joint knee = hinge shin to:(axis(segment((0.2, 0, 0.4), (0.36, 0, 0.4)))) -> bend: angle in 0..1.2 rest: 0.55
+}""", "animation", absent=("W-CLASH",))
 
 
 # --- AF-419: `animate b` drives the param `b`, and not the joint whose DOF has that name.

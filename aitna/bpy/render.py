@@ -3426,7 +3426,10 @@ def _overlap_depth(xsoup, ybvh, ysoup, ybox, band, floor=0.0, confirm=False):
         belongs to the measure and not to one kernel's ray."""
         if any(c[k] < ymn[k] or c[k] > ymx[k] for k in range(3)):
             return False
-        return (R.bvh_parity_inside(ybvh, c)
+        # `shin_bone` of `strider_mech` lies in `shin` as drawn, and +Z runs along the
+        # edge where bone and pad meet: all four corners read as outside.
+        return ((R.bvh_parity_inside(ybvh, c)
+                 or (confirm and R.bvh_parity_inside(ybvh, c, R.SKEW)))
                 and not R.on_surface(ysoup, tuple(c), rad)
                 and (not confirm or R.winds(ysoup, c)))
 

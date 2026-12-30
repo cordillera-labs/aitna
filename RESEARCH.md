@@ -7735,3 +7735,12 @@ When the two results are on the two sides of a rounding limit, the cell has an o
   its corners. 0 of 7,500 fail (`tests/fracture_sweep.rs`), and the volumes of the pieces add up to the solid.
   15 cells of the sweep take the hull. The most that a corner is off its hull is 7e-9 m, the rounding to f32.
 - A test of one seed would not have seen this. A generator with a `seed:` needs a sweep.
+
+## Parts as drawn are square to the axes, so a ray along +Z often runs along an edge (2026-12-30)
+
+The rest pose of `W-CLASH` (AF-423) measures the parts as drawn. The float ray of Python then read four corners of `strider_mech`
+as outside, so a bone that lies in its shin had the depth 0 as drawn, and two false rows came. The confirmed measure
+asks a skew ray too, and the winding number must agree (`_overlap_depth`). The exact walk of Rust was right there.
+
+`geo_review_equiv.py --update-baseline` wrote 352 skips and no error when the Rust review did not come back (AF-435 made
+it hang), and a run that was stopped in the middle wrote 158. It refuses now. Read the counts of a new baseline before you commit it.

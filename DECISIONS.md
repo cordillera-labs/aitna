@@ -4222,7 +4222,7 @@ It is the measure of `W-CLASH`, so it has the name and the level of `W-CLASH`.
 this is a warning, at the same level as in motion. The way out for an author: a gap of `w · sin θ` for a link of half
 width `w` and an angle `θ`, or ends that taper.
 
-**What moved.** 34 pairs in 12 programs. `orbital_dock` and `stamp_press` had parts in the wrong place, and they are
+**What moved.** 30 pairs in 11 programs. `orbital_dock` and `stamp_press` had parts in the wrong place, and they are
 repaired. These keep their rows, and none of them is in the gallery or in the examples of the editor:
 
 - elbows of programs that authors of the eval wrote or that show a rig: `chain_tentacle`, `tentacle_lash`,

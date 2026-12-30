@@ -17,17 +17,37 @@
       "suppressed": false
     },
     {
+      "code": "W-CLASH",
+      "depth": 0.0171913,
+      "parts": [
+        "lower_pod__head",
+        "lower_pod__mount"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.0171912,
+      "parts": [
+        "upper_pod__head",
+        "upper_pod__mount"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
       "code": "W-OVERLAP",
       "pairs": [
         [
           "mast",
           "upper_pod__mount",
-          0.03999996165975958
+          0.04
         ],
         [
           "mast",
           "lower_pod__mount",
-          0.03999996165975953
+          0.04
         ]
       ],
       "parts": [

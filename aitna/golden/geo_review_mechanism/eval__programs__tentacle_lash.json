@@ -2,22 +2,32 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.018629613954250543,
+      "depth": 0.00936227,
       "parts": [
         "seg0",
         "seg1"
       ],
-      "rest": 0.009362269798066434,
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "W-CLASH",
-      "depth": 0.014667342573173786,
+      "depth": 0.0125764,
       "parts": [
         "seg1",
         "seg2"
       ],
-      "rest": 0.012576385360946624,
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.0112681,
+      "parts": [
+        "seg2",
+        "seg3"
+      ],
+      "rest": 0.0,
       "suppressed": false
     }
   ],

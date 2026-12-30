@@ -1,14 +1,6 @@
 {
   "advisories": [
     {
-      "code": "I-CARRY",
-      "joint": "ram_slide",
-      "parts": [
-        "connecting_rod"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "I-LOOSE",
       "parts": [
         "columns",
@@ -97,7 +89,7 @@
     "lower_tie",
     "ram"
   ],
-  "pieces": 4,
+  "pieces": 5,
   "rel": "aitna/eval/programs/stamp_press.aitna",
   "shape": "stamp_press",
   "tier": "animation"
