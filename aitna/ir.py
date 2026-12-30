@@ -98,7 +98,7 @@ _BASIS_SELECTORS = ("normal", "axis", "up", "right")
 # a 7.x reader ignores the two keys and reads `rings` as `gradient`: it draws a wrong
 # surface and reports nothing. A 7.0 wire IS an 8.0 wire under a new header.
 IR_MAJOR = 8
-IR_MINOR = 1   # 8.1: optional keys that change no picture: `density` of a material.
+IR_MINOR = 1   # 8.1: optional keys that change no picture: `density` of a material, `covers` of a finish.
                # 8.0: BREAKING — the frame, `rings` and `phase` of a pattern, above.
 #              7.0: BREAKING — the node `LoftN` above.
 #              6.0: BREAKING — the exact value layer above.

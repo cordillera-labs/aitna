@@ -157,6 +157,15 @@ hull_stated_solid.aitna E-SORT
 hull_two_args.aitna CLEAN
 ignored_error.aitna E-NAME
 inset_size_3tuple.aitna E-ARG
+inside_by_the_clause.aitna CLEAN
+inside_of_a_face.aitna E-ARG
+inside_of_a_face_in_a_list.aitna E-ARG
+inside_of_a_list_of_parts.aitna CLEAN
+inside_of_a_number.aitna E-SORT
+inside_on_a_face_gives_the_look.aitna CLEAN
+inside_under_an_inside.aitna E-ARG
+inside_under_an_inside_key.aitna E-ARG
+inside_with_a_density.aitna E-ARG
 joint_on_a_list.aitna E-REL-SUBJECT
 joint_to_region_port.aitna E-SORT
 lathe_with_both_ends_on_the_axis.aitna CLEAN

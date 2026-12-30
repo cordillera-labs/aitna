@@ -1446,6 +1446,7 @@ class Env:
             raise EvalError(f"{fault[0]}: {fault[1]}")
         return G.MaterialDef(
             density=density,
+            inside=self._inside(n),
             base_colour=col("base_colour"),
             metallic=scal("metallic"),
             roughness=scal("roughness"),
@@ -1459,6 +1460,31 @@ class Env:
             flow_width=num("flow_width"),
             name=(nm if isinstance(nm, str) else None),
             mid=mint_material_id((n.line, n.col, n.end_line, n.end_col)))
+
+    def _inside(self, n: A.Call):
+        """The material under a finished material, from its `inside:`."""
+        if "inside" not in n.named:
+            return None
+        if "density" in n.named:
+            raise EvalError(f"E-ARG: {_vocab.INSIDE_AND_DENSITY}")
+        m = self.eval_material(n.named["inside"])
+        if m is None:
+            raise EvalError("E-SORT: material 'inside' must be a Material or a Texture")
+        if m.inside is not None:
+            raise EvalError(f"E-ARG: {_vocab.INSIDE_TWICE}")
+        return m
+
+    def eval_material(self, node):
+        """Eval one `with:` or `inside:` entry to a MaterialDef (Texture → base_colour sugar)."""
+        m = self.eval(node)
+        if isinstance(m, (G.TextureDef, G.TexOp)):
+            # the sugar wraps a FRESH MaterialDef per `with:` entry, so each entry
+            # mints its own `mid` — four finishes over one texture are four
+            # materials, exactly as the reference's four datablocks.
+            m = G.MaterialDef(base_colour=m,
+                              mid=mint_material_id((node.line, node.col,
+                                                    node.end_line, node.end_col)))
+        return m if isinstance(m, G.MaterialDef) else None
 
     def _call_texture(self, n: A.Call):
         # the pattern name is an ENUM word read literally from the AST (like the
@@ -7692,7 +7718,7 @@ def _pose_finish_region(f: "G.Finish", mat: Optional["G.Mat4"]) -> "G.Finish":
         axis = sel["decal"].get("axis")
         sel["decal"] = {"marks": [_pose_footprint(m, mat) for m in sel["decal"]["marks"]],
                         "axis": mat.xform_dir(axis) if axis is not None else None}
-    return G.Finish((t[0], t[1], sel), f.material, f.uv, f.specificity, f.cycle)
+    return G.Finish((t[0], t[1], sel), f.material, f.uv, f.specificity, f.cycle, f.covers)
 
 
 def _pose_footprint(m: dict, mat: "G.Mat4") -> dict:
@@ -7970,13 +7996,13 @@ def _propagated_finishes(sub_finishes, sub) -> List["G.Finish"]:
         if f.target[0] == "all":
             for pn in part_names:
                 out.append(G.Finish(("part", pn), f.material, f.uv,
-                                    f.specificity - 100, f.cycle))
+                                    f.specificity - 100, f.cycle, f.covers))
         else:
             t = f.target
             if t[0] == "region" and t[1]:
                 # a member of an array of the sub-shape has its export name here, as its part
                 t = (t[0], t[1].replace("::", "__"), t[2])
-            out.append(G.Finish(t, f.material, f.uv, f.specificity - 100, f.cycle))
+            out.append(G.Finish(t, f.material, f.uv, f.specificity - 100, f.cycle, f.covers))
     return out
 
 
@@ -7997,7 +8023,21 @@ def _ns_finish(f: "G.Finish", ns, copy=None) -> "G.Finish":
         nt = ("region", ns(t[1]) if t[1] else (copy if narrowed else None), t[2])
     else:
         nt = t
-    return G.Finish(nt, f.material, f.uv, f.specificity, f.cycle)
+    return G.Finish(nt, f.material, f.uv, f.specificity, f.cycle, f.covers)
+
+
+def _body_of(st, tgt, mats, entries):
+    """The materials that FILL the target of a finish with an `inside:`, or []. Only a part
+    has a body: on a face, a material with an `inside:` gives its look."""
+    part = tgt[0] in ("all", "part", "subpart")
+    if st.inside is None:
+        return [m.inside or m for m in mats] if part and any(m.inside for m in mats) else []
+    if not part:
+        raise EvalError(f"E-ARG: {_vocab.INSIDE_OF_A_FACE}")
+    body = entries(st.inside)
+    if any(m.inside for m in body):
+        raise EvalError(f"E-ARG: {_vocab.INSIDE_TWICE}")
+    return body
 
 
 def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
@@ -8044,25 +8084,20 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
         except EvalError:
             seat_mats = {}
         del EVAL_SKIPS[_skip_mark:]
-    def _as_material(node):
-        """Eval one `with:` entry to a MaterialDef (Texture → base_colour sugar)."""
-        m = env.eval(node)
-        if isinstance(m, (G.TextureDef, G.TexOp)):
-            # the sugar wraps a FRESH MaterialDef per `with:` entry, so each entry
-            # mints its own `mid` — four finishes over one texture are four
-            # materials, exactly as the reference's four datablocks.
-            m = G.MaterialDef(base_colour=m,
-                              mid=mint_material_id((node.line, node.col,
-                                                    node.end_line, node.end_col)))
-        return m if isinstance(m, G.MaterialDef) else None
+    def _entries(node):
+        """The materials of a `with:` or `inside:`: one, or one for each copy of an array."""
+        got = [env.eval_material(it)
+               for it in (node.items if isinstance(node, A.ListLit) else [node])]
+        return [m for m in got if m is not None]
 
     reliefs = [s for s in sd.body if isinstance(s, A.ReliefStmt)]
     out: List[G.Finish] = []
     for st in sd.body:
         # `emboss <mark> depth:… with:<m>` sugar — finish the relief's own faces
         if isinstance(st, A.ReliefStmt) and st.material is not None:
-            mat = _as_material(st.material)
+            mat = env.eval_material(st.material)
             if mat is not None:
+                mat = replace(mat, inside=None)        # a relief is faces: only the look
                 span = (st.line, st.col, st.end_line, st.end_col)
                 # `spans` is the serialized half of the identity — see
                 # `_mark_relief_region` and DECISIONS 2026-08-15
@@ -8075,21 +8110,28 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
         if not isinstance(st, A.FinishStmt):
             continue
         # an error of a material refuses the build, as in `finish.rs`: a dropped finish is silent
-        listed = isinstance(st.material, A.ListLit)
-        mats = [_as_material(m) for m in (st.material.items if listed else [st.material])]
-        mats = [m for m in mats if m is not None]
+        mats = _entries(st.material)
         if not mats:
             continue
         entries = refgraph.finish_entries(st.target, st.material, lets)
         one = len(entries) == 1 and entries[0][0] is st.target
+        cycles = one and isinstance(st.material, A.ListLit)            # one for each copy
         for i, (node, _m) in enumerate(entries):
+            # A list of materials cycles over the copies of ONE target, or over the entries.
+            mine = mats if one else [mats[i % len(mats)]]
+            look = [replace(m, inside=None) for m in mine]
             with _irec.suspended():
                 tgt = _finish_target(node, parts, bindings, env, reliefs)
+            body = _body_of(st, tgt, mine, _entries)
+            if body:
+                # two finishes: the inside fills the part, and `with:` covers it
+                many = body if cycles or one and isinstance(st.inside, A.ListLit) else []
+                out.append(G.Finish(target=tgt, material=body[0 if one else i % len(body)], uv="",
+                                    specificity=SPEC.get(tgt[0], 0), cycle=many))
             # The region is in the part's OWN frame; an attached part moved onto its host.
-            # A list of materials cycles over the copies of ONE target, or over the entries.
             f = _pose_finish_region(
-                G.Finish(target=tgt, material=mats[0 if one else i % len(mats)], uv=st.uv,
-                         specificity=SPEC.get(tgt[0], 0), cycle=mats if one and listed else []),
+                G.Finish(target=tgt, material=look[0], uv=st.uv, covers=bool(body),
+                         specificity=SPEC.get(tgt[0], 0), cycle=look if cycles else []),
                 seat_mats.get(tgt[1]))
             sub = subs[id(node)] if tgt[0] == "region" and tgt[1] else None
             out += _region_per_copy(f, sub, names) if sub else [f]
@@ -8193,8 +8235,9 @@ def material_drivers(sd: A.ShapeDef, program=None, base_dir=None) -> set:
     params = {s.name for s in sd.body if isinstance(s, A.ParamStmt)}
     out: set = set()
     for st in sd.body:
-        if isinstance(st, A.FinishStmt) and st.material is not None:
-            out |= (refgraph.ref_closure(sd, st.material, dm, fns) & params)
+        for m in (st.material, st.inside) if isinstance(st, A.FinishStmt) else ():
+            if m is not None:
+                out |= (refgraph.ref_closure(sd, m, dm, fns) & params)
     return out
 
 

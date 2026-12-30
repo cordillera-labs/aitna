@@ -190,7 +190,7 @@ export const LANGUAGE_PAGES = [
   "name": "materials/finish",
   "title": "Finish",
   "summary": "The statement that puts a material on a part, a face, one copy of an array, or the whole shape.",
-  "also": "color(), apply material, assign material, material slot, paint a face, face colour, per-face material, colour a part, base coat, precedence"
+  "also": "inside, core, coating, plating, painted wood, color(), apply material, assign material, material slot, paint a face, face colour, per-face material, colour a part, base coat, precedence"
  },
  {
   "name": "materials/finish-a-list",

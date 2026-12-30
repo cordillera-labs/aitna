@@ -550,6 +550,11 @@ struct PartState {
     error: Option<String>,
 }
 
+/// Does the finish `f` cover a part that another finish fills (`inside:`)?
+fn covers(f: &Value) -> bool {
+    f.get("covers").and_then(Value::as_bool) == Some(true)
+}
+
 /// The `density:` that the author gave a material. There is no default.
 fn density(mdef: &Value) -> Option<f64> {
     mdef.get("density").and_then(Value::as_f64)
@@ -1507,7 +1512,7 @@ pub fn apply_finishes(
                 density: vec![None],
                 error: None,
             };
-            if let Some((_, f)) = pre_join.iter().rfind(|(n, _)| *n == p.name) {
+            if let Some((_, f)) = pre_join.iter().rfind(|(n, f)| *n == p.name && !covers(f)) {
                 st.density = f["cycle"].as_array().into_iter().flatten().map(density).collect();
             }
             if let Some(mats) = cycled.get(p.name) {
@@ -1599,7 +1604,9 @@ pub fn apply_finishes(
                     continue;
                 }
                 let m = plain(&mut table, None);
-                state[i].density = vec![density(mdef)];
+                if !covers(f) {
+                    state[i].density = vec![density(mdef)];
+                }
                 let si = state[i].slot_for(m);
                 for t in state[i].tri.iter_mut() {
                     *t = si;
@@ -1626,7 +1633,9 @@ pub fn apply_finishes(
             for (ci, i) in matches {
                 let k = (!cyc.is_empty()).then(|| ci % cyc.len());
                 let m = plain(&mut table, k);
-                state[i].density = vec![density(k.map_or(mdef, |k| &cycle[k]))];
+                if !covers(f) {
+                    state[i].density = vec![density(k.map_or(mdef, |k| &cycle[k]))];
+                }
                 state[i].paint(m);
             }
             continue;
@@ -1641,7 +1650,9 @@ pub fn apply_finishes(
                     ci % cyc.len()
                 });
                 let m = plain(&mut table, k);
-                state[i].density = vec![density(k.map_or(mdef, |k| &cycle[k]))];
+                if !covers(f) {
+                    state[i].density = vec![density(k.map_or(mdef, |k| &cycle[k]))];
+                }
                 state[i].paint(m);
             }
             continue;

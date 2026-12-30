@@ -247,7 +247,9 @@ def gen_shape_stmt(rng, depth, names):
         return a
     if k == 9:
         uv = pick(rng, UVS) if rng.random() < 0.3 else ''
-        return A.FinishStmt(target=gen_operand(rng, depth), material=gen_operand(rng, depth), uv=uv)
+        inside = gen_operand(rng, depth) if rng.random() < 0.3 else None
+        return A.FinishStmt(target=gen_operand(rng, depth), material=gen_operand(rng, depth), uv=uv,
+                            inside=inside)
     return A.ReliefStmt(kind=pick(rng, ['emboss', 'engrave']), target=gen_operand(rng, depth),
                         depth=gen_operand(rng, depth),
                         material=gen_operand(rng, depth) if rng.random() < 0.4 else None)

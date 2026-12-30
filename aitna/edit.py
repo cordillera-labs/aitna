@@ -330,17 +330,24 @@ def _finish_on_target(sd, source, selector):
 def upsert_finish(source, selector, material, shape=None, base_dir=None):
     """Author `finish (<selector>) with:<material>` the way a paint gesture means it:
     if a finish already targets this exact region, REPLACE it in place (repaint — keep
-    its position and any `uv:` hint, just swap the material); otherwise INSERT one,
+    its position, any `inside:` and any `uv:` hint, just swap the material); otherwise INSERT one,
     grouped with the finish run. Returns (new_source, info) with `info["replaced"]`.
     Raises on a failed checker gate."""
     nodes = _parse(source)
     sd = _find_shape(nodes, shape)
     existing = _finish_on_target(sd, source, selector)
-    uv = f" uv:{existing.uv}" if (existing is not None and existing.uv) else ""
+    keep = ""
+    if existing is not None and existing.inside is not None:
+        # the paint covers; what fills the part stays
+        i = existing.inside
+        text = source[_offset_at(source, i.line, i.col):_offset_at(source, i.end_line, i.end_col)]
+        keep = f" inside:{text}" if _IDENT.match(text) else f" inside:({text})"
+    if existing is not None and existing.uv:
+        keep += f" uv:{existing.uv}"
     # a bare NAME target (a part or a named `surface`) reads cleanly unparenthesized;
     # a selector expression needs the parens to bind `with:` correctly.
     tgt = selector.strip() if _IDENT.match(selector.strip()) else f"({selector})"
-    stmt = f"finish {tgt} with:{material}{uv}"
+    stmt = f"finish {tgt} with:{material}{keep}"
     if existing is not None:
         edited, info = replace_statement(source, existing.line, existing.col, stmt,
                                          base_dir=base_dir)

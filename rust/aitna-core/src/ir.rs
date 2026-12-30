@@ -72,7 +72,7 @@ use serde_json::Value;
 // decoder that re-derived direct finishes must reject a v2 wire.
 pub const IR_MAJOR: u32 = 8;
 /// Wire minor — an additive optional field bumps this.
-/// 8.1: optional keys that change no picture: `density` of a material.
+/// 8.1: optional keys that change no picture: `density` of a material, `covers` of a finish.
 /// 8.0: BREAKING — the frame, `rings` and `phase` of a pattern, above.
 /// 7.0: BREAKING — the node `LoftN` above.
 /// 6.0: BREAKING — the exact value layer above.

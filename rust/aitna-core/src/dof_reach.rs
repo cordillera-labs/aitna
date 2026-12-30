@@ -137,8 +137,8 @@ pub fn dof_only(body: &[Stmt], program: &[Stmt], params: &[&str]) -> Result<Reac
     for (i, st) in body.iter().enumerate() {
         let blocker = match &st.kind {
             StmtKind::Let { .. } => continue,
-            StmtKind::Finish { subject, material: Some(m), .. } if none([Some(subject), None, None, None, None]) => {
-                paints |= expr_mentions(m, &tainted);
+            StmtKind::Finish { subject, material: Some(m), inside, .. } if none([Some(subject), None, None, None, None]) => {
+                paints |= expr_mentions(m, &tainted) || inside.as_ref().is_some_and(|m| expr_mentions(m, &tainted));
                 continue;
             }
             StmtKind::Joint { of, on, to, by, dof, .. } => {
@@ -305,10 +305,10 @@ impl Follow {
             StmtKind::Let { .. } | StmtKind::Fn { .. } | StmtKind::Animate { .. }
             | StmtKind::Where(_) | StmtKind::Import { .. } => PartReach::None,
             StmtKind::Named { value, .. } => self.value(value, names, home),
-            StmtKind::Finish { subject, material, .. } => {
+            StmtKind::Finish { subject, material, inside, .. } => {
                 if reads(subject, names) {
                     PartReach::Parts
-                } else if read(material) {
+                } else if read(material) || read(inside) {
                     PartReach::Paint
                 } else {
                     PartReach::None
@@ -606,9 +606,9 @@ fn stmt_exprs(st: &Stmt, f: &mut dyn FnMut(&Expr)) {
             d.iter().for_each(|d| domain(d, f));
             default.iter().for_each(f);
         }
-        StmtKind::Finish { subject, material, .. } => {
+        StmtKind::Finish { subject, material, inside, .. } => {
             f(subject);
-            material.iter().for_each(f);
+            material.iter().chain(inside).for_each(f);
         }
         StmtKind::Relief { subject, depth, material, .. } => {
             f(subject);
@@ -862,8 +862,8 @@ fn mentions(st: &Stmt, names: &HashSet<String>) -> bool {
         StmtKind::Fn { body, .. } => e(body),
         StmtKind::Param { domain, default, .. } => d(domain) || o(default),
         StmtKind::Where(x) | StmtKind::Emit(x) => e(x),
-        StmtKind::Finish { subject, material, uv } => {
-            e(subject) || o(material) || uv.as_ref().is_some_and(|u| names.contains(u))
+        StmtKind::Finish { subject, material, inside, uv } => {
+            e(subject) || o(material) || o(inside) || uv.as_ref().is_some_and(|u| names.contains(u))
         }
         StmtKind::Relief { subject, depth, material, .. } => e(subject) || o(depth) || o(material),
         StmtKind::Attach { subject, to, by, at, roll, .. } => e(subject) || o(to) || o(by) || o(at) || o(roll),

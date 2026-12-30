@@ -55,7 +55,7 @@ pub(crate) static SIGNATURES: &[(&str, Signature)] = &[
     ("linear", Signature { operands: &["?", "?"], options: &["count", "offset", "gap", "spread", "up", "roll", "at", "facing", "by"], clauses: &["on", "along", "of"], blocks: &["of"], form: "`linear(count: 3, offset: (1, 0, 0)) of { … }`", either: &[] }),
     ("loft", Signature { operands: &["", "?"], options: &["ruled"], clauses: &[], blocks: &[], form: "`loft(a, b)` or `loft([a, b, c])`", either: &[] }),
     ("map", Signature { operands: &["?"], options: &["count", "by"], clauses: &["on", "of"], blocks: &["of"], form: "`map(count: 3) of { i -> … }`", either: &[] }),
-    ("material", Signature { operands: &[], options: &["name", "base_colour", "metallic", "roughness", "emission", "emission_strength", "transmission", "ior", "alpha", "normal", "flow", "flow_width", "density"], clauses: &[], blocks: &[], form: "`material(base_colour: (1, 0, 0))`", either: &[] }),
+    ("material", Signature { operands: &[], options: &["name", "base_colour", "metallic", "roughness", "emission", "emission_strength", "transmission", "ior", "alpha", "normal", "flow", "flow_width", "density", "inside"], clauses: &[], blocks: &[], form: "`material(base_colour: (1, 0, 0))`", either: &[] }),
     ("max", Signature { operands: &["", "", "*"], options: &[], clauses: &[], blocks: &[], form: "two or more numbers: `max(a, b)`", either: &[] }),
     ("min", Signature { operands: &["", "", "*"], options: &[], clauses: &[], blocks: &[], form: "two or more numbers: `min(a, b)`", either: &[] }),
     ("mirror", Signature { operands: &["axis?"], options: &["normal", "at", "by"], clauses: &["of"], blocks: &["of"], form: "`mirror(axis: x) of { … }`", either: &[&["axis", "normal"]] }),

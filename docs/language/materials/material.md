@@ -28,7 +28,7 @@ control_knob = shape {
 ![A knob: a steel plate, a black rubber grip with twelve sides, and a glossy red button](../images/materials-material.webp)
 
 <!-- signature material -->
-`material(base_colour: (1, 0, 0))`. Names: `name:` `base_colour:` `metallic:` `roughness:` `emission:` `emission_strength:` `transmission:` `ior:` `alpha:` `normal:` `flow:` `flow_width:` `density:`.
+`material(base_colour: (1, 0, 0))`. Names: `name:` `base_colour:` `metallic:` `roughness:` `emission:` `emission_strength:` `transmission:` `ior:` `alpha:` `normal:` `flow:` `flow_width:` `density:` `inside:`.
 <!-- end -->
 
 ## The channels
