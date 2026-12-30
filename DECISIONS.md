@@ -5323,8 +5323,8 @@ two of them reach poses where the original parts collided. `double_clevis` now h
 2.1 mm clash). The demos stay inside the new ranges.
 
 **A constant-radius track is a hinge.** `rail_carriage` and `cleat_belt` turn their
-blocks about the arc's centre. An instance with a `travel` joint breaks when it is
-moved or attached (AF-39).
+blocks about the arc's centre. An instance with a `travel` joint broke when it was
+moved or attached (AF-39, now repaired).
 
 **A material is a composition-site `finish`**, not a parameter: `finish
 my_hinge.tongue with:brass`. The part names are therefore part of the interface.
@@ -6252,7 +6252,16 @@ settings. So game engine export probably wants a configurable texture resolution
 
 An instance that is moved, turned or attached takes its track AND the part that rides on it, once. The
 part stays on its own track, and the param of each copy still drives it. Before, the pose counted
-twice for the riding part (AF-39). The wire changes for such a part, so the change is part of IR 8.0.
+twice for the riding part (AF-39). The wire changes for such a part, so the change opened IR 9.0: a
+reader of 8.x would accept the file and roll the carriage wrongly.
+
+- **What the carriage holds stays in its frame:** its parts, the child joints with their parts, the paint
+  and the ports on them. From the pose they take the scale and the reflection alone. The law is opsem §5,
+  "The pose of a travel rig".
+- **`rail_turn` is a 3×3 matrix and not a quaternion.** A quarter turn is exact in a matrix. A quaternion
+  holds the root of a half for it, and `W-ZFIGHT` then missed real pairs by one ulp.
+- **An uneven scale of a rail that bends** has no right answer over the whole rail. The model is built, right
+  at its rest pose, and `W-RAIL-SCALE` says so.
 
 ## A flush seat gets an inset only if a measurement shows flicker (RATIFIED by Alex 2026-12-29)
 

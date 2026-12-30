@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { jointWorlds, partWorlds, quatToMat4, samplePolyline, trackZY }
+import { jointWorlds, partWorlds, quatToMat4, samplePolyline, trackZY, travelTurn }
   from "../src/pose.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -35,6 +35,15 @@ const matErr = (a, b) => {
     worst = Math.max(worst, matErr(quatToMat4(trackZY(v)), quatToMat4(q)));
   check(`track_z_y (${GOLDEN.track_z_y.length} dirs, worst ${worst.toExponential(1)})`,
         worst < TOL);
+}
+
+// the turned travel frame (`rail_turn`)
+{
+  let worst = 0;
+  for (const { turn, v, q } of GOLDEN.travel_turn)
+    worst = Math.max(worst, matErr(quatToMat4(travelTurn(turn, v)), quatToMat4(q)));
+  check(`travel_turn (${GOLDEN.travel_turn.length} dirs, worst ${worst.toExponential(1)})`,
+        GOLDEN.travel_turn.length > 0 && worst < TOL);
 }
 
 // sample_polyline probes

@@ -152,8 +152,8 @@ pub fn snapshot(rest: &AssetIR, ir: &AssetIR) -> Snapshot {
             // The pivot and the axis of a `travel` are the place on its rail at the value of
             // its DOF, so they move with each driver. The rail is what must stay.
             let rides = a.kind == "travel";
-            (&a.id, &a.kind, &a.parent, &a.path_pieces)
-                == (&b.id, &b.kind, &b.parent, &b.path_pieces)
+            (&a.id, &a.kind, &a.parent, &a.path_pieces, &a.rail_turn)
+                == (&b.id, &b.kind, &b.parent, &b.path_pieces, &b.rail_turn)
                 && (rides || (&a.pivot, &a.axis) == (&b.pivot, &b.axis))
         });
     if !same_rig {
@@ -470,8 +470,18 @@ impl Extent {
     /// The distance between two poses: 1 is a turn of 10°, or 2 % of the whole change of
     /// the place or of the size.
     pub fn apart(&self, a: &Trs, b: &Trs) -> f64 {
-        let share = |d: f64, whole: f64| if whole > 1e-9 { d / (0.02 * whole) } else { 0.0 };
-        (turn(a, b) / 10f64.to_radians())
+        self.parts_of(a, b, 10f64.to_radians(), 0.02)
+    }
+
+    /// The distance between two poses: 1 is half a pixel where the whole motion, or the
+    /// radius of the turn, fills 1000 pixels.
+    pub fn half_pixels(&self, a: &Trs, b: &Trs) -> f64 {
+        self.parts_of(a, b, 5e-4, 5e-4)
+    }
+
+    fn parts_of(&self, a: &Trs, b: &Trs, angle: f64, part: f64) -> f64 {
+        let share = |d: f64, whole: f64| if whole > 1e-9 { d / (part * whole) } else { 0.0 };
+        (turn(a, b) / angle)
             .max(share(apart(&a.t, &b.t), self.t))
             .max(share(apart(&a.s, &b.s), self.s))
     }
