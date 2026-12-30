@@ -962,6 +962,13 @@ tilted = shape {
 }
 """
 
+POS["linear on a face spaces its copies"] = """
+thing = shape {
+  let s = cube(1)
+  part p = linear(count: 3) on (planar(normal: (0, 0, 1)) on s) of { cube(0.1) }
+}
+"""
+
 NEG = {}
 
 NEG["E-ARG stamp by: takes a bare port name"] = ("E-ARG", """
@@ -1086,6 +1093,89 @@ thing = shape {
   let r: Path = elbow(from: (0, 0, 0), via: (0, 0, 1), to: (1, 0, 1), k: 0.2)
   let prof: Surface = disc(0.05)
   part p = sweep(prof) along r
+}
+""")
+NEG["needs: linear in free space has no step"] = ("E-ARG", """
+thing = shape {
+  part p = linear(count: 4) of { cube(0.1) }
+}
+""")
+NEG["needs: gap of linear is for a face"] = ("E-ARG", """
+thing = shape {
+  part p = linear(count: 4, offset: (1, 0, 0), gap: 0.5) of { cube(0.1) }
+}
+""")
+NEG["needs: scatter has no face"] = ("E-ARG", """
+thing = shape {
+  part p = scatter(count: 9) of { sphere(0.01) }
+}
+""")
+NEG["needs: ring has no count"] = ("E-ARG", """
+thing = shape {
+  part p = ring(radius: 1) of { cube(0.1) }
+}
+""")
+NEG["needs: mirror has no body"] = ("E-ARG", """
+thing = shape {
+  part p = mirror(axis: x)
+}
+""")
+NEG["needs: elbow has no corner"] = ("E-ARG", """
+thing = shape {
+  part p = sweep(disc(0.05)) along elbow(from: (0, 0, 0), to: (1, 1, 0))
+}
+""")
+NEG["a height is a number"] = ("E-SORT", """
+thing = shape {
+  part p = quad(0.1, 0.1) |> extrude((0, 0, 0.1))
+}
+""")
+NEG["a thickness is a number"] = ("E-SORT", """
+thing = shape {
+  part p = cube(1) |> shell((0, 0, 0.1))
+}
+""")
+NEG["an angle of a rotation is a number"] = ("E-SORT", """
+thing = shape {
+  part p = cube(1) |> rotz((0, 0, 1))
+}
+""")
+NEG["revolve takes no solid"] = ("E-SORT", """
+thing = shape {
+  part p = cube(0.1) |> revolve(tau)
+}
+""")
+NEG["revolve takes no curved surface"] = ("E-CAP", """
+thing = shape {
+  part p = polyline([(1, 0, 0), (1, 0, 1)]) |> revolve(tau) |> revolve(tau)
+}
+""")
+NEG["sweep takes no solid"] = ("E-SORT", """
+thing = shape {
+  part p = sweep(cube(1)) along segment((0, 0, 0), (0, 0, 1))
+}
+""")
+NEG["a joint needs to:"] = ("E-DOF", """
+thing = shape {
+  part body = cube(1)
+  part lid = cube(0.5) |> move((0, 0, 1))
+  joint open = hinge lid -> a: angle in 0..1
+}
+""")
+NEG["the name of a joint is no driver"] = ("E-DOF-DRIVER", """
+thing = shape {
+  part body = cube(1)
+  part lid = cube(0.5) |> move((0, 0, 1))
+  joint open = hinge lid to: axis((0, 0, 1)) -> a: angle in 0..1
+  joint bad = spin body to: axis((0, 0, 1)) -> c = open
+}
+""")
+NEG["a part has no such anchor"] = ("E-PORT-MISSING", """
+thing = shape {
+  part body = cube(1)
+  part lid = cube(0.5) |> move((0, 0, 1))
+  part ball = sphere(0.1)
+  attach ball to: body.nothing
 }
 """)
 NEG["E-ARG facing needs inward/outward"] = ("E-ARG", """
@@ -3103,6 +3193,45 @@ thing = shape {
   part p = cube(1)
 }
 """)
+LINT["degrees in a rotation"] = ("W-RANGE", """
+thing = shape {
+  part p = cube(1) |> rotz(30)
+}
+""")
+LINT["degrees behind a let"] = ("W-RANGE", """
+thing = shape {
+  let a = 360 / 8
+  part p = cube(1) |> rotz(-a)
+}
+""")
+LINT["degrees in revolve"] = ("W-RANGE", """
+thing = shape {
+  part p = polyline([(1, 0, 0), (1, 0, 1)]) |> revolve(360)
+}
+""")
+LINT["degrees by name"] = ("W-RANGE", """
+thing = shape {
+  part p = sector(1, a0: 0, a1: 90) |> extrude(0.1)
+}
+""")
+LINT["degrees in cos"] = ("W-RANGE", """
+thing = shape {
+  part p = cube(1 + cos(60))
+}
+""")
+LINT["degrees for an angle of a fn"] = ("W-RANGE", """
+thing = shape {
+  fn turned(a: angle): Solid = cube(1) |> rotz(a)
+  part p = turned(45)
+}
+""")
+LINT["degrees in over"] = ("W-RANGE", """
+thing = shape {
+  param spin: angle = 0
+  part p = cube(1) |> rotz(spin)
+  animate spin over 0..360 loop period: 2
+}
+""")
 LINT["ratio outside [0,1]"] = ("W-RANGE", """
 thing = shape {
   param r: ratio in 0..1.5 = 0.5
@@ -4424,6 +4553,16 @@ g = shape {
 # NO_LINT — assert a WARNING/lint code does NOT fire (the no-false-positive guard for
 # lints, as NO_IMPROVE is for improvements).
 NO_LINT = {}
+NO_LINT["a plain angle within one turn"] = ("W-RANGE", """
+thing = shape {
+  part p = cube(1) |> rotz(-4) |> rotx(6.28)
+}
+""")
+NO_LINT["angles beyond one turn that name their unit"] = ("W-RANGE", """
+thing = shape {
+  part p = cube(1) |> rotz(2 * tau) |> rotx(400°) |> roty(3◌)
+}
+""")
 # W-REL-STAMP fires only on the AND of (surviving attach subject) ∧ (referenced in a
 # stamp body). A plain mirror/ring of an UNATTACHED part is the common correct idiom —
 # never warn; and a legit stamp of a DIFFERENT part sitting near an attach must not

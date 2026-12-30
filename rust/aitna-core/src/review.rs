@@ -2651,7 +2651,7 @@ fn finish_advisories(
     parts: &[(String, Mesh)],
     locals: &[(usize, Mesh)],
 ) -> FinishReview {
-    use crate::finish::{export_name, resolve};
+    use crate::finish::{export_name, resolve, PartGeo, Selector};
 
     let mut out = Vec::new();
     let mut errs: BTreeMap<String, String> = BTreeMap::new();
@@ -2659,7 +2659,7 @@ fn finish_advisories(
     if ir.finishes.is_empty() || locals.len() != parts.len() {
         return FinishReview { advisories: out, errors: errs, components: comps };
     }
-    let geo_of = |i: usize| &ir.parts[locals[i].0].geo;
+    let geos: Vec<PartGeo> = locals.iter().map(|(ix, _)| PartGeo::new(&ir.parts[*ix].geo)).collect();
     // `owned`: the named object, every namespaced copy under it, or — with no
     // owner named — every part. The reference's `apply_finishes::owned`.
     let index: HashMap<&str, usize> = parts
@@ -2704,6 +2704,7 @@ fn finish_advisories(
             continue; // the reference prints "no part to finish" and emits nothing
         }
         let sel = target.get(2).cloned().unwrap_or(serde_json::Value::Null);
+        let selector = Selector::new(&sel);
         // `sel.get("kind", kind)` — a side names its face group with a bare
         // string, so its selector kind is the target kind itself.
         let subkind = sel
@@ -2716,10 +2717,10 @@ fn finish_advisories(
 
         for i in targets {
             let mesh = &locals[i].1;
-            let copies = crate::finish::copy_of(&parts[i].0, geo_of(i), mesh, owner);
+            let copies = crate::finish::copy_of(&parts[i].0, &ir.parts[locals[i].0].geo, mesh, owner);
             let each = crate::finish::planar_of_list(f, &copies, mesh);
             let of_list = each.is_some();
-            let idxs = match each.map_or_else(|| resolve(mesh, geo_of(i), kind, &sel), Ok) {
+            let idxs = match each.map_or_else(|| resolve(mesh, &geos[i], kind, &selector), Ok) {
                 Ok(v) => v,
                 Err(why) => {
                     errs.entry(parts[i].0.clone()).or_insert(why);
