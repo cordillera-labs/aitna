@@ -64,11 +64,11 @@ test("the link gives the rests, the materials and the table of each channel", ()
 // ---- the controller ------------------------------------------------------------
 
 function ide(over = {}) {
-  const state = { program: "a", params: { p: { default: 1 }, t: { default: 0 }, size: { default: 4 } },
-    overrides: {}, tracks: null, shows: [], refuse: false, marks: 0 };
+  const state = { program: "a", params: { p: { default: 1 }, t: { default: 0 }, size: { default: 4 },
+    style: { default: "plain" } }, overrides: {}, tracks: null, shows: [], refuse: false, marks: 0, left: 0 };
   const sliders = new InstantSliders({
     program: () => state.program, params: () => state.params, overrides: () => state.overrides,
-    tracks: () => state.tracks, changed: () => { state.marks++; },
+    tracks: () => state.tracks, changed: () => { state.marks++; }, left: () => { state.left++; },
     show: (next) => { if (state.refuse) return false; state.shows.push(next); return true; },
   });
   sliders.take(link(over));
@@ -100,8 +100,9 @@ test("a build of an older value does not take the picture back", () => {
   assert.equal(state.shows.at(-1).rests.get("m::j"), 6);
 });
 
-test("another slider, and an edit, end the link", () => {
-  for (const change of [(s) => { s.overrides = { p: 2, size: 5 }; }, (s) => { s.program = "b"; }]) {
+test("another slider, a pick, and an edit end the link", () => {
+  for (const change of [(s) => { s.overrides = { p: 2, size: 5 }; },
+    (s) => { s.overrides = { p: 2, style: "wide" }; }, (s) => { s.program = "b"; }]) {
     const { state, sliders } = ide();
     const marks = state.marks;
     change(state);
@@ -112,6 +113,21 @@ test("another slider, and an edit, end the link", () => {
     assert.equal(state.shows.length, 0, "the viewport shows no half of a change");
     assert.ok(state.marks > marks, "the marks of the sliders go");
   }
+});
+
+test("a link that ends while the screen is ahead says so one time", () => {
+  for (const end of [(s) => s.change(), (s) => s.built({}), (s) => s.take(null)]) {
+    const { state, sliders } = ide();
+    state.overrides = { p: 2 }; sliders.change(); sliders.frame();
+    state.overrides = { p: 2, style: "wide" };
+    end(sliders);
+    sliders.change();
+    assert.equal(state.left, 1);
+  }
+  const { state, sliders } = ide();
+  state.overrides = { p: 2 }; sliders.change(); sliders.frame(); sliders.built({ p: 2 });
+  state.program = "b"; sliders.change();
+  assert.equal(state.left, 0, "the screen shows the build");
 });
 
 test("a number that the viewport cannot write waits for the build", () => {

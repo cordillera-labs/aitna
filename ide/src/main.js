@@ -2653,6 +2653,9 @@ const instant = new InstantSliders({
   overrides: () => paramVals,
   tracks: () => tracks,
   changed: () => markInstant($("variant-params"), instant.sliders),
+  // A build of the values before the drag has the hash of the model on screen, so it would
+  // keep the numbers of the drag.
+  left: () => { renderedGeoHash = null; },
   show({ rests, materials, tracks: table }) {
     if (!modelRoot.userData?.directThree || !directScene.adjust(materials)) return false;
     if (rests.size) {
@@ -2667,7 +2670,7 @@ const instant = new InstantSliders({
 // Find the sliders that need no compile. It runs when the build is complete and the author
 // is idle, in steps of one compile, so a newer build waits for one step at most.
 async function findInstantSliders(session, isCurrent) {
-  if (instant.holds || viewportRenderer !== "three") return;
+  if (looking || instant.holds || viewportRenderer !== "three") return;     // the sliders of another version do not move
   const search = instant.searching = Symbol("search");
   try {
     if (!(await waitForIdle(isCurrent))) return;
@@ -5514,7 +5517,7 @@ function startVariantCompile() {
     variantCompileTimer = null;
     // A build draws the tab again, and that takes the slider from the pointer. The picture
     // of an instant slider is up to date, so its build waits until the pointer lets go.
-    if (instant.shown && document.querySelector(".variant-slider:active")) startVariantCompile();
+    if (instant.shown && sliding) startVariantCompile();
     else recompile();
   }, 300);
 }

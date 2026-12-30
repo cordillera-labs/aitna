@@ -17,7 +17,8 @@ import { SliderLink } from "./slider-link.mjs";
  * - `params()`: the metadata of each param, and `overrides()`: the values that differ;
  * - `tracks()`: the table of the channels;
  * - `show({ rests, materials, tracks })`: write the numbers; `false` when it cannot;
- * - `changed()`: the instant sliders are other ones.
+ * - `changed()`: the instant sliders are other ones;
+ * - `left()`: the link is gone, and the screen shows numbers that no build gave.
  */
 export class InstantSliders {
   #view;
@@ -25,13 +26,15 @@ export class InstantSliders {
   #key = null;
   #waits = false;
   #shown = false;
+  #ahead = false;      // the screen shows numbers that no build gave
   /** The search for the link that runs now, or `null`. */
   searching = null;
 
   constructor(view) { this.#view = view; }
 
+  // The value of a pick is the name of its option.
   #value(name) {
-    return Number(this.#view.overrides()[name] ?? this.#view.params()[name]?.default ?? 0);
+    return this.#view.overrides()[name] ?? this.#view.params()[name]?.default ?? 0;
   }
 
   // A link holds while the program and each param that it does not follow stay.
@@ -56,6 +59,7 @@ export class InstantSliders {
 
   /** Take the link of the newest build, or `null`. */
   take(link) {
+    this.#leave();
     this.#link = link ? new SliderLink(link) : null;
     this.#key = this.#link && this.#keyOf(this.#link);
     this.#waits = !!this.#link;
@@ -77,10 +81,11 @@ export class InstantSliders {
    * go back.
    */
   built(params) {
-    if (!this.holds) { this.#shown = false; return; }
+    if (!this.holds) { this.#leave(); this.#shown = false; return; }
     const now = this.#view.overrides();
     const same = [...this.#link.sliders, ...this.#link.channels].every((n) => params[n] === now[n]);
     this.#shown &&= !same;
+    this.#ahead &&= !same;
     this.#waits = !same;
   }
 
@@ -89,12 +94,19 @@ export class InstantSliders {
     if (!this.#waits) return;
     this.#waits = false;
     if (!this.holds) { this.#drop(); return; }
-    const next = this.#link.at((n) => this.#value(n), this.#view.tracks());
+    const next = this.#link.at((n) => Number(this.#value(n)), this.#view.tracks());
     // No program here: the model waits for the build, and it says that it is stale.
     if (!next || !this.#view.show(next)) this.#shown = false;
+    else this.#ahead ||= this.#shown;
+  }
+
+  #leave() {
+    if (this.#ahead) this.#view.left();
+    this.#ahead = false;
   }
 
   #drop() {
+    this.#leave();
     this.#link = null;
     this.#waits = this.#shown = false;
     this.#view.changed();
