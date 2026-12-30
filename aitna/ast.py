@@ -216,6 +216,12 @@ class FinishStmt(Node):             # finish <region> with:<material> [inside:<m
 
 
 @dataclass
+class BreakStmt(Node):              # break <part | [parts] | all> with:fracture(…)
+    target: Node = None            # the parts that break with one set of cracks
+    fracture: Node = None          # a `fracture(…)` call with no solid in it
+
+
+@dataclass
 class ReliefStmt(Node):             # emboss <mark> depth:<d> [with:<m>] / engrave …
     kind: str = ""                 # "emboss" (raise, ∪) | "engrave" (recess, ∖)
     target: Node = None            # a NAMED charted mark (`surface m = disc r on face @ …`)

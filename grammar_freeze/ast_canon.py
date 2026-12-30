@@ -192,6 +192,7 @@ def canon_ast_stmt(s):
                 _opt_a(s.at), _opt_a(s.roll), bool(s.flip))
     if T == 'FinishStmt': return ('finish', canon_ast(s.target), _opt_a(s.material), s.uv or None,
                                     *([canon_ast(s.inside)] if s.inside is not None else []))
+    if T == 'BreakStmt': return ('break', canon_ast(s.target), canon_ast(s.fracture))
     if T == 'ReliefStmt':
         return ('relief', s.kind, canon_ast(s.target), _opt_a(s.depth), _opt_a(s.material))
     if T == 'EmitStmt':
@@ -247,6 +248,7 @@ def canon_peg_stmt(t):
                 _opt_p(t[4]), _opt_p(t[5]), bool(t[6]))
     if tag == 'finish': return ('finish', canon_peg(t[1]), _opt_p(t[2]), t[3],
                                *map(canon_peg, t[4:]))
+    if tag == 'break': return ('break', canon_peg(t[1]), canon_peg(t[2]))
     if tag == 'relief': return ('relief', t[1], canon_peg(t[2]), _opt_p(t[3]), _opt_p(t[4]))
     if tag == 'emit':   return ('emit', canon_peg(t[1]))
     if tag == 'shape':  return ('shape', t[1], tuple(canon_peg_stmt(x) for x in t[2]))

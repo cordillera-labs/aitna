@@ -75,6 +75,7 @@ _CALLABLE_KINDS = {"fn", "shape"}
 _STMT_KIND = {
     "ParamStmt": "param", "LetStmt": "let", "FnStmt": "fn", "PartStmt": "part",
     "AnchorStmt": "anchor", "SurfaceStmt": "surface", "JointStmt": "joint",
+    "BreakStmt": "break",
     "ReliefStmt": "relief",
 }
 
@@ -292,6 +293,7 @@ PHASED = {"wave", "rings"}  # the patterns with bands that `phase:` can move
 # internal: no message prints it. Absent payload facet = UNRESOLVED. `TexTree`
 # marks a value composed by an operation (`mix`).
 TEX_SCALAR, TEX_COLOUR, TEX_TREE = "TexScalar", "TexColour", "TexTree"
+PIECES = "Pieces"               # a Group of the pieces of a `fracture`
 HAS_INSIDE = "HasInside"        # a Material that names the material under it
 # A Texture that only its annotation gives, as the result of `fn h(): Texture`. An
 # annotation hides the payload, so the checker must not refuse a product of it (AF-292).
@@ -2674,6 +2676,8 @@ class Checker:
             self.check_attach(st)
         elif isinstance(st, A.FinishStmt):
             self.check_finish(st)
+        elif isinstance(st, A.BreakStmt):
+            self.check_break(st)
         elif isinstance(st, A.ReliefStmt):
             self.check_relief(st)
         elif isinstance(st, A.EmitStmt):
@@ -2790,6 +2794,8 @@ class Checker:
                 for nd in (s.shape, s.to, s.by, s.at, s.roll):
                     if nd is not None:
                         used |= refgraph.ref_closure(sd, nd, dm, fns)
+            elif isinstance(s, A.BreakStmt):
+                used |= refgraph.ref_closure(sd, s.fracture, dm, fns)
             elif isinstance(s, A.FinishStmt):
                 for nd in (s.material, s.inside):
                     if nd is not None:
@@ -6460,6 +6466,31 @@ class Checker:
         # wall) is enforced at build, where the chart is known (a non-metric host
         # drops with a skip, the same as relief) — not statically here.
 
+    def check_break(self, st: A.BreakStmt):
+        """`break <parts> with: fracture(…)`: the parts stay whole in the view, and one set of
+        cracks goes through all of them."""
+        parts = [s.name for s in self._sd.body if isinstance(s, A.PartStmt)]
+        names = vocab.break_names(st.target, parts)
+        call = st.fracture
+        if names is None or not (isinstance(call, A.Call) and call.head == "fracture" and not call.pos):
+            self.err("E-ARG", vocab.BREAK_FORM, st)
+            return
+        for i, n in enumerate(names):
+            node = A.Name(st.target.line, st.target.col, id=n)
+            t = self.infer(node)
+            if t.sort not in (SOLID, GROUP, "Any", EMPTY):
+                self.err("E-SORT", f"a `break` needs solids, and part `{n}` is a {t.sort}: "
+                         f"`thicken` it, or leave it out", st)
+            before = [m for s in self._sd.body[:self._sd.body.index(st)] if isinstance(s, A.BreakStmt)
+                      for m in vocab.break_names(s.target, parts) or ()]
+            if n in names[:i] or n in before:
+                self.err("E-ARG", vocab.BREAK_TWICE.format(n), st)
+        # the settings are those of `solid |> fracture(…)`
+        one = A.Call(call.line, call.col, head="fracture", pos=[A.Name(st.target.line, st.target.col, id=names[0])],
+                     named=call.named, blocks=call.blocks, clause_expr=call.clause_expr)
+        one._piped = True
+        self.infer(one)
+
     def _check_inside(self, st: A.FinishStmt, target):
         """The `inside:` of a finish: the Material that fills the part, under the look of
         `with:`. A list gives one for each copy of an array, as in `with:`."""
@@ -7802,6 +7833,8 @@ class Checker:
             return group_of(T(SOLID, FIELD, FACES, EDGES))
         if h in ("radial", "grid", "linear", "map"):
             for p in e.pos: self.infer(p)
+            if h == "map" and e.pos and PIECES in self.infer(e.pos[0]).facets:
+                self.err("E-ARG", vocab.MAP_OF_PIECES, e)
             if h == "map" and e.pos and self.infer(e.pos[0]).sort == FRAMESET:
                 # step 6 (§F.5): checked clean, died at eval — the eval steer,
                 # now at check time. `map` is the value functor; `place` poses.
@@ -7927,7 +7960,7 @@ class Checker:
                 if k != "dist":
                     self.infer(val)
             for p in e.pos: self.infer(p)
-            return group_of(T(SOLID, FIELD, FACES, EDGES))
+            return group_of(T(SOLID, FIELD, FACES, EDGES), PIECES)
 
         if h in ("panel", "inset"):
             # additive detail composites on a planar face. `panel` = raised panels tiling

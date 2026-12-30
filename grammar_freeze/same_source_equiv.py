@@ -265,6 +265,8 @@ def enc_ast(n):
                 _ease(getattr(n, 'ease', None)))
     if T == 'ReliefStmt':
         return ('relief', n.kind, enc_ast(n.target), enc_ast(getattr(n, 'depth', None)))
+    if T == 'BreakStmt':
+        return ('break', enc_ast(n.target), enc_ast(n.fracture))
     if T == 'FinishStmt':
         return ('finish', enc_ast(n.target), enc_ast(n.material), _uv(getattr(n, 'uv', None)),
                 enc_ast(n.inside))
@@ -345,6 +347,8 @@ def enc_peg(t):
         return ('animate', t[1], enc_peg(t[2]), (t[3] or ''), enc_peg(t[4]), enc_peg(t[5]), _peg_ease(t[6]))
     if tag == 'relief':
         return ('relief', t[1], enc_peg(t[2]), enc_peg(t[3]))
+    if tag == 'break':
+        return ('break', enc_peg(t[1]), enc_peg(t[2]))
     if tag == 'finish':
         return ('finish', enc_peg(t[1]), enc_peg(t[2]), _uv(t[3]) if len(t) > 3 else None,
                 enc_peg(t[4] if len(t) > 4 else None))
@@ -487,6 +491,8 @@ def enc_rust(j):
                 enc_rust(v.get('period')), enc_rust(v.get('rate')), _rust_ease(v.get('ease')))
     if tag == 'Relief':
         return ('relief', v.get('kind'), enc_rust(v.get('subject', v.get('target'))), enc_rust(v.get('depth')))
+    if tag == 'Break':
+        return ('break', enc_rust(v['subject']), enc_rust(v['fracture']))
     if tag == 'Finish':
         return ('finish', enc_rust(v.get('subject', v.get('target'))), enc_rust(v.get('material')),
                 _uv(v.get('uv')), enc_rust(v.get('inside')))
@@ -599,7 +605,7 @@ def diff(a, b, path=()):
 _STRUCT_TAGS = {
     'num', 'name', 'str', 'vec', 'list', 'choice', 'range', 'empty', 'bin', 'pipe',
     'at', 'unary', 'field', 'sub', 'closure', 'block', 'call', 'param', 'part', 'let',
-    'anchor', 'surface', 'joint', 'attach', 'animate', 'relief', 'finish', 'where',
+    'anchor', 'surface', 'joint', 'attach', 'animate', 'relief', 'finish', 'break', 'where',
     'emit', 'fn', 'import', 'shape', 'exprstmt', 'dof',
 }
 

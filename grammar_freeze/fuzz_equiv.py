@@ -192,7 +192,7 @@ def gen_domain(rng, depth):
 def gen_shape_stmt(rng, depth, names):
     def nm():
         return pick(rng, names)
-    k = rng.randrange(11)
+    k = rng.randrange(12)
     if k == 0:
         return A.PartStmt(name=nm(), expr=gen_expr(rng, depth))
     if k == 1:
@@ -250,6 +250,8 @@ def gen_shape_stmt(rng, depth, names):
         inside = gen_operand(rng, depth) if rng.random() < 0.3 else None
         return A.FinishStmt(target=gen_operand(rng, depth), material=gen_operand(rng, depth), uv=uv,
                             inside=inside)
+    if k == 10:
+        return A.BreakStmt(target=gen_operand(rng, depth), fracture=gen_operand(rng, depth))
     return A.ReliefStmt(kind=pick(rng, ['emboss', 'engrave']), target=gen_operand(rng, depth),
                         depth=gen_operand(rng, depth),
                         material=gen_operand(rng, depth) if rng.random() < 0.4 else None)

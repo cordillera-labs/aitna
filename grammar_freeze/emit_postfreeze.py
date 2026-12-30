@@ -429,6 +429,8 @@ def emit_stmt(s: A.Node) -> str:
         uv = f' uv:{s.uv}' if s.uv else ''
         inside = f' inside:{emit(s.inside, P_POSTFIX)}' if s.inside is not None else ''
         return f'finish {emit(s.target, P_POSTFIX)} with:{emit(s.material, P_POSTFIX)}{inside}{uv}'
+    if isinstance(s, A.BreakStmt):
+        return f'break {emit(s.target, P_POSTFIX)} with:{emit(s.fracture, P_POSTFIX)}'
     if isinstance(s, A.ReliefStmt):
         mat = f' with:{emit(s.material, P_POSTFIX)}' if s.material is not None else ''
         return f'{s.kind} {emit(s.target, P_POSTFIX)} depth:{emit(s.depth, P_POSTFIX)}{mat}'

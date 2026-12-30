@@ -3179,7 +3179,7 @@ class Env:
         nx/ny/nz cells) or dist:voronoi / dist:poisson (organic shards, count
         seeds). `gap:` is the kerf — fragments shrink inward by gap/2 so the
         cracks read. All heavy bmesh work is deferred to the realizer."""
-        dist = self._enum_word(call, "dist", "grid")
+        dist = self._enum_word(call, "dist", _vocab.fracture_dist(call.named))
         count, nx, ny, nz = (max(1, int(round(self.named(call, k, d))))
                              for k, d in (("count", 12), ("nx", 2), ("ny", 1), ("nz", 1)))
         self._check_copies("fracture", count)
@@ -4146,7 +4146,7 @@ class Env:
         # `::`→`__`, so they line up with the flattened part names exactly.
         subg = _assembly_graph_with_instances(sub, params, program=prog, base_dir=bdir,
                                               seed_own_finishes=False)
-        fin = fin + list(subg.assembly_finishes)
+        fin = fin + list(subg.assembly_finishes) + eval_breaks(sub, params, prog, bdir)
         # the sub-shape's OWN surviving attach seats ride the rig (namespaced per
         # copy like parts/joints) so a stamp of this sub-shape carries its seat
         # provenance into the assembly IR (host-less/opaque attaches are dropped —
@@ -7062,7 +7062,8 @@ def _project_assembly_graph(graph: _AssemblyGraph) -> _AssemblyGraph:
         _export_graph_name(p): _export_graph_name(h)
         for p, h in graph.attach_parent.items()
     }
-    graph.assembly_finishes = [_ns_finish(f, _export_graph_name) for f in graph.assembly_finishes]
+    graph.assembly_finishes = [_ns_finish(f, _export_graph_name) for f in graph.assembly_finishes
+                               if not isinstance(f, G.Break)]
     # An edge's `child`/`parent` name a PART or a JOINT depending on `kind` —
     # `part`/`host_part` are always a part. `joint-parent` and
     # `instance-joint-parent` relate two joints (child+parent both joint-space).
@@ -7128,7 +7129,8 @@ def _assembly_graph_with_instances_inner(sd: A.ShapeDef, params: Dict[str, float
     # `_full_assembly_graph`, so seeding there would recurse through eval_materials).
     if seed_own_finishes:
         graph.assembly_finishes = graph.assembly_finishes + eval_materials(
-            sd, params, program=program, base_dir=base_dir)
+            sd, params, program=program, base_dir=base_dir) + eval_breaks(
+            sd, params, program, base_dir)
     return graph
 
 
@@ -7909,6 +7911,8 @@ def _ns_finish(f: "G.Finish", ns, copy=None) -> "G.Finish":
     """Prefix a finish's target owner name(s) with `ns(name)` (the copy/part prefix),
     so a propagated finish tracks its namespaced parts (`cap` → `bank__0__cap`)."""
     t = f.target
+    if t[0] == "break":
+        return replace(f, target=("break", tuple(ns(n) for n in t[1])))
     if t[0] == "part":
         nt = ("part", ns(t[1]))
     elif t[0] == "side":
@@ -7923,6 +7927,23 @@ def _ns_finish(f: "G.Finish", ns, copy=None) -> "G.Finish":
     else:
         nt = t
     return G.Finish(nt, f.material, f.uv, f.specificity, f.cycle, f.covers)
+
+
+def eval_breaks(sd: A.ShapeDef, params, program=None, base_dir=None) -> List["G.Break"]:
+    """The `break` statements of the shape, each with the names of its parts."""
+    stmts = [s for s in sd.body if isinstance(s, A.BreakStmt)]
+    if not stmts:
+        return []
+    env = Env(sd, params, base_dir=base_dir, outer=_file_scope(program, base_dir))
+    parts = [s.name for s in sd.body if isinstance(s, A.PartStmt)]
+    out = []
+    for st in stmts:
+        names = _vocab.break_names(st.target, parts)
+        call = st.fracture
+        if names is None or not (isinstance(call, A.Call) and call.head == "fracture" and not call.pos):
+            raise EvalError(f"E-ARG: {_vocab.BREAK_FORM}")
+        out.append(G.Break(target=("break", tuple(names)), fracture=env._xf_fracture(None, call)))
+    return out
 
 
 def _body_of(st, tgt, mats, entries):

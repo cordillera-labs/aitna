@@ -128,6 +128,8 @@ DISPOSITION = {
     ('FinishStmt', 'material'):(CANON, 'material'),
     ('FinishStmt', 'uv'):    (CANON, 'uv projection hint'),
     ('FinishStmt', 'inside'):(CANON, 'the material that fills the part'),
+    ('BreakStmt', 'target'):(CANON, 'the parts that break'),
+    ('BreakStmt', 'fracture'):(CANON, 'the cracks'),
     ('ReliefStmt', 'kind'):  (CANON, 'emboss/engrave'),
     ('ReliefStmt', 'target'):(CANON, 'charted mark'),
     ('ReliefStmt', 'depth'): (CANON, 'relief depth'),

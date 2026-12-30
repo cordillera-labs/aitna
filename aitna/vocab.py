@@ -586,6 +586,31 @@ def fn_args_error(name, params, npos, named=(), kind="fn", words=(), by_name=())
     return None
 
 
+BREAK_FORM = ("a `break` takes parts of this shape and its cracks: `break crate with: fracture(count: 20)`, "
+              "`break [board, inlay] with: fracture(…)` or `break all with: fracture(…)`")
+BREAK_TWICE = "part `{}` breaks two times. Its pieces come from one set of cracks: name it once"
+BREAK_JOINT = ("a `break` holds parts that move against each other ({}), and one piece cannot do that. "
+               "Write a `break` for each of them")
+MAP_OF_PIECES = ("the pieces of a `fracture` exist only in the mesh, so `map` cannot give you each one. "
+                 "For pieces that a game can move, write `break <part> with: fracture(…)`")
+
+
+def fracture_dist(named):
+    """The `dist:` of a `fracture` that does not write it. Only organic pieces have a count and a
+    seed, so either word asks for them (Rust twin: `vocab.rs::fracture_dist`)."""
+    return "voronoi" if "count" in named or "seed" in named else "grid"
+
+
+def break_names(target, parts):
+    """The parts that the target of a `break` names, or None when it names something else."""
+    from . import ast as A
+    if isinstance(target, A.Name) and target.id == "all" and "all" not in parts:
+        return list(parts) or None
+    each = target.items if isinstance(target, A.ListLit) else [target]
+    names = [n.id for n in each if isinstance(n, A.Name) and n.id in parts]
+    return names if names and len(names) == len(each) else None
+
+
 # the texts of the errors of `inside:` (Rust twins: `signatures.rs`)
 INSIDE_TWICE = ("the material of an `inside:` has an `inside:` of its own. A part has one body: "
                 "give `inside:` the material that fills it")

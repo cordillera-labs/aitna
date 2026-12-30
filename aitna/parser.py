@@ -19,7 +19,7 @@ CLAUSE_BLOCK = {"of"}             # `of { … }` = the body closure (the only bl
 CLAUSE_EXPR = {"along", "from", "with"}
 # words that begin a statement (stop expression/arg gathering)
 STMT_KW = {"shape", "part", "anchor", "surface", "joint", "emit", "let", "fn",
-           "import", "param", "where", "attach", "animate", "finish",
+           "import", "param", "where", "attach", "animate", "finish", "break",
            "emboss", "engrave"}
 ANIM_MODES = vocab.ANIM_MODES              # single source (vocab) — shared with the checker
 ANIM_KEYARGS = {"period", "rate", "ease"}   # colon args after the mode
@@ -204,6 +204,8 @@ class Parser:
             return self.parse_attach()
         if self.at_word("finish"):
             return self.parse_finish()
+        if self.at_word("break"):
+            return self.parse_break()
         if self.at_word("emboss", "engrave"):
             return self.parse_relief()
         if self.at_word("emit"):
@@ -580,6 +582,17 @@ class Parser:
                              t.line, t.col)
         return self._finish(A.FinishStmt(t.line, t.col, target=target, material=material, uv=uv,
                                          inside=inside))
+
+    def parse_break(self) -> A.Node:
+        # break <part | [parts] | all> with:fracture(…): the parts break along one set of cracks
+        t = self.next()  # break
+        target = self.parse_postfix()
+        tk = self.peek()
+        if tk.kind != "KEYARG" or tk.val != "with":
+            raise ParseError("break needs its cracks — add `with: fracture(…)`: "
+                             "`break crate with: fracture(count: 20, seed: 3)`", t.line, t.col)
+        self.next()
+        return self._finish(A.BreakStmt(t.line, t.col, target=target, fracture=self.parse_postfix()))
 
     def parse_relief(self) -> A.Node:
         # emboss <mark> depth:<d> [with:<m>]  /  engrave <mark> depth:<d> [with:<m>]
