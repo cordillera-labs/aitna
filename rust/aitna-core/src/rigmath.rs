@@ -478,11 +478,6 @@ pub fn sweep_value(meta: &ChannelMeta, phase: f64, ease: Option<&dyn Fn(f64) -> 
     if dom.is_none() && kind == Some("angle") {
         dom = Some((0.0, 2.0 * std::f64::consts::PI));
     }
-    if let Some((lo, hi)) = dom {
-        if hi - lo < 1e-9 {
-            dom = Some((0.0, 2.0 * std::f64::consts::PI));
-        }
-    }
     let mut mode = meta.mode.clone().unwrap_or_default();
     if mode.is_empty() {
         mode = if kind == Some("angle") {

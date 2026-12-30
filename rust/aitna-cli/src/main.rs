@@ -2414,6 +2414,14 @@ fn cmd_export(args: &[String]) -> ExitCode {
         eprintln!("aitna export glb: {grade}: {} image(s) did not load:", failed.len());
         eprintln!("{}", failed.join("\n"));
     }
+    // No clip is baked, and the file would stand still.
+    if let Some(why) = report.get("animation_error").and_then(serde_json::Value::as_str) {
+        eprintln!("aitna export glb: error: {why}\naitna export glb: no file is written");
+        if json {
+            println!("{report_text}");
+        }
+        return ExitCode::FAILURE;
+    }
     // Fail CLOSED: do not write a successful-looking but incomplete GLB. Each fault names
     // its own option, and one option does not permit the other fault.
     if no_part || no_image {

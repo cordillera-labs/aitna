@@ -300,7 +300,6 @@ export function sweepValue(meta, phase, ease = null) {
   let dom = meta.domain;
   const kind = meta.kind, mode0 = meta.mode || "";
   if (dom == null && kind === "angle") dom = [0, 2 * Math.PI];
-  if (Array.isArray(dom) && dom[1] - dom[0] < 1e-9) dom = [0, 2 * Math.PI];
   let mode = mode0;
   if (!mode) mode = kind === "angle" ? "loop" : (Array.isArray(dom) ? "pingpong" : "once");
   if (!Array.isArray(dom)) dom = [0, 2 * Math.PI];

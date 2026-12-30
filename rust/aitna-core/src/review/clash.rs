@@ -1024,6 +1024,25 @@ mod tests {
         }
     }
 
+    /// AF-395: a `ratio` slide reaches the end of its rail, and not 1 m.
+    #[test]
+    fn a_ratio_slide_reaches_what_its_rail_reaches() {
+        let car = |rail: f64, post: f64| {
+            format!(
+                "t = shape {{
+  part car = cube(0.1)
+  part post = cube(0.1) |> move(({post}, 0, 0))
+  joint ride = slide car to:(segment((0, 0, 0), ({rail}, 0, 0))) -> s: ratio in 0..1 rest: 0
+  animate ride pingpong period: 2
+}}"
+            )
+        };
+        for tier in [Tier::Animation, Tier::Mechanism] {
+            assert_eq!(pairs(&run(&car(0.3, 0.8), tier, true)), [], "{tier:?}: beyond the rail");
+            assert_eq!(pairs(&run(&car(2.0, 1.95), tier, true)), [("car", "post")], "{tier:?}");
+        }
+    }
+
     #[test]
     fn a_flush_slider_on_its_rail_is_silent() {
         for tier in [Tier::Animation, Tier::Mechanism] {
