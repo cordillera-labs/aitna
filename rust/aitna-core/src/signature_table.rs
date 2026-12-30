@@ -55,7 +55,7 @@ pub(crate) static SIGNATURES: &[(&str, Signature)] = &[
     ("linear", Signature { operands: &["?", "?"], options: &["count", "offset", "gap", "spread", "up", "roll", "at", "facing", "by"], clauses: &["on", "along", "of"], blocks: &["of"], form: "`linear(count: 3, offset: (1, 0, 0)) of { … }`", either: &[], distances: &["1", "offset", "gap", "at"] }),
     ("loft", Signature { operands: &["", "?"], options: &["ruled"], clauses: &[], blocks: &[], form: "`loft(a, b)` or `loft([a, b, c])`", either: &[], distances: &[] }),
     ("map", Signature { operands: &["?"], options: &["count", "by"], clauses: &["on", "of"], blocks: &["of"], form: "`map(count: 3) of { i -> … }`", either: &[], distances: &[] }),
-    ("material", Signature { operands: &[], options: &["name", "base_colour", "metallic", "roughness", "emission", "emission_strength", "transmission", "ior", "alpha", "normal", "flow", "flow_width"], clauses: &[], blocks: &[], form: "`material(base_colour: (1, 0, 0))`", either: &[], distances: &[] }),
+    ("material", Signature { operands: &[], options: &["name", "base_colour", "metallic", "roughness", "emission", "emission_strength", "transmission", "ior", "alpha", "normal", "flow", "flow_width", "density", "inside"], clauses: &[], blocks: &[], form: "`material(base_colour: (1, 0, 0))`", either: &[], distances: &[] }),
     ("max", Signature { operands: &["", "", "*"], options: &[], clauses: &[], blocks: &[], form: "two or more numbers: `max(a, b)`", either: &[], distances: &[] }),
     ("min", Signature { operands: &["", "", "*"], options: &[], clauses: &[], blocks: &[], form: "two or more numbers: `min(a, b)`", either: &[], distances: &[] }),
     ("mirror", Signature { operands: &["axis?"], options: &["normal", "at", "by"], clauses: &["of"], blocks: &["of"], form: "`mirror(axis: x) of { … }`", either: &[&["axis", "normal"]], distances: &["at"] }),
@@ -142,6 +142,7 @@ pub(crate) static ARG_HINTS: &[(&str, &str, &str)] = &[
     ("cyl", "on", "a solid does not embed on a face; to seat it write `attach(p, to: face @ (u, v))`"),
     ("grid", "along", "the copies would ignore the path. A row follows a path: `linear(count: 9) along path of { … }`"),
     ("map", "along", "the copies would ignore the path. A row follows a path: `linear(count: 9) along path of { … }`"),
+    ("material", "breakable", "a part breaks, and not its material: write `break a with: fracture(count: 8)`"),
     ("mirror", "along", "the copies would ignore the path. A row follows a path: `linear(count: 9) along path of { … }`"),
     ("pattern", "colours", "for colours or a range write `texture(pattern: …, colours: …)`"),
     ("pattern", "decode", "it applies to an image: `texture(image: …)`"),
@@ -265,6 +266,7 @@ pub(crate) static WORD_ARGS: &[(&str, &str, &[&str])] = &[
 #[rustfmt::skip]
 pub(crate) static NAME_ALIASES: &[(&str, &str)] = &[
     ("add", "`union(a, b)` or `a ∪ b`"),
+    ("breakable", "`break a with: fracture(count: 8)`"),
     ("chamfer", "`bevel`"),
     ("circ", "`disc` (filled) or `circle` (outline)"),
     ("combine", "`union(a, b)` or `a ∪ b`"),
@@ -274,6 +276,7 @@ pub(crate) static NAME_ALIASES: &[(&str, &str)] = &[
     ("minus", "`difference(a, b)` or `a ∖ b`"),
     ("rectangle", "`quad` (filled) or `rect` (outline)"),
     ("rot", "`rotate`"),
+    ("shatter", "`fracture`"),
     ("smin", "`smoothmin`"),
     ("sub", "`difference(a, b)` or `a ∖ b`"),
     ("subtract", "`difference(a, b)` or `a ∖ b`"),

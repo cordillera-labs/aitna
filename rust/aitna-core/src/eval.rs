@@ -1849,7 +1849,18 @@ impl<'a> Env<'a> {
         self.dep_stack.push(HashSet::new());
         // The definition sees its own scope alone. A caller's binder or block `let`
         // can have the name of something that the definition reads.
-        let out = self.eval_in(self.scope_of_def(name, expr), expr);
+        // The file evaluates each of its names one time, as the outer `Env` of the reference
+        // does: `finish a with: red inside: pine` and `let skin = material(…, inside: pine)`
+        // hold ONE material, with one `mid`.
+        let scope = self.scope_of_def(name, expr);
+        let held = (scope == Scope::File).then(|| self.cache_file.get(name).cloned()).flatten();
+        let out = match held {
+            Some(v) => Ok(v),
+            None => self.eval_in(scope, expr),
+        };
+        if let (Scope::File, Ok(v)) = (scope, &out) {
+            self.cache_file.insert(name.to_string(), v.clone());
+        }
         let frame = self.dep_stack.pop().unwrap();
         self.deps.insert(name.to_string(), frame);
         self.resolving.pop();
@@ -3133,7 +3144,7 @@ impl<'a> Env<'a> {
         };
         let gap = self.named_num(named, "gap", 0.04)?;
         let depth = self.named_num(named, "depth", 0.04)?;
-        let dist = enum_word(named, "dist", "grid");
+        let dist = enum_word(named, "dist", vocab::cell_dist(named));
         let mut items: Vec<Geo> = vec![subj_geo.clone()];
         if dist == "grid" {
             // `max(int(round(x)), 1)` — Python `round` is BANKER'S.
@@ -4472,27 +4483,8 @@ impl<'a> Env<'a> {
             // environment (so `dist:` bound to a string variable falls back to the
             // default). `seed` is `float(...)` in the reference, hence f64.
             "fracture" => {
-                let dist = match named.iter().find(|(k, _)| k == "dist").map(|(_, e)| &e.kind) {
-                    Some(ExprKind::Name(id)) => id.clone(),
-                    _ => "grid".to_string(),
-                };
-                let mut cnt = |k: &str, d: f64| {
-                    self.named_num(named, k, d).map(|v| (v.round_ties_even() as i64).max(1))
-                };
-                let (count, nx, ny, nz) =
-                    (cnt("count", 12.0)?, cnt("nx", 2.0)?, cnt("ny", 1.0)?, cnt("nz", 1.0)?);
-                vocab::check_copies("fracture", &[count])?;
-                vocab::check_copies("fracture", &[nx, ny, nz])?;
-                Ok(Val::Geo(Box::new(Geo::Fracture {
-                    child: Some(Box::new(subj.geo()?)),
-                    dist,
-                    count,
-                    nx,
-                    ny,
-                    nz,
-                    gap: self.named_num(named, "gap", 0.0)?,
-                    seed: self.named_num(named, "seed", 0.0)?,
-                })))
+                let child = Some(Box::new(subj.geo()?));
+                Ok(Val::Geo(Box::new(self.fracture(child, named)?)))
             }
             // `align <frame>` (`_xf_align`, evaluator.py:2003): the GEOMETRIC half of
             // `attach` — pose the subject AT a frame (local +Z → the frame normal,
@@ -5476,6 +5468,25 @@ impl<'a> Env<'a> {
                 let normal = self.mat_tex(g("normal"))?;
                 let flow = self.mat_num(g("flow"))?;
                 let flow_width = self.mat_num(g("flow_width"))?;
+                let density = self.mat_num(g("density"))?;
+                if let Some((code, why)) = density.as_f64().and_then(crate::signatures::density_fault) {
+                    if code.starts_with("E-") {
+                        return Err(format!("{code}: {why}"));
+                    }
+                }
+                let inside = match g("inside") {
+                    None => None,
+                    Some(_) if g("density").is_some() => {
+                        return Err(format!("E-ARG: {}", crate::signatures::INSIDE_AND_DENSITY))
+                    }
+                    Some(e) => match crate::compile::eval_material_geo(e, self)? {
+                        None => return Err("E-SORT: material 'inside' must be a Material or a Texture".into()),
+                        Some(Geo::MaterialDef { inside: Some(_), .. }) => {
+                            return Err(format!("E-ARG: {}", crate::signatures::INSIDE_TWICE))
+                        }
+                        Some(m) => Some(Box::new(m)),
+                    },
+                };
                 let name = match g("name") {
                     Some(e) => match self.eval(e)? {
                         Val::Str(s) => json!(s),
@@ -5497,6 +5508,8 @@ impl<'a> Env<'a> {
                     flow_width,
                     name,
                     mid: mint_material_id(span),
+                    density,
+                    inside,
                 })))
             }
             // A texture map (`_call_texture`): an image- or pattern-backed
@@ -5690,6 +5703,31 @@ impl<'a> Env<'a> {
         self.file_program.unwrap_or(self.body).iter().any(
             |s| matches!(&s.kind, StmtKind::Shape { name: n, .. } if n == name),
         )
+    }
+
+    /// The `Geo::Fracture` of these settings; a `break` gives it no `child`.
+    pub(crate) fn fracture(&mut self, child: Option<Box<Geo>>, named: &[(String, Expr)]) -> Result<Geo, String> {
+        let dist = match named.iter().find(|(k, _)| k == "dist").map(|(_, e)| &e.kind) {
+            Some(ExprKind::Name(id)) => id.clone(),
+            _ => vocab::cell_dist(named).to_string(),
+        };
+        let mut cnt = |k: &str, d: f64| {
+            self.named_num(named, k, d).map(|v| (v.round_ties_even() as i64).max(1))
+        };
+        let (count, nx, ny, nz) =
+            (cnt("count", 12.0)?, cnt("nx", 2.0)?, cnt("ny", 1.0)?, cnt("nz", 1.0)?);
+        vocab::check_copies("fracture", &[count])?;
+        vocab::check_copies("fracture", &[nx, ny, nz])?;
+        Ok(Geo::Fracture {
+            child,
+            dist,
+            count,
+            nx,
+            ny,
+            nz,
+            gap: self.named_num(named, "gap", 0.0)?,
+            seed: self.named_num(named, "seed", 0.0)?,
+        })
     }
 
     /// A material COLOUR channel (`_call_material::col`): a `Texture` rides as its
