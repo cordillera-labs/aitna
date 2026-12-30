@@ -15,7 +15,7 @@
     "python: the surface has no single (u, v) chart, so a seat on it has no frame": [861, 1563, 1751],
     "rust compile: the surface has no single (u, v) chart, so a seat on it has no frame": [861, 1751],
     "rust export: a boolean needs a solid; the operand has no volume": [340, 972],
-    "rust export: a boolean needs a solid; the operand is open or passes through itself": [131, 170, 247, 263, 283, 295, 384, 408, 432, 433, 436, 872, 1007, 1216, 1223, 1294, 1333, 1525, 1552, 1749, 1797, 1833],
+    "rust export: a boolean needs a solid; the operand is open or passes through itself": [131, 170, 247, 263, 283, 295, 384, 408, 432, 433, 436, 872, 1007, 1078, 1216, 1223, 1246, 1294, 1333, 1525, 1552, 1749, 1797, 1833],
     "rust export: a boolean needs a solid; the skin of the operand crosses itself": [23, 591, 1123, 1651],
     "rust export: a range is a part of ONE open edge, and a rim is closed": [15, 89, 141, 231, 443, 495, 521, 601, 647, 897, 1139, 1279, 1449, 1509, 1893, 1961],
     "rust export: the booleans of the part leave no material": [48, 171, 285, 295, 301, 317, 329, 433, 615, 631, 659, 665, 715, 753, 769, 802, 829, 893, 925, 933, 969, 973, 1027, 1093, 1098, 1144, 1155, 1222, 1241, 1260, 1285, 1310, 1311, 1355, 1452, 1513, 1551, 1599, 1615, 1621, 1681, 1737, 1738, 1872, 1889, 1935, 1967, 1983, 1985, 1987],

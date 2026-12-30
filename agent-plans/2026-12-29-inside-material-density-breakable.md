@@ -2,8 +2,9 @@
 
 **Status:** RATIFIED (Alex, 2026-12-29: "yes, approve the wording and both defaults, start building").
 The ruling is in `DECISIONS.md`, "A finish fills a solid and covers a face". Steps 1 (`density:`), 2
-(`inside:`) and 3 (`break`, with the list of section 8) of section 6 are BUILT; the slider of section 7 is not. A cover keeps the specificity of the part, so a finish of a face still wins
-on that face, in any order of the lines. The GLB does not carry the mass yet: its place waits for step 4.
+(`inside:`) and 3 (`break`, with the list of section 8) of section 6 are BUILT, and so is
+the file of the pieces (step 4); the slider of section 7 and the library of step 5 are not. A cover keeps the
+specificity of the part, so a finish of a face still wins on that face, in any order of the lines.
 
 Today a solid has one material, and a solid texture (wood) makes its cut faces correct.
 
@@ -142,7 +143,7 @@ Test files with two boxes, imported with Godot 4.5 (the import of the editor) an
 | `OMI_physics_body` | a `RigidBody3D` with mass, centre, inertia and convex shape | ignored |
 | `KHR_physics_rigid_bodies` | ignored | ignored |
 
-**Proposal, not ratified:** `crate.glb` stays as it is, and `crate.pieces.glb` holds the pieces at their places, with
+**RATIFIED 2026-12-30, BUILT** (DECISIONS, "A model that breaks exports as two files"): `crate.glb` stays as it is, and `crate.pieces.glb` holds the pieces at their places, with
 `OMI_physics_body` and `extras.mass`. Unity and Unreal are not tested.
 
 ## 7. How a person sees the break in the IDE (idea of Alex, 2026-12-29)
