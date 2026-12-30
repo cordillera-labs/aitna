@@ -1250,8 +1250,27 @@ joint would name it.
 
 ### The history of the IDE: what it does not do yet (2026-12-29)
 
-- **Agents that work in parallel.** `history.record(handle, state, act, { parent, move: false })`
-  puts a version under any version and leaves the user's work alone. An agent needs a compile
-  session of its own, because the panel's agent edits the live buffer. Trigger: that task starts.
+- **Agents that work in parallel.** Started: `agent-plans/2026-12-30-parallel-agents.md`.
 - **A merge of two branches.** `parents` is a list for this reason. No code writes two parents.
 - **Deleting one version.** Archive hides it. Trigger: a real history that fills the storage.
+
+## The offset of the exact curve for `bevel` and `round` — PARKED until a design note (2026-12-30)
+
+A cut works on the flat facets of a curve. The outline of each facet moves in by the width of the cut, in the plane of that facet. Where
+the cut is wider than a facet beside the corner, the kernel stops the cut (AF-310, `W-CUT-NARROW`) or folds the wall (AF-312,
+`W-CUT-WIDE`). Two pipes that cross are the common case.
+
+**Tried, and not good enough.** Each try moves mesh points before the cut, so that no short facet is beside the corner.
+
+- A straight corner beside a curve, a bar that is as high as its hub: this works. The end of the short facet goes to the corner. The two
+  ends of the facet move together, so each face stays flat.
+- Two curves that meet, `cyl(0.1, 0.3) ∪ (cyl(0.05, 0.4) |> rotx(pi / 2)) |> bevel(0.01)`: the cut gets its whole width and the mesh is
+  closed. But 54 points go away, both walls become coarse over their whole length, and the cut has folds.
+- A bar that is lower than its hub: a point of the smooth edge goes to the corner of the bar, and the next facet is no longer flat. The
+  fold gets larger.
+
+**What a design must decide.** The line where the cut ends is the offset of the exact edge on the exact surface, and not on a facet. A
+mesh does not know that surface. `shade::NormalField` and the exact curves of the value layer know it for some shapes, so the note must say
+which shapes get the exact offset, and what the others do.
+
+**Trigger:** AF-306, AF-307 and AF-308 are done. The two messages stay until then.

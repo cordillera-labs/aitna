@@ -424,7 +424,10 @@ group([e1, e2 @ 0.1..0.9])        several edges, whole or in part, as ONE select
                                   Different sizes need two cuts in a chain: `s |> bevel(…) |> round(…)`,
                                   each with a selector on `s`. Their edges must not meet at a corner: the
                                   first cut makes the other edge shorter, and the review gives `W-CUT-MISS`.
-edges(s, direction:(0,0,1))       an edge FAMILY by predicate (also normal:) → Group(Path)
+edges(s, direction:(0,0,1))       an edge FAMILY by predicate (also normal:) → Group(Path). A smooth edge is
+                                  taken whole or not at all, so `direction:` never takes a round rim. The
+                                  rim of a rounded slot is one smooth edge too: `normal:` takes it whole
+                                  with its face, and nothing selects its straight sides alone.
 faces(s, normal:(0,0,1))          a face family (faces(normal:(0,0,1)) from X / axis:(…) NARROWS a provenance
                                   set to X's faces that also face that normal — e.g. an additive `panel`'s
                                   base-plate TOP, the seam floor, without the base's sides)
@@ -439,7 +442,9 @@ s |> round(SEL, radius:r)         round just SEL; round(r) alone = all edges. `r
                                   `post`, and then turns the post. Each `normal:` is in the own frame of
                                   the solid, never in the frame after the turn. A cut that is wider than
                                   the wall beside a hole folds the face: the review gives `W-CUT-WIDE`
-                                  with the largest width that fits.
+                                  with the largest width that fits. A cut that is too wide for a
+                                  thin face is built narrower: `cube((1, 1, 0.06)) |> bevel(0.05)`
+                                  gives 0.03, and the review gives `W-CUT-NARROW` with that width.
 s |> bevel(r, segments:n)         n FLAT faces with sharp edges across the edge (alias `cuts:`), as on
                                   a gem: 1 = the 45° chamfer (the default). Never shaded smooth, and no
                                   quality setting changes the count. Also `bevel(SEL, radius:r, segments:n)`.
@@ -526,7 +531,8 @@ grid      grid(rows:4, cols:3, gap:(2,2), at:(0,0,1)) of { tile }   (2-D pitch o
             normalize against; use `gap:`/`offset:` or mount `on <surface>` for the charted ratio-fill).
             `gap:` is a METRIC pitch (bare or charted) — a Ratio-sorted value there is E-SORT too,
             belongs in `spread:` instead
-linear    linear(count:8, offset:(1,0,0), at:(0,0,1)) of { rung }   (bare `at:` is the place of COPY 0, a
+linear    linear(count:8, offset:(1,0,0), at:(0,0,1)) of { rung }   (in free space it needs `offset:`; `gap:` is
+            for `on <face>`. Bare `at:` is the place of COPY 0, a
             3-axis point; the row is not centred on it; bare `spread:` refused — same reason as grid)
           linear(count:12) along path of { rivet }      a row that FOLLOWS a path: +X of a copy along the path,
             +Y to the left, +Z up. The copies fill the path, both ends included; a closed path has no double copy.
@@ -1378,7 +1384,7 @@ param   param n: count in <3,4,6> = 4             interface param, set at build 
         ⚠ A WINDING NUMBER needs no `in`. If a caller drives the param past one turn or one lap
         (`leg(phase: drive + i * tau / 4)`), leave `in` out: `param phase: angle = 0`. Do not wrap
         the argument with `mod(…, tau)`: the joint then runs back from the end to the start in a clip.
-        Lint only (W-RANGE, still valid): angle beyond ±tau, ratio outside [0,1], scale ≤0, zero size.
+        Lint only (W-RANGE, still valid): angle beyond ±tau (also a plain `rotz(30)`), ratio outside [0,1], scale ≤0, zero size.
         A bare `param` is a BUILD DOF (set when the asset is built/imported; baked at build) — NOT animated.
 animate animate spin loop · animate aperture over 0..1 pingpong · animate tilt 0..1 once
         marks a param OR a joint as a RUNTIME animation channel (the renderer/exporter drive it
@@ -1613,6 +1619,34 @@ widget = shape {
   member is a hard `E-NAME` that lists what IS exported.
 - **No re-export**: a module's surface is exactly its own top-level bindings;
   imports don't leak through. Missing files and **import cycles** are `E-IMPORT`.
+
+**The standard library** ships with the language. Import a module by its name, with `std`
+and no path: `import std "materials"`. It has finished materials:
+
+```
+import std "materials"
+lever = shape {
+  part body = cube((0.02, 0.12, 0.01)) |> bevel(0.002)
+  finish body with: materials.brushed_brass
+}
+```
+
+- `materials.brushed_steel` · `brushed_aluminium` · `brushed_brass` · `brushed_bronze` ·
+  `brushed_copper` · `brushed_titanium`: metal with fine straight brush lines.
+- `materials.brushed((0.8, 0.7, 0.5), 0.3)`: the same finish for any metal, from its linear
+  colour and the roughness of its smooth lines (0.24 is a clean brush, 0.35 a dull one).
+- The lines are slices of constant X of the part: along Y on a top face, along Z on a front
+  face, rings around a bar along X. A face that faces X shows no lines.
+- **To turn the lines, turn the PART and not its geometry.** `rotz(90°)` in the `part` line
+  changes the shape and the lines stay. `attach` and a joint carry the lines with the part. So
+  for an upright plate with lines from left to right, build it lying flat with its long side
+  along Y, and attach it to the wall:
+
+```
+part plate = cube((0.06, 0.2, 0.002))                  # flat, the lines run along Y
+anchor spot = frame(origin: (0, -0.02, 1.5), normal: (0, -1, 0), up: (1, 0, 0))
+attach plate to:spot                                   # upright, the lines run along X
+```
 
 ### Materials & textures — appearance is a SEPARATE layer (never inline on geometry)
 
@@ -2009,7 +2043,9 @@ arm = shape {
 }
 ```
 
-`animate <joint>` references the JOINT name (or its DOF name) — both resolve.
+`animate NAME` drives the joint NAME, else the param NAME, else the joint whose DOF has
+that name. Write the JOINT name: two joints can have one DOF name, and that is `E-NAME`.
+The name of a coupled DOF (`-> s = grip`) is `E-NAME` too — animate its param.
 Declare an `animate` per channel; all of them play simultaneously. **`over <range>`
 is OPTIONAL everywhere** — omit it and the channel uses its own declared domain (a
 param's `in lo..hi`, or a joint's DOF range). Use `over` *only* to drive a
@@ -2318,7 +2354,8 @@ points/sizes parametrically instead of hand-baking literals — e.g. a point on 
 ring of radius `r` at angle `θ` is `(r*cos(θ), r*sin(θ), 0)`, and `atan2(dy, dx)`
 recovers an angle (so a `param` radius stays robust).
 
-**Angles.** A bare number is radians: `rotz(pi/2)`. Two unit suffixes: `45°` is
+**Angles.** A bare number is radians: `rotz(pi/2)`. For degrees write the sign: `rotz(30°)`, and not
+`rotz(30)`, which is 4.77 turns (`W-RANGE`). Two unit suffixes: `45°` is
 degrees, and `◌` is turns, where `1◌` is one full rotation: `0.25◌` is a quarter
 turn. A suffix glues to a number or to a parenthesized expression, so a fraction
 with no exact decimal is written `(1/7)◌` (a seventh of a turn). `turns(q)` is the

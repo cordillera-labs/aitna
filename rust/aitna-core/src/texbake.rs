@@ -49,6 +49,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
+use crate::link;
 use crate::png;
 
 /// One baked raster: 8-bit RGB, row-major, top row first, plus the PNG bytes.
@@ -203,7 +204,7 @@ impl TexSpec {
 ///
 /// `gradient` has no period (`clamp(x·s)`), so it keeps the region bake.
 pub fn metric_tile(kind: Kind, pitch: f64) -> Option<(f64, i32, f64)> {
-    let p = pitch.max(1e-6);
+    let p = link::max(pitch, 1e-6);
     let (scale, period) = match kind {
         Kind::Checker => (2.0, 0),
         Kind::Grid => (1.0, 0),
@@ -211,7 +212,7 @@ pub fn metric_tile(kind: Kind, pitch: f64) -> Option<(f64, i32, f64)> {
         Kind::Wave => (std::f64::consts::PI * std::f64::consts::PI / 10.0, 0),
         Kind::Gradient | Kind::Rings | Kind::MissingTexture => return None,
     };
-    Some((scale, period, scale * p))
+    Some((scale, period, link::mul(scale, p)))
 }
 
 impl TexSpec {
@@ -300,12 +301,8 @@ pub fn missing_marker() -> TexSpec {
 fn spec_from_def_in(t: &Value, image_loads: bool, metric: bool) -> Option<TexSpec> {
     let pitch = t.get("pitch").and_then(Value::as_f64).filter(|p| *p != 0.0);
     let scale = match pitch {
-        Some(p) => 1.0 / p.max(1e-6),
-        None => t
-            .get("scale")
-            .and_then(Value::as_f64)
-            .unwrap_or(1.0)
-            .max(1e-4),
+        Some(p) => link::div(1.0, link::max(p, 1e-6)),
+        None => link::max(t.get("scale").and_then(Value::as_f64).unwrap_or(1.0), 1e-4),
     };
     let colors: Vec<[f64; 3]> = t
         .get("colours")
@@ -1857,6 +1854,50 @@ impl TexNode {
         (self.reads(true) == Reads::default()).then(|| sample_node(self, 0.0, 0.0))
     }
 
+    /// The tree without the parts that a constant removes: `0 · t` is 0, `1 · t` and `t ± 0`
+    /// are `t`, a `mix` by the constant 0 or 1 is that end, and an operation on constants is a
+    /// constant. Each rule gives the same value at each sample, so no picture changes, and a
+    /// pattern that no sample can show costs no raster (AF-362). `bake.folded` is the twin.
+    #[must_use]
+    pub fn folded(self) -> TexNode {
+        let is = |n: &TexNode, v: f64| matches!(n, TexNode::Const(c) if *c == [v; 3]);
+        let f = |n: Box<TexNode>| Box::new(n.folded());
+        let out = match self {
+            TexNode::Mix(a, b, m) => match (f(a), f(b), f(m)) {
+                (a, _, m) if is(&m, 0.0) => return *a,
+                // `a + 1 · (b − a)` rounds, so only a constant that the kernel gives back is `b`
+                (a, b, m) => TexNode::Mix(a, b, m),
+            },
+            TexNode::Mul(a, b) => match (f(a), f(b)) {
+                (a, b) if is(&a, 0.0) || is(&b, 0.0) => return TexNode::Const([0.0; 3]),
+                (a, b) if is(&a, 1.0) => return *b,
+                (a, b) if is(&b, 1.0) => return *a,
+                (a, b) => TexNode::Mul(a, b),
+            },
+            TexNode::Add(a, b) => match (f(a), f(b)) {
+                (a, b) if is(&a, 0.0) => return *b,
+                (a, b) if is(&b, 0.0) => return *a,
+                (a, b) => TexNode::Add(a, b),
+            },
+            TexNode::Sub(a, b) => match (f(a), f(b)) {
+                (a, b) if is(&b, 0.0) => return *a,
+                (a, b) => TexNode::Sub(a, b),
+            },
+            TexNode::Smoothstep(t, lo, hi) => TexNode::Smoothstep(f(t), lo, hi),
+            TexNode::Clamp(t, lo, hi) => TexNode::Clamp(f(t), lo, hi),
+            TexNode::Remap(t, lo, hi) => TexNode::Remap(f(t), lo, hi),
+            TexNode::Phase(leaf, by) => match f(by) {
+                by if is(&by, 0.0) => return *leaf,
+                by => TexNode::Phase(leaf, by),
+            },
+            n @ (TexNode::Const(_) | TexNode::Leaf(_) | TexNode::Image(..)) => n,
+        };
+        match out.constant() {
+            Some(c) => TexNode::Const(c),
+            None => out,
+        }
+    }
+
     /// The tree with every leaf that a texel of `texel` metres cannot show as its
     /// mean: a `pitch:` leaf whose repeat is shorter than half a texel, which
     /// the sub-samples of a bake cannot read. Such a leaf aliases into a false coarse
@@ -1980,7 +2021,7 @@ pub fn node_from_value_with(
     };
     let node = b.node(v, 0)?;
     Ok(BuiltTree {
-        node,
+        node: node.folded(),
         notes: b.notes,
         digests: b.digests,
     })
@@ -3506,6 +3547,47 @@ mod tree_tests {
         assert_eq!(face_normal(&t, false), [0.0, 0.0, 1.0]);
         assert_eq!(face_normal(&t, true), [0.0, 0.0, -1.0]);
         assert_eq!(face_normal(&[[0.0; 3]; 3], false), [0.0; 3]);
+    }
+
+    /// AF-362: a tree gives the same value with and without the parts that a constant removes,
+    /// and no pattern stays where no sample can show it.
+    #[test]
+    fn a_constant_factor_folds_away() {
+        let noise = json!({"$": "TextureDef", "pattern": "noise", "scale": 5, "colours": []});
+        let op = |op: &str, args: Value| json!({"$": "TexOp", "op": op, "args": args});
+        let off = op(
+            "mul",
+            json!([0, op("smoothstep", json!([noise, 0.4, 0.6]))]),
+        );
+        let raw = |v: &Value| {
+            let mut b = TreeBuilder {
+                base_dir: None,
+                jpeg: None,
+                cache: HashMap::new(),
+                notes: Vec::new(),
+                digests: Vec::new(),
+            };
+            b.node(v, 0).unwrap()
+        };
+        for (v, constant) in [
+            (off.clone(), true),
+            (
+                op("mix", json!([[0.7, 0.6, 0.5], [0.2, 0.2, 0.2], off])),
+                true,
+            ),
+            (op("add", json!([0.5, op("mul", json!([0.2, off]))])), true),
+            (op("mix", json!([noise, [0.2, 0.2, 0.2], off])), false),
+            (op("mul", json!([1, noise])), false),
+            (op("sub", json!([noise, 0])), false),
+            (op("mix", json!([noise, [0.2, 0.2, 0.2], 1])), false),
+        ] {
+            let node = build(&v);
+            assert_eq!(matches!(node, TexNode::Const(_)), constant, "{v}");
+            for i in 0..40 {
+                let (x, y) = (i as f64 * 0.137, i as f64 * 0.071);
+                assert_eq!(sample_node(&node, x, y), sample_node(&raw(&v), x, y), "{v}");
+            }
+        }
     }
 
     #[test]

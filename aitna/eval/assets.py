@@ -1374,6 +1374,29 @@ ASSETS = [
      "A trestle: one heavy horizontal beam on two pairs of splayed legs. The two "
      "lower long edges of the beam have a chamfer that stops short of each end "
      "of the beam; its two upper long edges are rounded along their whole length."),
+    # ---- r56: the first module of the standard library, `import std "materials"`
+    # (constructs unnamed: no module, no material name, no direction word) ----
+    ("brass_hand_bell", "static",
+     "A brass hand bell with a turned dark wooden handle. The metal is not "
+     "polished: it has the fine straight lines that a wire brush leaves."),
+    ("kitchen_rail", "static",
+     "A wall rail for a kitchen, 60 cm long, on two wall brackets, with three "
+     "hooks on it. A small copper saucepan hangs from the middle hook. The rail, "
+     "the brackets and the hooks are stainless steel with a satin, finely lined "
+     "finish, and the copper has the same lined finish."),
+    ("door_name_plate", "static",
+     "A door name plate, 20 cm wide and 6 cm high, fixed on a dark door panel "
+     "with one screw at each end. The plate is satin aluminium, and its fine "
+     "brush lines run the long way, from left to right."),
+    ("champagne_cabinet_knob", "static",
+     "A round cabinet knob on a thin round backplate, on a small piece of white "
+     "cabinet door. The knob and the backplate are a pale champagne-gold metal "
+     "with a finely brushed, slightly dull finish."),
+    # r56, a second author after the fix of the cheatsheet: the direction of the lines
+    ("lift_call_plate", "static",
+     "A lift call plate on a piece of grey concrete wall that stands upright. "
+     "The plate is brushed steel, 24 cm wide and 9 cm high, and its brush lines "
+     "run horizontally. Two round push buttons sit side by side on it."),
     # ---- r59: the cheatsheet against the language docs, on materials and fracture
     # (constructs unnamed) ----
     ("walnut_side_table", "static",
@@ -1402,4 +1425,25 @@ ASSETS = [
      "A matte black control box for a dark room. Its front has a row of three round "
      "lamps that glow red, amber and green, and below them a flat painted stripe of "
      "yellow and black squares across the whole front."),
+    # ---- r60: the prompt of the editor's agent, with the cheat sheet or with the pages
+    # (constructs unnamed; the last two need no page) ----
+    ("marble_chess_board", "static",
+     "A chess board, 40 cm wide, with eight by eight squares of pale and dark polished "
+     "marble with veins in it, and a dark wooden frame round it with visible grain."),
+    ("glazed_mug", "static",
+     "A pottery mug with a handle. The lower third is bare rough brown clay. Above it is "
+     "a glossy blue glaze with small darker speckles. The mug is hollow."),
+    ("golden_repair_plaque", "static",
+     "A flat plaque of white porcelain, 30 cm wide, that broke into about eight pieces and "
+     "was put together again. The cracks are filled with gold, flush with the surface."),
+    ("machinist_block", "static",
+     "A small steel block with ground faces that show fine marks in one direction. A round "
+     "brass pin goes through it, and its ends are flush. All long edges of the block have "
+     "a narrow polished chamfer."),
+    ("desk_lamp_two_joints", "animated",
+     "A desk lamp with a round base, a lower arm, an upper arm and a cone-shaped shade. The "
+     "lower arm tilts at the base and the upper arm tilts at the elbow, and the shade rides along."),
+    ("spiral_stair", "static",
+     "A spiral staircase with sixteen steps round a central post, with a thin post on the "
+     "outer end of each step and one handrail that follows the spiral above them."),
 ]

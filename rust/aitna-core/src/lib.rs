@@ -85,6 +85,8 @@ pub mod wire6;
 /// Which `hull(…)` gives a flat region: the level of an expression in the text.
 pub mod level;
 pub mod lexer;
+/// From a param to the numbers that it reaches, as a program (instant sliders).
+pub mod link;
 pub mod loft;
 pub mod mat4;
 pub mod modules;

@@ -46,6 +46,7 @@ use aitna_core::realize::{Mesh, Placed};
 use aitna_core::rigmath::{Joint, JointKind};
 use wasm_bindgen::prelude::*;
 
+mod link;
 mod merge;
 mod mesh_cache;
 mod pack;
@@ -1728,12 +1729,13 @@ fn tree_channel(
             .and_then(serde_json::Value::as_f64)
             .is_some_and(|p| p != 0.0)
     });
-    // A SOLID bake reads metres for a `pitch:` leaf, so only a tile reports.
-    if has_pitch && !solid {
-        sets.tex_units_slots.push(label.to_string());
-    }
     match texbake::node_from_value_with(v, base_dir, Some(&decode_jpeg)) {
         Ok(built) => {
+            // A SOLID bake reads metres for a `pitch:` leaf, and a constant tree has no leaf,
+            // so only a tile reports.
+            if has_pitch && !solid && built.node.constant().is_none() {
+                sets.tex_units_slots.push(label.to_string());
+            }
             for n in built.notes {
                 sets.failed_images.push((label.to_string(), n.clone()));
                 sets.tree_notes.push((label.to_string(), n));
@@ -1872,7 +1874,7 @@ struct MetricSets {
 }
 
 /// One extra UV set of a GLB: a metric tile length, or a 1-D strip.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum UvSet {
     /// Box-projected metres ÷ the length ([`aitna_core::texbake::metric_tile`]).
     Tile(f64),

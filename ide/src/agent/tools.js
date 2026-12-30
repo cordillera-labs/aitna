@@ -22,6 +22,7 @@
  *   screenshot()                 -> { mediaType, base64 }
  *   setParams(values)            -> { ok, params, error? }     (preview values)
  *   sampleSheet({count,seed,mode,pin}) -> { ok, rows, image, … }
+ *   startIdeas(ideas)            -> { ok, started }            (the chat agent only: `START_IDEAS`)
  *
  * The three calls that write the text take the revision that the change starts from
  * (`revisions.js`). When the text is another one now, they write nothing and answer
@@ -34,6 +35,31 @@
 
 import { lineDiff } from "../history/changes.js";
 import { SHEET_MODES } from "../sheet/sampler.js";
+import { DOC_TOOL_HANDLERS, DOC_TOOL_SPECS } from "./doc-tools.js";
+import { readIdeas } from "./ideas.js";
+
+/**
+ * The tool of the CHAT agent alone: several ideas for one request (`ideas.js`). An agent on a branch and an
+ * outside agent do not have it, so no idea starts more ideas.
+ */
+export const START_IDEAS = {
+  name: "start_ideas",
+  description:
+    "Start 2 to 4 separate ideas for one request. Each idea gets an agent of its own that works on a copy of the "
+    + "design, on its own branch. Call it when the user asks for SEVERAL ideas, versions, variants or options to "
+    + "choose from ('show me three ways to …', 'give me some ideas for …'). For every other request edit the design "
+    + "yourself. Call it ONE time, before any edit. You decide the number, unless the user gave one. The ideas "
+    + "must differ in form or construction, and not only in a number. The call answers at once, while the agents "
+    + "work: the user sees each idea in the chat. So end your turn after it, with one short sentence.",
+  input_schema: { type: "object", additionalProperties: false, required: ["ideas"], properties: {
+    ideas: { type: "array", minItems: 2, maxItems: 4, items: { type: "object", additionalProperties: false,
+      required: ["name", "brief"], properties: {
+        name: { type: "string", description: "The name that the user sees: 1 to 3 words, in the language of the user." },
+        brief: { type: "string", description: "What this idea is and what makes it different, in 1 to 3 sentences. "
+          + "Its agent reads this text, the request of the user and the design, and nothing else of the conversation." },
+      } } },
+  } },
+};
 
 /** The 18 span-exact direct-modelling rewrites (`aitna_core::rewrite`). */
 export const REWRITE_OPS = [
@@ -235,6 +261,7 @@ export const TOOL_SPECS = [
           + "the user locked is always held." },
     }),
   },
+  ...DOC_TOOL_SPECS,
 ];
 
 export const TOOL_NAMES = TOOL_SPECS.map((tool) => tool.name);
@@ -344,6 +371,7 @@ export function numberLines(source) {
 export function summarizeArgs(name, input) {
   const args = input && typeof input === "object" ? input : {};
   switch (name) {
+    case "start_ideas": return (args.ideas || []).map((idea) => idea?.name).join(", ");
     case "set_source": return `${String(args.source ?? "").split("\n").length} lines`;
     case "edit_source":
     case "apply_rewrite": return String(args.op ?? "");
@@ -383,6 +411,13 @@ const refusal = (reply, otherwise) => (reply?.conflict ? refuseStale(reply.confl
  * exported so a test can assert the two stay in step.
  */
 export const TOOL_HANDLERS = {
+  ...DOC_TOOL_HANDLERS,
+  async start_ideas(host, input) {
+    if (!host.startIdeas) return fail("this agent makes one idea. Work on the design");
+    const { ideas, error } = readIdeas(input?.ideas);
+    return error ? fail(error) : host.startIdeas(ideas);
+  },
+
   async get_source(host, input) {
     const { path, source, revision } = await host.getSource();
     return {
