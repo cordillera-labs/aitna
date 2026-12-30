@@ -70,10 +70,13 @@ fn glb_parts(g: &Glb) -> Vec<(String, usize, usize)> {
         let idx = &doc["accessors"][prim["indices"].as_u64().unwrap() as usize];
         assert_eq!(pos["componentType"], 5126);
         assert_eq!(pos["type"], "VEC3");
-        assert_eq!(idx["componentType"], 5125);
+        let short = idx["componentType"] == 5123;
+        assert!(short || idx["componentType"] == 5125);
+        let last = read_indices(g, prim).into_iter().max().unwrap();
+        assert_eq!(short, last < 65535, "16 bits when each index fits, and 65535 is no index");
         assert_eq!(idx["type"], "SCALAR");
         // the views the accessors point at must fit the BIN chunk exactly.
-        for (acc, elem) in [(pos, 12usize), (idx, 4usize)] {
+        for (acc, elem) in [(pos, 12usize), (idx, if short { 2 } else { 4 })] {
             let view = &doc["bufferViews"][acc["bufferView"].as_u64().unwrap() as usize];
             let off = view["byteOffset"].as_u64().unwrap() as usize;
             let len = view["byteLength"].as_u64().unwrap() as usize;
@@ -171,10 +174,10 @@ fn weld_probe_parts_match_cli() {
         ("loose", 104, 200),
         ("grouped", 586, 1160),
         ("ring_fold", 384, 752),
-        ("filleted", 5128, 10252),
+        ("filleted", 5096, 10188),
         ("fillet_zero", 104, 200),
         ("fused", 490, 972),
-        ("piped", 34374, 68740),
+        ("piped", 38140, 76272),
         ("mixed", 682, 1348),
         ("cut", 200, 396),
     ];
@@ -196,16 +199,16 @@ fn weld_probe_parts_match_cli() {
     }
 }
 
-/// smoothmin_probe: 5 SDF-blended parts — counts pinned from `realize --json`.
+/// smoothmin_probe: 4 SDF-blended parts and a union — counts pinned from `realize --json`.
 #[test]
 fn smoothmin_probe_parts_match_cli() {
     let (glb, _) = realize("eval__programs__smoothmin_probe.aitna");
     let want: &[(&str, usize, usize)] = &[
-        ("blended", 5000, 9996),
-        ("default_k", 12208, 24412),
-        ("zero_k", 12200, 24396),
-        ("piped", 24812, 49620),
-        ("chained", 47245, 94488),
+        ("blended", 5008, 10012),
+        ("default_k", 12204, 24404),
+        ("zero_k", 266, 528), // `k: 0` is the plain union
+        ("piped", 24896, 49788),
+        ("chained", 41142, 82280),
     ];
     let got = glb_parts(&glb);
     let got_ref: Vec<(&str, usize, usize)> =
@@ -451,8 +454,8 @@ fn a_textured_asset_embeds_its_rasters_and_a_uv_set() {
     }
     assert_eq!(textured, 7);
 
-    // a textured part is UN-INDEXED: one position per triangle corner, and a
-    // TEXCOORD_0 of the same length.
+    // a textured part has a TEXCOORD_0 as long as its positions, and equal corners are
+    // one vertex.
     for n in doc["nodes"].as_array().unwrap() {
         let Some(mi) = n["mesh"].as_u64() else { continue };
         let prim = &doc["meshes"][mi as usize]["primitives"][0];
@@ -464,7 +467,9 @@ fn a_textured_asset_embeds_its_rasters_and_a_uv_set() {
         assert_eq!(uv["type"], "VEC2");
         assert_eq!(uv["count"], pos["count"], "one UV per position");
         let idx = &doc["accessors"][prim["indices"].as_u64().unwrap() as usize];
-        assert_eq!(idx["count"], pos["count"], "un-indexed: one corner per index");
+        let used: std::collections::HashSet<usize> = read_indices(&glb, prim).into_iter().collect();
+        assert_eq!(used.len() as u64, pos["count"].as_u64().unwrap(), "each vertex is used");
+        assert!(used.len() < idx["count"].as_u64().unwrap() as usize, "equal corners merge");
     }
 }
 
@@ -910,13 +915,27 @@ fn digest(bytes: &[u8]) -> (usize, u64) {
 /// the cut. The JSON chunk, the byte length and the set of positions are unchanged; ten
 /// vertices of `cut` stand in another order, with its index list. The other parts and the
 /// two textured assets keep their bytes.
+///
+/// Re-pinned a sixth time, deliberately, for the one field of the soft operators
+/// (DECISIONS, "A tree of soft operators is one function"): the two parts of
+/// `weld_probe` with a fillet have another mesh. The other two assets do not move.
+///
+/// Re-pinned a seventh time, deliberately, for the copies (DECISIONS, "Copies of a part share
+/// their vertices in the GLB"): two parts of `weld_probe` are one shape, so the file has 8
+/// meshes for 9, and 24 accessors for 27. Through the nodes, each corner of each part has
+/// its previous position within 3e-8 of the size, and its normal.
+///
+/// Re-pinned an eighth time, deliberately, for the vertices and the indices (DECISIONS,
+/// "Equal corners of a textured part are one vertex"): the two textured assets write fewer
+/// vertices, and all three write 16-bit indices. Read through the indices, each corner has
+/// the same bits in each attribute as before.
 #[test]
 fn the_generic_output_is_byte_identical_to_the_output_before_profiles() {
     // (asset, byte length, FNV-1a 64 of the whole GLB)
     let want: &[(&str, usize, u64)] = &[
-        ("eval__programs__weld_probe.aitna", 2_087_104, 0x0126_c25b_c866_20ad),
-        ("eval__programs__hologram_conduit_cube.aitna", 168_044, 0x9059_44ca_0ee3_4fa5),
-        ("eval__programs__tex_flow_probe.aitna", 5_808, 0xa5c5_c0a3_5824_8b29),
+        ("eval__programs__weld_probe.aitna", 1_702_068, 0x216c_1d51_fce5_3624),
+        ("eval__programs__hologram_conduit_cube.aitna", 65_736, 0x5468_56b6_fd76_05a6),
+        ("eval__programs__tex_flow_probe.aitna", 5_348, 0xf1a1_498d_c0e8_8350),
     ];
     for (asset, len, hash) in want {
         let src = corpus(asset);
@@ -1934,8 +1953,8 @@ fn uv_chart_on_a_surface_with_no_chart_is_a_tile_in_metres() {
 //  The texture-space position (texture-sort plan §2.4, §12.1, R13, R18)        //
 // --------------------------------------------------------------------------- //
 
-/// One part's accessor `attr` (`TEXCOORD_0`, `POSITION`, …), found by the part
-/// node's name. An instance part carries a namespaced name, so the match also
+/// One part's accessor `attr` (`TEXCOORD_0`, `POSITION`, …) at each CORNER of each
+/// triangle, read through the indices. The part is found by its node's name. An instance part carries a namespaced name, so the match also
 /// takes the name's first segment.
 fn part_attr(glb: &Glb, part: &str, attr: &str) -> Vec<f32> {
     let node = glb.doc["nodes"]
@@ -1952,10 +1971,30 @@ fn part_attr(glb: &Glb, part: &str, attr: &str) -> Vec<f32> {
         })
         .unwrap_or_else(|| panic!("no part node {part}: {}", glb.doc["nodes"]));
     let mesh = &glb.doc["meshes"][node["mesh"].as_u64().unwrap() as usize];
-    let acc = mesh["primitives"][0]["attributes"][attr]
+    let prim = &mesh["primitives"][0];
+    let acc = prim["attributes"][attr]
         .as_u64()
         .unwrap_or_else(|| panic!("{part}: no {attr}")) as usize;
-    read_f32(glb, acc)
+    let values = read_f32(glb, acc);
+    let n = if attr.starts_with("TEXCOORD") { 2 } else { 3 };
+    read_indices(glb, prim)
+        .into_iter()
+        .flat_map(|v| values[n * v..n * v + n].to_vec())
+        .collect()
+}
+
+/// The indices of a primitive.
+fn read_indices(g: &Glb, prim: &Value) -> Vec<usize> {
+    let acc = &g.doc["accessors"][prim["indices"].as_u64().unwrap() as usize];
+    let view = &g.doc["bufferViews"][acc["bufferView"].as_u64().unwrap() as usize];
+    let off = view["byteOffset"].as_u64().unwrap() as usize;
+    let short = acc["componentType"] == 5123;
+    (0..acc["count"].as_u64().unwrap() as usize)
+        .map(|i| match short {
+            true => u16::from_le_bytes(g.bin[off + 2 * i..off + 2 * i + 2].try_into().unwrap()) as usize,
+            false => u32::from_le_bytes(g.bin[off + 4 * i..off + 4 * i + 4].try_into().unwrap()) as usize,
+        })
+        .collect()
 }
 
 /// The span of every `stride`-th value from `offset`.
@@ -2194,6 +2233,198 @@ fn timings_ride_beside_the_output_and_change_none_of_it() {
     let bad = aitna_wasm::realize_glb("shape oops {", "oops.aitna", "", None, None, keys());
     let t: Value = serde_json::from_str(&bad.timings()).unwrap();
     assert_eq!(t["aitna_timings"], 1);
+}
+
+/// Copies of one shape: turned, moved, on a joint, with another material, with a texture.
+const COPIES: &str = "x = shape {
+  let s: Solid = cube((0.4, 0.2, 0.1)) ∖ (cyl(0.05, 1) |> move((0.1, 0, 0)))
+  let red = material(base_colour: (1, 0, 0))
+  let blue = material(base_colour: (0, 0, 1))
+  part a = s
+  part b = s |> move((1, 0, 0.3))
+  part c = s |> rotz(0.7) |> move((0, 1, 0))
+  part d = s |> scale((1, 2, 1))
+  part e = s |> move((3, 0, 0))
+  joint spin = hinge c to:pivot((0, 1, 0), about: (0, 0, 1)) -> turn: angle in 0..tau
+  finish a with:red
+  finish b with:red
+  finish c with:blue
+  finish d with:red
+  finish e with:red
+}
+";
+
+/// Copies point to the vertices of the first copy, and only a node holds the place. An
+/// uneven scale is another shape. Each part keeps its node, and the material of a copy is
+/// its own.
+#[test]
+fn copies_of_a_part_share_their_vertices() {
+    let out = aitna_wasm::realize_glb(COPIES, "x.aitna", "", None, None, None);
+    let g = parse_glb(&out.glb());
+    let nodes = g.doc["nodes"].as_array().unwrap();
+    let node = |name: &str| nodes.iter().find(|n| n["name"] == name).unwrap();
+    let prim = |name: &str| {
+        let m = node(name)["mesh"].as_u64().unwrap() as usize;
+        g.doc["meshes"][m]["primitives"][0].clone()
+    };
+    for copy in ["b", "c", "e"] {
+        assert_eq!(prim(copy)["attributes"], prim("a")["attributes"], "{copy}");
+        assert_eq!(prim(copy)["indices"], prim("a")["indices"], "{copy}");
+    }
+    assert_eq!(node("b")["mesh"], node("e")["mesh"], "equal materials: one mesh entry");
+    assert_ne!(node("c")["mesh"], node("a")["mesh"], "another material");
+    assert_ne!(prim("d")["attributes"], prim("a")["attributes"], "an uneven scale");
+    let xyz = |v: &Value| serde_json::from_value::<Vec<f64>>(v.clone()).unwrap();
+    assert_eq!(xyz(&node("a")["translation"]), [0.0; 3]);
+    assert_eq!(xyz(&node("b")["translation"]), [1.0, 0.3, 0.0]);
+    assert!(node("b")["rotation"].is_null() && node("c")["rotation"].is_array());
+    // A mirrored copy is another shape: no node has a scale.
+    assert!(nodes.iter().all(|n| n["scale"].is_null() && n["matrix"].is_null()));
+
+    // Through the nodes, the part on the joint is where a file with that part alone has it.
+    // Alone it has no equal, so its vertices are in place.
+    let alone: String = COPIES
+        .lines()
+        .filter(|l| !["  part a", "  part b", "  part d", "  part e", "  finish a", "  finish b",
+            "  finish d", "  finish e"].iter().any(|p| l.starts_with(p)))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let one = parse_glb(&aitna_wasm::realize_glb(&alone, "x.aitna", "", None, None, None).glb());
+    let (shared, placed) = (world_corners(&g, "c"), world_corners(&one, "c"));
+    assert_eq!(shared.len(), placed.len());
+    for (p, q) in shared.iter().zip(&placed) {
+        assert!((0..3).all(|k| (p[k] - q[k]).abs() < 1e-6), "{p:?} {q:?}");
+    }
+}
+
+/// A copy shares a UV set only when its own set is equal, so the `uv:` of its finish counts.
+#[test]
+fn a_copy_with_another_projection_has_its_own_uvs() {
+    let src = "unit = shape { part p = box((0, 0, 0), (1, 0.5, 0.3)) ∖ cyl(0.1, 2) }
+x = shape {
+  let skin: Material = material(base_colour: texture(image: \"IMG\"))
+  part a = unit()
+  part b = unit() |> move((3, 0, 0))
+  part c = unit() |> move((6, 0, 0))
+  finish a with:skin uv:generated
+  finish b with:skin uv:box
+  finish c with:skin uv:generated
+}
+"
+    .replace("IMG", PX);
+    let out = aitna_wasm::realize_glb(&src, "x.aitna", "", None, None, None);
+    let g = parse_glb(&out.glb());
+    let attr = |name: &str, key: &str| {
+        let nodes = g.doc["nodes"].as_array().unwrap();
+        let of = |n: &&Value| n["name"].as_str().is_some_and(|s| s.starts_with(name));
+        let m = nodes.iter().find(of).unwrap()["mesh"].as_u64().unwrap() as usize;
+        g.doc["meshes"][m]["primitives"][0]["attributes"][key].as_u64().unwrap() as usize
+    };
+    // the vertices of `a` do not fit the UVs of `b`, so `b` writes its own
+    assert_eq!(attr("c", "POSITION"), attr("a", "POSITION"));
+    assert_eq!(attr("c", "TEXCOORD_0"), attr("a", "TEXCOORD_0"));
+    let (own, first) = (attr("b", "TEXCOORD_0"), attr("a", "TEXCOORD_0"));
+    assert_ne!(own, first);
+    assert_ne!(read_f32(&g, own), read_f32(&g, first));
+}
+
+/// The corner positions of a part, through its node and the nodes above it.
+fn world_corners(g: &Glb, name: &str) -> Vec<[f64; 3]> {
+    let nodes = g.doc["nodes"].as_array().unwrap();
+    let mut at = nodes.iter().position(|n| n["name"] == name);
+    let prim = &g.doc["meshes"][nodes[at.unwrap()]["mesh"].as_u64().unwrap() as usize]
+        ["primitives"][0];
+    let pos = read_f32(g, prim["attributes"]["POSITION"].as_u64().unwrap() as usize);
+    let mut out: Vec<[f64; 3]> = read_indices(g, prim)
+        .into_iter()
+        .map(|v| [0, 1, 2].map(|k| f64::from(pos[3 * v + k])))
+        .collect();
+    while let Some(i) = at {
+        let arr = |k: &str| serde_json::from_value::<Vec<f64>>(nodes[i][k].clone()).ok();
+        let t = arr("translation").unwrap_or(vec![0.0; 3]);
+        let q = arr("rotation").unwrap_or(vec![0.0, 0.0, 0.0, 1.0]);
+        let m = aitna_core::rigmath::quat_to_mat4([q[3], q[0], q[1], q[2]]);
+        for p in &mut out {
+            let r = m.xform_point(*p);
+            *p = [0, 1, 2].map(|k| r[k] + t[k]);
+        }
+        at = nodes.iter().position(|n| {
+            n["children"].as_array().is_some_and(|c| c.iter().any(|x| x.as_u64() == Some(i as u64)))
+        });
+    }
+    out
+}
+
+/// Two turned copies on two joints, at each key of the clip: each corner is where a file
+/// with that part alone has it. Alone, a part has no equal, so its vertices are in place.
+#[test]
+fn a_moving_copy_is_where_the_part_alone_is() {
+    let source = |keep: &str| {
+        let row = |part: &str, text: &str| if keep.contains(part) { text.to_string() } else { String::new() };
+        format!(
+            "x = shape {{\n  let s: Solid = cube((0.4, 0.2, 0.1)) ∖ (cyl(0.05, 1) |> move((0.1, 0, 0)))\n{}{}}}\n",
+            row("a", "  part a = s |> rotx(0.4) |> move((1, 0, 0.3))
+  joint spin = hinge a to:axis(segment((1, 0.5, 0), (1, 0.5, 1))) -> turn: angle in 0..tau
+  animate spin loop
+"),
+            row("b", "  part b = s |> rotz(0.7) |> move((0, 1, 0))
+  joint lift = slide b to:segment((0, 1, 0), (0.5, 1, 0)) -> up: ratio in 0..1
+  animate lift over 0..1 pingpong
+"),
+        )
+    };
+    let build = |keep: &str| {
+        let out = aitna_wasm::realize_glb(&source(keep), "x.aitna", "", None, None, keys());
+        parse_glb(&out.glb())
+    };
+    let both = build("ab");
+    assert_eq!(both.doc["meshes"].as_array().unwrap().len(), 1, "the parts are copies");
+    for part in ["a", "b"] {
+        let alone = build(part);
+        let rest = world_corners(&both, part);
+        let mut moved: f64 = 0.0;
+        for k in 0..=8 {
+            let (p, q) = [&both, &alone].map(|g| world_corners(&posed(g, k as f64 / 8.0), part)).into();
+            assert_eq!(p.len(), q.len());
+            for ((p, q), r) in p.iter().zip(&q).zip(&rest) {
+                assert!((0..3).all(|i| (p[i] - q[i]).abs() < 1e-6), "{part} {k}: {p:?} {q:?}");
+                moved = moved.max((0..3).map(|i| (p[i] - r[i]).abs()).fold(0.0, f64::max));
+            }
+        }
+        assert!(moved > 0.2, "{part} moves: {moved}");
+    }
+}
+
+/// The file with its nodes at one key of each channel, at the fraction `at` of the keys.
+fn posed(g: &Glb, at: f64) -> Glb {
+    let mut out = Glb { doc: g.doc.clone(), bin: g.bin.clone() };
+    for a in g.doc["animations"].as_array().unwrap() {
+        for c in a["channels"].as_array().unwrap() {
+            let s = &a["samplers"][c["sampler"].as_u64().unwrap() as usize];
+            let vals = read_f32(g, s["output"].as_u64().unwrap() as usize);
+            let path = c["target"]["path"].as_str().unwrap();
+            let width = if path == "rotation" { 4 } else { 3 };
+            let k = ((vals.len() / width - 1) as f64 * at).round() as usize;
+            let node = c["target"]["node"].as_u64().unwrap() as usize;
+            out.doc["nodes"][node][path] = serde_json::json!(vals[width * k..width * (k + 1)]);
+        }
+    }
+    out
+}
+
+/// A textured box has 36 corners and 24 vertices: three at each point, one for each face.
+#[test]
+fn equal_corners_of_a_textured_part_are_one_vertex() {
+    let src = "x = shape {\n  \
+               let grain = material(roughness: texture(pattern: noise, scale: 4))\n  \
+               part a = cube(1)\n  finish a with:grain\n}\n";
+    let (glb, _) = realize_src(src, "x", None);
+    let prim = |i: usize| glb.doc["meshes"][i]["primitives"][0].clone();
+    let at = |a: &str| glb.doc["accessors"][prim(0)["attributes"][a].as_u64().unwrap() as usize].clone();
+    assert_eq!(read_indices(&glb, &prim(0)).len(), 36);
+    for a in ["POSITION", "NORMAL", "TEXCOORD_0"] {
+        assert_eq!(at(a)["count"], 24, "{a}");
+    }
 }
 
 /// A part that the COMPILE drops never becomes a part of the IR, and the review names it as

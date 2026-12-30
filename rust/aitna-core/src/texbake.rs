@@ -67,7 +67,7 @@ impl Image {
     }
 }
 
-/// The seven pattern kinds a `TextureDef` can name, plus the loud marker the
+/// The eight pattern kinds a `TextureDef` can name, plus the loud marker the
 /// reference shows for an image it could not load.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -78,6 +78,8 @@ pub enum Kind {
     Wave,
     Noise,
     Gradient,
+    /// Growth rings about the normal of the frame.
+    Rings,
     /// `_missing_checker` — magenta and near-black at scale 8. RESEARCH.md:
     /// "A failed image import renders MAGENTA/black, not a silent flat colour."
     MissingTexture,
@@ -93,6 +95,7 @@ impl Kind {
             Kind::Wave => "wave",
             Kind::Noise => "noise",
             Kind::Gradient => "gradient",
+            Kind::Rings => "rings",
             Kind::MissingTexture => "missing_texture",
         }
     }
@@ -124,6 +127,62 @@ pub struct TexSpec {
     /// metres, `scale` = `1 / pitch`. False for a `scale:` leaf, which reads the
     /// part's bounding box.
     pub metric: bool,
+    /// `frame:` — `[origin, normal, up]` of the SOLID reading, or `None` for the
+    /// default frame.
+    pub frame: Option<[[f64; 3]; 3]>,
+    /// `stretch:` — how many times longer the SOLID reading is along the normal of
+    /// the frame. 1 for a leaf that states none.
+    pub stretch: f64,
+}
+
+/// The frame of a leaf that states none: `[origin, normal, up]`.
+const DEFAULT_FRAME: [[f64; 3]; 3] = [[0.0; 3], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]];
+
+/// The axes `(y × z, y, z)` of a frame `[origin, z, y]`.
+fn turn([_, z, y]: [[f64; 3]; 3]) -> [[f64; 3]; 3] {
+    let x = [
+        y[1] * z[2] - y[2] * z[1],
+        y[2] * z[0] - y[0] * z[2],
+        y[0] * z[1] - y[1] * z[0],
+    ];
+    [x, y, z]
+}
+
+impl TexSpec {
+    /// How fast the SOLID reading changes along each texture-space axis, as a share of its rate
+    /// with no `stretch:`; 0 is an axis with no pattern. A `wave` in the default frame is
+    /// `[1, 0, 0]`. A fibre along `X` with `stretch: 30` is `[1/30, 1, 1]`.
+    pub fn rates(&self) -> [f64; 3] {
+        let axes = turn(self.frame.unwrap_or(DEFAULT_FRAME));
+        let long = 1.0 / self.stretch;
+        let own = match self.kind {
+            Kind::Wave => [0.0, 0.0, long],
+            Kind::Rings => [1.0, 1.0, 0.0],
+            _ => [1.0, 1.0, long],
+        };
+        [0, 1, 2].map(|k| {
+            let r = (0..3)
+                .map(|i| (own[i] * axes[i][k]).powi(2))
+                .sum::<f64>()
+                .sqrt();
+            // the rounding of a right angle is not a pattern
+            if r > 1e-6 {
+                r
+            } else {
+                0.0
+            }
+        })
+    }
+
+    /// The origin of the frame and its axes `(y × z, y, z)`, for a SOLID reading that is
+    /// not the default one.
+    pub(crate) fn axes(&self) -> Option<([f64; 3], [[f64; 3]; 3])> {
+        if self.frame.is_none() && self.stretch == 1.0 {
+            return None;
+        }
+        let f = self.frame.unwrap_or(DEFAULT_FRAME);
+        Some((f[0], turn(f)))
+    }
 }
 
 /// The seamless metric TILE a `pitch:` leaf bakes: `(scale, period, tile_m)`.
@@ -150,7 +209,7 @@ pub fn metric_tile(kind: Kind, pitch: f64) -> Option<(f64, i32, f64)> {
         Kind::Grid => (1.0, 0),
         Kind::Dots | Kind::Voronoi | Kind::Noise => (8.0, 8),
         Kind::Wave => (std::f64::consts::PI * std::f64::consts::PI / 10.0, 0),
-        Kind::Gradient | Kind::MissingTexture => return None,
+        Kind::Gradient | Kind::Rings | Kind::MissingTexture => return None,
     };
     Some((scale, period, scale * p))
 }
@@ -233,6 +292,8 @@ pub fn missing_marker() -> TexSpec {
         period: 0,
         tile_m: None,
         metric: false,
+        frame: None,
+        stretch: 1.0,
     }
 }
 
@@ -296,6 +357,7 @@ fn spec_from_def_in(t: &Value, image_loads: bool, metric: bool) -> Option<TexSpe
         "voronoi" => Kind::Voronoi,
         "wave" => Kind::Wave,
         "noise" => Kind::Noise,
+        "rings" => Kind::Rings,
         // gradient, and any unrecognised word, land here — the reference's
         // final `else` branch does the same.
         _ => Kind::Gradient,
@@ -333,6 +395,10 @@ fn spec_from_def_in(t: &Value, image_loads: bool, metric: bool) -> Option<TexSpe
         period,
         tile_m,
         metric: pitch.is_some(),
+        frame: t
+            .get("frame")
+            .and_then(|f| serde_json::from_value(f.clone()).ok()),
+        stretch: t.get("stretch").and_then(Value::as_f64).unwrap_or(1.0),
     })
 }
 
@@ -442,8 +508,8 @@ fn mix3(a: [f64; 3], b: [f64; 3], t: f64) -> [f64; 3] {
 }
 
 /// The pattern, evaluated at one point of the texture's coordinate space.
-/// Returns LINEAR RGB.
-pub(crate) fn sample(spec: &TexSpec, x: f64, y: f64) -> [f64; 3] {
+/// Returns LINEAR RGB. `phase` moves the bands of a `wave` or of `rings`, 1 for one band.
+fn sample_phased(spec: &TexSpec, x: f64, y: f64, phase: f64) -> [f64; 3] {
     let s = spec.scale;
     let c = match spec.kind {
         Kind::Checker | Kind::MissingTexture => {
@@ -473,8 +539,22 @@ pub(crate) fn sample(spec: &TexSpec, x: f64, y: f64) -> [f64; 3] {
             mix3(spec.base, spec.accent, d)
         }
         Kind::Wave => {
-            let f = 0.5 + 0.5 * libm::sin(x * s * 20.0 / std::f64::consts::PI);
+            let f = 0.5
+                + 0.5
+                    * libm::sin(
+                        x * s * 20.0 / std::f64::consts::PI + 2.0 * std::f64::consts::PI * phase,
+                    );
             mix3(spec.base, spec.accent, f.clamp(0.0, 1.0))
+        }
+        // about the middle of the region
+        Kind::Rings => {
+            let (dx, dy) = ((x - 0.5) * s, (y - 0.5) * s);
+            let f = saw((dx * dx + dy * dy).sqrt() + phase);
+            if spec.two_tone {
+                mix3(spec.base, spec.accent, f)
+            } else {
+                [f, f, f]
+            }
         }
         Kind::Noise => {
             let f = fbm(x * s, y * s, spec.period);
@@ -644,6 +724,9 @@ const WAVE_CYCLES: f64 = 10.0 / (std::f64::consts::PI * std::f64::consts::PI);
 /// axis whose span is 0.
 pub fn solid_coord(spec: &TexSpec, p: [f64; 3], lo: [f64; 3], span: [f64; 3]) -> [f64; 3] {
     let s = spec.scale;
+    if let Some((c, axes)) = spec.axes() {
+        return framed_coord(spec, c, axes, p, lo, span);
+    }
     let g = if spec.metric {
         p
     } else {
@@ -659,9 +742,43 @@ pub fn solid_coord(spec: &TexSpec, p: [f64; 3], lo: [f64; 3], span: [f64; 3]) ->
     [g[1] * s, g[2] * s, g[0] * s]
 }
 
+/// [`solid_coord`] of a leaf with a `frame:` (`texfield.framed_coord`): the frame
+/// has the origin `c`, and the axes `a` = (y × z, y, z) with z its normal and y its
+/// up. A `pitch:` leaf reads `q_i = a_i · (p − c) · s`. A `scale:` leaf reads the box
+/// of the part as the axes see it: `a_i · p` mapped to `[0, 1]` over the eight corners
+/// of the box. So its origin has no effect. `stretch:` divides the coordinate along the
+/// normal.
+fn framed_coord(
+    spec: &TexSpec,
+    c: [f64; 3],
+    axes: [[f64; 3]; 3],
+    p: [f64; 3],
+    lo: [f64; 3],
+    span: [f64; 3],
+) -> [f64; 3] {
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let mut q = axes.map(|a| {
+        if spec.metric {
+            return dot(a, [p[0] - c[0], p[1] - c[1], p[2] - c[2]]) * spec.scale;
+        }
+        let t = dot(a, [p[0] - lo[0], p[1] - lo[1], p[2] - lo[2]]);
+        let e = [a[0] * span[0], a[1] * span[1], a[2] * span[2]];
+        let low = e[0].min(0.0) + e[1].min(0.0) + e[2].min(0.0);
+        let wide = e[0].abs() + e[1].abs() + e[2].abs();
+        (if wide <= 1e-12 { 0.5 } else { (t - low) / wide }) * spec.scale
+    });
+    q[2] /= spec.stretch;
+    q
+}
+
+/// The field of `rings` at `t` rings: 0 at the start of a ring, up to 1 at its end.
+fn saw(t: f64) -> f64 {
+    t - t.floor()
+}
+
 /// The SOLID reading of a leaf at the kernel coordinate `q` ([`solid_coord`]).
-/// Returns LINEAR RGB. The colour and `range:` rules are those of [`sample`].
-pub(crate) fn sample3(spec: &TexSpec, q: [f64; 3]) -> [f64; 3] {
+/// Returns LINEAR RGB. The colour, `range:` and `phase` rules are those of [`sample`].
+fn sample3_phased(spec: &TexSpec, q: [f64; 3], phase: f64) -> [f64; 3] {
     let lattice = matches!(
         spec.kind,
         Kind::Checker
@@ -709,7 +826,15 @@ pub(crate) fn sample3(spec: &TexSpec, q: [f64; 3]) -> [f64; 3] {
             let d = voronoi_f1_3(x, y, z, 1.0).clamp(0.0, 1.0);
             mix3(spec.base, spec.accent, d)
         }
-        Kind::Wave => mix3(spec.base, spec.accent, band(z * WAVE_CYCLES)),
+        Kind::Wave => mix3(spec.base, spec.accent, band(z * WAVE_CYCLES + phase)),
+        Kind::Rings => {
+            let f = saw((x * x + y * y).sqrt() + phase);
+            if spec.two_tone {
+                mix3(spec.base, spec.accent, f)
+            } else {
+                [f, f, f]
+            }
+        }
         Kind::Noise => {
             let f = fbm3(x, y, z);
             if spec.two_tone {
@@ -824,7 +949,7 @@ impl From<Option<u32>> for TexRes {
 /// enough while it holds [`AUTO_HOLD`] of the need; a finer pattern gets a larger one.
 pub fn auto_resolution(spec: &TexSpec) -> u32 {
     let per_repeat = match spec.kind {
-        Kind::Noise | Kind::Wave => 48.0,
+        Kind::Noise | Kind::Wave | Kind::Rings => 48.0,
         Kind::Grid | Kind::Dots | Kind::Voronoi => 40.0,
         Kind::Checker | Kind::Gradient | Kind::MissingTexture => 28.0,
     };
@@ -1500,6 +1625,9 @@ pub enum TexNode {
     Const([f64; 3]),
     /// A procedural leaf, or the missing-texture marker.
     Leaf(TexSpec),
+    /// `phase: f` on a `wave` or a `rings` leaf (the first node): the field `f` moves its
+    /// bands, 1 for one whole band.
+    Phase(Box<TexNode>, Box<TexNode>),
     /// An image leaf with its reconstruction filter.
     Image(Arc<ImageGrid>, Filter),
     /// `mix(a, b, m)(x, y) = a + L(m)·(b − a)`, per component.
@@ -1545,7 +1673,9 @@ impl TexNode {
         match self {
             TexNode::Const(_) | TexNode::Leaf(_) | TexNode::Image(..) => Vec::new(),
             TexNode::Mix(a, b, m) => vec![a, b, m],
-            TexNode::Mul(a, b) | TexNode::Add(a, b) | TexNode::Sub(a, b) => vec![a, b],
+            TexNode::Mul(a, b) | TexNode::Add(a, b) | TexNode::Sub(a, b) | TexNode::Phase(a, b) => {
+                vec![a, b]
+            }
             TexNode::Smoothstep(t, ..) | TexNode::Clamp(t, ..) | TexNode::Remap(t, ..) => vec![t],
         }
     }
@@ -1582,10 +1712,18 @@ impl TexNode {
         match self {
             TexNode::Leaf(s)
                 if s.metric
-                    && matches!(s.kind, Kind::Wave | Kind::Noise | Kind::Checker)
-                    && 1.0 / s.scale < 0.5 * texel =>
+                    && matches!(
+                        s.kind,
+                        Kind::Wave | Kind::Noise | Kind::Checker | Kind::Rings
+                    )
+                    && if s.kind == Kind::Wave {
+                        s.stretch
+                    } else {
+                        s.stretch.min(1.0)
+                    } / s.scale
+                        < 0.5 * texel =>
             {
-                let mid = if s.kind == Kind::Noise && !s.two_tone {
+                let mid = if matches!(s.kind, Kind::Noise | Kind::Rings) && !s.two_tone {
                     [0.5; 3]
                 } else {
                     mix3(s.base, s.accent, 0.5)
@@ -1596,6 +1734,7 @@ impl TexNode {
                 })
             }
             TexNode::Const(_) | TexNode::Leaf(_) | TexNode::Image(..) => self.clone(),
+            TexNode::Phase(x, y) => TexNode::Phase(b(x), b(y)),
             TexNode::Mix(x, y, m) => TexNode::Mix(b(x), b(y), b(m)),
             TexNode::Mul(x, y) => TexNode::Mul(b(x), b(y)),
             TexNode::Add(x, y) => TexNode::Add(b(x), b(y)),
@@ -1612,6 +1751,7 @@ impl TexNode {
         match self {
             TexNode::Const(_) | TexNode::Image(..) => self.clone(),
             TexNode::Leaf(s) => TexNode::Leaf(s.clone().for_chart()),
+            TexNode::Phase(x, y) => TexNode::Phase(b(x), b(y)),
             TexNode::Mix(x, y, m) => TexNode::Mix(b(x), b(y), b(m)),
             TexNode::Mul(x, y) => TexNode::Mul(b(x), b(y)),
             TexNode::Add(x, y) => TexNode::Add(b(x), b(y)),
@@ -1728,7 +1868,7 @@ impl TreeBuilder<'_> {
                     let args = o.get("args").and_then(Value::as_array);
                     let arity = match op {
                         "mix" | "smoothstep" | "clamp" | "remap" => 3,
-                        "mul" | "add" | "sub" => 2,
+                        "mul" | "add" | "sub" | "phase" => 2,
                         _ => return Err(format!("unknown texture operation `{op}`")),
                     };
                     let a = match args {
@@ -1745,6 +1885,15 @@ impl TreeBuilder<'_> {
                         "mul" => Ok(TexNode::Mul(kid(0)?, kid(1)?)),
                         "add" => Ok(TexNode::Add(kid(0)?, kid(1)?)),
                         "sub" => Ok(TexNode::Sub(kid(0)?, kid(1)?)),
+                        "phase" => {
+                            let leaf = kid(0)?;
+                            if !matches!(*leaf, TexNode::Leaf(_)) {
+                                return Err(
+                                    "the texture operation `phase` moves a pattern leaf".into()
+                                );
+                            }
+                            Ok(TexNode::Phase(leaf, kid(1)?))
+                        }
                         _ => {
                             let t = kid(0)?;
                             let num = |v: &Value| {
@@ -1909,6 +2058,24 @@ pub fn sample_node(n: &TexNode, x: f64, y: f64) -> [f64; 3] {
     )
 }
 
+#[cfg(test)]
+pub(crate) fn sample(spec: &TexSpec, x: f64, y: f64) -> [f64; 3] {
+    sample_phased(spec, x, y, 0.0)
+}
+
+#[cfg(test)]
+pub(crate) fn sample3(spec: &TexSpec, q: [f64; 3]) -> [f64; 3] {
+    sample3_phased(spec, q, 0.0)
+}
+
+/// A leaf at one surface sample, with its bands moved by `phase`.
+fn leaf_at(spec: &TexSpec, s: &Sample, phase: f64) -> [f64; 3] {
+    match &s.solid {
+        Some(at) => sample3_phased(spec, solid_coord(spec, at.p, at.lo, at.span), phase),
+        None => sample_phased(spec, s.puv[0], s.puv[1], phase),
+    }
+}
+
 /// The value of a texture expression at one surface sample `s`, as linear
 /// RGB. A procedural leaf takes the SOLID reading when `s.solid` is set, else
 /// the 2-D reading at `s.puv`; an image leaf reads `s.uv`.
@@ -1919,9 +2086,10 @@ pub fn sample_node_at(n: &TexNode, s: &Sample) -> [f64; 3] {
     };
     match n {
         TexNode::Const(c) => *c,
-        TexNode::Leaf(spec) => match &s.solid {
-            Some(at) => sample3(spec, solid_coord(spec, at.p, at.lo, at.span)),
-            None => sample(spec, s.puv[0], s.puv[1]),
+        TexNode::Leaf(spec) => leaf_at(spec, s, 0.0),
+        TexNode::Phase(leaf, by) => match &**leaf {
+            TexNode::Leaf(spec) => leaf_at(spec, s, luminance(sample_node_at(by, s))),
+            other => sample_node_at(other, s),
         },
         TexNode::Image(grid, filter) => grid.sample(*filter, s.uv[0], s.uv[1]),
         TexNode::Mix(a, b, m) => {
@@ -2099,37 +2267,72 @@ pub fn bake_normal(node: &TexNode, px: u32, unit_m: f64) -> Image {
 /// texels give a smooth band and a slope that the 8-bit normal map holds.
 pub const STRIP_PX: u32 = 128;
 
+/// The largest number of texels along a strip that holds several waves.
+pub const STRIP_MAX_PX: u32 = 4096;
+
+/// The rows of a strip of `px` texels. All rows are equal, so a long strip has few.
+fn strip_rows(px: u32) -> u32 {
+    if px == STRIP_PX {
+        px
+    } else {
+        4
+    }
+}
+
 /// The sub-samples along `t` for each texel of a strip.
 pub const STRIP_SUBSAMPLES: u32 = 4;
 
 impl TexNode {
-    /// The repeat count `1 / pitch` of a tree that a strip can hold, or `None`.
-    /// A tree qualifies when it has a procedural leaf and every leaf is a
-    /// `wave` with a `pitch:` of the same value, and it holds no image leaf. The
-    /// operations of the tree act point by point, so the tree is then a
-    /// function of `t` alone.
+    /// The repeat count of a tree that a strip can hold, or `None`
+    /// ([`TexNode::strip_layout`]).
     pub fn strip_scale(&self) -> Option<f64> {
-        fn walk(n: &TexNode, scale: &mut Option<f64>) -> bool {
+        self.strip_layout().map(|(scale, _)| scale)
+    }
+
+    /// The repeat count of the strip that holds this tree, and its texels, or `None`.
+    ///
+    /// A tree qualifies when it has a procedural leaf, every leaf is a `wave` with a
+    /// `pitch:` in the default frame, and it has no image leaf and no `phase`. The operations of the tree act point by
+    /// point, so the tree is then a function of `X` alone. One period of the strip is
+    /// the shortest length that holds a whole number of repeats of EACH wave. A strip
+    /// has at most [`STRIP_MAX_PX`] texels and at least 4 for one repeat of the finest
+    /// wave, so pitches with no short common period have no strip.
+    pub fn strip_layout(&self) -> Option<(f64, u32)> {
+        fn walk(n: &TexNode, scales: &mut Vec<f64>) -> bool {
             match n {
                 TexNode::Const(_) => true,
-                TexNode::Image(..) => false,
+                TexNode::Image(..) | TexNode::Phase(..) => false,
                 TexNode::Leaf(s) => {
-                    if s.kind != Kind::Wave || !s.metric {
-                        return false;
-                    }
-                    match scale {
-                        Some(k) => k.to_bits() == s.scale.to_bits(),
-                        None => {
-                            *scale = Some(s.scale);
-                            true
-                        }
-                    }
+                    scales.push(s.scale);
+                    s.kind == Kind::Wave && s.metric && s.axes().is_none()
                 }
-                _ => n.children().into_iter().all(|c| walk(c, scale)),
+                _ => n.children().into_iter().all(|c| walk(c, scales)),
             }
         }
-        let mut scale = None;
-        walk(self, &mut scale).then_some(scale).flatten()
+        let mut scales = Vec::new();
+        if !walk(self, &mut scales) || scales.is_empty() {
+            return None;
+        }
+        let low = scales.iter().copied().fold(f64::INFINITY, f64::min);
+        let high = scales.iter().copied().fold(0.0, f64::max);
+        for k in 1..=STRIP_MAX_PX / 4 {
+            let base = low / f64::from(k);
+            let repeats = high / base;
+            if repeats * 4.0 > f64::from(STRIP_MAX_PX) {
+                return None;
+            }
+            let whole = |s: &f64| (s / base - (s / base).round()).abs() < 1e-6;
+            if scales.iter().all(whole) {
+                let repeats = repeats.round() as u32;
+                let px = if repeats == 1 {
+                    STRIP_PX
+                } else {
+                    (repeats * 8).next_power_of_two()
+                };
+                return Some((base, px.clamp(STRIP_PX, STRIP_MAX_PX)));
+            }
+        }
+        None
     }
 }
 
@@ -2155,10 +2358,10 @@ fn strip_eval(node: &TexNode, scale: f64, t: f64) -> [f64; 3] {
     )
 }
 
-/// A strip raster: `STRIP_PX` texels along `t`, all rows equal, from `f(t)`
+/// A strip raster: `px` texels along `t`, all rows equal, from `f(t)`
 /// averaged over [`STRIP_SUBSAMPLES`] sub-samples. A colour slot writes sRGB.
-fn bake_strip_with(color: bool, f: impl Fn(f64) -> [f64; 3]) -> Image {
-    let n = STRIP_PX as usize;
+fn bake_strip_with(px: u32, color: bool, f: impl Fn(f64) -> [f64; 3]) -> Image {
+    let n = px as usize;
     let mut row = Vec::with_capacity(n * 3);
     for i in 0..n {
         let mut acc = [0.0f64; 3];
@@ -2174,27 +2377,35 @@ fn bake_strip_with(color: bool, f: impl Fn(f64) -> [f64; 3]) -> Image {
             row.push(if color { srgb(v) } else { linear8(v) });
         }
     }
-    let mut rgb = Vec::with_capacity(n * n * 3);
-    for _ in 0..n {
+    let mut rgb = Vec::with_capacity(n * strip_rows(px) as usize * 3);
+    for _ in 0..strip_rows(px) {
         rgb.extend_from_slice(&row);
     }
     Image {
-        w: STRIP_PX,
-        h: STRIP_PX,
+        w: px,
+        h: strip_rows(px),
         rgb,
     }
 }
 
 /// The strip of a colour or scalar tree (see [`TexNode::strip_scale`]).
 pub fn bake_strip(node: &TexNode, scale: f64, color: bool) -> Image {
-    bake_strip_with(color, |t| strip_eval(node, scale, t))
+    let px = node.strip_layout().map_or(STRIP_PX, |l| l.1);
+    bake_strip_with(px, color, |t| strip_eval(node, scale, t))
 }
 
 /// The strip of the packed metallic-roughness texture: G is the luminance of
 /// `rough`, B the luminance of `metal`, and a channel with no tree writes 1.0.
 pub fn bake_strip_mr(rough: Option<&TexNode>, metal: Option<&TexNode>, scale: f64) -> Image {
     let l = |n: Option<&TexNode>, t: f64| n.map_or(1.0, |n| luminance(strip_eval(n, scale, t)));
-    bake_strip_with(false, |t| [0.0, l(rough, t), l(metal, t)])
+    let px = [rough, metal]
+        .into_iter()
+        .flatten()
+        .filter_map(TexNode::strip_layout)
+        .map(|l| l.1)
+        .max()
+        .unwrap_or(STRIP_PX);
+    bake_strip_with(px, false, |t| [0.0, l(rough, t), l(metal, t)])
 }
 
 /// The normal-map strip of a height tree. The tangent is `+u`, which is `+X`
@@ -2202,7 +2413,8 @@ pub fn bake_strip_mr(rough: Option<&TexNode>, metal: Option<&TexNode>, scale: f6
 /// per metre of `X`: the central difference of the height over ½ texel each
 /// way, divided by the length of that span in metres ([`BUMP_RELIEF_M`]).
 pub fn bake_strip_normal(node: &TexNode, scale: f64) -> Image {
-    let n = STRIP_PX as usize;
+    let px = node.strip_layout().map_or(STRIP_PX, |l| l.1);
+    let n = px as usize;
     let e = 0.5 / n as f64;
     let m = strip_period_m(scale);
     let h = |t: f64| luminance(strip_eval(node, scale, t));
@@ -2212,13 +2424,13 @@ pub fn bake_strip_normal(node: &TexNode, scale: f64) -> Image {
         let dh = (h(t + e) - h(t - e)) / (2.0 * e);
         row.extend_from_slice(&normal_rgb(slope_of(dh, m), 0.0));
     }
-    let mut rgb = Vec::with_capacity(n * n * 3);
-    for _ in 0..n {
+    let mut rgb = Vec::with_capacity(n * strip_rows(px) as usize * 3);
+    for _ in 0..strip_rows(px) {
         rgb.extend_from_slice(&row);
     }
     Image {
-        w: STRIP_PX,
-        h: STRIP_PX,
+        w: px,
+        h: strip_rows(px),
         rgb,
     }
 }
@@ -2431,7 +2643,23 @@ mod tests {
             Box::new(wave_tree(0.02)),
             Box::new(TexNode::Const([0.5; 3])),
         );
-        assert!(two.strip_scale().is_none(), "two pitches have two periods");
+        let (scale, px) = two
+            .strip_layout()
+            .expect("0.01 and 0.02 have the period 0.02");
+        assert_eq!((scale, px), (wave_tree(0.02).strip_scale().unwrap(), 128));
+        let mix = |a: f64, b: f64| {
+            let half = Box::new(TexNode::Const([0.5; 3]));
+            TexNode::Mix(Box::new(wave_tree(a)), Box::new(wave_tree(b)), half)
+        };
+        // 0.2 m holds 953 repeats of the first and 77 of the second
+        assert_eq!(
+            mix(0.2 / 953.0, 0.2 / 77.0).strip_layout().map(|l| l.1),
+            Some(4096)
+        );
+        assert!(
+            mix(0.0007, 0.00039117).strip_scale().is_none(),
+            "no short common period"
+        );
     }
 
     #[test]

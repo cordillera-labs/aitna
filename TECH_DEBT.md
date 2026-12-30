@@ -2532,6 +2532,9 @@ texels it asks for (`density_held < 1` in the review's `texture_bake.atlases`). 
 holds them exactly. **Exit:** a per-profile cap above 1024, or a tile per axis-aligned
 plane for the periodic kinds (`checker`, `grid`). Not built.
 
+A `pitch:` wave with a `frame:` has no strip either, because the strip coordinate is the
+object X. **Exit:** give the strip the coordinate `n̂·(p − c)` of the frame.
+
 ## The strip normal of a `wave` is too strong on a tilted face (2026-10-22)
 
 The strip normal map holds the slope along the strip direction as if the face were
@@ -2994,11 +2997,11 @@ does not hold a contract.
 ## `--texel-size` is in the Rust exporter only (2026-12-29)
 
 `aitna export glb --texel-size LENGTH` lays out the raster by a texel length
-(`atlas::Atlas::layout_texel`). `aitna/bpy/bake.py`, the Python twin of the bake, has the
-layout of at most 1024 px only, and not the larger raster of a fine pattern (`AUTO_HOLD`), so `grammar_freeze/texture_equiv.py` grades the default layout only.
+(`atlas::Atlas::layout_texel`). `aitna/bpy/bake.py`, the Python twin of the bake, has that layout and
+the automatic size (`auto_layout`), and no option for a texel length.
 Blender renders the pattern itself and needs no raster, so its picture does not change.
 
-**Exit:** port `layout_texel` and `density_texel` to `bake.py`, and give `texture_equiv.py` a
+**Exit:** port `density_texel` to `bake.py`, and give `texture_equiv.py` a
 texel length, if the Python side gets an export that a user runs.
 
 ## No corpus gate reads the speedway (2026-12-29)
@@ -3038,3 +3041,57 @@ gone. With the three lints allowed, the whole workspace and its tests are clean.
 **Exit:** `let _ = usage();`, the boolean as one expression, and for the literals either the constant
 of `std` or an `allow` with a reason. `relief.rs` has fewer digits than the constant, so a change there
 can move a baked picture.
+
+## Limits of the part motions in a clip (2026-12-29, AF-303)
+
+- **A pattern under a scale.** A `pitch:`, the wood grain and the marble have a size in metres. A build at another
+  scale gives more cells of that size. In a clip the pattern stretches with the part, because the UVs are in the
+  mesh. **Exit:** none for a picture in a GLB; the review can say it.
+- **A step smaller than 2 %** of the whole motion of the part can slide between two keys. The search for steps and
+  quick turns looks at one point between each two keys. **Exit:** the signature of `branch.rs` for each compile.
+- **A motion shorter than one key** can be lost, for example a pulse of 32 ms in a loop of 1.6 s. A joint with such
+  a pulse does not reach its full height either. **Exit:** more keys (`--keys-per-second`), or the same signature.
+- **Two moving steps.** `rotz(w) |> scale(…)` with a moving turn and a moving size is a shear, and the part
+  loses both motions. **Exit:** two nodes, one for each step of the chain.
+
+## A `weld(…, fillet:)` is too full in a slot that ends narrow (2026-12-29)
+
+The fillet is measured from a hidden surface, which `Soft::close` extracts with a step of a fifth of the
+radius. Where two grown parts meet at a small angle, the slot between them is narrower than the step near
+its end, and the hidden surface stops before that end. MEASURED on the four arms of `coral_heatsink`, whose
+true volume is near 0.0710: 0.0716 (+0.9 %) with the present step and 0.0713 with a half of it, when the lattice is not aligned with the form. The error is
+first order in the step. The asset itself has 0.0708, because a lattice plane lies nearly in each slot. A form
+that is not symmetric about the frame does not have that luck (RESEARCH, "A root search ends on the surface").
+
+A sharp rim has the same limit. The tip of a rim of 56° that lies between two lattice planes loses up to
+0.8 of a step. At a sharp corner of a blended box a triangle can turn exactly 18°, the limit of the fold rule, and
+the corner is then chipped by about one step.
+
+**Exit:** refine the hidden lattice only in the cells near such a slot, or compute the line where the grown
+surfaces meet and measure the distance to it. A half step everywhere costs four times the triangles.
+
+## The contact tolerance grows with the scene, and `I-LOOSE` stops at 600 pieces (2026-12-29)
+
+`contact_eps` is 0.003 of the diagonal of the scene. On an asset of 1 m that is 3 mm. On the
+speedway, with its hills, it is 9.3 m. So `W-FLOAT` there reports only a part that is more than 9.3 m
+from all others, and a part 5 m in the air gives nothing. `I-LOOSE` says that two parts touch when
+they have a gap. It also does not run on a model of more than 600 separate pieces, and says nothing
+about it. A `not_run` row is the honest form, but the tests of three showcases ask for a complete
+review, and the exit below makes the row unnecessary.
+
+**Measured, and not built:** a tolerance of 0.003 of the diagonal of the SMALLER part of each pair,
+with the ground rule as it is, in the Rust core over 353 files at the `animation` tier.
+
+- 81 rows of `I-LOOSE` go away in 16 files. All 81 pairs have a gap, from 1.5 mm to 45 mm, so the
+  rows were false.
+- 3 rows of `W-FLOAT` arrive, and they are true: `wheel__rim` of `valve_stand` (gap 1.6 mm),
+  `display_screen` of `console` (5 mm) and `kerb_stripes` of `banked_racetrack` (45 mm).
+- The speedway stays silent.
+- `I-LOOSE` without its limit then gives no row on the three corpus models over 600 pieces. With the
+  tolerance of today it gives a false one on `portal_harbor_crane`: `boom_head` and `falls_d` are
+  8.5 mm apart.
+- The same tolerance in the ground rule is wrong: 26 more parts float, and nearly all of them stand on
+  the ground of a probe scene.
+
+**Exit:** the ruling is made (DECISIONS, "Contact is touch or overlap, with no share of a size"). The build of
+that rule removes the limit too.

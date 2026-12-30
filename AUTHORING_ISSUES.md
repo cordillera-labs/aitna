@@ -3446,7 +3446,8 @@ point, which is what `loop` says.
 
 **Kind:** file size · found with AF-111 (2026-12-28) · Rust `export glb`
 
-**STATUS — BUILT, not merged** (branch `perf/share-mesh`, 2026-12-29). It lands after 0.2.0. `map(count: 6) of { k: index -> leg(…) }` gives six legs whose
+**STATUS — FIXED (2026-12-29),** DECISIONS "Copies of a part share their vertices in the
+GLB". The hexapod is 1.46 MB for 3.23. `map(count: 6) of { k: index -> leg(…) }` gives six legs whose
 parts have equal geometry in their joint frames. The hexapod writes 146 meshes for 146
 nodes. The vertex and index data of the six legs take 2.03 MB of 3.36 MB, and one leg needs
 0.34 MB. The old hexapod did the same with 13 meshes.
@@ -4380,7 +4381,10 @@ with `rig = shape {`.
 **Kind:** gap in the gates · found when `texture_equiv --gate` was red on `main` for `sensor_tower`
 (2026-12-28)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-29).** `.github/workflows/gates.yml` runs the material, texture and animation
+gates, the generated files, the Python gate, the tests of `aitna-core`, and clippy. No job ran any of
+them on a pull request before, except single tests of `aitna-core`. Two generators found a difference and exited 0
+(`gen_conformance`, `gen_ast`); they exit 1 now.
 
 The gate compared 15 textures in Python with 19 in Rust. The product was right. The Python harvest
 compiled an asset without its folder, so an `import` did not resolve and its parts were skipped. The
@@ -5512,8 +5516,9 @@ checker can steer to `spread: a`.
 
 **Kind:** shape error, silent, both kernels · found in r53 on `ergonomic_saw_grip` (2026-12-29)
 
-**STATUS — OPEN, untriaged.** Each `smoothmin` meshes its result on a voxel of `0.18 k`, and the next
-one samples that mesh again. MEASURED against the field formula of the kernels on a 1 mm grid, with
+**STATUS — FIXED (2026-12-29).** A chain of `smoothmin` is one function now, and the kernels extract its surface
+once (DECISIONS, "A tree of soft operators is one function"). Before that, each `smoothmin` meshed its result on a
+voxel of `0.18 k`, and the next one sampled that mesh again. MEASURED against the field formula of the kernels on a 1 mm grid, with
 the volume of the faceted operands (`k: 0.012`, solids of 9 mm to 30 mm):
 
 | blends | formula | Rust | Blender |
@@ -5522,10 +5527,8 @@ the volume of the faceted operands (`k: 0.012`, solids of 9 mm to 30 mm):
 | 5 | 228.8 cm³ | -1.5 % | -2.5 % |
 | 9 | 303.1 cm³ | -2.2 % | -3.8 % |
 
-So the kernels also differ from each other, by 2.3 % after 12 blends. The cause is read from the code
-and from this pattern. A finer voxel is not measured yet. **Proposed fix.** A `smoothmin` of a
-`smoothmin` keeps the field, and the chain meshes one time at its end. The draft plan
-`2026-12-29-field-sort.md` (not ratified, and not on `main` yet) names the same hidden step.
+The kernels also differed from each other, by 2.3 % after 12 blends. They take the same steps now.
+`sdf.rs::a_long_chain_keeps_its_volume` holds it.
 
 ---
 
@@ -5755,11 +5758,10 @@ the arc at 90° only.
 
 **Kind:** checker hole, both checkers · found with the laws of the field algebra (2026-12-29)
 
-**STATUS — OPEN here; the blend session repairs it on `feat/rust-motion-clash`.**
-`smoothmin(sphere(1), sphere(1) |> scale((1, 1, 2)), k: 0.2)` passes, and the same two solids in the other
-order are `E-CAP`. `smoothmin(sphere(1), quad(1, 1), k: 0.2)` passes too, and a flat shape has no inside.
-That branch removes the test of `Field`, so a stretched solid blends as either operand. When it lands, add
-`smoothmin` to the laws SWAP of `generative_laws.py`.
+**STATUS — FIXED (2026-12-29).** Each solid is a legal operand on both sides, and a flat shape or a path is `E-SORT` on
+both sides. The laws SWAP of `generative_laws.py` hold it. Before that,
+`smoothmin(sphere(1), sphere(1) |> scale((1, 1, 2)), k: 0.2)` passed, and the same two solids in the other
+order were `E-CAP`. `smoothmin(sphere(1), quad(1, 1), k: 0.2)` passed too, and a flat shape has no inside.
 
 ---
 
@@ -5767,9 +5769,9 @@ That branch removes the test of `Field`, so a stretched solid blends as either o
 
 **Kind:** accepted and not built, loud · found with the laws of the field algebra (2026-12-29)
 
-**STATUS — `mesh` FIXED (2026-12-29), `field` and `bounds` OPEN.** `mesh(s)` is `E-UNBUILT`, as
-`superfrustum` is, and a `let mesh = …` stays legal. `feat/rust-motion-clash` builds `field(s)` in both
-kernels. `bounds(g)` has the same defect: the checkers accept it, and no kernel builds it. The
+**STATUS — `mesh` and `field` FIXED (2026-12-29), `bounds` OPEN.** `mesh(s)` is `E-UNBUILT`, as
+`superfrustum` is, and a `let mesh = …` stays legal. Both kernels build `field(s)` as the same
+solid. `bounds(g)` has the same defect: the checkers accept it, and no kernel builds it. The
 cheatsheet recommends it as an anchor.
 
 ---
@@ -6252,7 +6254,11 @@ such a rule, because a stand of more than 900 rows makes an array of more than 1
 
 **Kind:** wrong classification · Rust exporter
 
-**STATUS — OPEN, untriaged.** `car |> align(station(drive))` with an animated `drive` moves a
+**STATUS — FIXED 2026-12-29 in the Rust export and the live view, with AF-303.** The exporter reads
+the motion from the compiled part, so an `align` is the same as a `move`. The last sentence of the
+proposal (`up:` on `travel`) is not built. The report was:
+
+`car |> align(station(drive))` with an animated `drive` moves a
 rigid body. The exporter reports `W-ANIM-GEOM` ("rebuild the mesh per frame") and writes no
 motion, and the checker reports nothing. The cheatsheet allows a channel to feed "rigid
 transforms". The author then needs `travel` for the place and a second joint for the lean.
@@ -6268,6 +6274,11 @@ lean would make one joint of the two: `travel car to:rail`, with `up:` from a `f
 for 77 parts: trees, a wall, a car park. Nobody attaches a tree to a sheet of grass. An
 earlier version also had 19 `W-ZFIGHT`. They were real, and the asset has none now, but an
 author must find them between the others.
+
+**The false rows are gone (2026-12-29).** Above 600 separate pieces the review measured no contact, and
+it reported each unrelated part above the ground. It measures whole parts there now, in both kernels,
+and the speedway gets no `W-FLOAT`. What stays open is the opposite: the tolerance is 9.3 m on this
+scene (TECH_DEBT, "The contact tolerance grows with the scene").
 
 **Proposed fix.** A part that says that it is the ground (a word on the part, for a ruling).
 Things that stand on it or over it do not float.
@@ -6356,7 +6367,11 @@ one small curve: it shades smooth, and that looks like a side effect and not a p
 
 **Kind:** false advisory · Rust review (`review.rs::loft_cross_advisories`)
 
-**STATUS — OPEN, untriaged.** A thin tube around the track is a loft whose sections are closed
+**STATUS — FIXED (2026-12-29), both kernels.** The review takes the vertices at one position as one
+vertex, so the two sides of the seam are neighbours. The Python kernel gave no report for this ring,
+because Blender holds f32 positions, but its test had the same gap.
+
+A thin tube around the track is a loft whose sections are closed
 curves, and whose last section is the first one again. The review says that its wall passes through
 itself. It does not. The mesh of this ring has 240 triangles, each edge has two faces, and the signed
 volume is positive:
@@ -6443,6 +6458,29 @@ limit from a piece that continues a longer edge.
 
 ---
 
+## AF-244 — `smoothmin(a, b, k: 0)` blended by 0.05
+
+**Kind:** wrong geometry, silent, both kernels · found with the laws of the field algebra (2026-12-29)
+
+**STATUS — FIXED (2026-12-29), ruled by Alex.** Both evaluators read `named("k", 0.05) or 0.05`, and `0` is
+false in Python. So a parameter that took `k` to 0 gave a jump: the bulge got smaller, and at 0 it was back
+at 0.05. An explicit 0 stays 0 now, and both realizers build `a ∪ b` for it, with no lattice. One part of the
+corpus changed, `smoothmin_probe.zero_k`. `generative_mesh_laws.py` holds the two laws: `k: 0` is the union,
+and a very small `k` goes to it.
+
+---
+
+## AF-248 — `weld(…, k: r)` is accepted, and no kernel reads the `k:`
+
+**Kind:** an argument with no effect, silent, both kernels · found with AF-244 (2026-12-29)
+
+**STATUS — FIXED (2026-12-29).** `k:` on `weld`, `fuse` and `elbow` is `E-ARG`: "`k` is spelled `fillet`"
+(`vocab.RENAMED_ARGS`). No evaluator read the name, so `weld(…, k: 0.1)` had sharp seams and `elbow(…, k: 0.3)` had a
+sharp corner. The checkers gave only the note `I-FILLET`, which is retired. The signature cases did not see it, because
+`gen_signatures.HEADS` had `None` for that name. No committed asset used it.
+
+---
+
 ## AF-290 — `I-ARRAY` calls two layouts equal when only their `of` bodies differ
 
 **Kind:** wrong advice, both checkers · found with the fixtures of slice 0 of the symmetry plan (2026-12-29)
@@ -6472,3 +6510,57 @@ The signature that the lint compares (`checker._exact_sig`) does not hold the op
 list". The message names the form that the author wrote. Each other layout cycles through the list.
 
 **Proposed fix.** Let `map` cycle through the list as `linear` does, or refuse it in the checkers.
+
+---
+
+## AF-302 — a size that reads a joint value passes the checker, and the export has no such name
+
+**Kind:** a check that is not made · both kernels · found with an experiment on moving sizes (2026-12-29)
+
+**STATUS — FIXED 2026-12-29.** With `joint elbow = hinge fore to:… -> q: angle in 0..2 rest: 0`, the line
+`part muscle = sphere(1) |> scale((0.03, 0.03 * (1 + q), 0.1))` had no diagnostic. `aitna export glb` then said
+`unbound name 'q'`.
+
+**Fix.** Each expression that reads a DOF name is `E-DOF-DRIVER`, and the message gives the repair: one
+`param` that drives the joint and the size. No program of the corpus has the fault. A size that follows a
+joint is `-> q = bend` and `1 + bend`, and since AF-303 the export carries both motions.
+
+## AF-303 — an animated scale is not in the GLB
+
+**Kind:** a ratified rule that was not built · Rust exporter and live view · found with an experiment on
+moving sizes (2026-12-29)
+
+**STATUS — FIXED 2026-12-29.** `DECISIONS.md` says "scale animation → node SCALE channel". The exporter
+skipped such a channel with `W-ANIM-GEOM`, and the live view built the model again at 8 frames per second. A
+param that drove a joint AND a size, or a material AND a size, lost the size without a message.
+
+```aitna
+s = shape {
+  param beat: ratio in 0..1 = 0
+  part heart = sphere(0.1) |> scale((1, 1, 1 + 0.4 * beat)) |> move((0, 0, 0.3))
+  animate beat pingpong period: 1.2
+}
+```
+
+**Fix.** `part_motion.rs` (`DECISIONS.md`, "Animation lowers to node-TRS + morph weights"). A clip now has
+the tracks of each part that a channel moves, turns or scales, about the correct point. The live view gets a
+table of the same values, and it draws the parts at the full frame rate.
+
+The bake looks at each key with all channels together, and between the keys. So a short phase of a sequence, a
+motion that needs two channels (`q * w`), a quick turn and a step (`floor(4 * q)`) are exact too.
+
+**What stays reported.** `W-ANIM-GEOM` names the channel, the parts and the reason. Examples in the corpus: the
+legs of `millipede` change their shape, and a turning part under a moving scale is a shear.
+
+## AF-304 — `animate` with the name of a DOF moves nothing
+
+**Kind:** a documented spelling that does not work · both kernels · found with AF-303 (2026-12-29)
+
+**STATUS — OPEN, untriaged.** The cheatsheet says: "`animate <joint>` references the JOINT name (or its DOF
+name) — both resolve". With `joint turn = hinge hub to:… -> q: angle in 0..2 rest: 0`, `animate turn` moves the
+hub in the export, and `animate q` does not. The checker accepts both. The exporter says `W-ANIM-GEOM`: "`q`
+moves no part of the file". The same holds for a `spin` with an explicit clause (`-> turn: angle in …`), because
+its own loop has the name of the DOF. Corpus: `pipe_gate_valve`, `hull_probe`, `valve_stand`.
+
+**Proposed fix.** Find the joint by its DOF name in `resolve_channels` (`aitna/bpy/render.py`) and in its twin
+in `anim.rs`, in one commit, because `grammar_freeze/anim_equiv.py` compares the two.

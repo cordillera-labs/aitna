@@ -42,13 +42,15 @@ use aitna_core::anim::{
 use aitna_core::ast::StmtKind;
 use aitna_core::finish::{apply_finishes, PartIn, PartMaterials};
 use aitna_core::profile::{self, Profile};
-use aitna_core::realize::Mesh;
+use aitna_core::realize::{Mesh, Placed};
 use aitna_core::rigmath::{Joint, JointKind};
 use wasm_bindgen::prelude::*;
 
+mod merge;
 mod mesh_cache;
 mod pack;
 mod session;
+mod share;
 mod three;
 pub use session::BuildSession;
 pub use three::ThreeSceneOut;
@@ -61,6 +63,11 @@ struct PartOut {
     /// The joint that moves this part, or `None` for a static part.
     owner: Option<String>,
     mesh: Option<Mesh>,
+    /// The shape that `mesh` is a copy of, and its place.
+    shape: Option<aitna_core::realize::ShapeOf>,
+    /// The first part that this part shares its vertices with ([`share::mark`]); a first
+    /// part names itself. `None` for a part with no equal.
+    first: Option<usize>,
     /// The shading normal at each corner of each triangle of `mesh`
     /// (`aitna_core::shade::corner_normals`).
     normals: Vec<[[f64; 3]; 3]>,
@@ -563,19 +570,19 @@ struct Realized {
 type RealizePart =
     fn(&serde_json::Value, &[aitna_core::geo::Curve]) -> Result<Option<Shaded>, String>;
 
-/// A mesh, with the shading normal at each corner of each triangle
+/// A mesh at its place, with the shading normal at each corner of each triangle
 /// ([`aitna_core::shade::corner_normals`], a function of the mesh alone).
-type Shaded = (Mesh, Vec<[[f64; 3]; 3]>);
+type Shaded = (Placed, Vec<[[f64; 3]; 3]>);
 
-/// [`aitna_core::realize::realize_part`], and the normals of the mesh.
+/// [`aitna_core::realize::realize_part_in`] with no store, and the normals of the mesh.
 fn realize_shaded(
     geo: &serde_json::Value,
     curves: &[aitna_core::geo::Curve],
 ) -> Result<Option<Shaded>, String> {
-    let mesh = aitna_core::realize::realize_part(geo, curves)?;
-    Ok(mesh.map(|m| {
-        let normals = aitna_core::shade::corner_normals(&m);
-        (m, normals)
+    let placed = aitna_core::realize::realize_part_in(geo, curves, &mut |_, make| make())?;
+    Ok(placed.map(|p| {
+        let normals = aitna_core::shade::corner_normals(&p.mesh);
+        (p, normals)
     }))
 }
 
@@ -620,12 +627,14 @@ fn realize_parts(
         }))
         .unwrap_or_else(|panic| Err(format!("panic: {}", panic_message(&panic))));
         match realized {
-            Ok(Some((mesh, normals))) => parts.push(PartOut {
+            Ok(Some((placed, normals))) => parts.push(PartOut {
                 name,
                 part_id: p.id.clone(),
                 owner: p.owner.clone(),
                 normals,
-                mesh: Some(mesh),
+                mesh: Some(placed.mesh),
+                shape: Some(placed.shape),
+                first: None,
                 mats: None,
                 error: None,
             }),
@@ -636,6 +645,8 @@ fn realize_parts(
                 part_id: p.id.clone(),
                 owner: p.owner.clone(),
                 mesh: None,
+                shape: None,
+                first: None,
                 normals: Vec::new(),
                 mats: None,
                 error: Some(no_mesh_reason(&p.geo).into()),
@@ -645,6 +656,8 @@ fn realize_parts(
                 part_id: p.id.clone(),
                 owner: p.owner.clone(),
                 mesh: None,
+                shape: None,
+                first: None,
                 normals: Vec::new(),
                 mats: None,
                 error: Some(msg),
@@ -690,6 +703,7 @@ fn realize_parts(
             }
         }
     }
+    share::mark(&mut parts, ir);
     let lost = |name: &str, line: Option<usize>, why: &str| {
         let mut row = serde_json::json!({ "name": name, "error": why });
         if let Some(line) = line {
@@ -1027,6 +1041,11 @@ fn assemble(
                 "keys": first.times.len(),
                 "joints": first.tracks.iter().map(|t| t.joint.clone()).collect::<Vec<_>>(),
             });
+            // The parts that move with no joint: each has a node `<name>__motion`.
+            let moved = |c: &GltfClip| c.parts.iter().map(|t| t.part.clone()).collect::<Vec<_>>();
+            if animated.iter().any(|c| !c.parts.is_empty()) {
+                review["animation"]["parts"] = serde_json::json!(moved(first));
+            }
             // The named-clip mode reports EVERY clip: a consumer selects an
             // animation by name, so the names and what each one drives are the
             // facts it needs. `animation` above stays the first clip's, so a
@@ -1042,6 +1061,13 @@ fn assemble(
                         "rest_hold": c.rest_hold.iter().map(|t| t.joint.clone()).collect::<Vec<_>>(),
                     }))
                     .collect::<Vec<_>>());
+                for (i, c) in animated
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, c)| !c.parts.is_empty())
+                {
+                    review["animation"]["clips"][i]["parts"] = serde_json::json!(moved(c));
+                }
             }
         }
         let once = animated.iter().filter(|c| c.once).map(|c| c.name.as_str());
@@ -1079,12 +1105,11 @@ fn assemble(
                             material animation) — drive the named material at runtime",
             }));
         }
-        if !c.geom.is_empty() {
+        // The part is in the file, at its rest pose, so this is a warning and not a loss
+        // of the part (DECISIONS, "An export that loses a part is an ERROR").
+        for (channel, message) in lost_motion(clips) {
             notes.push(serde_json::json!({
-                "code": "W-ANIM-GEOM",
-                "channel": c.geom.join(", "),
-                "message": "geometry channel(s) rebuild the mesh per frame — a static \
-                            GLB cannot carry them, skipped",
+                "code": "W-ANIM-GEOM", "channel": channel, "message": message,
             }));
         }
     }
@@ -1139,6 +1164,58 @@ fn assemble(
         timings: String::new(),
         final_quality: true,
     }
+}
+
+/// The motion that `clips` do not hold, as `(channel, message)`: one row for each channel
+/// and reason.
+fn lost_motion(clips: &[GltfClip]) -> Vec<(String, String)> {
+    let mut rows: Vec<(&str, &str, Vec<&str>)> = Vec::new();
+    for l in clips.iter().flat_map(|c| &c.lost) {
+        let at = rows
+            .iter()
+            .position(|r| r.0 == l.channel && r.1 == l.why)
+            .unwrap_or_else(|| {
+                rows.push((&l.channel, l.why, Vec::new()));
+                rows.len() - 1
+            });
+        if !l.part.is_empty() && !rows[at].2.contains(&l.part.as_str()) {
+            rows[at].2.push(&l.part);
+        }
+    }
+    let mut out: Vec<(String, String)> = rows
+        .iter()
+        .map(|(channel, why, parts)| {
+            const NAMED: usize = 4;
+            let names: Vec<String> = parts.iter().take(NAMED).map(|p| format!("`{p}`")).collect();
+            let more = match parts.len().saturating_sub(NAMED) {
+                0 => String::new(),
+                n => format!(" and {n} more"),
+            };
+            let still = match parts.len() {
+                0 => "the parts".to_string(),
+                1 => format!("part {}", names[0]),
+                _ => format!("parts {}{more}", names.join(", ")),
+            };
+            let does = if parts.len() == 1 { "is" } else { "are" };
+            (
+                channel.to_string(),
+                format!(
+                    "{still} {does} in the file at the rest pose, without the motion of \
+                     `{channel}`: {why}"
+                ),
+            )
+        })
+        .collect();
+    // A channel that no compile shows a reason for: it moves no part that has a mesh.
+    for g in clips.iter().flat_map(|c| &c.geom) {
+        if !out.iter().any(|(c, _)| c == g) {
+            out.push((
+                g.clone(),
+                format!("`{g}` moves no part of the file at a key of the clip"),
+            ));
+        }
+    }
+    out
 }
 
 /// The `W-FINISH-DROPPED` advisory for one part: the finish pass declined to
@@ -2460,8 +2537,6 @@ impl SolidPlan {
                     )
                 }
                 size => {
-                    let mut lay =
-                        atlas::Atlas::layout(&acc.tris, &density, size.px(), texbake::AUTO_MAX_PX);
                     let mut axes = vec![[0.0f64; 3]; self.n_parts];
                     for &p in &parts_of_slot {
                         for (_, n) in &rest {
@@ -2469,49 +2544,7 @@ impl SolidPlan {
                             axes[p] = [0, 1, 2].map(|i| axes[p][i].max(k[i]));
                         }
                     }
-                    let need =
-                        |p: &usize| axes[*p].iter().copied().fold(0.0, f64::max) / density[*p];
-                    let need = parts_of_slot.iter().map(need).fold(0.0, f64::max);
-                    lay.pattern_held = (lay.scale / need).min(1.0);
-                    if size.px().is_some() || lay.scale >= need {
-                        lay
-                    } else {
-                        // No axis gets coarser than the raster of 1024 has it. At the
-                        // limit the layout scales both axes down, so ask for more on
-                        // the one that is too coarse, and the other one gives way.
-                        let wanted = axes.clone();
-                        let mut scale = 1.0f64;
-                        let mut fine = None;
-                        for _ in 0..6 {
-                            for &p in &parts_of_slot {
-                                let now = lay.scale * density[p] / scale;
-                                axes[p] = wanted[p].map(|k| if k > 0.0 { k.max(now) } else { k });
-                            }
-                            let next = atlas::Atlas::layout_texel(
-                                &acc.tris,
-                                &axes,
-                                texbake::FINE_MAX_PX,
-                                texbake::FINE_MAX_ROWS,
-                            );
-                            let settled = next.scale >= 0.98 * scale;
-                            scale = next.scale.min(1.0);
-                            fine = Some(next);
-                            if settled {
-                                break;
-                            }
-                        }
-                        let mut fine = fine.expect("the loop runs");
-                        // `density_held` is the share of the full density in each case
-                        fine.pattern_held = fine.scale.min(1.0);
-                        fine.scale = fine.pattern_held * need;
-                        // A pattern that the largest raster cannot show gains nothing
-                        // from it, and noise that no texel resolves does not compress.
-                        if fine.pattern_held >= atlas::COARSE {
-                            fine
-                        } else {
-                            lay
-                        }
-                    }
+                    atlas::Atlas::auto_layout(&acc.tris, &density, &axes, size.px())
                 }
             };
             // the texel that the raster holds: the cap can make it longer
@@ -2734,18 +2767,16 @@ fn gltf_material(
     // application order (bottom first) — see `finish::Slot::decal`.
     // Composed textures (`TexOp`, texture-sort plan §8.1). Each tree bakes
     // through the per-sample evaluator over the region coordinate TEXCOORD_0
-    // carries. The checker refuses a tree on `emission:` and `normal:`
+    // carries. The checker refuses a tree on `emission:`
     // (`E-TEX-CHANNEL`), so a tree there is reported, not guessed at.
     let tree_of = |key: &str| has_tex(key).filter(|v| texbake::is_tree(v));
-    for key in ["emission", "normal"] {
-        if tree_of(key).is_some() {
-            sets.tree_notes.push((
-                format!("{}.{key}", slot.name),
-                "a composed texture on this channel has no GLB lowering yet, so the \
-                 channel is not written"
-                    .into(),
-            ));
-        }
+    if tree_of("emission").is_some() {
+        sets.tree_notes.push((
+            format!("{}.emission", slot.name),
+            "a composed texture on this channel has no GLB lowering yet, so the \
+             channel is not written"
+                .into(),
+        ));
     }
     let mut tree_records: Vec<(&str, serde_json::Value)> = Vec::new();
     let base_tree = tree_of("base_colour").map(|v| {
@@ -3075,6 +3106,27 @@ fn gltf_material(
         } else if let Some(img) = solid.and_then(|b| b.normal.as_ref()) {
             let png = bank.solid_png(solid.expect("an atlas implies a bake"), "normal", img);
             Some((bank.add(png, "image/png", true, bin, views), None))
+        } else if texbake::is_tree(normal_def) {
+            let at = format!("{}.normal", slot.name);
+            let tree = tree_channel(normal_def, &at, base_dir, sets, solid.is_some(), chart);
+            // a height with no pattern and no image has no slope
+            let px = tree_px(&tree.node, texture_size).filter(|_| tree.node.constant().is_none());
+            px.map(|px| {
+                let (png, _, _) = bank.baked(
+                    format!(
+                        "normaltree|{normal_def}|{px}|{chart}|{:x}",
+                        (uv_unit as f32).to_bits()
+                    ),
+                    || {
+                        (
+                            texbake::bake_normal_tile(&tree.node, px, uv_unit).png(),
+                            None,
+                            false,
+                        )
+                    },
+                );
+                (bank.add(png, "image/png", false, bin, views), None)
+            })
         } else if let Some(image_spec) = normal_def
             .get("image")
             .and_then(|v| v.as_str())
@@ -3518,6 +3570,14 @@ fn build_glb(
         }
     }
 
+    // The frame of each part that a clip moves with no joint. All the clips share it.
+    let frames: HashMap<&str, aitna_core::part_motion::Trs> = clips
+        .iter()
+        .flat_map(|c| c.parts.iter().map(|t| (t.part.as_str(), t.frame)))
+        .collect();
+    let mut motion_node: HashMap<&str, (usize, [f64; 3])> = HashMap::new();
+    let mut written: HashMap<usize, share::Written> = HashMap::new();
+    let mut shared_meshes: HashMap<String, usize> = HashMap::new();
     for (pi, p) in parts.iter().enumerate() {
         let Some(mesh) = &p.mesh else { continue };
         // One primitive per material slot, in `material_index` order. A part the
@@ -3605,6 +3665,15 @@ fn build_glb(
         let normal_set: Vec<Option<usize>> = (mat_of.iter().zip(&owned))
             .map(|(&m, own)| normal_tex_coord(&materials[m]).filter(|_| *own))
             .collect();
+        // A part with an equal writes the vertices of the SHAPE, in the shape's frame, and
+        // its node holds the place. A later copy points to each buffer of the first one
+        // that is equal to its own (`share`).
+        let shape = p.first.and(p.shape.as_ref());
+        let first = p
+            .first
+            .filter(|f| *f != pi)
+            .and_then(|f| written.get(&f))
+            .filter(|w| w.packed.uvs.is_empty() != textured);
         let packed = pack::pack_part(
             p,
             mesh,
@@ -3615,9 +3684,21 @@ fn build_glb(
                 tiles: &metric_sets.tiles[..k_max],
                 normal_set: &normal_set,
                 solid: &solid,
+                shape,
+                first: first.map(|w| &w.packed),
             },
         );
-        triplanar_slots.extend(packed.triplanar);
+        triplanar_slots.extend(packed.triplanar.iter().cloned());
+
+        // A copy uses the vertices of the first one, when its own UV sets and tangents have
+        // one value at each of them. If not, it writes all its vertices.
+        let first = first.filter(|w| {
+            w.merge.as_ref().is_none_or(|m| {
+                packed.uvs.iter().all(|u| m.fits(u)) && packed.tangents.iter().all(|t| m.fits(t))
+            })
+        });
+        let own_merge = (textured && first.is_none()).then(|| merge::Merge::of_part(&packed));
+        let vertices = first.map_or(own_merge.as_ref(), |w| w.merge.as_ref());
 
         while !bin.len().is_multiple_of(4) {
             bin.push(0);
@@ -3625,48 +3706,80 @@ fn build_glb(
         // every element size is a multiple of 4 bytes, so the views stay aligned
         // by construction.
         let mut attr = |vals: &[[f32; 3]]| {
-            push_vertex_attr(&mut bin, &mut buffer_views, &mut accessors, vals, "VEC3")
+            let vals = merge::at_vertices(vertices, vals);
+            push_vertex_attr(&mut bin, &mut buffer_views, &mut accessors, &vals, "VEC3")
         };
-        let pos_acc = attr(&packed.pos);
-        let nrm_acc = attr(&packed.normals);
-        let mut min = [f32::INFINITY; 3];
-        let mut max = [f32::NEG_INFINITY; 3];
-        for v in &packed.pos {
-            for i in 0..3 {
-                min[i] = min[i].min(v[i]);
-                max[i] = max[i].max(v[i]);
+        let (pos_acc, nrm_acc) = match first {
+            Some(w) => (w.pos, w.normals),
+            None => (attr(&packed.pos), attr(&packed.normals)),
+        };
+        if first.is_none() {
+            let mut min = [f32::INFINITY; 3];
+            let mut max = [f32::NEG_INFINITY; 3];
+            for v in &packed.pos {
+                for i in 0..3 {
+                    min[i] = min[i].min(v[i]);
+                    max[i] = max[i].max(v[i]);
+                }
             }
+            accessors[pos_acc]["min"] = serde_json::json!(min);
+            accessors[pos_acc]["max"] = serde_json::json!(max);
         }
-        accessors[pos_acc]["min"] = serde_json::json!(min);
-        accessors[pos_acc]["max"] = serde_json::json!(max);
-        let uv_accs: Vec<usize> = (packed.uvs.iter())
-            .map(|uv| push_vertex_attr(&mut bin, &mut buffer_views, &mut accessors, uv, "VEC2"))
+        let uv_accs: Vec<usize> = (packed.uvs.iter().enumerate())
+            .map(|(k, uv)| {
+                let same = first.filter(|w| w.packed.uvs.get(k) == Some(uv));
+                same.map(|w| w.uvs[k]).unwrap_or_else(|| {
+                    let uv = merge::at_vertices(vertices, uv);
+                    push_vertex_attr(&mut bin, &mut buffer_views, &mut accessors, &uv, "VEC2")
+                })
+            })
             .collect();
-        let tan_acc = packed
-            .tangents
-            .as_ref()
-            .map(|t| push_vertex_attr(&mut bin, &mut buffer_views, &mut accessors, t, "VEC4"));
+        let tan_acc = packed.tangents.as_ref().map(|t| {
+            let same = first.filter(|w| w.packed.tangents.as_ref() == Some(t));
+            same.and_then(|w| w.tangents).unwrap_or_else(|| {
+                let t = merge::at_vertices(vertices, t);
+                push_vertex_attr(&mut bin, &mut buffer_views, &mut accessors, &t, "VEC4")
+            })
+        });
 
         let mut primitives = Vec::with_capacity(by_slot.len());
+        let mut indices: Vec<Option<usize>> = vec![None; by_slot.len()];
         for (si, idx) in packed.indices.iter().enumerate() {
             let m = mat_of.get(si).copied().unwrap_or(0);
             if idx.is_empty() {
                 continue; // an empty primitive is invalid glTF
             }
-            let idx_off = bin.len();
-            for i in idx {
-                bin.extend_from_slice(&i.to_le_bytes());
-            }
-            let idx_view = buffer_views.len();
-            buffer_views.push(serde_json::json!({
-                "buffer": 0, "byteOffset": idx_off, "byteLength": bin.len() - idx_off,
-                "target": 34963,
-            }));
-            let idx_acc = accessors.len();
-            accessors.push(serde_json::json!({
-                "bufferView": idx_view, "componentType": 5125, "type": "SCALAR",
-                "count": idx.len(),
-            }));
+            let idx_acc = first.and_then(|w| w.indices[si]).unwrap_or_else(|| {
+                let idx: Vec<u32> = match &own_merge {
+                    Some(m) => idx.iter().map(|&c| m.of[c as usize]).collect(),
+                    None => idx.clone(),
+                };
+                // 65535 is the restart value of a 16-bit list, so it is no index
+                let short = idx.iter().all(|&i| i < u32::from(u16::MAX));
+                let idx_off = bin.len();
+                for &i in &idx {
+                    if short {
+                        bin.extend_from_slice(&(i as u16).to_le_bytes());
+                    } else {
+                        bin.extend_from_slice(&i.to_le_bytes());
+                    }
+                }
+                let idx_view = buffer_views.len();
+                buffer_views.push(serde_json::json!({
+                    "buffer": 0, "byteOffset": idx_off, "byteLength": bin.len() - idx_off,
+                    "target": 34963,
+                }));
+                accessors.push(serde_json::json!({
+                    "bufferView": idx_view, "componentType": if short { 5123 } else { 5125 },
+                    "type": "SCALAR", "count": idx.len(),
+                }));
+                // the next view holds 4-byte numbers
+                while !bin.len().is_multiple_of(4) {
+                    bin.push(0);
+                }
+                accessors.len() - 1
+            });
+            indices[si] = Some(idx_acc);
             let mut attrs = serde_json::json!({ "POSITION": pos_acc, "NORMAL": nrm_acc });
             if let Some(a) = tan_acc.filter(|_| normal_set[si].is_some()) {
                 attrs["TANGENT"] = serde_json::json!(a);
@@ -3683,9 +3796,30 @@ fn build_glb(
         if primitives.is_empty() {
             continue;
         }
-        let mesh_idx = meshes.len();
-        meshes.push(serde_json::json!({ "primitives": primitives }));
-        let node_idx = nodes.len();
+        if p.first == Some(pi) {
+            let w = share::Written {
+                packed,
+                merge: own_merge,
+                pos: pos_acc,
+                normals: nrm_acc,
+                indices,
+                uvs: uv_accs,
+                tangents: tan_acc,
+            };
+            written.insert(pi, w);
+        }
+        let doc = serde_json::json!({ "primitives": primitives });
+        let mut push_mesh = || {
+            meshes.push(doc.clone());
+            meshes.len() - 1
+        };
+        // copies with the same materials are one mesh entry
+        let mesh_idx = match p.first {
+            Some(_) => *shared_meshes
+                .entry(doc.to_string())
+                .or_insert_with(push_mesh),
+            None => push_mesh(),
+        };
         // The part's own frame sits at the owning joint's pivot-inverse; an
         // unowned part is static at the scene root.
         let owner = p.owner.as_deref().and_then(|o| {
@@ -3694,21 +3828,63 @@ fn build_glb(
                 .find(|j| j.id == o)
                 .map(|j| (j, joint_node[j.id.as_str()]))
         });
-        let translation = match owner {
-            Some((j, _)) if j.kind != JointKind::Travel => {
-                yup([-j.pivot[0], -j.pivot[1], -j.pivot[2]])
-            }
-            _ => [0.0, 0.0, 0.0],
+        let to_pivot = match owner {
+            Some((j, _)) if j.kind != JointKind::Travel => Some(j.pivot.map(|x| -x)),
+            _ => None,
         };
-        nodes.push(serde_json::json!({
+        // A part that moves with no joint hangs under a node of its own, which holds the
+        // motion. The mesh node takes the frame of that node away again, so the vertices
+        // are those of a part that stands still.
+        let motion = frames.get(p.part_id.as_str()).map(|f| {
+            let to_pivot = to_pivot.unwrap_or_default();
+            motion_node.insert(p.part_id.as_str(), (nodes.len(), to_pivot));
+            nodes.push(serde_json::json!({
+                "name": format!("{}__motion", p.name),
+                "translation": yup(std::array::from_fn(|i| f.t[i] + to_pivot[i])),
+                "rotation": gltf_quat(yup_quat(f.q)),
+                "children": [nodes.len() + 1],
+                "extras": { "aitna_motion_of": p.part_id },
+            }));
+            nodes.len() - 1
+        });
+        let node_idx = nodes.len();
+        // `yup` of a zero has a `-0.0`, so a part with no pivot does not go through it.
+        let translation = to_pivot.map_or([0.0; 3], yup);
+        let mut node = serde_json::json!({
             "name": p.name,
             "mesh": mesh_idx,
             "translation": translation,
             "extras": { "aitna_part_id": p.part_id, "aitna_part_flat": p.name },
-        }));
+        });
+        let place = shape.filter(|s| s.pos.is_some()).map(|s| &s.pose);
+        if let Some(f) = frames.get(p.part_id.as_str()) {
+            let back = [f.q[0], -f.q[1], -f.q[2], -f.q[3]];
+            let mut m = aitna_core::rigmath::quat_to_mat4(back);
+            let t = m.xform_point(f.t.map(|x| -x));
+            let (mut t, mut q) = (t, back);
+            if let Some(at) = place {
+                // the place of the shape, seen from the frame of the motion
+                (m.m[3], m.m[7], m.m[11]) = (t[0], t[1], t[2]);
+                m = m.matmul(at);
+                t = [m.m[3], m.m[7], m.m[11]];
+                q = aitna_core::rigmath::mat4_to_quat(&m);
+            }
+            node["translation"] = serde_json::json!(yup(t));
+            node["rotation"] = serde_json::json!(gltf_quat(yup_quat(q)));
+        } else if let Some(at) = place {
+            // the place of the shape, inside the offset of the joint
+            let t = yup([at.m[3], at.m[7], at.m[11]]);
+            node["translation"] = serde_json::json!([0, 1, 2].map(|k| translation[k] + t[k]));
+            let turn = gltf_quat(yup_quat(aitna_core::rigmath::mat4_to_quat(at)));
+            if turn != [0.0, 0.0, 0.0, 1.0] {
+                node["rotation"] = serde_json::json!(turn);
+            }
+        }
+        nodes.push(node);
+        let top = motion.unwrap_or(node_idx);
         match owner {
-            Some((_, jn)) => children.entry(jn).or_default().push(node_idx),
-            None => roots.push(node_idx),
+            Some((_, jn)) => children.entry(jn).or_default().push(top),
+            None => roots.push(top),
         }
     }
 
@@ -3755,7 +3931,7 @@ fn build_glb(
         doc["textures"] = serde_json::json!(bank.textures);
     }
     if !clips.is_empty() {
-        write_animation(&mut doc, &mut bin, &joint_node, clips);
+        write_animation(&mut doc, &mut bin, &joint_node, &motion_node, clips);
     }
     // The POINTER lowering, for a target that reads it. It runs after the
     // materials exist, because a channel addresses a material by INDEX.
@@ -3807,7 +3983,7 @@ fn build_glb(
                     "channels": group,
                     "pitch_m": 1.0 / st.scale,
                     "period_m": aitna_core::texbake::strip_period_m(st.scale),
-                    "size": aitna_core::texbake::STRIP_PX,
+                    "size": st.img.w,
                 })
             })
         })
@@ -3955,6 +4131,7 @@ fn write_animation(
     doc: &mut serde_json::Value,
     bin: &mut Vec<u8>,
     joint_node: &HashMap<&str, usize>,
+    motion_node: &HashMap<&str, (usize, [f64; 3])>,
     clips: &[GltfClip],
 ) {
     let mut buf = AnimBuf::new(doc);
@@ -4016,15 +4193,81 @@ fn write_animation(
             }
         };
 
+        // The node of a part, relative to the pivot of the joint that owns the part.
+        let emit_part = |buf: &mut AnimBuf,
+                         bin: &mut Vec<u8>,
+                         samplers: &mut Vec<serde_json::Value>,
+                         channels: &mut Vec<serde_json::Value>,
+                         input: usize,
+                         hold: bool,
+                         tr: &aitna_core::part_motion::PartTrack| {
+            let Some(&(node, off)) = motion_node.get(tr.part.as_str()) else {
+                return;
+            };
+            let [t, r, s] = if hold { [true; 3] } else { tr.moves() };
+            let mut put = |path: &str, ty: &str, vals: Vec<f32>| {
+                let output = buf.push_values(bin, &vals, ty, tr.poses.len());
+                samplers.push(serde_json::json!({
+                    "input": input, "output": output, "interpolation": "LINEAR",
+                }));
+                channels.push(serde_json::json!({
+                    "sampler": samplers.len() - 1,
+                    "target": { "node": node, "path": path },
+                }));
+            };
+            let poses = &tr.poses;
+            if t {
+                let at = |p: &aitna_core::part_motion::Trs| {
+                    yup(std::array::from_fn(|i| p.t[i] + off[i]))
+                };
+                put(
+                    "translation",
+                    "VEC3",
+                    poses.iter().flat_map(at).map(|x| x as f32).collect(),
+                );
+            }
+            if r {
+                let at = |p: &aitna_core::part_motion::Trs| gltf_quat(yup_quat(p.q));
+                put(
+                    "rotation",
+                    "VEC4",
+                    poses.iter().flat_map(at).map(|x| x as f32).collect(),
+                );
+            }
+            if s {
+                // The axes change places, and no factor changes its sign.
+                let at = |p: &aitna_core::part_motion::Trs| [p.s[0], p.s[2], p.s[1]];
+                put(
+                    "scale",
+                    "VEC3",
+                    poses.iter().flat_map(at).map(|x| x as f32).collect(),
+                );
+            }
+        };
+
         if let Some(input) = time_acc {
             for tr in &clip.tracks {
                 emit(&mut buf, bin, &mut samplers, &mut channels, input, tr);
             }
+            for tr in &clip.parts {
+                emit_part(
+                    &mut buf,
+                    bin,
+                    &mut samplers,
+                    &mut channels,
+                    input,
+                    false,
+                    tr,
+                );
+            }
         }
-        if !clip.rest_hold.is_empty() && !clip.tracks.is_empty() {
+        if !(clip.rest_hold.is_empty() && clip.parts_hold.is_empty()) && clip.animates() {
             let input = *hold_acc.get_or_insert_with(|| buf.push_times(bin, &[0.0]));
             for tr in &clip.rest_hold {
                 emit(&mut buf, bin, &mut samplers, &mut channels, input, tr);
+            }
+            for tr in &clip.parts_hold {
+                emit_part(&mut buf, bin, &mut samplers, &mut channels, input, true, tr);
             }
         }
         if channels.is_empty() {

@@ -26,6 +26,22 @@ inlined = shape {
 }
 """
 
+POS["rounded_weld_takes_each_solid"] = """
+thing = shape {
+  let plates = radial(count: 3, radius: 1) of { cube((1, 1, 0.1)) |> bevel(0.02) }
+  part p = weld(plates, fillet: 0.1)
+  part q = weld(cube((2, 2, 0.1)), sphere(0.5) |> scale((1, 2, 1)), fillet: 0.1)
+}
+"""
+
+POS["smoothmin_takes_each_solid"] = """
+thing = shape {
+  let limb = sphere(0.5) |> scale((1, 2, 1))
+  let plate = cube((1, 1, 0.1)) |> bevel(0.02)
+  part b = smoothmin(limb, plate, k: 0.1)
+}
+"""
+
 POS["string_let_reused_for_image"] = """
 let logo: String = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFUlEQVR4nGP8////fwYGBgYmBigAAD34BADaOyqcAAAAAElFTkSuQmCC"
 
@@ -840,7 +856,7 @@ machining = shape {
   let holes = radial(count: 4, radius: 1) of { cyl(0.1, 1) }
   part plate = cube((3, 3, 0.2)) ∖ weld(holes)
   part merged = weld(bolts)  # plain ∪-fold → one solid
-  # rounded weld (smooth union) via fillet:, needs Field elements
+  # rounded weld (a rolling-ball fillet) via fillet:
   let blobs = radial(count: 3, radius: 1) of { sphere(0.5) }
   part organic = weld(blobs, fillet: 0.2)
   # bounds + group centroid as animation anchors
@@ -1055,6 +1071,19 @@ asset = shape {
 NEG["E-ARG elbow rejects an unknown named arg"] = ("E-ARG", """
 asset = shape {
   let r: Path = elbow(from: (0, 0, 0), via: (0, 0, 1), to: (1, 0, 1), wibble: 0.2)
+  let prof: Surface = disc(0.05)
+  part p = sweep(prof) along r
+}
+""")
+NEG["weld k: is E-ARG, which names fillet:"] = ("E-ARG", """
+thing = shape {
+  let blobs = radial(count: 3, radius: 1) of { sphere(0.5) }
+  part b = weld(blobs, k: 0.2)
+}
+""")
+NEG["elbow k: is E-ARG, which names fillet:"] = ("E-ARG", """
+thing = shape {
+  let r: Path = elbow(from: (0, 0, 0), via: (0, 0, 1), to: (1, 0, 1), k: 0.2)
   let prof: Surface = disc(0.05)
   part p = sweep(prof) along r
 }
@@ -2216,10 +2245,9 @@ thing = shape {
 }
 """)
 
-NEG["E-CAP smoothmin needs field"] = ("E-CAP", """
+NEG["E-SORT smoothmin of a flat shape (AF-239)"] = ("E-SORT", """
 thing = shape {
-  let plate = cube((1, 1, 0.1)) |> bevel(0.02)
-  part b = smoothmin(plate, plate, k: 0.1)
+  part b = smoothmin(sphere(1), quad(1, 1), k: 0.2)
 }
 """)
 
@@ -2428,13 +2456,6 @@ g = shape {
   part e = polygon([(0, 0), (1, 0), (0, 1)]) |> round(0.1) |> extrude(0.1)
 }
 """
-NEG["E-CAP rounded weld needs Field elements"] = ("E-CAP", """
-thing = shape {
-  let plates = radial(count: 3, radius: 1) of { cube((1, 1, 0.1)) |> bevel(0.02) }
-  part p = weld(plates, fillet: 0.1)
-}
-""")
-
 NEG["E-SORT shape op over a heterogeneous group"] = ("E-SORT", """
 thing = shape {
   let mixed = group([cube(1), sphere(1)])
@@ -3543,11 +3564,6 @@ thing = shape {
   part col = box((-0.1, -0.1, 0), (0.1, 0.1, 1))
 }
 """)
-STYLE["flag smooth blends (smooth)"] = ("smooth", "S-SMOOTH", """
-thing = shape {
-  part b = smoothmin(sphere(0.6), sphere(0.5), k: 0.2)
-}
-""")
 STYLE["name positional args (namedargs)"] = ("namedargs", "S-NAMEDARGS", """
 thing = shape {
   part p = arc((0, 0, 0), 1, 0, 1)
@@ -3626,19 +3642,6 @@ IMPROVE["fn param named like an arg label suggests rename"] = ("I-LABEL-NAME", "
 thing = shape {
   fn knuckle(count: distance): Solid = cyl(count, 0.1)
   part p = knuckle(0.2)
-}
-""")
-IMPROVE["weld k: suggests canonical fillet:"] = ("I-FILLET", """
-thing = shape {
-  let blobs = radial(count: 3, radius: 1) of { sphere(0.5) }
-  part b = weld(blobs, k: 0.2)
-}
-""")
-IMPROVE["elbow k: suggests canonical fillet:"] = ("I-FILLET", """
-thing = shape {
-  let r: Path = elbow(from: (0, 0, 0), via: (0, 0, 1), to: (1, 0, 1), k: 0.2)
-  let prof: Surface = disc(0.05)
-  part p = sweep(prof) along r
 }
 """)
 IMPROVE["redundant animate over repeats the domain (I-ANIM-OVER)"] = ("I-ANIM-OVER", """
@@ -5506,6 +5509,34 @@ t = shape {
 }
 """)
 
+NEG["E-DOF-DRIVER the size of a part reads a joint's DOF name (AF-302)"] = ("E-DOF-DRIVER", """
+t = shape {
+  part arm = cyl(0.03, 0.2)
+  part fore = cyl(0.03, 0.2) |> move((0, 0, 0.2))
+  joint elbow = hinge fore to:(axis(segment((0, -1, 0.1), (0, 1, 0.1)))) -> q: angle in 0..2 rest: 0
+  part muscle = sphere(1) |> scale((0.03, 0.03 * (1 + q), 0.1))
+}
+""")
+
+POS["one param drives the joint and the size, the repair for AF-302"] = """
+t = shape {
+  param bend: angle in 0..2 = 0
+  part arm = cyl(0.03, 0.2)
+  part fore = cyl(0.03, 0.2) |> move((0, 0, 0.2))
+  joint elbow = hinge fore to:(axis(segment((0, -1, 0.1), (0, 1, 0.1)))) -> q = bend
+  part muscle = sphere(1) |> scale((0.03, 0.03 * (1 + bend), 0.1))
+}
+"""
+
+POS["a function argument that has the name of a DOF is a value"] = """
+t = shape {
+  part hub = cyl(0.2, 0.1)
+  joint turn = spin hub to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> q: angle in 0..tau rest: 0
+  fn wide(q: Ratio) = cyl(0.1, 0.2 * (1 + q))
+  part post = wide(0.5)
+}
+"""
+
 POS["a follower coupled to a real param is the repair E-DOF-DRIVER steers to"] = """
 t = shape {
   param drive: angle in 0..tau = 0
@@ -5863,14 +5894,14 @@ ok = shape {
   finish body with:material(roughness: 0.5 * t)
 }
 """
-NEG["E-TEX-CHANNEL Texture + Texture on normal (a composed tree)"] = ("E-TEX-CHANNEL", """
+POS["Texture + Texture on normal (a composed height)"] = """
 bad = shape {
   let a = texture(pattern: noise, scale: 8)
   let b = texture(pattern: wave, scale: 3)
   part body = box((0, 0, 0), (1, 1, 1))
   finish body with:material(normal: a + b)
 }
-""")
+"""
 NEG["E-SORT a negated Texture (unary minus is not a texture operation)"] = ("E-SORT", """
 bad = shape {
   part body = box((0, 0, 0), (1, 1, 1))
@@ -6047,12 +6078,19 @@ bad = shape {
   finish body with:material(base_colour: m)
 }
 """)
-NEG["E-TEX-CHANNEL mix on normal"] = ("E-TEX-CHANNEL", """
+NEG["E-TEX-CHANNEL Texture + Texture on emission (a composed tree)"] = ("E-TEX-CHANNEL", """
+bad = shape {
+  let a = texture(pattern: noise, scale: 8)
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(emission: a + a)
+}
+""")
+POS["mix on normal (a composed height)"] = """
 bad = shape {
   part body = box((0, 0, 0), (1, 1, 1))
   finish body with:material(normal: mix(pattern(noise, scale: 4), pattern(wave, scale: 4), mask: 0.5))
 }
-""")
+"""
 NEG["E-TEX-CHANNEL mix on emission, through a let"] = ("E-TEX-CHANNEL", """
 bad = shape {
   part body = box((0, 0, 0), (1, 1, 1))
@@ -6351,6 +6389,44 @@ d = shape {
   finish s with: material(base_colour: mix((1, 0, 0), (0, 0, 1), mask: pattern(wave, pitch: 0.02))) uv:chart
 }
 """)
+NEG["E-ARG frame under uv:chart, through a let"] = ("E-ARG", """
+let t = pattern(wave, pitch: 0.1, frame: frame(normal: (0, 0, 1)))
+d = shape {
+  part b = cyl(1, 1)
+  finish (cylindrical() on b) with: t uv:chart
+}
+""")
+NEG["E-ARG phase of a pattern with no bands"] = ("E-ARG", """
+d = shape {
+  part b = cube(1)
+  finish b with: texture(pattern: voronoi, phase: 0.5)
+}
+""")
+NEG["E-ARG stretch inside a phase, under uv:chart"] = ("E-ARG", """
+let t = pattern(wave, pitch: 0.1, phase: pattern(noise, pitch: 0.2, stretch: 4))
+d = shape {
+  part b = cyl(1, 1)
+  finish (cylindrical() on b) with: t uv:chart
+}
+""")
+NEG["E-SORT phase is a coloured texture"] = ("E-SORT", """
+d = shape {
+  part b = cube(1)
+  finish b with: texture(pattern: wave, phase: texture(pattern: noise, colours: [(1, 0, 0), (0, 0, 1)]))
+}
+""")
+NEG["E-ARG frame of an image"] = ("E-ARG", """
+d = shape {
+  part b = cube(1)
+  finish b with: texture(image: "x.png", frame: b @ center)
+}
+""")
+NEG["E-SORT frame of a texture is a tuple"] = ("E-SORT", """
+d = shape {
+  part b = cube(1)
+  finish b with: texture(pattern: wave, frame: (0, 0, 1))
+}
+""")
 # R10 (texture-sort plan §2.8): the `colour` key rename is a hard switch with no
 # alias. The checker refuses each old key and names the one-edit fix.
 NEG["E-ARG material base_color is the old key"] = ("E-ARG", """
@@ -6369,6 +6445,21 @@ POS["pitch under uv:chart on a cylinder is metric"] = """
 d = shape {
   part b = cyl(0.5, 2)
   finish (cylindrical(axis: (0, 0, 1)) on b) with: material(roughness: texture(pattern: noise, pitch: 0.01)) uv:chart
+}
+"""
+POS["rings, a stretch, and a phase field through a let"] = """
+let trunk = frame(normal: (1, 0, 0))
+let wander = 1.6 * remap(pattern(noise, pitch: 0.09, stretch: 5, frame: trunk), -1, 1)
+d = shape {
+  part b = cube(1)
+  finish b with: material(roughness: smoothstep(pattern(rings, pitch: 0.01, frame: trunk, phase: wander), 0.4, 0.9))
+}
+"""
+POS["frame of a texture and of a pattern"] = """
+d = shape {
+  part b = cube(1)
+  finish b with: material(base_colour: texture(pattern: wave, pitch: 0.1, frame: b @ center),
+                          roughness: pattern(noise, scale: 4, frame: frame(normal: (0, 1, 1))))
 }
 """
 POS["scale under uv:chart on a sphere is fine"] = """
@@ -6427,13 +6518,13 @@ NEG["E-SORT a Texture that a fn returns is not a number (AF-292)"] = ("E-SORT", 
 fn h(): Texture = pattern(wave, pitch: 0.1)
 x = shape { part body = cube(1) ∪ (2 * h()) }
 """)
-NEG["E-TEX-CHANNEL a sum of two fn results on normal (AF-292)"] = ("E-TEX-CHANNEL", """
+POS["a sum of two fn results on normal (AF-292)"] = """
 fn h(): Texture = pattern(wave, pitch: 0.1)
 x = shape {
   part body = cube(1)
   finish body with: material(normal: h() + h())
 }
-""")
+"""
 
 
 def _import_tests():
@@ -8271,6 +8362,19 @@ t = shape {
     else:
         nfail += 1
         fails.append(("PROFILE house/art expansion", f"house={hc} art={ac}"))
+    # the CLI refuses an option that it does not know (AF-258)
+    import contextlib
+    import io
+    from . import cli
+    for args, text in [(["--jsn", "x.aitna"], "unknown option --jsn; did you mean --json?"),
+                       (["--params", "x.aitna"], "unknown option --params; the options are --library")]:
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = cli.main(args)
+        ok = code == 2 and text in err.getvalue()
+        npass, nfail = npass + ok, nfail + (not ok)
+        if not ok:
+            fails.append((f"aitna.cli {args}", f"{code} {err.getvalue()}"))
     for expr, word in _SIGN_WORDS:
         got = [(d.code, d.msg) for d in check_text(_CALLED.format(expr), word).errors]
         ok = got == [("E-PARSE", sign_word_msg(word))]

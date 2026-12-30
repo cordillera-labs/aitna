@@ -176,8 +176,8 @@ SIGNATURES = {
     "segment": _sig("_ _", form="two points: `segment((0, 0, 0), (0, 0, 1))`"),
     "arc": _sig("center radius a0 a1",
                 form="a center, a radius and two angles: `arc((0, 0, 0), 0.5, 0, pi)`"),
-    "elbow": _sig("", "from via to fillet k",
-                  form="its points by name: `elbow(from: a, via: b, to: c, fillet: 0.1)`", either="fillet|k"),
+    "elbow": _sig("", "from via to fillet",
+                  form="its points by name: `elbow(from: a, via: b, to: c, fillet: 0.1)`"),
     "polyline": _sig("_", form="ONE list of points: `polyline([a, b])`"),
     "catmull": _sig("_", form="ONE list of points: `catmull([a, b])`"),
     "point": _sig("_ _? _?", form="three numbers or ONE vector: `point(0, 0, 0)`"),
@@ -200,8 +200,8 @@ SIGNATURES = {
     # one shape from others
     "group": _sig("_", form="ONE list: `group([a, b])`"),
     "hull": _sig("_ *", "flat", form="shapes, paths or points: `hull(a, b)` or `hull([a, b])`"),
-    "weld": _sig("_ *", "fillet k", form="`weld(a, b)` or `weld([a, b], fillet: 0.1)`", either="fillet|k"),
-    "fuse": _sig("_ *", "fillet k", form="`fuse(a, b)` or `fuse([a, b], fillet: 0.1)`", either="fillet|k"),
+    "weld": _sig("_ *", "fillet", form="`weld(a, b)` or `weld([a, b], fillet: 0.1)`"),
+    "fuse": _sig("_ *", "fillet", form="`fuse(a, b)` or `fuse([a, b], fillet: 0.1)`"),
     "bridge": _sig("_ _", form="two solids: `bridge(a, b)`"),
     "smoothmin": _sig("_ _", "k",
                       form="two solids: `smoothmin(a, b, k: 0.1)`; nest it for a third one"),
@@ -257,9 +257,9 @@ SIGNATURES = {
     "material": _sig("", "name base_colour metallic roughness emission emission_strength "
                      "transmission ior alpha normal flow flow_width",
                      form="`material(base_colour: (1, 0, 0))`"),
-    "texture": _sig("", "image pattern colours scale pitch range decode filter",
+    "texture": _sig("", "image pattern colours scale pitch range frame stretch phase decode filter",
                     form="`texture(pattern: checker)`", either="image|pattern scale|pitch"),
-    "pattern": _sig("_", "scale pitch", form="`pattern(noise, scale: 4)`", either="scale|pitch"),
+    "pattern": _sig("_", "scale pitch frame stretch phase", form="`pattern(noise, scale: 4)`", either="scale|pitch"),
     "mix": _sig("_ _", "mask", form="`mix(a, b, mask: m)`"),
     "smoothstep": _sig("_ _ _", form="`smoothstep(t, 0, 1)`"),
     "clamp": _sig("_ _ _", form="`clamp(t, 0, 1)`"),
@@ -316,6 +316,7 @@ def builds_mesh(head, arg):
 RENAMED_ARGS = {
     ("material", "base_color"): "base_colour", ("texture", "colors"): "colours",
     ("cone", "r_base"): "radius_base", ("cone", "r_top"): "radius_top",
+    ("weld", "k"): "fillet", ("fuse", "k"): "fillet", ("elbow", "k"): "fillet",
     **{(h, k): v for h in ("quad", "rect") for k, v in (("w", "width"), ("h", "height"))},
 }
 

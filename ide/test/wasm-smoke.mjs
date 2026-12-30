@@ -109,7 +109,9 @@ function readGlb(bytes) {
     const prims = doc.meshes[n.mesh].primitives.map((pr) => {
       const ia = doc.accessors[pr.indices];
       const at = doc.bufferViews[ia.bufferView].byteOffset;
-      return Array.from({ length: ia.count }, (_, k) => pos[bdv.getUint32(at + 4 * k, true)]);
+      const short = ia.componentType === 5123;          // 16-bit indices when they fit
+      return Array.from({ length: ia.count },
+        (_, k) => pos[short ? bdv.getUint16(at + 2 * k, true) : bdv.getUint32(at + 4 * k, true)]);
     });
     out.push({ name: n.name, prims });
   });

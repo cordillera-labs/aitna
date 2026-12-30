@@ -42,11 +42,15 @@ BOX_UV = "aitna_box"            # the box projection over the bounding box of th
 METRE_UV = "aitna_metre"        # the box projection in metres
 MARGIN = 4                      # `atlas::MARGIN`
 MIN_PX = 256                    # `atlas::MIN_PX`
-SUBSAMPLES = 2                  # `atlas::SUBSAMPLES`
+SUBSAMPLES = (2, 2)             # `atlas::SUBSAMPLES`, along u and v
 AUTO_MAX_PX = 1024              # `texbake::AUTO_MAX_PX`
 AUTO_HOLD = 0.25                # `texbake::AUTO_HOLD`
 EDGE_HOLD = 0.5                 # `texbake::EDGE_HOLD`
 FINE_MAX_PX = 4096              # `texbake::FINE_MAX_PX`
+FINE_MAX_ROWS = FINE_MAX_PX     # `texbake::FINE_MAX_ROWS` of the command
+LONG_TEXEL = 8.0                # `atlas::LONG_TEXEL`
+COARSE = 1.0 / 3.0              # `atlas::COARSE`
+FINE_SUBSAMPLES = (4, 2)        # the sub-samples of `atlas::layout_texel`, along u and v
 TILE_PX = 256                   # `texbake::PX`
 DECAL_MARGIN = 1.25             # `finish::DECAL_MARGIN`
 CHUNK = 1 << 18                 # points per numpy evaluation
@@ -110,7 +114,7 @@ def _leaf_dict(t):
     return {"pattern": t.pattern, "scale": t.scale, "pitch": t.pitch,
             "colours": [list(c) for c in (t.colours or [])],
             "range": list(t.range) if t.range is not None else None,
-            "image": t.image}
+            "image": t.image, "frame": t.frame, "stretch": t.stretch}
 
 
 def tree_of(t, bdir, load_image, decode="srgb"):
@@ -133,8 +137,8 @@ def tree_of(t, bdir, load_image, decode="srgb"):
     if isinstance(t, (tuple, list)) and len(t) == 3:
         return ("const", [float(c) for c in t])
     if isinstance(t, G.TexOp):
-        if t.op in ("mix", "mul", "add", "sub"):
-            dec = ["linear" if (t.op == "mix" and i == 2) else decode
+        if t.op in ("mix", "mul", "add", "sub", "phase"):
+            dec = ["linear" if (t.op, i) in (("mix", 2), ("phase", 1)) else decode
                    for i in range(len(t.args))]
             return (t.op,) + tuple(tree_of(a, bdir, load_image, d)
                                    for a, d in zip(t.args, dec))
@@ -160,10 +164,14 @@ def _walk(node):
             yield from _walk(c)
 
 
+# `atlas::texels_per_repeat`; every other kind takes 28.
+_PER_REPEAT = {"noise": 48.0, "wave": 48.0, "grid": 40.0, "dots": 40.0, "voronoi": 40.0,
+               "rings": 48.0}
+
+
 def auto_resolution(spec) -> int:
     """`texbake::auto_resolution`."""
-    per = {"noise": 48.0, "wave": 48.0, "grid": 40.0, "dots": 40.0,
-           "voronoi": 40.0}.get(spec["kind"], 28.0)
+    per = _PER_REPEAT.get(spec["kind"], 28.0)
     need = max(math.ceil(spec["scale"] * per), TILE_PX)
     fine = need * (EDGE_HOLD if spec["kind"] in ("checker", "dots", "grid") else AUTO_HOLD)
     if fine > AUTO_MAX_PX:          # 1024 cannot hold it: a larger tile
@@ -196,14 +204,33 @@ def density(node, span) -> float:
     for n in _walk(node):
         if n[0] == "leaf":
             spec = n[1]
-            per = {"noise": 48.0, "wave": 48.0, "grid": 40.0, "dots": 40.0,
-                   "voronoi": 40.0}.get(spec["kind"], 28.0)
+            per = _PER_REPEAT.get(spec["kind"], 28.0)
             rep = (1.0 / max(spec["scale"], 1e-12) if spec.get("metric")
                    else shortest / max(spec["scale"], 1e-12))
+            rep *= min(1.0, spec.get("stretch", 1.0))
             d = max(d, per / max(rep, 1e-9))
         elif n[0] == "image":
             d = max(d, max(n[1].w, n[1].h) / max(shortest, 1e-9))
     return d
+
+
+def density_axes(node, span):
+    """`atlas::density_axes`: the texels per metre that hold a tree along each axis
+    of the texture space; 0 is an axis with no pattern."""
+    out = [0.0] * 3
+    for n in _walk(node):
+        if n[0] == "leaf":
+            spec = n[1]
+            per = _PER_REPEAT.get(spec["kind"], 28.0)
+            hold = EDGE_HOLD if spec["kind"] in ("checker", "dots", "grid") else AUTO_HOLD
+            for k, rate in enumerate(TF.rates(spec)):
+                side = 1.0 if spec.get("metric") else span[k]
+                if rate > 0.0 and side > 1e-9:
+                    out[k] = max(out[k], per * spec["scale"] * rate / side * hold)
+        elif n[0] == "image":
+            d = density(n, span) * AUTO_HOLD
+            out = [max(k, d) for k in out]
+    return out
 
 
 def _eval(node, uv, puv, solid=None):
@@ -240,11 +267,11 @@ def _new_image(name, n, colour):
 
 
 def _write_image(img, rgb_top_first):
-    """Write an (n, n, 3) linear array, row 0 the TOP row, into `img`."""
-    n = rgb_top_first.shape[0]
-    if tuple(img.size) != (n, n):
-        img.scale(n, n)
-    rgba = np.ones((n, n, 4), dtype=np.float32)
+    """Write a (rows, columns, 3) linear array, row 0 the TOP row, into `img`."""
+    h, w = rgb_top_first.shape[:2]
+    if tuple(img.size) != (w, h):
+        img.scale(w, h)
+    rgba = np.ones((h, w, 4), dtype=np.float32)
     rgba[:, :, :3] = rgb_top_first[::-1]                 # Blender stores the bottom row first
     img.pixels.foreach_set(rgba.ravel())
     img.update()
@@ -303,7 +330,7 @@ def chart_socket(nt, value, kind, bdir, load_image, record):
 
 def metric_spec(t):
     """The kernel of a plain `pitch:` leaf on its seamless tile
-    (`texbake::metric_tile`), or None: a leaf with no `pitch:`, or a `gradient`."""
+    (`texbake::metric_tile`), or None: a leaf with no `pitch:`, a `gradient` or `rings`."""
     spec = TF.spec_of(_leaf_dict(t))
     return spec if spec["tile_m"] is not None else None
 
@@ -465,23 +492,29 @@ def _overlaps(a, b, eps):
 
 
 class _Chart:
-    __slots__ = ("part", "polys", "lo", "hi", "cells")
+    __slots__ = ("k", "polys", "lo", "hi", "cells")
 
-    def __init__(self, part):
-        self.part, self.polys = part, []
+    def __init__(self, k):
+        self.k, self.polys = k, []          # texels per metre along the two axes
         self.lo, self.hi = [math.inf, math.inf], [-math.inf, -math.inf]
         self.cells = {}
 
 
-def _pack(charts, dens, lam, n):
+def _chart_density(k, least):
+    """`atlas::chart_density`: square texels where both axes have a pattern, and longer
+    ones along an axis with none."""
+    most = max(k)
+    return [max(most if v > 0.0 else most / LONG_TEXEL, least) for v in k]
+
+
+def _pack(charts, lam, n, rows):
     """`atlas::pack`: shelf placement at the scale `lam`, or None."""
     m = 2 * MARGIN
     dims = []
     for c in charts:
-        k = dens[c.part] * lam
-        w = max(math.ceil((c.hi[0] - c.lo[0]) * k), 1)
-        h = max(math.ceil((c.hi[1] - c.lo[1]) * k), 1)
-        dims.append((n + 1, n + 1) if (w > n or h > n) else (w + m, h + m))
+        w = max(math.ceil((c.hi[0] - c.lo[0]) * (c.k[0] * lam)), 1)
+        h = max(math.ceil((c.hi[1] - c.lo[1]) * (c.k[1] * lam)), 1)
+        dims.append((n + 1, n + 1) if (w > n or h > rows) else (w + m, h + m))
     order = sorted(range(len(charts)), key=lambda i: (-dims[i][1], i))
     at = [(0, 0)] * len(charts)
     x = y = shelf = 0
@@ -495,13 +528,38 @@ def _pack(charts, dens, lam, n):
         at[i] = (x, y)
         x += w
         shelf = max(shelf, h)
-    return at if y + shelf <= n else None
+    return at if y + shelf <= rows else None
 
 
-def layout(polys, dens, fixed, max_px):
+def auto_layout(polys, dens, axes):
+    """`atlas::Atlas::auto_layout`: the layout of an automatic size. `dens[p]` is
+    the density of part `p` (`density`) and `axes[p]` what its patterns need on each axis
+    (`density_axes`). A raster of `AUTO_MAX_PX` that does not hold the patterns
+    gives way to a finer one, unless the largest one cannot show them either."""
+    base = layout(polys, dens, None, AUTO_MAX_PX)
+    used = sorted({p["part"] for p in polys})
+    need = max(max(axes[p]) / dens[p] for p in used)
+    if base["scale"] >= need:
+        return base
+    scale, fine = 1.0, None
+    for _ in range(6):
+        ask = [[max(k, base["scale"] * d / scale) if k > 0.0 else k for k in ks]
+               for ks, d in zip(axes, dens)]
+        fine = layout(polys, ask, None, FINE_MAX_PX, FINE_MAX_ROWS)
+        settled = fine["scale"] >= 0.98 * scale
+        scale = min(fine["scale"], 1.0)
+        if settled:
+            break
+    return fine if scale >= COARSE else base
+
+
+def layout(polys, dens, fixed, max_px, max_rows=None):
     """Lay out `polys` (each `{"part", "pos": [loop positions], "tris": [(a, b,
-    c) loop indices], "n": normal}`). Returns `(size, corner_px, charts, folds)`:
-    the atlas size and, per polygon, the pixel coordinate of each loop."""
+    c) loop indices], "n": normal}`). `dens[p]` is one density, and with `max_rows` it is a
+    density for each axis (`atlas::layout_texel`). Returns a dict: `size` and
+    `rows` of the atlas, `corner` (per polygon, the pixel coordinate of each loop), `charts`,
+    `folds`, `scale` and `subsamples`."""
+    by_texel = max_rows is not None
     groups = {}
     for i, p in enumerate(polys):
         axis, sign = _group(p["n"])
@@ -561,7 +619,12 @@ def layout(polys, dens, fixed, max_px):
             if home is None:
                 if len(charts) > first:
                     folds += 1
-                charts.append(_Chart(part))
+                if by_texel:
+                    keep = {0: (1, 2), 1: (0, 2), 2: (0, 1)}[axis]
+                    k = _chart_density([dens[part][a] for a in keep], 8.0 / ext)
+                else:
+                    k = [dens[part]] * 2
+                charts.append(_Chart(k))
                 home = len(charts) - 1
             ch = charts[home]
             ch.polys.append(i)
@@ -571,52 +634,64 @@ def layout(polys, dens, fixed, max_px):
                 ch.hi[a] = max(ch.hi[a], hi[a])
             for cc in cs:
                 ch.cells.setdefault(cc, []).append(i)
+    def fits(lam, n):
+        return _pack(charts, lam, n, min(n, max_rows or n)) is not None
+
     if fixed:
         n = fixed
+    elif by_texel:
+        n = MIN_PX
+        while n < max_px and not fits(1.0, n):
+            n *= 2
     else:
-        area = sum(((c.hi[0] - c.lo[0]) * dens[c.part] + 2 * MARGIN)
-                   * ((c.hi[1] - c.lo[1]) * dens[c.part] + 2 * MARGIN) for c in charts)
+        area = sum(((c.hi[0] - c.lo[0]) * c.k[0] + 2 * MARGIN)
+                   * ((c.hi[1] - c.lo[1]) * c.k[1] + 2 * MARGIN) for c in charts)
         side = max(int(min(math.ceil(math.sqrt(area) * 1.25), max_px)), 1)
         n = 1
         while n < side:
             n <<= 1
         n = min(max(n, MIN_PX), max(max_px, MIN_PX))
     hi, tries = 1.0, 0
-    while _pack(charts, dens, hi, n) is not None and tries < 64:
+    while not by_texel and fits(hi, n) and tries < 64:
         hi *= 2.0
         tries += 1
     lo = 0.0
     for _ in range(48):
         mid = 0.5 * (lo + hi)
-        if _pack(charts, dens, mid, n) is not None:
+        if fits(mid, n):
             lo = mid
         else:
             hi = mid
-    lam = lo
-    at = _pack(charts, dens, lam, n) or [(0, 0)] * len(charts)
+    lam = 1.0 if by_texel and fits(1.0, n) else lo
+    at = _pack(charts, lam, n, min(n, max_rows or n)) or [(0, 0)] * len(charts)
     corner = [None] * len(polys)
     for ci, c in enumerate(charts):
-        k = dens[c.part] * lam
+        ku, kv = c.k[0] * lam, c.k[1] * lam
         ox, oy = at[ci]
         for i in c.polys:
-            corner[i] = [(ox + MARGIN + (q[0] - c.lo[0]) * k,
-                          oy + MARGIN + (q[1] - c.lo[1]) * k) for q in flat[i]]
-    return n, corner, len(charts), folds
+            corner[i] = [(ox + MARGIN + (q[0] - c.lo[0]) * ku,
+                          oy + MARGIN + (q[1] - c.lo[1]) * kv) for q in flat[i]]
+    rows = n
+    if by_texel:                    # the raster drops its empty rows
+        used = math.ceil(max(y for c in corner for _, y in c)) + MARGIN
+        rows = min(max(1 << max(used - 1, 0).bit_length(), 4 * MARGIN), n)
+    return {"size": n, "rows": rows, "corner": corner, "charts": len(charts), "folds": folds,
+            "scale": lam, "subsamples": FINE_SUBSAMPLES if by_texel else SUBSAMPLES}
 
 
 def _dilate(v, ok):
     """`atlas::dilate`: MARGIN rings of the mean of set 8-neighbours, then the
     mean of every set texel."""
-    n = v.shape[0]
+    h, n = v.shape[:2]
     for _ in range(MARGIN):
         acc = np.zeros_like(v)
-        cnt = np.zeros((n, n))
+        cnt = np.zeros((h, n))
         pad_v = np.pad(v * ok[:, :, None], ((1, 1), (1, 1), (0, 0)))
         pad_o = np.pad(ok.astype(float), 1)
         for dj in (-1, 0, 1):
             for di in (-1, 0, 1):
-                acc += pad_v[1 + dj:1 + dj + n, 1 + di:1 + di + n]
-                cnt += pad_o[1 + dj:1 + dj + n, 1 + di:1 + di + n]
+                acc += pad_v[1 + dj:1 + dj + h, 1 + di:1 + di + n]
+                cnt += pad_o[1 + dj:1 + dj + h, 1 + di:1 + di + n]
         grow = (~ok) & (cnt > 0)
         if not grow.any():
             break
@@ -661,7 +736,7 @@ def bake_pending(objs, pixels=True):
     """Bake every pending SOLID image on the polygons that carry it: lay out one
     atlas per material (and its decal copies), write the `aitna_bake` UV map on
     those polygons, and fill each image. Returns one record per atlas
-    (`{"material", "size", "charts", "folds"}`). With `pixels` false the pass
+    (`{"material", "size", "rows", "charts", "folds"}`). With `pixels` false the pass
     does nothing, and each image stays a 4 × 4 placeholder."""
     jobs, _JOBS[:] = list(_JOBS), []
     if not jobs or not pixels:
@@ -711,21 +786,29 @@ def bake_pending(objs, pixels=True):
             _write_strips(strips, recs, polys, meshes, parts)
         if not gjobs:
             continue
-        dens = [0.0] * len(parts)
-        for pi, pr in enumerate(parts):
-            dens[pi] = max((density(j["tree"], pr["span"]) for j in gjobs), default=1.0)
-        n, corner, nch, folds = layout(recs, dens, FIXED_PX, AUTO_MAX_PX)
+        # a constant channel has no raster in the GLB, so it asks for no texel
+        asks = [j["tree"] for j in gjobs
+                if any(n[0] in ("leaf", "image") for n in _walk(j["tree"]))]
+        dens = [max((density(t, pr["span"]) for t in asks), default=1.0) for pr in parts]
+        if FIXED_PX or not asks:
+            lay = layout(recs, dens, FIXED_PX, AUTO_MAX_PX)
+        else:
+            axes = [[max(k) for k in zip(*(density_axes(t, pr["span"]) for t in asks))]
+                    for pr in parts]
+            lay = auto_layout(recs, dens, axes)
+        n, rows, corner = lay["size"], lay["rows"], lay["corner"]
         # the UV map: Blender's v runs up the image.
         for (oi, _), r, c in zip(polys, recs, corner):
             me = meshes[oi].data
             uvl = me.uv_layers.get(BAKE_UV) or me.uv_layers.new(name=BAKE_UV)
             for li, (x, y) in zip(r["loops"], c):
-                uvl.data[li].uv = (x / n, 1.0 - y / n)
-        _bake_group(gjobs, recs, corner, parts, n)
+                uvl.data[li].uv = (x / n, 1.0 - y / rows)
+        _bake_group(gjobs, recs, parts, lay)
         name = next((m.name for ob in meshes for m in ob.data.materials
                      if m is not None and m.node_tree is not None
                      and m.node_tree.as_pointer() == group), "?")
-        out.append({"material": name, "size": n, "charts": nch, "folds": folds})
+        out.append({"material": name, "size": n, "rows": rows,
+                    "charts": lay["charts"], "folds": lay["folds"]})
     return out
 
 
@@ -769,10 +852,10 @@ def _split_strips(gjobs, parts):
 
 
 def _strip_array(job, scale):
-    """The strip raster of a job: `(STRIP_PX, STRIP_PX, 3)` linear, all rows
+    """The strip raster of a job: `(rows, texels, 3)` linear, all rows
     equal. Each texel averages `STRIP_SUBSAMPLES` samples along `t`
     (`texbake::bake_strip`)."""
-    n, ss = STRIP_PX, STRIP_SUBSAMPLES
+    n, ss = TF.strip_layout(job["tree"])[1], STRIP_SUBSAMPLES
     t = (np.arange(n * ss) + 0.5) / (n * ss)
     zeros, ones = np.zeros_like(t), np.ones_like(t)
     x = TF.strip_period_m(scale) * t
@@ -781,7 +864,7 @@ def _strip_array(job, scale):
     c = c.reshape(n, ss, 3).mean(axis=1)
     if job["kind"] != "colour":
         c = np.repeat(_lum(c)[:, None], 3, axis=1)
-    return np.repeat(c[None, :, :], n, axis=0)
+    return np.repeat(c[None, :, :], n if n == STRIP_PX else 4, axis=0)
 
 
 def _write_strips(strips, recs, polys, meshes, parts):
@@ -808,10 +891,10 @@ def _write_strips(strips, recs, polys, meshes, parts):
                 uvl.data[li].uv = TF.strip_uv(p, d, scale)
 
 
-def _bake_group(gjobs, recs, corner, parts, n):
+def _bake_group(gjobs, recs, parts, lay):
     """The coverage and the per-texel field of one atlas, for each of its images."""
-    ss = SUBSAMPLES
-    cover = np.full((n, n), -1, dtype=np.int64)
+    n, rows, corner, (su, sv) = lay["size"], lay["rows"], lay["corner"], lay["subsamples"]
+    cover = np.full((rows, n), -1, dtype=np.int64)
     # one row per triangle: its polygon, its three loop positions in the polygon
     tri_poly, tri_k = [], []
     for pi, r in enumerate(recs):
@@ -829,7 +912,7 @@ def _bake_group(gjobs, recs, corner, parts, n):
         i0 = max(int(math.floor(t[:, 0].min() - 0.5)), 0)
         j0 = max(int(math.floor(t[:, 1].min() - 0.5)), 0)
         i1 = min(int(math.ceil(t[:, 0].max() - 0.5)), n - 1)
-        j1 = min(int(math.ceil(t[:, 1].max() - 0.5)), n - 1)
+        j1 = min(int(math.ceil(t[:, 1].max() - 0.5)), rows - 1)
         if i1 < i0 or j1 < j0:
             continue
         jj, ii = np.mgrid[j0:j1 + 1, i0:i1 + 1]
@@ -853,10 +936,10 @@ def _bake_group(gjobs, recs, corner, parts, n):
         lo[ti], span[ti] = pr["lo"], pr["span"]
         uvv[ti] = _uv_view(tex[ti], pr["lo"], pr["span"], gjobs[0]["uv_mode"])
     acc = {id(j): np.zeros((len(tid), 3)) for j in gjobs}
-    for sj in range(ss):
-        for si in range(ss):
-            x = ii + (si + 0.5) / ss
-            y = jj + (sj + 0.5) / ss
+    for sj in range(sv):
+        for si in range(su):
+            x = ii + (si + 0.5) / su
+            y = jj + (sj + 0.5) / sv
             t = px[tid]
             a = ((t[:, 1, 0] - t[:, 0, 0]) * (t[:, 2, 1] - t[:, 0, 1])
                  - (t[:, 2, 0] - t[:, 0, 0]) * (t[:, 1, 1] - t[:, 0, 1]))
@@ -867,8 +950,8 @@ def _bake_group(gjobs, recs, corner, parts, n):
             for j in gjobs:
                 acc[id(j)] += _eval(j["tree"], u, u, sol)
     for j in gjobs:
-        v = np.zeros((n, n, 3))
-        c = acc[id(j)] / (ss * ss)
+        v = np.zeros((rows, n, 3))
+        c = acc[id(j)] / (su * sv)
         if j["kind"] != "colour":
             c = np.repeat(_lum(c)[:, None], 3, axis=1)
         v[jj, ii] = c

@@ -1324,7 +1324,7 @@ SEMANTIC rows are landed, plus the capability-facet and argument-shape companion
   law and attach DOF-by-dimension accounting),
 - **E-CAP** (the facet companion to E-SORT — right sort, wrong capability facet:
   `extrude`/`round` of a non-`Planar` Surface, `bevel`/`faces` of a smoothed
-  solid, `fill` of an open Path, `smoothmin`/rounded-`weld` without `Field`, …), and
+  solid, `fill` of an open Path, `weld` of curved surfaces, …), and
 - **E-ARG** (argument shape — arity, unknown named channel, positional-where-
   named, enum-word slots: `_check_prim_args`, the frame-combinator + named-only
   pipe-op key sets, transform/scalar-math/bezier/steps arities, the

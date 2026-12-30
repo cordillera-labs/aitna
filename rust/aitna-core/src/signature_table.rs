@@ -38,7 +38,7 @@ pub(crate) static SIGNATURES: &[(&str, Signature)] = &[
     ("disc", Signature { operands: &["radius"], options: &[], clauses: &["on"], blocks: &[], form: "one radius: `disc(0.5)`", either: &[] }),
     ("double_sided", Signature { operands: &[""], options: &["front", "back"], clauses: &[], blocks: &[], form: "ONE surface: `s |> double_sided`", either: &[] }),
     ("edges", Signature { operands: &[""], options: &["direction", "normal"], clauses: &["from"], blocks: &[], form: "ONE solid: `edges(s)` or `edges from s`", either: &[&["direction", "normal"]] }),
-    ("elbow", Signature { operands: &[], options: &["from", "via", "to", "fillet", "k"], clauses: &[], blocks: &[], form: "its points by name: `elbow(from: a, via: b, to: c, fillet: 0.1)`", either: &[&["fillet", "k"]] }),
+    ("elbow", Signature { operands: &[], options: &["from", "via", "to", "fillet"], clauses: &[], blocks: &[], form: "its points by name: `elbow(from: a, via: b, to: c, fillet: 0.1)`", either: &[] }),
     ("extrude", Signature { operands: &["", "height"], options: &[], clauses: &[], blocks: &[], form: "a profile and one height: `p |> extrude(0.2)`", either: &[] }),
     ("faces", Signature { operands: &[""], options: &["normal", "axis", "made"], clauses: &["from"], blocks: &[], form: "ONE solid: `faces(s)` or `faces from s`", either: &[&["normal", "axis"]] }),
     ("field", Signature { operands: &[""], options: &[], clauses: &[], blocks: &[], form: "ONE solid: `field(s)`", either: &[] }),
@@ -46,7 +46,7 @@ pub(crate) static SIGNATURES: &[(&str, Signature)] = &[
     ("floor", Signature { operands: &[""], options: &[], clauses: &[], blocks: &[], form: "one number: `floor(x)`", either: &[] }),
     ("fracture", Signature { operands: &[""], options: &["dist", "count", "nx", "ny", "nz", "gap", "seed"], clauses: &[], blocks: &[], form: "`s |> fracture(count: 8)`", either: &[] }),
     ("frame", Signature { operands: &["origin?"], options: &["normal", "up"], clauses: &[], blocks: &[], form: "`frame(origin: p, normal: n)`", either: &[] }),
-    ("fuse", Signature { operands: &["", "*"], options: &["fillet", "k"], clauses: &[], blocks: &[], form: "`fuse(a, b)` or `fuse([a, b], fillet: 0.1)`", either: &[&["fillet", "k"]] }),
+    ("fuse", Signature { operands: &["", "*"], options: &["fillet"], clauses: &[], blocks: &[], form: "`fuse(a, b)` or `fuse([a, b], fillet: 0.1)`", either: &[] }),
     ("grid", Signature { operands: &["?", "?", "?"], options: &["rows", "cols", "gap", "spread", "at", "facing", "by"], clauses: &["on", "of"], blocks: &["of"], form: "`grid(rows: 2, cols: 3, gap: 1) of { … }`", either: &[] }),
     ("group", Signature { operands: &[""], options: &[], clauses: &[], blocks: &[], form: "ONE list: `group([a, b])`", either: &[] }),
     ("halfspace", Signature { operands: &["?"], options: &["normal", "at"], clauses: &[], blocks: &[], form: "`halfspace(normal: (0, 0, 1), at: (0, 0, 0))`", either: &[] }),
@@ -67,7 +67,7 @@ pub(crate) static SIGNATURES: &[(&str, Signature)] = &[
     ("offset", Signature { operands: &["", "distance?"], options: &[], clauses: &[], blocks: &[], form: "a shape and one distance: `s |> offset(0.02)`", either: &[] }),
     ("panel", Signature { operands: &[""], options: &["rows", "cols", "gap", "depth", "dist", "count", "seed"], clauses: &["on"], blocks: &[], form: "`s |> panel(rows: 2, cols: 3) on (planar on s)`", either: &[] }),
     ("path", Signature { operands: &[""], options: &[], clauses: &[], blocks: &[], form: "ONE axis: `path(a)`", either: &[] }),
-    ("pattern", Signature { operands: &[""], options: &["scale", "pitch"], clauses: &[], blocks: &[], form: "`pattern(noise, scale: 4)`", either: &[&["scale", "pitch"]] }),
+    ("pattern", Signature { operands: &[""], options: &["scale", "pitch", "frame", "stretch", "phase"], clauses: &[], blocks: &[], form: "`pattern(noise, scale: 4)`", either: &[&["scale", "pitch"]] }),
     ("pivot", Signature { operands: &["origin?"], options: &["about", "normal"], clauses: &[], blocks: &[], form: "`pivot(p, about: v)`", either: &[&["about", "normal"]] }),
     ("place", Signature { operands: &[""], options: &["by"], clauses: &["on", "of"], blocks: &["of"], form: "`place(frames) of { … }`", either: &[] }),
     ("planar", Signature { operands: &[], options: &["normal", "facing"], clauses: &["on"], blocks: &[], form: "`planar(normal: (0, 0, 1)) on s`", either: &[] }),
@@ -107,12 +107,12 @@ pub(crate) static SIGNATURES: &[(&str, Signature)] = &[
     ("strut", Signature { operands: &["", "thickness?"], options: &[], clauses: &[], blocks: &[], form: "a profile and a thickness: `strut(box, 0.1)`", either: &[] }),
     ("sweep", Signature { operands: &["profile"], options: &[], clauses: &["along"], blocks: &[], form: "ONE profile: `sweep(p) along r`", either: &[] }),
     ("tan", Signature { operands: &[""], options: &[], clauses: &[], blocks: &[], form: "one number: `tan(x)`", either: &[] }),
-    ("texture", Signature { operands: &[], options: &["image", "pattern", "colours", "scale", "pitch", "range", "decode", "filter"], clauses: &[], blocks: &[], form: "`texture(pattern: checker)`", either: &[&["image", "pattern"], &["scale", "pitch"]] }),
+    ("texture", Signature { operands: &[], options: &["image", "pattern", "colours", "scale", "pitch", "range", "frame", "stretch", "phase", "decode", "filter"], clauses: &[], blocks: &[], form: "`texture(pattern: checker)`", either: &[&["image", "pattern"], &["scale", "pitch"]] }),
     ("then", Signature { operands: &["", ""], options: &[], clauses: &[], blocks: &[], form: "two curves: `then(a, b)`", either: &[] }),
     ("thicken", Signature { operands: &["", "thickness?"], options: &[], clauses: &[], blocks: &[], form: "a surface and one thickness: `s |> thicken(0.04)`", either: &[] }),
     ("tubular", Signature { operands: &[], options: &["facing"], clauses: &["on"], blocks: &[], form: "`tubular on s`", either: &[] }),
     ("turns", Signature { operands: &[""], options: &[], clauses: &[], blocks: &[], form: "one number: `turns(x)`", either: &[] }),
-    ("weld", Signature { operands: &["", "*"], options: &["fillet", "k"], clauses: &[], blocks: &[], form: "`weld(a, b)` or `weld([a, b], fillet: 0.1)`", either: &[&["fillet", "k"]] }),
+    ("weld", Signature { operands: &["", "*"], options: &["fillet"], clauses: &[], blocks: &[], form: "`weld(a, b)` or `weld([a, b], fillet: 0.1)`", either: &[] }),
 ];
 
 /// `vocab.RENAMED_ARGS`: (head, old name -> present name).
@@ -120,12 +120,15 @@ pub(crate) static SIGNATURES: &[(&str, Signature)] = &[
 pub(crate) static RENAMED_ARGS: &[(&str, &str, &str)] = &[
     ("cone", "r_base", "radius_base"),
     ("cone", "r_top", "radius_top"),
+    ("elbow", "k", "fillet"),
+    ("fuse", "k", "fillet"),
     ("material", "base_color", "base_colour"),
     ("quad", "h", "height"),
     ("quad", "w", "width"),
     ("rect", "h", "height"),
     ("rect", "w", "width"),
     ("texture", "colors", "colours"),
+    ("weld", "k", "fillet"),
 ];
 
 /// `vocab.ARG_HINTS`: (head, wrong word -> what to write).

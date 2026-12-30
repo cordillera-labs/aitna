@@ -38,6 +38,7 @@ _S = "let s = cube(1)\n  "
 _AB = "let a = cube(1)\n  let b = cube(1) |> move((0.7, 0, 0))\n  "
 _P = "let p = disc(0.5)\n  "
 _T = "let t = pattern(noise, scale: 4)\n  let u = pattern(wave, scale: 8)\n  "
+_FRAMES = ("frame(normal: (0, 1, 0))", "frame(normal: (0, 1, 1))")
 _RIB = "let s = sweep(segment((0, -0.2, 0), (0, 0.2, 0))) along segment((0, 0, 0), (1, 0, 0))\n  "
 _UP = "planar(normal: (0, 0, 1)) on s"
 _POS = {"about": ("origin", "(1, 0, 0)")}
@@ -69,7 +70,7 @@ HEADS = {
     "elbow": ("", "", "from: (0, 0, 0), via: (1, 0, 0), to: (1, 1, 0), fillet: 0.1", "",
               "part body = sweep(disc(0.05)) along ({e})",
               {"from": ("(0, 0, 0)", "(-1, 0, 0)"), "via": ("(1, 0, 0)", "(1.2, 0, 0)"),
-               "to": ("(1, 1, 0)", "(1, 2, 0)"), "k": None}),       # `k` is `fillet` (I-FILLET)
+               "to": ("(1, 1, 0)", "(1, 2, 0)")}),
     "polyline": ("", "[(0, 0, 0), (1, 0, 0)]", "", "", "part body = sweep(disc(0.1)) along ({e})", {}),
     "catmull": ("", "[(0, 0, 0), (1, 0, 0), (1, 1, 0)]", "", "",
                 "part body = sweep(disc(0.05)) along ({e})", {}),
@@ -104,7 +105,7 @@ HEADS = {
     "group": (_AB, "[a, b]", "", "", _PART, {}),
     # `flat:` states the sort, so one of its two values is always refused (`test_hull`)
     "hull": (_AB, "a, b", "", "", _PART, {"flat": None}),
-    "weld": (_AB, "a, b", "", "", _PART, {"k": None}), "fuse": (_AB, "a, b", "", "", _PART, {"k": None}),
+    "weld": (_AB, "a, b", "", "", _PART, {}), "fuse": (_AB, "a, b", "", "", _PART, {}),
     "bridge": (_AB.replace("0.7", "2"), "a, b", "", "", _PART, {}),
     "smoothmin": (_AB, "a, b", "k: 0.1", "", _PART, {"k": ("0.1", "0.2")}),
     "loft": ("let a = rect(1, 1)\n  let b = rect(1, 2) |> move((0, 0, 1))\n"
@@ -133,9 +134,11 @@ HEADS = {
     "radial": ("", "", "count: 6, radius: 1", "", _COPIES,
                {"count": ("5", "6"), "start": ("0", "0.1"), "at": ("(0, 0, 0)", "(1, 0, 0)"),
                 **_LAYF}),
+    # `up:` and `roll:` are legal beside `along` only (`run_tests`, `row_on_path.rs`)
     "linear": ("", "", "count: 3, offset: (1, 0, 0)", "", _COPIES,
                {"count": ("3", "4"), "offset": ("(1, 0, 0)", "(2, 0, 0)"),
-                "at": ("(0, 0, 0)", "(1, 0, 0)"), "gap": None, "spread": None, **_LAYF}),
+                "at": ("(0, 0, 0)", "(1, 0, 0)"), "gap": None, "spread": None, "up": None,
+                "roll": None, **_LAYF}),
     "grid": ("", "", "rows: 2, cols: 3, gap: 1", "", _COPIES,
              {"rows": ("2", "3"), "cols": ("2", "3"), "gap": ("1", "2"),
               "at": ("(0, 0, 0)", "(1, 0, 0)"), "spread": None, **_LAYF}),
@@ -176,8 +179,9 @@ HEADS = {
                 {"image": None, "pattern": ("checker", "noise"),
                  "colours": ("[(1, 0, 0), (0, 0, 1)]", "[(1, 0, 0), (0, 1, 0)]"),
                  "scale": ("4", "8"), "range": ("(0.1, 0.2)", "(0.1, 0.3)"),
+                 "frame": _FRAMES, "stretch": ("2", "3"), "phase": None,
                  "decode": None, "filter": None}),
-    "pattern": ("", "noise", "", "", _TEX, {"scale": ("4", "8")}),
+    "pattern": ("", "noise", "", "", _TEX, {"scale": ("4", "8"), "frame": _FRAMES, "stretch": ("2", "3"), "phase": None}),
     "mix": (_T, "t, u", "mask: 0.5", "", _TEX, {"mask": ("0.5", "0.6")}),
     **{h: (_T, "t, 0.2, 0.8", "", "", _TEX, {}) for h in ("smoothstep", "clamp", "remap")},
     "bezier": ("", "0.4, 0, 0.2, 1", "", "", _EASE, {}), "steps": ("", "4", "", "", _EASE, {}),

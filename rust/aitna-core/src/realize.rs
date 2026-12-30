@@ -419,6 +419,13 @@ impl Mesh {
         self.prov = prov;
     }
 
+    /// Give each face id that `to` names its new one.
+    fn rename_prov(&mut self, to: &std::collections::HashMap<u32, u32>) {
+        for id in &mut self.prov {
+            *id = to.get(id).copied().unwrap_or(*id);
+        }
+    }
+
     /// STAMP `pid` onto every triangle this mesh has not claimed yet — the port
     /// of `realize.py::_stamp_prov`.
     ///
@@ -3066,6 +3073,151 @@ fn holds_length(g: &Geo) -> bool {
     }
 }
 
+/// The mesh of a `smoothmin`, a `weld(…, fillet:)` or a solid `offset`: the one
+/// extraction of the whole tree of them ([`crate::sdf`]). It runs in the frame of the
+/// node, so a placement moves the mesh and does not make a new one.
+fn soft_mesh(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
+    let Some(f) = soft_of(g, &Mat4::IDENT)? else { return Ok(None) };
+    let mut m = crate::sdf::surface(&f);
+    shade::crease(&mut m, 0);
+    m.transform(mat);
+    Ok((!m.tris.is_empty()).then_some(m))
+}
+
+/// The field of `g` under the affine map `mat`. A node with no exact field gives its
+/// mesh.
+fn soft_of(g: &Geo, mat: &Mat4) -> Result<Option<crate::sdf::Soft>, String> {
+    use crate::sdf::Soft;
+    let all = |items: &mut dyn Iterator<Item = &Geo>| -> Result<Vec<Soft>, String> {
+        let mut out = Vec::new();
+        for x in items {
+            out.extend(soft_of(x, mat)?);
+        }
+        Ok(out)
+    };
+    // the length of one unit of the frame, if the map is a similarity
+    let col = |k: usize| [mat.m[k], mat.m[4 + k], mat.m[8 + k]];
+    let unit = dot(col(0), col(0)).sqrt();
+    let similar = unit > 0.0 && keeps_lengths(&mat.matmul(&Mat4::scale([1.0 / unit; 3])));
+    match g {
+        Geo::Prim { kind, params, .. } => {
+            if let Some(f) = soft_prim(kind, params, mat) {
+                return Ok(Some(f));
+            }
+        }
+        Geo::Xf { mat: xm, child: Some(c), .. } => {
+            if let Geo::Mat4 { m, .. } = xm.as_ref() {
+                let mut a = Mat4::IDENT.m;
+                a[..m.len().min(16)].copy_from_slice(&m[..m.len().min(16)]);
+                return soft_of(c, &mat.matmul(&Mat4::of(a)));
+            }
+        }
+        Geo::Group { items, .. } => {
+            let v = all(&mut items.iter())?;
+            return Ok((!v.is_empty()).then(|| Soft::union(v)));
+        }
+        Geo::Smin { a, b, k } if similar => {
+            let mut v = all(&mut [a, b].into_iter().flatten().map(|x| x.as_ref()))?;
+            return Ok(match v.len() {
+                0 => None,
+                1 => v.pop(),
+                _ if *k <= 0.0 => Some(Soft::union(v)),
+                _ => Some(Soft::smooth(v, k * unit)),
+            });
+        }
+        Geo::Weld { .. } if similar => {
+            let (mut leaves, mut fillets) = (Vec::new(), Vec::new());
+            weld_leaves(g, &mut leaves, &mut fillets);
+            let v = all(&mut leaves.into_iter())?;
+            let r = fillets.into_iter().fold(0.0, f64::max) * unit;
+            if v.is_empty() {
+                return Ok(None);
+            }
+            let f = Soft::union(v);
+            return Ok(Some(if r > 0.0 { f.close(r) } else { f }));
+        }
+        Geo::Offset { child: Some(c), distance } if similar => {
+            // the offset of an open surface moves its vertices, and it has no inside
+            let open = !is_solid(c)
+                && realize_in(c, &Mat4::IDENT)?.is_some_and(|m| crate::solidify::is_open(&m));
+            if !open {
+                let Some(f) = soft_of(c, mat)? else { return Ok(None) };
+                return Ok(Some(if distance.abs() < 1e-9 { f } else { f.offset(distance * unit) }));
+            }
+        }
+        _ => {}
+    }
+    Ok(realize_in(g, mat)?.map(|m| Soft::Tris(crate::sdf::Tris::new(&m))))
+}
+
+/// Is `g` a solid, from its node alone? `false` means that only the mesh can tell.
+fn is_solid(g: &Geo) -> bool {
+    match g {
+        Geo::Smin { .. } => true,
+        Geo::Prim { kind, .. } => {
+            matches!(kind.as_str(), "box" | "cyl" | "cone" | "sphere" | "prism")
+        }
+        Geo::Xf { child: Some(c), .. } | Geo::Offset { child: Some(c), .. } => is_solid(c),
+        Geo::Group { items, .. } | Geo::Weld { items, .. } => items.iter().any(is_solid),
+        _ => false,
+    }
+}
+
+/// The exact field of a primitive under `mat`, if the primitive stays in a class that
+/// has one: a sphere under each affine map, a box with orthogonal axes, and a cylinder or
+/// a cone with a round section.
+fn soft_prim(kind: &str, params: &Value, mat: &Mat4) -> Option<crate::sdf::Soft> {
+    use crate::sdf::{Rigid, Shape, Soft};
+    let col = |k: usize| [mat.m[k], mat.m[4 + k], mat.m[8 + k]];
+    let c = [col(0), col(1), col(2)];
+    let l = c.map(|v| dot(v, v).sqrt());
+    let origin = mat.xform_point([0.0; 3]);
+    if l.iter().any(|x| *x <= 0.0) {
+        return None;
+    }
+    let square = (0..3).all(|i| dot(c[i], c[(i + 1) % 3]).abs() <= UNIT_EPS * l[i] * l[(i + 1) % 3]);
+    let axes: [Vec3; 3] = core::array::from_fn(|i| c[i].map(|x| x / l[i]));
+    let near = |a: f64, b: f64| (a - b).abs() <= UNIT_EPS * a.max(b);
+    match kind {
+        "sphere" => {
+            let r = f(params, "r").ok().filter(|r| *r > 0.0)?;
+            let (axes, e) = if square { (axes, l) } else { crate::sdf::principal(c) };
+            Some(Soft::Shape(
+                Rigid { origin, axes },
+                if near(e[0], e[1]) && near(e[1], e[2]) {
+                    Shape::Sphere(r * e[0])
+                } else {
+                    Shape::Ellipsoid(e.map(|x| r * x))
+                },
+            ))
+        }
+        "box" if square => {
+            let (lo, hi) = (vec3(params, "min").ok()?, vec3(params, "max").ok()?);
+            let h: Vec3 = core::array::from_fn(|k| (hi[k] - lo[k]).abs() * 0.5 * l[k]);
+            let mid = core::array::from_fn(|k| (hi[k] + lo[k]) * 0.5);
+            h.iter()
+                .all(|x| *x > 0.0)
+                .then(|| Soft::Shape(Rigid { origin: mat.xform_point(mid), axes }, Shape::Box(h)))
+        }
+        "cyl" | "cone" if square && near(l[0], l[1]) => {
+            let (r0, r1) = if kind == "cyl" {
+                let r = f(params, "r").ok()?;
+                (r, r)
+            } else {
+                (f(params, "r0").ok()?, f(params, "r1").ok()?)
+            };
+            let h = f(params, "h").ok()?;
+            (r0.min(r1) >= 0.0 && r0.max(r1) > 0.0 && h > 0.0).then(|| {
+                Soft::Shape(
+                    Rigid { origin, axes },
+                    Shape::Cone(r0 * l[0], r1 * l[0], 0.5 * h * l[2]),
+                )
+            })
+        }
+        _ => None,
+    }
+}
+
 fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
     // A length is a number of the frame of its node, so a scale above the node scales it.
     // The arms below apply it to vertices that `mat` already moved. That is the same thing
@@ -3109,8 +3261,9 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
         Geo::Group { items, .. } => {
             let mut out = Mesh::new();
             let mut copies = Vec::new();
+            let mut made = Vec::new();
             for (i, it) in items.iter().enumerate() {
-                if let Some(m) = realize_in(it, mat)? {
+                if let Some(m) = realize_item(it, mat, &mut made)? {
                     out.extend(&m);
                     copies.push((i as u32, out.tris.len() as u32));
                 }
@@ -3342,28 +3495,23 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
         }
 
         Geo::Offset { child, distance } => {
-            let c = match child.as_deref() {
-                Some(g) => realize_in(g, mat)?,
-                None => None,
-            };
-            let Some(m) = c else { return Ok(None) };
+            let Some(child) = child.as_deref() else { return Ok(None) };
+            // the closed-solid Minkowski offset, on the field of the operand
+            if distance.abs() >= 1e-9 && is_solid(child) {
+                return soft_mesh(g, mat);
+            }
+            let Some(m) = realize_in(child, mat)? else { return Ok(None) };
             // the reference's first line in BOTH offset legs: an offset of
             // nothing is the object itself.
             if distance.abs() < 1e-9 {
                 return Ok(Some(m));
             }
-            if crate::solidify::is_open(&m) {
-                let mut out = crate::solidify::surface_offset(&m, *distance);
-                shade::offset_field(&m, &mut out);
-                Ok(Some(out))
-            } else {
-                // the closed-solid Minkowski offset (`_sdf_offset`) — the SDF
-                // path in `crate::sdf`. An empty result is a shrink that
-                // consumed the whole solid.
-                let mut out = crate::sdf::offset(&m, *distance);
-                shade::crease(&mut out, 0);
-                Ok(if out.tris.is_empty() { None } else { Some(out) })
+            if !crate::solidify::is_open(&m) {
+                return soft_mesh(g, mat);
             }
+            let mut out = crate::solidify::surface_offset(&m, *distance);
+            shade::offset_field(&m, &mut out);
+            Ok(Some(out))
         }
 
         Geo::Weld { .. } => {
@@ -3373,6 +3521,10 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
             let mut leaves: Vec<&Geo> = Vec::new();
             let mut fillets: Vec<f64> = Vec::new();
             weld_leaves(g, &mut leaves, &mut fillets);
+            let r = fillets.iter().copied().filter(|f| *f > 0.0).fold(0.0, f64::max);
+            if r > 0.0 && leaves.iter().any(|l| is_solid(l)) {
+                return soft_mesh(g, mat);
+            }
             let mut objs: Vec<Mesh> = Vec::new();
             for leaf in leaves {
                 if let Some(m) = realize_in(leaf, mat)? {
@@ -3419,50 +3571,23 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
             // and the graded metrics (volume, probes) read the concatenation.
             // A kernel union here can never match those goldens: weld_probe::
             // loose measured the gap as EXACTLY the overlap volume. No kernel
-            // call at all: r == 0 returns the concatenation; r > 0 feeds it
-            // to `sdf::close`, whose winding-number sign reads the shells as
-            // their union — the same set Blender's voxel remesh reads.
+            // call at all: r == 0 returns the concatenation; r > 0 is the
+            // field of the leaves, which reads their union.
             let mut base = objs.remove(0);
             for m in &objs {
                 base.extend(m);
             }
-            let r = fillets.iter().copied().filter(|f| *f > 0.0).fold(0.0, f64::max);
-            if r > 0.0 {
-                let mut out = crate::sdf::close(&base, r);
-                shade::crease(&mut out, 0);
-                Ok(if out.tris.is_empty() { None } else { Some(out) })
-            } else {
-                Ok(Some(base))
-            }
+            if r > 0.0 { soft_mesh(g, mat) } else { Ok(Some(base)) }
         }
 
         Geo::Hull { items } => hull(items, mat),
 
-        Geo::Smin { a, b, k } => {
-            // binary smooth-min, recursive so nested smin keeps per-pair k
-            let ma = match a.as_deref() {
-                Some(x) => realize_in(x, mat)?,
-                None => None,
-            };
-            let mb = match b.as_deref() {
-                Some(x) => realize_in(x, mat)?,
-                None => None,
-            };
-            match (ma, mb) {
-                (Some(x), Some(y)) => {
-                    if *k <= 0.0 {
-                        // the reference `_join`s without an SDF pass
-                        let mut j = x;
-                        j.extend(&y);
-                        return Ok(Some(j));
-                    }
-                    let mut out = crate::sdf::smin(&x, &y, *k);
-                    shade::crease(&mut out, 0);
-                    Ok(if out.tris.is_empty() { None } else { Some(out) })
-                }
-                (x, y) => Ok(x.or(y)),
-            }
+        // `k: 0` is the plain union, and a union needs no lattice: `a ∪ b`
+        Geo::Smin { a, b, k } if *k <= 0.0 => {
+            let (op, a, b) = ("union".into(), a.clone(), b.clone());
+            realize_dispatch(&Geo::Op { op, a, b }, mat)
         }
+        Geo::Smin { .. } => soft_mesh(g, mat),
 
         Geo::Fracture { child, .. } => {
             let src = match child.as_deref() {
@@ -3638,7 +3763,49 @@ fn attach_curves(g: &mut Geo, curves: &[Curve]) {
 /// [`realize_value`], with the exact curves the part's paths sample
 /// (`PartNode::curves`).
 pub fn realize_part(v: &Value, curves: &[Curve]) -> Result<Option<Mesh>, String> {
-    realize_part_in(v, curves, &mut |_, make| make())
+    Ok(realize_part_in(v, curves, &mut |_, make| make())?.map(|p| p.mesh))
+}
+
+/// The mesh of a part at its place, and the shape it is a copy of.
+pub struct Placed {
+    pub mesh: Mesh,
+    pub shape: ShapeOf,
+}
+
+/// The shape of a part and its place. Two parts with one [`ShapeOf::key`] have the same
+/// triangles, and `pose` moves the positions `pos` of the shape to the place.
+pub struct ShapeOf {
+    /// The number of `Xf` nodes above the shape, and the uniform scale inside it.
+    depth: usize,
+    scale: f64,
+    /// A proper rigid motion.
+    pub pose: Mat4,
+    /// The positions in the frame of the shape. `None` when `pose` is the identity: the
+    /// positions of the mesh are these.
+    pub pos: Option<Vec<Vec3>>,
+    /// `Mesh::tex` and `Mesh::tex_maps` in the frame of the shape, beside `pos`.
+    tex: (Vec<u32>, Vec<Mat4>),
+    /// Each `Xf` above the shape is a PLACEMENT, so the texture space of the part is the
+    /// texture space of the shape.
+    pub placed_only: bool,
+}
+
+impl ShapeOf {
+    /// The key that [`realize_part_in`] asks its store with, from the same inputs.
+    pub fn key(&self, v: &Value, curves: &[Curve]) -> Vec<u8> {
+        let shape = (0..self.depth).fold(v, |v, _| &v["child"]);
+        shape_key(self.scale, shape, curves)
+    }
+
+    /// [`Mesh::texture_space`] of the shape, where the texture of the part rides the shape
+    /// (`placed_only`), so equal shapes give equal bits. `None` where the part must read its
+    /// own mesh. `mesh` is the placed mesh.
+    pub fn texture_space(&self, mesh: &Mesh) -> Option<(Vec<Vec3>, Vec<[u32; 3]>)> {
+        let pos = self.pos.as_ref().filter(|_| self.placed_only)?;
+        let (tex, tex_maps) = self.tex.clone();
+        let own = Mesh { pos: pos.clone(), tris: mesh.tris.clone(), tex, tex_maps, ..Mesh::default() };
+        Some(own.texture_space().unwrap_or((own.pos, own.tris)))
+    }
 }
 
 /// The result of one realize.
@@ -3657,7 +3824,11 @@ pub type ShapeStore<'a> =
 /// shape below the chain realizes under `s·I`, and the pose moves the finished mesh. Two
 /// parts with one shape at two places thus have one key. [`own_frame`] names the parts
 /// that realize in place.
-pub fn realize_part_in(v: &Value, curves: &[Curve], store: &mut ShapeStore) -> Realized {
+pub fn realize_part_in(
+    v: &Value,
+    curves: &[Curve],
+    store: &mut ShapeStore,
+) -> Result<Option<Placed>, String> {
     let _t = crate::timings::span(crate::timings::Stage::Realize);
     if v.is_null() {
         return Ok(None);
@@ -3670,15 +3841,30 @@ pub fn realize_part_in(v: &Value, curves: &[Curve], store: &mut ShapeStore) -> R
     // part, so the nodes above it give it no other id. So they come from the shape, below
     // the store, and equal shapes have equal ids.
     use crate::select::with_part_ids;
-    let Some(own) = own_frame(&g, v) else {
+    let Some(own) = own_frame(&g, &Mat4::IDENT) else {
         let make = &mut || with_part_ids(&g, || realize(&g));
-        return store(&|| shape_key(1.0, v, curves), make);
+        let mesh = store(&|| shape_key(1.0, v, curves), make)?;
+        let shape = ShapeOf {
+            depth: 0,
+            scale: 1.0,
+            pose: Mat4::IDENT,
+            pos: None,
+            tex: Default::default(),
+            placed_only: true,
+        };
+        return Ok(mesh.map(|mesh| Placed { mesh, shape }));
     };
-    let scale = if own.scale == 1.0 { Mat4::IDENT } else { Mat4::scale([own.scale; 3]) };
-    let key = || shape_key(own.scale, own.wire, curves);
-    let made = store(&key, &mut || with_part_ids(own.shape, || realize_in(own.shape, &scale)));
-    let Some(mut m) = made? else { return Ok(None) };
-    if own.pose != Mat4::IDENT {
+    let wire = own.chain.iter().fold(v, |w, _| &w["child"]);
+    let key = || shape_key(own.scale, wire, curves);
+    let made = store(&key, &mut || with_part_ids(own.shape, || realize_in(own.shape, &own.inner())));
+    Ok(made?.map(|m| put(m, own)))
+}
+
+/// Move the mesh of a shape to its place.
+fn put(mut m: Mesh, own: OwnFrame) -> Placed {
+    let pos = (own.pose != Mat4::IDENT).then(|| m.pos.clone());
+    let tex = pos.as_ref().map(|_| (m.tex.clone(), m.tex_maps.clone())).unwrap_or_default();
+    if pos.is_some() {
         // The kernel states f32 positions. Under a pose that keeps the axes, a boolean in
         // place states f32 positions too, so two parts that meet in one plane agree on
         // it, and `W-ZFIGHT` reads that. A turned boolean has no such positions to keep.
@@ -3692,15 +3878,61 @@ pub fn realize_part_in(v: &Value, curves: &[Curve], store: &mut ShapeStore) -> R
         }
     }
     // what each `Xf` arm of the chain does to the mesh of its child, inside out
-    let mut out = Some(m);
     for (node, above, mat, place) in own.chain.iter().rev() {
-        out = place_tex(out, *place, above, mat);
-        if let Some(m) = out.as_mut() {
-            m.tex_fill_unclaimed();
-            m.stamp(crate::select::prov_id(node));
-        }
+        m = place_tex(Some(m), *place, above, mat).unwrap_or_default();
+        m.tex_fill_unclaimed();
+        m.stamp(crate::select::prov_id(node));
     }
-    Ok(out)
+    let shape = ShapeOf {
+        depth: own.chain.len(),
+        scale: own.scale,
+        placed_only: own.chain.iter().all(|(_, _, mat, place)| *place || *mat == Mat4::IDENT),
+        pose: own.pose,
+        pos,
+        tex,
+    };
+    Placed { mesh: m, shape }
+}
+
+/// The meshes of the shapes that one group made: the scale, the shape, its mesh.
+type Made<'a> = Vec<(f64, &'a Geo, Option<Mesh>)>;
+
+/// Realize one item of a group. An item that holds a boolean, a bevel, a hull or a
+/// fracture realizes in its OWN frame, as a part does, and a later item with an equal
+/// shape is a copy of its mesh. Any other item realizes in place: it is as cheap as the
+/// copy, and its mesh does not depend on the place.
+fn realize_item<'a>(g: &'a Geo, mat: &Mat4, made: &mut Made<'a>) -> Realized {
+    /// The shapes that a group remembers. The search is linear.
+    const MOST: usize = 64;
+    let own = match g {
+        Geo::Xf { .. } if is_costly(g) => own_frame(g, mat),
+        _ => None,
+    };
+    let Some(own) = own else { return realize_in(g, mat) };
+    let old = made.iter().find(|(s, shape, _)| *s == own.scale && *shape == own.shape);
+    let mesh = match old {
+        Some((_, shape, mesh)) => mesh.clone().map(|mut m| {
+            // Equal nodes of two items have two face ids (`select::part_ids`).
+            m.rename_prov(&crate::select::ids_of_copy(shape, own.shape));
+            m
+        }),
+        None => {
+            let mesh = realize_in(own.shape, &own.inner())?;
+            if made.len() < MOST {
+                made.push((own.scale, own.shape, mesh.clone()));
+            }
+            mesh
+        }
+    };
+    Ok(mesh.map(|m| put(m, own).mesh))
+}
+
+/// Does the realizer run the boolean kernel, the bevel, the hull or the fracture here?
+fn is_costly(g: &Geo) -> bool {
+    matches!(
+        g,
+        Geo::Op { .. } | Geo::Bevel { .. } | Geo::Hull { .. } | Geo::Fracture { .. }
+    ) || g.children().into_iter().any(is_costly)
 }
 
 /// The key of a shape: all that its mesh is a function of. `serde_json` and `Debug` both
@@ -3725,31 +3957,41 @@ struct OwnFrame<'a> {
     /// its placement mark.
     chain: Vec<(&'a Geo, Mat4, Mat4, bool)>,
     shape: &'a Geo,
-    wire: &'a Value,
     scale: f64,
     pose: Mat4,
 }
 
-/// Split a part for [`realize_part_in`], or `None` when it realizes in place: no `Xf` on
-/// the outside, a place that is not a proper similarity (a mirror, an uneven scale), or an
-/// SDF below. The grid of the SDF mesher stands in the frame that it runs in, so its mesh
-/// is not a function of the shape alone.
-fn own_frame<'a>(g: &'a Geo, wire: &'a Value) -> Option<OwnFrame<'a>> {
+impl OwnFrame<'_> {
+    /// `s·I`, the matrix that the shape realizes under.
+    fn inner(&self) -> Mat4 {
+        if self.scale == 1.0 {
+            Mat4::IDENT
+        } else {
+            Mat4::scale([self.scale; 3])
+        }
+    }
+}
+
+/// Split a part, or an item of a group under `mat`, or `None` when it realizes in place:
+/// no `Xf` on the outside, a place that is not a proper similarity (a mirror, an uneven
+/// scale), or an SDF below. The grid of the SDF mesher stands in the frame that it runs
+/// in, so its mesh is not a function of the shape alone.
+fn own_frame<'a>(g: &'a Geo, mat: &Mat4) -> Option<OwnFrame<'a>> {
     let mut chain = Vec::new();
-    let (mut shape, mut wire, mut at) = (g, wire, Mat4::IDENT);
+    let (mut shape, mut at) = (g, mat.clone());
     while let Geo::Xf { mat, child: Some(c), place } = shape {
         let own = crate::geom::as_mat4(mat);
         let above = at.clone();
         at = at.matmul(&own);
         chain.push((shape, above, own, *place));
-        (shape, wire) = (c, wire.get("child")?);
+        shape = c;
     }
     if chain.is_empty() || meshes_sdf(shape) {
         return None;
     }
     let scale = similarity(&at).filter(|_| at.linear_det() > 0.0)?;
     let pose = if scale == 1.0 { at } else { at.matmul(&Mat4::scale([1.0 / scale; 3])) };
-    Some(OwnFrame { chain, shape, wire, scale, pose })
+    Some(OwnFrame { chain, shape, scale, pose })
 }
 
 /// Can the SDF mesher run in this shape? These are the arms of `realize_dispatch` that
@@ -3882,7 +4124,7 @@ mod tests {
                 make()
             })
         });
-        let made = made.map(|m| m.unwrap().unwrap()).collect();
+        let made = made.map(|m| m.unwrap().unwrap().mesh).collect();
         (keys, made)
     }
 
@@ -3949,8 +4191,7 @@ mod tests {
             child: Some(Box::new(Geo::Group { items: Vec::new(), rig: None, stamps: Vec::new() })),
             place: false,
         };
-        let v = serde_json::json!({ "child": {} });
-        own_frame(&g, &v).map(|o| o.scale)
+        own_frame(&g, &Mat4::IDENT).map(|o| o.scale)
     }
 
     /// Two parts that meet in one plane agree on it, though one of them moved there: the
@@ -3963,6 +4204,45 @@ mod tests {
         let (_, made) = shapes(src);
         let top = |m: &Mesh| m.pos.iter().map(|p| p[2]).fold(f64::MIN, f64::max);
         assert_eq!(top(&made[0]).to_bits(), top(&made[1]).to_bits());
+    }
+
+    /// The items of an array: equal booleans have one triangle list at each place, a nested
+    /// array too. The mesh of a turned item is the first mesh, turned.
+    #[test]
+    fn equal_items_of_a_group_have_one_mesh() {
+        let one = "(cube((0.56, 0.4, 0.3)) ∖ cyl(0.1, 1)) |> round(0.025)";
+        let src = format!(
+            "x = shape {{\n  part a = {one}\n  \
+             part row = map(count: 3) of {{ k: index -> {one} |> rotz(k * 0.4) |> move((k * 1.7, 0, k * 0.83)) }}\n  \
+             part net = map(count: 2) of {{ j: index -> map(count: 3) of {{ k: index -> {one} |> move((k, 0, 0)) }} \
+             |> move((0, j * 1.1, 0)) }}\n}}\n"
+        );
+        let (_, made) = shapes(&src);
+        let (n, v) = (made[0].tris.len(), made[0].pos.len() as u32);
+        for (part, items) in [(&made[1], 3), (&made[2], 6)] {
+            assert_eq!(part.tris.len(), items * n);
+            for i in 0..items {
+                let item = &part.tris[i * n..(i + 1) * n];
+                let base = i as u32 * v;
+                assert!(item.iter().zip(&made[0].tris).all(|(t, u)| *t == u.map(|c| c + base)), "item {i}");
+            }
+            let want = made[0].signed_volume() * items as f64;
+            assert!((part.signed_volume() - want).abs() < 1e-6);
+        }
+        assert_eq!(made[1].copies.len(), 3, "the record of the copies stays");
+    }
+
+    /// An item with no boolean realizes in place, as before.
+    #[test]
+    fn a_cheap_item_is_not_costly() {
+        let (_, made) = shapes("x = shape {\n  part a = linear(count: 3, offset: (1, 0, 0)) of { cube(0.2) }\n}\n");
+        assert_eq!(made[0].tris.len(), 36);
+        let cube = |place: f64| Geo::Xf {
+            mat: Box::new(Geo::Mat4 { m: Mat4::translate([place, 0.0, 0.0]).m.to_vec(), x: None }),
+            child: Some(Box::new(Geo::Group { items: Vec::new(), rig: None, stamps: Vec::new() })),
+            place: false,
+        };
+        assert!(!is_costly(&cube(1.0)));
     }
 
     /// Each input reaches the key: the sign of a zero, the last bit of a number, the

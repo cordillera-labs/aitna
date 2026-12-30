@@ -6574,6 +6574,39 @@ PR #41 found the defect. It existed before #41.
   because a slider can change a coupled table and leave the rig record as it
   was. The `rig_key` formula does not change, so the Rust key stays equal.
 
+## A shared sort for cold call sites saves little of the wasm download (2026-12-29)
+
+Each `sort_by` with its own closure is a full copy of the standard sort. The module holds 554
+such functions, 674 kB before compression (tree `bdf80aa2`, after `wasm-opt -O1`). They
+compress well: with ALL their bodies cut out, the brotli size falls by 7.1 %, and by 5.1 %
+for the sorts that are not in a dependency.
+
+One helper sorts an index list through a `dyn Fn` and then moves the elements. A trial on 12
+cold sites saved 7,469 bytes, 0.46 %, which is 91 % of what a cut of these bodies saves. The
+ten largest groups can save 1.4 % at most. An estimate for ALL cold sites is 3.6 %, for about
+100 edits, so the trial was dropped. To measure such an idea before any code: cut the
+function bodies from the finished module and compress it again.
+
+## The JSON form of `geo` costs little, except in a model with much evaluation (2026-12-29)
+
+`PartNode::geo` is a `serde_json::Value`, and `realize_part_in` decodes it to a `Geo`. This
+looks like a large cost. A count of instructions (callgrind, native, tree `13899520`) says
+that it is not, for two of three models. "JSON" is the own cost of the functions of serde
+and of `Value`; the memory that they allocate counts under "memory".
+
+| Model | Command | JSON | Memory | Mesh kernel | Exact numbers |
+|---|---|---|---|---|---|
+| `hexapod` | `review` | 1 % | 34 % | 42 % | 0 % |
+| `night_runner` | `review` | 1 % | 39 % | 35 % | 2 % |
+| `speedway`, an early draft | `export glb` | 13 % | 39 % | 2 % | 19 % |
+
+- **A decode that borrows the `Value` gave no gain that we could measure.**
+  `Geo::deserialize(v)` in place of `from_value(v.clone())` gave the same bytes and the same
+  time on the speedway of `9b19ff72`, so the change was dropped.
+- **The clip bake is the larger cost there.** `anim::bake_clip_shared` takes 40 % of the
+  instructions of that speedway export, because it evaluates the shapes again. A compile of
+  the joints without the shapes removes that work and a part of the JSON cost with it.
+
 ## `wasm-opt -Oz` makes the first frame slower (2026-12-29)
 
 `build-wasm.sh` ran `wasm-opt -Oz`. The module without `wasm-opt` is faster, and `-O1` is
@@ -7266,6 +7299,54 @@ up = +X. A bare joint to a Frame is a mount, so `hinge a to:pivot(p)` turns `a` 
 The default is on the wire of each frame with no `up:`, so it stays. `W-SEAT-TURN` reports the turn
 where a joint makes a seat.
 
+### SPARSE_SIGNS_NEED_A_MARGIN: a block of samples may be skipped only one cell further out than its corners
+
+`sdf.rs::extract_at` and `aitna/bpy/soft.py::extract` skip a block of lattice points if `|f|` at its centre is
+greater than the half diagonal of the block, because `|∇f| ≤ 1`. That proves the sign of each point, but it is not
+enough. A skipped point holds `±∞`, and the cut of an edge is a division by the difference of its two values. So the
+bound is the half diagonal PLUS one step: then no neighbour of a skipped point has the other sign.
+
+The bound holds only while each operator keeps `|∇f| ≤ 1`. A blend does, because its gradient is a mean. A height
+that is subtracted from a distance (the plan of the posed form, §3) does not, and it must bring its own bound.
+
+### ONE_VERTEX_PER_SHEET: a surface from a lattice is not a legal boolean operand by itself
+
+The first form of `sdf.rs::extract_at` put one vertex in each cell, as `fast-surface-nets` does. Where two sheets of a
+thin form pass through one cell, they shared the vertex, and an edge got four triangles. The export of the blend was
+fine, and a later cut of it failed: "a directed edge is used twice". An eval round found it (a hand with thin fingers,
+`smoothmin(…) ∩ halfspace(…)`). Four steps make the surface legal, and `a_surface_is_a_legal_operand` holds them:
+
+1. Each sheet in a cell has its own vertex (`cell_sheets`). On a face with four cuts, the sign at the CENTRE of the
+   face decides the pairs. Both cells at the face read the same fact.
+2. Two cells can still meet in two places of one face. Each place gets a vertex of its own.
+3. Find the cut of a lattice edge by a ROOT SEARCH, and not on a straight line between its two values. Beside a sharp
+   edge the straight line gives a point next to the solid. Its nearest point is then the edge itself, with a normal
+   between the two faces. That normal is no tangent plane. It made chips on each rim, and ripples on a fillet.
+4. The vertex that keeps a sharp edge can fold a triangle. A quad first takes the diagonal that keeps to the surface.
+   A triangle that still turns 18° from EACH normal of its three cells sends its vertices back to the means of their
+   cuts. Do not test against the normal of one cut: at a sharp edge that normal can be the one of the other face.
+
+With these steps none of 400 random blends of parts as thin as half a cell crosses itself. With a limit of 60° in step 4, 39 of them do.
+
+### A root search ends on the surface, and the sign there is rounding (2026-12-29)
+
+A change of 1e-9 in one size of `coral_heatsink` moved its top by 1e-4, and the two kernels differed by as much.
+Two defects had this one symptom, and each hid the other:
+
+- **The normal turned around.** The gradient of a triangle mesh is `±(p − q)/|p − q|`, with `q` the nearest point and
+  the sign from the inside test. The root search gives a `p` with `|p − q|` near 1e-13, where the inside test is only
+  rounding. The face normal then replaced the quotient only below 1e-14. Some cuts had a normal that points INTO the
+  solid, and step 4 above flattened the tip around them. The limit is now `sdf.rs::ON`, 1e-9 of the size, for a mesh
+  and for a cone. The root search stops nearer than that.
+- **The lattice was as symmetric as the form.** Lattice points at whole multiples of the step lie in the planes
+  `x = ±y` of a form around `z`, and on flat faces at round numbers. In such a plane two equal pieces are equally
+  near, and rounding chooses the normal. `sdf.rs::SHIFT` moves the lattice by about 0.01 of a step. Keep it small: a
+  shift of 0.1 to 0.4 of a step also breaks the ties, but it cut 0.8 of a step off the 56° rim of a cone, and it
+  made a fillet 1 % too full. A round form on a round lattice gets those two right only because they are aligned.
+
+With both, `coral` moves by 1e-7 at the top for a change of 1e-7. A mesh that is measured from another extracted mesh (a
+`weld(…, fillet:)`, an operand of a blend) amplifies each such choice, so look at its FIRST stage.
+
 ## The stack of the evaluator (2026-12-29)
 
 `Env::eval` recurses through each `let`, `fn` and expression, and a stack overflow ends the
@@ -7377,3 +7458,40 @@ The fixtures use `thicken(0.2)`.
 GLB and 8 in the mesh. `ide/test/wasm-smoke.mjs` compared vertex `i` with vertex `i`, read past the end of the
 shorter list, and reported `worst NaN` on each asset. The GLB was correct. Nobody saw it, because no CI job ran
 the script. It now compares each TRIANGLE, corner by corner, and `ide-ci.yml` runs it.
+
+## A mesh node holds one rest frame, so all clips must share it (2026-12-29)
+
+A scale track needs a mesh node whose axes are the axes of the scale and whose origin is the point that does
+not move. That frame is in the NODE, and a file has one node for each part. Two clips that each chose a frame
+of their own gave a correct first clip and a wrong second one. `anim.rs::part_plan` finds the frame from all
+channels together, before it makes a clip. A part that two clips move along different axes is reported.
+
+A second trap is in the comparison. A boolean gives another order of vertices when the part has another scale,
+so vertex `i` of the clip is not vertex `i` of the still export. Compare by position.
+
+## Three values of a channel do not show what it moves (2026-12-29)
+
+The first form of the part motion looked at a channel at 0, 0.38 and 1. A lid with `max(0, 1 - abs(q - 0.7) / 0.2)` is
+at rest at all three, so the clip left it still and no message said so. `q * w` is still for each channel alone. The
+search now uses the keys that the clip has anyway, and most rigs pay nothing: `dof_reach::part_reach` proves that a
+channel moves joints only. Without that proof the harbour crane took 49 s and not 5 s.
+
+A whole number of turns between two keys looks like no motion. The look between two keys is therefore at another
+share of each span (`anim.rs::rough_spans`).
+
+The static read had a hole of its own. A call names its `fn` at the head, and `expr_mentions` skips the head, because
+a builtin can have the name of a param. So `move(at(0.4))` with `fn at(x: length): Vec3 = (x, 0, q)` seemed not to
+read `q`, and the part stood still with no message. `dof_reach::reads` looks at the head too. A proof that skips work
+needs a test that does the work: `each_way_from_the_param_to_a_part_is_in_the_clip` builds random programs and compares
+each clip with full builds.
+
+## Two atlases of different sizes fail the render parity (2026-12-29)
+
+#122 gave the GLB a raster of 2048 × 1024 for `rusty_water_tank`. The bake of the Blender reference
+(`aitna/bpy/bake.py`) still stopped at 1024, so a hard edge had one blur in A and another in B: p95 ΔE00
+2.05 and 2.27, with a limit of 2.0. The GLB was the better picture. `test_render_parity` needs Blender, and
+no CI job ran it then, so #122 was green. `blender.yml` runs it now.
+
+`atlas::Atlas::auto_layout` and `bake.auto_layout` are now the one rule in two languages, and the gate fails when
+the sizes differ, whatever ΔE00 says. After a change to the size of a raster, run
+`blender -b -P aitna/bpy/test_render_parity.py`.

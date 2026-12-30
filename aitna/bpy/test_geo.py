@@ -1044,9 +1044,10 @@ def test_smooth_normals_do_not_move_a_box_texture():
 
 
 def _neck(o):
+    # the slab holds a row of vertices of the coarsest lattice that these tests make
     import bpy
     zs = [(o.matrix_world @ v.co).z for v in o.data.vertices
-          if abs((o.matrix_world @ v.co).x) < 0.02]
+          if abs((o.matrix_world @ v.co).x) < 0.05]
     return (max(zs) - min(zs)) if zs else 0.0
 
 def test_smoothmin_bulges():
@@ -1055,7 +1056,7 @@ def test_smoothmin_bulges():
     try:
         Rnd.clear_scene()
         u = Rnd.build(_parse(f"t = shape {{ part p = ({SPH.format('-')}) ∪ ({SPH.format('')}) }}"), {})[0][0]
-        un = _neck(u)
+        un, nu = _neck(u), len(u.data.vertices)
         Rnd.clear_scene()
         s = Rnd.build(_parse(f"t = shape {{ part p = smoothmin({SPH.format('-')}, {SPH.format('')}, k:0.25) }}"), {})[0][0]
         sn = _neck(s)
@@ -1064,6 +1065,14 @@ def test_smoothmin_bulges():
             PASS.append(f"smoothmin: organic bulge (neck {sn:.2f} > union {un:.2f})")
         else:
             FAIL.append(f"smoothmin: no bulge (smin neck {sn:.2f} vs union {un:.2f}, verts {len(s.data.vertices)})")
+        # `k: 0` is the plain union, and not the default 0.05
+        Rnd.clear_scene()
+        z = Rnd.build(_parse(f"t = shape {{ part p = smoothmin({SPH.format('-')}, {SPH.format('')}, k: 0) }}"), {})[0][0]
+        zn = _neck(z)
+        if abs(zn - un) < 1e-6 and len(z.data.vertices) == nu:
+            PASS.append("smoothmin: k: 0 is the union")
+        else:
+            FAIL.append(f"smoothmin: k: 0 is not the union (neck {zn:.4f} vs {un:.4f}, verts {len(z.data.vertices)} vs {nu})")
     except Exception as exc:
         FAIL.append(f"smoothmin: raised {type(exc).__name__}: {exc}")
 
@@ -1582,6 +1591,36 @@ def test_lean():
             ("a sunk car does not lean", LEAN_ROAD, -0.15, "-bank", False)):
         check(f"lean: {name}", LEAN.format(road=road, sole=sole, roll=roll), "animation",
               **{"present" if fires else "absent": ("W-LEAN",)})
+
+
+MANY_PIECES = """
+t = shape {
+  part ground = cube((14, 1, 0.1))
+  part rail = cube((14, 0.1, 0.1)) |> move((0, 0, 2))
+  part studs = map(count: 700) of { i: index -> cube(0.01) |> move((i * 0.019 - 6.6, 0, 2.055)) }
+  part lone = cube(0.1) |> move((0, 0, 4))
+}
+"""
+LOFT_RING = """
+a = shape {
+  fn r(o: distance, z: distance): Path = catmull([(o, 0, z), (0, o, z), (-o, 0, z), (0, -o, z), (o, 0, z)])
+  part cable = loft([r(5, 1.02), r(4.98, 1), r(5.02, 1), r(5, 1.02)], ruled: true)
+}
+"""
+
+
+def test_many_pieces():
+    """Above the limit on separate pieces the contact is measured by part. The Rust twins
+    are in `review.rs`."""
+    Rnd.clear_scene()
+    nodes = parse(MANY_PIECES)
+    Rnd.PROGRAM, Rnd.BASE_DIR = nodes, "."
+    objs, _ = Rnd.build(nodes, {})
+    got = [a["parts"] for a in Rnd.relation_advisories(Rnd.main_shape(nodes), objs, True)]
+    ok = got == [["lone"]]
+    (PASS if ok else FAIL).append(f"many pieces: only the lone part floats: {got}")
+    check("loft: a ring that closes on its first section does not cross", LOFT_RING,
+          "standard", absent=("W-LOFT-CROSS",))
 
 
 def test_overlap_not_asked():
@@ -7003,6 +7042,7 @@ def main():
     test_overlap_semantics()
     test_motion_clash()
     test_lean()
+    test_many_pieces()
     test_overlap_not_asked()
     test_clash_baseline()
     test_detach()

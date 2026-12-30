@@ -283,7 +283,8 @@ MATERIAL_UNIT_CHANS = {"transmission", "alpha", "flow"} | MATERIAL_SCALAR_TEX_CH
 MATERIAL_SCALAR_CHANS = {"emission_strength", "ior", "flow_width"}
 MATERIAL_TEX_CHANS = {"normal"}           # texture-only channels (normal map)
 # `texture` patterns (procedural) — bare enum words, like animate's mode words
-TEXTURE_PATTERNS = {"checker", "grid", "noise", "gradient", "dots", "voronoi", "wave"}
+TEXTURE_PATTERNS = {"checker", "grid", "noise", "gradient", "dots", "voronoi", "wave", "rings"}
+PHASED = {"wave", "rings"}  # the patterns with bands that `phase:` can move
 # the enum words of an image leaf's `decode:` and `filter:` keys (texture-sort
 # plan §2.6, R6 / R15) — read literally, like `pattern:`'s value
 # Payload facets of the `Texture` sort (texture-sort plan §2.0, §2.5). A facet is
@@ -357,7 +358,7 @@ _AXIS_ARG_REFUSED = {SOLID, SURFACE, GROUP, FRAMESET} | NUMERIC
 SOLID_AT_COORDS = {"center", "centre", "centroid", "axis"}
 # opt-in style profiles (bundles of rules)
 STYLE_PROFILES = {
-    "art": {"bevel", "smooth"},
+    "art": {"bevel"},
     "house": {"namedargs", "consts", "annotate", "naming", "magic", "sqrt"},
 }
 
@@ -1219,10 +1220,11 @@ class Checker:
         # reads one. The map records the OWNER joint (the first that declares the
         # DOF), which the diagnostic names.
         self._dof_only = {}
+        self._dof_driver = False
         for st in sd.body:
             if isinstance(st, A.JointStmt) and getattr(st, "dof_name", None) \
                     and st.dof_name not in self._dof_only \
-                    and self.lookup(st.dof_name) is None:
+                    and (self.lookup(st.dof_name) or ("joint",))[0] == "joint":
                 self._dof_only[st.dof_name] = st.name
         # type each member, recompute bindings
         for st in sd.body:
@@ -1629,10 +1631,6 @@ class Checker:
                 self.err("S-SQRT",
                          "use the √ shorthand for square root: `√x` or `√(…)` "
                          "(must sit directly against a number or `(`).", n)
-            if n.head == "smoothmin":
-                self.err("S-SMOOTH",
-                         "smoothmin (field blend) conflicts with the flat-shaded low-poly look — "
-                         "prefer a hard boolean or a low-DOF primitive (DESIGN.md).", n)
             if n.head == "@apply":
                 # a member/computed callee — `radar.scanner(…)` / `fns[0](…)` —
                 # folds the callee into pos[0]; it is NOT a nameable argument, so
@@ -2967,9 +2965,10 @@ class Checker:
 
     def check_anim_composition(self, sd: A.ShapeDef):
         """W-ANIM-MULTI — two or more animated params that each drive a rigid
-        TRANSFORM (not a joint).  Each is a geometry/rebuild channel, and the
+        TRANSFORM (not a joint).  Each is a geometry/rebuild channel, and the Blender
         renderer composes only ONE per pass (a per-frame mesh rebuild can't layer);
-        the extra channels silently don't animate.  Joints don't have this limit —
+        the extra channels silently don't animate.  The GLB export of the Rust core
+        carries them as node motion (AF-303).  Joints don't have this limit —
         the rig drives any number at once — so multi-axis motion (a head that pans
         AND tilts) wants joints.  (A single transform channel is fine; this fires
         only at 2+.)  Found cold in the eval: a self-animating scanner used
@@ -2996,10 +2995,11 @@ class Checker:
             names = ", ".join(n for n, _ in geom)
             self.err("W-ANIM-MULTI",
                      f"{len(geom)} animated params ({names}) each drive a rigid "
-                     f"transform, not a joint — only ONE animates per render (a "
-                     f"transform channel rebuilds the mesh per frame and they can't "
-                     f"compose). For multi-axis motion drive JOINTS (hinge/slide "
-                     f"about anchors): the rig animates them all at once.",
+                     f"transform, not a joint — a Blender render animates only ONE of "
+                     f"them (it rebuilds the mesh per frame, and two rebuilds can't "
+                     f"compose); a GLB export carries them as node motion. For "
+                     f"multi-axis motion drive JOINTS (hinge/slide about anchors): "
+                     f"the rig animates them all at once, in each target.",
                      geom[1][1])
 
     def _infer_lone_list(self, e, h):
@@ -4358,6 +4358,19 @@ class Checker:
                      f"Bind the driver under a `param` (`param {d}: …`) and couple "
                      f"both joints to that param (§10)", st)
 
+    def _err_dof_value(self, e: A.Name):
+        """E-DOF-DRIVER, the other half (AF-302) — an expression that is not a
+        joint's driver reads a joint's DOF NAME, for example the size of a part.
+        The evaluator has no value for that name, so the build stopped with
+        "unbound name" on a program that the checker accepted."""
+        owner = self._dof_only.get(e.id)
+        whose = f" of joint '{owner}'" if owner else ""
+        self.err("E-DOF-DRIVER",
+                 f"`{e.id}` names the DOF{whose} — a DOF name is not a value "
+                 f"binding, so nothing binds it at build time. Bind the value under "
+                 f"a `param` (`param {e.id}_value: …`), couple the joint to that "
+                 f"param (`-> {e.id} = {e.id}_value`), and read the param here (§10)", e)
+
     def check_joint(self, st: A.JointStmt):
         if st.of is not None:
             self.infer(st.of)
@@ -4501,10 +4514,12 @@ class Checker:
         elif has_derived:
             # coupled DOF: a let-derivation of params/lets (drives off a shared knob)
             self._check_dof_driver(st)
+            self._dof_driver = True       # reported above, for the whole driver
             self.infer(st.dof_expr)
-            self.bind(st.dof_name, "let", T(SCALAR))
+            self._dof_driver = False
+            self.bind(st.dof_name, "dof", T(SCALAR))
         else:
-            self.bind(st.dof_name, "param", T(PARAM_KIND_SORT.get(st.dof_kind, SCALAR)))
+            self.bind(st.dof_name, "dof", T(PARAM_KIND_SORT.get(st.dof_kind, SCALAR)))
             # the DOF domain must be a RANGE (§3.6). Infer it so a non-range operand
             # (a vector, a bare scalar) OR illegal range arithmetic (`d + 1` — R+scalar)
             # is a loud E-SORT here, matching the param-domain path (without this the
@@ -5315,7 +5330,10 @@ class Checker:
             return T(EASE)     # an easing word at an Ease position: the curve
         b = self.lookup(e.id)
         if b is not None:      # a DECLARED name shadows built-in constants —
-            return b[1]        # same order as Env.lookup (W-NAME-CONST warns)
+            # same order as Env.lookup (W-NAME-CONST warns)
+            if b[0] == "dof" and not self._dof_driver:
+                self._err_dof_value(e)
+            return b[1]
         if e.id in CONSTS or e.id in vocab.BOOLS:
             if e.id in vocab.BOOLS:
                 return T(BOOL)
@@ -6049,10 +6067,10 @@ class Checker:
                              "name:\"steel\"", v)
                 continue
             vt = self.infer(v)
-            if k in ("normal", "emission") and TEX_TREE in vt.facets:
+            if k == "emission" and TEX_TREE in vt.facets:
                 self.err("E-TEX-CHANNEL",
-                         f"a composed texture on `{k}:` is not realized yet; step 1 "
-                         f"realizes base_colour, roughness and metallic", v)
+                         f"a composed texture on `{k}:` is not realized yet; "
+                         f"base_colour, roughness, metallic and normal take one", v)
             if k in MATERIAL_COLOR_CHANS:
                 if vt.sort not in (VEC, TEXTURE, "Any"):
                     self.err("E-SORT", f"material '{k}' must be a colour (r,g,b) or a "
@@ -6158,7 +6176,37 @@ class Checker:
                          f"`{words[1]}`", v)
 
     def _check_tex_scale_pitch(self, e: A.Call, head: str) -> None:
-        """The `scale:` / `pitch:` rules shared by `texture(...)` and `pattern(...)`."""
+        """The rules of the numbers, the `frame:` and the `phase:` of `texture(...)` and
+        `pattern(...)`."""
+        image = "image" in e.named and "pattern" not in e.named
+        if "stretch" in e.named:
+            sv = e.named["stretch"]
+            if self.infer(sv).sort not in NUMERIC | {"Any"}:
+                self.err("E-SORT", f"{head} stretch: must be a number, how many times longer "
+                         "the pattern is along the normal of its frame", sv)
+            elif isinstance(sv, A.Num) and sv.val <= 0:
+                self.err("E-ARG", f"{head} stretch: must be more than 0 (25 = 25 times longer "
+                         "along the normal of the frame)", sv)
+            if image:
+                self.err("E-ARG", "`stretch:` applies to a pattern, not to an image", sv)
+        if "phase" in e.named:
+            fv = e.named["phase"]
+            ok, pay = self._tex_arg_payload(fv)
+            if not ok or pay == TEX_COLOUR or isinstance(fv, A.VecLit):
+                self.err("E-SORT", f"{head} phase: must be a scalar field or a number — it "
+                         "moves the bands, 1 for one whole band", fv)
+            kind = e.named.get("pattern") if head == "texture" else e.pos[0] if e.pos else None
+            if image or isinstance(kind, A.Name) and kind.id in TEXTURE_PATTERNS - PHASED:
+                self.err("E-ARG", "`phase:` moves the bands of a `wave` or of `rings`; "
+                         f"{'an image' if image else f'`{kind.id}`'} has none", fv)
+        if "frame" in e.named:
+            fv = e.named["frame"]
+            if self.infer(fv).sort not in ("Frame", "Any"):
+                self.err("E-SORT", f"{head} frame: must be a Frame — the pattern changes along "
+                         "its normal, e.g. `frame(normal: (0, 0, 1))`", fv)
+            if image:
+                self.err("E-ARG", "`frame:` applies to a pattern: an image is flat, and `uv:` "
+                         "on the finish projects it", fv)
         if "scale" in e.named and self.infer(e.named["scale"]).sort not in NUMERIC | {"Any"}:
             self.err("E-SORT", f"{head} scale: must be a number", e.named["scale"])
         if "pitch" in e.named:
@@ -6345,6 +6393,7 @@ class Checker:
             self.err("E-DELIM", f"finish uv: must be one of "
                      f"{', '.join(sorted(UV_MODES))}, got '{st.uv}'", st)
         self._check_pitch_mapping(st)
+        self._check_frame_mapping(st)
         # a `finish` on a charted mark resolves one of two ways (§3.9), neither a
         # static error: a RAISED mark (some emboss/engrave targets it) paints its
         # relief faces through boolean provenance; an UN-RAISED mark paints a flush
@@ -6376,6 +6425,26 @@ class Checker:
                      f"units are angles). Use `scale:` on that texture, or a metric "
                      f"mapping such as `uv:box`", st)
 
+    def _check_frame_mapping(self, st: A.FinishStmt):
+        """A leaf with `frame:` or `stretch:` is a field in space. `uv:chart` and a flush
+        decal (a mark that no `emboss` or `engrave` raises) read a pattern in 2-D, where
+        neither has a meaning. The walk is that of `_check_pitch_mapping`."""
+        name = st.target.id if isinstance(st.target, A.Name) else None
+        decal = (name is not None and self._charted_binding(name) is not None
+                 and not any(isinstance(s, A.ReliefStmt) and isinstance(s.target, A.Name)
+                             and s.target.id == name for s in self._sd.body))
+        if st.material is None or not (st.uv == "chart" or decal):
+            return
+        where = "a flat decal" if decal else "`uv:chart`"
+        fix = "" if decal else ", or use `uv:box`"
+        for key in ("frame", "stretch"):
+            leaf = self._pitch_leaf(st.material, 0, key)
+            if leaf is not None:
+                self.err("E-ARG",
+                         f"the `{key}:` texture at line {leaf.line} is a field in space, but "
+                         f"{where} reads a pattern along the surface. Remove `{key}:`{fix}", st)
+                return
+
     def _chart_head(self, e, depth: int):
         if depth > 16:
             return None
@@ -6386,30 +6455,31 @@ class Checker:
             return e.head
         return None
 
-    def _pitch_leaf(self, e, depth: int):
+    def _pitch_leaf(self, e, depth: int, key: str = "pitch"):
         if e is None or depth > 32:
             return None
         if isinstance(e, A.Name):
             r = self._resolve_let_expr(e.id)
-            return None if r is None else self._pitch_leaf(r, depth + 1)
+            return None if r is None else self._pitch_leaf(r, depth + 1, key)
         if isinstance(e, A.ListLit):
             for it in e.items:
-                hit = self._pitch_leaf(it, depth + 1)
+                hit = self._pitch_leaf(it, depth + 1, key)
                 if hit is not None:
                     return hit
             return None
         if isinstance(e, A.Call):
             if e.head in ("texture", "pattern"):
-                return e if "pitch" in e.named else None
+                return e if key in e.named else self._pitch_leaf(
+                    e.named.get("phase"), depth + 1, key)
             if e.head in ("material",) + TEX_OP_HEADS:
                 for a in list(e.pos) + list(e.named.values()):
-                    hit = self._pitch_leaf(a, depth + 1)
+                    hit = self._pitch_leaf(a, depth + 1, key)
                     if hit is not None:
                         return hit
         if isinstance(e, A.Bin) and e.op in ("+", "-", "*"):
             # the lifted ring operations (plan step 2) hold a texture tree too
             for a in (e.left, e.right):
-                hit = self._pitch_leaf(a, depth + 1)
+                hit = self._pitch_leaf(a, depth + 1, key)
                 if hit is not None:
                     return hit
         return None
@@ -7023,9 +7093,6 @@ class Checker:
                             self.err("E-SORT",
                                      f"{h} points must be (x,y,z) vectors, got "
                                      f"{st.sort} (`{h} [(x,y,z), …]`)", it)
-            if h == "elbow":
-                # `k:` is the deprecated alias of `fillet:` (I-FILLET)
-                self._suggest_fillet(e, "elbow")
             for p in e.pos: self.infer(p)
             self._infer_named(e)
             return T(PATH, FRAMED)
@@ -7519,8 +7586,7 @@ class Checker:
             # coplanar planar surfaces; `fillet:` rounds solid seams (rolling-ball
             # closing). Paths/mixed → E-SORT; curved surfaces → E-CAP. (§3.5/§6/§9.5)
             self._infer_named(e)
-            self._suggest_fillet(e, h)
-            rounded = "fillet" in e.named or "k" in e.named   # k: kept as a deprecated alias
+            rounded = "fillet" in e.named
             ops = self._weld_operands(e)
             sorts = {o.sort for o in ops if o is not None and o.sort not in ("Any", EMPTY)}
             if not sorts:                                     # unresolved/empty → tolerate
@@ -7542,10 +7608,7 @@ class Checker:
                          f"weld ∪-folds solids or coplanar planar surfaces, not {s} "
                          f"(∪ is undefined on {s}) (§6)", e)
                 return T(SOLID, FIELD, FACES, EDGES)
-            if rounded:
-                if any(o is not None and not o.has(FIELD) for o in ops):
-                    self.err("E-CAP",
-                             "a rounded weld (`fillet:`) needs Field elements (§5)", e)
+            if rounded:                                       # each solid has a distance
                 return T(SOLID, FIELD)                        # rounded fold drops Faces/Edges
             field = all(o is not None and o.has(FIELD) for o in ops)
             return T(SOLID, *([FACES, EDGES] + ([FIELD] if field else [])))
@@ -7560,11 +7623,12 @@ class Checker:
         #  or a call form `union(a, b)`; the parser lowers both to ∪/∩/∖, and the Bin
         #  boolean rule handles them.)
         if h == "smoothmin":
-            a, b = parg(0), parg(1)
-            self._infer_named(e)              # `k:` smoothness (NOT fillet: — a smin
-                                              # has no geometric radius, so no I-FILLET)
-            if a.sort == SOLID and not a.has(FIELD):
-                self.err("E-CAP", "smoothmin needs Field operands (§5)", e)
+            # each solid has a distance, so no capability is necessary; a flat shape or a
+            # path has no inside
+            if any(o.sort in (SURFACE, PATH) for o in (parg(0), parg(1))):
+                self.err("E-SORT", "smoothmin blends two solids, and a flat shape or a path "
+                         "has no inside: write `extrude(h)` or `thicken(t)` first", e)
+            self._infer_named(e)              # `k:` is a smoothness, and `fillet:` a radius
             return T(SOLID, FIELD)            # smooth-min drops Faces/Edges
         if h == "fuse":
             for p in e.pos: self.infer(p)
@@ -7902,16 +7966,6 @@ class Checker:
         # the second operand of `bevel` and `round` is a size or an edge selector
         if second is not None and second.sort in NUMERIC and {"radius", "fillet"} & set(e.named):
             self.err("E-ARG", vocab.two_sizes(e.head), e)
-
-    def _suggest_fillet(self, e: A.Call, head: str):
-        # `k:` is a deprecated alias for the rounded-seam radius; the canonical name
-        # is `fillet:` (the same word weld/elbow use). Carry the exact rewrite.
-        if "k" in e.named and "fillet" not in e.named:
-            v = self._render(e.named["k"])
-            self.err("I-FILLET",
-                     f"`{head}(… k:{v})` — `k` is the rounded-seam radius; prefer the "
-                     f"canonical `fillet:{v}` (the name `weld`/`elbow` use). "
-                     f"Rewrite `k:{v}` → `fillet:{v}`.", e)
 
     def _weld_operands(self, e: A.Call):
         """Element Types a `weld` folds: from a list literal (`weld [a,b]`, items

@@ -35,7 +35,7 @@ early.
   **style** tier (`S-*`, off by default, **opt-in per rule** `--style=bevel,…`)
   below improve, for art-direction + house-style nudges, bundled into **profiles**
   (`art` = bevel/smooth; `house` = namedargs/consts/annotate/naming/magic; `all`):
-  `S-BEVEL` (chamfer hard corners), `S-SMOOTH` (flag field blends vs flat-shaded),
+  `S-BEVEL` (chamfer hard corners),
   `S-NAMEDARGS` (≥3 positional args → name them), `S-CONSTS` (literal ≈ π/τ/e/φ →
   named constant; constants now `pi`, `tau`, `e`, `phi`, `plastic`, `supergolden`,
   and provisional `varpi`/`ϖ` lemniscate), `S-ANNOTATE`, `S-NAMING`,
@@ -595,8 +595,8 @@ e.g. for a future dot product) — a *field* operation that typechecks only wher
 target). Its parameter **`k:`** is a smoothness amount, **not** a geometric radius:
 `smoothmin` blends two fields so the join *bulges* (organic merge). This is
 DISTINCT from `weld … fillet:r`, where `fillet:` is a true rolling-ball radius that
-rounds the union's concave seams (morphological closing). (`weld` keeps `k:` as a
-deprecated alias for its `fillet:`, via `I-FILLET`; `smoothmin` uses `k:` natively.)
+rounds the union's concave seams (morphological closing). (`k:` belongs to
+`smoothmin` alone; on a `weld` or an `elbow` it is `E-ARG`, which names `fillet:`.)
 
 **`offset` / `round` are NOT field-gated.** Unlike `smooth` — a binary blend of
 two distance fields, which is genuinely implicit-only — offsetting a *single*

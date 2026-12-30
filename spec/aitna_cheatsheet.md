@@ -198,7 +198,7 @@ local swing plane, rotated to its compass position.
 
 | facet | example — needs / adds / drops |
 |---|---|
-| `Field` | `smoothmin(a,b,k:0.2)` needs it · `field(s)` adds it · a stretch drops it |
+| `Field` | no head needs it: `smoothmin` and `weld(g, fillet: r)` take each solid · `field(s)` adds it · a stretch drops it |
 | `Faces` | `surface`/`loft`/`faces(s)` need it · `smoothmin` has none |
 | `Edges` | `edges(s)` → `[Path]` · selective `bevel` needs it |
 | `Planar` | `extrude`/`fuse`/`inset` need it (a flat region) |
@@ -334,8 +334,7 @@ hull      hull(a, b, c)  ·  hull([a, b, c])  ·  hull(…, flat: true)     the 
 
 `offset`/`round` are **sort-polymorphic, not field-gated** — offsetting one shape
 (B-rep Minkowski / 2-D contour / SDF `f(x)−d`) is native to every backend, so it
-works on a plain `cube` or a 2-D profile, not just field solids. (Only `smoothmin`
-is field-gated: a smooth-min of *two* fields is genuinely implicit-only.) `round(r)`
+works on a plain `cube` or a 2-D profile, not just field solids. `round(r)`
 fillets every edge (global `bevel`); `offset(-d)` insets; `shell(t)` hollows a Solid.
 **`offset` of a Surface keeps it a SHEET** (never slabs it — that's `thicken`): a flat
 region grows/shrinks its outline in its own plane, and a curved sheet (a swept
@@ -880,9 +879,17 @@ bolts ∖ cutter           map: group(left) ⊕ object → Group{Uniform}, each 
 plate ∖ weld(holes)      fold: weld the pattern into one solid, then subtract
                          (x ∖ G with the group on the RIGHT errors → use weld)
 weld(parts)              ∪-fold a Group(Solid) → one Solid (non-convex; cf hull)
-weld(blobs, fillet:0.2)  ∪-fold with a rolling-ball FILLET on the seams (fillet:=radius)
-smoothmin(a, b, k:0.2)   organic smooth-min BLEND of two field solids — the join bulges
-                         (k = smoothness, NOT a radius; Field-gated; ≠ weld's fillet)
+weld(blobs, fillet:0.2)  ∪-fold with a rolling-ball FILLET on the seams (fillet:=radius). It takes
+                         each solid. The ball also fills a slot that is narrower than twice the radius
+smoothmin(a, b, k:0.2)   organic smooth-min BLEND of two solids — the join bulges
+                         (k = smoothness, NOT a radius; ≠ weld's fillet). A stretched sphere is a
+                         good piece: `sphere(0.5) |> scale((1, 2, 1))`. Each solid is a legal operand,
+                         also a `loft`, a cut or a bevelled box, with no `field(…)` round it.
+                         With no `k:` it is 0.05, and `k: 0` is the plain union.
+                         `k` is a length: two flat faces join across a gap of up to `k/2`. For
+                         fingers that must not web, keep `k` below twice the gap. For more pieces,
+                         nest the calls: with one `k` they are ONE blend, and the order has no effect.
+                         Calls can have different `k`, and the form changes smoothly with each `k`.
                          For a merge of separate masses. A handle, a grip or a limb is ONE form along a
                          path: use `loft([a, b, c, …])` through its sections, or it gets lumps.
 bounds(g)                AABB box of a group → Solid (a fit/anchor handle)
@@ -1065,7 +1072,8 @@ Surface attach tile to:deck.top at:(u, v) [roll:θ]             3 DOF — fully 
 
 ⚠ **A coupled driver (`-> s = grip`) reads a `param` or a `let` — NEVER another
 joint's DOF name.** A joint keeps its DOF in a namespace of its own, so a DOF name
-is not a value binding and nothing binds it at build time (`E-DOF-DRIVER`). To make
+is not a value binding and nothing binds it at build time (`E-DOF-DRIVER`). The size of
+a part cannot read it either: `param bend` … `-> q = bend` … `cyl(r, 1 + bend)`. To make
 several joints move together, declare ONE `param` and couple each joint to it:
 `param slew: angle in 0..tau = 0` … `-> mast_angle = slew` … `-> jib_angle = slew`.
 Animate the PARAM (`animate slew …`), which drives every joint coupled to it.
@@ -1611,7 +1619,8 @@ let glow:  Material = material(base_colour:(0.9,0.4,0.1), emission:(1,0.4,0.1), 
 # its default in every export, and the checker says so (W-ANIM-MATERIAL).
 # Textures: an image file OR a procedural pattern; `scale` = repeats across the region.
 # Patterns: checker · grid (tiles + thin lines) · dots (round dots on a field) · noise ·
-# gradient · voronoi (cellular — cast/hammered) · wave (parallel bands — brushed/banded).
+# gradient · voronoi (cellular — cast/hammered) · wave (parallel bands — brushed/banded) ·
+# rings (growth rings about the NORMAL of `frame:`: 0 to 1 in each ring, then a sharp drop).
 # DIRECTION: a `wave` changes along ONE axis, the X of its texture space, so its bands
 # are slices of constant X (about `scale` bands across the region). Under uv:box (the
 # default) a pattern is SOLID: a field of the part's own position, the same in the
@@ -1624,6 +1633,26 @@ let glow:  Material = material(base_colour:(0.9,0.4,0.1), emission:(1,0.4,0.1), 
 # face; world Y on a face that faces ±X). A `uv:chart` pattern repeats with no seam:
 # noise, voronoi and dots round `scale:` to a whole number of cells per chart unit
 # (a wave to whole cycles). A fine `pitch:` wave on a large part stays sharp in the GLB.
+# So does a sum of waves whose pitches divide one length: `0.2 / 953`, `0.2 / 370` and
+# `0.2 / 77` give a brushed grain that repeats each 0.2 m. Add no `noise` to that sum.
+# `frame:` turns a SOLID pattern: the pattern changes along the NORMAL of the frame, and
+# the frame is in the part's own coordinates, like the pattern. It goes in `texture(…)`
+# and `pattern(…)`. Bands that lie flat, one every 2 cm:
+#   texture(pattern:wave, pitch:0.02, frame:frame(normal:(0,0,1)))
+# With `pitch:` the frame's origin moves the pattern too. With `scale:` only its directions
+# count. An image, a flat decal and a finish with `uv:chart` take no `frame:` or `stretch:`
+# (`E-ARG`): they are flat.
+# `stretch:25` makes a solid pattern 25 times LONGER along that normal: a fibre, a brush mark.
+# `phase:` moves the bands of a `wave` or of `rings` by a scalar field or a number, 1 for one
+# whole band (another pattern is `E-ARG`). A noise there makes the bands wander: wood, marble.
+# WOOD: the normal of ONE frame is the trunk. Each part cut from it shows its own grain, rings
+# on the end and long lines on a side. `remap(noise, -1, 1)` puts the noise about 0:
+let trunk: Frame = frame(origin:(0,0.3,-0.1), normal:(1,0,0))
+let wander: Texture = 1.6 * remap(pattern(noise, pitch:0.09, stretch:5, frame:trunk), -1, 1)
+let year: Texture = smoothstep(pattern(rings, pitch:0.008, frame:trunk, phase:wander), 0.35, 0.92)
+let fibre: Texture = smoothstep(pattern(noise, pitch:0.0016, stretch:30, frame:trunk), 0.42, 0.66)
+let oak: Material = material(roughness:0.5,
+  base_colour:mix((0.5,0.26,0.1), (0.2,0.08,0.03), mask:0.75 * year) * (1 - 0.5 * fibre))
 # LONG OR CURVED SURFACE (a road, a pipe, a hull): a solid pattern is one picture for the
 # whole part, so a grain of 10 cm on a road of 1 km is lost. `finish lane with:asphalt uv:chart`
 # on a loft, a sweep or a revolve repeats a small tile in metres. Use `pitch:`. The tile holds
@@ -1643,7 +1672,7 @@ let glow:  Material = material(base_colour:(0.9,0.4,0.1), emission:(1,0.4,0.1), 
 # below); a Material takes no operator (E-SORT).
 # `pattern(kind, scale:8)` / `pattern(kind, pitch:0.01)` = the RAW [0,1] value of a
 # pattern, for a MASK. One positional kind word (same set as `pattern:` above); only
-# `scale:` OR `pitch:` after it (no `colours:`, no `range:` — those are `E-ARG`). It is
+# `scale:` OR `pitch:`, `frame:`, `stretch:` and `phase:` after it (no `colours:`, no `range:` — `E-ARG`). It is
 # `texture(pattern:kind, …, range:(0,1))`. Use it when you want the field itself.
 # `texture(pattern:wave, scale:8)` with no range is NOT the raw field: a colourless
 # checker/grid/dots/voronoi/wave defaults to the grey range (0.75, 0.18).
@@ -1654,10 +1683,11 @@ let mask: Texture = pattern(wave, scale:8)
 # E-SORT — write the scalar as a grey colour `(g,g,g)`). The mask is a number, a colourless
 # pattern, `pattern(…)` or an image — a `colours:` texture as the mask is `E-SORT`.
 # Exactly two positional values and `mask:` (else `E-ARG`). The result is a Texture: it
-# goes to `base_colour:`, `roughness:` and `metallic:` (a colour at a scalar slot is
-# reduced to its luminance), and a bare `finish p with: mix(…)` paints `base_colour:`.
-# On `normal:` or `emission:` a composed texture (any `mix` or operation below) is
-# `E-TEX-CHANNEL` (not realized yet). The tree is at most 16 deep and 256 nodes.
+# goes to `base_colour:`, `roughness:`, `metallic:` and `normal:` (a colour at a scalar
+# slot is reduced to its luminance), and a bare `finish p with: mix(…)` paints
+# `base_colour:`. On `normal:` the value is the bump height, and 1.0 is 2 mm of relief:
+# `normal: 0.12 * streaks`. On `emission:` a composed texture (any `mix` or operation
+# below) is `E-TEX-CHANNEL` (not realized yet). The tree is at most 16 deep and 256 nodes.
 # Under uv:box a `pitch:` leaf inside a composed texture is metric like any other
 # leaf: both realizers bake the whole tree at each surface point.
 let worn: Texture = mix((0.55, 0.57, 0.6), (0.45, 0.2, 0.1), mask: pattern(wave, scale:8))
@@ -1869,9 +1899,9 @@ asset = shape {
 Two distinct mechanisms. Pick by what moves:
 
 **DECIDE FIRST — transform channel vs JOINT.** A `param`+transform channel (a)
-animates ONE axis of ONE part by rebuilding the mesh per frame — so **only one
-such channel renders at a time** (two transform channels don't compose; the rest
-silently don't animate — W-ANIM-MULTI). Reach for a **`joint`** (b) for anything
+moves, turns or scales whole parts. A GLB export and the live view carry it as a
+motion of the part. A Blender render rebuilds the mesh per frame instead, so
+there **only one such channel renders at a time** (W-ANIM-MULTI). Reach for a **`joint`** (b) for anything
 articulated: **multi-axis** motion (a head that pans AND tilts), an **instanced**
 limb (`place … of { leg }`), or a **mountable/importable** module — the rig drives
 any number of joints at once and replicates/mounts. A reusable articulated module
@@ -1890,6 +1920,16 @@ spinner = shape {
   animate spin loop                        # 0→tau, wraps (a full turn)
 }
 ```
+
+A scale works in the same way, about the point and along the axes that the source
+gives: `ball |> scale((1, 1, 1 + 0.4 * beat))`. One param can drive a joint and a size.
+The exported clip carries a channel when each value only moves, turns or scales the
+parts along three square axes. It cannot carry these, and `aitna export glb` says so
+(`W-ANIM-GEOM`; the part is in the file, at rest):
+- a scale of one operand of a `∪ − ∩`, because the shape changes. Scale the whole part;
+- a scale after a rotation that also moves, because the result is a shear;
+- a size of 0 at rest, and a channel that moves the axis of a joint.
+A pattern with a `pitch:` stretches with a part that scales in a clip. A build at that scale repeats it more often.
 
 `animate spin loop` is the override; `over 0..tau` is implied for an angle.
 E-ANIM if `spin` ever reaches a geometry arg (`cyl(spin, …)`, `cyl(radius: spin, …)`, `bevel(spin)`) — you can't resize a
@@ -1933,8 +1973,8 @@ gripper = shape {
 }
 ```
 
-A coupled joint moves natively (it keyframes, like (b)); only a param that feeds
-*geometry* (a, the rebuild path) can't compose with the rig in one pass.
+A coupled joint moves natively (it keyframes, like (b)). A param of kind (a) goes
+into the same clip of a GLB; a Blender render plays it only when no joint moves.
 
 **(d) Material channel — `animate` a param fed into a `finish` material.** Pulse an
 appearance (a blinking beacon, a colour shift, a fading alpha) directly — no moving
@@ -1953,7 +1993,7 @@ beacon = shape {
 ```
 
 ⚠ The `finish` must read the animated param ITSELF. A param that you pass to a sub-shape
-(`top(glow: beacon)`) is a geometry channel there (`W-ANIM-GEOM`). Paint the part of the
+(`top(glow: beacon)`) is a geometry channel there, and a Blender render rebuilds for it. Paint the part of the
 unit where you compose it: `finish top.lamps with:pulse`, with `beacon` in `pulse`.
 
 Animatable channels: base_colour / emission / emission_strength / alpha / metallic /
@@ -2143,7 +2183,7 @@ service_arm = shape {
 - bare `name = …` inside a shape → use `let` / `part` / `fn` (every binding states its role).
 - `let x: Solid = group([a, b])` → a `group` is a `Group`, not a `Solid`; use `: Group`, or `a ∪ b` to weld.
 - `surface f = planar on blob …` where `blob = smoothmin(…)` → a smoothed/field solid has **no Faces**; you can't select a face of it.
-- `extrude` on a non-`Planar` surface, `fill` on a non-`Closed` profile, `loft` of a closed loop *to* an open arc (profiles must agree), `smoothmin` on non-`Field` solids → capability errors.
+- `extrude` on a non-`Planar` surface, `fill` on a non-`Closed` profile, `loft` of a closed loop *to* an open arc (profiles must agree) → capability errors.
 - `joint j = hinge a to:anchor` with no DOF clause → a joint MUST account for its freed DOF: an independent `-> name: kind in domain rest: default`, OR a coupled `-> name = expr` derived off a driver param (e.g. two gripper fingers `-> s = grip`). Coupling = one rig knob drives many joints, and fewer search DOF.
 - `hinge` over a Path / `slide` over an `axis(…)` → the ladder is by sort: hinge rotates ABOUT an Axis (`axis(segment(…))`), slide moves ALONG a Path rail (`segment(…)`); a Frame serves either (pivot=origin, axis=normal).
 - unresolved names → every name must be a `param`/`let`/`part`/`fn`/anchor/surface in scope.
@@ -2185,7 +2225,7 @@ your declared parts don't line up the way you probably intended — *reconcile a
 intent*; no defect asserted, no fix prescribed: `N-MATERIAL-COUNT` a `finish` material
 list longer than its array, `N-FINISH-OVERRIDE` two finishes on the same target (later
 wins), `N-SINGLETON-ARRAY` a combinator `count:1`) › **style**
-`S-*` (taste — `S-BEVEL` chamfer, `S-SMOOTH`, `S-NAMEDARGS` name ≥3 positional
+`S-*` (taste — `S-BEVEL` chamfer, `S-NAMEDARGS` name ≥3 positional
 args, `S-CONSTS` use `pi`/`tau`/`euler`/`phi`, `S-ANNOTATE`, `S-NAMING`, `S-MAGIC`).
 warn+improve+notice are on by default and never block; improvements off with
 `--no-improve`; style is **opt-in** per rule or by profile (`--style=house`

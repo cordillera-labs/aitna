@@ -76,17 +76,6 @@ MODULES_DIR = os.path.join("rust", "aitna-core", "tests", "sem_modules")
 MODULE_CODES = ("E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-DECODE",
                 "E-UNBUILT")
 
-# The sort/facet-inference codes this parity suite pins per corpus asset:
-# E-SORT (dimension-by-sort), E-DOF (dof-unit consistency), E-CAP (the
-# capability-facet companion to dimension-by-sort — a wrong FACET on the right
-# sort), E-ARG (arity / unknown named channel / positional-where-named /
-# enum-word slot), and E-POLYGON-FLAT (a `polygon` point with a non-zero/
-# non-literal z — promoted from W-POLYGON-FLAT 2026-07-31; registered here so
-# an unported/over-emitted row is not invisible to this multiset gate). Planar-
-# weld coplanarity stays deferred (symbolic coordinate eval). E-NAME is guarded
-# corpus-clean separately.
-SEM_CODES = ("E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-POLYGON-FLAT", "E-DECODE", "E-UNBUILT")
-
 # The WARNING rows. Unlike the error rows the corpus is NOT clean of these — real
 # idiomatic assets carry nudges (e.g. a `fn hull` captures the `hull` head) —
 # so `W_EXPECT` records each asset's FULL reference W-verdict (every W-code), and
@@ -244,9 +233,9 @@ BOUNDARY = [
      "d = shape {\n  part p = cube(1)\n"
      "  finish p with: material(roughness: remap(pattern(noise, scale: 4), 0, 1, lo: 0))\n}\n",
      "E-ARG"),
-    ("tex_add_on_normal",
+    ("tex_add_on_emission",
      "d = shape {\n  part p = cube(1)\n"
-     "  finish p with: material(normal: pattern(noise, scale: 4) + pattern(wave, scale: 3))\n}\n",
+     "  finish p with: material(emission: pattern(noise, scale: 4) + pattern(wave, scale: 3))\n}\n",
      "E-TEX-CHANNEL"),
     ("tex_smoothstep_on_emission",
      "d = shape {\n  part p = cube(1)\n"
@@ -276,9 +265,9 @@ BOUNDARY = [
      "d = shape {\n  part p = cube(1)\n"
      "  finish p with: material(roughness: mix(0.2, 0.9, 0.5, mask: 0.5))\n}\n",
      "E-ARG"),
-    ("mix_on_normal",
+    ("mix_on_emission",
      "d = shape {\n  part p = cube(1)\n"
-     "  finish p with: material(normal: mix(pattern(noise, scale: 4), pattern(wave, scale: 4), mask: 0.5))\n}\n",
+     "  finish p with: material(emission: mix(pattern(noise, scale: 4), pattern(wave, scale: 4), mask: 0.5))\n}\n",
      "E-TEX-CHANNEL"),
     ("mix_on_emission_by_let",
      "d = shape {\n  let m = mix((1, 0, 0), (0, 0, 1), mask: 0.5)\n  part p = cube(1)\n"
@@ -296,6 +285,30 @@ BOUNDARY = [
      "d = shape {\n  part c = cone(1, 0.5, 2)\n  let s = conical() on c\n"
      "  finish s with: material(base_colour: mix((1, 0, 0), (0, 0, 1), mask: pattern(wave, pitch: 0.02))) uv:chart\n}\n",
      "E-TEX-METRIC"),
+    ("frame_of_a_texture", "d = shape {\n  part b = cube(1)\n"
+     "  finish b with: texture(pattern: wave, pitch: 0.1, frame: b @ center)\n}\n", "CLEAN"),
+    ("frame_is_a_tuple", "d = shape {\n  part b = cube(1)\n"
+     "  finish b with: texture(pattern: wave, frame: (0, 0, 1))\n}\n", "E-SORT"),
+    ("rings_with_a_phase_field", "d = shape {\n  part b = cube(1)\n  finish b with: material(roughness: pattern(rings, "
+     "pitch: 0.1, stretch: 2, phase: 0.5 * pattern(noise, scale: 4)))\n}\n", "CLEAN"),
+    ("phase_of_a_noise", "d = shape {\n  part b = cube(1)\n"
+     "  finish b with: texture(pattern: noise, phase: 0.5)\n}\n", "E-ARG"),
+    ("phase_is_a_colour", "d = shape {\n  part b = cube(1)\n"
+     "  finish b with: texture(pattern: wave, phase: (1, 0, 0))\n}\n", "E-SORT"),
+    ("stretch_is_zero", "d = shape {\n  part b = cube(1)\n"
+     "  finish b with: texture(pattern: noise, stretch: 0)\n}\n", "E-ARG"),
+    ("stretch_under_a_chart", "let t = pattern(noise, pitch: 0.1, stretch: 4)\n"
+     "d = shape {\n  part b = cyl(1, 1)\n  finish (cylindrical() on b) with: t uv:chart\n}\n", "E-ARG"),
+    ("frame_on_a_decal", "d = shape {\n  part b = cube(1)\n"
+     "  surface tag = disc(0.2) on (planar(normal: (0, 0, 1)) on b)\n"
+     "  finish tag with: texture(pattern: wave, scale: 4, frame: frame(normal: (0, 1, 0)))\n}\n", "E-ARG"),
+    ("frame_on_a_raised_mark", "d = shape {\n  part b = cube(1)\n"
+     "  surface tag = disc(0.2) on (planar(normal: (0, 0, 1)) on b)\n  emboss tag depth: 0.02\n"
+     "  finish tag with: texture(pattern: wave, scale: 4, frame: frame(normal: (0, 1, 0)))\n}\n", "CLEAN"),
+    ("frame_under_a_chart", "let t = pattern(wave, pitch: 0.1, frame: frame(normal: (0, 0, 1)))\n"
+     "d = shape {\n  part b = cyl(1, 1)\n  finish (cylindrical() on b) with: t uv:chart\n}\n", "E-ARG"),
+    ("frame_of_an_image", "d = shape {\n  part b = cube(1)\n"
+     "  finish b with: texture(image: \"x.png\", frame: b @ center)\n}\n", "E-ARG"),
     ("mix_shadow_head",
      "d = shape {\n  fn mix(a: Distance, b: Distance) = a + b\n  part p = cube(1)\n}\n",
      "E-SHADOW-HEAD"),
@@ -844,6 +857,23 @@ BOUNDARY = [
      "  anchor ax = axis(segment((0,0,0), (0,0,1)))\n"
      "  joint turn = hinge hub to:ax -> drive: angle in 0..tau\n"
      "  joint follow = hinge vane on turn to:ax -> a = drive\n}\n", "E-DOF-DRIVER"),
+    # a joint and its DOF can have one name; `on scan` names the joint
+    ("dof_name_is_the_joint_name",
+     "s = shape {\n  part hub = cyl(1, 2)\n  part arm = cube(1)\n"
+     "  anchor ax = axis(segment((0,0,0), (0,0,1)))\n"
+     "  joint scan = hinge hub to:ax -> scan: angle in 0..1 rest: 0\n"
+     "  joint tilt = hinge arm on scan to:ax -> pitch: angle in 0..1 rest: 0\n}\n", "CLEAN"),
+    ("dof_name_of_the_joint_in_a_size",
+     "s = shape {\n  part hub = cyl(1, 2)\n"
+     "  anchor ax = axis(segment((0,0,0), (0,0,1)))\n"
+     "  joint scan = hinge hub to:ax -> scan: ratio in 0..1 rest: 0\n"
+     "  part post = cyl(1, 2 + scan)\n}\n", "E-DOF-DRIVER"),
+    # the other half (AF-302): the size of a part reads a DOF name.
+    ("dof_name_in_a_size",
+     "s = shape {\n  part hub = cyl(1, 2)\n"
+     "  anchor ax = axis(segment((0,0,0), (0,0,1)))\n"
+     "  joint turn = hinge hub to:ax -> q: ratio in 0..1 rest: 0\n"
+     "  part post = cyl(1, 2 + q)\n}\n", "E-DOF-DRIVER"),
     # W-REVOLVE-FLAT (a `revolve` whose profile is FLAT in the spin plane —
     # revolving it directly lathes a flat washer). The centred case (a bare
     # `disc`/`sector` on the axis) earns the warning; the off-axis KNOWN-offset
@@ -1299,7 +1329,7 @@ def build_artifacts() -> dict:
     w_expect: list[tuple[str, str]] = []
     # The FULL I-tier verdict, per slug, as CODE:count pairs. The info rows are
     # richly corpus-present (I-MOUNT alone fires 260× across 10 assets, 175 of
-    # them on harbor_crane) and none of them is in `SEM_CODES`/`IMPLEMENTED_W`,
+    # them on harbor_crane) and none of them is in `IMPLEMENTED_W`,
     # so the E-/W- multiset guards never see them: without this manifest an
     # over- OR under-emission anywhere in the 20-code I tier is invisible. A
     # COUNT (not a set) is the right granularity — these are per-site nudges, so
@@ -1313,7 +1343,7 @@ def build_artifacts() -> dict:
             continue
         if any(e.code == "E-NAME" for e in res.errors):
             ename_dirty.append(path)
-        sem = sorted(e.code for e in res.errors if e.code in SEM_CODES)
+        sem = sorted(e.code for e in res.errors if e.code.startswith("E-"))
         if sem:
             sem_expect.append((slug(path), ",".join(sem)))
         # the FULL W-verdict (every warning row) — all diagnostics, not just

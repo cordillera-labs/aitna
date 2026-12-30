@@ -440,6 +440,28 @@ pub(crate) fn self_crosses(m: &Mesh) -> bool {
     self_intersects(m)
 }
 
+/// [`self_crosses`] with the vertices at one f32 position taken as ONE vertex, so that the
+/// two sides of a seam are neighbours. A loft whose last section is its first one again
+/// has such a seam: its triangles touch, and the rounding of the predicate can make a
+/// touch a crossing (AF-280). No position moves.
+pub(crate) fn self_crosses_at_seams(m: &Mesh) -> bool {
+    let mut first: HashMap<[u32; 3], u32> = HashMap::new();
+    let ids: Vec<u32> = (0u32..)
+        .zip(&m.pos)
+        // `+ 0.0` makes one zero of the two
+        .map(|(i, p)| *first.entry(p.map(|x| (x as f32 + 0.0).to_bits())).or_insert(i))
+        .collect();
+    let mut one = Mesh::new();
+    one.pos = m.pos.clone();
+    for t in &m.tris {
+        let [a, b, c] = t.map(|v| ids[v as usize]);
+        if a != b && b != c && c != a {
+            one.tris.push([a, b, c]);
+        }
+    }
+    self_intersects(&one)
+}
+
 /// True when `m` clears the kernel's own input gate — quantized, welded,
 /// closed, consistently wound, non-degenerate, and self-crossing-free — the
 /// same test [`to_kernel`] applies before importing an operand.

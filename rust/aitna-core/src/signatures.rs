@@ -114,7 +114,7 @@ fn lev(a: &str, b: &str) -> usize {
 }
 
 /// The legal name that `name` most likely stands for (`vocab.nearest_name`).
-pub(crate) fn nearest_name<'a>(name: &str, names: &[&'a str]) -> Option<&'a str> {
+pub fn nearest_name<'a>(name: &str, names: &[&'a str]) -> Option<&'a str> {
     if let Some(k) = names
         .iter()
         .find(|k| k.starts_with(name) || name.starts_with(**k))
