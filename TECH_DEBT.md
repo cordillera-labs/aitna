@@ -1506,11 +1506,11 @@ target payload, or by giving `MeshData` stubs their `spans`. That is an IR-wire
 change with a golden, so it belongs to the slice that consumes `ir.finishes`,
 not to the substrate.
 
-## Three realizer ops drop provenance, and the healing node claims their faces (2026-08-06)
+## Two realizer ops drop provenance, and the healing node claims their faces (2026-08-06)
 
 `Mesh.prov` (`rust/aitna-core/src/realize.rs`) is carried by the boolean, the
 join, the bevel, the solidify family, the weld gate, the fracture and the
-bridge. Three paths cannot carry it, and each leaves its triangles UNSET for the
+bridge. Two paths cannot carry it, and each leaves its triangles UNSET for the
 node's own bottom-up stamp:
 
 * the SDF trio (`sdf::extract` — `weld … fillet:`, `smoothmin`, closed `offset`):
@@ -1520,13 +1520,10 @@ node's own bottom-up stamp:
 * the PLANAR leg of the boolean (`csg::planar_boolean`): the 2-D set operation
   re-triangulates the whole region through the kernel's ear-clipper, so no output
   triangle has one input triangle behind it.
-* an operand the kernel repaired: `csg::per_face_ids` refuses the pairing when
-  the import dropped or merged a triangle, and that operand goes to the kernel
-  untagged rather than mistagged.
 
-**Exit:** none planned for the first two — they are the honest answer, and the
-reference gives the same one. The third is a repair the port would rather not
-need; it shrinks as the operand gate improves.
+**Exit:** none planned — it is the honest answer, and the reference gives the same one.
+(A third path, an operand with a dropped triangle, ended on 2026-12-28: such a triangle keeps
+its own id, `csg::kernel_faces`.)
 
 ## RESOLVED — a material's IDENTITY now rides the wire as `mid` (2026-08-06)
 
@@ -3104,6 +3101,22 @@ with the ground rule as it is, in the Rust core over 353 files at the `animation
 
 **Exit:** the ruling is made (DECISIONS, "Contact is touch or overlap, with no share of a size"). The build of
 that rule removes the limit too.
+
+## The mean of a pattern under a `smoothstep` depends on the pitch (2026-12-29)
+
+A pattern that a pixel cannot resolve fades to its mean. `shader.rs::mean_of` takes the mean of a `smoothstep` or a
+`clamp` from 256 points in a box of 64 cells of the SLOWEST leaf. The box is in metres. So when one pitch of
+a tree with several pitches changes, the points move against the pattern, and the mean moves by noise. For
+`livery_scale` of `night_runner` it was 0.186 at one value and 0.208 at another, with one distribution of
+values.
+
+The picture is right to the noise of the sample. But no program can follow the noise, so `livery_scale` is not an
+instant slider, and it waits for its build.
+
+**Exit:** sample in cells: give each `pitch:` leaf the pitch 1, and give two leaves with two pitches two
+different places. The mean is then a property of the kernels alone. This was built and measured on 2026-12-29, and
+`livery_scale` became instant. It changes the constants of the shaders, and with them the fixture
+`ide/test/shader/kernels.json`, so it needs a ruling. It waits for one.
 
 ### The labels of the history read the program line by line (2026-12-29)
 

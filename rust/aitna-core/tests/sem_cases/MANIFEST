@@ -95,6 +95,15 @@ fill_open_path.aitna E-CAP
 fill_open_polyline.aitna E-CAP
 fill_rim_of_a_disc.aitna CLEAN
 fill_segment_in_a_pipe.aitna E-CAP
+finish_list_by_name.aitna CLEAN
+finish_list_empty.aitna E-ARG
+finish_list_faces_of_list.aitna E-SORT
+finish_list_let_solid.aitna E-SORT
+finish_list_nested.aitna E-SORT
+finish_list_no_name.aitna E-NAME
+finish_list_of_faces.aitna CLEAN
+finish_list_of_parts.aitna CLEAN
+finish_on_a_let.aitna E-SORT
 finish_uv_bad_mode.aitna E-DELIM
 fn_arg_named_after_head_receiving_a_number.aitna CLEAN
 fn_arg_receiving_a_fn_named_after_head.aitna E-SHADOW-HEAD
@@ -141,8 +150,11 @@ hull_solid_two_levels.aitna E-SORT
 hull_stated_flat.aitna CLEAN
 hull_stated_solid.aitna E-SORT
 hull_two_args.aitna CLEAN
+ignored_error.aitna E-NAME
 inset_size_3tuple.aitna E-ARG
+joint_on_a_list.aitna E-REL-SUBJECT
 joint_to_region_port.aitna E-SORT
+lathe_with_both_ends_on_the_axis.aitna CLEAN
 let_ann_material_texture.aitna E-SORT
 let_ann_texture_solid.aitna E-SORT
 let_holding_a_fn_named_after_head.aitna E-SHADOW-HEAD
@@ -203,6 +215,8 @@ phase_is_a_colour.aitna E-SORT
 phase_of_a_noise.aitna E-ARG
 pipe_op_positional.aitna E-ARG
 pitch_in_mix_on_conical_chart.aitna E-TEX-METRIC
+pitch_on_bare_conical_chart.aitna E-TEX-METRIC
+pitch_on_bare_spherical_chart.aitna E-TEX-METRIC
 pitch_on_spherical_chart.aitna E-TEX-METRIC
 place_on_s.aitna E-ARG
 polygon_dropped_z.aitna E-POLYGON-FLAT

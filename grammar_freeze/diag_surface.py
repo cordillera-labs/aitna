@@ -111,7 +111,8 @@ def main() -> int:
             if not res.parsed:
                 skipped.append((path, "reference cannot parse it"))
                 continue
-            ref = Counter(d.code for d in res.diagnostics)
+            # the line too: a `# aitna-ignore` directive reads it
+            ref = Counter((d.code, d.line) for d in res.diagnostics)
 
             twin = os.path.join(root, unslug(name))
             out = subprocess.run([RUST_BIN, "check", "--json", twin],
@@ -124,7 +125,7 @@ def main() -> int:
             if not env.get("parsed"):
                 skipped.append((path, "rust cannot parse the twin"))
                 continue
-            rust = Counter(d["code"] for d in env["diags"])
+            rust = Counter((d["code"], d["span"]["line"]) for d in env["diags"])
 
             compared += 1
             if ref != rust:

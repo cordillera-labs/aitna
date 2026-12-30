@@ -681,6 +681,38 @@ pub fn by_normal(m: &Mesh, n: Vec3, tol_deg: f64) -> Vec<usize> {
         .collect()
 }
 
+/// The `planar` face of EACH copy of an array (`render.py::_polys_each_copy`): of the
+/// triangles of one copy that face `normal`, the ones in its outermost plane. `copy_of` gives
+/// the array item of each triangle, and one copy without it. The tolerance is that of
+/// [`on_plane`], from the size of the copy. A `with:` list on a face of an array reads it (AF-384).
+pub fn each_copy(m: &Mesh, normal: Vec3, copy_of: Option<&[u32]>, tol_deg: f64) -> Vec<usize> {
+    let copy = |i: usize| copy_of.map_or(0, |c| c[i]);
+    // the box and the outermost height of each copy
+    let mut pieces: HashMap<u32, (Vec3, Vec3, f64)> = HashMap::new();
+    for (i, t) in m.tris.iter().enumerate() {
+        let p = pieces.entry(copy(i)).or_insert(([f64::MAX; 3], [f64::MIN; 3], f64::MIN));
+        for &v in t {
+            for k in 0..3 {
+                p.0[k] = p.0[k].min(m.pos[v as usize][k]);
+                p.1[k] = p.1[k].max(m.pos[v as usize][k]);
+            }
+        }
+    }
+    let facing = by_normal(m, normal, tol_deg);
+    let height = |i: usize| dot(tri_center(m, i), unit(normal));
+    for &i in &facing {
+        if let Some(p) = pieces.get_mut(&copy(i)) {
+            p.2 = p.2.max(height(i));
+        }
+    }
+    let near = |i: &usize| {
+        let (lo, hi, top) = pieces[&copy(*i)];
+        let size = (hi[0] - lo[0]).max(hi[1] - lo[1]).max(hi[2] - lo[2]);
+        top - height(*i) < (0.02 * size).max(1e-3)
+    };
+    facing.into_iter().filter(near).collect()
+}
+
 /// Triangles lying IN one plane and facing its normal
 /// (`render.py::_polys_on_plane`) — the `planar on X` and `cap on X` targets.
 /// The plane test, rather than a bare normal match, is what keeps the selector
