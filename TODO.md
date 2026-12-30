@@ -1693,8 +1693,8 @@ radius-blind, and it rides the wire.
    needs Blender 5.x and about 25 minutes of whole-corpus build, so an on-demand
    gate would be unrunnable in CI and unrunnable for a contributor with no
    Blender. Only `--bake-goldens` needs one. The golden is the RAW rule
-   (suppression is recorded per advisory, not applied), because the port has no
-   `# aitna-ignore` scanner yet.
+   (suppression is recorded per advisory, not applied). The port sends the rows that an
+   `# aitna-ignore` directive covers in its own field, `silenced`, and the gate grades them too.
 
    THE GRADE: 291 corpus assets, 271 PASS, 0 FAIL, 4 no-shape, 16 assets carrying
    63 pinned divergences. Every divergence is enumerated in

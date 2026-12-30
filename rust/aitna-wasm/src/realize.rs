@@ -558,6 +558,8 @@ struct Realized {
     parts: Vec<PartOut>,
     finish_notes: Vec<serde_json::Value>,
     review_parts: Vec<serde_json::Value>,
+    /// The `# aitna-ignore` directives of the source.
+    sup: aitna_core::suppress::Suppressions,
 }
 
 /// How a build gets the mesh of one part: [`realize_shaded`], or
@@ -737,6 +739,7 @@ fn realize_parts(
         parts,
         finish_notes,
         review_parts,
+        sup: aitna_core::suppress::Suppressions::scan(src),
     }
 }
 
@@ -953,6 +956,7 @@ fn assemble(
         parts,
         finish_notes,
         review_parts,
+        sup,
     } = real;
     let Animation {
         clips,
@@ -1152,6 +1156,14 @@ fn assemble(
         review["failed_images"] = rows.collect();
     }
     notes.extend(finish_notes.iter().cloned());
+    // the images of `failed_images` and the lost parts are no notes, so no directive hides them
+    notes.retain(|n| {
+        let parts = n["parts"].as_array().into_iter().flatten();
+        let parts: Vec<String> = parts
+            .filter_map(|p| p.as_str().map(str::to_string))
+            .collect();
+        !sup.silences_parts(n["code"].as_str().unwrap_or(""), &parts)
+    });
     for n in &mut notes {
         n["stage"] = "build".into();
     }

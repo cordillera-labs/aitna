@@ -138,6 +138,7 @@ hull_solid_two_levels.aitna E-SORT
 hull_stated_flat.aitna CLEAN
 hull_stated_solid.aitna E-SORT
 hull_two_args.aitna CLEAN
+ignored_error.aitna E-NAME
 inset_size_3tuple.aitna E-ARG
 joint_to_region_port.aitna E-SORT
 let_ann_material_texture.aitna E-SORT

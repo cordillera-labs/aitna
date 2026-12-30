@@ -181,6 +181,12 @@ impl Advisory {
     pub fn stage(&self) -> &'static str {
         if self.code == "E-DROP" { "build" } else { "review" }
     }
+
+    fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "code": self.code, "stage": self.stage(), "parts": self.parts, "msg": self.msg,
+        })
+    }
 }
 
 /// The review of one asset, plus the measurements a differential needs to tell a
@@ -189,6 +195,9 @@ impl Advisory {
 pub struct Review {
     /// The advisories, sorted by `(code, parts)`.
     pub advisories: Vec<Advisory>,
+    /// The findings that an `# aitna-ignore` directive of the source silences
+    /// ([`crate::suppress`]). The differential grades them; no front end shows them.
+    pub silenced: Vec<Advisory>,
     /// The parts that realized to a mesh, in IR order, under the reference's
     /// object naming (`::` becomes `__`).
     pub parts: Vec<String>,
@@ -262,12 +271,8 @@ impl Review {
             "clashes": self.clashes.iter().map(|c| serde_json::json!({
                 "parts": c.parts, "depth": c.depth, "rest": c.rest, "at": c.at,
             })).collect::<Vec<_>>(),
-            "advisories": self.advisories.iter().map(|a| serde_json::json!({
-                "code": a.code,
-                "stage": a.stage(),
-                "parts": a.parts,
-                "msg": a.msg,
-            })).collect::<Vec<_>>(),
+            "advisories": self.advisories.iter().map(Advisory::to_json).collect::<Vec<_>>(),
+            "silenced": self.silenced.iter().map(Advisory::to_json).collect::<Vec<_>>(),
             "not_run": self.not_run.iter().map(NotRun::to_json).collect::<Vec<_>>(),
         })
     }
@@ -3017,7 +3022,9 @@ pub fn review(
     }
 
     advisories.sort_by(|a, b| (&a.code, &a.parts).cmp(&(&b.code, &b.parts)));
-    out.advisories = advisories;
+    let sup = motion.map(|m| crate::suppress::Suppressions::scan(m.src)).unwrap_or_default();
+    (out.silenced, out.advisories) =
+        advisories.into_iter().partition(|a| sup.silences_parts(&a.code, &a.parts));
     out
 }
 
