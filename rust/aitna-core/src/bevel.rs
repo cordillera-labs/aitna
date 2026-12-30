@@ -201,7 +201,7 @@ pub fn bevel(
     if w <= 0.0 {
         return Ok(m.clone());
     }
-    let welded = drop_noise_edges(m);
+    let welded = drop_noise_edges(m, false);
     let m = welded.as_ref().unwrap_or(m);
     let (mut split, mut w, mut inner) = (None, w, Vec::new());
     for &(p, back) in ends {
@@ -908,7 +908,25 @@ pub fn bevel(
         }
         out.set_prov(prov);
     }
+    // Two cuts that meet in the middle of a wall leave a face with no width. Its points go
+    // together, or the rounding of a later turn makes its triangles cross (AF-424).
+    if let Some(joined) = drop_noise_edges(&out, true).filter(|j| is_closed(j) || !is_closed(&out)) {
+        out = joined;
+    }
     Ok(out)
+}
+
+/// True when each edge of `m` has one triangle on each side.
+fn is_closed(m: &Mesh) -> bool {
+    let mut open: HashMap<([u64; 3], [u64; 3]), i32> = HashMap::new();
+    for t in &m.tris {
+        let p = t.map(|v| bits(m.pos[v as usize]));
+        for (a, b) in [(p[0], p[1]), (p[1], p[2]), (p[2], p[0])] {
+            *open.entry((a, b)).or_default() += 1;
+            *open.entry((b, a)).or_default() -= 1;
+        }
+    }
+    open.values().all(|n| *n == 0)
 }
 
 /// The inner point `p` of an edge of `m`, moved onto that edge exactly, and the end of the
@@ -981,12 +999,13 @@ fn extent(m: &Mesh) -> f64 {
 const NOISE_EDGE: f64 = 1e-6;
 
 /// `m` with the two ends of each noise edge joined, or `None` when it has no such edge.
+/// `equal`: an edge between two vertices at one position counts too.
 ///
 /// A boolean can put two points 1e-9 apart where three faces meet. The clamp is the
 /// smallest `length / rate` over all edges, so one such edge took the bevel of all of
 /// `octopod_strider`'s leg away. The direction of the edge is noise too, so the corners at
 /// its ends would move by a random amount: the points must go, not the limit alone.
-fn drop_noise_edges(m: &Mesh) -> Option<Mesh> {
+fn drop_noise_edges(m: &Mesh, equal: bool) -> Option<Mesh> {
     let eps = NOISE_EDGE * extent(m);
     let mut to: Vec<u32> = (0..m.pos.len() as u32).collect();
     fn root(to: &[u32], mut i: u32) -> u32 {
@@ -1000,10 +1019,10 @@ fn drop_noise_edges(m: &Mesh) -> Option<Mesh> {
         for k in 0..3 {
             let (a, b) = (root(&to, t[k]), root(&to, t[(k + 1) % 3]));
             let d = norm(sub(m.pos[a as usize], m.pos[b as usize]));
-            // two vertices at ONE position are the exact weld of `region::merge`
+            // in the input, two vertices at ONE position are the exact weld of `region::merge`
             if a != b && d <= eps {
                 to[a.max(b) as usize] = a.min(b);
-                found |= d > 0.0;
+                found |= equal || d > 0.0;
             }
         }
     }
