@@ -9764,9 +9764,11 @@ fn harvest_comb_level(
                 StampScope::close(parent_env);
                 // This level's own pose. Set AFTER the inner level, so an inner copy's
                 // seat-adjusted pose still wins for ITS path (first write wins).
-                crate::instance_records::set_placement(
-                    crate::instance_records::frame_axes(stamp),
-                );
+                if records {
+                    crate::instance_records::set_placement(
+                        crate::instance_records::frame_axes(stamp),
+                    );
+                }
                 if is_chain {
                     ride_previous(&mut out[first..], &mut prev_leaf);
                 }
@@ -9805,8 +9807,11 @@ fn harvest_comb_level(
             );
             // `harvest_copy` already wrote the pose it applied (the `by:` seat when
             // the site carries one); this is the plain-stamp fallback and is a no-op
-            // after it.
-            crate::instance_records::set_placement(crate::instance_records::frame_axes(stamp));
+            // after it. A `mirror` with no binder opened no record, and the innermost open one is
+            // the copy around it.
+            if records {
+                crate::instance_records::set_placement(crate::instance_records::frame_axes(stamp));
+            }
             out.push(copy);
             if is_chain {
                 ride_previous(&mut out[first..], &mut prev_leaf);
