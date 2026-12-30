@@ -54,7 +54,8 @@ sys.path.insert(0, REPO)
 import bpy                                                        # noqa: E402
 from aitna.bpy import render as RN                                # noqa: E402
 from aitna.bpy import evaluator as E                              # noqa: E402
-from aitna.checker import scan_suppressions                       # noqa: E402
+from aitna.checker import unsuppressed                            # noqa: E402
+from aitna import picks                                       # noqa: E402
 from aitna.parser_postfreeze import parse                         # noqa: E402
 
 
@@ -77,7 +78,7 @@ def review(path):
     RN._FINISH_MAT_CACHE.clear()
     RN._DECAL_MAT_CACHE.clear()
     src = open(os.path.join(REPO, rel)).read()
-    nodes = parse(src)
+    nodes = picks.program(parse(src), os.path.dirname(os.path.join(REPO, rel)))
     RN.PROGRAM = nodes
     RN.BASE_DIR = os.path.dirname(os.path.join(REPO, rel))
     RN.MAIN_SHAPE = os.path.basename(rel)[:-len(".aitna")]
@@ -92,17 +93,14 @@ def review(path):
     # An EMPTY source suppresses nothing, so this is the RAW rule. The real
     # source's verdict rides each advisory as `suppressed` instead.
     advs = RN.geo_review(sd, "", meshes, TIER, analysis=analysis)
-    sup = scan_suppressions(src)
-    plines = RN._part_lines(src)
 
     def is_suppressed(a):
-        lns = [plines[p] for p in a["parts"] if p in plines] or [0]
-        return any(sup.covers(a["code"], ln) for ln in lns)
+        return not unsuppressed([a], src)
 
     out = []
     for a in advs:
         rec = {"code": a["code"], "parts": sorted(a["parts"]),
-               "suppressed": bool(is_suppressed(a))}
+               "suppressed": is_suppressed(a)}
         if a.get("joint"):
             rec["joint"] = a["joint"]
         if a.get("pairs") is not None:
@@ -129,7 +127,7 @@ def review(path):
     # comes after every read of this build.
     if RN.GEO_TIERS[TIER] >= 2:
         out += [{"code": a["code"], "parts": sorted(a["parts"]),
-                 "suppressed": bool(is_suppressed(a))}
+                 "suppressed": is_suppressed(a)}
                 for a in RN.detach_advisories(sd, nodes)]
     out.sort(key=lambda r: (r["code"], r["parts"], r.get("joint") or ""))
     rec["advisories"] = out

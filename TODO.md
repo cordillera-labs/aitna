@@ -10,35 +10,68 @@ backlog, oldest entries last.
 
 ---
 
-## STATE OF PLAY — 2026-12-29 (read this first)
+## STATE OF PLAY — 2026-12-30 (read this first)
 
-Release 0.2.0 is out. On main since then: #102, #107 to #116 and #52.
+Release 0.3.0 closes IR 8. The next incompatible change of the wire opens IR 9.
 
 **In work, in the order of the landings:**
 
-1. #117 (the sort of a texture from a `fn`), #121 (`W-LEAN`), then `fix/evaluation-depth` (AF-110, 115,
-   117, 118, 129, 193, 282) and `fix/checker-holes`.
-2. #120 and its stack: a part in its own frame, shared meshes, the merge of vertices, shared groups.
-3. #122: a texture of an export follows its finest pattern. Then #123, a composed `normal:`.
-4. #118: `uv:chart` on a loft, a sweep and a revolve. `feat/rust-motion-clash`: rule C of the blends.
+1. The editor: instant sliders of materials and joints, live versions side by side, several ideas from
+   the chat, the layout. Then an exact build during the drag of a size.
+2. The breakables: `density:`, `inside:`, `break … with: fracture(…)`, the second file of an export, the
+   crate, and the slider that pulls the pieces apart.
+3. The language: default values of `fn` params, the three errors of a call with no effect, the glued
+   minus, `weld` as one solid, the rules of `# aitna-ignore`, the field sort.
+4. The materials of the standard library, and the pages `errors/`, `export/` and `start/` of the docs.
+5. The X-ray view, the strike craft and the inlaid table: the user approved the look of each.
 
-**The user looks first:** #119 (the slots of the symmetry), #124 (the metals of the standard library),
-the frame law of a rail, a body that bends (posed form), moving sizes, and the field sort.
+**The user looks first:** a body that bends, and the spelling of a cut view in the command line.
 
 **Rules of the landings.** CI starts only on a PR to `main` that has no conflict. Merge main into a
 stacked branch after each landing. A golden or a baseline moves only with a reason in the PR.
 
+## 2026-12-29 — the history of a design in the IDE (MERGED as #155)
+
+`ide/README.md`, "The history", has the table of the actions. Named checkpoints hold the small edits
+between them (DECISIONS, "Checkpoints are the map"). PROPOSED, waits for a ruling: what Ctrl-S does
+(today it downloads the `.aitna` file).
+Next: agents on
+branches of their own (`agent-plans/2026-12-30-parallel-agents.md`): slices 1 and 2 are BUILT, and the user
+looks at them before slice 3. The live models side by side, with their sliders
+and one clock (slice 4), are BUILT. Open: the instant sliders in the models side by side. The models share equal
+Next: agents on
+branches of their own (`agent-plans/2026-12-30-parallel-agents.md`): all four slices are BUILT, the start of several ideas from
+the chat (slice 3) on `local/chat-ideas`, and the live models side by side, with their sliders and one clock
+(slice 4). Open: the instant sliders in the models side by side. The models share equal
+materials on the graphics processor, and the program of an instant slider writes into a material. So each
+model first needs its own copy of the materials that move, and a search for its program (two compiles) in a worker
+of the pool.
+
+## 2026-12-30 — a param picks a named thing (branch `feat/named-choices`)
+
+BUILT in both kernels, the review, the editor and the docs: `param x: Shape in <a, b> = a`. One AST pass
+puts the option in the place of the pick (`aitna/picks.py`, `picks.rs`; semantics §4.2). The example is
+`eval/programs/hall_cabinet.aitna`, and `night_runner` picks its wheels and lamps. Open: the instance
+records leave out the pick (TECH_DEBT); how one GLB carries all the options (the plan, §4); the portal
+crane, the hexapod and the iris hatch still number their options with `when_is`; a row of the review
+of an option names no line.
+
 ## 2026-12-29 — a clip moves, turns and scales a part with no joint (branch `fix/anim-scale-channel`)
 
 BUILT: AF-303, with AF-272 and AF-302. `rust/aitna-core/src/part_motion.rs` holds the method, and `DECISIONS.md`,
-"Animation lowers to node-TRS + morph weights", holds the rule. Open: AF-304 (`animate` with the name of a DOF),
-and the three limits in `TECH_DEBT.md`. A size that changes the SHAPE is still reported and not exported.
+"Animation lowers to node-TRS + morph weights", holds the rule. AF-304 (`animate` with the name of a DOF) is BUILT too. Open:
+the three limits in `TECH_DEBT.md`. A size that changes the SHAPE is still reported and not exported.
 
 ## 2026-12-29 — the direct viewport (MERGED as #52)
 
 BUILT, and the default of the IDE by a ruling of the user: `agent-plans/2026-11-10-direct-threejs-target.md`, §9.
 Patterns run in the fragment shader, and only a changed part is sent. Open: the frame time on a phone and
 on a real graphics card is not measured.
+
+**Instant sliders** (branch `feat/instant-sliders`, §10 of the same plan) are BUILT: a slider of a material or
+of a joint shows its value in the next frame, with no compile. 28 of the 98 sliders of the corpus are instant.
+Waiting for a ruling: the vertices of a part as functions of the params, and the mean of a pattern
+(TECH_DEBT, "The mean of a pattern under a `smoothstep` depends on the pitch").
 
 ## 2026-12-29 — `speedway`, a whole racetrack (branch `feat/racetrack-showcase`)
 
@@ -1677,8 +1710,8 @@ radius-blind, and it rides the wire.
    needs Blender 5.x and about 25 minutes of whole-corpus build, so an on-demand
    gate would be unrunnable in CI and unrunnable for a contributor with no
    Blender. Only `--bake-goldens` needs one. The golden is the RAW rule
-   (suppression is recorded per advisory, not applied), because the port has no
-   `# aitna-ignore` scanner yet.
+   (suppression is recorded per advisory, not applied). The port sends the rows that an
+   `# aitna-ignore` directive covers in its own field, `silenced`, and the gate grades them too.
 
    THE GRADE: 291 corpus assets, 271 PASS, 0 FAIL, 4 no-shape, 16 assets carrying
    63 pinned divergences. Every divergence is enumerated in

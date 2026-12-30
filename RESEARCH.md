@@ -8,6 +8,20 @@ must agree bug-for-bug.
 
 ---
 
+## A program with picks must go through `picks::open` (2026-12-30)
+
+`param handle: Solid in <knob, lever>` has no meaning for the evaluator. `picks.py` / `picks.rs` replace each
+read of a pick before the checker and the compiler, and an instance of a shape with picks then names a
+VARIANT, `drawer‹1›`. Three things follow.
+
+- **A new caller that parses and compiles must use the entry.** `picks::open` (Rust) and `picks.prepare`
+  (Python) give the program, the resolver and the numbers. The imported modules in that resolver hold
+  the variants, so the resolver belongs to the program. Rust refuses an instance whose pick has no option.
+- **A place that makes an id or a message from the name of a shape must call `plain`.** The mark reached
+  the part ids of `attach unit(…)`, the skip rows and the instance records before a test looked for it.
+- **Two rows of one text can be two rows.** A variant and its shape have the same source lines. The dedup of
+  `Checker.err` compares the shape too, or the row of the variant hides the row of the author's shape.
+
 ## Values & Types
 
 ### BOOL_IS_A_FLOAT: `true`/`false` are numeric values (1.0/0.0), but a `Bool` *type* — two layers that must not be conflated
@@ -3101,11 +3115,22 @@ gate can pass while the output has silently moved.
 The rule that makes the field safe: **the id must be constant across each of the
 KERNEL's coplanar faces.** Two triangles of one face then agree on `face_id`, and
 two triangles of different faces already differ in `coplanar_id`, so `same_face`
-returns exactly what it returned with no ids at all. `csg::per_face_ids` obeys it
-by importing the operand ONCE untagged, reading each triangle's `coplanar_id`
-back through `get_mesh_gl`, and importing a second time with one id per face. The
-whole corpus is then bit-identical to the untagged realize, which is the test
-that matters — the ε metric gate is too coarse to see this class of change.
+returns exactly what it returned with no ids at all. The whole corpus is then
+bit-identical to the untagged realize, which is the test that matters — the ε metric
+gate is too coarse to see this class of change.
+
+**Since 2026-12-30 the port gives no id at all in the usual case.** `csg::kernel_faces`
+imports the operand once and reads each triangle's `coplanar_id` back through
+`get_mesh_gl`. A triangle of a result keeps the `coplanar_id` of the operand triangle that
+it was cut from, so that number leads back to the face, and the face to a triangle of the
+mesh. Two cases still need an id for each face, and a second import (`csg::Side::new`):
+
+* **A union of two solids whose boxes are apart.** The kernel joins them
+  (`boolean3.rs::compose_meshes`) and calls `set_normals_and_coplanar` on the result, which
+  numbers the faces again. The numbers look valid, and they name other faces. The export of
+  12 files had paint on the wrong triangles before the port knew this, and the geometry was
+  equal to the bit. Compare the layers too, and not the mesh alone.
+* **An operand with a dropped sliver** and more than one id. The sliver keeps its own id.
 
 Two more traps in the same field, both avoided rather than survived:
 
@@ -3119,8 +3144,30 @@ Two more traps in the same field, both avoided rather than survived:
   A port that ever adds vertex properties (UVs, normals) must revisit this.
 
 `run_original_id` is the other native provenance field, at OPERAND granularity.
-Do not write it: the kernel SORTS the output triangles by it
-(`manifold_meshgl.rs:268-273`), so writing it reorders the output mesh.
+The kernel SORTS the output triangles by it (`manifold_meshgl.rs:268-273`), and without
+one it takes the number of the import. So the order of two IMPORTS decides the order of the
+triangles. `csg::import` writes the number, and `csg::from_kernel` puts the triangles of
+operand `a` first: a kept operand can be older than the other one.
+
+## The preparation of a boolean can cost four times the cut (2026-12-30)
+
+One step of the `bulge` slider of `bombe_chest` took 4.3 s: 222 booleans, and most cut a small
+piece with one curved body of 12,296 triangles. The cuts took 0.5 s. The gates and the imports
+of the operands took 2.7 s, and 1.9 s of it prepared a mesh that was prepared before. Now the
+step takes 1.3 s (5.1 s and 1.4 s in Chromium), with the same bytes.
+
+- **Look for equal SHAPES and not equal nodes.** The provenance ids of two equal bodies
+  differ, so a key with them finds nothing. `csg_store` keys on positions and triangles alone,
+  and `csg::boolean` puts the layers on after the cut.
+- **A `HashMap` with the standard hasher is the slow part of a mesh gate.** Buckets by vertex
+  (`csg::Sides`) made the test for a closed surface 12 times cheaper in instructions. For the
+  crossing test a sorted grid needed MORE instructions than the hash grid, and a walk of the box tree
+  against itself (`shade::Tree::touching_pairs`) needs the fewest of the four that were tried.
+- **A cut copied the shading patches of its whole operand,** and a chain of cuts had 60,000 of
+  them for 4,300 triangles. `csg::both_fields` keeps those near the result.
+- **A store that is a little too small is as slow as none.** The chest needs 55 MB for a step.
+  At 48 MB with the results of cuts kept as operands too, each drawer pushed out the bodies
+  that the next drawer needs, and the step took 1.9 s and not 1.3 s.
 
 ## Surface AREA is a much sharper kernel differential than volume — 45 of the material gate's 113 FAILs are single-slot parts
 
@@ -4324,8 +4371,8 @@ folded fill by name (`csg::fill_contours`). The tests are
 `a_drilled_plate_has_no_folded_face` and `a_perforated_region_has_no_folded_fill`.
 
 **A second trap of the same import.** The kernel drops degenerate slivers when it
-imports an operand. `csg::per_face_ids` paired the triangles of the two sides and
-gave up when the counts differed, so ONE dropped sliver discarded the provenance
+imports an operand. `csg::per_face_ids` (now `kernel_faces`) paired the triangles of the
+two sides and gave up when the counts differed, so ONE dropped sliver discarded the provenance
 of the whole operand. Each `finish (faces from …)` on it then painted nothing,
 with a `W-FINISH-EMPTY`. Now only a triangle without a partner falls back.
 
@@ -5575,22 +5622,20 @@ work it reproduces.
 Found 2026-10-19, carrying the texture-space layer (R18) through the kernel
 boolean. `manifold-rust` gives the port ONE per-triangle channel, `face_id`,
 and the provenance id already rides it. The texture-space map rides it too, as
-a PAIR: `csg::pair_ids` gives each distinct `(provenance id, texture map)`
-pair one id, and maps the output ids back to both layers.
+a PAIR: each distinct `(provenance id, texture map)` pair has one id, and the output
+ids lead back to both layers. (Since 2026-12-30 only `csg::Side::new` gives ids, in the two
+cases of "`MeshGL.face_id` is not an inert tag". Else the faces lead back to both layers.)
 
 Why the geometry cannot change: the kernel reads `face_id` only in
 `TriRef::same_face`, which also requires equal `mesh_id` and `coplanar_id`.
-`per_face_ids` makes the id constant across each kernel coplanar face (the
-first triangle decides), so a pair id refines nothing that `coplanar_id` does
-not already separate. To keep even the ids the same, a pair takes the
-provenance id itself when that id occurs with one map only; a boolean with no
-placement below it sends the kernel exactly the ids it sent before. The unit
+The id is constant across each kernel coplanar face (the first triangle decides), so
+a pair id refines nothing that `coplanar_id` does not already separate. The unit
 test `a_kernel_union_carries_each_operands_texture_map` checks that the
 positions, triangles and provenance of a union are bit-identical with and
 without the placement mark.
 
 The landmine: a per-TRIANGLE id that is NOT constant across a face does change
-the geometry (`per_face_ids` documents the 1680-vs-1656 vertex measurement).
+the geometry (`kernel_faces` documents the 1680-vs-1656 vertex measurement).
 Any future layer that rides `face_id` must go through the same per-face rule.
 
 ## After the R10 rename, `base_color` and `colors` still occur in two records — and they are correct there
@@ -6317,6 +6362,20 @@ a pure function of its record, so key the work, not the result. A new per-slot
 raster path needs the same memo, and a corpus asset with many instances of one
 textured part is the test.
 
+## One raster of a footprint cannot hold the texture of the face (FIXED 2026-12-30)
+
+A decal on a face with a pattern made the whole face white in the GLB (AF-391). The writer
+baked the decal to one raster over the footprint, on the plain colour of the host. The sampler
+clamps to the border of that raster outside the footprint. A textured host has no plain
+colour, so the border took the default.
+
+**Fix.** A slot with a decal and a texture takes the atlas (`solid_trees`), in each `uv:` mode.
+The raster of the decals is affine in the colour of the host, `c = paint + keep · host`, so
+one bake over black and one over white give a sheet (`texbake::DecalSheet`). The atlas mixes
+the sheet over the tree of the host at each texel. A face with a plain colour keeps the small
+raster. **Guard:** `rp_decal_on_pattern` in the render-parity gate, which compares with
+Blender. No earlier probe had a decal on a texture, so no gate saw the defect.
+
 ## The SOLID bake runs once per distinct input (FIXED 2026-10-22)
 
 `aitna export glb aitna/eval/programs/solar_concentrator.aitna` took 111 to 144 s
@@ -6580,6 +6639,26 @@ PR #41 found the defect. It existed before #41.
   takes `params`. Its `TRACK_CACHE` compares `params` beside the rig key,
   because a slider can change a coupled table and leave the rig record as it
   was. The `rig_key` formula does not change, so the Rust key stays equal.
+
+## Move the scope with the expression (2026-12-30)
+
+`Env` holds the scopes as a stack, and a `Scope` says where an expression is written. Two
+mistakes gave a value from another scope (AF-320), and only one of them can panic.
+
+- **One `in_scope` around two expressions.** A layout `row |> move(d)` has two of them: `row`
+  is written where its `let` is, and the pipe where the reader is. `harvest_comb_level` now
+  gets the environment of the READER, and it enters `comb.at` for the layout alone.
+- **An expression without its scope.** `Env::defs` holds the names of the body and, below
+  them, those of the file. `resolve_def` gave both the scope of the body. Use `Env::follow`,
+  which returns the expression AND its scope, and not `bound_def_expr`, when you evaluate
+  what you found.
+- **A test with one name for one value cannot see it.** Give the file, the shape and the
+  binder the SAME name with three values. No program of the corpus does that, so all gates
+  were green. `HOLDS` in `aitna/test_naming_law.py` has twelve such pairs.
+- **A walk of the source tree has the same duty.** The browser's edits follow a name to its
+  literal with no `Env`. They did not move the scope, and a `param` or a closure parameter did
+  not hide the `let` of the file (AF-321). `find_let` returns the value AND its scopes. In
+  Python, a closure records no end span: `bound_inside` asks the nodes in it.
 
 ## A shared sort for cold call sites saves little of the wasm download (2026-12-29)
 
@@ -7537,3 +7616,64 @@ The exporter chooses the size (`raster_budget.rs`), and the gate gives it to the
 `atlas::Atlas::grown` and `bake.auto_layout` are the one layout in two languages, and the gate fails when
 the sizes differ, whatever ΔE00 says. After a change to the size of a raster, run
 `blender -b -P aitna/bpy/test_render_parity.py`.
+
+## A number that a param follows is inexact, so two compiles differ in their last bits (2026-12-29)
+
+`link.rs` compiles an asset with a mark on each param, and it compares the result with the ordinary compile. The
+first form compared every number for equality, at the values of the build, and it refused almost every
+asset with "the parts differ". A marked `Num` has no exact form, so a sum that was exact becomes a float sum, and
+the last bit of a vertex moves. The comparison is now run only after the params that reach such a number are
+gone, and the numbers with a program are compared at 1e-9.
+
+## An f64 can carry its own name through JSON (2026-12-29)
+
+A material leaves the evaluator as JSON, and a `Value` has no place for a mark. `link::out` gives each node a
+value of its OWN bits: it moves the number by about 1e-11 until no other node has these bits. The lowering finds the
+node again with `link::node_of(x)`. Two sliders with the same default of 0.5 stay two sliders. Do not
+round a number between `link::out` and `link::node_of`, and do not compute with it in plain f64:
+the node is lost, and the second witness refuses the slider.
+
+## A resource with a content key must lose the key when its content changes (2026-12-29)
+
+`DirectScene` keeps a material under the digest of its record. An instant slider writes new numbers into that
+material. If the key stays, a later build of the FIRST values finds the key, reuses the material and shows the
+last value of the drag. `DirectScene.adjust` gives each such material a key that no snapshot can name.
+
+## The table of a channel holds the rests, so a slider moves the table too (2026-12-29)
+
+`BuildSession::channel_tracks` samples the DOF of each coupled joint over one channel. The samples include every
+other param. If a slider writes only the `rest` of a joint, a model with a motion keeps its old pose, because the
+table wins over the rest. `SliderLink.at` thus evaluates the program again for each sample of each channel. The IDE
+also compared the old rig with the new one by text, and a rest from a program differs in its last
+bits. The table was then dropped after each drag, and the motion started again: a visible jump. `sameRig` in
+`main.js` compares the rests with a tolerance.
+
+## A `blur` listener on `window` in the capture phase also hears each element (2026-12-30)
+
+`window.addEventListener("blur", fn, true)` runs when ANY element of the page loses the focus, not only
+when the page does. The press on a slider takes the focus from another element, so `pointerdown` and
+that `blur` came together. The IDE read the `blur` as "the hand let go", and a slider drag with a pause
+made a version in the middle. Compare `event.target` with `window` first (`ide/src/main.js`,
+`ide/src/slide.js`).
+
+## A stand-in of a request does not stop the connection of the browser (2026-12-30)
+
+`context.route` of Playwright answers a request, and the browser still opened a connection to `openrouter.ai`. A
+navigation makes the browser connect to the host before the stand-in gets the request: one connection for each
+of the three sign-in tests of `page-policy.test.mjs`. The browser also calls services of its maker. MEASURED with
+a proxy that writes each `CONNECT` in a log. The harness therefore starts the browser with
+`--no-proxy-server` and `--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1`, so no name has an address.
+
+## A `fracture` lost its part for 1 seed in 11, because a cut point was calculated two times (2026-12-30)
+
+`csg::convex_cell` cuts the faces of a cell one by one. Two faces share each edge and run along it in opposite
+directions, so they calculated the cut point two times, and the two results differ in the last bits. The kernel reads f32.
+When the two results are on the two sides of a rounding limit, the cell has an open edge, and the part is lost. A sweep of
+3,000 settings lost 282, some with 2 pieces.
+
+- The point is now calculated in one direction, whichever face asks. That left 7 of 3,000.
+- The rest came from planes that pass very near to a corner: the edge there is too short for f32. Rules with a tolerance
+  each moved the fault to another cell. The cell is convex, so a cell that fails the gate of the kernel becomes the hull of
+  its corners. 0 of 7,500 fail (`tests/fracture_sweep.rs`), and the volumes of the pieces add up to the solid.
+  15 cells of the sweep take the hull. The most that a corner is off its hull is 7e-9 m, the rounding to f32.
+- A test of one seed would not have seen this. A generator with a `seed:` needs a sweep.

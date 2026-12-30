@@ -81,7 +81,7 @@
     "scanner__carriage": {
       "slots": [
         {
-          "area": 0.125150779,
+          "area": 0.125150763,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -101,12 +101,12 @@
           }
         }
       ],
-      "total_area": 0.125150779
+      "total_area": 0.125150763
     },
     "scanner__lens": {
       "slots": [
         {
-          "area": 0.0112895561,
+          "area": 0.0112895593,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -130,12 +130,12 @@
           }
         }
       ],
-      "total_area": 0.0112895561
+      "total_area": 0.0112895593
     },
     "scanner__neck": {
       "slots": [
         {
-          "area": 0.0175749845,
+          "area": 0.0175749849,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -155,12 +155,12 @@
           }
         }
       ],
-      "total_area": 0.0175749845
+      "total_area": 0.0175749849
     },
     "scanner__sensor_head": {
       "slots": [
         {
-          "area": 0.0610818871,
+          "area": 0.0610818858,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -180,7 +180,7 @@
           }
         }
       ],
-      "total_area": 0.0610818871
+      "total_area": 0.0610818858
     }
   },
   "shape": "beam_scanner"

@@ -1,0 +1,63 @@
+# Walnut side table: a dark wood top with a pale inlaid line, four legs.
+# Sizes in metres. Z is up. The top rests on the legs at table_height.
+
+let table_height: Distance = 0.55
+let top_width: Distance = 0.5
+let top_depth: Distance = 0.4
+let top_thickness: Distance = 0.03
+let half_width: Distance = top_width / 2
+let half_depth: Distance = top_depth / 2
+let top_bottom: Distance = table_height - top_thickness
+
+# Inlay groove: a thin line, all the way round, a few centimetres from the edge.
+let groove_inset: Distance = 0.04
+let groove_width: Distance = 0.006
+let groove_depth: Distance = 0.004
+let groove_floor: Distance = table_height - groove_depth
+
+let ring_outer_min_x: Distance = -half_width + groove_inset
+let ring_outer_max_x: Distance = half_width - groove_inset
+let ring_outer_min_y: Distance = -half_depth + groove_inset
+let ring_outer_max_y: Distance = half_depth - groove_inset
+let ring_inner_min_x: Distance = ring_outer_min_x + groove_width
+let ring_inner_max_x: Distance = ring_outer_max_x - groove_width
+let ring_inner_min_y: Distance = ring_outer_min_y + groove_width
+let ring_inner_max_y: Distance = ring_outer_max_y - groove_width
+
+# Legs: square section, set in from each corner.
+let leg_size: Distance = 0.04
+let leg_inset: Distance = 0.03
+
+let top_block: Solid = box((-half_width, -half_depth, top_bottom), (half_width, half_depth, table_height))
+
+# Cutter: the groove ring, reaching a little above the top so the cut is clean.
+let groove_cut: Solid = box((ring_outer_min_x, ring_outer_min_y, groove_floor), (ring_outer_max_x, ring_outer_max_y, table_height + 0.01)) ∖ box((ring_inner_min_x, ring_inner_min_y, groove_floor - 0.01), (ring_inner_max_x, ring_inner_max_y, table_height + 0.02))
+
+# Inlay: the pale strip that fills the groove, flush with the top.
+let inlay_strip: Solid = box((ring_outer_min_x, ring_outer_min_y, groove_floor), (ring_outer_max_x, ring_outer_max_y, table_height)) ∖ box((ring_inner_min_x, ring_inner_min_y, groove_floor - 0.01), (ring_inner_max_x, ring_inner_max_y, table_height + 0.02))
+
+fn leg(corner_x: Distance, corner_y: Distance): Solid = box((corner_x, corner_y, 0), (corner_x + leg_size, corner_y + leg_size, top_bottom))
+
+# Wood grain: the trunk frame sets the grain direction. Rings and fibres from one noise field.
+let trunk: Frame = frame(origin:(0, 0.3, -0.1), normal:(1, 0, 0))
+let wander: Texture = 1.6 * remap(pattern(noise, pitch:0.09, stretch:5, frame:trunk), -1, 1)
+let year: Texture = smoothstep(pattern(rings, pitch:0.008, frame:trunk, phase:wander), 0.35, 0.92)
+let fibre: Texture = smoothstep(pattern(noise, pitch:0.0016, stretch:30, frame:trunk), 0.42, 0.66)
+
+let walnut: Material = material(roughness:0.5,
+  base_colour:mix((0.09, 0.04, 0.02), (0.03, 0.015, 0.008), mask:0.75 * year) * (1 - 0.5 * fibre))
+
+# Pale wood for the inlay. Linear colour, not a display value.
+let pale_wood: Material = material(base_colour:(0.6, 0.4, 0.18), roughness:0.45)
+
+walnut_side_table = shape {
+  part top = (top_block ∖ groove_cut)
+  part inlay = inlay_strip
+  part leg_front_left = leg(-half_width + leg_inset, -half_depth + leg_inset)
+  part leg_front_right = leg(half_width - leg_inset - leg_size, -half_depth + leg_inset)
+  part leg_back_left = leg(-half_width + leg_inset, half_depth - leg_inset - leg_size)
+  part leg_back_right = leg(half_width - leg_inset - leg_size, half_depth - leg_inset - leg_size)
+
+  finish all with:walnut
+  finish inlay with:pale_wood
+}

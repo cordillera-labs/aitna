@@ -22,7 +22,8 @@ import { DEFAULT_LIMITS, STOP_REASONS, runAgentTurn } from "./loop.js";
 import { loadSettings, saveSettings, isConfigured, keyFor } from "./settings.js";
 import { connectSources, canReach, unreachableMessage } from "./reach.js";
 import { registerWebMcp } from "./webmcp.js";
-import { summarizeArgs } from "./tools.js";
+import { directions, MOST_IDEAS } from "./ideas.js";
+import { START_IDEAS, summarizeArgs, TOOL_SPECS } from "./tools.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, className, text) => {
@@ -96,8 +97,10 @@ export function renderMarkdownLite(text) {
  * @param {function} o.prepareRedirect  saves the designs before the page leaves; answers
  *   the record that opens the same design again, or throws with a text for the visitor
  * @param {function} o.reveal  shows the chat tab
+ * @param {object} o.ideas  `{ start(request, ideas), spent(), cleared() }`: several ideas for one request
+ *   (`ideas.js`), and the money of their agents
  */
-export function installAgentPanel({ host, getContext = () => ({}), prepareRedirect, reveal }) {
+export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnHooks = {}, getContext = () => ({}), prepareRedirect, reveal }) {
   const log = $("chat-log");
   const input = $("chat-input");
   const sendBtn = $("chat-send");
@@ -107,12 +110,15 @@ export function installAgentPanel({ host, getContext = () => ({}), prepareRedire
   const connLabel = $("chat-conn");
   const spendPill = $("chat-spend");
   const setup = $("chat-setup");
+  const counts = $("chat-counts");
   if (!log || !input || !sendBtn) return null;
 
   let settings = loadSettings();
   let provider = makeProvider(settings);
   let messages = [];
   let budget = { usd: 0, input: 0, output: 0 };
+  let spentBefore = 0;       // the money of the ideas before the last "clear"
+  const ideasSpent = () => ideas.spent() - spentBefore;
   let controller = null;
   let running = false;
   let cheatsheet = null;
@@ -187,9 +193,11 @@ export function installAgentPanel({ host, getContext = () => ({}), prepareRedire
       connLabel.classList.add("dim");
     }
     settingsBtn.textContent = ready ? "settings" : "connect";
-    spendPill.hidden = budget.usd <= 0;
-    spendPill.textContent = `~$${budget.usd.toFixed(budget.usd < 0.01 ? 4 : 2)} · ${budget.input + budget.output} tok`;
+    const usd = budget.usd + ideasSpent();
+    spendPill.hidden = usd <= 0;
+    spendPill.textContent = `~$${usd.toFixed(usd < 0.01 ? 4 : 2)} · ${budget.input + budget.output} tok`;
     sendBtn.disabled = running;
+    sendBtn.textContent = wanted() > 1 ? `start ${wanted()} ideas` : "send";
     stopBtn.hidden = !running;
   }
 
@@ -411,8 +419,22 @@ export function installAgentPanel({ host, getContext = () => ({}), prepareRedire
     return row;
   }
 
+  // ---- how many ideas -----------------------------------------------------
+  // 1 edits the design on screen. A larger number starts that many agents with no question to the model.
+  const wanted = () => Number(counts.querySelector("input:checked").value);
+  for (let n = 1; n <= MOST_IDEAS; n++) {
+    const choice = el("label", "chat-count");
+    const radio = el("input");
+    Object.assign(radio, { type: "radio", name: "chat-count", value: String(n), checked: n === 1 });
+    radio.setAttribute("aria-label", n === 1 ? "1: the agent edits your design" : `${n} ideas, each on its own branch`);
+    choice.title = n === 1 ? "The agent edits your design" : `${n} agents work at one time, each on a branch of its own`;
+    radio.addEventListener("change", syncConnection);
+    choice.append(radio, el("span", null, String(n)));
+    counts.append(choice);
+  }
+
   // ---- the turn -----------------------------------------------------------
-  async function send(text) {
+  async function send(text, count = 1) {
     const trimmed = String(text || "").trim();
     if (!trimmed || running) return;
     if (!isConfigured(settings)) {
@@ -427,10 +449,17 @@ export function installAgentPanel({ host, getContext = () => ({}), prepareRedire
       return;
     }
 
+    const refusal = count > 1 ? "" : turnHooks.refuse?.();
+    if (refusal) { addText("user", trimmed); addText("system", refusal); return; }
+
     addText("user", trimmed);
     const refused = await refusedHost();
     if (refused) {
       addText("system", refused);
+      return;
+    }
+    if (count > 1) {
+      try { await ideas.start(trimmed, directions(count)); } catch (error) { addText("system", `The ideas did not start: ${error.message}`); }
       return;
     }
     // A second Enter can arrive while the policy loads.
@@ -439,7 +468,9 @@ export function installAgentPanel({ host, getContext = () => ({}), prepareRedire
     controller = new AbortController();
     syncConnection();
 
-    if (cheatsheet === null) cheatsheet = (await docText("cheatsheet")) || "";
+    // This request is one checkpoint of the history.
+    await turnHooks.begin?.(trimmed);
+    if (cheatsheet === null) cheatsheet = (await docText("cheatsheet").catch(() => "")) || "";
     prompt ??= makeConversationPrompt(cheatsheet);
     const { system, text: stated } = prompt(trimmed, getContext());
     provider.pushUser(messages, stated);
@@ -452,6 +483,8 @@ export function installAgentPanel({ host, getContext = () => ({}), prepareRedire
       messages,
       host,
       budget,
+      spent: ideasSpent,
+      tools: [...TOOL_SPECS, START_IDEAS],
       limits: { maxToolCalls: settings.maxToolCalls, hardStopUsd: settings.hardStopUsd },
       signal: controller.signal,
       events: {
@@ -463,7 +496,7 @@ export function installAgentPanel({ host, getContext = () => ({}), prepareRedire
         usage: (next) => { budget = next; syncConnection(); },
         error: () => { /* reported by the stop reason below */ },
       },
-    });
+    }).finally(() => turnHooks.end?.());
 
     running = false;
     controller = null;
@@ -496,10 +529,13 @@ export function installAgentPanel({ host, getContext = () => ({}), prepareRedire
 
   // ---- wiring -------------------------------------------------------------
   sendBtn.onclick = () => {
-    const text = input.value;
+    const text = input.value, count = wanted();
+    if (!text.trim()) return;
     input.value = "";
     input.focus();
-    send(text);
+    counts.querySelector("input").checked = true;      // the next request edits the design again
+    syncConnection();
+    send(text, count);
   };
   input.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
@@ -516,17 +552,32 @@ export function installAgentPanel({ host, getContext = () => ({}), prepareRedire
     messages = [];
     prompt = null;
     budget = { usd: 0, input: 0, output: 0 };
+    spentBefore = ideas.spent();
     log.innerHTML = "";
+    ideas.cleared();
     syncConnection();
   };
 
   // The dormant second registration of the same schema (Part C item 4).
-  const webmcp = registerWebMcp(host);
+  const webmcp = registerWebMcp(outsideHost);
   if (webmcp.registered) {
     addText("system", `This browser exposes WebMCP; ${webmcp.count} IDE tools are registered for your own agent.`);
   }
 
   syncConnection();
-  return { send, completeOAuth, getMessages: () => messages, getBudget: () => budget, webmcp,
+  /** What an agent on a branch needs to call the model: the settings of the chat, and no message of it. */
+  async function connection(request, context) {
+    if (!isConfigured(settings)) throw new Error("no model is connected. Connect one in the chat.");
+    const refused = await refusedHost();
+    if (refused) throw new Error(refused);
+    if (cheatsheet === null) cheatsheet = (await docText("cheatsheet").catch(() => "")) || "";
+    const { system, text } = makeConversationPrompt(cheatsheet)(request, context);
+    return { provider: makeProvider(settings), fetchImpl: (url, init) => fetch(url, init), system, text,
+      // The chat and all the agents on branches have one spend limit.
+      spent: (agent) => budget.usd + ideasSpent() - agent.cost.usd,
+      limits: { maxToolCalls: settings.maxToolCalls, hardStopUsd: settings.hardStopUsd } };
+  }
+
+  return { send, connection, sync: syncConnection, completeOAuth, getMessages: () => messages, getBudget: () => budget, webmcp,
     getSettings: () => ({ ...settings, apiKey: settings.apiKey ? "<set>" : "" }) };
 }

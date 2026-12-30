@@ -90,6 +90,8 @@ MODULE_CODES = ("E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-DE
 BOUNDARY = [
     # E-NAME (name resolution)
     ("unresolved_name", "d = wibble\n", "E-NAME"),
+    # no `# aitna-ignore` directive silences an error
+    ("ignored_error", "# aitna-ignore-file\nd = wibble  # aitna-ignore: E-NAME\n", "E-NAME"),
     ("bare_builtin_head_as_value", "d = cyl\n", "E-NAME"),
     ("unknown_head", "d = frobnicate(1)\n", "E-NAME"),
     ("stmt_keyword_as_expr", "d = attach(x)\n", "E-NAME"),
@@ -281,6 +283,35 @@ BOUNDARY = [
      "let m = material(roughness: texture(pattern: noise, pitch: 0.01))\n"
      "d = shape {\n  part b = sphere(1)\n  finish (spherical() on b) with: m uv:chart\n}\n",
      "E-TEX-METRIC"),
+    *((f"finish_list_{name}",
+       "d = shape {\n  let r = material(roughness: 0.3)\n  let g = material(roughness: 0.6)\n"
+       "  let peg = cyl(0.1, 2)\n  part a = cube(0.2)\n  part b = cube(0.2) |> move((0.5, 0, 0))\n"
+       f"  {line}\n}}\n", want) for name, line, want in (
+           ("of_parts", "finish [a, b] with: r", "CLEAN"),
+           ("by_name", "let both = [a, b]\n  finish both with: [r, g]", "CLEAN"),
+           ("of_faces", "finish [(planar(normal: (0, 0, 1)) on a), b] with: [r, g]", "CLEAN"),
+           ("empty", "finish [] with: r", "E-ARG"),
+           ("nested", "finish [a, [b]] with: r", "E-SORT"),
+           ("let_solid", "finish [a, peg] with: r", "E-SORT"),
+           ("faces_of_list", "finish (faces([a, b])) with: r", "E-SORT"),
+           ("no_name", "finish [a, lid] with: r", "E-NAME"))),
+    ("finish_on_a_let", "d = shape {\n  let peg = cyl(0.1, 2)\n  part a = cube(0.2)\n"
+     "  finish peg with: material(roughness: 0.3)\n}\n", "E-SORT"),
+    ("joint_on_a_list", "d = shape {\n  part a = cube(0.2)\n  part b = cube(0.2) |> move((0.5, 0, 0))\n"
+     "  joint j = hinge [a, b] to: axis(segment((0, 0, 0), (0, 1, 0))) -> t: angle in 0..1\n}\n",
+     "E-REL-SUBJECT"),
+    # a selector with no arguments needs no parentheses (AF-385)
+    ("pitch_on_bare_spherical_chart",
+     "d = shape {\n  part b = sphere(1)\n"
+     "  finish (spherical on b) with: texture(pattern: checker, pitch: 0.03) uv:chart\n}\n",
+     "E-TEX-METRIC"),
+    ("pitch_on_bare_conical_chart",
+     "d = shape {\n  part c = cone(1, 0.5, 2)\n  let s = conical on c\n"
+     "  finish s with: texture(pattern: checker, pitch: 0.03) uv:chart\n}\n",
+     "E-TEX-METRIC"),
+    ("lathe_with_both_ends_on_the_axis",
+     "d = shape {\n  let w = polyline([(0,0,0), (0.06,0,0), (0.06,0,0.09), (0,0,0.09)])\n"
+     "  part p = revolve(w, tau)\n}\n", "CLEAN"),
     ("pitch_in_mix_on_conical_chart",
      "d = shape {\n  part c = cone(1, 0.5, 2)\n  let s = conical() on c\n"
      "  finish s with: material(base_colour: mix((1, 0, 0), (0, 0, 1), mask: pattern(wave, pitch: 0.02))) uv:chart\n}\n",
@@ -363,6 +394,16 @@ BOUNDARY = [
      "cube = shape {\n  param k: ratio in 0..1 = 0.5\n  part s = sphere(0.1 + k)\n}\n"
      "d = shape {\n  part a = cube(k: 0.25)\n}\n",
      "E-SHADOW-HEAD"),
+    # `x`, `y` and `z` are axis words, and a declaration of the name wins (AF-322).
+    # The `axis` of a `mirror` is the word in each program.
+    ("a_solid_named_z",
+     "let z: Solid = cube(1)\nd = shape {\n  part p = z |> move((1, 0, 0))\n}\n", "CLEAN"),
+    ("mirror_word_beside_a_solid_named_y",
+     "let y: Solid = cube(1)\nd = shape {\n  part p = mirror(y) of { y |> move((0, 2, 0)) }\n"
+     "  part q = mirror(axis: y) of { y |> move((3, 2, 0)) }\n}\n", "CLEAN"),
+    ("mirror_word_beside_a_dof_named_x",
+     "d = shape {\n  part a = cube(0.1)\n  part p = mirror(axis: x) of { cube(0.1) |> move((1, 0, 0)) }\n"
+     "  joint j = hinge a to:axis(segment((0, 0, 0), (0, 0, 1))) -> x: angle in 0..1 rest: 0\n}\n", "CLEAN"),
     ("tex_pitch_in_product_on_spherical_chart",
      "d = shape {\n  part b = sphere(1)\n"
      "  finish (spherical() on b) with: material(roughness: 0.5 * pattern(noise, pitch: 0.01)) uv:chart\n}\n",
@@ -973,6 +1014,7 @@ BOUNDARY = [
      "  part a = hull(linear(4, (0, 0, w)) of { disc(0.1) }) |> extrude(0.1)\n}\n", "E-SORT"),
     # a reserved head with no realizer says so
     ("superfrustum_is_not_built", "s = shape {\n  part a = superfrustum(1)\n}\n", "E-UNBUILT"),
+    ("field_is_retired", "s = shape {\n  part a = field(sphere(1))\n}\n", "E-NAME"),
     ("mesh_is_not_built", "s = shape {\n  part a = mesh(sphere(1))\n}\n", "E-UNBUILT"),
     # a bare vector is a position or a direction, so a transform of it has no one meaning
     ("a_transform_of_a_point",
@@ -1090,6 +1132,31 @@ BOUNDARY = [
     ("anim_dead_param_unref",
      "s = shape {\n  param spin: angle in 0..tau = 0\n  part b = cube(1)\n"
      "  animate spin loop period: 1\n}\n", "W-ANIM-DEAD"),
+    # AF-304: `animate` with the name of a DOF moves the one free joint that has it. Two
+    # joints, or a coupled DOF, are refused; a param or a joint of that name comes first,
+    # and I-ANIM-NAME names the joint that does not move.
+    ("anim_dof_name",
+     "s = shape {\n  part hub = cyl(1, 2)\n"
+     "  joint turn = hinge hub to:axis(segment((0,0,0), (0,0,1))) -> q: angle in 0..1 rest: 0\n"
+     "  animate q loop period: 1\n}\n", "CLEAN"),
+    ("anim_dof_name_of_two_joints",
+     "s = shape {\n  part hub = cyl(1, 2)\n  part vane = cube(1) |> move((3, 0, 0))\n"
+     "  joint turn = hinge hub to:axis(segment((0,0,0), (0,0,1))) -> q: angle in 0..1 rest: 0\n"
+     "  joint flap = hinge vane to:axis(segment((3,0,0), (3,0,1))) -> q: angle in 0..1 rest: 0\n"
+     "  animate q loop period: 1\n}\n", "E-NAME"),
+    ("anim_dof_name_coupled",
+     "s = shape {\n  param grip: angle in 0..1 = 0\n  part hub = cyl(1, 2)\n"
+     "  joint turn = hinge hub to:axis(segment((0,0,0), (0,0,1))) -> q = 2 * grip\n"
+     "  animate q loop period: 1\n}\n", "E-NAME"),
+    ("anim_param_with_the_name_of_a_dof",
+     "s = shape {\n  param q: angle in 0..1 = 0\n  part hub = cyl(1, 2)\n"
+     "  part vane = cube(1) |> rotz(q)\n"
+     "  joint turn = hinge hub to:axis(segment((0,0,0), (0,0,1))) -> q: angle in 0..1 rest: 0\n"
+     "  animate q loop period: 1\n}\n", "I-ANIM-NAME"),
+    ("anim_param_that_its_dof_follows",
+     "s = shape {\n  param q: angle in 0..1 = 0\n  part hub = cyl(1, 2)\n"
+     "  joint turn = hinge hub to:axis(segment((0,0,0), (0,0,1))) -> q = q\n"
+     "  animate q loop period: 1\n}\n", "CLEAN"),
     # E-NAME via `animate` (a channel naming neither a param nor a joint DOF). Kept
     # distinct from the name-resolution E-NAME fixtures — this one exercises the
     # `check_animate` name gate specifically.

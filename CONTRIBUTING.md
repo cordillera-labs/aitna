@@ -27,7 +27,7 @@ The language core is **stdlib-only** — no third-party packages, nothing to ins
 python3 -m aitna.tests --no-geo   # THE standard Python gate: run_tests +
                                   # test_eval + test_ir + test_ir_wire +
                                   # import_guard + test_arrange + rigmath +
-                                  # signatures + naming_law + library_compat, one exit code
+                                  # signatures + picks + naming_law + library_compat, one exit code
 python3 -m aitna.tests            # the full matrix — adds the two Blender
                                   # suites (test_geo, test_rig_parity)
 ```
@@ -56,6 +56,14 @@ python3 -m aitna.test_fmath                             # Python must then match
 ```
 
 Never regold it from Python. A disagreement means the Python port drifted.
+
+CI runs the Rust tests with the profile `ci`: it is optimized, and it keeps the
+assertions and the overflow checks of a debug build. A full run of the core tests is
+faster with it, and a run of one test after a small change is faster without it:
+
+```bash
+cd rust && cargo nextest run --cargo-profile ci -p aitna-core   # all, as in CI
+```
 
 The grammar conformance harness pins the frozen grammar (see `spec/GRAMMAR_SPEC.md`).
 Run from the repo root, with the root on the path so the scripts can import `aitna`:
@@ -147,6 +155,18 @@ a procedural texture"). The reference is the `TextureDef` on the IR wire:
 PYTHONPATH=. python3 grammar_freeze/texture_equiv.py --gate      # the ratchet
 PYTHONPATH=. python3 grammar_freeze/texture_equiv.py --selftest  # the metric's own teeth
 ```
+
+The language docs in `docs/language/` are small pages, and each program on them is a test. `tools/docs/pages.py`
+says how a page is written. After an edit:
+
+```bash
+python3 tools/docs/check.py --update   # the index and the signature lines, then the check: 2 s,
+                                       # with the release CLI (exit 2 when there is none)
+python3 tools/docs/pictures.py         # the pictures whose program changed; needs Blender
+```
+
+`docs/language/not-written.txt` lists the heads and the codes with no page. It can only get shorter: CI compares it
+with the base branch. A new head or a new code needs its page in the same change.
 
 The editor lives in `ide/` (see [ide/README.md](ide/README.md)):
 
@@ -304,6 +324,10 @@ A comparison of the kernels cannot find a defect that both have, so
 - **Built model** (`generative_mesh_laws.py`, Rust only). After each operator that has a
   selector, a direction or a side, a motion, a mirror and a scale of the result move the
   geometry and the paint, and the operator did something.
+- **Fields** (`generative_field_laws.py`). `∪`, `∩` and `∖` are `min` and `max` of the exact
+  distances, a blend contains the union, and the textures obey the laws of a ring in both
+  kernels. After a change to a boolean, a blend, an `offset` or a `weld` in `realize.py`, run the
+  solid laws on Blender by hand: `blender -b -P aitna/bpy/test_field_laws.py`.
 
 `KNOWN` in that file lists the laws that do not hold yet, each with its issue. An entry
 that holds again is red.
@@ -316,6 +340,23 @@ word of its own has a row in `_COVERAGE_FORMS`.
 
 The nightly workflow runs seeds that the baseline does not hold, and it is
 red for each finding whose key the baseline does not list.
+
+## An instant slider equals the full build
+
+The core gives a program from a slider to the numbers of the viewport (`rust/aitna-core/src/link.rs`).
+The law is: at each value of the slider, these numbers are those of a new build, to 1e-6.
+`rust/aitna-wasm/tests/slider_link.rs` holds it. CI runs three examples and 40 random programs. After a
+change to the evaluator, a material, a pattern or a joint, also run every example and 600 programs:
+
+```bash
+cd rust && cargo test -p aitna-wasm --release --test slider_link -- --ignored --nocapture
+```
+
+It takes about one minute after the build. A failure names the slider values and the first number that
+differs. Do not loosen the tolerance: make `link.rs` refuse the operation, or teach it.
+
+`ide/src/slider-link.mjs` is the twin of `Program::eval`. After a change to an operation, run
+`REGOLD=1 cargo test -p aitna-core --lib link::tests`, and then `npm run test:unit` in `ide/`.
 
 ## The `mesh_equiv` baseline and its tolerances (the ε tier)
 

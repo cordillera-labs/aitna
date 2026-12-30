@@ -1,14 +1,5 @@
 {
-  "advisories": [
-    {
-      "code": "W-ZFIGHT",
-      "parts": [
-        "post_right",
-        "scanner__carriage"
-      ],
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
   "islands": 7,
   "ok": true,

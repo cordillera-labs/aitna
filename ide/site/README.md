@@ -36,7 +36,7 @@ the files must allow requests from the page that embeds them (CORS).
 | `name`, `source` | the address of the page, and the file below the repository root |
 | `title`, `text`, `alt` | the words of the page, the link preview and the picture |
 | `view`, `start` | the direction of the first camera, and the second of the loop to start at |
-| `choices` | a name for each option of a choice parameter, in the order of the source |
+| `choices` | a label for each option of a choice parameter, or of one that picks a named thing, in the order of the source |
 | `first` | the controls to show at once. "More" shows the others. With no list, all show |
 | `manual` | the parameters that set the clock aside (below) |
 

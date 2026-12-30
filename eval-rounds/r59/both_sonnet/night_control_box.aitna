@@ -1,0 +1,34 @@
+# Matte black control box: three glowing lamps over a yellow and black checker stripe.
+# The front looks along +Y, so the left of the viewer is +X.
+
+fn neon(colour: Vec3): Material = material(base_colour: (0.02, 0.02, 0.02), emission: colour, emission_strength: 1.6)
+
+let matte_black: Material = material(base_colour: (0.012, 0.012, 0.014), roughness: 0.85)
+let yellow: Vec3 = (0.8, 0.42, 0.01)
+let black: Vec3 = (0.015, 0.015, 0.018)
+let hazard: Material = material(base_colour: texture(pattern: checker, pitch: 0.02, colours: [yellow, black]), roughness: 0.7)
+
+night_control_box = shape {
+  # Each size of the case is an even number of checker repeats.
+  part case = cube((0.36, 0.16, 0.24))
+
+  let lamp: Solid = disc(0.028) |> extrude(0.014) |> round(0.004) |> rotx(-0.25◌)
+  part lamp_red = lamp |> move((0.1, 0.08, 0.04))
+  part lamp_amber = lamp |> move((0, 0.08, 0.04))
+  part lamp_green = lamp |> move((-0.1, 0.08, 0.04))
+
+  let bezel: Solid = annulus(0.028, 0.037) |> extrude(0.006) |> rotx(-0.25◌)
+  part bezel_red = bezel |> move((0.1, 0.08, 0.04))
+  part bezel_amber = bezel |> move((0, 0.08, 0.04))
+  part bezel_green = bezel |> move((-0.1, 0.08, 0.04))
+
+  # The stripe is paint: a decal over the full width of the front face.
+  surface front = planar(normal: (0, 1, 0)) on case
+  surface stripe = quad(0.36, 0.04) on front @ (50%, 75%)
+
+  finish all with: matte_black
+  finish stripe with: hazard
+  finish lamp_red with: neon((1, 0.03, 0.01))
+  finish lamp_amber with: neon((1, 0.35, 0.01))
+  finish lamp_green with: neon((0.02, 1, 0.15))
+}

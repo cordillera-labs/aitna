@@ -1247,3 +1247,9 @@ Each member of a shape is a part with a name (`p::0__bar`), and a plain copy has
 joint would name it.
 
 **Trigger:** an asset that cannot put the plain geometry in a shape of its own.
+
+### The history of the IDE: what it does not do yet (2026-12-29)
+
+- **Agents that work in parallel.** Started: `agent-plans/2026-12-30-parallel-agents.md`.
+- **A merge of two branches.** `parents` is a list for this reason. No code writes two parents.
+- **Deleting one version.** Archive hides it. Trigger: a real history that fills the storage.
