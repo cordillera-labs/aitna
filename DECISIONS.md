@@ -6290,6 +6290,9 @@ version".
   removes then leaves no trace, and a file from before the field opens in the same way.
 - **`turn` marks the versions of one request, and a row does not go across its start.** WHY: the edits
   that a person made before the request stay apart from the edits of the agent.
+- **An agent never writes over a text that it did not read.** Each write names a revision, and a stale
+  one is refused with the present text and the changes. WHY no automatic merge: two edits on
+  different lines can pass the checker and still make another form than either author meant.
 - **A drag is one edit, made at the release.** The editor goes back to its state before the drag and
   then takes one change. WHY not a drag outside the undo list: CodeMirror moves the older undo steps
   through each such change, and a step on the same number then restores the wrong text.

@@ -367,6 +367,13 @@ The key is in memory only. The browser stores it only when the visitor selects
 "remember this key". A key goes only to the provider that it came with. No share
 link and no export holds it.
 
+**A person and an agent can edit at the same time.** `get_source` gives a `revision` with the text, and
+each tool that writes the text (`set_source`, `edit_source`, `apply_rewrite`) names the revision that its
+change starts from. When the text changed since then, the editor writes nothing. The answer holds the
+present text and what changed, and the agent applies its change again. The rule is the same for an
+agent of the browser (WebMCP), and between two agents. `src/agent/revisions.js` holds it. `set_params`
+changes only the values that it names, and its result states the value that it replaced (`was`).
+
 **The OpenRouter sign-in** is OAuth with PKCE (`src/agent/openrouter.js`). The page
 goes to `openrouter.ai/auth` and comes back with a code. It removes the code from
 the address bar, and exchanges the code for a key. It saves the designs before it
