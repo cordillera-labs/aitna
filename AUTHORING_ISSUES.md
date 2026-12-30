@@ -6565,7 +6565,7 @@ its own loop has the name of the DOF. Corpus: `pipe_gate_valve`, `hull_probe`, `
 **Proposed fix.** Find the joint by its DOF name in `resolve_channels` (`aitna/bpy/render.py`) and in its twin
 in `anim.rs`, in one commit, because `grammar_freeze/anim_equiv.py` compares the two.
 
-## AF-392 — two equal circles overlap when one of them is turned
+## AF-410 — two equal circles overlap when one of them is turned
 
 **Kind:** a limit of the sampled curves · both kernels · found with the inlaid table (2026-12-30)
 
@@ -6589,18 +6589,18 @@ pieces have a gap of 0.1 mm. A spline through 12 points misses the circle by up 
 **Proposed fix.** The exact curves of `agent-plans/2026-08-01-resolution-invariant-denotation.md`, or, before
 it, a number of sides that follows the radius.
 
-## AF-393 — `I-HIDDEN` says that a ring hides the disc in its hole
+## AF-411 — `I-HIDDEN` says that a ring hides the disc in its hole
 
-**Kind:** a wrong advisory · review · found with AF-392 (2026-12-30)
+**Kind:** a wrong advisory · review · found with AF-410 (2026-12-30)
 
-**STATUS — OPEN, untriaged.** The program of AF-392 also gives: "part 'field' is fully enclosed inside
+**STATUS — OPEN, untriaged.** The program of AF-410 also gives: "part 'field' is fully enclosed inside
 'border' — invisible, wasted geometry". The field fills the hole of a flat ring, and its top and its bottom are
 in the open.
 
 **Proposed fix.** Not studied. The overlap of 0.5 mm puts each vertex of the disc inside the ring, and the rule
 seems to ask only the vertices. The middle of each face can answer it.
 
-## AF-394 — a union under an uneven scale and a turn is lost in the next boolean
+## AF-412 — a union under an uneven scale and a turn is lost in the next boolean
 
 **Kind:** a part that is lost, with a message that names no cause · Rust realizer · found with the inlaid table
 (2026-12-30)

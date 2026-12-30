@@ -220,8 +220,8 @@ inlaid_table = shape {
   part tall_leaves = place(ring(count: cells, radius: 0)) of { tall_leaf(m: m, half: half, k: k, tone: inlay_tone) } |> move((0, 0, top_z + lift))
   part frame_band = place(ring(count: 4, radius: 0)) of { map(count: 4) of { i: index -> crossband(inside: m + 0.02 * k + 0.0001, r: r - 0.0012, from_a: i * tau / 16, wide: tau / 16) } } |> move((0, 0, top_z))
   # a slim gilt moulding: a flat band, a large bead under its top and a small one at its foot
-  let band_of: Solid = plate(r + 0.0008, top_z - 0.0115, tall + 0.0006) ∖ plate(r - 0.001, 0, 1)
-  part moulding = band_of ∪ (sweep(disc(0.0026)) along (edge(r + 0.001)) |> move((0, 0, top_z - 0.0032))) ∪ (sweep(disc(0.0013)) along (edge(r + 0.001)) |> move((0, 0, top_z - 0.0112)))
+  let band_of: Solid = plate(r + 0.0008, top_z - 0.0115, tall + 0.0006)
+  part moulding = (band_of ∪ (sweep(disc(0.0026)) along (edge(r + 0.001)) |> move((0, 0, top_z - 0.0032))) ∪ (sweep(disc(0.0013)) along (edge(r + 0.001)) |> move((0, 0, top_z - 0.0112)))) ∖ plate(r - 0.001, 0, 1)
   part apron = place(ring(count: 4, radius: 0)) of { side(r: r - 0.012, z0: under - 0.085, z1: under, x: r + 0.022, curve: curve) }
   part legs = place(ring(count: 4, radius: 0, start: pi / 4)) of { leg(x: r + 0.022, top: under, curve: curve, tone: inlay_tone) }
   finish core with: walnut(frame(origin: (0.2, 0.1, 0), normal: (1, 0.1, 0.05)))
