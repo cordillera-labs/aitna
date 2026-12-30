@@ -29,6 +29,7 @@ joint bad = hinge base to: (axis((0, 0, 1))) -> c: distance in 0..1     # E-DOF:
 joint bad = spin base to: (axis((0, 0, 1))) -> c = up_angle             # E-DOF-DRIVER: a joint is not a value; let both read one `param`
 joint bad = slide base to: (arc((0, 0, 0), 1, 0, 1)) -> s: ratio in 0..1  # I-TRAVEL: a slide goes straight; for a curve, write `travel`
 animate pitch over 0..0.8 pingpong period: 2                            # I-ANIM-OVER: this is the full range already; leave `over` out
+joint tip = hinge base to: (axis((1, 0, 0))) -> sweep_angle: angle in 0..0.1 rest: 0   # I-ANIM-NAME: `animate sweep_angle` plays the `param`; give this value a name of its own
 animate pitch pingpong                                                  # W-ANIM-PERIOD: give the time, `period: 2`
 animate base loop period: 1                                             # E-NAME: animate a joint or a `param`, not a part
 part bad = cyl(0.1 + sweep_angle, 0.01)                                 # E-ANIM: a size cannot follow a moving `param`

@@ -1,6 +1,12 @@
 // Made by `ide/tools/sync-docs.mjs` from `docs/language/`. Do not edit.
 export const LANGUAGE_PAGES = [
  {
+  "name": "combine/bridge",
+  "title": "Bridge two solids",
+  "summary": "Connect the ends of two solids with a wall that finds its own form.",
+  "also": "bridge, connect faces, loft between faces, pipe joint, transition, adapter, coupling, link, manifold"
+ },
+ {
   "name": "combine/cut",
   "title": "Cut one solid with another",
   "summary": "`∖` takes away the second solid: a hole, a slot, a pocket.",
@@ -17,6 +23,12 @@ export const LANGUAGE_PAGES = [
   "title": "Keep only the overlap",
   "summary": "`∩` keeps the volume that is in both solids.",
   "also": "intersection, common, boolean, trim, clip, limit, crop"
+ },
+ {
+  "name": "combine/panels-on-a-face",
+  "title": "Panels on a face",
+  "summary": "Cover a face with raised plates and seams, or frame it with a border.",
+  "also": "panel, inset, panelling, plating, greeble, tiles, seams, hull plates, armour, brick, cobble, door frame, recessed panel, wainscot, sci-fi detail"
  },
  {
   "name": "combine/round-the-edges",
@@ -70,7 +82,7 @@ export const LANGUAGE_PAGES = [
   "name": "controls/maths",
   "title": "Numbers and angles",
   "summary": "The arithmetic, the functions of a number, and angles in degrees or radians.",
-  "also": "abs, acos, asin, atan, atan2, ceil, cos, deg, floor, max, min, mod, sin, sqrt, tan, math, trigonometry, sine, square root, modulo, remainder, clamp, absolute, degrees, radians, pi, power, expression"
+  "also": "abs, acos, asin, atan, atan2, ceil, cos, deg, floor, max, min, mod, sin, sqrt, tan, turns, math, trigonometry, sine, square root, modulo, remainder, clamp, absolute, degrees, radians, pi, power, expression"
  },
  {
   "name": "controls/param",
@@ -89,6 +101,66 @@ export const LANGUAGE_PAGES = [
   "title": "A component with its own knobs",
   "summary": "Use one `shape` inside another, and give each copy its own values and materials.",
   "also": "component, instance, sub-assembly, prefab, class, nested, block, collection instance, module"
+ },
+ {
+  "name": "errors/advice",
+  "title": "Advice: shorter and clearer programs",
+  "summary": "The messages that are no errors. They show a shorter way, or a style.",
+  "also": "lint, warning, suggestion, style, refactor, duplicate code, ignore, suppress, silence, noqa, disable rule"
+ },
+ {
+  "name": "errors/materials",
+  "title": "Errors: materials and pictures",
+  "summary": "A finish that paints nothing, a pattern that does not fit, and a picture file that does not load.",
+  "also": "material missing, texture not showing, pink, magenta, white model, wrong colour, sRGB, image not found, blurry texture, stretched texture"
+ },
+ {
+  "name": "errors/motion",
+  "title": "Errors: joints and animation",
+  "summary": "A motion that does nothing, stops, tears the model apart or makes a very long clip.",
+  "also": "animation not working, does not move, clip empty, loop jumps, rig broken, part left behind, joint error, keyframes"
+ },
+ {
+  "name": "errors/names-and-values",
+  "title": "Errors: names and values",
+  "summary": "A name that does not exist or means something else, and a value that a setting cannot take.",
+  "also": "unresolved name, undefined variable, not defined, unknown, shadowing, reserved word, unused, import not found, invalid value"
+ },
+ {
+  "name": "errors/places-and-ports",
+  "title": "Errors: places and ports",
+  "summary": "A part that is seated two times, on the wrong thing, or on a port that is not there.",
+  "also": "attach error, mount, seated twice, port missing, anchor not found, cycle, circular dependency, part disappears, wrong place"
+ },
+ {
+  "name": "errors/solids",
+  "title": "Errors: solids and surfaces",
+  "summary": "Parts that go into each other, flicker, float, vanish or fold, and cuts that do not cut.",
+  "also": "z-fighting, flicker, intersecting, overlap, non-manifold, self-intersection, empty mesh, invisible, back-face culling, hollow, coplanar faces"
+ },
+ {
+  "name": "export/clips",
+  "title": "Clips",
+  "summary": "Put the motion into one clip or into several with their own names, and set how many keys they get.",
+  "also": "animation clip, action, NLA, keyframes, fps, walk cycle, idle, Animator, AnimationMixer, AnimationPlayer, export animation, bake animation"
+ },
+ {
+  "name": "export/glb",
+  "title": "The GLB file",
+  "summary": "What `aitna export glb` writes, what the parts and materials are called there, and how an engine reads it.",
+  "also": "glTF, gltf, export, Unity, Unreal, Godot, three.js, Babylon, Blender import, game engine, FBX, OBJ, STL, node names, hierarchy"
+ },
+ {
+  "name": "export/textures",
+  "title": "Textures in the file",
+  "summary": "How a pattern becomes a picture, how large it gets, and how to make it sharper or the file smaller.",
+  "also": "bake, baking, texture size, resolution, texel density, file size, compress, blurry, pixelated, 4k, 1024, optimize, VRAM, memory"
+ },
+ {
+  "name": "export/variants",
+  "title": "One design, many variants",
+  "summary": "Build one file many times with other values: sizes, counts, styles.",
+  "also": "batch export, configuration, presets, parameters from command line, override, product range, size chart, generate models, script, LOD, --params"
  },
  {
   "name": "materials/bumps",
@@ -175,6 +247,12 @@ export const LANGUAGE_PAGES = [
   "also": "solid texture, 3D texture, volumetric texture, object coordinates, generated coordinates, grain direction, end grain, marble, stone, strata, layers, plywood, texture stretching"
  },
  {
+  "name": "materials/two-sides",
+  "title": "Two sides of a sheet",
+  "summary": "Give the front and the back of a thin sheet their own materials.",
+  "also": "double_sided, backface, two-sided, front and back, paper, flag, fabric, playing card, poster, leaf, sail, culling, one side invisible"
+ },
+ {
   "name": "materials/wear",
   "title": "Wear, rust and dirt",
   "summary": "Chipped paint, rust patches and bright worn edges, from one mask and the faces of a bevel.",
@@ -259,6 +337,12 @@ export const LANGUAGE_PAGES = [
   "also": "rotor, propeller, turntable, continuous rotation, motor, revolve about axis"
  },
  {
+  "name": "motion/tail",
+  "title": "A tail, a rope, a spine",
+  "summary": "A chain of equal pieces, each one on the end of the one before it, that bends as a wave.",
+  "also": "chain, tentacle, snake, spine, rope, whip, vertebrae, IK chain, follow through, secondary motion, bones, caterpillar, crane boom, hose"
+ },
+ {
   "name": "motion/travel",
   "title": "Along a curve",
   "summary": "A part follows a path and turns with it: a train, a chain, a belt.",
@@ -340,7 +424,7 @@ export const LANGUAGE_PAGES = [
   "name": "shapes/flat-shapes",
   "title": "Flat shapes",
   "summary": "Filled shapes in one plane, with holes, that you raise into plates.",
-  "also": "disc, quad, square, ngon, polygon, annulus, sector, 2D, sketch, profile, region, face, circle, rectangle, washer, pie, hole, plate, linear_extrude"
+  "also": "disc, quad, square, ngon, polygon, annulus, sector, fuse, 2D, sketch, profile, region, face, circle, rectangle, washer, pie, hole, plate, linear_extrude"
  },
  {
   "name": "shapes/hull",
@@ -383,6 +467,24 @@ export const LANGUAGE_PAGES = [
   "title": "Walls and thickness",
   "summary": "Hollow a solid, thicken a sheet, or make a shape larger or smaller.",
   "also": "shell, thicken, offset, hollow, solidify, wall thickness, inset, outset, grow, shrink, minkowski, box with lid, enclosure"
+ },
+ {
+  "name": "start/commands",
+  "title": "The commands",
+  "summary": "Check a program, review the built form, and export it.",
+  "also": "command line, CLI, terminal, run, build, compile, lint, validate, render, test, json, coding agent, exit code"
+ },
+ {
+  "name": "start/first-shape",
+  "title": "Your first shape",
+  "summary": "A complete small program, line by line, from an empty file to a GLB that moves.",
+  "also": "getting started, tutorial, hello world, quickstart, beginner, introduction, basics, syntax, structure of a file"
+ },
+ {
+  "name": "start/units-and-directions",
+  "title": "Units and directions",
+  "summary": "Lengths are metres, angles are radians, Z is up, and the front looks along +Y.",
+  "also": "metres, millimeters, mm, cm, inches, degrees, radians, axis, coordinate system, z-up, y-up, forward, front, left, right, origin, scale"
  },
  {
   "name": "together/border-round-an-edge",
