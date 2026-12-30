@@ -1,0 +1,133 @@
+# The strike craft: a slender hull with one heavy shoulder. The wings stand up like sails in space
+# and fall to level in the air. +Y is the bow, +Z is up. Metres.
+#
+# THE WING LINKAGE is a four-bar chain in the (x, z) plane of a wing unit. Its origin is the root pin.
+#   the truss      turns about the root pin and carries the wing pin at `truss_len`
+#   the tie rods   join a hull pin above the root pin to a horn below the wing. They cross the truss, so
+#                  the wing turns 91 degrees while the truss turns 53
+#   the ram        pushes the truss up. Its reach follows from the truss angle
+#   the lock bolt  leaves its notch before the truss moves, and enters the other notch after it stops
+fn mixn(a: Scalar, b: Scalar, t: Scalar): Scalar = a + (b - a) * t
+# a hull section across Y: a chamfered block. `tt` and `bt` are the half widths of the top and the bottom flat.
+fn cut(y: Scalar, half: Scalar, lo: Scalar, hi: Scalar, tt: Scalar, bt: Scalar, ct: Scalar, cb: Scalar): Surface =
+  polygon([(-bt, lo), (bt, lo), (half, lo + cb), (half, hi - ct), (tt, hi), (-tt, hi), (-half, hi - ct), (-half, lo + cb)]) |> rotx(0.25◌) |> move((0, y, 0))
+# a wing section across X: le and te are the edges along Y, thick is the depth
+fn foil(x: Scalar, le: Scalar, te: Scalar, thick: Scalar, z: Scalar): Surface = {
+  let c: Scalar = le - te
+  result polygon([(le, z - 0.12 * thick), (le, z + 0.12 * thick), (le - 0.16 * c, z + 0.5 * thick), (te + 0.34 * c, z + 0.5 * thick), (te, z + 0.12 * thick), (te, z - 0.12 * thick), (te + 0.34 * c, z - 0.5 * thick), (le - 0.16 * c, z - 0.5 * thick)]) |> rotx(0.25◌) |> rotz(0.25◌) |> move((x, 0, 0))
+}
+# a side outline (y, z) as a slab about x = 0
+fn slab(outline: Surface, width: Scalar, chamfer: Scalar): Solid =
+  outline |> extrude(width) |> bevel(chamfer) |> move((0, 0, -width / 2)) |> rotx(0.25◌) |> rotz(0.25◌)
+fn rod(a: Vec, b: Vec, r: Scalar): Solid = sweep(disc(r)) along (segment(a, b))
+# an engine bell that opens to -Y, throat at the origin
+fn bell(r: Scalar, len: Scalar): Solid = revolve(polyline([(0.5 * r, 0, 0), (0.62 * r, 0, 0), (0.88 * r, 0, 0.45 * len), (r, 0, len), (0.92 * r, 0, len), (0.78 * r, 0, 0.45 * len), (0.5 * r, 0, 0.1 * len), (0.5 * r, 0, 0)])) |> rotx(0.25◌)
+# a box truss along +X from 0 to len
+fn truss(len: Scalar, w: Scalar, h: Scalar, r: Scalar, bays: Scalar) = group([
+  map(count: 2) of { s: index -> map(count: 2) of { q: index -> rod((0, (s - 0.5) * w, (q - 0.5) * h), (len, (s - 0.5) * w, (q - 0.5) * h), r) } },
+  map(count: bays) of { i: index -> group([
+    rod((i * len / bays, -w / 2, h / 2), ((i + 1) * len / bays, w / 2, h / 2), 0.6 * r),
+    rod((i * len / bays, w / 2, -h / 2), ((i + 1) * len / bays, -w / 2, -h / 2), 0.6 * r),
+    rod((i * len / bays, w / 2, -h / 2), ((i + 1) * len / bays, w / 2, h / 2), 0.6 * r),
+    rod((i * len / bays, -w / 2, h / 2), ((i + 1) * len / bays, -w / 2, -h / 2), 0.6 * r)]) }])
+
+let truss_len: Scalar = 1.5
+let tie_rise: Scalar = 0.35
+let tie_len: Scalar = 1.4088
+let horn_x: Scalar = -0.26496
+let horn_z: Scalar = -0.42402
+let ram_x: Scalar = 0.15
+let ram_z: Scalar = -1.35
+let ram_pin_x: Scalar = 0.9
+let ram_pin_z: Scalar = -0.2
+let ram_rest: Scalar = 1.2
+fn travel_of(a: Scalar): Scalar = {
+  let t: Scalar = min(max((a - 0.08) / 0.84, 0), 1)
+  result t * t * (3 - 2 * t)
+}
+fn truss_angle(a: Scalar): Angle = deg(56 - 53 * travel_of(a))
+# the wing angle closes the triangle: wing pin, hull pin, horn
+fn wing_angle(q: Scalar): Angle = {
+  let ux: Scalar = -truss_len * cos(q)
+  let uz: Scalar = tie_rise - truss_len * sin(q)
+  let gap: Scalar = sqrt(ux * ux + uz * uz)
+  let horn_r: Scalar = sqrt(horn_x * horn_x + horn_z * horn_z)
+  result atan2(uz, ux) + acos((gap * gap + horn_r * horn_r - tie_len * tie_len) / (2 * gap * horn_r)) - atan2(horn_z, horn_x) - tau
+}
+fn tie_angle(q: Scalar, w: Scalar): Angle =
+  atan2(truss_len * sin(q) + horn_x * sin(w) + horn_z * cos(w) - tie_rise, truss_len * cos(q) + horn_x * cos(w) - horn_z * sin(w))
+fn ram_dx(q: Scalar): Scalar = ram_pin_x * cos(q) - ram_pin_z * sin(q) - ram_x
+fn ram_dz(q: Scalar): Scalar = ram_pin_x * sin(q) + ram_pin_z * cos(q) - ram_z
+fn ram_reach(q: Scalar): Length = sqrt(ram_dx(q) * ram_dx(q) + ram_dz(q) * ram_dz(q)) - ram_rest
+
+# an outline in (x, z) as a plate from y0 to y1, and a pair of them about y = 0
+fn plate(outline: Surface, y0: Scalar, y1: Scalar): Solid = outline |> extrude(y1 - y0) |> rotx(0.25◌) |> move((0, y1, 0))
+fn pin(x: Scalar, z: Scalar, r: Scalar, y0: Scalar, y1: Scalar): Solid = plate(disc(r) |> move((x, z, 0)), y0, y1)
+
+craft_wing = shape {
+  param atmosphere: ratio in 0..1 = 1
+  let q: Angle = truss_angle(atmosphere)
+  let w: Angle = wing_angle(q)
+  let bolt_out: ratio = min(1, min(atmosphere, 1 - atmosphere) / 0.07)
+  let ram_out: distance = ram_reach(q)
+  # fixed to the hull: two cheek plates with the root pin and the tie pins, the ram foot, the lock housing
+  let cheek: Surface = hull([disc(0.17), disc(0.13) |> move((0, tie_rise, 0)), quad(0.02, 0.86) |> move((-0.33, 0.02, 0))])
+  part mount = group([
+    mirror(axis:y) of { plate(cheek, 0.60, 0.72) }, pin(0, 0, 0.075, -0.76, 0.76),
+    mirror(axis:y) of { pin(0, tie_rise, 0.05, 0.70, 0.92) },
+    mirror(axis:y) of { plate(hull([disc(0.12) |> move((ram_x, ram_z, 0)), quad(0.02, 0.5) |> move((-0.33, ram_z + 0.12, 0))]), 0.14, 0.21) },
+    pin(ram_x, ram_z, 0.045, -0.23, 0.23),
+    # flanges that lie flat on the sponson, and the bolt housing
+    mirror(axis:y) of { box((-0.36, 0.52, -0.46), (-0.32, 0.80, 0.48)) |> bevel(0.012) }, box((-0.36, -0.30, ram_z - 0.16), (-0.32, 0.30, ram_z + 0.40)) |> bevel(0.012),
+    box((-0.55, -0.12, -0.12), (-0.35, 0.12, 0.12)) ∖ (cyl(0.058, 0.9) |> roty(0.25◌) |> move((-0.4, 0, 0)))])
+  part bolt = cyl(0.05, 0.21) |> roty(0.25◌) |> move((-0.30, 0, 0))
+  # the truss: two side frames, cross tubes, a lock quadrant
+  let root_bore: Solid = pin(0, 0, 0.083, -0.6, 0.6)
+  let end_bore: Solid = pin(truss_len, 0, 0.068, -0.6, 0.6)
+  fn bar(x0: Scalar, z0: Scalar, x1: Scalar, z1: Scalar, r: Scalar): Surface = hull([disc(r) |> move((x0, z0, 0)), disc(r) |> move((x1, z1, 0))])
+  fn frame_side(): Surface = disc(0.16) ∪ (disc(0.14) |> move((truss_len, 0, 0))) ∪ (disc(0.10) |> move((ram_pin_x, ram_pin_z, 0)))
+    ∪ bar(0, 0.06, truss_len, 0.06, 0.05) ∪ bar(0, -0.06, ram_pin_x, ram_pin_z - 0.04, 0.05) ∪ bar(ram_pin_x, ram_pin_z - 0.04, truss_len, -0.05, 0.05)
+    ∪ bar(0.45, 0.06, ram_pin_x, ram_pin_z, 0.03) ∪ bar(0.45, 0.06, 0.42, -0.14, 0.03) ∪ bar(ram_pin_x, ram_pin_z, 1.02, 0.06, 0.03)
+  part truss = (weld([
+    plate(frame_side(), 0.45, 0.55), plate(frame_side(), -0.55, -0.45),
+    pin(0, 0, 0.13, -0.5, 0.5), pin(truss_len, 0, 0.11, -0.5, 0.5), pin(ram_pin_x, ram_pin_z, 0.045, -0.5, 0.5),
+    rod((0.1, -0.5, 0.06), (1.4, 0.5, 0.06), 0.03), rod((0.1, 0.5, 0.06), (1.4, -0.5, 0.06), 0.03),
+    plate(disc(0.30) ∖ (quad(0.24, 0.13) |> move((-0.30, 0, 0)) |> rotz(deg(-3))) ∖ (quad(0.24, 0.13) |> move((-0.30, 0, 0)) |> rotz(deg(-56))), -0.05, 0.05)])
+    ∖ root_bore) ∖ end_bore
+  part tie = mirror(axis:y) of { plate((hull([disc(0.05), disc(0.05) |> move((tie_len, 0, 0))]) ∪ disc(0.10) ∪ (disc(0.10) |> move((tie_len, 0, 0)))) ∖ disc(0.056) ∖ (disc(0.056) |> move((tie_len, 0, 0))), 0.76, 0.86) |> move((0, 0, tie_rise)) }
+  # the ram lies along +X from its foot pin
+  part ram_barrel = ((rod((0.09, 0, 0), (1.13, 0, 0), 0.105) ∖ rod((0.18, 0, 0), (1.3, 0, 0), 0.066)) ∪ plate(annulus(0.051, 0.115), -0.12, 0.12)) |> move((ram_x, 0, ram_z))
+  part ram_rod = (rod((0.20, 0, 0), (ram_rest - 0.08, 0, 0), 0.058) ∪ plate(annulus(0.051, 0.10) |> move((ram_rest, 0, 0)), -0.10, 0.10)) |> move((ram_x, 0, ram_z))
+  # the wing: a root with two horn plates, then a panel on a hinge line
+  let horn: Surface = hull([disc(0.13), disc(0.10) |> move((horn_x, horn_z, 0))]) ∪ hull([disc(0.13), quad(0.1, 0.24) |> move((0.42, 0, 0))])
+  part panel_in = group([
+    mirror(axis:y) of { plate(horn, 0.60, 0.72) }, pin(0, 0, 0.06, -0.75, 0.75), mirror(axis:y) of { pin(horn_x, horn_z, 0.05, 0.70, 0.92) },
+    loft([foil(0.24, 1.55, -1.75, 0.38, 0), foil(2.58, 0.55, -2.10, 0.28, 0)], ruled: true),
+    rod((2.70, 0.40, 0), (2.70, -1.95, 0), 0.10)]) |> move((truss_len, 0, 0))
+  part panel_out = loft([foil(2.82, 0.44, -2.14, 0.24, 0), foil(5.5, -0.95, -2.55, 0.11, 0)], ruled: true) |> move((truss_len, 0, 0))
+  joint draw = slide bolt to:(segment((0, 0, 0), (-0.13, 0, 0))) -> s = bolt_out
+  joint swing = hinge truss to:(axis(segment((0, 1, 0), (0, -1, 0)))) -> a = q
+  joint level = hinge panel_in on swing to:(axis(segment((truss_len, 1, 0), (truss_len, -1, 0)))) -> b = w - q
+  joint crook = hinge panel_out on level to:(axis(segment((truss_len + 2.70, 1, 0), (truss_len + 2.70, -1, 0)))) -> c = 0.14 - 0.19 * travel_of(atmosphere)
+  joint cross = hinge tie to:(axis(segment((0, 1, tie_rise), (0, -1, tie_rise)))) -> d = tie_angle(q, w)
+  joint tilt = hinge ram_barrel to:(axis(segment((ram_x, 1, ram_z), (ram_x, -1, ram_z)))) -> e = atan2(ram_dz(q), ram_dx(q))
+  joint push = slide ram_rod on tilt to:(segment((0, 0, 0), (1, 0, 0))) -> f = ram_out
+}
+ship = shape {
+  param atmosphere: ratio in 0..1 = 1
+  part beam = loft([cut(-5.0, 0.52, -0.42, 0.50, 0.32, 0.32, 0.2, 0.2), cut(7.4, 0.36, -0.34, 0.30, 0.22, 0.22, 0.14, 0.14)], ruled: true)
+  part head = loft([cut(6.9, 0.46, -0.52, 0.42, 0.30, 0.30, 0.18, 0.18), cut(7.4, 0.72, -0.84, 0.60, 0.42, 0.46, 0.28, 0.28), cut(8.8, 0.68, -0.84, 0.46, 0.40, 0.46, 0.24, 0.26), cut(10.0, 0.48, -0.74, -0.24, 0.34, 0.34, 0.12, 0.14)], ruled: true)
+  part brow = loft([cut(7.3, 0.28, 0.4, 0.96, 0.16, 0.28, 0.2, 0.02), cut(8.0, 0.26, 0.3, 0.86, 0.14, 0.26, 0.2, 0.02), cut(8.9, 0.18, 0.2, 0.46, 0.10, 0.18, 0.06, 0.02)], ruled: true) |> move((0.16, 0, 0))
+  part shoulders = loft([cut(-3.7, 1.00, -0.92, 1.12, 0.56, 0.56, 0.42, 0.40), cut(-3.0, 1.42, -1.22, 1.52, 0.80, 0.80, 0.56, 0.42), cut(0.6, 1.42, -1.30, 1.42, 0.80, 0.80, 0.52, 0.42), cut(3.4, 0.74, -0.86, 0.56, 0.42, 0.46, 0.26, 0.28)], ruled: true)
+  part sponsons = mirror(axis:x) of { (loft([cut(-3.0, 0.10, -0.75, 0.62, 0.08, 0.08, 0.1, 0.1), cut(-2.5, 0.28, -1.10, 0.98, 0.16, 0.16, 0.14, 0.14), cut(0.1, 0.28, -1.10, 0.98, 0.16, 0.16, 0.14, 0.14), cut(1.0, 0.06, -0.75, 0.5, 0.04, 0.04, 0.1, 0.1)], ruled: true) |> move((1.34, 0, 0))) ∖ (box((-0.6, -0.13, -0.13), (0, 0.13, 0.13)) |> move((1.98, -1.2, 0.5))) }
+  part crest = loft([cut(-3.3, 0.46, 1.2, 2.16, 0.24, 0.46, 0.36, 0.1), cut(-1.4, 0.46, 1.2, 2.10, 0.24, 0.46, 0.36, 0.1), cut(1.1, 0.32, 1.1, 1.42, 0.18, 0.32, 0.08, 0.02)], ruled: true)
+  part drive = loft([cut(-7.4, 0.84, -0.70, 0.84, 0.46, 0.46, 0.36, 0.36), cut(-6.8, 1.06, -0.92, 1.06, 0.60, 0.60, 0.44, 0.44), cut(-5.0, 1.06, -0.92, 1.06, 0.60, 0.60, 0.44, 0.44), cut(-4.6, 0.80, -0.66, 0.80, 0.46, 0.46, 0.32, 0.32)], ruled: true)
+  part bells = group([bell(0.72, 1.2) |> move((0, -7.3, 0.07))])
+  part radiator = slab(polygon([(-6.9, 0.9), (-5.2, 0.9), (-6.0, 1.95), (-7.9, 1.95)]), 0.14, 0.04)
+  part radiator_low = slab(polygon([(-6.8, -0.8), (-5.4, -0.8), (-6.0, -1.8), (-7.5, -1.8)]), 0.14, 0.04)
+  part tank = cyl(0.27, 2.2) |> bevel(0.08) |> rotx(0.25◌) |> move((0.60, 5.0, -0.10))
+  part mast = group([rod((-0.12, 0.7, 1.4), (-0.12, 3.9, 6.6), 0.05), rod((-0.12, 1.9, 1.0), (-0.12, 2.72, 4.68), 0.028), rod((-0.7, 3.45, 5.87), (0.46, 3.45, 5.87), 0.03)])
+  part gun = group([cube((0.66, 1.8, 0.56)) |> bevel(0.1) |> move((0, 1.2, -1.44)), rod((0, 2.0, -1.50), (0, 5.8, -1.50), 0.10)])
+  part wings = mirror(axis:x) of { craft_wing(atmosphere: atmosphere) |> move((1.98, -1.2, 0.5)) }
+  animate atmosphere pingpong period: 12
+}

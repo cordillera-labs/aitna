@@ -6564,3 +6564,43 @@ its own loop has the name of the DOF. Corpus: `pipe_gate_valve`, `hull_probe`, `
 
 **Proposed fix.** Find the joint by its DOF name in `resolve_channels` (`aitna/bpy/render.py`) and in its twin
 in `anim.rs`, in one commit, because `grammar_freeze/anim_equiv.py` compares the two.
+
+## AF-360 — a joint ignores the kind of a `let` that is written with a capital letter
+
+**Kind:** silent wrong motion, with a warning that names another cause · both kernels · found with the strike craft (2026-12-30)
+
+**STATUS — OPEN, untriaged.** The cheatsheet says that sort names are case-insensitive. The units of a joint are not:
+
+```aitna
+rig = shape {
+  param drive: ratio in 0..1 = 0
+  let out: Ratio = min(1, drive / 0.07)          # `out: ratio` is correct
+  part peg = cube(0.1)
+  joint draw = slide peg to:(segment((0, 0, 0), (0, 0, 0.13))) -> s = out
+  animate drive pingpong period: 2
+}
+```
+
+With `out: ratio` the peg moves 0.13. With `out: Ratio` it moves 1.0, and `W-DOF-UNITS` says that the driver has no
+kind, although the line gives one. `dof_expr_kind` in `aitna/units.py` compares the annotation with lower-case words.
+The same function knows no result kind of a `fn`: `fn reach(a: ratio): length = 0.2 * a` with `-> s = reach(drive)`
+gives the warning too.
+
+**Proposed fix.** Compare the annotation in lower case, in both kernels. Then read the declared result kind of a `fn`.
+
+## AF-361 — the sort of a `loft` changes with the place and the annotation of the `fn` that makes its sections
+
+**Kind:** a correct program is refused, and false `I-DOUBLE-SIDED` notes · both kernels · found with the strike craft (2026-12-30)
+
+**STATUS — OPEN, untriaged.** All sections are filled, so the loft is a Solid (`GRAMMAR_SPEC`, the cheatsheet's `loft`).
+
+```aitna
+fn sec(z: Scalar) = quad(1, 1) |> move((0, 0, z))
+s = shape { part a = (loft([sec(0), sec(1)], ruled: true)) ∖ cube(0.2) }     # E-SORT: mixes a Surface and a Solid
+```
+
+It passes with `fn sec(z: Scalar): Surface = …` in the same file. It fails again when that annotated `fn` comes from an
+import (`m.sec(0)`). Without the boolean the part builds as a Solid, and the checker says that it is "a standalone
+one-sided flat".
+
+**Proposed fix.** Give the call of an imported or a not annotated `fn` the type of its body, as for a local annotated one.
