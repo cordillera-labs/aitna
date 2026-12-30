@@ -60,13 +60,21 @@ fn built(s: &mut BuildSession) -> Option<Built> {
 
 struct Linked {
     src: String,
+    /// The option of each pick (`param x: Material in <a, b>`) that is not at its default.
+    picks: BTreeMap<String, String>,
     base: Built,
     link: Value,
     refused: BTreeMap<String, String>,
 }
 
 fn linked(src: &str) -> Option<Linked> {
-    let mut s = BuildSession::new(src, "a.aitna", "{}", "{}");
+    linked_with(src, &[])
+}
+
+fn linked_with(src: &str, picks: &[(&str, &str)]) -> Option<Linked> {
+    let picks: BTreeMap<String, String> =
+        (picks.iter().map(|(k, v)| (k.to_string(), v.to_string()))).collect();
+    let mut s = BuildSession::new(src, "a.aitna", &json!(picks).to_string(), "{}");
     let base = built(&mut s)?;
     while !s.link_step().is_empty() {}
     let v: Value = serde_json::from_str(&s.slider_link(true)).unwrap();
@@ -75,6 +83,7 @@ fn linked(src: &str) -> Option<Linked> {
         .collect();
     Some(Linked {
         src: src.into(),
+        picks,
         base,
         link: v["link"].clone(),
         refused,
@@ -152,7 +161,10 @@ impl Linked {
         };
         let give = |i: &Value| json!(out[i.as_u64().unwrap() as usize]);
 
-        let mut s = BuildSession::new(&self.src, "a.aitna", &json!(values).to_string(), "{}");
+        let mut all = json!(self.picks);
+        let map = all.as_object_mut().expect("a map");
+        map.extend(values.iter().map(|(k, v)| (k.clone(), json!(v))));
+        let mut s = BuildSession::new(&self.src, "a.aitna", &all.to_string(), "{}");
         let want = built(&mut s).ok_or("the full build failed")?;
 
         let mut got = self.base.scene["materials"].clone();
@@ -443,6 +455,98 @@ fn a_program_stops_at_the_domain_of_an_instance() {
         let params = json!({ "p": outside }).to_string();
         let mut s = BuildSession::new(src, "a.aitna", &params, "{}");
         assert!(built(&mut s).is_none(), "the build accepts {outside}");
+    }
+}
+
+/// The link of a build with another option is the link of that option: its colour, its form
+/// and the travel of its joint. A pick itself is no slider.
+#[test]
+fn a_link_reads_the_option_of_each_pick() {
+    let src = "dull = shape {
+      param tone: ratio in 0..1 = 0.2
+      part lid = cube((0.4, 0.4, 0.1))
+      finish lid with: material(base_colour: (tone, 0.5, 0.5), metallic: 0, roughness: 0.9)
+    }
+    bright = shape {
+      param tone: ratio in 0..1 = 0.2
+      part lid = sphere(0.2)
+      finish lid with: material(base_colour: (0.1, 0.9 * tone, 0.3), metallic: 1, roughness: 0.1 + 0.5 * tone)
+    }
+    navy = (0.05, 0.1, 0.35)
+    sand = (0.8, 0.68, 0.45)
+    thing = shape {
+      param tone: ratio in 0..1 = 0.4
+      param lift: ratio in 0..1 = 0.3
+      param tint: Vec3 in <navy, sand> = navy
+      param top: Shape in <dull, bright> = dull
+      part base = cube((1, 1, 0.2))
+      part cap = top(tone: tone) |> move((0, 0, 0.6))
+      part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))
+      anchor rail = segment((0, 0, 0), (0, 0, 2))
+      joint slide_arm = slide arm to:rail -> s = 0.5 * lift
+      finish base with: material(base_colour: mix(tint, (1, 1, 1), tone), metallic: 0, roughness: 0.4)
+    }";
+    let mut seen = std::collections::BTreeSet::new();
+    for tint in ["navy", "sand"] {
+        for top in ["dull", "bright"] {
+            let l = linked_with(src, &[("tint", tint), ("top", top)]).expect("it builds");
+            assert_eq!(
+                l.sliders(),
+                ["lift", "tone"],
+                "{tint}, {top}: {:?}",
+                l.refused
+            );
+            assert!(!l.refused.contains_key("tint") && !l.refused.contains_key("top"));
+            for u in [0.0, 0.35, 0.9] {
+                let at = BTreeMap::from([("tone".to_string(), u), ("lift".to_string(), 1.0 - u)]);
+                assert_eq!(l.check(&at), Ok(true), "{tint}, {top}, {u}");
+            }
+            seen.insert(l.link["program"].to_string() + &l.link["materials"].to_string());
+            // the link of another option is wrong, and the comparison sees it
+            let mut wrong = linked_with(src, &[("tint", tint), ("top", top)]).unwrap();
+            wrong.picks.insert(
+                "tint".into(),
+                if tint == "navy" { "sand" } else { "navy" }.into(),
+            );
+            let at = BTreeMap::from([("tone".to_string(), 0.5)]);
+            assert!(wrong.check(&at).is_err());
+        }
+    }
+    assert_eq!(seen.len(), 4, "each option has a program of its own");
+}
+
+/// Each option of each pick of two real models, beside the defaults of the other picks.
+#[test]
+#[ignore = "minutes: run it in release"]
+fn every_option_of_the_examples_gives_the_numbers_of_the_full_build() {
+    let cabinet = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../aitna/eval/programs/hall_cabinet.aitna");
+    let sources = [
+        (std::fs::read_to_string(cabinet).unwrap(), 0),
+        (example("night_runner.aitna"), 4),
+    ];
+    let mut rng = Rng(5);
+    for (src, points) in sources {
+        let base = linked(&src).expect("it builds");
+        let params = base.base.asset["params"].as_object().unwrap().clone();
+        let picks = (params.iter()).filter(|(_, m)| m["default"].is_string());
+        let mut options = 0;
+        for (name, m) in picks {
+            for o in m["options"].as_array().expect("the options") {
+                let o = o.as_str().unwrap();
+                let l = linked_with(&src, &[(name, o)]).unwrap_or_else(|| panic!("{name} = {o}"));
+                options += 1;
+                eprintln!("{name} = {o}: {:?}", l.sliders());
+                assert_eq!(l.sliders().is_empty(), points == 0);
+                for _ in 0..points {
+                    let values = l.values(&mut rng);
+                    if let Err(e) = l.check(&values) {
+                        panic!("{name} = {o} at {values:?}: {e}");
+                    }
+                }
+            }
+        }
+        assert!(options >= 10, "{options}");
     }
 }
 
