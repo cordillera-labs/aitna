@@ -1016,6 +1016,10 @@ BOUNDARY = [
     ("superfrustum_is_not_built", "s = shape {\n  part a = superfrustum(1)\n}\n", "E-UNBUILT"),
     ("field_is_retired", "s = shape {\n  part a = field(sphere(1))\n}\n", "E-NAME"),
     ("mesh_is_not_built", "s = shape {\n  part a = mesh(sphere(1))\n}\n", "E-UNBUILT"),
+    # a weight is in kg/m³ and more than nothing
+    ("a_density_in_kg_per_m3", "s = shape {\n  part a = cube(1)\n  finish a with: material(density: 510)\n}\n", "CLEAN"),
+    ("a_density_in_g_per_cm3", "s = shape {\n  part a = cube(1)\n  finish a with: material(density: 7.85)\n}\n", "W-RANGE"),
+    ("a_density_of_nothing", "s = shape {\n  part a = cube(1)\n  finish a with: material(density: 0)\n}\n", "E-ARG"),
     # a bare vector is a position or a direction, so a transform of it has no one meaning
     ("a_transform_of_a_point",
      "s = shape {\n  let v: Point = (0.3, 0, 0) |> move((0, 0, 1))\n"

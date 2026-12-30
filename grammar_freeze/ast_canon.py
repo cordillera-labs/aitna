@@ -22,6 +22,8 @@ Nothing here walks the corpus or reports — it is pure normalization.
 """
 from __future__ import annotations
 
+from fractions import Fraction
+
 from aitna import ast as A
 
 _WORD_OP = {'union': '∪', 'difference': '∖', 'intersect': '∩'}
@@ -35,14 +37,16 @@ def _uop(o):
     return {'neg': '-', 'boundary': '∂'}.get(o, o)
 
 
-def _numval(s):
-    return float(s[:-1]) / 100 if s.endswith('%') else float(s)
-
-
 # ------------------------------------------------------------ canon(AST expr)
+def _decimal(text):
+    """The number that the author wrote, exact: the evaluator reads the text of a literal and
+    not its f64 (`exactnum.lit`), so a digit after the ninth is geometry too."""
+    return Fraction(text[:-1]) / 100 if text.endswith('%') else Fraction(text)
+
+
 def canon_ast(n):
     T = type(n).__name__
-    if T == 'Num':      return ('num', round(n.val, 9))
+    if T == 'Num':      return ('num', _decimal(n.text if n.text is not None else repr(n.val)))
     if T == 'Name':     return ('name', n.id)
     if T == 'Str':      return ('str', n.val)
     if T == 'VecLit':   return ('vec', tuple(canon_ast(x) for x in n.items))
@@ -95,7 +99,7 @@ def _canon_ast_call(n):
 # ------------------------------------------------------------ canon(PEG expr)
 def canon_peg(t):
     tag = t[0]
-    if tag == 'num':    return ('num', round(_numval(t[1]), 9))
+    if tag == 'num':    return ('num', _decimal(str(t[1])))
     if tag == 'name':   return ('name', t[1])
     if tag == 'str':    return ('str', t[1])
     if tag == 'sort':   return ('sort', t[1])

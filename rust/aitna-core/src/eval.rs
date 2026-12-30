@@ -5432,6 +5432,12 @@ impl<'a> Env<'a> {
                 let normal = self.mat_tex(g("normal"))?;
                 let flow = self.mat_num(g("flow"))?;
                 let flow_width = self.mat_num(g("flow_width"))?;
+                let density = self.mat_num(g("density"))?;
+                if let Some((code, why)) = density.as_f64().and_then(crate::signatures::density_fault) {
+                    if code.starts_with("E-") {
+                        return Err(format!("{code}: {why}"));
+                    }
+                }
                 let name = match g("name") {
                     Some(e) => match self.eval(e)? {
                         Val::Str(s) => json!(s),
@@ -5453,6 +5459,7 @@ impl<'a> Env<'a> {
                     flow_width,
                     name,
                     mid: mint_material_id(span),
+                    density,
                 })))
             }
             // A texture map (`_call_texture`): an image- or pattern-backed

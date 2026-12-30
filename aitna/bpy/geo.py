@@ -855,6 +855,9 @@ class MaterialDef:
     # `evaluator.mint_material_id` for the minting rule and `spec/aitna_asset_ir.md`
     # § "Material identity" for the contract.
     mid: object = None                           # str | None
+    # kg/m³. No shading channel: `complete` fills no default, because a mass is never
+    # guessed. The wire has the key only where the author wrote it.
+    density: object = field(default=None, metadata={"wire": "nondefault"})   # float | None
 
 
 def complete(m: "MaterialDef") -> "MaterialDef":

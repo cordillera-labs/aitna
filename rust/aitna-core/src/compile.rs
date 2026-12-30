@@ -6614,6 +6614,7 @@ fn eval_material_geo(expr: &Expr, env: &mut Env) -> Result<Option<Geo>, String> 
                         flow_width: Value::Null,
                         name: Value::Null,
                         mid,
+                        density: Value::Null,
                     })
                 }
                 _ => None,

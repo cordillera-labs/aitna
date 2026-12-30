@@ -231,6 +231,9 @@ pub struct Review {
     /// The pairs that `W-CLASH` reported, with the depth that the verdict rests
     /// on. The depth is evidence, like the depth of [`Review::overlap_pairs`].
     pub clashes: Vec<Clash>,
+    /// The weight of each part, at the rest pose in the space of the asset. EMPTY for an
+    /// asset with no `density:`. A part whose material has none says so.
+    pub masses: Vec<(String, Result<crate::mass::Body, crate::mass::NoMass>)>,
     /// The rules that the tier asks for and the review did not complete, one row
     /// each, and `W-OVERLAP` at `standard` when two parts meet ([`coverage`]). EMPTY
     /// means that every such rule ran: only then is a short
@@ -258,7 +261,7 @@ impl Review {
     /// region that `W-FINISH-AMBIGUOUS` decides on, so the differential grades
     /// the NUMBER and not only the `> 1` predicate.
     pub fn envelope(&self, path: &str, shape: &str, tier: Tier) -> serde_json::Value {
-        serde_json::json!({
+        let mut out = serde_json::json!({
             "aitna_review": 1,
             "path": path,
             "shape": shape,
@@ -280,8 +283,78 @@ impl Review {
             "advisories": self.advisories.iter().map(Advisory::to_json).collect::<Vec<_>>(),
             "silenced": self.silenced.iter().map(Advisory::to_json).collect::<Vec<_>>(),
             "not_run": self.not_run.iter().map(NotRun::to_json).collect::<Vec<_>>(),
-        })
+        });
+        if !self.masses.is_empty() {
+            out["mass"] = self.mass_json();
+        }
+        out
     }
+
+    /// `{"parts": {name: body}, "total": body}`, in kg, m and m³. A part whose weight is not
+    /// known has a `why`, and then the total has one too: a sum with a guess in it is a guess.
+    fn mass_json(&self) -> serde_json::Value {
+        use crate::mass::{together, Body, NoMass, NoVolume};
+        let row = |b: &Body| {
+            serde_json::json!({
+                "mass": b.mass, "volume": b.volume, "centre": b.centre, "inertia": b.inertia,
+            })
+        };
+        let parts: serde_json::Map<String, serde_json::Value> = self
+            .masses
+            .iter()
+            .map(|(name, b)| {
+                let v = match b {
+                    Ok(b) => {
+                        let mut v = row(b);
+                        match b.twice {
+                            Some(0.0) => {}
+                            Some(x) => {
+                                v["why"] = format!("copies overlap by {x:.3e} m³, which the mass counts twice").into();
+                            }
+                            None => v["why"] = "not checked: many copies can overlap, and the mass counts an overlap twice".into(),
+                        }
+                        v
+                    }
+                    Err(why) => serde_json::json!({ "why": match why {
+                        NoMass::NoDensity => "the material that fills the part has no `density:`",
+                        NoMass::NoVolume(NoVolume::Open) => "the part is a surface, so it has no volume",
+                        NoMass::NoVolume(NoVolume::Empty) => "the part is empty",
+                    } }),
+                };
+                (name.clone(), v)
+            })
+            .collect();
+        let unknown: Vec<&str> =
+            parts.iter().filter(|(_, v)| v.get("why").is_some()).map(|(n, _)| n.as_str()).collect();
+        let all: Vec<Body> = self.masses.iter().filter_map(|(_, b)| b.ok()).collect();
+        let total = match together(&all) {
+            Some(b) if unknown.is_empty() => row(&b),
+            _ => serde_json::json!({ "why": format!("the weight of these parts is not known: {}", unknown.join(", ")) }),
+        };
+        serde_json::json!({ "parts": parts, "total": total })
+    }
+}
+
+/// [`Review::masses`]: which material fills each part, from the finishes of whole parts.
+fn masses(
+    ir: &AssetIR,
+    parts: &[(String, Mesh)],
+) -> Vec<(String, Result<crate::mass::Body, crate::mass::NoMass>)> {
+    let kind = |f: &&serde_json::Value| {
+        matches!(f["target"][0].as_str(), Some("all" | "part" | "subpart"))
+    };
+    let fills: Vec<serde_json::Value> = ir.finishes.iter().filter(kind).cloned().collect();
+    let has = |m: &serde_json::Value| m.get("density").is_some_and(|d| !d.is_null());
+    if !fills.iter().any(|f| has(&f["material"]) || f["cycle"].as_array().into_iter().flatten().any(has)) {
+        return Vec::new();
+    }
+    let geo: HashMap<String, &serde_json::Value> = ir.parts.iter().map(|p| (obj_name(&p.id), &p.geo)).collect();
+    let ins: Vec<crate::finish::PartIn<'_>> = parts
+        .iter()
+        .map(|(n, m)| crate::finish::PartIn { name: n, geo: geo[n], mesh: m })
+        .collect();
+    let filled = crate::finish::apply_finishes(&ins, &fills, None);
+    parts.iter().zip(&filled).map(|((n, m), f)| (n.clone(), crate::mass::body(m, &f.density))).collect()
 }
 
 /// The reference's object name for an IR part id — `render.build` flattens the
@@ -2964,6 +3037,7 @@ pub fn review_with(
     advisories.extend(fin.advisories);
     out.finish_errors = fin.errors;
     out.finish_components = fin.components;
+    out.masses = masses(ir, &parts);
 
     let solids: Vec<Arc<Solid>> = parts.iter().map(|(_, m)| shapes.solid(m)).collect();
     let (touch, islands, capped) = contact_analysis(&parts, &solids);

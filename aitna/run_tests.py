@@ -3604,6 +3604,33 @@ scanner = shape {
   part head = box((-0.1, -0.1, 0), (0.1, 0.1, 0.2)) |> rotx(tilt) |> rotz(spin)
 }
 """)
+LINT["a density in g/cm³ (W-RANGE)"] = ("W-RANGE", """
+t = shape {
+  part a = cube(1)
+  finish a with: material(density: 7.85)
+}
+""")
+LINT["an animated density (W-ANIM-MATERIAL)"] = ("W-ANIM-MATERIAL", """
+t = shape {
+  param g: scale in 100..900 = 200
+  animate g loop
+  let heavy = material(density: g)
+  part a = cube(1)
+  finish a with: heavy
+}
+""")
+NEG["a density of nothing (E-ARG)"] = ("E-ARG", """
+t = shape {
+  part a = cube(1)
+  finish a with: material(density: 0)
+}
+""")
+NEG["a density is a number (E-SORT)"] = ("E-SORT", """
+t = shape {
+  part a = cube(1)
+  finish a with: material(density: (1, 2, 3))
+}
+""")
 LINT["where false by the third number of max (W-WHERE-REST)"] = ("W-WHERE-REST", """
 thing = shape {
   param w: length in 0..1 = 0.5
