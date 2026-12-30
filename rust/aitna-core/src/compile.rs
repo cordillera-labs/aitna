@@ -6586,7 +6586,7 @@ fn tube_rail(host_expr: &Expr, env: &mut Env) -> Value {
 /// Evaluate one `with:` entry to a `MaterialDef` geo (`_as_material`). A bare
 /// `Texture` is sugar for `material base_colour:<texture>` (a painted map with
 /// otherwise-default PBR channels). `None` if it isn't a material or texture.
-fn eval_material_geo(expr: &Expr, env: &mut Env) -> Result<Option<Geo>, String> {
+pub(crate) fn eval_material_geo(expr: &Expr, env: &mut Env) -> Result<Option<Geo>, String> {
     match env.eval(expr)? {
         Val::Geo(g) => {
             let g = *g;
@@ -6615,6 +6615,7 @@ fn eval_material_geo(expr: &Expr, env: &mut Env) -> Result<Option<Geo>, String> 
                         name: Value::Null,
                         mid,
                         density: Value::Null,
+                        inside: None,
                     })
                 }
                 _ => None,
@@ -6630,7 +6631,8 @@ fn materials_hold(body: &[Stmt], env: &mut Env) -> bool {
     let Some(l) = env.lanes.clone() else { return true };
     let mut read: Vec<&Expr> = Vec::new();
     for st in body {
-        if let StmtKind::Finish { material: Some(m), .. } = &st.kind {
+        let StmtKind::Finish { material, inside, .. } = &st.kind else { continue };
+        for m in [material, inside].into_iter().flatten() {
             match &m.kind {
                 ExprKind::List(items) => read.extend(items),
                 _ => read.push(m),
@@ -6644,6 +6646,54 @@ fn materials_hold(body: &[Stmt], env: &mut Env) -> bool {
     });
     env.rebind(&l, &l.first);
     ok
+}
+
+/// The materials of a `with:` or an `inside:`: one, or one for each copy of an array.
+fn material_entries(expr: &Expr, env: &mut Env) -> Result<Vec<Geo>, String> {
+    let each = if let ExprKind::List(items) = &expr.kind { items.as_slice() } else { std::slice::from_ref(expr) };
+    let mut out = Vec::new();
+    for it in each {
+        out.extend(eval_material_geo(it, env)?);
+    }
+    Ok(out)
+}
+
+fn cycle_of(mats: &[Geo]) -> Result<Vec<Value>, String> {
+    mats.iter().map(serde_json::to_value).collect::<Result<_, _>>().map_err(|e| e.to_string())
+}
+
+/// The material `m` without the material under it.
+fn only_the_look(m: &Geo) -> Geo {
+    let mut m = m.clone();
+    if let Geo::MaterialDef { inside, .. } = &mut m {
+        *inside = None;
+    }
+    m
+}
+
+/// `_body_of`: the materials that FILL the target of a finish with an `inside:`, or none.
+/// Only a part has a body: on a face, a material with an `inside:` gives its look.
+fn body_of(inside: Option<&Expr>, target: &Value, mats: &[Geo], env: &mut Env) -> Result<Vec<Geo>, String> {
+    let under = |m: &Geo| match m {
+        Geo::MaterialDef { inside, .. } => inside.as_deref().cloned(),
+        _ => None,
+    };
+    let part = matches!(target.get(0).and_then(Value::as_str), Some("all" | "part" | "subpart"));
+    let Some(inside) = inside else {
+        return Ok(if part && mats.iter().any(|m| under(m).is_some()) {
+            mats.iter().map(|m| under(m).unwrap_or_else(|| m.clone())).collect()
+        } else {
+            Vec::new()
+        });
+    };
+    if !part {
+        return Err(format!("E-ARG: {}", crate::signatures::INSIDE_OF_A_FACE));
+    }
+    let body = material_entries(inside, env)?;
+    if body.iter().any(|m| under(m).is_some()) {
+        return Err(format!("E-ARG: {}", crate::signatures::INSIDE_TWICE));
+    }
+    Ok(body)
 }
 
 /// `eval_materials` (`evaluator.py:5125`) for the chart-free direct case: each
@@ -6683,37 +6733,30 @@ fn shape_finishes(
                     null,
                     { "kind": "provenance", "geo": relief_stub(st.span, src) }
                 ]),
-                material: Some(Box::new(mat)),
+                material: Some(Box::new(only_the_look(&mat))), // a relief is faces
                 uv: String::new(),
                 specificity: 3, // SPEC["region"]
                 cycle: Vec::new(),
+                covers: false,
             });
             continue;
         }
         let StmtKind::Finish {
             subject,
             material,
+            inside,
             uv,
         } = &st.kind
         else {
             continue;
         };
         let Some(mat_expr) = material else { continue };
-        // The entries of a `with:` list. One material is a list of one entry with no cycle.
-        let (mats, is_list) = match &mat_expr.kind {
-            ExprKind::List(items) => {
-                let mut mats = Vec::new();
-                for it in items {
-                    mats.extend(eval_material_geo(it, env)?);
-                }
-                (mats, true)
-            }
-            _ => (eval_material_geo(mat_expr, env)?.into_iter().collect(), false),
-        };
+        let mats = material_entries(mat_expr, env)?;
         if mats.is_empty() {
             continue;
         }
         env.check_calls(subject)?;
+        let listed = |e: &Expr| matches!(e.kind, ExprKind::List(_));
         let (many, entries) = sem::finish_entries(subject, material.as_ref(), &lets);
         for (i, (subject, _)) in entries.into_iter().enumerate() {
             let (mut target, specificity) = crate::instance_records::suspended(|| {
@@ -6726,6 +6769,22 @@ fn shape_finishes(
             if let Some(mat) = target.get(1).and_then(Value::as_str).and_then(|o| seat_mats.get(o)) {
                 pose_finish_region(&mut target, mat);
             }
+            // A list of materials cycles over the copies of ONE target, or over the entries.
+            let mine = if many { std::slice::from_ref(&mats[i % mats.len()]) } else { &mats[..] };
+            let look: Vec<Geo> = mine.iter().map(only_the_look).collect();
+            let body = body_of(inside.as_ref(), &target, mine, env)?;
+            if !body.is_empty() {
+                // two finishes: the inside fills the part, and `with:` covers it
+                let cycles = !many && (listed(mat_expr) || inside.as_ref().is_some_and(listed));
+                out.push(Geo::Finish {
+                    target: target.clone(),
+                    material: Some(Box::new(body[if many { i % body.len() } else { 0 }].clone())),
+                    uv: String::new(),
+                    specificity,
+                    cycle: if cycles { cycle_of(&body)? } else { Vec::new() },
+                    covers: false,
+                });
+            }
             let owners = names.copies_of(subject, &target, part_ids);
             let finish = |target: Value, mat: &Geo, cycle: Vec<Value>| Geo::Finish {
                 target,
@@ -6733,16 +6792,14 @@ fn shape_finishes(
                 uv: uv.clone().unwrap_or_default(),
                 specificity,
                 cycle,
+                covers: !body.is_empty(),
             };
             for (own, copy) in &owners {
-                let mat = &mats[if many { i } else { *copy } % mats.len()];
-                out.push(finish(json!(["region", own, target[2]]), mat, Vec::new()));
+                out.push(finish(json!(["region", own, target[2]]), &look[copy % look.len()], Vec::new()));
             }
             if owners.is_empty() {
-                // A list of materials cycles over the copies of ONE target, or over the entries.
-                let cycle = if is_list && !many { mats.iter().map(serde_json::to_value).collect() } else { Ok(Vec::new()) };
-                let mat = &mats[if many { i % mats.len() } else { 0 }];
-                out.push(finish(target, mat, cycle.map_err(|e| e.to_string())?));
+                let cycle = if !many && listed(mat_expr) { cycle_of(&look)? } else { Vec::new() };
+                out.push(finish(target, &look[0], cycle));
             }
         }
     }
@@ -6772,6 +6829,7 @@ fn propagated_finishes(finishes: &[Geo], body: &[Stmt]) -> Vec<Geo> {
             uv,
             specificity,
             cycle,
+            covers,
         } = f
         else {
             continue;
@@ -6785,6 +6843,7 @@ fn propagated_finishes(finishes: &[Geo], body: &[Stmt]) -> Vec<Geo> {
                     uv: uv.clone(),
                     specificity: specificity - 100,
                     cycle: cycle.clone(),
+                    covers: *covers,
                 });
             }
         } else {
@@ -6794,6 +6853,7 @@ fn propagated_finishes(finishes: &[Geo], body: &[Stmt]) -> Vec<Geo> {
                 uv: uv.clone(),
                 specificity: specificity - 100,
                 cycle: cycle.clone(),
+                covers: *covers,
             });
         }
     }
@@ -6809,6 +6869,7 @@ fn ns_finish(f: &Geo, ns: &dyn Fn(&str) -> String) -> Geo {
         uv,
         specificity,
         cycle,
+        covers,
     } = f
     else {
         return f.clone();
@@ -6833,6 +6894,7 @@ fn ns_finish(f: &Geo, ns: &dyn Fn(&str) -> String) -> Geo {
         uv: uv.clone(),
         specificity: *specificity,
         cycle: cycle.clone(),
+        covers: *covers,
     }
 }
 
@@ -10174,6 +10236,21 @@ mod tests {
             let n = ir.parts[2].geo.to_string().matches("\"kind\":\"box\"").count();
             assert_eq!(n, if q.starts_with("weld") { 2 } else { 3 }, "{q}");
         }
+    }
+
+    /// A `let` of the file is one value: the shape reads it, and `skin` reads it from the file.
+    /// So the two fillings are one material, with one `mid`, as in the reference.
+    #[test]
+    fn a_file_level_material_has_one_identity() {
+        let src = "let pine = material(density: 510)\nlet skin = material(metallic: 1, inside: pine)\n\
+            t = shape {\n  part a = cube(1)\n  part b = cube(1) |> move((3, 0, 0))\n  part c = cube(1) |> move((6, 0, 0))\n  \
+            finish [a, c] with: skin inside: pine\n  finish b with: skin\n}\n";
+        let prog = crate::parser::parse(src).expect("parses");
+        let super::StmtKind::Shape { body, .. } = &prog[2].kind else { panic!("a shape") };
+        let none = std::collections::BTreeMap::new();
+        let ir = super::compile_static_in("t", body, src, None, &none, &prog, None).expect("compiles");
+        let mids: Vec<_> = ir.finishes.iter().map(|f| f["material"]["mid"].clone()).collect();
+        assert_eq!(mids, ["m0", "m1", "m0", "m1", "m0", "m1"]);
     }
 
     /// The degenerate-float errors (÷0, √neg, mod 0) must DEGRADE a part into a

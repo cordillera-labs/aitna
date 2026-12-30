@@ -250,17 +250,17 @@ thicken   panel |> thicken(0.02)               Surface→Solid (give a sheet sol
 revolve   prof |> revolve(tau)                 lathes the profile about world +Z. PROFILE PLANE = XZ (x = radius
             from the axis, z = height); disc(Surface)→Solid of revolution; an OPEN Path silhouette→an open
             lathed sheet (vase wall — `thicken` for a rim); a CLOSED Path loop→a WATERTIGHT lathed shell
-            (circle→torus; physically solid-walled, sort Surface — want a true Solid, revolve the filled region).
+            (circle→torus). Its sort is Surface, so no boolean takes it. For a Solid, `fill` the loop first.
             ⚠ NEVER use `polygon`/`disc`/`quad`/`ngon` as a revolve profile (→ W-REVOLVE-FLAT): they are built
             FLAT in the XY plane and `polygon` FORCES the z of every point to 0 — a non-zero (or non-literal)
             z is REFUSED outright (E-POLYGON-FLAT), not silently dropped. A literal `(x,y,0)` states the
             planarity and stays legal, as does a bare 2-tuple.
             Author the
             profile as a `polyline`/`catmull` of `(radius, 0, height)` points in the XZ plane — these KEEP z. A
-            line of points that starts AND ends on the axis (outer wall up, across the rim, inner wall down, floor)
-            lathes a closed wall + floor; an OPEN silhouette lathes a bare shell (add `|> thicken(t)` for a wall). E.g. a cup:
-            `polyline([(0,0,0),(0.06,0,0),(0.06,0,0.09),(0.053,0,0.09),(0.053,0,0.012),(0,0,0.012)]) |> revolve(tau)`.
-            With no point at x = 0 the bottom has a hole.
+            CLOSED loop of points lathes a wall with an inside and an outside: trace the outer wall up, across the
+            rim, the inner wall down, and along the floor. For a floor with no hole, start and end on the axis. An
+            OPEN silhouette lathes a bare sheet (add `|> thicken(t)` for a wall). E.g. a cup that is a Solid:
+            `polyline([(0,0,0),(0.06,0,0),(0.06,0,0.09),(0.053,0,0.09),(0.053,0,0.012),(0,0,0.012),(0,0,0)]) |> fill |> revolve(tau)`.
 loft      loft(profA, profB)                   two profiles, joined by a STRAIGHT wall. BOTH filled
             Surfaces → capped Solid; two closed loops with at least one Path outline → uncapped tube; two OPEN Paths → an open SHEET
             (`thicken` for a panel). TOPOLOGY must agree (both open, or both closed loops) else E-CAP.
@@ -357,8 +357,8 @@ still needs it Planar (a curved sheet has no in-plane edges to fillet).
 a sheet is `∂p₁ × ∂p₂` (right-handed). For a `revolve` of an open meridian it is `θ̂ × ∂meridian`: an
 UPWARD meridian (z rising) faces OUTWARD, a DOWNWARD meridian (a bowl traced rim to floor) faces
 inward and up. So `vase_profile |> revolve(tau) |> thicken(0.02)` grows outward from the profile, and
-`thicken(-0.02)` grows inward. The front is the same for `+tau` and `-tau`. A CLOSED revolve is a solid and
-faces outward. Decide the side by the meridian direction, not by the look of the result.
+`thicken(-0.02)` grows inward. The front is the same for `+tau` and `-tau`. A CLOSED revolve faces
+outward. Decide the side by the meridian direction, not by the look of the result.
 
 `thicken`/`shell` both FILL the thickness solid; only `offset` leaves a parallel GAP
 (a second wall). For a hollow, reach for `shell` — don't hand-roll `outer ∖ inner` of
@@ -1673,6 +1673,12 @@ and a `finish` block reads as the paint list.
 # weight. A part with no density has no weight, and nothing is guessed.
 #   finish crate with: pine                    the crate weighs what pine weighs
 #   finish (faces(crate)) with: paint          and it looks painted
+# `inside:` says the same in one line: what fills the part, under the look of `with:`.
+#   finish crate with: paint inside: pine
+#   finish [box, lid, tray] with: paint inside: [pine, oak]     # pine, oak, pine
+#   let anodized = material(metallic: 0.9, inside: aluminium)   # or in the material itself
+# A hole that you cut has the look of `with:`, as each other face of the part has. The material of
+# an `inside:` has no `inside:` of its own, and a finish of faces takes no `inside:` (`E-ARG`).
 # The keys are spelled `colour`:
 # `base_color:` and `colors:` are `E-ARG`, and the message names the new key.
 let steel: Material = material(base_colour:(0.55,0.58,0.62), metallic:1.0, roughness:0.3)

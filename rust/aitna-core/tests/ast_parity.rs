@@ -139,8 +139,13 @@ fn cs(s: &Stmt) -> Value {
         StmtKind::Finish {
             subject,
             material,
+            inside,
             uv,
-        } => json!(["finish", cx(subject), opt(material), ostr(uv)]),
+        } => {
+            let mut row = vec![json!("finish"), cx(subject), opt(material), ostr(uv)];
+            row.extend(inside.as_ref().map(cx));
+            json!(row)
+        }
         StmtKind::Relief {
             kind,
             subject,

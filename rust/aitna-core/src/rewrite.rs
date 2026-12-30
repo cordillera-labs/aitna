@@ -136,7 +136,7 @@ pub(crate) fn walk_stmt<'a>(stmt: &'a Stmt, out: &mut Vec<&'a Expr>) {
         StmtKind::Let { value, .. } | StmtKind::Where(value)
         | StmtKind::Named { value, .. } | StmtKind::Def { value, .. } | StmtKind::Emit(value) => walk_expr(value, out),
         StmtKind::Param { domain, default, .. } => { if let Some(domain) = domain { walk_domain(domain, out) }; opt(default, out); }
-        StmtKind::Finish { subject, material, .. } => { walk_expr(subject, out); opt(material, out); }
+        StmtKind::Finish { subject, material, inside, .. } => { walk_expr(subject, out); opt(material, out); opt(inside, out); }
         StmtKind::Relief { subject, depth, material, .. } => { walk_expr(subject, out); opt(depth, out); opt(material, out); }
         StmtKind::Attach { subject, to, by, at, roll, .. } => { walk_expr(subject, out); opt(to, out); opt(by, out); opt(at, out); opt(roll, out); }
         StmtKind::Joint { of, on, to, by, dof, .. } => {

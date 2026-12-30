@@ -1833,7 +1833,18 @@ impl<'a> Env<'a> {
         self.dep_stack.push(HashSet::new());
         // The definition sees its own scope alone. A caller's binder or block `let`
         // can have the name of something that the definition reads.
-        let out = self.eval_in(self.scope_of_def(name, expr), expr);
+        // The file evaluates each of its names one time, as the outer `Env` of the reference
+        // does: `finish a with: red inside: pine` and `let skin = material(…, inside: pine)`
+        // hold ONE material, with one `mid`.
+        let scope = self.scope_of_def(name, expr);
+        let held = (scope == Scope::File).then(|| self.cache_file.get(name).cloned()).flatten();
+        let out = match held {
+            Some(v) => Ok(v),
+            None => self.eval_in(scope, expr),
+        };
+        if let (Scope::File, Ok(v)) = (scope, &out) {
+            self.cache_file.insert(name.to_string(), v.clone());
+        }
         let frame = self.dep_stack.pop().unwrap();
         self.deps.insert(name.to_string(), frame);
         self.resolving.pop();
@@ -5438,6 +5449,19 @@ impl<'a> Env<'a> {
                         return Err(format!("{code}: {why}"));
                     }
                 }
+                let inside = match g("inside") {
+                    None => None,
+                    Some(_) if g("density").is_some() => {
+                        return Err(format!("E-ARG: {}", crate::signatures::INSIDE_AND_DENSITY))
+                    }
+                    Some(e) => match crate::compile::eval_material_geo(e, self)? {
+                        None => return Err("E-SORT: material 'inside' must be a Material or a Texture".into()),
+                        Some(Geo::MaterialDef { inside: Some(_), .. }) => {
+                            return Err(format!("E-ARG: {}", crate::signatures::INSIDE_TWICE))
+                        }
+                        Some(m) => Some(Box::new(m)),
+                    },
+                };
                 let name = match g("name") {
                     Some(e) => match self.eval(e)? {
                         Val::Str(s) => json!(s),
@@ -5460,6 +5484,7 @@ impl<'a> Env<'a> {
                     name,
                     mid: mint_material_id(span),
                     density,
+                    inside,
                 })))
             }
             // A texture map (`_call_texture`): an image- or pattern-backed

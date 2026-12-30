@@ -772,10 +772,13 @@ class Parser:
         target = self.parse_postfix()
         material = None
         uv = ""
+        inside = None
         while True:
             tk = self.peek()
             if tk.kind == "KEYARG" and tk.val == "with":
                 self.next(); material = self.parse_postfix()
+            elif tk.kind == "KEYARG" and tk.val == "inside":
+                self.next(); inside = self.parse_postfix()
             elif tk.kind == "KEYARG" and tk.val == "uv":
                 self.next(); uv = self.expect_kind("IDENT").val
             else:
@@ -785,7 +788,8 @@ class Parser:
         # FinishStmt (material=None) so an editor mid-edit still has the node and
         # can complete the `with:` clause (the recovery argument). The classify
         # table (spec) puts this in the checker layer.
-        return self._finish(A.FinishStmt(t.line, t.col, target=target, material=material, uv=uv))
+        return self._finish(A.FinishStmt(t.line, t.col, target=target, material=material, uv=uv,
+                                         inside=inside))
 
     def parse_relief(self) -> A.Node:
         # emboss <mark> depth:<d> [with:<m>]  /  engrave <mark> depth:<d> [with:<m>]

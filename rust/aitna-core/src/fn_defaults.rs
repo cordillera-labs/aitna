@@ -401,11 +401,12 @@ impl Walk for Expand<'_> {
                 });
             }
             StmtKind::Emit(_) => {}
-            StmtKind::Finish { subject, material, .. } => {
+            StmtKind::Finish { subject, material, inside, .. } => {
                 if !is_name(subject) {
                     self.go(subject);
                 }
                 self.some(material);
+                self.some(inside);
             }
             StmtKind::Relief { subject, depth, material, .. } => {
                 if !is_name(subject) {

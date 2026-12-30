@@ -6481,6 +6481,9 @@ One material paints each entry of the list. With a list of materials, entry `i` 
 and three materials give A B C A B C. This is the cycling law that `finish` has over the copies of an array. An
 entry that is an array counts as one entry.
 
+A list in `inside:` follows the same law, on its own count: `finish [a, b, c] with: m inside: [p, q]` fills
+`a` with `p`, `b` with `q` and `c` with `p`. This reads the ruling above for `inside:`; it is not a second ruling.
+
 **Why.** Before, only the first entry got the material, with no message (AF-396).
 
 ## A decal stands upright on each wall (RATIFIED by the user, 2026-12-30)
