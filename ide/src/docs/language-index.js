@@ -10,7 +10,7 @@ export const LANGUAGE_PAGES = [
   "name": "combine/cut",
   "title": "Cut one solid with another",
   "summary": "`∖` takes away the second solid: a hole, a slot, a pocket.",
-  "also": "difference, subtract, boolean, drill, hole, pocket, slot, carve, minus, countersink"
+  "also": "blind hole, holes in a front, not through, rack, difference, subtract, boolean, drill, hole, pocket, slot, carve, minus, countersink"
  },
  {
   "name": "combine/join",
@@ -100,7 +100,7 @@ export const LANGUAGE_PAGES = [
   "name": "controls/shapes-in-shapes",
   "title": "A component with its own knobs",
   "summary": "Use one `shape` inside another, and give each copy its own values and materials.",
-  "also": "component, instance, sub-assembly, prefab, class, nested, block, collection instance, module"
+  "also": "move several parts together, one joint many parts, sub-assembly, component, instance, sub-assembly, prefab, class, nested, block, collection instance, module"
  },
  {
   "name": "errors/advice",
@@ -196,7 +196,7 @@ export const LANGUAGE_PAGES = [
   "name": "materials/glass",
   "title": "Glass",
   "summary": "Clear and tinted glass, and other materials that light goes through.",
-  "also": "transparent, transparency, opacity, translucent, refraction, window, bottle, water, ice, plastic, alpha, IOR"
+  "also": "milky glass, opal glass, lampshade, lamp shade, bulb inside glass, transparent, transparency, opacity, translucent, refraction, window, bottle, water, ice, plastic, alpha, IOR"
  },
  {
   "name": "materials/glow",
@@ -262,7 +262,7 @@ export const LANGUAGE_PAGES = [
   "name": "materials/wood",
   "title": "Wood",
   "summary": "A recipe for walnut, oak or maple: growth rings and fibres round one trunk, correct on each side and each cut.",
-  "also": "wood grain, grain direction, table leg, walnut, oak, maple, pine, timber, plank, board, end grain, growth rings, veneer, furniture, table, knots"
+  "also": "turned wood, round base, disc, grain direction, wood grain, grain direction, table leg, walnut, oak, maple, pine, timber, plank, board, end grain, growth rings, veneer, furniture, table, knots"
  },
  {
   "name": "motion/animate",
@@ -279,7 +279,7 @@ export const LANGUAGE_PAGES = [
  {
   "name": "motion/check-the-motion",
   "title": "Do the parts hit each other?",
-  "summary": "`aitna review` plays each joint and names two parts that pass through each other, a part that floats, and a pivot in the wrong place.",
+  "summary": "`aitna review` plays the animations and names two parts that pass through each other, a part that floats, and a pivot in the wrong place.",
   "also": "collision, clash, interference, clearance, penetration, range of motion, limits, validate rig, debug animation, wrong pivot"
  },
  {
@@ -304,7 +304,7 @@ export const LANGUAGE_PAGES = [
   "name": "motion/hinge",
   "title": "A lid or a door",
   "summary": "One part turns about a line on another part, between two angles.",
-  "also": "rotate, pivot, revolute joint, armature, flap, lever, swing, hatch"
+  "also": "which way it turns, direction, opens the wrong way, left door, right door, rotate, pivot, revolute joint, armature, flap, lever, swing, hatch"
  },
  {
   "name": "motion/joint-on-a-joint",
@@ -334,7 +334,7 @@ export const LANGUAGE_PAGES = [
   "name": "motion/spin",
   "title": "A wheel or a fan",
   "summary": "A part that turns without an end.",
-  "also": "rotor, propeller, turntable, continuous rotation, motor, revolve about axis"
+  "also": "shaft, axle, bearing, drum, spin several parts, rotor, propeller, turntable, continuous rotation, motor, revolve about axis"
  },
  {
   "name": "motion/tail",
@@ -400,7 +400,7 @@ export const LANGUAGE_PAGES = [
   "name": "place/rows-and-grids",
   "title": "Rows and grids",
   "summary": "Repeat a part in a row or in a grid, in space or on a face.",
-  "also": "linear, grid, array, array modifier, pattern, linear pattern, rectangular pattern, for loop, repeat, duplicate, copies, spacing"
+  "also": "linear, grid, rows and columns, direction of a grid, plane, wall of holes, array, array modifier, pattern, linear pattern, rectangular pattern, for loop, repeat, duplicate, copies, spacing"
  },
  {
   "name": "place/scatter",
@@ -454,7 +454,7 @@ export const LANGUAGE_PAGES = [
   "name": "shapes/solids",
   "title": "Solids",
   "summary": "The seven basic solids, their sizes, and where each one has its origin.",
-  "also": "cube, box, cyl, cone, prism, sphere, cuboid, block, cylinder, frustum, tapered, hexagon, ball, primitive, centered, center=true"
+  "also": "cube, box, cyl, cone, prism, sphere, torus, ring, donut, cuboid, block, cylinder, frustum, tapered, hexagon, ball, primitive, centered, center=true"
  },
  {
   "name": "shapes/sweep",
@@ -485,6 +485,12 @@ export const LANGUAGE_PAGES = [
   "title": "Units and directions",
   "summary": "Lengths are metres, angles are radians, Z is up, and the front looks along +Y.",
   "also": "metres, millimeters, mm, cm, inches, degrees, radians, axis, coordinate system, z-up, y-up, forward, front, left, right, origin, scale"
+ },
+ {
+  "name": "together/boards-with-one-look",
+  "title": "One look for many boards",
+  "summary": "A shelf whose finish the user picks by name, with the grain along each board, upright and flat.",
+  "also": "cabinet, cupboard, shelf, bookcase, furniture, grain direction, plank, frame, wood or paint, material variants, finish options"
  },
  {
   "name": "together/border-round-an-edge",

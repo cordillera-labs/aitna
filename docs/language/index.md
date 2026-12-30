@@ -58,7 +58,7 @@ is normative.
 - [Revolve](shapes/revolve.md): Turn a line round the Z axis: cups, bottles, wheels, knobs.
   *Also: revolve, lathe, spin, rotate_extrude, turned, vase, cup, bowl, bottle, wheel, axisymmetric.*
 - [Solids](shapes/solids.md): The seven basic solids, their sizes, and where each one has its origin.
-  *Also: cube, box, cyl, cone, prism, sphere, cuboid, block, cylinder, frustum, tapered, hexagon, ball, primitive, centered, center=true.*
+  *Also: cube, box, cyl, cone, prism, sphere, torus, ring, donut, cuboid, block, cylinder, frustum, tapered, hexagon, ball, primitive, centered, center=true.*
 - [Sweep](shapes/sweep.md): Pull a profile along a path: pipes, cables, handles, frames, rails.
   *Also: sweep, pipe, tube, hose, cable, wire, torus, handle, moulding, follow path, extrude along curve, donut.*
 - [Walls and thickness](shapes/thickness.md): Hollow a solid, thicken a sheet, or make a shape larger or smaller.
@@ -69,7 +69,7 @@ is normative.
 - [Bridge two solids](combine/bridge.md): Connect the ends of two solids with a wall that finds its own form.
   *Also: bridge, connect faces, loft between faces, pipe joint, transition, adapter, coupling, link, manifold.*
 - [Cut one solid with another](combine/cut.md): `∖` takes away the second solid: a hole, a slot, a pocket.
-  *Also: difference, subtract, boolean, drill, hole, pocket, slot, carve, minus, countersink.*
+  *Also: blind hole, holes in a front, not through, rack, difference, subtract, boolean, drill, hole, pocket, slot, carve, minus, countersink.*
 - [Join solids](combine/join.md): `∪` makes one solid from two, and `weld` makes one from many, with no walls inside.
   *Also: weld, union, boolean, merge, add, fuse, combine, attach, glue, one mesh, join.*
 - [Keep only the overlap](combine/keep-the-overlap.md): `∩` keeps the volume that is in both solids.
@@ -102,7 +102,7 @@ is normative.
 - [Rings](place/rings.md): Repeat a part round a circle: bolts, spokes, teeth, chairs.
   *Also: ring, radial, place, circular pattern, polar array, polar pattern, radial array, spokes, bolt circle, gear teeth, around an axis.*
 - [Rows and grids](place/rows-and-grids.md): Repeat a part in a row or in a grid, in space or on a face.
-  *Also: linear, grid, array, array modifier, pattern, linear pattern, rectangular pattern, for loop, repeat, duplicate, copies, spacing.*
+  *Also: linear, grid, rows and columns, direction of a grid, plane, wall of holes, array, array modifier, pattern, linear pattern, rectangular pattern, for loop, repeat, duplicate, copies, spacing.*
 - [Scatter](place/scatter.md): Spread parts over a face at random, the same way each time.
   *Also: scatter, random, greeble, particles, instances on faces, distribute points, foliage, grass, rocks, debris, noise placement.*
 
@@ -112,7 +112,7 @@ is normative.
   *Also: timeline, keyframes, loop, ping-pong, yoyo, duration, fps, speed, playback, clip, action.*
 - [Light that blinks](motion/blink-and-pulse.md): An animated `param` in a material changes a colour or a glow, in a render and in the editor, but not in a GLB.
   *Also: emission animation, blinking, warning light, siren, pulse, fade, material keyframes, status led, shader animation.*
-- [Do the parts hit each other?](motion/check-the-motion.md): `aitna review` plays each joint and names two parts that pass through each other, a part that floats, and a pivot in the wrong place.
+- [Do the parts hit each other?](motion/check-the-motion.md): `aitna review` plays the animations and names two parts that pass through each other, a part that floats, and a pivot in the wrong place.
   *Also: collision, clash, interference, clearance, penetration, range of motion, limits, validate rig, debug animation, wrong pivot.*
 - [A crank and a piston](motion/crank.md): A linkage that closes: the angles come from the triangle of the crank, the rod and the slide.
   *Also: slider crank, engine, piston, connecting rod, linkage, inverse kinematics, constraint, four bar, steam engine.*
@@ -121,7 +121,7 @@ is normative.
 - [Gears that mesh](motion/gears.md): Two wheels turn at the ratio of their teeth, from one `param`.
   *Also: cog, gear ratio, transmission, pinion, clockwork, sprocket, planetary, mesh teeth.*
 - [A lid or a door](motion/hinge.md): One part turns about a line on another part, between two angles.
-  *Also: rotate, pivot, revolute joint, armature, flap, lever, swing, hatch.*
+  *Also: which way it turns, direction, opens the wrong way, left door, right door, rotate, pivot, revolute joint, armature, flap, lever, swing, hatch.*
 - [An arm: a joint on a joint](motion/joint-on-a-joint.md): A joint `on` another one rides it, so a chain of parts moves as one arm.
   *Also: chain, robot arm, parent, bone, forward kinematics, pan and tilt, gimbal, shoulder, elbow, crane, rig.*
 - [A machine that you use again](motion/machine-with-ports.md): A `shape` with a joint, a foot to stand on and a pad that carries the next thing.
@@ -131,7 +131,7 @@ is normative.
 - [A drawer or a piston](motion/slide.md): A part moves along a straight line, between two ends.
   *Also: translate, prismatic joint, linear actuator, stroke, rail, sliding door, lift.*
 - [A wheel or a fan](motion/spin.md): A part that turns without an end.
-  *Also: rotor, propeller, turntable, continuous rotation, motor, revolve about axis.*
+  *Also: shaft, axle, bearing, drum, spin several parts, rotor, propeller, turntable, continuous rotation, motor, revolve about axis.*
 - [A tail, a rope, a spine](motion/tail.md): A chain of equal pieces, each one on the end of the one before it, that bends as a wave.
   *Also: chain, tentacle, snake, spine, rope, whip, vertebrae, IK chain, follow through, secondary motion, bones, caterpillar, crane boom, hose.*
 - [Along a curve](motion/travel.md): A part follows a path and turns with it: a train, a chain, a belt.
@@ -150,7 +150,7 @@ is normative.
 - [Finish](materials/finish.md): The statement that puts a material on a part, a face, one copy of an array, or the whole shape.
   *Also: color(), apply material, assign material, material slot, paint a face, face colour, per-face material, colour a part, base coat, precedence.*
 - [Glass](materials/glass.md): Clear and tinted glass, and other materials that light goes through.
-  *Also: transparent, transparency, opacity, translucent, refraction, window, bottle, water, ice, plastic, alpha, IOR.*
+  *Also: milky glass, opal glass, lampshade, lamp shade, bulb inside glass, transparent, transparency, opacity, translucent, refraction, window, bottle, water, ice, plastic, alpha, IOR.*
 - [Light and glow](materials/glow.md): A surface that gives light: lamps, neon, screens, a blink and a band of light that travels along a tube.
   *Also: emission, emissive, neon, LED, lamp, light, bloom, blink, pulse, hologram, screen, sci-fi, animated material, flash.*
 - [Images](materials/images.md): A picture file (PNG, JPEG) as a colour, a roughness or a label, from a path or inside the source.
@@ -172,7 +172,7 @@ is normative.
 - [Wear, rust and dirt](materials/wear.md): Chipped paint, rust patches and bright worn edges, from one mask and the faces of a bevel.
   *Also: weathering, chamfered edge, chipped paint, scratches, rust, grunge, dirt, aged, edge wear, worn edges, scuffed, grime, patina.*
 - [Wood](materials/wood.md): A recipe for walnut, oak or maple: growth rings and fibres round one trunk, correct on each side and each cut.
-  *Also: wood grain, grain direction, table leg, walnut, oak, maple, pine, timber, plank, board, end grain, growth rings, veneer, furniture, table, knots.*
+  *Also: turned wood, round base, disc, grain direction, wood grain, grain direction, table leg, walnut, oak, maple, pine, timber, plank, board, end grain, growth rings, veneer, furniture, table, knots.*
 
 ### controls/
 
@@ -193,7 +193,7 @@ is normative.
 - [Random, but always the same](controls/random.md): A different value for each copy, the same at each build.
   *Also: hash, rand, noise, seed, variation, jitter, scatter, randomize, stochastic, procedural, organic.*
 - [A component with its own knobs](controls/shapes-in-shapes.md): Use one `shape` inside another, and give each copy its own values and materials.
-  *Also: component, instance, sub-assembly, prefab, class, nested, block, collection instance, module.*
+  *Also: move several parts together, one joint many parts, sub-assembly, component, instance, sub-assembly, prefab, class, nested, block, collection instance, module.*
 
 ### export/
 
@@ -208,6 +208,8 @@ is normative.
 
 ### together/
 
+- [One look for many boards](together/boards-with-one-look.md): A shelf whose finish the user picks by name, with the grain along each board, upright and flat.
+  *Also: cabinet, cupboard, shelf, bookcase, furniture, grain direction, plank, frame, wood or paint, material variants, finish options.*
 - [A border round an edge](together/border-round-an-edge.md): Draw one half of a motif; a mirror makes it whole, and `linear … along` repeats it round any outline and closes.
   *Also: follow path, array along curve, curve modifier, pattern on path, distribute along path, frieze, trim, inlay, marquetry, ornament, repeat, rosette, rivets, fence, chain, footprints, symmetry.*
 - [A joint that shows the end grain](together/dovetail-in-one-wood.md): Two boards cut from two trunks meet in a dovetail, and each face shows the wood that the cut finds there.

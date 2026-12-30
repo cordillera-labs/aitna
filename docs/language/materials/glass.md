@@ -2,7 +2,7 @@
 title: Glass
 summary: Clear and tinted glass, and other materials that light goes through.
 heads:
-also: transparent, transparency, opacity, translucent, refraction, window, bottle, water, ice, plastic, alpha, IOR
+also: milky glass, opal glass, lampshade, lamp shade, bulb inside glass, transparent, transparency, opacity, translucent, refraction, window, bottle, water, ice, plastic, alpha, IOR
 ---
 # Glass
 
@@ -32,14 +32,34 @@ glass_bottle = shape {
 |---|---|---|---|
 | clear glass | 1 | 0.02 | 1.5 |
 | frosted glass | 1 | 0.4 | 1.5 |
+| milky glass, for a lamp | 0.7 | 0.5 | 1.5 |
 | water | 1 | 0.02 | 1.33 |
 | clear plastic | 0.9 | 0.15 | 1.46 |
+
+## A lamp with a shade of milky glass
+
+```aitna
+let milk_glass: Material = material(base_colour: (0.95, 0.93, 0.88), roughness: 0.5, transmission: 0.7, ior: 1.5,
+  emission: (1, 0.6, 0.3), emission_strength: 0.25)
+let warm_bulb: Material = material(base_colour: (0.02, 0.02, 0.02), emission: (1, 0.55, 0.2), emission_strength: 3)
+
+globe_lamp = shape {
+  let middle: Vec3 = (0, 0, 0.05)
+  part shade = ((sphere(0.05) |> shell(0.003)) ∖ cyl(0.02, 0.05)) |> move(middle)
+  part bulb = sphere(0.016) |> move(middle)
+  finish shade with: milk_glass
+  finish bulb with: warm_bulb
+}
+```
+
+The bulb gives the shade no light in a game engine or in the live view. So the shade has a weak `emission:` of its own, and it looks lit. With no
+`emission:`, you see a warm spot in a grey ball. More: [light and glow](glow.md).
 
 ## Rules
 
 - **Give a container a wall.** The bottle is a line, turned round the axis, and `thicken` gives it 3 mm of
   glass on the inside. A full cylinder is a block of glass.
-- **Leave `alpha:` out.** Together with `transmission:` it makes the glass milky. `alpha: 0.3` is not glass. It makes the whole surface faint, also its shine. Use it for a hologram or
+- **Leave `alpha:` out**, also for milky glass. `alpha: 0.3` is not glass. It makes the whole surface faint, also its shine. Use it for a hologram or
   for a viewer that has no transmission.
 - Pale tints: each number of the colour from 0.3 to 1. Brown amber glass is `(0.65, 0.24, 0.03)`.
 - A `catmull` in place of the `polyline` gives a round body with no edges.

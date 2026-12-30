@@ -3024,13 +3024,16 @@ Two of the five faults of Haiku come from left and right, or front and back.
   `hinge`, `slide`, `spin`, `turrets-on-one-port`. One author searched for `spin` and did not get `motion/spin`. The list of the
   pages in the prompt hid the defect.
 - **`W-SEAT` measures from the middle of the axis segment, not from the line.** A wheel on the line from `(0, 0, 0)` to `(0, 0, 1)`
-  gets `W-SEAT` "0.45 away". The same wheel on the segment to `(0, 0, 0.05)`, which is the same line, gets none. Both music
+  gets `W-SEAT` "0.45 away" (AF-422). The same wheel on the segment to `(0, 0, 0.05)`, which is the same line, gets none. Both music
   boxes and the straps of one gate got this false report.
-- **The review says nothing about a joint with a `rest:` pose and no `animate`.** The lid of the Haiku music box stands inside the
+- **The review does not report a part that stands inside another one at its `rest:` pose** (AF-423). The lid of the Haiku music box stands inside the
   box at rest, and the review is silent. `motion/check-the-motion` says "plays the joints", which is too much.
 - Four of 12 programs got `I-LABEL-NAME`, for `width`, `depth`, `rows`, `cols`, `height`, `gap` and `inner`. Only the page of errors names the rule.
 
 **What the round cannot show.** One author for each cell. No author with the cheatsheet wrote these briefs, so the scores say nothing
 about pages against cheatsheet. The CLAUDE.md of this repo was in the context of each author. The scores of r60 are on other briefs.
 
-**Decision.** None yet. The gaps are the next work on the docs.
+**Done after the round, on the same branch.** The search counts the name of a page, with a test that each page is in the first five for its own
+name. Each gap in the table has its text, and a test searches with nine of the queries that failed. New: `together/boards-with-one-look`, the table
+"which way it opens" on `motion/hinge`, "one joint, several parts" on `controls/shapes-in-shapes`, "holes in the front" on `combine/cut`, and milky glass on
+`materials/glass`. The two defects of the review are AF-422 and AF-423. No new author has read the changed pages.

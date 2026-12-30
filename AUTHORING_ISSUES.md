@@ -7243,3 +7243,48 @@ from, and a script of an engine does too. **Proposed fix.** `E-NAME` at the seco
 
 **STATUS — OPEN, untriaged.** `part p = cube(0.1) |> double_sided` checks with no message, and the export writes a plain cube. A solid has no front and no
 back, so the word does nothing. **Proposed fix.** `E-SORT`: a `Surface` is needed; for one side of a solid, `planar(normal: …) on p`.
+
+## AF-422 — `W-SEAT` measures from the middle of the axis segment, and not from the line
+
+**Kind:** a false report · `aitna review` · found with the eval round r61 (2026-12-30)
+
+**STATUS — OPEN, untriaged.** Assigned to the work on joints.
+
+```
+wheel_test = shape {
+  part axle_box = cube(0.05)
+  part wheel = cyl(0.05, 0.02) |> move((0, 0, 0.0355))
+  joint turn = spin wheel to: (axis(segment((0, 0, 0), (0, 0, 1)))) -> a: angle in 0..tau rest: 0
+}
+```
+
+`aitna review --tier=animation` gives `W-SEAT`: "about an anchor 0.45 away from the part". The line goes through the middle of the wheel. With
+`segment((0, 0, 0), (0, 0, 0.05))`, which is the same line, there is no message. 0.45 is the distance from the point `(0, 0, 0.5)`, the middle of the
+segment, to the box of the wheel. Three of the 12 programs of r61 got the false report. **Proposed fix.** For a hinge and a spin, measure the distance from
+the infinite line to the box of the part.
+
+## AF-423 — the review does not report a part that stands inside another one at its `rest:` pose
+
+**Kind:** a report that is not made · `aitna review` · found with the eval round r61 (2026-12-30)
+
+**STATUS — OPEN, untriaged.** Assigned to the work on joints.
+
+```
+arm_test = shape {
+  part post = cube((0.1, 0.1, 0.2))
+  part arm = box((0.0601, -0.02, 0), (0.4, 0.02, 0.04))
+  part stop = box((0.3, -0.05, 0.1), (0.35, 0.05, 0.3))
+  joint lift = hinge arm to: (axis(segment((0.06, 0.03, 0.02), (0.06, -0.03, 0.02)))) -> a: angle in 0..1 rest: 0.5
+}
+```
+
+At rest the arm goes through the stop. The table says what `aitna review --tier=animation` reports for the arm and the stop:
+
+| | no `animate` | `animate lift pingpong period: 2` |
+|---|---|---|
+| `rest: 0.5`, inside the stop | nothing | nothing |
+| `rest: 0`, clear of the stop | nothing (the pose at rest is clear) | `W-CLASH` at lift ≈ 0.33 |
+
+The same two solids in the same relation with no joint give `W-OVERLAP`. In r61 the lid of a music box turned down through the box at rest, and the
+review was silent. (The review also does not measure the two parts of one joint: AF-34.) **Proposed fix.** Measure the overlap at the pose at rest for a
+part with a joint too, and report `W-OVERLAP` with the name of the joint.
