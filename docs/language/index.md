@@ -75,4 +75,9 @@ is normative.
 - [Legs that walk](together/legs-that-walk.md): One leg, copied and mirrored, with a phase for each copy, so that one clock makes the whole gait.
   *Also: walk cycle, gait, hexapod, spider, insect, robot, crawler, rig, armature, driver, instance, symmetry, offset animation, phase, wave, array modifier.*
 
+### errors/
+
+- [A cut that does not fit](errors/a-cut-that-does-not-fit.md): What to do when the review says that a `bevel` or a `round` is too wide for its face, folds it, or misses an edge.
+  *Also: chamfer too large, fillet fails, clamp overlap, bevel limit, radius too big, black triangle, dent, W-CUT-NARROW, W-CUT-WIDE, W-CUT-MISS.*
+
 <!-- end -->
