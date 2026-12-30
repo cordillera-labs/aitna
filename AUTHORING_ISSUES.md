@@ -7438,7 +7438,8 @@ part with a joint too, and report `W-OVERLAP` with the name of the joint.
 
 **Kind:** wrong form, visible, silent · Rust · found with the pictures of AF-310 (2026-12-30)
 
-**STATUS — OPEN.**
+**STATUS — REPAIRED (2026-12-30).** The corner takes a smooth surface through its three arcs (`bevel.rs::Patch`), and its points are those
+of Blender to 1e-3 of the width. The largest distance of the part below is 0.00005 for `round(0.02)`.
 
 ```aitna
 s = shape {
@@ -7446,16 +7447,14 @@ s = shape {
 }
 ```
 
-**What happens.** At the corner where two outer edges and one inner edge meet, Rust joins the three round strips with a star of flat
-triangles. The middle of the star lies deeper than the strips, so a crease shows, with smooth normals too. Blender has a smooth patch.
+**What happened.** At the corner where two outer edges and one inner edge meet, Rust joined the three round strips with a star of flat
+triangles. The middle of the star lay deeper than the strips, so a crease showed, with smooth normals too. Blender has a smooth patch.
 
-**How far.** The two surfaces are at different places, and not only cut into other triangles. The largest distance is 0.0039 for
-`round(0.02)` and 0.0020 for `round(0.01)`: one fifth of the radius. At a corner of three outer edges it is 0.0001, so only
-the mixed corner is wrong.
+**How far.** The two surfaces were at different places, and not only cut into other triangles. The largest distance was 0.0039 for
+`round(0.02)` and 0.0020 for `round(0.01)`: one fifth of the radius. At a corner of three outer edges it was 0.0001, so only
+the mixed corner was wrong.
 
 **Why the mesh gate did not see it.** The gate compares the volume, the box and some probes of each part. The volume of one such corner
-grows with the third power of the radius. The part above differs by 1.5e-4 of its volume with `round(0.02)`, which is over the tolerance
-of 1e-4, but by 2e-5 with `round(0.01)`. No part of the corpus has the corner at a size that counts.
-
-**Proposed fix.** Make the patch as Blender does: a grid over the corner, whose edges are the ends of the three strips. The part above
-with `round(0.02)` is then a case of the mesh gate.
+grows with the third power of the radius. The part above differed by 1.5e-4 of its volume with `round(0.02)`, which is over the tolerance
+of 1e-4, but by 2e-5 with `round(0.01)`. Two parts of the corpus were over the tolerance, `chamber_4` and `chamber_5` of
+`nautilus_ornament`. The gate had them in its list of known differences with another cause. The repair removes both rows.
