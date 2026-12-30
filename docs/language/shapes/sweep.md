@@ -6,6 +6,8 @@ also: pipe, tube, hose, cable, wire, torus, handle, moulding, follow path, extru
 ---
 # Sweep
 
+`sweep` pulls a flat shape along a path. The shape is the section, and the path is the route.
+
 ```aitna
 let grey: Material = material(base_colour: (0.35, 0.37, 0.4), roughness: 0.45)
 let orange: Material = material(base_colour: (0.7, 0.16, 0.01), roughness: 0.35)
@@ -20,7 +22,22 @@ swept_parts = shape {
 }
 ```
 
+![An orange pipe with a bend, a grey ring that lies flat, and a rail that climbs in a curve](../images/shapes-sweep.webp)
 
+<!-- signature sweep -->
+`sweep(p) along r`. Names: `profile:`.
+<!-- end -->
+
+## Rules
+
+- **A filled section gives a solid**: `disc` for a rod, `annulus` for a pipe, `quad` for a bar.
+- A closed route gives a closed ring. `sweep(disc(0.012)) along (circle(0.05))` is a torus.
+- **The section must fit the bend.** If it is wider than the tightest turn of the route, the build stops and prints that radius. Make the
+  bend wider or the section smaller.
+- A `catmull` with points close together turns much harder than it looks.
+- A line as the section, such as a `segment`, gives a thin ribbon. `|> thicken(0.004)` gives it a body.
+
+See also: [Paths](paths.md), [Loft](loft.md) for a section that changes.
 
 ## Mistakes
 

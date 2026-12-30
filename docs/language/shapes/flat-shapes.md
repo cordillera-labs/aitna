@@ -6,6 +6,8 @@ also: 2D, sketch, profile, region, face, circle, rectangle, washer, pie, hole, p
 ---
 # Flat shapes
 
+A flat shape is a filled region in the plane z = 0. You can cut holes in it, and then `extrude` makes a plate.
+
 ```aitna
 let grey: Material = material(base_colour: (0.35, 0.37, 0.4), roughness: 0.45)
 let orange: Material = material(base_colour: (0.7, 0.16, 0.01), roughness: 0.35)
@@ -22,7 +24,40 @@ flat_plates = shape {
 }
 ```
 
+![Five plates in a row: a washer, an L-shaped bracket, an orange plate with rounded corners and three holes, a pie slice and a hexagon](../images/shapes-flat-shapes.webp)
 
+<!-- signature disc -->
+`disc(0.5)`. Names: `radius:`.
+<!-- end -->
+<!-- signature quad -->
+`quad(1, 0.6)`. Names: `width:` `height:`.
+<!-- end -->
+<!-- signature square -->
+`square(1)`. Names: `size:`.
+<!-- end -->
+<!-- signature ngon -->
+`ngon(6, 0.5)`. Names: `sides:` `radius:`.
+<!-- end -->
+<!-- signature polygon -->
+`polygon([(0, 0), (1, 0), (0, 1)])`.
+<!-- end -->
+<!-- signature annulus -->
+`annulus(0.2, 0.4)`. Names: `inner:` `outer:`.
+<!-- end -->
+<!-- signature sector -->
+`sector(0.5, 0, pi)`. Names: `radius:` `a0:` `a1:`.
+<!-- end -->
+
+## Rules
+
+- **Cut the holes while the shape is flat.** `∪`, `∖` and `∩` join flat shapes with flat shapes, and solids with solids.
+- `disc`, `quad` and `ngon` have their centre at the origin. `polygon` uses its points as you write them.
+- `quad(0.1)` is a square. `ngon` takes the distance from the centre to a corner.
+- `|> round(r)` makes an arc of each corner. Do it before a cut that opens the edge.
+- `annulus(inner, outer)` is a flat ring, and `sector(radius, from, to)` a slice of a pie.
+- A flat shape is a sheet with no thickness. `extrude` raises it along +Z.
+
+See also: [Extrude](extrude.md), and `fill` in [Cut with a plane](cut-with-a-plane.md) for a region inside a curve.
 
 ## Mistakes
 

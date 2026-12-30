@@ -6,6 +6,8 @@ also: lathe, spin, rotate_extrude, turned, vase, cup, bowl, bottle, wheel, axisy
 ---
 # Revolve
 
+`revolve` turns an outline round the Z axis, as a lathe does. `x` is the distance from the axis, and `z` is the height.
+
 ```aitna
 let grey: Material = material(base_colour: (0.35, 0.37, 0.4), roughness: 0.45)
 let orange: Material = material(base_colour: (0.7, 0.16, 0.01), roughness: 0.35)
@@ -19,7 +21,23 @@ turned_set = shape {
 }
 ```
 
+![A grey cup, an orange vase with a narrow neck, and half of a ring](../images/shapes-revolve.webp)
 
+<!-- signature revolve -->
+`p |> revolve(tau)`. Names: `angle:`.
+<!-- end -->
+
+## Rules
+
+- **Write the outline as points `(radius, 0, height)`** in a `polyline` for sharp edges, or in a `catmull` for a soft form.
+- **An open outline gives a thin sheet.** `thicken(-0.002)` gives it a wall on the inside, and `thicken(0.002)` on the outside, when the
+  outline goes up.
+- To close the bottom, start at `x = 0`. With no point on the axis, the bottom has a hole.
+- An outline that starts and ends on the axis gives a closed body.
+- `tau` is a full turn. `revolve(0.5◌)` is half of one.
+- A filled shape works too if you stand it up first: the half ring is a `disc` with `|> rotx(90°)`.
+
+See also: [Paths](paths.md), [Walls and thickness](thickness.md).
 
 ## Mistakes
 

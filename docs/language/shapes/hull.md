@@ -6,6 +6,8 @@ also: convex hull, slot, capsule, obround, stadium, minkowski, wrap, rock, wedge
 ---
 # Hull
 
+`hull` is the tightest body with no hollows round all that you give it, like a sheet of rubber.
+
 ```aitna
 let grey: Material = material(base_colour: (0.35, 0.37, 0.4), roughness: 0.45)
 let orange: Material = material(base_colour: (0.7, 0.16, 0.01), roughness: 0.35)
@@ -19,7 +21,25 @@ hull_parts = shape {
 }
 ```
 
+![An orange flat arm with two round ends, a grey limb between two balls, and a rock with flat sides](../images/shapes-hull.webp)
 
+<!-- signature hull -->
+`hull(a, b)` or `hull([a, b])`. Names: `flat:`.
+<!-- end -->
+
+## Rules
+
+- **Two round shapes and a hull make most levers, slots and limbs.**
+- Flat shapes at one height give a flat shape, so `extrude` it. Solids or points in space give a solid.
+- If the height of a flat shape is a `param`, say `flat: true`. Then the result is flat in any plane.
+- A point inside the body changes nothing. A hull never has a hollow: for one, use `weld`, or cut it after.
+- Five or six points make a rock or a crystal.
+
+```aitna
+part slot = quad(0.2, 0.05) |> extrude(0.006) |> move((0, -0.08, 0))
+```
+
+See also: [Loft](loft.md) for a smooth body, [Flat shapes](flat-shapes.md).
 
 ## Mistakes
 

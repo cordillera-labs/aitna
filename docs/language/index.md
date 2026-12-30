@@ -20,18 +20,38 @@ the names that Blender, OpenSCAD and CadQuery use. To search the text of all pag
 file holds `name = shape { … }`, and in it `let` names a value, `part` makes a visible part, and `param` is a setting. `let` and
 `fn` can also stand above the shape. A `fn` with a body in `{ … }` ends with `result VALUE`. `tau` is a full turn in radians.
 
-**The shapes in the programs**, until `shapes/` has its pages. `+Z` is up. `cyl(radius, height)`, `cone(radius_base, height,
-radius_top)`, `prism(sides, radius, height)`, `sphere(radius)` and `cube((x, y, z))` have their middle at the origin, and the axis of a
-`cyl` is Z. `box((x0, y0, z0), (x1, y1, z1))` takes two corners. `disc(radius)` and `quad(x, y)` are flat, and `|> extrude(h)`
-grows them up from z = 0. `a ∪ b`, `a ∖ b`, `a ∩ b` join, cut and keep the common part. `polyline` and `catmull` points
-`(radius, 0, height)` with `|> revolve(tau)` turn round Z, and `|> thicken(-t)` then gives a wall on the inside, if the points go up.
-`|> rotx(0.25◌)` is a quarter turn, the same as `rotx(90°)`. A pipe `|>` acts on all that is before it, so put `(…)` round one piece.
+**The shapes and the operators.** `+Z` is up, and most solids have their middle at the origin: see
+[Solids](shapes/solids.md). `a ∪ b`, `a ∖ b` and `a ∩ b` join, cut and keep the common part. A pipe `|>` acts on all that is before
+it, so put `(…)` round one piece. `|> move((x, y, z))` moves, and `|> rotz(90°)` turns about Z.
 
-Only `materials/` and `together/` have pages now. For all other subjects, read the
+Only `shapes/`, `materials/` and `together/` have pages now. For all other subjects, read the
 [cheatsheet](../../spec/aitna_cheatsheet.md). The [specification](../../spec/aitna_operational_semantics.md)
 is normative.
 
 <!-- pages -->
+
+### shapes/
+
+- [Cut with a plane](shapes/cut-with-a-plane.md): Slice a solid with a half space, or take its flat cross section.
+  *Also: halfspace, section, plane, fill, split, slice, bisect, clip, trim, half, dome, cross section, projection, slanted cut.*
+- [Extrude](shapes/extrude.md): Raise a flat shape into a plate, a prism or a tube.
+  *Also: extrude, pad, linear_extrude, push pull, solidify, height, prism, profile, tube, wall.*
+- [Flat shapes](shapes/flat-shapes.md): Filled shapes in one plane, with holes, that you raise into plates.
+  *Also: disc, quad, square, ngon, polygon, annulus, sector, 2D, sketch, profile, region, face, circle, rectangle, washer, pie, hole, plate, linear_extrude.*
+- [Hull](shapes/hull.md): The tightest body round some shapes: slots, struts, rocks, rounded housings.
+  *Also: hull, convex hull, slot, capsule, obround, stadium, minkowski, wrap, rock, wedge.*
+- [Loft](shapes/loft.md): A smooth or straight body through two or more sections.
+  *Also: loft, skin, morph, blend sections, hull of ship, fuselage, duct, adapter, tapered, square to round.*
+- [Paths](shapes/paths.md): Lines and curves: the rails of a sweep, the profile of a revolve, the route of a cable.
+  *Also: circle, rect, segment, arc, elbow, polyline, catmull, curve, spline, bezier, wire, polyline, edge, line, NURBS, route, smooth curve, catmull-rom.*
+- [Revolve](shapes/revolve.md): Turn a line round the Z axis: cups, bottles, wheels, knobs.
+  *Also: revolve, lathe, spin, rotate_extrude, turned, vase, cup, bowl, bottle, wheel, axisymmetric.*
+- [Solids](shapes/solids.md): The seven basic solids, their sizes, and where each one has its origin.
+  *Also: cube, box, cyl, cone, prism, sphere, cuboid, block, cylinder, frustum, tapered, hexagon, ball, primitive, centered, center=true.*
+- [Sweep](shapes/sweep.md): Pull a profile along a path: pipes, cables, handles, frames, rails.
+  *Also: sweep, pipe, tube, hose, cable, wire, torus, handle, moulding, follow path, extrude along curve, donut.*
+- [Walls and thickness](shapes/thickness.md): Hollow a solid, thicken a sheet, or make a shape larger or smaller.
+  *Also: shell, thicken, offset, hollow, solidify, wall thickness, inset, outset, grow, shrink, minkowski, box with lid, enclosure.*
 
 ### materials/
 

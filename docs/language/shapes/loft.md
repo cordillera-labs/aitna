@@ -6,6 +6,8 @@ also: skin, morph, blend sections, hull of ship, fuselage, duct, adapter, tapere
 ---
 # Loft
 
+`loft` makes one body through a list of sections. With three or more, the surface is smooth.
+
 ```aitna
 let grey: Material = material(base_colour: (0.35, 0.37, 0.4), roughness: 0.45)
 let orange: Material = material(base_colour: (0.7, 0.16, 0.01), roughness: 0.35)
@@ -23,7 +25,23 @@ lofted_parts = shape {
 }
 ```
 
+![A square duct that becomes round, an orange handle with a soft waist, and a gem with straight sides](../images/shapes-loft.webp)
 
+<!-- signature loft -->
+`loft(a, b)` or `loft([a, b, c])`. Names: `ruled:`.
+<!-- end -->
+
+## Rules
+
+- **Write the sections in one list, from one end to the other.** Move each one to its place first.
+- `ruled: true` gives straight sides, with an edge at each section. Two sections alone are always straight.
+- **Do not make a curved body from many lofts of two sections.** One list gives one smooth body.
+- Sections of different forms line up by themselves: a square goes to a circle with no `rotz`.
+- Put the sections at almost equal distances. Very different distances make the surface swell between them.
+- A section has no hole. For a hollow body, use `shell` or cut a smaller loft from it.
+- Open lines as sections give a sheet, and `thicken` makes a panel from it.
+
+See also: [Hull](hull.md) for the simple case, [Sweep](sweep.md) for one section along a route.
 
 ## Mistakes
 

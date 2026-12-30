@@ -33,6 +33,10 @@ def look(*at, **more):
 # What differs for one page. `frames` and `seconds` make a loop of the animation.
 # `front=False` looks along +Y, so that a row along +X goes from left to right.
 SHOTS = {
+    "shapes/flat-shapes.md": look(-0.8, -6.0, 6.0, size=[1120, 420], front=False),
+    "shapes/paths.md": look(-0.8, -8.0, 2.6, size=[1120, 420], front=False),
+    "shapes/solids.md": look(-0.8, -7.0, 3.6, size=[1120, 420], front=False),
+    "shapes/thickness.md": look(-1.6, -6.5, 5.5, size=[1120, 560], front=False),
     "materials/colour.md": look(-1.0, -6.0, 6.5, size=[1120, 420], front=False),
     "materials/decals.md": look(-2.6, -8.0, 3.8),
     "materials/finish.md": look(-3.2, -8.0, 3.4),

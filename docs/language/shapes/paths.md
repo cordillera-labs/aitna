@@ -6,6 +6,8 @@ also: curve, spline, bezier, wire, polyline, edge, line, NURBS, route, smooth cu
 ---
 # Paths
 
+A path is a line with no body. It is the route of a `sweep`, the outline of a `revolve`, or the rail of a joint.
+
 ```aitna
 let grey: Material = material(base_colour: (0.35, 0.37, 0.4), roughness: 0.45)
 let orange: Material = material(base_colour: (0.7, 0.16, 0.01), roughness: 0.35)
@@ -23,7 +25,41 @@ path_samples = shape {
 }
 ```
 
+![Seven orange wires: a straight one, one with sharp corners, one with a smooth curve, a bend, a ring, a frame and a hook](../images/shapes-paths.webp)
 
+<!-- signature circle -->
+`circle(0.5)`. Names: `radius:`.
+<!-- end -->
+<!-- signature rect -->
+`rect(1, 0.6)`. Names: `width:` `height:`.
+<!-- end -->
+<!-- signature segment -->
+`segment((0, 0, 0), (0, 0, 1))`.
+<!-- end -->
+<!-- signature arc -->
+`arc((0, 0, 0), 0.5, 0, pi)`. Names: `center:` `radius:` `a0:` `a1:`.
+<!-- end -->
+<!-- signature elbow -->
+`elbow(from: a, via: b, to: c, fillet: 0.1)`. Names: `from:` `via:` `to:` `fillet:`.
+<!-- end -->
+<!-- signature polyline -->
+`polyline([a, b])`.
+<!-- end -->
+<!-- signature catmull -->
+`catmull([a, b])`.
+<!-- end -->
+
+## Rules
+
+- **`polyline` has corners, `catmull` is smooth.** Both go through each point.
+- **To close a line, write the first point again at the end.** A closed `catmull` is smooth there too.
+- `circle`, `rect` and `arc` lie flat in the plane z = 0. To stand one up, turn it: `|> rotx(90°)`.
+- `elbow` is a straight line, a bend and a straight line. `fillet:` is the radius of the bend.
+- `arc` takes a centre, a radius and two angles.
+- A path gives no body by itself. Sweep a `disc` along it, or use the filled shape: `disc` for `circle`, `quad` for `rect`.
+- A point can hold any number: `(r * cos(a), r * sin(a), h)`. So a few points make a spiral.
+
+See also: [Sweep](sweep.md), [Revolve](revolve.md), [Loft](loft.md).
 
 ## Mistakes
 
