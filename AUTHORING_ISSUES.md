@@ -5962,7 +5962,8 @@ guess found is now found by the evaluator.
 
 **Kind:** a wrong length in each kernel · found with the brushed steel material (2026-12-29)
 
-**STATUS — OPEN.** The repair moves each picture that uses a pitch wave, so it needs a ruling.
+**STATUS — FIXED (2026-12-30):** the user ruled that a wave repeats at exactly its `pitch:`. The factor is
+in `texbake::pitch_scale` and `texfield.pitch_scale`, for `wave` only, and `scale:` keeps its meaning.
 
 The cheatsheet says that `pitch: 0.006` gives a brush line every 6 mm. The period is `p·π²/10`: 5.92 mm.
 `pitch: 0.0007` gives 0.691 mm. A `noise` has cells of exactly `p`, so a wave and a noise of one pitch do
@@ -6115,8 +6116,7 @@ beside the largest step inside the tile:
    sampler and the UV set in metres exist.
 2. **Keep the pitch of a composed tree.** When the tiles of all leaves have a common multiple,
    bake that tile one time. With pitches in whole ratios it exists: 8p for noise, dots and
-   voronoi, 2p for checker, p for grid. A `wave` has a tile of π²/10 · p, so it needs its pitch
-   rounded to whole bands, as `for_chart` does now. Limit the ratio, and keep `W-TEX-UNITS` for a
+   voronoi, 2p for checker, p for grid and for wave (since AF-293). Limit the ratio, and keep `W-TEX-UNITS` for a
    tree with no common tile.
 
 **One point needs a ruling.** Under `uv:box` a pattern is a solid field (ruling S1), and a 2-D tile

@@ -6603,6 +6603,17 @@ pipe, and there the name stays the function.
 with no rule of its own. Each reader of a call (the evaluators, the rig, the lints) sees a plain `fn`, and the IR does
 not change. The other way, a default at the call, would need a rename of each name that the caller hides.
 
+## A `wave` of `pitch: p` repeats every `p` metres (RATIFIED by the user, 2026-12-30)
+
+The coordinating session asked the user "Should wave patterns repeat at exactly the size you write? I
+recommend yes", and relayed the answer: yes.
+
+- **The rule.** The conversion from `pitch:` to the scale of the kernel holds the factor `π²/10` for `wave`
+  (`texbake::pitch_scale`). A `scale:` keeps the count of the Wave node of Blender.
+- **Before.** The period was `p·π²/10`, which is 0.987 p, so a `wave` and a `noise` of one pitch did not
+  share a period (AF-293).
+- **The cost.** Each picture with a `wave` of a `pitch:` moves by 1.3 %.
+
 ## A count is not a distance (the user ruled, 2026-12-30)
 
 Two rules that go together, in both checkers. The list of the cases is §3.4 of the semantics.
