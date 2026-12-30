@@ -122,7 +122,7 @@ export function createPickPictures({ snapshot, busy, ask, build, onChange,
     }
     if (drawn.length) {
       run = build({
-        ...view, job, direction: DIRECTION, width: PICTURE_W, height: PICTURE_H, workers: 1, solo: true,
+        ...view, job, direction: DIRECTION, width: PICTURE_W, height: PICTURE_H, workers: 1, each: true,
         cells: drawn.map(({ source }, index) => ({ index, source, overrides: {} })),
         onCell(index, { state, bitmap, reason, warning }) {
           if (mine !== turn) { bitmap?.close(); return; }

@@ -234,7 +234,7 @@ export function renderVariants(container, params, overrides, callbacks, options 
   container.replaceChildren();
   const entries = Object.entries(params || {});
   const lockedNames = options.lockedNames || new Set();
-  const busy = !!options.busy;
+  const busy = !!options.busy || !!options.frozen;      // `frozen`: a text that says why
   const pending = pendingVariantValues(params, overrides);
   const pendingCount = Object.keys(pending).length;
   const head = element("div", "variants-heading");
@@ -275,6 +275,8 @@ export function renderVariants(container, params, overrides, callbacks, options 
   container.append(element("p", "variant-intro",
     "Explore and randomize parameters. Use LOCK IN to save preview values as source defaults."));
 
+  if (options.frozen) container.append(element("p", "variant-frozen", options.frozen));
+
   const commitArea = element("div", "variant-commit-area");
   const status = element("p", pendingCount ? "variant-pending-note" : "variant-saved-note",
     pendingCount ? `${pendingCount} preview change${pendingCount === 1 ? "" : "s"} not in source defaults`
@@ -289,7 +291,7 @@ export function renderVariants(container, params, overrides, callbacks, options 
   const reticle = element("span", "variant-reticle", "⌖");
   reticle.setAttribute("aria-hidden", "true");
   commit.append(reticle, element("span", "variant-lock-in-text", "LOCK IN"));
-  const commitCount = element("span", "variant-lock-in-count", busy ? "COMMITTING…" :
+  const commitCount = element("span", "variant-lock-in-count", options.busy ? "COMMITTING…" :
     pendingCount ? `${pendingCount} DEFAULT${pendingCount === 1 ? "" : "S"}` : "SOURCE IS CURRENT");
   commit.append(commitCount);
   commit.addEventListener("click", callbacks.onLockIn);
