@@ -771,8 +771,8 @@ that loaded it, so a half-cached pairing degrades to a clean refusal.
    "a new version is available — reload" toast on mismatch. No
    auto-reload: designs autosave to browser storage, but a forced
    reload mid-edit is hostile. No polling loop; focus is the signal.
-3. **No service worker.** Offline/installable is the Tauri packaging
-   item's job, with a real updater. A SW would add the stale-SW class
+3. **No service worker.** Offline use belongs to an installed application
+   (a separate project), with a real updater. A SW would add the stale-SW class
    of defects to solve a problem the hash-plus-header scheme already
    solves. A SW does NOT reduce server traffic either: immutable-hashed
    assets already produce zero repeat requests from the HTTP cache.

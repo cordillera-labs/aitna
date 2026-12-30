@@ -14,7 +14,7 @@
 # Loop is a rect in the XZ plane: 0.88 long in X, 0.10 tall in Z (return below slab).
 # Centred at origin, slab top at Z=0.06.
 out_cleat = shape {
-  param phase: ratio in 0..1 = 0
+  param phase: ratio = 0
   let out_loop: Path = rect(0.88, 0.1) |> rotx(pi * 0.5) |> move((0, 0, 0.11))  # seat loop so top face is at Z≈0.16
   # XZ plane: belt runs along X
   part cleat = cube((0.04, 0.22, 0.035))  # transverse lug (short in X, wide in Y)
@@ -26,7 +26,7 @@ out_cleat = shape {
 # Loop is a rect in the YZ plane: 0.44 long in Y, 0.10 tall in Z.
 # Centred at Y=0.25 (mid-span of the left half-tile).
 left_cleat = shape {
-  param phase: ratio in 0..1 = 0
+  param phase: ratio = 0
   let left_loop: Path = rect(0.44, 0.1) |> roty(pi * 0.5) |> move((0, 0.25, 0.11))  # centre on left lane span
   # YZ plane: belt runs along Y
   part cleat = cube((0.22, 0.04, 0.035))  # transverse lug (wide in X, short in Y)
@@ -38,7 +38,7 @@ left_cleat = shape {
 # Loop is a rect in the YZ plane: 0.44 long in Y, 0.10 tall in Z.
 # Centred at Y=-0.25 (mid-span of the right half-tile).
 right_cleat = shape {
-  param phase: ratio in 0..1 = 0
+  param phase: ratio = 0
   let right_loop: Path = rect(0.44, 0.1) |> roty(pi * 0.5) |> move((0, -0.25, 0.11))  # centre on right lane span
   # YZ plane: belt runs along Y
   part cleat = cube((0.22, 0.04, 0.035))  # transverse lug (wide in X, short in Y)
