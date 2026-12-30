@@ -3290,6 +3290,26 @@ fn pose_footprint(m: &mut Value, mat: &Mat4) {
             m[k] = json!(x * s);
         }
     }
+    if let Some(s) = m.get_mut("sticker") {
+        for (k, law) in [("n", DirLaw::Covector), ("x", DirLaw::Vector), ("y", DirLaw::Vector)] {
+            let Some(v) = json_v3(&s[k]).map(|v| mat.xform_dir(v, law)) else { continue };
+            let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+            let turned = (len - 1.0).abs() > 1e-12 && len > 0.0;
+            s[k] = json!(if turned { v.map(|c| c / len) } else { v });
+        }
+        if let Some(o) = json_v3(&s["o"]) {
+            s["o"] = json!(mat.xform_point(o));
+        }
+        if let Some(r) = s.get("sphere").and_then(Value::as_f64) {
+            s["sphere"] = json!(r * most);
+        }
+        if let Some([r, dr, h]) = s.get("cone").and_then(json_v3) {
+            s["cone"] = json!([r * most, dr * most, h * most]);
+        }
+        if let Some([x, y, th]) = json_v3(&s["at"]) {
+            s["at"] = json!([x * most, y * most, th]);
+        }
+    }
     for p in m.get_mut("loops").and_then(Value::as_array_mut).into_iter().flatten() {
         for q in p.as_array_mut().into_iter().flatten() {
             if let (Some(x), Some(y)) = (q[0].as_f64(), q[1].as_f64()) {
@@ -6227,9 +6247,11 @@ fn mark_decal_region(
     if !ch.charted {
         return Err(format!("E-CAP: cannot mark this face — {}", ch.reason));
     }
-    if !ch.metric {
-        return Err(crate::relief::no_mark_here(&ch));
-    }
+    let name = match &sel.kind {
+        ExprKind::Name(n) => n.as_str(),
+        _ => "?",
+    };
+    let placed = crate::relief::placed_marks(&ch, &mark, name, false)?;
     let (Some("region"), Some(host_sel)) =
         (host_tgt[0].as_str(), host_tgt.get(2).and_then(Value::as_object))
     else {
@@ -6243,18 +6265,19 @@ fn mark_decal_region(
         _ => Value::Null,
     };
     let radius = match ch.seat {
-        _ if axis.is_null() => None,
+        _ if axis.is_null() || !ch.metric => None,
         Some(crate::seat::SeatHost::Cylinder { r, sigma }) => Some(r * sigma),
         _ => return Err(NO_DECAL_FACE.into()),
     };
     // ONE footprint per ANCHOR — a distributed mark (`<layout> on S of {…}`) paints a
     // decal at each position, stacked on the host face (the render composites them).
     // Per-anchor size (`of { i -> disc … }`) + layout θ ride each instance's footprint.
-    let mark_recs: Vec<Value> = mark
-        .instances(&ch)
-        .iter()
-        .map(|m_i| {
-            let fp = crate::relief::relief_footprint(&ch, &m_i.geom(), 0.0, "emboss");
+    let mark_recs: Vec<Value> = placed
+        .into_iter()
+        .map(|(sticker, mg)| {
+            let own = sticker.as_ref().map(|st| st.chart());
+            let own = own.as_ref().unwrap_or(&ch);
+            let fp = crate::relief::relief_footprint(own, &mg, 0.0, "emboss");
             let mut rec = json!({
                 "kind": fp.kind,
                 "o": [fp.o[0], fp.o[1], fp.o[2]],
@@ -6270,6 +6293,10 @@ fn mark_decal_region(
             }
             if let Some(r) = radius {
                 rec["radius"] = json!(r);
+            }
+            if let Some(st) = &sticker {
+                rec["sticker"] = st.to_wire();
+                rec["sticker"]["at"] = json!([mg.u, mg.v, mg.theta]);
             }
             rec
         })

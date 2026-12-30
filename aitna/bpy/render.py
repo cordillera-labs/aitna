@@ -1129,7 +1129,8 @@ def _decal_pixel(nt, marks, axis):
     parts of the half extents (for a picture).
 
     A flat face is its own plane. The wall of a cylinder unrolls: the coordinate of a point is
-    `R` times its angle from the mark, and its height over the mark. In that plane each mark
+    `R` times its angle from the mark, and its height over the mark. A mark on a cone or a
+    sphere has a plane of its own (`chart.sticker_chart`). In that plane each mark
     has its own axes, turn, size and outline. The mask is the union of the marks. Where two
     marks overlap, the later one gives the coordinate, as `decal.rs::Stack::bake` paints."""
     coord = nt.nodes.new("ShaderNodeTexCoord")
@@ -1174,7 +1175,37 @@ def _decal_pixel(nt, marks, axis):
         return math_("SUBTRACT", vmath("DOT_PRODUCT", coord.outputs["Object"], v),
                      Vector(p).dot(v))
 
+    def sticker(st):                                # `chart.sticker_chart`, its `locate`
+        o, n, x_, y_ = (Vector(st[k]) for k in ("o", "n", "x", "y"))
+        if "sphere" in st:
+            R = float(st["sphere"])
+            c = o - n * R
+            a, b, h = along(c, x_), along(c, y_), along(c, n)
+            s = math_("MAXIMUM", vmath("LENGTH", vec(a, b)), 1.0e-9)
+            k = math_("DIVIDE", math_("MULTIPLY", math_("ARCTAN2", s, h), R), s)
+            x, y = math_("MULTIPLY", a, k), math_("MULTIPLY", b, k)
+        else:
+            r, dr, h = (float(v) for v in st["cone"])
+            ln = math.hypot(h, dr)
+            k, s = abs(dr) / ln, 1.0 if dr < 0.0 else -1.0
+            rho0 = r / k
+            a_, e_ = (y_ * h - n * dr).normalized(), (y_ * dr + n * h).normalized()
+            apex = o + y_ * (s * rho0)
+            p, q, z = along(apex, x_), along(apex, e_), along(apex, a_)
+            psi = math_("MULTIPLY", math_("ARCTAN2", p, q), k)
+            flat = vmath("LENGTH", vec(p, q))
+            rho = vmath("LENGTH", vec(flat, z))
+            x = math_("MULTIPLY", rho, math_("SINE", psi))
+            y = math_("MULTIPLY_ADD", math_("MULTIPLY", rho, math_("COSINE", psi)), -s, s * rho0)
+        x0, y0, th = (float(v) for v in st["at"])
+        x, y = math_("SUBTRACT", x, x0), math_("SUBTRACT", y, y0)
+        cs, sn = math.cos(th), math.sin(th)
+        return (math_("MULTIPLY_ADD", x, cs, math_("MULTIPLY", y, sn)),
+                math_("MULTIPLY_ADD", y, cs, math_("MULTIPLY", x, -sn)))
+
     def local(m):                                   # the footprint coordinate of one mark
+        if "sticker" in m:
+            return sticker(m["sticker"])
         o, tu, tv = Vector(m["o"]), Vector(m["tu"]), Vector(m["tv"])
         if axis is None:
             return along(o, tu), along(o, tv)

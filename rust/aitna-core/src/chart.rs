@@ -208,12 +208,51 @@ impl Chart {
     }
 }
 
+/// A sphere as a rectangle, for a raster that holds many marks: the angle about the axis `a` as
+/// a length on the circle through one anchor, and the way up from the equator.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Globe {
+    r: f64,
+    c: V3,
+    a: V3,
+    e1: V3,
+    e2: V3,
+    round: f64,
+}
+
+impl Globe {
+    /// The length of a whole turn.
+    pub fn turn(&self) -> f64 {
+        TAU * self.round
+    }
+
+    pub fn at(&self, p: V3) -> (f64, f64) {
+        let w = sub(p, self.c);
+        let z = dot(w, self.a);
+        let q = sub(w, mul(self.a, z));
+        let around = self.round * libm::atan2(dot(w, self.e2), dot(w, self.e1));
+        (around, self.r * libm::atan2(z, dot(q, q).sqrt()))
+    }
+
+    pub fn point(&self, around: f64, up: f64) -> V3 {
+        let quarter = 0.5 * std::f64::consts::PI;
+        let (t, lat) = (around / self.round, (up / self.r).clamp(-quarter, quarter));
+        let e = add(mul(self.e1, libm::cos(t)), mul(self.e2, libm::sin(t)));
+        let q = add(mul(e, libm::cos(lat)), mul(self.a, libm::sin(lat)));
+        add(self.c, mul(q, self.r))
+    }
+
+    pub fn poles(&self) -> [V3; 2] {
+        [add(self.c, mul(self.a, self.r)), sub(self.c, mul(self.a, self.r))]
+    }
+}
+
 /// The chart of a mark on a curved face, with its anchor at `(0, 0)`: the geodesic map
 /// (`sticker_chart`, chart.py; op-sem §3.9). [`Sticker::sample`] of `(x, y)` is the point at the
 /// end of the geodesic that leaves the anchor in the direction `x·x̂ + y·ŷ` with the length
 /// `√(x² + y²)`, all in metres. `x̂` is `t̂_u` of the face and `ŷ = n̂ × x̂`, so a shape is never
 /// mirrored.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Sticker {
     /// `(u, v)` on the face.
     pub anchor: (f64, f64),
@@ -226,19 +265,53 @@ pub struct Sticker {
     on: StickerOn,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 enum StickerOn {
     Sphere { r: f64, c: V3 },
-    /// `k` is the sine of the half angle and `s` the side of `ŷ` that the apex is on. `a` is the
+    /// `r` is the radius at the anchor, `k` is the sine of the half angle and `s` the side of `ŷ` that the apex is on. `a` is the
     /// axis, and `e` the direction from the axis to the anchor.
-    Cone { r0: f64, dr: f64, h: f64, l: f64, k: f64, s: f64, rho0: f64, apex: V3, a: V3, e: V3 },
+    Cone {
+        r: f64,
+        r0: f64,
+        dr: f64,
+        h: f64,
+        l: f64,
+        k: f64,
+        s: f64,
+        rho0: f64,
+        apex: V3,
+        a: V3,
+        e: V3,
+    },
+}
+
+impl StickerOn {
+    fn sphere(o: V3, n: V3, r: f64) -> (StickerOn, f64) {
+        (StickerOn::Sphere { r, c: sub(o, mul(n, r)) }, std::f64::consts::PI * r)
+    }
+
+    /// `r` is the radius at the anchor.
+    fn cone(o: V3, n: V3, y: V3, [r0, dr, h]: [f64; 3], r: f64) -> Option<(StickerOn, f64)> {
+        use std::f64::consts::PI;
+        let l = crate::vecnorm::hypot2(h, dr);
+        let k = dr.abs() / l;
+        if k < 1e-9 || r < 1e-9 {
+            return None;
+        }
+        let s = if dr < 0.0 { 1.0 } else { -1.0 };
+        let rho0 = r / k;
+        let a = norm(sub(mul(y, h), mul(n, dr)));
+        let e = norm(add(mul(y, dr), mul(n, h)));
+        let apex = add(o, mul(y, s * rho0));
+        let reach = rho0 * libm::sin((PI * k).min(PI / 2.0));
+        Some((StickerOn::Cone { r, r0, dr, h, l, k, s, rho0, apex, a, e }, reach))
+    }
 }
 
 impl Sticker {
     /// The sticker of the face `ch` at `(u, v)`. `None` for a face that has no such map yet.
     pub fn new(ch: &Chart, u: f64, v: f64) -> Option<Sticker> {
         use crate::seat::SeatHost;
-        use std::f64::consts::PI;
         let seat = ch.seat.as_ref()?;
         if !matches!(seat, SeatHost::Sphere { .. } | SeatHost::Cone { .. }) {
             return None;
@@ -246,27 +319,84 @@ impl Sticker {
         let (o, n, x, _tv) = ch.sample(u, v);
         let y = cross(n, x);
         let (on, reach) = match *seat {
-            SeatHost::Sphere { r, .. } => {
-                (StickerOn::Sphere { r, c: sub(o, mul(n, r)) }, PI * r)
-            }
-            SeatHost::Cone { r0, dr, h, .. } => {
-                let l = crate::vecnorm::hypot2(h, dr);
-                let k = dr.abs() / l;
-                let r = r0 + dr * v;
-                if k < 1e-9 || r < 1e-9 {
-                    return None;
-                }
-                let s = if dr < 0.0 { 1.0 } else { -1.0 };
-                let rho0 = r / k;
-                let a = norm(sub(mul(y, h), mul(n, dr)));
-                let e = norm(add(mul(y, dr), mul(n, h)));
-                let apex = add(o, mul(y, s * rho0));
-                let reach = rho0 * libm::sin((PI * k).min(PI / 2.0));
-                (StickerOn::Cone { r0, dr, h, l, k, s, rho0, apex, a, e }, reach)
-            }
+            SeatHost::Sphere { r, .. } => StickerOn::sphere(o, n, r),
+            SeatHost::Cone { r0, dr, h, .. } => StickerOn::cone(o, n, y, [r0, dr, h], r0 + dr * v)?,
             _ => return None,
         };
         Some(Sticker { anchor: (u, v), reach, o, n, x, y, on })
+    }
+
+    /// The record of a decal: the frame at the anchor, and the face.
+    pub fn to_wire(&self) -> serde_json::Value {
+        let mut w = serde_json::json!({ "o": self.o, "n": self.n, "x": self.x, "y": self.y });
+        match self.on {
+            StickerOn::Sphere { r, .. } => w["sphere"] = serde_json::json!(r),
+            StickerOn::Cone { r, dr, h, .. } => w["cone"] = serde_json::json!([r, dr, h]),
+        }
+        w
+    }
+
+    /// The inverse of [`Sticker::to_wire`]. The edge of the face is not in the record.
+    pub fn read(w: &serde_json::Value) -> Option<Sticker> {
+        let v3 = |k: &str| {
+            let a = w.get(k)?.as_array()?;
+            Some([a.first()?.as_f64()?, a.get(1)?.as_f64()?, a.get(2)?.as_f64()?])
+        };
+        let (o, n, x, y) = (v3("o")?, v3("n")?, v3("x")?, v3("y")?);
+        let (on, reach) = match (w.get("sphere").and_then(|r| r.as_f64()), v3("cone")) {
+            (Some(r), _) => StickerOn::sphere(o, n, r),
+            (_, Some([r, dr, h])) => StickerOn::cone(o, n, y, [r, dr, h], r)?,
+            _ => return None,
+        };
+        Some(Sticker { anchor: (0.0, 0.0), reach, o, n, x, y, on })
+    }
+
+    /// Do the two stand at one anchor?
+    pub fn same_anchor(&self, b: &Sticker) -> bool {
+        self.o == b.o && self.x == b.x && self.y == b.y
+    }
+
+    /// The sphere about `axis`. A cone has none, because its own plane holds each mark.
+    pub fn globe(&self, axis: V3) -> Option<Globe> {
+        let StickerOn::Sphere { r, c } = self.on else { return None };
+        let z = dot(self.n, axis).clamp(-1.0, 1.0);
+        let out = sub(self.n, mul(axis, z));
+        let e1 = if length(out) > 1e-6 { norm(out) } else { norm(cross(axis, self.x)) };
+        let round = r * (1.0 - z * z).sqrt().max(0.3);
+        Some(Globe { r, c, a: axis, e1, e2: cross(axis, e1), round })
+    }
+
+    /// The angle of `p` about the axis of a cone, from the anchor.
+    pub fn angle(&self, p: V3) -> Option<f64> {
+        let StickerOn::Cone { apex, a, e, .. } = self.on else { return None };
+        let w = sub(p, apex);
+        let q = sub(w, mul(a, dot(w, a)));
+        Some(libm::atan2(dot(q, self.x), dot(q, e)))
+    }
+
+    /// The sticker of a cone with its anchor turned by `th` about the axis.
+    pub fn turned(&self, th: f64) -> Sticker {
+        let StickerOn::Cone { r, dr, h, l, s, rho0, apex, a, e, .. } = self.on else {
+            return self.clone();
+        };
+        let (cs, sn) = (libm::cos(th), libm::sin(th));
+        let e2 = add(mul(e, cs), mul(self.x, sn));
+        let x = sub(mul(self.x, cs), mul(e, sn));
+        let y = mul(add(mul(e2, dr), mul(a, h)), 1.0 / l);
+        let n = mul(sub(mul(e2, h), mul(a, dr)), 1.0 / l);
+        let o = sub(apex, mul(y, s * rho0));
+        match StickerOn::cone(o, n, y, [r, dr, h], r) {
+            Some((on, reach)) => Sticker { anchor: self.anchor, reach, o, n, x, y, on },
+            None => self.clone(),
+        }
+    }
+
+    /// The `(x, y)` of the point of a cone at the angle `th`, which can be past half a turn.
+    pub fn locate_at(&self, p: V3, th: f64) -> (f64, f64) {
+        let StickerOn::Cone { k, s, rho0, apex, .. } = self.on else { return self.locate(p) };
+        let w = sub(p, apex);
+        let rho = dot(w, w).sqrt();
+        (rho * libm::sin(th * k), s * (rho0 - rho * libm::cos(th * k)))
     }
 
     /// The point, the normal and the two tangents at `(x, y)`.

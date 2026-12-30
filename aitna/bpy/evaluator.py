@@ -7834,6 +7834,17 @@ def _pose_footprint(m: dict, mat: "G.Mat4") -> dict:
         out["loops"] = [[(x * su, y * sv) for x, y in c] for c in m["loops"]]
     if "radius" in m:
         out["radius"] = m["radius"] * max(su, sv)
+    if "sticker" in m:
+        s, k = m["sticker"], max(su, sv)
+        out["sticker"] = {**s, "o": mat.xform_point(s["o"]),
+                          "n": unit(mat.xform_dir(s["n"], law="covector"))[0],
+                          "x": unit(mat.xform_dir(s["x"]))[0],
+                          "y": unit(mat.xform_dir(s["y"]))[0],
+                          "at": [s["at"][0] * k, s["at"][1] * k, s["at"][2]]}
+        if "sphere" in s:
+            out["sticker"]["sphere"] = s["sphere"] * k
+        else:
+            out["sticker"]["cone"] = [c * k for c in s["cone"]]
     return out
 
 
@@ -7883,8 +7894,7 @@ def _mark_decal_region(node, mexpr, parts, bindings, env, reliefs):
     ch = _chart.surface_chart(env, mark.host)
     if not ch.charted:
         raise EvalError(f"E-CAP: cannot mark this face — {ch.reason}")
-    if not ch.metric:
-        raise EvalError(_no_mark_here(ch))
+    placed = _placed_marks(ch, mark, node.id if isinstance(node, A.Name) else "?", False)
     if host_tgt[0] != "region" or not isinstance(host_tgt[2], dict):
         raise EvalError(NO_DECAL_FACE)
     sel = dict(host_tgt[2])
@@ -7893,21 +7903,23 @@ def _mark_decal_region(node, mexpr, parts, bindings, env, reliefs):
     axis = sel.get("axis") if sel.get("kind") == "lateral" else None
     radius = ch.seat[1] * ch.seat[2] if ch.seat is not None and ch.seat[0] == "cylinder" \
         else None
-    if axis is not None and radius is None:
+    if axis is not None and radius is None and ch.metric:
         raise EvalError(NO_DECAL_FACE)
     # ONE footprint per anchor — a distributed mark (`<layout> on S of {…}`) paints a
     # decal at each position, stacked on the host face (the render composites them).
     # Per-anchor size (`of { i -> disc … }`) + layout θ ride each instance's footprint.
     marks = []
-    for m_i in mark.instances(ch):
-        fp = _relief_footprint(ch, m_i, 0.0, "emboss")
+    for c_i, m_i in placed:
+        fp = _relief_footprint(c_i, m_i, 0.0, "emboss")
         rec = {"kind": fp["kind"], "o": fp["o"], "n": fp["n"],
                "tu": fp["tu"], "tv": fp["tv"],
                "hw": fp["hw"], "hh": fp["hh"], "ztol": fp["ztol"]}
         if fp["kind"] == "region":
             rec["loops"] = fp["loops"]
-        if axis is not None:
+        if radius is not None and axis is not None:
             rec["radius"] = radius
+        if c_i.anchor is not None:
+            rec["sticker"] = {**c_i.wire, "at": [m_i.u, m_i.v, m_i.theta]}
         marks.append(rec)
     sel["decal"] = {"marks": marks, "axis": axis}
     return ("region", host_tgt[1], sel)

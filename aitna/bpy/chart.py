@@ -2091,6 +2091,7 @@ def sticker_chart(ch, u, v):
             k = R * fmath.atan2(s, h) / s if s > 1e-15 else 0.0
             return (a * k, b * k)
         reach, holds = math.pi * R, None
+        face = {"sphere": R}
     else:
         _, r0, dr, h, _flip = ch.seat
         l = math.hypot(h, dr)
@@ -2124,6 +2125,7 @@ def sticker_chart(ch, u, v):
             th = fmath.atan2(_dot(q, x_), _dot(q, e_))
             rho = math.sqrt(_dot(w, w))
             return (rho * fmath.sin(th * k), s * (rho0 - rho * fmath.cos(th * k)))
+        face = {"cone": [r, dr, h]}
         reach = rho0 * fmath.sin(min(math.pi * k, math.pi / 2))
 
         def holds(x, y):
@@ -2132,5 +2134,6 @@ def sticker_chart(ch, u, v):
             return -1e-9 <= t <= 1.0 + 1e-9
     out = Chart(smp, 1.0, 1.0, metric=True, contains=lambda _x, _y: True)
     out.anchor = (u, v)
+    out.wire = {"o": o, "n": n, "x": x_, "y": y_, **face}
     out.locate, out.reach, out.holds = locate, reach, holds or (lambda _x, _y: True)
     return out
