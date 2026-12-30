@@ -6603,6 +6603,17 @@ pipe, and there the name stays the function.
 with no rule of its own. Each reader of a call (the evaluators, the rig, the lints) sees a plain `fn`, and the IR does
 not change. The other way, a default at the call, would need a rename of each name that the caller hides.
 
+## A `wave` of `pitch: p` repeats every `p` metres (RATIFIED by the user, 2026-12-30)
+
+The coordinating session asked the user "Should wave patterns repeat at exactly the size you write? I
+recommend yes", and relayed the answer: yes.
+
+- **The rule.** The conversion from `pitch:` to the scale of the kernel holds the factor `π²/10` for `wave`
+  (`texbake::pitch_scale`). A `scale:` keeps the count of the Wave node of Blender.
+- **Before.** The period was `p·π²/10`, which is 0.987 p, so a `wave` and a `noise` of one pitch did not
+  share a period (AF-293).
+- **The cost.** Each picture with a `wave` of a `pitch:` moves by 1.3 %.
+
 ## A count is not a distance (the user ruled, 2026-12-30)
 
 Two rules that go together, in both checkers. The list of the cases is §3.4 of the semantics.
@@ -6660,3 +6671,14 @@ holds, or no file is written. `--allow-partial` does not change that.
 **Why at the end.** `acos(2)` was the case that somebody found. A check of `acos` alone leaves each other way to such a value open (a very
 large size, a very large strength of a light), and a viewer shows an empty scene with no reason. The checker and the build still refuse
 the cases that they know, because there the message names the expression.
+
+## A number can have an exponent (RULED 2026-12-30)
+
+`1e-05` is a number (AF-445). Before, it was a parse error.
+
+- **The value is exact.** `1e-05` is the rational 1/100000, as `0.00001` is. No float is on the way, so the two texts give the same IR.
+- **The exponent goes from -300 to 300.** A larger one makes long integers in the exact layer. Measured with a few products and sums of
+  one number: 300 digits cost nothing, 1,000 cost 0.1 s, and 10,000 cost 5 s. A float ends near 308, so no model needs more.
+- **A bad exponent is an error of the lexer,** with the text of the correct form. `1e` was a number and a name before, and no program
+  could have the two side by side, so no accepted program changes its meaning.
+- **What we write does not change.** A slider and an edit write the digits as before.

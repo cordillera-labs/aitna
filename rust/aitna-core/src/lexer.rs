@@ -30,9 +30,11 @@ pub struct RawTok<'a> {
     pub end: u32,
 }
 
-/// A lexing failure — an unexpected character.
+/// A lexing failure — an unexpected character, or a bad exponent.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LexError {
+    /// The text, when `ch` alone does not say what is wrong.
+    pub why: Option<String>,
     pub ch: char,
     /// The source character before `ch`, `None` at the start of the file. A
     /// combining mark reads differently after a space and after a character.
@@ -56,6 +58,9 @@ impl LexError {
     /// source does not hold; the message says so (the reference's
     /// `lexer_postfreeze._combining_mark_msg`, the same text).
     pub fn message(&self) -> String {
+        if let Some(why) = &self.why {
+            return why.clone();
+        }
         if !COMBINING_BLOCKS.iter().any(|(lo, hi)| (*lo..=*hi).contains(&self.ch)) {
             return format!("unexpected {:?}", self.ch);
         }
@@ -123,6 +128,46 @@ fn op2(a: char, b: char) -> Option<Op> {
         ('!', '=') => Op::Ne,
         _ => return None,
     })
+}
+
+/// The exponent of a number goes from `-MAX_EXPONENT` to `MAX_EXPONENT`
+/// (`lexer_postfreeze.py`, which says why).
+const MAX_EXPONENT: u32 = 300;
+
+/// The end of the number `cs[start..j]` with the exponent that is glued to it, if it has one,
+/// or the end of the fault and its text (`lexer_postfreeze.py::_exponent`).
+fn exponent(cs: &[(usize, char)], start: usize, j: usize) -> Result<usize, (usize, String)> {
+    let at = |i: usize| cs.get(i).map(|c| c.1);
+    let digits = |mut i: usize| {
+        while at(i).is_some_and(|c| c.is_ascii_digit()) {
+            i += 1;
+        }
+        i
+    };
+    let text = |a: usize, b: usize| cs[a..b].iter().map(|c| c.1).collect::<String>();
+    if !matches!(at(j), Some('e' | 'E')) {
+        return Ok(j);
+    }
+    let k = j + 1 + usize::from(matches!(at(j + 1), Some('+' | '-')));
+    let end = digits(k);
+    if end == k {
+        if k == j + 1 && at(k).is_some_and(|c| c.is_alphanumeric() || c == '_') {
+            return Ok(j); // a name, as in `0..1ease:`
+        }
+        let shown = text(start, k);
+        return Err((k, format!("`{shown}`: an exponent needs its digits, as in `{shown}3`")));
+    }
+    let far = digits(end + 1);
+    if at(end) == Some('.') && far > end + 1 {
+        let (all, whole) = (text(start, far), text(start, end));
+        return Err((far, format!("`{all}`: an exponent is a whole number, as in `{whole}`")));
+    }
+    let size = text(k, end);
+    if !matches!(size.trim_start_matches('0'), s if s.is_empty() || s.parse().is_ok_and(|e: u32| e <= MAX_EXPONENT)) {
+        let shown = text(start, end);
+        return Err((end, format!("`{shown}`: an exponent goes from -{MAX_EXPONENT} to {MAX_EXPONENT}")));
+    }
+    Ok(end)
 }
 
 /// Layer 1: turn source into a flat token stream with adjacency bits.
@@ -199,6 +244,13 @@ pub fn lex_raw(src: &str) -> Result<Vec<RawTok<'_>>, LexError> {
                     j = k;
                 }
             }
+            j = exponent(&cs, start, j).map_err(|(end, why)| LexError {
+                why: Some(why),
+                ch: c,
+                prev: None,
+                line,
+                span: Span { start: byte(start) as u32, end: byte(end) as u32 },
+            })?;
             if j < n && cs[j].1 == '%' {
                 j += 1;
             }
@@ -257,6 +309,7 @@ pub fn lex_raw(src: &str) -> Result<Vec<RawTok<'_>>, LexError> {
         }
         let off = byte(i) as u32;
         return Err(LexError {
+            why: None,
             ch: c,
             prev: i.checked_sub(1).map(|p| cs[p].1),
             line,

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 juxtaposition_parity — pins TWO retired-juxtaposition-family PARSE-ERROR
-MESSAGES, and the one of a number with an exponent, byte-identical across the reference and Rust front ends.
+MESSAGES, and those of a bad exponent, byte-identical across the reference and Rust front ends.
 
 Nothing else gates this. `oracle.py`/`negatives_check.py` assert only that a
 juxtaposed-call source REJECTS (parsed==False), never what it says.
@@ -54,6 +54,7 @@ import subprocess
 import sys
 import tempfile
 
+from aitna.lexer_postfreeze import LexError
 from aitna.parser_postfreeze import parse, ParseError
 
 RUST_BIN = os.environ.get("AITNA_RUST_BIN", os.path.join("rust", "target", "debug", "aitna"))
@@ -117,23 +118,23 @@ APPLIED_VALUE = [
      f"unexpected '(': {APPLIED_MSG}"),
 ]
 
-# (name, source, expected FULL message) for a number with an exponent (AF-437): it lexes as
-# a number and a glued name, and the text shows the same value with its digits.
-def _exponent(num, repair):
-    return (f"exponent {num}", f"t = shape {{ part p = cube({num}) }}",
-            f"`{num}`: a number has no exponent; write {repair}.")
+# (name, source, expected FULL message) for a number with a bad exponent (AF-445).
+def _exponent(num, message):
+    return f"exponent {num}", f"t = shape {{ part p = cube({num}) }}", message
 
 
+_RANGE = "an exponent goes from -300 to 300"
 EXPONENT = [
-    _exponent("1e-05", "`0.00001`"),
-    _exponent("1.5E3", "`1500`"),
-    _exponent("2e+3", "`2000`"),
-    _exponent("1.25e1", "`12.5`"),
-    _exponent("12.50e-1", "`1.25`"),
-    _exponent(".5e2", "`50`"),
-    _exponent("0.0e2", "`0`"),
-    _exponent("1e400", "all its digits"),
-    _exponent("1e99999999999999999999", "all its digits"),
+    _exponent("1e", "`1e`: an exponent needs its digits, as in `1e3`"),
+    _exponent("2.5E", "`2.5E`: an exponent needs its digits, as in `2.5E3`"),
+    _exponent("1e-", "`1e-`: an exponent needs its digits, as in `1e-3`"),
+    _exponent("1e+x", "`1e+`: an exponent needs its digits, as in `1e+3`"),
+    _exponent("1e2.5", "`1e2.5`: an exponent is a whole number, as in `1e2`"),
+    _exponent(".5e-2.25", "`.5e-2.25`: an exponent is a whole number, as in `.5e-2`"),
+    _exponent("1e301", f"`1e301`: {_RANGE}"),
+    _exponent("1e-0301", f"`1e-0301`: {_RANGE}"),
+    _exponent("1e999999999", f"`1e999999999`: {_RANGE}"),
+    _exponent("1e99999999999999999999", f"`1e99999999999999999999`: {_RANGE}"),
 ]
 
 # The value of a DOF in the form of a default (AF-443).
@@ -207,7 +208,7 @@ def py_reject(src: str) -> tuple[bool, str | None]:
     try:
         parse(src)
         return False, None
-    except ParseError as e:
+    except (LexError, ParseError) as e:
         return True, str(e)
 
 
