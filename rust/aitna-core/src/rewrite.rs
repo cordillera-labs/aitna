@@ -665,8 +665,6 @@ pub fn rewrite_param_defaults(
     }
     let mut edits: Vec<(usize, usize, String)> = Vec::with_capacity(choices.len());
     for (name, raw) in choices {
-        let value = raw.as_f64().filter(|v| v.is_finite())
-            .ok_or_else(|| format!("LOCK IN: {name} must be a finite numeric value"))?;
         let mut declarations = body.iter().filter_map(|stmt| match &stmt.kind {
             StmtKind::Param { name: declared, default, .. } if declared == name =>
                 Some((stmt, default)),
@@ -677,8 +675,14 @@ pub fn rewrite_param_defaults(
         if declarations.next().is_some() {
             return Err(format!("LOCK IN: duplicate parameter declaration {name:?}"));
         }
+        let value = match crate::picks::written_value(stmt, raw) {
+            Some(option) => option.map_err(|e| format!("LOCK IN: {e}"))?,
+            None => raw.as_f64().filter(|v| v.is_finite())
+                .ok_or_else(|| format!("LOCK IN: {name} must be a finite numeric value"))?
+                .to_string(),
+        };
         let (start, end, replacement) = if let Some(expr) = default {
-            (expr.span.start as usize, expr.span.end as usize, value.to_string())
+            (expr.span.start as usize, expr.span.end as usize, value)
         } else {
             (stmt.span.end as usize, stmt.span.end as usize, format!(" = {value}"))
         };

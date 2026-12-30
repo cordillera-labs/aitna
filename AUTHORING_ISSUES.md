@@ -5792,8 +5792,8 @@ order were `E-CAP`. `smoothmin(sphere(1), quad(1, 1), k: 0.2)` passed too, and a
 **Kind:** accepted and not built, loud · found with the laws of the field algebra (2026-12-29)
 
 **STATUS — `mesh` and `field` FIXED (2026-12-29), `bounds` OPEN.** `mesh(s)` is `E-UNBUILT`, as
-`superfrustum` is, and a `let mesh = …` stays legal. Both kernels build `field(s)` as the same
-solid. `bounds(g)` has the same defect: the checkers accept it, and no kernel builds it. The
+`superfrustum` is, and a `let mesh = …` stays legal. `field(s)` is retired (`E-NAME`): it added a tag, and
+each solid has what the tag said. `bounds(g)` has the same defect: the checkers accept it, and no kernel builds it. The
 cheatsheet recommends it as an anchor.
 
 ---
@@ -6480,6 +6480,56 @@ limit from a piece that continues a longer edge.
 
 ---
 
+## AF-256 — a `loft` of sections from a `fn` counts as a Surface
+
+**Kind:** a false error in the checker (Python and Rust) · found with `bombe_chest` (2026-12-29)
+
+**STATUS — OPEN.** The asset states the result of the `fn`, so it is clean.
+
+```aitna
+fn s(r: Scalar) = disc(r)
+t = shape { part p = loft([s(1), s(2) |> move((0, 0, 1))]) ∖ cube(0.2) }
+```
+
+It gives `E-SORT '∖' mixes a Surface and a Solid`. The same call with `disc(1)` in place of `s(1)` is clean, and
+the evaluators build a solid for both. `extrude(s(1), 0.2)` is clean too.
+
+**Proposal.** Give a section from a `fn` with no stated result the sort of the body of the `fn`, as `extrude` does,
+or no sort. A sort that the checker does not know must not become an error.
+
+**Work-around.** State the result: `fn s(r: Scalar): Surface = disc(r)`.
+
+## AF-258 — `aitna review` accepts a flag that it does not know, and `--params` is one
+
+**STATUS — FIXED 2026-12-29 (#139).** Each subcommand refuses a flag that it does not know, and `review`
+reads `--params`. Before, `aitna review --json --params '{"open_top": 0.25}' chest.aitna`
+exited with 0 and printed the review of the DEFAULT params. `--bogus 3` and `--prams=1` did the same.
+`aitna export glb` reads `--params`, so an author expects it here. I compared four settings of the
+chest and got four equal reviews. Only the equal text showed that no setting was read.
+
+---
+
+## AF-259 — two far pieces in one part waste the texture atlas, and nothing says so
+
+**Kind:** a trap in the export · found with `bombe_chest` (2026-12-29)
+
+**STATUS — OPEN.** The two sides of a drawer were one part: two boards of 12 mm, 0.77 m apart. `Atlas::layout`
+groups the triangles by the part and by the axis of the normal. So the faces of the two boards that point up share one
+chart, and that chart spans the empty 0.77 m. With `--texel-size 0.2mm` the raster stopped at 4096 px, and
+its texels were 0.59 mm. With a part for each board, and the same surface, they are 0.24 mm.
+
+**Repro.** Export `part p = box((0, 0, 0), (0.012, 0.45, 0.15)) ∪ box((0.77, 0, 0), (0.782, 0.45, 0.15))` with a
+`pitch: 0.001` noise and `--texel-size 0.2mm`. The texels are 0.33 mm. Then export the two boxes
+as two parts: 0.22 mm.
+
+**Proposal.** The layout packs the separate pieces of a part as charts of their own, so no author has to know it.
+The texture work takes this as a change of its own, after the repair of Blender's atlas and the budget rule. It
+changes `aitna/bpy/bake.py` too. No lint is necessary then.
+
+**Work-around.** Make a part for each piece.
+
+---
+
 ## AF-244 — `smoothmin(a, b, k: 0)` blended by 0.05
 
 **Kind:** wrong geometry, silent, both kernels · found with the laws of the field algebra (2026-12-29)
@@ -6489,6 +6539,19 @@ false in Python. So a parameter that took `k` to 0 gave a jump: the bulge got sm
 at 0.05. An explicit 0 stays 0 now, and both realizers build `a ∪ b` for it, with no lattice. One part of the
 corpus changed, `smoothmin_probe.zero_k`. `generative_mesh_laws.py` holds the two laws: `k: 0` is the union,
 and a very small `k` goes to it.
+
+---
+
+## AF-245 — a cut moves a `scale:` pattern on the part that stays
+
+**Kind:** surprising, by the letter of the spec · found with the laws of the field algebra (2026-12-29)
+
+**STATUS — OPEN, untriaged.** Op-sem §3.8 reads `scale: s` as `s` repeats across the bounding box of the
+final part. So a cut at one end changes the box, and the grain moves on the other end. `pitch:` reads
+metres and does not move. The law CUT of `generative_field_laws.py` shows the two cases.
+
+**Proposed fix.** Say in the cheatsheet: use `pitch:` for a grain that must survive a cut. A box taken
+before the booleans is the other way, and it moves goldens.
 
 ---
 
@@ -6744,7 +6807,10 @@ standalone one-sided flat — it is invisible from behind". The cheatsheet calls
 
 **Kind:** the kernel refuses a legal program · Rust · found with the page "An inlay that breaks" (2026-12-30)
 
-**STATUS — OPEN, the cause is confirmed.** The program of the page, with its `pattern_no` from 0 to 50:
+**STATUS — FIXED 2026-12-30.** One calculation of a cut point serves both faces, and a cell that the kernel still
+refuses is the hull of its corners (RESEARCH, "A `fracture` lost its part"). 0 of 7,500 settings fail in
+`rust/aitna-core/tests/fracture_sweep.rs`, and 0 of the settings of the page below. Before the repair, the program of
+the page, with its `pattern_no` from 0 to 50:
 
 | pieces | the part is lost |
 |---|---|

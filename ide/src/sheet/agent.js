@@ -2,7 +2,7 @@
  * The sheet for the agent: the same engine and the same panel as the user's
  * sheet, answered as ONE contact-sheet image and one text row for each cell.
  */
-import { MAX_SHEET_CELLS, refuseValues, SHEET_MODES } from "./sampler.js";
+import { MAX_SHEET_CELLS, refuseValues, sheetMode, SHEET_MODES } from "./sampler.js";
 
 const TILE_W = 360, TILE_H = 270, GAP = 6;
 
@@ -15,7 +15,7 @@ export function sheetRow({ index, state, overrides, reason, warning }) {
 
 /** Check the arguments of `sample_sheet`. Answers `{ error }` or the full settings. */
 export function sheetRequest(input = {}, { params, locked, overrides }) {
-  const { count = 9, seed = 1, mode = "random", pin = {} } = input;
+  const { count = 9, seed = 1, mode = sheetMode(null, params), pin = {} } = input;
   if (!Number.isInteger(count) || count < 1 || count > MAX_SHEET_CELLS)
     return { error: `count must be a whole number from 1 to ${MAX_SHEET_CELLS}` };
   if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff)
