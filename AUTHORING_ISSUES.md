@@ -6723,7 +6723,7 @@ one-sided flat".
 `tools/docs/check.py` runs each program and each wrong line of `docs/language/` in both kernels. These are the
 differences between the cheatsheet and the kernels, and the compositions that do not build.
 
-## AF-364 — `animate` of a param is lost in a copy of the shape, with no message
+## AF-448 — `animate` of a param is lost in a copy of the shape, with no message
 
 **Kind:** a motion that is absent, with no message · found in the dish of `strike_craft` (2026-12-30)
 

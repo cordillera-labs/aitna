@@ -156,7 +156,7 @@ fn a_fresh_ship_holds_no_picture_and_a_rusted_one_stays_in_the_budget() {
 }
 
 /// The clip turns the turret, lifts its gun and spins the dish. A `spin` in a picked mast has
-/// its own `animate` line, and AF-364 shows how such a line can go with no message.
+/// its own `animate` line, and AF-448 shows how such a line can go with no message.
 #[test]
 #[cfg_attr(debug_assertions, ignore = "slow in debug: run with --release")]
 fn the_clip_moves_each_turret_and_the_dish() {

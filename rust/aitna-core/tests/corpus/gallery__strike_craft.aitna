@@ -524,26 +524,35 @@ mast_array = shape {
   finish lamp with: amber_lamp
 }
 
-# a dish that looks up and forward, on a short mast with a counterweight
+# a dish that looks up and forward, on a short mast. The head turns once in 4 s about the upright axis of its bearing
+let dish_head_at: Vec = (0, 0.55, 1.95)
+let dish_aim: angle = -0.62
+dish_head = shape {
+  part dish = group([revolve(polyline([(0.06, 0, 0.0), (0.45, 0, 0.09), (0.80, 0, 0.27), (1.02, 0, 0.46), (1.02, 0, 0.50), (0.99, 0, 0.50), (0.78, 0, 0.32), (0.44, 0, 0.13), (0.06, 0, 0.035), (0.06, 0, 0.0)])) |> rotx(dish_aim) |> move(dish_head_at)])
+  part feed = group([
+    place(ring(count: 3, radius: 0)) of { rod((0.80, 0, 0.36), (0.06, 0, 0.86), 0.013) }, cone(0.10, 0.18, 0.05) |> move((0, 0, 0.88)), rod((0, 0, 0.0), (0, 0, 0.16), 0.055)]) |> rotx(dish_aim) |> move(dish_head_at)
+  part lamp = sphere(0.03) |> move((0, 0, 1.0)) |> rotx(dish_aim, about: origin) |> move(dish_head_at)
+  part yoke = group([
+    block(0.30, 0.34, 0.34, 0.05) |> rotx(dish_aim, about: center) |> move(dish_head_at + (0, -0.105, -0.147)),
+    rod(dish_head_at + (0, 0, -0.38), dish_head_at + (0, 0, -0.20), 0.115), rod(dish_head_at + (0, 0, -0.46), dish_head_at + (0, 0, -0.30), 0.060)])
+  finish dish with: light_coat
+  finish feed with: pipe_metal
+  finish lamp with: amber_lamp
+  finish yoke with: frame_metal
+}
 mast_dish = shape {
-  let head_at: Vec = (0, 0.55, 1.95)
-  let aim: angle = -0.62
   part base = mast_collar()
   part bolts = mast_bolts()
   part post = group([
-    on_collar(rod((0, 0, 0.0), head_at + (0, -0.10, -0.17), 0.085)), mirror(axis:x) of { on_collar(rod((0.14, -0.07, 0.0), (0.05, 0.28, 1.05), 0.018)) },
-    block(0.30, 0.34, 0.34, 0.05) |> rotx(aim, about: center) |> move(head_at + (0, -0.105, -0.147))])
-  part dish = group([revolve(polyline([(0.06, 0, 0.0), (0.45, 0, 0.09), (0.80, 0, 0.27), (1.02, 0, 0.46), (1.02, 0, 0.50), (0.99, 0, 0.50), (0.78, 0, 0.32), (0.44, 0, 0.13), (0.06, 0, 0.035), (0.06, 0, 0.0)])) |> rotx(aim) |> move(head_at)])
-  part feed = group([
-    place(ring(count: 3, radius: 0)) of { rod((0.80, 0, 0.36), (0.06, 0, 0.86), 0.013) }, cone(0.10, 0.18, 0.05) |> move((0, 0, 0.88)), rod((0, 0, 0.0), (0, 0, 0.16), 0.055)]) |> rotx(aim) |> move(head_at)
-  part lamp = sphere(0.03) |> move((0, 0, 1.0)) |> rotx(aim, about: origin) |> move(head_at)
+    on_collar(rod((0, 0, 0.0), dish_head_at + (0, 0, -0.52), 0.085)), mirror(axis:x) of { on_collar(rod((0.14, -0.07, 0.0), (0.05, 0.28, 1.05), 0.018)) },
+    rod(dish_head_at + (0, 0, -0.58), dish_head_at + (0, 0, -0.39), 0.135) ∖ rod(dish_head_at + (0, 0, -0.47), dish_head_at + (0, 0, -0.30), 0.066)])
+  part head = dish_head()
+  joint scan = spin head to:(axis(segment(dish_head_at, dish_head_at + (0, 0, 1)))) -> a: angle in 0..tau rest: 0
   anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, -1), up: (0, -1, 0))
   finish base with: frame_metal
   finish bolts with: bare_metal
   finish post with: frame_metal
-  finish dish with: light_coat
-  finish feed with: pipe_metal
-  finish lamp with: amber_lamp
+  animate scan loop period: 4
 }
 
 # a sensor mast: a fairing with a ball of optics, a flat radar bar and two blade antennas
@@ -583,7 +592,7 @@ twin_cannon_gun = shape {
   finish barrels with: bare_metal
 }
 twin_cannon = shape {
-  param heading: angle in -3.2..3.2 = 0
+  param heading: angle in -4.3..4.3 = 0
   param lift: angle in 0..0.45 = 0
   let turn_to: angle = heading
   let lift_to: angle = lift
@@ -610,7 +619,7 @@ railgun_gun = shape {
   finish barrels with: pipe_metal
 }
 railgun = shape {
-  param heading: angle in -3.2..3.2 = 0
+  param heading: angle in -4.3..4.3 = 0
   param lift: angle in 0..0.45 = 0
   let turn_to: angle = heading
   let lift_to: angle = lift
@@ -636,7 +645,7 @@ missile_box_gun = shape {
   finish barrels with: pipe_metal
 }
 missile_box = shape {
-  param heading: angle in -3.2..3.2 = 0
+  param heading: angle in -4.3..4.3 = 0
   param lift: angle in 0..0.45 = 0
   let turn_to: angle = heading
   let lift_to: angle = lift
@@ -695,6 +704,8 @@ strike_craft = shape {
   param turret: Shape in <twin_cannon, railgun, missile_box> = twin_cannon
   param turret_heading: angle in -3.14..3.14 = 0
   param turret_lift: angle in 0..0.45 = 0.08
+  # the turret looks for a target: the clip swings it 63 degrees to each side of its heading, and lifts the gun
+  param search: angle in 0..tau = 0
 
   let c: Scalar = character
   let calm: Scalar = 1 - character
@@ -911,7 +922,7 @@ strike_craft = shape {
   anchor mast_port = frame(origin: (0, 1.78, mast_z), normal: (0, 0, 1), up: (0, 1, 0))
   anchor turret_port = frame(origin: (0, 1.45, turret_z), normal: (0, 0, -1), up: (0, 1, 0))
   attach mast to:mast_port by:foot
-  attach turret(heading: turret_heading, lift: turret_lift) to:turret_port by:foot
+  attach turret(heading: turret_heading + 1.1 * sin(search), lift: turret_lift + (0.42 - turret_lift) * sin(search) * sin(search)) to:turret_port by:foot
 
   let paint_base: Material = material(base_colour: faded(condition, base_of(livery)), metallic: 0.05, roughness: 0.48)
   let paint_block: Material = material(base_colour: faded(condition, block_of(livery)), metallic: 0.05, roughness: 0.48)
@@ -966,4 +977,5 @@ strike_craft = shape {
   finish mast_pad with: frame_metal
   finish turret_pad with: frame_metal
   animate atmosphere pingpong period: 12
+  animate search loop period: 6
 }
