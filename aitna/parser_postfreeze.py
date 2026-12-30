@@ -417,20 +417,20 @@ class Parser:
         self._reject_sign_line()
         raise ParseError(f"unexpected '{t.val or t.kind}' in shape body", t.line, t.col)
 
+    def kind_word(self) -> str:
+        """`kind_name ::= IDENT | SORT`, in its one spelling."""
+        t = self.peek()
+        if t.kind not in ("IDENT", "SORT"):
+            raise ParseError(f"expected IDENT, got '{t.val or t.kind}'", t.line, t.col)
+        return vocab.kind_name(self.next().val)
+
     def parse_param(self) -> A.Node:
         t = self.next()  # param
         nm = self.name_colon()
         # `kind_name ::= IDENT | SORT` (GRAMMAR_SPEC.md:429) — sort names are
         # CASE-INSENSITIVE here, so `param r: Distance` is legal and reads the
-        # same kind as `param r: distance`. This parser read `IDENT` alone until
-        # 2026-08-17 and refused the capitalized spelling the spec blesses, while
-        # the PEG and the Rust parser accepted it (AUTHORING_ISSUES AF-28). No
-        # corpus asset writes the form, so `same_source_equiv` never saw it.
-        kt = self.peek()
-        if kt.kind not in ("IDENT", "SORT"):
-            raise ParseError(f"expected IDENT, got '{kt.val or kt.kind}'",
-                             kt.line, kt.col)
-        kind = self.next().val
+        # same kind as `param r: distance` (AUTHORING_ISSUES AF-28, AF-360).
+        kind = self.kind_word()
         # `in <domain>` is optional: an omitted domain means the full math domain
         # for the kind (brief §12 / cheatsheet) — e.g. a continuously-spinning
         # `param spin: angle = 0`. Membership/W-RANGE checks simply don't fire.
@@ -689,7 +689,7 @@ class Parser:
             nt = self.peek()
             if nt.kind == "KEYARG":            # `name:` glued -> param form
                 dof_name = self.next().val
-                dof_kind = self.expect_kind("IDENT").val
+                dof_kind = self.kind_word()
                 if self.at_word("in"):
                     self.next(); dof_domain = self.parse_domain()
                 if self.peek().kind == "KEYARG" and self.peek().val == "rest":  # POST-FREEZE default
@@ -698,7 +698,7 @@ class Parser:
                 dof_name = self.expect_kind("IDENT").val
                 if self.at_sym(":"):           # param form: name : kind in domain rest: default
                     self.next()
-                    dof_kind = self.expect_kind("IDENT").val
+                    dof_kind = self.kind_word()
                     if self.at_word("in"):
                         self.next(); dof_domain = self.parse_domain()
                     if self.peek().kind == "KEYARG" and self.peek().val == "rest":  # POST-FREEZE default

@@ -1404,7 +1404,8 @@ joint   joint e = hinge fore to:elbow -> angle: angle in 0..2.4 rest: 0.6   (ind
           `ratio` = a fraction of a FULL turn (0→1 = one revolution, ×τ) — a `distance`/`length` on a
           hinge is a translation-on-rotation error (E-DOF; use `slide` for a linear stroke).
           Kind flows through arithmetic (`drive + 0.02` stays
-          ratio; `extend * stroke_len` with a typed length is an absolute stroke). If neither can be read
+          ratio; `extend * stroke_len` with a typed length is an absolute stroke), and a `fn` gives the
+          kind of its declared result (`fn reach(a: ratio): length = …`). If neither can be read
           off the expression the checker warns W-DOF-UNITS and the historic default applies — type the
           driver instead of guessing.)
         joint hub = spin rotor to:axle                                  (a wheel/rotor/turntable: a hinge whose

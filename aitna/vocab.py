@@ -16,6 +16,18 @@ PLASTIC = 1.3247179572447460         # plastic number — x³ = x + 1 (3-D propo
 SUPERGOLDEN = 1.4655712318767680     # supergolden ratio — x³ = x² + 1
 LEMNISCATE = 2.6220575542921198      # lemniscate constant ϖ — "π of the lemniscate"
 
+# the kinds of a `param`, a DOF and a numeric annotation
+KIND_NAMES = ("angle", "distance", "length", "count", "index", "scale", "ratio", "bool", "choice")
+
+
+def kind_name(word):
+    """The ONE spelling of a kind. `GRAMMAR_SPEC` makes sort names case-insensitive here, so
+    `Ratio` is `ratio`. A word that is no kind stays as it is. The parsers use it, so no
+    later stage compares two spellings (AF-28, AF-360)."""
+    low = word.lower() if word else word
+    return low if low in KIND_NAMES else word
+
+
 # named numeric constants usable as values (the checker suggests them via S-CONSTS,
 # the evaluator resolves them — so both MUST draw from this one table).
 CONSTS = {

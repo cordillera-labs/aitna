@@ -614,6 +614,13 @@ def p_fn(toks, i):           # 'fn' NAME '(' params? ')' (':' sort)? '=' body
     return (('fn', name, params, ret, b[0]), b[1])
 
 
+KINDS = ('angle', 'distance', 'length', 'count', 'index', 'scale', 'ratio', 'bool', 'choice')
+
+
+def kind_word(w):            # `Ratio` is `ratio` (the twin of `vocab.kind_name`)
+    return w.lower() if w and w.lower() in KINDS else w
+
+
 def p_param(toks, i):        # 'param' labeled_name kind ('in' domain)? ('=' expr)?
     # _binding_ann consumes `p:` (labeled_name) AND the following kind token
     # (kind_name reads exactly where a sort_ann would).
@@ -633,7 +640,7 @@ def p_param(toks, i):        # 'param' labeled_name kind ('in' domain)? ('=' exp
         if not rv:
             return None
         default = rv[0]; j = rv[1]
-    return (('param', name, kind, domain, default), j)
+    return (('param', name, kind_word(kind), domain, default), j)
 
 
 def p_domain(toks, i):       # range | '<' add (',' add)* '>'
@@ -812,7 +819,7 @@ def _dof(toks, i):
         if not rr:
             return None
         default = rr[0]; j = rr[1]
-    return (('dof', name, kind, domain, default), j)
+    return (('dof', name, kind_word(kind), domain, default), j)
 
 
 def p_animate(toks, i):

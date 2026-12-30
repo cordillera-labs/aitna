@@ -129,13 +129,35 @@ pub(crate) fn const_kind(name: &str) -> Option<&'static str> {
     }
 }
 
+/// The ONE spelling of a kind (`vocab.kind_name`). `GRAMMAR_SPEC` makes sort names
+/// case-insensitive here, so `Ratio` is `ratio`. A word that is no kind stays as it is. The
+/// parser uses it, so no later stage compares two spellings (AF-28, AF-360).
+pub fn kind_name(word: &str) -> String {
+    let low = word.to_ascii_lowercase();
+    if KIND_NAMES.contains(&low.as_str()) { low } else { word.to_string() }
+}
+
+/// The kinds of a `param`, a DOF and a numeric annotation.
+pub const KIND_NAMES: &[&str] =
+    &["angle", "distance", "length", "count", "index", "scale", "ratio", "bool", "choice"];
+
+/// `word` as a kind that decides the units of a DOF, or `None`.
+fn unit_kind(word: Option<&str>) -> Option<String> {
+    let k = kind_name(word?);
+    matches!(k.as_str(), "ratio" | "distance" | "length" | "angle").then_some(k)
+}
+
 /// Best-effort NUMERIC KIND of a coupled-DOF expression — the units-by-sort
 /// decider (opsem § joints): `ratio` → fraction, `distance`/`length` → absolute,
 /// `None` → undecidable. Mirrors the checker's numeric-sort arithmetic on the
 /// small DOF algebra: unitless literals coerce (`drive + 0.02` stays ratio),
 /// ratio×distance is a distance, distance/distance is a ratio. Anything opaque
-/// (fn calls, mixed kinds) → None.
-pub fn dof_expr_kind(body: &[Stmt], node: Option<&Expr>, depth: u32) -> Option<String> {
+/// (a `fn` with no result kind, a builtin, mixed kinds) → None. With `program` (the statements
+/// of the file), the call of a `fn` has the result kind that the `fn` declares; the shape body
+/// hides a `fn` of the file. The check of a `hinge` gives `None`: it refuses a proven conflict
+/// only, and `rope(c) / 0.028` is a length over a radius that the author wrote as a bare
+/// number, so it is an angle.
+pub fn dof_expr_kind(body: &[Stmt], node: Option<&Expr>, depth: u32, program: Option<&[Stmt]>) -> Option<String> {
     let node = node?;
     if depth > 24 {
         return None;
@@ -151,12 +173,8 @@ pub fn dof_expr_kind(body: &[Stmt], node: Option<&Expr>, depth: u32) -> Option<S
                         return kind.clone();
                     }
                     StmtKind::Let { name, ann, value } if name == id => {
-                        return match ann.as_deref() {
-                            Some(a @ ("ratio" | "distance" | "length" | "angle")) => {
-                                Some(a.to_string())
-                            }
-                            _ => dof_expr_kind(body, Some(value), depth + 1),
-                        };
+                        return unit_kind(ann.as_deref())
+                            .or_else(|| dof_expr_kind(body, Some(value), depth + 1, program));
                     }
                     // A name bound by ANOTHER joint's independent DOF declaration
                     // (`-> trolley_pos: distance in …` introduces a driver param).
@@ -176,9 +194,16 @@ pub fn dof_expr_kind(body: &[Stmt], node: Option<&Expr>, depth: u32) -> Option<S
             }
             const_kind(id).map(str::to_string)
         }
+        ExprKind::Call { head, .. } => {
+            let ExprKind::Name(head) = &head.kind else { return None };
+            body.iter().chain(program?).find_map(|m| match &m.kind {
+                StmtKind::Fn { name, ret, .. } if name == head => Some(unit_kind(ret.as_deref())),
+                _ => None,
+            })?
+        }
         ExprKind::Bin(op, l, r) => {
-            let a = dof_expr_kind(body, Some(l), depth + 1);
-            let b = dof_expr_kind(body, Some(r), depth + 1);
+            let a = dof_expr_kind(body, Some(l), depth + 1, program);
+            let b = dof_expr_kind(body, Some(r), depth + 1, program);
             bin_kind(op, a, b)
         }
         _ => None,
@@ -243,10 +268,11 @@ pub fn decide_units(
     dof_kind: Option<&str>,
     dof_expr: Option<&Expr>,
     body: &[Stmt],
+    program: &[Stmt],
 ) -> (&'static str, Option<String>) {
     let k = match dof_kind {
         Some(s) if !s.is_empty() => Some(s.to_string()),
-        _ => dof_expr.and_then(|e| dof_expr_kind(body, Some(e), 0)),
+        _ => dof_expr.and_then(|e| dof_expr_kind(body, Some(e), 0, Some(program))),
     };
     let kd = k.as_deref();
     if kd.is_some_and(|k| RATIO_KINDS.contains(&k)) {
@@ -304,10 +330,10 @@ mod tests {
             "}\n",
         ));
         assert_eq!(
-            dof_expr_kind(&body, dof_expr(&body), 0).as_deref(),
+            dof_expr_kind(&body, dof_expr(&body), 0, None).as_deref(),
             Some("ratio")
         );
-        assert_eq!(decide_units("slide", None, dof_expr(&body), &body).0, "fraction");
+        assert_eq!(decide_units("slide", None, dof_expr(&body), &body, &[]).0, "fraction");
     }
 
     #[test]
@@ -323,10 +349,10 @@ mod tests {
             "}\n",
         ));
         assert_eq!(
-            dof_expr_kind(&body, dof_expr(&body), 0).as_deref(),
+            dof_expr_kind(&body, dof_expr(&body), 0, None).as_deref(),
             Some("distance")
         );
-        assert_eq!(decide_units("slide", None, dof_expr(&body), &body).0, "absolute");
+        assert_eq!(decide_units("slide", None, dof_expr(&body), &body, &[]).0, "absolute");
     }
 
     #[test]
@@ -342,7 +368,7 @@ mod tests {
             "}\n",
         ));
         assert_eq!(
-            dof_expr_kind(&body, dof_expr(&body), 0).as_deref(),
+            dof_expr_kind(&body, dof_expr(&body), 0, None).as_deref(),
             Some("ratio")
         );
     }

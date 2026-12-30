@@ -86,6 +86,8 @@ PROBES = {
                       '  part b2 = cube(1) |> rotz(q)\n}\n',
     # unary/op-spelling guard: `-` must parse as Unary("neg"), and BOTH the `∂`
     # glyph and the `boundary` keyword as Unary("∂"), in all three parsers.
+    'kind_case':      's = shape {\n  param r: Ratio in 0..1 = 0.5\n  let d: Distance = r\n  part b = cube(d)\n'
+                      '  joint j = hinge b to:(pivot((0, 0, 0), about: (0, 0, 1))) -> a: Angle in 0..1 rest: 0\n}\n',
     'neg_op':         's = shape {\n  param lean: angle in -0.5..0.5 = -0.2\n  part b = cube(1)\n}\n',
     'boundary_op':    's = shape {\n  part a = cube(1)\n  let e1 = boundary(a)\n  let e2 = ∂ a\n}\n',
     # ratio (%) flag guard: the `%` suffix must survive as a RATIO in all three

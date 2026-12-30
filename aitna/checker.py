@@ -271,7 +271,16 @@ PARAM_KIND_SORT = {
     "angle": ANGLE, "distance": DISTANCE, "length": LENGTH, "count": COUNT,
     "index": INDEX, "scale": SCALE, "ratio": RATIO, "bool": BOOL, "choice": SCALAR,
 }
-PARAM_KINDS = set(PARAM_KIND_SORT)
+_ANN_FOLD = {k.lower(): v for k, v in ANN_SORT.items()}
+
+
+def ann_sort(name):
+    """The sort of an annotation, or None for an unknown word. Sort names are
+    case-insensitive, so `solid` is `Solid` (cheatsheet, AF-360)."""
+    return _ANN_FOLD.get(name.lower())
+
+
+PARAM_KINDS = set(PARAM_KIND_SORT)        # the words of `vocab.KIND_NAMES`
 # ---- appearance (§ materials) ----
 # `material` channels: COLOR channels accept a Vec (rgb in 0..1) OR a Texture;
 # UNIT channels are a number in [0,1]; ior/emission_strength are non-negative.
@@ -845,7 +854,7 @@ class Checker:
         # geometry whose row we actually know).
         if not ann:
             return ANY
-        srt = ANN_SORT.get(ann)
+        srt = ann_sort(ann)
         # agent-plans/2026-07-29-numeric-sorts.md Phase D (numeric-sort enforcement slice,
         # ratified DECISIONS.md 2026-07-29): a `fn` param/return annotation
         # tries BOTH kind tables, exactly as `_mint_let_sort` does for `let` —
@@ -884,7 +893,7 @@ class Checker:
     def check_let_ann(self, st: A.LetStmt, ty: Type):
         if not st.ann:
             return
-        want = ANN_SORT.get(st.ann)
+        want = ann_sort(st.ann)
         if want is None or ty.sort in ("Any",):
             return
         # group typed as Solid, etc.
@@ -969,7 +978,7 @@ class Checker:
         lets are outside this fix) and "choice" (→ SCALAR, a harmless no-op
         mint, same as an untagged literal)."""
         if st.ann:
-            srt = ANN_SORT.get(st.ann)
+            srt = ann_sort(st.ann)
             if srt is None:
                 srt = PARAM_KIND_SORT.get(st.ann)
             if srt in NUMERIC:
@@ -1567,7 +1576,8 @@ class Checker:
                 continue
             if st.jkind not in ("slide", "travel"):
                 continue
-            units, kind = _units.decide_units(st.jkind, st.dof_kind, st.dof_expr, sd)
+            units, kind = _units.decide_units(st.jkind, st.dof_kind, st.dof_expr, sd,
+                                              self._top_fns.values())
             if kind is None:
                 self.err("W-DOF-UNITS",
                          f"can't tell whether this {st.jkind}'s DOF is a FRACTION of its "
@@ -3841,7 +3851,7 @@ class Checker:
         spelling reached neither: the RD parser refused it outright and the Rust
         checker parsed it but bound a weaker kind, so a kind-aware gate stayed
         silent (AUTHORING_ISSUES AF-28)."""
-        return kind if kind in PARAM_KINDS else kind.lower()
+        return vocab.kind_name(kind)
 
     def check_param(self, st: A.ParamStmt):
         _written = st.kind                      # echo the author's spelling

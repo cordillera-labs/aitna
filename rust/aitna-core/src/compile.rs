@@ -5090,7 +5090,7 @@ fn eval_direct_joints<'a>(
         // UNITS BY SORT (uses the RAW dof_kind + dof_expr, before backfill).
         let mut dof_units: Option<&str> = None;
         if travel || jkind == "slide" {
-            let (u, _) = units::decide_units(jkind, dof_kind_raw.as_deref(), dof_expr, body);
+            let (u, _) = units::decide_units(jkind, dof_kind_raw.as_deref(), dof_expr, body, env.file_stmts());
             dof_units = Some(u);
             if jkind == "slide" && u == "fraction" {
                 let len = (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).sqrt();

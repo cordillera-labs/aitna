@@ -1498,6 +1498,52 @@ def test_revolve_flat_fold():
        isinstance(squash, G.Revolve), str(type(squash)))
 
 
+KIND_PLACES = {
+    "param": "  param out: KIND in 0..1 = 0.5\n JOINT -> s = out\n",
+    "let": "  let out: KIND = 0.5\n JOINT -> s = out\n",
+    "let in an expression": "  param d: ratio in 0..1 = 0.5\n  let out: KIND = 0.5\n JOINT -> s = out * d\n",
+    "dof": " JOINT -> s: KIND in 0..1 rest: 0.5\n",
+    "fn result": "  fn f(x: ratio): KIND = x\n JOINT -> s = f(0.5)\n",
+    "fn argument": "  fn f(x: KIND): KIND = x\n  let out = f(0.5)\n JOINT -> s = out\n",
+}
+
+
+def test_one_spelling_of_a_sort():
+    """AF-360: `Ratio` and `ratio` are one kind in each place, for the checker and the build."""
+    from aitna import checker
+    joints = {
+        "slide": "  joint j = slide seg to:(segment((0, 0, 0), (0, 0, 0.13)))",
+        "travel": "  joint j = travel seg to:(polyline([(0, 0, 0), (0, 3, 0)]))",
+        "hinge": "  joint j = hinge seg to:(pivot((0, 0, 0), about: (0, 0, 1)))"}
+
+    def read(src):
+        nodes = parse(src)
+        sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
+        codes = sorted(d.code for d in checker.check_text(src, "t").diagnostics)
+        return codes, E.dof_values(sd, {}, parse(src), ".")["j"]
+
+    for place, body in KIND_PLACES.items():
+        for jk, joint in joints.items():
+            for kind in ("ratio", "distance", "length", "angle", "count", "scale"):
+                src = "t = shape {\n  part seg = cube(0.1)\n" + body.replace(" JOINT", joint) + "}\n"
+                a, b = (read(src.replace("KIND", k)) for k in (kind, kind.capitalize()))
+                ok(f"one spelling: {kind} in a {place} of a {jk}", a == b, f"{a} {b}")
+    # a declared result kind of a `fn` decides the units: 0.5 of a rail of 0.13
+    src = ("fn f(x: ratio): Ratio = x\nt = shape {\n  part seg = cube(0.1)\n" + joints["slide"]
+           + " -> s = f(0.5)\n}\n")
+    codes, got = read(src)
+    ok("the result kind of a top-level fn decides the units",
+       "W-DOF-UNITS" not in codes and abs(got - 0.065) < 1e-12, f"{codes} {got}")
+    # a length over a bare radius is an angle, so a hinge does not refuse it
+    src = ("t = shape {\n  part seg = cube(0.1)\n  fn rope(x: ratio): distance = x\n" + joints["hinge"]
+           + " -> a = rope(0.5) / 0.028\n}\n")
+    ok("a fn result over a number is no proven conflict", "E-DOF" not in read(src)[0])
+    for a, b in (("Solid", "solid"), ("Path", "path"), ("Material", "material"), ("Bool", "bool")):
+        got = [sorted(d.code for d in checker.check_text(
+            f"t = shape {{\n  let r: {w} = 3\n  part p = cube(1)\n}}\n", "t").diagnostics) for w in (a, b)]
+        ok(f"one spelling: a let of {b}", got[0] == got[1], str(got))
+
+
 def test_dof_units_by_sort():
     # UNITS BY SORT (opsem § joints, aitna.units — the r25 fix-loop finding: two
     # independent cold authors assumed a slide's `s` was a fraction of its rail):
@@ -7812,6 +7858,7 @@ CASES = (
     test_file_scope_fn,
     test_halfspace_prim,
     test_revolve_flat_fold,
+    test_one_spelling_of_a_sort,
     test_dof_units_by_sort,
     test_const_shadowing_flip,
     test_callable_shadow_refused,

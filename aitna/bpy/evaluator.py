@@ -7214,7 +7214,8 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
         # keyframes/export and the instancing rescale all inherit it unchanged.
         dof_units = None
         if st.jkind in ("slide", "travel"):
-            dof_units, _ = _units.decide_units(st.jkind, st.dof_kind, st.dof_expr, sd)
+            dof_units, _ = _units.decide_units(st.jkind, st.dof_kind, st.dof_expr, sd,
+                                                 env.outer.nodes if env.outer else ())
             if st.jkind == "slide" and dof_units == "fraction":
                 alen = math.sqrt(sum(c * c for c in axis))
                 dof_value *= alen                # fraction of the rail → distance

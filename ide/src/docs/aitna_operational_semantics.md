@@ -1839,8 +1839,11 @@ undecidable       → historic default (slide: absolute, travel: fraction) + W-D
 The kind is read from the DOF annotation (independent form), else inferred from
 the coupled expression's numeric-kind arithmetic (a bare driver param carries its
 kind; unitless literals coerce, so `drive + 0.02` stays ratio; ratio × distance
-is a distance; distance / distance is a ratio; anything opaque — fn calls, mixed
-kinds — is undecidable). The decider is SINGLE-SOURCED (`aitna.units`), consumed
+is a distance; distance / distance is a ratio; the call of a `fn` has the result kind
+that the `fn` declares; anything opaque — a `fn` with no result kind, a `fn` of an import,
+a builtin, mixed kinds — is undecidable). A kind has one meaning in each spelling: `Ratio`
+is `ratio` (GRAMMAR_SPEC, `kind_name`). The `E-DOF` check of a hinge does not read a `fn`:
+it refuses a proven conflict only, and `rope(c) / 0.028` can be a length over a radius. The decider is SINGLE-SOURCED (`aitna.units`), consumed
 by both the checker's W-DOF-UNITS and the evaluator, so the warning and the
 behavior cannot disagree. Scaling happens at the joint-row source (fraction
 slides multiply by |axis|; absolute travels divide by arc length), so

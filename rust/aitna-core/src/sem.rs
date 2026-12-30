@@ -601,6 +601,8 @@ struct Sem {
     /// `fn_params`) — the port of `checker.py::_top_fns` / `_block_fns` /
     /// `_block_lets`.
     top_fns: HashMap<String, Vec<String>>,
+    /// Those `fn`s as statements: [`units::dof_expr_kind`] reads the result kind of one.
+    top_fn_stmts: Vec<Stmt>,
     block_fns: Vec<HashMap<String, Vec<String>>>,
     block_lets: Vec<HashMap<String, Expr>>,
     /// The source spans of the easing-word `Name`s at an Ease position of the
@@ -710,6 +712,7 @@ impl Sem {
             shape_body: None,
             top_lets: HashMap::new(),
             top_fns: HashMap::new(),
+            top_fn_stmts: Vec::new(),
             block_fns: Vec::new(),
             block_lets: Vec::new(),
             ease_words: HashSet::new(),
@@ -894,6 +897,7 @@ impl Sem {
                     self.top_lets.insert(name.clone(), value.clone());
                 }
                 StmtKind::Fn { name, params, .. } => {
+                    self.top_fn_stmts.push(st.clone());
                     self.top_fns
                         .insert(name.clone(), params.iter().map(|(p, _)| p.clone()).collect());
                 }
@@ -4098,7 +4102,7 @@ impl Sem {
                 // off `crate::units`, not a local re-derivation.
                 let k = dof_kind
                     .clone()
-                    .or_else(|| units::dof_expr_kind(body, dof_expr, 0));
+                    .or_else(|| units::dof_expr_kind(body, dof_expr, 0, None));
                 if let Some(k) = &k {
                     if k == "distance" || k == "length" {
                         self.err(
@@ -4116,7 +4120,7 @@ impl Sem {
             if jkind != "slide" && jkind != "travel" {
                 continue;
             }
-            let (units, kind) = units::decide_units(jkind, dof_kind.as_deref(), dof_expr, body);
+            let (units, kind) = units::decide_units(jkind, dof_kind.as_deref(), dof_expr, body, &self.top_fn_stmts);
             match kind {
                 None => {
                     let default = if units == "absolute" {
@@ -11594,12 +11598,6 @@ fn shape_ref(node: &Expr) -> Option<(Option<String>, String)> {
 /// read it) rather than worked around locally, matching the reference
 /// exactly; `choice` resolves to its set's elem, SCALAR here (the reference's
 /// own fallback) since Rust's Dof/Param nodes don't carry a choice set.
-/// The `kind_name` words, exactly as `checker.PARAM_KINDS` holds them (all
-/// lowercase). Used to decide whether a spelling needs case normalization.
-const PARAM_KIND_WORDS: &[&str] = &[
-    "angle", "distance", "length", "count", "index", "scale", "ratio", "bool", "choice",
-];
-
 fn param_kind_sort(kind: &str) -> &'static str {
     param_kind_sort_opt(kind).unwrap_or(SCALAR)
 }
@@ -11618,9 +11616,7 @@ fn param_kind_sort_opt(kind: &str) -> Option<&'static str> {
     // `param_kind_sort`'s fallback: a kind-aware gate that should fire stayed
     // silent (AUTHORING_ISSUES AF-28). The reference does the same normalization
     // in `Checker._param_kind_key`.
-    let lowered = kind.to_ascii_lowercase();
-    let kind: &str = if PARAM_KIND_WORDS.contains(&kind) { kind } else { &lowered };
-    Some(match kind {
+    Some(match units::kind_name(kind).as_str() {
         "angle" => ANGLE,
         "distance" => DISTANCE,
         "length" => LENGTH,
@@ -11650,33 +11646,34 @@ fn appearance_ann_ok(want: &str, ty: &Type) -> bool {
 /// `ANN_SORT` (checker.py 251): a `let`/`fn` sort-annotation NAME → the internal
 /// sort it asserts. Most are identity; the aliases (`Float`/`Int`→Scalar,
 /// `Vec3`/`Vec2`→Vec) and the non-geometry entries mirror the reference table.
+/// Sort names are case-insensitive, so `solid` is `Solid` (cheatsheet, AF-360).
 /// Returns `None` for an unknown annotation (no check fires).
 fn ann_sort(ann: &str) -> Option<&'static str> {
     use crate::types::*;
-    Some(match ann {
-        "Solid" => SOLID,
-        "Surface" => SURFACE,
-        "Path" => PATH,
-        "Point" => POINT,
-        "Frame" => FRAME,
-        "FrameSet" => FRAMESET,
-        "Group" => GROUP,
-        "Shape" => "Shape",
-        "Vec3" | "Vec2" | "Vec" => VEC,
-        "Float" | "Int" => SCALAR,
-        "Bool" => BOOL,
-        "Anchor" => ANCHORV,
-        "Ease" => EASE,
-        "Material" => MATERIAL,
-        "Texture" => TEXTURE,
-        "String" => STRING,
-        "Distance" => DISTANCE,
-        "Angle" => ANGLE,
-        "Scale" => SCALE,
-        "Ratio" => RATIO,
-        "Length" => LENGTH,
-        "Count" => COUNT,
-        "Index" => INDEX,
+    Some(match ann.to_ascii_lowercase().as_str() {
+        "solid" => SOLID,
+        "surface" => SURFACE,
+        "path" => PATH,
+        "point" => POINT,
+        "frame" => FRAME,
+        "frameset" => FRAMESET,
+        "group" => GROUP,
+        "shape" => "Shape",
+        "vec3" | "vec2" | "vec" => VEC,
+        "float" | "int" => SCALAR,
+        "bool" => BOOL,
+        "anchor" => ANCHORV,
+        "ease" => EASE,
+        "material" => MATERIAL,
+        "texture" => TEXTURE,
+        "string" => STRING,
+        "distance" => DISTANCE,
+        "angle" => ANGLE,
+        "scale" => SCALE,
+        "ratio" => RATIO,
+        "length" => LENGTH,
+        "count" => COUNT,
+        "index" => INDEX,
         _ => return None,
     })
 }

@@ -989,6 +989,11 @@ impl<'a> Env<'a> {
         std::mem::take(&mut self.skips)
     }
 
+    /// The top-level statements of the file, or none for a bare shape.
+    pub fn file_stmts(&self) -> &'a [Stmt] {
+        self.file_program.unwrap_or(&[])
+    }
+
     /// Register the program's TOP-LEVEL `let`/`def` bindings as a file scope (the
     /// reference `_file_scope`), so a shape body can reference a top-level
     /// `let steel = material(…)`. Body bindings keep priority (only fills names

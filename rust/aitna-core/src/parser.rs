@@ -17,6 +17,7 @@ use crate::ast::{Block, Dof, Domain, Expr, ExprKind, NamedTag, Stmt, StmtKind};
 use crate::lexer::{lex, LexError};
 use crate::signcall;
 use crate::token::{Op, Span, Tok};
+use crate::units::kind_name;
 
 /// A parse failure: either a lexing error or a grammar reject. Both carry a
 /// LOCATED byte span so a caller can render a full diagnostic (code + message +
@@ -1159,7 +1160,7 @@ peg::parser! {
             lo:position!() kw("param") b:binding_ann()
             domain:(kw("in") d:domain() { d })?
             default:(op(Op::Eq) e:expr() { e })? hi:position!() {
-                StmtKind::Param { name: b.0, kind: b.1, domain, default }.spanned(span_of(spans, lo, hi))
+                StmtKind::Param { name: b.0, kind: b.1.as_deref().map(kind_name), domain, default }.spanned(span_of(spans, lo, hi))
             }
 
         rule domain() -> Domain =
@@ -1269,7 +1270,7 @@ peg::parser! {
             b:binding_ann() k:dof_extra(b.1.is_none())
             domain:(kw("in") d:domain() { d })?
             rest:(lbl("rest") e:expr() { e })? {
-                Dof::Param { name: b.0, kind: b.1.or(k), domain, rest }
+                Dof::Param { name: b.0, kind: b.1.or(k).as_deref().map(kind_name), domain, rest }
             }
         // an extra bare kind token (NAME/SORT, not `in`), only when the binding
         // carried no annotation slot yet
