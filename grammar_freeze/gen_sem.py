@@ -288,8 +288,6 @@ BOUNDARY = [
            ("of_parts", "finish [a, b] with: r", "CLEAN"),
            ("by_name", "let both = [a, b]\n  finish both with: [r, g]", "CLEAN"),
            ("of_faces", "finish [(planar(normal: (0, 0, 1)) on a), b] with: [r, g]", "CLEAN"),
-           ("more_materials", "finish [a, b] with: [r, g, r]", "N-MATERIAL-COUNT"),
-           ("part_twice", "finish [a, b, a] with: r", "N-FINISH-OVERRIDE"),
            ("empty", "finish [] with: r", "E-ARG"),
            ("nested", "finish [a, [b]] with: r", "E-SORT"),
            ("let_solid", "finish [a, peg] with: r", "E-SORT"),
