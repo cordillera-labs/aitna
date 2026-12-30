@@ -163,7 +163,11 @@ high as they are wide. To keep a length, write it after the `scale`.
 Each transform requires its arguments: `rotate` takes two, each other transform takes
 one, and `scale` takes one factor or one VECTOR of factors. `extrude` requires its
 height. The checker refuses a missing argument, and the evaluator refuses it with the
-same text (`E-ARG`).
+same text (`E-ARG`). The axis of `rotate` is a VECTOR or a `Frame`. Another sort is
+`E-SORT`, and so is the word `x`, `y` or `z` when no declaration has that name.
+
+One number is no VECTOR: `move(1)`, `frame(normal: 1)` and `segment(1, p)` are `E-SORT`. One
+number is a uniform size or step only in `scale`, in the size of a `cube` and in the `gap:` of a `grid`.
 
 **Rotation pivot (ratified DECISIONS.md 2026-08-15).** `rotx`/`roty`/`rotz`/
 `rotate` rotate about the world origin. `about: p` names a pivot POINT `p` and
@@ -715,7 +719,7 @@ comment at the sweep typing rule in the checker).
 `radial/grid/linear/place/connect/mirror` preserve the element row and return a
 `Group{Uniform}` (for the array family) or `Group` (`mirror`). `ring` →
 `FrameSet`. `place fs of {e}` → `Group(τ_e){Uniform}`. `connect ra rb with strut`
-→ `Group(Solid){Uniform}`. Detail ops (`panelize`/`greeble`/`inset`) require a
+→ `Group(Solid){Uniform}`; an operand that is no `FrameSet` is `E-SORT`. Detail ops (`panelize`/`greeble`/`inset`) require a
 `Surface{Planar}` host and return `Group(Solid)`; the host row is unchanged.
 
 A list `of [a, b, …]` gives copy *i* the element `i mod len`. The elements are all shapes or
@@ -774,7 +778,7 @@ hull  : Group | value… → Solid{Faces,Edges}   (one or more operands)
   `z = c`. A flat primitive, `circle` and `rect` have the level 0. A point has the level `z`,
   and a list, a `Group`, a `weld`, a boolean, a path through points and a `hull` have the level
   that all their items share. `move((x, y, z))` adds `z`. `rotz`, `round`, `bevel`, `offset`,
-  `double_sided` and `fill` keep the level, and `scale` multiplies it. `radial`, `grid`, `map`,
+  `double_sided` (of a Surface; another sort is `E-SORT`) and `fill` keep the level, and `scale` multiplies it. `radial`, `grid`, `map`,
   `mirror(axis: x | y)` and a `linear` with no z step keep the level of their body. A `let`, a
   block and a `fn` of the file are read through. Each z must be a number that the text states,
   or arithmetic on such numbers. A `param`, a DOF and a binder are not such numbers. Every
@@ -1296,8 +1300,8 @@ an operand (`S`, `C`, or `U` for unresolved). The checker types:
 | `remap(t, lo, hi)` | the payload of `t` | — |
 
 `S ∘ U = U` because the grey embedding `g(s) = (s, s, s)` is linear, so the consuming slot
-still resolves the sum either way. The `mix` ends follow the `+` row. `t / k` and a unary
-`-t` are `E-SORT`. In `smoothstep`, `clamp` and `remap` the field is the FIRST positional
+still resolves the sum either way. The `mix` ends follow the `+` row. `-t` is `t * -1`, and
+`t / k` is `E-SORT`. In `smoothstep`, `clamp` and `remap` the field is the FIRST positional
 argument and `lo`, `hi` are numbers: a Texture in either bound is `E-SORT`, and an arity
 other than three positionals, or any named argument, is `E-ARG`. The field is a FIELD: a
 number or a Vec3 in first position is one value, so the map of it is a constant, and the
@@ -2039,7 +2043,8 @@ length), and either takes a **Frame** (`frame`/`pivot`/`@center`/`path @ t`/
 never a silent subtype. A Frame
 supplies **pivot = origin, axis = normal** (the default DOF axis). `frame.normal`/
 `.up`/`.right` select a specific basis axis (each a 1-D directed line through the
-origin), so a **2-DOF construction on one part = two hinges sharing ONE frame**
+origin). Where a VECTOR is needed, such a member gives its direction, a unit vector: `move(f.up * 0.1)`,
+`f.normal.z`, `frame(normal: f.up)`. The value is the f64 lowering. So a **2-DOF construction on one part = two hinges sharing ONE frame**
 (origin auto-shared, two orthogonal axes). `pivot (p) about:(v)` is sugar for
 `frame origin:(p) normal:(v)`. Both build a Frame value — the renderer reads the
 same `(pivot, axis)` from either anchor form.
@@ -3160,7 +3165,8 @@ for agents (an agent-forward language), ASCII twins serve human keyboards and
 autoreplace. SCOPING: constants resolve LAST, at
 the root scope — a declared name (param / let / DOF) at any scope SHADOWS a
 constant of the same name (Env.lookup: locals → params → cache → defs → outer →
-CONSTS), so a program means what its author declared. Creating such a shadow is
+CONSTS), so a program means what its author declared. One file, one shape and one
+block declare each name ONE time (`E-BIND`); only the joints have names of their own. Creating such a shadow is
 itself warned (W-NAME-CONST): a scope where `pi` isn't π taxes every later reader.
 An operation head is never captured (E-SHADOW-HEAD, RATIFIED by Alex 2026-10-21):
 a CALLABLE binding may not take a head's name. The callable forms are a `fn` (a
