@@ -7,6 +7,9 @@
  * vertical move for the page (`touch-action: pan-y`) and cancels the pointer. A sideways
  * move changes the value, from where it is: a touch alone never moves it. The keyboard and
  * a screen reader still use the input. The IDE and the embeddable viewer use this.
+ *
+ * Escape during a drag, of a finger or of a mouse, returns the first value. The rest of that
+ * drag then changes nothing.
  */
 const INTENT = 8;                          // pixels to the side before a drag starts
 
@@ -16,6 +19,37 @@ export function slideTrack(input, onStart = () => {}) {
   track.className = "slide";
   track.append(input);
   let drag = null;
+  let first = null;                        // the value at the start, while a pointer is down
+  let cancelled = false;
+  const onKey = (e) => {
+    if (e.key !== "Escape" || cancelled || input.value === first) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    input.value = first;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    cancelled = true;
+  };
+  const release = (e) => {
+    if (e.type === "blur" && e.target !== window) return;     // an element lost the focus, not the page
+    window.removeEventListener("keydown", onKey, true);
+    for (const type of ["pointerup", "pointercancel", "blur"]) window.removeEventListener(type, release, true);
+    if (cancelled) input.value = first;
+    first = null;
+    // The browser sends its last `input` and `change` after the release.
+    setTimeout(() => { if (first === null) cancelled = false; });
+  };
+  track.addEventListener("pointerdown", (e) => {
+    if (e.button || first !== null || input.disabled) return;
+    first = input.value;
+    cancelled = false;
+    window.addEventListener("keydown", onKey, true);
+    for (const type of ["pointerup", "pointercancel", "blur"]) window.addEventListener(type, release, true);
+  }, true);
+  track.addEventListener("input", (e) => {
+    if (!cancelled) return;
+    e.stopImmediatePropagation();
+    if (first !== null) input.value = first;
+  }, true);
   track.addEventListener("pointerdown", (e) => {
     if (e.target !== track || e.button || drag || input.disabled) return;     // a mouse reaches the input itself
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY, on: false };
