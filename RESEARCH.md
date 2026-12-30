@@ -6589,6 +6589,10 @@ mistakes gave a value from another scope (AF-320), and only one of them can pani
 - **A test with one name for one value cannot see it.** Give the file, the shape and the
   binder the SAME name with three values. No program of the corpus does that, so all gates
   were green. `HOLDS` in `aitna/test_naming_law.py` has twelve such pairs.
+- **A walk of the source tree has the same duty.** The browser's edits follow a name to its
+  literal with no `Env`. They did not move the scope, and a `param` or a closure parameter did
+  not hide the `let` of the file (AF-321). `find_let` returns the value AND its scopes. In
+  Python, a closure records no end span: `bound_inside` asks the nodes in it.
 
 ## A shared sort for cold call sites saves little of the wasm download (2026-12-29)
 

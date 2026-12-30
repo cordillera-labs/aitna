@@ -6855,3 +6855,41 @@ older than 0.2.0. The Python kernel was correct.
 3. **The items of a file-level list of colours** read the shape in the same way.
 4. **A named easing curve.** `let mine: Ease = bezier(k, 0, 1, k)` read the `k` of the shape,
    and a curve of an imported file did too.
+
+## AF-321 — an edit in the browser can change a number of another scope
+
+**Kind:** a wrong edit of the source with no message · both kernels, `rewrite.rs` and
+`rewrite.py` · found 2026-12-30 by a check of the readers that AF-320 left open
+
+**STATUS — FIXED (2026-12-30).** `grammar_freeze/rewrite_ref.py` (`scope_cases`) and
+`grammar_freeze/edit_ref.py` hold the cases, and the Rust tests compare both kernels on them.
+
+1. **A name was followed into the wrong scope.** With `let d = 5` and `let v = (0, 0, d)` in the
+   file and `let d = 0.3` in the shape, a drag of `cube(d) |> move(v)` changed the 0.3.
+2. **Only a `let` hid a name.** For a `param d`, a part `d` or a closure parameter `d`, a drag of
+   `move((0, 0, d))` changed the `let d` of the file. The edit now refuses, as it does for each
+   name that has no literal.
+3. **An operand could leave the closure that binds its names.** With a `let d` in the file,
+   `name_operand` on `cube(d)` in `of { d: index -> … }` made a `let` that reads the `d` of the
+   file. The edit now refuses. With no `let d` in the file, the checker refused it before.
+
+## AF-322 — a value with the name `x`, `y` or `z` is a number for the checker
+
+**Kind:** a false error · both checkers · found 2026-12-30 with the check of AF-321
+
+**STATUS — OPEN, untriaged.** The checker refuses this file, and `aitna compile` builds it:
+
+```
+let z: Solid = cube(1)
+s = shape {
+  part p = z |> move((1, 0, 0))
+}
+```
+
+The message is "`move` moves a shape, a path, a surface or a frame, not a number". `infer_name`
+(`sem.rs`) and `_inf_Name` (`checker.py`) return a number for these three names before they look
+for a declaration, because `axis: x` is written so.
+
+**Proposed fix.** Look for a declaration first, and keep the axis word for an `axis:` argument.
+Then run the corpus: a `fn` parameter `x: length` gets its own sort there, and a rule that did not
+fire before can fire.

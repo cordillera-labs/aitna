@@ -126,7 +126,7 @@ fn walk_domain<'a>(domain: &'a Domain, out: &mut Vec<&'a Expr>) {
     }
 }
 
-fn walk_stmt<'a>(stmt: &'a Stmt, out: &mut Vec<&'a Expr>) {
+pub(crate) fn walk_stmt<'a>(stmt: &'a Stmt, out: &mut Vec<&'a Expr>) {
     let opt = |value: &'a Option<Expr>, out: &mut Vec<&'a Expr>| if let Some(value) = value { walk_expr(value, out) };
     match &stmt.kind {
         StmtKind::Let { value, .. } | StmtKind::Fn { body: value, .. } | StmtKind::Where(value)
@@ -167,48 +167,94 @@ fn source_ref_line_col(reference: &serde_json::Value) -> Result<(u32, u32), Stri
     Ok((line, col.max(1)))
 }
 
-fn locate<'a>(src: &str, prog: &'a [Stmt], reference: &serde_json::Value) -> Result<(&'a Stmt, Vec<&'a [Stmt]>), String> {
+/// One scope that a name of a statement resolves in.
+#[derive(Clone, Copy)]
+enum Scope<'a> {
+    /// The located statement: its closures and its `fn` bind names inside it.
+    Inside(&'a Stmt),
+    /// A shape body, or the file.
+    List(&'a [Stmt]),
+}
+
+/// True if a closure or a `fn` that contains `at` binds `name`.
+pub(crate) fn bound_inside(stmt: &Stmt, at: Span, name: &str) -> bool {
+    let holds = |span: Span| span.start <= at.start && at.end <= span.end;
+    if let StmtKind::Fn { params, body, .. } = &stmt.kind {
+        if holds(body.span) && params.iter().any(|(p, _)| p == name) { return true; }
+    }
+    let mut exprs = Vec::new();
+    walk_stmt(stmt, &mut exprs);
+    exprs.into_iter().filter(|expr| holds(expr.span)).any(|expr| match &expr.kind {
+        ExprKind::Closure { params, body } => {
+            params.iter().any(|(p, _)| p == name) || body.locals.iter().any(|local| binds(local, name))
+        }
+        _ => false,
+    })
+}
+
+/// True if the statement binds `name` in its scope.
+fn binds(stmt: &Stmt, name: &str) -> bool {
+    match &stmt.kind {
+        StmtKind::Let { name: n, .. } | StmtKind::Fn { name: n, .. } | StmtKind::Param { name: n, .. }
+        | StmtKind::Named { name: n, .. } | StmtKind::Def { name: n, .. } | StmtKind::Shape { name: n, .. } => n == name,
+        StmtKind::Joint { name: n, dof, .. } => n == name || match dof {
+            Some(crate::ast::Dof::Param { name: d, .. } | crate::ast::Dof::Coupled { name: d, .. }) => d == name,
+            None => false,
+        },
+        StmtKind::Import { alias, .. } => alias.as_deref() == Some(name),
+        _ => false,
+    }
+}
+
+fn locate<'a>(src: &str, prog: &'a [Stmt], reference: &serde_json::Value) -> Result<(&'a Stmt, Vec<Scope<'a>>), String> {
     let (line, col) = source_ref_line_col(reference)?;
     let lines = Lines::new(src);
-    let mut best: Option<(&Stmt, Vec<&[Stmt]>)> = None;
-    let mut consider = |stmt: &'a Stmt, scopes: Vec<&'a [Stmt]>| {
+    let mut best: Option<(&Stmt, Vec<Scope>)> = None;
+    let mut consider = |stmt: &'a Stmt, scopes: Vec<Scope<'a>>| {
         if !lines.contains(stmt.span, line, col) { return; }
         if best.as_ref().is_none_or(|(old, _)| stmt.span.start >= old.span.start) { best = Some((stmt, scopes)); }
     };
     for stmt in prog {
         if let StmtKind::Shape { body, .. } = &stmt.kind {
-            for inner in body { consider(inner, vec![body, prog]); }
+            for inner in body { consider(inner, vec![Scope::Inside(inner), Scope::List(body), Scope::List(prog)]); }
         }
-        consider(stmt, vec![prog]);
+        consider(stmt, vec![Scope::Inside(stmt), Scope::List(prog)]);
     }
     best.ok_or_else(|| format!("no statement at source_ref {line}:{col} (stale ref? recompile first)"))
 }
 
-fn find_let<'a>(name: &str, scopes: &[&'a [Stmt]], seen: &mut Vec<String>) -> Option<&'a Expr> {
-    if seen.iter().any(|value| value == name) { return None; }
-    seen.push(name.to_string());
-    for scope in scopes {
-        for stmt in *scope {
-            if let StmtKind::Let { name: candidate, value, .. } = &stmt.kind {
-                if candidate == name { return Some(value); }
-            }
-        }
+/// The `let` value that the name `expr` denotes, and the scopes that this value
+/// is written in. The value of a file-level `let` does not read the names of a
+/// shape. The nearest binder of the name decides: if it is not a `let` (a
+/// `param`, a part, a closure parameter), the name has no literal here.
+fn find_let<'a, 's>(name: &str, at: Span, scopes: &'s [Scope<'a>], seen: &mut Vec<Span>) -> Option<(&'a Expr, &'s [Scope<'a>])> {
+    for (i, scope) in scopes.iter().enumerate() {
+        let list = match scope {
+            Scope::Inside(stmt) if bound_inside(stmt, at, name) => return None,
+            Scope::Inside(_) => continue,
+            Scope::List(list) => list,
+        };
+        let Some(stmt) = list.iter().find(|stmt| binds(stmt, name)) else { continue };
+        let StmtKind::Let { value, .. } = &stmt.kind else { return None };
+        if seen.contains(&value.span) { return None; }
+        seen.push(value.span);
+        return Some((value, &scopes[i..]));
     }
     None
 }
 
-fn scalar_slot(expr: &Expr, scopes: &[&[Stmt]], seen: &mut Vec<String>) -> Option<Slot> {
+fn scalar_slot(expr: &Expr, scopes: &[Scope], seen: &mut Vec<Span>) -> Option<Slot> {
     if let Some(value) = number(expr) { return Some(Slot { value, span: expr.span }); }
     if let ExprKind::Name(name) = &expr.kind {
-        let value = find_let(name, scopes, seen)?;
+        let (value, scopes) = find_let(name, expr.span, scopes, seen)?;
         return scalar_slot(value, scopes, seen);
     }
     None
 }
 
-fn vec3_slots(expr: &Expr, scopes: &[&[Stmt]], seen: &mut Vec<String>) -> Option<Vec<Slot>> {
+fn vec3_slots(expr: &Expr, scopes: &[Scope], seen: &mut Vec<Span>) -> Option<Vec<Slot>> {
     if let ExprKind::Name(name) = &expr.kind {
-        let value = find_let(name, scopes, seen)?;
+        let (value, scopes) = find_let(name, expr.span, scopes, seen)?;
         return vec3_slots(value, scopes, seen);
     }
     let ExprKind::Vec(values) = &expr.kind else { return None };
@@ -265,14 +311,14 @@ fn move_slots(src: &str, prog: &[Stmt], reference: &serde_json::Value) -> Result
     require(vec3_slots(arg, &scopes, &mut Vec::new()), "the `move (x,y,z)` vector")
 }
 
-fn scale_call<'a>(src: &str, prog: &'a [Stmt], reference: &serde_json::Value) -> Result<(&'a Expr, Vec<&'a [Stmt]>), String> {
+fn scale_call<'a>(src: &str, prog: &'a [Stmt], reference: &serde_json::Value) -> Result<(&'a Expr, Vec<Scope<'a>>), String> {
     let (stmt, scopes) = locate(src, prog, reference)?;
     let call = require(last_call(stmt, "scale"), "`|> scale …`")?;
     let arg = call_pos(call).and_then(|pos| pos.first()).ok_or_else(|| "`scale` has no argument".to_string())?;
     Ok((arg, scopes))
 }
 
-fn apply_scale(source: &str, arg: &Expr, scopes: &[&[Stmt]], scale: &serde_json::Value) -> Result<(String, Vec<f64>), String> {
+fn apply_scale(source: &str, arg: &Expr, scopes: &[Scope], scale: &serde_json::Value) -> Result<(String, Vec<f64>), String> {
     let sx = component(scale, "x", 1.0);
     let sy = component(scale, "y", 1.0);
     let sz = component(scale, "z", 1.0);
@@ -373,14 +419,14 @@ pub fn rewrite_frame_orientation_components(source: &str, normal_references: &se
     Ok((splice_numbers(source, edits)?, (normal_values, up_values)))
 }
 
-fn frame_basis_slots(stmt: &Stmt, scopes: &[&[Stmt]]) -> Result<([Slot; 3], [Slot; 3]), String> {
+fn frame_basis_slots(stmt: &Stmt, scopes: &[Scope]) -> Result<([Slot; 3], [Slot; 3]), String> {
     let call = require(last_call(stmt, "frame"), "`frame …`")?;
     let normal = require(call_named(call, "normal").and_then(|value| vec3_slots(value, scopes, &mut Vec::new())), "the `frame normal:(…)` vector")?;
     let up = require(call_named(call, "up").and_then(|value| vec3_slots(value, scopes, &mut Vec::new())), "the `frame up:(…)` vector")?;
     Ok((normal.try_into().expect("three normal slots"), up.try_into().expect("three up slots")))
 }
 
-fn axis_segment_slots(stmt: &Stmt, scopes: &[&[Stmt]]) -> Result<([Slot; 3], [Slot; 3]), String> {
+fn axis_segment_slots(stmt: &Stmt, scopes: &[Scope]) -> Result<([Slot; 3], [Slot; 3]), String> {
     let call = require(last_call(stmt, "axis"), "`axis (segment …)`")?;
     let segment = call_pos(call).and_then(|pos| pos.first());
     let Some(Expr { kind: ExprKind::Call { head, pos, .. }, .. }) = segment else { return Err("`axis` is not a literal `segment (…) (…)` here".to_string()) };
@@ -412,7 +458,7 @@ pub fn rewrite_axis_segment_components_rotate(source: &str, start_refs: &serde_j
     Ok((splice_numbers(source, end.into_iter().zip(ev).collect())?, (sv, ev)))
 }
 
-fn vec_slots_from_call(stmt: &Stmt, scopes: &[&[Stmt]], head: &str, named: Option<&str>, what: &str) -> Result<[Slot; 3], String> {
+fn vec_slots_from_call(stmt: &Stmt, scopes: &[Scope], head: &str, named: Option<&str>, what: &str) -> Result<[Slot; 3], String> {
     let call_what = match head {
         "point" => "`point (…)`",
         "pivot" => "`pivot (…) about:(…)`",
