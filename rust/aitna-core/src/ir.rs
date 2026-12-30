@@ -66,6 +66,7 @@ use serde_json::Value;
 // instance no longer holds the pose, and a `travel` joint has the keys `rail_turn` and
 // `rail_uneven`. MAJOR because an 8.x reader ignores the keys and rolls the carriage of a
 // turned copy wrongly, with no message. An 8.x wire IS a 9.0 wire under a new header.
+// An `Arc` in `path_pieces` can also be an ellipse (AF-306), whose speed is not constant.
 // v3 (DECISIONS "The wire carries pieces only; the canonical sampler is spec
 // text", 2026-08-02): `JointNode.path` — a sampled polyline — is GONE, replaced
 // by `JointNode.path_pieces`, the travel rail's EXACT curve in world space. A v2

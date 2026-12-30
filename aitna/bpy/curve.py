@@ -9,10 +9,11 @@ arithmetic") is NORMATIVE for everything here, down to the arithmetic order;
 `rust/aitna-core/src/curve.rs` implements the same text and must agree
 bit-for-bit.
 
-Three closed forms and one quadrature:
+Three closed forms and one quadrature, which an ellipse and a cubic share:
 
   Line     L = |b − a|                                (`math.dist`)
-  Arc      L = radius · |a1 − a0|                     (u, v orthonormal)
+  Arc      L = radius · |a1 − a0| for a circle (u, v orthonormal). An uneven
+           scale makes an ellipse of it, whose u and v are not: quadrature
   QuadBez  L = the log/sqrt closed form below, with two exact degenerate
            branches selected by componentwise-zero predicates (no epsilon)
   Cubic    no closed form — composite Gauss-Legendre, 5 nodes per panel,
@@ -25,11 +26,9 @@ Pieces are LOCAL to the value; the transform above them stays an `Xf` wrapper
 matrix at read time under one rule: **arc length is a similarity invariant up to
 the scale factor**. A similarity scales every length by exactly `s` and leaves
 every arc-length FRACTION unchanged, so `@ t` inverts in the piece's own frame
-and only the resulting point and tangent go through the matrix. A NON-similarity
-(non-uniform scale, shear) takes an Arc to an ellipse, which no piece kind holds
-— `exact_read` refuses it and the consumer falls back to its sampled polyline
-(the plan's §E.6, route (c) scoped to the curved case; measured 2026-08-02 over
-294 corpus files: zero non-similarity reads at any denotation consumer)."""
+and only the resulting point and tangent go through the matrix. Under any other
+matrix (an uneven scale, a shear) the fractions change, so `exact_read` puts the
+matrix INTO the pieces first: every kind is closed under an affine map."""
 from __future__ import annotations
 import math
 from .. import fmath
@@ -49,6 +48,14 @@ from . import geo as G
 # The sweep that chose K — 8: 2.2e-8, 12: 2.9e-10, 16: 5.2e-11, 24: 3.5e-12,
 # 32: 2.4e-13 — is recorded in spec §3.7.1.
 CUBIC_PANELS = 24
+
+# The same rule for an `Arc` that is an ellipse, over its whole span. The worst relative
+# error of a full turn is below 1e-12 up to an aspect of 4, 2.4e-10 at 10 and 1.1e-7 at 30.
+ELLIPSE_PANELS = 48
+
+# An `Arc` is a circle when `u` and `v` are orthonormal to this tolerance. It is larger than
+# `SIMILARITY_REL`, so an arc under a similarity stays a circle.
+CIRCLE_REL = 1e-8
 
 # Safeguarded-Newton steps for the arc-length inversion inside ONE piece
 # (QuadBez / Cubic; Line and Arc invert in closed form). Fixed count, no early
@@ -300,24 +307,18 @@ def sample_pieces(pieces, steps=None):
 # --------------------------------------------------------------------------- #
 
 def transform_pieces(pieces, mat):
-    """The piece list in the READ frame — the pieces with `mat` applied — or
-    `None` when the map cannot be baked.
+    """The piece list in the READ frame — the pieces with `mat` applied.
 
-    Every kind is closed under a SIMILARITY: a `Line`, `QuadBez` or `Cubic` is a
-    polynomial and rides on its coefficients; an `Arc` keeps its orthonormal
-    (û, v̂) because a similarity scales both by the same `s`, and the scale moves
-    into `radius`. The refusal is §E.6's: a CURVED piece under a non-similarity
-    is an ELLIPSE and no kind holds one. An all-`Line` list bakes under any
-    affine map.
+    Every kind is closed under an affine map: a `Line`, `QuadBez` or `Cubic` is a
+    polynomial and rides on its coefficients. Under a SIMILARITY an `Arc` keeps its
+    orthonormal (û, v̂), and the scale moves into `radius`. Under any other map it is
+    an ELLIPSE: `u` and `v` take the matrix and are then not orthonormal. The own
+    parameter `t` of a piece means the same point before and after.
 
     The direction transform is the TRUE VECTOR law by hand (tip minus origin),
     matching `_geo_path_pts`'s point-by-point spelling, so a baked piece samples
     to the same bits the polyline had."""
-    if not pieces:
-        return None
-    s = similarity_scale(mat)
-    if s is None and any(not isinstance(p, G.Line) for p in pieces):
-        return None
+    even = similarity_scale(mat) is not None
     o = mat.xform_point((0.0, 0.0, 0.0))
 
     def _dir(v):
@@ -336,9 +337,7 @@ def transform_pieces(pieces, mat):
                                _dir(pc.c3), mat.xform_point(pc.end)))
         elif isinstance(pc, G.Arc):
             du, dv = _dir(pc.u), _dir(pc.v)
-            su = _norm3(du)
-            if su == 0.0:
-                return None
+            su = _norm3(du) if even else 1.0
             out.append(G.Arc(mat.xform_point(pc.center), pc.radius * su,
                              pc.a0, pc.a1,
                              tuple(c / su for c in du),
@@ -350,18 +349,10 @@ def transform_pieces(pieces, mat):
 
 def baked_pieces(got, pts):
     """The WORLD-frame piece list for a `(pieces, mat)` pair — what the wire
-    carries. `pts` is the value's already-sampled world polyline, used ONLY for
-    the §E.6 fallback.
-
-    When the bake is refused (no pieces, or a curved piece under a
-    non-similarity) the answer is the sampled polyline written in the piece
-    vocabulary: one `Line` per span. That is exact for what it says — the
-    realized curve IS that polyline — and it is loud, because a reader sees a
-    chain of Lines where it expected one Arc. It is never a silent wrong arc."""
-    if got is not None:
-        baked = transform_pieces(got[0], got[1])
-        if baked is not None:
-            return baked
+    carries. `pts` is the value's world polyline. It is the curve of a value that
+    has no pieces, one `Line` per span."""
+    if got is not None and got[0]:
+        return transform_pieces(*got)
     if not pts or len(pts) < 2:
         return None
     return [G.Line(tuple(a), tuple(b)) for a, b in zip(pts, pts[1:])]
@@ -382,13 +373,13 @@ def piece_partial_length(pc, t):
     if isinstance(pc, G.Line):
         return math.dist(pc.a, pc.b) * t
     if isinstance(pc, G.Arc):
-        # u, v orthonormal (every constructor mints u = +X, v = +Y), so the
-        # speed is the constant radius·|a1 − a0|.
-        return pc.radius * abs(pc.a1 - pc.a0) * t
+        if not _is_circle(pc):
+            return _speed_integral(pc, t, ELLIPSE_PANELS)
+        return pc.radius * abs(pc.a1 - pc.a0) * t       # the speed is constant
     if isinstance(pc, G.QuadBez):
         return _quadbez_partial(pc, t)
     if isinstance(pc, G.Cubic):
-        return _cubic_partial(pc, t)
+        return _speed_integral(pc, t, CUBIC_PANELS)
     raise TypeError(f"unknown piece kind {type(pc).__name__}")
 
 
@@ -435,12 +426,18 @@ def _quadbez_partial(pc, t):
     return hi - lo
 
 
-def _cubic_partial(pc, t):
-    """∫₀ᵗ |p′| for a power-basis cubic, by COMPOSITE Gauss-Legendre: 5 nodes on
-    each of `CUBIC_PANELS` equal panels of [0, t]. The 40 terms are summed in
+def _is_circle(pc):
+    """Are the `u` and `v` of an `Arc` orthonormal? Else it is an ellipse."""
+    return (abs(_dot(pc.u, pc.u) - 1.0) <= CIRCLE_REL
+            and abs(_dot(pc.v, pc.v) - 1.0) <= CIRCLE_REL
+            and abs(_dot(pc.u, pc.v)) <= CIRCLE_REL)
+
+
+def _speed_integral(pc, t, k):
+    """∫₀ᵗ |p′| for a power-basis cubic or an ellipse, by COMPOSITE Gauss-Legendre:
+    5 nodes on each of `k` equal panels of [0, t]. The terms are summed in
     panel-major, node order by `sum()` — compensated in Python 3.12+, mirrored
     by `pathmath::neumaier_sum` in Rust."""
-    k = CUBIC_PANELS
     half = t / (2.0 * k)
     terms = []
     for j in range(k):
@@ -458,8 +455,8 @@ def piece_invert(pc, s, length):
     """The parameter t with `piece_partial_length(pc, t) == s`, for
     s ∈ [0, length].
 
-    Line and Arc travel at constant speed, so the inversion is the exact
-    division s/length. QuadBez and Cubic use SAFEGUARDED NEWTON: a bracket
+    A Line and a circle travel at constant speed, so the inversion is the exact
+    division s/length. An ellipse, a QuadBez and a Cubic use SAFEGUARDED NEWTON: a bracket
     [lo, hi] that starts at [0, 1] and never widens, `NEWTON_STEPS` steps with
     no early exit, and a bisection step whenever the Newton candidate leaves the
     bracket or the speed is exactly zero. The first guess is the constant-speed
@@ -475,7 +472,7 @@ def piece_invert(pc, s, length):
     A NaN candidate still fails the test and falls to bisection."""
     if length <= 0.0:
         return 0.0
-    if isinstance(pc, (G.Line, G.Arc)):
+    if isinstance(pc, G.Line) or (isinstance(pc, G.Arc) and _is_circle(pc)):
         return s / length
     lo, hi = 0.0, 1.0
     t = s / length
@@ -494,7 +491,7 @@ def piece_invert(pc, s, length):
 
 
 # --------------------------------------------------------------------------- #
-#  The carried transform — the §E.6 gate                                      #
+#  The carried transform                                                      #
 # --------------------------------------------------------------------------- #
 
 def similarity_scale(mat):
@@ -504,8 +501,8 @@ def similarity_scale(mat):
     A similarity is exactly the class under which arc length is well behaved:
     every length scales by `s`, so every arc-length FRACTION is invariant and
     `@ t` can invert in the piece's own frame. A reflection is a similarity —
-    `mirror` keeps an arc an arc. A non-uniform scale is not: it takes an Arc to
-    an ellipse and no piece kind holds one (the plan's §E.6).
+    `mirror` keeps an arc an arc. An uneven scale is not: it takes a circle to
+    an ellipse, whose speed is not constant.
 
     `s` is `|M·x̂|`, the SAME spelling `Chart.transformed` already uses, so an
     extent read here and an extent scaled there compose consistently."""
@@ -528,28 +525,21 @@ def similarity_scale(mat):
 
 def exact_read(got):
     """`(pieces, mat, s)` for a `(pieces, mat)` pair a consumer may read
-    EXACTLY, or None when it must fall back to the sampled polyline.
+    EXACTLY, or None for a value with no pieces (today the `sweep … along <rim>` rail
+    bake, `evaluator.py::_call_sweep`). Its consumer then reads the sampled polyline.
 
-    Two refusals, both structural:
-      - no pieces at all (a value whose pieces were never minted — today the
-        `sweep … along <rim>` rail bake, `evaluator.py::_call_sweep`);
-      - a CURVED piece under a non-similarity matrix (§E.6 — the ellipse).
-        A piece list of Lines only stays exact under any affine map, so it
-        passes.
-
-    Never a hard error: a refusal means the consumer keeps today's sampled
-    answer, which is the behavior that was already shipping."""
+    `s` is the similarity factor of `mat`: every length scales by it. Under any other
+    matrix the pieces take the matrix themselves, and `mat` is then the identity. The
+    own parameter of each piece stays the same, so a caller can use it with the pieces
+    that it passed."""
     if not got:
         return None
     pieces, mat = got
     if not pieces:
         return None
     s = similarity_scale(mat)
-    if s is None and any(not isinstance(p, G.Line) for p in pieces):
-        return None                          # §E.6: an ellipse has no kind
-    # `s is None` from here means "all Lines under a non-similarity": a Line is
-    # closed under every affine map, so its length comes from the TRANSFORMED
-    # endpoints instead of a scale factor.
+    if s is None:
+        return (transform_pieces(pieces, mat), G.Mat4(), 1.0)
     return (pieces, mat, s)
 
 
@@ -557,13 +547,8 @@ def exact_read(got):
 #  Whole-path reads                                                           #
 # --------------------------------------------------------------------------- #
 
-def piece_lengths(pieces, mat, s):
-    """Per-piece arc length in the READ frame. `s` is the similarity factor
-    (lengths scale by it); `s is None` marks the all-Lines non-similarity case,
-    where each Line is measured between its TRANSFORMED endpoints."""
-    if s is None:
-        return [math.dist(mat.xform_point(p.a), mat.xform_point(p.b))
-                for p in pieces]
+def piece_lengths(pieces, s):
+    """Per-piece arc length in the READ frame, for the `(pieces, _, s)` of `exact_read`."""
     return [piece_length(p) * s for p in pieces]
 
 
@@ -573,8 +558,7 @@ def path_length(got):
     rd = exact_read(got)
     if rd is None:
         return None
-    pieces, mat, s = rd
-    return sum(piece_lengths(pieces, mat, s))
+    return sum(piece_lengths(rd[0], rd[2]))
 
 
 class PathRead:
@@ -583,7 +567,7 @@ class PathRead:
 
     def __init__(self, pieces, mat, s):
         self.pieces, self.mat, self.s = pieces, mat, s
-        self.lens = piece_lengths(pieces, mat, s)
+        self.lens = piece_lengths(pieces, s)
         self.total = sum(self.lens)
         # the closed test is on the READ-frame (transformed) endpoints, exactly where
         # `sample_polyline` takes it: `CLOSED_EPS` is an ABSOLUTE distance, so a
@@ -612,11 +596,7 @@ class PathRead:
             if acc + li >= target:
                 # invert in the piece's OWN frame: a similarity leaves every
                 # arc-length fraction unchanged, so only the target scales back.
-                if s is None or s == 0.0:
-                    u = piece_invert(pc, target - acc, li)
-                else:
-                    u = piece_invert(pc, (target - acc) / s, li / s)
-                return _posed(pc, u, self.mat)
+                return _posed(pc, piece_invert(pc, (target - acc) / s, li / s), self.mat)
             acc += li
         return _posed(self.pieces[-1], 1.0, self.mat)
 

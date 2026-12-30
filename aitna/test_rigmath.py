@@ -49,8 +49,8 @@ def _cubics(points):
     return [G.Cubic(*c) for c in pathmath.catmull_pieces(points)]
 
 
-# The rails of the `rail` vectors: each kind of piece, a closed rail, and the two
-# degenerate cases of `QuadBez` (a constant speed, and a straight one that speeds up).
+# The rails of the `rail` vectors: each kind of piece, a closed rail, an ellipse
+# (`circle(0.5) |> scale((1, 3, 1))`, AF-306), and the two degenerate cases of `QuadBez` (a constant speed, and a straight one that speeds up).
 RAILS = [
     _cubics([(-0.4, 0.0, 0.0), (0.0, 0.2, 0.1), (0.4, 0.0, 0.3), (0.5, 0.3, 0.2)]),
     _cubics([(1.0, 0.0, 0.0), (0.0, 1.0, 0.2), (-1.0, 0.0, 0.0), (1.0, 0.0, 0.0)]),
@@ -58,6 +58,7 @@ RAILS = [
     [G.Line((0.0, 0.0, 0.0), _X), G.QuadBez(_X, (2.0, 0.0, 0.0), (2.0, 1.0, 0.0)),
      G.Arc((2.0, 1.0, 1.0), 1.0, -math.pi / 2, 0.4, _Y, _Z)],
     [G.QuadBez((0.0, 0.0, 0.0), _X, (2.0, 0.0, 0.0)), G.QuadBez((2.0, 0.0, 0.0), (3.0, 0.0, 0.0), (6.0, 0.0, 0.0))],
+    [G.Arc((0.1, 0.0, 0.0), 0.5, 0.0, 2 * math.pi, _X, (0.0, 3.0, 0.0))],
 ]
 
 _FAILS = []

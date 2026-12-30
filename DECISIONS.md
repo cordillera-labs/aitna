@@ -2156,13 +2156,10 @@ warning for how sample-carrying starts.
 LOCAL in the value layer, and D2 kept them that way on purpose. The wire is not
 the value layer: `pivot`, `axis` and every part transform on it are already
 world-space, and a reader that had to compose a matrix to place a rail would be
-the only consumer doing so. So the emitter bakes. The cost is that a curved piece
-under a NON-SIMILARITY cannot be baked — an ellipse has no kind — and the
-emitter then writes the sampled polyline as one `Line` per span. That refusal is
-loud by construction: a reader sees a chain of `Line`s where it expected one
-`Arc`. It never happens in the corpus (measured: 25 travel rails, all identity or
-similarity), and if it starts to, the page it points at is §E.6's conjugate
-semi-diameter form, not a silent wrong arc.
+the only consumer doing so. So the emitter bakes. A circle under an uneven scale is
+an ellipse, and an `Arc` holds it in the conjugate semi-diameter form: its `u` and `v`
+are then not orthonormal (wire 9.0, AF-306). Before 9.0 the emitter wrote the sampled
+polyline as one `Line` per span, and a follower turned in steps on it.
 
 **MAJOR to 3.0, not a minor with a new field.** The additive-shaped route —
 leave `path` in place, add `path_pieces`, bump the minor — was rejected on what a

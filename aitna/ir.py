@@ -101,6 +101,7 @@ _BASIS_SELECTORS = ("normal", "axis", "up", "right")
 # instance no longer holds the pose, and a `travel` joint has the keys `rail_turn` and
 # `rail_uneven`. MAJOR because an 8.x reader ignores the keys and rolls the carriage of a
 # turned copy wrongly, with no message. An 8.x wire IS a 9.0 wire under a new header.
+# An `Arc` in `path_pieces` can also be an ellipse (AF-306), whose speed is not constant.
 IR_MAJOR = 9
 IR_MINOR = 0   # 9.0: BREAKING — the travel rail of a copy, above.
 #              8.0: BREAKING — the frame, `rings` and `phase` of a pattern, above.

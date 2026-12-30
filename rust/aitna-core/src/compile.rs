@@ -3559,14 +3559,7 @@ fn pose_joint_node(m: &Mat4, j: &mut JointNode) {
         set_joint_node_x(j, nx);
     }
     if let Some(pcs) = &j.path_pieces {
-        let baked = curve::transform_pieces(pcs, m).unwrap_or_else(|| {
-            let w: Vec<[f64; 3]> = curve::sample_pieces(pcs)
-                .into_iter()
-                .map(|p| m.xform_point(p))
-                .collect();
-            crate::geo::line_pieces(&w)
-        });
-        j.path_pieces = Some(baked);
+        j.path_pieces = Some(curve::transform_pieces(pcs, m));
     }
 }
 

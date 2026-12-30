@@ -13,7 +13,8 @@
 //! Three closed forms and one quadrature:
 //!
 //!   Line     L = |b − a|                                (`vecnorm::dist3`)
-//!   Arc      L = radius · |a1 − a0|                     (u, v orthonormal)
+//!   Arc      L = radius · |a1 − a0| for a circle (u, v orthonormal). An uneven
+//!            scale makes an ellipse of it, whose u and v are not: quadrature
 //!   QuadBez  the log/sqrt closed form below, with two exact degenerate
 //!            branches selected by componentwise-zero predicates (no epsilon)
 //!   Cubic    no closed form — composite Gauss-Legendre, 5 nodes per panel,
@@ -27,9 +28,9 @@
 //! similarity invariant up to the scale factor**. A similarity scales every
 //! length by exactly `s` and leaves every arc-length FRACTION unchanged, so
 //! `@ t` inverts in the piece's own frame and only the resulting point and
-//! tangent go through the matrix. A NON-similarity (non-uniform scale, shear)
-//! takes an Arc to an ellipse, which no piece kind holds — [`exact_read`]
-//! refuses it and the consumer falls back to its sampled polyline.
+//! tangent go through the matrix. Under any other matrix (an uneven scale, a shear)
+//! the fractions change, so [`exact_read`] puts the matrix INTO the pieces first:
+//! every kind is closed under an affine map.
 
 use crate::geo::Piece;
 use crate::mat4::{DirLaw, Mat4, Vec3};
@@ -44,6 +45,14 @@ use crate::vecnorm::{dist3, vector_norm};
 /// §3.7.1, measured 2026-08-02 over the 107 distinct cubic pieces the corpus
 /// evaluates (worst relative error 3.5e-12 at K=24).
 pub const CUBIC_PANELS: usize = 24;
+
+/// The same rule for an `Arc` that is an ellipse, over its whole span. The worst relative
+/// error of a full turn is below 1e-12 up to an aspect of 4, 2.4e-10 at 10 and 1.1e-7 at 30.
+pub const ELLIPSE_PANELS: usize = 48;
+
+/// An `Arc` is a circle when `u` and `v` are orthonormal to this tolerance. It is larger
+/// than `SIMILARITY_REL`, so an arc under a similarity stays a circle.
+pub const CIRCLE_REL: f64 = 1e-8;
 
 /// Safeguarded-Newton steps for the arc-length inversion inside ONE piece.
 pub const NEWTON_STEPS: usize = 8;
@@ -352,22 +361,17 @@ pub fn sample_pieces(pieces: &[Piece]) -> Vec<Vec3> {
 //  Baking a transform INTO the pieces                                         //
 // --------------------------------------------------------------------------- //
 
-/// The piece list in the READ frame — the pieces with `mat` applied — or `None`
-/// when the map cannot be baked.
+/// The piece list in the READ frame — the pieces with `mat` applied.
 ///
-/// Every kind is closed under a SIMILARITY. The refusal is §E.6's: a CURVED
-/// piece under a non-similarity is an ELLIPSE and no kind holds one. An
-/// all-`Line` list bakes under any affine map. The direction transform is the
+/// Every kind is closed under an affine map: a `Line`, `QuadBez` or `Cubic` is a
+/// polynomial and rides on its coefficients. Under a SIMILARITY an `Arc` keeps its
+/// orthonormal `(û, v̂)`, and the scale moves into `radius`. Under any other map it is an
+/// ELLIPSE: `u` and `v` take the matrix and are then not orthonormal. The own parameter
+/// `t` of a piece means the same point before and after. The direction transform is the
 /// TRUE VECTOR law by hand (tip minus origin), matching `geo_path_pts`'s
 /// point-by-point spelling, so a baked piece samples to the same bits.
-pub fn transform_pieces(pieces: &[Piece], mat: &Mat4) -> Option<Vec<Piece>> {
-    if pieces.is_empty() {
-        return None;
-    }
-    let s = similarity_scale(mat);
-    if s.is_none() && pieces.iter().any(|p| !matches!(p, Piece::Line { .. })) {
-        return None;
-    }
+pub fn transform_pieces(pieces: &[Piece], mat: &Mat4) -> Vec<Piece> {
+    let even = similarity_scale(mat).is_some();
     let o = mat.xform_point([0.0, 0.0, 0.0]);
     let dir = |v: Vec3| -> Vec3 {
         let w = mat.xform_point(v);
@@ -407,10 +411,7 @@ pub fn transform_pieces(pieces: &[Piece], mat: &Mat4) -> Option<Vec<Piece>> {
                 v,
             } => {
                 let (du, dv) = (dir(*u), dir(*v));
-                let su = norm3(du);
-                if su == 0.0 {
-                    return None;
-                }
+                let su = if even { norm3(du) } else { 1.0 };
                 Piece::Arc {
                     center: mat.xform_point(*center),
                     radius: radius * su,
@@ -422,23 +423,15 @@ pub fn transform_pieces(pieces: &[Piece], mat: &Mat4) -> Option<Vec<Piece>> {
             }
         });
     }
-    Some(out)
+    out
 }
 
 /// The WORLD-frame piece list for a `(pieces, mat)` pair — what the wire
-/// carries. `pts` is the value's already-sampled world polyline, used ONLY for
-/// the §E.6 fallback.
-///
-/// When the bake is refused (no pieces, or a curved piece under a
-/// non-similarity) the answer is the sampled polyline written in the piece
-/// vocabulary: one `Line` per span. That is exact for what it says — the
-/// realized curve IS that polyline — and it is loud, because a reader sees a
-/// chain of Lines where it expected one Arc. It is never a silent wrong arc.
+/// carries. `pts` is the value's world polyline. It is the curve of a value that has
+/// no pieces, one `Line` per span.
 pub fn baked_pieces(got: Option<(Vec<Piece>, Mat4)>, pts: &[Vec3]) -> Option<Vec<Piece>> {
-    if let Some((pieces, mat)) = got {
-        if let Some(baked) = transform_pieces(&pieces, &mat) {
-            return Some(baked);
-        }
+    if let Some((pieces, mat)) = got.filter(|g| !g.0.is_empty()) {
+        return Some(transform_pieces(&pieces, &mat));
     }
     if pts.len() < 2 {
         return None;
@@ -460,11 +453,11 @@ pub fn piece_length(pc: &Piece) -> f64 {
 pub fn piece_partial_length(pc: &Piece, t: f64) -> f64 {
     match pc {
         Piece::Line { a, b } => dist3(*a, *b) * t,
-        // u, v orthonormal (every constructor mints u = +X, v = +Y), so the
-        // speed is the constant radius·|a1 − a0|.
+        Piece::Arc { .. } if !is_circle(pc) => speed_integral(pc, t, ELLIPSE_PANELS),
+        // the speed is constant
         Piece::Arc { radius, a0, a1, .. } => radius * (a1 - a0).abs() * t,
         Piece::QuadBez { .. } => quadbez_partial(pc, t),
-        Piece::Cubic { .. } => cubic_partial(pc, t),
+        Piece::Cubic { .. } => speed_integral(pc, t, CUBIC_PANELS),
     }
 }
 
@@ -524,12 +517,20 @@ fn quadbez_partial(pc: &Piece, t: f64) -> f64 {
     hi - lo
 }
 
-/// `∫₀ᵗ |p′|` for a power-basis cubic, by COMPOSITE Gauss-Legendre: 5 nodes on
-/// each of `CUBIC_PANELS` equal panels of `[0, t]`. The `5·CUBIC_PANELS` terms
-/// are summed in PANEL-MAJOR, node order by [`neumaier_sum`].
-fn cubic_partial(pc: &Piece, t: f64) -> f64 {
+/// True for each piece that is not an `Arc` with `u` and `v` that are not orthonormal,
+/// which is an ellipse.
+fn is_circle(pc: &Piece) -> bool {
+    let Piece::Arc { u, v, .. } = pc else { return true };
+    (dot(*u, *u) - 1.0).abs() <= CIRCLE_REL
+        && (dot(*v, *v) - 1.0).abs() <= CIRCLE_REL
+        && dot(*u, *v).abs() <= CIRCLE_REL
+}
+
+/// `∫₀ᵗ |p′|` for a power-basis cubic or an ellipse, by COMPOSITE Gauss-Legendre: 5 nodes
+/// on each of `k` equal panels of `[0, t]`. The `5·k` terms are summed in PANEL-MAJOR,
+/// node order by [`neumaier_sum`].
+fn speed_integral(pc: &Piece, t: f64, k: usize) -> f64 {
     let (nodes, weights) = gl5();
-    let k = CUBIC_PANELS;
     let half = t / (2.0 * k as f64);
     let mut terms: Vec<f64> = Vec::with_capacity(5 * k);
     for j in 0..k {
@@ -549,8 +550,8 @@ fn cubic_partial(pc: &Piece, t: f64) -> f64 {
 /// The parameter `t` with `piece_partial_length(pc, t) == s`, for
 /// `s ∈ [0, length]`.
 ///
-/// `Line` and `Arc` travel at constant speed, so the inversion is the exact
-/// division `s/length`. `QuadBez` and `Cubic` use SAFEGUARDED NEWTON: a
+/// A `Line` and a circle travel at constant speed, so the inversion is the exact
+/// division `s/length`. An ellipse, a `QuadBez` and a `Cubic` use SAFEGUARDED NEWTON: a
 /// bracket `[lo, hi]` that starts at `[0, 1]` and never widens, `NEWTON_STEPS`
 /// steps with no early exit, and a bisection step whenever the Newton
 /// candidate leaves the bracket or the speed is exactly zero.
@@ -568,7 +569,7 @@ pub fn piece_invert(pc: &Piece, s: f64, length: f64) -> f64 {
     if length <= 0.0 {
         return 0.0;
     }
-    if matches!(pc, Piece::Line { .. } | Piece::Arc { .. }) {
+    if matches!(pc, Piece::Line { .. } | Piece::Arc { .. }) && is_circle(pc) {
         return s / length;
     }
     let (mut lo, mut hi) = (0.0_f64, 1.0_f64);
@@ -591,7 +592,7 @@ pub fn piece_invert(pc: &Piece, s: f64, length: f64) -> f64 {
 }
 
 // --------------------------------------------------------------------------- //
-//  The carried transform — the §E.6 gate                                      //
+//  The carried transform                                                      //
 // --------------------------------------------------------------------------- //
 
 /// The uniform scale factor `s` of a similarity, or `None` when `mat` is not
@@ -600,8 +601,8 @@ pub fn piece_invert(pc: &Piece, s: f64, length: f64) -> f64 {
 /// A similarity is exactly the class under which arc length is well behaved:
 /// every length scales by `s`, so every arc-length FRACTION is invariant and
 /// `@ t` can invert in the piece's own frame. A reflection is a similarity —
-/// `mirror` keeps an arc an arc. A non-uniform scale is not: it takes an Arc
-/// to an ellipse and no piece kind holds one.
+/// `mirror` keeps an arc an arc. An uneven scale is not: it takes a circle to an
+/// ellipse, whose speed is not constant.
 ///
 /// `s` is `|M·x̂|`, the SAME spelling `Chart::transformed` already uses, so an
 /// extent read here and an extent scaled there compose consistently.
@@ -627,57 +628,38 @@ pub fn similarity_scale(mat: &Mat4) -> Option<f64> {
 }
 
 /// `(pieces, mat, s)` for a `(pieces, mat)` pair a consumer may read EXACTLY,
-/// or `None` when it must fall back to the sampled polyline.
+/// or `None` for a value with no pieces. Its consumer then reads the sampled polyline.
 ///
-/// Two refusals, both structural:
-///   - no pieces at all (a value whose pieces were never minted);
-///   - a CURVED piece under a non-similarity matrix (§E.6 — the ellipse). A
-///     piece list of Lines only stays exact under any affine map, so it
-///     passes.
-///
-/// Never a hard error: a refusal means the consumer keeps today's sampled
-/// answer, which is the behavior that was already shipping.
-pub fn exact_read(got: Option<(Vec<Piece>, Mat4)>) -> Option<(Vec<Piece>, Mat4, Option<f64>)> {
+/// `s` is the similarity factor of `mat`: every length scales by it. Under any other
+/// matrix the pieces take the matrix themselves, and `mat` is then the identity. The own
+/// parameter of each piece stays the same, so a caller can use it with the pieces that it
+/// passed.
+pub fn exact_read(got: Option<(Vec<Piece>, Mat4)>) -> Option<(Vec<Piece>, Mat4, f64)> {
     let (pieces, mat) = got?;
     if pieces.is_empty() {
         return None;
     }
-    let s = similarity_scale(&mat);
-    if s.is_none() && pieces.iter().any(|p| !matches!(p, Piece::Line { .. })) {
-        return None; // §E.6: an ellipse has no kind
-    }
-    // `s is None` from here means "all Lines under a non-similarity": a Line
-    // is closed under every affine map, so its length comes from the
-    // TRANSFORMED endpoints instead of a scale factor.
-    Some((pieces, mat, s))
+    Some(match similarity_scale(&mat) {
+        Some(s) => (pieces, mat, s),
+        None => (transform_pieces(&pieces, &mat), Mat4::IDENT, 1.0),
+    })
 }
 
 // --------------------------------------------------------------------------- //
 //  Whole-path reads                                                           //
 // --------------------------------------------------------------------------- //
 
-/// Per-piece arc length in the READ frame. `s` is the similarity factor
-/// (lengths scale by it); `s == None` marks the all-Lines non-similarity
-/// case, where each Line is measured between its TRANSFORMED endpoints.
-pub fn piece_lengths(pieces: &[Piece], mat: &Mat4, s: Option<f64>) -> Vec<f64> {
-    match s {
-        None => pieces
-            .iter()
-            .map(|p| match p {
-                Piece::Line { a, b } => dist3(mat.xform_point(*a), mat.xform_point(*b)),
-                _ => unreachable!("exact_read guarantees all-Line when s is None"),
-            })
-            .collect(),
-        Some(s) => pieces.iter().map(|p| piece_length(p) * s).collect(),
-    }
+/// Per-piece arc length in the READ frame, for the `(pieces, _, s)` of [`exact_read`].
+pub fn piece_lengths(pieces: &[Piece], s: f64) -> Vec<f64> {
+    pieces.iter().map(|p| piece_length(p) * s).collect()
 }
 
 /// The exact arc length of a piece list under its carried transform, or
 /// `None` if the read is refused. Summed in piece order by [`neumaier_sum`]
 /// (`sum()` in Python).
 pub fn path_length(got: Option<(Vec<Piece>, Mat4)>) -> Option<f64> {
-    let (pieces, mat, s) = exact_read(got)?;
-    Some(neumaier_sum(piece_lengths(&pieces, &mat, s).into_iter()))
+    let (pieces, _, s) = exact_read(got)?;
+    Some(neumaier_sum(piece_lengths(&pieces, s).into_iter()))
 }
 
 /// One path that a caller reads at many arc-length fractions: the exact curve, and the
@@ -685,7 +667,7 @@ pub fn path_length(got: Option<(Vec<Piece>, Mat4)>) -> Option<f64> {
 pub struct PathRead {
     pieces: Vec<Piece>,
     mat: Mat4,
-    s: Option<f64>,
+    s: f64,
     lens: Vec<f64>,
     total: f64,
     closed: bool,
@@ -695,7 +677,7 @@ impl PathRead {
     /// `None` when the read is refused ([`exact_read`]).
     pub fn of(got: Option<(Vec<Piece>, Mat4)>) -> Option<PathRead> {
         let (pieces, mat, s) = exact_read(got)?;
-        let lens = piece_lengths(&pieces, &mat, s);
+        let lens = piece_lengths(&pieces, s);
         let total: f64 = neumaier_sum(lens.iter().copied());
         // The closed test runs on the READ-FRAME (transformed) endpoints, not the
         // local ones: `CLOSED_EPS` is an ABSOLUTE distance and
@@ -723,10 +705,7 @@ impl PathRead {
             if acc + li >= target {
                 // invert in the piece's OWN frame: a similarity leaves every
                 // arc-length fraction unchanged, so only the target scales back.
-                let u = match self.s {
-                    None | Some(0.0) => piece_invert(pc, target - acc, li),
-                    Some(sv) => piece_invert(pc, (target - acc) / sv, li / sv),
-                };
+                let u = piece_invert(pc, (target - acc) / self.s, li / self.s);
                 return posed(pc, u, &self.mat);
             }
             acc += li;
@@ -978,12 +957,10 @@ mod tests {
         assert_eq!(pts[2], [1.0, 1.0, 0.0]);
     }
 
-    /// A curved piece under a NON-SIMILARITY refuses the bake (§E.6: an ellipse
-    /// has no kind); an all-`Line` list bakes under the same map, because a line
-    /// is closed under every affine map. `baked_pieces` then falls back to the
-    /// sampled polyline written as Lines — loud, and never a wrong arc.
+    /// Every kind is closed under an uneven scale (AF-306). An `Arc` is then an ellipse, and
+    /// its length and its `@ t` are the ones of the ellipse.
     #[test]
-    fn a_non_similarity_refuses_a_curved_bake_and_falls_back_to_lines() {
+    fn a_curve_under_an_uneven_scale_stays_exact() {
         let m = Mat4::scale([1.0, 2.0, 1.0]);
         let arc = Piece::Arc {
             center: [0.0, 0.0, 0.0],
@@ -993,12 +970,30 @@ mod tests {
             u: [1.0, 0.0, 0.0],
             v: [0.0, 1.0, 0.0],
         };
-        assert!(transform_pieces(std::slice::from_ref(&arc), &m).is_none());
+        let turn = baked_pieces(Some((vec![arc.clone()], m.clone())), &[]).expect("pieces");
+        let oval = Piece::Arc {
+            center: [0.0; 3],
+            radius: 1.0,
+            a0: 0.0,
+            a1: std::f64::consts::TAU,
+            u: [1.0, 0.0, 0.0],
+            v: [0.0, 2.0, 0.0],
+        };
+        assert_eq!(turn, vec![oval]);
+        // 8·E(3/4), the length of an ellipse with the half axes 1 and 2
+        let read = PathRead::of(Some((vec![arc], m.clone()))).expect("a read");
+        assert!((read.total - 9.688448220547675).abs() < 1e-11, "{}", read.total);
+        for i in 0..16 {
+            let (p, d) = read.at(f64::from(i) / 16.0);
+            assert!((p[0] * p[0] + p[1] * p[1] / 4.0 - 1.0).abs() < 1e-12, "{p:?}");
+            assert!((d[0] * p[0] + d[1] * p[1] / 4.0).abs() < 1e-12, "{d:?}");
+        }
+        assert!((read.at(0.25).0[1] - 2.0).abs() < 1e-12); // a quarter of the length
         let line = Piece::Line {
             a: [0.0, 0.0, 0.0],
             b: [1.0, 1.0, 0.0],
         };
-        let baked = transform_pieces(std::slice::from_ref(&line), &m).expect("lines bake");
+        let baked = transform_pieces(std::slice::from_ref(&line), &m);
         assert_eq!(
             baked,
             vec![Piece::Line {
@@ -1006,10 +1001,6 @@ mod tests {
                 b: [1.0, 2.0, 0.0]
             }]
         );
-        let pts = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0]];
-        let fb = baked_pieces(Some((vec![arc], m)), &pts).expect("fallback");
-        assert!(fb.iter().all(|p| matches!(p, Piece::Line { .. })));
-        assert_eq!(fb.len(), 2);
     }
 
     /// A similarity bake commutes with the canonical sampler: baking then
@@ -1026,7 +1017,7 @@ mod tests {
             u: [1.0, 0.0, 0.0],
             v: [0.0, 1.0, 0.0],
         }];
-        let baked = transform_pieces(&pieces, &m).expect("similarity bakes");
+        let baked = transform_pieces(&pieces, &m);
         let a: Vec<Vec3> = sample_pieces(&pieces)
             .into_iter()
             .map(|p| m.xform_point(p))
@@ -1182,27 +1173,5 @@ mod tests {
                 0.0, 0.0, 0.0, 1.0,
             ]);
         assert!(similarity_scale(&shear).is_none());
-    }
-
-    /// `exact_read` refuses a curved piece under a non-uniform scale but
-    /// ACCEPTS an all-`Line` piece list under one.
-    #[test]
-    fn exact_read_line_vs_curved_under_nonuniform() {
-        let nonuniform = Mat4::scale([1.0, 2.0, 1.0]);
-        let arc = Piece::Arc {
-            center: [0.0, 0.0, 0.0],
-            radius: 1.0,
-            a0: 0.0,
-            a1: 1.0,
-            u: [1.0, 0.0, 0.0],
-            v: [0.0, 1.0, 0.0],
-        };
-        assert!(exact_read(Some((vec![arc], nonuniform.clone()))).is_none());
-
-        let line = Piece::Line {
-            a: [0.0, 0.0, 0.0],
-            b: [1.0, 1.0, 1.0],
-        };
-        assert!(exact_read(Some((vec![line], nonuniform))).is_some());
     }
 }

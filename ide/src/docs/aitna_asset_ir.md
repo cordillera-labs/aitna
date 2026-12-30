@@ -160,6 +160,10 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
     instance no longer holds the pose, and a `travel` joint has the optional keys `rail_turn` and
     `rail_uneven` (see "Travel curves" below). An 8.x reader ignores the keys and rolls the
     carriage of a turned copy wrongly. An 8.x wire is a 9.0 wire under a new header.
+  - **A rail that is an ellipse** (AF-306). An `Arc` in `path_pieces` can have a `u` and a `v`
+    that are not unit or not perpendicular, as in the `curves` of a `LoftN`. An 8.x reader takes
+    the speed on it as constant, and the follower is at a wrong place of the right curve. An 8.x
+    writer wrote 48 `Line`s for it.
 - **Geo payloads** are tagged nodes: `{"$": "Prim", "kind": "box", ...}`.
   Every dataclass in `aitna/bpy/geo.py` participates automatically (the codec
   discovers them by introspection); an INEXACT `Mat4` serializes as
@@ -284,10 +288,9 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   wire bytes again. `pivot` and `axis` stay a derived point and tangent at the
   rest fraction, read from the same exact curve.
 
-  When the emitter cannot express the world curve — a curved piece under a
-  non-similarity transform, §3.7.1's refusal — it writes the sampled polyline as
-  one `Line` per span. A reader sees a chain of `Line`s where it expected one
-  `Arc`, which is the honest statement of what the realizer built.
+  An `Arc` here can be an ellipse, as in `curves` of a `LoftN`: `circle(1) |> scale((1, 2, 1))`
+  has `u = (1, 0, 0)` and `v = (0, 2, 0)`. The formula of a point is the same, but the speed is
+  not constant, so a reader inverts the arc length by §3.7.1.
 - **Material identity** (wire 3.1). A geo `MaterialDef` carries `mid`, a string
   token. It answers ONE question, and a backend needs the answer before it can
   export: **which finishes share one material?**

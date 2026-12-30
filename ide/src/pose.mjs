@@ -119,6 +119,7 @@ const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a
 const norm = (v) => Math.hypot(v[0], v[1], v[2]);
 
 const CUBIC_PANELS = 24;
+const ELLIPSE_PANELS = 48;
 const NEWTON_STEPS = 8;
 /** The 5-node Gauss-Legendre rule on [-1, 1], as [node, weight]. */
 const GL5 = (() => {
@@ -164,23 +165,31 @@ function pieceDeriv(pc, t) {
   }
 }
 
+/** An uneven scale makes an ellipse of an `Arc`: its `u` and `v` are then not orthonormal. */
+const isEllipse = (pc) => pc.$ === "Arc" && (Math.abs(dot(pc.u, pc.u) - 1) > 1e-8
+  || Math.abs(dot(pc.v, pc.v) - 1) > 1e-8 || Math.abs(dot(pc.u, pc.v)) > 1e-8);
+
 /** The arc length of a piece from its start to the parameter `t`. */
 function partialLength(pc, t) {
   switch (pc.$) {
     case "Line": return norm(sub(pc.b, pc.a)) * t;
-    case "Arc": return pc.radius * Math.abs(pc.a1 - pc.a0) * t;
+    case "Arc": return isEllipse(pc) ? speedIntegral(pc, t, ELLIPSE_PANELS)
+      : pc.radius * Math.abs(pc.a1 - pc.a0) * t;
     case "QuadBez": return quadLength(pc, t);
-    case "Cubic": {
-      const half = t / (2 * CUBIC_PANELS);
-      let sum = 0;
-      for (let j = 0; j < CUBIC_PANELS; j++) {
-        const mid = t * (2 * j + 1) / (2 * CUBIC_PANELS);
-        for (const [x, w] of GL5) sum += half * w * norm(pieceDeriv(pc, mid + half * x));
-      }
-      return sum;
-    }
+    case "Cubic": return speedIntegral(pc, t, CUBIC_PANELS);
     default: throw new Error(`unknown piece kind ${pc.$}`);
   }
+}
+
+/** The length of a piece with no closed form, by `panels` equal panels of [0, t]. */
+function speedIntegral(pc, t, panels) {
+  const half = t / (2 * panels);
+  let sum = 0;
+  for (let j = 0; j < panels; j++) {
+    const mid = t * (2 * j + 1) / (2 * panels);
+    for (const [x, w] of GL5) sum += half * w * norm(pieceDeriv(pc, mid + half * x));
+  }
+  return sum;
 }
 
 /** The closed form of `curve._quadbez_partial`, with its two exact degenerate cases. */
@@ -201,7 +210,7 @@ function quadLength(pc, t) {
 function invert(pc, s, length) {
   if (length <= 0) return 0;
   let t = s / length;
-  if (pc.$ === "Line" || pc.$ === "Arc") return t;
+  if (pc.$ === "Line" || (pc.$ === "Arc" && !isEllipse(pc))) return t;
   let lo = 0, hi = 1;
   for (let i = 0; i < NEWTON_STEPS; i++) {
     const f = partialLength(pc, t) - s;
