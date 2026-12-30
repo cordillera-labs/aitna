@@ -268,7 +268,9 @@ def gen_program(rng):
                 if p not in seen:
                     seen.add(p); params.append((p, pick(rng, SORTS) if rng.random() < 0.3 else None))
             body = gen_block(rng, depth) if rng.random() < 0.5 else gen_expr(rng, depth)
-            stmts.append(A.FnStmt(name=pick(rng, HEADS), params=params, ret=None, body=body))
+            defaults = {p: gen_expr(rng, 1) for p, _ in params if rng.random() < 0.3}
+            stmts.append(A.FnStmt(name=pick(rng, HEADS), params=params, ret=None, body=body,
+                                  defaults=defaults))
     # one shape def with random body
     body_names = list(NAMES)
     nbody = rng.randrange(1, 6)

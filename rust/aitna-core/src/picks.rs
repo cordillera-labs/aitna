@@ -24,6 +24,7 @@ use std::rc::Rc;
 use serde_json::{json, Map, Value};
 
 use crate::ast::{Block, Domain, Dof, Expr, ExprKind, NamedTag, Stmt, StmtKind};
+use crate::fn_defaults;
 use crate::modules::{self, Module, Resolver};
 use crate::sem::{peel_transforms, OPERATOR_HEADS};
 use crate::token::Span;
@@ -37,7 +38,7 @@ const PRIM_HEADS: &[&str] = &[
     "quad", "rect", "sector", "sphere", "square",
 ];
 
-type Names = HashSet<String>;
+pub(crate) type Names = HashSet<String>;
 /// The option of each pick of a shape, in the order of the picks.
 type Chosen = Vec<Option<usize>>;
 
@@ -255,12 +256,12 @@ fn declared(st: &Stmt) -> Option<&str> {
     }
 }
 
-fn binds(stmts: &[Stmt]) -> Names {
+pub(crate) fn binds(stmts: &[Stmt]) -> Names {
     stmts.iter().filter_map(declared).map(str::to_string).collect()
 }
 
 /// A walk that can change what it reads, with the names of the inner scopes in hand.
-trait Walk {
+pub(crate) trait Walk {
     /// `true` when the walk is finished with this expression.
     fn expr(&mut self, _e: &mut Expr, _bound: &Names) -> bool {
         false
@@ -271,7 +272,7 @@ trait Walk {
 }
 
 // One walk for all: a copy for each `Walk` would be code that the browser downloads.
-fn go(w: &mut dyn Walk, e: &mut Expr, bound: &Names) {
+pub(crate) fn go(w: &mut dyn Walk, e: &mut Expr, bound: &Names) {
     if !w.expr(e, bound) {
         kids(w, e, bound);
     }
@@ -311,14 +312,14 @@ fn kids(w: &mut dyn Walk, e: &mut Expr, bound: &Names) {
     }
 }
 
-fn go_domain(w: &mut dyn Walk, d: &mut Domain, bound: &Names) {
+pub(crate) fn go_domain(w: &mut dyn Walk, d: &mut Domain, bound: &Names) {
     match d {
         Domain::Range(e) => go(w, e, bound),
         Domain::Choice(v) => v.iter_mut().for_each(|x| go(w, x, bound)),
     }
 }
 
-fn go_stmt(w: &mut dyn Walk, st: &mut Stmt, bound: &Names) {
+pub(crate) fn go_stmt(w: &mut dyn Walk, st: &mut Stmt, bound: &Names) {
     if w.stmt(st, bound) {
         return;
     }
@@ -331,9 +332,10 @@ fn go_stmt(w: &mut dyn Walk, st: &mut Stmt, bound: &Names) {
         | StmtKind::Def { value: e, .. }
         | StmtKind::Where(e)
         | StmtKind::Emit(e) => go(w, e, bound),
-        StmtKind::Fn { params, body, .. } => {
+        StmtKind::Fn { params, body, defaults, .. } => {
             let mut inner = bound.clone();
             inner.extend(params.iter().map(|(p, _)| p.clone()));
+            defaults.iter_mut().for_each(|(_, e)| go(w, e, &inner));
             go(w, body, &inner);
         }
         StmtKind::Param { domain, default, .. } => {
@@ -376,7 +378,7 @@ fn go_stmt(w: &mut dyn Walk, st: &mut Stmt, bound: &Names) {
 }
 
 /// The names that `e` reads, call heads included.
-fn free(e: &Expr) -> BTreeSet<String> {
+pub(crate) fn free(e: &Expr) -> BTreeSet<String> {
     struct Free(BTreeSet<String>);
     impl Walk for Free {
         fn expr(&mut self, e: &mut Expr, bound: &Names) -> bool {
@@ -891,8 +893,9 @@ fn reach(body: &[Stmt], e: &Expr) -> BTreeSet<String> {
             StmtKind::Let { name, value, .. } | StmtKind::Named { name, value, .. } => {
                 defs.insert(name, vec![free(value)]);
             }
-            StmtKind::Fn { name, params, body, .. } => {
+            StmtKind::Fn { name, params, body, defaults, .. } => {
                 let mut names = free(body);
+                defaults.iter().for_each(|(_, e)| names.extend(free(e)));
                 params.iter().for_each(|(p, _)| {
                     names.remove(p);
                 });
@@ -935,7 +938,7 @@ impl<'a> Scope<'a> {
     }
 }
 
-fn stmt_name(st: &Stmt) -> Option<&str> {
+pub(crate) fn stmt_name(st: &Stmt) -> Option<&str> {
     match &st.kind {
         StmtKind::Joint { name, .. } | StmtKind::Animate { name, .. } | StmtKind::Shape { name, .. } => {
             Some(name)
@@ -1281,7 +1284,7 @@ impl Graph {
                 nodes: std::mem::take(&mut built[i]),
                 src: f.src.clone(),
                 imports: f.imports.iter().map(|(a, k)| (a.clone(), done[k].clone())).collect(),
-                picks: Some(f.picks_info()),
+                picks: Some(Rc::new(f.picks_info())),
             });
             done.insert(i, m.clone());
             out.prepared.insert(path, m);
@@ -1322,7 +1325,7 @@ pub fn prepare(
     if g.files.iter().all(|f| f.picks.is_empty()) {
         let mut resolver = resolver.clone();
         resolver.prepared.extend(g.raw);
-        return Ok(Prepared { program, resolver, values: numbers });
+        return Ok(with_defaults(program, base_dir, resolver, numbers));
     }
     for i in 0..g.files.len() {
         check_file(&mut g.files, i);
@@ -1330,7 +1333,21 @@ pub fn prepare(
     let base = stmts(&mut g.files, 0, shape.filter(|_| !picks.is_empty()).map(|s| (s, &chosen)));
     finish(&mut g.files, 0);
     let resolver = g.modules(resolver);
-    Ok(Prepared { program: g.files[0].assemble(base), resolver, values: numbers })
+    Ok(with_defaults(g.files[0].assemble(base), base_dir, resolver, numbers))
+}
+
+/// The program with the default values of its `fn`s in place ([`crate::fn_defaults`]).
+fn with_defaults(
+    program: Vec<Stmt>,
+    base_dir: Option<&Path>,
+    resolver: Resolver,
+    values: Map<String, Value>,
+) -> Prepared {
+    let new = fn_defaults::expand(&[&program], &[], base_dir, &resolver, &mut HashMap::new());
+    match new {
+        Some(mut e) => Prepared { program: e.roots.remove(0), resolver: e.resolver, values },
+        None => Prepared { program, resolver, values },
+    }
 }
 
 /// Why [`open`] refuses. The text has no prefix.
@@ -1533,7 +1550,27 @@ pub fn plan(
             Run { shape, name, option, nodes, value }
         })
         .collect();
-    Ok(Plan { nodes: f.assemble(base), runs, values, file: f.picks_info(), resolver })
+    let nodes = f.assemble(base);
+    let mut plan = Plan { nodes, runs, values, file: f.picks_info(), resolver };
+    let roots: Vec<&[Stmt]> =
+        std::iter::once(&plan.nodes).chain(plan.runs.iter().map(|r| &r.nodes)).map(Vec::as_slice).collect();
+    let keys: Vec<(String, String)> = plan.values.keys().cloned().collect();
+    let said: Vec<(&str, &Expr)> = keys
+        .iter()
+        .map(|k| (k.0.as_str(), &plan.values[k]))
+        .chain(plan.runs.iter().map(|r| (r.shape.as_str(), &r.value)))
+        .collect();
+    let new = fn_defaults::expand(&roots, &said, base_dir, &plan.resolver, &mut HashMap::new());
+    if let Some(e) = new {
+        let (mut roots, mut said) = (e.roots.into_iter(), e.values.into_iter());
+        plan.nodes = roots.next().unwrap_or_default();
+        plan.values = keys.into_iter().zip(said.by_ref()).collect();
+        for ((r, nodes), value) in plan.runs.iter_mut().zip(roots).zip(said) {
+            (r.nodes, r.value) = (nodes, value);
+        }
+        plan.resolver = e.resolver;
+    }
+    Ok(plan)
 }
 
 #[cfg(test)]

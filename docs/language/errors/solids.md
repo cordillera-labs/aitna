@@ -29,6 +29,8 @@ part foot = cube((0.1, 0.1, 0.02)) |> move((0, 0, -0.06))            # I-LOOSE: 
 ```
 
 - **`I-SEAM`**: two flat faces stand less than a hair apart. Use `attach`, so that they meet.
+- **Parts that lie on each other**, such as rings on a post or a bottle on a table: let them touch. A gap shows, and each part gets
+  `W-FLOAT`. The `I-LOOSE` that a contact gives is advice, and you can leave it.
 - One row of `W-OVERLAP` names all pairs, with the depth of each one. Start with the deepest.
 
 ## A part that is empty or open

@@ -129,7 +129,11 @@ fn walk_domain<'a>(domain: &'a Domain, out: &mut Vec<&'a Expr>) {
 pub(crate) fn walk_stmt<'a>(stmt: &'a Stmt, out: &mut Vec<&'a Expr>) {
     let opt = |value: &'a Option<Expr>, out: &mut Vec<&'a Expr>| if let Some(value) = value { walk_expr(value, out) };
     match &stmt.kind {
-        StmtKind::Let { value, .. } | StmtKind::Fn { body: value, .. } | StmtKind::Where(value)
+        StmtKind::Fn { body, defaults, .. } => {
+            defaults.iter().for_each(|(_, value)| walk_expr(value, out));
+            walk_expr(body, out);
+        }
+        StmtKind::Let { value, .. } | StmtKind::Where(value)
         | StmtKind::Named { value, .. } | StmtKind::Def { value, .. } | StmtKind::Emit(value) => walk_expr(value, out),
         StmtKind::Param { domain, default, .. } => { if let Some(domain) = domain { walk_domain(domain, out) }; opt(default, out); }
         StmtKind::Finish { subject, material, .. } => { walk_expr(subject, out); opt(material, out); }
@@ -179,8 +183,9 @@ enum Scope<'a> {
 /// True if a closure or a `fn` that contains `at` binds `name`.
 pub(crate) fn bound_inside(stmt: &Stmt, at: Span, name: &str) -> bool {
     let holds = |span: Span| span.start <= at.start && at.end <= span.end;
-    if let StmtKind::Fn { params, body, .. } = &stmt.kind {
-        if holds(body.span) && params.iter().any(|(p, _)| p == name) { return true; }
+    if let StmtKind::Fn { params, defaults, body, .. } = &stmt.kind {
+        let inside = holds(body.span) || defaults.iter().any(|(_, default)| holds(default.span));
+        if inside && params.iter().any(|(p, _)| p == name) { return true; }
     }
     let mut exprs = Vec::new();
     walk_stmt(stmt, &mut exprs);
