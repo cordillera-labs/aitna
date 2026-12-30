@@ -26,7 +26,7 @@ gantry_dolly = shape {
   param span: distance in 0.8..2 = 1.2
   param glide: ratio in 0.1..0.9 = 0.5  # fraction of the track
   param phase: angle in 0..tau = 0
-  animate glide loop period: 6
+  animate glide pingpong period: 12
   animate phase loop period: 3
   part gantry = dolly_gantry(span: span)
   part pod = camera_pod()

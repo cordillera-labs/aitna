@@ -12,10 +12,12 @@ from . import ast as A
 from . import refgraph
 from . import instancing
 from . import relation_resolution
+from . import symmetry_lints as _symmetry
 from . import vocab
 from . import modules as _modules
 from . import easing as _easing
 from . import texdecode as _texdecode
+from . import param_domain as _param_domain
 from . import pathmath
 from . import exactnum as _XN
 from .lexer_postfreeze import LexError
@@ -1219,10 +1221,11 @@ class Checker:
         # reads one. The map records the OWNER joint (the first that declares the
         # DOF), which the diagnostic names.
         self._dof_only = {}
+        self._dof_driver = False
         for st in sd.body:
             if isinstance(st, A.JointStmt) and getattr(st, "dof_name", None) \
                     and st.dof_name not in self._dof_only \
-                    and self.lookup(st.dof_name) is None:
+                    and (self.lookup(st.dof_name) or ("joint",))[0] == "joint":
                 self._dof_only[st.dof_name] = st.name
         # type each member, recompute bindings
         for st in sd.body:
@@ -1239,6 +1242,7 @@ class Checker:
         self.suggest_carry(sd)
         self.check_relation_resolution(sd)
         self.check_instances(sd)
+        self.check_symmetry(sd)
         self.check_anim_composition(sd)
         self.check_anim_timebase(sd)
         self.check_where_rest(sd)
@@ -1446,17 +1450,26 @@ class Checker:
         DOF, so the instances can't move."""
         animated = {m.name for m in sd.body if isinstance(m, A.AnimateStmt)}
         for st in sd.body:
-            if not isinstance(st, A.PartStmt):
-                continue
-            call = st.expr
-            while isinstance(call, A.Pipe):       # the stamping call under any pipe
-                call = call.left
-            if not (isinstance(call, A.Call) and self._is_stamp_head(call.head)):
-                continue
-            block = call.blocks.get("of")
-            if block is None:
-                continue
-            sname, sub, iface, scall, snamed, spos = self._instanced_subshape(block.body)
+            if isinstance(st, A.PartStmt):
+                self._check_stamp(st, st.expr, animated, set(), 0)
+
+    def _check_stamp(self, st, node, animated: set, said: set, depth: int):
+        """`check_instances` for one layout and each layout inside it. A layout in the body
+        of a layout, or in its list, makes instances too."""
+        while isinstance(node, (A.Pipe, A.Block)):   # the stamping call under any pipe
+            node = node.left if isinstance(node, A.Pipe) else node.result
+        if depth > 16 or not (isinstance(node, A.Call)
+                              and self._is_stamp_head(node.head, mirror=True)):
+            return
+        call, block = node, node.blocks.get("of")
+        if block is not None:
+            bodies = [block.body]
+        else:
+            items = call.clause_expr.get("of")
+            bodies = items.items if isinstance(items, A.ListLit) else []
+        for body in bodies:
+            self._check_stamp(st, body, animated, said, depth + 1)
+            sname, sub, iface, scall, snamed, spos = self._instanced_subshape(body)
             if sub is None and iface is None:
                 continue                          # not a jointed instance → fine
 
@@ -1476,14 +1489,50 @@ class Checker:
                               and m.dof_expr is not None for m in sub.body)
             else:
                 coupled = any(h.get("coupled") for h in iface.get("handles", ()))
-            if scall and not coupled and animated and \
+            if scall and not coupled and sname not in said and animated and \
                     any(self._refs_any(v, animated) for v in list(snamed.values()) + list(spos)):
+                said.add(sname)
                 self.err("I-INERT",
                          f"part '{st.name}': '{sname}' is driven by an animated "
                          f"param but none of its joints couple to one (every DOF is "
                          f"independent, `-> dof: kind …`). The instances won't "
                          f"move — couple a joint with `-> dof = <expr using the "
                          f"param>`.", st)
+            elif call.head == "chain" and scall and not coupled and sname not in said \
+                    and not snamed and not spos:
+                # a chain links its copies through the DOF of the segment, so a segment
+                # with a free DOF makes a straight stack. (A free DOF in another layout is
+                # normal: the keys of a keypad wait for the engine.)
+                said.add(sname)
+                self.err("I-INERT",
+                         f"part '{st.name}': this `chain` stacks '{sname}', and none of its "
+                         f"joints couple to a param (every DOF is independent, `-> dof: kind "
+                         f"…`). The chain can't bend — couple the root joint with `-> dof = "
+                         f"<expr using a param>` and pass that param per copy.", st)
+
+    def check_symmetry(self, sd: A.ShapeDef):
+        """I-CYCLE and W-PHASE-SEAM: symmetry that is written by hand (`symmetry_lints`)."""
+        drivers = _symmetry.loop_drivers(sd.body)
+        names = {s.name: s.default if isinstance(s, A.ParamStmt) else s.expr
+                 for s in sd.body if isinstance(s, (A.ParamStmt, A.LetStmt))}
+        values = _symmetry.Values(names.get)
+
+        def visit(n):
+            if not isinstance(n, A.Call) or not self._is_stamp_head(n.head, mirror=True):
+                return
+            b = _symmetry.binder_of(n)
+            if b is not None and n.head in _symmetry.CYCLE_HEADS:
+                k = _symmetry.cycle_length(b[1], b[0])
+                if k is not None:
+                    self.err("I-CYCLE", _symmetry.cycle_message(n.head, b[0], k), n)
+            turns = _symmetry.seam_turns(n, drivers, values)
+            if turns is not None:
+                self.err("W-PHASE-SEAM", _symmetry.seam_message(n.head, turns), n)
+        for st in sd.body:
+            if isinstance(st, (A.LetStmt, A.PartStmt)):
+                self._walk_nodes(st.expr, visit)
+            elif isinstance(st, A.FnStmt):
+                self._walk_nodes(st.body, visit)
 
     # ---- style rules (S-*): opt-in, per rule; grounded in DESIGN.md + §16 ----
 
@@ -2914,9 +2963,10 @@ class Checker:
 
     def check_anim_composition(self, sd: A.ShapeDef):
         """W-ANIM-MULTI — two or more animated params that each drive a rigid
-        TRANSFORM (not a joint).  Each is a geometry/rebuild channel, and the
+        TRANSFORM (not a joint).  Each is a geometry/rebuild channel, and the Blender
         renderer composes only ONE per pass (a per-frame mesh rebuild can't layer);
-        the extra channels silently don't animate.  Joints don't have this limit —
+        the extra channels silently don't animate.  The GLB export of the Rust core
+        carries them as node motion (AF-303).  Joints don't have this limit —
         the rig drives any number at once — so multi-axis motion (a head that pans
         AND tilts) wants joints.  (A single transform channel is fine; this fires
         only at 2+.)  Found cold in the eval: a self-animating scanner used
@@ -2943,10 +2993,11 @@ class Checker:
             names = ", ".join(n for n, _ in geom)
             self.err("W-ANIM-MULTI",
                      f"{len(geom)} animated params ({names}) each drive a rigid "
-                     f"transform, not a joint — only ONE animates per render (a "
-                     f"transform channel rebuilds the mesh per frame and they can't "
-                     f"compose). For multi-axis motion drive JOINTS (hinge/slide "
-                     f"about anchors): the rig animates them all at once.",
+                     f"transform, not a joint — a Blender render animates only ONE of "
+                     f"them (it rebuilds the mesh per frame, and two rebuilds can't "
+                     f"compose); a GLB export carries them as node motion. For "
+                     f"multi-axis motion drive JOINTS (hinge/slide about anchors): "
+                     f"the rig animates them all at once, in each target.",
                      geom[1][1])
 
     def _infer_lone_list(self, e, h):
@@ -2955,7 +3006,7 @@ class Checker:
         if h in vocab.LONE_LIST and len(sorts) > 1 and GROUP in sorts:
             self.err("E-ARG", vocab.lone_list_error(h), e)
 
-    def _scalar_folder(self, sd: A.ShapeDef, exact: bool = False):
+    def _scalar_folder(self, sd: A.ShapeDef, exact: bool = False, given=None):
         """Best-effort literal folder at the shape's REST environment (param
         defaults + `let` values + constants), over arithmetic / comparisons /
         the scalar math fns.  Returns fold(node, seen) -> value | None.
@@ -2967,7 +3018,10 @@ class Checker:
         arithmetic, comparisons and the math fns are the evaluator's
         (`exactnum.MATH1` / `MATH2`), so the lint decides a tie as the
         evaluator does. W-WHERE-REST asks for it; the static-geometry lints
-        stay f64."""
+        stay f64.
+
+        `given` holds the arguments of a call, `{param: value}`: each replaces its
+        default, and None is a value that the checker cannot read."""
         const = self._const_x if exact else self._const
         env = {}
         for st in sd.body:
@@ -2975,6 +3029,10 @@ class Checker:
                 v = const(st.default)
                 if v is not None:
                     env[st.name] = v
+        for name, v in (given or {}).items():
+            env.pop(name, None)
+            if v is not None:
+                env[name] = v
         lets = {st.name: st.expr for st in sd.body if isinstance(st, A.LetStmt)}
 
         def num(v):
@@ -3328,8 +3386,8 @@ class Checker:
                          f"values (the param defaults) — the shape you build by "
                          f"default sits OUTSIDE its own design space. Fix the "
                          f"defaults or the constraint. (`where` is a declared "
-                         f"admissible range for the params; nothing enforces it at "
-                         f"build, so this is the only diagnostic you get.)", st)
+                         f"admissible range for the params. A call or a `--params` "
+                         f"that breaks it is E-CONSTR; the defaults still build.)", st)
 
     def check_anim_timebase(self, sd: A.ShapeDef):
         """I-ANIM-LCM — declared periods whose COMMON loop blows up.  Every
@@ -4287,6 +4345,19 @@ class Checker:
                      f"Bind the driver under a `param` (`param {d}: …`) and couple "
                      f"both joints to that param (§10)", st)
 
+    def _err_dof_value(self, e: A.Name):
+        """E-DOF-DRIVER, the other half (AF-302) — an expression that is not a
+        joint's driver reads a joint's DOF NAME, for example the size of a part.
+        The evaluator has no value for that name, so the build stopped with
+        "unbound name" on a program that the checker accepted."""
+        owner = self._dof_only.get(e.id)
+        whose = f" of joint '{owner}'" if owner else ""
+        self.err("E-DOF-DRIVER",
+                 f"`{e.id}` names the DOF{whose} — a DOF name is not a value "
+                 f"binding, so nothing binds it at build time. Bind the value under "
+                 f"a `param` (`param {e.id}_value: …`), couple the joint to that "
+                 f"param (`-> {e.id} = {e.id}_value`), and read the param here (§10)", e)
+
     def check_joint(self, st: A.JointStmt):
         if st.of is not None:
             self.infer(st.of)
@@ -4430,10 +4501,12 @@ class Checker:
         elif has_derived:
             # coupled DOF: a let-derivation of params/lets (drives off a shared knob)
             self._check_dof_driver(st)
+            self._dof_driver = True       # reported above, for the whole driver
             self.infer(st.dof_expr)
-            self.bind(st.dof_name, "let", T(SCALAR))
+            self._dof_driver = False
+            self.bind(st.dof_name, "dof", T(SCALAR))
         else:
-            self.bind(st.dof_name, "param", T(PARAM_KIND_SORT.get(st.dof_kind, SCALAR)))
+            self.bind(st.dof_name, "dof", T(PARAM_KIND_SORT.get(st.dof_kind, SCALAR)))
             # the DOF domain must be a RANGE (§3.6). Infer it so a non-range operand
             # (a vector, a bare scalar) OR illegal range arithmetic (`d + 1` — R+scalar)
             # is a loud E-SORT here, matching the param-domain path (without this the
@@ -5244,7 +5317,10 @@ class Checker:
             return T(EASE)     # an easing word at an Ease position: the curve
         b = self.lookup(e.id)
         if b is not None:      # a DECLARED name shadows built-in constants —
-            return b[1]        # same order as Env.lookup (W-NAME-CONST warns)
+            # same order as Env.lookup (W-NAME-CONST warns)
+            if b[0] == "dof" and not self._dof_driver:
+                self._err_dof_value(e)
+            return b[1]
         if e.id in CONSTS or e.id in vocab.BOOLS:
             if e.id in vocab.BOOLS:
                 return T(BOOL)
@@ -5944,8 +6020,52 @@ class Checker:
                                       "shape", list(e.clause_expr) + list(e.blocks))
             if msg is not None:
                 self.err("E-ARG", msg, e)
+            else:
+                self._check_shape_values(e, h, sd, e.pos)
         for p in e.pos: self.infer(p)
         return group_of(ANY)
+
+    def _check_shape_values(self, e: A.Call, label: str, sd: A.ShapeDef, pos):
+        """E-CONSTR for a constant argument outside the kind or the domain of its param,
+        and for a `where` that is false at the arguments (AF-31). The build asks the same
+        of a computed argument (`evaluator.param_refusal`)."""
+        params = [s for s in sd.body if isinstance(s, A.ParamStmt)]
+        asked = {p.name: e.named.get(p.name, pos[i] if i < len(pos) else None)
+                 for i, p in enumerate(params)}
+        given = {k: self._const_x(a) for k, a in asked.items() if a is not None}
+        if not any(v is not None for v in given.values()):
+            return
+        fold = self._scalar_folder(sd, exact=True, given=given)
+        lets = {s.name: s.expr for s in sd.body if isinstance(s, A.LetStmt)}
+
+        def number(x):
+            v = fold(x, set())
+            return None if v is None or isinstance(v, bool) else float(v)
+
+        for p in params:
+            v = given.get(p.name)
+            if v is None:
+                continue
+            dom = lets.get(p.domain.id) if isinstance(p.domain, A.Name) else p.domain
+            bounds = None
+            if isinstance(dom, A.ChoiceSet):
+                bounds = ("choice", [number(x) for x in dom.items])
+                bounds = None if None in bounds[1] else bounds
+            elif isinstance(dom, A.Range):
+                bounds = ("range", number(dom.lo), number(dom.hi))
+                bounds = None if None in bounds else bounds
+            why = _param_domain.fault(p.kind, bounds, v)
+            if why is not None:
+                self.err("E-CONSTR", _param_domain.param_text(label, p.name, v, why), e)
+                return
+        for w in sd.body:
+            if isinstance(w, A.WhereStmt) and fold(w.expr, set()) is False:
+                reads = refgraph.ref_closure(sd, w.expr, refgraph.defmap(sd), refgraph.fnmap(sd))
+                at = sorted((p.name, number(A.Name(p.line, p.col, p.name))) for p in params
+                            if p.name in reads)
+                self.err("E-CONSTR", _param_domain.where_text(
+                    label, [(n, v) for n, v in at if v is not None]), e)
+                return
 
     def _inf_Pipe(self, e: A.Pipe) -> Type:
         # a |> f(args)  ==  f(a, args) — inject left as first positional
@@ -5978,10 +6098,10 @@ class Checker:
                              "name:\"steel\"", v)
                 continue
             vt = self.infer(v)
-            if k in ("normal", "emission") and TEX_TREE in vt.facets:
+            if k == "emission" and TEX_TREE in vt.facets:
                 self.err("E-TEX-CHANNEL",
-                         f"a composed texture on `{k}:` is not realized yet; step 1 "
-                         f"realizes base_colour, roughness and metallic", v)
+                         f"a composed texture on `{k}:` is not realized yet; "
+                         f"base_colour, roughness, metallic and normal take one", v)
             if k in MATERIAL_COLOR_CHANS:
                 if vt.sort not in (VEC, TEXTURE, "Any"):
                     self.err("E-SORT", f"material '{k}' must be a colour (r,g,b) or a "
@@ -7004,9 +7124,6 @@ class Checker:
                             self.err("E-SORT",
                                      f"{h} points must be (x,y,z) vectors, got "
                                      f"{st.sort} (`{h} [(x,y,z), …]`)", it)
-            if h == "elbow":
-                # `k:` is the deprecated alias of `fillet:` (I-FILLET)
-                self._suggest_fillet(e, "elbow")
             for p in e.pos: self.infer(p)
             self._infer_named(e)
             return T(PATH, FRAMED)
@@ -7500,8 +7617,7 @@ class Checker:
             # coplanar planar surfaces; `fillet:` rounds solid seams (rolling-ball
             # closing). Paths/mixed → E-SORT; curved surfaces → E-CAP. (§3.5/§6/§9.5)
             self._infer_named(e)
-            self._suggest_fillet(e, h)
-            rounded = "fillet" in e.named or "k" in e.named   # k: kept as a deprecated alias
+            rounded = "fillet" in e.named
             ops = self._weld_operands(e)
             sorts = {o.sort for o in ops if o is not None and o.sort not in ("Any", EMPTY)}
             if not sorts:                                     # unresolved/empty → tolerate
@@ -7523,10 +7639,7 @@ class Checker:
                          f"weld ∪-folds solids or coplanar planar surfaces, not {s} "
                          f"(∪ is undefined on {s}) (§6)", e)
                 return T(SOLID, FIELD, FACES, EDGES)
-            if rounded:
-                if any(o is not None and not o.has(FIELD) for o in ops):
-                    self.err("E-CAP",
-                             "a rounded weld (`fillet:`) needs Field elements (§5)", e)
+            if rounded:                                       # each solid has a distance
                 return T(SOLID, FIELD)                        # rounded fold drops Faces/Edges
             field = all(o is not None and o.has(FIELD) for o in ops)
             return T(SOLID, *([FACES, EDGES] + ([FIELD] if field else [])))
@@ -7546,8 +7659,7 @@ class Checker:
             if any(o.sort in (SURFACE, PATH) for o in (parg(0), parg(1))):
                 self.err("E-SORT", "smoothmin blends two solids, and a flat shape or a path "
                          "has no inside: write `extrude(h)` or `thicken(t)` first", e)
-            self._infer_named(e)              # `k:` smoothness (NOT fillet: — a smin
-                                              # has no geometric radius, so no I-FILLET)
+            self._infer_named(e)              # `k:` is a smoothness, and `fillet:` a radius
             return T(SOLID, FIELD)            # smooth-min drops Faces/Edges
         if h == "fuse":
             for p in e.pos: self.infer(p)
@@ -7813,6 +7925,9 @@ class Checker:
                                      f"'{k}' is not a param/DOF of shape "
                                      f"'{alias}.{mname}' "
                                      f"(drivable: {', '.join(sorted(sig)) or 'none'})", e)
+                sd = self._module_shape_def(alias, mname)
+                if sd is not None:
+                    self._check_shape_values(e, mname, sd, e.pos[1:])
             for p in e.pos: self.infer(p)
             self._infer_named(e)
             return ANY
@@ -7883,16 +7998,6 @@ class Checker:
         # the second operand of `bevel` and `round` is a size or an edge selector
         if second is not None and second.sort in NUMERIC and {"radius", "fillet"} & set(e.named):
             self.err("E-ARG", vocab.two_sizes(e.head), e)
-
-    def _suggest_fillet(self, e: A.Call, head: str):
-        # `k:` is a deprecated alias for the rounded-seam radius; the canonical name
-        # is `fillet:` (the same word weld/elbow use). Carry the exact rewrite.
-        if "k" in e.named and "fillet" not in e.named:
-            v = self._render(e.named["k"])
-            self.err("I-FILLET",
-                     f"`{head}(… k:{v})` — `k` is the rounded-seam radius; prefer the "
-                     f"canonical `fillet:{v}` (the name `weld`/`elbow` use). "
-                     f"Rewrite `k:{v}` → `fillet:{v}`.", e)
 
     def _weld_operands(self, e: A.Call):
         """Element Types a `weld` folds: from a list literal (`weld [a,b]`, items

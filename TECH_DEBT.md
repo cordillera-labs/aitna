@@ -3042,6 +3042,18 @@ gone. With the three lints allowed, the whole workspace and its tests are clean.
 of `std` or an `allow` with a reason. `relief.rs` has fewer digits than the constant, so a change there
 can move a baked picture.
 
+## Limits of the part motions in a clip (2026-12-29, AF-303)
+
+- **A pattern under a scale.** A `pitch:`, the wood grain and the marble have a size in metres. A build at another
+  scale gives more cells of that size. In a clip the pattern stretches with the part, because the UVs are in the
+  mesh. **Exit:** none for a picture in a GLB; the review can say it.
+- **A step smaller than 2 %** of the whole motion of the part can slide between two keys. The search for steps and
+  quick turns looks at one point between each two keys. **Exit:** the signature of `branch.rs` for each compile.
+- **A motion shorter than one key** can be lost, for example a pulse of 32 ms in a loop of 1.6 s. A joint with such
+  a pulse does not reach its full height either. **Exit:** more keys (`--keys-per-second`), or the same signature.
+- **Two moving steps.** `rotz(w) |> scale(…)` with a moving turn and a moving size is a shear, and the part
+  loses both motions. **Exit:** two nodes, one for each step of the chain.
+
 ## A `weld(…, fillet:)` is too full in a slot that ends narrow (2026-12-29)
 
 The fillet is measured from a hidden surface, which `Soft::close` extracts with a step of a fifth of the
@@ -3083,3 +3095,10 @@ with the ground rule as it is, in the Rust core over 353 files at the `animation
 
 **Exit:** the ruling is made (DECISIONS, "Contact is touch or overlap, with no share of a size"). The build of
 that rule removes the limit too.
+
+## About 80 goldens hold more digits than a bake writes now (2026-12-29)
+
+The code that writes the review and mesh goldens rounds its numbers, and the files were baked before that. A
+bake of 2026-12-29 changed `0.05000000177` to `0.05` in models that nobody changed. The gates compare with a
+tolerance, so both forms pass. The files stay as they are. **Exit:** the next full bake shows them all in its
+diff. Commit them alone, after a check that each number is equal within 1e-6.

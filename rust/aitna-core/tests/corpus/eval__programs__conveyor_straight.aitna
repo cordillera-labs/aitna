@@ -12,7 +12,7 @@ let belt_loop_path: Path = rect(0.44, 2 * pi * 0.06) |> rotx(pi / 2)
 # cleat_phase (ratio 0..1) sets the starting position around the loop;
 # the travel joint is COUPLED to it so the outer driver param animates all instances.
 conveyor_cleat = shape {
-  param cleat_phase: ratio in 0..1 = 0
+  param cleat_phase: ratio = 0
   # A flat chevron bar: wide across the tile (Y), thin in Z, angled ~30 deg
   part bar = box((-0.48, -0.04, -0.007), (0.48, 0.04, 0.007)) |> rotz(pi / 6)
   joint cleat_travel = travel bar to:belt_loop_path -> travel_t = cleat_phase
