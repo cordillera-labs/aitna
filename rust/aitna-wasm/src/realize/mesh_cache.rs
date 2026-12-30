@@ -165,8 +165,8 @@ pub(super) fn realize_part_cached(
     }))
 }
 
-/// The key of the normals of a part: the word that no JSON text starts with, and the whole
-/// payload.
+/// The key of the normals of a part: the word that no key of a shape starts with, and the
+/// whole payload.
 fn normals_key(geo: &serde_json::Value, curves: &[Curve]) -> Vec<u8> {
     let mut key = b"normals\n".to_vec();
     key.extend_from_slice(&shape_key(1.0, geo, curves));
