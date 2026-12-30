@@ -69,7 +69,7 @@ fn each_material_has_the_look_of_the_golden() {
         for (channel, rows) in channels.as_object().unwrap() {
             let node = node_from_value(&wire["finishes"][0]["material"][channel], None).unwrap();
             for (p, want) in golden["points"].as_array().unwrap().iter().zip(rows.as_array().unwrap()) {
-                let solid = Some(SolidAt { p: vec3(p), lo: [0.0; 3], span: [1.0; 3] });
+                let solid = Some(SolidAt { p: vec3(p), lo: [0.0; 3], span: [1.0; 3] , n: [0.0; 3]});
                 let got = sample_node_at(&node, &Sample { uv: [0.0; 2], puv: [0.0; 2], solid });
                 for (a, b) in got.iter().zip(vec3(want)) {
                     assert!((a - b).abs() < 1e-6, "{name} {channel} at {p}: {a}, the golden has {b}");
