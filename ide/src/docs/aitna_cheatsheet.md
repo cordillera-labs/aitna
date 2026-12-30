@@ -1577,6 +1577,7 @@ chain (sequential fold — tentacle / articulated spine; the cross-copy sibling 
 emit    emit [back, seat]            OPTIONAL — reorder/exclude/collapse; else all parts emit
 scope   at:(0,0,1) is local · at world:(0,0,1) global · mirror(axis:x) of {…} local
 import  import "lib/parts" as p      →     p.bolt(0.06, 0.12) · place(fs) of { p.tank }
+        import std "materials" as mat   →     finish body with: mat.brass   (the standard library, no file needed)
 naming  Capital = sort (Surface, Frame) · lowercase = keyword (surface, frame)
 ```
 
@@ -1606,6 +1607,29 @@ widget = shape {
   member is a hard `E-NAME` that lists what IS exported.
 - **No re-export**: a module's surface is exactly its own top-level bindings;
   imports don't leak through. Missing files and **import cycles** are `E-IMPORT`.
+
+### Ready-made materials — `import std "materials" as mat`
+
+Real metals and woods ship with the language, each with its look and its real density. Use them before you write your own.
+
+```
+import std "materials" as mat            # `std` = the standard library: no file and no path
+
+shelf = shape {
+  part board = cube((0.5, 0.18, 0.024)) |> bevel(0.002)
+  part bracket = cube((0.03, 0.14, 0.006)) |> move((0, 0, -0.015))
+  finish board with: mat.walnut
+  finish bracket with: mat.anodized_blue
+}
+```
+
+- **Metals:** `steel` `stainless_steel` `aluminium` `brass` `bronze` `copper` `titanium` `cast_iron` `chrome` `black_oxide`, and with
+  brush lines `brushed_steel` `brushed_aluminium` `brushed_brass` `brushed_bronze` `brushed_copper` `brushed_titanium`.
+- **Anodized aluminium:** `anodized_clear` `anodized_black` `anodized_red` `anodized_orange` `anodized_gold` `anodized_blue`
+  `anodized_purple`, or any colour: `mat.anodized_aluminium(colour: (0.1, 0.4, 0.2))`. Painted steel: `mat.powder_coated_steel(colour: …)`.
+- **Woods:** `walnut` `oak` `red_oak` `maple` `cherry` `ash` `white_pine` `teak`. The grain goes along X and through the part, so the ends
+  on X show rings.
+- Lengths are metres: a ring of a wood is 6 to 10 mm. More: [the page](../docs/language/materials/library.md).
 
 ### Materials & textures — appearance is a SEPARATE layer (never inline on geometry)
 
@@ -1903,8 +1927,8 @@ asset = shape {
 - **`uv:`** (image/texture projection) is `box` (the default), `triplanar`, or
   `generated`; omitting it = `box`. `emission` IS a colour channel, so it can take a
   Texture (an emissive screen map). 
-- **Presets live in a lib** (like eases): `import "lib/materials" as mat` →
-  `finish hull with:mat.brushed_steel` (brushed_steel/chrome/brass/glass/neon_cyan/…).
+- **Ready-made metals and woods come with the language**: `import std "materials" as mat`, see "Ready-made
+  materials" above. A file of your own presets works in the same way: `import "lib/paints" as p` → `p.signal_red`.
 - Mistakes the checker catches: `finish` a Path/Point (`E-SORT` — only Solid/Surface
   regions take a material), `with:` something that's neither Material nor Texture
   (`E-SORT`), an unknown channel like `shininess` (`E-ARG`), a colour given a scalar

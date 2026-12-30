@@ -1,6 +1,6 @@
 # The standard library
 
-Each `*.aitna` file here is a module: `import std "surfaces" as sf` reads `surfaces.aitna`
+Each `*.aitna` file here is a module: `import std "materials" as mat` reads `materials.aitna`
 (op-sem §4.1). DECISIONS, S6, holds the ruling.
 
 - After an edit, run `python3 grammar_freeze/gen_std.py`. It copies the modules into the Rust
@@ -27,8 +27,8 @@ The metals have the typical value of one alloy:
 | material | alloy | kg/m³ | source |
 |---|---|---|---|
 | aluminium | 6061 | 2700 | [ASM data, Quickparts](https://quickparts.com/wp-content/uploads/2024/05/Aluminum-6061.pdf) |
-| stainless steel | 304 | 8000 | [AIMS density chart](https://aimsindustrial.com.au/blogs/product-guides/material-density-chart) |
-| mild steel | 1018 | 7870 | [AZoM](https://www.azom.com/article.aspx?ArticleID=9138) |
+| stainless steel, brushed steel | 304 | 8000 | [AIMS density chart](https://aimsindustrial.com.au/blogs/product-guides/material-density-chart) |
+| steel | mild steel 1018 | 7870 | [AZoM](https://www.azom.com/article.aspx?ArticleID=9138) |
 | cast iron | grey, class 20 | 7150 | [Engineering Toolbox](https://www.engineeringtoolbox.com/metal-alloys-densities-d_50.html) |
 | brass | C26000 | 8530 | [alloy table](https://www.scribd.com/doc/53017404/alloys); one other chart has 8440 |
 | bronze | C90700 | 8800 | [Alspi](https://www.alspi.com/alloys.pdf) |
@@ -43,7 +43,7 @@ The source of teak says only "average dry weight", with no moisture. A real boar
 | black walnut | 609 | [AmesWeb](https://amesweb.info/Materials/Density-of-Wood.aspx) |
 | black cherry | 561 | the same |
 | red oak, sugar maple | 705 | the same |
-| white oak | 753 | the same |
+| white oak (`oak`) | 753 | the same |
 | white ash | 673 | the same |
 | eastern white pine | 400 | the same |
 | teak | 660 | [Inch Calculator](https://www.inchcalculator.com/lumber-weight-calculator/), moisture not stated |

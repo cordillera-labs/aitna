@@ -6470,3 +6470,27 @@ One file holds the whole design and one holds the pieces.
 
 **Why.** The pieces carry the inside material on each broken face, so their file is much larger (a painted crate:
 35 KB whole, 3.2 MB in pieces). A game loads it only when something breaks.
+
+## The names of the material library, and one module (RATIFIED by the user, 2026-12-30)
+
+The user approved the look of the metals and the woods ("the woods and metals look good to move forward"), and then, on the
+names below and on default values for the params of a `fn`: "yes to both, new names and default values for functions".
+
+- **One module**, `import std "materials" as mat`. There is no module `metals` or `woods`.
+- **The name of the thing is the material:** `mat.brass`, `mat.walnut`, `mat.oak` (white oak). A finish stands in front, `mat.brushed_brass`.
+- **A coat has ready values and a function:** `mat.anodized_blue`, and `mat.anodized_aluminium(colour: …)` for any colour.
+- **A wood takes its trunk as a param with a default**, `fn walnut(trunk: Frame = along_x)`. So `mat.walnut` has its grain along X,
+  and `mat.walnut(trunk: …)` turns it. This needs the default values of a `fn`, which have a branch of their own.
+
+**Why these names.** They are what four cold authors wrote (round r60, 2 Haiku and 2 Sonnet, one shot each), who knew only that a library exists:
+
+| | what the authors wrote | the first draft |
+|---|---|---|
+| module | 4 of 4: one module `materials`, alias `mat` | `metals` and `woods` |
+| brass | 4 of 4: `mat.brass` | only `brushed_brass` |
+| oak | 4 of 4: `oak` | only `white_oak`, `red_oak` |
+| wood | two: `mat.walnut`; two: `mat.walnut(trunk: frame(…))` | only the call |
+| blue anodized | two: `mat.anodized_aluminium(colour: …)`; one `mat.anodized_blue`; one `mat.blue_anodized_aluminium` | `anodized(anodic_blue)` |
+
+**Limit.** The cheatsheet of that day had an example `import "lib/materials" as mat` with `brushed_steel` and `brass`, so these two names and
+the name of the module are not clean guesses.

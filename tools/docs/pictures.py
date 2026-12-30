@@ -39,6 +39,7 @@ SHOTS = {
     "materials/glass.md": look(-2.0, -8.5, 2.6, size=[760, 800], exposure=-0.7),
     "materials/glow.md": look(-3.0, -8.0, 2.0, size=[760, 800], theme="dark", exposure=-0.6),
     "materials/wood.md": look(-5.6, -6.4, 4.4),
+    "materials/library.md": look(-4.6, -7.0, 1.9, size=[1120, 640], samples=64),
     "materials/patterns.md": look(-1.2, -5.0, 6.5, front=False),
     "materials/projection.md": look(0.0, -8.0, 3.6, size=[1120, 560]),
     "together/a-crate-that-breaks.md": look(-4.5, -7.5, 4.2, apart=0.6, size=[960, 760]),

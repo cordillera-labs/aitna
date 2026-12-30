@@ -1260,7 +1260,7 @@ joint would name it.
 
 ## Rays that turn round the heart of a trunk — PARKED (2026-12-30)
 
-The rays of an oak are thin sheets that go out from the heart in all directions. `woods.wood` draws them with a
+The rays of an oak are thin sheets that go out from the heart in all directions. `wood` in `aitna/std/materials.aitna` draws them with a
 noise that is long in ONE direction, from the heart to the middle of the model, because `stretch:` takes the normal
 of one frame. True rays need a pattern in the angle round an axis, as `rings` is a pattern in the distance from it.
 That is a new kernel in Python, Rust and Blender.

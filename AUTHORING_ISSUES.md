@@ -6925,6 +6925,25 @@ older than 0.2.0. The Python kernel was correct.
 4. **A named easing curve.** `let mine: Ease = bezier(k, 0, 1, k)` read the `k` of the shape,
    and a curve of an imported file did too.
 
+## AF-415 — a `fn` with no call passes both checkers as a material
+
+**Kind:** the checkers accept what the kernel refuses · found with the names of the standard library (2026-12-30)
+
+**STATUS — OPEN.** It belongs with the calls that never build. A default for a param of a `fn` is a separate question, which
+waits for the user.
+
+```aitna
+fn paint(c: Vec): Material = material(base_colour: c)
+m = shape {
+  part a = cube(0.2)
+  finish a with: paint
+}
+```
+
+`aitna export glb` stops: "unbound name 'paint' (line 4)". `aitna check` has no diagnostic.
+
+**Proposed fix.** `E-SORT` in both checkers: "`paint` is a function: write `paint(…)`".
+
 ## AF-414 — `.up` of a frame passes both checkers and does not build in a texture
 
 **Kind:** the checkers accept what the kernel refuses · found with the woods of the standard library (2026-12-30)
@@ -6939,8 +6958,8 @@ m = shape {
 }
 ```
 
-`aitna export glb` stops: "cannot evaluate member access '.up' (line 4)". `trunk.origin` builds. So `woods.aitna`
-finds the direction of the rays from the place of the heart, and not from the frame.
+`aitna export glb` stops: "cannot evaluate member access '.up' (line 4)". `trunk.origin` builds. So the woods of the library
+find the direction of the rays from the place of the heart, and not from the frame.
 
 ## AF-399 — an axis word in `rotate(angle, x)` passes both checkers and does not build
 
