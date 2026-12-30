@@ -57,6 +57,14 @@ python3 -m aitna.test_fmath                             # Python must then match
 
 Never regold it from Python. A disagreement means the Python port drifted.
 
+CI runs the Rust tests with the profile `ci`: it is optimized, and it keeps the
+assertions and the overflow checks of a debug build. A full run of the core tests is
+faster with it, and a run of one test after a small change is faster without it:
+
+```bash
+cd rust && cargo nextest run --cargo-profile ci -p aitna-core   # all, as in CI
+```
+
 The grammar conformance harness pins the frozen grammar (see `spec/GRAMMAR_SPEC.md`).
 Run from the repo root, with the root on the path so the scripts can import `aitna`:
 
@@ -155,6 +163,7 @@ says how a page is written. After an edit:
 python3 tools/docs/check.py --update   # the index and the signature lines, then the check: 2 s,
                                        # with the release CLI (exit 2 when there is none)
 python3 tools/docs/pictures.py         # the pictures whose program changed; needs Blender
+node ide/tools/sync-docs.mjs           # the copies that the editor and its agent read
 ```
 
 `docs/language/not-written.txt` lists the heads and the codes with no page. It can only get shorter: CI compares it
@@ -199,6 +208,10 @@ pieces by the canonical law of opsem §3.7.1 and requires bit-equality with it).
 A diff in any of these is a semantic change to a published contract and gets
 reviewed as one — regenerate deliberately (`REGOLD=1`,
 `--update`), never to make a red test go green.
+
+**A new diagnostic code brings its line in the docs.** An author, or an agent, searches for the code that the checker
+printed. The same change adds the code to a page of `docs/language/errors/`: a wrong line, the reason and the repair.
+`python3 tools/docs/check.py` runs that line, and it is red while a code has no page.
 
 **The spec is normative.** `spec/` holds the grammar, the operational semantics,
 and the IR contract. Behaviour changes land in the spec and the conformance

@@ -37,6 +37,7 @@ pub mod chart;
 pub mod checker;
 pub mod compile;
 pub mod csg;
+mod csg_store;
 pub mod curve;
 /// Whether a `param` reaches a shape through its DOF expressions alone.
 pub mod dof_reach;
@@ -64,6 +65,7 @@ pub mod exactnum;
 pub mod finish;
 pub mod fmath;
 /// The memo of repeated user `fn` calls inside one evaluation environment.
+pub mod fn_defaults;
 pub mod fn_memo;
 pub mod geo;
 pub mod geom;

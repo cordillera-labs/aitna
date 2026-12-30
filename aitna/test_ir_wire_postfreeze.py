@@ -731,6 +731,12 @@ ASSETS = [
         "aitna/eval/programs/dist_mark_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__dist_mark_probe.aitna",
     ),
+    # A mark stands UPRIGHT (§3.9): four picture decals on the +Y wall, where the chart runs
+    # down. Each has `tv = +Z`. With the axes of the chart the warning signs hung upside down.
+    (
+        "aitna/eval/programs/hazard_rail.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__hazard_rail.aitna",
+    ),
     # Combinator-level `facing:` — a DIRECT surface mount (`radial … on (revolve …)
     # facing:inward`) carries the side on the COMBINATOR, and `_chart_frames` threads
     # it into `surface_chart` (`evaluator.py:2695`). Pins the inward/outward/default
@@ -1165,8 +1171,8 @@ def check_version_gate() -> int:
     and `phase`, which a 7.0 reader draws wrong. The major gate turns each into a
     refusal."""
     fails = 0
-    if ir.IR_MAJOR != 8 or ir.IR_MINOR != 0:
-        print(f"  FAIL  version: the shipped wire is 8.0 (patterns in a frame), "
+    if ir.IR_MAJOR != 8 or ir.IR_MINOR != 1:
+        print(f"  FAIL  version: the shipped wire is 8.1, "
               f"not {ir.IR_MAJOR}.{ir.IR_MINOR}")
         fails += 1
     if any(f.name == "path" for f in dataclasses.fields(ir.JointNode)):

@@ -116,9 +116,12 @@ pub fn copies_over(head: &str, counts: &[f64]) -> Option<String> {
 }
 
 /// [`copies_over`] as a result, for an evaluator.
-/// The `dist:` of a `fracture` that does not write it (`vocab.py::fracture_dist`).
-pub(crate) fn fracture_dist(named: &[(String, crate::ast::Expr)]) -> &'static str {
-    if named.iter().any(|(k, _)| k == "count" || k == "seed") { "voronoi" } else { "grid" }
+/// `vocab.ORGANIC_CELLS`: the settings of `dist: voronoi` and `dist: poisson`.
+pub(crate) const ORGANIC_CELLS: [&str; 2] = ["count", "seed"];
+
+/// The `dist:` of a `fracture` or a `panel` that does not write it (`vocab.py::cell_dist`).
+pub(crate) fn cell_dist(named: &[(String, crate::ast::Expr)]) -> &'static str {
+    if named.iter().any(|(k, _)| ORGANIC_CELLS.contains(&k.as_str())) { "voronoi" } else { "grid" }
 }
 
 /// The parts that the target of a `break` names, or `None` (`vocab.py::break_names`).

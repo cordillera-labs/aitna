@@ -64,6 +64,17 @@ def unit_glue_msg(op: str, operand: str) -> str:
     return (f"`{op}` must be glued to its operand — write `{operand}{op}`, with no space.")
 
 
+def minus_glue_msg(t, after_result=False) -> str:
+    """The E-PARSE text for a prefix `-` with a space before its operand (`- x`), which starts
+    with the token `t`. After the word `result` of a block, the author can mean a subtraction."""
+    shown = t.val if t.kind in ("NUM", "IDENT") else "(…)" if t.val == "(" else "x"
+    text = f"a prefix `-` must be glued to its operand — write `-{shown}`, with no space."
+    if after_result:
+        text += (" The word `result` starts the value of a block. To subtract from a value with that "
+                 "name, give it another name.")
+    return text
+
+
 def unit_operand_msg(op: str, name: str = "") -> str:
     """The E-PARSE text for a unit operator on an operand it does not take
     (`frac◌`, `f(x)°`, `45°°`)."""
@@ -361,8 +372,8 @@ class Parser:
 
     def _desugar_spins(self, body):
         """`spin` joints → `hinge` (downstream sees only hinge/slide).  A spin that
-        nothing animates gets a default `animate <dof> loop` — a bare spin spins on
-        its own; declare your own `animate`/coupled driver to control it.  Coupled
+        nothing animates gets a default `animate <dof> loop` (`ast.own_loop_name`) — a
+        bare spin spins on its own; declare your own `animate`/coupled driver to control it.  Coupled
         spins (`-> name = driver`) are NOT auto-looped (the driver controls them)."""
         animated = {s.name for s in body if isinstance(s, A.AnimateStmt)}
         extra = []
@@ -372,7 +383,8 @@ class Parser:
                 if (st.dof_expr is None and st.dof_name
                         and st.dof_name not in animated and st.name not in animated):
                     extra.append(A.AnimateStmt(st.line, st.col,
-                                               name=st.dof_name, mode="loop"))
+                                               name=A.own_loop_name(body, st),
+                                               mode="loop"))
         return body + extra
 
     # ===================== shape statements =====================
@@ -567,11 +579,15 @@ class Parser:
         t = self.next()  # fn
         name = self.expect_kind("IDENT").val
         self.expect_sym("(")
-        params = []
-        if not self.at_sym(")"):
-            params.append(self.parse_fn_param())
-            while self.at_sym(","):
-                self.next(); params.append(self.parse_fn_param())
+        params, defaults = [], {}
+        while not self.at_sym(")") or params:
+            nm, ann = self.parse_fn_param()
+            params.append((nm, ann))
+            if self.at_sym("="):
+                self.next(); defaults.setdefault(nm, self.parse_expr())
+            if not self.at_sym(","):
+                break
+            self.next()
         self.expect_sym(")")
         ret = None
         if self.at_sym(":"):
@@ -583,7 +599,8 @@ class Parser:
             self.expect_sym("}")
         else:
             body = self.parse_expr()
-        return self._finish(A.FnStmt(t.line, t.col, name=name, params=params, ret=ret, body=body))
+        return self._finish(A.FnStmt(t.line, t.col, name=name, params=params, ret=ret, body=body,
+                                     defaults=defaults))
 
     # locals (`let`/`fn`) + one result expression, between an already-consumed
     # `{` … `}` (a fn block body, or a closure body after `->`). The result is
@@ -1281,7 +1298,12 @@ class Parser:
             self.next()
             return self._finish(A.Str(t.line, t.col, val=t.val))
         if t.kind == "SYM" and t.val == "-":
+            before = self.toks[self.i - 1] if self.i else None
             self.next()
+            x = self.peek()
+            if x.ws and x.kind not in ("EOF", "NEWLINE"):
+                raise ParseError(minus_glue_msg(x, before is not None and before.val == "result"),
+                                 t.line, t.col)
             # unary minus binds looser than a glued call/postfix so `-deg(20)`,
             # `-cos(θ)`, `-foo.bar` negate the WHOLE value, not just the head.
             return self._finish(A.Unary(t.line, t.col, op="neg", operand=self.parse_postfix()))

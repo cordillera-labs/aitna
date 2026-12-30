@@ -31,8 +31,8 @@ use crate::fn_memo::{self, FnMemo, Frame, Locals};
 use crate::link::{self, Op};
 use crate::mat4::{DirLaw, Mat4};
 use crate::relief::{self, MarkGeom};
-use crate::signatures::{call_parts, fn_args_error, lone_list_error, signature_error, strut_error, two_sizes, UserCall, LONE_LIST,
-    word_error, WITH_STRUT,
+use crate::signatures::{needs_error, call_parts, fn_args_error, lone_list_error, signature_error, strut_error, two_sizes, UserCall, LONE_LIST,
+    word_error, connect_error, minus_error, number_for_vector, rotate_axis_error, MIRROR_AXIS, WITH_STRUT,
 };
 use crate::vocab;
 
@@ -182,6 +182,8 @@ pub struct Mark {
     /// to `anchors`. `None` ⇒ every anchor uses the scalar `theta`.
     pub thetas: Option<Vec<f64>>,
     pub theta: f64,
+    /// Did a layout that turns its copies (`ring`, `radial`) give `theta`? Set on an instance.
+    pub turned: bool,
 }
 
 impl Mark {
@@ -224,6 +226,7 @@ impl Mark {
                 m.anchors = None;
                 m.variants = None;
                 m.thetas = None;
+                m.turned = thetas.is_some();
                 m
             })
             .collect()
@@ -240,6 +243,7 @@ impl Mark {
             u: self.u,
             v: self.v,
             theta: self.theta,
+            turned: self.turned,
         }
     }
 }
@@ -323,6 +327,14 @@ impl Val {
             _ => Err(format!("expected a number, got {}", self.noun())),
         }
     }
+    /// An axis value where a vector is needed: its direction (`f.normal * 0.1`, `f.up.z`).
+    /// Another value stays as it is (`evaluator.py::_direction`).
+    fn direction(self) -> Val {
+        match self {
+            Val::Axis { dir, .. } => Val::Vec(NumVec::from(dir.to_vec())),
+            v => v,
+        }
+    }
     /// [`Val::as_f64`] for a number of a material, whose record keeps the mark
     /// ([`crate::link`]).
     fn out(&self) -> Result<f64, String> {
@@ -330,12 +342,12 @@ impl Val {
     }
     /// [`Val::v3`] for a colour of a material, as [`Val::out`].
     fn colour_out(&self) -> Result<Value, String> {
-        let marked = match self {
-            Val::Num(_) => true,
-            Val::Vec(t) => t.count() == 3,
-            _ => false,
-        };
-        if marked {
+        // one number is a grey colour
+        if let Val::Num(n) = self {
+            let grey = link::out(n);
+            return Ok(json!([grey, grey, grey]));
+        }
+        if matches!(self, Val::Vec(t) if t.count() == 3) {
             let [r, g, b] = self.v3x()?;
             return Ok(json!([link::out(&r), link::out(&g), link::out(&b)]));
         }
@@ -349,7 +361,7 @@ impl Val {
         }
     }
     /// `_v3` (STRICT — ratified DECISIONS.md 2026-07-29, "strict vector arity"):
-    /// a scalar broadcasts to 3; a Frame (used where a POINT is wanted, e.g.
+    /// one number has no direction, so it is E-SORT; a Frame (used where a POINT is wanted, e.g.
     /// `move(seat)`) yields its origin; a tuple must be EXACTLY 3 components —
     /// any other arity is a loud error, never silently padded/truncated. The
     /// message matches `evaluator.py::_v3`'s word-for-word (the fuzz_sem/
@@ -361,11 +373,20 @@ impl Val {
     #[cfg_attr(not(target_arch = "wasm32"), track_caller)]
     pub(crate) fn v3(&self) -> Result<[f64; 3], String> {
         match self {
-            Val::Num(n) => Ok([n.f(), n.f(), n.f()]),
+            Val::Num(_) => Err(format!("E-SORT: {}", number_for_vector(""))),
             Val::Vec(t) if t.len() == 3 => Ok([t[0], t[1], t[2]]),
             Val::Vec(t) => Err(format!("a vector has exactly 3 components — got {}", t.len())),
             Val::Frame { origin, .. } => Ok(*origin),
+            Val::Axis { dir, .. } => Ok(*dir),
             _ => Err(format!("expected a vector, got {}", self.noun())),
+        }
+    }
+    /// [`Val::v3`] where one number is each component: the `at:` of a layout on a face
+    /// (`evaluator.py::_uniform3`).
+    pub(crate) fn uniform3(&self) -> Result<[f64; 3], String> {
+        match self {
+            Val::Num(n) => Ok([n.f(); 3]),
+            v => v.v3(),
         }
     }
     /// `_v3x` (`evaluator.py`): [`Val::v3`] with each EXACT component kept
@@ -374,7 +395,6 @@ impl Val {
     /// size, a layout's offset).
     pub(crate) fn v3x(&self) -> Result<[Num; 3], String> {
         match self {
-            Val::Num(n) => Ok([n.clone(), n.clone(), n.clone()]),
             Val::Vec(t) if t.count() == 3 => Ok([t.num(0), t.num(1), t.num(2)]),
             Val::Frame { x: Some(x), .. } => Ok(crate::exactnum::nums3(&x[0])),
             _ => {
@@ -1829,7 +1849,18 @@ impl<'a> Env<'a> {
         self.dep_stack.push(HashSet::new());
         // The definition sees its own scope alone. A caller's binder or block `let`
         // can have the name of something that the definition reads.
-        let out = self.eval_in(self.scope_of_def(name, expr), expr);
+        // The file evaluates each of its names one time, as the outer `Env` of the reference
+        // does: `finish a with: red inside: pine` and `let skin = material(…, inside: pine)`
+        // hold ONE material, with one `mid`.
+        let scope = self.scope_of_def(name, expr);
+        let held = (scope == Scope::File).then(|| self.cache_file.get(name).cloned()).flatten();
+        let out = match held {
+            Some(v) => Ok(v),
+            None => self.eval_in(scope, expr),
+        };
+        if let (Scope::File, Ok(v)) = (scope, &out) {
+            self.cache_file.insert(name.to_string(), v.clone());
+        }
         let frame = self.dep_stack.pop().unwrap();
         self.deps.insert(name.to_string(), frame);
         self.resolving.pop();
@@ -1874,10 +1905,15 @@ impl<'a> Env<'a> {
                 }
                 let v = self.eval(x)?;
                 match op.as_str() {
-                    "-" | "neg" if is_texture_val(&v) => {
-                        Err("unary `-` isn't defined on a Texture".to_string())
-                    }
-                    "-" | "neg" => Ok(Val::Num(v.as_num()?.neg())),
+                    // `-x` is `x * -1` for each value that has the multiplication
+                    "-" | "neg" => match v.direction() {
+                        Val::Num(n) => Ok(Val::Num(n.neg())),
+                        v if is_texture_val(&v) => {
+                            tex_op("mul", vec![tex_arg(v)?, tex_arg(Val::Num(Num::int(-1)))?])
+                        }
+                        v @ Val::Vec(_) => num_or_vec("*", &v, &Val::Num(Num::int(-1)), |x, y| x.mul(y)),
+                        _ => Err(format!("E-SORT: {}", minus_error("another value"))),
+                    },
                     // `√ x` → `math.sqrt` (`_ev_Unary`, evaluator.py:304). The
                     // prefix-glyph spelling of the `sqrt` builtin; IEEE-exact on the
                     // domain, and RAISES on a negative like CPython (`sqrt(-0.0)` is
@@ -2024,10 +2060,8 @@ impl<'a> Env<'a> {
                 // nested inside another expression — `deck.origin + (…)` building
                 // a second anchor — fell through to the instance-port arm above
                 // and failed even though `deck` itself evaluates fine. `.origin`/
-                // `.pos` is the only member representable as a `Val` today (a
-                // plain point); `.normal`/`.axis`/`.up`/`.right` yield the
-                // reference's tagged `("axis", o, n)` triple, which has no `Val`
-                // counterpart yet and stays on the `to:`-only special case.
+                // `.pos` is a plain point; `.normal`/`.axis`/`.up`/`.right` is an
+                // axis, and a vector position reads its direction (AF-414).
                 if matches!(member.as_str(), "origin" | "pos") {
                     if let Ok(Val::Frame { origin, x, .. }) = self.eval(base) {
                         // an exact frame gives its exact origin (ruling Q15)
@@ -2037,7 +2071,15 @@ impl<'a> Env<'a> {
                         return Ok(Val::Vec(NumVec::from(origin.to_vec())));
                     }
                 }
-                match (self.eval(base)?, member.as_str()) {
+                let base = match (self.eval(base)?, member.as_str()) {
+                    (Val::Frame { origin, normal: dir, .. }, "normal" | "axis")
+                    | (Val::Frame { origin, up: dir, .. }, "up")
+                    | (Val::Frame { origin, right: dir, .. }, "right") => {
+                        return Ok(Val::Axis { origin, dir })
+                    }
+                    (v, _) => v.direction(),
+                };
+                match (base, member.as_str()) {
                     // a component of a point or a vector, exact when it is exact
                     (Val::Vec(v), "x" | "y" | "z") if v.len() == 3 => {
                         let i = usize::from(member.as_bytes()[0] - b'x');
@@ -2920,6 +2962,7 @@ impl<'a> Env<'a> {
                         variants: None,
                         thetas: None,
                         theta: 0.0,
+                        turned: false,
                     })));
                 }
                 _ => {}
@@ -2968,9 +3011,9 @@ impl<'a> Env<'a> {
     fn eval_connect(&mut self, pos: &[Expr], with_arg: Option<&Expr>) -> Result<Val, String> {
         let a = self.eval(&pos[0])?;
         let b = self.eval(&pos[1])?;
-        let (Val::FrameSet(fa), Val::FrameSet(fb)) = (a, b) else {
-            return Err("connect spans two FrameSets".into());
-        };
+        let no = |i| format!("E-SORT: {}", connect_error(i, "another value"));
+        let Val::FrameSet(fa) = a else { return Err(no(0)) };
+        let Val::FrameSet(fb) = b else { return Err(no(1)) };
         let (mut shape, mut thick) = ("box", 0.08);
         if let Some(w) = with_arg {
             let (w, at) = self.follow(w);
@@ -3101,7 +3144,7 @@ impl<'a> Env<'a> {
         };
         let gap = self.named_num(named, "gap", 0.04)?;
         let depth = self.named_num(named, "depth", 0.04)?;
-        let dist = enum_word(named, "dist", "grid");
+        let dist = enum_word(named, "dist", vocab::cell_dist(named));
         let mut items: Vec<Geo> = vec![subj_geo.clone()];
         if dist == "grid" {
             // `max(int(round(x)), 1)` — Python `round` is BANKER'S.
@@ -3654,6 +3697,7 @@ impl<'a> Env<'a> {
             variants: if uniform { None } else { Some(variants) },
             thetas: if any_theta { Some(thetas) } else { None },
             theta: 0.0,
+            turned: false,
         }))
     }
 
@@ -3837,9 +3881,8 @@ impl<'a> Env<'a> {
     /// oblique normals take the true reflection H = I − 2n̂n̂ᵀ (det −1 — the
     /// §3.2.1 pseudovector hinge law fires); the arithmetic spelling is kept in
     /// lockstep with the reference so the two agree bit-for-bit. A ZERO normal
-    /// refuses loudly (it picks no plane). A missing/unrecognized axis falls
-    /// through to the default x-reflection (matching the reference — it does
-    /// NOT error here). `pub(crate)` because the instance tier's
+    /// refuses loudly (it picks no plane), and so does an axis that is no axis
+    /// word. The signature gate refuses a call with no plane. `pub(crate)` because the instance tier's
     /// `compile::mirror_stamps` shares this exact map (one implementation, no
     /// tier drift).
     pub(crate) fn mirror_mat(&mut self, head: &Expr) -> Result<Mat4, String> {
@@ -3850,6 +3893,10 @@ impl<'a> Env<'a> {
             _ => None,
         };
         if let Some(e) = named.iter().find(|(k, _)| k == "axis").map(|(_, e)| e).or(plane) {
+            let word = matches!(&e.kind, ExprKind::Name(a) if matches!(a.as_str(), "x" | "y" | "z"));
+            if !word {
+                return Err(format!("E-ARG: {MIRROR_AXIS}"));
+            }
             if let ExprKind::Name(a) = &e.kind {
                 // the diagonal scale of integers: exact
                 let d = |x: i64, y: i64, z: i64| Mat4::scale_n(&[Num::int(x), Num::int(y), Num::int(z)]);
@@ -4131,6 +4178,7 @@ impl<'a> Env<'a> {
             };
             return tex_op(name, vec![tex_arg(a)?, tex_arg(b)?]);
         }
+        let (a, b) = (a.direction(), b.direction());
         // Division is the one arithmetic op that can RAISE: the reference is Python
         // `x / y`, which throws `ZeroDivisionError` on a zero divisor (`_num_or_vec`,
         // evaluator.py:340). A bare `x / y` in Rust would instead yield `inf`/`NaN`
@@ -4316,7 +4364,17 @@ impl<'a> Env<'a> {
                 // the line (F.origin, F.normal), the same (pivot, axis) reading a
                 // joint gives a frame — as the composed T(o)·R(n̂,a)·T(−o)
                 // (`_xf_rotate`, evaluator.py; opsem §3.2).
-                let axv = self.eval(&pos[1])?;
+                let axv = self.eval(&pos[1]).map_err(|err| match &pos[1].kind {
+                    ExprKind::Name(w)
+                        if matches!(w.as_str(), "x" | "y" | "z") && err.starts_with("unbound name") =>
+                    {
+                        format!("E-SORT: {}", rotate_axis_error(w))
+                    }
+                    _ => err,
+                })?;
+                if matches!(axv, Val::Num(_)) {
+                    return Err(format!("E-SORT: {}", rotate_axis_error("Scalar")));
+                }
                 if let Val::Frame { origin, normal, x, .. } = axv {
                     if named.iter().any(|(k, _)| k == "about") {
                         return Err("`rotate(angle, <frame>)` already pivots about \
@@ -4563,7 +4621,12 @@ impl<'a> Env<'a> {
         // A prim's params hold the lowering of each value; with the IR 6.0
         // switch ON, each exact param also rides in `$x` (`Env._prim`).
         let prim = |kind: &str, ps: Vec<(&str, P)>| Ok(Val::Geo(Box::new(prim_geo(kind, ps))));
-        if let Some(msg) = signature_error(head, pos.len(), named, &[]).or_else(|| word_error(head, named)) {
+        // a call with a body does not come here, and a layout on a face or a path can come
+        // without its clause
+        if let Some(msg) = signature_error(head, pos.len(), named, &[])
+            .or_else(|| word_error(head, named))
+            .or_else(|| needs_error(head, pos.len(), named, &["on", "along"]))
+        {
             return Err(format!("E-ARG: {msg}"));
         }
         refuse_list_beside(head, pos)?;
@@ -5130,6 +5193,9 @@ impl<'a> Env<'a> {
                     .first()
                     .ok_or_else(|| "axis(): missing argument".to_string())?;
                 let v = self.eval(arg)?;
+                if matches!(v, Val::Axis { .. }) {
+                    return Ok(v);
+                }
                 let spine = match &v {
                     Val::Geo(g) => chart::geo_path_pts(g),
                     _ => None,
@@ -5643,7 +5709,7 @@ impl<'a> Env<'a> {
     pub(crate) fn fracture(&mut self, child: Option<Box<Geo>>, named: &[(String, Expr)]) -> Result<Geo, String> {
         let dist = match named.iter().find(|(k, _)| k == "dist").map(|(_, e)| &e.kind) {
             Some(ExprKind::Name(id)) => id.clone(),
-            _ => vocab::fracture_dist(named).to_string(),
+            _ => vocab::cell_dist(named).to_string(),
         };
         let mut cnt = |k: &str, d: f64| {
             self.named_num(named, k, d).map(|v| (v.round_ties_even() as i64).max(1))
@@ -6597,9 +6663,22 @@ pub(crate) fn piped_call(l: &Expr, r: &Expr) -> Option<Expr> {
 /// The build half of the gate: E-ARG for what the signature of the head of `call` does not list
 /// (`evaluator.py::_check_signature`). `piped` counts the subject of a pipe.
 pub(crate) fn check_signature(call: &Expr, piped: usize) -> Result<(), String> {
+    check_signature_with(call, piped, &[])
+}
+
+/// [`check_signature`] for the head of a combinator whose body is no longer on `call`.
+pub(crate) fn check_stamp_signature(call: &Expr) -> Result<(), String> {
+    check_signature_with(call, 0, &["of"])
+}
+
+/// `apart` holds the clauses that `call` had and that its caller took off.
+fn check_signature_with(call: &Expr, piped: usize, apart: &[&str]) -> Result<(), String> {
     let Some((head, pos, named, words)) = call_parts(call) else { return Ok(()) };
     let ExprKind::Name(head) = &head.kind else { return Ok(()) };
-    if let Some(msg) = signature_error(head, pos.len() + piped, named, &words).or_else(|| word_error(head, named)) {
+    if let Some(msg) = signature_error(head, pos.len() + piped, named, &words)
+        .or_else(|| word_error(head, named))
+        .or_else(|| needs_error(head, pos.len() + piped, named, &[&words, apart].concat()))
+    {
         return Err(format!("E-ARG: {msg}"));
     }
     refuse_list_beside(head, pos)

@@ -219,6 +219,9 @@ pub enum StmtKind {
         params: Vec<(String, Option<String>)>,
         ret: Option<String>,
         body: Expr,
+        /// `(param, its default value)`, in the order of the params.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        defaults: Vec<(String, Expr)>,
     },
     Param {
         name: String,

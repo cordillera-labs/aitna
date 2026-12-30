@@ -52,6 +52,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
+          shared-key: ide
+          save-if: false        # `build-cache.yml` writes it on `main`
       - name: Install lockfile-matched wasm-bindgen CLI
         run: |
           set -euo pipefail

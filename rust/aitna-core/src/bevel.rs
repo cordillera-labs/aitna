@@ -303,6 +303,10 @@ pub fn bevel(
     // vertical edges move the corner PERPENDICULAR to the rim edge.
     {
         let mut lim = f64::INFINITY;
+        let on_curve: HashMap<(u32, u32), ()> =
+            face_edges.iter().filter(|e| e.angle <= ANGLE_LIMIT).map(|e| ((e.a, e.b), ())).collect();
+        // under `w`: the limit, if it is one of a facet, and the ends of the edge
+        let mut limits: Vec<(f64, bool, Vec3, Vec3)> = Vec::new();
         let mut pt: HashMap<(u32, u32), Vec3> = HashMap::new();
         for c in &corners {
             pt.insert((c.region, c.v), c.pt);
@@ -322,10 +326,33 @@ pub fn bevel(
                     let p1 = pt.get(&(rid as u32, v1)).copied().unwrap_or(b);
                     let rate = (dot(sub(p0, a), dir) - dot(sub(p1, b), dir)) / w;
                     if rate > 1.0e-12 {
-                        lim = lim.min(len / rate);
+                        let at = len / rate;
+                        lim = lim.min(at);
+                        if at < w * TOLD {
+                            let corner = |i: usize| {
+                                let p = r.pos[lp[i % l] as usize];
+                                let q = pt.get(&(rid as u32, lp[i % l])).copied().unwrap_or(p);
+                                (p, add(p, muls(sub(q, p), at / w)))
+                            };
+                            let now: Vec<(Vec3, Vec3)> = (0..l).map(corner).collect();
+                            // the step is one facet of a curved wall, and the wall goes on
+                            let wall = [k + l - 1, k + 1].iter().any(|i| {
+                                on_curve.contains_key(&ekey(lp[i % l], lp[(i + 1) % l]))
+                            });
+                            limits.push((at, wall || stops_at_a_facet(&now, k, reg.normal), a, b));
+                        }
                     }
                 }
             }
+        }
+        let mut least = limits.iter().filter(|(at, ..)| *at <= lim * (1.0 + 1e-5)).peekable();
+        if least.peek().is_some() {
+            let least: Vec<_> = least.collect();
+            let q = |x: f64| libm::rint(x * 1e4) as i64;
+            let edge = least.iter().map(|(_, _, a, b)| (muls(add(*a, *b), 0.5), norm(sub(*b, *a))));
+            let (at, long) = edge.min_by_key(|(at, _)| at.map(q)).expect("a limit");
+            let facet = least.iter().all(|l| l.1);
+            note_narrow_cut(NarrowCut { asked: width, built: lim, facet, at, long });
         }
         if !inner.is_empty() && lim < w * (1.0 - 1e-9) {
             // a stop is as long as the cut is wide, so its tip moves too
@@ -520,6 +547,18 @@ pub fn bevel(
             None => r.pos[v as usize],
         };
         let mut crossed = false;
+        if let [lp] = &reg.loops[..] {
+            let of = |v: &u32| (r.pos[*v as usize], &chain[&(rid, *v)]);
+            if lp.iter().map(of).any(|(p, ch)| ch.iter().any(|q| *q != p)) {
+                let new = vec![lp.iter().flat_map(|v| of(v).1.clone()).collect::<Vec<_>>()];
+                let old = vec![lp.iter().flat_map(|v| vec![of(v).0; of(v).1.len()]).collect::<Vec<_>>()];
+                if !boundary_is_simple(&new, n) && boundary_is_simple(&old, n) {
+                    let fits = largest_simple(&old, &new, n);
+                    let at = first_to_cross(&old[0], &new[0], fits + 1e-4, n);
+                    note_wide_cut(WideCut { asked: width, fits: w * fits, at }, w);
+                }
+            }
+        }
         if reg.loops.len() > 1 || !inner.is_empty() {
             let mut faces: Vec<[Vec3; 3]> = Vec::with_capacity(reg.tris.len());
             for &ti in &reg.tris {
@@ -560,7 +599,8 @@ pub fn bevel(
                         lp.iter().flat_map(of).collect()
                     })
                     .collect();
-                note_wide_cut(width, w, w * largest_simple(&old, &bounds, n));
+                let fits = w * largest_simple(&old, &bounds, n);
+                note_wide_cut(WideCut { asked: width, fits, at: None }, w);
             }
         }
         if crossed {
@@ -973,15 +1013,72 @@ fn drop_noise_edges(m: &Mesh) -> Option<Mesh> {
 }
 
 thread_local! {
-    /// The `(width, largest width that fits)` of the worst cut that goes through a hole since
-    /// the last [`take_wide_cut`].
-    static WIDE_CUT: std::cell::Cell<Option<(f64, f64)>> = const { std::cell::Cell::new(None) };
+    /// The worst cut that folds a face since the last [`take_wide_cut`].
+    static WIDE_CUT: std::cell::Cell<Option<WideCut>> = const { std::cell::Cell::new(None) };
+}
+
+/// A cut that is wider than a wall between two edges of one face, so the face folds.
+#[derive(Clone, Copy)]
+pub(crate) struct WideCut {
+    pub asked: f64,
+    /// The largest width that fits.
+    pub fits: f64,
+    /// The corner that goes through an edge of its own outline, in the frame of the part.
+    /// `None` when the cut goes through a hole.
+    pub at: Option<Vec3>,
 }
 
 thread_local! {
     /// `(edges that the solid does not have, edges that the selector names)` of the worst
     /// selective cut since the last [`take_missed`].
     static MISSED: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
+}
+
+thread_local! {
+    /// The cut that lost the largest part of its width since the last [`take_narrow_cut`].
+    static NARROW_CUT: std::cell::Cell<Option<NarrowCut>> = const { std::cell::Cell::new(None) };
+}
+
+/// A cut that is built narrower than its source says.
+#[derive(Clone, Copy)]
+pub(crate) struct NarrowCut {
+    pub asked: f64,
+    pub built: f64,
+    /// The edge that sets the limit is a facet of a curve.
+    pub facet: bool,
+    /// The middle of that edge, in the frame of the part, and its length.
+    pub at: Vec3,
+    pub long: f64,
+}
+
+/// A cut that keeps this part of its width, or more, says nothing: `W-CUT-NARROW`.
+const TOLD: f64 = 0.98;
+
+/// Take, and clear, the worst cut of this thread that the clamp made narrower than its source
+/// says. `W-CUT-NARROW` reads it for each part.
+pub(crate) fn take_narrow_cut() -> Option<NarrowCut> {
+    NARROW_CUT.with(std::cell::Cell::take)
+}
+
+fn note_narrow_cut(cut: NarrowCut) {
+    let left = |n: NarrowCut| n.built / n.asked;
+    if NARROW_CUT.with(|c| c.get().is_none_or(|n| left(cut) < left(n))) {
+        NARROW_CUT.with(|c| c.set(Some(cut)));
+    }
+}
+
+/// True when the step `k` of an outline is a facet of a curve and the face can take a wider
+/// cut: the outline turns by less than the angle limit at one end of the step, and it still has
+/// an area where the step vanishes. `at` holds each corner before the cut and at that width.
+fn stops_at_a_facet(at: &[(Vec3, Vec3)], k: usize, n: Vec3) -> bool {
+    let l = at.len();
+    let step = |i: usize| unit(sub(at[(i + 1) % l].0, at[i % l].0));
+    let smooth = |i: usize| dot(step(i), step(i + 1)) > libm::cos(ANGLE_LIMIT);
+    let area = |of: fn(&(Vec3, Vec3)) -> Vec3| {
+        let o = of(&at[0]);
+        (1..l).map(|i| dot(n, cross(sub(of(&at[i]), o), sub(of(&at[(i + 1) % l]), o)))).sum::<f64>().abs()
+    };
+    (smooth(k + l - 1) || smooth(k)) && area(|p| p.1) > 1e-4 * area(|p| p.0)
 }
 
 /// Take, and clear, the count of the selected edges that a cut of this thread did not find.
@@ -992,16 +1089,43 @@ pub(crate) fn take_missed() -> Option<(usize, usize)> {
 
 /// Take, and clear, the worst cut of this thread that is wider than the wall between an edge
 /// and a hole. `W-CUT-WIDE` reads it for each part.
-pub(crate) fn take_wide_cut() -> Option<(f64, f64)> {
+pub(crate) fn take_wide_cut() -> Option<WideCut> {
     WIDE_CUT.with(std::cell::Cell::take)
 }
 
-/// `asked` is the width that the author wrote, and `w` the width that the clamp left of it.
-fn note_wide_cut(asked: f64, w: f64, fits: f64) {
+/// `w` is the width that the clamp left of the width that the author wrote.
+fn note_wide_cut(cut: WideCut, w: f64) {
     // a cut exactly as wide as the wall is a rounding away from a crossing
-    if fits < w * (1.0 - 1e-3) && WIDE_CUT.with(|c| c.get().is_none_or(|(_, f)| fits < f)) {
-        WIDE_CUT.with(|c| c.set(Some((asked, fits))));
+    if cut.fits < w * (1.0 - 1e-3) && WIDE_CUT.with(|c| c.get().is_none_or(|o| cut.fits < o.fits)) {
+        WIDE_CUT.with(|c| c.set(Some(cut)));
     }
+}
+
+/// The corner of the outline `old` that goes through an edge of the outline first, on the way to
+/// `new`. The outline crosses itself at the part `t` of the way.
+fn first_to_cross(old: &[Vec3], new: &[Vec3], t: f64, n: Vec3) -> Option<Vec3> {
+    let (bu, bv) = plane_basis(n);
+    let l = old.len();
+    let mid: Vec<[f64; 2]> = (0..l)
+        .map(|i| add(old[i], muls(sub(new[i], old[i]), t)))
+        .map(|p| [dot(p, bu), dot(p, bv)])
+        .collect();
+    let mut best: Option<(f64, Vec3)> = None;
+    for i in 0..l {
+        for j in i + 1..l {
+            let (i1, j1) = ((i + 1) % l, (j + 1) % l);
+            if !segs_cross(mid[i], mid[i1], mid[j], mid[j1]) {
+                continue;
+            }
+            for (p, a, b) in [(i, j, j1), (i1, j, j1), (j, i, i1), (j1, i, i1)] {
+                let far = seg2(mid[a], mid[b], mid[p]).abs() / libm::hypot(mid[b][0] - mid[a][0], mid[b][1] - mid[a][1]);
+                if old[p] != new[p] && best.is_none_or(|(d, _)| far < d) {
+                    best = Some((far, old[p]));
+                }
+            }
+        }
+    }
+    best.map(|b| b.1)
 }
 
 /// The largest `t` in `[0, 1]` for which the outlines `old + t (new − old)` do not cross. An

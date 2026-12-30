@@ -31,6 +31,7 @@ from aitna.outline import build_outline                      # noqa: E402
 from aitna.rewrite import _probe_literal_nodes               # noqa: E402
 from aitna.parser_postfreeze import ParseError, parse         # noqa: E402
 from aitna.lexer_postfreeze import LexError                   # noqa: E402
+from grammar_freeze.forkmap import fork_map                   # noqa: E402
 
 
 def probes(src: str) -> list[dict]:
@@ -111,7 +112,7 @@ def one(root: str, name: str, want_tracks: bool, want_probe: bool) -> dict:
 
     if want_tracks:
         try:
-            out["tracks"] = service.channel_tracks(src, name)
+            out["tracks"] = service.channel_tracks(src, name, each=fork_map)
         except Exception as e:                               # noqa: BLE001
             out["tracks"] = {"error": f"{type(e).__name__}: {e}"}
     if want_probe:

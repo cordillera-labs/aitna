@@ -388,3 +388,69 @@ Open:
 
 - `livery_scale`: TECH_DEBT, "The mean of a pattern under a `smoothstep` depends on the pitch".
 - A param that sets a size needs vertices as functions of the params. 19 sliders have only that. UNRATIFIED.
+
+## 11. The live build: a drag of any other slider (BUILT 2026-12-30)
+
+A slider that is not instant (§10) moves a solid, so its new value needs a build. During a drag the IDE
+builds again and again, and each picture is an exact build of one value. `ide/src/live-build.js` holds the order:
+
+- One build runs at a time, and there is no queue. A build in flight goes on to its picture, and the next one
+  takes the NEWEST value. If each new value stopped the build before it, a quick drag would show nothing.
+- The old picture stays until the new one is complete. The model, its joints and its pose change between the same
+  two frames, and the camera does not move.
+- The checker, the review, the outline, the textures and the controls wait for the release. A slot that needs a
+  raster keeps the raster on screen where the part still has the UV that it reads.
+- The last value gets its live picture, and then ONE full build follows. The history holds one version for a drag.
+- An edit, an undo or a pick stops the live builds until the next press.
+
+**The clocks.** The tables of a motion can cost more than the model: 19 compiles for `iris_hatch`. So a live build
+takes the present value of each clock as a param, and it needs no table. The pose is exact, and the
+motion goes in steps of one build. After the release the clocks stand at the last picture until the full build has
+its tables, and the motion then goes on from there.
+
+From the input event with a value to the frame that shows it, headless Chromium with a software GPU, wasm, a
+shared machine with 4 cores and a load of 4 to 5 from other jobs (the median of one drag of 8 s, and the largest):
+
+| | input to picture | largest | one build | pictures each second |
+| --- | --- | --- | --- | --- |
+| `body_h` of `hazard_bollard` | 40 ms | 73 ms | 39 ms | 15.4 |
+| `shaft_depth` of `iris_hatch` | 446 ms | 601 ms | 385 ms | 2.5 |
+| `boom_length` of `portal_harbor_crane` | 500 ms | 814 ms | 417 ms | 2.3 |
+| `outreach` of `portal_harbor_crane` | 642 ms | 901 ms | 531 ms | 1.9 |
+| `stature` of `octopod_strider` | 1011 ms | 1130 ms | 923 ms | 1.1 |
+| `edge` of `bombe_chest` | 1465 ms | 1511 ms | 931 ms | 1.1 |
+| `bulge` of `bombe_chest` | 2390 ms | 2455 ms | 2260 ms | 0.45 |
+
+At a load of 7 to 8 the same drags gave 0.3 to 1.5 pictures each second.
+
+Open: the two large parts of a build are the compile (`ir`) and the solids that change. The software GPU and
+the build worker share the four cores, so a machine with a graphics card is quicker. That is not measured.
+
+## 12. The exact clock (BUILT 2026-12-30)
+
+The user ruled: "animations and a live view should both follow the exact curve". The tables of a motion had 24
+samples and a player goes straight between two of them. At the phase 0.9 of `portal_harbor_crane` that put a part
+6 cm from its place, on a crane with a boom of 4.65 m.
+
+**A joint is evaluated at the time of the frame.** After the tables, the core compiles the joints ONE more time with
+each clock as a live param of the tape of §10, and gives each DOF as a program of the clocks (`Curves` in
+`aitna-core/src/anim.rs`, the key `curves` in the envelope of the browser). It is plain data with no three.js in it, so
+another client of the core can read it. The client evaluates all joints in 4 to 24 µs for a frame, so samples are not
+necessary. A turn goes along its arc, because the program gives the angle.
+
+- **The tables are the proof.** A joint keeps its program only where the program gives the value of EVERY sample to
+  1e-9 of it. With two clocks or more, one more compile moves all of them together, because a table moves one.
+  A joint that fails keeps its table.
+- In all 16 examples each joint that a clock moves has a program. The greatest difference from a new build at the same
+  moment is 9e-16. The tables were away by 6e-2 on the crane at phase 0.9.
+- An instant slider gives the programs its new value, so the motion stays exact during that drag also.
+- The side by side view and the live view of the editor take the same path.
+
+**A part that a clock moves with no joint** has a table of poses, because the tape does not follow the matrices of a
+solid. Each span now gets the samples that keep the straight way half a pixel from the motion, where the whole
+motion fills 1000 pixels. Between two poses a turn goes along its arc about the point that moves least. A circle
+with no turn gets about 100 poses. Each pose is a compile, in the idle time after the picture, and
+a table stops at 400 poses.
+
+Open: the clip of an exported GLB keeps its keys, because its format has no functions. A DOF with a `hash` of the
+clock keeps a table of 24 samples. The size of 1000 pixels is a constant and does not follow the zoom.

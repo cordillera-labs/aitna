@@ -35,6 +35,7 @@
 
 import { lineDiff } from "../history/changes.js";
 import { SHEET_MODES } from "../sheet/sampler.js";
+import { DOC_TOOL_HANDLERS, DOC_TOOL_SPECS } from "./doc-tools.js";
 import { readIdeas } from "./ideas.js";
 
 /**
@@ -260,6 +261,7 @@ export const TOOL_SPECS = [
           + "the user locked is always held." },
     }),
   },
+  ...DOC_TOOL_SPECS,
 ];
 
 export const TOOL_NAMES = TOOL_SPECS.map((tool) => tool.name);
@@ -409,6 +411,7 @@ const refusal = (reply, otherwise) => (reply?.conflict ? refuseStale(reply.confl
  * exported so a test can assert the two stay in step.
  */
 export const TOOL_HANDLERS = {
+  ...DOC_TOOL_HANDLERS,
   async start_ideas(host, input) {
     if (!host.startIdeas) return fail("this agent makes one idea. Work on the design");
     const { ideas, error } = readIdeas(input?.ideas);

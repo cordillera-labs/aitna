@@ -1,7 +1,7 @@
 {
   "advisories": [],
   "eval_skips": [],
-  "islands": 5,
+  "islands": 3,
   "ok": true,
   "parts": [
     "base_plate",

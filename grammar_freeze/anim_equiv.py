@@ -309,8 +309,11 @@ def _resolve_channels_pure(sd, rig_names, requested, nodes, base_dir):
     mat_drivers = E.material_drivers(sd, nodes, base_dir)
     joint_keyed, coupled, material, geom = [], [], [], []
     for name, meta in chans:
+        dof_of = E.animated_joint(sd, name)
         if name in rig_names:
             joint_keyed.append((name, meta))
+        elif dof_of in rig_names:
+            joint_keyed.append((name, {**meta, "joint": dof_of}))
         elif name in drivers:
             targets = [jn for jn in drivers[name] if jn in rig_names]
             (coupled if targets else geom).append(
@@ -374,7 +377,7 @@ def bake_asset(rel: str, sd: A.ShapeDef, nodes: list, base_dir: str) -> dict:
         channel_cyc[name] = cyc
         curve = _channel_curve(meta, cyc)
         channel_curve[name] = curve
-        dof_overrides[name] = curve
+        dof_overrides[meta.get("joint", name)] = curve
     for name, meta, targets in coupled:
         cyc = _channel_cyc(meta, T)
         channel_cyc[name] = cyc
@@ -392,7 +395,7 @@ def bake_asset(rel: str, sd: A.ShapeDef, nodes: list, base_dir: str) -> dict:
         channel_cyc[name] = cyc
         channel_curve[name] = _channel_curve(meta, cyc)
 
-    actuated = sorted({n for n, _ in joint_keyed} | {jn for *_, targets in coupled for jn in targets})
+    actuated = sorted({m.get("joint", n) for n, m in joint_keyed} | {jn for *_, targets in coupled for jn in targets})
     joint_curves: dict = {jn: [] for jn in actuated}
     for i in range(N_PHASES):
         dofs = {jn: dof_overrides[jn][i] for jn in rig_names}
@@ -422,7 +425,7 @@ def _synth_clips(joint_keyed, coupled, joints, rest_map, rest_jw) -> list:
     """Two deterministic synthetic clips (S2 §2b/§2c — no corpus asset declares
     `--clip`; it is an export-time CLI flag, not language surface). Only emitted
     when there are >= 2 joint_keyed/coupled channels to split meaningfully."""
-    members = ([("joint", n, m, [n]) for n, m in joint_keyed]
+    members = ([("joint", n, m, [m.get("joint", n)]) for n, m in joint_keyed]
               + [("coupled", n, m, t) for n, m, t in coupled])
     if len(members) < 2:
         return []

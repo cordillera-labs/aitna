@@ -1,0 +1,43 @@
+{
+  "advisories": [
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "left_bezel",
+        "wall"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "plate",
+        "wall"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "right_bezel",
+        "wall"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 6,
+  "ok": true,
+  "parts": [
+    "left_bezel",
+    "left_button",
+    "plate",
+    "right_bezel",
+    "right_button",
+    "wall"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/lift_call_plate.aitna",
+  "shape": "lift_call_plate",
+  "tier": "animation"
+}

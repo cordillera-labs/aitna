@@ -1,16 +1,5 @@
 {
-  "advisories": [
-    {
-      "code": "W-CLASH",
-      "depth": 0.04490366048855303,
-      "parts": [
-        "carrier",
-        "roller_far"
-      ],
-      "rest": 0.0,
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
   "islands": 4,
   "ok": true,

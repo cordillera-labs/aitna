@@ -126,7 +126,7 @@ function readGlb(bytes) {
 // glue function's own `length` is the cheapest check that the bundle on disk is
 // the one this source tree describes, so it runs FIRST — every later check in
 // this file is meaningless against a stale binary.
-check("bundle version is 0.2.0", version() === "0.2.0", version());
+check("bundle version is 0.3.0", version() === "0.3.0", version());
 check("realize_glb_with_overlays takes 8 arguments (src, path, params, overlays, clips, profile, keys, texture size)",
   realize_glb_with_overlays.length === 8, `arity ${realize_glb_with_overlays.length}`);
 check("the compile-loop exports are present",

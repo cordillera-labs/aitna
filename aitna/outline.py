@@ -31,6 +31,8 @@ def _name_of(expr):
         return f"{expr.base.id}.{expr.name}"
     if isinstance(expr, A.Call):
         return expr.head
+    if isinstance(expr, A.ListLit):          # `finish [lid, base] with: …`
+        return ", ".join(_name_of(x) or "…" for x in expr.items)
     return None
 
 

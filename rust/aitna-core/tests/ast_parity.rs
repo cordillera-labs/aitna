@@ -116,7 +116,16 @@ fn tag_str(t: NamedTag) -> &'static str {
 fn cs(s: &Stmt) -> Value {
     match &s.kind {
         StmtKind::Let { name, ann, value } => json!(["let", name, ostr(ann), cx(value)]),
-        StmtKind::Fn { name, params, ret, body } => json!(["fn", name, params, ret, cx(body)]),
+        StmtKind::Fn { name, params, ret, body, defaults } => {
+            let param = |(p, sort): &(String, Option<String>)| {
+                match defaults.iter().find(|(q, _)| q == p) {
+                    Some((_, e)) => json!([p, sort, cx(e)]),
+                    None => json!([p, sort]),
+                }
+            };
+            let params: Vec<Value> = params.iter().map(param).collect();
+            json!(["fn", name, params, ret, cx(body)])
+        }
         StmtKind::Param {
             name,
             kind,

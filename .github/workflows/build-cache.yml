@@ -1,0 +1,97 @@
+name: Aitna build cache
+
+# GitHub gives a pull request the caches of `main` and its own ones, and no other. Nothing
+# built on `main`, so each new pull request compiled each crate and the wasm tools again.
+# This workflow fills the caches on `main`. The jobs of the pull requests read them with the
+# same `shared-key` and write none, so they do not push the caches of `main` out.
+# A key holds the versions of rustc and of `Cargo.lock`. A run that finds its key does
+# nothing, so the schedule is for a new rustc.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'rust/Cargo.lock'
+      - 'rust/**/Cargo.toml'
+      - '.github/workflows/build-cache.yml'
+  schedule:
+    - cron: '17 9 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: aitna-build-cache
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: ${{ matrix.key }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - key: gates-release      # each job that builds the CLI
+            toolchain: stable
+            build: cargo build --locked --release -p aitna-cli
+          - key: core-tests         # `aitna-core tests and clippy`
+            toolchain: 1.98.0
+            build: cargo test --profile ci --locked --no-run -p aitna-core && cargo clippy --locked --workspace --all-targets
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.toolchain }}
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        id: cache
+        with:
+          workspaces: rust
+          shared-key: ${{ matrix.key }}
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        working-directory: rust
+        run: ${{ matrix.build }}
+
+  # The same image and environment as the job of ide-ci.yml, because both are in the key.
+  wasm:
+    name: ide
+    runs-on: ubuntu-24.04
+    container:
+      image: debian:bookworm
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 30
+    env:
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: '-C target-cpu=x86-64'
+    steps:
+      - run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates curl git build-essential pkg-config libssl-dev python3
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        env:
+          RUSTUP_VERSION: '1.29.1'
+        with:
+          toolchain: 1.98.0
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        id: cache
+        with:
+          workspaces: rust
+          shared-key: ide
+      - name: Build the tools and the crates
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          version=$(grep -A1 '^name = "wasm-bindgen"$' rust/Cargo.lock | grep version | head -1 | cut -d'"' -f2)
+          cargo install wasm-bindgen-cli --version "$version" --locked
+          cd rust
+          cargo build --locked --profile wasm-release --target wasm32-unknown-unknown -p aitna-wasm
+          CARGO_PROFILE_RELEASE_OPT_LEVEL=1 CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
+            cargo build --locked --release -p aitna-cli

@@ -194,7 +194,8 @@ def bound_inside(stmt, at, name: str) -> bool:
                    and at[2:] <= (n.end_line, n.end_col) for n in _walk(body))
     for n in _walk(stmt):
         if isinstance(n, A.FnStmt):
-            if holds(n.body) and any(p[0] == name for p in n.params):
+            if (any(p[0] == name for p in n.params)
+                    and any(map(holds, [n.body, *n.defaults.values()]))):
                 return True
         elif isinstance(n, A.Closure) and holds(n.body):
             if any(p[0] == name for p in n.params):

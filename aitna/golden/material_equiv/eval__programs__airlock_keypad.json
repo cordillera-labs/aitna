@@ -6,8 +6,8 @@
     "door_panel": {
       "slots": [
         {
-          "area": 0.731163708,
-          "area_fraction": 0.916432052,
+          "area": 0.747003713,
+          "area_fraction": 0.918058885,
           "name": "aitna_finish",
           "pbr": {
             "alpha": 1.0,
@@ -26,8 +26,8 @@
           }
         },
         {
-          "area": 0.066673629,
-          "area_fraction": 0.0835679479,
+          "area": 0.0666736282,
+          "area_fraction": 0.0819411145,
           "name": "aitna_finish.004",
           "pbr": {
             "alpha": 0.349999994,
@@ -46,12 +46,12 @@
           }
         }
       ],
-      "total_area": 0.797837337
+      "total_area": 0.813677341
     },
     "keys__0__pad": {
       "slots": [
         {
-          "area": 0.00202400009,
+          "area": 0.00237599999,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -71,12 +71,12 @@
           }
         }
       ],
-      "total_area": 0.00202400009
+      "total_area": 0.00237599999
     },
     "keys__10__pad": {
       "slots": [
         {
-          "area": 0.00202400009,
+          "area": 0.00237599999,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -96,12 +96,12 @@
           }
         }
       ],
-      "total_area": 0.00202400009
+      "total_area": 0.00237599999
     },
     "keys__11__pad": {
       "slots": [
         {
-          "area": 0.00202400114,
+          "area": 0.00237600116,
           "area_fraction": 1.0,
           "name": "aitna_finish.003",
           "pbr": {
@@ -121,12 +121,12 @@
           }
         }
       ],
-      "total_area": 0.00202400114
+      "total_area": 0.00237600116
     },
     "keys__1__pad": {
       "slots": [
         {
-          "area": 0.00202400009,
+          "area": 0.00237599999,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -146,12 +146,12 @@
           }
         }
       ],
-      "total_area": 0.00202400009
+      "total_area": 0.00237599999
     },
     "keys__2__pad": {
       "slots": [
         {
-          "area": 0.00202400114,
+          "area": 0.00237600116,
           "area_fraction": 1.0,
           "name": "aitna_finish.003",
           "pbr": {
@@ -171,12 +171,12 @@
           }
         }
       ],
-      "total_area": 0.00202400114
+      "total_area": 0.00237600116
     },
     "keys__3__pad": {
       "slots": [
         {
-          "area": 0.00202399986,
+          "area": 0.0023759997,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -196,12 +196,12 @@
           }
         }
       ],
-      "total_area": 0.00202399986
+      "total_area": 0.0023759997
     },
     "keys__4__pad": {
       "slots": [
         {
-          "area": 0.00202399986,
+          "area": 0.0023759997,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -221,12 +221,12 @@
           }
         }
       ],
-      "total_area": 0.00202399986
+      "total_area": 0.0023759997
     },
     "keys__5__pad": {
       "slots": [
         {
-          "area": 0.00202400097,
+          "area": 0.00237600093,
           "area_fraction": 1.0,
           "name": "aitna_finish.003",
           "pbr": {
@@ -246,12 +246,12 @@
           }
         }
       ],
-      "total_area": 0.00202400097
+      "total_area": 0.00237600093
     },
     "keys__6__pad": {
       "slots": [
         {
-          "area": 0.00202399986,
+          "area": 0.0023759997,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -271,12 +271,12 @@
           }
         }
       ],
-      "total_area": 0.00202399986
+      "total_area": 0.0023759997
     },
     "keys__7__pad": {
       "slots": [
         {
-          "area": 0.00202399986,
+          "area": 0.0023759997,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -296,12 +296,12 @@
           }
         }
       ],
-      "total_area": 0.00202399986
+      "total_area": 0.0023759997
     },
     "keys__8__pad": {
       "slots": [
         {
-          "area": 0.00202400097,
+          "area": 0.00237600093,
           "area_fraction": 1.0,
           "name": "aitna_finish.003",
           "pbr": {
@@ -321,12 +321,12 @@
           }
         }
       ],
-      "total_area": 0.00202400097
+      "total_area": 0.00237600093
     },
     "keys__9__pad": {
       "slots": [
         {
-          "area": 0.00202400009,
+          "area": 0.00237599999,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -346,7 +346,7 @@
           }
         }
       ],
-      "total_area": 0.00202400009
+      "total_area": 0.00237599999
     }
   },
   "shape": "airlock_keypad"

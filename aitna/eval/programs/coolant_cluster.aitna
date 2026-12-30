@@ -14,7 +14,7 @@ coolant_cluster = shape {
   let manifold_height: distance = 0.9
   let manifold_radius: distance = 0.14
   # beveled rectangular base skid plate
-  part skid = cube((1.4, 1.4, 0.08)) |> bevel(0.05)
+  part skid = cube((1.4, 1.4, 0.08)) |> bevel(0.04)
   # radial array of tanks around the manifold
   part tanks = place(tank_ring) of { tank }
   # central manifold column
