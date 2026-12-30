@@ -12,11 +12,13 @@ const TIMEOUT = { timeout: 120_000 };
 const LOOKS = `let trunk: Frame = frame(origin: (0.1, 0.05, -0.3), normal: (1, 0.2, 0))
 let wood: Material = material(roughness: 0.6, density: 500, base_colour: mix((0.6, 0.35, 0.15), (0.15, 0.06, 0.02),
   mask: pattern(rings, pitch: 0.05, frame: trunk, phase: pattern(noise, pitch: 0.2))))
+let border: Frame = frame(origin: (0, 0.1, 0), normal: (0, 0, 1))
+let chess: Material = material(roughness: 0.6, base_colour: mix((0.8, 0.75, 0.6), (0.1, 0.25, 0.2), mask: pattern(checker, pitch: 0.2, frame: border)))
 let paint: Material = material(base_colour: (0.05, 0.2, 0.7), roughness: 0.6)
 `;
 // a block with a bore, and pins whose patterns are turned
 const BLOCK = `((cube((1, 0.8, 0.6)) ∖ (cyl(0.15, 2) |> rotx(90°))) ∪ weld(radial(count: 5, radius: 0.42) of { cyl(0.06, 0.9) }))`;
-const block = (cut = "") => `${LOOKS}block = shape {\n  part body = ${BLOCK}${cut}\n  finish body with: wood\n}\n`;
+const block = (cut = "", look = "wood") => `${LOOKS}block = shape {\n  part body = ${BLOCK}${cut}\n  finish body with: ${look}\n}\n`;
 
 const frames = (page) => page.evaluate(() => new Promise((go) => requestAnimationFrame(() => requestAnimationFrame(go))));
 let files = 0;
@@ -74,8 +76,10 @@ test("a cut face is the face that a boolean of the kernel makes", async (t) => {
     [{ shape: "plane", direction: "y", flip: { x: 1, y: -1, z: 1 } }, " ∖ (cube((4, 2, 4)) |> move((0, -1, 0)))"],
     [{ shape: "octant", flip: { x: 1, y: -1, z: 1 } }, " ∖ (cube((2, 2, 2)) |> move((1, -1, 1)))"],
   ];
-  for (const [change, boolean] of cases) {
-    await open(page, block());
+  // The cut lies on the border of two layers of a checker. The normal of the face says which one shows.
+  cases.push([...cases[0], "chess"]);
+  for (const [change, boolean, look] of cases) {
+    await open(page, block("", look));
     await cut(page, change);
     await through(page);
     // the face has no light of its own here: the picture of the kernel has none
@@ -83,13 +87,13 @@ test("a cut face is the face that a boolean of the kernel makes", async (t) => {
     const shown = await picture(page, VIEW);
     await page.evaluate(() => window.cutTool.toggle(false));
     const whole = await picture(page, VIEW);
-    await open(page, block(boolean));
+    await open(page, block(boolean, look));
     const real = await picture(page, VIEW);
     // the mask of the x-ray is the mask of the whole model, so the kernel's says which pixels count
     const same = await difference(page, { ...shown, mask: real.mask }, real);
     assert.ok(same.pixels > 10_000, `${change.shape}: ${same.pixels} pixels`);
     // the outlines differ: one picture has the edge of a mesh there, and the other has not
-    assert.ok(same.share < 0.035, `${change.shape}: ${same.share} of the pixels differ`);
+    assert.ok(same.share < 0.035, `${change.shape} ${look ?? ""}: ${same.share} of the pixels differ`);
     assert.ok((await difference(page, { ...whole, mask: real.mask }, real)).share > 0.2, `${change.shape}: the cut shows`);
   }
 });
