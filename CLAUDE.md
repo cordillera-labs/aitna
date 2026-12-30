@@ -48,7 +48,8 @@ reference.
 
 `aitna/` reference implementation (Python, **stdlib-only**: lexer/parser/checker/IR/
 rig math + Blender backend under `aitna/bpy/`) · `spec/` normative docs ·
-`grammar_freeze/` conformance harness · `rust/` the Rust/wasm core (`aitna-core`) ·
+`grammar_freeze/` conformance harness · `docs/language/` the language docs, one small page for each
+subject, start at its `index.md` (`python3 tools/docs/check.py` tests each program) · `rust/` the Rust/wasm core (`aitna-core`) ·
 `ide/` browser editor. The corpus (`aitna/eval/`, `aitna/assets/lib/`,
 `aitna/gallery/`) is **post-freeze source** (S4 flip, 2026-07-28) — author new
 assets post-freeze; the committed flat copies in `rust/aitna-core/tests/corpus/`
