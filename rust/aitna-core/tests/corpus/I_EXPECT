@@ -71,6 +71,7 @@ eval__programs__mathfn_probe.aitna I-ARRAY:1,I-LET:1
 eval__programs__millipede_drone.aitna I-LABEL-NAME:1
 eval__programs__mining_crawler.aitna I-ARRAY:1,I-LABEL-NAME:1,I-LET:1
 eval__programs__nautilus_ornament.aitna I-LABEL-NAME:1
+eval__programs__nested_motion_probe.aitna I-MIRROR:1
 eval__programs__octopod_strider.aitna I-ARRAY:2,I-DOUBLE-SIDED:1,I-LABEL-NAME:4,I-LET:20,I-MOUNT:20,I-PIVOT:8
 eval__programs__orbital_dock.aitna I-LET:2
 eval__programs__orbital_ring.aitna I-RATIO:1
