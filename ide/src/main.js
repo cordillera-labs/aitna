@@ -79,6 +79,7 @@ import { EXAMPLES, FIRST_EXAMPLE, exampleSource } from "./examples/index.js";
 import * as ws from "./workspace.js";
 import * as share from "./share.js";
 import { slideTrack } from "./slide.js";
+import { Explosion } from "./view/explosion.js";
 import { callWorker, makeWorkerClient, respawnClient, spawnClient } from "./worker-client.js";
 import { docText, DOC_LABEL } from "./docs/index.js";
 import { installAgentPanel } from "./agent/panel.js";
@@ -1708,32 +1709,45 @@ async function exportGlb({ skipPreviewWarning = false, allowPartial = false } = 
       () => exportGlb({ skipPreviewWarning: true, allowPartial: true }));
     return;
   }
+  const download = () => downloadGlb(r, asset.breaks?.length ? { source, path, overlays } : null);
   const failed = r.review?.failedImages || [];
   if (failed.length) {
     pill("pill-build", `glb not exported: ${failed.length} image(s) did not load`, "err");
-    showImageExportWarning(failed, () => downloadGlb(r));
+    showImageExportWarning(failed, () => download());
     return;
   }
-  downloadGlb(r);
+  await download();
 }
 
-// Write the bytes of one export build to a file.
-function downloadGlb(r) {
+// Write the bytes of one export build to a file. A design with a `break` gives a second file,
+// `NAME.pieces.glb`, as `aitna export glb` does: `broken` is the program that it comes from.
+async function downloadGlb(r, broken = null) {
   // State the PROFILE THE BYTES ACTUALLY ARE, read from the realizer's own
   // review — not just echoed from the dropdown — so a race between the
   // dropdown and an in-flight build can never mislabel the file.
   const profile = r.review?.target?.profile || exportTarget;
   const stem = displayName(curPath).replace(/\.aitna$/i, "") || "design";
-  const url = URL.createObjectURL(new Blob([r.buf], { type: "model/gltf-binary" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `${stem}.glb`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const glb = (buf) => new Blob([buf], { type: "model/gltf-binary" });
+  downloadBlob(glb(r.buf), `${stem}.glb`);
+  let second = "";
+  if (broken) {
+    pill("pill-build", `exported ${stem}.glb · writing its pieces…`, "busy");
+    exporting = true;
+    const p = await corePieces(broken.source, broken.path, broken.overlays, exportTextureSize)
+      .finally(() => { exporting = false; });
+    if (!p.ok) {
+      pill("pill-build", `exported ${stem}.glb, but not its pieces: ${p.error}`.slice(0, 160), "err");
+      return;
+    }
+    if (p.buf.byteLength) {
+      downloadBlob(glb(p.buf), `${stem}.pieces.glb`);
+      second = ` and ${stem}.pieces.glb`;
+    }
+  }
   // the file holds one key more, which closes the loop
   const keys = r.review?.animation ? `, ${r.review.animation.keys - 1} keys` : "";
   const lost = r.review?.failedImages?.length;
-  pill("pill-build", `exported ${stem}.glb (${profile}${keys})`
+  pill("pill-build", `exported ${stem}.glb${second} (${profile}${keys})`
     + (lost ? ` WITHOUT ${lost} image(s)` : ""), lost ? "warn" : "ok");
 }
 
@@ -2568,6 +2582,7 @@ async function recompileTimed(pipe, { background = false } = {}) {
     applyDiags();
     if (ir.drops && ir.drops.length)
       pill("pill-check", `${ir.drops.length} part${ir.drops.length > 1 ? "s" : ""} dropped`, "err");
+    programToBreak();
     rebuildAnchorOverlays();
     rebuildMountOverlays();
     buildControls({ rewind: newRig });
@@ -2591,6 +2606,7 @@ async function recompileTimed(pipe, { background = false } = {}) {
     await beside;
     // Not awaited: the build is complete, and only the sliders and a jump of a joint get
     // better.
+    if (!background) explosion.idle();
     if (session && !background) {
       findInstantSliders(session, stillCurrent).then(() => (driven
         ? refineTracks(session, stillCurrent)
@@ -2984,6 +3000,21 @@ scene.add(grid);
 let modelRoot = new THREE.Group();
 scene.add(modelRoot);
 const partMeshes = new Map();                 // flat part name -> [Mesh]
+// The pieces of a `break` in the viewport. The file that an export writes serves here too.
+const explosion = new Explosion({
+  scene,
+  bar: $("explosion-bar"),
+  request: async () => {
+    const path = scenePath || curPath;
+    const r = await corePieces(getSourceForPath(path), corePath(path), getOverlays(), PIECES_VIEW_PX,
+      { client: piecesClient });
+    return r.ok ? r.buf : { error: r.error };
+  },
+  cancel: () => respawnClient(piecesClient, "a newer program"),
+  restOf: (part) => partWorlds(asset.joints, owner, {}).get(part),
+});
+const programToBreak = () => explosion.program((asset.breaks || []).map((b) => b.parts.map(flat)),
+  asset.breaks?.length ? JSON.stringify(asset) : "");
 let anchorRoot = new THREE.Group();
 scene.add(anchorRoot);
 const anchorHandles = new Map();
@@ -4201,7 +4232,11 @@ function pickTarget(clientX, clientY) {
     const target = jointId ? jointMountTarget(jointById(jointId)) : null;
     if (target?.source_ref) candidates.push({ target, dist: hit.distance - HANDLE_BIAS });
   }
-  for (const hit of raycaster.intersectObjects(modelRoot.children, false)) {
+  for (const { part, distance } of explosion.hits(raycaster)) {
+    const target = makePartTarget(partById(part));
+    if (target?.source_ref) candidates.push({ target, dist: distance });
+  }
+  for (const hit of raycaster.intersectObjects(modelRoot.children.filter((m) => m.visible), false)) {
     const partId = hit.object.userData.partId;
     const name = hit.object.userData.partName;
     const part = partId ? partById(partId)
@@ -4635,6 +4670,15 @@ async function wasmRealize(source, path, overlays, target = exportTarget,
 // own. The staged preview shows this file too.
 const exportRealize = (source, path, overlays, target = exportTarget, keys = exportKeys) =>
   wasmRealize(source, path, overlays, target, { keys, client: exportClient, size: exportTextureSize });
+
+// The file of the pieces of each `break`. `buf` is empty when nothing breaks. The viewport has a
+// worker of its own, because an edit stops the work that nobody asked for yet.
+const PIECES_VIEW_PX = 1024;
+const piecesClient = makeWorkerClient("pieces", EXPORT_TIMEOUT_MS);
+function corePieces(source, path, overlays, size, { target = exportTarget, client = exportClient } = {}) {
+  if (!client.worker) spawnClient(client);
+  return callWorker(client, { op: "pieces", source, path, params: paramVals, overlays, target, size });
+}
 
 // One realize stage of the build session of generation `gen`: "mesh" (the
 // untextured preview, or the full GLB when nothing needs a raster),
@@ -5288,7 +5332,7 @@ function frameCamera() {
 }
 function freeViewport(aspect) {
   const pane = canvas.getBoundingClientRect();
-  const covers = ["viewport-context", "staged-bar", "look-bar", "controls", "vtoolbar", "viewport-feedback"].map($)
+  const covers = ["viewport-context", "staged-bar", "look-bar", "controls", "vtoolbar", "viewport-feedback", "explosion-bar"].map($)
     .filter((el) => el.checkVisibility() && (el.id !== "viewport-feedback" || el.classList.contains("show")))
     .map((el) => el.getBoundingClientRect())
     .map((r) => ({ left: r.left - pane.left, right: r.right - pane.left, top: r.top - pane.top, bottom: r.bottom - pane.top }));
@@ -6697,6 +6741,7 @@ function tick(now) {
         else mesh.matrix.identity();
       }
     }
+    explosion.frame((name) => pw.get(name), (name) => partMeshes.get(name) || []);
     // face-paint highlight: track the part's pose + a smooth opacity pulse
     // (anti-flicker: a slow sine, never a sub-pixel strobe)
     if (paintRoot.children.length) {
@@ -7957,6 +8002,15 @@ window.__ideTest = {
   // headless smoke can assert against them directly.
   // `{ bytes: true }` adds the bytes themselves, as an array of numbers.
   // `{ keys }` replaces the key option of the visitor.
+  // The pieces of a `break` on screen (`view/explosion.js`).
+  explosionTest: () => explosion.state(),
+  // The place on the page of a point in the scene.
+  screenOf(point) {
+    const p = new THREE.Vector3(...point).project(camera), r = canvas.getBoundingClientRect();
+    return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height };
+  },
+  // Pose one joint, as its slider does.
+  setDof(id, value) { dofOverrides[id] = value; },
   async exportGlbBytesTest({ bytes = false, allowPartial = false, keys = exportKeys } = {}) {
     if (!curPath) return { ok: false, reason: "no design open" };
     if (building) return { ok: false, reason: "a build is already running — wait for it to finish" };
