@@ -124,6 +124,10 @@ export function refuseValues(params, locked, overrides, values) {
   return "";
 }
 
+/** Why the model does not accept a value that a version holds, or "". A value with no param does nothing. */
+export const refuseHeld = (params, values) => refuseValues(params, new Set(), {},
+  Object.fromEntries(Object.entries(values).filter(([name]) => owns(params, name))));
+
 /**
  * Split the saved values of a view into the ones that the model accepts and the
  * reason of each refusal. A refused parameter keeps the value of the source.

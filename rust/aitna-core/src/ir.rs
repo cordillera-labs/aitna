@@ -62,6 +62,10 @@ use serde_json::Value;
 // operation `phase` (`aitna_asset_ir.md`, "Texture and material values"). MAJOR because
 // a 7.x reader ignores the two keys and reads `rings` as `gradient`: it draws a wrong
 // surface and reports nothing. A 7.0 wire IS an 8.0 wire under a new header.
+// v9 (`sweep(…, scale:, twist:, up:)`): a `Sweep` holds `law`, `up` and `start`, and with
+// no `up` it stands in the frame law (`frame_law.rs`). MAJOR because an 8.x reader ignores
+// the three fields: it draws a straight section with another roll and reports nothing. An
+// 8.0 wire IS a 9.0 wire under a new header.
 // v3 (DECISIONS "The wire carries pieces only; the canonical sampler is spec
 // text", 2026-08-02): `JointNode.path` — a sampled polyline — is GONE, replaced
 // by `JointNode.path_pieces`, the travel rail's EXACT curve in world space. A v2
@@ -70,8 +74,9 @@ use serde_json::Value;
 // v2 (DECISIONS 8c88f54): `finishes` carries EVERY finish — the shape's OWN
 // direct/composition-site finishes plus the propagated instanced ones — so a v1
 // decoder that re-derived direct finishes must reject a v2 wire.
-pub const IR_MAJOR: u32 = 8;
+pub const IR_MAJOR: u32 = 9;
 /// Wire minor — an additive optional field bumps this.
+/// 9.0: BREAKING — the fields of `Sweep` above.
 /// 8.0: BREAKING — the frame, `rings` and `phase` of a pattern, above.
 /// 7.0: BREAKING — the node `LoftN` above.
 /// 6.0: BREAKING — the exact value layer above.
@@ -560,7 +565,7 @@ impl AssetIR {
         }
         let ir: AssetIR = serde_json::from_value(raw).map_err(|e| e.to_string())?;
         if ir.aitna_ir != speaks {
-            let hint = if (3..=7).contains(&ir.aitna_ir) {
+            let hint = if (3..=8).contains(&ir.aitna_ir) {
                 format!(" — `AssetIR::migrate` upgrades a {}.x wire", ir.aitna_ir)
             } else {
                 String::new()
@@ -584,11 +589,12 @@ impl AssetIR {
         Ok(ir)
     }
 
-    /// A 3.x to 7.x wire `v`, upgraded to the current wire (8.0). The twin of
-    /// `ir.migrate_wire`. A 4.x to 7.x wire gets the new header and nothing
+    /// A 3.x to 8.x wire `v`, upgraded to the current wire (9.0). The twin of
+    /// `ir.migrate_wire`. A 4.x to 8.x wire gets the new header and nothing
     /// else: 5.0 only added `TexOp` operations, a 5.x wire is valid 6.0 content
     /// (every number is an INEXACT f64, a `Mat4` keeps `m`), 7.0 only added the node
-    /// `LoftN`, and 8.0 only added to the patterns. A 3.x wire takes the 4.0 changes first:
+    /// `LoftN`, 8.0 only added to the patterns, and 9.0 only added to `Sweep`. A 3.x wire
+    /// takes the 4.0 changes first:
     ///
     /// - the header becomes the current one;
     /// - R10: each `MaterialDef.base_color` becomes `base_colour`, and each
@@ -603,13 +609,13 @@ impl AssetIR {
     /// - no `Xf` gets a `place` mark: 3.x did not record placement, so a
     ///   migrated file reads every transform as modelling, as the 3.x reader did.
     ///
-    /// Readers still refuse a 3.x to 7.x wire at the header (R16); migration is
-    /// an explicit call. A wire that is not 3.x to 7.x is an error.
+    /// Readers still refuse a 3.x to 8.x wire at the header (R16); migration is
+    /// an explicit call. A wire that is not 3.x to 8.x is an error.
     pub fn migrate(v: &Value) -> Result<Value, String> {
         let major = v.get("aitna_ir").and_then(Value::as_u64);
-        if !matches!(major, Some(3..=7)) {
+        if !matches!(major, Some(3..=8)) {
             return Err(format!(
-                "migrate: wire major {}; this migration reads 3.x to 7.x only",
+                "migrate: wire major {}; this migration reads 3.x to 8.x only",
                 v.get("aitna_ir").unwrap_or(&Value::Null)
             ));
         }

@@ -358,7 +358,7 @@ DIVERGENCE_REASONS = {
         "construction paths that denote one plane can land one f64 ULP apart; "
         "Blender's f32 mesh (24-bit mantissa) rounds both paths to the SAME "
         "bits, so the reference sees an exact match the port does not "
-        "(measured on `align_probe`: side facets agree to 1e-17 in direction, "
+        "(measured on `align_probe` before the frame law: side facets agree to 1e-17 in direction, "
         "D offsets one ULP apart; ref intersects 48/50 keys, port 0/50) — or, "
         "once, f32 rounds one plane to two ADJACENT values that are exactly "
         "equal in f64, so the port fires and the reference is silent "
@@ -482,8 +482,6 @@ _KNOWN_STANDARD: dict[tuple[str, str, tuple[str, ...]], str] = {
         'shared-false-negative',
     ('aitna/eval/programs/bench_grinder.aitna', 'W-ZFIGHT', ('spindle', 'wheel')):
         'vertex-rounding',
-    ('aitna/eval/programs/align_probe.aitna', 'W-ZFIGHT', ('stud_centred', 'stud_flat')):
-        'f64-exactness',
     ('aitna/eval/programs/sphere_grid_probe.aitna', 'W-ZFIGHT', ('grid_studs__10__stud', 'grid_studs__11__stud')):
         'f64-exactness',
     ('aitna/eval/programs/sphere_grid_probe.aitna', 'W-ZFIGHT', ('grid_studs__10__stud', 'grid_studs__8__stud')):

@@ -1124,6 +1124,31 @@ BOUNDARY = [
     ("anim_dead_param_unref",
      "s = shape {\n  param spin: angle in 0..tau = 0\n  part b = cube(1)\n"
      "  animate spin loop period: 1\n}\n", "W-ANIM-DEAD"),
+    # AF-304: `animate` with the name of a DOF moves the one free joint that has it. Two
+    # joints, or a coupled DOF, are refused; a param or a joint of that name comes first,
+    # and I-ANIM-NAME names the joint that does not move.
+    ("anim_dof_name",
+     "s = shape {\n  part hub = cyl(1, 2)\n"
+     "  joint turn = hinge hub to:axis(segment((0,0,0), (0,0,1))) -> q: angle in 0..1 rest: 0\n"
+     "  animate q loop period: 1\n}\n", "CLEAN"),
+    ("anim_dof_name_of_two_joints",
+     "s = shape {\n  part hub = cyl(1, 2)\n  part vane = cube(1) |> move((3, 0, 0))\n"
+     "  joint turn = hinge hub to:axis(segment((0,0,0), (0,0,1))) -> q: angle in 0..1 rest: 0\n"
+     "  joint flap = hinge vane to:axis(segment((3,0,0), (3,0,1))) -> q: angle in 0..1 rest: 0\n"
+     "  animate q loop period: 1\n}\n", "E-NAME"),
+    ("anim_dof_name_coupled",
+     "s = shape {\n  param grip: angle in 0..1 = 0\n  part hub = cyl(1, 2)\n"
+     "  joint turn = hinge hub to:axis(segment((0,0,0), (0,0,1))) -> q = 2 * grip\n"
+     "  animate q loop period: 1\n}\n", "E-NAME"),
+    ("anim_param_with_the_name_of_a_dof",
+     "s = shape {\n  param q: angle in 0..1 = 0\n  part hub = cyl(1, 2)\n"
+     "  part vane = cube(1) |> rotz(q)\n"
+     "  joint turn = hinge hub to:axis(segment((0,0,0), (0,0,1))) -> q: angle in 0..1 rest: 0\n"
+     "  animate q loop period: 1\n}\n", "I-ANIM-NAME"),
+    ("anim_param_that_its_dof_follows",
+     "s = shape {\n  param q: angle in 0..1 = 0\n  part hub = cyl(1, 2)\n"
+     "  joint turn = hinge hub to:axis(segment((0,0,0), (0,0,1))) -> q = q\n"
+     "  animate q loop period: 1\n}\n", "CLEAN"),
     # E-NAME via `animate` (a channel naming neither a param nor a joint DOF). Kept
     # distinct from the name-resolution E-NAME fixtures — this one exercises the
     # `check_animate` name gate specifically.

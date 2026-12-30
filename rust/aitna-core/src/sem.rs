@@ -3851,6 +3851,9 @@ impl Sem {
         self.check_timebase(st_name, st_period, st_rate, st_ease);
         self.check_over_domain(st_name, st_domain);
         self.redundant_over(st_name, st_domain, body);
+        if !self.check_animate_name(st_name, body, &params, &rel.surviving_joint_names) {
+            return;
+        }
         // 3. a native joint DOF is a kinematic channel — animatable by default.
         if joint_chan.contains(st_name) {
             self.check_period_declared(st_name, st_mode, st_domain, st_period, st_rate, body);
@@ -3948,6 +3951,123 @@ impl Sem {
                 );
             }
         }
+    }
+
+    /// `_check_animate_name`: which of a joint, a param and a DOF does `animate NAME`
+    /// drive (AF-304)? The joint comes first, then the param, then the DOF. Where the name
+    /// of a DOF does not give one free joint, E-NAME, and the result is `false`. Where NAME
+    /// also names something that the channel does not drive, I-ANIM-NAME says so.
+    fn check_animate_name(
+        &mut self,
+        st_name: &str,
+        body: &[Stmt],
+        params: &HashSet<&str>,
+        surviving: &HashSet<String>,
+    ) -> bool {
+        // (joint, its DOF name, the params that a coupled DOF follows)
+        let joints: Vec<(&str, &str, Option<Vec<&str>>)> = body
+            .iter()
+            .filter_map(|s| match &s.kind {
+                StmtKind::Joint { name, dof: Some(d), .. } if surviving.contains(name) => {
+                    Some(match d {
+                        Dof::Param { name: dn, .. } => (name.as_str(), dn.as_str(), None),
+                        Dof::Coupled { name: dn, expr } => {
+                            let used = ref_closure_thru_fns(body, expr, &fnmap(body));
+                            let follows = body
+                                .iter()
+                                .filter_map(|p| match &p.kind {
+                                    StmtKind::Param { name, .. } if used.contains(name) => {
+                                        Some(name.as_str())
+                                    }
+                                    _ => None,
+                                })
+                                .collect();
+                            (name.as_str(), dn.as_str(), Some(follows))
+                        }
+                    })
+                }
+                _ => None,
+            })
+            .collect();
+        // The lines that move these joints: the joint, or what its DOF follows.
+        let lines = |js: &[&(&str, &str, Option<Vec<&str>>)]| {
+            let mut out: Vec<&str> = Vec::new();
+            for (j, _, follows) in js {
+                for n in follows.clone().unwrap_or_else(|| vec![j]) {
+                    if !out.contains(&n) {
+                        out.push(n);
+                    }
+                }
+            }
+            out.iter().map(|n| format!("`animate {n}`")).collect::<Vec<_>>().join(" or ")
+        };
+        let named: Vec<_> = joints.iter().filter(|(_, d, _)| *d == st_name).collect();
+        let is_joint = body.iter().any(|s| {
+            matches!(&s.kind, StmtKind::Joint { name, .. }
+                if name == st_name && surviving.contains(name))
+        });
+        if is_joint || params.contains(st_name) {
+            let kind = if is_joint { "joint" } else { "param" };
+            // the param that a DOF follows moves that joint too: nothing is hidden
+            let others: Vec<_> = named
+                .into_iter()
+                .filter(|(j, _, follows)| {
+                    *j != st_name
+                        && (is_joint || !follows.as_ref().is_some_and(|f| f.contains(&st_name)))
+                })
+                .collect();
+            let mut what: Vec<String> =
+                others.iter().map(|(j, ..)| format!("the DOF of the joint `{j}`")).collect();
+            if is_joint && params.contains(st_name) {
+                what.insert(0, "the param of the same name".into());
+            }
+            if !what.is_empty() {
+                let fix = match lines(&others) {
+                    l if l.is_empty() => String::new(),
+                    l => format!(" To move that joint, write {l}."),
+                };
+                self.err(
+                    "I-ANIM-NAME",
+                    format!(
+                        "animate '{st_name}' drives the {kind} '{st_name}', and not {}.{fix}",
+                        what.join(" or ")
+                    ),
+                );
+            }
+            return true;
+        }
+        if named.len() > 1 {
+            let fix = match lines(&named) {
+                l if l.is_empty() => String::new(),
+                l => format!(" Name the one to drive: {l}."),
+            };
+            let all: Vec<String> = named.iter().map(|(j, ..)| format!("`{j}`")).collect();
+            self.err(
+                "E-NAME",
+                format!(
+                    "animate '{st_name}' — {} joints have a DOF with this name ({}).{fix}",
+                    named.len(),
+                    all.join(", ")
+                ),
+            );
+            return false;
+        }
+        if let Some((j, _, Some(follows))) = named.first() {
+            let fix = if follows.is_empty() {
+                "follows an expression with no param. Put a `param` in that expression, and \
+                 animate the param."
+                    .to_string()
+            } else {
+                let all: Vec<String> = follows.iter().map(|n| format!("`{n}`")).collect();
+                format!("follows {}. Drive that param: {}.", all.join(", "), lines(&named))
+            };
+            self.err(
+                "E-NAME",
+                format!("animate '{st_name}' — the DOF of the joint `{j}` is coupled: it {fix}"),
+            );
+            return false;
+        }
+        true
     }
 
     /// `_check_timebase` (checker.py 2121) — `period:`/`rate:` set the playback

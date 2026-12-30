@@ -1168,11 +1168,12 @@ def check_version_gate() -> int:
     layer exact and changed the meaning of `Xf` (a `Mat4` writes its chain), so
     a 6.0 reader refuses a 5.x wire. The 7.0 release added the node `LoftN`,
     which a 6.0 reader cannot draw. The 8.0 release gave a pattern a frame, `rings`
-    and `phase`, which a 7.0 reader draws wrong. The major gate turns each into a
+    and `phase`, which a 7.0 reader draws wrong. The 9.0 release gave a `Sweep` `law`, `up` and `start`,
+    which an 8.0 reader ignores. The major gate turns each into a
     refusal."""
     fails = 0
-    if ir.IR_MAJOR != 8 or ir.IR_MINOR != 0:
-        print(f"  FAIL  version: the shipped wire is 8.0 (patterns in a frame), "
+    if ir.IR_MAJOR != 9 or ir.IR_MINOR != 0:
+        print(f"  FAIL  version: the shipped wire is 9.0 (the fields of `Sweep`), "
               f"not {ir.IR_MAJOR}.{ir.IR_MINOR}")
         fails += 1
     if any(f.name == "path" for f in dataclasses.fields(ir.JointNode)):
