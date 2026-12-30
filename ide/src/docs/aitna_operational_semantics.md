@@ -482,6 +482,16 @@ an argument of a user fn or shape that has no meaning for its param ⇒ E-SORT, 
                       the sort `Any` is not checked. A built-in slot that takes one number or a vector
                       (`scale`, `cube`, the `gap:` of `grid`) says so in its own rule.
                       One pair of numbers is refused, a `Count` for a distance: next rule
+the body of a `fn` with a sort that does not fit its result ⇒ E-SORT, at the `fn`, also with no
+                      call: `fn f(): Solid = 3`. `Solid`, `Surface`, `Path`, `Frame`, `FrameSet` and
+                      `Group` are six sorts, as in a `let`. A number of one kind for a number of another
+                      kind is a conversion that the author declares: `fn row(n: count): distance = n`
+a word after `:` that is no sort ⇒ E-SORT, in a `let`, a `fn` and a binder. The case has no meaning:
+                      `Solid` = `solid`. `vocab.SORT_NAMES` is the list
+a constant for which a function has no value ⇒ E-CONSTR, in the checker: `sqrt(-1)`, `acos(2)`,
+                      `asin(2)`, `x / 0`, `mod(x, 0)`. For a computed value the build of the part stops
+a file with a value that is no number, or that a 32-bit float does not hold ⇒ the export stops and
+                      writes no file, whatever expression made the value
 a `Count` for a distance ⇒ E-SORT, in the checker. A distance is a param of the sort `distance` or
                       `length`, a size, a radius, a gap, a pitch, a depth or a place of a built-in
                       head, and a component of its vector. The column `distances` of
@@ -1721,7 +1731,8 @@ The place of the mark, `@ (u, v)`, does not depend on the turn (`evaluator._mark
   change** — `depth` reading an animated param is `E-ANIM`.
 - **`finish <inst>.<part> with:m`** paints the part `<part>` of an instance, or of each copy of an array.
   If the text shows what `<inst>` builds and it has no such part, the statement is `E-NAME`, and the
-  message lists the parts.
+  message lists the parts. `<part>` can be a path, `finish desk.lamp.lid with:m`: a part of a part. An array
+  on the path stands for each of its copies. The target on the wire is `["subpart", inst, "lamp__lid"]`.
 - **`finish <mark> with:m`** — dispatches on whether the mark is RAISED:
   - *raised* (some `emboss`/`engrave` targets it): paints the RELIEF's faces,
     resolved by the relief solid's **boolean provenance** (prov ids are a pure
@@ -3104,7 +3115,9 @@ changes no part. It says how the parts break, for a consumer that can use the pi
 one node for each piece, with its origin at the centre of mass (of the volume, with no density) and at
 its place at rest. The node has the dynamic body of `OMI_physics_body`: the mass, the principal moments and
 their turn, and as the shape the convex hull of the piece (`OMI_physics_shape`). `extras.mass` has the mass
-too, for a reader that does not know the extension. The whole model has no body. If one file cannot be
+too, for a reader that does not know the extension. Each mesh node below a piece is what one part gives
+to it, and `extras.aitna_inside` names the material that fills it: copy `i` of an array takes entry `i mod n`
+of a list. No earlier version wrote that key. The x-ray view of the editor reads it. The whole model has no body. If one file cannot be
 made, no file is written.
 
 ## 8. Diagnostics contract

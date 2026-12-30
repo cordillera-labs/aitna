@@ -113,6 +113,39 @@ test("the tool leaves each material and the picture as it found them", async (t)
   assert.equal((await difference(page, before, await picture(page, VIEW))).share, 0);
 });
 
+test("the tool takes no buffer from a part when it closes, or when a part stays whole", async (t) => {
+  const page = await harness.newPage(t);
+  await open(page, `${LOOKS}let glass: Material = material(base_colour: (0.9, 0.5, 0.7), roughness: 0.03, transmission: 1.0, ior: 1.5)
+pair = shape {
+  part plate = cube((1, 0.2, 1)) |> move((0, 0.6, 0.6))
+  part ball = sphere(0.3) |> move((0, 0, 0.6))
+  finish plate with: wood
+  finish ball with: glass
+}
+`);
+  // the last part that a frame draws loses its buffers first: the glass, or its ghost
+  const errors = () => page.evaluate(() => {
+    const { renderer, view } = window.cutTool.cut, gl = renderer.getContext();
+    while (gl.getError());
+    renderer.render(view.scene, view.camera);
+    return gl.getError();
+  });
+  const back = { pos: [0, -2.5, 1], target: [0, 0, 0.5] };
+  const half = { shape: "plane", direction: "y", at: 0.3, flip: { x: 1, y: -1, z: 1 } };
+  for (const ghost of [true, false]) {
+    await cut(page, { ...half, ghost });
+    const first = await picture(page, back);
+    await page.evaluate(() => window.cutTool.cut.whole.add("ball"));
+    await cut(page, { ghost });
+    assert.equal(await errors(), 0, `whole, ghost ${ghost}`);
+    await page.evaluate(() => { window.cutTool.cut.whole.clear(); window.cutTool.toggle(false); });
+    await frames(page);
+    await cut(page, { ...half, ghost });
+    assert.equal(await errors(), 0, `open again, ghost ${ghost}`);
+    assert.ok((await picture(page, back)).png === first.png, `the same cut again, ghost ${ghost}`);
+  }
+});
+
 test("a sheet has no cut face, a broken part is cut in pieces, and paint shows what it covers", async (t) => {
   const page = await harness.newPage(t);
   await open(page, `${LOOKS}mix_of = shape {
@@ -136,6 +169,126 @@ test("a sheet has no cut face, a broken part is cut in pieces, and paint shows w
   await page.waitForFunction(() => window.cutTool.cut.report().length === 7, null, TIMEOUT);
   const pieces = (await units()).slice(2);
   assert.ok(pieces.every((p) => p.name === "box" && p.closed && p.inside === box.inside), JSON.stringify(pieces));
+});
+
+// The copies of an array with a list of fillings. `weld` keeps no record of the copies.
+const row = (finish, { body = "cube((0.2, 0.6, 0.3))", weld = false } = {}) => `${LOOKS}
+let red: Material = material(base_colour: (0.8, 0.1, 0.1), roughness: 0.6)
+let green: Material = material(base_colour: (0.1, 0.7, 0.2), roughness: 0.6)
+row = shape {
+  part boxes = ${weld ? "weld(" : ""}linear(count: 5, offset: (${weld ? 0.15 : 0.3}, 0, 0), at: (${weld ? -0.3 : -0.6}, 0, 0)) of { ${body} }${weld ? ")" : ""}
+  finish boxes with: ${finish}
+  ${weld || body.includes("∖") ? "" : "break boxes with: fracture(count: 6, seed: 1)"}
+}
+`;
+test("each copy of an array shows its own filling, in the cut and in its pieces", async (t) => {
+  const page = await harness.newPage(t);
+  // the hue in the middle of the cut face of each copy
+  const hues = (step) => page.evaluate(async ([view, dx]) => {
+    const { png } = await window.__ideTest.viewportPictureTest({ view });
+    const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+    const c = new OffscreenCanvas(img.width, img.height).getContext("2d");
+    c.drawImage(img, 0, 0);
+    const { camera, box } = { camera: window.cutTool.cut.view.camera, box: window.cutTool.cut.box };
+    return [-2, -1, 0, 1, 2].map((i) => {
+      const at = box.max.clone().set(i * dx, 0, 0.06).project(camera);
+      const [r, g, b] = c.getImageData((at.x + 1) / 2 * img.width, (1 - at.y) / 2 * img.height, 1, 1).data;
+      return r > 1.5 * g && r > b ? "red" : g > 1.5 * r && g > b ? "green" : b > r ? "paint" : `${r},${g},${b}`;
+    });
+  }, [{ pos: [0, -2.4, 0.9], target: [0, 0, 0] }, step]);
+  const half = { shape: "plane", direction: "y", at: 0.5, flip: { x: 1, y: -1, z: 1 } };
+
+  await open(page, row("paint inside: [red, green, red]"));
+  await cut(page, half);
+  const want = ["red", "green", "red", "red", "green"];
+  assert.deepEqual(await hues(0.3), want);
+  // a list of three with two materials costs two draws, and not one for each copy
+  assert.equal(await page.evaluate(() => window.cutTool.cut.units[0].draws[0].capGeometry.groups.length), 2);
+  await page.evaluate(() => {
+    const input = document.getElementById("explosion-slider");
+    input.value = 0.001;                 // the pieces are in their places
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await page.waitForFunction(() => window.cutTool.cut.report().length > 1 && window.cutTool.cut.shown === window.cutTool.cut.wanted, null, TIMEOUT);
+  assert.deepEqual(await hues(0.3), want, "the pieces");
+
+  // a cut through a list of looks is what the kernel cuts
+  await page.evaluate(() => {              // the pieces of the old program stay until the new ones are ready
+    const input = document.getElementById("explosion-slider");
+    input.value = 0;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await open(page, row("[red, green, red]"));
+  await cut(page, half);
+  await page.evaluate(() => { window.cutTool.cut.uniforms.cutLight.value = 0; });
+  const shown = await picture(page, VIEW);
+  await page.evaluate(() => window.cutTool.toggle(false));
+  await open(page, row("[red, green, red]", { body: "cube((0.2, 0.6, 0.3)) ∖ (cube((1, 2, 1)) |> move((0, -1, 0)))" }));
+  const real = await picture(page, VIEW);
+  const same = await difference(page, { ...shown, mask: real.mask }, real);
+  assert.ok(same.pixels > 10_000 && same.share < 0.015, JSON.stringify(same));
+
+  // the first entry fills a body that the copies weld into, as it fills its pieces
+  await open(page, row("paint inside: [red, green, red]", { weld: true }));
+  await cut(page, half);
+  assert.deepEqual(await hues(0.15), Array(5).fill("red"));
+});
+
+test("what lies in a solid behind its cut face does not show", async (t) => {
+  const page = await harness.newPage(t);
+  // the picture with the part `deep`, and without it
+  const both = async () => {
+    const shot = (visible) => page.evaluate(async (v) => {
+      const [mesh] = window.__ide.partMeshes.get("deep");
+      mesh.visible = v;
+      const { png } = await window.__ideTest.viewportPictureTest({ view: { pos: [0, -3, 0.4], target: [0, 0, 0] } });
+      mesh.visible = true;
+      return png;
+    }, visible);
+    return [await shot(true), await shot(false)];
+  };
+  const CASES = { "an open sheet": ["quad(0.6, 0.6) |> rotx(90°) |> move((0, 0.2, 0))", "paint"],
+    "a ball of glass": ["sphere(0.12) |> move((0, 0.25, 0))", "glass"] };
+  for (const [what, [shape, look]] of Object.entries(CASES)) for (const ghost of [false, true]) {
+    const where = `${what}, ${ghost ? "with" : "without"} the ghost`;
+    await open(page, `${LOOKS}let glass: Material = material(base_colour: (0.9, 0.5, 0.7), roughness: 0.03, transmission: 1.0, ior: 1.5)
+scene = shape {
+  part box = cube(1)
+  part deep = ${shape}
+  finish box with: wood
+  finish deep with: ${look}
+}
+`);
+    await page.evaluate(() => window.cutTool?.cut.whole.clear());
+    await cut(page, { shape: "plane", direction: "y", at: 0.5, flip: { x: 1, y: -1, z: 1 }, ghost: false });
+    if (ghost) {
+      // The ghost of the part itself is in front of the cut, and it shows by right.
+      await page.evaluate(() => window.cutTool.cut.set({ ghost: true }));
+      await frames(page);
+    }
+    const [shown, without] = await both();
+    assert.ok(shown === without, `${where}: it is in the box, and it does not show`);
+    // the control: the same part shows when it stays whole in front of the cut
+    await page.evaluate(() => window.cutTool.cut.whole.add("deep"));
+    await cut(page, { at: 0.8, ghost });
+    const [whole, gone] = await both();
+    assert.ok(whole !== gone, `${where}: a whole part in front of the cut shows`);
+    // a picture with no background: the cut face is solid, and the ground is not there
+    await page.evaluate(() => window.cutTool.cut.whole.clear());
+    await cut(page, { at: 0.5, ghost });
+    const alpha = await page.evaluate(async () => {
+      const img = await createImageBitmap(await window.__ideTest.pictureTest({ edge: 800, clear: true }), { premultiplyAlpha: "none" });
+      const c = new OffscreenCanvas(img.width, img.height).getContext("2d");
+      c.drawImage(img, 0, 0);
+      const { cut } = window.cutTool, { camera } = cut.view, out = [];
+      for (const x of [-0.4, -0.2, 0, 0.2, 0.4]) for (const z of [-0.4, 0, 0.4]) {
+        const at = cut.box.max.clone().set(x, 0, z).project(camera);
+        out.push(c.getImageData((at.x + 1) / 2 * img.width, (1 - at.y) / 2 * img.height, 1, 1).data[3]);
+      }
+      return { face: Math.min(...out), corner: c.getImageData(0, 0, 1, 1).data[3] };
+    });
+    assert.deepEqual(alpha, { face: 255, corner: 0 }, where);
+  }
 });
 
 test("a click takes what the cut shows, and keeps a part whole", async (t) => {

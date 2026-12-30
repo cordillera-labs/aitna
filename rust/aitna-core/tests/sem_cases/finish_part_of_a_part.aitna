@@ -1,0 +1,16 @@
+red = material(base_colour: (1,0,0))
+lamp = shape {
+  part lid = cube(1)
+  part base = cube(2)
+}
+unit = shape {
+  part body = cube(1)
+  part top = lamp()
+  part row = linear(count: 2, offset: (3, 0, 0)) of { lamp() }
+}
+s = shape {
+  part p = unit()
+  part q = linear(count: 2, offset: (9, 0, 0)) of { unit() }
+  finish p.top.lid with: red
+  finish [q.top, q.row.base, p.row.lid] with: red
+}

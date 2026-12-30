@@ -588,33 +588,44 @@ def _settled(picks, chosen, report):
 _FIELDS = {"front", "back", "x", "y", "z", "origin", "pos", "normal", "axis", "up", "right"}
 
 
-def _ports(f: _File, sd, e, depth=0, kind=A.AnchorStmt) -> Optional[List[str]]:
+def _ports(f: _File, sd, e, depth=0, kind=A.AnchorStmt, path=()) -> Optional[List[str]]:
     """The ports of the instance that `e` builds, in their order, with no port for plain
     geometry. None when the text does not show what `e` builds. With `kind=A.PartStmt` they
-    are the parts, and an array has the parts of its copies."""
+    are the parts, and an array has the parts of its copies. `path` goes down to a part of a
+    part first: `("inner",)` gives the parts of the part `inner`."""
     if depth > 32:
         return None
     e = instancing.peel_transforms(e)
     if isinstance(e, A.Bin):        # `a - b` can be a vector
         return [] if e.op in ("∪", "∩", "∖") else None
+    head = e.right if isinstance(e, A.Pipe) else e
+    head = getattr(head, "head", getattr(head, "id", None)) if head is not e or isinstance(e, A.Call) else None
+    if kind is A.PartStmt and head in _ONE_PIECE and _local(sd, head) is None:
+        return []
+    if kind is A.PartStmt and isinstance(e, A.Pipe) and head in _EACH_PIECE and _local(sd, head) is None:
+        return _ports(f, sd, e.left, depth + 1, kind, path)
     if isinstance(e, A.Call) and e.head in _ARRAYS and kind is A.PartStmt and "of" in e.blocks:
         sd, e = _copy_of(sd, e.blocks["of"])
-        return None if e is None else _ports(f, sd, e, depth + 1, kind)
+        return None if e is None else _ports(f, sd, e, depth + 1, kind, path)
     if isinstance(e, A.Call) and e.head == "@apply":
         e = e.pos[0] if e.pos else None
     if isinstance(e, A.FieldAcc) and isinstance(e.base, A.Name):
         g = f.imports.get(e.base.id)
         return None if g is None or _local(sd, e.base.id) \
-            else _ports_named(g, None, e.name, depth, kind)
+            else _ports_named(g, None, e.name, depth, kind, path)
     name = e.id if isinstance(e, A.Name) else e.head if isinstance(e, A.Call) else None
     if name is None:
         return None
-    got = _ports_named(f, sd, name, depth, kind)
+    got = _ports_named(f, sd, name, depth, kind, path)
     if got is None and isinstance(e, A.Call) and vocab.prim_kind(name):
         return []
     return got
 
 
+# these make one body of what they read, so the result has no parts
+_ONE_PIECE = ("extrude", "thicken", "revolve", "shell")
+# these change each part and keep its name
+_EACH_PIECE = ("bevel", "round", "offset", "double_sided")
 _ARRAYS = ("grid", "linear", "ring", "radial", "place", "map", "mirror", "scatter")
 
 
@@ -635,27 +646,32 @@ def _local(sd, name):
     return next((s for s in sd.body if getattr(s, "name", None) == name), None) if sd else None
 
 
-def _ports_named(f: _File, sd, name, depth, kind=A.AnchorStmt):
+def _ports_named(f: _File, sd, name, depth, kind=A.AnchorStmt, path=()):
     st, scope = _local(sd, name), sd
     if st is None:
         st, scope = next((n for n in f.nodes if getattr(n, "name", None) == name), None), None
     if isinstance(st, A.ShapeDef):
+        if path:
+            part = _local(st, path[0])
+            return _ports(f, st, part.expr, depth + 1, kind, path[1:]) \
+                if isinstance(part, A.PartStmt) else None
         return [s.name for s in st.body if isinstance(s, kind)]
     if isinstance(st, (A.LetStmt, A.PartStmt)):
-        return _ports(f, scope, st.expr, depth + 1, kind)
+        return _ports(f, scope, st.expr, depth + 1, kind, path)
     if isinstance(st, A.FnStmt):
         inner = A.ShapeDef(body=[A.ParamStmt(name=p) for p, _ in st.params]
                            + (scope.body if scope else []))
-        return _ports(f, inner, st.body, depth + 1, kind)
+        return _ports(f, inner, st.body, depth + 1, kind, path)
     return None
 
 
-def member_parts(nodes, imports, sd, name) -> Optional[List[str]]:
-    """The parts that `finish <name>.part` can name, or None when the text does not show them."""
+def member_parts(nodes, imports, sd, name, path=()) -> Optional[List[str]]:
+    """The parts that `finish <name>.<path>.part` can name, or None when the text does not show
+    them."""
     f = _File([])
     f.nodes, f.imports = nodes, imports
     st = _local(sd, name)
-    return _ports(f, sd, st.expr, kind=A.PartStmt) if isinstance(st, A.PartStmt) else None
+    return _ports(f, sd, st.expr, kind=A.PartStmt, path=path) if isinstance(st, A.PartStmt) else None
 
 
 def member_text(name, member, has) -> str:
