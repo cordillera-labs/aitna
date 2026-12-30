@@ -501,12 +501,13 @@ A design with a `break` shows the slider `pieces` in the viewport. At 0 the mode
 moves from the middle of its break, along the line to its own centre. The slider belongs to the view: it changes no
 program and no export, and the history does not record it.
 
-`src/view/explosion.js` holds all of it. The first move of the slider asks the worker of the export for the file
-of the pieces (`pieces_glb_with_overlays`), so a design that nobody pulls apart pays nothing. The crate of the gallery takes
-about 4 s. After an edit the old pieces stay until the new ones are ready, and one request runs at a time.
-The pieces ride on the first part of the break, so a joint and the clock move them.
+`src/view/explosion.js` holds all of it. The pieces come from the file that the export writes (`pieces_glb_with_overlays`), on a worker
+of their own. The work starts when a build is complete and the author does nothing, so the first pull finds them.
+An edit stops it. While the pieces are apart, the old ones stay on screen until the new ones are ready. A fast
+slider of a param shows the pieces of some of its values on the way, and then those of the last one.
 
-A click on a piece selects nothing: the pieces are no parts of the program.
+The pieces ride on the first part of the break, so a joint and the clock move them. A click on a piece selects the
+part that it comes from.
 
 ## Share by URL
 

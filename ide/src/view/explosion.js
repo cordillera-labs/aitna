@@ -6,23 +6,26 @@
  * break: each piece moves from the middle of its break, along the line to its own centre.
  *
  * The pieces are the file that `aitna export glb` writes beside the model
- * (`rust/aitna-wasm/src/realize/pieces_glb.rs`). The first move of the slider asks for it, so a
- * design that nobody pulls apart pays nothing. A new program makes new pieces: the old ones stay
- * until they arrive, and one request runs at a time, so a fast slider of a param makes no queue.
+ * (`rust/aitna-wasm/src/realize/pieces_glb.rs`). They are made when the author is idle, so the first
+ * move of the slider finds them, and an edit stops that work. While the pieces are apart, a new
+ * program keeps the old ones on screen until the new ones arrive. One request runs at a time, so a fast
+ * slider of a param makes no queue: it shows the pieces of some of the values on the way, and
+ * then those of the last one.
  *
- * The seam to the renderer is small: `scene`, `request` and `restOf` of the design on screen,
- * and two calls, `program` and `frame`. This module knows no build and no pose engine.
+ * The seam to the renderer is small: `scene`, `request`, `cancel` and `restOf` of the design on
+ * screen, and the calls `program`, `idle`, `frame` and `hits`. This module knows no build and no pose engine.
  */
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { slideTrack } from "../slide.js";
 
+const BREAKING = "breaking…";
 // glTF has Y up, and the scene of the editor has Z up
 const Z_UP = new THREE.Matrix4().makeRotationX(Math.PI / 2);
 const matrix = (m) => (m ? new THREE.Matrix4().set(...m) : new THREE.Matrix4());
 
 export class Explosion {
-  #scene; #request; #restOf; #bar; #input; #note;
+  #scene; #request; #cancel; #restOf; #bar; #input; #note;
   #breaks = [];            // the parts of each `break`, as the pose engine names them
   #key = "";               // the program that they come from
   #pieces = [];            // { group, parts, rest, nodes: [{ node, home, away }] }, one for each `break`
@@ -30,12 +33,13 @@ export class Explosion {
   #busy = false;
 
   /**
-   * `request()` resolves to the bytes of the pieces, or to `{ error }`. `restOf(part)` is the
+   * `request()` resolves to the bytes of the pieces, or to `{ error }`, and `cancel()` stops it. `restOf(part)` is the
    * place where the part rests, as 16 numbers by rows, or nothing for a part that no joint moves.
    */
-  constructor({ scene, bar, request, restOf }) {
+  constructor({ scene, bar, request, cancel, restOf }) {
     this.#scene = scene;
     this.#request = request;
+    this.#cancel = cancel;
     this.#restOf = restOf;
     this.#bar = bar;
     this.#input = Object.assign(document.createElement("input"),
@@ -48,7 +52,10 @@ export class Explosion {
     label.textContent = "pieces";
     label.title = "pull the pieces of the break apart. The design does not change";
     bar.replaceChildren(label, slideTrack(this.#input), this.#note);
-    this.#input.addEventListener("input", () => this.#load());
+    this.#input.addEventListener("input", () => {
+      if (this.#busy) this.#note.textContent = this.value ? BREAKING : "";
+      if (this.value) this.#load();
+    });
   }
 
   get value() { return Number(this.#input.value); }
@@ -67,20 +74,24 @@ export class Explosion {
     this.#key = key;
     this.#bar.hidden = !breaks.length;
     this.#note.textContent = "";
+    if (this.#busy && !this.value) this.#cancel();
     if (breaks.length) {
-      this.#load();
+      if (this.value) this.#load();
     } else {
       this.#input.value = 0;
       this.#show([], "");
     }
   }
 
+  /** The build is complete, and the author does nothing: make the pieces before anybody asks. */
+  idle() { if (this.#breaks.length) this.#load(); }
+
   async #load() {
-    if (this.#busy || !this.value || this.#made === this.#key) return;
+    if (this.#busy || this.#made === this.#key) return;
     const [key, breaks] = [this.#key, this.#breaks];
     const rests = breaks.map((parts) => matrix(this.#restOf(parts[0])));
     this.#busy = true;
-    this.#note.textContent = "breaking…";
+    this.#note.textContent = this.value ? BREAKING : "";
     let answer;
     try {
       answer = await this.#request();
@@ -89,9 +100,10 @@ export class Explosion {
       answer = { error: String(e?.message || e) };
     }
     this.#busy = false;
-    if (key !== this.#key) {               // the program changed while the pieces were made
+    const old = key !== this.#key;         // the program changed while the pieces were made
+    if (old && (answer.error || !this.value)) {
       if (answer.root) release(answer.root);
-      this.#load();
+      if (this.value) this.#load();
       return;
     }
     this.#show(breaks.map((parts, i) => {
@@ -108,6 +120,7 @@ export class Explosion {
     }).filter((b) => b.nodes.length), key);
     const count = this.#pieces.reduce((n, b) => n + b.nodes.length, 0);
     this.#note.textContent = answer.error?.slice(0, 120) ?? `${count} piece${count === 1 ? "" : "s"}`;
+    if (old) this.#load();
   }
 
   // Take `pieces` in place of the old ones.
@@ -123,6 +136,16 @@ export class Explosion {
       group.visible = false;
       this.#scene.add(group);
     }
+  }
+
+  /** The parts whose pieces a ray hits: `[{ part, distance }]`, the ids of the program. */
+  hits(raycaster) {
+    const shown = this.#pieces.filter(({ group }) => group.visible).map(({ group }) => group);
+    return raycaster.intersectObjects(shown, true).map(({ object, distance }) => {
+      let node = object;
+      while (node && !node.userData.aitna_part_id) node = node.parent;
+      return { part: node?.userData.aitna_part_id, distance };
+    });
   }
 
   #left = [];              // the parts that old pieces hid: the next frame shows them again

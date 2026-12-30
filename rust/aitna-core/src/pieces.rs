@@ -101,6 +101,7 @@ impl Broken {
 
 /// A closed solid that the kernel can cut: one copy of a part, or the whole part.
 struct Whole {
+    shells: Vec<Shell>,
     part: usize,
     /// The copy of the array, for the density and the material.
     copy: usize,
@@ -162,9 +163,26 @@ fn pieces(parts: &[&Solid<'_>], cracks: &serde_json::Value, place: &Mat4) -> Res
     let mut out = Vec::new();
     for cell in crate::realize::fracture_cells(lo, hi, &cracks)? {
         let mut fragments = Vec::new();
+        let faces = planes(&cell);
         for w in &wholes {
-            let cut = crate::csg::boolean(&w.mesh, &cell, "intersect");
-            if let Some(mesh) = cut.map_err(|why| format!("part `{}` does not break: {why}", parts[w.part].id))? {
+            // The kernel gets the shells that a crack can cut, or that lie in the cell. Most lie on
+            // one side of each crack, and then no cut is necessary.
+            let near: Vec<(&Shell, Side)> = w.shells.iter().map(|s| (s, side(&faces, &s.points)))
+                .filter(|(_, side)| *side != Side::Out)
+                .collect();
+            let cut = if near.is_empty() {
+                None
+            } else {
+                let of: Vec<u32> = near.iter().flat_map(|(s, _)| s.tris.iter().copied()).collect();
+                let solid = part_of(&w.mesh, &of);
+                if near.iter().all(|(_, side)| *side == Side::In) {
+                    Some(solid)
+                } else {
+                    crate::csg::boolean(&solid, &cell, "intersect")
+                        .map_err(|why| format!("part `{}` does not break: {why}", parts[w.part].id))?
+                }
+            };
+            if let Some(mesh) = cut {
                 fragments.push(fragment(parts[w.part], w, mesh));
             }
         }
@@ -173,6 +191,139 @@ fn pieces(parts: &[&Solid<'_>], cracks: &serde_json::Value, place: &Mat4) -> Res
         }
     }
     Ok(out)
+}
+
+/// A part of a solid that touches no other part of it: its triangles, and their corners.
+struct Shell {
+    tris: Vec<u32>,
+    points: Vec<[f64; 3]>,
+}
+
+/// The shells of `mesh`. Two shells whose boxes meet are one here, because one can be a hollow
+/// in the other.
+fn shells(mesh: &Mesh) -> Vec<Shell> {
+    let mut at = std::collections::HashMap::<[u64; 3], usize>::new();
+    let mut up: Vec<usize> = Vec::new();
+    fn root(up: &mut [usize], mut i: usize) -> usize {
+        while up[i] != i {
+            up[i] = up[up[i]];
+            i = up[i];
+        }
+        i
+    }
+    let corner = |t: &[u32; 3]| t.map(|i| mesh.pos[i as usize]);
+    let mut first = Vec::with_capacity(mesh.tris.len());
+    for t in &mesh.tris {
+        let ids = corner(t).map(|p| {
+            *at.entry(p.map(|x| (x + 0.0).to_bits())).or_insert_with(|| {
+                up.push(up.len());
+                up.len() - 1
+            })
+        });
+        let [a, b, c] = ids.map(|i| root(&mut up, i));
+        up[b] = a;
+        let c = root(&mut up, c);
+        up[c] = root(&mut up, a);
+        first.push(ids[0]);
+    }
+    let mut by_root = std::collections::BTreeMap::<usize, Vec<u32>>::new();
+    for (t, i) in first.iter().enumerate() {
+        by_root.entry(root(&mut up, *i)).or_default().push(t as u32);
+    }
+    type Boxed = ([f64; 3], [f64; 3], Vec<u32>);
+    let mut out: Vec<Boxed> = Vec::new();
+    for tris in by_root.into_values() {
+        let mut new: Boxed = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3], tris);
+        for p in new.2.iter().flat_map(|&t| corner(&mesh.tris[t as usize])) {
+            for k in 0..3 {
+                (new.0[k], new.1[k]) = (new.0[k].min(p[k]), new.1[k].max(p[k]));
+            }
+        }
+        // a larger box can meet a box that the smaller one did not
+        while let Some(i) = out.iter().position(|b| (0..3).all(|k| b.0[k] <= new.1[k] && new.0[k] <= b.1[k])) {
+            let old = out.swap_remove(i);
+            for k in 0..3 {
+                (new.0[k], new.1[k]) = (new.0[k].min(old.0[k]), new.1[k].max(old.1[k]));
+            }
+            new.2.extend(old.2);
+        }
+        out.push(new);
+    }
+    out.into_iter()
+        .map(|(_, _, tris)| {
+            let points = tris.iter().flat_map(|&t| corner(&mesh.tris[t as usize])).collect();
+            Shell { tris, points }
+        })
+        .collect()
+}
+
+/// The triangles `of` of a mesh, in the order of the mesh, with no other corner.
+fn part_of(mesh: &Mesh, of: &[u32]) -> Mesh {
+    let mut of = of.to_vec();
+    of.sort_unstable();
+    let mut new = vec![u32::MAX; mesh.pos.len()];
+    let mut out = Mesh { field: mesh.field.clone(), ..Mesh::default() };
+    for &t in &of {
+        out.tris.push(mesh.tris[t as usize].map(|i| {
+            let at = &mut new[i as usize];
+            if *at == u32::MAX {
+                *at = out.pos.len() as u32;
+                out.pos.push(mesh.pos[i as usize]);
+            }
+            *at
+        }));
+    }
+    out.set_prov(of.iter().map(|&t| mesh.prov_of(t as usize)).collect());
+    if mesh.is_kernel_output() {
+        out.mark_kernel_output(); // the kernel takes its own output back (`csg::to_kernel`)
+    }
+    out
+}
+
+/// Where a solid lies, against a convex cell.
+#[derive(Clone, Copy, PartialEq)]
+enum Side {
+    In,
+    Out,
+    Across,
+}
+
+/// The planes of a convex cell: the outward unit normal, and the distance from the origin.
+fn planes(cell: &Mesh) -> Vec<([f64; 3], f64)> {
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let mut out: Vec<([f64; 3], f64)> = Vec::new();
+    for t in &cell.tris {
+        let [a, b, c] = t.map(|i| cell.pos[i as usize]);
+        let (u, v): ([f64; 3], [f64; 3]) = (std::array::from_fn(|k| b[k] - a[k]), std::array::from_fn(|k| c[k] - a[k]));
+        let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        let len = dot(n, n).sqrt();
+        if len > 0.0 {
+            let n = n.map(|x| x / len);
+            if !out.iter().any(|(m, _)| dot(*m, n) > 1.0 - 1e-12) {
+                out.push((n, dot(n, a)));
+            }
+        }
+    }
+    out
+}
+
+/// `points` against the cell with these planes. A solid that is nearer to a plane than the noise
+/// of a coordinate counts as `Across`, so the kernel decides it.
+fn side(planes: &[([f64; 3], f64)], points: &[[f64; 3]]) -> Side {
+    let mut all_in = true;
+    for (n, d) in planes {
+        let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
+        for p in points {
+            let x = n[0] * p[0] + n[1] * p[1] + n[2] * p[2] - d;
+            (low, high) = (low.min(x), high.max(x));
+        }
+        let noise = 1e-9 * (1.0 + d.abs());
+        if low > noise {
+            return Side::Out;
+        }
+        all_in &= high < -noise;
+    }
+    if all_in { Side::In } else { Side::Across }
 }
 
 /// What the cut `mesh` of `w` takes from the part: the look and the texture space.
@@ -266,7 +417,7 @@ fn copies(part: usize, mesh: &Mesh) -> Vec<Whole> {
         if mesh.is_kernel_output() {
             m.mark_kernel_output(); // the kernel takes its own output back (`csg::to_kernel`)
         }
-        Whole { part, copy, mesh: m, of }
+        Whole { part, copy, shells: shells(&m), mesh: m, of }
     };
     let all = 0..mesh.tris.len() as u32;
     let Some(of_triangle) = mesh.copy_of_triangles() else { return vec![one(0, all.collect())] };

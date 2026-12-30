@@ -11,13 +11,14 @@ after(() => harness?.close());
 
 const TIMEOUT = { timeout: 120_000 };
 const SOURCE = (cells, brk = "box") => `cup = shape {
+  param cells: count in 2..20 = ${cells}
   let oak: Material = material(base_colour: (0.6, 0.4, 0.2), density: 700)
   part post = cube((0.2, 0.2, 1)) |> move((0, 0, 0.5))
   part box = cube(0.5) |> move((0, 0, 1.25))
   part lamp = sphere(0.1) |> move((1, 0, 0.1))
   joint turn = hinge box to: axis((0, 0, 1)) -> a: angle in 0..3 rest: 0.5
   finish all with: material(base_colour: (0, 0.3, 0.1)) inside: oak
-  ${brk ? `break ${brk} with: fracture(count: ${cells}, seed: 1)` : ""}
+  ${brk ? `break ${brk} with: fracture(count: cells, seed: 1)` : ""}
 }
 `;
 const state = (page) => page.evaluate(() => window.__ideTest.explosionTest());
@@ -37,7 +38,8 @@ const near = (a, b, why) => a.forEach((x, i) => assert.ok(Math.abs(x - b[i]) < 1
 test("the slider pulls the pieces apart, and at 0 the model is whole", async (t) => {
   const page = await harness.newPage(t);
   await openCup(page, SOURCE(6));
-  assert.deepEqual(await state(page), { shown: true, value: 0, note: "", pieces: [] }, "no pull, no cost");
+  await page.waitForFunction(() => window.__ideTest.explosionTest().pieces.length === 6, null, TIMEOUT);
+  assert.equal(await shown(page, "box"), true, "the pieces are ready before the first pull, and nobody sees them");
 
   const half = await pull(page, 0.5);
   assert.equal(half.pieces.length, 6);
@@ -74,9 +76,35 @@ test("an edit makes the pieces again, and no break has no slider", async (t) => 
   await type(page, SOURCE(11));
   await page.waitForFunction(() => window.__ideTest.explosionTest().pieces.length === 11, null, TIMEOUT);
   assert.equal((await state(page)).value, 0.4);
-  await type(page, SOURCE(0, ""));
+  await type(page, SOURCE(6, ""));
   await page.waitForFunction(() => !window.__ideTest.explosionTest().shown, null, TIMEOUT);
   assert.equal(await shown(page, "box"), true);
+});
+
+test("a click on a piece selects the part that it comes from", async (t) => {
+  const page = await harness.newPage(t);
+  await openCup(page, SOURCE(6));
+  await pull(page, 0.3);
+  const at = await page.evaluate(() => {
+    const [x, y, z] = window.__ideTest.explosionTest().pieces.reduce((a, b) => (b[2] > a[2] ? b : a));
+    return window.__ideTest.screenOf([x, y, z]);
+  });
+  await page.mouse.click(at.x, at.y);
+  await page.waitForFunction(() => /box/.test(document.getElementById("viewport-context").textContent), null, { timeout: 5000 });
+});
+
+test("a fast change of the cracks ends with the pieces of the last one", async (t) => {
+  const page = await harness.newPage(t);
+  await openCup(page, SOURCE(6));
+  await pull(page, 0.5);
+  for (const n of [7, 9, 12, 8]) {
+    await page.evaluate((v) => window.__ideTest.setParamTest("cells", v), n);
+    await page.waitForTimeout(150);
+  }
+  await page.waitForFunction(() => {
+    const now = window.__ideTest.explosionTest();
+    return now.note === "8 pieces" && now.pieces.length === 8;
+  }, null, TIMEOUT);
 });
 
 test("the export writes the model and its pieces", async (t) => {

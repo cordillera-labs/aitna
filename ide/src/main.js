@@ -2529,7 +2529,6 @@ async function recompileTimed(pipe, { background = false } = {}) {
     const oldAsset = tracks && asset ? asset : null;
     asset = ir.asset;
     assetSource = sceneSource;
-    programToBreak();
     instant.built(params);
     const driven = Object.keys(asset.drivers || {}).length > 0;
     const newRig = !oldAsset || !sameRig(oldAsset, asset);
@@ -2555,6 +2554,7 @@ async function recompileTimed(pipe, { background = false } = {}) {
       pill("pill-check", `${ir.drops.length} part${ir.drops.length > 1 ? "s" : ""} dropped`, "err");
     owner = Object.fromEntries(asset.parts.filter((p) => p.owner)
                                           .map((p) => [flat(p.id), p.owner]));
+    programToBreak();
     rebuildAnchorOverlays();
     rebuildMountOverlays();
     buildControls({ rewind: newRig });
@@ -2578,6 +2578,7 @@ async function recompileTimed(pipe, { background = false } = {}) {
     await beside;
     // Not awaited: the build is complete, and only the sliders and a jump of a joint get
     // better.
+    if (!background) explosion.idle();
     if (session && !background) {
       findInstantSliders(session, stillCurrent).then(() => (driven
         ? refineTracks(session, stillCurrent)
@@ -2956,9 +2957,11 @@ const explosion = new Explosion({
   bar: $("explosion-bar"),
   request: async () => {
     const path = scenePath || curPath;
-    const r = await corePieces(getSourceForPath(path), corePath(path), getOverlays(), PIECES_VIEW_PX);
+    const r = await corePieces(getSourceForPath(path), corePath(path), getOverlays(), PIECES_VIEW_PX,
+      { client: piecesClient });
     return r.ok ? r.buf : { error: r.error };
   },
+  cancel: () => respawnClient(piecesClient, "a newer program"),
   restOf: (part) => partWorlds(asset.joints, owner, {}).get(part),
 });
 const programToBreak = () => explosion.program((asset.breaks || []).map((b) => b.parts.map(flat)),
@@ -4160,7 +4163,11 @@ function pickTarget(clientX, clientY) {
     const target = jointId ? jointMountTarget(jointById(jointId)) : null;
     if (target?.source_ref) candidates.push({ target, dist: hit.distance - HANDLE_BIAS });
   }
-  for (const hit of raycaster.intersectObjects(modelRoot.children, false)) {
+  for (const { part, distance } of explosion.hits(raycaster)) {
+    const target = makePartTarget(partById(part));
+    if (target?.source_ref) candidates.push({ target, dist: distance });
+  }
+  for (const hit of raycaster.intersectObjects(modelRoot.children.filter((m) => m.visible), false)) {
     const partId = hit.object.userData.partId;
     const name = hit.object.userData.partName;
     const part = partId ? partById(partId)
@@ -4594,11 +4601,13 @@ async function wasmRealize(source, path, overlays, target = exportTarget,
 const exportRealize = (source, path, overlays, target = exportTarget, keys = exportKeys) =>
   wasmRealize(source, path, overlays, target, { keys, client: exportClient, size: exportTextureSize });
 
-// The file of the pieces of each `break`, on the worker of the export. `buf` is empty when nothing breaks.
+// The file of the pieces of each `break`. `buf` is empty when nothing breaks. The viewport has a
+// worker of its own, because an edit stops the work that nobody asked for yet.
 const PIECES_VIEW_PX = 1024;
-function corePieces(source, path, overlays, size, target = exportTarget) {
-  if (!exportClient.worker) spawnClient(exportClient);
-  return callWorker(exportClient, { op: "pieces", source, path, params: paramVals, overlays, target, size });
+const piecesClient = makeWorkerClient("pieces", EXPORT_TIMEOUT_MS);
+function corePieces(source, path, overlays, size, { target = exportTarget, client = exportClient } = {}) {
+  if (!client.worker) spawnClient(client);
+  return callWorker(client, { op: "pieces", source, path, params: paramVals, overlays, target, size });
 }
 
 // One realize stage of the build session of generation `gen`: "mesh" (the
@@ -7749,6 +7758,11 @@ window.__ideTest = {
   // `{ keys }` replaces the key option of the visitor.
   // The pieces of a `break` on screen (`view/explosion.js`).
   explosionTest: () => explosion.state(),
+  // The place on the page of a point in the scene.
+  screenOf(point) {
+    const p = new THREE.Vector3(...point).project(camera), r = canvas.getBoundingClientRect();
+    return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height };
+  },
   // Pose one joint, as its slider does.
   setDof(id, value) { dofOverrides[id] = value; },
   async exportGlbBytesTest({ bytes = false, allowPartial = false, keys = exportKeys } = {}) {
