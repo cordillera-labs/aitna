@@ -2581,7 +2581,7 @@ const rigShape = (a) => JSON.stringify([a.drivers,
 // Can a channel move a part with no joint? The compiler says which ones do, with the
 // tables. This is the question before they arrive.
 const movesParts = (a) => (a.channels || []).some((c) => (
-  !a.joints.some((j) => j.id === c.name || j.dof === c.name)));
+  !a.joints.some((j) => j.id === c.name || (j.dof === c.name && !a.params[c.name]))));
 
 // The table of the coupled joints. `session` is the generation of the build session
 // that holds this compile (`recompileTimed`), or null for the one-call request to

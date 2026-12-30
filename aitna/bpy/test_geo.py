@@ -1803,6 +1803,28 @@ def test_mechanism_tier():
           CLASH_LADDER, "mechanism", present=("W-CLASH",))
 
 
+# --- AF-419: `animate b` drives the param `b`, and not the joint whose DOF has that name.
+NAME_MIX = """t = shape {{
+  param {param}: angle in 0..tau = 0
+  part post = cube((0.1, 0.1, 0.6)) |> move((0, 0.4, 0.3))
+  part arm = cube((0.7, 0.06, 0.06)) |> move((0.35, 0, 0.3))
+  part tip = cube(0.02) |> rotz({param}) |> move((0, 0, 0.9))
+  joint sweep = hinge arm to:(axis(segment(({x}, 0, 0.3), ({x}, 0, 1)))) -> b: angle in 0..pi rest: 0
+  animate b loop period: 2
+}}"""
+
+
+def test_param_with_the_name_of_a_dof():
+    check("a param with the name of a DOF does not move the joint",
+          NAME_MIX.format(param="b", x=0), "animation", absent=("W-CLASH",))
+    check("with no such param, the line moves the joint",
+          NAME_MIX.format(param="c", x=0), "animation", present=("W-CLASH",))
+    check("a still hinge is no subject of the standard tier",
+          NAME_MIX.format(param="b", x=3), "standard", absent=("W-SEAT",))
+    check("a hinge that its DOF name animates is one",
+          NAME_MIX.format(param="c", x=3), "standard", present=("W-SEAT",))
+
+
 # --- W-SEAT reads the part and its pivot in ONE frame. The forearm turns about a
 # pivot it touches, and the upper arm it hangs on rests far from 0. The posed bounds
 # of the forearm are a long way from the unposed pivot, and that is no defect.
@@ -7156,6 +7178,7 @@ def main():
     test_detach()
     test_mechanism_tier()
     test_seat_zero_dof()
+    test_param_with_the_name_of_a_dof()
     test_instanced_idle_channel()
     test_export_once_clip()
     test_polygon_realizes()

@@ -1353,18 +1353,14 @@ fn drop_advisories(skips: &[String]) -> Vec<Advisory> {
 /// ones below the animation tier, so the standard rung asks the question only
 /// of a hinge some `animate` channel drives. Above it, every hinge is asked.
 fn seat_advisories(ir: &AssetIR, locals: &HashMap<String, Mesh>, tier: Tier) -> Vec<Advisory> {
-    let chan: HashSet<&str> = ir.channels.iter().map(|c| c.name.as_str()).collect();
+    let named = coverage::named_joints(ir);
     let mut out = Vec::new();
     for j in &ir.joints {
         if j.kind != "hinge" {
             continue;
         }
-        if tier < Tier::Animation {
-            let driven = chan.contains(j.id.as_str())
-                || j.dof.as_deref().is_some_and(|d| chan.contains(d));
-            if !driven {
-                continue;
-            }
+        if tier < Tier::Animation && !named.contains(j.id.as_str()) {
+            continue;
         }
         let Some(part) = j.part.as_deref().map(obj_name) else {
             continue;
@@ -1693,7 +1689,7 @@ fn carry_advisories(
         .collect();
     let by: HashMap<&str, &crate::ir::JointNode> =
         ir.joints.iter().map(|j| (j.id.as_str(), j)).collect();
-    let chan: HashSet<&str> = ir.channels.iter().map(|c| c.name.as_str()).collect();
+    let named = coverage::named_joints(ir);
 
     // The candidate's world solid, its BVH and its hull, all built once.
     let mut hulls: HashMap<usize, crate::hull::Hull> = HashMap::new();
@@ -1701,12 +1697,8 @@ fn carry_advisories(
 
     let mut out = Vec::new();
     for j in &ir.joints {
-        if tier < Tier::Animation {
-            let driven = chan.contains(j.id.as_str())
-                || j.dof.as_deref().is_some_and(|d| chan.contains(d));
-            if !driven {
-                continue;
-            }
+        if tier < Tier::Animation && !named.contains(j.id.as_str()) {
+            continue;
         }
         let Some(target) = j.part.as_deref().map(obj_name) else {
             continue;
@@ -4550,6 +4542,25 @@ mod tests {
         );
         assert!(seat_advisories(&ir, &locals, Tier::Standard).is_empty());
         assert_eq!(seat_advisories(&ir, &locals, Tier::Animation).len(), 1);
+    }
+
+    /// A param with the name of the DOF takes the `animate` line (AF-419), and a joint of an
+    /// instance has no DOF name in the shape above it.
+    #[test]
+    fn a_param_with_the_name_of_the_dof_is_the_animated_one() {
+        let locals = HashMap::from([("wheel".to_string(), bm_box([0.0; 3], [1.0, 1.0, 1.0]))]);
+        let of = |id: &str| {
+            let joint = format!(
+                r#"{{"id": "{id}", "kind": "hinge", "part": "wheel", "dof": "turn",
+                    "pivot": [5.0, 0.5, 0.5]}}"#
+            );
+            ir_with(&joint, r#"{"name": "turn", "mode": ""}"#)
+        };
+        assert_eq!(seat_advisories(&of("spin"), &locals, Tier::Standard).len(), 1);
+        assert!(seat_advisories(&of("unit::spin"), &locals, Tier::Standard).is_empty());
+        let mut ir = of("spin");
+        ir.params = serde_json::json!({"turn": {"kind": "angle"}});
+        assert!(seat_advisories(&ir, &locals, Tier::Standard).is_empty());
     }
 
     #[test]

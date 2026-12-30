@@ -7168,3 +7168,17 @@ The compile now puts the line on the joint, as the Python kernel does, and each 
 scope of a module, a layout and a choice of a shape then need no rule of their own.
 
 No gate saw it, because no program of the corpus had an animated unit at depth two. No committed model changes.
+
+## AF-419 — the review moves a joint that the clip leaves still
+
+**Kind:** a wrong advisory · both kernels · found by the test of the page "animate" (2026-12-30)
+
+**STATUS — FIXED (2026-12-30).**
+
+`param b: angle in 0..tau` beside `joint raise = … -> b: angle in 0..1.4`, with `animate b loop`: the line drives the
+param, and `I-ANIM-NAME` says so. The review gave the joint the value of the param, and reported `W-CLASH` for a pose
+that no clip has. At the standard tier, `W-SEAT` and `I-CARRY` took the still hinge for an animated one.
+
+The review had rules of its own for the joint of a channel, older than AF-304. The pose plan now reads the joint
+that the clip reads (`anim::resolve_channels`), and the list of the standard tier follows the same order: joint, param,
+DOF. No advisory of the corpus changes.
