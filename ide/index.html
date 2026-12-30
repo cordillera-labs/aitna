@@ -208,32 +208,43 @@
     <div class="lay-gutter" id="gutter-editor" title="drag to resize · double-click to hide"></div>
     <section id="view-pane">
       <canvas id="gl"></canvas>
-      <!-- The staged preview's own status (plan Part F). It names the consumer
-           profile the pixels actually are, and reports the channels the
-           exported clip does not carry. Both facts stop the beauty view from
-           implying a fidelity or a motion the file does not hold. -->
-      <div id="staged-bar" hidden aria-live="polite">
-        <span id="staged-note"></span>
-        <span id="staged-coverage" class="staged-warn" hidden></span>
-        <button id="staged-exit-btn" type="button">exit staged</button>
+      <!-- The layout keeps the texts and the controls over the model apart, at every width. -->
+      <div id="view-over">
+        <div id="view-head">
+          <div id="view-says">
+            <!-- The staged preview's own status (plan Part F). It names the consumer
+                 profile the pixels actually are, and reports the channels the
+                 exported clip does not carry. Both facts stop the beauty view from
+                 implying a fidelity or a motion the file does not hold. -->
+            <div id="staged-bar" hidden aria-live="polite">
+              <span id="staged-note"></span>
+              <span id="staged-coverage" class="staged-warn" hidden></span>
+              <button id="staged-exit-btn" type="button">exit staged</button>
+            </div>
+            <!-- The viewport shows another version of the design. Nothing of the work changes
+                 until the reader chooses "Continue from here". -->
+            <div id="look-bar" role="status" hidden>
+              <span id="look-text"></span>
+              <button id="look-continue-btn" type="button">Continue from here</button>
+              <button id="look-back-btn" type="button">Back</button>
+            </div>
+            <div id="viewport-context" aria-live="polite">no selection · select</div>
+          </div>
+          <aside id="controls"></aside>
+        </div>
+        <div id="view-foot">
+          <div id="viewport-feedback" aria-live="polite"></div>
+          <div id="ideas-float"></div>
+          <div id="view-states">
+            <!-- Ruling P3 (live-edit plan): while a new build runs, or after a build
+                 that failed, the viewport keeps the last good render and says that
+                 it is stale. It also says when the textures are a preview bake. -->
+            <div id="render-state" aria-live="polite"></div>
+            <div id="motion-state" aria-live="polite"></div>
+          </div>
+        </div>
       </div>
-      <!-- The viewport shows another version of the design. Nothing of the work changes
-           until the reader chooses "Continue from here". -->
-      <div id="look-bar" role="status" hidden>
-        <span id="look-text"></span>
-        <button id="look-continue-btn" type="button">Continue from here</button>
-        <button id="look-back-btn" type="button">Back</button>
-      </div>
-      <div id="viewport-context" aria-live="polite">no selection · select</div>
-      <div id="viewport-feedback" aria-live="polite"></div>
-      <!-- Ruling P3 (live-edit plan): while a new build runs, or after a build
-           that failed, the viewport keeps the last good render and says that
-           it is stale. It also says when the textures are a preview bake. -->
-      <div id="render-state" aria-live="polite"></div>
-      <div id="motion-state" aria-live="polite"></div>
-      <div id="ideas-float"></div>
       <div id="vtoolbar"></div>
-      <aside id="controls"></aside>
     </section>
     <div class="lay-gutter" id="gutter-side" title="drag to resize"></div>
     <section id="side-pane">
