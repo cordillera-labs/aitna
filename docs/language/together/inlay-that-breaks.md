@@ -70,8 +70,6 @@ finish border with: wood((0.6, 0.36, 0.17), (0.35, 0.17, 0.07))
 - **Give `gap:` a value above 0**, if you cut the pieces afterwards. With no gap the pieces touch, and the build can stop.
 - The gap is a saw cut: it takes material away, and the pieces do not move apart. All pieces are one part, so you
   cannot move or paint one of them.
-- **Some patterns do not build**: 1 `seed:` in 50 with 9 pieces, and 1 in 3 with 30. The export says "boolean operand b
-  is not a closed oriented surface". This is a defect of the kernel (AF-389): take the next number.
 - The cells are flat on each side. A splinter along the grain needs a cutter that you draw.
 
 ## Mistakes
