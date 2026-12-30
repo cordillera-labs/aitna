@@ -87,7 +87,11 @@ suites too, so compare them with each other only as an order of size.
   curved part needs a coordinate that is continuous over the part (a chart) or a blend of three
   projections, which core glTF cannot say. The unique raster has neither problem and costs the most.
 
-## The size of the default raster (BUILT; the limit waits for a ruling)
+## The size of the default raster (SUPERSEDED the same day)
+
+The rule of this section counts texels for each repeat. The measured loss and the budget of
+[2026-12-29-raster-budget.md](2026-12-29-raster-budget.md) replace it. It stays here for its measurements:
+the need of each axis and the square texels are still in the layout.
 
 - **The rule.** A raster of at most 1024 px stays when it holds enough texels for one repeat of each
   pattern: 12 for a smooth one, a quarter of what `atlas::density` asks (`texbake::AUTO_HOLD`), and half
