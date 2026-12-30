@@ -132,14 +132,14 @@ use crate::units;
 use crate::relations::{self, ReplacedKind};
 use crate::rigmath::DEFAULT_PERIOD;
 use crate::signature_table::ANGLE_ARGS;
-use crate::signatures::{angle_in_degrees, arg_sort_error, degrees_repair, needs_error, builds_mesh_named, builds_mesh_operand, fn_args_error, lone_list_error, operand_names, signature_error, strut_error, two_sizes,
-    UserCall, LONE_LIST, connect_error, minus_error, number_for_vector, two_sides_error, rotate_axis_error, vector_args, MIRROR_AXIS, word_error, WITH_STRUT,
+use crate::signatures::{angle_in_degrees, arg_sort_error, of_error, OF_HEADS, degrees_repair, needs_error, builds_mesh_named, builds_mesh_operand, fn_args_error, lone_list_error, operand_names, signature_error, strut_error, two_sizes,
+    count_slot_error, distance_slots, NO_SIZE, UserCall, LONE_LIST, connect_error, minus_error, number_for_vector, two_sides_error, rotate_axis_error, vector_args, MIRROR_AXIS, word_error, WITH_STRUT,
 };
 use crate::vecnorm::hypot2;
-use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, DISTANCE, EASE,
+use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, COUNT, COUNTED, DISTANCE, EASE,
                    EDGES, EMPTY, FACES, FRAME, FRAMED, FRAMESET, GROUP, INCIDENT, LENGTH,
                    MATERIAL, NUMERIC, ONESIDED, PATH, PLANAR, POINT, RANGE, RATIO, RIGGED, SCALAR, SOLID,
-                   SPINE, STRING, SURFACE, TEXTURE, TWOSIDED, UNBOUNDED, UNIFORM, VEC};
+                   SPINE, STRING, SURFACE, TEXTURE, TWOSIDED, UNBOUNDED, UNIFORM, VEC, WHOLE};
 
 /// A semantic diagnostic. Codes are the reference's strings (`"E-NAME"`, …) —
 /// the growing semantic code-set is kept as strings (matching `checker.py`)
@@ -659,7 +659,7 @@ struct Sem {
     /// The file's top-level `let` expressions, by name (`checker.py`
     /// `_top_lets`): the fallback of [`Sem::tex_let_expr`].
     top_lets: HashMap<String, Expr>,
-    /// The file's top-level `fn` parameter names, by fn name, and one frame per
+    /// The file's top-level `fn` parameters, by fn name, and one frame per
     /// open closure/block body for its local `fn`s (parameter names) and `let`s
     /// (values). The E-SHADOW-HEAD value rules read them (`fn_valued`,
     /// `fn_params`) — the port of `checker.py::_top_fns` / `_block_fns` /
@@ -758,6 +758,8 @@ struct Sem {
     only: Option<String>,
     pick_values: HashMap<(String, String), Expr>,
     pick_shapes: Rc<Vec<crate::picks::ShapePicks>>,
+    /// The parts of each instance that a `finish` of the shape names (`p` in `finish p.body`).
+    finish_parts: HashMap<String, Vec<String>>,
     /// The rows of an option that is wrong by itself: its uses need no row of their own.
     bad_options: HashMap<(String, String), Vec<SemDiag>>,
 }
@@ -807,6 +809,7 @@ impl Sem {
             only: None,
             pick_values: HashMap::new(),
             pick_shapes: Rc::new(Vec::new()),
+            finish_parts: HashMap::new(),
             bad_options: HashMap::new(),
         }
     }
@@ -1226,7 +1229,10 @@ impl Sem {
                 StmtKind::Shape { name, body } => {
                     if self.only.as_ref().is_none_or(|o| o == name) {
                         self.in_shape = Rc::from(name.as_str());
+                        self.finish_parts =
+                            crate::picks::finish_parts(stmts, &self.module_defs, body);
                         self.check_shape(body);
+                        self.check_port_reads(body, stmts);
                         self.in_shape = Rc::from("");
                     }
                 }
@@ -2132,6 +2138,12 @@ impl Sem {
                     name,
                     value,
                 } => (name.as_str(), value),
+                // `param n = 2 * k` reads `k`
+                StmtKind::Param { name, default: Some(value), .. }
+                    if crate::picks::kind_of(st).is_none() =>
+                {
+                    (name.as_str(), value)
+                }
                 _ => continue,
             };
             if !binds.contains_key(name) {
@@ -2213,8 +2225,14 @@ impl Sem {
                         NamedTag::Anchor => None,
                     },
                     _ => None,
-                })
-                .unwrap_or("let");
+                });
+            let Some(kind) = kind else {
+                let msg = format!(
+                    "param '{name}': its default depends on itself. Give it a value that does not \
+                     read '{name}' (§11)"
+                );
+                return self.err_at(binds[name].span, "E-CONSTR", msg);
+            };
             let shadowed_param = params.contains(name)
                 && graph.get(name).is_some_and(|adj| adj.contains(&name));
             if shadowed_param {
@@ -5406,7 +5424,14 @@ impl Sem {
                     self.walk_domain(d);
                 }
                 if let Some(e) = default {
-                    self.infer(e);
+                    let sort = self.infer(e).sort;
+                    let kind = kind.as_deref().unwrap_or("");
+                    // an unknown kind and a `choice` of things have a row of their own
+                    let number = param_kind_sort_opt(kind).is_some() && !kind.eq_ignore_ascii_case("choice");
+                    let msg = arg_sort_error("param", name, name, kind, sort.as_ref());
+                    if let Some(msg) = msg.filter(|_| number) {
+                        self.err_at(e.span, "E-SORT", msg.replace("this argument", "its default"));
+                    }
                 }
                 // W-RANGE: the declared domain's natural-band nudges per kind.
                 if let Some(k) = kind {
@@ -5476,7 +5501,7 @@ impl Sem {
                     if matches!(&t.kind, ExprKind::Name(n) if n == "all") {
                         continue;
                     }
-                    let tt = self.infer(t);
+                    let tt = if self.finish_member(t) { Type::new(ANY) } else { self.infer(t) };
                     let entry = if many { format!("entry {} of the `finish` list", i + 1) } else { "finish target".into() };
                     if many && finish_entries(t, None, &lets).0 {
                         self.err("E-SORT", format!("{entry} is a list — name each part once, in one list"));
@@ -5652,6 +5677,14 @@ impl Sem {
                         self.err(
                             "E-SORT",
                             format!("{kind} depth: must be a number (a distance along the host normal), got {}", dt.sort),
+                        );
+                    } else if dt.sort == COUNT {
+                        self.err(
+                            "E-SORT",
+                            format!(
+                                "{kind} depth: needs a distance, and this value is a count: \
+                                 {NO_SIZE}`0.2 * n` (§16.1)"
+                            ),
                         );
                     }
                     // `check_relief` (4680): a non-positive depth LITERAL is E-CONSTR
@@ -6443,6 +6476,7 @@ impl Sem {
             }
         }
         for (label, v) in bounds {
+            self.kind_hard(name, &kind.to_ascii_lowercase(), label, v);
             self.kind_lint(name, kind, label, v);
         }
 
@@ -6477,6 +6511,18 @@ impl Sem {
                 None => {}
             }
         }
+    }
+
+    /// The values that no param of the kind can have — `_kind_hard`.
+    fn kind_hard(&mut self, name: &str, kind: &str, label: &str, v: f64) {
+        let whole = (v - v.round()).abs() < 1e-9;
+        let must = match kind {
+            "count" | "index" if !whole || v < 0.0 => "be a non-negative integer",
+            "length" if v < 0.0 => "be ≥ 0",
+            "bool" if v != 0.0 && v != 1.0 => "be 0/1 (true/false)",
+            _ => return,
+        };
+        self.err("E-CONSTR", format!("param '{name}': {kind} {label} {v} must {must} (§6)"));
     }
 
     /// One `W-RANGE` band test for a single (kind, value) — `_kind_lint`.
@@ -7723,30 +7769,6 @@ impl Sem {
             .any(|p| *p.shape == *self.in_shape && p.units.contains(s)))
     }
 
-    /// `_check_target_port`: E-PORT-MISSING for `to: part.name` when the part has no anchor of
-    /// that name (AF-394). A part that the text does not resolve stays silent.
-    fn check_target_port(&mut self, to: &Expr, sd: Option<&[Stmt]>) -> bool {
-        let e = if let ExprKind::At(base, _) = &to.kind { base } else { to };
-        let ExprKind::Field(base, port) = &e.kind else { return false };
-        let ExprKind::Name(part) = &base.kind else { return false };
-        if BUILT_IN_PORTS.contains(&port.as_str()) {
-            return false;
-        }
-        let (Some(ports), true, _) = self.subject_static_ports(base, sd) else { return false };
-        if ports.contains(port) || self.is_pick_unit(base) {
-            return false;
-        }
-        let list = if ports.is_empty() { "(none declared)".to_string() } else { ports.join(", ") };
-        self.err(
-            "E-PORT-MISSING",
-            format!(
-                "`to: {part}.{port}`: the part '{part}' has no anchor '{port}' — its anchors: \
-                 {list}. Name one of them, or select a face: `(planar(normal: …) on {part}) @ center`"
-            ),
-        );
-        true
-    }
-
     /// `_check_port_spellings` (3733): the D9 law shared by `attach` and
     /// joint-as-mount. Returns `true` if an error was emitted (the caller returns).
     /// The internal ORDER is load-bearing: the dotted-port trap for BOTH slots
@@ -7787,9 +7809,6 @@ impl Sem {
                      it inline (`planar on <part> … @ center`). Ports on '{shape_name}': {plist}"
                 ),
             );
-            return true;
-        }
-        if to_e.is_some_and(|e| self.check_target_port(e, sd)) {
             return true;
         }
         // D9.1: bare `by:` resolves in the SUBJECT's ports only — never host scope.
@@ -8016,7 +8035,11 @@ impl Sem {
             // Python); ratified single-source: general `infer()` mints it, and
             // `leaf_sort` below no longer needs its own special case.
             ExprKind::Num(s) => {
-                Type::new(if s.ends_with('%') { RATIO } else { SCALAR })
+                let whole = const_num(s).is_some_and(|v| v.fract() == 0.0);
+                match s.ends_with('%') {
+                    true => Type::new(RATIO),
+                    false => t(SCALAR, if whole { &[WHOLE] } else { &[] }),
+                }
             }
             ExprKind::Str(_) => Type::new(crate::types::STRING),
             ExprKind::Sort(_) => Type::new(ANY),
@@ -8087,18 +8110,24 @@ impl Sem {
                 }
             }
             ExprKind::Vec(xs) => {
+                let mut any = false;
                 for x in xs {
-                    self.infer(x);
+                    any |= counted(&self.infer(x));
                 }
-                Type::new(crate::types::VEC)
+                t(VEC, if any { &[COUNTED] } else { &[] })
             }
             ExprKind::List(xs) => {
                 let mut elem = Type::new(ANY);
+                let mut any = false;
                 for (i, x) in xs.iter().enumerate() {
                     let t = self.infer(x);
+                    any |= counted(&t);
                     if i == 0 {
                         elem = t;
                     }
+                }
+                if any && elem.sort == VEC {
+                    elem = elem.add([COUNTED]);
                 }
                 group_of(elem, &[])
             }
@@ -8565,7 +8594,7 @@ impl Sem {
                 return Type::new(VEC);
             }
             if is_numeric(&lt.sort) && is_numeric(&rt.sort) {
-                return Type::new(units::kind_join(op, &lt.sort, &rt.sort));
+                return units::join(op, &lt, &rt);
             }
             // An unknown operand gives an unknown result: it can be a Vec or a
             // Texture, and `Scalar` was a guess that the next check read as a fact.
@@ -8936,7 +8965,15 @@ impl Sem {
         if base_ty.sort == EASE && EASE_VARIANTS.contains(&name) {
             return Type::new(EASE);
         }
-        Type::new(ANY)
+        match name {
+            "origin" | "normal" | "up" | "right" => Type::new(VEC),
+            "x" | "y" | "z" => Type::new(SCALAR),
+            "front" | "back" => t(SURFACE, &[ONESIDED]),
+            _ if base_ty.sort == SURFACE && SURFACE_EDGE_ROLES.contains(&name) => {
+                t(PATH, &[FRAMED])
+            }
+            _ => Type::new(ANY),
+        }
     }
 
     /// Infer a closure `{ params -> locals; result }`: a fresh scope with the
@@ -9071,6 +9108,37 @@ impl Sem {
         self.infer_call(&head_box, pos, named, clauses)
     }
 
+    /// `_check_distances`: E-SORT for a count in an argument of a built-in head that is a distance.
+    fn check_distances(
+        &mut self,
+        h: &str,
+        at: Span,
+        pos: &[Expr],
+        named: &[(String, Expr)],
+        words: &[&str],
+    ) {
+        // a group is mapped by a second call on the same node
+        if pos.first().is_some_and(|p| self.elem_override.contains_key(&expr_id(p))) {
+            return;
+        }
+        for slot in distance_slots(h, words.contains(&"on")) {
+            let arg = match slot.parse::<usize>() {
+                Ok(i) => pos.get(i),
+                Err(_) => named.iter().find(|(k, _)| k == slot).map(|(_, v)| v),
+            };
+            let Some(arg) = arg else { continue };
+            let t = self.infer_quiet(arg);
+            let row = |(i, name): (usize, &str)| name == slot || slot.parse() == Ok(i);
+            if t.sort == COUNT && vector_args(h, pos.len(), words).any(row) {
+                continue; // one number where a vector goes has a text of its own
+            }
+            if counted(&t) {
+                self.err_at(at, "E-SORT", count_slot_error(h, slot, t.sort != COUNT));
+                return;
+            }
+        }
+    }
+
     /// The head dispatch (`_inf_Call`, 4711). A head bound as a user `fn` resolves
     /// FIRST (declared-wins, GRAMMAR_SPEC §3.6 — matching the evaluator's
     /// `_maybe_fn`); otherwise the builtin vocabulary (so no builtin
@@ -9129,13 +9197,20 @@ impl Sem {
                         if let Some(why) = why {
                             self.err_at(head.span, "E-CONSTR", why);
                         }
+                        let name = format!("{alias}.{mname}");
+                        if let Some(sig) = self.module_fn(alias, mname) {
+                            self.infer_fn_call(&name, Some(sig), pos, named, clauses, head.span);
+                        } else {
+                            self.infer(head);
+                            let body = self.module_shape_def(alias, mname);
+                            let params = body.map(shape_params).unwrap_or_default();
+                            let who = ("shape", name.as_str());
+                            self.infer_user_args(who, &params, pos, named, clauses, head.span);
+                        }
+                        return Type::new(ANY);
                     }
                 }
-                let callee = matches!(&head.kind, ExprKind::Field(b, m)
-                    if matches!(&b.kind, ExprKind::Name(a) if self.module_fn(a, m).is_some()));
-                if !callee {
-                    self.infer(head); // the `fn` is no value
-                }
+                self.infer(head);
                 for a in pos {
                     self.infer(a);
                 }
@@ -9192,6 +9267,7 @@ impl Sem {
                     self.err_at(e.span, "E-SORT", number_for_vector(&what));
                 }
             }
+            self.check_distances(h, head.span, pos, named, &words);
         }
         // The stamping family's `by:` seat selector (§C) takes a BARE port name:
         // the port resolves per copy in the STAMPED shape, so an inline selector
@@ -9555,6 +9631,7 @@ impl Sem {
         // args exactly once each. `None` → not a builtin, fall through to the
         // symbol table / E-NAME tails.
         if !shadowed {
+            self.check_of(h, clauses, head.span);
             if let Some(ty) = self.infer_builtin_call(h, pos, named, clauses) {
                 return ty;
             }
@@ -9579,7 +9656,7 @@ impl Sem {
                 }
                 // per-instance DOF/param binding — a bad key is E-NAME.
                 let drivable = self.shape_sigs.get(h).cloned().unwrap_or_default();
-                for (k, v) in named {
+                for (k, _) in named {
                     if !drivable.contains(k) {
                         self.err_at(
                             head.span,
@@ -9587,29 +9664,16 @@ impl Sem {
                             format!("'{k}' is not a param/DOF of shape '{h}'"),
                         );
                     }
-                    self.infer(v);
                 }
-                for a in pos {
-                    self.infer(a);
-                }
-                for (_, a) in clauses {
-                    self.infer(a);
-                }
+                let params = self.shape_defs.get(h).map(|b| shape_params(b)).unwrap_or_default();
+                self.infer_user_args(("shape", h), &params, pos, named, clauses, head.span);
                 return group_of(Type::new(ANY), &[]);
             }
             // fn: a genuine call — recurse args, return the binding's type.
             if form == "fn" {
                 self.fn_arg_shadow(h, pos, named, head.span);
-                if let Some(sig) = self.fn_params(h) {
-                    let params: Vec<&str> = sig.params.iter().map(|(p, _)| p.as_str()).collect();
-                    let optional: Vec<&str> = sig.optional.iter().map(String::as_str).collect();
-                    let call = UserCall {
-                        kind: "fn", name: h, params: &params, npos: pos.len(), named: &given,
-                        words: &words, by_name: &[], optional: &optional,
-                    };
-                    if let Some(msg) = fn_args_error(&call) {
-                        self.err_at(head.span, "E-ARG", msg);
-                    }
+                let params = self.fn_params(h);
+                if let Some(sig) = &params {
                     for (i, (p, ann)) in sig.params.iter().enumerate() {
                         let arg = named_get(named, p).or_else(|| pos.get(i));
                         if let (Some(e), true) = (arg, ann_type(ann.as_deref()).sort == crate::types::ANGLE) {
@@ -9617,11 +9681,10 @@ impl Sem {
                         }
                     }
                 }
-            }
-            self.infer_call_args(pos, named, clauses, &[]);
-            if form == "fn" {
+                self.infer_fn_call(h, params, pos, named, clauses, head.span);
                 return ty;
             }
+            self.infer_call_args(pos, named, clauses, &[]);
             // a non-callable binding (let / param) applied to
             // arguments: the evaluator has no head for it — a guaranteed silent
             // part drop, so it is E-CALL. The classic trigger is UNSPACED
@@ -10135,7 +10198,7 @@ impl Sem {
                         break;
                     }
                 }
-                Type::new(SCALAR)
+                units::integer_fn(h, &argts)
             }
             // ---- bevel ----
             "bevel" => {
@@ -11809,6 +11872,107 @@ impl Sem {
         self.infer_named_and_clauses(named, clauses, skip_named);
     }
 
+    /// The arguments of a call of a user `fn` (`_check_fn_args`). An argument with no
+    /// parameter is E-ARG (AF-114), and one that its parameter cannot read is E-SORT.
+    fn infer_fn_call(
+        &mut self,
+        h: &str,
+        sig: Option<FnSig>,
+        pos: &[Expr],
+        named: &[(String, Expr)],
+        clauses: &[(String, Expr)],
+        span: Span,
+    ) {
+        if let Some(sig) = &sig {
+            let params: Vec<&str> = sig.params.iter().map(|(p, _)| p.as_str()).collect();
+            let optional: Vec<&str> = sig.optional.iter().map(String::as_str).collect();
+            let given: Vec<&str> = named.iter().map(|(k, _)| k.as_str()).collect();
+            let words: Vec<&str> = clauses.iter().map(|(w, _)| w.as_str()).collect();
+            let call = UserCall {
+                kind: "fn", name: h, params: &params, npos: pos.len(), named: &given,
+                words: &words, by_name: &[], optional: &optional,
+            };
+            if let Some(msg) = fn_args_error(&call) {
+                self.err_at(span, "E-ARG", msg);
+            }
+        }
+        let params = sig.map(|s| s.params).unwrap_or_default();
+        self.infer_user_args(("fn", h), &params, pos, named, clauses, span);
+    }
+
+    /// Infer each argument one time (`_infer_args`). An argument that has no meaning for its
+    /// param is E-SORT: the build has no value for it.
+    fn infer_user_args(
+        &mut self,
+        (kind, h): (&str, &str),
+        params: &FnParams,
+        pos: &[Expr],
+        named: &[(String, Expr)],
+        clauses: &[(String, Expr)],
+        span: Span,
+    ) {
+        let by_pos = pos.iter().enumerate().map(|(i, a)| (params.get(i), a));
+        let by_name = named.iter().map(|(k, a)| (params.iter().find(|(p, _)| p == k), a));
+        for (param, arg) in by_pos.chain(by_name) {
+            let sort = self.infer(arg).sort;
+            let Some((p, Some(ann))) = param else { continue };
+            if self.fn_valued(arg, 0) {
+                continue;
+            }
+            if let Some(msg) = arg_sort_error(kind, h, p, ann, sort.as_ref()) {
+                self.err_at(span, "E-SORT", msg);
+            }
+        }
+        for (_, a) in clauses {
+            self.infer(a);
+        }
+    }
+
+    /// `_check_of`: E-ARG for an `of` that is no block and no list. The build has no copy to make.
+    fn check_of(&mut self, h: &str, clauses: &[(String, Expr)], span: Span) {
+        let Some(of) = Self::clause(clauses, "of") else { return };
+        let is_list = |e: &Expr| matches!(e.kind, ExprKind::List(_));
+        let wrong = match &of.kind {
+            ExprKind::Closure { .. } => false,
+            ExprKind::List(_) => h == "map",
+            ExprKind::Name(_) if h == "scatter" => is_list(&self.written(of, false)),
+            _ => OF_HEADS.contains(&h),
+        };
+        if wrong {
+            let said = crate::picks::text_of(of).unwrap_or_else(|| "…".to_string());
+            self.err_at(span, "E-ARG", of_error(h, &said, is_list(&self.written(of, false))));
+        }
+    }
+
+    /// `_finish_member`: is the target of a `finish` a part of an instance (`p.body`)? A name
+    /// that no part has is E-NAME: the build has nothing to paint.
+    fn finish_member(&mut self, e: &Expr) -> bool {
+        let ExprKind::Field(base, name) = &e.kind else { return false };
+        let ExprKind::Name(part) = &base.kind else { return false };
+        let Some(has) = self.finish_parts.get(part).filter(|_| !surface_member(name)) else {
+            return false;
+        };
+        if !has.contains(name) {
+            let msg = crate::picks::member_text(part, name, has);
+            self.err_at(e.span, "E-NAME", msg);
+        }
+        true
+    }
+
+    /// `_check_port_reads`: E-PORT-MISSING for each `inst.port` that the shape reads and the
+    /// instance does not have. `picks.rs` reports the ports of a pick.
+    fn check_port_reads(&mut self, body: &[Stmt], program: &[Stmt]) {
+        let shapes = self.pick_shapes.clone();
+        let picked = |n: &str| {
+            shapes.iter().any(|p| *p.shape == *self.in_shape && p.units.contains(n))
+        };
+        let rows =
+            crate::picks::missing_ports(program, &self.module_defs, body, &picked, &surface_member);
+        for (msg, span) in rows {
+            self.err_at(span, "E-PORT-MISSING", msg);
+        }
+    }
+
     /// Infer the operands of `h`; a list beside another operand is E-ARG ([`LONE_LIST`]).
     fn infer_lone_list(&mut self, h: &str, pos: &[Expr]) {
         let lists = pos.iter().filter(|p| self.infer(p).sort == GROUP).count();
@@ -12083,6 +12247,14 @@ fn boolean_op(op: &str) -> Option<&'static str> {
         "∩" => Some("∩"),
         "∖" => Some("∖"),
         _ => None,
+    }
+}
+
+/// `_counted`: is the value a count, or a vector (or a list of vectors) with a count in it?
+fn counted(t: &Type) -> bool {
+    match &t.elem {
+        Some(elem) if t.sort == GROUP => elem.sort == VEC && elem.has(COUNTED),
+        _ => t.sort == COUNT || t.sort == VEC && t.has(COUNTED),
     }
 }
 
@@ -14734,6 +14906,30 @@ impl FnSig {
     }
 }
 
+/// The params of a `fn` or a shape: `(name, annotation)`.
+type FnParams = Vec<(String, Option<String>)>;
+
+/// The edges that a surface names (`checker.SURFACE_EDGE_ROLES`).
+const SURFACE_EDGE_ROLES: &[&str] = &[
+    "left_rail", "right_rail", "start_cap", "end_cap", "rail_a", "rail_b", "side_start",
+    "side_end", "seam_start", "seam_end", "rim_0", "rim_1",
+];
+
+/// A side or an edge that a surface names.
+fn surface_member(name: &str) -> bool {
+    name == "front" || name == "back" || SURFACE_EDGE_ROLES.contains(&name)
+}
+
+/// `(name, kind)` of the params of a shape.
+fn shape_params(body: &[Stmt]) -> FnParams {
+    body.iter()
+        .filter_map(|st| match &st.kind {
+            StmtKind::Param { name, kind, .. } => Some((name.clone(), kind.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
 /// The params of a shape body, in order: the positional arguments of its instances.
 pub(crate) fn param_names(body: &[Stmt]) -> Vec<&str> {
     body.iter()
@@ -14743,10 +14939,6 @@ pub(crate) fn param_names(body: &[Stmt]) -> Vec<&str> {
         })
         .collect()
 }
-
-/// Members that a value has with no declaration (`checker.py`, `_BUILT_IN_PORTS` and
-/// `SURFACE_EDGE_ROLES`).
-const BUILT_IN_PORTS: &[&str] = &["axis", "back", "edge", "end_cap", "front", "left_rail", "normal", "origin", "pos", "rail", "rail_a", "rail_b", "right", "right_rail", "rim", "rim_0", "rim_1", "seam", "seam_end", "seam_start", "side_end", "side_start", "spine", "start_cap", "track", "up"];
 
 /// The per-param sort category of a primitive (`_PRIM_ARG_SORT`): "num", "vec",
 /// or "num|vec". `None` for a primitive with no arg-sort spec.

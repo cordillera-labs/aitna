@@ -194,6 +194,7 @@ function readGeometry(rec, data, id) {
   if (end !== rec.indices) fail(`incomplete material groups on ${id}`);
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
+  geometry.userData.closed = rec.closed === true;   // for the x-ray view
   return geometry;
 }
 
@@ -326,6 +327,10 @@ export class DirectScene {
         const mesh = new THREE.Mesh(geometry,
           materials.length === 1 ? any : materials.map((m) => m ?? any));
         mesh.name = part.name;
+        // What fills the part, for the x-ray view: runs of the index with a material each. The
+        // copies of an array can have different ones.
+        mesh.userData.inside = (part.inside ?? []).map(({ start, count, material: name }) => (
+          { start, count, material: kept(name, geometry) ?? material(name) }));
         mesh.matrixAutoUpdate = false;     // the pose engine owns the matrices
         // the rest pose, for a view with no pose engine (the variation sheet)
         if (part.rest) mesh.matrix.fromArray(part.rest);

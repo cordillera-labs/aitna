@@ -74,13 +74,15 @@ def samples() -> dict:
     out = {}
     for m, src in std_library().items():
         for st in parse(src):
-            if type(st).__name__ != "LetStmt" or st.ann != "Material":
+            whole = type(st).__name__ == "LetStmt" and st.ann == "Material" \
+                or type(st).__name__ == "FnStmt" and st.ret == "Material" and len(st.defaults) == len(st.params)
+            if not whole:       # a `fn` that needs an argument has no look of its own
                 continue
-            prog = parse(f'import std "{m}"\nx = shape {{\n  part p = cube(1)\n'
-                         f'  finish p with: {m}.{st.name}\n}}\n')
+            prog = picks.program(parse(f'import std "{m}"\nx = shape {{\n  part p = cube(1)\n'
+                                       f'  finish p with: {m}.{st.name}\n}}\n'), "/ws")
             wire = IR.asset_to_json(IR.compile_ir(prog[-1], {}, program=prog, base_dir="/ws",
                                                   source="x.aitna", source_root=None))
-            mat = wire["finishes"][0]["material"]
+            mat = wire["finishes"][-1]["material"]      # the look comes after the filling
             out[f"{m}.{st.name}"] = {
                 k: [[round(c, 9) for c in sample_tree3(build_tree(v), p, [0.0] * 3, [1.0] * 3)]
                     for p in _POINTS]
