@@ -3947,6 +3947,32 @@ tube = shape {
   part skin = sweep(prof) along disc(1)
 }
 """)
+_PARTS = """
+box = shape {
+  let r: Material = material(roughness: 0.3)
+  let g: Material = material(roughness: 0.6)
+  let peg: Solid = cyl(0.1, 2)
+  part a = cube(0.2)
+  part b = cube(0.2) |> move((0.5, 0, 0))
+  part bank = linear(count: 3, offset: (0.3, 0, 0)) of { cube(0.1) }
+  %s
+}
+"""
+NOTICE["more materials than parts in a finish list (AF-396)"] = (
+    "N-MATERIAL-COUNT", _PARTS % "finish [a, bank] with: [r, g, r]")
+NOTICE["a part two times in a finish list: the last material wins (AF-396)"] = (
+    "N-FINISH-OVERRIDE", _PARTS % "finish [a, b, a] with: [r, g]")
+NO_LINT["a list counts its entries, not the copies of an array in it (AF-396)"] = (
+    "N-MATERIAL-COUNT", _PARTS % "finish [a, b, bank] with: [r, g, r]")
+NEG["a finish on an empty list (AF-396)"] = ("E-ARG", _PARTS % "finish [] with: r")
+NEG["a list inside a finish list (AF-396)"] = ("E-SORT", _PARTS % "finish [a, [b, bank]] with: r")
+NEG["a finish on a let that is no part (AF-396)"] = ("E-SORT", _PARTS % "finish [a, peg] with: r")
+NEG["a finish on the face of a list (AF-396)"] = (
+    "E-SORT", _PARTS % "finish (planar(normal: (0, 0, 1)) on [a, b]) with: r")
+NEG["a finish entry with no such name (AF-396)"] = ("E-NAME", _PARTS % "finish [a, lid] with: r")
+NEG["a joint on a list (AF-396)"] = (
+    "E-REL-SUBJECT",
+    _PARTS % "joint j = hinge [a, b] to: axis(segment((0, 0, 0), (0, 1, 0))) -> t: angle in 0..1")
 NOTICE["material list longer than array (N-MATERIAL-COUNT)"] = ("N-MATERIAL-COUNT", """
 console = shape {
   let a: Material = material(roughness: 0.3)

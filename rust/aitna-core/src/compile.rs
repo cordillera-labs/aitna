@@ -6647,6 +6647,7 @@ fn shape_finishes(
     src: &str,
 ) -> Result<Vec<Geo>, String> {
     let names = FinishNames::of(body);
+    let lets = sem::finish_lets(body);
     // `reliefs` (the `emboss`/`engrave` statements) — a `finish <mark>` on a RAISED
     // mark targets the relief faces' boolean provenance, so `_finish_target` needs
     // to know which marks were raised.
@@ -6702,31 +6703,36 @@ fn shape_finishes(
             continue;
         }
         env.check_calls(subject)?;
-        let (mut target, specificity) = crate::instance_records::suspended(|| {
-            finish_target(subject, &names, env, &reliefs, src)
-        });
-        // `_seat_plane` (`evaluator.py:5041`/`:5067`): compose the owner's world
-        // attach seat into a charted plane. Gated on the shape carrying an
-        // `attach` at all — `seat_mats` is empty otherwise, exactly like the
-        // reference's `if any(isinstance(s, A.AttachStmt) …)` guard.
-        if let Some(mat) = target.get(1).and_then(Value::as_str).and_then(|o| seat_mats.get(o)) {
-            pose_finish_region(&mut target, mat);
-        }
-        let owners = names.copies_of(subject, &target, part_ids);
-        let finish = |target: Value, mat: &Geo, cycle: Vec<Value>| Geo::Finish {
-            target,
-            material: Some(Box::new(mat.clone())),
-            uv: uv.clone().unwrap_or_default(),
-            specificity,
-            cycle,
-        };
-        for (own, copy) in &owners {
-            let mat = &mats[copy % mats.len()];
-            out.push(finish(json!(["region", own, target[2]]), mat, Vec::new()));
-        }
-        if owners.is_empty() {
-            let cycle = if is_list { mats.iter().map(serde_json::to_value).collect() } else { Ok(Vec::new()) };
-            out.push(finish(target, &mats[0], cycle.map_err(|e| e.to_string())?));
+        let (many, entries) = sem::finish_entries(subject, material.as_ref(), &lets);
+        for (i, (subject, _)) in entries.into_iter().enumerate() {
+            let (mut target, specificity) = crate::instance_records::suspended(|| {
+                finish_target(subject, &names, env, &reliefs, src)
+            });
+            // `_seat_plane` (`evaluator.py:5041`/`:5067`): compose the owner's world
+            // attach seat into a charted plane. Gated on the shape carrying an
+            // `attach` at all — `seat_mats` is empty otherwise, exactly like the
+            // reference's `if any(isinstance(s, A.AttachStmt) …)` guard.
+            if let Some(mat) = target.get(1).and_then(Value::as_str).and_then(|o| seat_mats.get(o)) {
+                pose_finish_region(&mut target, mat);
+            }
+            let owners = names.copies_of(subject, &target, part_ids);
+            let finish = |target: Value, mat: &Geo, cycle: Vec<Value>| Geo::Finish {
+                target,
+                material: Some(Box::new(mat.clone())),
+                uv: uv.clone().unwrap_or_default(),
+                specificity,
+                cycle,
+            };
+            for (own, copy) in &owners {
+                let mat = &mats[if many { i } else { *copy } % mats.len()];
+                out.push(finish(json!(["region", own, target[2]]), mat, Vec::new()));
+            }
+            if owners.is_empty() {
+                // A list of materials cycles over the copies of ONE target, or over the entries.
+                let cycle = if is_list && !many { mats.iter().map(serde_json::to_value).collect() } else { Ok(Vec::new()) };
+                let mat = &mats[if many { i % mats.len() } else { 0 }];
+                out.push(finish(target, mat, cycle.map_err(|e| e.to_string())?));
+            }
         }
     }
     Ok(out)

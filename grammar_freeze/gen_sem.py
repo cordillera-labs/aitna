@@ -281,6 +281,25 @@ BOUNDARY = [
      "let m = material(roughness: texture(pattern: noise, pitch: 0.01))\n"
      "d = shape {\n  part b = sphere(1)\n  finish (spherical() on b) with: m uv:chart\n}\n",
      "E-TEX-METRIC"),
+    *((f"finish_list_{name}",
+       "d = shape {\n  let r = material(roughness: 0.3)\n  let g = material(roughness: 0.6)\n"
+       "  let peg = cyl(0.1, 2)\n  part a = cube(0.2)\n  part b = cube(0.2) |> move((0.5, 0, 0))\n"
+       f"  {line}\n}}\n", want) for name, line, want in (
+           ("of_parts", "finish [a, b] with: r", "CLEAN"),
+           ("by_name", "let both = [a, b]\n  finish both with: [r, g]", "CLEAN"),
+           ("of_faces", "finish [(planar(normal: (0, 0, 1)) on a), b] with: [r, g]", "CLEAN"),
+           ("more_materials", "finish [a, b] with: [r, g, r]", "N-MATERIAL-COUNT"),
+           ("part_twice", "finish [a, b, a] with: r", "N-FINISH-OVERRIDE"),
+           ("empty", "finish [] with: r", "E-ARG"),
+           ("nested", "finish [a, [b]] with: r", "E-SORT"),
+           ("let_solid", "finish [a, peg] with: r", "E-SORT"),
+           ("faces_of_list", "finish (faces([a, b])) with: r", "E-SORT"),
+           ("no_name", "finish [a, lid] with: r", "E-NAME"))),
+    ("finish_on_a_let", "d = shape {\n  let peg = cyl(0.1, 2)\n  part a = cube(0.2)\n"
+     "  finish peg with: material(roughness: 0.3)\n}\n", "E-SORT"),
+    ("joint_on_a_list", "d = shape {\n  part a = cube(0.2)\n  part b = cube(0.2) |> move((0.5, 0, 0))\n"
+     "  joint j = hinge [a, b] to: axis(segment((0, 0, 0), (0, 1, 0))) -> t: angle in 0..1\n}\n",
+     "E-REL-SUBJECT"),
     # a selector with no arguments needs no parentheses (AF-385)
     ("pitch_on_bare_spherical_chart",
      "d = shape {\n  part b = sphere(1)\n"
