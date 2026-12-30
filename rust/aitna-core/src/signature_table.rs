@@ -285,6 +285,37 @@ pub(crate) static NAME_ALIASES: &[(&str, &str)] = &[
     ("tube", "`annulus(inner, outer) |> extrude(height)`"),
 ];
 
+/// `vocab.SORT_NAMES`: each name that can stand after `:`.
+#[rustfmt::skip]
+pub(crate) static SORT_NAMES: &[&str] = &["Solid", "Surface", "Path", "Point", "Frame", "FrameSet", "Group", "Shape", "Axis", "Anchor", "Vec", "Vec2", "Vec3", "Material", "Texture", "Ease", "String", "Range", "Scalar", "distance", "length", "angle", "ratio", "scale", "count", "index", "bool"];
+
+/// `vocab.SORT_ALIASES`: a word that is no sort, and the sort that its author wants.
+#[rustfmt::skip]
+pub(crate) static SORT_ALIASES: &[(&str, &str)] = &[
+    ("body", "Solid"),
+    ("boolean", "bool"),
+    ("color", "Vec3"),
+    ("colour", "Vec3"),
+    ("curve", "Path"),
+    ("double", "Scalar"),
+    ("face", "Surface"),
+    ("geometry", "Shape"),
+    ("integer", "count"),
+    ("line", "Path"),
+    ("list", "Group"),
+    ("mesh", "Solid"),
+    ("number", "Scalar"),
+    ("position", "Vec3"),
+    ("radians", "angle"),
+    ("real", "Scalar"),
+    ("region", "Surface"),
+    ("rgb", "Vec3"),
+    ("sheet", "Surface"),
+    ("text", "String"),
+    ("vector", "Vec3"),
+    ("wire", "Path"),
+];
+
 /// `vocab.KEEPS_THE_MESH`, sorted.
 #[rustfmt::skip]
 pub(crate) static KEEPS_THE_MESH: &[&str] = &["abs", "acos", "align", "asin", "atan", "atan2", "axis", "bezier", "boundary", "bounds", "cap", "caps", "ceil", "chain", "clamp", "conical", "connect", "cos", "cylindrical", "deg", "double_sided", "edges", "faces", "floor", "frame", "grid", "group", "hash", "linear", "map", "material", "max", "min", "mirror", "mix", "mod", "move", "path", "pattern", "pivot", "place", "planar", "point", "radial", "rand", "remap", "reverse", "ring", "rotate", "rotx", "roty", "rotz", "scale", "scatter", "segment", "sin", "smoothstep", "spherical", "sqrt", "steps", "stops", "tan", "texture", "then", "tubular", "turns"];

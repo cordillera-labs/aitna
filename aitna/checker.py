@@ -301,6 +301,14 @@ ANN_SORT = {
     "Distance": DISTANCE, "Angle": ANGLE, "Scale": SCALE, "Ratio": RATIO,
     "Length": LENGTH, "Count": COUNT, "Index": INDEX,
 }
+_ANN_SORT_LOW = {k.lower(): v for k, v in ANN_SORT.items()}
+
+
+def ann_sort(ann):
+    """The sort that an annotation names, or None. The case of the name has no meaning."""
+    return _ANN_SORT_LOW.get((ann or "").lower())
+
+
 # param-kind keyword -> its distinct type sort (choice resolves to its set's elem)
 PARAM_KIND_SORT = {
     "angle": ANGLE, "distance": DISTANCE, "length": LENGTH, "count": COUNT,
@@ -1010,7 +1018,7 @@ class Checker:
         # geometry whose row we actually know).
         if not ann:
             return ANY
-        srt = ANN_SORT.get(ann)
+        srt = ann_sort(ann)
         # agent-plans/2026-07-29-numeric-sorts.md Phase D (numeric-sort enforcement slice,
         # ratified DECISIONS.md 2026-07-29): a `fn` param/return annotation
         # tries BOTH kind tables, exactly as `_mint_let_sort` does for `let` —
@@ -1046,10 +1054,17 @@ class Checker:
             self.err("E-BIND",
                      f"bare assignment '{e.left.id} = …' — use let/fn/part (§16.3)", e)
 
+    def _check_sort_name(self, ann, who, node):
+        """E-SORT for an annotation that names no sort: it was read as "each value"."""
+        msg = vocab.sort_name_error(ann)
+        if msg is not None:
+            self.err("E-SORT", f"{who}: {msg}", node)
+
     def check_let_ann(self, st: A.LetStmt, ty: Type):
         if not st.ann:
             return
-        want = ANN_SORT.get(st.ann)
+        self._check_sort_name(st.ann, f"`{st.name}`", st)
+        want = ann_sort(st.ann)
         if want is None or ty.sort in ("Any",):
             return
         # group typed as Solid, etc.
@@ -1134,7 +1149,7 @@ class Checker:
         lets are outside this fix) and "choice" (→ SCALAR, a harmless no-op
         mint, same as an untagged literal)."""
         if st.ann:
-            srt = ANN_SORT.get(st.ann)
+            srt = ann_sort(st.ann)
             if srt is None:
                 srt = PARAM_KIND_SORT.get(st.ann)
             if srt in NUMERIC:
@@ -4639,6 +4654,14 @@ class Checker:
                 self.err("E-SORT", "`hull` takes solids, flat regions, paths and points, in one "
                          f"list — got {t.sort} (§3.6)", n)
 
+    def _check_domain(self, h, arg, node):
+        """E-CONSTR for a constant for which `h` has no value: `sqrt(-1)`, `acos(2)`, `x / 0`. The
+        build stops there, or it writes a file with no numbers in it."""
+        x = self._const(arg)
+        msg = vocab.domain_error(h, x) if x is not None else None
+        if msg is not None:
+            self.err("E-CONSTR", msg, node)
+
     def _const(self, n):
         """Best-effort constant fold of a literal numeric expr; None if not constant."""
         if n is None:
@@ -4670,10 +4693,15 @@ class Checker:
             if pann is None:
                 self.err("E-BIND",
                          f"fn '{st.name}' parameter '{pn}' must be annotated (§16.1)", st)
+            self._check_sort_name(pann, f"`{pn}` of fn `{st.name}`", st)
             self._flag_binding_shadows(pn, st, "fn arg")
             self.bind(pn, "arg", self.ann_type(pann))
+        self._check_sort_name(st.ret, f"the result of fn `{st.name}`", st)
         self._check_fn_defaults(st)
         ty = self.infer(st.body)
+        msg = None if self._fn_valued(st.body) else vocab.result_sort_error(st.name, st.ret, ty.sort)
+        if msg is not None:
+            self.err("E-SORT", msg, st)
         self.pop()
 
     def _check_fn_defaults(self, st: A.FnStmt):
@@ -5997,6 +6025,8 @@ class Checker:
                     return T(EMPTY)
                 return T(POINT)
             return ANY
+        if e.op == "√":
+            self._check_domain("sqrt", e.operand, e)
         if e.op in vocab.UNIT_OPS:
             # the sort rule of the function the operator denotes (`deg`, `turns`)
             t = self.infer(e.operand)
@@ -6172,6 +6202,7 @@ class Checker:
             elif ordinal and pann != "Frame":
                 pt = T(INDEX)                 # the copy index, annotated or not
             else:
+                self._check_sort_name(pann, f"`{pn}`", e)
                 pt = self.ann_type(pann)
             self.bind(pn, "arg", pt)
         ty = self.infer(e.body)
@@ -6319,6 +6350,8 @@ class Checker:
             return T(SOLID, FACES, EDGES)
         if e.op in ("<", ">", "<=", ">=", "==", "!="):
             return T(BOOL)
+        if e.op == "/":
+            self._check_domain("/", e.right, e)
         if e.op in ("+", "-", "*", "/"):
             lr, rr = lt.sort == RANGE, rt.sort == RANGE
             if lr or rr:
@@ -7069,16 +7102,18 @@ class Checker:
             self.err("E-ARG", vocab.of_error(h, _picks.text_of(of) or "…", is_list), e)
 
     def _finish_member(self, e) -> bool:
-        """Is a target of a `finish` a part of an instance (`p.body`)? A name that no part has
-        is E-NAME: the build has nothing to paint."""
-        if not (isinstance(e, A.FieldAcc) and isinstance(e.base, A.Name)) \
-                or e.name in SURFACE_EDGE_ROLES | {"front", "back"}:
+        """Is a target of a `finish` a part of an instance (`p.body`), or a part of a part
+        (`p.inner.lid`)? A name that no part has is E-NAME: the build has nothing to paint."""
+        path = refgraph.field_path(e)
+        if len(path) < 2 or path[-1] in SURFACE_EDGE_ROLES | {"front", "back"}:
             return False
-        has = _picks.member_parts(self._nodes, self.module_defs, self._sd, e.base.id)
-        if has is None:
-            return False
-        if e.name not in has:
-            self.err("E-NAME", _picks.member_text(e.base.id, e.name, has), e)
+        for i in range(1, len(path)):
+            has = _picks.member_parts(self._nodes, self.module_defs, self._sd, path[0], path[1:i])
+            if has is None:
+                return i > 1
+            if path[i] not in has:
+                self.err("E-NAME", _picks.member_text(".".join(path[:i]), path[i], has), e)
+                return True
         return True
 
     def check_break(self, st: A.BreakStmt):
@@ -7663,6 +7698,8 @@ class Checker:
         # sz[0]/sz[1]).
         if h == "inset":
             _snode = e.named.get("size")
+            if _snode is not None and self._infer_quiet(_snode).sort in NUMERIC:
+                self.err("E-SORT", vocab.INSET_SIZE, _snode)
             if isinstance(_snode, A.VecLit) and len(_snode.items) >= 3:
                 self.err("E-ARG", "`inset`'s `size:` is a 2-D rect (w, h) on "
                          "the face — a 3-tuple has no third axis to price; "
@@ -7967,6 +8004,8 @@ class Checker:
                 if pt.sort not in (SCALAR, "Any", EMPTY, *NUMERIC):
                     self.err("E-SORT", f"`{h}` takes scalar args, got {pt.sort}", e)
                     break
+            if e.pos:
+                self._check_domain(h, e.pos[-1], e)
             return _units.integer_fn(h, argts)
 
         # bevel (chamfer). Global `bevel r` (all edges) OR selective

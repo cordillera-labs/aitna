@@ -226,10 +226,11 @@ test("a saved value that is no option is dropped alone, and the page says so", T
   assert.equal(await other.locator("#pick-notice").isHidden(), true);
 });
 
+// the checker refuses `/ 0`; it does not calculate `sin(0)`, so the build stops here
 test("an option that does not build keeps its name and shows the reason", TIMEOUT, async (t) => {
   const page = await harness.newPage(t);
   await openDemo(page, SOURCE.replace("lever = cube((0.1, 0.5, 0.08))\nfar",
-    "lever = cube((0.1, 0.5, 0.08 / 0))\nfar"));
+    "lever = cube((0.1, 0.5, 0.08 / sin(0)))\nfar"));
   const bad = page.locator(tile("handle", "lever"));
   await page.waitForSelector(`${tile("handle", "lever")}[data-state="failed"]`, { timeout: 120_000 });
   assert.match(await bad.getAttribute("title"), /^lever: .*ZeroDivision/);

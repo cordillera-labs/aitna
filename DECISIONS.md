@@ -6678,3 +6678,17 @@ gives a number to such a param.
 
 **Not in the rule:** a built-in slot that takes one number or a vector (`scale`, the size of `cube`, the `gap:` of
 `grid`, `offset:` and `at:` of a layout on a face or a path).
+
+## A word after `:` that names no sort is an error (2026-12-30)
+
+`let tan: Colour = (1, 0.5, 0)` passed, and the value had no check of its sort. `E-SORT` now names the nearest sort. `Colour` gives `Vec3`,
+because the language has no such sort today. A new sort makes its name legal at that time.
+
+## No file with a value that is no number (2026-12-30)
+
+The export has one guard at its end: each float of an accessor and each number of the JSON chunk is a number that a 32-bit float
+holds, or no file is written. `--allow-partial` does not change that.
+
+**Why at the end.** `acos(2)` was the case that somebody found. A check of `acos` alone leaves each other way to such a value open (a very
+large size, a very large strength of a light), and a viewer shows an empty scene with no reason. The checker and the build still refuse
+the cases that they know, because there the message names the expression.

@@ -634,7 +634,11 @@ fn realize_parts(
                 });
             realize_part(&p.geo, &p.curves)
         }))
-        .unwrap_or_else(|panic| Err(format!("panic: {}", panic_message(&panic))));
+        .unwrap_or_else(|panic| Err(format!("panic: {}", panic_message(&panic))))
+        .and_then(|got| match &got {
+            Some((placed, _)) if !fits(placed.mesh.pos.iter().flatten()) => Err(NO_NUMBER.into()),
+            _ => Ok(got),
+        });
         match realized {
             Ok(Some((placed, normals))) => parts.push(PartOut {
                 name,
@@ -787,6 +791,84 @@ impl<'a> Skip<'a> {
         };
         Skip::Part { name, why }
     }
+}
+
+/// Why a part with a vertex that is no number is lost.
+const NO_NUMBER: &str = "a coordinate of it is no number, or it is too large for a file (a 32-bit \
+     float holds numbers up to 3.4e38)";
+
+/// Is each value a number that a 32-bit float holds?
+fn fits<'a>(mut values: impl Iterator<Item = &'a f64>) -> bool {
+    values.all(|v| (*v as f32).is_finite())
+}
+
+/// The refusal of a file for the place that [`no_number`] found.
+fn no_number_text(place: &str) -> String {
+    format!(
+        "E-CONSTR: a value of the file is no number, or it is too large for a 32-bit float ({place}). \
+         Look for a division by a very small number, a root or an angle function of a computed \
+         value, or a very large size. No file is written"
+    )
+}
+
+/// The LAST GUARD of a file: the place of the first value in it that is no number. A NaN or an
+/// infinity in the JSON chunk is `null`, because JSON has no spelling for one. In the binary chunk
+/// it is a float of an accessor. No expression is known here, and none is necessary: a file with
+/// such a value is never written, whatever made it.
+fn no_number(doc: &serde_json::Value, bin: &[u8]) -> Option<String> {
+    fn in_json(v: &serde_json::Value, path: &str) -> Option<String> {
+        use serde_json::Value;
+        match v {
+            Value::Null => Some(path.to_string()),
+            Value::Number(n) => {
+                let ok = n.as_f64().is_some_and(|x| (x as f32).is_finite());
+                (!ok).then(|| path.to_string())
+            }
+            Value::Array(items) => items
+                .iter()
+                .enumerate()
+                .find_map(|(i, x)| in_json(x, &format!("{path}[{i}]"))),
+            // `extras` holds the record of the author, where `null` is an argument not given
+            Value::Object(map) => {
+                let mut read = map.iter().filter(|(k, _)| *k != "extras");
+                read.find_map(|(k, x)| in_json(x, &format!("{path}.{k}")))
+            }
+            _ => None,
+        }
+    }
+    let found = in_json(doc, "file");
+    if found.is_some() {
+        return found;
+    }
+    let size = |v: &serde_json::Value| v.as_u64().unwrap_or(0) as usize;
+    let floats = |(i, a): (usize, &serde_json::Value)| {
+        let view = a.get("bufferView").filter(|_| a["componentType"] == 5126)?;
+        let view = &doc["bufferViews"][size(view)];
+        let wide = match a["type"].as_str() {
+            Some("VEC2") => 2,
+            Some("VEC3") => 3,
+            Some("VEC4") => 4,
+            Some("MAT4") => 16,
+            _ => 1,
+        };
+        let step = view.get("byteStride").map_or(4 * wide, size);
+        let start = size(&view["byteOffset"]) + size(&a["byteOffset"]);
+        let bad = |k: usize| {
+            let row = bin.get(start + k * step..start + k * step + 4 * wide);
+            row.is_none_or(|row| {
+                let (words, _) = row.as_chunks::<4>();
+                !words.iter().all(|w| f32::from_le_bytes(*w).is_finite())
+            })
+        };
+        (0..size(&a["count"]))
+            .any(bad)
+            .then(|| format!("file.accessors[{i}]"))
+    };
+    doc["accessors"]
+        .as_array()?
+        .iter()
+        .enumerate()
+        .find_map(floats)
 }
 
 /// Does `geo` denote ∅ because the AUTHOR wrote ∅ (`if on { … } else { ∅ }`)? A boolean
@@ -985,6 +1067,9 @@ fn assemble(
         texture_size,
         warm,
     );
+    if let Some(place) = &report.no_number {
+        return fail(no_number_text(place));
+    }
 
     let mut review = serde_json::json!({
         "aitna_realize": 1,
@@ -4501,6 +4586,7 @@ fn build_glb(
         doc["extensionsUsed"] = serde_json::json!(report.extensions);
     }
 
+    report.no_number = no_number(&doc, &bin);
     (container(&doc, bin), report)
 }
 
@@ -4808,6 +4894,8 @@ struct MatRec {
 #[derive(Default)]
 struct ExportReport {
     profile: &'static str,
+    /// The place of a value in the file that is no number ([`no_number`]).
+    no_number: Option<String>,
     extensions: Vec<String>,
     pointer_channels: usize,
     materials_animated: Vec<String>,

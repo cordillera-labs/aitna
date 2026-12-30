@@ -7225,7 +7225,19 @@ reason to think that the list works. `aitna/gallery/stewart_platform.aitna` has 
 
 **Kind:** checks that are not made, and a difference between the checkers · found with the lists of mistakes of `controls/` (2026-12-30)
 
-**STATUS — OPEN, untriaged.** Each line stands alone in a shape. "Export" is the Rust CLI.
+**STATUS — FIXED (2026-12-30).** Each row is an error in both checkers now, but for `let wide: distance = n`: there
+the author declares the conversion (DECISIONS, "A count is not a distance"). A computed `sqrt(x)`, `acos(x)` or `asin(x)` with no
+value stops the build of the part in both kernels. `cube(acos(x))` wrote a file with no numbers in it, so the export has a last guard:
+it writes no file with a value that is no number, whatever made the value.
+
+**One number where a vector goes.** `inset(size: 0.4)` passed both checkers, and the build ignored the number: it took 0.8 of the face. It is `E-SORT`
+now, with the repair `size: (0.4, 0.4)`. The idea to read one number as a square, as `cube` does, stays open: an error can get that meaning
+later without harm. `texture(stretch: 2)` takes one number only, and a vector is `E-SORT`.
+
+**The result of a `fn` follows the rule of a `let`.** `fn wheel(…): Solid` in `portal_harbor_crane` gave a Surface, and `fn course_strip(…): Surface`
+in `speedway` gave a Solid. Both have the correct word now.
+
+The report of 2026-12-30: each line stands alone in a shape. "Export" is the Rust CLI.
 
 | the line | Python `check` | Rust `check` | the export |
 |---|---|---|---|
@@ -7558,7 +7570,8 @@ part with a joint too, and report `W-OVERLAP` with the name of the joint.
 
 **Kind:** a check that is not made · both checkers · found 2026-12-30 with the arguments of a `fn`
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-30).** `E-SORT` in a `let`, a `fn` and a binder, with the nearest sort. Of the 1,389 files one had such a name:
+`camo_supply_crate` wrote `Colour` for `Vec3`. The case of a sort has no meaning now, as the cheatsheet says: `let a: solid = 3` had no check.
 
 ```
 fn half(n: Foo): Scalar = 1
@@ -7576,7 +7589,8 @@ many programs of the corpus have such a name, also in a `let` and in a closure b
 
 **Kind:** a wrong result with no message · found 2026-12-30 with `finish p.nothing` (AF-398)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-30), in both kernels.** The target is `["subpart", "p", "inner__y"]`. The same change repairs `finish q.inner`, where `q` is
+an array and `inner` has parts of its own: it painted nothing, with no message.
 
 ```
 red = material(base_colour: (1, 0, 0))
