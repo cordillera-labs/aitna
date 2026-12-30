@@ -1,7 +1,7 @@
 ---
 title: A lid or a door
 summary: One part turns about a line on another part, between two angles.
-heads: axis
+heads:
 also: rotate, pivot, revolute joint, armature, flap, lever, swing, hatch
 ---
 # A lid or a door

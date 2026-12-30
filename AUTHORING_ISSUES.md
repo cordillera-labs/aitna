@@ -6998,3 +6998,21 @@ Blender reference does the same for two parts. The checkers read all the names o
 reason to think that the list works. `aitna/gallery/stewart_platform.aitna` has `finish [cap, strip, screws] with: black`.
 
 **Proposed fix.** Paint each part of the list, as `finish all` does for the shape. If that is not wanted, `E-SORT` with "write one `finish` for each part".
+
+## AF-397 — five wrong values that `check` accepts, and one that only the Python checker refuses
+
+**Kind:** checks that are not made, and a difference between the checkers · found with the lists of mistakes of `controls/` (2026-12-30)
+
+**STATUS — OPEN, untriaged.** Each line stands alone in a shape. "Export" is the Rust CLI.
+
+| the line | Python `check` | Rust `check` | the export |
+|---|---|---|---|
+| `param n: count = 2.5`, used by a `linear` | `E-CONSTR` | **OK** | writes 2 copies |
+| `param lit: bool = 2` | `E-CONSTR` | **OK** | writes the file |
+| `finish p.nothing with: red`, where the unit `p` has no such part | OK | OK | the finish is lost, with no message |
+| `let wide: distance = n`, where `n` is a `count` | OK | OK | reads 4 as 4 m |
+| `fn half(x: distance): Solid = x / 2`, not called | OK | OK | nothing; a call gives `E-SORT` at the caller |
+| `part p = cube(sqrt(-1))` | OK | OK | stops: "math domain error" |
+
+**Proposed fix.** The Rust checker takes the rule of the Python one for the first two rows. `E-NAME` for a part that a unit does not have, with the
+names that it has. The sort after `:` of a `fn` is checked at the `fn`. `E-CONSTR` for a constant outside the domain of `sqrt`, `asin` or `acos`.

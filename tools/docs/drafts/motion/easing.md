@@ -32,6 +32,8 @@ easing_race = shape {
 }
 ```
 
+<!-- AF-395: a freed `ratio` moves the wrong distance in a clip, so the slides here use `distance`. When it is repaired, show `ratio in 0..1` with a rail of the real length. -->
+
 ## Mistakes
 
 ```aitna wrong
