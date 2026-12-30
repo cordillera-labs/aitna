@@ -18,6 +18,7 @@
 //! | `I-SEAT-APPROX` | all | `render.py::seat_approx_advisories` |
 //! | `W-LOFT-CROSS` | all | `realize.py::loft_cross_advisories` |
 //! | `W-CUT-WIDE` | all | `realize.py::cut_wide_advisories` |
+//! | `W-CUT-NARROW` | all | `realize.py::cut_narrow_advisories` |
 //! | `W-CUT-MISS` | all | `realize.py::cut_miss_advisories` |
 //! | `E-DROP` | all | `ide_worker.py` (the `EVAL_SKIPS` loop) |
 //! | `W-SEAT` | standard | `realize.py::seat_advisories` |
@@ -364,6 +365,7 @@ fn realize_parts(
         let realized = made.mesh();
         if let Some(Ok(Some(m))) = &realized {
             wide.extend(made.wide_cut.map(|c| cut_wide_advisory(&name, c)));
+            wide.extend(made.narrow_cut.map(|c| cut_narrow_advisory(&name, c)));
             wide.extend(made.missed.map(|c| cut_miss_advisory(&name, c)));
             if let Some(c) = made.crossing {
                 let (lo, hi) = aabb(&m.pos);
@@ -1227,15 +1229,44 @@ fn seat_approx_advisories(declines: &[SeatDecline]) -> Vec<Advisory> {
         .collect()
 }
 
+/// How many decimals show four digits of `x` that are not a leading zero.
+fn digits(x: f64) -> usize {
+    (3.0 - x.max(1e-12).log10().floor()).max(0.0) as usize
+}
+
+/// `x` with four digits, rounded down: a cut of that width still fits.
+fn down(x: f64) -> f64 {
+    let scale = 10f64.powi(digits(x) as i32);
+    (x * scale * (1.0 + 1e-6)).floor() / scale
+}
+
+/// A point with four decimals.
+fn place(p: crate::mat4::Vec3) -> String {
+    let [x, y, z] = p.map(|v| libm::rint(v * 1e4) / 1e4 + 0.0); // no `-0`
+    format!("({x}, {y}, {z})")
+}
+
 // ------------------------------------------------------------- W-CUT-WIDE --
 
 /// `W-CUT-WIDE` — a `bevel` or a `round` that is wider than the wall between its edge and a
 /// hole of the same face, so the new edge of the face goes through the hole
 /// (`realize.py::cut_wide_advisories`). `bevel.rs` finds it where it cuts.
-fn cut_wide_advisory(part: &str, (width, fits): (f64, f64)) -> Advisory {
-    let digits = |x: f64| (3.0 - x.max(1e-12).log10().floor()).max(0.0) as usize; // four of them
+fn cut_wide_advisory(part: &str, cut: crate::bevel::WideCut) -> Advisory {
+    let crate::bevel::WideCut { asked: width, fits, at } = cut;
     let (dw, df) = (digits(width), digits(fits));
-    let fits = (fits * 10f64.powi(df as i32)).floor() / 10f64.powi(df as i32);
+    let fits = down(fits);
+    if let Some(at) = at {
+        return Advisory {
+            code: "W-CUT-WIDE".into(),
+            parts: vec![part.to_string()],
+            msg: format!(
+                "part '{part}' has a `bevel` or a `round` of width {width:.dw$}, and a face beside \
+                 the corner at {} has room for {fits:.df$} only, so the surface folds there. Make \
+                 the cut smaller, or cut each solid before you join them.",
+                place(at)
+            ),
+        };
+    }
     Advisory {
         code: "W-CUT-WIDE".into(),
         parts: vec![part.to_string()],
@@ -1244,6 +1275,34 @@ fn cut_wide_advisory(part: &str, (width, fits): (f64, f64)) -> Advisory {
              a hole of the same face, so the surface folds. The largest width that fits \
              between the edge and the hole is {fits:.df$}. Make the cut smaller, or cut the \
              hole after it."
+        ),
+    }
+}
+
+// ----------------------------------------------------------- W-CUT-NARROW --
+
+/// `W-CUT-NARROW` — the kernel builds a `bevel` or a `round` narrower than its source says
+/// (`realize.py::cut_narrow_advisories`). `facet` tells a limit of the kernel from one of the
+/// shape. The kernel does not know if a wider cut fits past the facet, and the message says so.
+fn cut_narrow_advisory(part: &str, cut: crate::bevel::NarrowCut) -> Advisory {
+    let crate::bevel::NarrowCut { asked, built, facet, at, long } = cut;
+    let (da, db, dl) = (digits(asked), digits(built), digits(long));
+    let built = down(built);
+    let at = place(at);
+    let why = if facet {
+        "The cut stops at the end of one facet of a curve. The kernel causes this limit, so a \
+         wider cut can fit. See first if the part is thick enough there for the width."
+    } else {
+        "A wider cut makes a face or an edge of the part vanish. Write the width that is built, \
+         or make the part thicker."
+    };
+    Advisory {
+        code: "W-CUT-NARROW".into(),
+        parts: vec![part.to_string()],
+        msg: format!(
+            "part '{part}' has a `bevel` or a `round` of width {asked:.da$}, and it is built \
+             {built:.db$} wide: the edge at {at} is only {long:.dl$} long. All edges of \
+             one cut share the smallest width. {why}"
         ),
     }
 }

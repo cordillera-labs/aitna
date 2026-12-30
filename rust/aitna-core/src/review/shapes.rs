@@ -30,7 +30,8 @@ pub(super) struct Made {
     mesh: Option<Result<Option<Bare>, String>>,
     /// The deepest crossing of the result and of each operand of the kernel's own making.
     pub crossing: Option<Crossing>,
-    pub wide_cut: Option<(f64, f64)>,
+    pub wide_cut: Option<crate::bevel::WideCut>,
+    pub narrow_cut: Option<crate::bevel::NarrowCut>,
     pub missed: Option<(usize, usize)>,
 }
 
@@ -106,6 +107,7 @@ impl Shapes {
 fn realize(geo: &Value, measure: bool) -> Made {
     crate::csg::take_admitted_crossing();
     crate::bevel::take_wide_cut();
+    crate::bevel::take_narrow_cut();
     crate::bevel::take_missed();
     let run = || crate::realize::realize_value(geo);
     let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -114,6 +116,7 @@ fn realize(geo: &Value, measure: bool) -> Made {
     let mut out = Made::default();
     if let Ok(Ok(Some(m))) = &made {
         out.wide_cut = crate::bevel::take_wide_cut();
+        out.narrow_cut = crate::bevel::take_narrow_cut();
         out.missed = crate::bevel::take_missed();
         if measure {
             let left = m.is_kernel_output().then(|| crate::csg::crossing(m)).flatten();

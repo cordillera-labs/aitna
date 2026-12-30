@@ -410,6 +410,12 @@ planar on s normal:(v)        : Solid{Faces} → Surface{Planar,OneSided,Edges} 
       selector, carries the face with it. `edges(s, direction:|normal:)` and
       `faces(s, normal:)` read v in the frame of the text that writes them, and a later
       transform carries the selection too.
+    † A filter of `edges` takes an edge of the shape WHOLE or not at all: each point of the
+      edge must pass. The round rim of a bore is one edge, so `direction:` does not take it,
+      although the mesh holds short segments of it along v. Two pieces that meet with one
+      tangent are one edge (the rim of a rounded slot). A seam between two facets of one
+      smooth surface is no edge. The realizer reads the tangent from the exact normals of the
+      two faces, never from an angle between facets.
 faces from X                  : X:Solid → Group(Surface{OneSided,Edges})        (provenance; curved ok)
     † X is a NAMED bound operand (slab ∖ notch → faces from notch), not an inline op.
       A face that `bevel` or `round` makes belongs to the operand whose edge it replaces.
@@ -476,7 +482,13 @@ round/offset sel? r : Solid|Surface{Planar} → (row unchanged)  (selective via 
                       `round` is an exact arc: `segments:` or `cuts:` on it ⇒ E-ARG
                       A width that takes a new edge of a face through a hole of that face makes no
                       correct face. The build continues, and the review gives `W-CUT-WIDE` with the
-                      largest width that fits.
+                      largest width that fits. The same holds for a width that takes a corner of a
+                      face through another edge of that face.
+                      A width at which an edge of a face vanishes is the limit of ALL cuts of the
+                      call. The kernel builds a wider cut at that width. When this takes more than
+                      2 % of the width, the review gives `W-CUT-NARROW` with the width that is
+                      built and the place of that edge. It also says if the edge is a facet of a curve: then the kernel
+                      causes the limit, and a wider cut can fit.
 edge @ lo..hi : Path{Incident} → Path{Incident}   (a part of an edge of a solid, 0 ≤ lo < hi ≤ 1)
                       Fractions of the LENGTH of the path. Fraction 0 is the end that is first in
                       x, then in y, then in z. The order is taken in the frame of the text that

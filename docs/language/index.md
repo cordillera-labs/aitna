@@ -225,6 +225,8 @@ is normative.
 
 ### errors/
 
+- [A cut that does not fit](errors/a-cut-that-does-not-fit.md): What to do when the review says that a `bevel` or a `round` is too wide for its face, folds it, or misses an edge.
+  *Also: chamfer too large, fillet fails, clamp overlap, bevel limit, radius too big, black triangle, dent, W-CUT-NARROW, W-CUT-WIDE, W-CUT-MISS.*
 - [Advice: shorter and clearer programs](errors/advice.md): The messages that are no errors. They show a shorter way, or a style.
   *Also: lint, warning, suggestion, style, refactor, duplicate code, ignore, suppress, silence, noqa, disable rule.*
 - [Errors: materials and pictures](errors/materials.md): A finish that paints nothing, a pattern that does not fit, and a picture file that does not load.

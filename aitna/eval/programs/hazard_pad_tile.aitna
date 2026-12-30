@@ -26,7 +26,7 @@ hazard_pad_tile = shape {
   # Emissive ring: thin annular solid (outer cyl minus inner cyl) — own part for material binding
   part emissive_ring = (cyl(ring_outer_r, ring_thick) |> move((0, 0, plate_thick + ring_thick * 0.5))) ∖ (cyl(ring_inner_r, ring_thick + 0.002) |> move((0, 0, plate_thick + ring_thick * 0.5)))
   # Hazard chevron stripes: four angled bars, using rotz (one-axis positional rotation)
-  let chevron_bar: Solid = cube((stripe_len, stripe_w, stripe_h)) |> bevel(0.005)
+  let chevron_bar: Solid = cube((stripe_len, stripe_w, stripe_h)) |> bevel(0.004)
   part stripe_north = chevron_bar |> rotz(0.785) |> move((0, stripe_offset, stripe_z))
   part stripe_south = chevron_bar |> rotz(0.785) |> move((0, -stripe_offset, stripe_z))
   part stripe_east = chevron_bar |> rotz(-0.785) |> move((stripe_offset, 0, stripe_z))
