@@ -1743,7 +1743,9 @@ never mirrored. On a flat face and on a cylinder wall the development is this sa
   section, a length on the wall is `dℓ² = f² ds² + dy²`, where `f = 1 − κ(s)·p` is the length of the wall for one metre of the
   rail, `κ` the curvature of the rail and `p` the point of the section. The geodesic at the angle `φ` to the rail obeys
   `ds/dℓ = cos φ / f`, `dy/dℓ = sin φ`, `dφ/dℓ = (∂f/∂y / f)·cos φ`, and both kernels follow it with the same steps of
-  Runge and Kutta (`chart._tube_sticker`, `tube.rs`). A straight tube is a cylinder wall.
+  Runge and Kutta (`chart._tube_sticker`, `tube.rs`). A straight tube is a cylinder wall. A relief over an edge of
+  the section goes round it. A relief that is too shallow to clear a sharp edge is `E-CAP`, and the message
+  gives the depth that is enough.
 - *A mark that meets itself* is `E-CAP`: one that reaches `π·R` on a sphere, the ray opposite the anchor
   on a cone, or half of the way round a tube. So is a mark on a tube over a corner of the rail (a turn of more than
   0.35 rad at one point). The message gives the reach that fits.

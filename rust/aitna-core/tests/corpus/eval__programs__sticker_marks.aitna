@@ -5,7 +5,8 @@
 #   globe  — a sphere: raised marks of a layout, and two marks that overlap with two anchors;
 #   pipe   — a bent tube that was turned: a raised letter on the bend, which must not read
 #            mirrored, and a row of decals along the rail;
-#   wheel  — a tube that closes: a row of decals past the seam of the rail.
+#   wheel  — a tube that closes: a row of decals past the seam of the rail;
+#   bar    — a bent tube with edges: a cut mark and a raised one that go round an edge.
 sticker_marks = shape {
   let red: Material = material(base_colour: (0.80, 0.10, 0.08), roughness: 0.4)
   let cream: Material = material(base_colour: (0.90, 0.86, 0.74), roughness: 0.6)
@@ -59,4 +60,11 @@ sticker_marks = shape {
   surface dots = linear(count: 5, spread: 0%..80%) on tyre of { badge(0.02) }
   finish wheel with: cream
   finish dots with: red
+
+  part bar = sweep(quad(0.12, 0.08) |> round(0.004)) along arc((0, 0, 0), 0.3, 0, 1.4) |> rotx(90°) |> move((1.8, 0, 0))
+  surface skin_b = tubular on bar
+  surface groove = quad(0.03, 0.02) on skin_b @ (30%, 50%)
+  surface stud = quad(0.02) on skin_b @ (70%, 49%)
+  engrave groove depth: 0.01 with: red
+  emboss stud depth: 0.01 with: steel
 }

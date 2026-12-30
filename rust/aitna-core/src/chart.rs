@@ -534,6 +534,23 @@ impl Sticker {
         }
     }
 
+    /// [`crate::tube::Tube::off_chord`]; 0 on a face with no corner.
+    pub fn off_chord(&self, pts: &[(f64, f64)], len: f64) -> f64 {
+        match &self.on {
+            StickerOn::Tube(t) => t.off_chord(pts, len),
+            _ => 0.0,
+        }
+    }
+
+    /// On a tube, 0.9 of the radius of a round section of the same length; else 0.
+    pub fn round(&self) -> f64 {
+        if self.is_tube() {
+            0.9 * self.reach / std::f64::consts::PI
+        } else {
+            0.0
+        }
+    }
+
     pub fn is_tube(&self) -> bool {
         matches!(self.on, StickerOn::Tube(_))
     }

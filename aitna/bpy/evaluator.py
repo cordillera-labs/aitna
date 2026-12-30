@@ -6587,6 +6587,9 @@ def _apply_relief_group(env, members, raw_parts, part_ix):
             R = min((r for x, y in near[::max(1, len(near) // 16)] for d in ((0.1, 0.0), (0.0, 0.1))
                      if (r := _curv_radius(ch, x, y, (d[0] * span2d, d[1] * span2d)))),
                     default=None)
+            if R and sticker.face == "tube":
+                # an edge of the section is no curvature: `off_chord` below measures it
+                R = max(R, 0.9 * sticker.reach / math.pi)
         else:
             R = _curv_radius(ch, (cavg_u + ox) / E_u, 0.5, (0.25 * span2d / E_u, 0.0))
         if R:
@@ -6599,6 +6602,21 @@ def _apply_relief_group(env, members, raw_parts, part_ix):
             step = R * (TAU / (96.0 if sticker is None else 48.0))
             subdiv = max(0, min(4, int(math.ceil(
                 math.log2(max(1e-9, span2d / 8.0 / step))))))
+    # a corner of the section of a tube stands off the flat cells of the relief: the cells get
+    # smaller until that is half of the depth, and the sink reaches past it
+    off = 0.0
+    if sticker is not None and sag and sticker.face == "tube":
+        pts = [p for fp in fps2d for c in fp["loops"] for p in c]
+        shallow = min(abs(f["dz"]) for f in fps2d)
+        while True:
+            off = sticker.off_chord(pts, math.sqrt(2.0) * step)
+            if off <= max(2.0 * sag, 0.5 * shallow) or span2d > 12.0 * step:
+                break
+            step *= 0.5
+        if off > max(2.0 * sag, 0.9 * shallow):
+            raise EvalError(
+                "E-CAP: a relief lies over a sharp edge of this tube, and it is not deep enough to go "
+                f"round it. Make it at least {1000.0 * off / 0.9:.2f} mm deep, or move it off the edge (§3.9)")
     cuts = [] if region else None
     if region and sag:
         # a group with a region lifts to a wall of flat strips, and the arrangement cuts the
@@ -6637,7 +6655,7 @@ def _apply_relief_group(env, members, raw_parts, part_ix):
             a, b = flat(edge(k), y, z), flat(edge(k + 1), y, z)
             return tuple(a[i] + (b[i] - a[i]) * t for i in range(3))
     maxdepth = max(abs(f["dz"]) for f in fps2d)
-    sink = 2.0 * sag + max(G.COINCIDENCE_EPS_FRAC * span2d, 0.05 * maxdepth)
+    sink = max(2.0 * sag, off) + max(G.COINCIDENCE_EPS_FRAC * span2d, 0.05 * maxdepth)
     raised, cut = _arrange.region_meshes(fps2d, span2d, sink, subdiv=subdiv, cuts=cuts,
                                          twin=sticker is not None)
     ix = part_ix[m0["owner"]]

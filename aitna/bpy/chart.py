@@ -2327,6 +2327,28 @@ def _tube_sticker(ch, u, v):
     out.holds = lambda x, y: (lambda s: ch.domain_u == DOMAIN_PERIODIC
                               or -1e-9 <= s <= B.E_u + 1e-9)(walk(x, y)[0])
 
+    def off_chord(pts, length):
+        """How far the section stands off a chord of `length`, along the line from its centre, at
+        a corner of the section below `pts`. The cells of a relief are such chords."""
+        ws = [walk(x, y)[1] for x, y in pts]
+        lo, hi = min(ws) - length, max(ws) + length
+        cx, cy = sum(p[0] for p in B.sec) / len(B.sec), sum(p[1] for p in B.sec) / len(B.sec)
+        far = 0.0
+        for w, c in zip(B.ws, B.sec):
+            if w + B.E_v * math.floor((hi - w) / B.E_v) < lo:
+                continue
+            qx, qy = c[0] - cx, c[1] - cy
+            for j in range(1, 8):
+                back = length * j / 8.0
+                p, q = B.section(w - back), B.section(w - back + length)
+                px, py, dx, dy = p[0] - cx, p[1] - cy, q[0] - p[0], q[1] - p[1]
+                across = qx * dy - qy * dx
+                if across != 0.0:
+                    part = (px * dy - py * dx) / across
+                    far = max(far, abs(1.0 - part) * math.sqrt(qx * qx + qy * qy))
+        return far
+    out.off_chord = off_chord
+
     def lines(knots, turn, lo, hi):
         """The lines of the mesh across `lo..hi`, with one more on each side. A closed axis goes
         on past its seam."""

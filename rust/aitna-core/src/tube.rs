@@ -254,6 +254,39 @@ impl Tube {
             && !self.b.corners.iter().any(corner)
     }
 
+    /// How far the section stands off a chord of the length `len`, along the line from its centre,
+    /// at a corner of the section below `pts`. The cells of a relief are such chords.
+    pub fn off_chord(&self, pts: &[(f64, f64)], len: f64) -> f64 {
+        let b = &self.b;
+        let n = b.sec.len();
+        let (mut lo, mut hi) = (f64::MAX, f64::MIN);
+        for &(x, y) in pts {
+            let w = self.walk(x, y).1;
+            (lo, hi) = (lo.min(w - len), hi.max(w + len));
+        }
+        let mean = |k: usize| crate::compile::neumaier_sum(b.sec.iter().map(|p| p[k])) / n as f64;
+        let (cx, cy) = (mean(0), mean(1));
+        let mut far = 0.0_f64;
+        for i in 0..n {
+            let w = b.ws[i];
+            if w + b.e_v * ((hi - w) / b.e_v).floor() < lo {
+                continue;
+            }
+            let (qx, qy) = (b.sec[i][0] - cx, b.sec[i][1] - cy);
+            for j in 1..8 {
+                let back = len * f64::from(j) / 8.0;
+                let (p, q) = (b.section(w - back), b.section(w - back + len));
+                let (px, py, dx, dy) = (p.0 - cx, p.1 - cy, q.0 - p.0, q.1 - p.1);
+                let across = qx * dy - qy * dx;
+                if across != 0.0 {
+                    let part = (px * dy - py * dx) / across;
+                    far = far.max((1.0 - part).abs() * (qx * qx + qy * qy).sqrt());
+                }
+            }
+        }
+        far
+    }
+
     /// The part of the mesh below a footprint: the lines `s` and `w`, and for each node (`w`
     /// first) its point and its `(x, y)` in the plane of the sticker. `box` is the footprint itself,
     /// `s` and then `w`.

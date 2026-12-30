@@ -2741,7 +2741,9 @@ impl<'a> Env<'a> {
             } else {
                 relief::curv_radius(ch, (cavg_u + ox) / e_u, 0.5, (0.25 * span2d / e_u, 0.0))
             };
-            if let Some(r) = radius {
+            // an edge of the section of a tube is no curvature: `off_chord` below measures it
+            let round = sticker.as_ref().map_or(0.0, |st| st.round());
+            if let Some(r) = radius.map(|r| r.max(round)) {
                 sag = r * (1.0 - sticker.as_ref().map_or_else(relief::facet_cos, |st| st.facet_cos()));
                 let per_turn = if sticker.is_some() { 48.0 } else { 96.0 };
                 let step = r * (std::f64::consts::TAU / per_turn);
@@ -2750,8 +2752,30 @@ impl<'a> Env<'a> {
                 strip = step;
             }
         }
+        // a corner of the section of a tube stands off the flat cells of the relief: the cells
+        // get smaller until that is half of the depth, and the sink reaches past it
+        let mut off = 0.0;
+        if let (Some(st), true) = (sticker.as_ref(), strip > 0.0) {
+            let pts: Vec<(f64, f64)> =
+                fps2d.iter().flat_map(|f| f.loops.iter().flatten()).copied().collect();
+            let shallow = fps2d.iter().map(|f| f.dz.abs()).fold(f64::INFINITY, f64::min);
+            loop {
+                off = st.off_chord(&pts, std::f64::consts::SQRT_2 * strip);
+                if off <= (2.0 * sag).max(0.5 * shallow) || span2d > 12.0 * strip {
+                    break;
+                }
+                strip *= 0.5;
+            }
+            if off > (2.0 * sag).max(0.9 * shallow) {
+                return Err(format!(
+                    "E-CAP: a relief lies over a sharp edge of this tube, and it is not deep enough to go \
+                     round it. Make it at least {:.2} mm deep, or move it off the edge (§3.9)",
+                    1000.0 * off / 0.9
+                ));
+            }
+        }
         let maxdepth = fps2d.iter().map(|f| f.dz.abs()).fold(0.0_f64, f64::max);
-        let sink = 2.0 * sag
+        let sink = (2.0 * sag).max(off)
             + (relief::COINCIDENCE_EPS_FRAC * span2d).max(0.05 * maxdepth);
 
         let mut cuts = Vec::new();

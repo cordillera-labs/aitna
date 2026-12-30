@@ -3142,14 +3142,13 @@ equal, so the static walks (`relations.rs`, `texdecode.rs`, `dof_reach.rs`, `lev
 `fn_memo.rs`, `sem.rs`) show no fault. The same programs with each edit of `rewrite.rs` gave
 AF-321.
 
-## A relief on a tube with a tight corner in its section can fail (2026-12-30)
+## A relief on a tube with an edge in its section can fail (2026-12-30)
 
-2 of 300 random reliefs on swept tubes end with "boolean operand b self-intersects". Both sections have a corner: a hexagon, and
-a rectangle with rounded corners. The normal of the tube chart points away from the CENTRE of the section and not
-square to its side, and the cells of the relief can be larger than the round of the corner. The export stops with that error,
-so nothing is wrong in silence.
+2 of 3600 random reliefs on tubes with an edge in the section end with "boolean operand b self-intersects". The export stops
+with that error, so nothing is wrong in silence. The normal of the tube chart points away from the CENTRE of the section and
+not square to its side. So a relief on a flat side of a tube leans, and more so near an edge.
 
-**Exit:** the chart gives the normal of the section, and the lines that divide the cells of a relief include the corners of
+**Exit:** the chart gives the normal of the section, and the lines that divide the cells of a relief include the edges of
 the section.
 
 ## A shallow engraving on a ball does not open on each facet (2026-12-30)

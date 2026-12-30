@@ -7435,3 +7435,24 @@ from, and a script of an engine does too. **Proposed fix.** `E-NAME` at the seco
 
 **STATUS — OPEN, untriaged.** `part p = cube(0.1) |> double_sided` checks with no message, and the export writes a plain cube. A solid has no front and no
 back, so the word does nothing. **Proposed fix.** `E-SORT`: a `Surface` is needed; for one side of a solid, `planar(normal: …) on p`.
+
+## AF-440 — an `ngon` has two orientations, 30° apart for a hexagon
+
+**Kind:** wrong output with no message · both kernels · found with random stickers on tubes (2026-12-30)
+
+**STATUS — OPEN, waits for a ruling.**
+
+```aitna
+probe = shape {
+  part plain = ngon(6, 1) |> extrude(1)
+  part soft = (ngon(6, 1) |> round(0.05)) |> extrude(1) |> move((3, 0, 0))
+}
+```
+
+The mesh of a plain `ngon` has its first corner at `+Y`, as the circle of Blender has. The chart, `round`, and a loft through three or more
+sections have it at `+X` (op-sem §3.4: "the outline starts at angle 0"). The two agree only when the number of sides is a multiple of 4.
+So `plain` is 1.73 wide in x and 2.00 in y, and `soft` is 1.99 and 1.73. A part on `tubular on sweep(ngon(6, 0.1))` at `v` = 50 % stands
+13 mm off the wall. A mark there floats or sinks in the same way.
+
+**Proposed fix.** One orientation for each reader. Either the mesh takes `+X` and each plain `ngon` in a design turns, or the charts,
+`round` and the loft take `+Y` and the rounded ones turn.
