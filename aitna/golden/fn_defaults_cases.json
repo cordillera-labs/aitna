@@ -190,6 +190,18 @@
    ]
   },
   {
+   "name": "a default that is a count, for a distance",
+   "src": "import \"kit\" as mat\nfn b(n: count, w: distance = n): Solid = cube((w, w, 1))\nmodel = shape {\n  part p = b(2)\n}\n",
+   "rows": [
+    [
+     2,
+     30,
+     "E-SORT",
+     "fn `b` needs a distance for `w: distance`, and its default is a count: a number of things has no size. Multiply it by the size of one, `0.2 * n` (§16.1)"
+    ]
+   ]
+  },
+  {
    "name": "a default reads no name",
    "src": "import \"kit\" as mat\nfn b(w: distance = nope): Solid = cube(w)\nmodel = shape {\n  part p = cube(1)\n}\n",
    "rows": [
@@ -222,6 +234,36 @@
      20,
      "E-CONSTR",
      "fn `b`: the default of `w` depends on itself (`w` → `h` → `w`). Give one of them a value that reads no other param (§16.1)"
+    ]
+   ]
+  },
+  {
+   "name": "two fns with one name, the last one with a default",
+   "src": "import \"kit\" as mat\nfn b(): Solid = cube(1)\nfn b(w: Scalar, d: Scalar = 2): Solid = cube(w * d)\nmodel = shape {\n  part p = b(1)\n}\n",
+   "rows": [
+    [
+     3,
+     1,
+     "E-BIND",
+     "fn 'b': this file already has a fn with the name 'b', so nobody can say which one a later `b` is. Give one of the two another name"
+    ]
+   ]
+  },
+  {
+   "name": "two fns with one name, the first one with a default",
+   "src": "import \"kit\" as mat\nfn b(w: Scalar, d: Scalar = 2): Solid = cube(w * d)\nfn b(): Solid = cube(1)\nmodel = shape {\n  part p = b(1)\n}\n",
+   "rows": [
+    [
+     3,
+     1,
+     "E-BIND",
+     "fn 'b': this file already has a fn with the name 'b', so nobody can say which one a later `b` is. Give one of the two another name"
+    ],
+    [
+     5,
+     12,
+     "E-ARG",
+     "fn `b` got 1 arguments. It takes no argument."
     ]
    ]
   },

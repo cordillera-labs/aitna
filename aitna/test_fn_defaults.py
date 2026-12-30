@@ -183,12 +183,22 @@ CASES = {
     "a default of another sort, with no call": (
         model(ONE, "fn b(w: distance = sphere(1)): Solid = cube(w)\n"),
         [("E-SORT", "fn `b` needs a number for `w: distance`, and its default is a Solid")]),
+    "a default that is a count, for a distance": (
+        model("part p = b(2)", "fn b(n: count, w: distance = n): Solid = cube((w, w, 1))\n"),
+        [("E-SORT", "fn `b` needs a distance for `w: distance`, and its default is a count")]),
     "a default reads no name": (model(ONE, "fn b(w: distance = nope): Solid = cube(w)\n"), [("E-NAME", "nope")]),
     "a default reads itself": (model(ONE, "fn b(w: distance = w): Solid = cube(w)\n"),
                                [("E-CONSTR", "the default of `w` depends on itself (`w` → `w`)")]),
     "two defaults read each other": (
         model("part p = b(w: 1)", "fn b(w: distance = h, h: distance = w): Solid = cube((w, w, h))\n"),
         [("E-CONSTR", "the default of `w` depends on itself (`w` → `h` → `w`)")]),
+    # no crash: the variants come from the `fn` that the call reads, the last one
+    "two fns with one name, the last one with a default": (
+        model("part p = b(1)", "fn b(): Solid = cube(1)\nfn b(w: Scalar, d: Scalar = 2): Solid = cube(w * d)\n"),
+        [("E-BIND", "already has a fn with the name 'b'")]),
+    "two fns with one name, the first one with a default": (
+        model("part p = b(1)", "fn b(w: Scalar, d: Scalar = 2): Solid = cube(w * d)\nfn b(): Solid = cube(1)\n"),
+        [("E-BIND", "already has a fn with the name 'b'"), ("E-ARG", "It takes no argument")]),
     "a default with no sort": (model(ONE, "fn b(w = 1): Solid = cube(w)\n"), [("E-BIND", "must be annotated")]),
     "an unknown argument": (model("part p = b(k: 1)", TWO), [("E-ARG", "no parameter `k`")]),
     "a value is no function": (model("let c = b\npart p = c(2)", "fn b(n: distance = 1): Solid = cube(n)\n"),

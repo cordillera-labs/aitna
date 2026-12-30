@@ -819,7 +819,8 @@ The claim also carries a whole-number property the author never stated —
 correct program the moment it ships. The erasure removes that landmine before
 the gate that would trip on it exists.
 
-**`Count` is deliberately NOT included.** A cardinal stays a cardinal under
+**`Count` is deliberately NOT included.** (`n * 2` CHANGED on 2026-12-30: see "A
+count is not a distance".) A cardinal stays a cardinal under
 arithmetic: `n - 1` counts things and `n * 2` counts things. Only the ORDINAL
 erases, and the asymmetry is the point — a position and a quantity are
 different, which is why they are separate kinds.
@@ -6601,3 +6602,47 @@ pipe, and there the name stays the function.
 **Why a pass on the AST.** A variant of the `fn` stands beside the `fn`, so the default has the scope of the `fn`
 with no rule of its own. Each reader of a call (the evaluators, the rig, the lints) sees a plain `fn`, and the IR does
 not change. The other way, a default at the call, would need a rename of each name that the caller hides.
+
+## A count is not a distance (the user ruled, 2026-12-30)
+
+Two rules that go together, in both checkers. The list of the cases is §3.4 of the semantics.
+
+1. **A count in the place of a distance is `E-SORT`:** at a param of a `fn` or a `shape`, and in each built-in slot
+   that is a distance (`cube(n)`, `move((n, 0, 0))`, `gap: n`). The reason of the user: both are types, so one is not
+   the other, unless the author converts it on purpose.
+2. **A count times or divided by a number is a plain number.** The user: "Count times bare number could convert to
+   the simple number type". This changes the kind arithmetic of 2026-07-29 and 2026-08-17 for the count, where a
+   plain number kept the kind.
+
+**Why rule 2.** `0.2 * n` is the size of `n` things, and it was still a count, so rule 1 alone refused the correct
+program. A first form of rule 2 kept the count for a whole number. It refused `box((-3 * bays, …), (3 * bays, …))` in
+`speedway.aitna`, where a bay is 6 m wide, and accepted the same line with a bay of 6.5 m.
+
+**A count times a count stays a count.** The words of the user do not cover it. By the principle, "is the result a
+number of things?", `rows * cols` is one.
+
+**One table says which slots are distances:** the column `distances` of `vocab.SIGNATURES`. A generated case puts a count
+in each numeric slot of each head and compares the answer with the column, in both languages.
+
+**The type holds the integer and not the text.** `Whole` (a plain integer) and `Counted` (a vector with a count in it)
+are facets of the type. So `let k = 1` and `n - k` give the same answer as `n - 1`.
+
+**Measured.** No program of the 1,303 `.aitna` files needed a repair.
+
+**Not in the rule:** a bare copy index, `move((i, 0, 0))`, and the other pairs of numeric sorts at a param.
+
+## One number is no vector at a param of a `fn` (RULED 2026-12-30)
+
+One number, or a count, for a param that is a `Vec`, `Vec2` or `Vec3` is `E-SORT` at the call, and so is such a default.
+The repair is `(1, 1, 1)`.
+
+**Why.** `move(1)` is an error, because one number has no direction. In `fn f(v: Vec): Solid = cube(1) |> move(v)` the
+checker reads `v` as a vector, so `f(1)` passed both checkers and stopped the export. A check of the body alone is not
+sufficient: `move(2 * v)`, or a `v` that goes through a second `fn`, stays late. The sort of the param is the
+contract, and the call is the place where the author can repair it.
+
+**What it refuses that did build:** `fn g(v: Vec): Solid = cube(v)` with `g(1)`. No program of the 1,385 `.aitna` files
+gives a number to such a param.
+
+**Not in the rule:** a built-in slot that takes one number or a vector (`scale`, the size of `cube`, the `gap:` of
+`grid`, `offset:` and `at:` of a layout on a face or a path).
