@@ -342,6 +342,66 @@ ARG_HINTS = {
 }
 
 
+# What a call cannot do without. Each row is (a given word or "", the words of which ONE must be
+# there, what is missing). `#0` is the first operand, by position. A row says that without these
+# the call draws nothing, or puts every copy in one place. `needs_error` makes the message.
+_COUNT = ("", ("count", "#0"), "`count:`, the number of copies")
+_BODY = "`of { … }`, the part that it copies"
+NEEDS = {
+    "ring": (_COUNT,), "radial": (_COUNT,),
+    "linear": (_COUNT,
+               ("", ("offset", "#1", "on", "along"), "`offset:`, the step from one copy to the next, or every "
+                "copy is in one place"),
+               ("gap", ("on", "along"), "`on <face>` with `gap:`; in free space the step is `offset:`")),
+    "map": (_COUNT, ("", ("of",), _BODY)),
+    "chain": (("", ("count",), _COUNT[2]), ("", ("of",), _BODY)),
+    "place": (("", ("of",), _BODY),),
+    "mirror": (("", ("of",), "`of { … }`, the part that it reflects"),),
+    "scatter": (("", ("on",), "`on <face>`, the surface that it covers"), ("", ("of",), _BODY)),
+    "elbow": tuple(("", (k,), f"`{k}:`, {what}") for k, what in
+                   (("from", "its first point"), ("via", "the point of its corner"),
+                    ("to", "its last point"))),
+}
+
+
+def needs_error(head, npos, named=(), words=()):
+    """The E-ARG text for a call without a thing that `NEEDS` lists, or None. `words` holds its
+    clauses and its blocks (Rust twin: `signatures.rs::needs_error`)."""
+    given = {"", *named, *words, *(f"#{i}" for i in range(npos))}
+    for when, one_of, text in NEEDS.get(head, ()):
+        if when in given and not given & set(one_of):
+            return f"`{head}` needs {text}. Its form is {SIGNATURES[head].form}"
+    return None
+
+
+# head -> its angles: (the index of the operand, its name). The angles are in radians. An index beyond
+# the operands stands for an argument that has a name only.
+ANGLE_ARGS = {
+    **{h: ((1, ""),) for h in ("rotx", "roty", "rotz", "rotate")},
+    "revolve": ((1, "angle"),), "sector": ((1, "a0"), (2, "a1")), "arc": ((2, "a0"), (3, "a1")),
+    "ring": ((2, "start"),), "radial": ((2, "start"),),
+    "linear": ((9, "roll"),), **{h: ((0, ""),) for h in ("sin", "cos", "tan")},
+}
+
+
+def _short(x):
+    return f"{x:.4f}".rstrip("0").rstrip(".")
+
+
+def degrees_repair(v):
+    """The end of a W-RANGE text for an angle: a whole number is most likely meant in degrees."""
+    return f"; for degrees write `{_short(v)}°`" if v == int(v) else ""
+
+
+def angle_in_degrees(what, v):
+    """The W-RANGE text for a plain number `v` beyond one turn, where an angle goes, or None. A
+    number with a unit, `pi` or `tau` in it is no plain number: its author thought of the unit."""
+    if abs(v) <= math.tau + 1e-9:
+        return None
+    return (f"{what} reads radians, and {_short(v)} is {_short(v / math.tau)} turns. For degrees write "
+            f"`{_short(v)}°`. For the turns write `{_short(v / math.tau)}◌`")
+
+
 def along_error(named, along, on):
     """The E-ARG text for the arguments of a `linear` that do not fit its place: `named` are its
     argument names, `along` and `on` say which clause it has; else None (Rust twin:

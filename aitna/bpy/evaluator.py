@@ -2808,7 +2808,9 @@ class Env:
             c = call if call is not None else A.Call(0, 0, head=h)
             msg = _vocab.signature_error(h, n, c.named, c.clause_expr, c.blocks) \
                 or _vocab.word_error(h, [(k, v.id if isinstance(v, A.Name) else None)
-                                         for k, v in c.named.items()])
+                                         for k, v in c.named.items()]) \
+                or call is not None and _vocab.needs_error(h, n, c.named, [*c.clause_expr, *c.blocks]) \
+                or None
             if msg is not None:
                 raise EvalError(f"E-ARG: {msg}")
 
