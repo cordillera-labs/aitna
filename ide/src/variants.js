@@ -228,6 +228,16 @@ function controlFor(variant, onChange, pictures) {
   return row;
 }
 
+/** Mark the sliders `names`: the model follows them in the next frame (`instant.js`). */
+export function markInstant(container, names) {
+  for (const item of container?.querySelectorAll(".variant-item") ?? []) {
+    const on = names.has(item.dataset.param);
+    item.classList.toggle("is-instant", on);
+    item.querySelector(".variant-title").title = on
+      ? `${item.dataset.param}: the model follows this slider at once` : item.dataset.param;
+  }
+}
+
 /** Render values backed by the IDE's existing paramVals map, not another store. */
 export function renderVariants(container, params, overrides, callbacks, options = {}) {
   const focusAgain = keepPickFocus(container);
