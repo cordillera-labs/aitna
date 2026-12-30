@@ -12,6 +12,7 @@ from . import ast as A
 from . import refgraph
 from . import instancing
 from . import relation_resolution
+from . import symmetry_lints as _symmetry
 from . import vocab
 from . import modules as _modules
 from . import easing as _easing
@@ -1240,6 +1241,7 @@ class Checker:
         self.suggest_carry(sd)
         self.check_relation_resolution(sd)
         self.check_instances(sd)
+        self.check_symmetry(sd)
         self.check_anim_composition(sd)
         self.check_anim_timebase(sd)
         self.check_where_rest(sd)
@@ -1447,17 +1449,26 @@ class Checker:
         DOF, so the instances can't move."""
         animated = {m.name for m in sd.body if isinstance(m, A.AnimateStmt)}
         for st in sd.body:
-            if not isinstance(st, A.PartStmt):
-                continue
-            call = st.expr
-            while isinstance(call, A.Pipe):       # the stamping call under any pipe
-                call = call.left
-            if not (isinstance(call, A.Call) and self._is_stamp_head(call.head)):
-                continue
-            block = call.blocks.get("of")
-            if block is None:
-                continue
-            sname, sub, iface, scall, snamed, spos = self._instanced_subshape(block.body)
+            if isinstance(st, A.PartStmt):
+                self._check_stamp(st, st.expr, animated, set(), 0)
+
+    def _check_stamp(self, st, node, animated: set, said: set, depth: int):
+        """`check_instances` for one layout and each layout inside it. A layout in the body
+        of a layout, or in its list, makes instances too."""
+        while isinstance(node, (A.Pipe, A.Block)):   # the stamping call under any pipe
+            node = node.left if isinstance(node, A.Pipe) else node.result
+        if depth > 16 or not (isinstance(node, A.Call)
+                              and self._is_stamp_head(node.head, mirror=True)):
+            return
+        call, block = node, node.blocks.get("of")
+        if block is not None:
+            bodies = [block.body]
+        else:
+            items = call.clause_expr.get("of")
+            bodies = items.items if isinstance(items, A.ListLit) else []
+        for body in bodies:
+            self._check_stamp(st, body, animated, said, depth + 1)
+            sname, sub, iface, scall, snamed, spos = self._instanced_subshape(body)
             if sub is None and iface is None:
                 continue                          # not a jointed instance → fine
 
@@ -1477,14 +1488,50 @@ class Checker:
                               and m.dof_expr is not None for m in sub.body)
             else:
                 coupled = any(h.get("coupled") for h in iface.get("handles", ()))
-            if scall and not coupled and animated and \
+            if scall and not coupled and sname not in said and animated and \
                     any(self._refs_any(v, animated) for v in list(snamed.values()) + list(spos)):
+                said.add(sname)
                 self.err("I-INERT",
                          f"part '{st.name}': '{sname}' is driven by an animated "
                          f"param but none of its joints couple to one (every DOF is "
                          f"independent, `-> dof: kind …`). The instances won't "
                          f"move — couple a joint with `-> dof = <expr using the "
                          f"param>`.", st)
+            elif call.head == "chain" and scall and not coupled and sname not in said \
+                    and not snamed and not spos:
+                # a chain links its copies through the DOF of the segment, so a segment
+                # with a free DOF makes a straight stack. (A free DOF in another layout is
+                # normal: the keys of a keypad wait for the engine.)
+                said.add(sname)
+                self.err("I-INERT",
+                         f"part '{st.name}': this `chain` stacks '{sname}', and none of its "
+                         f"joints couple to a param (every DOF is independent, `-> dof: kind "
+                         f"…`). The chain can't bend — couple the root joint with `-> dof = "
+                         f"<expr using a param>` and pass that param per copy.", st)
+
+    def check_symmetry(self, sd: A.ShapeDef):
+        """I-CYCLE and W-PHASE-SEAM: symmetry that is written by hand (`symmetry_lints`)."""
+        drivers = _symmetry.loop_drivers(sd.body)
+        names = {s.name: s.default if isinstance(s, A.ParamStmt) else s.expr
+                 for s in sd.body if isinstance(s, (A.ParamStmt, A.LetStmt))}
+        values = _symmetry.Values(names.get)
+
+        def visit(n):
+            if not isinstance(n, A.Call) or not self._is_stamp_head(n.head, mirror=True):
+                return
+            b = _symmetry.binder_of(n)
+            if b is not None and n.head in _symmetry.CYCLE_HEADS:
+                k = _symmetry.cycle_length(b[1], b[0])
+                if k is not None:
+                    self.err("I-CYCLE", _symmetry.cycle_message(n.head, b[0], k), n)
+            turns = _symmetry.seam_turns(n, drivers, values)
+            if turns is not None:
+                self.err("W-PHASE-SEAM", _symmetry.seam_message(n.head, turns), n)
+        for st in sd.body:
+            if isinstance(st, (A.LetStmt, A.PartStmt)):
+                self._walk_nodes(st.expr, visit)
+            elif isinstance(st, A.FnStmt):
+                self._walk_nodes(st.body, visit)
 
     # ---- style rules (S-*): opt-in, per rule; grounded in DESIGN.md + §16 ----
 
