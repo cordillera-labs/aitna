@@ -23,6 +23,8 @@
 // actually arrives.
 //
 // Message in:  { id, op, … }
+//   op "init"     { module } — a compiled module (`shared-module.js`), before every
+//                 other message. It has no reply
 //   op "realize"  { source, path, params, overlays, target }
 //   op "check"    { source, path, overlays, styles }
 //   op "ir"       { source, path, params, overlays }
@@ -90,11 +92,12 @@
 let wasmMod = null;
 let initPromise = null;
 
-function ensureInit() {
+function ensureInit(compiled) {
   if (wasmMod) return Promise.resolve(wasmMod);
   if (!initPromise) {
     initPromise = import("./wasm/aitna_wasm.js").then(async (mod) => {
-      await mod.default(); // fetches aitna_wasm_bg.wasm relative to this worker module
+      // with no module it fetches aitna_wasm_bg.wasm relative to this worker module
+      await mod.default(compiled && { module_or_path: compiled });
       wasmMod = mod;
       return mod;
     });
@@ -350,6 +353,7 @@ const SESSION_OPS = new Set(["supersede", "session_open", "session_close", "sess
 self.onmessage = async (ev) => {
   const msg = ev.data || {};
   const { id, op } = msg;
+  if (op === "init") { ensureInit(msg.module).catch(() => {}); return; }   // the next op reports a failure
   try {
     const mod = await ensureInit();
     if (op === "realize") {
