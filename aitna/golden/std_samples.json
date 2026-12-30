@@ -32,7 +32,7 @@
   ]
  ],
  "materials": {
-  "metals.brushed_steel": {
+  "materials.brushed_steel": {
    "base_colour": [
     [
      0.571854667,
@@ -162,7 +162,7 @@
     ]
    ]
   },
-  "metals.brushed_aluminium": {
+  "materials.brushed_aluminium": {
    "base_colour": [
     [
      0.806221333,
@@ -292,7 +292,7 @@
     ]
    ]
   },
-  "metals.brushed_brass": {
+  "materials.brushed_brass": {
    "base_colour": [
     [
      0.796846667,
@@ -422,7 +422,7 @@
     ]
    ]
   },
-  "metals.brushed_bronze": {
+  "materials.brushed_bronze": {
    "base_colour": [
     [
      0.637477333,
@@ -552,7 +552,7 @@
     ]
    ]
   },
-  "metals.brushed_copper": {
+  "materials.brushed_copper": {
    "base_colour": [
     [
      0.84372,
@@ -682,7 +682,7 @@
     ]
    ]
   },
-  "metals.brushed_titanium": {
+  "materials.brushed_titanium": {
    "base_colour": [
     [
      0.487482667,
