@@ -182,6 +182,21 @@ def scan_suppressions(src: str) -> _Suppressions:
     return sup
 
 
+_PART_RE = _re.compile(r"\s*part\s+(\w+)\s*=")
+
+
+def unsuppressed(advs, src: str) -> list:
+    """The rows of a build that no `# aitna-ignore` directive of `src` covers. Such a row has
+    no line, so it reads the line of each part that it names, and without one line 0, which
+    only a directive for the file covers. `suppress.rs::silences_parts` is the twin."""
+    sup = scan_suppressions(src)
+    lines = {m.group(1): i for i, raw in enumerate(src.split("\n"), 1)
+             if (m := _PART_RE.match(raw))}
+    return [a for a in advs
+            if not any(sup.covers(a["code"], ln)
+                       for ln in [lines[p] for p in a["parts"] if p in lines] or [0])]
+
+
 @dataclass
 class Diagnostic:
     code: str

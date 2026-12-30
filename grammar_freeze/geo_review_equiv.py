@@ -134,9 +134,9 @@ SUPPRESSION
 -----------
 The golden holds the RAW rule: `tools/dump_review.py` asks `geo_review` for the
 review with an empty source text, so no `# aitna-ignore` directive applies, and
-records each advisory's suppression verdict beside it. The Rust review has no
-suppression scanner yet, so the differential grades the raw rule on both sides.
-When the scanner lands, the golden already carries the answer to grade it with.
+records each advisory's suppression verdict beside it. The Rust review sends the
+rows that a directive covers in its own field, `silenced`. So the differential grades
+the raw rule on both sides, and then the suppressed subset by itself.
 """
 from __future__ import annotations
 
@@ -1056,7 +1056,7 @@ def port_advisories(env: dict) -> list:
     so it is folded back onto the advisory here — the mirror of
     `golden_advisories`, which folds `eval_skips` into `E-DROP`."""
     out = []
-    for a in env.get("advisories", []):
+    for a in env.get("advisories", []) + env.get("silenced", []):
         if a["code"] == "W-OVERLAP" and env.get("overlap_pairs") is not None:
             a = dict(a, pairs=env["overlap_pairs"])
         out.append(a)
@@ -1222,6 +1222,17 @@ def grade(only: str | None, verbose: bool) -> tuple[dict, list]:
                                      rel, pair, rd[pair], pd[pair]))
         want = adv_set(golden_advisories(g), codes)
         got = adv_set(port_advs, codes)
+        # The verdict of `# aitna-ignore`, on each row that both sides have.
+        key = lambda a: (a["code"], tuple(sorted(a["parts"])))
+        ref_sup = {key(a): bool(a.get("suppressed")) for a in g.get("advisories", [])}
+        port_sup = {key(a): False for a in env.get("advisories", [])}
+        port_sup.update({key(a): True for a in env.get("silenced", [])})
+        wrong = [k for k in sorted(set(ref_sup) & set(port_sup)) if ref_sup[k] != port_sup[k]]
+        if wrong:
+            counts["fail"] += 1
+            findings.extend(f"{rel}: {c} on {list(p)} is {'' if ref_sup[c, p] else 'not '}"
+                            f"silenced in the reference, and the port disagrees" for c, p in wrong)
+            continue
         if want == got:
             counts["pass"] += 1
             continue

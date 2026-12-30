@@ -1982,15 +1982,32 @@ Pass the driver as an argument, `along_rail(drive)`, and it is found.
 
 ---
 
-## AF-37 — `aitna check` does not read `# aitna-ignore`
+## AF-37 — `aitna check` and `aitna review` did not read `# aitna-ignore`
 
-**Kind:** the two command lines disagree · found with `mechanism_chain`
-(2026-12-28)
+**Kind:** a silent ignore, Rust only · found with `mechanism_chain` (2026-12-28), and again with the
+speedway (2026-12-29)
 
-**STATUS — OPEN, untriaged.** `python3 -m aitna.cli` honours the directive and
-prints no diagnostic for `aitna/assets/lib/mechanism_chain.aitna`. `aitna check`
-prints its three `I-CARRY`. The Rust review reads the directive (`review.rs`); the
-Rust check does not.
+**STATUS — FIXED (2026-12-29).** The cheatsheet documents the directive, and the Python kernel obeyed it. The Rust
+kernel had it only in the text of a message. So the CLI and the IDE printed 310 rows for `speedway.aitna`
+where the reference prints one. `suppress.rs` is the one reader now. The checker, the review and the
+build notes of an export use it. `review --json` sends the rows that a directive covers in the field `silenced`.
+
+What a directive does not touch: a code of severity `error`, an `E-` row of a build, a lost part, an
+image that does not load, and the `not_run` rows. A rule that did not run is no finding.
+`ignore_cases.json` is one table for both kernels, and `ignore_probe` holds the forms in the corpus.
+
+A directive reads the LINE of a row, and 13 codes had another line in Rust than in Python: about 400 rows of the
+corpus, for example each `I-DOUBLE-SIDED` and `I-ARRAY`. The IDE marked the wrong line too. An error after the
+operands took the span of the last operand. `infer` restores the span now, and each suggestion points at its own
+statement. `diag_surface.py` compares the line with the code, so a new difference is red.
+
+**OPEN, three forms that say nothing, equal in both kernels. Each needs a ruling:**
+1. A directive that silences nothing gives no row: `# aitna-ignore: I-CARY` (a typo), or a code that no longer fires.
+   Proposal: a note `N-IGNORE` that names the directive and the code.
+2. A directive with no legal code silences ALL codes: `# aitna-ignore: i-let` acts as `# aitna-ignore`. Proposal: the
+   form with a colon and no code is the case of item 1, and silences nothing.
+3. `W-OVERLAP` is one row for all pairs of a model. A directive on the line of ONE of the parts silences the whole row, so
+   the other pairs go too. `ignore_probe` shows it at the `animation` tier. Proposal: take the covered pairs out of the row.
 
 ---
 

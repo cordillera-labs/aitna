@@ -90,6 +90,8 @@ MODULE_CODES = ("E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-DE
 BOUNDARY = [
     # E-NAME (name resolution)
     ("unresolved_name", "d = wibble\n", "E-NAME"),
+    # no `# aitna-ignore` directive silences an error
+    ("ignored_error", "# aitna-ignore-file\nd = wibble  # aitna-ignore: E-NAME\n", "E-NAME"),
     ("bare_builtin_head_as_value", "d = cyl\n", "E-NAME"),
     ("unknown_head", "d = frobnicate(1)\n", "E-NAME"),
     ("stmt_keyword_as_expr", "d = attach(x)\n", "E-NAME"),

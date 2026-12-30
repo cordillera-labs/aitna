@@ -197,6 +197,7 @@ eval__programs__hydrant_cap.aitna ACCEPT
 eval__programs__hydraulic_ram.aitna ACCEPT
 eval__programs__ice_auger.aitna ACCEPT
 eval__programs__idle_beacon.aitna ACCEPT
+eval__programs__ignore_probe.aitna ACCEPT
 eval__programs__indicator_console.aitna ACCEPT
 eval__programs__indicator_strip.aitna ACCEPT
 eval__programs__injector_boss.aitna ACCEPT
