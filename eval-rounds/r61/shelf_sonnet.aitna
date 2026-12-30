@@ -1,0 +1,56 @@
+# A wall shelf: a solid walnut plank on two L-shaped brackets of flat steel.
+# Units are metres. The wall is the plane y = 0, and the front looks along +Y.
+# The underside of the plank is the plane z = 0.
+
+import std "materials" as mat
+
+# One bracket with its two screws, centred on x = 0.
+wall_bracket = shape {
+  let bar_width: distance = 0.035
+  let bar_thickness: distance = 0.005
+  let arm_length: distance = 0.18      # under the plank
+  let drop_length: distance = 0.14     # down the wall
+  let upper_screw_z: distance = -0.045
+  let lower_screw_z: distance = -0.11
+  let hole_radius: distance = 0.0026
+
+  # A countersink-free wood screw: the underside of the head is at z = 0.
+  fn wood_screw(slot_turn: angle): Solid = {
+    let screw_head: Solid = disc(0.0065) |> extrude(0.003) |> bevel(0.0008)
+    let driver_slot: Solid = box((-0.008, -0.0007, 0.0014), (0.008, 0.0007, 0.005))
+    let shank: Solid = cyl(0.0025, 0.035) |> move((0, 0, -0.0175))
+    result ((screw_head ∖ driver_slot) |> rotz(slot_turn)) ∪ shank
+  }
+
+  let arm: Solid = box((-bar_width/2, 0, -bar_thickness), (bar_width/2, arm_length, 0))
+  let drop: Solid = box((-bar_width/2, 0, -drop_length), (bar_width/2, bar_thickness, 0))
+  let bent_bar: Solid = (arm ∪ drop) |> bevel(0.0008)
+  let screw_hole: Solid = cyl(hole_radius, 0.02) |> rotx(-0.25◌)
+
+  part plate = difference(bent_bar,
+    screw_hole |> move((0, bar_thickness/2, upper_screw_z)),
+    screw_hole |> move((0, bar_thickness/2, lower_screw_z)))
+
+  part upper_screw = wood_screw(20°) |> rotx(-0.25◌) |> move((0, bar_thickness, upper_screw_z))
+  part lower_screw = wood_screw(-35°) |> rotx(-0.25◌) |> move((0, bar_thickness, lower_screw_z))
+
+  finish plate with: mat.brushed_steel
+  finish [upper_screw, lower_screw] with: mat.brass
+}
+
+walnut_wall_shelf = shape {
+  let board_length: distance = 0.5
+  let board_depth: distance = 0.22
+  let board_thickness: distance = 0.045
+  let bracket_spacing: distance = 0.34
+
+  # The plank rests on the arms of the brackets, with its back against the wall.
+  part board = cube((board_length, board_depth, board_thickness))
+    |> round(0.003)
+    |> move((0, board_depth/2, board_thickness/2))
+
+  part brackets = linear(count: 2, offset: (bracket_spacing, 0, 0), at: (-bracket_spacing/2, 0, 0)) of { wall_bracket }
+
+  # The grain of the standard walnut runs along X, so both ends show end grain.
+  finish board with: mat.walnut
+}

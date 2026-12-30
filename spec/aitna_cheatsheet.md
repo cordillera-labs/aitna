@@ -519,7 +519,7 @@ A `fn` may call itself only under a count that comes to 0:
 ```
 radial    radial(count:6, radius:2) of { bolt }   (WORLD XY only — no axis param; for a ring in
             any other plane use `place(ring(count:6, radius:2, at:(0,0,1)))`, whose `at:` IS the axis)
-grid      grid(rows:4, cols:3, gap:(2,2), at:(0,0,1)) of { tile }   (2-D pitch only — a bare grid has no
+grid      grid(rows:4, cols:3, gap:(2,2), at:(0,0,1)) of { tile }   (columns along X, rows along Y; 2-D pitch only — a bare grid has no
             third axis to PRICE (gap:/spread:); a literal 3-tuple `gap:` is refused, E-ARG. `at:` IS
             a 3-axis world-space recentre translate of the lattice — a POINT, same as ring/radial's
             `at:` below. Bare `spread:` is refused (E-ARG — no bounded [0,1] domain in free space to
@@ -1631,7 +1631,8 @@ widget = shape {
 
 ### Ready-made materials — `import std "materials" as mat`
 
-Real metals and woods ship with the language, each with its look and its real density. Use them before you write your own.
+Real metals and woods ship with the language, each with its look and its real density. Use them before you write your own. A coated
+one is complete too: a part with `mat.anodized_blue` weighs what aluminium weighs, so it needs no `inside:`.
 
 ```
 import std "materials" as mat            # `std` = the standard library: no file and no path

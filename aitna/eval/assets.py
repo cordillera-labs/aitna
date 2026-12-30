@@ -1446,4 +1446,15 @@ ASSETS = [
     ("spiral_stair", "static",
      "A spiral staircase with sixteen steps round a central post, with a thin post on the "
      "outer end of each step and one handrail that follows the spiral above them."),
+    # ---- r61: the standard library of materials (the brief does not name it) ----
+    ("walnut_wall_shelf", "static",
+     "A wall shelf. The board is a thick plank of solid walnut, 50 cm long, with the grain "
+     "along its length and end grain visible at both ends. It rests on two flat steel "
+     "brackets, and each bracket has two brass screws. The materials must look real, and "
+     "the parts must have the weight of the real thing."),
+    ("tablet_stand", "static",
+     "A small desk stand for a tablet. The body is one machined aluminium part, anodized in "
+     "blue. A round knob of brushed brass sits on its right side. It stands on four square "
+     "oak feet, 4 cm tall, and the grain of the feet stands upright, so their undersides "
+     "show end grain. The parts must have the weight of the real thing."),
 ]

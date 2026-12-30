@@ -1,0 +1,31 @@
+import std "materials" as mat
+
+# A wall shelf. The board is solid walnut, 0.5 m long along X, so the grain
+# runs along the length and the end grain shows on both X ends.
+# Two flat steel brackets sit under the board. Each bracket has two brass screws.
+
+walnut_wall_shelf = shape {
+  part board = cube((0.5, 0.2, 0.04)) |> bevel(0.003)
+
+  fn bracket_screw(at_x: distance, at_y: distance): Solid =
+    cyl(radius:0.004, height:0.006) |> move((at_x, at_y, -0.027))
+
+  part bracket_left = (cube((0.12, 0.14, 0.004)) |> move((-0.16, -0.03, -0.022)))
+    ∪ (cube((0.12, 0.004, 0.1)) |> move((-0.16, -0.098, -0.072)))
+
+  part bracket_right = (cube((0.12, 0.14, 0.004)) |> move((0.16, -0.03, -0.022)))
+    ∪ (cube((0.12, 0.004, 0.1)) |> move((0.16, -0.098, -0.072)))
+
+  part screw_left_outer  = bracket_screw(-0.19, -0.03)
+  part screw_left_inner  = bracket_screw(-0.13, -0.03)
+  part screw_right_inner = bracket_screw(0.13, -0.03)
+  part screw_right_outer = bracket_screw(0.19, -0.03)
+
+  finish board with: mat.walnut
+  finish bracket_left with: mat.steel
+  finish bracket_right with: mat.steel
+  finish screw_left_outer with: mat.brass
+  finish screw_left_inner with: mat.brass
+  finish screw_right_inner with: mat.brass
+  finish screw_right_outer with: mat.brass
+}

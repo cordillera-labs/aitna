@@ -6963,6 +6963,28 @@ older than 0.2.0. The Python kernel was correct.
 4. **A named easing curve.** `let mine: Ease = bezier(k, 0, 1, k)` read the `k` of the shape,
    and a curve of an imported file did too.
 
+## AF-422 — a `bevel` of an L of two boxes, and then a cut, loses the part
+
+**Kind:** a common part does not build, and both checkers accept it · Rust · found by an author of round r61 (2026-12-30)
+
+**STATUS — OPEN.**
+
+```aitna
+s = shape {
+  let arm: Solid = box((-0.0175, 0, -0.005), (0.0175, 0.18, 0))
+  let drop: Solid = box((-0.0175, 0, -0.14), (0.0175, 0.005, 0))
+  part p = ((arm ∪ drop) |> bevel(0.0008)) ∖ cube(0.01)
+}
+```
+
+`aitna export glb` stops: "boolean operand a self-intersects". Of the radii 0.3, 0.5, 0.6, 0.7, 0.8, 1, 1.5 and 2 mm, only 0.6, 1 and 2
+build, so the cause is the rounding of a value and not the shape. The two boxes share the volume of the corner. With boxes that only touch
+(`drop` ends at `z = -0.005`) the radius 0.8 mm builds.
+
+**Way round it.** Cut first and bevel last, or let the boxes touch.
+
+**Proposed fix.** Not known. Look first at the inner corner of the L, where two bevels meet, and compare the mesh at 0.6 and 0.7 mm.
+
 ## AF-415 — a `fn` with no call passes both checkers as a material
 
 **Kind:** the checkers accept what the kernel refuses · found with the names of the standard library (2026-12-30)
