@@ -88,8 +88,8 @@ let rubber: Material = material(base_colour: (0.012, 0.012, 0.013), roughness: 0
 # One leg. The origin is the yaw pin at the height of the femur pin, and +Y runs out along
 # the leg. `heading` is the angle from the front of the machine to the leg.
 leg = shape {
-  param phase: angle in 0..tau = 0
-  param heading: angle in -pi..pi = 0
+  param phase: angle = 0
+  param heading: angle in -pi..pi = pi / 2
   param reach: distance in 0.84..1.0 = 0.92
   param ride: distance in 0.6..0.74 = 0.67
   param stride: distance in 0.26..0.46 = 0.38
