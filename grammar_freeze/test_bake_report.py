@@ -1,5 +1,6 @@
 """`bake_report`: a value inside the tolerance is named, and an equal golden is not.
 A stopped review bake keeps the golden, and the next `--changed` bakes the asset again (AF-255).
+Each index of the goldens names each golden beside it.
 
 Run:  PYTHONPATH=. python3 -m grammar_freeze.test_bake_report"""
 import contextlib
@@ -45,8 +46,28 @@ def a_stopped_bake_keeps_the_golden() -> None:
             assert list(idx["ref_fail"]) == [b] and list(idx["input_hash"]) == [b], idx
 
 
+def each_index_names_its_goldens(root: str) -> list[str]:
+    """The differences between the `assets` list of each index in `root` and the goldens beside
+    it. A `--changed` bake deletes a golden that the list does not name."""
+    bad = []
+    for d in sorted(os.listdir(root)):
+        index = os.path.join(root, d, "index.json")
+        if not os.path.exists(index):
+            continue
+        with open(index) as fh:
+            listed = {r.removeprefix("aitna/").replace("/", "__").removesuffix(".aitna")
+                      for r in json.load(fh)["assets"]}
+        found = {f.removesuffix(".json") for f in os.listdir(os.path.join(root, d))
+                 if f.endswith(".json") and f != "index.json"}
+        bad += [f"{d}: `assets` does not name {n}" for n in sorted(found - listed)]
+        bad += [f"{d}: no golden for {n}" for n in sorted(listed - found)]
+    return bad
+
+
 def main() -> int:
     a_stopped_bake_keeps_the_golden()
+    bad = each_index_names_its_goldens(os.path.join(os.path.dirname(__file__), "..", "aitna", "golden"))
+    assert not bad, "\n".join(bad)
     old = {"_": "text", "parts": {"a": {"area": 46.9, "aabb": [0.0, 1.0]}}}
     assert largest_move(old, {"_": "other", "parts": {"a": {"area": 46.9, "aabb": (0.0, 1.0)}}}) is None
     new = {"_": "text", "parts": {"a": {"area": 34.2, "aabb": [0.0, 1.0 + 1e-9]}}}

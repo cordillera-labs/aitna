@@ -124,22 +124,11 @@ well-typed wrong tree, so the checker is green and only the geometry is wrong.
 The differential fuzzer + realize-vs-check divergence checks are what catch this
 family — a type-only test never will.
 
-### A numeric literal has NO exponent syntax — `1e999` doesn't overflow, it doesn't even lex as one token
+### A long literal overflows to `inf` with no message
 
-Reaching for `1e999` to manufacture a silent-`inf` literal (chasing the chart-
-coordinate overflow bug, 2026-07-31) doesn't work: the `NUM` token
-(`aitna/lexer.py`) only consumes `[0-9]` and a single `.` — no `e`/`E` exponent
-grammar exists at all. `1e999` lexes as `NUM("1")` immediately followed by
-`IDENT("e999")`, a parse error in any numeric-slot context, not an overflowed
-float. The REAL overflow vector is digit COUNT, not scientific notation: the
-parser (`aitna/parser.py`) calls Python's `float()` directly on the raw digit
-string with no length/range check, so a literal with 300+ digits silently
-overflows to `inf` (`float("1" + "0"*400) == inf`) — and the checker never
-notices, because no pass inspects a numeric literal's MAGNITUDE, only its SORT
-(`_inf_Num`/`_inf_Bin` are purely structural). `inf − inf` (two such literals
-subtracted) gives NaN the same way, equally silently. Confirmed empirically:
-`check_text` returns 0 diagnostics either way. If you need a manufactured
-non-finite value for a probe/fixture, use a long digit string, not `e`-notation.
+The value layer is exact, and its lowering is a float. A literal of 400 digits lowers to `inf`, and no pass of the checker looks at the
+size of a literal, only at its SORT. `inf − inf` gives NaN in the same silent way. An exponent cannot do it: it ends at 300 (GRAMMAR_SPEC
+§1.3). For a probe that needs a value that is not finite, write a long digit string, and not `1e999`, which is a lexical error.
 
 ### E-CALL: `height-wall` is a juxtaposed call `height(-wall)`, not subtraction
 
@@ -6414,6 +6403,13 @@ texel. A pair that straddles a grid line only fails to share. It never shares
 two inputs that differ by more than the grid. The unit of the tile normal map
 is a square root of area sums, so its key takes the float32 value.
 
+**The grid is gone (2026-12-30).** "Only fails to share" was the usual case for a part with
+many coordinates. A mirrored copy was realized in place, so its coordinates were f32 numbers
+of the scene, and one of some thousands was always on the other side of a grid line: 15 equal
+cells of an inlaid border had 15 atlases. The key now holds the inputs that have no rounding,
+and `same_inputs` compares the coordinates with those of the first slot of the group, within
+8 f32 steps.
+
 **What does not share.** Copies whose texture-space triangles differ do not
 share. In the solar concentrator the reflector carries a per-copy aim (a
 joint pose in the rest mesh), so its texture-space frame is rotated per copy.
@@ -7736,6 +7732,14 @@ When the two results are on the two sides of a rounding limit, the cell has an o
   15 cells of the sweep take the hull. The most that a corner is off its hull is 7e-9 m, the rounding to f32.
 - A test of one seed would not have seen this. A generator with a `seed:` needs a sweep.
 
+## A ray along an edge misreads "inside", so a search on the distance needs a box and a limit (2026-12-30)
+
+AF-435. `rest_depth` climbs to the deepest point that two parts share. It asked `inside`, whose ray goes along +Z. The ray
+can run exactly along an edge, and then its count is wrong. On `hangar_lamp` with `param tilt = 0`, the wrong answer took the climb
+out of the solids. The distance to the surface grows without end there, so each step was better than the last, and
+the review of the Rust core never ended (z = -139,000 m after 20 s). The float ray of Python answers right there. The climb now stays in the box that the two parts share, and takes at most
+256 steps. The corpus needs at most 34. A climb that stops early gives a lower bound, as each other climb does.
+
 ## The pieces of one cut touch, and together they are no operand (2026-12-30)
 
 At `gap: 0` two pieces of a `fracture` share a face. The kernel rounds each corner to f32, so the two copies of the
@@ -7748,3 +7752,32 @@ face cross by the last bit, and the input gate says "boolean operand a self-inte
   of 100 parts did not break, because one part is itself the result of a boolean.
 - **The cells come from the box of all the parts, before a joint moves them.** The parts of one `break` have one owner in
   the rig, so their `geo` values are in one frame, and the cracks do not depend on the pose.
+
+## An audit that no job runs is red after a few weeks (2026-12-30)
+
+`grammar_freeze/` held four audits that no CI job ran: `diag_surface`, `fuzz_sem`, `canon_completeness` and
+`align_audit`. Two were red, and nobody knew it. `cargo test -p aitna-cli --test diag_surface_gate` runs all four now.
+What they found, each repaired:
+
+- **About 40 Rust messages pointed at the statement**, and the reference pointed at the argument. `self.err` takes the
+  span of the statement in hand. A check of an argument uses `self.err_at(node.span, …)`. `diag_surface` compared the
+  line and not the column, so it did not see them. It now compares the code, the line and the column of each program.
+- **A `lo..hi` node of the Python parser stood at its `..`**, and each other node stands at its first operand.
+- **`travel cc reversed` had no E-DOF in Rust** when `cc` is no part, because an earlier error returned first.
+- **`weld(annulus(0.5, 1), arc(1, 0, 1))` had a second, false error in Python.** An operand with an error of its own has
+  the sort `Any`, and the test "is it PLANAR" read that as a curved surface. A test of a facet needs a test of the sort.
+- **A DOF name was "unresolved"** above its joint, or with a joint that has an error. It is `E-DOF-DRIVER` in each place.
+- **Two `fn`s with one name stopped the checker** with a crash and not with `E-BIND`: `fn_defaults` made the variant of
+  a call from each `fn` of that name, with the numbers of the params of the other one.
+
+The corpus sees none of the last four, because a corpus holds programs that a person made correct. Random programs do.
+
+## The cap of a sector: a test at the middle cannot see two exchanged extents (2026-12-30)
+
+`cap(at: end)` of a partial `revolve` has its `u` along Z and its `v` along the radius, and the start cap has them the
+other way round. The code gave both caps the same order of extents. `cap_probe` read each cap at `(0.5, 0.5)` alone,
+where the extents have no effect. A test of a chart needs a corner.
+
+The profile was read as a path, so a `fill(…)` had no cap (`E-CAP`), and a `polygon` or an `annulus` got a line at its
+largest |x|. The reader now takes the outline that `loft` reads (`loft.section`). A region with two outlines has the
+bounds of the outer one.

@@ -23,6 +23,8 @@ Run:  python3 grammar_peg.py            # self-tests
 """
 from __future__ import annotations
 
+import re
+
 
 # ================================ 1. LEXER ================================
 class Tok:
@@ -75,6 +77,11 @@ def lex_raw(src):
                     k += 1
                 if k > j + 1:
                     j = k
+            m = re.compile(r'[eE][+-]?([0-9]+)(\.[0-9])?').match(src, j)
+            if m and (m[2] or int(m[1]) > 300) or not m and re.compile(r'[eE]([+-]|\b)(?![0-9])').match(src, j):
+                raise LexError(f'a bad exponent at line {line}')
+            if m:
+                j = m.end()
             if j < n and src[j] == '%':
                 j += 1
             push('NUM', src[i:j], start, j, line); i = j; continue

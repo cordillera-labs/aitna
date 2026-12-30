@@ -7441,7 +7441,7 @@ mod literal_tests {
     #[test]
     fn a_bad_literal_reports_each_time() {
         let mut env = Env::from_body(&[]);
-        for text in ["1.2.3", "1e5", "x%"] {
+        for text in ["1.2.3", "1e", "x%"] {
             let want = Exact::literal(text).unwrap_err();
             for e in [num(text), num(text), ExprKind::Unary("°".into(), Box::new(num(text))).bare()] {
                 assert_eq!(env.eval(&e).unwrap_err(), want);
