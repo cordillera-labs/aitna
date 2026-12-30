@@ -58,7 +58,7 @@ import { sharedModule } from "./shared-module.js";
 import { createPainter } from "./agent/painter.js";
 import { buildModel } from "./build-model.js";
 import { timeText } from "./history/dom.js";
-import { whoText } from "./history/tree.js";
+import { isCheckpoint, lineTo, whoText } from "./history/tree.js";
 import { createPool } from "./agent/pool.js";
 import { createRevisions } from "./agent/revisions.js";
 import { createSessions } from "./agent/sessions.js";
@@ -5630,7 +5630,9 @@ let variantPaneKey = null;
 // ---- the params that pick a named thing (`src/picks/`) ----
 const pickNotice = createPickNotice($("shared-banner"));
 const pictureClient = makeWorkerClient("pictures", 60_000);
+const pickCache = new Map();
 const pickPictures = createPickPictures({
+  cache: pickCache,
   snapshot() {
     const params = variantParams();
     if (!hasPicks(params) || !sheetHost.model().ok) return null;
@@ -6941,7 +6943,7 @@ const pool = createPool({
   size: poolSize(),
   create: async (onCrash) => coreClient(onCrash, await sharedModule()),
   busy: () => foregroundBuilds > 0 || compileTimer != null || variantCompileTimer != null || sliding
-    || scrubbing() || performance.now() - lastEditAt < EDIT_REST_MS,
+    || scrubbing() || performance.now() - lastEditAt < EDIT_REST_MS || !!compareView?.busy(),
 });
 const workerFor = (first) => (onCrash) => pool.lease({ first, onCrash });
 const pictureLook = () => ({ direct: viewportRenderer === "three" && directThreeCapability === true,
@@ -7274,35 +7276,83 @@ async function compareVersions(...ids) {
   const { createCompare } = await import("./history/compare.js");
   const handle = versionsOf;
   const agentAt = (id) => branches.of(versionsOf).find((a) => a.tip === id);
+  // A small edit has the name of its checkpoint too, so an idea keeps its name while a slider changes it.
+  const nameOf = (v) => {
+    const line = isCheckpoint(v) ? [] : lineTo(versionsOf.versions.values(), v.id);
+    const point = line.slice(1).map((id) => versionsOf.versions.get(id)).findLast(isCheckpoint);
+    return point ? `${titleOf(point)} · ${titleOf(v)}` : titleOf(v);
+  };
   compareView ||= createCompare({
     versions: () => [...versionsOf.versions.values()].reverse().map((v) => {
       const agent = agentAt(v.id), current = v.id === versionsOf.current;
-      return { id: v.id, title: titleOf(v), current, agent: agent?.state === "working" ? agent.id : null,
+      return { id: v.id, title: nameOf(v), current, agent: agent?.state === "working" ? agent.id : null,
         state: current ? "you are here" : agent && agent.state !== "done" ? agent.now
           : [whoText(v.by), timeText(v.at)].join(" · ") };
     }),
     tipOf: (id) => branches.of(versionsOf).find((a) => a.id === id)?.tip ?? null,
-    build: buildVersion,
+    state: (id) => history.state(versionsOf, id),
+    build: buildState,
+    edit: editVersion,
+    async tracks(state, signal) {
+      const client = await pool.lease({ first: true, signal });
+      try {
+        const reply = await client.call({ op: "tracks", ...jobOf(state), samples: 24 },
+          performance.now() + pictureLook().timeoutMs);
+        return reply.ok ? reply.value : null;
+      } finally { client.stop(); }
+    },
+    pictures(state, model, onChange) {
+      const { params, ...job } = jobOf(state);
+      return createPickPictures({ onChange, build: buildSheet, cache: pickCache, busy: () => compareView.busy(),
+        snapshot: () => ({ ...pictureLook(), client: workerFor(false), params: variantParams(model),
+          imports: importedSources(job.source, job.overlays), job: { ...job, shape: model.shape, target: STAGED_PROFILE } }),
+        async ask(msg) {
+          const client = await pool.lease();
+          try { return await client.call(msg, performance.now() + pictureLook().timeoutMs); } finally { client.stop(); }
+        } });
+    },
+    locked: variantLockSet,
     changes: (x, y) => history.compare(versionsOf, x, y),
     look: (id) => { if (id === versionsOf.current) backToWork(); else lookAt(id); },
     continueFrom,
     blocked: () => (panelAsks ? "The agent works on this design. Wait until it is ready, or stop it." : ""),
     modal: { install: installModalBehavior, show: showModal, hide: hideModal },
   });
+  if (!looking) await settleWork();        // the first version on screen is the work as it is now
   if (handle === versionsOf) compareView.open(...ids);
 }
-/** The live model of a version. A person waits for it, so it goes before the agents. */
-async function buildVersion(id, { signal, direct = true }) {
-  const job = jobOf(await history.state(versionsOf, id));
+/** The live model of a state. A person waits for it, so it goes before the agents. */
+async function buildState(state, { signal, direct = true, known }) {
+  const job = jobOf(state);
   const look = pictureLook(), until = performance.now() + look.timeoutMs;
   const client = await pool.lease({ first: true, signal });
   try {
-    const model = await buildModel((msg) => client.call(msg, until), job, { ...look, direct: direct && look.direct });
+    const model = await buildModel((msg) => client.call(msg, until), job, { ...look, known, direct: direct && look.direct });
     if (!model.ok) return model;
     const refusal = refuseHeld(variantParams(model.opened.asset), job.params);
     return refusal ? { ok: false, error: refusal }
       : { ...model, note: partWarning(model.opened.drops, model.review.advisories) };
   } finally { client.stop(); }
+}
+/**
+ * A small edit of the person on the line of version `id`, from the versions side by side. The work on
+ * screen goes with it when it stands on that version, and else it stays as it is.
+ */
+async function editVersion(id, state, about) {
+  const handle = versionsOf;
+  const mine = id === handle.current && !panelAsks;
+  const { handle: own, ...live } = liveState();
+  const clean = mine && !looking && sameState(sortedState(live), sortedState(await history.state(handle, id)));
+  const v = await history.record(handle, state, about, { parent: id, move: false });
+  if (!v || !mine || handle !== versionsOf || handle.current !== id) return v;
+  if (!clean) { await continueFrom(v.id); return v; }      // a text with an error stays beside its version
+  await history.go(handle, v.id);
+  paramVals = { ...state.params };
+  touch("open", handle.path);
+  renderVariantPane();
+  sheetPanel?.refresh();
+  recompile();
+  return v;
 }
 
 async function saveHistoryFile() {

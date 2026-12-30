@@ -138,7 +138,10 @@ function element(tag, className, text) {
   return el;
 }
 
-function controlFor(variant, onChange, pictures) {
+let ticksMade = 0;
+
+/** The control of one parameter (`describeVariant`). The Variants tab and the versions side by side use it. */
+export function controlFor(variant, onChange, pictures) {
   const { name, type, min, max, value, options } = variant;
   if (variant.error) return element("p", "variant-error", variant.error);
 
@@ -203,7 +206,7 @@ function controlFor(variant, onChange, pictures) {
       // Native tick marks: show all for small domains, a bounded subset for
       // large domains. Snapping still uses step=1 regardless of tick density.
       const ticks = element("datalist");
-      const id = `variant-ticks-${name.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+      const id = `variant-ticks-${++ticksMade}`;
       ticks.id = id;
       range.setAttribute("list", id);
       const increment = Math.max(1, Math.ceil((max - min) / 12));
