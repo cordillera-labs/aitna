@@ -14228,7 +14228,7 @@ pub(crate) fn render_expr(e: &Expr) -> String {
             || s.clone(),
             |v| {
                 if (v - v.round()).abs() < 1e-9 {
-                    format!("{}", v as i64)
+                    format!("{}", v.trunc())
                 } else {
                     fmt_num(v)
                 }

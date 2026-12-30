@@ -30,7 +30,8 @@ directions = shape {
 
 ## Rules
 
-- **A length is in metres.** 5 mm is `0.005`, and 2 cm is `0.02`. There is no unit for a length in the text.
+- **A length is in metres.** 5 mm is `0.005`, and 2 cm is `0.02`. There is no unit for a length in the text. A very small or large
+  number can have an exponent: `1e-05` is `0.00001`.
 - **An angle is in radians.** Write `45°` for degrees and `0.25◌` for a part of a full turn. A bare `45` is 45 radians.
 - **`+Z` is up, and `z = 0` is the ground.**
 - **The front of a model looks along `+Y`.** So the face of a clock, the door of a car and the drawers of a cupboard are on the `+Y` side.
