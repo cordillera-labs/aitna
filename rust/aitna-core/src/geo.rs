@@ -636,6 +636,10 @@ pub enum Geo {
         /// § "Material identity".
         #[serde(default)]
         mid: Value,
+        /// kg/m³. No shading channel: [`complete`] fills no default, because a mass is
+        /// never guessed. The wire has the key only where the author wrote it.
+        #[serde(default, skip_serializing_if = "Value::is_null")]
+        density: Value,
     },
 
     /// An image- or procedure-backed map a material channel can carry

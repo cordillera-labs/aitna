@@ -6,7 +6,10 @@
 use std::process::Command;
 
 fn review(name: &str, src: &str, tier: &str) -> (serde_json::Value, String) {
-    let dir = std::env::temp_dir().join(format!("aitna-review-cmd-{}-{name}-{tier}", std::process::id()));
+    // the tests share one process, so a name alone is not enough
+    static CALL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let call = CALL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("aitna-review-cmd-{}-{call}-{name}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("t.aitna");
     std::fs::write(&file, src).unwrap();
@@ -195,4 +198,32 @@ fn a_finish_on_a_part_of_an_array_has_one_verdict() {
         serde_json::json!(["bank__0__body", "bank__1__body", "bank__2__body"])
     );
     assert!(none[0]["msg"].as_str().unwrap().contains("region of 'bank__body'"), "{none:?}");
+}
+
+/// The material on the solid gives the weight, and a coat on its faces gives none.
+#[test]
+fn the_review_weighs_each_part() {
+    let mats = "  let pine = material(density: 510)\n  let steel = material(metallic: 1, density: 7850)\n  \
+                let paint = material(base_colour: (0, 1, 0), density: 1300)\n";
+    let mass = |name: &str, rest: &str| {
+        let (env, _) = review(name, &format!("t = shape {{\n{mats}{rest}}}\n"), "standard");
+        env.get("mass").cloned()
+    };
+    let near = |v: &serde_json::Value, want: f64| {
+        let got = v["mass"].as_f64().unwrap_or(f64::NAN);
+        assert!((got - want).abs() < 1e-9, "{v} is not {want} kg");
+    };
+    let plank = "  part plank = cube((2, 0.2, 0.05))\n  finish plank with: pine\n  finish (faces(plank)) with: paint\n";
+    let m = mass("painted", plank).unwrap();
+    near(&m["parts"]["plank"], 10.2);
+    near(&m["total"], 10.2);
+    let m = mass("list", "  part feet = linear(count: 3, offset: (1, 0, 0)) of { cube(0.1) }\n  finish feet with: [steel, pine]\n").unwrap();
+    near(&m["parts"]["feet"], 7.85 + 0.51 + 7.85);
+    let m = mass("missing", &format!("{plank}  part peg = cube(0.1) |> move((0, 0, 0.075))\n")).unwrap();
+    assert!(m["parts"]["peg"]["why"].as_str().unwrap().contains("no `density:`"), "{m}");
+    assert_eq!(m["total"], serde_json::json!({ "why": "the weight of these parts is not known: peg" }));
+    let m = mass("overlap", "  part row = linear(count: 2, offset: (0.5, 0, 0)) of { cube(1) }\n  finish row with: pine\n").unwrap();
+    assert!(m["parts"]["row"]["why"].as_str().unwrap().starts_with("copies overlap by 5.000e-1 m³"), "{m}");
+    assert!(m["total"]["why"].is_string());
+    assert_eq!(mass("none", "  part a = cube(1)\n"), None);
 }

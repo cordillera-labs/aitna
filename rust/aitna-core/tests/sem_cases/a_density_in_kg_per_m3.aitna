@@ -1,0 +1,4 @@
+s = shape {
+  part a = cube(1)
+  finish a with: material(density: 510)
+}

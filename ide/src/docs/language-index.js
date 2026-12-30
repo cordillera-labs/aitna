@@ -220,7 +220,7 @@ export const LANGUAGE_PAGES = [
   "name": "materials/material",
   "title": "Material",
   "summary": "The look of a surface as a value (colour, metal, roughness, light) that a `finish` gives to a part.",
-  "also": "material, PBR, principled BSDF, shader, paint, plastic, rubber, metal, gloss, matte, specular, appearance"
+  "also": "material, density, weight, mass, kg, PBR, principled BSDF, shader, paint, plastic, rubber, metal, gloss, matte, specular, appearance"
  },
  {
   "name": "materials/metals",
