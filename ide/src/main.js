@@ -7,7 +7,8 @@
  * channels are realized in the browser at a deliberately modest cadence.
  * Posing runs entirely client-side: the pose engine (pose.mjs, conformance-
  * tested against rigmath's golden vectors) drives per-part world matrices;
- * coupled drivers interpolate the DOF tables wasm `channel_tracks` bakes.
+ * coupled drivers evaluate the functions that wasm `channel_tracks` makes of each DOF,
+ * and interpolate its tables where a DOF has no function.
  *
  * NOTHING on that loop calls a server. The page serves statically: designs live
  * in browser storage (`workspace.js`), the examples and the two reference docs
@@ -53,6 +54,7 @@ import { createPickPictures } from "./picks/pictures.js";
 import { matmul, partMotion, partWorlds, phaseOfValue, sweepValue, trackDofs } from "./pose.mjs";
 import { InstantSliders } from "./instant.js";
 import { LiveBuild } from "./live-build.js";
+import { followed } from "./slider-link.mjs";
 import { countDesigns, designText, importsOf } from "./design-count.js";
 import { browserStore, memoryStore } from "./history/store.js";
 import { editMessage, rewriteMessage } from "./core-edit.js";
@@ -1779,17 +1781,23 @@ function placedParts(dofs, phaseOf) {
   return pw;
 }
 
+// The DOF of each joint with every channel at `phaseOf(channel)`. A joint with an exact
+// function takes that, and the table of its channel gives the others.
+function dofsAt(phaseOf) {
+  const dofs = { ...tracks?.live?.dofs };
+  const values = new Map([...channels.values()].map((st) => [st.name, sweepValue(st.meta, phaseOf(st))]));
+  for (const st of channels.values()) {
+    const v = values.get(st.name);
+    if (st.direct) dofs[st.direct] = v;
+    const table = tracks?.channels?.[st.name];
+    if (table) Object.assign(dofs, trackDofs(table, v, rotationalDofs));
+  }
+  return Object.assign(dofs, tracks?.follow?.((name) => values.get(name)), dofOverrides);
+}
+
 function renderCaptureFrame(phaseOverride, view = captureView()) {
   if (view.poses && asset) {
-    const dofs = { ...tracks?.live?.dofs };
-    for (const st of channels.values()) {
-      const phase = phaseOverride ? (phaseOverride.get(st.name) ?? st.phase) : st.phase;
-      const v = sweepValue(st.meta, phase);
-      if (st.direct) dofs[st.direct] = v;
-      const table = tracks?.channels?.[st.name];
-      if (table) Object.assign(dofs, trackDofs(table, v, rotationalDofs));
-    }
-    Object.assign(dofs, dofOverrides);
+    const dofs = dofsAt((st) => phaseOverride?.get(st.name) ?? st.phase);
     const pw = placedParts(dofs, (st) => phaseOverride?.get(st.name) ?? st.phase);
     for (const [name, meshes] of partMeshes) {
       const m = pw.get(name);
@@ -2668,7 +2676,7 @@ async function refreshTracks(source, overlays, rootPath = scenePath || curPath, 
   if (show && !(await show())) return false;
   // A refusal is not an error the user must act on: coupled channels stay at
   // rest until a table arrives, exactly as they did when the service was slow.
-  tracks = r.ok ? r.value : null;
+  tracks = r.ok ? followed(r.value) : null;
   instant.built(params);
   syncKeyControls();
   if (r.ok && pipe && motion.pending) motionFrame = pipe;
@@ -2676,11 +2684,16 @@ async function refreshTracks(source, overlays, rootPath = scenePath || curPath, 
   return true;
 }
 
+// Is there a joint that takes its table, because it has no exact function (`followed`)?
+const readsTable = () => Object.entries(tracks?.channels || {}).some(([, { joints }]) => (
+  Object.keys(joints).some((id) => !tracks.curves?.joints.includes(id))));
+
 // Give the table two samples where a joint jumps (a `mod` that starts again). Without
 // them the joint slides back across one sample. The search can need many compiles, so it
 // is the last work of a build: it waits until the author is idle, and it stops between two
 // compiles when a newer build starts.
 async function refineTracks(session, isCurrent) {
+  if (!readsTable()) return;
   if (!(await waitForIdle(isCurrent))) return;
   for (let more = true; more;) {
     const step = await sessionCall({ op: "session_jump_step", gen: session });
@@ -2689,7 +2702,7 @@ async function refineTracks(session, isCurrent) {
   }
   const r = await sessionCall({ op: "session_tracks", gen: session, samples: 24 });
   if (r.ok && isCurrent()) {
-    tracks = r.value;
+    tracks = followed(r.value);
     instant.renew();
   }
 }
@@ -6536,20 +6549,15 @@ function tick(now) {
         if (st) st.phase = phase;
       }
     }
-    const dofs = { ...tracks?.live?.dofs };
     for (const st of channels.values()) {
       if (st.playing && !awaitsMotion(st)) {
         st.phase = (st.phase + dt / st.period) % 1;
         st.input.value = st.phase;
         st.val.textContent = (st.phase * 100).toFixed(0) + "%";
       }
-      const v = sweepValue(st.meta, st.phase);
-      if (st.direct) dofs[st.direct] = v;
-      const table = tracks?.channels?.[st.name];
-      if (table) Object.assign(dofs, trackDofs(table, v, rotationalDofs));
-      queueGeometryChannel(st, v);
+      queueGeometryChannel(st, sweepValue(st.meta, st.phase));
     }
-    Object.assign(dofs, dofOverrides);
+    const dofs = dofsAt((st) => st.phase);
     const pw = placedParts(dofs, (st) => st.phase);
     window.__ide = { asset, owner, tracks, dofs, pw, partMeshes };
     if (selectedTarget?.kind === "part") {

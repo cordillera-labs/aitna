@@ -368,24 +368,37 @@ test("the motion goes on through an edit that keeps the rig", { timeout: 240_000
 });
 
 // AF-112: a table with even samples only draws a line through a jump, so the belt slides
-// back across one sample.
-test("a joint that jumps does not slide back in the live view", { timeout: 240_000 }, async (t) => {
-  const page = await harness.newPage(t);
-  await openDesign(page, "belt.aitna", `belt = shape {
+// back across one sample. A joint with an exact function has no line. A `hash` has no
+// function, so the table of that joint gets two samples at the jump.
+for (const [name, more] of [["exact", ""], ["table", " + 0.00001 * hash(floor(a / 6))"]]) {
+  test(`a joint that jumps does not slide back in the live view (${name})`, { timeout: 240_000 }, async (t) => {
+    const page = await harness.newPage(t);
+    await openDesign(page, "belt.aitna", `belt = shape {
   param a: angle in 0..tau = 0
   part cleat = cube(0.1)
   let rail: Path = segment((0, 0, 0), (0, 1, 0))
-  joint s = slide cleat to:rail -> x = mod(a / tau + 0.3, 1)
+  joint s = slide cleat to:rail -> x = mod(a / tau + 0.3${more}, 1)
   animate a loop period: 4
 }
 `);
-  await page.waitForFunction(() => window.__ideTest.tracksTest()?.channels.a.values.length > 24, null,
-    { timeout: 60_000 });
-  const { values, joints } = await page.evaluate(() => window.__ideTest.tracksTest().channels.a);
-  const i = joints.s.findIndex((x, k) => joints.s[k + 1] < x);
-  assert.ok(joints.s[i] > 0.9999 && joints.s[i + 1] < 1e-4, `${joints.s[i]} -> ${joints.s[i + 1]}`);
-  assert.ok(values[i + 1] - values[i] < 1e-5, "the two samples stand together");
-});
+    await page.waitForFunction((exact) => {
+      const tracks = window.__ideTest.tracksTest();
+      return exact ? tracks?.curves?.joints.includes("s") : tracks?.channels.a.values.length > 24;
+    }, name === "exact", { timeout: 60_000 });
+    const places = await page.evaluate(async () => {
+      const out = [];
+      for (const phase of [0.68, 0.6999, 0.7001, 0.72]) {
+        window.__ideTest.setChannelPhase("a", phase);
+        await new Promise((go) => requestAnimationFrame(() => requestAnimationFrame(go)));
+        out.push(window.__ide.dofs.s);
+      }
+      return out;
+    });
+    [0.98, 0.9999, 0.0001, 0.02].forEach((want, k) => {
+      assert.ok(Math.abs(places[k] - want) < 2e-5, `${places}`);
+    });
+  });
+}
 
 test("an export asks before it leaves out an image that does not load", { timeout: 240_000 }, async (t) => {
   const page = await harness.newPage(t);

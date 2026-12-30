@@ -199,6 +199,8 @@ pub struct Tape {
     tables: Vec<Vec<f64>>,
     guards: Vec<Guard>,
     lost: u64,
+    /// No param gets lost ([`trace_all`]).
+    keeps: bool,
     /// The code that lost each param, for a message.
     why: HashMap<usize, String>,
 }
@@ -220,6 +222,21 @@ thread_local! {
 /// Run `f` with a tape. `params` holds the name and the value of each live param, and
 /// `f` gets them as marked numbers in the same order.
 pub fn trace<T>(params: &[(String, f64)], f: impl FnOnce(Vec<Num>) -> T) -> (T, Tape) {
+    trace_with(params, false, f)
+}
+
+/// [`trace`] with no refusal: a param that some code reads as a plain number stays live. The
+/// program of a node that comes after such a read can be WRONG. So the caller compares each
+/// program with compiles that have no trace.
+pub fn trace_all<T>(params: &[(String, f64)], f: impl FnOnce(Vec<Num>) -> T) -> (T, Tape) {
+    trace_with(params, true, f)
+}
+
+fn trace_with<T>(
+    params: &[(String, f64)],
+    keeps: bool,
+    f: impl FnOnce(Vec<Num>) -> T,
+) -> (T, Tape) {
     assert!(
         params.len() <= MAX_PARAMS,
         "a trace holds {MAX_PARAMS} params"
@@ -234,6 +251,7 @@ pub fn trace<T>(params: &[(String, f64)], f: impl FnOnce(Vec<Num>) -> T) -> (T, 
         tables: Vec::new(),
         guards: Vec::new(),
         lost: 0,
+        keeps,
         why: HashMap::new(),
     };
     let nums = (params.iter().enumerate())
@@ -331,7 +349,7 @@ impl Tape {
         if !self.live(a.0) && !self.live(bt) {
             return 0;
         }
-        if self.nodes.len() > MAX_NODES {
+        if self.nodes.len() > if self.keeps { MAX_NODES / 8 } else { MAX_NODES } {
             self.lose(a.0, "the tape is full");
             self.lose(bt, "the tape is full");
             return 0;
@@ -365,7 +383,7 @@ impl Tape {
     }
 
     fn lose(&mut self, t: u32, why: &str) {
-        if t == 0 {
+        if t == 0 || self.keeps {
             return;
         }
         let new = self.at(t).mask & !self.lost;
