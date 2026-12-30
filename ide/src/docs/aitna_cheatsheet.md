@@ -12,6 +12,10 @@ on: it is not an exhaustive account of the operational semantics, and it does no
 describe implementation detail an author does not need. Full detail is in the
 cited sections.
 
+**Materials, textures, wood, glass, wear, decals and `fracture`: read the pages of
+[docs/language/index.md](../docs/language/index.md) first.** They are short, and each has a program that
+works. If you cannot open them, read the section "Materials & textures" near the end of this file. One read may stop before it.
+
 If you cannot find an answer here that an author needs, that is a defect in this
 document — fix it here, or file it in `AUTHORING_ISSUES.md`.
 
@@ -120,7 +124,7 @@ CONTAIN the chain/rail gets the same `rotx(0.25◌)` first.
 its own axis and leaves it vertical), along `+Y` use `|> rotx(0.25◌)`. (A joint
 anchored on `part @ axis` then tracks whichever way the part actually points.)
 `cube`/`prism`/`cone`/`cyl`/`box` are full
-`Solid{Field,Faces,Edges}`; `sphere` is `Solid{Field}` only (no
+`Solid{Faces,Edges}`; `sphere` is a bare `Solid` (no
 faces/edges to select). The core solids (`cube box cyl cone prism sphere`) also
 take **colon-named** args for clarity, in any order — `cyl(radius:0.3, height:1)`,
 `cone(radius_base:0.5, height:1.2, radius_top:0.2)` (taper optional), `box(min:(…), max:(…))` —
@@ -145,7 +149,7 @@ rotate(a, (x,y,z))           part |> rotate(pi/2, (0,0,1))      rotate angle a a
 rotate(a, <frame>)           lid |> rotate(deg(30), hinge_seat)  rotate about the frame's AXIS LINE
                             (pivot = F.origin, axis = F.normal — the same (pivot, axis) a joint reads;
                             "seat here, tilted a off the face normal" is one call, no trig)
-scale((x,y,z))                part |> scale((1,1,2))            uniform keeps Field; non-uniform drops it
+scale((x,y,z))                part |> scale((1,1,2))            one factor, or one for each axis
                             scales the LENGTHS too: extrude(1) |> scale(0.5) is 0.5 high, and a bevel shrinks.
                             To keep a length, write it after: scale(0.5) |> bevel(0.01)
                             transforms act on ANY geometry value — a Path too:
@@ -198,7 +202,6 @@ local swing plane, rotated to its compass position.
 
 | facet | example — needs / adds / drops |
 |---|---|
-| `Field` | no head needs it: `smoothmin` and `weld(g, fillet: r)` take each solid · `field(s)` adds it · a stretch drops it |
 | `Faces` | `surface`/`loft`/`faces(s)` need it · `smoothmin` has none |
 | `Edges` | `edges(s)` → `[Path]` · selective `bevel` needs it |
 | `Planar` | `extrude`/`fuse`/`inset` need it (a flat region) |
@@ -254,9 +257,10 @@ revolve   prof |> revolve(tau)                 lathes the profile about world +Z
             planarity and stays legal, as does a bare 2-tuple.
             Author the
             profile as a `polyline`/`catmull` of `(radius, 0, height)` points in the XZ plane — these KEEP z. A
-            CLOSED loop of points (trace outer wall up, across the rim, inner wall down, floor) lathes a SOLID
-            thin wall + floor; an OPEN silhouette lathes a bare shell (add `|> thicken(t)` for a wall). E.g. a cup:
-            `polyline([(0.05,0,0),(0.06,0,0),(0.06,0,0.09),(0.053,0,0.09),(0.053,0,0.012),(0.05,0,0.012)]) |> revolve(tau)`.
+            line of points that starts AND ends on the axis (outer wall up, across the rim, inner wall down, floor)
+            lathes a closed wall + floor; an OPEN silhouette lathes a bare shell (add `|> thicken(t)` for a wall). E.g. a cup:
+            `polyline([(0,0,0),(0.06,0,0),(0.06,0,0.09),(0.053,0,0.09),(0.053,0,0.012),(0,0,0.012)]) |> revolve(tau)`.
+            With no point at x = 0 the bottom has a hole.
 loft      loft(profA, profB)                   two profiles, joined by a STRAIGHT wall. BOTH filled
             Surfaces → capped Solid; two closed loops with at least one Path outline → uncapped tube; two OPEN Paths → an open SHEET
             (`thicken` for a panel). TOPOLOGY must agree (both open, or both closed loops) else E-CAP.
@@ -581,7 +585,7 @@ fracture  solid |> fracture(dist:grid, nx:4, ny:1, nz:2, gap:0.02)              
             rock, diced masonry/blocks. (Reach for `panel` for RAISED plating on a face; `fracture` genuinely SPLITS a solid.)
             ⚠ `panel`/`inset`/`fracture` take EVERY setting BY NAME — `panel(depth:0.2)`, never a bare positional
             (a bare positional is dropped, depth silently stays 0.04 → E-ARG flags it now). Only the piped subject is positional.
-coerce    field(solidExpr)  ·  hull(a, b, …)          (`mesh(…)` is E-UNBUILT: use the solid itself)
+coerce    hull(a, b, …)          (`mesh(…)` and `field(…)` are errors: use the solid itself)
 ```
 
 A per-element shape op (`bevel`/`round`/`offset`/`extrude`/`thicken`/`shell`/
@@ -879,7 +883,7 @@ weld(blobs, fillet:0.2)  ∪-fold with a rolling-ball FILLET on the seams (fille
 smoothmin(a, b, k:0.2)   organic smooth-min BLEND of two solids — the join bulges
                          (k = smoothness, NOT a radius; ≠ weld's fillet). A stretched sphere is a
                          good piece: `sphere(0.5) |> scale((1, 2, 1))`. Each solid is a legal operand,
-                         also a `loft`, a cut or a bevelled box, with no `field(…)` round it.
+                         also a `loft`, a cut or a bevelled box.
                          With no `k:` it is 0.05, and `k: 0` is the plain union.
                          `k` is a length: two flat faces join across a gap of up to `k/2`. For
                          fingers that must not web, keep `k` below twice the gap. For more pieces,
@@ -1367,7 +1371,8 @@ animate animate spin loop · animate aperture over 0..1 pingpong · animate tilt
         naturally an animation channel, a geometry param bakes at build so it can't be one.
         A baked clip (GLB export, tracks) uses the slider values of the build for every OTHER
         param, so `-> az = swivel * k` with `k` at 2 bakes twice the turn.
-        MATERIAL (appearance) channels ARE animatable — a `param` fed into a `finish` material's
+        MATERIAL (appearance) channels ARE animatable in a Blender render and the live view, but NOT in a
+        GLB: the export keeps the value at rest and says `W-ANIM-MATERIAL` — a `param` fed into a `finish` material's
         base_colour / emission / emission_strength / alpha / metallic / roughness pulses over the
         frame range (the renderer keyframes the shading node input per frame; no mesh rebuild, so it
         composes natively with the rig — a pulsing light on a spinning part). Spelling is the SAME
@@ -1615,7 +1620,7 @@ let brushed: Material = material(base_colour:(0.62,0.64,0.68), metallic:1.0,
   normal:(texture(pattern:wave, pitch:0.006, range:(0,1.0))))    # a brush line every 6mm
 let cast: Material = material(base_colour:(0.42,0.43,0.46), metallic:0.85, roughness:0.55,
   normal:(texture(pattern:voronoi, pitch:0.01, range:(0,2.2))))  # hammer cells every 1cm
-let glass: Material = material(base_colour:(0.3,0.5,0.7), roughness:0.05, transmission:0.9, ior:1.45, alpha:0.4)
+let glass: Material = material(base_colour:(0.3,0.5,0.7), roughness:0.03, transmission:1.0, ior:1.5)   # no `alpha:`: it makes glass milky
 let glow:  Material = material(base_colour:(0.9,0.4,0.1), emission:(1,0.4,0.1), emission_strength:6)
 # A material is baked at build from the param REST values, BUT a channel fed by an `animate`d
 # param pulses over the frame range (blinking beacon, colour shift — see `animate`). Every
@@ -1782,7 +1787,9 @@ asset = shape {
                                            #   procedural pattern is SOLID in all three: a
                                            #   field of the part's position, with no seam.
   finish (cylindrical(axis:(0,0,1)) on tank) with:grid uv:chart  # chart = the region's OWN surface UVs:
-                                           #   geometry-following, seam-correct wrap around a wall,
+                                           #   geometry-following, seam-correct wrap around a wall.
+                                           #   The target must be ONE face or wall: on a whole box it
+                                           #   does nothing, with no message (AF-383);
                                            #   square tiles (metric tier = any flat face/cap + cylinder
                                            #   wall). Falls back to box on tubes/boolean faces
                                            #   (in metres on a loft, sweep or revolve). Prefer
@@ -1807,7 +1814,7 @@ asset = shape {
   `spherical` / `tubular` name the same face family whether you MOUNT on it
   (`… on (cylindrical on s …)`) or FINISH it (`finish (cylindrical on s …) with:m`) —
   one registry, so anything mountable is paintable and vice versa.
-- **`finish <array> with:[m0, m1, …]`** colours an array part's COPIES per element,
+- **`finish <array> with:[m0, m1, …]`** (the whole array: on a face selector only `m0` is used, AF-384) colours an array part's COPIES per element,
   CYCLING the list to cover them all: `finish buttons with:[lit, dim]` alternates,
   `with:[a,b,c]` over a ring of 8 repeats a,b,c,a,b,c,a,b. A list **as long as the
   array** names every element exactly (the "one hero element" case); a **shorter** list
@@ -1872,7 +1879,7 @@ asset = shape {
   rest keep the next-less-specific finish. (A bare un-thickened `double_sided` is one
   face shown both ways — `.back` needs a `thicken`/`extrude` to have its own geometry.)
   These selectors resolve against the *realized mesh*, so they work on `sphere`/`cone`/
-  `cyl` even though those `Field`-only solids don't expose the `Faces` facet to the
+  `cyl` even though a `sphere` doesn't expose the `Faces` facet to the
   type system. `axis:` is OPTIONAL for `spherical` (a sphere has no axis; the whole
   surface is selected either way) and defaults to `(0,0,1)` for `cylindrical`/`conical`.
   A region finish that resolves to ZERO faces paints nothing and warns **`W-FINISH-EMPTY`**
@@ -2255,8 +2262,7 @@ Scalar functions (all return a number, usable in any coordinate/size expression)
 `min` and `max` take two or more numbers and read them all: `max(a, b, c)`. `atan2` and
 `mod` take two, and the others take one. Another count is `E-ARG`. (`mod(x, n)`
 = x wrapped into `[0, n)` — the prefix modulo for tiling/texture coords; there is no
-infix `%`.) `min` and `max` take exactly TWO values: a third one is dropped with no
-diagnostic (AF-100), so write `max(max(a, b), c)`. `floor`/`ceil` round toward −∞/+∞ and are the explicit way to do
+infix `%`.) `floor`/`ceil` round toward −∞/+∞ and are the explicit way to do
 integer-ish work: `Index` is a KIND, not an integer type, so an ordinal is an exact
 whole number in the ordinary numeric tower (DECISIONS.md). There is no `trunc` — it
 equals `floor` on a non-negative ordinal and DISAGREES on the negatives you actually
