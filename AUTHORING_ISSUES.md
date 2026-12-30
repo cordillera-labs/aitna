@@ -7017,7 +7017,19 @@ names that it has. The sort after `:` of a `fn` is checked at the `fn`. `E-CONST
 
 **Kind:** a clip that is empty, with no message · Rust only · found by the picture of `together/turrets-on-one-port` (2026-12-30)
 
-**STATUS — OPEN, untriaged.** The cheatsheet says that a sub-shape's own `animate` rides its instances.
+**STATUS — FIXED (2026-12-30).** `rust/aitna-wasm/tests/nested_motion.rs`, `nested_motion_probe`. The cheatsheet says that a
+sub-shape's own `animate` rides its instances.
+
+The Rust kernel read the `animate` lines of the shapes that the outermost body names, and then took each joint of the
+assembly whose name has the same END. So it had a second fault: with `part q = u()` and `part r = w()`, where `w` has
+a joint of the same name and no `animate` line, `r` moved too.
+
+The compile now puts the line on the joint, as the Python kernel does, and each instance copies its joints. Depth, the
+scope of a module, a layout and a choice of a shape then need no rule of their own.
+
+No gate saw it, because no program of the corpus had an animated unit at depth two. No committed model changes.
+
+**The finding, as filed:**
 
 ```
 u = shape {
@@ -7149,25 +7161,6 @@ correct since AF-395. Operational semantics §9.3 says that a slider value reach
 
 **Proposed fix.** Evaluate the `animate` lines with the params of the build. For an instance, use the
 arguments of the instance.
-
-## AF-416 — a unit two levels down loses its animation
-
-**Kind:** a silent loss of motion, and a motion that nobody wrote · the Rust kernel only, in 0.2.0 · found with the
-language docs (2026-12-30)
-
-**STATUS — FIXED (2026-12-30).** `rust/aitna-wasm/tests/nested_motion.rs`, `nested_motion_probe`.
-
-`u` has a joint with an `animate` line, `m` holds `u()`, `s` holds `m()`. The export of `m` moves, and the export
-of `s` had no clip and no message. The Python kernel was correct.
-
-The Rust kernel read the `animate` lines of the shapes that the outermost body names, and then took each joint of the
-assembly whose name has the same END. So it had a second fault: with `part q = u()` and `part r = w()`, where `w` has
-a joint of the same name and no `animate` line, `r` moved too.
-
-The compile now puts the line on the joint, as the Python kernel does, and each instance copies its joints. Depth, the
-scope of a module, a layout and a choice of a shape then need no rule of their own.
-
-No gate saw it, because no program of the corpus had an animated unit at depth two. No committed model changes.
 
 ## AF-419 — the review moves a joint that the clip leaves still
 
