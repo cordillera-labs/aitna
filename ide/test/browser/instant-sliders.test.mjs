@@ -15,17 +15,18 @@ const open = async (page, name, slider) => {
 };
 
 // Move the slider of the Variants tab to the fraction `u` of its interval, as a drag does,
-// and read the model two frames later. No build can finish in that time.
+// and read the model two frames later. The build starts after a pause of 300 ms, so a slow machine can draw two
+// frames in a longer time, and `builds` then says nothing (null).
 const drag = (page, name, u) => page.evaluate(async ([param, at]) => {
   const t = window.__ideTest;
   const frame = () => new Promise((r) => requestAnimationFrame(r));
   const range = document.querySelector(`.variant-slider[data-param="${param}"]`);
-  const builds = t.pipelineTimings().length;
+  const builds = t.pipelineTimings().length, start = performance.now();
   range.value = String(Number(range.min) + (range.max - range.min) * at);
   range.dispatchEvent(new Event("input", { bubbles: true }));
   await frame();
   await frame();
-  return { ...window.read(), builds: t.pipelineTimings().length - builds,
+  return { ...window.read(), builds: performance.now() - start < 300 ? t.pipelineTimings().length - builds : null,
     shown: t.instantTest().shown, badge: document.getElementById("render-state").textContent };
 }, [name, u]);
 
@@ -68,7 +69,7 @@ test("a slider of a motion moves the parts at once, and the clock runs on", asyn
   let last;
   for (const u of [0.2, 0.5, 0.85]) {
     last = await drag(page, "z", u);
-    assert.equal(last.builds, 0, "no build ran");
+    assert.ok(!last.builds, "no build ran");
     assert.ok(last.shown);
   }
   assert.ok(distance(start.places, last.places) > 1e-3, "the parts moved");
@@ -97,7 +98,7 @@ test("a slider of a material writes the numbers that the build writes", async (t
   const seen = [];
   for (const [param, u] of [["paint_hue", 0.15], ["wear", 0.8]]) {
     const now = await drag(page, param, u);
-    assert.equal(now.builds, 0);
+    assert.ok(!now.builds);
     assert.ok(now.shown);
     assert.ok(distance(seen.at(-1)?.materials ?? start.materials, now.materials) > 1e-3);
     seen.push(now);
