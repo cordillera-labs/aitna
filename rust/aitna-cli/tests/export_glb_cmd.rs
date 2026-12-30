@@ -877,10 +877,10 @@ fn a_decal_shows_its_picture() {
         let i = ((img.h / 2 * img.w + x) * 3) as usize;
         [img.rgb[i], img.rgb[i + 1], img.rgb[i + 2]]
     };
-    // on a flat face the picture runs against the `u` of the footprint
+    // the picture is not mirrored: its left side is at the left of the footprint
     assert_eq!(
         (texel(img.w / 4), texel(img.w * 3 / 4)),
-        ([0, 0, 200], [200, 0, 0])
+        ([200, 0, 0], [0, 0, 200])
     );
 }
 
@@ -1124,4 +1124,35 @@ fn a_brushed_metal_holds_each_line_in_a_strip() {
         "{bake}"
     );
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A param that leaves its domain in motion loses the whole clip. The file would stand still,
+/// so the export names the reason and writes nothing.
+#[test]
+fn a_clip_that_cannot_be_baked_stops_the_export() {
+    let chain = |domain: &str| {
+        format!(
+            "let track: Path = rect(1)
+link = shape {{
+  param u: ratio {domain}= 0
+  part bead = cube(0.05)
+  joint run = travel bead to:track -> t = u
+}}
+belt = shape {{
+  param phase: ratio in 0..1 = 0
+  part links = map(count: 8) of {{ i: index -> link(u: phase + i / 8) }}
+  animate phase loop period: 4
+}}"
+        )
+    };
+    let (ok, err, file) = export_source("lost_clip", &chain("in 0..1 "), &[]);
+    assert!(!ok && file.is_none(), "{err}");
+    assert!(
+        err.contains("E-CONSTR: param `u` of shape `link`") && err.contains("no file is written"),
+        "{err}"
+    );
+    let (ok, err, file) = export_source("kept_clip", &chain(""), &[]);
+    let (doc, _) = glb_json(&file.expect("a file"));
+    let moves = doc["animations"][0]["channels"].as_array().unwrap().len();
+    assert!(ok && moves == 16, "{moves} channels: {err}");
 }
