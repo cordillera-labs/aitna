@@ -1,0 +1,23 @@
+# Night control box: matte black housing, three round lamps, a yellow and black stripe.
+# Sizes in metres. Front faces +Y.
+
+let matte: Material = material(base_colour:(0.02, 0.02, 0.02), metallic:0.0, roughness:0.9)
+let red_lamp: Material = material(base_colour:(0.8, 0.02, 0.02), emission:(1, 0, 0), emission_strength:4)
+let amber_lamp: Material = material(base_colour:(0.9, 0.4, 0.02), emission:(1, 0.45, 0), emission_strength:4)
+let green_lamp: Material = material(base_colour:(0.02, 0.8, 0.1), emission:(0, 1, 0.2), emission_strength:4)
+
+night_control_box = shape {
+  part body = box((-0.15, -0.08, 0), (0.15, 0.08, 0.16))
+  surface front_face = planar(normal:(0, 1, 0)) on body
+  surface stripe = quad(0.30, 0.035) on front_face @ center
+
+  part lamp_red   = cyl(0.025, 0.02) |> rotx(pi/2) |> move((-0.09, 0.09, 0.125))
+  part lamp_amber = cyl(0.025, 0.02) |> rotx(pi/2) |> move((0, 0.09, 0.125))
+  part lamp_green = cyl(0.025, 0.02) |> rotx(pi/2) |> move((0.09, 0.09, 0.125))
+
+  finish body with:matte
+  finish stripe with:texture(pattern:checker, scale:10, colours:[(0.9, 0.7, 0.0), (0.02, 0.02, 0.02)])
+  finish lamp_red with:red_lamp
+  finish lamp_amber with:amber_lamp
+  finish lamp_green with:green_lamp
+}

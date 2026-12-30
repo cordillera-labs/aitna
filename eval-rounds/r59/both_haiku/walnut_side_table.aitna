@@ -1,0 +1,37 @@
+let trunk: Frame = frame(origin: (0, 0.02, -0.03), normal: (1, 0.04, 0.02))
+let wander: Texture = 1.6 * remap(pattern(noise, pitch: 0.09, stretch: 5, frame: trunk), -1, 1)
+let year: Texture = smoothstep(pattern(rings, pitch: 0.008, frame: trunk, phase: wander), 0.3, 0.95)
+let fibre: Texture = smoothstep(pattern(noise, pitch: 0.0014, stretch: 30, frame: trunk), 0.42, 0.66)
+fn wood(early: Vec3, late: Vec3): Material = material(roughness: 0.4 + 0.2 * fibre,
+  base_colour: mix(early, late, mask: 0.8 * year) * (1 - 0.4 * fibre))
+
+let walnut: Material = wood((0.17, 0.075, 0.033), (0.05, 0.02, 0.01))
+let maple: Material = wood((0.72, 0.48, 0.26), (0.5, 0.28, 0.12))
+
+walnut_side_table = shape {
+  # Top: 0.6 m x 0.4 m x 0.04 m, its upper face at z = 0.72.
+  let top_slab: Solid = cube((0.6, 0.4, 0.04)) |> move((0, 0, 0.7))
+
+  # Groove: a rounded-free rectangular ring, 4 mm deep, 3 cm inside the edge.
+  let groove_ring: Surface = quad(0.54, 0.34) ∖ quad(0.5, 0.3)
+  let groove: Solid = groove_ring |> extrude(0.014) |> move((0, 0, 0.716))
+
+  # Pale line: the same ring, filling the groove exactly, flush with the top.
+  let line: Solid = groove_ring |> extrude(0.004) |> move((0, 0, 0.716))
+
+  part top = top_slab ∖ groove
+  part pale_line = line
+  finish pale_line with: maple
+
+  # Four square legs, 4 cm square, inset 1 cm from the top edges.
+  part leg_fl = cube((0.04, 0.04, 0.68)) |> move((0.27, 0.17, 0.34))
+  part leg_fr = cube((0.04, 0.04, 0.68)) |> move((0.27, -0.17, 0.34))
+  part leg_bl = cube((0.04, 0.04, 0.68)) |> move((-0.27, 0.17, 0.34))
+  part leg_br = cube((0.04, 0.04, 0.68)) |> move((-0.27, -0.17, 0.34))
+
+  finish top with: walnut
+  finish leg_fl with: walnut
+  finish leg_fr with: walnut
+  finish leg_bl with: walnut
+  finish leg_br with: walnut
+}
