@@ -2336,6 +2336,35 @@ its own entry, not as a pun on `*`.
 refusal is loud, so any author who wants an accidental arm will surface
 immediately with a clear E-SORT in hand.
 
+## A prefix minus is a multiplication by -1, and it touches its operand (RULED 2026-12-30)
+
+The rule holds for each sort that has the multiplication, and not for vectors alone, so an author learns it once.
+The sign always touches its operand.
+
+- **One law.** `-x` is `x * -1` on each sort that `*` scales by a number: the numeric sorts, `Vec`, `Range`
+  and `Texture`. Both kernels lower it to the multiplication, so no sort has a second rule. Another sort is
+  `E-SORT` in the checker. Before this, `-v` and `-cube(1)` passed the checker and stopped the export.
+- **This changes ruling R5 of the texture sort** for one point: `-t` was `E-SORT`, with `-1 * t` as the repair.
+- **It adds no arm to the table of vector arithmetic** (the entry above): `Vec × Scalar` is in it.
+- **The operand is glued.** The parser refuses `- x`. An infix minus takes each spacing. A space never
+  selects one of two meanings: with a left operand the sign is infix, and with none it is prefix.
+- **Measured.** The repo has 1,275 `.aitna` files with 10,797 prefix minuses, and none has a space. So no
+  program moves.
+
+## One number is no vector, a `ring` has a radius and a `mirror` has a plane (RULED 2026-12-30)
+
+A call that builds something other than what it says, with no message, is an error with its repair.
+
+- **One number is no vector.** `move(1)` moved by `(1, 1, 1)`, and `frame(normal: 1)` had the diagonal as its
+  direction. `vocab.VECTOR_ARGS` lists each vector of a built-in head, and one number there is `E-SORT` in both
+  checkers. In both builds `_v3` and `Val::v3` refuse a number, so no argument can bring the rule back in silence.
+- **One number stays legal where it is a uniform size or step:** `scale(2)`, `cube(1)`, the `gap:` of a `grid`,
+  and each length or coordinate of a layout on a face or along a path.
+- **`ring` needs `radius:`** (`E-ARG`). Without it each copy was in one place. A `radial` with no radius is legal:
+  its copies turn about the axis.
+- **`mirror` needs its plane** (`E-ARG`). `mirror()` and `mirror(1)` reflected in `x`, a plane that nobody gave.
+- **Measured.** No program of the repo uses one of the three, so no program moves.
+
 ## The lean build tier is retired — one crate, one build, serde required (RATIFIED 2026-08-02)
 
 **Decision.** `aitna-core`'s `serde` feature is deleted; `serde`/`serde_json`

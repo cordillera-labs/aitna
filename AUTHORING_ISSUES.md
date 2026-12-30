@@ -6925,8 +6925,9 @@ Until then, a warning at the `finish` of the decal.
 are angles; both checkers and both builds read them. A missing `count:`, `offset:`, `on`, `of { … }` or point of an `elbow`
 is `E-ARG`, a size that is no number and a wrong profile are `E-SORT` or `E-CAP`, and a plain number beyond one turn is
 `W-RANGE`, with both repairs in its text. A rule on 811 files gave one hit, a true mistake (`segment_fields_probe`).
-OPEN, for a ruling: `connect(low, high)` with no `with strut(…)` has a default bar, and `truss_probe` uses it; also
-`ring(count: 6)` with no `radius:`, `move(1)` and `mirror()` with no axis.
+`connect(low, high)` with no `with strut(…)` stays legal: it has a default bar, and `truss_probe` uses it. The last
+three have a ruling of 2026-12-30: `ring(count: 6)` with no `radius:` and `mirror()` with no axis are `E-ARG`, and one number where
+a vector goes, as in `move(1)`, is `E-SORT` (DECISIONS, "One number is no vector").
 
 As it was: each line is `part p = …` in a shape. Both checkers accept it.
 
@@ -6945,6 +6946,57 @@ not for a literal of a transform.
 
 **Proposed fix.** `E-SORT` for the first three, `E-ARG` for a missing `on`, `offset:` or `with`, and `W-RANGE` for a literal angle beyond
 one turn, with "write `30°`".
+
+## AF-420 — two parts with one name pass both checkers
+
+**STATUS — FIXED (2026-12-30).** A second declaration of a name in one file, one shape or one block is `E-BIND` in both
+checkers, for each kind: `part`, `let`, `param`, `anchor`, `surface`, `fn`, `shape` and an import name. The last one won with
+no message. The joints have names of their own, so `joint lid = hinge lid …` stays legal. No program of the repo has a name
+twice.
+
+```aitna
+m = shape {
+  part body = cube(1)
+  part body = sphere(0.1) |> move((3, 0, 0))
+}
+```
+
+## AF-421 — `cube(0.1) |> double_sided` passes both checkers and does nothing
+
+**STATUS — FIXED (2026-12-30).** `double_sided` of a value that is no Surface is `E-SORT` in both checkers. A solid shows its
+outside from each direction, so the repair is to remove the call.
+
+## AF-414 — `.up` of a frame passes both checkers and does not build in a texture
+
+**Kind:** the checkers accept what the kernel refuses · found with the woods of the standard library (2026-12-30)
+
+**STATUS — FIXED (2026-12-30).** `.normal`, `.up` and `.right` of a Frame give their direction where a vector is needed, in
+both kernels: in the `frame:` of a texture, in `move`, in `rotate` and in arithmetic. The Rust kernel refused each of them. The
+Python kernel read the ORIGIN of the frame in place of the direction, with no message. A joint still reads the whole line.
+A prefix `-` of a vector passed both checkers too and did not build. It builds now: `-v` is `v * -1`.
+
+```aitna
+let trunk: Frame = frame(origin: (0, 0, 0), normal: (1, 0, 0))
+m = shape {
+  part a = cube(1)
+  finish a with: texture(pattern: noise, pitch: 0.1, stretch: 4, frame: frame(origin: trunk.origin, normal: trunk.up))
+}
+```
+
+## AF-399 — an axis word in `rotate(angle, x)` passes both checkers and does not build
+
+**Kind:** the checkers accept what the kernel refuses · found with a crate for the page of `break` (2026-12-30)
+
+**STATUS — FIXED (2026-12-30).** The axis of `rotate` is a vector or a Frame; another sort is `E-SORT` in both checkers and
+both builds, with the repair for the word: "write `rotx(angle)` or `rotate(angle, (1, 0, 0))`". The same check covers
+`rotate(0.25◌, 1)`, which turned about `(1, 1, 1)` with no message. A `let x = (0, 0, 1)` stays legal. `connect` of two
+values that are no FrameSets had the same defect: the export stopped, and the checkers said nothing. It is `E-SORT` too.
+
+```aitna
+m = shape {
+  part a = cube((1, 0.1, 0.1)) |> rotate(0.25◌, x)
+}
+```
 
 ## AF-311 — `faces(s, normal: …)` also takes the facets of a round wall
 
@@ -7365,29 +7417,6 @@ s = shape {
 
 Both checkers say OK. With `to: (catmull([(0, 0, 0), (0.1, 0.05, 0), (0.2, 0, 0)]))` in place of the name, both give `I-TRAVEL`. A slide on a curve moves
 straight, so the author sees a wrong motion and no reason. **Proposed fix.** The rule reads through a `let`, as the naming law says.
-
-## AF-420 — two parts with one name pass both checkers
-
-**Kind:** a check that is not made · both checkers · found with the page of the first shape (2026-12-30)
-
-**STATUS — OPEN, untriaged.**
-
-```
-s = shape {
-  part body = cube(1)
-  part body = sphere(0.1) |> move((3, 0, 0))
-}
-```
-
-Both checkers say OK. The GLB has two nodes with the name `body`. A `finish body`, a `joint … body` or an `attach` then has two parts to choose
-from, and a script of an engine does too. **Proposed fix.** `E-NAME` at the second `part`, with the line of the first one.
-
-## AF-421 — `double_sided` takes a solid
-
-**Kind:** a check that is not made · both checkers · found with the page of the two sides (2026-12-30)
-
-**STATUS — OPEN, untriaged.** `part p = cube(0.1) |> double_sided` checks with no message, and the export writes a plain cube. A solid has no front and no
-back, so the word does nothing. **Proposed fix.** `E-SORT`: a `Surface` is needed; for one side of a solid, `planar(normal: …) on p`.
 
 ## AF-419 — the review moves a joint that the clip leaves still
 
