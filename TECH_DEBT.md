@@ -2997,8 +2997,10 @@ does not hold a contract.
 ## `--texel-size` is in the Rust exporter only (2026-12-29)
 
 `aitna export glb --texel-size LENGTH` lays out the raster by a texel length
-(`atlas::Atlas::layout_texel`). `aitna/bpy/bake.py`, the Python twin of the bake, has that layout and
-the automatic size (`auto_layout`), and no option for a texel length.
+(`atlas::Atlas::layout_texel`). `aitna/bpy/bake.py`, the Python twin of the bake, has the
+same layouts and no option for a texel length. It does not measure the loss of
+`rust/aitna-core/src/raster_budget.rs`: a caller gives it the sizes of the exporter (`bake.SIZES`), and without
+them a raster has at most 1024 px.
 Blender renders the pattern itself and needs no raster, so its picture does not change.
 
 **Exit:** port `density_texel` to `bake.py`, and give `texture_equiv.py` a
@@ -3101,3 +3103,10 @@ that rule removes the limit too.
 `ide/src/history/changes.js` finds the statements with a regular expression, so a label can be
 vague ("changed body") or name a helper shape without its shape. The label is only text, and
 the comparison shows the exact lines. Exit: the core answers a list of changed statements.
+
+## About 80 goldens hold more digits than a bake writes now (2026-12-29)
+
+The code that writes the review and mesh goldens rounds its numbers, and the files were baked before that. A
+bake of 2026-12-29 changed `0.05000000177` to `0.05` in models that nobody changed. The gates compare with a
+tolerance, so both forms pass. The files stay as they are. **Exit:** the next full bake shows them all in its
+diff. Commit them alone, after a check that each number is equal within 1e-6.

@@ -8,7 +8,7 @@
 # Modelled base-up from z = 0; barrels point +Y (forward).  cyl/cone/prism are
 # CENTRED on the origin, so each is placed by its centre; boxes take corners.
 cannon = shape {
-  param yaw: angle in 0..tau = 0
+  param yaw: angle = 0
   param pitch: angle in -0.2..0.9 = 0.25
   # fixed ring_pose seated on the host hull (z 0..0.05), no motion.
   let ring_pose: Solid = cyl(0.22, 0.05) |> move((0, 0, 0.025))

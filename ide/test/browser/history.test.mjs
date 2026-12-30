@@ -664,3 +664,41 @@ test("300 versions stay fast", TIMEOUT, async (t) => {
   t.diagnostic(`one version ${ms.commit.toFixed(1)} ms (worst ${ms.worst.toFixed(1)}), the tab opens in ${ms.open.toFixed(0)} ms`);
   assert.ok(ms.commit < 100 && ms.open < 500, JSON.stringify(ms));
 });
+
+// Versions from before the language refused such a value (AF-31).
+const LEG = "leg = shape {\n  param n: count in <3, 4, 6> = 4\n  part post = prism(n, 0.1, 1)\n}\n";
+const STOOL = `${LEG}cup = shape {\n  param k: count in 3..9 = 4\n  part body = leg(n: k)\n}\n`;
+for (const [what, text, params, error] of [
+  ["its own domain", CUP, { bulge: 3 }, /bulge = 3 is outside its domain: 0\.\.1/],
+  ["the domain of an instance", STOOL, { k: 5 }, /E-CONSTR: param `n` of shape `leg` is 5/],
+  ["a domain in the text", STOOL.replace("n: k", "n: 5"), {}, /E-CONSTR: param `n` of shape `leg` is 5/],
+]) {
+  test(`an old version with a value outside ${what} shows the error and keeps its text`, TIMEOUT, async (t) => {
+    const page = await harness.newPage(t);
+    await openCup(page);
+    const old = await ide(page, async (state) => {
+      const h = window.__ideTest.history;
+      return (await h.api().record(h.handle(), { ...state, files: {} }, {}, { move: false })).id;
+    }, { source: text, params });
+    const same = async () => {
+      await page.waitForFunction((pattern) => [document.getElementById("pill-build").title,
+        ...window.__ideTest.getState().errors].some((line) => new RegExp(pattern).test(line)), error.source, { timeout: 60_000 });
+      const now = await history(page);
+      assert.deepEqual([await source(page), now.params, now.current, now.versions.length], [text, params, old, 2]);
+    };
+    await continueFrom(page, old);
+    await same();
+    await page.reload({ waitUntil: "load" });
+    await page.waitForFunction(() => window.__ideTest?.history?.handle()?.versions.size === 2);
+    await same();
+    // The way out: the control resets the value, or the person repairs the text.
+    if (Object.keys(params).length) {
+      await page.click("#mode-variants");
+      await page.click("#variant-params .variant-reset");
+    } else await type(page, STOOL);
+    await waitCount(page, 3);
+    const after = await history(page);
+    assert.deepEqual([after.versions[2].parents, after.params], [[old], {}]);
+    assert.equal((await ide(page, () => window.__ideTest.getState().asset.parts.length)) > 0, true);
+  });
+}

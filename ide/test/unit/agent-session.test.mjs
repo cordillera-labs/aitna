@@ -21,7 +21,8 @@ function fakeWorker(log = [], ms = 2) {
         ? [{ code: "E-NAME", severity: "error", line: 1, col: 1, msg: "no" }] : [] } };
       if (op === "ir") {
         const params = Object.fromEntries([...source.matchAll(/param (\w+) = (\S+)/g)]
-          .map(([, name, value]) => [name, { kind: "number", default: Number(value) }]));
+          .map(([, name, value]) => [name, { kind: "number", default: Number(value),
+            ...(source.includes("SMALL") ? { domain: [0, 1] } : {}) }]));
         return { value: { asset: { shape: "cup", params, channels: [], joints: [], parts: [] } } };
       }
       if (op === "edit") return { value: { source: `${source}\n# edited` } };
@@ -196,6 +197,18 @@ test("a failure and a cancel keep the last good version, and the others go on", 
   }
   assert.equal((await b.history.unfinished(b.handle, bad.agent.tip)).source, "BROKEN", "the text with the error stays beside it");
   assert.deepEqual([b.agents.count(), b.pool.stats().out, b.handle.held], [0, 0, 0]);
+});
+
+test("a value outside its domain makes no version, and the agent reads why and can set another one", async () => {
+  const b = await bench();                 // the version of the person holds size: 2
+  const small = `${START}\n# SMALL`;
+  const { agent, heard } = await b.start("x", [READ, write(small), ["set_params", { values: { size: 5 } }],
+    ["set_params", { values: { size: 0.5 } }], null]);
+  await agent.done;
+  assert.match(JSON.stringify(heard[1]), /E-CONSTR.*size = 2 is outside its domain: 0\.\.1/);
+  assert.match(heard[2].error, /size = 5 is outside its domain/);
+  assert.equal(heard[3].ok, true);
+  assert.deepEqual((await b.line(agent)).map((v) => [v.text, v.params]), [[small, { size: 0.5 }]]);
 });
 
 test("an agent with no version keeps its card until the person closes it", async () => {

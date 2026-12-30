@@ -19,7 +19,7 @@
  */
 import { editMessage, rewriteMessage } from "../core-edit.js";
 import { partWorlds, phaseOfValue, sweepValue } from "../pose.mjs";
-import { refuseValues } from "../sheet/sampler.js";
+import { refuseHeld, refuseValues } from "../sheet/sampler.js";
 import { describeVariant, variantParamsOf } from "../variants.js";
 import { createRevisions } from "./revisions.js";
 
@@ -67,10 +67,15 @@ export function createSession({ start, deps, controller = new AbortController() 
       const check = { parsed: checked.value.parsed !== false, diagnostics: checked.value.diagnostics || [] };
       if (isBroken(check)) return { check };
       const ir = await call({ op: "ir", ...job, params: now.params });
-      if (ir.ok) return { check, asset: ir.value.asset };
-      // The checker found nothing, and the compiler refused. The agent must read that too.
-      return { check: { ...check, diagnostics: [...check.diagnostics,
-        { code: "E-COMPILE", severity: "error", line: 0, col: 0, msg: ir.error }] } };
+      const asset = ir.ok ? ir.value.asset : null;
+      const refusal = asset ? refuseHeld(variantParamsOf(asset), now.params) : ir.error;
+      if (!refusal) return { check, asset };
+      // The checker found nothing, and the model refuses the values. The agent must read that too, and
+      // `model` names the params, so the agent can set another value.
+      const model = asset || (Object.keys(now.params).length
+        && (await call({ op: "ir", ...job, params: {} })).value?.asset);
+      return { model, check: { ...check, diagnostics: [...check.diagnostics,
+        { code: asset ? "E-CONSTR" : "E-COMPILE", severity: "error", line: 0, col: 0, msg: refusal }] } };
     });
     if (result.error) throw new Error(result.error);
     built = { key, ...result };
@@ -215,9 +220,9 @@ export function createSession({ start, deps, controller = new AbortController() 
       return { ok: true, joint, value: dofs[joint] };
     },
     async setParams(values) {
-      const { asset } = await compile();
-      if (!asset) return failed("Fix the checker errors first.");
-      const own = variantParamsOf(asset);
+      const { asset, model } = await compile();
+      if (!asset && !model) return failed("Fix the checker errors first.");
+      const own = variantParamsOf(asset || model);
       const refusal = refuseValues(own, locked, params, values);
       if (refusal) return failed(refusal);
       const was = Object.fromEntries(Object.keys(own).map((name) => [name, describeVariant(name, own[name], params).value]));
