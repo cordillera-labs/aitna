@@ -8308,6 +8308,116 @@ pub(crate) fn chart_mount_of(head: &Expr) -> Option<(&str, &Expr, &Expr)> {
     Some((name, arg.as_ref(), inner.as_ref()))
 }
 
+/// `linear(…) along path` → `(path, the call)`: a row on a path.
+pub(crate) fn rail_mount_of(head: &Expr) -> Option<(&Expr, &Expr)> {
+    match &head.kind {
+        ExprKind::Clause { word, head: inner, arg }
+            if word == "along" && call_head_name(inner) == Some("linear") =>
+        {
+            Some((arg, inner))
+        }
+        _ => None,
+    }
+}
+
+/// The frames of `linear(…) along path` (`evaluator.py::_rail_frames`): +X along the path, +Y
+/// to the left and +Z up. This is the frame of a ribbon that `sweep` makes from a flat section.
+/// `up:` keeps +Z on one direction, and `roll:` turns each copy about the path.
+fn rail_stamps(rail: &Expr, call: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
+    let ExprKind::Call { pos, named, .. } = &call.kind else {
+        return Err("`along` needs `linear(…)`".into());
+    };
+    if let Some(msg) = crate::signatures::along_error(named, true, false) {
+        return Err(msg);
+    }
+    let rail = env.rail_value(rail, "linear")?;
+    if matches!(rail, Geo::Edges { .. }) {
+        return Err("`linear … along` takes ONE path, and an edge selection can hold several. Name \
+                    one: `along (edges(…)[0])`"
+            .into());
+    }
+    let ch = crate::chart::rail_chart(&rail);
+    if !ch.charted {
+        return Err(format!("`linear … along`: {}", ch.reason));
+    }
+    let count = call_argx(call, 0, "count", Num::int(0), env)?.round_i64();
+    vocab::check_copies("linear", &[count])?;
+    let arg = |k: &str| named.iter().find(|(n, _)| n == k).map(|(_, e)| e);
+    let step = match pos.get(1).or_else(|| arg("offset")) {
+        None => None,
+        Some(e) => match env.eval(e)? {
+            Val::Vec(_) => return Err(crate::signatures::ALONG_OFFSET.into()),
+            v => Some(AxisSpec::Scalar(val_num(v)?)),
+        },
+    };
+    let closed = ch.domain_u == crate::chart::Domain::Periodic;
+    // the row is about the middle of the path, so it leaves an open path only when it is longer
+    let us = axis_positions(step, count, ch.e_u, true, 0.5, closed);
+    let lo = us.iter().copied().fold(f64::INFINITY, f64::min);
+    let hi = us.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    if hi - lo > 1.0 + 1e-9 {
+        return Err(format!(
+            "the row is {} long and its path is {} long. Use fewer copies or a smaller `offset:`, \
+             or give no `offset:` to fill the path",
+            crate::symmetry::three_digits((hi - lo) * ch.e_u),
+            crate::symmetry::three_digits(ch.e_u)
+        ));
+    }
+    let up = match arg("up") {
+        None => None,
+        Some(e) => Some(env.eval(e)?.v3()?),
+    };
+    let roll = call_arg(call, usize::MAX, "roll", 0.0, env)?;
+    let (c, s) = (libm::cos(roll), libm::sin(roll));
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let cross = |a: [f64; 3], b: [f64; 3]| {
+        [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+    };
+    let less = |a: [f64; 3], b: [f64; 3], k: f64| [a[0] - b[0] * k, a[1] - b[1] * k, a[2] - b[2] * k];
+    // `v` with the length 1, or None when it has no direction
+    let unit = |v: [f64; 3]| {
+        let n = dot(v, v).sqrt();
+        (n >= 1e-6).then(|| [v[0] / n, v[1] / n, v[2] / n])
+    };
+    us.into_iter()
+        .map(|u| {
+            if !u.is_finite() {
+                return Err(crate::eval::ERR_CHART_COORD_NONFINITE.to_string());
+            }
+            // the point and the direction are those of `path @ u`; the ribbon has the turn
+            let left = ch.sample(u, 0.5).3;
+            let (o, along) = crate::chart::path_point(&rail, u).ok_or("`linear … along` needs a path with a length")?;
+            let none = || {
+                format!(
+                    "the path runs along `up:` at {} of its length, so a copy there has no \
+                     direction. Give another `up:`, or none",
+                    crate::symmetry::three_digits(u)
+                )
+            };
+            let (x, mut y, mut z) = match up {
+                None => {
+                    let y = unit(less(left, along, dot(along, left))).ok_or_else(none)?;
+                    (along, y, cross(along, y))
+                }
+                Some(up) => {
+                    let z = unit(up).ok_or_else(none)?;
+                    let x = unit(less(along, z, dot(along, z))).ok_or_else(none)?;
+                    (x, cross(z, x), z)
+                }
+            };
+            if roll != 0.0 {
+                let turn = |a: [f64; 3], b: [f64; 3], s: f64| [0, 1, 2].map(|i| a[i] * c + b[i] * s);
+                (y, z) = (turn(y, z, s), turn(z, y, -s));
+            }
+            let rot = Mat4::of([
+                x[0], y[0], z[0], 0.0, x[1], y[1], z[1], 0.0, x[2], y[2], z[2], 0.0, 0.0, 0.0, 0.0,
+                1.0,
+            ]);
+            Ok(Mat4::translate(o).matmul(&rot))
+        })
+        .collect()
+}
+
 fn combinator_of<'a>(
     value: &'a Expr,
     scope: &StampScope<'a>,
@@ -8337,7 +8447,7 @@ fn combinator_of<'a>(
     // Accept EITHER a charted on-mount `grid/linear … on S` (Slice 2) OR a
     // chart-free replicator: `mirror(axis:…)` / `place (radial/ring …)` with no
     // `on S` host. Everything else → None (not this pass).
-    if chart_mount_of(head).is_none() {
+    if chart_mount_of(head).is_none() && rail_mount_of(head).is_none() {
         match call_head_name(head) {
             Some("mirror") => {}
             // chart-free `linear count offset` (offset*k frames) and `map count`
@@ -8364,7 +8474,7 @@ fn combinator_of<'a>(
                 // `<layout>`, or `<layout> … on S`; another clause lays no frames
                 let bare = !matches!(&frame.kind, ExprKind::Clause { .. })
                     && matches!(call_head_name(frame), Some("radial" | "ring" | "linear" | "grid"));
-                if !bare && chart_mount_of(frame).is_none() {
+                if !bare && chart_mount_of(frame).is_none() && rail_mount_of(frame).is_none() {
                     return None;
                 }
             }
@@ -8444,6 +8554,9 @@ pub(crate) fn combinator_stamps_ctx(
     crate::eval::check_stamp_signature(head)?;
     if let Some((name, surf, comb_call)) = chart_mount_of(head) {
         return chart_stamps(name, surf, comb_call, env, skips, ctx);
+    }
+    if let Some((rail, call)) = rail_mount_of(head) {
+        return rail_stamps(rail, call, env);
     }
     match call_head_name(head) {
         Some("mirror") => mirror_stamps(head, env),
@@ -9441,12 +9554,13 @@ pub(crate) fn record_provider(
     if !irec::active() {
         return p;
     }
-    // A charted head is `<layout> on S`; the reference's site node is the LAYOUT
-    // call, and the `on` clause rides it as a block.
-    let (name, site) = match chart_mount_of(head) {
-        Some((name, _, inner)) => (Some(name), inner),
-        None => (call_head_name(head), head),
-    };
+    // A charted head is `<layout> on S`, and a row on a path is `linear(…) along P`; the
+    // reference's site node is the LAYOUT call, and the clause rides it as a block.
+    let site = chart_mount_of(head)
+        .map(|(_, _, call)| call)
+        .or_else(|| rail_mount_of(head).map(|(_, call)| call))
+        .unwrap_or(head);
+    let name = call_head_name(site);
     p.provider = name.map(str::to_string);
     p.provider_source_ref = Some(irec::record_ref(file, site.span, "combinator", name));
     if name == Some("place") {

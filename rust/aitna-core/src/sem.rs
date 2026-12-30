@@ -136,9 +136,9 @@ use crate::signatures::{angle_in_degrees, degrees_repair, needs_error, builds_me
 };
 use crate::vecnorm::hypot2;
 use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, DISTANCE, EASE,
-                   EDGES, EMPTY, FACES, FIELD, FRAME, FRAMED, FRAMESET, GROUP, INCIDENT, LENGTH,
+                   EDGES, EMPTY, FACES, FRAME, FRAMED, FRAMESET, GROUP, INCIDENT, LENGTH,
                    MATERIAL, NUMERIC, ONESIDED, PATH, PLANAR, POINT, RANGE, RATIO, RIGGED, SCALAR, SOLID,
-                   SPINE, STRING, SURFACE, TEXTURE, TWOSIDED, UNIFORM, VEC};
+                   SPINE, STRING, SURFACE, TEXTURE, TWOSIDED, UNBOUNDED, UNIFORM, VEC};
 
 /// A semantic diagnostic. Codes are the reference's strings (`"E-NAME"`, …) —
 /// the growing semantic code-set is kept as strings (matching `checker.py`)
@@ -5388,6 +5388,27 @@ impl Sem {
         }
     }
 
+    /// `_check_along`: the arguments that a row on a path takes, and the rail.
+    fn check_along(&mut self, pos: &[Expr], named: &[(String, Expr)], clauses: &[(String, Expr)]) {
+        let rail = Self::clause(clauses, "along");
+        let on = Self::clause(clauses, "on").is_some();
+        if let Some(msg) = crate::signatures::along_error(named, rail.is_some(), on) {
+            self.err("E-ARG", msg);
+        }
+        let Some(rail) = rail else { return };
+        let step = named.iter().find(|(k, _)| k == "offset").map(|(_, v)| v).or(pos.get(1));
+        if let Some(s) = step.filter(|s| matches!(s.kind, ExprKind::Vec(_) | ExprKind::Range(..))) {
+            self.err_at(s.span, "E-ARG", crate::signatures::ALONG_OFFSET.into());
+        }
+        let rt = self.infer(rail);
+        if rt.sort == PATH && !rt.has(FRAMED) {
+            self.err("E-CAP", "the path of a row (along …) must be a Framed Path (§9.4)".into());
+        } else if rt.sort != PATH && rt.sort != ANY {
+            let hint = sibling_hint(rail, "Path");
+            self.err("E-SORT", format!("`linear … along` takes a Path, not a {}{hint}.", rt.sort));
+        }
+    }
+
     /// The defining expression of a shape-body `let name = …` (honouring shadows:
     /// a param/arg of the same name is NOT that let). Used by [`Sem::range_bounds`]
     /// to reach a bound range's endpoints. (The reference also consults top-level
@@ -5564,7 +5585,7 @@ impl Sem {
             ExprKind::List(items) => any(items),
             ExprKind::Call { pos, .. } => match call_head(&n) {
                 Some("halfspace") => true,
-                Some("field" | "mesh" | "weld") => any(pos),
+                Some("mesh" | "weld") => any(pos),
                 _ => false,
             },
             _ => false,
@@ -5589,7 +5610,7 @@ impl Sem {
         }
         let shape = t.sort == SOLID || t.sort == SURFACE;
         if shape && self.unbounded(n, 0)
-            || t.sort == SOLID && t.has(FIELD) && t.has(FACES) && !t.has(EDGES)
+            || t.has(UNBOUNDED)
         {
             self.err_at(n.span, "E-CAP", "`hull` needs a bounded solid, and a `halfspace` has no \
                 end. Cut a solid with it first: `hull(s ∩ halfspace(…))` (§3.6)".into());
@@ -7951,12 +7972,7 @@ impl Sem {
         }
         self.require_solid(lt, op, lspan);
         self.require_solid(rt, op, rspan);
-        let field = lt.has(FIELD) && rt.has(FIELD);
-        let mut facets: Vec<&str> = vec![FACES, EDGES];
-        if field {
-            facets.push(FIELD);
-        }
-        Type::new(SOLID).with_facets(facets)
+        Type::new(SOLID).with_facets([FACES, EDGES])
     }
 
     /// `require_solid` (4379): a boolean operand must be a Solid.
@@ -8581,6 +8597,7 @@ impl Sem {
         // (also a name-only refusal with no backstop).
         if matches!(h, "grid" | "linear")
             && Self::clause(clauses, "on").is_none()
+            && Self::clause(clauses, "along").is_none()
             && named.iter().any(|(n, _)| n == "spread")
         {
             self.err_at(
@@ -9067,7 +9084,7 @@ impl Sem {
                 // named args only (matching the reference's `_infer_named`) — a prim
                 // rejects clauses (E-ARG above), so its clause arg is not resolved.
                 self.infer_named_and_clauses(named, &[], skip_named);
-                t(SOLID, &[FIELD, FACES, EDGES])
+                t(SOLID, &[FACES, EDGES])
             }
             "sphere" | "superfrustum" => {
                 if let Some(msg) = crate::vocab::unbuilt_error(h) {
@@ -9079,7 +9096,7 @@ impl Sem {
                 for p in pos {
                     self.infer(p);
                 }
-                t(SOLID, &[FIELD])
+                t(SOLID, &[])
             }
             "halfspace" => {
                 for p in pos {
@@ -9097,7 +9114,7 @@ impl Sem {
                         }
                     }
                 }
-                t(SOLID, &[FIELD, FACES])
+                t(SOLID, &[UNBOUNDED, FACES])
             }
             // ---- surface / path prims ----
             "disc" | "quad" | "square" | "ngon" | "polygon" | "plane" | "annulus" | "sector" => {
@@ -9363,20 +9380,10 @@ impl Sem {
             "scale" => {
                 let subj = self.parg(pos, 0);
                 self.check_transform_subject(h, &subj);
-                let uniform = scale_uniform(pos);
                 for p in pos.iter().skip(1) {
                     self.infer(p);
                 }
-                // A NON-UNIFORM scale breaks the exact signed-distance field, so
-                // the reference drops the `Field` facet (`checker.py` 4969-4974,
-                // `t if uniform else t.drop(FIELD)`). Keeping it made a scaled
-                // sphere export `Solid{Field}` where the reference has bare
-                // `Solid` (the import_equiv gate caught it on `debris_field`).
-                if uniform {
-                    subj
-                } else {
-                    subj.drop([FIELD])
-                }
+                subj
             }
             // ---- scalar math ----
             "deg" | "cos" | "sin" | "tan" | "asin" | "acos" | "atan" | "sqrt" | "abs"
@@ -9431,7 +9438,7 @@ impl Sem {
                 self.infer_named_and_clauses(named, clauses, &[]);
                 if subj.has(crate::types::CHARTED) {
                     self.err("E-CAP", "a charted mark raises into relief with `emboss <mark> depth:…` (or `engrave`), not `extrude`".into());
-                    t(SOLID, &[FIELD, FACES, EDGES])
+                    t(SOLID, &[FACES, EDGES])
                 } else if subj.sort == PATH {
                     t(SURFACE, &[ONESIDED, EDGES])
                 } else {
@@ -9441,7 +9448,7 @@ impl Sem {
                     {
                         self.err("E-SORT", format!("extrude needs a Surface or a Path, got {}", subj.sort));
                     }
-                    t(SOLID, &[FIELD, FACES, EDGES])
+                    t(SOLID, &[FACES, EDGES])
                 }
             }
             "thicken" => {
@@ -9454,7 +9461,7 @@ impl Sem {
                 {
                     self.err("E-SORT", format!("thicken needs a Surface, got {}", subj.sort));
                 }
-                t(SOLID, &[FIELD, FACES, EDGES])
+                t(SOLID, &[FACES, EDGES])
             }
             "shell" => {
                 let subj = self.parg(pos, 0);
@@ -9518,7 +9525,7 @@ impl Sem {
                         t(SURFACE, &[ONESIDED, EDGES])
                     }
                 } else {
-                    t(SOLID, &[FIELD, EDGES])
+                    t(SOLID, &[EDGES])
                 }
             }
             "loft" => {
@@ -9565,7 +9572,7 @@ impl Sem {
                     );
                     t(SURFACE, &[ONESIDED, EDGES])
                 } else if ts.len() >= 2 && ts.iter().all(|x| x.sort == SURFACE) {
-                    t(SOLID, &[FIELD, EDGES])
+                    t(SOLID, &[EDGES])
                 } else {
                     t(SURFACE, &[ONESIDED, EDGES])
                 }
@@ -9579,7 +9586,7 @@ impl Sem {
                         self.err("E-SORT", format!("bridge needs two built solids (got {} as the {nm} arg)", x.sort));
                     }
                 }
-                t(SOLID, &[FIELD])
+                t(SOLID, &[])
             }
             "sweep" => {
                 let prof = named
@@ -9615,7 +9622,7 @@ impl Sem {
                 if pt.sort == PATH {
                     t(SURFACE, &[ONESIDED, EDGES, SPINE])
                 } else {
-                    t(SOLID, &[FIELD, SPINE])
+                    t(SOLID, &[SPINE])
                 }
             }
             "fill" => {
@@ -9638,7 +9645,7 @@ impl Sem {
                     if !subj.has(CLOSED) {
                         self.err("E-CAP", "fill of a Surface needs it Closed".into());
                     }
-                    t(SOLID, &[FIELD, FACES, EDGES])
+                    t(SOLID, &[FACES, EDGES])
                 } else {
                     Type::new(ANY)
                 }
@@ -9761,10 +9768,6 @@ impl Sem {
                 self.parg(pos, 0);
                 t(SOLID, &[FACES, EDGES])
             }
-            "field" => {
-                self.parg(pos, 0);
-                t(SOLID, &[FIELD])
-            }
             "hull" => {
                 // the convex hull of a set of points (§3.6)
                 for msg in hull_arg_errors(named) {
@@ -9779,10 +9782,10 @@ impl Sem {
                         if p.in_plane.get() {
                             t(SURFACE, &[PLANAR, ONESIDED, EDGES])
                         } else {
-                            t(SOLID, &[FIELD, FACES, EDGES])
+                            t(SOLID, &[FACES, EDGES])
                         }
                     }
-                    None => t(SOLID, &[FIELD, FACES, EDGES]),
+                    None => t(SOLID, &[FACES, EDGES]),
                 }
             }
             "weld" => {
@@ -9795,13 +9798,13 @@ impl Sem {
                     .filter(|s| *s != ANY && *s != crate::types::EMPTY)
                     .collect();
                 if sorts.is_empty() {
-                    t(SOLID, &[FIELD, FACES, EDGES])
+                    t(SOLID, &[FACES, EDGES])
                 } else if sorts.len() > 1 {
                     self.err(
                         "E-SORT",
                         format!("weld needs a UNIFORM group — got a mix of {}", sorts.iter().cloned().collect::<Vec<_>>().join(", ")),
                     );
-                    t(SOLID, &[FIELD, FACES, EDGES])
+                    t(SOLID, &[FACES, EDGES])
                 } else {
                     let s = sorts.iter().next().unwrap().clone();
                     if s == SURFACE {
@@ -9811,23 +9814,17 @@ impl Sem {
                         t(SURFACE, &[PLANAR, ONESIDED, EDGES])
                     } else if s != SOLID {
                         self.err("E-SORT", format!("weld ∪-folds solids or coplanar planar surfaces, not {s}"));
-                        t(SOLID, &[FIELD, FACES, EDGES])
+                        t(SOLID, &[FACES, EDGES])
                     } else if rounded {
-                        // each solid has a distance
-                        t(SOLID, &[FIELD])
+                        t(SOLID, &[])
                     } else {
-                        let field = ops.iter().all(|o| o.has(FIELD));
-                        if field {
-                            t(SOLID, &[FACES, EDGES, FIELD])
-                        } else {
-                            t(SOLID, &[FACES, EDGES])
-                        }
+                        t(SOLID, &[FACES, EDGES])
                     }
                 }
             }
             "bounds" => {
                 self.parg(pos, 0);
-                t(SOLID, &[FIELD, FACES, EDGES])
+                t(SOLID, &[FACES, EDGES])
             }
             "smoothmin" => {
                 // each solid has a distance, so no capability is necessary; a flat shape or
@@ -9842,7 +9839,7 @@ impl Sem {
                     );
                 }
                 self.infer_named_and_clauses(named, clauses, &[]);
-                t(SOLID, &[FIELD])
+                t(SOLID, &[])
             }
             "fuse" => {
                 for p in pos {
@@ -9895,12 +9892,12 @@ impl Sem {
                 }
                 t(SURFACE, &[PLANAR, ONESIDED, EDGES, INCIDENT])
             }
-            "skin" => {
-                self.err("E-NAME", crate::vocab::SKIN_RETIRED.into()); // the span of the call
+            "skin" | "field" => {
+                self.err("E-NAME", crate::vocab::retired(h).into()); // the span of the call
                 for p in pos {
                     self.infer(p);
                 }
-                Type::new(SURFACE)
+                Type::new(if h == "skin" { SURFACE } else { SOLID })
             }
             "mate" => {
                 self.infer_named_and_clauses(named, clauses, &[]);
@@ -9941,9 +9938,12 @@ impl Sem {
                 if h == "scatter" {
                     self.check_mount_host(named, clauses);
                 }
-                group_of(t(SOLID, &[FIELD, FACES, EDGES]), &[])
+                group_of(t(SOLID, &[FACES, EDGES]), &[])
             }
             "radial" | "grid" | "linear" | "map" | "place" | "chain" | "connect" => {
+                if h == "linear" {
+                    self.check_along(pos, named, clauses);
+                }
                 // `chain` is a sequential fold — `of { seg }` (one body), NOT a
                 // per-copy `of [ … ]` kind cycle (a fold has no cycle semantics).
                 if h == "chain" {
@@ -10057,7 +10057,7 @@ impl Sem {
                 if h == "connect" && elem.sort == ANY {
                     // `connect` bridges two ports with a generated solid, so an
                     // un-inferrable body still yields a Solid (checker.py 6357).
-                    elem = t(SOLID, &[FIELD, FACES, EDGES]);
+                    elem = t(SOLID, &[FACES, EDGES]);
                 }
                 group_of(elem, &[UNIFORM])
             }
@@ -10094,7 +10094,7 @@ impl Sem {
                         self.err("E-CAP", format!("{h} needs a Planar Surface host"));
                     }
                 }
-                group_of(t(SOLID, &[FIELD, FACES, EDGES]), &[])
+                group_of(t(SOLID, &[FACES, EDGES]), &[])
             }
             "strut" => {
                 // the first positional is a profile WORD, so it is never resolved
@@ -10105,7 +10105,7 @@ impl Sem {
                     self.infer(p);
                 }
                 self.infer_named_and_clauses(named, clauses, &[]);
-                t(SOLID, &[FIELD, FACES, EDGES])
+                t(SOLID, &[FACES, EDGES])
             }
             "double_sided" => {
                 let subj = self.parg(pos, 0);
@@ -11848,7 +11848,7 @@ fn ann_type(ann: Option<&str>) -> Type {
         return Type::new(ANY);
     };
     if srt == SOLID {
-        t(SOLID, &[FIELD, FACES, EDGES])
+        t(SOLID, &[FACES, EDGES])
     } else if srt == SURFACE {
         t(SURFACE, &[PLANAR, ONESIDED, EDGES, CLOSED])
     } else if srt == PATH {
@@ -12712,7 +12712,7 @@ fn nonobvious(n: &Expr) -> bool {
         ExprKind::Unary(op, _) if op == "∂" => true,
         ExprKind::Call { .. } => matches!(
             call_head(n),
-            Some("hull" | "faces" | "edges" | "section" | "mesh" | "field" | "boundary")
+            Some("hull" | "faces" | "edges" | "section" | "mesh" | "boundary")
         ),
         ExprKind::Pipe(_, r) => nonobvious(r),
         _ => false,
@@ -14711,48 +14711,6 @@ fn member_kind(st: &Stmt) -> &'static str {
 /// the per-instance E-NAME on a bad `leg(hip:…)` key. (Approximates the
 /// reference's `relation_resolution` filter — it includes all jointed DOF names;
 /// over-inclusion only *misses* an E-NAME, never invents one.)
-/// `_scale_uniform` (checker.py): is a `scale` factor ISOTROPIC? A vec-literal
-/// factor whose components are all EQUAL numeric literals — or a scalar factor
-/// (`scale 2`) — is uniform; a vec with unequal or non-literal components is not.
-/// `pos[0]` is the piped subject, so the factor is a `Vec` literal among the args
-/// (`scale (x,y,z)`), or the bare numeric positionals of the glued form
-/// `scale(x,y,z)`. Conservative: a non-literal component (a name, an expression,
-/// or a negation) reads as NON-uniform, exactly as the reference's `all(isinstance
-/// i A.Num)` gate does (a `-0.5` is an `A.Unary`, not an `A.Num`).
-fn scale_uniform(pos: &[Expr]) -> bool {
-    let items: Vec<&Expr> = if let Some(xs) = pos.iter().find_map(|p| match &p.kind {
-        ExprKind::Vec(xs) => Some(xs),
-        _ => None,
-    }) {
-        xs.iter().collect()
-    } else {
-        let nums: Vec<&Expr> = pos
-            .iter()
-            .skip(1)
-            .filter(|p| matches!(&p.kind, ExprKind::Num(_) | ExprKind::Unary(..)))
-            .collect();
-        if nums.len() >= 2 {
-            nums
-        } else {
-            Vec::new()
-        }
-    };
-    if items.is_empty() {
-        return true; // scalar uniform scale (or no readable factor)
-    }
-    let vals: Option<Vec<f64>> = items
-        .iter()
-        .map(|e| match &e.kind {
-            ExprKind::Num(s) => const_num(s),
-            _ => None,
-        })
-        .collect();
-    match vals {
-        Some(vs) => vs.iter().all(|v| (v - vs[0]).abs() < 1e-12),
-        None => false, // a non-literal (or negated) component → non-uniform
-    }
-}
-
 pub(crate) fn shape_drivable(body: &[Stmt]) -> HashSet<String> {
     // Faithful to the reference's drivable set (`checker.py` `run` 641-649 /
     // `shape_sigs`): a shape's params PLUS the INDEPENDENT joint DOFs of its
@@ -15063,10 +15021,8 @@ mod tests {
     }
 
     #[test]
-    fn along_is_read_by_sweep_alone() {
+    fn along_is_read_by_sweep_and_linear_alone() {
         for call in [
-            "linear(count: 5) along p of { cube(0.02) }",
-            "linear(count: 5) along (p @ 0.2..0.8) of { cube(0.02) }",
             "grid(rows: 2, cols: 2) of { cube(0.02) } along p",
             "mirror(axis: x) along p of { cube(0.02) }",
             "extrude(disc(0.1), 0.2) along p",
@@ -15076,8 +15032,12 @@ mod tests {
             ));
             assert_eq!(cs.iter().filter(|c| **c == "E-ARG").count(), 1, "{call}: {cs:?}");
         }
-        let cs = codes("asset = shape {\n  part a = sweep(disc(0.1)) along segment((0, 0, 0), (1, 0, 0))\n}\n");
-        assert!(!cs.contains(&"E-ARG"), "{cs:?}");
+        for call in ["sweep(disc(0.1)) along", "linear(count: 5) of { cube(0.02) } along"] {
+            let cs = codes(&format!(
+                "asset = shape {{\n  part a = {call} segment((0, 0, 0), (1, 0, 0))\n}}\n"
+            ));
+            assert!(!cs.contains(&"E-ARG"), "{call}: {cs:?}");
+        }
     }
 
     #[test]

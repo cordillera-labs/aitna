@@ -115,7 +115,7 @@ HEADS = {
               {"profile": ("disc(0.5)", "disc(0.6)")}),
     "section": (_S, "s, plane(normal: (0, 0, 1))", "", "", _PART, {}),
     "fill": ("let p = circle(1)\n  ", "p", "", "", _PART, {}),
-    "field": (_S, "s", "", "", _PART, {}), "bounds": (_S, "s", "", "", _PART, {}),
+    "bounds": (_S, "s", "", "", _PART, {}),
     "double_sided": (_P, "p", "", "", _PART, {"front": None, "back": None}),
     "extrude": (_P, "p, 0.2", "", "", _PART, {}), "revolve": (
         "let p = polyline([(1, 0, 0), (1, 0, 1)])\n  ", "p, pi", "", "", _PART, {}),
@@ -134,9 +134,11 @@ HEADS = {
     "radial": ("", "", "count: 6, radius: 1", "", _COPIES,
                {"count": ("5", "6"), "start": ("0", "0.1"), "at": ("(0, 0, 0)", "(1, 0, 0)"),
                 **_LAYF}),
+    # `up:` and `roll:` are legal beside `along` only (`run_tests`, `row_on_path.rs`)
     "linear": ("", "", "count: 3, offset: (1, 0, 0)", "", _COPIES,
                {"count": ("3", "4"), "offset": ("(1, 0, 0)", "(2, 0, 0)"),
-                "at": ("(0, 0, 0)", "(1, 0, 0)"), "gap": None, "spread": None, **_LAYF}),
+                "at": ("(0, 0, 0)", "(1, 0, 0)"), "gap": None, "spread": None, "up": None,
+                "roll": None, **_LAYF}),
     "grid": ("", "", "rows: 2, cols: 3, gap: 1", "", _COPIES,
              {"rows": ("2", "3"), "cols": ("2", "3"), "gap": ("1", "2"),
               "at": ("(0, 0, 0)", "(1, 0, 0)"), "spread": None, **_LAYF}),
