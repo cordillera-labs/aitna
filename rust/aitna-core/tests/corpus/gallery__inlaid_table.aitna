@@ -202,9 +202,9 @@ leg = shape {
   fn knot(g: Scalar): Solid = from_knot(0, long(4, cyl(0.0024 + g, thick) |> move((0.0004, 0, thick / 2))))   # it covers the points where the leaves meet
   fn spray(g: Scalar): Solid = curl(g) ∪ tall_blade(g) ∪ small_blade(g) ∪ bud(g) ∪ knot(g)
   # one face is cut, and the other one is its mirror image
-  fn both(s: Solid): Solid = group(mirror(axis: y) of { s })
+  fn both(s: Solid): Group = group(mirror(axis: y) of { s })
   # the pocket goes past the face, so nothing of the walnut stays before the inlay
-  let room: Solid = both(on_face(spray(pale)) ∖ limb(x, top, curve, -0.0014))
+  let room: Solid = weld(both(on_face(spray(pale)) ∖ limb(x, top, curve, -0.0014)))
   part post = wood_of ∖ box((0, -1, -1), (1, 1, 0.032)) ∖ room
   part line = both(let_in(on_face(spray(pale - kerf))) ∖ to_face(curl(kerf)) ∖ to_face(tall_blade(kerf)) ∖ to_face(small_blade(kerf)) ∖ to_face(bud(kerf)) ∖ to_face(knot(kerf)))
   part inlay = both(let_in(on_face(spray(0))))
