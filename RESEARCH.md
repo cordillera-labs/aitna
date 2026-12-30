@@ -6360,6 +6360,13 @@ texel. A pair that straddles a grid line only fails to share. It never shares
 two inputs that differ by more than the grid. The unit of the tile normal map
 is a square root of area sums, so its key takes the float32 value.
 
+**The grid is gone (2026-12-30).** "Only fails to share" was the usual case for a part with
+many coordinates. A mirrored copy was realized in place, so its coordinates were f32 numbers
+of the scene, and one of some thousands was always on the other side of a grid line: 15 equal
+cells of an inlaid border had 15 atlases. The key now holds the inputs that have no rounding,
+and `same_inputs` compares the coordinates with those of the first slot of the group, within
+8 f32 steps.
+
 **What does not share.** Copies whose texture-space triangles differ do not
 share. In the solar concentrator the reflector carries a per-copy aim (a
 joint pose in the rest mesh), so its texture-space frame is rotated per copy.

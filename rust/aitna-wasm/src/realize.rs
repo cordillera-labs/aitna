@@ -2207,15 +2207,30 @@ fn uv_units(parts: &[PartOut]) -> HashMap<String, f64> {
         .collect()
 }
 
-/// `v` on a grid of 2^-24 (about 6e-8), as bytes. The texture-space map of a
-/// copy is the inverse of its placement, so two copies of one part differ in
-/// the last bits of an f64 (about 1e-16), and a coordinate that is 0 in one copy
-/// is 1e-17 in the next. The grid folds that noise away. It is finer than the
-/// float32 step of any coordinate above 0.5 and far below a texel, so two
-/// triangles that share a key bake to the same raster. A pair that straddles a
-/// grid line only fails to share; it never shares wrongly.
-fn key_bits(v: f64) -> [u8; 8] {
-    ((v * 16_777_216.0).round() as i64).to_le_bytes()
+/// Do two SOLID slots of one [`SolidAcc::key`] have the same inputs, up to the rounding of
+/// the copies? Then one bake serves both.
+///
+/// The texture-space map of a copy is the inverse of its placement, so two copies of one
+/// part differ by that rounding. A copy that a mirror makes is realized in place, so its
+/// positions are f32 numbers of the scene: the step is `reach · 2^-24`, and the bound is 8
+/// steps, which is far below a texel. A grid cannot say this. A part with thousands of
+/// coordinates always has one that is on the other side of a grid line.
+fn same_inputs(a: &SolidAcc, b: &SolidAcc, boxes: &[([f64; 3], [f64; 3])]) -> bool {
+    let tol = a.reach.max(b.reach).max(0.125) / 2_097_152.0;
+    let near = |x: &[f64; 3], y: &[f64; 3], tol: f64| (0..3).all(|k| (x[k] - y[k]).abs() <= tol);
+    a.tris.len() == b.tris.len()
+        && (a.ratio() - b.ratio()).abs() <= 1e-4
+        && a.tris.iter().zip(&b.tris).all(|(s, t)| {
+            let (p, q) = (&boxes[s.part], &boxes[t.part]);
+            // a `generated` coordinate is a position divided by the span of the part
+            let thin = p.1.iter().filter(|w| **w > tol).fold(1.0f64, |m, w| m.min(*w));
+            near(&p.0, &q.0, tol)
+                && near(&p.1, &q.1, 2.0 * tol)
+                && (0..3).all(|c| {
+                    near(&s.tex[c], &t.tex[c], tol)
+                        && (0..2).all(|k| (s.uv[c][k] - t.uv[c][k]).abs() <= 4.0 * tol / thin)
+                })
+        })
 }
 
 /// The area of a triangle.
@@ -2237,13 +2252,28 @@ struct SolidAcc {
     trees: Vec<(&'static str, aitna_core::texbake::TexNode)>,
     tris: Vec<aitna_core::atlas::Tri>,
     index: HashMap<(usize, usize), usize>,
-    /// The exact inputs of the bake, as bytes (see [`SolidPlan::cache`]).
+    /// The inputs of the bake that have no rounding, as bytes: the trees, the modes and the
+    /// triangle count of each part. [`same_inputs`] compares the rest.
     key: Vec<u8>,
     /// Part ordinal of the last triangle, and the ordinal count.
     last_part: usize,
     ord: u32,
     /// Sums of the placed and the texture-space triangle areas.
     area: (f64, f64),
+    /// The largest coordinate of the placed triangles.
+    reach: f64,
+}
+
+impl SolidAcc {
+    /// The logarithm of the placed area over the texture-space area: it keeps a scaled copy,
+    /// which has another texel density, apart.
+    fn ratio(&self) -> f64 {
+        if self.area.0 > 0.0 && self.area.1 > 0.0 {
+            (self.area.0 / self.area.1).ln()
+        } else {
+            0.0
+        }
+    }
 }
 
 /// The SOLID bakes of an asset, in two steps (the staged full bake).
@@ -2253,15 +2283,16 @@ struct SolidAcc {
 struct SolidPlan {
     /// The slots that wait for their bake, by name.
     pending: BTreeMap<String, SolidAcc>,
-    /// The slot that pays for the bake of each key: the first in name order.
-    payer: HashMap<Vec<u8>, String>,
+    /// The group of each slot: the slots of one group have the same inputs
+    /// ([`same_inputs`]), and the first one in name order gives the group its name.
+    group: HashMap<String, String>,
     /// The texture-space box of each part: its low corner and its span.
     boxes: Vec<([f64; 3], [f64; 3])>,
     spans: Vec<[f64; 3]>,
     n_parts: usize,
     texture_size: aitna_core::texbake::TexRes,
-    /// The bakes by their exact inputs: slots with identical inputs share one.
-    cache: HashMap<Vec<u8>, std::sync::Arc<SolidCore>>,
+    /// The bake of each group.
+    cache: HashMap<String, std::sync::Arc<SolidCore>>,
     /// The finished bakes, by slot name.
     out: HashMap<String, SolidBake>,
 }
@@ -2333,6 +2364,7 @@ fn solid_plan(
                                 last_part: usize::MAX,
                                 ord: 0,
                                 area: (0.0, 0.0),
+                                reach: 0.0,
                             },
                         );
                     }
@@ -2365,40 +2397,34 @@ fn solid_plan(
                 acc.last_part = pi;
                 acc.ord += 1;
                 acc.key.extend_from_slice(&acc.ord.to_le_bytes());
-                for v in boxes[pi].0.iter().chain(boxes[pi].1.iter()) {
-                    acc.key.extend_from_slice(&key_bits(*v));
-                }
+                acc.key.extend_from_slice(&acc.tris.len().to_le_bytes());
             }
-            for v in tri.tex.iter().flatten().chain(tri.uv.iter().flatten()) {
-                acc.key.extend_from_slice(&key_bits(*v));
-            }
+            acc.reach = tri.pos.iter().flatten().fold(acc.reach, |m, x| m.max(x.abs()));
             acc.area.0 += tri_area(&tri.pos);
             acc.area.1 += tri_area(&tri.tex);
             acc.tris.push(tri);
         }
     }
     let spans: Vec<[f64; 3]> = boxes.iter().map(|b| b.1).collect();
-    // Finish the key of each slot, then name the slot that pays for each key:
-    // the first one in name order, which is the order of `SolidPlan::bake_all`.
-    let mut payer: HashMap<Vec<u8>, String> = HashMap::new();
-    for (name, acc) in accs.iter_mut() {
-        if acc.tris.is_empty() {
-            continue;
-        }
-        let ratio = if acc.area.1 > 0.0 && acc.area.0 > 0.0 {
-            ((acc.area.0 / acc.area.1).ln() * 1e6).round() as i64
-        } else {
-            i64::MIN
-        };
-        acc.key.extend_from_slice(&ratio.to_le_bytes());
+    // Finish the key of each slot, then compare it with the first slot of each group.
+    let mut group: HashMap<String, String> = HashMap::new();
+    for acc in accs.values_mut() {
         for (k, n) in &acc.trees {
             acc.key.extend_from_slice(format!("{k}={n:?};").as_bytes());
         }
-        payer.entry(acc.key.clone()).or_insert_with(|| name.clone());
+    }
+    let mut firsts: HashMap<&[u8], Vec<(&String, &SolidAcc)>> = HashMap::new();
+    for (name, acc) in accs.iter().filter(|(_, a)| !a.tris.is_empty()) {
+        let known = firsts.entry(&acc.key).or_default();
+        let first = known.iter().find(|(_, f)| same_inputs(f, acc, &boxes)).map(|f| f.0);
+        if first.is_none() {
+            known.push((name, acc));
+        }
+        group.insert(name.clone(), first.unwrap_or(name).clone());
     }
     SolidPlan {
         pending: accs,
-        payer,
+        group,
         boxes,
         spans,
         n_parts: parts.len(),
@@ -2417,16 +2443,12 @@ impl SolidPlan {
         }
     }
 
-    /// Bake the slot `name`, unless it has no bake or it is done. Slots with
-    /// identical inputs bake once. A copy of a part has the same
-    /// texture-space triangles, the same image coordinates and the same trees
-    /// (R13, R18: the texture rides the object space), so the bake is one
-    /// function of that key and every copy reads the first copy's rasters and
-    /// layout. The key holds the exact bits; the placed-to-texture area ratio,
-    /// rounded, keeps a scaled copy (a different texel density) apart. The
-    /// grid of the key folds away the last bits of a coordinate, so two slots
-    /// of one key can differ in those bits, and the core is the bake of the
-    /// slot that pays. The payer is the first slot in name order, so the
+    /// Bake the slot `name`, unless it has no bake or it is done. Slots of one group bake
+    /// once. A copy of a part has the same texture-space triangles, the same image
+    /// coordinates and the same trees (R13, R18: the texture rides the object space), so
+    /// every copy reads the rasters and the layout of the first copy. Two slots of one group
+    /// can differ by the rounding of [`same_inputs`], and the core is the bake of the slot
+    /// that pays. The payer is the first slot of the group in name order that waits, so the
     /// result does not depend on the order of the calls.
     fn bake(&mut self, name: &str) {
         use aitna_core::{atlas, texbake};
@@ -2437,13 +2459,16 @@ impl SolidPlan {
         if acc.tris.is_empty() {
             return;
         }
-        // The slot that pays for the bake of this key comes first. This is the
-        // slot that the order of `bake_all` meets first, whatever order the
-        // caller bakes in.
-        if let Some(payer) = self.payer.get(&acc.key).filter(|p| **p != name).cloned() {
-            self.bake(&payer);
+        // The slot that pays for the bake of this group comes first. This is the slot that
+        // the order of `bake_all` meets first, whatever order the caller bakes in.
+        let group = self.group[&name].clone();
+        if !self.cache.contains_key(&group) {
+            let waits = |n: &&String| **n < name && self.group.get(*n) == Some(&group);
+            if let Some(payer) = self.pending.keys().find(waits).cloned() {
+                self.bake(&payer);
+            }
         }
-        if let Some(core) = self.cache.get(&acc.key) {
+        if let Some(core) = self.cache.get(&group) {
             let index = if core.atlas.is_some() {
                 acc.index
             } else {
@@ -2610,7 +2635,7 @@ impl SolidPlan {
         } else {
             acc.index
         };
-        self.cache.insert(acc.key, core.clone());
+        self.cache.insert(group, core.clone());
         self.out.insert(name, SolidBake { core, index });
     }
 }
@@ -4703,6 +4728,26 @@ mini = shape {{
         let images = doc["images"].as_array().unwrap().len();
         assert!(images >= 1, "the material carries a texture");
         assert_eq!(pngs, images, "one PNG per raster");
+    }
+
+    /// A mirrored copy is realized in place, so its coordinates carry the rounding of the
+    /// scene. A curved part has many coordinates, and each pair of the ring still shares.
+    #[test]
+    fn mirrored_pairs_on_a_ring_bake_one_atlas() {
+        let src = format!(
+            "{SOLID_SKIN}\
+unit = shape {{
+  part slab = sphere(0.1) |> scale((1, 0.6, 0.3)) |> move((0.713, 0.0917, 0))
+  finish slab with:skin
+}}
+
+mini = shape {{
+  part field = place(ring(count: 7, radius: 0)) of {{ mirror(axis: y) of {{ unit() }} }}
+}}
+"
+        );
+        let (_, bakes, _) = solid_cost(&src);
+        assert_eq!(bakes, 1, "one atlas bake for seven mirrored pairs");
     }
 
     /// The other side of the key: two parts whose texture-space triangles

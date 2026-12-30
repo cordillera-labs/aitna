@@ -5571,9 +5571,13 @@ can hold a length that no matrix scales (`round`, `shell`).
   1836, 1816 or 1796 triangles at the heights 0, 1 and 2.02, and the surfaces differed by
   up to 0.019. Now each place has the mesh of the shape. Equal shapes also share one
   realize.
-- **Three kinds realize in place, as before:** a mirror, an uneven scale, and a shape that
-  the SDF mesher can run in (`Smin`, `Offset`, a filleted `Weld`). Its sampling grid stands
-  in the frame that it runs in.
+- **Two kinds realize in place, as before:** an uneven scale, and a shape that the SDF
+  mesher can run in (`Smin`, `Offset`, a filleted `Weld`). Its sampling grid stands in the
+  frame that it runs in.
+- **A mirror goes into the shape (2026-12-30).** `place = pose · diag(-s, s, s)`, so the
+  pose is a proper motion and the mirrored copies of one shape have one key. A border of 15
+  mirrored pairs has two meshes and one texture atlas; before, each mirrored copy had its own
+  mesh, and some had other triangles.
 - **A pose that keeps the axes rounds a kernel output to f32 again.** Two parts can share a
   plane, for example the top of a mount at 1.35 + 0.04 and the top of a mast at 1.39.
   In place, the kernel gave both one f32 height, and `W-ZFIGHT` compares exact planes. A
@@ -5602,7 +5606,7 @@ copy of that mesh. 840 copies of a slotted bench take 0.2 s, and they took 3.0 s
   each id of the first one, with the ids of its bevelled and rounded faces.
 - **The output is one merged mesh, as before.** The GLB cannot share the items of one mesh
   (`agent-plans/2026-12-29-copies-inside-a-part.md`).
-- **A mirror, an uneven scale and an SDF realize in place,** as for a part.
+- **An uneven scale and an SDF realize in place,** as for a part.
 
 ## Copies of a part share their vertices in the GLB (2026-12-29)
 
@@ -5627,7 +5631,7 @@ its place (`rust/aitna-wasm/src/realize/share.rs`).
   world coordinates at dof 0, so it moves the vertices of a copy when it loads the file. It
   gets the place from the node and the pivot of the owning joint.
 - **A mirrored copy is another shape.** Its mesh is written mirrored, so no node has a
-  negative scale. Two mirrored copies at two places do not share.
+  negative scale. The mirrored copies of one shape share with each other.
 - **What it does not do.** Each part is still one draw call. Copies INSIDE one part (an array
   in a `part`) stay one mesh, because a mesh of core glTF has no copies in it.
 

@@ -3786,7 +3786,8 @@ pub struct Placed {
 /// The shape of a part and its place. Two parts with one [`ShapeOf::key`] have the same
 /// triangles, and `pose` moves the positions `pos` of the shape to the place.
 pub struct ShapeOf {
-    /// The number of `Xf` nodes above the shape, and the uniform scale inside it.
+    /// The number of `Xf` nodes above the shape, and the uniform scale inside it, which is
+    /// negative for a mirrored part ([`OwnFrame::inner`]).
     depth: usize,
     scale: f64,
     /// A proper rigid motion.
@@ -3815,7 +3816,12 @@ impl ShapeOf {
         let pos = self.pos.as_ref().filter(|_| self.placed_only)?;
         let (tex, tex_maps) = self.tex.clone();
         let own = Mesh { pos: pos.clone(), tris: mesh.tris.clone(), tex, tex_maps, ..Mesh::default() };
-        Some(own.texture_space().unwrap_or((own.pos, own.tris)))
+        let (mut pos, tris) = own.texture_space().unwrap_or((own.pos, own.tris));
+        if self.scale < 0.0 {
+            // the mirror is a placement: the texture rides the shape below it
+            pos.iter_mut().for_each(|p| p[0] = -p[0]);
+        }
+        Some((pos, tris))
     }
 }
 
@@ -3962,7 +3968,9 @@ pub fn shape_key(scale: f64, wire: &Value, curves: &[Curve]) -> Vec<u8> {
     key
 }
 
-/// A part split into its shape and its place: `place = pose · scale·I`.
+/// A part split into its shape and its place: `place = pose · inner`, with `inner = s·I`,
+/// or `diag(-s, s, s)` for a mirrored part, whose `scale` is `-s`. So `pose` is a proper
+/// motion, and the mirrored copies of one shape have one key and one mesh.
 struct OwnFrame<'a> {
     /// Each `Xf` of the outer chain: the node, the matrix above it, its own matrix and
     /// its placement mark.
@@ -3973,19 +3981,18 @@ struct OwnFrame<'a> {
 }
 
 impl OwnFrame<'_> {
-    /// `s·I`, the matrix that the shape realizes under.
+    /// The matrix that the shape realizes under.
     fn inner(&self) -> Mat4 {
         if self.scale == 1.0 {
             Mat4::IDENT
         } else {
-            Mat4::scale([self.scale; 3])
+            Mat4::scale([self.scale, self.scale.abs(), self.scale.abs()])
         }
     }
 }
 
 /// Split a part, or an item of a group under `mat`, or `None` when it realizes in place:
-/// no `Xf` on the outside, a place that is not a proper similarity (a mirror, an uneven
-/// scale), or an SDF below. The grid of the SDF mesher stands in the frame that it runs
+/// no `Xf` on the outside, a place that is not a similarity (an uneven scale), or an SDF below. The grid of the SDF mesher stands in the frame that it runs
 /// in, so its mesh is not a function of the shape alone.
 fn own_frame<'a>(g: &'a Geo, mat: &Mat4) -> Option<OwnFrame<'a>> {
     let mut chain = Vec::new();
@@ -4000,9 +4007,11 @@ fn own_frame<'a>(g: &'a Geo, mat: &Mat4) -> Option<OwnFrame<'a>> {
     if chain.is_empty() || meshes_sdf(shape) {
         return None;
     }
-    let scale = similarity(&at).filter(|_| at.linear_det() > 0.0)?;
-    let pose = if scale == 1.0 { at } else { at.matmul(&Mat4::scale([1.0 / scale; 3])) };
-    Some(OwnFrame { chain, shape, scale, pose })
+    let size = similarity(&at)?;
+    let scale = if at.linear_det() < 0.0 { -size } else { size };
+    let own = OwnFrame { chain, shape, scale, pose: Mat4::IDENT };
+    let pose = if scale == 1.0 { at } else { at.matmul(&own.inner().inverse()) };
+    Some(OwnFrame { pose, ..own })
 }
 
 /// Can the SDF mesher run in this shape? These are the arms of `realize_dispatch` that
@@ -4178,7 +4187,7 @@ mod tests {
         }
     }
 
-    /// A mirror, an uneven scale and an SDF realize in place, so the place is in the key.
+    /// An uneven scale and an SDF realize in place, so the place is in the key.
     #[test]
     fn a_place_that_is_no_rigid_move_stays_in_the_key() {
         let two = |shape: &str, place: &str| {
@@ -4191,7 +4200,7 @@ mod tests {
         assert!(!two(box_, "scale((1, 2, 1))"));
         assert!(!two(box_, "scale(2)"), "the scale is in the key");
         assert!(!two("(cube(0.2) |> offset(0.02))", "move((1, 0, 0))"));
-        assert!(own_frame_of_mirror().is_none());
+        assert_eq!(own_frame_of_mirror(), Some(-1.0), "a mirror is in the key");
     }
 
     fn own_frame_of_mirror() -> Option<f64> {
@@ -4203,6 +4212,30 @@ mod tests {
             place: false,
         };
         own_frame(&g, &Mat4::IDENT).map(|o| o.scale)
+    }
+
+    /// Mirrored copies of one shape have one key and one triangle list, and each is a solid
+    /// that faces out, at the place that the matrices say.
+    #[test]
+    fn mirrored_copies_share_a_shape() {
+        let one = "(cube(0.2) ∖ (cyl(0.05, 1) |> move((0.04, 0.02, 0))))";
+        let src = format!(
+            "x = shape {{\n  part a = {one}\n  part b = {one} |> scale((1, -1, 1)) |> move((1, 0, 0))\n  \
+             part c = {one} |> move((0.3, 0, 0)) |> scale((-1, 1, 1)) |> rotate(0.7, (0, 0, 1), about: origin)\n}}\n"
+        );
+        let (k, m) = shapes(&src);
+        assert!(k[1] == k[2] && k[0] != k[1]);
+        assert_eq!(m[1].tris, m[2].tris);
+        let mean = |m: &Mesh, f: &dyn Fn(&Vec3) -> f64| m.pos.iter().map(f).sum::<f64>() / m.pos.len() as f64;
+        let (x, y) = (mean(&m[0], &|p| p[0]), mean(&m[0], &|p| p[1]));
+        assert!((mean(&m[1], &|p| p[0]) - (1.0 + x)).abs() < 1e-3 && (mean(&m[1], &|p| p[1]) + y).abs() < 1e-3);
+        let (s, c) = 0.7f64.sin_cos();
+        let (u, v) = (-(x + 0.3), y);
+        assert!((mean(&m[2], &|p| p[0]) - (c * u - s * v)).abs() < 1e-3);
+        assert!((mean(&m[2], &|p| p[1]) - (s * u + c * v)).abs() < 1e-3);
+        for t in &m {
+            assert!((t.signed_volume() - m[0].signed_volume()).abs() < 1e-7);
+        }
     }
 
     /// Two parts that meet in one plane agree on it, though one of them moved there: the
