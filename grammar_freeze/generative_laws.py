@@ -423,6 +423,8 @@ for _p in PIECES:
         KNOWN[_p.name, "python"] = KNOWN[_p.name, "rust"] = _PART_OF_A_PATH
 
 # `generative_mesh_laws`, "operator: law"
+KNOWN["CUT, `scale:`", "python"] = KNOWN["CUT, `scale:`", "rust"] = \
+    "op-sem §3.8 reads `scale:` through the bounding box of the final part (AF-245)"
 KNOWN["sweep along the edges: POSE, a scale", "rust"] = \
     "a scale does not scale the profile that runs along an edge set"
 
@@ -608,6 +610,8 @@ def main() -> int:
     from grammar_freeze import generative_mesh_laws as MESH
     bad = run(os.path.abspath(binary), seeds, a.verbose)
     bad.update(MESH.run(os.path.abspath(binary), seeds[:3], a.verbose))
+    from grammar_freeze import generative_field_laws as FIELD
+    bad.update(FIELD.run(os.path.abspath(binary), seeds[:3], a.verbose))
     bad.update(verdicts(os.path.abspath(binary), a.verbose))
     red = 0
     for key, why in bad.items():
@@ -618,7 +622,7 @@ def main() -> int:
         if key not in bad:
             red += 1
             print(f"HOLDS NOW, delete it from KNOWN: {key[1]} {key[0]}")
-    print(f"{len(CASES) + len(PIECES) + MESH.laws() + len(verdict_pairs())} laws, {len(seeds)} seed(s), two kernels: "
+    print(f"{len(CASES) + len(PIECES) + MESH.laws() + FIELD.laws() + len(verdict_pairs())} laws, {len(seeds)} seed(s), two kernels: "
           f"{red} red, {len(bad.keys() & KNOWN.keys())} known")
     return 1 if red else 0
 
