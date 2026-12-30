@@ -46,12 +46,13 @@ fn wheel(r: Scalar): Solid = fill(catmull([turn_of(r, 0), turn_of(r, 1), turn_of
 # circle and `v` out from it. `g` makes a piece larger all round, which cuts the room for the line.
 fn at_uv(m: Scalar, u: Scalar, v: Scalar): Vec = ((m + v) * cos(u / m), (m + v) * sin(u / m), 0)
 fn eye(m: Scalar, k: Scalar, a: Scalar, rho: Scalar): Vec = at_uv(m, 0.027 * k + rho * cos(a), rho * sin(a))
-fn stem(m: Scalar, k: Scalar, g: Scalar): Solid = (fill(catmull([
-    eye(m, k, deg(-29), 0.0256 * k - g), eye(m, k, deg(-8), 0.0212 * k - g), eye(m, k, deg(15), 0.0174 * k - g), eye(m, k, deg(45), 0.0146 * k - g), eye(m, k, deg(80), 0.013 * k - g), eye(m, k, deg(120), 0.012 * k - g), eye(m, k, deg(160), 0.0112 * k - g),
+fn stem(m: Scalar, k: Scalar, g: Scalar): Solid = stem_to(m, k, g, deg(29) + g / (0.0264 * k))
+fn stem_to(m: Scalar, k: Scalar, g: Scalar, tip: Scalar): Solid = (fill(catmull([
+    eye(m, k, -tip, 0.0256 * k - g), eye(m, k, deg(-8), 0.0212 * k - g), eye(m, k, deg(15), 0.0174 * k - g), eye(m, k, deg(45), 0.0146 * k - g), eye(m, k, deg(80), 0.013 * k - g), eye(m, k, deg(120), 0.012 * k - g), eye(m, k, deg(160), 0.0112 * k - g),
     eye(m, k, deg(200), 0.0103 * k - g), eye(m, k, deg(240), 0.0094 * k - g), eye(m, k, deg(280), 0.0085 * k - g), eye(m, k, deg(320), 0.0074 * k - g), eye(m, k, deg(360), 0.0063 * k - g), eye(m, k, deg(400), 0.0052 * k - g), eye(m, k, deg(440), 0.0041 * k - g),
     eye(m, k, deg(440), 0.0053 * k + g), eye(m, k, deg(400), 0.0066 * k + g), eye(m, k, deg(360), 0.0079 * k + g), eye(m, k, deg(320), 0.0092 * k + g), eye(m, k, deg(280), 0.0105 * k + g), eye(m, k, deg(240), 0.0117 * k + g), eye(m, k, deg(200), 0.0128 * k + g),
-    eye(m, k, deg(160), 0.0138 * k + g), eye(m, k, deg(120), 0.0147 * k + g), eye(m, k, deg(80), 0.0157 * k + g), eye(m, k, deg(45), 0.0172 * k + g), eye(m, k, deg(15), 0.0198 * k + g), eye(m, k, deg(-8), 0.0232 * k + g), eye(m, k, deg(-29), 0.0272 * k + g),
-    eye(m, k, deg(-29), 0.0256 * k - g)]))
+    eye(m, k, deg(160), 0.0138 * k + g), eye(m, k, deg(120), 0.0147 * k + g), eye(m, k, deg(80), 0.0157 * k + g), eye(m, k, deg(45), 0.0172 * k + g), eye(m, k, deg(15), 0.0198 * k + g), eye(m, k, deg(-8), 0.0232 * k + g), eye(m, k, -tip, 0.0272 * k + g),
+    eye(m, k, -tip, 0.0256 * k - g)]))
   |> extrude(thick)) ∪ (cyl(0.0024 * k + g, thick) |> move(eye(m, k, deg(455), 0.0036 * k) + (0, 0, thick / 2)))
 # a pointed leaf of the length `l` and the width `w` along +x
 fn rib(l: Scalar, w: Scalar, t: Scalar): Vec = (l * t, 2 * w * t * (1 - t), 0)

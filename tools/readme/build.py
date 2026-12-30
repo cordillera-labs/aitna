@@ -79,6 +79,12 @@ CLOSE = {  # a close view at given params: the source, the params, the studio jo
     "bombe-chest-corner": ("aitna/gallery/bombe_chest.aitna", {"open_top": 0.24, "show": 0}, {
         "fit": False, "scale": 2.0, "size": [960, 645],
         "camera": {"at": [-4.0, -2.9, 2.6], "look": [-0.85, -1.3, 1.45], "lens": 110}}),
+    "inlaid-table": ("aitna/gallery/inlaid_table.aitna", {}, {
+        "fit": False, "scale": 2.0, "size": [960, 800], "exposure": -1.2,
+        "camera": {"at": [-2.3, -3.6, 3.5], "look": [0, 0, 0.6], "lens": 76}}),
+    "inlaid-table-lifted": ("aitna/gallery/inlaid_table.aitna", {"lift": 0.022}, {
+        "fit": False, "scale": 2.0, "size": [960, 645], "exposure": -1.2,
+        "camera": {"at": [-0.24, -1.24, 1.72], "look": [-0.1, -0.5, 1.04], "lens": 80}}),
 }
 GROUPS = {  # one picture of many small models: its columns, its theme, its models
     "parts-library": (4, "light", [f"aitna/assets/lib/{name}.aitna" for name in (

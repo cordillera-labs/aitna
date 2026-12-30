@@ -59,6 +59,13 @@ geometry's arc-length U.
   - **Patterns draw the wood.** `frame:` is the trunk of the tree, `rings` are the years, and
     `phase:` moves them. The same `phase:` makes the veins of the marble. No image is used.
   - `show` mixes the clock with the three sliders, as in `stewart_platform`.
+- **inlaid_table** — a low walnut table with a border of purpleheart let into its top.
+  - **One cutter makes the pocket, the line and the piece.** `cutter(…, g)` is the motif, larger by `g`:
+    the walnut loses `g: pale`, and the maple line is what stays between the two sizes.
+  - **Half a cell is enough.** `ring` repeats a `mirror(axis: y) of` it, so the grain is mirrored too.
+  - **Whole cells only.** `band` scales the motif, `floor(… + 0.5)` gives the number of cells, and the
+    rest of the circle goes into the seams. The maple line is not scaled.
+  - `inlay` picks one of five woods by its name. `lift` takes the pieces out of their pockets.
 
 ## Working machine
 
