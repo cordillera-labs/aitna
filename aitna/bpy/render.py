@@ -2436,7 +2436,7 @@ def drive_rig(sd, rig, joint_keyed, coupled, nframes, nodes=None, base_dir=None,
         n = T / m["period"] if (T and m.get("period")) else 1.0
         return [_rigmath.sweep_value(m, i / nframes * n) for i in range(nframes + 1)]
     for nm, meta in joint_keyed:
-        keyframe_joint(rig[nm], values(meta))
+        keyframe_joint(rig[keyed_joint(nm, meta)], values(meta))
     for pname, meta, targets in coupled:
         sweep = values(meta)
         tracks = {jn: [] for jn in targets}
@@ -2499,8 +2499,9 @@ def pose_rig(sd, rig, nodes, base_dir, requested=None, nframes=24):
 
 def resolve_channels(sd, rig, requested, nodes=None, base_dir=None):
     """Classify the animation channels into three kinds:
-      * joint_keyed — (name, meta): the name IS a joint/DOF in the rig; keyframe
-        its pivot node directly with the channel's sweep values.
+      * joint_keyed — (name, meta): the name is a joint in the rig, or the DOF of the
+        joint `meta["joint"]` (`E.animated_joint`); keyframe its pivot node directly
+        with the channel's sweep values. `keyed_joint` gives the joint.
       * coupled     — (driver, meta, [joint, …]): the name is a DRIVER PARAM that
         actuates one or more joints' coupled DOF, ANYWHERE in the assembly (direct,
         instanced, nested, or imported — discovered off the value-level rig by
@@ -2588,8 +2589,11 @@ def resolve_channels(sd, rig, requested, nodes=None, base_dir=None):
     mat_drivers = E.material_drivers(sd, nodes, base_dir)
     joint_keyed, coupled, material, geom = [], [], [], []
     for name, meta in chans:
+        dof_of = E.animated_joint(sd, name)
         if name in rig:
             joint_keyed.append((name, meta))
+        elif dof_of in rig:
+            joint_keyed.append((name, {**meta, "joint": dof_of}))
         elif name in drivers:
             targets = [jn for jn in drivers[name] if jn in rig]
             (coupled if targets else geom).append(
@@ -2601,6 +2605,11 @@ def resolve_channels(sd, rig, requested, nodes=None, base_dir=None):
         else:
             geom.append((name, meta))
     return joint_keyed, coupled, material, geom
+
+
+def keyed_joint(name, meta):
+    """The joint of a `joint_keyed` channel: the channel can have the name of its DOF."""
+    return meta.get("joint", name)
 
 
 def _loop_timebase(periods):
@@ -3013,7 +3022,7 @@ def main():
         render_to(o["out"])
         return
 
-    moving = {n for n, _ in joint_keyed} | {jn for _, _, ts in coupled for jn in ts}
+    moving = {keyed_joint(n, m) for n, m in joint_keyed} | {jn for _, _, ts in coupled for jn in ts}
     for a in geo_review(sd, src, objs, o["geo"],
                         anim_target=moving | {n for n, _ in geom}):
         print(f"{a['code']}: {a['msg']}")

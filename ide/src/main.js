@@ -5937,9 +5937,12 @@ function buildControls({ rewind = false } = {}) {
   box.appendChild(mobileHead);
   const chanNames = new Set(asset.channels.map((c) => c.name));
   const directTargets = new Map();          // channel name -> joint id
+  for (const j of asset.joints) directTargets.set(j.id, j.id);
+  // `animate` takes the name of a DOF too. A joint and a param of that name come first,
+  // and the DOF of a joint in an instance has no name here (`anim.rs::animated_joint`).
   for (const j of asset.joints) {
-    directTargets.set(j.id, j.id);
-    if (j.dof) directTargets.set(j.dof, j.id);
+    if (j.dof && !j.id.includes("::") && !asset.params[j.dof] && !directTargets.has(j.dof))
+      directTargets.set(j.dof, j.id);
   }
 
   // ---- channels --------------------------------------------------------

@@ -3494,7 +3494,7 @@ def build_rig(objs_by_name, joints, part_owner=None):
 
     `joints` entries carry `parent`, `dof_value` and `kind`/`axis` from
     evaluator.eval_rig; `part_owner` maps part name → owning joint name.
-    Returns {channel_name: info} keyed by BOTH the joint name and its DOF name."""
+    Returns {joint name: info}. `evaluator.animated_joint` finds the joint of a DOF name."""
     part_owner = part_owner or {}
     rig, empties, pivots = {}, {}, {}
     # 1. create every joint empty at its pivot, posed to its REST dof (parent
@@ -3532,8 +3532,6 @@ def build_rig(objs_by_name, joints, part_owner=None):
             info["path_pieces"] = j["path_pieces"]
             info["rail_turn"] = j.get("rail_turn")
         rig[j["name"]] = info
-        if j.get("dof"):
-            rig[j["dof"]] = info
     # 2. nest child empties under their parent joint's empty
     for j in joints:
         p = j.get("parent")
