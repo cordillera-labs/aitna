@@ -124,7 +124,7 @@ CONTAIN the chain/rail gets the same `rotx(0.25◌)` first.
 its own axis and leaves it vertical), along `+Y` use `|> rotx(0.25◌)`. (A joint
 anchored on `part @ axis` then tracks whichever way the part actually points.)
 `cube`/`prism`/`cone`/`cyl`/`box` are full
-`Solid{Field,Faces,Edges}`; `sphere` is `Solid{Field}` only (no
+`Solid{Faces,Edges}`; `sphere` is a bare `Solid` (no
 faces/edges to select). The core solids (`cube box cyl cone prism sphere`) also
 take **colon-named** args for clarity, in any order — `cyl(radius:0.3, height:1)`,
 `cone(radius_base:0.5, height:1.2, radius_top:0.2)` (taper optional), `box(min:(…), max:(…))` —
@@ -149,7 +149,7 @@ rotate(a, (x,y,z))           part |> rotate(pi/2, (0,0,1))      rotate angle a a
 rotate(a, <frame>)           lid |> rotate(deg(30), hinge_seat)  rotate about the frame's AXIS LINE
                             (pivot = F.origin, axis = F.normal — the same (pivot, axis) a joint reads;
                             "seat here, tilted a off the face normal" is one call, no trig)
-scale((x,y,z))                part |> scale((1,1,2))            uniform keeps Field; non-uniform drops it
+scale((x,y,z))                part |> scale((1,1,2))            one factor, or one for each axis
                             scales the LENGTHS too: extrude(1) |> scale(0.5) is 0.5 high, and a bevel shrinks.
                             To keep a length, write it after: scale(0.5) |> bevel(0.01)
                             transforms act on ANY geometry value — a Path too:
@@ -202,7 +202,6 @@ local swing plane, rotated to its compass position.
 
 | facet | example — needs / adds / drops |
 |---|---|
-| `Field` | no head needs it: `smoothmin` and `weld(g, fillet: r)` take each solid · `field(s)` adds it · a stretch drops it |
 | `Faces` | `surface`/`loft`/`faces(s)` need it · `smoothmin` has none |
 | `Edges` | `edges(s)` → `[Path]` · selective `bevel` needs it |
 | `Planar` | `extrude`/`fuse`/`inset` need it (a flat region) |
@@ -586,7 +585,7 @@ fracture  solid |> fracture(dist:grid, nx:4, ny:1, nz:2, gap:0.02)              
             rock, diced masonry/blocks. (Reach for `panel` for RAISED plating on a face; `fracture` genuinely SPLITS a solid.)
             ⚠ `panel`/`inset`/`fracture` take EVERY setting BY NAME — `panel(depth:0.2)`, never a bare positional
             (a bare positional is dropped, depth silently stays 0.04 → E-ARG flags it now). Only the piped subject is positional.
-coerce    field(solidExpr)  ·  hull(a, b, …)          (`mesh(…)` is E-UNBUILT: use the solid itself)
+coerce    hull(a, b, …)          (`mesh(…)` and `field(…)` are errors: use the solid itself)
 ```
 
 A per-element shape op (`bevel`/`round`/`offset`/`extrude`/`thicken`/`shell`/
@@ -884,7 +883,7 @@ weld(blobs, fillet:0.2)  ∪-fold with a rolling-ball FILLET on the seams (fille
 smoothmin(a, b, k:0.2)   organic smooth-min BLEND of two solids — the join bulges
                          (k = smoothness, NOT a radius; ≠ weld's fillet). A stretched sphere is a
                          good piece: `sphere(0.5) |> scale((1, 2, 1))`. Each solid is a legal operand,
-                         also a `loft`, a cut or a bevelled box, with no `field(…)` round it.
+                         also a `loft`, a cut or a bevelled box.
                          With no `k:` it is 0.05, and `k: 0` is the plain union.
                          `k` is a length: two flat faces join across a gap of up to `k/2`. For
                          fingers that must not web, keep `k` below twice the gap. For more pieces,
@@ -1885,7 +1884,7 @@ asset = shape {
   rest keep the next-less-specific finish. (A bare un-thickened `double_sided` is one
   face shown both ways — `.back` needs a `thicken`/`extrude` to have its own geometry.)
   These selectors resolve against the *realized mesh*, so they work on `sphere`/`cone`/
-  `cyl` even though those `Field`-only solids don't expose the `Faces` facet to the
+  `cyl` even though a `sphere` doesn't expose the `Faces` facet to the
   type system. `axis:` is OPTIONAL for `spherical` (a sphere has no axis; the whole
   surface is selected either way) and defaults to `(0,0,1)` for `cylindrical`/`conical`.
   A region finish that resolves to ZERO faces paints nothing and warns **`W-FINISH-EMPTY`**
