@@ -9,7 +9,7 @@ fn swing_gait(walk_phase: angle): angle = sin(walk_phase) * 0.45
 fn knee_gait(walk_phase: angle): angle = 0.85 + sin(walk_phase + pi / 2) * 0.3
 
 leg = shape {
-  param walk_phase: angle in 0..tau = 0
+  param walk_phase: angle = 0
   let leg_width: distance = 0.06
   let thigh_length: distance = 0.32
   let shin_length: distance = 0.36

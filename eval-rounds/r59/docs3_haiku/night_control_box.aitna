@@ -1,0 +1,18 @@
+# Matte black control box for a dark room. Sizes in metres. The front faces +Y.
+
+fn neon(colour: Vec3): Material = material(base_colour: (0.02, 0.02, 0.02), emission: colour, emission_strength: 1.6)
+
+let matte_black: Material = material(base_colour: (0.02, 0.022, 0.028), roughness: 0.8)
+let safety_yellow: Vec3 = (0.8, 0.42, 0.01)
+let ink_black: Vec3 = (0.015, 0.015, 0.018)
+
+night_control_box = shape {
+  part body = cube((0.3, 0.12, 0.2)) |> bevel(0.008)
+  surface front = planar(normal: (0, 1, 0)) on body
+  surface stripe = quad(0.29, 0.035) on front @ (50%, 85%)
+  part lamps = linear(count: 3, offset: 0.08) on (front @ (0..1, 0..0.4)) of { disc(0.025) |> extrude(0.012) |> round(0.004) }
+
+  finish body with: matte_black
+  finish stripe with: texture(pattern: checker, pitch: 0.02, colours: [safety_yellow, ink_black])
+  finish lamps with: [neon((0.02, 1, 0.15)), neon((1, 0.35, 0.01)), neon((1, 0.03, 0.01))]
+}

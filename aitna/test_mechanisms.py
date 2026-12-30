@@ -15,7 +15,9 @@ from __future__ import annotations
 
 import os
 import random
+import re
 import sys
+import tempfile
 
 from . import ast as A
 from . import rigmath
@@ -27,8 +29,8 @@ LIB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "lib")
 
 # (file, shape, {motion param: the range the test drives}, ports)
 # The motion ranges are WIDER than the declared domain where the shape holds
-# the motion inside its clear range, because no kernel holds a caller to a
-# domain (AUTHORING_ISSUES AF-31): the shape itself must be safe out there.
+# the motion inside its clear range: the shape itself must be safe out there.
+# A caller cannot go there (E-CONSTR), so the fixtures read `free_library`.
 MECHANISMS = (
     ("clevis_hinge", "clevis", {"bend": (-3.0, 3.0)}, ("foot", "pad")),
     ("ball_socket", "ball_stud", {"turn": (0, 6.28), "lean": (-1.5, 1.5)},
@@ -50,6 +52,31 @@ MECHANISMS = (
 )
 
 SEEDS = (1, 2)
+
+
+_FREE = []
+
+
+def free_library():
+    """A copy of the library in which no motion param declares a domain, so that a
+    fixture can drive each one past it."""
+    if not _FREE:
+        folder = tempfile.TemporaryDirectory(prefix="aitna_free_library_")
+        motions = {}
+        for file, _shape, motion, _ports in MECHANISMS:
+            motions.setdefault(file, set()).update(motion)
+        for name in sorted(os.listdir(LIB)):
+            if not name.endswith(".aitna"):
+                continue
+            with open(os.path.join(LIB, name), encoding="utf-8") as f:
+                src = f.read()
+            for k in sorted(motions.get(name[:-len(".aitna")], ())):
+                src, n = re.subn(rf"(?m)^(  param {k}: \w+) in \S+ =", r"\1 =", src)
+                assert n, f"{name} declares no domain for {k}"
+            with open(os.path.join(folder.name, name), "w", encoding="utf-8") as f:
+                f.write(src)
+        _FREE.append(folder)
+    return _FREE[0].name
 
 
 def size_params(file, shape):
@@ -95,7 +122,7 @@ def fixture(file, shape, motion, sizes):
             drive.append(f"  param {k}: {params[k]['kind']} in {lo}..{hi} = 0")
             args.append(f"{k}: {k}")
     drive, args = "\n".join(drive), ", ".join(args)
-    return f'''import "{os.path.join(LIB, file)}" as lib
+    return f'''import "{os.path.join(free_library(), file)}" as lib
 fixture = shape {{
 {drive}
   part bench = box((-4, -4, -0.05), (4, 4, 0))
