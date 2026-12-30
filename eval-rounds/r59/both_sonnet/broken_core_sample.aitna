@@ -1,0 +1,27 @@
+# A block of dark layered stone with a brass rod cast through it, shattered in place.
+
+let flat: Frame = frame(normal: (0.1, 0.06, 1))
+let wander: Texture = remap(pattern(noise, pitch: 0.11, frame: flat), -0.8, 0.8)
+let layers: Texture = pattern(wave, pitch: 0.026, frame: flat, phase: wander)
+let grains: Texture = pattern(noise, pitch: 0.003)
+let slate: Material = material(roughness: 0.8,
+  base_colour: mix((0.022, 0.024, 0.028), (0.085, 0.08, 0.075), mask: layers) * (0.7 + 0.6 * grains))
+let brass: Material = material(base_colour: (0.7, 0.45, 0.14), metallic: 1, roughness: 0.25)
+
+broken_core_sample = shape {
+  param pieces: count in 4..30 = 10
+  param crack: distance in 0.002..0.02 = 0.006
+  param pattern_no: index in 0..50 = 7
+
+  let blank: Solid = cube((0.56, 0.2, 0.18))
+  # Longer than the block, so the cut trims it flush with both ends.
+  let rod: Solid = cyl(0.045, 0.8) |> roty(0.25◌)
+
+  # Break the blank first. Then cut the stone and the brass from the same pieces.
+  let shards: Solid = weld(blank |> fracture(dist: voronoi, count: pieces, gap: crack, seed: pattern_no))
+  part stone = (shards ∖ rod) |> move((0, 0, 0.09))
+  part core = (shards ∩ rod) |> move((0, 0, 0.09))
+
+  finish stone with: slate
+  finish core with: brass
+}

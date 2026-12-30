@@ -134,9 +134,9 @@ SUPPRESSION
 -----------
 The golden holds the RAW rule: `tools/dump_review.py` asks `geo_review` for the
 review with an empty source text, so no `# aitna-ignore` directive applies, and
-records each advisory's suppression verdict beside it. The Rust review has no
-suppression scanner yet, so the differential grades the raw rule on both sides.
-When the scanner lands, the golden already carries the answer to grade it with.
+records each advisory's suppression verdict beside it. The Rust review sends the
+rows that a directive covers in its own field, `silenced`. So the differential grades
+the raw rule on both sides, and then the suppressed subset by itself.
 """
 from __future__ import annotations
 
@@ -369,7 +369,7 @@ DIVERGENCE_REASONS = {
         "the spurious normal component via two corners sharing local (x,z); "
         "the cyl cap and box caps at another thickness do not — RESEARCH, "
         "the witness-sensitivity entry). It also covers a STRICT comparison "
-        "at an exact design tie (measured on `block_and_tackle`, I-CARRY: "
+        "at an exact design tie (measured on `block_and_tackle` before 2026-12-29, I-CARRY: "
         "the `above` test asks block centre z > sheave centre z, and both "
         "denote -7/5. The port computes -1.4 against -1.4 and is silent. The "
         "reference stores the sheave z-min as f32(-1.58) = -1.5800000429153442 "
@@ -482,8 +482,6 @@ _KNOWN_STANDARD: dict[tuple[str, str, tuple[str, ...]], str] = {
         'vertex-rounding',
     ('aitna/eval/programs/align_probe.aitna', 'W-ZFIGHT', ('stud_centred', 'stud_flat')):
         'f64-exactness',
-    ('aitna/eval/programs/block_and_tackle.aitna', 'W-ZFIGHT', ('hook', 'lower_block')):
-        'f64-exactness',
     ('aitna/eval/programs/sphere_grid_probe.aitna', 'W-ZFIGHT', ('grid_studs__10__stud', 'grid_studs__11__stud')):
         'f64-exactness',
     ('aitna/eval/programs/sphere_grid_probe.aitna', 'W-ZFIGHT', ('grid_studs__10__stud', 'grid_studs__8__stud')):
@@ -544,12 +542,6 @@ _KNOWN_ANIMATION_ONLY: dict[tuple[str, str, tuple[str, ...]], str] = {
     # `cmn.z < tmx.z` is an f32 TIE in the reference and breaks by 8.3e-09 in
     # the port. RESEARCH carries the measurement.
     ('aitna/eval/programs/spaceship_patrol.aitna', 'I-CARRY', ('gun__base',)):
-        'f64-exactness',
-    # `block_and_tackle` `lower_block` on the `lower_sheave` rotor: the strict
-    # `above` test at the exact tie -7/5 against -7/5. The reference breaks it
-    # (-1.399999976158142 > -1.4000000357627869, from f32(-1.58) on the sheave
-    # z-min and the f32 `shell` on the block z-max); the port does not.
-    ('aitna/eval/programs/block_and_tackle.aitna', 'I-CARRY', ('lower_block',)):
         'f64-exactness',
 }
 
@@ -1054,7 +1046,7 @@ def port_advisories(env: dict) -> list:
     so it is folded back onto the advisory here — the mirror of
     `golden_advisories`, which folds `eval_skips` into `E-DROP`."""
     out = []
-    for a in env.get("advisories", []):
+    for a in env.get("advisories", []) + env.get("silenced", []):
         if a["code"] == "W-OVERLAP" and env.get("overlap_pairs") is not None:
             a = dict(a, pairs=env["overlap_pairs"])
         out.append(a)
@@ -1220,6 +1212,17 @@ def grade(only: str | None, verbose: bool) -> tuple[dict, list]:
                                      rel, pair, rd[pair], pd[pair]))
         want = adv_set(golden_advisories(g), codes)
         got = adv_set(port_advs, codes)
+        # The verdict of `# aitna-ignore`, on each row that both sides have.
+        key = lambda a: (a["code"], tuple(sorted(a["parts"])))
+        ref_sup = {key(a): bool(a.get("suppressed")) for a in g.get("advisories", [])}
+        port_sup = {key(a): False for a in env.get("advisories", [])}
+        port_sup.update({key(a): True for a in env.get("silenced", [])})
+        wrong = [k for k in sorted(set(ref_sup) & set(port_sup)) if ref_sup[k] != port_sup[k]]
+        if wrong:
+            counts["fail"] += 1
+            findings.extend(f"{rel}: {c} on {list(p)} is {'' if ref_sup[c, p] else 'not '}"
+                            f"silenced in the reference, and the port disagrees" for c, p in wrong)
+            continue
         if want == got:
             counts["pass"] += 1
             continue

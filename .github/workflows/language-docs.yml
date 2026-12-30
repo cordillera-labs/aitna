@@ -1,0 +1,61 @@
+name: Language docs
+
+# Each program in `docs/language/` checks in both checkers and builds, each mistake gives its code,
+# each link resolves, and the index is current. The check takes about 2 s; the build of the CLI is
+# the rest of the time, and it comes from the cache of the gates.
+
+on:
+  pull_request:
+    paths:
+      - 'docs/language/**'
+      - 'tools/docs/**'
+      - 'spec/**'
+      - 'ide/src/docs/**'
+      - 'ide/tools/sync-docs.mjs'
+      - 'aitna/*.py'
+      - 'rust/**'
+      - '.github/workflows/language-docs.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: language-docs-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  # The editor bundles copies of the documents in `spec/` and `docs/language/`. No build step refreshes them.
+  copies:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    name: the documents of the editor are current
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: node ide/tools/sync-docs.mjs --check
+
+  pages:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          shared-key: gates-release
+          save-if: false
+      - name: Build the CLI
+        working-directory: rust
+        run: cargo build --locked --release -p aitna-cli
+      - name: Check the pages
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -n "$BASE" ]; then git fetch --quiet --depth=1 origin "$BASE"; fi
+          python3 tools/docs/check.py ${BASE:+--base "$BASE"}

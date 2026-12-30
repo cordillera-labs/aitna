@@ -592,12 +592,12 @@ def sample_tree(node, x: float, y: float):
     return TF.sample_at(_S, node, TF.Sample((x, y), (x, y)))
 
 
-def sample_tree3(node, p, lo, span):
+def sample_tree3(node, p, lo, span, n=(0.0, 0.0, 0.0)):
     """`texbake::sample_node_at` with the SOLID reading: each procedural leaf
     reads the texture-space point `p` of a part whose texture-space bounding box
-    is `lo` + `span`. An image leaf reads (p[0], p[1]) as its image coordinate:
+    is `lo` + `span`, on a face with the normal `n`. An image leaf reads (p[0], p[1]) as its image coordinate:
     the solid cases test the leaves, not a projection."""
-    return TF.sample_at(_S, node, TF.Sample((p[0], p[1]), (p[0], p[1]), (p, lo, span)))
+    return TF.sample_at(_S, node, TF.Sample((p[0], p[1]), (p[0], p[1]), (p, lo, span, n)))
 
 
 def bake_tree(node, px: int = PX, color: bool = True) -> bytes:
@@ -819,6 +819,15 @@ def solid_cases() -> list[dict]:
                       "solid": SOLID_BOX})
         cases.append({"name": f"solid_{pat}_flat_axis", "tree": _leaf(pat, 4),
                       "solid": SOLID_FLAT})
+    # A flat face across the cells (AF-382) reads the middle of the cell inside it: up and down
+    # each axis, with the points on the cell borders, and a face just out of true.
+    for pat in ("checker", "grid", "dots", "voronoi"):
+        for k, n in enumerate(([1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0],
+                               [0.0, 0.0, -1.0], [0.0, 0.01, math.sqrt(1 - 1e-4)])):
+            for unit in ({"pitch": 0.1}, {"scale": 3}):
+                cases.append({"name": f"solid_{pat}_face{k}_{next(iter(unit))}",
+                              "tree": {"$": "TextureDef", "pattern": pat, "colours": [ca, cb], **unit},
+                              "solid": {**SOLID_BOX, "n": n}})
     # `frame:` (plan §5.3): a tilted frame, both units, and the default one stated
     s2, s3 = math.sqrt(0.5), math.sqrt(1 / 3)
     tilted = [[0.03, -0.1, 0.2], [s3, s3, s3], [s2, -s2, 0.0]]
@@ -828,6 +837,10 @@ def solid_cases() -> list[dict]:
             cases.append({"name": f"solid_{pat}_framed_{next(iter(unit))}", "solid": SOLID_BOX,
                           "tree": {"$": "TextureDef", "pattern": pat, "colours": [ca, cb],
                                    "frame": tilted, **unit}})
+            if pat in ("checker", "grid", "dots"):
+                cases.append({"name": f"solid_{pat}_framed_face_{next(iter(unit))}",
+                              "solid": {**SOLID_BOX, "n": tilted[1]},
+                              "tree": cases[-1]["tree"]})
     # `stretch:` and `phase:` (plan §5.5)
     warp = _op("mul", 1.6, {**_raw("noise", 3), "pitch": 0.3, "stretch": 4.0, "frame": tilted})
     for pat in ("wave", "rings"):
@@ -1037,7 +1050,7 @@ def grade_tree_case(case: dict, rec: dict | None, py_node, py_err: str | None):
     solid = case.get("solid")
     worst = 0.0
     for pt, got in zip(pts, vals):
-        ref = (sample_tree3(py_node, pt, solid["lo"], solid["span"]) if solid
+        ref = (sample_tree3(py_node, pt, **solid) if solid
                else sample_tree(py_node, pt[0], pt[1]))
         worst = max(worst, max(abs(a - b) for a, b in zip(ref, got)))
     if worst > VALUE_TOL:
@@ -1164,13 +1177,13 @@ def python_texture_defs(rel: str) -> tuple[list[dict], str | None]:
     import contextlib
     import io
 
-    from aitna import ir as IR
+    from aitna import ir as IR, picks
     from aitna import parser_postfreeze as PP
     from aitna.bpy import geo as G
     try:
         with open(os.path.join(REPO, rel)) as fh:
             src = fh.read()
-        prog = PP.parse(src)
+        prog = picks.program(PP.parse(src), os.path.dirname(os.path.join(REPO, rel)))
         shapes = [st for st in prog if type(st).__name__ == "ShapeDef"]
         if not shapes:
             return [], "no top-level shape"

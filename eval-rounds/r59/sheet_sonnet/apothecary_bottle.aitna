@@ -1,0 +1,35 @@
+# Empty apothecary bottle of amber glass with a cork, 16 cm tall overall.
+
+apothecary_bottle = shape {
+  let amber_glass: Material = material(base_colour:(0.75, 0.32, 0.03), metallic:0.0,
+    roughness:0.03, transmission:0.95, ior:1.5, alpha:0.4)
+  let cork_grain: Texture = smoothstep(pattern(noise, pitch:0.0025), 0.48, 0.58)
+  let cork_material: Material = material(
+    base_colour: mix((0.48, 0.28, 0.13), (0.22, 0.11, 0.045), mask: cork_grain),
+    roughness:0.9)
+
+  # Lathe profile in the XZ plane, (radius, 0, height):
+  # outer wall up, across the lip, inner wall down, inner floor to the axis.
+  let glass_profile: Path = polyline([
+    (0, 0, 0), (0.0258, 0, 0), (0.0345, 0, 0.0081), (0.0408, 0, 0.018),
+    (0.0443, 0, 0.0292), (0.045, 0, 0.037), (0.0435, 0, 0.0486), (0.039, 0, 0.0595),
+    (0.0318, 0, 0.0688), (0.0225, 0, 0.076), (0.017, 0, 0.0802), (0.015, 0, 0.085),
+    (0.015, 0, 0.1365), (0.0178, 0, 0.1385), (0.018, 0, 0.1445), (0.0168, 0, 0.146),
+    (0.011, 0, 0.146),
+    (0.011, 0, 0.085), (0.0134, 0, 0.0782), (0.021, 0, 0.0734), (0.0297, 0, 0.0667),
+    (0.0364, 0, 0.058), (0.0406, 0, 0.0479), (0.042, 0, 0.037), (0.0414, 0, 0.0297),
+    (0.0381, 0, 0.0193), (0.0322, 0, 0.01), (0.0241, 0, 0.003), (0, 0, 0.003)
+  ])
+
+  # Tapered plug in the neck, with a wider head that rests on the lip.
+  let cork_profile: Path = polyline([
+    (0, 0, 0.129), (0.0101, 0, 0.129), (0.0109, 0, 0.146), (0.0128, 0, 0.146),
+    (0.0138, 0, 0.159), (0.013, 0, 0.16), (0, 0, 0.16)
+  ])
+
+  part body = glass_profile |> revolve(tau)
+  part cork = cork_profile |> revolve(tau)
+
+  finish body with:amber_glass
+  finish cork with:cork_material
+}

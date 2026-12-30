@@ -58,7 +58,7 @@ let porcelain: Material = material(base_colour: (0.68, 0.66, 0.60), roughness: 0
 
 # One leg. The origin is the yaw pin at the height of the femur pin, and +Y runs out.
 mast_leg = shape {
-  param phase: angle in 0..tau = 0
+  param phase: angle = 0
   param stature: ratio in 0..1 = 0.7  # 0 is a low spider, 1 is a stilt walker
   param step_height: distance in 0.12..0.3 = 0.22
   param paint_hue: ratio in 0..1 = 0

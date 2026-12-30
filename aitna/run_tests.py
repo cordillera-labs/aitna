@@ -1212,16 +1212,6 @@ asset = shape {
 }
 """
 
-NEG["E-ARG only `sweep` follows a path: `linear … along p of {…}`"] = ("E-ARG", """
-asset = shape {
-  let p: Path = segment((0, 0, 0), (1, 0, 0))
-  part a = linear(count: 5) along p of { cube(0.02) }
-}""")
-NEG["E-ARG only `sweep` follows a path: `linear … along (p @ a..b) of {…}`"] = ("E-ARG", """
-asset = shape {
-  let p: Path = segment((0, 0, 0), (1, 0, 0))
-  part a = linear(count: 5) along (p @ 0.2..0.8) of { cube(0.02) }
-}""")
 NEG["E-ARG only `sweep` follows a path: `grid … of {…} along p`"] = ("E-ARG", """
 asset = shape {
   let p: Path = segment((0, 0, 0), (1, 0, 0))
@@ -2466,6 +2456,20 @@ g = shape {
   part e = polygon([(0, 0), (1, 0), (0, 1)]) |> round(0.1) |> extrude(0.1)
 }
 """
+NEG["E-NAME field(s) is retired"] = ("E-NAME", """
+thing = shape {
+  part p = field(sphere(1))
+}
+""")
+
+POS["a rounded weld takes each solid"] = """
+thing = shape {
+  let plates = radial(count: 3, radius: 1) of { cube((1, 1, 0.1)) |> bevel(0.02) }
+  part p = weld(plates, fillet: 0.1)
+  part q = weld([sphere(1) |> scale((1, 1, 2)), cube(1)], fillet: 0.05)
+}
+"""
+
 NEG["E-SORT shape op over a heterogeneous group"] = ("E-SORT", """
 thing = shape {
   let mixed = group([cube(1), sphere(1)])
@@ -3661,6 +3665,15 @@ thing = shape {
   animate lift over 0..0.2 pingpong ease: sine.inOut
 }
 """)
+IMPROVE["animate a param with the name of a DOF (I-ANIM-NAME)"] = ("I-ANIM-NAME", """
+valve = shape {
+  param q: angle in 0..1 = 0
+  part hub = cyl(1, 2)
+  part vane = cube(1) |> rotz(q)
+  joint turn = hinge hub to:axis(segment((0, 0, 0), (0, 0, 1))) -> q: angle in 0..1 rest: 0
+  animate q loop period: 1
+}
+""")
 IMPROVE["incommensurate periods blow up the shared loop (I-ANIM-LCM)"] = ("I-ANIM-LCM", """
 crawler_bot = shape {
   param drive: angle in 0..tau = 0
@@ -3943,6 +3956,30 @@ tube = shape {
   part skin = sweep(prof) along disc(1)
 }
 """)
+_PARTS = """
+case = shape {
+  let r: Material = material(roughness: 0.3)
+  let g: Material = material(roughness: 0.6)
+  let peg: Solid = cyl(0.1, 2)
+  part a = cube(0.2)
+  part b = cube(0.2) |> move((0.5, 0, 0))
+  part bank = linear(count: 3, offset: (0.3, 0, 0)) of { cube(0.1) }
+  %s
+}
+"""
+NOTICE["more materials than parts in a finish list (AF-396)"] = (
+    "N-MATERIAL-COUNT", _PARTS % "finish [a, bank] with: [r, g, r]")
+NOTICE["a part two times in a finish list: the last material wins (AF-396)"] = (
+    "N-FINISH-OVERRIDE", _PARTS % "finish [a, b, a] with: [r, g]")
+NEG["a finish on an empty list (AF-396)"] = ("E-ARG", _PARTS % "finish [] with: r")
+NEG["a list inside a finish list (AF-396)"] = ("E-SORT", _PARTS % "finish [a, [b, bank]] with: r")
+NEG["a finish on a let that is no part (AF-396)"] = ("E-SORT", _PARTS % "finish [a, peg] with: r")
+NEG["a finish on the face of a list (AF-396)"] = (
+    "E-SORT", _PARTS % "finish (planar(normal: (0, 0, 1)) on [a, b]) with: r")
+NEG["a finish entry with no such name (AF-396)"] = ("E-NAME", _PARTS % "finish [a, lid] with: r")
+NEG["a joint on a list (AF-396)"] = (
+    "E-REL-SUBJECT",
+    _PARTS % "joint j = hinge [a, b] to: axis(segment((0, 0, 0), (0, 1, 0))) -> t: angle in 0..1")
 NOTICE["material list longer than array (N-MATERIAL-COUNT)"] = ("N-MATERIAL-COUNT", """
 console = shape {
   let a: Material = material(roughness: 0.3)
@@ -4588,6 +4625,24 @@ hoop = shape {
   part r = quad(0.2, 0.4) |> rotx(pi / 2) |> move((0.6, 0, 0)) |> revolve(tau)
 }
 """)
+NO_LINT["a lathed cup with both ends on the axis shows no back (AF-388)"] = ("I-DOUBLE-SIDED", """
+cup = shape {
+  let wall: Path = polyline([(0,0,0), (0.06,0,0), (0.06,0,0.09), (0.053,0,0.09), (0.053,0,0.012), (0,0,0.012)])
+  part body = (wall |> revolve(tau)) |> move((0, 0, 0.1))
+}
+""")
+NO_LINT["a lathed ring whose path ends where it starts shows no back (AF-388)"] = ("I-DOUBLE-SIDED", """
+ring = shape {
+  part body = revolve(polyline([(0.05,0,0), (0.06,0,0), (0.06,0,0.09), (0.05,0,0)]), 2 * pi)
+}
+""")
+IMPROVE["a lathe by a half turn is open at its two sides (AF-388)"] = ("I-DOUBLE-SIDED", """
+half = shape {
+  part body = revolve(polyline([(0,0,0), (0.06,0,0), (0.06,0,0.09), (0,0,0.09)]), pi)
+}
+""")
+NO_LINT["a list counts its entries, not the copies of an array in it (AF-396)"] = (
+    "N-MATERIAL-COUNT", _PARTS % "finish [a, b, bank] with: [r, g, r]")
 NO_LINT["closed-path revolve is a watertight shell, not one-sided (r25 vase finding)"] = ("I-DOUBLE-SIDED", """
 halo_tube = shape {
   part ring = circle(0.12) |> rotx(pi / 2) |> move((0.5, 0, 0)) |> revolve(tau)
@@ -4631,6 +4686,117 @@ torus = shape {
 NO_LINT["polyline revolve is not flagged W-REVOLVE-FLAT"] = ("W-REVOLVE-FLAT", """
 cup = shape {
   part c = polyline([(0.05, 0, 0), (0.06, 0, 0), (0.06, 0, 0.09), (0.05, 0, 0.08)]) |> revolve(tau)
+}
+""")
+
+LINT["W-ALTERNATE a list of two on a ring of five"] = ("W-ALTERNATE", """
+t = shape {
+  let cord: Path = catmull([(1, 0, 0), (0, 1, 0), (-1, 0, 0), (0, -1, 0), (1, 0, 0)])
+  part a = ring(count: 5, radius: 1) of [cube(0.1), sphere(0.1)]
+}
+""")
+LINT["W-ALTERNATE a list of three on a closed path of 35"] = ("W-ALTERNATE", """
+t = shape {
+  let cord: Path = catmull([(1, 0, 0), (0, 1, 0), (-1, 0, 0), (0, -1, 0), (1, 0, 0)])
+  part a = linear(count: 35) along cord of [cube(0.05), sphere(0.05), sphere(0.03)]
+}
+""")
+LINT["W-ALTERNATE the frames of a place"] = ("W-ALTERNATE", """
+t = shape {
+  let cord: Path = catmull([(1, 0, 0), (0, 1, 0), (-1, 0, 0), (0, -1, 0), (1, 0, 0)])
+  part a = place(ring(count: 7, radius: 1)) of [cube(0.1), sphere(0.1)]
+}
+""")
+NO_LINT["W-ALTERNATE a list that comes out even"] = ("W-ALTERNATE", """
+t = shape {
+  let cord: Path = catmull([(1, 0, 0), (0, 1, 0), (-1, 0, 0), (0, -1, 0), (1, 0, 0)])
+  part a = linear(count: 36) along cord of [cube(0.05), sphere(0.05), sphere(0.03)]
+}
+""")
+NO_LINT["W-ALTERNATE an open path has no join"] = ("W-ALTERNATE", """
+t = shape {
+  let cord: Path = catmull([(1, 0, 0), (0, 1, 0), (-1, 0, 0), (0, -1, 0), (1, 0, 0)])
+  part a = linear(count: 7) along segment((0, 0, 0), (1, 0, 0)) of [cube(0.1), sphere(0.1)]
+}
+""")
+NO_LINT["W-ALTERNATE a step leaves a gap at the join"] = ("W-ALTERNATE", """
+t = shape {
+  let cord: Path = catmull([(1, 0, 0), (0, 1, 0), (-1, 0, 0), (0, -1, 0), (1, 0, 0)])
+  part a = linear(count: 7, offset: 0.2) along cord of [cube(0.1), sphere(0.1)]
+}
+""")
+
+# ---- a row on a path: `linear(…) along path` (the symmetry plan, slice 1) ----
+POS["along a row that fills a path"] = """
+t = shape {
+  let p: Path = catmull([(0, 0, 0), (1, 0.3, 0.2), (2, 0, 0)])
+  part a = linear(count: 5) along p of { cube(0.1) }
+}
+"""
+POS["along a step, an up and a list"] = """
+t = shape {
+  let p: Path = catmull([(0, 0, 0), (1, 0.3, 0.2), (2, 0, 0)])
+  part a = linear(count: 5, offset: 0.2, up: (0, 0, 1)) along p of [cube(0.1), sphere(0.1)]
+}
+"""
+POS["along a row with a roll"] = """
+t = shape {
+  let p: Path = catmull([(0, 0, 0), (1, 0.3, 0.2), (2, 0, 0)])
+  part a = linear(count: 5, roll: 90°) along p of { i: index -> cube(0.1 + i * 0.01) }
+}
+"""
+POS["along as the frames of a place"] = """
+t = shape {
+  let p: Path = catmull([(0, 0, 0), (1, 0.3, 0.2), (2, 0, 0)])
+  part a = place(linear(count: 5) along p) of { cube(0.1) }
+}
+"""
+NEG["along and on together"] = ("E-ARG", """
+t = shape {
+  let p: Path = catmull([(0, 0, 0), (1, 0.3, 0.2), (2, 0, 0)])
+  part a = linear(count: 5) along p on (planar(normal: (0, 0, 1)) on cube(1)) of { cube(0.1) }
+}
+""")
+NEG["along reads no `at:`"] = ("E-ARG", """
+t = shape {
+  let p: Path = catmull([(0, 0, 0), (1, 0.3, 0.2), (2, 0, 0)])
+  part a = linear(count: 5, at: (0, 0, 1)) along p of { cube(0.1) }
+}
+""")
+NEG["along reads no `spread:`"] = ("E-ARG", """
+t = shape {
+  let p: Path = catmull([(0, 0, 0), (1, 0.3, 0.2), (2, 0, 0)])
+  part a = linear(count: 5, spread: 0.2) along p of { cube(0.1) }
+}
+""")
+NEG["along takes a distance as `offset:`"] = ("E-ARG", """
+t = shape {
+  let p: Path = catmull([(0, 0, 0), (1, 0.3, 0.2), (2, 0, 0)])
+  part a = linear(count: 5, offset: (0.1, 0, 0)) along p of { cube(0.1) }
+}
+""")
+NEG["along takes `up:` or `roll:`"] = ("E-ARG", """
+t = shape {
+  let p: Path = catmull([(0, 0, 0), (1, 0.3, 0.2), (2, 0, 0)])
+  part a = linear(count: 5, up: (0, 0, 1), roll: 1) along p of { cube(0.1) }
+}
+""")
+NEG["`up:` needs a path"] = ("E-ARG", """
+t = shape {
+  let p: Path = catmull([(0, 0, 0), (1, 0.3, 0.2), (2, 0, 0)])
+  part a = linear(count: 5, offset: (0.1, 0, 0), up: (0, 0, 1)) of { cube(0.1) }
+}
+""")
+NEG["along takes a path and not a region"] = ("E-SORT", """
+t = shape {
+  let p: Path = catmull([(0, 0, 0), (1, 0.3, 0.2), (2, 0, 0)])
+  part a = linear(count: 5) along disc(1) of { cube(0.1) }
+}
+""")
+NEG["`grid` does not follow a path"] = ("E-ARG", """
+t = shape {
+  let p: Path = catmull([(0, 0, 0), (1, 0.3, 0.2), (2, 0, 0)])
+  part a = grid(rows: 2, cols: 2, gap: 1) along p of { cube(0.1) }
 }
 """)
 
@@ -7606,7 +7772,9 @@ h = shape {
                            ("Distance", ["E-SORT"]),   # …and the capital spelling is the SAME kind
                            ("ratio",    []),           # a ratio is what the slot wants
                            ("Ratio",    []),
-                           ("Solid",    ["E-SORT"])]:  # still not a kind_name
+                           ("Texture",  ["E-SORT"]),   # a sort that no param can pick
+                           # a sort that a param CAN pick: a pick needs a choice set
+                           ("Solid",    ["E-DELIM"])]:
             got = _pk_codes(kind)
             if got == want:
                 npass += 1
