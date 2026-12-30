@@ -998,6 +998,20 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
 .hist-card.is-edit .hist-meta { margin: 0 6px 3px; font-size: 9.5px; }
 .hist-card .hist-meta.is-tag { color: var(--accent); font-weight: 600; }
 .is-looking .hist-meta.is-tag { color: var(--warn); }
+/* An agent at work on a branch. The model is not ready, so its picture is translucent. */
+.hist-card.is-agent { display: flex; flex-direction: column; background: color-mix(in srgb, var(--panel) 55%, transparent);
+  border-style: dashed; border-color: color-mix(in srgb, var(--accent) 65%, var(--edge)); cursor: default; }
+.is-agent .hist-picture { background: none; }
+.is-agent .hist-picture img { opacity: 0.45; }
+.is-agent.is-failed { border-color: var(--err); }
+.hist-card .hist-doing { color: var(--accent); }
+.is-failed .hist-doing { color: var(--err); }
+.is-working .hist-doing::before { content: "●"; margin-right: 5px; font-size: 8px; animation: hist-pulse 1.4s ease-in-out infinite; }
+@keyframes hist-pulse { 50% { opacity: 0.2; } }
+@media (prefers-reduced-motion: reduce) { .is-working .hist-doing::before { animation: none; } }
+.hist-stop { position: absolute; right: 5px; top: 5px; padding: 2px 9px; background: var(--bg); font: 11px var(--ui); }
+.hist-fault { margin: 6px 0 0; color: var(--err); }
+.hist-answer { max-height: 6.2em; margin: 6px 0 0; overflow-y: auto; white-space: pre-wrap; }
 .hist-point { color: var(--accent); border-color: var(--accent); }
 .hist-point:disabled { opacity: 0.45; }
 .hist-picture { position: relative; display: block; flex: 0 0 auto; aspect-ratio: 4 / 3; background: var(--bg); }

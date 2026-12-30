@@ -11,7 +11,7 @@ import { readHistory } from "../../src/history/file.js";
 import { createHistory } from "../../src/history/history.js";
 import { createRecorder } from "../../src/history/recorder.js";
 import { memoryStore, StoreError } from "../../src/history/store.js";
-import { layoutTree, lineTo, neighbour, rowText, tipsOf } from "../../src/history/tree.js";
+import { layoutTree, lineTo, neighbour, rowText, tipsOf, withAgents } from "../../src/history/tree.js";
 
 const raw = (name) => readFileSync(new URL(`../fixtures/history/${name}`, import.meta.url), "utf8");
 const cases = (name) => JSON.parse(raw(name)).cases;
@@ -24,6 +24,15 @@ const fresh = async (options) => {
 
 for (const { name, before, after, kind, label } of cases("changes.json"))
   test(`label: ${name}`, () => assert.equal(labelFor(before, after, kind), label));
+
+test("tree: an agent at work has a card below its last version, and one that made nothing below its start", () => {
+  const list = [{ id: "a", parents: [], at: 1, by: "human" }, { id: "b", parents: ["a"], at: 5, by: "agent", turn: "t" }];
+  const agents = [{ id: "t", base: "a", tip: "b", turn: "t", at: 2, state: "working" },
+    { id: "u", base: "a", tip: null, turn: "u", at: 3, state: "failed" }, { id: "v", base: "a", tip: "b", turn: "v", at: 4, state: "done" }];
+  const { items } = layoutTree(withAgents(list, agents));
+  assert.deepEqual(items.map((i) => [i.id, i.kind, i.row, i.column, i.parent]), [["a", "checkpoint", 0, 0, null],
+    ["agent:u", "checkpoint", 1, 0, "a"], ["row:b", "row", 1, 1, "a"], ["agent:t", "checkpoint", 2, 1, "row:b"]]);
+});
 
 for (const { name, versions, options, items } of cases("tree.json"))
   test(`tree: ${name}`, () => assert.deepEqual(layoutTree(versions, options).items, items));

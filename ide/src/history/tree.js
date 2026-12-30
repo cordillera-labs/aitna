@@ -37,6 +37,16 @@ export function childrenOf(versions) {
   return { roots, kids };
 }
 
+/**
+ * The versions, and one more item for each agent in `agents` that has a card of its own: an agent at work, or one that
+ * ended with no version. `agents` are `{ id, base, tip, turn, state, at }`. The item stands below the last version of the
+ * agent, and its id is `agent:` and the id of the agent.
+ */
+export function withAgents(versions, agents = []) {
+  return [...versions, ...agents.filter((a) => a.state === "working" || !a.tip).map((a) => (
+    { id: `agent:${a.id}`, parents: [a.tip || a.base], at: a.at, by: "agent", turn: a.turn, checkpoint: true }))];
+}
+
 /** The versions with no child: the ends of the branches. */
 export function tipsOf(versions) {
   const { kids } = childrenOf(versions);
