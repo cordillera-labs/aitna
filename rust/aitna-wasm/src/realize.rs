@@ -3139,7 +3139,6 @@ fn decal_image(
             _ => texbake::Decode::Srgb,
         },
         nearest: word("filter") == Some("nearest"),
-        flip: !d.on_wall(),
     })
 }
 

@@ -6975,7 +6975,8 @@ older than 0.2.0. The Python kernel was correct.
 
 **Kind:** a silent wrong picture · the Rust GLB only, the Blender reference is correct · found with the letter F (2026-12-30)
 
-**STATUS — OPEN.** The repair comes after the branch of the decals of any shape.
+**STATUS — DONE 2026-12-30.** Held by `the_box_unwrap_mirrors_no_side` (`texbake.rs`) and `rp_picture_sides` (render
+parity). Blender also read a repeated picture from another corner; both read it from the corner of the box now.
 
 ```aitna
 m = shape {

@@ -1763,6 +1763,8 @@ let worn_red: Material = material(
 # 50 % · 0.55 → 20-25 % · 0.58 → about 10 % · 0.60 → 6-8 % · 0.62 → 3-4 %.
 # Widen the edge for a soft rim.
 let rust: Texture = texture(image:"textures/rust.png")
+# From outside, a picture reads the right way round on every side: its top is up on a wall, toward
+# +Y on the top, and toward −Y on the bottom. `pitch: p` repeats it each `p` metres.
 # `image:` is EITHER an external path (above — best for a shared texture reused across
 # assets) OR an INLINE base64 data URI (below), which embeds the picture IN the .aitna so
 # the whole asset is ONE self-contained, shareable file. Same field, same everywhere an

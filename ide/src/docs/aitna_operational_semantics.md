@@ -1454,8 +1454,10 @@ circumference repeats the cell every circumference, with no seam.
 *The metre tile.* A loft, a sweep and a revolve have no texture chart. When `uv:chart` names a
 part that has one of them anywhere in its value, or a region of such a part that has no chart,
 each procedural leaf takes the 2-D reading over the BOX projection, as an image leaf does there.
-The box projection drops the axis of the largest component of the face normal. A `pitch: p` leaf
-reads it in metres from the corner of the bounding box in texture space, and its tile repeats:
+The box projection drops the axis of the largest component of the face normal `n̂`. From
+outside, `u` runs to the right and `v` up on each side, so no picture is mirrored: `v` is `+Z` on
+a wall, `+Y` on the top and `−Y` on the bottom, and `u` is `v × n̂`. A `pitch: p` leaf
+reads it in metres from the corner of the bounding box in texture space, as an image leaf does, and its tile repeats:
 8 cells for `noise`, `voronoi` and `dots`, 2 for `checker`, 1 for `grid`, one band for `wave`
 (`texbake::metric_tile`). A `scale:` leaf reads it over the bounding box. The pattern has a seam
 where the dropped axis changes. A `gradient` or `rings` with a `pitch:`, or a `pitch:` leaf
