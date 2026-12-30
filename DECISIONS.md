@@ -4218,6 +4218,10 @@ lint-dirty by construction. A future `I-OVERSEAT` can compare the MEASURED
 penetration against the PRESCRIBED inset, which the IR knows exactly; DEFERRED
 carries it.
 
+**Amended 2026-12-30 (AF-423).** The skip of an articulated part holds for the parts AS
+DRAWN. What a `rest:` value adds to that is a warning, and `W-CLASH` gives it: see the next
+entry. This rule and its rows do not change.
+
 **What moved, measured in isolation.** The exemption was built and graded as its
 own step, on top of the measure and before the box guard, so the row movement is
 its alone. The rung went **12 FAIL to 7 FAIL** and the unpinned divergent rows
@@ -4237,6 +4241,34 @@ a declared relation:
 Corpus-wide the exemption halves the rule's traffic: the shared pair count the
 differential logs went from **903 to 451**. The unrelated embeddings stay — no
 row was added anywhere in the corpus.
+
+## The rest pose is the first pose of `W-CLASH` (ruled by the user 2026-12-30)
+
+**The rule.** The pose plan of `W-CLASH` starts with the rest pose, and its baseline is the parts AS DRAWN: each
+DOF at 0. A `travel` joint keeps its rest there, because its part has no other place than the one on the rail. The rule
+holds with and without `animate`. Where `W-LEAN` explains the same pair, only `W-LEAN` speaks.
+
+**Why it is not `W-OVERLAP`.** That rule leaves out a jointed part (above), because a seat can prescribe an overlap. That
+ruling stays. But a `rest:` that is not 0 has moved the part from where it is drawn, and what the MOVE creates is no seat.
+It is the measure of `W-CLASH`, so it has the name and the level of `W-CLASH`.
+
+**An elbow counts too.** Two square links that are bent at rest go into each other at their corners. The user ruled that
+this is a warning, at the same level as in motion. The way out for an author: a gap of `w · sin θ` for a link of half
+width `w` and an angle `θ`, or ends that taper.
+
+**An overlap that no motion changes is silent.** The user ruled: a wheel that is slightly inset in a surface and that turns
+is no fault. As drawn, that overlap is in the baseline. Where a `rest:` makes it, the warning goes when the poses of the
+tier move the pair and each pose keeps the depth to the surface tolerance (0.05 % of the smaller part). The
+allowance of 2 % is too wide here: the corners of the digger arm of `mining_crawler` change by 1 to 2 %, and they are a
+fault. A pair that nothing moves keeps its warning. At the `mechanism` tier a slide that can lift the wheel changes the overlap.
+
+**What moved.** 30 pairs in 11 programs, and one more at the `mechanism` tier. `orbital_dock` and `stamp_press` had parts in the wrong place, and they are
+repaired. These keep their rows, and none of them is in the gallery or in the examples of the editor:
+
+- elbows of programs that authors of the eval wrote or that show a rig: `chain_tentacle`, `tentacle_lash`,
+  `loader_arm`, `loader_arm_v2`, `frigate`, `strider_mech`, `mining_crawler`, `sensor_mast_array`;
+- `port_carry_probe`, a fixture whose places serve its test;
+- `damper_valve` at the `mechanism` tier only: its plate rests a quarter of the way through a housing that has no slot.
 
 ## Zero errors and warnings is an achievable state (RATIFIED by Alex 2026-08-19)
 

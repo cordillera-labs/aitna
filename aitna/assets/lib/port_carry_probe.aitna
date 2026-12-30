@@ -1,7 +1,7 @@
 # Neutral rig fixture (aitna's own test asset, not a library mechanism).
 # A PORT CARRIES (opsem section 5): a member mounted on a port of an instance rides
 # the part of that instance the port sits on. One member per case; a test poses the
-# rig and requires each one to stay fixed to its host.
+# rig and requires each one to stay fixed to its host. No place is chosen for looks: five pairs overlap at rest (W-CLASH), and that is not a fault of the test.
 link = shape {
   param bend: angle in 0..1.5 = 0
   part base = box((-0.05, -0.05, 0), (0.05, 0.05, 0.02))
