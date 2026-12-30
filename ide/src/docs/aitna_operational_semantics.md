@@ -1464,8 +1464,8 @@ the pitch of each leaf is a whole fraction; for one pitch, `p` is that pitch. Th
 has one period of `t = x·10/(π²·p)`. An
 atlas holds a fixed number of texels over the whole part and cannot resolve a fine pitch
 on a large part. When the texels that the tree asks for over the longest axis of a part
-pass the largest atlas side (`atlas::density`, 1024 texels unless `--texture-size` fixes
-it), the realizer holds the channel group in a 1-D strip of 128 texels per period instead.
+pass the largest atlas side (`atlas::density`, 1024 texels unless `--texture-size` is
+smaller), the realizer holds the channel group in a 1-D strip of 128 texels per period instead.
 With `n > 1` repeats of the finest wave in `p`, the strip has the smallest power of two that
 is at least `8·n` texels, from 128 to 4096, and a tree with `n > 1024` has no strip.
 The GLB writes one extra `TEXCOORD_k` with `u = t` and a `v` along the face direction

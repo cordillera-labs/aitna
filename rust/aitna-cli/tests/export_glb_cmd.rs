@@ -987,34 +987,62 @@ fn a_texel_length_sets_the_raster_from_the_size_of_the_part() {
     let text = std::fs::read_to_string(&source).unwrap();
     let (ok, plain, err) = export(&[]);
     assert!(ok, "{err}");
-    assert_eq!(
-        (atlas(&plain)["size"].as_u64(), held(&plain)),
-        (Some(4096), 0.25)
+    // The grain is fine and has little contrast, so nobody sees what 1024 px lose.
+    let budget = |r: &serde_json::Value| r["texture_bake"]["budget"].clone();
+    assert!(
+        atlas(&plain)["size"] == 1024 && held(&plain) < 0.25,
+        "{plain}"
     );
+    assert!(atlas(&plain)["loss"].as_f64() <= budget(&plain)["loss_limit"].as_f64());
     assert!(!err.contains("W-TEX-DENSITY"), "{err}");
-    // a coarse design keeps the raster of 1024 or less
+    // A noise with contrast on 12 plates: no raster holds it, and the export says it.
+    let plates: String = (0..12)
+        .map(|i| {
+            let z = 0.02 * f64::from(i);
+            format!(
+                "  part p{i} = cube((0.4, 0.4, 0.002)) |> move((0, 0, {z}))\n  finish p{i} with: m\n"
+            )
+        })
+        .collect();
+    let noise = "texture(pattern: noise, pitch: 0.0006, colours: [(0, 0, 0), (1, 1, 1)])";
     std::fs::write(
         &source,
-        text.replace("0.002)", "0.02)")
-            .replace("0.0027183)", "0.0317183)"),
+        format!("let m: Material = material(base_colour: {noise})\nplate = shape {{\n{plates}}}\n"),
     )
     .unwrap();
-    let (ok, coarse, err) = export(&[]);
-    assert!(
-        ok && atlas(&coarse)["size"].as_u64() <= Some(1024) && held(&coarse) >= 0.25,
-        "{err}"
-    );
-    // no raster shows this grain, so the size stays and the export says it
-    std::fs::write(&source, text.replace("0.002)", "0.00003)")).unwrap();
     let (ok, lost, err) = export(&[]);
+    assert!(ok && err.contains("W-TEX-DENSITY"), "{err}");
+    let spent = budget(&lost);
+    assert!(spent["memory"].as_u64() <= spent["memory_limit"].as_u64());
+    assert!(spent["file_estimate"].as_u64() <= spent["file_limit"].as_u64());
+    // `--texture-size` is the largest size: the rule still chooses, and a material that
+    // needs less keeps less
+    let (ok, small, err) = export(&["--texture-size", "512"]);
+    assert!(ok, "{err}");
+    assert_eq!(
+        (
+            atlas(&small)["size"].as_u64(),
+            budget(&small)["side_limit"].as_u64()
+        ),
+        (Some(512), Some(512))
+    );
+    let coarse = "texture(pattern: noise, pitch: 0.4, colours: [(0.4, 0.4, 0.4), (0.5, 0.5, 0.5)])";
+    std::fs::write(
+        &source,
+        format!(
+            "let m: Material = material(base_colour: {coarse})\nplate = shape {{\n{plates}}}\n"
+        ),
+    )
+    .unwrap();
+    let (ok, plain, err) = export(&["--texture-size", "4096"]);
     assert!(
-        ok && atlas(&lost)["size"] == 1024 && err.contains("W-TEX-DENSITY"),
-        "{err}"
+        ok && atlas(&plain)["size"].as_u64() <= Some(1024),
+        "{plain} {err}"
     );
     std::fs::write(&source, &text).unwrap();
-    // AF-294: a coarse raster of a fixed size is not silent, and the advice removes the
+    // AF-294: a coarse raster of a small limit is not silent, and the advice removes the
     // warning (below)
-    let (ok, _, err) = export(&["--texture-size", "1024"]);
+    let (ok, _, err) = export(&["--texture-size", "512"]);
     assert!(ok, "{err}");
     assert!(
         err.contains("W-TEX-DENSITY") && err.contains("--texel-size"),
