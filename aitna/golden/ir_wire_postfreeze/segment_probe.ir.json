@@ -34,7 +34,7 @@
       "dof_kind": "ratio",
       "domain": [
         0.0,
-        1.0
+        1.4
       ],
       "drivers": [],
       "id": "slider_travel",

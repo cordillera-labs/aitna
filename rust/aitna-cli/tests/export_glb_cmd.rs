@@ -1202,3 +1202,34 @@ fn a_break_writes_the_pieces_beside_the_model() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A param that leaves its domain in motion loses the whole clip. The file would stand still,
+/// so the export names the reason and writes nothing.
+#[test]
+fn a_clip_that_cannot_be_baked_stops_the_export() {
+    let chain = |domain: &str| {
+        format!(
+            "let track: Path = rect(1)
+link = shape {{
+  param u: ratio {domain}= 0
+  part bead = cube(0.05)
+  joint run = travel bead to:track -> t = u
+}}
+belt = shape {{
+  param phase: ratio in 0..1 = 0
+  part links = map(count: 8) of {{ i: index -> link(u: phase + i / 8) }}
+  animate phase loop period: 4
+}}"
+        )
+    };
+    let (ok, err, file) = export_source("lost_clip", &chain("in 0..1 "), &[]);
+    assert!(!ok && file.is_none(), "{err}");
+    assert!(
+        err.contains("E-CONSTR: param `u` of shape `link`") && err.contains("no file is written"),
+        "{err}"
+    );
+    let (ok, err, file) = export_source("kept_clip", &chain(""), &[]);
+    let (doc, _) = glb_json(&file.expect("a file"));
+    let moves = doc["animations"][0]["channels"].as_array().unwrap().len();
+    assert!(ok && moves == 16, "{moves} channels: {err}");
+}

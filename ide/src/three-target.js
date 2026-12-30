@@ -18,7 +18,7 @@ const VERSION = 3;
 const GL_ATTRIBUTES = { 2: 2, 3: 3, 4: 4 };
 // The distance from the centre of a pixel to each height sample, in pixels: its edge.
 const STEP = "0.5";
-const INPUT = { P: "aitnaP", G: "aitnaG", U0: "uv", U1: "uv1", U2: "uv2", U3: "uv3" };
+const INPUT = { P: "aitnaP", G: "aitnaG", N: "aitnaN", U0: "uv", U1: "uv1", U2: "uv2", U3: "uv3" };
 
 function fail(why) {
   throw new Error(`three: ${why}`);
@@ -39,11 +39,12 @@ function patternShader(material, { glsl, constants, inputs, channels }, kernels)
   const has = new Set(channels);
   const type = (i) => (i.startsWith("U") ? "vec2" : "vec3");
   // the arguments of `aitnaSurface` and `aitnaHeight`, each with an offset
-  const args = (offset, sign) => ["P", "G", "U0", "U1", "U2", "U3"].map((i) => (
+  const args = (offset, sign) => ["P", "G", "N", "U0", "U1", "U2", "U3"].map((i) => (
     inputs.includes(i) ? `vAitna${i}${offset ? ` ${sign} ${offset}(vAitna${i}) * reach` : ""}`
       : `${type(i)}(0.0)`)).join(", ");
   const surface = ["base_colour", "emission", "roughness", "metallic"].some((c) => has.has(c));
   const uniform = { value: constants.map((c) => new THREE.Vector4(...c)) };
+  material.userData.aitnaK = uniform.value;
 
   material.onBeforeCompile = (shader) => {
     shader.uniforms.aitnaK = uniform;
@@ -63,7 +64,7 @@ function patternShader(material, { glsl, constants, inputs, channels }, kernels)
       shader.fragmentShader = shader.fragmentShader.replace(at, `${at}\n${text}`);
     };
     after("common", `${varyings}
-vec3 aitnaWP, aitnaWG; vec2 aitnaWU0, aitnaWU1, aitnaWU2, aitnaWU3;
+vec3 aitnaWP, aitnaWG, aitnaWN; vec2 aitnaWU0, aitnaWU1, aitnaWU2, aitnaWU3;
 ${kernels}
 ${glsl}`);
     // the size of one pixel in each coordinate
@@ -139,6 +140,25 @@ function standardMaterial(name, { pbr: rec, shader }, texture, kernels) {
   if (rec.emissiveTexture) mat.emissiveMap = texture(rec.emissiveTexture, THREE.SRGBColorSpace);
   if (shader) patternShader(mat, shader, kernels);
   return mat;
+}
+
+// Where a number of a material record is in the material of `standardMaterial`. The
+// answer writes the number, or is null for a number that only another material can show.
+function writerOf(mat, path) {
+  const [group, key, i, last] = path;
+  const colour = (c, k) => ("rgb"[k] ? (x) => { c["rgb"[k]] = x; } : null);
+  if (group === "pbrMetallicRoughness") {
+    if (key === "baseColorFactor") return i === 3 ? (x) => { mat.opacity = x; } : colour(mat.color, i);
+    if (key === "metallicFactor") return (x) => { mat.metalness = x; };
+    if (key === "roughnessFactor") return (x) => { mat.roughness = x; };
+  }
+  if (group === "emissiveFactor") return colour(mat.emissive, key);
+  if (group === "extensions") {
+    if (key === "KHR_materials_emissive_strength") return (x) => { mat.emissiveIntensity = x; };
+    if (key === "KHR_materials_transmission" && !last) return (x) => { mat.transmission = x; };
+    if (key === "KHR_materials_ior") return (x) => { mat.ior = x; };
+  }
+  return null;
 }
 
 // ---- the resources -------------------------------------------------------------
@@ -242,7 +262,10 @@ export class DirectScene {
           tex.colorSpace = colorSpace;
           // the four samplers of the GLB writer (`build_glb`)
           tex.wrapS = tex.wrapT = rec.sampler % 2 ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
-          tex.magFilter = rec.sampler >= 2 ? THREE.NearestFilter : THREE.LinearFilter;
+          const nearest = rec.sampler >= 2;
+          tex.magFilter = nearest ? THREE.NearestFilter : THREE.LinearFilter;
+          tex.minFilter = nearest ? THREE.NearestMipmapLinearFilter
+            : THREE.LinearMipmapLinearFilter;
           tex.needsUpdate = true;
           return tex;
         });
@@ -310,6 +333,41 @@ export class DirectScene {
   /** Release what `built` made, and keep the model on screen. */
   abandon(built) {
     release(built.next, this.#live);
+  }
+
+  /**
+   * Write new numbers into the materials on screen: the `materials` of `SliderLink.at`.
+   * All of them, or none: `false` when this scene does not hold one of the numbers. The
+   * programs of the shaders do not change, so nothing compiles.
+   */
+  adjust(materials) {
+    const writes = [];
+    const changed = new Set();
+    for (const { name, pbr, constants } of materials) {
+      const mats = [...this.#live.materials].filter(([, m]) => m.name === name);
+      for (const [key, mat] of mats) {
+        const rows = mat.userData.aitnaK ?? [];
+        for (const [path, x] of pbr) {
+          const write = writerOf(mat, path);
+          if (!write) return false;
+          writes.push(() => write(x));
+        }
+        for (const [row, col, x] of constants) {
+          if (!rows[row]) return false;
+          writes.push(() => rows[row].setComponent(col, x));
+        }
+        changed.add(key);
+      }
+    }
+    for (const write of writes) write();
+    // A key is the digest of a content, and this content is new. A snapshot must not take
+    // such a material again.
+    for (const key of changed) {
+      if (typeof key !== "string") continue;
+      this.#live.materials.set(Symbol(key), this.#live.materials.get(key));
+      this.#live.materials.delete(key);
+    }
+    return true;
   }
 
   /** Release every resource. The viewport shows another model. */

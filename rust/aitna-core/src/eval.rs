@@ -28,6 +28,7 @@ use crate::curve;
 use crate::geo::{line_pieces, Geo, Piece};
 use crate::exactnum::{Exact, Num, NumVec};
 use crate::fn_memo::{self, FnMemo, Frame, Locals};
+use crate::link::{self, Op};
 use crate::mat4::{DirLaw, Mat4};
 use crate::relief::{self, MarkGeom};
 use crate::signatures::{call_parts, fn_args_error, lone_list_error, signature_error, strut_error, two_sizes, UserCall, LONE_LIST,
@@ -319,11 +320,30 @@ impl Val {
     }
 
     /// Coerce to a scalar (reference `float(val)`; a 1-vector is not a scalar).
+    #[cfg_attr(not(target_arch = "wasm32"), track_caller)]
     fn as_f64(&self) -> Result<f64, String> {
         match self {
             Val::Num(n) => Ok(n.f()),
             _ => Err(format!("expected a number, got {}", self.noun())),
         }
+    }
+    /// [`Val::as_f64`] for a number of a material, whose record keeps the mark
+    /// ([`crate::link`]).
+    fn out(&self) -> Result<f64, String> {
+        self.as_num().map(|n| link::out(&n))
+    }
+    /// [`Val::v3`] for a colour of a material, as [`Val::out`].
+    fn colour_out(&self) -> Result<Value, String> {
+        let marked = match self {
+            Val::Num(_) => true,
+            Val::Vec(t) => t.count() == 3,
+            _ => false,
+        };
+        if marked {
+            let [r, g, b] = self.v3x()?;
+            return Ok(json!([link::out(&r), link::out(&g), link::out(&b)]));
+        }
+        Ok(vec_json(self.v3()?))
     }
     /// Coerce to a value-layer scalar, exact when it is exact.
     pub(crate) fn as_num(&self) -> Result<Num, String> {
@@ -342,6 +362,7 @@ impl Val {
     /// legitimately see a non-3-arity tuple (both a documented 2-tuple arity):
     /// `chart_anchor`'s charted `at:` and `grid_gap`'s bare-grid `gap:` — both
     /// pad LOCALLY instead of delegating here.
+    #[cfg_attr(not(target_arch = "wasm32"), track_caller)]
     pub(crate) fn v3(&self) -> Result<[f64; 3], String> {
         match self {
             Val::Num(n) => Ok([n.f(), n.f(), n.f()]),
@@ -358,7 +379,7 @@ impl Val {
     pub(crate) fn v3x(&self) -> Result<[Num; 3], String> {
         match self {
             Val::Num(n) => Ok([n.clone(), n.clone(), n.clone()]),
-            Val::Vec(t) if t.len() == 3 => Ok([t.num(0), t.num(1), t.num(2)]),
+            Val::Vec(t) if t.count() == 3 => Ok([t.num(0), t.num(1), t.num(2)]),
             Val::Frame { x: Some(x), .. } => Ok(crate::exactnum::nums3(&x[0])),
             _ => {
                 let [x, y, z] = self.v3()?;
@@ -1812,7 +1833,18 @@ impl<'a> Env<'a> {
         self.dep_stack.push(HashSet::new());
         // The definition sees its own scope alone. A caller's binder or block `let`
         // can have the name of something that the definition reads.
-        let out = self.eval_in(self.scope_of_def(name, expr), expr);
+        // The file evaluates each of its names one time, as the outer `Env` of the reference
+        // does: `finish a with: red inside: pine` and `let skin = material(…, inside: pine)`
+        // hold ONE material, with one `mid`.
+        let scope = self.scope_of_def(name, expr);
+        let held = (scope == Scope::File).then(|| self.cache_file.get(name).cloned()).flatten();
+        let out = match held {
+            Some(v) => Ok(v),
+            None => self.eval_in(scope, expr),
+        };
+        if let (Scope::File, Ok(v)) = (scope, &out) {
+            self.cache_file.insert(name.to_string(), v.clone());
+        }
         let frame = self.dep_stack.pop().unwrap();
         self.deps.insert(name.to_string(), frame);
         self.resolving.pop();
@@ -4477,8 +4509,8 @@ impl<'a> Env<'a> {
         let (Some(lo), Some(hi)) = (rest.first(), rest.get(1)) else {
             return Err(format!("{h} takes a field and two numbers"));
         };
-        let lo = self.eval(lo)?.as_f64()?;
-        let hi = self.eval(hi)?.as_f64()?;
+        let lo = self.eval(lo)?.out()?;
+        let hi = self.eval(hi)?.out()?;
         if h == "smoothstep" && lo == hi {
             return Err("smoothstep needs lo ≠ hi — an edge of zero width has no ramp".to_string());
         }
@@ -5217,14 +5249,14 @@ impl<'a> Env<'a> {
                 });
                 Ok(Val::Num(match ex {
                     Some(e) => Num::exact(e),
-                    None => Num::from(match head {
-                        "sin" => libm::sin(x.f()),
-                        "cos" => libm::cos(x.f()),
+                    None => match head {
+                        "sin" => Num::follow(Op::Sin, &x, None, libm::sin(x.peek())),
+                        "cos" => Num::follow(Op::Cos, &x, None, libm::cos(x.peek())),
                         _ => {
-                            crate::branch::note(|| (x.f() / std::f64::consts::PI).round());
-                            libm::tan(x.f())
+                            crate::branch::note(|| (x.peek() / std::f64::consts::PI).round());
+                            Num::follow(Op::Tan, &x, None, libm::tan(x.peek()))
                         }
-                    }),
+                    },
                 }))
             }
             "abs" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_num()?.abs())),
@@ -5235,13 +5267,18 @@ impl<'a> Env<'a> {
             "floor" | "ceil" => {
                 let x = self.parg(pos, named, 0, "x")?.as_num()?;
                 let r = if head == "floor" { x.floor() } else { x.ceil() };
-                crate::branch::note(|| r.f());
+                crate::branch::note(|| r.peek());
                 Ok(Val::Num(r))
             }
             "sqrt" => Ok(Val::Num(sqrt_num(&self.parg(pos, named, 0, "x")?.as_num()?)?)),
-            "asin" => Ok(Val::Num(Num::from(libm::asin(self.parg(pos, named, 0, "x")?.as_f64()?)))),
-            "acos" => Ok(Val::Num(Num::from(libm::acos(self.parg(pos, named, 0, "x")?.as_f64()?)))),
-            "atan" => Ok(Val::Num(Num::from(libm::atan(self.parg(pos, named, 0, "x")?.as_f64()?)))),
+            "asin" | "acos" | "atan" => {
+                let x = self.parg(pos, named, 0, "x")?.as_num()?;
+                Ok(Val::Num(match head {
+                    "asin" => Num::follow(Op::Asin, &x, None, libm::asin(x.peek())),
+                    "acos" => Num::follow(Op::Acos, &x, None, libm::acos(x.peek())),
+                    _ => Num::follow(Op::Atan, &x, None, libm::atan(x.peek())),
+                }))
+            }
             // `deg` is `math.radians` (`vocab.MATH1`) — degrees IN, radians out.
             // `turns` is turns IN, radians out.
             "deg" => Ok(Val::Num(crate::exactnum::deg_num(&self.parg(pos, named, 0, "x")?.as_num()?))),
@@ -5250,11 +5287,12 @@ impl<'a> Env<'a> {
             }
             // `atan2(y, x)` — 0-ULP identical Rust↔CPython (RESEARCH.md:711).
             "atan2" => {
-                let y = self.parg(pos, named, 0, "y")?.as_f64()?;
-                let x = self.parg(pos, named, 1, "x")?.as_f64()?;
+                let yn = self.parg(pos, named, 0, "y")?.as_num()?;
+                let xn = self.parg(pos, named, 1, "x")?.as_num()?;
+                let (y, x) = (yn.peek(), xn.peek());
                 // the cut is the half-line `x < 0`, `y = 0`
                 crate::branch::note(|| if x < 0.0 { 1.0 + (y < 0.0) as u8 as f64 } else { 0.0 });
-                Ok(Val::Num(Num::from(libm::atan2(y, x))))
+                Ok(Val::Num(Num::follow(Op::Atan2, &yn, Some(&xn), libm::atan2(y, x))))
             }
             // `min`/`max` are PYTHON's builtins: ordered comparisons that keep the
             // FIRST argument on a tie, so `min(0.0, -0.0) == 0.0` and
@@ -5263,10 +5301,7 @@ impl<'a> Env<'a> {
             "min" | "max" => {
                 let mut a = self.eval(arg(pos, 0, head)?)?.as_num()?;
                 for p in &pos[1..] {
-                    let b = self.eval(p)?.as_num()?;
-                    if if head == "min" { b.lt(&a) } else { b.gt(&a) } {
-                        a = b;
-                    }
+                    a = a.pick(self.eval(p)?.as_num()?, head == "max");
                 }
                 Ok(Val::Num(a))
             }
@@ -5297,7 +5332,7 @@ impl<'a> Env<'a> {
             "mod" => {
                 let an = self.parg(pos, named, 0, "a")?.as_num()?;
                 let bn = self.parg(pos, named, 1, "b")?.as_num()?;
-                if bn.is_zero() {
+                if bn.mark() == 0 && bn.is_zero() {
                     // Byte-identical to CPython's `f"{type(e).__name__}: {e}"` so
                     // `ref_eval_skip` degrades the part instead of aborting the shape.
                     return Err("ZeroDivisionError: float modulo".into());
@@ -5310,7 +5345,7 @@ impl<'a> Env<'a> {
                         return Ok(Val::Num(r));
                     }
                 }
-                let (a, b) = (an.f(), bn.f());
+                let (a, b) = (an.peek(), bn.peek());
                 let mut m = a % b; // Rust `%` on f64 IS C `fmod`
                 if m != 0.0 {
                     if (b < 0.0) != (m < 0.0) {
@@ -5320,7 +5355,7 @@ impl<'a> Env<'a> {
                     m = 0.0f64.copysign(b);
                 }
                 crate::branch::note(|| ((a - m) / b).round());
-                Ok(Val::Num(Num::from(m)))
+                Ok(Val::Num(Num::follow(Op::Mod, &an, Some(&bn), m)))
             }
             // `frame origin: normal: up:` (`_call_frame`, evaluator.py:1498) and its
             // sugar `pivot (p) about:(v)` (`_call_pivot`, :1507) as first-class
@@ -5446,11 +5481,11 @@ impl<'a> Env<'a> {
                     None => Value::Null,
                 };
                 let scale = match g("scale") {
-                    Some(e) => self.eval(e)?.as_f64()?,
+                    Some(e) => self.eval(e)?.out()?,
                     None => 1.0,
                 };
                 let pitch = match g("pitch") {
-                    Some(e) => json!(self.eval(e)?.as_f64()?),
+                    Some(e) => json!(self.eval(e)?.out()?),
                     None => Value::Null,
                 };
                 // A bound list (`let tones = [a, b]` then `colours: tones`) reads
@@ -5463,14 +5498,14 @@ impl<'a> Env<'a> {
                         colors = self.in_scope(at, |env| {
                             items
                                 .iter()
-                                .map(|it| env.eval(it)?.v3().map(|c| json!([c[0], c[1], c[2]])))
+                                .map(|it| env.eval(it)?.colour_out())
                                 .collect::<Result<_, String>>()
                         })?;
                     }
                 }
                 let range = match g("range") {
                     Some(e) => match self.eval(e)? {
-                        Val::Vec(t) if t.len() >= 2 => json!([t[0], t[1]]),
+                        Val::Vec(t) if t.count() >= 2 => json!([link::out(&t.num(0)), link::out(&t.num(1))]),
                         _ => Value::Null,
                     },
                     None => Value::Null,
@@ -5510,11 +5545,11 @@ impl<'a> Env<'a> {
                     _ => Value::Null,
                 };
                 let scale = match named.iter().find(|(n, _)| n == "scale") {
-                    Some((_, e)) => self.eval(e)?.as_f64()?,
+                    Some((_, e)) => self.eval(e)?.out()?,
                     None => 1.0,
                 };
                 let pitch = match named.iter().find(|(n, _)| n == "pitch") {
-                    Some((_, e)) => json!(self.eval(e)?.as_f64()?),
+                    Some((_, e)) => json!(self.eval(e)?.out()?),
                     None => Value::Null,
                 };
                 let g = |k: &str| named.iter().find(|(n, _)| n == k).map(|(_, e)| e);
@@ -5593,8 +5628,8 @@ impl<'a> Env<'a> {
     /// `_leaf_stretch`: `stretch:` of a pattern leaf, 1 when the author states none.
     fn leaf_stretch(&mut self, head: &str, e: Option<&Expr>) -> Result<f64, String> {
         let Some(e) = e else { return Ok(1.0) };
-        let s = self.eval(e)?.as_f64()?;
-        if s > 0.0 && s.is_finite() {
+        let s = self.eval(e)?.out()?;
+        if link::above(s, 0.0) && s.is_finite() {
             Ok(s)
         } else {
             Err(format!("`{head} stretch:` must be more than 0"))
@@ -5653,10 +5688,7 @@ impl<'a> Env<'a> {
             None => Ok(Value::Null),
             Some(e) => match self.eval(e)? {
                 Val::Geo(g) => serde_json::to_value(&*g).map_err(|x| x.to_string()),
-                v => {
-                    let a = v.v3()?;
-                    Ok(json!([a[0], a[1], a[2]]))
-                }
+                v => v.colour_out(),
             },
         }
     }
@@ -5666,7 +5698,7 @@ impl<'a> Env<'a> {
             None => Ok(Value::Null),
             Some(e) => match self.eval(e)? {
                 Val::Geo(g) => serde_json::to_value(&*g).map_err(|x| x.to_string()),
-                v => Ok(json!(v.as_f64()?)),
+                v => Ok(json!(v.out()?)),
             },
         }
     }
@@ -5674,7 +5706,7 @@ impl<'a> Env<'a> {
     fn mat_num(&mut self, e: Option<&Expr>) -> Result<Value, String> {
         match e {
             None => Ok(Value::Null),
-            Some(e) => Ok(json!(self.eval(e)?.as_f64()?)),
+            Some(e) => Ok(json!(self.eval(e)?.out()?)),
         }
     }
     /// `hull(a, b, …)` (`evaluator.py::_hull`): the convex hull of the operands and of what
@@ -6467,7 +6499,7 @@ fn sqrt_num(x: &Num) -> Result<Num, String> {
     if let Some(r) = x.ex().and_then(crate::exactnum::sqrt_exact) {
         return Ok(Num::exact(r));
     }
-    sqrt_checked(x.f()).map(Num::from)
+    sqrt_checked(x.peek()).map(|r| Num::follow(Op::Sqrt, x, None, r))
 }
 
 /// `_num_or_vec`: broadcast `f` over scalar/vector operands for `+`/`-`/`*`.
@@ -6666,11 +6698,8 @@ fn is_texture_val(v: &Val) -> bool {
 fn tex_arg(v: Val) -> Result<Value, String> {
     Ok(match v {
         Val::Geo(g) => serde_json::to_value(&*g).map_err(|x| x.to_string())?,
-        Val::Num(n) => json!(n),
-        v => {
-            let c = v.v3()?;
-            json!([c[0], c[1], c[2]])
-        }
+        Val::Num(n) => json!(link::out(&n)),
+        v => v.colour_out()?,
     })
 }
 
@@ -6702,7 +6731,7 @@ fn tex_op(op: &str, args: Vec<Value>) -> Result<Val, String> {
 /// (DECISIONS.md 2026-08-02 "Vector arithmetic: the documented table is the
 /// language").
 fn num_or_vec_div(a: &Val, b: &Val) -> Result<Val, String> {
-    let div = |x: &Num, y: &Num| if y.is_zero() { Err(ERR_DIV_ZERO.to_string()) } else { Ok(x.div(y)) };
+    let div = |x: &Num, y: &Num| if y.mark() == 0 && y.is_zero() { Err(ERR_DIV_ZERO.to_string()) } else { Ok(x.div(y)) };
     match (a, b) {
         (Val::Vec(_), Val::Vec(_)) => Err("E-SORT: '/' has no component-wise Vec ÷ Vec \
              division — scale with `Vec ÷ Scalar`, or build the tuple explicitly (§3.3)"

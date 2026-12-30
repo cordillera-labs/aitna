@@ -52,6 +52,7 @@ jobs:
         with:
           workspaces: rust
           shared-key: gates-release
+          save-if: false        # `build-cache.yml` writes it on `main`
       - name: Build the CLI
         if: matrix.suite == 'test_render_parity'
         working-directory: rust

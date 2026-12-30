@@ -2989,9 +2989,11 @@ class Env:
                 if old_len > 1e-12 and abs(new_len - old_len) > 1e-12:
                     k = new_len / old_len
                     nj["dof_value"] = float(j.get("dof_value", 0.0)) * k
-                    dom = j.get("domain")
-                    if dom is not None:
-                        nj["domain"] = (dom[0] * k, dom[1] * k)
+                    nj["domain"] = _scaled(j.get("domain"), k)
+                    nj["dof_scale"] = j.get("dof_scale", 1.0) * k
+                    if (j.get("animate") or {}).get("domain") is not None:
+                        nj["animate"] = {**j["animate"],
+                                         "domain": _scaled(j["animate"]["domain"], k)}
                     # the exact stretch |M a| / |a|, when both lengths are exact
                     rx = nx.pop("rest", None)
                     if rx is not None and "axis" in jx and "axis" in nx:
@@ -4143,7 +4145,7 @@ class Env:
         # stamp travels with the joint; the meta is name-free (the assembly
         # joint name keys it). A DRIVEN joint is skipped — its parent coupling
         # owns the motion, not the sub-shape's idle.
-        for a in shape_animations(sub, program=prog, base_dir=bdir):
+        for a in shape_animations(sub, program=prog, base_dir=bdir, joints=joints):
             for j in joints:
                 if (a["name"] == j["name"] or a["name"] == j.get("dof")) \
                         and not j.get("drivers"):
@@ -7377,12 +7379,16 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
         # default (slide: absolute, travel: fraction) — W-DOF-UNITS nudges a type.
         # The scaling happens HERE, at the row source, so dof_values()/build_rig/
         # keyframes/export and the instancing rescale all inherit it unchanged.
-        dof_units = None
+        # `dof_scale` is the factor from the unit of the author to the unit of the row.
+        # The domain takes it below, and so does the range of an `animate` line.
+        dof_units, dof_scale = None, 1.0
         if st.jkind in ("slide", "travel"):
             dof_units, _ = _units.decide_units(st.jkind, st.dof_kind, st.dof_expr, sd)
             if st.jkind == "slide" and dof_units == "fraction":
-                alen = math.sqrt(sum(c * c for c in axis))
+                # as the Rust kernel adds: `sum` of floats is compensated since Python 3.12
+                alen = math.sqrt(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2])
                 dof_value *= alen                # fraction of the rail → distance
+                dof_scale = alen
                 if restx is not None:
                     xl = _xlen(axx) if axx is not None else None
                     restx = restx * xl if xl is not None else None
@@ -7414,6 +7420,7 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                     plen = env._path_length(rail, path)
                     if plen > 1e-12:
                         dof_value /= plen
+                        dof_scale = 1.0 / plen
                         restx = None             # a path length is INEXACT
                 s = env._path_at(rail, path, dof_value)
                 if s is not None:
@@ -7435,25 +7442,25 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
         # `sin(phase)*k`, a constant `= 0`) stays raw — only an explicit `ratio` scales.
         if st.jkind == "hinge" and dof_kind in _units.RATIO_KINDS:
             dof_value *= 2 * math.pi
+            dof_scale = 2 * math.pi
             if restx is not None:
                 restx = restx * XN.TAU
         domain = None
         _dr = _domain_range(env, dom)
         if _dr is not None:
-            domain = (float(_dr[0]), float(_dr[1]))
+            domain = _scaled((float(_dr[0]), float(_dr[1])), dof_scale)
         closed = (path is not None and len(path) >= 2
                   and math.dist(path[0], path[-1]) < 1e-6)
-        cyclic = (st.jkind == "hinge" and dof_kind == "angle" and domain is not None
+        cyclic = (st.jkind == "hinge" and dof_kind in ("angle", *_units.RATIO_KINDS)
+                  and domain is not None
                   and abs((domain[1] - domain[0]) - 2 * math.pi) < 1e-6) \
-            or (st.jkind == "hinge" and dof_kind in _units.RATIO_KINDS and domain is not None
-                and abs((domain[1] - domain[0]) - 1.0) < 1e-6) \
             or (travel and closed and domain is not None
                 and abs((domain[1] - domain[0]) - 1.0) < 1e-6)
         row = {"name": st.name, "dof": st.dof_name, "kind": st.jkind,
                "part": part, "pivot": pivot, "axis": axis,
                "dof_value": dof_value, "drivers": drivers,
                "dof_kind": dof_kind, "domain": domain, "cyclic": cyclic,
-               "dof_units": dof_units}
+               "dof_units": dof_units, "dof_scale": dof_scale}
         _set_joint_x(row, pivx, axx, restx)
         if path_pieces is not None:
             row["path_pieces"] = path_pieces
@@ -7819,15 +7826,20 @@ def _finish_host(node, bindings):
 def _region_per_copy(f: "G.Finish", sub: str, names) -> List["G.Finish"]:
     """`finish (<selector> on bank.body)` as one region finish for each copy, with the owner
     `bank::0__body`, … (AF-108). `names` are the parts of the assembly. A member that names no
-    part (a port of the instance) keeps the region on the whole of `bank`."""
+    part (a port of the instance) keeps the region on the whole of `bank`. A `with:` LIST
+    gives copy `i` its entry `i mod len`, so the finish of one copy has one material (AF-384)."""
+    def of_copy(rest):
+        copy = rest.split("__", 1)[0]          # `0__body`; a plain instance has no index
+        k = int(copy) if copy.isdigit() else 0
+        return f.cycle[k % len(f.cycle)] if f.cycle else f.material
     head, own = f.target[1] + "::", []
     for n in names:
         # the graph has the export names, `bank__0__body`
         rest = n[len(head):] if n.replace("::", "__").startswith(f.target[1] + "__") else ""
         if rest == sub or rest.endswith("__" + sub):
-            own.append(head + rest)
-    return [G.Finish((f.target[0], o, f.target[2]), f.material, f.uv, f.specificity, f.cycle, f.covers)
-            for o in own] or [f]
+            own.append(rest)
+    return [G.Finish((f.target[0], head + r, f.target[2]), of_copy(r), f.uv, f.specificity, [])
+            for r in own] or [f]
 
 
 def _finish_target(node, parts: set, bindings: dict, env=None, reliefs=None) -> tuple:
@@ -8075,8 +8087,10 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
     seat_mats: Dict[str, G.Mat4] = {}
     names: List[str] = []
     # `… on bank.body` takes one finish for each copy, so it needs the parts of the assembly
-    subs = {id(s): _finish_subpart(_finish_host(s.target, bindings), parts, bindings)
-            for s in sd.body if isinstance(s, A.FinishStmt)}
+    lets = refgraph.finish_lets(sd)
+    subs = {id(t): _finish_subpart(_finish_host(t, bindings), parts, bindings)
+            for s in sd.body if isinstance(s, A.FinishStmt)
+            for t, _m in refgraph.finish_entries(s.target, s.material, lets)}
     if any(subs.values()) or any(
             isinstance(s, A.AttachStmt)
             or (isinstance(s, A.JointStmt) and s.by is not None)
@@ -8119,23 +8133,28 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
         mats = _entries(st.material)
         if not mats:
             continue
-        look = [replace(m, inside=None) for m in mats]
-        cycle = look if isinstance(st.material, A.ListLit) else []   # one for each copy
-        with _irec.suspended():
-            tgt = _finish_target(st.target, parts, bindings, env, reliefs)
-        # The region is in the part's OWN frame; an attached part moved onto its host.
-        body = _body_of(st, tgt, mats, _entries)
-        if body:
-            # two finishes: the inside fills the part, and `with:` covers it
-            many = body if cycle or isinstance(st.inside, A.ListLit) else []
-            out.append(G.Finish(target=tgt, material=body[0], uv="",
-                                specificity=SPEC.get(tgt[0], 0), cycle=many))
-        f = _pose_finish_region(
-            G.Finish(target=tgt, material=look[0], uv=st.uv, covers=bool(body),
-                     specificity=SPEC.get(tgt[0], 0), cycle=cycle),
-            seat_mats.get(tgt[1]))
-        sub = subs[id(st)] if tgt[0] == "region" and tgt[1] else None
-        out += _region_per_copy(f, sub, names) if sub else [f]
+        entries = refgraph.finish_entries(st.target, st.material, lets)
+        one = len(entries) == 1 and entries[0][0] is st.target
+        cycles = one and isinstance(st.material, A.ListLit)            # one for each copy
+        for i, (node, _m) in enumerate(entries):
+            # A list of materials cycles over the copies of ONE target, or over the entries.
+            mine = mats if one else [mats[i % len(mats)]]
+            look = [replace(m, inside=None) for m in mine]
+            with _irec.suspended():
+                tgt = _finish_target(node, parts, bindings, env, reliefs)
+            body = _body_of(st, tgt, mine, _entries)
+            if body:
+                # two finishes: the inside fills the part, and `with:` covers it
+                many = body if cycles or one and isinstance(st.inside, A.ListLit) else []
+                out.append(G.Finish(target=tgt, material=body[0 if one else i % len(body)], uv="",
+                                    specificity=SPEC.get(tgt[0], 0), cycle=many))
+            # The region is in the part's OWN frame; an attached part moved onto its host.
+            f = _pose_finish_region(
+                G.Finish(target=tgt, material=look[0], uv=st.uv, covers=bool(body),
+                         specificity=SPEC.get(tgt[0], 0), cycle=look if cycles else []),
+                seat_mats.get(tgt[1]))
+            sub = subs[id(node)] if tgt[0] == "region" and tgt[1] else None
+            out += _region_per_copy(f, sub, names) if sub else [f]
     return out
 
 
@@ -8376,7 +8395,33 @@ def _domain_range(env, node):
     return None
 
 
-def shape_animations(sd: A.ShapeDef, program=None, base_dir=None) -> List[dict]:
+def _scaled(dom, k: float):
+    """The range `dom` times `k`; None stays None."""
+    return None if dom is None else (dom[0] * k, dom[1] * k)
+
+
+def _animated_rows(sd: A.ShapeDef, program, base_dir, joints) -> Dict[str, dict]:
+    """{joint name or DOF name: joint row} for the freed joints of `sd` that an `animate`
+    line can name. A param comes before a DOF of the same name."""
+    _, dead, _ = _resolve_part_relations(sd)
+    freed = {s.name for s in sd.body
+             if isinstance(s, A.JointStmt) and s.name not in dead and s.dof_expr is None}
+    params = {s.name for s in sd.body if isinstance(s, A.ParamStmt)}
+    dofs = {s.dof_name for s in sd.body
+            if isinstance(s, A.JointStmt) and s.name in freed and s.dof_name} - params
+    if not any(isinstance(s, A.AnimateStmt) and s.name in freed | dofs for s in sd.body):
+        return {}
+    if joints is None:
+        skips = len(EVAL_SKIPS)
+        joints = eval_joints(sd, {}, program, base_dir)
+        del EVAL_SKIPS[skips:]                 # the build reports them
+    rows = [j for j in joints if j["name"] in freed]
+    return {**{j["dof"]: j for j in rows if j.get("dof") in dofs},
+            **{j["name"]: j for j in rows}}
+
+
+def shape_animations(sd: A.ShapeDef, program=None, base_dir=None,
+                     joints=None) -> List[dict]:
     """The explicit `animate` channels: [{name, mode, domain:(lo,hi)?, period?,
     ease?}]. `ease` is the evaluated Ease CALLABLE (a function [0,1]→ℝ).
 
@@ -8385,29 +8430,24 @@ def shape_animations(sd: A.ShapeDef, program=None, base_dir=None) -> List[dict]:
     merge this over the param's meta ({**shape_params[name], **anim}) the param's
     declared domain survives instead of being clobbered with None.
 
-    `program`/`base_dir` let an ease: reference an imported preset (`fx.calm`)."""
+    `program`/`base_dir` let an ease: reference an imported preset (`fx.calm`).
+
+    The range of a channel that names a joint is in the unit of the joint ROW (AF-395):
+    the domain of the row, or the `over` range times its `dof_scale`. `joints` are the
+    joint rows of the shape at the params of the build; without them the shape is
+    evaluated at its defaults."""
     env = Env(sd, {}, base_dir=base_dir, outer=_file_scope(program, base_dir))
-    _, dead_joint_names, _ = _resolve_part_relations(sd)
-    # a joint's declared DOF domain, keyed by BOTH the joint name and its DOF name
-    # — so a joint channel can omit `over` and still get its range (parity with a
-    # param channel, whose domain backfills from shape_params).
-    jdom: Dict[str, tuple] = {}
-    for st in sd.body:
-        if isinstance(st, A.JointStmt) and st.name not in dead_joint_names:
-            d = _domain_range(env, st.dof_domain)
-            if d is not None:
-                jdom[st.name] = d
-                if st.dof_name:
-                    jdom[st.dof_name] = d
+    rows = _animated_rows(sd, program, base_dir, joints)
     out = []
     for st in sd.body:
         if isinstance(st, A.AnimateStmt):
             entry = {"name": st.name, "mode": st.mode or ""}
             dom_r = _domain_range(env, st.domain)
             if dom_r is not None:
-                entry["domain"] = dom_r
-            elif st.name in jdom:                 # backfill a joint's DOF domain
-                entry["domain"] = jdom[st.name]
+                k = rows[st.name]["dof_scale"] if st.name in rows else 1.0
+                entry["domain"] = _scaled(dom_r, k) if k != 1.0 else dom_r
+            elif rows.get(st.name, {}).get("domain") is not None:
+                entry["domain"] = rows[st.name]["domain"]
             # timebase: period (s/cycle) wins; rate (cycles/s) is its reciprocal.
             if st.period is not None:
                 entry["period"] = float(env.eval(st.period))
@@ -8491,7 +8531,7 @@ def build_manifest(sd: A.ShapeDef, params: Dict[str, float] = None,
     elabel = {st.name: _ease_label(st.ease)
               for st in sd.body if isinstance(st, A.AnimateStmt)}
     channels = []
-    for a in shape_animations(sd, program, base_dir):
+    for a in shape_animations(sd, program, base_dir, joints):
         c = {"name": a["name"], "mode": a.get("mode", "")}
         if a.get("domain") is not None:
             c["domain"] = [float(x) for x in a["domain"]]
