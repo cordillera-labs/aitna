@@ -66,21 +66,25 @@ export function coreClient(onCrash, module = null) {
   };
   let nextId = 0;
   let stopped = false;
-  worker.onmessage = ({ data }) => { if (data.id === waiting?.id) settle(data); };
+  worker.onmessage = ({ data }) => {
+    if (data.id !== waiting?.id) return;
+    if (data.rows) waiting.onRows?.(data.rows);          // a review that goes on
+    else settle(data);
+  };
   worker.onerror = (e) => {
     e.preventDefault?.();
     settle({ ok: false, error: `the build worker stopped: ${e.message || "unknown error"}` });
     onCrash();
   };
   return {
-    call: (msg, deadline) => new Promise((resolve) => {
+    call: (msg, deadline, onRows) => new Promise((resolve) => {
       if (stopped) { resolve({ ok: false, error: "the build worker stopped" }); return; }
       const id = ++nextId;
       const timer = setTimeout(() => {
         settle({ ok: false, error: "the build passed the time limit" });
         onCrash();              // a wasm call cannot be interrupted; replace the worker
       }, Math.max(0, deadline - performance.now()));
-      waiting = { id, timer, resolve };
+      waiting = { id, timer, resolve, onRows };
       worker.postMessage({ id, ...msg });
     }),
     stop() { stopped = true; worker.terminate(); settle({ ok: false, error: "the build worker stopped" }); },

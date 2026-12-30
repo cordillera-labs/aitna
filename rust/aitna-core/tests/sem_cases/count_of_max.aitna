@@ -1,0 +1,4 @@
+s = shape {
+  param n: count in 1..4 = 2
+  part a = sphere(max(n, 3))
+}
