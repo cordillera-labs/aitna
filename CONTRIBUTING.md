@@ -163,6 +163,7 @@ says how a page is written. After an edit:
 python3 tools/docs/check.py --update   # the index and the signature lines, then the check: 2 s,
                                        # with the release CLI (exit 2 when there is none)
 python3 tools/docs/pictures.py         # the pictures whose program changed; needs Blender
+node ide/tools/sync-docs.mjs           # the copies that the editor and its agent read
 ```
 
 `docs/language/not-written.txt` lists the heads and the codes with no page. It can only get shorter: CI compares it
