@@ -6925,7 +6925,14 @@ Until then, a warning at the `finish` of the decal.
 
 **Kind:** checks that are not made · both checkers · found with the lists of mistakes of `shapes/` and `place/` (2026-12-30)
 
-**STATUS — OPEN, untriaged.** Each line is `part p = …` in a shape. Both checkers accept it.
+**STATUS — FIXED (2026-12-30).** `vocab.NEEDS` lists what a head cannot do without, and `vocab.ANGLE_ARGS` which arguments
+are angles; both checkers and both builds read them. A missing `count:`, `offset:`, `on`, `of { … }` or point of an `elbow`
+is `E-ARG`, a size that is no number and a wrong profile are `E-SORT` or `E-CAP`, and a plain number beyond one turn is
+`W-RANGE`, with both repairs in its text. A rule on 811 files gave one hit, a true mistake (`segment_fields_probe`).
+OPEN, for a ruling: `connect(low, high)` with no `with strut(…)` has a default bar, and `truss_probe` uses it; also
+`ring(count: 6)` with no `radius:`, `move(1)` and `mirror()` with no axis.
+
+As it was: each line is `part p = …` in a shape. Both checkers accept it.
 
 | the call | what the Rust export does |
 |---|---|

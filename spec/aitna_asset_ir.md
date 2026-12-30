@@ -153,8 +153,7 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   pattern leaf can hold `frame` and `stretch`, `pattern` has the word `rings`, and `TexOp`
   has the operation `phase` ("Texture and material values" below). MAJOR because a 7.x
   reader draws them wrong and reports nothing. A 7.0 wire is an 8.0 wire under a new header.
-  No release holds 8.0 yet, so a later incompatible change joins it. The next CLI release
-  closes it.
+  The major closed with the CLI release 0.3.0: a later incompatible change opens 9.0.
 - **Geo payloads** are tagged nodes: `{"$": "Prim", "kind": "box", ...}`.
   Every dataclass in `aitna/bpy/geo.py` participates automatically (the codec
   discovers them by introspection); an INEXACT `Mat4` serializes as
