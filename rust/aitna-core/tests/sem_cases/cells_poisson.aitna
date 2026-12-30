@@ -1,0 +1,4 @@
+s = shape {
+  part a = cube(1)
+  part b = a |> (fracture(dist: poisson, count: 8, seed: 2))
+}

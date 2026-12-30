@@ -152,6 +152,12 @@ pub struct PartMaterials {
     /// flush decal's composite raster is sampled through. Length is
     /// `3 · tris.len()`, off-chart everywhere the decal does not reach.
     pub slot_uv: HashMap<usize, Vec<[f64; 2]>>,
+    /// The `density:` of the material that FILLS the part, in kg/m³: the last finish whose
+    /// target is the solid. A finish of a face covers it and adds no weight. A list on an
+    /// array gives one entry for each material, and copy `i` takes entry `i % len`.
+    pub density: Vec<Option<f64>>,
+    /// The material of each entry of `density`: the look of a face that a break makes.
+    pub body: Vec<Slot>,
     /// Set when this port refuses to claim a material vector for the part.
     pub error: Option<String>,
 }
@@ -542,7 +548,20 @@ struct PartState {
     tri: Vec<u32>,
     uv: Vec<[f64; 2]>,
     slot_uv: HashMap<usize, Vec<[f64; 2]>>,
+    density: Vec<Option<f64>>,
+    /// An index into `Table::mats` for each entry of `density`.
+    body: Vec<usize>,
     error: Option<String>,
+}
+
+/// Does the finish `f` cover a part that another finish fills (`inside:`)?
+fn covers(f: &Value) -> bool {
+    f.get("covers").and_then(Value::as_bool) == Some(true)
+}
+
+/// The `density:` that the author gave a material. There is no default.
+fn density(mdef: &Value) -> Option<f64> {
+    mdef.get("density").and_then(Value::as_f64)
 }
 
 impl PartState {
@@ -1494,8 +1513,14 @@ pub fn apply_finishes(
                 tri: vec![0; p.mesh.tris.len()],
                 uv: Vec::new(),
                 slot_uv: HashMap::new(),
+                density: vec![None],
+                body: vec![clay],
                 error: None,
             };
+            if let Some((_, f)) = pre_join.iter().rfind(|(n, f)| *n == p.name && !covers(f)) {
+                st.density = f["cycle"].as_array().into_iter().flatten().map(density).collect();
+                st.body = Vec::new(); // set below
+            }
             if let Some(mats) = cycled.get(p.name) {
                 match p.mesh.copy_of_triangles() {
                     // copy `i` takes entry `i % len`; the slot order is the order
@@ -1585,6 +1610,10 @@ pub fn apply_finishes(
                     continue;
                 }
                 let m = plain(&mut table, None);
+                if !covers(f) {
+                    state[i].body = vec![m];
+                    state[i].density = vec![density(mdef)];
+                }
                 let si = state[i].slot_for(m);
                 for t in state[i].tri.iter_mut() {
                     *t = si;
@@ -1611,6 +1640,10 @@ pub fn apply_finishes(
             for (ci, i) in matches {
                 let k = (!cyc.is_empty()).then(|| ci % cyc.len());
                 let m = plain(&mut table, k);
+                if !covers(f) {
+                    state[i].body = vec![m];
+                    state[i].density = vec![density(k.map_or(mdef, |k| &cycle[k]))];
+                }
                 state[i].paint(m);
             }
             continue;
@@ -1625,6 +1658,10 @@ pub fn apply_finishes(
                     ci % cyc.len()
                 });
                 let m = plain(&mut table, k);
+                if !covers(f) {
+                    state[i].body = vec![m];
+                    state[i].density = vec![density(k.map_or(mdef, |k| &cycle[k]))];
+                }
                 state[i].paint(m);
             }
             continue;
@@ -1739,6 +1776,22 @@ pub fn apply_finishes(
         }
     }
 
+    // The materials of a list that fills an array. Under a cover they painted no face and do not
+    // exist yet. They come last, because the order gives the names.
+    for (p, s) in parts.iter().zip(&mut state) {
+        if !s.body.is_empty() {
+            continue; // a later finish of the whole part fills it
+        }
+        let mut lists = pre_join.iter().rev().filter(|(n, _)| *n == p.name).map(|(_, f)| *f).peekable();
+        s.body = match lists.peek() {
+            Some(f) if !covers(f) => cycled[p.name].clone(),
+            _ => {
+                let list = lists.find(|f| !covers(f)).and_then(|f| f["cycle"].as_array()).into_iter().flatten();
+                list.map(|m| table.get(m, projection_mode(m, None))).collect()
+            }
+        };
+    }
+
     state
         .into_iter()
         .map(|s| PartMaterials {
@@ -1746,6 +1799,8 @@ pub fn apply_finishes(
             tri_slot: s.tri,
             uv: s.uv,
             slot_uv: s.slot_uv,
+            density: s.density,
+            body: s.body.iter().map(|&m| table.mats[m].clone()).collect(),
             error: s.error,
         })
         .collect()
