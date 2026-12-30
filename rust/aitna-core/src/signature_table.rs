@@ -41,7 +41,6 @@ pub(crate) static SIGNATURES: &[(&str, Signature)] = &[
     ("elbow", Signature { operands: &[], options: &["from", "via", "to", "fillet"], clauses: &[], blocks: &[], form: "its points by name: `elbow(from: a, via: b, to: c, fillet: 0.1)`", either: &[] }),
     ("extrude", Signature { operands: &["", "height"], options: &[], clauses: &[], blocks: &[], form: "a profile and one height: `p |> extrude(0.2)`", either: &[] }),
     ("faces", Signature { operands: &[""], options: &["normal", "axis", "made"], clauses: &["from"], blocks: &[], form: "ONE solid: `faces(s)` or `faces from s`", either: &[&["normal", "axis"]] }),
-    ("field", Signature { operands: &[""], options: &[], clauses: &[], blocks: &[], form: "ONE solid: `field(s)`", either: &[] }),
     ("fill", Signature { operands: &[""], options: &[], clauses: &[], blocks: &[], form: "ONE closed shape: `fill(p)`", either: &[] }),
     ("floor", Signature { operands: &[""], options: &[], clauses: &[], blocks: &[], form: "one number: `floor(x)`", either: &[] }),
     ("fracture", Signature { operands: &[""], options: &["dist", "count", "nx", "ny", "nz", "gap", "seed"], clauses: &[], blocks: &[], form: "`s |> fracture(count: 8)`", either: &[] }),
@@ -216,7 +215,7 @@ pub(crate) static NAME_ALIASES: &[(&str, &str)] = &[
 
 /// `vocab.KEEPS_THE_MESH`, sorted.
 #[rustfmt::skip]
-pub(crate) static KEEPS_THE_MESH: &[&str] = &["abs", "acos", "align", "asin", "atan", "atan2", "axis", "bezier", "boundary", "bounds", "cap", "caps", "ceil", "chain", "clamp", "conical", "connect", "cos", "cylindrical", "deg", "double_sided", "edges", "faces", "field", "floor", "frame", "grid", "group", "hash", "linear", "map", "material", "max", "min", "mirror", "mix", "mod", "move", "path", "pattern", "pivot", "place", "planar", "point", "radial", "rand", "remap", "reverse", "ring", "rotate", "rotx", "roty", "rotz", "scale", "scatter", "segment", "sin", "smoothstep", "spherical", "sqrt", "steps", "stops", "tan", "texture", "then", "tubular", "turns"];
+pub(crate) static KEEPS_THE_MESH: &[&str] = &["abs", "acos", "align", "asin", "atan", "atan2", "axis", "bezier", "boundary", "bounds", "cap", "caps", "ceil", "chain", "clamp", "conical", "connect", "cos", "cylindrical", "deg", "double_sided", "edges", "faces", "floor", "frame", "grid", "group", "hash", "linear", "map", "material", "max", "min", "mirror", "mix", "mod", "move", "path", "pattern", "pivot", "place", "planar", "point", "radial", "rand", "remap", "reverse", "ring", "rotate", "rotx", "roty", "rotz", "scale", "scatter", "segment", "sin", "smoothstep", "spherical", "sqrt", "steps", "stops", "tan", "texture", "then", "tubular", "turns"];
 
 /// `vocab.TOPOLOGY_ARGS`, sorted.
 #[rustfmt::skip]

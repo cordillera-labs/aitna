@@ -3089,13 +3089,27 @@ bake of 2026-12-29 changed `0.05000000177` to `0.05` in models that nobody chang
 tolerance, so both forms pass. The files stay as they are. **Exit:** the next full bake shows them all in its
 diff. Commit them alone, after a check that each number is equal within 1e-6.
 
-## An `image:` on a box projection is mirrored on some faces between Blender and the GLB (2026-12-30)
+## An expression and its scope are two values in the Rust kernel (2026-12-30, AF-320)
 
-`finish slab with: material(base_colour: texture(image: "p.png"))` with an image that is not
-symmetric shows a mirrored picture on the top and on a side of a box in one of the two. The
-render-parity gate has no `image:` leaf of this kind. The picture is the same with a decal and
-without one. The probable cause, not yet confirmed, is the box projection of the image node
-of Blender, which takes the signs of the normal; `texbake::box_uv` does not.
+A name stands for an expression IN A SCOPE. The Rust kernel hands the two out apart, as
+`(expr, Scope)` from `Env::follow`, or as the expression alone from `Env::def_expr` and
+`Env::bound_def_expr`. A reader that drops the scope, or enters it for one expression too
+many, gets a value from another scope with no message. AF-320 was four such readers.
 
-**Exit:** decide which reading is normative, repair the other one, and add an image that is
-not symmetric to the render-parity gate.
+**Exit.** One type `Written { expr, scope }` with private fields. `follow` and the two `def`
+functions return it, and only `Env::eval_written(&w)` and `w.sub(child)` read it. An
+evaluation in the wrong scope then does not compile. The change touches about 40 call sites in
+`eval.rs` and `compile.rs`, so it is a PR of its own.
+
+**Checked for AF-320,** with a program that gives one name another value in each scope:
+`lookup`, `resolve_def`, `resolve_param`, the layouts of a combinator (its head, its pipes,
+its elements), the frames of `place`, the arguments of an instance, `colours:`, and the curve
+after `ease:`, of the file and of a module.
+
+**Read, and not tested so:** the other callers of `Env::follow` in `eval.rs` and `compile.rs`.
+Each one evaluates in the scope that it got, or reads the KIND of the expression alone.
+
+**Not checked:** the static walks, which hold no `Env`: `letmap` and `defmap` in
+`relations.rs`, the names of a finish in `compile.rs`, `texdecode.rs`, `dof_reach.rs`,
+`level.rs`, `fn_memo.rs`, and the checker (`sem.rs`). A fault there gives a wrong message, or
+a clip or an edge that is absent.

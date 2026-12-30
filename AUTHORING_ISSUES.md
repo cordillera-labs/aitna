@@ -3965,7 +3965,9 @@ strap, a cable duct, a pipe shoe. The boxes then overlap and the rule does not f
 
 **Kind:** false negative · found with AF-100 (2026-12-28) · measured in the Rust review
 
-**STATUS — MEASURED (2026-12-29), not for 0.2.0.** The measurement is at the end.
+**STATUS — OPEN, measured, not planned (2026-12-30).** The suggestion `I-OVERLAP` is written in both kernels on the
+branch `fix/guest-overlap` and is not merged. It gives one row for each host, and it never asks about a guest
+and its host. The reason to leave it out is at the end, with what would open it again.
 
 ```
 sib = shape {
@@ -4014,8 +4016,23 @@ files and 13 IDE examples, without `scatter_dist*` and `coral_heat*`.
 - The cost: the overlap step in Rust goes from 6.0 s to 8.1 s over all files. In Blender it
   goes from 0.05 s to 6.8 s on `solar_concentrator`.
 
-**The option that stays open** is a suggestion, `I-OVERLAP`, for a pair of two guests. A correct
-model receives the finding, so the severity law asks for `I-`. It needs a ruling.
+**`I-OVERLAP` on the corpus (2026-12-30).** The rule asks only about two parts that the author attached to the SAME
+host, and the parts of one copy are one guest. It gives 11 rows on 9 assets:
+
+| assets | what the overlap is |
+|---|---|
+| `studded_plate`, `hull_detail_panel`, `raw_stamp_probe` | a fault |
+| `scatter_dist_probe` | a probe that puts its layouts on one plate on purpose |
+| `hexapod`, `octopod_strider`, `iris_hatch`, `solar_concentrator`, `portal_harbor_crane` | joins that the author made |
+
+So a correct model gets the row more often than a faulty one does. No tier fits a quiet finding: `check --styles` builds no
+mesh, and the four showcases that must review clean run the deepest tier of the review.
+
+**What opens it again:** a signal that separates a join from a fault, for example a source line that states the join.
+
+**Corrected on 2026-12-30:** the seeds of `studded_plate` and `hull_detail_panel`, so that no two pieces touch and none
+hangs over the edge. `raw_stamp_probe` stays: it tests the stamp spellings, all its stamps share one plate, and its wire golden
+is a contract.
 
 ---
 
@@ -5775,8 +5792,8 @@ order were `E-CAP`. `smoothmin(sphere(1), quad(1, 1), k: 0.2)` passed too, and a
 **Kind:** accepted and not built, loud · found with the laws of the field algebra (2026-12-29)
 
 **STATUS — `mesh` and `field` FIXED (2026-12-29), `bounds` OPEN.** `mesh(s)` is `E-UNBUILT`, as
-`superfrustum` is, and a `let mesh = …` stays legal. Both kernels build `field(s)` as the same
-solid. `bounds(g)` has the same defect: the checkers accept it, and no kernel builds it. The
+`superfrustum` is, and a `let mesh = …` stays legal. `field(s)` is retired (`E-NAME`): it added a tag, and
+each solid has what the tag said. `bounds(g)` has the same defect: the checkers accept it, and no kernel builds it. The
 cheatsheet recommends it as an anchor.
 
 ---
@@ -6475,6 +6492,19 @@ and a very small `k` goes to it.
 
 ---
 
+## AF-245 — a cut moves a `scale:` pattern on the part that stays
+
+**Kind:** surprising, by the letter of the spec · found with the laws of the field algebra (2026-12-29)
+
+**STATUS — OPEN, untriaged.** Op-sem §3.8 reads `scale: s` as `s` repeats across the bounding box of the
+final part. So a cut at one end changes the box, and the grain moves on the other end. `pitch:` reads
+metres and does not move. The law CUT of `generative_field_laws.py` shows the two cases.
+
+**Proposed fix.** Say in the cheatsheet: use `pitch:` for a grain that must survive a cut. A box taken
+before the booleans is the other way, and it moves goldens.
+
+---
+
 ## AF-248 — `weld(…, k: r)` is accepted, and no kernel reads the `k:`
 
 **Kind:** an argument with no effect, silent, both kernels · found with AF-244 (2026-12-29)
@@ -6727,7 +6757,10 @@ standalone one-sided flat — it is invisible from behind". The cheatsheet calls
 
 **Kind:** the kernel refuses a legal program · Rust · found with the page "An inlay that breaks" (2026-12-30)
 
-**STATUS — OPEN, the cause is confirmed.** The program of the page, with its `pattern_no` from 0 to 50:
+**STATUS — FIXED 2026-12-30.** One calculation of a cut point serves both faces, and a cell that the kernel still
+refuses is the hull of its corners (RESEARCH, "A `fracture` lost its part"). 0 of 7,500 settings fail in
+`rust/aitna-core/tests/fracture_sweep.rs`, and 0 of the settings of the page below. Before the repair, the program of
+the page, with its `pattern_no` from 0 to 50:
 
 | pieces | the part is lost |
 |---|---|
@@ -6782,8 +6815,9 @@ on a cylinder wall and for a decal that is wider than half of the way round.
 
 **Kind:** a silent wrong picture · the Rust GLB only, the Blender reference is correct · found by the eval r59: 3 of 6 rusted barrels (2026-12-30)
 
-**STATUS — DONE 2026-12-30.** A face with a texture and a decal bakes to an atlas. Held by
-`a_decal_keeps_the_pattern_of_its_face` and `rp_decal_on_pattern` (render parity).
+**STATUS — DONE 2026-12-30.** A face with a texture and a decal bakes to an atlas. Release 0.2.0 has the
+defect. Held by `a_decal_keeps_the_pattern_of_its_face` and `rp_decal_on_pattern` (render parity).
+
 
 ```aitna
 m = shape {
@@ -6822,6 +6856,45 @@ not for a literal of a transform.
 
 **Proposed fix.** `E-SORT` for the first three, `E-ARG` for a missing `on`, `offset:` or `with`, and `W-RANGE` for a literal angle beyond
 one turn, with "write `30°`".
+
+## AF-320 — a name can read the value of another scope (Rust)
+
+**Kind:** a panic, and a wrong shape with no message · Rust kernel · found 2026-12-30 by
+`test_naming_law --rust --full` on `millipede_declared`
+
+**STATUS — FIXED (2026-12-30),** RESEARCH "Move the scope with the expression". The defects are
+older than 0.2.0. The Python kernel was correct.
+
+1. **A layout with a name, moved below a binder.** `let row = linear(…) of { leg() }` and then
+   `mirror(axis: x) of { row |> move((d, 0, 0)) }`. The kernel went to the scope of `row`, and
+   read the `move` there too. In a shape body this was a panic. For a `row` at the top of the
+   file it could be a wrong place: `d` was the one of the file, and not the one of the shape.
+2. **A file-level `let`, when the shape binds a name that it reads.** With `let d = 5` and
+   `let v = (0, 0, d)` in the file and `let d = 0.3` in the shape, `move(v)` moved by 0.3.
+3. **The items of a file-level list of colours** read the shape in the same way.
+4. **A named easing curve.** `let mine: Ease = bezier(k, 0, 1, k)` read the `k` of the shape,
+   and a curve of an imported file did too.
+
+## AF-397 — a picture on a part is mirrored on three sides in the GLB
+
+**Kind:** a silent wrong picture · the Rust GLB only, the Blender reference is correct · found with the letter F (2026-12-30)
+
+**STATUS — DONE 2026-12-30.** Held by `the_box_unwrap_mirrors_no_side` (`texbake.rs`) and `rp_picture_sides` (render
+parity). Blender also read a repeated picture from another corner; both read it from the corner of the box now.
+
+```aitna
+m = shape {
+  part b = cube(0.2)
+  finish b with: material(base_colour: texture(image: "F.png"))
+}
+```
+
+Seen from outside, the F reads backwards on `-X`, `+Y` and `-Z`. It is correct on `+X`, `-Y` and `+Z`. A cylinder shows the
+same on the same sides. Blender shows no mirrored F; on the two caps its F has a quarter turn, and the GLB has none. Under `uv: chart` a
+flat face is correct in both. `texbake::box_uv` drops one axis of the position and does not read the sign of the normal.
+
+**Proposed fix.** Flip `u` on the three sides, as the image node of Blender does, and give the caps one direction in both.
+Add an image that is not symmetric to the render-parity gate: no picture of the corpus shows the defect.
 
 ## AF-330 — a layout of round decals shows smears in the GLB
 
@@ -6957,6 +7030,3 @@ The GLB wrote the colour of a decal, and the host gave the other channels. So pa
 looked like dark metal, and a decal with `emission:` gave no light. The export writes a raster for each channel
 that differs. The mean difference from the Blender render went from ΔE00 3.25 to 0.71 for
 `warning_placard`, and from 7.44 to 0.35 for `rp_decal`.
-
-A pattern on the HOST still stops at the face that holds the decal: TECH_DEBT, "A pattern of the host
-stops at a face that holds a decal, in the GLB".

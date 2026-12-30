@@ -377,6 +377,13 @@ def _tile_image(nt, node_tree, kind, uv_map, record):
     return _image_node(nt, img, uv_map, "EXTEND" if gradient else "REPEAT", record)
 
 
+# By `_group`: does `u`, and does `v`, run against its axis on this side of the box? With this,
+# no picture is mirrored from outside (`texbake::box_project`).
+BOX_TURN = {(0, True): (False, False), (0, False): (True, False),
+            (1, True): (True, False), (1, False): (False, False),
+            (2, True): (False, False), (2, False): (False, True)}
+
+
 def write_box_uvs(objs):
     """Write the box projection of each part that has a tile material, one time for each
     mesh: `aitna_box` over its bounding box (`texbake::box_uv`) and `aitna_metre` in
@@ -396,17 +403,20 @@ def write_box_uvs(objs):
         me.loops.foreach_get("vertex_index", loop_vert)
         at = tex[loop_vert]
         axes = np.empty((len(me.loops), 2), dtype=np.int64)
+        turned = np.zeros((len(me.loops), 2), dtype=bool)
         for p in me.polygons:
-            axis = _group(_newell(at[p.loop_start:p.loop_start + p.loop_total]))[0]
-            axes[p.loop_start:p.loop_start + p.loop_total] = [(1, 2), (0, 2), (0, 1)][axis]
+            side = _group(_newell(at[p.loop_start:p.loop_start + p.loop_total]))
+            axes[p.loop_start:p.loop_start + p.loop_total] = [(1, 2), (0, 2), (0, 1)][side[0]]
+            turned[p.loop_start:p.loop_start + p.loop_total] = BOX_TURN[side]
         flat = span <= 1e-12
         for name in sorted(wants):
             g = at - lo
             if name == BOX_UV:
                 g = np.where(flat, 0.5, g / np.where(flat, 1.0, span))
             uvl = me.uv_layers.get(name) or me.uv_layers.new(name=name)
-            uvl.data.foreach_set("uv", np.take_along_axis(g, axes, axis=1)
-                                 .astype(np.float32).ravel())
+            uv = np.take_along_axis(g, axes, axis=1)
+            uv = np.where(turned, (1.0 if name == BOX_UV else 0.0) - uv, uv)
+            uvl.data.foreach_set("uv", uv.astype(np.float32).ravel())
 
 
 def _newell(ring):
@@ -978,10 +988,10 @@ def _uv_view(tex, lo, span, uv_mode):
         return np.stack([g[:, 0], 1.0 - g[:, 1]], axis=1)
     e1, e2 = tex[1] - tex[0], tex[2] - tex[0]
     nrm = np.cross(e1, e2)
-    ax = np.abs(nrm)
-    axis = 0 if (ax[0] >= ax[1] and ax[0] >= ax[2]) else (1 if ax[1] >= ax[2] else 2)
-    u, v = {0: (1, 2), 1: (0, 2), 2: (0, 1)}[axis]
-    return np.stack([g[:, u], 1.0 - g[:, v]], axis=1)
+    side = _group(nrm)
+    u, v = {0: (1, 2), 1: (0, 2), 2: (0, 1)}[side[0]]
+    tu, tv = BOX_TURN[side]
+    return np.stack([1.0 - g[:, u] if tu else g[:, u], g[:, v] if tv else 1.0 - g[:, v]], axis=1)
 
 
 def _bary(t, a, x, y):
