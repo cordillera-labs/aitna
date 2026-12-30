@@ -111,13 +111,16 @@ jobs:
           base="$base_tmp/source"
           trap 'git worktree remove --force "$base" >/dev/null 2>&1 || true; rm -rf "$base_tmp"' EXIT
           git worktree add --detach "$base" "$base_sha"
+          cargo build --locked --manifest-path rust/Cargo.toml -p aitna-cli
           cargo build --locked --manifest-path "$base/rust/Cargo.toml" -p aitna-cli
           (cd "$base"; PYTHONPATH="$base" AITNA_RUST_BIN="$base/rust/target/debug/aitna" \
-             python3 -m grammar_freeze.ir_equiv --gate > "$GITHUB_WORKSPACE/evidence/ir-base.txt" 2>&1) || true
+             python3 -m grammar_freeze.ir_equiv --gate > "$GITHUB_WORKSPACE/evidence/ir-base.txt" 2>&1) &
           (PYTHONPATH="$GITHUB_WORKSPACE" AITNA_RUST_BIN="$GITHUB_WORKSPACE/rust/target/debug/aitna" \
-             python3 -m grammar_freeze.ir_equiv --gate > evidence/ir-head.txt 2>&1) || true
+             python3 -m grammar_freeze.ir_equiv --gate > evidence/ir-head.txt 2>&1) &
+          wait          # the comparison reads the two reports and judges them
           python3 packaging/compare_ir_baselines.py evidence/ir-base.txt evidence/ir-head.txt \
-            | tee evidence/ir-comparison.txt
+            | tee evidence/ir-comparison.txt \
+            || { tail -n 40 evidence/ir-base.txt evidence/ir-head.txt; exit 1; }
           cat evidence/ir-comparison.txt >> "$GITHUB_STEP_SUMMARY"
       # These two golden-corpus geometry gates explicitly require release mode;
       # the optimizer makes them fast enough to complete without timing out.
