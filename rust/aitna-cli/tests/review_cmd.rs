@@ -6,7 +6,10 @@
 use std::process::Command;
 
 fn review(name: &str, src: &str, tier: &str) -> (serde_json::Value, String) {
-    let dir = std::env::temp_dir().join(format!("aitna-review-cmd-{}-{name}-{tier}", std::process::id()));
+    // the tests share one process, so a name alone is not enough
+    static CALL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let call = CALL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("aitna-review-cmd-{}-{call}-{name}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("t.aitna");
     std::fs::write(&file, src).unwrap();
