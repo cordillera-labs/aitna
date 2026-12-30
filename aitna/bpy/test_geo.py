@@ -5307,10 +5307,9 @@ t = shape {
     except Exception as exc:
         fails.append(f"seated raised {type(exc).__name__}: {exc}")
 
-    # 5) non-metric host: the relief SKIPS with the metric E-CAP (a build drop →
-    #    E-DROP in the IDE), the part itself still builds.
+    # 5) a BALL holds a relief: the mark lies on it as a sticker does. The largest radius
+    #    grows by the depth, and the part stays one closed piece.
     try:
-        from aitna.bpy import evaluator as EV
         b = build("""
 t = shape {
   part ball = sphere(0.5)
@@ -5319,12 +5318,33 @@ t = shape {
   emboss mark depth:0.02
 }
 """)
+        o = b["ball"]
+        rmax = max(v.co.length for v in o.data.vertices)
+        pieces, _isl = Rnd.connected_pieces(list(b.values()))
+        if not (abs(rmax - 0.52) < 2e-3 and pieces == 1 and nonmanifold(o) == 0):
+            fails.append(f"ball-relief: rmax={rmax:.4f} pieces={pieces} "
+                         f"nonman={nonmanifold(o)}")
+    except Exception as exc:
+        fails.append(f"ball-relief raised {type(exc).__name__}: {exc}")
+
+    # 5b) a mark that would meet itself on the ball: the relief SKIPS with the E-CAP (a build
+    #     drop → E-DROP in the IDE), the part itself still builds.
+    try:
+        from aitna.bpy import evaluator as EV
+        b = build("""
+t = shape {
+  part ball = sphere(0.5)
+  surface skin = spherical on ball
+  surface mark = (disc(3.4) on skin) @ (50%, 50%)
+  emboss mark depth:0.02
+}
+""")
         o = b.get("ball")
         skip = next((s for s in EV.EVAL_SKIPS if s[1].startswith("emboss")), None)
-        if not (o is not None and skip is not None and "a mark lies on a flat face" in skip[2]):
-            fails.append(f"sphere-gate: ball={o is not None} skip={skip}")
+        if not (o is not None and skip is not None and "would meet itself" in skip[2]):
+            fails.append(f"ball-too-far: ball={o is not None} skip={skip}")
     except Exception as exc:
-        fails.append(f"sphere-gate raised {type(exc).__name__}: {exc}")
+        fails.append(f"ball-too-far raised {type(exc).__name__}: {exc}")
 
     # 6) `cap on <prim>`: cyl/cone/prism join the profile-along-an-axis family —
     #    a cyl's top cap hosts a mark; a frustum has a top cap; a POINTED cone's
@@ -5510,7 +5530,7 @@ t = shape {
     else:
         PASS.append("charted marks: flat emboss fuses+paints, wall quad conforms, "
                     "engrave recesses, seated-host mark rides the seat, "
-                    "non-metric host drops cleanly, cap-on-cyl/cone/frustum "
+                    "a ball holds a relief, a mark too large for it drops, cap-on-cyl/cone/frustum "
                     "charts (pointed apex drops), seats ride emboss/engrave "
                     "footprints, region law: stacks/straddles/cancellation "
                     "compose order-independently")

@@ -99,7 +99,7 @@ impl Cells {
         let c = Cells {
             s: nums("s")?,
             w: nums("w")?,
-            at: list("at").map(|p| crate::finish::vec3(p)).collect::<Option<_>>()?,
+            at: list("at").map(crate::finish::vec3).collect::<Option<_>>()?,
             xy: list("xy").map(|p| Some((p.get(0)?.as_f64()?, p.get(1)?.as_f64()?))).collect::<Option<_>>()?,
             turn: (*turn.first()?, *turn.get(1)?),
             reach: nums("box")?.try_into().ok()?,
