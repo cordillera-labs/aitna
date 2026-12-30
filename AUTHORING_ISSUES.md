@@ -6598,7 +6598,8 @@ differences between the cheatsheet and the kernels, and the compositions that do
 
 **Kind:** the checkers accept what the kernel refuses · found with the page "An inlay that breaks" (2026-12-30)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED 2026-12-30, by a refusal.** `map` over the pieces is `E-ARG` in both checkers, and the message says to write
+`break <part> with: fracture(…)`. That statement gives a consumer each piece, with its place and its mass. The report was:
 
 ```aitna
 m = shape {
@@ -6621,7 +6622,8 @@ other one, because no selector names a piece.
 
 **Kind:** the default of a head does not compose · Rust · found with the same page (2026-12-30)
 
-**STATUS — OPEN, untriaged.** `gap:` is 0 by default. The pieces then touch:
+**STATUS — FIXED 2026-12-30.** `∖` and `∩` of a `fracture` cut each piece by itself (`realize.rs::cut_each_piece`,
+`tests/breaks.rs`). The report was: `gap:` is 0 by default. The pieces then touch:
 
 ```aitna
 m = shape {
