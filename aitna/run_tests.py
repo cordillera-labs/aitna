@@ -3794,6 +3794,15 @@ thing = shape {
   animate lift over 0..0.2 pingpong ease: sine.inOut
 }
 """)
+IMPROVE["animate a param with the name of a DOF (I-ANIM-NAME)"] = ("I-ANIM-NAME", """
+valve = shape {
+  param q: angle in 0..1 = 0
+  part hub = cyl(1, 2)
+  part vane = cube(1) |> rotz(q)
+  joint turn = hinge hub to:axis(segment((0, 0, 0), (0, 0, 1))) -> q: angle in 0..1 rest: 0
+  animate q loop period: 1
+}
+""")
 IMPROVE["incommensurate periods blow up the shared loop (I-ANIM-LCM)"] = ("I-ANIM-LCM", """
 crawler_bot = shape {
   param drive: angle in 0..tau = 0

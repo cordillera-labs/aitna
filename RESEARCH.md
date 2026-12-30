@@ -3110,11 +3110,22 @@ gate can pass while the output has silently moved.
 The rule that makes the field safe: **the id must be constant across each of the
 KERNEL's coplanar faces.** Two triangles of one face then agree on `face_id`, and
 two triangles of different faces already differ in `coplanar_id`, so `same_face`
-returns exactly what it returned with no ids at all. `csg::per_face_ids` obeys it
-by importing the operand ONCE untagged, reading each triangle's `coplanar_id`
-back through `get_mesh_gl`, and importing a second time with one id per face. The
-whole corpus is then bit-identical to the untagged realize, which is the test
-that matters — the ε metric gate is too coarse to see this class of change.
+returns exactly what it returned with no ids at all. The whole corpus is then
+bit-identical to the untagged realize, which is the test that matters — the ε metric
+gate is too coarse to see this class of change.
+
+**Since 2026-12-30 the port gives no id at all in the usual case.** `csg::kernel_faces`
+imports the operand once and reads each triangle's `coplanar_id` back through
+`get_mesh_gl`. A triangle of a result keeps the `coplanar_id` of the operand triangle that
+it was cut from, so that number leads back to the face, and the face to a triangle of the
+mesh. Two cases still need an id for each face, and a second import (`csg::Side::new`):
+
+* **A union of two solids whose boxes are apart.** The kernel joins them
+  (`boolean3.rs::compose_meshes`) and calls `set_normals_and_coplanar` on the result, which
+  numbers the faces again. The numbers look valid, and they name other faces. The export of
+  12 files had paint on the wrong triangles before the port knew this, and the geometry was
+  equal to the bit. Compare the layers too, and not the mesh alone.
+* **An operand with a dropped sliver** and more than one id. The sliver keeps its own id.
 
 Two more traps in the same field, both avoided rather than survived:
 
@@ -3128,8 +3139,30 @@ Two more traps in the same field, both avoided rather than survived:
   A port that ever adds vertex properties (UVs, normals) must revisit this.
 
 `run_original_id` is the other native provenance field, at OPERAND granularity.
-Do not write it: the kernel SORTS the output triangles by it
-(`manifold_meshgl.rs:268-273`), so writing it reorders the output mesh.
+The kernel SORTS the output triangles by it (`manifold_meshgl.rs:268-273`), and without
+one it takes the number of the import. So the order of two IMPORTS decides the order of the
+triangles. `csg::import` writes the number, and `csg::from_kernel` puts the triangles of
+operand `a` first: a kept operand can be older than the other one.
+
+## The preparation of a boolean can cost four times the cut (2026-12-30)
+
+One step of the `bulge` slider of `bombe_chest` took 4.3 s: 222 booleans, and most cut a small
+piece with one curved body of 12,296 triangles. The cuts took 0.5 s. The gates and the imports
+of the operands took 2.7 s, and 1.9 s of it prepared a mesh that was prepared before. Now the
+step takes 1.3 s (5.1 s and 1.4 s in Chromium), with the same bytes.
+
+- **Look for equal SHAPES and not equal nodes.** The provenance ids of two equal bodies
+  differ, so a key with them finds nothing. `csg_store` keys on positions and triangles alone,
+  and `csg::boolean` puts the layers on after the cut.
+- **A `HashMap` with the standard hasher is the slow part of a mesh gate.** Buckets by vertex
+  (`csg::Sides`) made the test for a closed surface 12 times cheaper in instructions. For the
+  crossing test a sorted grid needed MORE instructions than the hash grid, and a walk of the box tree
+  against itself (`shade::Tree::touching_pairs`) needs the fewest of the four that were tried.
+- **A cut copied the shading patches of its whole operand,** and a chain of cuts had 60,000 of
+  them for 4,300 triangles. `csg::both_fields` keeps those near the result.
+- **A store that is a little too small is as slow as none.** The chest needs 55 MB for a step.
+  At 48 MB with the results of cuts kept as operands too, each drawer pushed out the bodies
+  that the next drawer needs, and the step took 1.9 s and not 1.3 s.
 
 ## Surface AREA is a much sharper kernel differential than volume — 45 of the material gate's 113 FAILs are single-slot parts
 
@@ -4333,8 +4366,8 @@ folded fill by name (`csg::fill_contours`). The tests are
 `a_drilled_plate_has_no_folded_face` and `a_perforated_region_has_no_folded_fill`.
 
 **A second trap of the same import.** The kernel drops degenerate slivers when it
-imports an operand. `csg::per_face_ids` paired the triangles of the two sides and
-gave up when the counts differed, so ONE dropped sliver discarded the provenance
+imports an operand. `csg::per_face_ids` (now `kernel_faces`) paired the triangles of the
+two sides and gave up when the counts differed, so ONE dropped sliver discarded the provenance
 of the whole operand. Each `finish (faces from …)` on it then painted nothing,
 with a `W-FINISH-EMPTY`. Now only a triangle without a partner falls back.
 
@@ -5584,22 +5617,20 @@ work it reproduces.
 Found 2026-10-19, carrying the texture-space layer (R18) through the kernel
 boolean. `manifold-rust` gives the port ONE per-triangle channel, `face_id`,
 and the provenance id already rides it. The texture-space map rides it too, as
-a PAIR: `csg::pair_ids` gives each distinct `(provenance id, texture map)`
-pair one id, and maps the output ids back to both layers.
+a PAIR: each distinct `(provenance id, texture map)` pair has one id, and the output
+ids lead back to both layers. (Since 2026-12-30 only `csg::Side::new` gives ids, in the two
+cases of "`MeshGL.face_id` is not an inert tag". Else the faces lead back to both layers.)
 
 Why the geometry cannot change: the kernel reads `face_id` only in
 `TriRef::same_face`, which also requires equal `mesh_id` and `coplanar_id`.
-`per_face_ids` makes the id constant across each kernel coplanar face (the
-first triangle decides), so a pair id refines nothing that `coplanar_id` does
-not already separate. To keep even the ids the same, a pair takes the
-provenance id itself when that id occurs with one map only; a boolean with no
-placement below it sends the kernel exactly the ids it sent before. The unit
+The id is constant across each kernel coplanar face (the first triangle decides), so
+a pair id refines nothing that `coplanar_id` does not already separate. The unit
 test `a_kernel_union_carries_each_operands_texture_map` checks that the
 positions, triangles and provenance of a union are bit-identical with and
 without the placement mark.
 
 The landmine: a per-TRIANGLE id that is NOT constant across a face does change
-the geometry (`per_face_ids` documents the 1680-vs-1656 vertex measurement).
+the geometry (`kernel_faces` documents the 1680-vs-1656 vertex measurement).
 Any future layer that rides `face_id` must go through the same per-face rule.
 
 ## After the R10 rename, `base_color` and `colors` still occur in two records — and they are correct there
@@ -7573,6 +7604,37 @@ The exporter chooses the size (`raster_budget.rs`), and the gate gives it to the
 `atlas::Atlas::grown` and `bake.auto_layout` are the one layout in two languages, and the gate fails when
 the sizes differ, whatever ΔE00 says. After a change to the size of a raster, run
 `blender -b -P aitna/bpy/test_render_parity.py`.
+
+## A number that a param follows is inexact, so two compiles differ in their last bits (2026-12-29)
+
+`link.rs` compiles an asset with a mark on each param, and it compares the result with the ordinary compile. The
+first form compared every number for equality, at the values of the build, and it refused almost every
+asset with "the parts differ". A marked `Num` has no exact form, so a sum that was exact becomes a float sum, and
+the last bit of a vertex moves. The comparison is now run only after the params that reach such a number are
+gone, and the numbers with a program are compared at 1e-9.
+
+## An f64 can carry its own name through JSON (2026-12-29)
+
+A material leaves the evaluator as JSON, and a `Value` has no place for a mark. `link::out` gives each node a
+value of its OWN bits: it moves the number by about 1e-11 until no other node has these bits. The lowering finds the
+node again with `link::node_of(x)`. Two sliders with the same default of 0.5 stay two sliders. Do not
+round a number between `link::out` and `link::node_of`, and do not compute with it in plain f64:
+the node is lost, and the second witness refuses the slider.
+
+## A resource with a content key must lose the key when its content changes (2026-12-29)
+
+`DirectScene` keeps a material under the digest of its record. An instant slider writes new numbers into that
+material. If the key stays, a later build of the FIRST values finds the key, reuses the material and shows the
+last value of the drag. `DirectScene.adjust` gives each such material a key that no snapshot can name.
+
+## The table of a channel holds the rests, so a slider moves the table too (2026-12-29)
+
+`BuildSession::channel_tracks` samples the DOF of each coupled joint over one channel. The samples include every
+other param. If a slider writes only the `rest` of a joint, a model with a motion keeps its old pose, because the
+table wins over the rest. `SliderLink.at` thus evaluates the program again for each sample of each channel. The IDE
+also compared the old rig with the new one by text, and a rest from a program differs in its last
+bits. The table was then dropped after each drag, and the motion started again: a visible jump. `sameRig` in
+`main.js` compares the rests with a tolerance.
 
 ## A `blur` listener on `window` in the capture phase also hears each element (2026-12-30)
 

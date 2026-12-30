@@ -3085,6 +3085,8 @@ class Checker:
         self._check_timebase(st)
         self._check_over_domain(st)
         self._redundant_over(st)
+        if not self._check_animate_name(sd, st, params, rel.surviving_joint_names):
+            return
         if st.name in joint_chan:
             self._check_period_declared(sd, st)
             return   # a joint DOF is a kinematic channel — animatable by default
@@ -3150,6 +3152,61 @@ class Checker:
                          f"the motion as a `joint` (hinge/slide) about an `anchor`; "
                          f"the channel then drives the rig natively (and this "
                          f"notice goes away).", st)
+
+    def _check_animate_name(self, sd: A.ShapeDef, st: A.AnimateStmt, params: set,
+                            surviving: set) -> bool:
+        """Which of a joint, a param and a DOF does `animate NAME` drive (AF-304)? The
+        joint comes first, then the param, then the DOF. Where the name of a DOF does
+        not give one free joint, E-NAME, and the result is False. Where NAME also names
+        something that the channel does not drive, I-ANIM-NAME says so."""
+        joints = [s for s in sd.body if isinstance(s, A.JointStmt) and s.name in surviving]
+        fns = refgraph.fnmap(sd)
+
+        def drivers(j):
+            """The params that a coupled DOF follows, in source order."""
+            used = refgraph.ref_closure(sd, j.dof_expr, None, fns)
+            return [s.name for s in sd.body if isinstance(s, A.ParamStmt) and s.name in used]
+
+        def line(j):
+            """The lines that move `j`: the joint, or what its DOF follows."""
+            return [j.name] if j.dof_expr is None else drivers(j)
+
+        def lines(js):
+            return " or ".join(f"`animate {n}`" for n in
+                               dict.fromkeys(n for j in js for n in line(j)))
+        named = [j for j in joints if j.dof_name == st.name]
+        is_joint = any(j.name == st.name for j in joints)
+        if is_joint or st.name in params:
+            kind = "joint" if is_joint else "param"
+            # the param that a DOF follows moves that joint too: nothing is hidden
+            others = [j for j in named if j.name != st.name
+                      and (is_joint or j.dof_expr is None or st.name not in drivers(j))]
+            what = [f"the DOF of the joint `{j.name}`" for j in others]
+            if is_joint and st.name in params:
+                what.insert(0, "the param of the same name")
+            if what:
+                fix = f" To move that joint, write {lines(others)}." if lines(others) else ""
+                self.err("I-ANIM-NAME",
+                         f"animate '{st.name}' drives the {kind} '{st.name}', and not "
+                         f"{' or '.join(what)}.{fix}", st)
+            return True
+        if len(named) > 1:
+            fix = f" Name the one to drive: {lines(named)}." if lines(named) else ""
+            self.err("E-NAME",
+                     f"animate '{st.name}' — {len(named)} joints have a DOF with this name "
+                     f"({', '.join(f'`{j.name}`' for j in named)}).{fix}", st)
+            return False
+        if named and named[0].dof_expr is not None:
+            follows = drivers(named[0])
+            fix = (f"follows {', '.join(f'`{n}`' for n in follows)}. Drive that param: "
+                   f"{lines(named)}." if follows else
+                   "follows an expression with no param. Put a `param` in that expression, "
+                   "and animate the param.")
+            self.err("E-NAME",
+                     f"animate '{st.name}' — the DOF of the joint `{named[0].name}` is coupled: "
+                     f"it {fix}", st)
+            return False
+        return True
 
     def _channel_kind(self, sd: A.ShapeDef, name: str):
         """The declared sort of an animate channel `name`: a param's `kind`
