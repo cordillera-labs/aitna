@@ -1758,7 +1758,7 @@ mod tests {
             ztol,
             ndot,
             region: None,
-            plane: [0.0; 4],
+            plane: (0.0, 0.0, (1.0, 0.0), 0.0),
         }
     }
 

@@ -1646,8 +1646,8 @@ gasket on f @ center                                # a name from `let`
 ring(count: 6, radius: 0.3) on f of { badge(0.05) }    # a `fn`, in a layout
 ```
 
-- *The plane.* `on` puts the plane `z = 0` of the shape on the face, `x` along `t̂_u` and `y`
-  along `t̂_v`. The chart is right-handed, so the shape is not mirrored when you look at the
+- *The plane.* `on` puts the plane `z = 0` of the shape on the face, with the upright axes `x` and
+  `y` above. `x × y = n̂`, so the shape is not mirrored when you look at the
   face from outside. A shape that leaves that plane is `E-CAP`. The origin of the shape goes
   to the anchor: `disc(r) |> move((d, 0, 0))` lies `d` metres beside it.
 - *The region* `R ⊂ ℝ²` has an exact outline (§3.4): each `disc`, `quad`, `ngon`, `polygon`,
