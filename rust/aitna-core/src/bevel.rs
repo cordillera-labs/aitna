@@ -306,6 +306,7 @@ pub fn bevel(
         let on_curve: HashMap<(u32, u32), ()> =
             face_edges.iter().filter(|e| e.angle <= ANGLE_LIMIT).map(|e| ((e.a, e.b), ())).collect();
         let mut limits: Vec<(f64, bool)> = Vec::new(); // under `w`, and if it is one of a facet
+        let mut joins: Vec<(Vec3, Vec3)> = Vec::new(); // the smooth end of such a facet, and the other
         let mut pt: HashMap<(u32, u32), Vec3> = HashMap::new();
         for c in &corners {
             pt.insert((c.region, c.v), c.pt);
@@ -335,14 +336,23 @@ pub fn bevel(
                             };
                             let now: Vec<(Vec3, Vec3)> = (0..l).map(corner).collect();
                             // the step is one facet of a curved wall, and the wall goes on
-                            let wall = [k + l - 1, k + 1].iter().any(|i| {
-                                on_curve.contains_key(&ekey(lp[i % l], lp[(i + 1) % l]))
-                            });
-                            limits.push((at, wall || stops_at_a_facet(&now, k, reg.normal)));
+                            let wall = [k + l - 1, k + 1]
+                                .map(|i| on_curve.contains_key(&ekey(lp[i % l], lp[(i + 1) % l])));
+                            let turn = stops_at_a_facet(&now, k, reg.normal);
+                            match [wall[0] || turn[0], wall[1] || turn[1]] {
+                                [true, false] => joins.push((a, b)),
+                                [false, true] => joins.push((b, a)),
+                                [true, true] => joins.extend([(a, b), (b, a)]),
+                                _ => {}
+                            }
+                            limits.push((at, wall != [false; 2] || turn != [false; 2]));
                         }
                     }
                 }
             }
+        }
+        if let Some((m, sel)) = ends.is_empty().then(|| join_facets(m, &joins, sel)).flatten() {
+            return bevel(&m, width, segments, flat, sel.as_deref(), ends, owners);
         }
         let mut least = limits.iter().filter(|(at, _)| *at <= lim * (1.0 + 1e-6)).peekable();
         if least.peek().is_some() {
@@ -1030,7 +1040,7 @@ fn note_narrow_cut(asked: f64, built: f64, facet: bool) {
 /// True when the step `k` of an outline is a facet of a curve and the face can take a wider
 /// cut: the outline turns by less than the angle limit at one end of the step, and it still has
 /// an area where the step vanishes. `at` holds each corner before the cut and at that width.
-fn stops_at_a_facet(at: &[(Vec3, Vec3)], k: usize, n: Vec3) -> bool {
+fn stops_at_a_facet(at: &[(Vec3, Vec3)], k: usize, n: Vec3) -> [bool; 2] {
     let l = at.len();
     let step = |i: usize| unit(sub(at[(i + 1) % l].0, at[i % l].0));
     let smooth = |i: usize| dot(step(i), step(i + 1)) > libm::cos(ANGLE_LIMIT);
@@ -1038,8 +1048,86 @@ fn stops_at_a_facet(at: &[(Vec3, Vec3)], k: usize, n: Vec3) -> bool {
         let o = of(&at[0]);
         (1..l).map(|i| dot(n, cross(sub(of(&at[i]), o), sub(of(&at[(i + 1) % l]), o)))).sum::<f64>().abs()
     };
-    (smooth(k + l - 1) || smooth(k)) && area(|p| p.1) > 1e-4 * area(|p| p.0)
+    if area(|p| p.1) > 1e-4 * area(|p| p.0) { [smooth(k + l - 1), smooth(k)] } else { [false; 2] }
 }
+
+/// `m` and `sel` with the first point of each of `joins` put on the second, or `None` when no
+/// point can move. The cut takes the surface between the two points away, so the facet beside
+/// it can start at the corner. A point stays when a triangle beside it would turn by more than
+/// a facet of a curve does, or when the solid would lose its form there.
+#[allow(clippy::type_complexity)]
+fn join_facets(
+    m: &Mesh,
+    joins: &[(Vec3, Vec3)],
+    sel: Option<&[(Vec3, Vec3)]>,
+) -> Option<(Mesh, Option<Vec<(Vec3, Vec3)>>)> {
+    if joins.is_empty() {
+        return None;
+    }
+    let mut first: HashMap<[u64; 3], u32> = HashMap::new();
+    let ids: Vec<u32> =
+        m.pos.iter().enumerate().map(|(i, p)| *first.entry(bits(*p)).or_insert(i as u32)).collect();
+    let mut tris: Vec<Option<[u32; 3]>> =
+        m.tris.iter().map(|t| Some(t.map(|v| ids[v as usize]))).collect();
+    let mut of: HashMap<u32, Vec<usize>> = HashMap::new();
+    for (i, t) in tris.iter().enumerate() {
+        for v in t.iter().flatten() {
+            of.entry(*v).or_default().push(i);
+        }
+    }
+    let normal = |t: [u32; 3]| {
+        let [a, b, c] = t.map(|v| m.pos[v as usize]);
+        cross(sub(b, a), sub(c, a))
+    };
+    let mut moved: HashMap<u32, u32> = HashMap::new();
+    let mut busy: HashMap<u32, ()> = HashMap::new();
+    for (from, onto) in joins {
+        let (Some(&v), Some(&c)) = (first.get(&bits(*from)), first.get(&bits(*onto))) else { continue };
+        if v == c || busy.contains_key(&v) || busy.contains_key(&c) {
+            continue;
+        }
+        let around = |x: u32| -> std::collections::BTreeSet<u32> {
+            of[&x].iter().filter_map(|&i| tris[i]).flatten().filter(|&q| q != x).collect()
+        };
+        let common: Vec<u32> = around(v).intersection(&around(c)).copied().collect();
+        let gone = of[&v].iter().filter(|&&i| tris[i].is_some_and(|t| t.contains(&c))).count();
+        let holds = of[&v].iter().filter_map(|&i| tris[i]).filter(|t| !t.contains(&c)).all(|t| {
+            let (old, new) = (normal(t), normal(t.map(|q| if q == v { c } else { q })));
+            norm(new) > 1e-9 * norm(old) && dot(unit(old), unit(new)) > libm::cos(FACET_TURN)
+        });
+        if gone != 2 || common.len() != 2 || !holds {
+            continue;
+        }
+        for i in of[&v].clone() {
+            let t = tris[i].map(|t| t.map(|q| if q == v { c } else { q }));
+            tris[i] = t.filter(|t| t[0] != t[1] && t[1] != t[2] && t[2] != t[0]);
+            if tris[i].is_some() {
+                of.get_mut(&c).unwrap().push(i);
+            }
+        }
+        busy.extend([(v, ()), (c, ())]);
+        moved.insert(v, c);
+    }
+    if moved.is_empty() {
+        return None;
+    }
+    let mut out = Mesh::new();
+    out.pos = m.pos.clone();
+    out.field = m.field.clone();
+    for (i, t) in tris.iter().enumerate() {
+        if let Some(t) = t {
+            out.push_tri_from(*t, m, i);
+        }
+    }
+    let near: HashMap<[i64; 3], Vec3> =
+        moved.iter().map(|(v, c)| (key5(m.pos[*v as usize]), m.pos[*c as usize])).collect();
+    let on = |p: Vec3| near.get(&key5(p)).copied().unwrap_or(p);
+    let sel = sel.map(|s| s.iter().map(|(p, q)| (on(*p), on(*q))).filter(|(p, q)| p != q).collect());
+    Some((out, sel))
+}
+
+/// The largest turn of a triangle that [`join_facets`] allows: about two facets of a cylinder.
+const FACET_TURN: f64 = 15.5 * core::f64::consts::PI / 180.0;
 
 /// Take, and clear, the count of the selected edges that a cut of this thread did not find.
 /// `W-CUT-MISS` reads it for each part.
