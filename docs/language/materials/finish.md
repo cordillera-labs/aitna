@@ -1,0 +1,68 @@
+---
+title: Finish
+summary: The statement that puts a material on a part, a face, one copy of an array, or the whole shape.
+heads:
+also: color(), apply material, assign material, material slot, paint a face, face colour, per-face material, colour a part, base coat, precedence
+---
+# Finish
+
+`finish TARGET with: MATERIAL` is a statement on its own line. The target is a part, a selection of
+faces, or `all`.
+
+```aitna
+let cream: Material = material(base_colour: (0.62, 0.55, 0.4), roughness: 0.35)
+let walnut_brown: Material = material(base_colour: (0.09, 0.035, 0.015), roughness: 0.4)
+let brass: Material = material(base_colour: (0.7, 0.45, 0.14), metallic: 1, roughness: 0.25)
+let steel: Material = material(base_colour: (0.56, 0.57, 0.58), metallic: 1, roughness: 0.3)
+
+radio = shape {
+  part body = cube((0.3, 0.12, 0.18)) |> round(0.012)
+  surface front = planar(normal: (0, 1, 0)) on body
+  part knobs = linear(count: 4, offset: 0.055) on (front @ (0..1, 0.6..1)) of { disc(0.016) |> extrude(0.016) |> bevel(0.002) }
+
+  finish all with: brass                                   # every part with no other finish
+  finish body with: walnut_brown                           # one part
+  finish front with: cream                                 # one face of it
+  finish knobs with: [brass, brass, brass, steel]          # one entry for each copy
+}
+```
+
+![A brown radio with a cream front, three brass knobs and one steel knob](../images/materials-finish.webp)
+
+## The targets
+
+| target | example |
+|---|---|
+| a part | `finish body with: steel` |
+| a flat face, by its normal | `finish (planar(normal: (0, 0, 1)) on body) with: steel` |
+| a round wall | `finish (cylindrical on tank) with: steel`, also `conical`, `spherical`, `tubular` |
+| the faces that a cut made | `finish (faces from hole) with: steel`, where `hole` is a `let` |
+| the edges that a `bevel` or a `round` made | `finish (faces(body, made: bevel)) with: steel` |
+| a side of a sheet | `finish panel.front with: steel`, after `double_sided` and `thicken` |
+| the copies of an array | `finish knobs with: [brass, steel]`: the list repeats |
+| a part inside an instance | `finish knob.cap with: steel`, where `part knob = my_knob()` |
+| a flat shape on a face | a [decal](decals.md) |
+| all parts | `finish all with: brass` |
+
+## Rules
+
+- **The more exact target wins**, and the order of the lines has no effect: a face wins over its
+  part, and a part wins over `all`.
+- A `finish` on a solid fills the solid. A cut through it shows the same material: see
+  [a pattern goes through the part](solid-patterns.md).
+- **A list needs the whole array.** `finish (planar(…) on knobs) with: [a, b]` paints that face of each
+  copy with the first entry only.
+- A `shape` keeps its own finishes when you use it as an instance. The shape that uses it can
+  replace them, and wins.
+- `with:` also takes a texture. It becomes the `base_colour:` of a plain material.
+- A part with no finish is a neutral grey.
+
+## Mistakes
+
+```aitna wrong
+finish body with: 0.5                                         # E-SORT: give a material or a texture
+finish body with: chrome                                      # E-NAME: no such name; write the `let` first
+finish (faces(body, made: bevel)) with: steel                 # W-FINISH-EMPTY: this body has a `round` and no `bevel`, so nothing is painted
+finish knobs with: [brass, steel, brass, steel, cream]        # N-MATERIAL-COUNT: five materials for four copies
+finish body with: steel                                       # N-FINISH-OVERRIDE: `body` has two finishes, and the last one wins
+```

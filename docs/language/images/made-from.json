@@ -1,0 +1,19 @@
+{
+ "materials/bumps.md": "a398238faad83571",
+ "materials/colour.md": "8776e35f24f4486f",
+ "materials/decals.md": "82c0088b198e41f3",
+ "materials/finish.md": "6a559e6bc873300c",
+ "materials/glass.md": "12ecb6af57282dbc",
+ "materials/glow.md": "d83b2e72dd2e7635",
+ "materials/images.md": "c8a0bd2f0dd629f2",
+ "materials/material.md": "ae5f29b923bbe747",
+ "materials/metals.md": "922fd1ba49f744c1",
+ "materials/mix.md": "312b1593aa6de369",
+ "materials/patterns.md": "070b1bb5059993f3",
+ "materials/projection.md": "ab38135648ec2b97",
+ "materials/solid-patterns.md": "15ff3471f05e5e80",
+ "materials/wear.md": "c4df0b0f5e959273",
+ "materials/wood.md": "ec904a102fede80d",
+ "together/inlay-that-breaks.md": "d0c84d1fea5efecf",
+ "together/legs-that-walk.md": "5f43edb362280152"
+}
