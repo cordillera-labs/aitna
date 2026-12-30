@@ -1,6 +1,6 @@
 [package]
 name = "aitna-wasm"
-version = "0.2.0"
+version = "0.3.0"
 description = "wasm-bindgen front-end for the Aitna language core (parse + pose for the IDE)."
 edition.workspace = true
 license.workspace = true

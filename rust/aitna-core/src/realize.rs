@@ -50,7 +50,6 @@ use crate::geo::{Curve, Geo, Piece};
 use crate::loft;
 use crate::mat4::{Mat4, Vec3};
 use crate::shade::{self, smooth_face, NormalField};
-use serde::Deserialize;
 use serde_json::Value;
 
 /// A triangle mesh in one space: flat positions plus triangle index triples,
@@ -3807,7 +3806,7 @@ pub fn realize_part_in(
     if v.is_null() {
         return Ok(None);
     }
-    let mut g: Geo = Geo::deserialize(v).map_err(|e| format!("geo decode: {e}"))?;
+    let mut g: Geo = crate::geo::decode(v).map_err(|e| format!("geo decode: {e}"))?;
     if !curves.is_empty() {
         attach_curves(&mut g, curves);
     }
