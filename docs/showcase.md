@@ -81,6 +81,17 @@ wings, the intakes, the nozzles and the radiators. The gun looks to each side, a
 antenna, the gun and the fold of the wing tips are named choices, one slider goes from calm to sharp, and
 another sets the length of the neck. The stripes and the panel lines are geometry, so a new ship has no image file.
 
+## Inlaid table
+
+![A low walnut table with curved legs and a gilt rim. A border of purple spirals and flowers runs round its top](images/inlaid-table.webp)
+
+![The purple spirals, leaves and flowers float above the pockets that they were cut for](images/inlaid-table-lifted.webp)
+
+[`inlaid_table.aitna`](../aitna/gallery/inlaid_table.aitna), 255 lines. The border is not a picture. Each vine, leaf
+and petal is a solid piece of purpleheart with its own grain, in its own pocket, with a maple line of 0.7 mm round it.
+The file draws half of one cell, mirrors it, and repeats the pair round the circle. A slider sets the width of
+the border: the flowers keep their shape, and the number of cells follows. The inlay can be one of five woods.
+
 ## Racetrack
 
 ![Three race cars and a silver pace car on the start line at dusk, beside a full grandstand](images/speedway.webp)

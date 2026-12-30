@@ -7267,6 +7267,25 @@ The stop goes through the arm by 14.6 mm. With no joint, the review gives `W-OVE
 **Proposed fix.** `E-DOF` for a joint with no `to:`. `E-DOF-DRIVER` for the name of a joint too, not only for the name of its value. The name of
 an anchor that a shape does not have is `E-NAME`, whatever the subject is. `W-OVERLAP` for a jointed part against each part that its joint does not name.
 
+**What the last fix would report (measured 2026-12-30, on the corpus before AF-423).** AF-423 reports what a `rest:` value adds, and
+not an overlap that is there as drawn, so the `stop` above still has no message. Overlaps at rest with one jointed part:
+
+| what is excused | rows | models |
+|---|---|---|
+| a declared relation | 209 | 56 |
+| the neighbour on the chain, and the part that holds the pivot, too | 76 | 20 |
+| each `slide` and `travel` too | 44 | 17 |
+
+To excuse each slide is too wide: it hides the ram of `stamp_press`, which stood 90 mm in the connecting rod. Two of the 42 rows that AF-423
+does not have were read by hand, and neither is a part in the wrong place:
+
+- `pin_lower` and `hatch` of `escape_pod_hatch`: the pin of the hinge in its own strap. The pivot line is the axis of the pin, and
+  the strap is drawn with no bore.
+- `mast_arm` and `jib_boom` of `harbor_crane`: two members of one steel frame. Each has a joint of its own, but all eight joints
+  read `slew` about one axis, so no pair of them ever moves.
+
+So a rule needs two more excuses: a part that lies on the pivot line, and two parts that keep their place to each other in each pose.
+
 ## AF-396 — `finish [a, b, c] with: m` paints only `a`
 
 **Kind:** a silent wrong result · both kernels, measured (2026-12-30) · found by a look at the drafts of `motion/`
@@ -7482,6 +7501,94 @@ correct since AF-395. Operational semantics §9.3 says that a slider value reach
 
 **Proposed fix.** Evaluate the `animate` lines with the params of the build. For an instance, use the
 arguments of the instance.
+
+## AF-410 — two equal circles overlap when one of them is turned
+
+**Kind:** a limit of the sampled curves · both kernels · found with the inlaid table (2026-12-30)
+
+**STATUS — OPEN, untriaged.** A `disc`, a `cyl` and a `sector` have 48 straight sides to the turn at every size.
+Two parts that meet on one circle fit only when their sides stand at the same angles. An array of cells inside
+another array turns them:
+
+```aitna
+x = shape {
+  part field = cyl(0.24, 0.002)
+  part border = (cyl(0.28, 0.002) ∖ cyl(0.24, 1)) |> rotz(deg(3.75))   # W-OVERLAP, 0.5 mm deep
+}
+```
+
+The sides also show on the rim of a table: 48 sides on a radius of 0.3 m are 39 mm long. `aitna export` has no
+option for a finer circle.
+
+**In the table.** `wheel` is a `fill(catmull([…]))` through 24 points of the circle, with 240 sides, and the
+pieces have a gap of 0.1 mm. A spline through 12 points misses the circle by up to 0.3 mm, so it is not enough.
+
+**Proposed fix.** The exact curves of `agent-plans/2026-08-01-resolution-invariant-denotation.md`, or, before
+it, a number of sides that follows the radius.
+
+## AF-411 — `I-HIDDEN` says that a ring hides the disc in its hole
+
+**Kind:** a wrong advisory · review · found with AF-410 (2026-12-30)
+
+**STATUS — OPEN, untriaged.** The program of AF-410 also gives: "part 'field' is fully enclosed inside
+'border' — invisible, wasted geometry". The field fills the hole of a flat ring, and its top and its bottom are
+in the open.
+
+**Proposed fix.** Not studied. The overlap of 0.5 mm puts each vertex of the disc inside the ring, and the rule
+seems to ask only the vertices. The middle of each face can answer it.
+
+## AF-412 — a union under an uneven scale and a turn is lost in the next boolean
+
+**Kind:** a part that is lost, with a message that names no cause · Rust realizer · found with the inlaid table
+(2026-12-30)
+
+**STATUS — OPEN, untriaged.** A flat union, made deep with `scale((1, 1, 60))` and turned by 45 degrees, cuts a
+pocket. The export says "boolean operand a is not a closed oriented surface (a directed edge is used twice)" or
+"self-intersects". It depends on the numbers: 55 of 124 unions of the same five leaves failed.
+
+**The cause.** `realize.rs::authored_frame` runs a turned boolean in its own frame, where shared planes are
+exact, only when the matrix is a similarity. The uneven scale is not one, so the union of the leaves runs in the
+turned frame. There the two leaves do not agree on the plane of their top, and the result has folds of one f32
+step. DECISIONS says "an uneven scale realizes in place".
+
+**Work-around.** Scale each operand, not the union: `deep(a) ∪ deep(b)`. All 124 then pass.
+
+**Proposed fix.** A matrix with orthogonal columns is `R · D`, a turn and an uneven scale. `D` can stay inside
+the boolean, as the even scale does. `R` is then the pose.
+
+## AF-425 — a component cannot take a colour that its user chooses, unless it lists each option again
+
+**Kind:** a gap in named choices · found with the inlaid table (2026-12-30)
+
+**STATUS — OPEN, untriaged.** The table has `param inlay: Vec3 in <deep_purple, fresh_purple, aged_purple,
+wine_red, padauk> = deep_purple`. Four components use that colour, each with a grain of its own, so each needs it
+as a param. `param wood: Vec3 = deep_purple` is `E-DELIM`: a param that picks a `Vec3` needs a choice set. The
+same list of five names stands five times in the file, and a sixth wood needs five edits.
+
+**Options.** (a) A param of a component with no choice set takes any `Vec3`, `Material` or `Solid`, and the editor
+shows no control for it. (b) A name for the set: `let woods = <deep_purple, fresh_purple>` and `param wood: Vec3 in woods`.
+
+## AF-446 — Blender's boolean returns an open mesh, and the review names it as an overlap
+
+**Kind:** a wrong mesh with no message · Python kernel · found with the inlaid table (2026-12-30)
+
+**STATUS — OPEN, untriaged.** `slice ∩ cutter(…) ∖ cutter(…)`, where the cutter is a `weld` of a vine, leaves, a flower
+and a tall leaf, was right at 13 of 15 angles of the ring. At the other two the result had 22 edges with
+one face and lost 4 % of its volume. The review said only that the line enters a leaf by 0.16 mm. The Rust kernel
+gives the same volume at each angle.
+
+The maple line of a leg gave a second case. `ring ∖ (curl ∪ leaf ∪ leaf ∪ bud ∪ knot)` came back at one of the four
+legs with 2.5 times its volume: Blender did not make the cut, and it gave no error.
+
+**Work-around.** One cut for each piece, and no cutter face through the vertices of a curve.
+
+**A third case (2026-12-30).** The sprig of a leg is `curl ∪ blade ∪ blade ∪ bud ∪ knot`, turned to a face of the
+leg. All five ended in the same two planes. The union had 48 open edges, and the inlay lost 37 % of its volume.
+It showed only in the default size, and only after main built a `weld` in its own frame. No message named it: the
+mesh gate found it. Work-around: each piece has its own depth, so no two ends share a plane.
+
+**Proposed fix.** `_boolean` in `aitna/bpy/realize.py` tests the result for open edges, as `csg::boolean` does in Rust,
+and says so.
 
 ## AF-424 — a hole in a bracket with soft edges stops the build
 

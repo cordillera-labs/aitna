@@ -88,6 +88,12 @@ CLOSE = {  # a close view at given params: the source, the params, the studio jo
     "strike-craft-hull": ("aitna/gallery/strike_craft.aitna", {"tip_fold": "on_hull"}, {
         "fit": False, "scale": 0.22, "size": [960, 645],
         "camera": {"at": [6.2, 6.9, 4.0], "look": [0, 0.3, 0.7], "lens": 94}}),
+    "inlaid-table": ("aitna/gallery/inlaid_table.aitna", {}, {
+        "fit": False, "scale": 2.0, "size": [960, 800], "exposure": -1.2,
+        "camera": {"at": [-2.3, -3.6, 3.5], "look": [0, 0, 0.6], "lens": 76}}),
+    "inlaid-table-lifted": ("aitna/gallery/inlaid_table.aitna", {"lift": 0.022}, {
+        "fit": False, "scale": 2.0, "size": [960, 645], "exposure": -1.2,
+        "camera": {"at": [-0.24, -1.24, 1.72], "look": [-0.1, -0.5, 1.04], "lens": 80}}),
 }
 GROUPS = {  # one picture of many small models: its columns, its theme, its models
     "parts-library": (4, "light", [f"aitna/assets/lib/{name}.aitna" for name in (

@@ -45,6 +45,8 @@ const EXAMPLES = [
     "A ship for space that flies in air: a four-bar linkage lowers the wings, two named folds stow their tips, and one slider goes from calm to sharp."],
   ["aitna/gallery/bombe_chest.aitna", "bombe_chest.aitna",
     "A chest with a bulging front: every piece is a cut of one block, the drawers have dovetails, and patterns draw the wood and the marble."],
+  ["aitna/gallery/inlaid_table.aitna", "inlaid_table.aitna",
+    "A walnut table with a border of spirals and flowers let into its top: each piece is solid wood with its own grain, and you can pick the wood."],
   ["aitna/eval/programs/hexapod.aitna", "hexapod.aitna",
     "A six-legged walker: one clock, six legs from one expression, and the leg solves its joints and its rams from the path of the foot."],
   ["aitna/eval/programs/octopod_strider.aitna", "octopod_strider.aitna",
