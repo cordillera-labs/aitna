@@ -152,7 +152,8 @@ test("a slider that the link does not cover waits for its build, and has no mark
   const start = await page.evaluate(() => window.read());
   const now = await drag(page, "housing_depth", 0.9);
   assert.equal(now.shown, false);
-  assert.equal(distance(start, { places: now.places, materials: now.materials }), 0);
+  // a table that arrives late writes the same rests again, equal but for their last bits
+  assert.ok(distance(start, { places: now.places, materials: now.materials }) < 1e-9);
   assert.deepEqual(await marked(), []);
   // a covered slider waits too, because the picture is half of a change
   const both = await drag(page, "paint_hue", 0.9);
