@@ -7781,3 +7781,11 @@ where the extents have no effect. A test of a chart needs a corner.
 The profile was read as a path, so a `fill(…)` had no cap (`E-CAP`), and a `polygon` or an `annulus` got a line at its
 largest |x|. The reader now takes the outline that `loft` reads (`loft.section`). A region with two outlines has the
 bounds of the outer one.
+
+## Two worktrees that share one cargo target folder can test the wrong code (2026-12-30)
+
+Cargo compares the times of the source files with the time of the last build. It does not see that the files are in
+another worktree: a build in worktree B, after a build in A, ended in 0.04 s with the module of A, because each file of
+B was older. The size check then gave the size of A for B, and it was green. Give each worktree its own
+`CARGO_TARGET_DIR`, or `touch` the `lib.rs` of the workspace crates first. A log with no line `Compiling aitna-core
+(…path…)` is no evidence.
