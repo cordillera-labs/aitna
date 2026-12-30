@@ -10,6 +10,12 @@ Each `*.aitna` file here is a module: `import std "surfaces" as sf` reads `surfa
 - A blind eval round sets the names of an entry and of its parameters before it ships.
 - A module cannot read an image file yet. Its directory is virtual, and an image has no place in it.
 
+## Limits
+
+- **The rays of a wood have one direction for the whole part**, from the heart of the trunk to the middle of the model. In
+  a tree they turn round the heart. You see the difference only on a part that is wide next to its distance from
+  the heart. DEFERRED, "Rays that turn round the heart of a trunk", has the trigger.
+
 ## Densities
 
 `density:` is in kg/m³. **All numbers here come from the results of a web search (2026-12-30). The pages of the

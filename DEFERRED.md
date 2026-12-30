@@ -1255,3 +1255,14 @@ joint would name it.
   session of its own, because the panel's agent edits the live buffer. Trigger: that task starts.
 - **A merge of two branches.** `parents` is a list for this reason. No code writes two parents.
 - **Deleting one version.** Archive hides it. Trigger: a real history that fills the storage.
+
+---
+
+## Rays that turn round the heart of a trunk — PARKED (2026-12-30)
+
+The rays of an oak are thin sheets that go out from the heart in all directions. `woods.wood` draws them with a
+noise that is long in ONE direction, from the heart to the middle of the model, because `stretch:` takes the normal
+of one frame. True rays need a pattern in the angle round an axis, as `rings` is a pattern in the distance from it.
+That is a new kernel in Python, Rust and Blender.
+
+**Trigger:** an asset with a wide oak part, or a turned one such as a bowl, where the flecks go the wrong way in a render.
