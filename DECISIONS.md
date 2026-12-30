@@ -6257,3 +6257,16 @@ because the grammar accepts the form already.
 **Evidence.** Eval r58: 4 of 4 cold authors used it correctly. Without a description, 1 of 4 wrote exactly this
 form and 3 wrote `choice in <names>`, so that spelling gets a hint.
 Plan: [agent-plans/2026-12-30-named-choices.md](agent-plans/2026-12-30-named-choices.md).
+
+## An ignore names its warning, and an ignore that does nothing says so (RATIFIED 2026-12-30)
+
+`# aitna-ignore: CODE` answers one kind of warning. Three rules:
+
+1. A directive that silences nothing gives a warning, "this ignore matches nothing". A rule that did not run in
+   this command does not count as a miss.
+2. A directive with no code is an error.
+3. A row reports one finding. `W-OVERLAP` gives one row for each pair of parts, so an answer for one pair does not
+   hide another.
+
+**Why.** Silence must be a choice that an author made and can read. A typo that does nothing, a directive that hides
+each code, and one row for many findings all hide a finding that nobody looked at (AF-37).
