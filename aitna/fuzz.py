@@ -648,8 +648,8 @@ def generate_structured(seed: int):
         # what fills the part. It takes no number of the stream, so no other program changes
         under = f" inside:{m}" if seed % 3 == 0 else ""
         finishes.append(f"  finish {r.choice(pnames)} with:{m}{under}")
-    if r.random() < 0.15:
-        finishes.append(f"  break {r.choice(pnames)} with:(fracture count:{r.randint(2, 6)})")
+    if seed % 7 == 0:                                 # the pieces of a part; no number of the stream
+        finishes.append(f"  break {pnames[seed % npart]} with:(fracture count:{2 + seed % 5})")
 
     if r.random() < 0.5:                              # transform-channel animation
         sp = f"spin{u}"
