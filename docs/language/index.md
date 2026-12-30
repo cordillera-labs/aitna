@@ -164,7 +164,7 @@ is normative.
 - [Sizes that follow each other](controls/derived-sizes.md): A `let` gives a name to a value, so that one knob moves all that depends on it.
   *Also: formula, expression, dependent dimension, relation, constant, variable, proportion, parametric design.*
 - [A function](controls/functions.md): A `fn` makes a shape, a number or a material from its arguments, so that you write a form once.
-  *Also: module, macro, reuse, template, procedure, helper, custom node, node group, subroutine.*
+  *Also: module, macro, reuse, template, procedure, helper, custom node, node group, subroutine, default argument, optional argument, keyword argument.*
 - [Limits between two knobs](controls/limits-between-knobs.md): `where` states what must stay true, and a set of values that breaks it does not build.
   *Also: constraint, validation, assert, rule, relation, inequality, valid range, guard.*
 - [Numbers and angles](controls/maths.md): The arithmetic, the functions of a number, and angles in degrees or radians.

@@ -35,6 +35,11 @@ BUILT, waits for review: the History tab, the store, the comparison and the hist
 between them, are BUILT too (DECISIONS, "Checkpoints are the map"). PROPOSED, waits for a ruling: what
 Ctrl-S does (today it downloads the `.aitna` file). Next: agents on branches of their own (DEFERRED).
 
+## 2026-12-30 — default values for the params of a `fn` (branch `feat/fn-defaults`)
+
+BUILT in both kernels, the three parsers, the generator, the naming law and the docs (semantics §4.3). Open: a
+default of a shape `param` has no check of its sort (`param n: distance = cube(1)` passes both checkers).
+
 ## 2026-12-30 — a param picks a named thing (branch `feat/named-choices`)
 
 BUILT in both kernels, the review, the editor and the docs: `param x: Shape in <a, b> = a`. One AST pass

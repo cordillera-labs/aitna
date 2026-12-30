@@ -582,10 +582,11 @@ def strut_error(profile):
 WITH_STRUT = "`connect(a, b) with` takes `strut(box, t)` or `strut(cyl, t)`"
 
 
-def fn_args_error(name, params, npos, named=(), kind="fn", words=(), by_name=()):
+def fn_args_error(name, params, npos, named=(), kind="fn", words=(), by_name=(), optional=()):
     """The E-ARG text for a call of the user `fn` or `shape` `name` with an argument that has no
     parameter, that is there twice, or (`fn`) that is missing; else None. `words` are its clause
-    words and `by_name` the DOFs of a shape (Rust twin: `signatures.rs::fn_args_error`)."""
+    words, `by_name` the DOFs of a shape, and `optional` the params of a `fn` with a default (Rust
+    twin: `signatures.rs::fn_args_error`)."""
     legal = list(params) + list(by_name)
     takes = f"It takes {', '.join(f'`{p}`' for p in legal)}." if legal \
         else "It takes no argument."
@@ -602,9 +603,45 @@ def fn_args_error(name, params, npos, named=(), kind="fn", words=(), by_name=())
     for word in words:
         return f"{kind} `{name}` takes no `{word}` clause. {takes}"
     for p in params[npos:]:
-        if kind == "fn" and p not in named:
+        if kind == "fn" and p not in named and p not in optional:
             return f"fn `{name}` needs `{p}`. {takes}"
     return None
+
+
+_SHAPE_SORTS = ("Point", "Path", "Surface", "Solid", "Frame", "FrameSet", "Group", "Empty")
+_NUMBER_SORTS = ("Scalar", "Angle", "Distance", "Length", "Count", "Index", "Scale", "Ratio")
+_PLACE_SORTS = _SHAPE_SORTS + ("Axis", "Anchor", "Vec")
+# family of a param -> (what the text says, the sorts of an argument that can have a meaning).
+# A number stands for a vector with three equal components, and for a constant texture.
+_ARG_FAMILIES = {
+    "number": ("a number", _NUMBER_SORTS),
+    "bool": ("`true` or `false`", ("Bool",) + _NUMBER_SORTS),
+    "vec": ("a vector", _PLACE_SORTS + _NUMBER_SORTS),
+    "place": ("a place", _PLACE_SORTS),
+    "shape": ("a shape", _SHAPE_SORTS + ("Axis",)),
+    "Material": ("a material", ("Material",)),
+    "Texture": ("a texture", ("Texture", "Vec") + _NUMBER_SORTS),
+    "Ease": ("an easing curve", ("Ease",)),
+    "String": ("a text", ("String",)),
+}
+_ANN_FAMILY = {k.lower(): v for k, v in {      # the case of a sort name has no meaning
+    **{k: "number" for k in _NUMBER_SORTS + ("Float", "Int", "choice")},
+    "Bool": "bool", "Vec": "vec", "Vec2": "vec", "Vec3": "vec",
+    "Point": "place", "Frame": "place", "FrameSet": "place", "Anchor": "place",
+    "Solid": "shape", "Surface": "shape", "Path": "shape", "Group": "shape", "Shape": "shape",
+    "Material": "Material", "Texture": "Texture", "Ease": "Ease", "String": "String",
+}.items()}
+
+
+def arg_sort_error(kind, name, param, ann, sort):
+    """The E-SORT text for an argument of the sort `sort` that has no meaning for the param
+    `param: ann` of the user `fn` or `shape` `name`; else None. It compares families and not
+    sorts: a Group where the param says Solid still builds. `Any` is not known here, and `∅` is
+    a legal nothing (Rust twin: `signatures.rs::arg_sort_error`)."""
+    said, legal = _ARG_FAMILIES.get(_ANN_FAMILY.get((ann or "").lower()), (None, ()))
+    if said is None or sort in ("Any", "Empty") or sort in legal:
+        return None
+    return f"{kind} `{name}` needs {said} for `{param}: {ann}`, and this argument is a {sort} (§16.1)"
 
 
 # parameter names of the primitives, in order; a trailing `?` marks an optional one

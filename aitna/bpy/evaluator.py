@@ -8435,10 +8435,12 @@ def _ease_label(node) -> Optional[str]:
     if isinstance(node, A.Name):
         return node.id
     if isinstance(node, A.FieldAcc):
-        base = _ease_label(node.base)
-        return f"{base}.{node.name}" if base else node.name
+        base, name = _ease_label(node.base), _picks.plain(node.name)
+        return f"{base}.{name}" if base else name
     if isinstance(node, A.Call):
-        return node.head
+        if node.head == "@apply" and node.pos:
+            return _ease_label(node.pos[0])
+        return _picks.plain(node.head)
     if isinstance(node, A.Pipe):
         return _ease_label(node.right)
     return None

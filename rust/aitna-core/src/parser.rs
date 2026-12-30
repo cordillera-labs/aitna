@@ -620,7 +620,10 @@ fn find_applied_value(stmts: &[Stmt]) -> Option<u32> {
 fn walk_stmt_for_applied_value(s: &Stmt, hits: &mut Vec<u32>) {
     match &s.kind {
         StmtKind::Let { value, .. } => walk_expr_for_applied_value(value, hits),
-        StmtKind::Fn { body, .. } => walk_expr_for_applied_value(body, hits),
+        StmtKind::Fn { body, defaults, .. } => {
+            defaults.iter().for_each(|(_, e)| walk_expr_for_applied_value(e, hits));
+            walk_expr_for_applied_value(body, hits);
+        }
         StmtKind::Param { domain, default, .. } => {
             if let Some(d) = domain {
                 walk_domain_for_applied_value(d, hits);
@@ -1147,10 +1150,20 @@ peg::parser! {
             lo:position!() kw("fn") name:name_t() op(Op::LParen) params:fn_params() op(Op::RParen)
             ret:(op(Op::Colon) t:sort_or_name() { t.to_string() })?
             op(Op::Eq) body:expr() hi:position!() {
-                StmtKind::Fn { name: name.to_string(), params, ret, body }.spanned(span_of(spans, lo, hi))
+                let mut defaults: Vec<(String, Expr)> = Vec::new();
+                for ((name, _), e) in &params {
+                    if let Some(e) = e.as_ref().filter(|_| !defaults.iter().any(|(p, _)| p == name)) {
+                        defaults.push((name.clone(), e.clone()));
+                    }
+                }
+                let params = params.into_iter().map(|(p, _)| p).collect();
+                StmtKind::Fn { name: name.to_string(), params, ret, body, defaults }
+                    .spanned(span_of(spans, lo, hi))
             }
-        rule fn_params() -> Vec<(String, Option<String>)> =
-            first:binding_ann() rest:(op(Op::Comma) b:binding_ann() { b })* {
+        rule fn_param() -> ((String, Option<String>), Option<Expr>) =
+            b:binding_ann() d:(op(Op::Eq) e:expr() { e })? { (b, d) }
+        rule fn_params() -> Vec<((String, Option<String>), Option<Expr>)> =
+            first:fn_param() rest:(op(Op::Comma) b:fn_param() { b })* {
                 let mut v = vec![first]; v.extend(rest); v
             }
             / { vec![] }
