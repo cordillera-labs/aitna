@@ -14861,10 +14861,8 @@ mod tests {
     }
 
     #[test]
-    fn along_is_read_by_sweep_alone() {
+    fn along_is_read_by_sweep_and_linear_alone() {
         for call in [
-            "linear(count: 5) along p of { cube(0.02) }",
-            "linear(count: 5) along (p @ 0.2..0.8) of { cube(0.02) }",
             "grid(rows: 2, cols: 2) of { cube(0.02) } along p",
             "mirror(axis: x) along p of { cube(0.02) }",
             "extrude(disc(0.1), 0.2) along p",
@@ -14874,8 +14872,12 @@ mod tests {
             ));
             assert_eq!(cs.iter().filter(|c| **c == "E-ARG").count(), 1, "{call}: {cs:?}");
         }
-        let cs = codes("asset = shape {\n  part a = sweep(disc(0.1)) along segment((0, 0, 0), (1, 0, 0))\n}\n");
-        assert!(!cs.contains(&"E-ARG"), "{cs:?}");
+        for call in ["sweep(disc(0.1)) along", "linear(count: 5) of { cube(0.02) } along"] {
+            let cs = codes(&format!(
+                "asset = shape {{\n  part a = {call} segment((0, 0, 0), (1, 0, 0))\n}}\n"
+            ));
+            assert!(!cs.contains(&"E-ARG"), "{call}: {cs:?}");
+        }
     }
 
     #[test]

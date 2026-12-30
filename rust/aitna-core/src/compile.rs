@@ -9512,12 +9512,13 @@ pub(crate) fn record_provider(
     if !irec::active() {
         return p;
     }
-    // A charted head is `<layout> on S`; the reference's site node is the LAYOUT
-    // call, and the `on` clause rides it as a block.
-    let (name, site) = match chart_mount_of(head) {
-        Some((name, _, inner)) => (Some(name), inner),
-        None => (call_head_name(head), head),
-    };
+    // A charted head is `<layout> on S`, and a row on a path is `linear(…) along P`; the
+    // reference's site node is the LAYOUT call, and the clause rides it as a block.
+    let site = chart_mount_of(head)
+        .map(|(_, _, call)| call)
+        .or_else(|| rail_mount_of(head).map(|(_, call)| call))
+        .unwrap_or(head);
+    let name = call_head_name(site);
     p.provider = name.map(str::to_string);
     p.provider_source_ref = Some(irec::record_ref(file, site.span, "combinator", name));
     if name == Some("place") {
