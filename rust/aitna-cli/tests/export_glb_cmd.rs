@@ -1135,7 +1135,7 @@ fn a_break_writes_the_pieces_beside_the_model() {
         let src = dir.join(format!("{name}.aitna"));
         let body =
             "  let oak = material(density: 500)\n  let red = material(base_colour: (1, 0, 0))\n  \
-                    part a = cube(1) |> move((3, 0, 0))\n  finish a with: red inside: oak\n";
+                    param skin: Material in <red, oak> = red\n  part a = cube(1) |> move((3, 0, 0))\n  finish a with: skin inside: oak\n";
         std::fs::write(&src, format!("s = shape {{\n{body}{brk}}}\n")).unwrap();
         let out = dir.join(format!("{name}.glb"));
         let r = Command::new(env!("CARGO_BIN_EXE_aitna"))
