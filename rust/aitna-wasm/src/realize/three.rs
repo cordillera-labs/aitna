@@ -9,6 +9,11 @@
 //!    shader form takes the bake of the GLB writer.
 //! 2. Every resource has a KEY, a digest of its content. The caller names the keys
 //!    that it already shows, and the snapshot sends the bytes of the others only.
+//!
+//! `inside` of a part says what fills it, for the cut face of the x-ray view: a list of
+//! `{ start, count, material }`, where a run of the index buffer has one filling. It has no
+//! entry when no finish fills the part. `ide/src/three-target.js` is its one reader. Before
+//! 2026-12-30 it was one name or `null`.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::Hasher;
@@ -248,11 +253,36 @@ pub(super) fn shown_slots(parts: &[PartOut]) -> Vec<&aitna_core::finish::Slot> {
     slots
 }
 
-/// The material that FILLS the part (`inside:`, or its look): the cut face of the x-ray view
-/// shows it. A list on an array gives one for each copy, and a part has one cut face, so
-/// the first one serves.
-fn filling(p: &PartOut) -> Option<&aitna_core::finish::Slot> {
-    p.mats.as_ref()?.body.first()
+/// The materials that FILL the part (`inside:`, or its look): the cut faces of the x-ray view
+/// show them. A list on an array gives several.
+fn fillings(p: &PartOut) -> &[aitna_core::finish::Slot] {
+    p.mats.as_ref().map_or(&[], |m| &m.body)
+}
+
+/// Runs of the index buffer with one filling: `(entry of the list, first index, count)`. Copy `c`
+/// of an array takes entry `c % len`. A weld keeps no record of the copies, so there the first
+/// entry fills the part. Both rules are those of the pieces of a `break` (`pieces::copies`).
+fn filling_runs(p: &PartOut, mesh: &Mesh, by_slot: &[Vec<usize>]) -> Vec<(usize, usize, usize)> {
+    let body = fillings(p);
+    if body.is_empty() {
+        return Vec::new();
+    }
+    let copies = (body.len() > 1).then(|| mesh.copy_of_triangles()).flatten();
+    let entry = |t: usize| {
+        let k = copies.as_ref().map_or(0, |c| c[t] as usize % body.len());
+        // two equal entries are one filling
+        body.iter()
+            .position(|b| b.name == body[k].name)
+            .unwrap_or(k)
+    };
+    let mut runs: Vec<(usize, usize, usize)> = Vec::new();
+    for (at, &t) in by_slot.iter().flatten().enumerate() {
+        match (entry(t), runs.last_mut()) {
+            (k, Some((last, _, count))) if *last == k => *count += 3,
+            (k, _) => runs.push((k, 3 * at, 3)),
+        }
+    }
+    runs
 }
 
 /// The shader of each slot that has one, by slot name. `boxes` gives [`boxes_of`] a name.
@@ -303,7 +333,7 @@ fn materials_of(
     let mut slots = shown_slots(parts);
     let shown = slots.len();
     if with_shaders {
-        for slot in parts.iter().filter_map(filling) {
+        for slot in parts.iter().flat_map(fillings) {
             if !slots.iter().any(|s| s.name == slot.name) {
                 slots.push(slot);
             }
@@ -464,8 +494,12 @@ pub(super) fn build_three_scene(
             .collect();
         // The filling reads the texture space too, and its cut face takes the map from the
         // corners. It reads no UV set: a face inside the part has none.
-        let inside = filling(p).filter(|s| mats.by_name.contains_key(&s.name));
-        if let Some((_, Some(s))) = inside.and_then(|s| mats.by_name.get(&s.name)) {
+        let mut inside = filling_runs(p, mesh, &by_slot);
+        inside.retain(|(k, ..)| mats.by_name.contains_key(&fillings(p)[*k].name));
+        let entries: BTreeSet<usize> = inside.iter().map(|r| r.0).collect();
+        for s in
+            (entries.iter()).filter_map(|k| mats.by_name.get(&fillings(p)[*k].name)?.1.as_ref())
+        {
             inputs.extend(
                 s.low
                     .inputs
@@ -517,7 +551,11 @@ pub(super) fn build_three_scene(
             "name": p.name,
             "geometry": geometry,
             "materials": names,
-            "inside": inside.map(|s| &s.name),
+            "inside": (inside.iter())
+                .map(|&(k, start, count)| serde_json::json!({
+                    "start": start, "count": count, "material": fillings(p)[k].name,
+                }))
+                .collect::<Vec<_>>(),
             // the place of the part in the rest pose, column by column
             "rest": p.owner.as_ref().and_then(|o| rest.get(o)),
         }));
@@ -802,6 +840,36 @@ mod tests {
             review_parts: Vec::new(),
             sup: Default::default(),
         }
+    }
+
+    #[test]
+    fn each_copy_has_the_filling_of_its_entry() {
+        let slot = |name: &str| aitna_core::finish::Slot {
+            name: name.into(),
+            mid: String::new(),
+            pbr: serde_json::json!({}),
+            uv_mode: "box",
+            tex: Vec::new(),
+            flow: None,
+            decal: Vec::new(),
+        };
+        let mut p = part("row", 1.0);
+        let mats = aitna_core::finish::PartMaterials {
+            body: vec![slot("a"), slot("b"), slot("a")],
+            ..Default::default()
+        };
+        p.mats = Some(mats);
+        // five copies of one triangle: a b a a b, and copy 1 has another look
+        let mut mesh = p.mesh.clone().unwrap();
+        mesh.tris = vec![[0, 1, 2]; 5];
+        mesh.copies = (0..5).map(|c| (c, c + 1)).collect();
+        let by_slot = [vec![0, 2, 3, 4], vec![1]];
+        let runs = filling_runs(&p, &mesh, &by_slot);
+        assert_eq!(runs, [(0, 0, 9), (1, 9, 6)]);
+        mesh.copies.clear();
+        assert_eq!(filling_runs(&p, &mesh, &by_slot), [(0, 0, 15)], "a weld");
+        p.mats = None;
+        assert!(filling_runs(&p, &mesh, &by_slot).is_empty());
     }
 
     #[test]

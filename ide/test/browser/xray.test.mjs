@@ -171,6 +171,69 @@ test("a sheet has no cut face, a broken part is cut in pieces, and paint shows w
   assert.ok(pieces.every((p) => p.name === "box" && p.closed && p.inside === box.inside), JSON.stringify(pieces));
 });
 
+// The copies of an array with a list of fillings. `weld` keeps no record of the copies.
+const row = (finish, { body = "cube((0.2, 0.6, 0.3))", weld = false } = {}) => `${LOOKS}
+let red: Material = material(base_colour: (0.8, 0.1, 0.1), roughness: 0.6)
+let green: Material = material(base_colour: (0.1, 0.7, 0.2), roughness: 0.6)
+row = shape {
+  part boxes = ${weld ? "weld(" : ""}linear(count: 5, offset: (${weld ? 0.15 : 0.3}, 0, 0), at: (${weld ? -0.3 : -0.6}, 0, 0)) of { ${body} }${weld ? ")" : ""}
+  finish boxes with: ${finish}
+  ${weld || body.includes("∖") ? "" : "break boxes with: fracture(count: 6, seed: 1)"}
+}
+`;
+test("each copy of an array shows its own filling, in the cut and in its pieces", async (t) => {
+  const page = await harness.newPage(t);
+  // the hue in the middle of the cut face of each copy
+  const hues = (step) => page.evaluate(async ([view, dx]) => {
+    const { png } = await window.__ideTest.viewportPictureTest({ view });
+    const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+    const c = new OffscreenCanvas(img.width, img.height).getContext("2d");
+    c.drawImage(img, 0, 0);
+    const { camera, box } = { camera: window.cutTool.cut.view.camera, box: window.cutTool.cut.box };
+    return [-2, -1, 0, 1, 2].map((i) => {
+      const at = box.max.clone().set(i * dx, 0, 0.06).project(camera);
+      const [r, g, b] = c.getImageData((at.x + 1) / 2 * img.width, (1 - at.y) / 2 * img.height, 1, 1).data;
+      return r > 1.5 * g && r > b ? "red" : g > 1.5 * r && g > b ? "green" : b > r ? "paint" : `${r},${g},${b}`;
+    });
+  }, [{ pos: [0, -2.4, 0.9], target: [0, 0, 0] }, step]);
+  const half = { shape: "plane", direction: "y", at: 0.5, flip: { x: 1, y: -1, z: 1 } };
+
+  await open(page, row("paint inside: [red, green, red]"));
+  await cut(page, half);
+  const want = ["red", "green", "red", "red", "green"];
+  assert.deepEqual(await hues(0.3), want);
+  // a list of three with two materials costs two draws, and not one for each copy
+  assert.equal(await page.evaluate(() => window.cutTool.cut.units[0].draws[0].capGeometry.groups.length), 2);
+  await page.evaluate(() => {
+    const input = document.getElementById("explosion-slider");
+    input.value = 0.001;                 // the pieces are in their places
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await page.waitForFunction(() => window.cutTool.cut.report().length > 1 && window.cutTool.cut.shown === window.cutTool.cut.wanted, null, TIMEOUT);
+  assert.deepEqual(await hues(0.3), want, "the pieces");
+
+  // a cut through a list of looks is what the kernel cuts
+  await page.evaluate(() => {              // the pieces of the old program stay until the new ones are ready
+    const input = document.getElementById("explosion-slider");
+    input.value = 0;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await open(page, row("[red, green, red]"));
+  await cut(page, half);
+  await page.evaluate(() => { window.cutTool.cut.uniforms.cutLight.value = 0; });
+  const shown = await picture(page, VIEW);
+  await page.evaluate(() => window.cutTool.toggle(false));
+  await open(page, row("[red, green, red]", { body: "cube((0.2, 0.6, 0.3)) ∖ (cube((1, 2, 1)) |> move((0, -1, 0)))" }));
+  const real = await picture(page, VIEW);
+  const same = await difference(page, { ...shown, mask: real.mask }, real);
+  assert.ok(same.pixels > 10_000 && same.share < 0.035, JSON.stringify(same));
+
+  // the first entry fills a body that the copies weld into, as it fills its pieces
+  await open(page, row("paint inside: [red, green, red]", { weld: true }));
+  await cut(page, half);
+  assert.deepEqual(await hues(0.15), Array(5).fill("red"));
+});
+
 test("a click takes what the cut shows, and keeps a part whole", async (t) => {
   const page = await harness.newPage(t);
   await open(page, `${LOOKS}nest = shape {

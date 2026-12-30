@@ -3071,7 +3071,9 @@ changes no part. It says how the parts break, for a consumer that can use the pi
 one node for each piece, with its origin at the centre of mass (of the volume, with no density) and at
 its place at rest. The node has the dynamic body of `OMI_physics_body`: the mass, the principal moments and
 their turn, and as the shape the convex hull of the piece (`OMI_physics_shape`). `extras.mass` has the mass
-too, for a reader that does not know the extension. The whole model has no body. If one file cannot be
+too, for a reader that does not know the extension. Each mesh node below a piece is what one part gives
+to it, and `extras.aitna_inside` names the material that fills it: copy `i` of an array takes entry `i mod n`
+of a list. No earlier version wrote that key. The x-ray view of the editor reads it. The whole model has no body. If one file cannot be
 made, no file is written.
 
 ## 8. Diagnostics contract

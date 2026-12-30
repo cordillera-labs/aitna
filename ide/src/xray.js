@@ -213,29 +213,37 @@ export function textureMap(geometry) {
   return { matrix, box, error };
 }
 
-// The units of a model: `{ name, id, closed, meshes, inside, space }`. `inside` is the material of the
-// cut face, and `space()` takes a point of the world to the texture space of that face.
-function unitsOf(roots, facts) {
+// The units of a model: `{ name, id, closed, meshes, inside, space }`. `inside` has the materials of
+// the cut face, with the runs of the index that each one fills (none: all of it). `space()` takes a
+// point of the world to the texture space of that face. `sourceOf` gives the own material of a mesh.
+function unitsOf(roots, facts, sourceOf) {
   const units = [];
   const fillings = new Map();
   // the material that covers the largest part, for a part that names no filling
   const look = (meshes) => {
     const count = new Map();
     for (const mesh of meshes) {
-      const list = [mesh.material].flat();
-      const groups = Array.isArray(mesh.material) ? mesh.geometry.groups
+      const material = sourceOf(mesh);
+      const list = [material].flat();
+      const groups = Array.isArray(material) ? mesh.geometry.groups
         : [{ materialIndex: 0, count: mesh.geometry.index.count }];
       for (const g of groups) count.set(list[g.materialIndex], (count.get(list[g.materialIndex]) ?? 0) + g.count);
     }
-    return [...count].sort((a, b) => b[1] - a[1])[0][0];
+    return [{ material: [...count].sort((a, b) => b[1] - a[1])[0][0] }];
   };
   const [model, ...groups] = roots;
   for (const mesh of model.children) {
     if (!mesh.isMesh) continue;
-    const { partName: name, inside } = mesh.userData;
+    const { partName: name } = mesh.userData;
+    const inside = [];
+    for (const { material, ...run } of mesh.userData.inside ?? []) {
+      const own = inside.find((f) => f.material === material);
+      if (own) own.runs.push(run);
+      else inside.push({ material, runs: [run] });
+    }
     fillings.set(name, inside);
     units.push({ name, id: mesh.userData.partId, closed: mesh.geometry.userData.closed === true, meshes: [mesh],
-      inside: inside ?? look([mesh]),
+      inside: inside.length ? inside : look([mesh]),
       space: (m) => m.copy(mesh.matrixWorld).invert().premultiply(facts(mesh.geometry).matrix) });
   }
   for (const group of groups) {
@@ -247,11 +255,29 @@ function unitsOf(roots, facts) {
       if (!meshes.length) return;
       // The kernel cuts a fragment from a solid, so it closes. It is in the coordinates of its
       // part, with the axes of glTF.
-      units.push({ name, id, closed: true, meshes, inside: fillings.get(name) ?? look(meshes),
+      const fills = fillings.get(name) ?? [];
+      const own = fills.find((f) => f.material.name === node.userData.aitna_inside) ?? fills[0];
+      units.push({ name, id, closed: true, meshes, inside: own ? [{ material: own.material }] : look(meshes),
         space: (m) => m.copy(node.matrixWorld).invert().premultiply(Z_UP) });
     });
   }
   return units;
+}
+
+// The index with the triangles of each filling together, and a group of `geometry` for each. The
+// copies of an array can alternate, and one draw for each run would cost one for each copy.
+function sorted(index, fills, geometry) {
+  const array = new index.array.constructor(index.count);
+  let at = 0;
+  fills.forEach(({ runs }, i) => {
+    const start = at;
+    for (const run of runs) {
+      array.set(index.array.subarray(run.start, run.start + run.count), at);
+      at += run.count;
+    }
+    geometry.addGroup(start, at - start, i);
+  });
+  return new THREE.BufferAttribute(array, 1);
 }
 
 // Does the viewport show `o`? The explosion slider hides a part that breaks.
@@ -319,7 +345,7 @@ export class Xray {
 
   /** The state of the units, for the panel and for a test. */
   report() {
-    return this.units.map(({ name, closed, inside }) => ({ name, closed, inside: inside.name,
+    return this.units.map(({ name, closed, inside }) => ({ name, closed, inside: inside.map((f) => f.material.name).join(", "),
       whole: this.whole.has(name) }));
   }
 
@@ -340,7 +366,7 @@ export class Xray {
         g.dispose();
       }
       for (const copy of u.copies.values()) copy.dispose();
-      u.cap?.dispose();
+      for (const cap of u.caps) cap.dispose();
     }
   }
 
@@ -368,9 +394,9 @@ export class Xray {
       added.push(t);
       return t;
     };
-    const units = unitsOf(roots, (g) => this.factsOf(g));
+    const units = unitsOf(roots, (g) => this.factsOf(g), (mesh) => this.sourceOf(mesh));
     for (const unit of units) {
-      Object.assign(unit, { copies: new Map(), draws: [] });
+      Object.assign(unit, { copies: new Map(), draws: [], caps: [] });
       const copyOf = (m) => {
         if (!unit.copies.has(m)) unit.copies.set(m, openMaterial(m, this.uniforms, !unit.closed));
         return unit.copies.get(m);
@@ -379,7 +405,7 @@ export class Xray {
       if (unit.closed && !whole) {
         unit.own = { cutToP: { value: new THREE.Matrix4() },
           cutToG: { value: this.factsOf(unit.meshes[0].geometry).box } };
-        unit.cap = capMaterial(unit.inside, this.uniforms, unit.own);
+        unit.caps = unit.inside.map((f) => capMaterial(f.material, this.uniforms, unit.own));
       }
       for (const mesh of unit.meshes) {
         // a mesh of the cut on screen has the copy, and the source is under it
@@ -388,13 +414,13 @@ export class Xray {
         unit.draws.push(draw);
         if (whole) continue;
         draw.cut = Array.isArray(source) ? source.map(copyOf) : copyOf(source);
-        if (unit.cap) {
-          // the same buffers with no groups, for one material
+        if (unit.caps.length) {
+          // the same buffers, with one group for each filling and not for each look
           const g = draw.capGeometry = new THREE.BufferGeometry();
-          g.setIndex(mesh.geometry.index);
+          g.setIndex(unit.caps.length > 1 ? sorted(mesh.geometry.index, unit.inside, g) : mesh.geometry.index);
           for (const [k, a] of Object.entries(mesh.geometry.attributes)) g.setAttribute(k, a);
           g.boundingSphere = mesh.geometry.boundingSphere;
-          draw.cap = twin(g, unit.cap, 0);
+          draw.cap = twin(g, unit.caps.length > 1 ? unit.caps : unit.caps[0], 0);
         }
         draw.ghost = twin(mesh.geometry, this.ghostMaterial, 5);
       }
@@ -415,7 +441,7 @@ export class Xray {
   apply(roots) {
     const sign = this.wanted = this.signature(roots);
     const { units, added } = this.#build(roots);
-    const materials = units.flatMap((u) => [...u.copies.values(), ...(u.cap ? [u.cap] : [])]);
+    const materials = units.flatMap((u) => [...u.copies.values(), ...u.caps]);
     const fresh = materials.filter((m) => !this.compiled.has(m.customProgramCacheKey()));
     const take = () => {
       for (const { draws } of this.units) for (const d of draws) if (d.mesh.material === d.cut) d.mesh.material = d.source;
@@ -436,7 +462,7 @@ export class Xray {
     for (const u of units) {
       for (const d of u.draws) {
         stage.add(new THREE.Mesh(d.mesh.geometry, d.cut));
-        if (d.cap) stage.add(new THREE.Mesh(d.capGeometry, u.cap));
+        if (d.cap) stage.add(new THREE.Mesh(d.capGeometry, d.cap.material));
       }
     }
     stage.add(new THREE.Mesh(units[0]?.meshes[0].geometry, this.ghostMaterial));
@@ -483,13 +509,11 @@ export class Xray {
     this.seenNew = this.shown === this.wanted;
     if (!this.box) return;
     this.planes();
-    for (const { draws, copies, cap, own, space, inside } of this.units) {
+    for (const { draws, copies, caps, own, space, inside } of this.units) {
       // a slider of the editor writes its number into the material itself
       for (const [from, to] of copies) follow(from, to);
-      if (cap) {
-        follow(inside, cap);
-        space(own.cutToP.value);
-      }
+      caps.forEach((cap, i) => follow(inside[i].material, cap));
+      if (caps.length) space(own.cutToP.value);
       for (const { mesh, cap: face, ghost } of draws) {
         const shown = seen(mesh);
         for (const t of [face, ghost]) if (t) { t.visible = shown; t.matrixWorld.copy(mesh.matrixWorld); }
