@@ -252,23 +252,26 @@ fn a_clock_that_moves_a_mesh_takes_one_step_per_value() {
     while !s.motion_step().is_empty() {
         steps += 1;
     }
-    assert!((24..=48).contains(&steps), "{steps} steps");
-    // the same clock without the mesh takes one step for all of them
+    assert!((24..=49).contains(&steps), "{steps} steps");
+    // the same clock without the mesh takes one step for all of them, and one step for the
+    // functions of the joints
     let mut s = aitna_wasm::BuildSession::new(&src.replace("0.1 + p)", "0.1)"), "x.aitna", "", "{}");
+    assert!(!s.motion_step().is_empty());
     assert!(!s.motion_step().is_empty());
     assert!(s.motion_step().is_empty());
 }
 
 /// A clock that turns a joint and lights a lamp is two channels, and one step makes
-/// the rests of both.
+/// the rests of both. The other step makes the functions.
 #[test]
-fn a_clock_that_also_feeds_a_material_takes_one_step() {
+fn a_clock_that_also_feeds_a_material_takes_two_steps() {
     let src = "x = shape {\n  param p: ratio in 0..1 = 0\n  part arm = cyl(0.1, 1)\n  \
                let glow = material(emission: (1, 0.5, 0), emission_strength: 1 + 2 * p)\n  finish arm with:glow\n  \
                joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> t = p\n  \
                animate p pingpong period: 1\n}\n";
     same_after_steps("joint and lamp", src, "x.aitna", "{}");
     let mut s = aitna_wasm::BuildSession::new(src, "x.aitna", "", "{}");
+    assert!(!s.motion_step().is_empty());
     assert!(!s.motion_step().is_empty());
     assert!(s.motion_step().is_empty());
 }

@@ -1,0 +1,42 @@
+# A pottery mug: bare brown clay in the lower third, speckled blue glaze above.
+
+let speckles: Texture = smoothstep(pattern(noise, pitch: 0.005), 0.6, 0.63)
+let blue_glaze: Material = material(
+  base_colour: mix((0.012, 0.085, 0.32), (0.003, 0.012, 0.06), mask: speckles),
+  roughness: 0.08)
+
+let grit: Texture = pattern(noise, pitch: 0.003)
+let rough_clay: Material = material(
+  base_colour: mix((0.27, 0.12, 0.05), (0.13, 0.055, 0.025), mask: grit),
+  roughness: 0.9,
+  normal: 0.3 * grit)
+
+glazed_mug = shape {
+  let mug_height: distance = 0.096
+  let outer_radius: distance = 0.042
+  let wall_thickness: distance = 0.005
+  let base_thickness: distance = 0.008
+  let clay_height: distance = mug_height / 3
+  let glaze_height: distance = mug_height - clay_height
+  let glaze_thickness: distance = 0.0004
+
+  # the hollow: one cutter for both zones, open at the top
+  let bore: Solid = cyl(outer_radius - wall_thickness, mug_height) |> move((0, 0, base_thickness + mug_height / 2))
+
+  let clay_blank: Solid = cyl(outer_radius, clay_height) |> move((0, 0, clay_height / 2))
+  let glaze_blank: Solid = cyl(outer_radius + glaze_thickness, glaze_height) |> move((0, 0, clay_height + glaze_height / 2))
+
+  let lip_rail: Path = circle(outer_radius - wall_thickness / 2) |> move((0, 0, mug_height))
+  let lip: Solid = sweep(disc(0.0031)) along (lip_rail)
+
+  let handle_rail: Path = catmull([(0.0405, 0, 0.079), (0.059, 0, 0.082), (0.071, 0, 0.066), (0.062, 0, 0.048), (0.0405, 0, 0.043)])
+  let handle: Solid = sweep(disc(0.0065)) along (handle_rail)
+
+  part clay_foot = clay_blank ∖ bore
+  part glazed_top = (glaze_blank ∖ bore) ∪ lip ∪ (handle ∖ bore)
+
+  finish clay_foot with: rough_clay
+  finish glazed_top with: blue_glaze
+  # the inside is glazed down to its floor
+  finish (faces from bore) with: blue_glaze
+}
