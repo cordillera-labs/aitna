@@ -136,6 +136,15 @@ fn a_preview_shows_one_option() {
     // an option that reads a `let` and a param of the shape
     let two = show(&law("through a let, a fn and an argument"), "q", "rod(len)");
     assert_eq!(two["skips"], serde_json::json!([]));
+    // a `let` that reads a part: the part stays as a value, and it is not shown
+    let src = "a = cube(1)\nmodel = shape {\n  param p: Solid in <a, twin> = a\n  part body = cube(2)\n  \
+               let twin: Solid = body |> rotz(1)\n  part x = p\n}\n";
+    let text = picks::preview_source(src, "model.aitna", "p", "twin").unwrap();
+    let errors = sem::check(&aitna_core::parse(&text).unwrap());
+    assert!(errors.iter().all(|d| sem::severity(d.code) != "error"), "{errors:?}");
+    let twin = show(src, "p", "twin");
+    assert_eq!(twin["parts"].as_array().unwrap().len(), 1);
+    assert_eq!(twin["skips"], serde_json::json!([]));
     assert!(picks::preview_source(&law("the default"), "model.aitna", "p", "pod").is_err());
 }
 

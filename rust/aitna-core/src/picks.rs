@@ -272,109 +272,110 @@ trait Walk {
     fn stmt(&mut self, st: &mut Stmt, _bound: &Names) -> bool {
         kind_of(st).is_some()
     }
+}
 
-    fn go(&mut self, e: &mut Expr, bound: &Names) {
-        if !self.expr(e, bound) {
-            self.kids(e, bound);
+// One walk for all: a copy for each `Walk` would be code that the browser downloads.
+fn go(w: &mut dyn Walk, e: &mut Expr, bound: &Names) {
+    if !w.expr(e, bound) {
+        kids(w, e, bound);
+    }
+}
+
+fn kids(w: &mut dyn Walk, e: &mut Expr, bound: &Names) {
+    match &mut e.kind {
+        ExprKind::Num(_)
+        | ExprKind::Str(_)
+        | ExprKind::Sort(_)
+        | ExprKind::Empty(_)
+        | ExprKind::Name(_) => {}
+        ExprKind::Unary(_, a) | ExprKind::Field(a, _) => go(w, a, bound),
+        ExprKind::Bin(_, a, b)
+        | ExprKind::Range(a, b)
+        | ExprKind::At(a, b)
+        | ExprKind::Pipe(a, b)
+        | ExprKind::Subscript(a, b)
+        | ExprKind::Clause { head: a, arg: b, .. } => {
+            go(w, a, bound);
+            go(w, b, bound);
+        }
+        ExprKind::Call { head, pos, named } => {
+            go(w, head, bound);
+            pos.iter_mut().for_each(|x| go(w, x, bound));
+            named.iter_mut().for_each(|(_, x)| go(w, x, bound));
+        }
+        ExprKind::Vec(v) | ExprKind::List(v) => v.iter_mut().for_each(|x| go(w, x, bound)),
+        ExprKind::Closure { params, body } => {
+            let Block { locals, result } = &mut **body;
+            let mut inner = bound.clone();
+            inner.extend(params.iter().map(|(p, _)| p.clone()));
+            inner.extend(binds(locals));
+            locals.iter_mut().for_each(|s| go_stmt(w, s, &inner));
+            go(w, result, &inner);
         }
     }
+}
 
-    fn kids(&mut self, e: &mut Expr, bound: &Names) {
-        match &mut e.kind {
-            ExprKind::Num(_)
-            | ExprKind::Str(_)
-            | ExprKind::Sort(_)
-            | ExprKind::Empty(_)
-            | ExprKind::Name(_) => {}
-            ExprKind::Unary(_, a) | ExprKind::Field(a, _) => self.go(a, bound),
-            ExprKind::Bin(_, a, b)
-            | ExprKind::Range(a, b)
-            | ExprKind::At(a, b)
-            | ExprKind::Pipe(a, b)
-            | ExprKind::Subscript(a, b)
-            | ExprKind::Clause { head: a, arg: b, .. } => {
-                self.go(a, bound);
-                self.go(b, bound);
-            }
-            ExprKind::Call { head, pos, named } => {
-                self.go(head, bound);
-                pos.iter_mut().for_each(|x| self.go(x, bound));
-                named.iter_mut().for_each(|(_, x)| self.go(x, bound));
-            }
-            ExprKind::Vec(v) | ExprKind::List(v) => v.iter_mut().for_each(|x| self.go(x, bound)),
-            ExprKind::Closure { params, body } => {
-                let Block { locals, result } = &mut **body;
-                let mut inner = bound.clone();
-                inner.extend(params.iter().map(|(p, _)| p.clone()));
-                inner.extend(binds(locals));
-                locals.iter_mut().for_each(|s| self.go_stmt(s, &inner));
-                self.go(result, &inner);
-            }
-        }
+fn go_domain(w: &mut dyn Walk, d: &mut Domain, bound: &Names) {
+    match d {
+        Domain::Range(e) => go(w, e, bound),
+        Domain::Choice(v) => v.iter_mut().for_each(|x| go(w, x, bound)),
     }
+}
 
-    fn go_domain(&mut self, d: &mut Domain, bound: &Names) {
-        match d {
-            Domain::Range(e) => self.go(e, bound),
-            Domain::Choice(v) => v.iter_mut().for_each(|x| self.go(x, bound)),
-        }
+fn go_stmt(w: &mut dyn Walk, st: &mut Stmt, bound: &Names) {
+    if w.stmt(st, bound) {
+        return;
     }
-
-    fn go_stmt(&mut self, st: &mut Stmt, bound: &Names) {
-        if self.stmt(st, bound) {
-            return;
+    let mut each = |xs: Vec<Option<&mut Expr>>| {
+        xs.into_iter().flatten().for_each(|e| go(w, e, bound));
+    };
+    match &mut st.kind {
+        StmtKind::Let { value: e, .. }
+        | StmtKind::Named { value: e, .. }
+        | StmtKind::Def { value: e, .. }
+        | StmtKind::Where(e)
+        | StmtKind::Emit(e) => go(w, e, bound),
+        StmtKind::Fn { params, body, .. } => {
+            let mut inner = bound.clone();
+            inner.extend(params.iter().map(|(p, _)| p.clone()));
+            go(w, body, &inner);
         }
-        let mut each = |xs: Vec<Option<&mut Expr>>| {
-            xs.into_iter().flatten().for_each(|e| self.go(e, bound));
-        };
-        match &mut st.kind {
-            StmtKind::Let { value: e, .. }
-            | StmtKind::Named { value: e, .. }
-            | StmtKind::Def { value: e, .. }
-            | StmtKind::Where(e)
-            | StmtKind::Emit(e) => self.go(e, bound),
-            StmtKind::Fn { params, body, .. } => {
-                let mut inner = bound.clone();
-                inner.extend(params.iter().map(|(p, _)| p.clone()));
-                self.go(body, &inner);
+        StmtKind::Param { domain, default, .. } => {
+            if let Some(d) = domain {
+                go_domain(w, d, bound);
             }
-            StmtKind::Param { domain, default, .. } => {
-                if let Some(d) = domain {
-                    self.go_domain(d, bound);
-                }
-                if let Some(e) = default {
-                    self.go(e, bound);
-                }
+            if let Some(e) = default {
+                go(w, e, bound);
             }
-            StmtKind::Finish { subject, material, .. } => {
-                each(vec![Some(subject), material.as_mut()]);
-            }
-            StmtKind::Relief { subject, depth, material, .. } => {
-                each(vec![Some(subject), depth.as_mut(), material.as_mut()]);
-            }
-            StmtKind::Attach { subject, to, by, at, roll, .. } => {
-                each(vec![Some(subject), to.as_mut(), by.as_mut(), at.as_mut(), roll.as_mut()]);
-            }
-            StmtKind::Joint { of, on, to, by, dof, .. } => {
-                each(vec![Some(of), on.as_mut(), to.as_mut(), by.as_mut()]);
-                match dof {
-                    Some(Dof::Coupled { expr, .. }) => self.go(expr, bound),
-                    Some(Dof::Param { domain, rest, .. }) => {
-                        if let Some(d) = domain {
-                            self.go_domain(d, bound);
-                        }
-                        if let Some(e) = rest {
-                            self.go(e, bound);
-                        }
+        }
+        StmtKind::Finish { subject, material, .. } => {
+            each(vec![Some(subject), material.as_mut()]);
+        }
+        StmtKind::Relief { subject, depth, material, .. } => {
+            each(vec![Some(subject), depth.as_mut(), material.as_mut()]);
+        }
+        StmtKind::Attach { subject, to, by, at, roll, .. } => {
+            each(vec![Some(subject), to.as_mut(), by.as_mut(), at.as_mut(), roll.as_mut()]);
+        }
+        StmtKind::Joint { of, on, to, by, dof, .. } => {
+            each(vec![Some(of), on.as_mut(), to.as_mut(), by.as_mut()]);
+            match dof {
+                Some(Dof::Coupled { expr, .. }) => go(w, expr, bound),
+                Some(Dof::Param { domain, rest, .. }) => {
+                    if let Some(d) = domain {
+                        go_domain(w, d, bound);
                     }
-                    None => {}
+                    if let Some(e) = rest {
+                        go(w, e, bound);
+                    }
                 }
+                None => {}
             }
-            StmtKind::Animate { domain, period, rate, ease, .. } => {
-                each(vec![domain.as_mut(), period.as_mut(), rate.as_mut(), ease.as_mut()]);
-            }
-            StmtKind::Import { .. } | StmtKind::Shape { .. } => {}
         }
+        StmtKind::Animate { domain, period, rate, ease, .. } => {
+            each(vec![domain.as_mut(), period.as_mut(), rate.as_mut(), ease.as_mut()]);
+        }
+        StmtKind::Import { .. } | StmtKind::Shape { .. } => {}
     }
 }
 
@@ -392,7 +393,7 @@ fn free(e: &Expr) -> BTreeSet<String> {
         }
     }
     let mut w = Free(BTreeSet::new());
-    w.go(&mut e.clone(), &Names::new());
+    go(&mut w, &mut e.clone(), &Names::new());
     w.0
 }
 
@@ -491,8 +492,8 @@ impl Walk for Subst<'_> {
                 if !builtin {
                     **head = self.take(&n, head.span, bound);
                 }
-                pos.iter_mut().for_each(|x| self.go(x, bound));
-                named.iter_mut().for_each(|(_, x)| self.go(x, bound));
+                pos.iter_mut().for_each(|x| go(self, x, bound));
+                named.iter_mut().for_each(|(_, x)| go(self, x, bound));
                 true
             }
             _ => false,
@@ -626,7 +627,7 @@ fn settled(picks: &[Pick], chosen: &Chosen, rows: &mut Rows) -> BTreeMap<String,
             }
         }
         let mut e = opt.expr.clone();
-        Subst { chosen: out, rows }.go(&mut e, &Names::new());
+        go(&mut Subst { chosen: out, rows }, &mut e, &Names::new());
         out.insert(p.name.clone(), (opt.name.clone(), e));
     }
     let mut out = BTreeMap::new();
@@ -743,8 +744,8 @@ impl Walk for Variants<'_> {
                 }
             }
         }
-        pos.iter_mut().for_each(|x| self.go(x, bound));
-        named.iter_mut().for_each(|(_, x)| self.go(x, bound));
+        pos.iter_mut().for_each(|x| go(self, x, bound));
+        named.iter_mut().for_each(|(_, x)| go(self, x, bound));
         let to = self.files[f].demand(&name, chosen);
         rename(head, to);
         true
@@ -1029,7 +1030,7 @@ fn check_file(files: &mut [File], file: usize) {
         files[file].units.insert(shape.clone(), units.keys().cloned().collect());
         let mut uses = Uses { picks: &mut picks, units, fns, rows: &mut rows };
         for st in &body {
-            uses.go_stmt(&mut st.clone(), &Names::new());
+            go_stmt(&mut uses, &mut st.clone(), &Names::new());
         }
         for p in &picks {
             check_ports(files, file, &body, p, &mut rows);
@@ -1136,14 +1137,14 @@ fn build(files: &mut [File], file: usize, shape: &str, chosen: &Chosen, name: Op
     if !picks.is_empty() {
         let opts = settled(&picks, chosen, &mut f.rows);
         let mut w = Subst { chosen: &opts, rows: &mut f.rows };
-        body.iter_mut().for_each(|st| w.go_stmt(st, &Names::new()));
+        body.iter_mut().for_each(|st| go_stmt(&mut w, st, &Names::new()));
     }
     if let Some(n) = name {
         body.retain(|st| kind_of(st).is_none());
         *own = n.to_string();
     }
     let mut w = Variants { files, file };
-    body.iter_mut().for_each(|st| w.go_stmt(st, &names));
+    body.iter_mut().for_each(|st| go_stmt(&mut w, st, &names));
     node
 }
 
@@ -1170,7 +1171,7 @@ fn stmts(files: &mut [File], file: usize, top: Option<(&str, &Chosen)>) -> Vec<S
                 };
                 return build(files, file, name, &chosen, None);
             }
-            Variants { files, file }.go_stmt(&mut n, &Names::new());
+            go_stmt(&mut Variants { files, file }, &mut n, &Names::new());
             n
         })
         .collect()
@@ -1416,19 +1417,30 @@ pub fn preview_source(src: &str, path: &str, param: &str, option: &str) -> Resul
     };
     let keeps =
         |s: &&Stmt| matches!(s.kind, StmtKind::Let { .. } | StmtKind::Fn { .. } | StmtKind::Param { .. });
-    let mut out = src.to_string();
-    for s in body.iter().rev().filter(|s| !keeps(s)) {
-        out.replace_range(s.span.start as usize..s.span.end as usize, "");
+    // A `let` can read a part, a surface or an anchor. Such a value stays, as a `let`.
+    let mut read: BTreeSet<String> = BTreeSet::new();
+    for s in body.iter().filter(keeps) {
+        match &s.kind {
+            StmtKind::Let { value: e, .. } | StmtKind::Fn { body: e, .. } => read.extend(reach(body, e)),
+            StmtKind::Param { domain: Some(Domain::Choice(v)), .. } => {
+                v.iter().for_each(|e| read.extend(reach(body, e)));
+            }
+            _ => {}
+        }
     }
-    // The statements that go out can be before the last one that stays, so the new part goes
-    // after the last param or `let`, and an entry shape with a pick has one.
-    let at = body.iter().filter(keeps).map(|s| s.span.end as usize).max().unwrap_or(0);
-    let gone: usize = body
-        .iter()
-        .filter(|s| !keeps(s) && (s.span.end as usize) <= at)
-        .map(|s| (s.span.end - s.span.start) as usize)
-        .sum();
-    out.insert_str(at - gone, &format!("\n  {show}\n"));
+    let mut out = src.to_string();
+    // from the end to the start, so that each span stays right
+    let end = body.iter().map(|s| s.span.end as usize).max().unwrap_or(0);
+    out.insert_str(end, &format!("\n  {show}\n"));
+    for s in body.iter().rev().filter(|s| !keeps(s)) {
+        let value = match &s.kind {
+            StmtKind::Named { name, value, .. } if read.contains(name) => {
+                format!("let {name} = ({})", &src[value.span.start as usize..value.span.end as usize])
+            }
+            _ => String::new(),
+        };
+        out.replace_range(s.span.start as usize..s.span.end as usize, &value);
+    }
     crate::parser::parse(&out).map_err(|e| e.message())?;
     Ok(out)
 }
@@ -1481,7 +1493,7 @@ pub fn plan(
                 let mut value = settled(&picks, &chosen, &mut Rows::default())
                     .remove(&p.name)
                     .map_or_else(|| o.expr.clone(), |(_, e)| e);
-                Variants { files, file: 0 }.go(&mut value, &bound);
+                go(&mut Variants { files, file: 0 }, &mut value, &bound);
                 if Some(i) == p.default {
                     values.insert((shape.clone(), p.name.clone()), value);
                     continue;

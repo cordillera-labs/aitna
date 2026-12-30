@@ -7,6 +7,13 @@ debt we are carrying on purpose, with the reason and the eventual exit.
 
 ---
 
+## Named choices: the instance records leave out the pick
+
+An instance record (`spec/aitna_asset_ir.md`, "Instance-context records") lists the arguments of the call.
+For `drawer(handle: lever, w: 2)` it lists `w` and not `handle`, because the substitution of the pick
+(`picks.py`, `picks.rs`) removes that argument before the evaluator. The source span of the call is right.
+**Exit:** let the variant carry its chosen names, and add a record `{name, kind: "option", option}`.
+
 ## ~~An open `revolve` sheet winds against the spec front~~ — CLOSED 2026-10-21
 
 An open lathe kept the `SCREW` winding, `∂meridian × ∂angle`, which is the

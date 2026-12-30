@@ -1027,7 +1027,20 @@ impl Sem {
         let n = self.diags.len();
         let ty = self.infer(&e);
         let want = ann_sort(kind).unwrap_or(ANY);
-        let ok = ty.sort == ANY
+        let is_fn = self.fn_valued(&e, 0);
+        if is_fn {
+            let said = crate::picks::text_of(&e).unwrap_or_default();
+            self.err_at(
+                e.span,
+                "E-SORT",
+                format!(
+                    "param '{name}': the option `{said}` is a `fn`, and a pick takes a thing. Call it \
+                     in the choice set: `{said}(…)` (§11)"
+                ),
+            );
+        }
+        let ok = is_fn
+            || ty.sort == ANY
             || ty.sort == crate::types::EMPTY
             || ty.sort == want
             || (want == "Shape" && crate::types::is_shape(&ty));

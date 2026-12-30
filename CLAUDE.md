@@ -64,7 +64,7 @@ python3 -m aitna.tests --no-geo   # THE standard Python gate — runs run_tests,
                                   # test_ir_wire_postfreeze, import_guard,
                                   # test_arrange, fmath, rigmath, coplanar,
                                   # exact, exactnum, mechanisms,
-                                  # signatures, naming_law, bake_report, library_compat in one
+                                  # signatures, picks, naming_law, bake_report, library_compat in one
                                   # exit code (~2 min).
                                   # Do not substitute a subset: a suite left
                                   # out of a session's habit is how test_ir
@@ -88,6 +88,10 @@ python3 -m aitna.test_naming_law  # "a name does not change the result", a seede
                                   # after a change to how a kernel reads arguments:
 python3 -m aitna.test_naming_law --full          # every site, ~4 min
 python3 -m aitna.test_naming_law --rust --full   # ~35 s, release AITNA_RUST_BIN
+
+python3 -m aitna.test_picks --update   # after a change to `picks.py` (a param that picks a
+                                  # named thing): it writes the cases that
+                                  # `cargo test -p aitna-core --test picks` reads
 
 python3 grammar_freeze/gen_std.py   # after a change to `aitna/std/`, the standard library:
                                   # the Rust crate holds a copy of each module

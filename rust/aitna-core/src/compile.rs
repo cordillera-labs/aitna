@@ -7569,6 +7569,12 @@ fn harvest_copy(
     if let Some(msg) = crate::signatures::fn_args_error(&call) {
         return Err(format!("E-ARG: {msg}"));
     }
+    if let Some(st) = sub_body.iter().find(|s| crate::picks::kind_of(s).is_some()) {
+        let name = sem::param_names(std::slice::from_ref(st)).pop().unwrap_or_default();
+        return Err(format!(
+            "the pick '{name}' of `{sub_name}` has no option here: the caller must read the program with `picks::open`"
+        ));
+    }
     let mut bind: Params = BTreeMap::new();
     let mut parent_refs: HashMap<String, BTreeSet<String>> = HashMap::new();
     let sub_params: Vec<(&str, Option<&str>, Option<&Expr>)> = sub_body

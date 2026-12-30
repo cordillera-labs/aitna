@@ -1,0 +1,23 @@
+{
+  "advisories": [],
+  "eval_skips": [
+    "hall_cabinet.attach@73: EvalError: attach must name an already-declared part",
+    "hall_cabinet.foot: EvalError: unsupported head 'stand'"
+  ],
+  "islands": 13,
+  "ok": true,
+  "parts": [
+    "case",
+    "fronts",
+    "pulls__0__grip",
+    "pulls__0__posts",
+    "pulls__1__grip",
+    "pulls__1__posts",
+    "pulls__2__grip",
+    "pulls__2__posts"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/hall_cabinet.aitna",
+  "shape": "hall_cabinet",
+  "tier": "mechanism"
+}

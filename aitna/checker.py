@@ -4000,6 +4000,10 @@ class Checker:
 
     def _check_option(self, st, kind, e):
         ty = self.infer(e)
+        if self._fn_valued(e):
+            self.err("E-SORT", f"param '{st.name}': the option `{e.id}` is a `fn`, and a pick takes a "
+                     f"thing. Call it in the choice set: `{e.id}(…)` (§11)", e)
+            return
         want = ANN_SORT[kind]
         if ty.sort in ("Any", EMPTY) or ty.sort == want or (want == "Shape" and is_shape(ty)):
             return

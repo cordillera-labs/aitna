@@ -44,6 +44,11 @@ import {
 } from "./variants.js";
 import { createSheetPanel } from "./sheet/panel.js";
 import { sampleSheet } from "./sheet/agent.js";
+import { buildSheet } from "./sheet/engine.js";
+import { paintPicks } from "./picks/control.js";
+import { createPickNotice } from "./picks/notice.js";
+import { hasPicks, optionAdvisories, paramLine, splitValues } from "./picks/picks.js";
+import { createPickPictures } from "./picks/pictures.js";
 import { refuseValues, variantAccepts } from "./sheet/sampler.js";
 import { matmul, partMotion, partWorlds, phaseOfValue, sweepValue, trackDofs } from "./pose.mjs";
 import { countDesigns, designText, importsOf } from "./design-count.js";
@@ -2125,7 +2130,9 @@ function applyDiags() {
 function advisoryToCM(adv) {
   const name = adv.parts && adv.parts[0];
   const part = name ? (asset?.parts || []).find((p) => flat(p.id) === name) : null;
-  const ref = part?.source_ref;
+  // A row about an option with no part (`review_options`) goes on the line of its param.
+  const at = !part && adv.param && curPath === (scenePath || curPath) ? paramLine(currentSource(), adv.param) : 0;
+  const ref = at ? { path: curPath, line: at, col: 1, end_line: at, end_col: 1 } : part?.source_ref;
   if (!ref || ref.path !== curPath) return null;
   const r = refToRange(ref);
   if (!r) return null;
@@ -2223,11 +2230,11 @@ let foregroundBuilds = 0;
 
 async function recompile({ background = false } = {}) {
   const pipe = beginPipelineRecord(scenePath || curPath, background);
-  if (!background) foregroundBuilds++;
+  if (!background) { foregroundBuilds++; picksPause(); }
   try {
     await recompileTimed(pipe, { background });
   } finally {
-    if (!background) foregroundBuilds--;
+    if (!background) { foregroundBuilds--; pickPictures.wake(); }
     // A build that stopped (an edit, a checker error) makes no motion, and neither
     // does the build that it replaced. A newer build says itself what is pending.
     if (motion.pending && pipe.gen === buildGen) setMotionPending(false, { held: !tracks });
@@ -2302,6 +2309,10 @@ async function recompileTimed(pipe, { background = false } = {}) {
         path: corePath(rootPath), params, overlays })
       : coreIr(sceneSource, corePath(rootPath), params, overlays)));
     if (!stillCurrent() || rr.stale) { pipe.stop = "stale"; return; }
+    if (!rr.ok && await dropStaleParams(sceneSource, rootPath, params, overlays, stillCurrent)) {
+      await recompileTimed(pipe, { background });
+      return;
+    }
     if (!rr.ok) {
       pill("pill-build", `compile: ${rr.error}`.slice(0, 60), "err");
       setRenderState({ stale: true, failed: true });
@@ -3626,19 +3637,21 @@ function showReview() {
   const core = coreReviewState?.state === "done" ? coreReviewState : null;
   applyReview(!buildReview ? null : {
     ...buildReview,
-    advisories: [...(buildReview.advisories || []), ...(core?.advisories || [])],
-    not_run: core?.not_run || buildReview.not_run || [],
+    advisories: [...(buildReview.advisories || []), ...(core?.advisories || []),
+      ...optionAdvisories(core?.options)],
+    not_run: core ? [...core.not_run, ...(core.options_not_run || [])] : buildReview.not_run || [],
   });
   const el = $("pill-review");
   if (!el) return;
   const st = coreReviewState;
   const missed = lastReview?.not_run || [];
-  el.hidden = !st ? !missed.length : (st.state === "done" && !missed.length);
+  el.hidden = !st ? !missed.length : (st.state === "done" && !missed.length && !st.options_running);
   if (el.hidden) { el.textContent = "—"; el.title = ""; return; }
-  if (st?.state === "running") {
+  if (st?.state === "running" || st?.options_running) {
     el.className = "pill busy";
-    el.textContent = "review running…";
-    el.title = `the ${LINT_TIER_LABEL[lintTier]} geometry review is running`;
+    el.textContent = st.options_running ? "options review…" : "review running…";
+    el.title = `the ${LINT_TIER_LABEL[lintTier]} geometry review ${st.options_running
+      ? "of each other option" : ""} is running`;
   } else if (st?.state === "failed") {
     el.className = "pill warn";
     el.textContent = "⚠ review not run";
@@ -3673,7 +3686,8 @@ function dropCoreReview() {
 // foreground frame replaces the model. The build generation does not serve here.
 // A geometry channel that plays starts a background build for each frame, and
 // those builds would drop every answer.
-function runCoreReview(source, path, params, overlays, tier) {
+function runCoreReview(source, path, live, overlays, tier) {
+  const params = { ...live };       // the review of the options starts later
   dropCoreReview();
   if (!reviewClient.worker) spawnClient(reviewClient);
   const seq = coreReviewSeq;
@@ -3685,8 +3699,21 @@ function runCoreReview(source, path, params, overlays, tier) {
     coreReviewState = r.ok
       ? { state: "done", tier, advisories: r.value.advisories || [], not_run: r.value.not_run || [] }
       : { state: "failed", reason: r.error || "no answer" };
+    const more = r.ok && hasPicks(asset?.params);
+    if (more) coreReviewState.options_running = true;
     showReview();
+    return more && reviewOptions(seq, source, path, params, overlays, tier);
   });
+}
+
+// The review of each OTHER option of each pick. It builds the model once for each option,
+// so its rows come after the review of the model on screen.
+async function reviewOptions(seq, source, path, params, overlays, tier) {
+  const r = await coreReviewOptions(source, path, params, overlays, tier);
+  if (seq !== coreReviewSeq) return;
+  Object.assign(coreReviewState, { options_running: false }, r.ok ? { options: r.value.options }
+    : { options_not_run: [{ code: "options", reason: "error", msg: r.error || "no answer" }] });
+  showReview();
 }
 
 // An advisory reaches this file from two writers with two spellings of the same
@@ -4005,6 +4032,8 @@ const coreInstanceRecords = (source, path, params, overlays) =>
   callWorker(compileClient, { op: "instance_records", source, path, params, overlays });
 const coreReview = (source, path, params, overlays, tier) =>
   callWorker(reviewClient, { op: "review", source, path, params, overlays, tier });
+const coreReviewOptions = (source, path, params, overlays, tier) =>
+  callWorker(reviewClient, { op: "review_options", source, path, params, overlays, tier });
 const coreProbe = (source, line, col) =>
   callWorker(compileClient, { op: "probe", source, line, col });
 const coreRewrite = (source, rewriteOp, body) =>
@@ -5315,9 +5344,11 @@ function resetAllVariantParams() {
 // differ from the cell, or null when the model cannot change now.
 function applyVariantOverrides(overrides) {
   if (variantCommitting || !asset) return null;
+  const { values, dropped } = splitValues(asset.params, overrides);
+  pickNotice.show(dropped, scenePath || curPath);
   const heldBack = [];
   for (const [name, meta] of Object.entries(variantParams())) {
-    const value = overrides[name];
+    const value = values[name];
     if (value === paramVals[name]) continue;
     if (variantLockSet().has(name)) { heldBack.push(name); continue; }
     const variant = describeVariant(name, meta);
@@ -5410,6 +5441,44 @@ function designsLine(params) {
   return designText(countDesigns(params, source, importedSources(source)));
 }
 let variantPaneKey = null;
+
+// ---- the params that pick a named thing (`src/picks/`) ----
+const pickNotice = createPickNotice($("shared-banner"));
+const pictureClient = makeWorkerClient("pictures", 60_000);
+const pickPictures = createPickPictures({
+  snapshot() {
+    const params = variantParams();
+    if (!hasPicks(params) || !sheetHost.model().ok) return null;
+    const { direction, ...rest } = sheetHost.snapshot();
+    return { ...rest, params, imports: importedSources(rest.job.source) };
+  },
+  busy: () => building || foregroundBuilds > 0 || compileTimer != null
+    || variantCompileTimer != null || sheetPanel.isRunning(),
+  ask(msg) {
+    if (!pictureClient.worker) spawnClient(pictureClient);
+    return callWorker(pictureClient, msg);
+  },
+  build: buildSheet,
+  onChange: () => paintPicks($("variant-params"), pickPictures),
+});
+// A build of the user starts: the pictures stop, and those of another design go.
+function picksPause() {
+  pickPictures.pause();
+  pickPictures.forget(corePath(scenePath || curPath));
+  pickNotice.follow(scenePath || curPath);
+}
+// The compiler refused the build. When a saved value no longer fits its param (an old share
+// link, an option with a new name), drop that value, say so, and answer true: build again.
+async function dropStaleParams(source, path, params, overlays, isCurrent) {
+  if (!Object.keys(params).length) return false;
+  const plain = await coreIr(source, corePath(path), {}, overlays);
+  if (!plain.ok || !isCurrent()) return false;
+  const { dropped } = splitValues(plain.value.asset.params, params);
+  for (const { name } of dropped) delete paramVals[name];
+  pickNotice.show(dropped, path);
+  return dropped.length > 0;
+}
+
 function renderVariantPane() {
   sheetPanel?.refresh();
   const container = $("variant-params");
@@ -5432,7 +5501,7 @@ function renderVariantPane() {
       setPaneView("source", true);
       if (window.matchMedia("(max-width: 700px)").matches) setMobileView("code");
     },
-  }, { lockedNames: variantLockSet(), busy: variantCommitting, designs });
+  }, { lockedNames: variantLockSet(), busy: variantCommitting, designs, pictures: pickPictures });
 }
 
 const fmtVec = (v) => Array.isArray(v)
@@ -6557,8 +6626,8 @@ const agentHost = {
     await recompile();
     if (renderState.failed) return { ok: false, error: `the values are set, but the model did not build: ${$("pill-build").textContent}` };
     return { ok: true, params: Object.entries(variantParams()).map(([name, meta]) => {
-      const { value, defaultValue } = describeVariant(name, meta, paramVals);
-      return { name, value, default: defaultValue, locked: variantLockSet().has(name) };
+      const { value, defaultValue, pick } = describeVariant(name, meta, paramVals);
+      return { name, value, default: defaultValue, ...(pick ? { options: meta.options } : {}), locked: variantLockSet().has(name) };
     }) };
   },
 

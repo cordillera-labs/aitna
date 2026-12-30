@@ -122,6 +122,8 @@ CASES = {
     "a Solid pick of an assembly": (
         "param p: Solid in <knob, pod> = knob\npart a = p",
         [("E-SORT", "the option `pod` is a Group, and the kind is Solid. Write `Shape`")]),
+    "a fn with no call": ("param p: Solid in <knob, rod> = knob\npart a = p",
+                          [("E-SORT", "the option `rod` is a `fn`, and a pick takes a thing")]),
     "an option that is not there": ("param p: Solid in <knob, levr> = knob\npart a = p",
                                     [("E-NAME", "with `p` = `levr`: unresolved name 'levr'")]),
     "a sort with no pick": ("param p: Texture in <knob, lever> = knob\npart a = knob\npart b = p",

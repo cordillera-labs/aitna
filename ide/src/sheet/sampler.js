@@ -13,11 +13,20 @@
  * value of another parameter. `variants.js::sampleVariant` maps the number into
  * the declared domain, as it does for the dice buttons.
  */
+import { hasPicks } from "../picks/picks.js";
 import { canRandomizeVariant, describeVariant, sampleVariant } from "../variants.js";
 
 export const SHEET_COUNTS = [4, 9, 16];
-export const SHEET_MODES = ["random", "extremes", "near"];
+export const SHEET_MODES = ["random", "extremes", "near", "options"];
 export const MAX_SHEET_CELLS = 16;
+/** An `options` sheet has as many cells as the picks have options, up to this number. */
+export const MAX_OPTION_CELLS = 48;
+/**
+ * The mode of a sheet when the user chose `chosen`, or nothing. A design with picks starts
+ * with its options, and a design without them has no such mode.
+ */
+export const sheetMode = (chosen, params) =>
+  hasPicks(params) ? chosen || "options" : chosen && chosen !== "options" ? chosen : "random";
 /** `near` moves a number by at most this fraction of its domain width. */
 export const NEAR_FRACTION = 0.15;
 
@@ -81,6 +90,7 @@ function endsOf(variant) {
 
 /** True when `value` is a member of the parameter's declared domain. */
 export function variantAccepts(variant, value) {
+  if (variant.pick) return variant.options.some((o) => o.value === value);
   if (variant.error || typeof value !== "number" || !Number.isFinite(value)) return false;
   if (variant.type === "choice") return variant.options.some((o) => o.value === value);
   if (variant.type.startsWith("integer") && !Number.isInteger(value)) return false;
@@ -94,13 +104,17 @@ export function variantAccepts(variant, value) {
  */
 export function refuseValues(params, locked, overrides, values) {
   if (!values || typeof values !== "object" || Array.isArray(values))
-    return "give an object of parameter names and numbers";
+    return "give an object of parameter names and values";
   for (const [name, value] of Object.entries(values)) {
     if (!owns(params, name))
       return `no parameter named ${name}; the parameters are ${Object.keys(params).join(", ") || "none"}`;
     const variant = describeVariant(name, params[name], overrides);
     if (locked.has(name) && value !== variant.value)
       return `${name} is locked at ${variant.value} by the user`;
+    if (variant.pick && !variantAccepts(variant, value)) {
+      return `${name} picks a ${variant.pick}, and ${value} is not one of its options: ${
+        variant.options.map((option) => option.value).join(", ")}`;
+    }
     if (!variantAccepts(variant, value)) {
       return `${name} = ${value} is outside its domain: ${variant.type === "choice"
         ? variant.options.map((option) => option.value).join(", ")
@@ -130,7 +144,7 @@ export function captionOrder(params, varied) {
 /** One value as a caption shows it: an authored choice name, or a short number. */
 export function valueText(variant, value) {
   const named = variant?.options?.find((option) => option.value === value);
-  return named ? named.label : String(Number(Number(value).toPrecision(5)));
+  return named ? named.label : typeof value === "string" ? value : String(Number(Number(value).toPrecision(5)));
 }
 
 /**
@@ -145,6 +159,11 @@ export function valueText(variant, value) {
  * `overrides` is the WHOLE override map of that cell, in the form of the live
  * model's own map: a value equal to the source default is absent. A parameter
  * that is not in `params` (an animated channel) stays at its source default.
+ *
+ * A PICK (`picks/picks.js`) has no order and no size, and each option is a different
+ * design. The `options` mode therefore shows the current model, then each other option of
+ * each pick once, one pick at a time. The other modes sample the numbers and hold the picks:
+ * no mode builds the product of all the picks.
  */
 export function planSheet({ params = {}, overrides = {}, locked = new Set(), pins = {},
                             mode = "random", count = 9, seed = 1 }) {
@@ -163,8 +182,13 @@ export function planSheet({ params = {}, overrides = {}, locked = new Set(), pin
 
   const variants = Object.entries(params)
     .map(([name, meta]) => describeVariant(name, meta, base));
-  const free = variants.filter((variant) => !locked.has(variant.name)
+  const open = variants.filter((variant) => !locked.has(variant.name)
     && !owns(pins, variant.name) && canRandomizeVariant(variant));
+  const picks = open.filter((variant) => variant.pick);
+  const numbers = open.filter((variant) => !variant.pick);
+  // A design whose only free parameters are picks still gives a sheet in each mode.
+  const byOption = picks.length > 0 && (mode === "options" || !numbers.length);
+  const free = byOption ? picks : mode === "options" ? [] : numbers;
   const held = variants.filter((variant) => !free.includes(variant)).map((v) => v.name);
   const total = clamp(Math.floor(count) || 1, 1, MAX_SHEET_CELLS);
   const cell = (index, varied, extra = {}) => {
@@ -174,6 +198,18 @@ export function planSheet({ params = {}, overrides = {}, locked = new Set(), pin
   };
   const plan = { cells: [], varied: free.map((variant) => variant.name), held, note: "" };
   if (!free.length) return plan;
+
+  if (byOption) {
+    if (mode !== "options") plan.note = "No free number to sample: the sheet shows each option.";
+    plan.cells.push(cell(0, picks.map(({ name, value }) => ({ name, value })), { origin: true }));
+    const others = picks.flatMap(({ name, value, options }) => options
+      .filter((option) => option.value !== value).map((option) => ({ name, value: option.value })));
+    for (const other of others.slice(0, MAX_OPTION_CELLS - 1))
+      plan.cells.push(cell(plan.cells.length, [other]));
+    if (others.length >= MAX_OPTION_CELLS)
+      plan.note = `Shows ${MAX_OPTION_CELLS - 1} of ${others.length} other options. Lock a parameter to see the rest.`;
+    return plan;
+  }
 
   if (mode === "extremes") {
     let shown = free;
