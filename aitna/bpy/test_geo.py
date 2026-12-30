@@ -1873,6 +1873,49 @@ def test_seat_line():
           "animation", present=("W-SEAT",))
 
 
+# --- AF-423: a `rest:` that puts one part into another is a defect of the still model.
+REST_CLASH = """t = shape {{
+  part post = cube((0.1, 0.1, 0.6)) |> move((0, 0.4, 0.3))
+  part arm = cube((0.7, 0.06, 0.06)) |> move((0.35, 0, 0.3))
+  joint sweep = hinge arm to:(axis(segment((0, 0, 0.3), (0, 0, 1)))) -> b: angle in 0..pi rest: {rest}
+}}"""
+
+
+WHEEL_IN_ROAD = """t = shape {{
+  part road = cube((2, 1, 0.1)) |> move((0, 0, -0.05))
+  part wheel = cyl(0.3, 0.1) |> rotx(pi / 2) |> move((0, 0, 0.35))
+  joint drop = slide wheel to:(axis(segment((0, 0, 0.35), (0, 0, 0)))) -> d: length in 0..0.09 rest: 0.09
+  joint turn = {turn} wheel on drop to:(axis(segment((0, -0.1, 0.35), (0, 0.1, 0.35)))) -> a: angle in 0..tau rest: 1
+  {moves}
+}}"""
+
+
+def test_rest_clash():
+    slides = "animate drop over 0..0.09 pingpong"
+    check("rest pose: a wheel that turns in the road keeps its overlap",
+          WHEEL_IN_ROAD.format(turn="spin", moves=""), "animation", absent=("W-CLASH",))
+    check("rest pose: a still wheel in the road", WHEEL_IN_ROAD.format(turn="hinge", moves=""),
+          "animation", present=("W-CLASH",))
+    check("rest pose: the slide changes the overlap of the wheel",
+          WHEEL_IN_ROAD.format(turn="spin", moves=slides), "animation", present=("W-CLASH",))
+    check("rest pose: the slide can move at the mechanism tier",
+          WHEEL_IN_ROAD.format(turn="spin", moves=""), "mechanism", present=("W-CLASH",))
+    check("rest pose: the arm rests in the post", REST_CLASH.format(rest=1.57),
+          "animation", present=("W-CLASH",))
+    check("rest pose: the arm rests clear of the post", REST_CLASH.format(rest=0.5),
+          "animation", absent=("W-CLASH",))
+    check("rest pose: an overlap as drawn belongs to the seat",
+          REST_CLASH.format(rest=0).replace("(0, 0.4, 0.3)", "(0.4, 0, 0.3)"),
+          "animation", absent=("W-CLASH",))
+    # The bone is an operand of the shin and a part too, so it lies in the shin as drawn.
+    # +Z from its corners runs along the edge where bone and pad meet.
+    check("rest pose: the depth as drawn is right where +Z runs along an edge", """t = shape {
+  part bone = box((0.229, -0.051, 0.04), (0.331, 0.051, 0.4))
+  part shin = bone ∪ box((0.196, -0.12, 0.01), (0.364, 0.12, 0.06))
+  joint knee = hinge shin to:(axis(segment((0.2, 0, 0.4), (0.36, 0, 0.4)))) -> bend: angle in 0..1.2 rest: 0.55
+}""", "animation", absent=("W-CLASH",))
+
+
 # --- AF-419: `animate b` drives the param `b`, and not the joint whose DOF has that name.
 NAME_MIX = """t = shape {{
   param {param}: angle in 0..tau = 0
@@ -7286,6 +7329,7 @@ def main():
     test_seat_zero_dof()
     test_param_with_the_name_of_a_dof()
     test_seat_line()
+    test_rest_clash()
     test_instanced_idle_channel()
     test_export_once_clip()
     test_polygon_realizes()
