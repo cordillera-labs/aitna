@@ -1,6 +1,11 @@
 {
   "advisories": [
     {
+      "code": "W-IGNORE",
+      "parts": [],
+      "suppressed": false
+    },
+    {
       "code": "W-ZFIGHT",
       "parts": [
         "slab_a",
