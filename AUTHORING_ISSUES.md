@@ -7809,3 +7809,26 @@ In 70,800 programs with one token too many, Rust alone accepted 188 before and a
 `1e-05`, `1.5E3` and `2e+3` are numbers, each with the exact value of its digits. `1e`, `1e-`, `1e2.5` and `1e301` are errors that say
 what is right. A drag of a number in the editor moves its last digit: one step of `1e-05` is `0.00001`.
 `grammar_freeze/generative.py` writes a quarter of the numbers of its programs in this form, and no result of the 2,000 changes.
+
+## AF-436 — a call of an IMPORTED name gets no check, and only the build stops
+
+**Kind:** a check that is not made · both checkers · found 2026-12-30 with `import std "materials"`
+
+**STATUS — OPEN.**
+
+```
+import std "materials"
+t = shape {
+  part a = cube(1)
+  finish a with: materials.brushed_steel(0.3)
+}
+```
+
+Both checkers accept it, and `export glb` says "cannot call `materials.brushed_steel` here". The same call of a
+local `let` is `E-CALL`. `materials.brushed((0.5, 0.5, 0.5))` passes both too, and the export says that `brushed`
+needs `roughness`. The same call of a local `fn` is `E-ARG`.
+
+**Proposed fix.** One path for the call of a local name and of an imported name, so that a later check cannot forget
+the imported ones: the kind of the thing, the missing, unknown and double arguments, the sorts, the count and vector
+rules and the result of the `fn`. A generated test writes each case one time local and one time imported, and wants
+the same codes.

@@ -885,9 +885,9 @@ class Parser:
         # matching the frozen grammar's RD/GLR twins (no error-forcing greed).
         node = self.parse_pipe()
         while self.at_sym(".."):
-            t = self.next()
+            self.next()
             hi = self.parse_pipe()
-            node = self._finish(A.Range(t.line, t.col, lo=node, hi=hi))
+            node = self._finish(A.Range(node.line, node.col, lo=node, hi=hi))
         return node
 
     def parse_pipe(self) -> A.Node:
