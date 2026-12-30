@@ -9,6 +9,9 @@ also: turned wood, round base, disc, grain direction, wood grain, grain directio
 Wood is rings round a trunk, with fibres along it. Name the trunk as a frame, and cut the parts from
 it. The ends then show rings, and the sides show long lines.
 
+The [ready-made materials](library.md) have eight woods, such as `mat.walnut` and `mat.oak(trunk: mat.along_z)`.
+This page shows how to write your own.
+
 ```aitna
 fn wood(trunk: Frame, early: Vec3, late: Vec3): Material = {
   let wander: Texture = 1.6 * remap(pattern(noise, pitch: 0.09, stretch: 5, frame: trunk), -1, 1)

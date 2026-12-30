@@ -9,6 +9,9 @@ also: brushed steel, stainless, anodized, aluminum, polished, chrome, machined, 
 A metal has `metallic: 1` and gets its look from `roughness:` and from fine marks. Brush marks are a
 noise that is much longer than it is wide: `stretch:` along the direction of the brush.
 
+The [ready-made materials](library.md) have finished metals with their real weight: `mat.brushed_steel`,
+`mat.brass`, `mat.anodized_aluminium((0.1, 0.4, 0.3))`. Write your own metal when you want another look.
+
 ```aitna
 let brush: Frame = frame(normal: (1, 0, 0))
 let marks: Texture = pattern(noise, pitch: 0.0009, stretch: 60, frame: brush)
