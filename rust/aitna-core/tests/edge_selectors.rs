@@ -94,7 +94,7 @@ fn a_cut_that_is_built_narrower_speaks() {
         assert_eq!(msg.is_some(), built.is_some(), "{solid} {cut}: {msg:?}");
         let Some(msg) = msg else { continue };
         assert!(built.is_none_or(|b| msg.contains(b)), "{solid} {cut}: {msg}");
-        assert_eq!(msg.contains("in the kernel"), kernel, "{solid} {cut}: {msg}");
+        assert_eq!(msg.contains("The kernel causes"), kernel, "{solid} {cut}: {msg}");
     }
 }
 
