@@ -3873,6 +3873,12 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
     def relative(w, a, b):
         return w.get(b, still_at).inverted() @ w.get(a, still_at)
 
+    def tolerance(da, db, reachable=reachable):
+        """The penetration threshold: the game-asset allowance, or surface tolerance
+        at the mechanism tier (any real penetration is a fail)."""
+        small = min(da, db)
+        return max(1e-5, 5e-4 * small) if reachable else max(2e-4, 0.02 * small)
+
     def pair_groups(a, b):
         """`[[body a, body b, eps, rest map, [(pose, map), …]], …]`: the poses that
         can fire, by the meshes and the baseline they share."""
@@ -3890,10 +3896,7 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
                                 for i in range(4) for k in range(4))), None)
             if rel0 is None:
                 continue                # still at each rest
-            small = min(da, db)
-            # penetration threshold: the game-asset allowance, or surface
-            # tolerance at the mechanism tier (any real penetration is a fail)
-            eps = max(1e-5, 5e-4 * small) if reachable else max(2e-4, 0.02 * small)
+            eps = tolerance(da, db)
             g = groups.setdefault((ba, bb, tuple(x for row in rel0 for x in row)),
                                   [ba, bb, eps, rel0, {}])
             g[4].setdefault(tuple(x for row in rel for x in row), (s, rel))
@@ -3928,6 +3931,27 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
                                worst - beat, eps / 16.0)
         return (worst, pose, base) if worst - base > beat else None
 
+    def kept(a, b, s):
+        """Do the poses move the pair, and does each one keep the overlap of the rest
+        pose `s`? A change is a `measure` that fires from the rest pose to the other, or
+        back, over the surface tolerance: the corners of a bent arm change by 1 to 2 % of
+        the part. A pose with another mesh is a change."""
+        slot, now, _ = at[s]
+        ba, bb, rest = slot[a][0], slot[b][0], relative(now, a, b)
+        eps, seen = tolerance(solids[ba][2], solids[bb][2], True), [rest]
+        for t, (slot, now, _) in enumerate(at):
+            if a not in slot or b not in slot or (slot[a][0], slot[b][0]) != (ba, bb):
+                return False
+            rel = relative(now, a, b)
+            if any(all(abs(r[i][k] - rel[i][k]) < 1e-6 for i in range(4) for k in range(4))
+                   for r in seen):
+                continue
+            if (measure(ba, bb, eps, rel, {0: (s, rest)}, eps)
+                    or measure(ba, bb, eps, rest, {0: (t, rel)}, eps)):
+                return False
+            seen.append(rel)
+        return len(seen) > 1
+
     out = []
     names = sorted({n for slot in slots for n in slot})
     for i, a in enumerate(names):
@@ -3940,6 +3964,8 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
                 continue                # the motion creates no penetration
             worst, pose, base = found
             if poses[pose][1] == REST_POSE:
+                if kept(a, b, pose):
+                    continue            # a wheel that turns in the road
                 drawn = f", against ~{base:.3f} as drawn" if base >= 5e-4 else ""
                 out.append({
                     "code": "W-CLASH", "parts": [a, b], "depth": worst, "rest": base, "still": True,

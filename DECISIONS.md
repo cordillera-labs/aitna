@@ -4226,6 +4226,12 @@ It is the measure of `W-CLASH`, so it has the name and the level of `W-CLASH`.
 this is a warning, at the same level as in motion. The way out for an author: a gap of `w · sin θ` for a link of half
 width `w` and an angle `θ`, or ends that taper.
 
+**An overlap that no motion changes is silent.** The user ruled: a wheel that is slightly inset in a surface and that turns
+is no fault. As drawn, that overlap is in the baseline. Where a `rest:` makes it, the warning goes when the poses of the
+tier move the pair and each pose keeps the depth to the surface tolerance (0.05 % of the smaller part). The
+allowance of 2 % is too wide here: the corners of the digger arm of `mining_crawler` change by 1 to 2 %, and they are a
+fault. A pair that nothing moves keeps its warning. At the `mechanism` tier a slide that can lift the wheel changes the overlap.
+
 **What moved.** 30 pairs in 11 programs, and one more at the `mechanism` tier. `orbital_dock` and `stamp_press` had parts in the wrong place, and they are
 repaired. These keep their rows, and none of them is in the gallery or in the examples of the editor:
 

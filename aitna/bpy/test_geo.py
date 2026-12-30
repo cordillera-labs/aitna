@@ -1851,7 +1851,25 @@ REST_CLASH = """t = shape {{
 }}"""
 
 
+WHEEL_IN_ROAD = """t = shape {{
+  part road = cube((2, 1, 0.1)) |> move((0, 0, -0.05))
+  part wheel = cyl(0.3, 0.1) |> rotx(pi / 2) |> move((0, 0, 0.35))
+  joint drop = slide wheel to:(axis(segment((0, 0, 0.35), (0, 0, 0)))) -> d: length in 0..0.09 rest: 0.09
+  joint turn = {turn} wheel on drop to:(axis(segment((0, -0.1, 0.35), (0, 0.1, 0.35)))) -> a: angle in 0..tau rest: 1
+  {moves}
+}}"""
+
+
 def test_rest_clash():
+    slides = "animate drop over 0..0.09 pingpong"
+    check("rest pose: a wheel that turns in the road keeps its overlap",
+          WHEEL_IN_ROAD.format(turn="spin", moves=""), "animation", absent=("W-CLASH",))
+    check("rest pose: a still wheel in the road", WHEEL_IN_ROAD.format(turn="hinge", moves=""),
+          "animation", present=("W-CLASH",))
+    check("rest pose: the slide changes the overlap of the wheel",
+          WHEEL_IN_ROAD.format(turn="spin", moves=slides), "animation", present=("W-CLASH",))
+    check("rest pose: the slide can move at the mechanism tier",
+          WHEEL_IN_ROAD.format(turn="spin", moves=""), "mechanism", present=("W-CLASH",))
     check("rest pose: the arm rests in the post", REST_CLASH.format(rest=1.57),
           "animation", present=("W-CLASH",))
     check("rest pose: the arm rests clear of the post", REST_CLASH.format(rest=0.5),

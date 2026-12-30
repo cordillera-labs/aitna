@@ -61,7 +61,10 @@
 //! UNRELATED pairs only"): its seat can prescribe an overlap. But a joint whose `rest:` is
 //! not 0 has MOVED the part from where it is drawn, and the penetration that this creates
 //! is no seat (AF-423). So the plan starts with the rest pose, and its baseline is the
-//! parts as drawn: each DOF at 0. An animation does not matter for it.
+//! parts as drawn: each DOF at 0. It does not need an animation.
+//!
+//! One case is silent: the poses move the pair, and no pose changes the overlap ([`kept`]).
+//! A wheel that a `rest:` presses into the road and that then turns has no fault to see.
 //!
 //! ## Each witness is confirmed
 //!
@@ -793,6 +796,16 @@ pub(super) fn sweep(
             _ if !whole => refused.push(j.parts),
             Some((depth, s, rest)) => {
                 let pose = &plan.poses[s];
+                if pose.still {
+                    match kept(&bodies, &j.parts, &at, s, &mut work, ceiling) {
+                        Ok(true) => continue,
+                        Ok(false) => {}
+                        Err(Refused) => {
+                            refused.push(j.parts);
+                            continue;
+                        }
+                    }
+                }
                 let (at, still) = (pose.label.clone(), pose.still);
                 hits.push(Clash { parts: j.parts, depth, rest, at, still });
             }
@@ -818,6 +831,55 @@ fn relative(w: &HashMap<String, Mat4>, a: &str, b: &str) -> Mat4 {
     at(b).ortho_inverse().matmul(&at(a))
 }
 
+/// The penetration that a tier grants to two parts.
+fn tolerance(a: &Body, b: &Body, tier: Tier) -> f64 {
+    let small = a.diag.min(b.diag);
+    if tier >= Tier::Mechanism {
+        1e-5_f64.max(5e-4 * small)
+    } else {
+        2e-4_f64.max(0.02 * small)
+    }
+}
+
+/// Do the poses move the pair, and does each one keep the overlap of the rest pose `s`? A
+/// change is a [`measure`] that fires from the rest pose to the other, or back, over the
+/// surface tolerance at each tier: the corners of a bent arm change by 1 to 2 % of the part,
+/// and a round wheel by less than 0.05 %. A pose with another mesh is a change.
+fn kept(
+    bodies: &[Body],
+    parts: &[String; 2],
+    at: &[Placed],
+    s: usize,
+    work: &mut u64,
+    ceiling: u64,
+) -> Result<bool, Refused> {
+    let place = |w: &Placed| {
+        let (a, b) = (w.model.slots.get(&parts[0])?, w.model.slots.get(&parts[1])?);
+        Some((a.body, b.body, relative(&w.now, a.id, b.id)))
+    };
+    let Some((a, b, rest)) = place(&at[s]) else { return Ok(false) };
+    let eps = tolerance(&bodies[a], &bodies[b], Tier::Mechanism);
+    let mut seen = vec![rest.clone()];
+    for (t, w) in at.iter().enumerate() {
+        let Some((x, y, rel)) = place(w) else { return Ok(false) };
+        if (x, y) != (a, b) {
+            return Ok(false);
+        }
+        let same = |m: &Mat4| m.m.iter().zip(&rel.m).all(|(x, y)| (x - y).abs() < 1e-9);
+        if seen.iter().any(same) {
+            continue;
+        }
+        for (rel0, pose) in [(&rel, (s, rest.clone())), (&rest, (t, rel.clone()))] {
+            let g = Group { a, b, eps, rel0: rel0.clone(), poses: vec![pose] };
+            if measure(&g, &bodies[a], &bodies[b], eps, work, ceiling)?.is_some() {
+                return Ok(false);
+            }
+        }
+        seen.push(rel);
+    }
+    Ok(seen.len() > 1)
+}
+
 /// The work of one pair, or `None` when no pose can fire.
 fn job(bodies: &[Body], a: &str, b: &str, at: &[Placed], tier: Tier) -> Option<Job> {
     let mut groups: Vec<Group> = Vec::new();
@@ -830,12 +892,7 @@ fn job(bodies: &[Body], a: &str, b: &str, at: &[Placed], tier: Tier) -> Option<J
             continue;
         }
         let (pa, pb) = (&bodies[sa.body], &bodies[sb.body]);
-        let small = pa.diag.min(pb.diag);
-        let eps = if tier >= Tier::Mechanism {
-            1e-5_f64.max(5e-4 * small)
-        } else {
-            2e-4_f64.max(0.02 * small)
-        };
+        let eps = tolerance(pa, pb, tier);
         let rel = relative(&w.now, sa.id, sb.id);
         // The ball test is cheap, and the box of the moved part is exact.
         if dist(rel.xform_point(pa.centre), pb.centre) > 0.5 * (pa.diag + pb.diag) {
@@ -1162,6 +1219,33 @@ mod tests {
         assert_eq!(pairs(&run(&src("0.5", "(0, 0.4, 0.3)"), Tier::Animation, true)), []);
         assert_eq!(pairs(&run(&src("0", "(0.4, 0, 0.3)"), Tier::Animation, true)), []);
         assert_eq!(pairs(&run(&src("0.02", "(0.4, 0, 0.3)"), Tier::Animation, true)), []);
+    }
+
+    /// A wheel that lies in the road and turns: no motion changes the overlap. As drawn, it
+    /// is the seat. From a `rest:` of the slide, it is a warning when nothing turns the wheel,
+    /// and when the slide moves too. A `spin` turns with no `animate`.
+    #[test]
+    fn an_overlap_at_rest_that_no_motion_changes_is_silent() {
+        let src = |turn: &str, z: f64, drop: &str, moves: &str| {
+            format!(
+                "t = shape {{
+  part road = cube((2, 1, 0.1)) |> move((0, 0, -0.05))
+  part wheel = cyl(0.3, 0.1) |> rotx(pi / 2) |> move((0, 0, {z}))
+  joint drop = slide wheel to:(axis(segment((0, 0, {z}), (0, 0, 0)))) -> d: length in 0..0.09 rest: {drop}
+  joint turn = {turn} wheel on drop to:(axis(segment((0, -0.1, {z}), (0, 0.1, {z})))) -> a: angle in 0..tau rest: 1
+  {moves}
+}}"
+            )
+        };
+        let hit = |turn, z, drop, moves, tier| run(&src(turn, z, drop, moves), tier, true).clashes.len();
+        let slides = "animate drop over 0..0.09 pingpong";
+        assert_eq!(hit("hinge", 0.26, "0", "", Tier::Animation), 0);
+        assert_eq!(hit("spin", 0.26, "0", "", Tier::Animation), 0);
+        assert_eq!(hit("hinge", 0.35, "0.09", "", Tier::Animation), 1);
+        assert_eq!(hit("spin", 0.35, "0.09", "", Tier::Animation), 0);
+        assert_eq!(hit("hinge", 0.35, "0.09", "animate turn over 0..tau loop", Tier::Animation), 0);
+        assert_eq!(hit("spin", 0.35, "0.09", slides, Tier::Animation), 1);
+        assert_eq!(hit("spin", 0.35, "0.09", "", Tier::Mechanism), 1);
     }
 
     /// AF-419: `animate b` drives the param `b`, and not the joint whose DOF has that name.
