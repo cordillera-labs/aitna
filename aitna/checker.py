@@ -186,10 +186,7 @@ def scan_suppressions(src: str) -> _Suppressions:
 
 
 def unused_rows(advs, src: str, ran, not_run=()) -> list:
-    """The `W-IGNORE` rows of a review: the directives of `src` that match no row of `advs`.
-    A model with a pick gives none: the row of a directive can be a row of another option."""
-    if _picks.has_picks(parse(src)):
-        return []
+    """The `W-IGNORE` rows of a review: the directives of `src` that match no row of `advs`."""
     sup, lines = scan_suppressions(src), _part_lines(src)
     rows = {(a["code"], ln) for a in advs for ln in _row_lines(a["parts"], lines)}
     return [{"code": "W-IGNORE", "parts": [], "msg": f"line {d.line}: {text}"}

@@ -113,7 +113,7 @@ def review(path):
             # is graded on, beside the advisory itself.
             rec["components"] = a["components"]
         out.append(rec)
-    if not E.EVAL_SKIPS:
+    if not E.EVAL_SKIPS and not picks.has_picks(parse(src)):
         ran = {"standard", "animation"} if RN.GEO_TIERS[TIER] >= 2 else {"standard"}
         out += [{"code": a["code"], "parts": [], "suppressed": False}
                 for a in unused_rows(advs, src, ran, {n["code"] for n in RN.NOT_RUN})]

@@ -60,15 +60,35 @@
       "code": "W-OVERLAP",
       "pairs": [
         [
-          "pulls__1__posts",
-          "pulls__1__grip",
-          0.00399357
-        ],
-        [
           "pulls__0__posts",
           "pulls__0__grip",
           0.00399357
-        ],
+        ]
+      ],
+      "parts": [
+        "pulls__0__grip",
+        "pulls__0__posts"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "pulls__1__posts",
+          "pulls__1__grip",
+          0.00399357
+        ]
+      ],
+      "parts": [
+        "pulls__1__grip",
+        "pulls__1__posts"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "pulls__2__posts",
           "pulls__2__grip",
@@ -76,10 +96,6 @@
         ]
       ],
       "parts": [
-        "pulls__0__grip",
-        "pulls__0__posts",
-        "pulls__1__grip",
-        "pulls__1__posts",
         "pulls__2__grip",
         "pulls__2__posts"
       ],

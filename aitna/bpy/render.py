@@ -3154,7 +3154,7 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
         keep(R.seam_advisories(static_objs, related))
         keep(clash_advisories(sd, objs,               # motion-swept pass-through:
                               reachable=(tier >= 3)))  # mech = the whole DOF box
-    if not E.EVAL_SKIPS:
+    if not E.EVAL_SKIPS and not PK.has_picks(parse(src)):     # a row can be of another option
         ran = {"standard", "animation"} if tier >= 2 else {"standard"}
         out.extend(unused_rows(raw, src, ran, {n["code"] for n in NOT_RUN}))
     return out

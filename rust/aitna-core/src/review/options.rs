@@ -135,4 +135,20 @@ mod tests {
         assert_eq!(out[0].option, "pin");
         assert!(out[0].advisories.iter().all(|a| a.code != "W-OVERLAP"));
     }
+
+    #[test]
+    fn a_directive_for_another_option_is_not_an_unused_one() {
+        let none = Resolver::default();
+        let codes = |src: &str| {
+            let t = Target {
+                src, path: "model.aitna", shape: None, values: "", base_dir: None, resolver: &none,
+                tier: Tier::Animation, opts: Options::default(),
+            };
+            t.build().unwrap().into_iter().map(|a| a.code).collect::<Vec<_>>()
+        };
+        let src = SRC.replace("part a = p", "part a = p  # aitna-ignore: W-OVERLAP");
+        assert!(!codes(&src).contains(&"W-IGNORE".to_string()));
+        let plain = src.replace("  param p: Solid in <pin, bar> = pin\n", "").replace("= p ", "= pin ");
+        assert!(codes(&plain).contains(&"W-IGNORE".to_string()));
+    }
 }

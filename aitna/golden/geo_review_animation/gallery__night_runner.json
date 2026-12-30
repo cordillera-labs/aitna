@@ -960,355 +960,35 @@
       "code": "W-OVERLAP",
       "pairs": [
         [
-          "tub",
-          "wells",
-          0.053250014859185874
-        ],
-        [
-          "wheel_rear_left__brake_disc",
-          "wheel_rear_left__caliper",
-          0.025000035809611566
-        ],
-        [
-          "wheel_rear_right__brake_disc",
-          "wheel_rear_right__caliper",
-          0.025000035809611566
-        ],
-        [
-          "wheel_front_right__brake_disc",
-          "wheel_front_right__caliper",
-          0.024999976437829738
-        ],
-        [
-          "wheel_front_left__brake_disc",
-          "wheel_front_left__caliper",
-          0.024999976437527757
-        ],
-        [
-          "tub",
-          "diffuser_fins",
-          0.024750828278848135
-        ],
-        [
-          "tub",
-          "intake_core",
-          0.020299970907590514
-        ],
-        [
-          "tub",
-          "splitter",
-          0.018000006280974392
-        ],
-        [
-          "rear_wing__foils",
-          "rear_wing__supports",
-          0.014315776110469542
-        ],
-        [
-          "tub",
-          "carbon_trim",
-          0.013538956595483478
-        ],
-        [
-          "wheel_rear_left__tire",
-          "wheel_rear_left__rim_barrel",
-          0.011738846668320922
-        ],
-        [
-          "wheel_rear_right__tire",
-          "wheel_rear_right__rim_barrel",
-          0.011738839565219771
-        ],
-        [
-          "wheel_front_left__tire",
-          "wheel_front_left__rim_barrel",
-          0.009634707768763906
-        ],
-        [
-          "wheel_front_right__tire",
-          "wheel_front_right__rim_barrel",
-          0.009634707768763906
-        ],
-        [
-          "body_sides",
-          "carbon_trim",
-          0.008908903687402818
-        ],
-        [
-          "body_sides",
-          "intake_core",
-          0.007750004627308761
-        ],
-        [
-          "body_sides",
-          "seams",
-          0.007562998120263202
-        ],
-        [
-          "body_sides",
-          "skirts",
-          0.006921263960435237
-        ],
-        [
-          "intake",
-          "rear_wing__supports",
-          0.0067804485086055116
-        ],
-        [
-          "vent_blades",
-          "rear_wing__supports",
-          0.006744983752220989
-        ],
-        [
-          "body_shell",
-          "rear_wing__supports",
-          0.0067044820073568455
-        ],
-        [
-          "wheel_front_left__hub",
-          "wheel_front_left__spokes__bars",
-          0.0064583753712496
-        ],
-        [
-          "wheel_front_right__hub",
-          "wheel_front_right__spokes__bars",
-          0.0064583753712496
-        ],
-        [
-          "body_shell",
-          "glazing",
-          0.0060024428375550646
-        ],
-        [
-          "carbon_trim",
-          "diffuser_fins",
-          0.006000012232770135
-        ],
-        [
-          "body_shell",
-          "vent_blades",
-          0.005999835324255349
-        ],
-        [
-          "body_sides",
-          "glazing",
-          0.005999823004277768
-        ],
-        [
           "carbon_trim",
           "afterburners",
           0.005998175761751203
-        ],
-        [
-          "body_shell",
-          "canopy_shell",
-          0.005996325221408636
-        ],
-        [
-          "body_sides",
-          "pods",
-          0.005994933682749115
-        ],
-        [
-          "body_sides",
-          "gloss_band",
-          0.005992059026749189
-        ],
-        [
-          "body_shell",
-          "body_sides",
-          0.005923371295155035
-        ],
-        [
-          "body_sides",
-          "intake_blades",
-          0.005813140546139847
-        ],
-        [
-          "wheel_rear_right__hub",
-          "wheel_rear_right__spokes__bars",
-          0.005812902040014688
-        ],
-        [
-          "wheel_rear_left__hub",
-          "wheel_rear_left__spokes__bars",
-          0.005812874189821511
-        ],
-        [
-          "wheel_front_left__rim_barrel",
-          "wheel_front_left__spokes__bars",
-          0.005795179951266537
-        ],
-        [
-          "wheel_front_right__rim_barrel",
-          "wheel_front_right__spokes__bars",
-          0.005795179951266537
-        ],
-        [
-          "wheel_rear_left__rim_barrel",
-          "wheel_rear_left__rim_light",
-          0.005541898279849111
-        ],
-        [
-          "wheel_rear_right__rim_barrel",
-          "wheel_rear_right__rim_light",
-          0.005541898279849111
-        ],
-        [
-          "body_shell",
-          "seams",
-          0.005459982069923241
-        ],
-        [
-          "wheel_front_left__rim_barrel",
-          "wheel_front_left__rim_light",
-          0.005434207116055494
-        ],
-        [
-          "wheel_front_right__rim_barrel",
-          "wheel_front_right__rim_light",
-          0.0054341937896211345
-        ],
-        [
-          "body_sides",
-          "wells",
-          0.005409849261096731
-        ],
-        [
-          "carbon_trim",
-          "exhausts",
-          0.0051961542225352235
-        ],
-        [
-          "wells",
-          "seams",
-          0.00518403500900855
-        ],
-        [
-          "wheel_rear_right__rim_barrel",
-          "wheel_rear_right__spokes__bars",
-          0.005108518555552333
-        ],
-        [
-          "wheel_rear_left__rim_barrel",
-          "wheel_rear_left__spokes__bars",
-          0.005108503656233084
-        ],
-        [
-          "rear_wing__foils",
-          "rear_wing__endplates",
-          0.0049999952131542895
-        ],
+        ]
+      ],
+      "parts": [
+        "afterburners",
+        "carbon_trim"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "exhausts",
           "afterburners",
           0.004999995207558759
-        ],
-        [
-          "seams",
-          "neon",
-          0.004715514002889125
-        ],
-        [
-          "skirts",
-          "seams",
-          0.004630842304695399
-        ],
-        [
-          "body_sides",
-          "neon",
-          0.004269677525030729
-        ],
-        [
-          "gloss_band",
-          "tail_lamps",
-          0.004191300309507718
-        ],
-        [
-          "body_sides",
-          "intake",
-          0.004132904192760197
-        ],
-        [
-          "gloss_band",
-          "seams",
-          0.004059697350845266
-        ],
-        [
-          "glazing",
-          "canopy_shell",
-          0.003990358275653935
-        ],
-        [
-          "glazing",
-          "vent_blades",
-          0.003969402737890182
-        ],
-        [
-          "glazing",
-          "intake",
-          0.0039370415795741374
-        ],
-        [
-          "carbon_trim",
-          "wells",
-          0.0034146137600690016
-        ],
-        [
-          "wheel_rear_left__rim_barrel",
-          "wheel_rear_left__back_plate",
-          0.0031981124591213246
-        ],
-        [
-          "wheel_rear_right__rim_barrel",
-          "wheel_rear_right__back_plate",
-          0.0031981124591213246
-        ],
-        [
-          "wheel_front_left__rim_barrel",
-          "wheel_front_left__back_plate",
-          0.0031967949749322436
-        ],
-        [
-          "wheel_front_right__rim_barrel",
-          "wheel_front_right__back_plate",
-          0.0031967949749322436
-        ],
-        [
-          "gloss_band",
-          "intake_blades",
-          0.0029999877087903124
-        ],
-        [
-          "canopy_shell",
-          "vent_blades",
-          0.002998804269764815
-        ],
-        [
-          "canopy_shell",
-          "intake",
-          0.0029894763962693646
-        ],
-        [
-          "rear_wing__foils",
-          "rear_wing__wing_light",
-          0.002127207202383114
-        ],
-        [
-          "carbon_trim",
-          "splitter",
-          0.001636639272067829
-        ],
-        [
-          "intake_core",
-          "neon",
-          0.0011110901832580566
-        ],
-        [
-          "skirts",
-          "intake_core",
-          0.0010090783014392152
-        ],
+        ]
+      ],
+      "parts": [
+        "afterburners",
+        "exhausts"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "intake",
           "afterburners",
@@ -1317,61 +997,1026 @@
       ],
       "parts": [
         "afterburners",
+        "intake"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "body_shell",
+          "body_sides",
+          0.005923371295155035
+        ]
+      ],
+      "parts": [
         "body_shell",
+        "body_sides"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "body_shell",
+          "canopy_shell",
+          0.005996325221408636
+        ]
+      ],
+      "parts": [
+        "body_shell",
+        "canopy_shell"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "body_shell",
+          "glazing",
+          0.0060024428375550646
+        ]
+      ],
+      "parts": [
+        "body_shell",
+        "glazing"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "body_shell",
+          "rear_wing__supports",
+          0.0067044820073568455
+        ]
+      ],
+      "parts": [
+        "body_shell",
+        "rear_wing__supports"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "body_shell",
+          "seams",
+          0.005459982069923241
+        ]
+      ],
+      "parts": [
+        "body_shell",
+        "seams"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "body_shell",
+          "vent_blades",
+          0.005999835324255349
+        ]
+      ],
+      "parts": [
+        "body_shell",
+        "vent_blades"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "body_sides",
+          "carbon_trim",
+          0.008908903687402818
+        ]
+      ],
+      "parts": [
         "body_sides",
+        "carbon_trim"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "body_sides",
+          "glazing",
+          0.005999823004277768
+        ]
+      ],
+      "parts": [
+        "body_sides",
+        "glazing"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "body_sides",
+          "gloss_band",
+          0.005992059026749189
+        ]
+      ],
+      "parts": [
+        "body_sides",
+        "gloss_band"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "body_sides",
+          "intake",
+          0.004132904192760197
+        ]
+      ],
+      "parts": [
+        "body_sides",
+        "intake"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "body_sides",
+          "intake_blades",
+          0.005813140546139847
+        ]
+      ],
+      "parts": [
+        "body_sides",
+        "intake_blades"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "body_sides",
+          "intake_core",
+          0.007750004627308761
+        ]
+      ],
+      "parts": [
+        "body_sides",
+        "intake_core"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "body_sides",
+          "neon",
+          0.004269677525030729
+        ]
+      ],
+      "parts": [
+        "body_sides",
+        "neon"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "body_sides",
+          "pods",
+          0.005994933682749115
+        ]
+      ],
+      "parts": [
+        "body_sides",
+        "pods"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "body_sides",
+          "seams",
+          0.007562998120263202
+        ]
+      ],
+      "parts": [
+        "body_sides",
+        "seams"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "body_sides",
+          "skirts",
+          0.006921263960435237
+        ]
+      ],
+      "parts": [
+        "body_sides",
+        "skirts"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "body_sides",
+          "wells",
+          0.005409849261096731
+        ]
+      ],
+      "parts": [
+        "body_sides",
+        "wells"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "glazing",
+          "canopy_shell",
+          0.003990358275653935
+        ]
+      ],
+      "parts": [
         "canopy_shell",
+        "glazing"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "canopy_shell",
+          "intake",
+          0.0029894763962693646
+        ]
+      ],
+      "parts": [
+        "canopy_shell",
+        "intake"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "canopy_shell",
+          "vent_blades",
+          0.002998804269764815
+        ]
+      ],
+      "parts": [
+        "canopy_shell",
+        "vent_blades"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "carbon_trim",
+          "diffuser_fins",
+          0.006000012232770135
+        ]
+      ],
+      "parts": [
         "carbon_trim",
+        "diffuser_fins"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "carbon_trim",
+          "exhausts",
+          0.0051961542225352235
+        ]
+      ],
+      "parts": [
+        "carbon_trim",
+        "exhausts"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "carbon_trim",
+          "splitter",
+          0.001636639272067829
+        ]
+      ],
+      "parts": [
+        "carbon_trim",
+        "splitter"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "tub",
+          "carbon_trim",
+          0.013538956595483478
+        ]
+      ],
+      "parts": [
+        "carbon_trim",
+        "tub"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "carbon_trim",
+          "wells",
+          0.0034146137600690016
+        ]
+      ],
+      "parts": [
+        "carbon_trim",
+        "wells"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "tub",
+          "diffuser_fins",
+          0.024750828278848135
+        ]
+      ],
+      "parts": [
         "diffuser_fins",
-        "exhausts",
+        "tub"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "glazing",
+          "intake",
+          0.0039370415795741374
+        ]
+      ],
+      "parts": [
         "glazing",
+        "intake"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "glazing",
+          "vent_blades",
+          0.003969402737890182
+        ]
+      ],
+      "parts": [
+        "glazing",
+        "vent_blades"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "gloss_band",
+          "intake_blades",
+          0.0029999877087903124
+        ]
+      ],
+      "parts": [
         "gloss_band",
+        "intake_blades"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "gloss_band",
+          "seams",
+          0.004059697350845266
+        ]
+      ],
+      "parts": [
+        "gloss_band",
+        "seams"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "gloss_band",
+          "tail_lamps",
+          0.004191300309507718
+        ]
+      ],
+      "parts": [
+        "gloss_band",
+        "tail_lamps"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "intake",
+          "rear_wing__supports",
+          0.0067804485086055116
+        ]
+      ],
+      "parts": [
         "intake",
-        "intake_blades",
+        "rear_wing__supports"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "intake_core",
+          "neon",
+          0.0011110901832580566
+        ]
+      ],
+      "parts": [
         "intake_core",
+        "neon"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "skirts",
+          "intake_core",
+          0.0010090783014392152
+        ]
+      ],
+      "parts": [
+        "intake_core",
+        "skirts"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "tub",
+          "intake_core",
+          0.020299970907590514
+        ]
+      ],
+      "parts": [
+        "intake_core",
+        "tub"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "seams",
+          "neon",
+          0.004715514002889125
+        ]
+      ],
+      "parts": [
         "neon",
-        "pods",
+        "seams"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "rear_wing__foils",
+          "rear_wing__endplates",
+          0.0049999952131542895
+        ]
+      ],
+      "parts": [
         "rear_wing__endplates",
+        "rear_wing__foils"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "rear_wing__foils",
+          "rear_wing__supports",
+          0.014315776110469542
+        ]
+      ],
+      "parts": [
         "rear_wing__foils",
+        "rear_wing__supports"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "rear_wing__foils",
+          "rear_wing__wing_light",
+          0.002127207202383114
+        ]
+      ],
+      "parts": [
+        "rear_wing__foils",
+        "rear_wing__wing_light"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "vent_blades",
+          "rear_wing__supports",
+          0.006744983752220989
+        ]
+      ],
+      "parts": [
         "rear_wing__supports",
-        "rear_wing__wing_light",
+        "vent_blades"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "skirts",
+          "seams",
+          0.004630842304695399
+        ]
+      ],
+      "parts": [
         "seams",
-        "skirts",
+        "skirts"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wells",
+          "seams",
+          0.00518403500900855
+        ]
+      ],
+      "parts": [
+        "seams",
+        "wells"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "tub",
+          "splitter",
+          0.018000006280974392
+        ]
+      ],
+      "parts": [
         "splitter",
-        "tail_lamps",
+        "tub"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "tub",
+          "wells",
+          0.053250014859185874
+        ]
+      ],
+      "parts": [
         "tub",
-        "vent_blades",
-        "wells",
+        "wells"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wheel_front_left__rim_barrel",
+          "wheel_front_left__back_plate",
+          0.0031967949749322436
+        ]
+      ],
+      "parts": [
         "wheel_front_left__back_plate",
+        "wheel_front_left__rim_barrel"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wheel_front_left__brake_disc",
+          "wheel_front_left__caliper",
+          0.024999976437527757
+        ]
+      ],
+      "parts": [
         "wheel_front_left__brake_disc",
-        "wheel_front_left__caliper",
+        "wheel_front_left__caliper"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wheel_front_left__hub",
+          "wheel_front_left__spokes__bars",
+          0.0064583753712496
+        ]
+      ],
+      "parts": [
         "wheel_front_left__hub",
+        "wheel_front_left__spokes__bars"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wheel_front_left__rim_barrel",
+          "wheel_front_left__rim_light",
+          0.005434207116055494
+        ]
+      ],
+      "parts": [
         "wheel_front_left__rim_barrel",
-        "wheel_front_left__rim_light",
-        "wheel_front_left__spokes__bars",
-        "wheel_front_left__tire",
+        "wheel_front_left__rim_light"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wheel_front_left__rim_barrel",
+          "wheel_front_left__spokes__bars",
+          0.005795179951266537
+        ]
+      ],
+      "parts": [
+        "wheel_front_left__rim_barrel",
+        "wheel_front_left__spokes__bars"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wheel_front_left__tire",
+          "wheel_front_left__rim_barrel",
+          0.009634707768763906
+        ]
+      ],
+      "parts": [
+        "wheel_front_left__rim_barrel",
+        "wheel_front_left__tire"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wheel_front_right__rim_barrel",
+          "wheel_front_right__back_plate",
+          0.0031967949749322436
+        ]
+      ],
+      "parts": [
         "wheel_front_right__back_plate",
+        "wheel_front_right__rim_barrel"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wheel_front_right__brake_disc",
+          "wheel_front_right__caliper",
+          0.024999976437829738
+        ]
+      ],
+      "parts": [
         "wheel_front_right__brake_disc",
-        "wheel_front_right__caliper",
+        "wheel_front_right__caliper"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wheel_front_right__hub",
+          "wheel_front_right__spokes__bars",
+          0.0064583753712496
+        ]
+      ],
+      "parts": [
         "wheel_front_right__hub",
+        "wheel_front_right__spokes__bars"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wheel_front_right__rim_barrel",
+          "wheel_front_right__rim_light",
+          0.0054341937896211345
+        ]
+      ],
+      "parts": [
         "wheel_front_right__rim_barrel",
-        "wheel_front_right__rim_light",
-        "wheel_front_right__spokes__bars",
-        "wheel_front_right__tire",
+        "wheel_front_right__rim_light"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wheel_front_right__rim_barrel",
+          "wheel_front_right__spokes__bars",
+          0.005795179951266537
+        ]
+      ],
+      "parts": [
+        "wheel_front_right__rim_barrel",
+        "wheel_front_right__spokes__bars"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wheel_front_right__tire",
+          "wheel_front_right__rim_barrel",
+          0.009634707768763906
+        ]
+      ],
+      "parts": [
+        "wheel_front_right__rim_barrel",
+        "wheel_front_right__tire"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wheel_rear_left__rim_barrel",
+          "wheel_rear_left__back_plate",
+          0.0031981124591213246
+        ]
+      ],
+      "parts": [
         "wheel_rear_left__back_plate",
+        "wheel_rear_left__rim_barrel"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wheel_rear_left__brake_disc",
+          "wheel_rear_left__caliper",
+          0.025000035809611566
+        ]
+      ],
+      "parts": [
         "wheel_rear_left__brake_disc",
-        "wheel_rear_left__caliper",
+        "wheel_rear_left__caliper"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wheel_rear_left__hub",
+          "wheel_rear_left__spokes__bars",
+          0.005812874189821511
+        ]
+      ],
+      "parts": [
         "wheel_rear_left__hub",
+        "wheel_rear_left__spokes__bars"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wheel_rear_left__rim_barrel",
+          "wheel_rear_left__rim_light",
+          0.005541898279849111
+        ]
+      ],
+      "parts": [
         "wheel_rear_left__rim_barrel",
-        "wheel_rear_left__rim_light",
-        "wheel_rear_left__spokes__bars",
-        "wheel_rear_left__tire",
+        "wheel_rear_left__rim_light"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wheel_rear_left__rim_barrel",
+          "wheel_rear_left__spokes__bars",
+          0.005108503656233084
+        ]
+      ],
+      "parts": [
+        "wheel_rear_left__rim_barrel",
+        "wheel_rear_left__spokes__bars"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wheel_rear_left__tire",
+          "wheel_rear_left__rim_barrel",
+          0.011738846668320922
+        ]
+      ],
+      "parts": [
+        "wheel_rear_left__rim_barrel",
+        "wheel_rear_left__tire"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wheel_rear_right__rim_barrel",
+          "wheel_rear_right__back_plate",
+          0.0031981124591213246
+        ]
+      ],
+      "parts": [
         "wheel_rear_right__back_plate",
+        "wheel_rear_right__rim_barrel"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wheel_rear_right__brake_disc",
+          "wheel_rear_right__caliper",
+          0.025000035809611566
+        ]
+      ],
+      "parts": [
         "wheel_rear_right__brake_disc",
-        "wheel_rear_right__caliper",
+        "wheel_rear_right__caliper"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wheel_rear_right__hub",
+          "wheel_rear_right__spokes__bars",
+          0.005812902040014688
+        ]
+      ],
+      "parts": [
         "wheel_rear_right__hub",
+        "wheel_rear_right__spokes__bars"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wheel_rear_right__rim_barrel",
+          "wheel_rear_right__rim_light",
+          0.005541898279849111
+        ]
+      ],
+      "parts": [
         "wheel_rear_right__rim_barrel",
-        "wheel_rear_right__rim_light",
-        "wheel_rear_right__spokes__bars",
+        "wheel_rear_right__rim_light"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wheel_rear_right__rim_barrel",
+          "wheel_rear_right__spokes__bars",
+          0.005108518555552333
+        ]
+      ],
+      "parts": [
+        "wheel_rear_right__rim_barrel",
+        "wheel_rear_right__spokes__bars"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wheel_rear_right__tire",
+          "wheel_rear_right__rim_barrel",
+          0.011738839565219771
+        ]
+      ],
+      "parts": [
+        "wheel_rear_right__rim_barrel",
         "wheel_rear_right__tire"
       ],
       "suppressed": false

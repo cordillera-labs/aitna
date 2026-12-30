@@ -2010,7 +2010,8 @@ statement. `diag_surface.py` compares the line with the code, so a new differenc
 1. A code of a directive that matches no row is `W-IGNORE` at the line of the directive, with the nearest code after a
    typo. `vocab.CODES` tells which command runs the rule of a code. `check` answers for the codes of the checker, and
    `review` for the codes of its tier, with no answer for a rule that is in `not_run`. After an error in the program,
-   or a review with `--params`, only a wrong code is a fact.
+   or a review with `--params`, only a wrong code is a fact. The review of a model with a pick gives no `W-IGNORE`: the row
+   can belong to another option.
 2. A directive with no code is `E-IGNORE`, and it hides nothing. In a sentence of prose the word alone is no directive.
 3. `W-OVERLAP` is one row for each PAIR of parts, so a directive on a part hides the rows of that part only. No other code
    puts two findings in one row: `W-ZFIGHT`, `W-CLASH`, `W-DETACH` and `I-SEAM` give one row for a pair, `I-LOOSE` one
