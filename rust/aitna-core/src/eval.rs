@@ -1051,7 +1051,37 @@ impl<'a> Env<'a> {
     /// and needs to follow `ease: punch_ease` back to the `let punch_ease: Ease
     /// = bezier(…)` that declares it. This is that hop.
     pub fn def_expr(&self, name: &str) -> Option<&'a Expr> {
+        if self.file_depth > 0 {
+            return self.defs_file.get(name).copied();
+        }
         self.defs.get(name).copied()
+    }
+
+    /// Run `f` on the expression that `name` binds, in the scope that it is written in.
+    /// `None` when nothing binds the name.
+    pub(crate) fn at_def<R>(&mut self, name: &str, f: impl FnOnce(&mut Self, &'a Expr) -> R) -> Option<R> {
+        let def = self.def_expr(name)?;
+        Some(self.in_scope(self.scope_of_def(name, def), |env| f(env, def)))
+    }
+
+    /// [`Env::at_def`] for `alias.name`, a binding of an imported module.
+    pub(crate) fn at_module_def<R>(
+        &mut self,
+        alias: &str,
+        name: &str,
+        f: impl FnOnce(&mut Self, &'a Expr) -> R,
+    ) -> Option<R> {
+        let def = self.module_def_expr(alias, name)?;
+        self.in_module(alias, |env| Ok(env.in_scope(Scope::File, |env| f(env, def)))).ok()
+    }
+
+    /// The scope of `expr`, which [`Env::def_expr`] gave for `name`. `defs` also holds each
+    /// file-level name that the body does not bind, and that one sees the file alone.
+    fn scope_of_def(&self, name: &str, expr: &Expr) -> Scope {
+        match self.defs_file.get(name) {
+            Some(f) if self.file_depth == 0 && std::ptr::eq(*f, expr) => Scope::File,
+            _ => Scope::Locals(0),
+        }
     }
 
     /// The declaring expression a NAME resolves to in the current scope, in
@@ -1778,7 +1808,7 @@ impl<'a> Env<'a> {
         self.dep_stack.push(HashSet::new());
         // The definition sees its own scope alone. A caller's binder or block `let`
         // can have the name of something that the definition reads.
-        let out = self.eval_in(Scope::Locals(0), expr);
+        let out = self.eval_in(self.scope_of_def(name, expr), expr);
         let frame = self.dep_stack.pop().unwrap();
         self.deps.insert(name.to_string(), frame);
         self.resolving.pop();
@@ -5434,26 +5464,20 @@ impl<'a> Env<'a> {
                     None => Value::Null,
                 };
                 // A bound list (`let tones = [a, b]` then `colours: tones`) reads
-                // the same as a literal one: follow the names to the list. Before
-                // this the arm matched only a literal `[…]`, and a bound list
-                // became empty, so the pattern lost its two tones.
-                let mut colors_expr = g("colours");
-                while let Some(Expr { kind: ExprKind::Name(id), .. }) = colors_expr {
-                    let Some(bound) = self.bound_def_expr(id) else { break };
-                    self.note_dep(id);
-                    colors_expr = Some(bound);
-                }
-                let colors = match colors_expr {
-                    Some(Expr { kind: ExprKind::List(items), .. }) => {
-                        let mut out = Vec::with_capacity(items.len());
-                        for it in items {
-                            let c = self.eval(it)?.v3()?;
-                            out.push(json!([c[0], c[1], c[2]]));
-                        }
-                        out
+                // the same as a literal one: follow the names to the list, and read its
+                // items in the scope that it is written in.
+                let mut colors = Vec::new();
+                if let Some(e) = g("colours") {
+                    let (list, at) = self.follow(e);
+                    if let ExprKind::List(items) = &list.kind {
+                        colors = self.in_scope(at, |env| {
+                            items
+                                .iter()
+                                .map(|it| env.eval(it)?.v3().map(|c| json!([c[0], c[1], c[2]])))
+                                .collect::<Result<_, String>>()
+                        })?;
                     }
-                    _ => Vec::new(),
-                };
+                }
                 let range = match g("range") {
                     Some(e) => match self.eval(e)? {
                         Val::Vec(t) if t.len() >= 2 => json!([t[0], t[1]]),

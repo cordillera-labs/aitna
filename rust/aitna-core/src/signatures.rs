@@ -433,11 +433,11 @@ pub(crate) fn fn_args_error(call: &UserCall) -> Option<String> {
 
 /// The texts of the errors of `inside:` (`vocab.py`).
 pub(crate) const INSIDE_TWICE: &str = "the material of an `inside:` has an `inside:` of its own. \
-     A part has one body: give `inside:` the material that fills it";
+     A part has one body: write the material that fills it, one with no `inside:`";
 pub(crate) const INSIDE_OF_A_FACE: &str = "`inside:` fills a part, and this target is a face, which \
-     has no inside. Write `inside:` in the finish of the part";
+     has no inside. Leave it out here, and write it on the part: `finish crate with: paint inside: pine`";
 pub(crate) const INSIDE_AND_DENSITY: &str = "a material with an `inside:` covers a part, and a cover \
-     has no weight. Give `density:` to the material of the `inside:`";
+     has no weight. Write the weight in the material under it: `inside: material(density: 510)`";
 
 /// The code and the text for a `density:` of a material that cannot be right. The unit is
 /// kg/m³ (`vocab.density_fault`).
