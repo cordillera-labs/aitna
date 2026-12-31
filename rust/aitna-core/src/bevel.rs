@@ -83,7 +83,7 @@ use std::collections::HashMap;
 
 /// The reference's `limit_method = "ANGLE"` at 40°, in radians
 /// (`realize.py::_bevel`).
-const ANGLE_LIMIT: f64 = 40.0 * core::f64::consts::PI / 180.0;
+pub(crate) const ANGLE_LIMIT: f64 = 40.0 * core::f64::consts::PI / 180.0;
 
 /// The reference floors the modifier width here (`max(1e-4, width)`).
 const WIDTH_FLOOR: f64 = 1.0e-4;
@@ -1222,7 +1222,7 @@ fn drop_noise_edges(m: &Mesh, equal: bool) -> Option<Mesh> {
 /// `m` without its needles, or `None` when it has none. A needle is a triangle whose third point
 /// lies on its longest edge, to the rounding of the kernel ([`NOISE_EDGE`]). Its normal is noise,
 /// so each of its edges can look sharp. The neighbour over the longest edge takes the point.
-fn flip_needles(m: &Mesh) -> Option<Mesh> {
+pub(crate) fn flip_needles(m: &Mesh) -> Option<Mesh> {
     let (eps, len) = (NOISE_EDGE * extent(m), |a: u32, b: u32| norm(sub(m.pos[a as usize], m.pos[b as usize])));
     // the corner opposite the longest edge, where it lies between the ends of that edge
     let needle = |t: &[u32; 3]| {

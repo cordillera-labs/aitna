@@ -346,6 +346,11 @@ pub fn severity(code: &str) -> &'static str {
     }
 }
 
+/// The `k` of the name `‹k›` of an open pick (`picks::open_name`).
+pub(crate) fn open_index(name: &str) -> Option<usize> {
+    name.strip_prefix('‹')?.strip_suffix('›')?.parse().ok()
+}
+
 /// `text` with the name of each variant changed back to the name of its shape.
 pub fn plain(text: &str) -> String {
     if !text.contains('‹') {

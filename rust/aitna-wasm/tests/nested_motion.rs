@@ -18,7 +18,7 @@ const UNIT: &str = "u = shape {
 fn moved(src: &str, overlays: &str) -> BTreeMap<String, u64> {
     let out = aitna_wasm::realize_glb_with_overlays(
         src, "s.aitna", "", overlays, None, None, None, None,
-        None, None,
+        None, None, None,
     );
     let b = out.glb();
     assert!(b.len() > 20, "{src}\n{}", out.review());
@@ -136,7 +136,7 @@ fn a_unit_with_no_line_stands_still() {
 fn tracks(src: &str, overlays: &str) -> (BTreeMap<String, Vec<f32>>, String) {
     let out = aitna_wasm::realize_glb_with_overlays(
         src, "s.aitna", "", overlays, None, None, None, None,
-        None, None,
+        None, None, None,
     );
     let b = out.glb();
     assert!(b.len() > 20, "{src}\n{}", out.review());
@@ -383,7 +383,7 @@ const GRIPPER: &str = "gripper = shape {
 
 /// Each animation of the GLB, with the nodes that have more than one key in it.
 fn clips(src: &str) -> BTreeMap<String, Vec<String>> {
-    let out = aitna_wasm::realize_glb_with_overlays(src, "s.aitna", "", "{}", None, None, None, None, None, None);
+    let out = aitna_wasm::realize_glb_with_overlays(src, "s.aitna", "", "{}", None, None, None, None, None, None, None);
     let b = out.glb();
     assert!(b.len() > 20, "{src}\n{}", out.review());
     let n = u32::from_le_bytes(b[12..16].try_into().unwrap()) as usize;
@@ -424,7 +424,7 @@ s = shape {{ part row = linear(count: 2, offset: (1, 0, 0)) of {{ arm() }} }}"
 fn a_clip_of_each_of_two_instances_cannot_move_one_param() {
     let two = |right: &str| {
         let src = format!("{GRIPPER}s = shape {{\n  param q: ratio in 0..1 = 0\n  part left = gripper()\n  part right = {right} |> move((1, 0, 0))\n  clip right_grab = {{ animate q once period: 1 }}\n}}");
-        let out = aitna_wasm::realize_glb_with_overlays(&src, "s.aitna", "", "{}", None, None, None, None, None, None);
+        let out = aitna_wasm::realize_glb_with_overlays(&src, "s.aitna", "", "{}", None, None, None, None, None, None, None);
         (src, out.glb().len() > 20, out.review().to_string())
     };
     let (_, built, why) = two("gripper()");

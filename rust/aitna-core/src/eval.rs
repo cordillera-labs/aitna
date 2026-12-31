@@ -28,7 +28,7 @@ use crate::curve;
 use crate::geo::{line_pieces, Geo, Piece};
 use crate::exactnum::{Exact, Num, NumVec};
 use crate::fn_memo::{self, FnMemo, Frame, Locals};
-use crate::link::{self, Op};
+use crate::tape::{self, Op};
 use crate::mat4::{DirLaw, Mat4};
 use crate::outline2::{self, Shape};
 use crate::relief::{self, MarkGeom};
@@ -318,18 +318,18 @@ impl Val {
     /// [`Val::as_f64`] for a number of a material, whose record keeps the mark
     /// ([`crate::link`]).
     fn out(&self) -> Result<f64, String> {
-        self.as_num().map(|n| link::out(&n))
+        self.as_num().map(|n| tape::out(&n))
     }
     /// [`Val::v3`] for a colour of a material, as [`Val::out`].
     fn colour_out(&self) -> Result<Value, String> {
         // one number is a grey colour
         if let Val::Num(n) = self {
-            let grey = link::out(n);
+            let grey = tape::out(n);
             return Ok(json!([grey, grey, grey]));
         }
         if matches!(self, Val::Vec(t) if t.count() == 3) {
             let [r, g, b] = self.v3x()?;
-            return Ok(json!([link::out(&r), link::out(&g), link::out(&b)]));
+            return Ok(json!([tape::out(&r), tape::out(&g), tape::out(&b)]));
         }
         Ok(vec_json(self.v3()?))
     }
@@ -1456,7 +1456,7 @@ impl<'a> Env<'a> {
             if let Some(c) = const_num(name) {
                 return Ok(Val::Num(c));
             }
-            return link::open_value(name).ok_or_else(|| format!("unbound name '{name}'"));
+            return tape::open_value(name).map(Val::Vec).ok_or_else(|| format!("unbound name '{name}'"));
         }
         if let Some(n) = self.binding.get(name) {
             return Ok(Val::Num(n.clone()));
@@ -1477,7 +1477,7 @@ impl<'a> Env<'a> {
         if let Some(c) = const_num(name) {
             return Ok(Val::Num(c));
         }
-        link::open_value(name).ok_or_else(|| format!("unbound name '{name}'"))
+        tape::open_value(name).map(Val::Vec).ok_or_else(|| format!("unbound name '{name}'"))
     }
 
     /// Resolve a `param` to its default value (the reference `_resolve_def` for a
@@ -5656,7 +5656,7 @@ impl<'a> Env<'a> {
                 }
                 let range = match g("range") {
                     Some(e) => match self.eval(e)? {
-                        Val::Vec(t) if t.count() >= 2 => json!([link::out(&t.num(0)), link::out(&t.num(1))]),
+                        Val::Vec(t) if t.count() >= 2 => json!([tape::out(&t.num(0)), tape::out(&t.num(1))]),
                         _ => Value::Null,
                     },
                     None => Value::Null,
@@ -5780,7 +5780,7 @@ impl<'a> Env<'a> {
     fn leaf_stretch(&mut self, head: &str, e: Option<&Expr>) -> Result<f64, String> {
         let Some(e) = e else { return Ok(1.0) };
         let s = self.eval(e)?.out()?;
-        if link::above(s, 0.0) && s.is_finite() {
+        if tape::above(s, 0.0) && s.is_finite() {
             Ok(s)
         } else {
             Err(format!("`{head} stretch:` must be more than 0"))
@@ -6860,7 +6860,7 @@ fn is_texture_val(v: &Val) -> bool {
 fn tex_arg(v: Val) -> Result<Value, String> {
     Ok(match v {
         Val::Geo(g) => serde_json::to_value(&*g).map_err(|x| x.to_string())?,
-        Val::Num(n) => json!(link::out(&n)),
+        Val::Num(n) => json!(tape::out(&n)),
         v => v.colour_out()?,
     })
 }
