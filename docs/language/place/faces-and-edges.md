@@ -44,7 +44,7 @@ named_edges = shape {
 - `edges(raw, direction: (0, 0, 1))` is all edges that go that way, and `faces(raw, normal: (0, 0, 1))` all faces that look that way.
 - `faces(part, made: bevel)` is the new faces that a `bevel` made. This gives a worn edge its own [finish](../materials/finish.md).
 - Select on the solid before the cut: `raw |> bevel(edges(raw, …), …)`.
-- **Bevel first, and drill after.** `edges(…, direction:)` also takes small sides on the rim of a round hole, and the whole bevel becomes very small.
+- `edges(…, direction:)` takes straight edges only. The rim of a round hole is one edge with no direction, so it stays sharp.
 - `boundary(face)` is the same as `∂ face`.
 
 See also: [Round or bevel the edges](../combine/round-the-edges.md), [Put a part on a face](on-a-face.md).
