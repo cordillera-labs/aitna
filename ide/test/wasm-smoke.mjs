@@ -177,7 +177,7 @@ check("the compile-loop exports are present",
   };
   const drawn = snapshot("rest", [], true);
   check("three: the first stage draws each pattern, with no raster to wait for",
-    drawn.manifest.aitna_three === 3 && drawn.manifest.textures.length === 0
+    drawn.manifest.aitna_three === 4 && drawn.manifest.textures.length === 0
     && drawn.manifest.review.omits.length === 0
     && Object.values(drawn.manifest.materials).some((m) => m.shader));
   const keys = drawn.manifest.parts.map((p) => p.geometry.key);

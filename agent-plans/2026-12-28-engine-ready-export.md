@@ -140,6 +140,38 @@ collision shape. The form for Unity needs a survey (Q3).
 A detail level is one more export at a larger `ε`. Godot makes its own levels at import
 (`generate_lods` is on by default), so this Part waits for a consumer that needs it.
 
+### Part 6 — Decals and liveries that an engine can change (UNRATIFIED, 2026-12-31)
+
+Today the GLB bakes each decal into the colour picture of its host. That is one draw, and it works in each
+reader. But a game cannot change the colour of the mark or take another mark, and a host with a pattern
+that repeats gets one large picture of its own. The mark also takes the metal and the roughness of the host
+(TECH_DEBT, "A decal in the GLB keeps the metal and the roughness of its host").
+
+glTF 2.0 has no layers of pictures in one material. Two ways exist that need no new extension from a reader:
+
+1. **`--decals layers`: each mark is its own thin mesh.** The mesh follows the faces of the host below the mark and
+   stands a small distance in front of them. Its material has a white picture with the cover as the alpha, and
+   `baseColorFactor` holds the colour. A game changes one number for another colour, and one picture for another mark.
+   The host keeps its own material, so its pattern can repeat. The mark has its own metal and roughness. Cost: at
+   least one draw for each moving group with marks, and pixels that the graphics card shades two times. All marks of one
+   moving group and one colour can share one picture and one draw.
+2. **`--variants PARAM`: each option of a named choice is in one file**, with `KHR_materials_variants`. It holds
+   only when the param changes materials alone, which the slider link of the live view decides already. Else the
+   export stops with an error. The extension has ONE flat list, so two params give each combination. Who reads it
+   (checked 2026-12-31): Unity glTFast imports it. The importer in the Godot source does not name it.
+   Unreal is not checked. A reader that does not know the extension shows the default.
+
+A custom shader with a mask of areas ("this area takes the team colour") is the usual way in a game with many
+players. glTF cannot carry that shader. The export can write the mask as a separate file and name it in the
+`aitna_*` record; this waits for a consumer that asks.
+
+Proposal: `--decals baked` stays the default, because it is the fastest to draw. `layers` and `--variants` are
+opt-in, and both can be on. The pictures of the marks and their cover are those that the live view makes for an instant
+pick, so the live view comes first.
+
+Open: Q6, the distance of the thin mesh. It must hold the rule of `W-ZFIGHT` at the view distance of the target.
+Q7, a mark over a seam of a moving group: cut at the seam, or refuse.
+
 ## 4. Where a user sets this
 
 The CLI and the IDE use the same names, the same defaults and the same code. The IDE

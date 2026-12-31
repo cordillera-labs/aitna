@@ -232,7 +232,7 @@ browser test evaluates the GLSL at the same points. The tolerance is 0.25/255 in
 largest difference over 48 cases is 1.1e-4. A second gate compares a pixel with the mean of 256 exact
 samples inside it.
 
-**No picture is a guess.** These take the bake of the GLB writer: an image leaf, a decal, a flow
+**No picture is a guess.** These take the bake of the GLB writer: an image leaf, a decal (over a plain colour, see §10.7), a flow
 trace, a tree that the export reports (`W-TEX-UNITS`, `W-TEX-SPACE`, `W-TEX-TREE`), more than 12
 leaves, and a part with more than 32 768 cells of a pattern (`shader::fits`). A slot takes the bake as
 a whole. If the driver refuses a shader, each slot does.
@@ -336,7 +336,7 @@ of `hexapod` also sets a size, `lamp_power` of `portal_harbor_crane` is in a ras
 What the tape follows: `+ − × ÷`, `neg`, `abs`, `floor`, `ceil`, `min`, `max`, `mod`, `sqrt`, the
 trigonometric functions, the numbers of a material and of a pattern, and the DOF of a hinge, a slide or a
 travel. What it refuses: a size or a place of a solid, a count, a condition, `where`, `hash`,
-`frame:`, an image, a decal, a flow trace, a choice that decides one of these, and each head that is not in the first list.
+`frame:`, an image, the look of a decal, a flow trace, a choice that decides one of these, and each head that is not in the first list.
 
 **The rule is all or nothing.** A slider is instant when the program gives EVERY number that its param
 reaches. A slider that also bends a part waits for its build, as before, so the viewport never shows one half
@@ -423,6 +423,26 @@ change or move solids, `pairs` is a count, and `slant` turns the `frame:` of a w
 This is headless Chromium with a software GPU on a shared machine with 4 cores and a load of 12, so only the ratio
 says something: the pick costs one frame. The search for the link is one compile longer than before (1.3 s
 native for this model, the worst one), and the lowerings of the witness take 1 s.
+
+### 10.7 The paint below a decal, and the pieces of a `break` (BUILT 2026-12-31)
+
+`paint` of `breakable_crate` waited for a build, because the raster of its stencil held the paint too.
+
+1. **The host of a decal is a number.** The composite of the decals is affine in the colour of the host:
+   `c = marks + (1 - cover) · host`. So the snapshot carries a picture with `marks` and `cover` (its alpha) alone, and the
+   shader adds the host (`marks` of a material, manifest version 4). The GLB keeps its one raster. This holds for a
+   host with a plain colour. A host with a texture takes the raster as before, and the look of the decal itself is refused.
+2. **The pieces take the numbers of the model.** When a slider writes numbers of materials alone, the pieces on screen
+   get the same ones (`Explosion.recolour`, `DirectScene.lend`), and nothing breaks again. The key is the name of the
+   material: one finish pass gives the names, and the model and the pieces both come from it.
+   `the_paint_of_the_crate_is_instant_on_its_pieces_too` compares the file of the pieces with the link at each option.
+3. **All or nothing.** The pieces break again, as before, when one material of the link is a pattern (a shader in
+   the model, and a raster in the file of the pieces), or when a slider of the link also moves a joint.
+4. A pick while the pieces are made is on them when they come. New pieces are made from the newest values.
+
+Measured on the page of the crate, in headless Chromium with a software GPU: 2.0 s and 4.4 s from the click to the
+painted pieces with a new break, and 0.2 to 0.5 s now, which is two frames. The paint and the stencil differ by
+rounding alone from pieces that a new break painted.
 
 ## 11. The live build: a drag of any other slider (BUILT 2026-12-30)
 
