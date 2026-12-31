@@ -1,0 +1,6 @@
+# `offset` grows a cut solid: the outer corners get round and the bore gets narrow. `offset` with no distance changes nothing.
+soft_offset_probe = shape {
+  let block: Solid = cube((0.4, 0.4, 0.4))
+  part zero = block |> offset |> move((1, 0, 0))
+  part nested = (block ∖ cyl(0.1, 0.6)) |> offset(0.04)
+}

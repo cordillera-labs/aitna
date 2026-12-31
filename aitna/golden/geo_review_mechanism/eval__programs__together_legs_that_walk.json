@@ -1,0 +1,25 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 13,
+  "ok": true,
+  "parts": [
+    "body",
+    "legs__0__0__arm",
+    "legs__0__0__shin",
+    "legs__0__1__arm",
+    "legs__0__1__shin",
+    "legs__0__2__arm",
+    "legs__0__2__shin",
+    "legs__1__0__arm",
+    "legs__1__0__shin",
+    "legs__1__1__arm",
+    "legs__1__1__shin",
+    "legs__1__2__arm",
+    "legs__1__2__shin"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/together_legs_that_walk.aitna",
+  "shape": "walker",
+  "tier": "mechanism"
+}

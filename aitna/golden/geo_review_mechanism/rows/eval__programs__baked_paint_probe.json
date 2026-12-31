@@ -1,0 +1,8 @@
+{
+  "baked": "fb7e9cb27b1c5156:4425ccaffe52bc82b44460f535d79a069dcdc14045dba8f5974cba99287fc34d",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "fb7e9cb27b1c5156:4425ccaffe52bc82b44460f535d79a069dcdc14045dba8f5974cba99287fc34d",
+  "rel": "aitna/eval/programs/baked_paint_probe.aitna"
+}

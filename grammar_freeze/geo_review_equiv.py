@@ -341,6 +341,10 @@ DIVERGENCE_REASONS = {
         "touch, which is what the source denotes. Measured on `strike_craft` "
         "(2026-12-30): the diagonals of a panel of `cores` are up to 0.01076 "
         "apart, and the reference reads overlaps of 0.00923, 0.00333 and 0.00243.",
+    "flush-cut":
+        "the reference has another solid: Blender's exact solver drops faces where a cutter ends flush with the plate "
+        "(`mesh_equiv.py`, `_FLUSH_CUT`). So the pocket of the inlay is not cut everywhere, and its rest flickers and "
+        "overlaps with the inlay. The port has the pocket.",
     "near-tie":
         "the two kernels place one deciding feature within a few parts in 1e9 "
         "of a threshold, and the rule is an ALL or an ANY quantifier over "
@@ -477,6 +481,10 @@ DIVERGENCE_REASONS = {
 HELD_WHEN_SILENT = {"shared-false-negative"}
 
 _KNOWN_STANDARD: dict[tuple[str, str, tuple[str, ...]], str] = {
+    ('aitna/eval/programs/together_border_round_an_edge.aitna', 'W-ZFIGHT', ('inlay', 'top')):
+        'flush-cut',
+    ('aitna/eval/programs/together_border_round_an_edge.aitna', 'W-ZFIGHT', ('top',)):
+        'flush-cut',
     # `truss_probe` is WRONG on both sides, so its rows stay, as
     # `shared-false-negative`. The 12 other `W-ZFIGHT` rows left the table on
     # 2026-12-31, when the port began to read the faces in float32, as the GLB holds
@@ -497,6 +505,8 @@ _KNOWN_STANDARD: dict[tuple[str, str, tuple[str, ...]], str] = {
 # `W-OVERLAP` pin listed once for both rungs would fail the standard gate the
 # day it was written. `configure_tier` therefore hands each rung its own table.
 _KNOWN_ANIMATION_ONLY: dict[tuple[str, str, tuple[str, ...]], str] = {
+    ('aitna/eval/programs/together_border_round_an_edge.aitna', 'W-OVERLAP', ('inlay', 'top')):
+        'flush-cut',
     # 2026-10-22: the `conveyor_curved` cleat pins (`W-EMPTY` in both rungs,
     # `I-HIDDEN` here), the `tower_crane` `W-FLOAT` on `base_static` and the
     # `tower_crane` `I-HIDDEN` on `beacon_housing` left the tables. The weld

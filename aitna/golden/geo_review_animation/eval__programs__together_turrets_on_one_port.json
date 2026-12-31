@@ -1,0 +1,17 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "left__barrels",
+    "left__base",
+    "plate",
+    "right__base",
+    "right__dish"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/together_turrets_on_one_port.aitna",
+  "shape": "deck",
+  "tier": "animation"
+}

@@ -1,0 +1,24 @@
+# From docs/language/together/inlay-that-breaks.md. Do not edit it here: `gen_docs_programs.py` writes it.
+let trunk: Frame = frame(origin: (0, 0.05, -0.12), normal: (1, 0.06, 0.02))
+let wander: Texture = 1.6 * remap(pattern(noise, pitch: 0.09, stretch: 5, frame: trunk), -1, 1)
+let year: Texture = smoothstep(pattern(rings, pitch: 0.011, frame: trunk, phase: wander), 0.3, 0.95)
+let fibre: Texture = smoothstep(pattern(noise, pitch: 0.0014, stretch: 30, frame: trunk), 0.42, 0.66)
+fn wood(early: Vec3, late: Vec3): Material = material(roughness: 0.4 + 0.2 * fibre,
+  base_colour: mix(early, late, mask: 0.8 * year) * (1 - 0.4 * fibre))
+
+broken_inlay = shape {
+  param pieces: count in 4..30 = 9
+  param crack: distance in 0.0005..0.03 = 0.01
+  param pattern_no: index in 0..50 = 7
+
+  let blank: Solid = cube((0.42, 0.27, 0.04))
+  let star: Solid = (quad(0.14) ∪ (quad(0.14) |> rotz(45°))) |> extrude(0.1) |> move((0, 0, 0.004))
+
+  # Break the blank first. Then cut the two woods from the same pieces.
+  let shards: Solid = weld(blank |> fracture(dist: voronoi, count: pieces, gap: crack, seed: pattern_no))
+  part board = shards ∖ star
+  part inlay = shards ∩ star
+
+  finish board with: wood((0.17, 0.075, 0.033), (0.05, 0.02, 0.01))      # walnut
+  finish inlay with: wood((0.72, 0.48, 0.26), (0.5, 0.28, 0.12))        # maple
+}
