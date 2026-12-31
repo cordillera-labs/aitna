@@ -31,7 +31,7 @@ use crate::fn_memo::{self, FnMemo, Frame, Locals};
 use crate::link::{self, Op};
 use crate::mat4::{DirLaw, Mat4};
 use crate::relief::{self, MarkGeom};
-use crate::signatures::{needs_error, call_parts, fn_args_error, lone_list_error, signature_error, strut_error, two_sizes, UserCall, LONE_LIST,
+use crate::signatures::{built_count, needs_error, call_parts, fn_args_error, lone_list_error, signature_error, strut_error, two_sizes, UserCall, LONE_LIST,
     word_error, connect_error, minus_error, INSET_SIZE, number_for_vector, rotate_axis_error, MIRROR_AXIS, WITH_STRUT,
 };
 use crate::vocab;
@@ -1010,6 +1010,15 @@ impl<'a> Env<'a> {
             }
         }
         sc
+    }
+
+    /// `units::declared_kind` of a name of the file of this shape, or of an imported one.
+    pub(crate) fn outside_kind(&self, alias: Option<&str>, name: &str) -> Option<Option<String>> {
+        let stmts = match alias {
+            None => self.file_program?,
+            Some(a) => self.mod_scopes.get(a)?.nodes,
+        };
+        crate::units::declared_kind(stmts, name)
     }
 
     /// Publish one harvested instance boundary's port record (see
@@ -3149,8 +3158,8 @@ impl<'a> Env<'a> {
         let mut items: Vec<Geo> = vec![subj_geo.clone()];
         if dist == "grid" {
             // `max(int(round(x)), 1)` — Python `round` is BANKER'S.
-            let rows = (self.named_num(named, "rows", 3.0)?.round_ties_even() as i64).max(1);
-            let cols = (self.named_num(named, "cols", 3.0)?.round_ties_even() as i64).max(1);
+            let rows = self.named_count("panel", named, "rows", 3.0)?.max(1);
+            let cols = self.named_count("panel", named, "cols", 3.0)?.max(1);
             vocab::check_copies("panel", &[rows, cols])?;
             let cw = (hi[u] - lo[u] - gap * (cols + 1) as f64) / cols as f64;
             let ch = (hi[v] - lo[v] - gap * (rows + 1) as f64) / rows as f64;
@@ -3176,7 +3185,7 @@ impl<'a> Env<'a> {
             }
             return Ok(Val::Geo(Box::new(Geo::Group { items, rig: None, stamps: vec![] })));
         }
-        let count = (self.named_num(named, "count", 16.0)?.round_ties_even() as i64).max(1);
+        let count = self.named_count("panel", named, "count", 16.0)?.max(1);
         vocab::check_copies("panel", &[count])?;
         let seed = self.named_num(named, "seed", 0.0)?;
         // `poisson` keeps its own seed distribution; ANY other non-grid word (incl.
@@ -3517,7 +3526,7 @@ impl<'a> Env<'a> {
         let ExprKind::Closure { params, body } = &arg.kind else {
             return Err("'chain' needs an `of {...}` block".into());
         };
-        let count = crate::compile::call_arg(head, 0, "count", 0.0, self)?.round_ties_even() as i64;
+        let count = built_count("chain", "count", crate::compile::call_arg(head, 0, "count", 0.0, self)?)?;
         vocab::check_copies("chain", &[count])?;
         let gap = crate::compile::call_arg(head, usize::MAX, "gap", 0.0, self)?;
         let rec_file = crate::instance_records::current_file();
@@ -3724,7 +3733,7 @@ impl<'a> Env<'a> {
             return Err(format!("E-CAP: cannot scatter on this surface — {}", ch.reason));
         }
         // count:int(round(12)); density clamped [0,1]; seed is a FLOAT (hash arg).
-        let count = self.named_num(named, "count", 12.0)?.round_ties_even() as i64;
+        let count = self.named_count("scatter", named, "count", 12.0)?;
         vocab::check_copies("scatter", &[count])?;
         let density = self.named_num(named, "density", 1.0)?.clamp(0.0, 1.0);
         let seed = self.named_num(named, "seed", 0.0)?;
@@ -3859,6 +3868,11 @@ impl<'a> Env<'a> {
             Self::flatten_val(v, &mut items)?;
         }
         Ok(items)
+    }
+
+    /// A named arg of `head` that counts things.
+    fn named_count(&mut self, head: &str, named: &[(String, Expr)], key: &str, default: f64) -> Result<i64, String> {
+        built_count(head, key, self.named_num(named, key, default)?)
     }
 
     /// A named scalar arg by colon-key (`self.named(n, key, default)`), evaluated.
@@ -4439,12 +4453,8 @@ impl<'a> Env<'a> {
                 // is an arc, and it takes no count: the checker refuses one.
                 let count = |k: &str| head == "bevel" && (k == "segments" || k == "cuts");
                 let default_seg: i64 = if head == "bevel" { 1 } else { 4 };
-                let segments = match named
-                    .iter()
-                    .find(|(k, _)| count(k))
-                    .map(|(_, e)| e)
-                {
-                    Some(e) => (self.eval(e)?.as_f64()?.round_ties_even() as i64).max(1),
+                let segments = match named.iter().find(|(k, _)| count(k)) {
+                    Some((k, e)) => built_count("bevel", k, self.eval(e)?.as_f64()?)?.max(1),
                     None => default_seg,
                 };
                 let subj = subj.geo()?;
@@ -4709,7 +4719,7 @@ impl<'a> Env<'a> {
             "ngon" => {
                 let sides = self.parg(pos, named, 0, "sides")?.as_num()?;
                 let r = self.parg(pos, named, 1, "radius")?.as_num()?;
-                prim("ngon", vec![("sides", P::I(sides.round_i64())), ("r", P::S(r))])
+                prim("ngon", vec![("sides", P::I(sides.count("ngon", "sides")?)), ("r", P::S(r))])
             }
             // `polygon [p0, p1, …]` — a filled irregular 2-D polygon
             // (`_call_polygon`, `evaluator.py:862`). The points are read in the
@@ -5240,7 +5250,7 @@ impl<'a> Env<'a> {
                 let h = self.parg(pos, named, 2, "height")?.as_num()?;
                 prim(
                     "prism",
-                    vec![("sides", P::I(sides.round_i64())), ("r", P::S(r)), ("h", P::S(h))],
+                    vec![("sides", P::I(sides.count("prism", "sides")?)), ("r", P::S(r)), ("h", P::S(h))],
                 )
             }
             // `halfspace` (`_call_halfspace`): the Solid filling the side the plane's
@@ -5715,9 +5725,7 @@ impl<'a> Env<'a> {
             Some(ExprKind::Name(id)) => id.clone(),
             _ => vocab::cell_dist(named).to_string(),
         };
-        let mut cnt = |k: &str, d: f64| {
-            self.named_num(named, k, d).map(|v| (v.round_ties_even() as i64).max(1))
-        };
+        let mut cnt = |k: &str, d: f64| self.named_count("fracture", named, k, d).map(|n| n.max(1));
         let (count, nx, ny, nz) =
             (cnt("count", 12.0)?, cnt("nx", 2.0)?, cnt("ny", 1.0)?, cnt("nz", 1.0)?);
         vocab::check_copies("fracture", &[count])?;

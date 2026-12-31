@@ -1,0 +1,25 @@
+fn when(a: index, k: index): count = max(0, 1 - abs(a - k))
+fn row(n: count, k: index): Group = linear(count: n, offset: (1, 0, 0)) of { cube(0.1 * k) }
+fn pair(n: count): count = {
+  let twice = 2 * n
+  result twice - 1
+}
+s = shape {
+  param w: distance in 1..3 = 2
+  param n: count in 1..9 = 5
+  param style: choice in <0, 1, 2> = 1
+  let m = 2 * n
+  let cells: count = ceil(w / 0.3)
+  part a = linear(count: floor(w / 0.3), offset: (0.3, 0, 0)) of { cube(0.1) }
+  part b = ring(count: m - 1, radius: 1) of { i: index -> map(count: i * 2 + 1) of { j: index -> cube(0.1) |> move((0, 0, j)) } }
+  part c = ring(count: 0.1 * 30, radius: 1) of { cube(0.1) }
+  part d = prism(6.0, 1, 1)
+  part e = ring(count: 0, radius: 1) of { cube(0.1) }
+  part f = row(floor(n / 2), n - 1)
+  part g = map(when(style, 1) * cells) of { i: index -> cube(0.1) |> move((i, 0, 0)) }
+  part h = map(min(mod(n, 3), 1)) of { i: index -> cube(0.1) |> move((i, 0, 0)) }
+  part k = map(count: n > 3) of { i: index -> cube(0.1) |> move((i, 0, 0)) }
+  let shown: Scalar = when(style, 2)
+  part l = ring(count: pair(n), radius: 2) of { cube(0.1) }
+  part q = map(count: shown * n) of { cube(0.1) }
+}

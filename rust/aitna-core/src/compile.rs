@@ -33,6 +33,7 @@ use crate::mat4::{DirLaw, Mat4};
 // drives `cyclic` (`evaluator.py:4709`).
 use crate::vecnorm::dist3;
 use crate::seat;
+use crate::signatures::built_count;
 use crate::{relations, sem, units, vocab};
 use crate::eval::{Env, Lanes, Scope, Val};
 use crate::exactnum::{self as XN, Num};
@@ -5279,7 +5280,9 @@ fn eval_direct_joints<'a>(
         // UNITS BY SORT (uses the RAW dof_kind + dof_expr, before backfill).
         let mut dof_units: Option<&str> = None;
         if travel || jkind == "slide" {
-            let (u, _) = units::decide_units(jkind, dof_kind_raw.as_deref(), dof_expr, body);
+            let (u, _) = units::decide_units(jkind, dof_kind_raw.as_deref(), dof_expr, body, &|a, n| {
+                env.outside_kind(a, n)
+            });
             dof_units = Some(u);
             if jkind == "slide" && u == "fraction" {
                 let len = (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).sqrt();
@@ -8651,7 +8654,7 @@ fn rail_stamps(rail: &Expr, call: &Expr, env: &mut Env) -> Result<Vec<Mat4>, Str
     if !ch.charted {
         return Err(format!("`linear … along`: {}", ch.reason));
     }
-    let count = call_argx(call, 0, "count", Num::int(0), env)?.round_i64();
+    let count = call_argx(call, 0, "count", Num::int(0), env)?.count("linear", "count")?;
     vocab::check_copies("linear", &[count])?;
     let arg = |k: &str| named.iter().find(|(n, _)| n == k).map(|(_, e)| e);
     let step = match pos.get(1).or_else(|| arg("offset")) {
@@ -8900,7 +8903,7 @@ pub(crate) fn combinator_stamps_ctx(
 /// 0..count, whose `Frame.mat()` = `translate(offset*k)` (identity basis). `count`
 /// is positional slot 0 / `count:`; `offset` is slot 1 / `offset:` (default origin).
 fn linear_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
-    let count = call_argx(head, 0, "count", Num::int(0), env)?.round_i64();
+    let count = call_argx(head, 0, "count", Num::int(0), env)?.count("linear", "count")?;
     vocab::check_copies("linear", &[count])?;
     let offset = call_arg_v3x(head, 1, "offset", env)?;
     // Bare `at:` (TODO decision 1, DECISIONS.md 2026-07-29) — a full 3-AXIS
@@ -8937,7 +8940,7 @@ fn linear_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
 /// `evaluator.py::_frames_for` `map` branch: `count` IDENTITY frames (every copy at
 /// the origin; the body varies by the closure's copy index only).
 fn map_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
-    let count = call_argx(head, 0, "count", Num::int(0), env)?.round_i64();
+    let count = call_argx(head, 0, "count", Num::int(0), env)?.count("map", "count")?;
     vocab::check_copies("map", &[count])?;
     // `Frame((0, 0, 0), Mat4()).mat()`: exact
     let z = Num::int(0);
@@ -8951,8 +8954,8 @@ fn map_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
 /// rot (so `Frame.mat()` = `translate(x,y,0)`). Iterate `r` outer, `c` inner.
 /// `rows`/`cols` are slot0/slot1 (default 1); `gap` is slot2/`gap:`, scalar-or-tuple.
 fn grid_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
-    let rows = call_argx(head, 0, "rows", Num::int(1), env)?.round_i64();
-    let cols = call_argx(head, 1, "cols", Num::int(1), env)?.round_i64();
+    let rows = call_argx(head, 0, "rows", Num::int(1), env)?.count("grid", "rows")?;
+    let cols = call_argx(head, 1, "cols", Num::int(1), env)?.count("grid", "cols")?;
     vocab::check_copies("grid", &[rows, cols])?;
     // gap: `_parg(2,"gap",1.0)` then `_v3` — a scalar broadcasts to `(g,g,0)`, a
     // short tuple fills to 3 with 0.0; grid reads `(gx, gy) = gap[:2]`.
@@ -9130,7 +9133,7 @@ pub(crate) fn call_arg(call: &Expr, i: usize, name: &str, default: f64, env: &mu
 /// The per-copy stamp maps for `radial/ring count:n radius:r [at:v] [start:s]`
 /// (`_frames_ring` + `Frame.mat` = `translate(pos) @ rot_z(th)`, face_out).
 fn radial_stamps(frame: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
-    let count = call_argx(frame, 0, "count", Num::int(0), env)?.round_i64();
+    let count = call_argx(frame, 0, "count", Num::int(0), env)?.count(call_head_name(frame).unwrap_or("ring"), "count")?;
     vocab::check_copies(call_head_name(frame).unwrap_or("ring"), &[count])?;
     // an omitted radius or start is the exact 0
     let radius = call_argx(frame, 1, "radius", Num::int(0), env)?;
@@ -9448,8 +9451,8 @@ fn chart_layout_grid(
     if metric {
         metric_guard(ch)?;
     }
-    let rows = call_arg(comb, 0, "rows", 1.0, env)?.round_ties_even() as i64;
-    let cols = call_arg(comb, 1, "cols", 1.0, env)?.round_ties_even() as i64;
+    let rows = built_count("grid", "rows", call_arg(comb, 0, "rows", 1.0, env)?)?;
+    let cols = built_count("grid", "cols", call_arg(comb, 1, "cols", 1.0, env)?)?;
     vocab::check_copies("grid", &[rows, cols])?;
     let (su, sv) = match named_expr(comb, "gap").or_else(|| named_expr(comb, "spread")) {
         Some(e) => split2_axis(e, env)?,
@@ -9477,7 +9480,7 @@ fn chart_count(comb: &Expr, env: &mut Env) -> Result<i64, String> {
     let Some(e) = named_expr(comb, "count").or(first) else {
         return Err(format!("'{head}' needs a count"));
     };
-    let count = val_num(env.eval(e)?)?.round_ties_even() as i64;
+    let count = built_count(head, "count", val_num(env.eval(e)?)?)?;
     vocab::check_copies(head, &[count])?;
     Ok(count)
 }
@@ -9933,7 +9936,7 @@ fn harvest_comb_level(
     let (mut stamps, count, gap) = parent_env.in_scope(comb.at, |env| {
         if is_chain {
             crate::eval::check_stamp_signature(comb.head)?;
-            let count = call_arg(comb.head, 0, "count", 0.0, env)?.round_ties_even() as i64;
+            let count = built_count("chain", "count", call_arg(comb.head, 0, "count", 0.0, env)?)?;
             vocab::check_copies("chain", &[count])?;
             let gap = call_arg(comb.head, usize::MAX, "gap", 0.0, env)?;
             return Ok::<_, String>((Vec::new(), count.max(0) as usize, gap));
