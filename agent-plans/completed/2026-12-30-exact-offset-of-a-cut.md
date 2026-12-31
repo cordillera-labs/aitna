@@ -1,8 +1,16 @@
 # The offset of a cut on a curved wall
 
-**Status:** UNRATIFIED design note. Nothing here is built. It owns the open part of AF-310 (the seam of two pipes, and a bar
-that ends in the middle of a wall) and AF-312 (the fold beside a narrow strip). `DEFERRED.md`, "The offset of the exact curve
-for `bevel` and `round`", points here.
+**Status:** RATIFIED and BUILT 2026-12-31, both kernels, as one change: `rust/aitna-core/src/bevel/sheet.rs` and `aitna/bpy/sheet.py`. The
+rulings are in `DECISIONS.md`, "A cut moves the outline of a face of the shape". This file stays for its reasons.
+
+What came out differently from the text below:
+
+- There is no unrolled wall. Each facet has its own frame, and a motion carries a point over a line (`RESEARCH.md`, "A wall of facets lies
+  flat without a map of the whole wall"). So a cone works, and a part of a ball works while the cut is small beside its facets.
+- Edges that vanish are not a second step. A lever with a wide cut has them, on the flat top of its bar.
+- `join_facets` / `_pass_facets` stay, as the fallback for a wall where the new outline does not fit.
+- A cut that ends inside a curved wall keeps the old rule and its message: at the end of a selection, or where a seam gets flatter than
+  40° (AF-482).
 
 ## 1. The problem
 
