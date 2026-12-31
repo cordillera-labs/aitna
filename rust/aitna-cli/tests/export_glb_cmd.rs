@@ -1638,6 +1638,16 @@ fn a_stated_texture_size_is_the_size_of_the_picture() {
         assert_eq!(made[1].1, 512, "{rest:?}");
         assert_ne!(made[0].1, 512, "{rest:?}");
     }
+    // a budget for all: the fine noise is worth more, so the coarse one goes down first
+    let memory = |mb: &str| widths(&["--texture-memory", mb, "--merge", "none"]);
+    assert_eq!(memory("128MB"), widths(&["--merge", "none"]));
+    let small = memory("2MB");
+    assert!(
+        small[0].1 >= small[1].1 && small[1].1 < memory("128MB")[1].1,
+        "{small:?}"
+    );
+    let (ok, _) = export(&["--texture-memory", "1MB", "--texture-size", "fine=1024"]);
+    assert!(ok, "an exact size counts, and stays");
     for (args, says) in [
         (
             &["--texture-size", "corse=512"][..],
@@ -1657,6 +1667,11 @@ fn a_stated_texture_size_is_the_size_of_the_picture() {
         (
             &["--texture-size", "fine=2048", "--max-texture-size", "1024"],
             "above --max-texture-size 1024",
+        ),
+        (&["--texture-memory", "64"], "a number with its unit"),
+        (
+            &["--texture-memory", "64MB", "--texture-size", "512"],
+            "nothing to choose",
         ),
         (
             &["--texel-size", "1mm", "--max-texture-size", "1024"],

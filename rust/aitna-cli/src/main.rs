@@ -2299,7 +2299,7 @@ fn check_errors(src: &str, path: &str) -> Vec<serde_json::Value> {
 
 fn cmd_export(args: &[String]) -> ExitCode {
     if args.first().map(String::as_str) != Some("glb") {
-        eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size N | MATERIAL=N ...] [--max-texture-size N] [--texel-size LENGTH] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--geometry-detail low|standard|high] [--texture-detail low|standard|high] [--merge parts|all|none] [--force] [--allow-partial] [--json] [--timings[=PATH]]");
+        eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size N | MATERIAL=N ...] [--max-texture-size N] [--texture-memory 64MB] [--texel-size LENGTH] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--geometry-detail low|standard|high] [--texture-detail low|standard|high] [--merge parts|all|none] [--force] [--allow-partial] [--json] [--timings[=PATH]]");
         return ExitCode::from(2);
     }
     let args = match Args::read("export glb", &args[1..]) {
@@ -2307,7 +2307,7 @@ fn cmd_export(args: &[String]) -> ExitCode {
         Err(code) => return code,
     };
     if args.help {
-        eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size N | MATERIAL=N ...] [--max-texture-size N] [--texel-size LENGTH] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--geometry-detail low|standard|high] [--texture-detail low|standard|high] [--merge parts|all|none] [--force] [--allow-partial] [--json] [--timings[=PATH]]\n\n\
+        eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size N | MATERIAL=N ...] [--max-texture-size N] [--texture-memory 64MB] [--texel-size LENGTH] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--geometry-detail low|standard|high] [--texture-detail low|standard|high] [--merge parts|all|none] [--force] [--allow-partial] [--json] [--timings[=PATH]]\n\n\
              The export stops when an image that the model uses does not load, when a\n\
              part cannot be written, and when the source has an error.\n  \
              --force          export without the images (the missing-texture marker shows), or\n                   \
@@ -2333,7 +2333,10 @@ fn cmd_export(args: &[String]) -> ExitCode {
              program. Give it once for each material. It goes before the plain size, before --texel-size\n\
              and before --texture-detail. No budget makes a size that you give smaller. A picture with\n\
              `image:` keeps its size, and a plain colour has no picture.\n\
-             --max-texture-size 1024 is a limit for the sizes that the export chooses.\n\n\
+             --max-texture-size 1024 is a limit for the sizes that the export chooses.\n\
+             --texture-memory 64MB is the graphics memory of all pictures of solid patterns together. The\n\
+             default is 128MB, and 64MB for a game engine. The material that loses the least detail gets\n\
+             a smaller picture first.\n\n\
              --merge says which parts of the model share one mesh, so that an engine gets few\n\
              draws. A part never merges across a joint, and equal materials become one.\n  \
              parts  the copies inside one named part (the default). A large copy stays apart,\n         \
@@ -2445,6 +2448,12 @@ fn cmd_export(args: &[String]) -> ExitCode {
             "name": name,
             "channels": channels.split(',').filter(|c| !c.is_empty()).collect::<Vec<_>>()
         }));
+    }
+    if let Some(text) = args.value("--texture-memory") {
+        match aitna_core::texture_sizes::memory(text) {
+            Ok(n) => sizes.memory = Some(n),
+            Err(e) => return refuse(format!("--texture-memory: {e}")),
+        }
     }
     if let Some(d) = texel {
         if sizes.all != Default::default() {
@@ -2864,10 +2873,20 @@ fn budget_line(bake: &serde_json::Value, timings: &str) -> Option<String> {
         held += &format!("; the budget holds back {}", cut.join(", "));
     }
     if !held.is_empty() {
-        held += ". For more detail, give the size of the material: --texture-size NAME=2048";
+        let first = &b["refused"][0];
+        let name = aitna_core::texture_sizes::written_name(first["material"].as_str().unwrap_or(""));
+        held += &format!(
+            ". For more detail, give the material its size, as in --texture-size {name}={}, or give more \
+             memory: --texture-memory 512MB",
+            first["size"]
+        );
     }
     if b["memory"].as_u64() > b["memory_limit"].as_u64() {
-        held += "; that is over the budget, because the export keeps the sizes that you gave";
+        held += if bake.get("requested_sizes").is_some() || bake["mode"] == "exact" {
+            "; that is over the budget, because the export keeps the sizes that you gave"
+        } else {
+            "; that is over the budget: the pictures cannot be smaller"
+        };
     }
     Some(format!(
         "textures of solid patterns: {:.0} of {:.0} MB of graphics memory, about {:.1} of {:.0} MB in the \

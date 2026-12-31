@@ -31,6 +31,7 @@ The export prints how much it used: `textures of solid patterns: 5 of 128 MB of 
 | one material very sharp | `--texture-size walnut=4096`, with the name of the material. Give it once for each material |
 | one size for each picture | `--texture-size 1024`: 256, 512, 1024, 2048, 4096 or 8192 |
 | no picture above a size: a phone, a store | `--max-texture-size 1024` |
+| a limit of the graphics memory for the whole model | `--texture-memory 64MB`: `MB` or `GB` |
 | the same sharpness on each part | `--texel-size 0.2mm`: the size of one point of the picture on the part. Write the unit |
 | a file for a game engine | `--target unity`, `unreal` or `godot`: a lower limit |
 
@@ -41,6 +42,8 @@ The export prints how much it used: `textures of solid patterns: 5 of 128 MB of 
 - **`--texture-size` is exact.** No limit makes the picture smaller. The report says when the total is over the limit.
 - A size for one material goes before each other option: `--texture-size walnut=4096 --texture-detail low` makes the rest small.
 - `--texture-size 1024` and `--texel-size` give each size, so `--texture-detail` with one of them is an error.
+- **`--texture-memory` takes the detail that costs the least.** The material that loses the least gets a smaller picture first. The report names each one that loses a visible detail.
+- That memory counts the patterns that go through a solid. A pattern that repeats along a surface and a picture with `image:` come on top.
 - The editor makes pictures up to 4096. Use the command for 8192.
 - The detail changes the patterns that go through a solid. A pattern that repeats along a surface (`uv: chart`) and a picture (`image:`) keep their size.
 - The export panel of the editor has the same choice: **Texture detail**.

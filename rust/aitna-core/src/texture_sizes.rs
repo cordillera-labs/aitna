@@ -21,6 +21,9 @@ pub struct TextureSizes {
     pub own: BTreeMap<String, u32>,
     /// The largest side of an AUTOMATIC raster (`--max-texture-size`).
     pub max: Option<u32>,
+    /// The graphics memory of the automatic rasters and of the exact ones together, in bytes
+    /// (`--texture-memory`). It takes the place of the budget of the target.
+    pub memory: Option<u64>,
 }
 
 impl TextureSizes {
@@ -58,6 +61,15 @@ impl TextureSizes {
                 ));
             }
         }
+        if self.memory.is_some() && !matches!(self.all, TexRes::Auto) {
+            let what = match self.all {
+                TexRes::Texel(_) => "--texel-size gives".to_string(),
+                _ => "--texture-size for all gives".to_string(),
+            };
+            return Some(format!(
+                "{what} the size of each picture, so --texture-memory has nothing to choose. Give one of them"
+            ));
+        }
         match self.all {
             TexRes::Exact(n) if detail => Some(format!(
                 "--texture-size {n} gives the size of each picture, so --texture-detail has nothing to choose. \
@@ -91,8 +103,8 @@ impl TextureSizes {
         })
     }
 
-    /// The option of the browser: `{"size": 1024, "sizes": {"walnut": 2048}, "max": 2048}`, each key
-    /// optional.
+    /// The option of the browser: `{"size": 1024, "sizes": {"walnut": 2048}, "max": 2048,
+    /// "memory": "64MB"}`, each key optional.
     pub fn from_json(text: Option<&str>) -> Result<TextureSizes, String> {
         let Some(text) = text.filter(|t| !t.is_empty()) else {
             return Ok(TextureSizes::default());
@@ -106,6 +118,7 @@ impl TextureSizes {
             match key.as_str() {
                 "size" => out.all = TexRes::Exact(side(key, v)?),
                 "max" => out.max = Some(side(key, v)?),
+                "memory" => out.memory = Some(memory(v.as_str().unwrap_or(""))?),
                 "sizes" => {
                     for (name, n) in v.as_object().ok_or("textures: `sizes` must be an object")? {
                         out.own.insert(name.clone(), side(name, n)?);
@@ -122,6 +135,20 @@ impl From<TexRes> for TextureSizes {
     fn from(all: TexRes) -> Self {
         TextureSizes { all, ..Default::default() }
     }
+}
+
+/// The bytes of `64MB` or `1.5GB`. The unit is needed, so that nobody writes bytes for megabytes.
+pub fn memory(text: &str) -> Result<u64, String> {
+    let units = [("MB", 20), ("GB", 30)];
+    let read = |(unit, power): (&str, i32)| {
+        let n = text.strip_suffix(unit)?.trim().parse::<f64>().ok()?;
+        Some(n * f64::from(1 << power))
+    };
+    let bytes = units.into_iter().find_map(read);
+    let bytes = bytes.filter(|b| (1048576.0..=68719476736.0).contains(b));
+    bytes.map(|b| b as u64).ok_or_else(|| {
+        format!("the texture memory needs a number with its unit, from 1MB to 64GB, for example 64MB, not {text:?}")
+    })
 }
 
 /// `256, 512, 1024, 2048, 4096 or 8192`
@@ -173,6 +200,12 @@ mod tests {
         ] {
             let why = of(text).refused(detail).unwrap_or_default();
             assert!(why.contains(says), "{text}: {why}");
+        }
+        assert!(of(r#"{"size": 512, "memory": "64MB"}"#).refused(false).is_some());
+        assert_eq!(of(r#"{"memory": "64MB", "max": 512}"#).memory, Some(64 << 20));
+        assert_eq!((memory("1.5GB"), memory("64 MB")), (Ok(3 << 29), Ok(64 << 20)));
+        for bad in ["64", "", "MB", "0MB", "-3MB", "64mb", "NaNMB", "900GB"] {
+            assert!(memory(bad).is_err(), "{bad}");
         }
         let texel = TextureSizes { max: Some(512), ..TexRes::Texel(1e-3).into() };
         assert!(texel.refused(false).is_some());

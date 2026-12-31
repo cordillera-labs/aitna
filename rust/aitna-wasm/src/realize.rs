@@ -3133,6 +3133,8 @@ struct SolidPlan {
     chooses: bool,
     /// The largest side that the author allows for an automatic raster.
     max: Option<u32>,
+    /// The graphics memory that the author gives, in place of the one of the target.
+    memory: Option<u64>,
     /// The bake of each group.
     cache: HashMap<String, std::sync::Arc<SolidCore>>,
     /// The finished bakes, by slot name.
@@ -3481,6 +3483,7 @@ fn solid_plan(
         n_parts: parts.len(),
         chooses: sizes.all.chooses(),
         max: sizes.max,
+        memory: sizes.memory,
         cache: HashMap::new(),
         out: HashMap::new(),
         diagonal: (0..3)
@@ -3503,8 +3506,12 @@ impl SolidPlan {
         if self.chosen.is_some() || !self.chooses {
             return;
         }
+        let memory = self.memory.unwrap_or(self.budget.memory);
         let budget = rb::Budget {
             side: self.budget.side.min(self.max.unwrap_or(u32::MAX)),
+            memory,
+            // more memory gives a larger file too, or the file would hold the detail back
+            file: self.budget.file.max(memory / rb::FILE_SHARE),
             ..self.budget
         };
         self.budget = budget;
@@ -3512,10 +3519,11 @@ impl SolidPlan {
         struct Row<'a> {
             name: &'a String,
             /// From the smallest. `first` is the size that the patterns ask for; those above it
-            /// are [`atlas::Atlas::grown`].
+            /// are [`atlas::Atlas::grown`]. `start` is the size before the budget speaks.
             layouts: Vec<atlas::Atlas>,
             levels: Vec<rb::Level>,
             first: usize,
+            start: usize,
         }
         let mut rows: Vec<Row> = Vec::new();
         // the slot of each group that pays for its bake: the first one that waits
@@ -3624,6 +3632,7 @@ impl SolidPlan {
                 name,
                 levels: vec![level(&lay)],
                 first: 0,
+                start: 0,
                 layouts: vec![lay],
             };
             if budget.shrinks && !settled {
@@ -3643,6 +3652,19 @@ impl SolidPlan {
                     row.layouts.insert(0, lay);
                     row.first += 1;
                 }
+            }
+            // smaller sizes that lose detail: only a memory that the author gives asks for them
+            while self.memory.is_some() && !settled {
+                let size = row.layouts[0].size / 2;
+                if size < atlas::MIN_PX {
+                    break;
+                }
+                let mut lay = atlas::Atlas::layout_sketch(&charts, &ask.density, Some(size), size);
+                lay.pattern_held = (lay.scale / need).min(1.0);
+                row.levels.insert(0, level(&lay));
+                row.layouts.insert(0, lay);
+                row.first += 1;
+                row.start += 1;
             }
             while !settled
                 && row.levels.last().is_some_and(|l| l.loss > budget.loss)
@@ -3672,7 +3694,8 @@ impl SolidPlan {
             }
         }
         let levels: Vec<Vec<rb::Level>> = rows.iter().map(|r| r.levels.clone()).collect();
-        let spent = rb::spend(&levels, &budget);
+        let start: Vec<usize> = rows.iter().map(|r| r.start).collect();
+        let spent = rb::spend_from(&levels, &start, &budget);
         let mut out = Chosen {
             layouts: HashMap::new(),
             loss: BTreeMap::new(),
@@ -5547,6 +5570,7 @@ fn build_glb(
             "file_limit": limit.file,
             "side_limit": limit.side,
             "requested": sizes.max,
+            "requested_memory": sizes.memory,
             "refused": refused.collect::<Vec<_>>(),
         })
     });
