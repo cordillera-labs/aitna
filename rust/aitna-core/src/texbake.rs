@@ -1317,6 +1317,17 @@ impl DecalSheet {
         }
     }
 
+    /// The sheet as a picture: `paint` as sRGB, and `1 - keep` as the alpha. So a viewer
+    /// shows `rgb + (1 - alpha) · host`, and the host can change with no new raster.
+    pub fn png(&self) -> Vec<u8> {
+        let mut px = Vec::with_capacity(4 * self.texels.len());
+        for (paint, keep) in &self.texels {
+            px.extend(paint.map(srgb));
+            px.push(((1.0 - keep).clamp(0.0, 1.0) * 255.0).round() as u8);
+        }
+        png::encode_rgba8(self.px as u32, self.px as u32, &px)
+    }
+
     /// The colour at the raster coordinate `uv`, `v` down, over a host of the colour `host`.
     /// Outside the raster there is only the host.
     pub fn over(&self, uv: [f64; 2], host: [f64; 3]) -> [f64; 3] {

@@ -12,8 +12,13 @@
  * slider of a param makes no queue: it shows the pieces of some of the values on the way, and
  * then those of the last one.
  *
- * The seam to the renderer is small: `scene`, `request`, `cancel` and `restOf` of the design on
- * screen, and the calls `program`, `idle`, `frame` and `hits`. This module knows no build and no pose engine.
+ * A change of the numbers of materials alone (`shared/instant.js`) breaks nothing again: the pieces take the
+ * numbers of the model on screen (`recolour`). The name of a material is the key. The finish pass gives the names to
+ * the whole asset, and the model and its pieces both come from that pass. If one material of the pieces cannot
+ * take its numbers, the pieces are made again.
+ *
+ * The seam to the renderer is small: `scene`, `request`, `cancel`, `restOf` and `lend` of the design on
+ * screen, and the calls `program`, `recolour`, `idle`, `frame` and `hits`. This module knows no build and no pose engine.
  */
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -25,24 +30,30 @@ const Z_UP = new THREE.Matrix4().makeRotationX(Math.PI / 2);
 const matrix = (m) => (m ? new THREE.Matrix4().set(...m) : new THREE.Matrix4());
 
 export class Explosion {
-  #scene; #changed; #request; #cancel; #restOf; #bar; #input; #note;
+  #scene; #changed; #request; #cancel; #restOf; #lend; #bar; #input; #note;
   #breaks = [];            // the parts of each `break`, as the pose engine names them
   #key = "";               // the program that they come from
   #pieces = [];            // { group, parts, rest, nodes: [{ node, home, away }] }, one for each `break`
   #made = "";              // the program of `#pieces`
-  #busy = false;
+  #count = 0;              // the requests so far, for a test
+  #busy = null;            // the program whose pieces are made now
+  #names = null;           // the materials that have other numbers than the request of `#key` gives
+  #materials = new Set();  // the materials of `#pieces`
+  #looks = 0;
 
   /**
    * `request()` resolves to the bytes of the pieces, or to `{ error }`, and `cancel()` stops it. `restOf(part)` is the
    * place where the part rests, as 16 numbers by rows, or nothing for a part that no joint moves. `changed()` says that
-   * the next frame differs, for a viewport that draws only then. `name` is the text beside the slider.
+   * the next frame differs, for a viewport that draws only then. `lend` is that of `DirectScene`. `name` is the text
+   * beside the slider.
    */
-  constructor({ scene, bar, request, cancel, restOf, changed = () => {}, name = "pieces" }) {
+  constructor({ scene, bar, request, cancel, restOf, lend = () => null, changed = () => {}, name = "pieces" }) {
     this.#scene = scene;
     this.#changed = changed;
     this.#request = request;
     this.#cancel = cancel;
     this.#restOf = restOf;
+    this.#lend = lend;
     this.#bar = bar;
     this.#input = Object.assign(document.createElement("input"),
       { type: "range", min: 0, max: 1, step: 0.01, value: 0, id: "explosion-slider" });
@@ -74,12 +85,17 @@ export class Explosion {
   state() {
     return { shown: !this.#bar.hidden, value: this.value, note: this.#note.textContent,
       pieces: this.#pieces.flatMap((b) => b.nodes.map(({ node }) => (
-        node.getWorldPosition(new THREE.Vector3()).toArray()))) };
+        node.getWorldPosition(new THREE.Vector3()).toArray()))),
+      looks: Object.fromEntries([...this.#materials].map((m) => [m.name, m.color.toArray()])), made: this.#count };
   }
 
-  /** The program of the design. `breaks` lists the parts of each `break`; `key` changes with the program. */
-  program(breaks, key) {
-    if (key === this.#key) return;
+  /**
+   * The program of the design. `breaks` lists the parts of each `break`; `key` changes with the program. `names` lists
+   * the materials whose numbers are all that differs from the last program (`InstantSliders.painted`), or it is null.
+   */
+  program(breaks, key, names = null) {
+    if (key === this.#key || this.recolour(names, key)) return;
+    this.#names = null;
     this.#breaks = breaks;
     this.#key = key;
     this.#bar.hidden = !breaks.length;
@@ -93,6 +109,34 @@ export class Explosion {
     }
   }
 
+  /**
+   * The materials `names` of the model have new numbers, and the pieces take them. `key` is the program with these
+   * numbers. `false` when the pieces of the program are not here or cannot show that.
+   */
+  recolour(names, key = this.#key) {
+    const made = this.#made === this.#key, busy = this.#busy === this.#key;
+    if (!names || !this.#key || !(made || busy) || (made && !this.#wear(names))) return false;
+    this.#names = names;                   // the pieces on their way take them when they are here
+    if (made) this.#made = key;
+    if (busy) this.#busy = key;
+    this.#key = key;
+    this.#changed();
+    return true;
+  }
+
+  // All of the materials, or none.
+  #wear(names) {
+    const worn = [...this.#materials].filter((m) => names.includes(m.name)).map((m) => [m, m.version, this.#lend(m.name, m)]);
+    if (worn.some(([, , write]) => !write)) return false;
+    for (const [, , write] of worn) write();
+    // The x-ray view keeps copies of the materials, and a new shader needs new ones.
+    if (worn.some(([m, version]) => m.version !== version)) {
+      this.#looks++;
+      for (const { group } of this.#pieces) group.userData.look = this.#looks;
+    }
+    return true;
+  }
+
   /** The build is complete, and the author does nothing: make the pieces before anybody asks. */
   async idle() { if (this.#breaks.length) { this.#load(); await this.#work; } }
 
@@ -102,10 +146,12 @@ export class Explosion {
   }
 
   async #make() {
-    const [key, breaks] = [this.#key, this.#breaks];
+    const breaks = this.#breaks;
     const rests = breaks.map((parts) => matrix(this.#restOf(parts[0])));
-    this.#busy = true;
+    this.#busy = this.#key;
+    this.#names = null;
     this.#note.textContent = this.value ? BREAKING : "";
+    this.#count++;
     let answer;
     try {
       answer = await this.#request();
@@ -113,8 +159,9 @@ export class Explosion {
     } catch (e) {
       answer = { error: String(e?.message || e) };
     }
-    this.#busy = false;
-    const old = key !== this.#key;         // the program changed while the pieces were made
+    const key = this.#busy;
+    this.#busy = null;
+    let old = key !== this.#key;           // the program changed while the pieces were made
     if (old && (answer.error || !this.value)) {
       if (answer.root) release(answer.root);
       if (this.value) this.#load();
@@ -132,6 +179,7 @@ export class Explosion {
         return { node, home, away: home.clone().sub(middle) };
       }) };
     }).filter((b) => b.nodes.length), key);
+    if (!old && this.#names && !this.#wear(this.#names)) { old = true; this.#made = ""; }
     const count = this.#pieces.reduce((n, b) => n + b.nodes.length, 0);
     this.#note.textContent = answer.error?.slice(0, 120) ?? `${count} piece${count === 1 ? "" : "s"}`;
     this.#changed();
@@ -147,7 +195,9 @@ export class Explosion {
     }
     this.#pieces = pieces;
     this.#made = key;
+    this.#materials.clear();
     for (const { group } of pieces) {
+      group.traverse((o) => { for (const m of [o.material ?? []].flat()) this.#materials.add(m); });
       group.visible = false;
       this.#scene.add(group);
     }
@@ -187,7 +237,7 @@ function release(root) {
   root.traverse((o) => {
     o.geometry?.dispose();
     for (const m of [o.material ?? []].flat()) {
-      for (const v of Object.values(m)) if (v?.isTexture) { v.dispose(); v.source?.data?.close?.(); }
+      for (const v of Object.values(m)) if (v?.isTexture && !v.userData.lent) { v.dispose(); v.source?.data?.close?.(); }
       m.dispose();
     }
   });

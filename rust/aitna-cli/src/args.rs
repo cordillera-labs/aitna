@@ -46,6 +46,7 @@ pub fn flags(command: &str) -> &'static [(&'static str, Takes)] {
             ("--params", Value),
             ("--force", Nothing),
             ("--allow-partial", Nothing),
+            ("--merge", Value),
             ("--timings", MaybeValue),
         ],
         _ => &[],

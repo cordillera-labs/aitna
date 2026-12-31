@@ -273,6 +273,10 @@ aitna export glb aitna/eval/programs/control_console.aitna --params '{"desk_widt
 # Export with a named animation clip
 aitna export glb aitna/assets/lib/ball_socket.aitna --clip loop=wobble -o ball_socket.glb
 
+# The copies inside one named part become one mesh. `all` also joins named parts that
+# move together, and `none` keeps a node for each copy.
+aitna export glb aitna/gallery/night_runner.aitna --merge all -o night_runner.glb
+
 # How densely a clip samples the motion. The default is 24 keys for each second of
 # the clip, and 24 at least. `--keys N` is an exact count for each clip.
 aitna export glb aitna/eval/programs/tower_crane.aitna --keys-per-second 12 -o tower_crane.glb

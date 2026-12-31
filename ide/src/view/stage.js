@@ -330,10 +330,11 @@ export class View {
   }
 
   pose(time) {
-    const { mixer, root, rig, meshes } = this.model;
+    const { mixer, root, rig, meshes, joints, owner } = this.model;
     if (!this.held) {
       mixer?.setTime(time);
       if (rig) this.place(poseAt(rig, time));
+      else if (meshes && joints.length) this.place(partWorlds(joints, owner, this.dofsNow()));   // no clock: a slider moves them
     } else if (meshes) this.place(partWorlds(this.held.records, this.model.owner, this.held.dofs));
     root.updateMatrixWorld(true);
   }
@@ -455,6 +456,7 @@ export class View {
   /** Add the slider that pulls the pieces apart, in the element `bar`. `request()` gives the bytes of the pieces. */
   breaks({ bar, request, cancel = () => {}, value = 0, changed }) {
     this.pieces = new Explosion({ scene: this.scene, bar, request, cancel, restOf: () => null, name: "pull apart",
+      lend: (name, mat) => this.parts.lend(name, mat),
       changed: () => { this.shade(); this.redraw(); changed?.(); } });
     this.pieces.value = value;
     this.apart = value;
