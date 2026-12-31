@@ -1,6 +1,7 @@
 // The DIRECT viewport in the production bundle: it shows what the GLB viewport shows,
 // it writes and reads no GLB, and an edit replaces the changed part alone.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { openExample, startBrowserHarness } from "./harness.mjs";
 
@@ -137,32 +138,7 @@ test("a decal is a mask over its host: the picture of the GLB, and its colour ch
 });
 
 // Three emblems and none, a number, and a param that changes a part.
-const SQUAD = `fn is(a: Scalar, k: Scalar): Scalar = max(0, 1 - abs(a - k))
-fn one(a: Scalar, k: Scalar): count = floor(is(a, k))
-fn paint_of(k: Scalar): Vec = is(k, 0) * (0.7, 0.66, 0.56) + is(k, 1) * (0.02, 0.2, 0.21) + is(k, 2) * (0.8, 0.36, 0.01)
-fn ink_of(k: Scalar): Vec = is(k, 0) * (0.5, 0.02, 0.03) + is(k, 1) * (0.9, 0.9, 0.85) + is(k, 2) * (0.03, 0.03, 0.04)
-squad = shape {
-  param livery: index in <0, 1, 2> = 0
-  # three emblems, and none
-  param squadron: index in <0, 1, 2, 3> = 0
-  param number: index in 0..99 = 3
-  param tall: index in <1, 2> = 1
-  part wing = cube((1.4, 1, 0.2))
-  part foot = cube((0.2, 0.2, 0.2 * tall)) |> move((0, 0, -0.5))
-  surface top = planar(normal: (0, 0, 1)) on wing
-  surface plate = linear(count: 1 - one(squadron, 3), offset: 0.1) on top of { disc(0.3) ∖ disc(0.05 + 0.1 * is(squadron, 2)) }
-  surface rays = ring(count: 5 * one(squadron, 0), radius: 0.17) on top of { ngon(3, 0.08) }
-  surface bars = linear(count: 3 * one(squadron, 1), offset: 0.12) on top of { quad(0.06, 0.3) }
-  surface digits = (quad(0.02 + 0.03 * mod(number, 10), 0.1) on top) @ (30%, 85%)
-  let gold: Material = material(base_colour: (0.95, 0.72, 0.06), metallic: 0, roughness: 0.4)
-  finish wing with: material(base_colour: mix(paint_of(livery), (0.2, 0.2, 0.2), mask: smoothstep(pattern(noise, pitch: 0.2), 0.5, 0.7)),
-    metallic: 0, roughness: 0.6)
-  finish plate with: material(base_colour: ink_of(livery), metallic: 0, roughness: 0.5)
-  finish rays with: gold
-  finish bars with: gold
-  finish digits with: material(base_colour: ink_of(livery), metallic: 0, roughness: 0.5)
-}
-`;
+const SQUAD = readFileSync(new URL("../fixtures/squad.aitna", import.meta.url), "utf8");
 
 test("another emblem, no emblem and the next number are on screen before their build", async (t) => {
   const page = await harness.newPage(t);

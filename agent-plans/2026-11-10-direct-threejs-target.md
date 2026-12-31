@@ -491,13 +491,17 @@ The masks have the form that an export with layers can use: the host alone, a ma
 ### 10.9 The options of a pick, built ahead (BUILT 2026-12-31)
 
 An emblem, a hull number, or no emblem at all is another mask, so no program of numbers gives it. When the model is on screen
-and nobody waits, the worker builds the other options (`ide/shared/ahead.js`), in the editor and in the viewer. A pick then puts
+and nobody waits, the worker builds the other options (`ide/shared/ahead.js`). A pick then puts
 that build on screen: no compile, no bake. It is exact, because it is the full build of these values. The exact build
 still follows, with its link and the next options.
 
 - **What counts.** An option counts when its parts, joints and motion are those of the present model (`formOf`), so only the
   finishes differ. One compile answers that. At the first option with another shape the param is left alone.
-- **How many.** The 8 nearest options of each param, and 16 builds for one state of the model. A param `index in 0..99` has its
+- **When.** The editor does it while it is idle. The viewer waits for the reader (`LiveModel.want`): the pointer or a finger on
+  the panel, the keyboard focus in it, or the first change of a control. The param of that control comes first. A finger alone
+  does not load the compiler, because it may only scroll. So on a phone the work starts after the first change.
+- **How many.** The 8 nearest options of each param, and 16 builds in one run. When the reader goes to a param
+  that had no turn, another run starts with it. A param `index in 0..99` has its
   4 neighbours on each side. A far number takes a build as before, and its neighbours are ready after that.
 - **The memory.** 24 MB of snapshots in the page, and the oldest goes first. A snapshot leaves out what is on screen, so
   one option is 3 to 45 kB on the strike craft. It takes no memory of the GPU before the pick.
@@ -507,6 +511,11 @@ still follows, with its link and the next options.
 On the strike craft with a test plate of decals, page of the viewer, headless Chromium with a software GPU, from the
 click to the frame with the new decal: 0.83 to 1.18 s before, and 0.27 to 0.51 s now (0.73 s for the first pick, which also
 compiles a shader). The new model is in the scene after 0.09 to 0.25 s, and the rest is the time of two frames.
+
+A page that nobody touches builds no option. On a phone it sends no message to the compiler at all. With a mouse it still
+loads the compiler and makes the sliders ready, one time, 1.2 s after the page: 5.9 s of the worker for the strike craft.
+After the pointer reaches a row, its first option is ready in 1.1 to 1.6 s, and each other one takes 0.6 to 1.2 s more. A pick
+after 1.3 s on the row of the emblem is on screen in 0.40 s. A pick after 1 s is too early, and it takes the 1.0 to 1.1 s of a build.
 
 ## 11. The live build: a drag of any other slider (BUILT 2026-12-30)
 

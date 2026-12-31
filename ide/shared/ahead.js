@@ -81,7 +81,7 @@ export class Ahead {
   /**
    * Build the options that are not here yet. `skip` has the params that are instant already, `known()` gives the keys on
    * screen, and `call(op, more)` sends a message of the present generation to the worker. `isCurrent()` is false when somebody waits for the worker. The
-   * param `first` is the one that the reader moved last.
+   * param `first` is the one that the reader moved or went to last. Answers true when each option had its turn.
    */
   async fill({ program, source, path, overlays = {}, shaders, asset, params, skip, first, known, call, isCurrent }) {
     if (program !== this.#program) { this.clear(); this.#program = program; }
@@ -118,7 +118,7 @@ export class Ahead {
         this.#bytes += size;
         kept.add(key);
       }
-    }
+    }    return true;
   }
 
   #drop(key) {

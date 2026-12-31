@@ -9,13 +9,33 @@ import { chromium, devices } from "playwright-core";
 
 const OUT = fileURLToPath(new URL("../dist-site/", import.meta.url));
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".svg": "image/svg+xml" };
+// A GLB of one triangle, with no program in it.
+function triangle() {
+  const data = Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer);
+  const text = JSON.stringify({ asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }], buffers: [{ byteLength: data.length }],
+    bufferViews: [{ buffer: 0, byteLength: data.length }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: "VEC3", min: [0, 0, 0], max: [1, 1, 0] }] });
+  const json = Buffer.from(text.padEnd(Math.ceil(text.length / 4) * 4));
+  const words = (...all) => Buffer.from(new Uint32Array(all).buffer);
+  return Buffer.concat([words(0x46546c67, 2, 28 + json.length + data.length), words(json.length, 0x4e4f534a), json,
+    words(data.length, 0x004e4942), data]);
+}
+
+// A page of the test, with a program that is not in the gallery. The viewer builds it in the browser.
+const OWN = {
+  "/squad/": () => `<!doctype html><script type="module" src="/aitna-view.js"></script>
+    <link rel="icon" href="data:,"><aitna-view src="/squad.glb" source="/squad.aitna" level="sliders" view="1.5,-2,3"></aitna-view>`,
+  "/squad.glb": triangle,
+  "/squad.aitna": () => readFileSync(new URL("../test/fixtures/squad.aitna", import.meta.url)),
+};
 let server, browser, host;
 
 before(async () => {
   server = createServer((req, res) => {
     const path = decodeURIComponent(new URL(req.url, "http://x").pathname);
     try {
-      const body = readFileSync(join(OUT, path.endsWith("/") ? `${path}index.html` : path));
+      const body = OWN[path]?.() ?? readFileSync(join(OUT, path.endsWith("/") ? `${path}index.html` : path));
       res.setHeader("content-type", TYPES[path.endsWith("/") ? ".html" : extname(path)] || "application/octet-stream");
       res.end(body);
     } catch { res.statusCode = 404; res.end(); }
@@ -27,8 +47,9 @@ before(async () => {
 after(async () => { await browser?.close(); server?.close(); });
 
 // Open the page of a model and wait until its sliders are ready.
-async function open(name) {
+async function open(name, { touch = (page) => page.hover("aitna-view .panel"), script = () => {} } = {}) {
   const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+  await page.addInitScript(script);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("response", (r) => { if (r.status() >= 400) errors.push(`${r.status()} ${r.url()}`); });
@@ -51,7 +72,7 @@ async function open(name) {
     };
   });
   await page.goto(`${host}${name}/`);
-  await page.hover("aitna-view .panel");
+  await touch(page);
   await page.waitForFunction(() => seen.some((e) => e.type === "aitna-instant"), null, { timeout: 90_000 });
   await page.evaluate(() => { seen.length = 0; });
   const built = () => page.waitForFunction(() => seen.find((e) => e.type === "aitna-model" && e.final)?.changed, null, { timeout: 90_000 });
@@ -313,4 +334,60 @@ test("on a phone the picture stays above the controls, and it takes the fingers"
   });
   assert.ok(Math.abs(place.top) < 1 && place.share > 0.4 && place.share < 0.6 && place.below >= 0, JSON.stringify(place));
   await context.close();
+});
+
+test("another emblem is on screen with no work of the compiler, and a page that nobody touches prepares nothing", { timeout: 180_000 }, async () => {
+  const { page, errors, seen } = await open("squad", { touch: () => {}, script: () => {
+    // Each message to the compiler. A held one waits in the page.
+    window.sent = [];
+    window.held = null;
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (msg, transfer) {
+      const send = () => { sent.push({ op: msg.op, params: msg.params }); post.call(this, msg, transfer); };
+      if (held) held.push(send); else send();
+    };
+    window.free = () => { const all = held; held = null; all.forEach((send) => send()); };
+  } });
+  const ahead = () => page.evaluate(() => sent.filter((m) => m.op === "session_ahead").map((m) => m.params));
+  await page.waitForTimeout(2500);
+  assert.ok((await page.evaluate(() => sent.length)) > 3, "the test sees the messages");
+  assert.deepEqual(await ahead(), [], "nobody went to the controls");
+
+  await page.evaluate(() => { if (view().querySelector(".play").getAttribute("aria-label") === "Pause") view().querySelector(".play").click(); });
+
+  // the param under the pointer comes first, and the last one of the list ends the work
+  await page.hover('aitna-view .row:has(label:text-is("Number"))');
+  await page.waitForFunction(() => sent.some((m) => m.op === "session_ahead" && m.params.tall === 2), null, { timeout: 90_000 });
+  const order = (await ahead()).map((p) => Object.keys(p)[0]);
+  assert.equal(order[0], "number", order.join());
+  assert.ok(order.indexOf("squadron") > order.lastIndexOf("number"), order.join());
+  await page.waitForTimeout(500);
+
+  const still = async () => {                // the glow of the changed parts takes 1.8 s
+    await page.waitForTimeout(2500);
+    return page.evaluate(() => {
+      const canvas = document.querySelector("aitna-view").snapshot(320, 200, "#fff");
+      return [...canvas.getContext("2d").getImageData(0, 0, 320, 200).data];
+    });
+  };
+  const apart = (a, b) => a.filter((v, i) => Math.abs(v - b[i]) > 16).length;
+  const pictures = async () => (await seen()).filter((e) => e.type === "aitna-model").length;
+  const before = await still();
+  await page.evaluate(() => { seen.length = 0; held = []; set("Squadron", 1); });
+  await page.waitForFunction(() => seen.some((e) => e.type === "aitna-model"), null, { timeout: 10_000 });
+  const pick = await still();
+  assert.equal(await pictures(), 1);
+  assert.ok(apart(before, pick) > 200, "the emblem did not change");
+  await page.evaluate(() => { sent.length = 0; free(); });
+  await page.waitForFunction(() => seen.filter((e) => e.type === "aitna-model").length > 1, null, { timeout: 60_000 });
+  assert.deepEqual(await page.evaluate(() => sent.find((m) => m.op === "session_open").params), { squadron: 1 }, "the exact build follows");
+  const off = apart(pick, await still());
+  assert.ok(off < 20, `the exact build differs in ${off} values`);
+
+  // a param that changes a part waits for the compiler
+  await page.evaluate(() => { seen.length = 0; held = []; set("Tall", 1); });
+  await page.waitForTimeout(1500);
+  assert.equal(await pictures(), 0, "a build came from nowhere");
+  assert.deepEqual(errors, []);
+  await page.close();
 });

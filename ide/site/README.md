@@ -65,6 +65,7 @@ animated WebP does the same job worse: at 640 pixels and 15 frames per second it
 3. **Settle.** After the release the same model comes with its motion and its full textures.
 
 The compiler starts when the reader goes to the viewer. With a mouse it starts 1.2 s after the page.
+The other options of a pick are built only for a reader who goes to the controls (`shared/ahead.js`).
 
 The viewer shows what it does. A line runs along the top while a build works, and the text names the
 control. The parts that changed then glow through the model, because the change can lie inside, as the
