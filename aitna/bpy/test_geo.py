@@ -1354,6 +1354,14 @@ t = shape {
   joint r = hinge right to: (axis(segment((0.25, 0, 0.03), (0.25, 0, 0)))) -> b: angle in -90°..90° rest: 0
 }
 """
+CLASH_NEST = """
+t = shape {
+  param out: distance in 0..2 = REST
+  part tube = TUBE
+  part inside = box((-0.3, -0.3, 0.1), (0.3, 0.3, 0.9))
+  joint j = slide inside to: (segment((0, 0, 0), (0, 0, 1))) -> s = out
+}
+"""
 CLASH_SLIDER = """
 t = shape {
   param run: ratio in 0..1 = 0
@@ -1784,6 +1792,13 @@ def test_clash_baseline():
              "clip a = { animate l once period: 2 }\n  animate r once period: 2", "animation", False)):
         check(f"motion clash: {name}", CLASH_ARMS.replace("LINES", lines), tier,
               **{"present" if hits else "absent": ("W-CLASH",)})
+    # AF-498: the default value does not decide
+    solid = "box((-0.5, -0.5, 0), (0.5, 0.5, 1))"
+    bored = solid + " ∖ box((-0.31, -0.31, 0.05), (0.31, 0.31, 1.1))"
+    for at, tube, hit in (("0", solid, True), ("2", solid, True), ("0", bored, False)):
+        check(f"motion clash: a part that comes out of a tube from {at} ({'solid' if hit else 'bored'})",
+              CLASH_NEST.replace("REST", at).replace("TUBE", tube), "mechanism",
+              **{"present" if hit else "absent": ("W-CLASH",)})
     # both arms turn inward: 13 % of the box, and no end of one joint shows it
     check("motion clash: the samples reach the combinations of two joints",
           CLASH_SWINGS, "mechanism", present=("W-CLASH",))

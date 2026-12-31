@@ -746,6 +746,14 @@ fn review_file_envelope(
             out.mixed_poses
         );
     }
+    if !out.overlap_at_rest.is_empty() {
+        let n = out.overlap_at_rest.len();
+        eprintln!(
+            "aitna review: {rel}: {n} pair{} of parts overlap at rest, and the motion goes no deeper. A pin in its hole does \
+             that, and a wrong rest pose too: look at `overlap_at_rest` in the JSON",
+            if n == 1 { "" } else { "s" }
+        );
+    }
     if !out.not_moved.is_empty() {
         eprintln!(
             "aitna review: {rel}: not moved: {} (no joint follows them; test other values with --params)",

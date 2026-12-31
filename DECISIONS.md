@@ -5510,6 +5510,13 @@ of `rust/aitna-core/src/review/clash.rs`.
    none before, at any tier. A worker of its own runs it after the final frame, so
    no build and no check waits for it.
 
+**A part inside a SOLID that comes out is a clash (AF-498, 2026-12-31).** The baseline is the overlap at rest, because a pin sits in its hole. It
+also excused a part that is drawn fully inside a solid and slides out through the wall, and the same model with another default value had a
+`W-CLASH`. A part that is fully inside a solid is no pin: the solid has no opening. So a pose where it cuts the surface is a row (`clash.rs::escape`,
+`render.py::escape`). Measured first: "each pair that is clear in some pose" gave 25 pairs on the corpus and 7 in the gallery, 6 of them gears
+that are no fault. This rule gives 5 on the corpus, all true, and none in the gallery. A pair that crosses at rest already is still excused. The
+review gives their number, and `overlap_at_rest` in the JSON has the names.
+
 **A review states what it did not measure.** `Review::not_run` holds one row for
 each rule that the tier asks for, that has a subject, and that gave no complete
 answer: `no-source`, `budget`, `no-domain` or `error`.

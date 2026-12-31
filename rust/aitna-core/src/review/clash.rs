@@ -169,6 +169,9 @@ pub struct Clash {
     pub at: String,
     /// `at` is the rest pose, and `rest` is the penetration of the parts as drawn.
     pub still: bool,
+    /// The part that holds the other one fully at rest, when the other one comes out through
+    /// its surface ([`escape`]).
+    pub out_of: Option<String>,
 }
 
 /// One pose of the plan: the DOF of every joint, and the author's words for it.
@@ -819,6 +822,9 @@ fn models<'a>(
 pub(super) struct Swept {
     pub hits: Vec<Clash>,
     pub refused: Vec<[String; 2]>,
+    /// The pairs that overlap at rest, where no pose goes deeper: each one can be a seat, as a
+    /// pin in its hole, or a fault that the rest pose has already.
+    pub excused: Vec<[String; 2]>,
     /// The parts that do not build in another size, and why.
     pub failed: BTreeMap<String, String>,
 }
@@ -854,7 +860,7 @@ pub(super) fn sweep(
     // Cheapest first. The sort is stable, so equal costs keep the name order.
     jobs.sort_by_key(|j| j.moved);
     let mut work = 0u64;
-    let (mut hits, mut refused) = (Vec::new(), Vec::new());
+    let (mut hits, mut refused, mut excused) = (Vec::new(), Vec::new(), Vec::new());
     for j in jobs {
         let mut found: Option<(f64, usize, f64)> = None;
         let mut whole = true;
@@ -884,14 +890,32 @@ pub(super) fn sweep(
                     }
                 }
                 let (at, still) = (pose.label.clone(), pose.still);
-                hits.push(Clash { parts: j.parts, depth, rest, at, still });
+                hits.push(Clash { parts: j.parts, depth, rest, at, still, out_of: None });
             }
-            None => {}
+            None => match j.groups.iter().filter_map(|g| escape(g, &bodies[g.a], &bodies[g.b])).max_by(|x, y| x.0.total_cmp(&y.0)) {
+                Some((depth, s, first)) => {
+                    let pose = &plan.poses[s];
+                    let mut parts = j.parts;
+                    // the parts keep their order by name, and `out_of` names the outer one
+                    let out_of = Some(parts[usize::from(first)].clone());
+                    parts.sort();
+                    hits.push(Clash { parts, depth, rest: 0.0, at: pose.label.clone(), still: false, out_of });
+                }
+                None => {
+                    let sunk = |g: &Group| {
+                        g.still.is_none() && depth(&bodies[g.a].solid, &bodies[g.b].solid, &g.rel0, 0.0, true, &mut 0) > g.eps
+                    };
+                    if j.groups.iter().any(sunk) {
+                        excused.push(j.parts);
+                    }
+                }
+            },
         }
     }
+    excused.sort();
     hits.sort_by(|a, b| a.parts.cmp(&b.parts));
     refused.sort();
-    Swept { hits, refused, failed }
+    Swept { hits, refused, excused, failed }
 }
 
 /// One pose of the plan, as worlds of the parts.
@@ -1083,6 +1107,19 @@ pub(super) fn advisory(c: &Clash, tier: Tier) -> Advisory {
             ),
         };
     }
+    let when = if tier >= Tier::Mechanism { "somewhere in the DOF range" } else { "during the declared animation" };
+    if let Some(outer) = &c.out_of {
+        let inner = if outer == a { b } else { a };
+        return Advisory {
+            code: "W-CLASH".into(),
+            parts: vec![a.clone(), b.clone()],
+            msg: format!(
+                "'{inner}' is fully inside the solid '{outer}' at rest and comes out through its surface {when} (at {}, \
+                 penetrating ~{:.3}). Cut an opening into '{outer}' with `∖`, or start the motion outside of it.",
+                c.at, c.depth
+            ),
+        };
+    }
     let span = if tier >= Tier::Mechanism {
         "somewhere in their DOF range"
     } else {
@@ -1104,6 +1141,43 @@ pub(super) fn advisory(c: &Clash, tier: Tier) -> Advisory {
             c.at, c.depth
         ),
     }
+}
+
+/// The deepest pose where a part that is fully INSIDE the other one at rest comes out through
+/// its surface (AF-498): `(depth, pose, does the second part of the group hold the first)`.
+///
+/// The baseline of a pair is its overlap at rest, because a pin sits in its hole. A part that is
+/// fully inside a solid is no pin: the solid has no opening. With the rest value at the other end
+/// of the range the same motion is a clash, so the default value would decide.
+fn escape(g: &Group, a: &Body, b: &Body) -> Option<(f64, usize, bool)> {
+    let far = |s: &Island, p: Vec3| s.bvh.as_ref().and_then(|t| t.depth_beyond(s, p, -1.0)).unwrap_or(0.0) > g.eps;
+    [(a, b, true), (b, a, false)].into_iter().find_map(|(inner, outer, first)| {
+        let turn = |rel: &Mat4| if first { rel.clone() } else { rel.ortho_inverse() };
+        let (inner, outer) = (&inner.solid, &outer.solid);
+        let rest = turn(&g.rel0);
+        let (lo, hi) = moved_box(inner, &rest);
+        let boxed = (0..3).all(|k| lo[k] > outer.lo[k] && hi[k] < outer.hi[k]);
+        let held = |p: Vec3| inside(outer, p) && far(outer, p);
+        if g.still.is_some() || !boxed || !inner.verts.iter().all(|v| held(rest.xform_point(*v))) {
+            return None;
+        }
+        let mut best: Option<(f64, usize, bool)> = None;
+        for (s, rel) in &g.poses {
+            let rel = turn(rel);
+            let out = |v: &Vec3| {
+                let p = rel.xform_point(*v);
+                !inside(outer, p) && far(outer, p)
+            };
+            if inner.verts.iter().any(out) {
+                let least = best.map_or(g.eps, |b| b.0);
+                let d = depth(inner, outer, &rel, least, true, &mut 0);
+                if d > least {
+                    best = Some((d, *s, first));
+                }
+            }
+        }
+        best
+    })
 }
 
 /// The `not_run` row of the pairs that the ceiling refused.
@@ -1242,6 +1316,39 @@ mod tests {
   {lines}
 }}"
         )
+    }
+
+    /// AF-498: a part that is fully inside a SOLID and comes out is a clash from each rest value.
+    /// The same part in a bored tube, and a rod that always stands in its solid gland, are none.
+    #[test]
+    fn a_part_that_comes_out_of_a_solid_is_a_clash() {
+        let nest = |rest: &str, tube: &str| {
+            format!(
+                "t = shape {{
+  param out: distance in 0..2 = {rest}
+  part tube = {tube}
+  part inside = box((-0.3, -0.3, 0.1), (0.3, 0.3, 0.9))
+  joint j = slide inside to: (segment((0, 0, 0), (0, 0, 1))) -> s = out
+}}"
+            )
+        };
+        let solid = "box((-0.5, -0.5, 0), (0.5, 0.5, 1))";
+        for rest in ["0", "2"] {
+            let r = run(&nest(rest, solid), Tier::Mechanism, true);
+            assert_eq!((pairs(&r), r.overlap_at_rest.len()), (vec![("inside", "tube")], 0), "{rest}");
+        }
+        let msg = &run(&nest("0", solid), Tier::Mechanism, true).advisories;
+        assert!(msg.iter().any(|a| a.msg.starts_with("'inside' is fully inside the solid 'tube'")), "{msg:?}");
+        let bored = "box((-0.5, -0.5, 0), (0.5, 0.5, 1)) ∖ box((-0.31, -0.31, 0.05), (0.31, 0.31, 1.1))";
+        let r = run(&nest("0", bored), Tier::Mechanism, true);
+        assert_eq!((pairs(&r), r.overlap_at_rest.len()), (vec![], 0));
+        let rod = "t = shape {
+  part gland = box((-0.5, -0.5, 0), (0.5, 0.5, 1))
+  part rod = box((-0.1, -0.1, -2), (0.1, 0.1, 3))
+  joint j = slide rod to: (segment((0, 0, 0), (0, 0, 1))) -> s: distance in 0..1 rest: 0
+}";
+        let r = run(rod, Tier::Mechanism, true);
+        assert_eq!((pairs(&r), r.overlap_at_rest), (vec![], vec![["gland".to_string(), "rod".to_string()]]));
     }
 
     /// Two arms that meet when BOTH turn inward, in 13 % of the box. No end of one joint shows
