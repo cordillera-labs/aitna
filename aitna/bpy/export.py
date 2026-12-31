@@ -54,7 +54,9 @@ if SKILL not in sys.path:
 
 from aitna.checker import check_file  # noqa: E402
 from aitna.parser_postfreeze import parse  # noqa: E402
+from aitna import clips as CL                           # noqa: E402
 from aitna import picks as PK                           # noqa: E402
+from aitna.clips import plays_once                      # noqa: E402
 from aitna.bpy import render as RD                   # noqa: E402
 from aitna import rigmath as _rigmath                # noqa: E402
 
@@ -117,7 +119,10 @@ def _set_rate(scene, rate):
 
 def _clip_time(metas):
     """The loop of a clip of these channels, and True when the clip plays one time. That
-    clip ends with its longest channel (the twin is `anim::clip_time`)."""
+    clip ends with its longest channel (the twin is `anim::clip_time`). The lines of a clip of
+    the program have the time of that clip in `clip_time`."""
+    if metas and metas[0].get("clip_time"):
+        return metas[0]["clip_time"]
     periods = [m["period"] for m in metas if m.get("period")]
     once = bool(metas) and all(plays_once(m) for m in metas)
     return (max(periods, default=None) if once else RD._loop_timebase(periods)), once
@@ -167,15 +172,6 @@ def _restore_rest(empties, snap):
         e.rotation_euler = eul.copy()
 
 
-def plays_once(meta):
-    """Does the channel play one time? The default mode is that of
-    `rigmath.sweep_value`; the Rust writer has the same test (`anim::plays_once`)."""
-    mode = meta.get("mode")
-    if mode:
-        return mode == "once"
-    return meta.get("kind") != "angle" and not isinstance(meta.get("domain"), tuple)
-
-
 def mark_once(path, names):
     """Write `extras: {"aitna_playback": "once"}` on the animations `names` of a GLB.
 
@@ -217,7 +213,25 @@ def clip_channels(clips, joint_keyed, coupled, joints):
     return [(clip, [channel(c) for c in chans]) for clip, chans in clips]
 
 
-def bake_clips(sd, rig, clips, joint_keyed, coupled, fps, nodes, base_dir, hold=True):
+def one_line_each(chans, clips):
+    """Take the clips of the program out of `chans`: a `--clip` list is in their place. A joint
+    with a line in two of them has two motions, and `--clip` cannot say which."""
+    asked = {c for _, cs in clips for c in cs}
+    for name in sorted(asked):
+        own = sorted({"__".join(m["clip"]) for n, m in chans if n == name and m.get("clip")})
+        if len(own) > 1:
+            raise SystemExit(f"--clip: '{name}' has a motion in each of the clips "
+                             f"{', '.join(f'`{c}`' for c in own)}. Export with no --clip to get "
+                             f"each of them")
+    for _, m in chans:
+        m.pop("clip", None)
+
+
+def _in_clip(name, meta, chans):
+    return name in chans or (name, meta.get("clip")) in chans
+
+
+def bake_clips(sd, rig, clips, joint_keyed, coupled, fps, nodes, base_dir, free=()):
     """Bake each named clip as its own NLA track set (glTF NLA_TRACKS mode
     turns same-named tracks into one named glTF animation).
 
@@ -235,17 +249,18 @@ def bake_clips(sd, rig, clips, joint_keyed, coupled, fps, nodes, base_dir, hold=
     (`anim::bake_named_clips`) keeps them; see RESEARCH.md's entry.
 
     A clip whose channels are all `once` plays one time: it ends with its longest
-    channel. `hold=False` leaves the joints of the other clips alone, for clips that
-    run at the same time.
+    channel. The joints in `free` get no rest key: a clip that runs at the same time moves
+    them. The channels of a clip are names, or `(name, clip)` for a clip of the program,
+    because one joint can have a line in each of two clips.
 
     Returns [(name, loop_secs, nframes, labels, once)] for the summary."""
     empties = _rig_empties(rig)
     rest = _snapshot_rest(empties)
     out = []
     for cname, chans in clips:
-        jk = [(n, m) for n, m in joint_keyed if n in chans]
-        cp = [(p, m, ts) for p, m, ts in coupled if p in chans]
-        missing = set(chans) - {n for n, _ in jk} - {p for p, _, _ in cp}
+        jk = [(n, m) for n, m in joint_keyed if _in_clip(n, m, chans)]
+        cp = [(p, m, ts) for p, m, ts in coupled if _in_clip(p, m, chans)]
+        missing = {c for c in chans if isinstance(c, str)} - {n for n, _ in jk} - {p for p, _, _ in cp}
         if missing:
             print(f"note: clip '{cname}': channel(s) {sorted(missing)} not found "
                   f"among the rig channels — skipped in this clip")
@@ -263,7 +278,7 @@ def bake_clips(sd, rig, clips, joint_keyed, coupled, fps, nodes, base_dir, hold=
         RD.drive_rig(sd, rig, jk, cp, nframes, nodes, base_dir, loop_secs=T, once=once)
         # rest-key every joint the clip does NOT animate (full-rig pose track)
         _restore_hold = [e for e in empties
-                         if hold and not (e.animation_data and e.animation_data.action)]
+                         if e.name not in free and not (e.animation_data and e.animation_data.action)]
         for e in _restore_hold:
             loc, rmode, quat, eul, sc = rest[e.name]
             e.location = loc.copy()
@@ -361,7 +376,7 @@ def main():
     clip_summary = []
     if o["anim_flag"]:
         joint_keyed, coupled, material, geom = RD.resolve_channels(
-            sd, rig, o["anim"], nodes, RD.BASE_DIR)
+            sd, rig, o["anim"], nodes, RD.BASE_DIR, every_clip=True)
         if geom:
             print(f"note: geometry channel(s) {[n for n, *_ in geom]} rebuild the "
                   f"mesh per frame — cannot ship in a static GLB, skipped")
@@ -371,22 +386,36 @@ def main():
                   f"named material(s) at runtime instead")
         # A `once` channel cannot share a clip with one that repeats, so without a
         # `--clip` list the two kinds get the clips `loop` and `once`.
-        clips, hold = o["clips"], True
+        clips, free = o["clips"], ()
         kinds = {"loop": [], "once": []}
         for n, m in joint_keyed + [(p, m) for p, m, _ in coupled]:
             kinds["once" if plays_once(m) else "loop"].append(n)
-        if not clips and kinds["once"]:
-            clips, hold = [(k, v) for k, v in kinds.items() if v], False
+        native = joint_keyed + [(p, m) for p, m, _ in coupled]
+        if clips:
+            clips = clip_channels(clips, joint_keyed, coupled,
+                                  RD.E.eval_assembly(sd, {}, nodes, RD.BASE_DIR)[1])
+            one_line_each(native, clips)
+        elif any(m.get("clip") for _, m in native):
+            clips = []
+            for name, named, cs, t, once in CL.clip_sets(native):
+                clips.append((name, [(n, m.get("clip")) for n, m in cs]))
+                for _, m in cs:
+                    m["clip_time"] = (t, once)
+                if name == "loop" and not named:      # a player starts it with each other one
+                    under = {n for n, _ in cs}
+                    free = {rig[RD.keyed_joint(n, m)]["empty"].name for n, m in joint_keyed
+                            if n in under and not m.get("clip")}
+                    free |= {rig[j]["empty"].name for p, m, ts in coupled
+                             if p in under and not m.get("clip") for j in ts}
+        elif kinds["once"]:
+            clips, free = [(k, v) for k, v in kinds.items() if v], {e.name for e in _rig_empties(rig)}
             if o["keys"] is not None:
                 print("note: --keys has no effect: the `once` channels need a clip of "
                       "their own, and a Blender scene has one frame rate for all clips")
-        if o["clips"]:
-            clips = clip_channels(clips, joint_keyed, coupled,
-                                  RD.E.eval_assembly(sd, {}, nodes, RD.BASE_DIR)[1])
         if clips:
             # named clips: bake each onto its own NLA track set. Any channel
             # in no clip is left out ON PURPOSE (say so, don't silently drop).
-            clipped = {c for _, chans in clips for c in chans}
+            clipped = {c if isinstance(c, str) else c[0] for _, chans in clips for c in chans}
             allch = ({n for n, _ in joint_keyed}
                      | {p for p, _, _ in coupled})
             orphan = sorted(allch - clipped)
@@ -398,15 +427,15 @@ def main():
             # one has at most MAX_KEYS
             spans = []
             for _, chans in clips:
-                ms = ([m for n, m in joint_keyed if n in chans]
-                      + [m for p, m, _ in coupled if p in chans])
+                ms = ([m for n, m in joint_keyed if _in_clip(n, m, chans)]
+                      + [m for p, m, _ in coupled if _in_clip(p, m, chans)])
                 if ms:
                     spans.append(_clip_keys(ms, o["rate"])[0])
             fps = max([o["rate"]] + [_rigmath.MIN_KEYS / t for t in spans])
             fps = min([fps] + [_rigmath.MAX_KEYS / t for t in spans])
             _set_rate(scene, fps)
             clip_summary = bake_clips(sd, rig, clips, joint_keyed,
-                                      coupled, fps, nodes, RD.BASE_DIR, hold)
+                                      coupled, fps, nodes, RD.BASE_DIR, free)
             scene.frame_start = 1
             scene.frame_end = max((nf + one for _, _, nf, _, one in clip_summary),
                                   default=2)

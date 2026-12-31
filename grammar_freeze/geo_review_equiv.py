@@ -148,6 +148,9 @@ import tempfile
 import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if REPO not in sys.path:
+    sys.path.insert(0, REPO)
+from grammar_freeze import corpus                        # noqa: E402
 
 TARGET_GLOBS = ("aitna/eval/programs/**/*.aitna", "aitna/gallery/**/*.aitna")
 
@@ -201,7 +204,7 @@ for _tier in _UNGRADED_AT.values():
 
 # Set by `configure_tier` — the module default is the standard rung.
 TIER = "standard"
-GOLDEN_DIR = os.path.join(REPO, "aitna", "golden", "geo_review")
+GOLDEN_DIR = corpus.golden_dir(os.path.join(REPO, "aitna", "golden", "geo_review"))
 INDEX_PATH = os.path.join(GOLDEN_DIR, "index.json")
 BASELINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                              "geo_review_baseline.json")
@@ -219,7 +222,7 @@ def configure_tier(tier: str) -> None:
         raise SystemExit(f"unknown tier {tier!r} — one of {', '.join(TIERS)}")
     TIER = tier
     suffix = "" if tier == "standard" else f"_{tier}"
-    GOLDEN_DIR = os.path.join(REPO, "aitna", "golden", f"geo_review{suffix}")
+    GOLDEN_DIR = corpus.golden_dir(os.path.join(REPO, "aitna", "golden", f"geo_review{suffix}"))
     INDEX_PATH = os.path.join(GOLDEN_DIR, "index.json")
     BASELINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                  f"geo_review_baseline{suffix}.json")
@@ -264,8 +267,9 @@ BLENDER = os.environ.get("BLENDER", "blender")
 # The longest time without a record before the bake stops an asset. The mechanism tier builds
 # the parts again at each size of the sweep: `octopod_strider` takes 47 min (AF-255). The animation
 # tier of `strike_craft` is longer than 900 s too.
-_ASSET_STALL = 900.0
-_ASSET_STALL_AT = {"animation": 7200.0, "mechanism": 7200.0}
+_ASSET_STALL = 7200.0 if corpus.daily() else 900.0
+# On a hosted runner the mechanism tier of `strike_craft` takes 1 h 51 min.
+_ASSET_STALL_AT = dict.fromkeys(("animation", "mechanism"), 14400.0 if corpus.daily() else 7200.0)
 _POLL = 2.0
 _CHUNK = 25          # assets per Blender process — `mesh_equiv.run_bake`'s reason
 
@@ -550,7 +554,7 @@ def target_files() -> list[str]:
     files: set[str] = set()
     for g in TARGET_GLOBS:
         files |= set(glob.glob(os.path.join(REPO, g), recursive=True))
-    return sorted(os.path.relpath(f, REPO) for f in files)
+    return corpus.select(sorted(os.path.relpath(f, REPO) for f in files), os.path.basename(GOLDEN_DIR))
 
 
 def slug_of(rel: str) -> str:
@@ -707,8 +711,7 @@ def bake_goldens(write: bool, only: str | None = None) -> int:
                         if recs.get(r, {}).get("ok")}),
         ref_fail=ref_fail, no_shape=no_shape, input_hash=hashes)
     if write:
-        with open(INDEX_PATH, "w") as fh:
-            fh.write(json.dumps(index, indent=2, sort_keys=True) + "\n")
+        corpus.write_index(INDEX_PATH, index, baked="all")
         prune_orphan_goldens(set(rels))
     print(f"  new {len(new)}   changed {len(changed)}   "
           f"ref-fail {len(ref_fail)}   no-shape {len(no_shape)}")
@@ -754,7 +757,7 @@ def stamp_hashes(rels: list[str]) -> dict[str, str]:
 def prune_orphan_goldens(keep: set[str]) -> None:
     """Delete every golden file whose asset is not in `keep` (rels), and
     report each deletion — a dropped golden is a reviewed event."""
-    slugs = {slug_of(r) for r in keep}
+    slugs = {slug_of(r) for r in corpus.keep_goldens(keep)}
     for stale in glob.glob(os.path.join(GOLDEN_DIR, "*.json")):
         slug = os.path.basename(stale)[:-len(".json")]
         if slug != "index" and slug not in slugs:
@@ -793,7 +796,7 @@ def _apply_outcome(doc: dict, rel: str, rec: dict) -> None:
     doc.update(ref_fail=ref_fail, no_shape=no_shape, blender=sorted(blender))
 
 
-def bake_changed() -> int:
+def bake_changed(only: str | None = None) -> int:
     """`--bake-goldens --changed` — `mesh_equiv.bake_changed`'s contract, for
     this harness's goldens: bake only the assets whose input hash moved,
     write each golden as it lands, rebuild the index from the current
@@ -801,8 +804,7 @@ def bake_changed() -> int:
     from grammar_freeze import bake_cache as BC
     rels = target_files()
     try:
-        with open(INDEX_PATH) as fh:
-            idx = json.load(fh)
+        idx = corpus.read_index(INDEX_PATH)
     except FileNotFoundError:
         print(f"!! no golden index at {os.path.relpath(INDEX_PATH, REPO)} — "
               f"run the full --bake-goldens first", file=sys.stderr)
@@ -810,6 +812,9 @@ def bake_changed() -> int:
     hashes = stamp_hashes(rels)
     old_members = set(idx.get("assets", []))
     to_bake, removed = BC.plan(rels, hashes, idx.get("input_hash", {}))
+    if only is not None:        # one row file for each program, so the rest of the tree stays as it is
+        to_bake = [r for r in to_bake if only in r]
+        hashes = {**idx.get("input_hash", {}), **{r: hashes[r] for r in to_bake if r in hashes}}
     removed = sorted(set(removed) | (old_members - set(rels)))
     print(f"--changed: {len(rels)} assets enumerated, {len(to_bake)} to bake, "
           f"{len(removed)} index entries to drop")
@@ -826,7 +831,7 @@ def bake_changed() -> int:
             stopped.append(rel)
             hashes.pop(rel, None)       # the next `--changed` bakes it
             doc["input_hash"].pop(rel, None)
-            BC.write_json_atomic(INDEX_PATH, index_doc(**doc))
+            corpus.write_index(INDEX_PATH, index_doc(**doc))
             return
         recs[rel] = rec
         path = os.path.join(GOLDEN_DIR, slug_of(rel) + ".json")
@@ -835,7 +840,7 @@ def bake_changed() -> int:
         _apply_outcome(doc, rel, rec)
         if rel in hashes:
             doc["input_hash"][rel] = hashes[rel]
-        BC.write_json_atomic(INDEX_PATH, index_doc(**doc))
+        corpus.write_index(INDEX_PATH, index_doc(**doc))
 
     if to_bake:
         os.makedirs(GOLDEN_DIR, exist_ok=True)
@@ -849,8 +854,7 @@ def bake_changed() -> int:
             _apply_outcome(final, rel, rec)
     final["input_hash"] = {r: hashes[r] for r in rels if r in hashes}
     prune_orphan_goldens(set(rels))
-    with open(INDEX_PATH, "w") as fh:
-        fh.write(json.dumps(index_doc(**final), indent=2, sort_keys=True) + "\n")
+    corpus.write_index(INDEX_PATH, index_doc(**final))
     n_ok = sum(1 for r in to_bake if recs.get(r, {}).get("ok"))
     print(f"\n--changed: baked {len(to_bake)} assets ({n_ok} ok), dropped "
           f"{len(removed)} index entries; index rebuilt over {len(rels)} "
@@ -867,8 +871,7 @@ def seed_cache() -> int:
     the refusal is simply: every enumerated asset must have a golden file."""
     rels = target_files()
     try:
-        with open(INDEX_PATH) as fh:
-            idx = json.load(fh)
+        idx = corpus.read_index(INDEX_PATH)
     except FileNotFoundError:
         print(f"!! no golden index at {os.path.relpath(INDEX_PATH, REPO)} — "
               f"nothing to seed; run the full --bake-goldens", file=sys.stderr)
@@ -885,8 +888,7 @@ def seed_cache() -> int:
     dropped = sorted(set(idx.get("assets", [])) - set(rels))
     final = _filtered(idx, rels)
     final["input_hash"] = stamp_hashes(rels)
-    with open(INDEX_PATH, "w") as fh:
-        fh.write(json.dumps(index_doc(**final), indent=2, sort_keys=True) + "\n")
+    corpus.write_index(INDEX_PATH, index_doc(**final), baked="none")
     print(f"\n== SEED-CACHE (a TRUST operation) ==\n"
           f"  Recorded {len(final['input_hash'])} input hashes against the "
           f"EXISTING goldens in {os.path.relpath(GOLDEN_DIR, REPO)} WITHOUT "
@@ -1229,7 +1231,7 @@ def grade(only: str | None, verbose: bool) -> tuple[dict, list]:
     elif only is None:
         # A pin that no longer fires is a gate failure, not a quiet win: the
         # reason it names has been fixed, so the entry must go.
-        for key in sorted(set(KNOWN_DIVERGENCES) - seen_known):
+        for key in sorted(corpus.in_scope(KNOWN_DIVERGENCES, rels) - seen_known):
             if KNOWN_DIVERGENCES[key] in HELD_WHEN_SILENT:
                 continue            # both sides share the defect (see the class)
             counts["stale_known"] += 1
@@ -1355,16 +1357,18 @@ def main() -> int:
     if a.seed_cache:
         return seed_cache()
     if a.bake_goldens and a.changed:
-        if a.only:
-            print("--changed already bakes the minimal set; drop --only",
-                  file=sys.stderr)
-            return 2
-        return bake_changed()
+        return bake_changed(a.only)
     if a.bake_goldens or a.bake_check:
         return bake_goldens(write=a.bake_goldens, only=a.only)
 
     counts, findings = grade(a.only, a.verbose)
     report(counts, findings, a.verbose)
+
+    if corpus.daily():
+        gaps = [tuple(f.split(": ", 1)) for f in findings if ": SKIP" in f or ": ref-fail" in f or ": NO GOLDEN" in f]
+        gaps += corpus.old_reference(INDEX_PATH, stamp_hashes(target_files()))
+        return corpus.daily_verdict(f"review {TIER}", counts.get("fail", 0) + counts.get("component_diff", 0), gaps,
+                                    counts.get("stale_known", 0))
 
     if a.update_baseline:
         if a.only:
@@ -1386,7 +1390,8 @@ def main() -> int:
                       "between the two kernels."),
                 "tier": TIER,
                 "codes": list(PORTED_CODES),
-                "counts": counts,
+                # `pass` and the logged depths follow from the goldens, so they are no claim
+                "counts": {k: v for k, v in counts.items() if k not in ("pass", "overlap_depth_logged")},
             }, indent=2, sort_keys=True) + "\n")
         print(f"baseline written: {BASELINE_PATH}")
         return 0

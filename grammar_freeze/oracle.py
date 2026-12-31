@@ -26,6 +26,7 @@ import sys
 
 from aitna.checker import check_text
 from grammar_freeze import grammar_peg as G
+from grammar_freeze.corpus import tested
 
 # post-freeze strings the frozen grammar must REJECT (the freeze's silent-error
 # classes + a few structural negatives). Each is a full toplevel program.
@@ -82,6 +83,10 @@ NEGATIVES = [
     ('spaced minus after an operator', 'd = 2 * - (1 + 2)'),
     ('spaced second minus',            'd = a - - b'),
     ('spaced minus after `result`',    'p = map(count: 2) of { i -> result - x }'),
+    ('clip with no =',         's = shape {\n  clip w { animate j once }\n}'),
+    ('empty clip',             's = shape {\n  clip w = {\n  }\n}'),
+    ('clip with a let',        's = shape {\n  clip w = {\n    animate j once\n    let a = 1\n  }\n}'),
+    ('clip outside a shape',   'clip w = { animate j once }'),
 ]
 
 # TIER-2 BOUNDARY cases: the frozen grammar must ACCEPT (permissive parse) AND
@@ -136,7 +141,7 @@ def check_positive(path):
 
 def main():
     verbose = '-v' in sys.argv
-    files = sorted(glob.glob('aitna/**/*.aitna', recursive=True))
+    files = tested(sorted(glob.glob('aitna/**/*.aitna', recursive=True)))
 
     accepted, rejected = [], []
     for f in files:

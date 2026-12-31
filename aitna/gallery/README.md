@@ -8,6 +8,10 @@ and travelling-emissive-trace features (see
 blender --background -P aitna/bpy/render.py -- aitna/gallery/<name>.aitna out.png --static
 ```
 
+After an edit of a model, run `python3 tools/ci/models.py aitna/gallery/<name>.aitna` with a release CLI: checker,
+export, GLB validator and review. A model has no golden and needs no bake of the reference kernel. The daily run compares
+the two kernels on it. When the editor ships the model, also run `node ide/tools/sync-examples.mjs`.
+
 The emissive glow / travelling trace needs an EEVEE/GPU render to *see* (this VM's
 software GL only runs the flat Workbench pass, which shows geometry + base colour). The
 animation is real regardless — `flow` keyframes a node-graph band that scrolls along the

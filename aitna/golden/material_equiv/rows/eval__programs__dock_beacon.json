@@ -1,0 +1,8 @@
+{
+  "baked": "1953c5f3b9737ec9:1517dc2b1e5a33558fcc052940f059f49f557bc9edf1c709837a20fc7a4ed2c1",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "1517dc2b1e5a33558fcc052940f059f49f557bc9edf1c709837a20fc7a4ed2c1",
+  "rel": "aitna/eval/programs/dock_beacon.aitna"
+}

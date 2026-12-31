@@ -1,0 +1,8 @@
+{
+  "baked": "70b84d63aacc1fde:ddcbc32108d03da24f45af00c39c0465b5f60602dec223ebe397ec157860a020",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "70b84d63aacc1fde:ddcbc32108d03da24f45af00c39c0465b5f60602dec223ebe397ec157860a020",
+  "rel": "aitna/eval/programs/ready_made_probe.aitna"
+}

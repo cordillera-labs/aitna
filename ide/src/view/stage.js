@@ -19,6 +19,7 @@ import { dofsAt, ownersOf, poseAt, rigOf } from "../../shared/clip.js";
 import { jointLocal, matmul, partWorlds, sweepValue, translate } from "../../shared/pose.mjs";
 import { Explosion } from "../../shared/explosion.js";
 import { Pace } from "../../shared/pace.js";
+import { shownAnimations } from "../../shared/clips.js";
 import { release, studio } from "../../shared/studio.js";
 import { DirectScene } from "../../shared/three-target.js";
 import { Orbit } from "./orbit.js";
@@ -286,12 +287,11 @@ export class View {
     root.rotation.x = Math.PI / 2;            // the file is Y-up, Aitna is Z-up
     root.add(gltf.scene);
     root.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
-    const clip = gltf.animations[0] || null;
+    const clips = shownAnimations(gltf.animations);
     let mixer = null;
-    if (clip) {
-      runOn(clip);
+    if (clips.length) {
       mixer = new THREE.AnimationMixer(gltf.scene);
-      mixer.clipAction(clip).play();
+      for (const clip of clips) { runOn(clip); mixer.clipAction(clip).play(); }
     }
     this.drop();
     const joints = new Map();
@@ -303,7 +303,7 @@ export class View {
           scale: o.scale.clone() });
       }
     });
-    return { root, mixer, clip, joints, moving, extras: gltf.scene.userData || {} };
+    return { root, mixer, clip: clips[0] || null, clips, joints, moving, extras: gltf.scene.userData || {} };
   }
 
   relight() { if (this.model) { this.shade(); this.scene.environment = gl().environment; this.redraw(); } }
@@ -420,9 +420,9 @@ export class View {
   letGo() {
     if (!this.held) return;
     this.held = null;
-    const { mixer, clip } = this.model || {};
+    const { mixer, clips } = this.model || {};
     // The mixer writes only values that changed since its last write, so it starts again.
-    if (mixer) { mixer.stopAllAction(); mixer.clipAction(clip).play(); }
+    if (mixer) { mixer.stopAllAction(); clips.forEach((clip) => mixer.clipAction(clip).play()); }
     this.redraw();
   }
 

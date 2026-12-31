@@ -34,6 +34,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from aitna import ast as A                                    # noqa: E402
 from aitna import ir, picks                                   # noqa: E402
 from aitna.parser_postfreeze import parse                      # noqa: E402
+from grammar_freeze import corpus                              # noqa: E402
 from grammar_freeze.forkmap import fork_map                    # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -50,7 +51,7 @@ def target_files() -> list:
     files = set()
     for g in TARGET_GLOBS:
         files |= set(glob.glob(os.path.join(REPO, g), recursive=True))
-    return sorted(os.path.relpath(f, REPO).replace("\\", "/") for f in files)
+    return corpus.tested(sorted(os.path.relpath(f, REPO).replace("\\", "/") for f in files))
 
 
 def wire(records) -> str:

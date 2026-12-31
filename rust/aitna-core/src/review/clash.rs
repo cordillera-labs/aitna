@@ -205,30 +205,16 @@ impl Plan {
 
 // ----------------------------------------------------------- the pose plan --
 
-/// A channel that moves a joint. `joint` is the joint it keys directly, and
-/// `None` for a driver param, whose joints take their DOF from an expression.
-struct Mover<'a> {
-    channel: &'a Channel,
-    joint: Option<&'a str>,
-    cycles: i64,
+/// The joint that the channel `c` names directly: `resolve_channels` says which one.
+fn keyed_joint(c: &Channel) -> Option<&str> {
+    c.targets.first().filter(|_| c.bucket == Bucket::JointKeyed).map(String::as_str)
 }
 
-/// The channels that move a joint, by name, on their shared loop.
-fn movers(channels: &[Channel]) -> Vec<Mover<'_>> {
-    let mut out: Vec<Mover> = channels
-        .iter()
-        .filter_map(|c| {
-            // `resolve_channels` says which joint a name drives.
-            let keyed = c.bucket == Bucket::JointKeyed;
-            let joint = c.targets.first().filter(|_| keyed).map(String::as_str);
-            (keyed || c.bucket == Bucket::Coupled).then_some(Mover { channel: c, joint, cycles: 1 })
-        })
-        .collect();
-    out.sort_by(|a, b| a.channel.name.cmp(&b.channel.name));
-    let loop_secs = anim::loop_secs(&out.iter().map(|m| m.channel).collect::<Vec<_>>());
-    for m in &mut out {
-        m.cycles = anim::channel_cycles(m.channel.period, loop_secs);
-    }
+/// The channels that move a joint, by name.
+fn movers(channels: &[Channel]) -> Vec<&Channel> {
+    let moves = |c: &&Channel| matches!(c.bucket, Bucket::JointKeyed | Bucket::Coupled);
+    let mut out: Vec<&Channel> = channels.iter().filter(moves).collect();
+    out.sort_by(|a, b| a.name.cmp(&b.name));
     out
 }
 
@@ -380,22 +366,28 @@ pub(super) fn plan(
         });
     }
 
-    let movers = movers(channels);
-    let n = rigmath::fair_count(samples.path, movers.iter().map(|m| m.cycles));
-    let tracks: Vec<Vec<f64>> = movers
-        .iter()
-        .map(|m| anim::sample_channel(m.channel, m.cycles, n))
-        .collect();
-    for i in 0..if movers.is_empty() { 0 } else { n } {
-        let (mut drivers, mut joints, mut label) = (Vec::new(), Vec::new(), Vec::new());
-        for (m, t) in movers.iter().zip(&tracks) {
-            match m.joint {
-                Some(j) => joints.push((j, t[i])),
-                None => drivers.push((m.channel.name.as_str(), t[i])),
-            }
-            label.push(format!("{}≈{:.2}", m.channel.name, t[i]));
+    for show in anim::shows(movers(channels)) {
+        if show.lines.is_empty() {
+            continue;
         }
-        out.pose(&drivers, &joints, label.join(", "), &HashSet::new())?;
+        let joints_of: Vec<Option<&str>> = show.lines.iter().map(|l| keyed_joint(l.channel)).collect();
+        let n = rigmath::fair_count(samples.path, show.lines.iter().map(|l| l.laps()));
+        for i in 0..n + usize::from(show.ends) {
+            let (mut drivers, mut joints, mut label) = (Vec::new(), Vec::new(), Vec::new());
+            for (l, joint) in show.lines.iter().zip(&joints_of) {
+                let (name, v) = (l.channel.name.as_str(), l.at(i as f64 / n as f64));
+                match joint {
+                    Some(j) => joints.push((*j, v)),
+                    None => drivers.push((name, v)),
+                }
+                label.push(format!("{name}≈{v:.2}"));
+            }
+            let mut label = label.join(", ");
+            if let Some(clip) = &show.clip {
+                label += &format!(" in the clip `{clip}`");
+            }
+            out.pose(&drivers, &joints, label, &HashSet::new())?;
+        }
     }
     if tier < Tier::Mechanism {
         return Ok(out.plan);
@@ -441,7 +433,7 @@ pub(super) fn plan(
 pub(super) fn unasked(ir: &AssetIR, channels: &[Channel]) -> Option<NotRun> {
     let mut still = domain_box(ir);
     for m in movers(channels) {
-        still.remove(m.joint.unwrap_or(&m.channel.name));
+        still.remove(keyed_joint(m).unwrap_or(&m.name));
     }
     let names: Vec<&str> = still.keys().map(String::as_str).collect();
     (!names.is_empty() && ir.parts.len() > 1).then(|| NotRun {
@@ -1209,6 +1201,45 @@ mod tests {
   joint sweep = hinge arm to:hip.normal -> a: angle in 0..pi rest: 0
   animate a over 0..0.6 pingpong
 }";
+
+    /// Two arms that meet only when both are out.
+    fn arms(lines: &str) -> String {
+        format!(
+            "t = shape {{
+  part left = box((-0.12, 0, 0), (-0.06, 0.05, 0.05))
+  part right = box((0.06, 0, 0), (0.12, 0.05, 0.05))
+  joint l = slide left to: (segment((0, 0, 0), (0.1, 0, 0))) -> a: ratio in 0..1 rest: 0
+  joint r = slide right to: (segment((0, 0, 0), (-0.1, 0, 0))) -> b: ratio in 0..1 rest: 0
+  {lines}
+}}"
+        )
+    }
+
+    /// A player runs one clip at a time, with the `loop` lines outside the clips under it.
+    #[test]
+    fn two_clips_never_play_together() {
+        let both = "animate l once period: 2\n  animate r once period: 2";
+        assert_eq!(pairs(&run(&arms(both), Tier::Animation, true)), [("left", "right")]);
+        let apart = "clip a = { animate l once period: 2 }\n  clip b = { animate r once period: 2 }";
+        let r = run(&arms(apart), Tier::Animation, true);
+        assert_eq!((pairs(&r), reasons(&r)), (vec![], vec![]));
+        // each axis of the box is free at the `mechanism` tier
+        assert_eq!(pairs(&run(&arms(apart), Tier::Mechanism, true)), [("left", "right")]);
+
+        for lines in [
+            "clip a = {\n  animate l once period: 2\n  animate r once period: 2\n  }",
+            // the clip is short, and the loop goes on while it holds its end
+            "clip a = { animate l once period: 0.1 }\n  animate r loop period: 4",
+        ] {
+            let r = run(&arms(lines), Tier::Animation, true);
+            assert_eq!(pairs(&r), [("left", "right")], "{lines}");
+            let msg = &r.advisories.iter().find(|a| a.code == "W-CLASH").unwrap().msg;
+            assert!(msg.contains(" in the clip `a`, penetrating"), "{msg}");
+        }
+        // `once` outside the clips does not run under them
+        let alone = "clip a = { animate l once period: 2 }\n  animate r once period: 2";
+        assert_eq!(pairs(&run(&arms(alone), Tier::Animation, true)), []);
+    }
 
     #[test]
     fn an_arm_that_sweeps_through_the_post_fires() {

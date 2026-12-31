@@ -89,6 +89,7 @@ use crate::synthesize::point_tri_dist2;
 mod clash;
 mod coverage;
 mod detach;
+pub mod export;
 pub mod options;
 mod shapes;
 mod solids;
@@ -1025,11 +1026,11 @@ struct Face {
 
 /// Every face of one world mesh, carrying its EXACT plane. A zero-area triangle
 /// has no plane and is dropped — see the section note.
-fn world_faces(mesh: &Mesh) -> Vec<Face> {
-    let mut out = Vec::with_capacity(mesh.tris.len());
-    for t in &mesh.tris {
+fn world_faces(pos: &[Vec3], tris: &[[u32; 3]]) -> Vec<Face> {
+    let mut out = Vec::with_capacity(tris.len());
+    for t in tris {
         // What a renderer reads: the GLB holds f32.
-        let at = |i: u32| mesh.pos[i as usize].map(|c| f64::from(c as f32));
+        let at = |i: u32| pos[i as usize].map(|c| f64::from(c as f32));
         let tri = [at(t[0]), at(t[1]), at(t[2])];
         let Some(key) = face_plane(&tri) else { continue };
         let c = [
@@ -1040,6 +1041,54 @@ fn world_faces(mesh: &Mesh) -> Vec<Face> {
         out.push(Face { key, tri, c });
     }
     out
+}
+
+/// The triangles of each mesh whose plane can be the plane of a triangle of another mesh. An exact
+/// plane is slow, and few triangles share one, so [`world_faces`] then has little to do.
+///
+/// Each oriented plane `n · p = d` gives one number, `n · W + S d`. The interval round it holds the
+/// error of the arithmetic, so equal planes have intervals that meet. The test keeps each run of
+/// intervals with triangles of two meshes. A triangle narrower than `1e-7` of its length shows
+/// nothing, and it has no exact direction in `f64`, so the test drops it.
+fn shared_faces(meshes: &[(&[Vec3], Vec<[u32; 3]>)]) -> Vec<Vec<[u32; 3]>> {
+    const W: Vec3 = [0.739_085_133, 1.202_056_903, 0.577_215_665];
+    const S: f64 = 0.915_965_594;
+    let mut spans: Vec<(f64, f64, usize, usize)> = Vec::new();
+    for (m, (pos, tris)) in meshes.iter().enumerate() {
+        for (k, t) in tris.iter().enumerate() {
+            // the corners that `world_faces` reads
+            let [a, b, c] = t.map(|i| pos[i as usize].map(|x| f64::from(x as f32)));
+            let (u, v) = (sub(b, a), sub(c, a));
+            let n = cross(u, v);
+            let (len, sides) = (dot(n, n).sqrt(), (dot(u, u) * dot(v, v)).sqrt());
+            if len <= 1e-7 * sides {
+                continue;
+            }
+            let n = n.map(|x| x / len);
+            let far = 1.0 + a.iter().map(|x| x.abs()).sum::<f64>();
+            let (at, off) = (dot(n, W) + S * dot(n, a), 64.0 * f64::EPSILON * far * (1.0 + sides / len));
+            spans.push((at - off, at + off, m, k));
+        }
+    }
+    spans.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then((a.2, a.3).cmp(&(b.2, b.3))));
+    let mut keep: Vec<Vec<usize>> = vec![Vec::new(); meshes.len()];
+    let mut from = 0;
+    while from < spans.len() {
+        let (mut to, mut end) = (from + 1, spans[from].1);
+        while to < spans.len() && spans[to].0 <= end {
+            end = end.max(spans[to].1);
+            to += 1;
+        }
+        let run = &spans[from..to];
+        if run.iter().any(|s| s.2 != run[0].2) {
+            run.iter().for_each(|s| keep[s.2].push(s.3));
+        }
+        from = to;
+    }
+    for k in &mut keep {
+        k.sort_unstable();
+    }
+    keep.iter().zip(meshes).map(|(k, m)| k.iter().map(|&i| m.1[i]).collect()).collect()
 }
 
 /// The whole mesh as one [`Island`], for the ray-parity test. No island split:
@@ -1123,8 +1172,8 @@ fn zfight_advisories(
     solids: &[Arc<Solid>],
     advice: &dyn Fn(usize, usize, Vec3, f64) -> Option<String>,
 ) -> Vec<Advisory> {
-    let faces: Vec<Vec<Face>> = parts.iter().map(|(_, m)| world_faces(m)).collect();
-    let mut out = cross_part_zfight(parts, &faces, solids, advice);
+    let faces: Vec<Vec<Face>> = parts.iter().map(|(_, m)| world_faces(&m.pos, &m.tris)).collect();
+    let mut out = cross_part_zfight(parts, &faces, solids, advice, &|_, _, _| true);
     out.extend(doubled_face_advisories(parts, &faces, solids));
     out
 }
@@ -1144,6 +1193,7 @@ fn cross_part_zfight(
     faces: &[Vec<Face>],
     solids: &[Arc<Solid>],
     advice: &dyn Fn(usize, usize, Vec3, f64) -> Option<String>,
+    asked: &dyn Fn(usize, usize, &PlaneKey) -> bool,
 ) -> Vec<Advisory> {
     // Grouped by the EXACT plane, then by part. `BTreeMap` rather than a hash
     // map so the walk is deterministic — the verdict is a SET and does not
@@ -1169,7 +1219,7 @@ fn cross_part_zfight(
         let owners: Vec<usize> = by_part.keys().copied().collect();
         for (i, &pa) in owners.iter().enumerate() {
             for &pb in &owners[i + 1..] {
-                if seen.contains(&(pa, pb)) {
+                if seen.contains(&(pa, pb)) || !asked(pa, pb, key) {
                     continue;
                 }
                 let Some((probes, area)) =
@@ -1372,7 +1422,11 @@ fn cut_narrow_advisory(part: &str, cut: crate::bevel::NarrowCut) -> Advisory {
     let crate::bevel::NarrowCut { asked, built, facet, at, long } = cut;
     let (da, db, dl) = (digits(asked), digits(built), digits(long));
     let built = down(built);
-    let at = place(at);
+    let limit = match long {
+        0.0 => format!("the face at {} has no room for more", place(at)),
+        x if x.is_nan() => "a face has no room for more".into(),
+        _ => format!("the edge at {} is only {long:.dl$} long", place(at)),
+    };
     let why = if facet {
         "The cut stops at the end of one facet of a curve. The kernel causes this limit, so a \
          wider cut can fit. See first if the part is thick enough there for the width."
@@ -1385,8 +1439,7 @@ fn cut_narrow_advisory(part: &str, cut: crate::bevel::NarrowCut) -> Advisory {
         parts: vec![part.to_string()],
         msg: format!(
             "part '{part}' has a `bevel` or a `round` of width {asked:.da$}, and it is built \
-             {built:.db$} wide: the edge at {at} is only {long:.dl$} long. All edges of \
-             one cut share the smallest width. {why}"
+             {built:.db$} wide: {limit}. All edges of one cut share the smallest width. {why}"
         ),
     }
 }
@@ -2897,11 +2950,9 @@ fn finish_advisories(
             if idxs.is_empty() {
                 continue;
             }
-            if let Some(d) = decal {
-                // a flush decal paints its host faces, so it is never an empty match
-                if d.get("marks").and_then(|m| m.as_array()).is_none_or(Vec::is_empty) {
-                    continue;
-                }
+            if decal.is_some() {
+                // a flush decal is never an empty match. A layout with no copy paints nothing,
+                // and its author said so.
                 painted += idxs.len();
                 continue;
             }
@@ -4269,6 +4320,51 @@ fn mul(a: Vec3, s: f64) -> Vec3 {
 mod tests {
     /// Dekker's remainder is the fused remainder, bit for bit, inside the range
     /// that [`two_product`] gives it, and the ends fall back.
+    /// [`shared_faces`] drops no triangle whose exact plane another mesh has.
+    #[test]
+    fn the_quick_plane_test_keeps_each_plane_that_two_meshes_share() {
+        let mut seed = 7u64;
+        let mut any = |lo: f64, hi: f64| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            lo + (hi - lo) * ((seed >> 33) as f64 / (1u64 << 31) as f64)
+        };
+        // each mesh has triangles in planes `x + a y + b z = c` with short binary fractions, which
+        // `f32` holds exactly, and triangles with no rule
+        let mut mesh = |own: u32| {
+            let (mut pos, mut tris): (Vec<Vec3>, Vec<[u32; 3]>) = (Vec::new(), Vec::new());
+            for k in 0..400u32 {
+                let far = [1.0, 64.0, 4096.0][k as usize % 3];
+                let plane = f64::from(k % 20 + if k % 2 == 0 { 0 } else { 100 * own });
+                for _ in 0..3 {
+                    let snap = |x: f64| (x * 16.0).round() / 16.0;
+                    let (y, z) = (snap(any(-far, far)), snap(any(-far, far)));
+                    let free = if k % 5 == 0 { any(0.0, 1.0) } else { 0.0 };
+                    pos.push([plane / 8.0 - 0.5 * y - 0.25 * z + free, y, z]);
+                }
+                tris.push([3 * k, 3 * k + 1, 3 * k + 2]);
+            }
+            (pos, tris)
+        };
+        let (a, b) = (mesh(1), mesh(2));
+        let keys = |m: &(Vec<Vec3>, Vec<[u32; 3]>)| -> Vec<Option<PlaneKey>> {
+            let corner = |i: u32| m.0[i as usize].map(|x| f64::from(x as f32));
+            m.1.iter().map(|t| face_plane(&t.map(corner))).collect()
+        };
+        let kept = shared_faces(&[(&a.0, a.1.clone()), (&b.0, b.1.clone())]);
+        let (ka, kb) = (keys(&a), keys(&b));
+        let mut both = 0;
+        for (m, mine, other, kept) in [(&a, &ka, &kb, &kept[0]), (&b, &kb, &ka, &kept[1])] {
+            for (t, key) in m.1.iter().zip(mine) {
+                if key.is_some() && other.contains(key) {
+                    both += 1;
+                    assert!(kept.contains(t), "{t:?}");
+                }
+            }
+            assert!(kept.len() < 300, "{} of 400 stay", kept.len());
+        }
+        assert!(both > 200, "{both}");
+    }
+
     #[test]
     fn two_product_matches_the_fused_remainder() {
         let mut x = 0.734_512_9_f64;
@@ -4626,7 +4722,7 @@ mod tests {
         let mut m = Mesh::new();
         m.pos = vec![a[0], a[1], a[2], b[0], b[1], b[2]];
         m.tris = vec![[0, 1, 2], [3, 4, 5]];
-        let fs = world_faces(&m);
+        let fs = world_faces(&m.pos, &m.tris);
         assert_eq!(fs.len(), 2);
         assert_eq!(fs[0].key, fs[1].key);
     }

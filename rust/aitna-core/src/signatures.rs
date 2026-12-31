@@ -701,6 +701,17 @@ pub(crate) fn twice_msg(kind: &str, name: &str, first: &str, place: &str) -> Str
     )
 }
 
+/// The E-ANIM text for a second `animate` line that moves `channel` in one clip, or outside the
+/// clips; the first is on `line`. `name` is what the second one writes (`vocab.second_animate`).
+pub(crate) fn second_animate(name: &str, channel: &str, line: Option<i64>) -> String {
+    let dof = if name == channel { String::new() } else { format!(" (`{name}` is its DOF)") };
+    let at = line.map_or_else(String::new, |n| format!(", on line {n}"));
+    format!(
+        "animate '{name}' — `{channel}`{dof} has an `animate` already{at}. The two would \
+         play together: remove one of them, or put each in its own `clip`"
+    )
+}
+
 /// The E-SORT text for `double_sided` of the sort `got`, which is no Surface
 /// (`vocab.two_sides_error`).
 pub(crate) fn two_sides_error(got: &str) -> String {
@@ -1013,6 +1024,9 @@ pub(crate) const INSIDE_TWICE: &str = "the material of an `inside:` has an `insi
      A part has one body: write the material that fills it, one with no `inside:`";
 pub(crate) const INSIDE_OF_A_FACE: &str = "`inside:` fills a part, and this target is a face, which \
      has no inside. Leave it out here, and write it on the part: `finish crate with: paint inside: pine`";
+/// `vocab.ALPHA_OF_A_MARK`.
+pub(crate) const ALPHA_OF_A_MARK: &str = "a Texture for `alpha:` wears a MARK away, and this target \
+     is not a flat mark. Here `alpha:` takes a number";
 pub(crate) const INSIDE_AND_DENSITY: &str = "a material with an `inside:` covers a part, and a cover \
      has no weight. Write the weight in the material under it: `inside: material(density: 510)`";
 
