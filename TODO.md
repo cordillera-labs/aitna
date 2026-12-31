@@ -33,10 +33,10 @@ stacked branch after each landing. A golden or a baseline moves only with a reas
 ## 2026-12-31 — conformance in three speeds (branch `ci/daily-conformance`)
 
 BUILT: the fixed set of a pull request, `conformance-daily.yml`, `models.yml` and the block of a release (DECISIONS, "Conformance tests
-the kernels and not the models"). Open: the first run with an empty store takes the longest, and its times say how many parts the matrix
-needs. The recorded times in `grammar_freeze/corpus_seconds.json` are those of our kernel; `corpus.py --record` writes new ones. AF-485.
+the kernels and not the models"). A full run with an empty store takes 2 h 50. The recorded times in
+`grammar_freeze/corpus_seconds.json` are those of our kernel; `corpus.py --record` writes new ones.
 
-## 2026-12-31 — the quality of an export (branch `feat/export-quality`)
+## 2026-12-31 — the detail of an export (branch `feat/two-details`)
 
 [agent-plans/2026-12-31-export-quality.md](agent-plans/2026-12-31-export-quality.md) has the design. The kernel, the CLI, the
 Blender names and the export panel of the editor are built.
