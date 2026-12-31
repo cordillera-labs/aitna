@@ -40,7 +40,7 @@ use aitna_core::anim::{
     MAX_KEYS, PREVIEW_KEYS,
 };
 use aitna_core::ast::StmtKind;
-use aitna_core::detail::Quality;
+use aitna_core::detail::Level;
 use aitna_core::finish::{apply_finishes, PartIn, PartMaterials};
 use aitna_core::profile::{self, Profile};
 use aitna_core::realize::{Mesh, Placed};
@@ -136,8 +136,8 @@ impl RealizeOut {
 }
 
 impl RealizeOut {
-    /// Add one key to the review: of a preview, or the `merge` of an export. The rest of the review
-    /// of a full-quality GLB is a contract.
+    /// Add one key to the review: of a preview, or an option of an export (`merge`,
+    /// `texture_detail`). The rest of the review of a full-quality GLB is a contract.
     fn note(&mut self, key: &str, value: serde_json::Value) {
         if let Ok(mut review) = serde_json::from_str::<serde_json::Value>(&self.review) {
             review[key] = value;
@@ -211,7 +211,7 @@ pub fn realize_glb(
             prof,
             aitna_core::texbake::TexRes::Auto,
             keys,
-            Quality::Standard,
+            Details::default(),
         )
     })
 }
@@ -235,7 +235,8 @@ pub fn realize_glb_with_overlays(
     profile: Option<String>,
     keys_json: Option<String>,
     texture_size: Option<u32>,
-    quality: Option<String>,
+    geometry_detail: Option<String>,
+    texture_detail: Option<String>,
     merge: Option<String>,
 ) -> RealizeOut {
     timed(|| {
@@ -255,14 +256,23 @@ pub fn realize_glb_with_overlays(
             Ok(k) => k,
             Err(e) => return fail(e),
         };
-        let quality = quality.as_deref().unwrap_or("standard");
-        let Some(quality) = Quality::of(quality) else {
-            return fail(format!(
-                "the quality must be low, standard, or high, not {quality:?}"
-            ));
+        let level = |option: &str, word: Option<String>| {
+            let word = word.unwrap_or("standard".into());
+            Level::of(&word)
+                .ok_or_else(|| format!("{option} must be low, standard, or high, not {word:?}"))
         };
-        if cfg!(not(feature = "editor")) && quality != Quality::Standard {
-            return fail("this bundle makes the quality standard only".into());
+        let details = Details {
+            geometry: match level("the geometry detail", geometry_detail) {
+                Ok(l) => l,
+                Err(e) => return fail(e),
+            },
+            texture: match level("the texture detail", texture_detail) {
+                Ok(l) => l,
+                Err(e) => return fail(e),
+            },
+        };
+        if cfg!(not(feature = "editor")) && details != Details::default() {
+            return fail("this bundle makes the detail standard only".into());
         }
         let level = match merge.as_deref().map(MergeLevel::of) {
             Some(None) => return fail(format!("merge must be parts, all, or none, not {merge:?}")),
@@ -286,7 +296,7 @@ pub fn realize_glb_with_overlays(
             prof,
             texture_size,
             keys,
-            quality,
+            details,
         );
         if cfg!(feature = "editor") && out.names.is_some() {
             if let Some(Err(e)) = level.map(|level| out.merge(level)) {
@@ -339,7 +349,7 @@ pub fn realize_glb_native(
     profile: Option<String>,
     texture_size: impl Into<aitna_core::texbake::TexRes>,
     keys_json: Option<String>,
-    quality: Quality,
+    details: Details,
 ) -> RealizeOut {
     timed(|| {
         let texture_size = texture_size.into();
@@ -377,7 +387,7 @@ pub fn realize_glb_native(
             prof,
             texture_size,
             keys,
-            quality,
+            details,
         )
     })
 }
@@ -387,6 +397,14 @@ pub use draws::MergeLevel;
 pub use draws::MergedGlb;
 #[cfg(not(target_arch = "wasm32"))]
 pub use pieces_glb::pieces_glb_native;
+
+/// The two details of an export. They are separate: the geometry changes no texture, and the texture
+/// changes no mesh.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Details {
+    pub geometry: Level,
+    pub texture: Level,
+}
 
 /// The `--target` word → its capability row. `None` or an empty string is
 /// `generic` (plan Q2, RATIFIED): an export whose consumer nobody named must
@@ -501,7 +519,7 @@ fn realize_envelope(
     prof: &'static Profile,
     texture_size: aitna_core::texbake::TexRes,
     keys: KeyRate,
-    quality: Quality,
+    details: Details,
 ) -> RealizeOut {
     let build = match aitna_core::picks::open(src, path, None, params_json, base_dir, resolver) {
         Ok(b) => b,
@@ -517,11 +535,15 @@ fn realize_envelope(
         Ok(ir) => ir,
         Err(msg) => return fail(msg),
     };
-    // The quality of the mesh and the size of the textures are two options. An automatic size reads
+    // The detail of the mesh and the detail of the textures are two options. An automatic size reads
     // the mesh, so `low` and `high` take the sizes that `standard` has.
-    let sized = quality != Quality::Standard
-        && texture_size.chooses()
-        && ir.finishes.iter().any(has_texture);
+    let quality = details.geometry;
+    let prof = &Profile {
+        textures: prof.textures.at(details.texture),
+        ..*prof
+    };
+    let sized =
+        quality != Level::Standard && texture_size.chooses() && ir.finishes.iter().any(has_texture);
     // a program does not go to another thread, so that one reads the source again
     let (root, overlays, library) = (&asked.import_root, &asked.overlays, &asked.library);
     let plain_columns = move || {
@@ -604,6 +626,9 @@ fn realize_envelope(
         warm,
     );
     out.names = Some(Box::new(draws::Names::of(ir)));
+    if details.texture != Level::Standard {
+        out.note("texture_detail", details.texture.name().into());
+    }
     out
 }
 
@@ -729,7 +754,7 @@ struct Realized {
     parts: Vec<PartOut>,
     finish_notes: Vec<serde_json::Value>,
     review_parts: Vec<serde_json::Value>,
-    /// The error of `--quality low` or `high`, and the parts that took `standard`.
+    /// The error of `--geometry-detail low` or `high`, and the parts that took `standard`.
     detail: ExportDetail,
     /// The `# aitna-ignore` directives of the source.
     sup: aitna_core::suppress::Suppressions,
@@ -758,10 +783,10 @@ fn shaded(p: Placed) -> Shaded {
     (p, normals)
 }
 
-/// The quality of an export, and the parts whose size moves in a clip.
+/// The geometry detail of an export, and the parts whose size moves in a clip.
 #[derive(Default)]
 struct Fineness<'a> {
-    quality: Quality,
+    quality: Level,
     sizes: BTreeSet<&'a str>,
 }
 
@@ -1281,7 +1306,7 @@ fn assemble(
     anim: &Animation,
     mat_clips: &[MaterialClip],
     base_dir: Option<&Path>,
-    prof: &'static Profile,
+    prof: &Profile,
     texture_size: aitna_core::texbake::TexRes,
     named_clips: bool,
     warm: Option<BakeWarm>,
@@ -1325,7 +1350,7 @@ fn assemble(
             .iter()
             .map(|(p, why)| serde_json::json!({ "part": p, "reason": why }))
             .collect();
-        review["quality"] =
+        review["geometry_detail"] =
             serde_json::json!({ "name": d.name(), "error": d.eps, "standard_parts": plain });
     }
     // The CAPABILITY REPORT: what this output requires of its consumer (the
@@ -3444,8 +3469,11 @@ impl SolidPlan {
         let pixel = self.diagonal / rb::VIEW_PIXELS;
         struct Row<'a> {
             name: &'a String,
+            /// From the smallest. `first` is the size that the patterns ask for; those above it
+            /// are [`atlas::Atlas::grown`].
             layouts: Vec<atlas::Atlas>,
             levels: Vec<rb::Level>,
+            first: usize,
         }
         let mut rows: Vec<Row> = Vec::new();
         // the slot of each group that pays for its bake: the first one that waits
@@ -3546,12 +3574,28 @@ impl SolidPlan {
             if let Some((px, true, _)) = fixed {
                 lay = grown(px);
             }
+            let mut px = 2 * lay.size;
             let mut row = Row {
                 name,
                 levels: vec![level(&lay)],
+                first: 0,
                 layouts: vec![lay],
             };
-            let mut px = 2 * row.layouts[0].size;
+            while budget.shrinks && fixed.is_none() {
+                let (now, size) = (&row.levels[0], row.layouts[0].size / 2);
+                if now.loss > budget.loss || size < atlas::MIN_PX {
+                    break;
+                }
+                let mut lay = atlas::Atlas::layout_sketch(&charts, &ask.density, Some(size), size);
+                lay.pattern_held = (lay.scale / need).min(1.0);
+                let smaller = level(&lay);
+                if smaller.loss > budget.loss {
+                    break;
+                }
+                row.levels.insert(0, smaller);
+                row.layouts.insert(0, lay);
+                row.first += 1;
+            }
             while fixed.is_none()
                 && row.levels.last().is_some_and(|l| l.loss > budget.loss)
                 && px <= texbake::FINE_MAX_PX
@@ -3598,7 +3642,7 @@ impl SolidPlan {
             }
             let lay = r.layouts.into_iter().nth(at).expect("a level has a layout");
             out.columns
-                .insert(r.name.clone(), (lay.size, at > 0, r.levels[at].loss));
+                .insert(r.name.clone(), (lay.size, at > r.first, r.levels[at].loss));
             out.layouts.insert(r.name.clone(), lay);
         }
         self.chosen = Some(out);

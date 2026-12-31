@@ -18,7 +18,7 @@ use crate::curve;
 use crate::geo::{Geo, Piece};
 use crate::mat4::{Mat4, Vec3};
 use crate::pathmath::neumaier_sum;
-use crate::sem::ordinal;
+use crate::vocab::ordinal;
 use crate::shade::{add, cross, dot, len, muls, sub, unit};
 use crate::vecnorm::dist3;
 

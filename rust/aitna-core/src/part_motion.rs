@@ -585,6 +585,18 @@ pub fn gap<'a>(parts: impl Iterator<Item = &'a String>, a: &Snapshot, b: &Snapsh
         .fold(0.0, f64::max)
 }
 
+/// How far the compile `m` is from the middle of the straight way between `a` and `b`: the
+/// largest difference in the maps of `parts`.
+pub fn bend<'a>(parts: impl Iterator<Item = &'a String>, a: &Snapshot, m: &Snapshot, b: &Snapshot) -> f64 {
+    let map = |s: &Snapshot, p: &String| s.moved.get(p).cloned().unwrap_or(Mat4::IDENT);
+    parts
+        .map(|p| {
+            let (x, y, z) = (map(a, p), map(m, p), map(b, p));
+            (0..x.m.len()).map(|i| (y.m[i] - (x.m[i] + z.m[i]) / 2.0).abs()).fold(0.0, f64::max)
+        })
+        .fold(0.0, f64::max)
+}
+
 /// The angle in radians between two poses.
 pub fn turn(a: &Trs, b: &Trs) -> f64 {
     let d = (0..4).map(|i| a.q[i] * b.q[i]).sum::<f64>().abs();
