@@ -49,8 +49,8 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
-use crate::link;
 use crate::png;
+use crate::tape;
 
 /// One baked raster: 8-bit RGB, row-major, top row first, plus the PNG bytes.
 #[derive(Clone, Debug)]
@@ -204,7 +204,7 @@ impl TexSpec {
 ///
 /// `gradient` has no period (`clamp(x·s)`), so it keeps the region bake.
 pub fn metric_tile(kind: Kind, pitch: f64) -> Option<(f64, i32, f64)> {
-    let p = link::max(pitch, 1e-6);
+    let p = tape::max(pitch, 1e-6);
     let (scale, period) = match kind {
         Kind::Checker => (2.0, 0),
         Kind::Grid => (1.0, 0),
@@ -213,7 +213,7 @@ pub fn metric_tile(kind: Kind, pitch: f64) -> Option<(f64, i32, f64)> {
         Kind::Wave => return Some((WAVE_SCALE, 0, p)),
         Kind::Gradient | Kind::Rings | Kind::MissingTexture => return None,
     };
-    Some((scale, period, link::mul(scale, p)))
+    Some((scale, period, tape::mul(scale, p)))
 }
 
 /// The length of one `wave` band at scale 1: `1 / WAVE_CYCLES`.
@@ -228,7 +228,7 @@ pub fn pitch_scale(pattern: Option<&str>, pitch: f64) -> f64 {
     } else {
         1.0
     };
-    link::div(band, link::max(pitch, 1e-6))
+    tape::div(band, tape::max(pitch, 1e-6))
 }
 
 impl TexSpec {
@@ -318,7 +318,7 @@ fn spec_from_def_in(t: &Value, image_loads: bool, metric: bool) -> Option<TexSpe
     let pitch = t.get("pitch").and_then(Value::as_f64).filter(|p| *p != 0.0);
     let scale = match pitch {
         Some(p) => pitch_scale(t.get("pattern").and_then(Value::as_str), p),
-        None => link::max(t.get("scale").and_then(Value::as_f64).unwrap_or(1.0), 1e-4),
+        None => tape::max(t.get("scale").and_then(Value::as_f64).unwrap_or(1.0), 1e-4),
     };
     let colors: Vec<[f64; 3]> = t
         .get("colours")

@@ -1,6 +1,7 @@
 name: Aitna models
 
-# A pull request that changes a model of the gallery runs this and no gate of the compiler. Each
+# A pull request that changes a model runs this and no gate of the compiler. The programs below are
+# models too: they have tests of their own in `rust/aitna-cli/tests/models`. Each
 # changed model goes through our own kernel: checker, export, the GLB validator, review. The
 # comparison with the reference kernel is the work of `conformance-daily.yml`.
 
@@ -8,6 +9,12 @@ on:
   pull_request:
     paths:
       - 'aitna/gallery/**'
+      - 'aitna/environments/**'
+      - 'aitna/eval/programs/hexapod.aitna'
+      - 'aitna/eval/programs/iris_hatch.aitna'
+      - 'aitna/eval/programs/octopod_strider.aitna'
+      - 'aitna/eval/programs/solar_concentrator.aitna'
+      - 'rust/aitna-cli/tests/models/**'
       - 'aitna/assets/lib/**'
       - 'tools/ci/models.py'
       - '.github/workflows/models.yml'
@@ -24,7 +31,7 @@ jobs:
     if: github.event.pull_request.head.repo.full_name == github.repository
     name: the changed models
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
@@ -36,11 +43,20 @@ jobs:
         with:
           node-version: '22'
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
           shared-key: gates-release
           save-if: false        # `build-cache.yml` writes it on `main`
+      # No gate of the compiler runs for these files, so their format and their lints are here.
+      - name: The text of the model tests
+        run: |
+          bash tools/check-format.sh
+          cd rust
+          cargo clippy --locked -p aitna-cli --test models --test model_files -- -D warnings
+          cargo test --release --locked -p aitna-cli --test model_files
       - name: Build the CLI
         working-directory: rust
         run: cargo build --locked --release -p aitna-cli
@@ -49,13 +65,13 @@ jobs:
           AITNA_RUST_BIN: rust/target/release/aitna
           BASE: ${{ github.event.pull_request.base.sha }}
         run: python3 tools/ci/models.py "$BASE"
-      # Some models have a test of their own in `rust/aitna-cli/tests`: its budget, its poses, its params.
+      # Its budget, its poses, its params. A test file that changes runs too.
       - name: The tests of the changed models
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           tests=$(python3 tools/ci/models.py --tests "$BASE")
           echo "tests: ${tests:-none}"
-          test -z "$tests" || (cd rust && cargo test --release --locked -p aitna-cli $tests)
+          test -z "$tests" || (cd rust && cargo test --release --locked -p aitna-cli --test models -- --include-ignored $tests)
       - name: The copies in the editor are current
         run: node ide/tools/sync-examples.mjs --check
