@@ -1298,7 +1298,7 @@ What the build needs, when the trigger comes:
 
 ## `--max-error 0.2mm`: the detail of an export as a length (2026-12-31)
 
-`--quality low` and `high` allow an error that is a part of the size of the whole model. So a bolt that is exported alone has more sides
+`--geometry-detail low` and `high` allow an error that is a part of the size of the whole model. So a bolt that is exported alone has more sides
 than the same bolt in a crane. A length would give each part of a kit the same mesh in each file.
 
 **Why not now.** Nobody asked for it, and three names are easier to choose than a number.

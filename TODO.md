@@ -34,7 +34,15 @@ stacked branch after each landing. A golden or a baseline moves only with a reas
 
 BUILT: independent steps, the end rows, and 64 samples (RESEARCH, "Steps that are multiples of one number do not fill a box"). Next, the
 strong form: sample for each PAIR of parts only the joints that move that pair. A cheap test of the boxes can read thousands of poses, and
-the meshes are measured only where the boxes meet. Measure the cost first.
+the meshes are measured only where the boxes meet. Measure the cost first. A pose with a driver param compiles the whole program: that is
+most of the time of `strike_craft`, and the samples of one compile (`perf/pose-samples`) can replace it.
+
+REPAIRS in our own examples, each one a true contact that the new poses show: the spreader of `harbor_crane` rises through the machine room
+with the trolley at the tower (0.5); the hook block of `tower_crane` rises into the jib (0.011); the front and rear thighs of `walker_bot`
+touch when both lean inward (0.0025); the tool of `parked_tool_arm` folds into the latch (0.015); the clapper of `brass_hand_bell` goes
+through the wall when it swings in both directions together (0.004); three cleats of `conveyor_curved` pass through the lips (0.008); lights 0
+and 1 of `banked_racetrack` stand on one spot, and each lens slides through its solid cap. `escape_pod_hatch` turns the hatch with the bolts
+out (0.017): the machine never does that, so it needs an interlock and no other shape.
 
 ## 2026-12-31 — conformance in three speeds (branch `ci/daily-conformance`)
 
@@ -42,7 +50,7 @@ BUILT: the fixed set of a pull request, `conformance-daily.yml`, `models.yml` an
 the kernels and not the models"). A full run with an empty store takes 2 h 50. The recorded times in
 `grammar_freeze/corpus_seconds.json` are those of our kernel; `corpus.py --record` writes new ones.
 
-## 2026-12-31 — the quality of an export (branch `feat/export-quality`)
+## 2026-12-31 — the detail of an export (branch `feat/two-details`)
 
 [agent-plans/2026-12-31-export-quality.md](agent-plans/2026-12-31-export-quality.md) has the design. The kernel, the CLI, the
 Blender names and the export panel of the editor are built.
