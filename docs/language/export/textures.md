@@ -43,7 +43,7 @@ The export prints how much it used: `textures of solid patterns: 5 of 128 MB of 
 - A size for one material goes before each other option: `--texture-size walnut=4096 --texture-detail low` makes the rest small.
 - `--texture-size 1024` and `--texel-size` give each size, so `--texture-detail` with one of them is an error.
 - **`--texture-memory` takes the detail that costs the least.** The material that loses the least gets a smaller picture first. The report names each one that loses a visible detail.
-- That memory counts the patterns that go through a solid. A pattern that repeats along a surface and a picture with `image:` come on top.
+- That memory is for all pictures of the model. A picture with `image:` and a pattern that repeats along a surface keep their size and count first. The patterns that go through a solid share the rest.
 - The editor makes pictures up to 4096. Use the command for 8192.
 - The detail changes the patterns that go through a solid. A pattern that repeats along a surface (`uv: chart`) and a picture (`image:`) keep their size.
 - The export panel of the editor has the same choices: **Texture detail**, and the rest under **More texture options**.

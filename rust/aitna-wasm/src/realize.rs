@@ -32,7 +32,7 @@
 //! goes through `libm` (ruling Q-e), and the one lossy step here — the f64 →
 //! f32 position cast glTF requires — is IEEE round-to-nearest on every target.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use aitna_core::anim::{
@@ -576,8 +576,7 @@ fn realize_envelope(
     };
     let sized =
         quality != Level::Standard && sizes.all.chooses() && ir.finishes.iter().any(has_texture);
-    let columns =
-        |real: &Realized| solid_plan(&real.parts, base_dir, sizes, prof.textures).columns();
+    let columns = |real: &Realized| export_plan(&real.parts, base_dir, sizes, prof).columns();
     // With one core, the parts at `standard` serve the sizes and the comparison. With more, the
     // comparison makes its own on all cores, and another core does the rest at the same time.
     let mut alone = None;
@@ -666,7 +665,7 @@ fn realize_envelope(
         return fail(e);
     }
     let warm = kept.or(fixed.flatten()).map(|fixed| {
-        let plan = solid_plan(&real.parts, base_dir, sizes, prof.textures);
+        let plan = export_plan(&real.parts, base_dir, sizes, prof);
         BakeWarm {
             plan: SolidPlan { fixed, ..plan },
             uv_unit: uv_units(&real.parts),
@@ -1939,6 +1938,25 @@ const MAG_NEAREST: u32 = 9728;
 const MIN_NEAREST: u32 = 9986;
 
 impl TexBank {
+    /// The graphics memory of the images that are no raster of a solid pattern.
+    fn other_memory(&self) -> u64 {
+        let solid = self.memo.iter().filter(|(k, _)| k.starts_with("solid|"));
+        let solid: HashSet<&[u8]> = solid.map(|(_, r)| r.0.as_slice()).collect();
+        // one image for each sampler that reads it
+        let other = self
+            .by_png
+            .keys()
+            .filter(|(bytes, _)| !solid.contains(&bytes[..]));
+        let size = |bytes: &[u8]| {
+            let read = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format();
+            read.ok()?.into_dimensions().ok()
+        };
+        other
+            .filter_map(|(bytes, _)| size(bytes))
+            .map(|(w, h)| aitna_core::raster_budget::memory_bytes(1, w, h))
+            .sum()
+    }
+
     /// The PNG of one raster of a SOLID bake, encoded once for every slot that
     /// shares the bake. `tag` names the raster inside the bake; the key is the
     /// address of the shared [`SolidCore`], which lives as long as the export.
@@ -3213,6 +3231,8 @@ struct SolidPlan {
     max: Option<u32>,
     /// The graphics memory that the author gives, in place of the one of the target.
     memory: Option<u64>,
+    /// The part of it that other images take ([`export_plan`]).
+    other: u64,
     /// The bake of each group.
     cache: HashMap<String, std::sync::Arc<SolidCore>>,
     /// The finished bakes, by slot name.
@@ -3362,15 +3382,47 @@ fn solid_at(
     })
 }
 
+/// [`solid_plan`] of an export. A memory that the author gives is for the whole model, and an image and
+/// a pattern that repeats along a surface have a size that nothing chooses. So they come first,
+/// and the solid patterns share the rest.
+fn export_plan(
+    parts: &[PartOut],
+    base_dir: Option<&Path>,
+    sizes: &TextureSizes,
+    prof: &Profile,
+) -> SolidPlan {
+    let mut plan = solid_plan(parts, base_dir, sizes, prof.textures);
+    let slots = parts.iter().filter_map(|p| p.mats.as_ref());
+    let other = |s: &aitna_core::finish::Slot| {
+        let drawn = |(_, v): &(String, serde_json::Value)| v.to_string().contains("\"image\":\"");
+        !s.decal.is_empty()
+            || !s.tex.is_empty() && !plan.pending.contains_key(&s.name)
+            || s.tex.iter().any(drawn)
+    };
+    if sizes.memory.is_some() && slots.flat_map(|m| &m.slots).any(other) {
+        // The writer knows each image that it makes. So write the file once with small solid rasters,
+        // which this count leaves out, and with no geometry of a clip.
+        let small = aitna_core::texbake::TexRes::Px(aitna_core::atlas::MIN_PX).into();
+        let warm = BakeWarm {
+            plan: solid_plan(parts, base_dir, &small, prof.textures),
+            uv_unit: uv_units(parts),
+            memo: HashMap::new(),
+        };
+        let (_, report) = build_glb(parts, &[], &[], base_dir, prof, &[], sizes, Some(warm));
+        plan.other = report.other_memory;
+    }
+    plan
+}
+
 /// Lay out and bake every SOLID slot of the asset (see [`SolidBake`]), keyed
 /// by slot name. `texture_size` fixes the atlas size.
 fn solid_bakes(
     parts: &[PartOut],
     base_dir: Option<&Path>,
     sizes: &TextureSizes,
-    budget: aitna_core::raster_budget::Budget,
+    prof: &Profile,
 ) -> SolidPlan {
-    let mut plan = solid_plan(parts, base_dir, sizes, budget);
+    let mut plan = export_plan(parts, base_dir, sizes, prof);
     plan.bake_all();
     plan
 }
@@ -3562,6 +3614,7 @@ fn solid_plan(
         chooses: sizes.all.chooses(),
         max: sizes.max,
         memory: sizes.memory,
+        other: 0,
         cache: HashMap::new(),
         out: HashMap::new(),
         diagonal: (0..3)
@@ -3584,7 +3637,8 @@ impl SolidPlan {
         if self.chosen.is_some() || !self.chooses {
             return;
         }
-        let memory = self.memory.unwrap_or(self.budget.memory);
+        let given = self.memory.map(|m| m.saturating_sub(self.other));
+        let memory = given.unwrap_or(self.budget.memory);
         let budget = rb::Budget {
             side: self.budget.side.min(self.max.unwrap_or(u32::MAX)),
             memory,
@@ -5119,12 +5173,10 @@ fn build_glb(
             bank.memo = w.memo;
             (w.plan, w.uv_unit)
         }
-        None => (
-            solid_bakes(parts, base_dir, sizes, prof.textures),
-            uv_units(parts),
-        ),
+        None => (solid_bakes(parts, base_dir, sizes, prof), uv_units(parts)),
     };
     let (solid, chosen, limit) = (plan.out, plan.chosen, plan.budget);
+    let counted = plan.other;
 
     // ---- the joint tree: one node per joint, RAW id as the name (the rig
     // manifest's by-name contract), rest TRS on the node.
@@ -5634,7 +5686,9 @@ fn build_glb(
     report.strips = strips;
     atlases.sort_by(|a, b| a["material"].as_str().cmp(&b["material"].as_str()));
     report.atlases = atlases;
-    report.budget = chosen.filter(|c| !c.loss.is_empty()).map(|c| {
+    report.other_memory = bank.other_memory();
+    let told = |c: &Chosen| !c.loss.is_empty() || sizes.memory.is_some();
+    report.budget = chosen.filter(told).map(|c| {
         let refused = c.refused.iter().map(|(name, (size, rows))| {
             serde_json::json!({
                 "material": name, "loss": tenth(c.loss[name]), "size": size, "rows": rows,
@@ -5642,8 +5696,10 @@ fn build_glb(
         });
         serde_json::json!({
             "loss_limit": limit.loss,
-            "memory": c.memory,
-            "memory_limit": limit.memory,
+            // a memory that the author gives is for all images of the file
+            "memory": c.memory + counted,
+            "memory_limit": sizes.memory.unwrap_or(limit.memory),
+            "other_memory": report.other_memory,
             "file_estimate": c.file,
             "file_limit": limit.file,
             "side_limit": limit.side,
@@ -5993,6 +6049,8 @@ struct MatRec {
 /// snapshot and the `extras.aitna_*` record.
 #[derive(Default)]
 struct ExportReport {
+    /// The graphics memory of the images that no budget chooses ([`TexBank::other_memory`]).
+    other_memory: u64,
     profile: &'static str,
     /// The place of a value in the file that is no number ([`no_number`]).
     no_number: Option<String>,

@@ -167,7 +167,7 @@ size and quality:
   --texture-size N         the exact size of each picture: 256, 512, 1024, 2048, 4096 or 8192 pixels
   --texture-size NAME=N    the exact size for one material. Give it once for each material
   --max-texture-size N     a limit for the sizes that the export chooses
-  --texture-memory SIZE    the graphics memory of all patterns together, for example 64MB
+  --texture-memory SIZE    the graphics memory of all pictures together, for example 64MB
   --texel-size LENGTH      or the length of one pixel on the surface, for example 0.2mm
   --merge LEVEL            parts (the default), all or none: which parts share one mesh
 
@@ -204,7 +204,8 @@ material, by its name in the program, goes before the plain size, before --texel
 size, and a plain colour has no picture. 8192 needs about 4 GB of memory.
 
 --texture-memory: 128MB is the default, and 64MB for a game engine. The unit is needed, MB or GB. The
-material that loses the least detail gets a smaller picture first.
+material that loses the least detail gets a smaller picture first. An image, and a pattern that repeats
+on a surface, keep their size and count first.
 
 --merge: few meshes give an engine few draws. A part never merges across a joint, and equal
 materials become one.

@@ -72,7 +72,7 @@ export function textureControls({ places, state, text, write, names, changed }) 
     const fields = {
       size: select("size", "the exact size of each picture that the export makes from a pattern", "automatic", SIZES),
       max: select("max", "a limit for the automatic sizes", "by target", SIZES),
-      memory: select("memory", "the graphics memory of all patterns together; the material that loses the least gets a smaller picture first",
+      memory: select("memory", "the graphics memory of all pictures together; the material that loses the least gets a smaller picture first",
         "by target", MEMORIES),
     };
     const own = el("input", { id: id("own"), type: "text", spellcheck: false, placeholder: "walnut=2048, oak=512",
