@@ -10,13 +10,6 @@
     {
       "code": "I-HIDDEN",
       "parts": [
-        "dial_ring"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-HIDDEN",
-      "parts": [
         "display_screen"
       ],
       "suppressed": false
@@ -72,6 +65,14 @@
       "code": "I-LOOSE",
       "parts": [
         "console_body",
+        "indicator_row"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "console_body",
         "instrument_drum"
       ],
       "suppressed": false
@@ -105,6 +106,14 @@
       "parts": [
         "console_body",
         "warning_dome"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "console_riser",
+        "dial_ring"
       ],
       "suppressed": false
     },
@@ -188,13 +197,6 @@
       "suppressed": false
     },
     {
-      "code": "W-FLOAT",
-      "parts": [
-        "indicator_row"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "W-OVERLAP",
       "pairs": [
         [
@@ -221,6 +223,21 @@
       "parts": [
         "button_bank",
         "console_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "console_body",
+          "indicator_row",
+          0.036
+        ]
+      ],
+      "parts": [
+        "console_body",
+        "indicator_row"
       ],
       "suppressed": false
     },
@@ -275,7 +292,7 @@
         [
           "console_riser",
           "dial_ring",
-          0.17
+          0.169658
         ]
       ],
       "parts": [
@@ -365,7 +382,7 @@
         [
           "instrument_drum",
           "dial_ring",
-          0.0149679
+          0.0149076
         ]
       ],
       "parts": [
@@ -454,7 +471,7 @@
     "warning_base",
     "warning_dome"
   ],
-  "pieces": 3,
+  "pieces": 9,
   "rel": "aitna/eval/programs/console.aitna",
   "shape": "console",
   "tier": "animation"

@@ -6,13 +6,6 @@
         "anim_indicator"
       ],
       "suppressed": false
-    },
-    {
-      "code": "W-FLOAT",
-      "parts": [
-        "indicator_row"
-      ],
-      "suppressed": false
     }
   ],
   "eval_skips": [],
@@ -34,7 +27,7 @@
     "warning_base",
     "warning_dome"
   ],
-  "pieces": 3,
+  "pieces": 9,
   "rel": "aitna/eval/programs/console.aitna",
   "shape": "console",
   "tier": "standard"

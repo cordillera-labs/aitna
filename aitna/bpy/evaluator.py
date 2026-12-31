@@ -4806,7 +4806,7 @@ class Env:
         if spec is None:                         # bare ⇒ spread 0..1 fill
             return fill(0.0, 1.0)
         if isinstance(spec, tuple):              # range (lo..hi) ⇒ absolute fill
-            return fill(spec[0], spec[1])
+            return fill(spec[0] / E, spec[1] / E) if metric else fill(spec[0], spec[1])
         sigma = (spec / E) if metric else spec   # scalar: metric gap vs normalized pitch
         return [anchor + (j - (count - 1) / 2) * sigma for j in range(count)]
 
@@ -4864,7 +4864,9 @@ class Env:
                 out.append((u, v, phi if h == "ring" else 0.0))
             return out
         # Cartesian: grid / linear
-        metric = "gap" in n.named or (h == "linear" and "offset" in n.named)
+        key, node = next(iter(_vocab.spacing_args(h, n.pos, n.named)), ("spread", None))
+        metric = key != "spread"
+        spec = None if node is None else self.eval(node)
         if metric and not ch.metric:
             raise EvalError("E-CAP: metric `gap` needs a metric-rectangular surface "
                             f"— {ch.metric_reason or 'use `spread`'}")
@@ -4873,54 +4875,25 @@ class Env:
             # spacing arg, in precedence: offset|gap (metric, arc-length) then spread
             # (normalized pitch — the §3.8 "works on ANY charted surface" arg). Mirrors
             # grid so a linear row wraps a tube/torus by normalized pitch (`spread`).
-            ospec, u_metric = None, metric
-            for key in ("offset", "gap", "spread"):
-                if key in n.named:
-                    o = self.eval(n.named[key])
-                    # charted `linear` walks ONE axis (u): `offset:`/`gap:`/
-                    # `spread:` is a scalar pitch, OR a range `lo..hi` — which
-                    # evaluates to the SAME plain 2-tuple as a literal
-                    # `(lo, hi)` (the two spellings are indistinguishable once
-                    # evaluated, and both mean "fill u from lo to hi", exactly
-                    # what `_axis_positions`'s range branch already does).
-                    # Two invalid shapes are refused rather than silently
-                    # mishandled: a 3+-tuple has no axis for the extra
-                    # component(s); a 2-tuple whose element(s) are THEMSELVES
-                    # tuples (`(u_spec, v_spec)`, grid's dual-axis spelling)
-                    # has no meaning either — `linear` has no second axis to
-                    # give `v_spec` to (`at:(u, v)` is the documented way to
-                    # anchor `linear`'s row off-centre on `v`, spec
-                    # aitna_operational_semantics.md "Anchor"). Checker
-                    # refuses the literal; this is the runtime backstop.
-                    # Previously `_split2(o)[0]` kept ONLY the first component
-                    # for ANY tuple shape — a legitimate 2-tuple range
-                    # silently lost its upper bound, AND a mistaken
-                    # `(u_spec, v_spec)` silently discarded `v_spec` instead
-                    # of erroring (TODO decision 2, RESEARCH.md "an arg-arity
-                    # silent-truncation bug hides in TWO places, not one").
-                    if isinstance(o, tuple) and (
-                            len(o) >= 3
-                            or any(isinstance(c, tuple) for c in o)):
-                        raise EvalError(
-                            f"charted `linear` walks one axis (u) — `{key}:` "
-                            f"takes a scalar pitch or a range `lo..hi`, not "
-                            f"`{o}` — to anchor the row off-centre on v use "
-                            f"`at:(u, v)`")
-                    ospec = o
-                    u_metric = key != "spread"
-                    break
-            us = self._axis_positions(ospec, count, ch.E_u, u_metric, au,
+            #
+            # A row walks ONE axis (u): a scalar pitch, or a range `lo..hi`, whose value is a
+            # pair of numbers. The checker refuses a vector, which has the same value, and
+            # reads its sort (`vocab.spacing_error`). A vector of 3 or more, or a nested one,
+            # has no axis for the rest, and this is the backstop for a computed value.
+            if isinstance(spec, tuple) and (
+                    len(spec) >= 3 or any(isinstance(c, tuple) for c in spec)):
+                raise EvalError(
+                    f"charted `linear` walks one axis (u) — `{key}:` "
+                    f"takes a scalar pitch or a range `lo..hi`, not "
+                    f"`{spec}` — to anchor the row off-centre on v use "
+                    f"`at:(u, v)`")
+            us = self._axis_positions(spec, count, ch.E_u, metric, au,
                                       periodic=ch.periodic_u)
             return [(u, av, 0.0) for u in us]
         # grid
         rows = _count_of("grid", "rows", self._parg(n, 0, "rows", 1))
         cols = _count_of("grid", "cols", self._parg(n, 1, "cols", 1))
         self._check_copies(h, rows, cols)
-        spec = None
-        if "gap" in n.named:
-            spec = self.eval(n.named["gap"])
-        elif "spread" in n.named:
-            spec = self.eval(n.named["spread"])
         # a charted `grid` prices the chart's two axes (u,v) only — same
         # UNCONDITIONAL 2-D-domain reasoning as `at:` above (this is the
         # CHARTED sibling of the bare-grid gap arity fix, deliberately left

@@ -183,7 +183,7 @@
     "dial_ring": {
       "slots": [
         {
-          "area": 0.1079815,
+          "area": 0.107981491,
           "area_fraction": 1.0,
           "name": "knob_metal",
           "pbr": {
@@ -203,7 +203,7 @@
           }
         }
       ],
-      "total_area": 0.1079815
+      "total_area": 0.107981491
     },
     "display_bezel": {
       "slots": [
@@ -262,8 +262,8 @@
     "indicator_row": {
       "slots": [
         {
-          "area": 0.011861223,
-          "area_fraction": 0.49999447,
+          "area": 0.0118611119,
+          "area_fraction": 0.500000037,
           "name": "lit_blue",
           "pbr": {
             "alpha": 1.0,
@@ -286,8 +286,8 @@
           }
         },
         {
-          "area": 0.0118614853,
-          "area_fraction": 0.50000553,
+          "area": 0.0118611102,
+          "area_fraction": 0.499999963,
           "name": "lit_amber",
           "pbr": {
             "alpha": 1.0,
@@ -310,7 +310,7 @@
           }
         }
       ],
-      "total_area": 0.0237227083
+      "total_area": 0.0237222221
     },
     "instrument_drum": {
       "slots": [
