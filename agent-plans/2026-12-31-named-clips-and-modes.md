@@ -1,6 +1,6 @@
 # Named clips and modes: which movements belong together
 
-**Status:** direction RULED 2026-12-31, spelling tested (6.1) and not yet ruled. Ruled by the user: the eval tests blocks (B) against lists (A),
+**Status:** direction RULED 2026-12-31, the spelling of `clip` RULED (section 8), the word for a mode open. Ruled by the user: the eval tests blocks (B) against lists (A),
 and the user likes the look of blocks; `loop` motions play under each `once` clip in the review; `I-REACH` is one line with
 a count, and the list comes on request; the editor AND the viewer get a selector of the animations (section 4.1).
 Nothing is built.
@@ -246,14 +246,13 @@ Step 3 of the eval (repair) did not run. It needs the messages, so it runs with 
 |---|---|---|
 | 0 | AF-478: a second `animate` of one joint is an error, in both kernels | nothing |
 | 1 | the eval: guess and use DONE (6.1) | nothing |
-| 2 | `clip` in both parsers, both checkers, the IR and the export; the animation tier plays each clip alone | the ruling |
+| 2 | `clip` in both parsers, both checkers, the IR and the export; the animation tier plays each clip with the loops outside the clips | nothing |
 | 3 | `mode`, `I-REACH`, `--only` in both kernels | step 2 |
 | 4 | the selector in the viewer, the editor, its variants, the share link and the export panel, with a `once` clip that holds | step 2 |
 | 5 | slider groups for the modes; `extras` in the GLB; docs | step 3 |
 
 ## 8. Open questions for the user
 
-1. The spelling. Recommended after the eval: `clip NAME = { animate … }` and `mode NAME = [ … ]`. The `=` stays because
-   `part`, `joint` and `let` have it; `clip NAME {` is an error whose text gives the repair.
-2. The word for the set of joints: `mode` (recommended: next to `clip`, the word `motion` reads as an animation) or
-   `motion` (the word of both clean authors).
+1. RULED 2026-12-31: a clip is a block, `clip NAME = { animate … }`. `clip NAME {` is an error whose text gives the repair.
+2. OPEN: the word for the set of joints. The user finds `mode` vague. Candidates: `motion` (the word of both clean
+   authors), `control`, `together`. The form `WORD NAME = [ … ]` is recommended and waits with the word.
