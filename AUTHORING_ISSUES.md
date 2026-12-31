@@ -8139,6 +8139,36 @@ the imported ones: the kind of the thing, the missing, unknown and double argume
 rules and the result of the `fn`. A generated test writes each case one time local and one time imported, and wants
 the same codes.
 
+## AF-454 — a material has no name in the exported file
+
+**Kind:** a name of the program is lost · both kernels · found with the robotics work and the standard library (2026-12-30)
+
+**STATUS — FIXED (2026-12-31), DECISIONS "An exported material has the name that the program gives it".**
+
+`finish leg with: mat.brushed_steel` gave the material `aitna_finish.003` in the GLB, and `name: null` on the wire. One more finish gave
+each later material another number, so no script could find a material. Only `name:` helped, and 21 of 228 programs had it.
+
+## AF-455 — one material is two in the GLB, when a list on an array and a finish of a part both use it
+
+**Kind:** a needless copy in the file · both kernels · found with the names of AF-454 (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** Each backend keeps its table of materials from the lists of the arrays to the last finish.
+
+```aitna
+s = shape {
+  let red: Material = material(base_colour: (1, 0, 0))
+  let blue: Material = material(base_colour: (0, 0, 1))
+  part row = linear(count: 2, offset: (0.2, 0, 0)) of { cube(0.1) }
+  part a = cube(0.1) |> move((0, 1, 0))
+  finish row with: [red, blue]
+  finish a with: red
+}
+```
+
+The file had `red`, `blue` and `red.001`, and the program has one `red`. A list on a plain array paints the copies before the join, and
+`apply_finishes` cleared the cache of the materials after that, in `aitna/bpy/render.py` and in `rust/aitna-core/src/finish.rs`. So a script that changed `red` changed
+one of the two.
+
 ## AF-441 — an argument of a wrong sort passes the checker and stops the export
 
 **Kind:** a check that is not made · both checkers · found 2026-12-30 with the cases of AF-436

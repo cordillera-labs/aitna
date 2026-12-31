@@ -8,7 +8,7 @@
         {
           "area": 0.00104121836,
           "area_fraction": 1.0,
-          "name": "aitna_finish.191",
+          "name": "maple.016",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 0.036285608,
           "area_fraction": 1.0,
-          "name": "aitna_finish.190",
+          "name": "walnut.040",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -61,7 +61,7 @@
         {
           "area": 0.00104122043,
           "area_fraction": 1.0,
-          "name": "aitna_finish.191",
+          "name": "maple.016",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -86,7 +86,7 @@
         {
           "area": 0.0362856077,
           "area_fraction": 1.0,
-          "name": "aitna_finish.190",
+          "name": "walnut.040",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -114,7 +114,7 @@
         {
           "area": 0.00104122043,
           "area_fraction": 1.0,
-          "name": "aitna_finish.193",
+          "name": "maple.017",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -139,7 +139,7 @@
         {
           "area": 0.0362856082,
           "area_fraction": 1.0,
-          "name": "aitna_finish.192",
+          "name": "walnut.041",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -167,7 +167,7 @@
         {
           "area": 0.00104121836,
           "area_fraction": 1.0,
-          "name": "aitna_finish.193",
+          "name": "maple.017",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -192,7 +192,7 @@
         {
           "area": 0.0362856087,
           "area_fraction": 1.0,
-          "name": "aitna_finish.192",
+          "name": "walnut.041",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -220,7 +220,7 @@
         {
           "area": 0.00104122043,
           "area_fraction": 1.0,
-          "name": "aitna_finish.195",
+          "name": "maple.018",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -245,7 +245,7 @@
         {
           "area": 0.0362856059,
           "area_fraction": 1.0,
-          "name": "aitna_finish.194",
+          "name": "walnut.042",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -273,7 +273,7 @@
         {
           "area": 0.00104121836,
           "area_fraction": 1.0,
-          "name": "aitna_finish.195",
+          "name": "maple.018",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -298,7 +298,7 @@
         {
           "area": 0.0362856089,
           "area_fraction": 1.0,
-          "name": "aitna_finish.194",
+          "name": "walnut.042",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -326,7 +326,7 @@
         {
           "area": 0.00104121836,
           "area_fraction": 1.0,
-          "name": "aitna_finish.197",
+          "name": "maple.019",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -351,7 +351,7 @@
         {
           "area": 0.0362856088,
           "area_fraction": 1.0,
-          "name": "aitna_finish.196",
+          "name": "walnut.043",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -379,7 +379,7 @@
         {
           "area": 0.00104122043,
           "area_fraction": 1.0,
-          "name": "aitna_finish.197",
+          "name": "maple.019",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -404,7 +404,7 @@
         {
           "area": 0.0362856082,
           "area_fraction": 1.0,
-          "name": "aitna_finish.196",
+          "name": "walnut.043",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -432,7 +432,7 @@
         {
           "area": 0.00332333725,
           "area_fraction": 1.0,
-          "name": "aitna_finish.008",
+          "name": "walnut.009",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -460,7 +460,7 @@
         {
           "area": 0.00178961662,
           "area_fraction": 1.0,
-          "name": "aitna_finish.009",
+          "name": "maple",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -485,7 +485,7 @@
         {
           "area": 0.00332345111,
           "area_fraction": 1.0,
-          "name": "aitna_finish.008",
+          "name": "walnut.009",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -513,7 +513,7 @@
         {
           "area": 0.00178964075,
           "area_fraction": 1.0,
-          "name": "aitna_finish.009",
+          "name": "maple",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -538,7 +538,7 @@
         {
           "area": 0.00332340216,
           "area_fraction": 1.0,
-          "name": "aitna_finish.028",
+          "name": "walnut.019",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -566,7 +566,7 @@
         {
           "area": 0.00178961738,
           "area_fraction": 1.0,
-          "name": "aitna_finish.029",
+          "name": "maple.010",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -591,7 +591,7 @@
         {
           "area": 0.00332345933,
           "area_fraction": 1.0,
-          "name": "aitna_finish.028",
+          "name": "walnut.019",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -619,7 +619,7 @@
         {
           "area": 0.00178963733,
           "area_fraction": 1.0,
-          "name": "aitna_finish.029",
+          "name": "maple.010",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -644,7 +644,7 @@
         {
           "area": 0.00332333709,
           "area_fraction": 1.0,
-          "name": "aitna_finish.030",
+          "name": "walnut.020",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -672,7 +672,7 @@
         {
           "area": 0.0017896411,
           "area_fraction": 1.0,
-          "name": "aitna_finish.031",
+          "name": "maple.011",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -697,7 +697,7 @@
         {
           "area": 0.00332339496,
           "area_fraction": 1.0,
-          "name": "aitna_finish.030",
+          "name": "walnut.020",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -725,7 +725,7 @@
         {
           "area": 0.00178962102,
           "area_fraction": 1.0,
-          "name": "aitna_finish.031",
+          "name": "maple.011",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -750,7 +750,7 @@
         {
           "area": 0.00332332196,
           "area_fraction": 1.0,
-          "name": "aitna_finish.032",
+          "name": "walnut.021",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -778,7 +778,7 @@
         {
           "area": 0.00178967899,
           "area_fraction": 1.0,
-          "name": "aitna_finish.033",
+          "name": "maple.012",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -803,7 +803,7 @@
         {
           "area": 0.00332340206,
           "area_fraction": 1.0,
-          "name": "aitna_finish.032",
+          "name": "walnut.021",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -831,7 +831,7 @@
         {
           "area": 0.00178961743,
           "area_fraction": 1.0,
-          "name": "aitna_finish.033",
+          "name": "maple.012",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -856,7 +856,7 @@
         {
           "area": 0.00332333743,
           "area_fraction": 1.0,
-          "name": "aitna_finish.034",
+          "name": "walnut.022",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -884,7 +884,7 @@
         {
           "area": 0.00178963924,
           "area_fraction": 1.0,
-          "name": "aitna_finish.035",
+          "name": "maple.013",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -909,7 +909,7 @@
         {
           "area": 0.00332339319,
           "area_fraction": 1.0,
-          "name": "aitna_finish.034",
+          "name": "walnut.022",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -937,7 +937,7 @@
         {
           "area": 0.00178964046,
           "area_fraction": 1.0,
-          "name": "aitna_finish.035",
+          "name": "maple.013",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -962,7 +962,7 @@
         {
           "area": 0.00332339395,
           "area_fraction": 1.0,
-          "name": "aitna_finish.036",
+          "name": "walnut.023",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -990,7 +990,7 @@
         {
           "area": 0.00178964172,
           "area_fraction": 1.0,
-          "name": "aitna_finish.037",
+          "name": "maple.014",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1015,7 +1015,7 @@
         {
           "area": 0.00332345131,
           "area_fraction": 1.0,
-          "name": "aitna_finish.036",
+          "name": "walnut.023",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -1043,7 +1043,7 @@
         {
           "area": 0.00178961214,
           "area_fraction": 1.0,
-          "name": "aitna_finish.037",
+          "name": "maple.014",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1068,7 +1068,7 @@
         {
           "area": 0.00332345958,
           "area_fraction": 1.0,
-          "name": "aitna_finish.010",
+          "name": "walnut.010",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -1096,7 +1096,7 @@
         {
           "area": 0.00178966132,
           "area_fraction": 1.0,
-          "name": "aitna_finish.011",
+          "name": "maple.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1121,7 +1121,7 @@
         {
           "area": 0.00332345926,
           "area_fraction": 1.0,
-          "name": "aitna_finish.010",
+          "name": "walnut.010",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -1149,7 +1149,7 @@
         {
           "area": 0.00178966233,
           "area_fraction": 1.0,
-          "name": "aitna_finish.011",
+          "name": "maple.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1174,7 +1174,7 @@
         {
           "area": 0.00332345877,
           "area_fraction": 1.0,
-          "name": "aitna_finish.012",
+          "name": "walnut.011",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -1202,7 +1202,7 @@
         {
           "area": 0.00178961655,
           "area_fraction": 1.0,
-          "name": "aitna_finish.013",
+          "name": "maple.002",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1227,7 +1227,7 @@
         {
           "area": 0.00332332972,
           "area_fraction": 1.0,
-          "name": "aitna_finish.012",
+          "name": "walnut.011",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -1255,7 +1255,7 @@
         {
           "area": 0.0017896382,
           "area_fraction": 1.0,
-          "name": "aitna_finish.013",
+          "name": "maple.002",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1280,7 +1280,7 @@
         {
           "area": 0.0033234668,
           "area_fraction": 1.0,
-          "name": "aitna_finish.014",
+          "name": "walnut.012",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -1308,7 +1308,7 @@
         {
           "area": 0.00178961744,
           "area_fraction": 1.0,
-          "name": "aitna_finish.015",
+          "name": "maple.003",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1333,7 +1333,7 @@
         {
           "area": 0.00332333888,
           "area_fraction": 1.0,
-          "name": "aitna_finish.014",
+          "name": "walnut.012",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -1361,7 +1361,7 @@
         {
           "area": 0.00178966734,
           "area_fraction": 1.0,
-          "name": "aitna_finish.015",
+          "name": "maple.003",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1386,7 +1386,7 @@
         {
           "area": 0.00332345119,
           "area_fraction": 1.0,
-          "name": "aitna_finish.016",
+          "name": "walnut.013",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -1414,7 +1414,7 @@
         {
           "area": 0.00178963877,
           "area_fraction": 1.0,
-          "name": "aitna_finish.017",
+          "name": "maple.004",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1439,7 +1439,7 @@
         {
           "area": 0.00332333709,
           "area_fraction": 1.0,
-          "name": "aitna_finish.016",
+          "name": "walnut.013",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -1467,7 +1467,7 @@
         {
           "area": 0.00178966169,
           "area_fraction": 1.0,
-          "name": "aitna_finish.017",
+          "name": "maple.004",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1492,7 +1492,7 @@
         {
           "area": 0.00332339375,
           "area_fraction": 1.0,
-          "name": "aitna_finish.018",
+          "name": "walnut.014",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -1520,7 +1520,7 @@
         {
           "area": 0.00178961671,
           "area_fraction": 1.0,
-          "name": "aitna_finish.019",
+          "name": "maple.005",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1545,7 +1545,7 @@
         {
           "area": 0.00332332902,
           "area_fraction": 1.0,
-          "name": "aitna_finish.018",
+          "name": "walnut.014",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -1573,7 +1573,7 @@
         {
           "area": 0.00178966294,
           "area_fraction": 1.0,
-          "name": "aitna_finish.019",
+          "name": "maple.005",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1598,7 +1598,7 @@
         {
           "area": 0.00332345805,
           "area_fraction": 1.0,
-          "name": "aitna_finish.020",
+          "name": "walnut.015",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -1626,7 +1626,7 @@
         {
           "area": 0.00178964114,
           "area_fraction": 1.0,
-          "name": "aitna_finish.021",
+          "name": "maple.006",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1651,7 +1651,7 @@
         {
           "area": 0.00332346652,
           "area_fraction": 1.0,
-          "name": "aitna_finish.020",
+          "name": "walnut.015",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -1679,7 +1679,7 @@
         {
           "area": 0.00178966197,
           "area_fraction": 1.0,
-          "name": "aitna_finish.021",
+          "name": "maple.006",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1704,7 +1704,7 @@
         {
           "area": 0.00332338637,
           "area_fraction": 1.0,
-          "name": "aitna_finish.022",
+          "name": "walnut.016",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -1732,7 +1732,7 @@
         {
           "area": 0.00178963778,
           "area_fraction": 1.0,
-          "name": "aitna_finish.023",
+          "name": "maple.007",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1757,7 +1757,7 @@
         {
           "area": 0.00332340223,
           "area_fraction": 1.0,
-          "name": "aitna_finish.022",
+          "name": "walnut.016",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -1785,7 +1785,7 @@
         {
           "area": 0.00178963736,
           "area_fraction": 1.0,
-          "name": "aitna_finish.023",
+          "name": "maple.007",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1810,7 +1810,7 @@
         {
           "area": 0.00332338625,
           "area_fraction": 1.0,
-          "name": "aitna_finish.024",
+          "name": "walnut.017",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -1838,7 +1838,7 @@
         {
           "area": 0.00178966211,
           "area_fraction": 1.0,
-          "name": "aitna_finish.025",
+          "name": "maple.008",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1863,7 +1863,7 @@
         {
           "area": 0.0033233406,
           "area_fraction": 1.0,
-          "name": "aitna_finish.024",
+          "name": "walnut.017",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -1891,7 +1891,7 @@
         {
           "area": 0.00178962106,
           "area_fraction": 1.0,
-          "name": "aitna_finish.025",
+          "name": "maple.008",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1916,7 +1916,7 @@
         {
           "area": 0.00332338581,
           "area_fraction": 1.0,
-          "name": "aitna_finish.026",
+          "name": "walnut.018",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -1944,7 +1944,7 @@
         {
           "area": 0.00178961743,
           "area_fraction": 1.0,
-          "name": "aitna_finish.027",
+          "name": "maple.009",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1969,7 +1969,7 @@
         {
           "area": 0.00332333587,
           "area_fraction": 1.0,
-          "name": "aitna_finish.026",
+          "name": "walnut.018",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -1997,7 +1997,7 @@
         {
           "area": 0.001789617,
           "area_fraction": 1.0,
-          "name": "aitna_finish.027",
+          "name": "maple.009",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2022,7 +2022,7 @@
         {
           "area": 0.647220898,
           "area_fraction": 1.0,
-          "name": "aitna_finish.214",
+          "name": "walnut",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -2050,7 +2050,7 @@
         {
           "area": 0.0225614646,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "walnut.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -2078,7 +2078,7 @@
         {
           "area": 0.0225614647,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "walnut.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -2106,7 +2106,7 @@
         {
           "area": 0.0225614664,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "walnut.002",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -2134,7 +2134,7 @@
         {
           "area": 0.022561466,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "walnut.002",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -2162,7 +2162,7 @@
         {
           "area": 0.0225614643,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "walnut.003",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -2190,7 +2190,7 @@
         {
           "area": 0.022561463,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "walnut.003",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -2218,7 +2218,7 @@
         {
           "area": 0.0225614659,
           "area_fraction": 1.0,
-          "name": "aitna_finish.003",
+          "name": "walnut.004",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -2246,7 +2246,7 @@
         {
           "area": 0.0225614665,
           "area_fraction": 1.0,
-          "name": "aitna_finish.003",
+          "name": "walnut.004",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -2274,7 +2274,7 @@
         {
           "area": 0.0225614643,
           "area_fraction": 1.0,
-          "name": "aitna_finish.004",
+          "name": "walnut.005",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -2302,7 +2302,7 @@
         {
           "area": 0.0225614644,
           "area_fraction": 1.0,
-          "name": "aitna_finish.004",
+          "name": "walnut.005",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -2330,7 +2330,7 @@
         {
           "area": 0.0225614669,
           "area_fraction": 1.0,
-          "name": "aitna_finish.005",
+          "name": "walnut.006",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -2358,7 +2358,7 @@
         {
           "area": 0.0225614665,
           "area_fraction": 1.0,
-          "name": "aitna_finish.005",
+          "name": "walnut.006",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -2386,7 +2386,7 @@
         {
           "area": 0.022561463,
           "area_fraction": 1.0,
-          "name": "aitna_finish.006",
+          "name": "walnut.007",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -2414,7 +2414,7 @@
         {
           "area": 0.0225614646,
           "area_fraction": 1.0,
-          "name": "aitna_finish.006",
+          "name": "walnut.007",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -2442,7 +2442,7 @@
         {
           "area": 0.0225614655,
           "area_fraction": 1.0,
-          "name": "aitna_finish.007",
+          "name": "walnut.008",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -2470,7 +2470,7 @@
         {
           "area": 0.0225614666,
           "area_fraction": 1.0,
-          "name": "aitna_finish.007",
+          "name": "walnut.008",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -2498,7 +2498,7 @@
         {
           "area": 0.00627358405,
           "area_fraction": 1.0,
-          "name": "aitna_finish.174",
+          "name": "walnut.024",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -2526,7 +2526,7 @@
         {
           "area": 0.0116130893,
           "area_fraction": 1.0,
-          "name": "aitna_finish.175",
+          "name": "walnut.025",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -2554,7 +2554,7 @@
         {
           "area": 0.011613089,
           "area_fraction": 1.0,
-          "name": "aitna_finish.176",
+          "name": "walnut.026",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -2582,7 +2582,7 @@
         {
           "area": 0.00627358404,
           "area_fraction": 1.0,
-          "name": "aitna_finish.177",
+          "name": "walnut.027",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -2610,7 +2610,7 @@
         {
           "area": 0.00627358405,
           "area_fraction": 1.0,
-          "name": "aitna_finish.178",
+          "name": "walnut.028",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -2638,7 +2638,7 @@
         {
           "area": 0.0116130893,
           "area_fraction": 1.0,
-          "name": "aitna_finish.179",
+          "name": "walnut.029",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -2666,7 +2666,7 @@
         {
           "area": 0.0116130889,
           "area_fraction": 1.0,
-          "name": "aitna_finish.180",
+          "name": "walnut.030",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -2694,7 +2694,7 @@
         {
           "area": 0.00627358404,
           "area_fraction": 1.0,
-          "name": "aitna_finish.181",
+          "name": "walnut.031",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -2722,7 +2722,7 @@
         {
           "area": 0.00627358408,
           "area_fraction": 1.0,
-          "name": "aitna_finish.182",
+          "name": "walnut.032",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -2750,7 +2750,7 @@
         {
           "area": 0.0116130893,
           "area_fraction": 1.0,
-          "name": "aitna_finish.183",
+          "name": "walnut.033",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -2778,7 +2778,7 @@
         {
           "area": 0.0116130894,
           "area_fraction": 1.0,
-          "name": "aitna_finish.184",
+          "name": "walnut.034",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -2806,7 +2806,7 @@
         {
           "area": 0.00627358411,
           "area_fraction": 1.0,
-          "name": "aitna_finish.185",
+          "name": "walnut.035",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -2834,7 +2834,7 @@
         {
           "area": 0.00627358408,
           "area_fraction": 1.0,
-          "name": "aitna_finish.186",
+          "name": "walnut.036",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -2862,7 +2862,7 @@
         {
           "area": 0.0116130893,
           "area_fraction": 1.0,
-          "name": "aitna_finish.187",
+          "name": "walnut.037",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -2890,7 +2890,7 @@
         {
           "area": 0.0116130894,
           "area_fraction": 1.0,
-          "name": "aitna_finish.188",
+          "name": "walnut.038",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -2918,7 +2918,7 @@
         {
           "area": 0.00627358422,
           "area_fraction": 1.0,
-          "name": "aitna_finish.189",
+          "name": "walnut.039",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -2946,7 +2946,7 @@
         {
           "area": 0.00256597257,
           "area_fraction": 1.0,
-          "name": "aitna_finish.200",
+          "name": "choice_wood.135",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -2974,7 +2974,7 @@
         {
           "area": 0.0020026424,
           "area_fraction": 1.0,
-          "name": "aitna_finish.199",
+          "name": "maple.020",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2999,7 +2999,7 @@
         {
           "area": 0.0582370042,
           "area_fraction": 1.0,
-          "name": "aitna_finish.198",
+          "name": "walnut.044",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -3027,7 +3027,7 @@
         {
           "area": 0.00411893035,
           "area_fraction": 1.0,
-          "name": "aitna_finish.201",
+          "name": "brass.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -3052,7 +3052,7 @@
         {
           "area": 0.00256602331,
           "area_fraction": 1.0,
-          "name": "aitna_finish.204",
+          "name": "choice_wood.136",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -3080,7 +3080,7 @@
         {
           "area": 0.00200265742,
           "area_fraction": 1.0,
-          "name": "aitna_finish.203",
+          "name": "maple.021",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -3105,7 +3105,7 @@
         {
           "area": 0.0582369909,
           "area_fraction": 1.0,
-          "name": "aitna_finish.202",
+          "name": "walnut.045",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -3133,7 +3133,7 @@
         {
           "area": 0.00411893034,
           "area_fraction": 1.0,
-          "name": "aitna_finish.205",
+          "name": "brass.002",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -3158,7 +3158,7 @@
         {
           "area": 0.00256600374,
           "area_fraction": 1.0,
-          "name": "aitna_finish.208",
+          "name": "choice_wood.137",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -3186,7 +3186,7 @@
         {
           "area": 0.00200263803,
           "area_fraction": 1.0,
-          "name": "aitna_finish.207",
+          "name": "maple.022",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -3211,7 +3211,7 @@
         {
           "area": 0.0582371065,
           "area_fraction": 1.0,
-          "name": "aitna_finish.206",
+          "name": "walnut.046",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -3239,7 +3239,7 @@
         {
           "area": 0.00411893035,
           "area_fraction": 1.0,
-          "name": "aitna_finish.209",
+          "name": "brass.003",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -3264,7 +3264,7 @@
         {
           "area": 0.00256593746,
           "area_fraction": 1.0,
-          "name": "aitna_finish.212",
+          "name": "choice_wood.138",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -3292,7 +3292,7 @@
         {
           "area": 0.00200260989,
           "area_fraction": 1.0,
-          "name": "aitna_finish.211",
+          "name": "maple.023",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -3317,7 +3317,7 @@
         {
           "area": 0.0582370322,
           "area_fraction": 1.0,
-          "name": "aitna_finish.210",
+          "name": "walnut.047",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -3345,7 +3345,7 @@
         {
           "area": 0.00411893034,
           "area_fraction": 1.0,
-          "name": "aitna_finish.213",
+          "name": "brass.004",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -3370,7 +3370,7 @@
         {
           "area": 0.0741875586,
           "area_fraction": 1.0,
-          "name": "aitna_finish.215",
+          "name": "brass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -3395,7 +3395,7 @@
         {
           "area": 0.000113245597,
           "area_fraction": 1.0,
-          "name": "aitna_finish.069",
+          "name": "choice_wood.030",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -3423,7 +3423,7 @@
         {
           "area": 0.000113245572,
           "area_fraction": 1.0,
-          "name": "aitna_finish.070",
+          "name": "choice_wood.031",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -3451,7 +3451,7 @@
         {
           "area": 0.000113245694,
           "area_fraction": 1.0,
-          "name": "aitna_finish.071",
+          "name": "choice_wood.032",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -3479,7 +3479,7 @@
         {
           "area": 0.000113245666,
           "area_fraction": 1.0,
-          "name": "aitna_finish.072",
+          "name": "choice_wood.033",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -3507,7 +3507,7 @@
         {
           "area": 0.000113245693,
           "area_fraction": 1.0,
-          "name": "aitna_finish.073",
+          "name": "choice_wood.034",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -3535,7 +3535,7 @@
         {
           "area": 0.000113245572,
           "area_fraction": 1.0,
-          "name": "aitna_finish.074",
+          "name": "choice_wood.035",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -3563,7 +3563,7 @@
         {
           "area": 0.000113245596,
           "area_fraction": 1.0,
-          "name": "aitna_finish.129",
+          "name": "choice_wood.090",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -3591,7 +3591,7 @@
         {
           "area": 0.000113245621,
           "area_fraction": 1.0,
-          "name": "aitna_finish.130",
+          "name": "choice_wood.091",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -3619,7 +3619,7 @@
         {
           "area": 0.000113245642,
           "area_fraction": 1.0,
-          "name": "aitna_finish.131",
+          "name": "choice_wood.092",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -3647,7 +3647,7 @@
         {
           "area": 0.000113245577,
           "area_fraction": 1.0,
-          "name": "aitna_finish.132",
+          "name": "choice_wood.093",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -3675,7 +3675,7 @@
         {
           "area": 0.000113245548,
           "area_fraction": 1.0,
-          "name": "aitna_finish.133",
+          "name": "choice_wood.094",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -3703,7 +3703,7 @@
         {
           "area": 0.000113245671,
           "area_fraction": 1.0,
-          "name": "aitna_finish.134",
+          "name": "choice_wood.095",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -3731,7 +3731,7 @@
         {
           "area": 0.000113245653,
           "area_fraction": 1.0,
-          "name": "aitna_finish.135",
+          "name": "choice_wood.096",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -3759,7 +3759,7 @@
         {
           "area": 0.000113245597,
           "area_fraction": 1.0,
-          "name": "aitna_finish.136",
+          "name": "choice_wood.097",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -3787,7 +3787,7 @@
         {
           "area": 0.000113245599,
           "area_fraction": 1.0,
-          "name": "aitna_finish.137",
+          "name": "choice_wood.098",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -3815,7 +3815,7 @@
         {
           "area": 0.000113245589,
           "area_fraction": 1.0,
-          "name": "aitna_finish.138",
+          "name": "choice_wood.099",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -3843,7 +3843,7 @@
         {
           "area": 0.000113245719,
           "area_fraction": 1.0,
-          "name": "aitna_finish.139",
+          "name": "choice_wood.100",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -3871,7 +3871,7 @@
         {
           "area": 0.000113245565,
           "area_fraction": 1.0,
-          "name": "aitna_finish.140",
+          "name": "choice_wood.101",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -3899,7 +3899,7 @@
         {
           "area": 0.000113245677,
           "area_fraction": 1.0,
-          "name": "aitna_finish.141",
+          "name": "choice_wood.102",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -3927,7 +3927,7 @@
         {
           "area": 0.000113245579,
           "area_fraction": 1.0,
-          "name": "aitna_finish.142",
+          "name": "choice_wood.103",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -3955,7 +3955,7 @@
         {
           "area": 0.000113245666,
           "area_fraction": 1.0,
-          "name": "aitna_finish.143",
+          "name": "choice_wood.104",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -3983,7 +3983,7 @@
         {
           "area": 0.000113245686,
           "area_fraction": 1.0,
-          "name": "aitna_finish.144",
+          "name": "choice_wood.105",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -4011,7 +4011,7 @@
         {
           "area": 0.000113245713,
           "area_fraction": 1.0,
-          "name": "aitna_finish.145",
+          "name": "choice_wood.106",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -4039,7 +4039,7 @@
         {
           "area": 0.000113245711,
           "area_fraction": 1.0,
-          "name": "aitna_finish.146",
+          "name": "choice_wood.107",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -4067,7 +4067,7 @@
         {
           "area": 0.00011324558,
           "area_fraction": 1.0,
-          "name": "aitna_finish.147",
+          "name": "choice_wood.108",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -4095,7 +4095,7 @@
         {
           "area": 0.000113245672,
           "area_fraction": 1.0,
-          "name": "aitna_finish.148",
+          "name": "choice_wood.109",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -4123,7 +4123,7 @@
         {
           "area": 0.000113245634,
           "area_fraction": 1.0,
-          "name": "aitna_finish.149",
+          "name": "choice_wood.110",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -4151,7 +4151,7 @@
         {
           "area": 0.000113245597,
           "area_fraction": 1.0,
-          "name": "aitna_finish.150",
+          "name": "choice_wood.111",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -4179,7 +4179,7 @@
         {
           "area": 0.000113245562,
           "area_fraction": 1.0,
-          "name": "aitna_finish.151",
+          "name": "choice_wood.112",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -4207,7 +4207,7 @@
         {
           "area": 0.000113245642,
           "area_fraction": 1.0,
-          "name": "aitna_finish.152",
+          "name": "choice_wood.113",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -4235,7 +4235,7 @@
         {
           "area": 0.000113245635,
           "area_fraction": 1.0,
-          "name": "aitna_finish.153",
+          "name": "choice_wood.114",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -4263,7 +4263,7 @@
         {
           "area": 0.000113245667,
           "area_fraction": 1.0,
-          "name": "aitna_finish.154",
+          "name": "choice_wood.115",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -4291,7 +4291,7 @@
         {
           "area": 0.000113245577,
           "area_fraction": 1.0,
-          "name": "aitna_finish.155",
+          "name": "choice_wood.116",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -4319,7 +4319,7 @@
         {
           "area": 0.000113245597,
           "area_fraction": 1.0,
-          "name": "aitna_finish.156",
+          "name": "choice_wood.117",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -4347,7 +4347,7 @@
         {
           "area": 0.000113245612,
           "area_fraction": 1.0,
-          "name": "aitna_finish.157",
+          "name": "choice_wood.118",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -4375,7 +4375,7 @@
         {
           "area": 0.000113245545,
           "area_fraction": 1.0,
-          "name": "aitna_finish.158",
+          "name": "choice_wood.119",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -4403,7 +4403,7 @@
         {
           "area": 0.000113245635,
           "area_fraction": 1.0,
-          "name": "aitna_finish.075",
+          "name": "choice_wood.036",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -4431,7 +4431,7 @@
         {
           "area": 0.000113245544,
           "area_fraction": 1.0,
-          "name": "aitna_finish.076",
+          "name": "choice_wood.037",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -4459,7 +4459,7 @@
         {
           "area": 0.000113245611,
           "area_fraction": 1.0,
-          "name": "aitna_finish.077",
+          "name": "choice_wood.038",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -4487,7 +4487,7 @@
         {
           "area": 0.000113245596,
           "area_fraction": 1.0,
-          "name": "aitna_finish.078",
+          "name": "choice_wood.039",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -4515,7 +4515,7 @@
         {
           "area": 0.000113245577,
           "area_fraction": 1.0,
-          "name": "aitna_finish.079",
+          "name": "choice_wood.040",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -4543,7 +4543,7 @@
         {
           "area": 0.000113245666,
           "area_fraction": 1.0,
-          "name": "aitna_finish.080",
+          "name": "choice_wood.041",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -4571,7 +4571,7 @@
         {
           "area": 0.000113245578,
           "area_fraction": 1.0,
-          "name": "aitna_finish.081",
+          "name": "choice_wood.042",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -4599,7 +4599,7 @@
         {
           "area": 0.000113245644,
           "area_fraction": 1.0,
-          "name": "aitna_finish.082",
+          "name": "choice_wood.043",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -4627,7 +4627,7 @@
         {
           "area": 0.000113245563,
           "area_fraction": 1.0,
-          "name": "aitna_finish.083",
+          "name": "choice_wood.044",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -4655,7 +4655,7 @@
         {
           "area": 0.000113245597,
           "area_fraction": 1.0,
-          "name": "aitna_finish.084",
+          "name": "choice_wood.045",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -4683,7 +4683,7 @@
         {
           "area": 0.000113245634,
           "area_fraction": 1.0,
-          "name": "aitna_finish.085",
+          "name": "choice_wood.046",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -4711,7 +4711,7 @@
         {
           "area": 0.000113245673,
           "area_fraction": 1.0,
-          "name": "aitna_finish.086",
+          "name": "choice_wood.047",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -4739,7 +4739,7 @@
         {
           "area": 0.000113245676,
           "area_fraction": 1.0,
-          "name": "aitna_finish.087",
+          "name": "choice_wood.048",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -4767,7 +4767,7 @@
         {
           "area": 0.000113245711,
           "area_fraction": 1.0,
-          "name": "aitna_finish.088",
+          "name": "choice_wood.049",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -4795,7 +4795,7 @@
         {
           "area": 0.000113245713,
           "area_fraction": 1.0,
-          "name": "aitna_finish.089",
+          "name": "choice_wood.050",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -4823,7 +4823,7 @@
         {
           "area": 0.000113245685,
           "area_fraction": 1.0,
-          "name": "aitna_finish.090",
+          "name": "choice_wood.051",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -4851,7 +4851,7 @@
         {
           "area": 0.000113245665,
           "area_fraction": 1.0,
-          "name": "aitna_finish.091",
+          "name": "choice_wood.052",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -4879,7 +4879,7 @@
         {
           "area": 0.000113245578,
           "area_fraction": 1.0,
-          "name": "aitna_finish.092",
+          "name": "choice_wood.053",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -4907,7 +4907,7 @@
         {
           "area": 0.000113245656,
           "area_fraction": 1.0,
-          "name": "aitna_finish.093",
+          "name": "choice_wood.054",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -4935,7 +4935,7 @@
         {
           "area": 0.000113245566,
           "area_fraction": 1.0,
-          "name": "aitna_finish.094",
+          "name": "choice_wood.055",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -4963,7 +4963,7 @@
         {
           "area": 0.000113245717,
           "area_fraction": 1.0,
-          "name": "aitna_finish.095",
+          "name": "choice_wood.056",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -4991,7 +4991,7 @@
         {
           "area": 0.000113245588,
           "area_fraction": 1.0,
-          "name": "aitna_finish.096",
+          "name": "choice_wood.057",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -5019,7 +5019,7 @@
         {
           "area": 0.0001132456,
           "area_fraction": 1.0,
-          "name": "aitna_finish.097",
+          "name": "choice_wood.058",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -5047,7 +5047,7 @@
         {
           "area": 0.000113245599,
           "area_fraction": 1.0,
-          "name": "aitna_finish.098",
+          "name": "choice_wood.059",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -5075,7 +5075,7 @@
         {
           "area": 0.000113245594,
           "area_fraction": 1.0,
-          "name": "aitna_finish.099",
+          "name": "choice_wood.060",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -5103,7 +5103,7 @@
         {
           "area": 0.000113245671,
           "area_fraction": 1.0,
-          "name": "aitna_finish.100",
+          "name": "choice_wood.061",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -5131,7 +5131,7 @@
         {
           "area": 0.000113245548,
           "area_fraction": 1.0,
-          "name": "aitna_finish.101",
+          "name": "choice_wood.062",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -5159,7 +5159,7 @@
         {
           "area": 0.000113245573,
           "area_fraction": 1.0,
-          "name": "aitna_finish.102",
+          "name": "choice_wood.063",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -5187,7 +5187,7 @@
         {
           "area": 0.000113245642,
           "area_fraction": 1.0,
-          "name": "aitna_finish.103",
+          "name": "choice_wood.064",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -5215,7 +5215,7 @@
         {
           "area": 0.000113245622,
           "area_fraction": 1.0,
-          "name": "aitna_finish.104",
+          "name": "choice_wood.065",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -5243,7 +5243,7 @@
         {
           "area": 0.000113245731,
           "area_fraction": 1.0,
-          "name": "aitna_finish.105",
+          "name": "choice_wood.066",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -5271,7 +5271,7 @@
         {
           "area": 0.000113245656,
           "area_fraction": 1.0,
-          "name": "aitna_finish.106",
+          "name": "choice_wood.067",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -5299,7 +5299,7 @@
         {
           "area": 0.000113245739,
           "area_fraction": 1.0,
-          "name": "aitna_finish.107",
+          "name": "choice_wood.068",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -5327,7 +5327,7 @@
         {
           "area": 0.000113245548,
           "area_fraction": 1.0,
-          "name": "aitna_finish.108",
+          "name": "choice_wood.069",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -5355,7 +5355,7 @@
         {
           "area": 0.000113245672,
           "area_fraction": 1.0,
-          "name": "aitna_finish.109",
+          "name": "choice_wood.070",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -5383,7 +5383,7 @@
         {
           "area": 0.000113245706,
           "area_fraction": 1.0,
-          "name": "aitna_finish.110",
+          "name": "choice_wood.071",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -5411,7 +5411,7 @@
         {
           "area": 0.000113245774,
           "area_fraction": 1.0,
-          "name": "aitna_finish.111",
+          "name": "choice_wood.072",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -5439,7 +5439,7 @@
         {
           "area": 0.00011324571,
           "area_fraction": 1.0,
-          "name": "aitna_finish.112",
+          "name": "choice_wood.073",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -5467,7 +5467,7 @@
         {
           "area": 0.000113245636,
           "area_fraction": 1.0,
-          "name": "aitna_finish.113",
+          "name": "choice_wood.074",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -5495,7 +5495,7 @@
         {
           "area": 0.000113245596,
           "area_fraction": 1.0,
-          "name": "aitna_finish.114",
+          "name": "choice_wood.075",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -5523,7 +5523,7 @@
         {
           "area": 0.000113245661,
           "area_fraction": 1.0,
-          "name": "aitna_finish.115",
+          "name": "choice_wood.076",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -5551,7 +5551,7 @@
         {
           "area": 0.000113245665,
           "area_fraction": 1.0,
-          "name": "aitna_finish.116",
+          "name": "choice_wood.077",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -5579,7 +5579,7 @@
         {
           "area": 0.000113245776,
           "area_fraction": 1.0,
-          "name": "aitna_finish.117",
+          "name": "choice_wood.078",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -5607,7 +5607,7 @@
         {
           "area": 0.000113245664,
           "area_fraction": 1.0,
-          "name": "aitna_finish.118",
+          "name": "choice_wood.079",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -5635,7 +5635,7 @@
         {
           "area": 0.000113245657,
           "area_fraction": 1.0,
-          "name": "aitna_finish.119",
+          "name": "choice_wood.080",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -5663,7 +5663,7 @@
         {
           "area": 0.000113245596,
           "area_fraction": 1.0,
-          "name": "aitna_finish.120",
+          "name": "choice_wood.081",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -5691,7 +5691,7 @@
         {
           "area": 0.000113245633,
           "area_fraction": 1.0,
-          "name": "aitna_finish.121",
+          "name": "choice_wood.082",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -5719,7 +5719,7 @@
         {
           "area": 0.000113245713,
           "area_fraction": 1.0,
-          "name": "aitna_finish.122",
+          "name": "choice_wood.083",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -5747,7 +5747,7 @@
         {
           "area": 0.00011324573,
           "area_fraction": 1.0,
-          "name": "aitna_finish.123",
+          "name": "choice_wood.084",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -5775,7 +5775,7 @@
         {
           "area": 0.000113245705,
           "area_fraction": 1.0,
-          "name": "aitna_finish.124",
+          "name": "choice_wood.085",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -5803,7 +5803,7 @@
         {
           "area": 0.000113245673,
           "area_fraction": 1.0,
-          "name": "aitna_finish.125",
+          "name": "choice_wood.086",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -5831,7 +5831,7 @@
         {
           "area": 0.000113245549,
           "area_fraction": 1.0,
-          "name": "aitna_finish.126",
+          "name": "choice_wood.087",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -5859,7 +5859,7 @@
         {
           "area": 0.00011324574,
           "area_fraction": 1.0,
-          "name": "aitna_finish.127",
+          "name": "choice_wood.088",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -5887,7 +5887,7 @@
         {
           "area": 0.000113245655,
           "area_fraction": 1.0,
-          "name": "aitna_finish.128",
+          "name": "choice_wood.089",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -5915,7 +5915,7 @@
         {
           "area": 0.00129786685,
           "area_fraction": 1.0,
-          "name": "aitna_finish.038",
+          "name": "maple.015",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -5940,7 +5940,7 @@
         {
           "area": 0.000241855984,
           "area_fraction": 1.0,
-          "name": "aitna_finish.159",
+          "name": "choice_wood.120",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -5968,7 +5968,7 @@
         {
           "area": 0.000241855809,
           "area_fraction": 1.0,
-          "name": "aitna_finish.169",
+          "name": "choice_wood.130",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -5996,7 +5996,7 @@
         {
           "area": 0.00024185574,
           "area_fraction": 1.0,
-          "name": "aitna_finish.170",
+          "name": "choice_wood.131",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -6024,7 +6024,7 @@
         {
           "area": 0.000241855829,
           "area_fraction": 1.0,
-          "name": "aitna_finish.171",
+          "name": "choice_wood.132",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -6052,7 +6052,7 @@
         {
           "area": 0.000241855675,
           "area_fraction": 1.0,
-          "name": "aitna_finish.172",
+          "name": "choice_wood.133",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -6080,7 +6080,7 @@
         {
           "area": 0.000241855984,
           "area_fraction": 1.0,
-          "name": "aitna_finish.173",
+          "name": "choice_wood.134",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -6108,7 +6108,7 @@
         {
           "area": 0.000241855675,
           "area_fraction": 1.0,
-          "name": "aitna_finish.160",
+          "name": "choice_wood.121",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -6136,7 +6136,7 @@
         {
           "area": 0.000241855829,
           "area_fraction": 1.0,
-          "name": "aitna_finish.161",
+          "name": "choice_wood.122",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -6164,7 +6164,7 @@
         {
           "area": 0.00024185574,
           "area_fraction": 1.0,
-          "name": "aitna_finish.162",
+          "name": "choice_wood.123",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -6192,7 +6192,7 @@
         {
           "area": 0.000241855809,
           "area_fraction": 1.0,
-          "name": "aitna_finish.163",
+          "name": "choice_wood.124",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -6220,7 +6220,7 @@
         {
           "area": 0.000241855657,
           "area_fraction": 1.0,
-          "name": "aitna_finish.164",
+          "name": "choice_wood.125",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -6248,7 +6248,7 @@
         {
           "area": 0.000241855791,
           "area_fraction": 1.0,
-          "name": "aitna_finish.165",
+          "name": "choice_wood.126",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -6276,7 +6276,7 @@
         {
           "area": 0.000241855962,
           "area_fraction": 1.0,
-          "name": "aitna_finish.166",
+          "name": "choice_wood.127",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -6304,7 +6304,7 @@
         {
           "area": 0.000241855791,
           "area_fraction": 1.0,
-          "name": "aitna_finish.167",
+          "name": "choice_wood.128",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -6332,7 +6332,7 @@
         {
           "area": 0.000241855657,
           "area_fraction": 1.0,
-          "name": "aitna_finish.168",
+          "name": "choice_wood.129",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -6360,7 +6360,7 @@
         {
           "area": 0.000464499794,
           "area_fraction": 1.0,
-          "name": "aitna_finish.040",
+          "name": "choice_wood.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -6388,7 +6388,7 @@
         {
           "area": 0.000952191151,
           "area_fraction": 1.0,
-          "name": "aitna_finish.039",
+          "name": "choice_wood",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -6416,7 +6416,7 @@
         {
           "area": 0.000464499794,
           "area_fraction": 1.0,
-          "name": "aitna_finish.040",
+          "name": "choice_wood.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -6444,7 +6444,7 @@
         {
           "area": 0.000952191155,
           "area_fraction": 1.0,
-          "name": "aitna_finish.039",
+          "name": "choice_wood",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -6472,7 +6472,7 @@
         {
           "area": 0.000464499612,
           "area_fraction": 1.0,
-          "name": "aitna_finish.060",
+          "name": "choice_wood.021",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -6500,7 +6500,7 @@
         {
           "area": 0.000953166732,
           "area_fraction": 1.0,
-          "name": "aitna_finish.059",
+          "name": "choice_wood.020",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -6528,7 +6528,7 @@
         {
           "area": 0.000464499839,
           "area_fraction": 1.0,
-          "name": "aitna_finish.060",
+          "name": "choice_wood.021",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -6556,7 +6556,7 @@
         {
           "area": 0.000952215741,
           "area_fraction": 1.0,
-          "name": "aitna_finish.059",
+          "name": "choice_wood.020",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -6584,7 +6584,7 @@
         {
           "area": 0.000464499761,
           "area_fraction": 1.0,
-          "name": "aitna_finish.062",
+          "name": "choice_wood.023",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -6612,7 +6612,7 @@
         {
           "area": 0.00095223887,
           "area_fraction": 1.0,
-          "name": "aitna_finish.061",
+          "name": "choice_wood.022",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -6640,7 +6640,7 @@
         {
           "area": 0.000464499911,
           "area_fraction": 1.0,
-          "name": "aitna_finish.062",
+          "name": "choice_wood.023",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -6668,7 +6668,7 @@
         {
           "area": 0.000953034486,
           "area_fraction": 1.0,
-          "name": "aitna_finish.061",
+          "name": "choice_wood.022",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -6696,7 +6696,7 @@
         {
           "area": 0.0004644997,
           "area_fraction": 1.0,
-          "name": "aitna_finish.064",
+          "name": "choice_wood.025",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -6724,7 +6724,7 @@
         {
           "area": 0.000952693515,
           "area_fraction": 1.0,
-          "name": "aitna_finish.063",
+          "name": "choice_wood.024",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -6752,7 +6752,7 @@
         {
           "area": 0.000464499633,
           "area_fraction": 1.0,
-          "name": "aitna_finish.064",
+          "name": "choice_wood.025",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -6780,7 +6780,7 @@
         {
           "area": 0.000952191256,
           "area_fraction": 1.0,
-          "name": "aitna_finish.063",
+          "name": "choice_wood.024",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -6808,7 +6808,7 @@
         {
           "area": 0.000464499839,
           "area_fraction": 1.0,
-          "name": "aitna_finish.066",
+          "name": "choice_wood.027",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -6836,7 +6836,7 @@
         {
           "area": 0.000952238861,
           "area_fraction": 1.0,
-          "name": "aitna_finish.065",
+          "name": "choice_wood.026",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -6864,7 +6864,7 @@
         {
           "area": 0.000464499864,
           "area_fraction": 1.0,
-          "name": "aitna_finish.066",
+          "name": "choice_wood.027",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -6892,7 +6892,7 @@
         {
           "area": 0.000952215946,
           "area_fraction": 1.0,
-          "name": "aitna_finish.065",
+          "name": "choice_wood.026",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -6920,7 +6920,7 @@
         {
           "area": 0.000464499723,
           "area_fraction": 1.0,
-          "name": "aitna_finish.068",
+          "name": "choice_wood.029",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -6948,7 +6948,7 @@
         {
           "area": 0.000952191055,
           "area_fraction": 1.0,
-          "name": "aitna_finish.067",
+          "name": "choice_wood.028",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -6976,7 +6976,7 @@
         {
           "area": 0.000464499857,
           "area_fraction": 1.0,
-          "name": "aitna_finish.068",
+          "name": "choice_wood.029",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -7004,7 +7004,7 @@
         {
           "area": 0.000953034318,
           "area_fraction": 1.0,
-          "name": "aitna_finish.067",
+          "name": "choice_wood.028",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -7032,7 +7032,7 @@
         {
           "area": 0.000464499862,
           "area_fraction": 1.0,
-          "name": "aitna_finish.042",
+          "name": "choice_wood.003",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -7060,7 +7060,7 @@
         {
           "area": 0.000953166354,
           "area_fraction": 1.0,
-          "name": "aitna_finish.041",
+          "name": "choice_wood.002",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -7088,7 +7088,7 @@
         {
           "area": 0.000464499721,
           "area_fraction": 1.0,
-          "name": "aitna_finish.042",
+          "name": "choice_wood.003",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -7116,7 +7116,7 @@
         {
           "area": 0.000952191053,
           "area_fraction": 1.0,
-          "name": "aitna_finish.041",
+          "name": "choice_wood.002",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -7144,7 +7144,7 @@
         {
           "area": 0.000464499863,
           "area_fraction": 1.0,
-          "name": "aitna_finish.044",
+          "name": "choice_wood.005",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -7172,7 +7172,7 @@
         {
           "area": 0.000952238962,
           "area_fraction": 1.0,
-          "name": "aitna_finish.043",
+          "name": "choice_wood.004",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -7200,7 +7200,7 @@
         {
           "area": 0.000464499832,
           "area_fraction": 1.0,
-          "name": "aitna_finish.044",
+          "name": "choice_wood.005",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -7228,7 +7228,7 @@
         {
           "area": 0.000952215843,
           "area_fraction": 1.0,
-          "name": "aitna_finish.043",
+          "name": "choice_wood.004",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -7256,7 +7256,7 @@
         {
           "area": 0.000464499626,
           "area_fraction": 1.0,
-          "name": "aitna_finish.046",
+          "name": "choice_wood.007",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -7284,7 +7284,7 @@
         {
           "area": 0.00095219125,
           "area_fraction": 1.0,
-          "name": "aitna_finish.045",
+          "name": "choice_wood.006",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -7312,7 +7312,7 @@
         {
           "area": 0.000464499701,
           "area_fraction": 1.0,
-          "name": "aitna_finish.046",
+          "name": "choice_wood.007",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -7340,7 +7340,7 @@
         {
           "area": 0.000953009981,
           "area_fraction": 1.0,
-          "name": "aitna_finish.045",
+          "name": "choice_wood.006",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -7368,7 +7368,7 @@
         {
           "area": 0.000464499912,
           "area_fraction": 1.0,
-          "name": "aitna_finish.048",
+          "name": "choice_wood.009",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -7396,7 +7396,7 @@
         {
           "area": 0.00095316652,
           "area_fraction": 1.0,
-          "name": "aitna_finish.047",
+          "name": "choice_wood.008",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -7424,7 +7424,7 @@
         {
           "area": 0.000464499762,
           "area_fraction": 1.0,
-          "name": "aitna_finish.048",
+          "name": "choice_wood.009",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -7452,7 +7452,7 @@
         {
           "area": 0.00095221585,
           "area_fraction": 1.0,
-          "name": "aitna_finish.047",
+          "name": "choice_wood.008",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -7480,7 +7480,7 @@
         {
           "area": 0.00046449984,
           "area_fraction": 1.0,
-          "name": "aitna_finish.050",
+          "name": "choice_wood.011",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -7508,7 +7508,7 @@
         {
           "area": 0.000952238743,
           "area_fraction": 1.0,
-          "name": "aitna_finish.049",
+          "name": "choice_wood.010",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -7536,7 +7536,7 @@
         {
           "area": 0.00046449961,
           "area_fraction": 1.0,
-          "name": "aitna_finish.050",
+          "name": "choice_wood.011",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -7564,7 +7564,7 @@
         {
           "area": 0.000953036395,
           "area_fraction": 1.0,
-          "name": "aitna_finish.049",
+          "name": "choice_wood.010",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -7592,7 +7592,7 @@
         {
           "area": 0.000464499839,
           "area_fraction": 1.0,
-          "name": "aitna_finish.052",
+          "name": "choice_wood.013",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -7620,7 +7620,7 @@
         {
           "area": 0.000952238878,
           "area_fraction": 1.0,
-          "name": "aitna_finish.051",
+          "name": "choice_wood.012",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -7648,7 +7648,7 @@
         {
           "area": 0.000464499837,
           "area_fraction": 1.0,
-          "name": "aitna_finish.052",
+          "name": "choice_wood.013",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -7676,7 +7676,7 @@
         {
           "area": 0.000952215899,
           "area_fraction": 1.0,
-          "name": "aitna_finish.051",
+          "name": "choice_wood.012",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -7704,7 +7704,7 @@
         {
           "area": 0.000464499877,
           "area_fraction": 1.0,
-          "name": "aitna_finish.054",
+          "name": "choice_wood.015",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -7732,7 +7732,7 @@
         {
           "area": 0.000952693682,
           "area_fraction": 1.0,
-          "name": "aitna_finish.053",
+          "name": "choice_wood.014",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -7760,7 +7760,7 @@
         {
           "area": 0.000464499802,
           "area_fraction": 1.0,
-          "name": "aitna_finish.054",
+          "name": "choice_wood.015",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -7788,7 +7788,7 @@
         {
           "area": 0.000952191287,
           "area_fraction": 1.0,
-          "name": "aitna_finish.053",
+          "name": "choice_wood.014",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -7816,7 +7816,7 @@
         {
           "area": 0.000464499798,
           "area_fraction": 1.0,
-          "name": "aitna_finish.056",
+          "name": "choice_wood.017",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -7844,7 +7844,7 @@
         {
           "area": 0.000952191289,
           "area_fraction": 1.0,
-          "name": "aitna_finish.055",
+          "name": "choice_wood.016",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -7872,7 +7872,7 @@
         {
           "area": 0.00046449988,
           "area_fraction": 1.0,
-          "name": "aitna_finish.056",
+          "name": "choice_wood.017",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -7900,7 +7900,7 @@
         {
           "area": 0.000953010173,
           "area_fraction": 1.0,
-          "name": "aitna_finish.055",
+          "name": "choice_wood.016",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -7928,7 +7928,7 @@
         {
           "area": 0.000464499841,
           "area_fraction": 1.0,
-          "name": "aitna_finish.058",
+          "name": "choice_wood.019",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -7956,7 +7956,7 @@
         {
           "area": 0.000952238923,
           "area_fraction": 1.0,
-          "name": "aitna_finish.057",
+          "name": "choice_wood.018",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -7984,7 +7984,7 @@
         {
           "area": 0.000464499831,
           "area_fraction": 1.0,
-          "name": "aitna_finish.058",
+          "name": "choice_wood.019",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -8012,7 +8012,7 @@
         {
           "area": 0.000952215856,
           "area_fraction": 1.0,
-          "name": "aitna_finish.057",
+          "name": "choice_wood.018",
           "pbr": {
             "alpha": 1.0,
             "base_color": {

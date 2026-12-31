@@ -8,7 +8,7 @@
         {
           "area": 0.158400003,
           "area_fraction": 0.550000001,
-          "name": "aitna_finish",
+          "name": "steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -28,7 +28,7 @@
         {
           "area": 0.129600002,
           "area_fraction": 0.449999999,
-          "name": "aitna_decal",
+          "name": "warning_paint",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

@@ -6731,6 +6731,24 @@ holds, or no file is written. `--allow-partial` does not change that.
 large size, a very large strength of a light), and a viewer shows an empty scene with no reason. The checker and the build still refuse
 the cases that they know, because there the message names the expression.
 
+## An exported material has the name that the program gives it (RULED by the user, 2026-12-31)
+
+"Materials should always be getting their actual names." A material with no `name:` was `aitna_finish.004` in the GLB (AF-454), also
+one of the standard library. It now has the name of the `let` or the `fn` that makes it: `brushed_steel`, `oak`, `file_red`.
+`spec/aitna_asset_ir.md`, "Material identity", has the rule.
+
+- **The outermost name wins.** `brushed_steel` calls `brushed`, which calls `material`. The author wrote `brushed_steel`.
+- **A second name changes nothing.** `let b = a` is one material with two names, and one material has one slot. So the slot has the name
+  that makes the material. A material of the library that is a `fn`, such as `mat.walnut`, is new at each use, so `let top = mat.walnut`
+  is `top`.
+- **A material in a finish has the name of its part,** `lid_finish`. It has no name of its own.
+- **`label` is a field beside `name`.** `name` is what the author states, and the naming law compares it. The label is the one place where
+  a `let` round an expression changes a file, so the law leaves it out.
+- **The plain name goes to a material that has a face.** Before, a finish that another one covers took `aitna_finish`, and the file
+  began at `.001`.
+
+**What it costs.** A script that looks for `aitna_finish.004` finds nothing. That number changed with each new finish.
+
 ## A number can have an exponent (RULED 2026-12-30)
 
 `1e-05` is a number (AF-445). Before, it was a parse error.
@@ -6760,7 +6778,7 @@ ruling of 2026-12-28, where the merge was off by default.
 
 | level | the key of one draw |
 |---|---|
-| `parts` | the nearest moving node, the names from the root to the part, the material by value |
+| `parts` | the nearest moving node, the names from the root to the part, the material by value and by the name that the program gives |
 | `all` | the nearest moving node, the material by value |
 | `none` | the part itself: the file of the writer, byte for byte |
 
@@ -6775,9 +6793,15 @@ names. The copies of a layout have one name, and nobody named them apart.
   So no pose changes. Joint nodes keep their names and transforms.
 - **What stays alone:** a transparent material (`BLEND`, transmission), because a viewer sorts those draws; and each form that
   the pass does not know (a morph target, a skin, a node with an extension).
-- **The value of a material** is all that a viewer reads, with the bytes of its pictures. A name is no value. The record
+- **The value of a material** is all that a viewer reads, with the bytes of its pictures. The record
   `aitna_texture` is none either, so two copies of one wood in two frames combine when their pictures are equal. `aitna_flow` is a value,
   and a material that a clip drives combines with no other.
+- **A name that the program gives does not go at `parts`.** Two such names with one value stay two materials, because a game looks for
+  a material by its name and recolours one without the other ("An exported material has the name that the program gives it"). `steel`
+  and `steel.001` are one name. A name from a part, `lid_finish`, and `aitna_clay` are no given names: such a material goes into the
+  first given one with its value. At `all` each equal value becomes one, and a given name stays before a made one.
+  `AssetIR::material_names` holds the given names, and it is not on the wire. The rule costs no draw in the seven models that I measured
+  (2026-12-31), and two materials: `hexapod` has 18 at `parts` and 16 at `all`.
 - **Nothing goes silently.** `extras.aitna_merged_parts` lists the parts of a node with the triangles of each one.
   `extras.aitna_merged_materials` lists the names that went, with each texture record that differs. A part that keeps some of its triangles
   names the other node in `extras.aitna_merged_into`.
@@ -6794,12 +6818,12 @@ Draws and size, measured 2026-12-31:
 
 | model | none | parts | all | materials |
 |---|---|---|---|---|
-| `inlaid_table` | 292, 10.78 MB | 126, 11.30 MB | 125, 11.30 MB | 217 → 17 |
+| `inlaid_table` | 292, 10.78 MB | 126, 11.30 MB | 126, 11.30 MB | 217 → 17 |
 | `night_runner` | 58, 10.14 MB | 58, 10.13 MB | 22, 10.24 MB | 38 → 20 |
 | `bombe_chest` | 31, 9.89 MB | 31, 9.89 MB | 16, 9.88 MB | 17 → 14 |
 | `stewart_platform` | 70, 6.18 MB | 65, 6.29 MB | 46, 6.29 MB | 53 → 8 |
 | `iris_hatch` | 76, 3.11 MB | 76, 3.11 MB | 62, 3.27 MB | 44 → 22 |
-| `hexapod` | 154, 1.30 MB | 149, 1.36 MB | 128, 1.39 MB | 49 → 16 |
+| `hexapod` | 154, 1.30 MB | 149, 1.36 MB | 128, 1.39 MB | 49 → 18, `all` 16 |
 | `speedway` | 238, 155.7 MB | 238, 154.8 MB | 124, 157.9 MB | 141 → 114 |
 
 ## A count is never rounded (RULED 2026-12-30)

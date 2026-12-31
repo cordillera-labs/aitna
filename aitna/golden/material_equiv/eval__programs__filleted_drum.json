@@ -8,7 +8,7 @@
         {
           "area": 1.27613376,
           "area_fraction": 0.613572475,
-          "name": "aitna_finish",
+          "name": "body_paint",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -28,7 +28,7 @@
         {
           "area": 0.803708169,
           "area_fraction": 0.386427525,
-          "name": "aitna_finish.001",
+          "name": "cap_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

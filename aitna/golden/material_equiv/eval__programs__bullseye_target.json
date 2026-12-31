@@ -8,7 +8,7 @@
         {
           "area": 0.112798827,
           "area_fraction": 0.526369276,
-          "name": "aitna_finish",
+          "name": "plate_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -28,7 +28,7 @@
         {
           "area": 0.0,
           "area_fraction": 0.0,
-          "name": "aitna_decal",
+          "name": "bullseye_red",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -48,7 +48,7 @@
         {
           "area": 0.101497166,
           "area_fraction": 0.473630724,
-          "name": "aitna_decal.001",
+          "name": "bullseye_cream",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

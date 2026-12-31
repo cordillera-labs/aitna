@@ -8,7 +8,7 @@
         {
           "area": 10.0000005,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "snow",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 0.66071786,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "print",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

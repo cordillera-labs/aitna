@@ -8,7 +8,7 @@
         {
           "area": 0.00326586306,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "champagne_gold",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -44,7 +44,7 @@
         {
           "area": 0.0447009824,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "white_paint",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -69,7 +69,7 @@
         {
           "area": 0.00292799769,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "champagne_gold",
           "pbr": {
             "alpha": 1.0,
             "base_color": {

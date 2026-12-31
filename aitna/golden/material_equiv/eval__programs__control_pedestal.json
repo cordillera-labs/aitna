@@ -8,7 +8,7 @@
         {
           "area": 1.41231902,
           "area_fraction": 0.80834727,
-          "name": "aitna_finish",
+          "name": "column_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -28,7 +28,7 @@
         {
           "area": 0.254131593,
           "area_fraction": 0.145453383,
-          "name": "aitna_finish.002",
+          "name": "dark_paint",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -48,7 +48,7 @@
         {
           "area": 0.0807180527,
           "area_fraction": 0.0461993476,
-          "name": "aitna_finish.003",
+          "name": "signal_yellow",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -73,7 +73,7 @@
         {
           "area": 0.17669807,
           "area_fraction": 0.774913168,
-          "name": "aitna_finish.001",
+          "name": "housing_body",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -93,7 +93,7 @@
         {
           "area": 0.0513249875,
           "area_fraction": 0.225086832,
-          "name": "aitna_finish.004",
+          "name": "bright_indicator",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

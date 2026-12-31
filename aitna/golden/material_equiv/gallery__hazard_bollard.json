@@ -8,7 +8,7 @@
         {
           "area": 0.641390263,
           "area_fraction": 0.247213128,
-          "name": "aitna_finish",
+          "name": "scuffed",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -39,7 +39,7 @@
         {
           "area": 1.95309276,
           "area_fraction": 0.752786872,
-          "name": "aitna_finish.003",
+          "name": "hazard",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -78,7 +78,7 @@
         {
           "area": 0.718083331,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "warn",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
