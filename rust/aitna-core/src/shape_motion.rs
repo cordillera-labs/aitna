@@ -235,6 +235,10 @@ impl Worst {
 
 /// The keys of a clip can become this many times as dense, for the weights alone.
 const ROUNDS: usize = 3;
+/// The rounds at a CORNER of the motion (`min(1, 3 * t)`). On a curve each round doubles the
+/// spans that are too far from straight. At a corner their number stays, so one round costs
+/// one key for each corner, and halves its error.
+const CORNER_ROUNDS: usize = 16;
 
 /// The targets of `part` for the poses of all `clips`, at most `limit` of them, and the
 /// weights in each clip. `None` when no pose changes the shape.
@@ -290,6 +294,7 @@ pub fn fit(
     }
     let allowed = TOLERANCE * diagonal(&rest.pos);
     let mut round = 0;
+    let mut spans = 0;
     let (used, worst) = loop {
         let none = Worst(vec![(0.0, 0, 0.0); f.modes.len() + 1]);
         // `own`: each pose at its own weights. `played`: what a player shows.
@@ -310,9 +315,14 @@ pub fn fit(
             break (m, played.0[m]);
         }
         let most = f.modes.len();
-        let Some(m) = own.fits(allowed).filter(|_| round < ROUNDS) else {
+        let Some(m) = own.fits(allowed) else { break (most, played.0[most]) };
+        let all = lines.iter().enumerate();
+        let pairs = all.flat_map(|(c, l)| l.windows(2).filter(|w| !w[0].jump).map(move |w| (c, w[0].u.to_bits())));
+        let bad = pairs.filter(|p| f.middle[p].1[m] > allowed).count();
+        if round >= if bad <= spans { CORNER_ROUNDS } else { ROUNDS } {
             break (most, played.0[most]);
-        };
+        }
+        spans = bad;
         // The targets hold each pose, and the way between two keys is not straight.
         round += 1;
         for (c, line) in lines.iter_mut().enumerate() {
