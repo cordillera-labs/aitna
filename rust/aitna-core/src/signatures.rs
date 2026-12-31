@@ -6,7 +6,7 @@
 
 use crate::ast::{Expr, ExprKind};
 use crate::signature_table::{
-    ARG_HINTS, CONST_NAMES, COUNT_OPERANDS, KEEPS_THE_MESH, NAME_ALIASES, RENAMED_ARGS, RESIZES, SCALAR_FNS, NEEDS, VECTOR_ARGS,
+    ARG_HINTS, CONST_NAMES, COUNT_OPERANDS, KEEPS_THE_MESH, NAME_ALIASES, RENAMED_ARGS, RESIZES, SCALAR_FNS, NEEDS, SLOT_SORTS, VECTOR_ARGS,
     SIGNATURES, SORT_ALIASES, SORT_NAMES, TOPOLOGY_ARGS, WORD_ARGS,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -417,6 +417,83 @@ pub(crate) fn vector_args<'a>(
         && words.iter().any(|w| matches!(*w, "on" | "along"));
     let none = head == "point" && npos > 1 || lengths;
     VECTOR_ARGS.iter().filter(move |r| r.0 == head && !none).map(|r| (r.1, r.2))
+}
+
+/// A value of `sort` in a message (`vocab.sort_noun`).
+pub(crate) fn sort_noun(sort: &str) -> String {
+    if crate::types::is_numeric(sort) { "a number".into() } else { format!("a {sort}") }
+}
+
+/// The family of a sort for [`slot_sort_error`] (`vocab._FAMILIES`).
+fn sort_family(sort: &str) -> &'static str {
+    match sort {
+        "Vec" => "triple",
+        "Point" | "Frame" | "FrameSet" => "vector",
+        "Solid" => "solid",
+        "Surface" | "Path" => "shape",
+        "Material" | "Texture" => "paint",
+        s if crate::types::is_numeric(s) => "number",
+        _ => "",
+    }
+}
+
+/// The rows of `SLOT_SORTS` for one head.
+pub(crate) fn slot_sorts(head: &str) -> impl Iterator<Item = (&'static str, char)> + '_ {
+    SLOT_SORTS.iter().filter(move |r| r.0 == head).map(|r| (r.1, r.2))
+}
+
+/// The E-SORT text for a value of `sort` in the argument `slot` of a head, or `None` when
+/// `SLOT_SORTS` accepts it (`vocab.slot_sort_error`).
+pub(crate) fn slot_sort_error(head: &str, slot: &str, kind: char, sort: &str) -> Option<String> {
+    let (wanted, refused): (&str, &[&str]) = match kind {
+        'n' => ("a number", &["vector", "triple", "shape", "solid", "paint"]),
+        'v' => ("a vector (x, y, z)", &["shape", "solid", "paint"]),
+        'w' => ("a number or a vector", &["shape", "solid", "paint"]),
+        's' => ("a shape", &["number", "vector", "triple", "paint"]),
+        'g' => ("a list of shapes or points", &["number", "paint"]),
+        'r' => ("a path", &["number", "vector", "triple", "solid", "paint"]),
+        'l' => ("a list of points", &["number", "shape", "solid", "paint"]),
+        'f' => ("a `plane(…)`, a frame or an axis", &["number", "triple", "solid", "paint"]),
+        _ => ("a shape or a frame", &["paint"]),
+    };
+    if !refused.contains(&sort_family(sort)) {
+        return None;
+    }
+    let what = match slot {
+        "of" | "on" | "along" => format!("`{slot}`"),
+        s if s.starts_with(|c: char| c.is_ascii_digit()) => "this argument".to_string(),
+        s => format!("`{s}:`"),
+    };
+    Some(format!("{what} of `{head}` is {wanted}, got {}", sort_noun(sort)))
+}
+
+/// The E-SORT text for `value @ coordinate` (`vocab.at_base_error`).
+pub(crate) fn at_base_error(noun: &str) -> String {
+    format!(
+        "`@` with a coordinate needs a Surface or a Path before it, and this is {noun}. For a \
+         face of a solid write `(planar(normal: (0, 0, 1)) on s) @ (u, v)`"
+    )
+}
+
+/// The E-SORT text for a coordinate of `@` that a value of the sort `base` cannot read
+/// (`vocab.at_coord_error`).
+pub(crate) fn at_coord_error(base: &str, coord: &str) -> Option<String> {
+    let family = sort_family(coord);
+    let shape = matches!(family, "shape" | "solid" | "paint");
+    match base {
+        "Path" if shape || matches!(family, "vector" | "triple") => {
+            Some(format!("a place on a Path is one number, `p @ 0.5`, got {}", sort_noun(coord)))
+        }
+        "Surface" if shape || family == "number" || coord == "Frame" => {
+            Some(format!("a place on a Surface is a pair, `s @ (0.5, 0.5)`, got {}", sort_noun(coord)))
+        }
+        _ => None,
+    }
+}
+
+/// The E-CALL text for `x |> unit` (`vocab.piped_shape_error`).
+pub(crate) fn piped_shape_error(name: &str) -> String {
+    format!("`|>` makes no instance of a shape: write `{name}(…)` with the value as an argument")
 }
 
 /// `vocab.INSET_SIZE`: one number for the `size:` of an `inset`.

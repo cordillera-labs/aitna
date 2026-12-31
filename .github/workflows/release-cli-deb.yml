@@ -78,12 +78,35 @@ jobs:
         if: ${{ matrix.suite == 'CLI and wasm tests' }}
         working-directory: rust
         run: |
-          cargo test --profile ci --locked -p aitna-cli -p aitna-wasm -- --test-threads=1 \
+          set -euo pipefail
+          run() { cargo test --profile ci --locked "$@"; }
+          run -p aitna-cli -p aitna-wasm --no-run
+          # `cargo test` runs one test file after the other. So three of them run side by side:
+          # the wasm crate, the three slow gates, and each other test of the CLI.
+          lanes=()
+          run -p aitna-wasm -- --test-threads=1 > wasm.log 2>&1 & lanes+=("wasm $!")
+          run -p aitna-cli --test diag_surface_gate --test generative_gate --test naming_law_gate \
+            -- --test-threads=1 > gates.log 2>&1 & lanes+=("gates $!")
+          run -p aitna-cli -- --test-threads=1 \
+            --skip each_diagnostic_has_the_code_the_line_and_the_column_of_the_reference \
+            --skip each_code_of_the_reference_on_a_random_program_is_a_code_of_rust \
+            --skip each_field_of_the_ast_has_a_row_in_the_canon_audit \
+            --skip the_grammar_and_the_checker_refuse_what_the_classification_says \
+            --skip generated_programs_hold_their_baseline \
+            --skip each_kernel_holds_the_motion_laws \
+            --skip a_name_does_not_change_the_result \
             --skip ir_wire_differential_holds_its_baseline \
             --skip geo_review_differential_holds_its_baseline \
             --skip geo_review_animation_differential_holds_its_baseline \
             --skip geo_review_mechanism_differential_holds_its_baseline \
-            --skip mesh_differential_holds_its_baseline
+            --skip mesh_differential_holds_its_baseline > cli.log 2>&1 & lanes+=("cli $!")
+          failed=0
+          for lane in "${lanes[@]}"; do
+            name=${lane% *}
+            wait "${lane#* }" || { failed=1; echo "::error::the $name tests failed"; }
+            echo "::group::$name"; cat "$name.log"; echo "::endgroup::"
+          done
+          exit $failed
       # The full IR differential runs on both main and head in the SAME runner
       # and fails on any new or changed discrepancy.
       - name: Compare strict IR reference parity against main on the same runner

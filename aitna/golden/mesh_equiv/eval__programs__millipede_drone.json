@@ -274,7 +274,7 @@
       ],
       "ref_tris": 1184,
       "ref_verts": 594,
-      "volume": 5.25271338e-05
+      "volume": 5.25271685e-05
     },
     "left_legs__1__hip": {
       "aabb": [
@@ -638,7 +638,7 @@
       ],
       "ref_tris": 1184,
       "ref_verts": 594,
-      "volume": 5.25271773e-05
+      "volume": 5.25271824e-05
     },
     "left_legs__3__hip": {
       "aabb": [
@@ -820,7 +820,7 @@
       ],
       "ref_tris": 1184,
       "ref_verts": 594,
-      "volume": 5.25271547e-05
+      "volume": 5.25271901e-05
     },
     "left_legs__4__hip": {
       "aabb": [
@@ -1730,7 +1730,7 @@
       ],
       "ref_tris": 1184,
       "ref_verts": 594,
-      "volume": 5.25271808e-05
+      "volume": 5.25271453e-05
     },
     "left_legs__9__hip": {
       "aabb": [
@@ -1912,7 +1912,7 @@
       ],
       "ref_tris": 1184,
       "ref_verts": 594,
-      "volume": 5.25271866e-05
+      "volume": 5.25272222e-05
     },
     "right_legs__0__hip": {
       "aabb": [

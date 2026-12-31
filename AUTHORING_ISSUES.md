@@ -2072,7 +2072,16 @@ The library uses neither spelling.
 **Kind:** wrong pose, silent · found while a curved carriage was measured on a
 bench (2026-12-28) · BOTH kernels (the IR is equal, and the pose law is shared)
 
-**STATUS — OPEN, for a ruling.** Tested again on 2026-12-29: the car is still at `(0, 2, 2)`.
+**STATUS — FIXED on 2026-12-29** (DECISIONS, "A copy of a shape with a `travel` joint moves
+as one piece"). The geometry on the wire changes, and a joint can have the new key
+`rail_turn`, in IR 9.0. The law is opsem §5, "The pose of a travel rig". The tests are
+`test_travel_instance_pose` (`aitna/bpy/test_eval.py`) and
+`rust/aitna-core/tests/travel_pose.rs`.
+
+Two limits stay. A non-uniform scale of a rail that bends is right at the rest pose only,
+and `W-RAIL-SCALE` says so in the review and at the export of a clip. An instance that is
+seated BY a port on its own carriage (`attach a by:car_port`) still reads the port as if
+the carriage stood at the origin of the shape.
 
 ```
 tram = shape {
@@ -2103,9 +2112,12 @@ stay within a running fit of its unit.
 blocks about the centre of the arc with a `hinge`, which poses correctly. A track
 that is not an arc has no such spelling, so the library has none.
 
-**Proposed fix.** Pose the PATH only, and leave the mesh of a part that a `travel`
-joint owns in its authoring frame (with the rotation of the pose carried by the
-path's frame). It needs a ruling, because the part's geometry on the wire changes.
+**The fix.** The pose moves the PATH, and `rail_turn` holds its rotation. The mesh of a
+part on the carriage stays in the frame of the carriage: it takes a scale and a
+reflection from the pose, and nothing else. The child joints of the carriage, their
+parts, the finish regions and the ports on them follow the same rule. A guest that was
+mounted on a port of the carriage had the same defect, so it stood on the wrong car at
+the right place.
 
 ---
 
@@ -6684,6 +6696,96 @@ its own loop has the name of the DOF. Corpus: `pipe_gate_valve`, `hull_probe`, `
 **Proposed fix.** Find the joint by its DOF name in `resolve_channels` (`aitna/bpy/render.py`) and in its twin
 in `anim.rs`, in one commit, because `grammar_freeze/anim_equiv.py` compares the two.
 
+## AF-305 — a part on a curved rail turns in steps, in a clip and in the live view
+
+**Kind:** wrong motion, silent · both kernels and the IDE (one shared pose law) · found while a clip was
+compared with still exports (2026-12-29)
+
+**STATUS — FIXED 2026-12-30** (DECISIONS, "Motion follows the exact curve, and only an export setting
+approximates"). The pose law, the Blender keys and the browser read the exact curve (`PathRead`, `railAt`). In
+the example the largest error BETWEEN two keys is now 0.013 rad and 1.3 mm at the default of 24 keys for each
+second, 0.0015 rad and 0.15 mm at 60, and 0.0005 rad and 0.04 mm at 120. At a key there is no error. The text
+below is the report.
+
+```aitna
+s = shape {
+  param q: ratio in 0..1 = 0
+  let rail = catmull([(-0.4, 0, 0), (0, 0.2, 0.1), (0.4, 0, 0.3)])
+  part bed = sweep(disc(0.02)) along rail
+  part car = box((-0.05, -0.03, 0), (0.05, 0.03, 0.06))
+  joint ride = travel car to:rail -> s = q
+  animate q loop
+}
+```
+
+**What happens.** In a still export at `q = 0.49` the car has the exact direction of the curve. In the clip it
+has the direction of the nearest straight piece. The direction stays constant along each piece and then turns
+at once. Near the middle knot the car is up to 0.10 rad (5.7°) away from the still export, and a corner of the
+car is up to 8.6 mm away.
+
+**More keys do not help.** The worst turn is 0.091 rad with 24 keys for each second, 0.080 with 60, and 0.099
+with 120.
+
+**Cause.** There are two laws for one point. The compile reads the exact curve (`aitna/bpy/curve.py`, `@ t`). The pose law
+reads `sample_polyline(sample_pieces(path_pieces), dof)` (`rigmath.py`, `rigmath.rs`, `ide/src/pose.mjs`), and
+the tangent of a polyline is constant along each segment. The wire already holds the exact pieces.
+
+**The fix.** The pose law reads the exact point and tangent from `path_pieces`, with the function that
+`@ t` uses. The still export, the clip and the live view agree at each key, in the two kernels and in the IDE. The
+`travel` vectors of `rigmath_golden.json` moved by at most 0.053, and new `rail` vectors pin each kind of piece.
+
+**Found on the way.** The length of a PART of a straight `QuadBez` with a changing speed was `s₀ + s₁`, in the spec
+and in both kernels. It is `(s₀ + s₁)·t`. The whole length was right, so `@ t` inside such a piece was wrong. No
+corpus file has one.
+
+## AF-306 — a curve under an uneven scale becomes straight pieces, and nothing says so
+
+**Kind:** wrong direction, silent · both kernels · found with AF-305 (2026-12-30)
+
+**STATUS — OPEN.**
+
+```aitna
+s = shape {
+  param q: ratio in 0..1 = 0
+  part car = cube(0.1)
+  joint ride = travel car to:(circle(1) |> scale((1, 2, 1))) -> s = q
+}
+```
+
+`circle(r) |> scale((1, k, 1))` is the ellipse rail that the cheatsheet teaches. No piece holds an ellipse, so
+`baked_pieces` writes 48 `Line`s, and `@ t` reads the same polyline. The car is up to 0.12 rad (6.8°) from the direction
+of the ellipse, and its origin is up to 4.3 mm away on a rail of 2 m by 4 m. More keys do not help, and no message says so.
+`W-RAIL-SCALE` covers only a scale of the whole instance.
+
+**Proposed fix.** `QuadBez` and `Cubic` are closed under every affine map, so bake them exactly: their control
+points take the matrix. Only the `Arc` needs a new form. Let an `Arc` hold a `u` and a `v` that are not
+orthonormal. That is an ellipse, `piece_point` already evaluates it, and only its length needs the quadrature of `Cubic`.
+The wire keeps its shape and gets a wider meaning, so it needs a ruling.
+
+## AF-307 — the end face of a swept tube leans by half of one segment
+
+**Kind:** wrong geometry, small, silent · both kernels · found with AF-305 (2026-12-30)
+
+**STATUS — OPEN.** `sweep(disc(0.1)) along arc((0, 0, 0), 1, 0, tau / 4)` must end on faces that are normal to the
+arc. In the GLB their normals are `(-0.9995, 0, -0.0327)` and `(0.0327, 0, 0.9995)` in glTF axes, so each face leans by
+0.033 rad (1.9°). `_section_frames` takes the direction of the first and the last straight segment, not the
+tangent of the curve. A guest on the `cap` reads the exact tangent (`chart.py`), so it does not lie flat on the face.
+
+**Proposed fix.** `_rail_tangents` reads the exact tangent at each sample from the pieces. This moves the mesh of
+each sweep along a curve, so its goldens move. It belongs with the interior samplers (TECH_DEBT, "A chart's
+EXTENT is exact; its interior sampler still walks the polyline").
+
+## AF-308 — the live view joins 24 samples of a coupled joint with straight lines
+
+**Kind:** approximate motion, silent · IDE · found with AF-305 (2026-12-30)
+
+**STATUS — FIXED 2026-12-30** by the live view that evaluates each joint at the time of the frame (`anim.rs::Curves`, `slider-link.mjs::followed`): a DOF is
+a function of the clocks, and the table proves the function. A joint with no function, such as a DOF with a `hash` of a clock, keeps its
+table of 24 samples. The text below is the report. A joint whose DOF is an expression (`-> a = 0.8 * sin(q * tau)`) needs a compile for each
+value, so the live view gets a table of 24 samples (`session_tracks`) and draws straight lines between them. For a sine that is
+an error of up to 0.86 % of the amplitude (computed from the step of 15°, not measured). The ruling of AF-305 permits an
+approximation only as a setting of the export.
+
 ---
 
 # The language docs: what the pages found (2026-12-30)
@@ -7434,6 +7536,94 @@ correct since AF-395. Operational semantics §9.3 says that a slider value reach
 **Proposed fix.** Evaluate the `animate` lines with the params of the build. For an instance, use the
 arguments of the instance.
 
+## AF-410 — two equal circles overlap when one of them is turned
+
+**Kind:** a limit of the sampled curves · both kernels · found with the inlaid table (2026-12-30)
+
+**STATUS — OPEN, untriaged.** A `disc`, a `cyl` and a `sector` have 48 straight sides to the turn at every size.
+Two parts that meet on one circle fit only when their sides stand at the same angles. An array of cells inside
+another array turns them:
+
+```aitna
+x = shape {
+  part field = cyl(0.24, 0.002)
+  part border = (cyl(0.28, 0.002) ∖ cyl(0.24, 1)) |> rotz(deg(3.75))   # W-OVERLAP, 0.5 mm deep
+}
+```
+
+The sides also show on the rim of a table: 48 sides on a radius of 0.3 m are 39 mm long. `aitna export` has no
+option for a finer circle.
+
+**In the table.** `wheel` is a `fill(catmull([…]))` through 24 points of the circle, with 240 sides, and the
+pieces have a gap of 0.1 mm. A spline through 12 points misses the circle by up to 0.3 mm, so it is not enough.
+
+**Proposed fix.** The exact curves of `agent-plans/2026-08-01-resolution-invariant-denotation.md`, or, before
+it, a number of sides that follows the radius.
+
+## AF-411 — `I-HIDDEN` says that a ring hides the disc in its hole
+
+**Kind:** a wrong advisory · review · found with AF-410 (2026-12-30)
+
+**STATUS — OPEN, untriaged.** The program of AF-410 also gives: "part 'field' is fully enclosed inside
+'border' — invisible, wasted geometry". The field fills the hole of a flat ring, and its top and its bottom are
+in the open.
+
+**Proposed fix.** Not studied. The overlap of 0.5 mm puts each vertex of the disc inside the ring, and the rule
+seems to ask only the vertices. The middle of each face can answer it.
+
+## AF-412 — a union under an uneven scale and a turn is lost in the next boolean
+
+**Kind:** a part that is lost, with a message that names no cause · Rust realizer · found with the inlaid table
+(2026-12-30)
+
+**STATUS — OPEN, untriaged.** A flat union, made deep with `scale((1, 1, 60))` and turned by 45 degrees, cuts a
+pocket. The export says "boolean operand a is not a closed oriented surface (a directed edge is used twice)" or
+"self-intersects". It depends on the numbers: 55 of 124 unions of the same five leaves failed.
+
+**The cause.** `realize.rs::authored_frame` runs a turned boolean in its own frame, where shared planes are
+exact, only when the matrix is a similarity. The uneven scale is not one, so the union of the leaves runs in the
+turned frame. There the two leaves do not agree on the plane of their top, and the result has folds of one f32
+step. DECISIONS says "an uneven scale realizes in place".
+
+**Work-around.** Scale each operand, not the union: `deep(a) ∪ deep(b)`. All 124 then pass.
+
+**Proposed fix.** A matrix with orthogonal columns is `R · D`, a turn and an uneven scale. `D` can stay inside
+the boolean, as the even scale does. `R` is then the pose.
+
+## AF-425 — a component cannot take a colour that its user chooses, unless it lists each option again
+
+**Kind:** a gap in named choices · found with the inlaid table (2026-12-30)
+
+**STATUS — OPEN, untriaged.** The table has `param inlay: Vec3 in <deep_purple, fresh_purple, aged_purple,
+wine_red, padauk> = deep_purple`. Four components use that colour, each with a grain of its own, so each needs it
+as a param. `param wood: Vec3 = deep_purple` is `E-DELIM`: a param that picks a `Vec3` needs a choice set. The
+same list of five names stands five times in the file, and a sixth wood needs five edits.
+
+**Options.** (a) A param of a component with no choice set takes any `Vec3`, `Material` or `Solid`, and the editor
+shows no control for it. (b) A name for the set: `let woods = <deep_purple, fresh_purple>` and `param wood: Vec3 in woods`.
+
+## AF-446 — Blender's boolean returns an open mesh, and the review names it as an overlap
+
+**Kind:** a wrong mesh with no message · Python kernel · found with the inlaid table (2026-12-30)
+
+**STATUS — OPEN, untriaged.** `slice ∩ cutter(…) ∖ cutter(…)`, where the cutter is a `weld` of a vine, leaves, a flower
+and a tall leaf, was right at 13 of 15 angles of the ring. At the other two the result had 22 edges with
+one face and lost 4 % of its volume. The review said only that the line enters a leaf by 0.16 mm. The Rust kernel
+gives the same volume at each angle.
+
+The maple line of a leg gave a second case. `ring ∖ (curl ∪ leaf ∪ leaf ∪ bud ∪ knot)` came back at one of the four
+legs with 2.5 times its volume: Blender did not make the cut, and it gave no error.
+
+**Work-around.** One cut for each piece, and no cutter face through the vertices of a curve.
+
+**A third case (2026-12-30).** The sprig of a leg is `curl ∪ blade ∪ blade ∪ bud ∪ knot`, turned to a face of the
+leg. All five ended in the same two planes. The union had 48 open edges, and the inlay lost 37 % of its volume.
+It showed only in the default size, and only after main built a `weld` in its own frame. No message named it: the
+mesh gate found it. Work-around: each piece has its own depth, so no two ends share a plane.
+
+**Proposed fix.** `_boolean` in `aitna/bpy/realize.py` tests the result for open edges, as `csg::boolean` does in Rust,
+and says so.
+
 ## AF-424 — a hole in a bracket with soft edges stops the build
 
 **Kind:** a build error on a correct program · Rust only, also in the release 0.2.0 · found with an L-bracket (2026-12-30)
@@ -7841,7 +8031,11 @@ what is right. A drag of a number in the editor moves its last digit: one step o
 
 **Kind:** a check that is not made · both checkers · found 2026-12-30 with `import std "materials"`
 
-**STATUS — OPEN.**
+**STATUS — FIXED (2026-12-30), in both checkers.** The call of a local name and the call of an imported name end in ONE
+function, `_inf_user_call` in `checker.py` and `user_call` in `sem.rs`. `aitna/test_imported_names.py` writes 150 uses
+one time with a local name and one time with an imported one, and wants the same diagnostics from both checkers. Before
+the change 29 of 129 forms differed: the call of a value, the result of a `fn` (it had the sort `Any`), `x |> alias.f`,
+too many arguments for a `shape`, and an angle in degrees.
 
 ```
 import std "materials"
@@ -7859,3 +8053,29 @@ needs `roughness`. The same call of a local `fn` is `E-ARG`.
 the imported ones: the kind of the thing, the missing, unknown and double arguments, the sorts, the count and vector
 rules and the result of the `fn`. A generated test writes each case one time local and one time imported, and wants
 the same codes.
+
+## AF-441 — an argument of a wrong sort passes the checker and stops the export
+
+**Kind:** a check that is not made · both checkers · found 2026-12-30 with the cases of AF-436
+
+**STATUS — FIXED (2026-12-30) for the arguments, OPEN for the value of a `part`.** I put a value of each of eight
+sorts in each argument of 70 legal calls. The checker accepted 596 of 1,321 programs, and the export refused 342 of
+them, for example `cube(1) |> move(lump)`, `ring(count: step, …)`, `s |> scale(steel)`. No table had the sort of each
+argument. `vocab.SLOT_SORTS` has it now, and one check in each checker reads it when the special checks of the head
+find nothing. `aitna/test_slot_sorts.py` holds the law: the export does not refuse an accepted call for a sort.
+
+| Written | Wanted | Now |
+|---|---|---|
+| `cube(1) \|> move(lump)`, `segment(line, …)`, `normal: steel` | a vector | `E-SORT` |
+| `ring(count: step, …)`, `fillet: lump`, `seed: line` | a number | `E-SORT` |
+| `s \|> scale(sheet)` | a number or a vector | `E-SORT` |
+| `sweep(p) along lump`, `fill(lump)` | a path, or a surface for its rim | `E-SORT` |
+| `group([2, s])`, `of { steel }`, `steel \|> move(…)` | a shape | `E-SORT` |
+| `polygon([(0, 0), 2, …])` | a list of points | `E-SORT` |
+| `2 @ (0.5, 0.5)`, `line @ step`, `sheet @ 2` | a Surface with a pair, a Path with a number | `E-SORT` |
+| `lump()`, `steel()`: a call of a value with no arguments | a `fn` or a `shape` | `E-CALL` |
+| `1 \|> unit`, with a `shape` | the build makes no instance from a pipe | `E-CALL`: write `unit(…)` |
+
+**Still open.** `part b = steel`, `part b = 2`, `part b = step`, `part b = grain`: the value of a `part` that is no
+geometry. The check belongs to `agent-plans/2026-08-16-value-returning-map.md`, which is not ratified. Not checked
+too: a Solid before `@` (a loft has a wall chart, a cube has none), and the elements of `map([…])`.

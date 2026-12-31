@@ -20,7 +20,7 @@
  */
 import { buildModel } from "../build-model.js";
 import { editMessage, rewriteMessage } from "../core-edit.js";
-import { partWorlds, phaseOfValue, sweepValue } from "../pose.mjs";
+import { partWorlds, phaseOfValue, sweepValue } from "../../shared/pose.mjs";
 import { reviewWithin } from "../review-rows.js";
 import { refuseHeld, refuseValues } from "../sheet/sampler.js";
 import { describeVariant, variantParamsOf } from "../variants.js";

@@ -9,7 +9,8 @@
       "text": "Six legs change length together and move one plate in all six directions. Each leg solves its own two bends and its own stroke.",
       "alt": "Six electric actuators in pairs hold a drilled metal plate over a round base.",
       "view": [2.2, -6.5, 2.4],
-      "manual": { "show": 0 }
+      "manual": { "show": 0 },
+      "poses": ["x", "y", "z", "rx", "ry", "rz"]
     },
     {
       "name": "bombe_chest",
@@ -18,7 +19,29 @@
       "text": "A chest of drawers with a bulging front. Every piece is cut from a solid block, so the grain of the wood and the veins of the marble run through it.",
       "alt": "A dark wooden chest of three drawers with a curved front, brass handles and a marble top.",
       "view": [-4.2, -7.6, 3.6],
-      "manual": { "show": 0 }
+      "manual": { "show": 0 },
+      "poses": ["open_top", "open_middle", "open_bottom"],
+      "labels": { "tails": "Dovetails at each corner", "flare": "Slant of the dovetails" }
+    },
+    {
+      "name": "inlaid_table",
+      "source": "aitna/gallery/inlaid_table.aitna",
+      "title": "Inlaid walnut table",
+      "text": "The border is no picture. Each vine, leaf and petal is a solid piece of purple wood with its own grain, in its own pocket. Lift the inlay out to see the pockets, or pick another wood.",
+      "alt": "A round walnut table on curved legs, with a gilt rim and a border of purple vines and flowers in its top.",
+      "view": [2.2, -3.0, 2.6],
+      "labels": { "inlay": "Wood of the inlay", "band": "Width of the border", "pairs": "Pairs of wedges", "slant": "Slant of the grain",
+        "size_r": "Radius", "tall": "Height", "curve": "Curve of the legs", "lift": "Lift the inlay" }
+    },
+    {
+      "name": "breakable_crate",
+      "source": "aitna/gallery/breakable_crate.aitna",
+      "title": "Breakable crate",
+      "text": "One line at the end of the file breaks it. Paint is on the outside, and each piece shows the oak that it is made of. Pull the pieces apart, change how many there are, or pick another pattern of cracks.",
+      "alt": "A green wooden crate with a stencil and two rope handles, pulled apart into pieces with raw oak inside.",
+      "view": [3.6, 5.2, 2.6],
+      "apart": 0.35,
+      "labels": { "pattern_no": "Pattern of cracks" }
     },
     {
       "name": "planetary_gearbox",

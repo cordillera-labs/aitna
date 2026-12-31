@@ -1,8 +1,8 @@
 name: Aitna gates
 
 # The gates that no other workflow runs (AF-152). Each one is a job of its own, so the time of
-# the slowest job is the time of the workflow. Measured on 4 cores: material 5 min, texture
-# 5 min, animation 0.5 min, the Python gate 4 min. The build comes on top.
+# the slowest job is the time of the workflow. Each gate uses every core (`forkmap`): on 4 cores
+# the texture gate takes 2 min and the material gate 0.5 min. The build comes on top.
 # The Debian workflow runs the mesh, review and IR gates.
 # The paths are those that can reach a gate: a change in `ide/` or in a text cannot.
 

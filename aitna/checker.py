@@ -526,6 +526,8 @@ class Checker:
                  styles=None, base_dir=None, notices: bool = True,
                  _imp_cache=None, _imp_stack=None, _modtypes=None, _modrigs=None,
                  _modsigs=None):
+        self._types = {}          # the last type of each node, by `id` (`_check_slots`)
+        self._spoke = set()       # the calls that have an error of their own
         self._dof_only = {}       # the DOF names of the shape in hand (`check_shape`)
         self.name = name
         self.library = library
@@ -535,7 +537,6 @@ class Checker:
         self._only: Optional[str] = None
         self._pick_values: Dict[tuple, A.Node] = {}
         self._pick_file = None
-        self._callee = None         # the head `alias.f` of the call in hand
         self._nodes: List[A.Node] = []      # the statements of the file
         # the rows of an option that is wrong by itself: its uses need no row of their own
         self._bad_options: Dict[tuple, list] = {}
@@ -928,6 +929,11 @@ class Checker:
         variants = plan.file.variants
         told = {d.key for d in rows if d.shape not in variants}
         refused = {(d.line, d.col) for d in out}
+
+        def twice(d):
+            # `p(…)` for a pick `p` that is hidden: the picks said it with E-BIND
+            return d.code == "E-CALL" and (d.line, d.col) in refused
+        rows = [d for d in rows if not twice(d)]
         for d in rows:
             if d.shape in variants or (d.severity != "error" and (d.line, d.col) in refused):
                 continue
@@ -942,7 +948,7 @@ class Checker:
             for option, seen in runs:
                 for d in seen:
                     place = {(x.code, x.line, x.col) for x in rows}
-                    if d.shape not in (shape, "") or d.key in told or (
+                    if d.shape not in (shape, "") or d.key in told or twice(d) or (
                             d.severity != "error" and (d.code, d.line, d.col) in place):
                         continue
                     out.append(d.under(f"`{name}` = `{option}`"))
@@ -1379,7 +1385,7 @@ class Checker:
             if msg is not None:
                 self.err("E-ARG", msg, e)
             for i, (p, ann) in enumerate(st.params):
-                n = e.named.get(p) if p in e.named else e.pos[i] if i < len(e.pos) else None
+                n = e.named.get(p) if p in e.named else pos[i] if i < len(pos) else None
                 if n is not None and self.ann_type(ann).sort == ANGLE:
                     self._lint_plain_angle(f"`{p}` of `{h}`", n)
         self._infer_args(e, "fn", h, params, pos)
@@ -6036,7 +6042,8 @@ class Checker:
         m = getattr(self, "_inf_" + type(e).__name__, None)
         if m is None:
             return ANY
-        return m(e)
+        ty = self._types[id(e)] = m(e)
+        return ty
 
     def _inf_Num(self, e):
         if getattr(e, "ratio", False):
@@ -6207,7 +6214,7 @@ class Checker:
             members = self.modules[e.base.id]
             if e.name in members:
                 st = getattr(self.module_defs.get(e.base.id), "exports", {}).get(e.name)
-                if isinstance(st, A.FnStmt) and e is not self._callee:
+                if isinstance(st, A.FnStmt):
                     self._bare_fn(f"{e.base.id}.{e.name}", st, e)
                 return members[e.name]
             avail = ", ".join(sorted(m for m in members if not _fn_defaults.is_variant(m))) \
@@ -6294,7 +6301,18 @@ class Checker:
             # `face @ center` — the chart CENTRE (0.5,0.5) seat: the SAME Frame as
             # `face @ (0.5,0.5)`, a natural spelling for the middle of a face.
             return T(FRAME)
+        # (a Solid can have a wall chart: `loft(a, b) @ (0.2, 0.4)`)
+        if base.sort in NUMERIC or base.sort in (VEC, POINT, FRAME, MATERIAL, TEXTURE):
+            self.infer(e.coord)
+            self.err("E-SORT", vocab.at_base_error(vocab.sort_noun(base.sort)), e.base)
+            return ANY
         ctype = self.infer(e.coord)
+        # a swept surface has its rail too: `tube @ 0.5`
+        msg = None if base.has(SPINE) and ctype.sort in NUMERIC else \
+            vocab.at_coord_error(base.sort, ctype.sort)
+        if msg is not None:
+            self.err("E-SORT", msg, e.coord)
+            return ANY
         # a coord band is a RANGE whether spelled `a..b` or bound to a name (§3.6):
         # detect it by SORT, per component. A surface sub-rect `(a..b, c..d)` needs
         # BOTH axes to be bands; a MIX of a band and a point is a loud error (parity
@@ -6774,25 +6792,73 @@ class Checker:
                      f"'{opname}' needs a Planar Surface — a curved patch has no shared plane "
                      f"for 2-D CSG (§9.5)", node)
 
-    def _inf_shape_call(self, e: A.Call, h: str) -> Type:
-        """A call to a local `shape` INSTANCES it, optionally binding its DOF/params
+    def _is_member(self, e) -> bool:
+        """Is `e` a member `alias.name` of an import that the checker could read?"""
+        return isinstance(e, A.FieldAcc) and isinstance(e.base, A.Name) \
+            and e.base.id in self.modules
+
+    def _member_binding(self, e: A.FieldAcc):
+        """The binding of an imported name for `_inf_user_call`, or None with E-NAME when the
+        module has no such member."""
+        alias, name = e.base.id, e.name
+        if name not in self.modules[alias]:
+            self.infer(e)
+            return None
+        st = getattr(self.module_defs.get(alias), "exports", {}).get(name)
+        form = "fn" if isinstance(st, A.FnStmt) else "shape" if isinstance(st, A.ShapeDef) else "let"
+        return form, self.modules[alias][name], st, self.module_sigs.get(alias, {}).get(name, set())
+
+    def _inf_user_call(self, e: A.Call, name: str, binding, pos) -> Type:
+        """The call of a name that a person declared, in this file or in an imported one.
+        `binding` is `(form, type, statement, the names that an instance can drive)`. Both
+        kinds of name end here, so a check cannot forget one of them."""
+        form, ty, st, drivable = binding or (None, ANY, None, None)
+        if form == "shape" and getattr(e, "_piped", False):
+            for p in pos: self.infer(p)
+            self._infer_named(e)
+            self.err("E-CALL", vocab.piped_shape_error(name), e)
+            return ANY
+        if form == "fn":
+            self._check_fn_args(e, name, st, pos)
+            return ty
+        if form == "shape":
+            return self._inf_shape_call(e, name, st, drivable, pos)
+        for p in pos: self.infer(p)
+        self._infer_named(e)
+        if form is not None:
+            # a non-callable binding applied to arguments: the evaluator has
+            # no head for it — a guaranteed silent part drop. The classic trigger is UNSPACED subtraction: after an
+            # identifier `-x` reads as a juxtaposed (negative) call
+            # argument, so `height-wall` parses as `height (-wall)`.
+            # (`faces from notch(axis: …)` nests the filter under the name;
+            # the `faces` branch reads that operand and does not come here.)
+            neg = (len(pos) == 1 and isinstance(pos[0], A.Unary)
+                   and pos[0].op in ("-", "neg"))
+            hint = (f" Unspaced subtraction parses as a call — `{name}-x` "
+                    f"reads as `{name} (-x)`; space it: `{name} - x`." if neg
+                    else "")
+            self.err("E-CALL",
+                     f"'{name}' is a {form}, not a function or shape — it "
+                     f"cannot take arguments.{hint}", e)
+        return ty
+
+    def _inf_shape_call(self, e: A.Call, h: str, sd, drivable, pos) -> Type:
+        """A call to a `shape` INSTANCES it, optionally binding its DOF/params
         per instance: leg(hip: f(driver, i)) — the per-instance (tier-2) form."""
-        drivable = self.shape_sigs.get(h, set())
         for k, v in e.named.items():
             if k not in drivable:
                 self.err("E-NAME",
                          f"'{k}' is not a param/DOF of shape '{h}' "
                          f"(drivable: {', '.join(sorted(drivable)) or 'none'})", e)
-        sd = self.shape_defs.get(h)
         if sd is not None:
             names = [s.name for s in sd.body if isinstance(s, A.ParamStmt)]
-            msg = vocab.fn_args_error(h, names, len(e.pos), [k for k in e.named if k in names],
+            msg = vocab.fn_args_error(h, names, len(pos), [k for k in e.named if k in names],
                                       "shape", list(e.clause_expr) + list(e.blocks))
             if msg is not None:
                 self.err("E-ARG", msg, e)
             else:
-                self._check_shape_values(e, h, sd, e.pos)
-        self._infer_args(e, "shape", h, self._shape_params(sd) if sd is not None else [], e.pos)
+                self._check_shape_values(e, h, sd, pos)
+        self._infer_args(e, "shape", h, self._shape_params(sd) if sd is not None else [], pos)
         return group_of(ANY)
 
     def _check_shape_values(self, e: A.Call, label: str, sd: A.ShapeDef, pos):
@@ -6848,6 +6914,10 @@ class Checker:
             return self._inf_Call(call)
         if isinstance(right, A.Name):
             call = A.Call(right.line, right.col, head=right.id, pos=[e.left])
+            call._piped = True
+            return self._inf_Call(call)
+        if self._is_member(right):
+            call = A.Call(right.line, right.col, head="@apply", pos=[e.left, right])
             call._piped = True
             return self._inf_Call(call)
         self.infer(e.left)
@@ -7565,6 +7635,33 @@ class Checker:
         return all(not lf.ratio for lf in leaves)
 
     def _inf_Call(self, e: A.Call) -> Type:
+        n = len(self.diags)
+        ty = self._inf_call(e)
+        if e.head in vocab.SLOT_SORTS:
+            here = (e.line, e.col, e.head)
+            if any(d.code.startswith("E-") for d in self.diags[n:]):
+                self._spoke.add(here)
+            if here not in self._spoke and not self._head_shadowed(e.head):
+                self._check_slots(e)
+        return ty
+
+    def _check_slots(self, e: A.Call):
+        """E-SORT for an argument of a built-in head that `vocab.SLOT_SORTS` refuses. It runs last,
+        so an argument with an error of its own has one message."""
+        for slot, kind in vocab.SLOT_SORTS[e.head]:
+            at = int(slot) if slot.isdigit() else None
+            arg = e.pos[at] if at is not None and at < len(e.pos) else None if at is not None else \
+                e.named.get(slot) or e.clause_expr.get(slot) or e.blocks.get(slot)
+            for node in arg.items if isinstance(arg, A.ListLit) and kind in "gl" else [arg]:
+                ty = self._types.get(id(node))
+                while ty is not None and ty.sort == GROUP and kind in "sglmr":
+                    ty = ty.elem
+                msg = vocab.slot_sort_error(e.head, slot, kind, ty.sort) if ty is not None else None
+                if msg is not None:
+                    self.err("E-SORT", msg, node)
+                    return
+
+    def _inf_call(self, e: A.Call) -> Type:
         h = e.head
         # DECLARED-WINS (GRAMMAR_SPEC §3.6): "a user binding shadows any unreserved
         # word within its scope". The evaluator implements this by resolving
@@ -7585,7 +7682,7 @@ class Checker:
         _bound = self.lookup(h)
         if (_bound is not None and _bound[0] == "shape"
                 and h in self.shape_defs and not getattr(e, "_piped", False)):
-            return self._inf_shape_call(e, h)
+            return self._inf_shape_call(e, h, self.shape_defs[h], self.shape_sigs.get(h, set()), e.pos)
         if self._head_shadowed(h) and (_bound is None or _bound[0] != "shape"):
             self._fn_arg_shadow(e, h)
             self._check_fn_args(e, h, self._fn_stmt(h), e.pos)
@@ -8837,35 +8934,14 @@ class Checker:
             return T(SURFACE, PLANAR, TWOSIDED, EDGES) if t.sort == SURFACE else t
 
         if h == "@apply":
-            # an imported shape INSTANCE — `radar.scanner(az:…)` parses as @apply
-            # with the member as pos[0]. Validate its driver keys against the
-            # imported shape's authoring signature (params + independent joint DOFs)
-            # exactly as the local `shape` branch does via `shape_sigs`.
-            if e.pos and isinstance(e.pos[0], A.FieldAcc) \
-                    and isinstance(e.pos[0].base, A.Name):
-                alias, mname = e.pos[0].base.id, e.pos[0].name
-                sig = self.module_sigs.get(alias, {}).get(mname)
-                if sig is not None:
-                    for k in e.named:
-                        if k not in sig:
-                            self.err("E-NAME",
-                                     f"'{k}' is not a param/DOF of shape "
-                                     f"'{alias}.{mname}' "
-                                     f"(drivable: {', '.join(sorted(sig)) or 'none'})", e)
-                sd = self._module_shape_def(alias, mname)
-                if sd is not None:
-                    self._check_shape_values(e, mname, sd, e.pos[1:])
-                self._callee = e.pos[0]         # the `fn` is no value
-                self.infer(e.pos[0])
-                st = getattr(self.module_defs.get(alias), "exports", {}).get(mname)
-                if isinstance(st, A.FnStmt):
-                    self._check_fn_args(e, f"{alias}.{mname}", st, e.pos[1:])
-                else:
-                    self._infer_args(e, "shape", f"{alias}.{mname}",
-                                     self._shape_params(sd) if sd is not None else [], e.pos[1:])
-                return ANY
-            # `x |> alias.f(…)`: the subject is first, and then the `fn`
-            self._callee = e.pos[1] if len(e.pos) > 1 else None
+            # `alias.f(…)` parses as @apply with the member as pos[0]. In `x |> alias.f(…)`
+            # the subject is first. An imported name gets each check of a local one.
+            at = 1 if getattr(e, "_piped", False) else 0
+            callee = e.pos[at] if at < len(e.pos) else None
+            pos = e.pos[:at] + e.pos[at + 1:]
+            if self._is_member(callee):
+                return self._inf_user_call(e, f"{callee.base.id}.{callee.name}",
+                                           self._member_binding(callee), pos)
             for p in e.pos: self.infer(p)
             self._infer_named(e)
             return ANY
@@ -8873,29 +8949,8 @@ class Checker:
         # user fn / shape instance / import namespace
         b = self.lookup(h)
         if b is not None:
-            if b[0] == "fn":
-                self._check_fn_args(e, h, self._fn_stmt(h), e.pos)
-                return b[1]
-            if b[0] == "shape":
-                return self._inf_shape_call(e, h)
-            for p in e.pos: self.infer(p)
-            self._infer_named(e)
-            if e.pos or e.named or e.clause_expr or e.blocks:
-                # a non-callable binding applied to arguments: the evaluator has
-                # no head for it — a guaranteed silent part drop. The classic trigger is UNSPACED subtraction: after an
-                # identifier `-x` reads as a juxtaposed (negative) call
-                # argument, so `height-wall` parses as `height (-wall)`.
-                # (`faces from notch(axis: …)` nests the filter under the name;
-                # the `faces` branch reads that operand and does not come here.)
-                neg = (len(e.pos) == 1 and isinstance(e.pos[0], A.Unary)
-                       and e.pos[0].op in ("-", "neg"))
-                hint = (f" Unspaced subtraction parses as a call — `{h}-x` "
-                        f"reads as `{h} (-x)`; space it: `{h} - x`." if neg
-                        else "")
-                self.err("E-CALL",
-                         f"'{h}' is a {b[0]}, not a function or shape — it "
-                         f"cannot take arguments.{hint}", e)
-            return b[1]
+            st = self._fn_stmt(h) if b[0] == "fn" else self.shape_defs.get(h)
+            return self._inf_user_call(e, h, (*b[:2], st, self.shape_sigs.get(h, set())), e.pos)
         # a statement keyword used in expression position (`part x = attach …`,
         # `let f = joint …`) — `attach`/`joint`/`anchor`/`surface`/`emit` are
         # shape-body STATEMENTS, not value-producing expressions.

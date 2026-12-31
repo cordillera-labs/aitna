@@ -75,6 +75,7 @@ fn car_aabb_at_rest(rest: f64) -> ([f64; 3], [f64; 3]) {
             pivot: [j.pivot[0], j.pivot[1], j.pivot[2]],
             axis: [j.axis[0], j.axis[1], j.axis[2]],
             path_pieces: j.path_pieces.clone(),
+            rail_turn: j.rail_turn,
             parent: j.parent.clone(),
             rest: j.rest,
         })

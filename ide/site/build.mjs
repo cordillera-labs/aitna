@@ -1,7 +1,7 @@
 /**
  * Build the showcase site into `ide/dist-site/`:
  *
- *     rust/aitna-wasm/build-wasm.sh          # once, and after a change of the compiler
+ *     rust/aitna-wasm/build-wasm.sh --viewer # once, and after a change of the compiler
  *     (cd ide && npm ci && cd site && npm ci)
  *     node ide/site/build.mjs [--url https://example.org/aitna/] [--models OTHER.json]
  *
@@ -31,7 +31,7 @@ const ROOT = join(IDE, "..");
 const OUT = join(IDE, "dist-site");
 const ASSETS = join(OUT, "assets");
 const POSTER_WIDTHS = [800, 1600];
-const PREVIEW = { width: 1200, height: 630, background: "#e4e6e9" };
+const PREVIEW = { width: 1200, height: 630, background: "#e6ebee" };
 
 const option = (name) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : null; };
 const config = JSON.parse(readFileSync(option("--models") || join(HERE, "models.json"), "utf8"));
@@ -56,6 +56,7 @@ async function makeModels() {
       m.code = asset(`${m.name}.aitna`, readFileSync(join(work, `${m.name}.aitna`)));
       m.lines = readFileSync(resolve(ROOT, m.source), "utf8").trimEnd().split("\n").length;
       Object.assign(m, JSON.parse(readFileSync(join(work, `${m.name}.json`), "utf8")));
+      if (m.breaks) m.pieces = asset(`${m.name}-pieces.glbz`, readFileSync(join(work, `${m.name}.pieces.glbz`)));
     }
   };
   await Promise.all(Array.from({ length: Math.max(1, Math.min(3, availableParallelism() - 1)) }, lane));
@@ -105,7 +106,8 @@ async function makePosters() {
       const shots = await page.evaluate(async ({ m, width, preview }) => {
         await import("/aitna-view.js");
         const view = document.createElement("aitna-view");
-        for (const [k, v] of Object.entries({ src: `/${m.glb}`, view: m.view.join(), start: m.start || 0, still: "" })) {
+        for (const [k, v] of Object.entries({ src: `/${m.glb}`, view: m.view.join(), start: m.start || 0, still: "",
+          ...(m.pieces && { pieces: `/${m.pieces}`, apart: m.apart || 0 }) })) {
           view.setAttribute(k, v);
         }
         const ready = new Promise((resolve, reject) => {
@@ -143,9 +145,16 @@ try {
   await makePosters();
 } finally { rmSync(work, { recursive: true, force: true }); }
 
+const brand = (name) => asset(name, readFileSync(join(HERE, "brand", name)));
+const fonts = Object.fromEntries(["wall", "text", "mono"].map((name) => [name, brand(`${name}.woff2`)]));
+// The style lies beside the fonts, and their names have a hash.
+const css = Object.entries(fonts).reduce((text, [name, path]) => text.replace(`url(${name}.woff2)`, `url(${path.split("/").pop()})`),
+  readFileSync(join(HERE, "site.css"), "utf8"));
+for (const name of ["text-OFL.txt", "mono-OFL.txt"]) writeFileSync(join(ASSETS, name), readFileSync(join(HERE, "brand", name)));
 const site = {
+  mark: brand("mark.svg"), icon: brand("favicon.svg"), font: fonts.wall,
   url, repository: config.repository, preview: PREVIEW, models: config.models,
-  css: asset("site.css", readFileSync(join(HERE, "site.css"))),
+  css: asset("site.css", css),
   script: `aitna-view.js?v=${digest(readFileSync(join(OUT, "aitna-view.js")))}`,
 };
 writeFileSync(join(OUT, "index.html"), indexPage(site));

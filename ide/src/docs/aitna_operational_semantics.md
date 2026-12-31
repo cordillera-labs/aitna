@@ -166,6 +166,11 @@ height. The checker refuses a missing argument, and the evaluator refuses it wit
 same text (`E-ARG`). The axis of `rotate` is a VECTOR or a `Frame`. Another sort is
 `E-SORT`, and so is the word `x`, `y` or `z` when no declaration has that name.
 
+Each ARGUMENT of a built-in head has a sort, and another sort is `E-SORT`: a solid is no
+vector (`move(lump)`), a vector is no number (`count: step`), and a material is no shape
+(`steel |> move(v)`). `vocab.SLOT_SORTS` lists the arguments. A call of a value is `E-CALL`,
+also with no arguments (`lump()`). A pipe makes no instance of a `shape` (`E-CALL`).
+
 One number is no VECTOR: `move(1)`, `frame(normal: 1)` and `segment(1, p)` are `E-SORT`. One
 number is a uniform size or step only in `scale`, in the size of a `cube` and in the `gap:` of a `grid`.
 
@@ -238,7 +243,8 @@ laws are an IR/backend obligation:
    `Mat4.xform_dir(v, law)` with its OWN law — never a hand-rolled
    tip-minus-origin. Current table: hinge/spin axis = pseudovector; slide
    axis = true vector; travel = its path's points transform as points and the
-   follower re-derives orientation from the posed tangent; frame origin =
+   follower re-derives orientation from the posed tangent, in the frame that the
+   pose turned (§5, "The pose of a travel rig"); frame origin =
    point, frame normal = covector, frame up = true vector. Each frame of a
    `FrameSet` is a pose, a position and an orientation: the position transforms
    as a point, and the orientation takes the linear part `M` alone. So a layout
@@ -911,7 +917,7 @@ the upper end.
     ON a line, and `S(τ) = √a·|τ − τ*|` with `τ* = −b/a`. Writing
     `s₀ = √a·|0 − τ*|` and `s₁ = √a·|T − τ*|`: `F(T) = (s₀² + s₁²)/√a` when
     `0 < τ* < T` (a cusp inside the interval, where the two halves add), and
-    `F(T) = s₀ + s₁` otherwise.
+    `F(T) = (s₀ + s₁)·T` otherwise, which is `|s₁² − s₀²|/√a`.
 
 - `Cubic`: no closed form. COMPOSITE GAUSS-LEGENDRE, 5 nodes per panel over
   `K = 24` equal panels of `[0, T]`, no early exit and no adaptive refinement.
@@ -1009,13 +1015,17 @@ remaining local length inside it, and returns
 a path tangent is a displacement direction. A zero tangent reports `(0, 0, 1)`,
 matching `sample_polyline`.
 
+A wire reader that poses a `travel` joint takes this read too, on `path_pieces` with the
+identity for `mat` (§5). Implementations: `curve.PathRead`, `curve::PathRead`, and
+`pose.mjs::railAt`.
+
 **Canonical sampling.** A piece list denotes a curve, not a polyline. A backend
-that needs ONE agreed polyline — a wire reader posing a `travel` joint, a runtime
-port, a diff tool — takes the CANONICAL sampling defined here. It is a published
+that needs ONE agreed polyline — a diff tool, a mesh, a manifest for a reader with no
+curves — takes the CANONICAL sampling defined here. It is a published
 consistency target, not a resolution: a realizer tessellates at whatever
 resolution it chooses, and the canonical polyline stays what every reader agrees
-the curve reduces to. Implementations: `curve.sample_pieces` /
-`curve::sample_pieces`, ported to JS as `pose.mjs::samplePieces`.
+the curve reduces to. It is never the source of a pose (DECISIONS, "Motion follows the
+exact curve"). Implementations: `curve.sample_pieces` / `curve::sample_pieces`.
 
 The count is a pure function of the piece, so a reader with no source reproduces
 it:
@@ -1890,6 +1900,9 @@ import std "M" as a        -- the same, for the module `M` of the standard libra
   scope (it closes over its own siblings), not the importer's — arguments are
   still evaluated at the call site. (This is the general closure rule; for a
   same-file fn the two scopes coincide.)
+- **Checks.** A use of `alias.member` gets each check that the same use of a local
+  name gets: the kind of the thing (`E-CALL`), the arguments (`E-ARG`), their sorts
+  and the sort of the result (`E-SORT`), the domain of a param (`E-CONSTR`).
 - **Errors.** Unknown member → `E-NAME` (names the export surface). Missing
   file, parse failure of the target, or an import cycle → `E-IMPORT`. An
   imported module that is itself invalid surfaces one `E-IMPORT` at the import
@@ -2058,8 +2071,7 @@ Path) — NOT a Frame/axis (E-DOF; for a straight axis use `slide`). Its DOF is 
 [0,1] kind reused (no new vocabulary). Reparameterization-robust: resize the path
 and the domain stays `0..1` (the path-DOF analogue of the derived `@`-anchors —
 this is why it's a fraction, not a distance). At fraction t the part is posed onto
-`sample_polyline(path, t)` → point + tangent (the SAME parameterization `@ t`
-samples — one module-level function), local **+Z aligned to the tangent**
+the point and the tangent of the EXACT curve, `path @ t` (§3.7.1), local **+Z aligned to the tangent**
 (cyl/spine forward convention). An **open** path clamps t at the ends; a **closed**
 path (first ≈ last point) **wraps** (t mod 1) and is reported `cyclic` — the travel
 analogue of `spin`, so an instanced chain on a closed loop circulates off one
@@ -2072,6 +2084,31 @@ sampled point. A `slide` whose anchor is an inherently curved path is steered to
 `travel` (I-TRAVEL; a slide is one straight axis and won't trace a curve).
 `cyclic`-for-travel is a GEOMETRY fact (is the path closed?), so only the
 evaluator/manifest reports it — the geometry-free checker leaves it to eval.
+
+**The pose of a travel rig.** The follower at the fraction `t` has the frame
+`F(t) = T(P(t)) · R(Q) · R(track(R(Q)⁻¹ · P′(t)))`. `P(t)` and `P′(t)` are the point and
+the tangent of the rail, `track` is the +Z-to-tangent rotation with its +Y toward world
++Z (`rigmath.track_z_y`), and `Q` is the rotation that the poses of the instance gave to
+the rail. `Q` is the identity in the shape that declares the joint.
+
+A pose `M` of the instance (a pipe, a stamper copy, an `attach` seat) moves the rail as
+points. The things that the follower carries are in the frame `F`, so they do not take
+`M`: they take the matrix `K` with `M · F(t) = F′(t) · K`. These things are the parts
+that the joint owns, the child joints with their parts, the finish regions of those
+parts, and the ports on them that a guest is mounted on.
+
+- `M` is a rotation and a translation: `K` is the identity, and `Q′ = R(M) · Q`.
+- `M` also has a uniform scale `s`: `K` is the scale `s`.
+- `M` also has a reflection: `K = s · diag(−1, 1, 1)`, and `Q′` is the rotation that
+  stays. `track` is symmetric in x, so the follower of the reflected rail is the
+  reflected follower.
+- `M` has a non-uniform scale: no one `K` is right on the whole rail. `Q` stays, and
+  `K` is right at the rest pose. On a rail that is one straight line, that is every
+  pose. On a rail that bends, the joint has `rail_uneven` on the wire and the review gives
+  `W-RAIL-SCALE`.
+
+So a posed instance shows, at each value of its DOFs, the image under `M` of the
+instance with no pose. The non-uniform case holds this at the rest pose only.
 
 A joint's `to:` anchor is dispatched by SORT (the D7 ladder — Frame → static
 mate, **Axis → rotating**, **Path → translating**): a hinge/spin takes an

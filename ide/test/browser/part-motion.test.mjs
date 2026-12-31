@@ -157,3 +157,27 @@ test("a size moves in the live view and in the file, and a motion that no GLB sh
     assert.match(download.suggestedFilename(), /\.glb$/);
     assert.match(await page.locator("#pill-build").innerText(), /WITHOUT the exact motion/);
   });
+
+// The rebuild of a playing channel can take an edit before the build of the edit starts. That
+// build then finds its model on screen, and it must still say what a GLB cannot show.
+test("an edit that the rebuild of a channel took first still names its lost motion",
+  { timeout: 120_000 }, async (t) => {
+    const page = await harness.newPage(t);
+    await openExample(page, "faceted_gem.aitna", "faceted_gem");
+    const named = () => page.evaluate(() => document.getElementById("pill-relate").title);
+    await page.evaluate((src) => window.__ideTest.setSource(src),
+      animated("cube(0.2) |> move((0, 0, q))"));
+    await page.waitForFunction(() => window.__ide.partMeshes.has("p")
+      && !window.__ideTest.motionState().pending && !window.__ideTest.renderState().stale);
+    await page.evaluate(() => [...document.querySelectorAll(".play.on")].forEach((b) => b.click()));
+    assert.doesNotMatch(await named(), /E-ANIM-TARGET/);
+    const mesh = await page.evaluate(async (src) => {
+      window.__ideTest.setSource(src);
+      await window.__ideTest.rebuildChannelTest();
+      return window.__ide.partMeshes.get("p")[0].uuid;
+    }, animated("cube(0.2) |> rotz(q * tau / 12) |> scale((1, 1 + q, 1))"));
+    await page.waitForFunction(() => /E-ANIM-TARGET: part `p`[^]*shear/
+      .test(document.getElementById("pill-relate").title), null, { timeout: 30_000 });
+    assert.equal(await page.evaluate(() => window.__ide.partMeshes.get("p")[0].uuid), mesh,
+      "the build of the edit made no new model");
+  });

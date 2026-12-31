@@ -65,7 +65,7 @@ python3 -m aitna.tests --no-geo   # THE standard Python gate — runs run_tests,
                                   # test_ir_wire_postfreeze, import_guard,
                                   # test_arrange, fmath, rigmath, coplanar,
                                   # exact, exactnum, mechanisms,
-                                  # signatures, picks, fn_defaults, naming_law, bake_report, library_compat in one
+                                  # signatures, picks, fn_defaults, imported_names, double_names, naming_law, bake_report, library_compat in one
                                   # exit code (~2 min).
                                   # Do not substitute a subset: a suite left
                                   # out of a session's habit is how test_ir
@@ -98,7 +98,7 @@ python3 -m aitna.test_fn_defaults --update   # the same for `fn_defaults.py`, th
 
 python3 grammar_freeze/gen_std.py   # after a change to `aitna/std/`, the standard library:
                                   # the Rust crate holds a copy of each module
-python3 grammar_freeze/gen_signatures.py   # after a change to `vocab.SIGNATURES`, the
+python3 grammar_freeze/gen_signatures.py   # after a change to `vocab.SIGNATURES` or `SLOT_SORTS`, the
                                   # one table of the arguments of the built-in heads:
                                   # it writes the Rust twin and the cases of
                                   # `aitna.test_signatures`

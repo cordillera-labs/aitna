@@ -33,12 +33,25 @@ export function rigOf(asset, tracks) {
   }).filter((ch) => ch.joint || ch.joints || ch.parts);
   if (!channels.length) return null;
   return {
-    channels, follow: followed(tracks)?.follow, joints: asset.joints,
+    channels, follow: (tracks?.follow ? tracks : followed(tracks))?.follow, joints: asset.joints,
     owner: ownersOf(asset),
     turning: new Set(asset.joints.filter((j) => !["slide", "travel"].includes(j.kind)).map((j) => j.id)),
     /** Seconds until all the channels are at their start again. */
     loop: loopTimebase(channels.map((ch) => ch.period)) || PERIOD,
   };
+}
+
+/**
+ * The values of the clocks at `time`, for a build that takes them as params: `{ param: value }`. Each channel starts
+ * at the start of its domain, as the clip of a GLB does. `only` names the channels that move something; a
+ * channel that moves a joint directly is no param.
+ */
+export function clocksAt(asset, time, only = null) {
+  return Object.fromEntries((asset?.channels ?? []).filter(({ name }) => asset.params[name] && (!only || only.has(name)))
+    .map(({ name, domain, mode, period }) => {
+      const { kind, domain: own } = asset.params[name];
+      return [name, sweepValue({ kind, domain: domain || own || null, mode: mode || "" }, (time / (period || PERIOD)) % 1)];
+    }));
 }
 
 const valuesAt = ({ channels }, time) => channels.map((ch) => sweepValue(ch.meta, (ch.start + time / ch.period) % 1));

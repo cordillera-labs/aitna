@@ -40,6 +40,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
 use crate::compile::Params;
+use crate::curve::PathRead;
 use crate::ast::{Domain, Expr, ExprKind, Stmt, StmtKind};
 use crate::dof_reach::{part_reach, PartReach};
 use crate::easing::{self, Ease};
@@ -134,7 +135,7 @@ pub struct Clip {
 }
 
 /// One non-fatal animation finding.
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Advisory {
     pub code: String,
     pub channel: String,
@@ -655,6 +656,7 @@ pub fn joints_of(ir: &AssetIR) -> Vec<Joint> {
             pivot: vec3_or_zero(&j.pivot),
             axis: vec3_or_zero(&j.axis),
             path_pieces: j.path_pieces.clone(),
+            rail_turn: j.rail_turn,
             parent: j.parent.clone(),
             rest: j.rest,
         })
@@ -2533,7 +2535,7 @@ fn make_quaternions_compatible(qs: &mut [rigmath::Quat], reference: rigmath::Qua
 /// RESEARCH.md's entry on the two travel-rest laws.
 fn rest_node_trs(j: &Joint, parent: Option<&Joint>) -> ([f64; 3], rigmath::Quat) {
     let (mut t, q) = match j.kind {
-        JointKind::Travel => (j.pivot, rigmath::track_z_y(j.axis)),
+        JointKind::Travel => (j.pivot, rigmath::travel_turn(j.rail_turn, j.axis)),
         _ => rigmath::joint_local_trs(j, j.rest),
     };
     if let Some(p) = parent {
@@ -2975,6 +2977,8 @@ struct ClipCtx<'i> {
     channels: Vec<Channel>,
     material: Vec<String>,
     geom: Vec<String>,
+    /// The rows of `W-RAIL-SCALE`: a clip shows what the rest pose hides.
+    rails: Vec<Advisory>,
 }
 
 /// Every `animate` channel of a compiled asset, resolved to its bucket: the
@@ -3061,6 +3065,10 @@ fn clip_ctx<'i>(
         channels,
         material,
         geom,
+        rails: crate::review::rail_scale_advisories(ir)
+            .into_iter()
+            .map(|a| Advisory { code: a.code, channel: String::new(), message: a.msg })
+            .collect(),
     }
 }
 
@@ -3106,9 +3114,9 @@ fn channel_at(c: &Channel, cycles: f64, m: Moment) -> (f64, u64) {
 /// The node pose of the joint of each DOF that `c` drives, at one value of `c`.
 struct Poses<'a> {
     by: HashMap<&'a str, &'a Joint>,
-    /// The sampled rail of each `travel` joint. [`rigmath::joint_local_trs`] samples it
-    /// at each call, and the search for the jumps makes thousands of calls.
-    rails: HashMap<&'a str, Vec<[f64; 3]>>,
+    /// The rail of each `travel` joint. [`rigmath::joint_local_trs`] measures it at each
+    /// call, and the search for the jumps makes thousands of calls.
+    rails: HashMap<&'a str, PathRead>,
 }
 
 impl<'a> Poses<'a> {
@@ -3116,7 +3124,7 @@ impl<'a> Poses<'a> {
         let rails = joints
             .iter()
             .filter(|j| j.kind == JointKind::Travel)
-            .filter_map(|j| Some((j.id.as_str(), crate::curve::sample_pieces(j.path_pieces.as_deref()?))))
+            .filter_map(|j| Some((j.id.as_str(), PathRead::rail(j.path_pieces.as_deref())?)))
             .collect();
         Poses { by: joints.iter().map(|j| (j.id.as_str(), j)).collect(), rails }
     }
@@ -3125,14 +3133,12 @@ impl<'a> Poses<'a> {
     fn trs(&self, joint: &str, dof: f64) -> Option<([f64; 3], rigmath::Quat)> {
         let j = self.by.get(joint).copied()?;
         let parent = j.parent.as_deref().and_then(|p| self.by.get(p).copied());
-        let Some((at, tangent)) =
-            self.rails.get(joint).and_then(|r| crate::pathmath::sample_polyline(r, dof))
-        else {
+        let Some((at, tangent)) = self.rails.get(joint).map(|r| r.at(dof)) else {
             return Some(node_local_trs(j, dof, parent));
         };
         // the parent moves every point of the rail by one amount, so no comparison of
         // two poses needs it
-        Some((at, rigmath::track_z_y(tangent)))
+        Some((at, rigmath::travel_turn(j.rail_turn, tangent)))
     }
 
     /// The angle in radians that the joint turns between two DOF values with no jump
@@ -3357,6 +3363,7 @@ fn bake_from_ctx(
         channels,
         material,
         geom,
+        rails,
     } = ctx;
     let is_member = |c: &Channel| members.is_none_or(|m| m.contains(&c.name));
 
@@ -3611,7 +3618,10 @@ fn bake_from_ctx(
                 .iter()
                 .filter(|c| c.bucket != Bucket::Geom)
                 .collect::<Vec<_>>(),
-        ),
+        )
+        .into_iter()
+        .chain(rails.iter().cloned())
+        .collect(),
         material: material.clone(),
         geom: geom.clone(),
         lost,

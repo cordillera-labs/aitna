@@ -51,12 +51,12 @@ import { paintPicks } from "./picks/control.js";
 import { createPickNotice } from "./picks/notice.js";
 import { missedPill } from "./review-pill.js";
 import { AGENT_WAIT_MS, progressText, stoppedRows } from "./review-rows.js";
-import { hasPicks, optionAdvisories, paramLine, splitValues } from "./picks/picks.js";
+import { hasPicks, optionAdvisories, paramLine, splitValues } from "../shared/picks.js";
 import { createPickPictures } from "./picks/pictures.js";
-import { matmul, partMotion, partWorlds, phaseOfValue, sweepValue, trackDofs } from "./pose.mjs";
-import { InstantSliders } from "./instant.js";
+import { matmul, partMotion, partWorlds, phaseOfValue, sweepValue, trackDofs } from "../shared/pose.mjs";
+import { InstantSliders } from "../shared/instant.js";
 import { LiveBuild } from "./live-build.js";
-import { followed } from "./slider-link.mjs";
+import { followed } from "../shared/slider-link.mjs";
 import { countDesigns, designText, importsOf } from "./design-count.js";
 import { browserStore, memoryStore } from "./history/store.js";
 import { editMessage, rewriteMessage } from "./core-edit.js";
@@ -69,7 +69,7 @@ import { createPool } from "./agent/pool.js";
 import { createRevisions } from "./agent/revisions.js";
 import { briefOf, createIdeas, MOST_IDEAS, wordsOf } from "./agent/ideas.js";
 import { createIdeasView } from "./agent/ideas-card.js";
-import { axesOf, fit } from "./cell-stage.js";
+import { axesOf, fit } from "../shared/cell-stage.js";
 import { freeArea } from "./view/free-area.js";
 import { createSessions } from "./agent/sessions.js";
 import { createHistory, newId } from "./history/history.js";
@@ -80,16 +80,19 @@ import { FILE_ENDING, readHistory } from "./history/file.js";
 import { EXAMPLES, FIRST_EXAMPLE, exampleSource } from "./examples/index.js";
 import * as ws from "./workspace.js";
 import * as share from "./share.js";
-import { slideTrack } from "./slide.js";
-import { Explosion } from "./view/explosion.js";
+import { slideTrack } from "../shared/slide.js";
+import { Explosion } from "../shared/explosion.js";
+import { ChangedParts, changedParts, shapesOf, worthGlow } from "../shared/changed-parts.js";
+import { BUSY_CSS, createBusy } from "../shared/busy.js";
 import xrayIcon from "./xray-hand.svg?raw";
-import { callWorker, makeWorkerClient, respawnClient, spawnClient } from "./worker-client.js";
+import { makeWorkerClient } from "./core-client.js";
+import { callWorker, respawnClient, spawnClient } from "../shared/worker-client.js";
 import { docText, DOC_LABEL } from "./docs/index.js";
 import { installAgentPanel } from "./agent/panel.js";
 import { takeOAuthReturn } from "./agent/openrouter.js";
 import { shouldCheck, isStale, shouldNotify } from "./version-check.js";
 import { scrubbed } from "./number-scrub.js";
-import { DirectScene } from "./three-target.js";
+import { DirectScene } from "../shared/three-target.js";
 import { VIEWPORT_RENDERER_KEY, initialViewportRenderer, isViewportRenderer }
   from "./renderer-setting.js";
 
@@ -221,7 +224,7 @@ let buildCount = 0;        // overlapping stale builds must not clear this early
 // ---- the build session (live-edit plan §4 step 2) --------------------------
 // With a bundle that has `BuildSession`, one recompile compiles the asset ONCE
 // in the build worker, and the IR, the tracks and the realize read that one
-// compile (`core-worker.js`, `sessionOp`). `buildGen` numbers the builds: each
+// compile (`shared/session-worker.js`). `buildGen` numbers the builds: each
 // recompile takes the next generation, and the worker drops a request of an
 // older generation.
 let sessionSupported = false;
@@ -233,12 +236,21 @@ const sessionCall = (msg) => callWorker(buildClient, msg);
 // also says when the textures on screen are a preview stage of the
 // progressive render. `renderState` is what `__ideTest.renderState` reads.
 const renderState = { stale: false, failed: false, preview: false };
+const busyStyle = new CSSStyleSheet();
+busyStyle.replaceSync(BUSY_CSS);
+document.adoptedStyleSheets.push(busyStyle);
+const busy = createBusy(document.getElementById("view-pane"));
+// The control that a hand moved last, until the full build of its value shows. The parts that the
+// value changes then glow, because the change can lie inside the model.
+let moved = null;          // { name, title, count }: `count` is the number of those parts
 function setRenderState({ stale = false, failed = false, preview = false } = {}) {
   // An instant slider keeps the picture up to date while its build runs.
   const live = stale && !failed && instant.shown;
   if (live) stale = false;
   const follows = stale && !failed && liveBuild.on;
   Object.assign(renderState, { stale, failed, preview });
+  if (stale && !failed) busy.show(""); else busy.hide();
+  if (failed) moved = null;
   const el = document.getElementById("render-state");
   if (!el) return;
   el.className = "";
@@ -246,7 +258,8 @@ function setRenderState({ stale = false, failed = false, preview = false } = {})
     el.textContent = "live · the full build follows the release";
     el.classList.add("show");
   } else if (stale) {
-    el.textContent = failed ? "stale · showing the last good render" : "stale · rebuilding…";
+    el.textContent = failed ? "stale · showing the last good render"
+      : moved ? `rebuilding · ${moved.title}…` : "stale · rebuilding…";
     el.classList.add("show", "stale");
     if (failed) el.classList.add("failed");
   } else if (live) {
@@ -254,6 +267,9 @@ function setRenderState({ stale = false, failed = false, preview = false } = {})
     el.classList.add("show");
   } else if (preview) {
     el.textContent = "preview textures · the full bake follows";
+    el.classList.add("show");
+  } else if (moved && glow.on) {
+    el.textContent = `${moved.title} · changed ${moved.count} of ${partMeshes.size} parts`;
     el.classList.add("show");
   } else {
     el.textContent = "";
@@ -1852,6 +1868,7 @@ function renderCaptureFrame(phaseOverride, view = captureView()) {
   const selWas = selBoxHelper.visible;
   gizmoHelper.visible = false;
   selBoxHelper.visible = false;
+  glow.clear();                      // the glow is a sign for the editor, and not a part of the model
   view.renderer.render(view.scene, view.camera);
   gizmoHelper.visible = gizmoWas;
   selBoxHelper.visible = selWas;
@@ -2734,6 +2751,11 @@ async function recompileTimed(pipe, { background = false } = {}) {
       if (!background) setRenderState({});
       if (session) {
         await loadMotion();
+        // The rebuild of a channel that plays can take a new source before its edit does.
+        // The model is then on screen, and nothing asked about its motion.
+        if (!background && asset.channels?.length && viewportRenderer === "three") {
+          await noteMotion(session, stillCurrent);
+        }
       }
     }
     await beside;
@@ -4166,9 +4188,9 @@ function takeBuildReview(src, { background = false } = {}) {
 }
 
 function addNotes(rows) {
-  if (!rows.length || !buildReview) return;
-  const rest = (buildReview.advisories || []).filter((a) => a.code !== "W-ANIM-GEOM"
-    || !rows.some((r) => r.channel.split(", ").includes(a.channel)));
+  if (!buildReview) return;
+  const rest = (buildReview.advisories || []).filter((a) => a.code !== "E-ANIM-TARGET"
+    && (a.code !== "W-ANIM-GEOM" || !rows.some((r) => r.channel.split(", ").includes(a.channel))));
   buildReview = { ...buildReview, advisories: [...rest, ...rows] };
 }
 
@@ -5153,6 +5175,7 @@ function placedGeometry(mesh, buffers) {
 // this one, and `{ instead: reason }` when the GLB viewport must show this build: the
 // bundle has no snapshot, or the scene has something that this viewport cannot show.
 const directScene = new DirectScene();
+const glow = new ChangedParts(scene);
 // False when the driver of this browser refused a pattern shader. Each pattern then
 // bakes, as in the GLB viewport, until the page loads again.
 let patternShaders = true;
@@ -5271,6 +5294,7 @@ async function showThreeModel(three, review, { pipe, background, hash, final, sf
 // Swap a scene that `DirectScene.build` made in, between two frames.
 function putOnScreen(built, { hash, final }) {
   const old = modelRoot;
+  const before = moved && old.userData?.directThree ? shapesOf(partMeshes) : null;
   modelRoot = built.root;
   partMeshes.clear();
   for (const [name, meshes] of built.partMeshes) partMeshes.set(name, meshes);
@@ -5282,6 +5306,16 @@ function putOnScreen(built, { hash, final }) {
   renderedGeoHash = hash;
   renderedFinal = final;
   modelSphere = sphereOf(modelRoot);
+  const names = before ? changedParts(before, partMeshes) : [];
+  if (worthGlow(names.length, partMeshes.size)) {
+    moved.count = names.length;
+    glow.show(names, partMeshes);
+  } else if (names.length) {
+    glow.clear();                    // nearly the whole model: the picture shows it
+  } else if (glow.on) {
+    glow.follow(partMeshes);
+  }
+  if (final && !glow.on) moved = null;
 }
 
 // ---- the live build (`live-build.js`) ------------------------------------------
@@ -5962,7 +5996,8 @@ function changeVariantParam(name, value) {
       || !Object.prototype.hasOwnProperty.call(params, name)) return;
   touch("slider", name);
   sliding = pointerDown;
-  const sourceDefault = describeVariant(name, params[name]).defaultValue;
+  const { defaultValue: sourceDefault, title } = describeVariant(name, params[name]);
+  moved = { name, title, count: 0 };
   if (value === sourceDefault) delete paramVals[name];
   else paramVals[name] = value;
   // Update the preview warning and LOCK IN state without destroying a
@@ -6975,6 +7010,10 @@ function tick(now) {
   }
   gizmoHelper.visible = transform.enabled && gizmoAnchor.visible;
   updateHoverAnnotation();
+  if (glow.on && !glow.step(dt)) {
+    if (!renderState.stale) moved = null;
+    setRenderState(renderState);
+  }
   if (pipelineFrame) markPipeline(pipelineFrame, "render_start");
   renderer.render(scene, camera);
   if (pipelineFrame) {
@@ -8208,7 +8247,7 @@ window.__ideTest = {
   // headless smoke can assert against them directly.
   // `{ bytes: true }` adds the bytes themselves, as an array of numbers.
   // `{ keys }` replaces the key option of the visitor.
-  // The pieces of a `break` on screen (`view/explosion.js`).
+  // The pieces of a `break` on screen (`shared/explosion.js`).
   explosionTest: () => explosion.state(),
   // The cut through the model (`xray.js`).
   openXray,
@@ -8271,6 +8310,8 @@ window.__ideTest = {
   },
   // Drive one joint DOF, exactly as its slider does.
   setDof(id, value) { dofOverrides[id] = value; return true; },
+  // The rebuild that a playing geometry channel starts.
+  rebuildChannelTest: () => recompile({ background: true }),
   // Set one geometry slider and rebuild, as the slider does after its
   // debounce. The rebuild runs before the call returns.
   async setParamTest(name, value) {

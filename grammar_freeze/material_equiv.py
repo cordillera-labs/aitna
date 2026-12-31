@@ -302,7 +302,7 @@ if _REPO_BOOTSTRAP not in sys.path:
 # these does not change mesh_equiv's own behavior or gate (its --selftest and the
 # release mesh_equiv_gate twin are untouched by this file).
 from grammar_freeze.mesh_equiv import (   # noqa: E402
-    REPO, TARGET_GLOBS, target_files, slug_of, _write_json, _round_sig, ROUND_SIG,
+    REPO, TARGET_GLOBS, graded_root, target_files, slug_of, _write_json, _round_sig, ROUND_SIG,
 )
 
 GOLDEN_DIR = os.path.join(REPO, "aitna", "golden", "material_equiv")
@@ -1504,7 +1504,8 @@ def main(argv: list[str]) -> int:
         except RB.StaleBinary as ex:
             print(f"material_equiv REFUSES to run — {ex}", file=sys.stderr)
             return 2
-        r_parts, r_errs, unavailable = rust_materials(binary, REPO, ms_out)
+        with graded_root() as root:
+            r_parts, r_errs, unavailable = rust_materials(binary, root, ms_out)
     timing = gate_timing.Table(ms_out)
 
     passes = 0

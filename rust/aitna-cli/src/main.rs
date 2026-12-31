@@ -1320,6 +1320,7 @@ fn materials_file_envelope_impl(path: &Path, rel: &str) -> serde_json::Value {
             pivot: vec3_or_zero(&j.pivot),
             axis: vec3_or_zero(&j.axis),
             path_pieces: j.path_pieces.clone(),
+            rail_turn: j.rail_turn,
             parent: j.parent.clone(),
             rest: j.rest,
         })
@@ -1538,6 +1539,7 @@ fn dump_file_envelope_impl(path: &Path, rel: &str) -> serde_json::Value {
             pivot: vec3_or_zero(&j.pivot),
             axis: vec3_or_zero(&j.axis),
             path_pieces: j.path_pieces.clone(),
+            rail_turn: j.rail_turn,
             parent: j.parent.clone(),
             rest: j.rest,
         })
@@ -1716,6 +1718,7 @@ fn realize_parts(ir: &aitna_core::ir::AssetIR) -> Vec<serde_json::Value> {
             pivot: vec3_or_zero(&j.pivot),
             axis: vec3_or_zero(&j.axis),
             path_pieces: j.path_pieces.clone(),
+            rail_turn: j.rail_turn,
             parent: j.parent.clone(),
             rest: j.rest,
         })

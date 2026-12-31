@@ -587,7 +587,7 @@ body.resizing #gl { pointer-events: none; }
 #viewport-feedback.warn { color: var(--warn); border-color: var(--warn); }
 #viewport-feedback.err { color: var(--err); border-color: var(--err); }
 
-/* the pieces of a `break` (`view/explosion.js`) */
+/* the pieces of a `break` (`shared/explosion.js`) */
 #explosion-bar {
   grid-area: 3 / 1 / 4 / -1; justify-self: center; pointer-events: auto;
   display: flex; align-items: center; gap: 8px; padding: 5px 12px; max-width: 100%;

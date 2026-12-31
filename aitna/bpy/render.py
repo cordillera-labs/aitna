@@ -2900,6 +2900,20 @@ def _explicit_hosts(sd):
     return hosts
 
 
+def rail_scale_advisories(joints):
+    """W-RAIL-SCALE — a pose scales a `travel` rail that bends by different factors, so the
+    carriage is right at the rest pose alone (opsem §5, "The pose of a travel rig").
+    The Rust port is `review.rs::rail_scale_advisories`."""
+    return [{"code": "W-RAIL-SCALE",
+             "parts": [j["part"]] if j.get("part") else [],
+             "msg": (f"joint '{j['name']}': an uneven scale stretches its rail, so what rides "
+                     f"it has the right shape and place at the rest pose only. Keep the rail "
+                     f"even: scale the shape by one factor, as in `|> scale(2)`. For an "
+                     f"uneven size, scale the profile inside the shape, as in "
+                     f"`sweep(disc(0.02) |> scale((1, 2, 1))) along rail`")}
+            for j in joints if j.get("rail_uneven")]
+
+
 def seat_approx_advisories():
     """I-SEAT-APPROX — an `attach`/seating `joint` named a flat seating face, but
     the depth law (opsem §5, seat inset) declined to compute its inset
@@ -3239,6 +3253,7 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
     keep(R.zfight_advisories(objs))                   # all tiers
     keep(seat_approx_advisories())                     # all tiers — I-SEAT-APPROX
     keep(R.loft_cross_advisories(graph.assembly_parts))  # all tiers — W-LOFT-CROSS
+    keep(rail_scale_advisories(all_joints))            # all tiers — W-RAIL-SCALE
     keep(R.cut_wide_advisories())                     # all tiers — W-CUT-WIDE
     keep(R.cut_narrow_advisories())                   # all tiers — W-CUT-NARROW
     keep(R.cut_miss_advisories())                     # all tiers — W-CUT-MISS
@@ -4357,7 +4372,7 @@ def _clash_model(sd, params):
         E.EVAL_SKIPS[:] = kept
     parts = [(n, g, json.dumps(IR.geo_to_json(g))) for n, g in parts]
     rig = [(j["name"], j["kind"], j.get("parent"),
-            repr(j["path_pieces"]) if j.get("path_pieces") is not None
+            repr((j["path_pieces"], j.get("rail_turn"))) if j.get("path_pieces") is not None
             else (tuple(map(float, j["pivot"])), tuple(map(float, j["axis"]))))
            for j in joints]
     key = ([(n, wire, owner.get(n)) for n, _, wire in parts], rig)
@@ -4394,10 +4409,7 @@ def keyframe_joint(info, vals):
     axis = info["axis"].normalized() if info["axis"].length > 1e-9 else Vector((0, 0, 1))
     pivot = info["pivot"]
     empty.rotation_mode = "QUATERNION"
-    # the joint carries its EXACT curve; the realizer samples it by the canonical
-    # law (spec §3.7.1) ONCE per joint, then rides that polyline per frame.
-    _pcs = info.get("path_pieces")
-    pts = _curve.sample_pieces(_pcs) if _pcs else None
+    rail = _curve.PathRead.rail(info.get("path_pieces"))
     # Seed compatibility from the realized rest rotation as well as chaining
     # the animated keys. Named clips then choose the same sign at their first
     # key, so a cross-fade cannot meet equivalent rest/clip quaternions in
@@ -4412,11 +4424,10 @@ def keyframe_joint(info, vals):
             # there with +Z along the tangent — the same curve `@ t` samples.  The
             # frame law is OWNED by rigmath (pure, shared with every backend);
             # Blender only records the keyframes.
-            s = E.sample_polyline(pts or [], val)
-            if s is not None:
-                pt, tang = s
+            if rail is not None:
+                pt, tang = rail.at(val)
                 empty.location = Vector(pt)
-                q = Quaternion(_rigmath.track_z_y(tang))
+                q = Quaternion(_rigmath.travel_turn(info.get("rail_turn"), tang))
                 if previous_quaternion is not None:
                     q.make_compatible(previous_quaternion)
                 empty.rotation_quaternion = q

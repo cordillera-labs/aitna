@@ -17,7 +17,7 @@
  */
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { slideTrack } from "../slide.js";
+import { slideTrack } from "./slide.js";
 
 const BREAKING = "breaking…";
 // glTF has Y up, and the scene of the editor has Z up
@@ -25,7 +25,7 @@ const Z_UP = new THREE.Matrix4().makeRotationX(Math.PI / 2);
 const matrix = (m) => (m ? new THREE.Matrix4().set(...m) : new THREE.Matrix4());
 
 export class Explosion {
-  #scene; #request; #cancel; #restOf; #bar; #input; #note;
+  #scene; #changed; #request; #cancel; #restOf; #bar; #input; #note;
   #breaks = [];            // the parts of each `break`, as the pose engine names them
   #key = "";               // the program that they come from
   #pieces = [];            // { group, parts, rest, nodes: [{ node, home, away }] }, one for each `break`
@@ -34,10 +34,12 @@ export class Explosion {
 
   /**
    * `request()` resolves to the bytes of the pieces, or to `{ error }`, and `cancel()` stops it. `restOf(part)` is the
-   * place where the part rests, as 16 numbers by rows, or nothing for a part that no joint moves.
+   * place where the part rests, as 16 numbers by rows, or nothing for a part that no joint moves. `changed()` says that
+   * the next frame differs, for a viewport that draws only then. `name` is the text beside the slider.
    */
-  constructor({ scene, bar, request, cancel, restOf }) {
+  constructor({ scene, bar, request, cancel, restOf, changed = () => {}, name = "pieces" }) {
     this.#scene = scene;
+    this.#changed = changed;
     this.#request = request;
     this.#cancel = cancel;
     this.#restOf = restOf;
@@ -49,16 +51,21 @@ export class Explosion {
     this.#note.className = "explosion-note";
     const label = document.createElement("label");
     label.htmlFor = this.#input.id;
-    label.textContent = "pieces";
+    label.textContent = name;
     label.title = "pull the pieces of the break apart. The design does not change";
     bar.replaceChildren(label, slideTrack(this.#input), this.#note);
     this.#input.addEventListener("input", () => {
       if (this.#busy) this.#note.textContent = this.value ? BREAKING : "";
       if (this.value) this.#load();
+      this.#changed();
     });
   }
 
   get value() { return Number(this.#input.value); }
+  set value(apart) { this.#input.value = apart; }
+
+  /** Are there pieces of the program on screen now? */
+  get ready() { return !!this.#key && this.#made === this.#key; }
 
   /** The groups of the pieces in the scene, for the x-ray view. */
   get groups() { return this.#pieces.map((b) => b.group); }
@@ -87,10 +94,14 @@ export class Explosion {
   }
 
   /** The build is complete, and the author does nothing: make the pieces before anybody asks. */
-  idle() { if (this.#breaks.length) this.#load(); }
+  async idle() { if (this.#breaks.length) { this.#load(); await this.#work; } }
 
-  async #load() {
-    if (this.#busy || this.#made === this.#key) return;
+  #work = null;            // the request that runs now
+  #load() {
+    if (!this.#busy && this.#made !== this.#key) this.#work = this.#make();
+  }
+
+  async #make() {
     const [key, breaks] = [this.#key, this.#breaks];
     const rests = breaks.map((parts) => matrix(this.#restOf(parts[0])));
     this.#busy = true;
@@ -123,6 +134,7 @@ export class Explosion {
     }).filter((b) => b.nodes.length), key);
     const count = this.#pieces.reduce((n, b) => n + b.nodes.length, 0);
     this.#note.textContent = answer.error?.slice(0, 120) ?? `${count} piece${count === 1 ? "" : "s"}`;
+    this.#changed();
     if (old) this.#load();
   }
 
