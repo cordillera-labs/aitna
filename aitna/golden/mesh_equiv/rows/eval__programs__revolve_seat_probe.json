@@ -1,0 +1,8 @@
+{
+  "baked": "249a44106338c8d9:657627a136b6a4a2174bec6b1ee8fec4dbf5f8b4f307bbe5cc224a930f124cf5",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "657627a136b6a4a2174bec6b1ee8fec4dbf5f8b4f307bbe5cc224a930f124cf5",
+  "rel": "aitna/eval/programs/revolve_seat_probe.aitna"
+}

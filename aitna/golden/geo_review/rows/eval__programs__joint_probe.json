@@ -1,0 +1,8 @@
+{
+  "baked": "cadecca39341b445:e5de3e238951117fc08128a0f4c8a0cacc64a637e82700fa24a05a45d86a300f",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "e5de3e238951117fc08128a0f4c8a0cacc64a637e82700fa24a05a45d86a300f",
+  "rel": "aitna/eval/programs/joint_probe.aitna"
+}

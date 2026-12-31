@@ -1,0 +1,8 @@
+{
+  "baked": "cadecca39341b445:d36eeb7e0ff1c447e8e42cb146d46c3ef799bf83764c945a620081b78ef0925a",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "d36eeb7e0ff1c447e8e42cb146d46c3ef799bf83764c945a620081b78ef0925a",
+  "rel": "aitna/eval/programs/worn_tool_chest.aitna"
+}

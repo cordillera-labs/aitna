@@ -89,6 +89,7 @@ eval__programs__bore_lamp_ring.aitna ACCEPT
 eval__programs__bore_roller_sleeve.aitna ACCEPT
 eval__programs__boundary_probe.aitna ACCEPT
 eval__programs__brass_hand_bell.aitna ACCEPT
+eval__programs__break_probe.aitna ACCEPT
 eval__programs__brushed_steel_panel.aitna ACCEPT
 eval__programs__bulkhead_grid.aitna ACCEPT
 eval__programs__bullseye_target.aitna ACCEPT
@@ -158,6 +159,7 @@ eval__programs__duct_elbow.aitna ACCEPT
 eval__programs__edges_probe.aitna ACCEPT
 eval__programs__emit_probe.aitna ACCEPT
 eval__programs__escape_pod_hatch.aitna ACCEPT
+eval__programs__face_identity_probe.aitna ACCEPT
 eval__programs__faces_normal_probe.aitna ACCEPT
 eval__programs__facing_probe.aitna ACCEPT
 eval__programs__fastener_rail.aitna ACCEPT
@@ -261,6 +263,7 @@ eval__programs__mounted_bracket.aitna ACCEPT
 eval__programs__nameplate_box.aitna ACCEPT
 eval__programs__nautilus_ornament.aitna ACCEPT
 eval__programs__nested_finish_probe.aitna ACCEPT
+eval__programs__nested_frames_probe.aitna ACCEPT
 eval__programs__nested_mirror_probe.aitna ACCEPT
 eval__programs__nested_motion_probe.aitna ACCEPT
 eval__programs__oblique_mirror_probe.aitna ACCEPT
@@ -278,6 +281,7 @@ eval__programs__panel_probe.aitna ACCEPT
 eval__programs__parked_tool_arm.aitna ACCEPT
 eval__programs__parts_drawer.aitna ACCEPT
 eval__programs__parts_drawer_v2.aitna ACCEPT
+eval__programs__pick_probe.aitna ACCEPT
 eval__programs__pile_driver.aitna ACCEPT
 eval__programs__pipe_gate_valve.aitna ACCEPT
 eval__programs__place_pipe_probe.aitna ACCEPT
@@ -291,6 +295,7 @@ eval__programs__radar_turret.aitna ACCEPT
 eval__programs__radial_bare_probe.aitna ACCEPT
 eval__programs__radiator_bank.aitna ACCEPT
 eval__programs__raked_trail_sign.aitna ACCEPT
+eval__programs__rare_forms_probe.aitna ACCEPT
 eval__programs__raw_stamp_probe.aitna ACCEPT
 eval__programs__reactor_core.aitna ACCEPT
 eval__programs__reactor_drum_label.aitna ACCEPT
@@ -413,21 +418,10 @@ eval__programs__worn_tool_chest.aitna ACCEPT
 eval__showcase__banked_chicane.aitna ACCEPT
 eval__showcase__corkscrew.aitna ACCEPT
 eval__showcase__neon_loop.aitna ACCEPT
-gallery__bombe_chest.aitna ACCEPT
-gallery__breakable_crate.aitna ACCEPT
 gallery__decal_placard.aitna ACCEPT
 gallery__faceted_gem.aitna ACCEPT
 gallery__gyro_gimbal.aitna ACCEPT
 gallery__hazard_bollard.aitna ACCEPT
-gallery__inlaid_table.aitna ACCEPT
-gallery__neon_lattice_spire.aitna ACCEPT
-gallery__night_runner.aitna ACCEPT
-gallery__pattern_coupons.aitna ACCEPT
-gallery__planetary_gearbox.aitna ACCEPT
-gallery__portal_harbor_crane.aitna ACCEPT
-gallery__riven_monolith.aitna ACCEPT
 gallery__spectrum_ring.aitna ACCEPT
-gallery__stewart_platform.aitna ACCEPT
-gallery__strike_craft.aitna ACCEPT
 gallery__tread_plate.aitna ACCEPT
 std__materials.aitna ACCEPT

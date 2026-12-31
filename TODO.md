@@ -30,6 +30,12 @@ Release 0.3.0 closes IR 8. The next incompatible change of the wire opens IR 9.
 **Rules of the landings.** CI starts only on a PR to `main` that has no conflict. Merge main into a
 stacked branch after each landing. A golden or a baseline moves only with a reason in the PR.
 
+## 2026-12-31 — conformance in three speeds (branch `ci/daily-conformance`)
+
+BUILT: the fixed set of a pull request, `conformance-daily.yml`, `models.yml` and the block of a release (DECISIONS, "Conformance tests
+the kernels and not the models"). Open: the first run with an empty store takes the longest, and its times say how many parts the matrix
+needs. The recorded times in `grammar_freeze/corpus_seconds.json` are those of our kernel; `corpus.py --record` writes new ones. AF-485.
+
 ## 2026-12-31 — the quality of an export (branch `feat/export-quality`)
 
 [agent-plans/2026-12-31-export-quality.md](agent-plans/2026-12-31-export-quality.md) has the design. The kernel, the CLI, the
@@ -42,7 +48,7 @@ the file: `anchor root = planar(normal: (0, 0, -1)) on boom`, and `to: skin_char
 ## 2026-12-31 — the merge of an export (branch `feat/export-merge`)
 
 BUILT: `--merge parts|all|none`, on by default (DECISIONS, "An export merges the copies inside a named part"). Open: a ruling on
-the limit of 32 KiB for a copy; the "export glb" button of the editor, which does not merge; one palette for all plain colours of a moving
+the limit of 32 KiB for a copy; the triangles and the draws in the export panel BEFORE a download; one palette for all plain colours of a moving
 group (the engine-ready plan, Part 3, rule 2), which is the large gain for a machine.
 
 ## 2026-12-29 — the history of a design in the IDE (MERGED as #155)
