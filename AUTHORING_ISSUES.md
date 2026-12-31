@@ -8755,3 +8755,24 @@ parts that move. One compile could give those poses at all keys too, because eac
 - **The place of a part with no joint.** The bake takes the corner for a curve and multiplies the keys of each track: `hexapod` with one
   such part has 385 keys and not 97, and 1,622 kB and not 1,362 kB. One key at each corner is enough, but that changes the clip. No clip
   of the corpus has such a part.
+
+## AF-489 — the roller cages of `planetary_gearbox` do not close the loop
+
+**Kind:** a small jump in a showcase model · found with the count of loops that end in another pose (2026-12-31)
+
+**STATUS — OPEN.** The user looks at a showcase model before it changes, so the model is as it was.
+
+The clip of 24 s repeats. The gears land on whole teeth, and nobody sees the repeat. The 17 rollers of each planet land 0.08 of a roller pitch
+away from their first place: **2.3 mm** at the default counts. `joint cage` turns by `-turn * 5 / 12`.
+
+**What closes it.** Against the carrier, the cage turns by `turn * (1 - r)`, and a planet makes `T = ring_teeth / teeth` turns in one loop
+(2.714 at the default). The loop closes where `17 * T * (1 - r)` is a whole number.
+
+| `r` | gap at the default | |
+|---|---|---|
+| `5 / 12` = 0.41667 | 2.3 mm | today |
+| `0.415` | 0.17 mm | the ratio of a roller that does not slip: the radius of the pin is `0.83 * race` and that of the bore is `1.17 * race`, so `r = 0.83 / 2` |
+| `1 - 27 * 21 / (17 * 57)` = 0.41486 | 0 | it is exact for 4 planets with 21 teeth alone |
+
+At the other counts that the model offers, each fixed ratio leaves a gap of up to 18 mm. For all of them, round the number of roller pitches:
+`1 - r = floor(0.585 * 17 * T + 0.5) / (17 * T)`. The `planet` then needs `T` as a param.

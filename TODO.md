@@ -68,7 +68,7 @@ of an option names no line.
 
 ## 2026-12-31 — named clips (branch `feat/named-clips`)
 
-BUILT: `clip NAME = { animate … }`, and on `feat/sequence`, `sequence NAME = [ … ]` (`DECISIONS.md`). Open: is a jump in a sequence an error; the selector in
+BUILT: `clip NAME = { animate … }`, and on `feat/sequence`, `sequence NAME = [ … ]` (`DECISIONS.md`). Open: is a jump in a sequence an error (`W-ANIM-JUMP` is a warning); the selector in
 the viewer and the editor; two steps that overlap.
 
 BUILT on `feat/poses`: `poses NAME = [ … ]`, the joints that move together, and `I-REACH`. Open: an entry for an axis of an instance
