@@ -131,9 +131,29 @@
     "swatch": {
       "slots": [
         {
-          "area": 0.627332255,
-          "area_fraction": 1.0,
+          "area": 0.250610292,
+          "area_fraction": 0.399485744,
           "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.376721963,
+          "area_fraction": 0.600514256,
+          "name": "enamel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
