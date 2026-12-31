@@ -1497,7 +1497,7 @@ sequence  sequence extend = [                  # clips one AFTER the other: one 
           and after its step it holds the end. Ranges are absolute: start each step where the one before ended, or it
           is W-ANIM-JUMP (a jump on purpose: `# aitna-ignore: W-ANIM-JUMP` on the line of that step). Each step needs a `once` line (E-ANIM). No sequence in a sequence. Lines that run together stand
           in ONE step. It plays one time.
-poses   rangeset cut = [blade_out, lift over 45°..90°]     # these joints work together
+sets    rangeset cut = [blade_out, lift over 45°..90°]     # these joints work together
         rangeset park = [lift, blade_out = 0]              # `= v` holds a joint (a number or an expression)
         For `aitna review --tier=mechanism` alone. With NO `rangeset` it tests all joints in all combinations, which is right
         for a crane. A robot with two arms that never work together needs one set for each way of use. An entry is a joint,
