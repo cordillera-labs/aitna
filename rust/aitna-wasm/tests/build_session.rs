@@ -248,13 +248,24 @@ fn a_clock_that_moves_a_mesh_takes_one_step_per_value() {
                joint j = hinge arm to:(segment((0, 0, 0), (0, 0, 1))) -> t = p\n  animate p pingpong period: 1\n}\n";
     same_after_steps("mesh and joint", src, "x.aitna", "{}");
     let mut s = aitna_wasm::BuildSession::new(src, "x.aitna", "", "{}");
+    s.ir_wire().unwrap();
     let mut steps = 0;
-    while !s.motion_step().is_empty() {
+    loop {
+        let reply = s.motion_step();
+        if reply.is_empty() {
+            break;
+        }
         steps += 1;
+        // The page can stop between two steps only, so a step has at most one compile.
+        let t: Value = serde_json::from_str(&reply).unwrap();
+        let evaluate = t["stages"].as_array().unwrap().iter().find(|s| s["stage"] == "evaluate").unwrap();
+        let compiles = evaluate["calls"].as_u64().unwrap();
+        assert!(compiles <= 1, "step {steps} runs {compiles} compiles");
     }
-    // The joint takes at most 48. The shape takes one for each key of the clip and one
-    // between each two keys.
-    assert!((48..=97).contains(&steps), "{steps} steps");
+    // The joint takes a few steps: the shape without the box gives all its values. The box
+    // takes one for each key of the clip, one between each two keys, and at most nine for the
+    // trial of the shape without the arm.
+    assert!((25..=64).contains(&steps), "{steps} steps");
     // the same clock without the mesh takes one step for all of them, and one step for the
     // functions of the joints
     let mut s = aitna_wasm::BuildSession::new(&src.replace("0.1 + p)", "0.1)"), "x.aitna", "", "{}");

@@ -8267,6 +8267,103 @@ Nine programs needed an edit, and no GLB file of them moved. In six the repair i
 `: Scalar`. `speedway` gave a param that it declared `index` the value `n + (0.1 + 3 * i) / 12.2`. Two probes tested the rounding. `strike_craft`
 has `floor(…)` round the three counts that a `Scalar` helper gives.
 
+## AF-466 — a named pick that goes down through nested shapes makes `check` slow
+
+**Kind:** speed · the Rust checker · found with a large model of nested shapes (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** The checker checks a shape one time more for each other option of each pick. Each of these runs
+held the complete program with each variant of each shape. So the cost grew with the square of (shapes × options).
+
+**The repair.** A run holds the shapes that its shape can read (`picks.rs::Reach`). Each other shape keeps its name, with an empty
+body, and an unused variant is not there. A run also makes no rig manifest, because nobody reads it. The rows are the same.
+
+| Program | Before | After |
+|---|---|---|
+| 16 nested shapes, 8 parts each, one pick with 5 options | 0.324 s | 0.044 s |
+| the same with `index in <0, 1, 2, 3, 4>` | 0.006 s | 0.005 s |
+| 30 nested shapes, 3 picks with 5 options each | 8.8 s | 0.45 s |
+
+`picks.rs::a_run_of_a_pick_holds_only_the_shapes_that_it_reads` counts the bodies. The Python checker keeps the complete program.
+
+## AF-467 — each instance of a shape copies each `fn` of its file
+
+**Kind:** speed · the Rust evaluator · found with a large model of nested shapes (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** An instance evaluates its shape in an environment of its own, and that environment held a copy of the
+body of each `fn` of the file. It copies a body at the first call now (`eval.rs::FileFns`). The IR of the corpus is the same.
+
+| 100 instances of a shape with one box, and `n` `fn`s at the file level that nobody calls | Before | After |
+|---|---|---|
+| n = 0 | 0.015 s | 0.016 s |
+| n = 100 | 0.175 s | 0.025 s |
+| n = 200 | 0.367 s | 0.035 s |
+| n = 400 | 0.747 s | 0.054 s |
+
+The times are those of `aitna compile`, with its check. A build does this for each value of a slider and for each key of a clip.
+
+## AF-468 — a clip evaluates the complete model for each key when a channel changes the geometry of a nested shape
+
+**Kind:** speed · the Rust exporter and the live view · found with a large model of nested shapes (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** The bake compiled the shape without the parts that it does not read, but only the TOP shape lost
+parts. Each instance stayed complete. And one channel that moves joints and shapes geometry needed one compile for each value.
+
+**The repair.** `dof_reach::joints_only` and `parts_only` give a shape AND its file: each nested shape loses its parts too. A nested
+shape stays complete where a statement reads the geometry of its instance, or where a channel moves the instance itself. Without the
+geometry, one compile gives the joints at all keys. As before, the slim compile must agree with complete ones, or the bake does not
+use it. A channel that also shapes geometry has a second comparison, away from the rest pose. The clips of the 121 animated programs
+of the corpus are the same byte for byte.
+
+| `aitna export glb`, 15 nested shapes with 6 parts each, 4 s | Before | After |
+|---|---|---|
+| joints alone | 0.82 s, 2 compiles | 0.80 s, 2 compiles |
+| joints, and a cube that grows in the innermost shape | 5.9 s, 331 compiles | 1.6 s, 258 compiles |
+| joints, and a cylinder with `scale((1, 1, 1 + drive))` there | 4.6 s, 251 compiles | 1.3 s, 178 compiles |
+
+**Left.** A shape of an imported file stays complete. A corner of the motion (`min`, `max`) in a part with no joint still makes the
+clip dense: 96 keys for 0.4 s, where a key at each corner is enough. That changes the clip, so it needs a ruling.
+
+## AF-469 — `bevel` leaves a solid open where a cut edge ends at a corner with no other cut edge
+
+**Kind:** an open solid, and the next boolean loses the part · Rust kernel · found with a large model (2026-12-31)
+
+**STATUS — OPEN.** It waits for the new cut of AF-312 (`agent-plans/2026-12-30-exact-offset-of-a-cut.md`), which must cover it.
+
+```aitna
+fn oct(a: Scalar, z: Scalar): Surface = polygon([(a - 0.3, -a), (a, 0.3 - a), (a, a - 0.3), (a - 0.3, a), (0.3 - a, a), (-a, a - 0.3), (-a, 0.3 - a), (0.3 - a, -a)]) |> move((0, 0, z))
+bad = shape {
+  part body = (loft([oct(0.8, 0), oct(1.1, 0.5), oct(1.3, 2)], ruled: true) |> bevel(0.03)) ∖ (cube(0.5) |> move((0.8, 0, 1.2)))
+}
+```
+
+The export says "boolean operand a is not a closed oriented surface". Without the boolean, the file is written with the open solid, and
+no message tells it.
+
+**The cause.** `bevel` cuts an edge above 40° (`bevel.rs::ANGLE_LIMIT`). The faces of the three octagons lean, so one rib of the loft has
+37° below the middle section and 44° above it. The two edges of the middle section have less than 40° too. So at each of the 8 corners of
+the middle section ONE cut edge ends, between three edges with no cut. There the mesh has 24 directed edges that two triangles use, and
+24 with no partner. That is one end triangle for each corner that faces the wrong way.
+
+| Half widths at z = 0, 0.5, 2 | Rib below, above | The middle section | The mesh |
+|---|---|---|---|
+| 0.8, 1.1, 1.3 | 37.3°, 44.5° | bulges out | open |
+| 0.8, 1.03, 1.1 | 39.99°, 44.9° | bulges out | open |
+| 0.9, 1.1, 1.15 | 41.0°, 45.0° | bulges out | closed |
+| 0.6, 1.1, 1.95 | 30.0°, 38.0° | bulges out | closed |
+| 0.8, 0.9, 1.75 | 43.9°, 38.0° | bends in | closed |
+
+The width does not matter: 0.003 fails too. **Until the repair,** choose the sections so that each rib is on one side of 40° along its length.
+
+## AF-470 — the error of `a |> bevel(0.02) ∖ b` does not say where the parentheses go
+
+**Kind:** a message that hides the cause · both checkers · found with a large model (2026-12-31)
+
+**STATUS — OPEN.** `∖` binds more tightly than `|>`, so the line reads as `a |> (bevel(0.02) ∖ b)`. The message is
+"this argument of `bevel` is a shape, got a number", at a place where the author sees a correct `bevel`.
+
+**Proposed fix.** The right side of `|>` is a boolean whose left operand is a call that lacks its subject. In that case the message says:
+"`∖` binds more tightly than `|>`: write `(a |> bevel(0.02)) ∖ b`". The same for `∪`, `∩`, `+`, `-`, `*` and `/`. The syntax stays.
+
 ## AF-456 — a seed with a fraction passes the checker
 
 **Kind:** a check that is not made · both checkers · found 2026-12-31
