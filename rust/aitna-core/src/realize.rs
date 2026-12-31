@@ -2712,10 +2712,17 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
                 Some(g) => realize_boolean_operand(g, mat)?,
                 None => None,
             };
-            // the reference returns whichever operand exists on its own.
+            // An operand with no mesh is empty: `∅ ∖ x = ∅` and `x ∩ ∅ = ∅`. The evaluator sees only
+            // an `∅` in the text, and here is one that a boolean leaves.
             let (ma, mb) = match (ma, mb) {
                 (Some(x), Some(y)) => (x, y),
-                (x, y) => return Ok(x.or(y)),
+                (x, y) => {
+                    return Ok(match op.as_str() {
+                        "diff" => x,
+                        "intersect" => None,
+                        _ => x.or(y),
+                    })
+                }
             };
             if let Some(r) = crate::csg::planar_boolean(&ma, &mb, op) {
                 return r;

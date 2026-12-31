@@ -9101,3 +9101,12 @@ mount on it is not.
 
 **Proposed fix.** The evaluator has no mesh, so it can not read the vertices. The build has the mesh: it can compare the plane of each `planar`
 mount with the mesh of the host, and warn when no triangle lies in it.
+
+## AF-506 — a boolean with an empty boolean gave the other shape
+
+**Kind:** silent wrong model, Rust kernel · found by a random law for `bounds` · 2026-12-31
+
+**STATUS — FIXED (2026-12-31).** `(cube(1) ∩ far) ∩ cube(0.5)`, where `far` does not touch the cube, gave `cube(0.5)`. So did
+`(cube(1) ∩ far) ∖ cube(0.5)`. Blender gives nothing for both, as the laws `∅ ∩ x = ∅` and `∅ ∖ x = ∅` say. AF-224 fixed the laws for an
+`∅` that the evaluator can see. An `∅` that a boolean leaves exists only in the mesh, and `realize` returned the operand that had one.
+`empty_boolean_probe` and the EMPTY laws of `generative_mesh_laws` hold it.

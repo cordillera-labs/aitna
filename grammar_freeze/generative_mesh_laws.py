@@ -165,6 +165,20 @@ SAME_FORM = {
 }
 
 
+# `∅` that a boolean leaves, and not the one of the text (AF-506). `_FAR` keeps the model from being
+# empty, because an export of nothing is an error.
+_NONE = "(cube(1) ∩ (cube(1) |> move((5, 0, 0))))"
+_FAR = "(cube(0.2) |> move((3, 0, 0)))"
+_X = "(cyl(0.3, 0.8) |> rotx(0.4))"
+SAME_FORM |= {
+    f"EMPTY. {name}": (_TWO.format(f"{_FAR} ∪ ({got})"), _TWO.format(f"{_FAR} ∪ {want}" if want else _FAR), TOL)
+    for name, got, want in (
+        ("∅ ∩ x = ∅", f"{_NONE} ∩ {_X}", None), ("x ∩ ∅ = ∅", f"{_X} ∩ {_NONE}", None),
+        ("∅ ∖ x = ∅", f"{_NONE} ∖ {_X}", None), ("x ∖ ∅ = x", f"{_X} ∖ {_NONE}", _X),
+        ("∅ ∪ x = x", f"{_NONE} ∪ {_X}", _X))
+}
+
+
 def _scale(k):
     return [[k, 0, 0, 0], [0, k, 0, 0], [0, 0, k, 0], [0, 0, 0, 1]]
 

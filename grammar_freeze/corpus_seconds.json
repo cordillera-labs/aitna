@@ -107,6 +107,7 @@
     "aitna/eval/programs/edges_beside_bore_probe.aitna": 0.1,
     "aitna/eval/programs/edges_probe.aitna": 0.2,
     "aitna/eval/programs/emit_probe.aitna": 0.1,
+    "aitna/eval/programs/empty_boolean_probe.aitna": 0.0,
     "aitna/eval/programs/escape_pod_hatch.aitna": 2.8,
     "aitna/eval/programs/face_identity_probe.aitna": 1.2,
     "aitna/eval/programs/faces_normal_probe.aitna": 0.1,
