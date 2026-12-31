@@ -433,3 +433,24 @@ fn a_clip_of_each_of_two_instances_cannot_move_one_param() {
     assert_eq!(own["right_grab"], ["right::reach", "right__pad__motion"]);
     assert_eq!(own["left__grab"], ["left::reach", "left__pad__motion"]);
 }
+
+/// A clip that moves a joint belongs to its instance: two instances of one shape each have
+/// their own, and a clip of one of them moves nothing of the other one.
+#[test]
+fn a_clip_of_each_of_two_instances_moves_its_own_joint() {
+    let gun = "gun = shape {
+  part base = cube(0.1)
+  part barrel = cube(0.05) |> move((0, 0, 0.1))
+  joint kick = slide barrel to: (segment((0, 0, 0), (0, 0, 0.1))) -> a: ratio in 0..1 rest: 0
+  clip fire = { animate kick once period: 1 }
+}
+s = shape {
+  part left = gun()
+  part right = gun() |> move((1, 0, 0))
+}
+";
+    let own = clips(gun);
+    assert_eq!(own.keys().collect::<Vec<_>>(), ["left__fire", "right__fire"]);
+    assert_eq!(own["left__fire"], ["left::kick"]);
+    assert_eq!(own["right__fire"], ["right::kick"]);
+}
