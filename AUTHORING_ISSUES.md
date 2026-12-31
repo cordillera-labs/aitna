@@ -7196,7 +7196,18 @@ m = shape {
 
 **Kind:** a selector that reads the tessellation · both kernels · found with the repair of `edges(direction:)` (2026-12-30)
 
-**STATUS — OPEN.** The repair goes with the repair of AF-310.
+**STATUS — FIXED for geometry (2026-12-31), OPEN for a `finish`.**
+
+**Geometry.** `map(faces(s, normal: …))`, `∂` of it and a cut on that rim take flat faces of the shape alone, in both kernels. A mesh records
+which facets sample a curved surface (the normal field), and the filter leaves them out. A hull of curves and a soft blend only guess that
+record, so there the filter still reads each facet: the flat side of a hull must not be lost. A filter that names no face stops the build
+and says why. Before, the part was absent with no message. No program of the corpus changes.
+
+**A `finish`, not changed.** `finish (faces(s, normal: …))` reads each facet within 33°, and not 15°, so it paints a strip of a round wall.
+One program of the corpus needs that: `anodized_valve_block` paints the round chamfer of its bore with twelve directions, each of which
+takes a piece of the cone. With the rule of the geometry that chamfer stays black. In the other seven programs with such a `finish`, the
+filter takes no facet of a known curve. In `solar_concentrator` it takes flat faces between 15° and 33°.
+The choice needs a ruling, and the program needs another way to name one round chamfer.
 
 **What happens.** The filter takes each flat face whose normal is within 15° of the direction. The wall of a cylinder has no flat face,
 but its mesh has 48 of them, so the filter takes four:
@@ -7329,7 +7340,8 @@ m = shape {
 
 **Kind:** a silent wrong result · Rust measured, the reference read and not run · found by an author of round r60 (2026-12-30)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-30).** A filter of `edges` takes an edge of the shape whole or not at all (op-sem, `edges`), and
+`W-CUT-NARROW` names a cut that is built narrower than the text.
 
 ```
 probe = shape {
@@ -8351,3 +8363,26 @@ The width does not matter: 0.003 fails too. **Until the repair,** choose the sec
 
 **Proposed fix.** The right side of `|>` is a boolean whose left operand is a call that lacks its subject. In that case the message says:
 "`∖` binds more tightly than `|>`: write `(a |> bevel(0.02)) ∖ b`". The same for `∪`, `∩`, `+`, `-`, `*` and `/`. The syntax stays.
+
+## AF-456 — a seed with a fraction passes the checker
+
+**Kind:** a check that is not made · both checkers · found 2026-12-31
+
+**STATUS — FIXED (RULED 2026-12-31).** See DECISIONS, "A seed is a whole number".
+
+`param r: ratio in 0..1` with `fracture(count: 4, seed: r)` passed `aitna check`, and each value of the slider gave an unrelated pattern.
+`seed:` of `fracture`, `panel` and `scatter` now follows the rule of a count (AF-447). One program needed an edit: `fracture_probe` had
+`seed: 2.5`, a test that the fraction stays, and it has `seed: 2` now. No program has a seed below 0.
+
+## AF-473 — a component of a known vector is refused as a count
+
+**Kind:** a false error of AF-447 · both checkers · found on a model (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).**
+
+With `let a: Vec3 = (2, 0, 0)`, `inner(kind: a.x)` and `map(count: a.x)` were `E-ARG`, and so was `pick.x` for a pick of such vectors.
+The type of a vector now says which of its components have no fraction (`types.WHOLE_PARTS`), and a constant component gives its number:
+`(2.5, 0, 0).x` says "this is 2.5". The element of a list in a closure has no known sort, so `v.x` is silent there and the build decides.
+
+**Found with it.** `inner(kind: h)` with `let h = 2.5` had no message for a param of a SHAPE. The count rule left each constant to the
+check of the domain, and that check does not follow a `let`. It now leaves only what that check reads.

@@ -1551,6 +1551,36 @@ BOUNDARY = [
     ("fn_param_with_no_whole_sort",
      "fn row(n: Scalar): Group = linear(count: 2 * n, offset: (1, 0, 0)) of { cube(0.1) }\n"
      "s = shape {\n  part a = row(3)\n}\n", "E-ARG"),
+    ("whole_seeds",
+     "fn part_of(x: ratio): Group = cube(1) |> fracture(count: 4, seed: x)\n"
+     "s = shape {\n  param r: ratio in 0..1 = 0\n  param n: count in 1..9 = 5\n  param a: angle in 0..1 = 0\n"
+     "  let block: Solid = cube(1)\n"
+     "  part b = block |> fracture(count: 4, seed: r)\n  part c = block |> fracture(count: 4, seed: 0.5)\n"
+     "  part d = block |> fracture(count: 4, seed: n / 2)\n  part e = block |> fracture(count: 4, seed: -1)\n"
+     "  part f = block |> panel(dist: voronoi, count: 4, seed: a) on (planar(normal: (0, 0, 1)) on block)\n"
+     "  part g = scatter(count: 4, seed: 2 * r) on (planar(normal: (0, 0, 1)) on block) of { cube(0.1) }\n"
+     "  break b with: fracture(count: 4, seed: r)\n}\n", "E-ARG"),
+    ("whole_seeds_accepted",
+     "s = shape {\n  param k: index in 0..9 = 0\n  param n: count in 1..9 = 5\n  param r: ratio in 0..1 = 0\n"
+     "  let block: Solid = cube(1)\n"
+     "  part b = block |> fracture(count: 4, seed: k)\n  part c = block |> fracture(count: 4, seed: 2 * n + 1)\n"
+     "  part d = block |> fracture(count: 4, seed: floor(9 * r))\n  part e = block |> fracture(count: 4, seed: 7)\n"
+     "  part g = scatter(count: 4, seed: k + 1) on (planar(normal: (0, 0, 1)) on block) of { cube(0.1) }\n}\n", "CLEAN"),
+    ("whole_components",
+     "let a: Vec3 = (2, 0, 0)\nlet b: Vec3 = (3, 2.5, 0)\n"
+     "fn row(n: count): Group = map(count: n) of { i: index -> cube(0.1 + i) }\n"
+     "inner = shape {\n  param kind: index in 0..5 = 0\n  part p = cube(0.1 + 0.01 * kind)\n}\n"
+     "s = shape {\n  param pick: Vec3 in <a, b> = a\n  param w: distance in 1..2 = 1\n  let c = (w, 2, 0)\n  let h = 2.5\n"
+     "  part p1 = inner(kind: pick.y)\n  part p2 = row(b.y)\n  part p3 = row((2.5, 0, 0).x)\n  part p4 = row(c.x)\n"
+     "  part p5 = row((a + 0.5 * a).x + 0.5)\n  part p6 = inner(kind: h)\n}\n", "E-ARG"),
+    ("whole_components_accepted",
+     "let a: Vec3 = (2, 0, 0)\nlet b: Vec3 = (3, 2.5, 0)\nlet pairs = [(2, 1.5, 0), (3, 1.5, 0)]\n"
+     "fn row(n: count): Group = map(count: n) of { i: index -> cube(0.1 + i) }\n"
+     "inner = shape {\n  param kind: index in 0..5 = 0\n  part p = cube(0.1 + 0.01 * kind)\n}\n"
+     "s = shape {\n  param pick: Vec3 in <a, b> = a\n  param n: count in 1..5 = 2\n  let c = (n, 0.5, n + 1)\n"
+     "  part p1 = inner(kind: pick.x)\n  part p2 = inner(kind: a.x)\n  part p3 = row(b.x + 1)\n  part p4 = row(c.z * 2)\n"
+     "  part p5 = row((2 * a).x)\n  part p6 = row((a + c).x)\n  part p7 = row((0.5 * a).x)\n  part p8 = row(-(-c).x)\n"
+     "  part p9 = map(pairs) of { v -> row(v.x) }\n}\n", "CLEAN"),
     ("whole_counts_accepted",
      "fn when(a: index, k: index): count = max(0, 1 - abs(a - k))\n"
      "fn row(n: count, k: index): Group = linear(count: n, offset: (1, 0, 0)) of { cube(0.1 * k) }\n"

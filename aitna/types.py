@@ -102,6 +102,8 @@ WHOLE, COUNTED = "Whole", "Counted"
 # Integral = a number that has no fraction and is no plain integer: `2 * n`, `i - 1`. It fits
 # where a count is expected, and it changes no kind.
 INTEGRAL = "Integral"
+# A vector whose x, y or z has no fraction. `.x` of it is `Integral`.
+WHOLE_PARTS = ("WholeX", "WholeY", "WholeZ")
 
 
 @dataclass(frozen=True)

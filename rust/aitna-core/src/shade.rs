@@ -66,6 +66,8 @@ const MATCH_REL: f64 = 4.0e-6;
 pub struct Patch {
     pub p: [Vec3; 3],
     pub n: [Vec3; 3],
+    /// [`crease`] made it: the normals are a guess, and the surface can be flat here.
+    pub guess: bool,
 }
 
 /// One segment of a smooth outline, `a` to `b`, and the unit tangent of the
@@ -175,9 +177,10 @@ impl NormalField {
         let (r0, r1, r2) = ([a[0], a[1], a[2]], [a[4], a[5], a[6]], [a[8], a[9], a[10]]);
         let c = [cross(r1, r2), cross(r2, r0), cross(r0, r1)];
         for q in std::mem::take(&mut self.patches) {
-            self.push(
+            self.record(
                 q.p.map(|p| m.xform_point(p)),
                 q.n.map(|n| [dot(c[0], n), dot(c[1], n), dot(c[2], n)]),
+                q.guess,
             );
         }
     }
@@ -186,6 +189,10 @@ impl NormalField {
     /// corners, in any length and on either side. A facet that is flat records
     /// nothing, because a face with no patch is flat already.
     pub fn push(&mut self, p: [Vec3; 3], n: [Vec3; 3]) {
+        self.record(p, n, false);
+    }
+
+    fn record(&mut self, p: [Vec3; 3], n: [Vec3; 3], guess: bool) {
         let f = face_normal(p);
         if f == [0.0; 3] {
             return;
@@ -194,7 +201,7 @@ impl NormalField {
         if n.iter().all(|n| dot(*n, f) > 1.0 - 1e-14) {
             return;
         }
-        self.patches.push(Patch { p, n });
+        self.patches.push(Patch { p, n, guess });
     }
 
     /// Record one outline segment. A straight one records nothing.
@@ -620,6 +627,14 @@ pub fn smooth_corners(m: &Mesh, field: &NormalField) -> Vec<Option<[Vec3; 3]>> {
         .collect()
 }
 
+/// Is each triangle a sample of a surface that is known to be CURVED? A guess of [`crease`]
+/// does not say so. The Python twin is `shade.py::curved`.
+pub fn curved(m: &Mesh) -> Vec<bool> {
+    let patches = m.field.patches.iter().filter(|q| !q.guess).copied().collect();
+    let known = NormalField { patches, rims: Vec::new() };
+    smooth_corners(m, &known).iter().map(Option::is_some).collect()
+}
+
 // --------------------------------------------------------------------------- //
 //  the ops that make new surface                                               //
 // --------------------------------------------------------------------------- //
@@ -657,7 +672,7 @@ pub fn crease(m: &mut Mesh, from: usize) {
         add_.push((t.map(|v| m.pos[v as usize]), n));
     }
     for (p, n) in add_ {
-        m.field.push(p, n);
+        m.field.record(p, n, true);
     }
 }
 
@@ -939,7 +954,7 @@ fn no_width(p: [Vec3; 3], thin: f64) -> bool {
 fn facets_of(m: &Mesh) -> NormalField {
     let patch = |t: &[u32; 3]| {
         let p = t.map(|v| m.pos[v as usize]);
-        Patch { p, n: [face_normal(p); 3] }
+        Patch { p, n: [face_normal(p); 3], guess: false }
     };
     NormalField { patches: m.tris.iter().map(patch).collect(), rims: Vec::new() }
 }
