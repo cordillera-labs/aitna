@@ -30,6 +30,9 @@ pub struct Wood {
     pub label: String,
 }
 
+/// The long pieces of one built part.
+pub type Found = (String, Vec<Long>);
+
 /// A piece that is long.
 #[derive(Clone, Copy)]
 pub struct Long {
@@ -306,7 +309,10 @@ fn advisory(part: &str, names: Vec<String>, found: &[Long], wood: &Wood, module:
         let trunk = key.map_or(frame, |k| format!("{module}.along_{}", ["x", "y", "z"][k]));
         format!("Write `finish {leaf} with: {module}.{}({trunk})`.", wood.label)
     } else {
-        format!("Give this part the same wood with a trunk that points along it: `{frame}`.")
+        format!(
+            "Give this part a second material of the same wood, with the trunk `{frame}`. One function with the \
+             trunk as a param can make both."
+        )
     };
     Some(Advisory {
         code: "W-GRAIN-ACROSS".into(),
@@ -330,8 +336,8 @@ fn module_of(src: &str) -> &str {
 }
 
 /// One row for each authored part, also when it has many copies.
-pub fn advisories(found: &[(String, Vec<Long>)], woods: &HashMap<String, Wood>, src: &str) -> Vec<Advisory> {
-    let mut groups: Vec<(String, Vec<&(String, Vec<Long>)>)> = Vec::new();
+pub fn advisories(found: &[Found], woods: &HashMap<String, Wood>, src: &str) -> Vec<Advisory> {
+    let mut groups: Vec<(String, Vec<&Found>)> = Vec::new();
     for one in found {
         let part = without_copy_index(&one.0);
         match groups.iter_mut().find(|(p, g)| *p == part && woods[&g[0].0] == woods[&one.0]) {
@@ -339,7 +345,7 @@ pub fn advisories(found: &[(String, Vec<Long>)], woods: &HashMap<String, Wood>, 
             None => groups.push((part, vec![one])),
         }
     }
-    let row = |(part, g): &(String, Vec<&(String, Vec<Long>)>)| {
+    let row = |(part, g): &(String, Vec<&Found>)| {
         let names = g.iter().filter(|o| o.1.iter().any(|f| f.across)).map(|o| o.0.clone()).collect();
         let all: Vec<Long> = g.iter().flat_map(|o| o.1.iter().copied()).collect();
         advisory(part, names, &all, &woods[&g[0].0], module_of(src))

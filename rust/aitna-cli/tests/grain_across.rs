@@ -63,7 +63,7 @@ fn a_wood_of_the_author_gets_the_trunk() {
         assert_eq!(found.len(), 4, "{dir}: {found:?}");
         assert_eq!(src.matches(trunk).count(), 1, "{dir}: one trunk for the whole table");
         for (_, msg) in &found {
-            let new = between(msg, "points along it: `", "`.").expect("a trunk");
+            let new = between(msg, "with the trunk `", "`.").expect("a trunk");
             assert_eq!(rows(dir, &src.replace(trunk, new)), [], "{dir}: the legs with their trunk");
         }
     }

@@ -7341,6 +7341,7 @@ sc = shape {
 def test_grain_across():
     """W-GRAIN-ACROSS on built parts: a copy and an instance carry their grain, a plain turn does not,
     and the pieces of a `fracture` are one block. The twin is `rust/aitna-cli/tests/grain_across.rs`."""
+    from aitna.bpy import evaluator as E
     src = """
 import std "materials" as mat
 
@@ -7360,11 +7361,12 @@ t = shape {
 }
 """
     try:
-        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
-        prog = Rnd.PROGRAM = _parse_src(src)
-        objs, _ = Rnd.build(prog, {})
+        Rnd.clear_scene(); Rnd.BASE_DIR = os.path.dirname(os.path.abspath(__file__)); Rnd.MAIN_SHAPE = "t"
+        Rnd.PROGRAM, numbers = Rnd.PK.prepare(_parse_src(src), Rnd.BASE_DIR, "t", {})
+        prog = Rnd.PROGRAM
+        objs, _ = Rnd.build(prog, numbers)
         sd = next(n for n in prog if getattr(n, "name", "") == "t")
-        rows = Rnd.grain_advisories(objs, E._full_assembly_graph(sd, {}, prog, None), src)
+        rows = Rnd.grain_advisories(objs, E._full_assembly_graph(sd, {}, prog, Rnd.BASE_DIR), src)
         want = [(["turned"], "Write `finish turned with: mat.oak(mat.along_y)`.")]
         got = [(r["parts"], r["msg"][-len(want[0][1]):]) for r in rows]
         (PASS if got == want else FAIL).append(f"grain across: {got}")

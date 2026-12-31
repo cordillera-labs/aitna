@@ -185,7 +185,8 @@ def advisory(part, names, found, trunk, origin, label, module):
     elif known:
         fix = f"Write `finish {leaf} with: {module}.{label}({module + '.along_' + key if key else frame})`."
     else:
-        fix = f"Give this part the same wood with a trunk that points along it: `{frame}`."
+        fix = (f"Give this part a second material of the same wood, with the trunk `{frame}`. One function with the trunk "
+               "as a param can make both.")
     return {"code": "W-GRAIN-ACROSS", "parts": list(names),
             "msg": (f"the lines of the wood run across the long side of part '{part}': the trunk points along "
                     f"{_way(trunk)[1]}, and the part is {length:.3f} long along {way}, {ratio:.1f} times its width. {fix}")}

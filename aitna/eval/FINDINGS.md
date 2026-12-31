@@ -3153,3 +3153,7 @@ With the other rule that named trunk turns too, and the long faces show end grai
 
 **Limits.** One program for each cell. The `CLAUDE.md` of this repo was in the context of each author. The rule is the choice of the user, who
 has the pictures. The note is not built, so nobody counted its false alarms.
+
+**What followed.** The user kept the rule and took a message: `W-GRAIN-ACROSS` (DECISIONS). Four cold authors (three Haiku, one Sonnet) then got a wrong program and
+the text of the message: two tables of round r59, one of them shorter, and the bench. All four repaired it at the first try, and the row is gone. The
+three with a wood of their own had to guess that the function needs the trunk as a param. The message says it now.
