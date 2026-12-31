@@ -222,6 +222,9 @@ pub struct Review {
     /// The poses of `W-CLASH` that move two or more joints or params together, at the
     /// `mechanism` tier. A clash between two of them has no row.
     pub mixed_poses: usize,
+    /// The params with a range that move no joint, at the `mechanism` tier: each one had its
+    /// value in all poses.
+    pub not_moved: Vec<String>,
     /// `(finish subject, disjoint component count)` for every `planar` region
     /// finish that painted. The reference counts components over Blender
     /// POLYGONS and the port over welded triangles, so the number is reported
@@ -296,6 +299,9 @@ impl Review {
         }
         if self.mixed_poses > 0 {
             out["mixed_poses"] = self.mixed_poses.into();
+        }
+        if !self.not_moved.is_empty() {
+            out["not_moved"] = self.not_moved.clone().into();
         }
         if !self.masses.is_empty() {
             out["mass"] = self.mass_json();
@@ -3241,6 +3247,7 @@ pub fn review_with(
         let _t = crate::timings::span_labelled(crate::timings::Stage::Review, || "W-CLASH".into());
         if tier >= Tier::Mechanism {
             out.not_run.extend(clash::open_domains(ir));
+            out.not_moved = clash::held(ir);
         }
         match clash::plan(ir, m, ch, opts.clash_samples, tier) {
             Ok(plan) => {
