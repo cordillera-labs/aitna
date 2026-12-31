@@ -3414,6 +3414,9 @@ animate spin  loop          period: 2.8  ease: sine.inOut
 animate elbow over -0.7..0.7 pingpong    ease: bezier(0.3, 0, 0.2, 1)
 ```
 
+- **One line for one motion.** A second `animate` of the same joint or param in one shape is `E-ANIM`, also
+  when one line has the name of the joint and the other the name of its DOF. An `animate` of a `spin`
+  replaces the loop of the `spin`.
 - **The name.** `animate NAME` drives the joint NAME; else the param NAME; else the
   one joint whose DOF has the name NAME (`anim.rs::animated_joint`). A DOF name that
   two or more joints have is `E-NAME`, and so is the name of a coupled DOF: animate the
@@ -3478,7 +3481,7 @@ E-ANIM       an animated value changes the triangles of a mesh: an argument of a
              makes a shape, by name or by position (`vocab.builds_mesh`), or a count of parts.
              A size of a head of `vocab.RESIZES` keeps the triangles and is legal. A piece that
              moves or changes its size under a boolean, a weld, a `bevel` of a solid or another
-             head outside that set is E-ANIM too
+             head outside that set is E-ANIM too. A second `animate` line for one joint or param too
 E-ANIM-TARGET  (export) the GLB cannot show a motion of a legal program: it is a shear, the
              triangles change, the axis of a joint moves, or the surface is more than 1e-4 of
              the size of the part from its exact place, at a key or between two keys. The

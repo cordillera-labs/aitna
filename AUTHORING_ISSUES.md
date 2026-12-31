@@ -8254,3 +8254,20 @@ declaration that is the cause. The Rust checker did not follow a `let` at the to
 Nine programs needed an edit, and no GLB file of them moved. In six the repair is a more exact declaration, `fn when_is(…): count` for
 `: Scalar`. `speedway` gave a param that it declared `index` the value `n + (0.1 + 3 * i) / 12.2`. Two probes tested the rounding. `strike_craft`
 has `floor(…)` round the three counts that a `Scalar` helper gives.
+
+## AF-478 — a second `animate` of one joint drops the first with no message
+
+**Kind:** a motion that goes away with no message · both checkers · found on a model (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** The second line is `E-ANIM` and names the line of the first.
+
+```aitna
+animate swing_left once period: 2
+animate swing_left over 2.4..0 once period: 1
+```
+
+`check` accepted the two lines, and the GLB had only the second motion, in a clip with the length of the first. The rule asks which
+joint or param a line moves, so `animate swing` and `animate a` are one motion where `a` is the DOF of `swing`. A `spin` with an
+`animate` is legal as before: the line replaces the loop of the `spin`. The rule reads one shape, so the lines of an instance do not
+count for its host. No program of the corpus had two lines. Two motions of one joint need two clips,
+and a program cannot name its clips yet.

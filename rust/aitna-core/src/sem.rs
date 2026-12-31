@@ -4044,6 +4044,17 @@ at,
         if !self.check_animate_name(st_name, body, &params, &rel.surviving_joint_names) {
             return;
         }
+        // two lines for one joint or param: the build keeps one of them (AF-478)
+        let channel = |name: &str| animate_channel(body, name, &params, &rel.surviving_joint_names);
+        let mine = channel(st_name);
+        let first = body.iter().take_while(|s| s.span.start < self.cur_span.start).find(
+            |s| matches!(&s.kind, StmtKind::Animate { name, .. } if channel(name) == mine),
+        );
+        if let Some(first) = first {
+            let line = self.root_src.as_deref().map(|src| crate::compile::byte_to_linecol(src, first.span.start).0);
+            self.err("E-ANIM", crate::signatures::second_animate(st_name, &mine, line));
+            return;
+        }
         // 3. a native joint DOF is a kinematic channel — animatable by default.
         if joint_chan.contains(st_name) {
             self.check_period_declared(st_name, st_mode, st_domain, st_period, st_rate, body);
@@ -13141,6 +13152,26 @@ fn shape_ref(node: &Expr) -> Option<(Option<String>, String)> {
 pub(crate) const PARAM_KIND_WORDS: &[&str] = &[
     "angle", "distance", "length", "count", "index", "scale", "ratio", "bool", "choice",
 ];
+
+/// `_channel`: the joint or the param that `animate NAME` moves. The joint comes first, then the
+/// param, then the DOF of one joint (`anim::animated_joint`).
+fn animate_channel(body: &[Stmt], name: &str, params: &HashSet<&str>, surviving: &HashSet<String>) -> String {
+    if surviving.contains(name) || params.contains(name) {
+        return name.to_string();
+    }
+    let mut named = body.iter().filter_map(|s| match &s.kind {
+        StmtKind::Joint {
+            name: joint,
+            dof: Some(Dof::Coupled { name: d, .. } | Dof::Param { name: d, .. }),
+            ..
+        } if surviving.contains(joint) && d == name => Some(joint),
+        _ => None,
+    });
+    match (named.next(), named.next()) {
+        (Some(joint), None) => joint.clone(),
+        _ => name.to_string(),
+    }
+}
 
 fn param_kind_sort(kind: &str) -> &'static str {
     param_kind_sort_opt(kind).unwrap_or(SCALAR)

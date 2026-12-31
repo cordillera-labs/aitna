@@ -49,4 +49,5 @@ See also: [Start and time a motion](../motion/animate.md), [Errors: joints and a
 ```aitna wrong
 animate jib loop period: 2                     # E-NAME: animate the joint, `swing`
 animate drop pingpong period: 3 rate: 2        # E-ANIM: give the time one way, `period:` or `rate:`
+animate drop once period: 1                    # E-ANIM: `drop` has an `animate` already; write one line for each
 ```

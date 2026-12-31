@@ -1012,6 +1012,16 @@ def twice_msg(kind, name, first, place):
             f"which one a later `{name}` is. Give one of the two another name{one}")
 
 
+def second_animate(name, channel, line):
+    """The E-ANIM text for a second `animate` line that moves `channel` in one shape; the first
+    is on `line` (None: not known). `name` is what the second one writes (AF-478; Rust twin:
+    `signatures.rs::second_animate`)."""
+    dof = "" if name == channel else f" (`{name}` is its DOF)"
+    where = "" if line is None else f", on line {line}"
+    return (f"animate '{name}' — `{channel}`{dof} has an `animate` already{where}. A shape has one motion "
+            f"for each param and joint: remove one of the two lines")
+
+
 def two_sides_error(got):
     """The E-SORT text for `double_sided` of the sort `got`, which is no Surface (Rust twin:
     `signatures.rs::two_sides_error`)."""

@@ -694,6 +694,17 @@ pub(crate) fn twice_msg(kind: &str, name: &str, first: &str, place: &str) -> Str
     )
 }
 
+/// The E-ANIM text for a second `animate` line that moves `channel` in one shape; the first is on
+/// `line`. `name` is what the second one writes (`vocab.second_animate`).
+pub(crate) fn second_animate(name: &str, channel: &str, line: Option<i64>) -> String {
+    let dof = if name == channel { String::new() } else { format!(" (`{name}` is its DOF)") };
+    let at = line.map_or_else(String::new, |n| format!(", on line {n}"));
+    format!(
+        "animate '{name}' — `{channel}`{dof} has an `animate` already{at}. A shape has one motion \
+         for each param and joint: remove one of the two lines"
+    )
+}
+
 /// The E-SORT text for `double_sided` of the sort `got`, which is no Surface
 /// (`vocab.two_sides_error`).
 pub(crate) fn two_sides_error(got: &str) -> String {
