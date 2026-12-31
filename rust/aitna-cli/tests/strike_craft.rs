@@ -165,8 +165,11 @@ fn memory(pictures: &[(u32, u32)]) -> u64 {
     pictures.iter().map(|&(w, h)| w as u64 * h as u64 * 16 / 3).sum()
 }
 
+/// The name of a node, and its corners.
+type Node = (String, Vec<u8>);
+
 /// The corners of each node, and the bytes of the pictures.
-fn solids(label: &str, params: &str) -> (Vec<(String, Vec<u8>)>, Vec<Vec<u8>>) {
+fn solids(label: &str, params: &str) -> (Vec<Node>, Vec<Vec<u8>>) {
     let bytes = export_bytes(label, params);
     let (gltf, bin) = split(&bytes);
     let mut out = Vec::new();
@@ -185,7 +188,7 @@ fn solids(label: &str, params: &str) -> (Vec<(String, Vec<u8>)>, Vec<Vec<u8>>) {
     }
     // a face with a badge is a primitive of its own, so compare the corners of the whole node
     out.sort();
-    let mut whole: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut whole: Vec<Node> = Vec::new();
     for (name, corners) in out {
         match whole.last_mut() {
             Some((last, all)) if *last == name => all.extend(corners),
