@@ -435,7 +435,9 @@ edges(s, direction:(0,0,1))       an edge FAMILY by predicate (also normal:) →
                                   with its face, and nothing selects its straight sides alone.
 faces(s, normal:(0,0,1))          a face family (faces(normal:(0,0,1)) from X / axis:(…) NARROWS a provenance
                                   set to X's faces that also face that normal — e.g. an additive `panel`'s
-                                  base-plate TOP, the seam floor, without the base's sides)
+                                  base-plate TOP, the seam floor, without the base's sides). As geometry
+                                  (`map`, `∂`) it takes FLAT faces within 15°, never a piece of a round wall,
+                                  and no match is `E-ARG`. A `finish` takes each facet within 33°.
 ribbon.left_rail                  a named boundary edge of a swept/lofted/revolved Surface
 s @ center                        a parameter-robust anchor point of a Solid (also @ axis)
 s |> bevel(SEL, radius:r)         chamfer just SEL (Path|Group); bevel(r) alone = all edges

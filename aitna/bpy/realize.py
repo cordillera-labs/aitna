@@ -2670,9 +2670,17 @@ def _outer_face(facesel, bm, mat):
     return [f for f in flat if at[f] > max(at.values()) - 1e-5 * size]
 
 
-def _selected_faces(facesel, bm, mat):
+# `edges.rs::NO_FACE`
+NO_FACE = ("E-ARG: `faces(…, normal: n)` names no face of this solid. It takes each flat face "
+           "whose normal is within 15° of `n`. A curved wall has no single normal, so "
+           "`normal:` does not take it")
+
+
+def _selected_faces(facesel, bm, mat, patches):
     """The bmesh faces named by a SurfaceSel(planar) or a Faces selector, on a solid that
-    `mat` poses. A `faces` selector takes a FAMILY: each face within 15° of the normal."""
+    `mat` poses. A `faces` selector takes a FAMILY: each face within 15° of the normal. The
+    filter takes a face of the SHAPE: a facet of a curved wall is a sample of the mesh, so no
+    `normal:` names it (AF-311). `patches` is the normal field of the solid."""
     if isinstance(facesel, G.SurfaceSel) and facesel.params.get("normal") is not None:
         return _outer_face(facesel, bm, mat)
     polys = list(bm.faces)
@@ -2683,8 +2691,11 @@ def _selected_faces(facesel, bm, mat):
         nv = Vector(mat.xform_dir(tuple(nrm), "covector"))
         if nv.length > 1e-9:
             nv = nv.normalized()
-            polys = [f for f in polys if f.normal.length > 1e-9
-                     and f.normal.normalized().dot(nv) > 0.966]
+            facet = _shade.curved([[tuple(v.co) for v in f.verts] for f in polys], patches)
+            polys = [f for f, curved in zip(polys, facet) if not curved
+                     and f.normal.length > 1e-9 and f.normal.normalized().dot(nv) > 0.966]
+            if not polys:
+                raise ValueError(NO_FACE)
     def _fkey(f):
         n, c = f.normal, f.calc_center_median()
         return (round(n.x, 3), round(n.y, 3), round(n.z, 3),
@@ -2693,6 +2704,28 @@ def _selected_faces(facesel, bm, mat):
     if index is not None and polys:
         polys = [polys[int(index) % len(polys)]]
     return polys
+
+
+def _faces_of(g, mat):
+    """The points of each face that the `Faces` node `g` names, on the solid that `mat` poses."""
+    with _own_field() as field:
+        src = realize(g.child, mat)
+    if src is None:
+        return []
+    bm = bmesh.new()
+    bm.from_mesh(src.data)
+    bm.normal_update()
+    bpy.data.objects.remove(src, do_unlink=True)
+    try:
+        return [[v.co.copy() for v in f.verts]
+                for f in _selected_faces(g, bm, mat, field.patches)]
+    finally:
+        bm.free()
+
+
+def face_count(g):
+    """How many faces `g` names: the length of `map(faces(…))`."""
+    return len(_faces_of(g, G.Mat4()))
 
 
 def _whole_edges(bm, patches, taken):
@@ -2744,7 +2777,7 @@ def _raw_segments(g, mat):
     """World-space edge segments selected by a non-shared `Edges` node → list of
     ((x,y,z),(x,y,z)). Realizes the source solid with `mat` (so coords are world)."""
     if g.by == "boundary":
-        with _own_field():
+        with _own_field() as field:
             obj = realize(_face_host(g.child), mat)
         if obj is None:
             return []
@@ -2755,7 +2788,7 @@ def _raw_segments(g, mat):
         # every edge (each borders one selected + one side face); a face a prior
         # boolean split into coplanar fragments drops the interior seams (shared
         # by two selected fragments) so only the true rim + hole loops survive.
-        sel = _selected_faces(g.child, bm, mat)
+        sel = _selected_faces(g.child, bm, mat, field.patches)
         selset = set(sel)
         segs, seen = [], set()
         for f in sel:
@@ -3535,44 +3568,16 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
         return _obj_from_bm(bm, "fill")
 
     if t == "Faces":
-        # a solid's faces as Surfaces: realize the solid WITH mat (so the faces ride the
-        # outer transform), then copy one polygon (index) or all (None) into a surface
-        # mesh. Each mesh polygon is one face.
-        src = realize(g.child, mat)
-        if src is None or not src.data.polygons:
-            if src is not None:
-                bpy.data.objects.remove(src, do_unlink=True)
-            return None
-        sb = bmesh.new(); sb.from_mesh(src.data)
-        sb.normal_update(); sb.faces.ensure_lookup_table()
-        polys = list(sb.faces)
-        # optional `normal:`/`axis:` filter — the PRINCIPLED selector (keep faces whose
-        # outward normal points within ~15° of the requested direction).
-        if g.normal is not None:
-            nv = Vector(g.normal)
-            if nv.length > 1e-9:
-                nv.normalize()
-                polys = [f for f in polys if f.normal.length > 1e-9
-                         and f.normal.normalized().dot(nv) > 0.966]
-        # CANONICAL ORDER: sort by (normal, centroid) so `[k]` is stable and documented,
-        # independent of each primitive realizer's polygon emission order (a cube's
-        # emission order differs from a cyl's; a boolean reshuffles faces). Bare integer
-        # indexing is still position-dependent — prefer `normal:` for a semantic face.
-        def _fkey(f):
-            n, c = f.normal, f.calc_center_median()
-            return (round(n.x, 3), round(n.y, 3), round(n.z, 3),
-                    round(c.x, 3), round(c.y, 3), round(c.z, 3))
-        polys.sort(key=_fkey)
-        chosen = polys if g.index is None else (
-            [polys[int(g.index) % len(polys)]] if polys else [])
+        # a solid's faces as Surfaces: the solid takes `mat`, so the faces ride the outer
+        # transform. Each polygon of the mesh is one face, or `index` picks one. The order is
+        # canonical (`_selected_faces`), and not the order in which a kernel made the faces.
         out = bmesh.new()
-        for f in chosen:
+        for pts in _faces_of(g, mat):
             try:
-                out.faces.new([out.verts.new(v.co.copy()) for v in f.verts])
+                out.faces.new([out.verts.new(p) for p in pts])
             except ValueError:
                 pass
         bmesh.ops.recalc_face_normals(out, faces=out.faces)
-        sb.free(); bpy.data.objects.remove(src, do_unlink=True)
         if not out.faces:
             out.free(); return None
         return _obj_from_bm(out, "faces")
