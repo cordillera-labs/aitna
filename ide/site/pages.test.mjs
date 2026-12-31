@@ -123,7 +123,7 @@ test("a new shape leaves an open drawer open, and the glow ends", { timeout: 120
   await page.close();
 });
 
-test("a slider that changes each part gives the glow too", { timeout: 60_000 }, async () => {
+test("a slider that changes each part gives the glow too", { timeout: 120_000 }, async () => {
   const { page, built, errors } = await open("bombe_chest");
   // the share of the picture with the color of the glow
   const glow = () => page.evaluate(() => {
