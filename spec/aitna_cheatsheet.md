@@ -746,10 +746,9 @@ by `roty(0.25◌)` has its TOP at `u = 0` (local −X → world +Z), not `u = 50
 Check a placement on a curved wall with a render — a wrong phase builds clean
 and simply hangs the fitting on the wrong side. `to:(surf @
 (u,v))` is a `Frame` — sampling `@ (u,v)` PROJECTS away the host, so it carries no
-face and seats tangent (inset 0), the same silent flattening `I-SEAT-TANGENT`
-already flags on `by:`. That lint covers only `by:`; on `to:` there is no lint —
-this line is the guardrail. Pick the form by what you want the seat to do, not by
-habit.
+face and seats tangent (inset 0). On a curved host the rim then stands off, and
+`I-SEAT-TANGENT` gives the repair for `to:` and for `by:`. A `joint` takes only a
+frame, so it never sinks: `attach` a fixed foot, and put the joint on the foot.
 
 **Seat a CENTRED solid flush — give it a base at the origin.** `attach` lands the part's
 LOCAL ORIGIN on the face, so a centred solid (`cyl`/`cone`/`prism`/`cube`, origin at the
@@ -1228,7 +1227,7 @@ attach b   to:(planar(normal:(0,0,1)) on deck @ center) by:foot
 **Keep the FACE in the `by:` port — do not project it.** `by:(… on cap)` carries
 the face, so on a curved host the seat sinks by the sagitta (the depth law reads
 the face's extent). `by:(… on cap @ center)` is a FRAME: it seats tangent, inset
-0, and `I-SEAT-TANGENT` flags it. Project with `@ center` only when you want a
+0, and `I-SEAT-TANGENT` flags it, as it flags a projected `to:` on a curved host. Project with `@ center` only when you want a
 pure frame (a joint pivot, a measured point) — never in a seating `by:`.
 **Ports are a sub-shape instance's ONLY surface** — selectors (`planar`/`cap`/
 `cylindrical on …`) chart raw solids and cannot reach inside an instance: declare the
