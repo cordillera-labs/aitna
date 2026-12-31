@@ -1184,6 +1184,11 @@ surface's own construction, so two backends agree. There are **two chart sources
   non-coplanar CSG (§3.3): the realizer measures the developed extent and raises `E-CAP`
   on `gap:` when it is non-constant. So metric-`gap` is verified — statically for the cone,
   at realize for the rest — never silently mis-spaced.
+  On a ribbon a length along `u` is the arc length of the line `u ↦ χ(u, v)` at the `v` of the copies, and not of the rail.
+  So a row has its written step on each line of a ribbon that bends in its own plane. The rows of a `grid` share their `u`,
+  so with more than one row and more than one column the lines of the rows must have the same lengths, or the
+  metric `gap:` is `E-CAP` at realize. They do on a ribbon that bends only out of its plane (an arch), and on an upright wall. A `ring` or a
+  `radial` has the same rule: on lines of different lengths, its `radius:` is `E-CAP` at realize, because the circle is no circle.
 - **Simply-connected** — no hole falls under the chart. A holed / multiply-connected face
   (`annulus`, `quad ∖ disc`) has its **bbox-center in the void**, so the chart would lie:
   mounting on it is **`E-CAP`** ("no single chart over a hole — use a world-space `ring`,

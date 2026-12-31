@@ -9061,7 +9061,7 @@ ray for each point. The first one is a small change and answers this case. It al
 
 **Kind:** wrong placement, silent · both kernels, and both checkers · found with the lights of the race track (2026-12-31)
 
-**STATUS — parts 1 to 4 FIXED, both kernels and both checkers (2026-12-31). Part 5 is OPEN.**
+**STATUS — FIXED, both kernels and both checkers (2026-12-31).**
 
 ```aitna
 rows = shape {
@@ -9090,14 +9090,11 @@ with a pair meant a step (RESEARCH, "A `Range` and a flat 2-tuple").
 have the numbers of their authors now, `gap: 0.09`. No program of the gallery and no example of the editor has such a row.
 The probe is `row_step_probe`.
 
-**Part 5, OPEN — a ribbon that bends in its own plane.** The step is measured along the RAIL. A row that lies off the rail has another
-distance: on an arc of radius 10 with a ribbon 4 wide, `gap: 1` gives 1.2 at `v = 0` and 0.8 at `v = 1`. At a corner of 90° the
-steps of one row differ too, 2.37 and 2.30 for `gap: 2`. A cylinder wall and an arch have one length for each `v`, so they are exact.
-
-*Proposal.* The distance is the arc length of the line that the copies stand on, `u ↦ χ(u, v)` at the `v` of the row. A `linear` and a `grid` of
-one row then have the written step at each `v`. A `grid` of more rows cannot have it in each row and keep its columns straight, so it is
-`E-CAP`, which §3.8 says already for a ribbon that is no rectangle. The repair is `spread:`, or a `linear` for each line. At `v = 1/2` with
-a profile that has its middle on the rail, nothing changes, so no program of the corpus changes.
+**Part 5 — a ribbon that bends in its own plane, FIXED.** The step was measured along the RAIL. A row that lies off the rail had another
+distance: on an arc of radius 10 with a ribbon 4 wide, `gap: 1` gave 1.2 at `v = 0` and 0.8 at `v = 1`. At a corner of 90° the
+steps of one row differed too. Now the step is the arc length of the line that the copies stand on. A `grid` of more than one row cannot
+have that in each row and keep its columns straight, so it is `E-CAP`, with the repair (op-sem §3.8). An arch and an upright wall have
+lines of one length, so they stay legal. No program of the corpus changes.
 
 **Part 6 is AF-500.**
 
@@ -9175,3 +9172,12 @@ The chart now reads the profile in the frame of the section, as the sweep and th
 
 **Programs that move:** `sweep_ribbon_probe` alone, whose profile is upright. The IR of the other 411 programs is the same, and so is the GLB, byte for
 byte, of each other program with a `sweep`. The new probe is `ribbon_profile_probe`.
+
+## AF-504 — `radius:` of a ring on a ribbon that bends is no circle
+
+**Kind:** wrong placement, silent · both kernels · found with AF-499 (2026-12-31)
+
+**STATUS — FIXED, both kernels (2026-12-31).** `radial(count: 4, radius: 1, at: (0.5, 0))` on a ribbon 4 wide on an arc of radius 10 put its copies 1.51 and
+1.20 apart, and not 1.41. The lines of that ribbon have different lengths, so no circle of one radius lies on it. A `ring` and a `radial` are
+`E-CAP` there now, with the repair. A straight ribbon, an arch and an upright wall stay legal, and a wall beside its rail has its true radius
+now. No program of the corpus gets the error, and none changes.

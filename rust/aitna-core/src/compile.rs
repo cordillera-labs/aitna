@@ -9658,6 +9658,29 @@ fn is_periodic(d: chart::Domain) -> bool {
     d == chart::Domain::Periodic
 }
 
+/// [`axis_positions`] along u, for the copies at one `v` (`_u_positions`). A length is measured
+/// along the line that they stand on (§3.8), which a bent ribbon makes longer or shorter than
+/// its rail.
+fn u_positions(
+    spec: Option<AxisSpec>,
+    count: i64,
+    metric: bool,
+    au: f64,
+    v: f64,
+    ch: &chart::Chart,
+) -> Result<Vec<f64>, String> {
+    let periodic = is_periodic(ch.domain_u);
+    let Some(line) = metric.then(|| ch.line_at(v)).flatten() else {
+        return Ok(axis_positions(spec, count, ch.e_u, metric, au, periodic));
+    };
+    let l = line.length();
+    if l <= 1e-12 {
+        return Err(crate::signatures::NO_LINE.into());
+    }
+    let at = axis_positions(spec, count, l, true, line.length_at(au) / l, periodic);
+    Ok(at.into_iter().map(|s| line.u_at(s * l)).collect())
+}
+
 /// The spacing argument of a `grid` or a `linear` on a face: its name, and its value.
 fn chart_spacing(comb: &Expr) -> Option<(&'static str, &Expr)> {
     let ExprKind::Call { pos, named, .. } = &comb.kind else { return None };
@@ -9684,8 +9707,11 @@ fn chart_layout_grid(
         Some((_, e)) => split2_axis(e, env)?,
         None => (None, None),
     };
-    let ucs = axis_positions(su, cols, ch.e_u, metric, au, is_periodic(ch.domain_u));
     let vrs = axis_positions(sv, rows, ch.e_v, metric, av, is_periodic(ch.domain_v));
+    if metric && cols > 1 && !ch.one_line(&vrs) {
+        return Err(crate::signatures::BENT_GRID.into());
+    }
+    let ucs = u_positions(su, cols, metric, au, vrs.first().copied().unwrap_or(av), ch)?;
     let mut out = Vec::with_capacity(ucs.len() * vrs.len());
     for &v in &vrs {
         for &u in &ucs {
@@ -9727,7 +9753,7 @@ fn chart_layout_linear(
     }
     let count = chart_count(comb, env)?;
     let ospec = spacing.map(|(_, e)| first_axis(e, env)).transpose()?;
-    let us = axis_positions(ospec, count, ch.e_u, metric, au, is_periodic(ch.domain_u));
+    let us = u_positions(ospec, count, metric, au, av, ch)?;
     Ok(us.into_iter().map(|u| (u, av, 0.0)).collect())
 }
 
@@ -9762,14 +9788,22 @@ fn chart_layout_ring_radial(
     let ev = if ch.e_v == 0.0 { 1.0 } else { ch.e_v };
     let is_ring = head_name == "ring";
     let denom = count.max(1) as f64;
-    let mut out = Vec::with_capacity(count.max(0) as usize);
-    for k in 0..count.max(0) {
-        let phi = tau * (k as f64) / denom + start;
-        let u = au + (radius * libm::cos(phi)) / eu;
-        let v = av + (radius * libm::sin(phi)) / ev;
-        out.push((u, v, if is_ring { phi } else { 0.0 }));
+    let phis: Vec<f64> = (0..count.max(0)).map(|k| tau * (k as f64) / denom + start).collect();
+    let mut vs = vec![av];
+    vs.extend(phis.iter().map(|phi| av + (radius * libm::sin(*phi)) / ev));
+    if !ch.one_line(&vs) {
+        return Err(crate::signatures::BENT_RING.into());
     }
-    Ok(out)
+    let line = ch.line_at(av);
+    let at = |(phi, v): (&f64, &f64)| {
+        let across = radius * libm::cos(*phi);
+        let u = match &line {
+            None => au + across / eu,
+            Some(l) => l.u_at(l.length_at(au) + across),
+        };
+        (u, *v, if is_ring { *phi } else { 0.0 })
+    };
+    Ok(phis.iter().zip(&vs[1..]).map(at).collect())
 }
 
 /// `_layout_overflow` (W-LAYOUT): a note when mounted frames land off the chart

@@ -121,6 +121,54 @@ pub struct Chart {
     /// cone is `metric = false` and still tier 1, because `g` casts a ray and
     /// never divides a length by `e_u`.
     pub seat: Option<crate::seat::SeatHost>,
+    /// Of a ribbon: the u of each rail point, and the exact length of the rail over the length
+    /// of the walk. For [`Chart::line_at`].
+    rail: Option<(Vec<f64>, f64)>,
+}
+
+/// A line `u -> sample(u, v)` of a ribbon (`chart.py::Line`): the length from `u = 0` to each knot.
+pub(crate) struct Line {
+    knots: Vec<f64>,
+    acc: Vec<f64>,
+}
+
+impl Line {
+    pub(crate) fn length(&self) -> f64 {
+        self.acc[self.acc.len() - 1]
+    }
+
+    /// The value at `x` of the chain `xs -> ys`. Past an end it goes on by whole spans.
+    fn read(xs: &[f64], ys: &[f64], x: f64) -> f64 {
+        let last = xs.len() - 1;
+        let turns = if x == xs[last] { 0.0 } else { (x / xs[last]).floor() };
+        let x = x - turns * xs[last];
+        let i = (1..last).find(|&i| x <= xs[i]).unwrap_or(last);
+        let d = xs[i] - xs[i - 1];
+        let f = if d > 1e-12 { (x - xs[i - 1]) / d } else { 0.0 };
+        turns * ys[last] + ys[i - 1] + (ys[i] - ys[i - 1]) * f
+    }
+
+    pub(crate) fn length_at(&self, u: f64) -> f64 {
+        Line::read(&self.knots, &self.acc, u)
+    }
+
+    pub(crate) fn u_at(&self, length: f64) -> f64 {
+        Line::read(&self.acc, &self.knots, length)
+    }
+
+    pub(crate) fn same(&self, other: &Line) -> bool {
+        let near = |(a, b): (&f64, &f64)| (a - b).abs() <= 1e-9 * self.length();
+        self.acc.iter().zip(&other.acc).all(near)
+    }
+}
+
+/// [`Chart::rail`] on the window `u0..u1` of the rail (`_map_rail`).
+fn map_rail(rail: &Option<(Vec<f64>, f64)>, u0: f64, u1: f64) -> Option<(Vec<f64>, f64)> {
+    let (knots, exact) = rail.as_ref().filter(|_| u0 != u1)?;
+    let mut inside: Vec<f64> = knots.iter().map(|k| (k - u0) / (u1 - u0)).collect();
+    inside.retain(|k| 1e-12 < *k && *k < 1.0 - 1e-12);
+    inside.sort_by(f64::total_cmp);
+    Some(([vec![0.0], inside, vec![1.0]].concat(), *exact))
 }
 
 impl Chart {
@@ -139,6 +187,7 @@ impl Chart {
             domain_v: Domain::Bounded,
             flat: false,
             seat: None,
+            rail: None,
         }
     }
 
@@ -158,6 +207,34 @@ impl Chart {
             v
         };
         (self.sample_fn)(u, v)
+    }
+
+    /// The line `u -> sample(u, v)` of a ribbon, where its lengths are not those of `e_u`
+    /// (`Chart.line_at`): a ribbon that bends in its own plane is longer on the outside of the
+    /// bend. Else `None`.
+    pub(crate) fn line_at(&self, v: f64) -> Option<Line> {
+        let (knots, exact) = self.rail.as_ref()?;
+        let pts: Vec<V3> = knots.iter().map(|&u| (self.sample_fn)(u, v).0).collect();
+        let mut acc = vec![0.0];
+        for w in pts.windows(2) {
+            acc.push(acc[acc.len() - 1] + dist3(w[0], w[1]) * exact);
+        }
+        let on_the_rail = |(u, s): (&f64, &f64)| (s - u * self.e_u).abs() <= 1e-9 * self.e_u;
+        if knots.iter().zip(&acc).all(on_the_rail) {
+            return None;
+        }
+        Some(Line { knots: knots.clone(), acc })
+    }
+
+    /// Do the lines of a ribbon at each of `vs` have the same lengths (`_one_line`)?
+    pub(crate) fn one_line(&self, vs: &[f64]) -> bool {
+        let Some((v0, rest)) = vs.split_first().filter(|_| self.rail.is_some()) else { return true };
+        let first = self.line_at(*v0);
+        rest.iter().all(|v| match (self.line_at(*v), &first) {
+            (None, None) => true,
+            (Some(a), Some(b)) => a.same(b),
+            _ => false,
+        })
     }
 
     /// `Chart.contains` — inside the [0,1]² patch (or a per-kind footprint for a
@@ -204,6 +281,7 @@ impl Chart {
             // `g` is homogeneous of degree 1 in the host lengths and the face
             // offsets, so the descriptor scales by the SAME `s` as `e_u`/`e_v`.
             seat: self.seat.map(|h| h.scaled(s)),
+            rail: self.rail,
         }
     }
 }
@@ -233,6 +311,7 @@ fn uncharted(reason: impl Into<String>) -> Chart {
         domain_v: Domain::Bounded,
         flat: false,
         seat: None,
+        rail: None,
     }
 }
 
@@ -658,6 +737,7 @@ fn subrange(parent: Chart, u0: f64, u1: f64, v0: f64, v1: f64) -> Chart {
     let domain_v = restrict(parent.domain_v, v0, v1);
     let flat = parent.flat;
     let seat = parent.seat.clone().map(|h| h.restricted_v(v0, v1));
+    let rail = map_rail(&parent.rail, u0, u1);
     let inner = parent;
     let sample_fn: SampleFn = Box::new(move |u, v| {
         inner.sample(u0 + (u1 - u0) * u, v0 + (v1 - v0) * v)
@@ -680,6 +760,7 @@ fn subrange(parent: Chart, u0: f64, u1: f64, v0: f64, v1: f64) -> Chart {
         // `g` is invariant under that map.
         flat,
         seat,
+        rail,
     }
 }
 
@@ -702,6 +783,7 @@ fn side(parent: Chart, which: &str) -> Chart {
         Some(crate::seat::SeatHost::Plane) => Some(crate::seat::SeatHost::Plane),
         _ => None,
     };
+    let rail = map_rail(&parent.rail, 1.0, 0.0);
     let inner = parent;
     let sample_fn: SampleFn = Box::new(move |u, v| {
         let (o, n, tu, tv) = inner.sample(1.0 - u, v);
@@ -721,6 +803,7 @@ fn side(parent: Chart, which: &str) -> Chart {
         domain_v,
         flat,
         seat,
+        rail,
     }
 }
 
@@ -1259,6 +1342,12 @@ fn sweep_ribbon(profile: Option<&Geo>, rail: Option<&Geo>, facing: &str) -> Char
         Domain::Bounded
     };
     let mitre = mitred(rail.unwrap(), &pts);
+    let mut knots = vec![0.0];
+    for d in &seglen {
+        knots.push(knots[knots.len() - 1] + d / total);
+    }
+    let last = knots.len() - 1;
+    knots[last] = 1.0;
     let (pts_c, frames_c, seglen_c) = (pts.clone(), frames, seglen);
     let sample_fn: SampleFn = Box::new(move |u, v| {
         // `eu` and `ev` are not unit beside a corner of the rail (`mitred`)
@@ -1270,6 +1359,7 @@ fn sweep_ribbon(profile: Option<&Geo>, rail: Option<&Geo>, facing: &str) -> Char
     });
     let mut ch = Chart::new(sample_fn, e_u, w);
     ch.domain_u = du;
+    ch.rail = Some((knots, e_u / total));
     ch
 }
 
