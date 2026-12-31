@@ -1,0 +1,16 @@
+# ready_made_probe: a part takes a value that an imported file made from its shapes (AF-451).
+# The arguments and the pipes of that value are written in the module, so their names are the
+# names of the module. `narrow` has another value here, and no part reads it.
+import "lib/ready_made" as kit
+
+let narrow: length = 0.5
+
+ready_made_probe = shape {
+  let named = kit.one |> move((0, 0.3, 0))
+  part single = kit.one
+  part above = kit.raised |> move((0.4, 0, 0))
+  part second = named
+  part line = kit.row |> move((-0.6, 0.6, 0))
+  part pair = mirror(normal: (1, 0, 0)) of { kit.raised |> move((1.2, 0, 0)) }
+  part sentry = kit.guard |> move((0, -0.6, 0))
+}
