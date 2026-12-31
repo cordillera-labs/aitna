@@ -1,5 +1,7 @@
 name: Aitna nightly, new seeds and the racetrack
 
+# A red run on `main` opens or updates one issue, and a green run closes it.
+
 on:
   schedule:
     - cron: '23 3 * * *'
@@ -40,8 +42,15 @@ jobs:
           COUNT: ${{ inputs.count || '20000' }}
         run: |
           start=${START:-$(date -u +%Y%m%d)00000}
+          set -o pipefail
           echo "seeds $start to $((start + COUNT - 1))"
-          python3 -m grammar_freeze.generative --new-seeds "$start" --count "$COUNT"
+          python3 -m grammar_freeze.generative --new-seeds "$start" --count "$COUNT" 2>&1 | tee seeds.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: seeds
+          path: seeds.txt
+          retention-days: 30
 
   # Two tests of aitna/environments/speedway.aitna, which no corpus gate reads. The pull request
   # jobs do not run them: a debug build skips the first, and the second is always `ignore`.
@@ -62,3 +71,34 @@ jobs:
       - name: Wheels on the road, and the wires of both kernels
         working-directory: rust
         run: cargo test --locked --release -p aitna-cli --test speedway -- --include-ignored --test-threads=1
+
+  report:
+    needs: [new-seeds, racetrack]
+    if: always() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        continue-on-error: true         # a job that stopped before its seeds has no report
+        with:
+          name: seeds
+      - name: The issue of a red run
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SEEDS: ${{ needs.new-seeds.result }}
+          RACETRACK: ${{ needs.racetrack.result }}
+        run: |
+          result=failure
+          if [ "$SEEDS" = success ] && [ "$RACETRACK" = success ]; then result=success; fi
+          { printf 'New seeds: %s. Racetrack: %s.\n\n```\n' "$SEEDS" "$RACETRACK"
+            tail -c 45000 seeds.txt 2>/dev/null || echo 'The run of the seeds has no output.'
+            printf '\n```\n'; } > report.md
+          python3 tools/ci/conformance_runs.py issue "$result" report.md generative-nightly.yml

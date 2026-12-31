@@ -6755,17 +6755,28 @@ def test_scatter_dist():
 
 
 def test_fuzz_audits():
-    # The fuzzer is a permanent guard, not just a manual tool: (1) every op the checker
-    # accepts must appear in a VALID generated program (no generator↔checker drift — how
-    # the `shell` realizer hole hid); (2) every deliberately-defective program must be
+    # The fuzzer is a permanent guard, not just a manual tool: (1) every word, option, clause
+    # and named choice of the language must appear in a VALID generated program, or in
+    # `fuzz_coverage.EXCLUDED` with its reason; (2) every deliberately-defective program must be
     # REJECTED (checker soundness — how the `box 0.5 0.4` scalar-corner gap hid). Small
     # seed counts keep it fast; both are pure-Python.
     from .. import fuzz as _fz
-    # 1100 seeds: the ~45% structured route dilutes the flat op-ladder and rare-in-valid
-    # ops (weld; faces/travel/connect branches) need the larger sample the tool defaults
-    # toward — reliable across runs at ~2.5s.
-    seen, missing = _fz.coverage(1100)
-    ok("fuzz: no generator↔checker op drift", not missing, f"missing {sorted(missing)}")
+    seen, faults = _fz.coverage()
+    ok("fuzz: the programs use the whole language", not faults, "; ".join(faults))
+    from .. import fuzz_coverage as _fc
+    # a new word of each kind must make the audit red
+    row = _fc.vocab.SIGNATURES["cube"]
+    _fc.vocab.SIGNATURES["cube"] = row._replace(options=("sparkle",))
+    words, _fc.parser_words = _fc.parser_words, lambda: words() | {"twirl"}
+    try:
+        _, faults = _fc.audit(["a = shape {\n  part p = cube(1)\n}"])
+    finally:
+        _fc.vocab.SIGNATURES["cube"], _fc.parser_words = row, words
+    ok("fuzz: a new option and a new statement word are faults until a program has them",
+       {"no program uses `cube(sparkle:)`", "no program uses `twirl`"} <= set(faults), str(faults[:3]))
+    _, faults = _fc.audit(["a = shape {\n  part p = bounds(cube(1))\n}"])
+    ok("fuzz: an exclusion of a word that a program uses is a fault",
+       "`EXCLUDED` has `bounds`, and a program uses it" in faults, str(faults[-3:]))
     _, holes = _fz.soundness(200)
     ok("fuzz: checker rejects every deliberate defect (soundness)",
        not holes, f"{len(holes)} accepted: {[h[1] for h in holes[:3]]}")

@@ -925,9 +925,12 @@ that merge within `6.4e-6` of the size, builds 1,000 of 1,000.
 ### A fuzzer only finds holes in what it EMITS
 
 `shell`/`loft` bugs stayed invisible until the generator emitted them.
-`aitna.fuzz --coverage N` asserts every `COVERAGE_OPS` member appears in ≥1 valid
-program, anchored to the checker's `DISTRIBUTIVE_UNARY` so adding a unary without
-teaching the fuzzer fails loudly. `fuzz_build → 0 "unsupported" drops` is the
+`aitna.fuzz --coverage` asserts that each word, option, clause and named choice of the language
+is in at least one valid program. The list must come from the CODE that reads the language. The
+hand list of 2026-12 said that all was covered, and 137 of 430 items had no program: no `clip`, no
+`emit`, no block body, no image. The part that `vocab.py` gave was exact. What was wrong was an
+exclusion with a soft reason ("only the signature cases have it"), and statements, which had no table.
+`fuzz_coverage.parser_words` reads the statements from the text constants of the parser. `fuzz_build → 0 "unsupported" drops` is the
 standing regression gate.
 
 ### `fuzz_sem` is a STRICT-SUPERSET gate, not a multiset-equality one

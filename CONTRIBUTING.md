@@ -363,12 +363,18 @@ that holds again is red.
 
 Two generators write the programs. `aitna/fuzz.py` (even seeds) holds templates, and
 `aitna/fuzz_sorts.py` (odd seeds) has one function for each sort, in the current spelling.
-A NEW WORD goes into `aitna/vocab.py`, and then `python3 -m aitna.fuzz --coverage` is red
-until a generator writes it: `COVERAGE_OPS` is derived from the vocabulary. Syntax with no
-word of its own has a row in `_COVERAGE_FORMS`.
+A statement that needs more than one value, such as a `clip` with its joints, is a function
+with `@form` in `aitna/fuzz_forms.py`. The seeds take the forms in turn, so no form is rare.
+
+`aitna/fuzz_coverage.py` holds what the programs must use, and it reads that from the code: the
+words of the parser, and each head, option, clause and named choice of `aitna/vocab.py`. After you
+add a word, `python3 -m aitna.fuzz --coverage` is red until a generator writes it. Put the word in
+`EXCLUDED`, with the reason, only when no kernel can build it. A form with no word of its own has
+a row in `SYNTAX`.
 
 The nightly workflow runs seeds that the baseline does not hold, and it is
-red for each finding whose key the baseline does not list.
+red for each finding whose key the baseline does not list. A red run on `main` opens or updates
+the issue "The nightly run of new seeds is red", and a green run closes it.
 
 ## An instant slider equals the full build
 
