@@ -1515,7 +1515,7 @@ class Env:
             emission_strength=num("emission_strength"),
             transmission=num("transmission"),
             ior=num("ior"),
-            alpha=num("alpha"),
+            alpha=scal("alpha"),
             normal=tex("normal"),
             flow=num("flow"),
             flow_width=num("flow_width"),
@@ -8193,6 +8193,14 @@ def _mark_expr(node, bindings, env):
     return refgraph.mark_call(node, bindings, lays_marks)
 
 
+def _check_mark_alpha(mats, tgt):
+    """E-SORT for a material whose `alpha:` is a Texture, where `tgt` is not a flat mark."""
+    if not (tgt[0] == "region" and tgt[2].get("decal")) \
+            and any(isinstance(m, G.MaterialDef) and isinstance(m.alpha, (G.TextureDef, G.TexOp))
+                    for m in mats):
+        raise EvalError(f"E-SORT: {_vocab.ALPHA_OF_A_MARK}")
+
+
 def _finish_target(node, parts: set, bindings: dict, env=None, reliefs=None) -> tuple:
     """Classify a `finish` target AST into a backend region descriptor. Selector
     geometry (normals/axes/boolean-provenance) is EVALUATED here so the realizer
@@ -8474,6 +8482,7 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
                 span = (st.line, st.col, st.end_line, st.end_col)
                 # `spans` is the serialized half of the identity — see
                 # `_mark_relief_region` and DECISIONS 2026-08-15
+                _check_mark_alpha([mat], ("", None))
                 stub = G.MeshData(spans=[span])
                 stub._prov = span
                 tgt = ("region", None, {"kind": "provenance", "geo": stub})
@@ -8495,6 +8504,7 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
             look = [replace(m, inside=None) for m in mine]
             with _irec.suspended():
                 tgt = _finish_target(node, parts, bindings, env, reliefs)
+            _check_mark_alpha(look, tgt)
             body = _body_of(st, tgt, mine, _entries)
             if body:
                 # two finishes: the inside fills the part, and `with:` covers it

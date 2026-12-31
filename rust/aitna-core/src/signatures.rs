@@ -1013,6 +1013,9 @@ pub(crate) const INSIDE_TWICE: &str = "the material of an `inside:` has an `insi
      A part has one body: write the material that fills it, one with no `inside:`";
 pub(crate) const INSIDE_OF_A_FACE: &str = "`inside:` fills a part, and this target is a face, which \
      has no inside. Leave it out here, and write it on the part: `finish crate with: paint inside: pine`";
+/// `vocab.ALPHA_OF_A_MARK`.
+pub(crate) const ALPHA_OF_A_MARK: &str = "a Texture for `alpha:` wears a MARK away, and this target \
+     is not a flat mark. Here `alpha:` takes a number";
 pub(crate) const INSIDE_AND_DENSITY: &str = "a material with an `inside:` covers a part, and a cover \
      has no weight. Write the weight in the material under it: `inside: material(density: 510)`";
 

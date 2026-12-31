@@ -1228,6 +1228,8 @@ INSIDE_TWICE = ("the material of an `inside:` has an `inside:` of its own. A par
                 "write the material that fills it, one with no `inside:`")
 INSIDE_OF_A_FACE = ("`inside:` fills a part, and this target is a face, which has no inside. "
                     "Leave it out here, and write it on the part: `finish crate with: paint inside: pine`")
+ALPHA_OF_A_MARK = ("a Texture for `alpha:` wears a MARK away, and this target is not a flat mark. Here `alpha:` takes "
+                   "a number")
 INSIDE_AND_DENSITY = ("a material with an `inside:` covers a part, and a cover has no weight. "
                       "Write the weight in the material under it: `inside: material(density: 510)`")
 

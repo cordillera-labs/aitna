@@ -11,11 +11,13 @@
 //! of its output, so a second decal on the same faces mixes over the first. glTF has no shader
 //! graph, so [`Stack`] bakes all layers of a slot to one raster, bottom first.
 
-use crate::mat4::Vec3;
+use crate::mat4::{Mat4, Vec3};
 use crate::outline2::{distance, Loops};
 use crate::realize::Mesh;
 use crate::relief::P2;
-use crate::texbake::{linear8, normal_rgb, slope_of, srgb, Decode, Image, AUTO_MAX_PX, FINE_MAX_ROWS};
+use crate::texbake::{
+    linear8, normal_rgb, slope_of, srgb, Decode, Image, SolidAt, AUTO_MAX_PX, FINE_MAX_ROWS,
+};
 use serde_json::Value;
 use std::f64::consts::{PI, TAU};
 use std::rc::Rc;
@@ -52,6 +54,45 @@ pub struct Decal {
     marks: Vec<Mark>,
     /// The axis of the wall that holds the marks. A flat face has none.
     axis: Option<Vec3>,
+    /// The part below, when a pattern of the material states a `frame:`.
+    pub part: Option<Below>,
+}
+
+/// The texture space of the part below a mark: a pattern with a `frame:` reads it, so that it
+/// meets the same pattern in the paint of the part.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Below {
+    map: Mat4,
+    lo: Vec3,
+    span: Vec3,
+}
+
+impl Below {
+    /// The texture space of the triangle `t` of `m`, in the box of the whole part.
+    pub fn new(m: &Mesh, t: usize) -> Below {
+        let own = m.texture_space();
+        let pos = own.as_ref().map_or(&m.pos, |s| &s.0);
+        let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+        for p in pos {
+            for k in 0..3 {
+                (lo[k], hi[k]) = (lo[k].min(p[k]), hi[k].max(p[k]));
+            }
+        }
+        Below { map: m.tex_of(t), lo, span: sub(hi, lo) }
+    }
+
+    /// The sample at the point `p` of the host, with the normal `n`.
+    pub fn sample(&self, (p, n): (Vec3, Vec3)) -> SolidAt {
+        // two tangents go through the map, so that the normal is right below a scale too
+        let u = if n[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
+        let u = unit(cross(n, u)).unwrap_or([1.0, 0.0, 0.0]);
+        let v = cross(n, u);
+        let o = self.map.xform_point(p);
+        let to = |d: Vec3| sub(self.map.xform_point([0, 1, 2].map(|k| p[k] + d[k])), o);
+        let turn = if self.map.linear_det() < 0.0 { -1.0 } else { 1.0 };
+        let n = unit(cross(to(u), to(v))).unwrap_or([0.0; 3]).map(|c| turn * c);
+        SolidAt { p: o, lo: self.lo, span: self.span, n, mark: true }
+    }
 }
 
 /// One mark as the wire gives it: a frame on the host, half extents and an outline.
@@ -131,7 +172,14 @@ impl Decal {
             alpha: mdef.get("alpha").and_then(Value::as_f64).map_or(1.0, |a| a.clamp(0.0, 1.0)),
             marks,
             axis,
+            part: None,
         })
+    }
+
+    /// Does a pattern of the material state a `frame:`?
+    pub fn is_framed(&self) -> bool {
+        let of = |k: &str| self.mat.get(k).is_some_and(crate::texbake::is_framed);
+        ["base_colour", "metallic", "roughness", "emission", "normal", "alpha"].into_iter().any(of)
     }
 }
 
@@ -177,12 +225,45 @@ impl Host {
         }
     }
 
+    /// The point of the host at the plane coordinate `(s, t)`, and its normal: the inverse of
+    /// [`Host::at`].
+    fn point(&self, (s, t): P2) -> (Vec3, Vec3) {
+        let sum = |o: Vec3, a: f64, d: Vec3, b: f64, e: Vec3| {
+            [0, 1, 2].map(|k| o[k] + a * d[k] + b * e[k])
+        };
+        match *self {
+            Host::Flat(o, tu, tv) => (sum(o, s, tu, t, tv), cross(tu, tv)),
+            Host::Wall(c, a, e1, e2, r) => {
+                let th = s / r;
+                let n = sum([0.0; 3], libm::cos(th), e1, libm::sin(th), e2);
+                (sum(c, r, n, t, a), n)
+            }
+        }
+    }
+
     /// The length of a whole turn, or 0 for a plane that does not close.
     fn turn(&self) -> f64 {
         match self {
             Host::Flat(..) => 0.0,
             Host::Wall(_, _, _, _, r) => TAU * r,
         }
+    }
+}
+
+/// A sample of a mark, for the function that paints it.
+pub struct Place<'a> {
+    /// The footprint coordinate, in metres.
+    pub at: P2,
+    /// The same as a part of the half extents.
+    pub part: P2,
+    host: &'a Host,
+    plane: P2,
+}
+
+impl Place<'_> {
+    /// The point of the host below, and its normal.
+    pub fn below(&self) -> (Vec3, Vec3) {
+        self.host.point(self.plane)
     }
 }
 
@@ -422,20 +503,19 @@ impl Stack {
     }
 
     /// The composite of the layers over `host`, bottom first, in linear values.
-    /// `paint(layer, x, y)` is the value of a layer at a footprint coordinate, in metres, and
-    /// how much it covers; `(x, y)` also comes as a part of the half extents.
+    /// `paint(layer, place)` is the value of a layer at a sample, and how much it covers.
     pub fn bake(
         &self,
         (w, h): (u32, u32),
         host: [f64; 3],
-        paint: impl Fn(usize, P2, P2) -> ([f64; 3], f64),
+        paint: impl Fn(usize, &Place) -> ([f64; 3], f64),
     ) -> Vec<[f64; 3]> {
-        self.composite((w, h), host, |k, _, at, part| paint(k, at, part))
+        self.composite((w, h), host, |k, _, p| paint(k, p))
     }
 
     /// The layers without their host, for a host that is a field. `paint` is that of
     /// [`Stack::bake`].
-    pub fn sheet(&self, (w, h): (u32, u32), paint: impl Fn(usize, P2, P2) -> ([f64; 3], f64)) -> Sheet {
+    pub fn sheet(&self, (w, h): (u32, u32), paint: impl Fn(usize, &Place) -> ([f64; 3], f64)) -> Sheet {
         let black = self.bake((w, h), [0.0; 3], &paint);
         let white = self.bake((w, h), [1.0; 3], &paint);
         let texels = black.into_iter().zip(white).map(|(p, q)| (p, q[0] - p[0])).collect();
@@ -450,25 +530,32 @@ impl Stack {
     }
 
     /// The normal texture of the layers, in the tangent frame of the raster. The host is flat,
-    /// and `height(layer, at, part)` is the height of a layer at a footprint coordinate, in units
+    /// and `height(layer, place)` is the height of a layer at a sample, in units
     /// of [`BUMP_RELIEF_M`](crate::texbake::BUMP_RELIEF_M). `alpha` is how much it covers.
     pub fn bake_normal(
         &self,
         (w, h): (u32, u32),
-        height: impl Fn(usize, P2, P2) -> f64,
-        alpha: impl Fn(usize, P2) -> f64,
+        height: impl Fn(usize, &Place) -> f64,
+        alpha: impl Fn(usize, &Place) -> f64,
     ) -> Image {
         let texel = ((self.hi.0 - self.lo.0) / f64::from(w)).max((self.hi.1 - self.lo.1) / f64::from(h));
         let e = 0.5 * texel;
-        let px = self.composite((w, h), [0.0; 3], |k, spot, (x, y), part| {
+        let px = self.composite((w, h), [0.0; 3], |k, spot, p| {
+            let ((x, y), part) = (p.at, p.part);
             let slope = |a: f64, b: f64| slope_of((b - a) / (2.0 * e), 1.0);
             let (ex, ey) = (e / spot.hw.max(1e-12), e / spot.hh.max(1e-12));
             let at = |i: f64, j: f64| {
-                height(k, (x + i * e, y + j * e), (part.0 + i * ex, part.1 + j * ey))
+                let (u, v) = (spot.ax, spot.ay);
+                height(k, &Place {
+                    at: (x + i * e, y + j * e),
+                    part: (part.0 + i * ex, part.1 + j * ey),
+                    host: p.host,
+                    plane: (p.plane.0 + e * (i * u.0 + j * v.0), p.plane.1 + e * (i * u.1 + j * v.1)),
+                })
             };
             let (dx, dy) = (slope(at(-1.0, 0.0), at(1.0, 0.0)), slope(at(0.0, -1.0), at(0.0, 1.0)));
             let (ax, ay) = (spot.ax, spot.ay);
-            ([dx * ax.0 + dy * ay.0, dx * ax.1 + dy * ay.1, 0.0], alpha(k, part))
+            ([dx * ax.0 + dy * ay.0, dx * ax.1 + dy * ay.1, 0.0], alpha(k, p))
         });
         Image { w, h, rgb: px.iter().flat_map(|s| normal_rgb(s[0], s[1])).collect() }
     }
@@ -477,7 +564,7 @@ impl Stack {
         &self,
         (w, h): (u32, u32),
         host: [f64; 3],
-        paint: impl Fn(usize, &Spot, P2, P2) -> ([f64; 3], f64),
+        paint: impl Fn(usize, &Spot, &Place) -> ([f64; 3], f64),
     ) -> Vec<[f64; 3]> {
         const SS: usize = 2;
         let (du, dv) = ((self.hi.0 - self.lo.0) / f64::from(w), (self.hi.1 - self.lo.1) / f64::from(h));
@@ -518,7 +605,8 @@ impl Stack {
                                 continue;
                             }
                             let part = (x / spot.hw.max(1e-12), y / spot.hh.max(1e-12));
-                            let (v, alpha) = paint(*k, spot, (x, y), part);
+                            let place = Place { at: (x, y), part, host: &self.host, plane: (s, t) };
+                            let (v, alpha) = paint(*k, spot, &place);
                             for n in 0..3 {
                                 c[n] += (v[n] - c[n]) * cover * alpha;
                             }
@@ -765,7 +853,7 @@ mod tests {
     fn shown(decals: &[Decal], uv: [f64; 2]) -> [u8; 3] {
         let stack = Stack::new(decals);
         let (w, h) = stack.size(256);
-        let px = stack.bake((w, h), HOST, |k, _, _| (decals[k].color, 1.0));
+        let px = stack.bake((w, h), HOST, |k, _| (decals[k].color, 1.0));
         let at = |t: f64, n: u32| ((t * f64::from(n)) as i64).clamp(0, i64::from(n) - 1) as usize;
         px[at(1.0 - uv[1], h) * w as usize + at(uv[0], w)].map(srgb)
     }
@@ -934,7 +1022,7 @@ mod tests {
             decal(HOST, 0.0, Value::Null, &[("quad", [0.05, 0.0, 0.4, 0.11, 0.06])]),
         ];
         let (stack, size) = (Stack::new(&d), (64, 64));
-        let paint = |k: usize, _, _| (d[k].color, 1.0);
+        let paint = |k: usize, _: &Place| (d[k].color, 1.0);
         let sheet = stack.sheet(size, paint).rgba();
         for host in [[0.02, 0.085, 0.06], [0.24, 0.028, 0.014], [1.0; 3]] {
             let want = color_image(size, &stack.bake(size, host, paint));

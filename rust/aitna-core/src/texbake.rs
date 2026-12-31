@@ -1953,6 +1953,11 @@ pub fn tree_leaves(v: &Value) -> Vec<&Value> {
     out
 }
 
+/// Does a pattern of the texture value `v` state a `frame:`? On a mark it then reads the part.
+pub fn is_framed(v: &Value) -> bool {
+    tree_leaves(v).iter().any(|l| l.get("frame").is_some_and(|f| !f.is_null()))
+}
+
 /// The SOLID view of a surface sample: the texture-space point `p` and the
 /// texture-space bounding box (`lo` + `span`) of its part.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1963,6 +1968,8 @@ pub struct SolidAt {
     /// The outward unit normal of the face in texture space ([`face_normal`]), or zero for
     /// a sample with no face.
     pub n: [f64; 3],
+    /// The sample is on a MARK: a leaf with no `frame:` reads the footprint, [`Sample::puv`].
+    pub mark: bool,
 }
 
 /// The views of one surface sample that a tree reads (composed-surface-
@@ -2006,11 +2013,11 @@ pub(crate) fn sample3(spec: &TexSpec, q: [f64; 3]) -> [f64; 3] {
 /// A leaf at one surface sample, with its bands moved by `phase`.
 fn leaf_at(spec: &TexSpec, s: &Sample, phase: f64) -> [f64; 3] {
     match &s.solid {
-        Some(at) => {
+        Some(at) if !at.mark || spec.frame.is_some() => {
             let q = solid_coord(spec, at.p, at.lo, at.span);
             sample3_phased(spec, on_flat_face(spec, q, at.n), phase)
         }
-        None => sample_phased(spec, s.puv[0], s.puv[1], phase),
+        _ => sample_phased(spec, s.puv[0], s.puv[1], phase),
     }
 }
 
@@ -2394,6 +2401,7 @@ fn strip_eval(node: &TexNode, scale: f64, t: f64) -> [f64; 3] {
                 lo: [0.0; 3],
                 span: [1.0; 3],
                 n: [0.0; 3],
+                mark: false,
             }),
         },
     )
@@ -3127,6 +3135,7 @@ mod tests {
                 lo: [0.0; 3],
                 span: [1.0; 3],
                 n: [0.0, 0.0, 1.0],
+                mark: false,
             });
             let s = Sample { uv: [p[0], p[1]], puv: [p[0], p[1]], solid };
             assert_eq!(shared.at(&s).map(f64::to_bits), sample_node_at(&tree, &s).map(f64::to_bits));
@@ -3279,6 +3288,7 @@ mod tree_tests {
                 lo: [-0.15; 3],
                 span: [0.3; 3],
                 n: [0.0, 0.0, up],
+                mark: false,
             };
             sample_node_at(
                 n,
@@ -3361,6 +3371,7 @@ mod tree_tests {
                 lo: [0.0; 3],
                 span: [1.0; 3],
                 n: [0.0; 3],
+                mark: false,
             }),
         };
         assert_eq!(
