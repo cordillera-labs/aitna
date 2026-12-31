@@ -8818,3 +8818,21 @@ and none of the 240 levers is in this group.
 
 **Proposed fix.** The plain cut has a rule for this corner: each face goes to the farther of two stop points on the sharp edge
 (`bevel.rs`, "the stop points"). The sheet needs the same rule. The stop point lies on the outline of the sheet, so no walk is necessary.
+
+## AF-493 — the loss of a texture does not know that the surface is dark or behind glass
+
+**Kind:** a file that is larger than it must be · the export (`raster_budget::loss`) · 2026-12-31
+
+**STATUS — OPEN.** Found with `aitna export glb aitna/eval/programs/glass_paperweight.aitna --texture-detail high`.
+
+The export measures the detail that a viewer loses, and gives a larger raster to a material that loses much. The felt below the paperweight
+has a bump of 0.15 noise, and its raster loses 4.6 of 255 at 1024 px. So `high` gives it 2048 px, and the file goes from 2.3 to 9.4 MB. In a render, near
+or far, I find no difference: the felt is almost black, and it lies behind glass.
+
+- For a bump, the measure compares the light that a WHITE surface sends back. The base colour of the felt is 0.02, so the light that
+  differs is about 2 % of that.
+- The measure sees each surface with nothing in front of it.
+
+**Proposed fix.** Weigh the loss by what the surface can show. For a bump: the diffuse part times the luminance of the base colour, and the gloss as it is
+now. For a surface behind another part: times the transmission of what covers it from each of a few directions, which needs a
+ray for each point. The first one is a small change and answers this case. It also changes sizes at `standard`, so it needs a ruling and new pictures.

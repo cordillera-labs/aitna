@@ -2770,7 +2770,7 @@ fn cmd_export(args: &[String]) -> ExitCode {
         if let Some(line) = budget_line(&report["texture_bake"], &built.timings()) {
             println!("{line}");
         } else if args.has("--texture-detail") {
-            println!("--texture-detail changes nothing here: no pattern of the model is baked on a solid");
+            println!("--texture-detail changes nothing here: the model has no pattern through a solid. An image, and a pattern that repeats on a surface, keep their size");
         }
     }
     ExitCode::SUCCESS
