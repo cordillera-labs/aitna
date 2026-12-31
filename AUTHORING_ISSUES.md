@@ -8748,8 +8748,8 @@ parts that move. One compile could give those poses at all keys too, because eac
 **Kind:** a cut that is narrower than its source says, or that folds the wall, with a message · both kernels · the limit of the repair of
 AF-312 (2026-12-31)
 
-**STATUS — the seams are FIXED (2026-12-31), DECISIONS "A cut takes the whole of a seam". The corner rule and the end of a selection are
-OPEN.** The review gives `W-CUT-WIDE` or `W-CUT-NARROW` for each open case.
+**STATUS — the seams are FIXED (2026-12-31), DECISIONS "A cut takes the whole of a seam". Four cases are OPEN,
+below.** The review gives `W-CUT-WIDE` or `W-CUT-NARROW` for each open case.
 
 Measured on 600 random solids: two or three bodies, turned at random, with a random cut of 1 to 20 mm.
 
@@ -8759,7 +8759,8 @@ Measured on 600 random solids: two or three bodies, turned at random, with a ran
 | 207 | gives a message: two parts of the new outline of one wall meet, so there is no room. The largest width that fits is built |
 | 43 | gives a message: a straight edge vanishes, so there is no room |
 | 95 | gives a message, because of the corner rule below |
-| 34 | gives a message, and the reason is not known. 10 of them fold a face |
+| 9 | gives `W-CUT-WIDE`: the cut keeps the whole width and folds a face (OPEN 3) |
+| 25 | gives a message with the width that is built, and the reason is not known (OPEN 4) |
 
 "No room" is measured, and not read from the message: at the width that is built, two parts of the outline are nearer than half of it.
 In the 460 solids with a message after AF-312, 195 were built with less than 1 % of their width. Now there are 51.
@@ -8791,7 +8792,17 @@ middle of the wall. `Sheets` (`bevel/sheet.rs::join`, `aitna/bpy/sheet.py`) refu
 **Proposed fix.** The plain cut has a rule for this corner: each face goes to the farther of two stop points on the sharp edge
 (`bevel.rs`, "the stop points"). The sheet needs the same rule. The stop point lies on the outline of the sheet, so no walk is necessary.
 
-**OPEN 3: not explained.** Two of the 34. The message says that a face has no room, and no two parts of the outline meet:
+**OPEN 3: a cut that folds a face keeps the whole width.** The message names the largest width that fits, and the kernel does not build it.
+In this program the post is 1.8 mm from the edge of the block. The message gives 0.000874, and the round has 0.013 with a fold:
+
+```
+(cube((0.2246, 0.1839, 0.1256)) ∪ (cyl(0.0661, 0.2645) |> move((-0.0001, 0.0241, 0.0205)))) |> round(0.013)
+```
+
+**Proposed fix.** Build the width that the message names, as `W-CUT-NARROW` does. `sheet::widest` finds it already. This changes what
+`W-CUT-WIDE` says, and its page and tests (AF-216) with it.
+
+**OPEN 4: not explained.** Two of the 25. The message says that a face has no room, and no two parts of the outline meet:
 
 ```
 (cube((0.2994, 0.1385, 0.0609)) ∪ (sphere(0.0758) |> rotx(1.3351) |> move((-0.0345, -0.0634, -0.028)))) |> round(0.0072)
