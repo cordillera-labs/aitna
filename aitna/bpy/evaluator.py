@@ -505,6 +505,7 @@ class Env:
                 env.clocks_at = clocks
                 scopes += [env.outer, *env.modules.values()]
         self.cache: Dict[str, Any] = {}
+        self._recorded: set = set()     # the `let`s that hold an instance, with a record in them
         self._tex = None              # the file's decode elaboration, built on demand
         self.locals: List[Dict[str, Any]] = []
         # ids of the easing-word `Name` nodes at an Ease position of the `ease:`
@@ -587,6 +588,8 @@ class Env:
         if name in self.params:
             return self.params[name]
         if name in self.cache:
+            if name in self._recorded:
+                self._record_again(name)
             self._note_dep(name)
             own = self.unit_mids.get(name)
             return _own_materials(self.cache[name], own) if own else self.cache[name]
@@ -670,6 +673,28 @@ class Env:
                 self._seat_hosts = {}
         return self._seat_hosts.get(name)
 
+    def _record_again(self, name: str):
+        """Run a kept `let` one more time for its instance records (AF-485). The value holds
+        instances of a shape, and a kept value runs no call, so the second copy that reads
+        the name had no record. The value itself and each material id stay those of the first run."""
+        c = _irec.active()
+        if c is None or not c.segments or name in self._resolving:
+            return
+        keep = self.cache[name], self.deps.get(name), self.unit_mids.get(name)
+        shared, minted = set(self._shared_mids), len(_MID_LOG)
+        try:
+            self._resolve_def(name)
+        finally:
+            self.cache[name] = keep[0]
+            for table, old in ((self.deps, keep[1]), (self.unit_mids, keep[2])):
+                if old is None:
+                    table.pop(name, None)
+                else:
+                    table[name] = old
+            self._shared_mids.clear()
+            self._shared_mids.update(shared)
+            del _MID_LOG[minted:]
+
     def _resolve_def(self, name: str):
         if name in self._resolving:
             raise EvalError(f"cyclic definition '{name}'")
@@ -687,6 +712,8 @@ class Env:
         # can have the name of something that the definition reads.
         callers, self.locals = self.locals, []
         minted = len(_MID_LOG)
+        c = _irec.active()
+        seen = c.seen if c is not None else 0
         try:
             if isinstance(st, A.ParamStmt):
                 val = self.params.get(name)
@@ -698,6 +725,8 @@ class Env:
                 if isinstance(val, FnVal):
                     _refuse_callable_head("let", name)
                 self.cache[name] = val
+                if c is not None and c.seen != seen and getattr(val, "rig", None) is not None:
+                    self._recorded.add(name)
                 own = self._unit_mids(val, minted)
                 if own:
                     self.unit_mids[name] = own

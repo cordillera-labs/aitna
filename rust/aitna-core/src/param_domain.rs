@@ -65,7 +65,7 @@ pub(crate) fn fault_of(kind: Option<&str>, domain: &Bounds, v: &Num) -> Option<S
     match domain {
         // the kind says no more than the choices when each of them has the kind
         Bounds::Choice(items) if items.iter().all(|x| fault(kind, &Bounds::Free, *x).is_none()) => {
-            return fault(kind, domain, crate::link::one_of(v, items, SLACK));
+            return fault(kind, domain, crate::tape::one_of(v, items, SLACK));
         }
         Bounds::Choice(_) => return fault(kind, domain, v.f()),
         Bounds::Range(a, b) => {
@@ -80,12 +80,12 @@ pub(crate) fn fault_of(kind: Option<&str>, domain: &Bounds, v: &Num) -> Option<S
     if is(&["length"]) {
         lo = lo.max(-SLACK);
     }
-    fault(kind, domain, crate::link::within(v, lo, hi))
+    fault(kind, domain, crate::tape::within(v, lo, hi))
 }
 
 /// The text of the refusal of one param.
 pub(crate) fn param_text(shape: &str, param: &str, v: f64, why: &str) -> String {
-    let shape = crate::picks::plain(shape);
+    let shape = crate::vocab::plain(shape);
     format!("param `{param}` of shape `{shape}` is {}, but {why}", shown(v))
 }
 
@@ -106,7 +106,7 @@ pub(crate) fn where_reads<'a>(body: &'a [Stmt], e: &Expr) -> Vec<&'a str> {
 /// The text of the refusal of a `where`.
 pub(crate) fn where_text(shape: &str, values: &[(&str, f64)]) -> String {
     let all: Vec<String> = values.iter().map(|(n, v)| format!("{n} = {}", shown(*v))).collect();
-    let shape = crate::picks::plain(shape);
+    let shape = crate::vocab::plain(shape);
     format!("a `where` of shape `{shape}` is false at {}", all.join(", "))
 }
 
