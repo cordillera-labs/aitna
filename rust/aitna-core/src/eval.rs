@@ -157,9 +157,7 @@ pub struct Mark {
 }
 
 impl Mark {
-    /// `ChartedMark.positions` (`evaluator.py:58`): `self.anchors if self.anchors
-    /// else [(self.u, self.v)]` — note the PYTHON TRUTHINESS, so an empty anchor
-    /// list falls back to the scalar anchor rather than yielding no positions.
+    /// `ChartedMark.positions`: the anchors of a layout, which can be none, or the one anchor.
     fn positions(&self) -> Vec<(f64, f64)> {
         self.anchors.clone().unwrap_or_else(|| vec![(self.u, self.v)])
     }
@@ -167,8 +165,7 @@ impl Mark {
     /// `ChartedMark.instances` (`evaluator.py:60`): one fully-resolved
     /// single-anchor mark per position — `(kind, params, u, v, θ)` all pinned.
     /// A UNIFORM distribution reuses `(kind, params)`; a varying one reads its
-    /// per-anchor `variants`. `thetas`/`variants` are read under the same Python
-    /// truthiness (an empty list behaves as `None`). The turn of the copy — that of its layout,
+    /// per-anchor `variants`. An empty list of these two behaves as `None`. The turn of the copy — that of its layout,
     /// or the one that stands it upright — turns the whole shape, so it turns `at` too.
     pub fn instances(&self, ch: &crate::chart::Chart) -> Vec<Mark> {
         let pos = self.positions();
