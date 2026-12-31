@@ -2181,7 +2181,7 @@ fn compile_body<'a>(
         joints,
         instances,
         edges,
-        finishes: canonical_material_ids(finishes),
+        finishes: canonical_material_ids(finishes, &part_ids),
         breaks: resolved_breaks(breaks, &part_owners)?,
         skips,
         // The overlay is a CALLER's opt-in, collected in a side channel and
@@ -2190,6 +2190,52 @@ fn compile_body<'a>(
         // build's collector, under the enclosing copy's path.
         instance_records: Vec::new(),
     })
+}
+
+/// `_label_in_place`: the label of a material that no `let` and no `fn` makes, from the part that
+/// finish `i` paints: `lid_finish`, and `lid_inside` for the filling under another finish. `all` has
+/// the first part. The faces of a relief have no part in the target: `relief_finish`.
+fn label_in_place(finishes: &[Value], i: usize, ids: &[String], mid: &Value) -> String {
+    let covers = |f: &Value| f["covers"].as_bool() == Some(true);
+    let (f, over) = (&finishes[i], finishes.get(i + 1));
+    // a material of a list can be both: it fills one copy and is what you see of it
+    let seen = |o: &Value| o["material"]["mid"] == *mid || o["cycle"].as_array().into_iter().flatten().any(|m| m["mid"] == *mid);
+    let fills = !covers(f) && over.is_some_and(|o| covers(o) && o["target"] == f["target"] && !seen(o));
+    let part = match (f["target"][1].as_str(), ids.first()) {
+        (Some(p), _) if !p.is_empty() => p,
+        (_, Some(first)) if f["target"][0] == "all" => first,
+        _ => "relief",
+    };
+    format!("{}{}", part.replace("::", "__"), if fills { "_inside" } else { "_finish" })
+}
+
+/// `label_materials`: one `label` for each `mid`, and none where the author wrote a `name:`. The
+/// first finish that has the material gives it: what `eval::called` found, or else a part.
+fn label_materials(finishes: &mut [Value], ids: &[String]) {
+    let mut seen: HashMap<String, Option<String>> = HashMap::new();
+    for i in 0..finishes.len() {
+        let entries = finishes[i]["cycle"].as_array().map_or(0, Vec::len);
+        for k in 0..=entries {
+            // the first is `material`, and the others are the entries of the list
+            let m = if k == 0 { &finishes[i]["material"] } else { &finishes[i]["cycle"][k - 1] };
+            if !m.is_object() {
+                continue;
+            }
+            let text = |k: &str| m[k].as_str().filter(|s| !s.is_empty()).map(str::to_string);
+            let of_program = || text("label").unwrap_or_else(|| label_in_place(finishes, i, ids, &m["mid"]));
+            let label = seen
+                .entry(text("mid").unwrap_or_default())
+                .or_insert_with(|| text("name").is_none().then(of_program))
+                .clone();
+            let f = &mut finishes[i];
+            let m = if k == 0 { &mut f["material"] } else { &mut f["cycle"][k - 1] };
+            let Some(m) = m.as_object_mut() else { continue };
+            match label {
+                Some(l) => m.insert("label".to_string(), json!(l)),
+                None => m.remove("label"),
+            };
+        }
+    }
 }
 
 /// `finishes` with every `MaterialDef.mid` rewritten to its CANONICAL form.
@@ -2204,7 +2250,7 @@ fn compile_body<'a>(
 /// `material` before its `cycle` entries.
 ///
 /// See `spec/aitna_asset_ir.md` § "Material identity".
-fn canonical_material_ids(finishes: Vec<Value>) -> Vec<Value> {
+fn canonical_material_ids(finishes: Vec<Value>, ids: &[String]) -> Vec<Value> {
     // Only the OUTERMOST compile canonicalizes. A sub-shape compile's finishes ride
     // into the parent's manifest, where the parent numbers them; numbering them
     // here first would give every copy the same `m0`, `m1`, … and merge materials
@@ -2212,6 +2258,8 @@ fn canonical_material_ids(finishes: Vec<Value>) -> Vec<Value> {
     if crate::eval::mid_depth() > 1 {
         return finishes;
     }
+    let mut finishes = finishes;
+    label_materials(&mut finishes, ids);
     let mut seen: HashMap<String, String> = HashMap::new();
     let mut canon = |m: &mut Value| {
         let Some(obj) = m.as_object_mut() else { return };
@@ -6798,6 +6846,11 @@ pub(crate) fn eval_material_geo(expr: &Expr, env: &mut Env) -> Result<Option<Geo
                     // entry mints its OWN `mid` — four finishes over one texture are
                     // four materials, exactly as the reference's four datablocks.
                     let mid = crate::eval::mint_material_id(expr.span);
+                    // A texture with a name gives it to the material: `finish wall with: tiles`.
+                    let label = match &expr.kind {
+                        ExprKind::Name(n) | ExprKind::Field(_, n) => json!(crate::picks::plain(n)),
+                        _ => Value::Null,
+                    };
                     // Every other channel is OMITTED, so it holds `null` (`∅`).
                     Some(Geo::MaterialDef {
                         base_colour: tex,
@@ -6815,6 +6868,8 @@ pub(crate) fn eval_material_geo(expr: &Expr, env: &mut Env) -> Result<Option<Geo
                         mid,
                         density: Value::Null,
                         inside: None,
+                        label,
+                        held: false,
                     })
                 }
                 _ => None,

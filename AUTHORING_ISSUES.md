@@ -7994,3 +7994,12 @@ needs `roughness`. The same call of a local `fn` is `E-ARG`.
 the imported ones: the kind of the thing, the missing, unknown and double arguments, the sorts, the count and vector
 rules and the result of the `fn`. A generated test writes each case one time local and one time imported, and wants
 the same codes.
+
+## AF-454 — a material has no name in the exported file
+
+**Kind:** a name of the program is lost · both kernels · found with the robotics work and the standard library (2026-12-30)
+
+**STATUS — FIXED (2026-12-31), DECISIONS "An exported material has the name that the program gives it".**
+
+`finish leg with: mat.brushed_steel` gave the material `aitna_finish.003` in the GLB, and `name: null` on the wire. One more finish gave
+each later material another number, so no script could find a material. Only `name:` helped, and 21 of 228 programs had it.

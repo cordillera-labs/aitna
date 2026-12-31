@@ -29,14 +29,18 @@ gate = shape {
 |---|---|
 | `part arm` | a node `arm` with one mesh |
 | `joint open` | a node `open` above the node of the part. Its origin is the pivot, so a script can turn the gate |
-| `material(name: "ArmRed", …)` | a material `ArmRed`. With no `name:`, it gets a number |
+| `material(name: "ArmRed", …)` | a material `ArmRed` |
+| `let arm_red = material(…)`, `mat.brushed_steel` | a material `arm_red`, `brushed_steel`: the name in the program |
+| `finish arm with: material(…)` | a material `arm_finish`, from the part |
 | `animate` | the clip `loop`, and `once` for what plays one time: see [Clips](clips.md) |
 | a part with no `finish` | the neutral material `aitna_clay` |
 
 ## Rules
 
 - **`+Y` is up in the file**, as glTF wants. The front of the model, `+Y` in Aitna, is `-Z` there. The unit stays the metre.
-- **Give each material a `name:` that a person will look for**, and each part a name that a script can use.
+- **Put a material in a `let` with a name that a person will look for**, and give each part a name that a script can use. With `name:` the name in
+  the file is not the name in the program.
+- Two materials with one name stay two: the second one is `steel.001`. `steel(0.3)` and `steel(0.6)` are such a pair.
 - **All that one `part` holds is one mesh.** The copies of a `linear` in one part are one mesh too. If a script must move each copy alone, give each copy a joint.
 - A pattern becomes a picture in the file: see [Textures in the file](textures.md).
 - The export stops when the source has an error, when a part is empty, or when a picture does not load. `--allow-partial` writes the other parts, and `--force`

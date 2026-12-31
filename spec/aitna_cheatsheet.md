@@ -1717,6 +1717,8 @@ and a `finish` block reads as the paint list.
 # The keys are spelled `colour`:
 # `base_color:` and `colors:` are `E-ARG`, and the message names the new key.
 let steel: Material = material(base_colour:(0.55,0.58,0.62), metallic:1.0, roughness:0.3)
+# In a GLB a material has the name that it has here: `steel`, and `mat.brushed_steel` is `brushed_steel`. One that you
+# write in the finish has the name of its part, `lid_finish`. `name: "Steel A"` gives another name.
 let scuffed: Material = material(base_colour:(0.6,0.62,0.65), metallic:0.9,
   roughness:(texture(pattern:noise, scale:16, range:(0.35,0.6))),  # grayscale drives roughness
   normal:(texture(pattern:noise, scale:16, range:(0,0.25))))       # and a bump on the normal

@@ -6726,6 +6726,24 @@ holds, or no file is written. `--allow-partial` does not change that.
 large size, a very large strength of a light), and a viewer shows an empty scene with no reason. The checker and the build still refuse
 the cases that they know, because there the message names the expression.
 
+## An exported material has the name that the program gives it (RULED by the user, 2026-12-31)
+
+"Materials should always be getting their actual names." A material with no `name:` was `aitna_finish.004` in the GLB (AF-454), also
+one of the standard library. It now has the name of the `let` or the `fn` that makes it: `brushed_steel`, `oak`, `file_red`.
+`spec/aitna_asset_ir.md`, "Material identity", has the rule.
+
+- **The outermost name wins.** `brushed_steel` calls `brushed`, which calls `material`. The author wrote `brushed_steel`.
+- **A second name changes nothing.** `let b = a` is one material with two names, and one material has one slot. So the slot has the name
+  that makes the material. A material of the library that is a `fn`, such as `mat.walnut`, is new at each use, so `let top = mat.walnut`
+  is `top`.
+- **A material in a finish has the name of its part,** `lid_finish`. It has no name of its own.
+- **`label` is a field beside `name`.** `name` is what the author states, and the naming law compares it. The label is the one place where
+  a `let` round an expression changes a file, so the law leaves it out.
+- **The plain name goes to a material that has a face.** Before, a finish that another one covers took `aitna_finish`, and the file
+  began at `.001`.
+
+**What it costs.** A script that looks for `aitna_finish.004` finds nothing. That number changed with each new finish.
+
 ## A number can have an exponent (RULED 2026-12-30)
 
 `1e-05` is a number (AF-445). Before, it was a parse error.
