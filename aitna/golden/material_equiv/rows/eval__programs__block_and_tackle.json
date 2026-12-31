@@ -1,0 +1,8 @@
+{
+  "baked": "1953c5f3b9737ec9:baec73050f50848b54e77561ee918a3b8f126beb81134029fbe7eb91098888e8",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "baec73050f50848b54e77561ee918a3b8f126beb81134029fbe7eb91098888e8",
+  "rel": "aitna/eval/programs/block_and_tackle.aitna"
+}

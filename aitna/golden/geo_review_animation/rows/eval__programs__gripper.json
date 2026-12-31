@@ -1,0 +1,8 @@
+{
+  "baked": "cadecca39341b445:7ca54571a21b02db722bb8960243a9b6b0233f82352ebe0c1b2afd5d61eab131",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "7ca54571a21b02db722bb8960243a9b6b0233f82352ebe0c1b2afd5d61eab131",
+  "rel": "aitna/eval/programs/gripper.aitna"
+}

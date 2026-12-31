@@ -7501,12 +7501,12 @@ class Checker:
             elif k in MATERIAL_TEX_CHANS:
                 if vt.sort not in (TEXTURE, "Any"):
                     self.err("E-SORT", f"material '{k}' must be a Texture, got {vt.sort}", v)
-            elif k in MATERIAL_SCALAR_TEX_CHANS and vt.sort == TEXTURE:
-                pass    # roughness/metallic driven by a grayscale Texture over the chart
+            elif k in MATERIAL_SCALAR_TEX_CHANS | {"alpha"} and vt.sort == TEXTURE:
+                pass    # a grayscale Texture; `alpha:` of a mark alone (`_check_mark_alpha`)
             else:   # numeric channels
                 if vt.sort != "Any" and vt.sort not in NUMERIC:
-                    kind = ("a number or a Texture" if k in MATERIAL_SCALAR_TEX_CHANS
-                            else "a number")
+                    kind = ("a number or a Texture"
+                            if k in MATERIAL_SCALAR_TEX_CHANS | {"alpha"} else "a number")
                     self.err("E-SORT", f"material '{k}' must be {kind}, got {vt.sort}", v)
                 if k == "density" and (c := self._const(v)) is not None:
                     fault = vocab.density_fault(c)
@@ -7856,6 +7856,7 @@ class Checker:
         ones = [replace(st, target=t, material=m) for t, m in entries]
         any(self._check_pitch_mapping(one) for one in ones)      # one message for the list
         any(self._check_frame_mapping(one) for one in ones)
+        any(self._check_mark_alpha(one) for one in ones)
         # a `finish` on a charted mark resolves one of two ways (§3.9), neither a
         # static error: a RAISED mark (some emboss/engrave targets it) paints its
         # relief faces through boolean provenance; an UN-RAISED mark paints a flush
@@ -7962,24 +7963,55 @@ class Checker:
             return True
 
     def _check_frame_mapping(self, st: A.FinishStmt):
-        """A leaf with `frame:` or `stretch:` is a field in space. `uv:chart` and a flush
-        decal (a mark that no `emboss` or `engrave` raises) read a pattern in 2-D, where
-        neither has a meaning. The walk is that of `_check_pitch_mapping`."""
-        name = st.target.id if isinstance(st.target, A.Name) else None
-        decal = (name is not None and self._charted_binding(name) is not None
-                 and not any(isinstance(s, A.ReliefStmt) and isinstance(s.target, A.Name)
-                             and s.target.id == name for s in self._sd.body))
-        if st.material is None or not (st.uv == "chart" or decal):
+        """A leaf with `frame:` or `stretch:` is a field in space. `uv:chart` reads a pattern in
+        2-D, where neither has a meaning. On a flush decal a leaf with a `frame:` reads the part
+        below, and a leaf with `stretch:` alone reads the mark, which has no normal to stretch
+        along. The walk is that of `_check_pitch_mapping`."""
+        if st.material is None:
             return
-        where = "a flat decal" if decal else "`uv:chart`"
-        fix = "" if decal else ", or use `uv:box`"
-        for key in ("frame", "stretch"):
+        if self._flat_mark(st):
+            leaf = self._pitch_leaf(st.material, 0, "stretch", "frame")
+            if leaf is not None:
+                self.err("E-ARG",
+                         f"the `stretch:` texture at line {leaf.line} is a field in space, but a "
+                         "flat decal reads a pattern along the surface. Give the texture a "
+                         "`frame:`, and it reads the part below the mark", st)
+                return True
+            return
+        for key in ("frame", "stretch") if st.uv == "chart" else ():
             leaf = self._pitch_leaf(st.material, 0, key)
             if leaf is not None:
                 self.err("E-ARG",
                          f"the `{key}:` texture at line {leaf.line} is a field in space, but "
-                         f"{where} reads a pattern along the surface. Remove `{key}:`{fix}", st)
+                         f"`uv:chart` reads a pattern along the surface. Remove `{key}:`, or use "
+                         "`uv:box`", st)
                 return True
+
+    def _flat_mark(self, st: A.FinishStmt) -> bool:
+        """Does `st` paint a flush decal: a mark that no `emboss` or `engrave` raises?"""
+        name = st.target.id if isinstance(st.target, A.Name) else None
+        return (name is not None and self._charted_binding(name) is not None
+                and not any(isinstance(s, A.ReliefStmt) and isinstance(s.target, A.Name)
+                            and s.target.id == name for s in self._sd.body))
+
+    def _check_mark_alpha(self, st: A.FinishStmt):
+        """A Texture for `alpha:` is E-SORT where the target is not a flat mark."""
+        v = None if self._flat_mark(st) else self._alpha_texture(st.material, 0)
+        if v is not None:
+            self.err("E-SORT", vocab.ALPHA_OF_A_MARK, v)
+        return v is not None
+
+    def _alpha_texture(self, e, depth: int):
+        """The first Texture that is the `alpha:` of a `material` that `e` reaches."""
+        if e is None or depth > 32:
+            return None
+        if isinstance(e, A.Name):
+            return self._alpha_texture(self._resolve_let_expr(e.id), depth + 1)
+        if isinstance(e, A.ListLit):
+            return next((v for it in e.items
+                         if (v := self._alpha_texture(it, depth + 1)) is not None), None)
+        v = e.named.get("alpha") if isinstance(e, A.Call) and e.head == "material" else None
+        return v if v is not None and self._infer_quiet(v).sort == TEXTURE else None
 
     def _chart_head(self, e, depth: int):
         if depth > 16:
@@ -7991,32 +8023,33 @@ class Checker:
             return e.head
         return None
 
-    def _pitch_leaf(self, e, depth: int, key: str = "pitch"):
+    def _pitch_leaf(self, e, depth: int, key: str = "pitch", but: str = ""):
+        """The first leaf with the argument `key` and without `but` that `e` reaches."""
         if e is None or depth > 32:
             return None
         if isinstance(e, A.Name):
             r = self._resolve_let_expr(e.id)
-            return None if r is None else self._pitch_leaf(r, depth + 1, key)
+            return None if r is None else self._pitch_leaf(r, depth + 1, key, but)
         if isinstance(e, A.ListLit):
             for it in e.items:
-                hit = self._pitch_leaf(it, depth + 1, key)
+                hit = self._pitch_leaf(it, depth + 1, key, but)
                 if hit is not None:
                     return hit
             return None
         if isinstance(e, A.Call):
             if e.head in ("texture", "pattern"):
-                return e if key in e.named else self._pitch_leaf(
-                    e.named.get("phase"), depth + 1, key)
+                return e if key in e.named and but not in e.named else self._pitch_leaf(
+                    e.named.get("phase"), depth + 1, key, but)
             if e.head in ("material",) + TEX_OP_HEADS:
                 # the texture of an `inside:` is a field in the part, whatever `uv:` says
                 for a in list(e.pos) + [v for k, v in e.named.items() if k != "inside"]:
-                    hit = self._pitch_leaf(a, depth + 1, key)
+                    hit = self._pitch_leaf(a, depth + 1, key, but)
                     if hit is not None:
                         return hit
         if isinstance(e, A.Bin) and e.op in ("+", "-", "*"):
             # the lifted ring operations (plan step 2) hold a texture tree too
             for a in (e.left, e.right):
-                hit = self._pitch_leaf(a, depth + 1, key)
+                hit = self._pitch_leaf(a, depth + 1, key, but)
                 if hit is not None:
                     return hit
         return None

@@ -94,7 +94,8 @@ fn a_cut_that_is_built_narrower_speaks() {
         (slot, "bevel(0.05)", None, false),
         (handle, "bevel(0.01)", None, false), // the cut passes the facet (AF-310)
         (notch, "bevel(0.01)", None, false),
-        (pipes, "round(0.01)", Some("0.000432"), true),
+        (pipes, "round(0.01)", None, false), // the outline of a whole wall moves (AF-312)
+        (pipes, "round(0.09)", Some("0.04986"), false), // the small pipe has a radius of 0.05
     ] {
         let msg = advisory("W-CUT-NARROW", &format!("let s = {solid}"), &format!("s |> {cut}"));
         assert_eq!(msg.is_some(), built.is_some(), "{solid} {cut}: {msg:?}");
@@ -107,17 +108,20 @@ fn a_cut_that_is_built_narrower_speaks() {
 }
 
 /// `W-CUT-WIDE` on a face with one outline (AF-312). The corner of the bar is 0.0009 from the
-/// end of a facet of the hub, and that facet goes on above and below the bar.
+/// end of a facet of the hub, and that facet goes on above and below the bar. A cut of all the
+/// edges moves the outline of the whole hub. A cut of the edges along Z alone ends at edges that
+/// stay sharp, and there the outline of each facet moves.
 #[test]
 fn a_cut_that_folds_a_face_speaks() {
     let bar = |h: &str, cut: &str| {
         advisory("W-CUT-WIDE", &format!("let s = cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, {h})) |> move((0.15, 0, 0)))"), cut)
     };
-    let msg = bar("0.12", "s |> round(0.01)").expect("the cut folds the hub");
+    let msg = bar("0.12", "s |> round(edges(s, direction: (0, 0, 1)), radius: 0.01)").expect("the cut folds the hub");
     assert!(msg.contains("corner at (0.0968, ") && msg.contains("room for 0.000899"), "{msg}");
-    assert!(bar("0.12", "s |> round(0.00091)").is_some());
+    assert!(bar("0.12", "s |> round(edges(s, direction: (0, 0, 1)), radius: 0.00091)").is_some());
+    assert_eq!(bar("0.12", "s |> round(0.01)"), None);
     // the two repairs of the message, and a bar that is as high as its hub
-    assert_eq!(bar("0.12", "s |> round(0.00089)"), None);
+    assert_eq!(bar("0.12", "s |> round(edges(s, direction: (0, 0, 1)), radius: 0.00089)"), None);
     assert_eq!(bar("0.2", "s |> round(0.01)"), None);
     let each = "(cyl(0.1, 0.2) |> round(0.01)) ∪ (cube((0.3, 0.05, 0.12)) |> round(0.01) |> move((0.15, 0, 0)))";
     assert_eq!(bar("0.12", each), None);

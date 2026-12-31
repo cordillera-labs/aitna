@@ -387,6 +387,7 @@ impl BuildSession {
                 a.src,
                 a.base_dir,
                 mesh_cache::realize_part_cached,
+                &Default::default(),
             ));
         }
         Ok(prof)

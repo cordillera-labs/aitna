@@ -1530,7 +1530,7 @@ class Env:
             emission_strength=num("emission_strength"),
             transmission=num("transmission"),
             ior=num("ior"),
-            alpha=num("alpha"),
+            alpha=scal("alpha"),
             normal=tex("normal"),
             flow=num("flow"),
             flow_width=num("flow_width"),
@@ -7559,7 +7559,7 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
     pnames = {s.name for s in sd.body if isinstance(s, A.ParamStmt)}
     all_parts = ({s.name for s in sd.body if isinstance(s, A.PartStmt)}
                  | set(subj_names.values()))
-    out = []
+    out, range_names = [], None
     for st in sd.body:
         if not isinstance(st, A.JointStmt) or st.name in dead_joint_names:
             continue
@@ -7772,7 +7772,8 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
             or (travel and closed and domain is not None
                 and abs((domain[1] - domain[0]) - 1.0) < 1e-6)
         if domain is None and dom is None and st.dof_expr is not None and not st.picked:
-            domain = _dof_range.dof_range(sd, env, fns, st.dof_expr, _domain_range)
+            range_names = range_names or _dof_range.Names(sd, fns)
+            domain = _dof_range.dof_range(range_names, env, st.dof_expr, _domain_range)
             domain = _scaled(domain, dof_scale) if domain is not None else None
         row = {"name": st.name, "dof": st.dof_name, "kind": st.jkind,
                "part": part, "pivot": pivot, "axis": axis,
@@ -7984,6 +7985,40 @@ def _cap_plane(env, host_ast, which):
         return None
     o, n, _tu, _tv = ch.sample(0.5, 0.5)
     return (o, n)
+
+
+def _wall_axis(geo):
+    """The direction of the axis of the first round wall of `geo`, for a selector of a wall that
+    states no `axis:` (`geom::wall_axis`). It goes through a `shell`, a `bevel` and a boolean too.
+    None when no operand is round."""
+    if isinstance(geo, G.Prim):
+        return (0.0, 0.0, 1.0) if geo.kind == "sphere" or geo.kind in _vocab.AXIS_PRIM_KINDS \
+            else None
+    if isinstance(geo, G.Revolve):
+        return {"x": (1.0, 0.0, 0.0), "y": (0.0, 1.0, 0.0)}.get(
+            getattr(geo, "axis", "z"), (0.0, 0.0, 1.0))
+    if isinstance(geo, G.Extrude):
+        return _wall_axis(geo.profile)
+    if isinstance(geo, G.Xf):
+        a = _wall_axis(geo.child)
+        return None if a is None else geo.mat.xform_dir(a)
+    if isinstance(geo, (G.Bevel, G.Shell)):
+        return _wall_axis(geo.child)
+    if isinstance(geo, (G.Group, G.Weld)):
+        return next((a for i in geo.items if (a := _wall_axis(i)) is not None), None)
+    if isinstance(geo, G.Op):
+        a = _wall_axis(geo.a)
+        return _wall_axis(geo.b) if a is None else a
+    return None
+
+
+def _wall_axis_of(env, on):
+    """`_wall_axis` of the value of the host `on`, or +Z."""
+    try:
+        a = _wall_axis(env.eval(on)) if env is not None and on is not None else None
+    except EvalError:
+        a = None
+    return (0.0, 0.0, 1.0) if a is None else a
 
 
 def _planar_plane(env, host_ast, N):
@@ -8239,6 +8274,14 @@ def _mark_expr(node, bindings, env):
     return refgraph.mark_call(node, bindings, lays_marks)
 
 
+def _check_mark_alpha(mats, tgt):
+    """E-SORT for a material whose `alpha:` is a Texture, where `tgt` is not a flat mark."""
+    if not (tgt[0] == "region" and tgt[2].get("decal")) \
+            and any(isinstance(m, G.MaterialDef) and isinstance(m.alpha, (G.TextureDef, G.TexOp))
+                    for m in mats):
+        raise EvalError(f"E-SORT: {_vocab.ALPHA_OF_A_MARK}")
+
+
 def _finish_target(node, parts: set, bindings: dict, env=None, reliefs=None) -> tuple:
     """Classify a `finish` target AST into a backend region descriptor. Selector
     geometry (normals/axes/boolean-provenance) is EVALUATED here so the realizer
@@ -8350,7 +8393,9 @@ def _finish_target(node, parts: set, bindings: dict, env=None, reliefs=None) -> 
                 # world-normal match; there is no host frame to reconcile.
                 sel = {"kind": "normal", "normal": N, "family": False}
             elif region == "lateral":
-                ax = _sel_vec(env, node.named["axis"]) if "axis" in node.named else (0.0, 0.0, 1.0)
+                # with no `axis:`, the axis of the host, as the chart of a mount has it (AF-483)
+                ax = (_sel_vec(env, node.named["axis"]) if "axis" in node.named
+                      else _wall_axis_of(env, on))
                 _fc = node.named.get("facing")
                 # `facing:inward|outward` filters the realized wall faces by whether their
                 # normal points toward or away from the axis — so it isolates the bore wall of
@@ -8520,6 +8565,7 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
                 span = (st.line, st.col, st.end_line, st.end_col)
                 # `spans` is the serialized half of the identity — see
                 # `_mark_relief_region` and DECISIONS 2026-08-15
+                _check_mark_alpha([mat], ("", None))
                 stub = G.MeshData(spans=[span])
                 stub._prov = span
                 tgt = ("region", None, {"kind": "provenance", "geo": stub})
@@ -8541,6 +8587,7 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
             look = [replace(m, inside=None) for m in mine]
             with _irec.suspended():
                 tgt = _finish_target(node, parts, bindings, env, reliefs)
+            _check_mark_alpha(look, tgt)
             body = _body_of(st, tgt, mine, _entries)
             if body:
                 # two finishes: the inside fills the part, and `with:` covers it

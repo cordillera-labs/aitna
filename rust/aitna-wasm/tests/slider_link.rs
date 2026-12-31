@@ -467,6 +467,8 @@ fn what_a_program_cannot_say_refuses_the_slider() {
          "part b = cube((0.1, 0.1, 0.1)) |> move((0, 0, 1))\n finish b with: material(base_colour: (hash(p), 0.5, 0.5), metallic: 0, roughness: 0.4)"),
         ("the alpha of a decal that shows nothing now",
          "surface m = quad(0.3, 0.3) on (planar(normal: (0, 0, 1)) on base) @ center\n finish m with: material(base_colour: (1, 0, 0), alpha: max(0, p - 0.5))"),
+        ("the wear of a decal",
+         "surface m = quad(0.3, 0.3) on (planar(normal: (0, 0, 1)) on base) @ center\n finish m with: material(base_colour: (1, 0, 0), alpha: smoothstep(pattern(noise, pitch: 0.2, frame: frame(normal: (0, 0, 1))), 0.4, 0.4 + p))"),
     ] {
         let src = with(body);
         let l = linked(&src).unwrap_or_else(|| panic!("{what} does not build"));

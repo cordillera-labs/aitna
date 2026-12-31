@@ -402,7 +402,8 @@ faces from <halfspace>            the PLANAR face a `halfspace` cut — one sele
                                   face charts analytically, so a layout lands flush on the slope).
                                   A non-halfspace cutter can be finished but NOT mounted (no single
                                   planar face — cut with a `halfspace` to mount on the cut face).
-cylindrical(axis:(0,0,1)) on s    a native curved face (also conical / spherical)
+cylindrical on s                  a native curved face (also conical / spherical). The axis is that of `s`,
+                                  also when `s` is turned. `axis:` names another one: the bore of a box
 cap(at:end) on s                  the flat END cap of a profile-along-an-axis solid, by CONSTRUCTION
                                   (loft / open-rail sweep / sector `revolve` / extrude / cyl / cone /
                                   prism). at:start = the first profile / rail t=0 / θ=0 / base; at:end
@@ -441,8 +442,10 @@ faces(s, normal:(0,0,1))          a face family (faces(normal:(0,0,1)) from X / 
                                   round wall WHOLE when it looks that way anywhere (the bore of a block too).
 ribbon.left_rail                  a named boundary edge of a swept/lofted/revolved Surface
 s @ center                        a parameter-robust anchor point of a Solid (also @ axis)
-s |> bevel(SEL, radius:r)         chamfer just SEL (Path|Group); bevel(r) alone = all edges
-s |> round(SEL, radius:r)         round just SEL; round(r) alone = all edges. `round` is an exact ARC,
+s |> bevel(SEL, radius:r)         chamfer just SEL (Path|Group); bevel(r) alone = each edge that turns
+                                  by more than 40°. The seam of two curved bodies that gets flatter on
+                                  its way is cut over its whole length when a part of it is over 40°
+s |> round(SEL, radius:r)         round just SEL; round(r) alone = the same edges as bevel(r). An exact ARC,
                                   so it takes no count of faces (`segments:` on it is E-ARG).
                                   A turn after the cut carries it: `post |> bevel(e, radius:0.02) |>
                                   rotx(0.25◌)`, with `e = (∂ (planar(normal:(0,0,1)) on post)) ∩
@@ -1058,6 +1061,15 @@ engrave medal depth:0.01 with:hazard_red          # recess + paint in one line (
   finish tag with:texture(image:"logos/reactor.png")   # an imported picture / logo
   ```
   `alpha: 0.5` in the material of a decal lets half of the host show through.
+  **A decal wears with the paint below it.** `alpha:` of a decal takes a Texture. A pattern with a `frame:`
+  reads the PART, on the paint and on the decal, so one `let` wears both at the same places:
+  ```
+  let grain: Frame = frame(origin: (0, 0, 0), normal: (0, 0, 1))
+  let wear: Texture = smoothstep(pattern(noise, pitch: 0.09, frame: grain), 0.5, 0.56)
+  finish hull with: material(base_colour: mix(blue, metal, mask: wear))
+  finish tag with: material(base_colour: yellow, alpha: 1 - wear)
+  ```
+  A pattern with NO `frame:` on a decal reads the decal itself. On a part `alpha:` takes a number (`E-SORT`).
   The decal composites OVER whatever the face already carries (its finish, or
   bare clay), and stacked decals layer in source order. Metric hosts only (flat
   face / cap / cylinder wall), same as relief: a decal on a cone, a sphere, a loft or a
@@ -1814,8 +1826,8 @@ let glow:  Material = material(base_colour:(0.9,0.4,0.1), emission:(1,0.4,0.1), 
 # and `pattern(…)`. Bands that lie flat, one every 2 cm:
 #   texture(pattern:wave, pitch:0.02, frame:frame(normal:(0,0,1)))
 # With `pitch:` the frame's origin moves the pattern too. With `scale:` only its directions
-# count. An image, a flat decal and a finish with `uv:chart` take no `frame:` or `stretch:`
-# (`E-ARG`): they are flat.
+# count. An image and a finish with `uv:chart` take no `frame:` or `stretch:` (`E-ARG`): they
+# are flat. On a flat decal a pattern with a `frame:` reads the part below, and `stretch:` needs one.
 # `stretch:25` makes a solid pattern 25 times LONGER along that normal: a fibre, a brush mark.
 # `phase:` moves the bands of a `wave` or of `rings` by a scalar field or a number, 1 for one
 # whole band (another pattern is `E-ARG`). A noise there makes the bands wander: wood, marble.
@@ -2485,13 +2497,12 @@ The `seed` you feed is a DISCRETE build knob (it picks an arrangement at build),
 NOT an animatable channel. A `seed:` is a whole number of 0 or more, as a count is: `param k: index in 0..9 = 0`
 and `seed: 2 * k + 1`. A `ratio` or `0.5` is E-ARG.
 
-**Mesh quality is a RENDER flag, not source.** `blender -P render.py -- FILE OUT
---quality preview|standard|fine [--tess-scale F]` (and `transpile.py`'s
-passthrough) picks how densely the Blender backend TESSELLATES a curved
-surface for meshing. It cannot change geometry: a Path value means its exact
-pieces (line/arc/cubic), and `--quality` only scales how many mesh facets the
-realizer samples them into. Placement, extents, `@ t`, and the wire read the
-pieces directly and never see this flag — the same asset at `preview` and
-`fine` compiles to byte-identical IR; only the mesh vertex count moves. There
-is no source-level spelling for this — it is not a shape param, and no
-`.aitna` construct reads it.
+**Mesh quality is a flag of the output, not source.** `aitna export glb FILE --quality
+low|standard|high` says how near the triangles of the file are to the exact curves: `low` allows
+0.02 % of the size of the model, `high` 0.005 %, and `standard`, the default, has fixed counts.
+Blender takes the same names, `blender -P render.py -- FILE OUT --quality low|standard|high
+[--tess-scale F]` (and `transpile.py`), as a factor of the fixed counts: 0.5, 1 and 2. It cannot
+change geometry: a Path value means its exact pieces (line/arc/cubic), and the flag only says how
+many points of them the mesh gets. Placement, extents, `@ t`, and the wire read the pieces
+directly and never see this flag. There is no source-level spelling for this — it is not a shape
+param, and no `.aitna` construct reads it.

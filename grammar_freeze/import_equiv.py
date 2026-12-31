@@ -49,6 +49,7 @@ import tempfile
 
 from aitna.parser_postfreeze import parse as parse_post
 from aitna.checker import Checker
+from grammar_freeze.corpus import tested
 
 REPO = os.getcwd()
 DEFAULT_BIN = os.path.join("rust", "target", "debug", "aitna")
@@ -148,7 +149,7 @@ def main() -> int:
               "(set AITNA_RUST_BIN or build rust/target/debug/aitna)")
         return 0
 
-    files = sorted(glob.glob("aitna/**/*.aitna", recursive=True))
+    files = tested(sorted(glob.glob("aitna/**/*.aitna", recursive=True)))
     tmp = tempfile.mkdtemp(prefix="aitna_import_equiv_")
     try:
         written = materialize(files, tmp)

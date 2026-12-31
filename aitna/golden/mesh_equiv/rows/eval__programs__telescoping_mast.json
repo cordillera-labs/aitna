@@ -1,0 +1,8 @@
+{
+  "baked": "249a44106338c8d9:79e97870041e83e611d45347c827fce9280ecc0c4876802987bceaf50ef9cefe",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "79e97870041e83e611d45347c827fce9280ecc0c4876802987bceaf50ef9cefe",
+  "rel": "aitna/eval/programs/telescoping_mast.aitna"
+}

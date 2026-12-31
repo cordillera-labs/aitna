@@ -109,10 +109,11 @@ def input_hash(rel: str, stamp_value: str,
     imports, err = imports_of(abspath)
     if err is not None:
         return None, err
-    parts = [stamp_value.encode(), _sha256_file(abspath).encode()]
+    parts = [_sha256_file(abspath).encode()]
     for imp in sorted(imports):
         parts.append(_sha256_file(imp).encode())
-    return _sha256_bytes(*parts), None
+    # two parts, so that a tree can write the stamp one time and not in the row of each program (`corpus.write_index`)
+    return f"{stamp_value[:16]}:{_sha256_bytes(*parts)}", None
 
 
 def compute_hashes(rels: list[str], stamp_value: str,

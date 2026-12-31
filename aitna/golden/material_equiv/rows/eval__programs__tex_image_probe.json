@@ -1,0 +1,8 @@
+{
+  "baked": "1953c5f3b9737ec9:f4776e71ea63a66e354f89a1af11bea780963cfabbea78c6f56cda20e690798a",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "f4776e71ea63a66e354f89a1af11bea780963cfabbea78c6f56cda20e690798a",
+  "rel": "aitna/eval/programs/tex_image_probe.aitna"
+}

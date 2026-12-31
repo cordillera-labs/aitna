@@ -1,0 +1,24 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 15,
+  "ok": true,
+  "parts": [
+    "cap",
+    "cog",
+    "drum",
+    "funnel",
+    "head",
+    "knobs__0__leaf",
+    "knobs__1__leaf",
+    "knobs__2__leaf",
+    "plate",
+    "screws",
+    "strip",
+    "tubes"
+  ],
+  "pieces": 14,
+  "rel": "aitna/eval/programs/face_identity_probe.aitna",
+  "shape": "face_identity_probe",
+  "tier": "mechanism"
+}

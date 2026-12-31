@@ -2232,6 +2232,9 @@ replacing the named set.
 (D5 DONE-with-residue: the chart interior sampler stays fixed, narrowed in
 `TECH_DEBT.md` rather than closed; D6 DONE; riders 1, 4, 5 stay open).
 
+**Renamed 2026-12-31 (RULED by Alex).** The names are `low`, `standard` and `high`, the same words as `aitna export glb --quality`.
+They were `preview`, `standard` and `fine`. The text above has the old names.
+
 ## Tier-2 smooth-piece roots: exact isolation replaces the fixed `K = 16` split (2026-08-02)
 
 **Decision.** The seat inset's tier 2 (opsem §5.4) finds the roots of a smooth
@@ -4975,7 +4978,8 @@ as proposed. The plan holds the reasons; this entry is the record.
 - **S3.** A leaf may name its own coordinate with `uv:`, including `uv:solid`.
 - **S4.** A solid leaf takes `frame:` (a `Frame`). A directional pattern varies
   along the frame's normal. The default frame has normal `+X`, so today's
-  direction does not change.
+  direction does not change. (Since 2026-12-31 a leaf on a mark takes it too: "A mark wears with
+  the paint below it".)
 - **S5.** Three tiers: kernels on the wire, each with ONE Aitna-owned normative
   definition (not Blender's GPL code); a library in Aitna source; author code.
 - **S6.** A standard library under a language-owned import root, versioned with
@@ -6991,6 +6995,60 @@ The ruling: a fraction in `seed:` is a static error, "the same way it does for c
 - **For a param, the text names the sort first.** `floor(r)` of a share is 0 at each value but the last, so it is legal and does not help.
 - `hash(i, k)` and `rand(lo, hi, i, k)` stay as they are. Their arguments are inputs of a hash and have no slot `seed:`.
 
+## Conformance tests the kernels and not the models (RULED 2026-12-31)
+
+The user, 2026-12-31: "Compiler conformance testing is not meant to run on modeling at all, and should be fast even on
+compiler development, with an intentional deeper conformance job run periodically (daily? Our development pace is high
+enough that seems reasonable, weekly could be too long)". So there are three speeds:
+
+1. **A change of a model** runs no comparison with the reference kernel, and it moves no golden. `models.yml` runs our own
+   kernel on the changed models: checker, export, GLB validator, review, and the test of the model in `rust/aitna-cli/tests`.
+2. **A change of the compiler** compares the FIXED set: each program of `aitna/eval/programs` but the names in
+   `grammar_freeze/daily_only.txt`. Only the fixed set has goldens in the repository, and a golden is a contract for it alone.
+3. **Each day** `conformance-daily.yml` compares every program on `main`: the fixed set, `daily_only.txt` and the gallery.
+   The reference side lives in a store in the cache and not in the repository.
+
+`grammar_freeze/corpus.py` is the one place of the rule. `corpus.py --check` runs in the Python gate: a program is in the
+fixed set or in the daily run, a name in the list exists, and no golden belongs to a program outside the fixed set.
+
+WHY the models leave: the gallery took 62 % of the time of the eight gates, and it alone reached 677 of the 41,900 lines
+of `aitna-core`, 1.6 %. Each change of one model also cost a bake of the reference, up to an hour. A test
+program of more than 8 s left too, unless it holds a past difference that no short one holds. Five small programs hold
+differences that only a large model showed before: `face_identity_probe`, `nested_frames_probe`, `pick_probe`,
+`break_probe`, `rare_forms_probe`. The daily set reaches 351 lines of `aitna-core` that the fixed set does not.
+`solar_concentrator` stays, but not in the tier `mechanism`, where its reference takes 47 minutes (AF-255). The eight gates
+take 186 s on 4 cores, and they took 950 s.
+
+WHY the reference side of the daily run is baked and not trusted: the first full bake of the fixed set found a golden of
+`chain_probe` that was older than the reference kernel, and it hid a difference (AF-486). `--seed-cache` had recorded it as new.
+So a row of the index says which inputs its golden was really baked from (`baked`), and the daily run bakes a row where that is old.
+
+Five past differences have no program in the fixed set. Each was found at one placement in a large model, and nobody has written a
+small program that shows it. The daily run alone holds them, and a small program for one of them is welcome:
+
+- Blender's exact solver drops faces on some placements (`sensor_tower`; RESEARCH).
+- A turn breaks the coincident faces of a boolean (`octopod_strider`; RESEARCH).
+- A cutter whose mesh lines run along those of the skin leaves an open edge in Blender (`night_runner`; RESEARCH).
+- The Blender mesh folds a flat face when an operand has faces on one plane (`stewart_platform`; TECH_DEBT).
+- The first corner of a non-convex face can point the wrong way (`sensor_tower`; RESEARCH).
+
+What we pay: a difference that only a large model shows appears up to one day after the change, not in the pull request.
+A red daily run opens one issue with the programs and the commits since the last green run. Put a small program in
+`aitna/eval/programs` for each such difference, so that the pull request sees the next one. Do not add the model.
+
+A program that the daily run cannot compare is not green. The report names it, and `daily_known_gaps.json` gives the reason
+of each known one. A new one makes the run red.
+
+No gate measures time against a limit: a hosted runner is too uneven. `corpus.py --check` prints a warning for a program of
+the fixed set above 8 s, from the recorded times.
+
+### A release needs a green daily run on its tree (RULED 2026-12-31)
+
+The user, 2026-12-31: "yes, block releases until the daily run passes". `release-cli-deb.yml` publishes only when a green
+run of `conformance-daily.yml` exists for the same TREE. A promotion makes a new commit with the content of `main`, so the
+commits differ and the trees do not. With no such run the job stops and prints the command that starts one. It does not
+start one itself: the run can take hours, and a job that waits for it holds a second machine.
+
 ## A finish names its part by the id of the part (RULED 2026-12-31)
 
 The user: "yes to both, use the better rule for joint limits" (AF-431, AF-433).
@@ -7034,3 +7092,63 @@ refers to" (AF-311).
 - **A hull of curves and a soft blend** have no exact normals, so there each facet is still judged by itself.
 - **Open:** as geometry (`map`, `∂`), `normal:` takes flat faces only, and a curved wall is an error. The same principle can give the whole
   wall there too.
+
+## The quality of an export is one error, and `standard` is what an export was (RULED 2026-12-31)
+
+`aitna export glb --quality low|standard|high`. The design and the measurements are in
+[agent-plans/2026-12-31-export-quality.md](agent-plans/2026-12-31-export-quality.md).
+
+- **The error.** A facet of `low` is at most 0.02 % of the size of the model away from its curve, and one of `high` 0.005 %. `standard` is the
+  default and keeps the fixed counts, byte for byte. A count that the author wrote is form, and no quality changes it.
+- **The quality and the size of the textures are two options.** An automatic texture size reads the mesh, so `low` and `high` take the
+  sizes that `standard` chooses.
+- **A part that a quality would damage keeps `standard`,** and the report names it with the reason. Never a silent change.
+- **A contact of two parts counts when it is deeper than the error,** because the quality promises an error up to that. Two faces that come into one
+  plane flicker, so they count at each depth.
+
+## A cut moves the outline of a face of the shape (RULED 2026-12-31)
+
+The user said "start the bevel fix" to `agent-plans/completed/2026-12-30-exact-offset-of-a-cut.md`, after a picture of a lever: 20 mm asked, 10.6 mm
+built, and a thin strip that floats over the hub.
+
+- **A curved wall is one face.** A cylinder wall is a row of flat facets in the mesh. The outline that a cut moves is the one of the whole
+  wall, so it can go over the line between two facets.
+- **Both kernels do it (Q1 = a).** The reference has its own cut for this case, `aitna/bpy/sheet.py`, because Blender's bevel works on
+  facets. The other choices were a reference that is the worse picture, or a reference that needs the Rust binary.
+- **One pull request, not two (Q2).** The plan wanted the lever first and the crossing pipes later, because edges of the outline can vanish
+  there. A lever with a cut of 20 mm needs that too, and it is one rule: a step of a curve can vanish, a straight edge cannot.
+- **The new cut runs only where the plain cut has trouble** with a facet of a curve. Everywhere else the mesh is the one of before, to the bit.
+- **When the new outline does not fit,** the old cut and its message stay.
+
+## A mark wears with the paint below it (RULED 2026-12-31)
+
+The user: "The decal item is an easy yes" (AF-462).
+
+`alpha:` of a mark takes a Texture. On each channel of a mark, a pattern with a stated `frame:` reads the PART, at the point of the host
+below, and a pattern with no `frame:` reads the footprint of the mark. This lifts a part of ruling S4, which gave `frame:` to a SOLID
+leaf only: a mark refused it.
+
+- **The `frame:` says which space the author means.** A label with its own grain and a label that wears with the hull are both
+  common, and one mark can have both. So the choice is at the leaf, and not on the `finish` or on the channel.
+- **The alternatives:** `alpha:` that always reads the part needs no frame, but one channel then reads another coordinate than the others. A
+  word on the `finish` makes the whole mark read the part, and then no grain of its own is possible.
+- **`alpha:` of a part stays a number.** A part with holes in its cover is a question of its own: the order of the
+  transparent surfaces, and what is behind them.
+- **`stretch:` with no `frame:` on a mark is `E-ARG`:** it stretches along the normal of the frame.
+- The host of a mark is flat or a round wall, so each texel of the raster of a mark has ONE point of the part (`Host::point` in
+  `decal.rs`), and the raster holds the worn mark in each viewer.
+
+## A cut takes the whole of a seam (RULED 2026-12-31)
+
+The user, on pictures of three ends of a cut (it goes on round, it fades to zero, it stops with a face): "go with the whole seam for
+bevels" (AF-482).
+
+- **The rule.** A `bevel` or a `round` with no selector takes each edge that turns by more than 40°. The seam of two curved bodies can go
+  through 40° on its way. When the cut takes a part of a seam, it takes the whole of it, also where the seam is flatter than 40°.
+- **The 40° stay for every other edge.** A seam that is flatter over its whole length gets no cut.
+- **A seam is a chain of edges between the same two walls,** and a wall is a flat face or one smooth surface. The angle does not find it: a
+  wall with few facets turns more at a facet line than two bodies do that nearly touch.
+- **A selection does not grow.** `edges(…)` names whole edges of the shape already (AF-393), and a range `edge @ lo..hi` has its own stops.
+- **With no room, the kernel builds the largest width that fits,** and the message names the place. Before, it built the width at which the
+  first facet vanishes, and that was often under 1 % of the width.
+- **A clean cut goes before a wide one.** Where the old cut was wider but folded a face, the new one is narrower and has no fold.

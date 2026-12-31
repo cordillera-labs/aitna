@@ -13,7 +13,7 @@ struct Glb {
 
 fn export(src: &str, clips: Option<&str>, target: &str) -> Glb {
     let out = aitna_wasm::realize_glb_with_overlays(
-        src, "s.aitna", "", "{}", clips.map(String::from), Some(target.into()), None, None,
+        src, "s.aitna", "", "{}", clips.map(String::from), Some(target.into()), None, None, None, None,
     );
     let review: Value = serde_json::from_str(&out.review()).expect("a review");
     let b = out.glb();
@@ -234,7 +234,7 @@ s = shape {{
   joint j = slide lid to: (segment((0, 0, 0), (1, 0, 0))) -> q: ratio in 0..1 rest: 0
   clip legs__step = {{ animate j once period: 1 }}
 }}");
-    let out = aitna_wasm::realize_glb_with_overlays(&src, "s.aitna", "", "{}", None, None, None, None);
+    let out = aitna_wasm::realize_glb_with_overlays(&src, "s.aitna", "", "{}", None, None, None, None, None, None);
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     let why = review["error"].as_str().unwrap();
     assert!(
