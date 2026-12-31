@@ -36,9 +36,8 @@ BUILT: the fixed set of a pull request, `conformance-daily.yml`, `models.yml` an
 the kernels and not the models"). A full run with an empty store takes 2 h 50. The recorded times in
 `grammar_freeze/corpus_seconds.json` are those of our kernel; `corpus.py --record` writes new ones.
 
-**The focused set (branch `test/focused-set`).** The first step is BUILT (DECISIONS, "The fixed set is small programs"). Next: small
-programs for what nine slow programs still hold alone, first `solar_concentrator` (a `fn` that a clock reads, `clamp` of an ease, a
-finish that an animated param drives in a nested shape), `console` and `orbital_dock`. Then those nine go to the daily run too.
+**The focused set (branches `test/focused-set` and `test/small-language-programs`).** BUILT (DECISIONS, "The fixed set is small
+programs"). A repaired defect brings its small program with it. Four past differences still have none (DECISIONS, the list).
 
 ## 2026-12-31 — the detail of an export (branch `feat/two-details`)
 
