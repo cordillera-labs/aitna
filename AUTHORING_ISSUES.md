@@ -8430,6 +8430,52 @@ These ways to put a part on such a solid do not reach the difference, on a cylin
 **Proposed fix.** `_revolve_seat` reads `_meridian_pieces`, as the other readers of a meridian in `chart.py` do. Add a case to the
 twin tests that calls the two functions with a filled profile.
 
+## AF-480 — `to: (face @ (u, v))` on a curved host leaves the rim of a flat foot off the surface, with no message
+
+**Kind:** a silent gap · both checkers · found on `cyl(0.1, 0.2)` with a bar `cube((0.05, 0.12, 0.2))` (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** `I-SEAT-TANGENT` covers the `to:` side too, with the repair in the words of the author.
+
+| Written on `to:` | Depth | Rim of the foot |
+|---|---|---|
+| `(cylindrical(axis: (0, 0, 1)) on hub) at: (0.5, 0.5)` | 3.2 mm | on the hub |
+| `((cylindrical(axis: (0, 0, 1)) on hub) @ (0.5, 0.5))` | 0 | 3.1 mm off the hub |
+
+`@` gives a `Frame`, and a `Frame` names no host (opsem §5, "Seat inset"). That does not change. The advice comes when the `by:` face is flat
+and the host is known to give an inset: `cylindrical`, `conical`, `spherical`, or a convex `revolve` of a `segment` or a `polyline`. It looks
+through a `let`, an `anchor` and a port. When `by:` is projected too, one message has the two repairs. It is silent for a flat host, a
+bore, a `by:` that is a frame or absent, a face whose form the text does not show (a `catmull` profile), and a foot wider than the host.
+
+**A `joint` never sinks into its host.** It has no `at:` and refuses a Surface. The old advice told the author to pass the bare face in
+`by:`, and that changed nothing. The advice for a joint is now a fixed foot that `attach` seats, with the joint on the foot.
+
+**In the corpus:** `frigate` has three (28 mm, 23 mm and 14 mm at the rim). The two pods of `sensor_boom` lose the advice that they had:
+each pod is wider than the mast, so no repair can move it.
+
+**A side effect.** To read the size of a foot, `_static_aabb` now knows a `cube`. `I-HOLLOW` uses it too, and three false reports are gone
+(`booster_tile`, and two in `conveyor_tee`): there the inner cube goes through the outer one, and `shell` cannot make that.
+
+## AF-484 — a bevelled foot sinks as deep as the foot without the bevel
+
+**Kind:** geometry that no document states · both kernels · found with AF-480 (2026-12-31)
+
+On `hub = cyl(0.1, 0.2)`, `attach bar to: (cylindrical on hub) at: (0.5, 0.5) by: (planar(normal: (0, 0, -1)) on bar)`:
+
+| `bar` | Depth | Depth that puts its rim on the hub |
+|---|---|---|
+| `cube((0.05, 0.12, 0.2))` | 3.2 mm | 3.2 mm |
+| `cube((0.05, 0.12, 0.2)) \|> bevel(0.01)` | 3.2 mm | 1.1 mm |
+
+So the rim of the bevelled foot is 2 mm under the surface. A `round` does the same.
+
+**The cause.** `chart.py::_peel_xf` looks through a `bevel` or a `round`, so the face has the size from before the cut. The comment there gives
+the reason for a HOST: a bevelled wall must stay a place to mount on. For the foot nothing gives a reason. Opsem §5 reads the half sizes
+from "the port's own chart" and does not say that the chart ignores the cut.
+
+**To decide.** (a) It is the law: write it in opsem §5. The bevel is then under the surface in part, and no gap can show. (b) The inset reads
+the flat face that is left, so the rim is on the surface and the bevel is a small groove round the foot. `F` then needs the width of the
+cut on each edge, and each bevelled foot on a curved host in the corpus moves. No repair is built.
+
 ## AF-457 — a kind in capital letters is a parse error at a joint, and a wrong motion at a `param`
 
 **Kind:** silent wrong motion · both kernels · found with AF-360 (2026-12-31)
