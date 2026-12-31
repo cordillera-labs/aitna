@@ -47,6 +47,8 @@ _neg_39.aitna REJECT
 _neg_40.aitna REJECT
 _neg_41.aitna REJECT
 _neg_42.aitna REJECT
+_neg_43.aitna REJECT
+_neg_44.aitna REJECT
 assets__lib__ball_socket.aitna ACCEPT
 assets__lib__belt_curve.aitna ACCEPT
 assets__lib__cleat_belt.aitna ACCEPT

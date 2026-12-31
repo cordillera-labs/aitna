@@ -163,6 +163,14 @@ pub(crate) const CLIP_SYNTAX: &str = "a clip is `clip NAME = { … }`, with one 
      `clip wave = { animate swing once period: 2 }`";
 pub(crate) const POSES_SYNTAX: &str = "`poses NAME = [ … ]` lists the joints and params that move together. An entry is \
      `lift`, `lift over 0..1` or `lift = 0.5`: `poses work = [turn, reach over 0..0.8, lift = 45°]`";
+/// An `animate` or an entry of a `poses` that names a joint of the shape in `part`.
+pub(crate) fn axis_of_instance(part: &str, axis: &str) -> String {
+    format!(
+        "`{part}.{axis}` is a joint of the shape inside `{part}`, and this shape can name its own joints and params \
+         only. Let that joint follow a param of its shape, `-> a = bend`. Give the param in the call, \
+         `part {part} = arm(bend: q)`, with a param `q` of this shape, and write `q` here"
+    )
+}
 /// The names in a GLB of the motion outside each clip. A clip of the program has none of them.
 pub(crate) const CLIP_NAMES: [&str; 4] = ["loop", "once", "material", "material_once"];
 pub(crate) fn clip_name_error(name: &str) -> String {
