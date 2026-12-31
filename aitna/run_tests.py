@@ -2424,6 +2424,14 @@ thing = shape {
 }
 """)
 
+NEG["E-PARSE a clip has an `=`"] = ("E-PARSE", """
+thing = shape {
+  part jib = box(0.02, 0.3, 0.02)
+  joint swing = spin jib to: (axis(segment((0, 0, 0), (0, 0, 1)))) -> a: angle in 0..tau rest: 0
+  clip turn { animate swing loop period: 2 }
+}
+""")
+
 NEG["E-ANIM period and rate together"] = ("E-ANIM", """
 thing = shape {
   param spin: angle in 0..tau = 0
