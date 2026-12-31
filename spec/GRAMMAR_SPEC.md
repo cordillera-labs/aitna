@@ -572,8 +572,8 @@ body that also has the name of its clip. `clip NAME {`, an empty block and any o
 block are `E-PARSE`, and the message gives the form. Meaning: operational semantics §9.3.1.
 
 ```
-rangeset_stmt     ::= 'rangeset' IDENT '=' '[' rangeset_axis (',' rangeset_axis)* ','? ']'
-rangeset_axis      ::= IDENT ( 'over' range | '=' expr )?
+rangeset_stmt  ::= 'rangeset' IDENT '=' '[' rangeset_axis (',' rangeset_axis)* ','? ']'
+rangeset_axis  ::= IDENT ( 'over' range | '=' expr )?
 ```
 
 **`rangeset` is not a reserved word** either: it starts a statement at the start of a line of a shape body, before
