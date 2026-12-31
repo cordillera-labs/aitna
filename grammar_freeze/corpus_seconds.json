@@ -271,6 +271,7 @@
     "aitna/eval/programs/ridge_tent.aitna": 0.1,
     "aitna/eval/programs/ring_bare_probe.aitna": 0.0,
     "aitna/eval/programs/ring_on_face_probe.aitna": 0.0,
+    "aitna/eval/programs/rings_of_copies_probe.aitna": 0.1,
     "aitna/eval/programs/river_kayak.aitna": 2.8,
     "aitna/eval/programs/rivet_field_panel.aitna": 1.6,
     "aitna/eval/programs/riveted_bulkhead.aitna": 88.4,
