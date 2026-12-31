@@ -729,11 +729,11 @@ fn models<'a>(
         failed.entry(name.to_string()).or_insert_with(|| why.to_string());
     }
     // the shapes that the loop below realizes
-    let mut new: Vec<&serde_json::Value> = Vec::new();
+    let mut new: Vec<(&serde_json::Value, &[crate::geo::Curve])> = Vec::new();
     for p in std::iter::once(ir).chain(sizes).flat_map(|m| &m.parts) {
         let here = known.get(p.id.as_str()).is_some_and(|v| v.iter().any(|(g, _)| **g == p.geo));
         if !here {
-            new.push(&p.geo);
+            new.push((&p.geo, &p.curves));
         }
     }
     shapes.fill(&new, false);
@@ -749,7 +749,7 @@ fn models<'a>(
                     let _t = crate::timings::span_labelled(crate::timings::Stage::Realize, || {
                         format!("W-CLASH {}", p.id)
                     });
-                    let made = shapes.get(&p.geo, false);
+                    let made = shapes.get(&p.geo, &p.curves, false);
                     let mesh = made.get().and_then(|m| m.mesh());
                     let mesh = mesh.unwrap_or_else(|| Err("panic in the realizer".into()));
                     let b = match mesh {

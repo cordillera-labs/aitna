@@ -1706,6 +1706,11 @@ def test_contact():
         got = _relations(f"t = shape {{\n  part a = {a}\n  part x = {x}\n}}\n")
         want = ["I-LOOSE"] if touch else ["W-FLOAT"]
         (PASS if [c for c, _ in got] == want else FAIL).append(f"contact: {name}: {got}")
+    # the mesh of the rail is inside the arc between two of its points
+    for at in (45.0, 45.5, 45.94, 46.4, 46.9, 47.3, 47.8):
+        got = _relations("t = shape {\n  part rail = sweep(quad(0.02, 0.02)) along arc((0, 0, 0), 1, 0°, 90°)\n"
+                         f"  part pin = cyl(0.02, 0.1) |> move((1.03 * cos({at}°), 1.03 * sin({at}°), 0))\n}}\n")
+        (PASS if [c for c, _ in got] == ["I-LOOSE"] else FAIL).append(f"contact: a pin on a curved rail at {at}: {got}")
     hinge = ("  joint turn = hinge w to:(axis(segment((0, 0, -1), (0, 0, 0)))) "
              "-> a: angle in 0..1\n")
     for name, joint, want in (("holds the hub, and not the rim", hinge, ["w__rim"]),

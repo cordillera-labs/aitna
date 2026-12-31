@@ -431,12 +431,12 @@ fn realize_parts(
     let mut crossings = Vec::new();
     let mut wide = Vec::new();
     let mut chords = Vec::with_capacity(ir.parts.len());
-    shapes.fill(&ir.parts.iter().map(|p| &p.geo).collect::<Vec<_>>(), true);
+    shapes.fill(&ir.parts.iter().map(|p| (&p.geo, &p.curves[..])).collect::<Vec<_>>(), true);
     for (pi, p) in ir.parts.iter().enumerate() {
         let name = obj_name(&p.id);
         let made = {
             let _t = crate::timings::span_labelled(crate::timings::Stage::Realize, || p.id.clone());
-            shapes.get(&p.geo, true)
+            shapes.get(&p.geo, &p.curves, true)
         };
         let made = made.get().expect("`get` realized it");
         let realized = made.mesh();
@@ -4743,6 +4743,19 @@ mod tests {
             let src = format!("t = shape {{\n  part a = {a}\n  part x = {x}\n}}\n");
             let got = (rows_of(&src, "I-LOOSE").len(), rows_of(&src, "W-FLOAT").len());
             assert_eq!(got, if touch { (1, 0) } else { (0, 1) }, "{name}");
+        }
+    }
+
+    /// The mesh of a rail on an arc is inside the arc between two of its points. The exact curve of the rail says
+    /// how far, so a pin that touches the rail touches it at each angle. Without the curve it floated at most of them.
+    #[test]
+    fn a_pin_touches_a_curved_rail_at_each_angle() {
+        for at in [45.0, 45.5, 45.94, 46.4, 46.9, 47.3, 47.8] {
+            let src = format!("t = shape {{
+  part rail = sweep(quad(0.02, 0.02)) along arc((0, 0, 0), 1, 0°, 90°)
+  part pin = cyl(0.02, 0.1) |> move((1.03 * cos({at:?}°), 1.03 * sin({at:?}°), 0))
+}}");
+            assert_eq!((rows_of(&src, "I-LOOSE").len(), rows_of(&src, "W-FLOAT").len()), (1, 0), "{at}");
         }
     }
 

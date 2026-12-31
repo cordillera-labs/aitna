@@ -11,6 +11,7 @@ use serde_json::Value;
 
 use super::solids::{Asked, Solid};
 use crate::csg::Crossing;
+use crate::geo::Curve;
 use crate::realize::Mesh;
 
 /// The most bytes of meshes that stay. A shape over the limit is realized each time.
@@ -78,9 +79,10 @@ pub struct Shapes {
 }
 
 impl Shapes {
-    /// The shape of `geo`. With `measure` it has the crossing, which takes longer to find.
-    pub(super) fn get(&self, geo: &Value, measure: bool) -> Arc<OnceLock<Made>> {
-        let mut key = (crate::realize::shape_key(1.0, geo, &[]), true);
+    /// The shape of `geo` with the exact `curves` of its paths, which make its smooth surfaces and so its chord
+    /// errors. With `measure` it has the crossing, which takes longer to find.
+    pub(super) fn get(&self, geo: &Value, curves: &[Curve], measure: bool) -> Arc<OnceLock<Made>> {
+        let mut key = (crate::realize::shape_key(1.0, geo, curves), true);
         let cell = {
             let mut known = self.known.lock().unwrap();
             let find = |known: &[(Key, Arc<OnceLock<Made>>)], key: &Key| known.binary_search_by(|e| e.0.cmp(key));
@@ -96,7 +98,7 @@ impl Shapes {
         let mut mine = 0;
         // a second thread that wants the shape waits here for the first one
         cell.get_or_init(|| {
-            let made = realize(geo, measure);
+            let made = realize(geo, curves, measure);
             mine = made.bytes();
             made
         });
@@ -123,17 +125,17 @@ impl Shapes {
     }
 
     /// Realize the shapes on all cores, so that [`Shapes::get`] finds them.
-    pub(super) fn fill(&self, geos: &[&Value], measure: bool) {
-        on_all_cores(geos.len(), |i| drop(self.get(geos[i], measure)));
+    pub(super) fn fill(&self, geos: &[(&Value, &[Curve])], measure: bool) {
+        on_all_cores(geos.len(), |i| drop(self.get(geos[i].0, geos[i].1, measure)));
     }
 }
 
-fn realize(geo: &Value, measure: bool) -> Made {
+fn realize(geo: &Value, curves: &[Curve], measure: bool) -> Made {
     crate::csg::take_admitted_crossing();
     crate::bevel::take_wide_cut();
     crate::bevel::take_narrow_cut();
     crate::bevel::take_missed();
-    let run = || crate::realize::realize_value(geo);
+    let run = || crate::realize::realize_part(geo, curves);
     let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         if measure { crate::csg::measuring(run) } else { run() }
     }));
@@ -251,10 +253,10 @@ mod tests {
         };
         let (one, two) = (geo(1.0), geo(2.0));
         let shapes = Shapes::default();
-        shapes.fill(&[&one, &two, &one, &one, &two], true);
+        shapes.fill(&[&one, &two, &one, &one, &two].map(|g| (g, &[][..])), true);
         assert_eq!(shapes.known.lock().unwrap().len(), 2);
-        let made = shapes.get(&geo(2.0), false);
-        assert!(Arc::ptr_eq(&made, &shapes.get(&two, true)));
+        let made = shapes.get(&geo(2.0), &[], false);
+        assert!(Arc::ptr_eq(&made, &shapes.get(&two, &[], true)));
         let mesh = made.get().unwrap().mesh().unwrap().unwrap().unwrap();
         assert_eq!(mesh, crate::realize::realize_value(&two).unwrap().unwrap());
     }
@@ -266,7 +268,7 @@ mod tests {
             serde_json::json!({"$": "Prim", "kind": "box", "params": {"min": [x, 0, 0], "max": [x + 0.5, 1, 1]}})
         };
         let geo = serde_json::json!({"$": "Group", "items": [cube(0.0), cube(1.0), cube(2.0)]});
-        let mesh = Shapes::default().get(&geo, true).get().unwrap().mesh().unwrap().unwrap().unwrap();
+        let mesh = Shapes::default().get(&geo, &[], true).get().unwrap().mesh().unwrap().unwrap().unwrap();
         assert_eq!(mesh.copies.len(), 3);
         assert!(mesh.copy_of_triangles().is_some());
     }
