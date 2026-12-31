@@ -31,6 +31,7 @@ drawer_box = shape {
 - **Build the part where the slide is 0.** Here that is the closed drawer.
 - **With a `ratio`, 0 is closed and 1 is the full length of the line.** Make the line longer, and the drawer goes farther.
 - With `distance in 0..0.16`, the value is in metres, and the line gives only the direction.
+- A joint can read an expression, `-> s = out`. Its kind comes from the annotation, `let out: ratio = …`, or from the result of a `fn`.
 - The place where you draw the line does not matter: a slide adds the motion to the place of the part.
 - A slide has no friction and no stop. Its two ends are the numbers after `in`.
 - For a curve, use [`travel`](travel.md).

@@ -1848,7 +1848,7 @@ The place of the mark, `@ (u, v)`, does not depend on the turn (`evaluator._mark
 |---|---|---|---|---|
 | `let x [: T] = e` | any | no | `let` | RHS sort must match `: T` if given |
 | `fn f(a:T,…): R = e` | — | no | `fn` | every param annotated, and `a: T = d` gives a default (§4.3); body : `R`. `e` is an expr OR a block `{ (let\|fn)* result e' }` — locals then `result <expr>`; shape-level stmts (`part`/`emit`/`anchor`/`surface`/`joint`/`attach`) are rejected inside (a fn denotes a value, not a node — emit stays shape-scoped). `result` is reserved only inside a block body. Closures share the same block grammar. |
-| `part x = e` | any geometry sort or `Group` | **yes** | `part` | identity node |
+| `part x = e` | a Solid, a Surface, or a `Group` of them; each other known sort is E-SORT, but a Path is W-PATH-PART and a FrameSet W-FRAMESET-PART | **yes** | `part` | identity node |
 | `param x: K in D = v` | — | no | `param` | `K` a param kind; `D` a domain; `v ∈ D` |
 | `param x: S in <o₁, …> = oₖ` | — | no | `param` | a pick: `S ∈ {Material, Vec3, Solid, Shape}`, each `oᵢ : S` (§4.2) |
 | `where pred` | `Bool` | no | — | pred over params/lets only |
@@ -2038,8 +2038,11 @@ The kind is read from the DOF annotation (independent form), else inferred from
 the coupled expression's numeric-kind arithmetic (a bare driver param carries its
 kind; unitless literals coerce, so `drive + 0.02` stays ratio; ratio × distance
 is a distance; distance / distance is a ratio; a count times a number is a plain
-number, §3.4; anything opaque — fn calls, mixed
-kinds — is undecidable). The decider is SINGLE-SOURCED (`aitna.units`), consumed
+number, §3.4). An annotation of a `let` and the result kind of a `fn` are read too, in the shape, in the
+file and in an import: `-> s = reach(drive)` with `fn reach(a: ratio): length`. The case of a kind has no
+meaning there. Anything opaque — a `fn` with no result kind, mixed kinds — is undecidable. On a `hinge`, a
+length over a plain number is undecidable too, because the number can be a radius (`-> a = rope / 0.03`);
+each other `distance` or `length` there is E-DOF. The decider is SINGLE-SOURCED (`aitna.units`), consumed
 by both the checker's W-DOF-UNITS and the evaluator, so the warning and the
 behavior cannot disagree. Scaling happens at the joint-row source (fraction
 slides multiply by |axis|; absolute travels divide by arc length), so
@@ -2967,10 +2970,24 @@ kernels are `aitna/exactnum.py` and `rust/aitna-core/src/exactnum.rs`.
   operand and computes in f64.
 
 **Discrete operations decide on the exact value.** A comparison, `floor`,
-`ceil`, a count (`int(round(x))`, round half to even), `min`, `max` and `mod`
+`ceil`, `min`, `max` and `mod`
 decide on the exact values of exact operands. With an INEXACT operand they decide
 on the f64 of the lowered operand. A program whose f64 arithmetic decided
 differently changes meaning (ruling Q7): `floor(0.3 / 0.1)` is `3`.
+
+**A count is a whole number.** `count`, `rows`, `cols`, `nx`, `ny`, `nz`, `sides`, `segments`, `cuts` and the number of `steps(…)`
+expect one, and so does each param, `let`, default and result of a `fn` with the sort `count` or `index`. An expression there that is
+not known to be whole is `E-ARG` at its place: `linear(count: length / pitch, …)`, `ring(count: n / 2, …)`. The repair is `floor(…)` or
+`ceil(…)`. Known to be whole are:
+
+- a whole number in the text, and a constant that comes to one (`0.1 * 30`);
+- a `count`, an `index`, a `bool`, and a param with a choice of whole numbers;
+- `+`, `-`, `*`, a prefix `-`, `abs`, `min`, `max` and `mod` of whole numbers; `floor` and `ceil` of each number;
+- a `let` with no sort that holds one of these.
+
+A param or a result that is declared `Scalar` is not known to be whole: declare it `count` or `index`. A constant below 0 is `E-ARG`; a
+computed count below 0 makes no copies. The element of a list has no declared sort, so the checker is silent there, and the build
+refuses a count with a fraction. No count is rounded.
 
 **The number of arguments.** `min` and `max` take two or more numbers and fold over all of them
 from the left: `max(a, b, c) = max(max(a, b), c)`. On a tie the first argument is the result.

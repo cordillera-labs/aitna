@@ -248,8 +248,8 @@ wing_panel = shape {
   let aged: Scalar = min(condition, 1)
   let fresh: Scalar = 1 - aged
   # the fields of one colour: kind 0 base, 1 block, 2 line
-  fn fields(kind: Scalar, shown: Scalar) = map(count: 5) of { i: index -> map(count: shown * when_is(style_field(tip, i), kind)) of { k: index -> field(i) } }
-  fn glazes(kind: Scalar, shown: Scalar) = map(count: 5) of { i: index -> map(count: shown * when_is(style_field(tip, i), kind)) of { k: index -> under(i) } }
+  fn fields(kind: Scalar, shown: Scalar) = map(count: 5) of { i: index -> map(count: floor(shown * when_is(style_field(tip, i), kind))) of { k: index -> field(i) } }
+  fn glazes(kind: Scalar, shown: Scalar) = map(count: 5) of { i: index -> map(count: floor(shown * when_is(style_field(tip, i), kind))) of { k: index -> under(i) } }
   part coat = fields(0, fresh)
   part coat_block = fields(1, fresh)
   part coat_line = fields(2, 1)
@@ -819,7 +819,7 @@ strike_craft = shape {
   let pocket: Solid = box((1.40, -1.33, 0.37), (1.7, -1.07, 0.63))
   part sponsons = mirror(axis:x) of { ((slab(polygon([(-2.36, -0.62), (-2.10, -1.06), (-0.30, -1.06), (-0.04, -0.62), (-0.04, 0.66), (-0.32, 1.04), (-2.08, 1.04), (-2.36, 0.66)]), 1.0, 1.62) |> bevel(0.05 * style_edge)) ∖ shoulder(0)) ∖ pocket }
   # the cradle: the folded tip closes on it with a gap of 4 cm
-  part cradles = group([map(count: tip_fold.y) of { k: index -> weld(mirror(axis:x) of { box((-0.08, -3.00, 1.0), (0.08, -2.30, 1.366)) |> move((on_hull.x + hull_step(c), 0, 0)) }) ∖ shoulder(0) }])
+  part cradles = group([map(count: floor(tip_fold.y)) of { k: index -> weld(mirror(axis:x) of { box((-0.08, -3.00, 1.0), (0.08, -2.30, 1.366)) |> move((on_hull.x + hull_step(c), 0, 0)) }) ∖ shoulder(0) }])
   part sponson_bolts = mirror(axis:x) of { map(count: 2) of { j: index -> map(count: 5) of { i: index -> prism(6, 0.030, 0.04) |> roty(0.25◌) |> move((1.64, -2.23 + 2.06 * j, -0.50 + 0.27 * i)) } } }
   # covers over the hydraulic pumps, one before and one behind the root
   part pump_covers = mirror(axis:x) of { group([block(0.10, 0.34, 0.62, 0.025) |> move((1.47, -2.70, 0.02)), block(0.06, 0.20, 0.16, 0.015) |> move((1.45, -2.70, 0.52))]) }
