@@ -283,12 +283,14 @@ export class DirectScene {
           tex.flipY = false;               // the UVs are glTF's: V runs down the image
           tex.channel = channel;
           tex.colorSpace = colorSpace;
-          // the four samplers of the GLB writer (`build_glb`)
-          tex.wrapS = tex.wrapT = rec.sampler % 2 ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
-          const nearest = rec.sampler >= 2;
+          // the five samplers of the GLB writer (`build_glb`)
+          const [repeat, nearest, decal] = [[0, 2], [2, 3], [4]]
+            .map((list) => list.includes(rec.sampler));
+          tex.wrapS = tex.wrapT = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
           tex.magFilter = nearest ? THREE.NearestFilter : THREE.LinearFilter;
-          tex.minFilter = nearest ? THREE.NearestMipmapLinearFilter
-            : THREE.LinearMipmapLinearFilter;
+          tex.minFilter = decal ? THREE.LinearFilter
+            : nearest ? THREE.NearestMipmapLinearFilter : THREE.LinearMipmapLinearFilter;
+          if (decal) tex.generateMipmaps = false;
           tex.needsUpdate = true;
           return tex;
         });
