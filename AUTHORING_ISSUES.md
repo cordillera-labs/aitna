@@ -8391,8 +8391,9 @@ t = shape {
 ```
 
 The upright seam of the bar has a cut, and the two curved seams at its ends stay sharp. So the cut ends at an edge that stays sharp, in the
-middle of the wall. `Sheets` (`bevel/sheet.rs::join`, `aitna/bpy/sheet.py`) refuses such a corner. The same occurs with no selector, where the angle of
-a seam goes through 40° on its way: most of 600 random solids that still give a message have such a seam or a very thin part.
+middle of the wall. `Sheets` (`bevel/sheet.rs::join`, `aitna/bpy/sheet.py`) refuses such a corner. The same must occur with no selector where
+the angle of a seam goes through 40° on its way. Of 600 random solids with a random cut, 460 still give a message. How many of them have
+this cause, and how many have no room, is not measured.
 
 **Way round it.** Cut all edges of the part, or cut each solid before the union.
 
