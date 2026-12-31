@@ -102,6 +102,8 @@ DISPOSITION = {
     ('AnimateStmt', 'period'):(CANON, 'seconds per cycle'),
     ('AnimateStmt', 'rate'): (CANON, 'cycles per second'),
     ('AnimateStmt', 'ease'): (CANON, 'easing shape'),
+    ('AnimateStmt', 'clip'): (CANON, 'the clip that holds the line'),
+    ('AnimateStmt', 'clip_at'): (IGNORED, 'where the clip starts: two clips with one name are an error'),
     ('PartStmt', 'name'):    (CANON, 'part name'),
     ('PartStmt', 'expr'):    (CANON, 'part geometry expr'),
     ('AnchorStmt', 'name'):  (CANON, 'anchor name'),

@@ -1046,6 +1046,22 @@ fn domain_value(domain: &Option<Domain>, env: &mut Env) -> Result<Value, String>
     }
 }
 
+/// The number of the option `e` of a param of a shape, as a value of `--params`.
+pub(crate) fn option_value(
+    e: &Expr,
+    program: &[Stmt],
+    body: &[Stmt],
+    base_dir: Option<&std::path::Path>,
+    resolver: &crate::modules::Resolver,
+) -> Result<Value, String> {
+    let imports = Imports::load(program, base_dir, resolver);
+    let mut env = imports.env(body, HashMap::new(), program);
+    match env.eval(e)? {
+        Val::Num(n) => Ok(crate::exactnum::param_wire(&n)),
+        _ => Err("it is no number".into()),
+    }
+}
+
 /// The declared param metas: `name → {kind, domain, default}`, mirroring
 /// `evaluator.py::shape_params` (a defaults-only env — the build-time binding
 /// does NOT shift a param's declared meta). A default and a domain read the names
@@ -1469,6 +1485,7 @@ pub fn joint_rests_begin<'a>(
         params: vec![param.to_string()],
         more: more.iter().map(|v| vec![v.clone()]).collect(),
         refused: &Cell::new(false),
+        posed: &Cell::new(false),
     };
     let ir = compile_shape(
         shape, body, src, source, &binding, program, base_dir, resolver, (!more.is_empty()).then_some(&ask),
@@ -1495,6 +1512,8 @@ struct LaneAsk<'s> {
     more: Vec<Vec<Num>>,
     /// Out: a param reaches more than DOFs, so the lanes of the result say nothing.
     refused: &'s Cell<bool>,
+    /// Out: a param moves a part of the shape or of an instance in it as one body.
+    posed: &'s Cell<bool>,
 }
 
 /// The body of [`compile_static_with_params`]. `ask` asks for the rests of the
@@ -1557,18 +1576,20 @@ fn compile_body<'a>(
     // each of them, and one that it does not reach refuses the lanes.
     let mut carriers: Vec<usize> = Vec::new();
     let mut paints = false;
+    let mut poses: Vec<usize> = Vec::new();
     if let Some(a) = ask.filter(|a| !a.refused.get()) {
         let names: Vec<&str> = a.params.iter().map(String::as_str).collect();
         match crate::dof_reach::dof_only(body, program, &names) {
             Ok(reach) => {
                 carriers = reach.carriers;
                 paints = reach.paints;
+                poses = reach.poses;
                 env.lanes = Some(Rc::new(Lanes {
                     first: names.iter().map(|n| binding[*n].clone()).collect(),
                     params: a.params.clone(),
                     more: a.more.clone(),
                     lets: reach.lets,
-                    names: reach.names,
+                    reads: reach.reads,
                 }));
             }
             Err(_) => a.refused.set(true),
@@ -1659,6 +1680,7 @@ fn compile_body<'a>(
                 // A combinator (`mirror(…) of {closure}`) or a direct instance
                 // (`sub(args) |> …`) harvests into `::`-keyed nodes; its parts land
                 // inline (declaration order), the rest is stashed for the merge.
+                let posed = ask.map(|a| a.posed.replace(false));
                 let harvest = if let Some(comb) =
                     combinator_of(value, &names, names.here())
                 {
@@ -1670,6 +1692,13 @@ fn compile_body<'a>(
                 } else {
                     None
                 };
+                if let Some((a, before)) = ask.zip(posed) {
+                    // The place of a part inside the instance is a place of this part too.
+                    if a.posed.get() && !crate::dof_reach::place_unread(body, &HashSet::from([name.clone()])) {
+                        a.refused.set(true);
+                    }
+                    a.posed.set(before || a.posed.get());
+                }
                 if let Some(h) = harvest {
                     carriers.retain(|c| *c != st_idx);
                     // The value that `weld(p)` and `group([p, …])` read: the posed
@@ -2125,10 +2154,11 @@ fn compile_body<'a>(
     }
     crate::ir::finishes_on_part_ids(&mut finishes, part_ids.iter().map(String::as_str));
     breaks.extend(shape_breaks(body, &mut env)?);
-    if let Some(a) = ask.filter(|a| paints && !a.refused.get()) {
-        if !materials_hold(body, &mut env) {
+    if let Some(a) = ask.filter(|a| !a.refused.get()) {
+        if (paints && !materials_hold(body, &mut env)) || !poses_hold(body, &poses, &mut env) {
             a.refused.set(true);
         }
+        a.posed.set(a.posed.get() || !poses.is_empty());
     }
 
     // drivers: invert joint→drivers into param→[joint ids] (sorted).
@@ -2140,6 +2170,7 @@ fn compile_body<'a>(
     }
     // ---- animation channels (S8) ----
     let channels = shape_channels(body, program, &imports, &mut joints)?;
+    crate::anim::check_clip_paths(body, &joints, &env.clocks)?;
 
     // ---- the ATTACH SKIP DOUBLING (`evaluator.py:5173–5179`) ----
     // A shape whose body carries an `attach` gets EVERY skip row recorded TWICE.
@@ -4616,7 +4647,7 @@ fn dof_lanes(rows: &mut [JointRow], env: &mut Env) -> bool {
         .iter_mut()
         .filter_map(|r| match &r.stmt.kind {
             StmtKind::Joint { dof: Some(Dof::Coupled { expr, .. }), .. }
-                if crate::dof_reach::expr_mentions(expr, &l.names) =>
+                if l.reads.expr(expr) =>
             {
                 Some((expr, r))
             }
@@ -5046,7 +5077,7 @@ fn shape_channels(
     for a in crate::anim::shape_animations(body, &mut env) {
         let id = crate::anim::animated_joint(body, &a.name);
         if let Some(j) = joints.iter_mut().find(|j| Some(&j.id) == id.as_ref()) {
-            j.animate = Some(crate::ir::Stamp(std::rc::Rc::new(a)));
+            j.animate.push(crate::ir::Stamp(std::rc::Rc::new(a)));
         }
     }
     let mut out = Vec::new();
@@ -5058,6 +5089,7 @@ fn shape_channels(
             period,
             rate,
             ease,
+            clip,
         } = &st.kind
         else {
             continue;
@@ -5091,6 +5123,7 @@ fn shape_channels(
             domain: dom.map(|(lo, hi)| vec![lo, hi]),
             period: period_v,
             ease: ease_v,
+            clip: clip.as_ref().map(|c| c.name.clone()),
         });
     }
     Ok(out)
@@ -5147,6 +5180,7 @@ fn eval_direct_joints<'a>(
         .chain(subj.values().cloned())
         .collect();
     let fns = sem::fnmap(body);
+    let mut range_names = None;
     let mut out = Vec::new();
     for (idx, st) in body.iter().enumerate() {
         at_statement(st);
@@ -5443,7 +5477,8 @@ fn eval_direct_joints<'a>(
         let domain = match dof_expr {
             Some(_) if dom.is_none() && picked => None,
             Some(e) if dom.is_none() => {
-                crate::dof_range::dof_range(body, env, &fns, e).map(|(lo, hi)| (lo * k, hi * k))
+                let names = range_names.get_or_insert_with(|| crate::dof_range::Names::of(body, &fns));
+                crate::dof_range::dof_range(names, env, e).map(|(lo, hi)| (lo * k, hi * k))
             }
             _ => domain,
         };
@@ -6116,7 +6151,7 @@ fn emit_joint<'a>(cls: &Classifier<'a>, j: &JointRow<'a>, env: &mut Env) -> Join
         extra,
         lanes: j.lanes.clone(),
         dof_scale: j.law.scale(),
-        animate: None,
+        animate: Vec::new(),
         clocks: BTreeSet::new(),
         place: j.place,
     }
@@ -6923,10 +6958,28 @@ fn materials_hold(body: &[Stmt], env: &mut Env) -> bool {
             }
         }
     }
-    read.retain(|m| crate::dof_reach::expr_mentions(m, &l.names));
+    read.retain(|m| l.reads.expr(m));
     let ok = l.more.iter().all(|values| {
         env.rebind(&l, values);
         read.iter().all(|m| eval_material_geo(m, env).is_ok())
+    });
+    env.rebind(&l, &l.first);
+    ok
+}
+
+/// Does the pose of each part of `poses` evaluate at each lane of `env`?
+fn poses_hold(body: &[Stmt], poses: &[usize], env: &mut Env) -> bool {
+    let Some(l) = env.lanes.clone().filter(|_| !poses.is_empty()) else { return true };
+    let pipes = |i: &usize| match &body[*i].kind {
+        StmtKind::Named { value, .. } => {
+            crate::dof_reach::rigid_poses(value).1.into_iter().map(|e| (e, Scope::Locals(0))).collect()
+        }
+        _ => Vec::new(),
+    };
+    let pipes: Vec<Vec<(&Expr, Scope)>> = poses.iter().map(pipes).collect();
+    let ok = l.more.iter().all(|values| {
+        env.rebind(&l, values);
+        pipes.iter().all(|p| pose_mats(p, &[], env).is_ok())
     });
     env.rebind(&l, &l.first);
     ok
@@ -8153,7 +8206,7 @@ fn harvest_copy(
 
     // 2. compile the sub-shape to its OWN asset (un-posed, full provenance).
     let sub_ask = ask.and_then(|a| {
-        let asked = argument_lanes(inst, scope, &sub_params, &bind, parent_env, a.refused);
+        let asked = argument_lanes(inst, scope, &sub_params, &bind, parent_env, a.refused, a.posed);
         if asked.is_none() {
             a.refused.set(true);
         }
@@ -8169,12 +8222,13 @@ fn harvest_copy(
     let imports = Imports::load(program, home.base_dir, home.resolver);
     let new: HashMap<String, String> = clock_of
         .iter()
-        .filter(|(_, clock)| parent_env.clocks.iter().all(|c| c.name != **clock))
+        .filter(|(_, clock)| parent_env.clocks.iter().all(|c| c.name != **clock || !c.holds(instance_id)))
         .map(|(p, clock)| (p.clone(), clock.clone()))
         .collect();
     let own = crate::anim::clocks_of(sub_body, program, &imports, &new);
     for c in own.into_iter().chain(sub.clocks.iter().cloned()) {
-        if parent_env.clocks.iter().all(|k| k.name != c.name) {
+        let c = c.of_instance(instance_id);
+        if parent_env.clocks.iter().all(|k| k.key() != c.key()) {
             parent_env.clocks.push(c);
         }
     }
@@ -8333,8 +8387,8 @@ fn harvest_copy(
         let _ = outer_extra; // still read by the PART branch above (doubly nested part)
         // The unit that has the joint decides, one time: a joint that a param of this shape
         // drives has the motion of that param.
-        let animate =
-            sj.animate.clone().filter(|_| sj.id.contains("::") || drivers.is_empty());
+        let kept = sj.id.contains("::") || drivers.is_empty();
+        let animate = (sj.animate.iter().filter(|_| kept)).map(|s| s.of_instance(instance_id)).collect();
         joints.push(JointNode {
             id: local_name,
             part: local_part,
@@ -8565,8 +8619,9 @@ fn argument_lanes<'s>(
     bind: &Params,
     env: &mut Env,
     refused: &'s Cell<bool>,
+    posed: &'s Cell<bool>,
 ) -> Option<LaneAsk<'s>> {
-    let mut out = LaneAsk { params: Vec::new(), more: Vec::new(), refused };
+    let mut out = LaneAsk { params: Vec::new(), more: Vec::new(), refused, posed };
     let Some(l) = env.lanes.clone() else { return Some(out) };
     // a call that is written at the top of the file reads no param
     let Scope::Locals(depth) = inst.at else { return Some(out) };
@@ -8574,16 +8629,16 @@ fn argument_lanes<'s>(
         return Some(out);
     }
     let levels = &scope.levels[..depth / 2];
-    let mut names = l.names.clone();
+    let mut reads = l.reads.clone();
     for (_, locals) in levels {
-        crate::dof_reach::block_reach(locals, &mut names);
+        reads.block(locals);
     }
     let mut args: Vec<&Expr> = Vec::new();
     let mut defaults: Vec<&Expr> = Vec::new();
     for (i, (pname, _, default)) in sub_params.iter().enumerate() {
         let given = inst.named.iter().find(|(n, _)| n == pname).map(|(_, e)| e).or_else(|| inst.pos.get(i));
         match given {
-            Some(e) if crate::dof_reach::expr_mentions(e, &names) => {
+            Some(e) if reads.expr(e) => {
                 out.params.push(pname.to_string());
                 args.push(e);
             }
@@ -8603,7 +8658,7 @@ fn argument_lanes<'s>(
     for (k, (_, locals)) in levels.iter().enumerate() {
         for st in *locals {
             match &st.kind {
-                StmtKind::Let { name, value, .. } if names.contains(name) => {
+                StmtKind::Let { name, value, .. } if reads.names.contains(name) => {
                     block.push((2 * k + 1, name, value));
                 }
                 _ => {}
@@ -9532,7 +9587,7 @@ fn axis_positions(
     periodic: bool,
 ) -> Vec<f64> {
     if count <= 1 {
-        return vec![anchor];
+        return vec![anchor; count.max(0) as usize];
     }
     let fill = |lo: f64, hi: f64| -> Vec<f64> {
         let full = periodic && lo.abs() < 1e-9 && (hi - 1.0).abs() < 1e-9;

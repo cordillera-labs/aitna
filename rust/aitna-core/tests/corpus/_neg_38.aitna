@@ -1,0 +1,6 @@
+s = shape {
+  clip w = {
+    animate j once
+    let a = 1
+  }
+}
