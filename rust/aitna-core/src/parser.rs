@@ -501,8 +501,8 @@ fn clip_fault(at: usize, toks: &[Tok], spans: &[(u32, u32)]) -> Option<Span> {
     }
     let mut depth = 0;
     let mut line = clip + 4;
-    for i in clip + 3..at {
-        match toks[i] {
+    for (i, tok) in toks.iter().enumerate().take(at).skip(clip + 3) {
+        match tok {
             Tok::Op { op: Op::LBrace, .. } => depth += 1,
             Tok::Op { op: Op::RBrace, .. } => depth -= 1,
             Tok::Newline if depth == 1 => line = i + 1,

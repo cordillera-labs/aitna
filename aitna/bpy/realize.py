@@ -2670,9 +2670,17 @@ def _outer_face(facesel, bm, mat):
     return [f for f in flat if at[f] > max(at.values()) - 1e-5 * size]
 
 
-def _selected_faces(facesel, bm, mat):
+# `edges.rs::NO_FACE`
+NO_FACE = ("E-ARG: `faces(…, normal: n)` names no face of this solid. It takes each flat face "
+           "whose normal is within 15° of `n`. A curved wall has no single normal, so "
+           "`normal:` does not take it")
+
+
+def _selected_faces(facesel, bm, mat, patches):
     """The bmesh faces named by a SurfaceSel(planar) or a Faces selector, on a solid that
-    `mat` poses. A `faces` selector takes a FAMILY: each face within 15° of the normal."""
+    `mat` poses. A `faces` selector takes a FAMILY: each face within 15° of the normal. The
+    filter takes a face of the SHAPE: a facet of a curved wall is a sample of the mesh, so no
+    `normal:` names it (AF-311). `patches` is the normal field of the solid."""
     if isinstance(facesel, G.SurfaceSel) and facesel.params.get("normal") is not None:
         return _outer_face(facesel, bm, mat)
     polys = list(bm.faces)
@@ -2683,8 +2691,11 @@ def _selected_faces(facesel, bm, mat):
         nv = Vector(mat.xform_dir(tuple(nrm), "covector"))
         if nv.length > 1e-9:
             nv = nv.normalized()
-            polys = [f for f in polys if f.normal.length > 1e-9
-                     and f.normal.normalized().dot(nv) > 0.966]
+            facet = _shade.curved([[tuple(v.co) for v in f.verts] for f in polys], patches)
+            polys = [f for f, curved in zip(polys, facet) if not curved
+                     and f.normal.length > 1e-9 and f.normal.normalized().dot(nv) > 0.966]
+            if not polys:
+                raise ValueError(NO_FACE)
     def _fkey(f):
         n, c = f.normal, f.calc_center_median()
         return (round(n.x, 3), round(n.y, 3), round(n.z, 3),
@@ -2693,6 +2704,28 @@ def _selected_faces(facesel, bm, mat):
     if index is not None and polys:
         polys = [polys[int(index) % len(polys)]]
     return polys
+
+
+def _faces_of(g, mat):
+    """The points of each face that the `Faces` node `g` names, on the solid that `mat` poses."""
+    with _own_field() as field:
+        src = realize(g.child, mat)
+    if src is None:
+        return []
+    bm = bmesh.new()
+    bm.from_mesh(src.data)
+    bm.normal_update()
+    bpy.data.objects.remove(src, do_unlink=True)
+    try:
+        return [[v.co.copy() for v in f.verts]
+                for f in _selected_faces(g, bm, mat, field.patches)]
+    finally:
+        bm.free()
+
+
+def face_count(g):
+    """How many faces `g` names: the length of `map(faces(…))`."""
+    return len(_faces_of(g, G.Mat4()))
 
 
 def _whole_edges(bm, patches, taken):
@@ -2744,7 +2777,7 @@ def _raw_segments(g, mat):
     """World-space edge segments selected by a non-shared `Edges` node → list of
     ((x,y,z),(x,y,z)). Realizes the source solid with `mat` (so coords are world)."""
     if g.by == "boundary":
-        with _own_field():
+        with _own_field() as field:
             obj = realize(_face_host(g.child), mat)
         if obj is None:
             return []
@@ -2755,7 +2788,7 @@ def _raw_segments(g, mat):
         # every edge (each borders one selected + one side face); a face a prior
         # boolean split into coplanar fragments drops the interior seams (shared
         # by two selected fragments) so only the true rim + hole loops survive.
-        sel = _selected_faces(g.child, bm, mat)
+        sel = _selected_faces(g.child, bm, mat, field.patches)
         selset = set(sel)
         segs, seen = [], set()
         for f in sel:
@@ -3535,44 +3568,16 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
         return _obj_from_bm(bm, "fill")
 
     if t == "Faces":
-        # a solid's faces as Surfaces: realize the solid WITH mat (so the faces ride the
-        # outer transform), then copy one polygon (index) or all (None) into a surface
-        # mesh. Each mesh polygon is one face.
-        src = realize(g.child, mat)
-        if src is None or not src.data.polygons:
-            if src is not None:
-                bpy.data.objects.remove(src, do_unlink=True)
-            return None
-        sb = bmesh.new(); sb.from_mesh(src.data)
-        sb.normal_update(); sb.faces.ensure_lookup_table()
-        polys = list(sb.faces)
-        # optional `normal:`/`axis:` filter — the PRINCIPLED selector (keep faces whose
-        # outward normal points within ~15° of the requested direction).
-        if g.normal is not None:
-            nv = Vector(g.normal)
-            if nv.length > 1e-9:
-                nv.normalize()
-                polys = [f for f in polys if f.normal.length > 1e-9
-                         and f.normal.normalized().dot(nv) > 0.966]
-        # CANONICAL ORDER: sort by (normal, centroid) so `[k]` is stable and documented,
-        # independent of each primitive realizer's polygon emission order (a cube's
-        # emission order differs from a cyl's; a boolean reshuffles faces). Bare integer
-        # indexing is still position-dependent — prefer `normal:` for a semantic face.
-        def _fkey(f):
-            n, c = f.normal, f.calc_center_median()
-            return (round(n.x, 3), round(n.y, 3), round(n.z, 3),
-                    round(c.x, 3), round(c.y, 3), round(c.z, 3))
-        polys.sort(key=_fkey)
-        chosen = polys if g.index is None else (
-            [polys[int(g.index) % len(polys)]] if polys else [])
+        # a solid's faces as Surfaces: the solid takes `mat`, so the faces ride the outer
+        # transform. Each polygon of the mesh is one face, or `index` picks one. The order is
+        # canonical (`_selected_faces`), and not the order in which a kernel made the faces.
         out = bmesh.new()
-        for f in chosen:
+        for pts in _faces_of(g, mat):
             try:
-                out.faces.new([out.verts.new(v.co.copy()) for v in f.verts])
+                out.faces.new([out.verts.new(p) for p in pts])
             except ValueError:
                 pass
         bmesh.ops.recalc_face_normals(out, faces=out.faces)
-        sb.free(); bpy.data.objects.remove(src, do_unlink=True)
         if not out.faces:
             out.free(); return None
         return _obj_from_bm(out, "faces")
@@ -5129,116 +5134,6 @@ def seam_advisories(objs, related, band_frac=0.065, min_overlap_frac=0.35,
                 f"and drifts when a build param moves it. (geo-review intensive heuristic; suppress "
                 f"with `# aitna-ignore: I-SEAM`.)")})
     return out
-
-
-def _part_at_point(bbox, pt, exclude):
-    """The SMALLEST realized part whose world bbox contains `pt` (a joint pivot),
-    other than `exclude` — i.e. the host a jointed part is anchored on."""
-    p = Vector(pt)
-    best = None
-    for n, (mn, mx) in bbox.items():
-        if n == exclude:
-            continue
-        if all(mn[i] - 1e-6 <= p[i] <= mx[i] + 1e-6 for i in range(3)):
-            vol = (mx.x - mn.x) * (mx.y - mn.y) * (mx.z - mn.z)
-            if best is None or vol < best[0]:
-                best = (vol, n)
-    return best[1] if best else None
-
-
-def _flush_lift(cbb, hbb, frac, contact_tol_frac, min_overlap_frac):
-    """The own lift VECTOR for a part `cbb` seated on host `hbb`, or None if it is
-    not a genuine flush face-coincidence (a gap, a deep penetration, or perpendicular
-    faces that don't overlap). Direction = the axis-aligned seat normal from bbox
-    adjacency; magnitude = frac × host's largest extent (scale-relative)."""
-    cmn, cmx = cbb
-    hmn, hmx = hbb
-    rank = []                              # (overlap_ratio, axis, overlap, min_ext)
-    for a in range(3):
-        ov = min(cmx[a], hmx[a]) - max(cmn[a], hmn[a])
-        ext = min(cmx[a] - cmn[a], hmx[a] - hmn[a])
-        rank.append((ov / ext if ext > 1e-12 else 1.0, a, ov, ext))
-    rank.sort()
-    _, s, ov_s, ext_s = rank[0]            # seat axis = least overlap (the stack axis)
-    if abs(ov_s) > contact_tol_frac * ext_s:        # not flush — a gap or deep penetration
-        return None
-    if any(rank[k][2] < min_overlap_frac * rank[k][3] for k in (1, 2)):
-        return None                        # perpendicular faces don't overlap → not a seat
-    eps = frac * max(hmx[i] - hmn[i] for i in range(3))
-    sgn = 1.0 if (cmn[s] + cmx[s]) >= (hmn[s] + hmx[s]) else -1.0
-    n = Vector((0.0, 0.0, 0.0))
-    n[s] = sgn
-    return eps * n
-
-
-def apply_seat_lift(objs, attach_parent, joints=(), frac=G.COINCIDENCE_EPS_FRAC,
-                    contact_tol_frac=0.02, min_overlap_frac=0.35, part_owner=None):
-    """Nudge each FLUSH-attached part a sub-visible distance along its host's face
-    normal so the two coincident faces don't z-fight (the shimmer I-SEAM steers
-    authors away from hand-fixing with a raw move). Cosmetic + build-time ONLY: it
-    runs on the realized objects AFTER analysis, so the IR relation and the evaluated
-    geometry stay exactly coplanar — only the rendered/exported mesh is lifted. This
-    is why `attach` can offer it and a raw `move` cannot: the lift is a property of
-    the RELATION, applied where the relation is known.
-
-    The lift PROPAGATES down the mount tree: a part rides the sum of its ancestors'
-    lifts PLUS its own. So when a host is nudged, everything mounted on it — attached
-    OR jointed, at any depth — rides along, and a flush child still clears its parent
-    by exactly its own lift (both share the parent's inherited offset). The tree
-    unifies both edge kinds: static `attach_parent` (child→host), and each jointed
-    part riding the part its pivot sits in (so a limb on a lifted base rides too).
-    A jointed part takes no OWN lift (a pivot mate isn't a flush face seat); it only
-    inherits. Magnitude is scale-relative (invisible at any grid, like I-SEAM's band);
-    direction is the axis-aligned seat normal (exact for the flat seats that z-fight)."""
-    by = {o.name: o for o in objs}
-    bbox = {n: _world_bbox(o) for n, o in by.items()}
-
-    # unified mount tree (child → the part it is mounted on)
-    mount = {c: h for c, h in attach_parent.items() if h and h in by and c in by}
-    articulated = set()
-    # every mesh OWNED by a joint is articulated — it hangs under the joint's
-    # EMPTY, and a matrix_world write on a parented object before a depsgraph
-    # update resolves against the parent's STALE matrix (a group-instance
-    # mount's meshes jumped by exactly the pivot). The rig owns their pose;
-    # they only inherit ancestor lifts, never take their own.
-    for p in (part_owner or {}):
-        articulated.add(p)
-    for j in joints:
-        p = j.get("part")
-        if not p or p not in by:
-            continue
-        articulated.add(p)
-        if p not in mount and j.get("pivot") is not None:
-            host = _part_at_point(bbox, j["pivot"], exclude=p)
-            if host:
-                mount[p] = host
-
-    # own lift per part (flush static seats only; jointed parts only inherit)
-    own = {}
-    for child, host in mount.items():
-        if child in articulated:
-            continue
-        v = _flush_lift(bbox[child], bbox[host], frac, contact_tol_frac, min_overlap_frac)
-        if v is not None:
-            own[child] = v
-
-    # accumulate down the tree: total = own + ancestors' own (memoized, cycle-guarded)
-    memo = {}
-
-    def total(part, seen=()):
-        if part in memo:
-            return memo[part]
-        v = own.get(part, Vector((0.0, 0.0, 0.0)))
-        par = mount.get(part)
-        if par and par != part and par not in seen and par in by:
-            v = v + total(par, seen + (part,))
-        memo[part] = v
-        return v
-
-    for part, o in by.items():
-        t = total(part)
-        if t.length > 1e-12:
-            o.matrix_world = Matrix.Translation(t) @ o.matrix_world
 
 
 def unwrap_group(g):

@@ -6332,6 +6332,54 @@ it's a best practice." The seating-depth law leaves a flat face on a flat host e
 Blender backend then lifts the part by 5e-4 of the host (`realize.apply_seat_lift`, which is our code
 and not a feature of Blender), and the Rust exporter does not. The measurement decides which of the two stays.
 
+**The measurement (2026-12-29).** GLBs of the Rust core in three.js, 24-bit depth, near plane 0.1 m, a
+model 1 m wide that fills 900 × 650 pixels, the worst of 6 views and 2 drawing orders. The number is the
+count of pixels that show the wrong part.
+
+| guest | placed | 3 m | 10 m | 30 m |
+|---|---|---|---|---|
+| block on a face | flush | 0 | 2 | 17 |
+| | 1 mm in | 1 | 8 | 57 |
+| plate level with the rim of its recess | flush | 424 | 1744 | 1047 |
+| | 1 mm in | 0 | 5 | 292 |
+| disc on a face | flush | 8157 | 9600 | 6284 |
+
+- **A seat puts two faces against each other, and no viewer sees either of them.** So a flush seat does not
+  flicker, and an inset makes its edge slightly worse. The lift left the Blender path, and both kernels now
+  export the same place.
+- **What flickers is a pair of faces that look the same way.** In 361 corpus programs `W-ZFIGHT` has 143
+  such pairs of two parts. None of them is a guest and its host: 125 have no relation and 18 are two guests of one host.
+- **See-through parts:** the GLB does not set `doubleSided`, and glTF then draws the front side alone.
+
+## `W-ZFIGHT` reads the numbers that the file holds (2026-12-29)
+
+**Status: built.** The Rust review rounds each world vertex to float32 before it asks for the exact plane of
+a face. A renderer reads float32, and so does the reference in Blender.
+
+- **Before,** a part that met the boolean kernel was in float32 and its neighbour in float64. One plane then
+  had two values, and the review missed a pair that flickers, such as a plate level with the rim of a recess.
+  A sum of two rounded numbers did the same.
+- **The result:** the 12 pinned rows where the two kernels differed are gone from the `standard` and the
+  `animation` tier. Five of the six wrong verdicts of `grammar_freeze/zfight_probes.py` are now the truth. The
+  sixth, `sealed_cavity`, fires as the reference does; one ulp hid it before, and Part 0.2 owns it.
+- **What stays for Part 3** (plane provenance): a plane that float32 itself cannot hold, as in `strut_caps`.
+
+## A flat sheet on a face gets the lines of a decal (2026-12-29)
+
+**Status: built.** Alex: "A flat disk on a surface feels like maybe it should just be a decal though?", and
+"Other flat shapes on a surface should get the same treatment, not just circles."
+
+- **No export changes the sheet.** A part keeps its name, its selectors and its joint, so a silent change into
+  paint is wrong. The row of `W-ZFIGHT` gives the lines of the author's own program: the `surface` line that
+  replaces the `part` line, and the `finish` that stays or the one to add.
+- **The review never shows a line that the checker refuses.** It writes the new program, checks it, compiles
+  it, and compares the parts. The mark lies exactly where the sheet was, measured on all six faces of a box.
+- **A thickness is the advice where paint cannot do the work:** an edge past the face, a see-through material,
+  another part on the sheet, a `roll:`, a joint, or a shape that no mark takes. Today a mark takes `disc` and
+  `quad` (`review/sheet.rs::decal`); a new mark shape needs its name there.
+- **The corpus has no such sheet** (0 of 361 programs), so the tests are written programs.
+- The Blender review gives the same pair with the common text. The differential grades the pair.
+
 ## Fields: the name, what an author sees, and `k: 0` (RATIFIED by Alex 2026-12-29)
 
 Alex: "yes, accept all four field sort recommendations". The page is
@@ -6374,6 +6422,8 @@ flicker".
 - Each other part keeps its exact place. The lift of each flush guest in the Blender backend
   (`realize.apply_seat_lift`) goes.
 - The author gets a row that names the pair. The export does not move a part in silence.
+- **Not built yet.** No corpus program has such a guest and host (DEFERRED, "An export that sinks a solid").
+  The lift of the Blender backend is gone, and `W-ZFIGHT` now finds a plate that is level with its recess.
 
 ## Two symmetry changes go to main: #119 and #135 (RATIFIED by Alex 2026-12-29)
 
@@ -6867,3 +6917,13 @@ The user: "an error for a fractional count instead of a silent [rounding] is muc
 - **The build refuses too,** where the checker has no sort to read: the element of a list.
 - **The `W-CLASH` sweep asks for whole values of a `count` and an `index`.** Before, it asked `iris_hatch` for 14.541 blades: the ring had 15
   copies at the step angle of 14.541, a model that no user can build.
+
+## A seed is a whole number (RULED 2026-12-31)
+
+The ruling: a fraction in `seed:` is a static error, "the same way it does for counts" (AF-456).
+
+- **A seed picks one of a list of arrangements,** so no value lies between two of them. With `param r: ratio in 0..1` and `seed: r`, each
+  small move of the slider gave an unrelated pattern, and no message said that the param had the wrong sort.
+- **It is the count rule, and not a second one.** `vocab.WHOLE_ARGS` has the three heads that read `seed:`, and one check reads the table.
+- **For a param, the text names the sort first.** `floor(r)` of a share is 0 at each value but the last, so it is legal and does not help.
+- `hash(i, k)` and `rand(lo, hi, i, k)` stay as they are. Their arguments are inputs of a hash and have no slot `seed:`.

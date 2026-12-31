@@ -370,7 +370,6 @@ def main():
     # whatever the render mode.
     RD.BK.ALWAYS = True
     objs, rig = RD.build(nodes, {})
-    RD.lift_seated_parts(sd, objs)      # cosmetic anti-z-fight on flush seats (IR stays exact)
 
     loop_secs = None
     labels = []

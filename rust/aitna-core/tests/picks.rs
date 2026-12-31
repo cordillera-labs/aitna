@@ -172,3 +172,28 @@ fn a_value_that_is_no_option_is_refused() {
         assert_eq!(got, format!("params: {}", case["error"].as_str().unwrap()));
     }
 }
+
+/// One more check of a shape holds the shapes that it can read, and no other body (AF-466).
+/// 16 shapes that pass a pick down gave 64 runs with 96 bodies each.
+#[test]
+fn a_run_of_a_pick_holds_only_the_shapes_that_it_reads() {
+    let n = 16;
+    let mut src = String::from("let a = (1, 0, 0)\nlet b = (0, 1, 0)\nlet c = (0, 0, 1)\n");
+    for i in 0..n {
+        src += &format!("u{i} = shape {{\n  param tint: Vec3 in <a, b, c> = a\n  part p = cube(0.1)\n");
+        if i > 0 {
+            src += &format!("  part sub = u{}(tint: tint)\n", i - 1);
+        }
+        src += "}\n";
+    }
+    let program = aitna_core::parse(&src).unwrap();
+    let Ok(plan) = picks::plan(&program, None, &Resolver::default()) else { panic!("it has picks") };
+    let bodies = |nodes: &[aitna_core::ast::Stmt]| {
+        nodes.iter().filter(|s| matches!(&s.kind, StmtKind::Shape { body, .. } if !body.is_empty())).count()
+    };
+    assert_eq!(plan.runs.len(), n * 2);
+    for run in &plan.runs {
+        let depth: usize = run.shape[1..].parse().unwrap();
+        assert_eq!(bodies(&run.nodes), depth + 1, "{} = {}", run.shape, run.option);
+    }
+}
