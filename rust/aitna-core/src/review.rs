@@ -21,6 +21,7 @@
 //! | `W-CUT-WIDE` | all | `realize.py::cut_wide_advisories` |
 //! | `W-CUT-NARROW` | all | `realize.py::cut_narrow_advisories` |
 //! | `W-CUT-MISS` | all | `realize.py::cut_miss_advisories` |
+//! | `W-GRAIN-ACROSS` | all | `render.py::grain_advisories` (`review/grain.rs`) |
 //! | `E-DROP` | all | `ide_worker.py` (the `EVAL_SKIPS` loop) |
 //! | `W-SEAT` | standard | `realize.py::seat_advisories` |
 //! | `I-CARRY` | standard | `realize.py::carry_advisories` |
@@ -90,6 +91,7 @@ mod clash;
 mod coverage;
 mod detach;
 pub mod export;
+mod grain;
 pub mod options;
 mod shapes;
 mod solids;
@@ -423,6 +425,7 @@ fn realize_parts(
     want_local: bool,
     rotor_names: &HashSet<String>,
     shapes: &Shapes,
+    src: &str,
 ) -> (
     Vec<(String, Mesh)>,
     BTreeMap<String, String>,
@@ -443,6 +446,8 @@ fn realize_parts(
     let mut errs = BTreeMap::new();
     let mut crossings = Vec::new();
     let mut wide = Vec::new();
+    let woods = grain::woods(ir);
+    let mut grains = Vec::new();
     shapes.fill(&ir.parts.iter().map(|p| &p.geo).collect::<Vec<_>>(), true);
     for (pi, p) in ir.parts.iter().enumerate() {
         let name = obj_name(&p.id);
@@ -456,6 +461,11 @@ fn realize_parts(
             wide.extend(made.wide_cut.map(|c| cut_wide_advisory(&name, c)));
             wide.extend(made.narrow_cut.map(|c| cut_narrow_advisory(&name, c)));
             wide.extend(made.missed.map(|c| cut_miss_advisory(&name, c)));
+            if let Some(w) = woods.get(&name) {
+                let own = || m.tris.iter().map(|t| t.map(|v| m.pos[v as usize])).collect();
+                let tex = m.texture_space().map_or_else(own, |(p, _)| p.as_chunks().0.to_vec());
+                grains.push((name.clone(), grain::measure(&m.pos, &m.tris, &tex, w.trunk)));
+            }
             if let Some(c) = made.crossing {
                 let (lo, hi) = aabb(&m.pos);
                 let noise = CROSS_NOISE * dist(lo, hi);
@@ -512,6 +522,7 @@ fn realize_parts(
         boxes.push(aabb(&corners));
         out.push((name, mesh));
     }
+    wide.extend(grain::advisories(&grains, &woods, src));
     (out, errs, boxes, locals, diags, rotors, crossings, wide)
 }
 
@@ -3130,7 +3141,7 @@ pub fn review_with(
         .filter_map(|j| j.part.as_deref().map(obj_name))
         .collect();
     let (parts, part_errors, boxes, locals, diags, rotor_locals, self_crossings, wide_cuts) =
-        realize_parts(ir, want_local, &rotor_names, shapes);
+        realize_parts(ir, want_local, &rotor_names, shapes, motion.map_or("", |m| m.src));
     out.parts = parts.iter().map(|(n, _)| n.clone()).collect();
     out.part_errors = part_errors;
 
@@ -3278,7 +3289,7 @@ pub fn review_with(
     if motion.is_some_and(|m| m.params.is_empty() && !crate::picks::has_picks(m.src)) && out.part_errors.is_empty() {
         let rows = advisories
             .iter()
-            .flat_map(|a| sup.lines(&a.parts).into_iter().map(|l| (a.code.clone(), l)))
+            .flat_map(|a| sup.lines(&a.code, &a.parts).into_iter().map(|l| (a.code.clone(), l)))
             .collect();
         let ran = if tier >= Tier::Animation { &["standard", "animation"][..] } else { &["standard"] };
         let unused = sup.unused(&rows, ran, |c| out.not_run.iter().any(|n| n.code == c));

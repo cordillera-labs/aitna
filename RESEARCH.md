@@ -7926,3 +7926,10 @@ no special case. Two traps:
 
 A measure trap: "the first point of the section whose radius is that of the hub" takes the first point of a rounded arc for the wall. Test
 if the point lies on a FACET of the wall.
+
+## The mesh of the review had no texture space (2026-12-31)
+
+`review/shapes.rs::Bare` is what a review keeps of a realized mesh. It left out `Mesh::tex` and `Mesh::tex_maps`, because a `Mat4` can hold an exact form in
+an `Rc`, which cannot go to another thread, and no rule read them. `Mesh::texture_space` of such a mesh gives no error: it says "no map", which means "the
+texture space is the position". So the first `W-GRAIN-ACROSS` was right for each plain part and wrong for each turned copy, and its table of boxes was green.
+`Bare` now keeps the numbers of the maps. Test a rule about a pattern on a `ring` and on an instance too.

@@ -58,7 +58,7 @@ fn a_row_of_a_build_reads_the_lines_of_its_parts() {
         for row in rows(&case["rows"]) {
             let parts: Vec<String> = serde_json::from_value(row[1].clone()).unwrap();
             let code = row[0].as_str().unwrap();
-            seen.extend(sup.lines(&parts).into_iter().map(|l| (code.to_string(), l)));
+            seen.extend(sup.lines(code, &parts).into_iter().map(|l| (code.to_string(), l)));
         }
         let ran: Vec<&str> = rows(&case["ran"]).iter().map(|v| v.as_str().unwrap()).collect();
         let off = |c: &str| rows(&case["not_run"]).iter().any(|n| n == c);

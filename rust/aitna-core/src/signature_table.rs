@@ -636,6 +636,7 @@ pub(crate) static CODES: &[(&str, &[&str])] = &[
     ("W-FINISH-EMPTY", &["standard"]),
     ("W-FLOAT", &["standard"]),
     ("W-FRAMESET-PART", &["check"]),
+    ("W-GRAIN-ACROSS", &["standard"]),
     ("W-IGNORE", &["check"]),
     ("W-LEAN", &["animation"]),
     ("W-LOFT-CROSS", &["standard"]),

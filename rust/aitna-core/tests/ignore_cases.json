@@ -41,7 +41,10 @@
   ],
   "review": [
     {"src": "part a = cube(1)  # aitna-ignore: W-OVERLAP\npart b = cube(1)", "rows": [["W-OVERLAP", ["a", "b"], true], ["W-OVERLAP", ["b"], false], ["W-CLASH", ["a"], false], ["W-OVERLAP", ["bank__a"], false]]},
-    {"src": "# aitna-ignore-file: I-SEAM, W-EMPTY\npart a = cube(1)", "rows": [["I-SEAM", ["a"], true], ["I-SEAM", ["bank__a"], true], ["W-EMPTY", [], true], ["W-CLASH", ["a"], false]]}
+    {"src": "# aitna-ignore-file: I-SEAM, W-EMPTY\npart a = cube(1)", "rows": [["I-SEAM", ["a"], true], ["I-SEAM", ["bank__a"], true], ["W-EMPTY", [], true], ["W-CLASH", ["a"], false]]},
+    {"src": "finish [leg, top] with: oak  # aitna-ignore: W-GRAIN-ACROSS, W-OVERLAP", "rows": [["W-GRAIN-ACROSS", ["leg"], true], ["W-GRAIN-ACROSS", ["base__0__leg"], true], ["W-GRAIN-ACROSS", ["rail"], false], ["W-OVERLAP", ["leg"], false]]},
+    {"src": "finish all with: oak  # aitna-ignore: W-GRAIN-ACROSS", "rows": [["W-GRAIN-ACROSS", ["rail"], true]]},
+    {"src": "part leg = cube(1)  # aitna-ignore: W-GRAIN-ACROSS, W-OVERLAP", "rows": [["W-GRAIN-ACROSS", ["base__0__leg"], true], ["W-OVERLAP", ["base__0__leg"], false]]}
   ],
   "unused": [
     {"src": "part a = cube(1)  # aitna-ignore: W-OVERLAP, W-ZFIGHT, I-LET, I-CARY\npart b = cube(1)", "rows": [["W-OVERLAP", ["a", "b"]]], "ran": ["standard", "animation"], "not_run": [], "says": ["line 1: this ignore matches nothing: there is no `W-ZFIGHT` on line 1. Remove the code from the comment"]},

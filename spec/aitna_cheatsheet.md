@@ -1704,6 +1704,8 @@ shelf = shape {
   `anodized_purple`, or any colour: `mat.anodized_aluminium(colour: (0.1, 0.4, 0.2))`. Painted steel: `mat.powder_coated_steel(colour: …)`.
 - **Woods:** `walnut` `oak` `red_oak` `maple` `cherry` `ash` `white_pine` `teak`. The grain goes along X and through the part, so the ends
   on X show rings. For another direction, give the trunk: `mat.walnut(mat.along_y)`, `mat.oak(trunk: mat.along_z)`.
+  X, Y and Z are those of the finished part, also after `|> rotz(90°)`: a standing leg is `mat.oak(mat.along_z)`. A copy or an instance carries
+  its grain. The review says `W-GRAIN-ACROSS` for a long piece with its lines across.
 - Lengths are metres: a ring of a wood is 6 to 10 mm. More: [the page](../docs/language/materials/library.md).
 - **Brush lines** are slices of constant X of the part: along Y on a top face, along Z on a front face, rings around a bar
   along X. A face that faces X shows no lines. To turn them, turn the PART with `attach` or a joint: a `rotz` in the `part` line

@@ -241,6 +241,8 @@ is normative.
   *Also: chamfer too large, fillet fails, clamp overlap, bevel limit, radius too big, black triangle, dent, W-CUT-NARROW, W-CUT-WIDE, W-CUT-MISS.*
 - [Advice: shorter and clearer programs](errors/advice.md): The messages that are no errors. They show a shorter way, or a style.
   *Also: lint, warning, suggestion, style, refactor, duplicate code, ignore, suppress, silence, noqa, disable rule.*
+- [The grain runs across a board](errors/grain-across.md): What to do when the review says that the lines of a wood run across the long side of a leg, a post or a rail.
+  *Also: wood grain wrong direction, crossed grain, end grain on the front, grain sideways, table leg, post, rail, plank turned with rotz, W-GRAIN-ACROSS.*
 - [Hide a message](errors/ignore.md): A comment that hides one message of the tools on one line, when the design is right as it is.
   *Also: suppress warning, noqa, eslint-disable, pragma, false positive, disable lint, silence, aitna-ignore.*
 - [Errors: materials and pictures](errors/materials.md): A finish that paints nothing, a pattern that does not fit, and a picture file that does not load.

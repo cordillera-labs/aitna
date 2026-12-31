@@ -16,14 +16,16 @@ use crate::realize::Mesh;
 /// The most bytes of meshes that stay. A shape over the limit is realized each time.
 pub(super) const CAP: usize = 256 << 20;
 
-/// What the review reads of a mesh. A `Mesh` holds exact texture maps too, which cannot go
-/// to another thread, and no rule of the review reads them.
+/// What the review reads of a mesh. A `Mesh` holds exact texture maps, which cannot go to another
+/// thread. The rules read the numbers of a map.
 struct Bare {
     pos: Vec<crate::mat4::Vec3>,
     tris: Vec<[u32; 3]>,
     prov: Vec<u32>,
     /// A list of materials, and the weight of an array, go by the copy.
     copies: Vec<(u32, u32)>,
+    /// `Mesh::tex` and the numbers of `Mesh::tex_maps`, for the grain of a wood.
+    tex: (Vec<u32>, Vec<[f64; 16]>),
 }
 
 /// One realized shape, and what the realizer noted on the way.
@@ -43,6 +45,8 @@ impl Made {
     pub fn mesh(&self) -> Option<Result<Option<Mesh>, String>> {
         let copy = |b: &Bare| {
             let mut m = Mesh { pos: b.pos.clone(), tris: b.tris.clone(), copies: b.copies.clone(), ..Mesh::default() };
+            m.tex = b.tex.0.clone();
+            m.tex_maps = b.tex.1.iter().map(|&t| crate::mat4::Mat4::of(t)).collect();
             m.set_prov(b.prov.clone());
             m
         };
@@ -51,7 +55,8 @@ impl Made {
 
     fn bytes(&self) -> usize {
         match &self.mesh {
-            Some(Ok(Some(b))) => 24 * b.pos.len() + 12 * b.tris.len() + 4 * b.prov.len() + 8 * b.copies.len(),
+            Some(Ok(Some(b))) => 24 * b.pos.len() + 12 * b.tris.len() + 4 * b.prov.len() + 8 * b.copies.len()
+                + 4 * b.tex.0.len() + 128 * b.tex.1.len(),
             _ => 0,
         }
     }
@@ -145,7 +150,10 @@ fn realize(geo: &Value, measure: bool) -> Made {
             out.crossing = [left, admitted].into_iter().flatten().max_by(|a, b| a.depth.total_cmp(&b.depth));
         }
     }
-    let bare = |m: Mesh| Bare { pos: m.pos, tris: m.tris, prov: m.prov, copies: m.copies };
+    let bare = |m: Mesh| {
+        let tex = (m.tex, m.tex_maps.iter().map(|t| t.m).collect());
+        Bare { pos: m.pos, tris: m.tris, prov: m.prov, copies: m.copies, tex }
+    };
     out.mesh = made.ok().map(|r| r.map(|m| m.map(bare)));
     out
 }
