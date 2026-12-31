@@ -2,6 +2,8 @@
 #
 #   giwri invoke tools/ci/python-gate.toml --unlinked --entry kernel --entry rest --max-in-flight 4
 #
+# In CI, `tools/ci/python_gate.py` runs this command and prints the log of each step that failed.
+#
 # `kernel` copies the Python kernel, the corpus and two case tables. The four slow suites see that
 # copy and nothing else, so a change in Rust, in a golden or in a text gives an equal copy, and the
 # results of the last run stand. `rest` sees everything and runs at each change.
