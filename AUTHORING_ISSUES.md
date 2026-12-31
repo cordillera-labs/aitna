@@ -8662,15 +8662,11 @@ number, and no composed texture, on each channel of a decal.
 
 **Kind:** a gap in the language · found with the marks of the strike craft (2026-12-31)
 
-**STATUS — OPEN, waits for a ruling.**
+**STATUS — FIXED (2026-12-31), by the ruling of the user** (DECISIONS, "A mark wears with the paint below it"). Held by
+`export_glb_cmd.rs::a_mark_wears_where_the_paint_wears` and the render probe `rp_decal_wear`.
 
-`alpha:` takes no Texture (`E-SORT`). The channels of a mark read the footprint of the mark, and `frame:` there is `E-ARG`, so no
-channel can read the field of the paint, which reads the part.
-
-**Options.** (A) `alpha:` of a mark takes a Texture, and a leaf with a stated `frame:` reads the part in that frame, on each
-channel of a mark. One shared `let` with a `frame:` then wears the paint and the mark at the same places. (B) `alpha:` of a mark takes a Texture
-that always reads the solid coordinates of the host. No frame is necessary, but one channel then reads another coordinate than the
-others. (C) A word on the `finish` makes the whole mark read the part.
+`alpha:` took no Texture (`E-SORT`). The channels of a mark read the footprint of the mark, and `frame:` there was `E-ARG`, so no
+channel could read the field of the paint, which reads the part.
 
 ## AF-478 — a second `animate` of one joint drops the first with no message
 
