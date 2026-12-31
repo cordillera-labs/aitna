@@ -47,9 +47,9 @@ class Quality:
 
 
 PROFILES = {
-    "preview": Quality("preview", 0.5),
+    "low": Quality("low", 0.5),
     "standard": Quality("standard", 1.0),   # today's constants, exactly
-    "fine": Quality("fine", 2.0),
+    "high": Quality("high", 2.0),
 }
 
 _QUALITY = PROFILES["standard"]

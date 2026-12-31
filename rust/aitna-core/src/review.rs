@@ -4628,7 +4628,7 @@ mod tests {
         let mut m = Mesh::new();
         m.pos = vec![a[0], a[1], a[2], b[0], b[1], b[2]];
         m.tris = vec![[0, 1, 2], [3, 4, 5]];
-        let fs = world_faces(&m);
+        let fs = world_faces(&m.pos, &m.tris);
         assert_eq!(fs.len(), 2);
         assert_eq!(fs[0].key, fs[1].key);
     }

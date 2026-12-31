@@ -2232,6 +2232,9 @@ replacing the named set.
 (D5 DONE-with-residue: the chart interior sampler stays fixed, narrowed in
 `TECH_DEBT.md` rather than closed; D6 DONE; riders 1, 4, 5 stay open).
 
+**Renamed 2026-12-31 (RULED by Alex).** The names are `low`, `standard` and `high`, the same words as `aitna export glb --quality`.
+They were `preview`, `standard` and `fine`. The text above has the old names.
+
 ## Tier-2 smooth-piece roots: exact isolation replaces the fixed `K = 16` split (2026-08-02)
 
 **Decision.** The seat inset's tier 2 (opsem §5.4) finds the roots of a smooth

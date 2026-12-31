@@ -1327,7 +1327,7 @@ convergence story at all.
 **Narrowed 2026-08-02, phase D5.** D5 gave `realize.py` a resolution profile
 (`Quality`, `set_quality`, `agent-plans/2026-08-01-resolution-invariant-denotation.md`)
 that scales the MESH the realizer builds — a swept tube or a revolve shell now
-has more or fewer facets at `--quality fine` / `preview`. The chart's INTERIOR
+has more or fewer facets at `--quality high` / `low`. The chart's INTERIOR
 SAMPLER (`rail_at`, `sec_at`, `mer_at` in `chart.py`, and `_HOST_SEG`'s sagitta
 sink for mark seating) did NOT move: it stays a DENOTATION read — a mounted
 part's pose — and the hard rule this phase drew a line around is that nothing
@@ -3177,3 +3177,22 @@ a clip or an edge that is absent.
 2026-12-29. The Rust half is fast.
 
 **Exit:** profile the tracks of that asset in the service, or take a smaller asset with the same joints.
+
+## Marks, decals and the pieces of a `break` have one detail at each `--quality` (2026-12-31)
+
+`aitna export glb --quality low` or `high` gives the curves of a part other points. Three things keep the fixed counts:
+
+- a mark of `emboss` or `engrave`, and a decal: the compile makes their points (`relief.rs`, `eval.rs`, 48 on a circle), and the IR
+  holds them as a mesh. The export gets no curve to sample;
+- the second file with the pieces of a `break` (`pieces.rs` realizes at `standard`).
+
+**Exit:** the IR holds the outline of a mark and its host, and the realizer makes the mesh. That is a change of the wire. For the
+pieces, `pieces.rs` takes the detail of each part from `review::export::ExportDetail`.
+
+## Blender's `--quality` is a factor, and the export's is an error (2026-12-31)
+
+`low` and `high` have the same names in `render.py` and in `aitna export glb`. In Blender they multiply each fixed count by 0.5 and 2
+(`realize.py::PROFILES`). The export reads the radius of each curve (`detail.rs`). So the two kernels agree at `standard` only,
+and the mesh gate runs there.
+
+**Exit:** `realize.py` takes `detail.rs`'s functions, and the gate gets one run for each quality.

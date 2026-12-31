@@ -1,7 +1,8 @@
 # Quality of an export: one visible error, `low`, `standard` and `high`
 
-**Status: DESIGN STAGE (2026-12-31).** The names, the default and "one error, not a count" are RULED
-(§1). The rules of §4 are a proposal with measurements from a throwaway prototype. Nothing is built.
+**Status: BUILT for the kernel, the CLI and the Blender names (2026-12-31).** The names, the default and "one error, not a
+count" are RULED (§1). The two numbers of R1 wait for a ruling (Q1): they are two constants in `detail.rs`. The export panel of the
+editor is not built. §3 has the measurements of the prototype, and §9 the ones of the build.
 
 This plan is Part 2 of [2026-12-28-engine-ready-export.md](2026-12-28-engine-ready-export.md). The rule that a form
 does not depend on its samples is in [2026-08-01-resolution-invariant-denotation.md](2026-08-01-resolution-invariant-denotation.md).
@@ -97,24 +98,26 @@ and one more argument. A later step can move `standard` to ε, and then the fixe
 **R5. Only the mesh of the export reads the quality.** The compile, the charts, the seats, `faces(…)` counts, the poses and the IR run at `standard`.
 In the code, the quality is an argument of `realize_part_in` and of nothing upstream. The Blender backend has the same border (DECISIONS, D5).
 
-**R6. The review reads `standard`.** So a verdict does not change with the quality. The export then runs ONE check on its own mesh at `low` and `high`:
-the parts that touch or flicker there and not at `standard`. It is a note in the report of the export. `strike_craft` shows the case: the
-plate of the flame stands 1.7 mm into the bell at `low`, in a model of 23 m. I could not see it in a picture. The review tier that does this takes 7 s on the car (OPEN, Q3).
+**R6. The review reads `standard`.** So a verdict does not change with the quality. The export compares its own mesh with `standard` at `low` and `high`
+(`review/export.rs`). A part takes the mesh of `standard` when the other one is open, falls into another number of pieces, gets another width of a cut, or
+touches or flickers against a part that it did not. The report names the part and the reason. Never a silent change. `strike_craft` shows the case: the
+plate of the flame stands 1.7 mm into the bell at `low`, in a model of 23 m. I could not see it in a picture.
 
 **R7. The Blender names change.** `--quality preview|standard|fine` becomes `low|standard|high`. Its rule is a multiplier (×0.5, ×2). To take ε too,
 `realize.py` needs the same function, and then the mesh gate can compare the two kernels at each quality.
 
 ## 5. What can go wrong
 
-1. **Touching forms inside one part.** `supply__accumulator` of `iris_hatch` joins a rod and a sphere of one radius. Today they have 48 and 32 points, and
-   they cross. At `low` they have the SAME points and meet at one ring of edges, and the mesh is not closed. `spiral_conduit` opens too: its flange
-   touches its pipe. `hologram_conduit_cube` falls into 5 pieces. I did not find the exact cause of the last two. The rule for the build: if a part is closed
-   at `standard` and open at `low`, the export takes `standard` for that part and says so.
+1. **Touching forms inside one part.** The prototype said that three parts break. The build found that none of them does:
+   - `supply__accumulator` of `iris_hatch` joins a rod and a sphere of one radius, and the flange of `spiral_conduit` touches its pipe. At `low` two surfaces
+     share one ring of edges, so four triangles meet at an edge. The first check called this open. Each edge still has as many triangles on one side as on the
+     other, so there is no hole.
+   - The `conduit` of `hologram_conduit_cube` is 12 tubes in one group. They are not joined, and some of them had a point in the same place by chance.
+     The first check counted that as one piece. The build counts pieces by the vertices that the triangles share.
 2. **A shaft in a bore.** Two polygons touch when the gap is less than ε. R4 gives near radii the same count in most cases, and R6 reports the others.
 3. **A `round` after a finer curve.** The width of a round is limited by the shortest edge. At `high`, `spaceship_patrol` gets shorter edges, and its round is
-   4.6 mm wide and not 8.4 mm. So `high` can change the FORM. The rule for the build: no curve gets edges shorter than the round on it needs.
-4. **A size that moves.** The mesh at rest and each morph target need the same points. One trial (a radius from 0.05 to 0.4) was right, but no program of the
-   corpus has such a clip. The build needs a test where the count would change with the radius.
+   4.6 mm wide and not 8.4 mm. A quality never changes the size of a feature, so such a part keeps `standard`. A later step can take the limit from the exact curve.
+4. **A size that moves.** One mesh serves each size, and the largest one needs the most points. So a part whose size moves in a clip keeps `standard`.
 5. **The caches.** `csg_store` keeps the mesh of a loft, and the session of the editor keeps the mesh of a part. Both keys need the quality.
 
 ## 6. Where the choice shows
@@ -134,5 +137,9 @@ plate of the flame stands 1.7 mm into the bell at `low`, in a model of 23 m. I c
 
 - **Q1 — the two numbers.** 0.02 % and 0.005 %, or others? The pictures decide. `high` changes little where the parts are small (hexapod, strike craft).
 - **Q2 — a length in millimetres** as a second way to ask. Useful for parts of one kit that must match. Now, later or never?
-- **Q3 — the check of the export mesh** (R6): always, or only with an option? It adds seconds.
-- **Q4 — the fallback of §5.1:** take `standard` for the part, or refuse the export?
+- **Q3 — the check of the export mesh.** RULED 2026-12-31: always, at `low` and `high`. §9 has its cost.
+- **Q4 — the fallback.** RULED 2026-12-31: `standard` for the part, with the reason in the report.
+
+## 9. The build, measured
+
+CORPUSTABLE

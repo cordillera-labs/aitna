@@ -304,6 +304,7 @@ fn bad_texture_size(size: aitna_core::texbake::TexRes) -> Option<RealizeOut> {
 /// source directory for local image paths and a bounded procedural bake size.
 /// Browser-facing APIs remain unchanged (and do not gain host filesystem I/O).
 #[cfg(not(target_arch = "wasm32"))]
+#[allow(clippy::too_many_arguments)]
 pub fn realize_glb_native(
     src: &str,
     path: &str,

@@ -208,11 +208,13 @@ impl Plain {
             Some((look(&mesh, made.narrow_cut.map(|c| (c.asked, c.built))), mesh.pos, mesh.tris))
         });
         let parts: Vec<_> = with_place(ir, |place| {
-            let at = |(p, made): (&crate::ir::PartNode, Option<(Look, Vec<Vec3>, Vec<[u32; 3]>)>)| {
-                let (look, pos, tris) = made?;
-                Some((look, Body::new(place(&p.id, Mesh { pos, tris, ..Mesh::default() }), &store)))
-            };
-            ir.parts.iter().zip(looks).map(at).collect()
+            let mut out = Vec::with_capacity(ir.parts.len());
+            for (p, made) in ir.parts.iter().zip(looks) {
+                out.push(made.map(|(look, pos, tris)| {
+                    (look, Body::new(place(&p.id, Mesh { pos, tris, ..Mesh::default() }), &store))
+                }));
+            }
+            out
         });
         let boxes: Vec<Vec3> = parts
             .iter()

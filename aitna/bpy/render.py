@@ -53,7 +53,7 @@ def _args():
     if len(argv) < 2:
         print("usage: blender -b -P render.py -- FILE.aitna OUT[.png|.gif] "
               "[--anim [param]] [--static] [--frames N] [--res N] "
-              "[--quality preview|standard|fine] [--tess-scale F]")
+              "[--quality low|standard|high] [--tess-scale F]")
         sys.exit(2)
     opts = {"file": argv[0], "out": argv[1], "anim": None, "anim_flag": False,
             "static": False, "frames": 24, "res": 720, "geo": "standard",

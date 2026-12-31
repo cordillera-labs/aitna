@@ -2451,13 +2451,12 @@ The `seed` you feed is a DISCRETE build knob (it picks an arrangement at build),
 NOT an animatable channel. A `seed:` is a whole number of 0 or more, as a count is: `param k: index in 0..9 = 0`
 and `seed: 2 * k + 1`. A `ratio` or `0.5` is E-ARG.
 
-**Mesh quality is a RENDER flag, not source.** `blender -P render.py -- FILE OUT
---quality preview|standard|fine [--tess-scale F]` (and `transpile.py`'s
-passthrough) picks how densely the Blender backend TESSELLATES a curved
-surface for meshing. It cannot change geometry: a Path value means its exact
-pieces (line/arc/cubic), and `--quality` only scales how many mesh facets the
-realizer samples them into. Placement, extents, `@ t`, and the wire read the
-pieces directly and never see this flag — the same asset at `preview` and
-`fine` compiles to byte-identical IR; only the mesh vertex count moves. There
-is no source-level spelling for this — it is not a shape param, and no
-`.aitna` construct reads it.
+**Mesh quality is a flag of the output, not source.** `aitna export glb FILE --quality
+low|standard|high` says how near the triangles of the file are to the exact curves: `low` allows
+0.02 % of the size of the model, `high` 0.005 %, and `standard`, the default, has fixed counts.
+Blender takes the same names, `blender -P render.py -- FILE OUT --quality low|standard|high
+[--tess-scale F]` (and `transpile.py`), as a factor of the fixed counts: 0.5, 1 and 2. It cannot
+change geometry: a Path value means its exact pieces (line/arc/cubic), and the flag only says how
+many points of them the mesh gets. Placement, extents, `@ t`, and the wire read the pieces
+directly and never see this flag. There is no source-level spelling for this — it is not a shape
+param, and no `.aitna` construct reads it.
