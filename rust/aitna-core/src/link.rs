@@ -29,6 +29,15 @@
 //! one, and the client of the slots lowers each material again at other points. A
 //! number that moves and has no node refuses its params.
 //!
+//! **A pick.** A param that picks a named number (`param x: ratio in <a, b>`) is a marked
+//! number with the values of its options. A param that picks a `Vec3` is no value in the
+//! program: the elaboration puts the option in the place of each read. So the trace reads a
+//! second elaboration of the source, in which the pick stays OPEN
+//! ([`crate::picks::leave_open`]), and the tape gives the three components to each read
+//! ([`open_value`]). The components are three params of the program, `tint.0` to `tint.2`,
+//! and one name for a caller: when one is lost, all are. A pick of a material, a solid or a
+//! shape has no numbers, and it is never here.
+//!
 //! A program holds no name of a viewer, and any client of the core can evaluate it.
 
 use std::cell::{Cell, RefCell};
@@ -37,9 +46,11 @@ use std::collections::HashMap;
 use serde_json::{json, Value};
 
 use crate::anim::PhaseArgs;
-use crate::compile::compile_static_with_params;
-use crate::exactnum::Num;
+use crate::compile::{compile_static_with_params, sibling_shape, vectors};
+use crate::eval::Val;
+use crate::exactnum::{Num, NumVec};
 use crate::ir::AssetIR;
+use crate::picks::{leave_open, open_index, Open};
 
 /// The operations of a program, with the names of the wire form.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -203,6 +214,13 @@ pub struct Tape {
     keeps: bool,
     /// The code that lost each param, for a message.
     why: HashMap<usize, String>,
+    /// The value of each open pick ([`open_value`]).
+    open: Vec<[Num; 3]>,
+}
+
+/// The name of the slider that sets a param of a program: `tint.0` is a component of `tint`.
+pub fn slider(param: &str) -> &str {
+    param.split_once('.').map_or(param, |(name, _)| name)
 }
 
 /// A decision of the lowering: the program holds while `node > at` answers `holds`.
@@ -253,6 +271,7 @@ fn trace_with<T>(
         lost: 0,
         keeps,
         why: HashMap::new(),
+        open: Vec::new(),
     };
     let nums = (params.iter().enumerate())
         .map(|(i, (_, v))| {
@@ -290,6 +309,12 @@ pub fn resume<T>(tape: Tape, f: impl FnOnce() -> T) -> (T, Tape) {
     NEXT.with(|n| n.set(n.get().max(tape.base + tape.nodes.len() as u32)));
     drop(stop);
     (out, tape)
+}
+
+/// The value of a name that only an open program holds ([`crate::picks::Open`]).
+pub(crate) fn open_value(name: &str) -> Option<Val> {
+    let k = open_index(name)?;
+    with(|t| Some(Val::Vec(NumVec::from_nums(t.open.get(k)?.to_vec())))).flatten()
 }
 
 fn with<T>(f: impl FnOnce(&mut Tape) -> T) -> Option<T> {
@@ -386,10 +411,22 @@ impl Tape {
         if t == 0 || self.keeps {
             return;
         }
-        let new = self.at(t).mask & !self.lost;
-        self.lost |= new;
-        for i in (0..self.names.len()).filter(|i| new >> i & 1 == 1) {
-            self.why.insert(i, why.to_string());
+        self.lose_all(self.at(t).mask, why);
+    }
+
+    /// Lose the params of `mask`, and each param that has a slider with one of them.
+    fn lose_all(&mut self, mask: u64, why: &str) {
+        let bit = |i: &usize| mask & !self.lost & (1 << i) != 0;
+        let hit: Vec<&str> = (0..self.names.len())
+            .filter(bit)
+            .map(|i| slider(&self.names[i]))
+            .collect();
+        let all: Vec<usize> = (0..self.names.len())
+            .filter(|i| hit.contains(&slider(&self.names[*i])))
+            .collect();
+        for i in all {
+            self.lost |= 1 << i;
+            self.why.entry(i).or_insert_with(|| why.to_string());
         }
     }
 
@@ -432,24 +469,22 @@ impl Tape {
         self.bits.get(&v.to_bits()).copied()
     }
 
-    /// The names of the params that some code read as a plain number, with the place.
+    /// The sliders whose param some code read as a plain number, with the place.
     pub fn lost(&self) -> Vec<(String, String)> {
-        (0..self.names.len())
-            .filter(|i| self.lost >> i & 1 == 1)
-            .map(|i| {
-                (
-                    self.names[i].clone(),
-                    self.why.get(&i).cloned().unwrap_or_default(),
-                )
-            })
-            .collect()
+        let mut out: Vec<(String, String)> = Vec::new();
+        for i in (0..self.names.len()).filter(|i| self.lost >> i & 1 == 1) {
+            let name = slider(&self.names[i]);
+            if !out.iter().any(|(n, _)| n == name) {
+                out.push((name.into(), self.why.get(&i).cloned().unwrap_or_default()));
+            }
+        }
+        out
     }
 
     /// Refuse the param `name`.
     pub fn refuse_param(&mut self, name: &str, why: &str) {
         if let Some(i) = self.names.iter().position(|n| n == name) {
-            self.lost |= 1 << i;
-            self.why.entry(i).or_insert_with(|| why.to_string());
+            self.lose_all(1 << i, why);
         }
     }
 
@@ -829,6 +864,16 @@ pub struct Traced {
     pub params: Vec<Input>,
     /// `(joint, node of its rest)`, for each joint that a param moves.
     pub joints: Vec<(String, u32)>,
+    /// The `Vec3` picks of the tape.
+    pub picks: Vec<Pick>,
+}
+
+/// A `Vec3` pick that has a program. A component that differs between two options is the
+/// param `name.c` of the tape.
+#[derive(Clone, Debug)]
+pub struct Pick {
+    pub name: String,
+    pub options: Vec<(String, [f64; 3])>,
 }
 
 /// One live param.
@@ -840,6 +885,23 @@ pub struct Input {
     pub domain: [f64; 2],
     /// The param is a channel: the clock of a motion, and no slider.
     pub channel: bool,
+    /// The values of a param that picks a number. It has no value between them.
+    pub choices: Vec<f64>,
+}
+
+impl Input {
+    /// A pick, or a component of one.
+    pub fn picked(&self) -> bool {
+        !self.choices.is_empty() || slider(&self.name) != self.name
+    }
+
+    /// The value at the place `u` of the domain, from 0 to 1.
+    pub fn at(&self, u: f64) -> f64 {
+        if self.choices.is_empty() {
+            return self.domain[0] + (self.domain[1] - self.domain[0]) * u;
+        }
+        self.choices[((self.choices.len() as f64 * u) as usize).min(self.choices.len() - 1)]
+    }
 }
 
 /// The search for the params that a program can follow. Each [`Linker::step`] is one
@@ -857,23 +919,34 @@ pub struct Linker {
     reach: Option<f64>,
     refused: Vec<(String, String)>,
     done: Option<Traced>,
+    /// The values of the build as a caller sets them, with the name of each option.
+    values: String,
+    open: Option<OpenPicks>,
+}
+
+/// The open program, and the value of each option of its picks.
+struct OpenPicks {
+    program: Open,
+    values: Vec<Vec<[Num; 3]>>,
 }
 
 /// The kinds whose value is a whole number, so a slider has no step between two of them.
 const WHOLE_KINDS: [&str; 2] = ["count", "index"];
 
-/// The params of `ir` that can have a program: a number with an interval.
+/// The params of `ir` that can have a program: a number with an interval or with choices.
 fn inputs(a: &PhaseArgs<'_>, ir: &AssetIR) -> Vec<Input> {
     let empty = serde_json::Map::new();
     let metas = ir.params.as_object().unwrap_or(&empty);
     let (mut out, channels): (Vec<Input>, Vec<Input>) = (metas.iter())
         .filter_map(|(name, m)| {
-            let whole = m["kind"].as_str().is_some_and(|k| WHOLE_KINDS.contains(&k));
-            if whole || m.get("choice_labels").is_some() {
-                return None;
-            }
-            let d = m["domain"].as_array().filter(|d| d.len() == 2)?;
-            let domain = [d[0].as_f64()?, d[1].as_f64()?];
+            let is = |kinds: &[&str]| m["kind"].as_str().is_some_and(|k| kinds.contains(&k));
+            let d = m["domain"].as_array()?;
+            let d: Vec<f64> = d.iter().map(Value::as_f64).collect::<Option<_>>()?;
+            let (domain, choices) = match m.get("choice_labels") {
+                Some(_) if !is(&["bool"]) => (hull(d.iter().copied()), d),
+                None if d.len() == 2 && !is(&WHOLE_KINDS) => ([d[0], d[1]], Vec::new()),
+                _ => return None,
+            };
             let value = a
                 .params
                 .get(name)
@@ -885,23 +958,158 @@ fn inputs(a: &PhaseArgs<'_>, ir: &AssetIR) -> Vec<Input> {
                 value,
                 domain,
                 channel,
+                choices,
             })
         })
         .partition(|i| !i.channel);
-    // the sliders first: a mask holds `MAX_PARAMS` params
+    // the sliders first, and the picks last: a mask holds `MAX_PARAMS` params
     out.extend(channels);
+    let (mut out, picks): (Vec<Input>, Vec<Input>) = out.into_iter().partition(|i| !i.picked());
+    out.extend(picks);
     out.truncate(MAX_PARAMS);
     out
 }
 
+fn hull(v: impl Iterator<Item = f64>) -> [f64; 2] {
+    v.fold([f64::INFINITY, f64::NEG_INFINITY], |d, x| {
+        [d[0].min(x), d[1].max(x)]
+    })
+}
+
+/// The open program of `a`, with an input for each component that differs between two
+/// options. A pick with an option that reads a param of `live` is not open: its value has
+/// a mark, and the options of a client are numbers.
+fn open_picks(a: &PhaseArgs<'_>, values: &str, live: &mut Vec<Input>) -> Option<OpenPicks> {
+    let mut skip = Vec::new();
+    loop {
+        let program = leave_open(a.src, a.shape, values, a.base_dir, a.resolver, &skip)?;
+        let known = skip.len();
+        let mut more = Vec::new();
+        let read = option_values(a, &program, live, &mut more, &mut skip);
+        if skip.len() == known {
+            live.append(&mut more);
+            return Some(OpenPicks {
+                program,
+                values: read,
+            });
+        }
+    }
+}
+
+/// The value of each option of each pick of `program`. The inputs go to `more`, and the name
+/// of a pick that must not be open goes to `skip`.
+fn option_values(
+    a: &PhaseArgs<'_>,
+    program: &Open,
+    live: &[Input],
+    more: &mut Vec<Input>,
+    skip: &mut Vec<String>,
+) -> Vec<Vec<[Num; 3]>> {
+    let at: Vec<(String, f64)> = live.iter().map(|i| (i.name.clone(), i.value)).collect();
+    let mut all = Vec::new();
+    for p in &program.picks {
+        let exprs: Vec<_> = p.options.iter().map(|o| &o.1).collect();
+        let read = |params: &crate::compile::Params| {
+            vectors(
+                a.shape,
+                &program.program,
+                a.base_dir,
+                &program.resolver,
+                params,
+                &exprs,
+            )
+        };
+        let (moves, tape) = trace(&at, |nums| {
+            let mut params = a.params.clone();
+            params.extend(at.iter().map(|(n, _)| n.clone()).zip(nums));
+            read(&params).is_none_or(|v| v.iter().flatten().any(|n| n.mark() != 0))
+        });
+        // the exact values, as the build reads them
+        let options = read(a.params).filter(|_| !moves && tape.lost().is_empty());
+        let Some(options) = options else {
+            skip.push(p.name.clone());
+            continue;
+        };
+        let own: Vec<Input> = (0..3)
+            .map(|c| Input {
+                name: format!("{}.{c}", p.name),
+                value: options[p.chosen][c].f(),
+                domain: hull(options.iter().map(|o| o[c].f())),
+                channel: false,
+                choices: Vec::new(),
+            })
+            .filter(|i| i.domain[0] < i.domain[1] && i.domain.iter().all(|x| x.is_finite()))
+            .collect();
+        if own.is_empty() || live.len() + more.len() + own.len() > MAX_PARAMS {
+            skip.push(p.name.clone());
+        }
+        more.extend(own);
+        all.push(options);
+    }
+    all
+}
+
+impl OpenPicks {
+    fn records(&self) -> Vec<Pick> {
+        (self.program.picks.iter().zip(&self.values))
+            .map(|(p, v)| Pick {
+                name: p.name.clone(),
+                options: (p.options.iter().zip(v))
+                    .map(|((n, _), v)| (n.clone(), [v[0].f(), v[1].f(), v[2].f()]))
+                    .collect(),
+            })
+            .collect()
+    }
+}
+
 impl Linker {
+    /// `values` holds the values of the build, as [`crate::picks::open`] reads them.
+    pub fn new(values: &str) -> Linker {
+        Linker {
+            values: values.into(),
+            ..Linker::default()
+        }
+    }
+
+    /// The build does not compile in this form. Try again with no pick, when there is one.
+    fn without_picks(&mut self, why: &str) -> bool {
+        let live = self.live.get_or_insert_with(Vec::new);
+        let all = live.len();
+        for i in live.iter().filter(|i| i.picked()) {
+            let name = slider(&i.name).to_string();
+            if !self.refused.iter().any(|(n, _)| *n == name) {
+                self.refused.push((name, why.into()));
+            }
+        }
+        live.retain(|i| !i.picked());
+        self.open = None;
+        self.reach = None;
+        live.len() < all && live.iter().any(|i| !i.channel)
+    }
+
     /// Run one compile. `true` when there is another one to run. `ir` is the ordinary
     /// compile of `a`.
     pub fn step(&mut self, a: &PhaseArgs<'_>, ir: &AssetIR) -> bool {
         if self.done.is_some() {
             return false;
         }
-        let live = self.live.get_or_insert_with(|| inputs(a, ir));
+        if self.live.is_none() {
+            let mut live = inputs(a, ir);
+            self.open = open_picks(a, &self.values, &mut live);
+            let open = |n: &String| live.iter().any(|i| slider(&i.name) == *n);
+            let metas = ir.params.as_object().into_iter().flatten();
+            for (name, _) in metas.filter(|(n, m)| m["kind"] == "Vec3" && !open(n)) {
+                self.refused.push((
+                    name.clone(),
+                    "a pick whose options are not all plain numbers here".into(),
+                ));
+            }
+            self.live = Some(live);
+        }
+        let live = self.live.as_mut().expect("set above");
+        if !live.iter().any(|i| slider(&i.name) != i.name) {
+            self.open = None;
+        }
         if live.iter().all(|i| i.channel) {
             return false;
         }
@@ -909,18 +1117,65 @@ impl Linker {
             .map(|(k, i)| {
                 // a place of its own for each param, away from the two ends
                 let u = 0.1 + 0.8 * ((k + 1) as f64 * 0.618_033_988_749_894_9).fract();
-                let to = i.domain[0] + (i.domain[1] - i.domain[0]) * u;
-                (
-                    i.name.clone(),
-                    i.value + (to - i.value) * self.reach.unwrap_or(0.0),
-                )
+                let v = match (self.reach, i.choices.is_empty()) {
+                    (None, _) => i.value,
+                    (Some(r), true) => i.value + (i.at(u) - i.value) * r,
+                    // another option, and a second try takes one more
+                    (Some(r), false) => {
+                        let other: Vec<f64> = i
+                            .choices
+                            .iter()
+                            .copied()
+                            .filter(|v| *v != i.value)
+                            .collect();
+                        let k = (1.0 / r).log2() as usize / 2;
+                        other
+                            .get(k % other.len().max(1))
+                            .copied()
+                            .unwrap_or(i.value)
+                    }
+                };
+                (i.name.clone(), v)
             })
             .collect();
+        let open = self.open.as_ref();
         let (traced, mut tape) = trace(&point, |nums| {
             let mut params = a.params.clone();
-            params.extend(point.iter().map(|(n, _)| n.clone()).zip(nums));
+            let (program, resolver) = match open {
+                Some(o) => (&o.program.program[..], &o.program.resolver),
+                None => (a.program, a.resolver),
+            };
+            let body = open.map_or(Some(a.body), |_| sibling_shape(program, a.shape));
+            let mut at: Vec<[Num; 3]> = (open.iter())
+                .flat_map(|o| o.values.iter().zip(&o.program.picks))
+                .map(|(v, p)| v[p.chosen].clone())
+                .collect();
+            for ((name, _), n) in point.iter().zip(nums) {
+                match (name.split_once('.'), open) {
+                    (Some((pick, c)), Some(o)) => {
+                        let k = o
+                            .program
+                            .picks
+                            .iter()
+                            .position(|p| p.name == pick)
+                            .expect("open");
+                        at[k][c.parse::<usize>().expect("a component")] = n;
+                    }
+                    _ => {
+                        params.insert(name.clone(), n);
+                    }
+                }
+            }
+            with(|t| t.open = at);
             compile_static_with_params(
-                a.shape, a.body, a.src, a.source, &params, a.program, a.base_dir, a.resolver,
+                a.shape,
+                body.ok_or("the shape is not in the program")?,
+                a.src,
+                a.source,
+                &params,
+                program,
+                a.base_dir,
+                resolver,
             )
         });
         let agreed = traced.and_then(|t| {
@@ -939,6 +1194,7 @@ impl Linker {
                 self.reach = Some(r / 4.0);
                 return true;
             }
+            (Err(e), _) if live.iter().any(Input::picked) => return self.without_picks(&e),
             (Err(e), _) => {
                 self.refused
                     .extend(live.drain(..).map(|i| (i.name, e.clone())));
@@ -952,13 +1208,26 @@ impl Linker {
                 tape,
                 params: std::mem::take(live),
                 joints,
+                picks: self
+                    .open
+                    .as_ref()
+                    .map(OpenPicks::records)
+                    .unwrap_or_default(),
             });
             return false;
         }
-        live.retain(|i| !lost.iter().any(|(n, _)| *n == i.name));
+        live.retain(|i| !lost.iter().any(|(n, _)| n == slider(&i.name)));
         self.refused.extend(lost);
         self.reach.get_or_insert(1.0);
         live.iter().any(|i| !i.channel)
+    }
+
+    /// Trace again with the inputs `live`, and with no slider of `refused`: a pick can give a
+    /// material another FORM, and the client of the slots then refuses each slider of it.
+    pub fn again(&mut self, live: Vec<Input>, refused: Vec<(String, String)>) {
+        let keeps = |i: &Input| !refused.iter().any(|(n, _)| n == slider(&i.name));
+        self.live = Some(live.into_iter().filter(keeps).collect());
+        self.refused.extend(refused);
     }
 
     /// The params that have no program, each with its reason.
@@ -1160,7 +1429,7 @@ mod tests {
         assert_eq!(Program::from_json(&p), None);
     }
 
-    /// Each operation at some points, for the twin in `ide/src/slider-link.mjs`.
+    /// Each operation at some points, for the twin in `ide/shared/slider-link.mjs`.
     #[test]
     fn the_fixture_holds_the_values_of_each_operation() {
         let points = [

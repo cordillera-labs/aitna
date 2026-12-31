@@ -200,7 +200,7 @@ impl TexSpec {
 /// | checker | 2 | one parity period |
 /// | grid | 1 | `frac` already repeats per cell |
 /// | dots, voronoi, noise | 8 | the hash lattice wraps mod 8, so 8 cells hide the repeat |
-/// | wave | π²/10 | one period of `sin(x·s·20/π)`, the reference's band frequency |
+/// | wave | π²/10 | one band, so `tile_m` is `p` |
 ///
 /// `gradient` has no period (`clamp(x·s)`), so it keeps the region bake.
 pub fn metric_tile(kind: Kind, pitch: f64) -> Option<(f64, i32, f64)> {
@@ -209,10 +209,26 @@ pub fn metric_tile(kind: Kind, pitch: f64) -> Option<(f64, i32, f64)> {
         Kind::Checker => (2.0, 0),
         Kind::Grid => (1.0, 0),
         Kind::Dots | Kind::Voronoi | Kind::Noise => (8.0, 8),
-        Kind::Wave => (std::f64::consts::PI * std::f64::consts::PI / 10.0, 0),
+        // one band is one pitch
+        Kind::Wave => return Some((WAVE_SCALE, 0, p)),
         Kind::Gradient | Kind::Rings | Kind::MissingTexture => return None,
     };
     Some((scale, period, link::mul(scale, p)))
+}
+
+/// The length of one `wave` band at scale 1: `1 / WAVE_CYCLES`.
+const WAVE_SCALE: f64 = std::f64::consts::PI * std::f64::consts::PI / 10.0;
+
+/// The `scale` of a `pitch:` leaf, so that the pattern repeats each `pitch` metres. A `wave` of
+/// scale 1 has a band of [`WAVE_SCALE`] units, and each other pattern repeats each unit
+/// (AF-293). Python twin: `texfield.pitch_scale`.
+pub fn pitch_scale(pattern: Option<&str>, pitch: f64) -> f64 {
+    let band = if pattern == Some("wave") {
+        WAVE_SCALE
+    } else {
+        1.0
+    };
+    link::div(band, link::max(pitch, 1e-6))
 }
 
 impl TexSpec {
@@ -301,7 +317,7 @@ pub fn missing_marker() -> TexSpec {
 fn spec_from_def_in(t: &Value, image_loads: bool, metric: bool) -> Option<TexSpec> {
     let pitch = t.get("pitch").and_then(Value::as_f64).filter(|p| *p != 0.0);
     let scale = match pitch {
-        Some(p) => link::div(1.0, link::max(p, 1e-6)),
+        Some(p) => pitch_scale(t.get("pattern").and_then(Value::as_str), p),
         None => link::max(t.get("scale").and_then(Value::as_f64).unwrap_or(1.0), 1e-4),
     };
     let colors: Vec<[f64; 3]> = t
@@ -1541,6 +1557,50 @@ impl TexNode {
         (self.reads(true) == Reads::default()).then(|| sample_node(self, 0.0, 0.0))
     }
 
+    /// The tree without the parts that a constant removes: `0 · t` is 0, `1 · t` and `t ± 0`
+    /// are `t`, a `mix` by the constant 0 or 1 is that end, and an operation on constants is a
+    /// constant. Each rule gives the same value at each sample, so no picture changes, and a
+    /// pattern that no sample can show costs no raster (AF-362). `bake.folded` is the twin.
+    #[must_use]
+    pub fn folded(self) -> TexNode {
+        let is = |n: &TexNode, v: f64| matches!(n, TexNode::Const(c) if *c == [v; 3]);
+        let f = |n: Box<TexNode>| Box::new(n.folded());
+        let out = match self {
+            TexNode::Mix(a, b, m) => match (f(a), f(b), f(m)) {
+                (a, _, m) if is(&m, 0.0) => return *a,
+                // `a + 1 · (b − a)` rounds, so only a constant that the kernel gives back is `b`
+                (a, b, m) => TexNode::Mix(a, b, m),
+            },
+            TexNode::Mul(a, b) => match (f(a), f(b)) {
+                (a, b) if is(&a, 0.0) || is(&b, 0.0) => return TexNode::Const([0.0; 3]),
+                (a, b) if is(&a, 1.0) => return *b,
+                (a, b) if is(&b, 1.0) => return *a,
+                (a, b) => TexNode::Mul(a, b),
+            },
+            TexNode::Add(a, b) => match (f(a), f(b)) {
+                (a, b) if is(&a, 0.0) => return *b,
+                (a, b) if is(&b, 0.0) => return *a,
+                (a, b) => TexNode::Add(a, b),
+            },
+            TexNode::Sub(a, b) => match (f(a), f(b)) {
+                (a, b) if is(&b, 0.0) => return *a,
+                (a, b) => TexNode::Sub(a, b),
+            },
+            TexNode::Smoothstep(t, lo, hi) => TexNode::Smoothstep(f(t), lo, hi),
+            TexNode::Clamp(t, lo, hi) => TexNode::Clamp(f(t), lo, hi),
+            TexNode::Remap(t, lo, hi) => TexNode::Remap(f(t), lo, hi),
+            TexNode::Phase(leaf, by) => match f(by) {
+                by if is(&by, 0.0) => return *leaf,
+                by => TexNode::Phase(leaf, by),
+            },
+            n @ (TexNode::Const(_) | TexNode::Leaf(_) | TexNode::Image(..)) => n,
+        };
+        match out.constant() {
+            Some(c) => TexNode::Const(c),
+            None => out,
+        }
+    }
+
     /// The tree with every leaf that a texel of `texel` metres cannot show as its
     /// mean: a `pitch:` leaf whose repeat is shorter than half a texel, which
     /// the sub-samples of a bake cannot read. Such a leaf aliases into a false coarse
@@ -1664,7 +1724,7 @@ pub fn node_from_value_with(
     };
     let node = b.node(v, 0)?;
     Ok(BuiltTree {
-        node,
+        node: node.folded(),
         notes: b.notes,
         digests: b.digests,
     })
@@ -2805,7 +2865,7 @@ mod tests {
             ("dots", 8.0),
             ("voronoi", 8.0),
             ("noise", 8.0),
-            ("wave", std::f64::consts::PI * std::f64::consts::PI / 10.0),
+            ("wave", 1.0),
         ] {
             let s = spec_from_def(&json!({"pattern": pat, "pitch": 0.05}), false).unwrap();
             assert!((s.tile_m.unwrap() - cells * 0.05).abs() < 1e-12, "{pat}");
@@ -2827,6 +2887,66 @@ mod tests {
         // the region spec of a pitch leaf is the old 1/p repeats, no tile
         let r = region_spec_from_def(&json!({"pattern": "noise", "pitch": 0.05}), false).unwrap();
         assert!(r.tile_m.is_none() && (r.scale - 20.0).abs() < 1e-9 && r.period == 0);
+    }
+
+    /// The mean distance between the rising crossings of the middle value along one row, in cells
+    /// of the row. A crossing is linear between two samples.
+    fn period_of(row: &[f64]) -> f64 {
+        let mid = 0.5
+            * (row.iter().copied().fold(f64::MAX, f64::min)
+                + row.iter().copied().fold(f64::MIN, f64::max));
+        let up: Vec<f64> = (1..row.len())
+            .filter(|&i| row[i - 1] < mid && row[i] >= mid)
+            .map(|i| i as f64 - 1.0 + (mid - row[i - 1]) / (row[i] - row[i - 1]))
+            .collect();
+        (up[up.len() - 1] - up[0]) / (up.len() - 1) as f64
+    }
+
+    /// REGRESSION (AF-293). A `wave` of `pitch: p` repeated at 0.987 p. The period is measured
+    /// on the baked picture of a face of 1 m, on the solid field, and on the strip and the tile
+    /// that the export repeats. `scale:` keeps the count of the Wave node of Blender.
+    #[test]
+    fn a_wave_repeats_at_its_pitch() {
+        let leaf = |more: Value| {
+            let mut t = json!({"pattern": "wave", "colours": [[0, 0, 0], [1, 1, 1]]});
+            t.as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
+            t
+        };
+        for pitch in [0.05, 0.08, 0.031] {
+            let t = leaf(json!({"pitch": pitch}));
+            let region = TexNode::Leaf(region_spec_from_def(&t, false).unwrap());
+            let px = 2048;
+            let picture = bake_node(&region, px, false);
+            let row: Vec<f64> = picture.rgb[..px as usize * 3]
+                .iter()
+                .step_by(3)
+                .map(|&c| c.into())
+                .collect();
+            let baked = period_of(&row) / px as f64;
+            assert!(
+                (baked / pitch - 1.0).abs() < 1e-3,
+                "baked: {baked} for {pitch}"
+            );
+            let spec = spec_from_def(&t, false).unwrap();
+            assert!(
+                (spec.tile_m.unwrap() - pitch).abs() < 1e-12,
+                "the tile is one band"
+            );
+            let solid = region_spec_from_def(&t, false).unwrap();
+            let row: Vec<f64> = (0..4000)
+                .map(|i| sample3(&solid, [0.0, 0.0, i as f64 / 4000.0 * solid.scale])[0])
+                .collect();
+            let field = period_of(&row) / 4000.0;
+            assert!(
+                (field / pitch - 1.0).abs() < 1e-3,
+                "solid: {field} for {pitch}"
+            );
+            assert!((strip_period_m(solid.scale) / pitch - 1.0).abs() < 1e-12);
+        }
+        let by_scale = spec_from_def(&leaf(json!({"scale": 20.0})), false).unwrap();
+        assert_eq!(by_scale.scale, 20.0);
     }
 
     #[test]
@@ -3011,6 +3131,47 @@ mod tree_tests {
         assert_eq!(face_normal(&t, false), [0.0, 0.0, 1.0]);
         assert_eq!(face_normal(&t, true), [0.0, 0.0, -1.0]);
         assert_eq!(face_normal(&[[0.0; 3]; 3], false), [0.0; 3]);
+    }
+
+    /// AF-362: a tree gives the same value with and without the parts that a constant removes,
+    /// and no pattern stays where no sample can show it.
+    #[test]
+    fn a_constant_factor_folds_away() {
+        let noise = json!({"$": "TextureDef", "pattern": "noise", "scale": 5, "colours": []});
+        let op = |op: &str, args: Value| json!({"$": "TexOp", "op": op, "args": args});
+        let off = op(
+            "mul",
+            json!([0, op("smoothstep", json!([noise, 0.4, 0.6]))]),
+        );
+        let raw = |v: &Value| {
+            let mut b = TreeBuilder {
+                base_dir: None,
+                jpeg: None,
+                cache: HashMap::new(),
+                notes: Vec::new(),
+                digests: Vec::new(),
+            };
+            b.node(v, 0).unwrap()
+        };
+        for (v, constant) in [
+            (off.clone(), true),
+            (
+                op("mix", json!([[0.7, 0.6, 0.5], [0.2, 0.2, 0.2], off])),
+                true,
+            ),
+            (op("add", json!([0.5, op("mul", json!([0.2, off]))])), true),
+            (op("mix", json!([noise, [0.2, 0.2, 0.2], off])), false),
+            (op("mul", json!([1, noise])), false),
+            (op("sub", json!([noise, 0])), false),
+            (op("mix", json!([noise, [0.2, 0.2, 0.2], 1])), false),
+        ] {
+            let node = build(&v);
+            assert_eq!(matches!(node, TexNode::Const(_)), constant, "{v}");
+            for i in 0..40 {
+                let (x, y) = (i as f64 * 0.137, i as f64 * 0.071);
+                assert_eq!(sample_node(&node, x, y), sample_node(&raw(&v), x, y), "{v}");
+            }
+        }
     }
 
     #[test]

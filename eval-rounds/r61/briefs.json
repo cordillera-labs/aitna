@@ -1,0 +1,32 @@
+[
+ {
+  "name": "garden_gate_latch",
+  "kind": "animated",
+  "brief": "A wooden garden gate between two square posts. The gate is made of upright boards and two cross boards. It swings open by a quarter turn on the left post and closes again, over and over, and it does not go through the posts. The metal parts that carry it are black."
+ },
+ {
+  "name": "bathroom_cabinet",
+  "kind": "static",
+  "brief": "A small wall cabinet with two doors that can open, one shelf inside and a round knob on each door. The person who uses the design can choose the finish of the whole cabinet from three named looks: oak, white paint and dark green paint. They can also change the width, and the doors must still fit."
+ },
+ {
+  "name": "bottle_rack_block",
+  "kind": "static",
+  "brief": "A block of solid wood that holds wine bottles on their sides. Its front has three rows of four round holes that go deep into the block but not through the back. The edges of the block are rounded. The number of rows and columns can change, and the block grows with them."
+ },
+ {
+  "name": "ring_stacker_toy",
+  "kind": "static",
+  "brief": "A wooden toy for a small child: a round base, an upright post and five thick rounded rings stacked on the post. The rings become smaller toward the top and each has a different bright colour. A ball sits on the top of the post. The wood of the base shows grain."
+ },
+ {
+  "name": "bedside_lamp",
+  "kind": "static",
+  "brief": "A bedside lamp: a heavy round brushed-metal foot, a thin stem, and a hollow shade of milky glass that is open at the bottom. Inside the shade is a bulb that glows warm, and you can see its light through the glass."
+ },
+ {
+  "name": "music_box",
+  "kind": "repair",
+  "brief": "Repair this program. The checker finds errors in it. Keep the design: a music box with a lid that can open, and a drum with pins and a shaft that turn together without an end. Lid and body have the same blue paint."
+ }
+]

@@ -9,10 +9,15 @@
 //! Build: `cargo build -p aitna-wasm --target wasm32-unknown-unknown --profile wasm-release`
 //! then run `wasm-bindgen` on the artifact (or use `wasm-pack`).
 
+// The viewer bundle leaves the entry points of the editor out (`Cargo.toml`, feature `editor`).
+#![cfg_attr(not(feature = "editor"), allow(dead_code, unused_imports))]
+
 mod realize;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use realize::realize_glb_native;
+pub use realize::{
+    merge_glb_native, pieces_glb_native, realize_glb_native, MergeLevel, MergedGlb,
+};
 pub use realize::{realize_glb, realize_glb_with_overlays, BuildSession, RealizeOut};
 
 use std::collections::HashMap;
@@ -187,6 +192,7 @@ fn parse_styles(styles: &str) -> Vec<String> {
 
 /// Parse Aitna source; return the AST as JSON (serde form), or the parse error
 /// as a JS exception.
+#[cfg(feature = "editor")]
 #[wasm_bindgen]
 pub fn parse(src: &str) -> Result<String, JsError> {
     let prog = aitna_core::parse(src).map_err(|e| JsError::new(&format!("{e:?}")))?;
@@ -207,6 +213,7 @@ pub fn parse(src: &str) -> Result<String, JsError> {
 /// workspace, use [`check_module`].
 ///
 /// `styles` opts in the STYLE tier (see [`parse_styles`]); `""` = OFF (default).
+#[cfg(feature = "editor")]
 #[wasm_bindgen]
 pub fn check(src: &str, styles: &str) -> Result<String, JsError> {
     let rules = parse_styles(styles);
@@ -230,6 +237,7 @@ pub fn check(src: &str, styles: &str) -> Result<String, JsError> {
 /// confined to a virtual root and served purely from the overlay map (no disk),
 /// so a missing import is `E-IMPORT` exactly as on the server. `styles` opts in
 /// the STYLE tier (see [`parse_styles`]); `""` = OFF (default).
+#[cfg(feature = "editor")]
 #[wasm_bindgen]
 pub fn check_module(
     src: &str,
@@ -288,6 +296,14 @@ fn workspace(
 /// import confinement has one agreed name in the browser.
 const WS_ROOT: &str = "/ws";
 
+/// The envelope with the names of the seeds of its shape. One that holds an error stays as it is.
+fn with_seeds(mut env: serde_json::Value, program: &[aitna_core::ast::Stmt]) -> serde_json::Value {
+    if let Some(name) = env.get("shape").and_then(|s| s.as_str()) {
+        env["seeds"] = serde_json::json!(aitna_core::seeds::seeds(program, name));
+    }
+    env
+}
+
 /// Make every `source_ref.path` in an envelope WORKSPACE-RELATIVE.
 ///
 /// The compiler stamps a provenance path on every node it can locate. For the
@@ -343,12 +359,14 @@ fn worlds(
 
 /// Per-joint WORLD matrices for a joint tree at the given DOF bindings.
 /// `joints_json` = `[Joint, …]`, `dofs_json` = `{ id: value, … }`.
+#[cfg(feature = "editor")]
 #[wasm_bindgen]
 pub fn joint_worlds(joints_json: &str, dofs_json: &str) -> Result<String, JsError> {
     worlds(joints_json, dofs_json, rigmath::joint_worlds)
 }
 
 /// Per-part WORLD matrices. `owner_json` = `{ part_id: joint_id, … }`.
+#[cfg(feature = "editor")]
 #[wasm_bindgen]
 pub fn part_worlds(
     joints_json: &str,
@@ -380,6 +398,9 @@ pub fn part_worlds(
 /// browser has no filesystem, so this writes the workspace-relative `path`.
 /// Every `source_ref.path` inside the asset stays workspace-relative on BOTH
 /// sides, which is what the IDE matches its buffer against.
+///
+/// `seeds` names the params that only choose a variation ([`aitna_core::seeds`]). It is for a
+/// panel of controls, and the service does not write it.
 #[wasm_bindgen]
 pub fn ir_wire(
     src: &str,
@@ -397,7 +418,7 @@ pub fn ir_wire(
                 match aitna_core::ide::ir_envelope(
                     src, path, None, &b.params, &b.program, base, &b.resolver,
                 ) {
-                    Ok(v) => v,
+                    Ok(v) => with_seeds(v, &b.program),
                     Err(msg) => serde_json::json!({ "error": msg }),
                 }
             }
@@ -411,6 +432,7 @@ pub fn ir_wire(
 /// (`param handle: Solid in <knob, lever> = knob`), for the picture of that option in the
 /// editor. It is a program like any other: build it with [`crate::BuildSession`]. An unknown
 /// param or option throws.
+#[cfg(feature = "editor")]
 #[wasm_bindgen]
 pub fn pick_preview_source(src: &str, path: &str, param: &str, option: &str) -> Result<String, JsError> {
     aitna_core::picks::preview_source(src, path, param, option).map_err(|e| JsError::new(&e))
@@ -429,6 +451,7 @@ pub fn pick_preview_source(src: &str, path: &str, param: &str, option: &str) -> 
 /// Arguments read like [`ir_wire`]'s: `path` names the buffer and picks the
 /// entry point, `params_json` is the geometry-slider binding, `overlays_json`
 /// the workspace map. A refusal answers `{ "error": "…" }`, not an exception.
+#[cfg(feature = "editor")]
 #[wasm_bindgen]
 pub fn instance_records(
     src: &str,
@@ -464,6 +487,7 @@ pub fn instance_records(
 /// REFUSES is not an exception: it answers `{ outline: null, error: "…" }`,
 /// which is what `aitna/service.py::_outline` answers, so a mid-edit parse
 /// break just leaves the tree as it was.
+#[cfg(feature = "editor")]
 #[wasm_bindgen]
 pub fn outline(src: &str) -> Result<String, JsError> {
     let env = match aitna_core::parse(src) {
@@ -479,6 +503,7 @@ pub fn outline(src: &str) -> Result<String, JsError> {
 /// given 1-based source coordinate.
 ///
 /// A malformed edit answers `{ "probe": null }`, like the service endpoint.
+#[cfg(feature = "editor")]
 #[wasm_bindgen]
 pub fn probe(src: &str, line: u32, col: u32) -> Result<String, JsError> {
     let value = match aitna_core::parse(src) {
@@ -492,6 +517,7 @@ pub fn probe(src: &str, line: u32, col: u32) -> Result<String, JsError> {
 /// Span-exact direct-modelling rewrite. `body_json` is the service route body
 /// without transport-only fields (`path`, `overlays`); the caller owns buffer
 /// routing, while the core owns the authored-source mutation.
+#[cfg(feature = "editor")]
 #[wasm_bindgen]
 pub fn rewrite(src: &str, op: &str, body_json: &str) -> Result<String, JsError> {
     let body: serde_json::Value = serde_json::from_str(body_json)
@@ -505,6 +531,7 @@ pub fn rewrite(src: &str, op: &str, body_json: &str) -> Result<String, JsError> 
 /// request without routing-only fields. `path` and `overlays_json` provide the
 /// same import-resolving checker context as [`check_module`], so an edit cannot
 /// introduce a workspace-only error the compile loop would later discover.
+#[cfg(feature = "editor")]
 #[wasm_bindgen]
 pub fn edit(
     src: &str,
@@ -551,6 +578,7 @@ pub fn edit(
 /// Blender-free face-paint reverse lookup. The point and optional normal are
 /// in the world space of the browser's baked GLB; `overlays_json` supplies the
 /// same in-memory import workspace as every other IDE export.
+#[cfg(feature = "editor")]
 #[wasm_bindgen]
 #[allow(clippy::too_many_arguments)]
 pub fn synthesize(
@@ -641,6 +669,7 @@ pub fn channel_tracks(
 /// writes it: the number an editor shows beside its export button. `duration` and
 /// `grid` are the `clip` field of [`channel_tracks`]. An invalid `keys_json` throws
 /// the refusal of the export.
+#[cfg(feature = "editor")]
 #[wasm_bindgen]
 pub fn clip_keys(duration: f64, grid: usize, keys_json: Option<String>) -> Result<usize, JsError> {
     let rate = realize::parse_keys(keys_json.as_deref()).map_err(|e| JsError::new(&e))?;
@@ -657,6 +686,11 @@ pub fn clip_keys(duration: f64, grid: usize, keys_json: Option<String>) -> Resul
 /// or `mechanism`. The review realizes every part again, and the call blocks its
 /// thread until it ends: the IDE gives it a worker of its own. A refusal answers
 /// `{ "error": "…" }`, not an exception.
+///
+/// Above `standard`, the function `on_rows` gets the envelope of the rows that are there
+/// before the slow rules run, one or two times. Its `not_run` names each rule that is left, with
+/// the reason `unfinished`: it is what a caller shows when it stops the review.
+#[cfg(feature = "editor")]
 #[wasm_bindgen]
 pub fn review_module(
     src: &str,
@@ -664,6 +698,7 @@ pub fn review_module(
     params_json: &str,
     overlays_json: &str,
     tier: &str,
+    on_rows: Option<OnRows>,
 ) -> Result<String, JsError> {
     with_timings(|| {
         let refuse = |msg: String| Ok(serde_json::json!({ "error": msg }));
@@ -671,55 +706,77 @@ pub fn review_module(
             return refuse(format!("unknown review tier {tier:?}"));
         };
         let (resolver, base_dir) = workspace(path, overlays_json)?;
-        let build = match open(src, path, None, params_json, Some(base_dir.as_path()), &resolver) {
-            Ok(b) => b,
-            Err(e) => return refuse(e.to_string()),
-        };
-        let (prog, params, resolver) = (build.program, build.params, build.resolver);
-        let (shape, body) = match aitna_core::ide::pick_shape(&prog, path, None) {
-            Ok(s) => s,
-            Err(msg) => return refuse(msg),
-        };
-        // The seat-decline collector is open around the compile: that is the
-        // only moment when the evidence of `I-SEAT-APPROX` exists.
-        let (compiled, declines) = aitna_core::seat_declines::collect(|| {
-            aitna_core::compile::compile_static_with_params(
-                shape,
-                body,
-                src,
-                Some(path),
-                &params,
-                &prog,
-                Some(base_dir.as_path()),
-                &resolver,
-            )
+        let shapes = Default::default();
+        let target = review_target(src, path, params_json, &base_dir, &resolver, tier, &shapes);
+        let early = on_rows.as_ref().map(|f| {
+            move |shape: &str, r: aitna_core::review::Review| {
+                f.call(&JsValue::NULL, &r.envelope(path, shape, tier).to_string());
+            }
         });
-        let ir = match compiled {
-            Ok(ir) => ir,
-            Err(msg) => return refuse(msg),
+        let early = early.as_ref().map(|f| f as &dyn Fn(&str, aitna_core::review::Review));
+        let (shape, out) = match target.build(early) {
+            Ok(r) => r,
+            Err(e) => return refuse(e),
         };
-        let motion = aitna_core::review::Motion {
-            shape,
-            body,
-            src,
-            source: Some(path),
-            params: &params,
-            program: &prog,
-            base_dir: Some(base_dir.as_path()),
-            resolver: &resolver,
-        };
-        let out = aitna_core::review::review(
-            &ir, body, tier, &declines, Some(&motion), Default::default(),
-        );
-        Ok(out.envelope(path, shape, tier))
+        let json = out.envelope(path, &shape, tier);
+        let kept = (target.count() > 0).then(|| Reviewed {
+            of: review_key(src, path, params_json, overlays_json, tier),
+            base: out.advisories,
+            shapes,
+        });
+        REVIEWED.set(kept);
+        Ok(json)
     })
 }
 
-/// The review of each OTHER option of each pick of the entry shape, one pick at a time: the
-/// `options` rows of `aitna review --json`, `{ "options": [{ param, option, error,
-/// advisories }] }`. An advisory that the build itself has is not repeated. It builds the
-/// model once for each option, so an editor calls it after [`review_module`], which answers
-/// for the build. The arguments and the refusals are those of [`review_module`].
+#[wasm_bindgen]
+extern "C" {
+    /// A function of one text.
+    pub type OnRows;
+    #[wasm_bindgen(method, js_name = call)]
+    fn call(this: &OnRows, me: &JsValue, json: &str);
+}
+
+/// The last review of a program with picks: what the reviews of its options read.
+struct Reviewed {
+    of: [String; 5],
+    base: Vec<aitna_core::review::Advisory>,
+    shapes: aitna_core::review::Shapes,
+}
+
+thread_local! {
+    static REVIEWED: std::cell::RefCell<Option<Reviewed>> = const { std::cell::RefCell::new(None) };
+}
+
+fn review_key(src: &str, path: &str, params: &str, overlays: &str, tier: aitna_core::review::Tier) -> [String; 5] {
+    [src, path, params, overlays, &format!("{tier:?}")].map(str::to_string)
+}
+
+fn review_target<'a>(
+    src: &'a str,
+    path: &'a str,
+    values: &'a str,
+    base_dir: &'a Path,
+    resolver: &'a aitna_core::modules::Resolver,
+    tier: aitna_core::review::Tier,
+    shapes: &'a aitna_core::review::Shapes,
+) -> aitna_core::review::options::Target<'a> {
+    aitna_core::review::options::Target {
+        src, path, shape: None, values, base_dir: Some(base_dir), resolver, tier, opts: Default::default(), shapes,
+    }
+}
+
+/// The review of one OTHER option of a pick of the entry shape, with the other params as they
+/// are: `{ "options": [{ param, option, error, advisories }], "count": n }`, where `options`
+/// is the row `at` of the `options` of `aitna review --json`, and `count` is the number of
+/// those rows. An advisory that the build itself has is not repeated. With no row `at`,
+/// `options` is empty.
+///
+/// The call builds the model one more time, so an editor calls it after [`review_module`],
+/// one call for each option, and shows each row when it is there. The arguments and the
+/// refusals are those of [`review_module`]. After a call of it with equal arguments this one
+/// reads the shapes and the advisories of that review; else it makes them first.
+#[cfg(feature = "editor")]
 #[wasm_bindgen]
 pub fn review_options(
     src: &str,
@@ -727,6 +784,7 @@ pub fn review_options(
     params_json: &str,
     overlays_json: &str,
     tier: &str,
+    at: usize,
 ) -> Result<String, JsError> {
     with_timings(|| {
         let refuse = |msg: String| Ok(serde_json::json!({ "error": msg }));
@@ -737,32 +795,40 @@ pub fn review_options(
             Ok(v) => v,
             Err(e) => return refuse(format!("params: {e}")),
         };
-        if aitna_core::picks::other_options(src, path, None, &values).is_empty() {
-            return Ok(serde_json::json!({ "options": [] }));
+        let count = if t == aitna_core::review::Tier::Off { 0 } else {
+            aitna_core::picks::other_options(src, path, None, &values).len()
+        };
+        if at >= count {
+            return Ok(serde_json::json!({ "options": [], "count": count }));
         }
         let (resolver, base_dir) = workspace(path, overlays_json)?;
-        let target = aitna_core::review::options::Target {
-            src,
-            path,
-            shape: None,
-            values: params_json,
-            base_dir: Some(base_dir.as_path()),
-            resolver: &resolver,
-            tier: t,
-            opts: Default::default(),
+        let of = review_key(src, path, params_json, overlays_json, t);
+        let kept = match REVIEWED.take().filter(|k| k.of == of) {
+            Some(kept) => kept,
+            None => {
+                let shapes = Default::default();
+                let base = match review_target(src, path, params_json, &base_dir, &resolver, t, &shapes).build(None) {
+                    Ok((_, r)) => r.advisories,
+                    Err(e) => return refuse(e),
+                };
+                Reviewed { of, base, shapes }
+            }
         };
-        let base = match target.build() {
-            Ok(a) => a,
-            Err(e) => return refuse(e),
-        };
-        let rows: Vec<_> = target.options(&base).iter().map(|o| o.to_json()).collect();
-        Ok(serde_json::json!({ "options": rows }))
+        let row = review_target(src, path, params_json, &base_dir, &resolver, t, &kept.shapes)
+            .option(&kept.base, at)
+            .map(|o| o.to_json());
+        // after the last row nothing reads it
+        if at + 1 < count {
+            REVIEWED.set(Some(kept));
+        }
+        Ok(serde_json::json!({ "options": row.into_iter().collect::<Vec<_>>(), "count": count }))
     })
 }
 
 /// Read an `aitna_ir` wire string and re-emit it in canonical form (validates
 /// the version + normalizes formatting). Round-trips byte-for-byte on
 /// well-formed wire; a wrong major or malformed JSON throws.
+#[cfg(feature = "editor")]
 #[wasm_bindgen]
 pub fn ir_normalize(wire: &str) -> Result<String, JsError> {
     let ir = aitna_core::ir::AssetIR::from_wire(wire).map_err(|e| JsError::new(&e))?;

@@ -9,6 +9,17 @@
 //!    shader form takes the bake of the GLB writer.
 //! 2. Every resource has a KEY, a digest of its content. The caller names the keys
 //!    that it already shows, and the snapshot sends the bytes of the others only.
+//!
+//! `marks` of a material says that its `baseColorTexture` holds the decals ALONE, as
+//! [`aitna_core::decal::Sheet::png`] writes them, and that `baseColorFactor` is the colour of the
+//! host below them. The GLB has one raster of the two together. So the colour of the host is a
+//! number here, and a slider can write it ([`super::link`]). The other channels that a decal
+//! covers are the rasters of the GLB, with the host in them. A host with a texture takes the raster of the GLB.
+//!
+//! `inside` of a part says what fills it, for the cut face of the x-ray view: a list of
+//! `{ start, count, material }`, where a run of the index buffer has one filling. It has no
+//! entry when no finish fills the part. `ide/shared/three-target.js` is its one reader. Before
+//! 2026-12-30 it was one name or `null`.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::Hasher;
@@ -19,8 +30,8 @@ use aitna_core::texbake::{self, TexNode, TexRes};
 use super::pack::{is_textured, pack_part, triangles_by_slot, PackSpec, PackedPart};
 use super::*;
 
-/// The version of the manifest. `ide/src/three-target.js` refuses another one.
-const VERSION: u32 = 3;
+/// The version of the manifest. `ide/shared/three-target.js` refuses another one.
+const VERSION: u32 = 4;
 
 /// The most UV sets of one part: `uv` to `uv3` of a Three.js material.
 const MAX_UV_SETS: usize = 4;
@@ -217,6 +228,24 @@ pub(super) fn boxes_of(parts: &[PartOut], name: &str) -> Vec<TextureBox> {
         .collect()
 }
 
+/// [`boxes_of`] for each slot name. It reads the vertices of a part one time.
+pub(super) fn boxes_by_slot(parts: &[PartOut]) -> HashMap<String, Vec<TextureBox>> {
+    let mut out: HashMap<String, Vec<TextureBox>> = HashMap::new();
+    for p in parts {
+        let (Some(mesh), Some(pm)) = (&p.mesh, &p.mats) else {
+            continue;
+        };
+        let space = mesh.texture_space();
+        let own = texture_box(space.as_ref().map_or(&mesh.pos, |(p, _)| p));
+        for (i, slot) in pm.slots.iter().enumerate() {
+            if !pm.slots[..i].iter().any(|s| s.name == slot.name) {
+                out.entry(slot.name.clone()).or_default().push(own);
+            }
+        }
+    }
+    out
+}
+
 /// Whether each part that shows `slot` is small enough for a float32 kernel coordinate
 /// ([`shader::fits`]). A tile reads one unit cell, so it always is.
 fn fits_every_part(
@@ -248,6 +277,38 @@ pub(super) fn shown_slots(parts: &[PartOut]) -> Vec<&aitna_core::finish::Slot> {
     slots
 }
 
+/// The materials that FILL the part (`inside:`, or its look): the cut faces of the x-ray view
+/// show them. A list on an array gives several.
+fn fillings(p: &PartOut) -> &[aitna_core::finish::Slot] {
+    p.mats.as_ref().map_or(&[], |m| &m.body)
+}
+
+/// Runs of the index buffer with one filling: `(entry of the list, first index, count)`. Copy `c`
+/// of an array takes entry `c % len`. A weld keeps no record of the copies, so there the first
+/// entry fills the part. Both rules are those of the pieces of a `break` (`pieces::copies`).
+fn filling_runs(p: &PartOut, mesh: &Mesh, by_slot: &[Vec<usize>]) -> Vec<(usize, usize, usize)> {
+    let body = fillings(p);
+    if body.is_empty() {
+        return Vec::new();
+    }
+    let copies = (body.len() > 1).then(|| mesh.copy_of_triangles()).flatten();
+    let entry = |t: usize| {
+        let k = copies.as_ref().map_or(0, |c| c[t] as usize % body.len());
+        // two equal entries are one filling
+        body.iter()
+            .position(|b| b.name == body[k].name)
+            .unwrap_or(k)
+    };
+    let mut runs: Vec<(usize, usize, usize)> = Vec::new();
+    for (at, &t) in by_slot.iter().flatten().enumerate() {
+        match (entry(t), runs.last_mut()) {
+            (k, Some((last, _, count))) if *last == k => *count += 3,
+            (k, _) => runs.push((k, 3 * at, 3)),
+        }
+    }
+    runs
+}
+
 /// The shader of each slot that has one, by slot name. `boxes` gives [`boxes_of`] a name.
 pub(super) fn shaders_of<'s>(
     slots: impl IntoIterator<Item = &'s aitna_core::finish::Slot>,
@@ -277,6 +338,8 @@ pub(super) fn shaders_of<'s>(
 struct Materials {
     /// The record and, for a shader slot, its shader.
     by_name: HashMap<String, (serde_json::Value, Option<ShaderSlot>)>,
+    /// The materials whose raster holds the decals alone.
+    marks: HashSet<String>,
     bank: TexBank,
     images: Vec<u8>,
     views: Vec<serde_json::Value>,
@@ -286,6 +349,12 @@ struct Materials {
     bare: usize,
 }
 
+/// Do the decals of `slot` lie on a plain colour? Its picture then needs no new raster when
+/// the colour changes.
+pub(super) fn on_a_number(slot: &aitna_core::finish::Slot) -> bool {
+    !slot.decal.is_empty() && slot.tex.is_empty() && slot.flow.is_none()
+}
+
 fn materials_of(
     parts: &[PartOut],
     base_dir: Option<&Path>,
@@ -293,7 +362,15 @@ fn materials_of(
     with_shaders: bool,
 ) -> Materials {
     let mut sets = MetricSets::default();
-    let slots = shown_slots(parts);
+    let mut slots = shown_slots(parts);
+    let shown = slots.len();
+    if with_shaders {
+        for slot in parts.iter().flat_map(fillings) {
+            if !slots.iter().any(|s| s.name == slot.name) {
+                slots.push(slot);
+            }
+        }
+    }
     let mut shaders = if with_shaders {
         let boxes = |name: &str| boxes_of(parts, name);
         shaders_of(slots.iter().copied(), &boxes, base_dir, &mut sets)
@@ -310,25 +387,33 @@ fn materials_of(
     } else {
         let mut plan = solid_plan(parts, base_dir, size, Default::default());
         plan.pending.retain(|name, _| !shaders.contains_key(name));
-        plan.payer.retain(|_, name| !shaders.contains_key(name));
         plan.bake_all();
         plan.out
     };
     let unit = uv_units(parts);
     let mut out = Materials {
         by_name: HashMap::new(),
-        bank: TexBank::default(),
+        marks: HashSet::new(),
+        bank: TexBank {
+            marks_alone: true,
+            ..TexBank::default()
+        },
         images: Vec::new(),
         views: Vec::new(),
         sets,
         solid,
         bare: 0,
     };
-    for slot in slots {
+    for (i, slot) in slots.into_iter().enumerate() {
         let shader = shaders.remove(&slot.name);
         let mut slot = slot.clone();
         if shader.is_some() {
             slot.tex.clear();
+        } else if i >= shown {
+            // no face shows this one, so it gets no raster
+            slot.tex.clear();
+            slot.flow = None;
+            slot.decal.clear();
         } else if rasters == Rasters::None {
             out.bare +=
                 usize::from(!slot.tex.is_empty() || slot.flow.is_some() || !slot.decal.is_empty());
@@ -341,6 +426,9 @@ fn materials_of(
                 slot.name.clone()
             })
         });
+        if on_a_number(&slot) {
+            out.marks.insert(slot.name.clone());
+        }
         let mut mat = gltf_material(
             &slot,
             &mut out.bank,
@@ -408,6 +496,9 @@ pub(super) fn build_three_scene(
     for name in names {
         let (mat, shader) = &mats.by_name[name];
         let mut rec = serde_json::json!({ "pbr": mat });
+        if mats.marks.contains(name) {
+            rec["marks"] = true.into();
+        }
         if let Some(s) = shader {
             rec["shader"] = serde_json::json!({
                 "glsl": s.low.glsl,
@@ -438,10 +529,26 @@ pub(super) fn build_three_scene(
             pm.and_then(|pm| mats.by_name.get(&pm.slots[si].name))
                 .filter(|_| !by_slot[si].is_empty())
         };
-        let inputs: BTreeSet<&str> = (0..by_slot.len())
+        let mut inputs: BTreeSet<&str> = (0..by_slot.len())
             .filter_map(|si| of_slot(si)?.1.as_ref())
             .flat_map(|s| s.low.inputs.iter().map(String::as_str))
             .collect();
+        // The filling reads the texture space too, and its cut face takes the map from the
+        // corners. It reads no UV set: a face inside the part has none.
+        let mut inside = filling_runs(p, mesh, &by_slot);
+        inside.retain(|(k, ..)| mats.by_name.contains_key(&fillings(p)[*k].name));
+        let entries: BTreeSet<usize> = inside.iter().map(|r| r.0).collect();
+        for s in
+            (entries.iter()).filter_map(|k| mats.by_name.get(&fillings(p)[*k].name)?.1.as_ref())
+        {
+            inputs.extend(
+                s.low
+                    .inputs
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|i| ["P", "G"].contains(i)),
+            );
+        }
         let set_of_input = inputs
             .iter()
             .filter_map(|i| i.strip_prefix('U')?.parse::<usize>().ok())
@@ -485,6 +592,11 @@ pub(super) fn build_three_scene(
             "name": p.name,
             "geometry": geometry,
             "materials": names,
+            "inside": (inside.iter())
+                .map(|&(k, start, count)| serde_json::json!({
+                    "start": start, "count": count, "material": fillings(p)[k].name,
+                }))
+                .collect::<Vec<_>>(),
             // the place of the part in the rest pose, column by column
             "rest": p.owner.as_ref().and_then(|o| rest.get(o)),
         }));
@@ -553,6 +665,50 @@ fn rest_matrices(joints: &[Joint]) -> HashMap<String, [f64; 16]> {
             (j.id.clone(), out)
         })
         .collect()
+}
+
+/// Does the skin of `mesh` close around a volume? The cut face of the x-ray view shows the
+/// inside of such a part alone.
+///
+/// Each edge adds a hash of its two corners, in its direction, and takes away the hash of the
+/// other direction. So the sum is 0 when each edge runs as many times in each direction. A sum
+/// of 0 by chance has a probability of 2^-64. A table of the edges says the same, and on a
+/// scene of 3 million triangles it takes seconds. A corner counts by its place, because a mesh
+/// can hold one point twice.
+fn closes(mesh: &Mesh) -> bool {
+    let mix = |x: u64| {
+        let x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        let x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        x ^ (x >> 31)
+    };
+    let corner: Vec<u64> = (mesh.pos.iter())
+        .map(|p| {
+            // the viewport holds f32 numbers, and `+ 0.0` makes one zero of the two
+            (p.iter()).fold(0x9e37_79b9_7f4a_7c15, |h, x| {
+                mix(h ^ u64::from((*x as f32 + 0.0).to_bits()))
+            })
+        })
+        .collect();
+    let (mut sum, mut volume) = (0u64, 0.0f64);
+    for t in &mesh.tris {
+        for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+            let (a, b) = (corner[a as usize], corner[b as usize]);
+            let way = |a: u64, b: u64| mix(a.wrapping_mul(3).wrapping_add(b));
+            sum = sum.wrapping_add(way(a, b)).wrapping_sub(way(b, a));
+        }
+        let o = mesh.pos[mesh.tris[0][0] as usize];
+        let [a, b, c] = t.map(|i| {
+            let p = mesh.pos[i as usize];
+            [p[0] - o[0], p[1] - o[1], p[2] - o[2]]
+        });
+        volume += a[0] * (b[1] * c[2] - b[2] * c[1])
+            + a[1] * (b[2] * c[0] - b[0] * c[2])
+            + a[2] * (b[0] * c[1] - b[1] * c[0]);
+    }
+    let (_, span) = texture_box(&mesh.pos);
+    let size = span.iter().fold(0.0f64, |m, x| m.max(*x));
+    // a sheet with two sides closes too, and it has no inside
+    sum == 0 && volume > 1e-8 * size.powi(3)
 }
 
 /// The buffers of one part: the key of their content, the layout, and the offsets
@@ -659,6 +815,7 @@ fn geometry_record(
             })
             .collect();
         rec["index"] = serde_json::json!(out.push(&index));
+        rec["closed"] = serde_json::json!(closes(mesh));
     }
     rec
 }
@@ -670,6 +827,33 @@ mod tests {
     fn scene(real: &Realized, known: &HashSet<String>) -> (serde_json::Value, usize) {
         let s = build_three_scene("x", real, None, Rasters::Full, known, true).unwrap();
         (serde_json::from_str(&s.manifest).unwrap(), s.data.len())
+    }
+
+    #[test]
+    fn a_skin_closes_around_a_volume_alone() {
+        let quad = |t: &mut Vec<[u32; 3]>, a, b, c, d| t.extend([[a, b, c], [a, c, d]]);
+        let mut m = Mesh::new();
+        let at = |i: u32, bit: u32| f64::from((i >> bit) & 1);
+        m.pos = (0..8).map(|i| [at(i, 0), at(i, 1), at(i, 2)]).collect();
+        for [a, b, c, d] in [
+            [0, 2, 3, 1],
+            [4, 5, 7, 6],
+            [0, 1, 5, 4],
+            [2, 6, 7, 3],
+            [0, 4, 6, 2],
+            [1, 3, 7, 5],
+        ] {
+            quad(&mut m.tris, a, b, c, d);
+        }
+        assert!(closes(&m), "a cube");
+        // one point twice, with the other zero
+        m.pos.push([-0.0, 0.0, 0.0]);
+        m.tris[0][0] = 8;
+        assert!(closes(&m), "a point that the mesh holds twice");
+        let lid = m.tris.split_off(10);
+        assert!(!closes(&m), "a cube with no side");
+        m.tris = lid.iter().flat_map(|t| [*t, [t[0], t[2], t[1]]]).collect();
+        assert!(!closes(&m), "a sheet with two sides");
     }
 
     fn part(id: &str, size: f64) -> PartOut {
@@ -697,6 +881,36 @@ mod tests {
             review_parts: Vec::new(),
             sup: Default::default(),
         }
+    }
+
+    #[test]
+    fn each_copy_has_the_filling_of_its_entry() {
+        let slot = |name: &str| aitna_core::finish::Slot {
+            name: name.into(),
+            mid: String::new(),
+            pbr: serde_json::json!({}),
+            uv_mode: "box",
+            tex: Vec::new(),
+            flow: None,
+            decal: Vec::new(),
+        };
+        let mut p = part("row", 1.0);
+        let mats = aitna_core::finish::PartMaterials {
+            body: vec![slot("a"), slot("b"), slot("a")],
+            ..Default::default()
+        };
+        p.mats = Some(mats);
+        // five copies of one triangle: a b a a b, and copy 1 has another look
+        let mut mesh = p.mesh.clone().unwrap();
+        mesh.tris = vec![[0, 1, 2]; 5];
+        mesh.copies = (0..5).map(|c| (c, c + 1)).collect();
+        let by_slot = [vec![0, 2, 3, 4], vec![1]];
+        let runs = filling_runs(&p, &mesh, &by_slot);
+        assert_eq!(runs, [(0, 0, 9), (1, 9, 6)]);
+        mesh.copies.clear();
+        assert_eq!(filling_runs(&p, &mesh, &by_slot), [(0, 0, 15)], "a weld");
+        p.mats = None;
+        assert!(filling_runs(&p, &mesh, &by_slot).is_empty());
     }
 
     #[test]

@@ -35,8 +35,8 @@ jobs:
       matrix:
         suite: >-
           ${{ fromJSON(github.event_name == 'pull_request'
-          && '["test_rig_parity", "test_mechanisms", "test_render_parity"]'
-          || '["test_rig_parity", "test_mechanisms", "test_geo", "test_render_parity"]') }}
+          && '["test_rig_parity", "test_mechanisms", "test_render_parity --part 1/3", "test_render_parity --part 2/3", "test_render_parity --part 3/3"]'
+          || '["test_rig_parity", "test_mechanisms", "test_geo", "test_render_parity --part 1/3", "test_render_parity --part 2/3", "test_render_parity --part 3/3"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -46,16 +46,19 @@ jobs:
         run: sudo env "PATH=$PATH" bash tools/blender/install.sh
       # Only the render parity compares with the file that the Rust CLI writes.
       - uses: dtolnay/rust-toolchain@stable
-        if: matrix.suite == 'test_render_parity'
+        if: startsWith(matrix.suite, 'test_render_parity')
       - uses: Swatinem/rust-cache@v2
-        if: matrix.suite == 'test_render_parity'
+        if: startsWith(matrix.suite, 'test_render_parity')
         with:
           workspaces: rust
           shared-key: gates-release
           save-if: false        # `build-cache.yml` writes it on `main`
       - name: Build the CLI
-        if: matrix.suite == 'test_render_parity'
+        if: startsWith(matrix.suite, 'test_render_parity')
         working-directory: rust
         run: cargo build --locked --release -p aitna-cli
       - name: Run the suite
-        run: blender --background --python aitna/bpy/${{ matrix.suite }}.py
+        run: |
+          set -- ${{ matrix.suite }}
+          suite=$1; shift
+          blender --background --python "aitna/bpy/$suite.py" -- "$@"

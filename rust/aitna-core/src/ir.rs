@@ -67,6 +67,7 @@ use serde_json::Value;
 // `rail_uneven`. MAJOR because an 8.x reader ignores the keys and rolls the carriage of a
 // turned copy wrongly, with no message. v9 also has the mark kind `region`, a decal of any flat
 // shape, which an 8.x reader draws as a rectangle. An 8.x wire IS a 9.0 wire under a new header.
+// An `Arc` in `path_pieces` can also be an ellipse (AF-306), whose speed is not constant.
 // v3 (DECISIONS "The wire carries pieces only; the canonical sampler is spec
 // text", 2026-08-02): `JointNode.path` — a sampled polyline — is GONE, replaced
 // by `JointNode.path_pieces`, the travel rail's EXACT curve in world space. A v2
@@ -78,6 +79,7 @@ use serde_json::Value;
 pub const IR_MAJOR: u32 = 9;
 /// Wire minor — an additive optional field bumps this.
 /// 9.0: BREAKING — the travel rail of a copy, and a decal of any flat shape, above.
+/// 8.1: optional keys that change no picture: `density` of a material, `covers` of a finish, `breaks`.
 /// 8.0: BREAKING — the frame, `rings` and `phase` of a pattern, above.
 /// 7.0: BREAKING — the node `LoftN` above.
 /// 6.0: BREAKING — the exact value layer above.
@@ -213,6 +215,12 @@ pub struct PartNode {
     /// (`realize::realize_part`).
     #[serde(skip)]
     pub curves: Vec<crate::geo::Curve>,
+    /// The names from the root to this part, each with the indices of its copy:
+    /// `legs::0__post` is `[("legs", [0]), ("post", [])]`. The compiler writes it when it
+    /// makes the id, because the text of an id cannot say it: a part can have the name
+    /// `arm__2` with no array. It is NOT on the wire. The merge of an export reads it.
+    #[serde(skip)]
+    pub names: Vec<(String, Vec<usize>)>,
     /// Placement + provenance detail (`placement_*`, `rotate_*`, `scale_*`,
     /// `source_ref`, …) carried verbatim.
     #[serde(flatten)]
@@ -248,7 +256,8 @@ pub struct JointNode {
     pub drivers: Vec<String>,
     /// travel: the rail's EXACT curve in WORLD space — an ordered list of geo
     /// pieces, never a sampled polyline and never a declared sample count
-    /// (wire 3.0). A reader that needs one agreed polyline takes the CANONICAL
+    /// (wire 3.0). A pose reads this curve exactly (`curve::PathRead`). A reader
+    /// that needs one agreed polyline takes the CANONICAL
     /// sampling of spec §3.7.1 (`curve::sample_pieces`).
     #[serde(default)]
     pub path_pieces: Option<Vec<crate::geo::Piece>>,
@@ -282,6 +291,32 @@ pub struct JointNode {
     /// `ratio` hinge. The range of an `animate` line takes it ([`JointNode::sweep`]).
     #[serde(skip, default = "one")]
     pub(crate) dof_scale: f64,
+    /// Not wire data. The `animate` line that the shape of this joint has for it. An
+    /// instance keeps it at each level, so the clip of the outermost shape has it.
+    #[serde(skip)]
+    pub(crate) animate: Option<Stamp>,
+    /// Not wire data. The target of the joint names a PLACE: a Frame, or a direction of one
+    /// (`f.normal`). Any other axis is a line, and `pivot` is a point of it that means nothing.
+    #[serde(skip)]
+    pub(crate) place: bool,
+}
+
+/// An `animate` line on a joint. Its easing curve is a function, so two of them are equal
+/// when the rest is equal.
+#[derive(Clone)]
+pub(crate) struct Stamp(pub(crate) std::rc::Rc<crate::anim::RawAnim>);
+
+impl PartialEq for Stamp {
+    fn eq(&self, other: &Stamp) -> bool {
+        let of = |s: &Stamp| (s.0.name.clone(), s.0.mode.clone(), s.0.domain, s.0.period);
+        of(self) == of(other)
+    }
+}
+
+impl std::fmt::Debug for Stamp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "animate {} {} {:?} {:?}", self.0.name, self.0.mode, self.0.domain, self.0.period)
+    }
 }
 
 fn one() -> f64 {
@@ -502,6 +537,15 @@ pub struct ChannelRec {
     pub ease: Option<String>,
 }
 
+/// Parts that break with one set of cracks. The parts are whole in `parts`: a consumer
+/// that can use the pieces makes them ([`crate::pieces`]).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BreakRec {
+    pub parts: Vec<String>,
+    /// A `Geo::Fracture` with no child.
+    pub with: Value,
+}
+
 /// The canonical asset IR — the exact `asset_to_json` wire envelope.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AssetIR {
@@ -531,6 +575,9 @@ pub struct AssetIR {
     pub edges: Vec<EdgeRec>,
     #[serde(default)]
     pub finishes: Vec<Value>,
+    /// One entry for each `break` statement. The key is absent when there is none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub breaks: Vec<BreakRec>,
     #[serde(default)]
     pub skips: Vec<String>,
     /// The OPT-IN authoring overlay: empty unless the caller compiled through

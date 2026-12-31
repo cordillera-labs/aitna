@@ -28,9 +28,9 @@
  */
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { aim, axesOf, cellEnvironment, cellRenderer, cellScene, compileShaders, fit, FOV, outlineOf } from "../cell-stage.js";
-import { release } from "../studio.js";
-import { DirectScene } from "../three-target.js";
+import { aim, axesOf, cellEnvironment, cellRenderer, cellScene, compileShaders, fit, FOV, outlineOf } from "../../shared/cell-stage.js";
+import { release } from "../../shared/studio.js";
+import { DirectScene } from "../../shared/three-target.js";
 
 const loader = new GLTFLoader();
 const models = new Map();   // cell index -> { root, box, outline, framing }

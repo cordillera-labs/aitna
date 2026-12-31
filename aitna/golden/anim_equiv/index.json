@@ -7,6 +7,7 @@
     "aitna/eval/programs/bench_grinder.aitna",
     "aitna/eval/programs/block_and_tackle.aitna",
     "aitna/eval/programs/boom_crane.aitna",
+    "aitna/eval/programs/brass_hand_bell.aitna",
     "aitna/eval/programs/camera_dolly.aitna",
     "aitna/eval/programs/camo_supply_crate.aitna",
     "aitna/eval/programs/carnival_marquee.aitna",
@@ -55,6 +56,7 @@
     "aitna/eval/programs/millipede_drone.aitna",
     "aitna/eval/programs/mining_crawler.aitna",
     "aitna/eval/programs/mirror_scan_rig.aitna",
+    "aitna/eval/programs/nested_motion_probe.aitna",
     "aitna/eval/programs/octopod_strider.aitna",
     "aitna/eval/programs/orbital_dock.aitna",
     "aitna/eval/programs/ornithopter_drone.aitna",
@@ -102,7 +104,8 @@
     "aitna/gallery/portal_harbor_crane.aitna",
     "aitna/gallery/riven_monolith.aitna",
     "aitna/gallery/spectrum_ring.aitna",
-    "aitna/gallery/stewart_platform.aitna"
+    "aitna/gallery/stewart_platform.aitna",
+    "aitna/gallery/strike_craft.aitna"
   ],
   "n_phases": 17,
   "no_shape": [

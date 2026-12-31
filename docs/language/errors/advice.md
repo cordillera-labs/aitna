@@ -19,8 +19,8 @@ A code that starts with `I-`, `N-` or `S-` is advice. The program is correct and
 | `S-` | style. You see these only with `aitna check --styles` |
 
 **To turn one message off**, write its code at the end of the line that it names: `# aitna-ignore: I-ARRAY`. For the next line, write
-`# aitna-ignore-next: I-ARRAY`, and for the whole file, `# aitna-ignore-file: I-ARRAY`. Always write the code: with no code, all messages go. An error
-stays.
+`# aitna-ignore-next: I-ARRAY`, and for the whole file, `# aitna-ignore-file: I-ARRAY`. With no code it hides nothing and gives
+`E-IGNORE`. An error stays.
 
 ```aitna
 gate = shape {

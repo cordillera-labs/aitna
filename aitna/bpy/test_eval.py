@@ -11,13 +11,14 @@ import io
 import json
 import math
 from .. import fmath
+from .. import picks
 from .. import test_order as _order
 from .. import vocab as _vocab
 import os
 
 from ..parser_postfreeze import parse
 from .. import ast as A
-from ..checker import check_text, scan_suppressions, unsuppressed
+from ..checker import check_text, scan_suppressions, unsuppressed, unused_rows
 from . import evaluator as E
 from . import geo as G
 
@@ -201,8 +202,9 @@ def test_corpus_smoke():
         name = os.path.basename(p)
         try:
             from ..parser_postfreeze import parse
-            nodes = parse(open(p).read())
-            sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
+            nodes = picks.program(parse(open(p).read()), os.path.dirname(p))
+            sd = next(n for n in nodes if isinstance(n, A.ShapeDef)
+                      and not picks.is_variant(n.name))
             # STRICT: a part that fails to evaluate re-raises (not a silent skip),
             # so a drift bug (a corpus asset that drops a part) FAILS here instead
             # of rendering a partial model — the gap that hid the arc named-arg crash.
@@ -240,7 +242,7 @@ def test_suppressions():
     ok("sup: file scope only its code", not f.covers("I-CARRY", 99))
 
     allc = scan_suppressions("part a = cube 1  -- aitna-ignore\n")
-    ok("sup: no codes ⇒ all", allc.covers("I-CARRY", 1) and allc.covers("W-ZFIGHT", 1))
+    ok("sup: no codes hide nothing", not allc.covers("I-CARRY", 1) and not allc.directives[0].codes)
 
 
 def test_ignore_table():
@@ -252,12 +254,22 @@ def test_ignore_table():
         ok(f"ignore, the scan of {case['src']!r}",
            all(sup.covers(*r) for r in case["covers"]) and not any(sup.covers(*r) for r in case["not"]))
     for case in table["check"]:
-        got = [d.code for d in check_text(case["src"]).diagnostics]
+        diags = check_text(case["src"]).diagnostics
+        got = [d.code for d in diags]
         ok(f"ignore, the checker on {case['src']!r}", got == case["codes"], f"{got}")
+        if "line" in case:
+            d = diags[-1]
+            at = case["src"].split("\n")[d.line - 1][d.col - 1:]
+            ok(f"ignore, the text for {case['src']!r}",
+               d.line == case["line"] and case["text"] in d.msg and at.startswith("aitna-ignore"), str(d))
     for case in table["review"]:
         got = [[c, p, not unsuppressed([{"code": c, "parts": p}], case["src"])]
                for c, p, _ in case["rows"]]
         ok(f"ignore, a review of {case['src']!r}", got == case["rows"], f"{got}")
+    for case in table["unused"]:
+        got = [a["msg"] for a in unused_rows([{"code": c, "parts": p} for c, p in case["rows"]],
+                                             case["src"], case["ran"], case["not_run"])]
+        ok(f"ignore, the unused codes of {case['src']!r}", got == case["says"], f"{got}")
 
 
 def test_rig_tree():
@@ -5087,6 +5099,26 @@ def test_selector_single_source():
            tgt[0] == "region" and kind not in (None, "whole"), str(tgt))
 
 
+def test_finish_of_a_part_of_a_part():
+    """`finish p.top.lid` names the part `top__lid` of `p`. It was a whole region of `p`, so it
+    painted each part of it (AF-427)."""
+    src = ("t = shape {\n part p = cube(1)\n finish p.top.lid with: material(roughness: 1)\n"
+           " finish p.top.front with: material(roughness: 1)\n}")
+    got = [_finish_target(s.target, set(), {}) for s in _shape(src).body if isinstance(s, A.FinishStmt)]
+    ok("finish of a part of a part", got == [("subpart", "p", "top__lid"), ("side", "p__top", "front")], str(got))
+
+
+def test_a_function_with_no_value_stops():
+    """`acos(2)` was NaN, and the export wrote it into the file (AF-398)."""
+    for call in ("acos(x)", "asin(x)", "asin(-x)", "sqrt(-x)"):
+        sd = _shape(f"t = shape {{\n param x: distance = 2\n part p = cube({call})\n}}")
+        try:
+            got = str(E.Env(sd, {}).eval(sd.body[1].expr))
+        except ValueError as ex:
+            got = str(ex)
+        ok(f"{call} at 2 stops", got == "math domain error", got)
+
+
 def test_dimension_by_sort():
     # extrude/sweep/revolve/loft raise dimension by SORT, not closedness: a Path outline
     # → Surface (wall/shell), a filled Surface → Solid. circle/rect are genuine Path IR
@@ -6026,7 +6058,7 @@ def test_exact_curve():
        C.GL5_NODES[0] == -C.GL5_NODES[4] and C.GL5_NODES[1] == -C.GL5_NODES[3]
        and C.GL5_NODES[2] == 0.0, repr(C.GL5_NODES))
 
-    # --- the §E.6 gate --------------------------------------------------------
+    # --- the carried transform --------------------------------------------------------
     rot = G.Mat4.rot("z", 0.7)
     ok("exact: a rotation is a similarity of scale 1",
        abs(C.similarity_scale(rot) - 1.0) < 1e-15, repr(C.similarity_scale(rot)))
@@ -6039,12 +6071,20 @@ def test_exact_curve():
     nonu = G.Mat4.scale((1.0, 2.0, 1.0))
     ok("exact: a NON-uniform scale is not a similarity",
        C.similarity_scale(nonu) is None, repr(C.similarity_scale(nonu)))
-    ok("exact: §E.6 — a CURVED piece under a non-uniform scale refuses the "
-       "exact read (an ellipse has no piece kind)",
-       C.exact_read(([circ], nonu)) is None)
-    ok("exact: §E.6 — an all-LINE piece list passes under one (a line is closed "
-       "under every affine map)",
-       C.exact_read(([line], nonu)) is not None)
+    # AF-306: every kind is closed under an uneven scale
+    oval = C.PathRead.of(([G.Arc((0.0, 0.0, 0.0), 1.0, 0.0, 2 * math.pi)], nonu))
+    ok("exact: a circle under an uneven scale has the length of the ellipse, 8·E(3/4)",
+       abs(oval.total - 9.688448220547675) < 1e-11, repr(oval.total))
+    ok("exact: `@ t` of that ellipse is on it, and its tangent too", all(
+        abs(p[0] ** 2 + p[1] ** 2 / 4 - 1) < 1e-12 and abs(d[0] * p[0] + d[1] * p[1] / 4) < 1e-12
+        for p, d in (oval.at(k / 16) for k in range(16))))
+    back = C.PathRead.of(([G.Cubic(*c) for c in _pm.catmull_pieces([(0, 0, 0), (1, 0, 0), (0, 0, 0)])], IDENT))
+    ok("exact: where a path turns back, the tangent is on the path",
+       back.at(0.5) == ((1.0, 0.0, 0.0), (1.0, 0.0, 0.0)), repr(back.at(0.5)))
+    cub = G.Cubic((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0), (1.0, 1.0, 1.0))
+    ok("exact: a cubic under an uneven scale stays a cubic",
+       C.transform_pieces([cub], nonu) == [G.Cubic((0.0, 0.0, 0.0), (1.0, 0.0, 0.0),
+                                                   (0.0, 2.0, 0.0), (0.0, 0.0, 1.0), (1.0, 2.0, 1.0))])
     ok("exact: a value with NO pieces refuses the exact read",
        C.exact_read(([], IDENT)) is None and C.exact_read(None) is None)
     # …and the length under a uniform scale is exactly s times the local one
@@ -6576,6 +6616,33 @@ def test_material_name():
     ok("material without name: is name=None",
        plain is not None and plain.name is None,
        f"got {getattr(plain, 'name', None)!r}")
+
+
+def test_inside_of_a_finish_list():
+    # `finish [a, b, c] with: m inside: f` is one line for each entry: the entry takes its own
+    # look and its own filling, and each list starts again on its own count.
+    head = ("t = shape {\n  let red = material(base_colour: (0.8, 0.1, 0.1))\n"
+            "  let blue = material(base_colour: (0.1, 0.1, 0.8))\n  let steel = material(density: 7850)\n"
+            "  let pine = material(density: 510)\n  let skin = material(metallic: 1, inside: pine)\n"
+            "  part a = cube(1)\n  part b = cube(1) |> move((2, 0, 0))\n  part c = cube(1) |> move((4, 0, 0))\n"
+            "  part feet = linear(count: 2, offset: (2, 0, 0)) of { cube(1) } |> move((0, 3, 0))\n")
+
+    def finishes(lines):
+        return E.eval_materials(_shape(head + lines + "\n}"), {}, program=parse(head + lines + "\n}"))
+    for label, one, each in [
+        ("one filling", "finish [a, b, c] with: red inside: pine",
+         ["a with: red inside: pine", "b with: red inside: pine", "c with: red inside: pine"]),
+        ("a list of fillings", "finish [a, b, c] with: red inside: [steel, pine]",
+         ["a with: red inside: steel", "b with: red inside: pine", "c with: red inside: steel"]),
+        ("two lists", "finish [a, b, c] with: [red, blue] inside: [steel, pine, pine]",
+         ["a with: red inside: steel", "b with: blue inside: pine", "c with: red inside: pine"]),
+        ("an array is one entry", "finish [a, feet] with: red inside: [steel, pine]",
+         ["a with: red inside: steel", "feet with: red inside: pine"]),
+        ("the inside of a material", "finish [a, b, (faces(c))] with: [skin, steel]",
+         ["a with: skin", "b with: steel", "(faces(c)) with: skin"]),
+    ]:
+        got, want = finishes(one), finishes("\n".join(f"finish {x}" for x in each))
+        ok(f"finish list: {label} is one line for each entry", got == want, f"{got}\n{want}")
 
 
 def test_hash_rand():

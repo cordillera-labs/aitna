@@ -66,6 +66,7 @@ pub mod exactnum;
 pub mod finish;
 pub mod fmath;
 /// The memo of repeated user `fn` calls inside one evaluation environment.
+pub mod fn_defaults;
 pub mod fn_memo;
 pub mod geo;
 pub mod geom;
@@ -88,6 +89,8 @@ pub mod lexer;
 /// From a param to the numbers that it reaches, as a program (instant sliders).
 pub mod link;
 pub mod loft;
+pub mod mass;
+pub mod pieces;
 pub mod mat4;
 pub mod modules;
 /// The IDE's authored-structure tree (`/api/outline`) — the structure pane and
@@ -125,6 +128,7 @@ pub mod sdf;
 pub mod seat;
 /// The seat-decline side channel `I-SEAT-APPROX` reads.
 pub mod seat_declines;
+pub mod seeds;
 /// Face SELECTION on a realized mesh — the provenance id and the resolvers a
 /// `finish` target reads.
 pub mod select;

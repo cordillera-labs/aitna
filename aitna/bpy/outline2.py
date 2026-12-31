@@ -74,7 +74,7 @@ def _contours(geo, mat, n, out):
         got = _loft.section(geo)
         if isinstance(got, str):
             raise ValueError(NO_OUTLINE)
-        pieces = _loft._baked(got[0], mat @ got[1])
+        pieces = _curve.transform_pieces(got[0], mat @ got[1])
         pts = _curve.sample_pieces(pieces, [_steps(pc, n) for pc in pieces])
         pts = [p for i, p in enumerate(pts[:-1]) if i == 0 or p != pts[i - 1]]
     size = max(max(abs(p[0]), abs(p[1])) for p in pts)

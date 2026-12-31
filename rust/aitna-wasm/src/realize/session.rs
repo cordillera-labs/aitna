@@ -195,6 +195,8 @@ fn untextured(pm: &PartMaterials) -> PartMaterials {
         tri_slot: pm.tri_slot.clone(),
         uv: Vec::new(),
         slot_uv: HashMap::new(),
+        density: pm.density.clone(),
+        body: pm.body.clone(),
         error: pm.error.clone(),
     };
     for s in &mut out.slots {
@@ -496,7 +498,7 @@ impl BuildSession {
             anim: None,
             mat_clips: HashMap::new(),
             staged: None,
-            linker: Default::default(),
+            linker: aitna_core::link::Linker::new(params_json),
         }
     }
 
@@ -522,6 +524,9 @@ impl BuildSession {
                     }
                 }
             };
+            if let Some(Ok(program)) = &self.prog {
+                env = crate::with_seeds(env, program);
+            }
             crate::relativize_paths(&mut env);
             Ok(env)
         })
@@ -752,6 +757,7 @@ impl BuildSession {
     /// [`BuildSession::link_step`], as JSON: `{link, refused}`. `link` is `null` when no
     /// slider has one, and `refused` holds `[param, reason]` for each other param.
     /// `shaders` is the one of [`BuildSession::realize_three`]. A second call has no link.
+    /// `again` is `true` when there is no answer yet: take the steps again, and call this again.
     pub fn slider_link(&mut self, shaders: bool) -> String {
         let mut refused = self.linker.refused().to_vec();
         let out = match (self.linker.take(), self.prepare_parts(None)) {
@@ -761,14 +767,16 @@ impl BuildSession {
                 else {
                     unreachable!("prepared")
                 };
-                link::build(
-                    traced,
-                    ir,
-                    &real.parts,
-                    Some(base_dir.as_path()),
-                    shaders,
-                    &mut refused,
-                )
+                let base = Some(base_dir.as_path());
+                match aitna_core::shader::keep_means(|| {
+                    link::build(traced, ir, &real.parts, base, shaders, &mut refused)
+                }) {
+                    Ok(link) => link,
+                    Err((live, picks)) => {
+                        self.linker.again(live, picks);
+                        return serde_json::json!({ "again": true }).to_string();
+                    }
+                }
             }
             _ => None,
         };
