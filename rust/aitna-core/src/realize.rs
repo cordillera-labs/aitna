@@ -637,12 +637,6 @@ fn profile_section(prof: Option<&Geo>) -> Result<Section, String> {
     }
 }
 
-/// Ordered vertex-index loops of a mesh's boundary — the edges used by exactly
-/// one triangle (`realize.py::_boundary_loops`).
-pub(crate) fn boundary_loops_of(m: &Mesh) -> Vec<Vec<usize>> {
-    boundary_loops(m)
-}
-
 /// The boundary loops of a realized PROFILE region, in the shared direction
 /// (`realize.py::_profile_loops`).
 ///
@@ -672,51 +666,7 @@ fn profile_loops(m: &Mesh, base: Option<&Geo>) -> Vec<Vec<usize>> {
     loops
 }
 
-fn boundary_loops(m: &Mesh) -> Vec<Vec<usize>> {
-    use std::collections::HashMap;
-    let mut count: HashMap<(usize, usize), i32> = HashMap::new();
-    let mut dir: HashMap<(usize, usize), (usize, usize)> = HashMap::new();
-    for t in &m.tris {
-        for (a, b) in [
-            (t[0] as usize, t[1] as usize),
-            (t[1] as usize, t[2] as usize),
-            (t[2] as usize, t[0] as usize),
-        ] {
-            let key = if a < b { (a, b) } else { (b, a) };
-            *count.entry(key).or_insert(0) += 1;
-            dir.entry(key).or_insert((a, b));
-        }
-    }
-    let mut next: HashMap<usize, usize> = HashMap::new();
-    for (key, n) in &count {
-        if *n == 1 {
-            let (a, b) = dir[key];
-            next.insert(a, b);
-        }
-    }
-    let mut seen: std::collections::HashSet<usize> = std::collections::HashSet::new();
-    let mut starts: Vec<usize> = next.keys().copied().collect();
-    starts.sort_unstable();
-    let mut out = Vec::new();
-    for s in starts {
-        if seen.contains(&s) {
-            continue;
-        }
-        let mut loop_ = Vec::new();
-        let mut cur = s;
-        while seen.insert(cur) {
-            loop_.push(cur);
-            match next.get(&cur) {
-                Some(&n) => cur = n,
-                None => break,
-            }
-        }
-        if loop_.len() >= 3 {
-            out.push(loop_);
-        }
-    }
-    out
-}
+use crate::mesh::boundary_loops;
 
 /// The tightest DISCRETE turn radius of a rail polyline — the smallest
 /// circumradius `abc / 4A` of three consecutive points
@@ -2028,7 +1978,7 @@ fn compose_same_slab_group(items: &[Geo], mat: &Mat4) -> Option<Mesh> {
     // the 2-D union, in the group's frame where the profiles are exact
     let mut sets: Vec<Vec<Vec<[f64; 2]>>> = Vec::with_capacity(leaves.len());
     for l in &leaves {
-        let loops = boundary_loops_of(&l.profile);
+        let loops = boundary_loops(&l.profile);
         if loops.is_empty() {
             return None;
         }
@@ -3483,6 +3433,40 @@ pub fn rest_part_worlds(
         }
     }
     out
+}
+
+/// The place of each part at rest, by the part id. A part that no joint owns has no entry.
+pub(crate) fn rest_worlds(ir: &crate::ir::AssetIR) -> std::collections::HashMap<String, crate::mat4::Mat4> {
+    use crate::rigmath::{Joint, JointKind};
+
+    let joints: Vec<Joint> = ir
+        .joints
+        .iter()
+        .map(|j| Joint {
+            id: j.id.clone(),
+            kind: JointKind::from(j.kind.as_str()),
+            pivot: vec3_or_zero(&j.pivot),
+            axis: vec3_or_zero(&j.axis),
+            path_pieces: j.path_pieces.clone(),
+            rail_turn: j.rail_turn,
+            parent: j.parent.clone(),
+            rest: j.rest,
+        })
+        .collect();
+    let owner: std::collections::HashMap<String, String> = ir
+        .parts
+        .iter()
+        .filter_map(|p| p.owner.clone().map(|o| (p.id.clone(), o)))
+        .collect();
+    rest_part_worlds(&joints, &owner)
+}
+
+pub(crate) fn vec3_or_zero(v: &[f64]) -> Vec3 {
+    [
+        v.first().copied().unwrap_or(0.0),
+        v.get(1).copied().unwrap_or(0.0),
+        v.get(2).copied().unwrap_or(0.0),
+    ]
 }
 
 #[cfg(test)]

@@ -13,6 +13,7 @@
 //! Every transcendental goes through `libm`, like the rest of the core, so a
 //! wasm build and a native build agree bit for bit.
 
+use crate::ast::{Expr, ExprKind};
 use std::rc::Rc;
 
 /// A curve `[0,1] → ℝ`. `Rc` because the algebra combinators (`reverse`,
@@ -229,6 +230,71 @@ pub fn then(a: Ease, b: Ease) -> Ease {
             0.5 + 0.5 * b(2.0 * t - 1.0)
         }
     })
+}
+
+/// The Ease operands of the curve algebra, by head: the positional slots that
+/// are Ease positions (`easing.py::EASE_OPERANDS`).
+fn ease_operands(head: &str) -> &'static [usize] {
+    match head {
+        "reverse" | "remap" | "clamp" | "smoothstep" => &[0],
+        "then" => &[0, 1],
+        _ => &[],
+    }
+}
+
+/// The `Name` nodes of `node` (an `ease:` value) that are easing-family words
+/// at an Ease position (RATIFIED by Alex 2026-10-21): the root, and inside it
+/// the base of a `.in`/`.out`/`.inOut` view, the Ease operands of the curve
+/// algebra, and the subject of a pipe into one of the maps. A `let` hop is NOT
+/// an Ease position. Each word names its curve whatever binding has that name.
+/// The checker types each one `Ease` (`sem.rs`); [`eval_ease`] reads each one
+/// as its curve. Port of `easing.py::ease_position_words`.
+pub fn ease_position_words(node: &Expr) -> Vec<&Expr> {
+    fn walk<'e>(n: &'e Expr, out: &mut Vec<&'e Expr>) {
+        match &n.kind {
+            ExprKind::Name(id) if FAMILIES.contains(&id.as_str()) => out.push(n),
+            ExprKind::Field(base, member) if VARIANTS.contains(&member.as_str()) => {
+                walk(base, out)
+            }
+            ExprKind::Call { head, pos, .. } => {
+                if let ExprKind::Name(h) = &head.kind {
+                    for &i in ease_operands(h) {
+                        if let Some(p) = pos.get(i) {
+                            walk(p, out);
+                        }
+                    }
+                }
+            }
+            ExprKind::Pipe(subj, right) => {
+                let head = match &right.kind {
+                    ExprKind::Call { head, .. } => match &head.kind {
+                        ExprKind::Name(h) => Some(h.as_str()),
+                        _ => None,
+                    },
+                    ExprKind::Name(h) => Some(h.as_str()),
+                    _ => None,
+                };
+                if matches!(head, Some("remap" | "clamp" | "smoothstep")) {
+                    walk(subj, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    walk(node, &mut out);
+    out
+}
+
+/// The W-EASE-WORD message (`easing.py::ease_word_msg` is the reference): an
+/// easing word at an Ease position, with a binding of that name in scope that
+/// the word does not read.
+pub fn ease_word_msg(name: &str, form: &str) -> String {
+    format!(
+        "`{name}` here is the easing curve `{name}`, not the {form} `{name}`: in `ease:` \
+         an easing word always names its curve. Rename the {form} (e.g. `{name}_k`) to \
+         keep the two apart."
+    )
 }
 
 #[cfg(test)]
