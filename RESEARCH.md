@@ -7909,6 +7909,42 @@ and `shade::curved` reads only the exact patches (AF-311).
 a clip that the merge pass did not write again declared a buffer that was too short, in 0.3.0 too. three.js reads the chunk and
 shows no fault. The glTF validator reports `BUFFER_VIEW_TOO_LONG`. A step that adds bytes to the chunk must set the length after it.
 
+## Each GLB export runs under a recorder of the stage times (2026-12-31)
+
+`aitna_wasm` opens a recorder (`timings::collect`) in each export, also with no `--timings`. `shapes::on_all_cores` stays on one thread under
+a recorder, because a recorder sees one thread. So work that it spreads in a review ran on one core in an export, and nothing said so. The sign was a CPU
+time equal to the wall time. Work with ONE span round it can use `shapes::map_in_one_span`: the span gets the time of all threads.
+
+## A wall of facets lies flat without a map of the whole wall (2026-12-31)
+
+The offset of an outline on a curved wall sounds like a job for an unrolled chart: one plane, periodic for a closed cylinder, with a cut
+line somewhere. `bevel/sheet.rs` has no chart. Each edge of the outline has the frame of the facet beside it, and a rigid motion carries a
+point over the line to the next facet. Two facets that share a line always lie flat together, so each step is exact, and a cylinder needs
+no special case. Two traps:
+
+- **A point that lies ON a line between two facets is the normal case,** and not a rare one: each line of a cylinder starts at a point of
+  its rim. A walk must know which line it came in over, or it goes back over the same line.
+- **A facet can fall into two pieces.** Blender's `tessellate_polygon` takes each outline after the first for a hole, so the second piece
+  must be a face of its own.
+
+A measure trap: "the first point of the section whose radius is that of the hub" takes the first point of a rounded arc for the wall. Test
+if the point lies on a FACET of the wall.
+
+## A needle triangle has a random normal, and its edges look sharp (2026-12-31)
+
+A boolean can leave a triangle whose third point lies on its longest edge, to the rounding. Its normal is noise, so each of its edges can
+turn by 100° to 170° in the middle of a smooth wall. `bevel` took them as sharp edges, and the cut came out 1e-9 wide. `region::merge`
+does not help, because the normal does not agree with either neighbour. `bevel.rs::flip_needles` gives the third point to the neighbour over the
+longest edge. A test that reads angles from a boolean result needs the same care: `whole_seams.rs` skips thin regions.
+
+## The frames round a point of a ball do not agree (2026-12-31)
+
+`bevel/sheet.rs` carries the frame of a facet over a line into the next facet. On a cylinder each way gives the same frame. Round a mesh
+point of a ball or at the tip of a cone the facets do not lie flat, so two ways round the point give two frames that differ by the
+missing angle. The end of one side of an outline then lies in one facet, and the next side starts in the facet beside it. Three repairs
+hold the outline closed. The way goes over the lines between the two facets, beside the corner. A line that it went over and back does not
+count. A step of a curve shorter than 2 % of the width goes away, because it can come out the wrong way round.
+
 ## A pull request waits for machines and not for its tests (2026-12-31)
 
 GitHub ran at most 20 jobs of this repository at one time. A pull request started 27 jobs of 132 machine-minutes in all. Alone it
@@ -7925,3 +7961,6 @@ took 13 minutes, and with several open up to 48: a job waited for a machine for 
 - **Prove by name that no test is lost.** Compare the names of the tests in the logs of the old and the new jobs. A job that seems
   to be the only one with its tests can be a copy: all 81 tests of the texture exporter ran in two other jobs.
 - **Measure on a quiet machine.** A test run beside a timing gave a loss of 20 % that did not exist.
+- **A gain on one machine is no gain in CI.** Two lanes for the tests of the demo pages took 115 s in place of 150 s here, green in
+  10 of 10 runs. In CI they took 292 s in place of about 240 s, and one test went over its limit: the page draws in software, on each
+  core. Read the first run of each change in CI.

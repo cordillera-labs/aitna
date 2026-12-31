@@ -540,8 +540,20 @@ round/offset sel? r : Solid|Surface{Planar} → (row unchanged)  (selective via 
                       A width at which an edge of a face vanishes is the limit of ALL cuts of the
                       call. The kernel builds a wider cut at that width. When this takes more than
                       2 % of the width, the review gives `W-CUT-NARROW` with the width that is
-                      built and the place of that edge. It also says if the edge is a facet of a curve: then the kernel
-                      causes the limit, and a wider cut can fit.
+                      built and the place of that edge.
+                      A face here is a face of the SHAPE: flat faces that a smooth edge joins (a turn of
+                      at most 40°, and no cut on it) are one wall, and the cut moves the outline of the
+                      whole wall. A step of a curve in the outline can vanish. That is no limit.
+                      Without sel, the cut takes each edge that turns by more than 40°. A seam is a chain
+                      of edges between the same two walls. When the cut takes a part of a seam, it takes
+                      the whole of it, also where the seam is flatter than 40°. The 40° stay for every
+                      other edge, and a seam that is flatter over its whole length gets no cut.
+                      Where a wall has no room for the width, the kernel builds the largest width that
+                      fits, and `W-CUT-NARROW` gives that width and the place.
+                      Two cases keep the outline of each flat facet: a cut of a selection that ends inside
+                      a wall, and a point where the wall goes round the end of another face (an angle
+                      of 320° or more). Then the message also says if a facet
+                      of a curve is the limit, and a wider cut can fit.
 edge @ lo..hi : Path{Incident} → Path{Incident}   (a part of an edge of a solid, 0 ≤ lo < hi ≤ 1)
                       Fractions of the LENGTH of the path. Fraction 0 is the end that is first in
                       x, then in y, then in z. The order is taken in the frame of the text that
@@ -1260,6 +1272,9 @@ else, so an `on S` clause on `place` is accepted by the grammar and read by no c
 `map` binds a value per index, not a chart coordinate, so it has no chart layout to
 define. Both cases are `E-ARG`, steering to `grid`/`linear`/`ring`/`radial … on S of {…}`.
 
+**No copies (AF-459).** A count of 0 makes no copy: `linear`, `ring`, `radial` and `grid` on a face
+then make no part and no mark, and a `finish` of such a mark paints nothing.
+
 **The copy limit (AF-145).** One array makes at most 10000 copies. `grid` counts
 `rows × cols`; `linear`, `ring`, `radial`, `map`, `chain` and `scatter` count `count`; and
 the arrays inside a copy count too. The checker refuses a constant count over the limit
@@ -1422,7 +1437,7 @@ selects the coordinate that the leaf reads:
 |---|---|---|
 | `box` (the default), `generated`, `triplanar` | SOLID: the texture-space position, through the default frame | 2-D: the projection of the mode |
 | `chart` | 2-D: the chart coordinate | 2-D: the chart coordinate |
-| a flush decal | 2-D: the footprint coordinate | 2-D: the footprint coordinate |
+| a flush decal | with a `frame:` SOLID, at the point of the host below; else 2-D: the footprint coordinate | 2-D: the footprint coordinate |
 
 The texture-space position is `p = M_tex·x` for a surface point `x` (R13, R18; IR
 "Texture and material values", item 5). A placement carries the field with the part, and a
@@ -1792,7 +1807,9 @@ Its consumers are:
     the host face's CURRENT material (a prior finish, bare clay, or an earlier
     decal — stacked decals layer in source order). Where the mask is 1 the
     decal covers EACH channel of the base: colour, metal, roughness, light and
-    bump. Where the mask is 0 the base shows through unchanged. The host is a flat
+    bump. Where the mask is 0 the base shows through unchanged. `alpha: a` of the material
+    multiplies the mask by `a`, so `alpha: 0` paints nothing. `a` can be a Texture, whose value
+    is its luminance, held to 0…1. On any other target a Texture there is `E-SORT`. The host is a flat
     face, a flat cap or the wall of a cylinder. Another host is `E-CAP`, as it is
     for a relief. `finish` and a relief are thus **orthogonal
     consumers of one element** — raised wins, so a decal is strictly the
@@ -3459,6 +3476,10 @@ animate spin  loop          period: 2.8  ease: sine.inOut
 animate elbow over -0.7..0.7 pingpong    ease: bezier(0.3, 0, 0.2, 1)
 ```
 
+- **One line for one motion.** A second `animate` of the same joint or param is `E-ANIM`, also
+  when one line has the name of the joint and the other the name of its DOF. Two clips can each
+  have one (§9.3.1). An `animate` of a `spin`
+  replaces the loop of the `spin`.
 - **The name.** `animate NAME` drives the joint NAME; else the param NAME; else the
   one joint whose DOF has the name NAME (`anim.rs::animated_joint`). A DOF name that
   two or more joints have is `E-NAME`, and so is the name of a coupled DOF: animate the
@@ -3502,6 +3523,44 @@ animate elbow over -0.7..0.7 pingpong    ease: bezier(0.3, 0, 0.2, 1)
   every key, so the clip describes the design that the build realizes. The
   channel binding wins over a build value for the same param name.
 
+### 9.3.1 `clip`: the lines that play together
+
+```
+clip wave = {
+  animate shoulder once period: 2
+  animate wrist    pingpong period: 0.5
+}
+clip nod = { animate neck once period: 1 }
+animate fan loop period: 1
+```
+
+(RULED by the user, 2026-12-31.) Let `Q` be the set of all values of the channels, and `q₀` the rest value of
+each one. A clip `c` is a path `γ_c : [0, T_c] → Q`. A player runs one clip at a time.
+
+- **At rest.** A channel that `c` does not name stays at `q₀`, for a clip that plays alone.
+- **The time.** With a `once` line, the clip plays ONE time: `T_c` is the longest period of its `once` lines, a shorter
+  `once` line holds its end, and a line that repeats runs until `T_c`, also in the middle of its cycle. A clip with no
+  `once` line repeats, and `T_c` is the common period of its lines. All lines count, whatever they move. A line with no
+  period in a clip that plays one time has `rigmath.DEFAULT_PERIOD`.
+- **The lines outside** give two more motions, `loop` for those that repeat and `once` for the others. `loop` runs under each
+  clip, on its own clock. `once` is a motion of its own and does not run under a clip.
+- **One motion for each joint.** A joint that moves in a clip and outside the clips is `E-ANIM`: the player would give it
+  two motions. That is a joint that both lines name, a param that both name, or a joint whose coupled DOF follows such a param.
+  One joint can have a line in each of many clips.
+- **Names.** The clips of a shape have a namespace of their own. Two clips with one name are `E-NAME`, and so are the names `loop`,
+  `once`, `material` and `material_once`, which the exported file uses for the lines outside.
+- **An instance brings its clips.** The clip `grab` of `part tool = gripper()` is `tool__grab` in the host, at each depth. The
+  copies of one layout share the name, so they play together. A clip of the host that does not name a joint of the instance holds it at
+  rest. When two clips of the assembly get one name in this way, the build refuses the shape with `E-NAME`.
+- **A param of an instance in a clip.** All instances of a shape that leave a param out share its motion (§9.3), so a clip of one
+  instance would move the others. When a clip of each of two instances moves one such param, the build refuses the
+  shape with `E-ANIM`. The repair is to give the param in the call, `gripper(close: q)`, and to put `animate q` in a clip of the host.
+  The copies of one layout are one instance here.
+- **A `spin` that a clip animates** gets no automatic loop.
+- **What reads them.** The export writes one animation for each clip. The review plays each clip with `loop` under it (`W-CLASH` names the clip).
+  A view that plays one thing (the editor, the viewer, `render --anim`) plays the first clip with `loop`. The twins are
+  `anim.rs::{sets_of, shows, in_view}` and `clips.py::{clip_sets, shows, view}`.
+
 ### 9.4 Presets are modules, not a feature
 
 There is no preset system: a preset is a named `Ease` value or an animation `fn`
@@ -3529,7 +3588,7 @@ E-ANIM       an animated value changes the triangles of a mesh: an argument of a
              makes a shape, by name or by position (`vocab.builds_mesh`), or a count of parts.
              A size of a head of `vocab.RESIZES` keeps the triangles and is legal. A piece that
              moves or changes its size under a boolean, a weld, a `bevel` of a solid or another
-             head outside that set is E-ANIM too
+             head outside that set is E-ANIM too. A second `animate` line for one joint or param too
 E-ANIM-TARGET  (export) the GLB cannot show a motion of a legal program: it is a shear, the
              triangles change, the axis of a joint moves, or the surface is more than 1e-4 of
              the size of the part from its exact place, at a key or between two keys. The

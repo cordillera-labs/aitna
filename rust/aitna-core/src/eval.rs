@@ -157,21 +157,15 @@ pub struct Mark {
 }
 
 impl Mark {
-    /// `ChartedMark.positions` (`evaluator.py:58`): `self.anchors if self.anchors
-    /// else [(self.u, self.v)]` — note the PYTHON TRUTHINESS, so an empty anchor
-    /// list falls back to the scalar anchor rather than yielding no positions.
+    /// `ChartedMark.positions`: the anchors of a layout, which can be none, or the one anchor.
     fn positions(&self) -> Vec<(f64, f64)> {
-        match &self.anchors {
-            Some(a) if !a.is_empty() => a.clone(),
-            _ => vec![(self.u, self.v)],
-        }
+        self.anchors.clone().unwrap_or_else(|| vec![(self.u, self.v)])
     }
 
     /// `ChartedMark.instances` (`evaluator.py:60`): one fully-resolved
     /// single-anchor mark per position — `(kind, params, u, v, θ)` all pinned.
     /// A UNIFORM distribution reuses `(kind, params)`; a varying one reads its
-    /// per-anchor `variants`. `thetas`/`variants` are read under the same Python
-    /// truthiness (an empty list behaves as `None`). The turn of the copy — that of its layout,
+    /// per-anchor `variants`. An empty list of these two behaves as `None`. The turn of the copy — that of its layout,
     /// or the one that stands it upright — turns the whole shape, so it turns `at` too.
     pub fn instances(&self, ch: &crate::chart::Chart) -> Vec<Mark> {
         let pos = self.positions();
@@ -850,8 +844,8 @@ pub(crate) struct Lanes {
     pub(crate) more: Vec<Vec<Num>>,
     /// The `let`s of the shape that read one of `params`.
     pub(crate) lets: HashSet<String>,
-    /// `params` and `lets`.
-    pub(crate) names: HashSet<String>,
+    /// `params`, `lets`, and the `fn`s that read one of them.
+    pub(crate) reads: crate::dof_reach::Reads,
 }
 
 /// The angle unit a literal carries: the slot of its value in [`Env::lits`].
@@ -3769,10 +3763,9 @@ impl<'a> Env<'a> {
             };
             variants.push(p);
         }
-        // The reference indexes `variants[0]` / `anchors[0]` unguarded — a zero-count
-        // layout is an IndexError there, so refuse rather than invent a wire.
+        // `count: 0`: a mark with no copy
         if variants.is_empty() {
-            return Err("a distributed charted mark needs at least one anchor (§3.9)".into());
+            variants.extend(Self::as_mark_profile(&probe)?);
         }
         let anchors: Vec<(f64, f64)> = coords.iter().map(|&(u, v, _)| (u, v)).collect();
         let thetas: Vec<f64> = coords.iter().map(|&(_, _, t)| t).collect();
@@ -3789,8 +3782,8 @@ impl<'a> Env<'a> {
             shape,
             at,
             host: Box::new(host),
-            u: anchors[0].0,
-            v: anchors[0].1,
+            u: anchors.first().map_or(0.5, |a| a.0),
+            v: anchors.first().map_or(0.5, |a| a.1),
             anchors: Some(anchors),
             variants: if uniform { None } else { Some(variants) },
             thetas: if any_theta { Some(thetas) } else { None },
@@ -5571,7 +5564,7 @@ impl<'a> Env<'a> {
                 let emission_strength = self.mat_num(g("emission_strength"))?;
                 let transmission = self.mat_num(g("transmission"))?;
                 let ior = self.mat_num(g("ior"))?;
-                let alpha = self.mat_num(g("alpha"))?;
+                let alpha = self.mat_scal(g("alpha"))?;
                 let normal = self.mat_tex(g("normal"))?;
                 let flow = self.mat_num(g("flow"))?;
                 let flow_width = self.mat_num(g("flow_width"))?;

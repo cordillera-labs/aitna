@@ -1789,7 +1789,14 @@ async function downloadGlb(r, broken = null) {
   const keys = r.review?.animation ? `, ${r.review.animation.keys - 1} keys` : "";
   const lost = r.review?.failedImages?.length;
   const still = lostMotion(r.review).length;
-  pill("pill-build", `exported ${stem}.glb${second} (${profile}${keys})`
+  // a part that this quality would damage has the mesh of `standard`, and the visitor sees which
+  const same = r.review?.quality?.standard_parts || [];
+  const quality = r.review?.quality ? `, ${r.review.quality.name} quality` : "";
+  const count = (n, one) => `, ${n.toLocaleString("en")} ${one}${n === 1 ? "" : "s"}`;
+  const draws = r.review?.merge ? count(r.review.merge.draws[1], "draw") : "";
+  const triangles = r.review?.triangles ? count(r.review.triangles, "triangle") : "";
+  pill("pill-build", `exported ${stem}.glb${second} (${profile}${quality}${keys}${triangles}${draws})`
+    + (same.length ? `; at standard quality: ${same.map((p) => `${p.part} (${p.reason})`).join("; ")}` : "")
     + (lost ? ` WITHOUT ${lost} image(s)` : "")
     + (still ? " WITHOUT the exact motion" : ""), lost || still ? "warn" : "ok");
 }
@@ -4697,7 +4704,7 @@ let exportKeys = { per_second: 24 };
 // The TEXTURE SIZE option of an export (the CLI's `--texture-size`), or 0 for the automatic size
 // with the limit of the target. The live view keeps its own size.
 const TEXTURE_SIZE_KEY = "aitna-ide-export-texture-size";
-const TEXTURE_SIZES = [256, 512, 1024, 2048];
+const TEXTURE_SIZES = [256, 512, 1024, 2048, 4096];
 let exportTextureSize = Number(localStorage.getItem(TEXTURE_SIZE_KEY));
 if (!TEXTURE_SIZES.includes(exportTextureSize)) exportTextureSize = 0;
 function setExportTextureSize(size) {
@@ -4706,6 +4713,24 @@ function setExportTextureSize(size) {
   for (const id of ["texture-size-select", "mobile-texture-size-select"]) {
     const select = $(id);
     if (select) select.value = exportTextureSize ? String(exportTextureSize) : "";
+  }
+}
+// The options of an export that take one word of the CLI, each with its default first:
+// - `--quality`: how near the mesh is to the exact curves. It does not change the textures, and the
+//   live view stays at `standard`;
+// - `--merge`: which parts share one mesh. The live view merges nothing.
+const EXPORT_WORDS = {
+  quality: ["standard", "low", "high"],
+  merge: ["parts", "all", "none"],
+};
+const exportWords = {};
+function setExportWord(option, word) {
+  const words = EXPORT_WORDS[option];
+  exportWords[option] = words.includes(word) ? word : words[0];
+  localStorage.setItem(`aitna-ide-export-${option}`, exportWords[option]);
+  for (const id of [`${option}-select`, `mobile-${option}-select`]) {
+    const select = $(id);
+    if (select) select.value = exportWords[option];
   }
 }
 try {
@@ -4834,7 +4859,7 @@ function setExportTargetLive(profile) {
 // error anywhere. A stale bundle must be impossible to miss, so the IDE reads
 // the module's own `version()` and the realize export's ARGUMENT COUNT at
 // start-up and states a mismatch in the build pill.
-const WASM_EXPECT = { version: "0.3.0", realizeArity: 8 };
+const WASM_EXPECT = { version: "0.3.0", realizeArity: 10 };
 
 // This bundle's own build id, baked in by `vite.config.js` (`define`) from
 // the git commit of HEAD at build time — plan §8, "Cache invalidation and
@@ -4884,20 +4909,21 @@ async function loadCore() {
 // visitor's export selection; the staged preview passes `three` explicitly,
 // because that is the profile the browser can honestly replay (STAGED_PROFILE).
 async function wasmRealize(source, path, overlays, target = exportTarget,
-                           { keys = PREVIEW_KEYS, client = buildClient, size } = {}) {
+                           { keys = PREVIEW_KEYS, client = buildClient, size, quality, merge } = {}) {
   if (wasmDisabled) return null;
   if (!client.worker) spawnClient(client);
   const r = await callWorker(client, {
-    op: "realize", source, path, params: paramVals, overlays, target, keys, size,
+    op: "realize", source, path, params: paramVals, overlays, target, keys, size, quality, merge,
   });
   if (!r.ok) return { failed: true, reason: r.error || "the realizer refused this build" };
   return { buf: r.buf, review: r.review, timings: r.timings || null };
 }
 
-// The build that an EXPORT writes: the key and texture options of the visitor, on a worker of its
-// own. The staged preview shows this file too.
+// The build that an EXPORT writes: the key, texture, quality and merge options of the visitor, on a worker
+// of its own. The staged preview shows this file too.
 const exportRealize = (source, path, overlays, target = exportTarget, keys = exportKeys) =>
-  wasmRealize(source, path, overlays, target, { keys, client: exportClient, size: exportTextureSize });
+  wasmRealize(source, path, overlays, target,
+    { keys, client: exportClient, size: exportTextureSize, ...exportWords });
 
 // The file of the pieces of each `break`. `buf` is empty when nothing breaks. The viewport has a
 // worker of its own, because an edit stops the work that nobody asked for yet.
@@ -9179,6 +9205,13 @@ for (const prefix of ["", "mobile-"]) {
   mode.onchange = () => setExportKeys(mode.value, 24);
 }
 syncKeyControls();
+for (const option of Object.keys(EXPORT_WORDS)) {
+  setExportWord(option, localStorage.getItem(`aitna-ide-export-${option}`));
+  for (const id of [`${option}-select`, `mobile-${option}-select`]) {
+    const select = $(id);
+    if (select) select.onchange = () => setExportWord(option, select.value);
+  }
+}
 setExportTextureSize(exportTextureSize);
 for (const id of ["texture-size-select", "mobile-texture-size-select"]) {
   const select = $(id);

@@ -3,13 +3,20 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { extname, join } from "node:path";
-import { after, before, describe, test } from "node:test";
+import { after, before, test as every } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium, devices } from "playwright-core";
 
 const OUT = fileURLToPath(new URL("../dist-site/", import.meta.url));
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".svg": "image/svg+xml" };
 let server, browser, host;
+
+// `PAGES_PART=1/2`: each second test, for one of two machines of CI. With no part, all of them run. They run one
+// after the other: the browser draws in software, on each core, so two at a time are slower and go over a limit.
+const [, part, parts] = /^([1-9]\d*)\/([1-9]\d*)$/.exec(process.env.PAGES_PART ?? "1/1") ?? [];
+if (!part || +part > +parts) throw new Error(`PAGES_PART is N/M, and not ${process.env.PAGES_PART}`);
+let count = 0;
+const test = (...args) => { if (count++ % parts === part - 1) every(...args); };
 
 before(async () => {
   server = createServer((req, res) => {
@@ -57,9 +64,6 @@ async function open(name) {
   const built = () => page.waitForFunction(() => seen.find((e) => e.type === "aitna-model" && e.final)?.changed, null, { timeout: 90_000 });
   return { page, errors, built, seen: () => page.evaluate(() => seen) };
 }
-
-// Each test has a page of its own, and draws with one core for the most part, so two run side by side.
-describe("the pages", { concurrency: 2 }, () => {
 
 test("an inner part of the chest says that it changed, and a drawer slides with no build", async () => {
   const { page, errors, built, seen } = await open("bombe_chest");
@@ -316,6 +320,4 @@ test("on a phone the picture stays above the controls, and it takes the fingers"
   });
   assert.ok(Math.abs(place.top) < 1 && place.share > 0.4 && place.share < 0.6 && place.below >= 0, JSON.stringify(place));
   await context.close();
-});
-
 });

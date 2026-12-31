@@ -1,0 +1,12 @@
+# Parts of far pieces (AF-259): the two sides of a drawer, a row of slats and a field of studs. Each
+# piece has a chart of its own in the atlas, in both backends. The steps lie side by side in the plan with no gap,
+# and they do not touch, so they have charts of their own too.
+let grain = material(base_colour: 0.5 * pattern(noise, pitch: 0.012) + 0.2, roughness: 0.6)
+
+rp_far_pieces = shape {
+  part boards = box((0, 0, 0), (0.03, 0.45, 0.15)) ∪ box((0.77, 0, 0), (0.8, 0.45, 0.15))
+  part slats = linear(count: 9, offset: (0.08, 0, 0)) of { cube((0.02, 0.5, 0.02)) } |> move((0.4, -0.35, 0.01))
+  part studs = grid(rows: 3, cols: 5, gap: 0.12) of { cyl(0.02, 0.04) } |> move((0.4, 0.22, 0.02))
+  part steps = box((0.1, 0.5, 0), (0.7, 0.6, 0.04)) ∪ box((0.1, 0.6, 0), (0.7, 0.7, 0.08)) ∪ box((0.1, 0.7, 0), (0.7, 0.8, 0.12))
+  finish all with: grain
+}

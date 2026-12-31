@@ -57,29 +57,71 @@ type NamePath = Vec<(String, Vec<usize>)>;
 /// | none | 20 | 31.0 MB |
 const HEAVY_COPY: usize = 32 << 10;
 
-/// Merge the draws of `glb`, the export of the program `src`.
-///
-/// The names come from the compiler ([`aitna_core::ir::PartNode::names`]).
-pub fn merge_glb_native(
-    glb: &[u8],
-    level: MergeLevel,
-    src: &str,
-    path: &str,
-    params_json: &str,
-) -> Result<MergedGlb, String> {
-    let base = Path::new(path).parent().map(|p| match p.as_os_str() {
-        s if s.is_empty() => Path::new("."),
-        _ => p,
-    });
-    let resolver = Default::default();
-    let build = aitna_core::picks::open(src, path, None, params_json, base, &resolver)
-        .map_err(|e| e.to_string())?;
-    let prog = build.program;
-    let (name, body) = shape_at(&prog, entry_index(&prog, path).ok_or(NO_ENTRY)?);
-    let params = &build.params;
-    let ir = compile_entry(name, body, src, path, params, &prog, base, &build.resolver)?;
-    let names = ir.parts.into_iter().map(|p| (p.id, p.names));
-    merge_draws(glb, level, &names.collect(), &ir.material_names)
+/// The names that the pass reads. They come from the compiler ([`aitna_core::ir::PartNode::names`]).
+pub(super) struct Names {
+    parts: HashMap<String, NamePath>,
+    materials: BTreeSet<String>,
+}
+
+impl Names {
+    pub(super) fn of(ir: aitna_core::ir::AssetIR) -> Names {
+        Names {
+            parts: ir.parts.into_iter().map(|p| (p.id, p.names)).collect(),
+            materials: ir.material_names,
+        }
+    }
+}
+
+impl RealizeOut {
+    /// The GLB with fewer draws. The program is not compiled again.
+    pub fn merged(&self, level: MergeLevel) -> Result<MergedGlb, String> {
+        let names = self
+            .names
+            .as_ref()
+            .ok_or("this build has no file to merge")?;
+        merge_draws(&self.glb, level, &names.parts, &names.materials)
+    }
+
+    /// Put the merged file in the place of this one, and its numbers in the `merge` of the review.
+    /// `None` is `--merge none`: the file stays, and the review has its draws.
+    pub(super) fn merge(&mut self, level: Option<MergeLevel>) -> Result<(), String> {
+        let row = match level {
+            Some(level) => {
+                let m = self.merged(level)?;
+                let row = m.review(level);
+                self.glb = m.glb;
+                row
+            }
+            None => {
+                let n = count_draws(&pieces_glb::open(&self.glb)?.0);
+                json!({ "level": "none", "draws": [n, n] })
+            }
+        };
+        self.note("merge", row);
+        Ok(())
+    }
+}
+
+impl MergeLevel {
+    /// The level of a word of `--merge`. `none` is `Some(None)`.
+    pub fn of(word: &str) -> Option<Option<MergeLevel>> {
+        Some(match word {
+            "parts" => Some(MergeLevel::Parts),
+            "all" => Some(MergeLevel::All),
+            "none" => None,
+            _ => return None,
+        })
+    }
+}
+
+impl MergedGlb {
+    /// The `merge` of the review of an export.
+    pub fn review(&self, level: MergeLevel) -> Value {
+        json!({
+            "level": if level == MergeLevel::All { "all" } else { "parts" },
+            "draws": self.draws, "materials": self.materials, "shared_copies": self.shared,
+        })
+    }
 }
 
 /// `legs/post`

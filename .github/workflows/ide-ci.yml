@@ -189,6 +189,8 @@ jobs:
         run: |
           cargo build --release --locked --manifest-path rust/Cargo.toml -p aitna-cli
           node ide/test/wasm-smoke.mjs
+      - name: Play the clips of a GLB in three.js
+        run: node ide/test/clips-player.mjs
 
   pages:
     name: demo pages and their viewer
@@ -236,7 +238,7 @@ jobs:
       - name: Install wasm-opt
         run: npm install --global --ignore-scripts binaryen@134.0.0
       # The viewer has a bundle of its own, with a size baseline of its own.
-      - name: Build and test the demo pages and their viewer
+      - name: Build the demo pages and their viewer
         run: |
           (cd ide && npm ci)
           (cd ide/site && npm ci)
@@ -245,5 +247,49 @@ jobs:
           AITNA_WASM_SIZE_BASELINE=rust/aitna-wasm/wasm-viewer-size-baseline.json \
             rust/aitna-wasm/check-wasm-size.py ide/src/wasm-viewer/aitna_wasm_bg.wasm & size=$!
           node ide/site/build.mjs
-          node --test ide/site/pages.test.mjs
           wait "$size"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demo-pages
+          path: ide/dist-site
+          if-no-files-found: error
+          retention-days: 1
+
+  # The tests run one after the other, because the browser draws in software on each core. So two
+  # machines share them.
+  page-tests:
+    name: demo page tests ${{ matrix.part }}
+    needs: pages
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    container:
+      image: debian:bookworm
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false        # each machine says its own result
+      matrix:
+        part: [1/2, 2/2]
+    env:
+      CHROMIUM_PATH: /usr/bin/chromium
+      PAGES_PART: ${{ matrix.part }}
+    steps:
+      - name: Install prerequisites
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates git chromium
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: demo-pages
+          path: ide/dist-site
+      - name: Test the pages
+        run: |
+          (cd ide/site && npm ci)
+          node --test ide/site/pages.test.mjs
