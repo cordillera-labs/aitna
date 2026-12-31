@@ -1,0 +1,8 @@
+{
+  "baked": "cadecca39341b445:ca349d5099f4369a9644be272b4933eecad06a41e4d90ec68a49801c021fb280",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "ca349d5099f4369a9644be272b4933eecad06a41e4d90ec68a49801c021fb280",
+  "rel": "aitna/eval/programs/strider_body.aitna"
+}

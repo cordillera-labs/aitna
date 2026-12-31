@@ -30,6 +30,7 @@ import tempfile
 
 from aitna.lexer_postfreeze import LexError, lex
 from aitna.parser_postfreeze import ParseError, parse
+from grammar_freeze.corpus import tested
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RUST_BIN = os.environ.get("AITNA_RUST_BIN", os.path.join(REPO, "rust", "target", "debug", "aitna"))
@@ -43,6 +44,7 @@ LONGEST = 9000          # bytes: one mutant costs a parse of its whole program
 def corpus():
     found = [p for d in ("eval/programs", "assets/lib", "gallery")
              for p in glob.glob(os.path.join(REPO, "aitna", d, "*.aitna"))]
+    found = [os.path.join(REPO, r) for r in tested([os.path.relpath(p, REPO) for p in found])]
     return sorted(p for p in found if os.path.getsize(p) < LONGEST)
 
 

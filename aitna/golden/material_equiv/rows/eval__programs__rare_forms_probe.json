@@ -1,0 +1,8 @@
+{
+  "baked": "1953c5f3b9737ec9:b3fcf517185da8a43c4e43f6e0f2ea3221186465eb5124991f78711ba0d5cd3b",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "b3fcf517185da8a43c4e43f6e0f2ea3221186465eb5124991f78711ba0d5cd3b",
+  "rel": "aitna/eval/programs/rare_forms_probe.aitna"
+}

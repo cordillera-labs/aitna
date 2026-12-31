@@ -2,12 +2,12 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.15557190898219678,
+      "depth": 0.155572,
       "parts": [
         "access_panel",
         "dome_body"
       ],
-      "rest": 0.05215219525503578,
+      "rest": 0.0521522,
       "suppressed": false
     }
   ],
