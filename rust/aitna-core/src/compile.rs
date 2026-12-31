@@ -1755,6 +1755,7 @@ fn compile_body<'a>(
                     attach_parent: None,
                     instance: None,
                     curves: geo.curves(),
+                    names: vec![(name.clone(), Vec::new())],
                     extra: cls.part_extra(value, name, &mut env),
                 });
             }
@@ -8052,6 +8053,13 @@ fn harvest_copy(
         mats.extend_from_slice(extra_mats);
     }
     let st_name = instance_id;
+    // `prefix` is `st_name::`, and then the index of the copy at each level of the layout
+    let copy_index: Vec<usize> = prefix
+        .strip_prefix(st_name)
+        .into_iter()
+        .flat_map(|rest| rest.trim_start_matches(':').split("__"))
+        .filter_map(|i| i.parse().ok())
+        .collect();
 
     let anchor_ids: HashSet<&str> = sub.anchors.iter().map(|a| a.id.as_str()).collect();
     let part_ids: HashSet<&str> = sub.parts.iter().map(|p| p.id.as_str()).collect();
@@ -8098,6 +8106,9 @@ fn harvest_copy(
             attach_parent: None, // unseated: no host seat
             instance: Some(st_name.to_string()),
             curves: sp.curves.clone(),
+            names: std::iter::once((instance_id.to_string(), copy_index.clone()))
+                .chain(sp.names.iter().cloned())
+                .collect(),
             extra,
         });
     }
