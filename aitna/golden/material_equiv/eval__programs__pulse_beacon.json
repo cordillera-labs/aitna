@@ -8,7 +8,7 @@
         {
           "area": 0.38629476,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "collar_mat",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 0.516985809,
           "area_fraction": 1.0,
-          "name": "aitna_finish.003",
+          "name": "lamp_mat",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -62,7 +62,7 @@
         {
           "area": 0.0728458073,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "foot_mat",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -87,7 +87,7 @@
         {
           "area": 1.56352722,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "housing_mat",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

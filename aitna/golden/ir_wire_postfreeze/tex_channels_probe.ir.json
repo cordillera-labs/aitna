@@ -60,6 +60,7 @@
         "flow": null,
         "flow_width": null,
         "ior": null,
+        "label": "multi",
         "metallic": {
           "$": "TextureDef",
           "colours": [],

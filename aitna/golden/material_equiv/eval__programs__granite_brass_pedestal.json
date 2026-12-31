@@ -8,7 +8,7 @@
         {
           "area": 0.862433429,
           "area_fraction": 0.581317614,
-          "name": "aitna_finish",
+          "name": "granite",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -42,7 +42,7 @@
         {
           "area": 0.11537441,
           "area_fraction": 0.0777673669,
-          "name": "aitna_finish.001",
+          "name": "polished_granite",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -62,7 +62,7 @@
         {
           "area": 0.505776019,
           "area_fraction": 0.340915019,
-          "name": "aitna_finish.002",
+          "name": "brass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

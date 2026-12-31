@@ -8,7 +8,7 @@
         {
           "area": 4.29360021,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "cabinet_wood",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 1.0874404,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "drawer_wood",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -58,7 +58,7 @@
         {
           "area": 0.9658404,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "drawer_wood",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -83,7 +83,7 @@
         {
           "area": 0.813840368,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "drawer_wood",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

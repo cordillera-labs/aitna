@@ -8,7 +8,7 @@
         {
           "area": 3.79285819,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "case_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 1.74957543,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "case_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -58,7 +58,7 @@
         {
           "area": 0.849162952,
           "area_fraction": 0.962338567,
-          "name": "aitna_finish.003",
+          "name": "gear_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -78,7 +78,7 @@
         {
           "area": 0.0332322681,
           "area_fraction": 0.0376614326,
-          "name": "aitna_finish.006",
+          "name": "hazard_paint",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -103,7 +103,7 @@
         {
           "area": 0.0834407952,
           "area_fraction": 0.500000002,
-          "name": "aitna_finish",
+          "name": "warn_lit",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -127,7 +127,7 @@
         {
           "area": 0.0834407945,
           "area_fraction": 0.499999998,
-          "name": "aitna_finish.001",
+          "name": "warn_dim",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -152,7 +152,7 @@
         {
           "area": 0.458584483,
           "area_fraction": 1.0,
-          "name": "aitna_finish.005",
+          "name": "lens_lit",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -181,7 +181,7 @@
         {
           "area": 0.973941422,
           "area_fraction": 0.720379681,
-          "name": "aitna_finish.004",
+          "name": "mirror_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -201,7 +201,7 @@
         {
           "area": 0.37804205,
           "area_fraction": 0.279620319,
-          "name": "aitna_finish.002",
+          "name": "case_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

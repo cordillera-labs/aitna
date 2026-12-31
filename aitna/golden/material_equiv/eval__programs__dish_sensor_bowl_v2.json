@@ -10,7 +10,7 @@
         {
           "area": 3.6762013,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "bowl_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -35,7 +35,7 @@
         {
           "area": 0.171079811,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "sensor_material",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

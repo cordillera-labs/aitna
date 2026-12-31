@@ -11,6 +11,7 @@ import io
 import json
 import math
 from .. import fmath
+from .. import ir
 from .. import picks
 from .. import test_order as _order
 from .. import vocab as _vocab
@@ -2114,7 +2115,7 @@ rig = shape {
 
     # The recommended route: `@ center` mints the pivot frame EXPLICITLY at the
     # joint site — no default, no EVAL_SKIPS row, a real pivot on the port.
-    widget_rig_ok = widget_rig.replace("to:(w.pad)", "to:(w.pad @ center)")
+    widget_rig_ok = widget_rig.replace("to:w.pad", "to:(w.pad @ center)")
     nodes_ok = parse(widget_rig_ok)
     rig_ok = next(n for n in nodes_ok if isinstance(n, A.ShapeDef) and n.name == "rig")
     before2 = len(E.EVAL_SKIPS)
@@ -2131,7 +2132,8 @@ rig = shape {
     src_inshape = """
 t = shape {
   part wall = box((-0.2, -0.2, -0.025), (0.2, 0.2, 0.025))
-  anchor pad = wall @ (0.2..0.4, 0.3..0.7)
+  surface face = planar(normal: (0, 0, 1)) on wall
+  anchor pad = face @ (0.2..0.4, 0.3..0.7)
   anchor hub = pad @ center
   joint swing = hinge wall to:hub -> a: angle in 0..6.28 rest: 0
   animate a loop
@@ -5104,7 +5106,7 @@ def test_finish_of_a_part_of_a_part():
     painted each part of it (AF-427)."""
     src = ("t = shape {\n part p = cube(1)\n finish p.top.lid with: material(roughness: 1)\n"
            " finish p.top.front with: material(roughness: 1)\n}")
-    got = [_finish_target(s.target, set(), {}) for s in _shape(src).body if isinstance(s, A.FinishStmt)]
+    got = [E._finish_target(s.target, set(), {}) for s in _shape(src).body if isinstance(s, A.FinishStmt)]
     ok("finish of a part of a part", got == [("subpart", "p", "top__lid"), ("side", "p__top", "front")], str(got))
 
 
@@ -5292,7 +5294,7 @@ tower = shape {
     ok("subshape-value: bare ref under move harvests helper parts",
        {"pod__body", "pod__dish"} <= names, str(sorted(names)))
     ok("subshape-value: bare ref preserves helper rig",
-       pmap.get("pod__tilt") is None and owner.get("pod__dish") == "pod__tilt",
+       pmap.get("pod::tilt") is None and owner.get("pod__dish") == "pod::tilt",
        str((pmap, owner)))
 
     # The parameterized call form should do the same and bind params at the call site.
@@ -5319,7 +5321,7 @@ tower = shape {
     ok("subshape-value: call form under move harvests helper parts",
        {"pod__body", "pod__dish"} <= names2, str(sorted(names2)))
     ok("subshape-value: call form preserves helper rig + owner",
-       jmap2.get("pod__bend", {}).get("dof_value") == 0.25 and owner2.get("pod__dish") == "pod__bend",
+       jmap2.get("pod::bend", {}).get("dof_value") == 0.25 and owner2.get("pod__dish") == "pod::bend",
        str((jmap2, owner2)))
 
 
@@ -6641,8 +6643,43 @@ def test_inside_of_a_finish_list():
         ("the inside of a material", "finish [a, b, (faces(c))] with: [skin, steel]",
          ["a with: skin", "b with: steel", "(faces(c)) with: skin"]),
     ]:
-        got, want = finishes(one), finishes("\n".join(f"finish {x}" for x in each))
+        # the two programs number their materials apart: compare the partition
+        got, want = (ir.canonical_material_ids(finishes(x))
+                     for x in (one, "\n".join(f"finish {x}" for x in each)))
         ok(f"finish list: {label} is one line for each entry", got == want, f"{got}\n{want}")
+
+
+def test_the_label_of_a_material():
+    # What the program calls a material (AF-454). The twin is `rust/aitna-cli/tests/appearance_cmd.rs`.
+    src = """import std "materials" as metal
+let red: Material = material(base_colour: (1, 0, 0))
+fn steel(r: Ratio): Material = material(metallic: 1, roughness: r)
+fn coat(): Material = { let base: Material = steel(0.2)
+  result base }
+t = shape {
+  let own: Material = material(roughness: 0.2)
+  let second: Material = red
+  let top_wood: Material = metal.oak
+  let tiles: Texture = pattern(noise, pitch: 0.1)
+  part row = linear(count: 12, offset: (0.2, 0, 0)) of { cube(0.1) }
+  part a = cube(0.1) |> move((0, 1, 0))
+  part b = cube(0.1) |> move((0, 2, 0))
+  part c = cube(0.1) |> move((0, 3, 0))
+  finish a with: material(roughness: 0.4) inside: material(density: 500)
+  finish b with: material(name: "Own", roughness: 0.5)
+  finish c with: tiles
+  finish row with: [metal.brushed_steel, metal.oak(trunk: metal.along_z), metal.brass, red, second, own, top_wood,
+    steel(0.3), coat(), material(roughness: 0.6)]
+}
+"""
+    nodes = picks.program(parse(src), ".")
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
+    got = E.label_materials(E.eval_materials(sd, {}, program=nodes), ["row"])
+    singles = [(f.target[1], f.material.label) for f in got if not f.cycle and f.target[1] != "row"]
+    ok("label: a material in place has the name of its part",
+       singles == [('a', 'a_inside'), ('a', 'a_finish'), ('b', None), ('c', 'tiles')], repr(singles))
+    row = [m.label for m in next(f for f in got if f.cycle and f.covers).cycle]
+    ok("label: the outermost `let` or `fn` that makes it", row == ['brushed_steel', 'oak', 'brass', 'red', 'red', 'own', 'top_wood', 'steel', 'coat', 'row_finish'], repr(row))
 
 
 def test_hash_rand():
@@ -8129,10 +8166,19 @@ CASES = (
     test_texture_decode,
     test_mix_head,
     test_ring_ops,
+    test_joint_target_region_refused,
+    test_finish_of_a_part_of_a_part,
+    test_a_function_with_no_value_stops,
+    test_subshape_value_forms,
+    test_inside_of_a_finish_list,
+    test_the_label_of_a_material,
 )
 
 
 def main():
+    # a test that is not in CASES never runs, and nothing said so (RESEARCH)
+    lost = {n for n, f in globals().items() if n.startswith("test_") and callable(f)} - {c.__name__ for c in CASES}
+    ok("CASES has each test of this file", not lost, str(sorted(lost)))
     for case in _order.cases(CASES, "test_eval CASES"):
         case()
     for f in FAIL:

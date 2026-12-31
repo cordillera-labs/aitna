@@ -7792,6 +7792,13 @@ The profile was read as a path, so a `fill(…)` had no cap (`E-CAP`), and a `po
 largest |x|. The reader now takes the outline that `loft` reads (`loft.section`). A region with two outlines has the
 bounds of the outer one.
 
+## A test that is not in the table of its suite never runs, and nothing said so (2026-12-31)
+
+`aitna/bpy/test_eval.py` and `aitna/test_ir.py` run the tests that a table names. Seven functions `test_…` were in no table. Three of
+them had the text of an older law, and one had a name that does not exist, so they failed at their first run. The others passed. The
+commit messages said that these laws had a test. `main` of `test_eval` now fails when a function `test_…` is not in `CASES`. **After you add
+a test to a suite with a table, look for its text in the output of the suite.**
+
 ## A loft has fewer rings when its sections lie on one line (2026-12-29)
 
 The mesh of a loft follows the curve of its path, so a body that is exactly straight has fewer triangles than the

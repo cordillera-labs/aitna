@@ -8,7 +8,7 @@
         {
           "area": 2.14209827,
           "area_fraction": 0.443897881,
-          "name": "aitna_finish",
+          "name": "slate",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -28,7 +28,7 @@
         {
           "area": 0.951503513,
           "area_fraction": 0.197176011,
-          "name": "aitna_finish.001",
+          "name": "sandstone",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -48,7 +48,7 @@
         {
           "area": 1.73205377,
           "area_fraction": 0.358926108,
-          "name": "aitna_finish.002",
+          "name": "granite",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

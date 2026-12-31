@@ -108,7 +108,7 @@
         {
           "area": 0.00498627467,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "light",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

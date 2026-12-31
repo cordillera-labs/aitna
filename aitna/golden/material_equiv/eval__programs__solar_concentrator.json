@@ -8,7 +8,7 @@
         {
           "area": 0.00319121484,
           "area_fraction": 1.0,
-          "name": "aitna_finish.085",
+          "name": "beacon_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -37,7 +37,7 @@
         {
           "area": 0.277383626,
           "area_fraction": 1.0,
-          "name": "aitna_finish.075",
+          "name": "white_coat",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -62,7 +62,7 @@
         {
           "area": 0.0762239304,
           "area_fraction": 1.0,
-          "name": "aitna_finish.076",
+          "name": "graphite",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -87,7 +87,7 @@
         {
           "area": 0.464409209,
           "area_fraction": 1.0,
-          "name": "aitna_finish.087",
+          "name": "cold_bands_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -112,7 +112,7 @@
         {
           "area": 3.73355893,
           "area_fraction": 1.0,
-          "name": "aitna_finish.075",
+          "name": "white_coat",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -137,7 +137,7 @@
         {
           "area": 0.952399878,
           "area_fraction": 1.0,
-          "name": "aitna_finish.075",
+          "name": "white_coat",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -162,7 +162,7 @@
         {
           "area": 16.1717095,
           "area_fraction": 1.0,
-          "name": "aitna_finish.073",
+          "name": "pad_concrete",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -187,7 +187,7 @@
         {
           "area": 2.22142247,
           "area_fraction": 1.0,
-          "name": "aitna_finish.084",
+          "name": "worn_accent",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -215,7 +215,7 @@
         {
           "area": 3.74478478,
           "area_fraction": 1.0,
-          "name": "aitna_finish.077",
+          "name": "galvanized.036",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -240,7 +240,7 @@
         {
           "area": 0.201544923,
           "area_fraction": 1.0,
-          "name": "aitna_finish.079",
+          "name": "safety_yellow",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -265,7 +265,7 @@
         {
           "area": 0.106752,
           "area_fraction": 1.0,
-          "name": "aitna_finish.076",
+          "name": "graphite",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -290,7 +290,7 @@
         {
           "area": 0.136520005,
           "area_fraction": 1.0,
-          "name": "aitna_finish.080",
+          "name": "accent",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -315,7 +315,7 @@
         {
           "area": 6.23524398,
           "area_fraction": 1.0,
-          "name": "aitna_finish.073",
+          "name": "pad_concrete",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -340,7 +340,7 @@
         {
           "area": 234.494123,
           "area_fraction": 1.0,
-          "name": "aitna_finish.072",
+          "name": "sand",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -368,7 +368,7 @@
         {
           "area": 0.712504915,
           "area_fraction": 1.0,
-          "name": "aitna_finish.077",
+          "name": "galvanized.036",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -393,7 +393,7 @@
         {
           "area": 4.59948605,
           "area_fraction": 1.0,
-          "name": "aitna_finish.081",
+          "name": "worn_white",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -421,7 +421,7 @@
         {
           "area": 0.146915891,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "heliostat_field__0__0__drive_head_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -446,7 +446,7 @@
         {
           "area": 1.41758234,
           "area_fraction": 0.557590806,
-          "name": "aitna_finish.001",
+          "name": "galvanized",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -466,7 +466,7 @@
         {
           "area": 1.12475215,
           "area_fraction": 0.442409194,
-          "name": "aitna_finish.088",
+          "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -491,7 +491,7 @@
         {
           "area": 0.146915923,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "heliostat_field__0__1__drive_head_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -516,7 +516,7 @@
         {
           "area": 1.41758215,
           "area_fraction": 0.557590701,
-          "name": "aitna_finish.003",
+          "name": "galvanized.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -536,7 +536,7 @@
         {
           "area": 1.12475249,
           "area_fraction": 0.442409299,
-          "name": "aitna_finish.088",
+          "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -561,7 +561,7 @@
         {
           "area": 0.146915846,
           "area_fraction": 1.0,
-          "name": "aitna_finish.004",
+          "name": "heliostat_field__0__2__drive_head_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -586,7 +586,7 @@
         {
           "area": 1.41758242,
           "area_fraction": 0.55759084,
-          "name": "aitna_finish.005",
+          "name": "galvanized.002",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -606,7 +606,7 @@
         {
           "area": 1.12475207,
           "area_fraction": 0.44240916,
-          "name": "aitna_finish.088",
+          "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -631,7 +631,7 @@
         {
           "area": 0.146916009,
           "area_fraction": 1.0,
-          "name": "aitna_finish.006",
+          "name": "heliostat_field__0__3__drive_head_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -656,7 +656,7 @@
         {
           "area": 1.41758232,
           "area_fraction": 0.557590689,
-          "name": "aitna_finish.007",
+          "name": "galvanized.003",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -676,7 +676,7 @@
         {
           "area": 1.12475268,
           "area_fraction": 0.442409311,
-          "name": "aitna_finish.088",
+          "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -701,7 +701,7 @@
         {
           "area": 0.146915825,
           "area_fraction": 1.0,
-          "name": "aitna_finish.008",
+          "name": "heliostat_field__0__4__drive_head_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -726,7 +726,7 @@
         {
           "area": 1.41758211,
           "area_fraction": 0.557590725,
-          "name": "aitna_finish.009",
+          "name": "galvanized.004",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -746,7 +746,7 @@
         {
           "area": 1.12475234,
           "area_fraction": 0.442409275,
-          "name": "aitna_finish.088",
+          "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -771,7 +771,7 @@
         {
           "area": 0.146915753,
           "area_fraction": 1.0,
-          "name": "aitna_finish.010",
+          "name": "heliostat_field__0__5__drive_head_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -796,7 +796,7 @@
         {
           "area": 1.41758162,
           "area_fraction": 0.557590692,
-          "name": "aitna_finish.011",
+          "name": "galvanized.005",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -816,7 +816,7 @@
         {
           "area": 1.1247521,
           "area_fraction": 0.442409308,
-          "name": "aitna_finish.088",
+          "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -841,7 +841,7 @@
         {
           "area": 0.146915952,
           "area_fraction": 1.0,
-          "name": "aitna_finish.012",
+          "name": "heliostat_field__0__6__drive_head_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -866,7 +866,7 @@
         {
           "area": 1.41758236,
           "area_fraction": 0.557590736,
-          "name": "aitna_finish.013",
+          "name": "galvanized.006",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -886,7 +886,7 @@
         {
           "area": 1.12475249,
           "area_fraction": 0.442409264,
-          "name": "aitna_finish.088",
+          "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -911,7 +911,7 @@
         {
           "area": 0.146915706,
           "area_fraction": 1.0,
-          "name": "aitna_finish.014",
+          "name": "heliostat_field__0__7__drive_head_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -936,7 +936,7 @@
         {
           "area": 1.41758225,
           "area_fraction": 0.557590793,
-          "name": "aitna_finish.015",
+          "name": "galvanized.007",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -956,7 +956,7 @@
         {
           "area": 1.12475214,
           "area_fraction": 0.442409207,
-          "name": "aitna_finish.088",
+          "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -981,7 +981,7 @@
         {
           "area": 0.146915898,
           "area_fraction": 1.0,
-          "name": "aitna_finish.016",
+          "name": "heliostat_field__0__8__drive_head_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1006,7 +1006,7 @@
         {
           "area": 1.41758232,
           "area_fraction": 0.55759079,
-          "name": "aitna_finish.017",
+          "name": "galvanized.008",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1026,7 +1026,7 @@
         {
           "area": 1.12475222,
           "area_fraction": 0.44240921,
-          "name": "aitna_finish.088",
+          "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1051,7 +1051,7 @@
         {
           "area": 0.146915813,
           "area_fraction": 1.0,
-          "name": "aitna_finish.018",
+          "name": "heliostat_field__0__9__drive_head_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1076,7 +1076,7 @@
         {
           "area": 1.41758179,
           "area_fraction": 0.55759066,
-          "name": "aitna_finish.019",
+          "name": "galvanized.009",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1096,7 +1096,7 @@
         {
           "area": 1.12475238,
           "area_fraction": 0.44240934,
-          "name": "aitna_finish.088",
+          "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1121,7 +1121,7 @@
         {
           "area": 0.146915765,
           "area_fraction": 1.0,
-          "name": "aitna_finish.020",
+          "name": "heliostat_field__1__0__drive_head_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1146,7 +1146,7 @@
         {
           "area": 1.41758248,
           "area_fraction": 0.557590886,
-          "name": "aitna_finish.021",
+          "name": "galvanized.010",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1166,7 +1166,7 @@
         {
           "area": 1.1247519,
           "area_fraction": 0.442409114,
-          "name": "aitna_finish.088",
+          "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1191,7 +1191,7 @@
         {
           "area": 0.146915697,
           "area_fraction": 1.0,
-          "name": "aitna_finish.040",
+          "name": "heliostat_field__1__10__drive_head_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1216,7 +1216,7 @@
         {
           "area": 1.41758166,
           "area_fraction": 0.557590717,
-          "name": "aitna_finish.041",
+          "name": "galvanized.020",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1236,7 +1236,7 @@
         {
           "area": 1.12475203,
           "area_fraction": 0.442409283,
-          "name": "aitna_finish.088",
+          "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1261,7 +1261,7 @@
         {
           "area": 0.146915879,
           "area_fraction": 1.0,
-          "name": "aitna_finish.042",
+          "name": "heliostat_field__1__11__drive_head_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1286,7 +1286,7 @@
         {
           "area": 1.41758184,
           "area_fraction": 0.557590726,
-          "name": "aitna_finish.043",
+          "name": "galvanized.021",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1306,7 +1306,7 @@
         {
           "area": 1.12475212,
           "area_fraction": 0.442409274,
-          "name": "aitna_finish.088",
+          "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1331,7 +1331,7 @@
         {
           "area": 0.146915502,
           "area_fraction": 1.0,
-          "name": "aitna_finish.022",
+          "name": "heliostat_field__1__1__drive_head_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1356,7 +1356,7 @@
         {
           "area": 1.41758222,
           "area_fraction": 0.557590761,
-          "name": "aitna_finish.023",
+          "name": "galvanized.011",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1376,7 +1376,7 @@
         {
           "area": 1.12475227,
           "area_fraction": 0.442409239,
-          "name": "aitna_finish.088",
+          "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1401,7 +1401,7 @@
         {
           "area": 0.14691586,
           "area_fraction": 1.0,
-          "name": "aitna_finish.024",
+          "name": "heliostat_field__1__2__drive_head_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1426,7 +1426,7 @@
         {
           "area": 1.41758206,
           "area_fraction": 0.557590818,
-          "name": "aitna_finish.025",
+          "name": "galvanized.012",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1446,7 +1446,7 @@
         {
           "area": 1.12475188,
           "area_fraction": 0.442409182,
-          "name": "aitna_finish.088",
+          "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1471,7 +1471,7 @@
         {
           "area": 0.146915929,
           "area_fraction": 1.0,
-          "name": "aitna_finish.026",
+          "name": "heliostat_field__1__3__drive_head_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1496,7 +1496,7 @@
         {
           "area": 1.41758204,
           "area_fraction": 0.557590747,
-          "name": "aitna_finish.027",
+          "name": "galvanized.013",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1516,7 +1516,7 @@
         {
           "area": 1.12475218,
           "area_fraction": 0.442409253,
-          "name": "aitna_finish.088",
+          "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1541,7 +1541,7 @@
         {
           "area": 0.146915741,
           "area_fraction": 1.0,
-          "name": "aitna_finish.028",
+          "name": "heliostat_field__1__4__drive_head_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1566,7 +1566,7 @@
         {
           "area": 1.41758306,
           "area_fraction": 0.557590759,
-          "name": "aitna_finish.029",
+          "name": "galvanized.014",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1586,7 +1586,7 @@
         {
           "area": 1.12475294,
           "area_fraction": 0.442409241,
-          "name": "aitna_finish.088",
+          "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1611,7 +1611,7 @@
         {
           "area": 0.14691586,
           "area_fraction": 1.0,
-          "name": "aitna_finish.030",
+          "name": "heliostat_field__1__5__drive_head_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1636,7 +1636,7 @@
         {
           "area": 1.41758299,
           "area_fraction": 0.557590737,
-          "name": "aitna_finish.031",
+          "name": "galvanized.015",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1656,7 +1656,7 @@
         {
           "area": 1.12475299,
           "area_fraction": 0.442409263,
-          "name": "aitna_finish.088",
+          "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1681,7 +1681,7 @@
         {
           "area": 0.146915787,
           "area_fraction": 1.0,
-          "name": "aitna_finish.032",
+          "name": "heliostat_field__1__6__drive_head_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1706,7 +1706,7 @@
         {
           "area": 1.41758169,
           "area_fraction": 0.55759075,
-          "name": "aitna_finish.033",
+          "name": "galvanized.016",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1726,7 +1726,7 @@
         {
           "area": 1.1247519,
           "area_fraction": 0.44240925,
-          "name": "aitna_finish.088",
+          "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1751,7 +1751,7 @@
         {
           "area": 0.146915502,
           "area_fraction": 1.0,
-          "name": "aitna_finish.034",
+          "name": "heliostat_field__1__7__drive_head_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1776,7 +1776,7 @@
         {
           "area": 1.4175825,
           "area_fraction": 0.557590772,
-          "name": "aitna_finish.035",
+          "name": "galvanized.017",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1796,7 +1796,7 @@
         {
           "area": 1.12475244,
           "area_fraction": 0.442409228,
-          "name": "aitna_finish.088",
+          "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1821,7 +1821,7 @@
         {
           "area": 0.146915649,
           "area_fraction": 1.0,
-          "name": "aitna_finish.036",
+          "name": "heliostat_field__1__8__drive_head_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1846,7 +1846,7 @@
         {
           "area": 1.41758176,
           "area_fraction": 0.557590719,
-          "name": "aitna_finish.037",
+          "name": "galvanized.018",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1866,7 +1866,7 @@
         {
           "area": 1.12475209,
           "area_fraction": 0.442409281,
-          "name": "aitna_finish.088",
+          "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1891,7 +1891,7 @@
         {
           "area": 0.146915904,
           "area_fraction": 1.0,
-          "name": "aitna_finish.038",
+          "name": "heliostat_field__1__9__drive_head_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1916,7 +1916,7 @@
         {
           "area": 1.41758183,
           "area_fraction": 0.557590724,
-          "name": "aitna_finish.039",
+          "name": "galvanized.019",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1936,7 +1936,7 @@
         {
           "area": 1.12475212,
           "area_fraction": 0.442409276,
-          "name": "aitna_finish.088",
+          "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1961,7 +1961,7 @@
         {
           "area": 0.146915938,
           "area_fraction": 1.0,
-          "name": "aitna_finish.044",
+          "name": "heliostat_field__2__0__drive_head_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1986,7 +1986,7 @@
         {
           "area": 1.41758215,
           "area_fraction": 0.557590805,
-          "name": "aitna_finish.045",
+          "name": "galvanized.022",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2006,7 +2006,7 @@
         {
           "area": 1.12475201,
           "area_fraction": 0.442409195,
-          "name": "aitna_finish.088",
+          "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2031,7 +2031,7 @@
         {
           "area": 0.146915737,
           "area_fraction": 1.0,
-          "name": "aitna_finish.064",
+          "name": "heliostat_field__2__10__drive_head_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2056,7 +2056,7 @@
         {
           "area": 1.41758198,
           "area_fraction": 0.557590845,
-          "name": "aitna_finish.065",
+          "name": "galvanized.032",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2076,7 +2076,7 @@
         {
           "area": 1.12475169,
           "area_fraction": 0.442409155,
-          "name": "aitna_finish.088",
+          "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2101,7 +2101,7 @@
         {
           "area": 0.146915874,
           "area_fraction": 1.0,
-          "name": "aitna_finish.066",
+          "name": "heliostat_field__2__11__drive_head_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2126,7 +2126,7 @@
         {
           "area": 1.41758205,
           "area_fraction": 0.557590873,
-          "name": "aitna_finish.067",
+          "name": "galvanized.033",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2146,7 +2146,7 @@
         {
           "area": 1.12475162,
           "area_fraction": 0.442409127,
-          "name": "aitna_finish.088",
+          "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2171,7 +2171,7 @@
         {
           "area": 0.146915613,
           "area_fraction": 1.0,
-          "name": "aitna_finish.068",
+          "name": "heliostat_field__2__12__drive_head_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2196,7 +2196,7 @@
         {
           "area": 1.4175821,
           "area_fraction": 0.557590801,
-          "name": "aitna_finish.069",
+          "name": "galvanized.034",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2216,7 +2216,7 @@
         {
           "area": 1.12475198,
           "area_fraction": 0.442409199,
-          "name": "aitna_finish.088",
+          "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2241,7 +2241,7 @@
         {
           "area": 0.146915913,
           "area_fraction": 1.0,
-          "name": "aitna_finish.070",
+          "name": "heliostat_field__2__13__drive_head_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2266,7 +2266,7 @@
         {
           "area": 1.41758201,
           "area_fraction": 0.557590728,
-          "name": "aitna_finish.071",
+          "name": "galvanized.035",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2286,7 +2286,7 @@
         {
           "area": 1.12475225,
           "area_fraction": 0.442409272,
-          "name": "aitna_finish.088",
+          "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2311,7 +2311,7 @@
         {
           "area": 0.146915599,
           "area_fraction": 1.0,
-          "name": "aitna_finish.046",
+          "name": "heliostat_field__2__1__drive_head_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2336,7 +2336,7 @@
         {
           "area": 1.41758198,
           "area_fraction": 0.557590883,
-          "name": "aitna_finish.047",
+          "name": "galvanized.023",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2356,7 +2356,7 @@
         {
           "area": 1.12475152,
           "area_fraction": 0.442409117,
-          "name": "aitna_finish.088",
+          "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2381,7 +2381,7 @@
         {
           "area": 0.146916032,
           "area_fraction": 1.0,
-          "name": "aitna_finish.048",
+          "name": "heliostat_field__2__2__drive_head_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2406,7 +2406,7 @@
         {
           "area": 1.41758171,
           "area_fraction": 0.557590819,
-          "name": "aitna_finish.049",
+          "name": "galvanized.024",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2426,7 +2426,7 @@
         {
           "area": 1.1247516,
           "area_fraction": 0.442409181,
-          "name": "aitna_finish.088",
+          "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2451,7 +2451,7 @@
         {
           "area": 0.146916055,
           "area_fraction": 1.0,
-          "name": "aitna_finish.050",
+          "name": "heliostat_field__2__3__drive_head_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2476,7 +2476,7 @@
         {
           "area": 1.41758154,
           "area_fraction": 0.55759062,
-          "name": "aitna_finish.051",
+          "name": "galvanized.025",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2496,7 +2496,7 @@
         {
           "area": 1.12475237,
           "area_fraction": 0.44240938,
-          "name": "aitna_finish.088",
+          "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2521,7 +2521,7 @@
         {
           "area": 0.146915754,
           "area_fraction": 1.0,
-          "name": "aitna_finish.052",
+          "name": "heliostat_field__2__4__drive_head_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2546,7 +2546,7 @@
         {
           "area": 1.41758133,
           "area_fraction": 0.557590762,
-          "name": "aitna_finish.053",
+          "name": "galvanized.026",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2566,7 +2566,7 @@
         {
           "area": 1.12475156,
           "area_fraction": 0.442409238,
-          "name": "aitna_finish.088",
+          "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2591,7 +2591,7 @@
         {
           "area": 0.146915933,
           "area_fraction": 1.0,
-          "name": "aitna_finish.054",
+          "name": "heliostat_field__2__5__drive_head_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2616,7 +2616,7 @@
         {
           "area": 1.41758328,
           "area_fraction": 0.557590959,
-          "name": "aitna_finish.055",
+          "name": "galvanized.027",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2636,7 +2636,7 @@
         {
           "area": 1.1247522,
           "area_fraction": 0.442409041,
-          "name": "aitna_finish.088",
+          "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2661,7 +2661,7 @@
         {
           "area": 0.146915805,
           "area_fraction": 1.0,
-          "name": "aitna_finish.056",
+          "name": "heliostat_field__2__6__drive_head_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2686,7 +2686,7 @@
         {
           "area": 1.41758189,
           "area_fraction": 0.557590704,
-          "name": "aitna_finish.057",
+          "name": "galvanized.028",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2706,7 +2706,7 @@
         {
           "area": 1.12475226,
           "area_fraction": 0.442409296,
-          "name": "aitna_finish.088",
+          "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2731,7 +2731,7 @@
         {
           "area": 0.146915655,
           "area_fraction": 1.0,
-          "name": "aitna_finish.058",
+          "name": "heliostat_field__2__7__drive_head_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2756,7 +2756,7 @@
         {
           "area": 1.41758164,
           "area_fraction": 0.557590677,
-          "name": "aitna_finish.059",
+          "name": "galvanized.029",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2776,7 +2776,7 @@
         {
           "area": 1.12475219,
           "area_fraction": 0.442409323,
-          "name": "aitna_finish.088",
+          "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2801,7 +2801,7 @@
         {
           "area": 0.146915596,
           "area_fraction": 1.0,
-          "name": "aitna_finish.060",
+          "name": "heliostat_field__2__8__drive_head_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2826,7 +2826,7 @@
         {
           "area": 1.41758169,
           "area_fraction": 0.55759079,
-          "name": "aitna_finish.061",
+          "name": "galvanized.030",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2846,7 +2846,7 @@
         {
           "area": 1.12475171,
           "area_fraction": 0.44240921,
-          "name": "aitna_finish.088",
+          "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2871,7 +2871,7 @@
         {
           "area": 0.146915955,
           "area_fraction": 1.0,
-          "name": "aitna_finish.062",
+          "name": "heliostat_field__2__9__drive_head_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2896,7 +2896,7 @@
         {
           "area": 1.41758182,
           "area_fraction": 0.557590919,
-          "name": "aitna_finish.063",
+          "name": "galvanized.031",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2916,7 +2916,7 @@
         {
           "area": 1.12475123,
           "area_fraction": 0.442409081,
-          "name": "aitna_finish.088",
+          "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2941,7 +2941,7 @@
         {
           "area": 0.464409209,
           "area_fraction": 1.0,
-          "name": "aitna_finish.086",
+          "name": "hot_bands_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2966,7 +2966,7 @@
         {
           "area": 1.23907065,
           "area_fraction": 1.0,
-          "name": "aitna_finish.073",
+          "name": "pad_concrete",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -2991,7 +2991,7 @@
         {
           "area": 0.292632743,
           "area_fraction": 1.0,
-          "name": "aitna_finish.079",
+          "name": "safety_yellow",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -3016,7 +3016,7 @@
         {
           "area": 0.228539936,
           "area_fraction": 1.0,
-          "name": "aitna_finish.077",
+          "name": "galvanized.036",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -3041,7 +3041,7 @@
         {
           "area": 0.0509039216,
           "area_fraction": 1.0,
-          "name": "aitna_finish.075",
+          "name": "white_coat",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -3116,7 +3116,7 @@
         {
           "area": 0.13685409,
           "area_fraction": 1.0,
-          "name": "aitna_finish.077",
+          "name": "galvanized.036",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -3141,7 +3141,7 @@
         {
           "area": 7.14023081,
           "area_fraction": 1.0,
-          "name": "aitna_finish.077",
+          "name": "galvanized.036",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -3166,7 +3166,7 @@
         {
           "area": 1.359137,
           "area_fraction": 1.0,
-          "name": "aitna_finish.077",
+          "name": "galvanized.036",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -3191,7 +3191,7 @@
         {
           "area": 3.03751087,
           "area_fraction": 1.0,
-          "name": "aitna_finish.083",
+          "name": "receiver_core_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -3220,7 +3220,7 @@
         {
           "area": 6.34534234,
           "area_fraction": 1.0,
-          "name": "aitna_finish.082",
+          "name": "hot_salt",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -3249,7 +3249,7 @@
         {
           "area": 1.74920617,
           "area_fraction": 1.0,
-          "name": "aitna_finish.077",
+          "name": "galvanized.036",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -3274,7 +3274,7 @@
         {
           "area": 9.16831818,
           "area_fraction": 1.0,
-          "name": "aitna_finish.074",
+          "name": "asphalt",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -3299,7 +3299,7 @@
         {
           "area": 0.296425,
           "area_fraction": 1.0,
-          "name": "aitna_finish.079",
+          "name": "safety_yellow",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -3324,7 +3324,7 @@
         {
           "area": 9.28441005,
           "area_fraction": 1.0,
-          "name": "aitna_finish.078",
+          "name": "shaft_concrete",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -3452,7 +3452,7 @@
         {
           "area": 0.479019681,
           "area_fraction": 1.0,
-          "name": "aitna_finish.079",
+          "name": "safety_yellow",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -3477,7 +3477,7 @@
         {
           "area": 7.26129757,
           "area_fraction": 1.0,
-          "name": "aitna_finish.081",
+          "name": "worn_white",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -3505,7 +3505,7 @@
         {
           "area": 0.19031705,
           "area_fraction": 1.0,
-          "name": "aitna_finish.075",
+          "name": "white_coat",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -3530,7 +3530,7 @@
         {
           "area": 0.0784313125,
           "area_fraction": 1.0,
-          "name": "aitna_finish.076",
+          "name": "graphite",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -3555,7 +3555,7 @@
         {
           "area": 0.7971461,
           "area_fraction": 1.0,
-          "name": "aitna_finish.077",
+          "name": "galvanized.036",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
