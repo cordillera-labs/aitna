@@ -1619,6 +1619,16 @@ fn the_texture_memory_counts_each_picture_of_the_file() {
     // the cloth alone needs more than this
     let (all, said) = export("1MB");
     assert!(all > 1 << 20 && said.contains("alone need more"), "{said}");
+    // also with no solid pattern in the model
+    let text = std::fs::read_to_string(&source).unwrap();
+    std::fs::write(
+        &source,
+        text.replace("finish a with: fine", "")
+            .replace("finish b with: mild", ""),
+    )
+    .unwrap();
+    let (all, said) = export("1MB");
+    assert!(all > 1 << 20 && said.contains("alone need more"), "{said}");
     std::fs::remove_dir_all(dir).unwrap();
 }
 
