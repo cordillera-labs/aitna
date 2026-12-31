@@ -65,6 +65,7 @@ SYNTAX = {
     "Shape in <…>": "Shape in <", "a pick by name": r"\(grip: bar", "port of an instance": r"by: ?foot",
     "a ratio": r"\d%", "finish [a, b]": r"\n  finish \[",
     "finish with: [m, n]": r"with: ?\[", "fn f(x: S = v)": r"fn \w+\(\w+: \w+ = ", "f, for f()": r"= slab ",
+    "a joint of an instance": r"animate \w+\.\w+",
     "a block body": r"\{\n    let|\{\n  let", "a pipe in an ease": r"ease: \([^\n]*\|> ",
 }
 
