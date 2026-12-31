@@ -7141,8 +7141,8 @@ no release, so there is no alias. The design and the measurements are in
 
 - **The geometry** is one error. A facet of `low` is at most 0.02 % of the size of the model away from its curve, and one of `high` 0.005 %. `standard` is the
   default and keeps the fixed counts, byte for byte. A count that the author wrote is form, and no detail changes it.
-- **The textures** are one loss: the limit of `raster_budget.rs`, which a viewer sees in a view of 1500 pixels. `low` also lets a raster
-  be smaller than its first size. The budget of the file stays, and the report names each material that it holds back.
+- **The textures** are one loss: the limit of `raster_budget.rs`, which a viewer sees in a view of 1500 pixels: 10 steps of 255 at `low`, 5 at
+  `standard` and 2.5 at `high`. The user saw five models at each level and said "The levels look fine." `low` also lets a raster be smaller than its first size. The budget of the file stays, and the report names each material that it holds back.
 - **Neither changes the other.** An automatic texture size reads the mesh, so the textures come from the mesh of `standard`.
 - **A size that the author gives goes first.** The detail chooses up to `--texture-size N`. With `--texel-size` there is nothing to choose, so
   the two together are an error.
