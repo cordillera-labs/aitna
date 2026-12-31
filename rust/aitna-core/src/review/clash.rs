@@ -200,30 +200,16 @@ impl Plan {
 
 // ----------------------------------------------------------- the pose plan --
 
-/// A channel that moves a joint. `joint` is the joint it keys directly, and
-/// `None` for a driver param, whose joints take their DOF from an expression.
-struct Mover<'a> {
-    channel: &'a Channel,
-    joint: Option<&'a str>,
-    cycles: i64,
+/// The joint that the channel `c` names directly: `resolve_channels` says which one.
+fn keyed_joint(c: &Channel) -> Option<&str> {
+    c.targets.first().filter(|_| c.bucket == Bucket::JointKeyed).map(String::as_str)
 }
 
-/// The channels that move a joint, by name, on their shared loop.
-fn movers(channels: &[Channel]) -> Vec<Mover<'_>> {
-    let mut out: Vec<Mover> = channels
-        .iter()
-        .filter_map(|c| {
-            // `resolve_channels` says which joint a name drives.
-            let keyed = c.bucket == Bucket::JointKeyed;
-            let joint = c.targets.first().filter(|_| keyed).map(String::as_str);
-            (keyed || c.bucket == Bucket::Coupled).then_some(Mover { channel: c, joint, cycles: 1 })
-        })
-        .collect();
-    out.sort_by(|a, b| a.channel.name.cmp(&b.channel.name));
-    let loop_secs = anim::loop_secs(&out.iter().map(|m| m.channel).collect::<Vec<_>>());
-    for m in &mut out {
-        m.cycles = anim::channel_cycles(m.channel.period, loop_secs);
-    }
+/// The channels that move a joint, by name.
+fn movers(channels: &[Channel]) -> Vec<&Channel> {
+    let moves = |c: &&Channel| matches!(c.bucket, Bucket::JointKeyed | Bucket::Coupled);
+    let mut out: Vec<&Channel> = channels.iter().filter(moves).collect();
+    out.sort_by(|a, b| a.name.cmp(&b.name));
     out
 }
 
@@ -375,22 +361,28 @@ pub(super) fn plan(
         });
     }
 
-    let movers = movers(channels);
-    let n = rigmath::fair_count(samples.path, movers.iter().map(|m| m.cycles));
-    let tracks: Vec<Vec<f64>> = movers
-        .iter()
-        .map(|m| anim::sample_channel(m.channel, m.cycles, n))
-        .collect();
-    for i in 0..if movers.is_empty() { 0 } else { n } {
-        let (mut drivers, mut joints, mut label) = (Vec::new(), Vec::new(), Vec::new());
-        for (m, t) in movers.iter().zip(&tracks) {
-            match m.joint {
-                Some(j) => joints.push((j, t[i])),
-                None => drivers.push((m.channel.name.as_str(), t[i])),
-            }
-            label.push(format!("{}≈{:.2}", m.channel.name, t[i]));
+    for show in anim::shows(movers(channels)) {
+        if show.lines.is_empty() {
+            continue;
         }
-        out.pose(&drivers, &joints, label.join(", "), &HashSet::new())?;
+        let joints_of: Vec<Option<&str>> = show.lines.iter().map(|l| keyed_joint(l.channel)).collect();
+        let n = rigmath::fair_count(samples.path, show.lines.iter().map(|l| l.laps()));
+        for i in 0..n + usize::from(show.ends) {
+            let (mut drivers, mut joints, mut label) = (Vec::new(), Vec::new(), Vec::new());
+            for (l, joint) in show.lines.iter().zip(&joints_of) {
+                let (name, v) = (l.channel.name.as_str(), l.at(i as f64 / n as f64));
+                match joint {
+                    Some(j) => joints.push((*j, v)),
+                    None => drivers.push((name, v)),
+                }
+                label.push(format!("{name}≈{v:.2}"));
+            }
+            let mut label = label.join(", ");
+            if let Some(clip) = &show.clip {
+                label += &format!(" in the clip `{clip}`");
+            }
+            out.pose(&drivers, &joints, label, &HashSet::new())?;
+        }
     }
     if tier < Tier::Mechanism {
         return Ok(out.plan);
@@ -436,7 +428,7 @@ pub(super) fn plan(
 pub(super) fn unasked(ir: &AssetIR, channels: &[Channel]) -> Option<NotRun> {
     let mut still = domain_box(ir);
     for m in movers(channels) {
-        still.remove(m.joint.unwrap_or(&m.channel.name));
+        still.remove(keyed_joint(m).unwrap_or(&m.name));
     }
     let names: Vec<&str> = still.keys().map(String::as_str).collect();
     (!names.is_empty() && ir.parts.len() > 1).then(|| NotRun {

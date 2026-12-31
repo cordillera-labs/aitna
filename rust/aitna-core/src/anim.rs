@@ -2505,6 +2505,96 @@ fn sets_of(channels: Vec<&Channel>) -> Vec<ClipSet<'_>> {
     sets
 }
 
+/// One channel of a [`Show`].
+pub(crate) struct Line<'c> {
+    pub(crate) channel: &'c Channel,
+    /// The cycles in one run of its clip.
+    cycles: f64,
+    /// The runs of its clip in the time of the show.
+    runs: f64,
+    /// The clip plays one time, and then the line holds its end.
+    once: bool,
+}
+
+impl Line<'_> {
+    /// The value at the share `u` of the show.
+    pub(crate) fn at(&self, u: f64) -> f64 {
+        let x = u * self.runs;
+        let ease = self.channel.ease.as_ref().map(|e| {
+            let f: &dyn Fn(f64) -> f64 = &**e;
+            f
+        });
+        let phase = if self.once { x.min(1.0) } else { x } * self.cycles;
+        rigmath::sweep_value(&self.channel.meta, phase, ease)
+    }
+
+    /// The whole cycles of the line in the show ([`rigmath::fair_count`]).
+    pub(crate) fn laps(&self) -> i64 {
+        (self.cycles * if self.once { self.runs.min(1.0) } else { self.runs }).ceil() as i64
+    }
+}
+
+/// What a player runs at the same time.
+pub(crate) struct Show<'c> {
+    /// The clip of the program, where it is one.
+    pub(crate) clip: Option<String>,
+    /// It plays one time, so its end is a pose too.
+    pub(crate) ends: bool,
+    pub(crate) lines: Vec<Line<'c>>,
+}
+
+/// The shows of an asset: each clip, one after the other, with the `loop` lines outside the
+/// clips under it. A program with no clip has one show, and all its channels are in it
+/// (`aitna/clips.py::shows` is the Python twin).
+///
+/// The review reads this list and the export writes [`clip_sets`], of the same function
+/// ([`sets_of`]), so the two have the same clips.
+pub(crate) fn shows<'c>(channels: Vec<&'c Channel>) -> Vec<Show<'c>> {
+    if channels.iter().all(|c| c.clip.is_none()) {
+        let t = loop_secs(&channels);
+        let line = |channel: &'c Channel| Line {
+            channel,
+            cycles: channel_cycles(channel.period, t) as f64,
+            runs: 1.0,
+            once: false,
+        };
+        return vec![Show { clip: None, ends: false, lines: channels.into_iter().map(line).collect() }];
+    }
+    let mut sets = sets_of(channels);
+    let under = sets.iter().position(|s| !s.named && s.name == "loop").map(|i| sets.remove(i));
+    if sets.is_empty() {
+        sets.extend(under);
+        return sets.iter().map(|s| show(s, None)).collect();
+    }
+    sets.iter().map(|s| show(s, under.as_ref())).collect()
+}
+
+/// The show of one clip, with the lines of `under` below it. It lasts until each of the two has
+/// run at least one time, and to a common end where the clip repeats.
+fn show<'c>(set: &ClipSet<'c>, under: Option<&ClipSet<'c>>) -> Show<'c> {
+    let time = |s: &ClipSet<'c>| {
+        let (t, once) = clip_time(&s.channels);
+        (t, once, clip_duration(t))
+    };
+    let own = time(set);
+    let all = match under.map(time) {
+        None => own.2,
+        Some(low) if own.1 => own.2.max(low.2),
+        Some(low) => rigmath::loop_timebase(&[own.2, low.2]).unwrap_or(own.2),
+    };
+    let mut lines = Vec::new();
+    for s in std::iter::once(set).chain(under) {
+        let (t, once, span) = time(s);
+        lines.extend(s.channels.iter().map(|&channel| Line {
+            channel,
+            cycles: clip_cycles(channel, t, once),
+            runs: all / span,
+            once,
+        }));
+    }
+    Show { clip: set.named.then(|| set.name.clone()), ends: own.1, lines }
+}
+
 /// The loop of a clip of `channels`, and `true` when the clip plays one time. That
 /// clip ends with its longest channel, and the others hold.
 /// A clip of the program knows its own time ([`ClipOf`]).
