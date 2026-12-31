@@ -131,8 +131,8 @@ use crate::fn_defaults;
 use crate::units;
 use crate::relations::{self, ReplacedKind};
 use crate::rigmath::DEFAULT_PERIOD;
-use crate::signature_table::ANGLE_ARGS;
-use crate::signatures::{domain_error, result_sort_error, sort_name_error, angle_in_degrees, arg_sort_error, of_error, OF_HEADS, degrees_repair, needs_error, builds_mesh_named, builds_mesh_operand, fn_args_error, lone_list_error, operand_names, signature_error, strut_error, two_sizes,
+use crate::signature_table::{ANGLE_ARGS, PLACE_HEADS, RESHAPES_FLAT, RESIZES, RESIZES_FLAT};
+use crate::signatures::{domain_error, result_sort_error, sort_name_error, angle_in_degrees, arg_sort_error, of_error, OF_HEADS, degrees_repair, needs_error, builds_mesh_named, builds_mesh_operand, fn_args_error, lone_list_error, operand_names, resizes_named, resizes_operand, signature_error, strut_error, two_sizes,
     count_slot_error, distance_slots, INSET_SIZE, NO_SIZE, UserCall, LONE_LIST, connect_error, minus_error, maybe_fraction, not_whole, number_for_vector, whole_args, whole_slot, Loose, two_sides_error, rotate_axis_error, vector_args, MIRROR_AXIS, word_error, WITH_STRUT,
 };
 use crate::vecnorm::hypot2;
@@ -4091,10 +4091,13 @@ at,
             self.err(
                 "E-ANIM",
                 format!(
-                    "animate '{st_name}' — it feeds geometry (`{bad}`); a runtime animation \
-                     channel may drive only rigid transforms (rotx/roty/rotz/rotate/move/scale), \
-                     never a geometry argument. Drive a transform with it, or leave it an \
-                     un-animated build `param` (set at build only)."
+                    "animate '{st_name}' — it feeds geometry (`{bad}`), which makes other \
+                     triangles when it moves, and a GLB clip holds one mesh. A clip can carry a \
+                     transform of a WHOLE part (after its last boolean, weld or bevel: \
+                     `(a ∪ b) |> move(…)`), and a size of a primitive, a flat region, an \
+                     `extrude` or a `loft` with no such operation over it. Move one of these, \
+                     make the piece that moves a part of its own, or leave it an un-animated \
+                     build `param` (set at build only)."
                 ),
             );
             return;
@@ -14985,12 +14988,17 @@ fn first_geom_use<'a>(
             _ => {}
         }
     }
-    for root in roots {
+    for &root in &roots {
         let mut calls = Vec::new();
         walk_calls(root, &mut calls);
         let mut piped = Vec::new();
         piped_calls(root, &mut piped);
+        let mut flat = Vec::new();
+        flat_reshapes(body, root, &shadowed, &mut flat);
         for call in calls {
+            if flat.contains(&std::ptr::from_ref(call)) {
+                continue;
+            }
             let ExprKind::Call { head, pos, named } = &call.kind else {
                 continue;
             };
@@ -15005,19 +15013,24 @@ fn first_geom_use<'a>(
             // a head of the file: only its counts are known
             let own = shadowed(head_s);
             for (label, v) in named {
-                if builds_mesh_named(if own { "" } else { head_s }, label) {
+                let moves = !own && resizes_named(head_s, label);
+                if builds_mesh_named(if own { "" } else { head_s }, label) && !moves {
                     geom.push(v);
                 }
             }
+            let shift = usize::from(piped.contains(&std::ptr::from_ref(call)));
             if own {
                 // its operands are its own
             } else if GEOM_PRIM_HEADS.contains(&head_s) {
-                geom.extend(pos.iter());
+                let sizes = |i: &usize| resizes_operand(head_s, i + shift);
+                geom.extend((0..pos.len()).filter(|i| !sizes(i)).map(|i| &pos[i]));
             } else {
-                let shift = usize::from(piped.contains(&std::ptr::from_ref(call)));
                 geom.extend(
                     (pos.iter().enumerate())
-                        .filter(|(i, _)| builds_mesh_operand(head_s, i + shift))
+                        .filter(|(i, _)| {
+                            builds_mesh_operand(head_s, i + shift)
+                                && !resizes_operand(head_s, i + shift)
+                        })
                         .map(|(_, p)| p),
                 );
             }
@@ -15026,7 +15039,138 @@ fn first_geom_use<'a>(
             }
         }
     }
-    None
+    first_rebuild(body, &roots, tainted, &shadowed)
+}
+
+/// The name of the head of the call `e`.
+fn plain_head(e: &Expr) -> Option<&str> {
+    let ExprKind::Call { head, .. } = &e.kind else { return None };
+    let ExprKind::Name(h) = &head.kind else { return None };
+    Some(h)
+}
+
+/// `checker._is_flat`: is `e` a flat region, as its source shows it?
+fn is_flat(body: &[Stmt], e: &Expr, shadowed: &dyn Fn(&str) -> bool, seen: &[&str]) -> bool {
+    match &e.kind {
+        ExprKind::Pipe(left, right) => {
+            plain_head(right).is_some_and(|h| {
+                (PLACE_HEADS.contains(&h) || RESHAPES_FLAT.contains(&h)) && !shadowed(h)
+            }) && is_flat(body, left, shadowed, seen)
+        }
+        ExprKind::Call { pos, .. } => plain_head(e).is_some_and(|h| {
+            !shadowed(h)
+                && (RESIZES_FLAT.contains(&h)
+                    || RESHAPES_FLAT.contains(&h)
+                        && pos.first().is_some_and(|p| is_flat(body, p, shadowed, seen)))
+        }),
+        ExprKind::Name(id) if !seen.contains(&id.as_str()) => body.iter().any(|s| match &s.kind {
+            StmtKind::Let { name, value, .. }
+            | StmtKind::Named { tag: NamedTag::Surface, name, value, .. } => {
+                name == id && is_flat(body, value, shadowed, &[seen, &[id.as_str()]].concat())
+            }
+            _ => false,
+        }),
+        _ => false,
+    }
+}
+
+/// `checker._flat_reshapes`: the `round`, `bevel` and `offset` calls over a flat region.
+fn flat_reshapes(
+    body: &[Stmt],
+    e: &Expr,
+    shadowed: &dyn Fn(&str) -> bool,
+    out: &mut Vec<*const Expr>,
+) {
+    let ours = |c: &Expr| plain_head(c).is_some_and(|h| RESHAPES_FLAT.contains(&h));
+    let call = match &e.kind {
+        ExprKind::Pipe(_, right) => &**right,
+        _ => e,
+    };
+    if ours(call) && is_flat(body, e, shadowed, &[]) {
+        out.push(call);
+    }
+    let mut kids = Vec::new();
+    expr_children(e, &mut kids);
+    for k in kids {
+        flat_reshapes(body, k, shadowed, out);
+    }
+}
+
+/// `checker._first_rebuild`: the first operation that makes other triangles when a shape under
+/// it moves or changes its size. `resized` holds the names of such shapes.
+fn first_rebuild<'a>(
+    body: &'a [Stmt],
+    roots: &[&'a Expr],
+    tainted: &HashSet<String>,
+    shadowed: impl Fn(&str) -> bool,
+) -> Option<&'a str> {
+    let moves = |e: &Expr, resized: &HashSet<String>| {
+        let mut calls = Vec::new();
+        walk_calls(e, &mut calls);
+        refs_any(e, resized)
+            || calls.iter().any(|c| {
+                let ExprKind::Call { head, pos, named } = &c.kind else { return false };
+                let ExprKind::Name(h) = &head.kind else { return false };
+                [RESIZES, RESHAPES_FLAT, PLACE_HEADS].iter().any(|t| t.contains(&h.as_str()))
+                    && !shadowed(h)
+                    && pos.iter().chain(named.iter().map(|(_, v)| v)).any(|a| refs_any(a, tainted))
+            })
+    };
+    let mut resized: HashSet<String> = HashSet::new();
+    loop {
+        let more: Vec<String> = body
+            .iter()
+            .filter_map(|s| match &s.kind {
+                StmtKind::Let { name, value, .. } => Some((name, value)),
+                StmtKind::Named { tag: NamedTag::Part | NamedTag::Surface, name, value, .. } => {
+                    Some((name, value))
+                }
+                _ => None,
+            })
+            .filter(|(name, value)| !resized.contains(*name) && moves(value, &resized))
+            .map(|(name, _)| name.clone())
+            .collect();
+        if more.is_empty() {
+            break;
+        }
+        resized.extend(more);
+    }
+    let mut flat = Vec::new();
+    for r in roots {
+        flat_reshapes(body, r, &shadowed, &mut flat);
+    }
+    let rebuilds = |h: &str, call: &Expr| {
+        crate::signatures::rebuilds(h) && !shadowed(h) && !flat.contains(&std::ptr::from_ref(call))
+    };
+    fn first<'a>(
+        e: &'a Expr,
+        moves: &dyn Fn(&Expr) -> bool,
+        rebuilds: &dyn Fn(&str, &Expr) -> bool,
+    ) -> Option<&'a str> {
+        let found = match &e.kind {
+            ExprKind::Bin(op, ..) => Some(op.as_str()),
+            ExprKind::Pipe(_, right) => {
+                let mut call: &Expr = right;
+                while let ExprKind::Clause { head, .. } = &call.kind {
+                    call = head;
+                }
+                let head = match &call.kind {
+                    ExprKind::Call { head, .. } => head,
+                    _ => call,
+                };
+                if let ExprKind::Name(h) = &head.kind { Some(h.as_str()) } else { None }
+                    .filter(|h| rebuilds(h, call))
+            }
+            _ => ref_call_head(e).filter(|h| rebuilds(h, e)),
+        };
+        if let Some(h) = found.filter(|_| moves(e)) {
+            return Some(h);
+        }
+        let mut kids = Vec::new();
+        expr_children(e, &mut kids);
+        kids.into_iter().find_map(|k| first(k, moves, rebuilds))
+    }
+    roots.iter().find_map(|r| first(r, &|e| moves(e, &resized), &rebuilds))
 }
 
 /// The reference `Call.head` string of a node, unwrapping the `Expr::Clause`
@@ -15047,6 +15191,11 @@ fn ref_call_head(e: &Expr) -> Option<&str> {
         ExprKind::Clause { head, .. } => ref_call_head(head),
         _ => None,
     }
+}
+
+/// Is `kind`, a primitive kind of the IR, a flat region?
+pub(crate) fn is_flat_kind(kind: &str) -> bool {
+    resolve_flat_prim_kind(kind).is_some()
 }
 
 /// `vocab.prim_kind` (`vocab.py:207`), restricted to what
@@ -19677,10 +19826,11 @@ mod tests {
 
     #[test]
     fn animate_param_feeding_geometry_is_eanim() {
-        // a param fed into a geometry primitive's arg → E-ANIM (NOT W-DETACH/I-RIG).
-        let src = "s = shape {\n  param r: length in 0.1..1 = 0.5\n  part p = sphere(r)\n  \
+        // a size under a boolean → E-ANIM (NOT W-DETACH/I-RIG). On its own it is legal.
+        let src = "s = shape {\n  param r: length in 0.1..1 = 0.5\n  part p = sphere(r) ∪ cube(0.2)\n  \
                    animate r loop period: 1\n}\n";
         assert_eq!(anim(src), vec!["E-ANIM"]);
+        assert!(anim(&src.replace(" ∪ cube(0.2)", "")).is_empty());
     }
 
     #[test]

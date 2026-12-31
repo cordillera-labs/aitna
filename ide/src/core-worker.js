@@ -64,6 +64,7 @@
 //                        (`slider-link.mjs`), at most one compile; `value.more` as above
 //   op "session_link"    { gen, shaders } — `{ link, refused }` after the last step,
 //                        or `{ again: true }`: take the steps again
+//   op "session_motion_notes" { gen, target } — the motion that a GLB cannot show
 //   op "session_close"   { gen }
 //   A session op of a generation older than the newest one seen answers
 //   `{ id, ok: false, stale: true, error: "stale build" }`.

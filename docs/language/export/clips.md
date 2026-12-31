@@ -40,7 +40,7 @@ aitna export glb crane.aitna -o crane.glb --clip turn=swing --clip lift=drop --c
 - The export writes 24 keys for each second. `--keys-per-second 12` makes a smaller file, and `--keys 48` gives an exact number. A jump of `steps(…)` keeps its place.
 - **Do not repeat the clip `once`.** glTF has no word for that, so the file says it in the `extras` of the clip: `aitna_playback: once`.
 - The pose at rest is the pose of `rest:`. An engine shows it when no clip plays.
-- A clip moves, turns and scales whole parts. It does not change their form.
+- A clip moves, turns and scales whole parts. It can also change a size, as morph targets: see [A size that moves](../motion/moving-size.md).
 
 See also: [Start and time a motion](../motion/animate.md), [Errors: joints and animation](../errors/motion.md).
 

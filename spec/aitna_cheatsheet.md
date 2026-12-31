@@ -1428,10 +1428,10 @@ animate animate spin loop · animate aperture over 0..1 pingpong · animate tilt
         marks a param OR a joint as a RUNTIME animation channel (the renderer/exporter drive it
         over time). `over <range>` optional (defaults to the channel's domain / a full turn for an
         angle); mode loop|pingpong|once. Joints are channels by default; `animate` overrides drive.
-        Hard E-ANIM: a param channel may feed ONLY rigid transforms (rot*/move/scale) OR a
-        `material` channel — never a geometry arg (you can't drive a baked mesh dimension at
-        runtime). Build DOF vs channel are near-disjoint by nature: a transform-only param is
-        naturally an animation channel, a geometry param bakes at build so it can't be one.
+        A param channel may feed a transform (rot*/move/scale), a `material` channel, or a SIZE of a
+        primitive, a flat region, an `extrude` or a `loft`. Hard E-ANIM: a piece that moves or changes
+        its size under a boolean, a `weld`, a `bevel` of a solid or another operation that makes new
+        triangles, and a count.
         A baked clip (GLB export, tracks) uses the slider values of the build for every OTHER
         param, so `-> az = swivel * k` with `k` at 2 bakes twice the turn.
         MATERIAL (appearance) channels ARE animatable in a Blender render and the live view, but NOT in a
@@ -2057,7 +2057,7 @@ turntable) use a **`spin` joint** (cyclic, auto-loops — see `joint` above), no
 `rotz` transform channel. Use (a) only for a one-off non-cyclic shift.
 
 **(a) Whole-part / sub-assembly spin or shift — a `param` + transform channel.**
-The param feeds ONLY a rigid transform (rot*/move/scale), then `animate` drives it.
+The param feeds a transform (rot*/move/scale) or a size, then `animate` drives it.
 
 ```
 spinner = shape {
@@ -2069,17 +2069,33 @@ spinner = shape {
 
 A scale works in the same way, about the point and along the axes that the source
 gives: `ball |> scale((1, 1, 1 + 0.4 * beat))`. One param can drive a joint and a size.
-The exported clip carries a channel when each value only moves, turns or scales the
-parts along three square axes. It cannot carry these, and `aitna export glb` says so
-(`W-ANIM-GEOM`; the part is in the file, at rest):
-- a scale of one operand of a `∪ − ∩`, because the shape changes. Scale the whole part;
+
+A size can move too, and the clip then changes the shape of the part (morph targets):
+
+```
+muscle = shape {
+  param flex: ratio in 0..1 = 0
+  let g: Scalar = 1 + 0.3 * flex
+  part belly = loft([disc(0.012), disc(0.03 * g) |> move((0, 0, 0.08 / g)), disc(0.009) |> move((0, 0, 0.2 / g))])
+  animate flex pingpong period: 2
+}
+```
+
+- It works for a size of a primitive, a flat region (also with `round` or `bevel` on it), an
+  `extrude` and a `loft`. `E-ANIM` for a piece that moves or changes its size under a `∪ − ∩`, a
+  `weld`, a `sweep` or a `round` of a solid, and for a count. Move the whole part instead,
+  `(a ∪ b) |> move(…)`, or make the piece a part of its own.
+- To move a size with a joint, let one param drive both: `-> q = flex`.
+- A large bend is work for a joint. Morph targets move each point on straight lines.
+
+`aitna export glb` measures the clip against the exact form. `E-ANIM-TARGET` stops the export when
+the GLB cannot show a motion, and it says why. `--force` writes the file with the difference:
+- the surface is too far from its exact place (`--target three` permits more morph targets);
 - a scale after a rotation that also moves, because the result is a shear;
 - a size of 0 at rest, and a channel that moves the axis of a joint.
 A pattern with a `pitch:` stretches with a part that scales in a clip. A build at that scale repeats it more often.
 
 `animate spin loop` is the override; `over 0..tau` is implied for an angle.
-E-ANIM if `spin` ever reaches a geometry arg (`cyl(spin, …)`, `cyl(radius: spin, …)`, `bevel(spin)`) — you can't resize a
-baked mesh at runtime.
 
 **(b) Articulated joint(s) — `hinge`/`slide` with a freed DOF, driven by name.**
 The renderer pivots the part natively; chains compose via `on` (see `joint` above).

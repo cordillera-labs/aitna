@@ -54,5 +54,5 @@ See also: [Numbers and angles](../controls/maths.md), [An arm: a joint on a join
 ## Mistakes
 
 ```aitna wrong
-part bad = cyl(0.01, reach)  # E-ANIM: a size cannot follow an animated `param`; move a part of one size
+part bad = cube(0.1) ∖ cyl(0.01, reach)  # E-ANIM: a cut cannot change its size in a clip; make the piece a part of its own
 ```
