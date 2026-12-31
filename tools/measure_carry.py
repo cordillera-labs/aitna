@@ -53,6 +53,7 @@ from aitna.bpy import realize as R                                # noqa: E402
 from aitna.bpy import evaluator as E                              # noqa: E402
 from aitna import relation_resolution                             # noqa: E402
 from aitna.checker import scan_suppressions                       # noqa: E402
+from aitna import picks  # noqa: E402
 from aitna.parser_postfreeze import parse                         # noqa: E402
 
 KS = [0.0003, 0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1.0]
@@ -241,7 +242,7 @@ def measure(path, sink):
     RN.BASE_DIR = os.path.dirname(os.path.abspath(path))
     RN.MAIN_SHAPE = os.path.splitext(os.path.basename(path))[0]
     src = open(path).read()
-    nodes = parse(src)
+    nodes = picks.program(parse(src), RN.BASE_DIR)
     RN.PROGRAM = nodes
     sd = RN.main_shape(nodes)
     RN.clear_scene()

@@ -69,7 +69,7 @@ fn rewrite_routes_match_python_over_the_corpus() {
         let op = case["op"].as_str().unwrap();
         let got = aitna_core::rewrite::rewrite_request(case["source"].as_str().unwrap(), op, &case["body"]);
         let got = match got { Ok(value) => json!({"ok":[value["source"].clone(), value[key(op)].clone()]}), Err(error) => json!({"error":error}) };
-        let expected = json!({"ok":case["ok"]});
+        let expected = if case.get("ok").is_some() { json!({"ok":case["ok"]}) } else { json!({"error":case["error"]}) };
         if got != expected { failures.push(format!("positive {op}: want {expected}, got {got}")); }
     }
     assert!(failures.is_empty(), "rewrite mismatches:\n{}", failures.join("\n"));

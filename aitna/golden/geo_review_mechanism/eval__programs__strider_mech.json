@@ -2,7 +2,7 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.026097952965054346,
+      "depth": 0.026098,
       "parts": [
         "body",
         "legs__0__thigh"
@@ -12,7 +12,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.026097952965008615,
+      "depth": 0.026098,
       "parts": [
         "body",
         "legs__1__thigh"
@@ -22,7 +22,17 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.005576059749273028,
+      "depth": 0.0391672,
+      "parts": [
+        "legs__0__shin",
+        "legs__0__thigh"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.00557606,
       "parts": [
         "legs__0__shin_bone",
         "legs__0__thigh"
@@ -32,17 +42,17 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.0391671767505687,
+      "depth": 0.0165213,
       "parts": [
         "legs__1__shin",
         "legs__1__thigh"
       ],
-      "rest": 0.016521264706896067,
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "W-CLASH",
-      "depth": 0.005576059749273028,
+      "depth": 0.00557606,
       "parts": [
         "legs__1__shin_bone",
         "legs__1__thigh"

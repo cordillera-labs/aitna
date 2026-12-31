@@ -560,15 +560,8 @@ impl Mesh {
     /// volume then fixes its global sign. An OPEN component has no meaningful
     /// sign, and no gated metric reads one.
     pub fn recalc_normals(&mut self) {
-        use std::collections::HashMap;
         let n = self.tris.len();
-        let mut by_edge: HashMap<(u32, u32), Vec<usize>> = HashMap::new();
-        for (i, t) in self.tris.iter().enumerate() {
-            for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
-                let key = if a < b { (a, b) } else { (b, a) };
-                by_edge.entry(key).or_default().push(i);
-            }
-        }
+        let sides = crate::csg::Sides::of(&self.tris);
         let mut seen = vec![false; n];
         for start in 0..n {
             if seen[start] {
@@ -580,8 +573,7 @@ impl Mesh {
             while let Some(i) = stack.pop() {
                 let t = self.tris[i];
                 for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
-                    let key = if a < b { (a, b) } else { (b, a) };
-                    for &j in by_edge.get(&key).map(|v| v.as_slice()).unwrap_or(&[]) {
+                    for j in sides.on_edge(a, b) {
                         if j == i || seen[j] {
                             continue;
                         }
@@ -1256,8 +1248,9 @@ fn chain_sides(base: Option<&Geo>, pts: &[Vec3], mat: &Mat4) -> Sides {
 
 /// The denoted tangents of each step of a boundary loop of a flat region.
 fn loop_sides(m: &Mesh, l: &[usize]) -> Sides {
+    let rims = shade::RimReader::new(&m.field);
     (0..l.len())
-        .map(|k| m.field.side(m.pos[l[k]], m.pos[l[(k + 1) % l.len()]]))
+        .map(|k| rims.side(m.pos[l[k]], m.pos[l[(k + 1) % l.len()]]))
         .collect()
 }
 
@@ -2121,7 +2114,7 @@ pub(crate) fn bm_loft_n(curves: &[Vec<crate::geo::Piece>], ruled: bool, capped: 
 // --------------------------------------------------------------------------- //
 
 /// The world-space AABB of a realized mesh (`realize.py::_mesh_bbox`).
-fn mesh_bbox(m: &Mesh) -> Option<(Vec3, Vec3)> {
+pub(crate) fn mesh_bbox(m: &Mesh) -> Option<(Vec3, Vec3)> {
     if m.pos.is_empty() {
         return None;
     }
@@ -2222,6 +2215,65 @@ fn seeds3d(n: usize, seed: f64, dist: &str, lo: Vec3, hi: Vec3) -> Vec<Vec3> {
 /// an interior cut recedes by `gap/2` per side so the crack reads, and the
 /// outer surface — trimmed by the solid itself — stays untouched.
 fn fracture(src: &Mesh, g: &Geo) -> Result<Option<Mesh>, String> {
+    let Some((lo, hi)) = mesh_bbox(src) else {
+        return Ok(None);
+    };
+    let mut out = Mesh::new();
+    let mut any = false;
+    for cell in &fracture_cells(lo, hi, g)? {
+        if let Some(mut frag) = crate::csg::boolean(src, cell, "intersect")? {
+            if !frag.tris.is_empty() {
+                // each fragment reads the one field of the source, set below
+                frag.field = NormalField::default();
+                out.extend(&frag);
+                out.copies.push((out.copies.len() as u32, out.tris.len() as u32));
+                any = true;
+            }
+        }
+    }
+    out.field = src.field.clone();
+    Ok(if any { Some(out) } else { None })
+}
+
+/// Is the value the pieces of one `fracture`, moved or cut?
+fn holds_pieces(g: &Geo) -> bool {
+    match g {
+        Geo::Fracture { .. } => true,
+        Geo::Xf { child: Some(c), .. } => holds_pieces(c),
+        Geo::Weld { items, .. } | Geo::Group { items, .. } => matches!(&items[..], [one] if holds_pieces(one)),
+        Geo::Op { op, a: Some(a), .. } => op != "union" && holds_pieces(a),
+        _ => false,
+    }
+}
+
+/// A cut of the pieces of a `fracture` is the cut of each piece. With no `gap:` the pieces touch,
+/// and the f32 rounding makes them cross, so together they are no operand (AF-381).
+fn cut_each_piece(pieces: &Mesh, by: &Mesh, op: &str) -> Result<Option<Mesh>, String> {
+    let mut out = Mesh::new();
+    let mut start = 0;
+    for &(_, end) in &pieces.copies {
+        let mut one = Mesh { field: pieces.field.clone(), ..Mesh::default() };
+        for t in start..end {
+            let ids = pieces.tris[t as usize].map(|v| one.vert(pieces.pos[v as usize]));
+            one.push_tri_from(ids, pieces, t as usize);
+        }
+        start = end;
+        one.mark_kernel_output(); // the kernel made each piece, and a pose keeps the exemption
+        if let Some(mut m) = crate::csg::boolean(&one, by, op)? {
+            if out.tris.is_empty() {
+                out.field = std::mem::take(&mut m.field);
+            }
+            m.field = NormalField::default();
+            out.extend(&m);
+            out.copies.push((out.copies.len() as u32, out.tris.len() as u32));
+        }
+    }
+    Ok((!out.tris.is_empty()).then_some(out))
+}
+
+/// The cells of the `Geo::Fracture` `g` over the box from `lo` to `hi`: convex solids that
+/// together cover the box, less the gap.
+pub(crate) fn fracture_cells(lo: Vec3, hi: Vec3, g: &Geo) -> Result<Vec<Mesh>, String> {
     let Geo::Fracture {
         dist,
         count,
@@ -2240,9 +2292,6 @@ fn fracture(src: &Mesh, g: &Geo) -> Result<Option<Mesh>, String> {
     // single-cap-at-the-end defect is fixed at the source) and the fracture
     // goldens are rebaked from the corrected cells. `fracture_probe::tie_down`
     // tiles its kerf-0 block exactly on both sides.
-    let Some((lo, hi)) = mesh_bbox(src) else {
-        return Ok(None);
-    };
     let half = gap * 0.5;
     let mut cells: Vec<Mesh> = Vec::new();
     if dist == "grid" {
@@ -2312,20 +2361,7 @@ fn fracture(src: &Mesh, g: &Geo) -> Result<Option<Mesh>, String> {
             }
         }
     }
-    let mut out = Mesh::new();
-    let mut any = false;
-    for cell in &cells {
-        if let Some(mut frag) = crate::csg::boolean(src, cell, "intersect")? {
-            if !frag.tris.is_empty() {
-                // each fragment reads the one field of the source, set below
-                frag.field = NormalField::default();
-                out.extend(&frag);
-                any = true;
-            }
-        }
-    }
-    out.field = src.field.clone();
-    Ok(if any { Some(out) } else { None })
+    Ok(cells)
 }
 
 // --------------------------------------------------------------------------- //
@@ -2421,8 +2457,8 @@ pub fn realize(g: &Geo) -> Result<Option<Mesh>, String> {
 }
 
 /// Realize one OPERAND of a kernel boolean (coordinator ruling A,
-/// 2026-08-05, extended to `Group`). A weld or a raw-geo Group VALUE is a
-/// `_join` CONCATENATION, but the kernel's input gate refuses a
+/// 2026-08-05, extended to `Group`), and a `weld` alone. A raw-geo Group VALUE is a
+/// CONCATENATION, but the kernel's input gate refuses a
 /// self-overlapping or non-manifold concatenation, and the honest operand is
 /// the regularized union: when either flows into a boolean, this substitutes
 /// the kernel fold-union of the CONSTITUENTS — each one individually clean —
@@ -2441,7 +2477,7 @@ pub fn realize(g: &Geo) -> Result<Option<Mesh>, String> {
 ///   (disjoint or cleanly-touching constituents) is used as-is;
 /// * an `Xf` chain is peeled with the same composition as the `Xf` arm, so
 ///   `weld(…) |> move(…)` is seen through.
-fn realize_boolean_operand(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
+pub(crate) fn realize_boolean_operand(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
     let mut out = realize_boolean_operand_dispatch(g, mat)?;
     if let Some(m) = out.as_mut() {
         m.tex_fill_unclaimed();
@@ -2645,15 +2681,6 @@ fn seg_dist2(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
 /// axis, tilted out of the plane, or of another kind disqualifies the WHOLE
 /// group.
 ///
-/// **Why the standalone weld path does NOT get this recognition.**
-/// `realize_in`'s `Geo::Weld` arm is `_join` CONCATENATION parity with the
-/// reference (coordinator ruling, 2026-08-05): the reference's `_join` is
-/// `bpy.ops.object.join`, not a boolean, so overlapping leaves keep both shells
-/// and every graded metric reads the concatenation. A 2-D union there would move
-/// the volume by exactly the overlap, against the ε mesh-gate and the reference
-/// goldens. The recognition belongs ONLY where the group must become one clean
-/// kernel OPERAND.
-///
 /// **Provenance.** The route reproduces the fold path's answer by REGION rather
 /// than triangle for triangle, which no re-triangulation can do:
 ///
@@ -2671,9 +2698,10 @@ fn seg_dist2(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
 /// run the 3-D fold unchanged.
 ///
 /// The height of the slab is a length of the group's frame, so a scale in `mat` moves the
-/// finished solid (see `realize_dispatch`).
+/// finished solid (see `realize_dispatch`). A mirror does too: it turns the outline round,
+/// and `solidify` lifts to the side that the outline faces.
 fn compose_same_slab_group(items: &[Geo], mat: &Mat4) -> Option<Mesh> {
-    if !keeps_lengths(mat) {
+    if !keeps_lengths(mat) || mat.linear_det() < 0.0 {
         let mut m = compose_same_slab_group(items, &Mat4::IDENT)?;
         m.transform(mat);
         return Some(m);
@@ -2853,7 +2881,7 @@ fn realize_boolean_operand_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>,
         Geo::Weld { items, .. } => {
             // The r>0 (fillet) decision needs the fillet across the WHOLE fold,
             // nested welds included — `weld_leaves` is right for that, and it is
-            // the same query the concatenation leg (`realize_in`'s `Geo::Weld`
+            // the same query as the fillet leg (`realize_in`'s `Geo::Weld`
             // arm) runs.
             let mut all_leaves: Vec<&Geo> = Vec::new();
             let mut all_fillets: Vec<f64> = Vec::new();
@@ -3396,7 +3424,8 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
         }
 
         Geo::LoftN { sections, curves, ruled } => {
-            let mut m = bm_loft_n(curves, *ruled, loft::capped(sections));
+            let (ruled, capped) = (*ruled, loft::capped(sections));
+            let mut m = crate::csg_store::loft(curves, ruled, capped, || bm_loft_n(curves, ruled, capped));
             m.transform(mat);
             Ok(Some(m))
         }
@@ -3439,6 +3468,9 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
                     "'{op}' of non-coplanar planar surfaces — a planar 2-D boolean \
                      needs both surfaces in ONE plane"
                 ));
+            }
+            if op != "union" && !ma.copies.is_empty() && a.as_deref().is_some_and(holds_pieces) {
+                return cut_each_piece(&ma, &mb, op);
             }
             crate::csg::boolean(&ma, &mb, op)
         }
@@ -3565,19 +3597,7 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
                 }
                 return Ok(Some(acc));
             }
-            // `_join` PARITY (coordinator ruling, 2026-08-05): the reference
-            // CONCATENATES the realized leaves — `_join` is `bpy.ops.object.
-            // join`, not a boolean — so overlapping operands keep both shells
-            // and the graded metrics (volume, probes) read the concatenation.
-            // A kernel union here can never match those goldens: weld_probe::
-            // loose measured the gap as EXACTLY the overlap volume. No kernel
-            // call at all: r == 0 returns the concatenation; r > 0 is the
-            // field of the leaves, which reads their union.
-            let mut base = objs.remove(0);
-            for m in &objs {
-                base.extend(m);
-            }
-            if r > 0.0 { soft_mesh(g, mat) } else { Ok(Some(base)) }
+            if r > 0.0 { soft_mesh(g, mat) } else { realize_boolean_operand(g, mat) }
         }
 
         Geo::Hull { items } => hull(items, mat),
@@ -3775,7 +3795,8 @@ pub struct Placed {
 /// The shape of a part and its place. Two parts with one [`ShapeOf::key`] have the same
 /// triangles, and `pose` moves the positions `pos` of the shape to the place.
 pub struct ShapeOf {
-    /// The number of `Xf` nodes above the shape, and the uniform scale inside it.
+    /// The number of `Xf` nodes above the shape, and the uniform scale inside it, which is
+    /// negative for a mirrored part ([`OwnFrame::inner`]).
     depth: usize,
     scale: f64,
     /// A proper rigid motion.
@@ -3804,7 +3825,12 @@ impl ShapeOf {
         let pos = self.pos.as_ref().filter(|_| self.placed_only)?;
         let (tex, tex_maps) = self.tex.clone();
         let own = Mesh { pos: pos.clone(), tris: mesh.tris.clone(), tex, tex_maps, ..Mesh::default() };
-        Some(own.texture_space().unwrap_or((own.pos, own.tris)))
+        let (mut pos, tris) = own.texture_space().unwrap_or((own.pos, own.tris));
+        if self.scale < 0.0 {
+            // the mirror is a placement: the texture rides the shape below it
+            pos.iter_mut().for_each(|p| p[0] = -p[0]);
+        }
+        Some((pos, tris))
     }
 }
 
@@ -3833,7 +3859,7 @@ pub fn realize_part_in(
     if v.is_null() {
         return Ok(None);
     }
-    let mut g: Geo = serde_json::from_value(v.clone()).map_err(|e| format!("geo decode: {e}"))?;
+    let mut g: Geo = crate::geo::decode(v).map_err(|e| format!("geo decode: {e}"))?;
     if !curves.is_empty() {
         attach_curves(&mut g, curves);
     }
@@ -3935,23 +3961,58 @@ fn is_costly(g: &Geo) -> bool {
     ) || g.children().into_iter().any(is_costly)
 }
 
-/// The key of a shape: all that its mesh is a function of. `serde_json` and `Debug` both
-/// write the shortest decimal that reads back as the same `f64`, and both keep the sign of
-/// a zero, so two keys are equal only for equal inputs. `Value` has an `Eq` of its own,
-/// which calls 0.0 and -0.0 equal and so cannot serve.
+/// The key of a shape: all that its mesh is a function of. It holds the bits of each number,
+/// and `Debug` writes the shortest decimal that reads back as the same `f64`, so two keys are
+/// equal only for equal inputs. `Value` has an `Eq` of its own, which calls 0.0 and -0.0
+/// equal and so cannot serve.
+#[inline(never)]
 pub fn shape_key(scale: f64, wire: &Value, curves: &[Curve]) -> Vec<u8> {
-    let mut key = wire.to_string().into_bytes();
-    // JSON text holds no raw newline
-    if scale != 1.0 {
-        key.extend_from_slice(format!("\nscale {scale:?}").as_bytes());
-    }
+    let mut key = Vec::new();
+    value_key(wire, &mut key);
+    key.extend_from_slice(&scale.to_bits().to_le_bytes());
     if !curves.is_empty() {
-        key.extend_from_slice(format!("\n{curves:?}").as_bytes());
+        key.extend_from_slice(format!("{curves:?}").as_bytes());
     }
     key
 }
 
-/// A part split into its shape and its place: `place = pose · scale·I`.
+/// Append `v`: a byte for its kind, then its length or its bits, then its items. No value is
+/// the start of another one.
+fn value_key(v: &Value, key: &mut Vec<u8>) {
+    fn put(key: &mut Vec<u8>, kind: u8, word: u64) {
+        key.push(kind);
+        key.extend_from_slice(&word.to_le_bytes());
+    }
+    match v {
+        Value::Null => key.push(0),
+        Value::Bool(b) => key.push(1 + u8::from(*b)),
+        Value::Number(n) => match (n.as_u64(), n.as_i64()) {
+            (Some(n), _) => put(key, 3, n),
+            (_, Some(n)) => put(key, 4, n as u64),
+            _ => put(key, 5, n.as_f64().unwrap_or(f64::NAN).to_bits()),
+        },
+        Value::String(s) => {
+            put(key, 6, s.len() as u64);
+            key.extend_from_slice(s.as_bytes());
+        }
+        Value::Array(items) => {
+            put(key, 7, items.len() as u64);
+            items.iter().for_each(|x| value_key(x, key));
+        }
+        Value::Object(items) => {
+            put(key, 8, items.len() as u64);
+            for (name, x) in items {
+                put(key, 6, name.len() as u64);
+                key.extend_from_slice(name.as_bytes());
+                value_key(x, key);
+            }
+        }
+    }
+}
+
+/// A part split into its shape and its place: `place = pose · inner`, with `inner = s·I`,
+/// or `diag(-s, s, s)` for a mirrored part, whose `scale` is `-s`. So `pose` is a proper
+/// motion, and the mirrored copies of one shape have one key and one mesh.
 struct OwnFrame<'a> {
     /// Each `Xf` of the outer chain: the node, the matrix above it, its own matrix and
     /// its placement mark.
@@ -3962,19 +4023,18 @@ struct OwnFrame<'a> {
 }
 
 impl OwnFrame<'_> {
-    /// `s·I`, the matrix that the shape realizes under.
+    /// The matrix that the shape realizes under.
     fn inner(&self) -> Mat4 {
         if self.scale == 1.0 {
             Mat4::IDENT
         } else {
-            Mat4::scale([self.scale; 3])
+            Mat4::scale([self.scale, self.scale.abs(), self.scale.abs()])
         }
     }
 }
 
 /// Split a part, or an item of a group under `mat`, or `None` when it realizes in place:
-/// no `Xf` on the outside, a place that is not a proper similarity (a mirror, an uneven
-/// scale), or an SDF below. The grid of the SDF mesher stands in the frame that it runs
+/// no `Xf` on the outside, a place that is not a similarity (an uneven scale), or an SDF below. The grid of the SDF mesher stands in the frame that it runs
 /// in, so its mesh is not a function of the shape alone.
 fn own_frame<'a>(g: &'a Geo, mat: &Mat4) -> Option<OwnFrame<'a>> {
     let mut chain = Vec::new();
@@ -3989,9 +4049,11 @@ fn own_frame<'a>(g: &'a Geo, mat: &Mat4) -> Option<OwnFrame<'a>> {
     if chain.is_empty() || meshes_sdf(shape) {
         return None;
     }
-    let scale = similarity(&at).filter(|_| at.linear_det() > 0.0)?;
-    let pose = if scale == 1.0 { at } else { at.matmul(&Mat4::scale([1.0 / scale; 3])) };
-    Some(OwnFrame { chain, shape, scale, pose })
+    let size = similarity(&at)?;
+    let scale = if at.linear_det() < 0.0 { -size } else { size };
+    let own = OwnFrame { chain, shape, scale, pose: Mat4::IDENT };
+    let pose = if scale == 1.0 { at } else { at.matmul(&own.inner().inverse()) };
+    Some(OwnFrame { pose, ..own })
 }
 
 /// Can the SDF mesher run in this shape? These are the arms of `realize_dispatch` that
@@ -4032,10 +4094,10 @@ pub fn sample_pieces(pieces: &[Piece]) -> Vec<Vec3> {
 /// The polyline law stays the runtime ANIMATION contract (`rigmath_golden`);
 /// this is the rest-bake law. RESEARCH.md carries the entry.
 fn rest_joint_local(j: &crate::rigmath::Joint) -> Mat4 {
-    use crate::rigmath::{quat_to_mat4, track_z_y, JointKind};
+    use crate::rigmath::{travel_frame, JointKind};
     match j.kind {
         JointKind::Travel => {
-            Mat4::translate(j.pivot).matmul(&quat_to_mat4(track_z_y(j.axis)))
+            Mat4::translate(j.pivot).matmul(&travel_frame(j.rail_turn, j.axis))
         }
         _ => crate::rigmath::joint_local(j, j.rest),
     }
@@ -4167,7 +4229,7 @@ mod tests {
         }
     }
 
-    /// A mirror, an uneven scale and an SDF realize in place, so the place is in the key.
+    /// An uneven scale and an SDF realize in place, so the place is in the key.
     #[test]
     fn a_place_that_is_no_rigid_move_stays_in_the_key() {
         let two = |shape: &str, place: &str| {
@@ -4180,7 +4242,7 @@ mod tests {
         assert!(!two(box_, "scale((1, 2, 1))"));
         assert!(!two(box_, "scale(2)"), "the scale is in the key");
         assert!(!two("(cube(0.2) |> offset(0.02))", "move((1, 0, 0))"));
-        assert!(own_frame_of_mirror().is_none());
+        assert_eq!(own_frame_of_mirror(), Some(-1.0), "a mirror is in the key");
     }
 
     fn own_frame_of_mirror() -> Option<f64> {
@@ -4192,6 +4254,30 @@ mod tests {
             place: false,
         };
         own_frame(&g, &Mat4::IDENT).map(|o| o.scale)
+    }
+
+    /// Mirrored copies of one shape have one key and one triangle list, and each is a solid
+    /// that faces out, at the place that the matrices say.
+    #[test]
+    fn mirrored_copies_share_a_shape() {
+        let one = "(cube(0.2) ∖ (cyl(0.05, 1) |> move((0.04, 0.02, 0))))";
+        let src = format!(
+            "x = shape {{\n  part a = {one}\n  part b = {one} |> scale((1, -1, 1)) |> move((1, 0, 0))\n  \
+             part c = {one} |> move((0.3, 0, 0)) |> scale((-1, 1, 1)) |> rotate(0.7, (0, 0, 1), about: origin)\n}}\n"
+        );
+        let (k, m) = shapes(&src);
+        assert!(k[1] == k[2] && k[0] != k[1]);
+        assert_eq!(m[1].tris, m[2].tris);
+        let mean = |m: &Mesh, f: &dyn Fn(&Vec3) -> f64| m.pos.iter().map(f).sum::<f64>() / m.pos.len() as f64;
+        let (x, y) = (mean(&m[0], &|p| p[0]), mean(&m[0], &|p| p[1]));
+        assert!((mean(&m[1], &|p| p[0]) - (1.0 + x)).abs() < 1e-3 && (mean(&m[1], &|p| p[1]) + y).abs() < 1e-3);
+        let (s, c) = 0.7f64.sin_cos();
+        let (u, v) = (-(x + 0.3), y);
+        assert!((mean(&m[2], &|p| p[0]) - (c * u - s * v)).abs() < 1e-3);
+        assert!((mean(&m[2], &|p| p[1]) - (s * u + c * v)).abs() < 1e-3);
+        for t in &m {
+            assert!((t.signed_volume() - m[0].signed_volume()).abs() < 1e-7);
+        }
     }
 
     /// Two parts that meet in one plane agree on it, though one of them moved there: the
@@ -4893,6 +4979,20 @@ mod tests {
         let rotor: Geo = serde_json::from_str(&src).expect("rotor fixture");
         let m = realize(&rotor).expect("the rotor realizes").expect("non-empty");
         assert!(m.signed_volume() > 4.0e-5, "hub ∪ blades: {}", m.signed_volume());
+    }
+
+    /// A mirror across the axis of the slab turns each outline round. The solid stays on its
+    /// own side of the plane.
+    #[test]
+    fn a_mirrored_same_slab_group_stays_on_its_side() {
+        let blades = weld_of(&[blade_leaf(0.0), blade_leaf(120.0)]);
+        let span = |mat: &Mat4| {
+            let m = realize_boolean_operand(&blades, mat).expect("realizes").expect("non-empty");
+            assert!(m.signed_volume() > 0.0);
+            let z = m.pos.iter().map(|p| p[2]);
+            (z.clone().fold(f64::INFINITY, f64::min), z.fold(f64::NEG_INFINITY, f64::max))
+        };
+        assert_eq!(span(&Mat4::IDENT), span(&Mat4::scale([1.0, -1.0, 1.0])));
     }
 
     /// The recognition NEGATIVE: one leaf moved along the extrusion axis leaves

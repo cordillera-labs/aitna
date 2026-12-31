@@ -7,6 +7,9 @@
 //! does not come back to where it began. The motion then has a jump between the last copy and
 //! the first.
 //!
+//! `W-ALTERNATE`: a list goes round a closed layout and does not come out even, so the pattern
+//! breaks where the last copy meets the first.
+//!
 //! `aitna/symmetry_lints.py` is the twin, step for step.
 
 use std::collections::{BTreeMap, HashSet};
@@ -30,21 +33,24 @@ struct Layout<'a> {
     pos: &'a [Expr],
     named: &'a [(String, Expr)],
     of: Option<&'a Expr>,
+    along: Option<&'a Expr>,
 }
 
 fn layout(mut e: &Expr) -> Option<Layout<'_>> {
-    let mut of = None;
+    let (mut of, mut along) = (None, None);
     loop {
         match &e.kind {
             ExprKind::Clause { word, head, arg } => {
                 if word == "of" {
                     of = Some(&**arg);
+                } else if word == "along" {
+                    along = Some(&**arg);
                 }
                 e = head;
             }
             ExprKind::Call { head, pos, named } => {
                 let ExprKind::Name(head) = &head.kind else { return None };
-                return Some(Layout { head, pos, named, of });
+                return Some(Layout { head, pos, named, of, along });
             }
             _ => return None,
         }
@@ -270,6 +276,74 @@ fn ring_count(l: &Layout<'_>, names: &Names<'_>) -> Option<f64> {
     }
 }
 
+/// True when two expressions have one text, apart from spaces.
+fn same(a: &Expr, b: &Expr) -> bool {
+    match (&a.kind, &b.kind) {
+        (ExprKind::Num(x), ExprKind::Num(y)) => const_num(x) == const_num(y),
+        (ExprKind::Name(x), ExprKind::Name(y)) => x == y,
+        (ExprKind::Unary(o, x), ExprKind::Unary(p, y)) => o == p && same(x, y),
+        (ExprKind::Bin(o, a, b), ExprKind::Bin(p, c, d)) => o == p && same(a, c) && same(b, d),
+        (ExprKind::Vec(x), ExprKind::Vec(y)) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(p, q)| same(p, q))
+        }
+        _ => false,
+    }
+}
+
+/// True when the text shows that a path closes: a `circle` or a `rect`, or a `catmull` or a
+/// `polyline` whose list ends at its first point.
+fn closed_path(mut e: &Expr, names: &Names<'_>, depth: u32) -> bool {
+    while let ExprKind::Pipe(l, _) = &e.kind {
+        e = l;
+    }
+    if depth > DEPTH {
+        return false;
+    }
+    match &e.kind {
+        ExprKind::Name(id) => {
+            names.get(id.as_str()).is_some_and(|x| closed_path(x, names, depth + 1))
+        }
+        ExprKind::Call { head, pos, .. } => match (&head.kind, pos.first().map(|p| &p.kind)) {
+            (ExprKind::Name(h), _) if h == "circle" || h == "rect" => true,
+            (ExprKind::Name(h), Some(ExprKind::List(p))) if h == "catmull" || h == "polyline" => {
+                p.len() > 2 && same(&p[0], &p[p.len() - 1])
+            }
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// `(copies, entries)` when a list goes round a closed layout and does not come out even.
+fn list_break(l: &Layout<'_>, names: &Names<'_>) -> Option<(i64, i64)> {
+    let ExprKind::List(items) = &l.of?.kind else { return None };
+    if items.len() < 2 || l.head == "mirror" {
+        return None;
+    }
+    let row = l.head == "linear"
+        && l.pos.len() < 2
+        && !l.named.iter().any(|(k, _)| k == "offset")
+        && l.along.is_some_and(|p| closed_path(p, names, 0));
+    let count = if row {
+        let named = l.named.iter().find(|(k, _)| k == "count").map(|(_, v)| v);
+        value(named.or(l.pos.first())?, None, &Names::new(), names, 0)?
+    } else {
+        ring_count(l, names)?
+    };
+    let (n, k) = (count as i64, items.len() as i64);
+    (count == count.floor() && n > k && n % k != 0).then_some((n, k))
+}
+
+fn break_message(head: &str, n: i64, k: i64) -> String {
+    format!(
+        "{n} copies go round this `{head}`, and the list has {k} entries, so the pattern breaks \
+         where the last copy meets the first. Use a count that is a multiple of {k}, such as {} or \
+         {}",
+        n / k * k,
+        (n / k + 1) * k
+    )
+}
+
 /// The turns that a phase takes on the way round, when they are not a whole number.
 fn seam_turns(l: &Layout<'_>, drivers: &HashSet<&str>, names: &Names<'_>) -> Option<f64> {
     let (name, body) = binder(l)?;
@@ -300,7 +374,7 @@ fn seam_turns(l: &Layout<'_>, drivers: &HashSet<&str>, names: &Names<'_>) -> Opt
 }
 
 /// `format!("{:.3g}")` of Python for a number of turns.
-fn three_digits(x: f64) -> String {
+pub(crate) fn three_digits(x: f64) -> String {
     if x == 0.0 {
         return "0".into();
     }
@@ -373,6 +447,9 @@ fn visit(
                 out.push((e.span, "I-CYCLE", cycle_message(l.head, name, k)));
             }
         }
+        if let Some((n, k)) = list_break(&l, names) {
+            out.push((e.span, "W-ALTERNATE", break_message(l.head, n, k)));
+        }
         if let Some(turns) = seam_turns(&l, drivers, names) {
             out.push((e.span, "W-PHASE-SEAM", seam_message(l.head, turns)));
         }
@@ -418,7 +495,7 @@ flap = shape {
         crate::sem::check(&prog)
             .into_iter()
             .map(|d| d.code)
-            .filter(|c| ["I-CYCLE", "W-PHASE-SEAM", "I-INERT"].contains(c))
+            .filter(|c| ["I-CYCLE", "W-PHASE-SEAM", "W-ALTERNATE", "I-INERT"].contains(c))
             .collect()
     }
 
@@ -439,6 +516,10 @@ flap = shape {
             (format!("{mirror} {{ {row} {{ flap(lift: gait) }} }}"), Some("I-INERT")),
             (format!("{ring} [leg(phase: gait), flap(lift: gait)]"), Some("I-INERT")),
             ("chain(count: 4) of { flap() }".into(), Some("I-INERT")),
+            ("ring(count: 5, radius: 1) of [cube(0.1), sphere(0.1)]".into(), Some("W-ALTERNATE")),
+            ("ring(count: 6, radius: 1) of [cube(0.1), sphere(0.1)]".into(), None),
+            ("linear(count: 7) along circle(1) of [cube(0.1), sphere(0.1)]".into(), Some("W-ALTERNATE")),
+            ("linear(count: 7) along segment((0, 0, 0), (1, 0, 0)) of [cube(0.1), sphere(0.1)]".into(), None),
             (format!("{row} {{ flap() }}"), None),
         ] {
             assert_eq!(codes(&part), want.into_iter().collect::<Vec<_>>(), "{part}");

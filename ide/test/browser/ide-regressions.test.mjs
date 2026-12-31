@@ -465,6 +465,44 @@ const reviewed = (page, tier) => page.waitForFunction((want) => {
   return s.lintTier === want && s.coreReview?.state === "done" && s.coreReview.tier === want;
 }, tier, { timeout: 120_000 });
 
+// The motion check of the hexapod takes tens of seconds. A review that is stopped in it keeps the rows of the model at
+// rest, and the agent does not wait for the end.
+test("a review that is stopped keeps the rows it has", { timeout: 240_000 }, async (t) => {
+  const LEFT = [["W-CLASH", "unfinished"], ["W-LEAN", "unfinished"]];
+  const page = await harness.newPage(t);
+  await openExample(page, "hexapod.aitna", "hexapod");
+  await page.click("#settings-menu > summary");
+  await page.selectOption("#lint-tier-select", "mechanism");
+  await page.evaluate(() => {
+    const { source } = window.__ideTest.getState();
+    const end = source.lastIndexOf("}");
+    window.__ideTest.setSource(`${source.slice(0, end)}  part stray = cube(0.1) |> move((9, 9, 9))\n}\n`);
+  });
+  const state = () => page.evaluate(() => {
+    const { coreReview, review, pillReview } = window.__ideTest.getState();
+    return { pill: pillReview, review: coreReview.state, left: coreReview.not_run.map((n) => [n.code, n.reason]),
+      says: coreReview.not_run[0]?.msg, floats: review.advisories.filter((a) => a.code === "W-FLOAT").map((a) => a.parts) };
+  });
+  await page.waitForFunction(() => window.__ideTest.getState().pillReview === "checks done, motion check running…"
+    && window.__ideTest.getState().review?.advisories.some((a) => a.parts.includes("stray")), null, { timeout: 120_000 });
+  const runs = await state();
+  assert.deepEqual([runs.review, runs.floats, runs.left], ["running", [["stray"]], LEFT]);
+
+  const started = Date.now();
+  const told = await page.evaluate(() => window.__ideTest.agentHost.realizeSummary());
+  assert.ok(Date.now() - started < 30_000, "the agent waits for the first rows and a short time");
+  assert.ok(told.advisories.some((a) => a.code === "W-FLOAT"));
+  assert.deepEqual(told.not_run.map((n) => [n.code, n.reason]), LEFT);
+  assert.match(told.not_run[0].msg, /still runs/);
+
+  await page.evaluate(() => window.__ideTest.stopReviewTest());
+  await page.waitForFunction(() => window.__ideTest.getState().coreReview?.state === "done");
+  const stopped = await state();
+  assert.deepEqual([stopped.floats, stopped.left, stopped.pill],
+    [[["stray"]], LEFT, "⚠ 2 checks incomplete"]);
+  assert.match(stopped.says, /stopped by hand/);
+});
+
 test("the static page runs the physical review at the selected tier and says what it did not measure",
   { timeout: 180_000 }, async (t) => {
     const page = await harness.newPage(t);
@@ -476,6 +514,7 @@ test("the static page runs the physical review at the selected tier and says wha
       .filter((a) => a.code === want).map((a) => a.parts), code);
     const clashes = () => rows("W-CLASH");
     assert.deepEqual(await clashes(), [], "the standard tier does not ask for a clash");
+    await page.click("#settings-menu > summary");       // the levels are there on a narrow bar
     await page.selectOption("#lint-tier-select", "animation");
     await reviewed(page, "animation");
     assert.deepEqual(await clashes(), [["arm", "post"]]);
@@ -794,7 +833,7 @@ test("phone header and modeling dock stay inside the viewport",
       "header elements overlap or escape a 345px phone viewport");
     assert.equal(result.horizontalScroll, false, "mobile layout scrolls horizontally");
     assert.equal(result.dockFits, true, "model tools dock escapes canvas");
-    assert.equal(result.toolCount, 8, "all eight model actions must stay reachable");
+    assert.equal(result.toolCount, 9, "all nine model actions must stay reachable");
     assert.equal(result.dockRows, 2, "modeling tools must form two compact rows");
     assert.ok(result.minTarget >= 40, `mobile tool targets too small: ${result.minTarget}`);
     assert.equal(result.tabCount, 3);

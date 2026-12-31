@@ -1,0 +1,7 @@
+s = shape {
+  param q: angle in 0..1 = 0
+  part hub = cyl(1, 2)
+  part vane = cube(1) |> rotz(q)
+  joint turn = hinge hub to:axis(segment((0,0,0), (0,0,1))) -> q: angle in 0..1 rest: 0
+  animate q loop period: 1
+}

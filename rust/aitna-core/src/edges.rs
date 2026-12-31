@@ -129,20 +129,33 @@ fn outer_face(host: &Geo, nrm: Vec3, r: &Regions, mat: &Mat4) -> Vec<usize> {
     flat.into_iter().filter(|&i| at(i) > top - 1e-5 * size).collect()
 }
 
+/// `realize.py::NO_FACE`.
+const NO_FACE: &str = "E-ARG: `faces(…, normal: n)` names no face of this solid. It takes each \
+     flat face whose normal is within 15° of `n`. A curved wall has no single normal, so \
+     `normal:` does not take it";
+
 /// `realize.py::_selected_faces` — the regions a `SurfaceSel(planar)` or a
-/// `Faces` selector names, on a solid that `mat` poses. A `Faces` selector takes a
+/// `Faces` selector names, on the solid `m` that `mat` poses. A `Faces` selector takes a
 /// FAMILY, in the reference's canonical order (normal dot filter at 0.966, then a
-/// 3-decimal sort on the normal and the centre).
-fn selected_regions(sel: &Geo, r: &Regions, mat: &Mat4) -> Vec<usize> {
+/// 3-decimal sort on the normal and the centre). The filter takes a face of the SHAPE: a
+/// facet of a curved wall is a sample of the mesh, so no `normal:` names it (AF-311).
+fn selected_regions(sel: &Geo, m: &Mesh, r: &Regions, mat: &Mat4) -> Result<Vec<usize>, String> {
     let (nrm, index) = sel_normal(sel);
     if let (Geo::SurfaceSel { host: Some(host), .. }, Some(n)) = (sel, nrm) {
-        return outer_face(host, n, r, mat);
+        return Ok(outer_face(host, n, r, mat));
     }
     let mut ids: Vec<usize> = (0..r.regions.len()).collect();
     if let Some(nv) = nrm.map(|n| mat.xform_dir(n, DirLaw::Covector)) {
         if norm(nv) > 1e-9 {
             let nv = unit(nv);
-            ids.retain(|&i| dot(r.regions[i].normal, nv) > 0.966);
+            let mut facet = vec![false; r.regions.len()];
+            for (&of, curved) in r.of_tri.iter().zip(crate::shade::curved(m)) {
+                facet[of as usize] |= curved;
+            }
+            ids.retain(|&i| !facet[i] && dot(r.regions[i].normal, nv) > 0.966);
+            if ids.is_empty() {
+                return Err(NO_FACE.into());
+            }
         }
     }
     let key = |i: &usize| {
@@ -156,10 +169,10 @@ fn selected_regions(sel: &Geo, r: &Regions, mat: &Mat4) -> Vec<usize> {
         if !ids.is_empty() {
             let n = ids.len() as i64;
             let k = ((k % n) + n) % n;
-            return vec![ids[k as usize]];
+            return Ok(vec![ids[k as usize]]);
         }
     }
-    ids
+    Ok(ids)
 }
 
 /// The faces that `sel` (a `Faces` node) names, as one open surface
@@ -170,7 +183,7 @@ pub fn faces_mesh(sel: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
         return Ok(None);
     };
     let r = region::merge(&m);
-    let chosen = selected_regions(sel, &r, mat);
+    let chosen = selected_regions(sel, &m, &r, mat)?;
     let mut out = Mesh::new();
     for id in chosen {
         let mut own: HashMap<u32, u32> = HashMap::new();
@@ -185,7 +198,8 @@ pub fn faces_mesh(sel: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
 /// How many faces `sel` names: the length of `map(faces(…))`.
 pub fn face_count(sel: &Geo) -> Result<usize, String> {
     let host = face_host(sel).map(|h| crate::realize::realize_in(h, &Mat4::IDENT)).transpose()?;
-    Ok(host.flatten().map_or(0, |m| selected_regions(sel, &region::merge(&m), &Mat4::IDENT).len()))
+    let Some(m) = host.flatten() else { return Ok(0) };
+    Ok(selected_regions(sel, &m, &region::merge(&m), &Mat4::IDENT)?.len())
 }
 
 /// `realize.py::_edge_passes`.
@@ -249,7 +263,7 @@ fn raw_segments(g: &Geo, mat: &Mat4) -> Result<Vec<(Vec3, Vec3)>, String> {
             return Ok(Vec::new());
         };
         let r = region::merge(&m);
-        let chosen = selected_regions(sel, &r, mat);
+        let chosen = selected_regions(sel, &m, &r, mat)?;
         let inset: std::collections::HashSet<u32> =
             chosen.iter().map(|&i| i as u32).collect();
         // The topological boundary of the SELECTED region set: an edge with
@@ -270,13 +284,82 @@ fn raw_segments(g: &Geo, mat: &Mat4) -> Result<Vec<(Vec3, Vec3)>, String> {
         return Ok(Vec::new());
     };
     let r = region::merge(&m);
-    let mut out = Vec::new();
-    for (k, regs) in all_face_edges(&r) {
-        if edge_passes(&r, k.0, k.1, &regs, by, vecv) {
-            out.push((r.pos[k.0 as usize], r.pos[k.1 as usize]));
+    let all = all_face_edges(&r);
+    let mut pass: Vec<bool> =
+        all.iter().map(|(k, regs)| edge_passes(&r, k.0, k.1, regs, by, vecv)).collect();
+    if by != "all" {
+        whole_edges(&m, &r, &all, &mut pass);
+    }
+    let kept = all.iter().zip(pass).filter(|(_, p)| *p);
+    Ok(kept.map(|((k, _), _)| (r.pos[k.0 as usize], r.pos[k.1 as usize])).collect())
+}
+
+/// A filter takes an edge of the SHAPE whole or not at all (AF-393). A round rim is one edge,
+/// and the mesh holds it as many short segments. A few of them run along any direction in the
+/// plane of the rim, and that says nothing about the rim. So a segment passes when each
+/// segment of its edge passes. The seam between two facets of one smooth surface is no edge
+/// of the shape, and it does not pass.
+///
+/// Two segments that meet are one edge when the exact tangent goes on through the point: the
+/// tangent is the cross product of the exact normals of the two faces ([`crate::shade`]). A
+/// solid with no curved surface has no recorded normal, and each of its segments is an edge.
+/// The Python twin is `realize.py::_whole_edges`.
+fn whole_edges(m: &Mesh, r: &Regions, all: &[((u32, u32), Vec<u32>)], pass: &mut [bool]) {
+    if m.field.patches.is_empty() {
+        return;
+    }
+    let normals = crate::shade::corner_normals(m);
+    // edge -> the normals of its faces at its two ends
+    let mut faces: HashMap<(u32, u32), Vec<[Vec3; 2]>> = HashMap::new();
+    for (t, n) in r.tris.iter().zip(&normals) {
+        for i in 0..3 {
+            let (j, a, b) = ((i + 1) % 3, t[i], t[(i + 1) % 3]);
+            let (k, ends) = if a < b { ((a, b), [n[i], n[j]]) } else { ((b, a), [n[j], n[i]]) };
+            faces.entry(k).or_default().push(ends);
         }
     }
-    Ok(out)
+    // vertex -> its segments, each with the tangent that points away from the vertex
+    let mut at: HashMap<u32, Vec<(usize, Vec3)>> = HashMap::new();
+    for (i, (k, _)) in all.iter().enumerate() {
+        let chord = unit(sub(r.pos[k.1 as usize], r.pos[k.0 as usize]));
+        let [f, g] = faces[k][..] else { continue }; // the rim of an open surface
+        let t = [0, 1].map(|e| crate::shade::cross(f[e], g[e]));
+        if t.iter().all(|t| norm(*t) < crate::shade::SMOOTH_SIN) {
+            pass[i] = false; // a seam
+            continue;
+        }
+        for (e, v) in [(0, k.0), (1, k.1)] {
+            let out = if e == 0 { chord } else { chord.map(|c| -c) };
+            let d = if norm(t[e]) < crate::shade::SMOOTH_SIN { out } else { unit(t[e]) };
+            let d = if dot(d, out) < 0.0 { d.map(|c| -c) } else { d };
+            at.entry(v).or_default().push((i, d));
+        }
+    }
+    let mut edge: Vec<usize> = (0..all.len()).collect();
+    fn root(edge: &mut [usize], mut i: usize) -> usize {
+        while edge[i] != i {
+            edge[i] = edge[edge[i]];
+            i = edge[i];
+        }
+        i
+    }
+    for segs in at.values() {
+        for (n, (i, a)) in segs.iter().enumerate() {
+            for (j, b) in &segs[n + 1..] {
+                if crate::shade::smooth_join(*a, b.map(|c| -c)) {
+                    let (x, y) = (root(&mut edge, *i), root(&mut edge, *j));
+                    edge[x.max(y)] = x.min(y);
+                }
+            }
+        }
+    }
+    let mut whole = pass.to_vec();
+    for (i, p) in pass.iter().enumerate() {
+        whole[root(&mut edge, i)] &= *p;
+    }
+    for (i, p) in pass.iter_mut().enumerate() {
+        *p = whole[root(&mut edge, i)];
+    }
 }
 
 /// Join segments that share an endpoint into maximal polylines and loops — the

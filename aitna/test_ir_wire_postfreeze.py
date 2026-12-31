@@ -30,6 +30,7 @@ import sys
 from . import ast as A
 from . import ir
 from . import parser_postfreeze as PP
+from . import picks
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -730,6 +731,12 @@ ASSETS = [
         "aitna/eval/programs/dist_mark_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__dist_mark_probe.aitna",
     ),
+    # A mark stands UPRIGHT (§3.9): four picture decals on the +Y wall, where the chart runs
+    # down. Each has `tv = +Z`. With the axes of the chart the warning signs hung upside down.
+    (
+        "aitna/eval/programs/hazard_rail.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__hazard_rail.aitna",
+    ),
     # Combinator-level `facing:` — a DIRECT surface mount (`radial … on (revolve …)
     # facing:inward`) carries the side on the COMBINATOR, and `_chart_frames` threads
     # it into `surface_chart` (`evaluator.py:2695`). Pins the inward/outward/default
@@ -934,8 +941,8 @@ def _wire(rel_path: str, twin_path: str, shape_name: str | None = None):
     `source=rel_path` (repo-relative) keeps the golden portable; the twin BYTES
     at `twin_path` are what actually gets parsed + compiled."""
     src = open(os.path.join(ROOT, twin_path)).read()
-    nodes = PP.parse(src)
     bdir = os.path.dirname(os.path.abspath(os.path.join(ROOT, rel_path)))
+    nodes = picks.program(PP.parse(src), bdir)
     shapes = [n for n in nodes if isinstance(n, A.ShapeDef)]
     shape = (next(n for n in shapes if n.name == shape_name)
              if shape_name is not None else shapes[-1])
@@ -1161,11 +1168,12 @@ def check_version_gate() -> int:
     layer exact and changed the meaning of `Xf` (a `Mat4` writes its chain), so
     a 6.0 reader refuses a 5.x wire. The 7.0 release added the node `LoftN`,
     which a 6.0 reader cannot draw. The 8.0 release gave a pattern a frame, `rings`
-    and `phase`, which a 7.0 reader draws wrong. The major gate turns each into a
+    and `phase`, which a 7.0 reader draws wrong. The 9.0 release took the pose of a copy out of the
+    parts on its carriage, which an 8.0 reader rolls wrong. The major gate turns each into a
     refusal."""
     fails = 0
-    if ir.IR_MAJOR != 8 or ir.IR_MINOR != 0:
-        print(f"  FAIL  version: the shipped wire is 8.0 (patterns in a frame), "
+    if ir.IR_MAJOR != 9 or ir.IR_MINOR != 0:
+        print(f"  FAIL  version: the shipped wire is 9.0 (the travel rail of a copy), "
               f"not {ir.IR_MAJOR}.{ir.IR_MINOR}")
         fails += 1
     if any(f.name == "path" for f in dataclasses.fields(ir.JointNode)):
@@ -1175,16 +1183,17 @@ def check_version_gate() -> int:
                   {"aitna_ir": 3, "aitna_ir_minor": 2, "shape": "x", "joints": []},
                   {"aitna_ir": 4, "aitna_ir_minor": 0, "shape": "x", "joints": []},
                   {"aitna_ir": 5, "aitna_ir_minor": 0, "shape": "x", "joints": []},
-                  {"aitna_ir": 6, "aitna_ir_minor": 0, "shape": "x", "joints": []}):
+                  {"aitna_ir": 6, "aitna_ir_minor": 0, "shape": "x", "joints": []},
+                  {"aitna_ir": 8, "aitna_ir_minor": 0, "shape": "x", "joints": []}):
         try:
             ir.asset_from_json(stale)
             print(f"  FAIL  version: a v{stale['aitna_ir']}.{stale['aitna_ir_minor']} "
-                  f"wire was ACCEPTED by the v7 reader")
+                  f"wire was ACCEPTED by the v9 reader")
             fails += 1
         except ValueError:
             pass
     if not fails:
-        print("  ok    version: wire 7.0, `path` gone, a v2 to v6 wire is refused")
+        print("  ok    version: wire 9.0, `path` gone, an older wire is refused")
     return fails
 
 

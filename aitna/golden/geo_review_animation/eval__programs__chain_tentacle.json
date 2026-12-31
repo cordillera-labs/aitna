@@ -1,5 +1,46 @@
 {
-  "advisories": [],
+  "advisories": [
+    {
+      "code": "W-CLASH",
+      "depth": 0.0135104,
+      "parts": [
+        "arm__0__link",
+        "arm__1__link"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.021791,
+      "parts": [
+        "arm__1__link",
+        "arm__2__link"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.022692,
+      "parts": [
+        "arm__2__link",
+        "arm__3__link"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.0160693,
+      "parts": [
+        "arm__3__link",
+        "arm__4__link"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    }
+  ],
   "eval_skips": [],
   "islands": 6,
   "ok": true,

@@ -1,5 +1,5 @@
 {
-  "aitna_ir": 8,
+  "aitna_ir": 9,
   "aitna_ir_minor": 0,
   "anchors": [
     {
@@ -171,6 +171,7 @@
         "flow": null,
         "flow_width": null,
         "ior": null,
+        "label": "plating",
         "metallic": 0.9,
         "mid": "m0",
         "name": null,
@@ -214,6 +215,7 @@
         "flow": null,
         "flow_width": null,
         "ior": null,
+        "label": "paint",
         "metallic": 0.2,
         "mid": "m1",
         "name": null,

@@ -64,22 +64,24 @@ const emit = (events, type, payload) => { try { events?.[type]?.(payload); } cat
  * @param {Array} o.messages  the LIVE conversation array — mutated in place, so
  *   an interrupted turn leaves a resumable history behind
  * @param {object} o.host  the tool host (see `tools.js`)
+ * @param {Array} [o.tools]  the tools that the model sees
  * @param {object} [o.limits]
  * @param {AbortSignal} [o.signal]  aborts the fetch AND the next tool boundary
  * @param {object} [o.events]  { assistant, tool, usage, error }
  * @param {object} [o.budget]  { usd, input, output } carried across turns
+ * @param {function} [o.spent]  money that others spent under the same hard stop, in USD
  * @returns {Promise<{stop, budget, steps, toolCalls}>}
  */
 export async function runAgentTurn({
   provider, fetchImpl, system, messages, host,
-  limits = {}, signal, events = {}, budget = { usd: 0, input: 0, output: 0 },
+  limits = {}, signal, events = {}, budget = { usd: 0, input: 0, output: 0 }, spent = () => 0,
+  tools = TOOL_SPECS,
 }) {
   const cfg = {
     ...DEFAULT_LIMITS,
     ...(provider.maxTokens ? { maxTokens: provider.maxTokens } : {}),
     ...limits,
   };
-  const tools = TOOL_SPECS;
   let steps = 0;
   let toolCalls = 0;
 
@@ -91,7 +93,7 @@ export async function runAgentTurn({
   for (;;) {
     if (signal?.aborted) return finish(STOP_REASONS.INTERRUPTED);
     if (steps >= cfg.maxSteps) return finish(STOP_REASONS.STEP_CEILING);
-    if (budget.usd >= cfg.hardStopUsd) return finish(STOP_REASONS.HARD_STOP);
+    if (budget.usd + spent() >= cfg.hardStopUsd) return finish(STOP_REASONS.HARD_STOP);
     steps += 1;
 
     const { url, headers, body } = provider.buildRequest({

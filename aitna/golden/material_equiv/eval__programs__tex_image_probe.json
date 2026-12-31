@@ -8,7 +8,7 @@
         {
           "area": 0.239999992,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "tiled_tex",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -47,7 +47,7 @@
         {
           "area": 0.240000004,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "panel_tex",
           "pbr": {
             "alpha": 1.0,
             "base_color": {

@@ -1,0 +1,4 @@
+s = shape {
+  part a = ring(count: -3, radius: 1) of { cube(0.1) }
+  part b = map(2 - 4) of { i: index -> cube(i) }
+}

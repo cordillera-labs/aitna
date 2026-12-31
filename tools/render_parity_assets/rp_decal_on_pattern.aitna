@@ -1,0 +1,31 @@
+# Render-parity probe: a decal on a face whose colour is a texture (AF-391). The face keeps its
+# pattern round the decal: noise on a flat face with two decals, a wave and a mixed colour on a
+# wall, and a pattern that reads the chart of the wall.
+let tones = [(0.02, 0.1, 0.4), (0.24, 0.07, 0.02)]
+let paint: Material = material(base_colour: (0.8, 0.5, 0.01))
+let rust: Texture = texture(pattern: noise, pitch: 0.04, range: (0, 1))
+rp_decal_on_pattern = shape {
+  part slab = quad(0.3, 0.3) |> extrude(0.1)
+  surface top = planar(normal: (0, 0, 1)) on slab
+  surface sign = quad(0.1, 0.07) on top @ (70%, 50%)
+  surface dot = disc(0.03) on top @ (25%, 50%)
+  finish slab with: texture(pattern: noise, pitch: 0.05, colours: tones)
+  finish sign with: paint
+  finish dot with: material(base_colour: (0.8, 0.02, 0.01))
+
+  part post = cyl(0.1, 0.26) |> move((0.35, 0, 0))
+  surface post_sign = quad(0.12, 0.08) on (cylindrical on post) @ (75%, 50%)
+  finish post with: texture(pattern: wave, pitch: 0.03, colours: tones)
+  finish post_sign with: paint
+
+  part drum = cyl(0.1, 0.26) |> move((0, 0.35, 0))
+  surface drum_sign = quad(0.12, 0.08) on (cylindrical on drum) @ (75%, 50%)
+  finish drum with: material(base_colour: mix((0.02, 0.1, 0.4), (0.3, 0.08, 0.02), mask: rust), roughness: remap(rust, 0.3, 0.9))
+  finish drum_sign with: paint
+
+  part tile = cyl(0.1, 0.26) |> move((0.35, 0.35, 0))
+  surface wall = cylindrical on tile
+  surface tile_sign = quad(0.12, 0.08) on wall @ (75%, 50%)
+  finish wall with: texture(pattern: noise, scale: 12, colours: tones) uv: chart
+  finish tile_sign with: paint
+}

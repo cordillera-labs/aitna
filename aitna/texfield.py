@@ -551,6 +551,33 @@ def framed_coord(o, spec, p, lo, span):
     return out
 
 
+# A face lies ACROSS a lattice axis when its unit normal has this length along the axis, and
+# the step from a face into the body, in cells (`texbake::ACROSS`, `texbake::INSIDE`).
+ACROSS, INSIDE = 1.0 - 1e-6, 1e-3
+
+
+def on_flat_face(o, spec, q, n):
+    """The kernel coordinate `q` of a `checker`, a `grid` or a `dots` on a face with the
+    outward unit normal `n` in texture space (`texbake::on_flat_face`, op-sem "A face
+    across the cells").
+
+    A flat face can lie across a lattice axis, at any height of a cell. It then reads the
+    MIDDLE of the cell on its inner side: along that axis the cell has no line there, all
+    its dots, and no border that the rounding decides. Another face keeps `q`. A zero `n`
+    is a sample with no face."""
+    if spec["kind"] not in ("checker", "grid", "dots", "missing_texture"):
+        return q
+    _, z, y = spec.get("frame") or DEFAULT_FRAME
+    x = (y[1] * z[2] - y[2] * z[1], y[2] * z[0] - y[0] * z[2], y[0] * z[1] - y[1] * z[0])
+    out = []
+    for v, a in zip(q, (x, y, z)):
+        along = a[0] * n[0] + a[1] * n[1] + a[2] * n[2]
+        step = o.select(along < 0.0, -INSIDE, INSIDE)
+        mid = o.floor(v + LATTICE_OFFSET - step) + 0.5 - LATTICE_OFFSET
+        out.append(o.select(_abs(o, along) < ACROSS, v, mid))
+    return out
+
+
 def saw(o, t):
     """The field of `rings` at `t` rings: 0 at the start of a ring, up to 1 at its end
     (`texbake::saw`)."""
@@ -598,21 +625,30 @@ def sample3(o, spec, q, phase=0.0):
 # ============================================================= the leaf spec ==
 
 # kind → (cells per tile, lattice period): `texbake::metric_tile`'s table.
+# The length of one `wave` band at scale 1: `1 / WAVE_CYCLES`.
+WAVE_SCALE = PI * PI / 10.0
+
 METRIC_TILE = {"checker": (2.0, 0), "grid": (1.0, 0), "dots": (8.0, 8),
                "voronoi": (8.0, 8), "noise": (8.0, 8),
-               "wave": (math.pi * math.pi / 10.0, 0)}
+               "wave": (WAVE_SCALE, 0)}
+
+
+def pitch_scale(pattern: str, pitch: float) -> float:
+    """The `scale` of a `pitch:` leaf, so that the pattern repeats each `pitch` metres
+    (`texbake::pitch_scale`). A `wave` of scale 1 has a band of `WAVE_SCALE` units (AF-293)."""
+    return (WAVE_SCALE if pattern == "wave" else 1.0) / max(float(pitch), 1e-6)
 
 
 def spec_of(tdef: dict, metric: bool = True) -> dict:
     """A `TextureDef` wire record reduced to what a kernel reads —
     `texbake::spec_from_def`. `metric=False` is `region_spec_from_def`: a
-    `pitch:` leaf is `1 / pitch` repeats over the region, with no seamless tile.
+    `pitch:` leaf is one repeat each `pitch` over the region, with no seamless tile.
     The key `metric` is true for a `pitch:` leaf: its SOLID reading is metric.
     An image leaf gives the loud magenta marker (the caller filters out an image
     that loads)."""
     pitch = tdef.get("pitch")
     if pitch:
-        scale = 1.0 / max(float(pitch), 1e-6)
+        scale = pitch_scale(tdef.get("pattern"), pitch)
     else:
         scale = max(float(tdef.get("scale") or 1.0), 1e-4)
     colors = [list(map(float, c)) for c in (tdef.get("colours") or []) if c]
@@ -638,7 +674,8 @@ def spec_of(tdef: dict, metric: bool = True) -> dict:
     period, tile_m = 0, None
     if pitch and metric and pat in METRIC_TILE:
         scale, period = METRIC_TILE[pat]
-        tile_m = scale * max(float(pitch), 1e-6)
+        # one band of a `wave` is one pitch
+        tile_m = (1.0 if pat == "wave" else scale) * max(float(pitch), 1e-6)
     return {"kind": pat, "scale": scale, "base": base, "accent": accent,
             "two_tone": two_tone, "range": rng, "period": period, "tile_m": tile_m,
             "metric": bool(pitch), "frame": tdef.get("frame"),
@@ -781,9 +818,10 @@ class Sample:
 
     `uv`     the image coordinate: column `uv[0]·W`, row `uv[1]·H` from the top.
     `puv`    the 2-D reading's coordinate of a procedural leaf.
-    `solid`  `(p, lo, span)` for the SOLID reading of a procedural leaf (the
-             texture-space point and the part's texture-space bounding box), or
-             None for the 2-D reading."""
+    `solid`  `(p, lo, span, n)` for the SOLID reading of a procedural leaf (the
+             texture-space point, the part's texture-space bounding box, and the
+             outward unit normal of the face there, zero for no face), or None for
+             the 2-D reading."""
 
     __slots__ = ("uv", "puv", "solid")
 
@@ -805,8 +843,9 @@ def sample_at(o, node, s: Sample):
         if k == "phase":
             by, node = luminance(sample_at(o, node[2], s)), node[1]
         if s.solid is not None:
-            p, lo, span = s.solid
-            return sample3(o, node[1], solid_coord(o, node[1], p, lo, span), by)
+            p, lo, span, n = s.solid
+            q = solid_coord(o, node[1], p, lo, span)
+            return sample3(o, node[1], on_flat_face(o, node[1], q, n), by)
         return sample2(o, node[1], s.puv[0], s.puv[1], by)
     if k == "image":
         return node[1].sample_with(o, node[2], s.uv[0], s.uv[1])
@@ -840,3 +879,39 @@ def reads(node, solid: bool) -> frozenset:
     if k == "image":
         return frozenset(["chart"])
     return frozenset().union(*(reads(c, solid) for c in node[1:] if isinstance(c, tuple)))
+
+
+def _nodes(n):
+    yield n
+    for c in n[1:]:
+        if isinstance(c, tuple):
+            yield from _nodes(c)
+
+
+def folded(n):
+    """The tree without the parts that a constant removes: `0 · t` is 0, `1 · t` and `t ± 0` are
+    `t`, a `mix` by the constant 0 is its first end, and an operation on constants is a constant
+    (`texbake::TexNode::folded`). No sample changes, and a pattern that no sample can show
+    costs no raster (AF-362)."""
+    if n[0] in ("const", "leaf", "image"):
+        return n
+
+    def const(x, v):
+        return x[0] == "const" and list(x[1]) == [v] * 3
+    n = tuple(folded(x) if isinstance(x, tuple) else x for x in n)
+    op, a, b = n[0], n[1], n[2]
+    if op == "mix" and const(n[3], 0.0):
+        return a
+    if op == "mul":
+        if const(a, 0.0) or const(b, 0.0):
+            return ("const", [0.0] * 3)
+        if const(a, 1.0) or const(b, 1.0):
+            return b if const(a, 1.0) else a
+    if op == "add" and (const(a, 0.0) or const(b, 0.0)):
+        return b if const(a, 0.0) else a
+    if op in ("sub", "phase") and const(b, 0.0):
+        return a
+    if any(x[0] in ("leaf", "image") for x in _nodes(n)):
+        return n
+    s = Sample((0.0, 0.0), (0.0, 0.0))
+    return ("const", [float(c) for c in sample_at(SCALAR, n, s)])

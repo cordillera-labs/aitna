@@ -116,6 +116,48 @@ pub fn copies_over(head: &str, counts: &[f64]) -> Option<String> {
 }
 
 /// [`copies_over`] as a result, for an evaluator.
+/// `vocab.ORGANIC_CELLS`: the settings of `dist: voronoi` and `dist: poisson`.
+pub(crate) const ORGANIC_CELLS: [&str; 2] = ["count", "seed"];
+
+/// The `dist:` of a `fracture` or a `panel` that does not write it (`vocab.py::cell_dist`).
+pub(crate) fn cell_dist(named: &[(String, crate::ast::Expr)]) -> &'static str {
+    if named.iter().any(|(k, _)| ORGANIC_CELLS.contains(&k.as_str())) { "voronoi" } else { "grid" }
+}
+
+/// The parts that the target of a `break` names, or `None` (`vocab.py::break_names`).
+pub(crate) fn break_names(target: &crate::ast::Expr, parts: &[&str]) -> Option<Vec<String>> {
+    use crate::ast::ExprKind;
+    let name = |e: &crate::ast::Expr| match &e.kind {
+        ExprKind::Name(n) if parts.contains(&n.as_str()) => Some(n.clone()),
+        _ => None,
+    };
+    let names: Vec<String> = match &target.kind {
+        ExprKind::Name(n) if n == "all" && !parts.contains(&"all") => parts.iter().map(|p| p.to_string()).collect(),
+        ExprKind::List(items) => items.iter().map(name).collect::<Option<_>>()?,
+        _ => vec![name(target)?],
+    };
+    (!names.is_empty()).then_some(names)
+}
+
+/// The texts of the errors of `break` (`vocab.py`).
+pub(crate) const BREAK_SYNTAX: &str =
+    "a `break` names its parts and its cracks: `break crate with: fracture(count: 20, seed: 3)`";
+pub(crate) const BREAK_FORM: &str = "a `break` takes parts of this shape and its cracks: \
+     `break crate with: fracture(count: 20)`, `break [board, inlay] with: fracture(…)` or `break all with: fracture(…)`";
+pub(crate) const MAP_OF_PIECES: &str = "the pieces of a `fracture` exist only in the mesh, so `map` cannot give you \
+     each one. For pieces that a game can move, write `break <part> with: fracture(…)`";
+pub(crate) fn break_twice(part: &str) -> String {
+    format!("part `{part}` breaks two times. Its pieces come from one set of cracks: name it once")
+}
+pub(crate) fn break_joint(parts: &[String]) -> String {
+    let parts: Vec<String> = parts.iter().map(|p| format!("`{p}`")).collect();
+    format!(
+        "a `break` holds parts that move against each other ({}), and one piece cannot do that. \
+         Write a `break` for each of them",
+        parts.join(", ")
+    )
+}
+
 pub fn check_copies(head: &str, counts: &[i64]) -> Result<(), String> {
     let counts: Vec<f64> = counts.iter().map(|&c| c as f64).collect();
     copies_over(head, &counts).map_or(Ok(()), |m| Err(format!("E-ARG: {m}")))
@@ -133,10 +175,14 @@ pub fn check_nested_copies(head: &str, total: usize) -> Result<(), String> {
     ))
 }
 
-/// The message for the retired head `skin` (`vocab.py::SKIN_RETIRED`).
-pub const SKIN_RETIRED: &str = "`skin` is retired: `loft([a, b, c])` makes one smooth surface \
-                                through its sections, and `ruled: true` joins them with \
-                                straight walls";
+/// The message for a retired head, `skin` or `field` (`vocab.py::RETIRED`).
+pub fn retired(head: &str) -> &'static str {
+    if head == "field" {
+        return "remove `field(…)`: every solid has a distance now";
+    }
+    "`skin` is retired: `loft([a, b, c])` makes one smooth surface through its sections, and \
+     `ruled: true` joins them with straight walls"
+}
 
 /// The E-SORT text for `of [link(), cube(0.1)]` (`vocab.py::MIXED_CYCLE`, AF-231).
 pub const MIXED_CYCLE: &str = "`of [ … ]` has a shape and plain geometry in one list, and a plain \

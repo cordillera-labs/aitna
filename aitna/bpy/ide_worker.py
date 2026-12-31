@@ -33,6 +33,7 @@ from aitna.parser_postfreeze import parse  # noqa: E402
 from aitna import ast as A                           # noqa: E402
 from aitna import ir as AIR                          # noqa: E402
 from aitna import modules as MOD                     # noqa: E402
+from aitna import picks as PK                       # noqa: E402
 from aitna.bpy import render as RD                   # noqa: E402
 from aitna.bpy import export as EX                   # noqa: E402
 
@@ -55,6 +56,14 @@ def _pick_shape(nodes, src, want):
     return next((n for n in shapes if n.name == stem), shapes[-1])
 
 
+def _program(text, src, job):
+    """`(program, shape, numbers)` of a job, with its picks in place (`aitna/picks.py`)."""
+    nodes = parse(text)
+    name = _pick_shape(nodes, src, job.get("shape")).name
+    nodes, numbers = PK.prepare(nodes, RD.BASE_DIR, name, job.get("params"))
+    return nodes, _pick_shape(nodes, src, name), numbers
+
+
 def run_synth(job):
     """`op:synthesize` — the face-paint reverse lookup. Given a world hit point on a
     part, return the ranked candidate selectors (synth.synthesize does its own eval +
@@ -65,13 +74,12 @@ def run_synth(job):
     RD.BASE_DIR = os.path.dirname(os.path.abspath(src))
     with MOD.source_overlays(job.get("overlay_root") or RD.BASE_DIR,
                              job.get("overlays") or {}):
-        nodes = parse(open(src).read())
+        nodes, sd, params = _program(open(src).read(), src, job)
         RD.PROGRAM = nodes
-        sd = _pick_shape(nodes, src, job.get("shape"))
         RD.MAIN_SHAPE = sd.name
         normal = job.get("normal")
         cands = SY.synthesize(
-            sd, job.get("params") or {}, job["part"], tuple(job["point"]),
+            sd, params, job["part"], tuple(job["point"]),
             normal=tuple(normal) if normal else None,
             program=nodes, base_dir=RD.BASE_DIR)
     return {"ok": True, "shape": sd.name, "candidates": cands,
@@ -87,9 +95,8 @@ def run_job(job):
     with MOD.source_overlays(job.get("overlay_root") or RD.BASE_DIR,
                              job.get("overlays") or {}):
         src_text = open(src).read()
-        nodes = parse(src_text)
+        nodes, sd, params = _program(src_text, src, job)
         RD.PROGRAM = nodes
-        sd = _pick_shape(nodes, src, job.get("shape"))
         RD.MAIN_SHAPE = sd.name
         geo_tier = job.get("geo_tier") or "standard"
         if geo_tier not in ("standard", "animation", "mechanism"):
@@ -98,13 +105,13 @@ def run_job(job):
         # W-DETACH builds the model once for each sample, so it runs before the
         # build that this job keeps.
         detached = ([] if geo_tier == "standard" else RD.unsuppressed(
-            RD.detach_advisories(sd, nodes, job.get("params")), src_text))
+            RD.detach_advisories(sd, nodes, params), src_text))
         RD.clear_scene()
-        objs, _rig = RD.build(nodes, job.get("params") or {})
+        objs, _rig = RD.build(nodes, params)
         # this build's silently-dropped parts (build() clears EVAL_SKIPS at its start,
         # then populates it) — capture before compile_ir runs its own eval pass.
         build_skips = list(RD.E.EVAL_SKIPS)
-        asset = AIR.compile_ir(sd, dict(job.get("params") or {}), program=nodes,
+        asset = AIR.compile_ir(sd, dict(params), program=nodes,
                                base_dir=RD.BASE_DIR, source=src)
     flat_to_id = {AIR.flat_name(p.id): p.id for p in asset.parts}
     for obj in objs:

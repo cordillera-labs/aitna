@@ -5,7 +5,8 @@
  * A PAGE MUST SCROLL THROUGH THE ELEMENT. The wheel zooms only with ctrl (a pinch on a
  * touchpad arrives so) or after a click, until the pointer leaves. On a touch screen a
  * vertical move scrolls the page, a horizontal move turns the model, and two fingers
- * zoom after a tap.
+ * zoom after a tap. With `own` the page scrolls beside the picture (`style.js`), so the picture takes
+ * each finger: one finger turns the model both ways, and two fingers zoom at once.
  */
 const POLAR = [0.12, 1.62];          // from almost above to just under the horizon
 const ZOOM = [0.6, 5];
@@ -60,15 +61,18 @@ export class Orbit {
   }
 }
 
-/** Connect the input of `el` to `orbit`. `still()` is true when motion must stop at once. */
-export function bindInput(el, orbit, { still = () => false, signal } = {}) {
+/**
+ * Connect the input of `el` to `orbit`. `still()` is true when motion must stop at once. With `always` the wheel
+ * zooms with no click before it: a dialog has no page to scroll. `press()` is a click with no drag.
+ */
+export function bindInput(el, orbit, { still = () => false, always = false, own = false, press, signal } = {}) {
   const fingers = new Map();
-  let engaged = false;
+  let engaged = always;
   let moved = 0;
   let spread = 0;
   let stamp = 0;
   const on = (type, fn, options) => el.addEventListener(type, fn, { signal, ...options });
-  const engage = (value) => { engaged = value; el.classList.toggle("engaged", value); };
+  const engage = (value) => { engaged = always || value; el.classList.toggle("engaged", value); };
   const gap = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
 
   on("pointerdown", (e) => {
@@ -90,7 +94,7 @@ export function bindInput(el, orbit, { still = () => false, signal } = {}) {
     moved += Math.abs(dx) + Math.abs(dy);
     if (fingers.size > 1) {
       const now = gap();
-      if (engaged && spread) orbit.zoomBy(now / spread);
+      if ((engaged || own) && spread) orbit.zoomBy(now / spread);
       spread = now;
       return;
     }
@@ -102,7 +106,7 @@ export function bindInput(el, orbit, { still = () => false, signal } = {}) {
   const end = (e) => {
     if (!fingers.delete(e.pointerId) || fingers.size) return;
     orbit.held = false;
-    if (e.type === "pointerup" && moved < 5) engage(true);
+    if (e.type === "pointerup" && moved < 5) { engage(true); press?.(); }
     if (still() || e.timeStamp - stamp > 80) orbit.speed = 0;
     orbit.speed = clamp(orbit.speed, [-4, 4]);
     orbit.changed();
@@ -117,7 +121,7 @@ export function bindInput(el, orbit, { still = () => false, signal } = {}) {
     const pixels = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
     orbit.zoomBy(Math.exp(-pixels * (e.ctrlKey ? 0.01 : 0.0015)));
   }, { passive: false });
-  on("dblclick", () => orbit.reset());
+  if (!press) on("dblclick", () => orbit.reset());
   on("keydown", (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const step = 24;
@@ -125,7 +129,7 @@ export function bindInput(el, orbit, { still = () => false, signal } = {}) {
       ArrowLeft: () => orbit.turn(-step, 0), ArrowRight: () => orbit.turn(step, 0),
       ArrowUp: () => orbit.turn(0, -step), ArrowDown: () => orbit.turn(0, step),
       "+": () => orbit.zoomBy(1.15), "=": () => orbit.zoomBy(1.15), "-": () => orbit.zoomBy(1 / 1.15),
-      0: () => orbit.reset(),
+      0: () => orbit.reset(), Enter: press,
     }[e.key];
     if (!act) return;
     e.preventDefault();

@@ -8,7 +8,7 @@
         {
           "area": 0.500000008,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "gate_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 0.76800006,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "duct_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

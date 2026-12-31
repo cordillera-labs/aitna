@@ -8,7 +8,7 @@
         {
           "area": 0.328174698,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "head_dark",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 0.0113658744,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "head_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -58,7 +58,7 @@
         {
           "area": 0.798040524,
           "area_fraction": 0.793290486,
-          "name": "aitna_finish.002",
+          "name": "head_paint",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -89,7 +89,7 @@
         {
           "area": 0.186927144,
           "area_fraction": 0.18581453,
-          "name": "aitna_finish",
+          "name": "head_dark",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -109,7 +109,7 @@
         {
           "area": 0.0153411291,
           "area_fraction": 0.0152498168,
-          "name": "aitna_finish.004",
+          "name": "coated_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -129,7 +129,7 @@
         {
           "area": 0.00521781481,
           "area_fraction": 0.00518675771,
-          "name": "aitna_finish.005",
+          "name": "thermal_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -149,7 +149,7 @@
         {
           "area": 0.000461154293,
           "area_fraction": 0.000458409444,
-          "name": "aitna_finish.006",
+          "name": "ready_lamp",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -178,7 +178,7 @@
         {
           "area": 0.429726535,
           "area_fraction": 0.902215147,
-          "name": "aitna_finish.002",
+          "name": "head_paint",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -209,7 +209,7 @@
         {
           "area": 0.0358933021,
           "area_fraction": 0.0753583457,
-          "name": "aitna_finish",
+          "name": "head_dark",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -229,7 +229,7 @@
         {
           "area": 0.010681782,
           "area_fraction": 0.0224265078,
-          "name": "aitna_finish.003",
+          "name": "head_accent",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

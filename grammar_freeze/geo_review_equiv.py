@@ -101,12 +101,9 @@ Compared: the set of `(code, sorted part names)` per asset, for the ported codes
 That is the advisory's whole observable claim — which rule fired, about which
 parts.
 
-`W-OVERLAP` is the one code whose advisory is not one claim. The reference emits
-a SINGLE row whose part list is the union of every interpenetrating PAIR, so the
-union would call two implementations equal that name different pairs. Both sides
-therefore carry the pair set as evidence (`pairs` in the golden,
-`overlap_pairs` in the Rust envelope) and `adv_rows` expands it into ONE GRADED
-ROW PER PAIR. The DEPTH is not graded: the reference probes area-weighted
+`W-OVERLAP` is one row for each interpenetrating PAIR on both sides, with the depth
+as evidence (`pairs` in the golden, `overlap_pairs` in the Rust envelope). The DEPTH
+is not graded: the reference probes area-weighted
 Blender POLYGONS and the port welded TRIANGLES, so the two numbers agree in
 magnitude and not to the last digit. The run reports their spread
 (`overlap_depth_logged`, and the ratio band in the matrix) the way it reports the
@@ -134,9 +131,9 @@ SUPPRESSION
 -----------
 The golden holds the RAW rule: `tools/dump_review.py` asks `geo_review` for the
 review with an empty source text, so no `# aitna-ignore` directive applies, and
-records each advisory's suppression verdict beside it. The Rust review has no
-suppression scanner yet, so the differential grades the raw rule on both sides.
-When the scanner lands, the golden already carries the answer to grade it with.
+records each advisory's suppression verdict beside it. The Rust review sends the
+rows that a directive covers in its own field, `silenced`. So the differential grades
+the raw rule on both sides, and then the suppressed subset by itself.
 """
 from __future__ import annotations
 
@@ -176,10 +173,10 @@ TIERS = ("standard", "animation", "mechanism")
 
 # The codes the port implements at the standard rung. Grow it in the commit that
 # ports the code — never to make a red run green.
-STANDARD_CODES = ("W-EMPTY", "W-FLOAT", "W-ZFIGHT", "I-SEAT-APPROX", "W-LOFT-CROSS", "W-SEAT",
-                  "W-CUT-WIDE", "W-CUT-MISS",
+STANDARD_CODES = ("W-EMPTY", "W-FLOAT", "W-ZFIGHT", "I-SEAT-APPROX", "W-LOFT-CROSS", "W-RAIL-SCALE", "W-SEAT",
+                  "W-CUT-WIDE", "W-CUT-NARROW", "W-CUT-MISS",
                   "E-DROP", "W-FINISH-EMPTY", "W-FINISH-AMBIGUOUS", "I-CARRY",
-                  "W-DECAL-DIST-CYL")
+                  "W-DECAL-DIST-CYL", "W-IGNORE")
 
 # What the animation rung ADDS. The reference runs these six from `animation`
 # up, so only the animation tree can grade them.
@@ -266,9 +263,10 @@ NO_SHAPE = "no top-level shape (a library module)"
 
 BLENDER = os.environ.get("BLENDER", "blender")
 # The longest time without a record before the bake stops an asset. The mechanism tier builds
-# the parts again at each size of the sweep: `octopod_strider` takes 47 min (AF-255).
+# the parts again at each size of the sweep: `octopod_strider` takes 47 min (AF-255). The animation
+# tier of `strike_craft` is longer than 900 s too.
 _ASSET_STALL = 900.0
-_ASSET_STALL_AT = {"mechanism": 7200.0}
+_ASSET_STALL_AT = {"animation": 7200.0, "mechanism": 7200.0}
 _POLL = 2.0
 _CHUNK = 25          # assets per Blender process — `mesh_equiv.run_bake`'s reason
 
@@ -330,6 +328,16 @@ DIVERGENCE_REASONS = {
         "the filters AGREE, where `tangency` is two filters disagreeing about "
         "parts that only touch. The exit is an exact intersection-volume test, "
         "not a bigger probe budget.",
+    "twisted-panel":
+        "a panel of a `loft` with four corners that are not in one plane is two "
+        "triangles in a mesh, and the choice of the diagonal moves the surface. "
+        "A skin and its core share the panel. The reference keeps it as one "
+        "polygon, a boolean cuts the polygon of the skin only, and then the two "
+        "parts use different diagonals, so they cross. The port splits the panel "
+        "before each boolean, so both parts have the same triangles and only "
+        "touch, which is what the source denotes. Measured on `strike_craft` "
+        "(2026-12-30): the diagonals of a panel of `cores` are up to 0.01076 "
+        "apart, and the reference reads overlaps of 0.00923, 0.00333 and 0.00243.",
     "near-tie":
         "the two kernels place one deciding feature within a few parts in 1e9 "
         "of a threshold, and the rule is an ALL or an ANY quantifier over "
@@ -466,10 +474,10 @@ DIVERGENCE_REASONS = {
 HELD_WHEN_SILENT = {"shared-false-negative"}
 
 _KNOWN_STANDARD: dict[tuple[str, str, tuple[str, ...]], str] = {
-    # IR 6.0 (plan section J.7): rows 1 to 4 (`conveyor_straight` rollers, the
-    # three `conveyor_tee` cleat pairs) were 5.x path noise, now correct, and
-    # their pins are gone. Rows 5 to 8 (`truss_probe`) are WRONG on both sides,
-    # so they stay, as `shared-false-negative`. Rows 9 and 10 are new.
+    # `truss_probe` is WRONG on both sides, so its rows stay, as
+    # `shared-false-negative`. The 12 other `W-ZFIGHT` rows left the table on
+    # 2026-12-31, when the port began to read the faces in float32, as the GLB holds
+    # them (DECISIONS, "`W-ZFIGHT` reads the numbers that the file holds").
     ('aitna/eval/programs/truss_probe.aitna', 'W-ZFIGHT', ('a_default', 'b_cyl')):
         'shared-false-negative',
     ('aitna/eval/programs/truss_probe.aitna', 'W-ZFIGHT', ('a_default', 'c_unknown')):
@@ -478,36 +486,6 @@ _KNOWN_STANDARD: dict[tuple[str, str, tuple[str, ...]], str] = {
         'shared-false-negative',
     ('aitna/eval/programs/truss_probe.aitna', 'W-ZFIGHT', ('c_unknown', 'd_bare')):
         'shared-false-negative',
-    ('aitna/eval/programs/bench_grinder.aitna', 'W-ZFIGHT', ('spindle', 'wheel')):
-        'vertex-rounding',
-    ('aitna/eval/programs/align_probe.aitna', 'W-ZFIGHT', ('stud_centred', 'stud_flat')):
-        'f64-exactness',
-    ('aitna/eval/programs/sphere_grid_probe.aitna', 'W-ZFIGHT', ('grid_studs__10__stud', 'grid_studs__11__stud')):
-        'f64-exactness',
-    ('aitna/eval/programs/sphere_grid_probe.aitna', 'W-ZFIGHT', ('grid_studs__10__stud', 'grid_studs__8__stud')):
-        'f64-exactness',
-    ('aitna/eval/programs/sphere_grid_probe.aitna', 'W-ZFIGHT', ('grid_studs__10__stud', 'grid_studs__9__stud')):
-        'f64-exactness',
-    ('aitna/eval/programs/sphere_grid_probe.aitna', 'W-ZFIGHT', ('grid_studs__11__stud', 'grid_studs__8__stud')):
-        'f64-exactness',
-    ('aitna/eval/programs/sphere_grid_probe.aitna', 'W-ZFIGHT', ('grid_studs__8__stud', 'grid_studs__9__stud')):
-        'f64-exactness',
-    ('aitna/eval/programs/strider_mech.aitna', 'W-ZFIGHT', ('legs__0__shin', 'legs__0__shin_bone')):
-        'f64-exactness',
-    ('aitna/eval/programs/strider_mech.aitna', 'W-ZFIGHT', ('legs__1__shin', 'legs__1__shin_bone')):
-        'f64-exactness',
-    ('aitna/eval/programs/booster_tile.aitna', 'W-ZFIGHT', ('base_plate', 'border_recess')):
-        'mixed-precision',
-    # z = 0.92: reference 0.9200000166893005 on both parts; port
-    # 0.9200000166893005 on the union `post_*` and 0.92 on the group `clamps`.
-    ('aitna/eval/programs/draped_cable.aitna', 'W-ZFIGHT', ('clamps', 'post_left')):
-        'mixed-precision',
-    ('aitna/eval/programs/draped_cable.aitna', 'W-ZFIGHT', ('clamps', 'post_right')):
-        'mixed-precision',
-    # `iris_hatch` (`blade_ring`, `rim`) and `tower_crane` (`base_static`) left
-    # this table 2026-10-22: both were realizer defects, now fixed (RESEARCH, "A
-    # noise edge in a 2-D boolean"; "A `weld` that is a boolean operand ...").
-    # `gantry_arm` (`rail_track`) left it 2026-12-28: the rail stands on the ground.
 }
 
 # The rows the ANIMATION rung adds. A pin table is per RUNG, because a pin that
@@ -543,6 +521,12 @@ _KNOWN_ANIMATION_ONLY: dict[tuple[str, str, tuple[str, ...]], str] = {
     # the port. RESEARCH carries the measurement.
     ('aitna/eval/programs/spaceship_patrol.aitna', 'I-CARRY', ('gun__base',)):
         'f64-exactness',
+    ('aitna/gallery/strike_craft.aitna', 'W-OVERLAP', ('cores', 'patch')):
+        'twisted-panel',
+    ('aitna/gallery/strike_craft.aitna', 'W-OVERLAP', ('cores', 'tiles')):
+        'twisted-panel',
+    ('aitna/gallery/strike_craft.aitna', 'W-OVERLAP', ('cores', 'tiles_new')):
+        'twisted-panel',
 }
 
 # Rows of `_KNOWN_STANDARD` the animation rung does NOT observe. A rung is a
@@ -1016,20 +1000,9 @@ def _parse_review_ndjson(lines) -> dict:
 def adv_rows(advisories) -> list:
     """One row per CLAIM: `(code, sorted part names)`.
 
-    Every code claims one thing about one part set, EXCEPT `W-OVERLAP`: its
-    single advisory names the union of every interpenetrating pair, and the pair
-    set is the claim. A row carrying `pairs` therefore expands into one row per
-    pair. An advisory with no `pairs` column (a golden baked before it existed)
-    falls back to the union, which grades the part set alone.
+    Every code claims one thing about one part set.
     """
-    out = []
-    for a in advisories:
-        pairs = a.get("pairs")
-        if a["code"] == "W-OVERLAP" and pairs:
-            out.extend(("W-OVERLAP", tuple(sorted(pr[:2]))) for pr in pairs)
-        else:
-            out.append((a["code"], tuple(sorted(a.get("parts", [])))))
-    return out
+    return [(a["code"], tuple(sorted(a.get("parts", [])))) for a in advisories]
 
 
 def adv_set(advisories, codes=None) -> set:
@@ -1041,14 +1014,14 @@ def adv_set(advisories, codes=None) -> set:
 
 
 def port_advisories(env: dict) -> list:
-    """The PORT's advisory list in the shape `adv_set` reads. `W-OVERLAP`'s pair
-    set rides the envelope's own `overlap_pairs` column rather than the advisory,
+    """The PORT's advisory list in the shape `adv_set` reads. The depth of a `W-OVERLAP`
+    pair rides the envelope's own `overlap_pairs` column rather than the advisory,
     so it is folded back onto the advisory here — the mirror of
     `golden_advisories`, which folds `eval_skips` into `E-DROP`."""
     out = []
-    for a in env.get("advisories", []):
+    for a in env.get("advisories", []) + env.get("silenced", []):
         if a["code"] == "W-OVERLAP" and env.get("overlap_pairs") is not None:
-            a = dict(a, pairs=env["overlap_pairs"])
+            a = dict(a, pairs=[p for p in env["overlap_pairs"] if set(p[:2]) == set(a["parts"])])
         out.append(a)
     return out
 
@@ -1212,6 +1185,17 @@ def grade(only: str | None, verbose: bool) -> tuple[dict, list]:
                                      rel, pair, rd[pair], pd[pair]))
         want = adv_set(golden_advisories(g), codes)
         got = adv_set(port_advs, codes)
+        # The verdict of `# aitna-ignore`, on each row that both sides have.
+        key = lambda a: (a["code"], tuple(sorted(a["parts"])))
+        ref_sup = {key(a): bool(a.get("suppressed")) for a in g.get("advisories", [])}
+        port_sup = {key(a): False for a in env.get("advisories", [])}
+        port_sup.update({key(a): True for a in env.get("silenced", [])})
+        wrong = [k for k in sorted(set(ref_sup) & set(port_sup)) if ref_sup[k] != port_sup[k]]
+        if wrong:
+            counts["fail"] += 1
+            findings.extend(f"{rel}: {c} on {list(p)} is {'' if ref_sup[c, p] else 'not '}"
+                            f"silenced in the reference, and the port disagrees" for c, p in wrong)
+            continue
         if want == got:
             counts["pass"] += 1
             continue
@@ -1388,6 +1372,10 @@ def main() -> int:
             print("--update-baseline needs the WHOLE sweep; drop --only",
                   file=sys.stderr)
             return 2
+        if counts["skip"]:
+            print(f"{counts['skip']} reviews did not come back from Rust; the baseline stays",
+                  file=sys.stderr)
+            return 1
         with open(BASELINE_PATH, "w") as fh:
             fh.write(json.dumps({
                 "_": ("Committed ratchet for grammar_freeze/geo_review_equiv.py "

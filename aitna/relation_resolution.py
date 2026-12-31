@@ -5,6 +5,7 @@ from typing import Dict, List, Optional, Tuple
 
 from . import ast as A
 from . import refgraph
+from .picks import plain
 
 
 @dataclass(frozen=True)
@@ -341,6 +342,7 @@ def attach_subject_names(sd: A.ShapeDef, shape_names=None) -> Dict[int, str]:
     out: Dict[int, str] = {}
 
     def auto(base):
+        base = plain(base)      # the head can name a variant of a shape (`picks.py`)
         name, k = base, 1
         while name in taken:
             k += 1

@@ -28,7 +28,7 @@
         {
           "area": 1.81869249,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "steel_frame",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -73,7 +73,7 @@
         {
           "area": 1.99209858,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "steel_frame",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -118,7 +118,7 @@
         {
           "area": 1.0298366,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "steel_frame",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -163,7 +163,7 @@
         {
           "area": 1.0298366,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "steel_frame",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -208,7 +208,7 @@
         {
           "area": 1.0298366,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "steel_frame",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -253,7 +253,7 @@
         {
           "area": 1.0298366,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "steel_frame",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -278,7 +278,7 @@
         {
           "area": 1.27544954,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "ram_iron",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -323,7 +323,7 @@
         {
           "area": 1.02599987,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "steel_frame",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -368,7 +368,7 @@
         {
           "area": 1.02599987,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "steel_frame",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -413,7 +413,7 @@
         {
           "area": 1.02599987,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "steel_frame",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -458,7 +458,7 @@
         {
           "area": 1.02599987,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "steel_frame",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

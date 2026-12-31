@@ -1,0 +1,55 @@
+# Desk stand for a tablet. Lengths are in metres. The front looks along +Y.
+import std "materials" as mat
+
+tablet_stand = shape {
+  let body_width: distance = 0.2
+  let body_depth: distance = 0.14
+  let plate_thickness: distance = 0.018
+  let foot_side: distance = 0.03
+  let foot_height: distance = 0.04
+  let foot_inset: distance = 0.005
+  let knob_radius: distance = 0.009
+  let knob_length: distance = 0.012
+
+  # Side profile of the body as (depth, height): base plate, front lip,
+  # and a back rest that leans 20 degrees away from the front.
+  let side_profile: Surface = polygon([
+    (-0.07, 0),
+    (0.07, 0),
+    (0.07, 0.036),
+    (0.058, 0.036),
+    (0.058, plate_thickness),
+    (0.04, plate_thickness),
+    (-0.0045, 0.1402),
+    (-0.0158, 0.1361),
+    (0.0272, plate_thickness),
+    (-0.07, plate_thickness)
+  ])
+
+  # One machined part. The two turns send the profile to the YZ plane and
+  # the extrusion to +X.
+  part body = side_profile
+    |> extrude(body_width)
+    |> rotx(0.25◌)
+    |> rotz(0.25◌)
+    |> move((-body_width / 2, 0, foot_height))
+    |> bevel(0.001)
+
+  # Four square feet under the corners of the base plate.
+  let foot: Solid = cube((foot_side, foot_side, foot_height)) |> bevel(0.0015)
+  let foot_x: distance = body_width / 2 - foot_side / 2 - foot_inset
+  let foot_y: distance = body_depth / 2 - foot_side / 2 - foot_inset
+  part feet = mirror(axis: x) of {
+    mirror(axis: y) of { foot |> move((foot_x, foot_y, foot_height / 2)) }
+  }
+
+  # The knob grows from its own base, so the base sits flush on the right side.
+  part knob = disc(knob_radius) |> extrude(knob_length) |> bevel(0.0012)
+  anchor knob_mount = frame(origin: (body_width / 2, 0, foot_height + plate_thickness / 2), normal: (1, 0, 0), up: (0, 0, 1))
+  attach knob to:knob_mount
+
+  # The library materials carry the real densities, so each part has its true weight.
+  finish body with: mat.anodized_blue
+  finish knob with: mat.brushed_brass
+  finish feet with: mat.oak(trunk: mat.along_z)
+}

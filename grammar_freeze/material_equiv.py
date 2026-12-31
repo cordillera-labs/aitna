@@ -302,7 +302,7 @@ if _REPO_BOOTSTRAP not in sys.path:
 # these does not change mesh_equiv's own behavior or gate (its --selftest and the
 # release mesh_equiv_gate twin are untouched by this file).
 from grammar_freeze.mesh_equiv import (   # noqa: E402
-    REPO, TARGET_GLOBS, target_files, slug_of, _write_json, _round_sig, ROUND_SIG,
+    REPO, TARGET_GLOBS, graded_root, target_files, slug_of, _write_json, _round_sig, ROUND_SIG,
 )
 
 GOLDEN_DIR = os.path.join(REPO, "aitna", "golden", "material_equiv")
@@ -929,6 +929,7 @@ def bake_worker(list_path: str, out_path: str, dump_path: str | None = None) -> 
     if REPO not in sys.path:
         sys.path.insert(0, REPO)
     import bpy                                     # noqa: F401
+    from aitna import picks
     from aitna.parser_postfreeze import parse
     from aitna.bpy import render as Rnd
     from aitna.bpy import evaluator as E
@@ -946,7 +947,7 @@ def bake_worker(list_path: str, out_path: str, dump_path: str | None = None) -> 
             Rnd._FINISH_MAT_CACHE.clear()
             Rnd._DECAL_MAT_CACHE.clear()
             src = open(os.path.join(REPO, rel)).read()
-            nodes = parse(src)
+            nodes = picks.program(parse(src), os.path.dirname(os.path.join(REPO, rel)))
             Rnd.PROGRAM = nodes
             Rnd.BASE_DIR = os.path.dirname(os.path.join(REPO, rel))
             Rnd.MAIN_SHAPE = os.path.basename(rel)[:-len(".aitna")]
@@ -1503,7 +1504,8 @@ def main(argv: list[str]) -> int:
         except RB.StaleBinary as ex:
             print(f"material_equiv REFUSES to run — {ex}", file=sys.stderr)
             return 2
-        r_parts, r_errs, unavailable = rust_materials(binary, REPO, ms_out)
+        with graded_root() as root:
+            r_parts, r_errs, unavailable = rust_materials(binary, root, ms_out)
     timing = gate_timing.Table(ms_out)
 
     passes = 0

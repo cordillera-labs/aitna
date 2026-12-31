@@ -27,7 +27,8 @@ import os
 from . import ast as A
 from . import ir, pathmath, rigmath
 from .parser_postfreeze import parse
-from .bpy import geo as G
+from . import exactnum as XN
+from .bpy import curve, geo as G
 from .bpy.geo import Mat4
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -40,6 +41,34 @@ FIXTURES = [("hinge_walker.aitna", "hinge_walker"),   # nested hinge chain + mir
             ("belt_curve.aitna", "belt_curve"),       # travel DOF on a curved path
             ("rail_carrier.aitna", "rail_slider"),    # arm unit riding a slide parent
             ("rail_carrier.aitna", "rail_traveler")]  # …and a travel parent
+
+_X, _Y, _Z = (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)
+
+
+def _cubics(points):
+    return [G.Cubic(*c) for c in pathmath.catmull_pieces(points)]
+
+
+_SHEAR = Mat4.scale((1.0, 3.0, 0.5)) @ Mat4.rot("z", 0.5)
+
+# The rails of the `rail` vectors: each kind of piece, a closed rail, an ellipse, a
+# circle and a cubic after a shear, a mirrored circle, a flat one, and a path that turns
+# back (AF-306), and the two degenerate cases of `QuadBez` (a constant speed, and a straight one that speeds up).
+RAILS = [
+    _cubics([(-0.4, 0.0, 0.0), (0.0, 0.2, 0.1), (0.4, 0.0, 0.3), (0.5, 0.3, 0.2)]),
+    _cubics([(1.0, 0.0, 0.0), (0.0, 1.0, 0.2), (-1.0, 0.0, 0.0), (1.0, 0.0, 0.0)]),
+    [G.Arc((0.1, 0.0, 0.0), 0.5, 0.0, 2 * math.pi, _X, _Y)],
+    [G.Line((0.0, 0.0, 0.0), _X), G.QuadBez(_X, (2.0, 0.0, 0.0), (2.0, 1.0, 0.0)),
+     G.Arc((2.0, 1.0, 1.0), 1.0, -math.pi / 2, 0.4, _Y, _Z)],
+    [G.QuadBez((0.0, 0.0, 0.0), _X, (2.0, 0.0, 0.0)), G.QuadBez((2.0, 0.0, 0.0), (3.0, 0.0, 0.0), (6.0, 0.0, 0.0))],
+    [G.Arc((0.1, 0.0, 0.0), 0.5, 0.0, 2 * math.pi, _X, (0.0, 3.0, 0.0))],
+    curve.transform_pieces([G.Arc((0.1, 0.0, 0.0), 0.5, 0.0, 2 * math.pi, _X, _Y)], _SHEAR),
+    curve.transform_pieces(_cubics([(-0.4, 0.0, 0.0), (0.0, 0.2, 0.1), (0.4, 0.0, 0.3)]), _SHEAR),
+    curve.transform_pieces([G.Arc((0.1, 0.0, 0.0), 0.5, 0.0, 2 * math.pi, _X, _Y)],
+                           Mat4.scale((1.0, -3.0, 1.0))),
+    [G.Arc((0.1, 0.0, 0.0), 0.5, 0.0, math.pi / 2, _X, (0.0, 0.0, 0.0))],
+    _cubics([(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 0.0, 0.0)]),
+]
 
 _FAILS = []
 
@@ -100,6 +129,46 @@ def test_units():
     # part under hinge at dof 0: world = identity (verts baked in place)
     pw = rigmath.part_worlds(js, {"arm": "p"}, {"p": 0.0, "c": 0.0})
     _check("part at rest = identity", _close(pw["arm"], Mat4()))
+
+
+def test_pose_carriage():
+    """`mat · F = F' · K` at each tangent (AF-39), for a chain of poses: the turn of the
+    first pose is the start of the second one."""
+    def frame(turn, v):
+        return rigmath.quat_to_mat4(rigmath.travel_turn(turn, v))
+
+    dirs = [(1, 0, 0), (0, 0, 1), (0.3, -0.7, 0.2), (-0.5, 0.4, -0.8), (0.9, 0.1, -0.4)]
+    rot, sc = Mat4.rot, Mat4.scale
+    poses = [Mat4.translate((1, 2, 3)), rot("z", 0.7), rot("x", 2.9), sc(3.0),
+             sc((1.0, -1.0, 1.0)), sc((-2.0, -2.0, -2.0)),
+             Mat4.axis_angle((1, 2, 3), 1.9) @ sc((1.0, 1.0, -1.0))]
+    for a in poses:
+        for b in poses:
+            turn, whole, carried = None, Mat4(), Mat4()
+            for m in (a, b):
+                turn, k = rigmath.pose_carriage(turn, (1.0, 0.0, 0.0), m)
+                whole, carried = m @ whole, k @ carried
+            lin = whole.linear()
+            s = abs(whole.linear_det()) ** (1.0 / 3.0)
+            bad = max(max(abs(x - y) for x, y in zip((lin @ frame(None, v)).m,
+                                                     (frame(turn, lin.xform_dir(v)) @ carried).m))
+                      for v in dirs)
+            _check(f"pose_carriage {poses.index(a)}, {poses.index(b)}", bad < 1e-12 * max(1.0, s),
+                   str(bad))
+            if turn is not None:
+                q = rigmath.travel_turn(turn, (1.0, 0.0, 0.0))
+                _check("  … the quaternion is that of the matrix", _close(
+                    rigmath.quat_to_mat4(q), rigmath.travel_frame(turn, (1.0, 0.0, 0.0)), 1e-12))
+    # a quarter turn is exact: each entry of the frame is 0, 1 or -1
+    axes = [(1.0, 0.0, 0.0), (0.0, -1.0, 0.0), (0.0, 0.0, 1.0), (0.0, 0.0, -1.0)]
+    quarter = G.Mat4.rot("x", XN.TAU / 4)
+    for m in (Mat4(), quarter, quarter @ G.Mat4.rot("z", XN.TAU / 4)):
+        turn, _ = rigmath.pose_carriage(None, axes[0], m)
+        _check("a quarter turn of a rail is exact", all(
+            c in (0.0, 1.0, -1.0) for v in axes for c in rigmath.travel_frame(turn, v).m))
+    turn, k = rigmath.pose_carriage(None, (1.0, 0.0, 0.0), Mat4.translate((0, 2, 0)))
+    _check("a translation gives no turn and moves nothing on the carriage",
+           turn is None and k.m == Mat4().m)
 
 
 def test_moving_parent_law():
@@ -182,6 +251,13 @@ def _golden_payload():
         {"v": list(v), "q": [round(c, 12) for c in rigmath.track_z_y(v)]}
         for v in dirs]
 
+    turns = [sum((r[:3] for r in Mat4.axis_angle(a, r).rows()[:3]), []) for a, r in
+             (((1, 0, 0), 1.2), ((0, 0, 1), -0.6), ((1, 2, 3), 2.5))]
+    payload["travel_turn"] = [
+        {"turn": [round(c, 12) for c in t], "v": list(v),
+         "q": [round(c, 12) for c in rigmath.travel_turn(t, v)]}
+        for t in turns for v in dirs[:-1]]
+
     poly = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 0)]   # closed square
     for t in (0.0, 0.1, 0.25, 0.5, 0.99, 1.3, -0.2):
         pt, tang = pathmath.sample_polyline(poly, t)
@@ -189,6 +265,12 @@ def _golden_payload():
             {"pts": [list(p) for p in poly], "t": t,
              "point": [round(c, 12) for c in pt],
              "tangent": [round(c, 12) for c in tang]})
+
+    payload["rail"] = [
+        {"pieces": [ir.geo_to_json(p) for p in pieces], "t": t,
+         "point": [round(c, 12) for c in pt], "tangent": [round(c, 12) for c in tang]}
+        for pieces in RAILS for t in (0.0, 0.1, 0.37, 0.5, 0.83, 1.0, 1.3, -0.2)
+        for pt, tang in [curve.PathRead.rail(pieces).at(t)]]
 
     for fname, shape in FIXTURES:
         path = os.path.join(ASSETS, fname)
@@ -273,6 +355,17 @@ def test_golden():
            "the golden against out-of-date joint metadata; REGOLD=1 to sync")
 
 
+def test_rail_is_the_curve():
+    """AF-305: a point of a rail is on the exact curve, and its direction does not stay
+    constant and then jump."""
+    for i, pieces in enumerate(RAILS):
+        rail = curve.PathRead.rail(pieces)
+        fine = curve.sample_pieces(pieces, [8000] * len(pieces))
+        got = [(rail.at(k / 50), pathmath.sample_polyline(fine, k / 50)) for k in range(1, 50)]
+        worst = max(max(math.dist(p, q), math.dist(u, v)) for (p, u), (q, v) in got)
+        _check(f"rail {i} is its exact curve", worst < 2e-3, f"off by {worst}")
+
+
 def test_clip_keys():
     """The Rust twin is `rigmath.rs`, `the_keys_of_a_clip_follow_its_length`."""
     k = rigmath.clip_keys
@@ -286,7 +379,7 @@ def test_clip_keys():
 
 
 def main():
-    for t in (test_units, test_clip_keys, test_moving_parent_law, test_golden):
+    for t in (test_units, test_rail_is_the_curve, test_clip_keys, test_pose_carriage, test_moving_parent_law, test_golden):
         print(f"-- {t.__name__}")
         t()
     n = len(_FAILS)

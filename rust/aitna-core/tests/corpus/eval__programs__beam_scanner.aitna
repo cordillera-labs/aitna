@@ -49,18 +49,22 @@ beam_scanner = shape {
   let post_inset: distance = 0.06
   let beam_width: distance = 0.12
   let beam_height: distance = 0.1
-  let travel_clearance: distance = 0.18
-  let half_travel_span: distance = beam_length / 2 - travel_clearance
-  part post_left = cyl(post_radius, post_height) |> move((-(beam_length / 2 - post_inset), 0, post_height / 2))
-  part post_right = cyl(post_radius, post_height) |> move((beam_length / 2 - post_inset, 0, post_height / 2))
-  part beam = box((-beam_length / 2, -beam_width / 2, post_height), (beam_length / 2, beam_width / 2, post_height + beam_height)) |> bevel(0.01)
+  # The scanner stops before a post: the post, half the diagonal of the
+  # carriage (it turns with `aim`), and a gap of 1 cm.
+  let travel_clearance: distance = post_inset + post_radius + 0.137 + 0.01
+  let half_beam: distance = beam_length / 2
+  let half_travel_span: distance = half_beam - travel_clearance
+  part post_left = cyl(post_radius, post_height) |> move((-(half_beam - post_inset), 0, post_height / 2))
+  part post_right = cyl(post_radius, post_height) |> move((half_beam - post_inset, 0, post_height / 2))
+  part beam = box((-half_beam, -beam_width / 2, post_height), (half_beam, beam_width / 2, post_height + beam_height)) |> bevel(0.01)
   # The host's track line, same direction as the unit's `clamp` port and
   # derived from beam_length -- resizing the beam rescales the rail, so
   # the glide range always tracks the beam automatically.
   anchor beam_track = axis(segment((-half_travel_span, 0, post_height), (half_travel_span, 0, post_height)))
   part scanner = scanner_unit
-  # DOF 1: glide along the beam (translation, a ratio of the rail).
-  joint glide = slide scanner to:beam_track by:clamp -> position: ratio in 0..1 rest: 0.5
+  # DOF 1: glide along the beam (translation, a ratio of the rail). The joint seats the
+  # unit at the middle of the rail, so the two ends are -0.5 and 0.5.
+  joint glide = slide scanner to:beam_track by:clamp -> position: ratio in -0.5..0.5 rest: 0
   # DOF 2: turn side to side to aim the sensor, riding the glide (rotation
   # about the unit's own vertical pan_axis) -- independent of DOF 1.
   joint aim = hinge scanner on glide to:scanner.pan_axis -> bearing: angle in -0.6..0.6 rest: 0

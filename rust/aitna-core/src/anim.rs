@@ -40,13 +40,15 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
 use crate::compile::Params;
+use crate::curve::PathRead;
 use crate::ast::{Domain, Expr, ExprKind, Stmt, StmtKind};
-use crate::dof_reach::{part_reach, PartReach};
+use crate::dof_reach::{part_reach, PartReach, Slim};
 use crate::easing::{self, Ease};
 use crate::eval::Env;
-use crate::ir::AssetIR;
+use crate::ir::{AssetIR, JointNode};
 use crate::mat4::Mat4;
 use crate::part_motion::{self, PartTrack, Snapshot};
+use crate::shape_motion::{self, Pose, Skin, WeightTrack};
 use crate::rigmath::{self, ChannelMeta, Joint, JointKind};
 
 /// Phases sampled per channel in the `aitna anim --json` dump. PRIME on
@@ -81,8 +83,8 @@ pub enum Bucket {
 pub struct Channel {
     pub name: String,
     pub bucket: Bucket,
-    /// The joints this channel actuates — itself for `joint_keyed`, the driven
-    /// set for `coupled`, empty otherwise.
+    /// The joints this channel actuates — one for `joint_keyed` (`name` is that joint or
+    /// its DOF), the driven set for `coupled`, empty otherwise.
     pub targets: Vec<String>,
     /// `kind` / `domain` / `mode`, the three fields [`rigmath::sweep_value`]
     /// reads.
@@ -133,7 +135,7 @@ pub struct Clip {
 }
 
 /// One non-fatal animation finding.
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Advisory {
     pub code: String,
     pub channel: String,
@@ -287,7 +289,7 @@ fn eval_ease_at(node: &Expr, env: &mut Env, depth: usize, at_pos: bool) -> Optio
                     let d = num(env, &pos[3])?;
                     Some(easing::bezier(a, b, c, d))
                 }
-                "steps" => Some(easing::steps(num(env, pos.first()?)? as i64)),
+                "steps" => Some(easing::steps(crate::signatures::built_count("steps", "", num(env, pos.first()?)?).ok()?)),
                 "stops" => {
                     // one list/tuple argument, or the values spread positionally.
                     let items: Vec<Expr> = match pos.first().map(|e| &e.kind) {
@@ -499,49 +501,54 @@ pub fn dead_channels(channels: &[&Channel]) -> Vec<Advisory> {
 
 /// A channel's declaration as the `animate` line states it — `domain` keeps the
 /// PRESENT/ABSENT distinction the merge with the param's own meta needs (an
-/// absent range lets the param's declared domain survive; a present one wins).
+/// absent range lets the param's declared domain survive; a present one wins). It is
+/// the `over` range as the author writes it; a joint gives its own ([`JointNode::sweep`]).
 #[derive(Clone)]
-struct RawAnim {
-    name: String,
-    mode: String,
-    domain: Option<(f64, f64)>,
-    period: Option<f64>,
+pub(crate) struct RawAnim {
+    pub(crate) name: String,
+    pub(crate) mode: String,
+    pub(crate) domain: Option<(f64, f64)>,
+    pub(crate) period: Option<f64>,
     ease: Option<Ease>,
 }
 
-/// The declared `animate` lines, evaluated — `evaluator.py::shape_animations`.
-fn shape_animations(body: &[Stmt], env: &mut Env) -> Vec<RawAnim> {
+/// The joint that `animate name` drives directly, or `None`: a joint comes first, then a
+/// param, then the DOF of a joint. Two joints with that DOF name, or a coupled DOF, give
+/// none (the checker refuses both) — `evaluator.py::animated_joint` (AF-304).
+pub(crate) fn animated_joint(body: &[Stmt], name: &str) -> Option<String> {
     let rel = crate::relations::analyze_shape_relations(body);
-    // A joint's declared DOF domain, keyed by BOTH the joint name and its DOF
-    // name, so `animate <joint>` can omit `over` and still get its range.
-    let mut jdom: HashMap<String, (f64, f64)> = HashMap::new();
-    for st in body {
-        if let StmtKind::Joint { name, dof, .. } = &st.kind {
-            if rel.dead_joint_names.contains(name) {
-                continue;
+    let joints = || {
+        body.iter().filter_map(|s| match &s.kind {
+            StmtKind::Joint { name, dof, .. } if !rel.dead_joint_names.contains(name) => {
+                Some((name, dof))
             }
-            let (dof_name, dof_domain) = match dof {
-                Some(crate::ast::Dof::Param { name, domain, .. }) => {
-                    (Some(name.clone()), domain.clone())
-                }
-                Some(crate::ast::Dof::Coupled { name, .. }) => (Some(name.clone()), None),
-                None => (None, None),
-            };
-            if let Some(d) = crate::compile::domain_range(&dof_domain, env) {
-                jdom.insert(name.clone(), d);
-                if let Some(dn) = dof_name {
-                    jdom.insert(dn, d);
-                }
-            }
-        }
+            _ => None,
+        })
+    };
+    if joints().any(|(j, _)| j == name) {
+        return Some(name.to_string());
     }
+    if body.iter().any(|s| matches!(&s.kind, StmtKind::Param { name: n, .. } if n == name)) {
+        return None;
+    }
+    let mut named = joints().filter(|(_, dof)| match dof {
+        Some(crate::ast::Dof::Param { name: d, .. } | crate::ast::Dof::Coupled { name: d, .. }) => d == name,
+        None => false,
+    });
+    match (named.next(), named.next()) {
+        (Some((j, Some(crate::ast::Dof::Param { .. }))), None) => Some(j.clone()),
+        _ => None,
+    }
+}
+
+/// The declared `animate` lines, evaluated — `evaluator.py::shape_animations`.
+pub(crate) fn shape_animations(body: &[Stmt], env: &mut Env) -> Vec<RawAnim> {
     let mut out = Vec::new();
     for st in body {
         let StmtKind::Animate { name, domain, mode, period, rate, ease } = &st.kind else {
             continue;
         };
-        let dom = crate::compile::domain_range_expr(domain.as_ref(), env)
-            .or_else(|| jdom.get(name).copied());
+        let dom = crate::compile::domain_range_expr(domain.as_ref(), env);
         // period (s/cycle) wins; rate (cycles/s) is its reciprocal.
         let num = |env: &mut Env, e: &Expr| match env.eval(e) {
             Ok(crate::eval::Val::Num(n)) => Some(n.f()),
@@ -604,7 +611,8 @@ fn material_drivers(body: &[Stmt]) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     let fns = crate::sem::fnmap(body);
     for st in body {
-        if let StmtKind::Finish { material: Some(m), .. } = &st.kind {
+        let StmtKind::Finish { material, inside, .. } = &st.kind else { continue };
+        for m in [material, inside].into_iter().flatten() {
             for n in crate::sem::ref_closure_thru_fns(body, m, &fns) {
                 if params.contains(&n) {
                     out.insert(n);
@@ -615,176 +623,27 @@ fn material_drivers(body: &[Stmt]) -> BTreeSet<String> {
     out
 }
 
-/// Every shape this body INSTANCES, by the name the source spells it with — a
-/// bare `wheel_arm`, a call `leg(phase: drive)`, or an imported `radar.scanner`.
+/// The `animate` lines of the instances in the assembly, at each depth —
+/// `evaluator.py::assembly_animations`.
 ///
-/// A shape name in value position is an instancing reference; nothing else in
-/// the language reads one. The walk covers every part/anchor/surface value
-/// expression, including the closure bodies a stamping combinator carries
-/// (`mirror(axis: y) of { wheel_arm |> move(…) }`).
-fn instanced_shape_refs(body: &[Stmt]) -> BTreeSet<String> {
-    let mut out = BTreeSet::new();
-    for st in body {
-        if let StmtKind::Named { value, .. } = &st.kind {
-            collect_shape_refs(value, &mut out);
-        }
-    }
-    out
-}
-
-fn collect_shape_refs(e: &Expr, out: &mut BTreeSet<String>) {
-    match &e.kind {
-        ExprKind::Name(n) => {
-            out.insert(n.clone());
-        }
-        ExprKind::Field(base, member) => {
-            if let ExprKind::Name(alias) = &base.kind {
-                out.insert(format!("{alias}.{member}"));
-            }
-            collect_shape_refs(base, out);
-        }
-        ExprKind::Call { head, pos, named } => {
-            collect_shape_refs(head, out);
-            for p in pos {
-                collect_shape_refs(p, out);
-            }
-            for (_, v) in named {
-                collect_shape_refs(v, out);
-            }
-        }
-        ExprKind::Unary(_, a) => collect_shape_refs(a, out),
-        ExprKind::Bin(_, a, b)
-        | ExprKind::Range(a, b)
-        | ExprKind::At(a, b)
-        | ExprKind::Pipe(a, b)
-        | ExprKind::Subscript(a, b) => {
-            collect_shape_refs(a, out);
-            collect_shape_refs(b, out);
-        }
-        ExprKind::Clause { head, arg, .. } => {
-            collect_shape_refs(head, out);
-            collect_shape_refs(arg, out);
-        }
-        ExprKind::Vec(xs) | ExprKind::List(xs) => {
-            for x in xs {
-                collect_shape_refs(x, out);
-            }
-        }
-        ExprKind::Closure { body, .. } => {
-            for st in &body.locals {
-                if let StmtKind::Let { value, .. } | StmtKind::Named { value, .. } = &st.kind {
-                    collect_shape_refs(value, out);
-                }
-            }
-            collect_shape_refs(&body.result, out);
-        }
-        _ => {}
-    }
-}
-
-fn find_shape<'a>(program: &'a [Stmt], name: &str) -> Option<&'a [Stmt]> {
-    program.iter().find_map(|st| match &st.kind {
-        StmtKind::Shape { name: n, body } if n == name => Some(body.as_slice()),
-        _ => None,
-    })
-}
-
-/// The INSTANCE-STAMPED `animate` channels — `evaluator.py::assembly_animations`.
-///
-/// A sub-shape's own `animate` rides its instance: a clock hand keeps turning
-/// and an idling beacon keeps bobbing when the HOST shape is the build target.
-/// The channel is keyed by the COPY's namespaced joint id, so one sub-shape
-/// stamped four times yields four independent channels.
-///
-/// A DRIVEN joint is skipped. The parent's coupling owns that motion, and
-/// keying both would fight over the same DOF. The test here is the compiled
-/// assembly joint's own `drivers` list, which the harvest has already remapped
-/// from the sub-shape's params to the parent params its arguments reference.
-fn assembly_animations(
-    body: &[Stmt],
-    program: &[Stmt],
-    imports: &crate::compile::Imports<'_>,
-    ir: &AssetIR,
-) -> Vec<(String, RawAnim)> {
-    let mut out: Vec<(String, RawAnim)> = Vec::new();
-    for r in instanced_shape_refs(body) {
-        // The sub-shape's body, and the FILE scope its own names resolve in — an
-        // imported shape reads its own module's siblings, never the caller's.
-        let local;
-        let (sub_body, sub_program, sub_mod) = match r.split_once('.') {
-            None => match find_shape(program, &r) {
-                Some(b) => (b, program, None),
-                None => continue,
-            },
-            Some((alias, member)) => {
-                let Some(m) = imports.module(alias) else { continue };
-                local = m;
-                match find_shape(&local.nodes, member) {
-                    Some(b) => (b, local.nodes.as_slice(), Some(local)),
-                    None => continue,
-                }
-            }
-        };
-        let mut env = Env::from_body(sub_body);
-        env.add_file_lets(sub_program);
-        match sub_mod {
-            None => {
-                for (alias, m) in imports.iter() {
-                    env.add_import(alias, m);
-                }
-            }
-            Some(m) => {
-                for (alias, child) in &m.imports {
-                    env.add_import(alias, child);
-                }
-            }
-        }
-        let anims = shape_animations(sub_body, &mut env);
-        if anims.is_empty() {
-            continue;
-        }
-        // sub-shape joint name → the DOF name that also selects it.
-        let mut sub_joints: Vec<(String, Option<String>)> = Vec::new();
-        for st in sub_body {
-            if let StmtKind::Joint { name, dof, .. } = &st.kind {
-                let dn = match dof {
-                    Some(crate::ast::Dof::Param { name, .. })
-                    | Some(crate::ast::Dof::Coupled { name, .. }) => Some(name.clone()),
-                    None => None,
-                };
-                sub_joints.push((name.clone(), dn));
-            }
-        }
-        for a in &anims {
-            let Some((jname, _)) = sub_joints
-                .iter()
-                .find(|(n, d)| *n == a.name || d.as_deref() == Some(a.name.as_str()))
-            else {
-                continue;
-            };
-            for j in &ir.joints {
-                if !j.drivers.is_empty() {
-                    continue;
-                }
-                if !(j.id.ends_with(&format!("::{jname}")) || j.id.ends_with(&format!("__{jname}")))
-                {
-                    continue;
-                }
-                let mut stamped = a.clone();
-                stamped.name = j.id.clone();
-                if stamped.domain.is_none() {
-                    if let Some(d) = &j.domain {
-                        if d.len() == 2 {
-                            stamped.domain = Some((d[0], d[1]));
-                        }
-                    }
-                }
-                out.retain(|(id, _)| id != &j.id);
-                out.push((j.id.clone(), stamped));
-            }
-        }
-    }
-    out
+/// A sub-shape's own `animate` rides its instance: a clock hand keeps turning when the
+/// HOST shape is the build target. The compile puts the line on the joint
+/// ([`crate::ir::JointNode::animate`]), and each instance copies its joints, so the joint
+/// of each copy is a channel of its own. The joints of `body` itself have declared lines.
+fn assembly_animations(body: &[Stmt], ir: &AssetIR) -> Vec<RawAnim> {
+    let own: BTreeSet<&str> = body
+        .iter()
+        .filter_map(|s| match &s.kind {
+            StmtKind::Joint { name, .. } => Some(name.as_str()),
+            _ => None,
+        })
+        .collect();
+    let stamp = |j: &JointNode| {
+        let a = &j.animate.as_ref()?.0;
+        (!own.contains(j.id.as_str()))
+            .then(|| RawAnim { name: j.id.clone(), domain: j.sweep(a.domain), ..(**a).clone() })
+    };
+    ir.joints.iter().filter_map(stamp).collect()
 }
 
 /// The joint records the pose math reads, off a compiled IR.
@@ -797,6 +656,7 @@ pub fn joints_of(ir: &AssetIR) -> Vec<Joint> {
             pivot: vec3_or_zero(&j.pivot),
             axis: vec3_or_zero(&j.axis),
             path_pieces: j.path_pieces.clone(),
+            rail_turn: j.rail_turn,
             parent: j.parent.clone(),
             rest: j.rest,
         })
@@ -813,7 +673,7 @@ fn vec3_or_zero(v: &[f64]) -> [f64; 3] {
 
 /// Resolve every `animate` channel of `body` into its bucket + sweep metadata.
 ///
-/// `rig_names` is the assembly's joint id set and `drivers` its
+/// `joints` are the joints of the assembly and `drivers` its
 /// `param → [joint]` fan-out, both off the compiled IR. `stamps` carries the
 /// instance-stamped channels ([`assembly_animations`]); a stamp whose name a
 /// DECLARED channel already covers is dropped, matching the reference's
@@ -821,20 +681,19 @@ fn vec3_or_zero(v: &[f64]) -> [f64; 3] {
 fn resolve_channels(
     body: &[Stmt],
     env: &mut Env,
-    rig_names: &BTreeSet<String>,
+    joints: &[JointNode],
     drivers: &BTreeMap<String, Vec<String>>,
-    stamps: Vec<(String, RawAnim)>,
+    stamps: Vec<RawAnim>,
 ) -> Vec<Channel> {
+    let rig_names: BTreeSet<&str> = joints.iter().map(|j| j.id.as_str()).collect();
     let params = param_metas(body, env);
     let mats = material_drivers(body);
     let mut anims = shape_animations(body, env);
+    for a in &mut anims {
+        a.domain = crate::compile::animated_range(body, joints, &a.name, a.domain);
+    }
     let declared: BTreeSet<String> = anims.iter().map(|a| a.name.clone()).collect();
-    anims.extend(
-        stamps
-            .into_iter()
-            .filter(|(n, _)| !declared.contains(n))
-            .map(|(_, a)| a),
-    );
+    anims.extend(stamps.into_iter().filter(|a| !declared.contains(&a.name)));
     let mut out = Vec::with_capacity(anims.len());
     for a in anims {
         let (kind, pdom) = params.get(&a.name).cloned().unwrap_or((None, None));
@@ -842,11 +701,14 @@ fn resolve_channels(
         // an ABSENT range lets the param's declared domain survive.
         let domain = a.domain.or(pdom);
         let meta = ChannelMeta { kind, domain, mode: Some(a.mode.clone()) };
-        let (bucket, targets) = if rig_names.contains(&a.name) {
+        let (bucket, targets) = if rig_names.contains(a.name.as_str()) {
             (Bucket::JointKeyed, vec![a.name.clone()])
+        } else if let Some(j) = animated_joint(body, &a.name).filter(|j| rig_names.contains(j.as_str())) {
+            // the channel keeps the name of the DOF; the target is the joint
+            (Bucket::JointKeyed, vec![j])
         } else if let Some(ds) = drivers.get(&a.name) {
             let targets: Vec<String> =
-                ds.iter().filter(|d| rig_names.contains(*d)).cloned().collect();
+                ds.iter().filter(|d| rig_names.contains(d.as_str())).cloned().collect();
             if targets.is_empty() {
                 (Bucket::Geom, Vec::new())
             } else {
@@ -925,7 +787,11 @@ pub struct PhaseMemo {
     alone: BTreeSet<String>,
     /// Per channel, the shape without the statements that no joint needs
     /// ([`crate::dof_reach::joints_only`]). `None` where the full shape is compiled.
-    slim: HashMap<String, Option<Vec<Stmt>>>,
+    slim: HashMap<String, Option<Slim>>,
+    /// The channels whose slim shape gave the rests of a second full compile.
+    proved: BTreeSet<String>,
+    /// Per channel, that second value and its rests, until the slim shape gives them.
+    proof: HashMap<String, (f64, HashMap<String, f64>)>,
     /// Per channel, a value and the rests of a FULL compile there. Each compile of a
     /// `slim` body gives them again, or the body is not used.
     known: HashMap<String, Known>,
@@ -936,7 +802,13 @@ pub struct PhaseMemo {
     /// The shape without the parts that no channel reaches
     /// ([`crate::dof_reach::parts_only`]), and its compile at rest. `Some(None)` where the
     /// full shape is compiled.
-    slim_parts: Option<Option<(Vec<Stmt>, AssetIR)>>,
+    slim_parts: Option<Option<(Slim, AssetIR)>>,
+    /// The candidate for `slim_parts`, its compile at rest, and the bindings of `full`
+    /// that it must still give again.
+    trial: Option<(Slim, AssetIR, Vec<Binding>)>,
+    /// The most morph targets that a part gets. 0 leaves the motion of a shape out, and the
+    /// client builds the model again for it.
+    morphs: usize,
 }
 
 /// The full compiles that a slim body must give again before the memo uses it.
@@ -982,6 +854,29 @@ impl PhaseMemo {
         self.known.entry(channel.to_string()).or_insert_with(known);
     }
 
+    fn slim_of(&mut self, a: &PhaseArgs<'_>, channel: &str) -> Option<&Slim> {
+        let slim = self.slim.entry(channel.to_string());
+        slim.or_insert_with(|| crate::dof_reach::joints_only(a.body, a.program, &[channel])).as_ref()
+    }
+
+    /// The second full compile that [`PhaseMemo::slim_step`] compares. `false` where the
+    /// slim shape needs none, or the memo has it.
+    fn proof_step(&mut self, a: &PhaseArgs<'_>, channel: &str, new: &[f64]) -> bool {
+        if self.proved.contains(channel)
+            || self.proof.contains_key(channel)
+            || !self.known.contains_key(channel)
+            || !self.slim_of(a, channel).is_some_and(|s| s.touches)
+        {
+            return false;
+        }
+        let v = new[new.len() * 3 / 8];
+        let Ok(mut rests) = compile_rests(a, a.body, a.program, channel, &[v]) else {
+            return false;
+        };
+        self.proof.insert(channel.to_string(), (v, rests.remove(0)));
+        true
+    }
+
     /// The rests at `new` from ONE compile of the joints alone, with the signatures when
     /// `signed`. `None` where only the full shape can answer.
     #[allow(clippy::type_complexity)]
@@ -992,21 +887,33 @@ impl PhaseMemo {
         new: &[f64],
         signed: bool,
     ) -> Option<(Vec<HashMap<String, f64>>, Vec<u64>)> {
+        self.slim_of(a, channel);
         let known = self.known.get(channel)?;
-        let slim = self.slim.entry(channel.to_string()).or_insert_with(|| {
-            crate::dof_reach::joints_only(a.body, a.program, &[channel])
-        });
-        let body = slim.as_ref()?;
-        let values: Vec<f64> = std::iter::once(known.value).chain(new.iter().copied()).collect();
-        let run = || compile_rests(a, body, channel, &values);
+        let slim = self.slim.get_mut(channel)?;
+        let cut = slim.as_ref()?;
+        // A channel that also shapes the geometry can move an anchor away from the rest pose.
+        let proof = match cut.touches && !self.proved.contains(channel) {
+            true => Some(self.proof.get(channel)?),
+            false => None,
+        };
+        let known_at = proof.iter().map(|p| p.0);
+        let values: Vec<f64> =
+            std::iter::once(known.value).chain(known_at).chain(new.iter().copied()).collect();
+        let proofs = values.len() - new.len();
+        let run = || compile_rests(a, &cut.body, &cut.program, channel, &values);
         let (rests, branches) = match signed {
-            true => crate::branch::record(new.len(), run),
+            true => crate::branch::record(values.len() - 1, run),
             false => (run(), Vec::new()),
         };
         match rests {
-            Ok(mut rests) if rests.len() == values.len() && rests[0] == known.rests => {
-                rests.remove(0);
-                Some((rests, branches))
+            Ok(mut rests)
+                if rests.len() == values.len()
+                    && rests[0] == known.rests
+                    && proof.is_none_or(|p| rests[1] == p.1) =>
+            {
+                self.proved.insert(channel.to_string());
+                rests.drain(..proofs);
+                Some((rests, branches.into_iter().skip(proofs - 1).collect()))
             }
             _ => {
                 // The full compile that follows gives a value to compare again.
@@ -1042,6 +949,9 @@ impl PhaseMemo {
             return Ok(false);
         }
         if !self.alone.contains(channel) {
+            if self.proof_step(a, channel, &new) {
+                return Ok(true);
+            }
             if let Some((rests, branches)) = self.slim_step(a, channel, &new, signed) {
                 for (i, (v, r)) in new.iter().zip(rests).enumerate() {
                     let key = (channel.to_string(), v.to_bits());
@@ -1055,7 +965,7 @@ impl PhaseMemo {
         }
         // A channel that needs a compile for each value is not asked twice.
         let n = if self.alone.contains(channel) { 1 } else { new.len() };
-        let compile = |values: &[f64]| compile_rests(a, a.body, channel, values);
+        let compile = |values: &[f64]| compile_rests(a, a.body, a.program, channel, values);
         if !signed {
             let rests = compile(&new[..n])?;
             if rests.len() < n {
@@ -1106,12 +1016,13 @@ impl PhaseMemo {
 fn compile_rests(
     a: &PhaseArgs<'_>,
     body: &[Stmt],
+    program: &[Stmt],
     channel: &str,
     values: &[f64],
 ) -> Result<Vec<HashMap<String, f64>>, String> {
     let values: Vec<_> = values.iter().map(|v| crate::exactnum::Num::from(*v)).collect();
     crate::compile::joint_rests_begin(
-        a.shape, body, a.src, a.source, a.params, a.program, a.base_dir, a.resolver, channel, &values,
+        a.shape, body, a.src, a.source, a.params, program, a.base_dir, a.resolver, channel, &values,
     )
 }
 
@@ -1129,6 +1040,100 @@ pub struct Motion {
     keys: KeyRate,
     /// The memo holds every compile of the part motion.
     parts_done: bool,
+    /// The DOFs as functions of the channels, after their compile.
+    curves: Option<Curves>,
+}
+
+/// The DOFs of the coupled joints as FUNCTIONS of the channels ([`crate::link`]), so a
+/// client gives each frame the exact pose of its moment. A table alone gives a line
+/// between two samples.
+///
+/// A joint with no function keeps its table: the DOF has a `hash` of a channel in it, or
+/// another step that [`crate::link`] does not follow.
+#[derive(Clone, Debug, Default)]
+pub struct Curves {
+    /// The joint of each output of `program`, whose params are channels.
+    pub joints: Vec<String>,
+    pub program: crate::link::Program,
+}
+
+impl Curves {
+    /// Trace ONE compile of the joints with each coupled channel as a live param.
+    ///
+    /// The tables are the proof. A joint stays only where its function gives every rest
+    /// that `memo` holds for the channels, and those come from compiles with no trace. So
+    /// the tape loses no param ([`crate::link::trace_all`]): a channel that also shapes a
+    /// solid still has a function for each joint.
+    fn trace(a: &PhaseArgs<'_>, ir: &AssetIR, memo: &PhaseMemo) -> Curves {
+        use crate::link;
+        // Each channel that drives a joint, at the value of the build. A param that is no
+        // channel can drive a joint too, and it stays a constant here.
+        let clocks: BTreeSet<&String> =
+            ir.channels.iter().map(|c| &c.name).filter(|n| ir.drivers.contains_key(*n)).collect();
+        let at: Vec<(String, f64)> = (clocks.iter().copied())
+            .filter_map(|n| {
+                let own = a.params.get(n).map(|v| v.f());
+                Some((n.clone(), own.or_else(|| ir.params[n]["default"].as_f64())?))
+            })
+            .take(link::MAX_PARAMS)
+            .collect();
+        if at.is_empty() {
+            return Curves::default();
+        }
+        let names: Vec<&str> = at.iter().map(|(n, _)| n.as_str()).collect();
+        let slim = crate::dof_reach::joints_only(a.body, a.program, &names);
+        let (body, program) = slim.as_ref().map_or((a.body, a.program), |s| (&s.body, &s.program));
+        let compile = |nums: Vec<crate::exactnum::Num>| {
+            let mut params = a.params.clone();
+            params.extend(at.iter().map(|(n, _)| n.clone()).zip(nums));
+            crate::compile::compile_static_with_params(
+                a.shape, body, a.src, a.source, &params, program, a.base_dir, a.resolver,
+            )
+        };
+        let (traced, tape) = link::trace_all(&at, compile);
+        let Ok(traced) = traced else { return Curves::default() };
+        let found: Vec<(String, u32)> = (traced.joints.iter())
+            .filter_map(|j| Some((j.id.clone(), tape.node_of(j.rest)?)))
+            .collect();
+        let nodes: Vec<u32> = found.iter().map(|f| f.1).collect();
+        let program = tape.program(&nodes);
+        let mut good = vec![true; found.len()];
+        let mut check = |point: &[f64], want: &dyn Fn(&str) -> Option<f64>| {
+            let out = program.eval(point);
+            for (i, (joint, _)) in found.iter().enumerate() {
+                good[i] &= matches!((&out, want(joint)), (Some(o), Some(w)) if link::near(o[i], w));
+            }
+        };
+        // one witness for each value of each table
+        let start: Vec<f64> = at.iter().map(|p| p.1).collect();
+        let mut away = start.clone();
+        for (k, (channel, _)) in at.iter().enumerate() {
+            let mut seen: Vec<f64> = Vec::new();
+            for ((_, bits), rests) in memo.rests.iter().filter(|((c, _), _)| c == channel) {
+                let mut point = start.clone();
+                point[k] = f64::from_bits(*bits);
+                seen.push(point[k]);
+                check(&point, &|j| rests.get(j).copied());
+            }
+            seen.sort_by(f64::total_cmp);
+            away[k] = seen.get(seen.len() * 3 / 8).copied().unwrap_or(start[k]);
+        }
+        // a table moves one channel, so one more compile moves all of them together
+        if at.len() > 1 {
+            let Ok(ir) = compile(away.iter().map(|v| (*v).into()).collect()) else {
+                return Curves::default();
+            };
+            let rests: HashMap<&str, f64> =
+                ir.joints.iter().map(|j| (j.id.as_str(), j.rest)).collect();
+            check(&away, &|j| rests.get(j).copied());
+        }
+        let kept: Vec<&(String, u32)> =
+            found.iter().zip(&good).filter(|(_, g)| **g).map(|(f, _)| f).collect();
+        Curves {
+            joints: kept.iter().map(|f| f.0.clone()).collect(),
+            program: tape.program(&kept.iter().map(|f| f.1).collect::<Vec<_>>()),
+        }
+    }
 }
 
 /// The search for the jumps in the table of one channel ([`Motion::jump_step`]).
@@ -1187,7 +1192,7 @@ impl Motion {
         }
         let mut memo = PhaseMemo::default();
         memo.learn(a, ir);
-        Motion { todo, memo, jumps, channels, samples, keys, parts_done: false }
+        Motion { todo, memo, jumps, channels, samples, keys, parts_done: false, curves: None }
     }
 
     /// Run at most one compile. `false` when nothing is left to do.
@@ -1199,6 +1204,13 @@ impl Motion {
                 return Ok(true);
             }
             self.todo.pop();
+        }
+        if self.curves.is_none() {
+            let curves = Curves::trace(a, ir, &self.memo);
+            self.curves = Some(curves);
+            if !self.jumps.is_empty() {
+                return Ok(true);
+            }
         }
         if !self.parts_done {
             if let Err(Missing(mut all)) = self.parts(a) {
@@ -1222,12 +1234,19 @@ impl Motion {
             // A clip with a rate looks for jumps first, so its keys come later.
             let line = timeline(span.keys(self.keys), span.duration, &[]).0;
             part_tracks(&plan.frames, &part_bindings(&timed, t, once, &line), &self.memo)?;
+            // The fit of a shape measures it between two keys too. Where the way there is
+            // not straight, it adds keys, and the clip makes those compiles.
+            if timed.iter().any(|c| plan.shapes.values().any(|by| by.contains(&c.name))) {
+                let mid = |w: &[Moment]| Moment::at((w[0].u + w[1].u) / 2.0);
+                let mids: Vec<Moment> = line.windows(2).map(mid).collect();
+                self.memo.all_parts(&part_bindings(&timed, t, once, &mids))?;
+            }
         }
         Ok(())
     }
 
     /// Search the tables for the values where a joint JUMPS: at most one compile.
-    /// `false` when the search is done, and [`Motion::add_jumps`] then has all of them.
+    /// `false` when the search is done, and [`Motion::tracks`] then has all of them.
     ///
     /// A client draws a line between two samples of a table, so a jump slides across
     /// one of them. The search cuts each stretch whose ends took different branches
@@ -1246,9 +1265,24 @@ impl Motion {
         Ok(false)
     }
 
+    /// The tables and the functions of every channel. It takes the steps that are left of
+    /// [`Motion::step`]. `ir` is the compile that [`Motion::new`] took.
+    pub fn tracks(
+        &mut self,
+        a: &PhaseArgs<'_>,
+        rel_path: &str,
+        ir: &AssetIR,
+    ) -> Result<ChannelTracks, String> {
+        while self.step(a, ir)? {}
+        let mut t = channel_tracks_shared(a, rel_path, self.samples, ir, &mut self.memo)?;
+        self.add_jumps(&mut t);
+        t.curves = self.curves.clone().filter(|c| !c.joints.is_empty());
+        Ok(t)
+    }
+
     /// Put the jumps that [`Motion::jump_step`] found into the tables of `t`: the two
     /// ends of a jump are two more samples.
-    pub fn add_jumps(&self, t: &mut ChannelTracks) {
+    fn add_jumps(&self, t: &mut ChannelTracks) {
         for j in &self.jumps {
             let Some(track) = t.channels.get_mut(&j.channel) else { continue };
             for v in j.found.iter().flat_map(|(a, b)| [*a, *b]) {
@@ -1319,6 +1353,8 @@ pub struct PartPlan {
     pub paints: Vec<String>,
     /// The channels that move a part only together with another one.
     pub mixed: BTreeSet<String>,
+    /// The channels that change the shape of each part, where morph targets can hold it.
+    pub shapes: BTreeMap<String, BTreeSet<String>>,
     /// A part (or `""`, the asset) that a channel changes in a way that no node holds.
     pub lost: Vec<LostMotion>,
 }
@@ -1332,6 +1368,26 @@ pub struct LostMotion {
 }
 
 impl PhaseMemo {
+    /// The memo of a bake for a file, whose parts can have `morphs` morph targets.
+    pub fn for_file(morphs: usize) -> PhaseMemo {
+        PhaseMemo { morphs, ..PhaseMemo::default() }
+    }
+
+    pub fn has_morphs(&self) -> bool {
+        self.morphs > 0
+    }
+
+    /// Set the most morph targets of a part, 0 for none, before the first compile.
+    pub fn set_morphs(&mut self, morphs: usize) {
+        if (morphs > 0) != (self.morphs > 0) {
+            self.parts.clear();
+            self.full.clear();
+            self.slim_parts = None;
+            self.trial = None;
+        }
+        self.morphs = morphs;
+    }
+
     fn parts(&self, at: Binding) -> Result<&Snapshot, Missing> {
         self.parts.get(&parts_key(&at)).ok_or_else(|| Missing(vec![at]))
     }
@@ -1345,20 +1401,15 @@ impl PhaseMemo {
         if missing.is_empty() { Ok(found.into_iter().flatten().collect()) } else { Err(Missing(missing)) }
     }
 
-    /// The compile that [`Missing`] asks for.
+    /// Run ONE compile toward the one that [`Missing`] asks for. While the slim shape is on
+    /// trial, the compile is of the trial, and the caller asks for `at` again.
     fn take_parts(&mut self, a: &PhaseArgs<'_>, rest: &AssetIR, at: Binding) {
-        if self.slim_parts.is_none() && self.full.len() >= PROOFS {
-            // A still part proves nothing, so wait for a part that moves.
-            let full = std::mem::take(&mut self.full);
-            if full.iter().any(|b| self.parts[&parts_key(b)].parts().next().is_some()) {
-                self.slim_parts = Some(self.prove_slim(a, &full));
-            } else {
-                self.full = full;
-            }
+        if self.slim_parts.is_none() && self.try_slim(a) {
+            return;
         }
         let snap = match &self.slim_parts {
-            Some(Some((body, rest))) => compile_parts(a, body, rest, &at),
-            _ => compile_parts(a, a.body, rest, &at),
+            Some(Some((s, rest))) => compile_parts(a, &s.body, &s.program, rest, &at, self.morphs > 0),
+            _ => compile_parts(a, a.body, a.program, rest, &at, self.morphs > 0),
         };
         self.parts.insert(parts_key(&at), snap);
         if self.slim_parts.is_none() {
@@ -1366,22 +1417,44 @@ impl PhaseMemo {
         }
     }
 
-    /// The slim body, when it says the same about the parts as each full compile at `full`.
-    fn prove_slim(&self, a: &PhaseArgs<'_>, full: &[Binding]) -> Option<(Vec<Stmt>, AssetIR)> {
+    /// Run one compile of the trial of the slim shape. The memo uses that shape when it says
+    /// the same about the parts as each full compile. `false` where there is nothing to try.
+    fn try_slim(&mut self, a: &PhaseArgs<'_>) -> bool {
+        if let Some((s, rest, mut left)) = self.trial.take() {
+            let same = left.pop().is_none_or(|b| {
+                compile_parts(a, &s.body, &s.program, &rest, &b, self.morphs > 0) == self.parts[&parts_key(&b)]
+            });
+            match (same, left.is_empty()) {
+                (true, false) => self.trial = Some((s, rest, left)),
+                (true, true) => self.slim_parts = Some(Some((s, rest))),
+                (false, _) => self.slim_parts = Some(None),
+            }
+            return true;
+        }
+        // A still part proves nothing, so wait for a part that moves.
+        let moves = |b: &Binding| self.parts[&parts_key(b)].parts().next().is_some();
+        if self.full.len() < PROOFS || !self.full.iter().any(moves) {
+            return false;
+        }
+        let mut left = std::mem::take(&mut self.full);
+        left.drain(..left.len().saturating_sub(2 * PROOFS));
         let animated = |st: &'_ Stmt| match &st.kind {
             StmtKind::Animate { name, .. } => Some(name.clone()),
             _ => None,
         };
         let names: Vec<String> = a.body.iter().filter_map(animated).collect();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        let body = crate::dof_reach::parts_only(a.body, &names)?;
-        let rest = crate::compile::compile_static_with_params(
-            a.shape, &body, a.src, a.source, a.params, a.program, a.base_dir, a.resolver,
-        )
-        .ok()?;
-        let tests = full.iter().rev().take(2 * PROOFS);
-        let same = |b: &Binding| compile_parts(a, &body, &rest, b) == self.parts[&parts_key(b)];
-        tests.clone().all(same).then_some((body, rest))
+        let Some(s) = crate::dof_reach::parts_only(a.body, a.program, &names) else {
+            self.slim_parts = Some(None);
+            return false;
+        };
+        match crate::compile::compile_static_with_params(
+            a.shape, &s.body, a.src, a.source, a.params, &s.program, a.base_dir, a.resolver,
+        ) {
+            Ok(rest) => self.trial = Some((s, rest, left)),
+            Err(_) => self.slim_parts = Some(None),
+        }
+        true
     }
 
     /// Run `f` until it has each compile that it asks for.
@@ -1396,8 +1469,8 @@ impl PhaseMemo {
                 Ok(v) => return v,
                 Err(Missing(all)) => {
                     for at in all {
-                        if !self.parts.contains_key(&parts_key(&at)) {
-                            self.take_parts(a, rest, at);
+                        while !self.parts.contains_key(&parts_key(&at)) {
+                            self.take_parts(a, rest, at.clone());
                         }
                     }
                 }
@@ -1407,16 +1480,23 @@ impl PhaseMemo {
 }
 
 /// What the shape `body` does to its parts at `at`, against its compile `rest` at rest.
-fn compile_parts(a: &PhaseArgs<'_>, body: &[Stmt], rest: &AssetIR, at: &Binding) -> Snapshot {
+fn compile_parts(
+    a: &PhaseArgs<'_>,
+    body: &[Stmt],
+    program: &[Stmt],
+    rest: &AssetIR,
+    at: &Binding,
+    shapes: bool,
+) -> Snapshot {
     let mut params = a.params.clone();
     for (name, v) in at {
         params.insert(name.clone(), crate::exactnum::Num::from(*v));
     }
     let ir = crate::compile::compile_static_with_params(
-        a.shape, body, a.src, a.source, &params, a.program, a.base_dir, a.resolver,
+        a.shape, body, a.src, a.source, &params, program, a.base_dir, a.resolver,
     );
     // The rest pose compiles, so a refusal here costs this motion and not the clip.
-    ir.map_or_else(|_| Snapshot::broken(), |ir| part_motion::snapshot(rest, &ir))
+    ir.map_or_else(|_| Snapshot::broken(), |ir| part_motion::snapshot(rest, &ir, shapes))
 }
 
 fn parts_key(at: &Binding) -> Vec<(String, u64)> {
@@ -1455,6 +1535,8 @@ struct Behind<'m> {
     lost: BTreeMap<(&'m str, &'m str), &'static str>,
     /// By part, each map with its channel.
     moved: BTreeMap<&'m str, Vec<(&'m str, &'m Mat4)>>,
+    /// By part, the channels that change its shape.
+    shaped: BTreeMap<&'m str, BTreeSet<&'m str>>,
     paints: BTreeSet<&'m str>,
     /// The parts with a channel that moves or changes them alone.
     alone: BTreeSet<&'m str>,
@@ -1470,7 +1552,10 @@ impl<'m> Behind<'m> {
         for (part, m) in &snap.moved {
             self.moved.entry(part).or_default().push((c, m));
         }
-        self.alone.extend(snap.moved.keys().chain(snap.lost.keys()).map(String::as_str));
+        for part in snap.shaped.keys() {
+            self.shaped.entry(part).or_default().insert(c);
+        }
+        self.alone.extend(snap.parts());
     }
 }
 
@@ -1519,7 +1604,8 @@ fn part_plan(
             for p in PROBES {
                 let snap = memo.parts(vec![(c.name.clone(), lo + (hi - lo) * p)])?;
                 seen.note(&c.name, snap);
-                shapes_only &= snap.moved.is_empty() && !snap.lost.is_empty();
+                shapes_only &=
+                    snap.moved.is_empty() && snap.shaped.is_empty() && !snap.lost.is_empty();
             }
         }
         // Each channel changes the shape of a part and moves none: the file cannot show
@@ -1529,12 +1615,7 @@ fn part_plan(
         }
         let at = key_bindings(&timed, keys);
         let snaps = memo.all_parts(&at)?;
-        let parts = |s: &'_ Snapshot| -> Vec<String> {
-            s.moved.keys().chain(s.lost.keys()).cloned().collect()
-        };
-        let new = |seen: &Behind<'_>, s: &Snapshot| {
-            parts(s).iter().any(|p| !seen.alone.contains(p.as_str()))
-        };
+        let new = |seen: &Behind<'_>, s: &Snapshot| s.parts().any(|p| !seen.alone.contains(p));
         if snaps.iter().any(|s| new(&seen, s)) {
             for c in &reach {
                 let one = |b: &Binding| b.iter().filter(|b| b.0 == *c).cloned().collect();
@@ -1556,6 +1637,10 @@ fn part_plan(
                     plan.mixed.extend(reach.iter().map(|c| c.to_string()));
                 }
             }
+            for part in snap.shaped.keys().filter(|p| !seen.alone.contains(p.as_str())) {
+                seen.shaped.entry(part).or_default().extend(&reach);
+                plan.mixed.extend(reach.iter().map(|c| c.to_string()));
+            }
             for (part, why) in &snap.lost {
                 if !seen.alone.contains(part.as_str()) {
                     seen.lost.extend(reach.iter().map(|c| ((*c, part.as_str()), *why)));
@@ -1566,7 +1651,10 @@ fn part_plan(
             }
         }
     }
-    let Behind { mut lost, moved, paints, .. } = seen;
+    let Behind { mut lost, moved, shaped, paints, .. } = seen;
+    for (part, by) in shaped {
+        plan.shapes.insert(part.to_string(), by.into_iter().map(str::to_string).collect());
+    }
     plan.paints.extend(paints.into_iter().map(str::to_string));
     let mut carries = BTreeSet::new();
     for (part, maps) in moved {
@@ -1588,6 +1676,14 @@ fn part_plan(
             Err(why) => lost.extend(maps.iter().map(|m| ((m.0, part), why))),
         }
     }
+    // A part whose place is lost keeps its rest shape too: half of a motion is no motion.
+    plan.shapes.retain(|part, by| {
+        by.retain(|c| {
+            ![part.as_str(), ""].iter().any(|p| lost.contains_key(&(c.as_str(), *p)))
+        });
+        !by.is_empty()
+    });
+    carries.extend(plan.shapes.values().flatten().map(String::as_str));
     plan.carries = carries.into_iter().map(str::to_string).collect();
     plan.lost = lost
         .into_iter()
@@ -1652,10 +1748,22 @@ fn rough_spans(
     memo: &PhaseMemo,
     inside: impl Fn(usize, f64) -> Binding,
 ) -> Result<Vec<usize>, Missing> {
+    let errors = span_errors(frames, at, memo, inside)?;
+    Ok((0..errors.len()).filter(|k| errors[*k].0 > 1.0).collect())
+}
+
+/// The greatest error of the straight way in each span of [`rough_spans`], in the units of
+/// [`part_motion::Extent::apart`] and of [`part_motion::Extent::half_pixels`].
+fn span_errors(
+    frames: &BTreeMap<String, part_motion::Trs>,
+    at: &[Binding],
+    memo: &PhaseMemo,
+    inside: impl Fn(usize, f64) -> Binding,
+) -> Result<Vec<(f64, f64)>, Missing> {
     let share = |k: usize| 0.25 + 0.5 * ((k as f64 + 1.0) * 0.618_033_988_749_895).fract();
     let mids: Vec<Binding> = (0..at.len().max(1) - 1).map(|k| inside(k, share(k))).collect();
     let (ends, mids) = (memo.all_parts(at)?, memo.all_parts(&mids)?);
-    let mut bad = BTreeSet::new();
+    let mut errors = vec![(0f64, 0f64); mids.len()];
     for (part, frame) in frames {
         let map = |s: &Snapshot| s.moved.get(part).cloned().unwrap_or(Mat4::IDENT);
         // the poses in the order of time: an end, a middle, an end …
@@ -1665,14 +1773,14 @@ fn rough_spans(
         // what shears is reported by `part_tracks`
         let Ok(t) = part_motion::track(part, *frame, &line) else { continue };
         let far = part_motion::Extent::of(&t.poses);
-        for k in 0..mids.len() {
+        for (k, e) in errors.iter_mut().enumerate() {
             let p = &t.poses[2 * k..2 * k + 3];
-            if far.apart(&part_motion::mix(&p[0], &p[2], share(k)), &p[1]) > 1.0 {
-                bad.insert(k);
-            }
+            let straight = part_motion::mix(&p[0], &p[2], share(k));
+            e.0 = e.0.max(far.apart(&straight, &p[1]));
+            e.1 = e.1.max(far.half_pixels(&straight, &p[1]));
         }
     }
-    Ok(bad.into_iter().collect())
+    Ok(errors)
 }
 
 /// What the motion of the parts needs of a clip.
@@ -1814,8 +1922,8 @@ pub fn bake(
     for (alias, m) in imports.iter() {
         env.add_import(alias, m);
     }
-    let stamps = assembly_animations(body, program, &imports, &ir);
-    let channels = resolve_channels(body, &mut env, &rig_names, &ir.drivers, stamps);
+    let stamps = assembly_animations(body, &ir);
+    let channels = resolve_channels(body, &mut env, &ir.joints, &ir.drivers, stamps);
 
     let mut buckets = Buckets::default();
     for c in &channels {
@@ -1867,7 +1975,7 @@ pub fn bake(
         channel_cyc.insert(c.name.clone(), cyc);
         match c.bucket {
             Bucket::JointKeyed => {
-                dof_tracks.insert(c.name.clone(), curve.clone());
+                dof_tracks.insert(c.targets[0].clone(), curve.clone());
             }
             Bucket::Coupled => {
                 // Re-assemble at each phase's driver value and read every target
@@ -1971,6 +2079,9 @@ pub struct ChannelTracks {
     /// table at all.
     #[serde(skip)]
     pub rebuild: Vec<String>,
+    /// The joints with an exact function, in the envelope of the browser only.
+    #[serde(skip)]
+    pub curves: Option<Curves>,
 }
 
 /// The nodes of the parts that one channel moves, over the domain of the channel.
@@ -1997,6 +2108,9 @@ impl ChannelTracks {
         v["clip"] = serde_json::to_value(self.clip)?;
         v["parts"] = serde_json::to_value(&self.parts)?;
         v["rebuild"] = serde_json::to_value(&self.rebuild)?;
+        if let Some(c) = &self.curves {
+            v["curves"] = serde_json::json!({ "joints": c.joints, "program": c.program.to_json() });
+        }
         Ok(v)
     }
 }
@@ -2060,6 +2174,19 @@ pub fn channel_tracks_of(
     channel_tracks_shared(&a, rel_path, samples, ir, &mut PhaseMemo::default())
 }
 
+/// [`channel_tracks`] for a client that draws the model: with the exact functions of the
+/// joints ([`Curves`]).
+pub fn channel_tracks_exact(
+    a: &PhaseArgs<'_>,
+    rel_path: &str,
+    samples: usize,
+) -> Result<ChannelTracks, String> {
+    let ir = crate::compile::compile_static_with_params(
+        a.shape, a.body, a.src, a.source, a.params, a.program, a.base_dir, a.resolver,
+    )?;
+    Motion::new(a, &ir, samples, KeyRate::Preview).tracks(a, rel_path, &ir)
+}
+
 /// [`channel_tracks_of`] over the rests that `memo` holds. It compiles for the
 /// values that `memo` does not hold, and it leaves them there.
 pub fn channel_tracks_shared(
@@ -2108,7 +2235,7 @@ pub fn channel_tracks_shared(
         .collect();
     rebuild.sort();
     rebuild.dedup();
-    Ok(ChannelTracks { rig_key, samples, channels: out, clip: loop_span(&channels), parts, rebuild })
+    Ok(ChannelTracks { rig_key, samples, channels: out, clip: loop_span(&channels), parts, rebuild, curves: None })
 }
 
 /// The tables of the channels that move parts, for a client that draws each part itself.
@@ -2124,23 +2251,34 @@ fn part_tables(
 ) -> Result<BTreeMap<String, PartTable>, Missing> {
     let mut out: BTreeMap<String, PartTable> = BTreeMap::new();
     let mut users: HashMap<String, Vec<String>> = HashMap::new();
+    if plan.frames.is_empty() {
+        // The channels shape parts and move no node.
+        return Ok(out);
+    }
     for c in channels.iter().filter(|c| c.carries) {
         let shapes = plan.paints.contains(&c.name)
             || plan.mixed.contains(&c.name)
+            || plan.shapes.values().any(|by| by.contains(&c.name))
             || plan.lost.iter().any(|l| l.channel == c.name);
         if out.contains_key(&c.name) || (shapes && c.bucket != Bucket::Coupled) {
             continue;
         }
         // A quick turn needs more poses. A step has no table: the client builds it again.
+        // The client then goes straight from pose to pose, so each span gets the poses that
+        // keep that way half a pixel from the motion. No function of a part exists, as it
+        // does for a joint ([`Curves`]).
         let bind = |v: f64| vec![(c.name.clone(), v)];
         let mut n = samples.max(2);
         let table = loop {
             let (_, values) = track_values(c, n);
             let at: Vec<Binding> = values.iter().map(|v| bind(*v)).collect();
-            let bad = rough_spans(&plan.frames, &at, memo, |k, f| {
+            let errors = span_errors(&plan.frames, &at, memo, |k, f| {
                 bind(values[k] + (values[k + 1] - values[k]) * f)
             })?;
-            if bad.is_empty() {
+            if errors.iter().all(|e| e.0 <= 1.0) {
+                let values = finer(&values, &errors);
+                let at = values.iter().map(|v| bind(*v)).collect::<Vec<_>>();
+                memo.all_parts(&at)?;
                 break Some((values, at));
             }
             n = 2 * n - 1;
@@ -2163,12 +2301,36 @@ fn part_tables(
                 },
             );
         }
-        out.insert(c.name.clone(), PartTable { values, parts });
+        if !parts.is_empty() {
+            out.insert(c.name.clone(), PartTable { values, parts });
+        }
     }
     for name in users.into_values().filter(|n| n.len() > 1).flatten() {
         out.remove(&name);
     }
     Ok(out)
+}
+
+/// Cut each span into the pieces that bring its error to half a pixel. The error of a
+/// straight way falls with the square of its length. The table never has more than
+/// [`MOST_SAMPLES`]: each pose is a compile.
+fn finer(values: &[f64], errors: &[(f64, f64)]) -> Vec<f64> {
+    let cuts = |scale: f64| -> Vec<usize> {
+        // the look is not at the worst place of its span, so there is a reserve
+        errors.iter().map(|e| ((1.5 * e.1).sqrt() * scale).ceil().max(1.0) as usize).collect()
+    };
+    let mut n = cuts(1.0);
+    let whole: usize = n.iter().sum();
+    if whole >= MOST_SAMPLES {
+        let room = MOST_SAMPLES.saturating_sub(1 + n.len()) as f64;
+        n = cuts(room / whole as f64);
+    }
+    let mut out = vec![values[0]];
+    for (w, n) in values.windows(2).zip(n) {
+        out.extend((1..n).map(|i| w[0] + (w[1] - w[0]) * i as f64 / n as f64));
+        out.push(w[1]);
+    }
+    out
 }
 
 /// `service.py::channel_tracks`'s cache key, byte for byte: the sha256 of a
@@ -2347,6 +2509,12 @@ pub struct GltfClip {
     pub parts: Vec<PartTrack>,
     /// The parts that another clip moves and this one does not, at rest.
     pub parts_hold: Vec<PartTrack>,
+    /// The parts whose shape this clip changes.
+    pub shapes: Vec<WeightTrack>,
+    /// The parts whose shape another clip changes and this one does not, at rest.
+    pub shapes_hold: Vec<WeightTrack>,
+    /// What [`fit_shapes`] reads of the clip.
+    play: Play,
     /// The REST-HOLD tracks of a named clip: every joint the clip does NOT
     /// drive, at its rest node-local TRS, ONE key. This is what makes a runtime
     /// cross-fade to another clip return those joints to rest instead of
@@ -2380,7 +2548,7 @@ impl GltfClip {
     /// to write. False for an asset whose only channels are appearance or
     /// geometry ones, which still carries advisories.
     pub fn animates(&self) -> bool {
-        !self.tracks.is_empty() || !self.parts.is_empty()
+        !self.tracks.is_empty() || !self.parts.is_empty() || !self.shapes.is_empty()
     }
 }
 
@@ -2432,7 +2600,7 @@ fn make_quaternions_compatible(qs: &mut [rigmath::Quat], reference: rigmath::Qua
 /// RESEARCH.md's entry on the two travel-rest laws.
 fn rest_node_trs(j: &Joint, parent: Option<&Joint>) -> ([f64; 3], rigmath::Quat) {
     let (mut t, q) = match j.kind {
-        JointKind::Travel => (j.pivot, rigmath::track_z_y(j.axis)),
+        JointKind::Travel => (j.pivot, rigmath::travel_turn(j.rail_turn, j.axis)),
         _ => rigmath::joint_local_trs(j, j.rest),
     };
     if let Some(p) = parent {
@@ -2516,7 +2684,9 @@ pub fn bake_clips_shared(
     let mut frames = ctx.frames.clone();
     let sets = clip_sets(&ctx.channels);
     if !sets.iter().any(|(name, _)| *name == "once") {
-        return Ok(vec![bake_from_ctx(a, &ctx, &mut frames, "loop", None, keys, memo)?]);
+        let mut clips = vec![bake_from_ctx(a, &ctx, &mut frames, "loop", None, keys, memo)?];
+        fit_shapes(a, &ctx, &mut clips, true, memo);
+        return Ok(clips);
     }
     let mut clips = Vec::new();
     for (name, chans) in sets {
@@ -2542,7 +2712,143 @@ pub fn bake_clips_shared(
         }
         clips.push(clip);
     }
+    fit_shapes(a, &ctx, &mut clips, true, memo);
     Ok(clips)
+}
+
+/// The timeline of a clip, with the channels that move or shape a part.
+#[derive(Default)]
+struct Play {
+    channels: Vec<Channel>,
+    t: Option<f64>,
+    once: bool,
+    line: Vec<Moment>,
+    times: Vec<f64>,
+}
+
+/// The poses of one part, from compiles of the whole program.
+struct PartPosesFrom<'a> {
+    args: &'a PhaseArgs<'a>,
+    ir: &'a AssetIR,
+    memo: &'a mut PhaseMemo,
+    /// The clips that change the shape of the part.
+    plays: Vec<&'a Play>,
+    part: &'a str,
+    /// The values of the channels at each pose, by its `id`.
+    at: Vec<Binding>,
+    by: HashMap<Vec<(String, u64)>, usize>,
+}
+
+impl PartPosesFrom<'_> {
+    fn id(&mut self, clip: usize, m: Moment) -> usize {
+        let p = self.plays[clip];
+        let timed: Vec<&Channel> = p.channels.iter().collect();
+        let at = part_bindings(&timed, p.t, p.once, &[m]).pop().unwrap_or_default();
+        *self.by.entry(parts_key(&at)).or_insert_with(|| {
+            self.at.push(at);
+            self.at.len() - 1
+        })
+    }
+}
+
+/// The mesh of a part with its corner normals.
+fn skin_of(geo: &serde_json::Value, curves: &[crate::geo::Curve]) -> Option<Skin> {
+    let mesh = crate::realize::realize_part(geo, curves).ok()??;
+    let normals = crate::shade::corner_normals(&mesh);
+    Some(Skin { pos: mesh.pos, tris: mesh.tris, normals })
+}
+
+impl shape_motion::Poses for PartPosesFrom<'_> {
+    fn skin(&mut self, id: usize) -> Result<(Skin, Mat4), &'static str> {
+        let (part, at) = (self.part, &self.at[id]);
+        self.memo.with_parts(self.args, self.ir, |m| {
+            let snap = m.parts(at.clone())?;
+            if let Some(why) = snap.lost.get(part).or_else(|| snap.lost.get("")) {
+                return Ok(Err(*why));
+            }
+            let skin = match snap.shaped.get(part) {
+                Some((geo, curves)) => skin_of(geo, curves),
+                None => {
+                    let p = self.ir.parts.iter().find(|p| p.id == part);
+                    p.and_then(|p| skin_of(&p.geo, &p.curves))
+                }
+            };
+            let node = snap.moved.get(part).cloned().unwrap_or(Mat4::IDENT);
+            Ok(skin.map(|s| (s, node)).ok_or(part_motion::VANISHES))
+        })
+    }
+
+    fn at(&mut self, clip: usize, u: f64) -> usize {
+        self.id(clip, Moment::at(u))
+    }
+}
+
+/// Give the clips the weights of each part whose shape a channel changes. The clips of one
+/// asset share the targets. With `alone`, all clips run at the same time, so one part takes
+/// its weights from one of them.
+fn fit_shapes(
+    args: &PhaseArgs<'_>,
+    ctx: &ClipCtx<'_>,
+    clips: &mut [GltfClip],
+    alone: bool,
+    memo: &mut PhaseMemo,
+) {
+    let plays: Vec<Play> = clips.iter_mut().map(|c| std::mem::take(&mut c.play)).collect();
+    let names: Vec<String> = clips.iter().map(|c| c.name.clone()).collect();
+    for (part, by) in &ctx.shapes {
+        let Some(rest) = ctx.ir.parts.iter().find(|p| p.id == *part) else { continue };
+        let Some(rest) = skin_of(&rest.geo, &rest.curves) else { continue };
+        let used: Vec<usize> = (0..plays.len())
+            .filter(|&c| plays[c].channels.iter().any(|ch| by.contains(&ch.name)))
+            .collect();
+        let mut from = PartPosesFrom {
+            args,
+            ir: ctx.ir,
+            memo,
+            plays: used.iter().map(|&c| &plays[c]).collect(),
+            part,
+            at: Vec::new(),
+            by: HashMap::new(),
+        };
+        let mut lines: Vec<(String, Vec<Pose>)> = Vec::new();
+        for (k, &c) in used.iter().enumerate() {
+            let Play { line, times, .. } = &plays[c];
+            let gap = 1e-5 * (times.last().copied().unwrap_or(0.0) + 1.0);
+            let poses = (0..line.len()).map(|i| Pose {
+                id: from.id(k, line[i]),
+                time: times[i],
+                u: line[i].u,
+                jump: times.get(i + 1).is_some_and(|t| t - times[i] < gap),
+            });
+            lines.push((names[c].clone(), poses.collect()));
+        }
+        let channel = by.iter().cloned().collect::<Vec<_>>().join(", ");
+        let limit = from.memo.morphs;
+        let found = match used.len() {
+            0 => continue,
+            n if n > 1 && alone => Err(TWO_CLIPS),
+            _ => shape_motion::fit((part, &channel), &lines, limit, &rest, &mut from),
+        };
+        let tracks = match found {
+            Ok(tracks) => tracks.unwrap_or_default(),
+            Err(why) => {
+                clips[0].lost.push(LostMotion { channel, part: part.clone(), why });
+                continue;
+            }
+        };
+        let Some(morph) = tracks.first().map(|t| t.morph.clone()) else { continue };
+        for (&c, track) in used.iter().zip(tracks) {
+            clips[c].shapes.push(track);
+        }
+        // The cross-fade to a clip that leaves the shape alone ends at rest.
+        for clip in clips.iter_mut().enumerate().filter(|(c, _)| !alone && !used.contains(c)) {
+            clip.1.shapes_hold.push(WeightTrack {
+                morph: morph.clone(),
+                times: vec![0.0],
+                weights: vec![vec![0.0; morph.targets.len()]],
+            });
+        }
+    }
 }
 
 /// The cycles of `c` in a clip of `t` seconds. A clip that repeats has a whole number of them.
@@ -2559,6 +2865,33 @@ fn plays_once(c: &Channel) -> bool {
         Some(m) if !m.is_empty() => m == "once",
         _ => c.meta.kind.as_deref() != Some("angle") && c.meta.domain.is_none(),
     }
+}
+
+/// The channel that a `--clip` list names. An author writes the name of a channel, or for
+/// a channel that drives a joint, the name of that joint or of its DOF. A DOF name of two
+/// joints that move is an error. Any other name comes back as it is, and a note names it.
+fn clip_channel(name: &str, channels: &[Channel], ir: &AssetIR) -> Result<String, String> {
+    if channels.iter().any(|c| c.name == name) {
+        return Ok(name.to_string());
+    }
+    let direct = || channels.iter().filter(|c| c.bucket == Bucket::JointKeyed);
+    if let Some(c) = direct().find(|c| c.targets[0] == name) {
+        return Ok(c.name.clone());
+    }
+    let dof = |id: &str| ir.joints.iter().find(|j| j.id == id).and_then(|j| j.dof.as_deref());
+    let named: BTreeMap<&str, &str> = direct()
+        .filter(|c| dof(&c.targets[0]) == Some(name))
+        .map(|c| (c.targets[0].as_str(), c.name.as_str()))
+        .collect();
+    if named.len() > 1 {
+        let joints: Vec<String> = named.keys().map(|j| j.to_string()).collect();
+        return Err(format!(
+            "--clip: '{name}' is the DOF of {} joints that move: {}. Name the joint",
+            joints.len(),
+            py_list(&joints)
+        ));
+    }
+    Ok(named.values().next().map_or(name, |c| c).to_string())
 }
 
 /// Bake one NAMED clip per `specs` entry — the `--clip NAME=chan,chan` mode of
@@ -2595,11 +2928,12 @@ pub fn bake_named_clips(
     ir: &AssetIR,
     keys: KeyRate,
     specs: &[(String, Vec<String>)],
+    morphs: usize,
 ) -> Result<(Vec<GltfClip>, Vec<String>), String> {
     let _t = crate::timings::span(crate::timings::Stage::Animate);
     // Every clip of one bake shares the rests.
     let args = PhaseArgs { params, shape, body, src, source, program, base_dir, resolver };
-    let mut memo = PhaseMemo::default();
+    let mut memo = PhaseMemo::for_file(morphs);
     memo.learn(&args, ir);
     let ctx = part_ctx(&args, ir, keys, &mut memo);
     let mut frames = ctx.frames.clone();
@@ -2619,8 +2953,9 @@ pub fn bake_named_clips(
             Vec::new()
         });
         for c in chans {
-            if !slot.contains(c) {
-                slot.push(c.clone());
+            let c = clip_channel(c, &ctx.channels, ir)?;
+            if !slot.contains(&c) {
+                slot.push(c);
             }
         }
     }
@@ -2681,6 +3016,7 @@ pub fn bake_named_clips(
         }
         clips.push(clip);
     }
+    fit_shapes(&args, &ctx, &mut clips, false, &mut memo);
     Ok((clips, notes))
 }
 
@@ -2698,6 +3034,7 @@ fn py_list(items: &[String]) -> String {
 struct ClipCtx<'i> {
     ir: &'i AssetIR,
     frames: BTreeMap<String, part_motion::Trs>,
+    shapes: BTreeMap<String, BTreeSet<String>>,
     lost: Vec<LostMotion>,
     joints: Vec<Joint>,
     rig_names: BTreeSet<String>,
@@ -2705,6 +3042,8 @@ struct ClipCtx<'i> {
     channels: Vec<Channel>,
     material: Vec<String>,
     geom: Vec<String>,
+    /// The rows of `W-RAIL-SCALE`: a clip shows what the rest pose hides.
+    rails: Vec<Advisory>,
 }
 
 /// Every `animate` channel of a compiled asset, resolved to its bucket: the
@@ -2717,15 +3056,14 @@ pub(crate) fn resolved_channels(
     resolver: &crate::modules::Resolver,
     ir: &AssetIR,
 ) -> Vec<Channel> {
-    let rig_names: BTreeSet<String> = ir.joints.iter().map(|j| j.id.clone()).collect();
     let imports = crate::compile::Imports::load(program, base_dir, resolver);
     let mut env = Env::from_body(body);
     env.add_file_lets(program);
     for (alias, m) in imports.iter() {
         env.add_import(alias, m);
     }
-    let stamps = assembly_animations(body, program, &imports, ir);
-    resolve_channels(body, &mut env, &rig_names, &ir.drivers, stamps)
+    let stamps = assembly_animations(body, ir);
+    resolve_channels(body, &mut env, &ir.joints, &ir.drivers, stamps)
 }
 
 /// [`clip_ctx`] with the part motion of the channels.
@@ -2748,6 +3086,7 @@ fn part_ctx<'i>(
     ctx.material.sort();
     ctx.lost = plan.lost;
     ctx.frames = plan.frames;
+    ctx.shapes = plan.shapes;
     ctx
 }
 
@@ -2783,6 +3122,7 @@ fn clip_ctx<'i>(
     ClipCtx {
         ir,
         frames: BTreeMap::new(),
+        shapes: BTreeMap::new(),
         lost: Vec::new(),
         joints,
         rig_names,
@@ -2790,6 +3130,10 @@ fn clip_ctx<'i>(
         channels,
         material,
         geom,
+        rails: crate::review::rail_scale_advisories(ir)
+            .into_iter()
+            .map(|a| Advisory { code: a.code, channel: String::new(), message: a.msg })
+            .collect(),
     }
 }
 
@@ -2835,9 +3179,9 @@ fn channel_at(c: &Channel, cycles: f64, m: Moment) -> (f64, u64) {
 /// The node pose of the joint of each DOF that `c` drives, at one value of `c`.
 struct Poses<'a> {
     by: HashMap<&'a str, &'a Joint>,
-    /// The sampled rail of each `travel` joint. [`rigmath::joint_local_trs`] samples it
-    /// at each call, and the search for the jumps makes thousands of calls.
-    rails: HashMap<&'a str, Vec<[f64; 3]>>,
+    /// The rail of each `travel` joint. [`rigmath::joint_local_trs`] measures it at each
+    /// call, and the search for the jumps makes thousands of calls.
+    rails: HashMap<&'a str, PathRead>,
 }
 
 impl<'a> Poses<'a> {
@@ -2845,7 +3189,7 @@ impl<'a> Poses<'a> {
         let rails = joints
             .iter()
             .filter(|j| j.kind == JointKind::Travel)
-            .filter_map(|j| Some((j.id.as_str(), crate::curve::sample_pieces(j.path_pieces.as_deref()?))))
+            .filter_map(|j| Some((j.id.as_str(), PathRead::rail(j.path_pieces.as_deref())?)))
             .collect();
         Poses { by: joints.iter().map(|j| (j.id.as_str(), j)).collect(), rails }
     }
@@ -2854,14 +3198,12 @@ impl<'a> Poses<'a> {
     fn trs(&self, joint: &str, dof: f64) -> Option<([f64; 3], rigmath::Quat)> {
         let j = self.by.get(joint).copied()?;
         let parent = j.parent.as_deref().and_then(|p| self.by.get(p).copied());
-        let Some((at, tangent)) =
-            self.rails.get(joint).and_then(|r| crate::pathmath::sample_polyline(r, dof))
-        else {
+        let Some((at, tangent)) = self.rails.get(joint).map(|r| r.at(dof)) else {
             return Some(node_local_trs(j, dof, parent));
         };
         // the parent moves every point of the rail by one amount, so no comparison of
         // two poses needs it
-        Some((at, rigmath::track_z_y(tangent)))
+        Some((at, rigmath::travel_turn(j.rail_turn, tangent)))
     }
 
     /// The angle in radians that the joint turns between two DOF values with no jump
@@ -2962,7 +3304,7 @@ fn find_jumps(
     // the DOFs of each joint at two moments
     let dofs = |a: f64, b: f64, memo: &PhaseMemo| -> Vec<(&str, f64, f64)> {
         if !coupled {
-            return vec![(&c.name, a, b)];
+            return vec![(c.targets.first().unwrap_or(&c.name), a, b)];
         }
         let (ra, rb) = (memo.rests(&c.name, a), memo.rests(&c.name, b));
         c.targets.iter().filter_map(|j| Some((j.as_str(), *ra.get(j)?, *rb.get(j)?))).collect()
@@ -3078,6 +3420,7 @@ fn bake_from_ctx(
     let ClipCtx {
         ir,
         frames: _,
+        shapes,
         lost,
         joints,
         rig_names,
@@ -3085,6 +3428,7 @@ fn bake_from_ctx(
         channels,
         material,
         geom,
+        rails,
     } = ctx;
     let is_member = |c: &Channel| members.is_none_or(|m| m.contains(&c.name));
 
@@ -3206,7 +3550,7 @@ fn bake_from_ctx(
         let start = channel_at(c, cyc, Moment::at(1.0)).0;
         let end = curve[samples - 1];
         let same = match c.bucket {
-            Bucket::JointKeyed => !poses.differ(&c.name, start, end),
+            Bucket::JointKeyed => !poses.differ(&c.targets[0], start, end),
             Bucket::Coupled => {
                 // one compile for the curve and the pose of the start
                 let all: Vec<f64> = curve.iter().copied().chain([start]).collect();
@@ -3224,8 +3568,8 @@ fn bake_from_ctx(
         }
         match c.bucket {
             Bucket::JointKeyed => {
-                dof_tracks.insert(c.name.clone(), curve);
-                actuated.insert(c.name.clone());
+                dof_tracks.insert(c.targets[0].clone(), curve);
+                actuated.insert(c.targets[0].clone());
             }
             Bucket::Coupled => {
                 let mut tracks: HashMap<&str, Vec<f64>> =
@@ -3315,6 +3659,12 @@ fn bake_from_ctx(
 
     // No track means no animation to write; the times axis goes with it, and
     // `GltfClip::animates` reads empty. The advisories still travel.
+    let play = if shapes.is_empty() {
+        Play::default()
+    } else {
+        let channels = timed.iter().filter(|c| c.carries).map(|c| (*c).clone()).collect();
+        Play { channels, t, once, line, times: times.clone() }
+    };
     let times = if tracks.is_empty() && parts.is_empty() { Vec::new() } else { times };
     Ok(GltfClip {
         name: name.to_string(),
@@ -3323,6 +3673,9 @@ fn bake_from_ctx(
         tracks,
         parts,
         parts_hold,
+        shapes: Vec::new(),
+        shapes_hold: Vec::new(),
+        play,
         rest_hold,
         once,
         advisories: dead_channels(
@@ -3330,7 +3683,10 @@ fn bake_from_ctx(
                 .iter()
                 .filter(|c| c.bucket != Bucket::Geom)
                 .collect::<Vec<_>>(),
-        ),
+        )
+        .into_iter()
+        .chain(rails.iter().cloned())
+        .collect(),
         material: material.clone(),
         geom: geom.clone(),
         lost,

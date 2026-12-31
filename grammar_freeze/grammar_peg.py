@@ -23,6 +23,8 @@ Run:  python3 grammar_peg.py            # self-tests
 """
 from __future__ import annotations
 
+import re
+
 
 # ================================ 1. LEXER ================================
 class Tok:
@@ -75,6 +77,11 @@ def lex_raw(src):
                     k += 1
                 if k > j + 1:
                     j = k
+            m = re.compile(r'[eE][+-]?([0-9]+)(\.[0-9])?').match(src, j)
+            if m and (m[2] or int(m[1]) > 300) or not m and re.compile(r'[eE]([+-]|\b)(?![0-9])').match(src, j):
+                raise LexError(f'a bad exponent at line {line}')
+            if m:
+                j = m.end()
             if j < n and src[j] == '%':
                 j += 1
             push('NUM', src[i:j], start, j, line); i = j; continue
@@ -290,6 +297,8 @@ _UNARY_OP = {'-': 'neg'}
 
 def _prefix(toks, i, operand):    # `-` `√` `∂`, or None
     t = toks[i]
+    if is_op(t, '-') and not toks[i + 1].glued:         # IMMEDIATE_OPERAND — `- x` is refused
+        return None
     r = operand(toks, i + 1) if is_op(t, '-', '√', '∂') else None
     return r and (('unary', _UNARY_OP.get(t.val, t.val), r[0]), r[1])
 
@@ -583,6 +592,7 @@ def p_let(toks, i):          # 'let' (LABEL sort | NAME) '=' expr
 
 
 def p_fn(toks, i):           # 'fn' NAME '(' params? ')' (':' sort)? '=' body
+    # a param is `name: sort ('=' expr)?`; with a default its tuple has a third item
     if toks[i + 1].kind != 'NAME':
         return None
     name = toks[i + 1].val
@@ -596,7 +606,13 @@ def p_fn(toks, i):           # 'fn' NAME '(' params? ')' (':' sort)? '=' body
             r = _binding_ann(toks, j)
             if not r:
                 return None
-            params.append((r[0], r[1])); j = r[2]   # (name, sort) — sort retained
+            p = (r[0], r[1]); j = r[2]              # (name, sort) — sort retained
+            if is_op(toks[j], '='):                 # ('=' expr)?
+                d = p_expr(toks, j + 1)
+                if not d:
+                    return None
+                p += (d[0],); j = d[1]
+            params.append(p)
             if is_op(toks[j], ','):
                 j += 1; continue
             break
@@ -677,24 +693,37 @@ def p_emit(toks, i):
     return (('emit', r[0]), r[1]) if r else None
 
 
-def p_finish(toks, i):           # 'finish' operand ('with:' operand | 'uv:' NAME)*
+def p_finish(toks, i):           # 'finish' operand (('with:' | 'inside:') operand | 'uv:' NAME)*
     r = p_operand(toks, i + 1)
     if not r:
         return None
     node, j = r
-    material = None; uv = None
+    material = None; uv = None; inside = None
     while True:
         t = toks[j]
-        if is_label(t, 'with'):
+        if is_label(t, 'with') or is_label(t, 'inside'):
             rr = p_operand(toks, j + 1)
             if not rr:
                 return None
-            material = rr[0]; j = rr[1]
+            j = rr[1]
+            if is_label(t, 'with'):
+                material = rr[0]
+            else:
+                inside = rr[0]
         elif is_label(t, 'uv') and toks[j + 1].kind == 'NAME':
             uv = toks[j + 1].val; j += 2
         else:
             break
-    return (('finish', node, material, uv), j)
+    # the fifth field is there only with an `inside:`, so no other tree has it
+    return (('finish', node, material, uv) + ((inside,) if inside is not None else ()), j)
+
+
+def p_break(toks, i):            # 'break' operand 'with:' operand
+    r = p_operand(toks, i + 1)
+    if not r or not is_label(toks[r[1]], 'with'):
+        return None
+    w = p_operand(toks, r[1] + 1)
+    return (('break', r[0], w[0]), w[1]) if w else None
 
 
 def p_relief(toks, i):           # (emboss|engrave) operand ('depth:'|'with:' operand)*
@@ -902,6 +931,7 @@ def p_shape_stmt(toks, i):
         if v == 'joint':  return p_joint(toks, i)
         if v == 'attach': return p_attach(toks, i)
         if v == 'finish': return p_finish(toks, i)
+        if v == 'break':  return p_break(toks, i)
         if v in ('emboss', 'engrave'): return p_relief(toks, i)
         if v == 'emit':   return p_emit(toks, i)
     return None

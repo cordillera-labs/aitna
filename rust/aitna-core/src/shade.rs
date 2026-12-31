@@ -66,6 +66,8 @@ const MATCH_REL: f64 = 4.0e-6;
 pub struct Patch {
     pub p: [Vec3; 3],
     pub n: [Vec3; 3],
+    /// [`crease`] made it: the normals are a guess, and the surface can be flat here.
+    pub guess: bool,
 }
 
 /// One segment of a smooth outline, `a` to `b`, and the unit tangent of the
@@ -175,9 +177,10 @@ impl NormalField {
         let (r0, r1, r2) = ([a[0], a[1], a[2]], [a[4], a[5], a[6]], [a[8], a[9], a[10]]);
         let c = [cross(r1, r2), cross(r2, r0), cross(r0, r1)];
         for q in std::mem::take(&mut self.patches) {
-            self.push(
+            self.record(
                 q.p.map(|p| m.xform_point(p)),
                 q.n.map(|n| [dot(c[0], n), dot(c[1], n), dot(c[2], n)]),
+                q.guess,
             );
         }
     }
@@ -186,6 +189,10 @@ impl NormalField {
     /// corners, in any length and on either side. A facet that is flat records
     /// nothing, because a face with no patch is flat already.
     pub fn push(&mut self, p: [Vec3; 3], n: [Vec3; 3]) {
+        self.record(p, n, false);
+    }
+
+    fn record(&mut self, p: [Vec3; 3], n: [Vec3; 3], guess: bool) {
         let f = face_normal(p);
         if f == [0.0; 3] {
             return;
@@ -194,7 +201,7 @@ impl NormalField {
         if n.iter().all(|n| dot(*n, f) > 1.0 - 1e-14) {
             return;
         }
-        self.patches.push(Patch { p, n });
+        self.patches.push(Patch { p, n, guess });
     }
 
     /// Record one outline segment. A straight one records nothing.
@@ -204,36 +211,6 @@ impl NormalField {
             return;
         }
         self.rims.push(Rim { a, b, ta: t.0, tb: t.1 });
-    }
-
-    /// The tangents of the outline at the two ends of the edge `a` to `b`: from
-    /// the rim that holds the edge, or the direction of the edge itself. An op
-    /// can cut an edge, so the edge may be a part of its rim.
-    pub fn side(&self, a: Vec3, b: Vec3) -> (Vec3, Vec3) {
-        let c = unit(sub(b, a));
-        // the 2-D boolean rounds a coordinate to a decimal grid of 1e-6
-        let tol = 1e-6 + MATCH_REL * a.iter().chain(&b).fold(0.0f64, |m, x| m.max(x.abs()));
-        let mut best: Option<(f64, (Vec3, Vec3))> = None;
-        for r in &self.rims {
-            let d = sub(r.b, r.a);
-            let l2 = dot(d, d);
-            let at = |p: Vec3| -> (f64, f64) {
-                let t = dot(sub(p, r.a), d) / l2;
-                (t, len(sub(p, add(r.a, muls(d, t.clamp(0.0, 1.0))))))
-            };
-            let ((sa, da), (sb, db)) = (at(a), at(b));
-            let e = da.max(db);
-            if e > tol || best.as_ref().is_some_and(|b| b.0 <= e) {
-                continue;
-            }
-            let sg = if dot(d, c) < 0.0 { -1.0 } else { 1.0 };
-            let t = |s: f64| {
-                let s = s.clamp(0.0, 1.0);
-                unit(muls(add(muls(r.ta, 1.0 - s), muls(r.tb, s)), sg))
-            };
-            best = Some((e, (t(sa), t(sb))));
-        }
-        best.map_or((c, c), |b| b.1)
     }
 }
 
@@ -343,8 +320,60 @@ fn nearest(p: &[Vec3; 3], x: Vec3) -> (f64, [f64; 3]) {
     best
 }
 
-/// A bounding-volume tree over the patches.
-struct Tree {
+/// Reads the outline of a field at an edge.
+pub struct RimReader<'a> {
+    rims: &'a [Rim],
+    tree: Tree,
+}
+
+impl<'a> RimReader<'a> {
+    pub fn new(field: &'a NormalField) -> RimReader<'a> {
+        let boxes: Vec<[Vec3; 3]> = field.rims.iter().map(|r| [r.a, r.b, r.b]).collect();
+        RimReader { rims: &field.rims, tree: Tree::new(&boxes) }
+    }
+
+    /// The tangents of the outline at the two ends of the edge `a` to `b`: from
+    /// the rim that holds the edge, or the direction of the edge itself. An op
+    /// can cut an edge, so the edge may be a part of its rim. Of two rims that
+    /// both hold it, the nearer one wins, then the first one.
+    pub fn side(&self, a: Vec3, b: Vec3) -> (Vec3, Vec3) {
+        let c = unit(sub(b, a));
+        // the 2-D boolean rounds a coordinate to a decimal grid of 1e-6
+        let tol = 1e-6 + MATCH_REL * a.iter().chain(&b).fold(0.0f64, |m, x| m.max(x.abs()));
+        let mut best: Option<(f64, usize, (Vec3, Vec3))> = None;
+        // twice `tol`, so that a rounding in the test of the box loses no rim
+        self.tree.near(a, 2.0 * tol, &mut |j| {
+            let r = &self.rims[j];
+            let d = sub(r.b, r.a);
+            let l2 = dot(d, d);
+            let at = |p: Vec3| -> (f64, f64) {
+                let t = dot(sub(p, r.a), d) / l2;
+                (t, len(sub(p, add(r.a, muls(d, t.clamp(0.0, 1.0))))))
+            };
+            let ((sa, da), (sb, db)) = (at(a), at(b));
+            let e = da.max(db);
+            if e > tol || best.as_ref().is_some_and(|b| (b.0, b.1) <= (e, j)) {
+                return;
+            }
+            let sg = if dot(d, c) < 0.0 { -1.0 } else { 1.0 };
+            let t = |s: f64| {
+                let s = s.clamp(0.0, 1.0);
+                unit(muls(add(muls(r.ta, 1.0 - s), muls(r.tb, s)), sg))
+            };
+            best = Some((e, j, (t(sa), t(sb))));
+        });
+        best.map_or((c, c), |b| b.2)
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The items that `Tree::near` gave, for the tests of the cost.
+    pub(crate) static GIVEN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// A bounding-volume tree over triangles.
+pub(crate) struct Tree {
     order: Vec<u32>,
     /// `(lo, hi, first, count, right child)`; `count` is 0 on an inner node,
     /// whose left child is the next node.
@@ -352,7 +381,7 @@ struct Tree {
 }
 
 impl Tree {
-    fn new(ps: &[Patch]) -> Tree {
+    pub(crate) fn new(ps: &[[Vec3; 3]]) -> Tree {
         let mut t = Tree { order: (0..ps.len() as u32).collect(), nodes: Vec::new() };
         if !ps.is_empty() {
             t.build(ps, 0, ps.len());
@@ -360,10 +389,10 @@ impl Tree {
         t
     }
 
-    fn build(&mut self, ps: &[Patch], lo: usize, hi: usize) -> u32 {
+    fn build(&mut self, ps: &[[Vec3; 3]], lo: usize, hi: usize) -> u32 {
         let (mut a, mut b) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
         for &i in &self.order[lo..hi] {
-            for q in &ps[i as usize].p {
+            for q in &ps[i as usize] {
                 for k in 0..3 {
                     a[k] = a[k].min(q[k]);
                     b[k] = b[k].max(q[k]);
@@ -376,7 +405,7 @@ impl Tree {
             let d = sub(b, a);
             let ax = if d[0] >= d[1] && d[0] >= d[2] { 0 } else if d[1] >= d[2] { 1 } else { 2 };
             let c = |i: u32| {
-                let p = &ps[i as usize].p;
+                let p = &ps[i as usize];
                 p[0][ax] + p[1][ax] + p[2][ax]
             };
             let mid = (lo + hi) / 2;
@@ -391,8 +420,46 @@ impl Tree {
         me as u32
     }
 
-    /// Call `f` with each patch whose box is within `eps` of `x`.
-    fn near(&self, x: Vec3, eps: f64, f: &mut impl FnMut(usize)) {
+    /// Call `f` with each pair of triangles whose boxes touch, in no order, until `f` returns
+    /// true. `boxes` holds the box of each triangle, from its least corner to its greatest. It
+    /// walks the tree against itself, so two parts of the mesh that are apart cost one test.
+    pub(crate) fn touching_pairs(&self, boxes: &[(Vec3, Vec3)], f: &mut impl FnMut(usize, usize) -> bool) {
+        // six comparisons are cheap, and their answer is hard to guess: no short circuit
+        let touch = |a: &(Vec3, Vec3), b: &(Vec3, Vec3)| {
+            (0..3).fold(true, |t, k| t & (a.0[k] <= b.1[k]) & (b.0[k] <= a.1[k]))
+        };
+        // the boxes in the order of the leaves, so that a leaf reads one stretch of memory
+        let boxes: Vec<(Vec3, Vec3)> = self.order.iter().map(|&i| boxes[i as usize]).collect();
+        let mut stack = if self.nodes.is_empty() { Vec::new() } else { vec![(0u32, 0u32)] };
+        while let Some((i, j)) = stack.pop() {
+            let (a, b) = (&self.nodes[i as usize], &self.nodes[j as usize]);
+            if i == j {
+                if a.3 == 0 {
+                    stack.extend([(i + 1, i + 1), (a.4, a.4), (i + 1, a.4)]);
+                    continue;
+                }
+            } else if !touch(&(a.0, a.1), &(b.0, b.1)) {
+                continue;
+            } else if a.3 == 0 {
+                stack.extend([(i + 1, j), (a.4, j)]);
+                continue;
+            } else if b.3 == 0 {
+                stack.extend([(i, j + 1), (i, b.4)]);
+                continue;
+            }
+            for p in a.2 as usize..(a.2 + a.3) as usize {
+                let from = if i == j { p + 1 } else { b.2 as usize };
+                for q in from..(b.2 + b.3) as usize {
+                    if touch(&boxes[p], &boxes[q]) && f(self.order[p] as usize, self.order[q] as usize) {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Call `f` with each triangle whose box is within `eps` of `x`, in no order.
+    pub(crate) fn near(&self, x: Vec3, eps: f64, f: &mut impl FnMut(usize)) {
         if self.nodes.is_empty() {
             return;
         }
@@ -406,6 +473,8 @@ impl Tree {
                 stack.push(right);
                 stack.push(i + 1);
             } else {
+                #[cfg(test)]
+                GIVEN.with(|n| n.set(n.get() + count as usize));
                 for &j in &self.order[first as usize..(first + count) as usize] {
                     f(j as usize);
                 }
@@ -428,7 +497,7 @@ impl<'a> Reader<'a> {
         Reader {
             field,
             facets: field.patches.iter().map(|q| face_normal(q.p)).collect(),
-            tree: Tree::new(&field.patches),
+            tree: Tree::new(&field.patches.iter().map(|q| q.p).collect::<Vec<_>>()),
             eps: 1e-9 + MATCH_REL * scale,
         }
     }
@@ -558,6 +627,14 @@ pub fn smooth_corners(m: &Mesh, field: &NormalField) -> Vec<Option<[Vec3; 3]>> {
         .collect()
 }
 
+/// Is each triangle a sample of a surface that is known to be CURVED? A guess of [`crease`]
+/// does not say so. The Python twin is `shade.py::curved`.
+pub fn curved(m: &Mesh) -> Vec<bool> {
+    let patches = m.field.patches.iter().filter(|q| !q.guess).copied().collect();
+    let known = NormalField { patches, rims: Vec::new() };
+    smooth_corners(m, &known).iter().map(Option::is_some).collect()
+}
+
 // --------------------------------------------------------------------------- //
 //  the ops that make new surface                                               //
 // --------------------------------------------------------------------------- //
@@ -595,7 +672,7 @@ pub fn crease(m: &mut Mesh, from: usize) {
         add_.push((t.map(|v| m.pos[v as usize]), n));
     }
     for (p, n) in add_ {
-        m.field.push(p, n);
+        m.field.record(p, n, true);
     }
 }
 
@@ -619,9 +696,10 @@ pub fn solidify_field(src: &Mesh, out: &mut Mesh) {
         return;
     }
     let k = src.pos.len();
+    let rims = RimReader::new(&src.field);
     for (a, b) in crate::solidify::boundary_edges(src) {
         let (a, b) = (a as usize, b as usize);
-        let s = src.field.side(src.pos[a], src.pos[b]);
+        let s = rims.side(src.pos[a], src.pos[b]);
         let (a1, b1) = (out.pos[a], out.pos[b]);
         let (a0, b0) = (out.pos[a + k], out.pos[b + k]);
         let na = cross(s.0, sub(a1, a0));
@@ -646,8 +724,9 @@ pub fn offset_field(src: &Mesh, out: &mut Mesh) {
         }
     }
     if !src.field.rims.is_empty() {
+        let rims = RimReader::new(&src.field);
         for (a, b) in crate::solidify::boundary_edges(src) {
-            let s = src.field.side(src.pos[a as usize], src.pos[b as usize]);
+            let s = rims.side(src.pos[a as usize], src.pos[b as usize]);
             out.field.push_rim(out.pos[a as usize], out.pos[b as usize], s);
         }
     }
@@ -875,7 +954,7 @@ fn no_width(p: [Vec3; 3], thin: f64) -> bool {
 fn facets_of(m: &Mesh) -> NormalField {
     let patch = |t: &[u32; 3]| {
         let p = t.map(|v| m.pos[v as usize]);
-        Patch { p, n: [face_normal(p); 3] }
+        Patch { p, n: [face_normal(p); 3], guess: false }
     };
     NormalField { patches: m.tris.iter().map(patch).collect(), rims: Vec::new() }
 }

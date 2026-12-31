@@ -92,7 +92,9 @@ def motion(r: random.Random) -> tuple[str, list]:
         axes = {"rotx": (1, 0, 0), "roty": (0, 1, 0), "rotz": (0, 0, 1)}
         kind = r.choice(["move", "move", *axes, "rotate", "about"])
         if kind == "move":
-            step, m = f"move({d})", _shift(d)
+            # `-v` is `v * -1`: some motions write the vector with a prefix minus
+            minus = f"-{tuple(-c for c in d)}" if d[0] < 0 else d
+            step, m = f"move({minus})", _shift(d)
         elif kind == "rotate":
             v = r.choice([(1, 1, 0), (0, 1, 2), (1, -1, 1)])
             step, m = f"rotate({a}, {v})", _turn(v, a)
@@ -423,6 +425,8 @@ for _p in PIECES:
         KNOWN[_p.name, "python"] = KNOWN[_p.name, "rust"] = _PART_OF_A_PATH
 
 # `generative_mesh_laws`, "operator: law"
+KNOWN["CUT, `scale:`", "python"] = KNOWN["CUT, `scale:`", "rust"] = \
+    "op-sem §3.8 reads `scale:` through the bounding box of the final part (AF-245)"
 KNOWN["sweep along the edges: POSE, a scale", "rust"] = \
     "a scale does not scale the profile that runs along an edge set"
 
@@ -452,14 +456,14 @@ def programs(case, seed: int) -> tuple[str, str, list]:
 # ------------------------------------------------------------------------------ the kernels
 def python_wire(src: str, path: str) -> dict | str:
     """The wire, or the first error or skip as text."""
-    from aitna import ir as IR
+    from aitna import ir as IR, picks
     from aitna.checker import check_text
     from aitna.parser_postfreeze import parse
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
         bad = [d for d in check_text(src, "law").diagnostics if d.severity == "error"]
         if bad:
             return f"the checker refuses it: {bad[0].code} {bad[0].msg}"
-        nodes = parse(src)
+        nodes = picks.program(parse(src), os.path.dirname(path))
         try:
             asset = IR.compile_ir(nodes[-1], {}, program=nodes, base_dir=os.path.dirname(path),
                                   source="law", source_root=None)
@@ -608,6 +612,8 @@ def main() -> int:
     from grammar_freeze import generative_mesh_laws as MESH
     bad = run(os.path.abspath(binary), seeds, a.verbose)
     bad.update(MESH.run(os.path.abspath(binary), seeds[:3], a.verbose))
+    from grammar_freeze import generative_field_laws as FIELD
+    bad.update(FIELD.run(os.path.abspath(binary), seeds[:3], a.verbose))
     bad.update(verdicts(os.path.abspath(binary), a.verbose))
     red = 0
     for key, why in bad.items():
@@ -618,7 +624,7 @@ def main() -> int:
         if key not in bad:
             red += 1
             print(f"HOLDS NOW, delete it from KNOWN: {key[1]} {key[0]}")
-    print(f"{len(CASES) + len(PIECES) + MESH.laws() + len(verdict_pairs())} laws, {len(seeds)} seed(s), two kernels: "
+    print(f"{len(CASES) + len(PIECES) + MESH.laws() + FIELD.laws() + len(verdict_pairs())} laws, {len(seeds)} seed(s), two kernels: "
           f"{red} red, {len(bad.keys() & KNOWN.keys())} known")
     return 1 if red else 0
 

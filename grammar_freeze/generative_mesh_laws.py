@@ -162,8 +162,6 @@ SAME_FORM = {
     "a blend goes to the union with k": (      # the lattice of the blend rounds an edge
         _TWO.format("smoothmin({}, {}, k: 0)".format(*_FLAT)),
         _TWO.format("smoothmin({}, {}, k: 0.000001)".format(*_FLAT)), 1e-3),
-    "field(s) is the same solid": (
-        "law = shape {\n  part p = cube(1)\n}\n", "law = shape {\n  part p = field(cube(1))\n}\n", TOL),
 }
 
 
@@ -304,7 +302,8 @@ def _export(binary: str, path: str, src: str) -> dict | str:
     """The triangles of the exported model, or the reason why there is none."""
     with open(path + ".aitna", "w") as fh:
         fh.write(src)
-    p = subprocess.run([binary, "export", "glb", path + ".aitna", "-o", path + ".glb"],
+    p = subprocess.run([binary, "export", "glb", path + ".aitna", "-o", path + ".glb",
+                        "--merge", "none"],
                        capture_output=True, text=True)
     if p.returncode:
         return f"it does not build: {p.stderr.strip()[-200:]}"

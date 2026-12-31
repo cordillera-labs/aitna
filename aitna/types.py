@@ -72,7 +72,9 @@ def is_shape(t: "Type") -> bool:
 DIM = {POINT: 0, FRAME: 0, PATH: 1, AXIS: 1, SURFACE: 2, SOLID: 3}
 
 # Capability facets.
-FIELD, FACES, EDGES = "Field", "Faces", "Edges"
+FACES, EDGES = "Faces", "Edges"
+# Unbounded = a `halfspace`, moved or not: it has no end, so a `hull` refuses it.
+UNBOUNDED = "Unbounded"
 PLANAR, CLOSED = "Planar", "Closed"
 ONESIDED, TWOSIDED, FRAMED, UNIFORM = "OneSided", "TwoSided", "Framed", "Uniform"
 # Incident = a face/edge that lies on a Solid's boundary (a true B-rep feature),
@@ -93,6 +95,15 @@ SPINE = "Spine"
 # free-floating operand: it is consumed by `emboss`/`engrave` (relief) and by
 # `finish` (the relief's faces); booleans/attach/transforms refuse it.
 CHARTED = "Charted"
+# Whole = a plain number that is an integer (`3`, `2 * 3`, `floor(x)`): a count times one is
+# still a count. Counted = a vector with a count in it, `(n, 0, 0)`. Both are facets of the
+# TYPE, so a name for the value does not change what the checker says.
+WHOLE, COUNTED = "Whole", "Counted"
+# Integral = a number that has no fraction and is no plain integer: `2 * n`, `i - 1`. It fits
+# where a count is expected, and it changes no kind.
+INTEGRAL = "Integral"
+# A vector whose x, y or z has no fraction. `.x` of it is `Integral`.
+WHOLE_PARTS = ("WholeX", "WholeY", "WholeZ")
 
 
 @dataclass(frozen=True)

@@ -32,8 +32,9 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from aitna import ast as A                                    # noqa: E402
-from aitna import ir                                          # noqa: E402
+from aitna import ir, picks                                   # noqa: E402
 from aitna.parser_postfreeze import parse                      # noqa: E402
+from grammar_freeze.forkmap import fork_map                    # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -61,13 +62,13 @@ def one(rel: str) -> dict:
     path = os.path.join(REPO, rel)
     src = open(path).read()
     try:
-        nodes = parse(src)
+        nodes = picks.program(parse(src), os.path.dirname(path))
     except Exception as e:                                     # noqa: BLE001
         return {"__parse__": {"error": f"{type(e).__name__}: {e}"}}
     base_dir = os.path.dirname(path)
     out: dict = {}
     for n in nodes:
-        if not isinstance(n, A.ShapeDef):
+        if not isinstance(n, A.ShapeDef) or picks.is_variant(n.name):
             continue
         try:
             asset = ir.compile_ir(n, {}, program=nodes, base_dir=base_dir,
@@ -88,7 +89,7 @@ def main() -> int:
     # while the work runs, so stdout carries the JSON document alone.
     real, sys.stdout = sys.stdout, sys.stderr
     try:
-        out = {rel: one(rel) for rel in rels}
+        out = dict(zip(rels, fork_map(one, rels)))
     finally:
         sys.stdout = real
     json.dump(out, sys.stdout)

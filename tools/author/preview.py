@@ -28,6 +28,7 @@ if REPO not in sys.path:
 import bpy                                                    # noqa: E402
 from mathutils import Vector                                  # noqa: E402
 
+from aitna import picks  # noqa: E402
 from aitna.parser_postfreeze import parse  # noqa: E402
 from aitna.bpy import render as RD                            # noqa: E402
 
@@ -41,7 +42,7 @@ elev = float(argv[5]) if len(argv) > 5 else None
 
 params = {}
 if len(argv) > 3 and argv[3] != "-":
-    RD.PROGRAM = parse(open(src_path).read())
+    RD.PROGRAM = picks.program(parse(open(src_path).read()), os.path.dirname(os.path.abspath(src_path)))
     anims = RD.E.shape_animations(RD.main_shape(RD.PROGRAM), RD.PROGRAM,
                                   os.path.dirname(os.path.abspath(src_path)))
     if anims:
@@ -49,14 +50,13 @@ if len(argv) > 3 and argv[3] != "-":
 
 RD.BASE_DIR = os.path.dirname(os.path.abspath(src_path))
 RD.MAIN_SHAPE = os.path.splitext(os.path.basename(src_path))[0]
-nodes = parse(open(src_path).read())
+nodes = picks.program(parse(open(src_path).read()), os.path.dirname(os.path.abspath(src_path)))
 RD.PROGRAM = nodes
 sd = RD.main_shape(nodes)
 
 RD.clear_scene()
 RD.setup_render(res)
 objs, _ = RD.build(nodes, params)
-RD.lift_seated_parts(sd, objs)
 centre, radius = RD.bounds(objs)
 RD.setup_camera_lights(centre, radius)
 

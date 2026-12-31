@@ -1,0 +1,16 @@
+# A trail of boot prints on a curved path. The row follows the path, and the list
+# alternates the two feet, so no index and no sign appears.
+let snow: Material = material(base_colour: (0.42, 0.50, 0.58), roughness: 0.9)
+let print: Material = material(base_colour: (0.02, 0.05, 0.10), roughness: 0.8)
+footprint_trail = shape {
+  param prints: count in 6..40 = 14
+  let path: Path = catmull([(-1.5, -0.55, 0), (-0.7, 0.25, 0), (0.2, -0.2, 0), (0.9, 0.35, 0), (1.5, 0.1, 0)])
+  # the left boot: the toe is on +X, along the path, and the boot is to the left on +Y
+  let sole: Solid = hull([disc(0.048) |> move((0.085, 0, 0)), disc(0.036) |> move((-0.02, -0.006, 0))], flat: true) |> extrude(0.012)
+  let heel: Solid = hull([disc(0.034) |> move((-0.118, -0.004, 0)), disc(0.032) |> move((-0.098, -0.004, 0))], flat: true) |> extrude(0.012)
+  let boot: Shape = group([sole, heel]) |> move((0, 0.085, 0))
+  part ground = cube((3.4, 1.4, 0.05)) |> move((0, 0, -0.025))
+  part trail = linear(count: prints) along path of [boot, boot |> scale((1, -1, 1))]
+  finish ground with: snow
+  finish trail with: print
+}

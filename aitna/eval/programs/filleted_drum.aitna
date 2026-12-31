@@ -5,7 +5,7 @@ filleted_drum = shape {
   let drum_radius: distance = 0.38
   let drum_height: distance = 0.52
   let rim_fillet: distance = 0.045  # soft lip radius on the top circular edge
-  # Base cylinder: Solid{Field,Faces,Edges} — exposes faces and edges for selection.
+  # Base cylinder: Solid{Faces,Edges} — exposes faces and edges for selection.
   let body: Solid = cyl(drum_radius, drum_height)
   # Select just the top-face rim: boundary of the flat +Z cap → a closed circular Path
   # lying on the solid (Incident edge), which satisfies the bevel selector requirement.

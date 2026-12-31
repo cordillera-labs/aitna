@@ -1,5 +1,5 @@
 {
-  "aitna_ir": 8,
+  "aitna_ir": 9,
   "aitna_ir_minor": 0,
   "anchors": [],
   "channels": [],
@@ -55,6 +55,7 @@
         "flow": null,
         "flow_width": null,
         "ior": null,
+        "label": "worn_plate",
         "metallic": {
           "$": "TexOp",
           "args": [
@@ -197,6 +198,7 @@
         "flow": null,
         "flow_width": null,
         "ior": null,
+        "label": "banded",
         "metallic": {
           "$": "TexOp",
           "args": [

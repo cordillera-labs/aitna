@@ -115,6 +115,9 @@ fn instance_records_match_the_reference() {
             ref_fail += shapes.len();
             continue;
         };
+        let none = serde_json::Map::new();
+        let p = aitna_core::picks::prepare(prog, abs.parent(), &resolver, None, &none).expect("no values");
+        let (prog, resolver) = (p.program, p.resolver);
         for (shape, want) in shapes {
             if want.get("error").is_some() || shape == "__parse__" {
                 ref_fail += 1;
@@ -247,4 +250,41 @@ fn the_overlay_is_opt_in_and_the_default_wire_is_untouched() {
     // …and the overlay is the ONLY difference: drop it and the bytes are equal.
     rich.instance_records.clear();
     assert_eq!(plain.to_wire(), rich.to_wire());
+}
+
+/// `mirror(axis: y) of { … }` with no binder has no record of its own, so the copy round it keeps
+/// the pose of its own layout.
+#[test]
+fn a_mirror_inside_a_ring_keeps_the_pose_of_the_ring() {
+    let src = "peg = shape {\n  part p = cube(0.1) |> move((1, 0.2, 0))\n}\nx = shape {\n  \
+               part a = place(ring(count: 4, radius: 0)) of { mirror(axis: y) of { peg() } }\n}\n";
+    let prog = aitna_core::parse(src).unwrap();
+    let body = prog
+        .iter()
+        .find_map(|s| match &s.kind {
+            aitna_core::ast::StmtKind::Shape { name, body } if name == "x" => Some(body.as_slice()),
+            _ => None,
+        })
+        .unwrap();
+    let asset = aitna_core::compile::compile_static_recorded(
+        "x",
+        body,
+        src,
+        None,
+        &aitna_core::compile::Params::new(),
+        &prog,
+        None,
+        &aitna_core::modules::Resolver::default(),
+    )
+    .unwrap();
+    let right: Vec<[f64; 2]> = asset
+        .instance_records
+        .iter()
+        .filter(|r| r.parent_path.as_deref() == Some("a"))
+        .map(|r| {
+            let v = r.placement_right.as_ref().unwrap();
+            [v[0].round(), v[1].round()]
+        })
+        .collect();
+    assert_eq!(right, [[1.0, 0.0], [0.0, 1.0], [-1.0, 0.0], [0.0, -1.0]]);
 }

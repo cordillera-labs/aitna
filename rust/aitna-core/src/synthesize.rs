@@ -296,7 +296,7 @@ pub fn synthesize_asset(
     };
     let mut sorted = dims;
     sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    let geo = serde_json::from_value::<Geo>(node.geo.clone());
+    let geo = crate::geo::decode(&node.geo);
     if let (true, Ok(geo)) = (sorted[2] > 1e-6 && sorted[0] < 0.25 * sorted[2], &geo) {
         for (name, front) in [("front", true), ("back", false)] {
             add(
@@ -432,12 +432,13 @@ pub fn synthesize_source(
     point: Vec3,
     normal: Option<Vec3>,
     shape: Option<&str>,
-    params: &crate::compile::Params,
+    values: &str,
     base_dir: Option<&std::path::Path>,
     resolver: &crate::modules::Resolver,
 ) -> Result<(Vec<Candidate>, String), String> {
-    let program =
-        crate::parse(source).map_err(|error| format!("source no longer parses: {error}"))?;
+    let build = crate::picks::open(source, path, shape, values, base_dir, resolver)
+        .map_err(|e| e.to_string())?;
+    let (program, params, resolver) = (build.program, &build.params, &build.resolver);
     let (shape_name, body) = crate::ide::pick_shape(&program, path, shape)?;
     // A paint hit only needs part geometry. Appearance declarations are left
     // out so an unsupported or half-edited material cannot prevent selecting a
@@ -474,7 +475,7 @@ pub fn synthesize_source(
         return Ok((Vec::new(), shape_name.to_string()));
     };
     let part_geo: crate::geo::Geo =
-        serde_json::from_value(node.geo.clone()).map_err(|e| format!("geo decode: {e}"))?;
+        crate::geo::decode(&node.geo).map_err(|e| format!("geo decode: {e}"))?;
     let snapped = snap(normal.unwrap_or_else(|| tri_normal(&mesh, hit)));
     let mut out = synthesize_asset(&asset, part, point, Some(snapped))?;
     let mut env = crate::eval::Env::from_body_with_params(
@@ -573,7 +574,6 @@ pub fn synthesize_source(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::BTreeMap;
 
     fn synth(source: &str, part: &str, point: Vec3) -> Vec<Candidate> {
         synthesize_source(
@@ -583,7 +583,7 @@ mod tests {
             point,
             None,
             None,
-            &BTreeMap::new(),
+            "",
             None,
             &crate::modules::Resolver::default(),
         )

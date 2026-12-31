@@ -17,7 +17,7 @@ Companion to `aitna_language_brief_v2_3.md`.
 
 Rewrites are sound only against a shared algebraic model:
 
-- **Order-sorted signature.** Sorts `Solid`, `Field`, `Frame` / `FrameSet`,
+- **Order-sorted signature.** Sorts `Solid`, `Frame` / `FrameSet`,
   `Group`; capability facets `Faces`, `Edges` as subsorts; subtyping = subset of
   the capability lattice.
 - **Capability grading.** Operations transform the capability row, they don't
@@ -95,8 +95,7 @@ a rotation (dihedral group).
 
 ### Family 6 — No-op + relaxation / bridge
 `solid`, mixed. `scale 1 = id`, `offset 0 = id`, `round 0 = id`, `bevel 0 = id` (`exact`);
-**`smooth(a,b,0) = union(a,b)`** (`exact` bridge); `mesh(field(x)) ≈ x`,
-`field(mesh(x)) ≈ x` (`approx`, resolution-bounded).
+**`smooth(a,b,0) = union(a,b)`** (`exact` bridge).
 - No-op elimination; the **smooth↔union bridge** unifies the field-leaning op
   with the neutral core (one fewer distinct primitive) and gives a
   **continuous relaxation** from hard to soft — an expressiveness gain (slide `k`

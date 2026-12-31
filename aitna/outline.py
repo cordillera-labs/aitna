@@ -31,6 +31,8 @@ def _name_of(expr):
         return f"{expr.base.id}.{expr.name}"
     if isinstance(expr, A.Call):
         return expr.head
+    if isinstance(expr, A.ListLit):          # `finish [lid, base] with: …`
+        return ", ".join(_name_of(x) or "…" for x in expr.items)
     return None
 
 
@@ -130,5 +132,8 @@ def build_outline(source: str) -> dict:
                                 "name": _name_of(st.target) or "finish",
                                 "span": _span(st),
                                 "meta": _name_of(st.material) or ""})
+            elif isinstance(st, A.BreakStmt):
+                members.append({"kind": "break", "name": _name_of(st.target) or "break",
+                                "span": _span(st), "meta": ""})
         shapes.append({"name": n.name, "span": _span(n), "members": members})
     return {"shapes": shapes}

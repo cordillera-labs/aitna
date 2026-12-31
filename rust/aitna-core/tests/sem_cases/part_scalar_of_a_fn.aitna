@@ -1,0 +1,4 @@
+fn n(a: Scalar): Scalar = a
+s = shape {
+  part b = n(2)
+}

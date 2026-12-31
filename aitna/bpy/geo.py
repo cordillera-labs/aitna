@@ -433,6 +433,11 @@ class Rig:
     # by:leg.hip …`). Ride the value: namespaced per copy like parts/joints and
     # posed by _pose_rig, so a stamped copy's anchor tracks its geometry.
     anchors: dict = field(default_factory=dict)
+    # The anchors on a part that a `travel` joint carries: name -> (joint, value). The
+    # value is in the frame of the carriage, so a pose moves it as it moves the part
+    # (`evaluator._rig_frames`). `sub.anchor` reads it, because the guest rides the
+    # carriage. A stamped group has none: no expression names an anchor of one copy.
+    mounts: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -702,12 +707,10 @@ GeoNode = object  # union of the above (kept loose for the pure-python evaluator
 # --------------------------------------------------------------------------- #
 # The SINGLE SOURCE of the coincident-surface defence epsilon: a sub-visible
 # fraction of the local scale, used wherever two constructed surfaces would
-# otherwise coincide exactly. Consumers: the attach/joint seat lift
-# (realize.apply_seat_lift — × the host's largest extent; cosmetic, applied to
-# the rendered/exported mesh only) and the charted-mark relief's base sink
+# otherwise coincide exactly. Consumer: the charted-mark relief's base sink
 # (evaluator._relief_mesh — × the mark's span; geometric: keeps the exact
-# boolean transversal). One knob so every z-fight/tangency defence moves
-# together.
+# boolean transversal). A flush seat takes no such step (DECISIONS, "A flush seat
+# gets an inset only if a measurement shows flicker").
 COINCIDENCE_EPS_FRAC = 5e-4
 
 
@@ -855,6 +858,22 @@ class MaterialDef:
     # `evaluator.mint_material_id` for the minting rule and `spec/aitna_asset_ir.md`
     # § "Material identity" for the contract.
     mid: object = None                           # str | None
+    # kg/m³. No shading channel: `complete` fills no default, because a mass is never
+    # guessed. The wire has the key only where the author wrote it.
+    density: object = field(default=None, metadata={"wire": "nondefault"})   # float | None
+    # the material UNDER this one. `eval_materials` splits it off, so the wire never has it.
+    inside: "MaterialDef" = field(default=None, metadata={"wire": "nondefault"})
+    # what the program calls this material: the `let` or the `fn` that makes it. A backend
+    # uses it where `name` is empty (`evaluator._called`). The value of the material is the
+    # same with another label, so nothing compares it.
+    label: object = field(default=None, compare=False, metadata={"wire": "nondefault"})   # str | None
+    # True: a `let` of a file or of a shape holds this material, so the label stays.
+    held: bool = field(default=False, compare=False, repr=False, metadata={"wire": False})
+
+
+def called(m: "MaterialDef"):
+    """The name of `m` in an exported file: its `name:`, or else its `label`, or None."""
+    return m.name or m.label
 
 
 def complete(m: "MaterialDef") -> "MaterialDef":
@@ -879,6 +898,17 @@ class Finish:
     uv: str = ""
     specificity: int = 0
     cycle: list = field(default_factory=list)
+    # True: this finish covers the faces of a part that another finish fills (`inside:`).
+    # It has the look, and it adds no weight.
+    covers: bool = field(default=False, metadata={"wire": "nondefault"})
+
+
+@dataclass
+class Break(Finish):
+    """One `break` statement. It moves with the finishes through the instances of a shape,
+    because a name of a part changes for both in one way. `ir.compile_ir` takes it out of the
+    list, so no backend sees it as a finish. `target` is ("break", names)."""
+    fracture: "Fracture" = None                  # its `child` is None: the parts are the solids
 
 
 # --------------------------------------------------------------------------- #

@@ -22,24 +22,33 @@
         [
           "body",
           "handle",
-          0.010000020246398945
-        ],
-        [
-          "body",
-          "neck",
-          0.004999995207560147
+          0.01
         ]
       ],
       "parts": [
         "body",
-        "handle",
+        "handle"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "body",
+          "neck",
+          0.005
+        ]
+      ],
+      "parts": [
+        "body",
         "neck"
       ],
       "suppressed": false
     }
   ],
   "eval_skips": [],
-  "islands": 6,
+  "islands": 4,
   "ok": true,
   "parts": [
     "body",
