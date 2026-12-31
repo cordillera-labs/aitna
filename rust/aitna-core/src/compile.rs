@@ -2170,6 +2170,7 @@ fn compile_body<'a>(
     }
     // ---- animation channels (S8) ----
     let channels = shape_channels(body, program, &imports, &mut joints)?;
+    crate::anim::check_clip_paths(body, &joints, &env.clocks)?;
 
     // ---- the ATTACH SKIP DOUBLING (`evaluator.py:5173–5179`) ----
     // A shape whose body carries an `attach` gets EVERY skip row recorded TWICE.
@@ -5076,7 +5077,7 @@ fn shape_channels(
     for a in crate::anim::shape_animations(body, &mut env) {
         let id = crate::anim::animated_joint(body, &a.name);
         if let Some(j) = joints.iter_mut().find(|j| Some(&j.id) == id.as_ref()) {
-            j.animate = Some(crate::ir::Stamp(std::rc::Rc::new(a)));
+            j.animate.push(crate::ir::Stamp(std::rc::Rc::new(a)));
         }
     }
     let mut out = Vec::new();
@@ -5088,6 +5089,7 @@ fn shape_channels(
             period,
             rate,
             ease,
+            clip,
         } = &st.kind
         else {
             continue;
@@ -5121,6 +5123,7 @@ fn shape_channels(
             domain: dom.map(|(lo, hi)| vec![lo, hi]),
             period: period_v,
             ease: ease_v,
+            clip: clip.as_ref().map(|c| c.name.clone()),
         });
     }
     Ok(out)
@@ -5177,6 +5180,7 @@ fn eval_direct_joints<'a>(
         .chain(subj.values().cloned())
         .collect();
     let fns = sem::fnmap(body);
+    let mut range_names = None;
     let mut out = Vec::new();
     for (idx, st) in body.iter().enumerate() {
         at_statement(st);
@@ -5473,7 +5477,8 @@ fn eval_direct_joints<'a>(
         let domain = match dof_expr {
             Some(_) if dom.is_none() && picked => None,
             Some(e) if dom.is_none() => {
-                crate::dof_range::dof_range(body, env, &fns, e).map(|(lo, hi)| (lo * k, hi * k))
+                let names = range_names.get_or_insert_with(|| crate::dof_range::Names::of(body, &fns));
+                crate::dof_range::dof_range(names, env, e).map(|(lo, hi)| (lo * k, hi * k))
             }
             _ => domain,
         };
@@ -6146,7 +6151,7 @@ fn emit_joint<'a>(cls: &Classifier<'a>, j: &JointRow<'a>, env: &mut Env) -> Join
         extra,
         lanes: j.lanes.clone(),
         dof_scale: j.law.scale(),
-        animate: None,
+        animate: Vec::new(),
         clocks: BTreeSet::new(),
         place: j.place,
     }
@@ -6729,7 +6734,15 @@ fn selector_region(
     let owner = owner();
     match region {
         "lateral" => {
-            let ax = named_get("axis").map(|e| sel_vec(e, env)).unwrap_or([0.0, 0.0, 1.0]);
+            // with no `axis:`, the axis of the host, as the chart of a mount has it (AF-483)
+            let ax = match (named_get("axis"), on_host) {
+                (Some(e), _) => sel_vec(e, env),
+                (None, Some(h)) => {
+                    let host = env.eval(h).and_then(|v| v.geo()).ok();
+                    host.and_then(|g| crate::geom::wall_axis(&g)).unwrap_or([0.0, 0.0, 1.0])
+                }
+                _ => [0.0, 0.0, 1.0],
+            };
             // `facing:inward|outward` filters realized wall faces by axis-relative
             // normal; default outward.
             let facing = match named_get("facing") {
@@ -7079,6 +7092,16 @@ fn body_of(inside: Option<&Expr>, target: &Value, mats: &[Geo], env: &mut Env) -
 /// `eval_materials` (`evaluator.py:5125`) for the chart-free direct case: each
 /// `finish <subject> with:<mat|[mats]>` → a `Geo::Finish`. A `with:[…]` LIST is a
 /// per-copy `cycle` (material = its first entry).
+/// E-SORT for a material whose `alpha:` is a Texture, where the target is not a flat mark
+/// (`_check_mark_alpha`).
+fn check_mark_alpha(mats: &[Geo], mark: bool) -> Result<(), String> {
+    let worn = |m: &Geo| matches!(m, Geo::MaterialDef { alpha, .. } if alpha.is_object());
+    if !mark && mats.iter().any(worn) {
+        return Err(format!("E-SORT: {}", crate::signatures::ALPHA_OF_A_MARK));
+    }
+    Ok(())
+}
+
 fn shape_finishes(
     body: &[Stmt],
     env: &mut Env,
@@ -7107,6 +7130,7 @@ fn shape_finishes(
             let Some(mat) = eval_material_geo(mat_expr, env)? else {
                 continue;
             };
+            check_mark_alpha(std::slice::from_ref(&mat), false)?;
             out.push(Geo::Finish {
                 target: json!([
                     "region",
@@ -7152,6 +7176,7 @@ fn shape_finishes(
             // A list of materials cycles over the copies of ONE target, or over the entries.
             let mine = if many { std::slice::from_ref(&mats[i % mats.len()]) } else { &mats[..] };
             let look: Vec<Geo> = mine.iter().map(only_the_look).collect();
+            check_mark_alpha(&look, target[2].get("decal").is_some_and(|d| !d.is_null()))?;
             let body = body_of(inside.as_ref(), &target, mine, env)?;
             if !body.is_empty() {
                 // two finishes: the inside fills the part, and `with:` covers it
@@ -8217,12 +8242,13 @@ fn harvest_copy(
     let imports = Imports::load(program, home.base_dir, home.resolver);
     let new: HashMap<String, String> = clock_of
         .iter()
-        .filter(|(_, clock)| parent_env.clocks.iter().all(|c| c.name != **clock))
+        .filter(|(_, clock)| parent_env.clocks.iter().all(|c| c.name != **clock || !c.holds(instance_id)))
         .map(|(p, clock)| (p.clone(), clock.clone()))
         .collect();
     let own = crate::anim::clocks_of(sub_body, program, &imports, &new);
     for c in own.into_iter().chain(sub.clocks.iter().cloned()) {
-        if parent_env.clocks.iter().all(|k| k.name != c.name) {
+        let c = c.of_instance(instance_id);
+        if parent_env.clocks.iter().all(|k| k.key() != c.key()) {
             parent_env.clocks.push(c);
         }
     }
@@ -8381,8 +8407,8 @@ fn harvest_copy(
         let _ = outer_extra; // still read by the PART branch above (doubly nested part)
         // The unit that has the joint decides, one time: a joint that a param of this shape
         // drives has the motion of that param.
-        let animate =
-            sj.animate.clone().filter(|_| sj.id.contains("::") || drivers.is_empty());
+        let kept = sj.id.contains("::") || drivers.is_empty();
+        let animate = (sj.animate.iter().filter(|_| kept)).map(|s| s.of_instance(instance_id)).collect();
         joints.push(JointNode {
             id: local_name,
             part: local_part,

@@ -17,6 +17,14 @@
       "suppressed": false
     },
     {
+      "code": "I-LOOSE",
+      "parts": [
+        "c_map",
+        "d_cycle"
+      ],
+      "suppressed": false
+    },
+    {
       "code": "W-OVERLAP",
       "pairs": [
         [

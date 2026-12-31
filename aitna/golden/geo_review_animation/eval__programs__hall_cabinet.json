@@ -3,6 +3,14 @@
     {
       "code": "I-LOOSE",
       "parts": [
+        "case",
+        "fronts"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
         "fronts",
         "pulls__0__posts"
       ],
@@ -108,7 +116,7 @@
     "pulls__2__grip",
     "pulls__2__posts"
   ],
-  "pieces": 4,
+  "pieces": 1,
   "rel": "aitna/eval/programs/hall_cabinet.aitna",
   "shape": "hall_cabinet",
   "tier": "animation"

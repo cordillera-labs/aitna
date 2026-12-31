@@ -9,7 +9,7 @@
     "roller_far",
     "roller_near"
   ],
-  "pieces": 1,
+  "pieces": 3,
   "rel": "aitna/eval/programs/conveyor_segment.aitna",
   "shape": "conveyor_segment",
   "tier": "animation"

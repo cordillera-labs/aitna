@@ -5497,6 +5497,23 @@ def _loft_value(call):
     return E.Env(node, {}).eval(node.body[0].expr)
 
 
+def test_wall_axis():
+    """A wall selector with no `axis:` has the axis of its host (AF-483)."""
+    def axis(part, wall):
+        sd = _shape("a = shape {\n  part p = " + part + "\n  finish (" + wall + " on p) with: "
+                    "material(roughness: 0.4)\n}")
+        return E.eval_materials(sd, {})[0].target[2]["axis"]
+    for part, wall in (("cyl(1, 1) |> rotx(0.25◌) |> move((1, 2, 3))", "cylindrical"),
+                       ("cone(1, 1) |> bevel(0.1) |> rotx(0.25◌)", "conical"),
+                       ("disc(1) |> extrude(1) |> shell(0.1) |> rotx(0.25◌)", "cylindrical"),
+                       ("cube(3) ∖ (cyl(1, 4) |> rotx(0.25◌))", "cylindrical(facing: inward)")):
+        a = axis(part, wall)
+        ok(f"wall axis: {part}", abs(abs(a[1]) - 1) < 1e-12 and math.hypot(a[0], a[2]) < 1e-12, a)
+    ok("wall axis: a stated axis wins",
+       axis("cyl(1, 1) |> rotx(0.25◌)", "cylindrical(axis: (1, 0, 0))") == (1.0, 0.0, 0.0))
+    ok("wall axis: +Z with no turn", axis("cyl(1, 1)", "cylindrical") == (0.0, 0.0, 1.0))
+
+
 def test_loft_through():
     """`loft([a, b, c, …])` against closed forms (op-sem §3.4, "A loft through three or
     more sections"; the acceptance of step 3 of the smooth-loft plan)."""
@@ -7909,6 +7926,34 @@ def test_clip_past_a_domain():
     ok("a param with no `in` takes any value", got == {"one::j": 7.0}, str(got))
 
 
+def test_clip_shows():
+    # A player runs one clip at a time, with the `loop` lines outside the clips under it.
+    from aitna import clips as CL
+    turn = {"kind": "angle", "domain": (0, 6), "period": 3.0, "mode": "pingpong", "clip": None}
+    out = {"kind": "ratio", "domain": (0, 1), "period": 2.0, "mode": "once", "clip": ("point",)}
+    nod = {"kind": "ratio", "domain": (0, 1), "period": 0.5, "mode": "loop", "clip": ("point",)}
+    grab = {"kind": "ratio", "domain": (0, 1), "period": None, "mode": "once", "clip": ("tool", "grab")}
+    chans = [(n, dict(m)) for n, m in (("turn", turn), ("out", out), ("nod", nod), ("jaw", grab))]
+    got = [(n, once, sorted(line[0] for line in lines)) for n, once, lines in CL.shows(chans)]
+    ok("one show for each clip", got == [("point", True, ["nod", "out", "turn"]),
+                                         ("tool__grab", True, ["jaw", "turn"])], str(got))
+    sets = {s[0]: s[3:] for s in CL.clip_sets(chans)}
+    ok("the longest `once` line ends the clip", sets["point"] == (2.0, True), str(sets))
+    ok("a `once` line with no period has the default one", sets["tool__grab"] == (1.6, True), str(sets))
+    lines = {line[0]: line[2] for line in CL.shows(chans)[0][2]}
+    # the loop of 3 s is longer than the clip of 2 s, so the clip holds its end from 2/3 on
+    ok("a clip that plays one time holds its end", lines["out"](2 / 3) == lines["out"](1.0) == 1, str(lines))
+    ok("a picture plays the first clip", [c[0] for c in CL.view(chans)] == ["out", "nod", "turn"],
+       str(CL.view(chans)))
+    ok("two clips of one name in the file", "tool__grab" in str(CL.one_clip_for_each_name(
+        [("tool", "grab"), ("tool__grab",)])), "no refusal")
+    homes = [("gripper.close", ("left", "grab")), ("gripper.close", ("left", "drop"))]
+    ok("one instance has two clips of a param", CL.one_home_for_each_clock(homes) is None, "a refusal")
+    ok("two instances share the motion of a param", "`gripper(close: q)`" in str(
+        CL.one_home_for_each_clock(homes + [("gripper.close", ("right", "grab"))])), "no refusal")
+    ok("the copies share a clip", CL.one_clip_for_each_name([("tool", "grab")] * 2) is None, "a refusal")
+
+
 def test_rotation_pivot_about():
     # `about: p` desugars to EXACTLY the pre-centering idiom — T(p)·R·T(−p),
     # the same three `_apply_mat` steps `move((-p)) |> rot |> move(p)` takes
@@ -8193,6 +8238,7 @@ CASES = (
     test_shape_wrapper_rig_resolution,
     test_path_constructors,
     test_loft_correspondence,
+    test_wall_axis,
     test_loft_through,
     test_loft_sections,
     test_hull,
@@ -8232,6 +8278,7 @@ CASES = (
     test_travel_instance_pose,
     test_param_domain,
     test_clip_past_a_domain,
+    test_clip_shows,
     test_rotation_pivot_about,
     test_pattern_head,
     test_texture_decode,

@@ -207,6 +207,23 @@ impl<'de> serde::Deserialize<'de> for Stmt {
     }
 }
 
+/// The `clip NAME = { … }` that holds an `animate` line. The body of a shape is flat: each line
+/// of the block is a statement of the body, so each reader of its `animate` lines sees them.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Clip {
+    pub name: String,
+    /// The byte where the `clip` starts. Two clips with one name are an error. As the span of a
+    /// statement, it is not in the JSON and no part of equality.
+    #[serde(skip)]
+    pub at: u32,
+}
+
+impl PartialEq for Clip {
+    fn eq(&self, other: &Clip) -> bool {
+        self.name == other.name
+    }
+}
+
 /// A statement (top-level, shape body, or block local): the variants formerly
 /// on `Stmt`.
 #[derive(Clone, Debug, PartialEq)]
@@ -293,6 +310,9 @@ pub enum StmtKind {
         period: Option<Expr>,
         rate: Option<Expr>,
         ease: Option<Expr>,
+        /// The clip that holds the line, or `None` outside each clip.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        clip: Option<Clip>,
     },
     Import {
         path: String,

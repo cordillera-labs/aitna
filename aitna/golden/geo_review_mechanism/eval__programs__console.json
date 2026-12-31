@@ -19,7 +19,7 @@
     "warning_base",
     "warning_dome"
   ],
-  "pieces": 10,
+  "pieces": 3,
   "rel": "aitna/eval/programs/console.aitna",
   "shape": "console",
   "tier": "mechanism"

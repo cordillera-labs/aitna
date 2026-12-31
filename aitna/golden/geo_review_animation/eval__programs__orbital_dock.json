@@ -12,6 +12,14 @@
       "code": "I-LOOSE",
       "parts": [
         "band_a",
+        "mast_pylon__collar"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "band_a",
         "spine"
       ],
       "suppressed": false

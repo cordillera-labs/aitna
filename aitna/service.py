@@ -58,6 +58,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import ast as A
+from . import clips
 from . import ir
 from . import modules
 from . import picks
@@ -248,7 +249,11 @@ def channel_tracks(source: str, rel_path: str, shape=None, samples=24, overlays=
                 return hit["tracks"]
             metas = {n: dict(m) for n, m in E.shape_params(sd, nodes, base_dir).items()}
             out = {"rig_key": key, "samples": samples, "channels": {}}
-            for ch in asset.channels:
+            shown = clips.view([
+                (ch, {**metas.get(ch.name, {}), "mode": ch.mode, "period": ch.period,
+                      **({"domain": ch.domain} if ch.domain else {}), "clip": ch.clip and (ch.clip,)})
+                for ch in asset.channels])
+            for ch, _ in shown:
                 if ch.name not in asset.drivers:
                     continue                      # direct joint channel — no table
                 dom = ch.domain or metas.get(ch.name, {}).get("domain")

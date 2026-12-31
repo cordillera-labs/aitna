@@ -1,0 +1,8 @@
+{
+  "baked": "1953c5f3b9737ec9:74c86124513b11f30c0b67bb2836b55df5f3a0dc8a581724423e34662b894a00",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "74c86124513b11f30c0b67bb2836b55df5f3a0dc8a581724423e34662b894a00",
+  "rel": "aitna/eval/programs/reactor_lid_v2.aitna"
+}

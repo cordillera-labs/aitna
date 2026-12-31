@@ -2,7 +2,7 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.14000022700836384,
+      "depth": 0.14,
       "parts": [
         "gondola",
         "pylon_left"
@@ -12,7 +12,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.1400001072670356,
+      "depth": 0.14,
       "parts": [
         "gondola",
         "pylon_right"
@@ -22,7 +22,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.025000000909624592,
+      "depth": 0.025,
       "parts": [
         "gondola",
         "sheave_left"
@@ -32,7 +32,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.02500000088475754,
+      "depth": 0.025,
       "parts": [
         "gondola",
         "sheave_right"

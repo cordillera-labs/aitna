@@ -61,6 +61,7 @@ import tempfile
 from collections import Counter
 
 from aitna.checker import check_text
+from grammar_freeze import corpus as programs
 
 OUT_DIR = os.path.join("rust", "aitna-core", "tests", "sem_cases")
 CORPUS_DIR = os.path.join("rust", "aitna-core", "tests", "corpus")
@@ -335,7 +336,18 @@ BOUNDARY = [
      "d = shape {\n  part b = cyl(1, 1)\n  finish (cylindrical() on b) with: t uv:chart\n}\n", "E-ARG"),
     ("frame_on_a_decal", "d = shape {\n  part b = cube(1)\n"
      "  surface tag = disc(0.2) on (planar(normal: (0, 0, 1)) on b)\n"
-     "  finish tag with: texture(pattern: wave, scale: 4, frame: frame(normal: (0, 1, 0)))\n}\n", "E-ARG"),
+     "  finish tag with: texture(pattern: wave, scale: 4, frame: frame(normal: (0, 1, 0)))\n}\n", "CLEAN"),
+    ("stretch_on_a_decal", "d = shape {\n  part b = cube(1)\n"
+     "  surface tag = disc(0.2) on (planar(normal: (0, 0, 1)) on b)\n"
+     "  finish tag with: texture(pattern: wave, scale: 4, stretch: 4)\n}\n", "E-ARG"),
+    ("alpha_texture_on_a_decal", "d = shape {\n  part b = cube(1)\n"
+     "  surface tag = disc(0.2) on (planar(normal: (0, 0, 1)) on b)\n"
+     "  finish tag with: material(alpha: 1 - pattern(noise, scale: 4))\n}\n", "CLEAN"),
+    ("alpha_texture_on_a_raised_mark", "d = shape {\n  part b = cube(1)\n"
+     "  surface tag = disc(0.2) on (planar(normal: (0, 0, 1)) on b)\n"
+     "  emboss tag depth: 0.02\n  finish tag with: material(alpha: pattern(noise, scale: 4))\n}\n", "E-SORT"),
+    ("alpha_texture_on_a_part", "let worn = material(alpha: pattern(noise, scale: 4))\n"
+     "d = shape {\n  part b = cube(1)\n  finish b with: worn\n}\n", "E-SORT"),
     ("frame_on_a_raised_mark", "d = shape {\n  part b = cube(1)\n"
      "  surface tag = disc(0.2) on (planar(normal: (0, 0, 1)) on b)\n  emboss tag depth: 0.02\n"
      "  finish tag with: texture(pattern: wave, scale: 4, frame: frame(normal: (0, 1, 0)))\n}\n", "CLEAN"),
@@ -625,6 +637,12 @@ BOUNDARY = [
      "  joint swing = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> a: angle in 0..3 rest: 0\n"
      "  animate swing once period: 2\n  animate swing over 2.4..0 once period: 1\n  animate a over 0..1 once period: 1\n"
      "  animate turn loop period: 2\n  animate turn over 0..1 once period: 1\n}\n",
+     "E-ANIM"),
+    ("animate_twice_in_a_clip",
+     "s = shape {\n  part base = cube(1)\n  part arm = cube(0.2) |> move((2, 0, 0))\n"
+     "  joint swing = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> a: angle in 0..3 rest: 0\n"
+     "  clip out = { animate swing once period: 2 }\n"
+     "  clip back = {\n    animate swing over 2.4..0 once period: 1\n    animate a over 0..1 once period: 1\n  }\n}\n",
      "E-ANIM"),
     # a relief whose ultimate host is a Surface-shell PART → E-CAP (`check_relief`
     # `_relief_host_part`, checker.py 4665); a boolean against an open shell is
@@ -1169,6 +1187,62 @@ BOUNDARY = [
      "s = shape {\n  part b = circle(1)\n}\n", "W-PATH-PART"),
     ("path_part_rect_sibling",
      "s = shape {\n  part b = rect(1, 2)\n}\n", "W-PATH-PART"),
+    # named clips: `clip NAME = { animate … }`
+    ("clip_one_joint_two_clips", "s = shape {\n  part b = cube(1)\n  part c = cube(1) |> move((3, 0, 0))\n"
+     "  param t: angle in 0..1 = 0\n"
+     "  joint go = hinge b to:(axis((0, 0, 1))) -> q: angle in 0..1 rest: 0\n"
+     "  joint by_t = hinge c to:(axis((0, 0, 1))) -> r = 0.5 * t\n"
+     "  clip open = { animate go once period: 1 }\n  clip shut = { animate go over 1..0 once period: 1 }\n}\n", "CLEAN"),
+    ("clip_word_is_free", "s = shape {\n  part b = cube(1)\n  part c = cube(1) |> move((3, 0, 0))\n"
+     "  param t: angle in 0..1 = 0\n"
+     "  joint go = hinge b to:(axis((0, 0, 1))) -> q: angle in 0..1 rest: 0\n"
+     "  joint by_t = hinge c to:(axis((0, 0, 1))) -> r = 0.5 * t\n"
+     "  param clip: angle in 0..1 = 0\n  part d = cube(1) |> rotz(clip) |> move((0, 0, 3))\n  clip clip = { animate clip once period: 1 }\n}\n", "CLEAN"),
+    ("clip_name_loop", "s = shape {\n  part b = cube(1)\n  part c = cube(1) |> move((3, 0, 0))\n"
+     "  param t: angle in 0..1 = 0\n"
+     "  joint go = hinge b to:(axis((0, 0, 1))) -> q: angle in 0..1 rest: 0\n"
+     "  joint by_t = hinge c to:(axis((0, 0, 1))) -> r = 0.5 * t\n"
+     "  clip loop = { animate go once period: 1 }\n}\n", "E-NAME"),
+    ("clip_name_twice", "s = shape {\n  part b = cube(1)\n  part c = cube(1) |> move((3, 0, 0))\n"
+     "  param t: angle in 0..1 = 0\n"
+     "  joint go = hinge b to:(axis((0, 0, 1))) -> q: angle in 0..1 rest: 0\n"
+     "  joint by_t = hinge c to:(axis((0, 0, 1))) -> r = 0.5 * t\n"
+     "  clip a = { animate go once period: 1 }\n  clip a = { animate t once period: 1 }\n}\n", "E-NAME"),
+    ("clip_and_outside_joint", "s = shape {\n  part b = cube(1)\n  part c = cube(1) |> move((3, 0, 0))\n"
+     "  param t: angle in 0..1 = 0\n"
+     "  joint go = hinge b to:(axis((0, 0, 1))) -> q: angle in 0..1 rest: 0\n"
+     "  joint by_t = hinge c to:(axis((0, 0, 1))) -> r = 0.5 * t\n"
+     "  clip a = { animate go once period: 1 }\n  animate q loop period: 1\n}\n", "E-ANIM"),
+    ("clip_and_outside_param", "s = shape {\n  part b = cube(1)\n  part c = cube(1) |> move((3, 0, 0))\n"
+     "  param t: angle in 0..1 = 0\n"
+     "  joint go = hinge b to:(axis((0, 0, 1))) -> q: angle in 0..1 rest: 0\n"
+     "  joint by_t = hinge c to:(axis((0, 0, 1))) -> r = 0.5 * t\n"
+     "  clip a = { animate t once period: 1 }\n  animate t loop period: 1\n}\n", "E-ANIM"),
+    ("clip_and_another_outside", "s = shape {\n  part b = cube(1)\n  part c = cube(1) |> move((3, 0, 0))\n"
+     "  param t: angle in 0..1 = 0\n"
+     "  joint go = hinge b to:(axis((0, 0, 1))) -> q: angle in 0..1 rest: 0\n"
+     "  joint by_t = hinge c to:(axis((0, 0, 1))) -> r = 0.5 * t\n"
+     "  clip a = { animate go once period: 1 }\n  animate t loop period: 1\n}\n", "CLEAN"),
+    ("clip_bad_name_inside", "s = shape {\n  part b = cube(1)\n  part c = cube(1) |> move((3, 0, 0))\n"
+     "  param t: angle in 0..1 = 0\n"
+     "  joint go = hinge b to:(axis((0, 0, 1))) -> q: angle in 0..1 rest: 0\n"
+     "  joint by_t = hinge c to:(axis((0, 0, 1))) -> r = 0.5 * t\n"
+     "  clip a = { animate nope once period: 1 }\n}\n", "E-NAME"),
+    ("clip_lcm_inside", "s = shape {\n  part b = cube(1)\n  part c = cube(1) |> move((3, 0, 0))\n"
+     "  param t: angle in 0..1 = 0\n"
+     "  joint go = hinge b to:(axis((0, 0, 1))) -> q: angle in 0..1 rest: 0\n"
+     "  joint by_t = hinge c to:(axis((0, 0, 1))) -> r = 0.5 * t\n"
+     "  clip a = {\n    animate go loop period: 1.1\n    animate t loop period: 3.4\n  }\n}\n", "I-ANIM-LCM"),
+    ("clip_lcm_across", "s = shape {\n  part b = cube(1)\n  part c = cube(1) |> move((3, 0, 0))\n"
+     "  param t: angle in 0..1 = 0\n"
+     "  joint go = hinge b to:(axis((0, 0, 1))) -> q: angle in 0..1 rest: 0\n"
+     "  joint by_t = hinge c to:(axis((0, 0, 1))) -> r = 0.5 * t\n"
+     "  clip a = { animate go loop period: 1.1 }\n  clip b = { animate t loop period: 3.4 }\n}\n", "CLEAN"),
+    ("clip_lcm_once", "s = shape {\n  part b = cube(1)\n  part c = cube(1) |> move((3, 0, 0))\n"
+     "  param t: angle in 0..1 = 0\n"
+     "  joint go = hinge b to:(axis((0, 0, 1))) -> q: angle in 0..1 rest: 0\n"
+     "  joint by_t = hinge c to:(axis((0, 0, 1))) -> r = 0.5 * t\n"
+     "  clip a = {\n    animate go once period: 1.1\n    animate t loop period: 3.4\n  }\n}\n", "CLEAN"),
     # the case of a kind has no meaning (AF-457)
     ("param_kind_any_case", "s = shape {\n  param x: RATIO in 0..2 = 1\n  part b = cube(1 + x)\n}\n", "W-RANGE"),
     ("dof_kind_any_case", "s = shape {\n  part b = cube(1)\n"
@@ -1711,8 +1785,8 @@ def build_artifacts() -> dict:
     case, a module fixture); the caller diffs/writes only what this returns.
     """
     # the same set as `gen_conformance`: `aitna/environments/` is too large for the gates
-    files = sorted(f for f in glob.glob("aitna/**/*.aitna", recursive=True)
-                   if not f.startswith("aitna/environments/"))
+    files = programs.tested(sorted(f for f in glob.glob("aitna/**/*.aitna", recursive=True)
+                                   if not f.startswith("aitna/environments/")), everything=False)
 
     # 1. GUARD: the corpus must be E-NAME-clean, and 2. record each file's
     #    E-SORT/E-DOF verdict for the per-file EXPECT manifest.

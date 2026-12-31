@@ -16,7 +16,7 @@
     "side_brace",
     "trolley"
   ],
-  "pieces": 5,
+  "pieces": 6,
   "rel": "aitna/eval/programs/cargo_crane.aitna",
   "shape": "cargo_crane",
   "tier": "mechanism"

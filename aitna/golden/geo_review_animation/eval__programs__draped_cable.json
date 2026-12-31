@@ -4,6 +4,14 @@
       "code": "I-LOOSE",
       "parts": [
         "cable_hose",
+        "cable_primary"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "cable_hose",
         "clamps"
       ],
       "suppressed": false

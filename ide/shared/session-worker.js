@@ -4,6 +4,8 @@
  * `src/view/viewer-worker.js` give it their own wasm bundle. The header of the first lists the
  * messages.
  */
+import { shownChannels } from "./clips.js";
+
 // The advisories of a review: the error of each part, and the notes of the realizer.
 function advisoriesOf(review) {
   const advisories = review.parts.filter((p) => p.error).map((p) => ({
@@ -74,6 +76,11 @@ export function realizeReply(out) {
       advisories,
       target: review.target || null,
       animation: review.animation || null,
+      // At `low` and `high`: the error, and each part that keeps the mesh of `standard`.
+      quality: review.quality || null,
+      // Of an export: the level of the merge, with the draws before and after.
+      merge: review.merge || null,
+      triangles: review.parts.reduce((n, p) => n + (p.tris || 0), 0),
       // What a first frame leaves out (`BuildSession::realize_rest`).
       omits: review.omits || [],
       // Each image that does not load, with the parts and channels that use it.
@@ -287,7 +294,9 @@ export function serve(load, more = () => null) {
         self.postMessage({ id, ok: false, error: value.error });
         return;
       }
-      self.postMessage({ id, ok: true, value: withCopies(value) });
+      const shown = withCopies(value);
+      if (shown?.asset?.channels) shown.asset.channels = shownChannels(shown.asset);
+      self.postMessage({ id, ok: true, value: shown });
     } catch (e) {
       const text = (e && e.message) || String(e);
       // A trap stops the module in the middle of a call: its stack pointer and its borrows

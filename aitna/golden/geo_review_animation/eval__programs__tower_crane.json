@@ -154,7 +154,7 @@
     "trolley",
     "yellow_super"
   ],
-  "pieces": 7,
+  "pieces": 6,
   "rel": "aitna/eval/programs/tower_crane.aitna",
   "shape": "tower_crane",
   "tier": "animation"

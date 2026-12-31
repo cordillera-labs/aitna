@@ -16,7 +16,7 @@
     "vhalf",
     "wall_dot"
   ],
-  "pieces": 11,
+  "pieces": 9,
   "rel": "aitna/eval/programs/sweep_tube_probe.aitna",
   "shape": "sweep_tube_probe",
   "tier": "mechanism"

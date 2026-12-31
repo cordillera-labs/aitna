@@ -1023,13 +1023,13 @@ def twice_msg(kind, name, first, place):
 
 
 def second_animate(name, channel, line):
-    """The E-ANIM text for a second `animate` line that moves `channel` in one shape; the first
-    is on `line` (None: not known). `name` is what the second one writes (AF-478; Rust twin:
+    """The E-ANIM text for a second `animate` line that moves `channel` in one clip, or outside
+    the clips; the first is on `line` (None: not known). `name` is what the second one writes (AF-478; Rust twin:
     `signatures.rs::second_animate`)."""
     dof = "" if name == channel else f" (`{name}` is its DOF)"
     where = "" if line is None else f", on line {line}"
-    return (f"animate '{name}' — `{channel}`{dof} has an `animate` already{where}. A shape has one motion "
-            f"for each param and joint: remove one of the two lines")
+    return (f"animate '{name}' — `{channel}`{dof} has an `animate` already{where}. The two "
+            f"would play together: remove one of them, or put each in its own `clip`")
 
 
 def two_sides_error(got):
@@ -1204,6 +1204,47 @@ def arg_sort_error(kind, name, param, ann, sort):
     return f"{kind} `{name}` needs {said} for `{param}: {ann}`, and this argument is a {sort} (§16.1)"
 
 
+CLIP_SYNTAX = ("a clip is `clip NAME = { … }`, with one `animate` on each line: "
+               "`clip wave = { animate swing once period: 2 }`")
+
+# The names in a GLB of the motion outside each clip. A clip of the program has none of them.
+CLIP_NAMES = ("loop", "once", "material", "material_once")
+
+
+def clip_name_error(name):
+    return (f"the name `{name}` belongs to the motion outside each clip in the exported file. Give "
+            f"this clip another name")
+
+
+def clip_again(name):
+    return f"two clips have the name `{name}`. Put their lines in one block, or rename one of them"
+
+
+def clip_and_outside(name, clip, other, what):
+    """A line of a clip, and a line outside each clip that moves the same thing."""
+    return (f"animate '{name}' in the clip `{clip}` moves {what}, and the line `animate {other}` outside "
+            f"the clips moves it too. A player runs the lines outside under each clip, so it would get two "
+            f"motions. Put that line in each clip that needs it, or remove it")
+
+
+def clip_twice(name, a, b):
+    """Two clips of the assembly whose names in the file are equal. A path is the instances from
+    the root and the clip."""
+    def of(p):
+        return (f"the clip `{p[-1]}` of the instance `{'.'.join(p[:-1])}`" if len(p) > 1 else
+                f"the clip `{name}` of this shape")
+    return f"E-NAME: two clips get the name `{name}` in the file: {of(a)} and {of(b)}. Rename one of them"
+
+
+def clip_of_two(clock, a, b):
+    """A clip of each of two instances moves one param of their shape."""
+    shape, param = clock.rsplit(".", 2)[-2:]
+    return (f"E-ANIM: the clip `{a[-1]}` of `{'.'.join(a[:-1])}` and the clip `{b[-1]}` of `{'.'.join(b[:-1])}` "
+            f"move `{param}`, a param of the shape `{shape}`. All instances of a shape share such a motion, so a "
+            f"player cannot run one of the two clips alone. Give the param in the call, `{shape}({param}: q)` with a "
+            f"param `q` of this shape, and put `animate q` in a clip here")
+
+
 BREAK_SYNTAX = "a `break` names its parts and its cracks: `break crate with: fracture(count: 20, seed: 3)`"
 BREAK_FORM = ("a `break` takes parts of this shape and its cracks: `break crate with: fracture(count: 20)`, "
               "`break [board, inlay] with: fracture(…)` or `break all with: fracture(…)`")
@@ -1238,6 +1279,8 @@ INSIDE_TWICE = ("the material of an `inside:` has an `inside:` of its own. A par
                 "write the material that fills it, one with no `inside:`")
 INSIDE_OF_A_FACE = ("`inside:` fills a part, and this target is a face, which has no inside. "
                     "Leave it out here, and write it on the part: `finish crate with: paint inside: pine`")
+ALPHA_OF_A_MARK = ("a Texture for `alpha:` wears a MARK away, and this target is not a flat mark. Here `alpha:` takes "
+                   "a number")
 INSIDE_AND_DENSITY = ("a material with an `inside:` covers a part, and a cover has no weight. "
                       "Write the weight in the material under it: `inside: material(density: 510)`")
 

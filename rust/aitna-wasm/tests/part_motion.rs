@@ -22,6 +22,7 @@ fn export(src: &str, params: &str, clips: Option<&str>) -> Glb {
 fn export_for(src: &str, params: &str, clips: Option<&str>, target: &str) -> Glb {
     let out = aitna_wasm::realize_glb_with_overlays(
         src, "s.aitna", params, "{}", clips.map(String::from), Some(target.into()), None, None,
+        None, None,
     );
     let review: Value = serde_json::from_str(&out.review()).expect("a review");
     let b = out.glb();
@@ -489,6 +490,17 @@ fn a_step_of_the_geometry_stays_a_step() {
     assert_eq!(g.paths(), ["translation"]);
     let t: Value = serde_json::from_str(&aitna_wasm::channel_tracks(&shape(body), "s.aitna", "", "{}", 24).unwrap()).unwrap();
     assert_eq!(t["rebuild"], serde_json::json!(["q"]));
+}
+
+/// The size of a part can change with a corner. Its weights get keys there alone (AF-471).
+#[test]
+fn a_corner_in_the_change_of_a_size_is_in_the_clip() {
+    let body = "part p = cube(0.1 + 0.1 * min(1, max(0, (q - 0.31) * 3)) - 0.05 * max(0, q - 0.8))";
+    within_the_limit(&shape(body), "generic");
+    let g = export(&shape(body), "", None);
+    let s = &g.doc["animations"][0]["samplers"][0];
+    let n = g.floats(&s["input"]).len();
+    assert!(n < 49 + 6 * 12, "{n} keys for six corners");
 }
 
 /// The region of a finish moves with its part, so no colour changes.

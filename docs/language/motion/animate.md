@@ -59,6 +59,7 @@ animate b pingpong period: 2
   `gun(flex: 0.5)` stands still, and `gun(flex: q)` follows `q`.
 - `over 0.2..0.8` plays only a piece of the range, in the same unit as the range.
 - **Choose periods that divide the longest one**: 6, 3 and 1.5 seconds. Then the exported clip is short and closes.
+- To play motions apart, put them in named clips: `clip open = { animate lid once period: 1 }`. See [Clips](../export/clips.md).
 - `once` goes to a clip of its own in the GLB:
 
 ```aitna warns I-ANIM-ONCE
