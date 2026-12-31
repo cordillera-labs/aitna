@@ -701,14 +701,14 @@ pub(crate) fn twice_msg(kind: &str, name: &str, first: &str, place: &str) -> Str
     )
 }
 
-/// The E-ANIM text for a second `animate` line that moves `channel` in one shape; the first is on
-/// `line`. `name` is what the second one writes (`vocab.second_animate`).
+/// The E-ANIM text for a second `animate` line that moves `channel` in one clip, or outside the
+/// clips; the first is on `line`. `name` is what the second one writes (`vocab.second_animate`).
 pub(crate) fn second_animate(name: &str, channel: &str, line: Option<i64>) -> String {
     let dof = if name == channel { String::new() } else { format!(" (`{name}` is its DOF)") };
     let at = line.map_or_else(String::new, |n| format!(", on line {n}"));
     format!(
-        "animate '{name}' — `{channel}`{dof} has an `animate` already{at}. A shape has one motion \
-         for each param and joint: remove one of the two lines"
+        "animate '{name}' — `{channel}`{dof} has an `animate` already{at}. The two would \
+         play together: remove one of them, or put each in its own `clip`"
     )
 }
 
