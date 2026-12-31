@@ -152,11 +152,21 @@ fn realize(geo: &Value, measure: bool) -> Made {
 
 /// `items.map(job)`, on all cores.
 pub(super) fn map_on_all_cores<T: Sync, R: Send>(items: &[T], job: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    map(items, !crate::timings::active(), job)
+}
+
+/// [`map_on_all_cores`], also under a recorder of the stage times. The caller has one span round
+/// the call, and that span gets the time of all jobs.
+pub(super) fn map_in_one_span<T: Sync, R: Send>(items: &[T], job: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    map(items, true, job)
+}
+
+fn map<T: Sync, R: Send>(items: &[T], wide: bool, job: impl Fn(&T) -> R + Sync) -> Vec<R> {
     if cfg!(target_arch = "wasm32") {
         return items.iter().map(job).collect();
     }
     let slots: Vec<Mutex<Option<R>>> = items.iter().map(|_| Mutex::new(None)).collect();
-    on_all_cores(items.len(), |i| {
+    spread(items.len(), wide, |i| {
         let made = job(&items[i]);
         *slots[i].lock().unwrap() = Some(made);
     });
@@ -168,6 +178,12 @@ pub(super) fn map_on_all_cores<T: Sync, R: Send>(items: &[T], job: impl Fn(&T) -
 /// jobs run here, one after the other. A panic of a job comes out of this call, the first job
 /// first.
 pub(super) fn on_all_cores(count: usize, job: impl Fn(usize) + Sync) {
+    spread(count, !crate::timings::active(), job);
+}
+
+fn spread(count: usize, wide: bool, job: impl Fn(usize) + Sync) {
+    #[cfg(target_arch = "wasm32")]
+    let _ = wide;
     #[cfg(not(target_arch = "wasm32"))]
     {
         use std::sync::atomic::{AtomicUsize, Ordering};
@@ -178,7 +194,7 @@ pub(super) fn on_all_cores(count: usize, job: impl Fn(usize) + Sync) {
         /// when they are used.
         const STACK: usize = 256 << 20;
         let cores = std::thread::available_parallelism().map_or(1, |n| n.get()).min(count);
-        if cores > 1 && !INSIDE.get() && !crate::timings::active() {
+        if cores > 1 && !INSIDE.get() && wide {
             let (next, mode) = (AtomicUsize::new(0), crate::fn_memo::mode());
             let panics = Mutex::new(Vec::new());
             let work = || {

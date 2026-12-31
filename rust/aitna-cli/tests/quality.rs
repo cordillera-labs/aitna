@@ -69,10 +69,16 @@ fn a_part_that_a_quality_would_change_keeps_standard_and_the_report_says_why() {
     // a shorter edge of a finer curve would make this round narrower
     let round = export("eval/programs/spaceship_patrol.aitna", None, Some("high"));
     assert!(round.said.contains("hull_body has the mesh of `standard`: an edge cut of it is"), "{}", round.said);
-    // two parts of this one would touch
-    let touch = export("gallery/stewart_platform.aitna", None, Some("low"));
-    let row = "legs::0__body__strip has the mesh of `standard`: it and `legs__0__body__tube` overlap there";
-    assert!(touch.said.contains(row), "{}", touch.said);
+    // at `low` the circle of the bar gets the 12 sides of the nut, in the same planes
+    let nuts = "nuts = shape {\n  part base = box((-0.4, -0.4, -0.1), (0.4, 0.4, 0))\n  \
+                part nut = prism(12, 0.005, 0.02) |> move((0, 0, 0.1))\n  \
+                part bar = cyl(0.005, 0.02) |> move((0, 0, 0.11))\n}\n";
+    let [low, high] = ["low", "high"].map(|q| export("nuts", Some(nuts), Some(q)).said);
+    assert!(low.contains("bar has the mesh of `standard`: it and `nut` flicker against each other there"), "{low}");
+    assert!(!high.contains("has the mesh of `standard`"), "{high}");
+    // two parts of this one meet at `low`, by less than the error that the quality promises
+    let near = export("gallery/stewart_platform.aitna", None, Some("low"));
+    assert!(!near.said.contains("has the mesh of `standard`"), "{}", near.said);
     let size = "size = shape {\n  param r: distance in 0.02..0.4 = 0.02\n  part base = box((-1, -1, -0.1), (1, 1, 0))\n  \
                 part ball = sphere(r) |> move((0, 0, 0.5))\n  animate r pingpong period: 2\n}\n";
     let moves = export("size", Some(size), Some("low"));

@@ -100,8 +100,11 @@ In the code, the quality is an argument of `realize_part_in` and of nothing upst
 
 **R6. The review reads `standard`.** So a verdict does not change with the quality. The export compares its own mesh with `standard` at `low` and `high`
 (`review/export.rs`). A part takes the mesh of `standard` when the other one is open, falls into another number of pieces, gets another width of a cut, or
-touches or flickers against a part that it did not. The report names the part and the reason. Never a silent change. `strike_craft` shows the case: the
-plate of the flame stands 1.7 mm into the bell at `low`, in a model of 23 m. I could not see it in a picture.
+meets another part in one of two new ways. The report names the part and the reason. Never a silent change. RULED 2026-12-31, the two ways:
+
+- It goes into the part by more than ε. The quality promises an error up to ε, so a contact that is not deeper is no defect. `strike_craft` shows the case:
+  the plate of the flame stands 1.7 mm into the bell at `low`, in a model of 23 m, and no picture shows it.
+- A face of it lies in one plane with a face of the part, and the two did not share that plane at `standard`. Such faces flicker, so this counts at each depth.
 
 **R6b. The quality does not change a texture.** RULED 2026-12-31. The automatic size of a texture reads the mesh, and one raster of the car went from 2048 to 1024
 at `low` and at `high`. So `low` and `high` take the sizes that `standard` chooses (`SolidPlan::columns`).

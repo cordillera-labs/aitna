@@ -36,7 +36,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use aitna_core::detail::Quality;
-use aitna_core::review::export::{realize_at, ExportDetail, Plain};
+use aitna_core::review::export::{with_cut, Cut, ExportDetail, Plain};
 use aitna_core::anim::{
     bake_clips_shared, bake_material_clips, bake_named_clips, GltfClip, KeyRate, MaterialClip,
     MAX_KEYS, PREVIEW_KEYS,
@@ -479,6 +479,7 @@ fn realize_envelope(
         Ok(b) => b,
         Err(e) => return fail(e.to_string()),
     };
+    let asked = resolver;
     let (prog, params, resolver) = (build.program, &build.params, &build.resolver);
     let Some(entry) = entry_index(&prog, path) else {
         return fail(NO_ENTRY.into());
@@ -504,21 +505,35 @@ fn realize_envelope(
     );
     let sizes = anim.clips.iter().flat_map(|c| &c.shapes).map(|t| t.morph.part.as_str()).collect();
     let at = Fineness { quality, sizes };
-    let real = realize_parts(&ir, body, src, base_dir, realize_shaded, &at);
+    // The quality of the mesh and the size of the textures are two options. An automatic size reads
+    // the mesh, so `low` and `high` take the sizes that `standard` has.
+    let sized = quality != Quality::Standard && texture_size.chooses() && ir.finishes.iter().any(has_texture);
+    // a program does not go to another thread, so that one reads the source again
+    let (root, overlays, library) = (&asked.import_root, &asked.overlays, &asked.library);
+    let plain_columns = move || {
+        let resolver = aitna_core::modules::Resolver {
+            import_root: root.clone(),
+            overlays: overlays.clone(),
+            library: library.clone(),
+            ..Default::default()
+        };
+        let build = aitna_core::picks::open(src, path, None, params_json, base_dir, &resolver).ok()?;
+        let (name, body) = shape_at(&build.program, entry_index(&build.program, path)?);
+        let ir = compile_entry(name, body, src, path, &build.params, &build.program, base_dir, &build.resolver).ok()?;
+        mesh_cache::begin_build();
+        let plain = realize_parts(&ir, body, src, base_dir, mesh_cache::realize_part_cached, &Fineness::default());
+        Some(solid_plan(&plain.parts, base_dir, texture_size, prof.textures).columns())
+    };
+    let (real, fixed) = beside(sized, plain_columns, || {
+        realize_parts(&ir, body, src, base_dir, realize_shaded, &at)
+    });
     let mat_clips = material_clips(
         prof, name, body, src, path, params, &prog, base_dir, resolver, &ir, keys,
     );
-    // The quality of the mesh and the size of the textures are two options. An automatic size reads
-    // the mesh, so `low` and `high` take the sizes that `standard` has.
-    let mut warm = None;
-    if real.detail.detail.is_some() && texture_size.chooses() {
-        let mut plan = solid_plan(&real.parts, base_dir, texture_size, prof.textures);
-        if !plan.pending.is_empty() {
-            let plain = realize_parts(&ir, body, src, base_dir, realize_shaded, &Fineness::default());
-            plan.fixed = solid_plan(&plain.parts, base_dir, texture_size, prof.textures).columns();
-        }
-        warm = Some(BakeWarm { plan, uv_unit: uv_units(&real.parts), memo: HashMap::new() });
-    }
+    let warm = fixed.flatten().map(|fixed| {
+        let plan = solid_plan(&real.parts, base_dir, texture_size, prof.textures);
+        BakeWarm { plan: SolidPlan { fixed, ..plan }, uv_unit: uv_units(&real.parts), memo: HashMap::new() }
+    });
     assemble(
         &ir.shape,
         &real,
@@ -530,6 +545,40 @@ fn realize_envelope(
         !clip_specs.is_empty(),
         warm,
     )
+}
+
+/// Does a channel of a material in `v` have a pattern or a picture? A plain value is no object.
+fn has_texture(v: &serde_json::Value) -> bool {
+    match v {
+        serde_json::Value::Object(m) => {
+            let channels = ["base_colour", "metallic", "roughness", "emission", "normal"];
+            channels.iter().any(|k| m.get(*k).is_some_and(serde_json::Value::is_object)) || m.values().any(has_texture)
+        }
+        serde_json::Value::Array(a) => a.iter().any(has_texture),
+        _ => false,
+    }
+}
+
+/// `main()`, and `side()` when `wanted`, on another core where there is one.
+fn beside<A, B: Send>(wanted: bool, side: impl FnOnce() -> B + Send, main: impl FnOnce() -> A) -> (A, Option<B>) {
+    if !wanted {
+        return (main(), None);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        // the realizer goes down one level for each nested value
+        const STACK: usize = 256 << 20;
+        std::thread::scope(|s| {
+            let side = std::thread::Builder::new().stack_size(STACK).spawn_scoped(s, side).expect("a thread starts");
+            let main = main();
+            (main, Some(side.join().unwrap_or_else(|e| std::panic::resume_unwind(e))))
+        })
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let side = side();
+        (main(), Some(side))
+    }
 }
 
 /// The refusal for a program with no shape to realize.
@@ -628,10 +677,12 @@ fn realize_shaded(
     curves: &[aitna_core::geo::Curve],
 ) -> Result<Option<Shaded>, String> {
     let placed = aitna_core::realize::realize_part_in(geo, curves, &mut |_, make| make())?;
-    Ok(placed.map(|p| {
-        let normals = aitna_core::shade::corner_normals(&p.mesh);
-        (p, normals)
-    }))
+    Ok(placed.map(shaded))
+}
+
+fn shaded(p: Placed) -> Shaded {
+    let normals = aitna_core::shade::corner_normals(&p.mesh);
+    (p, normals)
 }
 
 /// The quality of an export, and the parts whose size moves in a clip.
@@ -647,18 +698,27 @@ struct Fineness<'a> {
 fn export_meshes(
     ir: &aitna_core::ir::AssetIR,
     body: &[aitna_core::ast::Stmt],
-    realize_part: RealizePart,
     at: &Fineness<'_>,
 ) -> (ExportDetail, Vec<Option<Result<Option<Shaded>, String>>>) {
     let Some(plain) = Plain::of(ir, at.quality) else { return Default::default() };
-    let made: Vec<_> = ir
-        .parts
-        .iter()
-        .map(|p| {
-            let make = std::panic::AssertUnwindSafe(|| realize_part(&p.geo, &p.curves));
-            realize_at(Some(plain.detail), || std::panic::catch_unwind(make))
-        })
-        .collect();
+    // Equal shapes are made one time, which pays for a part of the comparison. The narrowest cut of
+    // a shape belongs to each copy.
+    let mut known: HashMap<Vec<u8>, (aitna_core::realize::Realized, Cut)> = HashMap::new();
+    let mut made = Vec::with_capacity(ir.parts.len());
+    for p in &ir.parts {
+        let mut cut = None;
+        let shaded = std::panic::AssertUnwindSafe(|| {
+            let placed = aitna_core::realize::realize_part_in(&p.geo, &p.curves, &mut |key, make| {
+                let key = key();
+                let kept = known.entry(key).or_insert_with(|| with_cut(make));
+                cut = kept.1;
+                kept.0.clone()
+            })?;
+            Ok(placed.map(shaded))
+        });
+        let mesh = aitna_core::detail::run(Some(plain.detail), || std::panic::catch_unwind(shaded));
+        made.push((mesh, cut));
+    }
     let mut meshes = Vec::with_capacity(made.len());
     for (made, cut) in &made {
         meshes.push(match made {
@@ -703,7 +763,7 @@ fn realize_parts(
         })
         .collect();
     let mut parts: Vec<PartOut> = Vec::with_capacity(ir.parts.len());
-    let (detail, mut meshes) = export_meshes(ir, body, realize_part, at);
+    let (detail, mut meshes) = export_meshes(ir, body, at);
     // Realize in the part's OWN frame first. Every finish selector resolves on
     // the LOCAL mesh — the reference paints before the rig poses anything — so
     // the rest-pose transform lands only after `apply_finishes` has run.
@@ -2908,9 +2968,9 @@ struct SolidPlan {
     fixed: HashMap<String, Columns>,
 }
 
-/// The columns of an automatic raster, and whether they are over the first size that
-/// [`SolidPlan::choose`] tries.
-type Columns = (u32, bool);
+/// The columns of an automatic raster, whether they are over the first size that
+/// [`SolidPlan::choose`] tries, and the loss at that size.
+type Columns = (u32, bool, f64);
 
 /// The automatic sizes of the SOLID rasters of one file ([`SolidPlan::choose`]).
 struct Chosen {
@@ -3331,10 +3391,13 @@ impl SolidPlan {
             let _t = aitna_core::timings::span_labelled(aitna_core::timings::Stage::Bake, || {
                 format!("size:{name}")
             });
+            let fixed = self.fixed.get(name).copied();
             let level = |lay: &atlas::Atlas| {
-                let (mut loss, mut images) = (0.0f64, 0);
+                let (mut loss, mut images) = (fixed.map_or(0.0f64, |f| f.2), 0);
                 fields(acc, &ask, &mut |f| {
-                    loss = loss.max(rb::loss(&acc.tris, &lay.texel, pixel, f));
+                    if fixed.is_none() {
+                        loss = loss.max(rb::loss(&acc.tris, &lay.texel, pixel, f));
+                    }
                     images += 1;
                 });
                 rb::Level {
@@ -3346,7 +3409,6 @@ impl SolidPlan {
             };
             let axes = ask.axes(self, acc, atlas::density_axes);
             let need = ask.need(&axes);
-            let fixed = self.fixed.get(name).copied();
             let mut lay = atlas::Atlas::layout_sketch(
                 &acc.tris,
                 &ask.density,
@@ -3365,7 +3427,7 @@ impl SolidPlan {
                 lay.pattern_held = (lay.scale / need).min(1.0);
                 lay
             };
-            if let Some((px, true)) = fixed {
+            if let Some((px, true, _)) = fixed {
                 lay = grown(px);
             }
             let mut row = Row {
@@ -3418,7 +3480,7 @@ impl SolidPlan {
                     .insert(r.name.clone(), (r.layouts[j].size, r.layouts[j].rows));
             }
             let lay = r.layouts.into_iter().nth(at).expect("a level has a layout");
-            out.columns.insert(r.name.clone(), (lay.size, at > 0));
+            out.columns.insert(r.name.clone(), (lay.size, at > 0, r.levels[at].loss));
             out.layouts.insert(r.name.clone(), lay);
         }
         self.chosen = Some(out);

@@ -4,15 +4,17 @@
 //! A quality changes the number of points on a curve and nothing else. A part takes the mesh of
 //! `standard` when the other mesh is open and it was closed, when it falls into another number of
 //! pieces, or when a `round` or a `bevel` of it gets another width. Two parts take it when they
-//! touch or flicker and did not at `standard`. The report of the export names each one.
+//! press into each other by more than the error of the quality, or flicker, and did not at
+//! `standard`. The report of the export names each one.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use super::{
     aabb, boxes_meet, cross_part_zfight, dist, logical_relations, obj_name, overlap, rest_worlds, world_faces, Shapes,
     Solid, OVERLAP_EPS_FLOOR, OVERLAP_EPS_REL,
 };
+use crate::exact2d::PlaneKey;
 use crate::ast::Stmt;
 use crate::detail::{Detail, Quality};
 use crate::ir::AssetIR;
@@ -68,10 +70,10 @@ fn pieces(mesh: &Mesh) -> usize {
     roots.len()
 }
 
-/// The mesh of an export at `low` or `high`, and the narrowest cut of it.
-pub fn realize_at<R>(detail: Option<Detail>, make: impl FnOnce() -> R) -> (R, Cut) {
+/// What `make` realizes, and the narrowest cut of it.
+pub fn with_cut<R>(make: impl FnOnce() -> R) -> (R, Cut) {
     crate::bevel::take_narrow_cut();
-    let made = crate::detail::run(detail, make);
+    let made = make();
     (made, crate::bevel::take_narrow_cut().map(|c| (c.asked, c.built)))
 }
 
@@ -108,8 +110,13 @@ impl Body {
     }
 }
 
+fn of_both(old: &[&Body], now: &[&Body], i: usize, corner: impl Fn(&Solid) -> Vec3) -> [Vec3; 2] {
+    [corner(&old[i].solid), corner(&now[i].solid)]
+}
+
 /// The pairs of parts that touch or flicker in `now` and not in `old`, of the pairs with a part of
-/// `fresh` that are not both as in `old`.
+/// `fresh` that are not both as in `old`. The quality promises an error up to `allowed`, so an
+/// overlap that is not deeper is no contact. Two faces in one plane are, at each depth.
 fn new_contacts(
     names: &[String],
     old: &[&Body],
@@ -117,6 +124,7 @@ fn new_contacts(
     differs: &[bool],
     fresh: &[bool],
     apart: &(dyn Fn(usize, usize) -> bool + Sync),
+    allowed: f64,
 ) -> Vec<(usize, usize, &'static str)> {
     let live: Vec<usize> = (0..now.len()).filter(|&i| !now[i].mesh.pos.is_empty()).collect();
     let mut near = BTreeSet::new();
@@ -132,34 +140,65 @@ fn new_contacts(
     let solids = |of: &[&Body]| of.iter().map(|b| (b.solid.clone(), b.diag)).collect::<Vec<_>>();
     let (was, is) = (solids(old), solids(now));
     let pairs: Vec<_> = near.iter().copied().collect();
-    let hits = super::shapes::map_on_all_cores(&pairs, |&(i, k)| {
+    let hits = super::shapes::map_in_one_span(&pairs, |&(i, k)| {
         let deep = |of: &[(Arc<Solid>, f64)]| {
-            let eps = OVERLAP_EPS_FLOOR.max(OVERLAP_EPS_REL * of[i].1.min(of[k].1));
+            let eps = OVERLAP_EPS_FLOOR.max(OVERLAP_EPS_REL * of[i].1.min(of[k].1)).max(allowed);
             overlap(&of[i].0, &of[k].0, eps) > 0.0
         };
-        // the surfaces that met before are not a new contact, and most pairs that meet are these
-        apart(i, k) && !crosses(&was[i].0, &was[k].0) && deep(&is) && !deep(&was)
+        // A quality moves a surface by less than a part is thick. So a part that is new inside
+        // another one goes through its surface, and the slow test of each point is for these alone.
+        // Surfaces that met before are no new contact.
+        let new = apart(i, k) && crosses(&is[i].0, &is[k].0) && !crosses(&was[i].0, &was[k].0);
+        new && deep(&is) && !deep(&was)
     });
     let mut out: Vec<_> = pairs.iter().zip(hits).filter(|h| h.1).map(|(&(i, k), _)| (i, k, "overlap")).collect();
 
     let asked: Vec<usize> = near.iter().flat_map(|&(i, k)| [i, k]).collect::<BTreeSet<_>>().into_iter().collect();
-    let flicker = |of: &[&Body], some: &[usize]| {
-        let parts: Vec<_> = some.iter().map(|&i| (names[i].clone(), of[i].mesh.clone())).collect();
-        let bare: Vec<_> = parts.iter().map(|(_, m)| (&m.pos, &m.tris)).collect();
-        let faces = super::shapes::map_on_all_cores(&bare, |(pos, tris)| world_faces(pos, tris));
-        let solids: Vec<_> = some.iter().map(|&i| of[i].solid.clone()).collect();
-        let wanted = |a: usize, b: usize| {
-            let (a, b) = (some[a], some[b]);
-            near.contains(&(a.min(b), a.max(b)))
+    // Two faces that were in one plane before stay there, and their edges move by the error of the
+    // quality. The pair flickers when it is in one plane now and was not.
+    let mut boxes: BTreeMap<usize, Vec<(Vec3, Vec3)>> = BTreeMap::new();
+    for &(i, k) in &pairs {
+        for (me, other) in [(i, k), (k, i)] {
+            // a plane that two parts share runs through the boxes of both, before and after
+            let ([a, b], [c, d]) = (of_both(old, now, other, |s| s.lo), of_both(old, now, other, |s| s.hi));
+            let low = std::array::from_fn(|x| a[x].min(b[x]) - allowed);
+            boxes.entry(me).or_default().push((low, std::array::from_fn(|x| c[x].max(d[x]) + allowed)));
+        }
+    }
+    let faces = |of: &[&Body]| {
+        let near = |i: &usize| {
+            let (pos, near) = (&of[*i].mesh.pos, &boxes[i]);
+            let meets = |t: &&[u32; 3]| {
+                let [a, b, c] = t.map(|v| pos[v as usize]);
+                near.iter().any(|(lo, hi)| {
+                    (0..3).all(|x| a[x].min(b[x]).min(c[x]) <= hi[x] && a[x].max(b[x]).max(c[x]) >= lo[x])
+                })
+            };
+            (&pos[..], of[*i].mesh.tris.iter().filter(meets).copied().collect())
         };
-        let rows = cross_part_zfight(&parts, &faces, &solids, &|_, _, _, _| None, &wanted);
-        let at = |n: &String| some.iter().copied().find(|&i| names[i] == *n);
-        rows.iter().filter_map(|a| Some((at(&a.parts[0])?, at(&a.parts[1])?))).collect::<Vec<_>>()
+        let bare: Vec<(&[Vec3], Vec<[u32; 3]>)> = asked.iter().map(near).collect();
+        let some: Vec<_> = bare.iter().map(|b| b.0).zip(super::shared_faces(&bare)).collect();
+        super::shapes::map_in_one_span(&some, |(pos, tris)| world_faces(pos, tris))
     };
-    for (a, b) in flicker(now, &asked) {
+    let planes = |of: &[&Body]| -> Vec<BTreeSet<PlaneKey>> {
+        faces(of).into_iter().map(|f| f.into_iter().map(|f| f.key).collect()).collect()
+    };
+    let before = std::cell::OnceCell::new();
+    let parts: Vec<_> = asked.iter().map(|&i| (names[i].clone(), now[i].mesh.clone())).collect();
+    let held: Vec<_> = asked.iter().map(|&i| now[i].solid.clone()).collect();
+    let wanted = |a: usize, b: usize, plane: &PlaneKey| {
+        let (i, k) = (asked[a], asked[b]);
+        near.contains(&(i.min(k), i.max(k))) && {
+            // few models have a plane that two near parts share, and the others skip this
+            let before = before.get_or_init(|| planes(old));
+            !(before[a].contains(plane) && before[b].contains(plane))
+        }
+    };
+    let at = |n: &String| asked.iter().copied().find(|&i| names[i] == *n);
+    for row in cross_part_zfight(&parts, &faces(now), &held, &|_, _, _, _| None, &wanted) {
+        let (Some(a), Some(b)) = (at(&row.parts[0]), at(&row.parts[1])) else { continue };
         let (i, k) = (a.min(b), a.max(b));
-        let known = out.iter().any(|h| (h.0, h.1) == (i, k));
-        if !known && flicker(old, &[i, k]).is_empty() {
+        if !out.iter().any(|h| (h.0, h.1) == (i, k)) {
             out.push((i, k, "flicker against each other"));
         }
     }
@@ -169,6 +208,35 @@ fn new_contacts(
 fn size(pos: &[Vec3]) -> f64 {
     let (lo, hi) = aabb(pos);
     dist(lo, hi)
+}
+
+/// What the comparison needs of a shape. A `Mesh` holds exact texture maps, which cannot go to
+/// another thread.
+struct Shape {
+    mesh: Result<Option<(Vec<Vec3>, Vec<[u32; 3]>, bool)>, String>,
+    cut: Cut,
+}
+
+impl Shape {
+    fn of((made, cut): (crate::realize::Realized, Cut)) -> Shape {
+        let bare = |m: Mesh| {
+            let kernel = m.is_kernel_output();
+            (m.pos, m.tris, kernel)
+        };
+        Shape { mesh: made.map(|m| m.map(bare)), cut }
+    }
+
+    fn mesh(&self) -> crate::realize::Realized {
+        let whole = |(pos, tris, kernel): (Vec<Vec3>, Vec<[u32; 3]>, bool)| {
+            let mut m = Mesh { pos, tris, ..Mesh::default() };
+            if kernel {
+                // the place of the shape then rounds as it does in the export
+                m.mark_kernel_output();
+            }
+            m
+        };
+        self.mesh.clone().map(|m| m.map(whole))
+    }
 }
 
 /// The parts at `standard`, which an export at another quality compares with.
@@ -199,13 +267,19 @@ impl Plain {
         }
         let _t = crate::timings::span_labelled(crate::timings::Stage::Realize, || "standard".into());
         let store = Shapes::default();
-        let geos: Vec<&serde_json::Value> = ir.parts.iter().map(|p| &p.geo).collect();
-        store.fill(&geos, false);
-        let looks = super::shapes::map_on_all_cores(&geos, |g| {
-            let cell = store.get(g, false);
-            let made = cell.get()?;
-            let mesh = made.mesh()?.ok()??;
-            Some((look(&mesh, made.narrow_cut.map(|c| (c.asked, c.built))), mesh.pos, mesh.tris))
+        let geos: Vec<_> = ir.parts.iter().map(|p| (&p.geo, &p.curves)).collect();
+        let known = Mutex::new(HashMap::<Vec<u8>, Arc<OnceLock<Shape>>>::new());
+        let looks = super::shapes::map_in_one_span(&geos, |(geo, curves)| {
+            let mut cut = None;
+            let made = crate::realize::realize_part_in(geo, curves, &mut |key, make| {
+                let cell = known.lock().unwrap().entry(key()).or_default().clone();
+                // a second thread that wants the shape waits here for the first one
+                let shape = cell.get_or_init(|| Shape::of(with_cut(make)));
+                cut = shape.cut;
+                shape.mesh()
+            });
+            let mesh = made.ok()??.mesh;
+            Some((look(&mesh, cut), mesh.pos, mesh.tris))
         });
         let parts: Vec<_> = with_place(ir, |place| {
             let mut out = Vec::with_capacity(ir.parts.len());
@@ -272,7 +346,7 @@ impl Plain {
             let differs: Vec<bool> = (0..now.len())
                 .map(|i| now[i].mesh.pos != old[i].mesh.pos || now[i].mesh.tris != old[i].mesh.tris)
                 .collect();
-            let hits = new_contacts(&names, &old, &now, &differs, &fresh, &apart);
+            let hits = new_contacts(&names, &old, &now, &differs, &fresh, &apart, self.detail.eps);
             fresh = vec![false; names.len()];
             for (i, k, how) in &hits {
                 for (me, other) in [(*i, *k), (*k, *i)] {

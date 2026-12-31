@@ -66,8 +66,8 @@ A curve in the program is exact, and a mesh has flat triangles. **`--quality`** 
 - `low` never has more points on a curve than `standard`, and `high` never fewer.
 - A count that you write is part of the form, and it stays: `prism(6, …)`, `bevel(r, segments: 3)`.
 - The marks of `emboss` and `engrave`, a decal, and the pieces of a `break` have the points of `standard` too.
-- The form stays. A part keeps the mesh of `standard` when the other one would have a hole, fall into other pieces, get a narrower `round`, or
-  touch a part that it did not touch. So does a part whose size moves in a clip. The command names each one and says why.
+- The form stays. A part keeps the mesh of `standard` when the other one would have a hole, fall into other pieces, get a narrower `round`,
+  go into another part by more than the error of the quality, or come into one plane with a face of another part. So does a part whose size moves in a clip. The command names each one and says why.
 - `low` and `high` compare the new mesh with `standard`, so they take more time than `standard`.
 
 ## Few draws

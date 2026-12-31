@@ -2316,11 +2316,12 @@ fn cmd_export(args: &[String]) -> ExitCode {
              --quality says how near the mesh is to the exact curves. `standard` is the default. `low`\n\
              lets a facet be 0.02 % of the size of the model away from its curve, and `high`\n\
              0.005 %. The size is the diagonal of the box around the WHOLE model, so a part that\n\
-             you export alone has another mesh than the same part in a large scene. A part that a\n\
-             quality would open, split or press into another part keeps `standard`, and the\n\
-             report names it. The textures do not change: their size is --texture-size. A `bevel`,\n\
-             a `prism` and the marks of `emboss`, `engrave` and a decal have the same points at each\n\
-             quality.\n\n\
+             you export alone has another mesh than the same part in a large scene. A part keeps\n\
+             `standard`, and the report names it, when the quality would open or split it, press it\n\
+             into another part by more than that error, or make it flicker against another part.\n\
+             The quality does not change the textures: their size is the separate option\n\
+             --texture-size. A `bevel`, a `prism` and the marks of `emboss`, `engrave` and a decal\n\
+             have the same points at each quality.\n\n\
              --merge says which parts of the model share one mesh, so that an engine gets few\n\
              draws. A part never merges across a joint, and equal materials become one.\n  \
              parts  the copies inside one named part (the default). A large copy stays apart,\n         \
