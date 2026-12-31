@@ -65,7 +65,7 @@ pub(crate) fn fault_of(kind: Option<&str>, domain: &Bounds, v: &Num) -> Option<S
     match domain {
         // the kind says no more than the choices when each of them has the kind
         Bounds::Choice(items) if items.iter().all(|x| fault(kind, &Bounds::Free, *x).is_none()) => {
-            return fault(kind, domain, crate::link::one_of(v, items, SLACK));
+            return fault(kind, domain, crate::tape::one_of(v, items, SLACK));
         }
         Bounds::Choice(_) => return fault(kind, domain, v.f()),
         Bounds::Range(a, b) => {
@@ -80,7 +80,7 @@ pub(crate) fn fault_of(kind: Option<&str>, domain: &Bounds, v: &Num) -> Option<S
     if is(&["length"]) {
         lo = lo.max(-SLACK);
     }
-    fault(kind, domain, crate::link::within(v, lo, hi))
+    fault(kind, domain, crate::tape::within(v, lo, hi))
 }
 
 /// The text of the refusal of one param.
