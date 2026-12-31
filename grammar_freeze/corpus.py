@@ -37,6 +37,7 @@ PROGRAMS = "aitna/eval/programs/"
 # The models that unit tests read by name. They are small, and they count as test programs outside of the differentials:
 # the flat corpus of the Rust tests holds a copy of each one. Do not add a model here to test the model.
 FIXTURES = ("decal_placard", "faceted_gem", "gyro_gimbal", "hazard_bollard", "spectrum_ring", "tread_plate")
+TREES = ("mesh_equiv", "material_equiv", "anim_equiv", "geo_review", "geo_review_animation", "geo_review_mechanism")
 LIBRARIES = ("aitna/assets/lib", "aitna/eval/programs/lib")
 # The limit of a program in the fixed set, in seconds of one core for all gates together. `--check` warns above it.
 FIXED_SECONDS = 8.0
@@ -160,7 +161,7 @@ def golden_dir(committed: str) -> str:
 # The index of a golden tree is a head and ONE ROW FILE FOR EACH PROGRAM, so two branches that change two programs
 # do not touch one file. The harnesses read and write the whole index as one document.
 _LISTS = ("assets", "no_shape")
-_MAPS = ("ref_fail", "partial", "input_hash")
+_MAPS = ("ref_fail", "partial", "input_hash", "baked")
 
 
 def slug(rel: str) -> str:
@@ -226,11 +227,36 @@ def read_index(index_path: str) -> dict:
         known = {r for rows in _known_gaps().values() for r in rows}
         for rel in set(doc.get("ref_fail", {})) - known:
             doc["input_hash"].pop(rel, None)
+        for rel in trusted(doc):
+            doc["input_hash"].pop(rel)
     return doc
 
 
-def write_index(index_path: str, doc: dict) -> None:
-    """Write the head and each row that changed, and remove the rows of the programs that left."""
+def trusted(doc: dict) -> list[str]:
+    """The programs whose golden was recorded for the inputs of today with no bake."""
+    return sorted(r for r, h in doc.get("input_hash", {}).items() if doc.get("baked", {}).get(r) != h)
+
+
+def _baked(index_path: str, now: dict[str, str], how: str) -> dict[str, str]:
+    """`{program: the hash of the inputs that its golden was really baked from}`. A new hash of a program is a new bake,
+    but `--seed-cache` (`how="none"`) records a hash with no bake, so there the old value stays. A row whose `baked` is
+    not its hash is one that somebody trusted. `how="all"` is a full bake."""
+    try:
+        old = read_index(index_path)
+    except FileNotFoundError:
+        old = {}
+    was, before = old.get("baked", {}), old.get("input_hash", {})
+    if how == "none":
+        return {r: was[r] for r in now if r in was}
+    return {r: h if how == "all" or before.get(r) != h else was.get(r) for r, h in now.items()
+            if how == "all" or before.get(r) != h or r in was}
+
+
+def write_index(index_path: str, doc: dict, baked: str = "new") -> None:
+    """Write the head and each row that changed, and remove the rows of the programs that left. `baked` says which
+    programs of `doc` were baked: those with a new hash (`new`), `all`, or `none`."""
+    if "input_hash" in doc:
+        doc = {**doc, "baked": _baked(index_path, doc["input_hash"], baked)}
     lists = [k for k in _LISTS if k in doc]
     maps = [k for k in _MAPS if k in doc]
     rows: dict[str, dict] = {}
@@ -314,7 +340,7 @@ def check() -> list[str]:
         for gate, rows in json.load(fh)["gaps"].items():
             bad += [f"daily_known_gaps.json, {gate}: there is no {r}" for r in rows if not os.path.exists(os.path.join(REPO, r))]
     # a golden belongs to the fixed set, and to nothing else
-    for tree in ("mesh_equiv", "material_equiv", "anim_equiv", "geo_review", "geo_review_animation", "geo_review_mechanism"):
+    for tree in TREES:
         index = os.path.join(REPO, "aitna", "golden", tree, "index.json")
         doc = read_index(index) if not daily() else {}
         for k in _LISTS + _MAPS:
@@ -349,6 +375,10 @@ def main(argv: list[str]) -> int:
     for rel, s in sorted(cost.items(), key=lambda x: -x[1]):
         if is_fixed(rel) and s > FIXED_SECONDS and rel.startswith(PROGRAMS):
             print(f"warning: {rel} takes {s:.0f} s. Is it worth its time in the fixed set?")
+    for tree in TREES[:2] + TREES[3:]:
+        rows = trusted(read_index(os.path.join(REPO, "aitna", "golden", tree, "index.json"))) if not daily() else []
+        if rows:
+            print(f"{tree}: {len(rows)} golden(s) recorded with no bake of these inputs. The daily run bakes them.")
     print("corpus: " + ("FAILED" if bad else "OK"))
     return 1 if bad else 0
 

@@ -9,8 +9,9 @@
   ],
   "maps": [
     "ref_fail",
-    "input_hash"
+    "input_hash",
+    "baked"
   ],
-  "stamp": "3422a8ffc7c0a91f",
+  "stamp": "cadecca39341b445",
   "tier": "standard"
 }

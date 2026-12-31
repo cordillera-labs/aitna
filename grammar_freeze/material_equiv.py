@@ -1144,7 +1144,7 @@ def bake_goldens(write: bool, verbose: bool, only: str | None = None,
     corpus.write_index(INDEX_PATH, index_doc(
         assets=ok, ref_fail=ref_fail, partial=partial, no_shape=no_shape,
         blender=sorted({recs[r].get("blender", "?") for r in ok}),
-        input_hash=hashes))
+        input_hash=hashes), baked="all")
     print(f"\nwrote {len(ok)} goldens + index → "
           f"{os.path.relpath(GOLDEN_DIR, REPO)}\n"
           f"  COMMIT them, then re-pin the baseline "
@@ -1289,7 +1289,7 @@ def seed_cache() -> int:
                       | set(idx.get("partial", {}))
                       | set(idx.get("no_shape", []))) - keep)
     final["input_hash"] = stamp_hashes(rels)
-    corpus.write_index(INDEX_PATH, index_doc(**final))
+    corpus.write_index(INDEX_PATH, index_doc(**final), baked="none")
     print(f"\n== SEED-CACHE (a TRUST operation) ==\n"
           f"  Recorded {len(final['input_hash'])} input hashes against the "
           f"EXISTING goldens in {os.path.relpath(GOLDEN_DIR, REPO)} WITHOUT "

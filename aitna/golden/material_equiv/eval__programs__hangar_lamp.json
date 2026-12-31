@@ -26,8 +26,8 @@
           }
         },
         {
-          "area": 0.00735898514,
-          "area_fraction": 0.0368192571,
+          "area": 0.00735898509,
+          "area_fraction": 0.0368192568,
           "name": "lens_glow",
           "pbr": {
             "alpha": 1.0,

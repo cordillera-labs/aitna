@@ -288,6 +288,7 @@ eval__programs__radar_turret.aitna ACCEPT
 eval__programs__radial_bare_probe.aitna ACCEPT
 eval__programs__radiator_bank.aitna ACCEPT
 eval__programs__raked_trail_sign.aitna ACCEPT
+eval__programs__rare_forms_probe.aitna ACCEPT
 eval__programs__raw_stamp_probe.aitna ACCEPT
 eval__programs__reactor_core.aitna ACCEPT
 eval__programs__reactor_drum_label.aitna ACCEPT

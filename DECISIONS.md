@@ -6936,14 +6936,24 @@ fixed set or in the daily run, a name in the list exists, and no golden belongs 
 
 WHY the models leave: the gallery took 62 % of the time of the eight gates, and it alone reached 677 of the 41,900 lines
 of `aitna-core`, 1.6 %. Each change of one model also cost a bake of the reference, up to an hour. A test
-program of more than 8 s left too, unless it holds a past difference that no short one holds. Four small programs hold
+program of more than 8 s left too, unless it holds a past difference that no short one holds. Five small programs hold
 differences that only a large model showed before: `face_identity_probe`, `nested_frames_probe`, `pick_probe`,
-`break_probe`. The daily set reaches 595 lines of `aitna-core` that the fixed set does not.
+`break_probe`, `rare_forms_probe`. The daily set reaches 351 lines of `aitna-core` that the fixed set does not.
 `solar_concentrator` stays, but not in the tier `mechanism`, where its reference takes 47 minutes (AF-255). The eight gates
 take 186 s on 4 cores, and they took 950 s.
 
 WHY the reference side of the daily run is baked and not trusted: the first full bake of the fixed set found a golden of
 `chain_probe` that was older than the reference kernel, and it hid a difference (AF-486). `--seed-cache` had recorded it as new.
+So a row of the index says which inputs its golden was really baked from (`baked`), and the daily run bakes a row where that is old.
+
+Five past differences have no program in the fixed set. Each was found at one placement in a large model, and nobody has written a
+small program that shows it. The daily run alone holds them, and a small program for one of them is welcome:
+
+- Blender's exact solver drops faces on some placements (`sensor_tower`; RESEARCH).
+- A turn breaks the coincident faces of a boolean (`octopod_strider`; RESEARCH).
+- A cutter whose mesh lines run along those of the skin leaves an open edge in Blender (`night_runner`; RESEARCH).
+- The Blender mesh folds a flat face when an operand has faces on one plane (`stewart_platform`; TECH_DEBT).
+- The first corner of a non-convex face can point the wrong way (`sensor_tower`; RESEARCH).
 
 What we pay: a difference that only a large model shows appears up to one day after the change, not in the pull request.
 A red daily run opens one issue with the programs and the commits since the last green run. Put a small program in

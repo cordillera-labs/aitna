@@ -717,7 +717,7 @@ def bake_goldens(write: bool, only: str | None = None) -> int:
                         if recs.get(r, {}).get("ok")}),
         ref_fail=ref_fail, no_shape=no_shape, input_hash=hashes)
     if write:
-        corpus.write_index(INDEX_PATH, index)
+        corpus.write_index(INDEX_PATH, index, baked="all")
         prune_orphan_goldens(set(rels))
     print(f"  new {len(new)}   changed {len(changed)}   "
           f"ref-fail {len(ref_fail)}   no-shape {len(no_shape)}")
@@ -894,7 +894,7 @@ def seed_cache() -> int:
     dropped = sorted(set(idx.get("assets", [])) - set(rels))
     final = _filtered(idx, rels)
     final["input_hash"] = stamp_hashes(rels)
-    corpus.write_index(INDEX_PATH, index_doc(**final))
+    corpus.write_index(INDEX_PATH, index_doc(**final), baked="none")
     print(f"\n== SEED-CACHE (a TRUST operation) ==\n"
           f"  Recorded {len(final['input_hash'])} input hashes against the "
           f"EXISTING goldens in {os.path.relpath(GOLDEN_DIR, REPO)} WITHOUT "

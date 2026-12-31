@@ -63,6 +63,23 @@ def each_index_names_its_goldens(root: str) -> list[str]:
     return bad
 
 
+def a_trusted_golden_has_a_mark_and_the_daily_run_bakes_it() -> None:
+    a, b = corpus.every_program()[:2]
+    doc = {"assets": [a, b], "no_shape": [], "ref_fail": {}}
+    with tempfile.TemporaryDirectory() as tmp:
+        index = os.path.join(tmp, "index.json")
+
+        def state(ha: str, hb: str, baked: str) -> list[str]:
+            corpus.write_index(index, {**doc, "input_hash": {a: ha, b: hb}}, baked=baked)
+            return corpus.trusted(corpus.read_index(index))
+        assert state("s1:a", "s1:b", "new") == []
+        assert state("s2:a", "s2:b", "none") == [a, b]          # `--seed-cache` after a change of the kernel
+        assert state("s2:a2", "s2:b", "new") == [b]             # a bake of one program
+        with mock.patch.object(corpus, "daily", lambda: True):
+            assert set(corpus.read_index(index)["input_hash"]) == {a}, "the daily run has no hash for a trusted golden"
+        assert state("s2:a2", "s2:b", "all") == []
+
+
 def the_parts_of_the_daily_run_hold_each_program_one_time() -> None:
     rels = corpus.every_program()
     for n in (1, 6, 24):
@@ -77,6 +94,7 @@ def main() -> int:
     bad = corpus.check()
     assert not bad, "\n".join(bad)
     the_parts_of_the_daily_run_hold_each_program_one_time()
+    a_trusted_golden_has_a_mark_and_the_daily_run_bakes_it()
     a_stopped_bake_keeps_the_golden()
     bad = each_index_names_its_goldens(os.path.join(os.path.dirname(__file__), "..", "aitna", "golden"))
     assert not bad, "\n".join(bad)

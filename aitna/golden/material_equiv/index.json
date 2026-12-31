@@ -11,7 +11,8 @@
   "maps": [
     "ref_fail",
     "partial",
-    "input_hash"
+    "input_hash",
+    "baked"
   ],
-  "stamp": "afefc063706c4b3a"
+  "stamp": "1953c5f3b9737ec9"
 }

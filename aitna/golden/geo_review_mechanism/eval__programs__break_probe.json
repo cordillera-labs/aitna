@@ -1,14 +1,16 @@
 {
   "advisories": [],
   "eval_skips": [],
-  "islands": 3,
+  "islands": 6,
   "ok": true,
   "parts": [
     "batten",
     "board",
+    "cross",
+    "plate",
     "rim"
   ],
-  "pieces": 2,
+  "pieces": 4,
   "rel": "aitna/eval/programs/break_probe.aitna",
   "shape": "break_probe",
   "tier": "mechanism"

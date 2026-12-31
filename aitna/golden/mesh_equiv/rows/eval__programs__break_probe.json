@@ -1,7 +1,8 @@
 {
+  "baked": "249a44106338c8d9:794f7675c38c70eaeb26296711369560293e24884dd610fc6b102d1cca54c305",
   "in": [
     "assets"
   ],
-  "input_hash": "d12fd8e7d507930837e8089179594987bd8f783f79c6e59513464224d5cfd572",
+  "input_hash": "794f7675c38c70eaeb26296711369560293e24884dd610fc6b102d1cca54c305",
   "rel": "aitna/eval/programs/break_probe.aitna"
 }

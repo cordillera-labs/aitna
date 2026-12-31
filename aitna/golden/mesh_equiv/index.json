@@ -10,7 +10,8 @@
   "maps": [
     "ref_fail",
     "partial",
-    "input_hash"
+    "input_hash",
+    "baked"
   ],
   "recipe": {
     "halton_bases": [
@@ -23,5 +24,5 @@
     "round_sig": 9,
     "weld_rel": 1e-06
   },
-  "stamp": "a5119ebe77b92cd5"
+  "stamp": "249a44106338c8d9"
 }

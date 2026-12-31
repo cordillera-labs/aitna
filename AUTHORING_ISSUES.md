@@ -8601,8 +8601,15 @@ is open. The fix belongs in `aitna/instance_records.py`.
 
 `chain_probe` turns three bars by 0, 0.2 and 0.4 with no `animate`. `W-CLASH` compares the pose at rest with the parts as drawn since
 AF-423. The reference reports `spine__1__bar` and `spine__2__bar` at 0.00974, and 0 as drawn. The Rust review reports nothing and says
-that the tier does not sweep the range. In the tier `mechanism` both kernels report both pairs, but the Rust text says "against ~0.015
-at rest" for this pair. The cause is not measured.
+that the tier does not sweep the range. In the tier `mechanism` both kernels report both pairs.
+
+**Neither kernel is right.** By geometry the pairs overlap by 0.0084 and 0.0149, and the allowance of the tier is 0.0066, so both belong in
+the report. `overlap_depth` reads the corners and the midpoints of the pieces of an edge between its proper crossings. The bars share a base,
+so the diagonal of the end face crosses the other face exactly at an edge or a corner. Rust sees no proper crossing there and has no
+midpoint. Python has float32 noise there, and a midpoint at 0.0097 appears. With one bar moved by 13 mm to the side, Rust reports the pair too.
+A repair can take the true depth from `rest_depth`, which both kernels have. It changes the rule, so it can add reports on other models.
 
 **Why no gate saw it.** The golden of this tier was older than the reference kernel: a change of the reference recorded new hashes with
-`--seed-cache` and did not bake this program. The daily run bakes each program whose inputs moved, so it cannot happen there.
+`--seed-cache` and did not bake this program. Two things prevent it now. Each row of a golden index has `baked`, the hash of the inputs
+that the golden was really baked from, and `--seed-cache` does not move it: `corpus.py --check` counts the rows where it is old. The
+daily run ignores the recorded hash of such a row and bakes the program.

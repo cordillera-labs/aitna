@@ -1,7 +1,8 @@
 {
+  "baked": "cadecca39341b445:9b161ed6a89ecaca659a7ce782b906d4b971c0045c4d3c65226e2730088083be",
   "in": [
     "assets"
   ],
-  "input_hash": "4e5c10747e003d6bec2ccd107f61291327a37edc2917c856404c70260fc8483c",
+  "input_hash": "9b161ed6a89ecaca659a7ce782b906d4b971c0045c4d3c65226e2730088083be",
   "rel": "aitna/eval/programs/pick_probe.aitna"
 }
