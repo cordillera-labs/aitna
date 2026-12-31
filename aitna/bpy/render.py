@@ -1311,6 +1311,118 @@ def _polys_by_normal(obj, normal, tol_deg=33.0):
             if p.normal.length > 1e-9 and p.normal.normalized().dot(n) >= c}
 
 
+SEAM_T = 1e-4               # `select.rs::SEAM_T`
+SEAM_ANGLE = 2e-5           # `select.rs::SEAM_ANGLE`
+
+
+def _angle(a, b):
+    return math.atan2(a.cross(b).length, a.dot(b))
+
+
+def _nearest_on_arc(n, p, q):
+    """`select.rs::nearest_on_arc`: the angle from `n` to the arc from `p` to `q`, and where."""
+    axis = p.cross(q)
+    if axis.length < 1e-6:
+        return _angle(n, p), 0.5
+    u = axis.normalized()
+    to = math.atan2(p.cross(n).dot(u), p.dot(n) - n.dot(u) * p.dot(u))
+    t = to / math.atan2(axis.length, p.dot(q))
+    if 0.0 < t < 1.0:
+        return math.asin(min(1.0, abs(n.dot(u)))), t
+    a, b = _angle(n, p), _angle(n, q)
+    return (a, 0.0) if a <= b else (b, 1.0)
+
+
+def _facet_reach(n, ns, seam, on):
+    """`select.rs::facet_reach` for one triangle of a facet."""
+    d = ns[0].dot(ns[1].cross(ns[2]))
+    if abs(d) > 1e-12 and n.dot(ns[0]) > 0.0:
+        w = (n.dot(ns[1].cross(ns[2])), ns[0].dot(n.cross(ns[2])), ns[0].dot(ns[1].cross(n)))
+        if all(x / d > SEAM_T for x in w):
+            return 0.0, 0.0
+    any_, inside = math.inf, math.inf
+    for k in range(3):
+        j = (k + 1) % 3
+        b, t = _nearest_on_arc(n, ns[k], ns[j])
+        any_ = min(any_, b)
+        if not (seam[k] or t < SEAM_T and on[k] or t > 1.0 - SEAM_T and on[j]):
+            inside = min(inside, b)
+    return any_, inside
+
+
+def _faces_by_normal(obj, normal, tol_deg=33.0):
+    """`faces(s, normal: n)` for a finish: the polygons of the faces of the SHAPE that look
+    along `normal`. A curved face, such as the wall of a cylinder, is ONE face, so the filter
+    takes it whole when it looks that way somewhere, and not only at the seam where it goes on
+    smoothly into another face (DECISIONS, AF-311). Rust twin: `select.rs::faces_by_normal`."""
+    hit = _polys_by_normal(obj, normal, tol_deg)
+    me = obj.data
+    layer, normals = me.attributes.get(SH.PIECE_ATTR), me.attributes.get(SH.NORMAL_ATTR)
+    if Vector(normal).length < 1e-9 or layer is None or normals is None:
+        return hit
+    piece = [x.value for x in layer.data]
+    if not any(piece):
+        return hit
+    hit = {i for i in hit if not piece[i]}
+    n = Vector(normal).normalized()
+    prov = me.attributes.get(R.PROV_ATTR)
+    own = [(prov.data[i].value if prov else 0, piece[i]) for i in range(len(piece))]
+    co = [tuple(c + 0.0 for c in v.co) for v in me.vertices]
+    pts = [[co[v] for v in p.vertices] for p in me.polygons]
+    ns = [[Vector(normals.data[c].vector).normalized() for c in p.loop_indices]
+          for p in me.polygons]
+    edges = {}
+    for i, p in enumerate(pts):
+        for k, a in enumerate(p):
+            edges.setdefault(frozenset((a, p[(k + 1) % len(p)])), []).append((i, k))
+    face = list(range(len(pts)))
+
+    def root(i):
+        while face[i] != i:
+            face[i] = face[face[i]]
+            i = face[i]
+        return i
+
+    seam, on = [[False] * len(p) for p in pts], set()
+    for ends, users in edges.items():
+        if len(users) != 2:
+            continue
+        (i, k), (j, m) = users
+        a, b = ({pts[f][x]: ns[f][x] for x in (e, (e + 1) % len(pts[f]))}
+                for f, e in ((i, k), (j, m)))
+        turn = [_angle(a[e], b[e]) for e in ends]
+        same = piece[i] and own[i] == own[j]
+        # at the tip of a cone the surface has no normal, so there one end must do
+        tip = same and max(turn) < math.radians(SH.CREASE_DEG)
+        if (min(turn) if tip else max(turn)) > SH.SMOOTH_SIN:
+            continue
+        if same:
+            face[root(i)] = root(j)
+            continue
+        for f, e in ((i, k), (j, m)):
+            seam[f][e] = True
+            on.update((q, own[f]) for q in ends)
+    reach = {}
+    for i, p in enumerate(pts):
+        if not piece[i]:
+            continue
+        held = [(q, own[i]) in on for q in p]
+        last = len(p) - 1
+        for k in range(1, last):                    # the fan of the polygon
+            t = (0, k, k + 1)
+            edge = (seam[i][0] and k == 1, seam[i][k], seam[i][last] and k + 1 == last)
+            got = _facet_reach(n, [ns[i][x] for x in t], edge, [held[x] for x in t])
+            r = root(i)
+            old = reach.get(r, (math.inf, math.inf))
+            reach[r] = min(old[0], got[0]), min(old[1], got[1])
+    for i in range(len(pts)):
+        if piece[i]:
+            any_, inside = reach[root(i)]
+            if any_ <= math.radians(tol_deg) and inside <= any_ + SEAM_ANGLE:
+                hit.add(i)
+    return hit
+
+
 FACE_NORMAL_MIN = 1e-9      # ‖unnormalized face normal‖ = 2·area (DECISIONS)
 
 
@@ -1628,7 +1740,7 @@ def _select_polys(obj, sel, bdir=None, part=None):
     `part` is the geometry that `obj` shows, where the caller knows it."""
     kind = sel.get("kind")
     if kind == "normal":
-        return _polys_by_normal(obj, sel["normal"])
+        return _faces_by_normal(obj, sel["normal"])
     if kind == "lateral":
         return _polys_lateral(obj, sel["axis"], sel["shape"], sel.get("facing", "outward"))
     if kind == "tubular":
@@ -1637,7 +1749,7 @@ def _select_polys(obj, sel, bdir=None, part=None):
     if kind == "provenance":
         polys = _polys_from_geo(obj, sel.get("geo"), bdir, sel.get("made"), part)
         if sel.get("normal") is not None:           # `faces from X normal:N` — narrow
-            polys = polys & _polys_by_normal(obj, sel["normal"])
+            polys = polys & _faces_by_normal(obj, sel["normal"])
         return polys
     if kind == "planarplane":                       # `planar on X normal:N` — ONE charted face
         return _polys_on_plane(obj, sel["point"], sel["normal"])

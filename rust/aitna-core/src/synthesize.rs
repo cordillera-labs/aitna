@@ -274,7 +274,7 @@ pub fn synthesize_asset(
             &mesh,
         );
     }
-    let family = select::by_normal(&mesh, normal, select::NORMAL_TOL_DEG);
+    let family = select::faces_by_normal(&mesh, normal, select::NORMAL_TOL_DEG);
     add(
         &mut out,
         hit,
