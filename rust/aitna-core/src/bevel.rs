@@ -77,7 +77,7 @@ mod seam;
 mod sheet;
 
 use crate::mat4::Vec3;
-use crate::realize::Mesh;
+use crate::mesh::Mesh;
 use crate::region::{self, Regions};
 use std::collections::HashMap;
 
@@ -2542,7 +2542,7 @@ mod tests {
         assert!(m.tris.len() > 12, "the chamfer adds triangles");
         assert_eq!(
             (0..m.tris.len())
-                .filter(|&i| m.prov_of(i) == crate::realize::PROV_UNSET)
+                .filter(|&i| m.prov_of(i) == crate::mesh::PROV_UNSET)
                 .count(),
             m.tris.len() - 12
         );
