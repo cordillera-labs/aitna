@@ -77,9 +77,14 @@ export function realizeReply(out) {
       target: review.target || null,
       animation: review.animation || null,
       // At `low` and `high`: the error, and each part that keeps the mesh of `standard`.
-      quality: review.quality || null,
+      geometry: review.geometry_detail || null,
       // Of an export: the level of the merge, with the draws before and after.
       merge: review.merge || null,
+      textures: review.texture_detail || null,
+      // False when no texture of the model follows the detail.
+      texturesFollow: !!review.texture_bake?.budget,
+      // The materials that a limit holds at a smaller texture than they ask for.
+      heldBack: (review.texture_bake?.budget?.refused || []).map((r) => r.material),
       triangles: review.parts.reduce((n, p) => n + (p.tris || 0), 0),
       // What a first frame leaves out (`BuildSession::realize_rest`).
       omits: review.omits || [],
