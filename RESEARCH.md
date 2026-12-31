@@ -7857,3 +7857,9 @@ Read `PartNode::names`, which the compiler fills where it makes the id.
 
 A second trap in the same code: `doc["animations"].as_array_mut()` on a `serde_json::Value` WRITES `null` under a key that is not there.
 The merged file then had an empty list, which glTF forbids, and no reader of ours said so. The glTF validator did. Use `get_mut`.
+
+## The length of the buffer was the length before the clips (2026-12-31)
+
+`build_glb` wrote `buffers[0].byteLength` with the document, and `write_animation` then added the keys to the binary chunk. So each GLB with
+a clip that the merge pass did not write again declared a buffer that was too short, in 0.3.0 too. three.js reads the chunk and
+shows no fault. The glTF validator reports `BUFFER_VIEW_TOO_LONG`. A step that adds bytes to the chunk must set the length after it.
