@@ -98,8 +98,8 @@ freeze the contract and guard its two seams instead:
 > **Amended 2026-12-29:** a rule of the GLB target, not of the language. See "The checker
 > takes a target; GLB is the default and the primary one".
 
-Animated params may feed ONLY rigid transforms / material channels — meshes NEVER
-rebuild during animation. Consequence: static meshes + a rig manifest wire over
+Animated params may feed ONLY rigid transforms / material channels, and since 2026-12-29 a size
+that keeps the triangles (`vocab.RESIZES`) — meshes NEVER rebuild during animation. Consequence: static meshes + a rig manifest wire over
 once, and the client drives joints with ZERO Blender round-trips; only a
 geometry-hash change forces a rebuild. This is why the whole web-IDE pose loop can
 run client-side. (The frame law is now a pure pose function `aitna/rigmath.py`,
@@ -130,11 +130,17 @@ is the value of the build. `part_motion::frame` finds one rigid frame `B` for ea
 The outer node of the part has the tracks of `T`, `R` and `S`. The mesh node below it has `B⁻¹`.
 The vertices do not change.
 
-`W-ANIM-GEOM` reports a channel that no such frame carries, with the reason and the parts: another
-shape, a shear, a size of 0 at rest, a moving joint axis. It is a warning and not the error for a
-lost part. `W-SEAT-DROPPED` is a warning for the same reason: the part IS in the file, at the place
-of the build. Only its motion is absent. The Blender export skips all of these channels with a
-note, and a Blender render builds the mesh for each frame.
+A change of the SHAPE is morph targets (`shape_motion.rs`, built 2026-12-29). The core of the part
+is built at the keys, in the frame of the mesh at rest, so the node keeps the motion `D(v)` and the
+two compose. The targets are the principal directions of the offsets of the vertices. The export adds
+targets, and keys for their weights, until the largest distance from the exact form is inside 1e-4 of
+the size of the part. A profile has a largest number of targets: 4 for `generic`, from the eight
+morphed attributes that glTF 2.0 asks of each client (position and normal for each target).
+
+`E-ANIM-TARGET` stops an export that cannot show a motion: a distance over that limit, a shear, other
+triangles, a size of 0 at rest, a moving joint axis. `--force` writes the file and says it. The live
+view builds the model again for such a channel, and there the row is `W-ANIM-GEOM`. The Blender export
+skips all of these channels with a note, and a Blender render builds the mesh for each frame.
 
 ## Language decisions owned by spec/ (pointers)
 
@@ -6730,6 +6736,8 @@ gives a number to such a param.
 `let tan: Colour = (1, 0.5, 0)` passed, and the value had no check of its sort. `E-SORT` now names the nearest sort. `Colour` gives `Vec3`,
 because the language has no such sort today. A new sort makes its name legal at that time.
 
+The kind of a `param` and the kind of the DOF of a joint follow the same rule (AF-457): `-> s: wibble in 0..1` is `E-SORT`.
+
 ## No file with a value that is no number (2026-12-30)
 
 The export has one guard at its end: each float of an accessor and each number of the JSON chunk is a number that a 32-bit float
@@ -6738,6 +6746,24 @@ holds, or no file is written. `--allow-partial` does not change that.
 **Why at the end.** `acos(2)` was the case that somebody found. A check of `acos` alone leaves each other way to such a value open (a very
 large size, a very large strength of a light), and a viewer shows an empty scene with no reason. The checker and the build still refuse
 the cases that they know, because there the message names the expression.
+
+## An exported material has the name that the program gives it (RULED by the user, 2026-12-31)
+
+"Materials should always be getting their actual names." A material with no `name:` was `aitna_finish.004` in the GLB (AF-454), also
+one of the standard library. It now has the name of the `let` or the `fn` that makes it: `brushed_steel`, `oak`, `file_red`.
+`spec/aitna_asset_ir.md`, "Material identity", has the rule.
+
+- **The outermost name wins.** `brushed_steel` calls `brushed`, which calls `material`. The author wrote `brushed_steel`.
+- **A second name changes nothing.** `let b = a` is one material with two names, and one material has one slot. So the slot has the name
+  that makes the material. A material of the library that is a `fn`, such as `mat.walnut`, is new at each use, so `let top = mat.walnut`
+  is `top`.
+- **A material in a finish has the name of its part,** `lid_finish`. It has no name of its own.
+- **`label` is a field beside `name`.** `name` is what the author states, and the naming law compares it. The label is the one place where
+  a `let` round an expression changes a file, so the law leaves it out.
+- **The plain name goes to a material that has a face.** Before, a finish that another one covers took `aitna_finish`, and the file
+  began at `.001`.
+
+**What it costs.** A script that looks for `aitna_finish.004` finds nothing. That number changed with each new finish.
 
 ## A number can have an exponent (RULED 2026-12-30)
 
@@ -6750,6 +6776,17 @@ the cases that they know, because there the message names the expression.
   could have the two side by side, so no accepted program changes its meaning.
 - **What we write does not change.** A slider and an edit write the digits as before.
 
+## A `part` is geometry (RULED 2026-12-31)
+
+`part b = 2`, `part b = steel`, `part b = point((0, 0, 1))` and `part b = [cube(1), sphere(1)]` are `E-SORT`. Before, both checkers
+accepted them, and only the export stopped.
+
+- **What stays legal.** A Solid, a Surface, a group of them, `empty`, and a value whose sort the checker does not know. No program of
+  the corpus gets the error.
+- **A Path and a FrameSet keep their warnings.** `W-PATH-PART` and `W-FRAMESET-PART` name the repair already.
+- **One mistake has one message.** A part whose value has an error of its own gets no second one.
+- `surface` and `finish` with a group of numbers stay with `agent-plans/2026-08-16-value-returning-map.md`.
+
 ## An export merges the copies inside a named part (RULED 2026-12-31)
 
 `aitna export glb` gives an engine few draws. `--merge parts|all|none` says how far, and `parts` is the default. This replaces the
@@ -6757,7 +6794,7 @@ ruling of 2026-12-28, where the merge was off by default.
 
 | level | the key of one draw |
 |---|---|
-| `parts` | the nearest moving node, the names from the root to the part, the material by value |
+| `parts` | the nearest moving node, the names from the root to the part, the material by value and by the name that the program gives |
 | `all` | the nearest moving node, the material by value |
 | `none` | the part itself: the file of the writer, byte for byte |
 
@@ -6772,9 +6809,15 @@ names. The copies of a layout have one name, and nobody named them apart.
   So no pose changes. Joint nodes keep their names and transforms.
 - **What stays alone:** a transparent material (`BLEND`, transmission), because a viewer sorts those draws; and each form that
   the pass does not know (a morph target, a skin, a node with an extension).
-- **The value of a material** is all that a viewer reads, with the bytes of its pictures. A name is no value. The record
+- **The value of a material** is all that a viewer reads, with the bytes of its pictures. The record
   `aitna_texture` is none either, so two copies of one wood in two frames combine when their pictures are equal. `aitna_flow` is a value,
   and a material that a clip drives combines with no other.
+- **A name that the program gives does not go at `parts`.** Two such names with one value stay two materials, because a game looks for
+  a material by its name and recolours one without the other ("An exported material has the name that the program gives it"). `steel`
+  and `steel.001` are one name. A name from a part, `lid_finish`, and `aitna_clay` are no given names: such a material goes into the
+  first given one with its value. At `all` each equal value becomes one, and a given name stays before a made one.
+  `AssetIR::material_names` holds the given names, and it is not on the wire. The rule costs no draw in the seven models that I measured
+  (2026-12-31), and two materials: `hexapod` has 18 at `parts` and 16 at `all`.
 - **Nothing goes silently.** `extras.aitna_merged_parts` lists the parts of a node with the triangles of each one.
   `extras.aitna_merged_materials` lists the names that went, with each texture record that differs. A part that keeps some of its triangles
   names the other node in `extras.aitna_merged_into`.
@@ -6791,10 +6834,26 @@ Draws and size, measured 2026-12-31:
 
 | model | none | parts | all | materials |
 |---|---|---|---|---|
-| `inlaid_table` | 292, 10.78 MB | 126, 11.30 MB | 125, 11.30 MB | 217 → 17 |
+| `inlaid_table` | 292, 10.78 MB | 126, 11.30 MB | 126, 11.30 MB | 217 → 17 |
 | `night_runner` | 58, 10.14 MB | 58, 10.13 MB | 22, 10.24 MB | 38 → 20 |
 | `bombe_chest` | 31, 9.89 MB | 31, 9.89 MB | 16, 9.88 MB | 17 → 14 |
 | `stewart_platform` | 70, 6.18 MB | 65, 6.29 MB | 46, 6.29 MB | 53 → 8 |
 | `iris_hatch` | 76, 3.11 MB | 76, 3.11 MB | 62, 3.27 MB | 44 → 22 |
-| `hexapod` | 154, 1.30 MB | 149, 1.36 MB | 128, 1.39 MB | 49 → 16 |
+| `hexapod` | 154, 1.30 MB | 149, 1.36 MB | 128, 1.39 MB | 49 → 18, `all` 16 |
 | `speedway` | 238, 155.7 MB | 238, 154.8 MB | 124, 157.9 MB | 141 → 114 |
+
+## A count is never rounded (RULED 2026-12-30)
+
+The user: "an error for a fractional count instead of a silent [rounding] is much better" (AF-447).
+
+- **The checker decides, and not the build.** An expression where a count is expected must be known to be whole. So the author sees the
+  error at once, and a slider for `length` never stops a build that worked at another value.
+- **The type carries the proof.** `Integral` is a facet of a number that has no fraction, as `Whole` is for a plain integer. It goes
+  through a `let`, a block and a closure. `Whole` could not do it: `n + k` with a `Whole` k is a count, and `n + 2 * n` is not.
+- **`count` and `index` are a promise,** so each value that gets one of the two sorts is checked too: an argument, a default, a `let`
+  and the result of a `fn`. Without that, `fn half(n: count): count = n / 2` was a hole.
+- **`Scalar` proves nothing.** A helper `fn when_is(…): Scalar` that serves as a count needs `: count`. The alternative was to look into
+  the body of the `fn` at each call. Then a change inside a `fn` can break a program far from it, and the message has no clear place.
+- **The build refuses too,** where the checker has no sort to read: the element of a list.
+- **The `W-CLASH` sweep asks for whole values of a `count` and an `index`.** Before, it asked `iris_hatch` for 14.541 blades: the ring had 15
+  copies at the step angle of 14.541, a model that no user can build.

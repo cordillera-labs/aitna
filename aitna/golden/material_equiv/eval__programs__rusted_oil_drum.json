@@ -28,7 +28,7 @@
         {
           "area": 2.21626849,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "drum_paint",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -72,7 +72,7 @@
         {
           "area": 0.0116305229,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "bung_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -97,7 +97,7 @@
         {
           "area": 0.00426413903,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "bung_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

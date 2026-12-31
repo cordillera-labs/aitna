@@ -8,7 +8,7 @@
         {
           "area": 0.496512994,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "post_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 2.6135199,
           "area_fraction": 0.707162517,
-          "name": "aitna_finish",
+          "name": "dark_paint",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -53,7 +53,7 @@
         {
           "area": 1.08226408,
           "area_fraction": 0.292837483,
-          "name": "aitna_finish.002",
+          "name": "brushed_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -78,7 +78,7 @@
         {
           "area": 0.454643112,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "post_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

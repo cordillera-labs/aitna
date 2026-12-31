@@ -6671,8 +6671,9 @@ table of the same values, and it draws the parts at the full frame rate.
 The bake looks at each key with all channels together, and between the keys. So a short phase of a sequence, a
 motion that needs two channels (`q * w`), a quick turn and a step (`floor(4 * q)`) are exact too.
 
-**What stays reported.** `W-ANIM-GEOM` names the channel, the parts and the reason. Examples in the corpus: the
-legs of `millipede` change their shape, and a turning part under a moving scale is a shear.
+**What stays reported.** The export names the channel, the parts and the reason, and since the moving sizes
+(same day) this is the error `E-ANIM-TARGET`. In the corpus it was the walk of `millipede_drone`, whose 20
+limbs were one part (4 morph targets are 1.9 mm off). Each leg now has two joints.
 
 ## AF-304 — `animate` with the name of a DOF moves nothing
 
@@ -6699,7 +6700,7 @@ in `anim.rs`, in one commit, because `grammar_freeze/anim_equiv.py` compares the
 
 **Kind:** silent wrong motion, with a warning that names another cause · both kernels · found with the strike craft (2026-12-30)
 
-**STATUS — OPEN, untriaged.** The cheatsheet says that sort names are case-insensitive. The units of a joint are not:
+**STATUS — FIXED (2026-12-31).** The cheatsheet says that sort names are case-insensitive. The units of a joint are not:
 
 ```aitna
 rig = shape {
@@ -6718,11 +6719,20 @@ gives the warning too.
 
 **Proposed fix.** Compare the annotation in lower case, in both kernels. Then read the declared result kind of a `fn`.
 
+**The repair.** `units.dof_expr_kind` and its Rust twin compare the annotation in lower case. They read the result kind of a
+`fn` and the annotation of a `let`, in the shape, in the file and in an import. A prefix minus keeps the kind.
+
+**A second defect, repaired with it.** `-> a = way / 0.03` on a hinge was `E-DOF`, "a `distance`", although a length over a
+radius is an angle. The checker now refuses only a conflict that it can prove. `gallery/portal_harbor_crane` has two such
+winches, whose lengths come from a `fn`.
+
+`aitna/test_declared_sorts.py` holds it: the joint moves as with the kind written in lower case, in both kernels.
+
 ## AF-361 — the sort of a `loft` changes with the place and the annotation of the `fn` that makes its sections
 
 **Kind:** a correct program is refused, and false `I-DOUBLE-SIDED` notes · both kernels · found with the strike craft (2026-12-30)
 
-**STATUS — OPEN, untriaged.** All sections are filled, so the loft is a Solid (`GRAMMAR_SPEC`, the cheatsheet's `loft`).
+**STATUS — FIXED (2026-12-31).** All sections are filled, so the loft is a Solid (`GRAMMAR_SPEC`, the cheatsheet's `loft`).
 
 ```aitna
 fn sec(z: Scalar) = quad(1, 1) |> move((0, 0, z))
@@ -6734,6 +6744,14 @@ import (`m.sec(0)`). Without the boolean the part builds as a Solid, and the che
 one-sided flat".
 
 **Proposed fix.** Give the call of an imported or a not annotated `fn` the type of its body, as for a local annotated one.
+
+**The cause.** `loft` read a section with no known sort as "not a Surface", so it said that the result is a one-sided
+Surface. The annotated `fn` of an import already had its sort since AF-436.
+
+**The repair.** With an unknown section and no Path, the sort of the loft is unknown, as AF-292 rules for each operand. The
+checker does not compute the sort of a `fn` from its body, because the false error does not need it.
+`aitna/test_declared_sorts.py` hides each argument of 70 calls behind a `fn` with no result sort, in 20 places: 3,180
+programs. `loft` was the only head with a new error or warning.
 
 ## AF-305 — a part on a curved rail turns in steps, in a clip and in the live view
 
@@ -8258,6 +8276,36 @@ the imported ones: the kind of the thing, the missing, unknown and double argume
 rules and the result of the `fn`. A generated test writes each case one time local and one time imported, and wants
 the same codes.
 
+## AF-454 — a material has no name in the exported file
+
+**Kind:** a name of the program is lost · both kernels · found with the robotics work and the standard library (2026-12-30)
+
+**STATUS — FIXED (2026-12-31), DECISIONS "An exported material has the name that the program gives it".**
+
+`finish leg with: mat.brushed_steel` gave the material `aitna_finish.003` in the GLB, and `name: null` on the wire. One more finish gave
+each later material another number, so no script could find a material. Only `name:` helped, and 21 of 228 programs had it.
+
+## AF-455 — one material is two in the GLB, when a list on an array and a finish of a part both use it
+
+**Kind:** a needless copy in the file · both kernels · found with the names of AF-454 (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** Each backend keeps its table of materials from the lists of the arrays to the last finish.
+
+```aitna
+s = shape {
+  let red: Material = material(base_colour: (1, 0, 0))
+  let blue: Material = material(base_colour: (0, 0, 1))
+  part row = linear(count: 2, offset: (0.2, 0, 0)) of { cube(0.1) }
+  part a = cube(0.1) |> move((0, 1, 0))
+  finish row with: [red, blue]
+  finish a with: red
+}
+```
+
+The file had `red`, `blue` and `red.001`, and the program has one `red`. A list on a plain array paints the copies before the join, and
+`apply_finishes` cleared the cache of the materials after that, in `aitna/bpy/render.py` and in `rust/aitna-core/src/finish.rs`. So a script that changed `red` changed
+one of the two.
+
 ## AF-441 — an argument of a wrong sort passes the checker and stops the export
 
 **Kind:** a check that is not made · both checkers · found 2026-12-30 with the cases of AF-436
@@ -8280,9 +8328,11 @@ find nothing. `aitna/test_slot_sorts.py` holds the law: the export does not refu
 | `lump()`, `steel()`: a call of a value with no arguments | a `fn` or a `shape` | `E-CALL` |
 | `1 \|> unit`, with a `shape` | the build makes no instance from a pipe | `E-CALL`: write `unit(…)` |
 
-**Still open.** `part b = steel`, `part b = 2`, `part b = step`, `part b = grain`: the value of a `part` that is no
-geometry. The check belongs to `agent-plans/2026-08-16-value-returning-map.md`, which is not ratified. Not checked
-too: a Solid before `@` (a loft has a wall chart, a cube has none), and the elements of `map([…])`.
+**The value of a `part`, FIXED 2026-12-31.** The user ruled that a `part` is geometry (`DECISIONS.md`). `part b = steel`,
+`part b = 2`, a place and a list are `E-SORT` (`vocab.part_error`). The annotation `Scalar` was in no table of sorts, so
+`part b = n(2)` with `fn n(…): Scalar` had an unknown sort. It is a number now.
+
+**Still open.** A Solid before `@` (a loft has a wall chart, a cube has none), and the elements of `map([…])`.
 
 ## AF-449 — the seat of a `revolve` reads two different profile curves in the two kernels
 
@@ -8301,6 +8351,46 @@ These ways to put a part on such a solid do not reach the difference, on a cylin
 
 **Proposed fix.** `_revolve_seat` reads `_meridian_pieces`, as the other readers of a meridian in `chart.py` do. Add a case to the
 twin tests that calls the two functions with a filled profile.
+
+## AF-457 — a kind in capital letters is a parse error at a joint, and a wrong motion at a `param`
+
+**Kind:** silent wrong motion · both kernels · found with AF-360 (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** GRAMMAR_SPEC §3.3 says that the case of a sort name has no meaning (`kind_name`).
+
+| Written | Before |
+|---|---|
+| `-> s: Ratio in 0..1` | the reference: `E-PARSE`; Rust: accepted, and the slide moved in absolute units |
+| `param x: Ratio in 0..1`, `-> s = x` | the reference: correct only after its checker ran; Rust: absolute units, with `W-DOF-UNITS` |
+| `param x: Count in 1..9` | Rust: no `W-RANGE` |
+
+**The repair.** Each parser gives the kind in lower case (`vocab.kind_name`, `parser.rs::kind_name`), so no later reader sees the
+capital letter. Each kind in three spellings gives the same diagnostics and the same IR in both kernels. No legal program
+changes its meaning, because no kind name differs from another one by its case alone.
+
+Rust now refuses `-> s: ratio in <0, 1>` too, as the reference does.
+
+**A DOF with an unknown kind is `E-SORT` too,** as for a `param`, and the message lists the kinds. Before, a slide had only
+`W-DOF-UNITS` and a hinge had no message. `loader_arm` and `loader_arm_v2` wrote the name and the kind in the wrong order,
+`-> angle: shoulder_angle in …`. They have `-> shoulder_angle: angle in …` now, and their GLB files are the same byte for byte.
+
+## AF-447 — a count that is not whole passes with no message
+
+**Kind:** a silent error · both checkers · found in a review of AF-445 (2026-12-30)
+
+**STATUS — FIXED (2026-12-30).** See DECISIONS, "A count is never rounded".
+
+`radial(count: 1.5, radius: 0.5) of { … }` and `count: 2.4` both built 2 copies. Each head with a count did the same in both kernels:
+`linear`, `ring`, `radial`, `map`, `chain`, `scatter`, `grid`, `panel`, `fracture`, `bevel` (`segments:`, `cuts:`), `prism`, `ngon` and
+`steps`. `steps(4.5)` cut the fraction off, and the others rounded. `fn row(n: count)` accepted `row(2.5)`, and `count: -3` made no
+copies with no message.
+
+An expression that is not known to be whole is now `E-ARG` where a count is expected, with `floor(…)` and `ceil(…)` in the text, or the
+declaration that is the cause. The Rust checker did not follow a `let` at the top of the file in such checks, and now it does.
+
+Nine programs needed an edit, and no GLB file of them moved. In six the repair is a more exact declaration, `fn when_is(…): count` for
+`: Scalar`. `speedway` gave a param that it declared `index` the value `n + (0.1 + 3 * i) / 12.2`. Two probes tested the rounding. `strike_craft`
+has `floor(…)` round the three counts that a `Scalar` helper gives.
 
 ## AF-459 — a layout of 0 marks paints one, and `linear(count: 0)` on a face makes one part
 

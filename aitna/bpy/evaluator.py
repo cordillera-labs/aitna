@@ -277,6 +277,14 @@ class EvalError(Exception):
     pass
 
 
+def _count_of(head: str, name: str, v) -> int:
+    """The whole number of a count argument. A value with a fraction is an error."""
+    msg = _vocab.built_fraction(head, name, v)
+    if msg:
+        raise EvalError(f"E-ARG: {msg}")
+    return int(round(v))
+
+
 def _refuse_callable_head(kind: str, name: str):
     """E-SHADOW-HEAD at evaluation (RATIFIED by Alex 2026-10-21): a CALLABLE
     binding named after a built-in head is refused, as the checker refuses it,
@@ -528,6 +536,11 @@ class Env:
                 path=root.source_path or "")
         return root._tex
 
+    def outside_kind(self, alias, name: str):
+        """`units.declared_kind` of a name of the file of this shape, or of an imported one."""
+        menv = self.outer if alias is None else self._find_module(alias)
+        return None if menv is None else _units.declared_kind(menv.nodes, name)
+
     def _find_module(self, alias: str) -> "Env":
         if alias in self.modules:
             return self.modules[alias]
@@ -659,7 +672,7 @@ class Env:
                     val = self.eval(st.default) if st.default is not None else XN.num(0)
                 self.cache[name] = val
             elif isinstance(st, A.LetStmt):
-                val = self.eval(st.expr)
+                val = _called(self.eval(st.expr), name, True)
                 if isinstance(val, FnVal):
                     _refuse_callable_head("let", name)
                 self.cache[name] = val
@@ -940,7 +953,7 @@ class Env:
             for st in n.stmts:
                 if isinstance(st, A.LetStmt):
                     minted = len(_MID_LOG)
-                    val = self.eval(st.expr)
+                    val = _called(self.eval(st.expr), st.name)
                     if isinstance(val, FnVal):
                         _refuse_callable_head("let", st.name)
                     scope[st.name] = val
@@ -1194,7 +1207,7 @@ class Env:
         if h == "bezier":
             return _easing.bezier(*[float(self.eval(p)) for p in n.pos[:4]])
         if h == "steps":
-            return _easing.steps(int(self.eval(n.pos[0])))
+            return _easing.steps(_count_of("steps", "", self.eval(n.pos[0])))
         if h == "stops":
             return _easing.stops(self._lone_list(n))
         if h == "reverse":
@@ -1274,7 +1287,7 @@ class Env:
         _CALL_SITE[0] = (G.prov_id((n.line, n.col, n.end_line, n.end_col) + outer),)
         try:
             with _nested():
-                return env.eval(fn.stmt.body)
+                return _called(env.eval(fn.stmt.body), fn.stmt.name)
         finally:
             _CALL_SITE[0] = outer
             env.pop()
@@ -1521,7 +1534,9 @@ class Env:
             # the sugar wraps a FRESH MaterialDef per `with:` entry, so each entry
             # mints its own `mid` — four finishes over one texture are four
             # materials, exactly as the reference's four datablocks.
-            m = G.MaterialDef(base_colour=m,
+            # A texture with a name gives it to the material: `finish wall with: tiles`.
+            word = node.id if isinstance(node, A.Name) else node.name if isinstance(node, A.FieldAcc) else None
+            m = G.MaterialDef(base_colour=m, label=_picks.plain(word) if word else None,
                               mid=mint_material_id((node.line, node.col,
                                                     node.end_line, node.end_col)))
         return m if isinstance(m, G.MaterialDef) else None
@@ -1620,7 +1635,7 @@ class Env:
 
     def _call_prism(self, n: A.Call):
         a = self._pargs(n, "prism")
-        return self._prim("prism", {"sides": int(round(a["sides"])),
+        return self._prim("prism", {"sides": _count_of(n.head, "sides", a["sides"]),
                                     "r": self._sx(a["radius"]), "h": self._sx(a["height"])})
 
     # planar prims route through _pargs (vocab.PRIM_PARAMS) so NAMED args work
@@ -1714,7 +1729,7 @@ class Env:
 
     def _call_ngon(self, n: A.Call):
         a = self._pargs(n, "ngon")
-        return self._prim("ngon", {"sides": int(round(a["sides"])),
+        return self._prim("ngon", {"sides": _count_of(n.head, "sides", a["sides"]),
                                    "r": self._sx(a["radius"])})
 
     def _call_polygon(self, n: A.Call):
@@ -3231,8 +3246,8 @@ class Env:
         depth = float(self.named(call, "depth", 0.04))
         dist = self._enum_word(call, "dist", _vocab.cell_dist(call.named))
         if dist == "grid":
-            rows = max(int(round(self.named(call, "rows", 3))), 1)
-            cols = max(int(round(self.named(call, "cols", 3))), 1)
+            rows = max(_count_of("panel", "rows", self.named(call, "rows", 3)), 1)
+            cols = max(_count_of("panel", "cols", self.named(call, "cols", 3)), 1)
             self._check_copies("panel", rows, cols)
             cw = (hi[u] - lo[u] - gap * (cols + 1)) / cols
             ch = (hi[v] - lo[v] - gap * (rows + 1)) / rows
@@ -3249,7 +3264,7 @@ class Env:
             return G.Group(items)
         # organic Voronoi cells: seed distribution (relaxed for voronoi, poisson for
         # poisson) → cells → inset by gap → extrude into raised panels.
-        count = max(1, int(round(self.named(call, "count", 16))))
+        count = max(1, _count_of("panel", "count", self.named(call, "count", 16)))
         self._check_copies("panel", count)
         seed = float(self.named(call, "seed", 0))
         seed_dist = "poisson" if dist == "poisson" else "voronoi"
@@ -3270,7 +3285,7 @@ class Env:
         seeds). `gap:` is the kerf — fragments shrink inward by gap/2 so the
         cracks read. All heavy bmesh work is deferred to the realizer."""
         dist = self._enum_word(call, "dist", _vocab.cell_dist(call.named))
-        count, nx, ny, nz = (max(1, int(round(self.named(call, k, d))))
+        count, nx, ny, nz = (max(1, _count_of("fracture", k, self.named(call, k, d)))
                              for k, d in (("count", 12), ("nx", 2), ("ny", 1), ("nz", 1)))
         self._check_copies("fracture", count)
         self._check_copies("fracture", nx, ny, nz)
@@ -3458,8 +3473,9 @@ class Env:
         w = 0.02 if size is None else float(size)
         # A `bevel` is one flat cut, or `segments:` (alias `cuts:`) flat cuts. A `round` is
         # an arc, and it takes no count.
-        segs = 4 if call.head == "round" else max(1, int(round(float(
-            self.named(call, "segments", self.named(call, "cuts", 1))))))
+        segs = 4 if call.head == "round" else max(1, _count_of(
+            "bevel", "segments" if "segments" in call.named else "cuts",
+            self.named(call, "segments", self.named(call, "cuts", 1))))
         base = subj
         while isinstance(base, G.Xf):
             base = base.child
@@ -4319,7 +4335,7 @@ class Env:
         """count from a `count N` label or the first positional arg."""
         if "count" not in n.named and not n.pos:
             raise EvalError(f"'{n.head}' needs a count")
-        count = int(round(self.eval(n.named["count"] if "count" in n.named else n.pos[0])))
+        count = _count_of(n.head, "count", self.eval(n.named["count"] if "count" in n.named else n.pos[0]))
         self._check_copies(n.head, count)
         return count
 
@@ -4345,11 +4361,11 @@ class Env:
             if not isinstance(c0, XN.NUM_TYPES):
                 raise EvalError("`map` takes a count, not a FrameSet — to place "
                                 "copies on a ring use `place (ring …) of {…}`")
-            count = int(round(c0))
+            count = _count_of(h, "count", c0)
             self._check_copies(h, count)
             return G.FrameSet([G.Frame((0, 0, 0), G.Mat4()) for _ in range(count)])
         if h in ("ring", "radial"):
-            count = int(round(self._parg(n, 0, "count")))
+            count = _count_of(n.head, "count", self._parg(n, 0, "count"))
             self._check_copies(h, count)
             # an omitted radius or start is the exact 0
             radius = self._sx(self._parg(n, 1, "radius", 0))
@@ -4357,13 +4373,13 @@ class Env:
             start = self._sx(self.named(n, "start", 0))
             return self._frames_ring(count, radius, at, start=start)
         if h == "linear":
-            count = int(round(self._parg(n, 0, "count")))
+            count = _count_of(n.head, "count", self._parg(n, 0, "count"))
             self._check_copies(h, count)
             offset = self._v3x(self._parg(n, 1, "offset", (0, 0, 0)))
             return self._recentre(self._frames_linear(count, offset), n)
         if h == "grid":
-            rows = int(round(self._parg(n, 0, "rows", 1)))
-            cols = int(round(self._parg(n, 1, "cols", 1)))
+            rows = _count_of("grid", "rows", self._parg(n, 0, "rows", 1))
+            cols = _count_of("grid", "cols", self._parg(n, 1, "cols", 1))
             self._check_copies(h, rows, cols)
             gap = self._parg(n, 2, "gap", 1)
             # FORWARD-COMPAT: a bare `grid` is a 2-D rows×cols lattice — there is
@@ -4451,7 +4467,7 @@ class Env:
         ch = _chart.rail_chart(self, rail)
         if not ch.charted:
             raise EvalError(f"`linear … along`: {ch.reason}")
-        count = int(round(self._parg(n, 0, "count")))
+        count = _count_of(n.head, "count", self._parg(n, 0, "count"))
         self._check_copies("linear", count)
         step = self._parg(n, 1, "offset") if len(n.pos) > 1 or "offset" in n.named else None
         if isinstance(step, tuple):
@@ -4624,7 +4640,7 @@ class Env:
         ch = _chart.surface_chart(self, surf)
         if not ch.charted:
             raise EvalError(f"E-CAP: cannot scatter on this surface — {ch.reason}")
-        count = int(round(self.named(n, "count", 12)))
+        count = _count_of("scatter", "count", self.named(n, "count", 12))
         self._check_copies("scatter", count)
         density = max(0.0, min(1.0, float(self.named(n, "density", 1.0))))
         seed = float(self.named(n, "seed", 0))
@@ -4829,8 +4845,8 @@ class Env:
                                       periodic=ch.periodic_u)
             return [(u, av, 0.0) for u in us]
         # grid
-        rows = int(round(self._parg(n, 0, "rows", 1)))
-        cols = int(round(self._parg(n, 1, "cols", 1)))
+        rows = _count_of("grid", "rows", self._parg(n, 0, "rows", 1))
+        cols = _count_of("grid", "cols", self._parg(n, 1, "cols", 1))
         self._check_copies(h, rows, cols)
         spec = None
         if "gap" in n.named:
@@ -5559,6 +5575,47 @@ def mint_material_id(span) -> str:
     mid = "%d:%d:%d:%d#%d" % (key[0], key[1], key[2], key[3], k)
     _MID_LOG.append(mid)
     return mid
+
+
+def _called(val, name: str, held: bool = False):
+    """`val` as the value of the `let` or the `fn` `name`: a NEW material
+    takes the name as its `label`.
+
+    The OUTERMOST name wins, so a block and a `fn` label a material again. A `let` of a file or
+    of a shape is the last one (`held`): `let b = a` is a second name of one material, which
+    keeps the label `a`. The Rust twin is `eval.rs::called`."""
+    if not isinstance(val, G.MaterialDef) or val.held:
+        return val
+    return replace(val, label=_picks.plain(name), held=held)
+
+
+def _label_in_place(finishes: list, i: int, ids, m) -> str:
+    """The label of a material that no `let` and no `fn` makes: `lid_finish`, from the part that
+    finish `i` paints, and `lid_inside` for the filling under another finish. `all` has the
+    first part. The faces of a relief have no part in the target: `relief_finish`."""
+    f = finishes[i]
+    over = finishes[i + 1] if i + 1 < len(finishes) else None
+    fills = isinstance(over, G.Finish) and over.covers and not f.covers and over.target == f.target \
+        and m.mid not in [c.mid for c in (over.material, *over.cycle)]       # one that is both
+    part = f.target[1] or (ids[0] if f.target[0] == "all" and ids else "relief")
+    return part.replace("::", "__") + ("_inside" if fills else "_finish")
+
+
+def label_materials(finishes: list, ids) -> list:
+    """`finishes` with one `label` for each `mid`, and none where the author wrote a `name:`. The
+    first finish that has the material gives it: what `_called` found, or else a part."""
+    seen: Dict[Any, Any] = {}
+
+    def labelled(m, i):
+        if not isinstance(m, G.MaterialDef):
+            return m
+        key = m.mid if m.mid is not None else id(m)
+        if key not in seen:
+            seen[key] = None if m.name else m.label or _label_in_place(finishes, i, ids, m)
+        return replace(m, label=seen[key])
+
+    return [replace(f, material=labelled(f.material, i), cycle=[labelled(c, i) for c in f.cycle])
+            if isinstance(f, G.Finish) else f for i, f in enumerate(finishes)]
 
 
 def _own_materials(unit: G.Group, own: frozenset) -> G.Group:
@@ -7605,7 +7662,7 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
         # The domain takes it below, and so does the range of an `animate` line.
         dof_units, dof_scale = None, 1.0
         if st.jkind in ("slide", "travel"):
-            dof_units, _ = _units.decide_units(st.jkind, st.dof_kind, st.dof_expr, sd)
+            dof_units, _ = _units.decide_units(st.jkind, st.dof_kind, st.dof_expr, sd, env.outside_kind)
             if st.jkind == "slide" and dof_units == "fraction":
                 # as the Rust kernel adds: `sum` of floats is compensated since Python 3.12
                 alen = math.sqrt(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2])

@@ -126,6 +126,8 @@ is normative.
   *Also: chain, robot arm, parent, bone, forward kinematics, pan and tilt, gimbal, shoulder, elbow, crane, rig.*
 - [A machine that you use again](motion/machine-with-ports.md): A `shape` with a joint, a foot to stand on and a pad that carries the next thing.
   *Also: module, component, assembly, attach, mount, socket, sub-assembly, prefab, reuse, import, mate, parent to.*
+- [A size that moves](motion/moving-size.md): A part gets longer, thicker or another form while the clip plays, such as a muscle, a piston or a growing blade.
+  *Also: morph target, shape key, blend shape, grow, extend, telescope, stretch, inflate, breathe, muscle, flex, bulge, animate size, animate length, resize.*
 - [One knob, many joints](motion/one-param-many-joints.md): Joints that follow one `param` move together and stay in step.
   *Also: driver, coupled, gripper, mimic joint, synchronised, expression, link, master control, drive two joints.*
 - [A drawer or a piston](motion/slide.md): A part moves along a straight line, between two ends.

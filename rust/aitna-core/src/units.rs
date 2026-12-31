@@ -8,7 +8,7 @@
 //! (slide: absolute, travel: fraction) and the checker warns W-DOF-UNITS.
 
 use crate::ast::{Dof, Expr, ExprKind, Stmt, StmtKind};
-use crate::types::{is_numeric, t, Type, COUNT, INDEX, RATIO, SCALAR, WHOLE};
+use crate::types::{is_numeric, t, Type, BOOL, COUNT, INDEX, INTEGRAL, RATIO, SCALAR, WHOLE};
 
 /// Numeric kinds that mean "fraction of the extent".
 pub const RATIO_KINDS: &[&str] = &["ratio"];
@@ -112,7 +112,15 @@ pub fn join(op: &str, a: &Type, b: &Type) -> Type {
     if whole && a.sort != COUNT && b.sort != COUNT {
         return t(SCALAR, &[WHOLE]);
     }
-    Type::new(kind_join(op, &a.sort, &b.sort, whole))
+    let sort = kind_join(op, &a.sort, &b.sort, whole);
+    let known = sort != COUNT && matches!(op, "+" | "-" | "*") && integral(a) && integral(b);
+    t(sort, if known { &[INTEGRAL] } else { &[] })
+}
+
+/// Has a value of this type no fraction? `false` says that the type does not know
+/// (`units.integral`).
+pub fn integral(x: &Type) -> bool {
+    [COUNT, INDEX, BOOL].contains(&x.sort.as_str()) || x.has(WHOLE) || x.has(INTEGRAL)
 }
 
 fn whole_or_count(x: &Type) -> bool {
@@ -130,7 +138,8 @@ pub fn integer_fn(h: &str, args: &[Type]) -> Type {
     }
     let whole = matches!(h, "floor" | "ceil")
         || matches!(h, "abs" | "min" | "max" | "mod") && args.iter().all(whole_or_count);
-    t(SCALAR, if whole { &[WHOLE] } else { &[] })
+    let known = matches!(h, "abs" | "min" | "max" | "mod") && args.iter().all(integral);
+    t(SCALAR, if whole { &[WHOLE] } else if known { &[INTEGRAL] } else { &[] })
 }
 
 /// `a`/`b` are always one of [`crate::types::NUMERIC`]'s `&'static str`
@@ -163,13 +172,67 @@ pub(crate) fn const_kind(name: &str) -> Option<&'static str> {
     }
 }
 
+/// `(alias or None, name)` -> [`declared_kind`] of the file or of an import.
+pub type Outside<'a> = &'a dyn Fn(Option<&str>, &str) -> Option<Option<String>>;
+
+/// What [`dof_expr_kind`] knows besides the body of the shape.
+#[derive(Clone, Copy)]
+pub struct Names<'a> {
+    pub outside: Outside<'a>,
+    /// The joint is a hinge. A length over a plain number can be an angle, as the number can
+    /// be a radius: `roll / 0.03`.
+    pub turns: bool,
+}
+
+/// The kind that an annotation names. The case of the name has no meaning.
+fn said(word: Option<&str>) -> Option<String> {
+    let w = word?.to_lowercase();
+    matches!(w.as_str(), "ratio" | "distance" | "length" | "angle").then_some(w)
+}
+
+/// `Some(the kind)` that a file gives to its `let` or `fn` `name`, `Some(None)` for one with no
+/// kind, and `None` when the file has no such name.
+pub fn declared_kind(stmts: &[Stmt], name: &str) -> Option<Option<String>> {
+    stmts.iter().find_map(|m| match &m.kind {
+        StmtKind::Let { name: n, ann, .. } if n == name => Some(said(ann.as_deref())),
+        StmtKind::Fn { name: n, ret, .. } if n == name => Some(said(ret.as_deref())),
+        _ => None,
+    })
+}
+
+/// What `f(…)`, `k.f(…)`, `x |> f` and `x |> k.f` call: the alias, if any, and the name.
+fn callee(node: &Expr) -> Option<(Option<&str>, &str)> {
+    let f = match &node.kind {
+        ExprKind::Pipe(_, r) => match &r.kind {
+            ExprKind::Call { head, .. } => head,
+            _ => r,
+        },
+        ExprKind::Call { head, .. } => head,
+        _ => node,
+    };
+    match &f.kind {
+        ExprKind::Name(n) => Some((None, n)),
+        ExprKind::Field(b, n) => match &b.kind {
+            ExprKind::Name(alias) => Some((Some(alias), n)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// Best-effort NUMERIC KIND of a coupled-DOF expression — the units-by-sort
 /// decider (opsem § joints): `ratio` → fraction, `distance`/`length` → absolute,
 /// `None` → undecidable. Mirrors the checker's numeric-sort arithmetic on the
 /// small DOF algebra: unitless literals coerce (`drive + 0.02` stays ratio),
-/// ratio×distance is a distance, distance/distance is a ratio. Anything opaque
-/// (fn calls, mixed kinds) → None.
-pub fn dof_expr_kind(body: &[Stmt], node: Option<&Expr>, depth: u32) -> Option<String> {
+/// ratio×distance is a distance, distance/distance is a ratio. A call of a `fn` has the
+/// declared result kind of the `fn`. Anything opaque (a `fn` with no result kind, mixed
+/// kinds) → None.
+pub fn dof_expr_kind(
+    body: &[Stmt],
+    node: Option<&Expr>,
+    names: Names,
+    depth: u32,
+) -> Option<String> {
     let node = node?;
     if depth > 24 {
         return None;
@@ -185,12 +248,8 @@ pub fn dof_expr_kind(body: &[Stmt], node: Option<&Expr>, depth: u32) -> Option<S
                         return kind.clone();
                     }
                     StmtKind::Let { name, ann, value } if name == id => {
-                        return match ann.as_deref() {
-                            Some(a @ ("ratio" | "distance" | "length" | "angle")) => {
-                                Some(a.to_string())
-                            }
-                            _ => dof_expr_kind(body, Some(value), depth + 1),
-                        };
+                        return said(ann.as_deref())
+                            .or_else(|| dof_expr_kind(body, Some(value), names, depth + 1));
                     }
                     // A name bound by ANOTHER joint's independent DOF declaration
                     // (`-> trolley_pos: distance in …` introduces a driver param).
@@ -208,12 +267,25 @@ pub fn dof_expr_kind(body: &[Stmt], node: Option<&Expr>, depth: u32) -> Option<S
                     _ => {}
                 }
             }
-            const_kind(id).map(str::to_string)
+            (names.outside)(None, id).unwrap_or_else(|| const_kind(id).map(str::to_string))
+        }
+        ExprKind::Unary(op, x) if op == "neg" => dof_expr_kind(body, Some(x), names, depth + 1),
+        ExprKind::Call { .. } | ExprKind::Pipe(..) | ExprKind::Field(..) => {
+            let (alias, name) = callee(node)?;
+            let own = body.iter().find_map(|m| match &m.kind {
+                StmtKind::Fn { name: n, ret, .. } if alias.is_none() && n == name => {
+                    Some(said(ret.as_deref()))
+                }
+                _ => None,
+            });
+            own.or_else(|| (names.outside)(alias, name)).flatten()
         }
         ExprKind::Bin(op, l, r) => {
-            let a = dof_expr_kind(body, Some(l), depth + 1);
-            let b = dof_expr_kind(body, Some(r), depth + 1);
-            bin_kind(op, a, b)
+            let a = dof_expr_kind(body, Some(l), names, depth + 1);
+            let b = dof_expr_kind(body, Some(r), names, depth + 1);
+            let kind = bin_kind(op, a, b.clone());
+            let by_a_number = op == "/" && b.as_deref() == Some("unitless");
+            kind.filter(|k| !(names.turns && by_a_number && ABS_KINDS.contains(&k.as_str())))
         }
         _ => None,
     }
@@ -277,10 +349,11 @@ pub fn decide_units(
     dof_kind: Option<&str>,
     dof_expr: Option<&Expr>,
     body: &[Stmt],
+    outside: Outside,
 ) -> (&'static str, Option<String>) {
     let k = match dof_kind {
         Some(s) if !s.is_empty() => Some(s.to_string()),
-        _ => dof_expr.and_then(|e| dof_expr_kind(body, Some(e), 0)),
+        _ => dof_expr.and_then(|e| dof_expr_kind(body, Some(e), Names { outside, turns: false }, 0)),
     };
     let kd = k.as_deref();
     if kd.is_some_and(|k| RATIO_KINDS.contains(&k)) {
@@ -300,6 +373,9 @@ pub fn decide_units(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const NONE: Outside = &|_, _| None;
+
     use crate::parse;
 
     fn body_of(src: &str) -> Vec<Stmt> {
@@ -338,10 +414,10 @@ mod tests {
             "}\n",
         ));
         assert_eq!(
-            dof_expr_kind(&body, dof_expr(&body), 0).as_deref(),
+            dof_expr_kind(&body, dof_expr(&body), Names { outside: NONE, turns: false }, 0).as_deref(),
             Some("ratio")
         );
-        assert_eq!(decide_units("slide", None, dof_expr(&body), &body).0, "fraction");
+        assert_eq!(decide_units("slide", None, dof_expr(&body), &body, NONE).0, "fraction");
     }
 
     #[test]
@@ -357,10 +433,10 @@ mod tests {
             "}\n",
         ));
         assert_eq!(
-            dof_expr_kind(&body, dof_expr(&body), 0).as_deref(),
+            dof_expr_kind(&body, dof_expr(&body), Names { outside: NONE, turns: false }, 0).as_deref(),
             Some("distance")
         );
-        assert_eq!(decide_units("slide", None, dof_expr(&body), &body).0, "absolute");
+        assert_eq!(decide_units("slide", None, dof_expr(&body), &body, NONE).0, "absolute");
     }
 
     #[test]
@@ -376,7 +452,7 @@ mod tests {
             "}\n",
         ));
         assert_eq!(
-            dof_expr_kind(&body, dof_expr(&body), 0).as_deref(),
+            dof_expr_kind(&body, dof_expr(&body), Names { outside: NONE, turns: false }, 0).as_deref(),
             Some("ratio")
         );
     }
@@ -385,8 +461,8 @@ mod tests {
     fn slide_default_is_absolute_travel_default_is_fraction() {
         // An undecidable/absent kind keeps the historic default per joint kind.
         let empty: Vec<Stmt> = Vec::new();
-        assert_eq!(decide_units("slide", None, None, &empty), ("absolute", None));
-        assert_eq!(decide_units("travel", None, None, &empty), ("fraction", None));
+        assert_eq!(decide_units("slide", None, None, &empty, NONE), ("absolute", None));
+        assert_eq!(decide_units("travel", None, None, &empty, NONE), ("fraction", None));
     }
 
     /// agent-plans/2026-07-29-numeric-sorts.md Phase B (numeric-sort enforcement slice, ratified

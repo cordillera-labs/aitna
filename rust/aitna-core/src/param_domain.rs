@@ -56,12 +56,17 @@ pub(crate) fn fault(kind: Option<&str>, domain: &Bounds, v: f64) -> Option<Strin
 }
 
 /// [`fault`] for a value that a slider can move. A tape ([`crate::link`]) then holds while the
-/// value stays in its interval. A whole number and a choice have no such interval.
+/// value stays in its interval, or while it is one of the choices. A whole number in an
+/// interval has no such test.
 pub(crate) fn fault_of(kind: Option<&str>, domain: &Bounds, v: &Num) -> Option<String> {
     let is = |names: &[&str]| kind.is_some_and(|k| names.iter().any(|n| k.eq_ignore_ascii_case(n)));
     let slack = |b: f64| SLACK * b.abs().max(1.0);
     let (mut lo, mut hi) = (f64::NEG_INFINITY, f64::INFINITY);
     match domain {
+        // the kind says no more than the choices when each of them has the kind
+        Bounds::Choice(items) if items.iter().all(|x| fault(kind, &Bounds::Free, *x).is_none()) => {
+            return fault(kind, domain, crate::link::one_of(v, items, SLACK));
+        }
         Bounds::Choice(_) => return fault(kind, domain, v.f()),
         Bounds::Range(a, b) => {
             lo = a.min(*b) - slack(a.min(*b));

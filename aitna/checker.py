@@ -30,7 +30,7 @@ from .types import (Type, T, group_of, range_of, subtype, accepts, DIM, AXIS,
                     RANGE, SCALAR, VEC, BOOL, NUMERIC, EASE, MATERIAL, TEXTURE, STRING,
                     ANGLE, DISTANCE, LENGTH, COUNT, INDEX, SCALE, RATIO,
                     FACES, EDGES, UNBOUNDED, PLANAR, CLOSED, ONESIDED, TWOSIDED,
-                    FRAMED, UNIFORM, INCIDENT, RIGGED, SPINE, CHARTED, WHOLE, COUNTED, is_shape)
+                    FRAMED, UNIFORM, INCIDENT, RIGGED, SPINE, CHARTED, WHOLE, COUNTED, INTEGRAL, is_shape)
 import functools
 import math as _math
 from . import fmath as _fmath
@@ -84,7 +84,7 @@ _STMT_KIND = {
 # Rigid-body transforms a `joint` could express (a joint hinges/slides — it never
 # scales, so `scale` is deliberately NOT here: an animated scale is a legitimate
 # geom channel, not articulation that wants a rig).
-_RIGID_HEADS = vocab.RIGID_HEADS
+_RIGID_HEADS = vocab.PLACE_HEADS
 # Replication combinators: they stamp a sub-assembly out around a hub, so an
 # animated transform reached THROUGH one is almost always an attached limb (a
 # strong, low-false-positive proxy for "this is articulation, not a free body").
@@ -370,7 +370,7 @@ class CheckResult:
 ANN_SORT = {
     "Solid": SOLID, "Surface": SURFACE, "Path": PATH, "Point": POINT,
     "Frame": FRAME, "FrameSet": FRAMESET, "Group": GROUP, "Shape": "Shape",
-    "Vec3": VEC, "Vec2": VEC, "Vec": VEC, "Float": SCALAR, "Int": SCALAR,
+    "Vec3": VEC, "Vec2": VEC, "Vec": VEC, "Scalar": SCALAR, "Float": SCALAR, "Int": SCALAR,
     "Bool": BOOL, "Anchor": "Anchor", "Ease": EASE,
     "Material": MATERIAL, "Texture": TEXTURE, "String": STRING,
     "Distance": DISTANCE, "Angle": ANGLE, "Scale": SCALE, "Ratio": RATIO,
@@ -1167,6 +1167,8 @@ class Checker:
         if not st.ann:
             return
         self._check_sort_name(st.ann, f"`{st.name}`", st)
+        if st.ann.lower() in ("count", "index"):
+            self._check_whole(f"`{st.name}` is a `{st.ann}`", st.expr, ty)
         want = ann_sort(st.ann)
         if want is None or ty.sort in ("Any",):
             return
@@ -1250,13 +1252,14 @@ class Checker:
         `PARAM_KIND_SORT` is unambiguous. `PARAM_KIND_SORT` also carries "bool"
         (→ BOOL, not NUMERIC, so it just falls through below unminted — Bool
         lets are outside this fix) and "choice" (→ SCALAR, a harmless no-op
-        mint, same as an untagged literal)."""
+        mint, same as an untagged literal). `Scalar` says nothing about a fraction, so a
+        value that is known to be whole stays whole (AF-447)."""
         if st.ann:
             srt = ann_sort(st.ann)
             if srt is None:
                 srt = PARAM_KIND_SORT.get(st.ann)
             if srt in NUMERIC:
-                return T(srt)
+                return T(srt, INTEGRAL) if srt == SCALAR and _units.integral(ty) else T(srt)
         return ty
 
     # --- binding-name shadow lints -------------------------------------------
@@ -1421,6 +1424,9 @@ class Checker:
                 vocab.arg_sort_error(kind, h, name, ann, ty.sort)
             if msg is not None:
                 self.err("E-SORT", msg, e)
+            elif (ann or "").lower() in ("count", "index") \
+                    and (kind == "fn" or self._plain_number(arg) is None):  # `_check_shape_values`
+                self._check_whole(vocab.whole_slot(h, name), arg, ty)
 
         for i, a in enumerate(pos):
             one(*(params[i] if i < len(params) else (None, None)), a)
@@ -1516,7 +1522,7 @@ class Checker:
             if isinstance(st, A.JointStmt) and getattr(st, "dof_name", None):
                 self._flag_binding_shadows(st.dof_name, st, "joint DOF")
             if isinstance(st, A.ParamStmt):
-                self.bind(st.name, "param", T(PARAM_KIND_SORT.get(st.kind, SCALAR)))
+                self.bind(st.name, "param", T(PARAM_KIND_SORT.get(self._param_kind_key(st.kind), "Any")))
             elif isinstance(st, A.LetStmt):
                 self.bind(st.name, "let", ANY)
             elif isinstance(st, A.FnStmt):
@@ -1862,6 +1868,11 @@ class Checker:
 
     # ---- style rules (S-*): opt-in, per rule; grounded in DESIGN.md + §16 ----
 
+    def _outside_kind(self, alias, name: str):
+        """`units.declared_kind` of a name of this file, or of an imported one."""
+        mod = None if alias is None else self.module_defs.get(alias)
+        return _units.declared_kind(self._nodes if alias is None else mod.nodes if mod else (), name)
+
     def check_dof_units(self, sd: A.ShapeDef):
         """W-DOF-UNITS — units-by-sort for slide/travel DOFs (opsem § joints):
         a `ratio` DOF is a FRACTION of its anchor rail/path (0→1 = the whole
@@ -1880,10 +1891,11 @@ class Checker:
                 # (fraction of a full turn, scaled ×τ by the evaluator) are BOTH valid.
                 # An ABSOLUTE TRANSLATION unit (`distance`/`length`) has no rotational
                 # meaning → a PROVEN conflict, a hard error. An un-provable kind
-                # (`unitless` constant `-> ride = 0`, a derived `sin(phase)*k`, an unset
+                # (`unitless` constant `-> ride = 0`, a derived `sin(phase)*k`, a length over
+                # a plain number, which can be a radius: `rope / 0.03`, an unset
                 # kind, or None) PASSES — only a proven conflict errors (§13.D), so the
                 # shipped coupled/animated hinges stay clean.
-                k = st.dof_kind or (_units.dof_expr_kind(sd, st.dof_expr)
+                k = st.dof_kind or (_units.dof_expr_kind(sd, st.dof_expr, self._outside_kind, turns=True)
                                     if st.dof_expr is not None else None)
                 if k in _units.ABS_KINDS:
                     self.err("E-DOF",
@@ -1894,7 +1906,10 @@ class Checker:
                 continue
             if st.jkind not in ("slide", "travel"):
                 continue
-            units, kind = _units.decide_units(st.jkind, st.dof_kind, st.dof_expr, sd)
+            if st.dof_kind and st.dof_kind not in PARAM_KINDS:
+                continue                    # an error of its own (`check_joint`)
+            units, kind = _units.decide_units(st.jkind, st.dof_kind, st.dof_expr, sd,
+                                             self._outside_kind)
             if kind is None:
                 self.err("W-DOF-UNITS",
                          f"can't tell whether this {st.jkind}'s DOF is a FRACTION of its "
@@ -2801,18 +2816,25 @@ class Checker:
                      "`polyline`/`catmull` of (radius, 0, height) points in the XZ "
                      "plane instead.", e)
 
-    def _plain_number(self, n, depth=0):
+    def _plain_number(self, n, depth=0, home=None):
         """The value of a constant with no unit in it: a number, or arithmetic of numbers, also
-        behind the name of a `let`. None for each other expression (`pi`, `30°`, a parameter)."""
+        behind the name of a `let`. None for each other expression (`pi`, `30°`, a parameter).
+        `home` is the declarations of the file that holds `n`, for the value of an imported `let`."""
         if isinstance(n, A.Num):
             return n.val
+        if self._is_member(n) and home is None:
+            home = getattr(self.module_defs.get(n.base.id), "exports", {})
+            n = A.Name(n.line, n.col, id=n.name)
         if isinstance(n, A.Name) and depth < 32:
-            return self._plain_number(self._resolve_let_expr(n.id), depth + 1)
+            if home is None:
+                return self._plain_number(self._resolve_let_expr(n.id), depth + 1)
+            st = home.get(n.id)
+            return self._plain_number(st.expr, depth + 1, home) if isinstance(st, A.LetStmt) else None
         if isinstance(n, A.Unary) and n.op == "neg":
-            x = self._plain_number(n.operand, depth + 1)
+            x = self._plain_number(n.operand, depth + 1, home)
             return None if x is None else -x
         if isinstance(n, A.Bin) and n.op in ("+", "-", "*", "/") and depth < 32:
-            a, b = (self._plain_number(x, depth + 1) for x in (n.left, n.right))
+            a, b = (self._plain_number(x, depth + 1, home) for x in (n.left, n.right))
             if a is None or b is None or n.op == "/" and b == 0:
                 return None
             return a + b if n.op == "+" else a - b if n.op == "-" else a * b if n.op == "*" else a / b
@@ -2830,6 +2852,64 @@ class Checker:
             n = e.named.get(name) if name in e.named else e.pos[i] if i < len(e.pos) else None
             if n is not None:
                 self._lint_plain_angle(f"`{h}`", n)
+
+    def _check_whole_args(self, e: A.Call, h: str):
+        """E-ARG for a constant that is no whole number where a built-in head counts things. A
+        computed count is rounded: a slider would stop the build at most of its values."""
+        for name, i in vocab.WHOLE_ARGS.get(h, ()):
+            n = e.named.get(name) or (e.pos[i] if i is not None and i < len(e.pos) else None)
+            if n is not None:
+                self._check_whole(vocab.whole_slot(h, name), n)
+
+    def _check_whole(self, said: str, n, t=None):
+        """E-ARG for an expression that is not known to be whole, where `said` expects a count.
+        The sorts `count` and `index` are the proof, so each value that gets one is checked too.
+        `t` is the type of `n`, if the caller has it."""
+        v = self._plain_number(n)
+        if v is None and t is None:
+            t = self._infer_quiet(n)
+        if v is not None:
+            msg = vocab.not_whole(said, v)
+        elif _units.integral(t) or t.sort not in (*NUMERIC, "Any"):
+            return
+        else:
+            loose = self._loose(n)
+            if t.sort == "Any" and loose is None:
+                return                      # another error
+            msg = vocab.maybe_fraction(said, _picks.text_of(n), loose)
+        if msg:
+            self.err("E-ARG", msg, n)
+
+    def _loose(self, n, depth=0):
+        """`("param" | "fn", name)` of the first number in `n` whose sort does not say if it is
+        whole, and that a declaration as `count` repairs; else None."""
+        def _open(t):
+            return t.sort in ("Any", SCALAR) and not _units.integral(t)
+        if depth > 32:
+            return None
+        if isinstance(n, A.Name):
+            b = self.lookup(n.id)
+            if b is None or not _open(b[1]):
+                return None
+            return ("param", n.id) if b[0] == "arg" else self._loose(self._resolve_let_expr(n.id), depth + 1)
+        if isinstance(n, A.Call):
+            callee = n.pos[0] if n.head == "@apply" and n.pos else None
+            if self._is_member(callee) and callee.name in self.modules[callee.base.id]:
+                form, ty = self._member_binding(callee)[:2]
+                return ("fn", f"{callee.base.id}.{callee.name}") if form == "fn" and _open(ty) else None
+            b = self.lookup(n.head)
+            if b is not None:
+                return ("fn", n.head) if b[0] == "fn" and _open(b[1]) else None
+            if n.head not in ("abs", "min", "max", "mod"):
+                return None
+            kids = n.pos
+        elif isinstance(n, A.Unary) and n.op == "neg":
+            kids = [n.operand]
+        elif isinstance(n, A.Bin) and n.op in ("+", "-", "*"):
+            kids = [n.left, n.right]
+        else:
+            return None
+        return next((x for x in (self._loose(k, depth + 1) for k in kids) if x), None)
 
     def _check_vector_args(self, e: A.Call, h: str):
         """E-SORT for one number where a built-in head reads a vector: `move(1)`."""
@@ -3046,6 +3126,9 @@ class Checker:
                  f"silhouette → a shell); or `rotx` the profile into the XZ plane first.",
                  call)
 
+    def _errors(self) -> int:
+        return sum(d.code.startswith("E-") for d in self.diags)
+
     def check_member(self, st: A.Node):
         if isinstance(st, A.ParamStmt):
             self.check_param(st)
@@ -3062,8 +3145,12 @@ class Checker:
         elif isinstance(st, A.FnStmt):
             self.check_fn(st)
         elif isinstance(st, A.PartStmt):
+            before = self._errors()
             ty = self.infer(st.expr)
             self.scopes[-1][st.name] = ("part", ty)
+            msg = vocab.part_error(st.name, ty, isinstance(st.expr, A.ListLit))
+            if msg is not None and self._errors() == before:     # one mistake, one message
+                self.err("E-SORT", msg, st)
             if ty.has(CHARTED):
                 self.err("E-CAP",
                          f"part '{st.name}' is a charted mark — it lives in its host "
@@ -3339,10 +3426,12 @@ class Checker:
         bad = self._first_geom_use(sd, tainted)
         if bad is not None:
             self.err("E-ANIM",
-                     f"animate '{st.name}' — it feeds geometry (`{bad}`); a runtime "
-                     f"animation channel may drive only rigid transforms "
-                     f"(rotx/roty/rotz/rotate/move/scale), never a geometry "
-                     f"argument. Drive a transform with it, or leave it an "
+                     f"animate '{st.name}' — it feeds geometry (`{bad}`), which makes "
+                     f"other triangles when it moves, and a GLB clip holds one mesh. A clip "
+                     f"can carry a transform of a WHOLE part (after its last boolean, weld or "
+                     f"bevel: `(a ∪ b) |> move(…)`), and a size of a primitive, a flat region, "
+                     f"an `extrude` or a `loft` with no such operation over it. Move one of "
+                     f"these, make the piece that moves a part of its own, or leave it an "
                      f"un-animated build `param` (set at build only).", st)
             return
         self._check_anim_texture(sd, st, tainted)
@@ -4015,19 +4104,95 @@ class Checker:
                 roots.append(s.dof_expr)
         for root in roots:
             piped = set(self._piped_calls(root))
+            flat = self._flat_reshapes(sd, root)
             for call in self._walk_calls(root):
                 h = call.head
+                if id(call) in flat:
+                    continue
                 own = self._head_shadowed(h)            # a head of the file: only its counts are known
                 geom = [v for k, v in call.named.items()
-                        if vocab.builds_mesh("" if own else h, k)]
+                        if vocab.builds_mesh("" if own else h, k) and (own or not vocab.resizes(h, k))]
                 if self._is_geom_prim_head(h):
-                    geom += call.pos
+                    geom += [p for i, p in enumerate(call.pos, id(call) in piped)
+                             if not vocab.resizes(h, i)]
                 elif not own:
                     geom += [p for i, p in enumerate(call.pos, id(call) in piped)
-                             if vocab.builds_mesh(h, i)]
+                             if vocab.builds_mesh(h, i) and not vocab.resizes(h, i)]
                 if any(self._refs_any(g, tainted) for g in geom):
                     return call.head
-        return None
+        return self._first_rebuild(sd, roots, tainted)
+
+    def _is_flat(self, sd: A.ShapeDef, e, seen=()) -> bool:
+        """Is `e` a flat region, as its source shows it?"""
+        if isinstance(e, A.Pipe):
+            h = e.right.head if isinstance(e.right, A.Call) else ""
+            return (h in vocab.PLACE_HEADS | vocab.RESHAPES_FLAT and not self._head_shadowed(h)
+                    and self._is_flat(sd, e.left, seen))
+        if isinstance(e, A.Call):
+            return not self._head_shadowed(e.head) and (e.head in vocab.RESIZES_FLAT or bool(
+                e.head in vocab.RESHAPES_FLAT and e.pos and self._is_flat(sd, e.pos[0], seen)))
+        if isinstance(e, A.Name) and e.id not in seen:
+            return any(isinstance(s, (A.LetStmt, A.SurfaceStmt)) and s.name == e.id
+                       and self._is_flat(sd, s.expr, (*seen, e.id)) for s in sd.body)
+        return False
+
+    def _flat_reshapes(self, sd: A.ShapeDef, node) -> set:
+        """The ids of the `round`, `bevel` and `offset` calls of `node` over a flat region."""
+        out = set()
+
+        def ours(c):
+            return isinstance(c, A.Call) and c.head in vocab.RESHAPES_FLAT
+
+        def walk(n):
+            if n is None:
+                return
+            if isinstance(n, A.Pipe) and ours(n.right) and self._is_flat(sd, n):
+                out.add(id(n.right))
+            elif ours(n) and self._is_flat(sd, n):
+                out.add(id(n))
+            for c in self._child_nodes(n):
+                walk(c)
+
+        walk(node)
+        return out
+
+    def _first_rebuild(self, sd: A.ShapeDef, roots: list, tainted: set):
+        """The first operation that makes other triangles when a shape under it moves or changes
+        its size: a boolean, a weld, a bevel. `resized` holds the names of such shapes."""
+        resized: set = set()
+
+        def moves(node):
+            return self._refs_any(node, resized) or any(
+                call.head in vocab.RESIZES | vocab.RESHAPES_FLAT | vocab.PLACE_HEADS and not self._head_shadowed(call.head)
+                and any(self._refs_any(a, tainted) for a in [*call.pos, *call.named.values()])
+                for call in self._walk_calls(node))
+
+        named = [s for s in sd.body if isinstance(s, (A.LetStmt, A.PartStmt, A.SurfaceStmt))]
+        size = -1
+        while size != len(resized):
+            size = len(resized)
+            resized |= {s.name for s in named if moves(s.expr)}
+
+        def rebuilds(head):
+            return (head in vocab.SIGNATURES and head not in vocab.KEEPS_THE_MESH | vocab.RESIZES
+                    and not self._head_shadowed(head))
+
+        flat = set().union(*(self._flat_reshapes(sd, r) for r in roots))
+
+        def first(n):
+            if n is None:
+                return None
+            if isinstance(n, A.Bin) and moves(n):
+                return n.op
+            if isinstance(n, A.Pipe) and isinstance(n.right, (A.Call, A.Name)):
+                head = n.right.head if isinstance(n.right, A.Call) else n.right.id
+                if rebuilds(head) and id(n.right) not in flat and moves(n):
+                    return head
+            if isinstance(n, A.Call) and rebuilds(n.head) and id(n) not in flat and moves(n):
+                return n.head
+            return next(filter(None, map(first, self._child_nodes(n))), None)
+
+        return next(filter(None, map(first, roots)), None)
 
     def _check_anim_texture(self, sd: A.ShapeDef, st: A.AnimateStmt, tainted: set):
         """W-ANIM-MATERIAL — the animated param reaches an argument of a
@@ -4399,12 +4564,19 @@ class Checker:
                 self.err("E-DELIM",
                          f"param '{st.name}' domain must be <a,b,c> (choice) or lo..hi "
                          f"(range) (§16)", st)
-        self.bind(st.name, "param", T(PARAM_KIND_SORT.get(st.kind, SCALAR)))
+        ptype = T(PARAM_KIND_SORT.get(self._param_kind_key(st.kind), "Any"))
+        if ptype.sort == SCALAR and isinstance(st.domain, A.ChoiceSet):
+            picks = [self._plain_number(it) for it in st.domain.items]
+            if None not in picks and all(float(v).is_integer() for v in picks):
+                ptype = ptype.add(INTEGRAL)
+        self.bind(st.name, "param", ptype)
         if st.default is not None and st.kind in PARAM_KINDS - {"choice"}:   # else a row of its own
             msg = vocab.arg_sort_error("param", st.name, st.name, st.kind,
                                        self._infer_quiet(st.default).sort)
             if msg is not None:
                 self.err("E-SORT", msg.replace("this argument", "its default"), st.default)
+            elif st.kind in ("count", "index") and self._plain_number(st.default) is None:
+                self._check_whole(f"param `{st.name}` is a `{st.kind}`", st.default)
         if st.kind == "choice":
             self._choice_of_things(st)
         self.check_param_domain(st)
@@ -4811,6 +4983,9 @@ class Checker:
         msg = None if self._fn_valued(st.body) else vocab.result_sort_error(st.name, st.ret, ty.sort)
         if msg is not None:
             self.err("E-SORT", msg, st)
+        elif (st.ret or "").lower() in ("count", "index"):
+            body = st.body.result if isinstance(st.body, A.Block) else st.body
+            self._check_whole(f"fn `{st.name}` gives a `{st.ret}`", body, ty)
         self.pop()
 
     def _check_fn_defaults(self, st: A.FnStmt):
@@ -4823,6 +4998,8 @@ class Checker:
             msg = vocab.arg_sort_error("fn", st.name, pn, pann, self.infer(e).sort)
             if msg is not None:
                 self.err("E-SORT", msg.replace("this argument", "its default"), e)
+            elif (pann or "").lower() in ("count", "index"):
+                self._check_whole(vocab.whole_slot(st.name, pn), e)
             if self.ann_type(pann).sort == ANGLE:
                 self._lint_plain_angle(f"the default of `{pn}` of `{st.name}`", e)
         circle = _fn_defaults.circle(st)
@@ -5168,6 +5345,10 @@ class Checker:
             self.bind(st.dof_name, "dof", T(SCALAR))
         else:
             self.bind(st.dof_name, "dof", T(PARAM_KIND_SORT.get(st.dof_kind, SCALAR)))
+            if st.dof_kind and st.dof_kind not in PARAM_KINDS and st.jkind != "travel":
+                self.err("E-SORT",
+                         f"joint '{st.name}': unknown kind '{st.dof_kind}' of the DOF "
+                         f"'{st.dof_name}' (angle/ratio/distance/length) (§10)", st)
             # the DOF domain must be a RANGE (§3.6). Infer it so a non-range operand
             # (a vector, a bare scalar) OR illegal range arithmetic (`d + 1` — R+scalar)
             # is a loud E-SORT here, matching the param-domain path (without this the
@@ -6330,7 +6511,7 @@ class Checker:
             else:
                 self._check_sort_name(pann, f"`{pn}`", e)
                 pt = self.ann_type(pann)
-            self.bind(pn, "arg", pt)
+            self.bind(pn, "binder", pt)
         ty = self.infer(e.body)
         self.pop()
         return ty
@@ -7659,6 +7840,7 @@ class Checker:
             self._check_prim_arg_sorts(e, h)
             self._check_vector_args(e, h)
             self._check_distances(e, h)
+            self._check_whole_args(e, h)
         self._check_of(e, h)
         # The stamping family's `by:` seat selector (§C) takes a BARE port name:
         # the port resolves per copy in the STAMPED shape, so an inline selector
@@ -8401,6 +8583,10 @@ class Checker:
                 # withheld (loft's face-mount chart isn't implemented → would check-pass
                 # then build-E-CAP); bevel/round/edges need only EDGES.
                 return T(SOLID, EDGES)
+            # a section with no known sort: a Path would give a Surface, and a filled region
+            # a Solid, so the result is unknown too (AF-361)
+            if any(x.sort in ("Any", EMPTY) for x in ts) and not any(x.sort == PATH for x in ts):
+                return ANY
             return T(SURFACE, ONESIDED, EDGES)
         if h == "bridge":
             # zero-DOF auto-face loft between two built SOLIDS (ROADMAP E2): picks each

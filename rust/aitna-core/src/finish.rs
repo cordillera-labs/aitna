@@ -12,11 +12,11 @@
 //! * **Slot ORDER is `material_index` order.** The glTF writer turns one slot
 //!   into one primitive, so the order is the primitive order.
 //! * **Slot NAMES are the reference's datablock names.** `export.py` states the
-//!   contract: a consuming engine re-binds a material by GLB slot NAME. A named
-//!   Aitna material takes its own name; an anonymous one takes `aitna_finish`;
-//!   the unfinished default takes `aitna_clay`. Blender keeps datablock names
-//!   unique by appending `.001`, `.002`, … and the reference inherits that, so
-//!   [`Names`] reproduces the same counter over the same creation order.
+//!   contract: a consuming engine re-binds a material by GLB slot NAME. A
+//!   material takes its `name:`, or else its `label`, the name that the program
+//!   gives it (`compile::label_materials`); the unfinished default takes
+//!   `aitna_clay`. Blender keeps datablock names unique by appending `.001`,
+//!   `.002`, …, and [`Names`] is the same counter. `Table::settle_names` has the order.
 //! * **The material CACHE key is (material identity, uv mode).** The identity is
 //!   the `mid` token the evaluator mints and the IR wire carries
 //!   (`spec/aitna_asset_ir.md` § "Material identity"); the reference derives its
@@ -466,7 +466,8 @@ impl Slot {
 
 /// The material table one asset builds, keyed the way the reference keys it.
 struct Table {
-    names: Names,
+    /// The name that each material asks for (`settle_names`).
+    asked: Vec<String>,
     mats: Vec<Slot>,
     /// (material identity token, uv mode) → index into `mats`.
     cache: HashMap<(String, &'static str), usize>,
@@ -487,6 +488,12 @@ pub fn mat_identity(mdef: &Value) -> String {
     }
 }
 
+/// The name of a material in an exported file: its `name:`, or else its `label`.
+fn name_of(mdef: &Value) -> Option<&str> {
+    let text = |k: &str| mdef.get(k).and_then(Value::as_str).filter(|s| !s.is_empty());
+    text("name").or_else(|| text("label"))
+}
+
 impl Table {
     fn get(&mut self, mdef: &Value, uv_mode: &'static str) -> usize {
         // An unstated channel holds `null` (`∅`); read through `complete` (plan §6).
@@ -495,15 +502,10 @@ impl Table {
         if let Some(&i) = self.cache.get(&key) {
             return i;
         }
-        let base = mdef
-            .get("name")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-            .unwrap_or("aitna_finish");
-        let name = self.names.claim(base);
+        self.asked.push(name_of(mdef).unwrap_or("aitna_finish").to_string());
         let (pbr, tex, flow) = paint(mdef, self.base_dir.as_deref());
         self.mats.push(Slot {
-            name,
+            name: String::new(), // `settle_names`
             mid: key.0.clone(),
             pbr,
             uv_mode,
@@ -515,6 +517,26 @@ impl Table {
         let i = self.mats.len() - 1;
         self.cache.insert(key, i);
         i
+    }
+
+    /// Give each material its final name. A material that has a face goes first, in the order of
+    /// the parts, and then what fills a part. So `oak.001` is in a file only with an `oak`: a
+    /// material that painted nothing does not take the plain name (`render.py::_settle_names`).
+    fn settle_names(&mut self, clay: usize, state: &[PartState]) {
+        let mut order = vec![clay];
+        for s in state {
+            let faces: HashSet<u32> = s.tri.iter().copied().collect();
+            order.extend(s.slots.iter().enumerate().filter(|(i, _)| faces.contains(&(*i as u32))).map(|(_, m)| *m));
+        }
+        order.extend(state.iter().flat_map(|s| s.slots.iter().copied()));
+        order.extend(state.iter().flat_map(|s| s.body.iter().copied()));
+        order.extend(0..self.mats.len());
+        let mut names = Names::default();
+        for m in order {
+            if self.mats[m].name.is_empty() {
+                self.mats[m].name = names.claim(&self.asked[m]);
+            }
+        }
     }
 
     /// One flush-decal COMPOSITE slot over one host slot.
@@ -531,14 +553,8 @@ impl Table {
     /// onto it accumulates every layer in application order — the fix for
     /// "A STACKED flush decal keeps only the top layer's raster" (TECH_DEBT.md).
     fn decal_of(&mut self, host: usize, mdef: &Value, dec: &Decal) -> usize {
-        let base = mdef
-            .get("name")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-            .unwrap_or("aitna_decal");
-        let name = self.names.claim(base);
+        self.asked.push(name_of(mdef).unwrap_or("aitna_decal").to_string());
         let mut slot = self.mats[host].clone();
-        slot.name = name;
         // a decal with `alpha: 0` paints nothing, so it has no say in the size of the raster
         if dec.alpha > 0.0 {
             slot.decal.push(dec.clone());
@@ -1228,7 +1244,7 @@ pub fn apply_finishes(
 ) -> Vec<PartMaterials> {
     let _t = crate::timings::span(crate::timings::Stage::Finish);
     let mut table = Table {
-        names: Names::default(),
+        asked: Vec::new(),
         mats: Vec::new(),
         cache: HashMap::new(),
         base_dir: base_dir.map(Path::to_path_buf),
@@ -1275,16 +1291,11 @@ pub fn apply_finishes(
         }
     }
 
-    // `apply_finishes` CLEARS `_FINISH_MAT_CACHE` before it paints, so a material
-    // the pre-join path already built is built AGAIN as a second datablock. The
-    // names stay claimed; only the cache resets.
-    table.cache.clear();
-
     let clay = {
         let i = table.mats.len();
-        let name = table.names.claim("aitna_clay");
+        table.asked.push("aitna_clay".to_string());
         table.mats.push(Slot {
-            name,
+            name: String::new(),
             mid: String::new(),
             pbr: clay_pbr(),
             uv_mode: "box",
@@ -1582,6 +1593,7 @@ pub fn apply_finishes(
         };
     }
 
+    table.settle_names(clay, &state);
     state
         .into_iter()
         .map(|s| PartMaterials {
@@ -1736,18 +1748,35 @@ mod tests {
     }
 
     #[test]
-    fn two_anonymous_finishes_take_the_blender_suffixes() {
-        // The by-name contract, on the case `material_equiv` measures most: two
-        // ANONYMOUS materials on one asset are `aitna_finish` and
-        // `aitna_finish.001`, in creation order.
+    fn a_material_written_in_place_has_the_name_of_its_part() {
         let src = "probe = shape {\n  \
                    part a = cube((1, 1, 1))\n  \
                    part b = cube((1, 1, 1)) |> move((2, 0, 0))\n  \
                    finish a with:material(base_colour: (1, 0, 0))\n  \
                    finish b with:material(base_colour: (0, 1, 0))\n}\n";
         let got = resolve_source(src, "probe");
-        assert_eq!(got[0].1, vec!["aitna_finish".to_string()]);
-        assert_eq!(got[1].1, vec!["aitna_finish.001".to_string()]);
+        assert_eq!(got[0].1, vec!["a_finish".to_string()]);
+        assert_eq!(got[1].1, vec!["b_finish".to_string()]);
+    }
+
+    /// Two materials with one name stay two. The plain name goes to one that has a face: here
+    /// the finish of `b` paints over a whole-part finish of the same `fn`.
+    #[test]
+    fn two_materials_with_one_name_stay_two_and_no_plain_name_is_lost() {
+        let src = "fn steel(r: Ratio): Material = material(metallic: 1, roughness: r)\n\
+                   probe = shape {\n  \
+                   let red = material(base_colour: (1, 0, 0))\n  \
+                   part a = cube((1, 1, 1))\n  \
+                   part b = cube((1, 1, 1)) |> move((2, 0, 0))\n  \
+                   part c = cube((1, 1, 1)) |> move((4, 0, 0))\n  \
+                   finish b with:steel(0.9)\n  \
+                   finish a with:steel(0.3)\n  \
+                   finish b with:red\n  \
+                   finish c with:steel(0.6)\n}\n";
+        let got = resolve_source(src, "probe");
+        assert_eq!(got[0].1, ["steel"]);
+        assert_eq!(got[1].1, ["red"]);
+        assert_eq!(got[2].1, ["steel.001"]);
     }
 
     #[test]
@@ -1761,10 +1790,10 @@ mod tests {
                    finish a with:material(base_colour: (1, 0, 0))\n  \
                    finish b with:material(base_colour: (1, 0, 0))\n}\n";
         let got = resolve_source(two, "probe");
-        assert_eq!(got[0].1, vec!["aitna_finish".to_string()]);
+        assert_eq!(got[0].1, vec!["a_finish".to_string()]);
         assert_eq!(
             got[1].1,
-            vec!["aitna_finish.001".to_string()],
+            vec!["b_finish".to_string()],
             "identical arguments, two calls, two materials"
         );
 
@@ -1775,10 +1804,10 @@ mod tests {
                    finish a with:paint\n  \
                    finish b with:paint\n}\n";
         let got = resolve_source(one, "probe");
-        assert_eq!(got[0].1, vec!["aitna_finish".to_string()]);
+        assert_eq!(got[0].1, vec!["paint".to_string()]);
         assert_eq!(
             got[1].1,
-            vec!["aitna_finish".to_string()],
+            vec!["paint".to_string()],
             "one binding, one material, one slot name"
         );
     }
@@ -1800,8 +1829,8 @@ mod tests {
             got[0].1,
             vec![
                 "aitna_clay".to_string(),
-                "aitna_finish".to_string(),
-                "aitna_finish.001".to_string()
+                "a_finish".to_string(),
+                "a_finish.001".to_string()
             ]
         );
         let total: f64 = got[0].2.iter().sum();
@@ -1966,9 +1995,24 @@ mod tests {
             "p",
         );
         let bank = got.iter().find(|g| g.0 == "bank").expect("the bank");
-        assert_eq!(bank.1, ["aitna_finish", "aitna_finish.001"]);
+        assert_eq!(bank.1, ["bank_finish", "bank_finish.001"]);
         assert!((bank.2[0] - 18.0).abs() < 1e-9, "copies 0, 2, 4: {:?}", bank.2);
         assert!((bank.2[1] - 12.0).abs() < 1e-9, "copies 1, 3: {:?}", bank.2);
+    }
+
+    /// AF-455: a list on a plain array and a finish of a part use one material, so it is one slot.
+    #[test]
+    fn a_material_of_a_list_is_the_same_on_another_part() {
+        let got = resolve_source(
+            "p = shape {\n\
+             \x20 let red = material(base_colour: (1, 0, 0))\n  let blue = material(base_colour: (0, 0, 1))\n\
+             \x20 part row = linear(count: 2, offset: (2, 0, 0)) of { cube(1) }\n\
+             \x20 part a = cube(1) |> move((0, 9, 0))\n\
+             \x20 finish row with:[red, blue]\n  finish a with:red\n}\n",
+            "p",
+        );
+        assert_eq!(got[0].1, ["red", "blue"]);
+        assert_eq!(got[1].1, ["red"]);
     }
 
     /// REGRESSION (AF-384). A list on a FACE of an array used its first entry only. A plain
@@ -1993,7 +2037,7 @@ mod tests {
             g.1.iter().cloned().zip(g.2.iter().map(|a| (a * 1e6).round() / 1e6)).collect::<Vec<_>>()
         };
         let slot = |n: &str, a: f64| (n.to_string(), a);
-        let (clay, r, g) = ("aitna_clay", "aitna_finish", "aitna_finish.001");
+        let (clay, r, g) = ("aitna_clay", "r", "g");
         assert_eq!(areas("plain"), [slot(clay, 25.0), slot(r, 3.0), slot(g, 2.0)]);
         assert_eq!(areas("bank__0__body"), [slot(clay, 4.0), slot(r, 1.0), slot(g, 1.0)]);
         assert_eq!(areas("bank__1__body"), [slot(clay, 4.0), slot(g, 1.0), slot(r, 1.0)]);

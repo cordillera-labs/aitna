@@ -8,7 +8,7 @@
         {
           "area": 0.360695967,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "reader_housing",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 2.2234836,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "desk_laminate",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

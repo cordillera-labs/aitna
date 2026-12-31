@@ -8,7 +8,7 @@
         {
           "area": 0.105816952,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "amber_glow",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -37,7 +37,7 @@
         {
           "area": 0.696168207,
           "area_fraction": 0.608236532,
-          "name": "aitna_finish",
+          "name": "deck_hull",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -57,7 +57,7 @@
         {
           "area": 0.448400017,
           "area_fraction": 0.391763468,
-          "name": "aitna_finish.002",
+          "name": "panel_coat",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

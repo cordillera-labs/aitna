@@ -963,6 +963,38 @@ def _plain_mode(mdef, uv):
     return "tile" if uv == "chart" and _reads_tile(mdef) else _projection_mode(mdef, uv)
 
 
+# Each material of this build with the name that it asks for, in the order of creation.
+_ASKED = []
+
+
+def _new_material(mdef, other, copy_of=None):
+    """A new bpy material, or a copy, that asks for the name of `mdef` (`G.called`), or `other`."""
+    base = G.called(mdef) or other
+    mat = copy_of.copy() if copy_of is not None else bpy.data.materials.new(base)
+    _ASKED.append((mat, base))
+    return mat
+
+
+def _settle_names(objs):
+    """Give each material of this build its final name, which is the name of its GLB slot, so a
+    runtime palette can find it. A material that has a face goes first, in the order of the
+    parts. So `oak.001` is in a file only with an `oak`: a material that painted nothing does not
+    take the plain name (`finish.rs::Table::settle_names`)."""
+    asked = {m.as_pointer(): (m, base) for m, base in _ASKED}
+    order = []
+    for with_a_face in (True, False):
+        for o in objs:
+            faces = {p.material_index for p in o.data.polygons} if with_a_face else None
+            order += [m.as_pointer() for i, m in enumerate(o.data.materials)
+                      if m is not None and (faces is None or i in faces)]
+    order = [k for k in dict.fromkeys(order + list(asked)) if k in asked]
+    for k in order:                        # no name may block another one
+        asked[k][0].name = "aitna_unnamed"
+    for k in order:
+        asked[k][0].name = asked[k][1]
+    _ASKED.clear()
+
+
 def build_finish_material(mdef, bdir=None, uv_mode="box"):
     """A backend material from a MaterialDef (cached by (MaterialDef identity, uv mode)
     — the same material textured over its chart vs box-projected is two bpy materials,
@@ -975,9 +1007,7 @@ def build_finish_material(mdef, bdir=None, uv_mode="box"):
     key = (getattr(mdef, "mid", None) or id(mdef), uv_mode)
     if key in _FINISH_MAT_CACHE:
         return _FINISH_MAT_CACHE[key]
-    # name the bpy material (→ the GLB material slot) with the stable material name so a
-    # runtime palette (MAT_DEFS) inherits by name; anonymous finishes keep the default.
-    mat = bpy.data.materials.new(getattr(mdef, "name", None) or "aitna_finish")
+    mat = _new_material(mdef, "aitna_finish")
     mat.use_nodes = True
     _write_mdef(mat, mdef, bdir, uv_mode=uv_mode)
     _FINISH_MAT_CACHE[key] = mat
@@ -1231,8 +1261,7 @@ def build_decal_material(base_mat, decal_mdef, marks, axis, uv_name, bdir=None):
            round(rep["hw"], 6), round(rep["hh"], 6), uv_name, len(marks))
     if key in _DECAL_MAT_CACHE:
         return _DECAL_MAT_CACHE[key]
-    mat = base_mat.copy()
-    mat.name = getattr(decal_mdef, "name", None) or "aitna_decal"
+    mat = _new_material(decal_mdef, "aitna_decal", base_mat)
     nt = mat.node_tree
     out = nt.nodes.get("Material Output") or next(
         (n for n in nt.nodes if n.type == "OUTPUT_MATERIAL"), None)
@@ -1764,8 +1793,6 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
     paint only those polygons via an extra material slot. `skip` names parts already
     coloured per-element by a cycling list (realize_parts) — leave them untouched.
     `geos` maps a part name to its value: `.front` reads the sheet of the slab there."""
-    _FINISH_MAT_CACHE.clear()
-    _DECAL_MAT_CACHE.clear()
     FINISH_MISS.clear()      # region finishes that resolved to zero faces (W-FINISH-EMPTY)
     skip = skip or set()
     decal_seq = [0]          # unique footprint-UV-layer counter (one per flush decal)
@@ -2022,6 +2049,7 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
     # Also return a COPY of the W-FINISH-EMPTY misses so a caller gets a race-free
     # snapshot (the module global `FINISH_MISS` is transient — the next apply_finishes
     # clears it; geo_review still reads the global, ide_worker reads this return).
+    _settle_names(objs)
     return fin_mat, list(FINISH_MISS)
 
 
@@ -2049,6 +2077,11 @@ def main_shape(nodes, name=None):
 def build(nodes, params):
     sd = main_shape(nodes)
     BK.reset()
+    _ASKED.clear()
+    # before the lists of the plain arrays paint: a material that `apply_finishes` uses too is
+    # ONE material (AF-455). The tokens of another program can be equal, so each build clears.
+    _FINISH_MAT_CACHE.clear()
+    _DECAL_MAT_CACHE.clear()
     # one pass: geometry + rig are harvested together off the evaluated value
     # (instanced sub-shape rigs ride their Group{rig}; folds drop them).
     E.EVAL_SKIPS.clear()
@@ -2082,7 +2115,7 @@ def build(nodes, params):
     # composition-site last), so `EVAL_FINISHES` already carries EVERYTHING — the
     # realizer no longer re-scans source (re-adding `eval_materials` here would
     # double-count them).
-    finishes = list(E.EVAL_FINISHES)
+    finishes = E.label_materials(E.EVAL_FINISHES, [n for n, _ in parts])
     # a `finish array with:[…]` on a PLAIN array (one merged mesh) must cycle per-item
     # BEFORE the join (realize_parts). A rigged array's copies are already separate
     # objects (`bank__i__cap`), so their cycling + sub-part targeting happen in
@@ -3759,14 +3792,16 @@ def _unasked_clash(sd, joints, objs, swept):
 
 
 def _dof_box(sd, joints, drivers):
-    """`({channel: (lo, hi, joint or None)}, [a DOF with no domain, …])`: the domained
-    driver params and the domained undriven joints."""
+    """`({channel: (lo, hi, joint or None, whole)}, [a DOF with no domain, …])`: the
+    domained driver params and the domained undriven joints. `whole` is a param of kind
+    `count` or `index`, which has no value between two whole numbers."""
     doms, open_ = {}, []
     params = E.shape_params(sd, PROGRAM, BASE_DIR)
     for pname in drivers:
         d = (params.get(pname) or {}).get("domain")
         if isinstance(d, tuple):
-            doms[pname] = (float(d[0]), float(d[1]), None)
+            doms[pname] = (float(d[0]), float(d[1]), None,
+                           (params[pname]["kind"] or "").lower() in ("count", "index"))
         elif not isinstance(d, list):   # a choice set is a list of designs
             open_.append(pname)
     for j in joints:
@@ -3774,10 +3809,17 @@ def _dof_box(sd, joints, drivers):
             continue
         if j.get("domain") is not None:
             doms[j["name"]] = (float(j["domain"][0]), float(j["domain"][1]),
-                               j["name"])
+                               j["name"], False)
         else:
             open_.append(j["name"])
     return doms, open_
+
+
+def _box_at(axis, u):
+    """The value of an axis of `_dof_box` at the share `u` of its interval."""
+    lo, hi, _, whole = axis
+    v = lo + (hi - lo) * u
+    return float(math.floor(v + 0.5)) if whole else v
 
 
 def _unasked_overlap(sd, objs):
@@ -4346,19 +4388,17 @@ def _clash_poses(sd, samples, reachable, box_samples):
                    f"range is unknown and only the declared animation moved it"})
     box = sorted(doms)
     for nm in box:                      # per-channel extremes, others at rest
-        lo, hi, j = doms[nm]
+        lo, hi, j, _ = doms[nm]
         for v in (lo, hi):
             if pose([(nm, v, j)], f"{nm}={v:.2f}"):
                 sizes.add(nm)
     g = 0.6180339887498949              # low-discrepancy joint-box samples
     for nm in box:                      # a periodic size has the rest model at both ends
-        lo, hi, j = doms[nm]
-        if j is None and nm not in sizes and _clash_model(
-                sd, {nm: lo + (hi - lo) * g})[0]["key"] != base["key"]:
+        if doms[nm][2] is None and nm not in sizes and _clash_model(
+                sd, {nm: _box_at(doms[nm], g)})[0]["key"] != base["key"]:
             sizes.add(nm)
     for i in range(box_samples if box else 0):
-        vals = [(nm, doms[nm][0] + (doms[nm][1] - doms[nm][0])
-                 * (((i + 1) * ((k + 1) * g)) % 1.0), doms[nm][2])
+        vals = [(nm, _box_at(doms[nm], ((i + 1) * ((k + 1) * g)) % 1.0), doms[nm][2])
                 for k, nm in enumerate(box)]
         pose(vals, ", ".join(f"{nm}≈{v:.2f}" for nm, v, _ in vals), sizes)
     return models, out

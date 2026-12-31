@@ -1,0 +1,6 @@
+s = shape {
+  param r: length in 0.1..1 = 0.5
+  let b = sphere(1) |> move((r, 0, 0))
+  part p = cube(1) ∪ b
+  animate r loop period: 1
+}

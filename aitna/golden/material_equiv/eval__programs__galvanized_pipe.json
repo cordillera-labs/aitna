@@ -8,7 +8,7 @@
         {
           "area": 0.303238436,
           "area_fraction": 0.108703051,
-          "name": "aitna_finish",
+          "name": "zinc_base",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -28,7 +28,7 @@
         {
           "area": 2.48636529,
           "area_fraction": 0.891296949,
-          "name": "aitna_finish.002",
+          "name": "galvanized_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": {

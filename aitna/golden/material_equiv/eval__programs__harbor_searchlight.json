@@ -8,7 +8,7 @@
         {
           "area": 0.768077381,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "housing_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 0.138532072,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "lamp_glow",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -62,7 +62,7 @@
         {
           "area": 0.397568053,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "housing_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -87,7 +87,7 @@
         {
           "area": 13.8240003,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "concrete",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

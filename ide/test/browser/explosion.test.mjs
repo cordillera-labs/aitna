@@ -102,8 +102,8 @@ test("another paint is on the pieces at once, and the exact build breaks nothing
   const [boards] = Object.keys(green.looks).filter((n) => green.looks[n].join() === "0.02,0.085,0.06");
   const red = await pick("red_lead");
   assert.equal(red.instant, true);
-  same([red.looks[boards], red.looks.aitna_decal], [[0.24, 0.028, 0.014], [0.24, 0.028, 0.014]]);
-  same(red.looks.aitna_finish, green.looks.aitna_finish);
+  same([red.looks[boards], red.looks["walls_finish.001"]], [[0.24, 0.028, 0.014], [0.24, 0.028, 0.014]]);
+  same(red.looks.oak, green.looks.oak);
   await page.evaluate(() => window.__ideTest.holdVariantBuildTest(false));
   await ready();
   await page.waitForTimeout(1000);

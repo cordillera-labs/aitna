@@ -33,6 +33,7 @@ use crate::mat4::{DirLaw, Mat4};
 // drives `cyclic` (`evaluator.py:4709`).
 use crate::vecnorm::dist3;
 use crate::seat;
+use crate::signatures::built_count;
 use crate::{relations, sem, units, vocab};
 use crate::eval::{Env, Lanes, Scope, Val};
 use crate::exactnum::{self as XN, Num};
@@ -2168,6 +2169,7 @@ fn compile_body<'a>(
     // 2/6/14 on a `widget`/`host`/`host2` probe; no corpus shape has both a skip
     // and an attach, so the change is invisible to `ir_equiv`.)
 
+    let (finishes, material_names) = canonical_material_ids(finishes, &part_ids);
     Ok(AssetIR {
         aitna_ir: crate::ir::IR_MAJOR,
         aitna_ir_minor: crate::ir::IR_MINOR,
@@ -2182,7 +2184,8 @@ fn compile_body<'a>(
         joints,
         instances,
         edges,
-        finishes: canonical_material_ids(finishes),
+        finishes,
+        material_names,
         breaks: resolved_breaks(breaks, &part_owners)?,
         skips,
         // The overlay is a CALLER's opt-in, collected in a side channel and
@@ -2191,6 +2194,56 @@ fn compile_body<'a>(
         // build's collector, under the enclosing copy's path.
         instance_records: Vec::new(),
     })
+}
+
+/// `_label_in_place`: the label of a material that no `let` and no `fn` makes, from the part that
+/// finish `i` paints: `lid_finish`, and `lid_inside` for the filling under another finish. `all` has
+/// the first part. The faces of a relief have no part in the target: `relief_finish`.
+fn label_in_place(finishes: &[Value], i: usize, ids: &[String], mid: &Value) -> String {
+    let covers = |f: &Value| f["covers"].as_bool() == Some(true);
+    let (f, over) = (&finishes[i], finishes.get(i + 1));
+    // a material of a list can be both: it fills one copy and is what you see of it
+    let seen = |o: &Value| o["material"]["mid"] == *mid || o["cycle"].as_array().into_iter().flatten().any(|m| m["mid"] == *mid);
+    let fills = !covers(f) && over.is_some_and(|o| covers(o) && o["target"] == f["target"] && !seen(o));
+    let part = match (f["target"][1].as_str(), ids.first()) {
+        (Some(p), _) if !p.is_empty() => p,
+        (_, Some(first)) if f["target"][0] == "all" => first,
+        _ => "relief",
+    };
+    format!("{}{}", part.replace("::", "__"), if fills { "_inside" } else { "_finish" })
+}
+
+/// `label_materials`: one `label` for each `mid`, and none where the author wrote a `name:`. The
+/// first finish that has the material gives it: what `eval::called` found, or else a part.
+/// The result is `AssetIR::material_names`.
+fn label_materials(finishes: &mut [Value], ids: &[String]) -> BTreeSet<String> {
+    let mut given = BTreeSet::new();
+    let mut seen: HashMap<String, Option<String>> = HashMap::new();
+    for i in 0..finishes.len() {
+        let entries = finishes[i]["cycle"].as_array().map_or(0, Vec::len);
+        for k in 0..=entries {
+            // the first is `material`, and the others are the entries of the list
+            let m = if k == 0 { &finishes[i]["material"] } else { &finishes[i]["cycle"][k - 1] };
+            if !m.is_object() {
+                continue;
+            }
+            let text = |k: &str| m[k].as_str().filter(|s| !s.is_empty()).map(str::to_string);
+            given.extend(text("name").or_else(|| text("label")));
+            let of_program = || text("label").unwrap_or_else(|| label_in_place(finishes, i, ids, &m["mid"]));
+            let label = seen
+                .entry(text("mid").unwrap_or_default())
+                .or_insert_with(|| text("name").is_none().then(of_program))
+                .clone();
+            let f = &mut finishes[i];
+            let m = if k == 0 { &mut f["material"] } else { &mut f["cycle"][k - 1] };
+            let Some(m) = m.as_object_mut() else { continue };
+            match label {
+                Some(l) => m.insert("label".to_string(), json!(l)),
+                None => m.remove("label"),
+            };
+        }
+    }
+    given
 }
 
 /// `finishes` with every `MaterialDef.mid` rewritten to its CANONICAL form.
@@ -2205,14 +2258,16 @@ fn compile_body<'a>(
 /// `material` before its `cycle` entries.
 ///
 /// See `spec/aitna_asset_ir.md` § "Material identity".
-fn canonical_material_ids(finishes: Vec<Value>) -> Vec<Value> {
+fn canonical_material_ids(finishes: Vec<Value>, ids: &[String]) -> (Vec<Value>, BTreeSet<String>) {
     // Only the OUTERMOST compile canonicalizes. A sub-shape compile's finishes ride
     // into the parent's manifest, where the parent numbers them; numbering them
     // here first would give every copy the same `m0`, `m1`, … and merge materials
     // that must stay apart.
     if crate::eval::mid_depth() > 1 {
-        return finishes;
+        return (finishes, BTreeSet::new());
     }
+    let mut finishes = finishes;
+    let given = label_materials(&mut finishes, ids);
     let mut seen: HashMap<String, String> = HashMap::new();
     let mut canon = |m: &mut Value| {
         let Some(obj) = m.as_object_mut() else { return };
@@ -2239,7 +2294,7 @@ fn canonical_material_ids(finishes: Vec<Value>) -> Vec<Value> {
             }
         }
     }
-    out
+    (out, given)
 }
 
 // ══════════════════ the attach seat pass (C4a, slice S4) ══════════════════
@@ -5287,7 +5342,9 @@ fn eval_direct_joints<'a>(
         // UNITS BY SORT (uses the RAW dof_kind + dof_expr, before backfill).
         let mut dof_units: Option<&str> = None;
         if travel || jkind == "slide" {
-            let (u, _) = units::decide_units(jkind, dof_kind_raw.as_deref(), dof_expr, body);
+            let (u, _) = units::decide_units(jkind, dof_kind_raw.as_deref(), dof_expr, body, &|a, n| {
+                env.outside_kind(a, n)
+            });
             dof_units = Some(u);
             if jkind == "slide" && u == "fraction" {
                 let len = (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).sqrt();
@@ -6824,6 +6881,11 @@ pub(crate) fn eval_material_geo(expr: &Expr, env: &mut Env) -> Result<Option<Geo
                     // entry mints its OWN `mid` — four finishes over one texture are
                     // four materials, exactly as the reference's four datablocks.
                     let mid = crate::eval::mint_material_id(expr.span);
+                    // A texture with a name gives it to the material: `finish wall with: tiles`.
+                    let label = match &expr.kind {
+                        ExprKind::Name(n) | ExprKind::Field(_, n) => json!(crate::picks::plain(n)),
+                        _ => Value::Null,
+                    };
                     // Every other channel is OMITTED, so it holds `null` (`∅`).
                     Some(Geo::MaterialDef {
                         base_colour: tex,
@@ -6841,6 +6903,8 @@ pub(crate) fn eval_material_geo(expr: &Expr, env: &mut Env) -> Result<Option<Geo
                         mid,
                         density: Value::Null,
                         inside: None,
+                        label,
+                        held: false,
                     })
                 }
                 _ => None,
@@ -8683,7 +8747,7 @@ fn rail_stamps(rail: &Expr, call: &Expr, env: &mut Env) -> Result<Vec<Mat4>, Str
     if !ch.charted {
         return Err(format!("`linear … along`: {}", ch.reason));
     }
-    let count = call_argx(call, 0, "count", Num::int(0), env)?.round_i64();
+    let count = call_argx(call, 0, "count", Num::int(0), env)?.count("linear", "count")?;
     vocab::check_copies("linear", &[count])?;
     let arg = |k: &str| named.iter().find(|(n, _)| n == k).map(|(_, e)| e);
     let step = match pos.get(1).or_else(|| arg("offset")) {
@@ -8932,7 +8996,7 @@ pub(crate) fn combinator_stamps_ctx(
 /// 0..count, whose `Frame.mat()` = `translate(offset*k)` (identity basis). `count`
 /// is positional slot 0 / `count:`; `offset` is slot 1 / `offset:` (default origin).
 fn linear_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
-    let count = call_argx(head, 0, "count", Num::int(0), env)?.round_i64();
+    let count = call_argx(head, 0, "count", Num::int(0), env)?.count("linear", "count")?;
     vocab::check_copies("linear", &[count])?;
     let offset = call_arg_v3x(head, 1, "offset", env)?;
     // Bare `at:` (TODO decision 1, DECISIONS.md 2026-07-29) — a full 3-AXIS
@@ -8969,7 +9033,7 @@ fn linear_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
 /// `evaluator.py::_frames_for` `map` branch: `count` IDENTITY frames (every copy at
 /// the origin; the body varies by the closure's copy index only).
 fn map_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
-    let count = call_argx(head, 0, "count", Num::int(0), env)?.round_i64();
+    let count = call_argx(head, 0, "count", Num::int(0), env)?.count("map", "count")?;
     vocab::check_copies("map", &[count])?;
     // `Frame((0, 0, 0), Mat4()).mat()`: exact
     let z = Num::int(0);
@@ -8983,8 +9047,8 @@ fn map_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
 /// rot (so `Frame.mat()` = `translate(x,y,0)`). Iterate `r` outer, `c` inner.
 /// `rows`/`cols` are slot0/slot1 (default 1); `gap` is slot2/`gap:`, scalar-or-tuple.
 fn grid_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
-    let rows = call_argx(head, 0, "rows", Num::int(1), env)?.round_i64();
-    let cols = call_argx(head, 1, "cols", Num::int(1), env)?.round_i64();
+    let rows = call_argx(head, 0, "rows", Num::int(1), env)?.count("grid", "rows")?;
+    let cols = call_argx(head, 1, "cols", Num::int(1), env)?.count("grid", "cols")?;
     vocab::check_copies("grid", &[rows, cols])?;
     // gap: `_parg(2,"gap",1.0)` then `_v3` — a scalar broadcasts to `(g,g,0)`, a
     // short tuple fills to 3 with 0.0; grid reads `(gx, gy) = gap[:2]`.
@@ -9162,7 +9226,7 @@ pub(crate) fn call_arg(call: &Expr, i: usize, name: &str, default: f64, env: &mu
 /// The per-copy stamp maps for `radial/ring count:n radius:r [at:v] [start:s]`
 /// (`_frames_ring` + `Frame.mat` = `translate(pos) @ rot_z(th)`, face_out).
 fn radial_stamps(frame: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
-    let count = call_argx(frame, 0, "count", Num::int(0), env)?.round_i64();
+    let count = call_argx(frame, 0, "count", Num::int(0), env)?.count(call_head_name(frame).unwrap_or("ring"), "count")?;
     vocab::check_copies(call_head_name(frame).unwrap_or("ring"), &[count])?;
     // an omitted radius or start is the exact 0
     let radius = call_argx(frame, 1, "radius", Num::int(0), env)?;
@@ -9480,8 +9544,8 @@ fn chart_layout_grid(
     if metric {
         metric_guard(ch)?;
     }
-    let rows = call_arg(comb, 0, "rows", 1.0, env)?.round_ties_even() as i64;
-    let cols = call_arg(comb, 1, "cols", 1.0, env)?.round_ties_even() as i64;
+    let rows = built_count("grid", "rows", call_arg(comb, 0, "rows", 1.0, env)?)?;
+    let cols = built_count("grid", "cols", call_arg(comb, 1, "cols", 1.0, env)?)?;
     vocab::check_copies("grid", &[rows, cols])?;
     let (su, sv) = match named_expr(comb, "gap").or_else(|| named_expr(comb, "spread")) {
         Some(e) => split2_axis(e, env)?,
@@ -9509,7 +9573,7 @@ fn chart_count(comb: &Expr, env: &mut Env) -> Result<i64, String> {
     let Some(e) = named_expr(comb, "count").or(first) else {
         return Err(format!("'{head}' needs a count"));
     };
-    let count = val_num(env.eval(e)?)?.round_ties_even() as i64;
+    let count = built_count(head, "count", val_num(env.eval(e)?)?)?;
     vocab::check_copies(head, &[count])?;
     Ok(count)
 }
@@ -9965,7 +10029,7 @@ fn harvest_comb_level(
     let (mut stamps, count, gap) = parent_env.in_scope(comb.at, |env| {
         if is_chain {
             crate::eval::check_stamp_signature(comb.head)?;
-            let count = call_arg(comb.head, 0, "count", 0.0, env)?.round_ties_even() as i64;
+            let count = built_count("chain", "count", call_arg(comb.head, 0, "count", 0.0, env)?)?;
             vocab::check_copies("chain", &[count])?;
             let gap = call_arg(comb.head, usize::MAX, "gap", 0.0, env)?;
             return Ok::<_, String>((Vec::new(), count.max(0) as usize, gap));

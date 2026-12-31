@@ -32,7 +32,7 @@ use crate::link::{self, Op};
 use crate::mat4::{DirLaw, Mat4};
 use crate::outline2::{self, Shape};
 use crate::relief::{self, MarkGeom};
-use crate::signatures::{needs_error, call_parts, fn_args_error, lone_list_error, signature_error, strut_error, two_sizes, UserCall, LONE_LIST,
+use crate::signatures::{built_count, needs_error, call_parts, fn_args_error, lone_list_error, signature_error, strut_error, two_sizes, UserCall, LONE_LIST,
     word_error, connect_error, minus_error, INSET_SIZE, number_for_vector, rotate_axis_error, MIRROR_AXIS, WITH_STRUT,
 };
 use crate::vocab;
@@ -545,6 +545,22 @@ pub fn mint_material_id(span: crate::token::Span) -> Value {
     json!(format!("{scope}{l}:{c}:{el}:{ec}#{k}"))
 }
 
+/// `v` as the value of the `let` or the `fn` `name`: a NEW material takes the
+/// name as its `label`.
+///
+/// The OUTERMOST name wins, so a block and a `fn` label a material again. A `let` of a file or
+/// of a shape is the last one (`last`): `let b = a` is a second name of one material, which
+/// keeps the label `a` (`evaluator.py::_called`).
+pub(crate) fn called(mut v: Val, name: &str, last: bool) -> Val {
+    if let Val::Geo(g) = &mut v {
+        if let Geo::MaterialDef { label, held: held @ false, .. } = &mut **g {
+            *label = json!(crate::picks::plain(name));
+            *held = last;
+        }
+    }
+    v
+}
+
 /// A user `fn` declaration — the reference's `FnVal` (`evaluator.py:92`), which
 /// pairs the AST with the **defining** `Env` (a closure). The port keeps ONE flat
 /// `Env` per shape, so the closure environment is recorded as a flag instead: a
@@ -990,6 +1006,15 @@ impl<'a> Env<'a> {
             }
         }
         sc
+    }
+
+    /// `units::declared_kind` of a name of the file of this shape, or of an imported one.
+    pub(crate) fn outside_kind(&self, alias: Option<&str>, name: &str) -> Option<Option<String>> {
+        let stmts = match alias {
+            None => self.file_program?,
+            Some(a) => self.mod_scopes.get(a)?.nodes,
+        };
+        crate::units::declared_kind(stmts, name)
     }
 
     /// Publish one harvested instance boundary's port record (see
@@ -1515,12 +1540,12 @@ impl<'a> Env<'a> {
             if let Some(v) = fn_memo::naive::get(name, &args) {
                 return Ok(v);
             }
-            let v = self.call_body(decl, args.clone())?;
+            let v = self.call_body(name, decl, args.clone())?;
             fn_memo::naive::put(name, &args, &v);
             return Ok(v);
         }
         let Some((facts, key)) = self.memo_key(decl, &args) else {
-            return self.call_body(decl, args);
+            return self.call_body(name, decl, args);
         };
         if let Some(v) = self.memo.get(&facts, &key) {
             if self.memo.mode == fn_memo::Mode::Verify {
@@ -1529,13 +1554,13 @@ impl<'a> Env<'a> {
             self.replay_reads(&facts);
             return Ok(v);
         }
-        let v = self.call_body(decl, args)?;
+        let v = self.call_body(name, decl, args)?;
         self.memo.put(&facts, key, &v);
         Ok(v)
     }
 
     /// The body half of [`Env::call_user_fn`]: `args` in declaration order.
-    fn call_body(&mut self, decl: &FnDecl, args: Vec<Val>) -> Result<Val, String> {
+    fn call_body(&mut self, name: &str, decl: &FnDecl, args: Vec<Val>) -> Result<Val, String> {
         let _in = nested()?;
         let saved = decl.file.then(|| {
             self.file_depth += 1;
@@ -1554,7 +1579,7 @@ impl<'a> Env<'a> {
             self.local_fns = n;
             self.file_depth -= 1;
         }
-        out
+        out.map(|v| called(v, name, false))
     }
 
     /// What the memo reads in the body of `decl`. No block declares a `fn` here, so
@@ -1623,7 +1648,7 @@ impl<'a> Env<'a> {
         self.replay_reads(facts);
         let replayed = self.dep_stack.pop();
         self.dep_stack.push(HashSet::new());
-        let out = self.call_body(decl, args);
+        let out = self.call_body(name, decl, args);
         let read = self.dep_stack.pop();
         let v = out.unwrap_or_else(|e| panic!("fn memo: '{name}' has a kept result and now fails: {e}"));
         assert!(FnMemo::same(&v, &kept), "fn memo: '{name}' kept {kept:?} and now gives {v:?}");
@@ -1762,7 +1787,7 @@ impl<'a> Env<'a> {
                     }
                     let v = match &value.kind {
                         ExprKind::List(_) => Val::List,
-                        _ => self.eval(value)?,
+                        _ => called(self.eval(value)?, name, false),
                     };
                     self.locals.bind_let(name, v, value);
                 }
@@ -1802,7 +1827,7 @@ impl<'a> Env<'a> {
         self.resolving.push(key);
         let out = self.eval_in(Scope::Locals(0), expr);
         self.resolving.pop();
-        let v = out?;
+        let v = called(out?, name, true);
         self.cache_file.insert(name.to_string(), v.clone());
         Ok(v)
     }
@@ -1836,7 +1861,7 @@ impl<'a> Env<'a> {
         let held = (scope == Scope::File).then(|| self.cache_file.get(name).cloned()).flatten();
         let out = match held {
             Some(v) => Ok(v),
-            None => self.eval_in(scope, expr),
+            None => self.eval_in(scope, expr).map(|v| called(v, name, true)),
         };
         if let (Scope::File, Ok(v)) = (scope, &out) {
             self.cache_file.insert(name.to_string(), v.clone());
@@ -3144,8 +3169,8 @@ impl<'a> Env<'a> {
         let mut items: Vec<Geo> = vec![subj_geo.clone()];
         if dist == "grid" {
             // `max(int(round(x)), 1)` — Python `round` is BANKER'S.
-            let rows = (self.named_num(named, "rows", 3.0)?.round_ties_even() as i64).max(1);
-            let cols = (self.named_num(named, "cols", 3.0)?.round_ties_even() as i64).max(1);
+            let rows = self.named_count("panel", named, "rows", 3.0)?.max(1);
+            let cols = self.named_count("panel", named, "cols", 3.0)?.max(1);
             vocab::check_copies("panel", &[rows, cols])?;
             let cw = (hi[u] - lo[u] - gap * (cols + 1) as f64) / cols as f64;
             let ch = (hi[v] - lo[v] - gap * (rows + 1) as f64) / rows as f64;
@@ -3171,7 +3196,7 @@ impl<'a> Env<'a> {
             }
             return Ok(Val::Geo(Box::new(Geo::Group { items, rig: None, stamps: vec![] })));
         }
-        let count = (self.named_num(named, "count", 16.0)?.round_ties_even() as i64).max(1);
+        let count = self.named_count("panel", named, "count", 16.0)?.max(1);
         vocab::check_copies("panel", &[count])?;
         let seed = self.named_num(named, "seed", 0.0)?;
         // `poisson` keeps its own seed distribution; ANY other non-grid word (incl.
@@ -3512,7 +3537,7 @@ impl<'a> Env<'a> {
         let ExprKind::Closure { params, body } = &arg.kind else {
             return Err("'chain' needs an `of {...}` block".into());
         };
-        let count = crate::compile::call_arg(head, 0, "count", 0.0, self)?.round_ties_even() as i64;
+        let count = built_count("chain", "count", crate::compile::call_arg(head, 0, "count", 0.0, self)?)?;
         vocab::check_copies("chain", &[count])?;
         let gap = crate::compile::call_arg(head, usize::MAX, "gap", 0.0, self)?;
         let rec_file = crate::instance_records::current_file();
@@ -3706,7 +3731,7 @@ impl<'a> Env<'a> {
             return Err(format!("E-CAP: cannot scatter on this surface — {}", ch.reason));
         }
         // count:int(round(12)); density clamped [0,1]; seed is a FLOAT (hash arg).
-        let count = self.named_num(named, "count", 12.0)?.round_ties_even() as i64;
+        let count = self.named_count("scatter", named, "count", 12.0)?;
         vocab::check_copies("scatter", &[count])?;
         let density = self.named_num(named, "density", 1.0)?.clamp(0.0, 1.0);
         let seed = self.named_num(named, "seed", 0.0)?;
@@ -3841,6 +3866,11 @@ impl<'a> Env<'a> {
             Self::flatten_val(v, &mut items)?;
         }
         Ok(items)
+    }
+
+    /// A named arg of `head` that counts things.
+    fn named_count(&mut self, head: &str, named: &[(String, Expr)], key: &str, default: f64) -> Result<i64, String> {
+        built_count(head, key, self.named_num(named, key, default)?)
     }
 
     /// A named scalar arg by colon-key (`self.named(n, key, default)`), evaluated.
@@ -4421,12 +4451,8 @@ impl<'a> Env<'a> {
                 // is an arc, and it takes no count: the checker refuses one.
                 let count = |k: &str| head == "bevel" && (k == "segments" || k == "cuts");
                 let default_seg: i64 = if head == "bevel" { 1 } else { 4 };
-                let segments = match named
-                    .iter()
-                    .find(|(k, _)| count(k))
-                    .map(|(_, e)| e)
-                {
-                    Some(e) => (self.eval(e)?.as_f64()?.round_ties_even() as i64).max(1),
+                let segments = match named.iter().find(|(k, _)| count(k)) {
+                    Some((k, e)) => built_count("bevel", k, self.eval(e)?.as_f64()?)?.max(1),
                     None => default_seg,
                 };
                 let subj = subj.geo()?;
@@ -4691,7 +4717,7 @@ impl<'a> Env<'a> {
             "ngon" => {
                 let sides = self.parg(pos, named, 0, "sides")?.as_num()?;
                 let r = self.parg(pos, named, 1, "radius")?.as_num()?;
-                prim("ngon", vec![("sides", P::I(sides.round_i64())), ("r", P::S(r))])
+                prim("ngon", vec![("sides", P::I(sides.count("ngon", "sides")?)), ("r", P::S(r))])
             }
             // `polygon [p0, p1, …]` — a filled irregular 2-D polygon
             // (`_call_polygon`, `evaluator.py:862`). The points are read in the
@@ -5222,7 +5248,7 @@ impl<'a> Env<'a> {
                 let h = self.parg(pos, named, 2, "height")?.as_num()?;
                 prim(
                     "prism",
-                    vec![("sides", P::I(sides.round_i64())), ("r", P::S(r)), ("h", P::S(h))],
+                    vec![("sides", P::I(sides.count("prism", "sides")?)), ("r", P::S(r)), ("h", P::S(h))],
                 )
             }
             // `halfspace` (`_call_halfspace`): the Solid filling the side the plane's
@@ -5496,6 +5522,8 @@ impl<'a> Env<'a> {
                     mid: mint_material_id(span),
                     density,
                     inside,
+                    label: Value::Null,
+                    held: false,
                 })))
             }
             // A texture map (`_call_texture`): an image- or pattern-backed
@@ -5697,9 +5725,7 @@ impl<'a> Env<'a> {
             Some(ExprKind::Name(id)) => id.clone(),
             _ => vocab::cell_dist(named).to_string(),
         };
-        let mut cnt = |k: &str, d: f64| {
-            self.named_num(named, k, d).map(|v| (v.round_ties_even() as i64).max(1))
-        };
+        let mut cnt = |k: &str, d: f64| self.named_count("fracture", named, k, d).map(|n| n.max(1));
         let (count, nx, ny, nz) =
             (cnt("count", 12.0)?, cnt("nx", 2.0)?, cnt("ny", 1.0)?, cnt("nz", 1.0)?);
         vocab::check_copies("fracture", &[count])?;

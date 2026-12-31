@@ -121,8 +121,8 @@ test("another paint is on the pieces of the crate at once, and nothing breaks ag
   });
   const red = [0.24, 0.028, 0.014];
   assert.deepEqual(now.looks[painted[0]], red);
-  assert.deepEqual(now.looks.aitna_decal, red, "the paint below the stencil");
-  assert.deepEqual(now.looks.aitna_finish, before.looks.aitna_finish, "the oak inside stays");
+  assert.deepEqual(now.looks["walls_finish.001"], red, "the paint below the stencil");
+  assert.deepEqual(now.looks.oak, before.looks.oak, "the oak inside stays");
   await page.waitForTimeout(1500);
   assert.deepEqual((await seen()).filter((e) => e.type === "aitna-model"), [], "no build");
   assert.equal((await looks(page)).made, before.made, "no new pieces");
@@ -132,6 +132,21 @@ test("another paint is on the pieces of the crate at once, and nothing breaks ag
   await page.evaluate(() => set("Pieces", 1));
   await page.waitForFunction((n) => document.querySelector("aitna-view").piecesTest().pieces.length > n, before.pieces.length, { timeout: 60_000 });
   assert.deepEqual((await looks(page)).looks[painted[0]], red);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("another livery of the strike craft shows with no build", { timeout: 120_000 }, async () => {
+  const { page, errors, seen } = await open("strike_craft");
+  await page.evaluate(() => { if (view().querySelector(".play").getAttribute("aria-label") === "Pause") view().querySelector(".play").click(); });
+  const picture = () => page.evaluate(() => document.querySelector("aitna-view").snapshot(320, 200, "#fff").toDataURL());
+  const first = await picture();
+  for (const livery of [2, 0]) {
+    await page.evaluate((k) => set("Livery", k), livery);
+    await page.waitForTimeout(1000);
+    assert.equal(await picture() === first, livery === 0, `livery ${livery}`);
+  }
+  assert.deepEqual((await seen()).filter((e) => e.type === "aitna-model"), [], "no build");
   assert.deepEqual(errors, []);
   await page.close();
 });

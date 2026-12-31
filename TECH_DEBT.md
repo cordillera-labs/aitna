@@ -3042,6 +3042,13 @@ can move a baked picture.
   a pulse does not reach its full height either. **Exit:** more keys (`--keys-per-second`), or the same signature.
 - **Two moving steps.** `rotz(w) |> scale(…)` with a moving turn and a moving size is a shear, and the part
   loses both motions. **Exit:** two nodes, one for each step of the chain.
+- **Morph targets.** The tangents of a normal map stay at rest when the shape changes. The targets are chosen
+  for the points, and the normals follow with what is left: up to 1.3° in the tests. The mesh of the file is the
+  one at rest, so a pose with more triangles is refused. **Exit:** a target for the tangents, a measure for the
+  normals, and one mesh for all poses.
+- **The live view** builds the model again for a size, at 8 frames per second. **Exit:** the same targets in the
+  tables of `channel_tracks`.
+- **A `fn` hides a size from the checker.** `leg(w)` with an animated `w` passes, and the export decides.
 
 ## A `weld(…, fillet:)` is too full in a slot that ends narrow (2026-12-29)
 

@@ -509,6 +509,22 @@ pub(crate) static SORT_ALIASES: &[(&str, &str)] = &[
 #[rustfmt::skip]
 pub(crate) static KEEPS_THE_MESH: &[&str] = &["abs", "acos", "align", "asin", "atan", "atan2", "axis", "bezier", "boundary", "bounds", "cap", "caps", "ceil", "chain", "clamp", "conical", "connect", "cos", "cylindrical", "deg", "double_sided", "edges", "faces", "floor", "frame", "grid", "group", "hash", "linear", "map", "material", "max", "min", "mirror", "mix", "mod", "move", "path", "pattern", "pivot", "place", "planar", "point", "radial", "rand", "remap", "reverse", "ring", "rotate", "rotx", "roty", "rotz", "scale", "scatter", "segment", "sin", "smoothstep", "spherical", "sqrt", "steps", "stops", "tan", "texture", "then", "tubular", "turns"];
 
+/// `vocab.RESIZES`, sorted.
+#[rustfmt::skip]
+pub(crate) static RESIZES: &[&str] = &["annulus", "box", "cone", "cube", "cyl", "disc", "extrude", "loft", "ngon", "polygon", "prism", "quad", "sector", "sphere", "square"];
+
+/// `vocab.RESIZES_FLAT`, sorted.
+#[rustfmt::skip]
+pub(crate) static RESIZES_FLAT: &[&str] = &["annulus", "disc", "ngon", "polygon", "quad", "sector", "square"];
+
+/// `vocab.RESHAPES_FLAT`, sorted.
+#[rustfmt::skip]
+pub(crate) static RESHAPES_FLAT: &[&str] = &["bevel", "offset", "round"];
+
+/// `vocab.PLACE_HEADS`, sorted.
+#[rustfmt::skip]
+pub(crate) static PLACE_HEADS: &[&str] = &["align", "mirror", "move", "rotate", "rotx", "roty", "rotz", "scale"];
+
 /// `vocab.TOPOLOGY_ARGS`, sorted.
 #[rustfmt::skip]
 pub(crate) static TOPOLOGY_ARGS: &[&str] = &["cols", "count", "density", "rows", "seed", "sides"];
@@ -517,6 +533,7 @@ pub(crate) static TOPOLOGY_ARGS: &[&str] = &["cols", "count", "density", "rows",
 #[rustfmt::skip]
 pub(crate) static CODES: &[(&str, &[&str])] = &[
     ("E-ANIM", &["check"]),
+    ("E-ANIM-TARGET", &["build"]),
     ("E-ARG", &["check"]),
     ("E-BIND", &["check"]),
     ("E-CALL", &["check"]),

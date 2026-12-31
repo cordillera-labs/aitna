@@ -556,7 +556,11 @@ fn an_error_names_the_line_and_holds_no_dump() {
             "cube(pivot((0, 0, 1)))",
             "expected a number, got a Frame",
         ),
-        ("chart", "cube(1) @ (0.5, 0.5)", "this is a Solid"),
+        (
+            "chart",
+            "cube(0.1) |> move(cube(1) @ (0.5, 0.5))",
+            "this is a Solid",
+        ),
     ];
     for (name, expr, why) in cases {
         let src = format!("{name} = shape {{\n  part good = cube(0.3)\n  part bad = {expr}\n}}\n");
@@ -818,7 +822,7 @@ fn each_broken_image_is_in_the_list_and_in_the_json() {
     }
 }
 
-/// `--force` is for images, `--allow-partial` is for lost parts, and neither permits the
+/// `--force` is for images and motions, `--allow-partial` is for lost parts, and neither permits the
 /// other fault or an error in the source. A program with both faults lists both.
 #[test]
 fn each_option_covers_its_own_fault() {
@@ -1089,6 +1093,33 @@ fn a_layout_of_no_copies_makes_nothing_on_a_face() {
             assert_eq!(max, &serde_json::json!([1.0, 1.0, 1.0]), "{layout}: {max}");
         }
     }
+}
+
+/// A decal rides a part whose size moves, and no material moves with it.
+#[test]
+fn a_decal_on_a_part_that_grows_is_no_moving_material() {
+    let grows = |mark: &str| {
+        let src = format!(
+            "im = shape {{\n  param t: ratio in 0..1 = 0\n  \
+             part a = box((-0.2, -0.2, 0), (0.2 + 0.4 * t, 0.2, 0.1))\n  \
+             surface m = {mark} on (planar(normal: (0, 0, 1)) on a) @ (50%, 50%)\n  \
+             finish m with: material(base_colour: (0.8, 0.02, 0.02))\n  animate t loop period: 2\n}}\n"
+        );
+        let (ok, stderr, file) = export_source("grows", &src, &[]);
+        assert!(ok, "{stderr}");
+        (stderr, glb_json(&file.unwrap()).0)
+    };
+    let (stderr, doc) = grows("(disc(0.08) ∖ disc(0.04))");
+    assert!(!stderr.contains("W-ANIM-MATERIAL"), "{stderr}");
+    let part = &doc["meshes"][0]["primitives"];
+    let all = part.as_array().unwrap();
+    assert!(
+        all.iter()
+            .all(|p| p["targets"].as_array().is_some_and(|t| t.len() == 1)),
+        "{part}"
+    );
+    // a mark with its own moving size is another picture
+    assert!(grows("disc(0.08 + 0.05 * t)").0.contains("W-ANIM-MATERIAL"));
 }
 
 /// A host whose composed colour has one value is a plain colour, so a mark on it needs no atlas.
@@ -1733,4 +1764,40 @@ fence = shape {
     assert_eq!(bad.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&bad.stderr).contains("parts, all, or none"));
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A motion that no GLB shows stops the export, and `--force` writes the file and says so.
+#[test]
+fn a_motion_that_a_glb_cannot_show_stops_the_export() {
+    let src = "s = shape {\n  param q: ratio in 0..1 = 0\n  \
+        part p = cube(0.2) |> rotz(q * tau / 12) |> scale((1, 1 + q, 1))\n  animate q pingpong period: 2\n}\n";
+    let (ok, err, file) = export_source("still_motion", src, &[]);
+    assert!(!ok && file.is_none(), "{err}");
+    for part in [
+        "error E-ANIM-TARGET",
+        "part `p`",
+        "motion of `q`",
+        "shear",
+        "Use --force",
+    ] {
+        assert!(err.contains(part), "{part}: {err}");
+    }
+    let (ok, err, file) = export_source("still_motion_forced", src, &["--force"]);
+    assert!(
+        ok && file.is_some() && err.contains("WARNING E-ANIM-TARGET"),
+        "{err}"
+    );
+    let (ok, err, _) = export_source("still_motion_partial", src, &["--allow-partial"]);
+    assert!(!ok, "a lost part is another fault: {err}");
+    let size = src.replace(
+        "cube(0.2) |> rotz(q * tau / 12) |> scale((1, 1 + q, 1))",
+        "cyl(0.1 + 0.1 * q, 0.2)",
+    );
+    let (ok, err, file) = export_source("a_size_moves", &size, &[]);
+    let (doc, _) = glb_json(&file.expect("a file"));
+    assert!(ok && !err.contains("E-ANIM"), "{err}");
+    assert_eq!(
+        doc["animations"][0]["channels"][0]["target"]["path"],
+        "weights"
+    );
 }

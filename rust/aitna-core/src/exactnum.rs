@@ -1265,11 +1265,22 @@ impl Num {
     /// Python `round(x)` (half to even) as an i64.
     #[cfg_attr(not(target_arch = "wasm32"), track_caller)]
     pub fn round_i64(&self) -> i64 {
-        self.read();
-        match &self.x {
+        let n = match &self.x {
             Some(e) => e.round_half_even().to_i64().unwrap_or(i64::MAX),
             None => self.f.round_ties_even() as i64,
+        };
+        // the caller knows the whole number and not the value, so a tape can hold it
+        if self.t != 0 && !link::rounds(self.t, self.f, n) {
+            self.read();
         }
+        n
+    }
+
+    /// [`Num::round_i64`] for a count of `head`: a value with a fraction is an error.
+    #[cfg_attr(not(target_arch = "wasm32"), track_caller)]
+    pub(crate) fn count(&self, head: &str, name: &str) -> Result<i64, String> {
+        let n = self.round_i64();
+        crate::signatures::built_count(head, name, self.peek()).map(|_| n)
     }
 
     /// Python `int(x)` (toward zero) as an i64.
