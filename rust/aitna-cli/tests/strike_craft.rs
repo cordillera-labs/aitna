@@ -1,7 +1,7 @@
 //! The strike craft claims that its mechanism is right at EVERY setting, and that a fresh
-//! ship has pictures for its marks alone. This test holds these claims with the real CLI.
+//! ship costs no texture. This test holds these claims with the real CLI.
 //!
-//! A `seed` changes one panel, some tiles and the place of the wear. It must move
+//! A `seed` changes the number, one panel, some tiles and the place of the wear. It must move
 //! no joint and no port, so the nodes and the clip of two seeds are equal.
 //!
 //! REVIEWED. The mechanism tier moves the wings, the intakes, the nozzles, the radiators and
@@ -13,8 +13,7 @@
 //! take six reviews. The test narrows each pick to the one option that it names, and the calls
 //! run beside each other. Each option is in at least one of them.
 //!
-//! MEASURED. The pictures of a fresh ship are the decals: small ones, in a quarter of the budget. A
-//! `squadron` and a `number` change these pictures and no solid. A rusted ship stays inside the
+//! MEASURED. The export of a fresh ship holds no picture. A rusted ship stays inside the
 //! budget of the asset: 128 MB of graphics memory and a file of 16 MB.
 //!
 //! RELEASE ONLY, like the mesh gate: one review takes one to three minutes in release.
@@ -28,13 +27,9 @@ fn source() -> PathBuf {
 /// The program with one option in each pick.
 fn narrowed(mast: &str, turret: &str, fold: &str) -> String {
     let mut text = std::fs::read_to_string(source()).unwrap();
-    for (head, option) in [
-        ("param mast: Shape in <", mast),
-        ("param turret: Shape in <", turret),
-        ("param tip_fold: Vec3 in <", fold),
-        // a squadron changes no solid (a test below), and each option costs one more review
-        ("param squadron: Vec3 in <", "swifts"),
-    ] {
+    for (head, option) in
+        [("param mast: Shape in <", mast), ("param turret: Shape in <", turret), ("param tip_fold: Vec3 in <", fold)]
+    {
         // the last place is the ship. A helper before it keeps its two options
         let at = text.rfind(head).unwrap_or_else(|| panic!("no `{head}`")) + head.len();
         let end = at + text[at..].find('\n').unwrap();
@@ -149,89 +144,15 @@ fn export(label: &str, params: &str) -> (usize, Vec<(u32, u32)>) {
 
 #[test]
 #[cfg_attr(debug_assertions, ignore = "slow in debug: run with --release")]
-fn a_fresh_ship_has_small_pictures_and_a_rusted_one_stays_in_the_budget() {
+fn a_fresh_ship_holds_no_picture_and_a_rusted_one_stays_in_the_budget() {
     let (_, fresh) = export("fresh", "{}");
-    assert!(!fresh.is_empty(), "the marks are missing");
-    assert!(fresh.iter().all(|&(w, h)| w.max(h) <= 1024), "a fresh ship: {fresh:?}");
-    assert!(memory(&fresh) <= 32_000_000, "a fresh ship: {fresh:?}");
+    assert!(fresh.is_empty(), "a fresh ship has pictures: {fresh:?}");
     let (size, rusted) = export("rusted", r#"{"condition": 2}"#);
     assert!(!rusted.is_empty());
-    assert!(memory(&rusted) <= 128_000_000, "{} bytes of graphics memory: {rusted:?}", memory(&rusted));
+    // four bytes for each texel, and a third more for the smaller mip levels
+    let memory: u64 = rusted.iter().map(|&(w, h)| w as u64 * h as u64 * 16 / 3).sum();
+    assert!(memory <= 128_000_000, "{memory} bytes of graphics memory: {rusted:?}");
     assert!(size <= 16_000_000, "{size} bytes of file");
-}
-
-/// Four bytes for each texel, and a third more for the smaller mip levels.
-fn memory(pictures: &[(u32, u32)]) -> u64 {
-    pictures.iter().map(|&(w, h)| w as u64 * h as u64 * 16 / 3).sum()
-}
-
-/// The corners of each node, and the bytes of the pictures.
-fn solids(label: &str, params: &str) -> (Vec<(String, Vec<u8>)>, Vec<Vec<u8>>) {
-    let bytes = export_bytes(label, params);
-    let (gltf, bin) = split(&bytes);
-    let mut out = Vec::new();
-    for node in gltf["nodes"].as_array().unwrap() {
-        let Some(mesh) = node["mesh"].as_u64() else { continue };
-        for primitive in gltf["meshes"][mesh as usize]["primitives"].as_array().unwrap() {
-            let a = &gltf["accessors"][primitive["attributes"]["POSITION"].as_u64().unwrap() as usize];
-            let view = &gltf["bufferViews"][a["bufferView"].as_u64().unwrap() as usize];
-            let at = (view["byteOffset"].as_u64().unwrap_or(0) + a["byteOffset"].as_u64().unwrap_or(0)) as usize;
-            let mut corners: Vec<Vec<u8>> =
-                bin[at..at + a["count"].as_u64().unwrap() as usize * 12].chunks(12).map(<[u8]>::to_vec).collect();
-            corners.sort();
-            corners.dedup();
-            out.push((node["name"].to_string(), corners.concat()));
-        }
-    }
-    // a face with a badge is a primitive of its own, so compare the corners of the whole node
-    out.sort();
-    let mut whole: Vec<(String, Vec<u8>)> = Vec::new();
-    for (name, corners) in out {
-        match whole.last_mut() {
-            Some((last, all)) if *last == name => all.extend(corners),
-            _ => whole.push((name, corners)),
-        }
-    }
-    for (_, all) in &mut whole {
-        let mut corners: Vec<&[u8]> = all.chunks(12).collect();
-        corners.sort();
-        corners.dedup();
-        *all = corners.concat();
-    }
-    let mut pictures: Vec<Vec<u8>> = gltf["images"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|image| {
-            let view = &gltf["bufferViews"][image["bufferView"].as_u64().unwrap() as usize];
-            let at = view["byteOffset"].as_u64().unwrap_or(0) as usize;
-            bin[at..at + view["byteLength"].as_u64().unwrap() as usize].to_vec()
-        })
-        .collect();
-    pictures.sort();
-    (whole, pictures)
-}
-
-#[test]
-#[cfg_attr(debug_assertions, ignore = "slow in debug: run with --release")]
-fn a_squadron_and_a_number_change_paint_and_no_solid() {
-    let (plain, bare) = solids("bare", r#"{"squadron": "no_squadron"}"#);
-    let mut seen = vec![bare.clone()];
-    for squadron in ["comets", "swifts", "moths", "beacons", "rams"] {
-        let (marked, pictures) = solids(squadron, &format!(r#"{{"squadron": "{squadron}"}}"#));
-        assert!(plain == marked, "{squadron} changes a solid");
-        assert!(pictures.len() > bare.len(), "{squadron} has no badge");
-        // a figure can go with no message (AF-474), and then two badges are the same disc
-        assert!(!seen.contains(&pictures), "{squadron} looks like another squadron");
-        seen.push(pictures);
-    }
-    for number in [0, 64, 99] {
-        let params = format!(r#"{{"squadron": "no_squadron", "number": {number}}}"#);
-        let (marked, pictures) = solids(&format!("number{number}"), &params);
-        assert!(plain == marked, "number {number} changes a solid");
-        assert!(!seen.contains(&pictures), "number {number} looks like another number");
-        seen.push(pictures);
-    }
 }
 
 /// The clip turns the turret, lifts its gun and spins the dish. A `spin` in a picked mast has
