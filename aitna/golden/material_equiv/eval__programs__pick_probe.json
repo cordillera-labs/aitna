@@ -1,0 +1,158 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/pick_probe.aitna",
+  "eval_skips": [],
+  "parts": {
+    "feet": {
+      "slots": [
+        {
+          "area": 0.124294061,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.124294061
+    },
+    "handle": {
+      "slots": [
+        {
+          "area": 0.124656855,
+          "area_fraction": 1.0,
+          "name": "handle_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.400000006,
+              0.699999988,
+              0.0500000007,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.124656855
+    },
+    "table": {
+      "slots": [
+        {
+          "area": 0.680000019,
+          "area_fraction": 1.0,
+          "name": "oak",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.449999988,
+              0.25,
+              0.100000001,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.600000024,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.680000019
+    },
+    "wheel_tool__foot_ring": {
+      "slots": [
+        {
+          "area": 0.0282205455,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0282205455
+    },
+    "wheel_tool__pin": {
+      "slots": [
+        {
+          "area": 0.00816096533,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00816096533
+    },
+    "wheel_tool__wheel": {
+      "slots": [
+        {
+          "area": 0.0814886756,
+          "area_fraction": 1.0,
+          "name": "slate",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.100000001,
+              0.119999997,
+              0.140000001,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.800000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0814886756
+    }
+  },
+  "shape": "pick_probe"
+}

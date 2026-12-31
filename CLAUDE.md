@@ -59,6 +59,12 @@ are verbatim (`gen_conformance.py` keeps them in sync). See the README's
 ## Commands
 
 ```bash
+# A MODEL (`aitna/gallery/`): our own kernel only. No reference bake, no golden, no gate below.
+AITNA_RUST_BIN=rust/target/release/aitna python3 tools/ci/models.py aitna/gallery/NAME.aitna
+                                  # The rest of this list is for a change of the COMPILER. The gates
+                                  # there compare the fixed set of programs, and `conformance-daily.yml`
+                                  # compares everything each day (`grammar_freeze/corpus.py` has the rule).
+
 # Python reference (stdlib-only, nothing to install)
 python3 -m aitna.tests --no-geo   # THE standard Python gate — runs run_tests,
                                   # test_eval, test_ir, test_ir_wire,

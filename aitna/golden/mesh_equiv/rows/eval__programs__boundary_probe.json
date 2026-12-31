@@ -1,0 +1,7 @@
+{
+  "in": [
+    "assets"
+  ],
+  "input_hash": "6e6d2161fd157c974b2eaf1e72c592765bba72ade84702022b51a5c2eef41463",
+  "rel": "aitna/eval/programs/boundary_probe.aitna"
+}

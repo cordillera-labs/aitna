@@ -2,7 +2,7 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.019458247638504057,
+      "depth": 0.0194582,
       "parts": [
         "clock_head__hand",
         "pillar_post"

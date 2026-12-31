@@ -1,0 +1,8 @@
+{
+  "in": [
+    "assets",
+    "no_shape"
+  ],
+  "input_hash": "748fa67661602aa2a93ace1bc4fdebd60665d779772454249b167974c67b7636",
+  "rel": "aitna/eval/programs/lib/materials.aitna"
+}

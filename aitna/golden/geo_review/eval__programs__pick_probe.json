@@ -1,0 +1,18 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 7,
+  "ok": true,
+  "parts": [
+    "feet",
+    "handle",
+    "table",
+    "wheel_tool__foot_ring",
+    "wheel_tool__pin",
+    "wheel_tool__wheel"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/pick_probe.aitna",
+  "shape": "pick_probe",
+  "tier": "standard"
+}

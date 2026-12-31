@@ -1,0 +1,7 @@
+{
+  "in": [
+    "assets"
+  ],
+  "input_hash": "57c2d086e846a5c17a6dd08d4a574618c49692b23ea8e37d3868b887896c521e",
+  "rel": "aitna/eval/programs/geo_prim2d_probe.aitna"
+}

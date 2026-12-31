@@ -1,0 +1,7 @@
+{
+  "in": [
+    "assets"
+  ],
+  "input_hash": "9d99134f8692be866649ea76333ed3d233066e2d63b6c41de55070496db9f562",
+  "rel": "aitna/eval/programs/sweep_ribbon_probe.aitna"
+}

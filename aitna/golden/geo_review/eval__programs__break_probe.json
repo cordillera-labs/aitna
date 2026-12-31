@@ -1,0 +1,23 @@
+{
+  "advisories": [
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "rim"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "batten",
+    "board",
+    "rim"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/break_probe.aitna",
+  "shape": "break_probe",
+  "tier": "standard"
+}

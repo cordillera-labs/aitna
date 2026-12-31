@@ -1,0 +1,7 @@
+{
+  "in": [
+    "assets"
+  ],
+  "input_hash": "1b50ca3bfabaa2dcc4edafa73f99dfa70b35f03be365df9f260cb4a0c73157dc",
+  "rel": "aitna/eval/programs/weld_probe.aitna"
+}

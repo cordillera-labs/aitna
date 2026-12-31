@@ -1,0 +1,7 @@
+{
+  "in": [
+    "assets"
+  ],
+  "input_hash": "ba71f559701f8dc53983e9a296c215d3216194f89ee1e2276d023c2d5381041c",
+  "rel": "aitna/eval/programs/solar_concentrator.aitna"
+}

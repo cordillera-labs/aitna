@@ -1,0 +1,7 @@
+{
+  "in": [
+    "assets"
+  ],
+  "input_hash": "d12fd8e7d507930837e8089179594987bd8f783f79c6e59513464224d5cfd572",
+  "rel": "aitna/eval/programs/break_probe.aitna"
+}

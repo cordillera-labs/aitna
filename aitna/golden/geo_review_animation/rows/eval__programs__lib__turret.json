@@ -1,0 +1,7 @@
+{
+  "in": [
+    "assets"
+  ],
+  "input_hash": "ecfc384b5aa527af0cd18db2c3268bb80937e53d57573ca5cfbe249f223ef99f",
+  "rel": "aitna/eval/programs/lib/turret.aitna"
+}

@@ -1,0 +1,7 @@
+{
+  "in": [
+    "assets"
+  ],
+  "input_hash": "fcd5c4cbdc035f8575a8eff3bef85ca1dca4c3ab8316143ff502982bf7315523",
+  "rel": "aitna/eval/programs/cardreader_desk.aitna"
+}

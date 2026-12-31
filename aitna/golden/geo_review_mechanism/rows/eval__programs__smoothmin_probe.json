@@ -1,0 +1,7 @@
+{
+  "in": [
+    "assets"
+  ],
+  "input_hash": "031788a186c774749d2c9771923dd46ac5f63d3922e8092c7c7e98de0ed677bd",
+  "rel": "aitna/eval/programs/smoothmin_probe.aitna"
+}

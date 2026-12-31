@@ -1,0 +1,7 @@
+{
+  "in": [
+    "assets"
+  ],
+  "input_hash": "bcc8231ffd736944d4c776a4e8018ddaea5698ec53b6ed6a2a3d25cdb73ac708",
+  "rel": "aitna/eval/programs/catmull_elbow_probe.aitna"
+}

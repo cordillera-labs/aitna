@@ -1,0 +1,7 @@
+{
+  "in": [
+    "assets"
+  ],
+  "input_hash": "7acba5dd58a074dbe006315accaea0c318be2ffed2fd297444646466d4ec3ffa",
+  "rel": "aitna/eval/programs/clad_reactor_pod.aitna"
+}

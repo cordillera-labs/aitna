@@ -1,0 +1,7 @@
+{
+  "in": [
+    "assets"
+  ],
+  "input_hash": "94d59f7dd3ce99905672e5c4c61b1815bb4eeb0e4732cbcf26bffc1e241b642c",
+  "rel": "aitna/eval/programs/banked_curve.aitna"
+}

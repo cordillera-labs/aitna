@@ -63,6 +63,7 @@ from aitna.parser_postfreeze import parse as rd_parse
 from aitna import ast as A
 from grammar_freeze import grammar_peg as G
 from grammar_freeze import rust_bin as RB
+from grammar_freeze.corpus import tested
 
 RUST_BIN = os.environ.get('AITNA_RUST_BIN') or \
     os.path.join(os.path.dirname(__file__), '..', 'rust', 'target', 'debug', 'aitna')
@@ -775,7 +776,7 @@ def main():
     sources = [(f'probe:{k}', v) for k, v in PROBES.items()]
     if not probes_only:
         # corpus: post-freeze source (the S4 flip) fed identically to all 3
-        files = sorted(glob.glob('aitna/**/*.aitna', recursive=True))
+        files = tested(sorted(glob.glob('aitna/**/*.aitna', recursive=True)))
         for f in files:
             sources.append((f'corpus:{os.path.basename(f)}', open(f).read()))
 

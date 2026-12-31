@@ -19,6 +19,27 @@ Signed-off-by: Your Name <your.email@example.com>
 Contributions are licensed under the project's dual `MIT OR Apache-2.0` terms
 (see [LICENSE-MIT](LICENSE-MIT) and [LICENSE-APACHE](LICENSE-APACHE)).
 
+## What to run
+
+| Your change | Run | CI |
+|---|---|---|
+| a model in `aitna/gallery/` | `python3 tools/ci/models.py aitna/gallery/NAME.aitna`, with a release CLI. No golden, no bake, no gate. | `models.yml` |
+| the compiler: `rust/`, `aitna/*.py`, `aitna/bpy/`, `aitna/eval/programs/`, the spec | the Python gate, the Rust tests, and the gates of the fixed set below | `gates.yml`, `release-cli-deb.yml`, `blender.yml` |
+| nothing: each day, on `main` | every program and model in every gate | `conformance-daily.yml` |
+
+`grammar_freeze/corpus.py` holds the rule for which program runs where (DECISIONS, "Conformance tests the kernels and not
+the models"). A new test program is in the fixed set at once. Put it into `grammar_freeze/daily_only.txt` when it is long and
+tests nothing that a shorter one does not. A line can also name one golden tree, for a program that is slow in one tier. When the daily run finds a difference, write a small neutral program that shows
+it, as in "Adding a differential probe".
+
+```bash
+gh workflow run conformance-daily.yml --ref BRANCH      # the full run on a branch, before a large change of a kernel
+python3 grammar_freeze/daily.py run --store /tmp/store --out /tmp/verdict.json   # the same on your machine: hours
+                                                                                # with an empty store
+```
+
+A release needs a green daily run on its tree. `release-cli-deb.yml` stops without one and prints the command that starts it.
+
 ## Running the tests
 
 The language core is **stdlib-only** — no third-party packages, nothing to install:
@@ -114,11 +135,12 @@ PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --gate     # the ratchet, CI c
 PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --selftest # the comparator's own teeth
 PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --bake-goldens  # needs Blender 5.x
 PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --bake-check    # re-bake, diff, write nothing
+PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --bake-goldens --changed --only NAME   # one new program
 ```
 
-A full four-gate sweep costs about 16 minutes, and `mesh_equiv` is two thirds of
-it. Three OPT-IN paths reduce that cost. Each one keeps the default behavior of
-every gate exactly as it is: a plain `--gate` run is always a full sweep, and
+The eight gates on the fixed set cost about 3 minutes on 4 cores. Three OPT-IN
+paths reduce that cost. Each one keeps the default behavior of every gate exactly
+as it is: a plain `--gate` run is always a full sweep, and
 `--update-baseline` always forces a full sweep, so no baseline is ever written
 from cached evidence.
 

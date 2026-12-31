@@ -1,0 +1,7 @@
+{
+  "in": [
+    "assets"
+  ],
+  "input_hash": "2f1f09a1d911e6fedb1de922c21db4cf8381447bf2454d10e1e03367428db3bd",
+  "rel": "aitna/eval/programs/halo_ring.aitna"
+}

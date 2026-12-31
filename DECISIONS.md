@@ -6917,3 +6917,47 @@ The ruling: a fraction in `seed:` is a static error, "the same way it does for c
 - **It is the count rule, and not a second one.** `vocab.WHOLE_ARGS` has the three heads that read `seed:`, and one check reads the table.
 - **For a param, the text names the sort first.** `floor(r)` of a share is 0 at each value but the last, so it is legal and does not help.
 - `hash(i, k)` and `rand(lo, hi, i, k)` stay as they are. Their arguments are inputs of a hash and have no slot `seed:`.
+
+## Conformance tests the kernels and not the models (RULED 2026-12-31)
+
+The user, 2026-12-31: "Compiler conformance testing is not meant to run on modeling at all, and should be fast even on
+compiler development, with an intentional deeper conformance job run periodically (daily? Our development pace is high
+enough that seems reasonable, weekly could be too long)". So there are three speeds:
+
+1. **A change of a model** runs no comparison with the reference kernel, and it moves no golden. `models.yml` runs our own
+   kernel on the changed models: checker, export, GLB validator, review, and the test of the model in `rust/aitna-cli/tests`.
+2. **A change of the compiler** compares the FIXED set: each program of `aitna/eval/programs` but the names in
+   `grammar_freeze/daily_only.txt`. Only the fixed set has goldens in the repository, and a golden is a contract for it alone.
+3. **Each day** `conformance-daily.yml` compares every program on `main`: the fixed set, `daily_only.txt` and the gallery.
+   The reference side lives in a store in the cache and not in the repository.
+
+`grammar_freeze/corpus.py` is the one place of the rule. `corpus.py --check` runs in the Python gate: a program is in the
+fixed set or in the daily run, a name in the list exists, and no golden belongs to a program outside the fixed set.
+
+WHY the models leave: the gallery took 62 % of the time of the eight gates, and it alone reached 677 of the 41,900 lines
+of `aitna-core`, 1.6 %. Each change of one model also cost a bake of the reference, up to an hour. A test
+program of more than 8 s left too, unless it holds a past difference that no short one holds. Four small programs hold
+differences that only a large model showed before: `face_identity_probe`, `nested_frames_probe`, `pick_probe`,
+`break_probe`. The daily set reaches 595 lines of `aitna-core` that the fixed set does not.
+`solar_concentrator` stays, but not in the tier `mechanism`, where its reference takes 47 minutes (AF-255). The eight gates
+take 186 s on 4 cores, and they took 950 s.
+
+WHY the reference side of the daily run is baked and not trusted: the first full bake of the fixed set found a golden of
+`chain_probe` that was older than the reference kernel, and it hid a difference (AF-486). `--seed-cache` had recorded it as new.
+
+What we pay: a difference that only a large model shows appears up to one day after the change, not in the pull request.
+A red daily run opens one issue with the programs and the commits since the last green run. Put a small program in
+`aitna/eval/programs` for each such difference, so that the pull request sees the next one. Do not add the model.
+
+A program that the daily run cannot compare is not green. The report names it, and `daily_known_gaps.json` gives the reason
+of each known one. A new one makes the run red.
+
+No gate measures time against a limit: a hosted runner is too uneven. `corpus.py --check` prints a warning for a program of
+the fixed set above 8 s, from the recorded times.
+
+### A release needs a green daily run on its tree (RULED 2026-12-31)
+
+The user, 2026-12-31: "yes, block releases until the daily run passes". `release-cli-deb.yml` publishes only when a green
+run of `conformance-daily.yml` exists for the same TREE. A promotion makes a new commit with the content of `main`, so the
+commits differ and the trees do not. With no such run the job stops and prints the command that starts one. It does not
+start one itself: the run can take hours, and a job that waits for it holds a second machine.

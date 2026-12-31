@@ -1,0 +1,7 @@
+{
+  "in": [
+    "assets"
+  ],
+  "input_hash": "4e5c10747e003d6bec2ccd107f61291327a37edc2917c856404c70260fc8483c",
+  "rel": "aitna/eval/programs/pick_probe.aitna"
+}

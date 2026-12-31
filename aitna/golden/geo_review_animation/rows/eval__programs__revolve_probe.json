@@ -1,0 +1,7 @@
+{
+  "in": [
+    "assets"
+  ],
+  "input_hash": "9e5a110b3a8787607e05e35528e71e5bd392b086c46fc84be63d521becd051ab",
+  "rel": "aitna/eval/programs/revolve_probe.aitna"
+}

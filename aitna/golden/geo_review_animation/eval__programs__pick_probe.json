@@ -1,0 +1,81 @@
+{
+  "advisories": [
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "feet",
+        "table"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "handle",
+        "table"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "table",
+        "wheel_tool__foot_ring"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "wheel_tool__foot_ring",
+        "wheel_tool__pin"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "table",
+          "handle",
+          0.05
+        ]
+      ],
+      "parts": [
+        "handle",
+        "table"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wheel_tool__foot_ring",
+          "wheel_tool__pin",
+          0.02
+        ]
+      ],
+      "parts": [
+        "wheel_tool__foot_ring",
+        "wheel_tool__pin"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 7,
+  "ok": true,
+  "parts": [
+    "feet",
+    "handle",
+    "table",
+    "wheel_tool__foot_ring",
+    "wheel_tool__pin",
+    "wheel_tool__wheel"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/pick_probe.aitna",
+  "shape": "pick_probe",
+  "tier": "animation"
+}

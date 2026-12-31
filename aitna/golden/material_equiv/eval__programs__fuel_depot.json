@@ -156,7 +156,7 @@
     "tank_left": {
       "slots": [
         {
-          "area": 1.39941076,
+          "area": 1.39918949,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -176,12 +176,12 @@
           }
         }
       ],
-      "total_area": 1.39941076
+      "total_area": 1.39918949
     },
     "tank_right": {
       "slots": [
         {
-          "area": 1.39941076,
+          "area": 1.39941077,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -201,7 +201,7 @@
           }
         }
       ],
-      "total_area": 1.39941076
+      "total_area": 1.39941077
     },
     "valve": {
       "slots": [

@@ -1,0 +1,7 @@
+{
+  "in": [
+    "assets"
+  ],
+  "input_hash": "6b9be1e7cd20243a1573b2013a91420c97948b6dc34038391f9d15fbfe9c522f",
+  "rel": "aitna/eval/programs/ignore_probe.aitna"
+}

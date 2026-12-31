@@ -8569,3 +8569,40 @@ The type of a vector now says which of its components have no fraction (`types.W
 
 **Found with it.** `inner(kind: h)` with `let h = 2.5` had no message for a param of a SHAPE. The count rule left each constant to the
 check of the domain, and that check does not follow a `let`. It now leaves only what that check reads.
+
+## AF-485 — the record of a copy has no arguments when the copy has a name
+
+**Kind:** a difference between the kernels, in the overlay for the editor only · found by `nested_frames_probe` (2026-12-31)
+
+**STATUS — OPEN.** Pinned as `KNOWN` in `rust/aitna-core/tests/instance_records_equiv.rs`.
+
+```aitna
+u = shape {
+  param w: length = 0.1
+  part a = cube(w)
+}
+rec = shape {
+  let one = u(w: 0.2)
+  part row = linear(count: 2, offset: (1, 0, 0)) of { one }
+}
+```
+
+The instance records (`spec/aitna_asset_ir.md`) give the callee and the arguments of each copy. For `of { u(w: 0.2) }` both
+kernels write `u` and `w = 0.2` for each copy. For `of { one }` Rust writes the same, and Python writes it for copy 0 alone:
+copy 1 has `callee: null` and no arguments. The geometry and the default wire are equal. Rust is right: a name does not change
+the result. Python evaluates the `let` when copy 0 reads it, and copy 1 takes the kept value, so no call runs while its record
+is open. The fix belongs in `aitna/instance_records.py`.
+
+## AF-486 — only the reference reports the pair of `chain_probe` that crosses at rest
+
+**Kind:** a difference between the kernels in the review, tier `animation` · found by a full bake of the fixed set (2026-12-31)
+
+**STATUS — OPEN.** Pinned as `rest-pose-clash` in `grammar_freeze/geo_review_equiv.py`.
+
+`chain_probe` turns three bars by 0, 0.2 and 0.4 with no `animate`. `W-CLASH` compares the pose at rest with the parts as drawn since
+AF-423. The reference reports `spine__1__bar` and `spine__2__bar` at 0.00974, and 0 as drawn. The Rust review reports nothing and says
+that the tier does not sweep the range. In the tier `mechanism` both kernels report both pairs, but the Rust text says "against ~0.015
+at rest" for this pair. The cause is not measured.
+
+**Why no gate saw it.** The golden of this tier was older than the reference kernel: a change of the reference recorded new hashes with
+`--seed-cache` and did not bake this program. The daily run bakes each program whose inputs moved, so it cannot happen there.
