@@ -1,0 +1,4 @@
+s = shape {
+  part b = cone(0.4, 0.8)
+  surface m = disc(0.1) on (conical(axis: (0,0,1)) on b) @ center
+}

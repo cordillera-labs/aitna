@@ -38,6 +38,7 @@ pub mod checker;
 pub mod compile;
 pub mod csg;
 mod csg_store;
+pub mod decal;
 pub mod curve;
 /// Whether a `param` reaches a shape through its DOF expressions alone.
 pub mod dof_reach;
@@ -95,6 +96,7 @@ pub mod modules;
 /// The IDE's authored-structure tree (`/api/outline`) — the structure pane and
 /// the shape list, read off the parse tree's spans.
 pub mod outline;
+pub mod outline2;
 pub mod parser;
 pub mod part_motion;
 pub mod pathmath;
