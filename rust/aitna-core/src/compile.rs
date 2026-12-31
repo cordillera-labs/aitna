@@ -5180,6 +5180,7 @@ fn eval_direct_joints<'a>(
         .chain(subj.values().cloned())
         .collect();
     let fns = sem::fnmap(body);
+    let mut range_names = None;
     let mut out = Vec::new();
     for (idx, st) in body.iter().enumerate() {
         at_statement(st);
@@ -5476,7 +5477,8 @@ fn eval_direct_joints<'a>(
         let domain = match dof_expr {
             Some(_) if dom.is_none() && picked => None,
             Some(e) if dom.is_none() => {
-                crate::dof_range::dof_range(body, env, &fns, e).map(|(lo, hi)| (lo * k, hi * k))
+                let names = range_names.get_or_insert_with(|| crate::dof_range::Names::of(body, &fns));
+                crate::dof_range::dof_range(names, env, e).map(|(lo, hi)| (lo * k, hi * k))
             }
             _ => domain,
         };
