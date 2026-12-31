@@ -6699,7 +6699,7 @@ in `anim.rs`, in one commit, because `grammar_freeze/anim_equiv.py` compares the
 
 **Kind:** silent wrong motion, with a warning that names another cause · both kernels · found with the strike craft (2026-12-30)
 
-**STATUS — OPEN, untriaged.** The cheatsheet says that sort names are case-insensitive. The units of a joint are not:
+**STATUS — FIXED (2026-12-31).** The cheatsheet says that sort names are case-insensitive. The units of a joint are not:
 
 ```aitna
 rig = shape {
@@ -6718,11 +6718,20 @@ gives the warning too.
 
 **Proposed fix.** Compare the annotation in lower case, in both kernels. Then read the declared result kind of a `fn`.
 
+**The repair.** `units.dof_expr_kind` and its Rust twin compare the annotation in lower case. They read the result kind of a
+`fn` and the annotation of a `let`, in the shape, in the file and in an import. A prefix minus keeps the kind.
+
+**A second defect, repaired with it.** `-> a = way / 0.03` on a hinge was `E-DOF`, "a `distance`", although a length over a
+radius is an angle. The checker now refuses only a conflict that it can prove. `gallery/portal_harbor_crane` has two such
+winches, whose lengths come from a `fn`.
+
+`aitna/test_declared_sorts.py` holds it: the joint moves as with the kind written in lower case, in both kernels.
+
 ## AF-361 — the sort of a `loft` changes with the place and the annotation of the `fn` that makes its sections
 
 **Kind:** a correct program is refused, and false `I-DOUBLE-SIDED` notes · both kernels · found with the strike craft (2026-12-30)
 
-**STATUS — OPEN, untriaged.** All sections are filled, so the loft is a Solid (`GRAMMAR_SPEC`, the cheatsheet's `loft`).
+**STATUS — FIXED (2026-12-31).** All sections are filled, so the loft is a Solid (`GRAMMAR_SPEC`, the cheatsheet's `loft`).
 
 ```aitna
 fn sec(z: Scalar) = quad(1, 1) |> move((0, 0, z))
@@ -6734,6 +6743,14 @@ import (`m.sec(0)`). Without the boolean the part builds as a Solid, and the che
 one-sided flat".
 
 **Proposed fix.** Give the call of an imported or a not annotated `fn` the type of its body, as for a local annotated one.
+
+**The cause.** `loft` read a section with no known sort as "not a Surface", so it said that the result is a one-sided
+Surface. The annotated `fn` of an import already had its sort since AF-436.
+
+**The repair.** With an unknown section and no Path, the sort of the loft is unknown, as AF-292 rules for each operand. The
+checker does not compute the sort of a `fn` from its body, because the false error does not need it.
+`aitna/test_declared_sorts.py` hides each argument of 70 calls behind a `fn` with no result sort, in 20 places: 3,180
+programs. `loft` was the only head with a new error or warning.
 
 ## AF-305 — a part on a curved rail turns in steps, in a clip and in the live view
 

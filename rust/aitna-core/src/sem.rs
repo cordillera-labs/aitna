@@ -704,6 +704,8 @@ struct Sem {
     /// `fn_params`) — the port of `checker.py::_top_fns` / `_block_fns` /
     /// `_block_lets`.
     top_fns: HashMap<String, FnSig>,
+    /// `units::declared_kind` of each `let` and `fn` of the file.
+    top_kinds: HashMap<String, Option<String>>,
     block_fns: Vec<HashMap<String, FnSig>>,
     block_lets: Vec<HashMap<String, Expr>>,
     /// The source spans of the easing-word `Name`s at an Ease position of the
@@ -828,6 +830,7 @@ impl Sem {
             top_lets: HashMap::new(),
             top_fn_bodies: HashMap::new(),
             top_fns: HashMap::new(),
+            top_kinds: HashMap::new(),
             block_fns: Vec::new(),
             block_lets: Vec::new(),
             ease_words: HashSet::new(),
@@ -1197,12 +1200,25 @@ impl Sem {
         }
     }
 
+    /// `units::declared_kind` of a name of this file, or of an imported one.
+    fn outside_kind(&self, alias: Option<&str>, name: &str) -> Option<Option<String>> {
+        match alias {
+            None => self.top_kinds.get(name).cloned(),
+            Some(a) => units::declared_kind(&self.module_defs.get(a)?.nodes, name),
+        }
+    }
+
     /// The two-pass driver (`checker.py` `run`, 611-670). Pass 1 pre-binds every
     /// top-level fn/let/shape/import so references resolve regardless of order;
     /// pass 2 checks each statement, re-binding lets with their inferred type.
     fn run(&mut self, stmts: &[Stmt]) {
         let _t = crate::timings::span(crate::timings::Stage::Check);
         for st in stmts {
+            if let StmtKind::Let { name, .. } | StmtKind::Fn { name, .. } = &st.kind {
+                if let Some(kind) = units::declared_kind(stmts, name) {
+                    self.top_kinds.insert(name.clone(), kind);
+                }
+            }
             match &st.kind {
                 StmtKind::Let { name, value, .. } => {
                     self.top_lets.insert(name.clone(), value.clone());
@@ -4633,7 +4649,10 @@ dom.span,
                 // off `crate::units`, not a local re-derivation.
                 let k = dof_kind
                     .clone()
-                    .or_else(|| units::dof_expr_kind(body, dof_expr, 0));
+                    .or_else(|| {
+                        let outside: units::Outside = &|a, n| self.outside_kind(a, n);
+                        units::dof_expr_kind(body, dof_expr, units::Names { outside, turns: true }, 0)
+                    });
                 if let Some(k) = &k {
                     if k == "distance" || k == "length" {
                         self.err(
@@ -4651,7 +4670,13 @@ dom.span,
             if jkind != "slide" && jkind != "travel" {
                 continue;
             }
-            let (units, kind) = units::decide_units(jkind, dof_kind.as_deref(), dof_expr, body);
+            let (units, kind) = units::decide_units(
+                jkind,
+                dof_kind.as_deref(),
+                dof_expr,
+                body,
+                &|a, n| self.outside_kind(a, n),
+            );
             match kind {
                 None => {
                     let default = if units == "absolute" {
@@ -10436,6 +10461,12 @@ m.span,
                     t(SURFACE, &[ONESIDED, EDGES])
                 } else if ts.len() >= 2 && ts.iter().all(|x| x.sort == SURFACE) {
                     t(SOLID, &[EDGES])
+                } else if ts.iter().any(|x| x.sort == ANY || x.sort == crate::types::EMPTY)
+                    && !ts.iter().any(|x| x.sort == PATH)
+                {
+                    // a section with no known sort: a Path would give a Surface, and a
+                    // filled region a Solid, so the result is unknown too (AF-361)
+                    Type::new(ANY)
                 } else {
                     t(SURFACE, &[ONESIDED, EDGES])
                 }

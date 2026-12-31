@@ -1840,6 +1840,11 @@ class Checker:
 
     # ---- style rules (S-*): opt-in, per rule; grounded in DESIGN.md + §16 ----
 
+    def _outside_kind(self, alias, name: str):
+        """`units.declared_kind` of a name of this file, or of an imported one."""
+        mod = None if alias is None else self.module_defs.get(alias)
+        return _units.declared_kind(self._nodes if alias is None else mod.nodes if mod else (), name)
+
     def check_dof_units(self, sd: A.ShapeDef):
         """W-DOF-UNITS — units-by-sort for slide/travel DOFs (opsem § joints):
         a `ratio` DOF is a FRACTION of its anchor rail/path (0→1 = the whole
@@ -1858,10 +1863,11 @@ class Checker:
                 # (fraction of a full turn, scaled ×τ by the evaluator) are BOTH valid.
                 # An ABSOLUTE TRANSLATION unit (`distance`/`length`) has no rotational
                 # meaning → a PROVEN conflict, a hard error. An un-provable kind
-                # (`unitless` constant `-> ride = 0`, a derived `sin(phase)*k`, an unset
+                # (`unitless` constant `-> ride = 0`, a derived `sin(phase)*k`, a length over
+                # a plain number, which can be a radius: `rope / 0.03`, an unset
                 # kind, or None) PASSES — only a proven conflict errors (§13.D), so the
                 # shipped coupled/animated hinges stay clean.
-                k = st.dof_kind or (_units.dof_expr_kind(sd, st.dof_expr)
+                k = st.dof_kind or (_units.dof_expr_kind(sd, st.dof_expr, self._outside_kind, turns=True)
                                     if st.dof_expr is not None else None)
                 if k in _units.ABS_KINDS:
                     self.err("E-DOF",
@@ -1872,7 +1878,8 @@ class Checker:
                 continue
             if st.jkind not in ("slide", "travel"):
                 continue
-            units, kind = _units.decide_units(st.jkind, st.dof_kind, st.dof_expr, sd)
+            units, kind = _units.decide_units(st.jkind, st.dof_kind, st.dof_expr, sd,
+                                             self._outside_kind)
             if kind is None:
                 self.err("W-DOF-UNITS",
                          f"can't tell whether this {st.jkind}'s DOF is a FRACTION of its "
@@ -8375,6 +8382,10 @@ class Checker:
                 # withheld (loft's face-mount chart isn't implemented → would check-pass
                 # then build-E-CAP); bevel/round/edges need only EDGES.
                 return T(SOLID, EDGES)
+            # a section with no known sort: a Path would give a Surface, and a filled region
+            # a Solid, so the result is unknown too (AF-361)
+            if any(x.sort in ("Any", EMPTY) for x in ts) and not any(x.sort == PATH for x in ts):
+                return ANY
             return T(SURFACE, ONESIDED, EDGES)
         if h == "bridge":
             # zero-DOF auto-face loft between two built SOLIDS (ROADMAP E2): picks each
