@@ -1,0 +1,8 @@
+{
+  "baked": "38ea181121e4786e:3e6f9d77b0b5bb15ec1a30b81bbc1a83a20c5617f47c8a313a139d380c05342c",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "38ea181121e4786e:3e6f9d77b0b5bb15ec1a30b81bbc1a83a20c5617f47c8a313a139d380c05342c",
+  "rel": "aitna/eval/programs/coral_arms_probe.aitna"
+}

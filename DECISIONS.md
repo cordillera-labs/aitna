@@ -7002,7 +7002,7 @@ of `aitna-core`, 1.6 %. Each change of one model also cost a bake of the referen
 program of more than 8 s left too, unless it holds a past difference that no short one holds. Five small programs hold
 differences that only a large model showed before: `face_identity_probe`, `nested_frames_probe`, `pick_probe`,
 `break_probe`, `rare_forms_probe`. The daily set reaches 351 lines of `aitna-core` that the fixed set does not.
-`solar_concentrator` stays, but not in the tier `mechanism`, where its reference takes 47 minutes (AF-255). The eight gates
+The eight gates
 took 186 s on 4 cores on that day, and 950 s before.
 
 ### The fixed set is small programs, each aimed at one thing (RULED 2026-12-31)
@@ -7013,11 +7013,16 @@ a specific feature and are typically quite minimal. So they are actually a much 
 real test model could be potentially even more focused and small."
 
 So the eval programs stay. The measure showed where the cost was: 24 of 334 programs took 241 of 411 core-seconds, and the programs
-that repeat others took 17. Fifteen of the slow ones moved to the daily run, and small programs reach the same code:
+that repeat others took 17. The slow ones moved to the daily run in two steps, and small programs reach the same code. The 24 alone
+reached 1879 lines of `aitna-core`. About 280 of them have no small program now, and 80 of these are patterns, which the cases of
+`texture_equiv.py` compare one by one:
 
 - `soft_chain_probe`, `soft_offset_probe`, `soft_shrink_probe`, `soft_weld_probe`, `baked_paint_probe` and `mark_row_probe` replace them.
   Two past changes of the kernels moved only slow programs: one function for a tree of blends (#133), and marks of any flat shape.
   Both move the new programs, which was the condition for the change.
+- Twelve programs hold what nine models showed of the language: `clock_through_fn_probe`, `clock_in_nested_paint_probe`,
+  `held_ease_probe`, `port_on_moving_part_probe`, `hung_from_curve_probe`, `tram_on_bend_probe`, `chain_on_clock_probe`,
+  `two_kinds_on_a_ring_probe`, `row_on_ribbon_probe`, `turn_about_own_middle_probe`, `mount_on_elbow_probe` and `coral_arms_probe`.
 - `together_*` is the first program of each page of `docs/language/together`. The PAGE is the source (`gen_docs_programs.py`), so
   an interaction that the docs promise is one that both kernels agree on. The first run found a fault of the reference (AF-497), and
   a small program for a fault that only `sensor_tower` showed: Blender's exact solver drops faces, here where a cutter ends flush.
@@ -7027,9 +7032,9 @@ that repeat others took 17. Fifteen of the slow ones moved to the daily run, and
 - `rust/aitna-core/tests/small_programs.rs` has numbers that geometry gives and no build, because a comparison of two kernels is
   blind to a defect that both have.
 
-What it does not give is much time: the eight gates take 186 s on 4 cores, and with the set before they took 204 s, one run after
-the other on the same machine. The recorded seconds of a program are no share of that time. Most of what is left is the start and
-the reference side of each program, so a further cut of programs is not the way to a faster gate. The gain is what the set sees.
+The time went down less than the recorded seconds promise. On one machine with 4 cores the eight gates took 204 s with the set before,
+186 s after the first step, and 142 s after the second. Most of what is left is the start and the reference side of each program,
+so a further cut of programs is not the way to a faster gate. The gain is what the set sees.
 
 A new program shows ONE thing, and its first line says what. Measure its time: a small program is not always a fast one. The first
 `baked_paint_probe` took 30 s, because the comparison calculates each texel of a noise in Python, and it takes 2 s with a `wave`.
