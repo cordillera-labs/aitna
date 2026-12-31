@@ -48,7 +48,7 @@
 //! `_clean_coincident` — the two agree.
 
 use crate::mat4::Vec3;
-use crate::realize::Mesh;
+use crate::mesh::Mesh;
 use std::collections::HashMap;
 
 /// Plane tolerance, relative to the mesh AABB diagonal. See the module docs.
@@ -334,7 +334,7 @@ impl Regions {
     /// triangulation and therefore has no per-triangle source to carry.
     pub fn dominant_prov(&self, m: &Mesh, rid: usize) -> u32 {
         if m.prov.is_empty() {
-            return crate::realize::PROV_UNSET;
+            return crate::mesh::PROV_UNSET;
         }
         let mut count: HashMap<u32, usize> = HashMap::new();
         for &ti in &self.regions[rid].tris {
@@ -344,7 +344,7 @@ impl Regions {
             .into_iter()
             .max_by_key(|&(id, n)| (n, std::cmp::Reverse(id)))
             .map(|(id, _)| id)
-            .unwrap_or(crate::realize::PROV_UNSET)
+            .unwrap_or(crate::mesh::PROV_UNSET)
     }
 
     /// The source triangle (an index into `m`) of the first triangle of region

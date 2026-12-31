@@ -36,7 +36,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 
 use crate::geo::Geo;
-use crate::realize::Mesh;
+use crate::mesh::Mesh;
 use crate::decal::Decal;
 use crate::select;
 
@@ -409,7 +409,7 @@ pub fn material_pbr(m: &Value, base_dir: Option<&Path>) -> Value {
     // one field glTF core cannot carry: it rides as the string "flow".
     let (ecolor, estrength) = match vec3(&em) {
         Some(c) if !flow.is_null() => (json!([c[0], c[1], c[2]]), json!("flow")),
-        Some(c) if crate::link::above(strength, 1e-9) || strength < -1e-9 => (json!([c[0], c[1], c[2]]), json!(strength)),
+        Some(c) if crate::tape::above(strength, 1e-9) || strength < -1e-9 => (json!([c[0], c[1], c[2]]), json!(strength)),
         _ => (Value::Null, Value::Null),
     };
     json!({
@@ -700,7 +700,7 @@ fn relief_target_ids(geo: &Value) -> Option<HashSet<u32>> {
             .flatten()
         {
             let id = select::prov_id_of_span(s);
-            if id != crate::realize::PROV_UNSET {
+            if id != crate::mesh::PROV_UNSET {
                 out.insert(id);
             }
         }
@@ -721,7 +721,7 @@ fn relief_span_ids(geo: &Value) -> HashSet<u32> {
                     if let Some(spans) = m.get("spans").and_then(Value::as_array) {
                         for s in spans {
                             let id = select::prov_id_of_span(s);
-                            if id != crate::realize::PROV_UNSET {
+                            if id != crate::mesh::PROV_UNSET {
                                 out.insert(id);
                             }
                         }

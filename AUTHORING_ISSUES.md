@@ -8898,7 +8898,7 @@ Measured on 600 random solids: two or three bodies, turned at random, with a ran
 | 207 | gives a message: two parts of the new outline of one wall meet, so there is no room. The largest width that fits is built |
 | 43 | gives a message: a straight edge vanishes, so there is no room |
 | 95 | gives a message, because of the corner rule below |
-| 9 | gives `W-CUT-WIDE`: the cut keeps the whole width and folds a face (OPEN 3) |
+| 9 | gives a message with the width that is built. The old cut had its whole width there and folded a face |
 | 25 | gives a message with the width that is built, and the reason is not known (OPEN 4) |
 
 "No room" is measured, and not read from the message: at the width that is built, two parts of the outline are nearer than half of it.
@@ -8914,7 +8914,15 @@ t = shape {
 }
 ```
 
-**Proposed fix.** A new corner on the arc round the point, at the width from it, as a round join of an offset outline has.
+Two plain posts show it too: `cyl(0.1, 0.3) ∪ (cyl(0.1, 0.18) |> move((0.05, 0, -0.06))) |> round(0.012)` is built 0.18 mm wide.
+
+**The rule of the user:** the radius stays the same all along. A form that gets narrower towards the point is out, and so is a step.
+
+**Proposed fix.** Two passes with a ball of the full radius: the inside edges add material, and the outside edges take it away. Where the
+ball of an inside edge leaves the face, it pivots over the rim and still touches the wall. The rim beside that fill gets flatter up to the
+point, so its round runs out by itself. The fill goes
+first (DECISIONS, "`round(r)` fills the inside edges first"). It needs the repair of OPEN 2. The same
+ball gives the full radius where a face has no room, and then the narrow cut with its message goes away for `round`.
 
 **OPEN 2: a cut of a selection that ends inside a wall.**
 
@@ -8931,15 +8939,16 @@ middle of the wall. `Sheets` (`bevel/sheet.rs::join`, `aitna/bpy/sheet.py`) refu
 **Proposed fix.** The plain cut has a rule for this corner: each face goes to the farther of two stop points on the sharp edge
 (`bevel.rs`, "the stop points"). The sheet needs the same rule. The stop point lies on the outline of the sheet, so no walk is necessary.
 
-**OPEN 3: a cut that folds a face keeps the whole width.** The message names the largest width that fits, and the kernel does not build it.
-In this program the post is 1.8 mm from the edge of the block. The message gives 0.000874, and the round has 0.013 with a fold:
+**OPEN 3: a cut of a selection that folds a face keeps its whole width.** The message names the largest width that fits, and the kernel does
+not build it. A cut with no selector is repaired (2026-12-31): the kernel builds the width that the message named. In this program the post is
+1.8 mm from the edge of the block. The round had 0.013 with a fold, and it has 0.000874 now, with no fold:
 
 ```
 (cube((0.2246, 0.1839, 0.1256)) ∪ (cyl(0.0661, 0.2645) |> move((-0.0001, 0.0241, 0.0205)))) |> round(0.013)
 ```
 
-**Proposed fix.** Build the width that the message names, as `W-CUT-NARROW` does. `sheet::widest` finds it already. This changes what
-`W-CUT-WIDE` says, and its page and tests (AF-216) with it.
+For a selection the same rule is a question and not a repair. The program of OPEN 2 has a round of 0.01 with a fold of 0.003 of area. The clean
+width there is 0.0009, so the round would be almost gone. The repair of OPEN 2 comes first.
 
 **OPEN 4: not explained.** Two of the 25. The message says that a face has no room, and no two parts of the outline meet:
 
@@ -9083,3 +9092,21 @@ or far, I find no difference: the felt is almost black, and it lies behind glass
 **Proposed fix.** Weigh the loss by what the surface can show. For a bump: the diffuse part times the luminance of the base colour, and the gloss as it is
 now. For a surface behind another part: times the transmission of what covers it from each of a few directions, which needs a
 ray for each point. The first one is a small change and answers this case. It also changes sizes at `standard`, so it needs a ruling and new pictures.
+
+## AF-497 — two flat shapes that do not touch give a wrong mesh in the reference
+
+**Kind:** wrong geometry with no message · the reference (Blender) only, Rust is right · found by the first program of
+`docs/language/together/border-round-an-edge.md`, in a comparison of the two kernels (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** Held by `test_geo.py::test_planar_csg_pieces`.
+
+```aitna
+s = shape {
+  part p = (quad(0.04, 0.01) ∪ (disc(0.0045) |> move((0.062, 0.013, 0)))) |> extrude(0.004)
+}
+```
+
+The disc got 15 times its area, and the quad got almost none. A boolean of flat shapes takes the outlines of the result and
+fills them again with `mathutils.geometry.tessellate_polygon`. That function takes one outline and its holes. With two separate
+outlines it can give the indices of another order of the points. Two discs with the same number of points came out right, so the
+defect was easy to miss. Each separate piece is now filled by itself, with its own holes (`realize.py::_fill_contours`).

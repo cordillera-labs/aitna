@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 /// The modules in the largest circle. Write the new number when it goes down.
-const LARGEST: usize = 56;
+const LARGEST: usize = 31;
 
 /// The text with no comment, no string and no character: each of them becomes a space.
 fn code(text: &str) -> String {

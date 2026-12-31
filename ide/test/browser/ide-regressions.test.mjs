@@ -548,6 +548,28 @@ test("the static page runs the physical review at the selected tier and says wha
     assert.match(state.title, /W-CLASH \(no-domain\)/);
   });
 
+// A geometry channel that plays rebuilds the model all the time. Such a rebuild can take the text of an edit before the
+// build of the edit does. That build then finds its model on screen, and it asked for no review: the rows of the old
+// model stayed for good.
+test("a new design gets its review while a channel of the old one plays", { timeout: 180_000 }, async (t) => {
+  const page = await harness.newPage(t);
+  for (const k of [1, 2, 3]) {
+    await openExample(page, "spectrum_ring.aitna", "spectrum_ring");
+    await reviewed(page, "standard");
+    // the limb slides with a clock, so its rebuilds play too
+    await page.evaluate((n) => window.__ideTest.setSource(`design_${n} = shape {
+  param gait: ratio in 0..1 = 0
+  part body = cube(0.4)
+  part limb = cube((0.5, 0.1, 0.1)) |> move((0.4 + gait * 0.3, 0, 0))
+  part stray_${n} = cube(0.1) |> move((9, 9, 9))
+  animate gait pingpong
+}
+`), k);
+    await page.waitForFunction((n) => window.__ideTest.getState().review?.advisories
+      .some((a) => a.code === "W-FLOAT" && a.parts.includes(`stray_${n}`)), k, { timeout: 30_000 });
+  }
+});
+
 test("multi-material reflector primitives retain correct culling bounds while posed",
   { timeout: 240_000 }, async (t) => {
     const page = await harness.newPage(t, { renderer: "glb" });
