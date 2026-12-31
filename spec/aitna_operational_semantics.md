@@ -3589,7 +3589,7 @@ it does not name is at rest. It gives no motion and changes no geometry. Only th
 - **An instance.** The sets of a shape count where that shape is the subject of the review. A host does not read the sets of its
   instances, and a set of the host cannot name an axis of an instance. Such an axis is in no set.
 - **The poses are samples**: for a set, each moving axis at its two ends with the others at rest (or at the end of the range that is nearest to rest), and
-  the low-discrepancy points of the box (`clash.rs::Planner::promised`, `render.py::_clash_poses`).
+  the low-discrepancy points of the box (`clash.rs::mixed`, `clash.rs::Planner::promised`, `render.py::_clash_poses`).
 
 ### 9.4 Presets are modules, not a feature
 

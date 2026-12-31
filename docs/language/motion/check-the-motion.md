@@ -39,8 +39,10 @@ part stop = box((0.15, 0.015, 0), (0.18, 0.045, 0.11))
 - `W-CLASH` names the two parts, the pose and the depth. Make the range smaller, move the pivot, or give the parts more room.
   It looks at the rest pose first, also with no `animate`: a `rest:` value that turns one part into another is reported.
   A wheel that turns in place, slightly inset in the ground, is not.
-- `--tier=mechanism` moves the joints through their full ranges, all together. Two arms that never move together need a
-  [`rangeset`](rangeset.md).
+- **`aitna review --tier=mechanism FILE` moves the joints over their full ranges, also with no `animate`.** It tests each joint at its ends, each
+  two joints at their ends together, and 64 poses between them. Two parts that meet in a small corner of the ranges can have no message.
+  `--clash-samples=12,256` tests 256 poses.
+  Two arms that never move together need a [`rangeset`](rangeset.md).
 - `W-SEAT` says that the pivot is far from the part: the part was not drawn at its joint.
 - `W-FLOAT` says that a part touches nothing.
 - If a message is not a fault here, write `# aitna-ignore: W-FLOAT` at the end of the line of the part that it names.

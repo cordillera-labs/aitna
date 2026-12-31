@@ -199,9 +199,8 @@ def drift(src, rides, samples=12):
     for payload, host in rides:
         moved = 0.0
         for i in range(samples):
-            at = {k: d["domain"][0] + (d["domain"][1] - d["domain"][0])
-                  * ((i + 1) * (n + 1) * 0.6180339887 % 1)
-                  for n, (k, d) in enumerate(drivers.items())}
+            at = {k: d["domain"][0] + (d["domain"][1] - d["domain"][0]) * u
+                  for (k, d), u in zip(drivers.items(), rigmath.spread(i, len(drivers)))}
             worlds = rigmath.part_worlds(
                 joints, owner, E.dof_values(shape, at, nodes, LIB))
             if payload not in worlds or host not in worlds:

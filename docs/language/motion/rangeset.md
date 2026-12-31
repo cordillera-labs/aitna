@@ -43,8 +43,9 @@ rangeset all_that_i_use = [blade_out, lift over 45°..90°]
   expression, `lift = 0.5 * open_angle`.
 - **For a joint that follows a `param`, write the `param`**: `blade_out`, not `slide_out`.
 - **A clash in a set is `W-CLASH`**, and the message names the set. Clips are tested too, as before.
-- **A clash that only another combination has is `I-REACH`**: one line with the number of pairs. It is no fault, but read it one time. Add
-  `--json --list-reach` to get each pair.
+- **A clash that only another combination has is `I-REACH`**: one line with the number of pairs and the largest group. It is no fault, but read it one time. Add
+  `--json --list-reach` to get the pairs, in one entry for each two joints that bring them together: two arms are one entry. The order does
+  not change between two runs, so you can compare the lists before and after an edit.
 - **A joint in no set is tested alone,** through its full range. A joint in a set is tested in its sets, and not alone.
 - **With no `rangeset`, the review tests all joints together.** So write none for a crane or a machine where each joint can move at each time.
 - **A smaller range hides a clash and does not repair it.** Write `over` only when something in the real machine stops the joint there.

@@ -22,6 +22,35 @@ VARIANT, `drawer‹1›`. Three things follow.
 - **Two rows of one text can be two rows.** A variant and its shape have the same source lines. The dedup of
   `Checker.err` compares the shape too, or the row of the variant hides the row of the author's shape.
 
+## Steps that are multiples of one number do not fill a box (2026-12-31)
+
+The `mechanism` tier reads poses inside the box of all joint ranges. Axis `k` of sample `i` had the fraction of
+`(i + 1)·(k + 1)·φ⁻¹`. That is `k + 1` times the value of the first axis, so ALL points lie on one curve, for each number of
+samples. Each axis alone looks well spread, and a test of one axis passes. Two arms that cross in 13 % of
+the combinations of their two swings had no `W-CLASH` at 1000 samples.
+
+- **The steps of two axes must have no whole-number relation.** `rigmath.spread` / `rigmath::spread` take `√p_k`, with
+  `p_k` prime number `k`. The square root is exact to the last bit in IEEE arithmetic, so both kernels have the same poses.
+- **Test the pairs of axes, not the axes.** The unit test asks that the points of each two axes meet each cell of a 5 × 5 grid.
+- **The number of samples is a limit too, and it has no knee.** Measured on 300 random machines of 1 to 4 arms with 1 to 4 joints
+  each. The truth is the union with 4096 samples: 1486 pairs of parts that can meet, and 1032 of them at no end of one joint alone.
+
+  | mixed samples | pairs found | with the end rows | with 4 poses for each two joints | time of one review, with the end rows |
+  |---|---|---|---|---|
+  | 0 | 31 % | 39 % | 43 % | 11 ms |
+  | 16 | 53 % | 58 % | 61 % | 14 ms |
+  | 32 | 60 % | 64 % | 67 % | 16 ms |
+  | 64 | 67 % | 70 % | 72 % | 20 ms |
+  | 128 | 75 % | 78 % | 79 % | 28 ms |
+  | 256 | 82 % | 84 % | 85 % | 45 ms |
+
+  The old steps found 53 % at 16 and 74 % at 256. The default is now 64 and the end rows. A clash that fills the share `s` of the box
+  needs about `1 / s` samples. A driver param costs a compile for each pose, so a large model pays about 0.1 s for each sample.
+- **`rigmath.end_rows` gives each two joints their four combinations of ends in `2 + 2·⌈log₂ n⌉` poses**, 14 for 40 joints. Four poses for
+  each two joints would be 3120. The other joints are at an end too, and not at rest.
+- **A review with no `W-CLASH` says that no SAMPLED pose has one.** The CLI prints the number of mixed poses, and the JSON has it as
+  `mixed_poses`. The stronger form samples for each PAIR of parts only the joints that move it (TODO).
+
 ## Values & Types
 
 ### BOOL_IS_A_FLOAT: `true`/`false` are numeric values (1.0/0.0), but a `Bool` *type* — two layers that must not be conflated
