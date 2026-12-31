@@ -16,6 +16,7 @@ from .. import picks
 from .. import test_order as _order
 from .. import vocab as _vocab
 import os
+import re
 
 from ..parser_postfreeze import parse
 from .. import ast as A
@@ -7136,6 +7137,55 @@ saddle = shape {
        f"radius={math.sqrt(px * px + py * py)!r}")
 
 
+def test_seat_tangent_repairs():
+    """The repair that `I-SEAT-TANGENT` writes for the `to:` side (AF-480), put into the program:
+    the advice goes, and the part sinks by the seat inset. `tests/seat_tangent.rs` is the twin."""
+    sole = "(planar(normal: (0, 0, -1)) on bar)"
+    wall = "(cylindrical(axis: (0, 0, 1)) on hub)"
+    pod = "pod = shape {\n  part b = cube((0.05, 0.06, 0.1))\n  anchor foot = %s\n}\n"
+    mast = "mast = shape {\n  part post = cyl(0.1, 0.4)\n  anchor side = (cylindrical(axis: (0, 0, 1)) on post) @ (0.5, 0.3)\n}\n"
+    face = "planar(normal: (0, 0, -1)) on b"
+    box = "cube((0.05, 0.06, 0.1))"
+    for name, head, hub, bar, let, to, by in (
+            ("a cylinder", "", "cyl(0.1, 0.4)", box, "", f"({wall} @ (0.5, 0.3))", sole),
+            ("`@ center`", "", "cyl(0.1, 0.4)", box, "", f"({wall} @ center)", sole),
+            ("a cone", "", "cone(0.1, 0.05, 0.4)", box, "", "((conical on hub) @ (0.5, 0.3))", sole),
+            ("a sphere", "", "sphere(0.1)", box, "", "((spherical on hub) @ (0.5, 0.3))", sole),
+            ("a `let`", "", "cyl(0.1, 0.4)", box, f"let seat: Frame = {wall} @ (0.5, 0.3)", "seat", sole),
+            ("a `revolve`", "", "cyl(0.1, 0.4)", box,
+             "let skin: Surface = polyline([(0.12, 0, 0), (0.11, 0, 0.2), (0.05, 0, 0.4)]) |> revolve(tau)",
+             "(skin @ (0.5, 0.45))", sole),
+            ("a port in `to:`", mast, "mast()", box, "", "hub.side", sole),
+            ("both sides", "", "cyl(0.1, 0.4)", box, "", f"({wall} @ (0.5, 0.3))", f"({sole} @ center)"),
+            ("both sides, a port", pod % f"({face}) @ center", "cyl(0.1, 0.4)", "pod()", "",
+             f"({wall} @ (0.5, 0.3))", "foot")):
+        src = (f"{head}asm = shape {{\n  part hub = {hub}\n  part bar = {bar}\n  {let}\n"
+               f"  attach bar to: {to} by: {by}\n}}\n")
+
+        def look(src):
+            said = [d.msg for d in check_text(src).diagnostics if d.code == "I-SEAT-TANGENT"]
+            prog = parse(src)
+            sd = next(x for x in prog if isinstance(x, A.ShapeDef) and x.name == "asm")
+            g = next(v for k, v in dict(E.eval_shape(sd, {}, program=prog)).items() if k.startswith("bar"))
+            while isinstance(g, G.Group):
+                g = g.items[0]
+            return said, (g.mat.m[3], g.mat.m[7], g.mat.m[11])
+
+        said, before = look(src)
+        fixed = src
+        for new in re.findall(r"`((?:to|by|anchor) ?[^`]*)`", said[0].split("write ", 1)[1]) if said else ():
+            old = (rf"(?m)^  {new.split(' = ')[0]} = .*$" if new.startswith("anchor")
+                   else r"to: .*(?= by:)" if new.startswith("to:") else r"by: .*$")
+            fixed = re.sub(old, "  " + new if new.startswith("anchor") else new, fixed, count=1, flags=re.M)
+        after_said, after = look(fixed)
+        depth = math.dist(before, after)
+        ok(f"the repair of I-SEAT-TANGENT works on {name}",
+           len(said) == 1 and not after_said and depth > 1e-4, f"{said} {after_said} {depth}\n{fixed}")
+        if name in ("a cylinder", "both sides, a port"):
+            want = 0.1 - math.sqrt(0.1 * 0.1 - 0.025 * 0.025)
+            ok(f"the depth of {name} is the sagitta", abs(depth - want) < 1e-15, f"{depth} {want}")
+
+
 def test_seat_inset_tier2():
     """The seat inset on a TIER-2 `revolve` host (opsem §5.4).
 
@@ -8041,6 +8091,7 @@ CASES = (
     test_parser,
     test_stamp_by_port,
     test_seat_inset,
+    test_seat_tangent_repairs,
     test_seat_inset_tier2,
     test_seat_approx_lint,
     test_surface_port_across_instance,
