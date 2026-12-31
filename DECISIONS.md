@@ -2232,7 +2232,7 @@ replacing the named set.
 (D5 DONE-with-residue: the chart interior sampler stays fixed, narrowed in
 `TECH_DEBT.md` rather than closed; D6 DONE; riders 1, 4, 5 stay open).
 
-**Renamed 2026-12-31 (RULED by Alex).** The names are `low`, `standard` and `high`, the same words as `aitna export glb --quality`.
+**Renamed 2026-12-31 (RULED by Alex).** The names are `low`, `standard` and `high`, the same words as `aitna export glb --geometry-detail`.
 They were `preview`, `standard` and `fine`. The text above has the old names.
 
 ## Tier-2 smooth-piece roots: exact isolation replaces the fixed `K = 16` split (2026-08-02)
@@ -6992,17 +6992,22 @@ refers to" (AF-311).
 - **Open:** as geometry (`map`, `∂`), `normal:` takes flat faces only, and a curved wall is an error. The same principle can give the whole
   wall there too.
 
-## The quality of an export is one error, and `standard` is what an export was (RULED 2026-12-31)
+## The detail of an export: geometry and textures are two options (RULED 2026-12-31)
 
-`aitna export glb --quality low|standard|high`. The design and the measurements are in
+The user: "I think we want to have separate geometry detail and texture detail export settings."
+`aitna export glb --geometry-detail` and `--texture-detail`, each `low|standard|high`. The first one was `--quality` for a day, in
+no release, so there is no alias. The design and the measurements are in
 [agent-plans/2026-12-31-export-quality.md](agent-plans/2026-12-31-export-quality.md).
 
-- **The error.** A facet of `low` is at most 0.02 % of the size of the model away from its curve, and one of `high` 0.005 %. `standard` is the
-  default and keeps the fixed counts, byte for byte. A count that the author wrote is form, and no quality changes it.
-- **The quality and the size of the textures are two options.** An automatic texture size reads the mesh, so `low` and `high` take the
-  sizes that `standard` chooses.
-- **A part that a quality would damage keeps `standard`,** and the report names it with the reason. Never a silent change.
-- **A contact of two parts counts when it is deeper than the error,** because the quality promises an error up to that. Two faces that come into one
+- **The geometry** is one error. A facet of `low` is at most 0.02 % of the size of the model away from its curve, and one of `high` 0.005 %. `standard` is the
+  default and keeps the fixed counts, byte for byte. A count that the author wrote is form, and no detail changes it.
+- **The textures** are one loss: the limit of `raster_budget.rs`, which a viewer sees in a view of 1500 pixels. `low` also lets a raster
+  be smaller than its first size. The budget of the file stays, and the report names each material that it holds back.
+- **Neither changes the other.** An automatic texture size reads the mesh, so the textures come from the mesh of `standard`.
+- **A size that the author gives goes first.** The detail chooses up to `--texture-size N`. With `--texel-size` there is nothing to choose, so
+  the two together are an error.
+- **A part that a geometry detail would damage keeps `standard`,** and the report names it with the reason. Never a silent change.
+- **A contact of two parts counts when it is deeper than the error,** because the detail promises an error up to that. Two faces that come into one
   plane flicker, so they count at each depth.
 
 ## A cut moves the outline of a face of the shape (RULED 2026-12-31)

@@ -6,6 +6,9 @@ count" are RULED (§1). The two numbers of R1 are RULED: they are two constants 
 This plan is Part 2 of [2026-12-28-engine-ready-export.md](2026-12-28-engine-ready-export.md). The rule that a form
 does not depend on its samples is in [2026-08-01-resolution-invariant-denotation.md](2026-08-01-resolution-invariant-denotation.md).
 
+**Renamed on the same day (RULED).** The user wants two settings: the detail of the geometry and the detail of the textures. So `--quality` is
+`--geometry-detail`, and it is what §1 to §9 say. `--texture-detail` is §10. The sections below keep the word "quality".
+
 ## 1. What is ruled
 
 - The names are `low`, `standard` and `high`, everywhere. `standard` is the default and is today's detail.
@@ -178,3 +181,15 @@ The whole export of one program on a quiet machine with 4 cores, with the DEFAUL
   export. In the browser there is one core, so the second pass adds its whole time there.
 - The test for flicker needs the exact plane of a triangle, which is slow. `review.rs::shared_faces` first drops each triangle whose plane no other part can
   share, with an interval round a number of the plane. On `speedway` this took the test from 21 s to 1 s.
+
+## 10. The detail of the textures
+
+**The rule.** The export measures the loss of each automatic raster of a solid pattern, in steps of 255 in a view where the model is
+1500 pixels long ([2026-12-29-raster-budget.md](2026-12-29-raster-budget.md)). A material takes a larger raster while it loses more than
+the limit. `standard` has the limit 5, as before. `low` and `high` have another limit, and the budget of the file stays.
+
+**`low` needs one more step.** The first size of a raster comes from the texels of one repeat of the pattern, up to 1024 px, and it does not read
+the loss. With a larger limit alone, `low` drops the growth and no more. So `low` also halves the first size, down to 256 px, while the
+loss is inside the limit.
+
+**What it does not change:** a pattern that repeats along a surface (`uv: chart`), whose loss nobody measures, and a picture of the author.

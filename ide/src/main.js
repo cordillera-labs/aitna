@@ -1790,13 +1790,17 @@ async function downloadGlb(r, broken = null) {
   const lost = r.review?.failedImages?.length;
   const still = lostMotion(r.review).length;
   // a part that this quality would damage has the mesh of `standard`, and the visitor sees which
-  const same = r.review?.quality?.standard_parts || [];
-  const quality = r.review?.quality ? `, ${r.review.quality.name} quality` : "";
+  const same = r.review?.geometry?.standard_parts || [];
+  const textures = r.review?.textures;
+  const heldBack = textures ? r.review.heldBack : [];
+  const details = (r.review?.geometry ? `, ${r.review.geometry.name} geometry detail` : "")
+    + (textures ? `, ${textures} texture detail` : "");
   const count = (n, one) => `, ${n.toLocaleString("en")} ${one}${n === 1 ? "" : "s"}`;
   const draws = r.review?.merge ? count(r.review.merge.draws[1], "draw") : "";
   const triangles = r.review?.triangles ? count(r.review.triangles, "triangle") : "";
-  pill("pill-build", `exported ${stem}.glb${second} (${profile}${quality}${keys}${triangles}${draws})`
-    + (same.length ? `; at standard quality: ${same.map((p) => `${p.part} (${p.reason})`).join("; ")}` : "")
+  pill("pill-build", `exported ${stem}.glb${second} (${profile}${details}${keys}${triangles}${draws})`
+    + (same.length ? `; at standard geometry: ${same.map((p) => `${p.part} (${p.reason})`).join("; ")}` : "")
+    + (heldBack.length ? `; a limit holds back the textures of ${heldBack.join(", ")}` : "")
     + (lost ? ` WITHOUT ${lost} image(s)` : "")
     + (still ? " WITHOUT the exact motion" : ""), lost || still ? "warn" : "ok");
 }
@@ -4716,11 +4720,13 @@ function setExportTextureSize(size) {
   }
 }
 // The options of an export that take one word of the CLI, each with its default first:
-// - `--quality`: how near the mesh is to the exact curves. It does not change the textures, and the
-//   live view stays at `standard`;
-// - `--merge`: which parts share one mesh. The live view merges nothing.
+// - `--geometry-detail`: how near the mesh is to the exact curves;
+// - `--texture-detail`: how much of a pattern the textures may lose;
+// - `--merge`: which parts share one mesh.
+// The live view stays at `standard`, and merges nothing.
 const EXPORT_WORDS = {
-  quality: ["standard", "low", "high"],
+  geometry: ["standard", "low", "high"],
+  textures: ["standard", "low", "high"],
   merge: ["parts", "all", "none"],
 };
 const exportWords = {};
@@ -4859,7 +4865,7 @@ function setExportTargetLive(profile) {
 // error anywhere. A stale bundle must be impossible to miss, so the IDE reads
 // the module's own `version()` and the realize export's ARGUMENT COUNT at
 // start-up and states a mismatch in the build pill.
-const WASM_EXPECT = { version: "0.3.0", realizeArity: 10 };
+const WASM_EXPECT = { version: "0.3.0", realizeArity: 11 };
 
 // This bundle's own build id, baked in by `vite.config.js` (`define`) from
 // the git commit of HEAD at build time — plan §8, "Cache invalidation and
@@ -4909,17 +4915,17 @@ async function loadCore() {
 // visitor's export selection; the staged preview passes `three` explicitly,
 // because that is the profile the browser can honestly replay (STAGED_PROFILE).
 async function wasmRealize(source, path, overlays, target = exportTarget,
-                           { keys = PREVIEW_KEYS, client = buildClient, size, quality, merge } = {}) {
+                           { keys = PREVIEW_KEYS, client = buildClient, size, geometry, textures, merge } = {}) {
   if (wasmDisabled) return null;
   if (!client.worker) spawnClient(client);
   const r = await callWorker(client, {
-    op: "realize", source, path, params: paramVals, overlays, target, keys, size, quality, merge,
+    op: "realize", source, path, params: paramVals, overlays, target, keys, size, geometry, textures, merge,
   });
   if (!r.ok) return { failed: true, reason: r.error || "the realizer refused this build" };
   return { buf: r.buf, review: r.review, timings: r.timings || null };
 }
 
-// The build that an EXPORT writes: the key, texture, quality and merge options of the visitor, on a worker
+// The build that an EXPORT writes: the key, texture, detail and merge options of the visitor, on a worker
 // of its own. The staged preview shows this file too.
 const exportRealize = (source, path, overlays, target = exportTarget, keys = exportKeys) =>
   wasmRealize(source, path, overlays, target,

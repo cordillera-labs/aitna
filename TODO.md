@@ -30,7 +30,7 @@ Release 0.3.0 closes IR 8. The next incompatible change of the wire opens IR 9.
 **Rules of the landings.** CI starts only on a PR to `main` that has no conflict. Merge main into a
 stacked branch after each landing. A golden or a baseline moves only with a reason in the PR.
 
-## 2026-12-31 — the quality of an export (branch `feat/export-quality`)
+## 2026-12-31 — the detail of an export (branch `feat/two-details`)
 
 [agent-plans/2026-12-31-export-quality.md](agent-plans/2026-12-31-export-quality.md) has the design. The kernel, the CLI, the
 Blender names and the export panel of the editor are built.
