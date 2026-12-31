@@ -126,6 +126,7 @@ pub mod sdf;
 pub mod seat;
 /// The seat-decline side channel `I-SEAT-APPROX` reads.
 pub mod seat_declines;
+pub mod seeds;
 /// Face SELECTION on a realized mesh — the provenance id and the resolvers a
 /// `finish` target reads.
 pub mod select;

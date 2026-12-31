@@ -82,7 +82,7 @@ import * as ws from "./workspace.js";
 import * as share from "./share.js";
 import { slideTrack } from "../shared/slide.js";
 import { Explosion } from "../shared/explosion.js";
-import { ChangedParts, changedParts, shapesOf, worthGlow } from "../shared/changed-parts.js";
+import { ChangedParts, changedParts, shapesOf } from "../shared/changed-parts.js";
 import { BUSY_CSS, createBusy } from "../shared/busy.js";
 import xrayIcon from "./xray-hand.svg?raw";
 import { makeWorkerClient } from "./core-client.js";
@@ -5257,11 +5257,9 @@ function putOnScreen(built, { hash, final }) {
   renderedFinal = final;
   modelSphere = sphereOf(modelRoot);
   const names = before ? changedParts(before, partMeshes) : [];
-  if (worthGlow(names.length, partMeshes.size)) {
+  if (names.length) {
     moved.count = names.length;
     glow.show(names, partMeshes);
-  } else if (names.length) {
-    glow.clear();                    // nearly the whole model: the picture shows it
   } else if (glow.on) {
     glow.follow(partMeshes);
   }

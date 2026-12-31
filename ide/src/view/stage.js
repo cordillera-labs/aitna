@@ -14,7 +14,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { compileShaders } from "../../shared/cell-stage.js";
-import { ChangedParts, changedParts, shapesOf, worthGlow } from "../../shared/changed-parts.js";
+import { ChangedParts, changedParts, shapesOf } from "../../shared/changed-parts.js";
 import { dofsAt, ownersOf, poseAt, rigOf } from "../../shared/clip.js";
 import { jointLocal, matmul, partWorlds, sweepValue, translate } from "../../shared/pose.mjs";
 import { Explosion } from "../../shared/explosion.js";
@@ -219,8 +219,8 @@ export class View {
       model.changed = names.length;
       // The build with the motion follows the build of the same values, and it is no other change.
       if (this.glowing !== null && (!frozen || key === this.glowing)) this.glow.follow(parts);
-      else if (worthGlow(names.length, parts.size)) this.glow.show(names, parts);
-      else if (names.length || frozen) this.glow.clear();
+      else if (names.length) this.glow.show(names, parts);
+      else if (frozen) this.glow.clear();
       else this.glow.follow(parts);
       this.glowing = key;
     }
