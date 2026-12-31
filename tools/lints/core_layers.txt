@@ -7,7 +7,7 @@
 # is not needed any more is an error. A new entry needs a reason that says what must move.
 
 layer base: branch exact exact_field exact_real fmath hash png pyjson seat_declines signature_table source_text std_library timings token types vecnorm
-layer syntax: ast checker easing level lexer outline parser probe signatures signcall suppress units vocab
+layer syntax: ast checker depth easing level lexer outline parser probe signatures signcall suppress units vocab
 layer numbers: exactnum mat4 tape wire6
 layer form: curve detail exact2d geo geom pathmath rigmath shape_motion
 layer mesh: bevel bridge csg csg_store mass mesh region sdf select shade solidify
@@ -19,20 +19,15 @@ layer tools: edit ide link measure review rewrite synthesize
 # ---- a module uses a layer that builds on it
 anim -> realize            # `realize_part`: the bake of a clip makes the mesh of a part that changes its shape
 anim -> review             # `rail_scale_advisories`: the advisory on a rail belongs to the review, and the bake asks for it
-csg -> fn_memo             # `Quick`, a fast hash: it belongs beside `hash`
 csg -> hull                # `convex_hull` of points: it belongs in the layer `mesh`
-csg -> realize             # `boundary_loops_of` reads a mesh alone: it belongs in `mesh`
 edges -> realize           # `realize_in`: an edge selector makes the mesh of its operand
 geom -> loft               # the bounds of a rounded section: they belong in the layer `form`
-picks -> ide               # `pick_shape` finds the main shape of a program: it belongs in `ast`
-pieces -> review           # `rest_worlds`, the place of each part at rest: it belongs below both
 select -> realize          # `realize_in`: a face selector makes the mesh of its operand
 
 # ---- the modules of one layer that close a circle
-atlas -> texbake           # `Image`: the type belongs beside `png`
+atlas -> texbake           # the kernels of the patterns and the raster type: the atlas samples them for each texel
 chart -> loft              # the section of a rounded loft: `chart` reads its corners
 csg -> csg_store           # the store of results keeps the operands, and the boolean asks it
-decal -> finish            # the readers of a material (`is_texture`, `vec3`): they need a module of their own
 exactnum -> tape           # an operation on a traced number writes on the tape
 geo -> curve               # `sample_pieces`: a node of the geometry gives its points
 mesh -> shade              # `NormalField`: a mesh carries the rule of its normals
@@ -41,18 +36,13 @@ compile -> anim            # the compile reads the clocks and the clips of a sha
 compile -> dof_range       # the range of a joint formula
 compile -> eval            # the main call: the compile evaluates the body of a shape
 compile -> param_domain    # the domain of a param is checked in the compile
-dof_reach -> anim          # `Clock`, the name of an animated param: it belongs in `ast`
-dof_reach -> compile       # `Imports`: it belongs in `modules`
-dof_reach -> eval          # `stack_level`: it belongs below both
-eval -> anim               # `Clock`, as in `dof_reach`
-fn_memo -> eval            # `Val`, `FnDecl` and `stack_level`: the memo keeps values, so they need a module of their own
+eval -> anim               # `Clock`: the evaluator collects the clocks of the instances
+fn_memo -> eval            # `Val` and `FnDecl`: the memo keeps values, so they need a module of their own
 ir -> anim                 # `Clock` and `RawAnim`: the wire holds them
 modules -> picks           # `FilePicks`: the picks of an imported file
 picks -> compile           # `Params` and the value of an option: they belong in `param_domain` or below
 picks -> fn_defaults       # a pick in the default of a `fn` param
 picks -> sem               # `peel_transforms` and the readers of a finish: tree readers, they belong in `ast`
-sem -> anim                # the words of an ease: they belong in `easing`
-sem -> compile             # `part_names`
 sem -> param_domain        # the text and the faults of a domain
 sem -> relations           # the checker calls its own rules; `relations` reads helpers of `sem`
 sem -> seat_tangent        # as `relations`

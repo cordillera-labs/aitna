@@ -127,7 +127,7 @@ fn unit(a: Vec3) -> Option<Vec3> {
 impl Decal {
     /// The decal of a finish region: `rec` is its `decal` record, `mdef` its material.
     pub fn read(rec: &Value, mdef: &Value) -> Option<Decal> {
-        let v3 = |v: Option<&Value>| v.and_then(crate::finish::vec3);
+        let v3 = |v: Option<&Value>| v.and_then(crate::texbake::vec3);
         let mut marks: Vec<Mark> = Vec::new();
         for m in rec.get("marks")?.as_array()? {
             let num = |k: &str| m.get(k).and_then(Value::as_f64);
@@ -166,9 +166,9 @@ impl Decal {
         let bc = mdef.get("base_colour");
         Some(Decal {
             color: v3(bc).unwrap_or([0.8, 0.8, 0.8]),
-            tex: bc.filter(|v| crate::finish::is_texture(v)).cloned(),
+            tex: bc.filter(|v| crate::texbake::is_texture(v)).cloned(),
             mat: mdef.clone(),
-            mid: crate::finish::mat_identity(mdef),
+            mid: crate::ir::mat_identity(mdef),
             alpha: mdef.get("alpha").and_then(Value::as_f64).map_or(1.0, |a| a.clamp(0.0, 1.0)),
             marks,
             axis,
