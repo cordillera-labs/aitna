@@ -528,7 +528,7 @@ fn the_iris_hatch_opens_the_same_way() {
 fn the_editor_merges_as_the_command_does() {
     let editor = |merge: Option<&str>| {
         let (size, merge) = (Some(256), merge.map(str::to_string));
-        aitna_wasm::realize_glb_with_overlays(MACHINE, "machine.aitna", "", "{}", None, None, None, size, None, merge)
+        aitna_wasm::realize_glb_with_overlays(MACHINE, "machine.aitna", "", "{}", None, None, None, size, None, None, merge)
     };
     let plain = editor(None);
     let review = |out: &RealizeOut| serde_json::from_str::<Value>(&out.review()).unwrap();

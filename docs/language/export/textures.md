@@ -26,12 +26,19 @@ The export prints how much it used: `textures of solid patterns: 5 of 128 MB of 
 | option | what it does |
 |---|---|
 | none | each material gets the size that keeps its detail, inside a limit for the whole file |
+| `--texture-detail low` | smaller pictures and a smaller file: a game, a web page. A fine mark is softer in a close view |
+| `--texture-detail high` | larger pictures for the materials that lose the most, inside the same limit of the file |
 | `--texel-size 0.2mm` | the size of one point of the picture on the part. Write the unit |
-| `--texture-size 1024` | one size for all: 256, 512, 1024, 2048 or 4096 |
+| `--texture-size 1024` | the largest size of a picture: 256, 512, 1024, 2048 or 4096 |
 | `--target unity` | a lower limit for a game engine: also `unreal` and `godot` |
 
 ## Rules
 
+- **`--texture-detail` is `low`, `standard` or `high`,** as `--geometry-detail` is for the mesh. The two are separate. `standard` is the default.
+- The export names each material that wants a larger picture than the limit of the file gives.
+- With `--texture-size N`, the detail chooses each size up to N. `--texel-size` gives each size itself, so it and `--texture-detail` together are an error.
+- The detail changes the patterns that go through a solid. A pattern that repeats along a surface (`uv: chart`) and a picture (`image:`) keep their size.
+- The export panel of the editor has the same choice: **Texture detail**.
 - **A plain colour needs no picture.** Numbers in `base_colour:`, `metallic:` and `roughness:` cost nothing.
 - **The finest mark sets the size.** A `pitch:` of 1 mm on a table of 1 m needs a very large picture. Make the marks larger, or use them on a small part.
 - `W-TEX-DENSITY` says that the marks are finer than the picture. The message names the material.
