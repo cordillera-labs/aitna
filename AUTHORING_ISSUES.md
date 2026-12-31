@@ -8639,11 +8639,11 @@ The type of a vector now says which of its components have no fraction (`types.W
 **Found with it.** `inner(kind: h)` with `let h = 2.5` had no message for a param of a SHAPE. The count rule left each constant to the
 check of the domain, and that check does not follow a `let`. It now leaves only what that check reads.
 
-## AF-485 — the record of a copy has no arguments when the copy has a name
+## AF-485 — the record of a copy has no call when the copy has a name
 
 **Kind:** a difference between the kernels, in the overlay for the editor only · found by `nested_frames_probe` (2026-12-31)
 
-**STATUS — OPEN.** Pinned as `KNOWN` in `rust/aitna-core/tests/instance_records_equiv.rs`.
+**STATUS — FIXED (2026-12-31), Python.**
 
 ```aitna
 u = shape {
@@ -8656,32 +8656,33 @@ rec = shape {
 }
 ```
 
-The instance records (`spec/aitna_asset_ir.md`) give the callee and the arguments of each copy. For `of { u(w: 0.2) }` both
-kernels write `u` and `w = 0.2` for each copy. For `of { one }` Rust writes the same, and Python writes it for copy 0 alone:
-copy 1 has `callee: null` and no arguments. The geometry and the default wire are equal. Rust is right: a name does not change
-the result. Python evaluates the `let` when copy 0 reads it, and copy 1 takes the kept value, so no call runs while its record
-is open. The fix belongs in `aitna/instance_records.py`.
+Rust gave `callee: u` and `w = 0.2` for each copy, and Python gave them for copy 0 alone. Python keeps the value of a `let`, so the
+second copy ran no call. A named row, `let line = linear(…) of { … }`, lost more: the second part that reads `line` had no records at
+all. Now a kept `let` that holds instances of a shape runs again for its records when a collector is open (`Env._record_again`). The value,
+the material ids and the default wire do not change.
 
-## AF-486 — only the reference reports the pair of `chain_probe` that crosses at rest
+A named row of plain solids still has its records under the first part that reads it, in both kernels.
 
-**Kind:** a difference between the kernels in the review, tier `animation` · found by a full bake of the fixed set (2026-12-31)
+## AF-486 — two links that bend at rest go into each other, and the review measures too little
 
-**STATUS — OPEN.** Pinned as `rest-pose-clash` in `grammar_freeze/geo_review_equiv.py`.
+**Kind:** a report that is not made, in both kernels · found by a full bake of the test programs (2026-12-31)
 
-`chain_probe` turns three bars by 0, 0.2 and 0.4 with no `animate`. `W-CLASH` compares the pose at rest with the parts as drawn since
-AF-423. The reference reports `spine__1__bar` and `spine__2__bar` at 0.00974, and 0 as drawn. The Rust review reports nothing and says
-that the tier does not sweep the range. In the tier `mechanism` both kernels report both pairs.
+**STATUS — FIXED (2026-12-31), both kernels.** The rest pose takes its true depth.
 
-**Neither kernel is right.** By geometry the pairs overlap by 0.0084 and 0.0149, and the allowance of the tier is 0.0066, so both belong in
-the report. `overlap_depth` reads the corners and the midpoints of the pieces of an edge between its proper crossings. The bars share a base,
-so the diagonal of the end face crosses the other face exactly at an edge or a corner. Rust sees no proper crossing there and has no
-midpoint. Python has float32 noise there, and a midpoint at 0.0097 appears. With one bar moved by 13 mm to the side, Rust reports the pair too.
-A repair can take the true depth from `rest_depth`, which both kernels have. It changes the rule, so it can add reports on other models.
+`chain_probe` turns three bars by 0, 0.2 and 0.4. By geometry the pairs overlap by 0.0084 and 0.0149, and the allowance of the tier
+`animation` is 0.0066. Rust reported no pair, and Python reported the second one with 0.0097. `overlap_depth` reads the corners and the
+midpoints of the pieces of an edge between its proper crossings. The bars share a base, so the diagonal of the end face crosses the other
+face exactly at an edge. Rust saw no proper crossing there, and Python had float32 noise. With one bar moved by 13 mm to the side, Rust
+reported the second pair too.
 
-**Why no gate saw it.** The golden of this tier was older than the reference kernel: a change of the reference recorded new hashes with
-`--seed-cache` and did not bake this program. Two things prevent it now. Each row of a golden index has `baked`, the hash of the inputs
-that the golden was really baked from, and `--seed-cache` does not move it: `corpus.py --check` counts the rows where it is old. The
-daily run ignores the recorded hash of such a row and bakes the program.
+## AF-488 — only the Rust review reports that link 0 of `chain_tentacle` goes deeper into the root
+
+**Kind:** a difference between the kernels in `W-CLASH`, tier `animation` · older than AF-486, and pinned as `clash-cap-diagonal`
+
+**STATUS — OPEN.** Rust is right. `arm__0__link` and `root` overlap by 0.0400 at rest, and motion drives them to 0.0541. The allowance is
+0.0070. A pose in motion reads the midpoints of the diagonals of a mesh, and the kernels cut a cap into other triangles: Rust reads 0.0494,
+and Python 0.0443. AF-486 repaired the pose at rest alone. The exit is the true depth in motion too (TECH_DEBT, "`W-CLASH` reads a lower
+bound in motion"), and its cost for each pose is not measured.
 
 ## AF-459 — a layout of 0 marks paints one, and `linear(count: 0)` on a face makes one part
 
@@ -8913,7 +8914,7 @@ In this program the post is 1.8 mm from the edge of the block. The message gives
 
 ## AF-490 — `edges(s)` with no filter names the lines between the facets of a curved wall
 
-**Kind:** a selector that names the mesh and not the shape · both kernels · found with a lever at `--quality high` (2026-12-31)
+**Kind:** a selector that names the mesh and not the shape · both kernels · found with a lever at `--geometry-detail high` (2026-12-31)
 
 **STATUS — FIXED (2026-12-31),** DECISIONS "`edges(s)` names real edges only". No part of the corpus moves: the three programs that use an
 unfiltered `edges(s)` have flat faces only.
@@ -8928,7 +8929,7 @@ lever = shape {
 **What happens.** The round cuts each line between two facets of the hub. The part has 12,528 triangles, and `s |> round(0.004)` has 3,984.
 `edges.rs::raw_segments` drops those lines (`whole_edges`, AF-393) only when the selector has a filter.
 
-At `--quality high` the facets are too narrow for a cut on both sides. The kernel cut 2.181 mm there and folded a face, and its message said
+At `--geometry-detail high` the facets are too narrow for a cut on both sides. The kernel cut 2.181 mm there and folded a face, and its message said
 that 0.454 mm fits. Since AF-482 it builds the 0.454 mm with no fold. `round(0.004)` has its whole width at `high`. The export keeps the mesh
 of `standard` for this part, and says so.
 
@@ -8977,3 +8978,20 @@ one is this.
 grain, against R13 and R18, would change 25. Without a change of the law, Blender still needs a repair: it holds one point of the texture space for each vertex, so a
 face between two spaces is stretched.
 
+## AF-493 — the loss of a texture does not know that the surface is dark or behind glass
+
+**Kind:** a file that is larger than it must be · the export (`raster_budget::loss`) · 2026-12-31
+
+**STATUS — OPEN.** Found with `aitna export glb aitna/eval/programs/glass_paperweight.aitna --texture-detail high`.
+
+The export measures the detail that a viewer loses, and gives a larger raster to a material that loses much. The felt below the paperweight
+has a bump of 0.15 noise, and its raster loses 4.6 of 255 at 1024 px. So `high` gives it 2048 px, and the file goes from 2.3 to 9.4 MB. In a render, near
+or far, I find no difference: the felt is almost black, and it lies behind glass.
+
+- For a bump, the measure compares the light that a WHITE surface sends back. The base colour of the felt is 0.02, so the light that
+  differs is about 2 % of that.
+- The measure sees each surface with nothing in front of it.
+
+**Proposed fix.** Weigh the loss by what the surface can show. For a bump: the diffuse part times the luminance of the base colour, and the gloss as it is
+now. For a surface behind another part: times the transmission of what covers it from each of a few directions, which needs a
+ray for each point. The first one is a small change and answers this case. It also changes sizes at `standard`, so it needs a ruling and new pictures.

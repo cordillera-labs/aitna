@@ -1920,6 +1920,23 @@ def test_rest_clash():
 }""", "animation", absent=("W-CLASH",))
 
 
+# --- AF-486: two bars share a base, so the diagonal of the end face crosses the other face at an edge.
+ELBOW = """t = shape {{
+  part low = cube((0.1, 0.1, 0.3)) |> move(({side}, 0, -0.15))
+  part high = cube((0.1, 0.1, 0.3)) |> move((0, 0, 0.15))
+  joint flex = hinge high to:(axis(segment((0, 0, 0), (1, 0, 0)))) -> b: angle in 0..1 rest: {bend}
+}}"""
+
+
+def test_elbow_at_rest():
+    # the corner goes 0.0084 deep at 0.2 and 0.0036 at 0.08, and the allowance is 0.0066
+    for side in (0, 0.013):
+        check(f"rest pose: an elbow of 0.2, {side} to the side", ELBOW.format(side=side, bend=0.2),
+              "animation", present=("W-CLASH",))
+        check(f"rest pose: an elbow of 0.08, {side} to the side", ELBOW.format(side=side, bend=0.08),
+              "animation", absent=("W-CLASH",))
+
+
 # --- AF-419: `animate b` drives the param `b`, and not the joint whose DOF has that name.
 NAME_MIX = """t = shape {{
   param {param}: angle in 0..tau = 0
@@ -7566,6 +7583,7 @@ def main():
     test_param_with_the_name_of_a_dof()
     test_seat_line()
     test_rest_clash()
+    test_elbow_at_rest()
     test_instanced_idle_channel()
     test_export_once_clip()
     test_polygon_realizes()

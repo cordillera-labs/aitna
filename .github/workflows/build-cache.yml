@@ -71,8 +71,7 @@ jobs:
         run: python3 tools/ci/check_inputs.py
       - run: bash tools/ci/install-giwri.sh
       - name: The Python gate
-        run: >-
-          giwri invoke tools/ci/python-gate.toml --unlinked --entry kernel --entry rest --max-in-flight 4
+        run: python3 tools/ci/python_gate.py
       - uses: actions/cache/save@v4
         with:
           path: .giwri

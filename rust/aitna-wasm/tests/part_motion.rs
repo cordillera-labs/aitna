@@ -22,7 +22,7 @@ fn export(src: &str, params: &str, clips: Option<&str>) -> Glb {
 fn export_for(src: &str, params: &str, clips: Option<&str>, target: &str) -> Glb {
     let out = aitna_wasm::realize_glb_with_overlays(
         src, "s.aitna", params, "{}", clips.map(String::from), Some(target.into()), None, None,
-        None, None,
+        None, None, None,
     );
     let review: Value = serde_json::from_str(&out.review()).expect("a review");
     let b = out.glb();
