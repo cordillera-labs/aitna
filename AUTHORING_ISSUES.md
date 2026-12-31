@@ -9085,7 +9085,8 @@ The ribbon is not the cause. The same row is wrong on each face that has lengths
 A build has a pair of numbers for `(1, 0)` and for `1..0`. A rule of 2026-07-28 read both as a band. Each of the seven rows in the repo
 with a pair meant a step (RESEARCH, "A `Range` and a flat 2-tuple").
 
-**Programs that change:** `console` (the dials on the drum and the lamps on the lip) and `banked_racetrack` (the stripes and the lamps). They
+**Programs that change:** `console` (the dials on the drum and the lamps on the lip), its small copy `row_on_ribbon_probe`, and `banked_racetrack`
+(the stripes and the lamps). They
 have the numbers of their authors now, `gap: 0.09`. No program of the gallery and no example of the editor has such a row.
 The probe is `row_step_probe`.
 
