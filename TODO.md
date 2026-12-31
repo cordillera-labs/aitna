@@ -45,10 +45,9 @@ Blender names and the export panel of the editor are built.
 a frame, and `by:` is a hand-built frame or absent, so `I-SEAT-TANGENT` says nothing. Repair them the next time that somebody opens
 the file: `anchor root = planar(normal: (0, 0, -1)) on boom`, and `to: skin_chart at: (u, v)`. Check the turn of each pylon.
 
-QUEUED, after the two branches that make a bake faster: **`--texture-size 8192`**. The user: "if somebody wanted 8K for some reason, they could ask
-for it." The option ends at 4096 today. `N` stays the LARGEST size. The report names each material that got less than `N`, with the reason, and the
-budget of the file does not cut a size that the author gives. The browser refuses 8192 with a message when its memory cannot hold it, and
-never takes a smaller size in silence. Measure it on `bombe_chest`: the time, the memory of the process, the file and the graphics memory.
+NEXT, all RULED by the user on 2026-12-31, each a small branch: `--texture-size N` as an exact size, also for one material (`walnut=4096`) and up to 8192, with
+`--max-texture-size N` for the old meaning (`feat/texture-sizes`); `--texture-memory 64MB` as the budget of the whole model; the same options in the
+export panel of the editor.
 
 ## 2026-12-31 — the merge of an export (branch `feat/export-merge`)
 
