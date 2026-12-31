@@ -230,6 +230,7 @@ eval__programs__kitchen_rail.aitna ACCEPT
 eval__programs__kneeling_walker.aitna ACCEPT
 eval__programs__landing_halo.aitna ACCEPT
 eval__programs__lattice_launch_tower.aitna ACCEPT
+eval__programs__length_probe.aitna ACCEPT
 eval__programs__lib__fasteners.aitna ACCEPT
 eval__programs__lib__idles.aitna ACCEPT
 eval__programs__lib__materials.aitna ACCEPT

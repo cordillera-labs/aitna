@@ -2102,7 +2102,7 @@ circle's is 0.0714 % short of 2πr — `sin(π/48)/(π/48)`, measured 2026-08-02
 correcting the 0.14 % first written here). A wire-format change for travel paths and mount bases. And
 the §F.9 pattern for the two spots with no closed form (cubic arc length, the
 turn integral): fixed-NODE quadrature with normative constants — deterministic
-and source-pure.
+and source-pure. Since 2026-12-31 the arc length also splits a panel until its error is below a bound ("`length(path)`").
 
 **Survey, phases and open riders:**
 [agent-plans/2026-08-01-resolution-invariant-denotation.md](../agent-plans/2026-08-01-resolution-invariant-denotation.md)
@@ -7139,6 +7139,22 @@ bevels" (AF-482).
 - **With no room, the kernel builds the largest width that fits,** and the message names the place. Before, it built the width at which the
   first facet vanishes, and that was often under 1 % of the width.
 - **A clean cut goes before a wide one.** Where the old cut was wider but folded a face, the new one is narrower and has no fold.
+
+## `length(path)` is the arc length of ONE path (RULED 2026-12-31)
+
+The user: "use length(…) for curves", and "a wiggly catmull rom has a length that we want to be able to measure".
+
+- **The word is `length`.** `arc_length`, `arclength` and `len` give an error that names it.
+- **Each path has one,** and none is too complex. Where there is no closed form, the kernel integrates the exact curve until the error is
+  below 1e-12 of the length. The old rule had a fixed count of steps and no bound: a very sharp turn was wrong by 2e-6. `@ t` and the
+  charts use the same function, so a place on a path and its length agree. A value that was good before keeps its bits.
+- **No sum and no silent first one.** Several paths are an error, and so is a list: `length` does not count.
+- **An edge of a solid counts when its form is known without a mesh.** That is a box, and the rims of a `cyl` and a `cone`. A number from a
+  mesh would change with the realizer, and the two kernels would not agree. For another edge the author binds the path that makes it.
+- **The number is INEXACT** in the value layer. π and an integral are no numbers of the exact field, and one rule is simpler than a rule for
+  each kind of path.
+- **The arithmetic is in the crate `aitna-measure`** (the user: "the measurement functions feel like they deserve their own crate"). It takes
+  numbers and gives numbers. Its one dependency is `libm`, because the sine of an arc must have the same bits on each platform.
 
 ## `edges(s)` names real edges only (RULED 2026-12-31)
 

@@ -5269,6 +5269,11 @@ impl<'a> Env<'a> {
             }
             // `path(<axis>)` (`_call_path`): the line of an axis as a path to travel along,
             // from `pivot - dir/2` to `pivot + dir/2`. A segment is a path already.
+            // `length(<path>)`: the exact arc length (op-sem §3.7.1), an INEXACT number
+            "length" => {
+                let at = self.eval(arg(pos, 0, "length")?)?.geo()?;
+                Ok(Val::Num(Num::from(chart::path_or_edge_length(&at)?)))
+            }
             "path" => match self.eval(arg(pos, 0, "path")?)? {
                 Val::Axis { origin: o, dir: d } => Ok(segment_val(
                     std::array::from_fn(|k| o[k] - d[k] / 2.0),

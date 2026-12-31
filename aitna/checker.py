@@ -8701,6 +8701,12 @@ class Checker:
             self._check_transform_subject(e, h, t)
             for p in e.pos[1:]: self.infer(p)
             return t
+        if h == "length":
+            t = parg(0)
+            is_list = bool(e.pos) and isinstance(e.pos[0], (A.VecLit, A.ListLit))
+            if is_list or t.sort not in (PATH, "Any", EMPTY):
+                self.err("E-SORT", vocab.length_error(t.sort, is_list), e)
+            return T(DISTANCE)
         if h == "deg" or h in SCALAR_FNS:
             argts = [self.infer(p) for p in e.pos]
             for pt in argts:

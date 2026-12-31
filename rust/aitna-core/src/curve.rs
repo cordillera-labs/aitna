@@ -10,17 +10,7 @@
 //! arc-length parameter `@ t`, and the extremes of a linear functional — all
 //! from the pieces, none from the samples.
 //!
-//! Three closed forms and one quadrature:
-//!
-//!   Line     L = |b − a|                                (`vecnorm::dist3`)
-//!   Arc      L = radius · |a1 − a0| for a circle (u, v orthonormal). An uneven
-//!            scale makes an ellipse of it, whose u and v are not: quadrature
-//!   QuadBez  the log/sqrt closed form below, with two exact degenerate
-//!            branches selected by componentwise-zero predicates (no epsilon)
-//!   Cubic    no closed form — composite Gauss-Legendre, 5 nodes per panel,
-//!            `CUBIC_PANELS` panels, no early exit. The 5-node constants are
-//!            DERIVED from integer literals and `sqrt` (never transcribed), so
-//!            the two front ends cannot drift on a pasted digit.
+//! The arithmetic of ONE piece is in the crate `aitna-measure`. This module reads whole paths.
 //!
 //! Pieces are LOCAL to the value; the transform above them stays a `Mat4`
 //! carried alongside (`chart::geo_path_pieces` returns the pair). This module

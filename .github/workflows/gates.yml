@@ -148,8 +148,8 @@ jobs:
         # runs the test files together: `cargo test` runs one after the other, and a few
         # of them are one long test. It has no doc tests.
         run: |
-          cargo nextest run --cargo-profile ci --locked --no-fail-fast -p aitna-core
-          cargo test --profile ci --locked --doc -p aitna-core
+          cargo nextest run --cargo-profile ci --locked --no-fail-fast -p aitna-core -p aitna-measure
+          cargo test --profile ci --locked --doc -p aitna-core -p aitna-measure
       - name: Clippy
         if: always()
         working-directory: rust

@@ -33,8 +33,37 @@ fn dl_fast_sum(a: f64, b: f64) -> Dl {
 fn dl_mul(x: f64, y: f64) -> Dl {
     // Algorithm 3.5 — error-free product via fma.
     let z = x * y;
-    let zz = x.mul_add(y, -z);
+    // wasm has no fma, and the one in software is slow
+    let zz = if cfg!(target_arch = "wasm32") { product_error(x, y, z) } else { x.mul_add(y, -z) };
     Dl { hi: z, lo: zz }
+}
+
+/// `fma(x, y, -z)` for `z = x * y`: the error of the product, with the same bits.
+///
+/// Dekker's product with the split of Veltkamp finds the error exactly when the split does not
+/// overflow (`|x|, |y| < 2^996`), the product does not, and no term of the error is below the smallest
+/// number (`|z| >= 2^-968`). The test here asks for more: 2^900 and 2^-900. A zero factor has no error. All
+/// else, with each infinity and NaN, takes the fma. [`vector_norm`] scales its numbers to at most 1, so only a
+/// component below 2^-450 of the largest one gets there.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+#[inline]
+fn product_error(x: f64, y: f64, z: f64) -> f64 {
+    const BIG: f64 = f64::from_bits((1023 + 900) << 52);
+    const SMALL: f64 = f64::from_bits((1023 - 900) << 52);
+    if !(x.abs() < BIG && y.abs() < BIG && z.abs() < BIG && z.abs() > SMALL) {
+        if (x == 0.0 && y.is_finite()) || (y == 0.0 && x.is_finite()) {
+            return 0.0;
+        }
+        return x.mul_add(y, -z);
+    }
+    let split = |a: f64| {
+        let c = 134_217_729.0 * a; // 2^27 + 1
+        let hi = c - (c - a);
+        (hi, a - hi)
+    };
+    let ((xh, xl), (yh, yl)) = (split(x), split(y));
+    // the fma gives +0 for an exact product, so the last sum takes the sign from a -0
+    (xl * yl - (((z - xh * yh) - xl * yh) - xh * yl)) + 0.0
 }
 
 /// `frexp`: x = m · 2^e, m ∈ [0.5, 1).
@@ -165,6 +194,56 @@ pub fn sum(vals: impl Iterator<Item = f64>) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The bits of the fma, for each pair of exponents, for full and for short fractions, and for the
+    /// numbers at the ends of the format.
+    #[test]
+    fn the_product_error_is_the_fma() {
+        let mut seed = 1u64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let same = |x: f64, y: f64| {
+            let z = x * y;
+            let (want, got) = (x.mul_add(y, -z), product_error(x, y, z));
+            assert!(want.to_bits() == got.to_bits() || (want.is_nan() && got.is_nan()), "{x:e} * {y:e}: {want:e} {got:e}");
+        };
+        // any bits at all: this has the infinities, the NaN and the subnormal numbers too
+        for _ in 0..3_000_000 {
+            same(f64::from_bits(next()), f64::from_bits(next()));
+        }
+        // the range of `vector_norm`, with a short fraction in one number of four
+        for _ in 0..3_000_000 {
+            let mut one = || {
+                let (bits, cut) = (next(), next());
+                let short = if cut & 3 == 0 { !0 << ((cut >> 8) % 52) } else { !0 };
+                f64::from_bits((bits & (1 << 63)) | ((1022 - (cut >> 16) % 60) << 52) | (bits & short & ((1 << 52) - 1)))
+            };
+            let (x, y) = (one(), one());
+            same(x, y);
+            same(x, x);
+            same(-x, x);
+        }
+        let ends = [
+            0.0, 1.0, 1.0 - f64::EPSILON / 2.0, 1.0 + f64::EPSILON, 134_217_729.0, f64::MAX, f64::MIN_POSITIVE,
+            f64::from_bits(1), f64::from_bits((1 << 52) - 1), f64::INFINITY, f64::NAN, 1e300, 1e-300, 1e154, 1e-154,
+        ];
+        // each power of two next to the limits of the function, and its neighbours
+        let powers = [-1074, -1022, -969, -968, -901, -900, -899, -484, -450, 449, 450, 484, 899, 900, 901, 995, 996, 1023];
+        let near = |k: i32| {
+            let b = ldexp_one(k).to_bits();
+            [b.saturating_sub(1), b, b + 1].map(f64::from_bits)
+        };
+        let all: Vec<f64> = ends.into_iter().chain(powers.into_iter().flat_map(near)).flat_map(|v| [v, -v]).collect();
+        for &x in &all {
+            for &y in &all {
+                same(x, y);
+            }
+        }
+    }
 
     /// GATE (run BEFORE building the sweep charts on it): `vector_norm` reproduces
     /// CPython 3.12 `math.dist`/`math.hypot` to 0 ULP over 51 mixed geometry-range +

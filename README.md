@@ -291,7 +291,7 @@ aitna export glb aitna/eval/programs/tower_crane.aitna --keys 48 -o tower_crane.
 
 ## What's Here
 
-* `rust/` — Pure-Rust workspace (`aitna-core`, `aitna-cli`, `aitna-wasm`) with native GLB exporter and procedural texture baker
+* `rust/` — Pure-Rust workspace (`aitna-core`, `aitna-measure`, `aitna-cli`, `aitna-wasm`) with native GLB exporter and procedural texture baker
 * `ide/` — Static browser studio (`aitna-wasm`) with live `Variants` + `LOCK IN` workflow
 * `docs/language/` — The language, one small page for each subject, with a picture and a program to copy. Start at its [index](docs/language/index.md)
 * `spec/` — Normative language specification, operational semantics, IR contract, and agent-facing [`aitna_cheatsheet.md`](spec/aitna_cheatsheet.md)

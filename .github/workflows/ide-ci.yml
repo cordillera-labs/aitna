@@ -6,6 +6,7 @@ on:
       - 'ide/**'
       - 'rust/aitna-wasm/**'
       - 'rust/aitna-core/**'
+      - 'rust/aitna-measure/**'
       - 'rust/Cargo.lock'
       - 'aitna/bpy/evaluator.py'
       - '.github/workflows/ide-ci.yml'

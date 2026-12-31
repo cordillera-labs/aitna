@@ -964,6 +964,124 @@ fn exact_or_sampled_length(geo: &Geo, pts: &[V3]) -> f64 {
     neumaier_sum(pts.windows(2).map(|w| dist3(w[0], w[1])))
 }
 
+const LENGTH_NO_EDGE: &str = "E-CAP: `length` found no edge: the two faces do not meet";
+const LENGTH_UNKNOWN: &str =
+    "E-CAP: `length` knows the edges of a box, and the rims of a `cyl` or a `cone`. This edge is another one, so \
+     its length is not known before the solid is built. Bind the path that makes the edge, `let rim: Path = …`, \
+     and use it for the solid and for `length(rim)`";
+
+const LENGTH_RING: &str = "E-SORT: `length` is the arc length of ONE path, and the rim of an `annulus` is two circles. \
+                           Measure one of them: `length(circle(r))`";
+
+fn length_many(n: usize) -> String {
+    format!(
+        "E-SORT: `length` is the arc length of ONE path, and these are {n}. For one edge of a solid, name its two \
+         faces: `length((∂ top) ∩ (∂ front))`"
+    )
+}
+
+/// `length(geo)`: the arc length of a path, or of an edge of a solid whose form is known
+/// exactly (`chart.py::path_or_edge_length`).
+pub(crate) fn path_or_edge_length(geo: &Geo) -> Result<f64, String> {
+    if matches!(geo, Geo::Edges { .. }) {
+        return edge_length(geo);
+    }
+    let (base, mat) = peel_xf(geo);
+    if let Geo::Prim { kind, params, .. } = base {
+        if kind == "annulus" {
+            return Err(LENGTH_RING.into());
+        }
+        if kind == "polygon" {
+            let at = |p: &Value| [p[0].as_f64().unwrap_or(0.0), p[1].as_f64().unwrap_or(0.0), 0.0];
+            let pts: Vec<V3> =
+                params["pts"].as_array().into_iter().flatten().map(|p| mat.xform_point(at(p))).collect();
+            return Ok(around(&pts));
+        }
+    }
+    curve::path_length(geo_path_pieces(geo)).ok_or_else(|| LENGTH_UNKNOWN.into())
+}
+
+/// The length of the closed polyline through `pts`.
+fn around(pts: &[V3]) -> f64 {
+    neumaier_sum((0..pts.len()).map(|i| dist3(pts[i], pts[(i + 1) % pts.len()])))
+}
+
+enum Rim {
+    Corners([V3; 4]),
+    Circle(Piece, Mat4),
+}
+
+fn edge_length(e: &Geo) -> Result<f64, String> {
+    let Geo::Edges { child, by, other, index, span, .. } = e else { return Err(LENGTH_UNKNOWN.into()) };
+    if !matches!(by.as_str(), "boundary" | "shared") || index.is_some() {
+        let n = if index.is_some() { 1 } else { crate::edges::edges_paths(e, &Mat4::IDENT)?.len() };
+        return Err(if n == 1 { LENGTH_UNKNOWN.into() } else { length_many(n) });
+    }
+    let whole = if by == "boundary" {
+        match rim(e, span.is_some()).ok_or(LENGTH_UNKNOWN)? {
+            Rim::Corners(c) => around(&c),
+            Rim::Circle(pc, mat) => curve::path_length(Some((vec![pc], mat))).ok_or(LENGTH_UNKNOWN)?,
+        }
+    } else {
+        let one = |x: &Option<Box<Geo>>| x.as_deref().and_then(|x| rim(x, false));
+        let (Some(Rim::Corners(a)), Some(Rim::Corners(b))) = (one(child), one(other)) else {
+            return Err(LENGTH_UNKNOWN.into());
+        };
+        let near = 1e-9 * a.iter().chain(&b).flatten().fold(0.0f64, |m, c| m.max(c.abs()));
+        let both: Vec<V3> = a.into_iter().filter(|p| b.iter().any(|q| dist3(*p, *q) <= near)).collect();
+        match both[..] {
+            [p, q] => dist3(p, q),
+            [] | [_] => return Err(LENGTH_NO_EDGE.into()),
+            _ => return Err(LENGTH_UNKNOWN.into()),
+        }
+    };
+    Ok(span.map_or(whole, |[from, to]| whole * (to - from).abs()))
+}
+
+/// The rim of a flat face of a box, a `cyl` or a `cone`. `None` for each other face, and for a
+/// part of an edge unless `part`.
+fn rim(e: &Geo, part: bool) -> Option<Rim> {
+    let Geo::Edges { child: Some(sel), by, index: None, span, .. } = e else { return None };
+    let Geo::SurfaceSel { kind, host: Some(host), params } = &**sel else { return None };
+    if by != "boundary" || kind != "planar" || (span.is_some() && !part) {
+        return None;
+    }
+    let (mut base, mut mat) = (&**host, Mat4::IDENT);
+    while let Geo::Xf { mat: m, child: Some(c), .. } = base {
+        (base, mat) = (c, mat.matmul(&as_mat4(m)));
+    }
+    let Geo::Prim { kind, params: q, .. } = base else { return None };
+    if kind == "box" {
+        let ch = surface_chart(sel);
+        return ch.charted.then(|| {
+            Rim::Corners([(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)].map(|(u, v)| ch.sample(u, v).0))
+        });
+    }
+    let n = match params.get("normal").filter(|n| !n.is_null()) {
+        Some(n) => norm(std::array::from_fn(|k| n[k].as_f64().unwrap_or(0.0))),
+        None => [0.0, 0.0, 1.0],
+    };
+    let r = match kind.as_str() {
+        "cyl" => "r",
+        "cone" if n[2] > 0.0 => "r1",
+        "cone" => "r0",
+        _ => return None,
+    };
+    if n[0].abs() > 1e-6 || n[1].abs() > 1e-6 {
+        return None;
+    }
+    let z = 0.5 * geom_param(q, "h", 0.0) * if n[2] > 0.0 { 1.0 } else { -1.0 };
+    let circle = Piece::Arc {
+        center: [0.0, 0.0, z],
+        radius: geom_param(q, r, 0.0),
+        a0: 0.0,
+        a1: 2.0 * std::f64::consts::PI,
+        u: [1.0, 0.0, 0.0],
+        v: [0.0, 1.0, 0.0],
+    };
+    Some(Rim::Circle(circle, mat))
+}
+
 /// `_meridian_exact` (`chart.py`): the exact meridian read of a revolve
 /// profile: `(length, (rmin, rmax), (zmin, zmax))`, or `None` when the
 /// profile is not a meridian this phase can read exactly.

@@ -25,13 +25,10 @@ pub enum Piece {
     Cubic { c0: [f64; 3], c1: [f64; 3], c2: [f64; 3], c3: [f64; 3], end: [f64; 3] },
 }
 
-/// Composite Gauss-Legendre panel count for a Cubic's arc length — spec
-/// §3.7.1, measured 2026-08-02 over the 107 distinct cubic pieces the corpus
-/// evaluates (worst relative error 3.5e-12 at K=24).
+/// The panels of the composite Gauss-Legendre rule for the arc length of a cubic, before a split.
 const CUBIC_PANELS: usize = 24;
 
-/// The same rule for an `Arc` that is an ellipse, over its whole span. The worst relative
-/// error of a full turn is below 1e-12 up to an aspect of 4, 2.4e-10 at 10 and 1.1e-7 at 30.
+/// The same for an `Arc` that is an ellipse, over its whole span.
 const ELLIPSE_PANELS: usize = 48;
 
 /// The error that the arc length of one piece can have, as a part of that length, and the
@@ -341,6 +338,11 @@ pub fn at_length(pc: &Piece, s: f64, length: f64) -> f64 {
         if !(lo <= nt && nt <= hi) {
             nt = 0.5 * (lo + hi);
         }
+        // The same bits: the next step reads this `t`, so it finds the same `f` and `d` and sets the
+        // same end of the bracket to the value that it has. Then it gives this `nt` again.
+        if nt.to_bits() == t.to_bits() {
+            return t;
+        }
         t = nt;
     }
     t
@@ -380,8 +382,8 @@ mod tests {
     fn a_wiggly_catmull_rom_has_its_length() {
         // the four pieces through (0,0,0), (1,2,0), (2,-1,1), (3,2,0), (1,1,3)
         let row = |c1, c2, c3, l| near(Piece::Cubic { c0: O, c1, c2, c3, end: O }, l);
-        row([0.5, 1.0, 0.0], [1.0, 4.5, -0.5], [-0.5, -3.5, 0.5], 2.324_656_360_091_360_8);
-        row([1.0, -0.5, 0.5], [0.0, -8.0, 2.0], [0.0, 5.5, -1.5], 3.364_950_400_521_808_9);
+        row([0.5, 1.0, 0.0], [1.0, 4.5, -0.5], [-0.5, -3.5, 0.5], 2.324_656_360_091_361);
+        row([1.0, -0.5, 0.5], [0.0, -8.0, 2.0], [0.0, 5.5, -1.5], 3.364_950_400_521_809);
         row([1.0, 0.0, 0.0], [1.5, 8.0, -4.0], [-1.5, -5.0, 3.0], 3.436_392_897_747_488_5);
         row([-0.5, 1.0, 1.0], [-4.0, -4.5, 5.5], [2.5, 2.5, -3.5], 3.791_131_292_350_525);
     }
@@ -402,7 +404,7 @@ mod tests {
     #[test]
     fn an_ellipse_and_a_quadratic_have_their_lengths() {
         let ellipse = |a: f64| Piece::Arc { center: O, radius: 1.0, a0: 0.0, a1: TAU, u: [a, 0.0, 0.0], v: Y };
-        near(ellipse(10.0), 40.639_741_801_008_957);
+        near(ellipse(10.0), 40.639_741_801_008_96);
         near(ellipse(1000.0), 4_000.015_588_104_688);
         near(Piece::QuadBez { p0: O, p1: [1.0, 0.25, 0.0], p2: [1.5, 2.5, 0.0] }, 3.048_918_807_954_594);
         // there and back on one line
