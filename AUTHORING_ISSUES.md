@@ -8760,7 +8760,9 @@ parts that move. One compile could give those poses at all keys too, because eac
 
 **Kind:** a small jump in a showcase model · found with the count of loops that end in another pose (2026-12-31)
 
-**STATUS — OPEN.** The user looks at a showcase model before it changes, so the model is as it was.
+**STATUS — FIXED on `fix/gearbox-rollers`, approved by the user (2026-12-31).** The planet takes `ring_teeth`, and the pace of the rollers is the
+nearest whole number of places. All 25 choices of the counts close exactly in both kernels. The speed is at most 1.8 % away from a roller that does
+not slip (3 planets with 25 teeth), and the review finds no new contact.
 
 The clip of 24 s repeats. The gears land on whole teeth, and nobody sees the repeat. The 17 rollers of each planet land 0.08 of a roller pitch
 away from their first place: **2.3 mm** at the default counts. `joint cage` turns by `-turn * 5 / 12`.
