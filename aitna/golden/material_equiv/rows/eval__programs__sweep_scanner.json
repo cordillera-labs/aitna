@@ -1,0 +1,8 @@
+{
+  "baked": "1953c5f3b9737ec9:cad3d7c2952b09920429a8490a5ea8cc1e861299b289fbd9e97b3542d7be77b8",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "cad3d7c2952b09920429a8490a5ea8cc1e861299b289fbd9e97b3542d7be77b8",
+  "rel": "aitna/eval/programs/sweep_scanner.aitna"
+}

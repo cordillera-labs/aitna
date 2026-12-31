@@ -1,0 +1,8 @@
+{
+  "baked": "249a44106338c8d9:961be21b67c7150739f275d4f9f526ab0c401fcb8d28b6317f974b0d38e3f289",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "961be21b67c7150739f275d4f9f526ab0c401fcb8d28b6317f974b0d38e3f289",
+  "rel": "aitna/eval/programs/fuel_depot.aitna"
+}

@@ -1,0 +1,8 @@
+{
+  "baked": "249a44106338c8d9:cd091fd9d0aa4f1264d59625ef5c6525fcce2912d09fe59d9cc194b97767bc34",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "cd091fd9d0aa4f1264d59625ef5c6525fcce2912d09fe59d9cc194b97767bc34",
+  "rel": "aitna/eval/programs/galvanized_pipe.aitna"
+}
