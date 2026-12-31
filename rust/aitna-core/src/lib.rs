@@ -96,6 +96,8 @@ pub mod mass;
 pub mod mesh;
 pub mod pieces;
 pub mod mat4;
+/// Where the parts of a model are: `aitna measure`.
+pub mod measure;
 pub mod modules;
 /// The IDE's authored-structure tree (`/api/outline`) — the structure pane and
 /// the shape list, read off the parse tree's spans.
