@@ -279,8 +279,16 @@ def gen_program(rng):
     # one shape def with random body
     body_names = list(NAMES)
     nbody = rng.randrange(1, 6)
-    stmts.append(A.ShapeDef(name=pick(rng, HEADS),
-                            body=[gen_shape_stmt(rng, depth, body_names) for _ in range(nbody)]))
+    body = [gen_shape_stmt(rng, depth, body_names) for _ in range(nbody)]
+    clip = None                          # a run of `animate` lines can stand in a `clip`
+    for i, s in enumerate(body, 1):
+        if isinstance(s, A.AnimateStmt) and rng.random() < 0.6:
+            if clip is None or rng.random() < 0.3:
+                clip = (pick(rng, NAMES), (i, 0))
+            s.clip, s.clip_at = clip
+        else:
+            clip = None
+    stmts.append(A.ShapeDef(name=pick(rng, HEADS), body=body))
     return stmts
 
 

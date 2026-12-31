@@ -94,8 +94,30 @@ pub struct Channel {
     pub period: Option<f64>,
     /// The evaluated shaping curve, or `None` for no `ease:`.
     pub ease: Option<Ease>,
+    /// The clip of the program that holds the line.
+    pub clip: Option<ClipOf>,
     /// It moves the node of a part that no joint moves ([`part_plan`]).
     pub carries: bool,
+}
+
+impl Channel {
+    /// What tells two channels apart: one joint can have a line in each of two clips.
+    fn key(&self) -> (String, Option<String>) {
+        (self.name.clone(), self.clip.as_ref().map(|c| c.name.clone()))
+    }
+}
+
+/// The channels of one clip ([`Channel::key`]).
+type Members = BTreeSet<(String, Option<String>)>;
+
+/// A clip of the program, with the time that ALL its lines give it. A line that moves no node is
+/// one of them, so the parts of a clip that go into a file in two ways have one length.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClipOf {
+    /// `gripper__grab` for the clip `grab` of the instance `gripper`.
+    pub name: String,
+    pub t: Option<f64>,
+    pub once: bool,
 }
 
 /// The `aitna anim --json` record for one asset.
@@ -509,7 +531,9 @@ pub(crate) struct RawAnim {
     pub(crate) mode: String,
     pub(crate) domain: Option<(f64, f64)>,
     pub(crate) period: Option<f64>,
-    ease: Option<Ease>,
+    pub(crate) ease: Option<Ease>,
+    /// The path of the clip that holds the line: the instances from the root, and its name.
+    pub(crate) clip: Option<Vec<String>>,
 }
 
 /// The joint that `animate name` drives directly, or `None`: a joint comes first, then a
@@ -545,7 +569,7 @@ pub(crate) fn animated_joint(body: &[Stmt], name: &str) -> Option<String> {
 pub(crate) fn shape_animations(body: &[Stmt], env: &mut Env) -> Vec<RawAnim> {
     let mut out = Vec::new();
     for st in body {
-        let StmtKind::Animate { name, domain, mode, period, rate, ease } = &st.kind else {
+        let StmtKind::Animate { name, domain, mode, period, rate, ease, clip } = &st.kind else {
             continue;
         };
         let dom = crate::compile::domain_range_expr(domain.as_ref(), env);
@@ -571,6 +595,7 @@ pub(crate) fn shape_animations(body: &[Stmt], env: &mut Env) -> Vec<RawAnim> {
             domain: dom,
             period: period_v,
             ease: ease_v,
+            clip: clip.as_ref().map(|c| vec![c.name.clone()]),
         });
     }
     out
@@ -638,12 +663,46 @@ fn assembly_animations(body: &[Stmt], ir: &AssetIR) -> Vec<RawAnim> {
             _ => None,
         })
         .collect();
-    let stamp = |j: &JointNode| {
-        let a = &j.animate.as_ref()?.0;
-        (!own.contains(j.id.as_str()))
-            .then(|| RawAnim { name: j.id.clone(), domain: j.sweep(a.domain), ..(**a).clone() })
+    let stamps = |j: &'_ JointNode| -> Vec<RawAnim> {
+        let line = |s: &crate::ir::Stamp| RawAnim {
+            name: j.id.clone(),
+            domain: j.sweep(s.0.domain),
+            ..(*s.0).clone()
+        };
+        j.animate.iter().filter(|_| !own.contains(j.id.as_str())).map(line).collect()
     };
-    ir.joints.iter().filter_map(stamp).collect()
+    ir.joints.iter().flat_map(stamps).collect()
+}
+
+/// Refuse two clips with one name in the file: the instance `a` with a clip `b__c`, and its
+/// instance `b` with a clip `c`. The copies of one layout share the path of a clip, and they
+/// play together. Refuse too a clip of each of two instances that moves one clock: all instances
+/// of a shape share the clock, so a player cannot run the clip of one of them alone
+/// (`clips.py::one_clip_for_each_name`, `one_home_for_each_clock`).
+pub(crate) fn check_clip_paths(body: &[Stmt], joints: &[JointNode], clocks: &[Clock]) -> Result<(), String> {
+    let own = body.iter().filter_map(|s| match &s.kind {
+        StmtKind::Animate { clip: Some(c), .. } => Some(vec![c.name.clone()]),
+        _ => None,
+    });
+    let stamps = joints.iter().flat_map(|j| &j.animate).filter_map(|s| s.0.clip.clone());
+    let mut seen: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let moved = clocks.iter().filter_map(|c| c.line.0.clip.clone());
+    for path in own.chain(stamps).chain(moved) {
+        let name = path.join("__");
+        let first = seen.entry(name.clone()).or_insert_with(|| path.clone());
+        if *first != path {
+            return Err(crate::vocab::clip_twice(&name, first, &path));
+        }
+    }
+    let mut homes: HashMap<&str, &[String]> = HashMap::new();
+    for c in clocks {
+        let Some(path) = c.line.0.clip.as_deref() else { continue };
+        let first = *homes.entry(&c.name).or_insert(path);
+        if first[..first.len() - 1] != path[..path.len() - 1] {
+            return Err(crate::vocab::clip_of_two(&c.name, first, path));
+        }
+    }
+    Ok(())
 }
 
 /// A param that the shape of an instance animates, where the call gives it no value.
@@ -652,6 +711,8 @@ fn assembly_animations(body: &[Stmt], ir: &AssetIR) -> Vec<RawAnim> {
 /// motion: a clock is ONE channel of the assembly, at each depth. A compile gives it a
 /// value by its name, as it does for a param of the outermost shape. The joint of a copy
 /// has its line on the joint ([`JointNode::animate`]) and needs no clock.
+///
+/// A param that has a line in each of two clips is two clocks with one name.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Clock {
     /// `gun.flex`, or `arms.gun.flex` for the shape `gun` of an imported file `arms.aitna`.
@@ -676,6 +737,22 @@ impl Clock {
             Some(file) => format!("{file}.{own}.{param}"),
             None => format!("{own}.{param}"),
         }
+    }
+
+    /// What tells two clocks apart.
+    pub(crate) fn key(&self) -> (&str, Option<&[String]>) {
+        (&self.name, self.line.0.clip.as_deref())
+    }
+
+    /// The clock in the host of the instance `name`.
+    pub(crate) fn of_instance(self, name: &str) -> Clock {
+        Clock { line: self.line.of_instance(name), ..self }
+    }
+
+    /// Does the instance `name` of this shape add nothing to this clock? A line in a clip
+    /// belongs to its instance, and all instances share a line outside.
+    pub(crate) fn holds(&self, name: &str) -> bool {
+        self.line.0.clip.as_ref().is_none_or(|path| path.len() == 2 && path[0] == name)
     }
 
     /// No name of a param has a dot.
@@ -734,12 +811,14 @@ pub(crate) fn clocks_of(
 /// copy moves by itself.
 pub(crate) fn copy_channels(ir: &AssetIR) -> Option<serde_json::Value> {
     let row = |name: &str, a: &RawAnim, domain: Option<(f64, f64)>| {
-        serde_json::json!({ "name": name, "mode": a.mode, "domain": domain, "period": a.period })
+        let mut row = serde_json::json!({ "name": name, "mode": a.mode, "domain": domain, "period": a.period });
+        if let Some(path) = &a.clip {
+            row["clip"] = path.join("__").into();
+        }
+        row
     };
-    let joints = ir.joints.iter().filter(|j| j.id.contains("::")).filter_map(|j| {
-        let line = &j.animate.as_ref()?.0;
-        Some(row(&j.id, line, j.sweep(line.domain)))
-    });
+    let joints = ir.joints.iter().filter(|j| j.id.contains("::"));
+    let joints = joints.flat_map(|j| j.animate.iter().map(|s| row(&j.id, &s.0, j.sweep(s.0.domain))));
     let clocks = ir.clocks.iter().map(|c| row(&c.name, &c.line.0, c.domain));
     let channels: Vec<_> = joints.chain(clocks).collect();
     let params: BTreeMap<_, _> = ir.clocks.iter().map(|c| (&c.name, &c.param)).collect();
@@ -766,6 +845,7 @@ fn clock_channels(ir: &AssetIR) -> Vec<Channel> {
             meta,
             period: line.period,
             ease: line.ease.clone(),
+            clip: line.clip.as_ref().map(|p| ClipOf { name: p.join("__"), t: None, once: false }),
             carries: false,
         };
         let paint = (bucket == Bucket::Coupled && k.paints)
@@ -814,18 +894,13 @@ fn vec3_or_zero(v: &[f64]) -> [f64; 3] {
 
 /// Resolve every `animate` channel of `body` into its bucket + sweep metadata.
 ///
-/// `joints` are the joints of the assembly and `drivers` its
-/// `param → [joint]` fan-out, both off the compiled IR. `stamps` carries the
-/// instance-stamped channels ([`assembly_animations`]); a stamp whose name a
-/// DECLARED channel already covers is dropped, matching the reference's
+/// The lines of the instances come after the declared ones: those that move a joint
+/// ([`assembly_animations`]), and those that move a param ([`clock_channels`]). An instance's
+/// line whose name a DECLARED channel already covers is dropped, matching the reference's
 /// "channels declared here win" rule.
-fn resolve_channels(
-    body: &[Stmt],
-    env: &mut Env,
-    joints: &[JointNode],
-    drivers: &BTreeMap<String, Vec<String>>,
-    stamps: Vec<RawAnim>,
-) -> Vec<Channel> {
+fn resolve_channels(body: &[Stmt], env: &mut Env, ir: &AssetIR) -> Vec<Channel> {
+    let (joints, drivers) = (&ir.joints, &ir.drivers);
+    let stamps = assembly_animations(body, ir);
     let rig_names: BTreeSet<&str> = joints.iter().map(|j| j.id.as_str()).collect();
     let params = param_metas(body, env);
     let mats = material_drivers(body);
@@ -867,6 +942,7 @@ fn resolve_channels(
             meta,
             period: a.period,
             ease: a.ease,
+            clip: a.clip.map(|p| ClipOf { name: p.join("__"), t: None, once: false }),
             carries: false,
         };
         // One clock can turn an arm AND blink a lamp: a coupled channel that feeds
@@ -875,6 +951,23 @@ fn resolve_channels(
             .then(|| Channel { bucket: Bucket::Material, targets: Vec::new(), ..c.clone() });
         out.push(c);
         out.extend(blink);
+    }
+    out.extend(clock_channels(ir));
+    let named = |c: &Channel| c.clip.as_ref().map(|c| c.name.clone());
+    let names: BTreeSet<String> = out.iter().filter_map(named).collect();
+    for name in names {
+        let mut lines: Vec<&mut Channel> =
+            out.iter_mut().filter(|c| named(c).as_ref() == Some(&name)).collect();
+        // One `once` line makes the clip play one time. It ends with its longest `once` line,
+        // and a line that repeats runs until then. There a line with no period has its own.
+        if lines.iter().any(|c| plays_once(c)) {
+            lines.iter_mut().for_each(|c| c.period = c.period.or(Some(DEFAULT_PERIOD)));
+        }
+        let end = lines.iter().filter(|c| plays_once(c)).filter_map(|c| c.period).reduce(f64::max);
+        let t = end.or_else(|| loop_secs(&lines.iter().map(|c| &**c).collect::<Vec<_>>()));
+        for c in &mut lines {
+            c.clip = Some(ClipOf { name: name.clone(), t, once: end.is_some() });
+        }
     }
     out
 }
@@ -1350,7 +1443,7 @@ impl Motion {
     /// `ir` is the compile with `a.params`. `samples` is the size of a track and
     /// `keys` the size of the clip.
     pub fn new(a: &PhaseArgs<'_>, ir: &AssetIR, samples: usize, keys: KeyRate) -> Motion {
-        let channels = resolved_channels(a.body, a.program, a.base_dir, a.resolver, ir);
+        let channels = in_view(resolved_channels(a.body, a.program, a.base_dir, a.resolver, ir));
         let clips = clip_sets(&channels);
         let mut todo = Vec::new();
         let mut jumps = Vec::new();
@@ -1374,10 +1467,10 @@ impl Motion {
             if c.bucket == Bucket::Coupled {
                 let (t, once, n) = clips
                     .iter()
-                    .find(|(_, chans)| chans.iter().any(|m| m.name == c.name))
-                    .map_or((None, false, 1), |(_, chans)| {
-                        let (t, once) = clip_time(chans);
-                        (t, once, ClipSpan::of(chans).keys(keys))
+                    .find(|s| s.channels.iter().any(|m| m.key() == c.key()))
+                    .map_or((None, false, 1), |s| {
+                        let (t, once) = clip_time(&s.channels);
+                        (t, once, ClipSpan::of(&s.channels).keys(keys))
                     });
                 let cycles = clip_cycles(c, t, once);
                 values.extend(sample_channel_closed(c, cycles, n));
@@ -1425,7 +1518,7 @@ impl Motion {
         let mut channels = self.channels.clone();
         mark_carries(&mut channels, &plan);
         part_tables(&channels, &plan, self.samples, &self.memo)?;
-        for (_, timed) in clip_sets(&channels) {
+        for ClipSet { channels: timed, .. } in clip_sets(&channels) {
             let (t, once) = clip_time(&timed);
             let span = ClipSpan::of(&timed);
             // A clip with a rate looks for jumps first, so its keys come later.
@@ -1800,11 +1893,11 @@ fn part_plan(
             }
         }
     }
-    for (_, timed) in clip_sets(&all) {
+    for ClipSet { channels: timed, .. } in clip_sets(&all) {
         let mut reach: Vec<&str> = Vec::new();
         let mut shapes_only = true;
         for c in channels {
-            let here = timed.iter().any(|t| t.carries && t.name == c.name);
+            let here = timed.iter().any(|t| t.carries && t.key() == c.key());
             if !here || reach.contains(&c.name.as_str()) {
                 continue;
             }
@@ -2217,12 +2310,12 @@ fn part_bindings(timed: &[&Channel], t: Option<f64>, once: bool, line: &[Moment]
 /// The channels that move a node, or those of one clip.
 fn timed_channels<'c>(
     channels: &'c [Channel],
-    members: Option<&BTreeSet<String>>,
+    members: Option<&Members>,
 ) -> Vec<&'c Channel> {
     channels
         .iter()
         .filter(|c| matches!(c.bucket, Bucket::JointKeyed | Bucket::Coupled) || c.carries)
-        .filter(|c| members.is_none_or(|m| m.contains(&c.name)))
+        .filter(|c| members.is_none_or(|m| m.contains(&c.key())))
         .collect()
 }
 
@@ -2267,9 +2360,8 @@ pub fn bake(
     for (alias, m) in imports.iter() {
         env.add_import(alias, m);
     }
-    let stamps = assembly_animations(body, &ir);
-    let mut channels = resolve_channels(body, &mut env, &ir.joints, &ir.drivers, stamps);
-    channels.extend(clock_channels(&ir));
+    // One record has one line for a joint, so it holds what a view plays.
+    let channels = in_view(resolve_channels(body, &mut env, &ir));
 
     let mut buckets = Buckets::default();
     for c in &channels {
@@ -2546,7 +2638,7 @@ pub fn channel_tracks_shared(
     memo.learn(a, ir);
     let rest_map: HashMap<String, f64> =
         ir.joints.iter().map(|j| (j.id.clone(), j.rest)).collect();
-    let mut channels = resolved_channels(a.body, a.program, a.base_dir, a.resolver, ir);
+    let mut channels = in_view(resolved_channels(a.body, a.program, a.base_dir, a.resolver, ir));
     let plan = memo.with_parts(a, ir, |m| part_plan(a, &channels, KeyRate::Preview, m));
     mark_carries(&mut channels, &plan);
     let parts = memo.with_parts(a, ir, |m| part_tables(&channels, &plan, samples, m));
@@ -2778,10 +2870,10 @@ impl ClipSpan {
     /// when all of them play one time.
     fn of(channels: &[&Channel]) -> ClipSpan {
         let (t, once) = clip_time(channels);
-        // a channel that plays one time has no turning point that needs a key
+        // A clip that plays one time has its own keys at its corners ([`corners`]).
         let cycles = channels.iter().map(|c| {
             let cycles = if once { 1 } else { channel_cycles(c.period, t) };
-            (cycles, c.meta.mode.as_deref() == Some("pingpong"))
+            (cycles, !(once && c.clip.is_some()) && c.meta.mode.as_deref() == Some("pingpong"))
         });
         ClipSpan { duration: clip_duration(t), grid: rigmath::key_grid(cycles) }
     }
@@ -2810,18 +2902,155 @@ impl ClipSpan {
 /// The span of the first clip of [`clip_sets`], or `None` when no channel moves a
 /// joint: what an editor needs to state a key count before the export.
 fn loop_span(channels: &[Channel]) -> Option<ClipSpan> {
-    clip_sets(channels).first().map(|(_, chans)| ClipSpan::of(chans))
+    clip_sets(channels).first().map(|s| ClipSpan::of(&s.channels))
 }
 
 /// The clips of an asset with no `--clip` list, and the channels of each.
-fn clip_sets(channels: &[Channel]) -> Vec<(&'static str, Vec<&Channel>)> {
-    let (once, rest) = timed_channels(channels, None).into_iter().partition(|c| plays_once(c));
-    [("loop", rest), ("once", once)].into_iter().filter(|(_, c): &(_, Vec<_>)| !c.is_empty()).collect()
+///
+/// Each `clip NAME = { … }` of the program gives one, in the order of the program, and then
+/// each clip of an instance. The lines outside give `loop` and `once`, after the named ones.
+fn clip_sets(channels: &[Channel]) -> Vec<ClipSet<'_>> {
+    sets_of(timed_channels(channels, None))
+}
+
+/// One clip of a file, and its channels.
+struct ClipSet<'c> {
+    name: String,
+    /// The program names it. Else it is the `loop` or the `once` of the lines outside.
+    named: bool,
+    channels: Vec<&'c Channel>,
+}
+
+fn sets_of(channels: Vec<&Channel>) -> Vec<ClipSet<'_>> {
+    let mut sets: Vec<ClipSet<'_>> = Vec::new();
+    let (inside, outside): (Vec<&Channel>, Vec<&Channel>) =
+        channels.into_iter().partition(|c| c.clip.is_some());
+    for c in inside {
+        let name = c.clip.as_ref().map_or(String::new(), |c| c.name.clone());
+        match sets.iter_mut().find(|s| s.name == name) {
+            Some(s) => s.channels.push(c),
+            None => sets.push(ClipSet { name, named: true, channels: vec![c] }),
+        }
+    }
+    let (once, rest): (Vec<_>, Vec<_>) = outside.into_iter().partition(|c| plays_once(c));
+    for (name, channels) in [("loop", rest), ("once", once)] {
+        if !channels.is_empty() {
+            sets.push(ClipSet { name: name.to_string(), named: false, channels });
+        }
+    }
+    sets
+}
+
+/// The channels of a view that plays one thing: the first clip of the program, with the `loop`
+/// lines outside the clips. A program with no clip gives all its channels (`clips.py::view`).
+fn in_view(channels: Vec<Channel>) -> Vec<Channel> {
+    let Some(first) = channels.iter().find_map(|c| c.clip.as_ref()).map(|c| c.name.clone()) else {
+        return channels;
+    };
+    let shown = |c: &Channel| match &c.clip {
+        Some(clip) => clip.name == first,
+        None => !plays_once(c),
+    };
+    channels.into_iter().filter(shown).collect()
+}
+
+/// One channel of a [`Show`].
+pub(crate) struct Line<'c> {
+    pub(crate) channel: &'c Channel,
+    /// The cycles in one run of its clip.
+    cycles: f64,
+    /// The runs of its clip in the time of the show.
+    runs: f64,
+    /// The clip plays one time, and then the line holds its end.
+    once: bool,
+}
+
+impl Line<'_> {
+    /// The value at the share `u` of the show.
+    pub(crate) fn at(&self, u: f64) -> f64 {
+        let x = u * self.runs;
+        let ease = self.channel.ease.as_ref().map(|e| {
+            let f: &dyn Fn(f64) -> f64 = &**e;
+            f
+        });
+        let phase = if self.once { x.min(1.0) } else { x } * self.cycles;
+        rigmath::sweep_value(&self.channel.meta, phase, ease)
+    }
+
+    /// The whole cycles of the line in the show ([`rigmath::fair_count`]).
+    pub(crate) fn laps(&self) -> i64 {
+        (self.cycles * if self.once { self.runs.min(1.0) } else { self.runs }).ceil() as i64
+    }
+}
+
+/// What a player runs at the same time.
+pub(crate) struct Show<'c> {
+    /// The clip of the program, where it is one.
+    pub(crate) clip: Option<String>,
+    /// It plays one time, so its end is a pose too.
+    pub(crate) ends: bool,
+    pub(crate) lines: Vec<Line<'c>>,
+}
+
+/// The shows of an asset: each clip, one after the other, with the `loop` lines outside the
+/// clips under it. A program with no clip has one show, and all its channels are in it
+/// (`aitna/clips.py::shows` is the Python twin).
+///
+/// The review reads this list and the export writes [`clip_sets`], of the same function
+/// ([`sets_of`]), so the two have the same clips.
+pub(crate) fn shows<'c>(channels: Vec<&'c Channel>) -> Vec<Show<'c>> {
+    if channels.iter().all(|c| c.clip.is_none()) {
+        let t = loop_secs(&channels);
+        let line = |channel: &'c Channel| Line {
+            channel,
+            cycles: channel_cycles(channel.period, t) as f64,
+            runs: 1.0,
+            once: false,
+        };
+        return vec![Show { clip: None, ends: false, lines: channels.into_iter().map(line).collect() }];
+    }
+    let mut sets = sets_of(channels);
+    let under = sets.iter().position(|s| !s.named && s.name == "loop").map(|i| sets.remove(i));
+    if sets.is_empty() {
+        sets.extend(under);
+        return sets.iter().map(|s| show(s, None)).collect();
+    }
+    sets.iter().map(|s| show(s, under.as_ref())).collect()
+}
+
+/// The show of one clip, with the lines of `under` below it. It lasts until each of the two has
+/// run at least one time, and to a common end where the clip repeats.
+fn show<'c>(set: &ClipSet<'c>, under: Option<&ClipSet<'c>>) -> Show<'c> {
+    let time = |s: &ClipSet<'c>| {
+        let (t, once) = clip_time(&s.channels);
+        (t, once, clip_duration(t))
+    };
+    let own = time(set);
+    let all = match under.map(time) {
+        None => own.2,
+        Some(low) if own.1 => own.2.max(low.2),
+        Some(low) => rigmath::loop_timebase(&[own.2, low.2]).unwrap_or(own.2),
+    };
+    let mut lines = Vec::new();
+    for s in std::iter::once(set).chain(under) {
+        let (t, once, span) = time(s);
+        lines.extend(s.channels.iter().map(|&channel| Line {
+            channel,
+            cycles: clip_cycles(channel, t, once),
+            runs: all / span,
+            once,
+        }));
+    }
+    Show { clip: set.named.then(|| set.name.clone()), ends: own.1, lines }
 }
 
 /// The loop of a clip of `channels`, and `true` when the clip plays one time. That
 /// clip ends with its longest channel, and the others hold.
+/// A clip of the program knows its own time ([`ClipOf`]).
 fn clip_time(channels: &[&Channel]) -> (Option<f64>, bool) {
+    if let Some(clip) = channels.first().and_then(|c| c.clip.as_ref()) {
+        return (clip.t, clip.once);
+    }
     if !channels.is_empty() && channels.iter().all(|c| plays_once(c)) {
         (channels.iter().filter_map(|c| c.period).reduce(f64::max), true)
     } else {
@@ -3029,37 +3258,74 @@ pub fn bake_clips_shared(
     let ctx = part_ctx(a, ir, keys, memo);
     let mut frames = ctx.frames.clone();
     let sets = clip_sets(&ctx.channels);
-    if !sets.iter().any(|(name, _)| *name == "once") {
+    let named = sets.iter().any(|s| s.named);
+    let in_file = |name: &str| sets.iter().any(|s| s.named && s.name == name);
+    let names: BTreeSet<&str> =
+        ctx.channels.iter().filter_map(|c| c.clip.as_ref()).map(|c| c.name.as_str()).collect();
+    let empty: Vec<Advisory> = names
+        .into_iter()
+        .filter(|n| !in_file(n))
+        .map(|n| Advisory {
+            code: "W-ANIM-CLIP".into(),
+            channel: n.into(),
+            message: format!(
+                "the clip `{n}` moves no joint and no part, so the file has no animation with this name"
+            ),
+        })
+        .collect();
+    if !named && !sets.iter().any(|s| s.name == "once") {
         let mut clips = vec![bake_from_ctx(a, &ctx, &mut frames, "loop", None, keys, memo)?];
-        fit_shapes(a, &ctx, &mut clips, true, memo);
+        clips[0].advisories.extend(empty);
+        fit_shapes(a, &ctx, &mut clips, Together::All, memo);
         return Ok(clips);
     }
+    // The clip that a player starts together with each other one.
+    let under = sets.iter().position(|s| !s.named && s.name == "loop");
     let mut clips = Vec::new();
-    for (name, chans) in sets {
-        let members = chans.iter().map(|c| c.name.clone()).collect();
-        let mut clip = bake_from_ctx(a, &ctx, &mut frames, name, Some(&members), keys, memo)?;
-        // the other clip runs at the same time, so this one leaves its joints alone
-        clip.rest_hold.clear();
-        clip.parts_hold.clear();
+    for ClipSet { name, channels, .. } in &sets {
+        let members = channels.iter().map(|c| c.key()).collect();
+        clips.push(bake_from_ctx(a, &ctx, &mut frames, name, Some(&members), keys, memo)?);
+    }
+    let (joints, taken): (BTreeSet<String>, BTreeSet<String>) = match under {
+        Some(i) => (
+            clips[i].tracks.iter().map(|t| t.joint.clone()).collect(),
+            clips[i].parts.iter().map(|p| p.part.clone()).collect(),
+        ),
+        None => Default::default(),
+    };
+    let mut both: Vec<LostMotion> = Vec::new();
+    for (i, clip) in clips.iter_mut().enumerate() {
+        // `loop` runs at the same time, so each clip leaves its joints alone, and it leaves
+        // theirs. With no clip in the program, `once` runs with it and holds nothing.
+        clip.rest_hold.retain(|t| named && Some(i) != under && !joints.contains(&t.joint));
+        clip.parts_hold.retain(|p| named && Some(i) != under && !taken.contains(&p.part));
+        if Some(i) == under {
+            continue;
+        }
         // One node plays one of them. The clip that repeats keeps the part.
-        let taken: BTreeSet<String> = clips
-            .iter()
-            .flat_map(|c: &GltfClip| c.parts.iter().map(|p| p.part.clone()))
-            .collect();
-        let (both, own): (Vec<_>, Vec<_>) =
+        let (lost, own): (Vec<_>, Vec<_>) =
             clip.parts.drain(..).partition(|p| taken.contains(&p.part));
         clip.parts = own;
-        if let Some(first) = clips.first_mut() {
-            first.lost.extend(both.into_iter().map(|p| LostMotion {
-                channel: name.to_string(),
-                part: p.part,
-                why: TWO_CLIPS,
-            }));
-        }
-        clips.push(clip);
+        both.extend(lost.into_iter().map(|p| LostMotion {
+            channel: clip.name.clone(),
+            part: p.part,
+            why: TWO_CLIPS,
+        }));
     }
-    fit_shapes(a, &ctx, &mut clips, true, memo);
+    clips[0].lost.extend(both);
+    clips[0].advisories.extend(empty);
+    let how = if named { Together::With(under) } else { Together::All };
+    fit_shapes(a, &ctx, &mut clips, how, memo);
     Ok(clips)
+}
+
+/// Which clips of a file a player runs at the same time.
+#[derive(Clone, Copy, PartialEq)]
+enum Together {
+    /// All of them: the `loop` and the `once` of a program with no clip.
+    All,
+    /// Each one with this one, and no two others.
+    With(Option<usize>),
 }
 
 /// The timeline of a clip, with the channels that move or shape a part.
@@ -3130,15 +3396,15 @@ impl shape_motion::Poses for PartPosesFrom<'_> {
 }
 
 /// Give the clips the weights of each part whose shape a channel changes. The clips of one
-/// asset share the targets. With `alone`, all clips run at the same time, so one part takes
-/// its weights from one of them.
+/// asset share the targets. Two clips that run at the same time cannot both change one part.
 fn fit_shapes(
     args: &PhaseArgs<'_>,
     ctx: &ClipCtx<'_>,
     clips: &mut [GltfClip],
-    alone: bool,
+    how: Together,
     memo: &mut PhaseMemo,
 ) {
+    let under = |c: usize| how == Together::With(Some(c));
     let plays: Vec<Play> = clips.iter_mut().map(|c| std::mem::take(&mut c.play)).collect();
     let names: Vec<String> = clips.iter().map(|c| c.name.clone()).collect();
     for (part, by) in &ctx.shapes {
@@ -3172,7 +3438,7 @@ fn fit_shapes(
         let limit = from.memo.morphs;
         let found = match used.len() {
             0 => continue,
-            n if n > 1 && alone => Err(TWO_CLIPS),
+            n if n > 1 && (how == Together::All || used.iter().any(|&c| under(c))) => Err(TWO_CLIPS),
             _ => shape_motion::fit((part, &channel), &lines, limit, &rest, &mut from),
         };
         let tracks = match found {
@@ -3187,7 +3453,8 @@ fn fit_shapes(
             clips[c].shapes.push(track);
         }
         // The cross-fade to a clip that leaves the shape alone ends at rest.
-        for clip in clips.iter_mut().enumerate().filter(|(c, _)| !alone && !used.contains(c)) {
+        let free = how != Together::All && !used.iter().any(|&c| under(c));
+        for clip in clips.iter_mut().enumerate().filter(|(c, _)| free && !under(*c) && !used.contains(c)) {
             clip.1.shapes_hold.push(WeightTrack {
                 morph: morph.clone(),
                 times: vec![0.0],
@@ -3281,7 +3548,10 @@ pub fn bake_named_clips(
     let args = PhaseArgs { params, shape, body, src, source, program, base_dir, resolver };
     let mut memo = PhaseMemo::for_file(morphs);
     memo.learn(&args, ir);
-    let ctx = part_ctx(&args, ir, keys, &mut memo);
+    let mut ctx = part_ctx(&args, ir, keys, &mut memo);
+    // One list of clips is in force, and `--clip` makes this one. So a joint has one line.
+    let lines = std::mem::take(&mut ctx.channels);
+    ctx.channels = lines.iter().map(|c| Channel { clip: None, ..c.clone() }).collect();
     let mut frames = ctx.frames.clone();
     let rig_channels: BTreeSet<String> = ctx
         .channels
@@ -3300,6 +3570,19 @@ pub fn bake_named_clips(
         });
         for c in chans {
             let c = clip_channel(c, &ctx.channels, ir)?;
+            let own: BTreeSet<&str> = lines
+                .iter()
+                .filter(|l| l.name == c)
+                .filter_map(|l| l.clip.as_ref().map(|c| c.name.as_str()))
+                .collect();
+            if own.len() > 1 {
+                let own: Vec<String> = own.into_iter().map(|c| format!("`{c}`")).collect();
+                return Err(format!(
+                    "--clip: '{c}' has a motion in each of the clips {}. Export with no --clip \
+                     to get each of them",
+                    own.join(", ")
+                ));
+            }
             if !slot.contains(&c) {
                 slot.push(c);
             }
@@ -3345,7 +3628,8 @@ pub fn bake_named_clips(
             notes.push(format!("note: clip '{name}' has no rig channels — skipped"));
             continue;
         }
-        let clip = bake_from_ctx(&args, &ctx, &mut frames, name, Some(&members), keys, &mut memo)?;
+        let keyed = members.iter().map(|m| (m.clone(), None)).collect();
+        let clip = bake_from_ctx(&args, &ctx, &mut frames, name, Some(&keyed), keys, &mut memo)?;
         let one_time: Vec<String> = ctx
             .channels
             .iter()
@@ -3362,7 +3646,7 @@ pub fn bake_named_clips(
         }
         clips.push(clip);
     }
-    fit_shapes(&args, &ctx, &mut clips, false, &mut memo);
+    fit_shapes(&args, &ctx, &mut clips, Together::With(None), &mut memo);
     Ok((clips, notes))
 }
 
@@ -3408,10 +3692,7 @@ pub(crate) fn resolved_channels(
     for (alias, m) in imports.iter() {
         env.add_import(alias, m);
     }
-    let stamps = assembly_animations(body, ir);
-    let mut channels = resolve_channels(body, &mut env, &ir.joints, &ir.drivers, stamps);
-    channels.extend(clock_channels(ir));
-    channels
+    resolve_channels(body, &mut env, ir)
 }
 
 /// [`clip_ctx`] with the part motion of the channels.
@@ -3422,6 +3703,9 @@ fn part_ctx<'i>(
     memo: &mut PhaseMemo,
 ) -> ClipCtx<'i> {
     let mut ctx = clip_ctx(a.body, a.program, a.base_dir, a.resolver, ir);
+    if keys == KeyRate::Preview {
+        ctx.channels = in_view(ctx.channels); // the live view plays no other clip
+    }
     let plan = memo.with_parts(a, ir, |m| part_plan(a, &ctx.channels, keys, m));
     mark_carries(&mut ctx.channels, &plan);
     // A channel that a node holds in full is not a motion that the file lacks.
@@ -3642,7 +3926,7 @@ fn find_jumps(
     let mut line: Vec<Moment> = (0..n).map(|i| Moment::at(i as f64 / n as f64)).collect();
     line.push(Moment::end(1.0));
     if rigmath::restarts(&c.meta) {
-        for u in (1..cycles as i64).map(|j| j as f64 / cycles) {
+        for u in (1..cycles.ceil() as i64).map(|j| j as f64 / cycles) {
             line.retain(|m| (m.u - u).abs() > 1e-12);
             let i = line.partition_point(|m| m.u < u);
             line.splice(i..i, [Moment::end(u), Moment::at(u)]);
@@ -3731,6 +4015,29 @@ fn find_jumps(
     Ok(Jumps { at, turn })
 }
 
+/// The corners of the lines in a clip of the program that plays one time, as shares of the clip:
+/// where a shorter `once` line stops, and where a `pingpong` turns. The common period of such lines
+/// says nothing about the length of the clip, so no even grid has a key at each corner.
+fn corners(timed: &[&Channel]) -> Vec<f64> {
+    let Some(ClipOf { t: Some(t), once: true, .. }) = timed.first().and_then(|c| c.clip.as_ref()) else {
+        return Vec::new();
+    };
+    let of = |c: &&Channel| -> Vec<f64> {
+        let p = c.period.unwrap_or(DEFAULT_PERIOD);
+        let (step, most) = match plays_once(c) {
+            true => (p, 1),
+            // a line that starts again has two keys there ([`find_jumps`])
+            false if rigmath::restarts(&c.meta) => return Vec::new(),
+            false => (p / 2.0, MAX_KEYS),
+        };
+        (1..=most).map(|k| k as f64 * step / t).take_while(|u| *u < 1.0 - 1e-9).collect()
+    };
+    let mut out: Vec<f64> = timed.iter().flat_map(of).collect();
+    out.sort_by(f64::total_cmp);
+    out.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    out
+}
+
 /// The moments of a clip: its `n` even keys, the key that closes the loop, and the two
 /// keys of each jump. The times are in seconds. The key before a jump is one f32 step
 /// before the key after it, because a glTF file holds its times as f32.
@@ -3761,7 +4068,7 @@ fn bake_from_ctx(
     ctx: &ClipCtx<'_>,
     frames: &mut BTreeMap<String, part_motion::Trs>,
     name: &str,
-    members: Option<&BTreeSet<String>>,
+    members: Option<&Members>,
     keys: KeyRate,
     memo: &mut PhaseMemo,
 ) -> Result<GltfClip, String> {
@@ -3778,7 +4085,7 @@ fn bake_from_ctx(
         geom,
         rails,
     } = ctx;
-    let is_member = |c: &Channel| members.is_none_or(|m| m.contains(&c.name));
+    let is_member = |c: &Channel| members.is_none_or(|m| m.contains(&c.key()));
 
     let timed = timed_channels(channels, members);
     let (t, once) = clip_time(&timed);
@@ -3791,8 +4098,10 @@ fn bake_from_ctx(
     // a rail can turn more than the 180° that two keys show.
     let mut jumps: Vec<(Moment, Moment)>;
     let mut quick = false;
+    let corners = corners(&timed);
     loop {
-        jumps = Vec::new();
+        // the two sides of a corner are one key
+        jumps = corners.iter().map(|u| (Moment::at(*u), Moment::at(*u))).collect();
         if keys == KeyRate::Preview {
             break;
         }
@@ -4078,6 +4387,8 @@ pub struct MaterialSample {
 /// the same `material(…)` call keeps its token across every re-compile, and a
 /// slot the finish pass already built matches its own curve by equality.
 pub struct MaterialClip {
+    /// The clip of the program that holds the channels.
+    pub clip: Option<String>,
     /// The clip plays one time ([`GltfClip::once`] is the same mark for the joints).
     pub once: bool,
     /// The appearance channels this clip samples, sorted.
@@ -4161,14 +4472,11 @@ pub fn bake_material_clips(
 ) -> Result<Vec<MaterialClip>, String> {
     let _t = crate::timings::span(crate::timings::Stage::Animate);
     let ctx = clip_ctx(body, program, base_dir, resolver, ir);
-    let (one_time, rest): (Vec<&Channel>, Vec<&Channel>) =
-        ctx.channels.iter().filter(|c| c.bucket == Bucket::Material).partition(|c| plays_once(c));
     let mut clips = Vec::new();
-    for (once, chans) in [(false, rest), (true, one_time)] {
-        if chans.is_empty() {
-            continue;
-        }
-        let t = clip_time(&chans).0;
+    for ClipSet { name, named, channels: chans } in
+        sets_of(ctx.channels.iter().filter(|c| c.bucket == Bucket::Material).collect())
+    {
+        let (t, once) = clip_time(&chans);
         let span = ClipSpan::of(&chans);
         let duration = span.duration;
         let n = span.keys(keys);
@@ -4199,6 +4507,7 @@ pub fn bake_material_clips(
         let mut channels: Vec<String> = curves.into_iter().map(|(n, _)| n).collect();
         channels.sort();
         clips.push(MaterialClip {
+            clip: named.then_some(name),
             once,
             channels,
             duration,
@@ -4227,6 +4536,7 @@ mod tests {
             },
             period: None,
             ease: None,
+            clip: None,
             carries: false,
         };
         let c = sample_channel(&ch, 1, N_PHASES);
@@ -4271,6 +4581,7 @@ mod tests {
             },
             period: Some(3.0),
             ease: None,
+            clip: None,
             carries: false,
         }
     }

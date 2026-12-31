@@ -8699,8 +8699,8 @@ animate swing_left over 2.4..0 once period: 1
 `check` accepted the two lines, and the GLB had only the second motion, in a clip with the length of the first. The rule asks which
 joint or param a line moves, so `animate swing` and `animate a` are one motion where `a` is the DOF of `swing`. A `spin` with an
 `animate` is legal as before: the line replaces the loop of the `spin`. The rule reads one shape, so the lines of an instance do not
-count for its host. No program of the corpus had two lines. Two motions of one joint need two clips,
-and a program cannot name its clips yet.
+count for its host. No program of the corpus had two lines. Two motions of one joint need two clips:
+`clip lower = { animate swing_left once period: 2 }`. The rule compares lines of one clip, or lines outside the clips.
 
 ## AF-475 — `--params` does not take the name of an option when the param is a number
 
