@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use aitna_core::ast::{Stmt, StmtKind};
 use aitna_core::compile::{compile_static_with_params, joint_rests, Params};
-use aitna_core::dof_reach::{dof_only, joints_only, Blocker};
+use aitna_core::dof_reach::{dof_only, joints_only, parts_only, Blocker, Slim};
 use aitna_core::exactnum::Num;
 use aitna_core::modules::Resolver;
 use aitna_core::timings::{collect, native_clock, Stage};
@@ -118,7 +118,7 @@ fn the_corpus_has_the_same_rests_bit_for_bit() {
                 assert_eq!(got, a.full(param, &values), "{}::{name} at {param}", path.display());
                 // The bake compares one value and then trusts the body with no geometry.
                 if let (Some(slim), Ok(_)) = (joints_only(body, &prog, &[param.as_str()]), &got) {
-                    let b = Asset { body: &slim, params: Params::new(), ..a };
+                    let b = Asset { body: &slim.body, prog: &slim.program, params: Params::new(), ..a };
                     assert_eq!(b.sampled(param, &values).0, got, "{}::{name} at {param}, slim", path.display());
                     slims += 1;
                 }
@@ -518,6 +518,7 @@ fn the_joints_alone_need_few_statements() {
     let body = shape_of(&prog, "s");
     let slim = joints_only(body, &prog, &["a"]).expect("the crowd goes");
     let names: Vec<&str> = slim
+        .body
         .iter()
         .filter_map(|st| match &st.kind {
             StmtKind::Named { name, .. } => Some(name.as_str()),
@@ -527,6 +528,51 @@ fn the_joints_alone_need_few_statements() {
         })
         .collect();
     assert_eq!(names, ["post", "top", "arm", "rider", "one", "pair", "attach"]);
-    // `k` reaches geometry, so the full shape answers
-    assert!(joints_only(body, &prog, &["k"]).is_none());
+    // `k` reaches geometry, so one comparison is not enough
+    assert!(!slim.touches && joints_only(body, &prog, &["k"]).expect("the crowd goes").touches);
+}
+
+/// The parts of the shape `name` of a slim file.
+fn parts_of(slim: &Slim, name: &str) -> Vec<String> {
+    let part = |st: &Stmt| match &st.kind {
+        StmtKind::Named { tag: aitna_core::ast::NamedTag::Part, name, .. } => Some(name.clone()),
+        _ => None,
+    };
+    shape_of(&slim.program, name).iter().filter_map(part).collect()
+}
+
+/// A nested shape loses its parts too, and it stays complete where something reads or moves
+/// the geometry of its instance (AF-468).
+#[test]
+fn a_nested_shape_keeps_what_the_compile_is_read_for() {
+    let file = |top: &str| {
+        format!(
+            "leg = shape {{\n  param q: ratio in 0..1 = 0\n  part foot = cube(0.1)\n  part shin = cube(0.2)\n  \
+             part still = cube(0.3)\n  part grow = cube(0.1 + q)\n  anchor sole = foot @ center\n  \
+             joint knee = hinge shin to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> k = 2 * q\n}}\n\
+             s = shape {{\n  param a: ratio in 0..1 = 0\n  part other = cube(1)\n{top}\n}}\n"
+        )
+    };
+    let slim = |top: &str, joints: bool| {
+        let src = file(top);
+        let prog = prog_of(&src);
+        let body = shape_of(&prog, "s");
+        let s = if joints { joints_only(body, &prog, &["a"]) } else { parts_only(body, &prog, &["a"]) };
+        parts_of(&s.expect("`other` goes"), "leg")
+    };
+    let all = ["foot", "shin", "still", "grow"];
+    let plain = "  part one = leg(q: a)";
+    assert_eq!(slim(plain, true), ["shin"]);
+    // the joint that the channel drives stays, with its part
+    assert_eq!(slim(plain, false), ["shin", "grow"]);
+    // a port that another shape reads keeps the part under it
+    let port = "  part one = leg(q: a)\n  part cup = cube(0.1)\n  attach cup to:one.sole";
+    assert_eq!(slim(port, false), ["foot", "shin", "grow"]);
+    // the geometry of the instance is an operand
+    let read = "  part one = leg(q: a)\n  anchor top = planar(normal: (0, 0, 1)) on one\n  part hat = cube(0.1)\n  \
+                joint turn = hinge hat to:(top @ center) -> t = a";
+    assert_eq!(slim(read, true), all);
+    // the channel moves the instance as one body, so each part of it moves
+    let moved = "  part one = leg(q: a) |> move((a, 0, 0))";
+    assert_eq!(slim(moved, false), all);
 }
