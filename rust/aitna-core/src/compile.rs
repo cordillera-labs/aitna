@@ -25,7 +25,7 @@ use crate::curve;
 use crate::geo::{Geo, Piece};
 use crate::geom::Aabb;
 use crate::ir::{BreakRec, ChannelRec, EdgeRec, InstanceNode, JointNode, SourceRef};
-use crate::link;
+use crate::tape;
 use crate::mat4::{DirLaw, Mat4};
 // `math.dist` — the correctly-rounded CPython `vector_norm`, NOT a naive
 // `sqrt(Σ)`. Both consumers here are wire-visible: `poly_len`'s `plen` rescales
@@ -41,60 +41,7 @@ use crate::ir::{AnchorNode, AssetIR, PartNode, RestLane};
 use crate::token::Span;
 
 
-/// Map a byte offset into `src` to a 1-based `(line, col)` where **`col` counts
-/// CODEPOINTS, not bytes**: a multibyte glyph (`∪`/`∩`/`∖`/`▷`) or a tab is one
-/// column. Only `\n` resets `col` to 1 and bumps `line`; `\r` counts as a
-/// column. This mirrors `aitna/lexer.py`'s position convention exactly.
-///
-/// Because `col` is codepoint-counted and a statement span's `end` is the
-/// EXCLUSIVE byte offset one past the last token's last byte, feeding `span.end`
-/// yields the exclusive end col directly (matches `parser.py::_tok_end`). An
-/// offset at/past EOF clamps to the end position.
-///
-/// A compile asks this for each statement and each argument of each instance, so
-/// the line starts of the last few texts are kept ([`LineStarts`]).
-pub(crate) fn byte_to_linecol(src: &str, byte: u32) -> (i64, i64) {
-    /// The texts of one compile: the file and its imports.
-    const KEPT: usize = 8;
-    thread_local! {
-        static LINES: RefCell<Vec<LineStarts>> = const { RefCell::new(Vec::new()) };
-    }
-    LINES.with(|l| {
-        let mut l = l.borrow_mut();
-        // The key is the text itself: two texts can have one address, one after the
-        // other.
-        let i = l.iter().position(|e| e.src == src).unwrap_or_else(|| {
-            l.truncate(KEPT - 1);
-            l.push(LineStarts::new(src));
-            l.len() - 1
-        });
-        // The text in use stays at the front, and the last one makes room.
-        l.swap(0, i);
-        l[0].linecol(byte)
-    })
-}
-
-/// A source text and the byte offset at which each of its lines starts.
-struct LineStarts {
-    src: String,
-    starts: Vec<usize>,
-}
-
-impl LineStarts {
-    fn new(src: &str) -> LineStarts {
-        let after = |(i, b): (usize, u8)| (b == b'\n').then_some(i + 1);
-        let starts = std::iter::once(0).chain(src.bytes().enumerate().filter_map(after)).collect();
-        LineStarts { src: src.to_string(), starts }
-    }
-
-    fn linecol(&self, byte: u32) -> (i64, i64) {
-        let byte = (byte as usize).min(self.src.len());
-        let line = self.starts.partition_point(|s| *s <= byte);
-        // each byte that starts a codepoint is one column
-        let cols = self.src.as_bytes()[self.starts[line - 1]..byte].iter().filter(|b| (**b & 0xC0) != 0x80).count();
-        (line as i64, cols as i64 + 1)
-    }
-}
+pub(crate) use crate::token::byte_to_linecol;
 
 /// The repo-relative `source` path, mirroring `ir.py::_src_path` for the case the
 /// static compile hits: an already-repo-relative string, returned as-is except
@@ -3623,7 +3570,7 @@ fn pose_joint_node(m: &Mat4, j: &mut JointNode) {
         let (ol, nl) = (norm(&j.axis), norm(&axis));
         if ol > 1e-12 && (nl - ol).abs() > 1e-12 {
             let k = nl / ol;
-            j.rest = link::mul(j.rest, k);
+            j.rest = tape::mul(j.rest, k);
             stretched = Some(k);
             stretch = true;
             j.dof_scale *= k;
@@ -4599,7 +4546,7 @@ struct DofLaw {
 /// evaluate to a number is 0.
 fn dof_num(v: &Result<Val, String>) -> RestLane {
     match v {
-        Ok(Val::Num(n)) => RestLane { rest: link::out(n), x: n.ex().cloned() },
+        Ok(Val::Num(n)) => RestLane { rest: tape::out(n), x: n.ex().cloned() },
         _ => RestLane { rest: 0.0, x: Some(XN::Exact::zero()) },
     }
 }
@@ -4607,7 +4554,7 @@ fn dof_num(v: &Result<Val, String>) -> RestLane {
 impl DofLaw {
     fn on_segment(&self, v: &mut RestLane) {
         if let Some((len, exact)) = &self.segment {
-            v.rest = link::mul(v.rest, *len);
+            v.rest = tape::mul(v.rest, *len);
             v.x = match (&v.x, exact) {
                 (Some(r), Some(l)) => r.mul(l).ok(),
                 _ => None,
@@ -4616,7 +4563,7 @@ impl DofLaw {
     }
     fn on_rail(&self, v: &mut RestLane) {
         if let Some(len) = self.rail {
-            v.rest = link::div(v.rest, len);
+            v.rest = tape::div(v.rest, len);
             v.x = None;
         }
     }
@@ -4627,7 +4574,7 @@ impl DofLaw {
     }
     fn on_turn(&self, v: &mut RestLane) {
         if self.turn {
-            v.rest = link::mul(v.rest, 2.0 * std::f64::consts::PI);
+            v.rest = tape::mul(v.rest, 2.0 * std::f64::consts::PI);
             v.x = v.x.take().and_then(|r| r.mul(&XN::Exact::tau()).ok());
         }
     }

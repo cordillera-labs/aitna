@@ -7146,6 +7146,31 @@ def test_whole_seams():
                 f"{op} of {solid}: closed with no message: {ok}, volume {got}, want {want}")
 
 
+def test_real_edges():
+    """`edges(s)` names no line between two facets of a curved wall (AF-490).
+    `rust/aitna-core/tests/real_edges.rs` holds the same tables."""
+    from aitna.bpy import evaluator as _E
+
+    def paths(solid):
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
+        prog = _parse_src(f"t = shape {{\n  part p = edges({solid})\n}}")
+        prts, _, _ = _E.eval_assembly(Rnd.main_shape(prog, "t"), {})
+        return Rz._edges_paths(prts[0][1])
+    for solid, want in (
+            ("cyl(0.1, 0.2)", 2),
+            ("cone(0.1, 0.3)", 1),
+            ("(cyl(0.1, 0.36) ∪ (cyl(0.05, 0.26) |> rotate(deg(90), (0, 1, 0)) |> move((0.13, 0.044, 0))))", 4),
+            ("(sphere(0.1178) ∖ (sphere(0.0956) |> move((-0.071, -0.0261, 0.0298))))", 1),
+            ("(quad(1, 0.6) |> round(0.1) |> extrude(0.05))", 2)):
+        got = len(paths(solid))
+        (PASS if got == want else FAIL).append(f"edges of {solid}: {got} paths, want {want}")
+    try:
+        said = str(paths("cube(1) |> round(0.1)"))
+    except ValueError as e:
+        said = str(e)
+    (PASS if said == Rz.NO_EDGE else FAIL).append(f"a solid with no edge says so: {said[:80]}")
+
+
 def test_bevel_ends():
     """A cut that ends at a corner between edges with no cut leaves a closed solid (AF-469).
     `rust/aitna-core/tests/bevel_ends.rs` holds the same table."""
@@ -7471,6 +7496,7 @@ def main():
     test_bevel_ends()
     test_wall_cuts()
     test_whole_seams()
+    test_real_edges()
     test_paint_by_direction()
     test_faces_normal()
     test_texture_space_follows_placement()

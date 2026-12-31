@@ -151,7 +151,7 @@ impl Suppressions {
 
     /// Is this row of the checker silenced?
     pub fn silences(&self, code: &str, line: u32) -> bool {
-        crate::sem::severity(code) != "error" && self.covers(code, line)
+        crate::vocab::severity(code) != "error" && self.covers(code, line)
     }
 
     /// Is this row of a build silenced? It has no line, so it reads the line of each part

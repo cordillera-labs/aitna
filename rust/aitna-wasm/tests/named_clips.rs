@@ -13,7 +13,7 @@ struct Glb {
 
 fn export(src: &str, clips: Option<&str>, target: &str) -> Glb {
     let out = aitna_wasm::realize_glb_with_overlays(
-        src, "s.aitna", "", "{}", clips.map(String::from), Some(target.into()), None, None, None, None,
+        src, "s.aitna", "", "{}", clips.map(String::from), Some(target.into()), None, None, None, None, None,
     );
     let review: Value = serde_json::from_str(&out.review()).expect("a review");
     let b = out.glb();
@@ -234,7 +234,7 @@ s = shape {{
   joint j = slide lid to: (segment((0, 0, 0), (1, 0, 0))) -> q: ratio in 0..1 rest: 0
   clip legs__step = {{ animate j once period: 1 }}
 }}");
-    let out = aitna_wasm::realize_glb_with_overlays(&src, "s.aitna", "", "{}", None, None, None, None, None, None);
+    let out = aitna_wasm::realize_glb_with_overlays(&src, "s.aitna", "", "{}", None, None, None, None, None, None, None);
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     let why = review["error"].as_str().unwrap();
     assert!(
@@ -319,5 +319,39 @@ fn a_clip_that_plays_one_time_says_if_a_repeat_jumps() {
         let note = note(lines);
         assert_eq!(note.contains("a repeat jumps back to the first pose"), jumps, "{note}");
         assert_eq!(note.contains("a repeat shows no jump"), !jumps, "{note}");
+    }
+}
+
+/// A corner in the motion of a part is a key of the clip that has it. Another clip, and the
+/// lines outside, keep their own keys, also where they move the same part (AF-471).
+#[test]
+fn a_corner_in_one_clip_puts_no_key_into_another() {
+    let src = |knock: &str| {
+        format!(
+            "s = shape {{
+  param q: ratio in 0..1 = 0
+  param r: ratio in 0..1 = 0
+  param w: ratio in 0..1 = 0
+  part base = cube(0.1)
+  part latch = cube(0.1) |> move((min(1, max(0, (q - 0.31) / 0.04)), 1 + r, 0))
+  part fan = cube(0.1) |> move((3, 0, w))
+  {knock}
+  clip push = {{ animate r pingpong period: 2 }}
+  animate w pingpong period: 2
+}}
+"
+        )
+    };
+    let g = export(&src("clip knock = { animate q pingpong period: 2 }"), None, "generic");
+    let alone = export(&src(""), None, "generic");
+    let keys = |g: &Glb, clip: &str| -> BTreeSet<usize> { g.clip(clip).values().map(|t| t.times.len()).collect() };
+    // four corners: two on the way up, and two on the way back
+    assert_eq!(keys(&g, "knock"), [49 + 4].into());
+    for clip in ["push", "loop"] {
+        assert_eq!(keys(&g, clip), [49].into(), "{clip}");
+        let with = g.clip(clip);
+        for (name, t) in alone.clip(clip) {
+            assert!(with[&name].times == t.times && with[&name].values == t.values, "{clip}: {name}");
+        }
     }
 }
