@@ -620,8 +620,9 @@ their times. It fails when the model covers fewer than 1000 pixels of a view. `t
   rebuilds the controls and pose data, plus a **geometry hash**.
 - Hash changed → wasm `realize_glb_with_overlays` rebuilds the meshes in the
   browser. Hash unchanged (param defaults, `animate` lines, joint exprs,
-  comments) → **nothing rebuilds** — E-ANIM guarantees animated params never
-  change meshes, so posing is entirely client-side.
+  comments) → **nothing rebuilds**: joints and moving parts pose in the
+  client. A channel that changes the shape of a part (`tracks.rebuild`) builds
+  the model again at 8 Hz.
 - With a service present, a build the wasm realizer refuses falls back to
   `/api/glb` (the warm Blender worker). With no service it does not: the
   refusal is stated in the build pill instead.

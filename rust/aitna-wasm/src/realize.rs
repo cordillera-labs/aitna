@@ -44,6 +44,7 @@ use aitna_core::finish::{apply_finishes, PartIn, PartMaterials};
 use aitna_core::profile::{self, Profile};
 use aitna_core::realize::{Mesh, Placed};
 use aitna_core::rigmath::{Joint, JointKind};
+use aitna_core::shape_motion::Morph;
 use wasm_bindgen::prelude::*;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -518,7 +519,18 @@ fn realize_envelope(
         marks::lift(&mut real.parts, &ir);
     }
     let anim = bake_animation(
-        name, body, src, path, params, &prog, base_dir, resolver, &ir, clip_specs, keys,
+        name,
+        body,
+        src,
+        path,
+        params,
+        &prog,
+        base_dir,
+        resolver,
+        &ir,
+        clip_specs,
+        keys,
+        prof.morph_targets,
     );
     let mat_clips = material_clips(
         prof, name, body, src, path, params, &prog, base_dir, resolver, &ir, keys,
@@ -957,6 +969,8 @@ struct Animation {
     clips: Vec<GltfClip>,
     clip_notes: Vec<String>,
     anim_error: Option<String>,
+    /// The clips are for a file that plays on its own, and not for the live view.
+    file: bool,
 }
 
 /// Bake the node animation of `ir`, if this asset moves a node at all.
@@ -973,6 +987,7 @@ fn bake_animation(
     ir: &aitna_core::ir::AssetIR,
     clip_specs: &[(String, Vec<String>)],
     keys: KeyRate,
+    morphs: usize,
 ) -> Animation {
     let a = aitna_core::anim::PhaseArgs {
         params,
@@ -988,7 +1003,8 @@ fn bake_animation(
     // `loop`. With one or more, it bakes one named clip each — the NLA mode of
     // the Blender export path, which is what a game engine selects by state.
     if clip_specs.is_empty() {
-        return bake_animation_shared(&a, ir, keys, &mut Default::default());
+        let mut memo = aitna_core::anim::PhaseMemo::for_file(morphs);
+        return bake_animation_shared(&a, ir, keys, &mut memo);
     }
     animation_of(&mut || {
         bake_named_clips(
@@ -1003,6 +1019,7 @@ fn bake_animation(
             ir,
             keys,
             clip_specs,
+            morphs,
         )
     })
 }
@@ -1018,6 +1035,7 @@ fn animation_of(
                 clips,
                 clip_notes,
                 anim_error: None,
+                file: true,
             }
         }
         Ok(Err(msg)) => msg,
@@ -1105,6 +1123,7 @@ fn assemble(
         clips,
         clip_notes,
         anim_error,
+        file: _,
     } = anim;
     let (glb, report) = build_glb(
         parts,
@@ -1191,13 +1210,33 @@ fn assemble(
         if let Some(first) = animated.first() {
             review["animation"] = serde_json::json!({
                 "duration": first.duration,
-                "keys": first.times.len(),
+                // a clip that only changes shapes has the keys of their weights
+                "keys": if first.times.is_empty() {
+                    first.shapes.iter().map(|t| t.times.len()).max().unwrap_or(0)
+                } else {
+                    first.times.len()
+                },
                 "joints": first.tracks.iter().map(|t| t.joint.clone()).collect::<Vec<_>>(),
             });
             // The parts that move with no joint: each has a node `<name>__motion`.
             let moved = |c: &GltfClip| c.parts.iter().map(|t| t.part.clone()).collect::<Vec<_>>();
             if animated.iter().any(|c| !c.parts.is_empty()) {
                 review["animation"]["parts"] = serde_json::json!(moved(first));
+            }
+            // The parts whose shape changes, with the measured error of the lowering.
+            let shapes = |c: &GltfClip| -> Vec<serde_json::Value> {
+                let row = |t: &aitna_core::shape_motion::WeightTrack| {
+                    serde_json::json!({
+                        "part": t.morph.part, "targets": t.morph.targets.len(),
+                        "keys": t.times.len(), "error": t.morph.error, "limit": t.morph.limit,
+                        "at": { "clip": t.morph.worst.0, "time": t.morph.worst.1 },
+                    })
+                };
+                c.shapes.iter().map(row).collect()
+            };
+            if animated.iter().any(|c| !c.shapes.is_empty()) {
+                let all: Vec<_> = animated.iter().flat_map(|c| shapes(c)).collect();
+                review["animation"]["shapes"] = serde_json::json!(all);
             }
             // The named-clip mode reports EVERY clip: a consumer selects an
             // animation by name, so the names and what each one drives are the
@@ -1258,12 +1297,19 @@ fn assemble(
                             material animation) — drive the named material at runtime",
             }));
         }
-        // The part is in the file, at its rest pose, so this is a warning and not a loss
-        // of the part (DECISIONS, "An export that loses a part is an ERROR").
-        for (channel, message) in lost_motion(clips) {
-            notes.push(serde_json::json!({
-                "code": "W-ANIM-GEOM", "channel": channel, "message": message,
-            }));
+        notes.extend(motion_notes(anim));
+        // No compile shows a reason: the channel moves no part that has a mesh. That says
+        // nothing about the target.
+        for g in &c.geom {
+            if !clips
+                .iter()
+                .any(|c| c.lost.iter().any(|l| l.channel.split(", ").any(|n| n == g)))
+            {
+                notes.push(serde_json::json!({
+                    "code": "W-ANIM-GEOM", "channel": g,
+                    "message": format!("`{g}` moves no part of the file at a key of the clip"),
+                }));
+            }
         }
     }
     notes.extend(texture_notes(&report.sets, &report.triplanar_slots));
@@ -1331,6 +1377,52 @@ fn assemble(
     }
 }
 
+/// The rows of the review on the motion that the clips of `anim` do not show. A rebuild of
+/// the live view makes no targets, so there they are notes. A FILE cannot show the motion,
+/// and the target refuses it (DECISIONS, "Bodies that bend and sizes that move are in the
+/// language").
+fn motion_notes(anim: &Animation) -> Vec<serde_json::Value> {
+    let code = if anim.file {
+        "E-ANIM-TARGET"
+    } else {
+        "W-ANIM-GEOM"
+    };
+    let rows = lost_motion(&anim.clips)
+        .into_iter()
+        .chain(far_shapes(&anim.clips));
+    rows.map(|(channel, message)| {
+        serde_json::json!({ "code": code, "channel": channel, "message": message, "stage": "build" })
+    })
+    .collect()
+}
+
+/// The shapes that the morph targets of `clips` do not hold within the tolerance, as
+/// `(channel, message)`.
+fn far_shapes(clips: &[GltfClip]) -> Vec<(String, String)> {
+    let mut morphs: Vec<&Morph> = Vec::new();
+    for t in clips.iter().flat_map(|c| &c.shapes) {
+        if !t.morph.fits() && !morphs.iter().any(|m| m.part == t.morph.part) {
+            morphs.push(&t.morph);
+        }
+    }
+    let row = |m: &&Morph| {
+        let message = format!(
+            "`{}` changes the shape of part `{}`: with {} morph targets its surface is {:.3} mm from its exact form, \
+             {:.2} s into the clip `{}`, and {:.3} mm is permitted. Make the change of the \
+             shape smaller, or put the bend or the turn into a joint",
+            m.channel,
+            m.part,
+            m.targets.len(),
+            m.error * 1e3,
+            m.worst.1,
+            m.worst.0,
+            m.limit * 1e3,
+        );
+        (m.channel.clone(), message)
+    };
+    morphs.iter().map(row).collect()
+}
+
 /// The motion that `clips` do not hold, as `(channel, message)`: one row for each channel
 /// and reason.
 fn lost_motion(clips: &[GltfClip]) -> Vec<(String, String)> {
@@ -1347,8 +1439,7 @@ fn lost_motion(clips: &[GltfClip]) -> Vec<(String, String)> {
             rows[at].2.push(&l.part);
         }
     }
-    let mut out: Vec<(String, String)> = rows
-        .iter()
+    rows.iter()
         .map(|(channel, why, parts)| {
             const NAMED: usize = 4;
             let names: Vec<String> = parts.iter().take(NAMED).map(|p| format!("`{p}`")).collect();
@@ -1370,17 +1461,7 @@ fn lost_motion(clips: &[GltfClip]) -> Vec<(String, String)> {
                 ),
             )
         })
-        .collect();
-    // A channel that no compile shows a reason for: it moves no part that has a mesh.
-    for g in clips.iter().flat_map(|c| &c.geom) {
-        if !out.iter().any(|(c, _)| c == g) {
-            out.push((
-                g.clone(),
-                format!("`{g}` moves no part of the file at a key of the clip"),
-            ));
-        }
-    }
-    out
+        .collect()
 }
 
 /// The `W-FINISH-DROPPED` advisory for one part: the finish pass declined to
@@ -4618,6 +4699,12 @@ fn build_glb(
         .flat_map(|c| c.parts.iter().map(|t| (t.part.as_str(), t.frame)))
         .collect();
     let mut motion_node: HashMap<&str, (usize, [f64; 3])> = HashMap::new();
+    // The targets of each part whose shape a clip changes. The clips share them too.
+    let morphs: HashMap<&str, &Morph> = clips
+        .iter()
+        .flat_map(|c| c.shapes.iter().map(|t| (t.morph.part.as_str(), &*t.morph)))
+        .collect();
+    let mut mesh_node: HashMap<&str, usize> = HashMap::new();
     let mut written: HashMap<usize, share::Written> = HashMap::new();
     let mut shared_meshes: HashMap<String, usize> = HashMap::new();
     let mut made = marks::Made::new(parts);
@@ -4711,10 +4798,11 @@ fn build_glb(
         // A part with an equal writes the vertices of the SHAPE, in the shape's frame, and
         // its node holds the place. A later copy points to each buffer of the first one
         // that is equal to its own (`share`).
-        let shape = p.first.and(p.shape.as_ref());
-        let first = p
-            .first
-            .filter(|f| *f != pi)
+        // The morph targets of a part are offsets of its own vertices, so it shares none.
+        let morph = morphs.get(p.part_id.as_str()).copied();
+        let equal = p.first.filter(|_| morph.is_none());
+        let shape = equal.and(p.shape.as_ref());
+        let first = equal
             .and_then(|f| written.get(&f))
             .filter(|w| w.packed.uvs.is_empty() != textured);
         let packed = pack::pack_part(
@@ -4729,6 +4817,7 @@ fn build_glb(
                 solid: &solid,
                 shape,
                 first: first.map(|w| &w.packed),
+                morph,
             },
         );
         triplanar_slots.extend(packed.triplanar.iter().cloned());
@@ -4768,6 +4857,25 @@ fn build_glb(
             accessors[pos_acc]["min"] = serde_json::json!(min);
             accessors[pos_acc]["max"] = serde_json::json!(max);
         }
+        let target_accs: Vec<serde_json::Value> = packed
+            .targets
+            .iter()
+            .map(|[pos, normals]| {
+                let mut acc = |vals: &[[f32; 3]]| {
+                    let vals = merge::at_vertices(vertices, vals);
+                    push_vertex_attr(&mut bin, &mut buffer_views, &mut accessors, &vals, "VEC3")
+                };
+                let (p, n) = (acc(pos), acc(normals));
+                let bound = |f: fn(f32, f32) -> f32| {
+                    pos.iter()
+                        .copied()
+                        .reduce(|a, b| std::array::from_fn(|i| f(a[i], b[i])))
+                };
+                accessors[p]["min"] = serde_json::json!(bound(f32::min));
+                accessors[p]["max"] = serde_json::json!(bound(f32::max));
+                serde_json::json!({ "POSITION": p, "NORMAL": n })
+            })
+            .collect();
         let uv_accs: Vec<usize> = (packed.uvs.iter().enumerate())
             .map(|(k, uv)| {
                 let same = first.filter(|w| w.packed.uvs.get(k) == Some(uv));
@@ -4830,17 +4938,22 @@ fn build_glb(
             for (k, a) in uv_accs.iter().enumerate() {
                 attrs[format!("TEXCOORD_{k}")] = serde_json::json!(a);
             }
-            primitives.push(serde_json::json!({
+            let mut primitive = serde_json::json!({
                 "attributes": attrs,
                 "indices": idx_acc,
                 "material": m,
-            }));
+            });
+            if !target_accs.is_empty() {
+                primitive["targets"] = serde_json::json!(target_accs);
+            }
+            primitives.push(primitive);
         }
         if primitives.is_empty() {
             continue;
         }
-        if p.first == Some(pi) {
-            let w = share::Written {
+        if let Some(f) = equal {
+            // the first copy that shares, also where the first of all has targets
+            written.entry(f).or_insert(share::Written {
                 packed,
                 merge: own_merge,
                 pos: pos_acc,
@@ -4848,16 +4961,18 @@ fn build_glb(
                 indices,
                 uvs: uv_accs,
                 tangents: tan_acc,
-            };
-            written.insert(pi, w);
+            });
         }
-        let doc = serde_json::json!({ "primitives": primitives });
+        let mut doc = serde_json::json!({ "primitives": primitives });
+        if !target_accs.is_empty() {
+            doc["weights"] = serde_json::json!(vec![0.0; target_accs.len()]);
+        }
         let mut push_mesh = || {
             meshes.push(doc.clone());
             meshes.len() - 1
         };
         // copies with the same materials are one mesh entry
-        let mesh_idx = match p.first {
+        let mesh_idx = match equal {
             Some(_) => *shared_meshes
                 .entry(doc.to_string())
                 .or_insert_with(push_mesh),
@@ -4891,6 +5006,7 @@ fn build_glb(
             nodes.len() - 1
         });
         let node_idx = nodes.len();
+        mesh_node.insert(p.part_id.as_str(), node_idx);
         // `yup` of a zero has a `-0.0`, so a part with no pivot does not go through it.
         let translation = to_pivot.map_or([0.0; 3], yup);
         let mut node = serde_json::json!({
@@ -5005,7 +5121,14 @@ fn build_glb(
         doc["textures"] = serde_json::json!(bank.textures);
     }
     if !clips.is_empty() {
-        write_animation(&mut doc, &mut bin, &joint_node, &motion_node, clips);
+        write_animation(
+            &mut doc,
+            &mut bin,
+            &joint_node,
+            &motion_node,
+            &mesh_node,
+            clips,
+        );
     }
     // The POINTER lowering, for a target that reads it. It runs after the
     // materials exist, because a channel addresses a material by INDEX.
@@ -5235,6 +5358,7 @@ fn write_animation(
     bin: &mut Vec<u8>,
     joint_node: &HashMap<&str, usize>,
     motion_node: &HashMap<&str, (usize, [f64; 3])>,
+    mesh_node: &HashMap<&str, usize>,
     clips: &[GltfClip],
 ) {
     let mut buf = AnimBuf::new(doc);
@@ -5372,6 +5496,21 @@ fn write_animation(
             for tr in &clip.parts_hold {
                 emit_part(&mut buf, bin, &mut samplers, &mut channels, input, true, tr);
             }
+        }
+        for tr in clip.shapes.iter().chain(&clip.shapes_hold) {
+            let Some(&node) = mesh_node.get(tr.morph.part.as_str()) else {
+                continue;
+            };
+            let input = buf.push_times(bin, &tr.times);
+            let flat: Vec<f32> = tr.weights.iter().flatten().map(|w| *w as f32).collect();
+            let output = buf.push_values(bin, &flat, "SCALAR", flat.len());
+            samplers.push(serde_json::json!({
+                "input": input, "output": output, "interpolation": "LINEAR",
+            }));
+            channels.push(serde_json::json!({
+                "sampler": samplers.len() - 1,
+                "target": { "node": node, "path": "weights" },
+            }));
         }
         if channels.is_empty() {
             continue;

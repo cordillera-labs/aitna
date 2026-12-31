@@ -502,7 +502,8 @@ impl Tape {
             .collect()
     }
 
-    /// The program of `outputs`: only the nodes that they and the guards read.
+    /// The program of `outputs`: only the nodes that they and the guards read. A param that is
+    /// live and reaches no output can still decide a form, so its guards are here too.
     pub fn program(&self, outputs: &[u32]) -> Program {
         let mut index: HashMap<u32, u32> = HashMap::new();
         let mut keep: Vec<u32> = Vec::new();
@@ -514,7 +515,7 @@ impl Tape {
         let guards: Vec<&Guard> = self
             .guards
             .iter()
-            .filter(|g| self.at(g.node).mask & reads != 0)
+            .filter(|g| self.at(g.node).mask & reads != 0 || self.live(g.node))
             .collect();
         open.extend(guards.iter().map(|g| g.node));
         let mut seen = std::collections::HashSet::new();
@@ -610,10 +611,32 @@ pub struct Program {
     pub outputs: Vec<u32>,
 }
 
+/// Does a guard of a [`Program`] hold where its steps have the values `v`?
+fn keeps(v: &[f64], (step, at, holds): &(u32, f64, bool)) -> bool {
+    let x = v[*step as usize];
+    !x.is_nan() && (x > *at) == *holds
+}
+
 impl Program {
     /// The outputs at `params`, in the order of [`Program::params`]. `None` where the
     /// program does not hold: a guard fails, or an output is not finite.
     pub fn eval(&self, params: &[f64]) -> Option<Vec<f64>> {
+        let v = self.values(params);
+        if self.guards.iter().any(|g| !keeps(&v, g)) {
+            return None;
+        }
+        let out: Vec<f64> = self.outputs.iter().map(|s| v[*s as usize]).collect();
+        out.iter().all(|x| x.is_finite()).then_some(out)
+    }
+
+    /// Does each guard hold at `params`?
+    fn holding(&self, params: &[f64]) -> Vec<bool> {
+        let v = self.values(params);
+        self.guards.iter().map(|g| keeps(&v, g)).collect()
+    }
+
+    /// The value of each step at `params`.
+    fn values(&self, params: &[f64]) -> Vec<f64> {
         let mut v: Vec<f64> = Vec::with_capacity(self.steps.len());
         for s in &self.steps {
             v.push(match s.op {
@@ -630,15 +653,7 @@ impl Program {
                 }
             });
         }
-        if self
-            .guards
-            .iter()
-            .any(|(s, at, holds)| (v[*s as usize] > *at) != *holds)
-        {
-            return None;
-        }
-        let out: Vec<f64> = self.outputs.iter().map(|s| v[*s as usize]).collect();
-        out.iter().all(|x| x.is_finite()).then_some(out)
+        v
     }
 
     /// The wire form: `steps` holds `[op, value]` for a constant, `[op, index]` for a
@@ -827,6 +842,46 @@ pub(crate) fn within(n: &Num, lo: f64, hi: f64) -> f64 {
     v
 }
 
+/// The f64 of a number for a test of "is it one of `items`". Where the value is one of them,
+/// the program holds only while it is one of them, to `slack`.
+pub(crate) fn one_of(n: &Num, items: &[f64], slack: f64) -> f64 {
+    let v = n.peek();
+    if n.mark() != 0 {
+        with(|t| {
+            // the distance to the nearest item
+            let mut least = (0, f64::INFINITY);
+            for x in items {
+                let d = t.apply(Op::Sub, (n.mark(), v), Some((0, *x)), 0, v - x);
+                let d = (
+                    t.apply(Op::Abs, (d, v - x), None, 0, (v - x).abs()),
+                    (v - x).abs(),
+                );
+                least = match least.0 {
+                    0 => d,
+                    _ => {
+                        let m = least.1.min(d.1);
+                        (t.apply(Op::Min, least, Some(d), 0, m), m)
+                    }
+                };
+            }
+            t.guard(least.0, slack, least.1 > slack);
+        });
+    }
+    v
+}
+
+/// The value `v` of the mark `t` rounds to `n`, and the caller reads only `n`. The program then
+/// holds only where the value rounds to `n`. `false` for a value that is halfway to another one.
+pub(crate) fn rounds(t: u32, v: f64, n: i64) -> bool {
+    const SLACK: f64 = 1e-9;
+    let (lo, hi) = (n as f64 - 0.5 + SLACK, n as f64 + 0.5 - SLACK);
+    if !(v > lo && v < hi) {
+        return false;
+    }
+    with(|tape| [(lo, true), (hi, false)].map(|(at, holds)| tape.guard(t, at, holds)));
+    true
+}
+
 /// The mean of `smoothstep(lo, hi, ·)` over `table`, or of `clamp(·, lo, hi)`: `None` when
 /// no tape reads `lo` or `hi`.
 pub(crate) fn mean(step: bool, lo: f64, hi: f64, table: impl FnOnce() -> Vec<f64>) -> Option<f64> {
@@ -922,6 +977,8 @@ pub struct Linker {
     /// The values of the build as a caller sets them, with the name of each option.
     values: String,
     open: Option<OpenPicks>,
+    /// The guards of the first compile.
+    guards: Program,
 }
 
 /// The open program, and the value of each option of its picks.
@@ -974,6 +1031,67 @@ fn hull(v: impl Iterator<Item = f64>) -> [f64; 2] {
     v.fold([f64::INFINITY, f64::NEG_INFINITY], |d, x| {
         [d[0].min(x), d[1].max(x)]
     })
+}
+
+/// The point of the next compile: the values of the build for the first one, and then another
+/// value of each param that `guards` allows with the other params at the build. A pick whose
+/// other options all change a count or a form has no such value, so it leaves `live`, and then
+/// the answer is `None`.
+fn far_point(
+    live: &mut Vec<Input>,
+    reach: Option<f64>,
+    guards: &Program,
+    refused: &mut Vec<(String, String)>,
+) -> Option<Vec<(String, f64)>> {
+    let Some(r) = reach else {
+        return Some(live.iter().map(|i| (i.name.clone(), i.value)).collect());
+    };
+    let now: Vec<f64> = (guards.params.iter())
+        .map(|n| {
+            live.iter()
+                .find(|i| i.name == *n)
+                .map_or(f64::NAN, |i| i.value)
+        })
+        .collect();
+    // a guard that reads a param that is gone says nothing here
+    let known = guards.holding(&now);
+    let allows = |i: &Input, v: f64| {
+        let mut p = now.clone();
+        if let Some(k) = guards.params.iter().position(|n| *n == i.name) {
+            p[k] = v;
+        }
+        let then = guards.holding(&p);
+        known.iter().zip(then).all(|(a, b)| !a || b)
+    };
+    let mut gone: Vec<String> = Vec::new();
+    let mut point = Vec::new();
+    for (k, i) in live.iter().enumerate() {
+        // a place of its own for each param, away from the two ends
+        let u = 0.1 + 0.8 * ((k + 1) as f64 * 0.618_033_988_749_894_9).fract();
+        let v = if i.choices.is_empty() {
+            let at = |r: f64| i.value + (i.at(u) - i.value) * r;
+            let near = [r, r / 4.0, r / 16.0].into_iter().map(at);
+            near.into_iter().find(|v| allows(i, *v)).unwrap_or(at(r))
+        } else {
+            // another option, and a second try takes one more
+            let other: Vec<f64> = (i.choices.iter().copied())
+                .filter(|v| *v != i.value && allows(i, *v))
+                .collect();
+            if other.is_empty() {
+                gone.push(i.name.clone());
+                continue;
+            }
+            other[((1.0 / r).log2() as usize / 2) % other.len()]
+        };
+        point.push((i.name.clone(), v));
+    }
+    if gone.is_empty() {
+        return Some(point);
+    }
+    live.retain(|i| !gone.contains(&i.name));
+    let why = "each other option changes a count or a form";
+    refused.extend(gone.into_iter().map(|n| (n, why.to_string())));
+    None
 }
 
 /// The open program of `a`, with an input for each component that differs between two
@@ -1113,31 +1231,10 @@ impl Linker {
         if live.iter().all(|i| i.channel) {
             return false;
         }
-        let point: Vec<(String, f64)> = (live.iter().enumerate())
-            .map(|(k, i)| {
-                // a place of its own for each param, away from the two ends
-                let u = 0.1 + 0.8 * ((k + 1) as f64 * 0.618_033_988_749_894_9).fract();
-                let v = match (self.reach, i.choices.is_empty()) {
-                    (None, _) => i.value,
-                    (Some(r), true) => i.value + (i.at(u) - i.value) * r,
-                    // another option, and a second try takes one more
-                    (Some(r), false) => {
-                        let other: Vec<f64> = i
-                            .choices
-                            .iter()
-                            .copied()
-                            .filter(|v| *v != i.value)
-                            .collect();
-                        let k = (1.0 / r).log2() as usize / 2;
-                        other
-                            .get(k % other.len().max(1))
-                            .copied()
-                            .unwrap_or(i.value)
-                    }
-                };
-                (i.name.clone(), v)
-            })
-            .collect();
+        let Some(point) = far_point(live, self.reach, &self.guards, &mut self.refused) else {
+            // a pick is gone, so there can be nothing to follow
+            return live.iter().any(|i| !i.channel);
+        };
         let open = self.open.as_ref();
         let (traced, mut tape) = trace(&point, |nums| {
             let mut params = a.params.clone();
@@ -1218,7 +1315,10 @@ impl Linker {
         }
         live.retain(|i| !lost.iter().any(|(n, _)| n == slider(&i.name)));
         self.refused.extend(lost);
-        self.reach.get_or_insert(1.0);
+        if self.reach.is_none() {
+            self.guards = tape.program(&[]);
+            self.reach = Some(1.0);
+        }
         live.iter().any(|i| !i.channel)
     }
 

@@ -98,8 +98,8 @@ freeze the contract and guard its two seams instead:
 > **Amended 2026-12-29:** a rule of the GLB target, not of the language. See "The checker
 > takes a target; GLB is the default and the primary one".
 
-Animated params may feed ONLY rigid transforms / material channels — meshes NEVER
-rebuild during animation. Consequence: static meshes + a rig manifest wire over
+Animated params may feed ONLY rigid transforms / material channels, and since 2026-12-29 a size
+that keeps the triangles (`vocab.RESIZES`) — meshes NEVER rebuild during animation. Consequence: static meshes + a rig manifest wire over
 once, and the client drives joints with ZERO Blender round-trips; only a
 geometry-hash change forces a rebuild. This is why the whole web-IDE pose loop can
 run client-side. (The frame law is now a pure pose function `aitna/rigmath.py`,
@@ -130,11 +130,17 @@ is the value of the build. `part_motion::frame` finds one rigid frame `B` for ea
 The outer node of the part has the tracks of `T`, `R` and `S`. The mesh node below it has `B⁻¹`.
 The vertices do not change.
 
-`W-ANIM-GEOM` reports a channel that no such frame carries, with the reason and the parts: another
-shape, a shear, a size of 0 at rest, a moving joint axis. It is a warning and not the error for a
-lost part. `W-SEAT-DROPPED` is a warning for the same reason: the part IS in the file, at the place
-of the build. Only its motion is absent. The Blender export skips all of these channels with a
-note, and a Blender render builds the mesh for each frame.
+A change of the SHAPE is morph targets (`shape_motion.rs`, built 2026-12-29). The core of the part
+is built at the keys, in the frame of the mesh at rest, so the node keeps the motion `D(v)` and the
+two compose. The targets are the principal directions of the offsets of the vertices. The export adds
+targets, and keys for their weights, until the largest distance from the exact form is inside 1e-4 of
+the size of the part. A profile has a largest number of targets: 4 for `generic`, from the eight
+morphed attributes that glTF 2.0 asks of each client (position and normal for each target).
+
+`E-ANIM-TARGET` stops an export that cannot show a motion: a distance over that limit, a shear, other
+triangles, a size of 0 at rest, a moving joint axis. `--force` writes the file and says it. The live
+view builds the model again for such a channel, and there the row is `W-ANIM-GEOM`. The Blender export
+skips all of these channels with a note, and a Blender render builds the mesh for each frame.
 
 ## Language decisions owned by spec/ (pointers)
 
@@ -6730,6 +6736,8 @@ gives a number to such a param.
 `let tan: Colour = (1, 0.5, 0)` passed, and the value had no check of its sort. `E-SORT` now names the nearest sort. `Colour` gives `Vec3`,
 because the language has no such sort today. A new sort makes its name legal at that time.
 
+The kind of a `param` and the kind of the DOF of a joint follow the same rule (AF-457): `-> s: wibble in 0..1` is `E-SORT`.
+
 ## No file with a value that is no number (2026-12-30)
 
 The export has one guard at its end: each float of an accessor and each number of the JSON chunk is a number that a 32-bit float
@@ -6749,6 +6757,17 @@ the cases that they know, because there the message names the expression.
 - **A bad exponent is an error of the lexer,** with the text of the correct form. `1e` was a number and a name before, and no program
   could have the two side by side, so no accepted program changes its meaning.
 - **What we write does not change.** A slider and an edit write the digits as before.
+
+## A `part` is geometry (RULED 2026-12-31)
+
+`part b = 2`, `part b = steel`, `part b = point((0, 0, 1))` and `part b = [cube(1), sphere(1)]` are `E-SORT`. Before, both checkers
+accepted them, and only the export stopped.
+
+- **What stays legal.** A Solid, a Surface, a group of them, `empty`, and a value whose sort the checker does not know. No program of
+  the corpus gets the error.
+- **A Path and a FrameSet keep their warnings.** `W-PATH-PART` and `W-FRAMESET-PART` name the repair already.
+- **One mistake has one message.** A part whose value has an error of its own gets no second one.
+- `surface` and `finish` with a group of numbers stay with `agent-plans/2026-08-16-value-returning-map.md`.
 
 ## An export merges the copies inside a named part (RULED 2026-12-31)
 
@@ -6840,3 +6859,19 @@ Costs, measured 2026-12-31 with `--merge parts`, baked / layers:
 | 8 flaps with a hinge and a mark each | 16 / 16 | 96 / 608 | 23.1 / 16.7 | 0.67 / 0 |
 
 A baked mark costs a draw also, because its faces have a material of their own.
+
+## A count is never rounded (RULED 2026-12-30)
+
+The user: "an error for a fractional count instead of a silent [rounding] is much better" (AF-447).
+
+- **The checker decides, and not the build.** An expression where a count is expected must be known to be whole. So the author sees the
+  error at once, and a slider for `length` never stops a build that worked at another value.
+- **The type carries the proof.** `Integral` is a facet of a number that has no fraction, as `Whole` is for a plain integer. It goes
+  through a `let`, a block and a closure. `Whole` could not do it: `n + k` with a `Whole` k is a count, and `n + 2 * n` is not.
+- **`count` and `index` are a promise,** so each value that gets one of the two sorts is checked too: an argument, a default, a `let`
+  and the result of a `fn`. Without that, `fn half(n: count): count = n / 2` was a hole.
+- **`Scalar` proves nothing.** A helper `fn when_is(…): Scalar` that serves as a count needs `: count`. The alternative was to look into
+  the body of the `fn` at each call. Then a change inside a `fn` can break a program far from it, and the message has no clear place.
+- **The build refuses too,** where the checker has no sort to read: the element of a list.
+- **The `W-CLASH` sweep asks for whole values of a `count` and an `index`.** Before, it asked `iris_hatch` for 14.541 blades: the ring had 15
+  copies at the step angle of 14.541, a model that no user can build.

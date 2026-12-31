@@ -15,7 +15,7 @@ fn rod(a: Vec, b: Vec, r: Scalar): Solid = sweep(disc(r)) along (segment(a, b))
 # an engine bell that opens to -Y, throat at the origin
 fn bell(r: Scalar, len: Scalar): Surface = revolve(polyline([(0.5 * r, 0, 0), (0.62 * r, 0, 0), (0.88 * r, 0, 0.45 * len), (r, 0, len), (0.92 * r, 0, len), (0.78 * r, 0, 0.45 * len), (0.5 * r, 0, 0.1 * len), (0.5 * r, 0, 0)])) |> rotx(0.25◌)
 # a box truss along +X from 0 to len
-fn truss(len: Scalar, w: Scalar, h: Scalar, r: Scalar, bays: Scalar) = group([
+fn truss(len: Scalar, w: Scalar, h: Scalar, r: Scalar, bays: count) = group([
   map(count: 2) of { s: index -> map(count: 2) of { q: index -> rod((0, (s - 0.5) * w, (q - 0.5) * h), (len, (s - 0.5) * w, (q - 0.5) * h), r) } },
   map(count: bays) of { i: index -> group([
     rod((i * len / bays, -w / 2, h / 2), ((i + 1) * len / bays, w / 2, h / 2), 0.6 * r),

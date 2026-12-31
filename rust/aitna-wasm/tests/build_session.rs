@@ -252,7 +252,9 @@ fn a_clock_that_moves_a_mesh_takes_one_step_per_value() {
     while !s.motion_step().is_empty() {
         steps += 1;
     }
-    assert!((24..=49).contains(&steps), "{steps} steps");
+    // The joint takes at most 48. The shape takes one for each key of the clip and one
+    // between each two keys.
+    assert!((48..=97).contains(&steps), "{steps} steps");
     // the same clock without the mesh takes one step for all of them, and one step for the
     // functions of the joints
     let mut s = aitna_wasm::BuildSession::new(&src.replace("0.1 + p)", "0.1)"), "x.aitna", "", "{}");

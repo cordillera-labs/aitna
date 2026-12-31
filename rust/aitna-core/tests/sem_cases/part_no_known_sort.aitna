@@ -1,0 +1,4 @@
+fn n(a: Scalar) = cube(a)
+s = shape {
+  part b = n(2)
+}

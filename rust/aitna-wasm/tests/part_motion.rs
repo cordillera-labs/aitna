@@ -16,8 +16,12 @@ struct Glb {
 }
 
 fn export(src: &str, params: &str, clips: Option<&str>) -> Glb {
+    export_for(src, params, clips, "generic")
+}
+
+fn export_for(src: &str, params: &str, clips: Option<&str>, target: &str) -> Glb {
     let out = aitna_wasm::realize_glb_with_overlays(
-        src, "s.aitna", params, "{}", clips.map(String::from), None, None, None,
+        src, "s.aitna", params, "{}", clips.map(String::from), Some(target.into()), None, None,
     );
     let review: Value = serde_json::from_str(&out.review()).expect("a review");
     let b = out.glb();
@@ -49,6 +53,16 @@ impl Glb {
             .collect()
     }
 
+    fn indices(&self, i: &Value) -> Vec<usize> {
+        let a = &self.doc["accessors"][i.as_u64().unwrap() as usize];
+        let v = &self.doc["bufferViews"][a["bufferView"].as_u64().unwrap() as usize];
+        let off = v["byteOffset"].as_u64().unwrap() as usize;
+        let n = a["count"].as_u64().unwrap() as usize;
+        let size = if a["componentType"] == 5123 { 2 } else { 4 };
+        let at = |k: usize| self.bin[off + size * k..off + size * (k + 1)].iter().rev();
+        (0..n).map(|k| at(k).fold(0, |i, b| i << 8 | *b as usize)).collect()
+    }
+
     /// The node properties at `t` of the clips named `names`, played together.
     fn values(&self, names: &[&str], t: f64) -> BTreeMap<(usize, String), Vec<f64>> {
         let mut out = BTreeMap::new();
@@ -59,7 +73,12 @@ impl Glb {
             for c in a["channels"].as_array().unwrap() {
                 let s = &a["samplers"][c["sampler"].as_u64().unwrap() as usize];
                 let times: Vec<f64> = self.floats(&s["input"]).concat();
-                let vals = self.floats(&s["output"]);
+                let mut vals = self.floats(&s["output"]);
+                // the weights of all targets at one key stand side by side
+                if vals.len() > times.len() {
+                    let n = vals.len() / times.len();
+                    vals = vals.concat().chunks(n).map(<[f64]>::to_vec).collect();
+                }
                 let path = c["target"]["path"].as_str().unwrap().to_string();
                 let k = times.partition_point(|x| *x <= t).max(1) - 1;
                 let v = if k + 1 >= times.len() {
@@ -102,10 +121,22 @@ impl Glb {
         if let Some(mi) = n["mesh"].as_u64() {
             let mut pts = Points::new();
             for p in self.doc["meshes"][mi as usize]["primitives"].as_array().unwrap() {
-                let pos = self.floats(&p["attributes"]["POSITION"]);
-                let nrm = self.floats(&p["attributes"]["NORMAL"]);
+                let mut pos = self.floats(&p["attributes"]["POSITION"]);
+                let mut nrm = self.floats(&p["attributes"]["NORMAL"]);
+                let still = self.doc["meshes"][mi as usize]["weights"].as_array().map_or(0, Vec::len);
+                let weights = vals.get(&(i, "weights".into())).cloned().unwrap_or(vec![0.0; still]);
+                let targets = p["targets"].as_array().cloned().unwrap_or_default();
+                assert_eq!(weights.len(), targets.len());
+                for (w, t) in weights.iter().zip(&targets) {
+                    for (to, key) in [(&mut pos, "POSITION"), (&mut nrm, "NORMAL")] {
+                        for (x, d) in to.iter_mut().zip(self.floats(&t[key])) {
+                            x.iter_mut().zip(d).for_each(|(x, d)| *x += w * d);
+                        }
+                    }
+                }
                 let cof = cofactors(&m);
-                for (x, y) in pos.iter().zip(&nrm) {
+                // corner by corner: a vertex splits where two normals differ
+                for (x, y) in self.indices(&p["indices"]).into_iter().map(|v| (&pos[v], &nrm[v])) {
                     let at = std::array::from_fn(|r| {
                         (0..3).map(|c| m[r][c] * x[c]).sum::<f64>() + m[r][3]
                     });
@@ -245,7 +276,7 @@ fn a_uniform_scale_keeps_its_pivot() {
     let g = exact(&shape("part p = cube((0.1, 0.2, 0.3)) |> scale(1 + q) |> move((0.4, 0, 0.1))"), by_q, 1e-7);
     // the pivot is the point that the `move` gives, so nothing but the size has a track
     assert_eq!(g.paths(), ["scale"]);
-    assert!(g.notes("W-ANIM-GEOM").is_empty());
+    assert!(g.notes("E-ANIM-TARGET").is_empty());
     assert_eq!(g.review["animation"]["parts"], serde_json::json!(["p"]));
 }
 
@@ -315,13 +346,13 @@ fn the_mesh_does_not_change_with_the_motion() {
 #[test]
 fn a_change_of_shape_and_a_shear_and_a_flat_part_are_reported() {
     for (body, why) in [
-        ("part p = cube(0.2) ∖ (sphere(0.12) |> scale(1 + 0.3 * q))", "its shape changes"),
+        ("part p = cube(0.2) ∖ (sphere(0.12) |> scale(1 + 0.3 * q))", "a boolean"),
         ("part p = cube(0.1) |> rotz(0.5 * q) |> scale((1, 1 + q, 1))", "shear"),
         ("part p = sphere(0.1) |> scale(q)", "zero at rest"),
     ] {
         // a still part beside it, because a part with no size has no mesh
         let g = export(&shape(&format!("part base = cube(0.1)\n  {body}")), "", None);
-        let notes = g.notes("W-ANIM-GEOM");
+        let notes = g.notes("E-ANIM-TARGET");
         assert!(notes.len() == 1 && notes[0].contains(why) && notes[0].contains("`p`"), "{notes:?}");
         assert!(g.paths().is_empty(), "{body}");
     }
@@ -392,22 +423,22 @@ fn a_coupled_travel_is_no_loss() {
     let body = "part base = cube(0.05)\n  part car = cube(0.1)\n  \
         let rail: Path = rect(1, 0.6)\n  joint ride = travel car to:rail -> u = q";
     let g = export(&shape(body), "", None);
-    assert!(g.notes("W-ANIM-GEOM").is_empty(), "{:?}", g.notes("W-ANIM-GEOM"));
+    assert!(g.notes("E-ANIM-TARGET").is_empty(), "{:?}", g.notes("E-ANIM-TARGET"));
     assert_eq!(g.paths(), ["rotation", "translation"]);
 }
 
-/// A phase of a sequence: the lid moves for 0.4 of the way only, and it is still at both
-/// ends and at the middle of the search.
 /// A copy that rolls about its own straight rail keeps the curve of the rail and changes its
 /// turn (`rail_turn`), so the joint is not the same.
 #[test]
 fn a_copy_that_rolls_about_its_rail_is_reported() {
     let wagon = "wagon = shape {\n  param t: ratio in 0..1 = 0\n  part car = box((-0.05, -0.03, 0), (0.05, 0.03, 0.06))\n  joint ride = travel car to:(polyline([(0, 0, 0), (0, 0, 1)])) -> s = t\n}\n";
     let src = format!("{wagon}{}", shape("  part w = wagon(t: q) |> rotz(q * tau)\n"));
-    let notes = export(&src, "", None).notes("W-ANIM-GEOM");
+    let notes = export(&src, "", None).notes("E-ANIM-TARGET");
     assert!(notes.iter().any(|n| n.contains("the rail of a joint changes")), "{notes:?}");
 }
 
+/// A phase of a sequence: the lid moves for 0.4 of the way only, and it is still at both
+/// ends and at the middle of the search.
 #[test]
 fn a_short_motion_is_found() {
     let lid = "part lid = cube(0.1) |> move((0, 0, max(0, 1 - abs(q - 0.7) / 0.2)))";
@@ -559,7 +590,7 @@ fn a_part_that_moves_through_another_one_is_in_the_short_compile() {
     // compile keeps the relief, or the part would seem to move as one body.
     let host = "part host = cube(0.2) |> move((0, 0, q))\n  surface face = planar(normal: (0, 0, 1)) on host\n  \
         surface mark = (disc(0.04) on face) @ (50%, 50%)\n  engrave mark depth:0.01";
-    let notes = export(&shape(&format!("{still}{host}")), "", None).notes("W-ANIM-GEOM");
+    let notes = export(&shape(&format!("{still}{host}")), "", None).notes("E-ANIM-TARGET");
     assert!(notes.len() == 1 && notes[0].contains("host"), "{notes:?}");
 }
 
@@ -705,4 +736,159 @@ fn animate_with_the_name_of_a_dof_moves_its_joint() {
     // a joint in an instance
     let nested = format!("{}s = shape {{\n  part c = u\n}}\n", one("q").replacen("s =", "u =", 1));
     assert_eq!(moved(&nested), ["c__hub"]);
+}
+
+// ---- a SIZE that moves: morph targets ----
+
+/// Compare the clip of `src` with the exact form to the tolerance that the review states,
+/// and give the review's row of its one shape.
+fn within_the_limit(src: &str, target: &str) -> Value {
+    let g = export_for(src, "", None, target);
+    assert!(g.notes("E-ANIM-TARGET").is_empty(), "{:?}\n{src}", g.notes("E-ANIM-TARGET"));
+    let shape = g.review["animation"]["shapes"][0].clone();
+    let limit = shape["limit"].as_f64().unwrap_or_else(|| panic!("{}\n{src}", g.review));
+    for t in MOMENTS {
+        let (played, still) = (g.world(&["loop"], t), export(src, &by_q(t), None));
+        for (name, pts) in still.world(&[], 0.0) {
+            let (p, n) = apart(&played[&name], &pts);
+            // the measure looks at the middle between the keys, and a moment can be elsewhere
+            // The targets are chosen for the points, so a normal can be 1.4° away.
+            assert!(p < 1.05 * limit && n < 2.5e-2, "{name} at {t}: {p} m, {limit}, normal {n}\n{src}");
+        }
+    }
+    shape
+}
+
+/// Each head of `vocab.RESIZES`, and the corner of a flat region.
+#[test]
+fn each_size_that_the_checker_permits_is_in_the_clip() {
+    for (form, targets) in [
+        ("cube(0.1 + 0.1 * q)", 1),
+        ("box((0, 0, 0), (0.1, 0.1 + 0.1 * q, 0.2))", 1),
+        ("cyl(0.1 + 0.05 * q, 0.2 + 0.2 * q)", 1),
+        ("cone(0.1, 0.2 + 0.1 * q, 0.02 + 0.03 * q)", 1),
+        ("prism(5, 0.1 + 0.1 * q, 0.2)", 1),
+        ("sphere(0.1 + 0.1 * q)", 1),
+        ("disc(0.1 + 0.1 * q) |> extrude(0.1)", 1),
+        ("quad(0.1 + 0.1 * q, 0.2) |> extrude(0.1 + 0.1 * q)", 1),
+        ("square(0.1 + 0.1 * q) |> extrude(0.1)", 1),
+        ("ngon(6, 0.1 + 0.1 * q) |> extrude(0.1)", 1),
+        ("polygon([(0, 0), (0.2, 0), (0.1, 0.1 + 0.1 * q)]) |> extrude(0.1)", 1),
+        ("annulus(0.05, 0.1 + 0.05 * q) |> extrude(0.1)", 1),
+        ("sector(0.1 + 0.1 * q, 0, 1) |> extrude(0.1)", 1),
+        ("quad(0.2 + 0.1 * q, 0.2) |> round(0.02 + 0.03 * q) |> extrude(0.1)", 1),
+        ("loft([disc(0.1), disc(0.05 + 0.05 * q) |> move((0, 0, 0.2))])", 1),
+        ("loft([disc(0.03), disc(0.05 + 0.03 * q) |> move((0, 0, 0.1 / (1 + q))), disc(0.02) |> move((0, 0, 0.2))])", 4),
+    ] {
+        let s = within_the_limit(&shape(&format!("part p = {form}")), "generic");
+        assert!(s["targets"].as_u64().unwrap() <= targets, "{form}: {s}");
+    }
+}
+
+/// The part that grows has targets for its own vertices, and its equals still share theirs.
+#[test]
+fn one_of_three_equal_parts_changes_its_shape() {
+    for first in [true, false] {
+        let grows = "part grows = cyl(0.1 + 0.05 * q, 0.3) |> rotx(0.7) |> move((1, 0.2, 0.3))\n  ";
+        let still = "part a = cyl(0.1, 0.3) |> rotx(0.7) |> move((-1, 0, 0))\n  \
+            part b = cyl(0.1, 0.3) |> rotx(0.2) |> move((0, 0, 0))\n  ";
+        let body = if first { format!("{grows}{still}") } else { format!("{still}{grows}") };
+        within_the_limit(&shape(&body), "generic");
+        let g = export(&shape(&body), "", None);
+        let mesh = |name: &str| {
+            let nodes = g.doc["nodes"].as_array().unwrap();
+            nodes.iter().find(|n| n["name"] == name).unwrap()["mesh"].clone()
+        };
+        assert!(mesh("a") == mesh("b") && mesh("a") != mesh("grows"));
+    }
+}
+
+/// Equal corners of a textured part are one vertex, and the targets have the same vertices.
+#[test]
+fn a_textured_part_changes_its_shape() {
+    let steel = "with: material(base_colour: pattern(checker, pitch: 0.05), roughness: 0.4)";
+    for form in ["cyl(0.1 + 0.05 * q, 0.2)", "loft([disc(0.03), disc(0.05 + 0.03 * q) |> move((0, 0, 0.2))])"] {
+        let src = shape(&format!("part p = {form}\n  finish p {steel}"));
+        within_the_limit(&src, "generic");
+        let g = export(&src, "", None);
+        let prim = &g.doc["meshes"][0]["primitives"][0];
+        let count = |i: &Value| g.doc["accessors"][i.as_u64().unwrap() as usize]["count"].as_u64().unwrap();
+        let n = count(&prim["attributes"]["POSITION"]);
+        assert!(prim["attributes"]["TEXCOORD_0"].is_u64() && n < count(&prim["indices"]), "{n} vertices");
+        assert_eq!(count(&prim["targets"][0]["POSITION"]), n);
+        assert_eq!(count(&prim["targets"][0]["NORMAL"]), n);
+    }
+}
+
+/// A size that grows for a short time only, and one that two channels grow together.
+#[test]
+fn a_size_that_one_look_at_a_channel_does_not_show_is_in_the_clip() {
+    let short = "part p = cyl(0.1 + 0.05 * max(0, 1 - abs(q - 0.7) / 0.2), 0.2)";
+    let g = export(&shape(short), "", None);
+    assert_eq!(g.paths(), ["weights"], "{}", g.review);
+    let wide = |g: &Glb, t: f64| g.world(&["loop"], t)["p"].iter().map(|p| p.0[0]).fold(f64::MIN, f64::max);
+    assert!((wide(&g, 0.7) - 0.15).abs() < 1e-3 && (wide(&g, 0.25) - 0.1).abs() < 1e-7);
+    let both = "s = shape {\n  param q: ratio in 0..1 = 0\n  param w: ratio in 0..1 = 0\n  \
+        part p = cyl(0.1 + 0.05 * q * w, 0.2)\n  \
+        animate q pingpong period: 2\n  animate w pingpong period: 2\n}\n";
+    let g = export(both, "", None);
+    assert_eq!(g.paths(), ["weights"], "{}", g.review);
+    assert!((wide(&g, 0.5) - 0.1125).abs() < 1e-3 && (wide(&g, 1.0) - 0.15).abs() < 1e-6);
+}
+
+#[test]
+fn a_size_a_turn_and_a_joint_compose() {
+    let body = "part arm = cyl(0.03, 0.2)\n  \
+        part fore = loft([disc(0.03 + 0.02 * q), disc(0.02) |> move((0, 0, 0.2))]) |> rotz(0.4) |> move((0, 0, 0.2))\n  \
+        part ball = cube(0.05 + 0.02 * q) |> scale((1, 1 + q, 1)) |> move((0.3, 0.1 * q, 0))\n  \
+        joint elbow = hinge fore to:(axis(segment((0, -1, 0.2), (0, 1, 0.2)))) -> a = q";
+    let g = export(&shape(body), "", None);
+    assert_eq!(g.paths(), ["rotation", "scale", "weights"]);
+    assert_eq!(g.review["animation"]["shapes"].as_array().unwrap().len(), 2);
+    for t in MOMENTS {
+        let still = export(&shape(body), &by_q(t), None).world(&[], 0.0);
+        for (name, pts) in g.world(&["loop"], t) {
+            let (p, n) = apart(&pts, &still[&name]);
+            assert!(p < 2e-5 && n < 2e-3, "{name} at {t}: {p}, {n}");
+        }
+    }
+}
+
+/// A bend of five radians: four straight offsets do not hold it, and more of them do. The error
+/// has the number that a player of the file finds.
+#[test]
+fn a_large_bend_is_refused_for_the_target_that_cannot_show_it() {
+    let cut = |s: f64| {
+        format!(
+            "(quad(0.03, 0.03) |> roty((0.3 + 5 * q) * {s}) |> move(((1 - cos((0.3 + 5 * q) * {s})) / (0.3 + 5 * q) * 0.4, \
+             0, sin((0.3 + 5 * q) * {s}) / (0.3 + 5 * q) * 0.4)))"
+        )
+    };
+    let cuts: Vec<String> = (0..7).map(|k| cut(k as f64 / 6.0)).collect();
+    let src = shape(&format!("part p = loft([{}])", cuts.join(", ")));
+    let g = export(&src, "", None);
+    let row = &g.review["animation"]["shapes"][0];
+    assert!(row.is_object(), "{}", g.review);
+    let (error, limit) = (row["error"].as_f64().unwrap(), row["limit"].as_f64().unwrap());
+    let notes = g.notes("E-ANIM-TARGET");
+    assert!(error > limit && notes.len() == 1 && notes[0].contains("4 morph targets"), "{row} {notes:?}");
+    let at = row["at"]["time"].as_f64().unwrap();
+    let still = export(&src, &by_q(at), None).world(&[], 0.0);
+    let (seen, _) = apart(&g.world(&["loop"], at)["p"], &still["p"]);
+    assert!((seen / error - 1.0).abs() < 0.01, "the review says {error}, and the file has {seen}");
+    let s = within_the_limit(&src, "three");
+    assert!(s["targets"].as_u64().unwrap() > 4, "{s}");
+}
+
+#[test]
+fn a_named_clip_takes_the_shape_of_another_clip_back_to_rest() {
+    let src = "s = shape {\n  param q: ratio in 0..1 = 0\n  param w: ratio in 0..1 = 0\n  \
+        part a = cyl(0.1 + 0.1 * q, 0.1)\n  part b = cube(0.1) |> scale(1 + w) |> move((1, 0, 0))\n  \
+        animate q pingpong period: 2\n  animate w pingpong period: 3\n}\n";
+    let g = export(src, "", Some(r#"[{"name":"grow","channels":["q"]},{"name":"tall","channels":["w"]}]"#));
+    let wide = |clip: &str| g.world(&[clip], 1.0)["a"].iter().map(|x| x.0[0]).fold(0.0, f64::max);
+    assert!((wide("grow") - 0.2).abs() < 1e-5 && (wide("tall") - 0.1).abs() < 1e-7);
+    let paths = |k: usize| g.doc["animations"][k]["channels"].as_array().unwrap().iter()
+        .filter(|c| c["target"]["path"] == "weights").count();
+    assert_eq!([paths(0), paths(1)], [1, 1], "the second clip holds the rest shape");
 }
