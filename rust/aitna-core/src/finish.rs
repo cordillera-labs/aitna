@@ -840,6 +840,15 @@ pub(crate) fn resolve(
     kind: &str,
     selector: &Selector,
 ) -> Result<Vec<usize>, String> {
+    crate::detail::run(mesh.detail, || resolve_in(mesh, part, kind, selector))
+}
+
+fn resolve_in(
+    mesh: &Mesh,
+    part: &PartGeo,
+    kind: &str,
+    selector: &Selector,
+) -> Result<Vec<usize>, String> {
     let (part_geo, sel) = (part.wire, selector.wire);
     if kind == "side" {
         let which = sel.as_str().unwrap_or("front");

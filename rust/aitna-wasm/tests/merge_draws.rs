@@ -245,7 +245,7 @@ fn nothing_left(g: &Glb, level: MergeLevel, shared: usize, what: &str) {
 }
 
 fn build(src: &str, path: &str, target: Option<&str>) -> Vec<u8> {
-    let out = realize_glb_native(src, path, "", None, target.map(str::to_string), Some(256), None);
+    let out = realize_glb_native(src, path, "", None, target.map(str::to_string), Some(256), None, Default::default());
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     assert!(review["error"].is_null(), "{}", review["error"]);
     let lost = list(&review, "parts").iter().filter(|p| !p["error"].is_null()).count();

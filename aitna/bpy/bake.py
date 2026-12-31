@@ -704,8 +704,41 @@ def layout(polys, dens, fixed, max_px, max_rows=None):
             "scale": lam, "subsamples": FINE_SUBSAMPLES if by_texel else SUBSAMPLES}
 
 
+def _skirt(cover, px):
+    """`Atlas::skirt`: give the MARGIN texels round each chart the triangle beside them, so
+    the bake reads the field past the edge of the chart. `px` holds the corners of each
+    triangle in texels."""
+    rows, n = cover.shape
+    a = ((px[:, 1, 0] - px[:, 0, 0]) * (px[:, 2, 1] - px[:, 0, 1])
+         - (px[:, 2, 0] - px[:, 0, 0]) * (px[:, 1, 1] - px[:, 0, 1]))
+    side = np.stack([np.sqrt(((px[:, p] - px[:, q]) ** 2).sum(axis=1))
+                     for p, q in ((1, 2), (2, 0), (0, 1))])
+    high = np.abs(a) / np.maximum(side, 1e-9)       # the three heights
+    for _ in range(MARGIN):
+        ring = np.pad(cover, 1, constant_values=-1)
+        near = np.zeros(cover.shape, dtype=bool)
+        for dj in (0, 1, 2):
+            for di in (0, 1, 2):
+                near |= ring[dj:dj + rows, di:di + n] >= 0
+        jj, ii = np.nonzero(near & (cover < 0))
+        if not len(jj):
+            break
+        best = np.full(len(jj), -np.inf)
+        pick = np.full(len(jj), -1, dtype=np.int64)
+        for dj in (0, 1, 2):
+            for di in (0, 1, 2):
+                t = ring[jj + dj, ii + di]
+                at = np.nonzero((t >= 0) & (t != pick))[0]
+                tt = t[at]
+                l = _bary_v(px[tt], a[tt], ii[at] + 0.5, jj[at] + 0.5)
+                out = np.min([l[k] * high[k][tt] for k in range(3)], axis=0)
+                win = out > best[at]
+                best[at[win]], pick[at[win]] = out[win], tt[win]
+        cover[jj, ii] = pick
+
+
 def _dilate(v, ok):
-    """`atlas::dilate`: MARGIN rings of the mean of set 8-neighbours, then the
+    """`atlas::dilate`, for a texel that no triangle reaches: MARGIN rings of the mean of set 8-neighbours, then the
     mean of every set texel."""
     h, n = v.shape[:2]
     for _ in range(MARGIN):
@@ -981,6 +1014,7 @@ def _bake_group(gjobs, recs, parts, lay):
         free = cover[j0:j1 + 1, i0:i1 + 1] == -1
         sel = inside & free
         cover[j0:j1 + 1, i0:i1 + 1][sel] = ti
+    _skirt(cover, px)
     jj, ii = np.nonzero(cover >= 0)
     tid = cover[jj, ii]
     # the corner attributes of each covered texel's triangle

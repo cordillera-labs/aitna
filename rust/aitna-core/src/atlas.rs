@@ -34,10 +34,13 @@
 //! 5. **Raster.** Each texel whose centre lies in a triangle takes that
 //!    triangle; the bake evaluates the tree at the texel's surface point
 //!    (2 × 2 sub-samples below 1024 texels, as [`crate::texbake::bake`]).
-//! 6. **Dilation.** Each margin ring takes the mean of its baked neighbours,
-//!    [`MARGIN`] rings deep, so a filtered or mipmapped read near a chart edge
-//!    reads the field and not the background. The rest of the atlas takes the
-//!    mean of the baked texels.
+//! 6. **The skirt.** Each of the [`MARGIN`] texels round a chart takes the triangle beside it,
+//!    and the bake evaluates the tree in the plane of that triangle, past its edge. So a
+//!    filtered read at the edge of a chart mixes two values of the field, and a hard line of
+//!    a pattern goes over the edge with no cut. Before this step the margin held a copy of
+//!    the last texels (AF-476).
+//! 7. **Dilation.** A texel that no step above reaches takes the mean of its baked neighbours,
+//!    [`MARGIN`] rings deep, and the rest of the atlas takes the mean of the baked texels.
 //!
 //! # The coordinate convention
 //!
@@ -224,22 +227,35 @@ fn chart_density(k: [f64; 2], least: f64) -> [f64; 2] {
 const LONG_TEXEL: f64 = 8.0;
 
 struct Chart {
-    /// The texel density along each chart axis, in texels per metre.
-    k: [f64; 2],
+    part: usize,
+    axis: u8,
+    /// The longest side of the group of the chart, in metres.
+    ext: f64,
     tris: Vec<usize>,
     lo: [f64; 2],
     hi: [f64; 2],
 }
 
+/// The charts of a set of triangles, in metres. No density and no size changes them, and the
+/// fold test is most of the work of a layout, so a search over sizes makes them once.
+pub struct Unwrap {
+    /// The corners of each triangle in the plane of its chart.
+    flat: Vec<[[f64; 2]; 3]>,
+    charts: Vec<Chart>,
+    folds: usize,
+}
+
 /// One shelf placement of every chart at the scale `lam`, or `None` when the
-/// charts do not fit in `n` columns and `rows` rows. Returns the texel origin of each chart.
-fn pack(charts: &[Chart], lam: f64, n: u32, rows: u32) -> Option<Vec<(u32, u32)>> {
+/// charts do not fit in `n` columns and `rows` rows. `ks` is the texel density along the axes of
+/// each chart, in texels per metre. Returns the texel origin of each chart.
+fn pack(charts: &[Chart], ks: &[[f64; 2]], lam: f64, n: u32, rows: u32) -> Option<Vec<(u32, u32)>> {
     let m = 2 * MARGIN;
     let dims: Vec<(u32, u32)> = charts
         .iter()
-        .map(|c| {
-            let w = ((c.hi[0] - c.lo[0]) * (c.k[0] * lam)).ceil().max(1.0);
-            let h = ((c.hi[1] - c.lo[1]) * (c.k[1] * lam)).ceil().max(1.0);
+        .zip(ks)
+        .map(|(c, k)| {
+            let w = ((c.hi[0] - c.lo[0]) * (k[0] * lam)).ceil().max(1.0);
+            let h = ((c.hi[1] - c.lo[1]) * (k[1] * lam)).ceil().max(1.0);
             if w > f64::from(n) || h > f64::from(rows) {
                 (n + 1, n + 1)
             } else {
@@ -268,86 +284,9 @@ fn pack(charts: &[Chart], lam: f64, n: u32, rows: u32) -> Option<Vec<(u32, u32)>
     (y + shelf <= rows).then_some(at)
 }
 
-impl Atlas {
-    /// Lay out `tris`. `density[p]` is the texel density (texels per metre)
-    /// that part `p` asks for. `fixed` sets the atlas size; else the size is
-    /// the power of two that holds every chart at its density, between
-    /// [`MIN_PX`] and `max_px`.
-    pub fn layout(tris: &[Tri], density: &[f64], fixed: Option<u32>, max_px: u32) -> Atlas {
-        Atlas::layout_sketch(tris, density, fixed, max_px).fill()
-    }
-
-    /// [`Atlas::layout`] without the coverage (see [`Atlas::sketch`]).
-    pub fn layout_sketch(
-        tris: &[Tri],
-        density: &[f64],
-        fixed: Option<u32>,
-        max_px: u32,
-    ) -> Atlas {
-        let square: Vec<[f64; 3]> = density.iter().map(|&d| [d; 3]).collect();
-        Atlas::build(tris, &square, fixed, max_px, u32::MAX, false)
-    }
-
-    /// Lay out `tris` for a texel LENGTH. `density[p]` is the density part `p`
-    /// asks for along each texture-space axis, in texels per metre. A directional pattern varies along `X`
-    /// ([`texbake::sample3`]), so a brushed grain needs fine texels on one axis
-    /// only, and the raster holds it without the cost of a fine square.
-    ///
-    /// The size is the smallest power of two that holds every chart at its
-    /// density, up to `max_px` columns and `max_rows` rows; at the cap, [`Atlas::scale`] says how much
-    /// coarser the texels are. The raster drops its empty rows, and a bake takes
-    /// 4 sub-samples along `u`, the axis of the fine grain, and 2 along `v`.
-    pub fn layout_texel(
-        tris: &[Tri],
-        density: &[[f64; 3]],
-        max_px: u32,
-        max_rows: u32,
-    ) -> Atlas {
-        Atlas::build(tris, density, None, max_px, max_rows, true).fill()
-    }
-
-    /// [`Atlas::layout_texel`] without the coverage: enough to measure a size, and cheap.
-    /// [`Atlas::fill`] makes it ready for a bake.
-    pub fn sketch(tris: &[Tri], density: &[[f64; 3]], max_px: u32, max_rows: u32) -> Atlas {
-        Atlas::build(tris, density, None, max_px, max_rows, true)
-    }
-
-    /// The largest layout of at most `px × rows` texels, as a sketch. `density[p]` is the
-    /// density of part `p` in the smaller raster and `axes[p]` the need of its patterns. Every
-    /// texel shrinks by the same factor, [`Atlas::scale`], so each face gains. An axis with no
-    /// pattern (`axes` is 0) gives its room away.
-    ///
-    /// The room does not follow the need of each axis. A `scale:` pattern repeats over the
-    /// thickness of a plate too, so its need on the thin sides is a hundred times that on the
-    /// top, and the thin sides took the whole of a larger raster.
-    pub fn grown(
-        tris: &[Tri],
-        axes: &[[f64; 3]],
-        density: &[f64],
-        px: u32,
-        rows: u32,
-    ) -> Atlas {
-        // The layout only scales down, so ask for more than any raster holds.
-        const FULL: f64 = 1e4;
-        let ask: Vec<[f64; 3]> = axes
-            .iter()
-            .zip(density)
-            .map(|(k, d)| k.map(|k| if k > 0.0 { FULL * d } else { 0.0 }))
-            .collect();
-        let mut out = Atlas::sketch(tris, &ask, px, rows);
-        out.scale *= FULL;
-        out
-    }
-
-    fn build(
-        tris: &[Tri],
-        density: &[[f64; 3]],
-        fixed: Option<u32>,
-        max_px: u32,
-        max_rows: u32,
-        by_texel: bool,
-    ) -> Atlas {
-        // 1–3. groups and charts, in a fixed order.
+impl Unwrap {
+    /// The groups and the charts of `tris`, in a fixed order (steps 1 to 3 of the module).
+    pub fn new(tris: &[Tri]) -> Unwrap {
         let mut groups: BTreeMap<(usize, u8, bool), Vec<usize>> = BTreeMap::new();
         for (i, t) in tris.iter().enumerate() {
             let (axis, pos) = group_of(t);
@@ -414,21 +353,10 @@ impl Atlas {
                         if charts.len() > first {
                             folds += 1;
                         }
-                        let [x, y, z] = density[*part];
                         charts.push(Chart {
-                            // the axes that `project` keeps
-                            k: {
-                                let k = match axis {
-                                    0 => [y, z],
-                                    1 => [x, z],
-                                    _ => [x, y],
-                                };
-                                if by_texel {
-                                    chart_density(k, 8.0 / ext)
-                                } else {
-                                    k
-                                }
-                            },
+                            part: *part,
+                            axis: *axis,
+                            ext,
                             tris: Vec::new(),
                             lo: [f64::INFINITY; 2],
                             hi: [f64::NEG_INFINITY; 2],
@@ -449,14 +377,124 @@ impl Atlas {
                 }
             }
         }
+        Unwrap {
+            flat,
+            charts,
+            folds,
+        }
+    }
+}
+
+impl Atlas {
+    /// Lay out `tris`. `density[p]` is the texel density (texels per metre)
+    /// that part `p` asks for. `fixed` sets the atlas size; else the size is
+    /// the power of two that holds every chart at its density, between
+    /// [`MIN_PX`] and `max_px`.
+    pub fn layout(tris: &[Tri], density: &[f64], fixed: Option<u32>, max_px: u32) -> Atlas {
+        Atlas::layout_sketch(&Unwrap::new(tris), density, fixed, max_px).fill()
+    }
+
+    /// [`Atlas::layout`] without the coverage (see [`Atlas::sketch`]).
+    pub fn layout_sketch(
+        charts: &Unwrap,
+        density: &[f64],
+        fixed: Option<u32>,
+        max_px: u32,
+    ) -> Atlas {
+        let square: Vec<[f64; 3]> = density.iter().map(|&d| [d; 3]).collect();
+        Atlas::build(charts, &square, fixed, max_px, u32::MAX, false)
+    }
+
+    /// Lay out `tris` for a texel LENGTH. `density[p]` is the density part `p`
+    /// asks for along each texture-space axis, in texels per metre. A directional pattern varies along `X`
+    /// ([`texbake::sample3`]), so a brushed grain needs fine texels on one axis
+    /// only, and the raster holds it without the cost of a fine square.
+    ///
+    /// The size is the smallest power of two that holds every chart at its
+    /// density, up to `max_px` columns and `max_rows` rows; at the cap, [`Atlas::scale`] says how much
+    /// coarser the texels are. The raster drops its empty rows, and a bake takes
+    /// 4 sub-samples along `u`, the axis of the fine grain, and 2 along `v`.
+    pub fn layout_texel(
+        tris: &[Tri],
+        density: &[[f64; 3]],
+        max_px: u32,
+        max_rows: u32,
+    ) -> Atlas {
+        Atlas::sketch(&Unwrap::new(tris), density, max_px, max_rows).fill()
+    }
+
+    /// [`Atlas::layout_texel`] without the coverage: enough to measure a size, and cheap.
+    /// [`Atlas::fill`] makes it ready for a bake.
+    pub fn sketch(charts: &Unwrap, density: &[[f64; 3]], max_px: u32, max_rows: u32) -> Atlas {
+        Atlas::build(charts, density, None, max_px, max_rows, true)
+    }
+
+    /// The largest layout of at most `px × rows` texels, as a sketch. `density[p]` is the
+    /// density of part `p` in the smaller raster and `axes[p]` the need of its patterns. Every
+    /// texel shrinks by the same factor, [`Atlas::scale`], so each face gains. An axis with no
+    /// pattern (`axes` is 0) gives its room away.
+    ///
+    /// The room does not follow the need of each axis. A `scale:` pattern repeats over the
+    /// thickness of a plate too, so its need on the thin sides is a hundred times that on the
+    /// top, and the thin sides took the whole of a larger raster.
+    pub fn grown(
+        charts: &Unwrap,
+        axes: &[[f64; 3]],
+        density: &[f64],
+        px: u32,
+        rows: u32,
+    ) -> Atlas {
+        // The layout only scales down, so ask for more than any raster holds.
+        const FULL: f64 = 1e4;
+        let ask: Vec<[f64; 3]> = axes
+            .iter()
+            .zip(density)
+            .map(|(k, d)| k.map(|k| if k > 0.0 { FULL * d } else { 0.0 }))
+            .collect();
+        let mut out = Atlas::sketch(charts, &ask, px, rows);
+        out.scale *= FULL;
+        out
+    }
+
+    fn build(
+        unwrap: &Unwrap,
+        density: &[[f64; 3]],
+        fixed: Option<u32>,
+        max_px: u32,
+        max_rows: u32,
+        by_texel: bool,
+    ) -> Atlas {
+        let Unwrap {
+            flat,
+            charts,
+            folds,
+        } = unwrap;
+        let ks: Vec<[f64; 2]> = charts
+            .iter()
+            .map(|c| {
+                let [x, y, z] = density[c.part];
+                // the axes that `project` keeps
+                let k = match c.axis {
+                    0 => [y, z],
+                    1 => [x, z],
+                    _ => [x, y],
+                };
+                if by_texel {
+                    chart_density(k, 8.0 / c.ext)
+                } else {
+                    k
+                }
+            })
+            .collect();
 
         // 4. the size and the scale.
         let mut n = fixed.unwrap_or_else(|| {
             let area: f64 = charts
                 .iter()
-                .map(|c| {
-                    ((c.hi[0] - c.lo[0]) * c.k[0] + f64::from(2 * MARGIN))
-                        * ((c.hi[1] - c.lo[1]) * c.k[1] + f64::from(2 * MARGIN))
+                .zip(&ks)
+                .map(|(c, k)| {
+                    ((c.hi[0] - c.lo[0]) * k[0] + f64::from(2 * MARGIN))
+                        * ((c.hi[1] - c.lo[1]) * k[1] + f64::from(2 * MARGIN))
                 })
                 .sum();
             let side = (area.sqrt() * 1.25).ceil().min(f64::from(max_px)) as u32;
@@ -466,37 +504,37 @@ impl Atlas {
         });
         if by_texel {
             n = MIN_PX;
-            while n < max_px && pack(&charts, 1.0, n, n.min(max_rows)).is_none() {
+            while n < max_px && pack(charts, &ks, 1.0, n, n.min(max_rows)).is_none() {
                 n *= 2;
             }
         }
         let mut hi = 1.0f64;
         let mut tries = 0;
-        while !by_texel && pack(&charts, hi, n, n.min(max_rows)).is_some() && tries < 64 {
+        while !by_texel && pack(charts, &ks, hi, n, n.min(max_rows)).is_some() && tries < 64 {
             hi *= 2.0;
             tries += 1;
         }
         let mut lo = 0.0f64;
         for _ in 0..48 {
             let mid = 0.5 * (lo + hi);
-            if pack(&charts, mid, n, n.min(max_rows)).is_some() {
+            if pack(charts, &ks, mid, n, n.min(max_rows)).is_some() {
                 lo = mid;
             } else {
                 hi = mid;
             }
         }
-        let lam = if by_texel && pack(&charts, 1.0, n, n.min(max_rows)).is_some() {
+        let lam = if by_texel && pack(charts, &ks, 1.0, n, n.min(max_rows)).is_some() {
             1.0
         } else {
             lo
         };
-        let at = pack(&charts, lam, n, n.min(max_rows)).unwrap_or_else(|| vec![(0, 0); charts.len()]);
+        let at = pack(charts, &ks, lam, n, n.min(max_rows)).unwrap_or_else(|| vec![(0, 0); charts.len()]);
 
         // 5. the corner coordinates and the coverage.
-        let mut corner_px: Vec<[[f64; 2]; 3]> = vec![[[0.0; 2]; 3]; tris.len()];
-        let mut texel = vec![[0.0; 2]; tris.len()];
-        for (c, &(ox, oy)) in charts.iter().zip(&at) {
-            let k = [c.k[0] * lam, c.k[1] * lam];
+        let mut corner_px: Vec<[[f64; 2]; 3]> = vec![[[0.0; 2]; 3]; flat.len()];
+        let mut texel = vec![[0.0; 2]; flat.len()];
+        for ((c, k), &(ox, oy)) in charts.iter().zip(&ks).zip(&at) {
+            let k = [k[0] * lam, k[1] * lam];
             for &i in &c.tris {
                 texel[i] = k.map(|k| 1.0 / k.max(1e-12));
                 for kk in 0..3 {
@@ -535,7 +573,7 @@ impl Atlas {
             charts: charts.len(),
             scale: lam,
             pattern_held: 1.0,
-            folds,
+            folds: *folds,
             texel,
             cover: Vec::new(),
         }
@@ -583,8 +621,56 @@ impl Atlas {
                 }
             }
         }
+        self.skirt(&mut cover);
         self.cover = cover;
         self
+    }
+
+    /// Give the [`MARGIN`] texels round each chart the triangle beside them. The bake reads the
+    /// field in the plane of that triangle, past its edge, so a filtered read at the edge of a
+    /// chart mixes two values of the field.
+    fn skirt(&self, cover: &mut [u32]) {
+        let (n, rows) = (self.size as usize, self.rows as usize);
+        let mut edge: Vec<usize> = (0..cover.len()).filter(|&k| cover[k] == NONE).collect();
+        for _ in 0..MARGIN {
+            let mut add: Vec<(usize, u32)> = Vec::new();
+            edge.retain(|&k| {
+                let (i, j) = (k % n, k / n);
+                let p = [i as f64 + 0.5, j as f64 + 0.5];
+                let mut best = (f64::NEG_INFINITY, NONE);
+                for y in j.saturating_sub(1)..=(j + 1).min(rows - 1) {
+                    for x in i.saturating_sub(1)..=(i + 1).min(n - 1) {
+                        let t = cover[y * n + x];
+                        if t == NONE || t == best.1 {
+                            continue;
+                        }
+                        // the triangle that `p` is the least outside of, in texels
+                        let c = self.corner_px(t as usize);
+                        let a = area2(&c);
+                        let l = bary(&c, a, p);
+                        // no `hypot`: it is another function in the browser
+                        let side = |q: [f64; 2], r: [f64; 2]| {
+                            let d = [q[0] - r[0], q[1] - r[1]];
+                            (d[0] * d[0] + d[1] * d[1]).sqrt().max(1e-9)
+                        };
+                        let long = [side(c[1], c[2]), side(c[2], c[0]), side(c[0], c[1])];
+                        let out = (0..3)
+                            .map(|k| l[k] * (a.abs() / long[k]))
+                            .fold(f64::INFINITY, f64::min);
+                        if out > best.0 {
+                            best = (out, t);
+                        }
+                    }
+                }
+                if best.1 != NONE {
+                    add.push((k, best.1));
+                }
+                best.1 == NONE
+            });
+            for (k, t) in add {
+                cover[k] = t;
+            }
+        }
     }
 
     /// The pixel corners of triangle `i`.
@@ -759,6 +845,29 @@ pub(crate) fn interp2(c: &[[f64; 2]; 3], l: [f64; 3]) -> [f64; 2] {
         l[0] * c[0][0] + l[1] * c[1][0] + l[2] * c[2][0],
         l[0] * c[0][1] + l[1] * c[1][1] + l[2] * c[2][1],
     ]
+}
+
+/// Call `f(j, block)` for each block `j` of `size` values. A block reads no other block, so the
+/// native build shares them between the cores, and the result is the same as in one thread.
+pub(crate) fn each_block<T: Send>(out: &mut [T], size: usize, f: impl Fn(usize, &mut [T]) + Sync) {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let cores = std::thread::available_parallelism().map_or(1, |c| c.get());
+        let queue = std::sync::Mutex::new(out.chunks_mut(size).enumerate());
+        std::thread::scope(|scope| {
+            for _ in 0..cores {
+                scope.spawn(|| loop {
+                    let job = queue.lock().map(|mut q| q.next());
+                    let Ok(Some((j, block))) = job else { break };
+                    f(j, block);
+                });
+            }
+        });
+    }
+    #[cfg(target_arch = "wasm32")]
+    for (j, block) in out.chunks_mut(size).enumerate() {
+        f(j, block);
+    }
 }
 
 /// Call `f(row, values, coverage)` for each row of `n` texels. A row reads no other
@@ -1129,6 +1238,39 @@ mod tests {
             (c[0] - 2.0).abs() < 0.05 && (c[1] - 1.0).abs() < 0.05,
             "{c:?}"
         );
+    }
+
+    #[test]
+    fn the_margin_of_a_chart_holds_the_field_past_the_edge() {
+        // a hard line along X that goes over the edge of the chart (AF-476)
+        let tris = quad(0, [0.0; 3], [2.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+        let at = Atlas::layout(&tris, &[100.0], Some(256), 1024);
+        let lin = at.bake_linear(&tris, |_, p, _| [p[0], p[1], f64::from(p[0] > 1.0)]);
+        let n = at.size as usize;
+        let [a, b, c] = at.corner_uv[0].map(|c| c.map(|v| v * n as f64));
+        let margin = f64::from(MARGIN);
+        let mut seen = 0;
+        for j in 0..n {
+            for i in 0..n {
+                let q = [i as f64 + 0.5, j as f64 + 0.5];
+                let near = |k: usize| {
+                    q[k] > a[k] - margin && q[k] < c[k] + margin && (q[k] < a[k] || q[k] > c[k])
+                };
+                let inside = |k: usize| q[k] > a[k] && q[k] < c[k];
+                if !(near(0) && inside(1) || near(1) && inside(0)) {
+                    continue;
+                }
+                seen += 1;
+                let x = 2.0 * (q[0] - a[0]) / (b[0] - a[0]);
+                let y = (q[1] - a[1]) / (c[1] - a[1]);
+                let got = lin[j * n + i];
+                assert!((got[0] - x).abs() < 1e-9 && (got[1] - y).abs() < 1e-9, "{got:?} at {x} {y}");
+                if (x - 1.0).abs() > 0.02 {
+                    assert_eq!(got[2], f64::from(x > 1.0), "the line at {x} {y}");
+                }
+            }
+        }
+        assert!(seen > 1000, "{seen} texels of the margin");
     }
 
     #[test]
