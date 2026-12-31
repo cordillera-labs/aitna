@@ -7231,11 +7231,9 @@ needs a message that says why. Each asset whose mesh moves is a golden to review
 
 **Kind:** a cut that is narrower than its source says · both kernels · found with the repair of `edges(direction:)` (2026-12-30)
 
-**STATUS — REPAIRED for a straight corner beside a curve; OPEN where two curves meet.** The end of a short facet goes to the corner before
-the cut, when the whole width fits then (`bevel.rs::join_facets`, `realize.py::_pass_facets`). Else the cut is as narrow as before, and the
-review says so (`W-CUT-NARROW`).
-The repair holds for a bar as high as its hub. For a lower bar, 15 of 240 random parts get the whole width; the others still speak. The
-plan for the rest is `agent-plans/2026-12-30-exact-offset-of-a-cut.md`.
+**STATUS — FIXED (2026-12-31), in both kernels.** Where a facet of a curve is in the way, the cut moves the outline of the whole wall
+(DECISIONS, "A cut moves the outline of a face of the shape"). The two pipes below get their whole width. The old repair, a short facet
+whose end goes to the corner, is the fallback only.
 
 **What happens.** A cut stops at the width where an edge of a face vanishes. That is right for a thin slab. A curve is a row of short
 edges in the mesh, and where a boolean cuts a curve, one of them can be very short. The kernel then takes that piece for an edge of the
@@ -7262,22 +7260,13 @@ Three parts of the corpus stopped at a facet too:
 It does not help the three parts of the table: a cut goes in from both sides, so each needs twice its width, and none had it. Their
 source now has the width that is built.
 
-**What is left.** Two pipes that cross, or a sphere on a cylinder: `cyl(0.1, 0.3) ∪ (cyl(0.05, 0.4) |> rotx(pi / 2)) |> round(0.01)` is
-built 0.0004 wide. The same join gives the whole width there, but it takes so many points away that both walls become coarse and the cut
-gets folds, so the kernels do not do it. The right form is the offset of the exact curve where the two surfaces meet.
-
-That is the most natural use of `round` on pipes. It needs three things that the kernels do not have:
-
-1. The cut must know the two curved walls (here two cylinders), and not only their facets.
-2. On each wall it needs the curve at the distance of the width from the seam, and it must cut each facet that this curve crosses.
-3. The strip between the two curves must follow the seam. Its points come from the two curves, and not from the corners of the facets.
-
 ## AF-312 — a cut beside a narrow strip of a curved wall folds the wall
 
 **Kind:** a wrong surface · both kernels · found with a picture of AF-310 (2026-12-30)
 
-**STATUS — REPORTED since 2026-12-30, not repaired.** The review gives `W-CUT-WIDE` with the place of the corner and the largest width that
-fits. A cut of each solid before the union builds with no fold.
+**STATUS — FIXED (2026-12-31), in both kernels,** by the same change as AF-310. 240 random levers have the whole width on both sides of
+the seam, with no fold and no message. Before, 15 of 240 had it. One limit stays: a cut that ends inside a curved wall, at the end of a
+selection or where a seam gets flatter than 40°, keeps the old rule and its message (AF-482).
 
 **What happens.** The bar is lower than the hub, so its corner ends inside the wall:
 
@@ -7292,13 +7281,11 @@ the limit of the cut does not see it. The cut takes the strip between the corner
 facet then lies on itself, with a part that looks inward: 0.003 of area in Rust, and two black marks in Blender. The mesh is closed, so no
 gate reported it. The release 0.2.0 has the same fold, and its review has no row for it.
 
-**How bad it looks.** In a picture of the mesh of Rust the fold is almost out of sight: it lies just behind the cut. The black marks are
-in Blender only. No program of the corpus has such a face.
+**How bad it looks.** The entry first said that the fold is almost out of sight in Rust. That was wrong. Beside the seam a thin strip stands
+up to 1.1 mm outside the hub for a cut of 20 mm, and it is easy to see. No program of the corpus has such a face.
 
 **What does not work.** The repair of AF-310 cannot be carried over: a point of the smooth edge that goes to the corner of the bar bends
 the next facet out of its plane, and the cut then makes a larger and visible fold. A try in Rust showed this (2026-12-30).
-
-**The repair** is parked with the open part of AF-310: DEFERRED, "The offset of the exact curve".
 
 ## AF-320 — a name can read the value of another scope (Rust)
 
@@ -8793,3 +8780,41 @@ the cores, as the texels of a bake do.
 |---|---|---|
 | the search | 3.5 s | 1.8 s |
 | the whole export | 48.4 s | 37.8 s |
+
+## AF-482 — a cut that ends inside a curved wall keeps the old rule
+
+**Kind:** a cut that is narrower than its source says, or that folds the wall, with a message · both kernels · the limit of the repair of
+AF-312 (2026-12-31)
+
+**STATUS — OPEN.** The review gives `W-CUT-WIDE` or `W-CUT-NARROW`.
+
+```
+t = shape {
+  let s = cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.12)) |> move((0.15, 0, 0)))
+  part p = s |> round(edges(s, direction: (0, 0, 1)), radius: 0.01)
+}
+```
+
+The upright seam of the bar has a cut, and the two curved seams at its ends stay sharp. So the cut ends at an edge that stays sharp, in the
+middle of the wall. `Sheets` (`bevel/sheet.rs::join`, `aitna/bpy/sheet.py`) refuses such a corner. 
+
+**It also occurs with a plain `bevel` or `round` of a whole solid.** A cut takes the edges that turn by more than 40°. The seam of two
+curved bodies that touch at a flat angle goes through 40° on its way. There the cut ends, and beyond that point the two bodies are ONE wall,
+with a cut inside it. Measured on 600 random solids (two or three bodies, turned at random, a random cut of 1 to 20 mm):
+
+| solids | the review |
+|---|---|
+| 44 | gave no message before, and gives none now |
+| 96 | gave a message before, and gives none now: repaired by AF-312 |
+| 178 | gives a message, and a smaller cut of the same solid fits: no room for the size |
+| 181 | gives a message, because the seam ends inside one wall: this entry |
+| 89 | gives a message, because the outline of a wall turns back at a point, with an angle near 360° or near 0°. No width fits. This entry too, except where the tip is too thin for any cut |
+| 12 | gives a message for another reason: a flat region with no area, a step under 0.1 mm, or not found |
+
+So about half of these solids still have a cut that is not what the source says. The levers and pipes that people draw meet at steep angles,
+and none of the 240 levers is in this group.
+
+**Way round it.** With a selector, cut all edges of the part. Else cut each solid before the union.
+
+**Proposed fix.** The plain cut has a rule for this corner: each face goes to the farther of two stop points on the sharp edge
+(`bevel.rs`, "the stop points"). The sheet needs the same rule. The stop point lies on the outline of the sheet, so no walk is necessary.

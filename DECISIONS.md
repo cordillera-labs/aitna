@@ -7004,3 +7004,18 @@ refers to" (AF-311).
 - **A part that a quality would damage keeps `standard`,** and the report names it with the reason. Never a silent change.
 - **A contact of two parts counts when it is deeper than the error,** because the quality promises an error up to that. Two faces that come into one
   plane flicker, so they count at each depth.
+
+## A cut moves the outline of a face of the shape (RULED 2026-12-31)
+
+The user said "start the bevel fix" to `agent-plans/completed/2026-12-30-exact-offset-of-a-cut.md`, after a picture of a lever: 20 mm asked, 10.6 mm
+built, and a thin strip that floats over the hub.
+
+- **A curved wall is one face.** A cylinder wall is a row of flat facets in the mesh. The outline that a cut moves is the one of the whole
+  wall, so it can go over the line between two facets.
+- **Both kernels do it (Q1 = a).** The reference has its own cut for this case, `aitna/bpy/sheet.py`, because Blender's bevel works on
+  facets. The other choices were a reference that is the worse picture, or a reference that needs the Rust binary.
+- **One pull request, not two (Q2).** The plan wanted the lever first and the crossing pipes later, because edges of the outline can vanish
+  there. A lever with a cut of 20 mm needs that too, and it is one rule: a step of a curve can vanish, a straight edge cannot.
+- **The new cut runs only where the plain cut has trouble** with a facet of a curve. Everywhere else the mesh is the one of before, to the bit.
+- **When the new outline does not fit,** the old cut and its message stay. They stay also where a cut ENDS inside a curved wall. That is
+  common where two curved bodies touch at a flat angle: 270 of 600 random solids (AF-482).
