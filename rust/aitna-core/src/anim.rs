@@ -2433,14 +2433,10 @@ impl ClipSpan {
     /// when all of them play one time.
     fn of(channels: &[&Channel]) -> ClipSpan {
         let (t, once) = clip_time(channels);
-        // a channel that plays one time has no turning point that needs a key
+        // A clip that plays one time has its own keys at its corners ([`corners`]).
         let cycles = channels.iter().map(|c| {
-            let cycles = match once {
-                true if plays_once(c) => 1,
-                true => clip_cycles(c, t, true).ceil() as i64,
-                false => channel_cycles(c.period, t),
-            };
-            (cycles, c.meta.mode.as_deref() == Some("pingpong"))
+            let cycles = if once { 1 } else { channel_cycles(c.period, t) };
+            (cycles, !(once && c.clip.is_some()) && c.meta.mode.as_deref() == Some("pingpong"))
         });
         ClipSpan { duration: clip_duration(t), grid: rigmath::key_grid(cycles) }
     }
@@ -3583,6 +3579,29 @@ fn find_jumps(
     Ok(Jumps { at, turn })
 }
 
+/// The corners of the lines in a clip of the program that plays one time, as shares of the clip:
+/// where a shorter `once` line stops, and where a `pingpong` turns. The common period of such lines
+/// says nothing about the length of the clip, so no even grid has a key at each corner.
+fn corners(timed: &[&Channel]) -> Vec<f64> {
+    let Some(ClipOf { t: Some(t), once: true, .. }) = timed.first().and_then(|c| c.clip.as_ref()) else {
+        return Vec::new();
+    };
+    let of = |c: &&Channel| -> Vec<f64> {
+        let p = c.period.unwrap_or(DEFAULT_PERIOD);
+        let (step, most) = match plays_once(c) {
+            true => (p, 1),
+            // a line that starts again has two keys there ([`find_jumps`])
+            false if rigmath::restarts(&c.meta) => return Vec::new(),
+            false => (p / 2.0, MAX_KEYS),
+        };
+        (1..=most).map(|k| k as f64 * step / t).take_while(|u| *u < 1.0 - 1e-9).collect()
+    };
+    let mut out: Vec<f64> = timed.iter().flat_map(of).collect();
+    out.sort_by(f64::total_cmp);
+    out.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    out
+}
+
 /// The moments of a clip: its `n` even keys, the key that closes the loop, and the two
 /// keys of each jump. The times are in seconds. The key before a jump is one f32 step
 /// before the key after it, because a glTF file holds its times as f32.
@@ -3643,8 +3662,10 @@ fn bake_from_ctx(
     // a rail can turn more than the 180° that two keys show.
     let mut jumps: Vec<(Moment, Moment)>;
     let mut quick = false;
+    let corners = corners(&timed);
     loop {
-        jumps = Vec::new();
+        // the two sides of a corner are one key
+        jumps = corners.iter().map(|u| (Moment::at(*u), Moment::at(*u))).collect();
         if keys == KeyRate::Preview {
             break;
         }

@@ -1,0 +1,10 @@
+s = shape {
+  part b = cube(1)
+  part c = cube(1) |> move((3, 0, 0))
+  param t: angle in 0..1 = 0
+  joint go = hinge b to:(axis((0, 0, 1))) -> q: angle in 0..1 rest: 0
+  joint by_t = hinge c to:(axis((0, 0, 1))) -> r = 0.5 * t
+  param clip: angle in 0..1 = 0
+  part d = cube(1) |> rotz(clip) |> move((0, 0, 3))
+  clip clip = { animate clip once period: 1 }
+}

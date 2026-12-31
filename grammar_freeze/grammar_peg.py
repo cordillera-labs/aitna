@@ -883,11 +883,11 @@ def p_animate(toks, i):
             domain = r[0]; j = r[1]
         else:
             break
-    return (('animate', name, domain, mode, period, rate, ease, None), j)
+    return (('animate', name, domain, mode, period, rate, ease), j)
 
 
 def p_clip(toks, i):             # 'clip' NAME '=' '{' animate_stmt (NEWLINE+ animate_stmt)* '}'
-    """The `animate` statements of the block, each with the name of the clip."""
+    """The `animate` statements of the block, each with the name of the clip at its end."""
     if toks[i + 1].kind != 'NAME' or not is_op(toks[i + 2], '=') or not is_op(toks[i + 3], '{'):
         return None
     out, j = [], _skip_nl(toks, i + 4)
@@ -895,7 +895,7 @@ def p_clip(toks, i):             # 'clip' NAME '=' '{' animate_stmt (NEWLINE+ an
         r = p_animate(toks, j) if is_word(toks[j], 'animate') else None
         if not r:
             return None
-        out.append(r[0][:-1] + (toks[i + 1].val,))
+        out.append(r[0] + (toks[i + 1].val,))
         j = _skip_nl(toks, r[1])
         if j == r[1] and not is_op(toks[j], '}'):
             return None

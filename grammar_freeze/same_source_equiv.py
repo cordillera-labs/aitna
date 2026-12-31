@@ -351,7 +351,7 @@ def enc_peg(t):
                 enc_peg(t[4]), enc_peg(t[5]), bool(t[6]))
     if tag == 'animate':
         return ('animate', t[1], enc_peg(t[2]), (t[3] or ''), enc_peg(t[4]), enc_peg(t[5]), _peg_ease(t[6]),
-                t[7] or '')
+                t[7] if len(t) > 7 else '')
     if tag == 'relief':
         return ('relief', t[1], enc_peg(t[2]), enc_peg(t[3]))
     if tag == 'break':

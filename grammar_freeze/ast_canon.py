@@ -245,7 +245,7 @@ def canon_peg_stmt(t):
     if tag == 'where':  return ('where', canon_peg(t[1]))
     if tag == 'animate':
         return ('animate', t[1], _dom_p(t[2]), t[3], _opt_p(t[4]), _opt_p(t[5]),
-                _opt_p(t[6]), t[7])
+                _opt_p(t[6]), t[7] if len(t) > 7 else None)
     if tag == 'part':   return ('part', t[1], canon_peg(t[2]))
     if tag == 'anchor': return ('anchor', t[1], canon_peg(t[2]))
     if tag == 'surface':return ('surface', t[1], canon_peg(t[2]))
@@ -325,7 +325,7 @@ def fold_spin_desugar(body):
     """Fold every `spin` joint in one shape body (a list of raw PEG shape-stmt
     tuples) to match the reference/Rust parse-time desugar: rename 'spin' to
     'hinge', fill its DOF defaults, and append a trailing
-    ('animate', name, None, 'loop', None, None, None, None) for a bare/uncoupled
+    ('animate', name, None, 'loop', None, None, None) for a bare/uncoupled
     spin that nothing else already animates. Mirrors `_desugar_spins`
     (parser_postfreeze.py ~line 205) exactly, including its "and" gate: the
     auto-loop fires only when NEITHER the dof name NOR the joint's own name is
@@ -343,7 +343,7 @@ def fold_spin_desugar(body):
                             or b[0] == 'joint' and b[1] != s[1] and b[-1] is not None
                             and b[-1][1] == autoloop_name for b in body)
                 extra.append(('animate', s[1] if taken else autoloop_name,
-                              None, 'loop', None, None, None, None))
+                              None, 'loop', None, None, None))
         else:
             folded.append(s)
     return folded + extra
@@ -377,7 +377,7 @@ def _spin_fold_cases():
         [('joint', 'turn', 'spin', OF, None, None, None, False, None)],
         [('joint', 'turn', 'hinge', OF, None, None, None, False,
           ('dof', 'turn', 'angle', TAU_RANGE, None)),
-         ('animate', 'turn', None, 'loop', None, None, None, None)],
+         ('animate', 'turn', None, 'loop', None, None, None)],
     ))
 
     # 2. explicit independent DOF (`-> name: kind in domain rest: default`) —
@@ -388,7 +388,7 @@ def _spin_fold_cases():
         'explicit independent dof',
         [('joint', 'j', 'spin', OF, None, None, None, False, explicit_dof)],
         [('joint', 'j', 'hinge', OF, None, None, None, False, explicit_dof),
-         ('animate', 'ang', None, 'loop', None, None, None, None)],
+         ('animate', 'ang', None, 'loop', None, None, None)],
     ))
 
     # 3. coupled spin (`-> name = expr`) — rename only, no DOF defaulting and
@@ -405,10 +405,10 @@ def _spin_fold_cases():
     cases.append((
         'dof name already animated (defaulted dof == joint name)',
         [('joint', 'turn', 'spin', OF, None, None, None, False, None),
-         ('animate', 'turn', None, 'once', None, None, None, None)],
+         ('animate', 'turn', None, 'once', None, None, None)],
         [('joint', 'turn', 'hinge', OF, None, None, None, False,
           ('dof', 'turn', 'angle', TAU_RANGE, None)),
-         ('animate', 'turn', None, 'once', None, None, None, None)],
+         ('animate', 'turn', None, 'once', None, None, None)],
     ))
 
     # 4b. the JOINT's name is animated even though its DOF has a DIFFERENT
@@ -418,10 +418,10 @@ def _spin_fold_cases():
         'joint name already animated (dof name differs, unanimated)',
         [('joint', 'j3', 'spin', OF, None, None, None, False,
           ('dof', 'ang', None, None, None)),
-         ('animate', 'j3', None, 'once', None, None, None, None)],
+         ('animate', 'j3', None, 'once', None, None, None)],
         [('joint', 'j3', 'hinge', OF, None, None, None, False,
           ('dof', 'ang', 'angle', TAU_RANGE, None)),
-         ('animate', 'j3', None, 'once', None, None, None, None)],
+         ('animate', 'j3', None, 'once', None, None, None)],
     ))
 
     return cases

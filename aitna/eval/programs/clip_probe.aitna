@@ -1,0 +1,50 @@
+# Named clips: each `clip` is one animation of the exported file. The arms can cross, and no clip
+# moves them together. The head turns under each clip, because its line is outside them.
+let grey: Material = material(base_colour: (0.35, 0.37, 0.4), roughness: 0.45)
+let amber: Material = material(base_colour: (0.9, 0.5, 0.1), roughness: 0.4)
+
+# a gripper brings its own clips: `tool__grab` and `tool__drop` in the file
+gripper = shape {
+  part palm = box((-0.03, -0.02, 0), (0.03, 0.02, 0.03))
+  part left_jaw = box((-0.03, -0.01, 0.03), (-0.02, 0.01, 0.07))
+  part right_jaw = box((0.02, -0.01, 0.03), (0.03, 0.01, 0.07))
+  joint left_slide = slide left_jaw to: (segment((0, 0, 0), (0.018, 0, 0))) -> a: ratio in 0..1 rest: 0
+  joint right_slide = slide right_jaw to: (segment((0, 0, 0), (-0.018, 0, 0))) -> b: ratio in 0..1 rest: 0
+  finish all with: grey
+  clip grab = {
+    animate left_slide once period: 0.5
+    animate right_slide once period: 0.5 ease: sine.inOut
+  }
+  clip drop = {
+    animate left_slide over 1..0 once period: 0.4
+    animate right_slide over 1..0 once period: 0.4
+  }
+}
+
+clip_probe = shape {
+  param bob: distance in 0..0.05 = 0
+  part body = box((-0.08, -0.05, 0), (0.08, 0.05, 0.4))
+  part head = box((-0.04, -0.04, 0.41), (0.04, 0.04, 0.48))
+  part left_arm = box((-0.12, 0.06, 0.3), (-0.09, 0.09, 0.34))
+  part right_arm = box((0.09, 0.06, 0.3), (0.12, 0.09, 0.34))
+  part buoy = sphere(0.03) |> move((0, -0.08, 0.2 + bob))
+  part tool = gripper() |> move((0.25, 0, 0))
+  joint turn = hinge head to: (axis(segment((0, 0, 0.41), (0, 0, 0.48)))) -> h: angle in -0.6..0.6 rest: 0
+  joint left_reach = slide left_arm to: (segment((0, 0, 0), (0.12, 0, 0))) -> l: ratio in 0..1 rest: 0
+  joint right_reach = slide right_arm to: (segment((0, 0, 0), (-0.12, 0, 0))) -> r: ratio in 0..1 rest: 0
+  finish all with: grey
+  finish buoy with: amber
+  animate turn pingpong period: 3
+
+  # one time: the arm goes out in 2 s, and the buoy bobs until then
+  clip point = {
+    animate left_reach once period: 2 ease: sine.inOut
+    animate bob pingpong period: 0.8
+  }
+  # it repeats: no line is `once`
+  clip wave = {
+    animate right_reach over 0..0.6 pingpong period: 1
+    animate bob over 0..0.02 loop period: 2
+  }
+  clip back = { animate left_reach over 1..0 once period: 1 }
+}

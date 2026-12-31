@@ -1155,6 +1155,62 @@ BOUNDARY = [
      "s = shape {\n  part b = circle(1)\n}\n", "W-PATH-PART"),
     ("path_part_rect_sibling",
      "s = shape {\n  part b = rect(1, 2)\n}\n", "W-PATH-PART"),
+    # named clips: `clip NAME = { animate … }`
+    ("clip_one_joint_two_clips", "s = shape {\n  part b = cube(1)\n  part c = cube(1) |> move((3, 0, 0))\n"
+     "  param t: angle in 0..1 = 0\n"
+     "  joint go = hinge b to:(axis((0, 0, 1))) -> q: angle in 0..1 rest: 0\n"
+     "  joint by_t = hinge c to:(axis((0, 0, 1))) -> r = 0.5 * t\n"
+     "  clip open = { animate go once period: 1 }\n  clip shut = { animate go over 1..0 once period: 1 }\n}\n", "CLEAN"),
+    ("clip_word_is_free", "s = shape {\n  part b = cube(1)\n  part c = cube(1) |> move((3, 0, 0))\n"
+     "  param t: angle in 0..1 = 0\n"
+     "  joint go = hinge b to:(axis((0, 0, 1))) -> q: angle in 0..1 rest: 0\n"
+     "  joint by_t = hinge c to:(axis((0, 0, 1))) -> r = 0.5 * t\n"
+     "  param clip: angle in 0..1 = 0\n  part d = cube(1) |> rotz(clip) |> move((0, 0, 3))\n  clip clip = { animate clip once period: 1 }\n}\n", "CLEAN"),
+    ("clip_name_loop", "s = shape {\n  part b = cube(1)\n  part c = cube(1) |> move((3, 0, 0))\n"
+     "  param t: angle in 0..1 = 0\n"
+     "  joint go = hinge b to:(axis((0, 0, 1))) -> q: angle in 0..1 rest: 0\n"
+     "  joint by_t = hinge c to:(axis((0, 0, 1))) -> r = 0.5 * t\n"
+     "  clip loop = { animate go once period: 1 }\n}\n", "E-NAME"),
+    ("clip_name_twice", "s = shape {\n  part b = cube(1)\n  part c = cube(1) |> move((3, 0, 0))\n"
+     "  param t: angle in 0..1 = 0\n"
+     "  joint go = hinge b to:(axis((0, 0, 1))) -> q: angle in 0..1 rest: 0\n"
+     "  joint by_t = hinge c to:(axis((0, 0, 1))) -> r = 0.5 * t\n"
+     "  clip a = { animate go once period: 1 }\n  clip a = { animate t once period: 1 }\n}\n", "E-NAME"),
+    ("clip_and_outside_joint", "s = shape {\n  part b = cube(1)\n  part c = cube(1) |> move((3, 0, 0))\n"
+     "  param t: angle in 0..1 = 0\n"
+     "  joint go = hinge b to:(axis((0, 0, 1))) -> q: angle in 0..1 rest: 0\n"
+     "  joint by_t = hinge c to:(axis((0, 0, 1))) -> r = 0.5 * t\n"
+     "  clip a = { animate go once period: 1 }\n  animate q loop period: 1\n}\n", "E-ANIM"),
+    ("clip_and_outside_param", "s = shape {\n  part b = cube(1)\n  part c = cube(1) |> move((3, 0, 0))\n"
+     "  param t: angle in 0..1 = 0\n"
+     "  joint go = hinge b to:(axis((0, 0, 1))) -> q: angle in 0..1 rest: 0\n"
+     "  joint by_t = hinge c to:(axis((0, 0, 1))) -> r = 0.5 * t\n"
+     "  clip a = { animate t once period: 1 }\n  animate t loop period: 1\n}\n", "E-ANIM"),
+    ("clip_and_another_outside", "s = shape {\n  part b = cube(1)\n  part c = cube(1) |> move((3, 0, 0))\n"
+     "  param t: angle in 0..1 = 0\n"
+     "  joint go = hinge b to:(axis((0, 0, 1))) -> q: angle in 0..1 rest: 0\n"
+     "  joint by_t = hinge c to:(axis((0, 0, 1))) -> r = 0.5 * t\n"
+     "  clip a = { animate go once period: 1 }\n  animate t loop period: 1\n}\n", "CLEAN"),
+    ("clip_bad_name_inside", "s = shape {\n  part b = cube(1)\n  part c = cube(1) |> move((3, 0, 0))\n"
+     "  param t: angle in 0..1 = 0\n"
+     "  joint go = hinge b to:(axis((0, 0, 1))) -> q: angle in 0..1 rest: 0\n"
+     "  joint by_t = hinge c to:(axis((0, 0, 1))) -> r = 0.5 * t\n"
+     "  clip a = { animate nope once period: 1 }\n}\n", "E-NAME"),
+    ("clip_lcm_inside", "s = shape {\n  part b = cube(1)\n  part c = cube(1) |> move((3, 0, 0))\n"
+     "  param t: angle in 0..1 = 0\n"
+     "  joint go = hinge b to:(axis((0, 0, 1))) -> q: angle in 0..1 rest: 0\n"
+     "  joint by_t = hinge c to:(axis((0, 0, 1))) -> r = 0.5 * t\n"
+     "  clip a = {\n    animate go loop period: 1.1\n    animate t loop period: 3.4\n  }\n}\n", "I-ANIM-LCM"),
+    ("clip_lcm_across", "s = shape {\n  part b = cube(1)\n  part c = cube(1) |> move((3, 0, 0))\n"
+     "  param t: angle in 0..1 = 0\n"
+     "  joint go = hinge b to:(axis((0, 0, 1))) -> q: angle in 0..1 rest: 0\n"
+     "  joint by_t = hinge c to:(axis((0, 0, 1))) -> r = 0.5 * t\n"
+     "  clip a = { animate go loop period: 1.1 }\n  clip b = { animate t loop period: 3.4 }\n}\n", "CLEAN"),
+    ("clip_lcm_once", "s = shape {\n  part b = cube(1)\n  part c = cube(1) |> move((3, 0, 0))\n"
+     "  param t: angle in 0..1 = 0\n"
+     "  joint go = hinge b to:(axis((0, 0, 1))) -> q: angle in 0..1 rest: 0\n"
+     "  joint by_t = hinge c to:(axis((0, 0, 1))) -> r = 0.5 * t\n"
+     "  clip a = {\n    animate go once period: 1.1\n    animate t loop period: 3.4\n  }\n}\n", "CLEAN"),
     # the case of a kind has no meaning (AF-457)
     ("param_kind_any_case", "s = shape {\n  param x: RATIO in 0..2 = 1\n  part b = cube(1 + x)\n}\n", "W-RANGE"),
     ("dof_kind_any_case", "s = shape {\n  part b = cube(1)\n"
