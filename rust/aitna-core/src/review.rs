@@ -31,7 +31,6 @@
 //! | `W-CLASH` | animation | `render.py::clash_advisories` (`review/clash.rs`) |
 //! | `W-LEAN` | animation | `render.py::lean_advisories` (`review/lean.rs`) |
 //! | `W-DETACH` | animation | `render.py::detach_advisories` (`review/detach.rs`) |
-//! | `W-DECAL-DIST-CYL` | all | `render.py::apply_finishes` |
 //! | `W-FINISH-EMPTY` | all | `render.py::apply_finishes` (the miss list) |
 //! | `W-FINISH-AMBIGUOUS` | all | `render.py::apply_finishes` + `_face_components` |
 //!
@@ -2898,27 +2897,9 @@ fn finish_advisories(
             if idxs.is_empty() {
                 continue;
             }
-            if let Some(d) = decal {
-                // A flush DECAL paints its host faces, so it is never an empty
-                // match — EXCEPT the one shape the reference refuses to bake: a
-                // DISTRIBUTED decal on a cylinder wall. There it paints nothing,
-                // reports `W-DECAL-DIST-CYL`, and `W-FINISH-EMPTY` follows.
-                let marks = d.get("marks").and_then(|m| m.as_array()).map_or(0, Vec::len);
-                let wall = d.get("axis").is_some_and(|a| !a.is_null());
-                if marks > 1 && wall {
-                    out.push(Advisory {
-                        code: "W-DECAL-DIST-CYL".into(),
-                        parts: owner.map(|o| vec![export_name(o)]).unwrap_or_default(),
-                        msg: "a DISTRIBUTED texture decal on a cylinder wall isn't supported \
-                              yet — `emboss` the distributed mark (relief distributes on \
-                              curved walls), or place the marks with individual `@ (u%,v%)` \
-                              anchors"
-                            .into(),
-                    });
-                }
-                if marks == 0 || (marks > 1 && wall) {
-                    continue;
-                }
+            if decal.is_some() {
+                // a flush decal is never an empty match. A layout with no copy paints nothing,
+                // and its author said so.
                 painted += idxs.len();
                 continue;
             }

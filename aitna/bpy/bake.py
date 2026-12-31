@@ -13,7 +13,7 @@ holds a procedural leaf is baked to an image and read through an Image node:
     repeated through the `aitna_chart` UV map, as the GLB's tile
     (`texbake::bake_node_tile`).
   * a single flush decal (the 2-D reading). The footprint rectangle is baked
-    once, as the GLB's decal composite reads it (`texbake::bake_decal_stack`).
+    once, as the GLB's decal composite reads it (`decal.rs::Stack::bake`).
 
 A tree that holds image leaves only keeps the native image nodes
 (`render.py::_tex_tree_color_socket`): an image is not a field this module owns.
@@ -50,7 +50,7 @@ FINE_MAX_ROWS = 2048            # `texbake::FINE_MAX_ROWS`, and the largest tile
 LONG_TEXEL = 8.0                # `atlas::LONG_TEXEL`
 FINE_SUBSAMPLES = (4, 2)        # the sub-samples of `atlas::layout_texel`, along u and v
 TILE_PX = 256                   # `texbake::PX`
-DECAL_MARGIN = 1.25             # `finish::DECAL_MARGIN`
+DECAL_MARGIN = 1.25             # `decal.rs::MARGIN`
 CHUNK = 1 << 18                 # points per numpy evaluation
 
 O = TF.numpy_ops(np)
@@ -265,8 +265,8 @@ def _lum(c):
 
 # ====================================================== the image nodes ==
 
-def _new_image(name, n, colour):
-    img = bpy.data.images.new(name, n, n, alpha=False, float_buffer=True)
+def _new_image(name, n, colour, rows=None):
+    img = bpy.data.images.new(name, n, rows or n, alpha=False, float_buffer=True)
     try:
         img.colorspace_settings.name = "Linear Rec.709" if colour else "Non-Color"
     except TypeError:
@@ -431,33 +431,48 @@ def _newell(ring):
     return np.cross(a, np.roll(a, -1, axis=0)).sum(axis=0)
 
 
+def footprint_uv(nt, uv):
+    """The footprint coordinate of a decal, in metres: `uv` is the name of a baked UV layer, or
+    a socket that computes the coordinate at each pixel (`render.py::_decal_pixel`)."""
+    if not isinstance(uv, str):
+        return uv
+    node = nt.nodes.new("ShaderNodeUVMap")
+    node.uv_map = uv
+    return node.outputs["UV"]
+
+
 def footprint_socket(nt, value, kind, uv_name, decal, bdir, load_image, record):
-    """A single flush decal's channel: the 2-D reading over the footprint
+    """A flush decal's channel: the 2-D reading over the footprint
     rectangle `[−hw·M, hw·M] × [−hh·M, hh·M]` (M = `DECAL_MARGIN`) of the
-    footprint UV map `uv_name`, in model units, as `texbake::bake_decal_stack`
-    reads it. Returns the image's colour socket."""
+    footprint coordinate `uv_name` ([`footprint_uv`]), in model units, as
+    `decal.rs::Stack::bake` reads it. Returns the image's colour socket."""
     decode = "srgb" if kind == "colour" else "linear"
     node_tree = tree_of(value, bdir, load_image, decode)
     hw = max(float(decal["hw"]), 1e-6) * DECAL_MARGIN
     hh = max(float(decal["hh"]), 1e-6) * DECAL_MARGIN
-    px = tile_px(node_tree)
-    idx = (np.arange(px) + 0.5) / px
-    xx, yy = np.meshgrid(idx, idx)
+    # `tile_px` is the size for ONE unit of the coordinate, and a footprint can be longer. The
+    # texels are square: a GPU picks one mip level from the finer axis, and blurs the other.
+    unit = tile_px(node_tree)
+    if any(n[0] == "image" for n in _walk(node_tree)):
+        w = h = unit
+    else:
+        px = min(4096, unit * 2 ** max(0, math.ceil(math.log2(2.0 * max(hw, hh)))))
+        short = max(4, round(px * 2.0 ** round(math.log2(min(hw, hh) / max(hw, hh)))))
+        w, h = (px, short) if hw >= hh else (short, px)
+    xx, yy = np.meshgrid((np.arange(w) + 0.5) / w, (np.arange(h) + 0.5) / h)
     lu = -hw + xx.ravel() * 2.0 * hw
     lv = hh - yy.ravel() * 2.0 * hh                      # row 0 is the top
-    c = _eval(node_tree, (xx.ravel(), yy.ravel()), (lu, lv)).reshape(px, px, 3)
+    c = _eval(node_tree, (xx.ravel(), yy.ravel()), (lu, lv)).reshape(h, w, 3)
     if kind != "colour":
-        lum = _lum(c.reshape(-1, 3)).reshape(px, px)
+        lum = _lum(c.reshape(-1, 3)).reshape(h, w)
         c = np.repeat(lum[:, :, None], 3, axis=2)
-    img = _new_image(f"aitna_decal_{kind}", px, kind == "colour")
+    img = _new_image(f"aitna_decal_{kind}", w, kind == "colour", h)
     _write_image(img, c)
-    uvn = nt.nodes.new("ShaderNodeUVMap")
-    uvn.uv_map = uv_name
     mapping = nt.nodes.new("ShaderNodeMapping")
     mapping.vector_type = "POINT"
     mapping.inputs["Location"].default_value = (0.5, 0.5, 0.0)
     mapping.inputs["Scale"].default_value = (0.5 / hw, 0.5 / hh, 1.0)
-    nt.links.new(uvn.outputs["UV"], mapping.inputs["Vector"])
+    nt.links.new(footprint_uv(nt, uv_name), mapping.inputs["Vector"])
     node = nt.nodes.new("ShaderNodeTexImage")
     node.image = img
     node.interpolation = "Linear"
@@ -666,15 +681,16 @@ def layout(polys, dens, fixed, max_px, max_rows=None):
         for i in ids:
             flat[i] = [_proj(v, axis) for v in polys[i]["pos"]]
     by_texel = max_rows is not None
-    charts, folds = _open_charts(polys, groups, flat, dens, by_texel)
+    group = {g: _Group(polys, flat, ids, g[1], [dens[g[0]]] * 3 if not by_texel else dens[g[0]], by_texel)
+             for g, ids in sorted(groups.items())}
+    level0 = [g.open(None) for g in group.values()]
+    charts, folds = [c for cs, _ in level0 for c in cs], sum(f for _, f in level0)
     fit = _fit(charts, fixed, max_px, max_rows)
     # the surfaces that lie closer than their margins, at the scale of that raster
-    own = {g: _surfaces(polys, ids) for g, ids in groups.items()}
-    if any(k for s in own.values() for k in s):
-        clear = 2 * MARGIN / min(max(fit[2], 1e-12), 1.0)
-        apart, f = _open_charts(polys, groups, flat, dens, by_texel, own, clear)
-        if len(charts) < len(apart) <= MAX_CHARTS:
-            charts, folds, fit = apart, f, _fit(apart, fixed, max_px, max_rows)
+    apart = [c for g, (cs, _) in zip(group.values(), level0)
+             for c in (g.open(g.clear(fit[2])) if any(g.own) else (cs, 0))[0]]
+    if len(charts) < len(apart) <= MAX_CHARTS:
+        charts, fit = apart, _fit(apart, fixed, max_px, max_rows)
     for part in GAPS:
         pieces = [p for c in charts for p in _pieces(c, flat, part)]
         if len(charts) < len(pieces) <= MAX_CHARTS:
@@ -712,85 +728,122 @@ def _surfaces(polys, ids):
     return [root(k) for k in range(len(ids))]
 
 
-def _open_charts(polys, groups, flat, dens, by_texel, own=None, clear=0.0):
-    """`atlas::open_charts`: the charts of the groups, and the number of folds. A polygon takes the first
-    chart of its group that it does not overlap. With `own` (`_surfaces`) a chart holds two surfaces only
-    when `clear` texels are between them."""
-    charts = []
-    folds = 0
-    for key in sorted(groups):
-        part, axis, _ = key
-        ids = groups[key]
-        box = {i: [(min(q[a] for q in flat[i]), max(q[a] for q in flat[i])) for a in (0, 1)]
-               for i in ids}
-        glo = [min(b[a][0] for b in box.values()) for a in (0, 1)]
-        ghi = [max(b[a][1] for b in box.values()) for a in (0, 1)]
-        ext = max(ghi[0] - glo[0], ghi[1] - glo[1], 1e-12)
+# `atlas::CLEAR`: the distances between two surfaces of one chart, as shares of the group
+CLEAR = (1.0 / 256.0, 1.0 / 64.0, 1.0 / 16.0, 0.25, math.inf)
+
+
+class _Group:
+    """`atlas::Group`: the polygons of one part with one dominant axis of the normal, and one sign of it."""
+
+    def __init__(self, polys, flat, ids, axis, dens, by_texel):
+        self.polys, self.flat, self.ids, self.own = polys, flat, ids, _surfaces(polys, ids)
+        self.box = {i: [(min(q[a] for q in flat[i]), max(q[a] for q in flat[i])) for a in (0, 1)]
+                    for i in ids}
+        self.lo = [min(b[a][0] for b in self.box.values()) for a in (0, 1)]
+        self.ext = max(1e-12, *(max(b[a][1] for b in self.box.values()) - self.lo[a] for a in (0, 1)))
+        k = [dens[a] for a in {0: (1, 2), 1: (0, 2), 2: (0, 1)}[axis]]
+        self.k = _chart_density(k, 8.0 / self.ext) if by_texel else k
+
+    def clear(self, lam):
+        """`atlas::Group::level`: the first distance, in metres, that keeps the margins of two surfaces."""
+        k = min(self.k) * lam
+        return next((c * self.ext for c in CLEAR if c * self.ext * k >= 2 * MARGIN), math.inf)
+
+    def tris(self, i):
+        q = self.flat[i]
+        return [(q[a], q[b], q[c]) for a, b, c in self.polys[i]["tris"]]
+
+    def open(self, clear):
+        """The charts of the group, and the number of folds. A polygon takes the first chart that it does not
+        overlap. A chart holds two surfaces only when more than `clear` metres are between them; at None no
+        distance counts."""
+        ext, box = self.ext, self.box
         eps = 1e-9 * ext
-        if by_texel:
-            keep = {0: (1, 2), 1: (0, 2), 2: (0, 1)}[axis]
-            k = _chart_density([dens[part][a] for a in keep], 8.0 / ext)
-        else:
-            k = [dens[part]] * 2
-        last = int(min(max(math.ceil(math.sqrt(len(ids))), 1), 128)) + 1
+        last = int(min(max(math.ceil(math.sqrt(len(self.ids))), 1), 128)) + 1
         cell = ext / (last - 1)
         grid = {}                               # cell → [(chart, polygon)]
+        charts, folds = [], 0
 
-        def cells_of(i, grow=(0.0, 0.0)):
-            xs, ys = [range(min(max(math.floor((box[i][a][0] - grow[a] - glo[a]) / cell), 0), last),
-                            min(max(math.floor((box[i][a][1] + grow[a] - glo[a]) / cell), 0), last) + 1)
+        def cells_of(i, grow=0.0):
+            xs, ys = [range(min(max(math.floor((box[i][a][0] - grow - self.lo[a]) / cell), 0), last),
+                            min(max(math.floor((box[i][a][1] + grow - self.lo[a]) / cell), 0), last) + 1)
                       for a in (0, 1)]
             return [(x, y) for x in xs for y in ys]
 
-        def tris_of(i, k=(1.0, 1.0)):
-            q = [(c[0] * k[0], c[1] * k[1]) for c in flat[i]]
-            return [(q[a], q[b], q[c]) for a, b, c in polys[i]["tris"]]
+        def hits(i, out, grow, eps):
+            """Add to `out` the charts with a polygon that overlaps the polygon `i`."""
+            mine = [t for t in self.tris(i) if grow or abs(_area2(t)) > 1e-24 * ext * ext]
+            seen = set()
+            for at in cells_of(i, grow) if mine else ():
+                for c, o in grid.get(at, ()):
+                    if c in out or o in seen:
+                        continue
+                    seen.add(o)
+                    if any(_overlaps(t, u, eps) for t in mine for u in self.tris(o)):
+                        out.add(c)
 
         runs = {}
-        for i, s in zip(ids, own[key] if own else [0] * len(ids)):
-            runs.setdefault(s, []).append(i)
-        first = len(charts)
+        for i, s in zip(self.ids, self.own):
+            runs.setdefault(s if clear is not None else 0, []).append(i)
         for run in runs.values():
-            near = set()                        # the charts that hold another surface too close
-            for i in run if own else ():
-                if len(near) == len(charts) - first:
+            # the charts that hold another surface too close to this one
+            near = set(range(len(charts))) if clear == math.inf else set()
+            for i in run if clear else ():
+                if len(near) == len(charts):
                     break
-                mine = tris_of(i, k)
-                seen = set()
-                for at in cells_of(i, (clear / k[0], clear / k[1])):
-                    for c, o in grid.get(at, ()):
-                        if c in near or o in seen:
-                            continue
-                        seen.add(o)
-                        if any(_overlaps(t, u, -clear) for t in mine for u in tris_of(o, k)):
-                            near.add(c)
+                hits(i, near, clear, -clear)
             for i in run:
-                cs = cells_of(i)
-                live = [t for t in tris_of(i) if abs(_area2(t)) > 1e-24 * ext * ext]
-                clash, seen = set(near), set()
-                for at in cs if live else ():
-                    for c, o in grid.get(at, ()):
-                        if c in clash or o in seen:
-                            continue
-                        seen.add(o)
-                        if any(_overlaps(t, u, eps) for t in live for u in tris_of(o)):
-                            clash.add(c)
-                ci = next((c for c in range(first, len(charts)) if c not in clash), len(charts))
+                clash = set(near)
+                hits(i, clash, 0.0, eps)
+                ci = next((c for c in range(len(charts)) if c not in clash), len(charts))
                 if ci == len(charts):
-                    folds += ci > first + len(near)
-                    charts.append(_Chart(k))
+                    folds += ci > 0
+                    charts.append(_Chart(self.k))
                 ch = charts[ci]
                 ch.polys.append(i)
                 for a in range(2):
                     ch.lo[a] = min(ch.lo[a], box[i][a][0])
                     ch.hi[a] = max(ch.hi[a], box[i][a][1])
-                for at in cs:
+                for at in cells_of(i):
                     grid.setdefault(at, []).append((ci, i))
-    return charts, folds
+        return charts, folds
+
+
+def _skirt(cover, px):
+    """`Atlas::skirt`: give the MARGIN texels round each chart the triangle beside them, so
+    the bake reads the field past the edge of the chart. `px` holds the corners of each
+    triangle in texels."""
+    rows, n = cover.shape
+    a = ((px[:, 1, 0] - px[:, 0, 0]) * (px[:, 2, 1] - px[:, 0, 1])
+         - (px[:, 2, 0] - px[:, 0, 0]) * (px[:, 1, 1] - px[:, 0, 1]))
+    side = np.stack([np.sqrt(((px[:, p] - px[:, q]) ** 2).sum(axis=1))
+                     for p, q in ((1, 2), (2, 0), (0, 1))])
+    high = np.abs(a) / np.maximum(side, 1e-9)       # the three heights
+    for _ in range(MARGIN):
+        ring = np.pad(cover, 1, constant_values=-1)
+        near = np.zeros(cover.shape, dtype=bool)
+        for dj in (0, 1, 2):
+            for di in (0, 1, 2):
+                near |= ring[dj:dj + rows, di:di + n] >= 0
+        jj, ii = np.nonzero(near & (cover < 0))
+        if not len(jj):
+            break
+        best = np.full(len(jj), -np.inf)
+        pick = np.full(len(jj), -1, dtype=np.int64)
+        for dj in (0, 1, 2):
+            for di in (0, 1, 2):
+                t = ring[jj + dj, ii + di]
+                at = np.nonzero((t >= 0) & (t != pick))[0]
+                tt = t[at]
+                l = _bary_v(px[tt], a[tt], ii[at] + 0.5, jj[at] + 0.5)
+                out = np.min([l[k] * high[k][tt] for k in range(3)], axis=0)
+                win = out > best[at]
+                best[at[win]], pick[at[win]] = out[win], tt[win]
+        cover[jj, ii] = pick
 
 
 def _dilate(v, ok):
-    """`atlas::dilate`: MARGIN rings of the mean of set 8-neighbours, then the
+    """`atlas::dilate`, for a texel that no triangle reaches: MARGIN rings of the mean of set 8-neighbours, then the
     mean of every set texel."""
     h, n = v.shape[:2]
     for _ in range(MARGIN):
@@ -1066,6 +1119,7 @@ def _bake_group(gjobs, recs, parts, lay):
         free = cover[j0:j1 + 1, i0:i1 + 1] == -1
         sel = inside & free
         cover[j0:j1 + 1, i0:i1 + 1][sel] = ti
+    _skirt(cover, px)
     jj, ii = np.nonzero(cover >= 0)
     tid = cover[jj, ii]
     # the corner attributes of each covered texel's triangle
