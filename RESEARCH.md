@@ -7870,6 +7870,9 @@ changed. Three things decide what that saves.
 - **The inputs must be complete, and a green run does not show it.** A suite that searches a folder grades fewer
   files when the folder is absent. `tools/ci/check_inputs.py` runs the slow suites outside the sandbox, records each file
   that they open, and fails when the copy lacks one. `build-cache.yml` runs it one time a day.
+- **A red step does not print its log.** GIWRI names the step and keeps the log in `.giwri`. `tools/ci/python_gate.py` runs the
+  gate and prints the log of each step that failed. It takes the id of the run from the output of `giwri invoke`: CI
+  restores an older store, so `giwri show --latest` can give the log of an older run.
 - **The sandbox has no `/dev/shm`.** `multiprocessing.Pool` makes a semaphore there and stops with
   `FileNotFoundError`. `forkmap.fork_map` uses `os.fork` and pipes. A suite of the gate must use it and not a `Pool`.
 
