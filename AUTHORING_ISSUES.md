@@ -8676,3 +8676,20 @@ channel can read the field of the paint, which reads the part.
 channel of a mark. One shared `let` with a `frame:` then wears the paint and the mark at the same places. (B) `alpha:` of a mark takes a Texture
 that always reads the solid coordinates of the host. No frame is necessary, but one channel then reads another coordinate than the
 others. (C) A word on the `finish` makes the whole mark read the part.
+
+## AF-478 — a second `animate` of one joint drops the first with no message
+
+**Kind:** a motion that goes away with no message · both checkers · found on a model (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** The second line is `E-ANIM` and names the line of the first.
+
+```aitna
+animate swing_left once period: 2
+animate swing_left over 2.4..0 once period: 1
+```
+
+`check` accepted the two lines, and the GLB had only the second motion, in a clip with the length of the first. The rule asks which
+joint or param a line moves, so `animate swing` and `animate a` are one motion where `a` is the DOF of `swing`. A `spin` with an
+`animate` is legal as before: the line replaces the loop of the `spin`. The rule reads one shape, so the lines of an instance do not
+count for its host. No program of the corpus had two lines. Two motions of one joint need two clips,
+and a program cannot name its clips yet.
