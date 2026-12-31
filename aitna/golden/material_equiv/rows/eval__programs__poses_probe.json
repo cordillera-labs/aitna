@@ -1,0 +1,8 @@
+{
+  "baked": "0ffd5e31f648c01d:e8f5d91fc249f05dc8d30b1d9322c64bbc094ea1cdb369598815d63ecd2e84d6",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "0ffd5e31f648c01d:e8f5d91fc249f05dc8d30b1d9322c64bbc094ea1cdb369598815d63ecd2e84d6",
+  "rel": "aitna/eval/programs/poses_probe.aitna"
+}
