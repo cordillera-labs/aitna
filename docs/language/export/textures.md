@@ -38,7 +38,7 @@ The export prints how much it used: `textures of solid patterns: 5 of 128 MB of 
 
 - **`--texture-detail` is `low`, `standard` or `high`,** as `--geometry-detail` is for the mesh. The two are separate. `standard` is the default.
 - The export names each material that wants a larger picture than the limit of the file gives.
-- **`--texture-size` is exact.** No limit makes the picture smaller, so 8192 can need gigabytes. The report says when the total is over the limit.
+- **`--texture-size` is exact.** No limit makes the picture smaller. The report says when the total is over the limit.
 - A size for one material goes before each other option: `--texture-size walnut=4096 --texture-detail low` makes the rest small.
 - `--texture-size 1024` and `--texel-size` give each size, so `--texture-detail` with one of them is an error.
 - The editor makes pictures up to 4096. Use the command for 8192.
@@ -50,6 +50,16 @@ The export prints how much it used: `textures of solid patterns: 5 of 128 MB of 
 - One large part with a fine pattern costs more than ten small ones. Split it only if the seams do not show.
 - Parts with the same material share one picture, and each part has its own area in it. So use one `let` for a material, and not a copy of it.
 - A picture that you give with `image:` goes into the file as it is: see [Images](../materials/images.md).
+
+## How heavy is a large picture?
+
+A chest where one wood, with four pictures, has another size. The numbers are of the whole export, on a busy machine with 4 cores:
+
+| size of the wood | time | memory of the computer | file | graphics memory |
+|---|---|---|---|---|
+| automatic | 24 s | 0.4 GB | 12 MB | 80 MB |
+| 4096 | 97 s | 1.2 GB | 28 MB | 384 MB |
+| 8192 | 261 s | 4 GB | 61 MB | 1.4 GB |
 
 See also: [A pattern goes through the part](../materials/solid-patterns.md), [Errors: materials and pictures](../errors/materials.md).
 

@@ -2504,6 +2504,13 @@ fn cmd_export(args: &[String]) -> ExitCode {
         }
         return ExitCode::FAILURE;
     }
+    // measured on `bombe_chest`: one raster of 8192 x 8192 after the other
+    if let Some(n) = sizes.largest().filter(|n| *n > 4096) {
+        eprintln!(
+            "aitna export glb: a texture of {n} px needs about 4 GB of memory while the export runs, and \
+             about 340 MB of graphics memory for each picture. This can take some minutes"
+        );
+    }
     let clips_json = (!clips.is_empty()).then(|| serde_json::Value::Array(clips).to_string());
     let keys_json = keys.map(|k| k.to_string());
     // With `--timings=PATH`, `PATH.reached` lists each stage when it first
