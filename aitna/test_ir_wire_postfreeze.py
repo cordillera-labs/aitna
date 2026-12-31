@@ -941,6 +941,12 @@ ASSETS = [
         "rust/aitna-core/tests/corpus/eval__programs__poses_probe.aitna",
         "poses_probe",
     ),
+    # The key `steps` of a channel: the line that a `sequence` makes for one joint.
+    (
+        "aitna/eval/programs/landing_gear.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__landing_gear.aitna",
+        "landing_gear",
+    ),
 ]
 
 
