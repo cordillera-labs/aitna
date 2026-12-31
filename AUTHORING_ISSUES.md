@@ -8663,26 +8663,26 @@ the material ids and the default wire do not change.
 
 A named row of plain solids still has its records under the first part that reads it, in both kernels.
 
-## AF-486 — only the reference reports the pair of `chain_probe` that crosses at rest
+## AF-486 — two links that bend at rest go into each other, and the review measures too little
 
-**Kind:** a difference between the kernels in the review, tier `animation` · found by a full bake of the fixed set (2026-12-31)
+**Kind:** a report that is not made, in both kernels · found by a full bake of the test programs (2026-12-31)
 
-**STATUS — OPEN.** Pinned as `rest-pose-clash` in `grammar_freeze/geo_review_equiv.py`.
+**STATUS — FIXED (2026-12-31), both kernels.** The rest pose takes its true depth.
 
-`chain_probe` turns three bars by 0, 0.2 and 0.4 with no `animate`. `W-CLASH` compares the pose at rest with the parts as drawn since
-AF-423. The reference reports `spine__1__bar` and `spine__2__bar` at 0.00974, and 0 as drawn. The Rust review reports nothing and says
-that the tier does not sweep the range. In the tier `mechanism` both kernels report both pairs.
+`chain_probe` turns three bars by 0, 0.2 and 0.4. By geometry the pairs overlap by 0.0084 and 0.0149, and the allowance of the tier
+`animation` is 0.0066. Rust reported no pair, and Python reported the second one with 0.0097. `overlap_depth` reads the corners and the
+midpoints of the pieces of an edge between its proper crossings. The bars share a base, so the diagonal of the end face crosses the other
+face exactly at an edge. Rust saw no proper crossing there, and Python had float32 noise. With one bar moved by 13 mm to the side, Rust
+reported the second pair too.
 
-**Neither kernel is right.** By geometry the pairs overlap by 0.0084 and 0.0149, and the allowance of the tier is 0.0066, so both belong in
-the report. `overlap_depth` reads the corners and the midpoints of the pieces of an edge between its proper crossings. The bars share a base,
-so the diagonal of the end face crosses the other face exactly at an edge or a corner. Rust sees no proper crossing there and has no
-midpoint. Python has float32 noise there, and a midpoint at 0.0097 appears. With one bar moved by 13 mm to the side, Rust reports the pair too.
-A repair can take the true depth from `rest_depth`, which both kernels have. It changes the rule, so it can add reports on other models.
+## AF-488 — only the Rust review reports that link 0 of `chain_tentacle` goes deeper into the root
 
-**Why no gate saw it.** The golden of this tier was older than the reference kernel: a change of the reference recorded new hashes with
-`--seed-cache` and did not bake this program. Two things prevent it now. Each row of a golden index has `baked`, the hash of the inputs
-that the golden was really baked from, and `--seed-cache` does not move it: `corpus.py --check` counts the rows where it is old. The
-daily run ignores the recorded hash of such a row and bakes the program.
+**Kind:** a difference between the kernels in `W-CLASH`, tier `animation` · older than AF-486, and pinned as `clash-cap-diagonal`
+
+**STATUS — OPEN.** Rust is right. `arm__0__link` and `root` overlap by 0.0400 at rest, and motion drives them to 0.0541. The allowance is
+0.0070. A pose in motion reads the midpoints of the diagonals of a mesh, and the kernels cut a cap into other triangles: Rust reads 0.0494,
+and Python 0.0443. AF-486 repaired the pose at rest alone. The exit is the true depth in motion too (TECH_DEBT, "`W-CLASH` reads a lower
+bound in motion"), and its cost for each pose is not measured.
 
 ## AF-459 — a layout of 0 marks paints one, and `linear(count: 0)` on a face makes one part
 
