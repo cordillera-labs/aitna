@@ -154,6 +154,7 @@ pub mod synthesize;
 /// can carry.
 pub mod suppress;
 pub mod texbake;
+pub mod texeval;
 /// The decode elaboration of image leaves (texture-sort plan §2.6, R15).
 pub mod texdecode;
 /// Stage timings of the build pipeline: the one definition of each stage that
