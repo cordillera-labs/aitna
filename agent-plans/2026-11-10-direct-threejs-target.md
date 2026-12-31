@@ -488,6 +488,26 @@ picture of a pick and that of its build are equal in each pixel (`direct-viewpor
 
 The masks have the form that an export with layers can use: the host alone, a mask, and one factor for its colour.
 
+### 10.9 The options of a pick, built ahead (BUILT 2026-12-31)
+
+An emblem, a hull number, or no emblem at all is another mask, so no program of numbers gives it. When the model is on screen
+and nobody waits, the worker builds the other options (`ide/shared/ahead.js`), in the editor and in the viewer. A pick then puts
+that build on screen: no compile, no bake. It is exact, because it is the full build of these values. The exact build
+still follows, with its link and the next options.
+
+- **What counts.** An option counts when its parts, joints and motion are those of the present model (`formOf`), so only the
+  finishes differ. One compile answers that. At the first option with another shape the param is left alone.
+- **How many.** The 8 nearest options of each param, and 16 builds for one state of the model. A param `index in 0..99` has its
+  4 neighbours on each side. A far number takes a build as before, and its neighbours are ready after that.
+- **The memory.** 24 MB of snapshots in the page, and the oldest goes first. A snapshot leaves out what is on screen, so
+  one option is 3 to 45 kB on the strike craft. It takes no memory of the GPU before the pick.
+- **Nothing is stale.** The key is the program with all values of the params. Another program drops everything.
+- **Who waits.** Each option is two messages to the worker, a compile and a snapshot. A slider waits for one of them at most.
+
+On the strike craft with a test plate of decals, page of the viewer, headless Chromium with a software GPU, from the
+click to the frame with the new decal: 0.83 to 1.18 s before, and 0.27 to 0.51 s now (0.73 s for the first pick, which also
+compiles a shader). The new model is in the scene after 0.09 to 0.25 s, and the rest is the time of two frames.
+
 ## 11. The live build: a drag of any other slider (BUILT 2026-12-30)
 
 A slider that is not instant (§10) moves a solid, so its new value needs a build. During a drag the IDE

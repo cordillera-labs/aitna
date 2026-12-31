@@ -4,6 +4,8 @@
  * `src/view/viewer-worker.js` give it their own wasm bundle. The header of the first lists the
  * messages.
  */
+import { formOf } from "./ahead.js";
+
 // The advisories of a review: the error of each part, and the notes of the realizer.
 function advisoriesOf(review) {
   const advisories = review.parts.filter((p) => p.error).map((p) => ({
@@ -111,10 +113,13 @@ function threeReply(out) {
 // is slow.
 let session = null;        // { gen, s: BuildSession }
 let latestGen = 0;
+let other = null;          // { s, hash }: the session of `ahead`
+
+function dropOther() { other?.s.free(); other = null; }
 
 function noteGeneration(gen) {
   if (typeof gen !== "number") return;
-  if (gen > latestGen) latestGen = gen;
+  if (gen > latestGen) { latestGen = gen; dropOther(); }
   if (session && session.gen < latestGen) {
     session.s.free();
     session = null;
@@ -170,6 +175,7 @@ function sessionOp(mod, msg) {
     session = { gen, s };
     return { json: s.ir_wire() };
   }
+  if (op === "session_ahead" || op === "session_ahead_three") return ahead(mod, msg);
   const s = sessionOf(gen);
   if (op === "session_close") {
     if (s) { s.free(); session = null; }
@@ -231,8 +237,27 @@ function sessionOp(mod, msg) {
   return { ok: false, error: `unknown op ${op}` };
 }
 
+// The model at other values (`ahead.js`), beside the session: a compile, and then a snapshot at the full size. Two
+// messages, so that a newer build waits for one of them at most. `same` is false when more than the finishes differ
+// from the model with the form `msg.form`. Nothing is realized then.
+function ahead(mod, msg) {
+  if (msg.op === "session_ahead") {
+    dropOther();
+    const s = new mod.BuildSession(msg.source, msg.path, JSON.stringify(msg.params), JSON.stringify(msg.overlays || {}));
+    const { error, asset, geo_hash: hash } = JSON.parse(s.ir_wire());
+    const same = !error && formOf(asset) === msg.form;
+    if (same) other = { s, hash }; else s.free();
+    return error ? { ok: false, error } : { ok: true, value: { same } };
+  }
+  if (!other) return STALE;
+  const { s, hash } = other;
+  try {
+    return { ...threeReply(s.realize_three("full", 0, JSON.stringify(msg.known), msg.shaders !== false)), hash };
+  } finally { dropOther(); }
+}
+
 const SESSION_OPS = new Set(["supersede", "session_open", "session_close", "session_motion_step", "session_jump_step", "session_tracks",
-  "session_link_step", "session_link",
+  "session_link_step", "session_link", "session_ahead", "session_ahead_three",
   "session_realize", "session_three", "session_bake_begin", "session_bake_step", "session_bake_finish"]);
 
 /** The GLB of the pieces of each `break`: an empty buffer when nothing breaks. */

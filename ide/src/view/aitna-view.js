@@ -340,7 +340,7 @@ class AitnaView extends HTMLElement {
         const start = performance.now();
         this.#busy("pieces");
         const bytes = await live.pieces();
-        if (!live.needs) this.#busy("");
+        if (live.idle) this.#busy("");
         if (!bytes.error) this.#status(`Broken again in ${((performance.now() - start) / 1000).toFixed(1)} s`);
         return bytes;
       } });

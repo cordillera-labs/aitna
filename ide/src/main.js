@@ -54,6 +54,7 @@ import { AGENT_WAIT_MS, progressText, stoppedRows } from "./review-rows.js";
 import { hasPicks, optionAdvisories, paramLine, splitValues } from "../shared/picks.js";
 import { createPickPictures } from "./picks/pictures.js";
 import { matmul, partMotion, partWorlds, phaseOfValue, sweepValue, trackDofs } from "../shared/pose.mjs";
+import { Ahead } from "../shared/ahead.js";
 import { InstantSliders } from "../shared/instant.js";
 import { LiveBuild } from "./live-build.js";
 import { followed } from "../shared/slider-link.mjs";
@@ -245,7 +246,7 @@ const busy = createBusy(document.getElementById("view-pane"));
 let moved = null;          // { name, title, count }: `count` is the number of those parts
 function setRenderState({ stale = false, failed = false, preview = false } = {}) {
   // An instant slider keeps the picture up to date while its build runs.
-  const live = stale && !failed && instant.shown;
+  const live = stale && !failed && (instant.shown || ahead.shown);
   if (live) stale = false;
   const follows = stale && !failed && liveBuild.on;
   Object.assign(renderState, { stale, failed, preview });
@@ -442,6 +443,7 @@ let lastEditAt = 0;        // the time of the last edit (`waitForIdle`)
 function scheduleCompile() {
   clearTimeout(compileTimer);
   lastEditAt = performance.now();
+  ahead.shown = false;
   compileTimer = setTimeout(() => { compileTimer = null; recompile(); }, 400);
 }
 
@@ -2725,6 +2727,7 @@ async function recompileTimed(pipe, { background = false } = {}) {
         { background, pipe, session, isCurrent: stillCurrent, hash: ir.geo_hash, loadMotion });
     } else {
       pipe.stop = "geometry-unchanged";
+      ahead.shown = false;
       if (!background) setRenderState({});
       if (session) {
         await loadMotion();
@@ -2735,9 +2738,11 @@ async function recompileTimed(pipe, { background = false } = {}) {
     // better.
     if (!background) explosion.idle();
     if (session && !background) {
-      findInstantSliders(session, stillCurrent).then(() => (driven
-        ? refineTracks(session, stillCurrent)
-        : pipe.stop === "geometry-unchanged" && sessionCall({ op: "session_close", gen: session })));
+      findInstantSliders(session, stillCurrent).then(async () => {
+        if (driven) await refineTracks(session, stillCurrent);
+        await fillAhead(session, stillCurrent);
+        if (!driven && pipe.stop === "geometry-unchanged") sessionCall({ op: "session_close", gen: session });
+      });
     } else if (session && pipe.stop === "geometry-unchanged") {
       sessionCall({ op: "session_close", gen: session });
     }
@@ -2870,6 +2875,44 @@ const instant = new InstantSliders({
     return true;
   },
 });
+
+// ---- the options of a pick, built ahead (`ahead.js`) --------------------------
+// `shown`: the screen has such a build, and the exact one is on its way.
+const ahead = Object.assign(new Ahead(), { shown: false });
+const aheadProgram = () => [docGen, scenePath, curPath, patternShaders, assetSource].join("|");
+
+// Put the build of these values on screen, if it is here. The pose engine keeps the joints, because they are the same.
+async function showAhead() {
+  ahead.shown = false;
+  if (viewportRenderer !== "three" || !modelRoot.userData?.directThree || instant.shown) return;
+  const ready = ahead.find(aheadProgram(), asset, paramVals, directScene.known());
+  if (!ready) return;
+  const gen = ++buildGen;                    // a build of the old values must not take the picture back
+  const values = JSON.stringify(paramVals);
+  const isCurrent = () => gen === buildGen && values === JSON.stringify(paramVals) && !looking;
+  try {
+    const built = await directScene.build(ready.three);
+    if (!isCurrent() || (built.fresh && !(await compileScene(built.root))) || !isCurrent()) {
+      directScene.abandon(built);
+      return;
+    }
+    putOnScreen(built, { hash: ready.hash, final: true });
+    ahead.shown = true;
+    setRenderState({ stale: true });
+  } catch (error) {
+    console.warn("a build that was made ahead:", error);
+  }
+}
+
+// Build the other options of each pick that is not instant, while the author is idle.
+async function fillAhead(session, isCurrent) {
+  if (looking || viewportRenderer !== "three" || !(await waitForIdle(isCurrent))) return;
+  const values = JSON.stringify(paramVals);
+  await ahead.fill({ program: aheadProgram(), source: assetSource, path: corePath(scenePath || curPath), overlays: getOverlays(),
+    shaders: patternShaders, asset, params: { ...paramVals }, skip: instant.sliders, first: moved?.name ?? lastPick,
+    known: () => directScene.known(), call: (op, more) => sessionCall({ op, gen: session, ...more }),
+    isCurrent: () => isCurrent() && compileTimer == null && variantCompileTimer == null && values === JSON.stringify(paramVals) });
+}
 
 // Find the sliders that need no compile. It runs when the build is complete and the author
 // is idle, in steps of one compile, so a newer build waits for one step at most.
@@ -5178,7 +5221,7 @@ async function rebuildThree({ pipe, background, session, hash, loadMotion, sourc
   // The picture of a live build holds the pose of its clocks. It is up to date, so it stays
   // until the new model AND its motion are complete.
   const live = !!tracks?.live;
-  const stages = background || instant.shown ? ["full"] : ["rest", "preview", "full"];
+  const stages = background || instant.shown || ahead.shown ? ["full"] : ["rest", "preview", "full"];
   for (let at = 0; at < stages.length; at++) {
     const stage = stages[at];
     if (stage === "full" && !background && !(await waitForIdle(isCurrent))) return stale();
@@ -5195,7 +5238,7 @@ async function rebuildThree({ pipe, background, session, hash, loadMotion, sourc
     };
     const together = live && at === 0 && !!loadMotion;
     await (together ? loadMotion(show) : show());
-    if (swapped === true) instant.built(params);
+    if (swapped === true) { instant.built(params); ahead.shown = false; }
     if (swapped === "no-shaders") {
       // the shader of a decal has no bake here
       if (!patternShaders) return { instead: "this browser refuses the shader of a decal" };
@@ -5908,6 +5951,7 @@ function slider(labelText, lo, hi, value, oninput, fmt = (v) => v.toFixed(2)) {
 let variantCompileTimer = null;
 let variantBuildHeld = false;                // only the browser tests set it
 let variantCommitting = false;
+let lastPick = null;                         // the param that a hand moved last
 const variantLocksByDesign = new Map();
 function variantLockSet() {
   const key = scenePath || curPath || "";
@@ -5931,6 +5975,7 @@ const variantParams = (model = asset) => variantParamsOf(model);
 function scheduleVariantCompile() {
   instant.change();
   startVariantCompile();
+  showAhead();
 }
 function startVariantCompile(wait = 300) {
   clearTimeout(variantCompileTimer);
@@ -5949,6 +5994,7 @@ function changeVariantParam(name, value) {
   if (variantCommitting || looking || variantLockSet().has(name)
       || !Object.prototype.hasOwnProperty.call(params, name)) return;
   touch("slider", name);
+  lastPick = name;
   sliding = pointerDown;
   const { defaultValue: sourceDefault, title } = describeVariant(name, params[name]);
   moved = { name, title, count: 0 };
@@ -8275,11 +8321,14 @@ window.__ideTest = {
     return true;
   },
   // The instant sliders (`instant.js`), and whether the screen is ahead of the build.
+  aheadTest: () => ({ shown: ahead.shown, glowing: glow.on, bytes: ahead.bytes, count: ahead.count,
+    ready: (values) => !!ahead.find(aheadProgram(), asset, { ...paramVals, ...values }, directScene.known()) }),
   instantTest: () => ({ sliders: [...instant.sliders], shown: instant.shown,
     searching: !!instant.searching }),
   // While it is held, a slider starts no build, so a test can read the picture before the
   // build on a machine of any speed.
   holdVariantBuildTest(on) { variantBuildHeld = on; },
+  changeVariantTest: changeVariantParam,
   // Does a drag build live (`live-build.js`), and does one of its builds run?
   liveTest: () => ({ on: liveBuild.on, running: !!liveBuild.running, posed: !!tracks?.live,
     builds: liveHistory, camera: camera.matrixWorld.toArray() }),

@@ -136,6 +136,78 @@ test("a decal is a mask over its host: the picture of the GLB, and its colour ch
   assert.ok(exact.mean < 0.05, `the build differs by ${exact.mean.toFixed(3)}`);
 });
 
+// Three emblems and none, a number, and a param that changes a part.
+const SQUAD = `fn is(a: Scalar, k: Scalar): Scalar = max(0, 1 - abs(a - k))
+fn one(a: Scalar, k: Scalar): count = floor(is(a, k))
+fn paint_of(k: Scalar): Vec = is(k, 0) * (0.7, 0.66, 0.56) + is(k, 1) * (0.02, 0.2, 0.21) + is(k, 2) * (0.8, 0.36, 0.01)
+fn ink_of(k: Scalar): Vec = is(k, 0) * (0.5, 0.02, 0.03) + is(k, 1) * (0.9, 0.9, 0.85) + is(k, 2) * (0.03, 0.03, 0.04)
+squad = shape {
+  param livery: index in <0, 1, 2> = 0
+  # three emblems, and none
+  param squadron: index in <0, 1, 2, 3> = 0
+  param number: index in 0..99 = 3
+  param tall: index in <1, 2> = 1
+  part wing = cube((1.4, 1, 0.2))
+  part foot = cube((0.2, 0.2, 0.2 * tall)) |> move((0, 0, -0.5))
+  surface top = planar(normal: (0, 0, 1)) on wing
+  surface plate = linear(count: 1 - one(squadron, 3), offset: 0.1) on top of { disc(0.3) ∖ disc(0.05 + 0.1 * is(squadron, 2)) }
+  surface rays = ring(count: 5 * one(squadron, 0), radius: 0.17) on top of { ngon(3, 0.08) }
+  surface bars = linear(count: 3 * one(squadron, 1), offset: 0.12) on top of { quad(0.06, 0.3) }
+  surface digits = (quad(0.02 + 0.03 * mod(number, 10), 0.1) on top) @ (30%, 85%)
+  let gold: Material = material(base_colour: (0.95, 0.72, 0.06), metallic: 0, roughness: 0.4)
+  finish wing with: material(base_colour: mix(paint_of(livery), (0.2, 0.2, 0.2), mask: smoothstep(pattern(noise, pitch: 0.2), 0.5, 0.7)),
+    metallic: 0, roughness: 0.6)
+  finish plate with: material(base_colour: ink_of(livery), metallic: 0, roughness: 0.5)
+  finish rays with: gold
+  finish bars with: gold
+  finish digits with: material(base_colour: ink_of(livery), metallic: 0, roughness: 0.5)
+}
+`;
+
+test("another emblem, no emblem and the next number are on screen before their build", async (t) => {
+  const page = await harness.newPage(t);
+  await page.evaluate(async (text) => {
+    await window.__ideTest.importDesign("squad.aitna", text);
+    await window.__ideTest.openFile("squad.aitna");
+    window.__ideTest.setPaneView("variants", true);
+  }, SQUAD);
+  await page.waitForFunction(() => window.__ideTest.getState().asset?.shape === "squad", null, { timeout: 90_000 });
+  await settled(page, "three");
+  const ready = (values) => page.waitForFunction((v) => window.__ideTest.aheadTest().ready(v), values, { timeout: 90_000 });
+  await ready({ squadron: 3 });
+  await ready({ number: 4 });
+  const never = await page.evaluate(() => [{ number: 60 }, { tall: 2 }].map((v) => window.__ideTest.aheadTest().ready(v)));
+  assert.deepEqual(never, [false, false], "a far number, and a param that changes a part");
+  const empty = await picture(page, false);
+  await page.addStyleTag({ content: "#render-state { visibility: hidden }" });     // the badge lies over the picture
+  // the parts that a pick changes glow for a moment
+  const still = async () => {
+    await page.waitForFunction(() => !window.__ideTest.aheadTest().glowing);
+    return picture(page);
+  };
+  let last = await still();
+  for (const values of [{ squadron: 1 }, { squadron: 3 }, { number: 4 }]) {
+    await ready(values);
+    const builds = await page.evaluate((v) => {
+      const ide = window.__ideTest;
+      ide.holdVariantBuildTest(true);
+      ide.changeVariantTest(...Object.entries(v)[0]);
+      return ide.pipelineTimings().length;
+    }, values);
+    await page.waitForFunction(() => window.__ideTest.aheadTest().shown);
+    const pick = await still();
+    assert.equal(await page.evaluate(() => window.__ideTest.pipelineTimings().length), builds, "no build ran");
+    assert.ok((await difference(page, [last, pick, empty])).mean > 0.02, JSON.stringify(values));
+    await page.evaluate(() => window.__ideTest.holdVariantBuildTest(false));
+    await page.waitForFunction((n) => window.__ideTest.pipelineTimings().length > n && !window.__ideTest.aheadTest().shown,
+      builds, { timeout: 90_000 });
+    await settled(page, "three");
+    last = await still();
+    const exact = await difference(page, [pick, last, empty]);
+    assert.ok(exact.mean < 0.01, `${JSON.stringify(values)}: the build differs by ${exact.mean.toFixed(3)}`);
+  }
+});
+
 test("an edit of one part sends that part, and an edit of a pattern sends nothing", async (t) => {
   const page = await harness.newPage(t);
   await openExample(page, "planetary_gearbox.aitna", "planetary_gearbox");
