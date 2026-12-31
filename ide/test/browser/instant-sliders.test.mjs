@@ -296,7 +296,20 @@ test("another version shows its own build when a slider is ahead of its build", 
   await ready(page);
 
   const from = await rebuilt(page, () => ahead("lift", 1, "continueFrom", first));
-  assert.ok(distance(start.places, from.places) < 1e-6 && distance(start.materials, from.materials) < 1e-6);
+  // One run in CI failed here, and its log did not say which part of the model was wrong.
+  const wrong = { places: distance(start.places, from.places), materials: distance(start.materials, from.materials) };
+  if (Math.max(wrong.places, wrong.materials) >= 1e-6) {
+    const state = await page.evaluate(async () => {
+      const t = window.__ideTest;
+      const at = () => ({ ...t.renderState(), instant: t.instantTest(), motion: t.motionState().pending, building: t.isBuilding() });
+      const first = at();
+      await new Promise((r) => setTimeout(r, 1000));
+      return { first, later: at(), builds: t.pipelineTimings().slice(-4), read: window.read() };
+    });
+    const later = { places: distance(start.places, state.read.places), materials: distance(start.materials, state.read.materials) };
+    delete state.read;
+    assert.fail(`the first version is not on screen: ${JSON.stringify({ wrong, later, ...state })}`);
+  }
   const now = await history(page);
   assert.deepEqual(now.versions.map((v) => v.params), [{}, { glow: 0.9 }, { glow: 0.9, lift: 1 }]);
   assert.equal(now.current, first);

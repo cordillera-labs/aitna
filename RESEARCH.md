@@ -7790,3 +7790,15 @@ where the extents have no effect. A test of a chart needs a corner.
 The profile was read as a path, so a `fill(…)` had no cap (`E-CAP`), and a `polygon` or an `annulus` got a line at its
 largest |x|. The reader now takes the outline that `loft` reads (`loft.section`). A region with two outlines has the
 bounds of the outer one.
+
+## A gate that walks the repo builds four times the programs that it grades (2026-12-30)
+
+`mesh_equiv`, `material_equiv` and `anim_equiv` gave the repo root to the Rust CLI. The repo holds 1,456 programs: the
+copies of the Rust tests, the examples of the IDE, the rounds of the evals. The gates grade 362 of them.
+`mesh_equiv.graded_root` makes a root with only the graded directories, as links. It also links `aitna/assets/lib`:
+the resolver of the imports collapses `..` in the text of the path and does not follow the link, so a program finds
+its library only under the same root.
+
+The rest of the time was Python on one core of four. `forkmap.fork_map` gives each core an item, and `weight` starts
+the heaviest item first. Grade a PART and not an asset where one asset is large: the speedway kept one core busy for
+two minutes after the others stopped. On four cores: mesh 525 s → 116 s, texture 638 s → 119 s.
