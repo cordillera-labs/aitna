@@ -365,6 +365,65 @@ fn basename(path: &Path) -> String {
         .unwrap_or_else(|| path.display().to_string())
 }
 
+/// Compile a static shape body to its `AssetIR`. Errors if a construct outside
+/// the static subset is encountered (a joint/instance/finish/param statement, or
+/// an expression the evaluator does not yet handle).
+/// One file's resolved `import`s, in the form the compile passes read them:
+/// `alias → module`, with the module carrying its own AST, source text and path.
+///
+/// The reference resolves an `alias.member` through the SHARED
+/// `instancing.resolve_shape_call` / `_lookup_import_fn` pair, so the checker and
+/// the evaluator agree on what an alias names. This port keeps the same one map
+/// and feeds both consumers from it: [`instance_of`] (an imported SHAPE is
+/// harvested against the MODULE's program, source text and path) and
+/// [`Env::in_module`] (an imported `fn` runs in the MODULE's file scope,
+/// never the importer's).
+///
+/// Empty when the file has no `import`, when the caller gave no `base_dir`, or
+/// when an import fails to resolve — a failed import is the checker's `E-IMPORT`,
+/// and the compile then reports the member as unbound exactly as it does today.
+///
+/// A recursive sub-shape compile loads its own under [`ShapeHome::resolver`].
+#[derive(Clone, Default)]
+pub struct Imports {
+    modules: BTreeMap<String, std::rc::Rc<Module>>,
+}
+
+impl Imports {
+    /// Resolve every `import` of `program` against `base_dir`, under `resolver`
+    /// (import-root confinement / in-memory overlays — [`Resolver::default`]
+    /// is disk-only, unconfined, matching the historic behaviour).
+    pub fn load(
+        program: &[Stmt],
+        base_dir: Option<&std::path::Path>,
+        resolver: &Resolver,
+    ) -> Imports {
+        let Some(dir) = base_dir else { return Imports::default() };
+        let mut cache = HashMap::new();
+        let mut stack = Vec::new();
+        let mut out = BTreeMap::new();
+        for st in program {
+            let StmtKind::Import { path: spec, alias } = &st.kind else { continue };
+            let Ok(abs) = resolve_path(spec, dir, resolver) else { continue };
+            if let Ok(m) = load(&abs, &mut cache, &mut stack, resolver) {
+                out.insert(alias_of(alias.as_deref(), spec), m);
+            }
+        }
+        Imports { modules: out }
+    }
+
+    /// Every resolved `(alias, module)` pair, in alias order — the animation
+    /// baker registers each one on its own `Env` (`ease: fx.breathe`).
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (&String, &std::rc::Rc<Module>)> {
+        self.modules.iter()
+    }
+
+    /// The modules by alias.
+    pub(crate) fn all(&self) -> &BTreeMap<String, std::rc::Rc<Module>> {
+        &self.modules
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
