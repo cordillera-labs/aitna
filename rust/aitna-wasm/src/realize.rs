@@ -3411,6 +3411,10 @@ fn export_plan(
         let (_, report) = build_glb(parts, &[], &[], base_dir, prof, &[], sizes, Some(warm));
         plan.other = report.other_memory;
     }
+    // with no solid pattern, no bake asks for the sizes, and the report still has the total
+    if sizes.memory.is_some() && plan.pending.is_empty() {
+        plan.choose();
+    }
     plan
 }
 
