@@ -4271,6 +4271,10 @@ It is the measure of `W-CLASH`, so it has the name and the level of `W-CLASH`.
 this is a warning, at the same level as in motion. The way out for an author: a gap of `w · sin θ` for a link of half
 width `w` and an angle `θ`, or ends that taper.
 
+**The depth at rest is the true one (AF-486, 2026-12-31).** The rest pose is one pose, so both kernels search its deepest point by branch
+and bound. The points of `W-OVERLAP` missed the elbow: `chain_probe` has 0.0084 and 0.0149, and Rust read 0.0066 or less. Of 379
+programs, the rule adds the two pairs of `chain_probe` and changes no other verdict.
+
 **An overlap that no motion changes is silent.** The user ruled: a wheel that is slightly inset in a surface and that turns
 is no fault. As drawn, that overlap is in the baseline. Where a `rest:` makes it, the warning goes when the poses of the
 tier move the pair and each pose keeps the depth to the surface tolerance (0.05 % of the smaller part). The
@@ -6987,8 +6991,12 @@ small program that shows it. The daily run alone holds them, and a small program
 - The first corner of a non-convex face can point the wrong way (`sensor_tower`; RESEARCH).
 
 What we pay: a difference that only a large model shows appears up to one day after the change, not in the pull request.
-A red daily run opens one issue with the programs and the commits since the last green run. Put a small program in
-`aitna/eval/programs` for each such difference, so that the pull request sees the next one. Do not add the model.
+A red daily run opens one issue with the programs and the commits since the last green run.
+
+**The repair of such a defect comes with a small program (RULED 2026-12-31).** The gallery stays in the daily run, because a large
+model is a rich source of edge cases that nobody expects. When the daily run finds a defect on a large model, the repair adds a small
+program that shows the same defect. The program goes into `aitna/eval/programs` and joins the set that each pull request compares. Do
+not add the model.
 
 A program that the daily run cannot compare is not green. The report names it, and `daily_known_gaps.json` gives the reason
 of each known one. A new one makes the run red.
