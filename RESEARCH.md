@@ -7873,6 +7873,9 @@ changed. Three things decide what that saves.
 - **The inputs must be complete, and a green run does not show it.** A suite that searches a folder grades fewer
   files when the folder is absent. `tools/ci/check_inputs.py` runs the slow suites outside the sandbox, records each file
   that they open, and fails when the copy lacks one. `build-cache.yml` runs it one time a day.
+- **A red step does not print its log.** GIWRI names the step and keeps the log in `.giwri`. `tools/ci/python_gate.py` runs the
+  gate and prints the log of each step that failed. It takes the id of the run from the output of `giwri invoke`: CI
+  restores an older store, so `giwri show --latest` can give the log of an older run.
 - **The sandbox has no `/dev/shm`.** `multiprocessing.Pool` makes a semaphore there and stops with
   `FileNotFoundError`. `forkmap.fork_map` uses `os.fork` and pipes. A suite of the gate must use it and not a `Pool`.
 
@@ -7944,6 +7947,47 @@ point of a ball or at the tip of a cone the facets do not lie flat, so two ways 
 missing angle. The end of one side of an outline then lies in one facet, and the next side starts in the facet beside it. Three repairs
 hold the outline closed. The way goes over the lines between the two facets, beside the corner. A line that it went over and back does not
 count. A step of a curve shorter than 2 % of the width goes away, because it can come out the wrong way round.
+
+## A pull request waits for machines and not for its tests (2026-12-31)
+
+GitHub ran at most 20 jobs of this repository at one time. A pull request started 27 jobs of 132 machine-minutes in all. Alone it
+took 13 minutes, and with several open up to 48: a job waited for a machine for 6 minutes at the median and 36 at the most.
+
+- **More jobs do not make four pull requests faster.** Their time is at least the machine-minutes of all of them over 20. So count
+  the machine-minutes of a change to a workflow, and not only its longest job.
+- **A short gate must share a machine.** Each release build of the CLI takes 80 to 100 s, and a gate of 20 s had a machine and a
+  build of its own. `gates.yml` runs the short gates on one build.
+- **A cache of the CLI keyed on `rust/` costs more than it gives.** Of 177 merges that reach the gates, 30 changed no Rust. They
+  would save about 210 machine-minutes, and the runs that fill the cache on `main` take about 330.
+- **Look at the longest path first.** The browser tests waited for a build that compressed its result two times, for a size check
+  that no browser test needs. That took 34 s from each of them.
+- **Prove by name that no test is lost.** Compare the names of the tests in the logs of the old and the new jobs. A job that seems
+  to be the only one with its tests can be a copy: all 81 tests of the texture exporter ran in two other jobs.
+- **Measure on a quiet machine.** A test run beside a timing gave a loss of 20 % that did not exist.
+- **A gain on one machine is no gain in CI.** Two lanes for the tests of the demo pages took 115 s in place of 150 s here, green in
+  10 of 10 runs. In CI they took 292 s in place of about 240 s, and one test went over its limit: the page draws in software, on each
+  core. Read the first run of each change in CI.
+
+## Two worktrees with one `CARGO_TARGET_DIR` can give the wasm of the other tree (2026-12-31)
+
+`build-wasm.sh` copies `$CARGO_TARGET_DIR/wasm32-unknown-unknown/<profile>/aitna_wasm.wasm`. Two worktrees with one folder write the same file there. When cargo
+finds a tree unchanged, it can leave the file of the other tree in that place, with no message. Two bundles with one size to the byte, from two different sources, were the
+sign. Give each worktree a folder of its own, or compare `md5sum` of the two bundles before you compare their times.
+
+## wasm has no fused multiply-add (2026-12-31)
+
+`f64::mul_add` is one instruction on a desktop and a slow function in wasm. `vecnorm::vector_norm` needs the error of a product, and it is in the arc length of each curve. So the
+animation of `speedway` took 10.3 s in wasm and 2.8 s in the command. `vecnorm::product_error` gives the same bits with Dekker's product.
+
+## A test that a debug build ignores can run in no job at all (2026-12-31)
+
+30 tests of ten showcase models and the sweep over the exported normals had `cfg_attr(debug_assertions, ignore)`. The jobs of CI build
+with the profile `ci`, which is optimized and keeps the assertions, so they skipped each one, and the summary said only "40 skipped". Only the racetrack had a nightly job. Eight
+more tests had `#[ignore]` and a comment that asks a person to run them. All were green when they ran again, by luck.
+
+- **`debug_assertions` does not mean "a slow build".** A profile can be optimized and have them.
+- **Read the number of skipped tests of a job.** nextest prints it, and nothing fails on it.
+- `conformance-daily.yml` runs these tests now, and `rust/aitna-cli/tests/model_files.rs` fails when a new one has no release job.
 
 ## Blender opens the hull of `spaceship_patrol` (2026-12-31)
 

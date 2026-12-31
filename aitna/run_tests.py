@@ -7151,6 +7151,12 @@ d = shape {
   finish b with: texture(pattern: wave, phase: texture(pattern: noise, colours: [(1, 0, 0), (0, 0, 1)]))
 }
 """)
+NEG["E-ARG annulus with the radii in the wrong order (AF-494)"] = ("E-ARG", """
+washer = shape { part ring = annulus(0.2, 0.1) |> extrude(0.01) }
+""")
+NEG["E-ARG annulus with no width (AF-494)"] = ("E-ARG", """
+washer = shape { part ring = annulus(outer: 0.2, inner: 0.1 * 2) |> extrude(0.01) }
+""")
 NEG["E-ARG frame of an image"] = ("E-ARG", """
 d = shape {
   part b = cube(1)
@@ -8348,10 +8354,10 @@ h = shape {
                          bool(imp) and "E-SHADOW-HEAD" in imp[0].msg,
                          [(x.code, x.msg[:70]) for x in r.diagnostics]))
         rs_src = open(os.path.join(os.path.dirname(__file__), "..", "rust", "aitna-core",
-                                   "src", "sem.rs")).read()
+                                   "src", "vocab.rs")).read()
         blk = rs_src[rs_src.index("pub(crate) const OPERATOR_HEADS"):]
         rs_heads = _re_sh.findall(r'"([^"]+)"', blk[:blk.index("];")])
-        _sh2.append(("sem.rs OPERATOR_HEADS is vocab.OPERATOR_HEADS, sorted",
+        _sh2.append(("vocab.rs OPERATOR_HEADS is vocab.OPERATOR_HEADS, sorted",
                      set(rs_heads) == set(_vocab_sh.OPERATOR_HEADS) and rs_heads == sorted(rs_heads),
                      sorted(set(rs_heads) ^ set(_vocab_sh.OPERATOR_HEADS))))
         anim = ("s = shape {\n  param k: angle in 0..1 = 0.5\n  part p = cube(0.1) |> rotz(k)\n"

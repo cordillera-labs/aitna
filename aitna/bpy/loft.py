@@ -395,12 +395,22 @@ def is_region(geo):
     if isinstance(geo, G.Op):
         return is_region(geo.a) and (geo.op == "diff" or is_region(geo.b))
     if isinstance(geo, (G.Group, G.Weld)):
-        return bool(geo.items) and all(is_region(g) for g in geo.items)
+        # ∅ adds nothing to a union, so it does not change the sort of the rest
+        return any(is_region(g) for g in geo.items) \
+            and all(is_region(g) or is_empty(g) for g in geo.items)
     if isinstance(geo, G.Hull):
         from . import hull
         pts = hull.flat_points(geo)
         return pts is not None and hull.span(pts)[0] == 2
     return isinstance(geo, G.Fill) or isinstance(geo, G.Offset) and is_region(geo.child)
+
+
+def is_empty(geo):
+    """Is `geo` ∅, the shape with no point: a bundle or a `weld` of no copy, also moved or
+    inside another bundle?"""
+    if isinstance(geo, G.Weld) or isinstance(geo, G.Group) and geo.rig is None:
+        return all(is_empty(g) for g in geo.items)
+    return isinstance(geo, G.Xf) and is_empty(geo.child)
 
 
 def is_rounded(geo):

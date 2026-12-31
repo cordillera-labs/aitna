@@ -1191,7 +1191,7 @@ def _planar_on_solid(ev, host, N):
     # `cap on X at:start|end` front door (a chart from the profile — see `_cap_on_solid`).
     # Here `planar` uses the bbox face — fine for an axis-aligned host; for a rail-posed /
     # tapered / rotated end where the bbox mis-centres it, use `cap`.
-    bb = ev._geo_aabb(base)
+    bb = ev._geo_aabb(base, True)
     if bb is None:
         return _uncharted("planar host has no measurable extent")
     (x0, y0, z0), (x1, y1, z1) = bb

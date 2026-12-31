@@ -25,7 +25,7 @@ use crate::curve;
 use crate::geo::{Geo, Piece};
 use crate::geom::Aabb;
 use crate::ir::{BreakRec, ChannelRec, EdgeRec, InstanceNode, JointNode, SourceRef};
-use crate::link;
+use crate::tape;
 use crate::mat4::{DirLaw, Mat4};
 // `math.dist` — the correctly-rounded CPython `vector_norm`, NOT a naive
 // `sqrt(Σ)`. Both consumers here are wire-visible: `poly_len`'s `plen` rescales
@@ -41,60 +41,7 @@ use crate::ir::{AnchorNode, AssetIR, PartNode, RestLane};
 use crate::token::Span;
 
 
-/// Map a byte offset into `src` to a 1-based `(line, col)` where **`col` counts
-/// CODEPOINTS, not bytes**: a multibyte glyph (`∪`/`∩`/`∖`/`▷`) or a tab is one
-/// column. Only `\n` resets `col` to 1 and bumps `line`; `\r` counts as a
-/// column. This mirrors `aitna/lexer.py`'s position convention exactly.
-///
-/// Because `col` is codepoint-counted and a statement span's `end` is the
-/// EXCLUSIVE byte offset one past the last token's last byte, feeding `span.end`
-/// yields the exclusive end col directly (matches `parser.py::_tok_end`). An
-/// offset at/past EOF clamps to the end position.
-///
-/// A compile asks this for each statement and each argument of each instance, so
-/// the line starts of the last few texts are kept ([`LineStarts`]).
-pub(crate) fn byte_to_linecol(src: &str, byte: u32) -> (i64, i64) {
-    /// The texts of one compile: the file and its imports.
-    const KEPT: usize = 8;
-    thread_local! {
-        static LINES: RefCell<Vec<LineStarts>> = const { RefCell::new(Vec::new()) };
-    }
-    LINES.with(|l| {
-        let mut l = l.borrow_mut();
-        // The key is the text itself: two texts can have one address, one after the
-        // other.
-        let i = l.iter().position(|e| e.src == src).unwrap_or_else(|| {
-            l.truncate(KEPT - 1);
-            l.push(LineStarts::new(src));
-            l.len() - 1
-        });
-        // The text in use stays at the front, and the last one makes room.
-        l.swap(0, i);
-        l[0].linecol(byte)
-    })
-}
-
-/// A source text and the byte offset at which each of its lines starts.
-struct LineStarts {
-    src: String,
-    starts: Vec<usize>,
-}
-
-impl LineStarts {
-    fn new(src: &str) -> LineStarts {
-        let after = |(i, b): (usize, u8)| (b == b'\n').then_some(i + 1);
-        let starts = std::iter::once(0).chain(src.bytes().enumerate().filter_map(after)).collect();
-        LineStarts { src: src.to_string(), starts }
-    }
-
-    fn linecol(&self, byte: u32) -> (i64, i64) {
-        let byte = (byte as usize).min(self.src.len());
-        let line = self.starts.partition_point(|s| *s <= byte);
-        // each byte that starts a codepoint is one column
-        let cols = self.src.as_bytes()[self.starts[line - 1]..byte].iter().filter(|b| (**b & 0xC0) != 0x80).count();
-        (line as i64, cols as i64 + 1)
-    }
-}
+pub(crate) use crate::token::byte_to_linecol;
 
 /// The repo-relative `source` path, mirroring `ir.py::_src_path` for the case the
 /// static compile hits: an already-repo-relative string, returned as-is except
@@ -1530,6 +1477,7 @@ fn compile_shape<'a>(
     resolver: &'a crate::modules::Resolver,
     ask: Option<&LaneAsk<'_>>,
 ) -> Result<AssetIR, String> {
+    let _text = crate::source_text::hold(src);
     located(src, source, || {
         compile_body(shape, body, src, source, param_values, program, base_dir, resolver, ask)
     })
@@ -3621,7 +3569,7 @@ fn pose_joint_node(m: &Mat4, j: &mut JointNode) {
         let (ol, nl) = (norm(&j.axis), norm(&axis));
         if ol > 1e-12 && (nl - ol).abs() > 1e-12 {
             let k = nl / ol;
-            j.rest = link::mul(j.rest, k);
+            j.rest = tape::mul(j.rest, k);
             stretched = Some(k);
             stretch = true;
             j.dof_scale *= k;
@@ -4597,7 +4545,7 @@ struct DofLaw {
 /// evaluate to a number is 0.
 fn dof_num(v: &Result<Val, String>) -> RestLane {
     match v {
-        Ok(Val::Num(n)) => RestLane { rest: link::out(n), x: n.ex().cloned() },
+        Ok(Val::Num(n)) => RestLane { rest: tape::out(n), x: n.ex().cloned() },
         _ => RestLane { rest: 0.0, x: Some(XN::Exact::zero()) },
     }
 }
@@ -4605,7 +4553,7 @@ fn dof_num(v: &Result<Val, String>) -> RestLane {
 impl DofLaw {
     fn on_segment(&self, v: &mut RestLane) {
         if let Some((len, exact)) = &self.segment {
-            v.rest = link::mul(v.rest, *len);
+            v.rest = tape::mul(v.rest, *len);
             v.x = match (&v.x, exact) {
                 (Some(r), Some(l)) => r.mul(l).ok(),
                 _ => None,
@@ -4614,7 +4562,7 @@ impl DofLaw {
     }
     fn on_rail(&self, v: &mut RestLane) {
         if let Some(len) = self.rail {
-            v.rest = link::div(v.rest, len);
+            v.rest = tape::div(v.rest, len);
             v.x = None;
         }
     }
@@ -4625,7 +4573,7 @@ impl DofLaw {
     }
     fn on_turn(&self, v: &mut RestLane) {
         if self.turn {
-            v.rest = link::mul(v.rest, 2.0 * std::f64::consts::PI);
+            v.rest = tape::mul(v.rest, 2.0 * std::f64::consts::PI);
             v.x = v.x.take().and_then(|r| r.mul(&XN::Exact::tau()).ok());
         }
     }
@@ -6351,7 +6299,12 @@ fn mark_host_of<'a>(
     dm: &HashMap<&'a str, &'a Expr>,
     env: &mut Env,
 ) -> Option<&'a Expr> {
-    sem::mark_host(sel, dm, &mut |layout| matches!(env.eval(layout), Ok(Val::Mark(_))))
+    // a layout of ∅ is a mark with no copy
+    sem::mark_host(sel, dm, &mut |layout| match env.eval(layout) {
+        Ok(Val::Mark(_)) => true,
+        Ok(Val::Geo(g)) => crate::loft::is_empty(&g),
+        _ => false,
+    })
 }
 
 /// `_finish_target`: classify a `finish` target AST into a region descriptor.
@@ -6425,6 +6378,10 @@ fn finish_target(
         _ if mark_host_of(subject, dm, env).is_some() => {
             let host = mark_host_of(subject, dm, env).expect("a mark");
             mark_decal_region(subject, host, names, env, reliefs, src)?
+        }
+        // the owner of the face is no answer: that painted the whole part (AF-474)
+        ExprKind::Clause { word, .. } if word == "of" && lies_on_face(subject) => {
+            return Err(NO_MARK_LAYOUT.into());
         }
         // A surface-selector call, optionally with an `on <host>` clause. The
         // clause carries the selector `Call` on `head` and the host on `arg`.
@@ -6507,6 +6464,21 @@ fn mark_relief_region(
 const NO_DECAL_FACE: &str = "E-CAP: a decal needs a flat face or the round wall of a part, \
     named by a selector: `planar(…) on p`, `cap(…) on p` or `cylindrical on p` (§3.9)";
 
+const NO_MARK_LAYOUT: &str = "E-SORT: this layout puts solids on a face, and a `finish` of a layout \
+    on a face paints flat shapes, as `linear(…) on f of { disc(r) }` does. Make the solids a \
+    `part`, and finish that part (§3.9)";
+
+/// Is `e` a `<layout> on <face> of …`?
+fn lies_on_face(mut e: &Expr) -> bool {
+    while let ExprKind::Clause { word, head, .. } = &e.kind {
+        if word == "on" {
+            return true;
+        }
+        e = head;
+    }
+    false
+}
+
 /// `_mark_decal_region`: an UN-raised charted mark finished with a material = a
 /// flush painted DECAL. The region descriptor is the HOST face's own selector
 /// (so the realizer picks the same faces a whole-face finish would) PLUS a
@@ -6526,8 +6498,17 @@ fn mark_decal_region(
     // lateral, …); its owner becomes the decal region's host part.
     let (host_tgt, _spec) = finish_target(host_on, names, env, reliefs, src)?;
     // evaluate the mark + chart its host EXACTLY as the relief pass does.
-    let Val::Mark(mark) = env.eval(sel)? else {
-        return Err("a `finish` of a mark needs a flat shape before `on <face>` (§3.9)".into());
+    let mark = match env.eval(sel)? {
+        Val::Mark(mark) => mark,
+        Val::Geo(g) if crate::loft::is_empty(&g) => {
+            let mut target = host_tgt;
+            if target[0] != "region" {
+                return Err(NO_DECAL_FACE.into());
+            }
+            target[2]["decal"] = json!({ "marks": [], "axis": Value::Null });
+            return Ok((target, 3));
+        }
+        _ => return Err("a `finish` of a mark needs a flat shape before `on <face>` (§3.9)".into()),
     };
     let ch = crate::relief::chart_host(&mark.host);
     if !ch.charted {

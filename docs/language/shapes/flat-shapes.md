@@ -59,7 +59,7 @@ flat_plates = shape {
 - `quad(0.1)` is a square. `ngon` takes the distance from the centre to a corner.
 - **A regular polygon stands on a flat edge,** toward −Y, as the four in front. For a corner there, write `|> rotz(pi / n)`.
 - `|> round(r)` makes an arc of each corner. Do it before a cut that opens the edge.
-- `annulus(inner, outer)` is a flat ring, and `sector(radius, from, to)` a slice of a pie.
+- `annulus(inner, outer)` is a flat ring, with the smaller radius first, and `sector(radius, from, to)` a slice of a pie.
 - A flat shape is a sheet with no thickness. `extrude` raises it along +Z.
 
 See also: [Extrude](extrude.md), and `fill` in [Cut with a plane](cut-with-a-plane.md) for a region inside a curve.

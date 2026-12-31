@@ -433,6 +433,11 @@ group([e1, e2 @ 0.1..0.9])        several edges, whole or in part, as ONE select
                                   Different sizes need two cuts in a chain: `s |> bevel(…) |> round(…)`,
                                   each with a selector on `s`. Their edges must not meet at a corner: the
                                   first cut makes the other edge shorter, and the review gives `W-CUT-MISS`.
+edges(s)                          the edges of the SHAPE: a cylinder has two, its rims. The lines between the
+                                  facets of a round wall are no edges, so a wire frame of it has no upright
+                                  lines. A solid that is smooth all round has no edge (E-ARG). A real edge can
+                                  be flat: `s |> round(edges(s), radius: 0.01)` also cuts a seam that is under
+                                  40° over its whole length, and `s |> round(0.01)` does not
 edges(s, direction:(0,0,1))       an edge FAMILY by predicate (also normal:) → Group(Path). A smooth edge is
                                   taken whole or not at all, so `direction:` never takes a round rim. The
                                   rim of a rounded slot is one smooth edge too: `normal:` takes it whole
@@ -455,8 +460,9 @@ s |> round(SEL, radius:r)         round just SEL; round(r) alone = the same edge
                                   (∂ (planar(normal:(0,-1,0)) on post))`, cuts the top front edge of
                                   `post`, and then turns the post. Each `normal:` is in the own frame of
                                   the solid, never in the frame after the turn. A cut that is wider than
-                                  the wall beside a hole folds the face: the review gives `W-CUT-WIDE`
-                                  with the largest width that fits. A cut that is too wide for a
+                                  the wall beside a hole folds the face when it has a selector: the review
+                                  gives `W-CUT-WIDE` with the largest width that fits. With no selector the
+                                  kernel builds that width (`W-CUT-NARROW`). A cut that is too wide for a
                                   thin face is built narrower: `cube((1, 1, 0.06)) |> bevel(0.05)`
                                   gives 0.03, and the review gives `W-CUT-NARROW` with that width.
 s |> bevel(r, segments:n)         n FLAT faces with sharp edges across the edge (alias `cuts:`), as on
@@ -2055,6 +2061,7 @@ asset = shape {
   (build-tier) — the usual causes are an OFF-AXIS `normal:` (e.g. `(1,1,0)` on a box —
   give a real face's outward normal) or a `faces from <operand>` whose operand contributes
   no face on that solid (fully carved away, or not part of it). Don't ignore it silently.
+  A flat MARK that lies beside its face gives the same warning, and `aitna export` prints it.
 - **`faces from <operand>` needs a NAMED operand** — a `let`/`part` binding (`let peg:
   Solid = …` then `faces from peg`), NOT an inline sub-expression. Provenance is
   tracked per-operand across the WHOLE boolean tree, so `faces from pipe` still
@@ -2484,10 +2491,11 @@ The `seed` you feed is a DISCRETE build knob (it picks an arrangement at build),
 NOT an animatable channel. A `seed:` is a whole number of 0 or more, as a count is: `param k: index in 0..9 = 0`
 and `seed: 2 * k + 1`. A `ratio` or `0.5` is E-ARG.
 
-**Mesh quality is a flag of the output, not source.** `aitna export glb FILE --quality
+**The detail is a flag of the output, not source.** `aitna export glb FILE --geometry-detail
 low|standard|high` says how near the triangles of the file are to the exact curves: `low` allows
 0.02 % of the size of the model, `high` 0.005 %, and `standard`, the default, has fixed counts.
-Blender takes the same names, `blender -P render.py -- FILE OUT --quality low|standard|high
+`--texture-detail low|standard|high` says how much of a solid pattern the baked textures may lose.
+Each one changes nothing of the other. Blender takes the same names for the mesh, `blender -P render.py -- FILE OUT --quality low|standard|high
 [--tess-scale F]` (and `transpile.py`), as a factor of the fixed counts: 0.5, 1 and 2. It cannot
 change geometry: a Path value means its exact pieces (line/arc/cubic), and the flag only says how
 many points of them the mesh gets. Placement, extents, `@ t`, and the wire read the pieces

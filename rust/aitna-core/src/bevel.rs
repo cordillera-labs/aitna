@@ -77,13 +77,13 @@ mod seam;
 mod sheet;
 
 use crate::mat4::Vec3;
-use crate::realize::Mesh;
+use crate::mesh::Mesh;
 use crate::region::{self, Regions};
 use std::collections::HashMap;
 
 /// The reference's `limit_method = "ANGLE"` at 40°, in radians
 /// (`realize.py::_bevel`).
-const ANGLE_LIMIT: f64 = 40.0 * core::f64::consts::PI / 180.0;
+pub(crate) const ANGLE_LIMIT: f64 = 40.0 * core::f64::consts::PI / 180.0;
 
 /// The reference floors the modifier width here (`max(1e-4, width)`).
 const WIDTH_FLOOR: f64 = 1.0e-4;
@@ -209,9 +209,16 @@ pub fn bevel(
         // the old cut keeps its result where it has the whole width
         let joined = if wide || facet { None } else { Some(run(Way::Joined)) };
         let done = joined.as_ref().is_some_and(|j| j.1 .0.is_none() && j.1 .1.is_none());
-        let sheets = if ends.is_empty() && !done { run(Way::Sheets { search: !wide || now.0.is_some() }) } else { (Ok(None), (None, None, was.2)) };
+        let sheets = if ends.is_empty() && !done { run(Way::Sheets) } else { (Ok(None), (None, None, was.2)) };
         let fits = matches!(sheets.0, Ok(Some(_)));
-        (out, now) = if fits && (wide && now.0.is_none() || sheets.1 .0.is_none()) {
+        // the old cut knows where it folds a face
+        let mut sheets = sheets;
+        if let (Some(cut), Some(at)) = (&mut sheets.1 .0, now.1.and_then(|c| c.at)) {
+            if cut.at[0].is_nan() {
+                (cut.at, cut.long) = (at, 0.0);
+            }
+        }
+        (out, now) = if fits && sheets.1 .0.is_none() {
             sheets
         } else {
             let joined = joined.unwrap_or_else(|| run(Way::Joined));
@@ -250,10 +257,7 @@ enum Way {
     /// [`Way::Joined`], and `None` when the solid has no room for the width.
     WholeWidth,
     /// The outline of each face of the shape ([`sheet`]), and `None` when it does not fit.
-    Sheets {
-        /// Take the largest width that fits, when the whole one does not.
-        search: bool,
-    },
+    Sheets,
 }
 
 /// [`bevel`], in one [`Way`].
@@ -268,7 +272,7 @@ fn cut(
     owners: Option<&crate::select::Owners>,
     way: Way,
 ) -> Result<Option<Mesh>, String> {
-    let whole_width = matches!(way, Way::WholeWidth | Way::Sheets { .. });
+    let whole_width = matches!(way, Way::WholeWidth | Way::Sheets);
     let whole = m;
     let segs = segments.max(1) as usize;
     let w = if sel.is_some() {
@@ -281,7 +285,7 @@ fn cut(
     }
     let welded = drop_noise_edges(m, false);
     let m = welded.as_ref().unwrap_or(m);
-    let flipped = if matches!(way, Way::Sheets { .. }) { flip_needles(m) } else { None };
+    let flipped = if matches!(way, Way::Sheets) { flip_needles(m) } else { None };
     let m = flipped.as_ref().unwrap_or(m);
     let (mut split, mut w, mut inner) = (None, w, Vec::new());
     for &(p, back) in ends {
@@ -368,10 +372,10 @@ fn cut(
 
     // ---------------------------------------------------------- the sheets
     let mut sheets: Option<(sheet::Sheets, sheet::Offset)> = None;
-    if let Way::Sheets { search } = way {
+    if way == Way::Sheets {
         let Some(s) = sheet::join(&r, &face_edges, &beveled) else { return Ok(None) };
         let size = extent(m);
-        let Some((off, low)) = sheet::widest(&r, &s, &beveled, w, size, search) else { return Ok(None) };
+        let Some((off, low)) = sheet::widest(&r, &s, &beveled, w, size) else { return Ok(None) };
         if let Some(low) = low {
             let (a, b) = low.at.unwrap_or(([f64::NAN; 3], [f64::NAN; 3]));
             let (at, long) = (muls(add(a, b), 0.5), norm(sub(b, a)));
@@ -1222,7 +1226,7 @@ fn drop_noise_edges(m: &Mesh, equal: bool) -> Option<Mesh> {
 /// `m` without its needles, or `None` when it has none. A needle is a triangle whose third point
 /// lies on its longest edge, to the rounding of the kernel ([`NOISE_EDGE`]). Its normal is noise,
 /// so each of its edges can look sharp. The neighbour over the longest edge takes the point.
-fn flip_needles(m: &Mesh) -> Option<Mesh> {
+pub(crate) fn flip_needles(m: &Mesh) -> Option<Mesh> {
     let (eps, len) = (NOISE_EDGE * extent(m), |a: u32, b: u32| norm(sub(m.pos[a as usize], m.pos[b as usize])));
     // the corner opposite the longest edge, where it lies between the ends of that edge
     let needle = |t: &[u32; 3]| {
@@ -2542,7 +2546,7 @@ mod tests {
         assert!(m.tris.len() > 12, "the chamfer adds triangles");
         assert_eq!(
             (0..m.tris.len())
-                .filter(|&i| m.prov_of(i) == crate::realize::PROV_UNSET)
+                .filter(|&i| m.prov_of(i) == crate::mesh::PROV_UNSET)
                 .count(),
             m.tris.len() - 12
         );

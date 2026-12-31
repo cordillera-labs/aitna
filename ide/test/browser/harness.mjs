@@ -99,7 +99,12 @@ export async function startBrowserHarness({ preview = false } = {}) {
   };
 }
 
+// The examples that a test can open. A showcase model takes seconds for each step, and it changes for reasons of its
+// own (DECISIONS, "No showcase model in the tests of a pull request"): write a small one in `models.mjs`.
+const SMALL = ["chalice", "faceted_gem", "gear_spinner_beacon", "gyro_gimbal", "hazard_bollard", "spectrum_ring"];
+
 export async function openExample(page, name, shape, minMeshes = 1) {
+  assert.ok(SMALL.includes(shape), `${name} is a showcase model: a test of the editor uses a small one`);
   await page.evaluate((example) => window.__ideTest.openFile(`example:${example}`), name);
   await page.waitForFunction((expected) => {
     const state = window.__ideTest.getState();
@@ -108,3 +113,16 @@ export async function openExample(page, name, shape, minMeshes = 1) {
   await page.waitForFunction((minimum) => window.__ideTest.getMeshParts().length >= minimum,
     minMeshes, { timeout: 120_000 });
 }
+
+/** Open the text of a small model (`models.mjs`) as a design of the user, with its first shape in view. */
+export async function openModel(page, name, source) {
+  await page.evaluate(async ([path, text]) => {
+    await window.__ideTest.importDesign(path, text);
+    await window.__ideTest.openFile(path);
+  }, [`${name}.aitna`, source]);
+  await page.waitForFunction((shape) => window.__ideTest.getState().asset?.shape === shape
+    && window.__ideTest.getMeshParts().length > 0, name, { timeout: 60_000 });
+}
+
+/** The text of a model of the small demo site. */
+export const siteModel = (name) => readFileSync(`${ROOT}ide/site/small/${name}.aitna`, "utf8");

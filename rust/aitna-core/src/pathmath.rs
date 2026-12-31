@@ -9,27 +9,7 @@
 use crate::mat4::Vec3;
 use crate::vecnorm::dist3;
 
-/// Sum floats the way CPython's built-in `sum()` does since 3.12 — NEUMAIER
-/// compensated summation. The reference's `total = sum(seglen)` uses it, so the
-/// polyline's total arc length (and hence the `target` a fraction maps to) must
-/// match bit-for-bit; a naive running total diverges by ~1 ULP over many
-/// segments and shifts the sampled point.
-///
-/// This is the crate's ONE compensated-sum kernel (`compile` re-exports it).
-pub(crate) fn neumaier_sum(vals: impl Iterator<Item = f64>) -> f64 {
-    let mut sum = 0.0_f64;
-    let mut c = 0.0_f64;
-    for x in vals {
-        let t = sum + x;
-        if sum.abs() >= x.abs() {
-            c += (sum - t) + x;
-        } else {
-            c += (x - t) + sum;
-        }
-        sum = t;
-    }
-    sum + c
-}
+pub(crate) use crate::vecnorm::neumaier_sum;
 
 /// `pathmath.py::_unit` — `math.sqrt(sum(c * c for c in v)) or 1.0`. CPython's
 /// builtin `sum()` is Neumaier-compensated (3.12+), so the norm MUST go through

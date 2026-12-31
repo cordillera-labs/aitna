@@ -36,7 +36,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 
 use crate::geo::Geo;
-use crate::realize::Mesh;
+use crate::mesh::Mesh;
 use crate::decal::Decal;
 use crate::select;
 
@@ -409,7 +409,7 @@ pub fn material_pbr(m: &Value, base_dir: Option<&Path>) -> Value {
     // one field glTF core cannot carry: it rides as the string "flow".
     let (ecolor, estrength) = match vec3(&em) {
         Some(c) if !flow.is_null() => (json!([c[0], c[1], c[2]]), json!("flow")),
-        Some(c) if crate::link::above(strength, 1e-9) || strength < -1e-9 => (json!([c[0], c[1], c[2]]), json!(strength)),
+        Some(c) if crate::tape::above(strength, 1e-9) || strength < -1e-9 => (json!([c[0], c[1], c[2]]), json!(strength)),
         _ => (Value::Null, Value::Null),
     };
     json!({
@@ -474,19 +474,7 @@ struct Table {
     base_dir: Option<PathBuf>,
 }
 
-/// The material's IDENTITY — the `mid` token the evaluator minted and the IR wire
-/// carries (`spec/aitna_asset_ir.md` § "Material identity"). Two finishes share
-/// one slot exactly when their tokens are equal.
-///
-/// The fallback for a wire that carries no `mid` is the material's canonical
-/// JSON. That partition is COARSER — two `material(…)` calls with identical
-/// arguments collapse into one slot — but it keeps an older wire renderable.
-pub fn mat_identity(mdef: &Value) -> String {
-    match mdef.get("mid").and_then(Value::as_str) {
-        Some(s) if !s.is_empty() => s.to_string(),
-        _ => mdef.to_string(),
-    }
-}
+pub use crate::ir::mat_identity;
 
 /// The name of a material in an exported file: its `name:`, or else its `label`.
 fn name_of(mdef: &Value) -> Option<&str> {
@@ -712,7 +700,7 @@ fn relief_target_ids(geo: &Value) -> Option<HashSet<u32>> {
             .flatten()
         {
             let id = select::prov_id_of_span(s);
-            if id != crate::realize::PROV_UNSET {
+            if id != crate::mesh::PROV_UNSET {
                 out.insert(id);
             }
         }
@@ -733,7 +721,7 @@ fn relief_span_ids(geo: &Value) -> HashSet<u32> {
                     if let Some(spans) = m.get("spans").and_then(Value::as_array) {
                         for s in spans {
                             let id = select::prov_id_of_span(s);
-                            if id != crate::realize::PROV_UNSET {
+                            if id != crate::mesh::PROV_UNSET {
                                 out.insert(id);
                             }
                         }
@@ -1533,6 +1521,10 @@ pub fn apply_finishes(
             // composites onto each one, and mints one datablock per group named
             // after the decal material.
             if let Some(d) = sel.get("decal").filter(|d| !d.is_null()) {
+                // a mark beside this part makes no slot (`W-FINISH-EMPTY`, when no part shows it)
+                if Decal::read(d, &Value::Null).is_some_and(|d| !d.touches(p.mesh, &idxs)) {
+                    continue;
+                }
                 let was = state[i].tri.clone();
                 for (k, idxs) in entries_of(&copies, &idxs) {
                     let entry = k.map(|k| crate::geo::complete_json(&cycle[k]));

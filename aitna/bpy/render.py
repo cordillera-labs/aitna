@@ -1046,6 +1046,47 @@ def _bake_mark_uv(ob, idxs, mark, uv_name):
             data[li].uv = (d.dot(tu), d.dot(tv)) if near else (1.0e4, 1.0e4)
 
 
+def _marks_touch(ob, idxs, marks, axis):
+    """Does one of `marks` lie on one of the polygons `idxs`? The box of a mark answers for its
+    outline. The plane of the marks is that of `_decal_pixel`. Rust twin: `Decal::touches`."""
+    me, chosen = ob.data, set(idxs)
+    me.calc_loop_triangles()
+    tris = [[me.vertices[v].co for v in t.vertices] for t in me.loop_triangles
+            if t.polygon_index in chosen]
+    if axis is None:
+        n = Vector(marks[0]["n"])
+        tris = [t for t in tris if (t[1] - t[0]).cross(t[2] - t[0]).dot(n) > 0.0]
+    A = None if axis is None else Vector(axis).normalized()
+
+    def corners(tri, m):                            # in parts of the half extents of `m`
+        o, tu, tv = Vector(m["o"]), Vector(m["tu"]), Vector(m["tv"])
+        size = max(float(m["hw"]), 1e-12), max(float(m["hh"]), 1e-12)
+        if A is None:
+            return [((p - o).dot(tu) / size[0], (p - o).dot(tv) / size[1]) for p in tri]
+        R = float(m["radius"])
+        c = o - Vector(m["n"]) * R                  # the axis of the wall, beside the mark
+        out = (o - c).normalized()
+        round_ = A.cross(out)
+        turns = [math.atan2((p - c).dot(round_), (p - c).dot(out)) for p in tri]
+        # the corners stay together when the triangle crosses the seam of the wall
+        turns = [a - 2 * math.pi * round((a - turns[0]) / (2 * math.pi)) for a in turns]
+        flat = [(a * abs(R), (p - o).dot(A)) for a, p in zip(turns, tri)]
+        return [tuple((s * t.dot(round_) + h * t.dot(A)) / k for t, k in zip((tu, tv), size))
+                for s, h in flat]
+    return any(_on_unit_square(corners(t, m)) for m in marks for t in tris)
+
+
+def _on_unit_square(q):
+    """Do the triangle `q` and the square from -1 to 1 share an area? They do not when a side of
+    one of the two separates them."""
+    sides = [(q[k][1] - q[(k + 1) % 3][1], q[(k + 1) % 3][0] - q[k][0]) for k in range(3)]
+    for a, b in [(1.0, 0.0), (0.0, 1.0), *sides]:
+        at, far = [a * x + b * y for x, y in q], (abs(a) + abs(b)) * (1.0 - 1e-9)
+        if min(at) >= far or max(at) <= -far:
+            return False
+    return True
+
+
 def _reads_uv(marks, axis):
     """Does a decal read a baked UV layer? One `disc` or `quad` on a flat face does. Every
     other decal computes the footprint coordinate at each pixel (`_decal_pixel`): a face can
@@ -2084,6 +2125,8 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
                 # a mark may DISTRIBUTE (`<layout> on S of {…}`) → several footprints
                 marks = decal.get("marks") or []
                 axis = decal.get("axis")
+                if marks and not _marks_touch(ob, idxs, marks, axis):
+                    continue              # W-FINISH-EMPTY, when no other part shows a mark
                 if not marks:             # a layout with no copy: there is nothing to paint
                     painted += len(idxs)
                     continue
@@ -2158,6 +2201,14 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
         if not painted:
             sel = f.target[2] if len(f.target) > 2 and isinstance(f.target[2], dict) else {}
             selkind = sel.get("kind", kind)
+            if sel.get("decal"):
+                FINISH_MISS.append({
+                    "code": "W-FINISH-EMPTY",
+                    "parts": named if owner else [],
+                    "msg": f"the mark on '{where}' lies on no face, so it painted nothing — its "
+                           f"place is off the face, or a boolean cut that face away",
+                })
+                continue
             hint = ""
             if selkind in ("normal", "planarplane"):
                 hint = (" — a normal that matches no face is usually OFF-AXIS "
@@ -4154,8 +4205,9 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
             g[4].setdefault(tuple(x for row in rel for x in row), (s, rel))
         return groups.values()
 
-    def measure(ba, bb, eps, rel0, rels, beat):
-        """`(depth, pose, rest)` when the motion creates more than `beat`."""
+    def measure(ba, bb, eps, rel0, rels, beat, true_at=None):
+        """`(depth, pose, rest)` when the motion creates more than `beat`. The pose `true_at`,
+        which is the rest pose, takes the TRUE depth and not the points of `_overlap_depth`."""
         (sa, xa, _, _), (sb, xb, _, _) = solids[ba], solids[bb]
         swap = len(sa[0]) > len(sb[0])  # move the smaller mesh
         mover, still, box = (sb, sa, xa) if swap else (sa, sb, xb)
@@ -4164,7 +4216,10 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
         def deepest(confirm):
             worst, pose, best = beat, None, None
             for s, rel in rels.values():
-                d = _pair_depth(mover, still, box, turn(rel), worst, confirm)
+                rest = s == true_at
+                d = _pair_depth(mover, still, box, turn(rel), worst, confirm or rest)
+                if rest:
+                    d = _true_depth_over(_moved_soup(mover, turn(rel)), still, d, eps / 16.0)
                 if d > worst:
                     worst, pose, best = d, s, rel
             return worst, pose, best
@@ -4172,7 +4227,7 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
         worst, pose, rel = deepest(False)
         if pose is None:
             return None
-        if _pair_depth(mover, still, box, turn(rel), eps, True) < worst:
+        if pose != true_at and _pair_depth(mover, still, box, turn(rel), eps, True) < worst:
             worst, pose, rel = deepest(True)     # a witness was refuted
             if pose is None:
                 return None
@@ -4205,13 +4260,14 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
         return len(seen) > 1
 
     out = []
+    rest_at = next((s for s, p in enumerate(poses) if p[1] == REST_POSE), None)
     names = sorted({n for slot in slots for n in slot})
     for i, a in enumerate(names):
         for b in names[i + 1:]:
             found = None
             for ba, bb, eps, rel0, rels in pair_groups(a, b):
                 beat = max(eps, found[0] - found[2]) if found else eps
-                found = measure(ba, bb, eps, rel0, rels, beat) or found
+                found = measure(ba, bb, eps, rel0, rels, beat, rest_at) or found
             if found is None:
                 continue                # the motion creates no penetration
             worst, pose, base = found
@@ -4375,6 +4431,17 @@ def lean_advisories(model, rails, poses, slot, solids, clashes):
                         f"{0.5 * (free[0] + free[-1]):.0f}° about the direction of "
                         f"motion. Correct the sign or the size of the lean.")})
     return out
+
+
+def _true_depth_over(a, b, floor, slack):
+    """The true depth of a pair that holds still, within `slack`, or `floor` when it is not
+    deeper. Each round of `_rest_depth` asks for a point that is deeper than the last one."""
+    best = floor
+    while True:
+        found = _rest_depth(a, b, best, best + slack, slack)
+        if found < best + slack:
+            return max(best, found)
+        best = found
 
 
 def _clash_solids(models, objs):

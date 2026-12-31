@@ -1123,6 +1123,39 @@ def _no_flat_triangles(pts, tris):
     return tris
 
 
+def _fill_contours(contours, n):
+    """The triangles of the flat region that `contours` bound, as indices into their joined
+    points. `n` is the normal of the plane. `tessellate_polygon` takes ONE outline and its
+    holes: with two separate outlines it can give the indices of another order of the points,
+    so a small piece took the corners of a large one (AF-497). So each outline that lies in an
+    even number of others is a piece of its own, and it takes the holes that lie directly in it."""
+    u = n.orthogonal().normalized()
+    v = n.cross(u)
+    flat = [[(p.dot(u), p.dot(v)) for p in c] for c in contours]
+    area = [abs(sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(c, c[1:] + c[:1]))) for c in flat]
+
+    def holds(c, q):
+        inside = False
+        for (x0, y0), (x1, y1) in zip(c, c[1:] + c[:1]):
+            if (y0 > q[1]) != (y1 > q[1]) and q[0] < x0 + (q[1] - y0) * (x1 - x0) / (y1 - y0):
+                inside = not inside
+        return inside
+
+    # two contours can share a point, so most of the points decide
+    around = [[j for j, c in enumerate(flat) if j != i and area[j] > area[i]
+               and 2 * sum(holds(c, q) for q in flat[i]) > len(flat[i])] for i in range(len(flat))]
+    first = [sum(len(c) for c in contours[:i]) for i in range(len(contours))]
+    tris = []
+    for i, over in enumerate(around):
+        if len(over) % 2:
+            continue                         # a hole
+        own = [i] + [j for j, o in enumerate(around) if len(o) == len(over) + 1 and i in o]
+        index = [first[j] + k for j in own for k in range(len(contours[j]))]
+        tris += [tuple(index[k] for k in tri)
+                 for tri in mathutils.geometry.tessellate_polygon([contours[j] for j in own])]
+    return tris
+
+
 def _planar_boolean(a, b, op):
     """2-D set operation for two COPLANAR flat surfaces — the robust route the type
     system steers us to (`disc ∖ disc : Surface{Planar}`): doing this as a 3-D solid
@@ -1160,7 +1193,7 @@ def _planar_boolean(a, b, op):
         bm.free()
         return _obj_from_bm(bmesh.new(), "planar_csg")
     flat = [p for c in contours for p in c]
-    tris = _no_flat_triangles(flat, mathutils.geometry.tessellate_polygon(contours))
+    tris = _no_flat_triangles(flat, _fill_contours(contours, n))
     bm.free()
     nb = bmesh.new()
     verts = [nb.verts.new(p) for p in flat]
@@ -1703,10 +1736,13 @@ def _sheet_cut(obj, bm, chosen, width, segs, patches=None):
                               max(1, int(segs)),
                               lambda loops: mathutils.geometry.tessellate_polygon(
                                   [[Vector(p) for p in loop] for loop in loops]),
-                              patches or (), bool(narrow) or not wide)
+                              patches or ())
     except _sheet.NoFit:
         return None
-    if low is not None and not (wide and not narrow):
+    if low is not None:
+        if low[1] is None:                       # the old cut knows where it folds a face
+            at = next((w[2] for w in wide if w[2] is not None), None)
+            low = low[0], at, 0.0
         narrow, wide = old or joined()
         # where a straight edge is the limit, the two cuts can differ by a rounding only
         part = 1.0 if facet else 0.98
@@ -2840,6 +2876,12 @@ NO_FACE = ("E-ARG: `faces(…, normal: n)` names no face of this solid. It takes
            "`normal:` does not take it")
 
 
+# `edges.rs::NO_EDGE`
+NO_EDGE = ("E-ARG: `edges(s)` names no edge: this solid is smooth all round, as a sphere is. The "
+           "lines between the facets of its mesh are not edges of the shape. For a wire frame, "
+           "sweep along a curve that you write, for example `circle(1)`")
+
+
 def _selected_faces(facesel, bm, mat, patches):
     """The bmesh faces named by a SurfaceSel(planar) or a Faces selector, on a solid that
     `mat` poses. A `faces` selector takes a FAMILY: each face within 15° of the normal. The
@@ -2893,11 +2935,12 @@ def face_count(g):
 
 
 def _whole_edges(bm, patches, taken):
-    """The members of `taken` whose edge of the SHAPE is in it whole (AF-393).
+    """The members of `taken` whose edge of the SHAPE is in it whole (AF-393). A line between two
+    facets of one smooth surface is no edge of the shape (AF-490), and a solid that has such lines
+    only is an error.
 
     A round rim is one edge, and the mesh holds it as many short segments. A few of them run
-    along any direction in the plane of the rim, and that says nothing about the rim. The
-    seam between two facets of one smooth surface is no edge of the shape. Two segments that
+    along any direction in the plane of the rim, and that says nothing about the rim. Two segments that
     meet are one edge when the exact tangent goes on through the point: the tangent is the
     cross product of the exact normals of the two faces. The twin is `edges.rs::whole_edges`."""
     if not patches:
@@ -2909,19 +2952,27 @@ def _whole_edges(bm, patches, taken):
     at_face = {}
     for f, poly, ns in zip(faces, polys, _shade.smooth_faces(polys, field)):
         at_face[f] = dict(zip(f.verts, ns or [_shade.face_normal(poly)] * len(poly)))
-    taken, at, edge = set(taken), {}, {e: e for e in bm.edges}
+    exact = _shade.Reader(patches, _shade.scale_of([tuple(v.co) for v in bm.verts]))
+    plane = {f: (tuple(f.normal), poly) for f, poly in zip(faces, polys)}
+    taken, at, edge, left = set(taken), {}, {e: e for e in bm.edges}, not bm.edges
     for e in bm.edges:
         if len(e.link_faces) != 2:                # the rim of an open surface
+            left = True
             continue
+        if e.calc_face_angle(0.0) <= math.radians(40) \
+                and exact.one_wall([tuple(v.co) for v in e.verts], *(plane[x] for x in e.link_faces)):
+            taken.discard(e)
+            continue
+        left = True
         f, g = (at_face[x] for x in e.link_faces)
         ts = [_shade.cross(f[v], g[v]) for v in e.verts]
-        if all(_shade.length(t) < _shade.SMOOTH_SIN for t in ts):
-            taken.discard(e)                      # a seam
-            continue
         a, b = (tuple(v.co) for v in e.verts)
         for v, t, out in zip(e.verts, ts, (_shade.sub(b, a), _shade.sub(a, b))):
             d = _shade.unit(out if _shade.length(t) < _shade.SMOOTH_SIN else t)
             at.setdefault(v, []).append((e, d if _shade.dot(d, out) >= 0.0 else _shade.muls(d, -1.0)))
+
+    if not left:
+        raise ValueError(NO_EDGE)
 
     def root(e):
         while edge[e] is not e:
@@ -2971,12 +3022,17 @@ def _raw_segments(g, mat):
         patches = list(_FIELD.patches)
     if obj is None:
         return []
+    if patches:                                   # a needle on a seam would break the seam into parts
+        co, idx = _mesh_of(obj)
+        flat = _sheet.flip_needles(co, idx)
+        if flat != idx:
+            obj.data.clear_geometry()
+            obj.data.from_pydata(co, [], [p for p in flat if p])
     bm = bmesh.new(); bm.from_mesh(obj.data); bm.normal_update()
     # the filter names a direction of the solid, and `mat` poses the solid
     vec = g.vec and mat.xform_dir(tuple(g.vec), "vector" if g.by == "direction" else "covector")
     taken = {e for e in bm.edges if _edge_passes(e, g.by, vec)}
-    if g.by != "all":
-        taken = _whole_edges(bm, patches, taken)
+    taken = _whole_edges(bm, patches, taken)
     segs = [(tuple(e.verts[0].co), tuple(e.verts[1].co)) for e in bm.edges if e in taken]
     bm.free(); bpy.data.objects.remove(obj, do_unlink=True)
     return segs
@@ -5155,6 +5211,9 @@ def cut_narrow_advisories():
                      + ("The cut stops at the end of one facet of a curve. The kernel causes "
                         "this limit, so a wider cut can fit. See first if the part is thick "
                         "enough there for the width." if facet
+                        else "A wider cut folds that face. Write the width that is built, make the "
+                        "part thicker there, or make the hole or the join after the cut."
+                        if at is None or long == 0.0
                         else "A wider cut makes a face or an edge of the part vanish. Write the "
                         "width that is built, or make the part thicker."))}
             for name, width, built, facet, at, long in NARROW_CUTS]

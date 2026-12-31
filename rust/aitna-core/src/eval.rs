@@ -28,7 +28,7 @@ use crate::curve;
 use crate::geo::{line_pieces, Geo, Piece};
 use crate::exactnum::{Exact, Num, NumVec};
 use crate::fn_memo::{self, FnMemo, Frame, Locals};
-use crate::link::{self, Op};
+use crate::tape::{self, Op};
 use crate::mat4::{DirLaw, Mat4};
 use crate::outline2::{self, Shape};
 use crate::relief::{self, MarkGeom};
@@ -318,18 +318,18 @@ impl Val {
     /// [`Val::as_f64`] for a number of a material, whose record keeps the mark
     /// ([`crate::link`]).
     fn out(&self) -> Result<f64, String> {
-        self.as_num().map(|n| link::out(&n))
+        self.as_num().map(|n| tape::out(&n))
     }
     /// [`Val::v3`] for a colour of a material, as [`Val::out`].
     fn colour_out(&self) -> Result<Value, String> {
         // one number is a grey colour
         if let Val::Num(n) = self {
-            let grey = link::out(n);
+            let grey = tape::out(n);
             return Ok(json!([grey, grey, grey]));
         }
         if matches!(self, Val::Vec(t) if t.count() == 3) {
             let [r, g, b] = self.v3x()?;
-            return Ok(json!([link::out(&r), link::out(&g), link::out(&b)]));
+            return Ok(json!([tape::out(&r), tape::out(&g), tape::out(&b)]));
         }
         Ok(vec_json(self.v3()?))
     }
@@ -442,7 +442,7 @@ pub fn mid_depth() -> usize {
 
 /// Is `src` the text of the file that the outermost open compile reads?
 pub(crate) fn in_entry_file(src: &str) -> bool {
-    MID_SRC.with(|s| s.borrow().first().is_none_or(|first| **first == *src))
+    MID_SRC.with(|s| s.borrow().first().is_none_or(|first| std::ptr::eq(&**first, src) || **first == *src))
 }
 
 /// Drop the mint table. The top-level compile entry calls this, so the same
@@ -497,7 +497,7 @@ impl MidScope {
             reset_material_ids();
         }
         MID_DEPTH.with(|d| d.set(d.get() + 1));
-        MID_SRC.with(|s| s.borrow_mut().push(std::rc::Rc::from(src)));
+        MID_SRC.with(|s| s.borrow_mut().push(crate::source_text::shared(src)));
         if let Some(k) = key {
             let scope = MID_KEY.with(|s| {
                 let mut s = s.borrow_mut();
@@ -559,7 +559,7 @@ pub fn mint_material_id(span: crate::token::Span) -> Value {
 pub(crate) fn called(mut v: Val, name: &str, last: bool) -> Val {
     if let Val::Geo(g) = &mut v {
         if let Geo::MaterialDef { label, held: held @ false, .. } = &mut **g {
-            *label = json!(crate::picks::plain(name));
+            *label = json!(crate::vocab::plain(name));
             *held = last;
         }
     }
@@ -1456,7 +1456,7 @@ impl<'a> Env<'a> {
             if let Some(c) = const_num(name) {
                 return Ok(Val::Num(c));
             }
-            return link::open_value(name).ok_or_else(|| format!("unbound name '{name}'"));
+            return tape::open_value(name).map(Val::Vec).ok_or_else(|| format!("unbound name '{name}'"));
         }
         if let Some(n) = self.binding.get(name) {
             return Ok(Val::Num(n.clone()));
@@ -1477,7 +1477,7 @@ impl<'a> Env<'a> {
         if let Some(c) = const_num(name) {
             return Ok(Val::Num(c));
         }
-        link::open_value(name).ok_or_else(|| format!("unbound name '{name}'"))
+        tape::open_value(name).map(Val::Vec).ok_or_else(|| format!("unbound name '{name}'"))
     }
 
     /// Resolve a `param` to its default value (the reference `_resolve_def` for a
@@ -2519,6 +2519,7 @@ impl<'a> Env<'a> {
         for (kind, subject, depth_expr, span) in reliefs {
             let mark = match self.eval(subject)? {
                 Val::Mark(m) => *m,
+                Val::Geo(g) if crate::loft::is_empty(&g) => continue, // a layout of ∅
                 _ => {
                     return Err(format!(
                         "{kind} target must be a charted mark (`surface m = disc(r) on <face> @ (u%,v%)`)"
@@ -3694,7 +3695,13 @@ impl<'a> Env<'a> {
             return Ok(None);
         }
         let val = self.eval(head)?;
-        let Some((shape, at)) = Self::as_mark_profile(&val)? else { return Ok(None) };
+        // ∅ on a face is a mark with no copy, as a layout with `count: 0` is
+        let empty = matches!(&val, Val::Geo(g) if crate::loft::is_empty(g));
+        let (shape, at) = match Self::as_mark_profile(&val)? {
+            Some(got) => got,
+            None if empty => (Shape::Disc { r: 0.0 }, [0.0; 3]),
+            None => return Ok(None),
+        };
         let host = Box::new(self.eval(face)?.geo()?);
         Ok(Some(Mark {
             shape,
@@ -3702,7 +3709,7 @@ impl<'a> Env<'a> {
             host,
             u: 0.5,
             v: 0.5,
-            anchors: None,
+            anchors: empty.then(Vec::new),
             variants: None,
             thetas: None,
             turn: (1.0, 0.0),
@@ -3731,10 +3738,15 @@ impl<'a> Env<'a> {
         if matches!(probe, Val::Mark(_)) {
             return Err(NESTED_MARK_PROBE.into());
         }
-        if Self::as_mark_profile(&probe)?.is_none() {
+        // ∅ has no sort, so the first copy with a shape says what the layout holds
+        let late = matches!(&probe, Val::Geo(g) if crate::loft::is_empty(g));
+        if !late && Self::as_mark_profile(&probe)?.is_none() {
             return Ok(None); // a Solid/part → rigid seat stamping
         }
         let ch = chart::surface_chart(&host);
+        if late && !(ch.charted && ch.metric) {
+            return Ok(None);
+        }
         if !ch.charted {
             return Err(format!("E-CAP: cannot mark this face — {}", ch.reason));
         }
@@ -3742,10 +3754,10 @@ impl<'a> Env<'a> {
             return Err(relief::no_mark_here(&ch));
         }
         let mut skips = Vec::new();
-        let coords = crate::compile::chart_mark_coords(layout, comb_call, &ch, self, &mut skips)?;
-        self.skips.append(&mut skips);
+        let mut coords = crate::compile::chart_mark_coords(layout, comb_call, &ch, self, &mut skips)?;
         // `variants[idx]` — index 0 reuses the probe; every later index re-evaluates.
         let mut variants: Vec<MarkProfile> = Vec::with_capacity(coords.len());
+        let mut none: Vec<usize> = Vec::new();
         for (idx, _) in coords.iter().enumerate() {
             let val = if idx == 0 {
                 probe.clone()
@@ -3755,6 +3767,13 @@ impl<'a> Env<'a> {
             if matches!(val, Val::Mark(_)) {
                 return Err(NESTED_MARK_IDX.into());
             }
+            if matches!(&val, Val::Geo(g) if crate::loft::is_empty(g)) {
+                none.push(idx);
+                continue;
+            }
+            if late && variants.is_empty() && Self::as_mark_profile(&val)?.is_none() {
+                return Ok(None); // the first copy with a shape is a Solid
+            }
             let Some(p) = Self::as_mark_profile(&val)? else {
                 return Err(format!(
                     "a distributed-mark body must be a flat shape at every \
@@ -3763,6 +3782,12 @@ impl<'a> Env<'a> {
             };
             variants.push(p);
         }
+        if late && variants.is_empty() {
+            return Ok(None); // no copy has a shape: the value is ∅
+        }
+        self.skips.append(&mut skips);
+        let mut idx = 0..;
+        coords.retain(|_| !none.contains(&idx.next().unwrap_or(0)));
         // `count: 0`: a mark with no copy
         if variants.is_empty() {
             variants.extend(Self::as_mark_profile(&probe)?);
@@ -4782,6 +4807,9 @@ impl<'a> Env<'a> {
             "annulus" => {
                 let i = self.parg(pos, named, 0, "inner")?.as_num()?;
                 let o = self.parg(pos, named, 1, "outer")?.as_num()?;
+                if i.f() > o.f() {
+                    return Err(format!("E-ARG: {}", crate::signatures::RING_RADII)); // the face is upside down
+                }
                 prim("annulus", vec![("inner", P::S(i)), ("outer", P::S(o))])
             }
             // `sector radius [a0] [a1]` — a filled pie wedge (`_call_sector`,
@@ -5656,7 +5684,7 @@ impl<'a> Env<'a> {
                 }
                 let range = match g("range") {
                     Some(e) => match self.eval(e)? {
-                        Val::Vec(t) if t.count() >= 2 => json!([link::out(&t.num(0)), link::out(&t.num(1))]),
+                        Val::Vec(t) if t.count() >= 2 => json!([tape::out(&t.num(0)), tape::out(&t.num(1))]),
                         _ => Value::Null,
                     },
                     None => Value::Null,
@@ -5780,7 +5808,7 @@ impl<'a> Env<'a> {
     fn leaf_stretch(&mut self, head: &str, e: Option<&Expr>) -> Result<f64, String> {
         let Some(e) = e else { return Ok(1.0) };
         let s = self.eval(e)?.out()?;
-        if link::above(s, 0.0) && s.is_finite() {
+        if tape::above(s, 0.0) && s.is_finite() {
             Ok(s)
         } else {
             Err(format!("`{head} stretch:` must be more than 0"))
@@ -5955,8 +5983,7 @@ impl<'a> Env<'a> {
 /// `_boolean`: the laws of ∅, then the broadcast of the first operand over its group, then
 /// one node.
 fn boolean(op: &str, a: Geo, b: Geo) -> Geo {
-    let none = |g: &Geo| matches!(g, Geo::Group { items, rig: None, .. } if items.is_empty());
-    match (none(&a), none(&b)) {
+    match (crate::loft::is_empty(&a), crate::loft::is_empty(&b)) {
         (false, false) => {}
         // the identity of ∪, and `x ∩ ∅ = ∅`
         (true, _) if op == "union" => return b,
@@ -6860,7 +6887,7 @@ fn is_texture_val(v: &Val) -> bool {
 fn tex_arg(v: Val) -> Result<Value, String> {
     Ok(match v {
         Val::Geo(g) => serde_json::to_value(&*g).map_err(|x| x.to_string())?,
-        Val::Num(n) => json!(link::out(&n)),
+        Val::Num(n) => json!(tape::out(&n)),
         v => v.colour_out()?,
     })
 }

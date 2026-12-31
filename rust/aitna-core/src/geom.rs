@@ -189,8 +189,30 @@ pub fn prim_aabb(kind: &str, params: &Value) -> Option<Aabb> {
 /// if unmeasurable). Only the modeled Geo variants are matched; an un-modeled kind
 /// is unmeasurable (`None`), exactly like the reference's fall-through.
 pub fn geo_aabb(geo: &Geo) -> Option<Aabb> {
+    bounds(geo, false)
+}
+
+/// The bounds that `planar(normal: N) on <solid>` reads its face from (`_face_aabb`). They are
+/// [`geo_aabb`], but a turned part gives its own extent and not the extent of its turned box,
+/// which is larger (AF-463).
+pub fn face_aabb(geo: &Geo) -> Option<Aabb> {
+    bounds(geo, true)
+}
+
+fn bounds(geo: &Geo, close: bool) -> Option<Aabb> {
+    let geo_aabb = |g: &Geo| bounds(g, close);
     match geo {
         Geo::Prim { kind, params, .. } => prim_aabb(kind, params),
+        Geo::Xf { mat, child: Some(c), .. } if close && turned(&as_mat4(mat)) => {
+            let m = as_mat4(mat);
+            let mut bb = ([0.0; 3], [0.0; 3]);
+            for k in 0..3 {
+                let row = [m.m[4 * k], m.m[4 * k + 1], m.m[4 * k + 2]];
+                bb.0[k] = m.m[4 * k + 3] - reach(c, row.map(|x| -x))?;
+                bb.1[k] = m.m[4 * k + 3] + reach(c, row)?;
+            }
+            Some(bb)
+        }
         Geo::Xf { mat, child, .. } => {
             let child_bb = child.as_ref().and_then(|c| geo_aabb(c));
             aabb_xform(&as_mat4(mat), child_bb)
@@ -262,8 +284,87 @@ pub fn geo_aabb(geo: &Geo) -> Option<Aabb> {
             _ => None,
         },
         Geo::Path { pts, .. } => pts_aabb(pts),
+        Geo::Fill { child: Some(rim) } => geo_aabb(rim),
         _ => None,
     }
+}
+
+/// Does `m` turn a box so that its sides leave the axes?
+fn turned(m: &Mat4) -> bool {
+    (0..3).any(|k| {
+        let row = [m.m[4 * k], m.m[4 * k + 1], m.m[4 * k + 2]].map(f64::abs);
+        let most = row[0].max(row[1]).max(row[2]);
+        row.iter().filter(|x| **x > 1e-9 * most).count() > 1
+    })
+}
+
+/// How far `geo` goes along `d`: the largest `d · p` of its points `p` (`_reach`). The answer is
+/// exact for a box, a round primitive, a polygon, and for the moves, unions, hulls, extrudes and
+/// lofts of these. A boolean that removes the farthest point, and each other node, gives an upper
+/// limit.
+fn reach(geo: &Geo, d: Vec3) -> Option<f64> {
+    let of = |g: &Option<Box<Geo>>, d: Vec3| g.as_deref().and_then(|g| reach(g, d));
+    let most = |a: Option<f64>, b: Option<f64>| match (a, b) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (a, b) => a.or(b),
+    };
+    let dot = |p: Vec3| d[0] * p[0] + d[1] * p[1] + d[2] * p[2];
+    let flat = (d[0] * d[0] + d[1] * d[1]).sqrt();
+    let point = |p: &Value| [0, 1, 2].map(|k| p.get(k).and_then(Value::as_f64).unwrap_or(0.0));
+    match geo {
+        Geo::Prim { kind, params, .. } => match kind.as_str() {
+            "cyl" => Some(flat * pf(params, "r", 0.5) + d[2].abs() * pf(params, "h", 1.0) / 2.0),
+            "cone" => {
+                let up = d[2] * pf(params, "h", 1.0) / 2.0;
+                Some((flat * pf(params, "r0", 0.5) - up).max(flat * pf(params, "r1", 0.0) + up))
+            }
+            "sphere" => Some(dot(d).sqrt() * pf(params, "r", 0.5)),
+            "disc" => Some(flat * pf(params, "r", 0.5)),
+            "annulus" => Some(flat * pf(params, "outer", 0.5)),
+            "polygon" => {
+                let pts = params.get("pts")?.as_array()?;
+                pts.iter().fold(None, |far, p| most(far, Some(dot(point(p)))))
+            }
+            _ => prim_aabb(kind, params).map(|bb| box_reach(bb, d)),
+        },
+        Geo::Xf { mat, child, .. } => {
+            let m = as_mat4(mat);
+            let own = [0, 1, 2].map(|c| d[0] * m.m[c] + d[1] * m.m[4 + c] + d[2] * m.m[8 + c]);
+            Some(of(child, own)? + dot([m.m[3], m.m[7], m.m[11]]))
+        }
+        Geo::Bevel { child, .. } if !crate::loft::is_rounded(geo) => of(child, d),
+        Geo::Fill { child } => of(child, d),
+        Geo::Path { pts, .. } => pts.as_array()?.iter().fold(None, |far, p| most(far, Some(dot(point(p))))),
+        Geo::Group { items, .. } | Geo::Weld { items, .. } | Geo::Hull { items } => {
+            items.iter().fold(None, |far, g| most(far, reach(g, d)))
+        }
+        Geo::Smin { a, b, .. } | Geo::Loft { a, b } => most(of(a, d), of(b, d)),
+        Geo::Op { op, a, b } => match op.as_str() {
+            "diff" => of(a, d),
+            "intersect" => match (of(a, d), of(b, d)) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            },
+            _ => most(of(a, d), of(b, d)),
+        },
+        Geo::Extrude { profile, height, .. } => {
+            Some(of(profile, [d[0], d[1], 0.0])? + (d[2] * height).max(0.0))
+        }
+        // a meridian in the plane y = 0, on one side of the axis or on both
+        Geo::Revolve { profile: Some(p), axis, .. } if axis == "z" && in_xz(p) => {
+            most(reach(p, [flat, 0.0, d[2]]), reach(p, [-flat, 0.0, d[2]]))
+        }
+        _ => bounds(geo, true).map(|bb| box_reach(bb, d)),
+    }
+}
+
+fn in_xz(profile: &Geo) -> bool {
+    bounds(profile, true).is_some_and(|(lo, hi)| lo[1].abs().max(hi[1].abs()) <= 1e-12)
+}
+
+fn box_reach((lo, hi): Aabb, d: Vec3) -> f64 {
+    let far = |k: usize| if d[k] > 0.0 { d[k] * hi[k] } else { d[k] * lo[k] };
+    far(0) + far(1) + far(2)
 }
 
 /// `_geo_centroid` (`evaluator.py:1403`): the centre of a geo's AABB, or the

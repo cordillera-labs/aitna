@@ -93,6 +93,7 @@ pub mod lexer;
 pub mod link;
 pub mod loft;
 pub mod mass;
+pub mod mesh;
 pub mod pieces;
 pub mod mat4;
 pub mod modules;
@@ -144,9 +145,11 @@ mod signature_table;
 mod signcall;
 mod std_library;
 mod signatures;
+mod source_text;
 pub use signatures::nearest_name;
 pub mod solidify;
 mod symmetry;
+pub mod tape;
 /// Blender-free face-selector synthesis for IDE paint authoring.
 pub mod synthesize;
 /// The procedural-pattern rasterizer — a `TextureDef` baked to a raster the GLB

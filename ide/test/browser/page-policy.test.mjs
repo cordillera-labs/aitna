@@ -52,7 +52,7 @@ test("the editor works under the page policy", TIMEOUT, async (t) => {
   await page.waitForFunction(() => !!window.__ideTest?.openFile);
 
   for (const [name, shape] of [["gear_spinner_beacon", "gear_spinner_beacon"],
-    ["planetary_gearbox", "planetary_gearbox"], ["hazard_bollard", "hazard_bollard"]]) {
+    ["hazard_bollard", "hazard_bollard"]]) {
     await openExample(page, `${name}.aitna`, shape);
     await settled(page);
   }
@@ -218,12 +218,12 @@ test("OpenRouter: with the opt-in the key is stored, and disconnect erases it", 
   const page = await harness.newPage(t);
   const violations = await watch(page.context());
   await stubOpenRouter(page.context());
-  await openExample(page, "planetary_gearbox.aitna", "planetary_gearbox");
+  await openExample(page, "gyro_gimbal.aitna", "gyro_gimbal");
   await openSettings(page, "openrouter");
   await page.check(".chat-setup-check input");
   await connect(page);
   await page.locator("#chat-log", { hasText: "This browser stores the key" }).waitFor();
-  await page.waitForFunction(() => window.__ideTest.getState().asset?.shape === "planetary_gearbox");
+  await page.waitForFunction(() => window.__ideTest.getState().asset?.shape === "gyro_gimbal");
   assert.ok((await stored(page)).settings.includes(KEY));
   await openSettings(page, "openrouter");
   // The key of one provider does not show for another.
@@ -240,11 +240,11 @@ test("OpenRouter: a refusal of the sign-in keeps the design and says so", TIMEOU
   const page = await harness.newPage(t);
   const violations = await watch(page.context());
   const seen = await stubOpenRouter(page.context(), { deny: true });
-  await openExample(page, "planetary_gearbox.aitna", "planetary_gearbox");
+  await openExample(page, "gyro_gimbal.aitna", "gyro_gimbal");
   await openSettings(page, "openrouter");
   await connect(page);
   await page.locator("#chat-log", { hasText: "OpenRouter was not connected" }).waitFor();
-  await page.waitForFunction(() => window.__ideTest.getState().asset?.shape === "planetary_gearbox",
+  await page.waitForFunction(() => window.__ideTest.getState().asset?.shape === "gyro_gimbal",
     null, { timeout: 120_000 });
   assert.equal(seen.exchange.length, 0);
   assert.equal((await stored(page)).pending, null);

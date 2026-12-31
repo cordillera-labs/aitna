@@ -95,7 +95,7 @@ fn a_cut_that_is_built_narrower_speaks() {
         (handle, "bevel(0.01)", None, false), // the cut passes the facet (AF-310)
         (notch, "bevel(0.01)", None, false),
         (pipes, "round(0.01)", None, false), // the outline of a whole wall moves (AF-312)
-        (pipes, "round(0.09)", Some("0.04986"), false), // the small pipe has a radius of 0.05
+        (pipes, "round(0.09)", Some("0.04989"), false), // the small pipe has a radius of 0.05
     ] {
         let msg = advisory("W-CUT-NARROW", &format!("let s = {solid}"), &format!("s |> {cut}"));
         assert_eq!(msg.is_some(), built.is_some(), "{solid} {cut}: {msg:?}");
@@ -135,11 +135,14 @@ fn a_cut_that_goes_through_a_hole_speaks() {
         ("bevel(edges(self, direction: (1, 0, 0)), radius: 0.16)", Some("0.1492")),
         ("round(edges(self, direction: (1, 0, 0)), radius: 0.16) |> rotx(1)", Some("0.1492")),
         ("bevel(edges(self, direction: (1, 0, 0)), radius: 0.149)", None),
-        ("bevel(0.05)", Some("0.0411")), // the hole has a bevel too
-        ("bevel(0.04)", None),
+        ("bevel(0.05)", None), // the kernel builds the width that fits
     ] {
         let msg = advisory("W-CUT-WIDE", &format!("let s = {hole}"), &format!("s |> {}", cut.replace("self", "s")));
         assert_eq!(msg.is_some(), fits.is_some(), "{cut}: {msg:?}");
         assert!(fits.is_none_or(|f| msg.as_ref().unwrap().contains(f)), "{cut}: {msg:?}");
     }
+    // a cut of all the edges: the hole has a bevel too
+    let msg = advisory("W-CUT-NARROW", &format!("let s = {hole}"), "s |> bevel(0.05)").expect("no room");
+    assert!(msg.contains("built 0.0411") && msg.contains("has no room for more"), "{msg}");
+    assert_eq!(advisory("W-CUT-NARROW", &format!("let s = {hole}"), "s |> bevel(0.04)"), None);
 }

@@ -505,6 +505,7 @@ class Env:
                 env.clocks_at = clocks
                 scopes += [env.outer, *env.modules.values()]
         self.cache: Dict[str, Any] = {}
+        self._recorded: set = set()     # the `let`s that hold an instance, with a record in them
         self._tex = None              # the file's decode elaboration, built on demand
         self.locals: List[Dict[str, Any]] = []
         # ids of the easing-word `Name` nodes at an Ease position of the `ease:`
@@ -587,6 +588,8 @@ class Env:
         if name in self.params:
             return self.params[name]
         if name in self.cache:
+            if name in self._recorded:
+                self._record_again(name)
             self._note_dep(name)
             own = self.unit_mids.get(name)
             return _own_materials(self.cache[name], own) if own else self.cache[name]
@@ -670,6 +673,28 @@ class Env:
                 self._seat_hosts = {}
         return self._seat_hosts.get(name)
 
+    def _record_again(self, name: str):
+        """Run a kept `let` one more time for its instance records (AF-485). The value holds
+        instances of a shape, and a kept value runs no call, so the second copy that reads
+        the name had no record. The value itself and each material id stay those of the first run."""
+        c = _irec.active()
+        if c is None or not c.segments or name in self._resolving:
+            return
+        keep = self.cache[name], self.deps.get(name), self.unit_mids.get(name)
+        shared, minted = set(self._shared_mids), len(_MID_LOG)
+        try:
+            self._resolve_def(name)
+        finally:
+            self.cache[name] = keep[0]
+            for table, old in ((self.deps, keep[1]), (self.unit_mids, keep[2])):
+                if old is None:
+                    table.pop(name, None)
+                else:
+                    table[name] = old
+            self._shared_mids.clear()
+            self._shared_mids.update(shared)
+            del _MID_LOG[minted:]
+
     def _resolve_def(self, name: str):
         if name in self._resolving:
             raise EvalError(f"cyclic definition '{name}'")
@@ -687,6 +712,8 @@ class Env:
         # can have the name of something that the definition reads.
         callers, self.locals = self.locals, []
         minted = len(_MID_LOG)
+        c = _irec.active()
+        seen = c.seen if c is not None else 0
         try:
             if isinstance(st, A.ParamStmt):
                 val = self.params.get(name)
@@ -698,6 +725,8 @@ class Env:
                 if isinstance(val, FnVal):
                     _refuse_callable_head("let", name)
                 self.cache[name] = val
+                if c is not None and c.seen != seen and getattr(val, "rig", None) is not None:
+                    self._recorded.add(name)
                 own = self._unit_mids(val, minted)
                 if own:
                     self.unit_mids[name] = own
@@ -1688,9 +1717,11 @@ class Env:
         else:
             val = self.eval(shape)
         got = self._as_mark_profile(val)
-        if got is None:
+        # ∅ on a face is a mark with no copy, as a layout with `count: 0` is
+        empty = got is None and _loft.is_empty(val)
+        if got is None and not empty:
             return None
-        kind, params, at = got
+        kind, params, at = got or ("disc", {"r": 0.0}, (0.0, 0.0, 0.0))
         on = n.clause_expr["on"]
         host_ast, (u, v) = on, (0.5, 0.5)
         if isinstance(on, A.At):
@@ -1698,7 +1729,8 @@ class Env:
             if uv is not None:
                 host_ast, (u, v) = on.base, uv
         host = self.eval(host_ast)
-        return ChartedMark(kind, params, host, host_ast, u, v, at=at)
+        return ChartedMark(kind, params, host, host_ast, u, v, at=at,
+                           anchors=[] if empty else None)
 
     def _is_value_name(self, name: str) -> bool:
         """Is the bare head `name` a value of the author, and no `fn` and no built-in?"""
@@ -1738,6 +1770,8 @@ class Env:
 
     def _call_annulus(self, n: A.Call):
         a = self._pargs(n, "annulus")
+        if a["inner"] > a["outer"]:          # the face is upside down
+            raise EvalError(f"E-ARG: {_vocab.RING_RADII}")
         return self._prim("annulus", {"inner": self._sx(a["inner"]),
                                       "outer": self._sx(a["outer"])})
 
@@ -2390,8 +2424,70 @@ class Env:
             return None                     # disjoint operands — empty result
         return (lo, hi)
 
-    def _geo_aabb(self, geo):
-        """Axis-aligned bounds of a Geo value (None if unmeasurable). Booleans:
+    def _reach(self, geo, d):
+        """How far `geo` goes along `d`: the largest `d · p` of its points `p`, or None. The
+        answer is exact for a box, a round primitive, a polygon, and for the moves, unions,
+        hulls, extrudes and lofts of these. A boolean that removes the farthest point, and each
+        other node, gives an upper limit. The Rust twin is `geom::reach`."""
+        def dot(p):
+            return d[0] * p[0] + d[1] * p[1] + d[2] * p[2]
+
+        def most(items):
+            return max((r for r in (self._reach(g, d) for g in items) if r is not None),
+                       default=None)
+
+        def box(bb):
+            if bb is None:
+                return None
+            x, y, z = (d[k] * bb[1 if d[k] > 0.0 else 0][k] for k in range(3))
+            return x + y + z
+        flat = math.sqrt(d[0] * d[0] + d[1] * d[1])
+        if isinstance(geo, G.Prim):
+            k, q = geo.kind, geo.params
+            if k == "cyl":
+                return flat * q.get("r", 0.5) + abs(d[2]) * q.get("h", 1.0) / 2.0
+            if k == "cone":
+                up = d[2] * q.get("h", 1.0) / 2.0
+                return max(flat * q.get("r0", 0.5) - up, flat * q.get("r1", 0.0) + up)
+            if k == "sphere":
+                return math.sqrt(dot(d)) * q.get("r", 0.5)
+            if k in ("disc", "annulus"):
+                return flat * q.get("r" if k == "disc" else "outer", 0.5)
+            if k == "polygon" and q.get("pts"):
+                return max(dot((*p, 0.0)[:3]) for p in q["pts"])
+            return box(self._prim_aabb(geo))
+        if isinstance(geo, G.Xf):
+            m = geo.mat.m
+            far = self._reach(geo.child, tuple(
+                d[0] * m[c] + d[1] * m[4 + c] + d[2] * m[8 + c] for c in range(3)))
+            return None if far is None else far + dot((m[3], m[7], m[11]))
+        if isinstance(geo, G.Bevel) and not _loft.is_rounded(geo) or isinstance(geo, G.Fill):
+            return self._reach(geo.child, d)
+        if isinstance(geo, G.Path) and geo.pts:
+            return max(dot((*p, 0.0)[:3]) for p in geo.pts)
+        if isinstance(geo, (G.Group, G.Weld, G.Hull)):
+            return most(geo.items)
+        if isinstance(geo, (G.Smin, G.Loft)) or isinstance(geo, G.Op) and geo.op == "union":
+            return most((geo.a, geo.b))
+        if isinstance(geo, G.Op):
+            a = self._reach(geo.a, d)
+            b = self._reach(geo.b, d) if geo.op == "intersect" else None
+            return a if b is None else b if a is None else min(a, b)
+        if isinstance(geo, G.Extrude):
+            far = self._reach(geo.profile, (d[0], d[1], 0.0))
+            return None if far is None else far + max(d[2] * geo.height, 0.0)
+        if isinstance(geo, G.Revolve) and geo.axis == "z":
+            bb = self._geo_aabb(geo.profile, True)
+            # a meridian in the plane y = 0, on one side of the axis or on both
+            if bb is not None and max(abs(bb[0][1]), abs(bb[1][1])) <= 1e-12:
+                return max(self._reach(geo.profile, (flat, 0.0, d[2])),
+                           self._reach(geo.profile, (-flat, 0.0, d[2])))
+        return box(self._geo_aabb(geo, True))
+
+    def _geo_aabb(self, geo, close=False):
+        """With `close`, the bounds that `planar(normal: N) on <solid>` reads its face from: a
+        turned part gives its own extent and not the extent of its turned box, which is larger
+        (AF-463, `geom::face_aabb`). Axis-aligned bounds of a Geo value (None if unmeasurable). Booleans:
         union = both, diff = the minuend, INTERSECT = the interval intersection
         (the result lies within BOTH operands — the old union over-approx put
         `planar` faces on the larger operand's extent: a `sphere ∩ halfspace`
@@ -2400,34 +2496,45 @@ class Env:
         if isinstance(geo, G.Prim):
             return self._prim_aabb(geo)
         if isinstance(geo, G.Xf):
-            return self._aabb_xform(geo.mat, self._geo_aabb(geo.child))
+            if close and _turned(geo.mat.m):
+                m, lo, hi = geo.mat.m, [], []
+                for k in range(3):
+                    row = m[4 * k:4 * k + 3]
+                    a = self._reach(geo.child, tuple(-float(x) for x in row))
+                    b = self._reach(geo.child, tuple(float(x) for x in row))
+                    if a is None or b is None:
+                        return None
+                    lo.append(m[4 * k + 3] - a)
+                    hi.append(m[4 * k + 3] + b)
+                return (tuple(lo), tuple(hi))
+            return self._aabb_xform(geo.mat, self._geo_aabb(geo.child, close))
         if _loft.is_rounded(geo):
             return _loft.region_bounds(geo)
         if isinstance(geo, G.Bevel):
-            return self._geo_aabb(geo.child)
+            return self._geo_aabb(geo.child, close)
         if isinstance(geo, (G.Group, G.Weld, G.Hull)):   # a hull has the bounds of its points
             bb = None
-            for it in geo.items: bb = self._aabb_union(bb, self._geo_aabb(it))
+            for it in geo.items: bb = self._aabb_union(bb, self._geo_aabb(it, close))
             return bb
         if isinstance(geo, G.Op):
             if geo.op == "diff":
-                return self._geo_aabb(geo.a)
+                return self._geo_aabb(geo.a, close)
             if geo.op == "intersect":
-                return self._aabb_intersect(self._geo_aabb(geo.a),
-                                            self._geo_aabb(geo.b))
-            return self._aabb_union(self._geo_aabb(geo.a), self._geo_aabb(geo.b))
+                return self._aabb_intersect(self._geo_aabb(geo.a, close),
+                                            self._geo_aabb(geo.b, close))
+            return self._aabb_union(self._geo_aabb(geo.a, close), self._geo_aabb(geo.b, close))
         if isinstance(geo, G.Smin):
-            return self._aabb_union(self._geo_aabb(geo.a), self._geo_aabb(geo.b))
+            return self._aabb_union(self._geo_aabb(geo.a, close), self._geo_aabb(geo.b, close))
         if isinstance(geo, G.Loft):
             # a loft is skinned BETWEEN its two profiles → bounded by their union.
             # (Without this the loft was unmeasurable → no chart, and `@ center`/
             # `at:(u,v)` on a loft face E-CAP'd; the centroid frame then origin'd.)
-            return self._aabb_union(self._geo_aabb(geo.a), self._geo_aabb(geo.b))
+            return self._aabb_union(self._geo_aabb(geo.a, close), self._geo_aabb(geo.b, close))
         if isinstance(geo, G.LoftN):
             # NOT the union of the sections: a smooth surface can bulge past them
             return _loft.bounds(geo.curves, geo.ruled)
         if isinstance(geo, G.Extrude):
-            pb = self._geo_aabb(geo.profile)
+            pb = self._geo_aabb(geo.profile, close)
             if pb is None: return None
             (x0, y0, _), (x1, y1, _) = pb
             h = geo.height
@@ -2435,7 +2542,7 @@ class Env:
         if isinstance(geo, G.Revolve):
             # solid of revolution about Z (the SCREW axis): radial extent = the
             # profile's max distance from Z, Z range = the profile's Z range.
-            pb = self._geo_aabb(geo.profile)
+            pb = self._geo_aabb(geo.profile, close)
             if pb is None: return None
             (x0, y0, z0), (x1, y1, z1) = pb
             r = max(abs(x0), abs(x1), abs(y0), abs(y1))
@@ -2447,11 +2554,13 @@ class Env:
             return self._pts_aabb(pts) if pts else None
         if isinstance(geo, G.Path):
             return self._pts_aabb(geo.pts) if geo.pts else None
+        if isinstance(geo, G.Fill):
+            return self._geo_aabb(geo.child, close)
         if isinstance(geo, G.FrameSet):
             return self._pts_aabb([f.pos for f in geo.frames]) if geo.frames else None
         if isinstance(geo, list):
             bb = None
-            for it in geo: bb = self._aabb_union(bb, self._geo_aabb(it))
+            for it in geo: bb = self._aabb_union(bb, self._geo_aabb(it, close))
             return bb
         return None
 
@@ -5034,27 +5143,39 @@ class Env:
             raise EvalError(
                 "a mark inside a `<layout> on S of {…}` distribution must NOT carry "
                 "its own `on <face>`/`@ (u,v)` — the layout hosts it in S's chart (§3.9)")
-        if self._as_mark_profile(probe) is None:
+        # ∅ has no sort, so the first copy with a shape says what the layout holds
+        late = _loft.is_empty(probe)
+        if not late and self._as_mark_profile(probe) is None:
             return None                       # a Solid/part → rigid seat stamping
         ch = _chart.surface_chart(self, host, self._enum_word(n, "facing", "outward"))
+        if late and not (ch.charted and ch.metric):
+            return None
         if not ch.charted:
             raise EvalError(f"E-CAP: cannot mark this face — {ch.reason}")
         if not ch.metric:
             raise EvalError(_no_mark_here(ch))
-        coords = self._chart_layout(n, ch)
-        self._layout_overflow(n, ch, coords)
-        variants = []
+        coords = laid = self._chart_layout(n, ch)
+        variants, held = [], []
         for idx, (u, v, _th) in enumerate(coords):
             val = probe if idx == 0 else body_at(idx)
             if isinstance(val, ChartedMark):
                 raise EvalError(
                     "a mark inside a `<layout> on S of {…}` distribution must NOT "
                     "carry its own `on <face>`/`@ (u,v)` — the layout hosts it (§3.9)")
+            if _loft.is_empty(val):
+                continue
             prof = self._as_mark_profile(val)
+            if prof is None and late and not variants:
+                return None                   # the first copy with a shape is a Solid
             if prof is None:
                 raise EvalError(f"a distributed-mark body must be a flat shape "
                                 f"at every index — index {idx} is not (§3.9)")
             variants.append(prof)
+            held.append(coords[idx])
+        if late and not variants:
+            return None                       # no copy has a shape: the value is ∅
+        self._layout_overflow(n, ch, laid)
+        coords = held
         anchors = [(u, v) for (u, v, _t) in coords]
         thetas = [t for (_u, _v, t) in coords]
         if not coords:                        # `count: 0`: a mark with no copy
@@ -5436,7 +5557,7 @@ class Env:
                   "union": "union", "intersect": "intersect",
                   "difference": "diff"}.get(op, op)
         # the laws of ∅: the identity of ∪, and `x ∩ ∅ = ∅`
-        none = [isinstance(g, G.Group) and g.rig is None and not g.items for g in (a, b)]
+        none = [_loft.is_empty(g) for g in (a, b)]
         if any(none):
             if opname == "union":
                 return b if none[0] else a
@@ -6374,6 +6495,8 @@ def _resolve_relief(sd, env, st: A.ReliefStmt, raw_parts, part_ix):
     `finish <mark>` still paints every copy — the region law composes them."""
     name = st.target.id if isinstance(st.target, A.Name) else "?"
     mark = env.eval(st.target)
+    if _loft.is_empty(mark):                  # a layout of ∅
+        return []
     if not isinstance(mark, ChartedMark):
         raise EvalError(f"{st.kind} target must be a charted mark "
                         f"(`surface {name} = disc(r) on <face> @ (u%,v%)`)")
@@ -8011,6 +8134,15 @@ def _wall_axis(geo):
     return None
 
 
+def _turned(m):
+    """Does the matrix `m` turn a box so that its sides leave the axes?"""
+    for k in range(3):
+        row = [abs(x) for x in m[4 * k:4 * k + 3]]
+        if sum(x > 1e-9 * max(row) for x in row) > 1:
+            return True
+    return False
+
+
 def _wall_axis_of(env, on):
     """`_wall_axis` of the value of the host `on`, or +Z."""
     try:
@@ -8170,6 +8302,11 @@ NO_DECAL_FACE = ("E-CAP: a decal needs a flat face or the round wall of a part, 
                  "selector: `planar(…) on p`, `cap(…) on p` or `cylindrical on p` (§3.9)")
 
 
+NO_MARK_LAYOUT = ("E-SORT: this layout puts solids on a face, and a `finish` of a layout on a "
+                  "face paints flat shapes, as `linear(…) on f of { disc(r) }` does. Make the "
+                  "solids a `part`, and finish that part (§3.9)")
+
+
 def _mark_decal_region(node, mexpr, parts, bindings, env, reliefs):
     """An UN-raised charted mark finished with a material = a flush painted DECAL
     (§3.9, design A): the mark's ANALYTIC footprint alpha-masked onto the host
@@ -8185,6 +8322,10 @@ def _mark_decal_region(node, mexpr, parts, bindings, env, reliefs):
         return ("region", None, {"kind": "provenance", "geo": None})
     host_tgt = _finish_target(mexpr.clause_expr["on"], parts, bindings, env, reliefs)
     mark = env.eval(node)
+    if _loft.is_empty(mark):                  # a layout of ∅
+        if host_tgt[0] != "region":
+            raise EvalError(NO_DECAL_FACE)
+        return (*host_tgt[:2], {**host_tgt[2], "decal": {"marks": [], "axis": None}})
     if not isinstance(mark, ChartedMark):
         raise EvalError("a `finish` of a mark needs a flat shape before `on <face>` (§3.9)")
     ch = _chart.surface_chart(env, mark.host)
@@ -8267,7 +8408,8 @@ def _mark_expr(node, bindings, env):
     is a mark when `badge` is a flat shape."""
     def lays_marks(_call):
         try:
-            return env is not None and isinstance(env.eval(node), ChartedMark)
+            val = None if env is None else env.eval(node)
+            return isinstance(val, ChartedMark) or _loft.is_empty(val)   # ∅: no copy
         except EvalError:
             return False
     return refgraph.mark_call(node, bindings, lays_marks)
@@ -8332,6 +8474,9 @@ def _finish_target(node, parts: set, bindings: dict, env=None, reliefs=None) -> 
         if env is not None and h not in bindings and h not in parts:
             env._check_signature(h, len(node.pos), node)
         on = node.clause_expr.get("on")
+        # the owner of the face is no answer: that painted the whole part (AF-474)
+        if on is not None and ("of" in node.blocks or "of" in node.clause_expr):
+            raise EvalError(NO_MARK_LAYOUT)
         owner = _finish_owner(on, parts, bindings) if on is not None else None
         if h == "faces" and "made" in node.named and "from" not in node.clause_expr:
             # `faces from s(made: …)` on the part that holds `s`. The operand of a

@@ -13,6 +13,8 @@ on:
     paths:
       - 'aitna/**'
       - '!aitna/gallery/**'        # a model: `models.yml` checks it, and the daily run compares it
+      - '!aitna/environments/**'
+      - '!rust/aitna-cli/tests/models/**'
       - 'rust/**'
       - 'tools/blender/**'
       - '.github/workflows/blender.yml'
@@ -36,8 +38,8 @@ jobs:
       matrix:
         suite: >-
           ${{ fromJSON(github.event_name == 'pull_request'
-          && '["test_rig_parity", "test_mechanisms", "test_render_parity --part 1/3", "test_render_parity --part 2/3", "test_render_parity --part 3/3"]'
-          || '["test_rig_parity", "test_mechanisms", "test_geo", "test_render_parity --part 1/3", "test_render_parity --part 2/3", "test_render_parity --part 3/3"]') }}
+          && '["test_rig_parity + test_mechanisms", "test_render_parity --part 1/3", "test_render_parity --part 2/3", "test_render_parity --part 3/3"]'
+          || '["test_rig_parity + test_mechanisms", "test_geo", "test_render_parity --part 1/3", "test_render_parity --part 2/3", "test_render_parity --part 3/3"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -58,8 +60,22 @@ jobs:
         if: startsWith(matrix.suite, 'test_render_parity')
         working-directory: rust
         run: cargo build --locked --release -p aitna-cli
+      # `A + B` runs two suites side by side. Rig parity and the mechanisms use one core each.
       - name: Run the suite
         run: |
-          set -- ${{ matrix.suite }}
-          suite=$1; shift
-          blender --background --python "aitna/bpy/$suite.py" -- "$@"
+          suites='${{ matrix.suite }}'
+          lanes=()
+          while read -r suite args; do
+            # shellcheck disable=SC2086 — the arguments of a suite are words
+            blender --background --python "aitna/bpy/$suite.py" -- $args > "$suite.log" 2>&1 &
+            lanes+=("$suite $!")
+          done <<< "${suites// + /$'\n'}"
+          failed=0
+          for lane in "${lanes[@]}"; do
+            name=${lane% *}
+            wait "${lane#* }" || { failed=1; echo "::error::$name failed"; }
+            # Blender can end with 0 after a crash of the script, and a crash prints no verdict.
+            grep -q ' tests: ' "$name.log" || { failed=1; echo "::error::$name gave no verdict"; }
+            echo "::group::$name"; cat "$name.log"; echo "::endgroup::"
+          done
+          exit $failed

@@ -7,7 +7,7 @@ let harness;
 before(async () => { harness = await startBrowserHarness(); });
 after(async () => { await harness?.close(); });
 
-const SOURCE = `hexapod = shape {
+const SOURCE = `gyro_gimbal = shape {
   part good = cube(0.3)
   part gone = cube(0.1) ∩ (cube(0.1) |> move((1, 0, 0)))
 }
@@ -17,7 +17,7 @@ const SOURCE = `hexapod = shape {
 test("an export that loses a part names it, and writes the rest only on request",
   { timeout: 180_000 }, async (t) => {
     const page = await harness.newPage(t);
-    await openExample(page, "hexapod.aitna", "hexapod");
+    await openExample(page, "gyro_gimbal.aitna", "gyro_gimbal");
     await page.evaluate((source) => window.__ideTest.setSource(source), SOURCE);
     await page.waitForFunction(() => window.__ideTest.getState().asset?.parts
       .some((part) => part.id === "gone"), null, { timeout: 60_000 });

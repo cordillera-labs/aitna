@@ -109,7 +109,7 @@ geometry's arc-length U.
     height, paint, wear, lamps, and the harbor on or off. The load path derives from the sizes, so
     every combination clears its own quay.
   - The review at the `mechanism` tier raises nothing, at the default and at 240 seeded random
-    settings (`rust/aitna-cli/tests/portal_harbor_crane.rs` holds the ends of the domains).
+    settings (`rust/aitna-cli/tests/models/portal_harbor_crane.rs` holds the ends of the domains).
   - The IDE copy is one file: `ide/tools/sync-examples.mjs` folds the library units in.
 
 ## Procedural vehicle generator
