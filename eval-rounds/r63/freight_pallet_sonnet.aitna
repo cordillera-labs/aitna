@@ -1,0 +1,27 @@
+import std "materials" as mat
+
+freight_pallet = shape {
+  let deck_length: Distance = 1.2
+  let deck_width: Distance = 0.8
+  let board_width: Distance = 0.1
+  let board_thickness: Distance = 0.022
+  let bearer_width: Distance = 0.09
+  let bearer_height: Distance = 0.1
+
+  let bearer_center_z: Distance = board_thickness + bearer_height / 2
+  let top_center_z: Distance = board_thickness + bearer_height + board_thickness / 2
+  let end_board_x: Distance = (deck_length - board_width) / 2
+  let side_bearer_y: Distance = (deck_width - bearer_width) / 2
+
+  # Three bearers run along X.
+  let bearer: Solid = cube((deck_length, bearer_width, bearer_height))
+  part bearers = linear(count: 3, offset: (0, side_bearer_y, 0), at: (0, -side_bearer_y, bearer_center_z)) of { bearer }
+
+  # The deck boards run along Y, across the bearers.
+  let deck_board: Solid = cube((board_width, deck_width, board_thickness))
+  part top_boards = linear(count: 7, offset: (end_board_x / 3, 0, 0), at: (-end_board_x, 0, top_center_z)) of { deck_board }
+  part bottom_boards = linear(count: 3, offset: (end_board_x, 0, 0), at: (-end_board_x, 0, board_thickness / 2)) of { deck_board }
+
+  finish bearers with: mat.white_pine
+  finish [top_boards, bottom_boards] with: mat.white_pine(mat.along_y)
+}

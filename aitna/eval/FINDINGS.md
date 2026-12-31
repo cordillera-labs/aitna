@@ -3122,3 +3122,34 @@ the grain of the feet with the trunk. The pictures show the right material on ea
 
 **Limits.** One author for each cell. The orchestrator wrote the library, the briefs and the scores, and the `CLAUDE.md` of this repo was in
 the context of each author. The pictures come from the GLB of the Rust kernel in Blender. The end grain under the feet was not seen in a picture.
+
+## Round r63 — a turned plank and its grain (2026-12-31)
+
+Question: inside one part, `plank |> rotz(90°)` turns the shape, and the solid pattern stands still. Do authors expect that, and what do they
+write? The other rule: the plank carries its grain. 18 authors (Haiku and Sonnet, nine briefs, one shot, no checker) and 4 readers. No brief names
+the question. In the briefs with boards, one model had the cheatsheet alone and the other had `docs/language/` too. The programs are in `eval-rounds/r63/`. Each one was
+exported and looked at under BOTH rules: the other rule is one line in `realize.rs::place_tex`, never committed.
+
+| test | rule today | the grain turns with the piece |
+|---|---|---|
+| 12 models with boards in several directions: grain along each board | **10 of 12** | 8 of 12 |
+| 6 models from one block or welded: one pattern runs through | **6 of 6** | 3 of 6 |
+| 4 readers: which way does the grain run on a turned piece? | 2 | 2 |
+
+All 18 programs passed the checker at the first try.
+
+**Headline.** The other rule repaired no program and broke two good ones. Authors draw a board in its final direction and name a trunk
+(9 of 12), or draw a piece flat, stand it up and name the trunk in the directions of the finished model (`walnut_photo_frame` and `park_bench` by Sonnet).
+With the other rule that named trunk turns too, and the long faces show end grain.
+
+**What it found.**
+
+- The failures are boards with NO named trunk, and both rules leave them wrong: the uprights of `walnut_photo_frame`, and the legs and arm rests of
+  `park_bench` (both by Haiku). Nothing warns. A note in the review could find a long piece whose grain runs across it.
+- With the other rule the welded bow of `barge_hull` (Haiku) has a straight edge in its rust, and the basin of both `sandstone_steps` no longer matches the block.
+- The text that the readers got does not say if "along X" is the X of the part or of the piece. All four said so.
+- The combinators (`ring`, `radial`, `linear`) carry the grain of each copy today. The spokes of both `cart_wheel_ash` are right.
+- The case FOR the other rule is a plank turned by `rotz` with no named trunk. No author wrote it.
+
+**Limits.** One program for each cell. The `CLAUDE.md` of this repo was in the context of each author. The rule is the choice of the user, who
+has the pictures. The note is not built, so nobody counted its false alarms.

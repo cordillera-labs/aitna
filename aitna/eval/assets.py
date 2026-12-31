@@ -1468,4 +1468,36 @@ ASSETS = [
      "blue. A round knob of brushed brass sits on its right side. It stands on four square "
      "oak feet, 4 cm tall, and the grain of the feet stands upright, so their undersides "
      "show end grain. The parts must have the weight of the real thing."),
+    # ---- r63: a turned plank and its grain (the brief does not name the question) ----
+    ("freight_pallet", "static",
+     "A wooden freight pallet of solid white pine, 1.2 m by 0.8 m. Three thick bearers "
+     "carry seven deck boards on top and three boards below. It lies on the floor."),
+    ("park_bench", "static",
+     "A park bench for three people, 1.5 m long, of solid teak. The seat has five slats "
+     "and the back has four. Two side frames carry them, and each one has a front leg, a "
+     "rear leg that goes up behind the back, and an arm rest."),
+    ("walnut_photo_frame", "static",
+     "A photo frame of solid walnut for a picture of 0.3 m by 0.2 m. Four strips, 35 mm "
+     "wide, meet in mitred corners. It stands upright, faces the viewer (-Y), and holds a "
+     "plain white card."),
+    ("cupboard_door", "static",
+     "A cupboard door of solid cherry, 0.5 m wide and 0.9 m tall. Two upright stiles, "
+     "three cross rails between them, and two flat panels in the openings. It stands "
+     "upright and faces the viewer (-Y). It has a small round steel knob."),
+    ("cutting_board_maple", "static",
+     "A kitchen cutting board of solid maple, 0.45 m by 0.28 m and 25 mm thick. Five long "
+     "boards side by side make the middle, and a cross piece closes each short end."),
+    ("cart_wheel_ash", "static",
+     "An old cart wheel, 0.9 m across, that stands upright. A round hub, ten straight "
+     "spokes of solid ash, and a rim of solid ash with a steel tyre round it."),
+    ("sandstone_steps", "static",
+     "Three garden steps cut from ONE single block of layered sandstone, 0.9 m wide. The "
+     "lowest step has a rounded front edge, and a shallow round basin for water is cut in "
+     "the top step."),
+    ("walnut_bowl", "static",
+     "A shallow fruit bowl, 0.32 m across, carved from ONE piece of solid walnut. Two "
+     "handles, one on each side, are carved from the same piece."),
+    ("barge_hull", "static",
+     "The empty hull of an old river barge, 6 m long, lying on the ground. Bow, middle and "
+     "stern are welded into ONE steel hull. Patches of rust spread all over it."),
 ]
