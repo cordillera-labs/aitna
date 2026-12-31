@@ -8744,12 +8744,11 @@ parts that move. One compile could give those poses at all keys too, because eac
 
 **Kind:** a refusal with no cause in the model, and too many keys · Rust exporter · found with AF-468 (2026-12-31)
 
-**STATUS — FIXED for the size (2026-12-31), OPEN for the place: it waits for a ruling.** A quick phase such as
+**STATUS — FIXED (2026-12-31).** A quick phase such as
 `min(1, max(0, (q - 0.2) / 0.3))` starts and ends with a corner: the speed changes at once. No straight way between two even keys follows it.
 
 - **The size of a part.** The fit of the morph targets halves the spans that are too far off, three times at most. A corner needs more
   rounds, and each one costs one key there. So the fit goes on while the number of such spans does not grow. Before, the export stopped
   with `E-ANIM-TARGET`. A cube that grows with 2 quick phases exports now: 24 keys in 0.4 s, and 96 keys in 4 s.
-- **The place of a part with no joint.** The bake takes the corner for a curve and multiplies the keys of each track: `hexapod` with one
-  such part has 385 keys and not 97, and 1,622 kB and not 1,362 kB. One key at each corner is enough, but that changes the clip. No clip
-  of the corpus has such a part.
+- **The place of a part with no joint.** The bake took the corner for a curve and multiplied the keys of each track: `hexapod` with one
+  such part had 385 keys and not 97. Now a corner gets one key of its own. See DECISIONS, "A corner of a part is one key".

@@ -5550,6 +5550,26 @@ bake multiplies the keys of a clip until no joint turns more than 30° between t
 Three corpus conveyors, `block_and_tackle` and `solar_concentrator` need it. An exact count
 stays as the author gave it.
 
+A CORNER OF A PART IS ONE KEY (derived 2026-12-31, AF-471). Where the speed of a part with no joint changes at once (`min(1, 3 * q)`),
+a clip with a rate gets a key at that moment, and not more keys everywhere. This follows from the limit that the clip has already: a part
+is at most 2 % of its way from the exact motion. A player is farthest from it AT the corner, so the limit is tested there, also where an
+even key is near. A corner that keeps the limit with no key gets none. An exact count (`--keys N`) gets none either. The search finds the
+corner to 5e-6 of the clip, 20 µs in 4 s. That is about 80 steps of the float32 time, and it moves the part by less than 0.02 % of
+a way that takes 3 % of the clip.
+
+No corpus clip has such a corner, so their files do not change. Three corpus models with one small part added, 0.3 m up and down:
+
+| Model | Phase | More keys everywhere | A key at the corner |
+|---|---|---|---|
+| `hexapod`, 4 s | 3 % of the clip | 385 keys, 1,621.7 kB, error 2.1 % | 100 keys, 1,365.2 kB, 1.3 % |
+| `stewart_platform`, 6 s | 3 % | 576 keys, 6,448.9 kB, 1.4 % | 148 keys, 6,293.1 kB, 0.0 % |
+| `maintenance_gantry`, 12 s | 3 % of the domain | 2,304 keys, 3,658.1 kB, 2.2 % | 300 keys, 3,441.6 kB, 1.2 % |
+| `hexapod` | 25 to 33 % | 97 keys, 1,362.4 kB, 1.0 % | the same |
+| `stewart_platform` | 25 to 33 % | 144 keys, 6,291.6 kB, 0.6 % | the same |
+| `maintenance_gantry` | 25 to 33 % | 288 keys, 3,440.3 kB, 2.1 % | 292 keys, 3,440.8 kB, 0.9 % |
+
+Not chosen: dense keys for the track of that part alone. The clip then has more than one list of times, and the file is larger.
+
 A RATE GOES UP TO THE GRID when that costs a quarter more at most. The grid is the least
 count with a key on each extreme of each channel: a `pingpong` with `c` cycles turns at
 `(2k + 1) / 2c` of the loop. An exact count is never changed.

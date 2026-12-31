@@ -37,7 +37,7 @@ aitna export glb crane.aitna -o crane.glb --clip turn=swing --clip lift=drop --c
 - **A joint that is in no `--clip` is not in the file.** The export says so with `W-ANIM-CLIP`.
 - `--clip` takes the name of a joint, or of a `param` that you animate.
 - **The clip is as long as all its periods together need.** 6 and 3 seconds give 6. 1.1 and 3.4 seconds give 37.4: choose periods that divide each other.
-- The export writes 24 keys for each second. `--keys-per-second 12` makes a smaller file, and `--keys 48` gives an exact number. A jump of `steps(…)` keeps its place.
+- The export writes 24 keys for each second. `--keys-per-second 12` makes a smaller file, and `--keys 48` gives an exact number. A jump of `steps(…)` keeps its place, and so does a corner such as the end of `min(1, 3 * open)`.
 - **Do not repeat the clip `once`.** glTF has no word for that, so the file says it in the `extras` of the clip: `aitna_playback: once`.
 - The pose at rest is the pose of `rest:`. An engine shows it when no clip plays.
 - A clip moves, turns and scales whole parts. It can also change a size, as morph targets: see [A size that moves](../motion/moving-size.md).

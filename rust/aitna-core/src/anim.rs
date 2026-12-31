@@ -1996,17 +1996,124 @@ fn span_errors(
 enum Between {
     /// More keys.
     Dense,
-    /// Two keys at each of these jumps.
+    /// Two keys at each of these jumps, and one key where the two moments are the same: a
+    /// corner of the motion ([`corner`]).
     Jumps(Vec<(Moment, Moment)>),
 }
 
+/// The length of the stretch that [`corner`] ends with, as a share of the clip. A motion
+/// that crosses its whole way in a tenth of the clip is 1e-4 of it away there, a tenth of a
+/// pixel.
+const CORNER: f64 = 1e-5;
+
+/// The moment between `a` and `b` where the motion has a CORNER: the speed changes at once
+/// (`min(1, 3 * t)`), and the place does not. `None` where the motion is a curve.
+///
+/// `bend(a, m, b)` is the distance of the middle from the straight way. In a stretch of
+/// length `h` it falls as `h` at a corner, and as `h²` on a curve. The search goes to the
+/// half that bends most. The middle half is a candidate too, because a corner at an end of a
+/// stretch bends nothing. So at least one of the three has the corner in its inner half.
+fn corner(
+    a: Moment,
+    b: Moment,
+    bend: &dyn Fn(Moment, Moment, Moment) -> Result<f64, Missing>,
+) -> Result<Option<Moment>, Missing> {
+    let at = |a: Moment, b: Moment, f: f64| Moment::at(a.u + (b.u - a.u) * f);
+    let (mut a, mut b) = (a, b);
+    let mut most: f64 = 0.0;
+    while b.u - a.u > CORNER {
+        let [p, m, q] = [0.25, 0.5, 0.75].map(|f| at(a, b, f));
+        let three = [(bend(a, p, m)?, a, m), (bend(p, m, q)?, p, q), (bend(m, q, b)?, m, b)];
+        let (far, x, y) = three.into_iter().fold((-1.0, a, b), |x, y| if y.0 > x.0 { y } else { x });
+        let slope = far / (y.u - x.u);
+        most = most.max(slope);
+        if slope <= most / 32.0 {
+            return Ok(None);
+        }
+        (a, b) = (x, y);
+    }
+    Ok(Some(at(a, b, 0.5)))
+}
+
+/// The spans of `line` that can hold a corner with more than the limit of
+/// [`part_motion::Extent::apart`] there, and the share of the span where it is. The middle
+/// that [`span_errors`] looks at can miss it, because an even key can be near the corner.
+///
+/// The keys give the answer with no compile. Say that the way is straight on both sides of
+/// the corner. The way into the span misses its end by `l`, and the way out of it misses its
+/// start by `r`. Then the corner is at the share `r / (l + r)`, and it is `l * r / (l + r)`
+/// away from the straight way. A curve gives four times its true distance, so the caller
+/// looks at the place. `None` stands for a span with no key on one side.
+fn bent_spans(
+    frames: &BTreeMap<String, part_motion::Trs>,
+    line: &[Moment],
+    is_jump: &dyn Fn(Moment, Moment) -> bool,
+    at: &[Binding],
+    memo: &PhaseMemo,
+) -> Result<Vec<(usize, Option<f64>)>, Missing> {
+    let ends = memo.all_parts(at)?;
+    let mut spans: BTreeMap<usize, (f64, Option<f64>)> = BTreeMap::new();
+    for (part, frame) in frames {
+        let maps: Vec<Mat4> = ends.iter().map(|s| s.moved.get(part).cloned().unwrap_or(Mat4::IDENT)).collect();
+        let Ok(t) = part_motion::track(part, *frame, &maps) else { continue };
+        let far = part_motion::Extent::of(&t.poses);
+        let long = |k: usize| line[k + 1].u - line[k].u;
+        // The distance of the key `k` from the straight way between its neighbours, and the
+        // share of that way before it.
+        let miss = |k: usize| {
+            let inside = k > 0 && k + 1 < line.len() && !is_jump(line[k - 1], line[k]) && !is_jump(line[k], line[k + 1]);
+            inside.then(|| {
+                let w = long(k - 1) / (long(k - 1) + long(k));
+                (far.apart(&part_motion::mix(&t.poses[k - 1], &t.poses[k + 1], w), &t.poses[k]), w)
+            })
+        };
+        for k in 0..line.len() - 1 {
+            let (l, r) = (miss(k).map(|(d, w)| d / w), miss(k + 1).map(|(d, w)| d / (1.0 - w)));
+            let (peak, place) = match (l, r) {
+                (Some(l), Some(r)) if l + r > 0.0 => (l * r / (l + r), Some(r / (l + r))),
+                (Some(d), None) | (None, Some(d)) => (d, None),
+                _ => continue,
+            };
+            if peak > 1.0 && spans.get(&k).is_none_or(|old| old.0 < peak) {
+                spans.insert(k, (peak, place));
+            }
+        }
+    }
+    Ok(spans.into_iter().map(|(k, (_, place))| (k, place)).collect())
+}
+
+/// How far the pose at `m` is from the straight way at the share `f` between two keys, for
+/// the part that is farthest, in the units of [`part_motion::Extent::apart`]. `at` holds the
+/// keys of the clip, for the whole way of each part.
+fn off_way(
+    frames: &BTreeMap<String, part_motion::Trs>,
+    at: &[Binding],
+    ends: [&Binding; 2],
+    m: Binding,
+    f: f64,
+    memo: &PhaseMemo,
+) -> Result<f64, Missing> {
+    let mut snaps = memo.all_parts(at)?;
+    snaps.extend([memo.parts(ends[0].clone())?, memo.parts(m)?, memo.parts(ends[1].clone())?]);
+    let mut most: f64 = 0.0;
+    for (part, frame) in frames {
+        let maps: Vec<Mat4> = snaps.iter().map(|s| s.moved.get(part).cloned().unwrap_or(Mat4::IDENT)).collect();
+        let Ok(t) = part_motion::track(part, *frame, &maps) else { continue };
+        let [a, m, b] = &t.poses[at.len()..] else { continue };
+        most = most.max(part_motion::Extent::of(&t.poses).apart(&part_motion::mix(a, b, f), m));
+    }
+    Ok(most)
+}
+
 /// Look between the keys `line` of a clip. A step of the geometry (`floor(4 * q)`) stays a
-/// step in a span of any length; a quick motion does not.
+/// step in a span of any length; a quick motion does not. With `corners`, a corner gets a key,
+/// and without them it asks for more keys, as a curve does.
 fn between_keys(
     frames: &BTreeMap<String, part_motion::Trs>,
     line: &[Moment],
     jumps: &[(Moment, Moment)],
     bind: &dyn Fn(Moment) -> Binding,
+    corners: bool,
     memo: &PhaseMemo,
 ) -> Result<Between, Missing> {
     let is_jump = |a: Moment, b: Moment| jumps.contains(&(a, b));
@@ -2016,8 +2123,12 @@ fn between_keys(
         // nothing is between the two sides of a jump
         if is_jump(line[k], line[k + 1]) { at[k].clone() } else { bind(inner(line[k], line[k + 1], f)) }
     })?;
+    let bend = |a: Moment, m: Moment, b: Moment| -> Result<f64, Missing> {
+        let (x, y, z) = (memo.parts(bind(a))?, memo.parts(bind(m))?, memo.parts(bind(b))?);
+        Ok(part_motion::bend(frames.keys(), x, y, z))
+    };
     let mut found = Vec::new();
-    for k in rough {
+    'spans: for &k in &rough {
         let (mut a, mut b) = (line[k], line[k + 1]);
         if is_jump(a, b) {
             continue;
@@ -2034,11 +2145,36 @@ fn between_keys(
             let m = inner(a, b, 0.5);
             let (x, y) = (gap(a, m)?, gap(m, b)?);
             if x.max(y) < 1e-3 * whole {
-                return Ok(Between::Dense);
+                let at = if corners { corner(line[k], line[k + 1], &bend)? } else { None };
+                let Some(at) = at else { return Ok(Between::Dense) };
+                found.push((at, at));
+                continue 'spans;
             }
             if x > y { b = m } else { a = m }
         }
         found.push((a, b));
+    }
+    if corners {
+        for (k, f) in bent_spans(frames, line, &is_jump, &at, memo)? {
+            let (a, b) = (line[k], line[k + 1]);
+            if rough.contains(&k) || is_jump(a, b) {
+                continue;
+            }
+            let error = |m: Moment| -> Result<f64, Missing> {
+                let ends = [&at[k], &at[k + 1]];
+                off_way(frames, &at, ends, bind(m), (m.u - a.u) / (b.u - a.u), memo)
+            };
+            if let Some(f) = f {
+                if error(inner(a, b, f))? <= 1.0 {
+                    continue;
+                }
+            }
+            if let Some(m) = corner(a, b, &bend)? {
+                if error(m)? > 1.0 {
+                    found.push((m, m));
+                }
+            }
+        }
     }
     Ok(Between::Jumps(found))
 }
@@ -3674,10 +3810,12 @@ fn bake_from_ctx(
             let bind = |m: Moment| part_bindings(&timed, t, once, &[m]).remove(0);
             // A new jump gives new spans, and each can hold another one.
             let mut dense = false;
+            // `--keys` gives the count, and no corner adds to it
+            let corners = !matches!(keys, KeyRate::Count(_));
             for _ in 0..MOST_ROUNDS {
                 let line = timeline(n, duration, &jumps).0;
                 let seen = memo
-                    .with_parts(args, ir, |m| between_keys(frames, &line, &jumps, &bind, m));
+                    .with_parts(args, ir, |m| between_keys(frames, &line, &jumps, &bind, corners, m));
                 match seen {
                     Between::Dense => dense = true,
                     Between::Jumps(new) => {
