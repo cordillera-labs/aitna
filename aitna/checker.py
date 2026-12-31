@@ -323,6 +323,19 @@ class Diagnostic:
         return f"{self.line}:{self.col} {self.code} [{self.severity}] {self.msg}"
 
 
+def _face_text(e: A.Node) -> str:
+    """A face as the author wrote it: `(cylindrical(axis: (0, 0, 1)) on hub)`."""
+    if isinstance(e, A.At) and isinstance(e.coord, A.VecLit):
+        at = [f"{_picks.text_of(x.lo)}..{_picks.text_of(x.hi)}" if isinstance(x, A.Range)
+              else str(_picks.text_of(x)) for x in e.coord.items]
+        return f"({_face_text(e.base)} @ ({', '.join(at)}))"
+    if isinstance(e, A.Call) and set(e.clause_expr) == {"on"}:
+        sel = e.head if not e.pos and not e.named else _picks.text_of(replace(e, clause_expr={}))
+        on = _picks.text_of(e.clause_expr["on"])
+        return f"({sel} on {on})" if sel and on else "<the face>"
+    return _picks.text_of(e) or "<the face>"
+
+
 @dataclass
 class CheckResult:
     name: str
@@ -682,35 +695,60 @@ class Checker:
                      f"`spread` (a sub-patch `S @ (…)` inherits this) (§3.8)", e)
 
     # -- charted marks (§3.9): `disc r on <face> [@ (u%,v%)]` embeds a profile ----
-    def _inf_charted_embed(self, e: A.Call, h: str) -> Type:
-        """A 2-D profile with an `on` clause is a CHARTED MARK: the profile is
-        tessellated in the host face's chart and conforms to its curvature (a quad
-        bends around a cylinder wall — not a rigid seat). It is consumed by
-        `emboss`/`engrave` (relief) and, through them, by `finish`; it is NOT a
-        free operand (booleans/attach/transforms refuse it). v1 profiles: disc /
-        quad; v1 hosts: a metric chart (flat or cylinder wall — build-time gate)."""
-        kind = vocab.prim_kind(h)
-        if kind not in ("disc", "quad"):
-            self.err("E-CAP", f"`{h} … on <face>` — charted marks take a `disc` or "
-                     f"`quad` profile for now (an {h} mark is a planned extension); "
-                     f"compose marks from those, or select and finish the whole face",
-                     e)
-        for p in e.pos:
-            self.infer(p)
-        for k, v in e.named.items():
-            self.infer(v)
+    @staticmethod
+    def _is_region(t: Type) -> bool:
+        """Is `t` the type of a flat SHAPE: a planar region, or a group of them? A face of a
+        solid is planar too, and it is no shape of its own."""
+        while t.sort == GROUP and t.elem is not None:
+            t = t.elem
+        return t.sort == SURFACE and t.has(PLANAR) and not t.has(INCIDENT)
+
+    def _inf_mark(self, e: A.Call) -> Optional[Type]:
+        """`<shape> on <face>`: a CHARTED MARK for each flat shape. The shape is what the
+        author writes before `on`: a call, a name from `let`, a call of a `fn`, or an
+        expression in parentheses. None when the `on` belongs to the head, or when the head
+        is a built-in that makes no flat shape: the gate of the signature refuses that."""
+        def is_value(name):
+            b = self.lookup(name)
+            return b is not None and b[0] not in ("fn", "shape")
+        shape = refgraph.mark_subject(e, is_value)
+        if shape is None or getattr(e, "_piped", False):
+            return None
+        t = self._infer_quiet(shape)
+        if not self._is_region(t):
+            known = t.sort not in ("Any", EMPTY)
+            sig = vocab.SIGNATURES.get(e.head)
+            if sig is not None and "on" not in sig.clauses:
+                return None
+            if known:
+                made = f"`{e.head}`" if e.head != "@apply" else "this expression"
+                steer = " Fill the outline first: `fill(…)`." if t.sort == PATH else \
+                    " To seat a solid write `attach(p, to: face @ (u, v))`." \
+                    if t.sort == SOLID else ""
+                self.err("E-SORT", f"a mark takes a flat shape before `on`, and {made} is a "
+                         f"{t.sort}.{steer} (§3.9)", e)
+        self.infer(shape)
+        return self._inf_charted_embed(e)
+
+    def _inf_charted_embed(self, e: A.Call) -> Type:
+        """The host of a charted mark. The shape is tessellated in the host face's chart and
+        conforms to its curvature (a quad bends around a cylinder wall — not a rigid seat).
+        The mark is consumed by `emboss`/`engrave` (relief) and by `finish`; it is NOT a
+        free operand (booleans/attach/transforms refuse it). Hosts: a metric chart (flat or
+        cylinder wall — build-time gate)."""
         host = e.clause_expr["on"]
         ht = self.infer(host)
         if ht.sort == SOLID:
-            self.err("E-SORT", f"a mark embeds on a FACE, not a whole solid — select "
-                     f"one: `{h} … on (cap on <part> at:end)` / "
-                     f"`on (planar on <part> normal:(0,0,1))` (§3.9)", e)
+            self.err("E-SORT", "a mark embeds on a FACE, not a whole solid — select "
+                     "one: `<shape> on (cap(at: end) on <part>)` / "
+                     "`on (planar(normal: (0, 0, 1)) on <part>)` (§3.9)", e)
         elif ht.sort not in (SURFACE, "Any", EMPTY):
-            self.err("E-SORT", f"`{h} … on S` embeds in a Surface's chart; got "
+            self.err("E-SORT", f"`<shape> on S` embeds in a Surface's chart; got "
                      f"{ht.sort} (§3.9)", e)
         elif ht.has(CLOSED):
             self.err("E-CAP", "a closed shell (`∂ solid`) has no single chart — "
                      "select one face to mark (§3.9)", e)
+        self._check_mark_host(host, e)
         extra = sorted(set(e.clause_expr) - {"on"} | set(e.blocks))
         if extra:
             self.err("E-ARG", f"a charted mark takes only `on <face>` (+ `@ (u%,v%)` "
@@ -718,60 +756,57 @@ class Checker:
         return T(SURFACE, ONESIDED, CHARTED)
 
     # -- distributed charted marks (§4): `<layout> on S of { <profile> }` --------
+    def _check_mark_host(self, host, e):
+        """A mark lies in a flat development of its host. The word of a selector shows that a
+        face has none; the build refuses the other hosts (a loft, a bent sweep)."""
+        head = self._mount_curved_head(host)
+        sel = vocab.surface_selector(head)
+        if sel is not None and not sel["metric"]:
+            self.err("E-CAP", "a mark lies on a flat face, a flat cap or the wall of a cylinder, "
+                     f"and a `{head}` face has no flat development (§3.9)", e)
+
     def _distributed_mark_type(self, e: A.Call) -> Optional[Type]:
-        """A `grid/linear/ring/radial … on S of { <profile> }` whose closure body
-        is a 2-D `disc`/`quad` profile is a DISTRIBUTED charted mark (§3.9, §4), typed
-        exactly like a single mark. Returns the mark Type, or None when this is NOT a
-        mark distribution (no `on`, an opaque body, or a legible Solid body → a rigid
-        seat bank, handled by the normal combinator path). The §13.B guard: a LEGIBLE
-        profile is classified here so the form never types as a `Group` and mis-evaluates
-        to rigid-posed flat discs; an OPAQUE body defers to runtime (§12.1)."""
-        if e.head not in ("grid", "linear", "ring", "radial"):
-            return None
-        if e.clause_expr.get("on") is None:
+        """A `grid/linear/ring/radial … on S of { <shape> }` whose body is a flat shape is a
+        DISTRIBUTED charted mark (§3.9, §4), typed exactly like a single mark. Returns the
+        mark Type, or None when this is NOT a mark distribution (no `on`, an opaque body, or
+        a Solid body → a rigid seat bank, handled by the normal combinator path). The type of
+        the body decides, so `of { badge }`, `of { a ∖ b }` and `of { q |> rotz(t) }` are
+        marks as `of { disc(r) }` is. An OPAQUE body defers to runtime (§12.1)."""
+        if not self._lays_marks(e):
             return None
         blk = e.blocks.get("of")
         if isinstance(blk, A.Closure):
-            bodies = [blk.body]            # `of {block}` — one closure body
-        else:
-            ofx = e.clause_expr.get("of")  # `of [p0, p1, …]` — a cycle over profiles
-            if not isinstance(ofx, A.ListLit) or not ofx.items:
-                return None
-            bodies = ofx.items
-        # classify by the FIRST entry: a legible flat profile → a distributed mark;
-        # opaque (→ runtime) or a legible Solid (→ seat bank) defers to the seat path.
-        def bare(n):                       # `profile |> round(r)` is still a profile
-            while isinstance(n, A.Pipe) and isinstance(n.right, A.Call) \
-                    and n.right.head == "round":
-                n = n.left
-            return n
-        first = bare(bodies[0])
-        head0 = vocab.prim_kind(first.head) if isinstance(first, A.Call) else None
-        if head0 is None or not vocab.is_flat_surface_kind(head0):
-            return None
-        # every entry must then be a `disc`/`quad` profile — mixed KINDS are allowed
-        # (the runtime carries each mark's own footprint), only non-profiles error.
-        for body in bodies:
-            full, body = body, bare(body)
-            head = vocab.prim_kind(body.head) if isinstance(body, A.Call) else None
-            if full is not body:
-                head = f"rounded {head}"
-            if isinstance(body, A.Call) and "on" in body.clause_expr:
-                self.err("E-CAP", "a mark inside `<layout> on S of {…}` already has its "
-                         "own `on <face>` — drop it; the layout hosts it in S's chart "
-                         "(§3.9)", e)
-            elif head not in ("disc", "quad"):
-                self.err("E-CAP", f"a distributed charted mark takes `disc`/`quad` "
-                         f"profiles for now ({head} marks are a planned extension) "
-                         f"(§3.9)", e)
-        if isinstance(blk, A.Closure):
             self._check_mark_closure_binder(blk, e)
-            self.infer(blk)                # type/validate the profile body (disc/quad args)
         else:
-            for body in bodies:
-                self.infer(body)           # validate each cycled profile's args
+            for t in [self._infer_quiet(b) for b in e.clause_expr["of"].items]:
+                if not self._is_region(t) and t.sort not in ("Any", EMPTY):
+                    self.err("E-CAP", f"each entry of a distributed mark is a flat shape, and "
+                             f"one here is a {t.sort} (§3.9)", e)
+        self._block_elem(e)                # type/validate the shapes
         self._check_mount(e)               # host must be a chartable Surface (shared gate)
+        self._check_mark_host(e.clause_expr["on"], e)
         return T(SURFACE, ONESIDED, CHARTED)
+
+    def _lays_marks(self, e: A.Call, opaque: bool = False) -> bool:
+        """Does the layout `e` put flat shapes on a face? The type of its first body says.
+        `opaque` is the answer when that type is not known (a call of a `fn`)."""
+        if e.head not in vocab.LAYOUT_HEADS or e.clause_expr.get("on") is None:
+            return False
+        ofx = e.clause_expr.get("of")
+        if not isinstance(e.blocks.get("of"), A.Closure) \
+                and not (isinstance(ofx, A.ListLit) and ofx.items):
+            return False
+        n = len(self.diags)
+        try:
+            t = self._block_elem(e)
+        finally:
+            del self.diags[n:]
+        if t.has(CHARTED):
+            self.err("E-CAP", "a mark inside `<layout> on S of {…}` already has its "
+                     "own `on <face>` — drop it; the layout hosts it in S's chart "
+                     "(§3.9)", e)
+            return True
+        return opaque if t.sort in ("Any", EMPTY) else self._is_region(t)
 
     def _check_mark_closure_binder(self, blk: A.Closure, e: A.Call):
         """A distributed-mark closure binds only `index` in v1 (§10 Decision 2, §13.E):
@@ -3824,6 +3859,15 @@ class Checker:
                     return None
                 return (tuple(min(lo[k], hi[k]) for k in range(3)),
                         tuple(max(lo[k], hi[k]) for k in range(3)))
+            if h == "cube":
+                size = node.named.get("size", node.pos[0] if node.pos else None)
+                v = self._fold_v3(fold, size)
+                if v is None:
+                    w = parg(0, "size")
+                    if w is None:
+                        return None
+                    v = (w, w, w)
+                return tuple(-x / 2 for x in v), tuple(x / 2 for x in v)
             if h in ("cyl", "prism"):
                 i = 1 if h == "prism" else 0
                 r, ht = parg(i, "radius"), parg(i + 1, "height")
@@ -5268,7 +5312,7 @@ class Checker:
             return
         if self._check_port_spellings(st.of, subj_label, st.to, st.by, st):
             return
-        self._lint_by_face_projection(st.to, st.by, st)
+        self._lint_seat_tangent(st)
         if st.on is not None:
             # `on <joint>` — the parent joint this one rides; must be a declared
             # joint (and not itself). Resolves the rig nesting deterministically.
@@ -5839,6 +5883,138 @@ class Checker:
                     return self._decl_expr_is_face_projection(a.expr)
         return False
 
+    def _seat_name(self, e: A.Node, sd, subject: Optional[A.Node] = None):
+        """`(expression, shape, port)` behind the names of `e`: a `let`, a `surface`, an `anchor`, or
+        a port of an instance. `port` is `(instance, port)`, and its expression belongs to the shape
+        that declares it. A bare name in `by:` is a port of the `subject`."""
+        port = None
+        if subject is None or not isinstance(e, A.Name):
+            e = refgraph.follow(e, refgraph.defmap(sd))
+            if sd is self._sd and isinstance(e, A.FieldAcc) and isinstance(e.base, A.Name):
+                port = (e.base.id, e.name)
+        else:
+            port = (subject.id if isinstance(subject, A.Name) else getattr(subject, "head", ""), e.id)
+        if port is not None:
+            sd2 = self.shape_defs.get(port[0]) if isinstance(subject, A.Call) \
+                else self._instance_shape_def(port[0])
+            if sd2 is not None and any(isinstance(s, A.AnchorStmt) and s.name == port[1] for s in sd2.body):
+                dm = refgraph.defmap(sd2)
+                return refgraph.follow(dm[port[1]], dm), sd2, port
+        return e, sd, None
+
+    def _seat_side(self, e: A.Node, subject: Optional[A.Node] = None):
+        """One side of a seat as `(face, shape, place, text, declaration)`: the selected face, the
+        `(u, v)` that a projection `face @ (u, v)` takes from it (None with no projection), and the
+        spelling that keeps the face. `declaration` is the change that a port needs for it."""
+        v, sd, port = self._seat_name(e, self._sd, subject)
+        at = v.coord if isinstance(v, A.At) else None
+        if isinstance(at, A.Name) and at.id in ("center", "centre"):
+            uv = "(0.5, 0.5)"
+        elif isinstance(at, A.VecLit) and len(at.items) == 2 \
+                and not any(isinstance(x, A.Range) for x in at.items):
+            uv = _picks.text_of(at) or "(u, v)"
+        else:
+            return v, sd, None, _face_text(e), ""
+        face = self._seat_name(v.base, sd)
+        text = _face_text(v.base)
+        if port is None:
+            return face[0], face[1], uv, text, ""
+        bare = text[1:-1] if text.startswith("(") else text
+        return (face[0], face[1], uv, port[1] if isinstance(e, A.Name) and subject else ".".join(port),
+                f" with `anchor {port[1]} = {bare}` in the shape of `{port[0]}`")
+
+    def _seat_face_kind(self, face: A.Node, sd) -> Optional[str]:
+        """`"flat"`, `"curved"` (a flat foot sinks into it: a cylinder, a cone, a sphere, or a
+        convex `revolve`), or None when the text does not show which. A bore gives no inset."""
+        dm = refgraph.defmap(sd)
+        e = refgraph.follow(face, dm)
+        while isinstance(e, A.At) or isinstance(e, A.Pipe) and not (
+                isinstance(e.right, A.Call) and e.right.head == "revolve"):
+            if isinstance(e, A.Pipe) and not (isinstance(e.right, A.Call)
+                                              and e.right.head in self._RIGID_HEADS):
+                return None
+            e = refgraph.follow(e.base if isinstance(e, A.At) else e.left, dm)
+        if isinstance(e, A.Pipe):
+            return "curved" if self._convex_meridian(e.left, sd) else None
+        if not isinstance(e, A.Call):
+            return None
+        if e.head in ("planar", "cap"):
+            return "flat"
+        side = e.named.get("facing")
+        out = side is None or isinstance(side, A.Name) and side.id == "outward"
+        return "curved" if out and e.head in ("cylindrical", "conical", "spherical") else None
+
+    _RIGID_HEADS = ("move", "rotx", "roty", "rotz", "rot")
+
+    def _convex_meridian(self, profile: A.Node, sd) -> bool:
+        """Does the seat law give an inset at each place of `profile |> revolve(…)` (opsem §5.4)?
+        Only a `segment` or a `polyline` with points that the checker can read is known. It goes
+        up in the plane y = 0, its radius changes in one sense, and it turns to the axis only."""
+        e = refgraph.follow(profile, refgraph.defmap(sd))
+        if not isinstance(e, A.Call) or e.head not in ("segment", "polyline") or e.named:
+            return False
+        nodes = e.pos[0].items if len(e.pos) == 1 and isinstance(e.pos[0], A.ListLit) else e.pos
+        fold = self._scalar_folder(sd)
+        pts = [self._fold_v3(fold, n) for n in nodes]
+        if len(pts) < 2 or any(p is None or p[0] < 0 or p[1] != 0 for p in pts):
+            return False
+        d = [(b[0] - a[0], b[2] - a[2]) for a, b in zip(pts, pts[1:])]
+        return all(dz > 0 for _, dz in d) \
+            and (all(dr >= 0 for dr, _ in d) or all(dr <= 0 for dr, _ in d)) \
+            and all(a[0] * b[1] >= a[1] * b[0] for a, b in zip(d, d[1:]))
+
+    def _seat_overhangs(self, face, sd, foot, foot_sd, roll) -> bool:
+        """Is the foot so wide that no corner of it is over the host? The inset is 0 then, in each
+        spelling (opsem §5, W2). False when the checker cannot read the two sizes."""
+        turn = 0 if roll is None else self._scalar_folder(self._sd)(roll, set())
+        if turn is None or abs(_math.sin(2 * turn)) > 1e-9:
+            return False
+        dm, on = refgraph.defmap(sd), lambda e: getattr(e, "clause_expr", {}).get("on")
+        while isinstance(face, (A.At, A.Pipe)):
+            face = refgraph.follow(face.base if isinstance(face, A.At) else face.left, dm)
+        host = refgraph.follow(on(face), dm)
+        while isinstance(host, A.Pipe) and getattr(host.right, "head", "") in (*self._RIGID_HEADS, "bevel"):
+            host = refgraph.follow(host.left, dm)
+        fold = self._scalar_folder(sd)
+        if not isinstance(host, A.Call) or host.head not in ("cyl", "sphere") or host.blocks:
+            return False
+        r = fold(host.named.get("radius", host.pos[0] if host.pos else None), set())
+        fold = self._scalar_folder(foot_sd)
+        n = self._fold_v3(fold, foot.named.get("normal")) if isinstance(foot, A.Call) else None
+        box = self._static_aabb(foot_sd, on(foot), fold) if n is not None else None
+        if r is None or box is None or sum(x != 0 for x in n) != 1:
+            return False
+        return min(hi - lo for lo, hi, x in zip(*box, n) if x == 0) > 2 * r
+
+    def _lint_seat_tangent(self, st: A.Node):
+        """I-SEAT-TANGENT for both sides of a seat. The seat inset (opsem §5) needs the HOST from
+        `to:` and the FACE from `by:`. A projection `face @ (u, v)` is a frame, and a frame carries
+        neither, so the part sits tangent. A flat face on a curved host then touches it at one line
+        or one point, and its rim stands off.
+
+        `attach` has the repair `to: <face> at: (u, v)`. A joint takes only a frame, so its inset
+        is always 0, and the repair is a fixed foot. This rule needs a flat `by:` face and a host
+        that is known to give an inset. `_lint_by_face_projection` keeps the other `by:` cases of
+        `attach`."""
+        joint = isinstance(st, A.JointStmt)
+        if st.by is None or st.to is None or self._sd is None:
+            return
+        face, sd, uv, host, host_decl = self._seat_side(st.to)
+        foot, foot_sd, foot_uv, by, by_decl = self._seat_side(st.by, st.of if joint else st.shape)
+        if self._seat_face_kind(face, sd) == "curved" and self._seat_face_kind(foot, foot_sd) == "flat":
+            if self._seat_overhangs(face, sd, foot, foot_sd, None if joint else st.roll):
+                return
+            if uv is not None:
+                fix = f"`to: {host} at: {uv}`{host_decl}"
+                if foot_uv is not None:
+                    fix += f", and `by: {by}`{by_decl}"
+                msg = (vocab.SEAT_TANGENT_JOINT.format(host=host, at=uv, host_decl=host_decl) if joint
+                       else vocab.SEAT_TANGENT.format(fix=fix))
+                self.err("I-SEAT-TANGENT", msg, st)
+                return
+        if not joint:
+            self._lint_by_face_projection(st.to, st.by, st)
+
     def _lint_by_face_projection(self, to: A.Node, by: Optional[A.Node], st: A.Node):
         """I-SEAT-TANGENT (r44, widened r44b): `by:` denotes `<face> @
         center`/`@ (coord)` — a PROJECTION that collapses the subject's mount
@@ -5963,7 +6139,7 @@ class Checker:
             return
         if self._check_port_spellings(st.shape, subj_label, st.to, st.by, st):
             return
-        self._lint_by_face_projection(st.to, st.by, st)
+        self._lint_seat_tangent(st)
         self._check_attach_at(st)
         if self.infer(st.to).sort == FRAMESET:
             # step 6 (§F.5): this checked clean and died at eval two stages
@@ -7660,14 +7836,15 @@ class Checker:
     # ---- charted-mark relief (`emboss`/`engrave`, §3.9) ----------------------
     def _charted_binding(self, name: str) -> Optional[A.Node]:
         """The defining expr of `name` if it is a charted-mark binding — a single
-        `surface X = <profile> on <face> …` OR a distributed `surface X = <layout>
-        on <face> of { <profile> }` (§4) — else None. Resolved through the
+        `surface X = <shape> on <face> …` OR a distributed `surface X = <layout>
+        on <face> of { <shape> }` (§4) — else None. Resolved through the
         defmap so statement order doesn't matter."""
         if self._sd is None:
             return None
         dm = refgraph.defmap(self._sd)
         rhs = dm.get(name)
-        return rhs if refgraph.mark_call(rhs, dm) is not None else None
+        return rhs if refgraph.mark_call(
+            rhs, dm, lambda c: self._lays_marks(c, opaque=True)) is not None else None
 
     def check_relief(self, st: A.ReliefStmt):
         """`emboss <mark> depth:<d> [with:<m>]` / `engrave …` raises/recesses a
@@ -7684,7 +7861,7 @@ class Checker:
             return
         if not isinstance(st.target, A.Name):
             self.err("E-SORT", f"{v} takes a NAMED charted mark — bind it first: "
-                     f"`surface m = disc r on <face> @ (u%,v%)`, then "
+                     f"`surface m = disc(r) on <face> @ (u%,v%)`, then "
                      f"`{v} m depth:…` (§3.9)", st)
             return
         binding = self._charted_binding(st.target.id)
@@ -7692,7 +7869,7 @@ class Checker:
             tt = self.infer(st.target)
             if tt.sort not in ("Any", EMPTY):
                 self.err("E-SORT", f"{v} '{st.target.id}' — the target must be a "
-                         f"charted mark (`surface {st.target.id} = disc r on "
+                         f"charted mark (`surface {st.target.id} = disc(r) on "
                          f"<face> @ (u%,v%)`); got a {tt.sort} (§3.9)", st)
             return
         # the ultimate host must be a SOLID part (relief booleans into it; a
@@ -7864,11 +8041,19 @@ class Checker:
                 and h in self.shape_defs and not getattr(e, "_piped", False)):
             return self._inf_shape_call(e, h, self.shape_defs[h], self.shape_sigs.get(h, set()), e.pos)
         if self._head_shadowed(h) and (_bound is None or _bound[0] != "shape"):
+            if "on" in e.clause_expr:
+                mark = self._inf_mark(e)
+                if mark is not None:
+                    return mark
             self._fn_arg_shadow(e, h)
             self._check_fn_args(e, h, self._fn_stmt(h), e.pos)
             return _bound[1] if _bound is not None else ANY
         # THE GATE: what the signature of a built-in head does not list is E-ARG (vocab.SIGNATURES).
         # A group is mapped by a second call on the same node.
+        if "on" in e.clause_expr:
+            mark = self._inf_mark(e)
+            if mark is not None:
+                return mark
         sig = vocab.SIGNATURES.get(h)
         if sig is not None \
                 and not (e.pos and id(e.pos[0]) in self._elem_override):
@@ -8272,11 +8457,6 @@ class Checker:
             # a multi-contour planar region, like any planar CSG result.
             # sector radius a0 a1 — a filled pie slice (the 2-D planar counterpart
             # of `arc`; subtract a `disc` for an annular sector / sunburst ray).
-            if "on" in e.clause_expr:
-                # charted mark (§3.9): `disc r on <face> [@ (u%,v%)]` embeds the
-                # profile in the host face's chart — it CONFORMS to the surface
-                # (not a rigid seat), so it is a mark, consumed by emboss/engrave.
-                return self._inf_charted_embed(e, h)
             if h == "polygon":
                 self._lint_polygon_flat(e)
             for p in e.pos: self.infer(p)

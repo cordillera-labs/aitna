@@ -59,6 +59,10 @@ With this rule AF-310 and AF-312 are one case, and `join_facets` / `_pass_facets
 
 A sphere, a torus and a bent tube do not unroll. The first version keeps the rule of today and its two messages for them.
 
+A cut edge that ENDS at a corner between three edges with no cut (AF-469: the ribs of a ruled loft through three octagons). There the seam is
+a slit that ends inside one wall, and the facets around its end do not lie flat together, so the wall does not unroll. The rule of
+today stays, and it leaves an open mesh at that corner: the end triangle faces the wrong way. That repair is separate from this plan.
+
 AF-440, the inside corner of a `round`, is no part of this plan and is repaired by itself. The offset gives the corner points and the arcs
 of a corner. The surface between the arcs (`bevel.rs::Patch`) stays, and the new cut uses it.
 
@@ -75,6 +79,7 @@ of a corner. The surface between the arcs (`bevel.rs::Patch`) stays, and the new
 - The 240 levers: each cut either has the whole width on BOTH sides of each seam, or gives a message. The test measures the distance of the strip's
   edges from the seam. A count of messages is not a test, as section 2 shows.
 - The volume of a cut with a very fine hub (many facets) is the limit of the volume with 48 facets.
+- The loft of AF-469 is a closed mesh after the cut, with the ribs below 40° under the middle section and above 40° over it.
 - The 386 meshes of the corpus: each one that moves is reviewed with a picture.
 
 ## How this file retires

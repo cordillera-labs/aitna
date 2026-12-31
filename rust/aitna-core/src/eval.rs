@@ -30,6 +30,7 @@ use crate::exactnum::{Exact, Num, NumVec};
 use crate::fn_memo::{self, FnMemo, Frame, Locals};
 use crate::link::{self, Op};
 use crate::mat4::{DirLaw, Mat4};
+use crate::outline2::{self, Shape};
 use crate::relief::{self, MarkGeom};
 use crate::signatures::{built_count, needs_error, call_parts, fn_args_error, lone_list_error, signature_error, strut_error, two_sizes, UserCall, LONE_LIST,
     word_error, connect_error, minus_error, INSET_SIZE, number_for_vector, rotate_axis_error, MIRROR_AXIS, WITH_STRUT,
@@ -60,55 +61,53 @@ struct GroupRec {
     spans: Vec<Value>,
 }
 
-/// `_mark_poly_2d` (`evaluator.py:4013`): a mark's footprint outline as a 2-D polygon
-/// about (cx, cy) — a disc's realized 48-gon, a quad's four corners. In a
-/// cross-selector FLAT group (`frame = Some((fp, tu0, tv0))`) the quad's OWN tangent
-/// axes project into the group frame; on a shared host (`frame = None`) the quad is
-/// axis-aligned. Theta is NOT applied here (matches the reference).
+/// `_mark_poly_2d`: a mark's footprint outline about (cx, cy) — a disc's realized 48-gon, a
+/// quad's four corners, or the loops of a region. The turn of the mark in its chart
+/// turns the outline. In a cross-selector FLAT group (`frame = Some((fp, tu0,
+/// tv0))`) the mark's OWN tangent axes project into the group frame.
 fn mark_poly_2d(
     mk: &MarkGeom,
     cx: f64,
     cy: f64,
     frame: Option<(&relief::Footprint, [f64; 3], [f64; 3])>,
-) -> Vec<(f64, f64)> {
+) -> relief::Loops {
     use std::f64::consts::TAU;
     if mk.kind == "disc" {
         let r = mk.r;
-        return (0..48)
-            .map(|i| {
-                let a = TAU * (i as f64) / 48.0;
-                (cx + r * libm::cos(a), cy + r * libm::sin(a))
-            })
-            .collect();
+        let at = |i: usize| {
+            let a = TAU * (i as f64) / 48.0;
+            (cx + r * libm::cos(a), cy + r * libm::sin(a))
+        };
+        return vec![(0..48).map(at).collect()];
+    }
+    let (ax, ay) = match frame {
+        None => {
+            let (cs, sn) = mk.turn;
+            ((cs, sn), (-sn, cs))
+        }
+        Some((f, tu0, tv0)) => {
+            let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+            ((dot(f.tu, tu0), dot(f.tu, tv0)), (dot(f.tv, tu0), dot(f.tv, tv0)))
+        }
+    };
+    if let Some(g) = &mk.region {
+        let to = |&(x, y): &(f64, f64)| (cx + x * ax.0 + y * ay.0, cy + x * ax.1 + y * ay.1);
+        return g.coarse.iter().map(|c| c.iter().map(to).collect()).collect();
     }
     let (hw, hh) = (0.5 * mk.w, 0.5 * mk.h);
-    match frame {
-        None => vec![
+    if frame.is_none() && mk.turn.1 == 0.0 && mk.turn.0.abs() == 1.0 {
+        return vec![vec![
             (cx - hw, cy - hh),
             (cx + hw, cy - hh),
             (cx + hw, cy + hh),
             (cx - hw, cy + hh),
-        ],
-        Some((f, tu0, tv0)) => {
-            let ax = (
-                f.tu[0] * tu0[0] + f.tu[1] * tu0[1] + f.tu[2] * tu0[2],
-                f.tu[0] * tv0[0] + f.tu[1] * tv0[1] + f.tu[2] * tv0[2],
-            );
-            let ay = (
-                f.tv[0] * tu0[0] + f.tv[1] * tu0[1] + f.tv[2] * tu0[2],
-                f.tv[0] * tv0[0] + f.tv[1] * tv0[1] + f.tv[2] * tv0[2],
-            );
-            [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
-                .into_iter()
-                .map(|(sx, sy): (f64, f64)| {
-                    (
-                        cx + sx * hw * ax.0 + sy * hh * ay.0,
-                        cy + sx * hw * ax.1 + sy * hh * ay.1,
-                    )
-                })
-                .collect()
-        }
+        ]];
     }
+    let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
+    let to = |(sx, sy): (f64, f64)| {
+        (cx + sx * hw * ax.0 + sy * hh * ay.0, cy + sx * hw * ax.1 + sy * hh * ay.1)
+    };
+    vec![corners.into_iter().map(to).collect()]
 }
 
 /// The `_maybe_distributed_mark` refusals for a mark body that carries its OWN
@@ -122,52 +121,24 @@ const NESTED_MARK_IDX: &str =
     "a mark inside a `<layout> on S of {…}` distribution must NOT carry its own \
      `on <face>`/`@ (u,v)` — the layout hosts it (§3.9)";
 
-/// One anchor's `(kind, params)` profile — the reference's `_as_mark_profile`
-/// 2-tuple `("disc", {"r": …})` / `("quad", {"w": …, "h": …})`, denormalized the
-/// same way [`Mark`] is (a disc also carries `w = h = 2r`).
-#[derive(Clone, Debug)]
-pub struct MarkProfile {
-    pub kind: String,
-    pub w: f64,
-    pub h: f64,
-    pub r: f64,
-}
+/// One anchor's shape and its place, `(kind, params, at)` of the reference's
+/// `_as_mark_profile`. Two shapes are the same by float equality, so `-0.0 == 0.0` holds.
+pub type MarkProfile = (Shape, [f64; 3]);
 
-impl MarkProfile {
-    /// The reference's `p == variants[0]` — TUPLE equality of `(kind, params)`,
-    /// i.e. kind string equality plus per-key FLOAT equality of the params dict.
-    /// Only the keys the reference's dict actually carries are compared (`r` for a
-    /// disc; `w`/`h` for a quad), and the comparison is plain IEEE `==`, so
-    /// `-0.0 == 0.0` holds (a signed-zero variance collapses to `uniform`, which
-    /// is exactly what makes the wire drop `variants`) while `NaN != NaN` does not.
-    #[allow(clippy::float_cmp)]
-    fn same(&self, other: &MarkProfile) -> bool {
-        if self.kind != other.kind {
-            return false;
-        }
-        if self.kind == "disc" {
-            self.r == other.r
-        } else {
-            self.w == other.w && self.h == other.h
-        }
-    }
-}
-
-/// A charted mark (`disc r on <face> [@ (u%,v%)]`, §3.9) — a profile embedded in a
+/// A charted mark (`<shape> on <face> [@ (u%,v%)]`, §3.9) — a flat shape embedded in a
 /// host face's chart. Not a Geo node: `emboss`/`engrave` consume it (`Val::Mark`).
 /// Mirrors the reference `ChartedMark` (the byte-exact-relevant fields).
 ///
 /// A mark may DISTRIBUTE over its host chart — `<grid|linear|ring|radial> … on S
-/// of { disc|quad … }` (§3.9, §4) lays several chart anchors and ONE mark
+/// of { <shape> }` (§3.9, §4) lays several chart anchors and ONE mark
 /// instantiates at each. `anchors`/`variants`/`thetas` carry that distribution;
 /// every consumer iterates [`Mark::instances`] rather than reading `u`/`v`/`theta`
 /// directly, so the single-anchor and distributed spellings share one code path.
 #[derive(Clone, Debug)]
 pub struct Mark {
-    pub kind: String, // "disc" | "quad"
-    pub w: f64,
-    pub h: f64,
-    pub r: f64,
+    pub shape: Shape,
+    /// `(dx, dy, turn)`: where the shape lies about its anchor, in metres of the chart.
+    pub at: [f64; 3],
     /// The evaluated host surface value (charted by `surface_chart`).
     pub host: Box<Geo>,
     pub u: f64,
@@ -176,14 +147,13 @@ pub struct Mark {
     /// `None` (and, matching Python truthiness, an empty vec) ⇒ the single `(u,v)`.
     pub anchors: Option<Vec<(f64, f64)>>,
     /// Per-anchor profile, parallel to `anchors` — only present when the
-    /// distribution is NOT uniform. `None` ⇒ every anchor reuses `(kind, w, h, r)`.
+    /// distribution is NOT uniform. `None` ⇒ every anchor reuses `(shape, at)`.
     pub variants: Option<Vec<MarkProfile>>,
     /// Per-anchor in-plane orientation θ (radians) from a `ring` layout, parallel
-    /// to `anchors`. `None` ⇒ every anchor uses the scalar `theta`.
+    /// to `anchors`. `None` ⇒ each copy stands upright ([`crate::relief::upright`]).
     pub thetas: Option<Vec<f64>>,
-    pub theta: f64,
-    /// Did a layout that turns its copies (`ring`, `radial`) give `theta`? Set on an instance.
-    pub turned: bool,
+    /// The turn `(cos, sin)` of an instance from the axes of the chart (set by `instances`).
+    pub turn: (f64, f64),
 }
 
 impl Mark {
@@ -201,8 +171,9 @@ impl Mark {
     /// single-anchor mark per position — `(kind, params, u, v, θ)` all pinned.
     /// A UNIFORM distribution reuses `(kind, params)`; a varying one reads its
     /// per-anchor `variants`. `thetas`/`variants` are read under the same Python
-    /// truthiness (an empty list behaves as `None`).
-    pub fn instances(&self) -> Vec<Mark> {
+    /// truthiness (an empty list behaves as `None`). The turn of the copy — that of its layout,
+    /// or the one that stands it upright — turns the whole shape, so it turns `at` too.
+    pub fn instances(&self, ch: &crate::chart::Chart) -> Vec<Mark> {
         let pos = self.positions();
         let variants = self.variants.as_ref().filter(|v| !v.is_empty());
         let thetas = self.thetas.as_ref().filter(|t| !t.is_empty());
@@ -211,22 +182,29 @@ impl Mark {
             .map(|(i, (u, v))| {
                 let mut m = self.clone();
                 if let Some(vs) = variants {
-                    let p = &vs[i];
-                    m.kind = p.kind.clone();
-                    m.w = p.w;
-                    m.h = p.h;
-                    m.r = p.r;
+                    (m.shape, m.at) = vs[i].clone();
                 }
                 m.u = u;
                 m.v = v;
-                m.theta = match thetas {
-                    Some(ts) => ts[i],
-                    None => self.theta,
-                };
+                let (_, n, tu, tv) = ch.sample(u, v);
+                let of = |a: f64| (libm::cos(a), libm::sin(a));
+                let th = thetas.map(|ts| ts[i]);
+                m.turn = th.map_or_else(|| crate::relief::upright(n, tu, tv), of);
+                if m.at != [0.0; 3] {
+                    let (cs, sn) = m.turn;
+                    let guard = |e: f64| if e.abs() > 1e-9 { e } else { 1e-9 };
+                    let [dx, dy, turn] = std::mem::take(&mut m.at);
+                    m.u = u + (dx * cs - dy * sn) / guard(ch.e_u);
+                    m.v = v + (dx * sn + dy * cs) / guard(ch.e_v);
+                    let (ca, sa) = of(turn);
+                    m.turn = match th {
+                        Some(th) => of(th + turn),
+                        None => (cs * ca - sn * sa, sn * ca + cs * sa),
+                    };
+                }
                 m.anchors = None;
                 m.variants = None;
                 m.thetas = None;
-                m.turned = thetas.is_some();
                 m
             })
             .collect()
@@ -235,15 +213,23 @@ impl Mark {
     /// The mark's `MarkGeom` — the profile fields the relief/decal footprint math
     /// reads. Call on an INSTANCE (`instances()`), never on a distribution head.
     pub fn geom(&self) -> crate::relief::MarkGeom {
+        let (kind, w, h, r) = match &self.shape {
+            Shape::Disc { r } => ("disc", 2.0 * r, 2.0 * r, *r),
+            Shape::Quad { w, h } => ("quad", *w, *h, 0.0),
+            Shape::Region(g) => ("region", 2.0 * g.hw, 2.0 * g.hh, 0.0),
+        };
         crate::relief::MarkGeom {
-            kind: self.kind.clone(),
-            w: self.w,
-            h: self.h,
-            r: self.r,
+            kind: kind.into(),
+            w,
+            h,
+            r,
+            region: match &self.shape {
+                Shape::Region(g) => Some(g.clone()),
+                _ => None,
+            },
             u: self.u,
             v: self.v,
-            theta: self.theta,
-            turned: self.turned,
+            turn: self.turn,
         }
     }
 }
@@ -259,7 +245,7 @@ pub enum Val {
     Vec(NumVec),
     Str(String),
     Geo(Box<Geo>),
-    /// A charted mark (`disc`/`quad … on <face>`, §3.9) — the value `emboss`/
+    /// A charted mark (`<shape> on <face>`, §3.9) — the value `emboss`/
     /// `engrave` consume. Carries no free-standing geometry.
     Mark(Box<Mark>),
     /// A seated Frame `("frame", origin, normal, up, right)` — a point of
@@ -599,6 +585,29 @@ pub(crate) struct FnDecl {
     pub(crate) id: Option<usize>,
 }
 
+/// The `fn` declarations of one file. Each instance of a shape makes an environment with
+/// such a table, and most of the `fn`s of a file are not called there. So the table holds
+/// the statements, and it copies a body at the first call alone (AF-467).
+#[derive(Default)]
+struct FileFns<'a>(HashMap<&'a str, FileFn<'a>>);
+
+struct FileFn<'a> {
+    params: &'a [(String, Option<String>)],
+    body: &'a Expr,
+    id: usize,
+    decl: std::cell::OnceCell<Rc<FnDecl>>,
+}
+
+impl FileFns<'_> {
+    fn get(&self, name: &str) -> Option<Rc<FnDecl>> {
+        let f = self.0.get(name)?;
+        let decl = f.decl.get_or_init(|| {
+            Rc::new(FnDecl { params: f.params.to_vec(), body: f.body.clone(), file: true, id: Some(f.id) })
+        });
+        Some(decl.clone())
+    }
+}
+
 impl FnDecl {
     /// Does a parameter take the name of a built-in head? The call then reads the
     /// SYNTAX of the argument (E-SHADOW-HEAD).
@@ -746,7 +755,7 @@ pub struct Env<'a> {
     fn_scopes: Vec<HashMap<String, Rc<FnDecl>>>,
     /// Top-level `fn` declarations — the file scope's own (`_file_scope`,
     /// `evaluator.py:3383`), reached by `_maybe_fn`'s `outer` fallthrough.
-    fn_file: HashMap<String, Rc<FnDecl>>,
+    fn_file: FileFns<'a>,
     /// Top-level `let`/`def` bindings kept UNMERGED (they are ALSO folded into
     /// `defs` with body priority). A file-level fn body must read the FILE
     /// binding even when the calling shape shadows the name.
@@ -848,7 +857,7 @@ enum LitUnit {
 /// top-level `let`/`def` bindings, and that scope's own memo table.
 #[derive(Default)]
 struct ModScope<'a> {
-    fns: HashMap<String, Rc<FnDecl>>,
+    fns: FileFns<'a>,
     defs: HashMap<String, &'a Expr>,
     cache: HashMap<String, Val>,
     /// The module's OWN source text and path — the authoring file of every
@@ -917,7 +926,7 @@ impl<'a> Env<'a> {
             locals: Locals::default(),
             skips: Vec::new(),
             fn_scopes: vec![fns],
-            fn_file: HashMap::new(),
+            fn_file: FileFns::default(),
             defs_file: HashMap::new(),
             cache_file: HashMap::new(),
             file_depth: 0,
@@ -982,9 +991,9 @@ impl<'a> Env<'a> {
     }
 
     /// A file-level `fn` declaration with its identity.
-    fn file_fn(&mut self, params: &[(String, Option<String>)], body: &Expr) -> Rc<FnDecl> {
+    fn file_fn(&mut self, params: &'a [(String, Option<String>)], body: &'a Expr) -> FileFn<'a> {
         self.fn_ids += 1;
-        Rc::new(FnDecl { params: params.to_vec(), body: body.clone(), file: true, id: Some(self.fn_ids - 1) })
+        FileFn { params, body, id: self.fn_ids - 1, decl: Default::default() }
     }
 
     /// Register one imported module's top-level bindings under its alias, so
@@ -1020,7 +1029,7 @@ impl<'a> Env<'a> {
                     sc.defs.insert(name.clone(), value);
                 }
                 StmtKind::Fn { name, params, body, .. } => {
-                    sc.fns.insert(name.clone(), self.file_fn(params, body));
+                    sc.fns.0.insert(name, self.file_fn(params, body));
                 }
                 _ => {}
             }
@@ -1075,7 +1084,7 @@ impl<'a> Env<'a> {
                 // in a separate table rather than shadowing `fn_scopes[0]`.
                 StmtKind::Fn { name, params, body, .. } => {
                     let d = self.file_fn(params, body);
-                    self.fn_file.insert(name.clone(), d);
+                    self.fn_file.0.insert(name, d);
                 }
                 _ => {}
             }
@@ -1449,13 +1458,13 @@ impl<'a> Env<'a> {
                 return Some(Rc::clone(d));
             }
         }
-        self.fn_file.get(name).map(Rc::clone)
+        self.fn_file.get(name)
     }
 
     /// The user `fn` that the name `head` calls in the shape, or in the file alone (`file`).
     pub(crate) fn fn_named(&self, head: &str, file: bool) -> Option<Rc<FnDecl>> {
         if file {
-            return self.fn_file.get(head).map(Rc::clone);
+            return self.fn_file.get(head);
         }
         self.maybe_fn(head)
     }
@@ -1617,7 +1626,7 @@ impl<'a> Env<'a> {
         let (scopes, file_fns) = (&self.fn_scopes, &self.fn_file);
         self.memo.facts.get(decl, &|h, file| {
             let own = if file { None } else { scopes.first().and_then(|s| s.get(h)) };
-            own.or_else(|| file_fns.get(h)).map(Rc::clone)
+            own.map(Rc::clone).or_else(|| file_fns.get(h))
         })
     }
 
@@ -2005,7 +2014,7 @@ impl<'a> Env<'a> {
                 if let ExprKind::Field(base, member) = &head.kind {
                     if let ExprKind::Name(alias) = &base.kind {
                         if let Some(decl) =
-                            self.mod_scopes.get(alias).and_then(|m| m.fns.get(member)).cloned()
+                            self.mod_scopes.get(alias).and_then(|m| m.fns.get(member))
                         {
                             return self.call_module_fn(alias, member, &decl, None, pos, named);
                         }
@@ -2467,7 +2476,7 @@ impl<'a> Env<'a> {
                 Val::Mark(m) => *m,
                 _ => {
                     return Err(format!(
-                        "{kind} target must be a charted mark (`surface m = disc r on <face> @ (u%,v%)`)"
+                        "{kind} target must be a charted mark (`surface m = disc(r) on <face> @ (u%,v%)`)"
                     ))
                 }
             };
@@ -2479,10 +2488,7 @@ impl<'a> Env<'a> {
                 return Err(format!("E-CAP: cannot mark this face — {}", ch.reason));
             }
             if !ch.metric {
-                return Err(format!(
-                    "E-CAP: a mark needs a METRIC chart (a flat face/cap or a cylinder wall) — {}",
-                    ch.metric_reason
-                ));
+                return Err(relief::no_mark_here(&ch));
             }
             let depth = self
                 .eval(depth_expr.ok_or_else(|| format!("{kind} needs depth:"))?)?
@@ -2498,7 +2504,7 @@ impl<'a> Env<'a> {
             // all sharing the statement span so `finish <mark>` still paints every copy
             // — the §3.9 region law composes them. A single-anchor mark yields exactly
             // one instance, so this is the old path unchanged.
-            for m_i in mark.instances() {
+            for m_i in mark.instances(&ch) {
                 let mg: MarkGeom = m_i.geom();
                 let fp = relief::relief_footprint(&ch, &mg, depth, kind);
                 recs.push(GroupRec {
@@ -2536,6 +2542,12 @@ impl<'a> Env<'a> {
                     if fa.kind == fb.kind
                         && (fa.hw - fb.hw).abs() < 1e-12
                         && (fa.hh - fb.hh).abs() < 1e-12
+                        && match (&fa.region, &fb.region) {
+                            (Some(g), Some(h)) => g.coarse == h.coarse,
+                            _ => true,
+                        }
+                        && (fa.kind == "disc"
+                            || (0..3).all(|k| (fa.tu[k] - fb.tu[k]).abs() < 1e-9))
                         && (0..3).all(|k| (fa.o[k] - fb.o[k]).abs() < 1e-9)
                         && (0..3).all(|k| (fa.n[k] - fb.n[k]).abs() < 1e-9)
                     {
@@ -2573,7 +2585,7 @@ impl<'a> Env<'a> {
         for i in 0..recs.len() {
             for j in (i + 1)..recs.len() {
                 if recs[i].owner == recs[j].owner
-                    && relief::fp_relation(&recs[i].fp, &recs[j].fp)
+                    && relief::fp_relation(&recs[i].fp, &recs[j].fp, recs[i].host == recs[j].host)
                         == relief::Relation::Coincident
                 {
                     return Err(
@@ -2604,7 +2616,7 @@ impl<'a> Env<'a> {
                 if recs[j].owner != recs[i].owner || group_of[j] != usize::MAX {
                     continue;
                 }
-                if relief::fp_relation(&recs[i].fp, &recs[j].fp) != relief::Relation::Disjoint {
+                if relief::fp_relation(&recs[i].fp, &recs[j].fp, recs[i].host == recs[j].host) != relief::Relation::Disjoint {
                     groups[gi].push(j);
                     group_of[j] = gi;
                 }
@@ -2613,7 +2625,7 @@ impl<'a> Env<'a> {
 
         let mut wraps = Vec::new();
         for g in &groups {
-            if g.len() == 1 {
+            if g.len() == 1 && recs[g[0]].mg.region.is_none() {
                 // Solitary mark: the fast conform-grid path (`_apply_single_relief`).
                 let r = &recs[g[0]];
                 // the record's OWN statement span — `_span_of(r["st"])`, which is
@@ -2663,6 +2675,15 @@ impl<'a> Env<'a> {
         // (fps2d, lift). `lift(x,y,z)` maps a proto point back to world space.
         let e_guard = |e: f64| if e.abs() > 1e-9 { e } else { 1e-9 };
         let mut fps2d: Vec<Fp2d> = Vec::new();
+        // the 2-D frame of a shared chart starts at the first mark when a region is in the
+        // group, so the span below is the size of the marks and not how far they are from the
+        // corner of the chart
+        let region = g.iter().any(|&i| recs[i].mg.region.is_some());
+        let (ox, oy) = if region {
+            (m0.mg.u * e_guard(m0.ch.e_u), m0.mg.v * e_guard(m0.ch.e_v))
+        } else {
+            (0.0, 0.0)
+        };
         // lift is chosen per branch; captured data differs, so box it. Borrows the
         // shared chart on the same_host branch, hence the elided lifetime.
         let lift: Box<dyn Fn(f64, f64, f64) -> [f64; 3] + '_> = if same_host {
@@ -2681,10 +2702,11 @@ impl<'a> Env<'a> {
             };
             for &i in g {
                 let mk = &recs[i].mg;
-                let cx = unwrap(mk.u) * e_u;
-                let cy = mk.v * e_v;
+                let cx = unwrap(mk.u) * e_u - ox;
+                let cy = mk.v * e_v - oy;
                 fps2d.push(Fp2d {
-                    poly: mark_poly_2d(mk, cx, cy, None),
+                    any: mk.region.is_some(),
+                    loops: mark_poly_2d(mk, cx, cy, None),
                     dz: recs[i].fp.dz,
                     spans: recs[i].spans.clone(),
                 });
@@ -2695,7 +2717,7 @@ impl<'a> Env<'a> {
             let eu = e_guard(ch2.e_u);
             let ev = e_guard(ch2.e_v);
             Box::new(move |x: f64, y: f64, z: f64| -> [f64; 3] {
-                let (o, nrm, _tu, _tv) = ch2.sample(x / eu, y / ev);
+                let (o, nrm, _tu, _tv) = ch2.sample((x + ox) / eu, (y + oy) / ev);
                 [o[0] + nrm[0] * z, o[1] + nrm[1] * z, o[2] + nrm[2] * z]
             })
         } else {
@@ -2723,7 +2745,8 @@ impl<'a> Env<'a> {
                 let cx = d[0] * tu0[0] + d[1] * tu0[1] + d[2] * tu0[2];
                 let cy = d[0] * tv0[0] + d[1] * tv0[1] + d[2] * tv0[2];
                 fps2d.push(Fp2d {
-                    poly: mark_poly_2d(&recs[i].mg, cx, cy, Some((f, tu0, tv0))),
+                    any: recs[i].mg.region.is_some(),
+                    loops: mark_poly_2d(&recs[i].mg, cx, cy, Some((f, tu0, tv0))),
                     dz: recs[i].fp.dz,
                     spans: recs[i].spans.clone(),
                 });
@@ -2740,7 +2763,7 @@ impl<'a> Env<'a> {
         let span2d = {
             let mut mx = 0.0_f64;
             for fp in &fps2d {
-                for p in &fp.poly {
+                for p in fp.loops.iter().flatten() {
                     mx = mx.max(p.0.abs().max(p.1.abs()));
                 }
             }
@@ -2753,25 +2776,53 @@ impl<'a> Env<'a> {
         };
 
         // curvature: sink sagitta + subdivision depth, from the shared chart.
-        let (mut sag, mut subdiv) = (0.0_f64, 0_i64);
+        let (mut sag, mut subdiv, mut strip) = (0.0_f64, 0_i64, 0.0_f64);
         if same_host {
             let ch = &m0.ch;
-            let cavg_u = crate::compile::neumaier_sum(fps2d.iter().map(|f| f.poly[0].0))
+            let cavg_u = crate::compile::neumaier_sum(fps2d.iter().map(|f| f.loops[0][0].0))
                 / (fps2d.len() as f64);
             let e_u = e_guard(ch.e_u);
-            if let Some(r) = relief::curv_radius(ch, cavg_u / e_u, 0.5, (0.25 * span2d / e_u, 0.0))
+            if let Some(r) = relief::curv_radius(ch, (cavg_u + ox) / e_u, 0.5, (0.25 * span2d / e_u, 0.0))
             {
                 sag = r * (1.0 - libm::cos(std::f64::consts::PI / relief::HOST_SEG));
                 let step = r * (std::f64::consts::TAU / 96.0);
                 let raw = (span2d / 8.0 / step).max(1e-9).log2().ceil() as i64;
                 subdiv = raw.clamp(0, 4);
+                strip = step;
             }
         }
         let maxdepth = fps2d.iter().map(|f| f.dz.abs()).fold(0.0_f64, f64::max);
         let sink = 2.0 * sag
             + (relief::COINCIDENCE_EPS_FRAC * span2d).max(0.05 * maxdepth);
 
-        let (raised, cut) = relief::region_meshes(&fps2d, span2d, sink, subdiv);
+        let mut cuts = Vec::new();
+        let lift: Box<dyn Fn(f64, f64, f64) -> [f64; 3] + '_> = if region && strip > 0.0 {
+            // a group with a region lifts to a wall of flat strips, and the arrangement cuts
+            // the cells on their edges
+            subdiv = 0;
+            let ends = |f: fn(&(f64, f64)) -> f64| {
+                let all = || fps2d.iter().flat_map(|fp| fp.loops.iter().flatten()).map(f);
+                (all().fold(f64::INFINITY, f64::min), all().fold(f64::NEG_INFINITY, f64::max))
+            };
+            let ((x0, x1), (y0, y1)) = (ends(|p| p.0), ends(|p| p.1));
+            let (y0, y1) = (y0 - 0.01 * span2d, y1 + 0.01 * span2d);
+            let (first, last) = ((x0 / strip).floor() as i64 - 1, (x1 / strip).ceil() as i64);
+            let edge = move |k: f64| (k + relief::STRIP_PHASE) * strip;
+            for k in first..=last {
+                let x = edge(k as f64);
+                cuts.push([(x, y0), (x, y1)]);
+            }
+            Box::new(move |x: f64, y: f64, z: f64| -> [f64; 3] {
+                let k = (x / strip - relief::STRIP_PHASE).floor();
+                let t = x / strip - relief::STRIP_PHASE - k;
+                let (a, b) = (lift(edge(k), y, z), lift(edge(k + 1.0), y, z));
+                std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
+            })
+        } else {
+            lift
+        };
+        let cuts = region.then_some(&cuts[..]);
+        let (raised, cut) = relief::region_meshes(&fps2d, span2d, sink, subdiv, cuts);
 
         let mut wraps = Vec::new();
         for (proto, op) in [(raised, "union"), (cut, "diff")] {
@@ -2846,8 +2897,14 @@ impl<'a> Env<'a> {
     /// A trailing relation clause. `<planar|cylindrical|conical|spherical|tubular>
     /// on <solid>` → a `SurfaceSel` mount value (`_surface_sel`, `evaluator.py:897`).
     fn eval_clause(&mut self, e: &Expr) -> Result<Val, String> {
-        check_signature(e, 0)?;
         let ExprKind::Clause { word, head, arg } = &e.kind else { return self.eval(e) };
+        // `<shape> on <face>` is a mark, and its head need not take an `on` (op-sem §3.9)
+        if word == "on" {
+            if let Some(m) = self.charted_mark(head, arg)? {
+                return Ok(Val::Mark(Box::new(m)));
+            }
+        }
+        check_signature(e, 0)?;
         let word = word.as_str();
         // `panel(s, rows: 2) on f` is `s |> panel(rows: 2) on f`
         if let ExprKind::Call { head: h, pos, named } = &head.kind {
@@ -2963,39 +3020,6 @@ impl<'a> Env<'a> {
                         kind: "caps".into(),
                         host: Some(Box::new(host)),
                         params: json!({}),
-                    })));
-                }
-                // `disc r on <face>` / `quad w h on <face>` (§3.9) → a charted MARK
-                // (`_charted_mark`): the profile embedded in the host chart, anchored
-                // at the chart centre (an outer `@ (u,v)` moves it — see `eval_at`).
-                Some(mk @ ("disc" | "quad" | "square")) => {
-                    let prim = self.eval(head)?.geo()?;
-                    let (w, h, r) = match &prim {
-                        Geo::Prim { params, .. } if mk == "disc" => {
-                            let r = params.get("r").and_then(Value::as_f64).unwrap_or(0.0);
-                            (2.0 * r, 2.0 * r, r)
-                        }
-                        Geo::Prim { params, .. } => {
-                            let w = params.get("w").and_then(Value::as_f64).unwrap_or(0.0);
-                            let h = params.get("h").and_then(Value::as_f64).unwrap_or(w);
-                            (w, h, 0.0)
-                        }
-                        _ => return Err(format!("{mk} mark head did not evaluate to a prim")),
-                    };
-                    let host = self.eval(arg)?.geo()?;
-                    return Ok(Val::Mark(Box::new(Mark {
-                        kind: if mk == "disc" { "disc" } else { "quad" }.to_string(),
-                        w,
-                        h,
-                        r,
-                        host: Box::new(host),
-                        u: 0.5,
-                        v: 0.5,
-                        anchors: None,
-                        variants: None,
-                        thetas: None,
-                        theta: 0.0,
-                        turned: false,
                     })));
                 }
                 _ => {}
@@ -3610,36 +3634,34 @@ impl<'a> Env<'a> {
         }
     }
 
-    /// `_as_mark_profile` (`evaluator.py:3018`): `(kind, params)` if `val` is a
-    /// mark-able 2-D profile — a BARE `disc`/`quad` Prim — else `None` (a
-    /// Solid/part/Group → a rigid seat). Mixed KINDS across one distribution are
-    /// allowed (the runtime is kind-agnostic); v1 footprints cover disc + quad.
-    /// A disc is denormalized to `w = h = 2r` exactly as the single-mark path does.
-    fn as_mark_profile(val: &Val) -> Option<MarkProfile> {
-        let Val::Geo(g) = val else { return None };
-        let Geo::Prim { kind, params, .. } = g.as_ref() else {
-            return None;
-        };
-        if kind == "disc" {
-            let r = params.get("r").and_then(Value::as_f64).unwrap_or(0.0);
-            return Some(MarkProfile {
-                kind: "disc".into(),
-                w: 2.0 * r,
-                h: 2.0 * r,
-                r,
-            });
+    /// `_as_mark_profile`: the shape and its place when `val` is a flat shape
+    /// ([`outline2::profile`]), else `None` (a Solid/part → a rigid seat). One distribution
+    /// can mix kinds.
+    fn as_mark_profile(val: &Val) -> Result<Option<MarkProfile>, String> {
+        let Val::Geo(g) = val else { return Ok(None) };
+        outline2::profile(g).map_err(String::from)
+    }
+
+    /// `_charted_mark`: `<shape> on <face>`, or `None` when the value before `on` is no flat
+    /// shape. An outer `@ (u, v)` moves it (`eval_at`).
+    fn charted_mark(&mut self, head: &Expr, face: &Expr) -> Result<Option<Mark>, String> {
+        if crate::sem::mark_subject(head).is_none() {
+            return Ok(None);
         }
-        if kind == "quad" {
-            let w = params.get("w").and_then(Value::as_f64).unwrap_or(0.0);
-            let h = params.get("h").and_then(Value::as_f64).unwrap_or(w);
-            return Some(MarkProfile {
-                kind: "quad".into(),
-                w,
-                h,
-                r: 0.0,
-            });
-        }
-        None
+        let val = self.eval(head)?;
+        let Some((shape, at)) = Self::as_mark_profile(&val)? else { return Ok(None) };
+        let host = Box::new(self.eval(face)?.geo()?);
+        Ok(Some(Mark {
+            shape,
+            at,
+            host,
+            u: 0.5,
+            v: 0.5,
+            anchors: None,
+            variants: None,
+            thetas: None,
+            turn: (1.0, 0.0),
+        }))
     }
 
     /// `_maybe_distributed_mark` (`evaluator.py:3029`): `<grid|linear|ring|radial>
@@ -3664,10 +3686,7 @@ impl<'a> Env<'a> {
         if matches!(probe, Val::Mark(_)) {
             return Err(NESTED_MARK_PROBE.into());
         }
-        if matches!(&probe, Val::Geo(g) if crate::loft::is_rounded(g)) {
-            return Err(crate::loft::ROUND_MARK.into());
-        }
-        if Self::as_mark_profile(&probe).is_none() {
+        if Self::as_mark_profile(&probe)?.is_none() {
             return Ok(None); // a Solid/part → rigid seat stamping
         }
         let ch = chart::surface_chart(&host);
@@ -3675,11 +3694,7 @@ impl<'a> Env<'a> {
             return Err(format!("E-CAP: cannot mark this face — {}", ch.reason));
         }
         if !ch.metric {
-            return Err(format!(
-                "E-CAP: distributing marks needs a METRIC chart (a flat face/cap or a \
-                 cylinder wall) — {}",
-                ch.metric_reason
-            ));
+            return Err(relief::no_mark_here(&ch));
         }
         let mut skips = Vec::new();
         let coords = crate::compile::chart_mark_coords(layout, comb_call, &ch, self, &mut skips)?;
@@ -3695,9 +3710,9 @@ impl<'a> Env<'a> {
             if matches!(val, Val::Mark(_)) {
                 return Err(NESTED_MARK_IDX.into());
             }
-            let Some(p) = Self::as_mark_profile(&val) else {
+            let Some(p) = Self::as_mark_profile(&val)? else {
                 return Err(format!(
-                    "a distributed-mark body must be a `disc`/`quad` profile at every \
+                    "a distributed-mark body must be a flat shape at every \
                      index — index {idx} is not (§3.9)"
                 ));
             };
@@ -3713,25 +3728,22 @@ impl<'a> Env<'a> {
         // `all(p == variants[0] for p in variants)` — FLOAT dict equality, so a
         // signed-zero-only variance still reads uniform and the wire drops `variants`
         // entirely (every instance then takes index 0's params).
-        let uniform = variants.iter().all(|p| p.same(&variants[0]));
+        let uniform = variants.iter().all(|p| *p == variants[0]);
         // `thetas if any(abs(t) > 1e-12 for t in thetas) else None` — the ABS and the
         // 1e-12 threshold both matter: a `radial`/`grid`/`linear` layout carries
         // exact zeros and must NOT emit `thetas`, while a `ring` roll always does.
         let any_theta = thetas.iter().any(|t| t.abs() > 1e-12);
-        let head0 = variants[0].clone();
+        let (shape, at) = variants[0].clone();
         Ok(Some(Mark {
-            kind: head0.kind,
-            w: head0.w,
-            h: head0.h,
-            r: head0.r,
+            shape,
+            at,
             host: Box::new(host),
             u: anchors[0].0,
             v: anchors[0].1,
             anchors: Some(anchors),
             variants: if uniform { None } else { Some(variants) },
             thetas: if any_theta { Some(thetas) } else { None },
-            theta: 0.0,
-            turned: false,
+            turn: (1.0, 0.0),
         }))
     }
 
@@ -7450,6 +7462,25 @@ mod literal_tests {
     //! value, its exact form and the refusal of a bad text are those of a parse
     //! at each use.
     use super::*;
+
+    /// An instance does not pay for the `fn`s of its file that it does not call (AF-467).
+    #[test]
+    fn a_fn_of_the_file_is_copied_at_its_first_call_alone() {
+        let program = crate::parse(
+            "fn used(a: Scalar) = cube(a)\nfn other(a: Scalar) = cube(a)\ns = shape {\n  part p = used(1)\n}\n",
+        )
+        .unwrap();
+        let body = program.iter().find_map(|s| match &s.kind {
+            StmtKind::Shape { body, .. } => Some(body.as_slice()),
+            _ => None,
+        });
+        let mut env = Env::from_body(body.unwrap());
+        env.add_file_lets(&program);
+        env.lookup("p").unwrap();
+        let copied = |n: &str| env.fn_file.0[n].decl.get().is_some();
+        assert!(copied("used") && !copied("other"));
+    }
+
 
     fn num(text: &str) -> Expr {
         ExprKind::Num(text.into()).bare()
