@@ -1,0 +1,80 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/together_inlay_that_breaks.aitna",
+  "eval_skips": [],
+  "parts": {
+    "board": {
+      "slots": [
+        {
+          "area": 0.350467536,
+          "area_fraction": 1.0,
+          "name": "wood",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "tree",
+                "range": null,
+                "scale": null
+              }
+            },
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "tree",
+                "range": null,
+                "scale": null
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.350467536
+    },
+    "inlay": {
+      "slots": [
+        {
+          "area": 0.0593386756,
+          "area_fraction": 1.0,
+          "name": "wood.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "tree",
+                "range": null,
+                "scale": null
+              }
+            },
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "tree",
+                "range": null,
+                "scale": null
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0593386756
+    }
+  },
+  "shape": "broken_inlay"
+}

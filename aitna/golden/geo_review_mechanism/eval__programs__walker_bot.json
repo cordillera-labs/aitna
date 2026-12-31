@@ -1,5 +1,26 @@
 {
-  "advisories": [],
+  "advisories": [
+    {
+      "code": "W-CLASH",
+      "depth": 0.00253809,
+      "parts": [
+        "thigh_fl",
+        "thigh_rl"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.00253809,
+      "parts": [
+        "thigh_fr",
+        "thigh_rr"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    }
+  ],
   "eval_skips": [],
   "islands": 13,
   "ok": true,

@@ -1,0 +1,17 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "drum",
+    "pads__0__mast",
+    "pads__1__dome",
+    "pads__2__mast",
+    "pads__3__dome"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/two_kinds_on_a_ring_probe.aitna",
+  "shape": "two_kinds_on_a_ring_probe",
+  "tier": "animation"
+}

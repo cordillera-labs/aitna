@@ -506,21 +506,23 @@ lamp = shape {
     assert_eq!(all.draws, [4, 3]);
 }
 
-fn corpus(file: &str) -> (Glb, [MergedGlb; 2]) {
-    let path = format!("{}/../../aitna/eval/programs/{file}", env!("CARGO_MANIFEST_DIR"));
-    laws(&std::fs::read_to_string(&path).unwrap(), &path, None)
+/// Two copies of a leg with a hinge on a hinge, bolts that are copies of a shape, and a picture on the deck.
+#[test]
+fn a_machine_of_copies_moves_the_same_way() {
+    let path = format!("{}/../../aitna/eval/programs/mechanism_probe.aitna", env!("CARGO_MANIFEST_DIR"));
+    let (_, [parts, all]) = laws(&std::fs::read_to_string(&path).unwrap(), &path, None);
+    assert_eq!((parts.draws, all.draws), ([14, 9], [14, 9]));
 }
 
+/// The same laws on two large programs, for the daily run.
 #[test]
-fn the_hexapod_walks_the_same_way() {
-    let (_, [parts, all]) = corpus("hexapod.aitna");
-    assert_eq!((parts.draws, all.draws), ([154, 149], [154, 128]));
-}
-
-#[test]
-fn the_iris_hatch_opens_the_same_way() {
-    let (_, [parts, all]) = corpus("iris_hatch.aitna");
-    assert_eq!((parts.draws, all.draws), ([76, 76], [76, 62]));
+#[ignore = "two large models: the daily run takes them"]
+fn large_programs_move_the_same_way() {
+    for (file, draws) in [("hexapod", [[154, 149], [154, 128]]), ("iris_hatch", [[76, 76], [76, 62]])] {
+        let path = format!("{}/../../aitna/eval/programs/{file}.aitna", env!("CARGO_MANIFEST_DIR"));
+        let (_, [parts, all]) = laws(&std::fs::read_to_string(&path).unwrap(), &path, None);
+        assert_eq!([parts.draws, all.draws], draws, "{file}");
+    }
 }
 
 /// The editor and the command line give one file for one level.

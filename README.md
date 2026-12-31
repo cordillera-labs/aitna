@@ -205,7 +205,7 @@ The fix is the longer rod. With `0.18`, the same command prints nothing.
   together and at their ends, also where no animation goes.
 
 Contact is legal at every tier. Only a part inside another part is unphysical. The motion tiers sample poses, and
-`--clash-samples` sets how many.
+`--clash-samples=N,M` sets how many: `N` along the motion, and `M` inside the joint ranges (12 and 64). A clash between two poses has no message.
 
 ### Materials: one mask drives three channels
 
@@ -266,6 +266,9 @@ aitna check aitna/assets/lib/ball_socket.aitna
 
 # Find parts that pass through each other along the animation (JSON)
 aitna review --tier=animation aitna/assets/lib/ball_socket.aitna
+
+# Print where each part is, what moves it, and where each `attach` put it
+aitna measure aitna/assets/lib/ball_socket.aitna
 
 # Export a specific variant via parameter overrides
 aitna export glb aitna/eval/programs/control_console.aitna --params '{"desk_width":1.3}' -o console.glb

@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "chained",
+    "zero_k"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/soft_chain_probe.aitna",
+  "shape": "soft_chain_probe",
+  "tier": "mechanism"
+}

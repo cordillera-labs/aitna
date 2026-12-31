@@ -40,7 +40,7 @@
 //! [`CREASE_DEG`]. That is an angle cutoff, and it applies to those faces only.
 
 use crate::mat4::{Mat4, Vec3};
-use crate::realize::Mesh;
+use crate::mesh::Mesh;
 use std::collections::HashMap;
 
 /// The fallback cutoff of [`crease`], in degrees. A regular 12-gon turns 30° at

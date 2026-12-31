@@ -6,7 +6,7 @@
 //! mesh: a part far from the origin then loses no digits.
 
 use crate::mat4::Vec3;
-use crate::realize::Mesh;
+use crate::mesh::Mesh;
 
 /// The integrals of a solid with the density 1.
 #[derive(Clone, Copy, Debug, PartialEq)]

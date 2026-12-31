@@ -40,7 +40,7 @@ fn export_with(name: &str, src: Option<&str>, detail: Option<&str>, more: &[&str
 
 #[test]
 fn standard_is_the_file_with_no_option() {
-    for name in ["eval/programs/iris_hatch.aitna", "gallery/planetary_gearbox.aitna"] {
+    for name in ["eval/programs/mechanism_probe.aitna", "eval/programs/paint_probe.aitna"] {
         let (none, standard) = (export(name, None, None), export(name, None, Some("standard")));
         assert!(none.file == standard.file, "{name}");
         assert!(!standard.said.contains("the mesh is within"), "{}", standard.said);
@@ -78,8 +78,11 @@ fn a_part_that_a_detail_would_change_keeps_standard_and_the_report_says_why() {
     let [low, high] = ["low", "high"].map(|q| export("nuts", Some(nuts), Some(q)).said);
     assert!(low.contains("bar has the mesh of `standard`: it and `nut` flicker against each other there"), "{low}");
     assert!(!high.contains("has the mesh of `standard`"), "{high}");
-    // two parts of this one meet at `low`, by less than the error that the detail promises
-    let near = export("gallery/stewart_platform.aitna", None, Some("low"));
+    // the shaft goes into the wall of its bore at `low`, by less than the error that the detail promises
+    let shaft = "shaft = shape {\n  part base = cube((1, 1, 0.1))\n  \
+                 part block = cube((0.2, 0.2, 0.1)) ∖ cyl(0.05008, 1) |> move((0, 0, 0.3))\n  \
+                 part shaft = cyl(0.05, 0.3) |> rotz(deg(6)) |> move((0, 0, 0.3))\n}\n";
+    let near = export("shaft", Some(shaft), Some("low"));
     assert!(!near.said.contains("has the mesh of `standard`"), "{}", near.said);
     let size = "size = shape {\n  param r: distance in 0.02..0.4 = 0.02\n  part base = box((-1, -1, -0.1), (1, 1, 0))\n  \
                 part ball = sphere(r) |> move((0, 0, 0.5))\n  animate r pingpong period: 2\n}\n";
@@ -93,29 +96,33 @@ fn pictures(file: &[u8]) -> Vec<(u32, u32)> {
     (0..file.len() - 24).filter(|&i| file[i..].starts_with(b"\x89PNG")).map(|i| (word(i + 16), word(i + 20))).collect()
 }
 
+const BALL: &str = "ball = shape {\n  let squares: Material = material(roughness: 0.6, base_colour: texture(pattern: checker, pitch: 0.123, \
+                    colours: [(0.02, 0.02, 0.02), (0.9, 0.9, 0.9)]))\n  part ball = sphere(0.3)\n  finish ball with: squares\n}\n";
+
 #[test]
 fn the_geometry_detail_does_not_change_the_size_of_a_texture() {
-    // the automatic size of one raster of this car is near a limit, and it reads the mesh
-    let [low, standard] = ["low", "standard"].map(|q| export_with("gallery/night_runner.aitna", None, Some(q), &[]));
-    let (a, b) = (pictures(&low.file), pictures(&standard.file));
+    // the automatic size of this raster is near a limit, and it reads the mesh: that of `high` alone asks for two times as much
+    let [standard, high] = ["standard", "high"].map(|q| export_with("ball", Some(BALL), Some(q), &[]));
+    let (a, b) = (pictures(&standard.file), pictures(&high.file));
     assert!(!a.is_empty() && a == b, "{a:?} {b:?}");
-    assert!(low.triangles < standard.triangles);
+    assert!(standard.triangles < high.triangles);
 }
 
 #[test]
 fn the_texture_detail_changes_the_textures_alone() {
-    let at = |detail: &str| export_with("gallery/stewart_platform.aitna", None, None, &["--texture-detail", detail]);
+    let ball = &BALL.replace("0.123", "0.145");
+    let at = |detail: &str| export_with("ball", Some(ball), None, &["--texture-detail", detail]);
     let [low, standard, high] = ["low", "standard", "high"].map(at);
-    let none = export_with("gallery/stewart_platform.aitna", None, None, &[]);
+    let none = export_with("ball", Some(ball), None, &[]);
     assert!(none.file == standard.file);
     assert!(low.triangles == standard.triangles && standard.triangles == high.triangles);
     let texels = |e: &Export| pictures(&e.file).iter().map(|(w, h)| w * h).sum::<u32>();
     assert!(texels(&low) < texels(&standard) && texels(&standard) < texels(&high));
     // a limit of the author holds, also at `high`
     let capped = ["--texture-detail", "high", "--max-texture-size", "1024"];
-    let capped = export_with("gallery/stewart_platform.aitna", None, None, &capped);
+    let capped = export_with("ball", Some(ball), None, &capped);
     assert!(pictures(&capped.file).iter().all(|(w, h)| *w <= 1024 && *h <= 1024));
-    assert!(capped.said.contains("--max-texture-size 1024 holds back `plate_metal`"), "{}", capped.said);
+    assert!(capped.said.contains("--max-texture-size 1024 holds back `squares`"), "{}", capped.said);
 }
 
 /// The refusal of a command line, with nothing written.

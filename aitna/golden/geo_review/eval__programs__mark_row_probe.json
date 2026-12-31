@@ -1,0 +1,38 @@
+{
+  "advisories": [
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "drum"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "plug"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "slab"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "drum",
+    "plate",
+    "plug",
+    "slab"
+  ],
+  "pieces": 4,
+  "rel": "aitna/eval/programs/mark_row_probe.aitna",
+  "shape": "mark_row_probe",
+  "tier": "standard"
+}

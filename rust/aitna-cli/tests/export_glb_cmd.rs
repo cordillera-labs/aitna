@@ -373,6 +373,28 @@ fn the_programs_that_lose_a_part_are_refused() {
     }
 }
 
+/// A mark beside its face is a warning of the export, and not only of the review (AF-463).
+#[test]
+fn a_mark_on_no_face_is_never_silent() {
+    let src = |at: &str| {
+        format!(
+            "a = shape {{\n  part p = cube(1)\n  surface m = disc(0.1) on (planar(normal: (0, 0, 1)) on p) \
+             @ {at}\n  finish m with: material(base_colour: (1, 0, 0))\n}}"
+        )
+    };
+    let (ok, said, glb) = export_source("mark_beside", &src("(1.4, 0.5)"), &[]);
+    assert!(
+        ok && glb.is_some(),
+        "a warning does not stop the export: {said}"
+    );
+    assert!(
+        said.contains("warning W-FINISH-EMPTY: the mark on 'p' lies on no face"),
+        "{said}"
+    );
+    let (_, said, _) = export_source("mark_on", &src("center"), &[]);
+    assert!(!said.contains("warning"), "{said}");
+}
+
 /// The checker does not know the sort of a closure binder. The export still refuses a moved
 /// point there, and does not leave it in its place (AF-221).
 #[test]

@@ -59,12 +59,12 @@ from aitna import picks  # noqa: E402
 from aitna.parser_postfreeze import parse                         # noqa: E402
 
 
-# `geo_review_equiv.py --clash-samples N` grades the two kernels at another
-# sample count. The shipped rule takes the count as an argument, and `geo_review`
-# passes none, so the name is rebound here and no shipped code changes.
+# `geo_review_equiv.py` gives both kernels the counts, `N,M`. The shipped rule takes them as
+# arguments, and `geo_review` passes none, so the name is rebound here and no shipped code
+# changes.
 if os.environ.get("AITNA_CLASH_SAMPLES"):
-    RN.clash_advisories = functools.partial(
-        RN.clash_advisories, samples=int(os.environ["AITNA_CLASH_SAMPLES"]))
+    _path, _box = map(int, os.environ["AITNA_CLASH_SAMPLES"].split(","))
+    RN.clash_advisories = functools.partial(RN.clash_advisories, samples=_path, box_samples=_box)
 
 NO_SHAPE = "no top-level shape (a library module)"
 

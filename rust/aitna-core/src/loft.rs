@@ -610,12 +610,23 @@ pub(crate) fn is_region(geo: &Geo) -> bool {
         Geo::Op { op, a: Some(a), b } => {
             is_region(a) && (op == "diff" || b.as_deref().is_some_and(is_region))
         }
+        // ∅ adds nothing to a union, so it does not change the sort of the rest
         Geo::Group { items, .. } | Geo::Weld { items, .. } => {
-            !items.is_empty() && items.iter().all(is_region)
+            items.iter().any(is_region) && items.iter().all(|g| is_region(g) || is_empty(g))
         }
         Geo::Hull { .. } => {
             crate::hull::flat_points(geo).is_some_and(|p| crate::hull::span(&p).0 == 2)
         }
+        _ => false,
+    }
+}
+
+/// Is `g` ∅, the shape with no point: a bundle or a `weld` of no copy, also moved or inside
+/// another bundle (`loft.py::is_empty`)?
+pub(crate) fn is_empty(g: &Geo) -> bool {
+    match g {
+        Geo::Group { items, rig: None, .. } | Geo::Weld { items, .. } => items.iter().all(is_empty),
+        Geo::Xf { child: Some(c), .. } => is_empty(c),
         _ => false,
     }
 }

@@ -1046,6 +1046,47 @@ def _bake_mark_uv(ob, idxs, mark, uv_name):
             data[li].uv = (d.dot(tu), d.dot(tv)) if near else (1.0e4, 1.0e4)
 
 
+def _marks_touch(ob, idxs, marks, axis):
+    """Does one of `marks` lie on one of the polygons `idxs`? The box of a mark answers for its
+    outline. The plane of the marks is that of `_decal_pixel`. Rust twin: `Decal::touches`."""
+    me, chosen = ob.data, set(idxs)
+    me.calc_loop_triangles()
+    tris = [[me.vertices[v].co for v in t.vertices] for t in me.loop_triangles
+            if t.polygon_index in chosen]
+    if axis is None:
+        n = Vector(marks[0]["n"])
+        tris = [t for t in tris if (t[1] - t[0]).cross(t[2] - t[0]).dot(n) > 0.0]
+    A = None if axis is None else Vector(axis).normalized()
+
+    def corners(tri, m):                            # in parts of the half extents of `m`
+        o, tu, tv = Vector(m["o"]), Vector(m["tu"]), Vector(m["tv"])
+        size = max(float(m["hw"]), 1e-12), max(float(m["hh"]), 1e-12)
+        if A is None:
+            return [((p - o).dot(tu) / size[0], (p - o).dot(tv) / size[1]) for p in tri]
+        R = float(m["radius"])
+        c = o - Vector(m["n"]) * R                  # the axis of the wall, beside the mark
+        out = (o - c).normalized()
+        round_ = A.cross(out)
+        turns = [math.atan2((p - c).dot(round_), (p - c).dot(out)) for p in tri]
+        # the corners stay together when the triangle crosses the seam of the wall
+        turns = [a - 2 * math.pi * round((a - turns[0]) / (2 * math.pi)) for a in turns]
+        flat = [(a * abs(R), (p - o).dot(A)) for a, p in zip(turns, tri)]
+        return [tuple((s * t.dot(round_) + h * t.dot(A)) / k for t, k in zip((tu, tv), size))
+                for s, h in flat]
+    return any(_on_unit_square(corners(t, m)) for m in marks for t in tris)
+
+
+def _on_unit_square(q):
+    """Do the triangle `q` and the square from -1 to 1 share an area? They do not when a side of
+    one of the two separates them."""
+    sides = [(q[k][1] - q[(k + 1) % 3][1], q[(k + 1) % 3][0] - q[k][0]) for k in range(3)]
+    for a, b in [(1.0, 0.0), (0.0, 1.0), *sides]:
+        at, far = [a * x + b * y for x, y in q], (abs(a) + abs(b)) * (1.0 - 1e-9)
+        if min(at) >= far or max(at) <= -far:
+            return False
+    return True
+
+
 def _reads_uv(marks, axis):
     """Does a decal read a baked UV layer? One `disc` or `quad` on a flat face does. Every
     other decal computes the footprint coordinate at each pixel (`_decal_pixel`): a face can
@@ -2084,6 +2125,8 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
                 # a mark may DISTRIBUTE (`<layout> on S of {…}`) → several footprints
                 marks = decal.get("marks") or []
                 axis = decal.get("axis")
+                if marks and not _marks_touch(ob, idxs, marks, axis):
+                    continue              # W-FINISH-EMPTY, when no other part shows a mark
                 if not marks:             # a layout with no copy: there is nothing to paint
                     painted += len(idxs)
                     continue
@@ -2158,6 +2201,14 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
         if not painted:
             sel = f.target[2] if len(f.target) > 2 and isinstance(f.target[2], dict) else {}
             selkind = sel.get("kind", kind)
+            if sel.get("decal"):
+                FINISH_MISS.append({
+                    "code": "W-FINISH-EMPTY",
+                    "parts": named if owner else [],
+                    "msg": f"the mark on '{where}' lies on no face, so it painted nothing — its "
+                           f"place is off the face, or a boolean cut that face away",
+                })
+                continue
             hint = ""
             if selkind in ("normal", "planarplane"):
                 hint = (" — a normal that matches no face is usually OFF-AXIS "
@@ -4069,7 +4120,7 @@ def _rest_depth(a, b, floor, enough, slack, cells=16384):
     return best
 
 
-def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
+def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=64):
     """W-CLASH (animation tier, RIG channels) — parts that pass THROUGH each
     other somewhere in the DECLARED animation range. A real mechanism never
     sweeps one part through another: a hinge arm that clears its post at rest
@@ -4187,6 +4238,34 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
                                worst - beat, eps / 16.0)
         return (worst, pose, base) if worst - base > beat else None
 
+    def escape(ba, bb, eps, rel0, rels):
+        """The deepest pose where a part that is fully INSIDE the other one at rest comes out
+        through its surface (AF-498), `(depth, pose, does the second hold the first)`. The twin,
+        with the reason, is `clash.rs::escape`."""
+        if any(s == rest_at for s, _ in rels.values()):
+            return None
+        for i, o, first in ((ba, bb, True), (bb, ba, False)):
+            (inner, _, _, _), (outer, box, _, _) = solids[i], solids[o]
+            turn = (lambda r: r) if first else (lambda r: r.inverted())
+
+            def side(p):
+                """1 inside, -1 outside, 0 within `eps` of the surface."""
+                near = outer[2].find_nearest(p)
+                if near[0] is None or near[3] <= eps:
+                    return 0
+                return 1 if R.bvh_parity_inside(outer[2], p) else -1
+            if outer[2] is None or not all(side(turn(rel0) @ Vector(v)) == 1 for v in inner[0]):
+                continue
+            best = None
+            for s, rel in rels.values():
+                if any(side(turn(rel) @ Vector(v)) == -1 for v in inner[0]):
+                    least = best[0] if best else eps
+                    d = _pair_depth(inner, outer, box, turn(rel), least, True)
+                    if d > least:
+                        best = (d, s, first)
+            return best
+        return None
+
     def kept(a, b, s):
         """Do the poses move the pair, and does each one keep the overlap of the rest
         pose `s`? A change is a `measure` that fires from the rest pose to the other, or
@@ -4217,8 +4296,19 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
             for ba, bb, eps, rel0, rels in pair_groups(a, b):
                 beat = max(eps, found[0] - found[2]) if found else eps
                 found = measure(ba, bb, eps, rel0, rels, beat, rest_at) or found
-            if found is None:
-                continue                # the motion creates no penetration
+            if found is None:           # the motion creates no penetration
+                hit = max((e for g in pair_groups(a, b) for e in [escape(*g)] if e), default=None,
+                          key=lambda e: e[0])
+                if hit:
+                    depth, pose, first = hit
+                    inner, outer = (a, b) if first else (b, a)
+                    out.append({
+                        "code": "W-CLASH", "parts": [a, b], "depth": depth, "rest": 0.0,
+                        "msg": (f"'{inner}' is fully inside the solid '{outer}' at rest and comes out through its "
+                                f"surface {'somewhere in the DOF range' if reachable else 'during the declared animation'} "
+                                f"(at {poses[pose][1]}, penetrating ~{depth:.3f}). Cut an opening into '{outer}' with "
+                                f"`∖`, or start the motion outside of it.")})
+                continue
             worst, pose, base = found
             if poses[pose][1] == REST_POSE:
                 if kept(a, b, pose):
@@ -4513,15 +4603,19 @@ def _clash_poses(sd, samples, reachable, box_samples):
         for v in (lo, hi):
             if pose([(nm, v, j)], f"{nm}={v:.2f}"):
                 sizes.add(nm)
-    g = 0.6180339887498949              # low-discrepancy joint-box samples
+    g = 0.6180339887498949              # no end, no middle, no simple fraction of a range
     for nm in box:                      # a periodic size has the rest model at both ends
         if doms[nm][2] is None and nm not in sizes and _clash_model(
                 sd, {nm: _box_at(doms[nm], g)})[0]["key"] != base["key"]:
             sizes.add(nm)
-    for i in range(box_samples if box else 0):
-        vals = [(nm, _box_at(doms[nm], ((i + 1) * ((k + 1) * g)) % 1.0), doms[nm][2])
-                for k, nm in enumerate(box)]
-        pose(vals, ", ".join(f"{nm}≈{v:.2f}" for nm, v, _ in vals), sizes)
+    # each two axes at their four combinations of ends, and then points inside the box. A size
+    # builds the parts again, so it goes round the first 16 values (`clash.rs::MODELS`).
+    inside = [[h if nm in sizes else u for nm, u, h in
+               zip(box, _rigmath.spread(i, len(box)), _rigmath.spread(i % 16, len(box)))]
+              for i in range(box_samples if box else 0)]
+    for eq, us in [("=", r) for r in _rigmath.end_rows(len(box))] + [("≈", u) for u in inside]:
+        vals = [(nm, _box_at(doms[nm], u), doms[nm][2]) for nm, u in zip(box, us)]
+        pose(vals, ", ".join(f"{nm}{eq}{v:.2f}" for nm, v, _ in vals), sizes)
     return models, out
 
 

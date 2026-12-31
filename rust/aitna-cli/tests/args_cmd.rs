@@ -5,7 +5,7 @@ use std::process::{Command, Output};
 
 const COMMANDS: &[&str] = &[
     "parse", "check", "module-info", "compile", "ir", "realize", "materials", "textures", "anim",
-    "review", "export glb", "dump", "version", "help",
+    "review", "measure", "export glb", "dump", "version", "help",
 ];
 
 fn aitna(line: &str, more: &[&str]) -> Output {
@@ -18,11 +18,6 @@ const MODEL: &str = "aitna/eval/programs/gear_spinner_beacon.aitna";
 
 #[test]
 fn each_subcommand_refuses_an_unknown_option() {
-    // the usage text and this list name the same subcommands
-    let usage = String::from_utf8(aitna("help", &[]).stderr).unwrap();
-    for line in usage.lines().filter_map(|l| l.trim_start().strip_prefix("aitna ")) {
-        assert!(line.starts_with("--version") || COMMANDS.iter().any(|c| line.starts_with(c)), "{line}");
-    }
     for command in COMMANDS {
         for option in ["--no-such-option", "--no-such-option=1", "-z"] {
             let out = aitna(command, &[MODEL, option]);
@@ -30,7 +25,33 @@ fn each_subcommand_refuses_an_unknown_option() {
             assert_eq!(out.status.code(), Some(2), "{command} {option}: {err}");
             assert!(err.contains("unknown option") && out.stdout.is_empty(), "{command} {option}: {err}");
         }
-        assert_eq!(aitna(command, &["--help"]).status.code(), Some(0), "{command} --help");
+        let help = aitna(command, &["--help"]);
+        assert_eq!(help.status.code(), Some(0), "{command} --help");
+        let text = String::from_utf8(help.stdout).unwrap();
+        // the page of this command, and the first page for the two that have none
+        let own = !["version", "help"].contains(command);
+        assert_eq!(text.contains(&format!("usage: aitna {command}")), own, "{command} --help: {text}");
+    }
+}
+
+#[test]
+fn help_is_on_stdout_and_a_wrong_line_names_the_page() {
+    let text = |o: &Output, err: bool| String::from_utf8(if err { &o.stderr } else { &o.stdout }.clone()).unwrap();
+    let top = text(&aitna("--help", &[]), false);
+    assert!(top.contains("aitna <command> --help"), "{top}");
+    assert_eq!(text(&aitna("help review", &[]), false), text(&aitna("review --help", &[]), false));
+    assert_eq!(text(&aitna("export --help", &[]), false), text(&aitna("export glb --help", &[]), false));
+    for (line, why) in [
+        ("review", "aitna review: name a file, for example `aitna review model.aitna`. See `aitna review --help`"),
+        ("export glb", "aitna export glb: name a file"),
+        ("export", "write the format too"),
+        ("mesure m.aitna", "unknown command \"mesure\"; did you mean `measure`?"),
+        ("help mesure", "unknown command \"mesure\"; did you mean `measure`?"),
+        ("zzzzzz", "unknown command \"zzzzzz\". See `aitna --help`"),
+    ] {
+        let out = aitna(line, &[]);
+        assert_eq!((out.status.code(), text(&out, false).as_str()), (Some(2), ""), "{line}");
+        assert!(text(&out, true).contains(why), "{line}: {}", text(&out, true));
     }
 }
 

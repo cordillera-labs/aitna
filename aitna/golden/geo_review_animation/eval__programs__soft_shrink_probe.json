@@ -1,0 +1,21 @@
+{
+  "advisories": [
+    {
+      "code": "W-CUT-NARROW",
+      "parts": [
+        "shrunk"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 1,
+  "ok": true,
+  "parts": [
+    "shrunk"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/soft_shrink_probe.aitna",
+  "shape": "soft_shrink_probe",
+  "tier": "animation"
+}
