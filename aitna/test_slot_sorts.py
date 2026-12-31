@@ -45,6 +45,7 @@ KNOWN = {
     ("cube(1) |> move(⟨line⟩ @ ⟨0.5⟩)", "a Solid can have a wall chart"),
 }
 CALLS = """\
+⟨cube(1)⟩
 cube(⟨1⟩)
 sphere(⟨1⟩)
 box(⟨(0, 0, 0)⟩, ⟨(1, 1, 1)⟩)

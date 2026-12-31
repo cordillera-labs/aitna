@@ -37,6 +37,8 @@ part foot = cube((0.1, 0.1, 0.02)) |> move((0, 0, -0.06))            # I-LOOSE: 
 
 ```aitna wrong
 part gone = cube(0.1) ∩ (cube(0.1) |> move((1, 0, 0)))               # W-EMPTY: the two solids do not meet, so nothing is left
+part steel_part = material(metallic: 1)                               # E-SORT: a part is geometry; write `let` for a material or a number
+part two = [cube(0.1), sphere(0.1)]                                  # E-SORT: a list is no geometry; write `group([…])`
 part ring_line = circle(0.1) |> move((0, 0, 0.3))                    # W-PATH-PART: a line has no body; `sweep` a `disc` along it
 part sign = quad(0.2, 0.1) |> move((0, 0, 0.3))                      # I-DOUBLE-SIDED: nobody sees it from behind; give it `|> thicken(0.002)`
 ```

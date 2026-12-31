@@ -527,7 +527,7 @@ export class Xray {
 
   // Changes when the scene has other meshes, or when the user keeps another part whole.
   signature(roots) {
-    return `${roots.map((r) => `${r.id}:${r.children.length}`)}|${[...this.whole]}`;
+    return `${roots.map((r) => `${r.id}:${r.children.length}:${r.userData.look ?? ""}`)}|${[...this.whole]}`;
   }
 
   planes() {

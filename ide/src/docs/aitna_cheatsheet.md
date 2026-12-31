@@ -90,7 +90,8 @@ Path(1)       circle(radius) · rect(width, height) · polyline([(x,y,z),…]) �
               are flat in XY, so `sweep(disc(r)) along (circle(R))` gives a torus already lying flat.
               A Path is an OUTLINE, not a renderable surface — a `part` that is a bare Path
               warns W-PATH-PART (a genuine path renders to nothing; `circle`/`rect` want the
-              filled sibling `disc`/`quad`). Give it a body: `disc`/`quad` for a fill, or
+              filled sibling `disc`/`quad`). A `part` that is a number, a vector, a material, a place
+              or a list `[…]` is E-SORT: write `let`, `anchor` or `group([…])`. Give a Path a body: `disc`/`quad` for a fill, or
               `sweep <profile> along` it for a tube. Conversely a filled Surface as a sweep
               RAIL (`along (disc …)`) notices N-RAIL-SURFACE (only its rim is used → `circle`).
               Points may be COMPUTED, not just literals: `catmull([(r*cos(0),r*sin(0),0), (r*cos(t),r*sin(t),h), …])`
@@ -1493,13 +1494,15 @@ joint   joint e = hinge fore to:elbow -> angle: angle in 0..2.4 rest: 0.6   (ind
           segment — resize the rail and the motion follows); a `distance`/`length` one slides ABSOLUTE
           units. Same law for `travel` along a path, and for a `hinge`: `angle` = absolute radians,
           `ratio` = a fraction of a FULL turn (0→1 = one revolution, ×τ) — a `distance`/`length` on a
-          hinge is a translation-on-rotation error (E-DOF; use `slide` for a linear stroke).
+          hinge is a translation-on-rotation error (E-DOF; use `slide` for a linear stroke). A length over a
+          radius is an angle: `-> a = rope / 0.03`.
           `animate j over 0.25..0.75` is in the unit of the DOF too: here, the middle half of the rail.
           DOF 0 IS THE PLACE OF THE PART, not the start of the rail. With `by:` a slide seats the part at the
           MIDDLE of the rail, so `ratio in -0.5..0.5 rest: 0` covers the rail (`W-RANGE` notes the -0.5; keep it), and
           `0..1` goes half a rail beyond the end. With no `by:` the part stays where you draw it: draw it at the start of the rail for `0..1`.
           Kind flows through arithmetic (`drive + 0.02` stays
-          ratio; `extend * stroke_len` with a typed length is an absolute stroke). If neither can be read
+          ratio; `extend * stroke_len` with a typed length is an absolute stroke), and a call has the result
+          kind of its `fn`: `fn reach(a: ratio): length = …`, `-> s = reach(drive)`. If neither can be read
           off the expression the checker warns W-DOF-UNITS and the historic default applies — type the
           driver instead of guessing.)
         joint hub = spin rotor to:axle                                  (a wheel/rotor/turntable: a hinge whose

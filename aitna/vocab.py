@@ -504,6 +504,34 @@ def sort_noun(sort):
     return "a number" if sort in NUMERIC else f"a {sort}"
 
 
+KIND_NAMES = ("count", "index", "angle", "distance", "scale", "ratio", "length", "bool", "choice")
+
+
+def kind_name(word):
+    """The kind that a `param` and the DOF of a joint write, in lower case: the case of a sort
+    name has no meaning (GRAMMAR_SPEC §3.3). Another word stays as it is written. The parsers
+    call this, so nothing after them sees `Ratio` (Rust twin: `parser.rs::kind_name`)."""
+    return word.lower() if word.lower() in KIND_NAMES else word
+
+
+def part_error(name, ty, is_list):
+    """The E-SORT text for a `part` whose value is no geometry, or None (Rust twin:
+    `signatures.rs::part_error`). `ty` has a sort and the element of a Group. A Path and a
+    FrameSet have warnings of their own, and an unknown sort passes."""
+    if is_list:
+        return f"part '{name}' is a list, and a part is geometry: write `group([…])`"
+    group = False
+    while ty.sort == "Group" and ty.elem is not None:
+        group, ty = True, ty.elem
+    if ty.sort in ("Any", "Empty", "Solid", "Surface", "Path", "FrameSet", "Group"):
+        return None
+    noun = {"Vec": "a vector", "Bool": "a truth value", "String": "a text", "Point": "a place",
+            "Frame": "a place", "Axis": "an axis", "Ease": "an easing"}.get(ty.sort) or sort_noun(ty.sort)
+    word = "anchor" if ty.sort in ("Point", "Frame", "Axis") and not group else "let"
+    return (f"part '{name}' is {'a group with ' if group else ''}{noun}, and a part is geometry; "
+            f"write `{word} {name} = …`")
+
+
 def slot_sort_error(head, slot, kind, sort):
     """The E-SORT text for a value of `sort` in the argument `slot` of a head, or None when
     `SLOT_SORTS` accepts it (Rust twin: `signatures.rs::slot_sort_error`)."""

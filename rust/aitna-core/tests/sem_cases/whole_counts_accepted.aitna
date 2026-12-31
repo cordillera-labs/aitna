@@ -19,5 +19,7 @@ s = shape {
   part g = map(when(style, 1) * cells) of { i: index -> cube(0.1) |> move((i, 0, 0)) }
   part h = map(min(mod(n, 3), 1)) of { i: index -> cube(0.1) |> move((i, 0, 0)) }
   part k = map(count: n > 3) of { i: index -> cube(0.1) |> move((i, 0, 0)) }
+  let shown: Scalar = when(style, 2)
   part l = ring(count: pair(n), radius: 2) of { cube(0.1) }
+  part q = map(count: shown * n) of { cube(0.1) }
 }

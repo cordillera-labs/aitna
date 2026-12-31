@@ -6714,6 +6714,8 @@ gives a number to such a param.
 `let tan: Colour = (1, 0.5, 0)` passed, and the value had no check of its sort. `E-SORT` now names the nearest sort. `Colour` gives `Vec3`,
 because the language has no such sort today. A new sort makes its name legal at that time.
 
+The kind of a `param` and the kind of the DOF of a joint follow the same rule (AF-457): `-> s: wibble in 0..1` is `E-SORT`.
+
 ## No file with a value that is no number (2026-12-30)
 
 The export has one guard at its end: each float of an accessor and each number of the JSON chunk is a number that a 32-bit float
@@ -6733,6 +6735,66 @@ the cases that they know, because there the message names the expression.
 - **A bad exponent is an error of the lexer,** with the text of the correct form. `1e` was a number and a name before, and no program
   could have the two side by side, so no accepted program changes its meaning.
 - **What we write does not change.** A slider and an edit write the digits as before.
+
+## A `part` is geometry (RULED 2026-12-31)
+
+`part b = 2`, `part b = steel`, `part b = point((0, 0, 1))` and `part b = [cube(1), sphere(1)]` are `E-SORT`. Before, both checkers
+accepted them, and only the export stopped.
+
+- **What stays legal.** A Solid, a Surface, a group of them, `empty`, and a value whose sort the checker does not know. No program of
+  the corpus gets the error.
+- **A Path and a FrameSet keep their warnings.** `W-PATH-PART` and `W-FRAMESET-PART` name the repair already.
+- **One mistake has one message.** A part whose value has an error of its own gets no second one.
+- `surface` and `finish` with a group of numbers stay with `agent-plans/2026-08-16-value-returning-map.md`.
+
+## An export merges the copies inside a named part (RULED 2026-12-31)
+
+`aitna export glb` gives an engine few draws. `--merge parts|all|none` says how far, and `parts` is the default. This replaces the
+ruling of 2026-12-28, where the merge was off by default.
+
+| level | the key of one draw |
+|---|---|
+| `parts` | the nearest moving node, the names from the root to the part, the material by value |
+| `all` | the nearest moving node, the material by value |
+| `none` | the part itself: the file of the writer, byte for byte |
+
+**Why `parts`.** Two body panels of one steel are one solid piece for a mechanic, and two things for an author who gave them two
+names. The copies of a layout have one name, and nobody named them apart.
+
+- **The names come from the compiler.** `PartNode::names` holds the names and the indices of the copies, written where the id is
+  made. The text cannot say it: `arm__2` can be a name. The instance records cannot either, because a `mirror` with no binder has none.
+- **A merged node** has the name of its parts, with only the indices that all of them have: `legs__post`, or `legs__1__screws`
+  below the joint of leg 1. At `all` it is `merged` or `JOINT__merged`. A name that is taken gets `_2`.
+- **Nothing merges across a moving node.** That is a joint, the node of a part that moves with no joint, and each target of a clip.
+  So no pose changes. Joint nodes keep their names and transforms.
+- **What stays alone:** a transparent material (`BLEND`, transmission), because a viewer sorts those draws; and each form that
+  the pass does not know (a morph target, a skin, a node with an extension).
+- **The value of a material** is all that a viewer reads, with the bytes of its pictures. A name is no value. The record
+  `aitna_texture` is none either, so two copies of one wood in two frames combine when their pictures are equal. `aitna_flow` is a value,
+  and a material that a clip drives combines with no other.
+- **Nothing goes silently.** `extras.aitna_merged_parts` lists the parts of a node with the triangles of each one.
+  `extras.aitna_merged_materials` lists the names that went, with each texture record that differs. A part that keeps some of its triangles
+  names the other node in `extras.aitna_merged_into`.
+- **What does go:** a UV set that no texture reads, and a picture that no material reads.
+- **The pass reads a finished GLB and writes another** (`rust/aitna-wasm/src/realize/draws.rs`). The writer, the viewports and the export
+  button of the editor do not know it. The pieces of a `break` do not merge: each one is a body.
+
+**The limit of 32 KiB for a copy waits for a ruling.** Copies share their vertices in the file, and a merged mesh cannot. So a draw that
+goes costs the bytes of one copy, and a larger copy stays apart. Only one model of the measurement grows much without a limit,
+`inlaid_table` (292 draws, 10.8 MB): with 32 KiB it has 126 draws and 11.3 MB, with 128 KiB 29 draws and 21.2 MB, and with
+no limit 20 draws and 31.0 MB. Instancing (above) is the way to have both.
+
+Draws and size, measured 2026-12-31:
+
+| model | none | parts | all | materials |
+|---|---|---|---|---|
+| `inlaid_table` | 292, 10.78 MB | 126, 11.30 MB | 125, 11.30 MB | 217 → 17 |
+| `night_runner` | 58, 10.14 MB | 58, 10.13 MB | 22, 10.24 MB | 38 → 20 |
+| `bombe_chest` | 31, 9.89 MB | 31, 9.89 MB | 16, 9.88 MB | 17 → 14 |
+| `stewart_platform` | 70, 6.18 MB | 65, 6.29 MB | 46, 6.29 MB | 53 → 8 |
+| `iris_hatch` | 76, 3.11 MB | 76, 3.11 MB | 62, 3.27 MB | 44 → 22 |
+| `hexapod` | 154, 1.30 MB | 149, 1.36 MB | 128, 1.39 MB | 49 → 16 |
+| `speedway` | 238, 155.7 MB | 238, 154.8 MB | 124, 157.9 MB | 141 → 114 |
 
 ## A count is never rounded (RULED 2026-12-30)
 
