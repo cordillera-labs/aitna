@@ -57,7 +57,6 @@ sd = RD.main_shape(nodes)
 RD.clear_scene()
 RD.setup_render(res)
 objs, _ = RD.build(nodes, params)
-RD.lift_seated_parts(sd, objs)
 centre, radius = RD.bounds(objs)
 RD.setup_camera_lights(centre, radius)
 
