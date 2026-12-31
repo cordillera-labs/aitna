@@ -26,12 +26,12 @@
 //! 7. **The C++-reference submodule** is a build concern of the crate's own
 //!    test suite, not of this port.
 //!
-//! [`Mesh::signed_volume`]: crate::realize::Mesh::signed_volume
+//! [`Mesh::signed_volume`]: crate::mesh::Mesh::signed_volume
 
 use crate::csg_store;
 use crate::fn_memo::Quick;
 use crate::mat4::{Mat4, Vec3};
-use crate::realize::Mesh;
+use crate::mesh::{Mesh, Sides};
 use manifold_rust::manifold::Manifold;
 use manifold_rust::types::{Error, MeshGL, OpType};
 use num_rational::BigRational;
@@ -152,60 +152,6 @@ fn gated(m: &Mesh) -> (Mesh, Result<(), String>) {
     let w = weld(m);
     let closed = closed_and_oriented(&w);
     (w, closed)
-}
-
-/// The three sides of each triangle, by the edge that they lie on. It is a bucket for each
-/// vertex and no hash map, because the gates ask each edge of each operand.
-pub(crate) struct Sides {
-    /// Vertex `v` has the entries `first[v]..first[v + 1]`.
-    first: Vec<u32>,
-    /// `(greater vertex, side)` for each side whose lesser vertex is the one of the bucket,
-    /// sorted. Side `3 * t + k` goes from corner `k` of triangle `t` to the next corner.
-    of: Vec<(u32, u32)>,
-}
-
-impl Sides {
-    pub(crate) fn of(tris: &[[u32; 3]]) -> Sides {
-        let ends = |t: &[u32; 3], k: usize| (t[k].min(t[(k + 1) % 3]), t[k].max(t[(k + 1) % 3]));
-        let most = tris.iter().flatten().max().map_or(0, |&v| v as usize + 1);
-        let mut first = vec![0u32; most + 1];
-        for t in tris {
-            (0..3).for_each(|k| first[ends(t, k).0 as usize + 1] += 1);
-        }
-        for v in 0..most {
-            first[v + 1] += first[v];
-        }
-        let mut next = first.clone();
-        let mut of = vec![(0, 0); 3 * tris.len()];
-        for (i, t) in tris.iter().enumerate() {
-            for k in 0..3 {
-                let (v, w) = ends(t, k);
-                of[next[v as usize] as usize] = (w, (3 * i + k) as u32);
-                next[v as usize] += 1;
-            }
-        }
-        for v in 0..most {
-            of[first[v] as usize..first[v + 1] as usize].sort_unstable();
-        }
-        Sides { first, of }
-    }
-
-    fn at(&self, v: usize) -> &[(u32, u32)] {
-        &self.of[self.first[v] as usize..self.first[v + 1] as usize]
-    }
-
-    /// Does the side go from its lesser vertex to its greater one?
-    fn goes_up(&self, tris: &[[u32; 3]], side: u32) -> bool {
-        let (t, k) = (tris[side as usize / 3], side as usize % 3);
-        t[k] < t[(k + 1) % 3]
-    }
-
-    /// The triangles with a side on the edge `a`–`b`, in the order of their index.
-    pub(crate) fn on_edge(&self, a: u32, b: u32) -> impl Iterator<Item = usize> + '_ {
-        let here = self.at(a.min(b) as usize);
-        let from = here.partition_point(|s| s.0 < a.max(b));
-        here[from..].iter().take_while(move |s| s.0 == a.max(b)).map(|s| s.1 as usize / 3)
-    }
 }
 
 /// Why an operand cannot go to the kernel — the message the CLI reports and
@@ -1051,7 +997,7 @@ pub fn boolean(a: &Mesh, b: &Mesh, op: &str) -> Result<Option<Mesh>, String> {
     let from = |&s: &u32| (if s & OF_B == 0 { a } else { b }, (s & !OF_B) as usize);
     if !(a.prov.is_empty() && b.prov.is_empty()) {
         let prov: Vec<u32> = src.iter().map(from).map(|(m, i)| m.prov_of(i)).collect();
-        if prov.iter().any(|&p| p != crate::realize::PROV_UNSET) {
+        if prov.iter().any(|&p| p != crate::mesh::PROV_UNSET) {
             out.set_prov(prov);
         }
     }

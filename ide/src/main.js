@@ -2719,6 +2719,7 @@ async function recompileTimed(pipe, { background = false } = {}) {
     // Otherwise the model stands at its rest pose until the new table arrives.
     const oldAsset = tracks && asset ? asset : null;
     asset = ir.asset;
+    if (background && assetSource !== sceneSource) unreviewed = true;
     assetSource = sceneSource;
     instant.built(params);
     const driven = Object.keys(asset.drivers || {}).length > 0;
@@ -2768,6 +2769,10 @@ async function recompileTimed(pipe, { background = false } = {}) {
         if (!background && asset.channels?.length && viewportRenderer === "three") {
           await noteMotion(session, stillCurrent);
         }
+      }
+      // Nothing reviewed it either, and the rows of the model before it still show.
+      if (!background && unreviewed && stillCurrent() && (lintTier === "standard" || !serviceUp)) {
+        runCoreReview(sceneSource, corePath(rootPath), paramVals, overlays, lintTier);
       }
     }
     await beside;
@@ -4159,6 +4164,7 @@ let buildReview = null;              // the realizer's own envelope, kept to mer
 let coreReviewDone = Promise.resolve();   // settles when the newest review does
 let coreReviewRows = Promise.resolve();   // settles when it has its first rows
 let coreReviewSeq = 0;
+let unreviewed = false;    // a channel that plays showed a new source before its edit did, and no review read it
 
 function showReview() {
   const core = coreReviewState?.advisories ? coreReviewState : null;
@@ -4236,6 +4242,7 @@ function dropCoreReview() {
 function runCoreReview(source, path, live, overlays, tier) {
   const params = { ...live };       // the review of the options starts later
   dropCoreReview();
+  unreviewed = false;
   if (!reviewClient.worker) spawnClient(reviewClient);
   const seq = coreReviewSeq;
   // a shared design keeps its tight budget

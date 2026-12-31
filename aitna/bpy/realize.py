@@ -1105,6 +1105,39 @@ def _no_flat_triangles(pts, tris):
     return tris
 
 
+def _fill_contours(contours, n):
+    """The triangles of the flat region that `contours` bound, as indices into their joined
+    points. `n` is the normal of the plane. `tessellate_polygon` takes ONE outline and its
+    holes: with two separate outlines it can give the indices of another order of the points,
+    so a small piece took the corners of a large one (AF-497). So each outline that lies in an
+    even number of others is a piece of its own, and it takes the holes that lie directly in it."""
+    u = n.orthogonal().normalized()
+    v = n.cross(u)
+    flat = [[(p.dot(u), p.dot(v)) for p in c] for c in contours]
+    area = [abs(sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(c, c[1:] + c[:1]))) for c in flat]
+
+    def holds(c, q):
+        inside = False
+        for (x0, y0), (x1, y1) in zip(c, c[1:] + c[:1]):
+            if (y0 > q[1]) != (y1 > q[1]) and q[0] < x0 + (q[1] - y0) * (x1 - x0) / (y1 - y0):
+                inside = not inside
+        return inside
+
+    # two contours can share a point, so most of the points decide
+    around = [[j for j, c in enumerate(flat) if j != i and area[j] > area[i]
+               and 2 * sum(holds(c, q) for q in flat[i]) > len(flat[i])] for i in range(len(flat))]
+    first = [sum(len(c) for c in contours[:i]) for i in range(len(contours))]
+    tris = []
+    for i, over in enumerate(around):
+        if len(over) % 2:
+            continue                         # a hole
+        own = [i] + [j for j, o in enumerate(around) if len(o) == len(over) + 1 and i in o]
+        index = [first[j] + k for j in own for k in range(len(contours[j]))]
+        tris += [tuple(index[k] for k in tri)
+                 for tri in mathutils.geometry.tessellate_polygon([contours[j] for j in own])]
+    return tris
+
+
 def _planar_boolean(a, b, op):
     """2-D set operation for two COPLANAR flat surfaces — the robust route the type
     system steers us to (`disc ∖ disc : Surface{Planar}`): doing this as a 3-D solid
@@ -1142,7 +1175,7 @@ def _planar_boolean(a, b, op):
         bm.free()
         return _obj_from_bm(bmesh.new(), "planar_csg")
     flat = [p for c in contours for p in c]
-    tris = _no_flat_triangles(flat, mathutils.geometry.tessellate_polygon(contours))
+    tris = _no_flat_triangles(flat, _fill_contours(contours, n))
     bm.free()
     nb = bmesh.new()
     verts = [nb.verts.new(p) for p in flat]
@@ -1685,10 +1718,13 @@ def _sheet_cut(obj, bm, chosen, width, segs, patches=None):
                               max(1, int(segs)),
                               lambda loops: mathutils.geometry.tessellate_polygon(
                                   [[Vector(p) for p in loop] for loop in loops]),
-                              patches or (), bool(narrow) or not wide)
+                              patches or ())
     except _sheet.NoFit:
         return None
-    if low is not None and not (wide and not narrow):
+    if low is not None:
+        if low[1] is None:                       # the old cut knows where it folds a face
+            at = next((w[2] for w in wide if w[2] is not None), None)
+            low = low[0], at, 0.0
         narrow, wide = old or joined()
         # where a straight edge is the limit, the two cuts can differ by a rounding only
         part = 1.0 if facet else 0.98
@@ -5157,6 +5193,9 @@ def cut_narrow_advisories():
                      + ("The cut stops at the end of one facet of a curve. The kernel causes "
                         "this limit, so a wider cut can fit. See first if the part is thick "
                         "enough there for the width." if facet
+                        else "A wider cut folds that face. Write the width that is built, make the "
+                        "part thicker there, or make the hole or the join after the cut."
+                        if at is None or long == 0.0
                         else "A wider cut makes a face or an edge of the part vanish. Write the "
                         "width that is built, or make the part thicker."))}
             for name, width, built, facet, at, long in NARROW_CUTS]

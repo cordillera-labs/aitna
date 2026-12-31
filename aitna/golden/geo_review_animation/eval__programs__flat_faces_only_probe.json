@@ -1,0 +1,13 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 1,
+  "ok": true,
+  "parts": [
+    "p"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/flat_faces_only_probe.aitna",
+  "shape": "flat_faces_only_probe",
+  "tier": "animation"
+}

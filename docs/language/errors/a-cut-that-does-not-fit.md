@@ -56,6 +56,6 @@ lever = shape {
 ```aitna wrong
 part plate = cube((0.9, 0.42, 0.04)) |> bevel(0.03)   # W-CUT-NARROW: the plate is 0.04 thick, so 0.02 is the limit
 part arm = (cyl(0.1, 0.2) ∪ (cube((0.5, 0.05, 0.12)) |> move((0.25, 0, 0)))) |> round(edges(cyl(0.1, 0.2) ∪ (cube((0.5, 0.05, 0.12)) |> move((0.25, 0, 0))), direction: (0, 0, 1)), radius: 0.014)   # W-CUT-WIDE: cut the hub and the bar, and then join them
-part arm = (cube((0.3, 0.3, 0.2)) ∖ cyl(0.13, 1)) |> bevel(0.015)   # W-CUT-WIDE: the wall beside the hole is 0.02, and the two cuts take 0.03
+part arm = (cube((0.3, 0.3, 0.2)) ∖ cyl(0.13, 1)) |> bevel(0.015)   # W-CUT-NARROW: the wall beside the hole is 0.02, and the two cuts take 0.03
 part grip = block |> bevel((∂ (planar(normal: (0, 0, 1)) on block)) ∩ (∂ (planar(normal: (0, -1, 0)) on block)), radius: 0.02) |> round((∂ (planar(normal: (1, 0, 0)) on block)) ∩ (∂ (planar(normal: (0, -1, 0)) on block)), radius: 0.01)   # W-CUT-MISS: the first cut made the second edge shorter; cut both with one call
 ```
