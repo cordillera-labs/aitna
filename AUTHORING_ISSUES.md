@@ -8533,6 +8533,9 @@ body, and an unused variant is not there. A run also makes no rig manifest, beca
 
 `picks.rs::a_run_of_a_pick_holds_only_the_shapes_that_it_reads` counts the bodies. The Python checker keeps the complete program.
 
+**Not reproduced.** The report said that four `animate` lines made the check of the large model take more than 60 s. Such lines cost
+nothing in the models here, and the author has replaced the picks since then.
+
 ## AF-467 — each instance of a shape copies each `fn` of its file
 
 **Kind:** speed · the Rust evaluator · found with a large model of nested shapes (2026-12-31)
@@ -8568,14 +8571,17 @@ of the corpus are the same byte for byte.
 | joints, and a cube that grows in the innermost shape | 5.9 s, 331 compiles | 1.6 s, 258 compiles |
 | joints, and a cylinder with `scale((1, 1, 1 + drive))` there | 4.6 s, 251 compiles | 1.3 s, 178 compiles |
 
-**Left.** A shape of an imported file stays complete. A corner of the motion (`min`, `max`) in a part with no joint still makes the
+A shape of an imported file loses its parts in the same way: the compile gets the shorter files through its resolver, and no file on the
+disk changes. The same model in two files: 6.0 s, now 1.6 s.
+
+**Left.** A corner of the motion (`min`, `max`) in a part with no joint still makes the
 clip dense: 96 keys for 0.4 s, where a key at each corner is enough. That changes the clip, so it needs a ruling.
 
 ## AF-469 — `bevel` leaves a solid open where a cut edge ends at a corner with no other cut edge
 
 **Kind:** an open solid, and the next boolean loses the part · Rust kernel · found with a large model (2026-12-31)
 
-**STATUS — OPEN.** It waits for the new cut of AF-312 (`agent-plans/2026-12-30-exact-offset-of-a-cut.md`), which must cover it.
+**STATUS — OPEN, in work on its own branch.** The plan for AF-312 (`agent-plans/2026-12-30-exact-offset-of-a-cut.md`) does not cover it.
 
 ```aitna
 fn oct(a: Scalar, z: Scalar): Surface = polygon([(a - 0.3, -a), (a, 0.3 - a), (a, a - 0.3), (a - 0.3, a), (0.3 - a, a), (-a, a - 0.3), (-a, 0.3 - a), (0.3 - a, -a)]) |> move((0, 0, z))
@@ -8693,3 +8699,43 @@ joint or param a line moves, so `animate swing` and `animate a` are one motion w
 `animate` is legal as before: the line replaces the loop of the `spin`. The rule reads one shape, so the lines of an instance do not
 count for its host. No program of the corpus had two lines. Two motions of one joint need two clips,
 and a program cannot name its clips yet.
+
+## AF-475 — `--params` does not take the name of an option when the param is a number
+
+**Kind:** a missing spelling and two bad messages · both kernels · found with a large model (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** With `param size: index in <small, large> = small`, the call `--params '{"size": "large"}'` stopped with
+`bad rat "large"`. A pick of a colour took the name already.
+
+**The repair.** `picks::prepare` puts the number of the option in the place of its name, in both kernels. Each command and the editor come
+through it. A number and a rational text (`"1/3"`) stay legal. A wrong name lists the names, and `--params 'size=large'` says that the
+option takes JSON, with an example. `aitna/test_picks.py` holds it: `LAWS` and `VALUES`.
+
+## AF-481 — a clip compiles the model for each key when a `fn` of the shape reads its clock, or when an instance is a mirror image
+
+**Kind:** speed · the Rust exporter and the live view · found with a large model (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** One compile gives the joints at all keys where the channel reaches DOFs and arguments of instances alone
+(`dof_reach::dof_only`). Four things that change no more than this refused it:
+
+- **A `fn` inside the shape that reads the clock.** `fn side_at(x: Scalar): Scalar = x + 0.3 * a`, where `a` is a `let` of the clock, was a
+  refusal as such. Now a CALL of it is a read of the clock, and the place of the call decides, as for a `let` (`dof_reach::Reads`).
+- **A constant that is no number in a value of the clock**: `pin_z(t) - shoulder.z`, where `shoulder` is a vector. What reads no param is the
+  same at each value, whatever it is. A component of a vector that reads the clock is arithmetic too: `(t, 0, 2 * t).x`.
+- **A rigid pose that the channel changes**, `cube(0.1) |> rotx(tilt)`. No joint rest reads the place of a part, so the joints need one
+  compile, unless something reads that place: a `to:`, a `by:`, an `attach`, a surface on the part (`dof_reach::place_unread`).
+- **`arm(bend: b) |> scale((-1, 1, 1))`**, the other side of a machine, and an instance that a `let` holds. The compile for the joints alone
+  kept each part of such a shape. A `scale` is a matrix that no geometry decides, so the shape loses its parts now. `align` and
+  `rotate(…, about: center)` measure the instance, and it stays complete there.
+
+| `aitna export glb --keys 192`, a machine with two arms | Compiles before | After |
+|---|---|---|
+| joints alone, a mirrored arm, a `fn` that reads the clock | 197 | 2 |
+| and a mount that the clock turns with `rotx` | 588 | 394 |
+
+**A blocker that is real** (a comparison: `(t < 0.4) * t`) still needs a compile for each key. Before, each of them had the full shape. Now
+it has the parts that a joint needs and no more, after the same comparisons with full compiles. `--timings` counts them:
+`joint_rests.reduced`.
+
+**Left.** A part that the channel moves with no joint needs a compile for each key and one between each two keys. The compile has only the
+parts that move. One compile could give those poses at all keys too, because each is a matrix of the arguments of `move` and `rotx`.

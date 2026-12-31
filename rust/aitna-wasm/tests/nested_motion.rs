@@ -321,3 +321,44 @@ fn a_clock_with_a_value_is_still_a_channel() {
     let row = &serde_json::from_str::<Value>(&wire).unwrap()["copies"]["channels"][0];
     assert_eq!((&row["name"], &row["period"]), (&"c::j".into(), &2.0.into()));
 }
+
+/// One wheel turns by its own clock, and the other one by a `fn` that reads the clock of the
+/// clip (AF-448, AF-481). Each moves as it does in a model without the other: the reduced
+/// shape of one channel leaves out nothing that the other one moves.
+#[test]
+fn a_copy_with_its_own_clock_stands_beside_one_that_the_clip_drives() {
+    let src = |left: &str, line: &str| {
+        format!(
+            "wheel = shape {{
+  param turn: ratio in 0..1 = 0
+  part rim = cyl(0.2, 0.05)
+  part mark = cube(0.05) |> move((0.2 + 0.1 * turn, 0, 0))
+  joint spin = hinge rim to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> r = turn
+  animate turn loop period: 4
+}}
+cart = shape {{
+  param t: ratio in 0..1 = 0
+  let a: Scalar = min(max(t / 0.4, 0), 1)
+  fn side_at(x: Scalar): Scalar = x + 0.3 * a
+  part body = cube(0.5)
+  {left}
+  part right = wheel(turn: side_at(0.2)) |> move((0.5, 0, 0))
+  part lid = cube(0.1) |> move((0, 0, 0.5))
+  joint lift = hinge lid to:(axis(segment((0, 0, 0.5), (0, 1, 0.5)))) -> t = side_at(0.2)
+  {line}
+}}
+"
+        )
+    };
+    let (wheel, clip) = ("part left = wheel() |> scale((-1, 1, 1)) |> move((-0.5, 0, 0))", "animate t loop period: 4");
+    let both = tracks(&src(wheel, clip), "{}").0;
+    let names: Vec<&str> = both.keys().map(String::as_str).collect();
+    assert_eq!(
+        names,
+        ["left::spin.rotation", "left__mark__motion.translation", "lift.rotation", "right::spin.rotation", "right__mark__motion.translation"]
+    );
+    let mut each = tracks(&src(wheel, ""), "{}").0;
+    each.extend(tracks(&src("", clip), "{}").0);
+    let differ: Vec<_> = both.keys().filter(|k| each.get(*k) != both.get(*k)).collect();
+    assert!(differ.is_empty() && each.len() == both.len(), "{differ:?}");
+}
