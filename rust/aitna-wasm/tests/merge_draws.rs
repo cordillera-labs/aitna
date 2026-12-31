@@ -215,7 +215,7 @@ fn same_soup(a: &Glb, b: &Glb, pose: Option<(usize, usize)>, what: &str) {
 }
 
 /// Two draws that move together, have one look and, at `parts`, one name are the copies of a
-/// large mesh, or they are transparent.
+/// large mesh, or they are transparent. A mesh with morph targets stays alone.
 fn nothing_left(g: &Glb, level: MergeLevel, shared: usize, what: &str) {
     let mut parent: Vec<Option<usize>> = vec![None; list(&g.doc, "nodes").len()];
     for (i, n) in list(&g.doc, "nodes").iter().enumerate() {
@@ -224,7 +224,7 @@ fn nothing_left(g: &Glb, level: MergeLevel, shared: usize, what: &str) {
     let mut groups: BTreeMap<_, Vec<String>> = BTreeMap::new();
     for (i, p) in g.draws() {
         let look = g.look(&p["material"]);
-        if look.contains("BLEND") || look.contains("transmission") {
+        if look.contains("BLEND") || look.contains("transmission") || !p["targets"].is_null() {
             continue;
         }
         // no name of these programs is a number
@@ -412,6 +412,47 @@ s = shape {
     let (plain, [parts, all]) = laws(src, "s.aitna", None);
     assert_eq!(list(&plain.doc, "materials").len(), 3);
     assert_eq!([materials(&parts), materials(&all)], [["aitna_default", "plain"], ["aitna_default", "plain"]]);
+}
+
+/// A mesh with morph targets has weights of its own, so it stays a draw of its own.
+#[test]
+fn a_part_whose_size_moves_merges_with_nothing() {
+    let src = "
+let skin: Material = material(base_colour: (0.7, 0.4, 0.3))
+s = shape {
+  param flex: ratio in 0..1 = 0
+  part belly = cyl(0.03 + 0.01 * flex, 0.2)
+  part pegs = linear(count: 3, offset: (0.2, 0, 0)) of { cube(0.05) } |> move((0, 1, 0))
+  part plate = cube(0.1) |> move((0, 2, 0))
+  finish belly with: skin
+  finish pegs with: skin
+  finish plate with: skin
+  animate flex pingpong period: 2
+}
+";
+    let (plain, [parts, all]) = laws(src, "s.aitna", None);
+    // the name of the node, its weights at rest, the offsets of each target, and the keys
+    let morphs = |g: &Glb| -> Vec<(Value, Value, Vec<Vec<Vec<f64>>>, Vec<Vec<f64>>)> {
+        let clips = list(&g.doc, "animations").iter();
+        let channels = clips.flat_map(|a| list(a, "channels").iter().map(move |c| (a, c)));
+        channels
+            .filter(|(_, c)| c["target"]["path"] == "weights")
+            .map(|(a, c)| {
+                let n = &g.doc["nodes"][at(&c["target"]["node"])];
+                let mesh = &g.doc["meshes"][at(&n["mesh"])];
+                let targets = list(&mesh["primitives"][0], "targets").iter();
+                let targets = targets.map(|t| g.rows(&t["POSITION"])).collect();
+                let keys = g.rows(&a["samplers"][at(&c["sampler"])]["output"]);
+                (n["name"].clone(), mesh["weights"].clone(), targets, keys)
+            })
+            .collect()
+    };
+    let had = morphs(&plain);
+    assert!(had.len() == 1 && had[0].0 == "belly" && !had[0].2.is_empty(), "{had:?}");
+    for m in [&parts, &all] {
+        assert_eq!(had, morphs(&open(&m.glb)));
+    }
+    assert_eq!(all.draws[1], 2, "`belly`, and one mesh of the others");
 }
 
 /// The text of an id cannot say if `2` is the number of a copy or a part of the name.
