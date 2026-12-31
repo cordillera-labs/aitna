@@ -438,7 +438,9 @@ impl Out<'_> {
             // a mirror turns the front of a triangle to the back
             let mirrored = place.linear_det() < 0.0;
             if mirrored {
-                corners.chunks_exact_mut(3).for_each(|t| t.swap(1, 2));
+                for t in corners.as_chunks_mut::<3>().0 {
+                    t.swap(1, 2);
+                }
             }
             let still = place.m == Mat4::IDENT.m;
             let inverse = place.inverse();
@@ -581,9 +583,10 @@ fn elements<'a>(
 /// The values of an accessor that [`plain`] accepted.
 fn read_vectors<const N: usize>(doc: &Value, bin: &[u8], at: &Value) -> Vec<[f32; N]> {
     let bytes = elements(doc, bin, at, N, FLOAT).map_or(&[][..], |e| e.0);
-    let word = |b: &[u8]| f32::from_le_bytes([b[0], b[1], b[2], b[3]]);
-    let row = |b: &[u8]| std::array::from_fn(|k| word(&b[4 * k..]));
-    bytes.chunks_exact(4 * N).map(row).collect()
+    let words: Vec<f32> = (bytes.as_chunks::<4>().0.iter())
+        .map(|b| f32::from_le_bytes(*b))
+        .collect();
+    words.as_chunks::<N>().0.to_vec()
 }
 
 fn read_indices(doc: &Value, bin: &[u8], at: &Value) -> Vec<usize> {
