@@ -431,7 +431,10 @@ planar on s normal:(v)        : Solid{Faces} → Surface{Planar,OneSided,Edges} 
       `normal:` does not take it. The realizer reads that from the exact normals too. A hull
       of curved operands and a soft blend (`smoothmin`, a weld with a fillet) have no exact
       normals, so there each facet is a face. A filter that takes no face is `E-ARG` at build
-      time. A `finish` reads each facet within 33°.
+      time. A `finish` takes each flat face within 33°, and a curved face WHOLE when it looks
+      along v somewhere, within 33° too. The nearest place must not be only the seam where the
+      face goes on smoothly into another one, so a rounded edge is not taken with the flat face
+      beside it. The band of a cut along one smooth rim is one face.
 faces from X                  : X:Solid → Group(Surface{OneSided,Edges})        (provenance; curved ok)
     † X is a NAMED bound operand (slab ∖ notch → faces from notch), not an inline op.
       A face that `bevel` or `round` makes belongs to the operand whose edge it replaces.
