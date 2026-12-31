@@ -1,0 +1,7 @@
+# A plate that is wider than its recess and level with the rim. The recess is a boolean,
+# so the rim lies in float32(1/10); the plate has no boolean, so its top lies in 1/10.
+# Both faces look up in the plane z = 1/10, and they share two strips of 0.05 x 0.5.
+recess_plate = shape {
+  part base = cube((1, 1, 0.2)) ∖ (cube((0.5, 0.5, 0.2)) |> move((0, 0, 0.1)))
+  part plate = cube((0.6, 0.5, 0.1)) |> move((0, 0, 0.05))
+}
