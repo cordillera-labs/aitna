@@ -93,8 +93,8 @@ python3 -m aitna.test_naming_law  # "a name does not change the result", a seede
                                   # Python half; `cargo test -p aitna-cli --test
                                   # naming_law_gate` runs the Rust half. By hand,
                                   # after a change to how a kernel reads arguments:
-python3 -m aitna.test_naming_law --full          # every site, ~4 min
-python3 -m aitna.test_naming_law --rust --full   # ~35 s, release AITNA_RUST_BIN
+python3 -m aitna.test_naming_law --full          # every site, ~25 min on 4 cores and 6 GB: not two at once
+python3 -m aitna.test_naming_law --rust --full   # ~7 min, release AITNA_RUST_BIN
 
 python3 -m aitna.test_picks --update   # after a change to `picks.py` (a param that picks a
                                   # named thing): it writes the cases that
