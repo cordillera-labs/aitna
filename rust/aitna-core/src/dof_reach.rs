@@ -846,7 +846,8 @@ fn tainted_params<'p>(
             let before = names.len();
             for st in body {
                 let bound = match &st.kind {
-                    StmtKind::Named { name, .. } | StmtKind::Fn { name, .. } => name,
+                    // the default of a param can read another param
+                    StmtKind::Named { name, .. } | StmtKind::Fn { name, .. } | StmtKind::Param { name, .. } => name,
                     _ => continue,
                 };
                 let mut yes = false;

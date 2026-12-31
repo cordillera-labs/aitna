@@ -669,6 +669,30 @@ fn a_nested_shape_keeps_what_the_compile_is_read_for() {
     assert_eq!(slim(moved, false), all);
 }
 
+/// The default of a param can read another param, and the channel goes on into a deeper shape
+/// through it: `gun(size: 1 + a)` moves `flex`, and `flex` moves the barrel.
+#[test]
+fn a_default_carries_the_channel_into_a_deeper_shape() {
+    let src = "barrel = shape {\n  param f: ratio in 0..4 = 0\n  part pipe = cube(0.1)\n  part still = cube(0.3)\n  \
+               part grow = cube(0.1 + f)\n  joint kick = hinge pipe to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> k = f\n}\n\
+               gun = shape {\n  param size: ratio in 0..4 = 1\n  param flex: ratio in 0..4 = size / 2\n  \
+               part one = barrel(f: flex)\n}\n\
+               s = shape {\n  param a: ratio in 0..1 = 0\n  part other = cube(1)\n  part arm = gun(size: 1 + a)\n}\n";
+    let prog = prog_of(src);
+    let (body, r) = (shape_of(&prog, "s"), Resolver::default());
+    let parts = parts_only(body, &prog, None, &r, &["a"]).expect("`other` goes");
+    assert_eq!(parts_of(&parts, "barrel"), ["pipe", "grow"]);
+    let slim = joints_only(body, &prog, None, &r, &["a"]).expect("`other` goes");
+    assert_eq!(parts_of(&slim, "barrel"), ["pipe"]);
+    let values = inside(&serde_json::json!({ "domain": [0.0, 1.0] }), &probe_values());
+    let a = Asset { shape: "s", body, src, prog: &prog, dir: None, params: Params::new(), resolver: None };
+    let b = Asset { body: &slim.body, prog: &slim.program, params: Params::new(), resolver: Some(&slim.resolver), ..a };
+    let full = a.full("a", &values);
+    assert_eq!(b.sampled("a", &values).0, full);
+    let moves: std::collections::BTreeSet<u64> = full.unwrap().iter().flat_map(|m| m.values().copied()).collect();
+    assert!(moves.len() > 3, "the kick follows the channel");
+}
+
 /// The shape of an imported file loses its parts in the same way, and the file on the disk
 /// stays as it is. An import with no `as` has the name of its file (AF-468).
 #[test]
