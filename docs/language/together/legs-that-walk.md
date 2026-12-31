@@ -75,7 +75,7 @@ part legs = place(ring(count: 6, radius: 0.08)) of { i: index -> leg(gait: clock
 ## Mistakes
 
 ```aitna wrong
-part foot = sphere(0.02 + 0.01 * clock)                                # E-ANIM: the clock can move a part and not change its mesh
+part foot = sphere(0.03) ∪ cube(0.02 + 0.01 * clock)                   # E-ANIM: a piece of a `∪` cannot change its size in a clip; make it a part
 part more = map(ring(count: 6, radius: 0.1)) of { leg() }              # E-INSTANCE: a ring needs `place(…)`; `map` takes a count
 part ring_of_legs = place(ring(count: 5, radius: 0.1)) of { i: index -> leg(gait: clock + i * pi) }   # W-PHASE-SEAM: five half turns do not close; use an even count
 ```

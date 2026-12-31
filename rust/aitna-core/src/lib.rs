@@ -132,6 +132,7 @@ pub mod seeds;
 pub mod select;
 pub mod sem;
 pub mod shade;
+pub mod shape_motion;
 pub mod shader;
 mod signature_table;
 mod signcall;

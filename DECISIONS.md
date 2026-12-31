@@ -98,8 +98,8 @@ freeze the contract and guard its two seams instead:
 > **Amended 2026-12-29:** a rule of the GLB target, not of the language. See "The checker
 > takes a target; GLB is the default and the primary one".
 
-Animated params may feed ONLY rigid transforms / material channels — meshes NEVER
-rebuild during animation. Consequence: static meshes + a rig manifest wire over
+Animated params may feed ONLY rigid transforms / material channels, and since 2026-12-29 a size
+that keeps the triangles (`vocab.RESIZES`) — meshes NEVER rebuild during animation. Consequence: static meshes + a rig manifest wire over
 once, and the client drives joints with ZERO Blender round-trips; only a
 geometry-hash change forces a rebuild. This is why the whole web-IDE pose loop can
 run client-side. (The frame law is now a pure pose function `aitna/rigmath.py`,
@@ -130,11 +130,17 @@ is the value of the build. `part_motion::frame` finds one rigid frame `B` for ea
 The outer node of the part has the tracks of `T`, `R` and `S`. The mesh node below it has `B⁻¹`.
 The vertices do not change.
 
-`W-ANIM-GEOM` reports a channel that no such frame carries, with the reason and the parts: another
-shape, a shear, a size of 0 at rest, a moving joint axis. It is a warning and not the error for a
-lost part. `W-SEAT-DROPPED` is a warning for the same reason: the part IS in the file, at the place
-of the build. Only its motion is absent. The Blender export skips all of these channels with a
-note, and a Blender render builds the mesh for each frame.
+A change of the SHAPE is morph targets (`shape_motion.rs`, built 2026-12-29). The core of the part
+is built at the keys, in the frame of the mesh at rest, so the node keeps the motion `D(v)` and the
+two compose. The targets are the principal directions of the offsets of the vertices. The export adds
+targets, and keys for their weights, until the largest distance from the exact form is inside 1e-4 of
+the size of the part. A profile has a largest number of targets: 4 for `generic`, from the eight
+morphed attributes that glTF 2.0 asks of each client (position and normal for each target).
+
+`E-ANIM-TARGET` stops an export that cannot show a motion: a distance over that limit, a shear, other
+triangles, a size of 0 at rest, a moving joint axis. `--force` writes the file and says it. The live
+view builds the model again for such a channel, and there the row is `W-ANIM-GEOM`. The Blender export
+skips all of these channels with a note, and a Blender render builds the mesh for each frame.
 
 ## Language decisions owned by spec/ (pointers)
 

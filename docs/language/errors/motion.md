@@ -32,7 +32,7 @@ animate pitch over 0..0.8 pingpong period: 2                            # I-ANIM
 joint tip = hinge base to: (axis((1, 0, 0))) -> sweep_angle: angle in 0..0.1 rest: 0   # I-ANIM-NAME: `animate sweep_angle` plays the `param`; give this value a name of its own
 animate pitch pingpong                                                  # W-ANIM-PERIOD: give the time, `period: 2`
 animate base loop period: 1                                             # E-NAME: animate a joint or a `param`, not a part
-part bad = cyl(0.1 + sweep_angle, 0.01)                                 # E-ANIM: a size cannot follow a moving `param`
+part bad = cube(0.3) ∖ cyl(0.1 + 0.01 * sweep_angle, 1)                # E-ANIM: a piece of a `∖` cannot change its size in a clip
 ```
 
 ## Nothing moves
@@ -53,9 +53,10 @@ fan = shape {
 }
 ```
 
-- **`W-ANIM-GEOM`**: the motion changes the form of the part, for example one piece of a `∖`. A GLB clip moves, turns or scales whole parts only.
+- **`E-ANIM`**: the motion moves one piece of a `∖`, and a GLB clip cannot show that. A clip moves, turns or scales whole parts, or it changes [a size](../motion/moving-size.md).
+- **`E-ANIM-TARGET`**: the export measured the clip, and it is too far from the exact form. The message gives the part and the distance.
 
-```aitna wrong W-ANIM-GEOM
+```aitna wrong E-ANIM
 param open_by: distance in 0..0.03 = 0.01
 part box_with_slot = cube(0.1) ∖ (cube((0.02, 0.2, 0.2)) |> move((open_by, 0, 0))) |> move((0.5, 0, 0))   # make the moving piece a part
 animate open_by pingpong period: 2

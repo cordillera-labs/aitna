@@ -1,7 +1,34 @@
 # millipede_drone — segmented maintenance crawler.
-# ONE gait phase drives EVERY leg through a single function: each leg pair reads
+# ONE gait phase drives EVERY leg through a single sub-shape: each leg reads
 # the same lift/swing curve of (gait + its own offset along the body), so a
 # travelling wave ripples down the rows. No per-leg motion is hand-authored.
+# Each leg has two JOINTS, so a GLB carries the walk: a limb that turns inside
+# one part with the other limbs is a change of the shape of that part.
+
+# ---- one leg as a function of its gait phase ----
+# `side` is +1 for a right leg, to +X from the centre of its hip, and -1 for a left one.
+# It is threaded by hand; `millipede_declared` makes the sides with `mirror`.
+leg = shape {
+  param phase: angle = 0
+  param side: scale = 1
+  param reach: length in 0.04..0.14 = 0.09
+  param drop: length in 0.05..0.12 = 0.084  # how far the foot is below the hip
+  # travelling-wave gait: lift (vertical power/recovery stroke) and swing
+  # (fore/aft reach) are the SAME trig of one phase, 90° apart.
+  # a simple two-bone limb: thigh up and out to the knee, shin down to a foot.
+  let knee: Vec3 = (side * 0.55 * reach, 0, 0.3 * drop)
+  let ankle: Vec3 = (side * reach, 0, -drop)
+  let bones: Solid = sweep(disc(0.01)) along (polyline([(0, 0, 0), knee, ankle]))
+  let foot: Solid = sphere(0.014) |> move(ankle)
+  part hip = sphere(0.024)  # it carries the limb
+  part limb = bones ∪ foot
+  # `side` turns the left foot the other way, so both feet of a pair push back together.
+  # lift turns the hip about the travel axis (Y), and the limb swings fore/aft
+  # about the axis of the hip (Z), so the lift carries the swing.
+  joint lift = hinge hip to:(axis(segment((0, -0.02, 0), (0, 0.02, 0)))) -> lift_angle = side * 0.5 * sin(phase)
+  joint swing = hinge limb on lift to:(axis(segment((0, 0, -0.02), (0, 0, 0.02)))) -> swing_angle = side * 0.4 * cos(phase)
+}
+
 millipede_drone = shape {
   # ---- build DOF (baked at build; set per instance) ----
   param segments: count in <8, 10, 12> = 10  # number of body segments / leg pairs
@@ -18,46 +45,18 @@ millipede_drone = shape {
   # exporter sweeps over time. This single value drives the whole creature.
   param gait: angle in 0..tau = 0
   animate gait loop period: 1.6  # one continuous turn per gait cycle
-  # ---- the leg as a FUNCTION of (gait phase) for ONE side ----
-  # side = +1 (right) or -1 (left). The leg is modelled around its own origin so a
-  # pose frame can place it; the gait drives only RIGID transforms (rotx/rotz),
-  # never a geometry dimension (that would be E-ANIM).
-  fn leg(local_phase: angle, side: scale): Solid = { 
-  # travelling-wave gait: lift (vertical power/recovery stroke) and swing
-  # (fore/aft reach) are the SAME trig of one phase, 90° apart.
-  let lift: angle = 0.5 * sin(local_phase)  # knee raise this frame
-  let swing: angle = 0.4 * cos(local_phase)  # fore/aft sweep this frame
-  # a simple two-bone limb: thigh out to the side, shin angling down to a foot.
-  let thigh: Solid = cyl(0.012, leg_len) |> roty(side * pi / 2)  # lies along ±X
-  let shin: Solid = cyl(0.01, leg_len * 0.8) |> roty(side * pi / 2) |> move((side * leg_len, 0, -leg_len * 0.6))
-  let foot: Solid = sphere(0.014) |> move((side * (leg_len + 0.01), 0, -leg_len * 0.6))
-  let limb: Solid = thigh ∪ shin ∪ foot
-  # animated pose: swing rotates the whole limb fore/aft about the vertical (Z), and
-  # `side` turns the left foot the other way, so both feet push the body forward;
-  # lift rotates it up about the travel axis (Y). Both are pure rotations driven
-  # by the gait-derived angles → legal runtime channel feed.
-  result limb |> rotz(side * swing) |> roty(side * lift)
-}
-  # one leg PAIR (left + right) as a function of phase, kept as a Group.
-  fn leg_pair(local_phase: angle): Group = { 
-  let right: Solid = leg(local_phase, 1)
-  let left: Solid = leg(local_phase, -1)
-  result group([right, left])
-}
   # ---- the body: a chain of beveled segments along +Y ----
   let segment_body: Solid = cyl(body_r, segment_gap * 0.9) |> rotx(pi / 2) |> bevel(0.01)
   #                         ^ rotx so the cylinder axis lies along +Y (the body run)
   part spine = (linear(count: segments, offset: (0, segment_gap, 0)) of { segment_body }) |> move((0, -body_length / 2, 0))  # centre the chain on origin
   # ---- the legs: MANY pairs, ONE driver, phase OFFSET per segment ----
   # `map count:… of { i -> … }` is the per-instance derivation pattern: every
-  # pair gets gait + i*phase_step, so a wave passes down the body. The single
-  # `gait` channel animates all of them; no pair has its own DOF.
-  part legs = map(count: segments) of { i: index -> 
-  let segment_phase: angle = gait + i * phase_step
-  let pair: Group = leg_pair(segment_phase)
-  # place this pair at its segment's position along the centred body
-  result pair |> move((0, -body_length / 2 + i * segment_gap, 0))
-}
+  # leg gets gait + i*phase_step, so a wave passes down the body. The single
+  # `gait` channel drives the two joints of each leg; no leg has its own DOF.
+  let hip_x: distance = body_r + 0.012  # the ball is half in the side of the body
+  fn station(i: index): distance = -body_length / 2 + i * segment_gap
+  part right_legs = map(count: segments) of { i: index -> leg(phase: gait + i * phase_step, reach: 0.6 * leg_len, drop: 0.6 * leg_len) |> move((hip_x, station(i), 0)) }
+  part left_legs = map(count: segments) of { i: index -> leg(phase: gait + i * phase_step, side: -1, reach: 0.6 * leg_len, drop: 0.6 * leg_len) |> move((-hip_x, station(i), 0)) }
   # ---- head: blunt sensor cap + two forward antennae (insectoid menace) ----
   let antenna: Solid = cyl(0.006, 0.12) |> rotx(pi / 2) |> roty(deg(20))
   part head = (sphere(body_r * 1.3) |> move((0, body_length / 2 + 0.04, 0))) ∪ (antenna |> move((0.03, body_length / 2 + 0.06, 0.02))) ∪ (antenna |> rotz(deg(-40)) |> move((-0.03, body_length / 2 + 0.06, 0.02)))
