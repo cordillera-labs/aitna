@@ -187,6 +187,8 @@ hides: the worst of up to 10 views, from 0° to 84° off the normal, with a near
   views. With a `MASK` lower mark it is there in all 8, in both. `MASK` for all is safe also, but thin lines break when the mark is
   20 pixels wide, and the mark is almost gone at 8.
 
+A colour mask and the own decals of an engine wait: see [DEFERRED](../DEFERRED.md), "Exports for one engine".
+
 Open: Q6, an option for the view distance. It is 20 m, RULED 2026-12-31. Q7, a mark over a seam of a moving group:
 a mark has ONE host part today, so the case does not exist until a mark can span parts.
 
