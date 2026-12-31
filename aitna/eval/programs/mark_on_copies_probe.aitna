@@ -8,7 +8,7 @@ let blue = material(base_colour: (0.05, 0.15, 0.6))
 
 wing = shape {
   part panel = cube((0.3, 0.2, 0.02))
-  part tip = cyl(0.04, 0.1) |> move((0.19, 0, 0))
+  part tip = cyl(0.04, 0.1) |> move((0.1, 0, -0.06))
 }
 
 lamp = shape {
@@ -23,7 +23,7 @@ stand = shape {
 
 mark_on_copies_probe = shape {
   part body = cube((0.12, 0.5, 0.1))
-  part wings = mirror(normal: (1, 0, 0)) of { wing() |> rotz(15°) |> move((0.22, 0, 0)) }
+  part wings = mirror(normal: (1, 0, 0)) of { wing() |> rotz(15°) |> move((0.24, 0, 0)) }
   part back = wing() |> rotz(90°) |> move((0, 0.42, 0))
   part plate = cube((0.3, 0.3, 0.02)) |> move((0.35, 0.42, 0))
   part side = stand() |> rotz(30°) |> move((-0.5, 0.45, 0))

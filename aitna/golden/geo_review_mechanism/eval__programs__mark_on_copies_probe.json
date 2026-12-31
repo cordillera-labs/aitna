@@ -20,7 +20,7 @@
     "wings__1__panel",
     "wings__1__tip"
   ],
-  "pieces": 11,
+  "pieces": 9,
   "rel": "aitna/eval/programs/mark_on_copies_probe.aitna",
   "shape": "mark_on_copies_probe",
   "tier": "mechanism"

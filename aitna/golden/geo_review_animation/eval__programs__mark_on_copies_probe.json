@@ -3,16 +3,8 @@
     {
       "code": "I-LOOSE",
       "parts": [
-        "body",
-        "wings__0__panel"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "body",
-        "wings__1__panel"
+        "back__panel",
+        "back__tip"
       ],
       "suppressed": false
     },
@@ -27,22 +19,39 @@
     {
       "code": "I-LOOSE",
       "parts": [
+        "side__arms__0__panel",
+        "side__arms__0__tip"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
         "side__arms__1__panel",
         "side__arms__1__tip"
       ],
       "suppressed": false
     },
     {
-      "code": "W-FLOAT",
+      "code": "I-LOOSE",
       "parts": [
-        "back__panel"
+        "wings__0__panel",
+        "wings__0__tip"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "wings__1__panel",
+        "wings__1__tip"
       ],
       "suppressed": false
     },
     {
       "code": "W-FLOAT",
       "parts": [
-        "back__tip"
+        "body"
       ],
       "suppressed": false
     },
@@ -56,58 +65,7 @@
     {
       "code": "W-FLOAT",
       "parts": [
-        "side__arms__0__panel"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-FLOAT",
-      "parts": [
-        "side__arms__0__tip"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-FLOAT",
-      "parts": [
-        "wings__0__tip"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-FLOAT",
-      "parts": [
-        "wings__1__tip"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-OVERLAP",
-      "pairs": [
-        [
-          "body",
-          "wings__0__panel",
-          0.0107708
-        ]
-      ],
-      "parts": [
-        "body",
-        "wings__0__panel"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-OVERLAP",
-      "pairs": [
-        [
-          "body",
-          "wings__1__panel",
-          0.0107708
-        ]
-      ],
-      "parts": [
-        "body",
-        "wings__1__panel"
+        "side__post"
       ],
       "suppressed": false
     }
@@ -132,7 +90,7 @@
     "wings__1__panel",
     "wings__1__tip"
   ],
-  "pieces": 11,
+  "pieces": 9,
   "rel": "aitna/eval/programs/mark_on_copies_probe.aitna",
   "shape": "mark_on_copies_probe",
   "tier": "animation"

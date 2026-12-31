@@ -91,7 +91,7 @@
           }
         },
         {
-          "area": 0.035139217,
+          "area": 0.0351392131,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -111,7 +111,7 @@
           }
         }
       ],
-      "total_area": 0.035139217
+      "total_area": 0.0351392131
     },
     "body": {
       "slots": [
@@ -421,7 +421,7 @@
           }
         },
         {
-          "area": 0.0351392157,
+          "area": 0.0351392078,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -441,7 +441,7 @@
           }
         }
       ],
-      "total_area": 0.0351392157
+      "total_area": 0.0351392078
     },
     "side__arms__1__panel": {
       "slots": [
@@ -531,7 +531,7 @@
           }
         },
         {
-          "area": 0.0351392177,
+          "area": 0.0351392186,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -551,7 +551,7 @@
           }
         }
       ],
-      "total_area": 0.0351392177
+      "total_area": 0.0351392186
     },
     "side__post": {
       "slots": [
@@ -621,8 +621,8 @@
           }
         },
         {
-          "area": 0.08,
-          "area_fraction": 0.571428578,
+          "area": 0.0800000037,
+          "area_fraction": 0.571428585,
           "name": "aitna_finish",
           "pbr": {
             "alpha": 1.0,
@@ -641,8 +641,8 @@
           }
         },
         {
-          "area": 0.0599999985,
-          "area_fraction": 0.428571422,
+          "area": 0.0599999995,
+          "area_fraction": 0.428571415,
           "name": "aitna_decal",
           "pbr": {
             "alpha": 1.0,
@@ -661,7 +661,7 @@
           }
         }
       ],
-      "total_area": 0.139999999
+      "total_area": 0.140000003
     },
     "wings__0__tip": {
       "slots": [
@@ -686,8 +686,8 @@
           }
         },
         {
-          "area": 0.0100244106,
-          "area_fraction": 0.285277051,
+          "area": 0.0100244129,
+          "area_fraction": 0.285277071,
           "name": "aitna_finish",
           "pbr": {
             "alpha": 1.0,
@@ -706,8 +706,8 @@
           }
         },
         {
-          "area": 0.0251148009,
-          "area_fraction": 0.714722949,
+          "area": 0.0251148041,
+          "area_fraction": 0.714722929,
           "name": "aitna_decal.004",
           "pbr": {
             "alpha": 1.0,
@@ -726,7 +726,7 @@
           }
         }
       ],
-      "total_area": 0.0351392115
+      "total_area": 0.035139217
     },
     "wings__1__panel": {
       "slots": [
@@ -751,8 +751,8 @@
           }
         },
         {
-          "area": 0.08,
-          "area_fraction": 0.571428578,
+          "area": 0.0800000037,
+          "area_fraction": 0.571428585,
           "name": "aitna_finish",
           "pbr": {
             "alpha": 1.0,
@@ -771,8 +771,8 @@
           }
         },
         {
-          "area": 0.0599999985,
-          "area_fraction": 0.428571422,
+          "area": 0.0599999995,
+          "area_fraction": 0.428571415,
           "name": "aitna_decal.001",
           "pbr": {
             "alpha": 1.0,
@@ -791,7 +791,7 @@
           }
         }
       ],
-      "total_area": 0.139999999
+      "total_area": 0.140000003
     },
     "wings__1__tip": {
       "slots": [
@@ -816,8 +816,8 @@
           }
         },
         {
-          "area": 0.0100244104,
-          "area_fraction": 0.285277045,
+          "area": 0.0100244133,
+          "area_fraction": 0.285277079,
           "name": "aitna_finish",
           "pbr": {
             "alpha": 1.0,
@@ -836,8 +836,8 @@
           }
         },
         {
-          "area": 0.0251148009,
-          "area_fraction": 0.714722955,
+          "area": 0.0251148041,
+          "area_fraction": 0.714722921,
           "name": "aitna_decal.005",
           "pbr": {
             "alpha": 1.0,
@@ -856,7 +856,7 @@
           }
         }
       ],
-      "total_area": 0.0351392113
+      "total_area": 0.0351392173
     }
   },
   "shape": "mark_on_copies_probe"
