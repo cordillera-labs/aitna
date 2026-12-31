@@ -8242,3 +8242,19 @@ body, and an unused variant is not there. A run also makes no rig manifest, beca
 | 30 nested shapes, 3 picks with 5 options each | 8.8 s | 0.45 s |
 
 `picks.rs::a_run_of_a_pick_holds_only_the_shapes_that_it_reads` counts the bodies. The Python checker keeps the complete program.
+
+## AF-467 — each instance of a shape copies each `fn` of its file
+
+**Kind:** speed · the Rust evaluator · found with a large model of nested shapes (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** An instance evaluates its shape in an environment of its own, and that environment held a copy of the
+body of each `fn` of the file. It copies a body at the first call now (`eval.rs::FileFns`). The IR of the corpus is the same.
+
+| 100 instances of a shape with one box, and `n` `fn`s at the file level that nobody calls | Before | After |
+|---|---|---|
+| n = 0 | 0.015 s | 0.016 s |
+| n = 100 | 0.175 s | 0.025 s |
+| n = 200 | 0.367 s | 0.035 s |
+| n = 400 | 0.747 s | 0.054 s |
+
+The times are those of `aitna compile`, with its check. A build does this for each value of a slider and for each key of a clip.
