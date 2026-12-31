@@ -1,0 +1,8 @@
+{
+  "baked": "1953c5f3b9737ec9:8b4176ab0b35447f452fe083e9fa6992e0266d7440621f13afdf57c11bc66716",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "8b4176ab0b35447f452fe083e9fa6992e0266d7440621f13afdf57c11bc66716",
+  "rel": "aitna/eval/programs/loader_arm.aitna"
+}

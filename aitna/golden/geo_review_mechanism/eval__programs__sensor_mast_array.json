@@ -2,27 +2,27 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.047049760387783655,
+      "depth": 0.0470498,
       "parts": [
         "lower_pod__head",
         "lower_pod__mount"
       ],
-      "rest": 0.017191291182341903,
+      "rest": 0.0171913,
       "suppressed": false
     },
     {
       "code": "W-CLASH",
-      "depth": 0.0631000923311629,
+      "depth": 0.0631001,
       "parts": [
         "lower_pod__head",
         "lower_pod__pan_base"
       ],
-      "rest": 0.027470349892000697,
+      "rest": 0.0274703,
       "suppressed": false
     },
     {
       "code": "W-CLASH",
-      "depth": 0.06028211005462949,
+      "depth": 0.0602821,
       "parts": [
         "lower_pod__head",
         "mast"
@@ -32,7 +32,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.0012872203797090135,
+      "depth": 0.00128722,
       "parts": [
         "lower_pod__pan_base",
         "mast"
@@ -42,7 +42,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.06028205308445981,
+      "depth": 0.0602821,
       "parts": [
         "mast",
         "upper_pod__head"
@@ -52,7 +52,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.0012871540680654068,
+      "depth": 0.00128715,
       "parts": [
         "mast",
         "upper_pod__pan_base"
@@ -62,22 +62,22 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.04705000039446879,
+      "depth": 0.04705,
       "parts": [
         "upper_pod__head",
         "upper_pod__mount"
       ],
-      "rest": 0.01719117182963314,
+      "rest": 0.0171912,
       "suppressed": false
     },
     {
       "code": "W-CLASH",
-      "depth": 0.06309988200866866,
+      "depth": 0.0630999,
       "parts": [
         "upper_pod__head",
         "upper_pod__pan_base"
       ],
-      "rest": 0.027470349892000697,
+      "rest": 0.0274703,
       "suppressed": false
     }
   ],

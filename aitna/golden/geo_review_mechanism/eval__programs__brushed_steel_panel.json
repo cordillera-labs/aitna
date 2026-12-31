@@ -2,7 +2,7 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.008000001354237452,
+      "depth": 0.008,
       "parts": [
         "buttons__0__cap",
         "plate"
@@ -12,7 +12,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.008000001354296052,
+      "depth": 0.008,
       "parts": [
         "buttons__1__cap",
         "plate"
@@ -22,7 +22,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.008000001354215984,
+      "depth": 0.008,
       "parts": [
         "buttons__2__cap",
         "plate"
@@ -32,7 +32,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.00800000135420189,
+      "depth": 0.008,
       "parts": [
         "buttons__3__cap",
         "plate"

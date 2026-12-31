@@ -2,7 +2,7 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.013629626063691516,
+      "depth": 0.0136296,
       "parts": [
         "body",
         "legs__0__0__strut"
@@ -12,7 +12,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.013629653289205774,
+      "depth": 0.0136297,
       "parts": [
         "body",
         "legs__0__1__strut"
@@ -22,7 +22,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.013629626063699662,
+      "depth": 0.0136296,
       "parts": [
         "body",
         "legs__1__0__strut"
@@ -32,7 +32,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.013629626063691516,
+      "depth": 0.0136296,
       "parts": [
         "body",
         "legs__1__1__strut"

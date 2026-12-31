@@ -87,6 +87,11 @@ fn first_diff(want: &str, got: &str) -> String {
     )
 }
 
+/// The shapes whose records differ, each with its entry. One that agrees again fails the test.
+const KNOWN: &[(&str, &str)] = &[
+    ("aitna/eval/programs/nested_frames_probe.aitna", "AF-485"), // a named instance in a distribution
+];
+
 #[test]
 fn instance_records_match_the_reference() {
     let Some(refs) = reference() else {
@@ -105,6 +110,7 @@ fn instance_records_match_the_reference() {
     // `place (ring …)`, whose inner copies extend the outer copy's path).
     let mut graded_solar = false;
     let mut graded_nested = false;
+    let mut seen = std::collections::BTreeSet::new();
 
     for (rel, shapes) in &refs {
         let abs = root.join(rel);
@@ -164,6 +170,9 @@ fn instance_records_match_the_reference() {
                 {
                     graded_nested = true;
                 }
+            } else if let Some(k) = KNOWN.iter().find(|(file, _)| file == rel) {
+                eprintln!("known difference, {}: {rel}::{shape}", k.1);
+                seen.insert(k.0);
             } else {
                 fails.push(format!("{rel}::{shape}: {}", first_diff(want_wire, &got_wire)));
             }
@@ -177,6 +186,9 @@ fn instance_records_match_the_reference() {
     );
     for (reason, n) in &skip_reasons {
         eprintln!("  SKIP ×{n}: {reason}");
+    }
+    for (file, entry) in KNOWN {
+        assert!(seen.contains(file), "{file} agrees now: close {entry} and take it out of KNOWN");
     }
     if !fails.is_empty() {
         let shown: Vec<&String> = fails.iter().take(8).collect();

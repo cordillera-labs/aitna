@@ -2,7 +2,7 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.013268541179537447,
+      "depth": 0.0132685,
       "parts": [
         "base__stem",
         "pod__collar"

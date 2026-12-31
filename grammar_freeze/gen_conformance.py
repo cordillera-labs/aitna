@@ -5,7 +5,7 @@ committed fixtures for the Rust port's conformance suite.
 
 Since the S4 corpus flip the corpus IS post-freeze, so this is no longer a twin
 PRODUCER (the old shape was `pre-freeze parse -> emit_postfreeze -> write`): for
-every corpus `.aitna` file it copies the source VERBATIM to
+every test program (`corpus.tested`: not the models of the gallery) it copies the source VERBATIM to
 `rust/aitna-core/tests/corpus/<slug>` and records the frozen-grammar
 (`grammar_peg`) accept/reject verdict in a `MANIFEST` of `<slug> <ACCEPT|REJECT>`
 lines. Plus the oracle's NEGATIVES (must reject) and BOUNDARY-accept cases
@@ -51,6 +51,7 @@ import os
 import sys
 
 from grammar_freeze import grammar_peg as G
+from grammar_freeze import corpus as programs
 from grammar_freeze.oracle import NEGATIVES, BOUNDARY
 
 OUT_DIR = os.path.join('rust', 'aitna-core', 'tests', 'corpus')
@@ -133,8 +134,8 @@ def main(argv: list[str] | None = None) -> int:
     created: list[str] = []
 
     # `aitna/environments/` is too large for the gates (its README)
-    files = sorted(f for f in glob.glob('aitna/**/*.aitna', recursive=True)
-                   if not f.startswith('aitna/environments/'))
+    files = programs.tested(sorted(f for f in glob.glob('aitna/**/*.aitna', recursive=True)
+                                   if not f.startswith('aitna/environments/')), everything=False)
     for path in files:
         name = slug(path)
         src = open(path).read()  # the corpus IS post-freeze: the twin is the source
