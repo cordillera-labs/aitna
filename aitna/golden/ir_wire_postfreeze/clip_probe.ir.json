@@ -1,0 +1,1490 @@
+{
+  "aitna_ir": 9,
+  "aitna_ir_minor": 0,
+  "anchors": [],
+  "channels": [
+    {
+      "domain": [
+        -0.6,
+        0.6
+      ],
+      "ease": null,
+      "mode": "pingpong",
+      "name": "turn",
+      "period": 3.0
+    },
+    {
+      "clip": "point",
+      "domain": [
+        0.0,
+        0.12
+      ],
+      "ease": "sine.inOut",
+      "mode": "once",
+      "name": "left_reach",
+      "period": 2.0
+    },
+    {
+      "clip": "point",
+      "domain": null,
+      "ease": null,
+      "mode": "pingpong",
+      "name": "bob",
+      "period": 0.8
+    },
+    {
+      "clip": "wave",
+      "domain": [
+        0.0,
+        0.072
+      ],
+      "ease": null,
+      "mode": "pingpong",
+      "name": "right_reach",
+      "period": 1.0
+    },
+    {
+      "clip": "wave",
+      "domain": [
+        0.0,
+        0.02
+      ],
+      "ease": null,
+      "mode": "loop",
+      "name": "bob",
+      "period": 2.0
+    },
+    {
+      "clip": "back",
+      "domain": [
+        0.12,
+        0.0
+      ],
+      "ease": null,
+      "mode": "once",
+      "name": "left_reach",
+      "period": 1.0
+    }
+  ],
+  "drivers": {},
+  "edges": [
+    {
+      "child": "turn",
+      "host_part": null,
+      "kind": "joint-parent",
+      "parent": null,
+      "part": "head"
+    },
+    {
+      "child": "left_reach",
+      "host_part": null,
+      "kind": "joint-parent",
+      "parent": null,
+      "part": "left_arm"
+    },
+    {
+      "child": "right_reach",
+      "host_part": null,
+      "kind": "joint-parent",
+      "parent": null,
+      "part": "right_arm"
+    },
+    {
+      "child": "head",
+      "host_part": null,
+      "kind": "part-owner",
+      "parent": "turn",
+      "part": "head"
+    },
+    {
+      "child": "left_arm",
+      "host_part": null,
+      "kind": "part-owner",
+      "parent": "left_reach",
+      "part": "left_arm"
+    },
+    {
+      "child": "right_arm",
+      "host_part": null,
+      "kind": "part-owner",
+      "parent": "right_reach",
+      "part": "right_arm"
+    },
+    {
+      "child": "tool::palm",
+      "host_part": "tool",
+      "kind": "instance-part",
+      "parent": "tool",
+      "part": "tool::palm"
+    },
+    {
+      "child": "tool::left_jaw",
+      "host_part": "tool",
+      "kind": "instance-part",
+      "parent": "tool",
+      "part": "tool::left_jaw"
+    },
+    {
+      "child": "tool::right_jaw",
+      "host_part": "tool",
+      "kind": "instance-part",
+      "parent": "tool",
+      "part": "tool::right_jaw"
+    },
+    {
+      "child": "tool::left_slide",
+      "host_part": "tool",
+      "kind": "joint-parent",
+      "parent": null,
+      "part": "tool::left_jaw"
+    },
+    {
+      "child": "tool::left_slide",
+      "host_part": "tool",
+      "kind": "instance-root-joint",
+      "parent": "tool",
+      "part": "tool::left_jaw"
+    },
+    {
+      "child": "tool::right_slide",
+      "host_part": "tool",
+      "kind": "joint-parent",
+      "parent": null,
+      "part": "tool::right_jaw"
+    },
+    {
+      "child": "tool::right_slide",
+      "host_part": "tool",
+      "kind": "instance-root-joint",
+      "parent": "tool",
+      "part": "tool::right_jaw"
+    },
+    {
+      "child": "tool::left_jaw",
+      "host_part": "tool",
+      "kind": "part-owner",
+      "parent": "tool::left_slide",
+      "part": "tool::left_jaw"
+    },
+    {
+      "child": "tool::right_jaw",
+      "host_part": "tool",
+      "kind": "part-owner",
+      "parent": "tool::right_slide",
+      "part": "tool::right_jaw"
+    }
+  ],
+  "finishes": [
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.35,
+          0.37,
+          0.4
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "label": "grey",
+        "metallic": null,
+        "mid": "m0",
+        "name": null,
+        "normal": null,
+        "roughness": 0.45,
+        "transmission": null
+      },
+      "specificity": -101,
+      "target": [
+        "part",
+        "tool::palm"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.35,
+          0.37,
+          0.4
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "label": "grey",
+        "metallic": null,
+        "mid": "m0",
+        "name": null,
+        "normal": null,
+        "roughness": 0.45,
+        "transmission": null
+      },
+      "specificity": -101,
+      "target": [
+        "part",
+        "tool::left_jaw"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.35,
+          0.37,
+          0.4
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "label": "grey",
+        "metallic": null,
+        "mid": "m0",
+        "name": null,
+        "normal": null,
+        "roughness": 0.45,
+        "transmission": null
+      },
+      "specificity": -101,
+      "target": [
+        "part",
+        "tool::right_jaw"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.35,
+          0.37,
+          0.4
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "label": "grey",
+        "metallic": null,
+        "mid": "m1",
+        "name": null,
+        "normal": null,
+        "roughness": 0.45,
+        "transmission": null
+      },
+      "specificity": -1,
+      "target": [
+        "all",
+        null
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.9,
+          0.5,
+          0.1
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "label": "amber",
+        "metallic": null,
+        "mid": "m2",
+        "name": null,
+        "normal": null,
+        "roughness": 0.4,
+        "transmission": null
+      },
+      "specificity": 0,
+      "target": [
+        "part",
+        "buoy"
+      ],
+      "uv": ""
+    }
+  ],
+  "instances": [
+    {
+      "id": "tool",
+      "parent_joint": null,
+      "parent_part": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 46,
+        "end_line": 31,
+        "kind": "part",
+        "line": 31,
+        "name": "tool",
+        "path": "aitna/eval/programs/clip_probe.aitna"
+      }
+    }
+  ],
+  "joints": [
+    {
+      "axis": [
+        0.0,
+        0.0,
+        0.07
+      ],
+      "cyclic": false,
+      "dof": "h",
+      "dof_kind": "angle",
+      "domain": [
+        -0.6,
+        0.6
+      ],
+      "drivers": [],
+      "id": "turn",
+      "kind": "hinge",
+      "mount": null,
+      "mount_axis_x_source_ref": null,
+      "mount_axis_y_source_ref": null,
+      "mount_axis_z_source_ref": null,
+      "mount_basis_u": null,
+      "mount_basis_v": null,
+      "mount_kind": "axis",
+      "mount_normal_x_source_ref": null,
+      "mount_normal_y_source_ref": null,
+      "mount_normal_z_source_ref": null,
+      "mount_origin_x_source_ref": null,
+      "mount_origin_y_source_ref": null,
+      "mount_origin_z_source_ref": null,
+      "mount_source_ref": {
+        "col": 3,
+        "end_col": 107,
+        "end_line": 32,
+        "kind": "joint",
+        "line": 32,
+        "name": "turn",
+        "path": "aitna/eval/programs/clip_probe.aitna"
+      },
+      "mount_up_x_source_ref": null,
+      "mount_up_y_source_ref": null,
+      "mount_up_z_source_ref": null,
+      "mount_value": null,
+      "parent": null,
+      "part": "head",
+      "path_pieces": null,
+      "pivot": [
+        0.0,
+        0.0,
+        0.445
+      ],
+      "rest": 0.0,
+      "source_ref": {
+        "col": 3,
+        "end_col": 107,
+        "end_line": 32,
+        "kind": "joint",
+        "line": 32,
+        "name": "turn",
+        "path": "aitna/eval/programs/clip_probe.aitna"
+      },
+      "x": {
+        "axis": [
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "7/100"
+          ]
+        ],
+        "pivot": [
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "89/200"
+          ]
+        ],
+        "rest": [
+          "rat",
+          "0"
+        ]
+      }
+    },
+    {
+      "axis": [
+        0.12,
+        0.0,
+        0.0
+      ],
+      "cyclic": false,
+      "dof": "l",
+      "dof_kind": "ratio",
+      "domain": [
+        0.0,
+        0.12
+      ],
+      "drivers": [],
+      "id": "left_reach",
+      "kind": "slide",
+      "mount": null,
+      "mount_axis_x_source_ref": null,
+      "mount_axis_y_source_ref": null,
+      "mount_axis_z_source_ref": null,
+      "mount_basis_u": null,
+      "mount_basis_v": null,
+      "mount_kind": null,
+      "mount_normal_x_source_ref": null,
+      "mount_normal_y_source_ref": null,
+      "mount_normal_z_source_ref": null,
+      "mount_origin_x_source_ref": null,
+      "mount_origin_y_source_ref": null,
+      "mount_origin_z_source_ref": null,
+      "mount_source_ref": null,
+      "mount_up_x_source_ref": null,
+      "mount_up_y_source_ref": null,
+      "mount_up_z_source_ref": null,
+      "mount_value": null,
+      "parent": null,
+      "part": "left_arm",
+      "path_pieces": null,
+      "pivot": [
+        0.06,
+        0.0,
+        0.0
+      ],
+      "rest": 0.0,
+      "source_ref": {
+        "col": 3,
+        "end_col": 103,
+        "end_line": 33,
+        "kind": "joint",
+        "line": 33,
+        "name": "left_reach",
+        "path": "aitna/eval/programs/clip_probe.aitna"
+      },
+      "x": {
+        "axis": [
+          [
+            "rat",
+            "3/25"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ]
+        ],
+        "pivot": [
+          [
+            "rat",
+            "3/50"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ]
+        ],
+        "rest": [
+          "rat",
+          "0"
+        ]
+      }
+    },
+    {
+      "axis": [
+        -0.12,
+        0.0,
+        0.0
+      ],
+      "cyclic": false,
+      "dof": "r",
+      "dof_kind": "ratio",
+      "domain": [
+        0.0,
+        0.12
+      ],
+      "drivers": [],
+      "id": "right_reach",
+      "kind": "slide",
+      "mount": null,
+      "mount_axis_x_source_ref": null,
+      "mount_axis_y_source_ref": null,
+      "mount_axis_z_source_ref": null,
+      "mount_basis_u": null,
+      "mount_basis_v": null,
+      "mount_kind": null,
+      "mount_normal_x_source_ref": null,
+      "mount_normal_y_source_ref": null,
+      "mount_normal_z_source_ref": null,
+      "mount_origin_x_source_ref": null,
+      "mount_origin_y_source_ref": null,
+      "mount_origin_z_source_ref": null,
+      "mount_source_ref": null,
+      "mount_up_x_source_ref": null,
+      "mount_up_y_source_ref": null,
+      "mount_up_z_source_ref": null,
+      "mount_value": null,
+      "parent": null,
+      "part": "right_arm",
+      "path_pieces": null,
+      "pivot": [
+        -0.06,
+        0.0,
+        0.0
+      ],
+      "rest": 0.0,
+      "source_ref": {
+        "col": 3,
+        "end_col": 106,
+        "end_line": 34,
+        "kind": "joint",
+        "line": 34,
+        "name": "right_reach",
+        "path": "aitna/eval/programs/clip_probe.aitna"
+      },
+      "x": {
+        "axis": [
+          [
+            "rat",
+            "-3/25"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ]
+        ],
+        "pivot": [
+          [
+            "rat",
+            "-3/50"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ]
+        ],
+        "rest": [
+          "rat",
+          "0"
+        ]
+      }
+    },
+    {
+      "axis": [
+        0.018,
+        0.0,
+        0.0
+      ],
+      "cyclic": false,
+      "dof": "tool::a",
+      "dof_kind": "ratio",
+      "domain": [
+        0.0,
+        0.018
+      ],
+      "drivers": [],
+      "id": "tool::left_slide",
+      "kind": "slide",
+      "mount": null,
+      "mount_axis_x_source_ref": null,
+      "mount_axis_y_source_ref": null,
+      "mount_axis_z_source_ref": null,
+      "mount_basis_u": null,
+      "mount_basis_v": null,
+      "mount_kind": null,
+      "mount_normal_x_source_ref": null,
+      "mount_normal_y_source_ref": null,
+      "mount_normal_z_source_ref": null,
+      "mount_origin_x_source_ref": null,
+      "mount_origin_y_source_ref": null,
+      "mount_origin_z_source_ref": null,
+      "mount_source_ref": null,
+      "mount_up_x_source_ref": null,
+      "mount_up_y_source_ref": null,
+      "mount_up_z_source_ref": null,
+      "mount_value": null,
+      "parent": null,
+      "part": "tool::left_jaw",
+      "path_pieces": null,
+      "pivot": [
+        0.259,
+        0.0,
+        0.0
+      ],
+      "rest": 0.0,
+      "source_ref": {
+        "col": 3,
+        "end_col": 104,
+        "end_line": 11,
+        "kind": "joint",
+        "line": 11,
+        "name": "left_slide",
+        "path": "aitna/eval/programs/clip_probe.aitna"
+      },
+      "x": {
+        "axis": [
+          [
+            "rat",
+            "9/500"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ]
+        ],
+        "pivot": [
+          [
+            "rat",
+            "259/1000"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ]
+        ],
+        "rest": [
+          "rat",
+          "0"
+        ]
+      }
+    },
+    {
+      "axis": [
+        -0.018,
+        0.0,
+        0.0
+      ],
+      "cyclic": false,
+      "dof": "tool::b",
+      "dof_kind": "ratio",
+      "domain": [
+        0.0,
+        0.018
+      ],
+      "drivers": [],
+      "id": "tool::right_slide",
+      "kind": "slide",
+      "mount": null,
+      "mount_axis_x_source_ref": null,
+      "mount_axis_y_source_ref": null,
+      "mount_axis_z_source_ref": null,
+      "mount_basis_u": null,
+      "mount_basis_v": null,
+      "mount_kind": null,
+      "mount_normal_x_source_ref": null,
+      "mount_normal_y_source_ref": null,
+      "mount_normal_z_source_ref": null,
+      "mount_origin_x_source_ref": null,
+      "mount_origin_y_source_ref": null,
+      "mount_origin_z_source_ref": null,
+      "mount_source_ref": null,
+      "mount_up_x_source_ref": null,
+      "mount_up_y_source_ref": null,
+      "mount_up_z_source_ref": null,
+      "mount_value": null,
+      "parent": null,
+      "part": "tool::right_jaw",
+      "path_pieces": null,
+      "pivot": [
+        0.241,
+        0.0,
+        0.0
+      ],
+      "rest": 0.0,
+      "source_ref": {
+        "col": 3,
+        "end_col": 107,
+        "end_line": 12,
+        "kind": "joint",
+        "line": 12,
+        "name": "right_slide",
+        "path": "aitna/eval/programs/clip_probe.aitna"
+      },
+      "x": {
+        "axis": [
+          [
+            "rat",
+            "-9/500"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ]
+        ],
+        "pivot": [
+          [
+            "rat",
+            "241/1000"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ]
+        ],
+        "rest": [
+          "rat",
+          "0"
+        ]
+      }
+    }
+  ],
+  "param_values": {},
+  "params": {
+    "bob": {
+      "default": 0.0,
+      "domain": [
+        0.0,
+        0.05
+      ],
+      "kind": "distance"
+    }
+  },
+  "parts": [
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Prim",
+        "kind": "box",
+        "params": {
+          "max": [
+            [
+              "rat",
+              "2/25"
+            ],
+            [
+              "rat",
+              "1/20"
+            ],
+            [
+              "rat",
+              "2/5"
+            ]
+          ],
+          "min": [
+            [
+              "rat",
+              "-2/25"
+            ],
+            [
+              "rat",
+              "-1/20"
+            ],
+            [
+              "rat",
+              "0"
+            ]
+          ]
+        }
+      },
+      "id": "body",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 56,
+        "end_line": 26,
+        "kind": "part",
+        "line": 26,
+        "name": "body",
+        "path": "aitna/eval/programs/clip_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Prim",
+        "kind": "box",
+        "params": {
+          "max": [
+            [
+              "rat",
+              "1/25"
+            ],
+            [
+              "rat",
+              "1/25"
+            ],
+            [
+              "rat",
+              "12/25"
+            ]
+          ],
+          "min": [
+            [
+              "rat",
+              "-1/25"
+            ],
+            [
+              "rat",
+              "-1/25"
+            ],
+            [
+              "rat",
+              "41/100"
+            ]
+          ]
+        }
+      },
+      "id": "head",
+      "instance": null,
+      "owner": "turn",
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 60,
+        "end_line": 27,
+        "kind": "part",
+        "line": 27,
+        "name": "head",
+        "path": "aitna/eval/programs/clip_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Prim",
+        "kind": "box",
+        "params": {
+          "max": [
+            [
+              "rat",
+              "-9/100"
+            ],
+            [
+              "rat",
+              "9/100"
+            ],
+            [
+              "rat",
+              "17/50"
+            ]
+          ],
+          "min": [
+            [
+              "rat",
+              "-3/25"
+            ],
+            [
+              "rat",
+              "3/50"
+            ],
+            [
+              "rat",
+              "3/10"
+            ]
+          ]
+        }
+      },
+      "id": "left_arm",
+      "instance": null,
+      "owner": "left_reach",
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 63,
+        "end_line": 28,
+        "kind": "part",
+        "line": 28,
+        "name": "left_arm",
+        "path": "aitna/eval/programs/clip_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Prim",
+        "kind": "box",
+        "params": {
+          "max": [
+            [
+              "rat",
+              "3/25"
+            ],
+            [
+              "rat",
+              "9/100"
+            ],
+            [
+              "rat",
+              "17/50"
+            ]
+          ],
+          "min": [
+            [
+              "rat",
+              "9/100"
+            ],
+            [
+              "rat",
+              "3/50"
+            ],
+            [
+              "rat",
+              "3/10"
+            ]
+          ]
+        }
+      },
+      "id": "right_arm",
+      "instance": null,
+      "owner": "right_reach",
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 62,
+        "end_line": 29,
+        "kind": "part",
+        "line": 29,
+        "name": "right_arm",
+        "path": "aitna/eval/programs/clip_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "sphere",
+          "params": {
+            "r": [
+              "rat",
+              "3/100"
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "-2/25"
+              ],
+              [
+                "rat",
+                "1/5"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "buoy",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 58,
+        "end_line": 30,
+        "kind": "part",
+        "line": 30,
+        "name": "buoy",
+        "path": "aitna/eval/programs/clip_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              [
+                "rat",
+                "3/100"
+              ],
+              [
+                "rat",
+                "1/50"
+              ],
+              [
+                "rat",
+                "3/100"
+              ]
+            ],
+            "min": [
+              [
+                "rat",
+                "-3/100"
+              ],
+              [
+                "rat",
+                "-1/50"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "1/4"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        },
+        "place": true
+      },
+      "id": "tool::palm",
+      "instance": "tool",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 57,
+        "end_line": 8,
+        "kind": "part",
+        "line": 8,
+        "name": "palm",
+        "path": "aitna/eval/programs/clip_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              [
+                "rat",
+                "-1/50"
+              ],
+              [
+                "rat",
+                "1/100"
+              ],
+              [
+                "rat",
+                "7/100"
+              ]
+            ],
+            "min": [
+              [
+                "rat",
+                "-3/100"
+              ],
+              [
+                "rat",
+                "-1/100"
+              ],
+              [
+                "rat",
+                "3/100"
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "1/4"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        },
+        "place": true
+      },
+      "id": "tool::left_jaw",
+      "instance": "tool",
+      "owner": "tool::left_slide",
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 65,
+        "end_line": 9,
+        "kind": "part",
+        "line": 9,
+        "name": "left_jaw",
+        "path": "aitna/eval/programs/clip_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              [
+                "rat",
+                "3/100"
+              ],
+              [
+                "rat",
+                "1/100"
+              ],
+              [
+                "rat",
+                "7/100"
+              ]
+            ],
+            "min": [
+              [
+                "rat",
+                "1/50"
+              ],
+              [
+                "rat",
+                "-1/100"
+              ],
+              [
+                "rat",
+                "3/100"
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "1/4"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        },
+        "place": true
+      },
+      "id": "tool::right_jaw",
+      "instance": "tool",
+      "owner": "tool::right_slide",
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 64,
+        "end_line": 10,
+        "kind": "part",
+        "line": 10,
+        "name": "right_jaw",
+        "path": "aitna/eval/programs/clip_probe.aitna"
+      }
+    }
+  ],
+  "shape": "clip_probe",
+  "skips": [],
+  "source": "aitna/eval/programs/clip_probe.aitna"
+}
