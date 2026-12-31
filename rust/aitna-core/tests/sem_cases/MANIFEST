@@ -429,6 +429,8 @@ unresolved_name.aitna E-NAME
 vec_slot_arity_box_min.aitna E-ARG
 weld_operand_with_an_error.aitna E-ARG
 where_false_at_default.aitna W-WHERE-REST
+whole_components.aitna E-ARG
+whole_components_accepted.aitna CLEAN
 whole_count_of_a_file_let.aitna E-ARG
 whole_counts.aitna E-ARG
 whole_counts_accepted.aitna CLEAN

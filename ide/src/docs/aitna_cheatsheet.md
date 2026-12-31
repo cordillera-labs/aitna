@@ -524,7 +524,7 @@ every other corner and emits an endless tube (no end caps) — a clean 2-manifol
 
 One array makes at most 10000 copies, the arrays inside it included. More is `E-ARG`.
 A count is a whole number, and nothing rounds it: `count: length / pitch` and `count: n / 2` are E-ARG. Write
-`floor(length / pitch)` or `ceil(…)`. `+ - *`, `min`, `max`, `mod` and `abs` of counts are whole. A helper `fn` whose result is
+`floor(length / pitch)` or `ceil(…)`. `+ - *`, `min`, `max`, `mod` and `abs` of counts are whole, and so is `v.x` of `(2, 0.5, 0)`. A helper `fn` whose result is
 used as a count declares it: `fn when(a: index, k: index): count = max(0, 1 - abs(a - k))`, and not `: Scalar`.
 A `fn` may call itself only under a count that comes to 0:
 `map(count: min(n, 1)) of { i: index -> tree(n - 1) }`. Definitions nest at most 256 deep.

@@ -10,7 +10,7 @@ FRACTION of its anchor rail/path (0→1 = the whole extent); `distance`/`length`
 is ABSOLUTE units along it. Undecidable keeps the historic default (slide:
 absolute, travel: fraction) and the checker warns W-DOF-UNITS."""
 from . import ast as A
-from .types import SCALAR, RATIO, INDEX, COUNT, NUMERIC, WHOLE, INTEGRAL, T, Type
+from .types import SCALAR, RATIO, INDEX, COUNT, NUMERIC, VEC, WHOLE, INTEGRAL, WHOLE_PARTS, T, Type
 
 RATIO_KINDS = ("ratio",)
 ABS_KINDS = ("distance", "length")
@@ -19,6 +19,14 @@ ABS_KINDS = ("distance", "length")
 def integral(t: Type) -> bool:
     """Has a value of this type no fraction? `False` says that the type does not know."""
     return t.sort in (COUNT, INDEX, "Bool") or t.has(WHOLE) or t.has(INTEGRAL)
+
+
+def whole_parts(op: str, a: Type, b: Type) -> list:
+    """The components of `a op b` that have no fraction, for `+` and `-` of two vectors and for a
+    vector times a number (Rust twin: `units.rs::whole_parts`)."""
+    def known(t):
+        return t.has if t.sort == VEC else lambda _part: integral(t)
+    return [p for p in WHOLE_PARTS if op in ("+", "-", "*") and known(a)(p) and known(b)(p)]
 
 
 def join(op: str, a: Type, b: Type) -> Type:
