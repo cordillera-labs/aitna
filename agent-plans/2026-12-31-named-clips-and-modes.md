@@ -1,7 +1,9 @@
 # Named clips and modes: which movements belong together
 
-**Status:** UNRATIFIED. The user gave the direction on 2026-12-31 and asked for this plan. The spelling waits for a
-choice of the user and an eval. Nothing is built.
+**Status:** direction RULED 2026-12-31, spelling in the eval. Ruled by the user: the eval tests blocks (B) against lists (A),
+and the user likes the look of blocks; `loop` motions play under each `once` clip in the review; `I-REACH` is one line with
+a count, and the list comes on request; the editor AND the viewer get a selector of the animations (section 4.1).
+Nothing is built.
 
 The direction, in the words of the user: "A flexible humanoid has dof such that they could clip through themselves if
 that were physically possible but that doesn't make those dof unphysical."
@@ -93,8 +95,9 @@ mode carry = [waist, swing_left over 0..1.2, swing_right over 0..1.2]
 
 - Short, and it is the list that `finish [a, b]` and `break [a, b]` have. An older eval of names already gave
   `clip walk: gait, bob` (DECISIONS, "Naming decisions on the language surface").
-- One joint has one `animate`, so it can not move in two ways in two clips. A door that opens in one clip and
-  closes in another needs two clock params.
+- One joint has one `animate`. An entry can replace its range, `clip close = [door over 1.6..0]`, so a door can open in one
+  clip and close in another. The clips share the period and the curve: "close the jaws, THEN lift" and "lower, THEN open"
+  need two curves for each joint, and a list has no place for them.
 
 ### B. Blocks: the motion stands inside its clip
 
@@ -127,8 +130,8 @@ where clear(waist, swing_left, swing_right)
 - A clip has no line of its own, so a wrong name makes a new clip with no message. The mode has no name, so the
   viewer and a report can not name it.
 
-**Recommendation: B for clips, and the list for modes.** B is the only one in which a joint can open in one clip and
-close in another. A is the second choice.
+**Recommendation: B for clips, and the list for modes.** B is the only one in which a joint can have its own timing in
+each clip. A is the second choice.
 
 ### A value that a mode holds
 
@@ -145,14 +148,35 @@ the tool with the arm raised, and the program needs no interlock in its formulas
 
 - **`export glb`** writes each clip with its name. `--clip` on the command line still works and wins over the program.
   With no clip in the program, the file is as today: `loop` and `once`.
-- **`review --tier=animation`** plays the clips of the file, one after the other (question 2 of section 8). The review and the export must read ONE
+- **`review --tier=animation`** plays the clips of the file, one after the other with the `loop` channels under each `once` clip, as an engine plays them. The review and the export must read ONE
   list, or they part again.
 - **`review --tier=mechanism`** reads `R` of section 2.
 - **`--only=NAME`** reviews one clip or one mode: fast work on one movement of a large model.
-- **The viewer and the editor** show a button for each clip, and a group of sliders for each mode.
+- **The viewer and the editor** have a selector of the animations (section 4.1), and a group of sliders for each mode.
 - **The GLB** carries the modes in `extras`, so a game or a controller can read which movements are safe together.
 - **A shape inside another shape** brings its clips and modes. The host names them through the instance:
   `mode reach = [waist, gripper.work]`. The channels of an instance that no clip of the host names behave as today.
+
+### 4.1 The selector of the animations
+
+The editor and the viewer let the user choose which animation plays. Today the viewer plays each channel together, and a
+`once` channel starts again at the end of each period (`stage.js` takes the time modulo the period), so a hatch jumps shut.
+
+- **The entries:** the clips by name, then `All loops` when the shape has loops outside its clips, then `Rest`. A shape with
+  one entry shows no selector. A shape with no `clip` gets the two entries that its file has, `loop` and `once`.
+- **A `once` clip** plays one time and holds its last pose. A button plays it again.
+- **One place for the choice.** It is a part of the view state, not of the program. A new build, a changed slider and a
+  switch to another variant keep it, by the NAME of the clip. If the other variant has no clip with that name, the view
+  shows its first entry.
+- **Variants.** One selector stands above the grid, and each cell plays the clip with that name, all on one clock. So the
+  user compares the same motion in each design. A cell without that clip stands at rest, and its label says so.
+- **A share link and `<aitna-view>`** can name the clip: `clip="wave"`. A page can so show one motion.
+- **The export panel** lists the clips, each with a check mark. Its film and picture tools take the chosen clip.
+- **A mode** is an entry of its own group, "Move by hand": it shows the sliders of the mode, holds the held axes, and stops
+  the clip.
+
+The selector reads the clip list of the compiled model. The editor, the viewer, the review and the export must take it from
+one function in `aitna-core`.
 
 ## 5. What this does not say
 
@@ -184,13 +208,9 @@ the spec.
 | 1 | the eval | a choice of the spellings |
 | 2 | `clip` in both parsers, both checkers, the IR and the export; the animation tier plays each clip alone | the ruling |
 | 3 | `mode`, `I-REACH`, `--only` in both kernels | step 2 |
-| 4 | buttons and slider groups in the viewer and the editor; `extras` in the GLB; docs | step 3 |
+| 4 | the selector in the viewer, the editor, its variants, the share link and the export panel, with a `once` clip that holds | step 2 |
+| 5 | slider groups for the modes; `extras` in the GLB; docs | step 3 |
 
 ## 8. Open questions for the user
 
-1. The spelling: B with the list for modes, or another one?
-2. With no clip in the program, the export writes `loop` and `once`. Should the review play these two apart, as the file
-   has them? A beacon that turns while a door opens is then not tested with the door. My recommendation: play the
-   `loop` channels under each `once` clip, because an engine does the same.
-3. Is `I-REACH` a note in each review, or only with an option? My recommendation: one line with the count, and the list
-   with an option, because a humanoid can have many.
+1. The spelling, after the eval.
