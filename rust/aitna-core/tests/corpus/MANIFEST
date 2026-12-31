@@ -40,6 +40,10 @@ _neg_32.aitna REJECT
 _neg_33.aitna REJECT
 _neg_34.aitna REJECT
 _neg_35.aitna REJECT
+_neg_36.aitna REJECT
+_neg_37.aitna REJECT
+_neg_38.aitna REJECT
+_neg_39.aitna REJECT
 assets__lib__ball_socket.aitna ACCEPT
 assets__lib__belt_curve.aitna ACCEPT
 assets__lib__cleat_belt.aitna ACCEPT
@@ -114,6 +118,7 @@ eval__programs__checker_tile_floor.aitna ACCEPT
 eval__programs__chipped_fire_extinguisher.aitna ACCEPT
 eval__programs__circle_rail_probe.aitna ACCEPT
 eval__programs__clad_reactor_pod.aitna ACCEPT
+eval__programs__clip_probe.aitna ACCEPT
 eval__programs__cobble_tile.aitna ACCEPT
 eval__programs__cone_grid_probe.aitna ACCEPT
 eval__programs__console.aitna ACCEPT

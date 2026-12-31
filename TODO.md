@@ -72,6 +72,11 @@ records leave out the pick (TECH_DEBT); how one GLB carries all the options (the
 crane, the hexapod and the iris hatch still number their options with `when_is`; a row of the review
 of an option names no line.
 
+## 2026-12-31 — named clips (branch `feat/named-clips`)
+
+BUILT: `clip NAME = { animate … }` (`DECISIONS.md`, "A clip is a block, and one clip plays at a time"). Next, in this order: `sequence`, a list of
+clips that play one after the other, then `poses`, the poses that the review tests.
+
 ## 2026-12-29 — a clip moves, turns and scales a part with no joint (branch `fix/anim-scale-channel`)
 
 BUILT: AF-303, with AF-272 and AF-302. `rust/aitna-core/src/part_motion.rs` holds the method, and `DECISIONS.md`,

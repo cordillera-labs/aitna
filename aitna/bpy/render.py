@@ -34,6 +34,7 @@ import re                                            # noqa: E402
 from aitna.parser_postfreeze import parse  # noqa: E402
 from aitna import ast as A                           # noqa: E402
 from aitna.checker import unsuppressed, unused_rows               # noqa: E402
+from aitna import clips as CL                           # noqa: E402
 from aitna import picks as PK                           # noqa: E402
 from aitna.bpy import evaluator as E                 # noqa: E402
 from aitna.bpy import realize as R                   # noqa: E402
@@ -1277,7 +1278,10 @@ def build_decal_material(base_mat, decal_mdef, marks, axis, uv_name, bdir=None):
     else:
         mask, uv, parts = _decal_pixel(nt, marks, axis)
         picture = (parts, {"hw": 1.0, "hh": 1.0})
-    _write_bsdf_channels(nt, decal_bsdf, decal_mdef, bdir, "decal", None, uv, fp)
+    # `alpha:` belongs to the mask: it says how much of the host the decal covers
+    decal_mdef = G.complete(decal_mdef)
+    _write_bsdf_channels(nt, decal_bsdf, dataclasses.replace(decal_mdef, alpha=1.0), bdir, "decal",
+                         None, uv, fp)
     bc = getattr(decal_mdef, "base_colour", None)
     if isinstance(bc, G.TextureDef) and getattr(bc, "image", None):
         col, alpha = _decal_image_nodes(nt, bc, picture[1], picture[0], bdir)
@@ -1287,6 +1291,10 @@ def build_decal_material(base_mat, decal_mdef, marks, axis, uv_name, bdir=None):
             m = nt.nodes.new("ShaderNodeMath"); m.operation = "MULTIPLY"
             nt.links.new(mask, m.inputs[0]); nt.links.new(alpha, m.inputs[1])
             mask = m.outputs[0]
+    if decal_mdef.alpha < 1.0:
+        m = nt.nodes.new("ShaderNodeMath"); m.operation = "MULTIPLY"
+        nt.links.new(mask, m.inputs[0]); m.inputs[1].default_value = max(0.0, decal_mdef.alpha)
+        mask = m.outputs[0]
     mix = nt.nodes.new("ShaderNodeMixShader")
     nt.links.new(mask, mix.inputs["Fac"])
     nt.links.new(base_shader, mix.inputs[1])        # mask 0 → the existing material
@@ -2061,7 +2069,8 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
                 # a mark may DISTRIBUTE (`<layout> on S of {…}`) → several footprints
                 marks = decal.get("marks") or []
                 axis = decal.get("axis")
-                if not marks:
+                if not marks:             # a layout with no copy: there is nothing to paint
+                    painted += len(idxs)
                     continue
                 uv_name = f"aitna_decal_{decal_seq[0]}"; decal_seq[0] += 1
                 if _reads_uv(marks, axis):
@@ -2650,7 +2659,7 @@ def pose_rig(sd, rig, nodes, base_dir, requested=None, nframes=24):
     return joint_keyed, coupled, geom
 
 
-def resolve_channels(sd, rig, requested, nodes=None, base_dir=None):
+def resolve_channels(sd, rig, requested, nodes=None, base_dir=None, every_clip=False):
     """Classify the animation channels into three kinds:
       * joint_keyed — (name, meta): the name is a joint in the rig, or the DOF of the
         joint `meta["joint"]` (`E.animated_joint`); keyframe its pivot node directly
@@ -2672,8 +2681,9 @@ def resolve_channels(sd, rig, requested, nodes=None, base_dir=None):
     node inputs alongside the keyframed rig); geom needs a rebuild (so it can't
     compose with a built-once rig).
 
-    An explicit `--anim NAME` selects one channel; otherwise EVERY declared
-    `animate` runs.  Falls back to the type heuristic when nothing is declared.
+    An explicit `--anim NAME` selects one channel or one clip; otherwise EVERY declared
+    `animate` runs.  A picture plays one clip, the first one, with the `loop` lines outside
+    the clips (`clips.view`). `every_clip` gives the lines of all of them, for an export. Falls back to the type heuristic when nothing is declared.
 
     `nodes`/`base_dir` default to the module globals (set by main) but are passed
     explicitly by the test harness so channel discovery resolves imports."""
@@ -2693,7 +2703,11 @@ def resolve_channels(sd, rig, requested, nodes=None, base_dir=None):
               if a["name"] not in seen]
     # a param that the shape of an instance animates (`E.assembly_clocks`)
     clocks = E.clock_channels(sd, nodes, base_dir)
-    chans += list({c[0]: (c[0], c[1]) for b in clocks for c in b}.values())
+    chans += list({CL.key(c): (c[0], c[1]) for b in clocks for c in b}.values())
+    if not every_clip:
+        chans = CL.view(chans, requested)
+        if any(c[1].get("clip") and "__".join(c[1]["clip"]) == requested for c in chans):
+            requested = None
     if requested:
         exact = [c for c in chans if c[0] == requested]
         if exact:
@@ -2739,9 +2753,9 @@ def resolve_channels(sd, rig, requested, nodes=None, base_dir=None):
             material.append((name, meta))
         elif not E.is_clock(name):
             geom.append((name, meta))
-    left = {name for name, _ in chans}
+    left = set(map(CL.key, chans))
     for own, more in zip((coupled, material, geom), clocks):
-        own += [c for c in more if c[0] in left]
+        own += [c for c in more if CL.key(c) in left]
     return joint_keyed, coupled, material, geom
 
 
@@ -4418,12 +4432,7 @@ def _clash_poses(sd, samples, reachable, box_samples):
         elif nm in drivers:
             movers.append((nm, meta, None))
     movers.sort(key=lambda m: m[0])
-    T = _loop_timebase([m.get("period") for _, m, _ in movers])
-    cyc = [max(1, round(T / m["period"])) if (T and m.get("period")) else 1
-           for _, m, _ in movers]
-    n = _rigmath.fair_count(samples, cyc)
-    tracks = [[_rigmath.sweep_value(m, (i / n) * c) for i in range(n)]
-              for (_, m, _), c in zip(movers, cyc)]
+    keyed = {nm: j for nm, _, j in movers}
     sizes, out = set(), []
 
     def pose(vals, label, held=()):     # vals: [(name, value, joint or None)]
@@ -4450,9 +4459,12 @@ def _clash_poses(sd, samples, reachable, box_samples):
     if drawn != rest:
         out.append((dict(rest), REST_POSE, 0, [drawn]))
     # 1. the declared-animation path (both tiers)
-    for i in range(n if movers else 0):
-        pose([(nm, t[i], j) for (nm, _, j), t in zip(movers, tracks)],
-             ", ".join(f"{nm}≈{t[i]:.2f}" for (nm, _, _), t in zip(movers, tracks)))
+    for clip, ends, lines in CL.shows([(nm, m) for nm, m, _ in movers]) if movers else ():
+        n = _rigmath.fair_count(samples, [whole for *_, whole in lines])
+        inside = f" in the clip `{clip}`" if clip else ""
+        for i in range(n + ends):
+            vals = [(nm, at(i / n), keyed[nm]) for nm, _, at, _ in lines]
+            pose(vals, ", ".join(f"{nm}≈{v:.2f}" for nm, v, _ in vals) + inside)
     if not reachable:
         return models, out
     # 2. the DOF domain box: domained driver params + domained undriven joint
