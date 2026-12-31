@@ -790,6 +790,8 @@ pub struct PhaseMemo {
     slim: HashMap<String, Option<Slim>>,
     /// The channels whose slim shape gave the rests of a second full compile.
     proved: BTreeSet<String>,
+    /// Per channel, that second value and its rests, until the slim shape gives them.
+    proof: HashMap<String, (f64, HashMap<String, f64>)>,
     /// Per channel, a value and the rests of a FULL compile there. Each compile of a
     /// `slim` body gives them again, or the body is not used.
     known: HashMap<String, Known>,
@@ -801,6 +803,9 @@ pub struct PhaseMemo {
     /// ([`crate::dof_reach::parts_only`]), and its compile at rest. `Some(None)` where the
     /// full shape is compiled.
     slim_parts: Option<Option<(Slim, AssetIR)>>,
+    /// The candidate for `slim_parts`, its compile at rest, and the bindings of `full`
+    /// that it must still give again.
+    trial: Option<(Slim, AssetIR, Vec<Binding>)>,
     /// The most morph targets that a part gets. 0 leaves the motion of a shape out, and the
     /// client builds the model again for it.
     morphs: usize,
@@ -849,6 +854,29 @@ impl PhaseMemo {
         self.known.entry(channel.to_string()).or_insert_with(known);
     }
 
+    fn slim_of(&mut self, a: &PhaseArgs<'_>, channel: &str) -> Option<&Slim> {
+        let slim = self.slim.entry(channel.to_string());
+        slim.or_insert_with(|| crate::dof_reach::joints_only(a.body, a.program, &[channel])).as_ref()
+    }
+
+    /// The second full compile that [`PhaseMemo::slim_step`] compares. `false` where the
+    /// slim shape needs none, or the memo has it.
+    fn proof_step(&mut self, a: &PhaseArgs<'_>, channel: &str, new: &[f64]) -> bool {
+        if self.proved.contains(channel)
+            || self.proof.contains_key(channel)
+            || !self.known.contains_key(channel)
+            || !self.slim_of(a, channel).is_some_and(|s| s.touches)
+        {
+            return false;
+        }
+        let v = new[new.len() * 3 / 8];
+        let Ok(mut rests) = compile_rests(a, a.body, a.program, channel, &[v]) else {
+            return false;
+        };
+        self.proof.insert(channel.to_string(), (v, rests.remove(0)));
+        true
+    }
+
     /// The rests at `new` from ONE compile of the joints alone, with the signatures when
     /// `signed`. `None` where only the full shape can answer.
     #[allow(clippy::type_complexity)]
@@ -859,19 +887,14 @@ impl PhaseMemo {
         new: &[f64],
         signed: bool,
     ) -> Option<(Vec<HashMap<String, f64>>, Vec<u64>)> {
+        self.slim_of(a, channel);
         let known = self.known.get(channel)?;
-        let slim = self.slim.entry(channel.to_string()).or_insert_with(|| {
-            crate::dof_reach::joints_only(a.body, a.program, &[channel])
-        });
+        let slim = self.slim.get_mut(channel)?;
         let cut = slim.as_ref()?;
         // A channel that also shapes the geometry can move an anchor away from the rest pose.
-        let proof = (cut.touches && !self.proved.contains(channel)).then(|| new[new.len() * 3 / 8]);
-        let proof = match proof {
-            Some(v) => match compile_rests(a, a.body, a.program, channel, &[v]) {
-                Ok(mut rests) => Some((v, rests.remove(0))),
-                Err(_) => return None,
-            },
-            None => None,
+        let proof = match cut.touches && !self.proved.contains(channel) {
+            true => Some(self.proof.get(channel)?),
+            false => None,
         };
         let known_at = proof.iter().map(|p| p.0);
         let values: Vec<f64> =
@@ -926,6 +949,9 @@ impl PhaseMemo {
             return Ok(false);
         }
         if !self.alone.contains(channel) {
+            if self.proof_step(a, channel, &new) {
+                return Ok(true);
+            }
             if let Some((rests, branches)) = self.slim_step(a, channel, &new, signed) {
                 for (i, (v, r)) in new.iter().zip(rests).enumerate() {
                     let key = (channel.to_string(), v.to_bits());
@@ -1357,6 +1383,7 @@ impl PhaseMemo {
             self.parts.clear();
             self.full.clear();
             self.slim_parts = None;
+            self.trial = None;
         }
         self.morphs = morphs;
     }
@@ -1374,16 +1401,11 @@ impl PhaseMemo {
         if missing.is_empty() { Ok(found.into_iter().flatten().collect()) } else { Err(Missing(missing)) }
     }
 
-    /// The compile that [`Missing`] asks for.
+    /// Run ONE compile toward the one that [`Missing`] asks for. While the slim shape is on
+    /// trial, the compile is of the trial, and the caller asks for `at` again.
     fn take_parts(&mut self, a: &PhaseArgs<'_>, rest: &AssetIR, at: Binding) {
-        if self.slim_parts.is_none() && self.full.len() >= PROOFS {
-            // A still part proves nothing, so wait for a part that moves.
-            let full = std::mem::take(&mut self.full);
-            if full.iter().any(|b| self.parts[&parts_key(b)].parts().next().is_some()) {
-                self.slim_parts = Some(self.prove_slim(a, &full));
-            } else {
-                self.full = full;
-            }
+        if self.slim_parts.is_none() && self.try_slim(a) {
+            return;
         }
         let snap = match &self.slim_parts {
             Some(Some((s, rest))) => compile_parts(a, &s.body, &s.program, rest, &at, self.morphs > 0),
@@ -1395,22 +1417,44 @@ impl PhaseMemo {
         }
     }
 
-    /// The slim body, when it says the same about the parts as each full compile at `full`.
-    fn prove_slim(&self, a: &PhaseArgs<'_>, full: &[Binding]) -> Option<(Slim, AssetIR)> {
+    /// Run one compile of the trial of the slim shape. The memo uses that shape when it says
+    /// the same about the parts as each full compile. `false` where there is nothing to try.
+    fn try_slim(&mut self, a: &PhaseArgs<'_>) -> bool {
+        if let Some((s, rest, mut left)) = self.trial.take() {
+            let same = left.pop().is_none_or(|b| {
+                compile_parts(a, &s.body, &s.program, &rest, &b, self.morphs > 0) == self.parts[&parts_key(&b)]
+            });
+            match (same, left.is_empty()) {
+                (true, false) => self.trial = Some((s, rest, left)),
+                (true, true) => self.slim_parts = Some(Some((s, rest))),
+                (false, _) => self.slim_parts = Some(None),
+            }
+            return true;
+        }
+        // A still part proves nothing, so wait for a part that moves.
+        let moves = |b: &Binding| self.parts[&parts_key(b)].parts().next().is_some();
+        if self.full.len() < PROOFS || !self.full.iter().any(moves) {
+            return false;
+        }
+        let mut left = std::mem::take(&mut self.full);
+        left.drain(..left.len().saturating_sub(2 * PROOFS));
         let animated = |st: &'_ Stmt| match &st.kind {
             StmtKind::Animate { name, .. } => Some(name.clone()),
             _ => None,
         };
         let names: Vec<String> = a.body.iter().filter_map(animated).collect();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        let s = crate::dof_reach::parts_only(a.body, a.program, &names)?;
-        let rest = crate::compile::compile_static_with_params(
+        let Some(s) = crate::dof_reach::parts_only(a.body, a.program, &names) else {
+            self.slim_parts = Some(None);
+            return false;
+        };
+        match crate::compile::compile_static_with_params(
             a.shape, &s.body, a.src, a.source, a.params, &s.program, a.base_dir, a.resolver,
-        )
-        .ok()?;
-        let tests = full.iter().rev().take(2 * PROOFS);
-        let same = |b: &Binding| compile_parts(a, &s.body, &s.program, &rest, b, self.morphs > 0) == self.parts[&parts_key(b)];
-        tests.clone().all(same).then_some((s, rest))
+        ) {
+            Ok(rest) => self.trial = Some((s, rest, left)),
+            Err(_) => self.slim_parts = Some(None),
+        }
+        true
     }
 
     /// Run `f` until it has each compile that it asks for.
@@ -1425,8 +1469,8 @@ impl PhaseMemo {
                 Ok(v) => return v,
                 Err(Missing(all)) => {
                     for at in all {
-                        if !self.parts.contains_key(&parts_key(&at)) {
-                            self.take_parts(a, rest, at);
+                        while !self.parts.contains_key(&parts_key(&at)) {
+                            self.take_parts(a, rest, at.clone());
                         }
                     }
                 }
