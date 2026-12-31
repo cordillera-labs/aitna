@@ -6,7 +6,7 @@
     "named_args": {
       "slots": [
         {
-          "area": 0.0669949594,
+          "area": 0.0669949576,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -26,7 +26,7 @@
           }
         }
       ],
-      "total_area": 0.0669949594
+      "total_area": 0.0669949576
     },
     "piped": {
       "slots": [
@@ -81,7 +81,7 @@
     "single": {
       "slots": [
         {
-          "area": 0.0624343143,
+          "area": 0.0624343103,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -101,7 +101,7 @@
           }
         }
       ],
-      "total_area": 0.0624343143
+      "total_area": 0.0624343103
     },
     "stacked": {
       "slots": [
@@ -131,7 +131,7 @@
     "twin": {
       "slots": [
         {
-          "area": 0.0575592891,
+          "area": 0.0575592905,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -151,7 +151,7 @@
           }
         }
       ],
-      "total_area": 0.0575592891
+      "total_area": 0.0575592905
     }
   },
   "shape": "fn_probe"

@@ -6,8 +6,8 @@
     "stones": {
       "slots": [
         {
-          "area": 2.1420983,
-          "area_fraction": 0.443897895,
+          "area": 2.14209827,
+          "area_fraction": 0.443897881,
           "name": "slate",
           "pbr": {
             "alpha": 1.0,
@@ -26,8 +26,8 @@
           }
         },
         {
-          "area": 0.951503468,
-          "area_fraction": 0.197176006,
+          "area": 0.951503513,
+          "area_fraction": 0.197176011,
           "name": "sandstone",
           "pbr": {
             "alpha": 1.0,
@@ -46,8 +46,8 @@
           }
         },
         {
-          "area": 1.73205369,
-          "area_fraction": 0.358926099,
+          "area": 1.73205377,
+          "area_fraction": 0.358926108,
           "name": "granite",
           "pbr": {
             "alpha": 1.0,
@@ -66,7 +66,7 @@
           }
         }
       ],
-      "total_area": 4.82565545
+      "total_area": 4.82565556
     }
   },
   "shape": "stepping_stone_path"

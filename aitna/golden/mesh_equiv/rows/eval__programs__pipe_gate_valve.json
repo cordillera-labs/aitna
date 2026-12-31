@@ -1,0 +1,8 @@
+{
+  "baked": "249a44106338c8d9:656699863b64d325ff4f9962a356d4e0ab5e8ee0aacbedbfe552096b326f41d1",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "656699863b64d325ff4f9962a356d4e0ab5e8ee0aacbedbfe552096b326f41d1",
+  "rel": "aitna/eval/programs/pipe_gate_valve.aitna"
+}

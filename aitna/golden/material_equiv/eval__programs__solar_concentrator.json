@@ -35,7 +35,7 @@
     "bollards": {
       "slots": [
         {
-          "area": 0.277384038,
+          "area": 0.277383626,
           "area_fraction": 1.0,
           "name": "white_coat",
           "pbr": {
@@ -55,7 +55,7 @@
           }
         }
       ],
-      "total_area": 0.277384038
+      "total_area": 0.277383626
     },
     "building_glass": {
       "slots": [
@@ -238,7 +238,7 @@
     "deck_rails": {
       "slots": [
         {
-          "area": 0.201544426,
+          "area": 0.201544923,
           "area_fraction": 1.0,
           "name": "safety_yellow",
           "pbr": {
@@ -258,7 +258,7 @@
           }
         }
       ],
-      "total_area": 0.201544426
+      "total_area": 0.201544923
     },
     "drains": {
       "slots": [
@@ -313,7 +313,7 @@
     "footings": {
       "slots": [
         {
-          "area": 6.23524414,
+          "area": 6.23524398,
           "area_fraction": 1.0,
           "name": "pad_concrete",
           "pbr": {
@@ -333,7 +333,7 @@
           }
         }
       ],
-      "total_area": 6.23524414
+      "total_area": 6.23524398
     },
     "ground": {
       "slots": [
@@ -366,7 +366,7 @@
     "headers": {
       "slots": [
         {
-          "area": 0.712504003,
+          "area": 0.712504915,
           "area_fraction": 1.0,
           "name": "galvanized.036",
           "pbr": {
@@ -386,12 +386,12 @@
           }
         }
       ],
-      "total_area": 0.712504003
+      "total_area": 0.712504915
     },
     "heat_shields": {
       "slots": [
         {
-          "area": 4.59948603,
+          "area": 4.59948605,
           "area_fraction": 1.0,
           "name": "worn_white",
           "pbr": {
@@ -414,12 +414,12 @@
           }
         }
       ],
-      "total_area": 4.59948603
+      "total_area": 4.59948605
     },
     "heliostat_field__0__0__drive_head": {
       "slots": [
         {
-          "area": 0.146915942,
+          "area": 0.146915891,
           "area_fraction": 1.0,
           "name": "heliostat_field__0__0__drive_head_finish",
           "pbr": {
@@ -439,13 +439,13 @@
           }
         }
       ],
-      "total_area": 0.146915942
+      "total_area": 0.146915891
     },
     "heliostat_field__0__0__reflector": {
       "slots": [
         {
-          "area": 1.42413511,
-          "area_fraction": 0.560242502,
+          "area": 1.41758234,
+          "area_fraction": 0.557590806,
           "name": "galvanized",
           "pbr": {
             "alpha": 1.0,
@@ -464,8 +464,8 @@
           }
         },
         {
-          "area": 1.11786252,
-          "area_fraction": 0.439757498,
+          "area": 1.12475215,
+          "area_fraction": 0.442409194,
           "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
@@ -484,12 +484,12 @@
           }
         }
       ],
-      "total_area": 2.54199763
+      "total_area": 2.54233449
     },
     "heliostat_field__0__1__drive_head": {
       "slots": [
         {
-          "area": 0.146915867,
+          "area": 0.146915923,
           "area_fraction": 1.0,
           "name": "heliostat_field__0__1__drive_head_finish",
           "pbr": {
@@ -509,13 +509,13 @@
           }
         }
       ],
-      "total_area": 0.146915867
+      "total_area": 0.146915923
     },
     "heliostat_field__0__1__reflector": {
       "slots": [
         {
-          "area": 1.42413492,
-          "area_fraction": 0.560242411,
+          "area": 1.41758215,
+          "area_fraction": 0.557590701,
           "name": "galvanized.001",
           "pbr": {
             "alpha": 1.0,
@@ -534,8 +534,8 @@
           }
         },
         {
-          "area": 1.11786278,
-          "area_fraction": 0.439757589,
+          "area": 1.12475249,
+          "area_fraction": 0.442409299,
           "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
@@ -554,12 +554,12 @@
           }
         }
       ],
-      "total_area": 2.54199769
+      "total_area": 2.54233464
     },
     "heliostat_field__0__2__drive_head": {
       "slots": [
         {
-          "area": 0.146915757,
+          "area": 0.146915846,
           "area_fraction": 1.0,
           "name": "heliostat_field__0__2__drive_head_finish",
           "pbr": {
@@ -579,13 +579,13 @@
           }
         }
       ],
-      "total_area": 0.146915757
+      "total_area": 0.146915846
     },
     "heliostat_field__0__2__reflector": {
       "slots": [
         {
-          "area": 1.42413509,
-          "area_fraction": 0.560242499,
+          "area": 1.41758242,
+          "area_fraction": 0.55759084,
           "name": "galvanized.002",
           "pbr": {
             "alpha": 1.0,
@@ -604,8 +604,8 @@
           }
         },
         {
-          "area": 1.11786251,
-          "area_fraction": 0.439757501,
+          "area": 1.12475207,
+          "area_fraction": 0.44240916,
           "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
@@ -624,12 +624,12 @@
           }
         }
       ],
-      "total_area": 2.5419976
+      "total_area": 2.54233449
     },
     "heliostat_field__0__3__drive_head": {
       "slots": [
         {
-          "area": 0.14691587,
+          "area": 0.146916009,
           "area_fraction": 1.0,
           "name": "heliostat_field__0__3__drive_head_finish",
           "pbr": {
@@ -649,13 +649,13 @@
           }
         }
       ],
-      "total_area": 0.14691587
+      "total_area": 0.146916009
     },
     "heliostat_field__0__3__reflector": {
       "slots": [
         {
-          "area": 1.42413553,
-          "area_fraction": 0.560242522,
+          "area": 1.41758232,
+          "area_fraction": 0.557590689,
           "name": "galvanized.003",
           "pbr": {
             "alpha": 1.0,
@@ -674,8 +674,8 @@
           }
         },
         {
-          "area": 1.11786275,
-          "area_fraction": 0.439757478,
+          "area": 1.12475268,
+          "area_fraction": 0.442409311,
           "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
@@ -694,12 +694,12 @@
           }
         }
       ],
-      "total_area": 2.54199828
+      "total_area": 2.542335
     },
     "heliostat_field__0__4__drive_head": {
       "slots": [
         {
-          "area": 0.146915871,
+          "area": 0.146915825,
           "area_fraction": 1.0,
           "name": "heliostat_field__0__4__drive_head_finish",
           "pbr": {
@@ -719,13 +719,13 @@
           }
         }
       ],
-      "total_area": 0.146915871
+      "total_area": 0.146915825
     },
     "heliostat_field__0__4__reflector": {
       "slots": [
         {
-          "area": 1.4241348,
-          "area_fraction": 0.5602424,
+          "area": 1.41758211,
+          "area_fraction": 0.557590725,
           "name": "galvanized.004",
           "pbr": {
             "alpha": 1.0,
@@ -744,8 +744,8 @@
           }
         },
         {
-          "area": 1.11786274,
-          "area_fraction": 0.4397576,
+          "area": 1.12475234,
+          "area_fraction": 0.442409275,
           "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
@@ -764,12 +764,12 @@
           }
         }
       ],
-      "total_area": 2.54199754
+      "total_area": 2.54233445
     },
     "heliostat_field__0__5__drive_head": {
       "slots": [
         {
-          "area": 0.146915789,
+          "area": 0.146915753,
           "area_fraction": 1.0,
           "name": "heliostat_field__0__5__drive_head_finish",
           "pbr": {
@@ -789,13 +789,13 @@
           }
         }
       ],
-      "total_area": 0.146915789
+      "total_area": 0.146915753
     },
     "heliostat_field__0__5__reflector": {
       "slots": [
         {
-          "area": 1.42413434,
-          "area_fraction": 0.560242387,
+          "area": 1.41758162,
+          "area_fraction": 0.557590692,
           "name": "galvanized.005",
           "pbr": {
             "alpha": 1.0,
@@ -814,8 +814,8 @@
           }
         },
         {
-          "area": 1.11786243,
-          "area_fraction": 0.439757613,
+          "area": 1.1247521,
+          "area_fraction": 0.442409308,
           "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
@@ -834,12 +834,12 @@
           }
         }
       ],
-      "total_area": 2.54199677
+      "total_area": 2.54233372
     },
     "heliostat_field__0__6__drive_head": {
       "slots": [
         {
-          "area": 0.14691592,
+          "area": 0.146915952,
           "area_fraction": 1.0,
           "name": "heliostat_field__0__6__drive_head_finish",
           "pbr": {
@@ -859,13 +859,13 @@
           }
         }
       ],
-      "total_area": 0.14691592
+      "total_area": 0.146915952
     },
     "heliostat_field__0__6__reflector": {
       "slots": [
         {
-          "area": 1.42413528,
-          "area_fraction": 0.560242408,
+          "area": 1.41758236,
+          "area_fraction": 0.557590736,
           "name": "galvanized.006",
           "pbr": {
             "alpha": 1.0,
@@ -884,8 +884,8 @@
           }
         },
         {
-          "area": 1.11786308,
-          "area_fraction": 0.439757592,
+          "area": 1.12475249,
+          "area_fraction": 0.442409264,
           "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
@@ -904,12 +904,12 @@
           }
         }
       ],
-      "total_area": 2.54199835
+      "total_area": 2.54233486
     },
     "heliostat_field__0__7__drive_head": {
       "slots": [
         {
-          "area": 0.146915714,
+          "area": 0.146915706,
           "area_fraction": 1.0,
           "name": "heliostat_field__0__7__drive_head_finish",
           "pbr": {
@@ -929,13 +929,13 @@
           }
         }
       ],
-      "total_area": 0.146915714
+      "total_area": 0.146915706
     },
     "heliostat_field__0__7__reflector": {
       "slots": [
         {
-          "area": 1.42413473,
-          "area_fraction": 0.560242444,
+          "area": 1.41758225,
+          "area_fraction": 0.557590793,
           "name": "galvanized.007",
           "pbr": {
             "alpha": 1.0,
@@ -954,8 +954,8 @@
           }
         },
         {
-          "area": 1.11786248,
-          "area_fraction": 0.439757556,
+          "area": 1.12475214,
+          "area_fraction": 0.442409207,
           "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
@@ -974,12 +974,12 @@
           }
         }
       ],
-      "total_area": 2.5419972
+      "total_area": 2.54233438
     },
     "heliostat_field__0__8__drive_head": {
       "slots": [
         {
-          "area": 0.146915915,
+          "area": 0.146915898,
           "area_fraction": 1.0,
           "name": "heliostat_field__0__8__drive_head_finish",
           "pbr": {
@@ -999,13 +999,13 @@
           }
         }
       ],
-      "total_area": 0.146915915
+      "total_area": 0.146915898
     },
     "heliostat_field__0__8__reflector": {
       "slots": [
         {
-          "area": 1.42413475,
-          "area_fraction": 0.560242409,
+          "area": 1.41758232,
+          "area_fraction": 0.55759079,
           "name": "galvanized.008",
           "pbr": {
             "alpha": 1.0,
@@ -1024,8 +1024,8 @@
           }
         },
         {
-          "area": 1.11786266,
-          "area_fraction": 0.439757591,
+          "area": 1.12475222,
+          "area_fraction": 0.44240921,
           "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
@@ -1044,12 +1044,12 @@
           }
         }
       ],
-      "total_area": 2.54199741
+      "total_area": 2.54233454
     },
     "heliostat_field__0__9__drive_head": {
       "slots": [
         {
-          "area": 0.146915926,
+          "area": 0.146915813,
           "area_fraction": 1.0,
           "name": "heliostat_field__0__9__drive_head_finish",
           "pbr": {
@@ -1069,13 +1069,13 @@
           }
         }
       ],
-      "total_area": 0.146915926
+      "total_area": 0.146915813
     },
     "heliostat_field__0__9__reflector": {
       "slots": [
         {
-          "area": 1.42413445,
-          "area_fraction": 0.560242407,
+          "area": 1.41758179,
+          "area_fraction": 0.55759066,
           "name": "galvanized.009",
           "pbr": {
             "alpha": 1.0,
@@ -1094,8 +1094,8 @@
           }
         },
         {
-          "area": 1.11786243,
-          "area_fraction": 0.439757593,
+          "area": 1.12475238,
+          "area_fraction": 0.44240934,
           "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
@@ -1114,12 +1114,12 @@
           }
         }
       ],
-      "total_area": 2.54199688
+      "total_area": 2.54233417
     },
     "heliostat_field__1__0__drive_head": {
       "slots": [
         {
-          "area": 0.146915626,
+          "area": 0.146915765,
           "area_fraction": 1.0,
           "name": "heliostat_field__1__0__drive_head_finish",
           "pbr": {
@@ -1139,13 +1139,13 @@
           }
         }
       ],
-      "total_area": 0.146915626
+      "total_area": 0.146915765
     },
     "heliostat_field__1__0__reflector": {
       "slots": [
         {
-          "area": 1.42413482,
-          "area_fraction": 0.560242502,
+          "area": 1.41758248,
+          "area_fraction": 0.557590886,
           "name": "galvanized.010",
           "pbr": {
             "alpha": 1.0,
@@ -1164,8 +1164,8 @@
           }
         },
         {
-          "area": 1.11786229,
-          "area_fraction": 0.439757498,
+          "area": 1.1247519,
+          "area_fraction": 0.442409114,
           "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
@@ -1184,12 +1184,12 @@
           }
         }
       ],
-      "total_area": 2.54199711
+      "total_area": 2.54233439
     },
     "heliostat_field__1__10__drive_head": {
       "slots": [
         {
-          "area": 0.146915727,
+          "area": 0.146915697,
           "area_fraction": 1.0,
           "name": "heliostat_field__1__10__drive_head_finish",
           "pbr": {
@@ -1209,13 +1209,13 @@
           }
         }
       ],
-      "total_area": 0.146915727
+      "total_area": 0.146915697
     },
     "heliostat_field__1__10__reflector": {
       "slots": [
         {
-          "area": 1.42413415,
-          "area_fraction": 0.560242367,
+          "area": 1.41758166,
+          "area_fraction": 0.557590717,
           "name": "galvanized.020",
           "pbr": {
             "alpha": 1.0,
@@ -1234,8 +1234,8 @@
           }
         },
         {
-          "area": 1.11786238,
-          "area_fraction": 0.439757633,
+          "area": 1.12475203,
+          "area_fraction": 0.442409283,
           "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
@@ -1254,12 +1254,12 @@
           }
         }
       ],
-      "total_area": 2.54199652
+      "total_area": 2.54233369
     },
     "heliostat_field__1__11__drive_head": {
       "slots": [
         {
-          "area": 0.14691586,
+          "area": 0.146915879,
           "area_fraction": 1.0,
           "name": "heliostat_field__1__11__drive_head_finish",
           "pbr": {
@@ -1279,13 +1279,13 @@
           }
         }
       ],
-      "total_area": 0.14691586
+      "total_area": 0.146915879
     },
     "heliostat_field__1__11__reflector": {
       "slots": [
         {
-          "area": 1.42413429,
-          "area_fraction": 0.560242405,
+          "area": 1.41758184,
+          "area_fraction": 0.557590726,
           "name": "galvanized.021",
           "pbr": {
             "alpha": 1.0,
@@ -1304,8 +1304,8 @@
           }
         },
         {
-          "area": 1.11786232,
-          "area_fraction": 0.439757595,
+          "area": 1.12475212,
+          "area_fraction": 0.442409274,
           "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
@@ -1324,12 +1324,12 @@
           }
         }
       ],
-      "total_area": 2.54199661
+      "total_area": 2.54233396
     },
     "heliostat_field__1__1__drive_head": {
       "slots": [
         {
-          "area": 0.146915588,
+          "area": 0.146915502,
           "area_fraction": 1.0,
           "name": "heliostat_field__1__1__drive_head_finish",
           "pbr": {
@@ -1349,13 +1349,13 @@
           }
         }
       ],
-      "total_area": 0.146915588
+      "total_area": 0.146915502
     },
     "heliostat_field__1__1__reflector": {
       "slots": [
         {
-          "area": 1.42413503,
-          "area_fraction": 0.560242498,
+          "area": 1.41758222,
+          "area_fraction": 0.557590761,
           "name": "galvanized.011",
           "pbr": {
             "alpha": 1.0,
@@ -1374,8 +1374,8 @@
           }
         },
         {
-          "area": 1.11786247,
-          "area_fraction": 0.439757502,
+          "area": 1.12475227,
+          "area_fraction": 0.442409239,
           "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
@@ -1394,12 +1394,12 @@
           }
         }
       ],
-      "total_area": 2.5419975
+      "total_area": 2.54233449
     },
     "heliostat_field__1__2__drive_head": {
       "slots": [
         {
-          "area": 0.146915718,
+          "area": 0.14691586,
           "area_fraction": 1.0,
           "name": "heliostat_field__1__2__drive_head_finish",
           "pbr": {
@@ -1419,13 +1419,13 @@
           }
         }
       ],
-      "total_area": 0.146915718
+      "total_area": 0.14691586
     },
     "heliostat_field__1__2__reflector": {
       "slots": [
         {
-          "area": 1.42413514,
-          "area_fraction": 0.560242591,
+          "area": 1.41758206,
+          "area_fraction": 0.557590818,
           "name": "galvanized.012",
           "pbr": {
             "alpha": 1.0,
@@ -1444,8 +1444,8 @@
           }
         },
         {
-          "area": 1.11786214,
-          "area_fraction": 0.439757409,
+          "area": 1.12475188,
+          "area_fraction": 0.442409182,
           "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
@@ -1464,12 +1464,12 @@
           }
         }
       ],
-      "total_area": 2.54199728
+      "total_area": 2.54233394
     },
     "heliostat_field__1__3__drive_head": {
       "slots": [
         {
-          "area": 0.146915822,
+          "area": 0.146915929,
           "area_fraction": 1.0,
           "name": "heliostat_field__1__3__drive_head_finish",
           "pbr": {
@@ -1489,13 +1489,13 @@
           }
         }
       ],
-      "total_area": 0.146915822
+      "total_area": 0.146915929
     },
     "heliostat_field__1__3__reflector": {
       "slots": [
         {
-          "area": 1.42413489,
-          "area_fraction": 0.560242464,
+          "area": 1.41758204,
+          "area_fraction": 0.557590747,
           "name": "galvanized.013",
           "pbr": {
             "alpha": 1.0,
@@ -1514,8 +1514,8 @@
           }
         },
         {
-          "area": 1.11786252,
-          "area_fraction": 0.439757536,
+          "area": 1.12475218,
+          "area_fraction": 0.442409253,
           "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
@@ -1534,12 +1534,12 @@
           }
         }
       ],
-      "total_area": 2.54199741
+      "total_area": 2.54233422
     },
     "heliostat_field__1__4__drive_head": {
       "slots": [
         {
-          "area": 0.146915744,
+          "area": 0.146915741,
           "area_fraction": 1.0,
           "name": "heliostat_field__1__4__drive_head_finish",
           "pbr": {
@@ -1559,13 +1559,13 @@
           }
         }
       ],
-      "total_area": 0.146915744
+      "total_area": 0.146915741
     },
     "heliostat_field__1__4__reflector": {
       "slots": [
         {
-          "area": 1.42413609,
-          "area_fraction": 0.560242531,
+          "area": 1.41758306,
+          "area_fraction": 0.557590759,
           "name": "galvanized.014",
           "pbr": {
             "alpha": 1.0,
@@ -1584,8 +1584,8 @@
           }
         },
         {
-          "area": 1.11786315,
-          "area_fraction": 0.439757469,
+          "area": 1.12475294,
+          "area_fraction": 0.442409241,
           "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
@@ -1604,12 +1604,12 @@
           }
         }
       ],
-      "total_area": 2.54199924
+      "total_area": 2.542336
     },
     "heliostat_field__1__5__drive_head": {
       "slots": [
         {
-          "area": 0.146915892,
+          "area": 0.14691586,
           "area_fraction": 1.0,
           "name": "heliostat_field__1__5__drive_head_finish",
           "pbr": {
@@ -1629,13 +1629,13 @@
           }
         }
       ],
-      "total_area": 0.146915892
+      "total_area": 0.14691586
     },
     "heliostat_field__1__5__reflector": {
       "slots": [
         {
-          "area": 1.42413602,
-          "area_fraction": 0.5602425,
+          "area": 1.41758299,
+          "area_fraction": 0.557590737,
           "name": "galvanized.015",
           "pbr": {
             "alpha": 1.0,
@@ -1654,8 +1654,8 @@
           }
         },
         {
-          "area": 1.11786324,
-          "area_fraction": 0.4397575,
+          "area": 1.12475299,
+          "area_fraction": 0.442409263,
           "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
@@ -1674,12 +1674,12 @@
           }
         }
       ],
-      "total_area": 2.54199926
+      "total_area": 2.54233598
     },
     "heliostat_field__1__6__drive_head": {
       "slots": [
         {
-          "area": 0.146915712,
+          "area": 0.146915787,
           "area_fraction": 1.0,
           "name": "heliostat_field__1__6__drive_head_finish",
           "pbr": {
@@ -1699,13 +1699,13 @@
           }
         }
       ],
-      "total_area": 0.146915712
+      "total_area": 0.146915787
     },
     "heliostat_field__1__6__reflector": {
       "slots": [
         {
-          "area": 1.42413429,
-          "area_fraction": 0.5602424,
+          "area": 1.41758169,
+          "area_fraction": 0.55759075,
           "name": "galvanized.016",
           "pbr": {
             "alpha": 1.0,
@@ -1724,8 +1724,8 @@
           }
         },
         {
-          "area": 1.11786233,
-          "area_fraction": 0.4397576,
+          "area": 1.1247519,
+          "area_fraction": 0.44240925,
           "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
@@ -1744,12 +1744,12 @@
           }
         }
       ],
-      "total_area": 2.54199662
+      "total_area": 2.54233359
     },
     "heliostat_field__1__7__drive_head": {
       "slots": [
         {
-          "area": 0.146915515,
+          "area": 0.146915502,
           "area_fraction": 1.0,
           "name": "heliostat_field__1__7__drive_head_finish",
           "pbr": {
@@ -1769,13 +1769,13 @@
           }
         }
       ],
-      "total_area": 0.146915515
+      "total_area": 0.146915502
     },
     "heliostat_field__1__7__reflector": {
       "slots": [
         {
-          "area": 1.42413546,
-          "area_fraction": 0.560242592,
+          "area": 1.4175825,
+          "area_fraction": 0.557590772,
           "name": "galvanized.017",
           "pbr": {
             "alpha": 1.0,
@@ -1794,8 +1794,8 @@
           }
         },
         {
-          "area": 1.11786238,
-          "area_fraction": 0.439757408,
+          "area": 1.12475244,
+          "area_fraction": 0.442409228,
           "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
@@ -1814,12 +1814,12 @@
           }
         }
       ],
-      "total_area": 2.54199785
+      "total_area": 2.54233494
     },
     "heliostat_field__1__8__drive_head": {
       "slots": [
         {
-          "area": 0.146915676,
+          "area": 0.146915649,
           "area_fraction": 1.0,
           "name": "heliostat_field__1__8__drive_head_finish",
           "pbr": {
@@ -1839,13 +1839,13 @@
           }
         }
       ],
-      "total_area": 0.146915676
+      "total_area": 0.146915649
     },
     "heliostat_field__1__8__reflector": {
       "slots": [
         {
-          "area": 1.42413477,
-          "area_fraction": 0.560242468,
+          "area": 1.41758176,
+          "area_fraction": 0.557590719,
           "name": "galvanized.018",
           "pbr": {
             "alpha": 1.0,
@@ -1864,8 +1864,8 @@
           }
         },
         {
-          "area": 1.11786241,
-          "area_fraction": 0.439757532,
+          "area": 1.12475209,
+          "area_fraction": 0.442409281,
           "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
@@ -1884,12 +1884,12 @@
           }
         }
       ],
-      "total_area": 2.54199718
+      "total_area": 2.54233386
     },
     "heliostat_field__1__9__drive_head": {
       "slots": [
         {
-          "area": 0.146915839,
+          "area": 0.146915904,
           "area_fraction": 1.0,
           "name": "heliostat_field__1__9__drive_head_finish",
           "pbr": {
@@ -1909,13 +1909,13 @@
           }
         }
       ],
-      "total_area": 0.146915839
+      "total_area": 0.146915904
     },
     "heliostat_field__1__9__reflector": {
       "slots": [
         {
-          "area": 1.42413477,
-          "area_fraction": 0.560242508,
+          "area": 1.41758183,
+          "area_fraction": 0.557590724,
           "name": "galvanized.019",
           "pbr": {
             "alpha": 1.0,
@@ -1934,8 +1934,8 @@
           }
         },
         {
-          "area": 1.11786223,
-          "area_fraction": 0.439757492,
+          "area": 1.12475212,
+          "area_fraction": 0.442409276,
           "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
@@ -1954,12 +1954,12 @@
           }
         }
       ],
-      "total_area": 2.541997
+      "total_area": 2.54233396
     },
     "heliostat_field__2__0__drive_head": {
       "slots": [
         {
-          "area": 0.146916078,
+          "area": 0.146915938,
           "area_fraction": 1.0,
           "name": "heliostat_field__2__0__drive_head_finish",
           "pbr": {
@@ -1979,13 +1979,13 @@
           }
         }
       ],
-      "total_area": 0.146916078
+      "total_area": 0.146915938
     },
     "heliostat_field__2__0__reflector": {
       "slots": [
         {
-          "area": 1.4241351,
-          "area_fraction": 0.560242564,
+          "area": 1.41758215,
+          "area_fraction": 0.557590805,
           "name": "galvanized.022",
           "pbr": {
             "alpha": 1.0,
@@ -2004,8 +2004,8 @@
           }
         },
         {
-          "area": 1.11786223,
-          "area_fraction": 0.439757436,
+          "area": 1.12475201,
+          "area_fraction": 0.442409195,
           "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
@@ -2024,12 +2024,12 @@
           }
         }
       ],
-      "total_area": 2.54199733
+      "total_area": 2.54233416
     },
     "heliostat_field__2__10__drive_head": {
       "slots": [
         {
-          "area": 0.146916039,
+          "area": 0.146915737,
           "area_fraction": 1.0,
           "name": "heliostat_field__2__10__drive_head_finish",
           "pbr": {
@@ -2049,13 +2049,13 @@
           }
         }
       ],
-      "total_area": 0.146916039
+      "total_area": 0.146915737
     },
     "heliostat_field__2__10__reflector": {
       "slots": [
         {
-          "area": 1.42413462,
-          "area_fraction": 0.560242496,
+          "area": 1.41758198,
+          "area_fraction": 0.557590845,
           "name": "galvanized.032",
           "pbr": {
             "alpha": 1.0,
@@ -2074,8 +2074,8 @@
           }
         },
         {
-          "area": 1.11786216,
-          "area_fraction": 0.439757504,
+          "area": 1.12475169,
+          "area_fraction": 0.442409155,
           "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
@@ -2094,12 +2094,12 @@
           }
         }
       ],
-      "total_area": 2.54199677
+      "total_area": 2.54233366
     },
     "heliostat_field__2__11__drive_head": {
       "slots": [
         {
-          "area": 0.14691598,
+          "area": 0.146915874,
           "area_fraction": 1.0,
           "name": "heliostat_field__2__11__drive_head_finish",
           "pbr": {
@@ -2119,13 +2119,13 @@
           }
         }
       ],
-      "total_area": 0.14691598
+      "total_area": 0.146915874
     },
     "heliostat_field__2__11__reflector": {
       "slots": [
         {
-          "area": 1.4241336,
-          "area_fraction": 0.560242312,
+          "area": 1.41758205,
+          "area_fraction": 0.557590873,
           "name": "galvanized.033",
           "pbr": {
             "alpha": 1.0,
@@ -2144,8 +2144,8 @@
           }
         },
         {
-          "area": 1.11786219,
-          "area_fraction": 0.439757688,
+          "area": 1.12475162,
+          "area_fraction": 0.442409127,
           "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
@@ -2164,12 +2164,12 @@
           }
         }
       ],
-      "total_area": 2.5419958
+      "total_area": 2.54233367
     },
     "heliostat_field__2__12__drive_head": {
       "slots": [
         {
-          "area": 0.146915915,
+          "area": 0.146915613,
           "area_fraction": 1.0,
           "name": "heliostat_field__2__12__drive_head_finish",
           "pbr": {
@@ -2189,13 +2189,13 @@
           }
         }
       ],
-      "total_area": 0.146915915
+      "total_area": 0.146915613
     },
     "heliostat_field__2__12__reflector": {
       "slots": [
         {
-          "area": 1.42413407,
-          "area_fraction": 0.560242343,
+          "area": 1.4175821,
+          "area_fraction": 0.557590801,
           "name": "galvanized.034",
           "pbr": {
             "alpha": 1.0,
@@ -2214,8 +2214,8 @@
           }
         },
         {
-          "area": 1.11786242,
-          "area_fraction": 0.439757657,
+          "area": 1.12475198,
+          "area_fraction": 0.442409199,
           "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
@@ -2234,12 +2234,12 @@
           }
         }
       ],
-      "total_area": 2.54199649
+      "total_area": 2.54233408
     },
     "heliostat_field__2__13__drive_head": {
       "slots": [
         {
-          "area": 0.146915874,
+          "area": 0.146915913,
           "area_fraction": 1.0,
           "name": "heliostat_field__2__13__drive_head_finish",
           "pbr": {
@@ -2259,13 +2259,13 @@
           }
         }
       ],
-      "total_area": 0.146915874
+      "total_area": 0.146915913
     },
     "heliostat_field__2__13__reflector": {
       "slots": [
         {
-          "area": 1.42413487,
-          "area_fraction": 0.560242524,
+          "area": 1.41758201,
+          "area_fraction": 0.557590728,
           "name": "galvanized.035",
           "pbr": {
             "alpha": 1.0,
@@ -2284,8 +2284,8 @@
           }
         },
         {
-          "area": 1.11786223,
-          "area_fraction": 0.439757476,
+          "area": 1.12475225,
+          "area_fraction": 0.442409272,
           "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
@@ -2304,12 +2304,12 @@
           }
         }
       ],
-      "total_area": 2.54199709
+      "total_area": 2.54233425
     },
     "heliostat_field__2__1__drive_head": {
       "slots": [
         {
-          "area": 0.146915641,
+          "area": 0.146915599,
           "area_fraction": 1.0,
           "name": "heliostat_field__2__1__drive_head_finish",
           "pbr": {
@@ -2329,13 +2329,13 @@
           }
         }
       ],
-      "total_area": 0.146915641
+      "total_area": 0.146915599
     },
     "heliostat_field__2__1__reflector": {
       "slots": [
         {
-          "area": 1.42413438,
-          "area_fraction": 0.560242458,
+          "area": 1.41758198,
+          "area_fraction": 0.557590883,
           "name": "galvanized.023",
           "pbr": {
             "alpha": 1.0,
@@ -2354,8 +2354,8 @@
           }
         },
         {
-          "area": 1.11786214,
-          "area_fraction": 0.439757542,
+          "area": 1.12475152,
+          "area_fraction": 0.442409117,
           "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
@@ -2374,12 +2374,12 @@
           }
         }
       ],
-      "total_area": 2.54199652
+      "total_area": 2.54233349
     },
     "heliostat_field__2__2__drive_head": {
       "slots": [
         {
-          "area": 0.146916086,
+          "area": 0.146916032,
           "area_fraction": 1.0,
           "name": "heliostat_field__2__2__drive_head_finish",
           "pbr": {
@@ -2399,13 +2399,13 @@
           }
         }
       ],
-      "total_area": 0.146916086
+      "total_area": 0.146916032
     },
     "heliostat_field__2__2__reflector": {
       "slots": [
         {
-          "area": 1.42413446,
-          "area_fraction": 0.56024245,
+          "area": 1.41758171,
+          "area_fraction": 0.557590819,
           "name": "galvanized.024",
           "pbr": {
             "alpha": 1.0,
@@ -2424,8 +2424,8 @@
           }
         },
         {
-          "area": 1.11786224,
-          "area_fraction": 0.43975755,
+          "area": 1.1247516,
+          "area_fraction": 0.442409181,
           "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
@@ -2444,12 +2444,12 @@
           }
         }
       ],
-      "total_area": 2.5419967
+      "total_area": 2.5423333
     },
     "heliostat_field__2__3__drive_head": {
       "slots": [
         {
-          "area": 0.146916099,
+          "area": 0.146916055,
           "area_fraction": 1.0,
           "name": "heliostat_field__2__3__drive_head_finish",
           "pbr": {
@@ -2469,13 +2469,13 @@
           }
         }
       ],
-      "total_area": 0.146916099
+      "total_area": 0.146916055
     },
     "heliostat_field__2__3__reflector": {
       "slots": [
         {
-          "area": 1.42413447,
-          "area_fraction": 0.560242311,
+          "area": 1.41758154,
+          "area_fraction": 0.55759062,
           "name": "galvanized.025",
           "pbr": {
             "alpha": 1.0,
@@ -2494,8 +2494,8 @@
           }
         },
         {
-          "area": 1.11786288,
-          "area_fraction": 0.439757689,
+          "area": 1.12475237,
+          "area_fraction": 0.44240938,
           "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
@@ -2514,12 +2514,12 @@
           }
         }
       ],
-      "total_area": 2.54199736
+      "total_area": 2.54233391
     },
     "heliostat_field__2__4__drive_head": {
       "slots": [
         {
-          "area": 0.146915936,
+          "area": 0.146915754,
           "area_fraction": 1.0,
           "name": "heliostat_field__2__4__drive_head_finish",
           "pbr": {
@@ -2539,13 +2539,13 @@
           }
         }
       ],
-      "total_area": 0.146915936
+      "total_area": 0.146915754
     },
     "heliostat_field__2__4__reflector": {
       "slots": [
         {
-          "area": 1.42413327,
-          "area_fraction": 0.560242319,
+          "area": 1.41758133,
+          "area_fraction": 0.557590762,
           "name": "galvanized.026",
           "pbr": {
             "alpha": 1.0,
@@ -2564,8 +2564,8 @@
           }
         },
         {
-          "area": 1.1178619,
-          "area_fraction": 0.439757681,
+          "area": 1.12475156,
+          "area_fraction": 0.442409238,
           "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
@@ -2584,12 +2584,12 @@
           }
         }
       ],
-      "total_area": 2.54199517
+      "total_area": 2.54233289
     },
     "heliostat_field__2__5__drive_head": {
       "slots": [
         {
-          "area": 0.146915761,
+          "area": 0.146915933,
           "area_fraction": 1.0,
           "name": "heliostat_field__2__5__drive_head_finish",
           "pbr": {
@@ -2609,13 +2609,13 @@
           }
         }
       ],
-      "total_area": 0.146915761
+      "total_area": 0.146915933
     },
     "heliostat_field__2__5__reflector": {
       "slots": [
         {
-          "area": 1.42413499,
-          "area_fraction": 0.560242436,
+          "area": 1.41758328,
+          "area_fraction": 0.557590959,
           "name": "galvanized.027",
           "pbr": {
             "alpha": 1.0,
@@ -2634,8 +2634,8 @@
           }
         },
         {
-          "area": 1.11786272,
-          "area_fraction": 0.439757564,
+          "area": 1.1247522,
+          "area_fraction": 0.442409041,
           "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
@@ -2654,12 +2654,12 @@
           }
         }
       ],
-      "total_area": 2.54199771
+      "total_area": 2.54233548
     },
     "heliostat_field__2__6__drive_head": {
       "slots": [
         {
-          "area": 0.146915838,
+          "area": 0.146915805,
           "area_fraction": 1.0,
           "name": "heliostat_field__2__6__drive_head_finish",
           "pbr": {
@@ -2679,13 +2679,13 @@
           }
         }
       ],
-      "total_area": 0.146915838
+      "total_area": 0.146915805
     },
     "heliostat_field__2__6__reflector": {
       "slots": [
         {
-          "area": 1.42413451,
-          "area_fraction": 0.560242398,
+          "area": 1.41758189,
+          "area_fraction": 0.557590704,
           "name": "galvanized.028",
           "pbr": {
             "alpha": 1.0,
@@ -2704,8 +2704,8 @@
           }
         },
         {
-          "area": 1.11786252,
-          "area_fraction": 0.439757602,
+          "area": 1.12475226,
+          "area_fraction": 0.442409296,
           "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
@@ -2724,12 +2724,12 @@
           }
         }
       ],
-      "total_area": 2.54199703
+      "total_area": 2.54233415
     },
     "heliostat_field__2__7__drive_head": {
       "slots": [
         {
-          "area": 0.146915761,
+          "area": 0.146915655,
           "area_fraction": 1.0,
           "name": "heliostat_field__2__7__drive_head_finish",
           "pbr": {
@@ -2749,13 +2749,13 @@
           }
         }
       ],
-      "total_area": 0.146915761
+      "total_area": 0.146915655
     },
     "heliostat_field__2__7__reflector": {
       "slots": [
         {
-          "area": 1.42413473,
-          "area_fraction": 0.560242386,
+          "area": 1.41758164,
+          "area_fraction": 0.557590677,
           "name": "galvanized.029",
           "pbr": {
             "alpha": 1.0,
@@ -2774,8 +2774,8 @@
           }
         },
         {
-          "area": 1.11786274,
-          "area_fraction": 0.439757614,
+          "area": 1.12475219,
+          "area_fraction": 0.442409323,
           "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
@@ -2794,12 +2794,12 @@
           }
         }
       ],
-      "total_area": 2.54199747
+      "total_area": 2.54233383
     },
     "heliostat_field__2__8__drive_head": {
       "slots": [
         {
-          "area": 0.146915706,
+          "area": 0.146915596,
           "area_fraction": 1.0,
           "name": "heliostat_field__2__8__drive_head_finish",
           "pbr": {
@@ -2819,13 +2819,13 @@
           }
         }
       ],
-      "total_area": 0.146915706
+      "total_area": 0.146915596
     },
     "heliostat_field__2__8__reflector": {
       "slots": [
         {
-          "area": 1.42413519,
-          "area_fraction": 0.560242578,
+          "area": 1.41758169,
+          "area_fraction": 0.55759079,
           "name": "galvanized.030",
           "pbr": {
             "alpha": 1.0,
@@ -2844,8 +2844,8 @@
           }
         },
         {
-          "area": 1.11786224,
-          "area_fraction": 0.439757422,
+          "area": 1.12475171,
+          "area_fraction": 0.44240921,
           "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
@@ -2864,12 +2864,12 @@
           }
         }
       ],
-      "total_area": 2.54199743
+      "total_area": 2.5423334
     },
     "heliostat_field__2__9__drive_head": {
       "slots": [
         {
-          "area": 0.146916025,
+          "area": 0.146915955,
           "area_fraction": 1.0,
           "name": "heliostat_field__2__9__drive_head_finish",
           "pbr": {
@@ -2889,13 +2889,13 @@
           }
         }
       ],
-      "total_area": 0.146916025
+      "total_area": 0.146915955
     },
     "heliostat_field__2__9__reflector": {
       "slots": [
         {
-          "area": 1.42413377,
-          "area_fraction": 0.560242362,
+          "area": 1.41758182,
+          "area_fraction": 0.557590919,
           "name": "galvanized.031",
           "pbr": {
             "alpha": 1.0,
@@ -2914,8 +2914,8 @@
           }
         },
         {
-          "area": 1.1178621,
-          "area_fraction": 0.439757638,
+          "area": 1.12475123,
+          "area_fraction": 0.442409081,
           "name": "silver_glass",
           "pbr": {
             "alpha": 1.0,
@@ -2934,7 +2934,7 @@
           }
         }
       ],
-      "total_area": 2.54199586
+      "total_area": 2.54233305
     },
     "hot_bands": {
       "slots": [
@@ -2989,7 +2989,7 @@
     "ladder": {
       "slots": [
         {
-          "area": 0.292632725,
+          "area": 0.292632743,
           "area_fraction": 1.0,
           "name": "safety_yellow",
           "pbr": {
@@ -3009,12 +3009,12 @@
           }
         }
       ],
-      "total_area": 0.292632725
+      "total_area": 0.292632743
     },
     "lamp_posts": {
       "slots": [
         {
-          "area": 0.228539882,
+          "area": 0.228539936,
           "area_fraction": 1.0,
           "name": "galvanized.036",
           "pbr": {
@@ -3034,7 +3034,7 @@
           }
         }
       ],
-      "total_area": 0.228539882
+      "total_area": 0.228539936
     },
     "lane_marks": {
       "slots": [
@@ -3114,7 +3114,7 @@
     "masthead": {
       "slots": [
         {
-          "area": 0.136854069,
+          "area": 0.13685409,
           "area_fraction": 1.0,
           "name": "galvanized.036",
           "pbr": {
@@ -3134,12 +3134,12 @@
           }
         }
       ],
-      "total_area": 0.136854069
+      "total_area": 0.13685409
     },
     "masts": {
       "slots": [
         {
-          "area": 7.14023038,
+          "area": 7.14023081,
           "area_fraction": 1.0,
           "name": "galvanized.036",
           "pbr": {
@@ -3159,12 +3159,12 @@
           }
         }
       ],
-      "total_area": 7.14023038
+      "total_area": 7.14023081
     },
     "pipework": {
       "slots": [
         {
-          "area": 1.35913697,
+          "area": 1.359137,
           "area_fraction": 1.0,
           "name": "galvanized.036",
           "pbr": {
@@ -3184,7 +3184,7 @@
           }
         }
       ],
-      "total_area": 1.35913697
+      "total_area": 1.359137
     },
     "receiver_core": {
       "slots": [
@@ -3218,7 +3218,7 @@
     "receiver_tubes": {
       "slots": [
         {
-          "area": 6.34534283,
+          "area": 6.34534234,
           "area_fraction": 1.0,
           "name": "hot_salt",
           "pbr": {
@@ -3242,12 +3242,12 @@
           }
         }
       ],
-      "total_area": 6.34534283
+      "total_area": 6.34534234
     },
     "risers": {
       "slots": [
         {
-          "area": 1.74920623,
+          "area": 1.74920617,
           "area_fraction": 1.0,
           "name": "galvanized.036",
           "pbr": {
@@ -3267,7 +3267,7 @@
           }
         }
       ],
-      "total_area": 1.74920623
+      "total_area": 1.74920617
     },
     "roads": {
       "slots": [
@@ -3297,7 +3297,7 @@
     "roof_kit": {
       "slots": [
         {
-          "area": 0.296424631,
+          "area": 0.296425,
           "area_fraction": 1.0,
           "name": "safety_yellow",
           "pbr": {
@@ -3317,7 +3317,7 @@
           }
         }
       ],
-      "total_area": 0.296424631
+      "total_area": 0.296425
     },
     "shaft": {
       "slots": [
@@ -3450,7 +3450,7 @@
     "tank_stairs": {
       "slots": [
         {
-          "area": 0.479020186,
+          "area": 0.479019681,
           "area_fraction": 1.0,
           "name": "safety_yellow",
           "pbr": {
@@ -3470,7 +3470,7 @@
           }
         }
       ],
-      "total_area": 0.479020186
+      "total_area": 0.479019681
     },
     "tanks": {
       "slots": [
@@ -3503,7 +3503,7 @@
     "truck": {
       "slots": [
         {
-          "area": 0.190317084,
+          "area": 0.19031705,
           "area_fraction": 1.0,
           "name": "white_coat",
           "pbr": {
@@ -3523,12 +3523,12 @@
           }
         }
       ],
-      "total_area": 0.190317084
+      "total_area": 0.19031705
     },
     "truck_trim": {
       "slots": [
         {
-          "area": 0.0784313273,
+          "area": 0.0784313125,
           "area_fraction": 1.0,
           "name": "graphite",
           "pbr": {
@@ -3548,12 +3548,12 @@
           }
         }
       ],
-      "total_area": 0.0784313273
+      "total_area": 0.0784313125
     },
     "turbine_hall": {
       "slots": [
         {
-          "area": 0.797146076,
+          "area": 0.7971461,
           "area_fraction": 1.0,
           "name": "galvanized.036",
           "pbr": {
@@ -3573,7 +3573,7 @@
           }
         }
       ],
-      "total_area": 0.797146076
+      "total_area": 0.7971461
     }
   },
   "shape": "solar_concentrator"

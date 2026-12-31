@@ -6,7 +6,7 @@
     "lower_portholes__0__bolts": {
       "slots": [
         {
-          "area": 0.1347269,
+          "area": 0.134726908,
           "area_fraction": 1.0,
           "name": "bolt_steel.005",
           "pbr": {
@@ -26,7 +26,7 @@
           }
         }
       ],
-      "total_area": 0.1347269
+      "total_area": 0.134726908
     },
     "lower_portholes__0__flange": {
       "slots": [
@@ -85,7 +85,7 @@
     "lower_portholes__1__bolts": {
       "slots": [
         {
-          "area": 0.134726907,
+          "area": 0.134726928,
           "area_fraction": 1.0,
           "name": "bolt_steel.006",
           "pbr": {
@@ -105,7 +105,7 @@
           }
         }
       ],
-      "total_area": 0.134726907
+      "total_area": 0.134726928
     },
     "lower_portholes__1__flange": {
       "slots": [
@@ -164,7 +164,7 @@
     "lower_portholes__2__bolts": {
       "slots": [
         {
-          "area": 0.134726907,
+          "area": 0.134726901,
           "area_fraction": 1.0,
           "name": "bolt_steel.007",
           "pbr": {
@@ -184,7 +184,7 @@
           }
         }
       ],
-      "total_area": 0.134726907
+      "total_area": 0.134726901
     },
     "lower_portholes__2__flange": {
       "slots": [
@@ -243,7 +243,7 @@
     "lower_portholes__3__bolts": {
       "slots": [
         {
-          "area": 0.134726906,
+          "area": 0.134726928,
           "area_fraction": 1.0,
           "name": "bolt_steel.008",
           "pbr": {
@@ -263,7 +263,7 @@
           }
         }
       ],
-      "total_area": 0.134726906
+      "total_area": 0.134726928
     },
     "lower_portholes__3__flange": {
       "slots": [
@@ -322,7 +322,7 @@
     "lower_portholes__4__bolts": {
       "slots": [
         {
-          "area": 0.1347269,
+          "area": 0.134726908,
           "area_fraction": 1.0,
           "name": "bolt_steel.009",
           "pbr": {
@@ -342,7 +342,7 @@
           }
         }
       ],
-      "total_area": 0.1347269
+      "total_area": 0.134726908
     },
     "lower_portholes__4__flange": {
       "slots": [
@@ -451,7 +451,7 @@
     "upper_portholes__0__bolts": {
       "slots": [
         {
-          "area": 0.134726743,
+          "area": 0.134726889,
           "area_fraction": 1.0,
           "name": "bolt_steel",
           "pbr": {
@@ -471,7 +471,7 @@
           }
         }
       ],
-      "total_area": 0.134726743
+      "total_area": 0.134726889
     },
     "upper_portholes__0__flange": {
       "slots": [
@@ -530,7 +530,7 @@
     "upper_portholes__1__bolts": {
       "slots": [
         {
-          "area": 0.13472673,
+          "area": 0.134726877,
           "area_fraction": 1.0,
           "name": "bolt_steel.001",
           "pbr": {
@@ -550,7 +550,7 @@
           }
         }
       ],
-      "total_area": 0.13472673
+      "total_area": 0.134726877
     },
     "upper_portholes__1__flange": {
       "slots": [
@@ -609,7 +609,7 @@
     "upper_portholes__2__bolts": {
       "slots": [
         {
-          "area": 0.1347267,
+          "area": 0.134726934,
           "area_fraction": 1.0,
           "name": "bolt_steel.002",
           "pbr": {
@@ -629,7 +629,7 @@
           }
         }
       ],
-      "total_area": 0.1347267
+      "total_area": 0.134726934
     },
     "upper_portholes__2__flange": {
       "slots": [
@@ -688,7 +688,7 @@
     "upper_portholes__3__bolts": {
       "slots": [
         {
-          "area": 0.1347267,
+          "area": 0.134726934,
           "area_fraction": 1.0,
           "name": "bolt_steel.003",
           "pbr": {
@@ -708,7 +708,7 @@
           }
         }
       ],
-      "total_area": 0.1347267
+      "total_area": 0.134726934
     },
     "upper_portholes__3__flange": {
       "slots": [
@@ -767,7 +767,7 @@
     "upper_portholes__4__bolts": {
       "slots": [
         {
-          "area": 0.134726731,
+          "area": 0.134726877,
           "area_fraction": 1.0,
           "name": "bolt_steel.004",
           "pbr": {
@@ -787,7 +787,7 @@
           }
         }
       ],
-      "total_area": 0.134726731
+      "total_area": 0.134726877
     },
     "upper_portholes__4__flange": {
       "slots": [

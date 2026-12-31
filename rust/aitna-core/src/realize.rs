@@ -46,6 +46,7 @@
 //!
 //! Every transcendental goes through `libm::` (ruling Q-e, `DECISIONS.md`).
 
+use crate::detail;
 use crate::geo::{Curve, Geo, Piece};
 use crate::loft;
 use crate::mat4::{Mat4, Vec3};
@@ -109,6 +110,9 @@ pub struct Mesh {
     /// them, or `None`. Read it through [`Mesh::is_kernel_output`] only: the
     /// fields above are public, so an op can edit the mesh and leave the mark.
     pub(crate) kernel_mark: Option<u64>,
+    /// The detail of the export that made this mesh. A finish finds the faces of an operand at the
+    /// same detail.
+    pub(crate) detail: Option<detail::Detail>,
 }
 
 /// The provenance id of a triangle no node has claimed — the reference's
@@ -854,8 +858,8 @@ fn cone_mesh(r0: f64, r1: f64, h: f64, seg: usize, smooth: bool) -> Mesh {
 /// A UV sphere (`bmesh.ops.create_uvsphere`, `u_segments = SPH_SEG`,
 /// `v_segments = max(2, SPH_SEG / 2)`).
 pub fn bm_sphere(r: f64) -> Mesh {
-    let u = SPH_SEG;
-    let v = (SPH_SEG / 2).max(2);
+    let u = crate::detail::ring(r, SPH_SEG);
+    let v = (u / 2).max(2);
     let mut m = Mesh::new();
     let north = m.vert([0.0, 0.0, r]);
     let mut rings: Vec<Vec<u32>> = Vec::with_capacity(v - 1);
@@ -1060,24 +1064,35 @@ pub fn bm_prim(kind: &str, params: &Value) -> Result<Mesh, String> {
         "box" => bm_box(vec3(params, "min")?, vec3(params, "max")?),
         "cyl" => {
             let r = f(params, "r")?;
-            bm_cone(r, r, f(params, "h")?, CYL_SEG)
+            bm_cone(r, r, f(params, "h")?, detail::ring(r, CYL_SEG))
         }
-        "cone" => bm_cone(f(params, "r0")?, f(params, "r1")?, f(params, "h")?, CYL_SEG),
+        "cone" => {
+            let (r0, r1) = (f(params, "r0")?, f(params, "r1")?);
+            bm_cone(r0, r1, f(params, "h")?, detail::ring(r0.max(r1), CYL_SEG))
+        }
         "sphere" => bm_sphere(f(params, "r")?),
         "prism" => {
             let r = f(params, "r")?;
             cone_mesh(r, r, f(params, "h")?, usz(params, "sides")?.max(3), false)
         }
         "disc" => {
-            let mut m = bm_disc(f(params, "r")?, CYL_SEG);
-            round_rims(&mut m, 0..CYL_SEG);
+            let r = f(params, "r")?;
+            let n = detail::ring(r, CYL_SEG);
+            let mut m = bm_disc(r, n);
+            round_rims(&mut m, 0..n);
             m
         }
         "quad" => bm_quad(f(params, "w")?, f(params, "h")?),
         "ngon" => bm_ngon(usz(params, "sides")?.max(3), f(params, "r")?),
         "polygon" => bm_polygon(&points(params.get("pts").unwrap_or(&Value::Null))),
-        "annulus" => bm_annulus(f(params, "inner")?, f(params, "outer")?, CYL_SEG),
-        "sector" => bm_sector(f(params, "r")?, f(params, "a0")?, f(params, "a1")?, CYL_SEG),
+        "annulus" => {
+            let outer = f(params, "outer")?;
+            bm_annulus(f(params, "inner")?, outer, detail::ring(outer, CYL_SEG))
+        }
+        "sector" => {
+            let (r, a0, a1) = (f(params, "r")?, f(params, "a0")?, f(params, "a1")?);
+            bm_sector(r, a0, a1, detail::sector(r, a1 - a0, CYL_SEG))
+        }
         other => return Err(format!("unknown primitive '{other}'")),
     })
 }
@@ -1293,7 +1308,7 @@ fn profile_section(prof: Option<&Geo>) -> Result<Section, String> {
     }
     // a filled region: realize it flat and read its boundary loops + faces.
     let region = match prof {
-        Some(g) => realize_in(g, &Mat4::IDENT)?,
+        Some(g) => detail::aside(|| realize_in(g, &Mat4::IDENT))?,
         None => None,
     };
     match region {
@@ -1651,13 +1666,13 @@ fn is_closed_surface(m: &Mesh) -> bool {
 /// the first, which is exactly what merge-vertices does to the seam. A partial
 /// turn keeps `steps + 1` distinct rings and caps the two open ends when the
 /// meridian is a closed loop.
-fn bm_revolve(prof: Option<&Geo>, angle: f64, steps: usize) -> Result<Mesh, String> {
+fn bm_revolve(prof: Option<&Geo>, angle: f64, steps: impl Fn(f64, f64) -> usize) -> Result<Mesh, String> {
     // a FILLED region revolves as a solid: its boundary loop is the meridian.
     let (chain, chain_closed, sides) = match open_profile_points(prof) {
         Some(pc) => pc,
         None => {
             let region = match prof {
-                Some(g) => realize_in(g, &Mat4::IDENT)?,
+                Some(g) => detail::aside(|| realize_in(g, &Mat4::IDENT))?,
                 None => None,
             };
             let m = region.ok_or_else(|| "revolve: no profile".to_string())?;
@@ -1674,6 +1689,9 @@ fn bm_revolve(prof: Option<&Geo>, angle: f64, steps: usize) -> Result<Mesh, Stri
         return Err("revolve: meridian too short".into());
     }
     let full = (angle.abs() - 2.0 * core::f64::consts::PI).abs() < 1e-9;
+    // one count for the whole meridian, from its widest point
+    let widest = chain.iter().map(|p| libm::hypot(p[0], p[1])).fold(0.0, f64::max);
+    let steps = steps(widest, if full { core::f64::consts::TAU } else { angle });
     let nring = if full { steps } else { steps + 1 };
     let mut m = Mesh::new();
     // `use_merge_vertices`: a meridian point nearer the axis than the SCREW
@@ -1778,7 +1796,7 @@ fn bm_revolve(prof: Option<&Geo>, angle: f64, steps: usize) -> Result<Mesh, Stri
 /// Each loop comes with the outline tangents of its steps.
 fn profile_loops_3d(g: Option<&Geo>) -> Result<Vec<(Vec<Vec3>, Sides)>, String> {
     let Some(g) = g else { return Ok(Vec::new()) };
-    if let Ok(Some(m)) = realize_in(g, &Mat4::IDENT) {
+    if let Ok(Some(m)) = detail::aside(|| realize_in(g, &Mat4::IDENT)) {
         if !m.tris.is_empty() {
             return Ok(profile_loops(&m, unwrap_xf(g).0)
                 .into_iter()
@@ -2008,7 +2026,13 @@ fn rounded_region(g: &Geo, child: &Geo, mat: &Mat4) -> Result<Option<Mesh>, Stri
         })
     };
     let (pieces, _) = loft::rounded(g, true).ok_or(loft::NO_ROUND)?;
-    let steps: Vec<usize> = pieces.iter().map(|p| loft::region_steps(p, CYL_SEG)).collect();
+    let steps: Vec<usize> = pieces
+        .iter()
+        .map(|p| match p {
+            crate::geo::Piece::Arc { radius, .. } => loft::region_steps(p, detail::ring(*radius, CYL_SEG)),
+            _ => loft::region_steps(p, CYL_SEG),
+        })
+        .collect();
     let mut pts: Vec<Vec3> = vec![crate::curve::piece_point(&pieces[0], 0.0)];
     for (pc, &n) in pieces.iter().zip(&steps) {
         pts.extend(&crate::curve::sample_piece(pc, n)[1..]);
@@ -2037,7 +2061,7 @@ fn section_mesh(
     normal: Vec3,
     mat: &Mat4,
 ) -> Result<Option<Mesh>, String> {
-    let Some(m) = realize_in(solid, &Mat4::IDENT)? else { return Ok(None) };
+    let Some(m) = detail::aside(|| realize_in(solid, &Mat4::IDENT))? else { return Ok(None) };
     let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
     for p in &m.pos {
         for k in 0..3 {
@@ -2721,7 +2745,8 @@ fn seg_dist2(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
 /// and `solidify` lifts to the side that the outline faces.
 fn compose_same_slab_group(items: &[Geo], mat: &Mat4) -> Option<Mesh> {
     if !keeps_lengths(mat) || mat.linear_det() < 0.0 {
-        let mut m = compose_same_slab_group(items, &Mat4::IDENT)?;
+        let _frame = detail::frame(mat);
+        let mut m = detail::aside(|| compose_same_slab_group(items, &Mat4::IDENT))?;
         m.transform(mat);
         return Some(m);
     }
@@ -3124,7 +3149,7 @@ fn holds_length(g: &Geo) -> bool {
 /// extraction of the whole tree of them ([`crate::sdf`]). It runs in the frame of the
 /// node, so a placement moves the mesh and does not make a new one.
 fn soft_mesh(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
-    let Some(f) = soft_of(g, &Mat4::IDENT)? else { return Ok(None) };
+    let Some(f) = detail::aside(|| soft_of(g, &Mat4::IDENT))? else { return Ok(None) };
     let mut m = crate::sdf::surface(&f);
     shade::crease(&mut m, 0);
     m.transform(mat);
@@ -3266,11 +3291,12 @@ fn soft_prim(kind: &str, params: &Value, mat: &Mat4) -> Option<crate::sdf::Soft>
 }
 
 fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
+    let _frame = detail::frame(mat);
     // A length is a number of the frame of its node, so a scale above the node scales it.
     // The arms below apply it to vertices that `mat` already moved. That is the same thing
     // only when `mat` keeps every length.
     if holds_length(g) && !keeps_lengths(mat) {
-        let mut out = realize_dispatch(g, &Mat4::IDENT)?;
+        let mut out = detail::aside(|| realize_dispatch(g, &Mat4::IDENT))?;
         if let Some(m) = out.as_mut() {
             m.transform(mat);
         }
@@ -3374,6 +3400,7 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
             let (rail_pts, sides): (Vec<Vec3>, Sides) = match rail.as_deref() {
                 Some(r) => {
                     let (base, rmat) = unwrap_xf(r);
+                    let _frame = detail::frame(&mat.matmul(&rmat));
                     match base.and_then(path_points) {
                         Some(p) => {
                             let sides = chain_sides(base, &p, &rmat);
@@ -3413,10 +3440,15 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
                 Some(s) => Some(crate::edges::selector_segments(s, mat)?),
                 None => None,
             };
+            // the steps of a `bevel` are flat faces that the author counted
+            let steps = match *segments {
+                n if n > 1 && faces.is_none() => detail::round(*width, n as usize) as i64,
+                n => n,
+            };
             Ok(Some(crate::bevel::bevel(
                 &m,
                 *width,
-                *segments,
+                steps,
                 faces.is_some(),
                 picked.as_deref(),
                 &match sel.as_deref() {
@@ -3431,7 +3463,7 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
         }
 
         Geo::Revolve { profile, angle, .. } => {
-            let mut m = bm_revolve(profile.as_deref(), *angle, CYL_SEG)?;
+            let mut m = bm_revolve(profile.as_deref(), *angle, |r, turn| detail::sector(r, turn, CYL_SEG))?;
             m.transform(mat);
             Ok(Some(m))
         }
@@ -3897,12 +3929,19 @@ pub fn realize_part_in(
             tex: Default::default(),
             placed_only: true,
         };
-        return Ok(mesh.map(|mesh| Placed { mesh, shape }));
+        return Ok(mesh.map(|mut mesh| {
+            mesh.detail = detail::current();
+            Placed { mesh, shape }
+        }));
     };
     let wire = own.chain.iter().fold(v, |w, _| &w["child"]);
     let key = || shape_key(own.scale, wire, curves);
     let made = store(&key, &mut || with_part_ids(own.shape, || realize_in(own.shape, &own.inner())));
-    Ok(made?.map(|m| put(m, own)))
+    Ok(made?.map(|m| {
+        let mut placed = put(m, own);
+        placed.mesh.detail = detail::current();
+        placed
+    }))
 }
 
 /// Move the mesh of a shape to its place.
@@ -3989,6 +4028,7 @@ pub fn shape_key(scale: f64, wire: &Value, curves: &[Curve]) -> Vec<u8> {
     let mut key = Vec::new();
     value_key(wire, &mut key);
     key.extend_from_slice(&scale.to_bits().to_le_bytes());
+    detail::key().iter().for_each(|k| key.extend_from_slice(&k.to_le_bytes()));
     if !curves.is_empty() {
         key.extend_from_slice(format!("{curves:?}").as_bytes());
     }
@@ -4392,7 +4432,7 @@ mod tests {
             pieces: Vec::new(),
             seg: None,
         };
-        let m = bm_revolve(Some(&prof), 2.0 * core::f64::consts::PI, 4).expect("revolve");
+        let m = bm_revolve(Some(&prof), 2.0 * core::f64::consts::PI, |_, _| 4).expect("revolve");
         assert_eq!(m.pos.len(), 10, "vertices");
         assert_eq!(m.tris.len(), 16, "triangles");
         let poles: Vec<Vec3> = m.pos.iter().copied().filter(|p| p[0] == 0.0 && p[1] == 0.0).collect();
@@ -4406,10 +4446,10 @@ mod tests {
             pieces: Vec::new(),
             seg: None,
         };
-        let m = bm_revolve(Some(&near(0.0099)), 2.0 * core::f64::consts::PI, 48).expect("revolve");
+        let m = bm_revolve(Some(&near(0.0099)), 2.0 * core::f64::consts::PI, |_, _| 48).expect("revolve");
         assert_eq!(m.pos.len(), 49);
         assert_eq!(m.pos[0], [0.0, 0.0, 0.0]);
-        let m = bm_revolve(Some(&near(0.0101)), 2.0 * core::f64::consts::PI, 48).expect("revolve");
+        let m = bm_revolve(Some(&near(0.0101)), 2.0 * core::f64::consts::PI, |_, _| 48).expect("revolve");
         assert_eq!(m.pos.len(), 96);
     }
 
@@ -4427,7 +4467,7 @@ mod tests {
         let tau = 2.0 * core::f64::consts::PI;
         for pts in [up, down] {
             for angle in [tau, -tau] {
-                let m = bm_revolve(Some(&loop_pts(pts.clone())), angle, 48).expect("revolve");
+                let m = bm_revolve(Some(&loop_pts(pts.clone())), angle, |_, _| 48).expect("revolve");
                 assert!(is_closed_surface(&m));
                 let v = m.signed_volume();
                 // a 48-gon cylinder of radius 1 and height 1
@@ -4439,7 +4479,7 @@ mod tests {
         // +X, where `θ̂ = +Y`, so an upward meridian faces +X (outward) and a
         // downward meridian faces -X (inward).
         let radial_front = |pts: serde_json::Value, angle: f64| {
-            let m = bm_revolve(Some(&loop_pts(pts)), angle, 48).expect("revolve");
+            let m = bm_revolve(Some(&loop_pts(pts)), angle, |_, _| 48).expect("revolve");
             assert!(!is_closed_surface(&m));
             let (mut sum, mut n) = (0i64, 0i64);
             for t in &m.tris {

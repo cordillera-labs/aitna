@@ -551,8 +551,20 @@ round/offset sel? r : Solid|Surface{Planar} → (row unchanged)  (selective via 
                       A width at which an edge of a face vanishes is the limit of ALL cuts of the
                       call. The kernel builds a wider cut at that width. When this takes more than
                       2 % of the width, the review gives `W-CUT-NARROW` with the width that is
-                      built and the place of that edge. It also says if the edge is a facet of a curve: then the kernel
-                      causes the limit, and a wider cut can fit.
+                      built and the place of that edge.
+                      A face here is a face of the SHAPE: flat faces that a smooth edge joins (a turn of
+                      at most 40°, and no cut on it) are one wall, and the cut moves the outline of the
+                      whole wall. A step of a curve in the outline can vanish. That is no limit.
+                      Without sel, the cut takes each edge that turns by more than 40°. A seam is a chain
+                      of edges between the same two walls. When the cut takes a part of a seam, it takes
+                      the whole of it, also where the seam is flatter than 40°. The 40° stay for every
+                      other edge, and a seam that is flatter over its whole length gets no cut.
+                      Where a wall has no room for the width, the kernel builds the largest width that
+                      fits, and `W-CUT-NARROW` gives that width and the place.
+                      Two cases keep the outline of each flat facet: a cut of a selection that ends inside
+                      a wall, and a point where the wall goes round the end of another face (an angle
+                      of 320° or more). Then the message also says if a facet
+                      of a curve is the limit, and a wider cut can fit.
 edge @ lo..hi : Path{Incident} → Path{Incident}   (a part of an edge of a solid, 0 ≤ lo < hi ≤ 1)
                       Fractions of the LENGTH of the path. Fraction 0 is the end that is first in
                       x, then in y, then in z. The order is taken in the frame of the text that
@@ -1436,7 +1448,7 @@ selects the coordinate that the leaf reads:
 |---|---|---|
 | `box` (the default), `generated`, `triplanar` | SOLID: the texture-space position, through the default frame | 2-D: the projection of the mode |
 | `chart` | 2-D: the chart coordinate | 2-D: the chart coordinate |
-| a flush decal | 2-D: the footprint coordinate | 2-D: the footprint coordinate |
+| a flush decal | with a `frame:` SOLID, at the point of the host below; else 2-D: the footprint coordinate | 2-D: the footprint coordinate |
 
 The texture-space position is `p = M_tex·x` for a surface point `x` (R13, R18; IR
 "Texture and material values", item 5). A placement carries the field with the part, and a
@@ -1807,7 +1819,8 @@ Its consumers are:
     decal — stacked decals layer in source order). Where the mask is 1 the
     decal covers EACH channel of the base: colour, metal, roughness, light and
     bump. Where the mask is 0 the base shows through unchanged. `alpha: a` of the material
-    multiplies the mask by `a`, so `alpha: 0` paints nothing. The host is a flat
+    multiplies the mask by `a`, so `alpha: 0` paints nothing. `a` can be a Texture, whose value
+    is its luminance, held to 0…1. On any other target a Texture there is `E-SORT`. The host is a flat
     face, a flat cap or the wall of a cylinder. Another host is `E-CAP`, as it is
     for a relief. `finish` and a relief are thus **orthogonal
     consumers of one element** — raised wins, so a decal is strictly the

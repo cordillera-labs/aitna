@@ -1,0 +1,32 @@
+{
+  "advisories": [
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "studs"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 14,
+  "ok": true,
+  "parts": [
+    "ground",
+    "row__0__flap",
+    "row__0__lid",
+    "row__0__turn_table",
+    "row__1__flap",
+    "row__1__lid",
+    "row__1__turn_table",
+    "studs",
+    "u__base",
+    "u__knuckle__flap",
+    "u__knuckle__lid",
+    "u__knuckle__turn_table"
+  ],
+  "pieces": 9,
+  "rel": "aitna/eval/programs/nested_frames_probe.aitna",
+  "shape": "nested_frames_probe",
+  "tier": "standard"
+}

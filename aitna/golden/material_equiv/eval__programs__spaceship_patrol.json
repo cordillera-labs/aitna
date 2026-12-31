@@ -106,7 +106,7 @@
     "gun__body": {
       "slots": [
         {
-          "area": 0.307191091,
+          "area": 0.307191093,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -126,7 +126,7 @@
           }
         }
       ],
-      "total_area": 0.307191091
+      "total_area": 0.307191093
     },
     "gun__guns": {
       "slots": [
@@ -156,7 +156,7 @@
     "hull_body": {
       "slots": [
         {
-          "area": 4.23302444,
+          "area": 3.82558843,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -176,7 +176,7 @@
           }
         }
       ],
-      "total_area": 4.23302444
+      "total_area": 3.82558843
     },
     "pods": {
       "slots": [

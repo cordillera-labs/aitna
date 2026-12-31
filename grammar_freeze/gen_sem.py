@@ -61,6 +61,7 @@ import tempfile
 from collections import Counter
 
 from aitna.checker import check_text
+from grammar_freeze import corpus as programs
 
 OUT_DIR = os.path.join("rust", "aitna-core", "tests", "sem_cases")
 CORPUS_DIR = os.path.join("rust", "aitna-core", "tests", "corpus")
@@ -335,7 +336,18 @@ BOUNDARY = [
      "d = shape {\n  part b = cyl(1, 1)\n  finish (cylindrical() on b) with: t uv:chart\n}\n", "E-ARG"),
     ("frame_on_a_decal", "d = shape {\n  part b = cube(1)\n"
      "  surface tag = disc(0.2) on (planar(normal: (0, 0, 1)) on b)\n"
-     "  finish tag with: texture(pattern: wave, scale: 4, frame: frame(normal: (0, 1, 0)))\n}\n", "E-ARG"),
+     "  finish tag with: texture(pattern: wave, scale: 4, frame: frame(normal: (0, 1, 0)))\n}\n", "CLEAN"),
+    ("stretch_on_a_decal", "d = shape {\n  part b = cube(1)\n"
+     "  surface tag = disc(0.2) on (planar(normal: (0, 0, 1)) on b)\n"
+     "  finish tag with: texture(pattern: wave, scale: 4, stretch: 4)\n}\n", "E-ARG"),
+    ("alpha_texture_on_a_decal", "d = shape {\n  part b = cube(1)\n"
+     "  surface tag = disc(0.2) on (planar(normal: (0, 0, 1)) on b)\n"
+     "  finish tag with: material(alpha: 1 - pattern(noise, scale: 4))\n}\n", "CLEAN"),
+    ("alpha_texture_on_a_raised_mark", "d = shape {\n  part b = cube(1)\n"
+     "  surface tag = disc(0.2) on (planar(normal: (0, 0, 1)) on b)\n"
+     "  emboss tag depth: 0.02\n  finish tag with: material(alpha: pattern(noise, scale: 4))\n}\n", "E-SORT"),
+    ("alpha_texture_on_a_part", "let worn = material(alpha: pattern(noise, scale: 4))\n"
+     "d = shape {\n  part b = cube(1)\n  finish b with: worn\n}\n", "E-SORT"),
     ("frame_on_a_raised_mark", "d = shape {\n  part b = cube(1)\n"
      "  surface tag = disc(0.2) on (planar(normal: (0, 0, 1)) on b)\n  emboss tag depth: 0.02\n"
      "  finish tag with: texture(pattern: wave, scale: 4, frame: frame(normal: (0, 1, 0)))\n}\n", "CLEAN"),
@@ -1773,8 +1785,8 @@ def build_artifacts() -> dict:
     case, a module fixture); the caller diffs/writes only what this returns.
     """
     # the same set as `gen_conformance`: `aitna/environments/` is too large for the gates
-    files = sorted(f for f in glob.glob("aitna/**/*.aitna", recursive=True)
-                   if not f.startswith("aitna/environments/"))
+    files = programs.tested(sorted(f for f in glob.glob("aitna/**/*.aitna", recursive=True)
+                                   if not f.startswith("aitna/environments/")), everything=False)
 
     # 1. GUARD: the corpus must be E-NAME-clean, and 2. record each file's
     #    E-SORT/E-DOF verdict for the per-file EXPECT manifest.

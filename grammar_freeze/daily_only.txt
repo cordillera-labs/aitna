@@ -1,0 +1,27 @@
+# The programs of `aitna/eval/programs` that only the DAILY run compares, one name in each line. All others are in the
+# fixed set, which each change of a kernel runs (grammar_freeze/corpus.py). A program comes here when it is slow, and when
+# faster programs of the fixed set reach the same code. The number is its time in seconds of one core, all gates together.
+# A name of a golden tree after the program leaves the program out of that tree alone.
+banked_racetrack         # 8
+brass_hand_bell          # 9
+cobble_tile              # 38
+cooling_towers           # 12
+gauges                   # 17
+hanging_chain            # 10
+hexapod                  # 91
+iris_hatch               # 46
+kitchen_rail             # 11
+lib/sensor               # 17
+maintenance_gantry       # 60
+millipede_declared       # 9
+millipede_drone          # 39
+octopod_strider          # 83
+riveted_bulkhead         # 88
+scatter_dist_probe       # 9
+sensor_freckles          # 15
+sensor_tower             # 144
+solar_tracker            # 9
+tex_channels_probe       # 13
+tex_patterns_probe       # 19
+work_lamp                # 47
+solar_concentrator geo_review_mechanism   # 47 min for the reference in this tier (AF-255)

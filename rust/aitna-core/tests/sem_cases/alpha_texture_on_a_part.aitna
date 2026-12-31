@@ -1,0 +1,5 @@
+let worn = material(alpha: pattern(noise, scale: 4))
+d = shape {
+  part b = cube(1)
+  finish b with: worn
+}

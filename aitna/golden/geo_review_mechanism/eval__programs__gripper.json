@@ -2,7 +2,7 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.012000002031214508,
+      "depth": 0.012,
       "parts": [
         "claw_l",
         "claw_r"

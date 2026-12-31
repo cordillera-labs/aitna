@@ -1,0 +1,8 @@
+{
+  "baked": "1953c5f3b9737ec9:96deccdaaf89a2dd2b904b6e9f2216d2d8b1c0a2ed7f7d445770ee57cee17210",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "96deccdaaf89a2dd2b904b6e9f2216d2d8b1c0a2ed7f7d445770ee57cee17210",
+  "rel": "aitna/eval/programs/where_probe.aitna"
+}

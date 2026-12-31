@@ -1062,6 +1062,144 @@ fn a_decal_has_its_own_alpha_and_its_composed_colour() {
     assert!(!mixed.contains(&[255, 255, 255]), "{mixed:?}");
 }
 
+/// One texture with a `frame:` is the mask of the paint and the `alpha:` of the mark, on a part that is
+/// moved and turned (AF-462). The mark covers the whole top. Where the paint wears to red the mark is
+/// gone, so no blue paint shows on the top.
+#[test]
+fn a_mark_wears_where_the_paint_wears() {
+    let tones = |name: &str, frame: &str| {
+        let src = format!(
+            "wear = shape {{\n  let grain = frame(origin: (0.2, 0.1, 0), normal: (0.3, 0.2, 1))\n  \
+             let worn: Texture = smoothstep(pattern(noise, pitch: 0.2{frame}), 0.5, 0.501)\n  \
+             part a = box((-1, -0.7, 0), (1, 0.7, 0.001)) |> rotz(0.05◌) |> move((0.5, 0.2, 0.1))\n  \
+             surface tag = quad(2, 1.4) on (planar(normal: (0, 0, 1)) on a) @ center\n  \
+             finish a with: material(base_colour: mix((0, 0, 1), (1, 0, 0), \
+             mask: smoothstep(pattern(noise, pitch: 0.2, frame: grain), 0.5, 0.501)), roughness: 0.5)\n  \
+             finish tag with: material(base_colour: (0, 1, 0), alpha: 1 - worn, roughness: 0.5)\n}}\n"
+        );
+        let (ok, stderr, file) = export_source(name, &src, &[]);
+        assert!(ok, "{stderr}");
+        let file = file.unwrap();
+        let (doc, bin) = glb_json(&file);
+        let mut n = [0usize; 3];
+        // the raster of the slot with the mark is the one with green in it
+        for image in doc["images"].as_array().unwrap() {
+            let view = image["bufferView"].as_u64().unwrap() as usize;
+            let at = bin + doc["bufferViews"][view]["byteOffset"].as_u64().unwrap_or(0) as usize;
+            let len = doc["bufferViews"][view]["byteLength"].as_u64().unwrap() as usize;
+            let img = aitna_core::png::decode_rgb8(&file[at..at + len]).unwrap();
+            let count = |c: [u8; 3]| img.rgb.chunks(3).filter(|p| **p == c).count();
+            let own = [count([255, 0, 0]), count([0, 255, 0]), count([0, 0, 255])];
+            if own[1] > n[1] {
+                n = own;
+            }
+        }
+        n
+    };
+    let [red, green, blue] = tones("wears", ", frame: grain");
+    assert!(red > 1000 && green > 1000, "{red} {green} {blue}");
+    assert!(
+        blue * 50 < red.min(green),
+        "the paint shows below the mark: {red} {green} {blue}"
+    );
+    // a pattern with no frame reads the mark, and then the two do not agree
+    let [red, green, blue] = tones("apart", "");
+    assert!(blue * 10 > red.min(green), "{red} {green} {blue}");
+}
+
+/// A Texture for `alpha:` is for a mark, and a part refuses it.
+#[test]
+fn a_part_takes_no_texture_for_alpha() {
+    let src = "a = shape {\n  part p = cube(1)\n  \
+               finish p with: material(alpha: pattern(noise, scale: 4))\n}\n";
+    let (ok, stderr, _) = export_source("alpha", src, &[]);
+    assert!(!ok && stderr.contains("wears a MARK away"), "{stderr}");
+}
+
+/// Are two documents equal, but for the last digits of their numbers?
+fn near(a: &serde_json::Value, b: &serde_json::Value) -> bool {
+    use serde_json::Value::{Array, Object};
+    match (a, b) {
+        (Array(a), Array(b)) => a.len() == b.len() && a.iter().zip(b).all(|(a, b)| near(a, b)),
+        (Object(a), Object(b)) => {
+            a.len() == b.len() && a.iter().all(|(k, v)| b.get(k).is_some_and(|w| near(v, w)))
+        }
+        _ => match (a.as_f64(), b.as_f64()) {
+            (Some(a), Some(b)) => (a - b).abs() < 1e-5,
+            _ => a == b,
+        },
+    }
+}
+
+/// A selector of a round wall with no `axis:` has the axis of its host, also when the host is turned
+/// in its part (AF-483). So the file is the one of the selector that states the axis.
+#[test]
+fn the_wall_of_a_turned_part_has_its_own_axis() {
+    let export = |name: &str, part: &str, wall: &str, mark: bool| {
+        let paint = "material(base_colour: (0.8, 0.1, 0.1), roughness: 0.4)";
+        let paints = if mark {
+            format!("surface m = quad(0.2, 0.1) on ({wall} on p) @ (75%, 50%)\n  finish m with: {paint}")
+        } else {
+            format!("finish ({wall} on p) with: {paint}")
+        };
+        let src = format!(
+            "a = shape {{\n  part p = {part}\n  finish p with: material(roughness: 0.7)\n  {paints}\n}}\n"
+        );
+        let (ok, stderr, file) = export_source(name, &src, &[]);
+        assert!(ok, "{part}: {stderr}");
+        file.unwrap()
+    };
+    let y = "axis: (0, -1, 0)"; // where the turn puts +Z
+    for (k, (part, head, args, marks)) in [
+        (
+            "cyl(0.16, 0.4) |> rotx(0.25◌) |> move((0.1, 0.2, 0.3))",
+            "cylindrical",
+            "",
+            true,
+        ),
+        (
+            "cyl(0.16, 0.4) |> bevel(0.01) |> rotx(0.25◌)",
+            "cylindrical",
+            "",
+            false,
+        ),
+        ("cone(0.2, 0.4) |> rotx(0.25◌)", "conical", "", false),
+        (
+            "cube(0.5) ∖ (cyl(0.1, 1) |> rotx(0.25◌))",
+            "cylindrical",
+            "facing: inward",
+            false,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for mark in [false, true].into_iter().filter(|m| !m || marks) {
+            let own = export(
+                &format!("own{k}{mark}"),
+                part,
+                &format!("{head}({args})"),
+                mark,
+            );
+            let sep = if args.is_empty() { "" } else { ", " };
+            let said = format!("{head}({args}{sep}{y})");
+            let want = export(&format!("said{k}{mark}"), part, &said, mark);
+            // the turn leaves 6e-17 on the axis, and the UV of a mark reads the axis
+            let (a, b) = (glb_json(&own).0, glb_json(&want).0);
+            assert!(
+                if mark { near(&a, &b) } else { own == want },
+                "{part}, a mark: {mark}"
+            );
+            // the wall has another material than the caps
+            assert_eq!(
+                a["meshes"][0]["primitives"].as_array().unwrap().len(),
+                2,
+                "{part}"
+            );
+        }
+    }
+}
+
 /// A layout with `count: 0` makes no copy on a face: no mark, no relief and no part (AF-459).
 #[test]
 fn a_layout_of_no_copies_makes_nothing_on_a_face() {

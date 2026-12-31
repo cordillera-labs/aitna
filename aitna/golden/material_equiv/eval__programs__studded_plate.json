@@ -81,7 +81,7 @@
     "studs": {
       "slots": [
         {
-          "area": 0.399583581,
+          "area": 0.399583577,
           "area_fraction": 1.0,
           "name": "bolt_metal",
           "pbr": {
@@ -101,7 +101,7 @@
           }
         }
       ],
-      "total_area": 0.399583581
+      "total_area": 0.399583577
     }
   },
   "shape": "studded_plate"
