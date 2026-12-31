@@ -2507,6 +2507,14 @@ def _bm_loft(a_geo, b_geo, field=None):
         bm.faces.new(list(reversed(vb)))
         edges = [e for e in bm.edges if e.is_boundary]
         band = bmesh.ops.bridge_loops(bm, edges=edges)["faces"]
+    made = set(band)
+    for f in band:                             # the band goes on from the faces beside it
+        for lp in f.loops:
+            near = next((o for o in lp.vert.link_loops if o.face not in made), None)
+            if near is not None:
+                lp[tex] = near[tex]
+                if turned is not None:
+                    f[turned] = near.face[turned]
     else:                                            # an outline → uncapped tube
         ea = [bm.edges.new((va[i], va[(i + 1) % len(va)])) for i in range(len(va))]
         eb = [bm.edges.new((vb[i], vb[(i + 1) % len(vb)])) for i in range(len(vb))]
@@ -2609,19 +2617,21 @@ def _append_bm(dst, src_obj):
     src = bmesh.new()
     src.from_mesh(src_obj.data)
     vmap = {v: dst.verts.new(v.co) for v in src.verts}
-    # the texture-space position rides along when both sides carry the layer
-    dl = dst.verts.layers.float_vector.get(TEX_ATTR)
-    sl = src.verts.layers.float_vector.get(TEX_ATTR)
-    if dl is not None and sl is not None:
-        for v, nv in vmap.items():
-            nv[dl] = v[sl]
+    # the texture space rides along: the position of each corner, and the mark of a mirror image
+    dl, sl = (b.loops.layers.float_vector.get(TEX_ATTR) for b in (dst, src))
+    dt, st = (b.faces.layers.bool.get(TURNED_ATTR) for b in (dst, src))
     dst.verts.index_update()
     added = []
     for f in src.faces:
         try:
-            added.append(dst.faces.new([vmap[v] for v in f.verts]))
+            nf = dst.faces.new([vmap[v] for v in f.verts])
         except ValueError:
-            pass          # duplicate face (shared geometry) — skip
+            continue      # duplicate face (shared geometry) — skip
+        added.append(nf)
+        for lp, nlp in zip(f.loops, nf.loops):
+            nlp[dl] = lp.vert.co if sl is None else lp[sl]
+        if st is not None:
+            nf[dt] = f[st]
     src.free()
     return added
 
@@ -2646,7 +2656,10 @@ def _bridge(obj_a, obj_b):
     if obj_a is None or obj_b is None:
         return obj_a or obj_b
     bm = bmesh.new()
-    bm.verts.layers.float_vector.new(TEX_ATTR)   # carried by `_append_bm` (R18)
+    tex = bm.loops.layers.float_vector.new(TEX_ATTR)   # carried by `_append_bm` (R18)
+    turned = None
+    if any(TURNED_ATTR in o.data.attributes for o in (obj_a, obj_b)):
+        turned = bm.faces.layers.bool.new(TURNED_ATTR)
     fa = _usable_in(_append_bm(bm, obj_a))
     fb = _usable_in(_append_bm(bm, obj_b))
     bpy.data.objects.remove(obj_a, do_unlink=True)
@@ -2668,6 +2681,14 @@ def _bridge(obj_a, obj_b):
     bmesh.ops.delete(bm, geom=[pa, pb], context="FACES_ONLY")
     edges = [e for e in bm.edges if e.is_boundary]
     band = bmesh.ops.bridge_loops(bm, edges=edges)["faces"]
+    made = set(band)
+    for f in band:                             # the band goes on from the faces beside it
+        for lp in f.loops:
+            near = next((o for o in lp.vert.link_loops if o.face not in made), None)
+            if near is not None:
+                lp[tex] = near[tex]
+                if turned is not None:
+                    f[turned] = near.face[turned]
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.normal_update()
     # the band joins two loops of mesh vertices, and their curves are not known

@@ -6197,6 +6197,32 @@ def test_bridge():
         FAIL.append(f"bridge: raised {type(exc).__name__}: {exc}")
 
 
+def test_bridge_keeps_the_texture_space():
+    # AF-487: the texture position is on the CORNERS of the faces, and a bridge copies the faces.
+    # Both cylinders are leaves, the second with a placement, so each corner of the two reads a
+    # position inside the one cylinder, and the corners of the band read those of their vertices.
+    from aitna.parser_postfreeze import parse as _parse
+    import numpy as np
+    for name, turn in (("placed", "align(frame((1.6, 0, 0), normal: (0, 0, 1), up: (0, 1, 0)))"),
+                       ("moved", "move((1.6, 0, 0))")):
+        src = ("bt = shape {\n  let a: Solid = cyl(radius: 0.3, height: 0.5)\n"
+               f"  let b: Solid = cyl(radius: 0.3, height: 0.5) |> {turn}\n  part joined = bridge(a, b)\n}}")
+        Rnd.clear_scene()
+        Rnd.BASE_DIR, Rnd.MAIN_SHAPE = None, "bt"
+        objs, _ = Rnd.build(_parse(src), {})
+        me = next(o for o in objs if o.name == "joined").data
+        co = Rnd.R._corner_co(me)
+        want = co.copy()
+        if name == "placed":
+            want[co[:, 0] > 0.8, 0] -= 1.6
+        a = me.attributes.get("aitna_tex")
+        got = np.zeros(3 * len(me.loops))
+        if a is not None and a.domain == "CORNER":
+            a.data.foreach_get("vector", got)
+        off = float(np.abs(got.reshape(-1, 3) - want).max())
+        (PASS if off < 1e-5 else FAIL).append(f"bridge texture space, {name}: off by {off:.6f}")
+
+
 def test_fill_and_faces():
     # E7/fuzzer follow-up: `fill (closed path)` → a planar Surface (the region it
     # bounds); `faces(solid)` → its faces as Surfaces. Both were checker-accepted but
@@ -7505,6 +7531,7 @@ def main():
     test_selective_bevel()
     test_edge_wireframe_anim()
     test_bridge()
+    test_bridge_keeps_the_texture_space()
     test_surface_offset()
     test_uv_chart()
     test_finish_lists_and_whole_charts()
