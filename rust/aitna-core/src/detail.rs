@@ -21,33 +21,40 @@ pub const LOW: f64 = 2e-4;
 /// `ε` of `high`.
 pub const HIGH: f64 = 5e-5;
 
-/// The names of `--quality`. The first one is the default.
-pub const NAMES: [&str; 3] = ["standard", "low", "high"];
-
+/// A level of `--geometry-detail`, which is [`Level::detail`], or of `--texture-detail`, which is
+/// [`crate::raster_budget::Budget::at`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Quality {
+pub enum Level {
     Low,
     #[default]
     Standard,
     High,
 }
 
-impl Quality {
-    pub fn of(name: &str) -> Option<Quality> {
+impl Level {
+    pub fn of(name: &str) -> Option<Level> {
         Some(match name {
-            "low" => Quality::Low,
-            "standard" => Quality::Standard,
-            "high" => Quality::High,
+            "low" => Level::Low,
+            "standard" => Level::Standard,
+            "high" => Level::High,
             _ => return None,
         })
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Level::Low => "low",
+            Level::Standard => "standard",
+            Level::High => "high",
+        }
     }
 
     /// The detail for a model with the diagonal `size`. `None` is the fixed counts.
     pub fn detail(self, size: f64) -> Option<Detail> {
         match self {
-            Quality::Low => Some(Detail { high: false, eps: LOW * size }),
-            Quality::Standard => None,
-            Quality::High => Some(Detail { high: true, eps: HIGH * size }),
+            Level::Low => Some(Detail { high: false, eps: LOW * size }),
+            Level::Standard => None,
+            Level::High => Some(Detail { high: true, eps: HIGH * size }),
         }
         .filter(|d| d.eps > 0.0 && d.eps.is_finite())
     }
@@ -87,7 +94,7 @@ fn swap(new: Option<State>) -> Back {
 }
 
 impl Detail {
-    /// The word of `--quality`.
+    /// The word of `--geometry-detail`.
     pub fn name(self) -> &'static str {
         if self.high {
             "high"

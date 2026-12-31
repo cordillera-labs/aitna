@@ -97,7 +97,7 @@ fn usage() -> ExitCode {
          aitna textures --tree <cases.json>  sample and bake texture trees (texture_equiv)\n  \
          aitna anim --json <file|dir>     resolve each file's `animate` channels and sample\n                                          their node-space curves (a dir → NDJSON)\n  \
          aitna review --json [--tier=T] [--params JSON] [--timings[=PATH]] <file|dir>   run the build-time geometry review\n                                          (its advisories) over each file's entry-point shape\n                                          (a dir → NDJSON; T = off|standard|animation|mechanism;\n                                          --clash-samples=N[,M] and --clash-ceiling=V tune W-CLASH)\n  \
-         aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--quality low|standard|high] [--merge parts|all|none] [--force] [--allow-partial] [--timings[=PATH]]\n  \
+         aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--geometry-detail low|standard|high] [--texture-detail low|standard|high] [--merge parts|all|none] [--force] [--allow-partial] [--timings[=PATH]]\n  \
                                export glTF 2.0 with geometry, materials, and animation\n  \
                                (a part that cannot be written is an error and no file is\n  \
                                written; --allow-partial writes the other parts)\n  \
@@ -2299,7 +2299,7 @@ fn check_errors(src: &str, path: &str) -> Vec<serde_json::Value> {
 
 fn cmd_export(args: &[String]) -> ExitCode {
     if args.first().map(String::as_str) != Some("glb") {
-        eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048|4096 | --texel-size LENGTH] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--quality low|standard|high] [--merge parts|all|none] [--force] [--allow-partial] [--json] [--timings[=PATH]]");
+        eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048|4096 | --texel-size LENGTH] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--geometry-detail low|standard|high] [--texture-detail low|standard|high] [--merge parts|all|none] [--force] [--allow-partial] [--json] [--timings[=PATH]]");
         return ExitCode::from(2);
     }
     let args = match Args::read("export glb", &args[1..]) {
@@ -2307,22 +2307,27 @@ fn cmd_export(args: &[String]) -> ExitCode {
         Err(code) => return code,
     };
     if args.help {
-        eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048|4096 | --texel-size LENGTH] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--quality low|standard|high] [--merge parts|all|none] [--force] [--allow-partial] [--json] [--timings[=PATH]]\n\n\
+        eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048|4096 | --texel-size LENGTH] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--geometry-detail low|standard|high] [--texture-detail low|standard|high] [--merge parts|all|none] [--force] [--allow-partial] [--json] [--timings[=PATH]]\n\n\
              The export stops when an image that the model uses does not load, when a\n\
              part cannot be written, and when the source has an error.\n  \
              --force          export without the images (the missing-texture marker shows), or\n                   \
              without the exact motion that a GLB cannot show\n  \
              --allow-partial  export the other parts. It covers lost parts only.\n\
              No option permits an error in the source.\n\n\
-             --quality says how near the mesh is to the exact curves. `standard` is the default. `low`\n\
-             lets a facet be 0.02 % of the size of the model away from its curve, and `high`\n\
+             --geometry-detail says how near the mesh is to the exact curves. `standard` is the\n\
+             default. `low` lets a facet be 0.02 % of the size of the model away from its curve, and `high`\n\
              0.005 %. The size is the diagonal of the box around the WHOLE model, so a part that\n\
              you export alone has another mesh than the same part in a large scene. A part keeps\n\
-             `standard`, and the report names it, when the quality would open or split it, press it\n\
+             `standard`, and the report names it, when the detail would open or split it, press it\n\
              into another part by more than that error, or make it flicker against another part.\n\
-             The quality does not change the textures: their size is the separate option\n\
-             --texture-size. A `bevel`, a `prism` and the marks of `emboss`, `engrave` and a decal\n\
-             have the same points at each quality.\n\n\
+             It changes no texture. A `bevel`, a `prism` and the marks of `emboss`, `engrave` and a decal\n\
+             have the same points at each detail.\n\n\
+             --texture-detail says how much of a pattern the textures may lose, in a view where the\n\
+             model is 1500 pixels long. `standard` is the default, `low` gives a smaller file, and\n\
+             `high` larger textures inside the same budget of the file. The report names each material\n\
+             that the budget holds back. It changes no mesh, no picture, and no pattern that repeats on\n\
+             a surface (`uv: chart`). With --texture-size N it chooses each size up to N. --texel-size\n\
+             gives each size, so the two together are an error.\n\n\
              --merge says which parts of the model share one mesh, so that an engine gets few\n\
              draws. A part never merges across a joint, and equal materials become one.\n  \
              parts  the copies inside one named part (the default). A large copy stays apart,\n         \
@@ -2347,10 +2352,20 @@ fn cmd_export(args: &[String]) -> ExitCode {
     let json = args.has("--json");
     let force = args.has("--force");
     let allow_partial = args.has("--allow-partial");
-    let quality = args.value("--quality").unwrap_or("standard");
-    let Some(quality) = aitna_core::detail::Quality::of(quality) else {
-        return refuse(format!("--quality must be low, standard, or high, not {quality:?}"));
-    };
+    if args.has("--quality") {
+        return refuse("no option --quality. Give --geometry-detail for the mesh, or --texture-detail for the textures".into());
+    }
+    let mut details = aitna_wasm::Details::default();
+    for (option, level) in [("--geometry-detail", &mut details.geometry), ("--texture-detail", &mut details.texture)] {
+        let word = args.value(option).unwrap_or("standard");
+        let Some(l) = aitna_core::detail::Level::of(word) else {
+            return refuse(format!("{option} must be low, standard, or high, not {word:?}"));
+        };
+        *level = l;
+    }
+    if args.has("--texel-size") && args.has("--texture-detail") {
+        return refuse("--texel-size gives the size of each texture, so --texture-detail has nothing to choose. Give one of the two".into());
+    }
     let merge = args.value("--merge").unwrap_or("parts");
     let Some(merge) = aitna_wasm::MergeLevel::of(merge) else {
         return refuse(format!("--merge must be parts, all, or none, not {merge:?}"));
@@ -2481,7 +2496,7 @@ fn cmd_export(args: &[String]) -> ExitCode {
                         target,
                         texture_size,
                         keys_json,
-                        quality,
+                        details,
                     )
                 },
             )
@@ -2495,7 +2510,7 @@ fn cmd_export(args: &[String]) -> ExitCode {
             target,
             texture_size,
             keys_json,
-            quality,
+            details,
         ),
     };
     // The stage record goes out first, so a refused build is measured too. It
@@ -2742,9 +2757,9 @@ fn cmd_export(args: &[String]) -> ExitCode {
             clip,
             glb.len()
         );
-        if let Some(q) = report.get("quality") {
+        if let Some(q) = report.get("geometry_detail") {
             let error = q["error"].as_f64().unwrap_or(0.0) * 1e3;
-            println!("the mesh is within {error:.2} mm of the curves (--quality {})", args.value("--quality").unwrap_or("standard"));
+            println!("the mesh is within {error:.2} mm of the curves (--geometry-detail {})", details.geometry.name());
             for row in q["standard_parts"].as_array().into_iter().flatten() {
                 let text = |k: &str| row[k].as_str().unwrap_or("").to_string();
                 println!("  {} has the mesh of `standard`: {}", text("part"), text("reason"));
@@ -2758,6 +2773,8 @@ fn cmd_export(args: &[String]) -> ExitCode {
         }
         if let Some(line) = budget_line(&report["texture_bake"], &built.timings()) {
             println!("{line}");
+        } else if args.has("--texture-detail") {
+            println!("--texture-detail changes nothing here: the model has no pattern through a solid. An image, and a pattern that repeats on a surface, keep their size");
         }
     }
     ExitCode::SUCCESS

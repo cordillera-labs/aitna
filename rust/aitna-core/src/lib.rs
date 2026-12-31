@@ -148,6 +148,7 @@ mod source_text;
 pub use signatures::nearest_name;
 pub mod solidify;
 mod symmetry;
+pub mod tape;
 /// Blender-free face-selector synthesis for IDE paint authoring.
 pub mod synthesize;
 /// The procedural-pattern rasterizer — a `TextureDef` baked to a raster the GLB

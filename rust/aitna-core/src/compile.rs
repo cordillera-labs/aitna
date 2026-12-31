@@ -25,7 +25,7 @@ use crate::curve;
 use crate::geo::{Geo, Piece};
 use crate::geom::Aabb;
 use crate::ir::{BreakRec, ChannelRec, EdgeRec, InstanceNode, JointNode, SourceRef};
-use crate::link;
+use crate::tape;
 use crate::mat4::{DirLaw, Mat4};
 // `math.dist` — the correctly-rounded CPython `vector_norm`, NOT a naive
 // `sqrt(Σ)`. Both consumers here are wire-visible: `poly_len`'s `plen` rescales
@@ -3569,7 +3569,7 @@ fn pose_joint_node(m: &Mat4, j: &mut JointNode) {
         let (ol, nl) = (norm(&j.axis), norm(&axis));
         if ol > 1e-12 && (nl - ol).abs() > 1e-12 {
             let k = nl / ol;
-            j.rest = link::mul(j.rest, k);
+            j.rest = tape::mul(j.rest, k);
             stretched = Some(k);
             stretch = true;
             j.dof_scale *= k;
@@ -4545,7 +4545,7 @@ struct DofLaw {
 /// evaluate to a number is 0.
 fn dof_num(v: &Result<Val, String>) -> RestLane {
     match v {
-        Ok(Val::Num(n)) => RestLane { rest: link::out(n), x: n.ex().cloned() },
+        Ok(Val::Num(n)) => RestLane { rest: tape::out(n), x: n.ex().cloned() },
         _ => RestLane { rest: 0.0, x: Some(XN::Exact::zero()) },
     }
 }
@@ -4553,7 +4553,7 @@ fn dof_num(v: &Result<Val, String>) -> RestLane {
 impl DofLaw {
     fn on_segment(&self, v: &mut RestLane) {
         if let Some((len, exact)) = &self.segment {
-            v.rest = link::mul(v.rest, *len);
+            v.rest = tape::mul(v.rest, *len);
             v.x = match (&v.x, exact) {
                 (Some(r), Some(l)) => r.mul(l).ok(),
                 _ => None,
@@ -4562,7 +4562,7 @@ impl DofLaw {
     }
     fn on_rail(&self, v: &mut RestLane) {
         if let Some(len) = self.rail {
-            v.rest = link::div(v.rest, len);
+            v.rest = tape::div(v.rest, len);
             v.x = None;
         }
     }
@@ -4573,7 +4573,7 @@ impl DofLaw {
     }
     fn on_turn(&self, v: &mut RestLane) {
         if self.turn {
-            v.rest = link::mul(v.rest, 2.0 * std::f64::consts::PI);
+            v.rest = tape::mul(v.rest, 2.0 * std::f64::consts::PI);
             v.x = v.x.take().and_then(|r| r.mul(&XN::Exact::tau()).ok());
         }
     }
