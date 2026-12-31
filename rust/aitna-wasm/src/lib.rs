@@ -294,6 +294,14 @@ fn workspace(
 /// import confinement has one agreed name in the browser.
 const WS_ROOT: &str = "/ws";
 
+/// The envelope with the names of the seeds of its shape. One that holds an error stays as it is.
+fn with_seeds(mut env: serde_json::Value, program: &[aitna_core::ast::Stmt]) -> serde_json::Value {
+    if let Some(name) = env.get("shape").and_then(|s| s.as_str()) {
+        env["seeds"] = serde_json::json!(aitna_core::seeds::seeds(program, name));
+    }
+    env
+}
+
 /// Make every `source_ref.path` in an envelope WORKSPACE-RELATIVE.
 ///
 /// The compiler stamps a provenance path on every node it can locate. For the
@@ -388,6 +396,9 @@ pub fn part_worlds(
 /// browser has no filesystem, so this writes the workspace-relative `path`.
 /// Every `source_ref.path` inside the asset stays workspace-relative on BOTH
 /// sides, which is what the IDE matches its buffer against.
+///
+/// `seeds` names the params that only choose a variation ([`aitna_core::seeds`]). It is for a
+/// panel of controls, and the service does not write it.
 #[wasm_bindgen]
 pub fn ir_wire(
     src: &str,
@@ -405,7 +416,7 @@ pub fn ir_wire(
                 match aitna_core::ide::ir_envelope(
                     src, path, None, &b.params, &b.program, base, &b.resolver,
                 ) {
-                    Ok(v) => v,
+                    Ok(v) => with_seeds(v, &b.program),
                     Err(msg) => serde_json::json!({ "error": msg }),
                 }
             }

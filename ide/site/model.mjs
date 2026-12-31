@@ -57,7 +57,7 @@ for (const [param, names] of Object.entries(JSON.parse(choices))) {
   }
 }
 const scene = doc.getRoot().getDefaultScene() || doc.getRoot().listScenes()[0];
-scene.setExtras({ ...scene.getExtras(), aitna: { params,
+scene.setExtras({ ...scene.getExtras(), aitna: { params, seeds: ir.seeds,
   channels: channels.map(({ name, domain, mode, period }) => ({ name, domain, mode, period })),
   breaks: ir.asset.breaks?.map((b) => b.parts) } });
 const small = gzipSync(await io.writeBinary(doc), { level: 9 });
