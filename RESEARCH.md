@@ -7975,3 +7975,13 @@ sign. Give each worktree a folder of its own, or compare `md5sum` of the two bun
 
 `f64::mul_add` is one instruction on a desktop and a slow function in wasm. `vecnorm::vector_norm` needs the error of a product, and it is in the arc length of each curve. So the
 animation of `speedway` took 10.3 s in wasm and 2.8 s in the command. `vecnorm::product_error` gives the same bits with Dekker's product.
+
+## A test that a debug build ignores can run in no job at all (2026-12-31)
+
+30 tests of ten showcase models and the sweep over the exported normals had `cfg_attr(debug_assertions, ignore)`. The jobs of CI build
+with the profile `ci`, which is optimized and keeps the assertions, so they skipped each one, and the summary said only "40 skipped". Only the racetrack had a nightly job. Eight
+more tests had `#[ignore]` and a comment that asks a person to run them. All were green when they ran again, by luck.
+
+- **`debug_assertions` does not mean "a slow build".** A profile can be optimized and have them.
+- **Read the number of skipped tests of a job.** nextest prints it, and nothing fails on it.
+- `conformance-daily.yml` runs these tests now, and `rust/aitna-cli/tests/model_files.rs` fails when a new one has no release job.
