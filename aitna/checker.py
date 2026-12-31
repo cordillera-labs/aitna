@@ -22,6 +22,7 @@ from . import texdecode as _texdecode
 from . import param_domain as _param_domain
 from . import pathmath
 from . import exactnum as _XN
+from . import rigmath as _rigmath
 from .lexer_postfreeze import LexError
 from .parser_postfreeze import ParseError
 from .parser_postfreeze import parse
@@ -207,6 +208,9 @@ def _ran(places, ran) -> bool:
     return bool(places) and all(p in ran for p in places)
 
 
+_NEAR = 20      # lines between a comment and the row that it can mean; `suppress.rs::NEAR` is the twin
+
+
 def unused_ignores(sup, rows, ran, quiet=lambda code: False) -> list:
     """`(directive, text)` for each code of a directive that no row of this command matches. `rows`
     holds `(code, line)`, and line 0 is a row with no line. `ran` holds the places of
@@ -234,7 +238,11 @@ def unused_ignores(sup, rows, ran, quiet=lambda code: False) -> list:
                 continue
             else:
                 where = "in this file" if d.target is None else f"on line {d.target}"
-                why = f"there is no `{code}` {where}. Remove the code from the comment"
+                near = min((ln for c, ln in rows if c == code and d.target and ln and not sup.covers(code, ln)
+                            and abs(ln - d.target) <= _NEAR), key=lambda ln: (abs(ln - d.target), -ln), default=None)
+                fix = (f"The nearest one is on line {near}: put the comment there" if near
+                       else "Remove the code from the comment")
+                why = f"there is no `{code}` {where}. {fix}"
             out.append((d, f"this ignore matches nothing: {why}" if why else
                         f"this ignore hides nothing: `{code}` is an error, and no comment can hide an error"))
     return out
@@ -2685,7 +2693,7 @@ class Checker:
         def walk(n):
             if isinstance(n, A.Name):
                 referenced.add(n.id)
-            if isinstance(n, A.AnimateStmt) and n.name:
+            if isinstance(n, (A.AnimateStmt, A.PoseAxis)) and n.name:
                 referenced.add(n.name)          # `animate drive …` — target is a string
             for f in getattr(n, "__dataclass_fields__", {}):
                 v = getattr(n, f)
@@ -3263,6 +3271,10 @@ class Checker:
                          f"surface '{st.name}' must denote a Surface region, got {ty.sort} (§10)", st)
         elif isinstance(st, A.AnimateStmt):
             self.check_animate(st)
+        elif isinstance(st, A.SequenceStmt):
+            pass                                     # `check_clips`
+        elif isinstance(st, A.PosesStmt):
+            self.check_poses(st)
         elif isinstance(st, A.JointStmt):
             self.check_joint(st)
         elif isinstance(st, A.AttachStmt):
@@ -3455,7 +3467,7 @@ class Checker:
         for s in sd.body:
             if s is st:
                 break
-            if isinstance(s, A.AnimateStmt) and s.clip == st.clip \
+            if isinstance(s, A.AnimateStmt) and (s.clip, s.clip_at) == (st.clip, st.clip_at) \
                     and self._channel(sd, s.name, params, rel.surviving_joint_names) == mine:
                 self.err("E-ANIM", vocab.second_animate(st.name, mine, s.line), st)
                 return
@@ -3659,25 +3671,150 @@ class Checker:
             return out
         return {j.name: f"the joint `{j.name}`" for j in joints if j.dof_name == name}
 
+    def _pose_axis(self, sd: A.ShapeDef, name: str):
+        """`(the joint or the param that an entry of a `poses` names, None)`, or `(None, the text of the
+        error)`. The joint comes first, then the param, then the DOF of one joint, as in `animate`."""
+        ok = relation_resolution.analyze_shape_relations(sd).surviving_joint_names
+        joints = [s for s in sd.body if isinstance(s, A.JointStmt) and s.name in ok]
+        params = [s.name for s in sd.body if isinstance(s, A.ParamStmt)]
+        at = [j for j in joints if j.name == name]
+        if not at and name in params:
+            return name, None
+        at = at or [j for j in joints if j.dof_name == name]
+        if len(at) != 1:
+            return None, vocab.pose_many(name, [j.name for j in at]) if at else vocab.pose_unknown(name)
+        if at[0].dof_expr is None:
+            return at[0].name, None
+        used = refgraph.ref_closure(sd, at[0].dof_expr, None, refgraph.fnmap(sd))
+        return None, vocab.pose_follows(name, at[0].name, [p for p in params if p in used])
+
+    def check_poses(self, st: A.PosesStmt):
+        """The entries of a `poses`: each names one free axis one time, with a range inside its own."""
+        sd, seen = self._sd, set()
+        for a in st.axes:
+            for node, ok, what in ((a.over, (RANGE,), vocab.POSE_OVER), (a.value, NUMERIC, vocab.POSE_VALUE)):
+                if node is None:
+                    continue
+                sort = self.infer(node).sort
+                if sort not in (*ok, "Any", EMPTY) and not (node is a.over and self._range_bounds(node)):
+                    self.err("E-SORT", vocab.pose_sort(a.name, what, sort), node)
+            axis, why = self._pose_axis(sd, a.name)
+            if axis is None:
+                self.err("E-NAME", why, a)
+                continue
+            if axis in seen:
+                self.err("E-ARG", vocab.pose_twice(axis, a.name), a)
+                continue
+            seen.add(axis)
+            if self._channel_kind(sd, axis) == "angle":
+                for n in (a.over.lo, a.over.hi) if isinstance(a.over, A.Range) else (a.value,) if a.value else ():
+                    self._lint_plain_angle(f"`{a.name}` of the set `{st.name}`", n)
+            own = self._channel_domain(axis)
+            if own is None:
+                if a.over is None and a.value is None:
+                    self.err("E-ARG", vocab.pose_no_range(a.name), a)
+                continue
+            asked = self._range_bounds(a.over) if a.over is not None else (
+                (self._const(a.value),) if a.value is not None else ())
+            if None in own:
+                continue
+            lo, hi = sorted(own)
+            for v in asked or ():
+                if v is not None and not lo - 1e-9 <= v <= hi + 1e-9:
+                    self.err("E-ARG", vocab.pose_outside(a.name, v, lo, hi), a)
+                    break
+
     def check_clips(self, sd: A.ShapeDef):
         """The names of the clips (E-NAME), and a joint that moves in a clip and outside each
         clip too (E-ANIM): a player runs the lines outside under each clip."""
+        sets = set()
+        for s in sd.body:
+            if isinstance(s, A.PosesStmt):
+                if s.name in sets:
+                    self.err("E-NAME", vocab.poses_again(s.name), s)
+                sets.add(s.name)
         lines = [s for s in sd.body if isinstance(s, A.AnimateStmt)]
         first = {}
         for st in lines:
-            if not st.clip:
+            if not st.clip or " " in st.clip:       # a step with no name (`vocab.step_name`)
                 continue
             at = A.Name(*st.clip_at, id=st.clip)
             if st.clip in vocab.CLIP_NAMES:
                 self.err("E-NAME", vocab.clip_name_error(st.clip), at)
             if first.setdefault(st.clip, st.clip_at) != st.clip_at:
                 self.err("E-NAME", vocab.clip_again(st.clip), at)
-        outside = [(s.name, self._moved_by(sd, s.name)) for s in lines if not s.clip] if first else []
+        sequences = [s for s in sd.body if isinstance(s, A.SequenceStmt)]
+        taken = set(first)
+        for s in sequences:
+            if s.name in vocab.CLIP_NAMES:
+                self.err("E-NAME", vocab.clip_name_error(s.name), s)
+            if s.name in taken:
+                self.err("E-NAME", vocab.sequence_again(s.name), s)
+            taken.add(s.name)
+        for s in sequences:
+            self._check_steps(sd, s, lines, {q.name for q in sequences})
+        inside = first or sequences
+        outside = [(s.name, self._moved_by(sd, s.name)) for s in lines if not s.clip] if inside else []
         for st in lines:
             moved = self._moved_by(sd, st.name) if st.clip and outside else {}
             both = next(((other, moved[k]) for other, its in outside for k in moved if k in its), None)
             if both:
                 self.err("E-ANIM", vocab.clip_and_outside(st.name, st.clip, *both), st)
+
+    def _check_steps(self, sd: A.ShapeDef, seq: A.SequenceStmt, lines, sequences):
+        """Each step of a sequence is a clip that ends, and no joint jumps from one step to the next
+        one that moves it (W-ANIM-JUMP)."""
+        params = {s.name for s in sd.body if isinstance(s, A.ParamStmt)}
+        joints = relation_resolution.analyze_shape_relations(sd).surviving_joint_names
+        held = {}                       # the channel: its value now, and the step that gave it
+        for k, (step, pos) in enumerate(zip(seq.steps, seq.steps_at), 1):
+            at = A.Name(*pos, id=step)
+            own = [s for s in lines if s.clip == step]
+            if not own:
+                clips = list(dict.fromkeys(s.clip for s in lines if s.clip and " " not in s.clip))
+                nested = step in sequences
+                self.err("E-ANIM" if nested else "E-NAME", vocab.sequence_in_sequence(step) if nested
+                         else vocab.no_clip(step, clips), at)
+                continue
+            if all(self._effective_anim_mode(sd, s) != "once" for s in own):
+                self.err("E-ANIM", vocab.step_without_end(step), at)
+                continue
+            times = [s for s in own if self._effective_anim_mode(sd, s) == "once"]
+            ends = [self._cycle_of(s) for s in times]
+            last = None if None in ends else max(ends)
+            for s in own:
+                name = self._channel(sd, s.name, params, joints)
+                start, end = self._line_ends(sd, s, last)
+                now = held.get(name)
+                if now is not None and None not in (now[0], start) and abs(now[0] - start) > 1e-6:
+                    self.err("W-ANIM-JUMP", vocab.sequence_jump(seq.name, name, now[1], now[0], k, start), at)
+                held[name] = (end, k)
+
+    def _cycle_of(self, st: A.AnimateStmt):
+        """The seconds of one cycle of a line in a clip that plays one time, or None: not constant."""
+        if st.period is not None:
+            return self._const(st.period)
+        if st.rate is not None:
+            r = self._const(st.rate)
+            return 1.0 / r if r else None
+        return _rigmath.DEFAULT_PERIOD
+
+    def _line_ends(self, sd: A.ShapeDef, st: A.AnimateStmt, last):
+        """`(first, last)` value of a line in a clip of `last` seconds. A value that is not constant is
+        None, and so are both for an `ease:` that can start or end between the two."""
+        e = st.ease
+        if not (e is None or isinstance(e, A.FieldAcc) and isinstance(e.base, A.Name)
+                and e.name in ("in", "out", "inOut")):
+            return None, None
+        dom = self._range_bounds(st.domain) if st.domain is not None else self._channel_domain(st.name)
+        lo, hi = dom if dom is not None else (None, None)
+        mode, cycle = self._effective_anim_mode(sd, st), self._cycle_of(st)
+        if mode == "once":
+            return lo, hi
+        laps = last / cycle if last and cycle else None
+        if laps is None or abs(laps - round(laps)) > 1e-9:
+            return lo, None
+        return lo, lo if mode == "pingpong" else hi
 
     def check_anim_composition(self, sd: A.ShapeDef):
         """W-ANIM-MULTI — two or more animated params that each drive a rigid
@@ -5086,6 +5223,9 @@ class Checker:
         if isinstance(n, A.Unary) and n.op == "neg":
             x = self._const(n.operand)
             return None if x is None else -x
+        if isinstance(n, A.Unary) and n.op in vocab.UNIT_OPS:       # 90°, 0.25◌
+            x = self._const(n.operand)
+            return None if x is None else x * (_math.pi / 180 if n.op == "°" else 2 * _math.pi)
         if isinstance(n, A.Bin) and n.op in ("+", "-", "*", "/"):
             a, b = self._const(n.left), self._const(n.right)
             if a is None or b is None:
@@ -7361,12 +7501,12 @@ class Checker:
             elif k in MATERIAL_TEX_CHANS:
                 if vt.sort not in (TEXTURE, "Any"):
                     self.err("E-SORT", f"material '{k}' must be a Texture, got {vt.sort}", v)
-            elif k in MATERIAL_SCALAR_TEX_CHANS and vt.sort == TEXTURE:
-                pass    # roughness/metallic driven by a grayscale Texture over the chart
+            elif k in MATERIAL_SCALAR_TEX_CHANS | {"alpha"} and vt.sort == TEXTURE:
+                pass    # a grayscale Texture; `alpha:` of a mark alone (`_check_mark_alpha`)
             else:   # numeric channels
                 if vt.sort != "Any" and vt.sort not in NUMERIC:
-                    kind = ("a number or a Texture" if k in MATERIAL_SCALAR_TEX_CHANS
-                            else "a number")
+                    kind = ("a number or a Texture"
+                            if k in MATERIAL_SCALAR_TEX_CHANS | {"alpha"} else "a number")
                     self.err("E-SORT", f"material '{k}' must be {kind}, got {vt.sort}", v)
                 if k == "density" and (c := self._const(v)) is not None:
                     fault = vocab.density_fault(c)
@@ -7716,6 +7856,7 @@ class Checker:
         ones = [replace(st, target=t, material=m) for t, m in entries]
         any(self._check_pitch_mapping(one) for one in ones)      # one message for the list
         any(self._check_frame_mapping(one) for one in ones)
+        any(self._check_mark_alpha(one) for one in ones)
         # a `finish` on a charted mark resolves one of two ways (§3.9), neither a
         # static error: a RAISED mark (some emboss/engrave targets it) paints its
         # relief faces through boolean provenance; an UN-RAISED mark paints a flush
@@ -7822,24 +7963,55 @@ class Checker:
             return True
 
     def _check_frame_mapping(self, st: A.FinishStmt):
-        """A leaf with `frame:` or `stretch:` is a field in space. `uv:chart` and a flush
-        decal (a mark that no `emboss` or `engrave` raises) read a pattern in 2-D, where
-        neither has a meaning. The walk is that of `_check_pitch_mapping`."""
-        name = st.target.id if isinstance(st.target, A.Name) else None
-        decal = (name is not None and self._charted_binding(name) is not None
-                 and not any(isinstance(s, A.ReliefStmt) and isinstance(s.target, A.Name)
-                             and s.target.id == name for s in self._sd.body))
-        if st.material is None or not (st.uv == "chart" or decal):
+        """A leaf with `frame:` or `stretch:` is a field in space. `uv:chart` reads a pattern in
+        2-D, where neither has a meaning. On a flush decal a leaf with a `frame:` reads the part
+        below, and a leaf with `stretch:` alone reads the mark, which has no normal to stretch
+        along. The walk is that of `_check_pitch_mapping`."""
+        if st.material is None:
             return
-        where = "a flat decal" if decal else "`uv:chart`"
-        fix = "" if decal else ", or use `uv:box`"
-        for key in ("frame", "stretch"):
+        if self._flat_mark(st):
+            leaf = self._pitch_leaf(st.material, 0, "stretch", "frame")
+            if leaf is not None:
+                self.err("E-ARG",
+                         f"the `stretch:` texture at line {leaf.line} is a field in space, but a "
+                         "flat decal reads a pattern along the surface. Give the texture a "
+                         "`frame:`, and it reads the part below the mark", st)
+                return True
+            return
+        for key in ("frame", "stretch") if st.uv == "chart" else ():
             leaf = self._pitch_leaf(st.material, 0, key)
             if leaf is not None:
                 self.err("E-ARG",
                          f"the `{key}:` texture at line {leaf.line} is a field in space, but "
-                         f"{where} reads a pattern along the surface. Remove `{key}:`{fix}", st)
+                         f"`uv:chart` reads a pattern along the surface. Remove `{key}:`, or use "
+                         "`uv:box`", st)
                 return True
+
+    def _flat_mark(self, st: A.FinishStmt) -> bool:
+        """Does `st` paint a flush decal: a mark that no `emboss` or `engrave` raises?"""
+        name = st.target.id if isinstance(st.target, A.Name) else None
+        return (name is not None and self._charted_binding(name) is not None
+                and not any(isinstance(s, A.ReliefStmt) and isinstance(s.target, A.Name)
+                            and s.target.id == name for s in self._sd.body))
+
+    def _check_mark_alpha(self, st: A.FinishStmt):
+        """A Texture for `alpha:` is E-SORT where the target is not a flat mark."""
+        v = None if self._flat_mark(st) else self._alpha_texture(st.material, 0)
+        if v is not None:
+            self.err("E-SORT", vocab.ALPHA_OF_A_MARK, v)
+        return v is not None
+
+    def _alpha_texture(self, e, depth: int):
+        """The first Texture that is the `alpha:` of a `material` that `e` reaches."""
+        if e is None or depth > 32:
+            return None
+        if isinstance(e, A.Name):
+            return self._alpha_texture(self._resolve_let_expr(e.id), depth + 1)
+        if isinstance(e, A.ListLit):
+            return next((v for it in e.items
+                         if (v := self._alpha_texture(it, depth + 1)) is not None), None)
+        v = e.named.get("alpha") if isinstance(e, A.Call) and e.head == "material" else None
+        return v if v is not None and self._infer_quiet(v).sort == TEXTURE else None
 
     def _chart_head(self, e, depth: int):
         if depth > 16:
@@ -7851,32 +8023,33 @@ class Checker:
             return e.head
         return None
 
-    def _pitch_leaf(self, e, depth: int, key: str = "pitch"):
+    def _pitch_leaf(self, e, depth: int, key: str = "pitch", but: str = ""):
+        """The first leaf with the argument `key` and without `but` that `e` reaches."""
         if e is None or depth > 32:
             return None
         if isinstance(e, A.Name):
             r = self._resolve_let_expr(e.id)
-            return None if r is None else self._pitch_leaf(r, depth + 1, key)
+            return None if r is None else self._pitch_leaf(r, depth + 1, key, but)
         if isinstance(e, A.ListLit):
             for it in e.items:
-                hit = self._pitch_leaf(it, depth + 1, key)
+                hit = self._pitch_leaf(it, depth + 1, key, but)
                 if hit is not None:
                     return hit
             return None
         if isinstance(e, A.Call):
             if e.head in ("texture", "pattern"):
-                return e if key in e.named else self._pitch_leaf(
-                    e.named.get("phase"), depth + 1, key)
+                return e if key in e.named and but not in e.named else self._pitch_leaf(
+                    e.named.get("phase"), depth + 1, key, but)
             if e.head in ("material",) + TEX_OP_HEADS:
                 # the texture of an `inside:` is a field in the part, whatever `uv:` says
                 for a in list(e.pos) + [v for k, v in e.named.items() if k != "inside"]:
-                    hit = self._pitch_leaf(a, depth + 1, key)
+                    hit = self._pitch_leaf(a, depth + 1, key, but)
                     if hit is not None:
                         return hit
         if isinstance(e, A.Bin) and e.op in ("+", "-", "*"):
             # the lifted ring operations (plan step 2) hold a texture tree too
             for a in (e.left, e.right):
-                hit = self._pitch_leaf(a, depth + 1, key)
+                hit = self._pitch_leaf(a, depth + 1, key, but)
                 if hit is not None:
                     return hit
         return None

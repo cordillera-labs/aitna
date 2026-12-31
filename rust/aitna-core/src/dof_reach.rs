@@ -292,7 +292,7 @@ pub fn dof_only(body: &[Stmt], program: &[Stmt], params: &[&str]) -> Result<Reac
             StmtKind::Param { .. } => Blocker::ParamMeta,
             StmtKind::Where(_) => Blocker::Where,
             StmtKind::Finish { .. } | StmtKind::Break { .. } => Blocker::Finish,
-            StmtKind::Animate { .. } => Blocker::Animate,
+            StmtKind::Animate { .. } | StmtKind::Sequence { .. } | StmtKind::Poses { .. } => Blocker::Animate,
             StmtKind::Emit(_) | StmtKind::Def { .. } | StmtKind::Import { .. } | StmtKind::Shape { .. } => {
                 Blocker::Other
             }
@@ -418,7 +418,7 @@ impl Follow {
         let read = |e: &Option<Expr>| e.as_ref().is_some_and(|e| reads(e, names));
         let parts = |yes: bool| if yes { PartReach::Parts } else { PartReach::None };
         match &st.kind {
-            StmtKind::Let { .. } | StmtKind::Fn { .. } | StmtKind::Animate { .. }
+            StmtKind::Let { .. } | StmtKind::Fn { .. } | StmtKind::Animate { .. } | StmtKind::Sequence { .. } | StmtKind::Poses { .. }
             | StmtKind::Where(_) | StmtKind::Import { .. } => PartReach::None,
             StmtKind::Named { value, .. } => self.value(value, names, home),
             StmtKind::Break { .. } => PartReach::None,
@@ -1325,6 +1325,8 @@ pub(crate) fn stmt_exprs(st: &Stmt, f: &mut dyn FnMut(&Expr)) {
                 None => {}
             }
         }
+        StmtKind::Sequence { .. } => {}
+        StmtKind::Poses { axes, .. } => axes.iter().flat_map(crate::ast::PoseAxis::exprs).for_each(f),
         StmtKind::Animate { domain, period, rate, ease, .. } => {
             domain.iter().chain(period).chain(rate).chain(ease).for_each(f);
         }
@@ -1571,7 +1573,8 @@ fn declares(st: &Stmt, name: &str) -> bool {
         | StmtKind::Relief { .. }
         | StmtKind::Attach { .. }
         | StmtKind::Joint { .. }
-        | StmtKind::Animate { .. } => false,
+        | StmtKind::Animate { .. }
+        | StmtKind::Sequence { .. } | StmtKind::Poses { .. } => false,
     }
 }
 
@@ -1604,7 +1607,8 @@ fn mentions(st: &Stmt, names: &HashSet<String>) -> bool {
             e(of) || o(on) || o(to) || o(by) || dof.as_ref().is_some_and(|x| dof_mentions(x, names))
         }
         StmtKind::Animate { domain, period, rate, ease, .. } => o(domain) || o(period) || o(rate) || o(ease),
-        StmtKind::Import { .. } => false,
+        StmtKind::Import { .. } | StmtKind::Sequence { .. } => false,
+        StmtKind::Poses { axes, .. } => axes.iter().flat_map(crate::ast::PoseAxis::exprs).any(e),
         StmtKind::Shape { body, .. } => body.iter().any(|s| mentions(s, names)),
     }
 }

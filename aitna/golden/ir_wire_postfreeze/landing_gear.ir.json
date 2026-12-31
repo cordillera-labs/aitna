@@ -1,0 +1,2570 @@
+{
+  "aitna_ir": 9,
+  "aitna_ir_minor": 0,
+  "anchors": [],
+  "channels": [
+    {
+      "domain": [
+        0.0,
+        6.283185307179586
+      ],
+      "ease": null,
+      "mode": "loop",
+      "name": "sweep",
+      "period": 1.5
+    },
+    {
+      "clip": "test_flaps",
+      "domain": [
+        0.0,
+        0.05830951894845301
+      ],
+      "ease": null,
+      "mode": "once",
+      "name": "flap",
+      "period": 3.0,
+      "steps": [
+        {
+          "domain": [
+            0.0,
+            0.05830951894845301
+          ],
+          "ease": "sine.out",
+          "mode": "once",
+          "period": 1.0,
+          "secs": 1.0,
+          "start": 0.0
+        },
+        {
+          "domain": [
+            0.05830951894845301,
+            0.029154759474226504
+          ],
+          "ease": null,
+          "mode": "once",
+          "period": 0.5,
+          "secs": 0.5,
+          "start": 1.0
+        },
+        {
+          "domain": [
+            0.029154759474226504,
+            0.04664761515876241
+          ],
+          "ease": "stops",
+          "mode": "once",
+          "period": 0.4,
+          "secs": 0.4,
+          "start": 1.5
+        },
+        {
+          "domain": [
+            0.029154759474226504,
+            0.0
+          ],
+          "ease": null,
+          "mode": "once",
+          "period": 1.1,
+          "secs": 1.1,
+          "start": 1.9
+        }
+      ]
+    }
+  ],
+  "drivers": {},
+  "edges": [
+    {
+      "child": "flap",
+      "host_part": null,
+      "kind": "joint-parent",
+      "parent": null,
+      "part": "flaps"
+    },
+    {
+      "child": "sweep",
+      "host_part": null,
+      "kind": "joint-parent",
+      "parent": null,
+      "part": "beacon"
+    },
+    {
+      "child": "flaps",
+      "host_part": null,
+      "kind": "part-owner",
+      "parent": "flap",
+      "part": "flaps"
+    },
+    {
+      "child": "beacon",
+      "host_part": null,
+      "kind": "part-owner",
+      "parent": "sweep",
+      "part": "beacon"
+    },
+    {
+      "child": "gears::0__bay",
+      "host_part": "gears",
+      "kind": "instance-part",
+      "parent": "gears",
+      "part": "gears::0__bay"
+    },
+    {
+      "child": "gears::0__door",
+      "host_part": "gears",
+      "kind": "instance-part",
+      "parent": "gears",
+      "part": "gears::0__door"
+    },
+    {
+      "child": "gears::0__leg",
+      "host_part": "gears",
+      "kind": "instance-part",
+      "parent": "gears",
+      "part": "gears::0__leg"
+    },
+    {
+      "child": "gears::0__wheel",
+      "host_part": "gears",
+      "kind": "instance-part",
+      "parent": "gears",
+      "part": "gears::0__wheel"
+    },
+    {
+      "child": "gears::1__bay",
+      "host_part": "gears",
+      "kind": "instance-part",
+      "parent": "gears",
+      "part": "gears::1__bay"
+    },
+    {
+      "child": "gears::1__door",
+      "host_part": "gears",
+      "kind": "instance-part",
+      "parent": "gears",
+      "part": "gears::1__door"
+    },
+    {
+      "child": "gears::1__leg",
+      "host_part": "gears",
+      "kind": "instance-part",
+      "parent": "gears",
+      "part": "gears::1__leg"
+    },
+    {
+      "child": "gears::1__wheel",
+      "host_part": "gears",
+      "kind": "instance-part",
+      "parent": "gears",
+      "part": "gears::1__wheel"
+    },
+    {
+      "child": "gears::0__door_hinge",
+      "host_part": "gears",
+      "kind": "joint-parent",
+      "parent": null,
+      "part": "gears::0__door"
+    },
+    {
+      "child": "gears::0__door_hinge",
+      "host_part": "gears",
+      "kind": "instance-root-joint",
+      "parent": "gears",
+      "part": "gears::0__door"
+    },
+    {
+      "child": "gears::0__leg_hinge",
+      "host_part": "gears",
+      "kind": "joint-parent",
+      "parent": null,
+      "part": "gears::0__leg"
+    },
+    {
+      "child": "gears::0__leg_hinge",
+      "host_part": "gears",
+      "kind": "instance-root-joint",
+      "parent": "gears",
+      "part": "gears::0__leg"
+    },
+    {
+      "child": "gears::0__turn",
+      "host_part": "gears",
+      "kind": "joint-parent",
+      "parent": "gears::0__leg_hinge",
+      "part": "gears::0__wheel"
+    },
+    {
+      "child": "gears::0__turn",
+      "host_part": "gears",
+      "kind": "instance-joint-parent",
+      "parent": "gears::0__leg_hinge",
+      "part": "gears::0__wheel"
+    },
+    {
+      "child": "gears::1__door_hinge",
+      "host_part": "gears",
+      "kind": "joint-parent",
+      "parent": null,
+      "part": "gears::1__door"
+    },
+    {
+      "child": "gears::1__door_hinge",
+      "host_part": "gears",
+      "kind": "instance-root-joint",
+      "parent": "gears",
+      "part": "gears::1__door"
+    },
+    {
+      "child": "gears::1__leg_hinge",
+      "host_part": "gears",
+      "kind": "joint-parent",
+      "parent": null,
+      "part": "gears::1__leg"
+    },
+    {
+      "child": "gears::1__leg_hinge",
+      "host_part": "gears",
+      "kind": "instance-root-joint",
+      "parent": "gears",
+      "part": "gears::1__leg"
+    },
+    {
+      "child": "gears::1__turn",
+      "host_part": "gears",
+      "kind": "joint-parent",
+      "parent": "gears::1__leg_hinge",
+      "part": "gears::1__wheel"
+    },
+    {
+      "child": "gears::1__turn",
+      "host_part": "gears",
+      "kind": "instance-joint-parent",
+      "parent": "gears::1__leg_hinge",
+      "part": "gears::1__wheel"
+    },
+    {
+      "child": "gears::0__door",
+      "host_part": "gears",
+      "kind": "part-owner",
+      "parent": "gears::0__door_hinge",
+      "part": "gears::0__door"
+    },
+    {
+      "child": "gears::0__leg",
+      "host_part": "gears",
+      "kind": "part-owner",
+      "parent": "gears::0__leg_hinge",
+      "part": "gears::0__leg"
+    },
+    {
+      "child": "gears::0__wheel",
+      "host_part": "gears",
+      "kind": "part-owner",
+      "parent": "gears::0__turn",
+      "part": "gears::0__wheel"
+    },
+    {
+      "child": "gears::1__door",
+      "host_part": "gears",
+      "kind": "part-owner",
+      "parent": "gears::1__door_hinge",
+      "part": "gears::1__door"
+    },
+    {
+      "child": "gears::1__leg",
+      "host_part": "gears",
+      "kind": "part-owner",
+      "parent": "gears::1__leg_hinge",
+      "part": "gears::1__leg"
+    },
+    {
+      "child": "gears::1__wheel",
+      "host_part": "gears",
+      "kind": "part-owner",
+      "parent": "gears::1__turn",
+      "part": "gears::1__wheel"
+    }
+  ],
+  "finishes": [
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.6,
+          0.62,
+          0.65
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "label": "steel",
+        "metallic": 0.7,
+        "mid": "m0",
+        "name": null,
+        "normal": null,
+        "roughness": 0.35,
+        "transmission": null
+      },
+      "specificity": -101,
+      "target": [
+        "part",
+        "gears::0__bay"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.6,
+          0.62,
+          0.65
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "label": "steel",
+        "metallic": 0.7,
+        "mid": "m0",
+        "name": null,
+        "normal": null,
+        "roughness": 0.35,
+        "transmission": null
+      },
+      "specificity": -101,
+      "target": [
+        "part",
+        "gears::0__door"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.6,
+          0.62,
+          0.65
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "label": "steel",
+        "metallic": 0.7,
+        "mid": "m0",
+        "name": null,
+        "normal": null,
+        "roughness": 0.35,
+        "transmission": null
+      },
+      "specificity": -101,
+      "target": [
+        "part",
+        "gears::0__leg"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.6,
+          0.62,
+          0.65
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "label": "steel",
+        "metallic": 0.7,
+        "mid": "m0",
+        "name": null,
+        "normal": null,
+        "roughness": 0.35,
+        "transmission": null
+      },
+      "specificity": -101,
+      "target": [
+        "part",
+        "gears::0__wheel"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.05,
+          0.05,
+          0.055
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "label": "rubber",
+        "metallic": null,
+        "mid": "m1",
+        "name": null,
+        "normal": null,
+        "roughness": 0.8,
+        "transmission": null
+      },
+      "specificity": -100,
+      "target": [
+        "part",
+        "gears::0__wheel"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.85,
+          0.86,
+          0.88
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "label": "paint",
+        "metallic": null,
+        "mid": "m2",
+        "name": null,
+        "normal": null,
+        "roughness": 0.4,
+        "transmission": null
+      },
+      "specificity": -100,
+      "target": [
+        "part",
+        "gears::0__door"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.6,
+          0.62,
+          0.65
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "label": "steel",
+        "metallic": 0.7,
+        "mid": "m3",
+        "name": null,
+        "normal": null,
+        "roughness": 0.35,
+        "transmission": null
+      },
+      "specificity": -101,
+      "target": [
+        "part",
+        "gears::1__bay"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.6,
+          0.62,
+          0.65
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "label": "steel",
+        "metallic": 0.7,
+        "mid": "m3",
+        "name": null,
+        "normal": null,
+        "roughness": 0.35,
+        "transmission": null
+      },
+      "specificity": -101,
+      "target": [
+        "part",
+        "gears::1__door"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.6,
+          0.62,
+          0.65
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "label": "steel",
+        "metallic": 0.7,
+        "mid": "m3",
+        "name": null,
+        "normal": null,
+        "roughness": 0.35,
+        "transmission": null
+      },
+      "specificity": -101,
+      "target": [
+        "part",
+        "gears::1__leg"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.6,
+          0.62,
+          0.65
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "label": "steel",
+        "metallic": 0.7,
+        "mid": "m3",
+        "name": null,
+        "normal": null,
+        "roughness": 0.35,
+        "transmission": null
+      },
+      "specificity": -101,
+      "target": [
+        "part",
+        "gears::1__wheel"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.05,
+          0.05,
+          0.055
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "label": "rubber",
+        "metallic": null,
+        "mid": "m4",
+        "name": null,
+        "normal": null,
+        "roughness": 0.8,
+        "transmission": null
+      },
+      "specificity": -100,
+      "target": [
+        "part",
+        "gears::1__wheel"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.85,
+          0.86,
+          0.88
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "label": "paint",
+        "metallic": null,
+        "mid": "m5",
+        "name": null,
+        "normal": null,
+        "roughness": 0.4,
+        "transmission": null
+      },
+      "specificity": -100,
+      "target": [
+        "part",
+        "gears::1__door"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.85,
+          0.86,
+          0.88
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "label": "paint",
+        "metallic": null,
+        "mid": "m6",
+        "name": null,
+        "normal": null,
+        "roughness": 0.4,
+        "transmission": null
+      },
+      "specificity": 0,
+      "target": [
+        "part",
+        "wing"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.85,
+          0.86,
+          0.88
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "label": "paint",
+        "metallic": null,
+        "mid": "m6",
+        "name": null,
+        "normal": null,
+        "roughness": 0.4,
+        "transmission": null
+      },
+      "specificity": 0,
+      "target": [
+        "part",
+        "flaps"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.05,
+          0.05,
+          0.055
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "label": "rubber",
+        "metallic": null,
+        "mid": "m7",
+        "name": null,
+        "normal": null,
+        "roughness": 0.8,
+        "transmission": null
+      },
+      "specificity": 0,
+      "target": [
+        "part",
+        "beacon"
+      ],
+      "uv": ""
+    }
+  ],
+  "instances": [
+    {
+      "id": "gears",
+      "parent_joint": null,
+      "parent_part": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 67,
+        "end_line": 38,
+        "kind": "part",
+        "line": 38,
+        "name": "gears",
+        "path": "aitna/eval/programs/landing_gear.aitna"
+      }
+    }
+  ],
+  "joints": [
+    {
+      "axis": [
+        0.0,
+        0.05,
+        -0.03
+      ],
+      "cyclic": false,
+      "dof": "f",
+      "dof_kind": "ratio",
+      "domain": [
+        0.0,
+        0.05830951894845301
+      ],
+      "drivers": [],
+      "id": "flap",
+      "kind": "slide",
+      "mount": null,
+      "mount_axis_x_source_ref": null,
+      "mount_axis_y_source_ref": null,
+      "mount_axis_z_source_ref": null,
+      "mount_basis_u": null,
+      "mount_basis_v": null,
+      "mount_kind": null,
+      "mount_normal_x_source_ref": null,
+      "mount_normal_y_source_ref": null,
+      "mount_normal_z_source_ref": null,
+      "mount_origin_x_source_ref": null,
+      "mount_origin_y_source_ref": null,
+      "mount_origin_z_source_ref": null,
+      "mount_source_ref": null,
+      "mount_up_x_source_ref": null,
+      "mount_up_y_source_ref": null,
+      "mount_up_z_source_ref": null,
+      "mount_value": null,
+      "parent": null,
+      "part": "flaps",
+      "path_pieces": null,
+      "pivot": [
+        0.0,
+        0.025,
+        -0.015
+      ],
+      "rest": 0.0,
+      "source_ref": {
+        "col": 3,
+        "end_col": 98,
+        "end_line": 39,
+        "kind": "joint",
+        "line": 39,
+        "name": "flap",
+        "path": "aitna/eval/programs/landing_gear.aitna"
+      },
+      "x": {
+        "axis": [
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "1/20"
+          ],
+          [
+            "rat",
+            "-3/100"
+          ]
+        ],
+        "pivot": [
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "1/40"
+          ],
+          [
+            "rat",
+            "-3/200"
+          ]
+        ],
+        "rest": [
+          "rat",
+          "0"
+        ]
+      }
+    },
+    {
+      "axis": [
+        0.0,
+        0.0,
+        0.03
+      ],
+      "cyclic": true,
+      "dof": "b",
+      "dof_kind": "angle",
+      "domain": [
+        0.0,
+        6.283185307179586
+      ],
+      "drivers": [],
+      "id": "sweep",
+      "kind": "hinge",
+      "mount": null,
+      "mount_axis_x_source_ref": null,
+      "mount_axis_y_source_ref": null,
+      "mount_axis_z_source_ref": null,
+      "mount_basis_u": null,
+      "mount_basis_v": null,
+      "mount_kind": "axis",
+      "mount_normal_x_source_ref": null,
+      "mount_normal_y_source_ref": null,
+      "mount_normal_z_source_ref": null,
+      "mount_origin_x_source_ref": null,
+      "mount_origin_y_source_ref": null,
+      "mount_origin_z_source_ref": null,
+      "mount_source_ref": {
+        "col": 3,
+        "end_col": 105,
+        "end_line": 40,
+        "kind": "joint",
+        "line": 40,
+        "name": "sweep",
+        "path": "aitna/eval/programs/landing_gear.aitna"
+      },
+      "mount_up_x_source_ref": null,
+      "mount_up_y_source_ref": null,
+      "mount_up_z_source_ref": null,
+      "mount_value": null,
+      "parent": null,
+      "part": "beacon",
+      "path_pieces": null,
+      "pivot": [
+        0.0,
+        0.0,
+        0.085
+      ],
+      "rest": 0.0,
+      "source_ref": {
+        "col": 3,
+        "end_col": 105,
+        "end_line": 40,
+        "kind": "joint",
+        "line": 40,
+        "name": "sweep",
+        "path": "aitna/eval/programs/landing_gear.aitna"
+      },
+      "x": {
+        "axis": [
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "3/100"
+          ]
+        ],
+        "pivot": [
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "17/200"
+          ]
+        ],
+        "rest": [
+          "rat",
+          "0"
+        ]
+      }
+    },
+    {
+      "axis": [
+        0.0,
+        0.1,
+        0.0
+      ],
+      "cyclic": false,
+      "dof": "gears::0__d",
+      "dof_kind": "angle",
+      "domain": [
+        0.0,
+        1.3962634015954636
+      ],
+      "drivers": [],
+      "id": "gears::0__door_hinge",
+      "kind": "hinge",
+      "mount": null,
+      "mount_axis_x_source_ref": null,
+      "mount_axis_y_source_ref": null,
+      "mount_axis_z_source_ref": null,
+      "mount_basis_u": null,
+      "mount_basis_v": null,
+      "mount_kind": null,
+      "mount_normal_x_source_ref": null,
+      "mount_normal_y_source_ref": null,
+      "mount_normal_z_source_ref": null,
+      "mount_origin_x_source_ref": null,
+      "mount_origin_y_source_ref": null,
+      "mount_origin_z_source_ref": null,
+      "mount_source_ref": null,
+      "mount_up_x_source_ref": null,
+      "mount_up_y_source_ref": null,
+      "mount_up_z_source_ref": null,
+      "mount_value": null,
+      "parent": null,
+      "part": "gears::0__door",
+      "path_pieces": null,
+      "pivot": [
+        -0.09,
+        0.05,
+        0.018
+      ],
+      "rest": 0.0,
+      "source_ref": {
+        "col": 3,
+        "end_col": 67,
+        "end_line": 38,
+        "kind": "part",
+        "line": 38,
+        "name": "gears",
+        "path": "aitna/eval/programs/landing_gear.aitna"
+      },
+      "x": {
+        "axis": [
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "1/10"
+          ],
+          [
+            "rat",
+            "0"
+          ]
+        ],
+        "pivot": [
+          [
+            "rat",
+            "-9/100"
+          ],
+          [
+            "rat",
+            "1/20"
+          ],
+          [
+            "rat",
+            "9/500"
+          ]
+        ],
+        "rest": [
+          "rat",
+          "0"
+        ]
+      }
+    },
+    {
+      "axis": [
+        0.2,
+        0.0,
+        0.0
+      ],
+      "cyclic": false,
+      "dof": "gears::0__l",
+      "dof_kind": "angle",
+      "domain": [
+        0.0,
+        1.5707963267948966
+      ],
+      "drivers": [],
+      "id": "gears::0__leg_hinge",
+      "kind": "hinge",
+      "mount": null,
+      "mount_axis_x_source_ref": null,
+      "mount_axis_y_source_ref": null,
+      "mount_axis_z_source_ref": null,
+      "mount_basis_u": null,
+      "mount_basis_v": null,
+      "mount_kind": null,
+      "mount_normal_x_source_ref": null,
+      "mount_normal_y_source_ref": null,
+      "mount_normal_z_source_ref": null,
+      "mount_origin_x_source_ref": null,
+      "mount_origin_y_source_ref": null,
+      "mount_origin_z_source_ref": null,
+      "mount_source_ref": null,
+      "mount_up_x_source_ref": null,
+      "mount_up_y_source_ref": null,
+      "mount_up_z_source_ref": null,
+      "mount_value": null,
+      "parent": null,
+      "part": "gears::0__leg",
+      "path_pieces": null,
+      "pivot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rest": 0.0,
+      "source_ref": {
+        "col": 3,
+        "end_col": 67,
+        "end_line": 38,
+        "kind": "part",
+        "line": 38,
+        "name": "gears",
+        "path": "aitna/eval/programs/landing_gear.aitna"
+      },
+      "x": {
+        "axis": [
+          [
+            "rat",
+            "1/5"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ]
+        ],
+        "pivot": [
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ]
+        ],
+        "rest": [
+          "rat",
+          "0"
+        ]
+      }
+    },
+    {
+      "axis": [
+        0.04,
+        0.0,
+        0.0
+      ],
+      "cyclic": true,
+      "dof": "gears::0__r",
+      "dof_kind": "angle",
+      "domain": [
+        0.0,
+        6.283185307179586
+      ],
+      "drivers": [],
+      "id": "gears::0__turn",
+      "kind": "hinge",
+      "mount": null,
+      "mount_axis_x_source_ref": null,
+      "mount_axis_y_source_ref": null,
+      "mount_axis_z_source_ref": null,
+      "mount_basis_u": null,
+      "mount_basis_v": null,
+      "mount_kind": null,
+      "mount_normal_x_source_ref": null,
+      "mount_normal_y_source_ref": null,
+      "mount_normal_z_source_ref": null,
+      "mount_origin_x_source_ref": null,
+      "mount_origin_y_source_ref": null,
+      "mount_origin_z_source_ref": null,
+      "mount_source_ref": null,
+      "mount_up_x_source_ref": null,
+      "mount_up_y_source_ref": null,
+      "mount_up_z_source_ref": null,
+      "mount_value": null,
+      "parent": "gears::0__leg_hinge",
+      "part": "gears::0__wheel",
+      "path_pieces": null,
+      "pivot": [
+        0.03,
+        0.0,
+        -0.18
+      ],
+      "rest": 0.0,
+      "source_ref": {
+        "col": 3,
+        "end_col": 67,
+        "end_line": 38,
+        "kind": "part",
+        "line": 38,
+        "name": "gears",
+        "path": "aitna/eval/programs/landing_gear.aitna"
+      },
+      "x": {
+        "axis": [
+          [
+            "rat",
+            "1/25"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ]
+        ],
+        "pivot": [
+          [
+            "rat",
+            "3/100"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "-9/50"
+          ]
+        ],
+        "rest": [
+          "rat",
+          "0"
+        ]
+      }
+    },
+    {
+      "axis": [
+        0.0,
+        0.1,
+        0.0
+      ],
+      "cyclic": false,
+      "dof": "gears::1__d",
+      "dof_kind": "angle",
+      "domain": [
+        0.0,
+        1.3962634015954636
+      ],
+      "drivers": [],
+      "id": "gears::1__door_hinge",
+      "kind": "hinge",
+      "mount": null,
+      "mount_axis_x_source_ref": null,
+      "mount_axis_y_source_ref": null,
+      "mount_axis_z_source_ref": null,
+      "mount_basis_u": null,
+      "mount_basis_v": null,
+      "mount_kind": null,
+      "mount_normal_x_source_ref": null,
+      "mount_normal_y_source_ref": null,
+      "mount_normal_z_source_ref": null,
+      "mount_origin_x_source_ref": null,
+      "mount_origin_y_source_ref": null,
+      "mount_origin_z_source_ref": null,
+      "mount_source_ref": null,
+      "mount_up_x_source_ref": null,
+      "mount_up_y_source_ref": null,
+      "mount_up_z_source_ref": null,
+      "mount_value": null,
+      "parent": null,
+      "part": "gears::1__door",
+      "path_pieces": null,
+      "pivot": [
+        0.61,
+        0.05,
+        0.018
+      ],
+      "rest": 0.0,
+      "source_ref": {
+        "col": 3,
+        "end_col": 67,
+        "end_line": 38,
+        "kind": "part",
+        "line": 38,
+        "name": "gears",
+        "path": "aitna/eval/programs/landing_gear.aitna"
+      },
+      "x": {
+        "axis": [
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "1/10"
+          ],
+          [
+            "rat",
+            "0"
+          ]
+        ],
+        "pivot": [
+          [
+            "rat",
+            "61/100"
+          ],
+          [
+            "rat",
+            "1/20"
+          ],
+          [
+            "rat",
+            "9/500"
+          ]
+        ],
+        "rest": [
+          "rat",
+          "0"
+        ]
+      }
+    },
+    {
+      "axis": [
+        0.2,
+        0.0,
+        0.0
+      ],
+      "cyclic": false,
+      "dof": "gears::1__l",
+      "dof_kind": "angle",
+      "domain": [
+        0.0,
+        1.5707963267948966
+      ],
+      "drivers": [],
+      "id": "gears::1__leg_hinge",
+      "kind": "hinge",
+      "mount": null,
+      "mount_axis_x_source_ref": null,
+      "mount_axis_y_source_ref": null,
+      "mount_axis_z_source_ref": null,
+      "mount_basis_u": null,
+      "mount_basis_v": null,
+      "mount_kind": null,
+      "mount_normal_x_source_ref": null,
+      "mount_normal_y_source_ref": null,
+      "mount_normal_z_source_ref": null,
+      "mount_origin_x_source_ref": null,
+      "mount_origin_y_source_ref": null,
+      "mount_origin_z_source_ref": null,
+      "mount_source_ref": null,
+      "mount_up_x_source_ref": null,
+      "mount_up_y_source_ref": null,
+      "mount_up_z_source_ref": null,
+      "mount_value": null,
+      "parent": null,
+      "part": "gears::1__leg",
+      "path_pieces": null,
+      "pivot": [
+        0.7,
+        0.0,
+        0.0
+      ],
+      "rest": 0.0,
+      "source_ref": {
+        "col": 3,
+        "end_col": 67,
+        "end_line": 38,
+        "kind": "part",
+        "line": 38,
+        "name": "gears",
+        "path": "aitna/eval/programs/landing_gear.aitna"
+      },
+      "x": {
+        "axis": [
+          [
+            "rat",
+            "1/5"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ]
+        ],
+        "pivot": [
+          [
+            "rat",
+            "7/10"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ]
+        ],
+        "rest": [
+          "rat",
+          "0"
+        ]
+      }
+    },
+    {
+      "axis": [
+        0.04,
+        0.0,
+        0.0
+      ],
+      "cyclic": true,
+      "dof": "gears::1__r",
+      "dof_kind": "angle",
+      "domain": [
+        0.0,
+        6.283185307179586
+      ],
+      "drivers": [],
+      "id": "gears::1__turn",
+      "kind": "hinge",
+      "mount": null,
+      "mount_axis_x_source_ref": null,
+      "mount_axis_y_source_ref": null,
+      "mount_axis_z_source_ref": null,
+      "mount_basis_u": null,
+      "mount_basis_v": null,
+      "mount_kind": null,
+      "mount_normal_x_source_ref": null,
+      "mount_normal_y_source_ref": null,
+      "mount_normal_z_source_ref": null,
+      "mount_origin_x_source_ref": null,
+      "mount_origin_y_source_ref": null,
+      "mount_origin_z_source_ref": null,
+      "mount_source_ref": null,
+      "mount_up_x_source_ref": null,
+      "mount_up_y_source_ref": null,
+      "mount_up_z_source_ref": null,
+      "mount_value": null,
+      "parent": "gears::1__leg_hinge",
+      "part": "gears::1__wheel",
+      "path_pieces": null,
+      "pivot": [
+        0.73,
+        0.0,
+        -0.18
+      ],
+      "rest": 0.0,
+      "source_ref": {
+        "col": 3,
+        "end_col": 67,
+        "end_line": 38,
+        "kind": "part",
+        "line": 38,
+        "name": "gears",
+        "path": "aitna/eval/programs/landing_gear.aitna"
+      },
+      "x": {
+        "axis": [
+          [
+            "rat",
+            "1/25"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ]
+        ],
+        "pivot": [
+          [
+            "rat",
+            "73/100"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "-9/50"
+          ]
+        ],
+        "rest": [
+          "rat",
+          "0"
+        ]
+      }
+    }
+  ],
+  "param_values": {},
+  "params": {},
+  "parts": [
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Prim",
+        "kind": "box",
+        "params": {
+          "max": [
+            [
+              "rat",
+              "3/5"
+            ],
+            [
+              "rat",
+              "7/50"
+            ],
+            [
+              "rat",
+              "7/100"
+            ]
+          ],
+          "min": [
+            [
+              "rat",
+              "-3/5"
+            ],
+            [
+              "rat",
+              "-3/25"
+            ],
+            [
+              "rat",
+              "1/25"
+            ]
+          ]
+        }
+      },
+      "id": "wing",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 58,
+        "end_line": 35,
+        "kind": "part",
+        "line": 35,
+        "name": "wing",
+        "path": "aitna/eval/programs/landing_gear.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Prim",
+        "kind": "box",
+        "params": {
+          "max": [
+            [
+              "rat",
+              "1/2"
+            ],
+            [
+              "rat",
+              "21/100"
+            ],
+            [
+              "rat",
+              "13/200"
+            ]
+          ],
+          "min": [
+            [
+              "rat",
+              "-1/2"
+            ],
+            [
+              "rat",
+              "7/50"
+            ],
+            [
+              "rat",
+              "9/200"
+            ]
+          ]
+        }
+      },
+      "id": "flaps",
+      "instance": null,
+      "owner": "flap",
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 60,
+        "end_line": 36,
+        "kind": "part",
+        "line": 36,
+        "name": "flaps",
+        "path": "aitna/eval/programs/landing_gear.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "cyl",
+          "params": {
+            "h": [
+              "rat",
+              "1/50"
+            ],
+            "r": [
+              "rat",
+              "3/250"
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "81/1000"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "beacon",
+      "instance": null,
+      "owner": "sweep",
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 56,
+        "end_line": 37,
+        "kind": "part",
+        "line": 37,
+        "name": "beacon",
+        "path": "aitna/eval/programs/landing_gear.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        0.0,
+        0.0,
+        0.081
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 56,
+        "end_line": 37,
+        "kind": "part",
+        "line": 37,
+        "name": "beacon",
+        "path": "aitna/eval/programs/landing_gear.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              [
+                "rat",
+                "9/100"
+              ],
+              [
+                "rat",
+                "1/10"
+              ],
+              [
+                "rat",
+                "1/25"
+              ]
+            ],
+            "min": [
+              [
+                "rat",
+                "-9/100"
+              ],
+              [
+                "rat",
+                "-6/25"
+              ],
+              [
+                "rat",
+                "1/50"
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        },
+        "place": true
+      },
+      "id": "gears::0__bay",
+      "instance": "gears",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 67,
+        "end_line": 38,
+        "kind": "part",
+        "line": 38,
+        "name": "gears",
+        "path": "aitna/eval/programs/landing_gear.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              [
+                "rat",
+                "-9/100"
+              ],
+              [
+                "rat",
+                "1/10"
+              ],
+              [
+                "rat",
+                "9/500"
+              ]
+            ],
+            "min": [
+              [
+                "rat",
+                "-23/250"
+              ],
+              [
+                "rat",
+                "-6/25"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        },
+        "place": true
+      },
+      "id": "gears::0__door",
+      "instance": "gears",
+      "owner": "gears::0__door_hinge",
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 67,
+        "end_line": 38,
+        "kind": "part",
+        "line": 38,
+        "name": "gears",
+        "path": "aitna/eval/programs/landing_gear.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              [
+                "rat",
+                "3/250"
+              ],
+              [
+                "rat",
+                "3/250"
+              ],
+              [
+                "rat",
+                "7/500"
+              ]
+            ],
+            "min": [
+              [
+                "rat",
+                "-3/250"
+              ],
+              [
+                "rat",
+                "-3/250"
+              ],
+              [
+                "rat",
+                "-1/5"
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        },
+        "place": true
+      },
+      "id": "gears::0__leg",
+      "instance": "gears",
+      "owner": "gears::0__leg_hinge",
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 67,
+        "end_line": 38,
+        "kind": "part",
+        "line": 38,
+        "name": "gears",
+        "path": "aitna/eval/programs/landing_gear.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Xf",
+            "child": {
+              "$": "Prim",
+              "kind": "cyl",
+              "params": {
+                "h": [
+                  "rat",
+                  "3/100"
+                ],
+                "r": [
+                  "rat",
+                  "9/200"
+                ]
+              }
+            },
+            "mat": {
+              "$": "Mat4",
+              "x": [
+                [
+                  "rot",
+                  "y",
+                  [
+                    "turns",
+                    [
+                      "rat",
+                      "1/4"
+                    ]
+                  ]
+                ]
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "x": [
+              [
+                "translate",
+                [
+                  "rat",
+                  "3/100"
+                ],
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "-9/50"
+                ]
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        },
+        "place": true
+      },
+      "id": "gears::0__wheel",
+      "instance": "gears",
+      "owner": "gears::0__turn",
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 67,
+        "end_line": 38,
+        "kind": "part",
+        "line": 38,
+        "name": "gears",
+        "path": "aitna/eval/programs/landing_gear.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              [
+                "rat",
+                "9/100"
+              ],
+              [
+                "rat",
+                "1/10"
+              ],
+              [
+                "rat",
+                "1/25"
+              ]
+            ],
+            "min": [
+              [
+                "rat",
+                "-9/100"
+              ],
+              [
+                "rat",
+                "-6/25"
+              ],
+              [
+                "rat",
+                "1/50"
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "7/10"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        },
+        "place": true
+      },
+      "id": "gears::1__bay",
+      "instance": "gears",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 67,
+        "end_line": 38,
+        "kind": "part",
+        "line": 38,
+        "name": "gears",
+        "path": "aitna/eval/programs/landing_gear.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              [
+                "rat",
+                "-9/100"
+              ],
+              [
+                "rat",
+                "1/10"
+              ],
+              [
+                "rat",
+                "9/500"
+              ]
+            ],
+            "min": [
+              [
+                "rat",
+                "-23/250"
+              ],
+              [
+                "rat",
+                "-6/25"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "7/10"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        },
+        "place": true
+      },
+      "id": "gears::1__door",
+      "instance": "gears",
+      "owner": "gears::1__door_hinge",
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 67,
+        "end_line": 38,
+        "kind": "part",
+        "line": 38,
+        "name": "gears",
+        "path": "aitna/eval/programs/landing_gear.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              [
+                "rat",
+                "3/250"
+              ],
+              [
+                "rat",
+                "3/250"
+              ],
+              [
+                "rat",
+                "7/500"
+              ]
+            ],
+            "min": [
+              [
+                "rat",
+                "-3/250"
+              ],
+              [
+                "rat",
+                "-3/250"
+              ],
+              [
+                "rat",
+                "-1/5"
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "7/10"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        },
+        "place": true
+      },
+      "id": "gears::1__leg",
+      "instance": "gears",
+      "owner": "gears::1__leg_hinge",
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 67,
+        "end_line": 38,
+        "kind": "part",
+        "line": 38,
+        "name": "gears",
+        "path": "aitna/eval/programs/landing_gear.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Xf",
+            "child": {
+              "$": "Prim",
+              "kind": "cyl",
+              "params": {
+                "h": [
+                  "rat",
+                  "3/100"
+                ],
+                "r": [
+                  "rat",
+                  "9/200"
+                ]
+              }
+            },
+            "mat": {
+              "$": "Mat4",
+              "x": [
+                [
+                  "rot",
+                  "y",
+                  [
+                    "turns",
+                    [
+                      "rat",
+                      "1/4"
+                    ]
+                  ]
+                ]
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "x": [
+              [
+                "translate",
+                [
+                  "rat",
+                  "3/100"
+                ],
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "-9/50"
+                ]
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "7/10"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        },
+        "place": true
+      },
+      "id": "gears::1__wheel",
+      "instance": "gears",
+      "owner": "gears::1__turn",
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 67,
+        "end_line": 38,
+        "kind": "part",
+        "line": 38,
+        "name": "gears",
+        "path": "aitna/eval/programs/landing_gear.aitna"
+      }
+    }
+  ],
+  "shape": "landing_gear",
+  "skips": [],
+  "source": "aitna/eval/programs/landing_gear.aitna"
+}

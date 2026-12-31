@@ -201,7 +201,7 @@ The fix is the longer rod. With `0.18`, the same command prints nothing.
 
 * `standard`, the default, checks a still model: coincident faces that would flicker, and parts that touch nothing.
 * `animation` adds overlaps between parts at rest, and the declared motion: no part moves through another along its path.
-* `mechanism` adds the reachable configuration space: it samples the joints over their full domains,
+* `mechanism` adds the reachable configuration space: it samples the joints over their full domains (or over the sets that the program states with `poses`),
   together and at their ends, also where no animation goes.
 
 Contact is legal at every tier. Only a part inside another part is unphysical. The motion tiers sample poses, and

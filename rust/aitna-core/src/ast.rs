@@ -224,6 +224,39 @@ impl PartialEq for Clip {
     }
 }
 
+/// One step of a `sequence`: the clip that it plays. The lines of a step with no name stand in the
+/// body before the statement, and their clip is `vocab::step_name`.
+pub type Step = Clip;
+
+/// One entry of a `poses`: `NAME`, `NAME over lo..hi` or `NAME = value`.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct PoseAxis {
+    /// A joint, a param or a DOF, as in `animate`.
+    pub name: String,
+    /// The byte where the entry starts. As the span of a statement, it is not in the JSON and no
+    /// part of equality.
+    #[serde(skip)]
+    pub at: u32,
+    pub over: Option<Expr>,
+    /// The axis is held here.
+    pub value: Option<Expr>,
+}
+
+impl PartialEq for PoseAxis {
+    fn eq(&self, other: &PoseAxis) -> bool {
+        (&self.name, &self.over, &self.value) == (&other.name, &other.over, &other.value)
+    }
+}
+
+impl PoseAxis {
+    pub fn exprs(&self) -> impl Iterator<Item = &Expr> {
+        self.over.iter().chain(&self.value)
+    }
+    pub fn exprs_mut(&mut self) -> impl Iterator<Item = &mut Expr> {
+        self.over.iter_mut().chain(&mut self.value)
+    }
+}
+
 /// A statement (top-level, shape body, or block local): the variants formerly
 /// on `Stmt`.
 #[derive(Clone, Debug, PartialEq)]
@@ -313,6 +346,16 @@ pub enum StmtKind {
         /// The clip that holds the line, or `None` outside each clip.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         clip: Option<Clip>,
+    },
+    /// `sequence NAME = [clip, { animate … }]`: clips that play one after the other.
+    Sequence {
+        name: String,
+        steps: Vec<Step>,
+    },
+    /// `poses NAME = [axis, …]`: the axes take each value of their ranges in each combination.
+    Poses {
+        name: String,
+        axes: Vec<PoseAxis>,
     },
     Import {
         path: String,

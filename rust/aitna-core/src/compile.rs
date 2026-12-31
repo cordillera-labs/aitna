@@ -1804,7 +1804,7 @@ fn compile_body<'a>(
             | StmtKind::Relief { .. } => {}
             // Joints + animation channels are resolved in second passes below
             // (they need every part + the relation graph in hand).
-            StmtKind::Joint { .. } | StmtKind::Animate { .. } => {}
+            StmtKind::Joint { .. } | StmtKind::Animate { .. } | StmtKind::Sequence { .. } | StmtKind::Poses { .. } => {}
             // `attach` is a SEAT, not a declaration: it adds no part of its own, it
             // moves one that already exists. Resolved by `attach_seat_pass` below,
             // which has to run after EVERY part (and every relief) is built — the
@@ -2170,6 +2170,7 @@ fn compile_body<'a>(
     }
     // ---- animation channels (S8) ----
     let channels = shape_channels(body, program, &imports, &mut joints)?;
+    let sets = shape_poses(body, &mut imports.env(body, HashMap::new(), program), &params, &joints)?;
     crate::anim::check_clip_paths(body, &joints, &env.clocks)?;
 
     // ---- the ATTACH SKIP DOUBLING (`evaluator.py:5173–5179`) ----
@@ -2205,6 +2206,7 @@ fn compile_body<'a>(
         finishes,
         material_names,
         breaks: resolved_breaks(breaks, &part_owners)?,
+        poses: sets,
         skips,
         // The overlay is a CALLER's opt-in, collected in a side channel and
         // attached by `compile_static_recorded`. A nested sub-shape compile
@@ -5026,7 +5028,7 @@ pub(crate) fn domain_range_expr(node: Option<&Expr>, env: &mut Env) -> Option<(f
 /// `_ease_label(node)` (`evaluator.py:5426–5438`): a serializable identity for an
 /// ease expr — a `Name` (`sine`), a dotted `Field` (`sine.inOut`), or a `Call`
 /// head (`bezier(…)` → `bezier`).
-fn ease_label(node: &Expr) -> Option<String> {
+pub(crate) fn ease_label(node: &Expr) -> Option<String> {
     match &node.kind {
         ExprKind::Name(id) => Some(id.clone()),
         ExprKind::Field(base, name) => {
@@ -5074,7 +5076,9 @@ fn shape_channels(
 ) -> Result<Vec<ChannelRec>, String> {
     // a defaults-only env (no build binding), mirroring `Env(sd, {})`.
     let mut env = imports.env(body, HashMap::new(), program);
-    for a in crate::anim::shape_animations(body, &mut env) {
+    let lines = crate::anim::shape_animations(body, &mut env);
+    let sequences: Vec<_> = lines.iter().filter(|a| !a.steps.is_empty()).cloned().collect();
+    for a in lines {
         let id = crate::anim::animated_joint(body, &a.name);
         if let Some(j) = joints.iter_mut().find(|j| Some(&j.id) == id.as_ref()) {
             j.animate.push(crate::ir::Stamp(std::rc::Rc::new(a)));
@@ -5094,6 +5098,12 @@ fn shape_channels(
         else {
             continue;
         };
+        if let Some(e) = ease {
+            env.check_calls(e)?;
+        }
+        if clip.as_ref().is_some_and(|c| c.name.contains(' ')) {
+            continue; // a step with no name is only in its sequence
+        }
         let dom = animated_range(body, joints, name, domain_range_expr(domain.as_ref(), &mut env));
         // timebase: period (s/cycle) wins; rate (cycles/s) is its reciprocal.
         let period_v = if let Some(p) = period {
@@ -5109,9 +5119,6 @@ fn shape_channels(
         } else {
             None
         };
-        if let Some(e) = ease {
-            env.check_calls(e)?;
-        }
         // ease LABEL (`elabel.get(name) or None`): a falsy/empty label → None.
         let ease_v = ease
             .as_ref()
@@ -5124,7 +5131,76 @@ fn shape_channels(
             period: period_v,
             ease: ease_v,
             clip: clip.as_ref().map(|c| c.name.clone()),
+            steps: Vec::new(),
         });
+    }
+    for a in sequences {
+        let scale = |d| animated_range(body, joints, &a.name, Some(d)).unwrap_or(d);
+        out.push(ChannelRec {
+            name: a.name.clone(),
+            mode: a.mode.clone(),
+            domain: a.domain.map(scale).map(|(lo, hi)| vec![lo, hi]),
+            period: a.period,
+            ease: None,
+            clip: a.clip.as_ref().map(|c| c[0].clone()),
+            steps: a.steps.iter().map(|s| s.wire(&scale)).collect(),
+        });
+    }
+    Ok(out)
+}
+
+/// `shape_poses` (`evaluator.py`): the `poses` of a shape. An axis is the joint or the param that an
+/// `animate` of the same name drives, and a joint has its range in the unit of its `rest`.
+fn shape_poses(
+    body: &[Stmt],
+    env: &mut Env,
+    params: &Value,
+    joints: &[JointNode],
+) -> Result<Vec<crate::ir::PosesRec>, String> {
+    let mut out = Vec::new();
+    for st in body {
+        let StmtKind::Poses { name, axes } = &st.kind else { continue };
+        let mut found = Vec::new();
+        for a in axes {
+            let joint = crate::anim::animated_joint(body, &a.name);
+            let joint = joint.and_then(|id| joints.iter().find(|j| j.id == id && j.drivers.is_empty()));
+            let of = |over: Option<(f64, f64)>| match joint {
+                Some(j) => j.sweep(over),
+                None => over.or_else(|| {
+                    let ends = params[&a.name]["domain"].as_array()?;
+                    Some((ends.first()?.as_f64()?, ends.get(1)?.as_f64()?))
+                }),
+            };
+            let at = match &a.value {
+                None => None,
+                Some(e) => match env.eval(e)? {
+                    Val::Num(n) => of(Some((n.f(), n.f()))).map(|v| v.0),
+                    _ => return Err(format!("E-SORT: {}", crate::vocab::pose_sort(&a.name, crate::vocab::POSE_VALUE, "another value"))),
+                },
+            };
+            let range = match at {
+                Some(_) => None,
+                None => Some(of(domain_range_expr(a.over.as_ref(), env)).ok_or_else(|| {
+                    format!("E-ARG: {}", crate::vocab::pose_no_range(&a.name))
+                })?),
+            };
+            if let Some((x, y)) = of(None) {
+                let k = joint.map_or(1.0, |j| j.dof_scale);
+                let (lo, hi) = (x.min(y), x.max(y));
+                let asked = range.map(|r| vec![r.0, r.1]).or(at.map(|v| vec![v])).unwrap_or_default();
+                let slack = 1e-9 * hi.abs().max(lo.abs()).max(1.0);
+                if let Some(v) = asked.into_iter().find(|v| *v < lo - slack || *v > hi + slack) {
+                    let g = |v: f64| crate::sem::pyg(v / k);
+                    return Err(format!("E-ARG: {}", crate::vocab::pose_outside(&a.name, &g(v), &g(lo), &g(hi))));
+                }
+            }
+            found.push(crate::ir::PoseAxisRec {
+                name: joint.map_or(&a.name, |j| &j.id).clone(),
+                range: range.map(|(lo, hi)| [lo, hi]),
+                at,
+            });
+        }
+        out.push(crate::ir::PosesRec { name: name.clone(), axes: found });
     }
     Ok(out)
 }
@@ -6734,7 +6810,15 @@ fn selector_region(
     let owner = owner();
     match region {
         "lateral" => {
-            let ax = named_get("axis").map(|e| sel_vec(e, env)).unwrap_or([0.0, 0.0, 1.0]);
+            // with no `axis:`, the axis of the host, as the chart of a mount has it (AF-483)
+            let ax = match (named_get("axis"), on_host) {
+                (Some(e), _) => sel_vec(e, env),
+                (None, Some(h)) => {
+                    let host = env.eval(h).and_then(|v| v.geo()).ok();
+                    host.and_then(|g| crate::geom::wall_axis(&g)).unwrap_or([0.0, 0.0, 1.0])
+                }
+                _ => [0.0, 0.0, 1.0],
+            };
             // `facing:inward|outward` filters realized wall faces by axis-relative
             // normal; default outward.
             let facing = match named_get("facing") {
@@ -7084,6 +7168,16 @@ fn body_of(inside: Option<&Expr>, target: &Value, mats: &[Geo], env: &mut Env) -
 /// `eval_materials` (`evaluator.py:5125`) for the chart-free direct case: each
 /// `finish <subject> with:<mat|[mats]>` → a `Geo::Finish`. A `with:[…]` LIST is a
 /// per-copy `cycle` (material = its first entry).
+/// E-SORT for a material whose `alpha:` is a Texture, where the target is not a flat mark
+/// (`_check_mark_alpha`).
+fn check_mark_alpha(mats: &[Geo], mark: bool) -> Result<(), String> {
+    let worn = |m: &Geo| matches!(m, Geo::MaterialDef { alpha, .. } if alpha.is_object());
+    if !mark && mats.iter().any(worn) {
+        return Err(format!("E-SORT: {}", crate::signatures::ALPHA_OF_A_MARK));
+    }
+    Ok(())
+}
+
 fn shape_finishes(
     body: &[Stmt],
     env: &mut Env,
@@ -7112,6 +7206,7 @@ fn shape_finishes(
             let Some(mat) = eval_material_geo(mat_expr, env)? else {
                 continue;
             };
+            check_mark_alpha(std::slice::from_ref(&mat), false)?;
             out.push(Geo::Finish {
                 target: json!([
                     "region",
@@ -7157,6 +7252,7 @@ fn shape_finishes(
             // A list of materials cycles over the copies of ONE target, or over the entries.
             let mine = if many { std::slice::from_ref(&mats[i % mats.len()]) } else { &mats[..] };
             let look: Vec<Geo> = mine.iter().map(only_the_look).collect();
+            check_mark_alpha(&look, target[2].get("decal").is_some_and(|d| !d.is_null()))?;
             let body = body_of(inside.as_ref(), &target, mine, env)?;
             if !body.is_empty() {
                 // two finishes: the inside fills the part, and `with:` covers it
@@ -10547,6 +10643,8 @@ fn stmt_kind(s: &Stmt) -> &'static str {
         StmtKind::Attach { .. } => "attach",
         StmtKind::Joint { .. } => "joint",
         StmtKind::Animate { .. } => "animate",
+        StmtKind::Sequence { .. } => "sequence",
+        StmtKind::Poses { .. } => "poses",
         StmtKind::Import { .. } => "import",
         StmtKind::Shape { .. } => "shape",
     }

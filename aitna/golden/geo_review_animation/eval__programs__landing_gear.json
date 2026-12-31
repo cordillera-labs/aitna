@@ -1,0 +1,32 @@
+{
+  "advisories": [
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "gears__0__bay",
+        "wing"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 11,
+  "ok": true,
+  "parts": [
+    "beacon",
+    "flaps",
+    "gears__0__bay",
+    "gears__0__door",
+    "gears__0__leg",
+    "gears__0__wheel",
+    "gears__1__bay",
+    "gears__1__door",
+    "gears__1__leg",
+    "gears__1__wheel",
+    "wing"
+  ],
+  "pieces": 4,
+  "rel": "aitna/eval/programs/landing_gear.aitna",
+  "shape": "landing_gear",
+  "tier": "animation"
+}

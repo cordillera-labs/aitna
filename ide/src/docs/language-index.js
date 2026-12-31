@@ -175,6 +175,12 @@ export const LANGUAGE_PAGES = [
   "also": "glTF, gltf, export, Unity, Unreal, Godot, three.js, Babylon, Blender import, game engine, FBX, OBJ, STL, node names, hierarchy"
  },
  {
+  "name": "export/sequences",
+  "title": "One motion after the other",
+  "summary": "`sequence` plays clips one after the other in one animation: a door opens, and then the leg swings out.",
+  "also": "timeline, choreography, chain animations, then, order, delay, wait, landing gear, state transition, cutscene, montage"
+ },
+ {
   "name": "export/textures",
   "title": "Textures in the file",
   "summary": "How a pattern becomes a picture, how large it gets, and how to make it sharper or the file smaller.",
@@ -359,6 +365,12 @@ export const LANGUAGE_PAGES = [
   "title": "One knob, many joints",
   "summary": "Joints that follow one `param` move together and stay in step.",
   "also": "driver, coupled, gripper, mimic joint, synchronised, expression, link, master control, drive two joints"
+ },
+ {
+  "name": "motion/poses",
+  "title": "Joints that never move together",
+  "summary": "`poses` says which joints move together, so that the review does not report a clash of two arms that never meet.",
+  "also": "configuration space, work envelope, interlock, allowed poses, self collision, workspace, joint limits, robot modes, mechanism review"
  },
  {
   "name": "motion/slide",

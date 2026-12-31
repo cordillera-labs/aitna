@@ -37,8 +37,8 @@
 //!
 //! RUN THIS SUITE IN RELEASE: `cargo test -p aitna-cli --release --test
 //! geo_review_equiv_gate`. The test grades the binary cargo built for ITS OWN
-//! profile, and the corpus sweep realizes every part of every asset — about
-//! 4 minutes in release against over 10 in debug. The debug run is correct,
+//! profile, and the sweep realizes every part of the fixed set — about
+//! 1.5 minutes in release, and much more in debug. The debug run is correct,
 //! just slow.
 //!
 //! Skips (does not fail) when python3 or the `grammar_freeze` package is

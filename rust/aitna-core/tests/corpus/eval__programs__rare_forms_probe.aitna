@@ -1,0 +1,33 @@
+# Rare forms of plain things, one in each row: a transform as a call, a negative `mod`, a count that is not rational before it is
+# rounded, a filled path, an axis from a vector, and a boolean below a turn.
+fn half_turns(k: Scalar): angle = k * 90°
+fn wall(tall: distance, wide: distance): Solid = box((0, 0, 0), (wide, 0.1, tall))
+
+unit_arm = shape {
+  param open: angle in 0..1 = 0.3
+  part post = cube((0.1, 0.1, 0.3))
+  part arm = box((-0.02, -0.02, 0.15), (0.3, 0.02, 0.19))
+  # a vector is an axis through the origin
+  joint turn = spin arm to:(axis((0, 0, 1))) -> a = open
+  anchor foot = frame((0, 0, -0.15), normal: (0, 0, -1))
+}
+
+rare_forms_probe = shape {
+  param open: angle in 0..1 = 0.3
+  let lean: angle = 30°
+  let posts: Scalar = ceil(sqrt(7))
+  let gaps: Scalar = floor(2 * sqrt(3))
+  part ground = box((-0.3, -0.3, -0.05), (4.2, 0.6, 0))
+  part called = move(rotz(cube(0.1), half_turns(0.5)), (0, 0, 0.05))
+  part stepped = map(count: 5) of { i: index -> cyl(0.02, 0.1 + 0.02 * mod(i - 3, 4)) |> move((0.3 + 0.08 * i, 0, 0.05)) }
+  part posts_row = linear(count: posts, offset: (0.1, 0, 0), at: (1, 0, 0.05)) of { cyl(0.02, 0.1) }
+  part gaps_row = linear(count: gaps, offset: (0.1, 0, 0), at: (1, 0.2, 0.05)) of { cyl(0.02, 0.1) }
+  part leaf = fill(polyline([(0, 0, 0), (0.2, 0, 0), (0.2, 0.1, 0), (0.1, 0.2, 0), (0, 0.1, 0), (0, 0, 0)])) |> extrude(0.05) |> move((1.6, 0, 0.025))
+  part ramp = wall(tall: 0.2 * tan(lean), wide: 0.2) |> move((2, 0, 0))
+  part notch = ((cube(0.2) ∪ (cube(0.2) |> move((0.2, 0, 0)))) ∖ cyl(0.05, 0.4)) |> rotx(20°) |> move((2.6, 0, 0.2))
+  part unit = unit_arm(open: open) |> move((3.4, 0, 0.15))
+  part far = round_mark() |> move((3.9, 0, 0))
+}
+round_mark = shape {
+  part disc_mark = fill(circle(0.1)) |> extrude(0.02) |> move((0, 0, 0.01))
+}

@@ -96,7 +96,7 @@ fn usage() -> ExitCode {
          aitna textures --json <file|dir>   rasterize every procedural texture the file's\n                                          finishes name, PNG + raw RGB (a dir → NDJSON)\n  \
          aitna textures --tree <cases.json>  sample and bake texture trees (texture_equiv)\n  \
          aitna anim --json <file|dir>     resolve each file's `animate` channels and sample\n                                          their node-space curves (a dir → NDJSON)\n  \
-         aitna review --json [--tier=T] [--params JSON] [--timings[=PATH]] <file|dir>   run the build-time geometry review\n                                          (its advisories) over each file's entry-point shape\n                                          (a dir → NDJSON; T = off|standard|animation|mechanism;\n                                          --clash-samples=N[,M] and --clash-ceiling=V tune W-CLASH)\n  \
+         aitna review --json [--tier=T] [--params JSON] [--timings[=PATH]] <file|dir>   run the build-time geometry review\n                                          (its advisories) over each file's entry-point shape\n                                          (a dir → NDJSON; T = off|standard|animation|mechanism;\n                                          --clash-samples=N[,M] and --clash-ceiling=V tune W-CLASH;\n                                          --list-reach gives one I-REACH for each pair)\n  \
          aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--quality low|standard|high] [--merge parts|all|none] [--force] [--allow-partial] [--timings[=PATH]]\n  \
                                export glTF 2.0 with geometry, materials, and animation\n  \
                                (a part that cannot be written is an error and no file is\n  \
@@ -526,6 +526,7 @@ fn cmd_review(args: &Args) -> ExitCode {
         };
         opts.clash_ceiling = Some(n);
     }
+    opts.list_reach = args.has("--list-reach");
     let mut sink = args.all("--timings").next_back().map(TimingsSink::new);
     let paths = &args.files;
     if paths.is_empty() {
@@ -980,6 +981,7 @@ fn cmd_texture_trees(file: &Path) -> ExitCode {
                                 lo,
                                 span,
                                 n,
+                                mark: false,
                             }),
                         },
                     ),
@@ -2350,11 +2352,9 @@ fn cmd_export(args: &[String]) -> ExitCode {
     let Some(quality) = aitna_core::detail::Quality::of(quality) else {
         return refuse(format!("--quality must be low, standard, or high, not {quality:?}"));
     };
-    let merge = match args.value("--merge") {
-        None | Some("parts") => Some(aitna_wasm::MergeLevel::Parts),
-        Some("all") => Some(aitna_wasm::MergeLevel::All),
-        Some("none") => None,
-        Some(value) => return refuse(format!("--merge must be parts, all, or none, not {value:?}")),
+    let merge = args.value("--merge").unwrap_or("parts");
+    let Some(merge) = aitna_wasm::MergeLevel::of(merge) else {
+        return refuse(format!("--merge must be parts, all, or none, not {merge:?}"));
     };
     let timings = args.all("--timings").next_back().map(TimingsSink::new);
     if args.has("--keys-per-second") && args.has("--keys") {
@@ -2630,7 +2630,7 @@ fn cmd_export(args: &[String]) -> ExitCode {
     }
     let mut saved = String::new();
     if let Some(level) = merge {
-        let m = match aitna_wasm::merge_glb_native(&glb, level, &program, source, params) {
+        let m = match built.merged(level) {
             Ok(m) => m,
             Err(e) => {
                 eprintln!("aitna export glb: the merge failed: {e}");
@@ -2639,10 +2639,7 @@ fn cmd_export(args: &[String]) -> ExitCode {
         };
         let ([was, draws], [had, materials]) = (m.draws, m.materials);
         let mut with_merge = report.clone();
-        with_merge["merge"] = serde_json::json!({
-            "level": if level == aitna_wasm::MergeLevel::All { "all" } else { "parts" },
-            "draws": m.draws, "materials": m.materials, "shared_copies": m.shared,
-        });
+        with_merge["merge"] = m.review(level);
         report_text = with_merge.to_string();
         if was != draws || had != materials {
             saved = format!("merged {was} draws to {draws}, and {had} materials to {materials}");

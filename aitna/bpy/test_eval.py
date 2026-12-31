@@ -5497,6 +5497,23 @@ def _loft_value(call):
     return E.Env(node, {}).eval(node.body[0].expr)
 
 
+def test_wall_axis():
+    """A wall selector with no `axis:` has the axis of its host (AF-483)."""
+    def axis(part, wall):
+        sd = _shape("a = shape {\n  part p = " + part + "\n  finish (" + wall + " on p) with: "
+                    "material(roughness: 0.4)\n}")
+        return E.eval_materials(sd, {})[0].target[2]["axis"]
+    for part, wall in (("cyl(1, 1) |> rotx(0.25◌) |> move((1, 2, 3))", "cylindrical"),
+                       ("cone(1, 1) |> bevel(0.1) |> rotx(0.25◌)", "conical"),
+                       ("disc(1) |> extrude(1) |> shell(0.1) |> rotx(0.25◌)", "cylindrical"),
+                       ("cube(3) ∖ (cyl(1, 4) |> rotx(0.25◌))", "cylindrical(facing: inward)")):
+        a = axis(part, wall)
+        ok(f"wall axis: {part}", abs(abs(a[1]) - 1) < 1e-12 and math.hypot(a[0], a[2]) < 1e-12, a)
+    ok("wall axis: a stated axis wins",
+       axis("cyl(1, 1) |> rotx(0.25◌)", "cylindrical(axis: (1, 0, 0))") == (1.0, 0.0, 0.0))
+    ok("wall axis: +Z with no turn", axis("cyl(1, 1)", "cylindrical") == (0.0, 0.0, 1.0))
+
+
 def test_loft_through():
     """`loft([a, b, c, …])` against closed forms (op-sem §3.4, "A loft through three or
     more sections"; the acceptance of step 3 of the smooth-loft plan)."""
@@ -7911,7 +7928,7 @@ def test_clip_past_a_domain():
 
 def test_clip_shows():
     # A player runs one clip at a time, with the `loop` lines outside the clips under it.
-    from aitna import clips as CL
+    from aitna import clips as CL, rigmath as RM
     turn = {"kind": "angle", "domain": (0, 6), "period": 3.0, "mode": "pingpong", "clip": None}
     out = {"kind": "ratio", "domain": (0, 1), "period": 2.0, "mode": "once", "clip": ("point",)}
     nod = {"kind": "ratio", "domain": (0, 1), "period": 0.5, "mode": "loop", "clip": ("point",)}
@@ -7930,6 +7947,17 @@ def test_clip_shows():
        str(CL.view(chans)))
     ok("two clips of one name in the file", "tool__grab" in str(CL.one_clip_for_each_name(
         [("tool", "grab"), ("tool__grab",)])), "no refusal")
+    door = {"name": "door", "mode": "once", "domain": (0.0, 1.0), "period": 1.0}
+    leg = {"name": "leg", "mode": "once", "domain": (90.0, 0.0), "period": None}
+    wheel = {"name": "wheel", "mode": "loop", "domain": (0.0, 4.0), "period": 0.8}
+    rows = {m["name"]: m for m in CL.lower_sequence("extend", [("open", [door]), (None, [leg, wheel])])}
+    at = lambda n, t: round(RM.sweep_value(rows[n], t / 2.6), 6)                               # noqa: E731
+    ok("a sequence is as long as its steps", rows["leg"]["period"] == 2.6, str(rows["leg"]))
+    ok("a joint starts at its first value and holds its end",
+       ([at("leg", t) for t in (0, 1, 1.8, 2.6)], [at("door", t) for t in (0, 0.5, 1, 2.6)])
+       == ([90, 90, 45, 0], [0, 0.5, 1, 1]), str(rows))
+    ok("a cycle that ends with its step holds its end", [at("wheel", t) for t in (1, 1.4, 1.8, 2.6)] == [0, 2, 0, 4],
+       str([at("wheel", t) for t in (1, 1.4, 1.8, 2.6)]))
     homes = [("gripper.close", ("left", "grab")), ("gripper.close", ("left", "drop"))]
     ok("one instance has two clips of a param", CL.one_home_for_each_clock(homes) is None, "a refusal")
     ok("two instances share the motion of a param", "`gripper(close: q)`" in str(
@@ -8242,6 +8270,7 @@ CASES = (
     test_shape_wrapper_rig_resolution,
     test_path_constructors,
     test_loft_correspondence,
+    test_wall_axis,
     test_loft_through,
     test_loft_sections,
     test_hull,

@@ -1,0 +1,24 @@
+{
+  "advisories": [
+    {
+      "code": "I-REACH",
+      "parts": [],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 6,
+  "ok": true,
+  "parts": [
+    "bench",
+    "blade",
+    "boom",
+    "post",
+    "rack",
+    "vise"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/poses_probe.aitna",
+  "shape": "poses_probe",
+  "tier": "mechanism"
+}

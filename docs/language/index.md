@@ -130,6 +130,8 @@ is normative.
   *Also: morph target, shape key, blend shape, grow, extend, telescope, stretch, inflate, breathe, muscle, flex, bulge, animate size, animate length, resize.*
 - [One knob, many joints](motion/one-param-many-joints.md): Joints that follow one `param` move together and stay in step.
   *Also: driver, coupled, gripper, mimic joint, synchronised, expression, link, master control, drive two joints.*
+- [Joints that never move together](motion/poses.md): `poses` says which joints move together, so that the review does not report a clash of two arms that never meet.
+  *Also: configuration space, work envelope, interlock, allowed poses, self collision, workspace, joint limits, robot modes, mechanism review.*
 - [A drawer or a piston](motion/slide.md): A part moves along a straight line, between two ends.
   *Also: translate, prismatic joint, linear actuator, stroke, rail, sliding door, lift.*
 - [A wheel or a fan](motion/spin.md): A part that turns without an end.
@@ -207,6 +209,8 @@ is normative.
   *Also: animation clip, action, NLA, keyframes, fps, walk cycle, idle, Animator, AnimationMixer, AnimationPlayer, export animation, bake animation.*
 - [The GLB file](export/glb.md): What `aitna export glb` writes, what the parts and materials are called there, and how an engine reads it.
   *Also: glTF, gltf, export, Unity, Unreal, Godot, three.js, Babylon, Blender import, game engine, FBX, OBJ, STL, node names, hierarchy.*
+- [One motion after the other](export/sequences.md): `sequence` plays clips one after the other in one animation: a door opens, and then the leg swings out.
+  *Also: timeline, choreography, chain animations, then, order, delay, wait, landing gear, state transition, cutscene, montage.*
 - [Textures in the file](export/textures.md): How a pattern becomes a picture, how large it gets, and how to make it sharper or the file smaller.
   *Also: bake, baking, texture size, resolution, texel density, file size, compress, blurry, pixelated, 4k, 1024, optimize, VRAM, memory.*
 - [One design, many variants](export/variants.md): Build one file many times with other values: sizes, counts, styles.

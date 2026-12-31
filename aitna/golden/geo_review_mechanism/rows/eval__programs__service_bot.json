@@ -1,0 +1,8 @@
+{
+  "baked": "cadecca39341b445:a969c4e19136e64df51fffa4750c6596b540effec76fde2e38277845147ab5c9",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "a969c4e19136e64df51fffa4750c6596b540effec76fde2e38277845147ab5c9",
+  "rel": "aitna/eval/programs/service_bot.aitna"
+}

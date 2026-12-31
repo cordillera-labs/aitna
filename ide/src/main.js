@@ -53,7 +53,7 @@ import { missedPill } from "./review-pill.js";
 import { AGENT_WAIT_MS, progressText, stoppedRows } from "./review-rows.js";
 import { hasPicks, optionAdvisories, paramLine, splitValues } from "../shared/picks.js";
 import { createPickPictures } from "./picks/pictures.js";
-import { matmul, partMotion, partWorlds, phaseOfValue, sweepValue, trackDofs } from "../shared/pose.mjs";
+import { channelMeta, matmul, partMotion, partWorlds, phaseOfValue, sweepValue, trackDofs } from "../shared/pose.mjs";
 import { InstantSliders } from "../shared/instant.js";
 import { LiveBuild } from "./live-build.js";
 import { followed } from "../shared/slider-link.mjs";
@@ -1792,7 +1792,10 @@ async function downloadGlb(r, broken = null) {
   // a part that this quality would damage has the mesh of `standard`, and the visitor sees which
   const same = r.review?.quality?.standard_parts || [];
   const quality = r.review?.quality ? `, ${r.review.quality.name} quality` : "";
-  pill("pill-build", `exported ${stem}.glb${second} (${profile}${quality}${keys})`
+  const count = (n, one) => `, ${n.toLocaleString("en")} ${one}${n === 1 ? "" : "s"}`;
+  const draws = r.review?.merge ? count(r.review.merge.draws[1], "draw") : "";
+  const triangles = r.review?.triangles ? count(r.review.triangles, "triangle") : "";
+  pill("pill-build", `exported ${stem}.glb${second} (${profile}${quality}${keys}${triangles}${draws})`
     + (same.length ? `; at standard quality: ${same.map((p) => `${p.part} (${p.reason})`).join("; ")}` : "")
     + (lost ? ` WITHOUT ${lost} image(s)` : "")
     + (still ? " WITHOUT the exact motion" : ""), lost || still ? "warn" : "ok");
@@ -2814,7 +2817,7 @@ const sourceRefIsInCurrentBuffer = (ref) =>
 // one table. An instant slider gives a rest that differs from the build in its last bits.
 const rigShape = (a) => JSON.stringify([a.drivers,
   a.joints.map((j) => [j.id, j.kind, j.dof, j.domain, j.parent]),
-  a.channels.map((c) => [c.name, c.domain, c.mode])]);
+  a.channels.map((c) => [c.name, c.domain, c.mode, c.steps])]);
 // The picture of a live build takes the clocks as params, so the rests of its joints differ.
 const sameJoints = (a, b) => [a, b].map((x) => JSON.stringify([
   x.joints.map((j) => [j.id, j.kind, j.parent]), x.channels.map((c) => c.name)]))
@@ -4701,7 +4704,7 @@ let exportKeys = { per_second: 24 };
 // The TEXTURE SIZE option of an export (the CLI's `--texture-size`), or 0 for the automatic size
 // with the limit of the target. The live view keeps its own size.
 const TEXTURE_SIZE_KEY = "aitna-ide-export-texture-size";
-const TEXTURE_SIZES = [256, 512, 1024, 2048];
+const TEXTURE_SIZES = [256, 512, 1024, 2048, 4096];
 let exportTextureSize = Number(localStorage.getItem(TEXTURE_SIZE_KEY));
 if (!TEXTURE_SIZES.includes(exportTextureSize)) exportTextureSize = 0;
 function setExportTextureSize(size) {
@@ -4712,17 +4715,22 @@ function setExportTextureSize(size) {
     if (select) select.value = exportTextureSize ? String(exportTextureSize) : "";
   }
 }
-// The QUALITY option of an export (the CLI's `--quality`): how near the mesh is to the exact curves.
-// It does not change the textures, and the live view stays at `standard`.
-const QUALITY_KEY = "aitna-ide-export-quality";
-const QUALITIES = ["low", "standard", "high"];
-let exportQuality = "standard";
-function setExportQuality(quality) {
-  exportQuality = QUALITIES.includes(quality) ? quality : "standard";
-  localStorage.setItem(QUALITY_KEY, exportQuality);
-  for (const id of ["quality-select", "mobile-quality-select"]) {
+// The options of an export that take one word of the CLI, each with its default first:
+// - `--quality`: how near the mesh is to the exact curves. It does not change the textures, and the
+//   live view stays at `standard`;
+// - `--merge`: which parts share one mesh. The live view merges nothing.
+const EXPORT_WORDS = {
+  quality: ["standard", "low", "high"],
+  merge: ["parts", "all", "none"],
+};
+const exportWords = {};
+function setExportWord(option, word) {
+  const words = EXPORT_WORDS[option];
+  exportWords[option] = words.includes(word) ? word : words[0];
+  localStorage.setItem(`aitna-ide-export-${option}`, exportWords[option]);
+  for (const id of [`${option}-select`, `mobile-${option}-select`]) {
     const select = $(id);
-    if (select) select.value = exportQuality;
+    if (select) select.value = exportWords[option];
   }
 }
 try {
@@ -4851,7 +4859,7 @@ function setExportTargetLive(profile) {
 // error anywhere. A stale bundle must be impossible to miss, so the IDE reads
 // the module's own `version()` and the realize export's ARGUMENT COUNT at
 // start-up and states a mismatch in the build pill.
-const WASM_EXPECT = { version: "0.3.0", realizeArity: 9 };
+const WASM_EXPECT = { version: "0.3.0", realizeArity: 10 };
 
 // This bundle's own build id, baked in by `vite.config.js` (`define`) from
 // the git commit of HEAD at build time — plan §8, "Cache invalidation and
@@ -4901,21 +4909,21 @@ async function loadCore() {
 // visitor's export selection; the staged preview passes `three` explicitly,
 // because that is the profile the browser can honestly replay (STAGED_PROFILE).
 async function wasmRealize(source, path, overlays, target = exportTarget,
-                           { keys = PREVIEW_KEYS, client = buildClient, size, quality } = {}) {
+                           { keys = PREVIEW_KEYS, client = buildClient, size, quality, merge } = {}) {
   if (wasmDisabled) return null;
   if (!client.worker) spawnClient(client);
   const r = await callWorker(client, {
-    op: "realize", source, path, params: paramVals, overlays, target, keys, size, quality,
+    op: "realize", source, path, params: paramVals, overlays, target, keys, size, quality, merge,
   });
   if (!r.ok) return { failed: true, reason: r.error || "the realizer refused this build" };
   return { buf: r.buf, review: r.review, timings: r.timings || null };
 }
 
-// The build that an EXPORT writes: the key, texture and quality options of the visitor, on a worker
+// The build that an EXPORT writes: the key, texture, quality and merge options of the visitor, on a worker
 // of its own. The staged preview shows this file too.
 const exportRealize = (source, path, overlays, target = exportTarget, keys = exportKeys) =>
   wasmRealize(source, path, overlays, target,
-    { keys, client: exportClient, size: exportTextureSize, quality: exportQuality });
+    { keys, client: exportClient, size: exportTextureSize, ...exportWords });
 
 // The file of the pieces of each `break`. `buf` is empty when nothing breaks. The viewport has a
 // worker of its own, because an edit stops the work that nobody asked for yet.
@@ -6544,11 +6552,7 @@ function buildControls({ rewind = false } = {}) {
   const prev = new Map(channels);
   channels.clear();
   for (const ch of asset.channels) {
-    const meta = {
-      kind: asset.params[ch.name]?.kind,
-      domain: ch.domain || asset.params[ch.name]?.domain || null,
-      mode: ch.mode || "",
-    };
+    const meta = channelMeta(asset, ch);
     const period = ch.period || 1.6;
     const old = prev.get(ch.name);
     const direct = directTargets.get(ch.name) || null;
@@ -9197,10 +9201,12 @@ for (const prefix of ["", "mobile-"]) {
   mode.onchange = () => setExportKeys(mode.value, 24);
 }
 syncKeyControls();
-setExportQuality(localStorage.getItem(QUALITY_KEY));
-for (const id of ["quality-select", "mobile-quality-select"]) {
-  const select = $(id);
-  if (select) select.onchange = () => setExportQuality(select.value);
+for (const option of Object.keys(EXPORT_WORDS)) {
+  setExportWord(option, localStorage.getItem(`aitna-ide-export-${option}`));
+  for (const id of [`${option}-select`, `mobile-${option}-select`]) {
+    const select = $(id);
+    if (select) select.onchange = () => setExportWord(option, select.value);
+  }
 }
 setExportTextureSize(exportTextureSize);
 for (const id of ["texture-size-select", "mobile-texture-size-select"]) {

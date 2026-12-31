@@ -568,6 +568,8 @@ def _baked_socket(nt, value, kind, uv_mode, bdir, uv_name=None, decal=None, chan
     if uv_mode == "tile":
         return BK.tile_socket(nt, value, kind, bdir, _load_image, rec)
     if uv_mode == "decal" and decal is not None:
+        if BK.is_framed(value, bdir, _load_image):          # it reads the part below
+            return BK.solid_socket(nt, value, kind, "box", bdir, _load_image, rec, channel, decal)
         return BK.footprint_socket(nt, value, kind, uv_name or _DECAL_UV, decal, bdir,
                                    _load_image, rec)
     return BK.solid_socket(nt, value, kind, uv_mode, bdir, _load_image, rec, channel)
@@ -758,6 +760,18 @@ def _write_mdef(mat, mdef, bdir=None, frame=None, uv_mode="box"):
             pass
 
 
+def _scalar_socket(nt, val, bdir, uv_mode, uv_name, decal, chan):
+    """The number that the Texture `val` gives the scalar channel `chan`, as a socket."""
+    if BK.has_pattern(val):
+        bw = nt.nodes.new("ShaderNodeRGBToBW")
+        nt.links.new(_baked_socket(nt, val, "scalar", uv_mode, bdir, uv_name, decal, chan),
+                     bw.inputs["Color"])
+        return bw.outputs["Val"]
+    if isinstance(val, G.TexOp):
+        return _tex_tree_scalar_socket(nt, val, bdir, uv_mode, uv_name)
+    return _tex_scalar_socket(nt, val, bdir, uv_mode, uv_name)
+
+
 def _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame, uv_name=None, decal=None):
     """Write a MaterialDef's PBR channels onto one Principled BSDF node (the EEVEE/
     Cycles graph); return the scalar/colour sockets to keyframe (for channel
@@ -795,15 +809,7 @@ def _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame, uv_name=None, dec
             val = getattr(mdef, chan)
             if _is_tex(val):
                 if frame is None:
-                    if BK.has_pattern(val):
-                        bw = nt.nodes.new("ShaderNodeRGBToBW")
-                        nt.links.new(_baked_socket(nt, val, "scalar", uv_mode, bdir,
-                                                   uv_name, decal, chan), bw.inputs["Color"])
-                        s = bw.outputs["Val"]
-                    elif isinstance(val, G.TexOp):
-                        s = _tex_tree_scalar_socket(nt, val, bdir, uv_mode, uv_name)
-                    else:
-                        s = _tex_scalar_socket(nt, val, bdir, uv_mode, uv_name)
+                    s = _scalar_socket(nt, val, bdir, uv_mode, uv_name, decal, chan)
                     tgt = next((bsdf.inputs.get(nm) for nm in sock_names
                                 if bsdf.inputs.get(nm)), None)
                     if s is not None and tgt is not None:
@@ -814,7 +820,7 @@ def _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame, uv_name=None, dec
             _wire_normal_map(nt, bsdf, mdef.normal, bdir, uv_mode, uv_name, decal)
         keyed.append(_set_input(bsdf, ("Transmission Weight", "Transmission"), mdef.transmission))
         keyed.append(_set_input(bsdf, ("IOR",), mdef.ior))
-        keyed.append(_set_input(bsdf, ("Alpha",), mdef.alpha))
+        keyed.append(_set_input(bsdf, ("Alpha",), 1.0 if _is_tex(mdef.alpha) else mdef.alpha))
         if mdef.emission is not None and not _is_tex(mdef.emission):
             em = mdef.emission
             keyed.append(_set_input(bsdf, ("Emission Color", "Emission"),
@@ -852,7 +858,8 @@ def _write_workbench_fields(mat, mdef, is_tex):
     # Workbench takes a scalar; a texture-driven channel falls back to a sensible midpoint.
     mat.metallic = 0.5 if _is_tex(mdef.metallic) else mdef.metallic
     mat.roughness = 0.5 if _is_tex(mdef.roughness) else mdef.roughness
-    if mdef.alpha < 1.0 or mdef.transmission > 0.0:
+    # a Texture for `alpha:` belongs to the mask of a mark (`build_decal_material`)
+    if not _is_tex(mdef.alpha) and mdef.alpha < 1.0 or mdef.transmission > 0.0:
         try:
             mat.blend_method = "BLEND"
         except Exception:
@@ -1271,7 +1278,8 @@ def build_decal_material(base_mat, decal_mdef, marks, axis, uv_name, bdir=None):
         return mat
     base_shader = out.inputs["Surface"].links[0].from_socket
     decal_bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
-    fp = {"hw": max(m["hw"] for m in marks), "hh": max(m["hh"] for m in marks)}
+    fp = {"hw": max(m["hw"] for m in marks), "hh": max(m["hh"] for m in marks),
+          "marks": marks, "axis": axis}
     if _reads_uv(marks, axis):
         mask = _decal_mask_socket(nt, rep, uv_name)
         uv, picture = uv_name, (uv_name, fp)
@@ -1291,9 +1299,16 @@ def build_decal_material(base_mat, decal_mdef, marks, axis, uv_name, bdir=None):
             m = nt.nodes.new("ShaderNodeMath"); m.operation = "MULTIPLY"
             nt.links.new(mask, m.inputs[0]); nt.links.new(alpha, m.inputs[1])
             mask = m.outputs[0]
-    if decal_mdef.alpha < 1.0:
+    worn = _is_tex(decal_mdef.alpha)
+    if worn or decal_mdef.alpha < 1.0:
         m = nt.nodes.new("ShaderNodeMath"); m.operation = "MULTIPLY"
-        nt.links.new(mask, m.inputs[0]); m.inputs[1].default_value = max(0.0, decal_mdef.alpha)
+        nt.links.new(mask, m.inputs[0])
+        if worn:
+            m.use_clamp = True
+            nt.links.new(_scalar_socket(nt, decal_mdef.alpha, bdir, "decal", uv, fp, "alpha"),
+                         m.inputs[1])
+        else:
+            m.inputs[1].default_value = max(0.0, decal_mdef.alpha)
         mask = m.outputs[0]
     mix = nt.nodes.new("ShaderNodeMixShader")
     nt.links.new(mask, mix.inputs["Fac"])
@@ -4054,7 +4069,7 @@ def _rest_depth(a, b, floor, enough, slack, cells=16384):
     return best
 
 
-def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
+def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16, list_reach=False):
     """W-CLASH (animation tier, RIG channels) — parts that pass THROUGH each
     other somewhere in the DECLARED animation range. A real mechanism never
     sweeps one part through another: a hinge arm that clears its post at rest
@@ -4089,7 +4104,7 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
     A pose that does not evaluate is a row of `NOT_RUN`, never a silent pass.
     GEOM (rebuild-per-frame) channels are W-DETACH's domain, not swept here."""
     try:
-        models, poses = _clash_poses(sd, samples, reachable, box_samples)
+        models, poses, reach = _clash_poses(sd, samples, reachable, box_samples)
     except Exception as exc:
         NOT_RUN.append({"code": "W-CLASH", "reason": "error", "pairs": [],
                         "msg": f"a pose of the sweep does not evaluate: {exc}"})
@@ -4103,8 +4118,8 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
         w = _rigmath.part_worlds(models[m]["joints"], models[m]["owner"], dofs)
         return {n: Matrix(x.rows()) for n, x in w.items()}
 
-    at = [(slots[size], worlds(size, dofs), [worlds(size, r) for r in rests])
-          for dofs, _lbl, size, rests in poses]
+    at, reach_at = ([(slots[size], worlds(size, dofs), [worlds(size, r) for r in rests])
+                     for dofs, _lbl, size, rests in ps] for ps in (poses, reach))
     still_at = Matrix.Identity(4)           # a part with no joint
 
     def relative(w, a, b):
@@ -4189,16 +4204,28 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
             seen.append(rel)
         return len(seen) > 1
 
-    out = []
+    out, more = [], []
     names = sorted({n for slot in slots for n in slot})
+    promised = at
+
+    def deepest_of(a, b, poses):
+        """`(depth, pose, rest)` of the pair over `poses`, or None."""
+        nonlocal at
+        at, found = poses, None
+        for ba, bb, eps, rel0, rels in pair_groups(a, b):
+            beat = max(eps, found[0] - found[2]) if found else eps
+            found = measure(ba, bb, eps, rel0, rels, beat) or found
+        at = promised
+        return found
+
     for i, a in enumerate(names):
         for b in names[i + 1:]:
-            found = None
-            for ba, bb, eps, rel0, rels in pair_groups(a, b):
-                beat = max(eps, found[0] - found[2]) if found else eps
-                found = measure(ba, bb, eps, rel0, rels, beat) or found
-            if found is None:
-                continue                # the motion creates no penetration
+            found = deepest_of(a, b, promised)
+            if found is None:           # the motion creates no penetration
+                found = deepest_of(a, b, reach_at) if reach_at else None
+                if found is not None:
+                    more.append((a, b, found[0], reach[found[1]][1]))
+                continue
             worst, pose, base = found
             if poses[pose][1] == REST_POSE:
                 if kept(a, b, pose):
@@ -4223,11 +4250,30 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
                         f"through another. Bound the DOF domain to the clear "
                         f"range, move the pivot, or reshape the parts to clear.")})
     # `W-LEAN` names the correction, so it goes before a clash of the rest pose.
-    moving = [a for a in out if not a.get("still")]
+    out += _reach_advisories(more, list_reach)
+    moving = [a for a in out if a["code"] == "W-CLASH" and not a.get("still")]
     lean = lean_advisories(models[0], rails, [p for p in poses if p[1] != REST_POSE],
                            slots[0], solids, [set(a["parts"]) for a in moving])
     return [a for a in out if not a.get("still")
             or not any(set(a["parts"]) <= set(b["parts"]) for b in lean)] + lean
+
+
+def _reach_advisories(hits, every):
+    """`I-REACH`: `hits` are the pairs `(a, b, depth, pose)` that meet only in a pose that no `poses` and no
+    clip states. One row with their number, or with `every` one row for each. Rust twin:
+    `clash.rs::reach_advisories`."""
+    why = "No `poses` and no clip states that pose, so nobody promised it"
+    if every:
+        return [{"code": "I-REACH", "parts": [a, b],
+                 "msg": f"'{a}' can reach '{b}' (at {at}, penetrating ~{depth:.3f}). {why}. If the joints can be "
+                        f"there together, write them in one set"} for a, b, depth, at in hits]
+    if not hits:
+        return []
+    a, b, _, at = max(hits, key=lambda h: h[2])
+    n = "1 pair of parts" if len(hits) == 1 else f"{len(hits)} pairs of parts"
+    return [{"code": "I-REACH", "parts": [],
+             "msg": f"{n} can meet in a pose that the model does not state, the deepest one '{a}' and '{b}' at "
+                    f"{at}. {why}. `aitna review --json --tier=mechanism --list-reach` gives each pair"}]
 
 
 LEAN_RANGE, LEAN_WINDOW = 60, 20        # degrees
@@ -4416,13 +4462,14 @@ REST_POSE = "the rest pose"
 
 
 def _clash_poses(sd, samples, reachable, box_samples):
-    """`(models, [(dofs, label, model, [rest dofs, …]), …])`: the pose plan of
+    """`(models, [(dofs, label, model, [rest dofs, …]), …], reach)`: the pose plan of
     `W-CLASH`. Model 0 is the model of the review. The others are those that a param
-    of the sweep builds in another shape (`_clash_model`)."""
+    of the sweep builds in another shape (`_clash_model`). For a shape with `poses`, `reach` has
+    the poses of the box of all axes, which nobody promised (`I-REACH`)."""
     base, rest = _clash_model(sd, {})
     models, joints = [base], base["joints"]
     if not joints:
-        return models, []
+        return models, [], []
     drivers = E.assembly_drivers(sd, {}, PROGRAM, BASE_DIR)
     movers = []                         # (channel, meta, joint or None)
     for nm, meta in _declared_channels(sd):
@@ -4460,23 +4507,26 @@ def _clash_poses(sd, samples, reachable, box_samples):
         out.append((dict(rest), REST_POSE, 0, [drawn]))
     # 1. the declared-animation path (both tiers)
     for clip, ends, lines in CL.shows([(nm, m) for nm, m, _ in movers]) if movers else ():
-        n = _rigmath.fair_count(samples, [whole for *_, whole in lines])
+        n = _rigmath.fair_count(samples * CL.steps_of(lines), [whole for *_, whole in lines])
         inside = f" in the clip `{clip}`" if clip else ""
         for i in range(n + ends):
             vals = [(nm, at(i / n), keyed[nm]) for nm, _, at, _ in lines]
             pose(vals, ", ".join(f"{nm}≈{v:.2f}" for nm, v, _ in vals) + inside)
     if not reachable:
-        return models, out
+        return models, out, []
     # 2. the DOF domain box: domained driver params + domained undriven joint
     #    DOFs (couplings map the param box through their exprs, so the reachable
     #    set is exactly what a user can dial in)
     doms, open_ = _dof_box(sd, joints, drivers)
+    promises = E.shape_poses(sd, PROGRAM, BASE_DIR, joints)
+    named = {a["name"] for s in promises for a in s["axes"]}
+    open_ = [n for n in open_ if n not in named]
     if open_:
         NOT_RUN.append({
             "code": "W-CLASH", "reason": "no-domain", "pairs": [],
             "msg": f"{', '.join(sorted(open_))} declare(s) no domain, so the reachable "
                    f"range is unknown and only the declared animation moved it"})
-    box = sorted(doms)
+    box, promised = sorted(doms), len(out)
     for nm in box:                      # per-channel extremes, others at rest
         lo, hi, j, _ = doms[nm]
         for v in (lo, hi):
@@ -4491,7 +4541,46 @@ def _clash_poses(sd, samples, reachable, box_samples):
         vals = [(nm, _box_at(doms[nm], ((i + 1) * ((k + 1) * g)) % 1.0), doms[nm][2])
                 for k, nm in enumerate(box)]
         pose(vals, ", ".join(f"{nm}≈{v:.2f}" for nm, v, _ in vals), sizes)
-    return models, out
+    if not promises:
+        return models, out, []
+    # 3. for a shape with `poses`, the box of all axes is what the parts CAN reach. The promise is
+    #    the box of each set, and each axis in no set alone (`clash.rs::Planner::promised`).
+    reach = out[promised:]
+    del out[promised:]
+    for nm in box:
+        if nm in named:
+            continue
+        for i in range(samples + 1):
+            v = _box_at(doms[nm], i / samples)
+            pose([(nm, v, doms[nm][2])], f"{nm}={v:.2f}", sizes)
+    params, ids = E.shape_params(sd, PROGRAM, BASE_DIR), {j["name"] for j in joints}
+    for s in promises:
+        own = []                        # (name, axis of `_dof_box`, its value while the others move)
+        for a in s["axes"]:
+            nm = a["name"]
+            meta = params.get(nm) or {}
+            at_rest = rest[nm] if nm in ids else float(meta.get("default") or 0.0)
+            lo, hi = a.get("range") or [a["at"]] * 2
+            axis = (lo, hi, nm if nm in ids else None,
+                    nm not in ids and (meta.get("kind") or "").lower() in ("count", "index"))
+            hold = min(max(at_rest, min(lo, hi)), max(lo, hi))
+            # a param that drives no joint can build another model too
+            if nm not in ids and nm not in doms and any(
+                    _clash_model(sd, {nm: v})[0]["key"] != base["key"] for v in (_box_at(axis, g), hold)):
+                sizes.add(nm)
+            own.append((nm, axis, hold))
+        moving = [k for k, (_, x, _) in enumerate(own) if x[0] != x[1]]
+        hold = [h for *_, h in own]
+        at = [[v if i == k else h for i, h in enumerate(hold)] for k in moving for v in own[k][1][:2]]
+        for i in range(box_samples if moving else 0):
+            vals = list(hold)
+            for n, k in enumerate(moving):
+                vals[k] = _box_at(own[k][1], ((i + 1) * ((n + 1) * g)) % 1.0)
+            at.append(vals)
+        for vals in at or [hold]:
+            vals = [(nm, v, x[2]) for (nm, x, _), v in zip(own, vals)]
+            pose(vals, ", ".join(f"{nm}≈{v:.2f}" for nm, v, _ in vals) + f" in `poses {s['name']}`", sizes)
+    return models, out, reach
 
 
 def _clash_model(sd, params):

@@ -543,10 +543,16 @@ round/offset sel? r : Solid|Surface{Planar} → (row unchanged)  (selective via 
                       built and the place of that edge.
                       A face here is a face of the SHAPE: flat faces that a smooth edge joins (a turn of
                       at most 40°, and no cut on it) are one wall, and the cut moves the outline of the
-                      whole wall. A step of a curve in the outline can vanish. That is no limit. Two cases keep
-                      the outline of each flat facet: a wall where the new outline does not fit, and
-                      a cut that ends inside a wall (at the end of a selection, or where a seam gets
-                      flatter than 40°). Then the message also says if a facet
+                      whole wall. A step of a curve in the outline can vanish. That is no limit.
+                      Without sel, the cut takes each edge that turns by more than 40°. A seam is a chain
+                      of edges between the same two walls. When the cut takes a part of a seam, it takes
+                      the whole of it, also where the seam is flatter than 40°. The 40° stay for every
+                      other edge, and a seam that is flatter over its whole length gets no cut.
+                      Where a wall has no room for the width, the kernel builds the largest width that
+                      fits, and `W-CUT-NARROW` gives that width and the place.
+                      Two cases keep the outline of each flat facet: a cut of a selection that ends inside
+                      a wall, and a point where the wall goes round the end of another face (an angle
+                      of 320° or more). Then the message also says if a facet
                       of a curve is the limit, and a wider cut can fit.
 edge @ lo..hi : Path{Incident} → Path{Incident}   (a part of an edge of a solid, 0 ≤ lo < hi ≤ 1)
                       Fractions of the LENGTH of the path. Fraction 0 is the end that is first in
@@ -1431,7 +1437,7 @@ selects the coordinate that the leaf reads:
 |---|---|---|
 | `box` (the default), `generated`, `triplanar` | SOLID: the texture-space position, through the default frame | 2-D: the projection of the mode |
 | `chart` | 2-D: the chart coordinate | 2-D: the chart coordinate |
-| a flush decal | 2-D: the footprint coordinate | 2-D: the footprint coordinate |
+| a flush decal | with a `frame:` SOLID, at the point of the host below; else 2-D: the footprint coordinate | 2-D: the footprint coordinate |
 
 The texture-space position is `p = M_tex·x` for a surface point `x` (R13, R18; IR
 "Texture and material values", item 5). A placement carries the field with the part, and a
@@ -1802,7 +1808,8 @@ Its consumers are:
     decal — stacked decals layer in source order). Where the mask is 1 the
     decal covers EACH channel of the base: colour, metal, roughness, light and
     bump. Where the mask is 0 the base shows through unchanged. `alpha: a` of the material
-    multiplies the mask by `a`, so `alpha: 0` paints nothing. The host is a flat
+    multiplies the mask by `a`, so `alpha: 0` paints nothing. `a` can be a Texture, whose value
+    is its luminance, held to 0…1. On any other target a Texture there is `E-SORT`. The host is a flat
     face, a flat cap or the wall of a cylinder. Another host is `E-CAP`, as it is
     for a relief. `finish` and a relief are thus **orthogonal
     consumers of one element** — raised wins, so a decal is strictly the
@@ -3553,6 +3560,65 @@ each one. A clip `c` is a path `γ_c : [0, T_c] → Q`. A player runs one clip a
 - **What reads them.** The export writes one animation for each clip. The review plays each clip with `loop` under it (`W-CLASH` names the clip).
   A view that plays one thing (the editor, the viewer, `render --anim`) plays the first clip with `loop`. The twins are
   `anim.rs::{sets_of, shows, in_view}` and `clips.py::{clip_sets, shows, view}`.
+
+### 9.3.2 `poses`: the joints that move together
+
+```
+poses cut  = [blade_out, lift over 45°..90°]
+poses park = [lift, blade_out = 0]
+```
+
+(RULED by the user, 2026-12-31.) Let `Q` be the set of all values of the free axes: the joints with a free DOF, and the params that
+a coupled DOF follows. A `poses` `M` states a box `B_M` in `Q`. Its entries take each value of their ranges in each combination, and each axis that
+it does not name is at rest. It gives no motion and changes no geometry. Only the review reads it.
+
+- **An entry** has the name of an axis, resolved as in `animate`: the joint, else the param, else the one joint whose DOF has the name. A
+  joint with a coupled DOF is `E-NAME`, and the message names the param that it follows. `NAME` takes the declared range,
+  `NAME over lo..hi` a part of it, and `NAME = v` holds the axis at `v`. An axis with no declared range needs one of the last two (`E-ARG`).
+- **Errors.** One axis two times in one set, and a value outside the declared range, are `E-ARG`. Two sets with one name are `E-NAME`.
+- **What the review promises.** For a shape with sets, `W-CLASH` at the `mechanism` tier is a clash at a pose of
+
+  `R = ⋃ γ_c ∪ ⋃ B_M ∪ ⋃ L_i`
+
+  where `γ_c` are the clips (§9.3.1), and `L_i` is the range of an axis `i` that NO set names, with the others at rest. An axis that a set
+  names is not tested alone: with the blade out, the boom at rest can be a pose that never happens.
+- **`I-REACH`** is a clash at a pose of the box of all axes and at no pose of `R`: the parts CAN meet there, and nobody promised that they
+  do not. The review gives one row with the number of pairs, or one row for each pair on request.
+- **With no set, `R` holds the box of all axes.** An omission makes no fault quiet.
+- **An instance.** The sets of a shape count where that shape is the subject of the review. A host does not read the sets of its
+  instances, and a set of the host cannot name an axis of an instance. Such an axis is in no set.
+- **The poses are samples**: for a set, each moving axis at its two ends with the others at rest (or at the end of the range that is nearest to rest), and
+  the low-discrepancy points of the box (`clash.rs::Planner::promised`, `render.py::_clash_poses`).
+
+### 9.3.3 `sequence`: clips one after the other
+
+```
+sequence extend = [
+  { animate door once period: 1 },
+  { animate leg over 90°..0 once period: 2 },
+]
+```
+
+(RULED by the user, 2026-12-31.) Let `[c₁, …, cₙ]` be the list, and `T_c` the length of a clip (§9.3.1). The clip `cᵢ` starts at
+`sᵢ = T_{c₁} + … + T_{cᵢ₋₁}`, and the sequence is a path `γ : [0, sₙ + T_{cₙ}] → Q` that plays one time. For an axis `j`, take the steps
+that name it:
+
+- in such a step, `j` has the value that the clip gives at `t − sᵢ`, and from its end on it holds the end value;
+- before the first such step, `j` has the first value of that step (**the rule of the starting value**);
+- if no step names `j`, it is at rest.
+
+So the pose is a function of `t` and of the program, and no step reads the pose that another one leaves.
+
+- **A step** is the name of a clip of the shape, or a block of `animate` lines, which has the meaning of a clip and exists only in its
+  sequence. A clip that a step names stays an animation of its own.
+- **Errors.** A step with no `once` line has no end, and a step that names a sequence, are `E-ANIM`. A step that names no clip is `E-NAME`.
+  Sequences and clips share one namespace.
+- **`W-ANIM-JUMP`**: a step starts a joint or a param at another value than the one that it has. The checker reads constant ranges only, and an
+  `ease:` that is a named curve. It is a warning in every tier, because a jump renders. `# aitna-ignore: W-ANIM-JUMP` on the line of the
+  step keeps that one jump.
+- **Each reader of a clip reads a sequence as a clip**: the export, the review, a view, an instance (`gears__extend`). The lowering is
+  `anim.rs::lower_sequence` and `clips.py::lower_sequence`: one `once` line for each axis, whose curve runs the steps. The review takes its
+  number of samples for each step.
 
 ### 9.4 Presets are modules, not a feature
 

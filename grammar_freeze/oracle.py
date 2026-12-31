@@ -26,6 +26,7 @@ import sys
 
 from aitna.checker import check_text
 from grammar_freeze import grammar_peg as G
+from grammar_freeze.corpus import tested
 
 # post-freeze strings the frozen grammar must REJECT (the freeze's silent-error
 # classes + a few structural negatives). Each is a full toplevel program.
@@ -85,6 +86,14 @@ NEGATIVES = [
     ('clip with no =',         's = shape {\n  clip w { animate j once }\n}'),
     ('empty clip',             's = shape {\n  clip w = {\n  }\n}'),
     ('clip with a let',        's = shape {\n  clip w = {\n    animate j once\n    let a = 1\n  }\n}'),
+    ('sequence with no list',  's = shape {\n  clip w = { animate j once }\n  sequence q = w\n}'),
+    ('empty sequence',         's = shape {\n  sequence q = []\n}'),
+    ('sequence of an animate', 's = shape {\n  sequence q = [animate j once]\n}'),
+    ('poses with no list',     's = shape {\n  poses q = j\n}'),
+    ('empty poses',            's = shape {\n  poses q = []\n}'),
+    ('poses of a member',      's = shape {\n  poses q = [a.j]\n}'),
+    ('animate of a member',    's = shape {\n  animate a.j once\n}'),
+    ('poses of a number',      's = shape {\n  poses q = [1]\n}'),
     ('clip outside a shape',   'clip w = { animate j once }'),
 ]
 
@@ -140,7 +149,7 @@ def check_positive(path):
 
 def main():
     verbose = '-v' in sys.argv
-    files = sorted(glob.glob('aitna/**/*.aitna', recursive=True))
+    files = tested(sorted(glob.glob('aitna/**/*.aitna', recursive=True)))
 
     accepted, rejected = [], []
     for f in files:

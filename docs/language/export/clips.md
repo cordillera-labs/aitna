@@ -60,7 +60,7 @@ aitna export glb crane.aitna -o crane.glb --clip turn=swing
 - The pose at rest is the pose of `rest:`. An engine shows it when no clip plays.
 - A clip moves, turns and scales whole parts. It can also change a size, as morph targets: see [A size that moves](../motion/moving-size.md).
 
-See also: [Start and time a motion](../motion/animate.md), [Errors: joints and animation](../errors/motion.md).
+See also: [One motion after the other](sequences.md), [Start and time a motion](../motion/animate.md), [Errors: joints and animation](../errors/motion.md).
 
 ## Mistakes
 

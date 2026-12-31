@@ -9,6 +9,26 @@ in `TODO.md`; surprising current behaviour lives in `RESEARCH.md`; ratified
 
 ---
 
+## A warning for a `loop` that jumps back in each cycle — NOT BUILT (2026-12-31)
+
+`animate lift loop period: 1` on a slide goes up and jumps down in each cycle, and no tool says so. We counted before we built a rule. We exported each
+program of the corpus and compared the poses of each node at the two ends of each animation that repeats.
+
+- 112 programs have such an animation, and 8 of them end in another pose. (`dish_sensor_bowl` is not in the count: it is the kept output of an eval
+  round, and the checker refuses it on purpose.)
+- 3 are test programs with a jump that you see: `belt_curve`, `channel_probe`, `clip_probe`.
+- 3 are models that jump by design, and nobody sees it: the slats of `hexapod` by one mark, the dial of `octopod_strider` by 1/24 turn, the gears of
+  `planetary_gearbox` by whole teeth.
+- 2 are rounding: `radar_sentry` with `0..6.283` for a turn, and `spectrum_ring`.
+
+So a warning would be right in test programs and wrong in good models. An exception for a part that covers itself after the jump clears the dial and
+the gears. It does not clear the slats, because the two ends of the row change. The docs of `animate` have a sentence in its place. A motion that
+plays one time is another case: `I-ANIM-ONCE` says if a repeat would jump.
+
+**Trigger:** an authoring round shows a `loop` on a slide by mistake.
+
+---
+
 ## `--incremental` gating wired for `mesh_equiv` only — PARKED, not decided against
 
 The harness-perf slice (2026-08-07) built hash-based incremental gating

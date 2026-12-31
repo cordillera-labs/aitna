@@ -33,6 +33,7 @@ a build-time param binding and captures the **fully resolved** asset:
 | `edges`        | `EdgeRec`: every typed relationship (see below)                     |
 | `finishes`     | `G.Finish` material targets — EVERY finish painting the assembly: the shape's OWN direct/composition-site finishes AND propagated instanced ones, in override order (instanced/base-priority first, composition-site last). A backend renders appearance from THIS array (sort by specificity `all < part < subpart < side < region`, apply in order) and does NOT re-scan source. Direct-provenance (`faces from`) targets currently carry a provenance stub; embedding evaluated selector geo is deferred to the charting layer. Each entry's `MaterialDef` carries `mid`, the material identity token — see "Material identity" below. |
 | `breaks`       | One entry for each `break`: `{"parts": [part id], "with": Fracture}`, the `Fracture` with `child: null`. The parts are whole in `parts`. A producer writes the key only when the list is not empty, and a reader may ignore it. (IR 8.1.) |
+| `poses`        | One entry for each `poses` of the shape, in its order: `{"name", "axes": [axis]}`. An axis is `{"name", "range": [lo, hi]}` or, where the set holds it, `{"name", "at"}`. The name is a joint id or a param. A joint has its values in the unit of its `rest`. A producer writes the key only when the list is not empty, and a reader may ignore it: no geometry and no motion depends on it. (IR 9.0.) |
 | `skips`        | diagnostics: parts skipped during a non-strict compile              |
 
 Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
@@ -175,6 +176,10 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   - **A joint that a formula drives has its range** (AF-433): see "The `domain` of a joint"
     below. An 8.x wire had `null` there, and a migration leaves it, because the wire has no
     formula.
+
+  - **A mark that wears** (AF-462). `alpha` of the material of a decal can hold a `TextureDef` or a `TexOp`,
+    and a leaf of a decal can have a `frame`: it then reads the texture space of the part at the
+    point below, and not the footprint. An 8.x reader paints the mark in full.
   - **A decal of any flat shape.** A mark of a decal can have the kind `region` ("The marks of a
     decal" below). An 8.x reader draws it as a rectangle.
   - **A rail that is an ellipse** (AF-306). An `Arc` in `path_pieces` can have a `u` and a `v`
@@ -185,6 +190,11 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   - **Named clips.** A row of `channels` has the optional key `clip`: the name of the `clip NAME = { … }` that holds the
     line. Two rows can now have one `name`, each in its own clip. An 8.x reader plays them all together, so one joint
     gets two motions. The key is absent for a line outside each clip, so a program with no clip has the wire that it had.
+  - **Sequences.** A `sequence` gives one row of `channels` for each joint or param that it moves. `clip` is its name, `mode` is `once`,
+    `period` is its whole length, and `domain` holds the least and the greatest end of a range in it. The row has the key `steps`, a list of
+    `{"start", "secs", "clip"?, "mode", "domain", "period", "ease"}` with the times in seconds. The value at `t` is that of the
+    last step with `start <= t`, held after its `secs`, and before the first step, the value with which it starts (operational semantics
+    §9.3.3). A line of a step with no name has no row of its own, and its step has no `clip`.
 - **The `domain` of a joint** is `[lo, hi]` or `null`, in the unit of `rest`. It is one of these:
   - the range that the joint or its param declares, for a free joint and for `-> a = open`. A
     declared range that reads a param has its value in this build;
@@ -643,7 +653,7 @@ datum lives, and the field-by-field table are in
   A program with `clip NAME = { … }` (operational semantics §9.3.1) has one animation for each clip, by its name and in the
   order of the program: first the clips of the shape, and then those of its instances, `INSTANCE__CLIP`. After them come `loop`
   and `once` for the lines outside. The player starts `loop` together with each other animation. A clip that plays one time has the
-  mark `aitna_playback`. Each animation but `loop` holds at rest each joint and each part that it does not move, except those of `loop`.
+  mark `aitna_playback`, and `I-ANIM-ONCE` says if its last pose is its first one. Each animation but `loop` holds at rest each joint and each part that it does not move, except those of `loop`.
   So no pose of one clip is left in the next. For a target that reads material channels, the material lines of a clip are in the
   animation of that clip. A `--clip` list takes the place of the clips of the program.
 - **Sub-shape source structure.** Instances are *boundaries with provenance*,

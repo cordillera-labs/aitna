@@ -61,6 +61,7 @@ import tempfile
 from collections import Counter
 
 from aitna.checker import check_text
+from grammar_freeze import corpus as programs
 
 OUT_DIR = os.path.join("rust", "aitna-core", "tests", "sem_cases")
 CORPUS_DIR = os.path.join("rust", "aitna-core", "tests", "corpus")
@@ -335,7 +336,18 @@ BOUNDARY = [
      "d = shape {\n  part b = cyl(1, 1)\n  finish (cylindrical() on b) with: t uv:chart\n}\n", "E-ARG"),
     ("frame_on_a_decal", "d = shape {\n  part b = cube(1)\n"
      "  surface tag = disc(0.2) on (planar(normal: (0, 0, 1)) on b)\n"
-     "  finish tag with: texture(pattern: wave, scale: 4, frame: frame(normal: (0, 1, 0)))\n}\n", "E-ARG"),
+     "  finish tag with: texture(pattern: wave, scale: 4, frame: frame(normal: (0, 1, 0)))\n}\n", "CLEAN"),
+    ("stretch_on_a_decal", "d = shape {\n  part b = cube(1)\n"
+     "  surface tag = disc(0.2) on (planar(normal: (0, 0, 1)) on b)\n"
+     "  finish tag with: texture(pattern: wave, scale: 4, stretch: 4)\n}\n", "E-ARG"),
+    ("alpha_texture_on_a_decal", "d = shape {\n  part b = cube(1)\n"
+     "  surface tag = disc(0.2) on (planar(normal: (0, 0, 1)) on b)\n"
+     "  finish tag with: material(alpha: 1 - pattern(noise, scale: 4))\n}\n", "CLEAN"),
+    ("alpha_texture_on_a_raised_mark", "d = shape {\n  part b = cube(1)\n"
+     "  surface tag = disc(0.2) on (planar(normal: (0, 0, 1)) on b)\n"
+     "  emboss tag depth: 0.02\n  finish tag with: material(alpha: pattern(noise, scale: 4))\n}\n", "E-SORT"),
+    ("alpha_texture_on_a_part", "let worn = material(alpha: pattern(noise, scale: 4))\n"
+     "d = shape {\n  part b = cube(1)\n  finish b with: worn\n}\n", "E-SORT"),
     ("frame_on_a_raised_mark", "d = shape {\n  part b = cube(1)\n"
      "  surface tag = disc(0.2) on (planar(normal: (0, 0, 1)) on b)\n  emboss tag depth: 0.02\n"
      "  finish tag with: texture(pattern: wave, scale: 4, frame: frame(normal: (0, 1, 0)))\n}\n", "CLEAN"),
@@ -632,6 +644,66 @@ BOUNDARY = [
      "  clip out = { animate swing once period: 2 }\n"
      "  clip back = {\n    animate swing over 2.4..0 once period: 1\n    animate a over 0..1 once period: 1\n  }\n}\n",
      "E-ANIM"),
+    ("poses_of_a_coupled_joint",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  part base = cube(1)\n  part arm = cube(0.2) |> move((2, 0, 0))\n"
+     "  part tip = cube(0.1) |> move((3, 0, 0))\n  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
+     "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b = q\n  poses p = [push]\n}\n",
+     "E-NAME"),
+    ("poses_of_no_joint",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  part base = cube(1)\n  part arm = cube(0.2) |> move((2, 0, 0))\n"
+     "  part tip = cube(0.1) |> move((3, 0, 0))\n  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
+     "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b = q\n  poses p = [nothing]\n}\n",
+     "E-NAME"),
+    ("poses_axis_twice",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  part base = cube(1)\n  part arm = cube(0.2) |> move((2, 0, 0))\n"
+     "  part tip = cube(0.1) |> move((3, 0, 0))\n  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
+     "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b = q\n  poses p = [swing, a]\n}\n",
+     "E-ARG"),
+    ("poses_outside_the_range",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  part base = cube(1)\n  part arm = cube(0.2) |> move((2, 0, 0))\n"
+     "  part tip = cube(0.1) |> move((3, 0, 0))\n  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
+     "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b = q\n  poses p = [q over 0..2]\n}\n",
+     "E-ARG"),
+    ("poses_of_a_vector",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  part base = cube(1)\n  part arm = cube(0.2) |> move((2, 0, 0))\n"
+     "  part tip = cube(0.1) |> move((3, 0, 0))\n  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
+     "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b = q\n  poses p = [q = (0, 1)]\n}\n",
+     "E-SORT"),
+    ("poses_with_one_name",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  part base = cube(1)\n  part arm = cube(0.2) |> move((2, 0, 0))\n"
+     "  part tip = cube(0.1) |> move((3, 0, 0))\n  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
+     "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b = q\n  poses p = [q]\n  poses p = [a]\n}\n",
+     "E-NAME"),
+    ("sequence_step_with_no_end",
+     "s = shape {\n  part arm = cube(0.2)\n  part tip = cube(0.1) |> move((3, 0, 0))\n"
+     "  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
+     "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b: ratio in 0..1 rest: 0\n"
+     "  clip out = { animate swing once period: 1 }\n  clip idle = { animate push loop period: 1 }\n  sequence q = [out, idle]\n}\n",
+     "E-ANIM"),
+    ("sequence_in_a_sequence",
+     "s = shape {\n  part arm = cube(0.2)\n  part tip = cube(0.1) |> move((3, 0, 0))\n"
+     "  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
+     "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b: ratio in 0..1 rest: 0\n"
+     "  clip out = { animate swing once period: 1 }\n  clip idle = { animate push loop period: 1 }\n  sequence q = [out]\n  sequence r = [q]\n}\n",
+     "E-ANIM"),
+    ("sequence_of_no_clip",
+     "s = shape {\n  part arm = cube(0.2)\n  part tip = cube(0.1) |> move((3, 0, 0))\n"
+     "  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
+     "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b: ratio in 0..1 rest: 0\n"
+     "  clip out = { animate swing once period: 1 }\n  clip idle = { animate push loop period: 1 }\n  sequence q = [out, back]\n}\n",
+     "E-NAME"),
+    ("sequence_with_the_name_of_a_clip",
+     "s = shape {\n  part arm = cube(0.2)\n  part tip = cube(0.1) |> move((3, 0, 0))\n"
+     "  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
+     "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b: ratio in 0..1 rest: 0\n"
+     "  clip out = { animate swing once period: 1 }\n  clip idle = { animate push loop period: 1 }\n  sequence q = [out]\n  sequence idle = [out]\n}\n",
+     "E-NAME"),
+    ("sequence_that_jumps",
+     "s = shape {\n  part arm = cube(0.2)\n  part tip = cube(0.1) |> move((3, 0, 0))\n"
+     "  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
+     "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b: ratio in 0..1 rest: 0\n"
+     "  clip out = { animate swing once period: 1 }\n  clip idle = { animate push loop period: 1 }\n  sequence q = [out, { animate push once period: 1 }, { animate a once period: 1 }]\n}\n",
+     "W-ANIM-JUMP"),
     # a relief whose ultimate host is a Surface-shell PART → E-CAP (`check_relief`
     # `_relief_host_part`, checker.py 4665); a boolean against an open shell is
     # degenerate. (`I-DOUBLE-SIDED` on the flat part is advisory, not an E-/W-.)
@@ -1773,8 +1845,8 @@ def build_artifacts() -> dict:
     case, a module fixture); the caller diffs/writes only what this returns.
     """
     # the same set as `gen_conformance`: `aitna/environments/` is too large for the gates
-    files = sorted(f for f in glob.glob("aitna/**/*.aitna", recursive=True)
-                   if not f.startswith("aitna/environments/"))
+    files = programs.tested(sorted(f for f in glob.glob("aitna/**/*.aitna", recursive=True)
+                                   if not f.startswith("aitna/environments/")), everything=False)
 
     # 1. GUARD: the corpus must be E-NAME-clean, and 2. record each file's
     #    E-SORT/E-DOF verdict for the per-file EXPECT manifest.

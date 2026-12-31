@@ -32,6 +32,7 @@ pub fn flags(command: &str) -> &'static [(&'static str, Takes)] {
             ("--params", Value),
             ("--clash-samples", Value),
             ("--clash-ceiling", Value),
+            ("--list-reach", Nothing),
             ("--timings", MaybeValue),
         ],
         "export glb" => &[

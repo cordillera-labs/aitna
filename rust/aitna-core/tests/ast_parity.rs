@@ -216,6 +216,12 @@ fn cs(s: &Stmt) -> Value {
             }
             row
         }
+        StmtKind::Sequence { name, steps } => {
+            json!(["sequence", name, steps.iter().map(|s| &s.name).collect::<Vec<_>>()])
+        }
+        StmtKind::Poses { name, axes } => {
+            json!(["poses", name, axes.iter().map(|a| json!([a.name, opt(&a.over), opt(&a.value)])).collect::<Vec<_>>()])
+        }
         StmtKind::Import { path, alias } => json!(["import", path, ostr(alias)]),
         StmtKind::Shape { name, body } => {
             json!(["shape", name, body.iter().map(cs).collect::<Vec<_>>()])

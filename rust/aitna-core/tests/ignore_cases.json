@@ -48,6 +48,10 @@
     {"src": "part a = cube(1)  # aitna-ignore: W-OVERLAP, W-ZFIGHT, I-LET, I-CARY\npart b = cube(1)", "rows": [["W-ZFIGHT", ["a"]]], "ran": ["standard"], "not_run": [], "says": []},
     {"src": "part a = cube(1)  # aitna-ignore: W-OVERLAP, W-ZFIGHT, I-LET, I-CARY\npart b = cube(1)", "rows": [], "ran": ["standard", "animation"], "not_run": ["W-OVERLAP"], "says": ["line 1: this ignore matches nothing: there is no `W-ZFIGHT` on line 1. Remove the code from the comment"]},
     {"src": "# aitna-ignore-file: I-SEAM", "rows": [["I-SEAM", []]], "ran": ["standard", "animation"], "not_run": [], "says": []},
-    {"src": "# aitna-ignore-file: I-SEAM", "rows": [], "ran": ["standard", "animation"], "not_run": [], "says": ["line 1: this ignore matches nothing: there is no `I-SEAM` in this file. Remove the code from the comment"]}
+    {"src": "# aitna-ignore-file: I-SEAM", "rows": [], "ran": ["standard", "animation"], "not_run": [], "says": ["line 1: this ignore matches nothing: there is no `I-SEAM` in this file. Remove the code from the comment"]},
+    {"src": "part a = cube(1)  # aitna-ignore: W-ZFIGHT\n\npart b = cube(1)", "rows": [["W-ZFIGHT", ["b"]]], "ran": ["standard"], "not_run": [], "says": ["line 1: this ignore matches nothing: there is no `W-ZFIGHT` on line 1. The nearest one is on line 3: put the comment there"]},
+    {"src": "part a = cube(1)\npart b = cube(1)  # aitna-ignore: W-ZFIGHT\npart c = cube(1)", "rows": [["W-ZFIGHT", ["a", "c"]]], "ran": ["standard"], "not_run": [], "says": ["line 2: this ignore matches nothing: there is no `W-ZFIGHT` on line 2. The nearest one is on line 3: put the comment there"]},
+    {"src": "part a = cube(1)  # aitna-ignore: W-ZFIGHT\npart b = cube(1)  # aitna-ignore: W-ZFIGHT", "rows": [["W-ZFIGHT", ["b"]]], "ran": ["standard"], "not_run": [], "says": ["line 1: this ignore matches nothing: there is no `W-ZFIGHT` on line 1. Remove the code from the comment"]},
+    {"src": "part a = cube(1)  # aitna-ignore: W-ZFIGHT\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\npart b = cube(1)", "rows": [["W-ZFIGHT", ["b"]]], "ran": ["standard"], "not_run": [], "says": ["line 1: this ignore matches nothing: there is no `W-ZFIGHT` on line 1. Remove the code from the comment"]}
   ]
 }

@@ -474,7 +474,7 @@ zero corpus uses (§7.10).
 ```
 shape_body     ::= NEWLINE* (shape_stmt (NEWLINE+ shape_stmt)*)? NEWLINE*
 
-shape_stmt     ::= param_stmt | where_stmt | animate_stmt | clip_stmt
+shape_stmt     ::= param_stmt | where_stmt | animate_stmt | clip_stmt | sequence_stmt | poses_stmt
                  | let_def   | fn_def
                  | part_stmt | anchor_stmt | surface_stmt
                  | joint_stmt | attach_stmt
@@ -570,6 +570,24 @@ body, before an IDENT. `part clip = …` stays legal. The block holds `animate` 
 least one. In the AST the body of a shape stays FLAT: each line of the block is an `animate_stmt` of the
 body that also has the name of its clip. `clip NAME {`, an empty block and any other statement in the
 block are `E-PARSE`, and the message gives the form. Meaning: operational semantics §9.3.1.
+
+```
+sequence_stmt  ::= 'sequence' IDENT '=' '[' step (',' step)* ','? ']'
+step           ::= IDENT | '{' NEWLINE* animate_stmt (NEWLINE+ animate_stmt)* NEWLINE* '}'
+```
+
+**`sequence` is not a reserved word** either: it starts a statement at the start of a line of a shape body,
+before an IDENT. In the AST the lines of a step with no name stand in the body before the statement, and their
+clip has the name `step K of NAME`, which no source can write. Meaning: operational semantics §9.3.3.
+
+```
+poses_stmt     ::= 'poses' IDENT '=' '[' pose_axis (',' pose_axis)* ','? ']'
+pose_axis      ::= IDENT ( 'over' range | '=' expr )?
+```
+
+**`poses` is not a reserved word** either: it starts a statement at the start of a line of a shape body, before
+an IDENT. An empty list and an entry that does not start with a name are `E-PARSE`. Meaning: operational
+semantics §9.3.2.
 
 Items may appear in any order. `'over' range` and `bare_range` fill the
 **same** (domain) slot; slot-uniqueness ("each slot at most once") is a

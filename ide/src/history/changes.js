@@ -11,7 +11,7 @@
  * The text is read line by line and not parsed, so a program with an error has an answer
  * too. A statement starts at a line with a statement word and goes on to the next one.
  */
-const HEAD = /^\s*(param|let|part|anchor|joint|finish|attach|surface|animate|clip|fn|where|import)\b\s*(.*)$/;
+const HEAD = /^\s*(param|let|part|anchor|joint|finish|attach|surface|animate|clip|sequence|poses|fn|where|import)\b\s*(.*)$/;
 const SHAPE = /^\s*([A-Za-z_]\w*)\s*=\s*shape\b/;
 const NUMBER = /-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g;
 const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);

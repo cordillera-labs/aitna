@@ -31,6 +31,7 @@ from .. import instance_records as _irec
 from .. import vocab as _vocab
 from .. import pathmath as _pathmath
 from .. import rigmath as _rigmath
+from .. import clips as _clips
 from . import geo as G
 from . import curve as _curve
 from .. import units as _units
@@ -1529,7 +1530,7 @@ class Env:
             emission_strength=num("emission_strength"),
             transmission=num("transmission"),
             ior=num("ior"),
-            alpha=num("alpha"),
+            alpha=scal("alpha"),
             normal=tex("normal"),
             flow=num("flow"),
             flow_width=num("flow_width"),
@@ -7986,6 +7987,40 @@ def _cap_plane(env, host_ast, which):
     return (o, n)
 
 
+def _wall_axis(geo):
+    """The direction of the axis of the first round wall of `geo`, for a selector of a wall that
+    states no `axis:` (`geom::wall_axis`). It goes through a `shell`, a `bevel` and a boolean too.
+    None when no operand is round."""
+    if isinstance(geo, G.Prim):
+        return (0.0, 0.0, 1.0) if geo.kind == "sphere" or geo.kind in _vocab.AXIS_PRIM_KINDS \
+            else None
+    if isinstance(geo, G.Revolve):
+        return {"x": (1.0, 0.0, 0.0), "y": (0.0, 1.0, 0.0)}.get(
+            getattr(geo, "axis", "z"), (0.0, 0.0, 1.0))
+    if isinstance(geo, G.Extrude):
+        return _wall_axis(geo.profile)
+    if isinstance(geo, G.Xf):
+        a = _wall_axis(geo.child)
+        return None if a is None else geo.mat.xform_dir(a)
+    if isinstance(geo, (G.Bevel, G.Shell)):
+        return _wall_axis(geo.child)
+    if isinstance(geo, (G.Group, G.Weld)):
+        return next((a for i in geo.items if (a := _wall_axis(i)) is not None), None)
+    if isinstance(geo, G.Op):
+        a = _wall_axis(geo.a)
+        return _wall_axis(geo.b) if a is None else a
+    return None
+
+
+def _wall_axis_of(env, on):
+    """`_wall_axis` of the value of the host `on`, or +Z."""
+    try:
+        a = _wall_axis(env.eval(on)) if env is not None and on is not None else None
+    except EvalError:
+        a = None
+    return (0.0, 0.0, 1.0) if a is None else a
+
+
 def _planar_plane(env, host_ast, N):
     """(point, outward-normal) in WORLD of a `planar on X normal:N` face — via the SAME
     chart mounting uses (`_planar_on_solid`: chart the LOCAL face, push it through the
@@ -8239,6 +8274,14 @@ def _mark_expr(node, bindings, env):
     return refgraph.mark_call(node, bindings, lays_marks)
 
 
+def _check_mark_alpha(mats, tgt):
+    """E-SORT for a material whose `alpha:` is a Texture, where `tgt` is not a flat mark."""
+    if not (tgt[0] == "region" and tgt[2].get("decal")) \
+            and any(isinstance(m, G.MaterialDef) and isinstance(m.alpha, (G.TextureDef, G.TexOp))
+                    for m in mats):
+        raise EvalError(f"E-SORT: {_vocab.ALPHA_OF_A_MARK}")
+
+
 def _finish_target(node, parts: set, bindings: dict, env=None, reliefs=None) -> tuple:
     """Classify a `finish` target AST into a backend region descriptor. Selector
     geometry (normals/axes/boolean-provenance) is EVALUATED here so the realizer
@@ -8350,7 +8393,9 @@ def _finish_target(node, parts: set, bindings: dict, env=None, reliefs=None) -> 
                 # world-normal match; there is no host frame to reconcile.
                 sel = {"kind": "normal", "normal": N, "family": False}
             elif region == "lateral":
-                ax = _sel_vec(env, node.named["axis"]) if "axis" in node.named else (0.0, 0.0, 1.0)
+                # with no `axis:`, the axis of the host, as the chart of a mount has it (AF-483)
+                ax = (_sel_vec(env, node.named["axis"]) if "axis" in node.named
+                      else _wall_axis_of(env, on))
                 _fc = node.named.get("facing")
                 # `facing:inward|outward` filters the realized wall faces by whether their
                 # normal points toward or away from the axis — so it isolates the bore wall of
@@ -8520,6 +8565,7 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
                 span = (st.line, st.col, st.end_line, st.end_col)
                 # `spans` is the serialized half of the identity — see
                 # `_mark_relief_region` and DECISIONS 2026-08-15
+                _check_mark_alpha([mat], ("", None))
                 stub = G.MeshData(spans=[span])
                 stub._prov = span
                 tgt = ("region", None, {"kind": "provenance", "geo": stub})
@@ -8541,6 +8587,7 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
             look = [replace(m, inside=None) for m in mine]
             with _irec.suspended():
                 tgt = _finish_target(node, parts, bindings, env, reliefs)
+            _check_mark_alpha(look, tgt)
             body = _body_of(st, tgt, mine, _entries)
             if body:
                 # two finishes: the inside fills the part, and `with:` covers it
@@ -8688,8 +8735,12 @@ def _note_clocks(sub: A.ShapeDef, clock_of: Dict[str, str], program, base_dir) -
 
 def _clip_clocks(sub: A.ShapeDef, clock_of: Dict[str, str]):
     """`(clock, path of the clip)` of the lines in a clip that move a param of `sub`."""
-    return [(clock_of[s.name], (s.clip,)) for s in sub.body
-            if isinstance(s, A.AnimateStmt) and s.clip and s.name in clock_of]
+    lines = [(s.name, s.clip) for s in sub.body if isinstance(s, A.AnimateStmt) and s.clip]
+    found = [(n, c) for n, c in lines if " " not in c]
+    for s in sub.body:
+        if isinstance(s, A.SequenceStmt):
+            found += dict.fromkeys((n, s.name) for step in s.steps for n, c in lines if c == step)
+    return [(clock_of[n], (c,)) for n, c in found if n in clock_of]
 
 
 def assembly_clocks(sd: A.ShapeDef, program=None, base_dir=None) -> List[dict]:
@@ -8902,7 +8953,61 @@ def shape_animations(sd: A.ShapeDef, program=None, base_dir=None,
             # shaping curve: evaluate the Ease expr to a callable applied per-frame
             if st.ease is not None:
                 entry["ease"] = env.eval_ease(st.ease)
+            entry["label"] = _ease_label(st.ease) or None
             out.append(entry)
+    params, sequences = shape_params(sd, program, base_dir), []
+
+    def stated(a):
+        """The line with its range and its mode stated: the defaults that `rigmath.sweep_value` takes."""
+        meta = {} if animated_joint(sd, a["name"]) else params.get(a["name"]) or {}
+        dom = a["domain"] if a.get("domain") is not None else meta.get("domain")
+        dom = tuple(map(float, dom)) if isinstance(dom, tuple) else None
+        mode = a["mode"] or ("loop" if meta.get("kind") == "angle" else "pingpong" if dom else "once")
+        return {**a, "mode": mode, "domain": dom or (0.0, 2 * math.pi)}
+    for st in sd.body:
+        if isinstance(st, A.SequenceStmt):
+            sequences += _clips.lower_sequence(st.name, [
+                (None if " " in step else step, [stated(a) for a in out if a.get("clip") == (step,)])
+                for step in st.steps])
+    # a line of a step with no name (`vocab.step_name`) is only in its sequence
+    return [a for a in out if " " not in a.get("clip", ("",))[0]] + sequences
+
+
+def shape_poses(sd: A.ShapeDef, program, base_dir, joints) -> List[dict]:
+    """The `poses` of a shape: `[{"name", "axes": [{"name", "range": [lo, hi]} | {"name", "at"}]}]`. An
+    axis is the joint or the param that an `animate` of the same name drives, and a joint has its range
+    in the unit of its row (`shape_animations`). `joints` are the rows of the build. Rust twin:
+    `compile.rs::shape_poses`."""
+    sets = [st for st in sd.body if isinstance(st, A.PosesStmt)]
+    if not sets:
+        return []
+    env = Env(sd, {}, base_dir=base_dir, outer=_file_scope(program, base_dir))
+    params = shape_params(sd, program, base_dir)
+    free = {j["name"]: j for j in joints if not j.get("drivers")}
+    out = []
+    for st in sets:
+        axes = []
+        for a in st.axes:
+            row = free.get(animated_joint(sd, a.name))
+            k = row["dof_scale"] if row else 1.0
+            name = row["name"] if row else a.name
+            own = row.get("domain") if row else (params.get(a.name) or {}).get("domain")
+            if a.value is not None:
+                got = [float(env.eval(a.value)) * k]
+            else:
+                dom = _domain_range(env, a.over)
+                dom = _scaled(dom, k) if dom is not None else own
+                if not isinstance(dom, tuple):
+                    raise EvalError(f"E-ARG: {_vocab.pose_no_range(a.name)}")
+                got = [float(dom[0]), float(dom[1])]
+            if isinstance(own, tuple):
+                lo, hi = sorted(map(float, own))
+                slack = 1e-9 * max(abs(lo), abs(hi), 1.0)
+                for v in got:
+                    if not lo - slack <= v <= hi + slack:
+                        raise EvalError(f"E-ARG: {_vocab.pose_outside(a.name, v / k, lo / k, hi / k)}")
+            axes.append({"name": name, "at": got[0]} if len(got) == 1 else {"name": name, "range": got})
+        out.append({"name": st.name, "axes": axes})
     return out
 
 
@@ -8980,19 +9085,17 @@ def build_manifest(sd: A.ShapeDef, params: Dict[str, float] = None,
     params = params or {}
     _, joints, _ = eval_assembly(sd, params, program, base_dir)
     drivers = assembly_drivers(sd, params, program, base_dir)
-    lines = [st for st in sd.body if isinstance(st, A.AnimateStmt)]
     channels = []
-    for st, a in zip(lines, shape_animations(sd, program, base_dir, joints)):
+    for a in shape_animations(sd, program, base_dir, joints):
         c = {"name": a["name"], "mode": a.get("mode", "")}
         if a.get("domain") is not None:
             c["domain"] = [float(x) for x in a["domain"]]
         if a.get("period") is not None:
             c["period"] = a["period"]
-        lbl = _ease_label(st.ease)
-        if lbl:
-            c["ease"] = lbl
-        if st.clip:
-            c["clip"] = st.clip
+        if a.get("label"):
+            c["ease"] = a["label"]
+        if a.get("clip"):
+            c["clip"] = a["clip"][0]
         channels.append(c)
 
     def _jrow(j):

@@ -886,16 +886,71 @@ def p_animate(toks, i):
     return (('animate', name, domain, mode, period, rate, ease), j)
 
 
+def p_poses(toks, i):            # 'poses' NAME '=' '[' axis (',' axis)* ','? ']'
+    """axis: NAME | NAME 'over' range | NAME '=' expr"""
+    if toks[i + 1].kind != 'NAME' or not is_op(toks[i + 2], '=') or not is_op(toks[i + 3], '['):
+        return None
+    axes, j = [], i + 4
+    while not is_op(toks[j], ']'):
+        if toks[j].kind != 'NAME':
+            return None
+        name, over, value, j = toks[j].val, None, None, j + 1
+        if is_word(toks[j], 'over'):
+            r = p_range(toks, j + 1)
+            if not r:
+                return None
+            over, j = r
+        elif is_op(toks[j], '='):
+            r = p_expr(toks, j + 1)
+            if not r:
+                return None
+            value, j = r
+        axes.append((name, over, value))
+        if is_op(toks[j], ','):
+            j += 1
+        elif not is_op(toks[j], ']'):
+            return None
+    return (('poses', toks[i + 1].val, axes), j + 1) if axes else None
+
+
 def p_clip(toks, i):             # 'clip' NAME '=' '{' animate_stmt (NEWLINE+ animate_stmt)* '}'
     """The `animate` statements of the block, each with the name of the clip at its end."""
-    if toks[i + 1].kind != 'NAME' or not is_op(toks[i + 2], '=') or not is_op(toks[i + 3], '{'):
+    if toks[i + 1].kind != 'NAME' or not is_op(toks[i + 2], '='):
         return None
-    out, j = [], _skip_nl(toks, i + 4)
+    return p_clip_lines(toks, i + 3, toks[i + 1].val)
+
+
+def p_sequence(toks, i):         # 'sequence' NAME '=' '[' (NAME | clip_lines) (',' …)* ','? ']'
+    """The lines of the steps with no name, and then the statement."""
+    if toks[i + 1].kind != 'NAME' or not is_op(toks[i + 2], '=') or not is_op(toks[i + 3], '['):
+        return None
+    name, out, steps, j = toks[i + 1].val, [], [], i + 4
+    while not is_op(toks[j], ']'):
+        if toks[j].kind == 'NAME':
+            step, j = toks[j].val, j + 1
+        else:
+            step = f'step {len(steps) + 1} of {name}'
+            r = p_clip_lines(toks, j, step)
+            if not r:
+                return None
+            out += r[0]; j = r[1]
+        steps.append(step)
+        if is_op(toks[j], ','):
+            j += 1
+        elif not is_op(toks[j], ']'):
+            return None
+    return (out + [('sequence', name, tuple(steps))], j + 1) if steps else None
+
+
+def p_clip_lines(toks, i, name):
+    if not is_op(toks[i], '{'):
+        return None
+    out, j = [], _skip_nl(toks, i + 1)
     while not is_op(toks[j], '}'):
         r = p_animate(toks, j) if is_word(toks[j], 'animate') else None
         if not r:
             return None
-        out.append(r[0] + (toks[i + 1].val,))
+        out.append(r[0] + (name,))
         j = _skip_nl(toks, r[1])
         if j == r[1] and not is_op(toks[j], '}'):
             return None
@@ -976,8 +1031,9 @@ def p_shape_def(toks, i):
     j = _skip_nl(toks, j)
     stmts = []
     while not is_op(toks[j], '}') and toks[j].kind != 'EOF':
-        clip = is_word(toks[j], 'clip')                  # no reserved word: a statement only here
-        r = p_clip(toks, j) if clip else p_shape_stmt(toks, j)
+        # no reserved words: a statement only here
+        clip = p_clip if is_word(toks[j], 'clip') else p_sequence if is_word(toks[j], 'sequence') else None
+        r = (clip or (p_poses if is_word(toks[j], 'poses') else p_shape_stmt))(toks, j)
         if not r:
             return None
         stmts += r[0] if clip else [r[0]]; j = r[1]
