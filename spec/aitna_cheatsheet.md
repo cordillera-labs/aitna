@@ -402,7 +402,8 @@ faces from <halfspace>            the PLANAR face a `halfspace` cut — one sele
                                   face charts analytically, so a layout lands flush on the slope).
                                   A non-halfspace cutter can be finished but NOT mounted (no single
                                   planar face — cut with a `halfspace` to mount on the cut face).
-cylindrical(axis:(0,0,1)) on s    a native curved face (also conical / spherical)
+cylindrical on s                  a native curved face (also conical / spherical). The axis is that of `s`,
+                                  also when `s` is turned. `axis:` names another one: the bore of a box
 cap(at:end) on s                  the flat END cap of a profile-along-an-axis solid, by CONSTRUCTION
                                   (loft / open-rail sweep / sector `revolve` / extrude / cyl / cone /
                                   prism). at:start = the first profile / rail t=0 / θ=0 / base; at:end

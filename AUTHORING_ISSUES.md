@@ -8566,6 +8566,20 @@ channel of a mark. One shared `let` with a `frame:` then wears the paint and the
 that always reads the solid coordinates of the host. No frame is necessary, but one channel then reads another coordinate than the
 others. (C) A word on the `finish` makes the whole mark read the part.
 
+## AF-483 — the paint on the round wall of a turned part goes to the caps
+
+**Kind:** wrong output with no message · both kernels · found with the probe of a worn mark (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** Held by `export_glb_cmd.rs::the_wall_of_a_turned_part_has_its_own_axis` and its twin in `test_eval.py`.
+
+`part drum = cyl(0.16, 0.4) |> rotx(0.25◌)` with `finish (cylindrical on drum) with: red` painted the two end caps and a part of the
+wall. A decal on that wall was smeared over the caps. A selector with no `axis:` took +Z in a `finish`, and the chart of a mount took the
+axis of the drum. So one selector had two meanings.
+
+With no `axis:` a `finish` now takes the axis of the host too (`geom::wall_axis`): of the first round operand, through its turns, a
+`bevel`, a `shell` and a boolean. A host with no round operand keeps +Z. `conical` had the same defect. `spherical` reads no axis, and
+`tubular` and `cap` had their planes from the host before.
+
 ## AF-476 — a pattern has a cut where two charts of a baked raster meet
 
 **Kind:** a visible artifact · the GLB and the bake of the Blender backend · found on the worn hull of the strike craft (2026-12-31)
