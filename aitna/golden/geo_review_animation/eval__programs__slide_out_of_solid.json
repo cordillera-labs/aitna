@@ -1,0 +1,34 @@
+{
+  "advisories": [
+    {
+      "code": "I-HIDDEN",
+      "parts": [
+        "stuck"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.06,
+      "parts": [
+        "solid",
+        "stuck"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "bored",
+    "free",
+    "solid",
+    "stuck"
+  ],
+  "pieces": 4,
+  "rel": "aitna/eval/programs/slide_out_of_solid.aitna",
+  "shape": "slide_out_of_solid",
+  "tier": "animation"
+}

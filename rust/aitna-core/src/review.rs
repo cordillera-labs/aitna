@@ -225,6 +225,9 @@ pub struct Review {
     /// The params with a range that move no joint, at the `mechanism` tier: each one had its
     /// value in all poses.
     pub not_moved: Vec<String>,
+    /// The pairs that overlap at rest, where the motion goes no deeper. `W-CLASH` measured them
+    /// against that overlap alone.
+    pub overlap_at_rest: Vec<[String; 2]>,
     /// `(finish subject, disjoint component count)` for every `planar` region
     /// finish that painted. The reference counts components over Blender
     /// POLYGONS and the port over welded triangles, so the number is reported
@@ -302,6 +305,9 @@ impl Review {
         }
         if !self.not_moved.is_empty() {
             out["not_moved"] = self.not_moved.clone().into();
+        }
+        if !self.overlap_at_rest.is_empty() {
+            out["overlap_at_rest"] = serde_json::json!(self.overlap_at_rest);
         }
         if !self.masses.is_empty() {
             out["mass"] = self.mass_json();
@@ -3310,6 +3316,7 @@ pub fn review_with(
                 out.not_run.extend(left);
                 advisories.extend(swept.hits.iter().map(|c| clash::advisory(c, tier)));
                 out.clashes = swept.hits;
+                out.overlap_at_rest = swept.excused;
                 out.not_run.extend(clash::refusal(swept.refused, ceiling));
                 out.not_run.extend(clash::unbuilt(&swept.failed));
             }
