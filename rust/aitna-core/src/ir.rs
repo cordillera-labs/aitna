@@ -66,7 +66,9 @@ use serde_json::Value;
 // instance no longer holds the pose, and a `travel` joint has the keys `rail_turn` and
 // `rail_uneven`. MAJOR because an 8.x reader ignores the keys and rolls the carriage of a
 // turned copy wrongly, with no message. v9 also has the mark kind `region`, a decal of any flat
-// shape, which an 8.x reader draws as a rectangle. An 8.x wire IS a 9.0 wire under a new header.
+// shape, which an 8.x reader draws as a rectangle.
+// The owner of a finish target is the id of the part (AF-431), which `AssetIR::migrate` writes,
+// and `domain` of a joint that a formula drives holds the exact range (AF-433).
 // An `Arc` in `path_pieces` can also be an ellipse (AF-306), whose speed is not constant.
 // v3 (DECISIONS "The wire carries pieces only; the canonical sampler is spec
 // text", 2026-08-02): `JointNode.path` — a sampled polyline — is GONE, replaced
@@ -176,6 +178,19 @@ fn migrate_node(v: &Value, chan: Option<&str>) -> Value {
             Value::Object(out)
         }
         _ => v.clone(),
+    }
+}
+
+/// The owner of each finish target becomes the id of that part (AF-431). A shape inside a
+/// shape gives `arm::stud::dome`, and the part is `arm::stud__dome`. An owner that is no part
+/// (an instance, an array) keeps its name. `ir.py::_target_on_part`.
+pub(crate) fn finishes_on_part_ids<'a>(finishes: &mut [Value], parts: impl Iterator<Item = &'a str>) {
+    let ids: std::collections::HashMap<String, &str> = parts.map(|p| (p.replace("::", "__"), p)).collect();
+    for f in finishes {
+        let Some(owner) = f.get_mut("target").and_then(|t| t.get_mut(1)) else { continue };
+        if let Some(id) = owner.as_str().and_then(|o| ids.get(&o.replace("::", "__"))) {
+            *owner = Value::from(*id);
+        }
     }
 }
 
@@ -291,10 +306,14 @@ pub struct JointNode {
     /// `ratio` hinge. The range of an `animate` line takes it ([`JointNode::sweep`]).
     #[serde(skip, default = "one")]
     pub(crate) dof_scale: f64,
-    /// Not wire data. The `animate` line that the shape of this joint has for it. An
-    /// instance keeps it at each level, so the clip of the outermost shape has it.
+    /// Not wire data. The `animate` lines that the shape of this joint has for it: one, or
+    /// one in each clip. An instance keeps them at each level, so the outermost shape has them.
     #[serde(skip)]
-    pub(crate) animate: Option<Stamp>,
+    pub(crate) animate: Vec<Stamp>,
+    /// Not wire data. The clocks of instances ([`crate::anim::Clock`]) that move the DOF.
+    /// `drivers` has the params of the outermost shape only.
+    #[serde(skip)]
+    pub(crate) clocks: std::collections::BTreeSet<String>,
     /// Not wire data. The target of the joint names a PLACE: a Frame, or a direction of one
     /// (`f.normal`). Any other axis is a line, and `pivot` is a point of it that means nothing.
     #[serde(skip)]
@@ -308,8 +327,17 @@ pub(crate) struct Stamp(pub(crate) std::rc::Rc<crate::anim::RawAnim>);
 
 impl PartialEq for Stamp {
     fn eq(&self, other: &Stamp) -> bool {
-        let of = |s: &Stamp| (s.0.name.clone(), s.0.mode.clone(), s.0.domain, s.0.period);
+        let of = |s: &Stamp| (s.0.name.clone(), s.0.mode.clone(), s.0.domain, s.0.period, s.0.clip.clone());
         of(self) == of(other)
+    }
+}
+
+impl Stamp {
+    /// The line in the host of the instance `name`: its clip has the name of the instance too.
+    pub(crate) fn of_instance(&self, name: &str) -> Stamp {
+        let Some(clip) = &self.0.clip else { return self.clone() };
+        let clip = std::iter::once(name.to_string()).chain(clip.iter().cloned()).collect();
+        Stamp(std::rc::Rc::new(crate::anim::RawAnim { clip: Some(clip), ..(*self.0).clone() }))
     }
 }
 
@@ -535,6 +563,9 @@ pub struct ChannelRec {
     pub period: Option<f64>,
     #[serde(default)]
     pub ease: Option<String>,
+    /// The `clip` that holds the line. The key is absent for a line outside each clip.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip: Option<String>,
 }
 
 /// Parts that break with one set of cracks. The parts are whole in `parts`: a consumer
@@ -591,6 +622,9 @@ pub struct AssetIR {
     /// emitted before the overlay existed, and the overlay takes NO wire minor.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub instance_records: Vec<InstanceRecord>,
+    /// Not wire data. The params that an instance animates itself.
+    #[serde(skip)]
+    pub(crate) clocks: Vec<crate::anim::Clock>,
 }
 
 /// `param_values` on the wire (`exactnum::param_wire`).
@@ -688,6 +722,12 @@ impl AssetIR {
         } else {
             migrate_node(v, None)
         };
+        let parts: Vec<String> = (out["parts"].as_array().into_iter().flatten())
+            .filter_map(|p| p["id"].as_str().map(str::to_string))
+            .collect();
+        if let Some(finishes) = out.get_mut("finishes").and_then(Value::as_array_mut) {
+            finishes_on_part_ids(finishes, parts.iter().map(String::as_str));
+        }
         out["aitna_ir"] = Value::from(IR_MAJOR);
         out["aitna_ir_minor"] = Value::from(IR_MINOR);
         Ok(out)

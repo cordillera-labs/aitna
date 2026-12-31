@@ -24,7 +24,7 @@ a build-time param binding and captures the **fully resolved** asset:
 | `source`       | provenance: source file path (when the caller passes it)            |
 | `param_values` | the param binding this asset was compiled at                        |
 | `params`       | declared param metas `{kind, domain, default}`; a choice set of numbers adds `choice_labels`. A param that picks a named thing has `{kind, domain: null, default, options}`: `kind` is `Material`, `Vec3`, `Solid` or `Shape`, `options` lists the names of the options in the order of the source, and `default` is one of them. A consumer that reads `domain` or a number in `default` must accept this form. |
-| `channels`     | `animate` channels: name, mode, domain, period, ease *label*        |
+| `channels`     | `animate` channels: name, mode, domain, period, ease *label*, clip  |
 | `drivers`      | fan-out `{param → [joint ids it actuates]}` across the assembly     |
 | `parts`        | `PartNode`: id, Geo payload, owner joint, attach parent, instance, source_ref, optional placement metadata (`placement_target`, `placement_kind`, `placement_source_ref`) |
 | `anchors`      | `AnchorNode`: resolved point/axis/frame/region anchors with source_ref |
@@ -163,10 +163,19 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   - **The travel rail of a copy** (AF-39). The geometry of a part on the carriage of a posed
     instance no longer holds the pose, and a `travel` joint has the optional keys `rail_turn` and
     `rail_uneven` (see "Travel curves" below). An 8.x reader ignores the keys and rolls the
-    carriage of a turned copy wrongly. An 8.x wire is a 9.0 wire under a new header.
+    carriage of a turned copy wrongly.
   - **The name of a material** (AF-454). A `MaterialDef` with no `name` has the key `label`, and the
     rule for the name of a GLB material changes (see "Material identity" below). An 8.x reader ignores
     the key and gives the old names, `aitna_finish.004`.
+  - **A finish names its part by the id of the part** (AF-431). When the owner of a finish target
+    is a part, it is that id: `["part", "arm::stud__dome"]`. An 8.x wire had
+    `arm::stud::dome` for a shape inside a shape, which no part has. An owner can also be an
+    instance or an array: it stands for each part whose id starts with it and then has `::` or
+    `__`. A migration writes the ids.
+  - **A joint that a formula drives has its range** (AF-433): see "The `domain` of a joint"
+    below. An 8.x wire had `null` there, and a migration leaves it, because the wire has no
+    formula.
+
   - **A mark that wears** (AF-462). `alpha` of the material of a decal can hold a `TextureDef` or a `TexOp`,
     and a leaf of a decal can have a `frame`: it then reads the texture space of the part at the
     point below, and not the footprint. An 8.x reader paints the mark in full.
@@ -177,6 +186,26 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
     `p(θ) = center + radius·(cos θ·u + sin θ·v)` holds. The speed along such an `Arc` is not
     constant, so a reader must take the length by the arc-length law and not by the angle. An
     8.x reader takes the angle, and the follower is at a wrong place of the right curve.
+  - **Named clips.** A row of `channels` has the optional key `clip`: the name of the `clip NAME = { … }` that holds the
+    line. Two rows can now have one `name`, each in its own clip. An 8.x reader plays them all together, so one joint
+    gets two motions. The key is absent for a line outside each clip, so a program with no clip has the wire that it had.
+- **The `domain` of a joint** is `[lo, hi]` or `null`, in the unit of `rest`. It is one of these:
+  - the range that the joint or its param declares, for a free joint and for `-> a = open`. A
+    declared range that reads a param has its value in this build;
+  - for a formula, `-> a = open * 0.5`, the exact range of the formula over the declared ranges
+    of the params of the shape that declares the joint. No value is outside, and both ends are
+    reached. The range is known where each two parts of the formula that read one param both
+    move the result in one direction with it. So it is known where each param occurs one time
+    (`sin(scan) * 0.5`), and where the formula is monotone in each param (`a + sin(a)`, `a` in
+    `0..1`).
+
+  `null` means "no declared range, or no exact range". A producer never writes a bound that is
+  wider than the range. The range is not known for a function that jumps (`floor`, `ceil`, `mod`,
+  a comparison), for `atan2`, where a function leaves its domain or a divisor can be 0, for a
+  param that has no declared range, takes choices or whole numbers, or has a range that reads a
+  param, and for a param that a `where` reads. A pick is such a choice: a formula that reads one
+  has no range, also when it reads only a component (`tint.y`). So the range of a formula is the
+  same in each build of the shape.
 - **Geo payloads** are tagged nodes: `{"$": "Prim", "kind": "box", ...}`.
   Every dataclass in `aitna/bpy/geo.py` participates automatically (the codec
   discovers them by introspection); an INEXACT `Mat4` serializes as
@@ -615,6 +644,12 @@ datum lives, and the field-by-field table are in
   `material_once`. A material property that both kinds drive is in both clips. The two exporters
   (`aitna export glb` and `aitna/bpy/export.py`) write the same mark; `export.py` has no
   material clips.
+  A program with `clip NAME = { … }` (operational semantics §9.3.1) has one animation for each clip, by its name and in the
+  order of the program: first the clips of the shape, and then those of its instances, `INSTANCE__CLIP`. After them come `loop`
+  and `once` for the lines outside. The player starts `loop` together with each other animation. A clip that plays one time has the
+  mark `aitna_playback`. Each animation but `loop` holds at rest each joint and each part that it does not move, except those of `loop`.
+  So no pose of one clip is left in the next. For a target that reads material channels, the material lines of a clip are in the
+  animation of that clip. A `--clip` list takes the place of the clips of the program.
 - **Sub-shape source structure.** Instances are *boundaries with provenance*,
   not nested documents; parts/joints arrive pre-harvested and namespaced. If a
   future editor needs the unexpanded tree it reads the AST, not this IR.

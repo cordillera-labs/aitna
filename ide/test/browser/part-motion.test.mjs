@@ -181,3 +181,46 @@ test("an edit that the rebuild of a channel took first still names its lost moti
     assert.equal(await page.evaluate(() => window.__ide.partMeshes.get("p")[0].uuid), mesh,
       "the build of the edit made no new model");
   });
+
+// A copy of a shape that moves by itself: a joint, a place, a size and a colour (AF-450).
+test("each motion of a copy plays, and it has a row in the controls", { timeout: 120_000 }, async (t) => {
+  const page = await harness.newPage(t);
+  await openExample(page, "faceted_gem.aitna", "faceted_gem");
+  const unit = (name, body) => `${name} = shape {
+  param q: ratio in 0..1 = 0
+  ${body}
+  animate q pingpong period: 2
+}
+`;
+  await page.evaluate((src) => window.__ideTest.setSource(src), `turn = shape {
+  part hub = cube(0.1)
+  part arm = cube(0.1) |> move((0.2, 0, 0.11))
+  joint j = spin arm to:(axis((0, 0, 1))) -> t: angle in 0..tau rest: 0
+  animate j loop period: 2
+}
+${unit("lift", "part p = cube(0.1) |> move((0, 0, q))")}${unit("grow", "part p = cyl(0.1 + 0.1 * q, 0.2)")}${
+  unit("glow", `part p = cube(0.1)
+  finish p with: material(base_colour: (0.9, 0.2, 0.1), emission: (1, 0.2, 0.1), emission_strength: 5 * q)`)}
+copies = shape {
+  part a = turn()
+  part b = lift() |> move((1, 0, 0))
+  part c = grow() |> move((2, 0, 0))
+  part d = glow() |> move((3, 0, 0))
+}
+`);
+  await page.waitForFunction(() => window.__ide.partMeshes.has("d__p") && !window.__ideTest.motionState().pending);
+  await page.waitForFunction(() => {
+    const seen = window.__seen ||= { a__arm: new Set(), b__p: new Set(), c__p: new Set(), d__p: new Set() };
+    for (const [name, states] of Object.entries(seen)) {
+      const [mesh] = window.__ide.partMeshes.get(name) || [];
+      if (!mesh) return false;
+      mesh.geometry.computeBoundingBox();
+      const { emissiveIntensity, userData } = [mesh.material].flat()[0];
+      states.add(JSON.stringify([mesh.matrixWorld.elements, mesh.geometry.boundingBox.max.x, emissiveIntensity,
+        userData.aitnaK?.map((v) => v.toArray())].flat().map((x) => (typeof x === "number" ? x.toFixed(2) : x))));
+    }
+    return Object.values(seen).every((states) => states.size > 4);
+  }, null, { timeout: 60_000 });
+  const rows = await page.evaluate(() => window.__ideTest.getState().asset.channels.map((c) => c.name).sort());
+  assert.deepEqual(rows, ["a::j", "glow.q", "grow.q", "lift.q"]);
+});

@@ -438,7 +438,8 @@ faces(s, normal:(0,0,1))          a face family (faces(normal:(0,0,1)) from X / 
                                   set to X's faces that also face that normal — e.g. an additive `panel`'s
                                   base-plate TOP, the seam floor, without the base's sides). As geometry
                                   (`map`, `∂`) it takes FLAT faces within 15°, never a piece of a round wall,
-                                  and no match is `E-ARG`. A `finish` takes each facet within 33°.
+                                  and no match is `E-ARG`. A `finish` takes flat faces within 33° and a
+                                  round wall WHOLE when it looks that way anywhere (the bore of a block too).
 ribbon.left_rail                  a named boundary edge of a swept/lofted/revolved Surface
 s @ center                        a parameter-robust anchor point of a Solid (also @ axis)
 s |> bevel(SEL, radius:r)         chamfer just SEL (Path|Group); bevel(r) alone = all edges
@@ -744,10 +745,9 @@ by `roty(0.25◌)` has its TOP at `u = 0` (local −X → world +Z), not `u = 50
 Check a placement on a curved wall with a render — a wrong phase builds clean
 and simply hangs the fitting on the wrong side. `to:(surf @
 (u,v))` is a `Frame` — sampling `@ (u,v)` PROJECTS away the host, so it carries no
-face and seats tangent (inset 0), the same silent flattening `I-SEAT-TANGENT`
-already flags on `by:`. That lint covers only `by:`; on `to:` there is no lint —
-this line is the guardrail. Pick the form by what you want the seat to do, not by
-habit.
+face and seats tangent (inset 0). On a curved host the rim then stands off, and
+`I-SEAT-TANGENT` gives the repair for `to:` and for `by:`. A `joint` takes only a
+frame, so it never sinks: `attach` a fixed foot, and put the joint on the foot.
 
 **Seat a CENTRED solid flush — give it a base at the origin.** `attach` lands the part's
 LOCAL ORIGIN on the face, so a centred solid (`cyl`/`cone`/`prism`/`cube`, origin at the
@@ -1236,7 +1236,7 @@ attach b   to:(planar(normal:(0,0,1)) on deck @ center) by:foot
 **Keep the FACE in the `by:` port — do not project it.** `by:(… on cap)` carries
 the face, so on a curved host the seat sinks by the sagitta (the depth law reads
 the face's extent). `by:(… on cap @ center)` is a FRAME: it seats tangent, inset
-0, and `I-SEAT-TANGENT` flags it. Project with `@ center` only when you want a
+0, and `I-SEAT-TANGENT` flags it, as it flags a projected `to:` on a curved host. Project with `@ center` only when you want a
 pure frame (a joint pivot, a measured point) — never in a seating `by:`.
 **Ports are a sub-shape instance's ONLY surface** — selectors (`planar`/`cap`/
 `cylindrical on …`) chart raw solids and cannot reach inside an instance: declare the
@@ -1441,7 +1441,7 @@ param   param n: count in <3,4,6> = 4             interface param, set at build 
 animate animate spin loop · animate aperture over 0..1 pingpong · animate tilt 0..1 once
         marks a param OR a joint as a RUNTIME animation channel (the renderer/exporter drive it
         over time). `over <range>` optional (defaults to the channel's domain / a full turn for an
-        angle); mode loop|pingpong|once. Joints are channels by default; `animate` overrides drive.
+        angle); mode loop|pingpong|once. ONE line per joint or param, or one in each `clip`: a second one is E-ANIM. Joints are channels by default; `animate` overrides drive.
         A param channel may feed a transform (rot*/move/scale), a `material` channel, or a SIZE of a
         primitive, a flat region, an `extrude` or a `loft`. Hard E-ANIM: a piece that moves or changes
         its size under a boolean, a `weld`, a `bevel` of a solid or another operation that makes new
@@ -1474,6 +1474,18 @@ animate animate spin loop · animate aperture over 0..1 pingpong · animate tilt
         A param that picks a DESIGN (a tooth count, a number of planets) takes a choice set:
         `param teeth: count in <13, 17, 21> = 17`. A range `lo..hi` is a value that a hand can sweep, so the
         `mechanism` review moves it through the range as if it were a motion. It does not move a choice.
+clip    clip wave = {                          # one animation of the GLB, with this name
+          animate shoulder once period: 2      # one `animate` on each line, and nothing else
+          animate wrist pingpong period: 0.5
+        }
+        Stands in the body of a shape. One joint can move in many clips, each time in another way:
+        `clip open = { animate lid once period: 1 }`, `clip shut = { animate lid over 1..0 once period: 1 }`
+        (with no `over`: the full range; a range can go down). A joint that a clip does not name is at
+        rest in it. With one `once` line the clip plays one time, and its `loop`/`pingpong` lines run until
+        the longest `once` ends. An `animate` OUTSIDE the clips runs under each of them (`loop`): use it for a
+        fan or a light, never for a joint of a clip (E-ANIM). `part tool = gripper()` brings the clips of
+        `gripper` as `tool__grab`. The review plays one clip at a time, so two arms that only
+        meet in two different clips are no clash. `clip` is no reserved word.
 pick    param inlay: Material in <fresh, aged, brass.old> = aged        a param that picks a NAMED THING
         param tint: Vec3 in <navy, sand> = navy                         (a colour)
         param handle: Solid in <knob, lever> = knob
@@ -1491,7 +1503,8 @@ pick    param inlay: Material in <fresh, aged, brass.old> = aged        a param 
         `animate` of a pick is E-ANIM: it has no value between two options.
         Pass one on by name: `cab.drawer(handle: cab.lever)`, or `drawer(handle: lever)` in the same file.
         A pick can go on to a part: `mount(gun: dorsal)`, when each option of `dorsal` is an option of `gun`.
-        From outside: `--params '{"handle": "lever"}'`. `param x: choice in <a, b>` stays a choice of NUMBERS.
+        From outside: `--params '{"handle": "lever"}'`. `param x: choice in <a, b>` stays a choice of NUMBERS,
+        and from outside it takes the name of an option too: `--params '{"size": "large"}'` for `param size: index in <small, large>`.
 constraints — route by kind:  a = expr  → `let a = expr` (derived, acyclic; NOT a param)
                               a < b / relation must hold → `where a < b`  (pure check, compile-time;
                               the checker also FOLDS each predicate at the param DEFAULTS —
@@ -1526,8 +1539,9 @@ joint   joint e = hinge fore to:elbow -> angle: angle in 0..2.4 rest: 0.6   (ind
           (`spin wheel to:axle -> turn: angle in 0..tau rest: 0`) — a `spin` takes a `->` DOF clause
           exactly like a hinge, and the clause replaces the cyclic default. Use this, NOT a `rotz spin` transform channel.
           A sub-shape's own channels ride its INSTANCES: a helper shape's bare `spin` (or its own `animate`
-          on a joint) keeps running in every copy — an instanced clock hand sweeps, an idling beacon head
-          scans — while a copy whose DOF you couple (`-> r = driver`) follows your driver instead.)
+          on a joint or a param) keeps running in every copy — an instanced clock hand sweeps, an idling
+          beacon head scans — while a copy whose DOF you couple (`-> r = driver`) follows your driver
+          instead, and so does a copy whose param you give: `gun(flex: q)`; `gun(flex: 0.5)` stands still.)
         joint run = travel cart to:track -> t = drive                   (move a part ALONG a curve: `to:` is a
           PATH (polyline/catmull/arc/.rail), the DOF an arc-length `ratio in 0..1` (0=start, 1=end), the part
           orienting +Z to the path tangent as it goes. CLOSED path ⇒ the fraction WRAPS (a conveyor/chain loop
@@ -1673,6 +1687,8 @@ widget = shape {
 - **`alias.member`** must be one of the imported file's exports — an unknown
   member is a hard `E-NAME` that lists what IS exported. A call of a member gets each
   check of a local call: `materials.brushed_steel(0.3)` is `E-CALL`, because it is a value.
+- A `let` of a module can hold a ready-made instance: after `let guard = cannon(yaw: 45°)`,
+  `part gun = kit.guard` is that instance, with its joints and its motion.
 - **No re-export**: a module's surface is exactly its own top-level bindings;
   imports don't leak through. Missing files and **import cycles** are `E-IMPORT`.
 
@@ -2132,7 +2148,7 @@ arm = shape {
 `animate NAME` drives the joint NAME, else the param NAME, else the joint whose DOF has
 that name. Write the JOINT name: two joints can have one DOF name, and that is `E-NAME`.
 The name of a coupled DOF (`-> s = grip`) is `E-NAME` too — animate its param.
-Declare an `animate` per channel; all of them play simultaneously. **`over <range>`
+Declare an `animate` per channel; all of them play simultaneously, except in two different `clip` blocks. **`over <range>`
 is OPTIONAL everywhere** — omit it and the channel uses its own declared domain (a
 param's `in lo..hi`, or a joint's DOF range). Use `over` *only* to drive a
 SUB-range; repeating the declared domain earns `I-ANIM-OVER` (drop it).

@@ -18,6 +18,7 @@ import os
 from typing import Any, Dict, List, Optional, Tuple
 
 from .. import ast as A
+from .. import dof_range as _dof_range
 from .. import param_domain as _param_domain
 from .. import refgraph
 from .. import modules as _modules
@@ -493,6 +494,16 @@ class Env:
         for st in body:
             if isinstance(st, A.ImportStmt):
                 self._load_module(st)
+        # The values of the clocks (`clock_name`). A `let` of the file can hold an instance
+        # too, so the file scopes of this evaluation have them.
+        self.clocks_at: Dict[str, Any] = {}
+        clocks = {k: v for k, v in self.params.items() if is_clock(k)}
+        scopes = [self, outer] if clocks else []
+        while scopes:
+            env = scopes.pop()
+            if env is not None and env.clocks_at != clocks:
+                env.clocks_at = clocks
+                scopes += [env.outer, *env.modules.values()]
         self.cache: Dict[str, Any] = {}
         self._tex = None              # the file's decode elaboration, built on demand
         self.locals: List[Dict[str, Any]] = []
@@ -526,6 +537,9 @@ class Env:
             mod = _modules.load_import(st, self.base_dir, self._loadcache)
         except _modules.ImportFailure:
             return
+        for node in mod.nodes:
+            if isinstance(node, A.ShapeDef):
+                node.module_file = mod.path         # `clock_name` reads it
         self.modules[_modules.alias_of(st)] = Env(
             mod.nodes, {}, base_dir=os.path.dirname(mod.path),
             _loadcache=self._loadcache, source_path=mod.path)
@@ -2317,7 +2331,7 @@ class Env:
         return G.Group(items=[g for _, g in parts],
                        rig=G.Rig(parts, joints, owner,
                                  finishes=fins, attach_parent=ap,
-                                 anchors=anc),
+                                 anchors=anc, clip_clocks=group.rig.clip_clocks),
                        stamps=stamps)
 
     # ---- derived anchors: measure the Geo IR so `@center`/`@axis` TRACK params --
@@ -3079,9 +3093,10 @@ class Env:
                     nj["dof_value"] = float(j.get("dof_value", 0.0)) * k
                     nj["domain"] = _scaled(j.get("domain"), k)
                     nj["dof_scale"] = j.get("dof_scale", 1.0) * k
-                    if (j.get("animate") or {}).get("domain") is not None:
-                        nj["animate"] = {**j["animate"],
-                                         "domain": _scaled(j["animate"]["domain"], k)}
+                    if j.get("animate"):
+                        nj["animate"] = [
+                            {**a, "domain": _scaled(a["domain"], k)} if a.get("domain") is not None else a
+                            for a in j["animate"]]
                     # the exact stretch |M a| / |a|, when both lengths are exact
                     rx = nx.pop("rest", None)
                     if rx is not None and "axis" in jx and "axis" in nx:
@@ -3107,7 +3122,7 @@ class Env:
                      finishes=[_pose_finish_region(f, frame(_region_owner(f, rig.part_owner)))
                                for f in rig.finishes],
                      attach_parent=dict(rig.attach_parent),
-                     anchors=anchors, mounts=mounts)
+                     anchors=anchors, mounts=mounts, clip_clocks=rig.clip_clocks)
 
     def _pose_anchor_value(self, v, mat: G.Mat4):
         """Transport an anchor mount handle under a pose. Frame/axis tuples ride via
@@ -4065,6 +4080,7 @@ class Env:
         rig_parts, rig_joints, rig_owner, rig_fins = [], [], {}, []
         rig_attach: dict = {}
         rig_anchors: dict = {}
+        rig_clocks: dict = {}
         stamp_mats: list = []            # per-copy placement maps (idx-ordered)
         rigged = False
         total = 0
@@ -4101,12 +4117,14 @@ class Env:
                 rig_fins += posed.rig.finishes
                 rig_attach.update(posed.rig.attach_parent)
                 rig_anchors.update(posed.rig.anchors)
+                rig_clocks.update(dict.fromkeys(posed.rig.clip_clocks))
             else:
                 items.append(self._apply_mat(val, m, True))
         if rigged:
             return G.Group(items=[g for _, g in rig_parts],
                            rig=G.Rig(rig_parts, rig_joints, rig_owner, finishes=rig_fins,
-                                     attach_parent=rig_attach, anchors=rig_anchors),
+                                     attach_parent=rig_attach, anchors=rig_anchors,
+                                     clip_clocks=tuple(rig_clocks)),
                            stamps=stamp_mats)
         return G.Group(items)
 
@@ -4218,6 +4236,13 @@ class Env:
                 given[name] = self.eval(ae)
                 refs = refgraph.ref_closure(self.sd, ae, dm, fns) if self.sd is not None else set()
                 parent_refs[name] = refs & pnames
+        # A param that the shape animates runs on its own clock where the call leaves it
+        # out. The call owns a param that it gives.
+        clock_of = {p: clock_name(sub, p) for p in own_clocks(sub) if p not in given}
+        at = self.clocks_at
+        for p, clock in clock_of.items():
+            if clock in at:
+                given[p] = at[clock]
         params = bind_params(sub, given, prog, bdir)
         why = param_refusal(sub, params, prog, bdir) if given else None
         if why is not None:
@@ -4225,7 +4250,7 @@ class Env:
         for p in sparams:                       # a default can read a param that the call gives
             if p.name not in given:
                 reads = default_reads(sub, p) & given.keys()
-                parent_refs[p.name] = set().union(*(parent_refs[n] for n in reads))
+                parent_refs[p.name] = set().union(*(parent_refs.get(n, set()) for n in reads))
         for pst in sparams:
             ae = asked[pst.name] if asked[pst.name] is not None else pst.default
             if _irec.active() is not None:
@@ -4239,14 +4264,18 @@ class Env:
             # the sub-shape call this copy instances — AF-14's third question
             _irec.note_call(_picks.plain(sub.name), None, self._span(site), self.source_path,
                             arg_recs)
+        if CLOCKS is not None:
+            _note_clocks(sub, clock_of, prog, bdir)
+        params = {**params, **at}               # the clocks of deeper instances go down
         parts = eval_shape(sub, params, program=prog, base_dir=bdir,
                            strict=getattr(self, "_strict", False))
         joints, owner = eval_rig(sub, params, program=prog, base_dir=bdir)
         for j in joints:
-            pd = set()
+            pd, clocks = set(), set(j.get("clocks", ()))
             for k in j.get("drivers", ()):
                 pd |= parent_refs.get(k, set())
-            j["drivers"] = pd
+                clocks |= _clocks_behind(sub, k, clock_of)
+            j["drivers"], j["clocks"] = pd, clocks
         # A sub-shape's OWN `animate` channels (incl. a bare `spin`'s desugared
         # auto-loop) ride the instance: stamp each targeted JOINT row so the
         # parent build surfaces the channel per copy (assembly_animations →
@@ -4258,7 +4287,7 @@ class Env:
             jn = animated_joint(sub, a["name"])
             for j in joints:
                 if j["name"] == jn and not j.get("drivers"):
-                    j["animate"] = {k: v for k, v in a.items() if k != "name"}
+                    j["animate"] = [*j.get("animate", ()), {k: v for k, v in a.items() if k != "name"}]
         # the sub-shape's OWN finishes ride into the assembly as base-priority defaults
         # (a library part keeps its look; the composition site can override). `all` is
         # expanded to per-part so it namespaces with the copy prefix.
@@ -4286,7 +4315,8 @@ class Env:
                        rig=G.Rig(parts, joints, owner, finishes=fin,
                                  attach_parent=ap, anchors=anchors,
                                  mounts=_carriage_mounts(sub, prog, bdir, joints, owner,
-                                                         anchors)))
+                                                         anchors),
+                                 clip_clocks=(*_clip_clocks(sub, clock_of), *subg.clip_clocks)))
 
     def _namespace_rig(self, grp: G.Group, idx: int) -> G.Group:
         """Prefix a copy's rig names with `<idx>__` so copies don't collide.
@@ -4311,7 +4341,8 @@ class Env:
         anchors = {ns(k): v for k, v in grp.rig.anchors.items()}
         return G.Group(items=[g for _, g in parts],
                        rig=G.Rig(parts, joints, owner, finishes=fins,
-                                 attach_parent=aparent, anchors=anchors))
+                                 attach_parent=aparent, anchors=anchors,
+                                 clip_clocks=grp.rig.clip_clocks))
 
     def _closure_arg(self, n: A.Call):
         if "of" in n.blocks:
@@ -5157,6 +5188,7 @@ class Env:
         rig_parts, rig_joints, rig_owner, rig_fins = [], [], {}, []
         rig_attach: dict = {}
         rig_anchors: dict = {}
+        rig_clocks: dict = {}
         stamp_mats: list = []
         rigged = False
         total = 0
@@ -5207,13 +5239,15 @@ class Env:
                 rig_fins += posed.rig.finishes
                 rig_attach.update(posed.rig.attach_parent)
                 rig_anchors.update(posed.rig.anchors)
+                rig_clocks.update(dict.fromkeys(posed.rig.clip_clocks))
             else:
                 items.append(self._apply_mat(val, mat, True))
             acc_z += (zmax - zmin) + gap
         if rigged:
             return G.Group(items=[g for _, g in rig_parts],
                            rig=G.Rig(rig_parts, rig_joints, rig_owner, finishes=rig_fins,
-                                     attach_parent=rig_attach, anchors=rig_anchors),
+                                     attach_parent=rig_attach, anchors=rig_anchors,
+                                     clip_clocks=tuple(rig_clocks)),
                            stamps=stamp_mats)
         return G.Group(items)
 
@@ -5277,6 +5311,7 @@ class Env:
             rig_parts, rig_joints, rig_owner, rig_fins = [], [], {}, []
             rig_attach: dict = {}
             rig_anchors: dict = {}
+            rig_clocks: dict = {}
             stamp_mats = [G.Mat4(), reflect]      # per-copy stamp maps (idx-ordered)
             for idx, mat in enumerate(stamp_mats):
                 if idx < len(mirror_recs):
@@ -5289,10 +5324,11 @@ class Env:
                 rig_fins += posed.rig.finishes
                 rig_attach.update(posed.rig.attach_parent)
                 rig_anchors.update(posed.rig.anchors)
+                rig_clocks.update(dict.fromkeys(posed.rig.clip_clocks))
             return G.Group(items=[g for _, g in rig_parts],
                            rig=G.Rig(rig_parts, rig_joints, rig_owner,
                                      finishes=rig_fins, attach_parent=rig_attach,
-                                     anchors=rig_anchors),
+                                     anchors=rig_anchors, clip_clocks=tuple(rig_clocks)),
                            stamps=stamp_mats)
         mirrored = self._apply_mat(sides[1], reflect, True)
         return G.Group([sides[0], mirrored])
@@ -5692,6 +5728,8 @@ class _AssemblyGraph:
     seat_declines: List[dict] = field(default_factory=list)
     # member -> the joint inside an instance that carries its mount (`_port_carriers`)
     port_carriers: Dict[str, str] = field(default_factory=dict)
+    # `Rig.clip_clocks` of the instances, with the name of the instance in each path
+    clip_clocks: Tuple[Tuple[str, Tuple[str, ...]], ...] = ()
 
 
 def _export_graph_name(name: Optional[str]) -> Optional[str]:
@@ -7306,6 +7344,9 @@ def _finalize_assembly_graph(graph: _AssemblyGraph) -> _AssemblyGraph:
                 nj["parent"] = local_parent if par else host_owner or None
                 if j.get("dof"):
                     nj["dof"] = ns(j["dof"])
+                if j.get("animate"):        # a clip of the instance has its name too
+                    nj["animate"] = [{**a, "clip": (st_name, *a["clip"])} if a.get("clip") else a
+                                     for a in j["animate"]]
                 joints.append(nj)
                 edges.append(_AssemblyEdge(
                     kind="joint-parent",
@@ -7354,6 +7395,7 @@ def _finalize_assembly_graph(graph: _AssemblyGraph) -> _AssemblyGraph:
             # `_pose_rig` posed the regions with the parts, the attach seat included
             for f in val.rig.finishes:
                 finishes.append(_ns_finish(f, ns, st_name))
+            graph.clip_clocks += tuple((c, (st_name, *path)) for c, path in val.rig.clip_clocks)
             # carry the sub-shape's OWN attach seats into the assembly, namespaced
             # under this instancing part (graph-local `::` names; projection flattens
             # them to export names alongside the parts they parent). Gives instanced
@@ -7728,6 +7770,9 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                   and abs((domain[1] - domain[0]) - 2 * math.pi) < 1e-6) \
             or (travel and closed and domain is not None
                 and abs((domain[1] - domain[0]) - 1.0) < 1e-6)
+        if domain is None and dom is None and st.dof_expr is not None and not st.picked:
+            domain = _dof_range.dof_range(sd, env, fns, st.dof_expr, _domain_range)
+            domain = _scaled(domain, dof_scale) if domain is not None else None
         row = {"name": st.name, "dof": st.dof_name, "kind": st.jkind,
                "part": part, "pivot": pivot, "axis": axis,
                "dof_value": dof_value, "drivers": drivers,
@@ -8633,14 +8678,101 @@ def assembly_animations(sd: A.ShapeDef, params: Dict[str, float],
     _, joints, _ = eval_assembly(sd, params, program, base_dir)
     out = []
     for j in joints:
-        a = j.get("animate")
-        if not a:
-            continue
-        entry = {"name": j["name"], **a}
-        if "domain" not in entry and j.get("domain") is not None:
-            entry["domain"] = j["domain"]
-        out.append(entry)
+        for a in j.get("animate", ()):
+            entry = {"name": j["name"], **a}
+            if "domain" not in entry and j.get("domain") is not None:
+                entry["domain"] = j["domain"]
+            out.append(entry)
     return out
+
+
+# The CLOCKS that an evaluation meets, `{name: its lines}`, while `assembly_clocks` runs.
+CLOCKS: Optional[Dict[str, List[dict]]] = None
+
+
+def is_clock(name: str) -> bool:
+    """No name of a param has a dot."""
+    return "." in name
+
+
+def clock_name(sub: A.ShapeDef, param: str) -> str:
+    """`gun.flex`, or `arms.gun.flex` for the shape `gun` of an imported file `arms.aitna`:
+    two files can have a shape of one name (`anim.rs::Clock::name`)."""
+    path = getattr(sub, "module_file", None)
+    name = f"{_picks.plain(sub.name)}.{param}"
+    return f"{os.path.splitext(os.path.basename(path))[0]}.{name}" if path else name
+
+
+def own_clocks(sub: A.ShapeDef) -> List[str]:
+    """The params that `sub` animates, without the lines that drive a joint directly."""
+    params = {s.name for s in sub.body if isinstance(s, A.ParamStmt)}
+    return [s.name for s in sub.body if isinstance(s, A.AnimateStmt)
+            and s.name in params and animated_joint(sub, s.name) is None]
+
+
+def _clocks_behind(sub: A.ShapeDef, name: str, clock_of: Dict[str, str]) -> set:
+    """The clocks that the param `name` follows: its own, or those of the params that its
+    default reads."""
+    if name in clock_of:
+        return {clock_of[name]}
+    p = next((s for s in sub.body if isinstance(s, A.ParamStmt) and s.name == name), None)
+    reads = default_reads(sub, p) if clock_of and p is not None and p.default is not None else ()
+    return {clock_of[n] for n in reads if n in clock_of}
+
+
+def _note_clocks(sub: A.ShapeDef, clock_of: Dict[str, str], program, base_dir) -> None:
+    new = {p: c for p, c in clock_of.items() if c not in CLOCKS}
+    if not new:
+        return
+    metas, mats = shape_params(sub, program, base_dir), material_drivers(sub, program, base_dir)
+    for a in shape_animations(sub, program, base_dir):
+        if a["name"] in new:
+            CLOCKS.setdefault(new[a["name"]], []).append(
+                {**metas.get(a["name"], {}), **a, "name": new[a["name"]], "paints": a["name"] in mats})
+
+
+def _clip_clocks(sub: A.ShapeDef, clock_of: Dict[str, str]):
+    """`(clock, path of the clip)` of the lines in a clip that move a param of `sub`."""
+    return [(clock_of[s.name], (s.clip,)) for s in sub.body
+            if isinstance(s, A.AnimateStmt) and s.clip and s.name in clock_of]
+
+
+def assembly_clocks(sd: A.ShapeDef, program=None, base_dir=None) -> List[dict]:
+    """The CLOCKS of the assembly: a param that the shape of an instance animates, where the
+    call gives it no value (`anim.rs::Clock`). `[{name, targets, paints, …channel meta}]`.
+
+    The `animate` line belongs to the shape, so all copies that leave the param out show one
+    motion, and the clock is ONE channel at each depth. An evaluation takes its value by its
+    name, as for a param of `sd`. `targets` are the joints that it moves, and `paints` says
+    that a material of the shape reads it. A line in a clip has the path of its clip, and
+    `clips.one_home_for_each_clock` refuses two instances of such a shape."""
+    global CLOCKS
+    outer, CLOCKS = CLOCKS, {}
+    try:
+        graph = _full_assembly_graph(sd, {}, program, base_dir)
+        found = [c for lines in CLOCKS.values() for c in lines]
+    finally:
+        CLOCKS = outer
+    lines = [c for c in found if not c.get("clip")]
+    for name, path in dict.fromkeys(graph.clip_clocks):
+        lines += [{**c, "clip": path} for c in found if c["name"] == name and c.get("clip") == path[-1:]]
+    return [{**c, "targets": [j["name"] for j in graph.assembly_joints if c["name"] in j.get("clocks", ())]}
+            for c in lines]
+
+
+def clock_channels(sd: A.ShapeDef, program=None, base_dir=None):
+    """`(coupled, material, geom)` of the clocks, in the form of `render.resolve_channels`."""
+    coupled, material, geom = [], [], []
+    for c in assembly_clocks(sd, program, base_dir):
+        name, targets, paints = c["name"], c.pop("targets"), c.pop("paints")
+        meta = {**c, "declared": True}
+        if targets:
+            coupled.append((name, meta, targets))
+        if paints:
+            material.append((name, meta))
+        if not targets and not paints:
+            geom.append((name, meta))
+    return coupled, material, geom
 
 
 def material_drivers(sd: A.ShapeDef, program=None, base_dir=None) -> set:
@@ -8657,60 +8789,6 @@ def material_drivers(sd: A.ShapeDef, program=None, base_dir=None) -> set:
         for m in (st.material, st.inside) if isinstance(st, A.FinishStmt) else ():
             if m is not None:
                 out |= (refgraph.ref_closure(sd, m, dm, fns) & params)
-    return out
-
-
-def assembly_material_animations(sd: A.ShapeDef, program=None,
-                                 base_dir=None) -> List[dict]:
-    """A sub-shape's OWN `animate` on a param that drives ONLY a material (no
-    joint DOF) — the material-channel counterpart of `assembly_animations`.
-    That walk finds a per-copy channel by reading the STAMP a JOINT carries; a
-    material-only channel never touches a joint (`beacon`'s `blink` in
-    cooling_towers is the exception that proves the rule: it drives a `slide`
-    DOF too, so the joint stamp already finds it). Without this walk such a
-    channel is invisible to `resolve_channels` — RESEARCH.md, the "nested
-    material-only animate" entry.
-
-    Structural (like `material_drivers`, which this calls per instance): walks
-    `part NAME = sub(...)` at every nesting depth via the SAME shape-reference
-    resolution the evaluator's `call()` uses (`Env._resolved_subshape_call`),
-    so it agrees with the checker on what counts as a shape reference — no
-    value-level `eval_assembly` pass, since a material expr has no DOF-style
-    value feedback to resolve (`assembly_drivers` needs values for exactly the
-    opposite reason: a coupled joint DOF is a runtime expression).
-
-    Returns [{name: "<instance>::…::param", mode, domain?, period?, ease?}],
-    namespaced like a joint channel through every nesting level. NOTE: as of
-    this writing `resolve_channels` cannot yet DRIVE a channel found only here
-    (TECH_DEBT.md, "nested material-channel animation") — it exists so the
-    render path can name the gap instead of rendering a silent no-op."""
-    return _assembly_material_animations(sd, program, base_dir, "", set())
-
-
-def _assembly_material_animations(sd: A.ShapeDef, program, base_dir,
-                                  prefix: str, seen: set) -> List[dict]:
-    if id(sd) in seen:                # a self-referential corpus asset must not spin
-        return []
-    seen = seen | {id(sd)}
-    env = Env(sd, {}, base_dir=base_dir, outer=_file_scope(program, base_dir))
-    out = []
-    for st in sd.body:
-        if not isinstance(st, A.PartStmt):
-            continue
-        resolved = env._resolved_subshape_call(st.expr)
-        if resolved is None:
-            continue
-        tgt, _named, _pos = resolved
-        sub, sprog, sbdir = tgt[0], tgt[1], tgt[2]
-        if sub is None:
-            continue
-        ns = f"{prefix}{st.name}::"
-        md = material_drivers(sub, sprog, sbdir)
-        for a in shape_animations(sub, sprog, sbdir):
-            if a["name"] in md:
-                out.append({"name": ns + a["name"],
-                           **{k: v for k, v in a.items() if k != "name"}})
-        out.extend(_assembly_material_animations(sub, sprog, sbdir, ns, seen))
     return out
 
 
@@ -8852,6 +8930,8 @@ def shape_animations(sd: A.ShapeDef, program=None, base_dir=None,
     for st in sd.body:
         if isinstance(st, A.AnimateStmt):
             entry = {"name": st.name, "mode": st.mode or ""}
+            if st.clip:
+                entry["clip"] = (st.clip,)
             dom_r = _domain_range(env, st.domain)
             if dom_r is not None:
                 k = rows[st.name]["dof_scale"] if st.name in rows else 1.0
@@ -8875,6 +8955,11 @@ def eval_ease(sd: A.ShapeDef, node, program=None, base_dir=None):
     """Evaluate an Ease expression to its callable [0,1]→ℝ (standalone helper)."""
     return Env(sd, {}, base_dir=base_dir,
                outer=_file_scope(program, base_dir)).eval_ease(node)
+
+
+def option_value(sd: A.ShapeDef, node, program=None, base_dir=None):
+    """The number of the option `node` of a param of `sd`."""
+    return Env(sd, {}, base_dir=base_dir, outer=_file_scope(program, base_dir)).eval(node)
 
 
 def shape_params(sd: A.ShapeDef, program=None, base_dir=None) -> Dict[str, dict]:
@@ -8940,18 +9025,19 @@ def build_manifest(sd: A.ShapeDef, params: Dict[str, float] = None,
     params = params or {}
     _, joints, _ = eval_assembly(sd, params, program, base_dir)
     drivers = assembly_drivers(sd, params, program, base_dir)
-    elabel = {st.name: _ease_label(st.ease)
-              for st in sd.body if isinstance(st, A.AnimateStmt)}
+    lines = [st for st in sd.body if isinstance(st, A.AnimateStmt)]
     channels = []
-    for a in shape_animations(sd, program, base_dir, joints):
+    for st, a in zip(lines, shape_animations(sd, program, base_dir, joints)):
         c = {"name": a["name"], "mode": a.get("mode", "")}
         if a.get("domain") is not None:
             c["domain"] = [float(x) for x in a["domain"]]
         if a.get("period") is not None:
             c["period"] = a["period"]
-        lbl = elabel.get(a["name"])
+        lbl = _ease_label(st.ease)
         if lbl:
             c["ease"] = lbl
+        if st.clip:
+            c["clip"] = st.clip
         channels.append(c)
 
     def _jrow(j):

@@ -237,6 +237,9 @@ impl ParseError {
         if let Some(message) = dof_value(e.location, toks) {
             return ParseError::Refused { span, message };
         }
+        if let Some(span) = clip_fault(e.location, toks, spans) {
+            return ParseError::Refused { span, message: crate::vocab::CLIP_SYNTAX.into() };
+        }
         if let Some(span) = cracks_missing(&e, toks, spans) {
             return ParseError::Refused { span, message: crate::vocab::BREAK_SYNTAX.into() };
         }
@@ -442,7 +445,10 @@ fn pipe_after_clause(e: &peg::error::ParseError<usize>, toks: &[Tok]) -> Option<
         .iter()
         .rposition(|t| matches!(t, Tok::Newline))
         .map_or(0, |i| i + 1);
-    let line = &toks[line_start..e.location];
+    let mut line = &toks[line_start..e.location];
+    if let [Tok::Name("clip"), Tok::Name(_), Tok::Op { op: Op::Eq, .. }, Tok::Op { op: Op::LBrace, .. }, rest @ ..] = line {
+        line = rest;
+    }
     if !matches!(line.first(), Some(Tok::Name("animate"))) {
         return None;
     }
@@ -474,6 +480,40 @@ const STMT_KW: &[&str] = &[
     "shape", "part", "anchor", "surface", "joint", "emit", "let", "fn", "import",
     "param", "where", "attach", "animate", "finish", "break", "emboss", "engrave",
 ];
+
+/// The failure is in the head of a `clip`, or in its block at something that is no `animate`
+/// line: the span of the word `clip`. A failure inside an `animate` line has a text of its own.
+fn clip_fault(at: usize, toks: &[Tok], spans: &[(u32, u32)]) -> Option<Span> {
+    let starts = |i: usize| i == 0 || matches!(toks[i - 1], Tok::Newline | Tok::Op { op: Op::LBrace, .. });
+    let brace = |i: usize| matches!(toks.get(i), Some(Tok::Op { op: Op::LBrace, .. }));
+    let clip = (0..=at.min(toks.len().checked_sub(1)?)).rev().find(|&i| {
+        starts(i)
+            && matches!(toks[i], Tok::Name("clip"))
+            && (matches!(toks.get(i + 1), Some(Tok::Name(_))) || brace(i + 1))
+    })?;
+    let (start, end) = spans[clip];
+    let span = Span { start, end };
+    let head = matches!(toks.get(clip + 1), Some(Tok::Name(_)))
+        && matches!(toks.get(clip + 2), Some(Tok::Op { op: Op::Eq, .. }))
+        && brace(clip + 3);
+    if !head {
+        return (at <= clip + 3).then_some(span);
+    }
+    let mut depth = 0;
+    let mut line = clip + 4;
+    for (i, tok) in toks.iter().enumerate().take(at).skip(clip + 3) {
+        match tok {
+            Tok::Op { op: Op::LBrace, .. } => depth += 1,
+            Tok::Op { op: Op::RBrace, .. } => depth -= 1,
+            Tok::Newline if depth == 1 => line = i + 1,
+            _ => {}
+        }
+        if depth == 0 {
+            return None;
+        }
+    }
+    (at < toks.len() && !matches!(toks[line], Tok::Name("animate"))).then_some(span)
+}
 
 /// The failure is in a statement that starts with `breakable`, or with a `break` that has no
 /// `with:`: the span of that word.
@@ -1402,7 +1442,7 @@ peg::parser! {
             / kw("reversed") { JointOpt::Reversed }
 
         rule dof() -> Dof =
-            n:name_t() op(Op::Eq) e:expr() { Dof::Coupled { name: n.to_string(), expr: e } }
+            n:name_t() op(Op::Eq) e:expr() { Dof::Coupled { name: n.to_string(), expr: e, picked: false } }
             / dof_param()
         rule dof_param() -> Dof =
             b:binding_ann() k:dof_extra(b.1.is_none())
@@ -1429,7 +1469,7 @@ peg::parser! {
                     AnimOpt::Ease(e) => ease = Some(e),
                     AnimOpt::Over(e) => domain = Some(e),
                 }}
-                StmtKind::Animate { name: name.to_string(), domain, mode, period, rate, ease }.spanned(span_of(spans, lo, hi))
+                StmtKind::Animate { name: name.to_string(), domain, mode, period, rate, ease, clip: None }.spanned(span_of(spans, lo, hi))
             }
         rule animate_domain() -> Expr =
             kw("over") r:range() { r }
@@ -1462,10 +1502,26 @@ peg::parser! {
             / part_stmt() / anchor_stmt() / surface_stmt()
             / joint_stmt() / attach_stmt() / finish_stmt() / break_stmt() / relief_stmt() / emit_stmt()
 
+        rule shape_item() -> Vec<Stmt> = clip_stmt() / s:shape_stmt() { vec![s] }
+
+        // `clip` is no reserved word. Its lines are statements of the body (`ast::Clip`).
+        rule clip_stmt() -> Vec<Stmt> =
+            lo:position!() kw("clip") name:name_t() op(Op::Eq) op(Op::LBrace) nls()
+            lines:(animate_stmt() ++ nl1()) nls() op(Op::RBrace) {
+                let clip = crate::ast::Clip { name: name.to_string(), at: span_of(spans, lo, lo + 1).start };
+                let mut lines = lines;
+                for st in &mut lines {
+                    if let StmtKind::Animate { clip: c, .. } = &mut st.kind {
+                        *c = Some(clip.clone());
+                    }
+                }
+                lines
+            }
+
         rule shape_def() -> Stmt =
             lo:position!() name:name_t() op(Op::Eq) kw("shape") op(Op::LBrace) nls()
-            body:(shape_stmt() ** nl1()) nls() op(Op::RBrace) hi:position!() {
-                StmtKind::Shape { name: name.to_string(), body: desugar_spins(body) }.spanned(span_of(spans, lo, hi))
+            body:(shape_item() ** nl1()) nls() op(Op::RBrace) hi:position!() {
+                StmtKind::Shape { name: name.to_string(), body: desugar_spins(body.concat()) }.spanned(span_of(spans, lo, hi))
             }
 
         rule toplevel() -> Stmt =
@@ -1660,6 +1716,7 @@ fn desugar_spins(mut body: Vec<Stmt>) -> Vec<Stmt> {
                         period: None,
                         rate: None,
                         ease: None,
+                        clip: None,
                     }
                     .spanned(Span { start: at, end: 0 }),
                 );

@@ -62,6 +62,25 @@ pub const MAX_COPIES: usize = 10_000;
 pub const ATTACH_AT: &str =
     "attach `at:` takes a `(u, v)` pair; for the center of the face write `at:(0.5, 0.5)`";
 
+/// `I-SEAT-TANGENT`: `to:` is a frame that a curved face gave (`vocab.py::SEAT_TANGENT`).
+pub fn seat_tangent(fix: &str) -> String {
+    format!(
+        "`to:` is a frame that `@` took from a curved face. A frame names no host, so the part does not \
+         sink into the face: it touches at one line or one point, and its rim stands off. To seat the rim \
+         on the face, write {fix} (--no-improve to silence.)"
+    )
+}
+
+/// `I-SEAT-TANGENT` for a joint (`vocab.py::SEAT_TANGENT_JOINT`).
+pub fn seat_tangent_joint(host: &str, at: &str, host_decl: &str) -> String {
+    format!(
+        "a joint seats on a frame, so the part does not sink into this curved face: it touches at one line \
+         or one point, and its rim stands off. For a rim on the face, make a fixed foot, \
+         `attach foot to: {host} at: {at} by: (planar(normal: (0, 0, -1)) on foot)`{host_decl}, and put this \
+         joint on its other face, `to: ((planar(normal: (0, 0, 1)) on foot) @ center)` (--no-improve to silence.)"
+    )
+}
+
 /// The most definitions that one evaluation is inside at one time: a `let`, a `param`, a
 /// `part`, the body of a `fn` and an instance each count as one. The reference holds the
 /// same value (`vocab.MAX_NESTED`). The deepest corpus program has fewer than 20.
@@ -140,6 +159,52 @@ pub(crate) fn break_names(target: &crate::ast::Expr, parts: &[&str]) -> Option<V
 }
 
 /// The texts of the errors of `break` (`vocab.py`).
+pub(crate) const CLIP_SYNTAX: &str = "a clip is `clip NAME = { … }`, with one `animate` on each line: \
+     `clip wave = { animate swing once period: 2 }`";
+/// The names in a GLB of the motion outside each clip. A clip of the program has none of them.
+pub(crate) const CLIP_NAMES: [&str; 4] = ["loop", "once", "material", "material_once"];
+pub(crate) fn clip_name_error(name: &str) -> String {
+    format!(
+        "the name `{name}` belongs to the motion outside each clip in the exported file. Give \
+         this clip another name"
+    )
+}
+pub(crate) fn clip_again(name: &str) -> String {
+    format!("two clips have the name `{name}`. Put their lines in one block, or rename one of them")
+}
+/// A line of a clip, and a line outside each clip that moves the same thing.
+pub(crate) fn clip_and_outside(name: &str, clip: &str, other: &str, what: &str) -> String {
+    format!(
+        "animate '{name}' in the clip `{clip}` moves {what}, and the line `animate {other}` outside \
+         the clips moves it too. A player runs the lines outside under each clip, so it would get two \
+         motions. Put that line in each clip that needs it, or remove it"
+    )
+}
+/// Two clips of the assembly whose names in the file are equal. A path is the instances from the
+/// root and the clip.
+pub(crate) fn clip_twice(name: &str, a: &[String], b: &[String]) -> String {
+    let of = |p: &[String]| match p {
+        [inst @ .., clip] if !inst.is_empty() => format!("the clip `{clip}` of the instance `{}`", inst.join(".")),
+        _ => format!("the clip `{name}` of this shape"),
+    };
+    format!("E-NAME: two clips get the name `{name}` in the file: {} and {}. Rename one of them", of(a), of(b))
+}
+/// A clip of each of two instances moves one param of their shape (`vocab.py::clip_of_two`).
+pub(crate) fn clip_of_two(clock: &str, a: &[String], b: &[String]) -> String {
+    let mut names = clock.rsplit('.');
+    let (param, shape) = (names.next().unwrap_or(clock), names.next().unwrap_or(clock));
+    let of = |p: &[String]| match p {
+        [inst @ .., clip] => format!("the clip `{clip}` of `{}`", inst.join(".")),
+        [] => String::new(),
+    };
+    format!(
+        "E-ANIM: {} and {} move `{param}`, a param of the shape `{shape}`. All instances of a shape share \
+         such a motion, so a player cannot run one of the two clips alone. Give the param in the call, \
+         `{shape}({param}: q)` with a param `q` of this shape, and put `animate q` in a clip here",
+        of(a),
+        of(b)
+    )
+}
 pub(crate) const BREAK_SYNTAX: &str =
     "a `break` names its parts and its cracks: `break crate with: fracture(count: 20, seed: 3)`";
 pub(crate) const BREAK_FORM: &str = "a `break` takes parts of this shape and its cracks: \

@@ -55,8 +55,11 @@ finish pin with: orange
 animate b pingpong period: 2
 ```
 
+- **A shape plays its own `animate` in each copy.** A copy that gets the `param` from the call follows the call:
+  `gun(flex: 0.5)` stands still, and `gun(flex: q)` follows `q`.
 - `over 0.2..0.8` plays only a piece of the range, in the same unit as the range.
 - **Choose periods that divide the longest one**: 6, 3 and 1.5 seconds. Then the exported clip is short and closes.
+- To play motions apart, put them in named clips: `clip open = { animate lid once period: 1 }`. See [Clips](../export/clips.md).
 - `once` goes to a clip of its own in the GLB:
 
 ```aitna warns I-ANIM-ONCE
@@ -68,6 +71,7 @@ See also: [Soft, snappy, bouncy](easing.md).
 ## Mistakes
 
 ```aitna wrong
-animate turn loop  # W-ANIM-PERIOD: give a time, `period: 2`
+animate raise pingpong  # W-ANIM-PERIOD: give a time, `period: 2`
+animate turn loop period: 1  # E-ANIM: `turn` has an `animate` already, so remove one of the two lines
 animate base loop period: 1  # E-NAME: the name of a joint, its movement or a `param`, not of a part
 ```

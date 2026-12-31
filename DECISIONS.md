@@ -6838,6 +6838,33 @@ accepted them, and only the export stopped.
 - **One mistake has one message.** A part whose value has an error of its own gets no second one.
 - `surface` and `finish` with a group of numbers stay with `agent-plans/2026-08-16-value-returning-map.md`.
 
+## A clip is a block, and one clip plays at a time (RULED by the user, 2026-12-31)
+
+`clip NAME = { animate … }` names the motions that play together. Operational semantics §9.3.1 has the rules.
+
+- **Why the program names its clips.** Before, only `--clip` did, an option of one command. So the review played all motions
+  at once, and it reported a clash for two arms that no motion moves together. Authors put factors in their formulas to switch
+  one motion off while another one plays. The review and the export now read one list of clips.
+- **Why a block and not a list.** Four cold authors once wrote `clip walk: gait, bob`, a list of channels. In a list a joint has
+  one `animate`, so it has one timing in all clips: "close, then lift" and "lower, then open" have no spelling. In a block each clip has
+  its own range, period and curve. In round r59, three of four authors with no hint wrote a block.
+- **A joint that a clip does not name is at rest.** It is the rest-hold that `--clip` always had ("Animation export: N keys always").
+  A player can then go from any clip to any other one, and no joint keeps a pose. `ide/test/clips-player.mjs` plays the 25 pairs of
+  `clip_probe` in three.js.
+- **One `once` line makes the clip play one time,** and a line that repeats runs until it ends. With the common period of all lines,
+  a wave of 2 s with a breath of 4 s would play the wave two times.
+- **A joint does not move in a clip and outside the clips.** A player starts `loop` with each clip, so such a joint would get two motions.
+  The error can become a rule later. A rule cannot become an error.
+- **`gripper__grab` is the clip of an instance,** and the copies of one layout share it. Nobody named the copies apart. The merge of draws has
+  the same rule.
+- **`clip` is no reserved word.** A part can be a clip. The statement needs a name after the word, so the two are never mixed up.
+- **The body stays flat in the AST.** Each line of the block is an `animate` statement with the name of its clip. The readers of
+  the `animate` lines, about thirty in each kernel, see the lines with no change.
+
+- **A clip that moves a `param` of an instance needs one instance.** A param that a shape animates has one value for all its instances
+  (`anim.rs::Clock`), so `left__grab` would close the right gripper too. The build refuses two such instances, and names the repair:
+  give each its own param. A motion that nobody asked for is worse than an error, and an error can become a rule later.
+
 ## An export merges the copies inside a named part (RULED 2026-12-31)
 
 `aitna export glb` gives an engine few draws. `--merge parts|all|none` says how far, and `parts` is the default. This replaces the
@@ -6918,6 +6945,50 @@ The ruling: a fraction in `seed:` is a static error, "the same way it does for c
 - **It is the count rule, and not a second one.** `vocab.WHOLE_ARGS` has the three heads that read `seed:`, and one check reads the table.
 - **For a param, the text names the sort first.** `floor(r)` of a share is 0 at each value but the last, so it is legal and does not help.
 - `hash(i, k)` and `rand(lo, hi, i, k)` stay as they are. Their arguments are inputs of a hash and have no slot `seed:`.
+
+## A finish names its part by the id of the part (RULED 2026-12-31)
+
+The user: "yes to both, use the better rule for joint limits" (AF-431, AF-433).
+
+- **`finishes` follows `parts`, and not the other way.** For a shape inside a shape the finish had `arm::stud::dome` and the part
+  `arm::stud__dome`. The id of a part is what each reader holds, and this side moved 11 lines in 2 goldens.
+- **The compile writes it at its end,** in one place in each kernel, from the list of the parts. The migration of an older wire uses the
+  same function.
+
+## A joint that a formula drives has its exact range (RULED 2026-12-31)
+
+- **The range is exact, or it is `null`.** A reader takes `domain` as a limit. A bound that is wider than the range would show a slider
+  that moves a part to a place where the program never puts it. Interval arithmetic gives such a bound for `a - a`.
+- **The rule is a rule for two parts of a formula,** and not two rules. Parts that share no param combine exactly. Parts that share a
+  param combine exactly when the param moves the result in one direction through both. It covers "each param occurs one time" and "the
+  formula is monotone in each param".
+- **A function that jumps has no range.** The values of `floor(3 * a)` have gaps, and the end of `mod(a, 1)` is not reached.
+- **A migration leaves `null`.** The wire has no formula, so an older file cannot give the range.
+- `cyclic` reads the declared range alone, as before.
+- The proof is `aitna.test_dof_range`: over a grid of the params no value is outside, and both ends are reached, for a table and for
+  random formulas. The Rust test reads the table and wants the same bits.
+- **One range for all builds of a shape.** The options of a pick are in the program before the evaluator reads it, so a formula
+  that read `tint.y` had the range of the current option, and the wire called it exact. `picks.py` and `picks.rs` now mark a joint
+  whose formula reads a pick, and it has no range. The tests hold the law and not the cases: `domain` is equal with each option and
+  at the ends of each param, and it holds `rest`.
+
+## Paint by direction takes a curved face whole (RULED 2026-12-31)
+
+The user: "paint by direction towards the cylinder wall should probably just select the whole cylinder wall. [...] it's meant to be an
+exact denotation, and [...] segments of a cylinder wall are a precision issue, not actually something that the language specifically
+refers to" (AF-311).
+
+- **`finish (faces(s, normal: n))` names faces of the shape.** A flat face looks along its normal, within 33°. A curved face is one face
+  and is taken whole when it looks along `n` somewhere, within the same 33°. So on a block with a bore, a side takes the wall of the
+  bore too, because a part of that wall looks the same way. Before, it took a strip of it.
+- **A touch at a seam does not count.** A rounded edge looks along +Z only where it meets the top. There the face along +Z is the top, so
+  paint on the top does not run over the rounded edges. A direction that is a little off +Z lies inside one rounded edge and takes it.
+- **What one curved face is:** the facets that one operand made, joined where the exact normal goes on. The band of a `bevel` or a
+  `round` along an edge is a face, a smooth rim has one band, and each corner of a `round` is a face. Without that, the twelve edges of
+  a rounded cube are one face, and paint on one edge paints all of them.
+- **A hull of curves and a soft blend** have no exact normals, so there each facet is still judged by itself.
+- **Open:** as geometry (`map`, `∂`), `normal:` takes flat faces only, and a curved wall is an error. The same principle can give the whole
+  wall there too.
 
 ## A mark wears with the paint below it (RULED 2026-12-31)
 

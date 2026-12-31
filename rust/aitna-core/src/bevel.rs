@@ -193,6 +193,11 @@ pub fn bevel(
     Ok(cut(m, width, segments, flat, sel, ends, owners, false)?.unwrap_or_else(|| m.clone()))
 }
 
+/// A cut must leave a closed solid closed, or no boolean and no fill of it is right.
+const OPENED: &str = "a `bevel` or a `round` cannot close the solid again after this cut: its \
+     corners do not fit. Make the `radius:` smaller, or select the edges with `edges(…)` and \
+     leave out the ones at that corner";
+
 /// [`bevel`]. With `whole_width`, `None` when the solid has no room for the width.
 #[allow(clippy::too_many_arguments)]
 fn cut(
@@ -894,20 +899,11 @@ fn cut(
         if lp.len() < 3 {
             continue;
         }
-        let mut nsum = [0.0, 0.0, 0.0];
-        for (n, _) in &planes {
-            nsum = add(nsum, *n);
-        }
-        let mut newell = [0.0, 0.0, 0.0];
-        for k in 0..lp.len() {
-            newell = add(
-                newell,
-                cross(out.pos[lp[k] as usize], out.pos[lp[(k + 1) % lp.len()] as usize]),
-            );
-        }
-        if dot(newell, nsum) < 0.0 {
-            lp.reverse();
-        }
+        // The walk goes from region to region over the NEXT edge of each corner, so it goes
+        // round the vertex clockwise, seen from outside, and the face that fills the hole goes
+        // the other way. The mean normal of the regions does not say it: where ONE cut ends at
+        // a corner that sticks out, that face looks against it (AF-469).
+        lp.reverse();
         if let Some(o) = owners {
             claims.push((out.tris.len(), o.made(round_v[&v].iter().copied())));
         }
@@ -939,7 +935,7 @@ fn cut(
     // solid's inner skin has to stay wound INWARD so that it subtracts. Every
     // face this module emits is already wound explicitly: a region's triangles
     // inherit the input's winding through the substitution, and the strips and
-    // the corner fills take their side from the region normals. The whole
+    // the corner fills take their side from the walk around the vertex. The whole
     // corpus grades identically either way, so this is an invariant held on
     // purpose rather than a measured fix; `scan_pylon_cluster::dish` is a
     // shelled solid whose cavity survives the bevel unchanged.
@@ -957,7 +953,10 @@ fn cut(
     if let Some(joined) = drop_noise_edges(&out, true).filter(|j| is_closed(j) || !is_closed(&out)) {
         out = joined;
     }
-    Ok((!whole_width || !is_closed(whole) || is_closed(&out)).then_some(out))
+    if is_closed(whole) && !is_closed(&out) {
+        return if whole_width { Ok(None) } else { Err(OPENED.into()) };
+    }
+    Ok(Some(out))
 }
 
 /// True when each edge of `m` has one triangle on each side.

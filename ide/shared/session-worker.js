@@ -4,6 +4,8 @@
  * `src/view/viewer-worker.js` give it their own wasm bundle. The header of the first lists the
  * messages.
  */
+import { shownChannels } from "./clips.js";
+
 // The advisories of a review: the error of each part, and the notes of the realizer.
 function advisoriesOf(review) {
   const advisories = review.parts.filter((p) => p.error).map((p) => ({
@@ -18,6 +20,16 @@ function advisoriesOf(review) {
   // key `main.js` reads) and keep `channel`, which only the realizer sets.
   for (const a of review.advisories || []) advisories.push(noteRow(a));
   return advisories;
+}
+
+// The wire of the asset has the channels of the outermost shape. A copy of a shape that moves by
+// itself has channels too (`copies`), and a view plays them all in the same way.
+export function withCopies(reply) {
+  if (!reply?.copies) return reply;
+  const { copies, ...value } = reply;
+  const { asset } = value;
+  return { ...value, asset: { ...asset, channels: [...asset.channels, ...copies.channels],
+    params: { ...asset.params, ...copies.params } } };
 }
 
 const noteRow = (a) => ({
@@ -277,7 +289,9 @@ export function serve(load, more = () => null) {
         self.postMessage({ id, ok: false, error: value.error });
         return;
       }
-      self.postMessage({ id, ok: true, value });
+      const shown = withCopies(value);
+      if (shown?.asset?.channels) shown.asset.channels = shownChannels(shown.asset);
+      self.postMessage({ id, ok: true, value: shown });
     } catch (e) {
       const text = (e && e.message) || String(e);
       // A trap stops the module in the middle of a call: its stack pointer and its borrows
