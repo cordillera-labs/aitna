@@ -192,6 +192,26 @@ test("a number that the viewport cannot write waits for the build", () => {
   assert.equal(sliders.shown, false);
 });
 
+test("the link names the materials that it paints, while the screen has the newest numbers", () => {
+  const { state, sliders } = ide({ joints: [], program: { ...link().program, outputs: [0] },
+    materials: { paint: { pbr: [], constants: [[0, 0, 0]] } } });
+  assert.deepEqual(sliders.painted, ["paint"]);
+  state.overrides = { p: 2 };
+  assert.equal(sliders.painted, null, "the next frame writes it");
+  sliders.change();
+  assert.equal(sliders.frame(), true);
+  assert.equal(sliders.frame(), false);
+  assert.deepEqual(sliders.painted, ["paint"]);
+  sliders.built({ p: 2 });
+  assert.deepEqual(sliders.painted, ["paint"], "the build has the same numbers");
+  state.refuse = true;
+  state.overrides = { p: 3 };
+  sliders.change();
+  assert.equal(sliders.frame(), false);
+  assert.equal(sliders.painted, null, "the viewport refused it");
+  assert.equal(ide().sliders.painted, null, "a slider of this link moves a joint too");
+});
+
 // ---- the viewport ----------------------------------------------------------------
 
 async function painted() {
@@ -203,7 +223,7 @@ async function painted() {
   data.set(new Uint8Array(pos.buffer), 0);
   data.set(new Uint8Array(normal.buffer), 36);
   data.set(new Uint8Array(new Uint32Array([0, 1, 2]).buffer), 72);
-  const snapshot = { data, manifest: { aitna_three: 3, shape: "m", kernels: "", textures: [],
+  const snapshot = { data, manifest: { aitna_three: 4, shape: "m", kernels: "", textures: [],
     materials: { paint: material },
     parts: [{ id: "m::a", name: "m__a", materials: ["paint"], geometry: { key: "g", vertices: 3,
       indices: 3, index: 72, groups: [{ start: 0, count: 3, material: 0 }],

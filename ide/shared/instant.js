@@ -28,6 +28,7 @@ export class InstantSliders {
   #waits = false;
   #shown = false;
   #ahead = false;      // the screen shows numbers that no build gave
+  #written = null;     // the values whose numbers the screen has, after `show`
   /** The search for the link that runs now, or `null`. */
   searching = null;
 
@@ -55,6 +56,16 @@ export class InstantSliders {
   /** The names of the instant sliders. */
   get sliders() { return this.holds ? this.#link.sliders : new Set(); }
 
+  /**
+   * The names of the materials that the link writes, when they are ALL that differs on screen since the link is here.
+   * `null` when a slider also moves a joint, or when the screen does not have the numbers of the newest values.
+   */
+  get painted() {
+    return this.holds && !this.#link.joints.length && this.#written === this.#now() ? Object.keys(this.#link.materials) : null;
+  }
+
+  #now() { return JSON.stringify([...this.#link.sliders].map((n) => this.#value(n))); }
+
   /** Does the link follow this channel? */
   follows(channel) { return !!this.#link?.channels.has(channel) && this.holds; }
 
@@ -64,6 +75,7 @@ export class InstantSliders {
     this.#link = link ? new SliderLink(link) : null;
     this.#key = this.#link && this.#keyOf(this.#link);
     this.#waits = !!this.#link;
+    this.#written = null;
     this.#view.changed();
   }
 
@@ -90,15 +102,17 @@ export class InstantSliders {
     this.#waits = !same;
   }
 
-  /** Call this one time for each frame, before the pose. */
+  /** Call this one time for each frame, before the pose. Answers true when it wrote new numbers. */
   frame() {
-    if (!this.#waits) return;
+    if (!this.#waits) return false;
     this.#waits = false;
-    if (!this.holds) { this.#drop(); return; }
+    if (!this.holds) { this.#drop(); return false; }
     const next = this.#link.at((n) => this.#value(n), this.#view.tracks());
     // No program here: the model waits for the build, and it says that it is stale.
-    if (!next || !this.#view.show(next)) this.#shown = false;
-    else this.#ahead ||= this.#shown;
+    if (!next || !this.#view.show(next)) { this.#shown = false; return false; }
+    this.#ahead ||= this.#shown;
+    this.#written = this.#now();
+    return true;
   }
 
   #leave() {
