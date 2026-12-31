@@ -278,25 +278,51 @@ class Reader:
         self.eps = 1e-9 + MATCH_REL * scale
         self.tree = _tree(patches)
 
-    def find(self, x, f, poly):
+    def find(self, x, f, poly, turn=1e-3, eps=None):
         """The index of the patch that holds the point `x` of a face with normal `f` and
-        corners `poly`, and the weights of `x` in it; or None."""
-        best = None
-        for j in _near(self.tree, x, self.eps):
+        corners `poly`, and the weights of `x` in it; or None. `1 − cos` of the angle between the
+        two normals is at most `turn`, and the patch is at most `eps` away."""
+        best, eps = None, eps or self.eps
+        for j in _near(self.tree, x, eps):
             p, g = self.patches[j][0], self.facets[j]
             off = 0.0 if f == _ZERO else 1.0 - abs(dot(f, g))
-            if off > 1e-3:
+            if off > turn:
                 continue
             fit = max(abs(dot(sub(q, p[0]), g)) for q in poly)
-            if fit > self.eps:
+            if fit > eps:
                 continue
             d, b = _nearest(p, x)
-            if d > self.eps:
+            if d > eps:
                 continue
-            key = (max(d, fit) / self.eps + 1e3 * off, j)
+            key = (max(d, fit) / eps + 1e3 * off, j)
             if best is None or key < best[0]:
                 best = (key, b)
         return (best[0][1], best[1]) if best else None
+
+    def one_wall(self, ends, f, g):
+        """Do two flat faces, each `(normal, outline)`, lie on one smooth surface along their
+        common line `ends`? (`shade.rs::Reader::one_wall`)"""
+        def on_face(x, n, poly):
+            # a boolean can leave a face so thin that its own normal is some degrees off
+            return self.find(x, n, [x]) or self.find(x, n, poly, 0.034, 10.0 * self.eps)
+
+        def normal(x, n, poly):
+            got = on_face(x, n, poly)
+            return self._eval(*got, n) if got else n
+
+        def agree(a, b):
+            return dot(a, b) > 0.0 and length(cross(a, b)) < SMOOTH_SIN
+        if all(agree(normal(x, *f), normal(x, *g)) for x in ends):
+            return True
+        mid = muls(add(*ends), 0.5)
+        j, k = on_face(mid, *f), on_face(mid, *g)
+        if j is None or k is None:
+            return False
+        p, q = self.patches[j[0]], self.patches[k[0]]
+        shared = [(a, b) for a in range(3) for b in range(3)
+                  if length(sub(p[0][a], q[0][b])) <= self.eps]
+        return len(shared) >= 2 and any(
+            agree(_on_side(p[1][a], f[0]), _on_side(q[1][b], g[0])) for a, b in shared)
 
     def _eval(self, j, b, f):
         n = self.patches[j][1]
@@ -454,11 +480,12 @@ def offset_field(field, src, out_co):
     return out
 
 
-def bevel_field(field, src, dst, segs, flat=False):
+def bevel_field(field, src, dst, segs, flat=False, cut=None):
     """The field of a bevel (`shade.rs::bevel_field` states the rules). Blender's bevel
     does not say which faces it made, so a face of the result that lies in a face of the
     source is a source face, pulled in, and each other face is new. `src` and `dst` are
-    `(co, idx)`."""
+    `(co, idx)`. `cut` is the `sheet.Cut` that made `dst`, when it is not from Blender: it
+    knows its faces."""
     out = NormalField()
     out.patches = list(field.patches)
     flat = flat or segs == 1
@@ -471,11 +498,13 @@ def bevel_field(field, src, dst, segs, flat=False):
     polys = [[dco[i] for i in p] for p in didx]
     geo = [face_normal(p) for p in polys]
     is_old = []
-    for p, f in zip(polys, geo):
+    for p, f in zip(polys, geo) if cut is None else ():
         i, j, k = split(p)[0]
         t = [p[i], p[j], p[k]]
         c = muls(add(add(t[0], t[1]), t[2]), 1.0 / 3.0)
         is_old.append(source.find(c, face_normal(t), t) is not None)
+    if cut is not None:
+        is_old = [kind == "face" for kind, _ in cut.made]
     smooth = smooth_faces([p for p, o in zip(polys, is_old) if o], field)
     thin, pulled = 1e-6 * scale_of(dco), Reader(field.patches, scale_of(dco))
     corner, it = {}, iter(smooth)            # (face, vertex) -> source normal
@@ -510,7 +539,7 @@ def bevel_field(field, src, dst, segs, flat=False):
                 by_edge.setdefault((min(v, w), max(v, w)), []).append(fi)
     key = lambda a, b: (min(a, b), max(a, b))
     strips, taken = [], set()
-    for (v, w), g0 in side_of.items():
+    for (v, w), g0 in side_of.items() if cut is None else ():
         chain, a, b, rows = [], v, w, [(v, w)]
         while True:
             nxt = [f for f in by_edge.get(key(a, b), ())
@@ -536,8 +565,19 @@ def bevel_field(field, src, dst, segs, flat=False):
                     at[rows[k][e]] = at[rows[k + 1][e]] = _between(
                         corner[g0, x], corner[g1, y], t)
                 out.push_poly(polys[fi], [at[x] for x in didx[fi]], "strip")
+        for rows, (ra, rb), n0, n1 in cut.bands if cut is not None else ():
+            def best(v, f):
+                return max(old_at.get(v, (f,)), key=lambda q: dot(q, f))
+            for k, row in enumerate(rows):
+                t = (k + 0.5) / len(rows)
+                na, nb = (unit(_between(best(r[0], n0), best(r[-1], n1), t)) for r in (ra, rb))
+                for fi, at in row:               # `at` goes from `rb` to `ra`
+                    at = at or [float(v in (ra[k], ra[k + 1])) for v in didx[fi]]
+                    out.push_poly(polys[fi], [add(muls(nb, 1.0 - x), muls(na, x)) for x in at], "strip")
         return out                           # the corner faces of a chamfer are flat
     way = {}
+    for rows, (ra, rb), _, _ in cut.bands if cut is not None else ():
+        way.update({fi: unit(sub(dco[rb[0]], dco[ra[0]])) for row in rows for fi, _ in row})
     for chain, (v, w, _, _), _, _, _ in strips:
         way.update(dict.fromkeys(chain, unit(sub(dco[w], dco[v]))))
     fan = {}

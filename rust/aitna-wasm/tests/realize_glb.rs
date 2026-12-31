@@ -1544,7 +1544,7 @@ fn temp_dir(tag: &str) -> PathBuf {
 /// Realize a source that reads files: the native entry resolves a path image
 /// against the directory of `path`.
 fn realize_native(src: &str, path: &std::path::Path) -> (Glb, Value) {
-    let out = aitna_wasm::realize_glb_native(src, path.to_str().unwrap(), "", None, None, None, None);
+    let out = aitna_wasm::realize_glb_native(src, path.to_str().unwrap(), "", None, None, None, None, Default::default());
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     (parse_glb(&out.glb()), review)
 }
@@ -1738,7 +1738,7 @@ fn glass_reaches_the_glb_for_every_target() {
         );
         let path = dir.join("g.aitna");
         let target = Some(target.to_string());
-        let out = aitna_wasm::realize_glb_native(&src, path.to_str().unwrap(), "", None, target, None, None);
+        let out = aitna_wasm::realize_glb_native(&src, path.to_str().unwrap(), "", None, target, None, None, Default::default());
         parse_glb(&out.glb())
     };
     for target in aitna_core::profile::names() {
@@ -2147,7 +2147,7 @@ fn solid_value(tree: &Value, p: [f64; 3], lo: [f64; 3], span: [f64; 3]) -> [f64;
         &aitna_core::texbake::Sample {
             uv: [0.0; 2],
             puv: [0.0; 2],
-            solid: Some(aitna_core::texbake::SolidAt { p, lo, span, n: [0.0; 3] }),
+            solid: Some(aitna_core::texbake::SolidAt { p, lo, span, n: [0.0; 3], mark: false }),
         },
     )
 }
@@ -2534,7 +2534,7 @@ fn equal_corners_of_a_textured_part_are_one_vertex() {
 #[test]
 fn a_part_that_the_compile_drops_is_in_the_review() {
     let src = corpus("eval__programs__parts_drawer.aitna");
-    let out = aitna_wasm::realize_glb_native(&src, "parts_drawer.aitna", "", None, None, None, None);
+    let out = aitna_wasm::realize_glb_native(&src, "parts_drawer.aitna", "", None, None, None, None, Default::default());
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     let lost: Vec<&str> = review["parts"]
         .as_array()

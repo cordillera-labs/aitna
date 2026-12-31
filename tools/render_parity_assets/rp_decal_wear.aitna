@@ -1,0 +1,20 @@
+# Render-parity probe: a mark wears with the paint below it (AF-462). One texture with a `frame:` is the mask of
+# the paint and the `alpha:` of the mark, so the bare metal goes through the edge of the mark with no step. The
+# parts are moved and turned, one mark is on a flat face and one on a round wall, and on the plate the colour of the
+# mark also has a pattern of its own footprint.
+let grain: Frame = frame(origin: (0.2, 0.1, 0), normal: (0.3, 0.2, 1))
+let wear: Texture = smoothstep(pattern(noise, pitch: 0.09, frame: grain), 0.5, 0.56)
+let metal: Vec = (0.45, 0.45, 0.47)
+let painted: Material = material(base_colour: mix((0.05, 0.15, 0.4), metal, mask: wear), roughness: 0.6)
+let yellow: Vec = (0.8, 0.6, 0.05)
+let dirty: Texture = mix(yellow, (0.3, 0.2, 0.05), mask: smoothstep(pattern(noise, pitch: 0.06), 0.45, 0.6))
+rp_decal_wear = shape {
+  part plate = box((-0.3, -0.2, 0), (0.3, 0.2, 0.05)) |> rotz(0.05◌) |> move((0.5, 0.2, 0.1))
+  part drum = cyl(0.16, 0.4) |> rotx(0.25◌) |> move((-0.1, 0.2, 0.2))
+  surface tag = ngon(6, 0.15) on (planar(normal: (0, 0, 1)) on plate) @ center
+  surface band = quad(0.24, 0.2) on (cylindrical on drum) @ (75%, 50%)
+  finish plate with: painted
+  finish drum with: painted
+  finish tag with: material(base_colour: dirty, alpha: 1 - wear, roughness: 0.6)
+  finish band with: material(base_colour: yellow, alpha: 1 - wear, roughness: 0.4)
+}

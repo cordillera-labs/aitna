@@ -102,7 +102,7 @@ async function load(compiled) {
   return mod;
 }
 
-function realize(mod, { source, path, params, overlays, target, keys, size }) {
+function realize(mod, { source, path, params, overlays, target, keys, size, quality, merge }) {
   const out = mod.realize_glb_with_overlays(
     source,
     path,
@@ -112,6 +112,8 @@ function realize(mod, { source, path, params, overlays, target, keys, size }) {
     target || "generic",
     keys ? JSON.stringify(keys) : undefined,
     size || undefined,     // texture_size — none is the automatic size of the target
+    quality,               // the mesh: "low", "standard" or "high"; none is "standard"
+    merge,                 // the draws: "parts", "all" or "none"; undefined adds no merge to the review
   );
   return realizeReply(out);
 }

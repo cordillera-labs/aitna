@@ -99,6 +99,8 @@ This Part is first, because each later Part can break an import.
 
 ### Part 2 — A quality setting
 
+The design with its measurements is [2026-12-31-export-quality.md](2026-12-31-export-quality.md).
+
 **One error, not many counts.** The realizer takes one length `ε`: the largest
 distance between the exact curve and its chord. An arc of radius `r` and angle `θ`
 then needs `n = ⌈θ / (2·acos(1 − ε/r))⌉` segments. A tyre gets many segments and a

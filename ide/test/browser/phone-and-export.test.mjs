@@ -397,3 +397,75 @@ test("a game-engine target bakes smaller textures, and the visitor's size wins",
   await page.waitForFunction(() => document.getElementById("texture-size-select").value === "512"
     && document.getElementById("mobile-texture-size-select").value === "512");
 });
+
+test("the quality of an export changes its triangles, and names a part that keeps standard", { timeout: 240_000 }, async (t) => {
+  const page = await harness.newPage(t);
+  // at `low` the bar gets the 12 sides of the nut, in the same planes, and the two would flicker
+  const src = `nuts = shape {
+  part base = box((-0.4, -0.4, -0.1), (0.4, 0.4, 0))
+  part post = cyl(0.01, 0.1) |> move((0.2, 0, 0.1))
+  part nut = prism(12, 0.005, 0.02) |> move((0, 0, 0.1))
+  part bar = cyl(0.005, 0.02) |> move((0, 0, 0.11))
+}
+`;
+  await page.evaluate((text) => window.__ideTest.importDesign("nuts.aitna", text), src);
+  await page.evaluate(() => window.__ideTest.openFile("nuts.aitna"));
+  await page.waitForFunction(() => window.__ideTest.getState().path?.endsWith("nuts.aitna")
+    && window.__ideTest.getState().asset && !window.__ideTest.isBuilding());
+  // the triangles of the exported file, and what the page says after the export
+  const exported = async (quality) => {
+    await page.locator("#quality-select").selectOption(quality);
+    const triangles = await page.evaluate(async () => {
+      const r = await window.__ideTest.exportGlbBytesTest({ bytes: true });
+      if (!r.ok) throw new Error(r.reason);
+      const view = new DataView(new Uint8Array(r.bytes).buffer);
+      const doc = JSON.parse(new TextDecoder().decode(new Uint8Array(view.buffer, 20, view.getUint32(12, true))));
+      return doc.meshes.flatMap((m) => m.primitives).reduce((n, p) => n + doc.accessors[p.indices].count / 3, 0);
+    });
+    const [file] = await Promise.all([page.waitForEvent("download"), page.locator("#export-glb-btn").click()]);
+    assert.equal(file.suggestedFilename(), "nuts.glb");
+    await page.waitForFunction(() => document.getElementById("pill-build").textContent.startsWith("exported nuts.glb"));
+    return { triangles, said: await page.locator("#pill-build").textContent() };
+  };
+  await page.locator("details:has(#export-glb-btn) > summary").click();
+  assert.equal(await page.locator("#quality-select").inputValue(), "standard");
+  const standard = await exported("standard");
+  assert.ok(!standard.said.includes("quality"), standard.said);
+  const low = await exported("low");
+  assert.ok(low.triangles < standard.triangles, `${low.triangles} and ${standard.triangles}`);
+  assert.match(low.said, /low quality.*; at standard quality: .*bar \(it and `nut` flicker/);
+  await page.reload();
+  await page.waitForFunction(() => document.getElementById("quality-select").value === "low"
+    && document.getElementById("mobile-quality-select").value === "low");
+});
+
+// ---------------------------------------------------- the draws of a file --
+test("an export merges the copies inside a named part, and says its draws", { timeout: 240_000 }, async (t) => {
+  const page = await harness.newPage(t);
+  const src = `peg = shape {
+  part pin = cyl(0.02, 0.1)
+}
+row = shape {
+  part pegs = grid(rows: 1, cols: 4, gap: (0.1, 0.1)) of { peg() }
+  part base = box((-0.3, -0.1, -0.05), (0.3, 0.1, -0.01))
+}
+`;
+  await page.evaluate((text) => window.__ideTest.importDesign("row.aitna", text), src);
+  await page.evaluate(() => window.__ideTest.openFile("row.aitna"));
+  await page.waitForFunction(() => window.__ideTest.getState().path?.endsWith("row.aitna")
+    && window.__ideTest.getState().asset && !window.__ideTest.isBuilding());
+  const said = async (merge) => {
+    if (merge) await page.locator("#merge-select").selectOption(merge);
+    await Promise.all([page.waitForEvent("download"), page.locator("#export-glb-btn").click()]);
+    await page.waitForFunction(() => document.getElementById("pill-build").textContent.startsWith("exported row.glb"));
+    return page.locator("#pill-build").textContent();
+  };
+  await page.locator("details:has(#export-glb-btn) > summary").click();
+  assert.equal(await page.locator("#merge-select").inputValue(), "parts", "the default of the command");
+  assert.match(await said(), /, [\d,]+ triangles, 2 draws\)/);
+  assert.match(await said("none"), /, 5 draws\)/);
+  assert.match(await said("all"), /, 1 draw\)/);
+  await page.reload();
+  await page.waitForFunction(() => document.getElementById("merge-select").value === "all"
+    && document.getElementById("mobile-merge-select").value === "all");
+});

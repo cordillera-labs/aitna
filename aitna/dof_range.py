@@ -124,17 +124,65 @@ def _call1(head: str, a: Node) -> Optional[Node]:
 _GLYPH = {"√": "sqrt", "°": "deg", "◌": "turns"}
 
 
-class _Walk:
-    def __init__(self, sd, env, fns, domain_range):
-        self.sd, self.env, self.fns, self.domain_range = sd, env, fns, domain_range
+class Names:
+    """Which names and expressions of a shape read a param: `refgraph.ref_closure` meets a param.
+    Each answer is kept, because a walk asks it at each node, and each joint of a shape reads the
+    same names. One object serves all the joints of a shape."""
+
+    def __init__(self, sd, fns):
+        self.fns = fns
         self.params = {s.name: s for s in sd.body if isinstance(s, A.ParamStmt)}
         self.lets = refgraph.letmap(sd)
         self.dm = refgraph.defmap(sd)
-        self.depth = 0
+        self.kept, self.exprs = {}, {}
+        # the names that each `where` reads
+        self.held = [refgraph.ref_closure(sd, s.expr, self.dm, fns) for s in sd.body
+                     if isinstance(s, A.WhereStmt)]
 
-    def reads_param(self, expr) -> bool:
-        return not self.params.keys().isdisjoint(
-            refgraph.ref_closure(self.sd, expr, self.dm, self.fns))
+    def _next(self, key) -> list:
+        """The names, `(name, False)`, and the `fn`s, `(name, True)`, that `key` reads."""
+        name, is_fn = key
+        st = self.fns.get(name) if is_fn else None
+        body = st.body if st is not None else None if is_fn else self.dm.get(name)
+        if body is None:
+            return []
+        formals = {p[0] for p in st.params} if st is not None else ()
+        return [(n, False) for n in refgraph.refd_names(body) if n not in formals] \
+            + [(f, True) for f in refgraph.called_names(body) if f in self.fns]
+
+    def _moves(self, key) -> bool:
+        if key not in self.kept:
+            seen, todo = {key}, [key]
+            while todo:
+                k = todo.pop()
+                if self.kept.get(k) or not k[1] and k[0] in self.params:
+                    self.kept[key] = True
+                    return True
+                if k not in self.kept:
+                    new = [n for n in self._next(k) if n not in seen]
+                    seen.update(new)
+                    todo += new
+            self.kept.update(dict.fromkeys(seen, False))
+        return self.kept[key]
+
+    def reads_param(self, e) -> bool:
+        """`e` is an expression of the shape: this object keeps its answer by its identity."""
+        got = self.exprs.get(id(e))
+        if got is None:
+            if isinstance(e, A.Name):
+                got = self._moves((e.id, False))
+            else:
+                got = isinstance(e, A.Call) and e.head in self.fns and self._moves((e.head, True)) \
+                    or any(self.reads_param(c) for c in refgraph.child_nodes(e))
+            self.exprs[id(e)] = got
+        return got
+
+
+class _Walk:
+    def __init__(self, names, env, domain_range):
+        self.env, self.domain_range = env, domain_range
+        self.params, self.lets, self.reads_param = names.params, names.lets, names.reads_param
+        self.depth = 0
 
     def constant(self, expr, env) -> Optional[Node]:
         try:
@@ -228,17 +276,15 @@ class _Walk:
         return _call1(e.head, args[0]) if len(args) == 1 else None
 
 
-def dof_range(sd, env, fns, expr, domain_range) -> Optional[Tuple[float, float]]:
-    """`(lo, hi)` of the formula `expr` of a joint of the shape `sd`, or None. A formula that
-    reads no param has one value and no range."""
-    w = _Walk(sd, env, fns, domain_range)
+def dof_range(names, env, expr, domain_range) -> Optional[Tuple[float, float]]:
+    """`(lo, hi)` of the formula `expr` of a joint of the shape of `names`, or None. A formula
+    that reads no param has one value and no range."""
+    w = _Walk(names, env, domain_range)
     if not w.reads_param(expr):
         return None
     n = w.walk(expr, None, env)
     if n is None or not n.ways or not (math.isfinite(n.lo) and math.isfinite(n.hi)):
         return None
-    for s in sd.body:
-        if isinstance(s, A.WhereStmt) and not n.ways.keys().isdisjoint(
-                refgraph.ref_closure(sd, s.expr, w.dm, fns)):
-            return None
+    if any(not n.ways.keys().isdisjoint(read) for read in names.held):
+        return None
     return n.lo + 0.0, n.hi + 0.0
