@@ -282,40 +282,7 @@ pub fn check_styled(program: &[Stmt], styles: &[&str]) -> Vec<SemDiag> {
     checked(program, None, modules::Resolver::default(), expand_styles(styles), None, false).diags
 }
 
-/// The severity tier of a diagnostic code, faithful to `checker.py`
-/// `Diagnostic.severity`: the HARD set is `error`; then by prefix `S-`→`style`,
-/// `I-`→`improve`, `N-`→`notice`, and everything else (`W-`, plus any `E-` not
-/// in HARD) → `lint`. The IDE / service consumes this per-diagnostic so it can
-/// gutter-mark by tier; `valid` = parsed AND no `error`-tier diagnostic.
-///
-/// The HARD list here is the full `checker.py` set (line 32) — it includes
-/// `E-RANGE-CHAIN`, which the module-aggregation [`HARD`] const above omits
-/// because that code is emitted by the AST-shape layer, never the sem layer, so
-/// it never reaches the import-aggregation path. Severity spans BOTH layers, so
-/// it must classify `E-RANGE-CHAIN` as an error.
-pub fn severity(code: &str) -> &'static str {
-    const HARD_SEV: &[&str] = &[
-        "E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF",
-        "E-DOF-DRIVER",
-        "E-CONSTR", "E-ANIM", "E-ARG", "E-IMPORT", "E-INSTANCE", "E-CALL",
-        "E-REL-OVERRIDE", "E-REL-CYCLE", "E-REL-AMBIG", "E-PORT-DEFAULT",
-        "E-REL-SUBJECT", "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT",
-        "E-REL-CSG", "E-PORT-VARIANT", "E-PORT-PLACED", "E-FINISH-NOWITH",
-        "E-RELIEF-NODEPTH", "E-RANGE-CHAIN", "E-UNIT-DIV", "E-POLYGON-FLAT", "E-DECODE",
-        "E-TEX-CHANNEL", "E-TEX-METRIC", "E-SHADOW-HEAD", "E-UNBUILT", "E-IGNORE",
-    ];
-    if HARD_SEV.contains(&code) {
-        "error"
-    } else if code.starts_with("S-") {
-        "style"
-    } else if code.starts_with("I-") {
-        "improve"
-    } else if code.starts_with("N-") {
-        "notice"
-    } else {
-        "lint"
-    }
-}
+pub use crate::vocab::severity;
 
 /// Run the semantic checker with `base_dir` as the import root, so `import`
 /// statements resolve, load, and recursively check real files on disk
@@ -13139,16 +13106,8 @@ const ARG_LABELS: &[&str] = &[
     "offset", "step", "seed", "start", "radius_base", "radius_top", "inner", "outer", "min", "max", "at",
     "normal", "up", "origin", "fillet", "axis", "roll", "face_out", "segments", "cuts",
 ];
-/// Easing family names — a bare use is an `Ease` value (`easing.FAMILIES`).
-pub(crate) fn is_ease_family(word: &str) -> bool {
-    EASING_FAMILIES.contains(&word)
-}
+pub(crate) use crate::vocab::EASING_FAMILIES;
 
-/// The words that [`is_ease_family`] knows.
-const EASING_FAMILIES: &[&str] = &[
-    "linear", "sine", "quad", "cubic", "quart", "quint", "expo", "circ", "back", "elastic",
-    "bounce", "spring",
-];
 /// Easing VARIANT members — a mode member off an `Ease` family
 /// (`sine.in`/`quad.out`/`back.inOut`) is itself an `Ease` (`easing.VARIANTS`).
 const EASE_VARIANTS: &[&str] = &["in", "out", "inOut"];
@@ -13167,33 +13126,9 @@ const RIG_PRESERVING_UNARY: &[&str] = &["double_sided", "offset", "bevel", "roun
 /// later W-slices land, W-DETACH / I-RIG).
 const RIGID_HEADS: &[&str] = &["move", "rotx", "roty", "rotz", "rotate", "align"];
 
-/// Every built-in operator / combinator / selector head a user calls
-/// (`vocab.OPERATOR_HEADS`, the union of `GEOM_PRIM_HEADS`, the layout heads,
-/// the detail heads, `SURFACE_SELECTORS`, plus the explicit boolean / solid-op /
-/// selector / combinator / transform literals). A CALLABLE binding may not take
-/// one of these names: E-SHADOW-HEAD in this checker, and a refusal in the
-/// evaluator (`eval.rs::refuse_callable_head`). Frozen from the reference union;
-/// kept sorted. `run_tests.py` compares the two sets.
-pub(crate) const OPERATOR_HEADS: &[&str] = &[
-    "annulus", "arc", "bevel", "box", "bridge", "cap", "caps", "catmull", "chain", "circle",
-    "clamp", "cone", "conical", "connect", "cube", "cyl", "cylindrical", "difference", "disc",
-    "edges", "elbow", "extrude",
-    "faces", "fill", "fracture", "grid", "halfspace", "hull", "inset", "intersect", "linear",
-    "loft", "map", "mirror", "mix", "move", "ngon", "offset", "panel", "place", "planar", "plane",
-    "polygon", "polyline", "prism", "quad", "radial", "rect", "remap", "revolve", "ring", "rotate",
-    "rotx", "roty", "rotz", "round", "scale", "scatter", "section", "sector", "segment", "shell",
-    "skin", "smoothmin", "smoothstep", "sphere", "spherical", "square", "superfrustum", "sweep",
-    "thicken", "tubular", "union", "weld",
-];
+pub(crate) use crate::vocab::OPERATOR_HEADS;
 
-/// The name of item `i` (from 0) of a list in a message (`vocab.py::ordinal`).
-pub(crate) fn ordinal(i: usize) -> String {
-    const NAMES: [&str; 10] = [
-        "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth",
-        "tenth",
-    ];
-    NAMES.get(i).map_or_else(|| format!("no. {}", i + 1), |s| s.to_string())
-}
+pub(crate) use crate::vocab::ordinal;
 
 /// The E-ARG messages for the named arguments of a `hull` call: one text for both
 /// checkers and both evaluators (`vocab.py::hull_arg_errors`).
@@ -13510,25 +13445,7 @@ fn shape_ref(node: &Expr) -> Option<(Option<String>, String)> {
     }
 }
 
-/// `PARAM_KIND_SORT` (checker.py 270): a `param`/joint-DOF `kind:` KEYWORD
-/// (lowercase — `param x: distance`, distinct from the `ANN_SORT` CAPITALIZED
-/// annotation names above, `let x: Distance`) → its distinct numeric Type
-/// sort. Ported alongside the decision-3/4 `at:`/`spread:` coordinate-space
-/// gates (DECISIONS.md 2026-07-29), which need a `param x: distance`'s NAME
-/// to actually infer DISTANCE — found via `fuzz_sem`'s superset gate: every
-/// `bind(name, "param"/"dof", …)` site in this file had been hardcoding
-/// `Type::new(SCALAR)`, discarding `kind` entirely, so EVERY declared param/
-/// DOF kind (not just Distance) was invisible to sort inference on the Rust
-/// side — a pre-existing, general port gap, not scoped to this slice's
-/// gates. Fixed at its root (this table + the four `bind` call sites that
-/// read it) rather than worked around locally, matching the reference
-/// exactly; `choice` resolves to its set's elem, SCALAR here (the reference's
-/// own fallback) since Rust's Dof/Param nodes don't carry a choice set.
-/// The `kind_name` words, exactly as `checker.PARAM_KINDS` holds them (all
-/// lowercase). Used to decide whether a spelling needs case normalization.
-pub(crate) const PARAM_KIND_WORDS: &[&str] = &[
-    "angle", "distance", "length", "count", "index", "scale", "ratio", "bool", "choice",
-];
+pub(crate) use crate::vocab::PARAM_KIND_WORDS;
 
 /// `_channel`: the joint or the param that `animate NAME` moves. The joint comes first, then the
 /// param, then the DOF of one joint (`anim::animated_joint`).

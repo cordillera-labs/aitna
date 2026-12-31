@@ -570,6 +570,9 @@ Incident propagation (a face/edge ON a solid; the bevel/round selector requireme
   planar/cylindrical/conical/spherical on s · faces s · faces from X  →  +Incident
   ∂(Solid) → Surface{Closed,Incident} ;  ∂(Surface{Incident}) → Path{…,Incident}
   edges(Solid | Surface{Incident}) → Group(Path{Framed,Incident})
+                      The edges of the SHAPE. The line between two facets of one smooth surface is no
+                      edge, so a cylinder has two edges, its rims. A solid that is smooth all round has
+                      no edge ⇒ E-ARG at the build.
   (∂a ∩ ∂b) Incident iff both ;  @-subpath / subscript preserve it
   free geometry (disc/quad/catmull/circle, ∂ of a bare Surface, surface boundary roles) → NO Incident
 ```

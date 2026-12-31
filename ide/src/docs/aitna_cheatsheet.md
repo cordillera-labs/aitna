@@ -430,6 +430,11 @@ group([e1, e2 @ 0.1..0.9])        several edges, whole or in part, as ONE select
                                   Different sizes need two cuts in a chain: `s |> bevel(…) |> round(…)`,
                                   each with a selector on `s`. Their edges must not meet at a corner: the
                                   first cut makes the other edge shorter, and the review gives `W-CUT-MISS`.
+edges(s)                          the edges of the SHAPE: a cylinder has two, its rims. The lines between the
+                                  facets of a round wall are no edges, so a wire frame of it has no upright
+                                  lines. A solid that is smooth all round has no edge (E-ARG). A real edge can
+                                  be flat: `s |> round(edges(s), radius: 0.01)` also cuts a seam that is under
+                                  40° over its whole length, and `s |> round(0.01)` does not
 edges(s, direction:(0,0,1))       an edge FAMILY by predicate (also normal:) → Group(Path). A smooth edge is
                                   taken whole or not at all, so `direction:` never takes a round rim. The
                                   rim of a rounded slot is one smooth edge too: `normal:` takes it whole
@@ -2486,10 +2491,11 @@ The `seed` you feed is a DISCRETE build knob (it picks an arrangement at build),
 NOT an animatable channel. A `seed:` is a whole number of 0 or more, as a count is: `param k: index in 0..9 = 0`
 and `seed: 2 * k + 1`. A `ratio` or `0.5` is E-ARG.
 
-**Mesh quality is a flag of the output, not source.** `aitna export glb FILE --quality
+**The detail is a flag of the output, not source.** `aitna export glb FILE --geometry-detail
 low|standard|high` says how near the triangles of the file are to the exact curves: `low` allows
 0.02 % of the size of the model, `high` 0.005 %, and `standard`, the default, has fixed counts.
-Blender takes the same names, `blender -P render.py -- FILE OUT --quality low|standard|high
+`--texture-detail low|standard|high` says how much of a solid pattern the baked textures may lose.
+Each one changes nothing of the other. Blender takes the same names for the mesh, `blender -P render.py -- FILE OUT --quality low|standard|high
 [--tess-scale F]` (and `transpile.py`), as a factor of the fixed counts: 0.5, 1 and 2. It cannot
 change geometry: a Path value means its exact pieces (line/arc/cubic), and the flag only says how
 many points of them the mesh gets. Placement, extents, `@ t`, and the wire read the pieces

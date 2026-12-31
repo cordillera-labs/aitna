@@ -369,7 +369,7 @@ impl Walk<'_> {
 /// Is `name` a built-in head that a callable binding may not take
 /// (E-SHADOW-HEAD)? The evaluator then reads more than the value of the name.
 pub(crate) fn is_head(name: &str) -> bool {
-    crate::sem::OPERATOR_HEADS.binary_search(&name).is_ok()
+    crate::vocab::OPERATOR_HEADS.binary_search(&name).is_ok()
 }
 
 /// One value of a key, or a kept result.

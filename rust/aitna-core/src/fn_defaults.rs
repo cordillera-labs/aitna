@@ -302,7 +302,7 @@ impl Expand<'_> {
         }
         for (k, x) in named {
             let word = matches!(&x.kind, ExprKind::Name(w) if KEY_WORDS.contains(&k.as_str())
-                || (k == "ease" && crate::sem::is_ease_family(w)));
+                || (k == "ease" && crate::vocab::is_ease_family(w)));
             if !word {
                 self.go(x);
             }
@@ -461,7 +461,7 @@ impl Walk for Expand<'_> {
             StmtKind::Animate { domain, period, rate, ease, .. } => {
                 [domain, period, rate].into_iter().for_each(|e| self.some(e));
                 let word = matches!(ease, Some(Expr { kind: ExprKind::Name(w), .. })
-                    if crate::sem::is_ease_family(w));
+                    if crate::vocab::is_ease_family(w));
                 if !word {
                     self.some(ease);
                 }
@@ -491,7 +491,7 @@ fn is_needed<'a>(files: impl Iterator<Item = &'a [Stmt]>) -> bool {
             if let StmtKind::Shape { body, .. } = &s.kind {
                 declare(body, &mut fns);
             }
-            crate::rewrite::walk_stmt(s, &mut exprs);
+            crate::ast::walk_stmt(s, &mut exprs);
         }
     }
     let mut called: HashSet<*const Expr> = HashSet::new();
