@@ -7351,7 +7351,26 @@ struct InstanceRef<'a> {
 }
 
 /// The shape body of a top-level sibling `ShapeDef` named `name`.
-fn sibling_shape<'a>(program: &'a [Stmt], name: &str) -> Option<&'a [Stmt]> {
+/// The value of each of `exprs` in the scope of a shape, where it is three numbers.
+pub(crate) fn vectors(
+    shape: &str,
+    program: &[Stmt],
+    base_dir: Option<&std::path::Path>,
+    resolver: &crate::modules::Resolver,
+    values: &Params,
+    exprs: &[&Expr],
+) -> Option<Vec<[Num; 3]>> {
+    let imports = Imports::load(program, base_dir, resolver);
+    let body = sibling_shape(program, shape)?;
+    let mut env = imports.env(body, values.clone().into_iter().collect(), program);
+    let mut one = |e: &Expr| match env.eval(e) {
+        Ok(Val::Vec(v)) if v.count() == 3 => Some([v.num(0), v.num(1), v.num(2)]),
+        _ => None,
+    };
+    exprs.iter().map(|e| one(e)).collect()
+}
+
+pub(crate) fn sibling_shape<'a>(program: &'a [Stmt], name: &str) -> Option<&'a [Stmt]> {
     program.iter().find_map(|s| match &s.kind {
         StmtKind::Shape { name: n, body } if n == name => Some(body.as_slice()),
         _ => None,
