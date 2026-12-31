@@ -889,19 +889,38 @@ endpoint-INCLUSIVE step `1/(n-1)` lands item n on top of item 0 — a silent dou
 copy. Full `0..1` on a periodic axis must step `1/n`. A bounded axis or a proper
 sub-arc keeps posts at both ends (`1/(n-1)`).
 
-### Image-decal handedness is per-host; a decal on a rotated part tracks the part
+### A chart is right-handed, so a decal needs no flip
 
-The flat-vs-cylinder-wall host charts have OPPOSITE handedness viewed from
-outside, so a single global u-flip mirrors one — the flip must be PER-HOST
-(`u_sign = +1 if axis else -1`). Also: a finish/decal on a rotated part paints the
-OWN-FRAME face (it tracks rotation), so a valid asset can look "unpainted" from one
-camera angle — not a bug.
+`t_u × t_v = n̂` holds on each host, so a shape with x along `t_u` and y along `t_v` reads the
+right way round from outside. An older note here asked for a flip on a flat face. The flip was the
+defect: it mirrored each picture on a flat face in both kernels (AF-333). No test saw it, because
+the corpus pictures are symmetric. Test a picture with the letter F.
 
-### Distributed decals are FLAT-ONLY
+A finish or a decal on a rotated part paints the face of the part's OWN frame, so it turns with the
+part. An asset can look unpainted from one camera and be correct.
 
-Per-pixel object-space multimask needs per-vertex UVs a coarse cylinder face can't
-carry for N footprints (cyl → `W-DECAL-DIST-CYL`; the nearest-centre per-vertex UV
-smears on coarse faces). Relief is immune — it builds its own fine mesh.
+### A decal is a function of the face, not of its triangles
+
+A flat face can be two triangles, and a wall facet can be wider than a mark. So a mask or a UV that
+a corner decides is wrong as soon as a face holds more than one mark, or a mark smaller than a
+triangle: the layouts of AF-330 smeared, and a lone wall mark drew a stripe on the far side
+(AF-332). The UV of a corner is its place in the DEVELOPMENT of the host, and the mask is a
+function of that place for each pixel (`decal.rs`, `render.py::_decal_pixel`). Three traps came with it:
+
+- **A mip level tints the face around a decal.** Each level averages the mark with its border, and
+  the clamped border then paints the rest of the face. The composite uses a sampler with no mips.
+- **Blender divides the colour of an image by its alpha.** An outline image with the distance in the
+  colour and alpha 0 outside read as 1 everywhere. Give a data image alpha 1.
+- **`bpy` image names outlive a scene clear, the datablocks do not.** A cache must hold the name and
+  look it up again.
+
+### A relief across a wall needs strips of its own
+
+A flat triangle between two points of an outline cuts through a wall. The group path cuts the
+regions on strips of constant angle (`R·τ/96`), then lifts them. Strips that start at a round angle
+run through the corners of common shapes, and the arrangement then holds slivers of zero width: 1.6 %
+of random programs failed. A start at the irrational-looking phase 0.381966 of a strip, with events
+that merge within `6.4e-6` of the size, builds 1,000 of 1,000.
 
 ### A fuzzer only finds holes in what it EMITS
 
@@ -3337,6 +3356,9 @@ triangle CORNERS and is a strictly stronger assertion.
 
 ## A stacked decal's composite image must frame the UNION of every layer, not the last one
 
+(The names below are of the first build. `decal::Stack::new` frames the union now, and
+`Stack::corner_uv` gives the UV. The lesson holds.)
+
 Measured 2026-08-06 fixing the "keeps only the top layer's raster" gap (was
 `TECH_DEBT.md`, now closed). `finish::Slot::decal` becoming a `Vec<Decal>` and
 `texbake::bake_decal_stack` compositing bottom-up looked like the whole fix —
@@ -3517,27 +3539,27 @@ disproved) surfaced two REAL, narrower gaps in the same neighbourhood:
   tries a bare-leaf match first (accepted only if it names exactly one channel;
   an ambiguous or absent match prints a note and refuses, rather than guessing).
 
-* **A material-only `animate` declared entirely INSIDE a nested sub-shape is
-  invisible to channel discovery.** `assembly_animations` (`aitna/bpy/
-  evaluator.py`) finds a per-copy channel by reading the STAMP a JOINT carries
-  (`j["animate"]`); a channel that drives only a `finish … with:material(…)` never
-  touches a joint, so it never gets a stamp and never enters `chans`. The render
-  falls all the way to "no animatable channel found" — correct in outcome, but for
-  the wrong reason (nobody ever looked for it) rather than because it genuinely
-  isn't there. `evaluator.assembly_material_animations` now walks the SAME
-  `part NAME = sub(…)` instance tree, at any nesting depth, checking each
-  sub-shape's own `material_drivers` instead of its joints, so `resolve_channels`
-  can NAME the channel in its silent-drop note instead of staying quiet. Driving
-  it natively (a namespaced param has no top-level binding `eval_materials` can
-  consume) is not implemented — TECH_DEBT.md, "nested material-channel animation".
+* **An `animate` of a param inside a unit was invisible to channel discovery.** A joint of a
+  copy carries its line on the joint, and a param has no joint to carry it. The first repair
+  named such a channel in a note, for a material only, and the Rust kernel said nothing at
+  all (AF-448, 2026-12-30). See the next entry.
 
-The corpus's existing nested/coupled cases (`cooling_towers`' `beacon.blink`,
-`maintenance_gantry`'s 3-level `boom`/`arm`/`service_cage`) all resolve correctly
-today, joint-keyed and coupled alike, at any depth — the gap is specifically
-"nested, declared, and material-only, with no joint anywhere in the chain",
-which nothing in the shipped corpus currently exercises (confirmed by running
-`assembly_material_animations` over all 275 `aitna/eval/programs/*.aitna` assets:
-zero matches, zero exceptions).
+## A param that a unit animates is ONE channel of the assembly, and a compile takes it by a name with a dot
+
+`gun = shape { param flex … animate flex … }`, and a design with ten copies of `gun`. The line belongs to the shape, so
+all copies that leave `flex` out show one motion: the clock `gun.flex` (`anim.rs::Clock`, `evaluator.assembly_clocks`).
+A compile with `gun.flex` in its param values gives the value to each such copy, at each depth. So the clips, the tables,
+the morph targets and the review need no path of their own for a copy.
+
+* The name has the file for a shape of a module, `arms.gun.flex`: two files can have a shape of one name. Two modules with
+  one file name in different folders, one shape name and one param name share a clock.
+* The call owns a param that it gives. `gun(flex: 0.5)` stands still.
+* The clocks are not on the wire. `drivers` and `channels` of the IR hold the params and the lines of the outermost shape,
+  as before.
+* No static read of the outermost body shows what a clock moves, so `dof_reach` refuses it and each value costs a full
+  compile.
+* The live view of the editor reads the `channels` of the IR, so no copy moves there, by a joint or by a clock. The GLB
+  has the motion.
 
 ## Build a gear as a flat PROFILE and raise it once — a `weld` of extruded leaves leaves the Blender reference NON-WATERTIGHT
 
@@ -6355,8 +6377,10 @@ colour, so the border took the default.
 
 **Fix.** A slot with a decal and a texture takes the atlas (`solid_trees`), in each `uv:` mode.
 The raster of the decals is affine in the colour of the host, `c = paint + keep · host`, so
-one bake over black and one over white give a sheet (`texbake::DecalSheet`). The atlas mixes
-the sheet over the tree of the host at each texel. A face with a plain colour keeps the small
+one bake over black and one over white give a sheet (`decal::Sheet`). The atlas mixes
+the sheet over the tree of the host at each texel, for each channel: colour, metallic,
+roughness and light. A height does not mix, because its slope at the edge of the mark is a
+cliff, so `decal::mix_normals` mixes the slopes. A face with a plain colour keeps the small
 raster. **Guard:** `rp_decal_on_pattern` in the render-parity gate, which compares with
 Blender. No earlier probe had a decal on a texture, so no gate saw the defect.
 
@@ -7857,6 +7881,17 @@ Read `PartNode::names`, which the compiler fills where it makes the id.
 
 A second trap in the same code: `doc["animations"].as_array_mut()` on a `serde_json::Value` WRITES `null` under a key that is not there.
 The merged file then had an empty list, which glTF forbids, and no reader of ours said so. The glTF validator did. Use `get_mut`.
+
+## The harvest follows a `let` into the file that holds it (2026-12-31)
+
+An instance is read from the SYNTAX of a part: which shape, which arguments, which pipes. The walk from a name to its
+expression can leave the shape body, then the file (`Scope::File`), and since AF-451 it can enter an imported file
+(`Scope::Module`). Each argument and each pipe keeps the scope that it is written in, and `Env::in_scope` opens that
+scope. A walk that returns only the expression is wrong: `let g = gun(len: size)` in a module would read the `size` of
+the reader, with no error when the reader has that name too.
+
+A module has no name of its own, because two files can give it two aliases. `Module::id` is the address of its
+statements, and `eval::module_path` finds the aliases that lead to it.
 
 ## A patch of the normal field can be a guess (2026-12-31)
 

@@ -1446,7 +1446,7 @@ so that is a refusal. One analysis and one code; the severity follows the cost.
 and one comment in `rust/aitna-core/src/compile.rs`. `W-FINISH-AMBIGUOUS` is a
 different condition and is unaffected.
 
-`FINISH_MISS` also carries `W-DECAL-DIST-CYL`, which is an unsupported-feature
+`FINISH_MISS` also carried `W-DECAL-DIST-CYL` (retired 2026-12-29), which is an unsupported-feature
 notice and not a selector miss. The channel wants a name that is not `FINISH_MISS`
 once it carries a general code.
 
@@ -5866,8 +5866,24 @@ attachment points of a cable. The engine then does the simulation.
 An inlay and an engraving accept any flat shape: a curved outline, a shape with holes, and a
 group of shapes, and not only a polygon. The question comes from Part F of the
 [symmetry plan](agent-plans/2026-07-26-path-layout-and-frieze.md), which owns the design and the
-error for a mark that does not fit its host. Target: 0.3. Today such a mark gives `E-SORT` or
-`E-CAP`. The marquetry of the furniture showcase needs this.
+error for a mark that does not fit its host. The marquetry of the furniture showcase needs this.
+
+**BUILT 2026-12-29** (op-sem §3.9): any flat region stands before `on`, alone and in a layout, for
+`finish`, `emboss` and `engrave`, on a flat face, a cap and a cylinder wall. Three choices of the
+build, each with its reason:
+
+- *One footprint function.* The mask is the sign of `d(x, y)`, the signed distance to the outline
+  in the development of the face (`outline2.distance`). The Blender shader, the GLB raster and the
+  direct viewport read that one number, so an edge is sharp at each texture size and the triangles
+  of the host have no effect. The first build tested the corners of triangles instead.
+- *The shape carries its own turn.* An outer `move` or `rotz` places the shape, so a picture or a
+  pattern in it turns with it.
+- *A host without a flat development is an error of the build,* `E-CAP`, for a decal as for a
+  relief. It was a row of the review, and the export painted nothing. The curved hosts wait for a
+  ruling. `W-DECAL-DIST-CYL` retired with this, because its case builds.
+- *A decal covers each channel of its host* in the GLB too: metal, roughness, light and bump, and not
+  only the colour. A channel that is one value on both writes no texture, so the file grows only
+  where the materials differ.
 
 ## The direct viewport is the default, and an export is as sharp (RATIFIED by the user, 2026-12-29)
 
@@ -6901,3 +6917,47 @@ The ruling: a fraction in `seed:` is a static error, "the same way it does for c
 - **It is the count rule, and not a second one.** `vocab.WHOLE_ARGS` has the three heads that read `seed:`, and one check reads the table.
 - **For a param, the text names the sort first.** `floor(r)` of a share is 0 at each value but the last, so it is legal and does not help.
 - `hash(i, k)` and `rand(lo, hi, i, k)` stay as they are. Their arguments are inputs of a hash and have no slot `seed:`.
+
+## A finish names its part by the id of the part (RULED 2026-12-31)
+
+The user: "yes to both, use the better rule for joint limits" (AF-431, AF-433).
+
+- **`finishes` follows `parts`, and not the other way.** For a shape inside a shape the finish had `arm::stud::dome` and the part
+  `arm::stud__dome`. The id of a part is what each reader holds, and this side moved 11 lines in 2 goldens.
+- **The compile writes it at its end,** in one place in each kernel, from the list of the parts. The migration of an older wire uses the
+  same function.
+
+## A joint that a formula drives has its exact range (RULED 2026-12-31)
+
+- **The range is exact, or it is `null`.** A reader takes `domain` as a limit. A bound that is wider than the range would show a slider
+  that moves a part to a place where the program never puts it. Interval arithmetic gives such a bound for `a - a`.
+- **The rule is a rule for two parts of a formula,** and not two rules. Parts that share no param combine exactly. Parts that share a
+  param combine exactly when the param moves the result in one direction through both. It covers "each param occurs one time" and "the
+  formula is monotone in each param".
+- **A function that jumps has no range.** The values of `floor(3 * a)` have gaps, and the end of `mod(a, 1)` is not reached.
+- **A migration leaves `null`.** The wire has no formula, so an older file cannot give the range.
+- `cyclic` reads the declared range alone, as before.
+- The proof is `aitna.test_dof_range`: over a grid of the params no value is outside, and both ends are reached, for a table and for
+  random formulas. The Rust test reads the table and wants the same bits.
+- **One range for all builds of a shape.** The options of a pick are in the program before the evaluator reads it, so a formula
+  that read `tint.y` had the range of the current option, and the wire called it exact. `picks.py` and `picks.rs` now mark a joint
+  whose formula reads a pick, and it has no range. The tests hold the law and not the cases: `domain` is equal with each option and
+  at the ends of each param, and it holds `rest`.
+
+## Paint by direction takes a curved face whole (RULED 2026-12-31)
+
+The user: "paint by direction towards the cylinder wall should probably just select the whole cylinder wall. [...] it's meant to be an
+exact denotation, and [...] segments of a cylinder wall are a precision issue, not actually something that the language specifically
+refers to" (AF-311).
+
+- **`finish (faces(s, normal: n))` names faces of the shape.** A flat face looks along its normal, within 33°. A curved face is one face
+  and is taken whole when it looks along `n` somewhere, within the same 33°. So on a block with a bore, a side takes the wall of the
+  bore too, because a part of that wall looks the same way. Before, it took a strip of it.
+- **A touch at a seam does not count.** A rounded edge looks along +Z only where it meets the top. There the face along +Z is the top, so
+  paint on the top does not run over the rounded edges. A direction that is a little off +Z lies inside one rounded edge and takes it.
+- **What one curved face is:** the facets that one operand made, joined where the exact normal goes on. The band of a `bevel` or a
+  `round` along an edge is a face, a smooth rim has one band, and each corner of a `round` is a face. Without that, the twelve edges of
+  a rounded cube are one face, and paint on one edge paints all of them.
+- **A hull of curves and a soft blend** have no exact normals, so there each facet is still judged by itself.
+- **Open:** as geometry (`map`, `∂`), `normal:` takes flat faces only, and a curved wall is an error. The same principle can give the whole
+  wall there too.

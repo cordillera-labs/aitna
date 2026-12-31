@@ -242,7 +242,7 @@
       "specificity": -100,
       "target": [
         "part",
-        "arm::stud::dome"
+        "arm::stud__dome"
       ],
       "uv": ""
     },
@@ -273,7 +273,7 @@
       "specificity": -100,
       "target": [
         "part",
-        "arm::stud::shaft"
+        "arm::stud__shaft"
       ],
       "uv": ""
     },
@@ -428,7 +428,7 @@
       "specificity": -100,
       "target": [
         "part",
-        "wings::0__stud::dome"
+        "wings::0__stud__dome"
       ],
       "uv": ""
     },
@@ -459,7 +459,7 @@
       "specificity": -100,
       "target": [
         "part",
-        "wings::0__stud::shaft"
+        "wings::0__stud__shaft"
       ],
       "uv": ""
     },
@@ -614,7 +614,7 @@
       "specificity": -100,
       "target": [
         "part",
-        "wings::1__stud::dome"
+        "wings::1__stud__dome"
       ],
       "uv": ""
     },
@@ -645,7 +645,7 @@
       "specificity": -100,
       "target": [
         "part",
-        "wings::1__stud::shaft"
+        "wings::1__stud__shaft"
       ],
       "uv": ""
     },

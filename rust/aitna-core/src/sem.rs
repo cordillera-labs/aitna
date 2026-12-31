@@ -3767,25 +3767,7 @@ at,
         let mut out = Vec::new();
         if let Some(h) = head {
             if self.is_stamp_head(h, false) {
-                // bodies = the `of {closure}` body, else each `of [list]` entry.
-                let mut bodies: Vec<&Expr> = Vec::new();
-                for (w, a) in &clauses {
-                    if w == "of" {
-                        match &a.kind {
-                            ExprKind::Closure { body, .. } => bodies.push(body.result.as_ref()),
-                            ExprKind::List(items) => bodies.extend(items.iter()),
-                            _ => {}
-                        }
-                    }
-                }
-                for b in bodies {
-                    if let Some((r, _, _)) =
-                        self.resolve_shape_call(b, &FnScope::Root, &mut HashSet::new(), None)
-                    {
-                        out.push(r);
-                    }
-                }
-                return out;
+                return self.stamp_body_refs(&clauses);
             }
         }
         if let Some((r, _, _)) =
@@ -3794,6 +3776,30 @@ at,
             out.push(r);
         }
         out
+    }
+
+    /// `_stamp_body_refs` — the sub-shape of the `of {closure}` body, or of each entry of
+    /// an `of [list]`. An entry that is no shape gives nothing.
+    fn stamp_body_refs(&self, clauses: &[(String, Expr)]) -> Vec<(Option<String>, String)> {
+        let bodies: Vec<&Expr> = clauses
+            .iter()
+            .filter(|(w, _)| w == "of")
+            .flat_map(|(_, a)| match &a.kind {
+                ExprKind::Closure { body, .. } => vec![body.result.as_ref()],
+                ExprKind::List(items) => items.iter().collect(),
+                _ => Vec::new(),
+            })
+            .collect();
+        bodies
+            .into_iter()
+            .filter_map(|b| self.resolve_shape_call(b, &FnScope::Root, &mut HashSet::new(), None))
+            .map(|(r, _, _)| r)
+            .collect()
+    }
+
+    /// `_stamp_is_rigged` — does a stamp with these clauses copy a rigged sub-shape?
+    fn stamp_is_rigged(&self, clauses: &[(String, Expr)]) -> bool {
+        self.stamp_body_refs(clauses).iter().any(|r| self.ref_rigged(r, &mut HashSet::new()))
     }
 
     /// `instancing.resolve_shape_call` (instancing.py 157) — resolve a direct or
@@ -4045,6 +4051,17 @@ at,
         if !self.check_animate_name(st_name, body, &params, &rel.surviving_joint_names) {
             return;
         }
+        // two lines for one joint or param: the build keeps one of them (AF-478)
+        let channel = |name: &str| animate_channel(body, name, &params, &rel.surviving_joint_names);
+        let mine = channel(st_name);
+        let first = body.iter().take_while(|s| s.span.start < self.cur_span.start).find(
+            |s| matches!(&s.kind, StmtKind::Animate { name, .. } if channel(name) == mine),
+        );
+        if let Some(first) = first {
+            let line = self.root_src.as_deref().map(|src| crate::compile::byte_to_linecol(src, first.span.start).0);
+            self.err("E-ANIM", crate::signatures::second_animate(st_name, &mine, line));
+            return;
+        }
         // 3. a native joint DOF is a kinematic channel — animatable by default.
         if joint_chan.contains(st_name) {
             self.check_period_declared(st_name, st_mode, st_domain, st_period, st_rate, body);
@@ -4175,7 +4192,7 @@ at,
                 StmtKind::Joint { name, dof: Some(d), .. } if surviving.contains(name) => {
                     Some(match d {
                         Dof::Param { name: dn, .. } => (name.as_str(), dn.as_str(), None),
-                        Dof::Coupled { name: dn, expr } => {
+                        Dof::Coupled { name: dn, expr, .. } => {
                             let used = ref_closure_thru_fns(body, expr, &fnmap(body));
                             let follows = body
                                 .iter()
@@ -5054,11 +5071,17 @@ dom.span,
     }
 
     /// `_charted_binding` (`checker.py`): is `name` bound to a charted-mark
-    /// construction ([`mark_host`])? The CHARTED type facet alone is insufficient (a
-    /// distributed mark does not carry it).
-    fn is_charted_binding(&self, name: &str) -> bool {
-        let dm = self.shape_body.as_ref().map(|b| defmap(b)).unwrap_or_default();
-        dm.get(name).is_some_and(|e| mark_host(e, &dm).is_some())
+    /// construction ([`mark_host`])? It reads the definition, so the order of the
+    /// statements does not matter.
+    fn is_charted_binding(&mut self, name: &str) -> bool {
+        let Some(body) = self.shape_body.clone() else { return false };
+        let dm = defmap(&body);
+        let mut lays = |e: &Expr| {
+            let (head, pos, _, clauses) = peel_clauses(e);
+            let h = head.and_then(peeled_head).unwrap_or("").to_string();
+            self.lays_marks(&h, pos, &clauses, true)
+        };
+        dm.get(name).is_some_and(|e| mark_host(e, &dm, &mut lays).is_some())
     }
 
     /// `_relief_host_part` (checker.py 4842): the name of the PART a charted-mark
@@ -5304,82 +5327,169 @@ dom.span,
         }
     }
 
-    /// Ported diagnostics from `_distributed_mark_type` (checker.py 521) — a
-    /// `grid`/`linear`/`ring`/`radial` … `on S of { <profile> }` distribution
-    /// classifies its FIRST `of`-entry: a legible flat profile (a `disc`/`quad`
-    /// or one of their aliases) marks this as a distributed charted mark, and
-    /// every entry is then checked for the two things such a mark refuses. An
-    /// opaque or non-flat-surface first entry defers silently to the normal
-    /// combinator path (a rigid seat bank), matching the reference's `return None`.
-    ///
-    /// DIAGNOSTICS ONLY — this is parity debt (seating plan §G step 2): `sem.rs`
-    /// has no distributed-mark `Surface` type yet, so unlike the Python original
-    /// this does not change what the caller returns.
-    fn check_distributed_mark_diagnostics(&mut self, clauses: &[(String, Expr)]) {
-        if Self::clause(clauses, "on").is_none() {
-            return;
+    /// `_distributed_mark_type`: does the `grid`/`linear`/`ring`/`radial` … `on S of { <shape> }`
+    /// put flat shapes on a face? The layout is then a DISTRIBUTED charted mark (§3.9, §4),
+    /// typed as a single mark is. The type of the body decides. An opaque body, or a Solid,
+    /// is a rigid seat bank.
+    fn distributed_mark(&mut self, h: &str, pos: &[Expr], clauses: &[(String, Expr)]) -> bool {
+        if !self.lays_marks(h, pos, clauses, false) {
+            return false;
         }
-        let Some(of_arg) = Self::clause(clauses, "of") else {
-            return;
+        match Self::clause(clauses, "of").map(|e| &e.kind) {
+            Some(ExprKind::Closure { params, .. }) => {
+                let sorts = params.iter().filter_map(|(_, sort)| sort.as_deref());
+                for sort in sorts.filter(|s| !matches!(*s, "index" | "Index")) {
+                    self.err(
+                        "E-CAP",
+                        format!(
+                            "a distributed-mark closure binds only `index` in v1 (`of {{ i: \
+                             index -> … }}`) — the `{sort}` binder is not yet supported for \
+                             marks (§10 Decision 2)"
+                        ),
+                    );
+                }
+            }
+            Some(ExprKind::List(items)) => {
+                for body in items {
+                    let t = self.infer_quiet(body);
+                    if !is_flat_shape(&t) && t.sort != ANY && t.sort != EMPTY {
+                        self.err(
+                            "E-CAP",
+                            format!(
+                                "each entry of a distributed mark is a flat shape, and one \
+                                 here is a {} (§3.9)",
+                                t.sort
+                            ),
+                        );
+                    }
+                }
+            }
+            _ => {}
+        }
+        if let Some(host) = Self::clause(clauses, "on") {
+            self.check_mark_host(host);
+        }
+        true
+    }
+
+    /// A mark lies in a flat development of its host. The word of a selector shows that a
+    /// face has none; the build refuses the other hosts (a loft, a bent sweep)
+    /// (`_check_mark_host`, checker.py).
+    fn check_mark_host(&mut self, host: &Expr) {
+        let head = self.mount_curved_head(host);
+        if let Some(cd) = head.filter(|h| matches!(h.as_str(), "conical" | "spherical" | "tubular"))
+        {
+            self.err(
+                "E-CAP",
+                format!(
+                    "a mark lies on a flat face, a flat cap or the wall of a cylinder, and a \
+                     `{cd}` face has no flat development (§3.9)"
+                ),
+            );
+        }
+    }
+
+    /// `_lays_marks`: does the layout put flat shapes on a face? The type of its first body
+    /// says. `opaque` is the answer when that type is not known (a call of a `fn`).
+    fn lays_marks(
+        &mut self,
+        h: &str,
+        pos: &[Expr],
+        clauses: &[(String, Expr)],
+        opaque: bool,
+    ) -> bool {
+        if !LAYOUT_HEADS.contains(&h) || Self::clause(clauses, "on").is_none() {
+            return false;
+        }
+        match Self::clause(clauses, "of").map(|e| &e.kind) {
+            Some(ExprKind::Closure { .. }) => {}
+            Some(ExprKind::List(items)) if !items.is_empty() => {}
+            _ => return false,
+        }
+        let n = self.diags.len();
+        let t = self.block_elem(h, pos, clauses);
+        self.diags.truncate(n);
+        if t.has(crate::types::CHARTED) {
+            self.err(
+                "E-CAP",
+                "a mark inside `<layout> on S of {…}` already has its own `on <face>` — drop \
+                 it; the layout hosts it in S's chart (§3.9)"
+                    .into(),
+            );
+            return true;
+        }
+        if t.sort == ANY || t.sort == EMPTY {
+            return opaque;
+        }
+        is_flat_shape(&t)
+    }
+
+    /// `_inf_mark`: `<shape> on <face>` is a CHARTED MARK for each flat shape. The shape is
+    /// what the author writes before `on`: a call, a name from `let`, a call of a `fn`, or an
+    /// expression in parentheses. `None` when the `on` belongs to the head, or when the head
+    /// is a built-in that makes no flat shape: the gate of the signature refuses that.
+    fn infer_mark(
+        &mut self,
+        head: &Expr,
+        pos: &[Expr],
+        named: &[(String, Expr)],
+        clauses: &[(String, Expr)],
+    ) -> Option<Type> {
+        Self::clause(clauses, "on")?;
+        let name = match &head.kind {
+            ExprKind::Name(h) => Some(h.as_str()),
+            _ => None,
         };
-        let bodies: Vec<&Expr> = match &of_arg.kind {
-            // A closure body WITH locals is `A.Block` in the reference, not
-            // `A.Call` — `isinstance(first, A.Call)` is False, so `head0` is
-            // `None` and the reference defers (not a mark distribution). Match
-            // that: only a locals-free body (`Block.result` alone) classifies.
-            ExprKind::Closure { body, .. } => {
-                if !body.locals.is_empty() {
-                    return;
-                }
-                vec![body.result.as_ref()]
-            }
-            ExprKind::List(items) => {
-                if items.is_empty() {
-                    return;
-                }
-                items.iter().collect()
-            }
-            _ => return,
+        if name.is_some_and(crate::signatures::owns_on) {
+            return None;
+        }
+        let bare = pos.is_empty() && named.is_empty();
+        let is_value = match name {
+            Some(h) => self.lookup(h).is_some_and(|(form, _)| form != "fn" && form != "shape"),
+            None => true,
         };
-        // `profile |> round(r)` is still a profile
-        fn bare(mut n: &Expr) -> &Expr {
-            while let ExprKind::Pipe(l, r) = &n.kind {
-                if call_head(r) != Some("round") {
-                    break;
-                }
-                n = l;
-            }
-            n
+        let mut shape = if bare && is_value {
+            head.clone()
+        } else {
+            let call = ExprKind::Call {
+                head: Box::new(head.clone()),
+                pos: pos.to_vec(),
+                named: named.to_vec(),
+            };
+            call.spanned(head.span)
+        };
+        for (word, arg) in clauses.iter().filter(|(w, _)| w != "on") {
+            let (span, head, arg) = (shape.span, Box::new(shape), Box::new(arg.clone()));
+            shape = ExprKind::Clause { word: word.clone(), head, arg }.spanned(span);
         }
-        let head0 = ref_call_head(bare(bodies[0])).and_then(resolve_flat_prim_kind);
-        if head0.is_none() {
-            return;
-        }
-        for body in &bodies {
-            if body_has_on_clause(body) {
-                self.err(
-                    "E-CAP",
-                    "a mark inside `<layout> on S of {…}` already has its own \
-                     `on <face>` — drop it; the layout hosts it in S's chart \
-                     (§3.9)"
-                        .into(),
-                );
-                continue;
+        let t = self.infer_quiet(&shape);
+        if !is_flat_shape(&t) {
+            let takes_on = |h| crate::signatures::signature(h).map(|s| s.clauses.contains(&"on"));
+            if name.and_then(takes_on) == Some(false) {
+                return None;
             }
-            let head = ref_call_head(bare(body)).and_then(resolve_flat_prim_kind);
-            let round = !std::ptr::eq(bare(body), *body);
-            if round || !matches!(head, Some("disc") | Some("quad")) {
-                let shown = head.unwrap_or("None");
-                let shown = if round { format!("rounded {shown}") } else { shown.into() };
-                self.err(
-                    "E-CAP",
+            if t.sort != ANY && t.sort != EMPTY {
+                let made = name.map_or("this expression".into(), |h| format!("`{h}`"));
+                let steer = match t.sort.as_str() {
+                    s if s == PATH => " Fill the outline first: `fill(…)`.",
+                    s if s == SOLID => {
+                        " To seat a solid write `attach(p, to: face @ (u, v))`."
+                    }
+                    _ => "",
+                };
+                self.err_at(
+                    head.span,
+                    "E-SORT",
                     format!(
-                        "a distributed charted mark takes `disc`/`quad` profiles \
-                         for now ({shown} marks are a planned extension) (§3.9)"
+                        "a mark takes a flat shape before `on`, and {made} is a {}.{steer} \
+                         (§3.9)",
+                        t.sort
                     ),
                 );
             }
         }
+        self.infer(&shape);
+        Some(self.infer_charted_embed(clauses))
     }
 
     /// The head word of a mount host for the holed-flat check: the host's own head
@@ -5811,7 +5921,7 @@ m.span,
                             "E-SORT",
                             format!(
                                 "{kind} '{name}' — the target must be a charted mark \
-                                 (`surface {name} = disc r on <face> @ (u%,v%)`); got a {} (§3.9)",
+                                 (`surface {name} = disc(r) on <face> @ (u%,v%)`); got a {} (§3.9)",
                                 tt.sort
                             ),
                         );
@@ -5960,7 +6070,7 @@ m.span,
                                 Some(toe),
                                 by.as_ref(),
                             ) {
-                                self.lint_by_face_projection(Some(toe), by.as_ref(), Some(subject));
+                                self.lint_seat_tangent(toe, by.as_ref(), subject, roll.as_ref(), false);
                                 self.check_attach_at(at.as_ref(), roll.as_ref());
                                 self.check_attach_dof(Some(toe), at.as_ref(), roll.as_ref());
                             }
@@ -6038,7 +6148,9 @@ m.span,
                         by.as_ref(),
                     );
                     if !port_hit {
-                        self.lint_by_face_projection(to.as_ref(), by.as_ref(), Some(of));
+                        if let Some(toe) = to {
+                            self.lint_seat_tangent(toe, by.as_ref(), of, None, true);
+                        }
                         // `on <joint>` validation (`check_joint`, checker.py 3406):
                         // the ride-parent must NAME a declared joint (resolved
                         // against every joint in the shape, not just the surviving
@@ -6124,7 +6236,7 @@ m.span,
 
     fn walk_dof(&mut self, d: &Dof) {
         match d {
-            Dof::Coupled { name, expr } => {
+            Dof::Coupled { name, expr, .. } => {
                 self.in_dof_driver = true;
                 self.infer(expr);
                 self.in_dof_driver = false;
@@ -6168,22 +6280,7 @@ m.span,
     /// expression — `Num` / a constant name / unary neg / `+`/`-`/`*`/`/`. `None`
     /// when any leaf isn't compile-time constant.
     fn const_fold(&self, e: &Expr) -> Option<f64> {
-        match &e.kind {
-            ExprKind::Num(s) => const_num(s),
-            ExprKind::Name(id) => const_name_val(id),
-            ExprKind::Unary(op, x) if op == "neg" || op == "-" => self.const_fold(x).map(|v| -v),
-            ExprKind::Bin(op, l, r) if matches!(op.as_str(), "+" | "-" | "*" | "/") => {
-                let (a, b) = (self.const_fold(l)?, self.const_fold(r)?);
-                match op.as_str() {
-                    "+" => Some(a + b),
-                    "-" => Some(a - b),
-                    "*" => Some(a * b),
-                    "/" if b != 0.0 => Some(a / b),
-                    _ => None,
-                }
-            }
-            _ => None,
-        }
+        const_expr(e)
     }
 
     /// `_check_along`: the arguments that a row on a path takes, and the rail.
@@ -7194,6 +7291,72 @@ m.span,
         false
     }
 
+    /// `_lint_seat_tangent` (checker.py): I-SEAT-TANGENT for both sides of a seat. A flat `by:`
+    /// face on a `to:` that `@` took from a curved face. `attach` has the repair `to: <face> at:`.
+    /// A joint takes only a frame, so its inset is always 0, and the repair is a fixed foot.
+    /// `lint_by_face_projection` keeps the other `by:` cases of `attach`.
+    fn lint_seat_tangent(
+        &mut self,
+        to: &Expr,
+        by: Option<&Expr>,
+        subject: &Expr,
+        roll: Option<&Expr>,
+        joint: bool,
+    ) {
+        use crate::seat_tangent::{kind, overhangs, side, Kind};
+        let (Some(by), Some(own)) = (by, self.shape_body.clone()) else { return };
+        let ports = |inst: &str| self.seat_shape_body(inst, subject);
+        let host = side(to, &own, None, &ports);
+        let foot = side(by, &own, Some(subject), &ports);
+        if kind(&host.face, &host.body) == Some(Kind::Curved)
+            && kind(&foot.face, &foot.body) == Some(Kind::Flat)
+        {
+            if overhangs(&host, &foot, roll, &own) {
+                return;
+            }
+            if let Some(at) = &host.place {
+                let mut fix = format!("`to: {} at: {at}`{}", host.text, host.decl);
+                if foot.place.is_some() {
+                    fix.push_str(&format!(", and `by: {}`{}", foot.text, foot.decl));
+                }
+                let msg = if joint {
+                    crate::vocab::seat_tangent_joint(&host.text, at, &host.decl)
+                } else {
+                    crate::vocab::seat_tangent(&fix)
+                };
+                self.err("I-SEAT-TANGENT", msg);
+                return;
+            }
+        }
+        if !joint {
+            self.lint_by_face_projection(Some(to), Some(by), Some(subject));
+        }
+    }
+
+    /// The body of the shape of a local instance, an imported shape included, or of the shape
+    /// that a subject `beacon(…)` calls.
+    fn seat_shape_body(&self, name: &str, subject: &Expr) -> Option<Vec<Stmt>> {
+        if matches!(subject.kind, ExprKind::Call { .. }) && ref_call_head(subject) == Some(name) {
+            return self.shape_defs.get(name).cloned();
+        }
+        self.instance_shape_def(name).or_else(|| {
+            let body = self.shape_body.as_ref()?;
+            let lets = letmap(body);
+            let mut e = body.iter().find_map(|m| match &m.kind {
+                StmtKind::Named { tag: NamedTag::Part, name: n, value } if n == name => Some(value),
+                _ => None,
+            })?;
+            e = follow(e, &lets);
+            while let ExprKind::Pipe(l, _) = &e.kind {
+                e = follow(l, &lets);
+            }
+            let ExprKind::Call { head, .. } = &e.kind else { return None };
+            let ExprKind::Field(alias, member) = &head.kind else { return None };
+            let ExprKind::Name(alias) = &alias.kind else { return None };
+            self.module_shape_def(alias, member).map(<[Stmt]>::to_vec)
+        })
+    }
+
     /// I-SEAT-TANGENT (r44, widened r44b): `by:` denotes `<face> @
     /// center`/`@ (coord)` — a PROJECTION that collapses the subject's mount
     /// face to a Frame before `attach`/`joint` ever see it (see
@@ -7542,7 +7705,7 @@ m.span,
             // never binds that name and the joint would freeze at rest. Fires here,
             // in the reference's `elif has_derived` arm — BEFORE `walk_dof` infers
             // the expression, so the diagnostic order matches.
-            if let Some(Dof::Coupled { name: dof_name, expr }) = dof {
+            if let Some(Dof::Coupled { name: dof_name, expr, .. }) = dof {
                 let mut refd = HashSet::new();
                 refd_names(expr, &mut refd);
                 let mut joints: Vec<&String> = refd
@@ -9490,6 +9653,15 @@ m.span,
         let before = self.diags.len();
         // Read before any recursion: a call nested in this one's args is not piped.
         let piped = std::mem::take(&mut self.piped_head);
+        let instance = |h: &str| {
+            self.shape_defs.contains_key(h)
+                && matches!(self.lookup(h), Some((form, _)) if form == "shape")
+        };
+        if !piped && !matches!(&head.kind, ExprKind::Name(h) if instance(h)) {
+            if let Some(mark) = self.infer_mark(head, pos, named, clauses) {
+                return mark;
+            }
+        }
         // A non-Name head (`(expr)(args)`, `p.fn(args)`) — infer the head as a
         // value/member and the args; no head-string dispatch.
         let h = match &head.kind {
@@ -10156,10 +10328,6 @@ m.span,
             }
             // ---- surface / path prims ----
             "disc" | "quad" | "square" | "ngon" | "polygon" | "plane" | "annulus" | "sector" => {
-                if Self::clause(clauses, "on").is_some() {
-                    // charted mark (§3.9): embeds in the host face's chart.
-                    return Some(self.infer_charted_embed(h, pos, named, clauses));
-                }
                 if h == "polygon" {
                     self.lint_polygon_flat(pos);
                 }
@@ -11100,12 +11268,11 @@ m.span,
                 // `map` no longer does either — its `on` is refused above instead
                 // of validated.
                 if matches!(h, "radial" | "grid" | "linear") {
-                    // Ported diagnostics from `_distributed_mark_type` (checker.py
-                    // 521) — the two E-CAPs a distributed charted mark's `of`-body
-                    // can trip. Parity debt (seating plan §G step 2): DIAGNOSTICS
-                    // only, the return type below is unchanged.
-                    self.check_distributed_mark_diagnostics(clauses);
+                    let mark = self.distributed_mark(h, pos, clauses);
                     self.check_mount_host(named, clauses);
+                    if mark {
+                        return Some(t(SURFACE, &[ONESIDED, crate::types::CHARTED]));
+                    }
                 }
                 // I-UNIFORM (checker.py 5406): `map` is the per-instance (non-uniform)
                 // tier — if its `of {…}` closure ignores the index, the copies are
@@ -11138,24 +11305,27 @@ m.span,
                     // un-inferrable body still yields a Solid (checker.py 6357).
                     elem = t(SOLID, &[FACES, EDGES]);
                 }
-                group_of(elem, &[UNIFORM])
+                let rigged = h != "connect" && self.stamp_is_rigged(clauses);
+                group_of(elem, if rigged { &[UNIFORM, RIGGED] } else { &[UNIFORM] })
             }
             "ring" => {
                 // `by:` is a per-copy port name (§C)
                 let elem = self.infer_stamper(h, pos, named, clauses, &["by"]);
-                // Ported diagnostics from `_distributed_mark_type` (checker.py
-                // 521) — see the identical call in the `radial|grid|linear` arm.
-                self.check_distributed_mark_diagnostics(clauses);
+                let mark = self.distributed_mark(h, pos, clauses);
                 self.check_mount_host(named, clauses); // `ring … on S` mounts (checker.py 5604)
+                if mark {
+                    return Some(t(SURFACE, &[ONESIDED, crate::types::CHARTED]));
+                }
                 if Self::clause(clauses, "of").is_some() {
-                    group_of(elem, &[UNIFORM])
+                    let rigged = self.stamp_is_rigged(clauses);
+                    group_of(elem, if rigged { &[UNIFORM, RIGGED] } else { &[UNIFORM] })
                 } else {
                     Type::new(FRAMESET)
                 }
             }
             "mirror" => {
                 let elem = self.infer_stamper(h, pos, named, clauses, &[]);
-                group_of(elem, &[])
+                group_of(elem, if self.stamp_is_rigged(clauses) { &[RIGGED] } else { &[] })
             }
             "panel" | "inset" => {
                 let host = Self::clause(clauses, "on").cloned();
@@ -12110,39 +12280,11 @@ m.span,
         }
     }
 
-    /// `_inf_charted_embed` (checker.py 480): a `disc/quad … on <face>` charted
-    /// mark. The value is the profile carrying the `Charted` facet (§3.9). Enforces
-    /// the mark's own gates: the PROFILE must be a `disc`/`quad` kind (v1 — an
-    /// `ngon`/`annulus`/`sector`/`polygon` mark is a planned extension → E-CAP); the
-    /// `on <face>` HOST must be a single-chart Surface — a whole Solid is not a face
-    /// (E-SORT), a non-Surface host is E-SORT, and a closed shell has no single
+    /// `_inf_charted_embed`: the host of a charted mark. The value carries the `Charted`
+    /// facet (§3.9). The `on <face>` HOST must be a single-chart Surface — a whole Solid is
+    /// not a face (E-SORT), a non-Surface host is E-SORT, and a closed shell has no single
     /// chart (E-CAP); and only `on <face>` (+ `@ (u%,v%)`) is accepted (E-ARG).
-    fn infer_charted_embed(
-        &mut self,
-        h: &str,
-        pos: &[Expr],
-        named: &[(String, Expr)],
-        clauses: &[(String, Expr)],
-    ) -> Type {
-        // the profile must resolve to a `disc`/`quad` kind (checker.py 487). The
-        // reference gate is `vocab.prim_kind(h) in ("disc","quad")`; the disc/quad
-        // sugar heads (circle/rect/square/plane) alias into it.
-        if !matches!(h, "disc" | "quad" | "circle" | "rect" | "square" | "plane") {
-            self.err(
-                "E-CAP",
-                format!(
-                    "`{h} … on <face>` — charted marks take a `disc` or `quad` profile for now \
-                     (an {h} mark is a planned extension); compose marks from those, or select \
-                     and finish the whole face"
-                ),
-            );
-        }
-        for p in pos {
-            self.infer(p);
-        }
-        for (_, v) in named {
-            self.infer(v);
-        }
+    fn infer_charted_embed(&mut self, clauses: &[(String, Expr)]) -> Type {
         // the `on <face>` host (checker.py 496): SOLID → not a face (E-SORT);
         // non-Surface → E-SORT; a closed shell (`∂ solid`) has no single chart
         // (E-CAP). Infer every clause once, capturing the `on` host's type.
@@ -12157,16 +12299,15 @@ m.span,
             if ht.sort == SOLID {
                 self.err(
                     "E-SORT",
-                    format!(
-                        "a mark embeds on a FACE, not a whole solid — select one: \
-                         `{h} … on (cap on <part> at:end)` / \
-                         `on (planar on <part> normal:(0,0,1))` (§3.9)"
-                    ),
+                    "a mark embeds on a FACE, not a whole solid — select one: `<shape> on \
+                     (cap(at: end) on <part>)` / `on (planar(normal: (0, 0, 1)) on <part>)` \
+                     (§3.9)"
+                        .into(),
                 );
             } else if !(ht.sort == SURFACE || ht.sort == ANY || ht.sort == crate::types::EMPTY) {
                 self.err(
                     "E-SORT",
-                    format!("`{h} … on S` embeds in a Surface's chart; got {} (§3.9)", ht.sort),
+                    format!("`<shape> on S` embeds in a Surface's chart; got {} (§3.9)", ht.sort),
                 );
             } else if ht.has(CLOSED) {
                 self.err(
@@ -12175,6 +12316,9 @@ m.span,
                         .into(),
                 );
             }
+        }
+        if let Some(host) = Self::clause(clauses, "on") {
+            self.check_mark_host(host);
         }
         // a charted mark takes only `on <face>` (+ `@ (u%,v%)` outside the call);
         // any other clause/block is E-ARG.
@@ -13231,6 +13375,26 @@ pub(crate) const PARAM_KIND_WORDS: &[&str] = &[
     "angle", "distance", "length", "count", "index", "scale", "ratio", "bool", "choice",
 ];
 
+/// `_channel`: the joint or the param that `animate NAME` moves. The joint comes first, then the
+/// param, then the DOF of one joint (`anim::animated_joint`).
+fn animate_channel(body: &[Stmt], name: &str, params: &HashSet<&str>, surviving: &HashSet<String>) -> String {
+    if surviving.contains(name) || params.contains(name) {
+        return name.to_string();
+    }
+    let mut named = body.iter().filter_map(|s| match &s.kind {
+        StmtKind::Joint {
+            name: joint,
+            dof: Some(Dof::Coupled { name: d, .. } | Dof::Param { name: d, .. }),
+            ..
+        } if surviving.contains(joint) && d == name => Some(joint),
+        _ => None,
+    });
+    match (named.next(), named.next()) {
+        (Some(joint), None) => joint.clone(),
+        _ => name.to_string(),
+    }
+}
+
 fn param_kind_sort(kind: &str) -> &'static str {
     param_kind_sort_opt(kind).unwrap_or(SCALAR)
 }
@@ -13930,16 +14094,23 @@ pub(crate) fn follow<'a>(e: &'a Expr, dm: &HashMap<&'a str, &'a Expr>) -> &'a Ex
 }
 
 /// `refgraph.mark_call` — the host face (the `on` expression) of the charted mark
-/// that `e` stands for, or `None` if it is not a mark: a single `disc r on <face>
-/// [@ …]`, or a distributed `<layout> on <face> of { disc/quad }` or `of [profiles]`
-/// (§4). It looks through the anchor `@` and through each name in `dm`. The checker
-/// and the finish pass share this test.
-pub(crate) fn mark_host<'a>(e: &'a Expr, dm: &HashMap<&'a str, &'a Expr>) -> Option<&'a Expr> {
+/// that `e` stands for, or `None` if it is not a mark: a single `<shape> on <face>
+/// [@ …]`, or a distributed `<layout> on <face> of { <shape> }` or `of [shapes]`
+/// (§4). It looks through the anchor `@` and through each name in `dm`. A layout makes a
+/// mark when its body is a flat shape: `disc` and `quad` show that by themselves, and
+/// `lays_marks(layout)` answers for each other body, by its type in the checker and by its
+/// value in the evaluator.
+pub(crate) fn mark_host<'a>(
+    e: &'a Expr,
+    dm: &HashMap<&'a str, &'a Expr>,
+    lays_marks: &mut dyn FnMut(&'a Expr) -> bool,
+) -> Option<&'a Expr> {
     let mut e = follow(e, dm);
     for _ in 0..16 {
         let ExprKind::At(base, _) = &e.kind else { break };
         e = follow(base, dm);
     }
+    let layout = e;
     let (mut on, mut of) = (None, None);
     while let ExprKind::Clause { word, head, arg } = &e.kind {
         match word.as_str() {
@@ -13953,11 +14124,8 @@ pub(crate) fn mark_host<'a>(e: &'a Expr, dm: &HashMap<&'a str, &'a Expr>) -> Opt
         ref_call_head(e).and_then(resolve_flat_prim_kind).is_some_and(|k| k == "disc" || k == "quad")
     };
     let on = on?;
-    if is_profile(e) {
-        return Some(on);
-    }
-    if !matches!(ref_call_head(e), Some("grid" | "linear" | "ring" | "radial")) {
-        return None;
+    if !peeled_head(e).is_some_and(|h| LAYOUT_HEADS.contains(&h)) {
+        return mark_subject(e).map(|_| on);
     }
     let profile = match &of?.kind {
         // the block's own `let`s come first
@@ -13969,7 +14137,35 @@ pub(crate) fn mark_host<'a>(e: &'a Expr, dm: &HashMap<&'a str, &'a Expr>) -> Opt
         ExprKind::List(items) => items.first().is_some_and(|i| is_profile(follow(i, dm))),
         _ => false,
     };
-    profile.then_some(on)
+    (profile || lays_marks(layout)).then_some(on)
+}
+
+/// The layouts that put marks on a face (`vocab.LAYOUT_HEADS`).
+const LAYOUT_HEADS: [&str; 4] = ["grid", "linear", "ring", "radial"];
+
+/// `refgraph.mark_subject`: the SHAPE of the charted mark `<shape> on <face>`, when `head` is
+/// the expression before `on`. `None` when the `on` belongs to that head: a selector, a
+/// layout, a detail.
+pub(crate) fn mark_subject(head: &Expr) -> Option<&Expr> {
+    let mut base = head;
+    while let ExprKind::Clause { head, .. } = &base.kind {
+        base = head;
+    }
+    (!peeled_head(base).is_some_and(crate::signatures::owns_on)).then_some(head)
+}
+
+/// `_is_region`: is `t` the type of a flat SHAPE, a planar region or a group of them? A face
+/// of a solid is planar too, and it is no shape of its own.
+fn is_flat_shape(t: &Type) -> bool {
+    match &t.elem {
+        Some(e) if t.sort == GROUP => is_flat_shape(e),
+        _ => {
+            t.sort == SURFACE
+                && t.has(PLANAR)
+                && !t.has(INCIDENT)
+                && !t.has(crate::types::CHARTED)
+        }
+    }
 }
 
 /// `refgraph.ref_closure` — all names transitively referenced by `e`, following
@@ -15307,24 +15503,6 @@ fn resolve_flat_prim_kind(head: &str) -> Option<&'static str> {
     }
 }
 
-/// Does a distributed-mark `of`-body carry its own `on <face>` clause
-/// (checker.py 521's `"on" in body.clause_expr` check)? A body is a `Clause`
-/// chain down to its base `Call`/`Name`; `on` may appear anywhere in that chain.
-fn body_has_on_clause(e: &Expr) -> bool {
-    let mut cur = e;
-    loop {
-        match &cur.kind {
-            ExprKind::Clause { word, head, .. } => {
-                if word == "on" {
-                    return true;
-                }
-                cur = head;
-            }
-            _ => return false,
-        }
-    }
-}
-
 /// `checker._taints_replication` — does a tainted value flow through a replication
 /// combinator (`_REPL_HEADS`) in any `let`/`part` value? Faithful to the reference
 /// `_walk_calls` + `_refs_any(call, …)`, which tests each REPL-headed call's WHOLE
@@ -15540,6 +15718,26 @@ pub(crate) fn const_num(s: &str) -> Option<f64> {
         return p.parse::<f64>().ok().map(|x| x / 100.0);
     }
     s.parse::<f64>().ok()
+}
+
+/// The body of `Sem::const_fold`, which needs no checker.
+pub(crate) fn const_expr(e: &Expr) -> Option<f64> {
+    match &e.kind {
+        ExprKind::Num(s) => const_num(s),
+        ExprKind::Name(id) => const_name_val(id),
+        ExprKind::Unary(op, x) if op == "neg" || op == "-" => const_expr(x).map(|v| -v),
+        ExprKind::Bin(op, l, r) if matches!(op.as_str(), "+" | "-" | "*" | "/") => {
+            let (a, b) = (const_expr(l)?, const_expr(r)?);
+            match op.as_str() {
+                "+" => Some(a + b),
+                "-" => Some(a - b),
+                "*" => Some(a * b),
+                "/" if b != 0.0 => Some(a / b),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
 }
 
 /// The constant value of a bare name (`CONSTS` + `BOOLS`), else `None`.
@@ -15761,7 +15959,7 @@ const MATH2: &[&str] = &["atan2", "max", "min", "mod"];
 /// FLOATS 1.0/0.0 (via [`const_name_val`]), never to a `bool`, so a bare `where
 /// x` (a number) can never trip W-WHERE-REST (only a `False` comparison can).
 #[derive(Clone, Copy)]
-enum FoldVal {
+pub(crate) enum FoldVal {
     Num(f64),
     Bool(bool),
 }
@@ -15851,7 +16049,7 @@ fn math2_eval(h: &str, a: f64, b: f64) -> Option<FoldVal> {
 /// the scalar math fns. `None` where anything isn't statically readable.
 /// `seen` guards `let` cycles; recursion clones it (Python `seen | {id}`) so
 /// sibling branches stay independent.
-fn scalar_fold(
+pub(crate) fn scalar_fold(
     n: &Expr,
     env: &HashMap<&str, f64>,
     lets: &HashMap<&str, &Expr>,
@@ -16224,7 +16422,7 @@ fn scalar_fold_x(
 /// `_fold_v3` (checker.py 2414) — a literal 3-vector `(x, y, z)` folded to floats,
 /// else `None`. Every component must fold to a genuine NUMBER (a comparison-`Bool`
 /// is rejected, mirroring the reference's `not isinstance(x, bool)` guard).
-fn fold_v3(n: &Expr, env: &HashMap<&str, f64>, lets: &HashMap<&str, &Expr>) -> Option<[f64; 3]> {
+pub(crate) fn fold_v3(n: &Expr, env: &HashMap<&str, f64>, lets: &HashMap<&str, &Expr>) -> Option<[f64; 3]> {
     let ExprKind::Vec(items) = &n.kind else {
         return None;
     };
@@ -16257,7 +16455,7 @@ fn aabb_rot_axis(h: &str) -> Option<usize> {
 /// (conservative-silent: a lint built on this must NEVER guess). Handles the
 /// literal prims, `∪`, and pipe chains of `move` / `rotx|roty|rotz` / `bevel`;
 /// resolves `let`/`part` names against the shape body. Returns `(min, max)`.
-fn static_aabb(
+pub(crate) fn static_aabb(
     body: &[Stmt],
     node: &Expr,
     env: &HashMap<&str, f64>,
@@ -16352,6 +16550,14 @@ fn static_aabb(
                         [lo[0].min(hi[0]), lo[1].min(hi[1]), lo[2].min(hi[2])],
                         [lo[0].max(hi[0]), lo[1].max(hi[1]), lo[2].max(hi[2])],
                     ))
+                }
+                "cube" => {
+                    let size = named.iter().find(|(n, _)| n == "size").map(|(_, e)| e).or(pos.first())?;
+                    let v = match fold_v3(size, env, lets) {
+                        Some(v) => v,
+                        None => [parg(0, "size")?; 3],
+                    };
+                    Some((v.map(|x| -x / 2.0), v.map(|x| x / 2.0)))
                 }
                 "cyl" | "prism" => {
                     let i = if h == "prism" { 1 } else { 0 };
@@ -16905,19 +17111,16 @@ mod tests {
     }
 
     #[test]
-    fn distributed_mark_non_disc_quad_profile_is_capped() {
-        // Rust-parity port of `_distributed_mark_type`'s first E-CAP
-        // (checker.py 521) — a `<layout> on S of { <profile> }` distribution
-        // whose profile is a legible non-disc/quad prim (an `ngon`) is capped,
-        // not silently mis-typed as a rigid seat bank.
+    fn a_layout_of_any_flat_shape_is_a_mark() {
         let cs = codes(concat!(
             "asset = shape {\n",
             "  part slab = box((-1,-1,-0.1), (1,1,0.1))\n",
             "  surface top = planar(normal:(0,0,1)) on slab\n",
             "  surface studs = grid(rows:2, cols:3, gap:0.3) on top of { ngon(6, 0.1) }\n",
+            "  emboss studs depth: 0.1\n",
             "}\n"
         ));
-        assert!(cs.contains(&"E-CAP"), "expected E-CAP, got {cs:?}");
+        assert!(!cs.iter().any(|c| c.starts_with("E-")), "expected no error, got {cs:?}");
     }
 
     #[test]
@@ -18329,11 +18532,25 @@ mod tests {
             esort("s = shape {\n  surface m = disc(0.1) on arc((0, 0, 0), 1, 0, 1) @ (50%, 50%)\n}"),
             vec!["E-SORT"]
         );
-        // a non-disc/quad profile (annulus) → E-CAP.
-        let closed = codes("s = shape {\n  part b = cube(1)\n  \
-                            surface top = planar(normal: (0, 0, 1)) on b\n  \
-                            surface m = annulus(0.1, 0.2) on top @ (50%, 50%)\n}");
-        assert!(closed.contains(&"E-CAP"), "annulus mark → E-CAP, got {closed:?}");
+        // any flat shape is a mark; a Path, a Solid and a part are not
+        for (shape, want) in [
+            ("annulus(0.1, 0.2)", None),
+            ("(disc(0.2) ∖ disc(0.1))", None),
+            ("(quad(0.4) |> round(0.1))", None),
+            ("badge", None),
+            ("(circle(0.1) |> rotz(1))", Some("E-SORT")),
+            ("(cube(1) ∪ cube(2))", Some("E-SORT")),
+            ("b", Some("E-SORT")),
+            ("cube(1)", Some("E-ARG")),
+        ] {
+            let got = codes(&format!(
+                "s = shape {{\n  part b = cube(1)\n  let badge = ngon(6, 0.1)\n  \
+                 surface top = planar(normal: (0, 0, 1)) on b\n  \
+                 surface m = {shape} on top @ (50%, 50%)\n  emboss m depth: 0.1\n}}"
+            ));
+            let errors: Vec<_> = got.iter().filter(|c| c.starts_with("E-")).collect();
+            assert_eq!(errors.first().map(|c| **c), want, "{shape}: {got:?}");
+        }
         // a closed shell (`∂ solid`) has no single chart → E-CAP.
         let shell = codes("s = shape {\n  part b = cube(1)\n  \
                            surface sh = ∂ b\n  \

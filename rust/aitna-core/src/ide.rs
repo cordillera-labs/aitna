@@ -185,18 +185,25 @@ pub fn ir_envelope(
 /// the drops point into. The IDE's build session compiles once for each edit
 /// and reads this envelope, the tracks and the realize from that one compile
 /// (live-edit plan, step 2).
+///
+/// `copies` has the channels of the copies ([`crate::anim::copy_channels`]). The wire of the
+/// asset does not have them, and the clip of an export does.
 pub fn ir_envelope_of(ir: &AssetIR, name: &str, src: &str) -> Result<serde_json::Value, String> {
     let mut asset = serde_json::to_value(ir).map_err(|e| e.to_string())?;
     // the 6.0 wire form, as the service writes it (`ir.asset_to_json`)
     crate::wire6::emit(&mut asset);
     let hash = geo_hash(ir);
     let drops = structured_drops(&ir.skips, src);
-    Ok(serde_json::json!({
+    let mut out = serde_json::json!({
         "asset": asset,
         "geo_hash": hash,
         "shape": name,
         "drops": drops,
-    }))
+    });
+    if let Some(copies) = crate::anim::copy_channels(ir) {
+        out["copies"] = copies;
+    }
+    Ok(out)
 }
 
 /// The INSTANCE-CONTEXT RECORDS envelope — `{ shape, records }`, the OPT-IN

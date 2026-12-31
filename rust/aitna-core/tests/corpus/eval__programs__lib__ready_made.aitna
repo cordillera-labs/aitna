@@ -1,0 +1,19 @@
+# Values that a module makes from its own shapes, for `ready_made_probe` (AF-451).
+import "turret" as turret
+
+flap = shape {
+  param open: ratio in 0..1 = 0
+  param width: length = 0.1
+  let swing: angle = open * 90°
+  part frame = box((-0.06, -0.06, 0), (0.06, 0.06, 0.02))
+  part lid = box((-width / 2, -0.05, 0.02), (width / 2, 0.05, 0.03))
+  joint hinge_line = hinge lid to:(axis(segment((-0.05, -0.05, 0.03), (-0.05, 0.05, 0.03)))) -> a = -swing
+  animate open pingpong period: 4
+}
+
+# `narrow` is a name of this file, and no name of the reader.
+let narrow: length = 0.08
+let one = flap(width: narrow)
+let raised = one |> rotz(30°) |> move((0, 0, 2 * narrow))
+let row = linear(count: 3, offset: (2 * narrow, 0, 0)) of { flap(width: narrow) }
+let guard = turret.cannon(yaw: 45°)

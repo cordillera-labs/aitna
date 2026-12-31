@@ -386,6 +386,7 @@ _SPACING = "it spaces the copies by `radius:` and `count:`"
 _COLOURED = "for colours or a range write `texture(pattern: …, colours: …)`"
 _IMAGE_KEY = "it applies to an image: `texture(image: …)`"
 _SEAT = "a solid does not embed on a face; to seat it write `attach(p, to: face @ (u, v))`"
+_PIPED_MARK = "for a mark, put the whole shape in parentheses: `(quad(0.2) |> rotz(45°)) on f`"
 _CORNER = "nothing ever read it: a bevel has ONE corner form, and it has no taper"
 _NO_RAIL = "the copies would ignore the path. A row follows a path: " \
            "`linear(count: 9) along path of { … }`"
@@ -400,7 +401,16 @@ ARG_HINTS = {
     **{(h, "along"): _NO_RAIL for h in ("grid", "map", "place", "ring", "radial",
                                         "chain", "scatter", "mirror")},
     **{(h, "on"): _SEAT for h in ("cube", "box", "cyl", "cone", "prism", "sphere")},
+    **{(h, "on"): _PIPED_MARK for h in ("move", "scale", "rotx", "roty", "rotz", "rotate",
+                                        "align", "round", "mirror", "offset")},
 }
+
+
+# The heads that own an `on` clause: a face selector, a layout, a detail. Before each other
+# `on` stands the SHAPE of a charted mark (op-sem §3.9).
+ON_HEADS = frozenset(h for h, s in SIGNATURES.items() if "on" in s.clauses) \
+    - {"disc", "quad", "square", "ngon", "polygon", "annulus", "sector"}
+LAYOUT_HEADS = ("grid", "linear", "ring", "radial")
 
 
 # What a call cannot do without. Each row is (a given word or "", the words of which ONE must be
@@ -775,7 +785,7 @@ CODES = {
         W-EASE W-EASE-WORD W-FRAMESET-PART W-IGNORE W-NAME-CONST W-PATH-PART W-PHASE-SEAM W-RANGE W-REL-OPAQUE
         W-REL-OVERRIDE W-REL-STAMP W-RESULT-NAME W-REVOLVE-FLAT W-SEAT-TURN W-WHERE-REST""".split(),
     "standard": """
-        E-DROP I-CARRY I-SEAT-APPROX I-SELF-CROSS W-CUT-MISS W-CUT-NARROW W-CUT-WIDE W-DECAL-DIST-CYL W-EMPTY
+        E-DROP I-CARRY I-SEAT-APPROX I-SELF-CROSS W-CUT-MISS W-CUT-NARROW W-CUT-WIDE W-EMPTY
         W-FINISH-AMBIGUOUS W-FINISH-EMPTY W-FLOAT W-LOFT-CROSS W-RAIL-SCALE W-SEAT W-SELF-CROSS
         W-ZFIGHT""".split(),
     "animation": """
@@ -1010,6 +1020,16 @@ def twice_msg(kind, name, first, place):
     one = f", or write one part: `part {name} = a ∪ b`" if kind == first == "part" else ""
     return (f"{kind} '{name}': this {place} already has a {first} with the name '{name}', so nobody can say "
             f"which one a later `{name}` is. Give one of the two another name{one}")
+
+
+def second_animate(name, channel, line):
+    """The E-ANIM text for a second `animate` line that moves `channel` in one shape; the first
+    is on `line` (None: not known). `name` is what the second one writes (AF-478; Rust twin:
+    `signatures.rs::second_animate`)."""
+    dof = "" if name == channel else f" (`{name}` is its DOF)"
+    where = "" if line is None else f", on line {line}"
+    return (f"animate '{name}' — `{channel}`{dof} has an `animate` already{where}. A shape has one motion "
+            f"for each param and joint: remove one of the two lines")
 
 
 def two_sides_error(got):
@@ -1424,6 +1444,16 @@ COPY_COUNTS = {
 
 # The `at:` of an `attach` that is no `(u, v)` pair (E-ARG). `center` is a word of
 # `@ center` alone (AF-60).
+# I-SEAT-TANGENT: `to:` is a frame that a curved face gave (`checker.py::_lint_seat_tangent`).
+SEAT_TANGENT = (
+    "`to:` is a frame that `@` took from a curved face. A frame names no host, so the part does not "
+    "sink into the face: it touches at one line or one point, and its rim stands off. To seat the rim "
+    "on the face, write {fix} (--no-improve to silence.)")
+SEAT_TANGENT_JOINT = (
+    "a joint seats on a frame, so the part does not sink into this curved face: it touches at one line "
+    "or one point, and its rim stands off. For a rim on the face, make a fixed foot, "
+    "`attach foot to: {host} at: {at} by: (planar(normal: (0, 0, -1)) on foot)`{host_decl}, and put this "
+    "joint on its other face, `to: ((planar(normal: (0, 0, 1)) on foot) @ center)` (--no-improve to silence.)")
 ATTACH_AT = "attach `at:` takes a `(u, v)` pair; for the center of the face write `at:(0.5, 0.5)`"
 
 # The most definitions that one evaluation is inside at one time: a `let`, a `param`, a

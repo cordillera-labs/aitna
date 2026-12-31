@@ -21,6 +21,7 @@ from fractions import Fraction
 
 import bpy
 import bmesh
+import numpy as np
 from mathutils import Matrix, Vector, Quaternion
 from mathutils.bvhtree import BVHTree
 
@@ -330,9 +331,8 @@ def _tex_color_socket(nt, tex, bdir, uv_mode="box", uv_name=None, decode="srgb")
         space = _tex_space_coord(nt, "Object", corner=bool(tex.image))
         nt.links.new(space, mapping.inputs["Vector"])
     elif uv_mode in ("chart", "decal"):
-        uvmap = nt.nodes.new("ShaderNodeUVMap")
-        uvmap.uv_map = (uv_name or _DECAL_UV) if uv_mode == "decal" else "aitna_chart"
-        nt.links.new(uvmap.outputs["UV"], mapping.inputs["Vector"])
+        uv = (uv_name or _DECAL_UV) if uv_mode == "decal" else "aitna_chart"
+        nt.links.new(BK.footprint_uv(nt, uv), mapping.inputs["Vector"])
     else:
         nt.links.new(_tex_space_coord(nt, "Generated"), mapping.inputs["Vector"])
     if tex.image:
@@ -1020,55 +1020,31 @@ _DECAL_MAT_CACHE = {}
 _DECAL_UV = "aitna_decal"        # per-mark footprint UV: model-space (x,y) at the anchor
 
 
-def _bake_mark_uv(ob, idxs, marks, axis, uv_name):
-    """Bake ONE footprint UV `uv_name` for ALL of a finish's marks: each vertex stores its
-    offset to the NEAREST mark's centre, in that mark's tangent frame — UV=(d·t̂_u, d·t̂_v)
-    in MODEL units. This is the coordinate `_fp_side` uses, so the shader mask carves the
-    SAME footprint an emboss would, at EVERY mark, from a SINGLE UV layer + material (a
-    distributed mark can have many copies — one layer per copy would blow Blender's 8-UV
-    cap). Non-overlapping marks (the distribution case) each own their footprint cleanly;
-    where marks would overlap the nearest-centre midline is the seam. A face whose normal
-    points away from its mark (a cylinder's far wall) is banished off-chart."""
+def _bake_mark_uv(ob, idxs, mark, uv_name):
+    """Bake the footprint UV `uv_name` of ONE mark on a FLAT face: each vertex stores its
+    offset from the centre in the tangent frame of the mark, in MODEL units. This is the
+    coordinate `_fp_side` uses, so the shader mask carves the SAME footprint an emboss would.
+    A face whose normal points away from the mark is banished off-chart."""
     me = ob.data
     loops, verts, polys = me.loops, me.vertices, me.polygons
     uvl = me.uv_layers.get(uv_name) or me.uv_layers.new(name=uv_name)
     data = uvl.data
-    A = Vector(axis) if axis is not None else None
-    if A is not None and A.length > 1e-9:           # ---- cylinder wall: developed coords ----
-        A.normalize()
-        allco = [verts[loops[li].vertex_index].co
-                 for i in idxs for li in polys[i].loop_indices]
-        C = sum(allco, Vector((0.0, 0.0, 0.0))) / max(len(allco), 1)
-        cyl = []                                     # per mark: (o, R, e1, e2, height0)
-        for m in marks:
-            o = Vector(m["o"]); r0 = (o - C) - A * (o - C).dot(A)
-            R = max(r0.length, 1e-6); e1 = r0.normalized()
-            cyl.append((o, R, e1, A.cross(e1), (o - C).dot(A), Vector(m["tu"]), Vector(m["tv"])))
-        for i in idxs:
-            for li in polys[i].loop_indices:
-                c = verts[loops[li].vertex_index].co
-                o, R, e1, e2, h0, tu, tv = min(cyl, key=lambda k: (c - k[0]).length_squared)
-                w = c - C; wr = w - A * w.dot(A)
-                ang = math.atan2(wr.dot(e2), wr.dot(e1))
-                # the wall unrolls on the tangent plane of the mark
-                q = e2 * (ang * R) + A * (w.dot(A) - h0)
-                data[li].uv = ((1.0e4, 1.0e4) if abs(ang) > math.pi / 2
-                               else (q.dot(tu), q.dot(tv)))
-        return
-    n0 = Vector(marks[0]["n"])                       # ---- flat face: tangent projection ----
-    tu = Vector(marks[0]["tu"]); tv = Vector(marks[0]["tv"])
-    centers = [Vector(m["o"]) for m in marks]
+    n0, o = Vector(mark["n"]), Vector(mark["o"])
+    tu, tv = Vector(mark["tu"]), Vector(mark["tv"])
     for i in idxs:
         p = polys[i]
         near = p.normal.length > 1e-9 and p.normal.normalized().dot(n0) > 0.0
         for li in p.loop_indices:
-            if not near:                            # far side (opposite wall) → off-chart
-                data[li].uv = (1.0e4, 1.0e4)
-                continue
-            c = verts[loops[li].vertex_index].co
-            o = min(centers, key=lambda k: (c - k).length_squared)
-            d = c - o
-            data[li].uv = (d.dot(tu), d.dot(tv))
+            d = verts[loops[li].vertex_index].co - o
+            data[li].uv = (d.dot(tu), d.dot(tv)) if near else (1.0e4, 1.0e4)
+
+
+def _reads_uv(marks, axis):
+    """Does a decal read a baked UV layer? One `disc` or `quad` on a flat face does. Every
+    other decal computes the footprint coordinate at each pixel (`_decal_pixel`): a face can
+    have two triangles and many marks, and on a wall the coordinate is an angle, which does
+    not run straight between two vertices."""
+    return len(marks) == 1 and axis is None and marks[0]["kind"] != "region"
 
 
 def _decal_mask_socket(nt, decal, uv_name):
@@ -1077,10 +1053,10 @@ def _decal_mask_socket(nt, decal, uv_name):
     `_fp_side` — disc: |uv| < hw; quad: |u| < hw and |v| < hh (model units)."""
     hw, hh = float(decal["hw"]), float(decal["hh"])
     f = max(0.01 * min(hw, hh), 1.0e-4)             # feather half-width
-    uvmap = nt.nodes.new("ShaderNodeUVMap"); uvmap.uv_map = uv_name
+    uv = BK.footprint_uv(nt, uv_name)
     if decal["kind"] == "disc":
         length = nt.nodes.new("ShaderNodeVectorMath"); length.operation = "LENGTH"
-        nt.links.new(uvmap.outputs["UV"], length.inputs[0])
+        nt.links.new(uv, length.inputs[0])
         mr = nt.nodes.new("ShaderNodeMapRange")
         mr.inputs["From Min"].default_value = hw - f
         mr.inputs["From Max"].default_value = hw + f
@@ -1090,7 +1066,7 @@ def _decal_mask_socket(nt, decal, uv_name):
         nt.links.new(length.outputs["Value"], mr.inputs["Value"])
         return mr.outputs[0]
     sep = nt.nodes.new("ShaderNodeSeparateXYZ")
-    nt.links.new(uvmap.outputs["UV"], sep.inputs[0])
+    nt.links.new(uv, sep.inputs[0])
     edges = []
     for comp, half in (("X", hw), ("Y", hh)):
         ab = nt.nodes.new("ShaderNodeMath"); ab.operation = "ABSOLUTE"
@@ -1119,17 +1095,15 @@ def _decal_image_nodes(nt, tex, decal, uv_name, bdir):
     broken-import marker). (Procedural patterns keep tiling by `scale:` — generic path.)"""
     img = _load_image(tex.image, bdir, _leaf_decode(tex, "srgb"))   # path OR data: URI
     if img is None:
-        uvmap = nt.nodes.new("ShaderNodeUVMap"); uvmap.uv_map = uv_name
-        return _missing_checker(nt, uvmap.outputs["UV"]), None
+        return _missing_checker(nt, BK.footprint_uv(nt, uv_name)), None
     hw = max(float(decal["hw"]), 1e-6); hh = max(float(decal["hh"]), 1e-6)
-    uvmap = nt.nodes.new("ShaderNodeUVMap"); uvmap.uv_map = uv_name
     mapping = nt.nodes.new("ShaderNodeMapping"); mapping.vector_type = "POINT"
-    # footprint (−hw,hw)×(−hh,hh) → image [0,1]² so the picture reads the right way round
-    # viewed from OUTSIDE the surface: `t̂_u × t̂_v` is the outward normal on a flat face, and
-    # the developed angle of a cylinder wall runs the reading direction too.
+    # footprint (−hw,hw)×(−hh,hh) → image [0,1]². Every chart is right-handed
+    # (`t̂_u × t̂_v = n̂`), so from OUTSIDE the surface u runs to the right when v runs up, and
+    # the picture reads the right way round.
     mapping.inputs["Location"].default_value = (0.5, 0.5, 0.0)
     mapping.inputs["Scale"].default_value = (0.5 / hw, 0.5 / hh, 1.0)
-    nt.links.new(uvmap.outputs["UV"], mapping.inputs["Vector"])
+    nt.links.new(BK.footprint_uv(nt, uv_name), mapping.inputs["Vector"])
     node = nt.nodes.new("ShaderNodeTexImage")
     node.image = img
     _set_filter(node, tex)
@@ -1141,114 +1115,149 @@ def _decal_image_nodes(nt, tex, decal, uv_name, bdir):
     return node.outputs["Color"], node.outputs["Alpha"]
 
 
-def _decal_flat_multimask(nt, marks, decal_mdef, bdir):
-    """Per-PIXEL footprint mask (+ image colour) for a DISTRIBUTED decal on a FLAT host,
-    from object POSITION — independent of mesh tessellation (a coarse face can't carry a
-    per-vertex UV for many footprints, so this doesn't bake one). The mask is the UNION of
-    every mark's footprint; an image samples each footprint (disjoint marks → the per-mark
-    fit-UVs, each weighted by its own mask, sum to exactly the containing mark's). Returns
-    (mask_socket, base_color_socket_or_None). Each mark carries its OWN footprint frame
-    (`tu`/`tv` — already θ-rotated by the layout), size (`hw`/`hh`) and `kind`, so a
-    `of { i -> disc … }` distribution with per-index sizes and a ring's per-anchor
-    orientation both composite correctly (§9 steps 2–3)."""
+_OUTLINE_IMG_CACHE = {}              # outline → the NAME of its image: a scene can drop it
+_OUTLINE_PX = 512
+_OUTLINE_MARGIN = 1.1
+
+
+def _outline_image(loops, hw, hh):
+    """The signed distance to the outline of a region as a float image over its box and a
+    margin: 0.5 on the outline, and 0 and 1 at the longer half extent from it. The distance is linear across a straight edge,
+    so the bilinear filter gives a sharp edge at any zoom."""
+    key = (tuple(tuple(map(tuple, c)) for c in loops), hw, hh)
+    known = bpy.data.images.get(_OUTLINE_IMG_CACHE.get(key, ""))
+    if known is not None:
+        return known
+    n = _OUTLINE_PX
+    at = ((np.arange(n) + 0.5) / n * 2.0 - 1.0) * _OUTLINE_MARGIN
+    x, y = np.meshgrid(at * hw, at * hh)
+    best, odd = np.full((n, n), np.inf), np.zeros((n, n), bool)
+    for c in loops:
+        for (ax, ay), (bx, by) in zip(c, [*c[1:], c[0]]):
+            dx, dy, px, py = bx - ax, by - ay, x - ax, y - ay
+            if ay != by:
+                odd ^= ((ay > y) != (by > y)) & (px < py / dy * dx)
+            t = np.clip((px * dx + py * dy) / max(dx * dx + dy * dy, 1e-30), 0.0, 1.0)
+            best = np.minimum(best, (px - dx * t) ** 2 + (py - dy * t) ** 2)
+    d = 0.5 + 0.5 * np.where(odd, 1.0, -1.0) * np.sqrt(best) / max(hw, hh)
+    img = bpy.data.images.new("aitna_outline", n, n, float_buffer=True, is_data=True)
+    rgba = np.ones((n, n, 4), dtype=np.float32)     # Blender divides the colour by the alpha
+    rgba[:, :, :3] = d[:, :, None]
+    img.pixels.foreach_set(rgba.ravel())
+    img.update()
+    img.file_format = "OPEN_EXR"
+    img.pack()
+    _OUTLINE_IMG_CACHE[key] = img.name
+    return img
+
+
+def _decal_pixel(nt, marks, axis):
+    """The footprint of a decal at each PIXEL, from the object position. Returns three
+    sockets: the mask, the footprint coordinate in metres (for a pattern), and the same in
+    parts of the half extents (for a picture).
+
+    A flat face is its own plane. The wall of a cylinder unrolls: the coordinate of a point is
+    `R` times its angle from the mark, and its height over the mark. In that plane each mark
+    has its own axes, turn, size and outline. The mask is the union of the marks. Where two
+    marks overlap, the later one gives the coordinate, as `decal.rs::Stack::bake` paints."""
     coord = nt.nodes.new("ShaderNodeTexCoord")
 
-    def dot_axis(vec):                              # object position · a constant axis
-        d = nt.nodes.new("ShaderNodeVectorMath"); d.operation = "DOT_PRODUCT"
-        nt.links.new(coord.outputs["Object"], d.inputs[0])
-        d.inputs[1].default_value = (vec[0], vec[1], vec[2])
-        return d.outputs["Value"]
-
-    def sub(sock, c):
-        m = nt.nodes.new("ShaderNodeMath"); m.operation = "SUBTRACT"
-        nt.links.new(sock, m.inputs[0]); m.inputs[1].default_value = float(c)
+    def math_(op, a, b=None, c=None):
+        m = nt.nodes.new("ShaderNodeMath"); m.operation = op
+        for k, v in enumerate((a, b, c)):
+            if isinstance(v, bpy.types.NodeSocket):
+                nt.links.new(v, m.inputs[k])
+            elif v is not None:
+                m.inputs[k].default_value = float(v)
         return m.outputs[0]
 
-    def edge(val, half, feath):                    # 1 inside |val|<half, 0 outside (feathered)
-        ab = nt.nodes.new("ShaderNodeMath"); ab.operation = "ABSOLUTE"
-        nt.links.new(val, ab.inputs[0])
-        mr = nt.nodes.new("ShaderNodeMapRange")
-        mr.inputs["From Min"].default_value = half - feath
-        mr.inputs["From Max"].default_value = half + feath
-        mr.inputs["To Min"].default_value = 1.0
-        mr.inputs["To Max"].default_value = 0.0
-        mr.clamp = True
-        nt.links.new(ab.outputs[0], mr.inputs["Value"])
+    def vmath(op, a, b=None, scale=None):
+        m = nt.nodes.new("ShaderNodeVectorMath"); m.operation = op
+        nt.links.new(a, m.inputs[0])
+        if isinstance(b, bpy.types.NodeSocket):
+            nt.links.new(b, m.inputs[1])
+        elif b is not None:
+            m.inputs[1].default_value = tuple(b)
+        if scale is not None:
+            nt.links.new(scale, m.inputs["Scale"])
+        return m.outputs["Value" if op in ("DOT_PRODUCT", "LENGTH") else 0]
+
+    def vec(x, y):
+        c = nt.nodes.new("ShaderNodeCombineXYZ")
+        nt.links.new(x, c.inputs["X"]); nt.links.new(y, c.inputs["Y"])
+        return c.outputs[0]
+
+    def ramp(d, f):                                 # 0 at −f, 1 at f
+        mr = nt.nodes.new("ShaderNodeMapRange"); mr.clamp = True
+        mr.inputs["From Min"].default_value, mr.inputs["From Max"].default_value = -f, f
+        nt.links.new(d, mr.inputs["Value"])
         return mr.outputs[0]
 
-    img = None
-    bc = getattr(decal_mdef, "base_colour", None)
-    if isinstance(bc, G.TextureDef) and getattr(bc, "image", None):
-        img = _load_image(bc.image, bdir, _leaf_decode(bc, "srgb"))
-    mask_acc = uv_acc = None
+    def box(x, y, hw, hh):
+        return math_("MINIMUM", math_("SUBTRACT", hw, math_("ABSOLUTE", x)),
+                     math_("SUBTRACT", hh, math_("ABSOLUTE", y)))
+
+    def along(p, v):                                # (position − p) · v
+        v = Vector(v)
+        return math_("SUBTRACT", vmath("DOT_PRODUCT", coord.outputs["Object"], v),
+                     Vector(p).dot(v))
+
+    def local(m):                                   # the footprint coordinate of one mark
+        o, tu, tv = Vector(m["o"]), Vector(m["tu"]), Vector(m["tv"])
+        if axis is None:
+            return along(o, tu), along(o, tv)
+        A = Vector(axis).normalized()
+        R = float(m["radius"])
+        c = o - Vector(m["n"]) * R                  # the axis of the wall, beside the mark
+        out = (o - c).normalized()
+        round_ = A.cross(out)
+        s = math_("MULTIPLY", math_("ARCTAN2", along(c, round_), along(c, out)), abs(R))
+        h = along(o, A)
+        return tuple(math_("MULTIPLY_ADD", s, t.dot(round_), math_("MULTIPLY", h, t.dot(A)))
+                     for t in (tu, tv))
+
+    mask = metres = parts = None
     for m in marks:
-        tu, tv = m["tu"], m["tv"]                   # this mark's own (θ-rotated) footprint axes
-        kind = m["kind"]; hw = float(m["hw"]); hh = float(m["hh"])
-        feath = max(0.01 * min(hw, hh), 1.0e-4)
-        pu, pv = dot_axis(tu), dot_axis(tv)
-        cu = sum(m["o"][i] * tu[i] for i in range(3))
-        cv = sum(m["o"][i] * tv[i] for i in range(3))
-        dx, dy = sub(pu, cu), sub(pv, cv)
-        if kind == "disc":
-            cmb = nt.nodes.new("ShaderNodeCombineXYZ")
-            nt.links.new(dx, cmb.inputs["X"]); nt.links.new(dy, cmb.inputs["Y"])
-            ln = nt.nodes.new("ShaderNodeVectorMath"); ln.operation = "LENGTH"
-            nt.links.new(cmb.outputs[0], ln.inputs[0])
-            mk = edge(ln.outputs["Value"], hw, feath)   # |offset| < hw, edge() abs harmless (≥0)
+        hw, hh = max(float(m["hw"]), 1e-6), max(float(m["hh"]), 1e-6)
+        x, y = local(m)
+        at, part = vec(x, y), vec(math_("DIVIDE", x, hw), math_("DIVIDE", y, hh))
+        if m["kind"] == "region":
+            mapping = nt.nodes.new("ShaderNodeMapping"); mapping.vector_type = "POINT"
+            k = 0.5 / _OUTLINE_MARGIN
+            mapping.inputs["Location"].default_value = (0.5, 0.5, 0.0)
+            mapping.inputs["Scale"].default_value = (k, k, 1.0)
+            nt.links.new(part, mapping.inputs["Vector"])
+            tex = nt.nodes.new("ShaderNodeTexImage")
+            tex.image = _outline_image(m["loops"], hw, hh)
+            tex.interpolation, tex.extension = "Linear", "EXTEND"
+            nt.links.new(mapping.outputs["Vector"], tex.inputs["Vector"])
+            bw = nt.nodes.new("ShaderNodeSeparateXYZ")
+            nt.links.new(tex.outputs["Color"], bw.inputs[0])
+            # the box too: a pixel far from the mark can read a mip level of the whole shape
+            inside = math_("MINIMUM", box(x, y, hw, hh), math_(
+                "MULTIPLY", math_("SUBTRACT", bw.outputs["X"], 0.5), 2.0 * max(hw, hh)))
+        elif m["kind"] == "disc":
+            inside = math_("SUBTRACT", hw, vmath("LENGTH", at))
         else:
-            ex, ey = edge(dx, hw, feath), edge(dy, hh, feath)
-            mul = nt.nodes.new("ShaderNodeMath"); mul.operation = "MULTIPLY"
-            nt.links.new(ex, mul.inputs[0]); nt.links.new(ey, mul.inputs[1])
-            mk = mul.outputs[0]
-        if mask_acc is None:
-            mask_acc = mk
-        else:
-            mx = nt.nodes.new("ShaderNodeMath"); mx.operation = "MAXIMUM"
-            nt.links.new(mask_acc, mx.inputs[0]); nt.links.new(mk, mx.inputs[1])
-            mask_acc = mx.outputs[0]
-        if img is not None:                        # per-footprint fit UV, weighted by its mask
-            uk = nt.nodes.new("ShaderNodeMath"); uk.operation = "MULTIPLY_ADD"
-            nt.links.new(dx, uk.inputs[0]); uk.inputs[1].default_value = 0.5 / hw
-            uk.inputs[2].default_value = 0.5
-            vk = nt.nodes.new("ShaderNodeMath"); vk.operation = "MULTIPLY_ADD"
-            nt.links.new(dy, vk.inputs[0]); vk.inputs[1].default_value = 0.5 / hh
-            vk.inputs[2].default_value = 0.5
-            uvc = nt.nodes.new("ShaderNodeCombineXYZ")
-            nt.links.new(uk.outputs[0], uvc.inputs["X"]); nt.links.new(vk.outputs[0], uvc.inputs["Y"])
-            sc = nt.nodes.new("ShaderNodeVectorMath"); sc.operation = "SCALE"
-            nt.links.new(uvc.outputs[0], sc.inputs[0]); nt.links.new(mk, sc.inputs["Scale"])
-            if uv_acc is None:
-                uv_acc = sc.outputs[0]
-            else:
-                ad = nt.nodes.new("ShaderNodeVectorMath"); ad.operation = "ADD"
-                nt.links.new(uv_acc, ad.inputs[0]); nt.links.new(sc.outputs[0], ad.inputs[1])
-                uv_acc = ad.outputs[0]
-    color = None
-    if img is not None and uv_acc is not None:
-        node = nt.nodes.new("ShaderNodeTexImage"); node.image = img
-        _set_filter(node, bc)
-        try:
-            node.projection = "FLAT"; node.extension = "CLIP"
-        except Exception:
-            pass
-        nt.links.new(uv_acc, node.inputs["Vector"])
-        color = node.outputs["Color"]
-        am = nt.nodes.new("ShaderNodeMath"); am.operation = "MULTIPLY"
-        nt.links.new(mask_acc, am.inputs[0]); nt.links.new(node.outputs["Alpha"], am.inputs[1])
-        mask_acc = am.outputs[0]                    # mask ∧ image alpha
-    return mask_acc, color
+            inside = box(x, y, hw, hh)
+        cover = ramp(inside, max(0.01 * min(hw, hh), 1.0e-4))
+        if mask is None:
+            mask, metres, parts = cover, at, part
+            continue
+        mask = math_("MAXIMUM", mask, cover)
+        over = lambda a, b: vmath("ADD", a, vmath(                       # noqa: E731
+            "SCALE", vmath("SUBTRACT", b, a), scale=cover))
+        metres, parts = over(metres, at), over(parts, part)
+    return mask, metres, parts
 
 
 def build_decal_material(base_mat, decal_mdef, marks, axis, uv_name, bdir=None):
     """A flush-decal material: the decal MixShader-ed OVER the host face's CURRENT material,
     the mix factor = the footprint mask. Built by COPYING `base_mat` and splicing the mix in
     front of its Material Output, so it composites over whatever the face carries (a finish,
-    clay, or an earlier decal). A SINGLE mark reads its baked `uv_name` layer (handles the
-    cylinder-wall developed coords + image orientation); DISTRIBUTED marks (many footprints)
-    use a per-pixel object-space union (`_decal_flat_multimask`, flat host) so a coarse face
-    can't smear them. Where the mask is 0 the base shows through — a zero-geometry decal."""
+    clay, or an earlier decal). One `disc` or `quad` on a flat face reads its baked `uv_name`
+    layer; every other decal computes the footprint at each pixel (`_decal_pixel`). Where the mask is 0 the base shows through — a zero-geometry decal."""
     rep = marks[0]
-    single = len(marks) == 1
     key = (id(base_mat), id(decal_mdef), rep["kind"],
            round(rep["hw"], 6), round(rep["hh"], 6), uv_name, len(marks))
     if key in _DECAL_MAT_CACHE:
@@ -1262,24 +1271,30 @@ def build_decal_material(base_mat, decal_mdef, marks, axis, uv_name, bdir=None):
         return mat
     base_shader = out.inputs["Surface"].links[0].from_socket
     decal_bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
-    if single:
-        fp = dict(rep); fp["axis"] = axis
-        _write_bsdf_channels(nt, decal_bsdf, decal_mdef, bdir, "decal", None, uv_name, fp)
-        mask = _decal_mask_socket(nt, fp, uv_name)
-        bc = getattr(decal_mdef, "base_colour", None)
-        if isinstance(bc, G.TextureDef) and getattr(bc, "image", None):
-            col, alpha = _decal_image_nodes(nt, bc, fp, uv_name, bdir)
-            if col is not None:
-                nt.links.new(col, decal_bsdf.inputs["Base Color"])
-            if alpha is not None:
-                m = nt.nodes.new("ShaderNodeMath"); m.operation = "MULTIPLY"
-                nt.links.new(mask, m.inputs[0]); nt.links.new(alpha, m.inputs[1])
-                mask = m.outputs[0]
-    else:                                            # distributed: per-pixel object-space union
-        _write_bsdf_channels(nt, decal_bsdf, decal_mdef, bdir, "box", None)
-        mask, color = _decal_flat_multimask(nt, marks, decal_mdef, bdir)
-        if color is not None:
-            nt.links.new(color, decal_bsdf.inputs["Base Color"])
+    fp = {"hw": max(m["hw"] for m in marks), "hh": max(m["hh"] for m in marks)}
+    if _reads_uv(marks, axis):
+        mask = _decal_mask_socket(nt, rep, uv_name)
+        uv, picture = uv_name, (uv_name, fp)
+    else:
+        mask, uv, parts = _decal_pixel(nt, marks, axis)
+        picture = (parts, {"hw": 1.0, "hh": 1.0})
+    # `alpha:` belongs to the mask: it says how much of the host the decal covers
+    decal_mdef = G.complete(decal_mdef)
+    _write_bsdf_channels(nt, decal_bsdf, dataclasses.replace(decal_mdef, alpha=1.0), bdir, "decal",
+                         None, uv, fp)
+    bc = getattr(decal_mdef, "base_colour", None)
+    if isinstance(bc, G.TextureDef) and getattr(bc, "image", None):
+        col, alpha = _decal_image_nodes(nt, bc, picture[1], picture[0], bdir)
+        if col is not None:
+            nt.links.new(col, decal_bsdf.inputs["Base Color"])
+        if alpha is not None:
+            m = nt.nodes.new("ShaderNodeMath"); m.operation = "MULTIPLY"
+            nt.links.new(mask, m.inputs[0]); nt.links.new(alpha, m.inputs[1])
+            mask = m.outputs[0]
+    if decal_mdef.alpha < 1.0:
+        m = nt.nodes.new("ShaderNodeMath"); m.operation = "MULTIPLY"
+        nt.links.new(mask, m.inputs[0]); m.inputs[1].default_value = max(0.0, decal_mdef.alpha)
+        mask = m.outputs[0]
     mix = nt.nodes.new("ShaderNodeMixShader")
     nt.links.new(mask, mix.inputs["Fac"])
     nt.links.new(base_shader, mix.inputs[1])        # mask 0 → the existing material
@@ -1302,6 +1317,118 @@ def _polys_by_normal(obj, normal, tol_deg=33.0):
     c = math.cos(math.radians(tol_deg))
     return {p.index for p in obj.data.polygons
             if p.normal.length > 1e-9 and p.normal.normalized().dot(n) >= c}
+
+
+SEAM_T = 1e-4               # `select.rs::SEAM_T`
+SEAM_ANGLE = 2e-5           # `select.rs::SEAM_ANGLE`
+
+
+def _angle(a, b):
+    return math.atan2(a.cross(b).length, a.dot(b))
+
+
+def _nearest_on_arc(n, p, q):
+    """`select.rs::nearest_on_arc`: the angle from `n` to the arc from `p` to `q`, and where."""
+    axis = p.cross(q)
+    if axis.length < 1e-6:
+        return _angle(n, p), 0.5
+    u = axis.normalized()
+    to = math.atan2(p.cross(n).dot(u), p.dot(n) - n.dot(u) * p.dot(u))
+    t = to / math.atan2(axis.length, p.dot(q))
+    if 0.0 < t < 1.0:
+        return math.asin(min(1.0, abs(n.dot(u)))), t
+    a, b = _angle(n, p), _angle(n, q)
+    return (a, 0.0) if a <= b else (b, 1.0)
+
+
+def _facet_reach(n, ns, seam, on):
+    """`select.rs::facet_reach` for one triangle of a facet."""
+    d = ns[0].dot(ns[1].cross(ns[2]))
+    if abs(d) > 1e-12 and n.dot(ns[0]) > 0.0:
+        w = (n.dot(ns[1].cross(ns[2])), ns[0].dot(n.cross(ns[2])), ns[0].dot(ns[1].cross(n)))
+        if all(x / d > SEAM_T for x in w):
+            return 0.0, 0.0
+    any_, inside = math.inf, math.inf
+    for k in range(3):
+        j = (k + 1) % 3
+        b, t = _nearest_on_arc(n, ns[k], ns[j])
+        any_ = min(any_, b)
+        if not (seam[k] or t < SEAM_T and on[k] or t > 1.0 - SEAM_T and on[j]):
+            inside = min(inside, b)
+    return any_, inside
+
+
+def _faces_by_normal(obj, normal, tol_deg=33.0):
+    """`faces(s, normal: n)` for a finish: the polygons of the faces of the SHAPE that look
+    along `normal`. A curved face, such as the wall of a cylinder, is ONE face, so the filter
+    takes it whole when it looks that way somewhere, and not only at the seam where it goes on
+    smoothly into another face (DECISIONS, AF-311). Rust twin: `select.rs::faces_by_normal`."""
+    hit = _polys_by_normal(obj, normal, tol_deg)
+    me = obj.data
+    layer, normals = me.attributes.get(SH.PIECE_ATTR), me.attributes.get(SH.NORMAL_ATTR)
+    if Vector(normal).length < 1e-9 or layer is None or normals is None:
+        return hit
+    piece = [x.value for x in layer.data]
+    if not any(piece):
+        return hit
+    hit = {i for i in hit if not piece[i]}
+    n = Vector(normal).normalized()
+    prov = me.attributes.get(R.PROV_ATTR)
+    own = [(prov.data[i].value if prov else 0, piece[i]) for i in range(len(piece))]
+    co = [tuple(c + 0.0 for c in v.co) for v in me.vertices]
+    pts = [[co[v] for v in p.vertices] for p in me.polygons]
+    ns = [[Vector(normals.data[c].vector).normalized() for c in p.loop_indices]
+          for p in me.polygons]
+    edges = {}
+    for i, p in enumerate(pts):
+        for k, a in enumerate(p):
+            edges.setdefault(frozenset((a, p[(k + 1) % len(p)])), []).append((i, k))
+    face = list(range(len(pts)))
+
+    def root(i):
+        while face[i] != i:
+            face[i] = face[face[i]]
+            i = face[i]
+        return i
+
+    seam, on = [[False] * len(p) for p in pts], set()
+    for ends, users in edges.items():
+        if len(users) != 2:
+            continue
+        (i, k), (j, m) = users
+        a, b = ({pts[f][x]: ns[f][x] for x in (e, (e + 1) % len(pts[f]))}
+                for f, e in ((i, k), (j, m)))
+        turn = [_angle(a[e], b[e]) for e in ends]
+        same = piece[i] and own[i] == own[j]
+        # at the tip of a cone the surface has no normal, so there one end must do
+        tip = same and max(turn) < math.radians(SH.CREASE_DEG)
+        if (min(turn) if tip else max(turn)) > SH.SMOOTH_SIN:
+            continue
+        if same:
+            face[root(i)] = root(j)
+            continue
+        for f, e in ((i, k), (j, m)):
+            seam[f][e] = True
+            on.update((q, own[f]) for q in ends)
+    reach = {}
+    for i, p in enumerate(pts):
+        if not piece[i]:
+            continue
+        held = [(q, own[i]) in on for q in p]
+        last = len(p) - 1
+        for k in range(1, last):                    # the fan of the polygon
+            t = (0, k, k + 1)
+            edge = (seam[i][0] and k == 1, seam[i][k], seam[i][last] and k + 1 == last)
+            got = _facet_reach(n, [ns[i][x] for x in t], edge, [held[x] for x in t])
+            r = root(i)
+            old = reach.get(r, (math.inf, math.inf))
+            reach[r] = min(old[0], got[0]), min(old[1], got[1])
+    for i in range(len(pts)):
+        if piece[i]:
+            any_, inside = reach[root(i)]
+            if any_ <= math.radians(tol_deg) and inside <= any_ + SEAM_ANGLE:
+                hit.add(i)
+    return hit
 
 
 FACE_NORMAL_MIN = 1e-9      # ‖unnormalized face normal‖ = 2·area (DECISIONS)
@@ -1621,7 +1748,7 @@ def _select_polys(obj, sel, bdir=None, part=None):
     `part` is the geometry that `obj` shows, where the caller knows it."""
     kind = sel.get("kind")
     if kind == "normal":
-        return _polys_by_normal(obj, sel["normal"])
+        return _faces_by_normal(obj, sel["normal"])
     if kind == "lateral":
         return _polys_lateral(obj, sel["axis"], sel["shape"], sel.get("facing", "outward"))
     if kind == "tubular":
@@ -1630,7 +1757,7 @@ def _select_polys(obj, sel, bdir=None, part=None):
     if kind == "provenance":
         polys = _polys_from_geo(obj, sel.get("geo"), bdir, sel.get("made"), part)
         if sel.get("normal") is not None:           # `faces from X normal:N` — narrow
-            polys = polys & _polys_by_normal(obj, sel["normal"])
+            polys = polys & _faces_by_normal(obj, sel["normal"])
         return polys
     if kind == "planarplane":                       # `planar on X normal:N` — ONE charted face
         return _polys_on_plane(obj, sel["point"], sel["normal"])
@@ -1939,25 +2066,15 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
             # so a face straddling two finishes — or an earlier decal — composites onto
             # each correctly; each mark keeps its own UV layer so stacks don't clobber).
             if decal:
-                # a mark may DISTRIBUTE (`@ (linear/grid/…)`) → several footprints. A SINGLE
-                # mark bakes a per-vertex UV layer (handles the cylinder wall + image); a
-                # DISTRIBUTION paints per-pixel in object space (no UV — a coarse face can't
-                # carry N footprints per-vertex). Distribution is FLAT-host only for now.
+                # a mark may DISTRIBUTE (`<layout> on S of {…}`) → several footprints
                 marks = decal.get("marks") or []
                 axis = decal.get("axis")
-                if not marks:
-                    continue
-                if len(marks) > 1 and axis is not None:
-                    FINISH_MISS.append({
-                        "code": "W-DECAL-DIST-CYL", "parts": [owner] if owner else [],
-                        "msg": "a DISTRIBUTED texture decal on a cylinder wall isn't "
-                               "supported yet — `emboss` the distributed mark (relief "
-                               "distributes on curved walls), or place the marks with "
-                               "individual `@ (u%,v%)` anchors"})
+                if not marks:             # a layout with no copy: there is nothing to paint
+                    painted += len(idxs)
                     continue
                 uv_name = f"aitna_decal_{decal_seq[0]}"; decal_seq[0] += 1
-                if len(marks) == 1:
-                    _bake_mark_uv(ob, idxs, marks, axis, uv_name)
+                if _reads_uv(marks, axis):
+                    _bake_mark_uv(ob, idxs, marks[0], uv_name)
                 bases = [p.material_index for p in ob.data.polygons]
                 for k, chosen in entries_of(ob, idxs):
                     by_base = {}
@@ -2513,7 +2630,12 @@ def drive_materials(sd, material_chans, nframes, nodes=None, base_dir=None,
     sweeps = {name: sweep_values(meta, nframes, cyc(meta)) for name, meta in material_chans}
     for fi in range(nframes):
         pv = {name: sweeps[name][fi] for name in sweeps}
-        finishes_v = _ANIM_SUB_FIN + E.eval_materials(sd, pv, program=nodes, base_dir=base_dir)
+        own = E.eval_materials(sd, pv, program=nodes, base_dir=base_dir)
+        sub = _ANIM_SUB_FIN
+        if any(map(E.is_clock, pv)):               # the finishes of the instances change
+            E.eval_assembly(sd, pv, program=nodes, base_dir=base_dir)
+            sub = E.EVAL_FINISHES[:len(E.EVAL_FINISHES) - len(own)]
+        finishes_v = sub + own
         for j, bmats, is_cycle in _ANIM_MAT_PLAN:
             if j >= len(finishes_v):
                 continue
@@ -2578,42 +2700,24 @@ def resolve_channels(sd, rig, requested, nodes=None, base_dir=None):
     chans += [(a["name"], {**a, "declared": True})
               for a in E.assembly_animations(sd, {}, nodes, base_dir)
               if a["name"] not in seen]
-    # a nested sub-shape's OWN `animate` on a MATERIAL-only param (no joint DOF)
-    # carries no joint to stamp, so assembly_animations never sees it — it is
-    # otherwise a SILENT drop (TECH_DEBT.md, "nested material-channel
-    # animation"). Name it here instead of letting it vanish into the `geom`
-    # fallback with an unbound namespaced param (a no-op that still prints
-    # "animating param …", RESEARCH.md "nested material-only animate").
-    nested_mat = [a for a in E.assembly_material_animations(sd, nodes, base_dir)
-                  if a["name"] not in seen]
-    if nested_mat:
-        names = ", ".join(a["name"] for a in nested_mat)
-        print(f"note: declared animation channel(s) [{names}] live inside a "
-              f"nested sub-shape and drive only a material — nested "
-              f"material-channel animation is not supported yet "
-              f"(TECH_DEBT.md); they will not animate.")
+    # a param that the shape of an instance animates (`E.assembly_clocks`)
+    clocks = E.clock_channels(sd, nodes, base_dir)
+    chans += list({c[0]: (c[0], c[1]) for b in clocks for c in b}.values())
     if requested:
         exact = [c for c in chans if c[0] == requested]
         if exact:
             chans = exact
         else:
-            leaf = [c for c in chans if c[0].rsplit("::", 1)[-1] == requested]
-            nested_leaf = [a for a in nested_mat
-                           if requested in (a["name"], a["name"].rsplit("::", 1)[-1])]
+            leaf = [c for c in chans
+                    if c[0].rsplit("::", 1)[-1].rsplit(".", 1)[-1] == requested]
             if len(leaf) == 1:
                 print(f"note: --anim '{requested}' matched the nested channel "
-                      f"'{leaf[0][0]}' (bare leaf name, unambiguous)")
+                      f"'{leaf[0][0]}' (the last part of its name, unambiguous)")
                 chans = leaf
             elif len(leaf) > 1:
                 cand = ", ".join(c[0] for c in leaf)
                 print(f"note: --anim '{requested}' is ambiguous — matches "
-                      f"[{cand}]; use the full '::' path to pick one.")
-                chans = []
-            elif nested_leaf:
-                print(f"note: --anim '{requested}' names the material-only "
-                      f"channel '{nested_leaf[0]['name']}', declared inside a "
-                      f"nested sub-shape — not supported yet (TECH_DEBT.md); "
-                      f"rendering the rest pose.")
+                      f"[{cand}]; use the full name to pick one.")
                 chans = []
             else:
                 nm, meta = pick_anim_param(sd, requested)
@@ -2642,8 +2746,11 @@ def resolve_channels(sd, rig, requested, nodes=None, base_dir=None):
                 material.append((name, meta))     # blink a lamp
         elif name in mat_drivers:       # feeds a finish material → keyframe appearance
             material.append((name, meta))
-        else:
+        elif not E.is_clock(name):
             geom.append((name, meta))
+    left = {name for name, _ in chans}
+    for own, more in zip((coupled, material, geom), clocks):
+        own += [c for c in more if c[0] in left]
     return joint_keyed, coupled, material, geom
 
 
@@ -4397,9 +4504,10 @@ def _declared_channels(sd):
     out = [(a["name"], {**params.get(a["name"], {}), **a})
            for a in E.shape_animations(sd, PROGRAM, BASE_DIR)]
     seen = {n for n, _ in out}
-    return out + [(a["name"], a)
-                  for a in E.assembly_animations(sd, {}, PROGRAM, BASE_DIR)
-                  if a["name"] not in seen]
+    out += [(a["name"], a)
+            for a in E.assembly_animations(sd, {}, PROGRAM, BASE_DIR)
+            if a["name"] not in seen]
+    return out + [(c["name"], c) for c in E.assembly_clocks(sd, PROGRAM, BASE_DIR)]
 
 
 def _direct_joint(sd, joints, name):

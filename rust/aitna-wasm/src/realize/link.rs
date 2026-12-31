@@ -313,7 +313,8 @@ pub(super) fn build(
             continue;
         }
         let mut shown = scene.slots.iter().filter(|s| s.mid == *mid).peekable();
-        let decal = (scene.slots.iter()).any(|s| s.decal.iter().any(|d| d.mid == *mid));
+        let decal = (scene.slots.iter())
+            .any(|s| s.decal.iter().any(|d| d.mid == *mid) || s.clear.contains(mid));
         if shown.peek().is_none() && !decal {
             continue; // no triangle has this material
         }
@@ -326,6 +327,26 @@ pub(super) fn build(
                 tape.refuse(n, "a material that the viewport shows as a raster");
             }
             continue;
+        }
+        // a decal covers these channels of its host too, and their rasters hold the host
+        if (scene.slots.iter()).any(|s| s.mid == *mid && !s.decal.is_empty()) {
+            let covered = [
+                "metallic",
+                "roughness",
+                "emission",
+                "emission_strength",
+                "normal",
+            ];
+            let mut under = Vec::new();
+            for v in covered.iter().filter_map(|k| def.as_ref()?.get(k)) {
+                nodes_in(&tape, v, &mut under);
+            }
+            for n in under {
+                tape.refuse(
+                    n,
+                    "a channel below a decal, which the viewport shows as a raster",
+                );
+            }
         }
         moving.insert(mid.clone(), def.clone().expect("checked"));
         nodes.insert(mid.clone(), found);

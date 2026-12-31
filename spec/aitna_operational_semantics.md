@@ -431,7 +431,10 @@ planar on s normal:(v)        : Solid{Faces} → Surface{Planar,OneSided,Edges} 
       `normal:` does not take it. The realizer reads that from the exact normals too. A hull
       of curved operands and a soft blend (`smoothmin`, a weld with a fillet) have no exact
       normals, so there each facet is a face. A filter that takes no face is `E-ARG` at build
-      time. A `finish` reads each facet within 33°.
+      time. A `finish` takes each flat face within 33°, and a curved face WHOLE when it looks
+      along v somewhere, within 33° too. The nearest place must not be only the seam where the
+      face goes on smoothly into another one, so a rounded edge is not taken with the flat face
+      beside it. The band of a cut along one smooth rim is one face.
 faces from X                  : X:Solid → Group(Surface{OneSided,Edges})        (provenance; curved ok)
     † X is a NAMED bound operand (slab ∖ notch → faces from notch), not an inline op.
       A face that `bevel` or `round` makes belongs to the operand whose edge it replaces.
@@ -1257,6 +1260,9 @@ else, so an `on S` clause on `place` is accepted by the grammar and read by no c
 `map` binds a value per index, not a chart coordinate, so it has no chart layout to
 define. Both cases are `E-ARG`, steering to `grid`/`linear`/`ring`/`radial … on S of {…}`.
 
+**No copies (AF-459).** A count of 0 makes no copy: `linear`, `ring`, `radial` and `grid` on a face
+then make no part and no mark, and a `finish` of such a mark paints nothing.
+
 **The copy limit (AF-145).** One array makes at most 10000 copies. `grid` counts
 `rows × cols`; `linear`, `ring`, `radial`, `map`, `chain` and `scatter` count `count`; and
 the arrays inside a copy count too. The checker refuses a constant count over the limit
@@ -1710,11 +1716,11 @@ part/attach/mark statement is dropped exactly like any other evaluator-raised
 error (a non-strict build skips it and records the note; `--strict` re-raises),
 rather than inventing a new failure mode.
 
-### 3.9 Charted marks (`disc`/`quad on face @ (u,v)` → `emboss`/`engrave`)
+### 3.9 Charted marks (`<shape> on face @ (u,v)` → `finish`/`emboss`/`engrave`)
 
-A **charted mark** embeds a 2-D profile IN a host face's chart — the sub-element
+A **charted mark** embeds a flat SHAPE in a host face's chart — the sub-element
 generalization of §3.8's point placement: where `surf @ (u,v)` lands one Frame,
-`disc r on surf @ (u,v)` lays a whole profile into the chart, and it **conforms**
+`disc(r) on surf @ (u,v)` lays a whole shape into the chart, and it **conforms**
 (each tessellated vertex is lifted through `χ_S` and offset along the LOCAL
 normal, so a quad bends around a cylinder wall — an embed is a realize-layer
 conforming operation, not a rigid seat). The value carries the `Charted` facet:
@@ -1733,8 +1739,36 @@ keep other axes:
   direction of a copy says where it is on the ring: an arrow on a `ring` points outward, and an upright
   arrow would point outward at one copy only.
 
-The place of the mark, `@ (u, v)`, does not depend on the turn (`evaluator._mark_turn`,
-`relief::MarkGeom::turn`). The consumers of a mark are:
+The place of the mark, `@ (u, v)`, does not depend on the turn (`evaluator._upright`,
+`relief::upright`). The consumers of a mark are:
+
+**The shape** is the value that stands before `on`: any flat region (§9.5), in any spelling.
+
+```aitna
+annulus(0.1, 0.2) on f @ center                     # a call
+(disc(0.2) ∖ quad(0.1)) on f @ (30%, 50%)           # an expression, in parentheses
+(quad(0.4, 0.2) |> round(0.05) |> rotz(30°)) on f   # a pipe, in parentheses
+gasket on f @ center                                # a name from `let`
+ring(count: 6, radius: 0.3) on f of { badge(0.05) }    # a `fn`, in a layout
+```
+
+- *The plane.* `on` puts the plane `z = 0` of the shape on the face, with the upright axes `x` and
+  `y` above. `x × y = n̂`, so the shape is not mirrored when you look at the
+  face from outside. A shape that leaves that plane is `E-CAP`. The origin of the shape goes
+  to the anchor: `disc(r) |> move((d, 0, 0))` lies `d` metres beside it.
+- *The region* `R ⊂ ℝ²` has an exact outline (§3.4): each `disc`, `quad`, `ngon`, `polygon`,
+  `annulus`, `sector` and `fill`, moved, turned, scaled, mirrored or rounded, a flat `hull`,
+  and `∪`, `∩`, `∖`, `weld` and a group of these. `offset`, and `weld` with a `fillet:`, have
+  none and are `E-CAP`. An empty `R` is `E-CAP`. The boundary of `R` is the set of points with
+  `R` on ONE side, so two shapes that share an edge have no line between them.
+- *The footprint coordinate* of a point of the face is its place in the frame of the shape:
+  metres from the centre of the box of the shape, before an outer `move` and `rotz`. A picture
+  or a pattern in the mark reads this coordinate, so it turns with the shape. A layout turns the
+  whole shape about the anchor.
+- *A name that is no shape.* A Path is `E-SORT` (it has no inside: `fill(…)`), and so is a
+  Solid. `q |> rotz(a) on f` is `E-ARG`, because there the `on` belongs to `rotz(a)` alone.
+
+Its consumers are:
 
 - **`emboss <mark> depth:d [with:m]`** — raise: conform-lift → offset `+d` along
   `n̂` → boolean `∪` into the host part. **`engrave`** — recess, via `∖`.
@@ -1750,17 +1784,21 @@ The place of the mark, `@ (u, v)`, does not depend on the turn (`evaluator._mark
     function of the relief statement's source span, so the material pass and the
     realize pass agree without sharing objects; seat-independent — a mark on an
     `attach`ed host paints correctly).
-  - *un-raised*: a **flush painted DECAL** — the mark's analytic footprint is
-    alpha-masked onto the host face, *no geometry*. The footprint is computed
-    exactly as the relief pass computes it (`_relief_footprint`: a model-space
-    disc/quad in the tangent frame at `χ_S(u,v)`), baked as a per-mark UV (flat
-    host → tangent offset; cylinder wall → developed arc-length/height so the
-    disc stays a disc — the far wall is culled by normal), and MixShader-ed OVER
+  - *un-raised*: a **flush painted DECAL** — the material shows on the points of the
+    host face that the shape covers, *no geometry*. The mask is a function of ONE 2-D
+    coordinate, the DEVELOPMENT of the face: a flat face is its own development, and
+    the wall of a cylinder of radius `r` unrolls to `(r·θ, height)`. A point is in the
+    mark when `d(x, y) > 0`, with `d` the signed distance from its footprint coordinate
+    to the outline (`outline2.distance`). So the edge is as sharp as a pixel or a texel,
+    the triangles of the face do not matter, and a mark can lie across the back of a
+    wall. The decal mixes OVER
     the host face's CURRENT material (a prior finish, bare clay, or an earlier
-    decal — stacked decals layer in source order). Where the mask is 0 the base
-    shows through unchanged. Metric host only (flat/cap/cylinder wall); a
-    non-metric/uncharted host paints nothing (`W-FINISH-EMPTY`, mirroring
-    relief's build-time drop). `finish` and a relief are thus **orthogonal
+    decal — stacked decals layer in source order). Where the mask is 1 the
+    decal covers EACH channel of the base: colour, metal, roughness, light and
+    bump. Where the mask is 0 the base shows through unchanged. `alpha: a` of the material
+    multiplies the mask by `a`, so `alpha: 0` paints nothing. The host is a flat
+    face, a flat cap or the wall of a cylinder. Another host is `E-CAP`, as it is
+    for a relief. `finish` and a relief are thus **orthogonal
     consumers of one element** — raised wins, so a decal is strictly the
     un-raised path.
 
@@ -1775,11 +1813,10 @@ The place of the mark, `@ (u, v)`, does not depend on the turn (`evaluator._mark
   so no new syntax. The mark then carries N anchors; each consumer instantiates
   per anchor — `emboss`/`engrave` emit one relief per anchor (all sharing the
   statement span, so `finish <mark>` paints every copy and the REGION law
-  composes them), and a flush `finish` paints one decal per anchor. Relief
-  distributes on any metric host (flat + cylinder wall); a distributed DECAL is
-  flat-only for now — it paints per-pixel in object space (a coarse face can't
-  carry a per-vertex UV for many footprints), and the developed cylinder wall
-  isn't covered by that path yet (emboss it, or place the marks individually).
+  composes them), and a flush `finish` paints one decal per anchor. Each consumer
+  distributes on any metric host: a flat face, a cap and the wall of a cylinder.
+  Where two marks of one layout overlap, the later one gives the footprint
+  coordinate.
 - *ADDITIVE HEIGHT — the REGION law (fully declarative, order-independent)*:
   marks on a face form a HEIGHT FIELD — the surface height at a point is the
   SUM of the signed depths of every mark whose footprint contains it, for
@@ -2251,11 +2288,12 @@ all three hold:
    constructors (`_flat_chart`, `_planar_on_solid`, `_planar_cut_chart`,
    `_cap_chart_from`). A port that names a frame, an axis or a point has no
    face: its `∂F` is the contact itself, where `g` is 0.
-2. **The consumer names the host.** `attach`/`joint` with `to:<Surface>
+2. **The consumer names the host.** `attach` with `to:<Surface>
    at:(u,v)`, and the stamping family `<layout> … on S of { solid }`, both know
    `H`. A `to:(S @ (u,v))` target is a `Frame`, and a `Frame` carries no host,
    so it seats at zero inset; `place(<FrameSet>)` seats at zero inset for the
-   same reason.
+   same reason. A `joint` has no `at:` and refuses a Surface, so it always
+   seats at zero inset.
 3. **The host is a tier-1 analytic primitive** — `plane`, `cylinder`, `cone` or
    `sphere`, carried on `Chart.seat` — or a tier-2 `revolve` host that meets
    §5.4's gate. Every other host falls back to origin-at-frame, silently: an
@@ -3425,11 +3463,20 @@ animate spin  loop          period: 2.8  ease: sine.inOut
 animate elbow over -0.7..0.7 pingpong    ease: bezier(0.3, 0, 0.2, 1)
 ```
 
+- **One line for one motion.** A second `animate` of the same joint or param in one shape is `E-ANIM`, also
+  when one line has the name of the joint and the other the name of its DOF. An `animate` of a `spin`
+  replaces the loop of the `spin`.
 - **The name.** `animate NAME` drives the joint NAME; else the param NAME; else the
   one joint whose DOF has the name NAME (`anim.rs::animated_joint`). A DOF name that
   two or more joints have is `E-NAME`, and so is the name of a coupled DOF: animate the
   param that it follows. Where NAME is a joint or a param and also the DOF of another
   joint, `I-ANIM-NAME` names the joint that does not move.
+- **In an instance.** The `animate` lines of a shape play in each instance of it, at each
+  depth. A param that the shape animates runs on the clock of the shape in each instance
+  that leaves the param out, so these instances show one motion. An instance that gives the
+  param a value has no such line: `gun(flex: 0.5)` stands still, and `gun(flex: q)` follows
+  `q`. A joint that a param of the outer shape drives follows that param (`anim.rs::Clock`,
+  `evaluator.py::assembly_clocks`).
 - `ease:` defaults to `linear`; it must infer to `Ease` (else `E-SORT`).
 - An easing-family word at an **Ease position** names its curve, whatever binding
   has its name (RATIFIED by Alex 2026-10-21; GRAMMAR_SPEC §1.4). The Ease
@@ -3489,7 +3536,7 @@ E-ANIM       an animated value changes the triangles of a mesh: an argument of a
              makes a shape, by name or by position (`vocab.builds_mesh`), or a count of parts.
              A size of a head of `vocab.RESIZES` keeps the triangles and is legal. A piece that
              moves or changes its size under a boolean, a weld, a `bevel` of a solid or another
-             head outside that set is E-ANIM too
+             head outside that set is E-ANIM too. A second `animate` line for one joint or param too
 E-ANIM-TARGET  (export) the GLB cannot show a motion of a legal program: it is a shear, the
              triangles change, the axis of a joint moves, or the surface is more than 1e-4 of
              the size of the part from its exact place, at a key or between two keys. The

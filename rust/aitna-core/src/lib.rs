@@ -38,7 +38,10 @@ pub mod checker;
 pub mod compile;
 pub mod csg;
 mod csg_store;
+pub mod decal;
 pub mod curve;
+/// The exact range of a joint DOF that a formula gives.
+mod dof_range;
 /// Whether a `param` reaches a shape through its DOF expressions alone.
 pub mod dof_reach;
 /// Easing curves — the pure `[0,1] → ℝ` shapers an `animate … ease:` names.
@@ -95,6 +98,7 @@ pub mod modules;
 /// The IDE's authored-structure tree (`/api/outline`) — the structure pane and
 /// the shape list, read off the parse tree's spans.
 pub mod outline;
+pub mod outline2;
 pub mod parser;
 pub mod part_motion;
 pub mod pathmath;
@@ -126,6 +130,7 @@ pub mod sdf;
 pub mod seat;
 /// The seat-decline side channel `I-SEAT-APPROX` reads.
 pub mod seat_declines;
+mod seat_tangent;
 pub mod seeds;
 /// Face SELECTION on a realized mesh — the provenance id and the resolvers a
 /// `finish` target reads.
