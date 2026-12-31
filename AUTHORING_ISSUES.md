@@ -7998,3 +7998,29 @@ needs `roughness`. The same call of a local `fn` is `E-ARG`.
 the imported ones: the kind of the thing, the missing, unknown and double arguments, the sorts, the count and vector
 rules and the result of the `fn`. A generated test writes each case one time local and one time imported, and wants
 the same codes.
+
+## AF-441 — an argument of a wrong sort passes the checker and stops the export
+
+**Kind:** a check that is not made · both checkers · found 2026-12-30 with the cases of AF-436
+
+**STATUS — FIXED (2026-12-30) for the arguments, OPEN for the value of a `part`.** I put a value of each of eight
+sorts in each argument of 70 legal calls. The checker accepted 596 of 1,321 programs, and the export refused 342 of
+them, for example `cube(1) |> move(lump)`, `ring(count: step, …)`, `s |> scale(steel)`. No table had the sort of each
+argument. `vocab.SLOT_SORTS` has it now, and one check in each checker reads it when the special checks of the head
+find nothing. `aitna/test_slot_sorts.py` holds the law: the export does not refuse an accepted call for a sort.
+
+| Written | Wanted | Now |
+|---|---|---|
+| `cube(1) \|> move(lump)`, `segment(line, …)`, `normal: steel` | a vector | `E-SORT` |
+| `ring(count: step, …)`, `fillet: lump`, `seed: line` | a number | `E-SORT` |
+| `s \|> scale(sheet)` | a number or a vector | `E-SORT` |
+| `sweep(p) along lump`, `fill(lump)` | a path, or a surface for its rim | `E-SORT` |
+| `group([2, s])`, `of { steel }`, `steel \|> move(…)` | a shape | `E-SORT` |
+| `polygon([(0, 0), 2, …])` | a list of points | `E-SORT` |
+| `2 @ (0.5, 0.5)`, `line @ step`, `sheet @ 2` | a Surface with a pair, a Path with a number | `E-SORT` |
+| `lump()`, `steel()`: a call of a value with no arguments | a `fn` or a `shape` | `E-CALL` |
+| `1 \|> unit`, with a `shape` | the build makes no instance from a pipe | `E-CALL`: write `unit(…)` |
+
+**Still open.** `part b = steel`, `part b = 2`, `part b = step`, `part b = grain`: the value of a `part` that is no
+geometry. The check belongs to `agent-plans/2026-08-16-value-returning-map.md`, which is not ratified. Not checked
+too: a Solid before `@` (a loft has a wall chart, a cube has none), and the elements of `map([…])`.

@@ -7,6 +7,7 @@
 //! * `aitna.test_imported_names`: a use of a declared name has the same diagnostics when the
 //!   name comes from an import;
 //! * `aitna.test_double_names`: two declarations with one name give no internal error;
+//! * `aitna.test_slot_sorts`: each argument of a built-in head with a value of each sort;
 //! * `canon_completeness`: each field of the AST has a row that says if the canon reads it;
 //! * `align_audit`: the grammar and the checker refuse what `classify.py` gives to each.
 //!
@@ -59,6 +60,11 @@ fn an_imported_name_gets_each_check_of_a_local_name() {
 #[test]
 fn two_declarations_with_one_name_never_stop_the_checker() {
     holds(&["aitna.test_double_names", "--rust"]);
+}
+
+#[test]
+fn the_export_refuses_no_accepted_call_for_the_sort_of_an_argument() {
+    holds(&["aitna.test_slot_sorts"]);
 }
 
 #[test]
