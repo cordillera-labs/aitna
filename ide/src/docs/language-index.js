@@ -397,6 +397,12 @@ export const LANGUAGE_PAGES = [
   "also": "follow path, curve modifier, track, conveyor, roller coaster, tram, belt, chain, motion path"
  },
  {
+  "name": "motion/two-arms",
+  "title": "A machine with two arms",
+  "summary": "Clips, a `sequence` and a `rangeset` on one machine: which joints work together, and what they do one after the other.",
+  "also": "robot, dual arm, loader, work cycle, choreography, state machine, machine modes, pick and place"
+ },
+ {
   "name": "place/connect",
   "title": "Struts between places",
   "summary": "Join two rings or rows of places with bars: trusses, towers, cages.",
