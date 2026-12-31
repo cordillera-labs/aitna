@@ -9484,7 +9484,9 @@ again at another value. Here it does not stop the search; find which channel it 
 
 **Kind:** a false refusal, loud · Rust · found by the generative lane (2026-12-31)
 
-**STATUS — OPEN, waits for a ruling.**
+**STATUS — FIXED (2027-01-01).** A crossing that is not deeper than two steps of an f32 is a touch, in the sweep and in
+the operand gate. The ruling allows it because the mesh stays watertight, and the tests hold that (DECISIONS, "A `sweep`
+that folds through itself is REFUSED, not healed", the amendment).
 
 ```aitna
 a = shape {
@@ -9492,11 +9494,12 @@ a = shape {
 }
 ```
 
-The build stops with "folds through itself", for each radius and for each start point. The walls at
-the corner touch. The predicate is exact, but it reads rounded positions, and these cross by 3e-17 m.
+The build stopped with "folds through itself", for each radius and for each start point. The walls at
+the corner touch. The predicate is exact, but it read rounded positions, and these crossed by 3e-17 m.
 
-**Proposed fix.** A crossing that is not deeper than two steps of an f32 is a touch, in the sweep and in
-the operand gate. DECISIONS says "There is no tolerance in the decision", so the fix needs a ruling.
+A real crossing at a corner is still refused. At an inward corner the walls cross to 3 % of the radius.
+At the 21° corner of `(0,0,0), (0.37,0,0.185), (0,0.94,0), (0,0,0)`, a tube of radius 0.01 crosses itself by
+2.7e-6 m from this start point and builds from the other two.
 
 ## AF-514 — a `where` that names a false `bool` gives no W-WHERE-REST
 
