@@ -304,7 +304,7 @@ class Reader:
         common line `ends`? (`shade.rs::Reader::one_wall`)"""
         def on_face(x, n, poly):
             # a boolean can leave a face so thin that its own normal is some degrees off
-            return self.find(x, n, [x]) or self.find(x, n, poly, 0.034, 10.0 * self.eps)
+            return self.find(x, n, [x]) or self.find(x, n, poly, 0.034, 30.0 * self.eps)
 
         def normal(x, n, poly):
             got = on_face(x, n, poly)
