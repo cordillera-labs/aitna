@@ -281,8 +281,11 @@ expression in an entry, and one asks whether an entry takes the name of the join
 ## 8. Open questions for the user
 
 1. RULED 2026-12-31: a clip is a block, `clip NAME = { animate … }`. `clip NAME {` is an error whose text gives the repair.
-2. RULED 2026-12-31: the word is `poses`, `poses NAME = [ … ]`. It names a set of poses: each pose that the listed axes
-   reach in their ranges. Where this plan says "mode", read `poses`; the sections before this one keep the old word.
+2. RULED 2026-12-31: the keyword is `rangeset`: `rangeset NAME = [ … ]`. It names a set of ranges that the machine may use together: each
+   entry gives the range of one joint or param, and `= v` is a range of one value. It takes the place of `poses`, which was ruled earlier on
+   the same day and never landed. The user: "the name pose implies a static fixed position, whereas our poses are really more like sets,
+   parameter sets that are meant to move together." Also looked at: `mode`, `joint_group`, `motion`, `moveset`. No new eval round. Where this
+   plan says "mode" or `poses`, read `rangeset`.
 3. RULED 2026-12-31: an axis that stands in a `poses` set is tested in its sets and in the clips, and not alone (6.2). An
    axis that no set names is tested alone.
 4. RULED 2026-12-31, four choices of the build of `clip`: a joint that a clip does not name stays at rest; a clip with a
