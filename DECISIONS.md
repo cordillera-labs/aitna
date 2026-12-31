@@ -2562,8 +2562,8 @@ The predicate is exact and shared. `csg.rs::self_crosses` (published from
 the kernel's own operand gate) and `realize.py::_tri_crosses` are the same
 proper-crossing test: a strict sign change of an edge's endpoints against
 the other triangle's plane, with a strictly interior hit. A tangent touch is
-not a crossing, so a tube that merely grazes itself still builds. There is
-no tolerance in the decision. The turn radius in the message is ADVISORY —
+not a crossing, so a tube that merely grazes itself still builds. (There was
+no tolerance in the decision until 2026-12-31; see the amendment below.) The turn radius in the message is ADVISORY —
 a discrete circumradius over the sampled rail, printed so the author can see
 the margin, never consulted by the refusal.
 
@@ -2592,6 +2592,15 @@ refused by the kernel as a boolean operand (the 6 `buoy_cleats` SKIPs). The
 swept VOLUME remains the defensible alternative denotation, and it stays
 open: it needs an exact union of the per-segment slabs, which needs a robust
 convex hull neither backend has today (DEFERRED).
+
+**Amendment (2026-12-31, NOT RATIFIED): a crossing of the depth of the rounding is a touch
+(AF-505).** At a sharp corner of a closed rail the walls of a tube touch. The predicate is
+exact, but the positions that it reads are rounded. Two walls of a tube of radius 1 cm then
+crossed by 3e-17 m, and the realizer refused a correct solid. A crossing now counts if it is
+deeper than 2⁻²² times the largest coordinate, which is two steps of an f32. The operand gate
+of the CSG kernel has the same limit, because the gate itself rounds each position to an f32
+(`csg.rs::TOUCH_REL`, `realize.py::_TOUCH_REL`). A real fold is as deep as a part of the
+profile. The tolerance decides only if the program builds, and never the shape.
 
 ## Animation export: N keys always, one stated periodless duration, raw joint names (RATIFIED 2026-08-06)
 

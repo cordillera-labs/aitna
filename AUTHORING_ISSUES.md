@@ -9074,6 +9074,22 @@ than the number needs. The degree then passed the limit of 512, and the referenc
 grew with the square of the number of keys. It now searches a group of spans at a time. One generated
 program went from 73 s to 4 s, with the same bytes in the GLB.
 
+## AF-505 — a thin tube around a closed rail with a sharp corner is refused as a fold
+
+**Kind:** a false refusal, loud · Rust · found by the generative lane (2026-12-31)
+
+**STATUS — FIXED (2026-12-31); the tolerance waits for a ruling** (DECISIONS, "A `sweep` that folds
+through itself is REFUSED, not healed", the amendment).
+
+```aitna
+a = shape {
+  part q = sweep(disc(0.01)) along (polyline([(0,0,0), (1,0,0), (0,1,0), (0,0,0)]))
+}
+```
+
+The build stopped with "folds through itself", for each radius and for each start point. A union with
+the tube stopped with "boolean operand a self-intersects".
+
 ## AF-506 — a `where` that names a false `bool` gives no W-WHERE-REST
 
 **Kind:** a missing warning · both checkers · found by the generative lane (2026-12-31)

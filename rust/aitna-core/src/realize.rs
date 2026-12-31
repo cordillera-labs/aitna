@@ -4639,6 +4639,20 @@ mod tests {
         assert!(swept(Some(&prof), &arc_rail(0.002, 16), false).is_ok());
     }
 
+    /// The walls at a sharp corner of a closed rail touch, and a touch is no fold (AF-505).
+    #[test]
+    fn a_thin_tube_around_a_closed_rail_with_sharp_corners_is_a_solid() {
+        let rail = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 0.0]];
+        for start in 0..3 {
+            let mut turned: Vec<Vec3> = (0..3).map(|i| rail[(start + i) % 3]).collect();
+            turned.push(turned[0]);
+            for r in [0.0001, 0.01] {
+                let got = swept(Some(&disc_at(r, 0.0)), &turned, true);
+                assert!(got.is_ok(), "start {start}, radius {r}: {:?}", got.err());
+            }
+        }
+    }
+
     #[test]
     fn an_open_ribbon_sweep_is_never_refused() {
         // An open profile sweeps a one-sided ribbon. It bounds no volume, so it
