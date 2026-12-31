@@ -209,6 +209,21 @@ test("a drag shows its values before it ends, also when the sliders are not read
   await page.close();
 });
 
+test("another wood of the inlay shows with no build", { timeout: 120_000 }, async () => {
+  const { page, errors, seen } = await open("inlaid_table");
+  const wood = () => page.evaluate(() => {
+    const row = [...view().querySelectorAll(".row")].find((r) => r.querySelector("legend")?.textContent === "Wood of the inlay");
+    return [...row.querySelectorAll("label input")].findIndex((i) => i.checked);
+  });
+  const next = (await wood() + 1) % 5;
+  await page.evaluate((i) => set("Wood of the inlay", i), next);
+  await page.waitForTimeout(2500);
+  assert.equal(await wood(), next);
+  assert.deepEqual([await seen(), await page.evaluate(() => signs)], [[], []], "the pick started a build");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test("on a phone the picture stays above the controls, and it takes the fingers", { timeout: 60_000 }, async () => {
   const context = await browser.newContext({ ...devices["iPhone 13"] });
   const page = await context.newPage();

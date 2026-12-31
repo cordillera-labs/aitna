@@ -222,6 +222,24 @@ pub(super) fn boxes_of(parts: &[PartOut], name: &str) -> Vec<TextureBox> {
         .collect()
 }
 
+/// [`boxes_of`] for each slot name. It reads the vertices of a part one time.
+pub(super) fn boxes_by_slot(parts: &[PartOut]) -> HashMap<String, Vec<TextureBox>> {
+    let mut out: HashMap<String, Vec<TextureBox>> = HashMap::new();
+    for p in parts {
+        let (Some(mesh), Some(pm)) = (&p.mesh, &p.mats) else {
+            continue;
+        };
+        let space = mesh.texture_space();
+        let own = texture_box(space.as_ref().map_or(&mesh.pos, |(p, _)| p));
+        for (i, slot) in pm.slots.iter().enumerate() {
+            if !pm.slots[..i].iter().any(|s| s.name == slot.name) {
+                out.entry(slot.name.clone()).or_default().push(own);
+            }
+        }
+    }
+    out
+}
+
 /// Whether each part that shows `slot` is small enough for a float32 kernel coordinate
 /// ([`shader::fits`]). A tile reads one unit cell, so it always is.
 fn fits_every_part(
