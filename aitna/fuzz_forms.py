@@ -99,7 +99,8 @@ crane_arm = shape {
 
 @form
 def clips(r):
-    """Two clips of one mechanism, a line that runs under both, and two sets of its joints."""
+    """Two clips of one mechanism, a line that runs under both, two sets of its
+    joints, and a sequence."""
     fan = r.choice(["joint clp_fan = spin clp_c to:(axis((0, 0, 1)))",
                     "joint clp_fan = spin clp_c to:(axis((0, 0, 1))) -> clp_turn: angle in 0..tau rest: 0\n"
                     f"animate clp_fan loop {_time(r)}"])
@@ -111,7 +112,8 @@ def clips(r):
         " -> clp_s: ratio in 0..1 rest: 0", fan,
         f"clip clp_open = {{\n  animate clp_j once {_time(r)}\n  animate clp_k pingpong {_time(r)}\n}}",
         f"clip clp_shut = {{ animate clp_j over 1..-1 once {_time(r)} }}",
-        f"rangeset clp_work = [clp_j{r.choice(['', ' over 0..1', ' = 0.5'])}, clp_k]", "rangeset clp_park = [clp_k = 0]"]
+        f"rangeset clp_work = [clp_j{r.choice(['', ' over 0..1', ' = 0.5'])}, clp_k]", "rangeset clp_park = [clp_k = 0]",
+        f"sequence clp_all = [clp_open, clp_shut, {{ animate clp_k over 1..0 once {_time(r)} }}]"]
 
 
 @form
