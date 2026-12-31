@@ -5,7 +5,7 @@ use std::process::{Command, Output};
 
 const COMMANDS: &[&str] = &[
     "parse", "check", "module-info", "compile", "ir", "realize", "materials", "textures", "anim",
-    "review", "export glb", "dump", "version", "help",
+    "review", "measure", "export glb", "dump", "version", "help",
 ];
 
 fn aitna(line: &str, more: &[&str]) -> Output {

@@ -91,7 +91,8 @@ fn usage() -> ExitCode {
          aitna module-info --json <file|dir>...  dump a module's export surface + drivable\n                                          signatures (a dir → NDJSON, one line per *.aitna)\n  \
          aitna compile [--json] [--params JSON] <file|dir>...  parse + compile each source file's top-level\n                                          shapes to the IR wire (a dir → NDJSON, one line per\n                                          shape; a per-shape compile error SKIPs, never aborts)\n  \
          aitna ir [--check] <wire.json>...  read an aitna_ir wire (--check: verify round-trip)\n  \
-         aitna realize --json [--params JSON] <file|dir>   realize each file's entry-point shape to a\n                                          world-space triangle mesh per part (a dir → NDJSON)\n\
+         aitna realize --json [--params JSON] <file|dir>   realize each file's entry-point shape to a\n                                          world-space triangle mesh per part (a dir → NDJSON)\n  \
+         aitna measure [--json] [--part NAME]... [--params JSON] <file.aitna>   print where each part is\n                                          (more: aitna measure --help)\n  \
          aitna materials --json <file|dir>   resolve each file's finish manifest onto its\n                                          realized parts: one material VECTOR per part (a dir → NDJSON)\n  \
          aitna textures --json <file|dir>   rasterize every procedural texture the file's\n                                          finishes name, PNG + raw RGB (a dir → NDJSON)\n  \
          aitna textures --tree <cases.json>  sample and bake texture trees (texture_equiv)\n  \
@@ -155,6 +156,7 @@ fn run() -> ExitCode {
         "compile" => cmd_compile,
         "realize" => cmd_realize,
         "review" => cmd_review,
+        "measure" => cmd_measure,
         "materials" => cmd_materials,
         "textures" => cmd_textures,
         "anim" => cmd_anim,
@@ -175,6 +177,10 @@ fn run() -> ExitCode {
     };
     match Args::read(cmd, rest) {
         Err(code) => code,
+        Ok(args) if args.help && cmd == "measure" => {
+            print!("{MEASURE_HELP}");
+            ExitCode::SUCCESS
+        }
         Ok(args) if args.help => {
             let _ = usage();
             ExitCode::SUCCESS
@@ -491,6 +497,101 @@ fn cmd_realize(args: &Args) -> ExitCode {
     }
 }
 
+const MEASURE_HELP: &str = "\
+Print where each part of a model is: its box in the world, what moves it, and where it sits.
+
+usage: aitna measure [--part NAME]... [--params JSON] [--json] <file.aitna>
+
+  --part NAME     only this part. NAME is a part (`flag`), an instance with all its parts (`arm`),
+                  or a part of an instance (`arm.tip`). Give it again for more parts.
+  --params JSON   measure at these values. A name is a param of the shape, or the free value of
+                  a joint (`t`, or `arm.t` in an instance). With no value, it is the model at rest.
+  --json          one JSON object, for a program
+
+examples:
+  aitna measure rig.aitna
+  aitna measure rig.aitna --part arm.tip
+  aitna measure rig.aitna --params '{\"lift\": 0.2, \"arm.t\": 1.5}'
+
+The first table has a row for each part:
+  min, max, size   the box, along the axes of the world
+  moves with       the joint that moves the part
+  sits on          the part that its `attach` or its joint puts it on
+The second table has a row for each `attach`, and for each joint that places a part:
+  at               the point where the part landed
+  faces            the direction that the surface faces there
+  line             the line of the statement in the file
+It leaves out the statements inside an instance.
+
+All lengths are in metres. The boxes come from the mesh, so a round part is a little smaller
+here than its exact shape. The points of the second table are exact.
+";
+
+/// `aitna measure <file.aitna>`: where did each part land?
+fn cmd_measure(args: &Args) -> ExitCode {
+    let [file] = args.files.as_slice() else {
+        eprintln!("aitna measure: name one file, for example `aitna measure rig.aitna`. See `aitna measure --help`");
+        return ExitCode::from(2);
+    };
+    let values = match aitna_core::picks::values_from_json(args.value("--params").unwrap_or("")) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("aitna measure: --params: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let only: Vec<&str> = args.all("--part").flatten().collect();
+    match measure_file(file, values.clone(), &only) {
+        Ok((shape, m)) => {
+            if args.has("--json") {
+                let mut v = m.to_json();
+                v["aitna_measure"] = 1.into();
+                v["path"] = file.as_str().into();
+                v["shape"] = shape.into();
+                v["params"] = values.into();
+                println!("{v}");
+            } else {
+                let set: Vec<String> = values.iter().map(|(k, v)| format!("{k} = {v}")).collect();
+                let at = if set.is_empty() { String::new() } else { format!(" at {}", set.join(", ")) };
+                print!("{shape}{at}\n{}", m.text());
+            }
+            if m.failed() { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+        }
+        Err(why) => {
+            eprintln!("aitna measure: {file}: {why}");
+            if args.has("--json") {
+                println!("{}", serde_json::json!({"aitna_measure": 1, "path": file, "error": why}));
+            }
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn measure_file(
+    file: &str,
+    values: serde_json::Map<String, serde_json::Value>,
+    only: &[&str],
+) -> Result<(String, aitna_core::measure::Measurement), String> {
+    let path = Path::new(file);
+    let src = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let prog = aitna_core::parse(&src).map_err(|e| format!("parse: {}", e.message()))?;
+    let errors = check_errors(&src, file);
+    if !errors.is_empty() {
+        return Err(refusal_line(&errors));
+    }
+    let (name, body) = entry_shape(&prog, path).ok_or("no top-level shape to measure (a library module)")?;
+    let declared = param_names(body);
+    let (params, dofs) = aitna_core::measure::split(values, &declared);
+    let params = if params.is_empty() { String::new() } else { serde_json::Value::from(params).to_string() };
+    let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
+    let ir = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        compile_with(name, body, &src, file, &params, &prog, base_dir)
+    }))
+    .map_err(|panic| format!("panic: {}", panic_message(&panic)))??;
+    let dofs = aitna_core::measure::dofs(&ir, &dofs, &declared).map_err(|e| format!("--params: {e}"))?;
+    Ok((name.to_string(), aitna_core::measure::measure(&ir, &dofs, only)?))
+}
+
 fn cmd_review(args: &Args) -> ExitCode {
     let tier_arg = args.value("--tier").unwrap_or("standard");
     let Some(tier) = aitna_core::review::Tier::parse(tier_arg) else {
@@ -603,19 +704,22 @@ fn bad_param(
         .map(|why| format!("--params: E-CONSTR: {why}"))
 }
 
+fn param_names(body: &[aitna_core::ast::Stmt]) -> Vec<&str> {
+    body.iter()
+        .filter_map(|st| match &st.kind {
+            aitna_core::ast::StmtKind::Param { name, .. } => Some(name.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
 /// A value for a name that the shape does not declare would change nothing, and the answer
 /// would be that of the defaults.
 fn unknown_param(
     body: &[aitna_core::ast::Stmt],
     params: &serde_json::Map<String, serde_json::Value>,
 ) -> Option<String> {
-    let names: Vec<&str> = body
-        .iter()
-        .filter_map(|st| match &st.kind {
-            aitna_core::ast::StmtKind::Param { name, .. } => Some(name.as_str()),
-            _ => None,
-        })
-        .collect();
+    let names = param_names(body);
     let name = params.keys().find(|k| !names.contains(&k.as_str()))?;
     Some(match aitna_core::nearest_name(name, &names) {
         Some(near) => format!("--params: the shape has no param `{name}`; did you mean `{near}`?"),

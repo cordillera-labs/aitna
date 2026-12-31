@@ -1925,9 +1925,10 @@ fn compile_body<'a>(
     // negotiable: `reactor_lid`'s `joint valve_turn … to:(stem_top @ center)` charts
     // `stem` AFTER `stem` was seated onto the vessel, so a lazily-resolving `Env`
     // that had already memoized the un-seated `stem` reports a pivot 0.5 m low.
+    let mut seats = Vec::new();
     let seat_mats = attach_seat_pass(
         shape, body, src, &mut env, &mut rel, &mut parts, &mut h_joints, &mut h_finishes,
-        &mut skips, &mut inst_ports, &dists,
+        &mut skips, &mut inst_ports, &dists, &mut seats,
     )?;
 
     // A seated INSTANCE carries its whole rig to the host: the reference bakes the
@@ -2151,6 +2152,7 @@ fn compile_body<'a>(
         edges,
         finishes,
         material_names,
+        seats,
         breaks: resolved_breaks(breaks, &part_owners)?,
         skips,
         // The overlay is a CALLER's opt-in, collected in a side channel and
@@ -2594,7 +2596,7 @@ fn statement_attach_mat(
     source_override: Option<&seat::SourceHandle>,
     env: &mut Env,
     inst_ports: &InstPorts,
-) -> Result<Mat4, String> {
+) -> Result<(Mat4, Contact), String> {
     // A joint-as-mount reuses this whole path (`_attach_mat(st, subject=…)` takes a
     // `JointStmt` too). Joints have NO `at:`/`roll:`/`flip` slots, which the
     // reference reads with `getattr(st, …, None/False)` — hence the `None`s here
@@ -2617,7 +2619,7 @@ fn statement_attach_mat(
         Some(e) => Some(source_handle(env.eval(e)?)?),
         },
     };
-    seat::attach_source_frame(raw.as_ref())?; // order-preserving `by:`-sort check
+    let src = seat::attach_source_frame(raw.as_ref())?; // order-preserving `by:`-sort check
     let tgt = mate_target(to, at, env, inst_ports)?;
     let roll = match roll {
         Some(e) => Some(val_num(env.eval(e)?)?),
@@ -2627,7 +2629,25 @@ fn statement_attach_mat(
     // already published its footprints by the time the seat pass runs, so a seat onto
     // an embossed / engraved face lands on the relieved surface rather than floating
     // by the mark's depth. `control_pedestal` is the shape that proves it.
-    seat::attach_mat(raw.as_ref(), &tgt, roll, flip, |o, n| env.relieved(o, n))
+    let mat = seat::attach_mat(raw.as_ref(), &tgt, roll, flip, |o, n| env.relieved(o, n))?;
+    // the face of a port presses on the target, and an axis or a point only lies on it
+    let presses = matches!(raw, Some(seat::SourceHandle::Frame(_) | seat::SourceHandle::Region { .. }));
+    let normal = if presses { src.normal.map(|x| -x) } else { src.normal };
+    Ok((mat, Contact { point: src.origin, normal }))
+}
+
+/// The point of a subject that its seat puts on the target, and the normal of the target there,
+/// both in the frame of the subject. `aitna measure` reads it.
+#[derive(Clone, Copy)]
+struct Contact {
+    point: [f64; 3],
+    normal: [f64; 3],
+}
+
+impl Contact {
+    fn posed(self, m: &Mat4) -> Contact {
+        Contact { point: m.xform_point(self.point), normal: m.xform_dir(self.normal, DirLaw::Covector) }
+    }
 }
 
 /// The copy index a stamped member id belongs to — `_distribute_attach`'s `cidx`
@@ -2666,13 +2686,13 @@ fn port_tag(g: &AnchorGeom) -> Option<&'static str> {
 /// OWN carried port, recovered to its pre-stamp pose through `Mi⁻¹` (D12), so an
 /// args-bound or variant port is exact.
 ///
-/// Returns one `Ti` per copy, in copy order.
+/// Returns one `Ti` per copy, in copy order, and the contact of the copy before `Ti`.
 fn distribute_attach(
     st: &Stmt,
     dist: &StampDist,
     env: &mut Env,
     inst_ports: &InstPorts,
-) -> Result<Vec<Mat4>, String> {
+) -> Result<Vec<(Mat4, Contact)>, String> {
     let by = match &st.kind {
         StmtKind::Attach { by, .. } => by.as_ref(),
         StmtKind::Joint { by, .. } => by.as_ref(),
@@ -2747,7 +2767,7 @@ fn distribute_attach(
         // TRUE inverse: a stamp rebased through a pipeline pose can be
         // non-orthogonal under non-uniform scale.
         let minv = dist.stamps[i].inverse();
-        let s_i = match bare_port {
+        let (s_i, contact) = match bare_port {
             Some(port) => {
                 // pre-stamp recovery (D12): the carried port is already posed by
                 // `Mi`; the seat needs the copy's OWN port in its local frame.
@@ -2760,7 +2780,7 @@ fn distribute_attach(
             }
             None => base.clone().unwrap(),
         };
-        out.push(dist.stamps[i].matmul(&s_i).matmul(&minv));
+        out.push((dist.stamps[i].matmul(&s_i).matmul(&minv), contact.posed(&dist.stamps[i])));
     }
     Ok(out)
 }
@@ -2877,6 +2897,7 @@ fn attach_seat_pass(
     skips: &mut Vec<String>,
     inst_ports: &mut InstPorts,
     dists: &HashMap<String, StampDist>,
+    seats: &mut Vec<crate::ir::Seat>,
 ) -> Result<HashMap<String, Mat4>, String> {
     let mut memo: HashMap<String, Mat4> = HashMap::new();
     // The pass runs for an `attach` OR for a live joint carrying a `by:` slot — the
@@ -2930,6 +2951,8 @@ fn attach_seat_pass(
         .collect();
 
     let mut local: HashMap<String, Mat4> = HashMap::new();
+    // the seats of each part, with the points in the frame of the part until the fold below
+    let mut landed: Vec<crate::ir::Seat> = Vec::new();
     for (idx, st) in body.iter().enumerate() {
         at_statement(st);
         if !matches!(&st.kind, StmtKind::Attach { .. }) {
@@ -2999,6 +3022,10 @@ fn attach_seat_pass(
             };
             match distribute_attach(st, dist, env, &*inst_ports) {
                 Ok(tis) => {
+                    for (i, (ti, c)) in tis.iter().enumerate() {
+                        landed.push(seat_of(name, None, Some(i), line, c.posed(ti)));
+                    }
+                    let tis: Vec<Mat4> = tis.into_iter().map(|(ti, _)| ti).collect();
                     let prefix = format!("{name}::");
                     let frames: Vec<RigFrames> = tis
                         .iter()
@@ -3062,8 +3089,9 @@ fn attach_seat_pass(
             statement_attach_mat(st, direct.as_ref(), ports.as_ref(), None, env, &*inst_ports)
         };
         match seated {
-            Ok(m) => {
+            Ok((m, contact)) => {
                 local.insert(name.clone(), m);
+                landed.push(seat_of(name, None, None, line, contact));
             }
             // Label format #2: `attach {name}` — a solver failure on a NAMED part.
             // The drop is labelled with the ATTACH, not the part's declaration, so a
@@ -3170,8 +3198,10 @@ fn attach_seat_pass(
             statement_attach_mat(st, direct.as_ref(), ports.as_ref(), None, env, &*inst_ports)
         };
         match seated {
-            Ok(m) => {
+            Ok((m, contact)) => {
                 local.insert(name.clone(), m);
+                let (line, _) = byte_to_linecol(src, st.span.start);
+                landed.push(seat_of(&name, Some(jname), None, line, contact));
                 if by.is_none() {
                     // the bare rung takes the SAME host edge in the parenting graph
                     // as an attach would, so its seat rides the host's final
@@ -3214,6 +3244,11 @@ fn attach_seat_pass(
             continue;
         }
         let mat = world_attach_mat(&name, &local, &rel.attach_parent, &mut memo, &mut stack)?;
+        seats.extend(landed.iter().filter(|s| s.part == name).map(|s| {
+            let c = Contact { point: s.point, normal: s.normal }.posed(&mat);
+            let host = rel.attach_parent.get(&name).cloned().flatten();
+            crate::ir::Seat { point: c.point, normal: c.normal, host, ..s.clone() }
+        }));
         // 🔴 EXACT-IDENTITY GATE (`evaluator.py:4263`): a 16-element float `==`, NOT
         // an epsilon. A seat that lands on bit-exact identity emits NO `Xf` at all —
         // applying it would be a no-op wrap the reference never puts on the wire.
@@ -3255,6 +3290,18 @@ fn attach_seat_pass(
     // the bake is complete: everything after this point reads WORLD truth
     env.invalidate_moved_memos(&moved);
     Ok(memo)
+}
+
+fn seat_of(part: &str, joint: Option<&str>, copy: Option<usize>, line: i64, c: Contact) -> crate::ir::Seat {
+    crate::ir::Seat {
+        part: part.to_string(),
+        joint: joint.map(str::to_string),
+        host: None,
+        copy,
+        line,
+        point: c.point,
+        normal: c.normal,
+    }
 }
 
 /// The attach twin of [`ref_eval_skip`]: which solver errors may degrade into a

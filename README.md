@@ -267,6 +267,9 @@ aitna check aitna/assets/lib/ball_socket.aitna
 # Find parts that pass through each other along the animation (JSON)
 aitna review --tier=animation aitna/assets/lib/ball_socket.aitna
 
+# Print where each part is, what moves it, and where each `attach` put it
+aitna measure aitna/assets/lib/ball_socket.aitna
+
 # Export a specific variant via parameter overrides
 aitna export glb aitna/eval/programs/control_console.aitna --params '{"desk_width":1.3}' -o console.glb
 

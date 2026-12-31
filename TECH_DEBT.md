@@ -7,6 +7,12 @@ debt we are carrying on purpose, with the reason and the eventual exit.
 
 ---
 
+## `aitna measure` lists the seats of the outer shape only
+
+An `attach` inside an instance has no row under `seats`. The boxes of its parts are right, so an author still sees where they are. The
+compiler writes a seat (`AssetIR::seats`) for the statements of the shape that it compiles, and the harvest of an instance does not pose
+those of the inner shape. **Exit:** pose them with the parts of the instance, as `pose_finishes` does with the region of a finish.
+
 ## Two instances of a shape cannot each have a clip that moves a `param` of it
 
 `left = gripper()` and `right = gripper()`, where `clip grab = { animate close … }` moves a param: `E-ANIM`. A clock is a value that a

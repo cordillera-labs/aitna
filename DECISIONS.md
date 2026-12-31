@@ -7149,3 +7149,15 @@ The user: "Edges should only return real edges." (AF-490).
 - **A real edge can be flat.** The seam of two bodies is an edge at each angle, also under the 40° at which a cut with no selector stops. So
   `round(edges(s), r)` cuts it and `round(r)` does not.
 - **No edge at all is an error,** and not an empty result: a cube that is rounded all over has none. The text says how to draw a wire frame.
+
+## `aitna measure` reads the mesh, and it is a question and not a value (RULED 2026-12-31)
+
+`aitna measure` prints where each part is (AF-8). Its boxes come from the mesh at the detail `standard`, at rest or at the
+values of `--params`, and the output says so. A program cannot read them: the size of a shape in the language is `bounds(s)` and
+`length(…)`, which are exact and depend on no mesh. The place of a seat comes from the compiler, so it is exact.
+
+`--params` takes the params of the shape and the free values of its joints, because an author who asks for a clearance asks at a
+pose. A joint that follows a param refuses a value of its own. A name or a value that is wrong is an error, and never the answer
+for the defaults (AF-258).
+
+**The names.** The output writes `legs.0.tip`, as an author does, and not the `legs::0__tip` of the IR.

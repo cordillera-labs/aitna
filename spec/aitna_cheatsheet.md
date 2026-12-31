@@ -1230,6 +1230,12 @@ for free (`@ (u,v)` is a fraction of the face, `@ center` its middle). Reach for
 only to place a part in the shape's OWN frame (a symmetric ± spread, a stack height), never
 to land it on another part's face.
 
+**Where did it land? Ask, do not calculate.** `aitna measure FILE` prints the box of each part in the
+world (min, max, size, in metres), the joint that moves it, the part that it sits on, and the point and
+the normal of each seat. `--part arm.tip` selects, `--params '{"lift": 0.2}'` measures at a pose, and
+`--json` is for a program. A param and the free value of a joint (`t`, or `arm.t` in an instance) both
+work in `--params`. The boxes come from the mesh.
+
 **`by:` a Frame port = a MATE (bolt two parts face-to-face).** Author BOTH ports
 outward — a foot's normal points down out of the sole, the deck's up out of the deck —
 and the mate presses them together: the part sits ON the target, right-side-up, no
