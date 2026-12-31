@@ -2508,8 +2508,7 @@ impl DecalPaints {
 
     /// The composite of the base colours over `host`.
     fn colour(&self, host: [f64; 3]) -> Vec<[f64; 3]> {
-        self.stack
-            .bake(self.size, host, |k, p| self.base(k, p))
+        self.stack.bake(self.size, host, |k, p| self.base(k, p))
     }
 
     /// The base colours without their host.
@@ -2518,10 +2517,7 @@ impl DecalPaints {
     }
 
     /// The layers of one channel without their host.
-    fn sheet(
-        &self,
-        f: impl Fn(&DecalLayer, &Place) -> [f64; 3],
-    ) -> aitna_core::decal::Sheet {
+    fn sheet(&self, f: impl Fn(&DecalLayer, &Place) -> [f64; 3]) -> aitna_core::decal::Sheet {
         self.stack
             .sheet(self.size, |k, p| (f(&self.layers[k], p), self.alpha(k, p)))
     }
@@ -2551,9 +2547,8 @@ impl DecalSheets {
         let colour = p.colours();
         let mr = p.sheet(|l, p| [0.0, l.scalar(&l.roughness, p), l.scalar(&l.metallic, p)]);
         let bumps = p.layers.iter().any(|l| l.normal.is_some());
-        let height = bumps.then(|| {
-            p.sheet(|l, p| [l.normal.as_ref().map_or(0.0, |n| l.scalar(n, p)); 3])
-        });
+        let height =
+            bumps.then(|| p.sheet(|l, p| [l.normal.as_ref().map_or(0.0, |n| l.scalar(n, p)); 3]));
         let peak = |c: [f64; 3]| c[0].max(c[1]).max(c[2]);
         let lit = |l: &DecalLayer| match &l.emission {
             DecalPaint::Flat(c) => peak(*c),
@@ -3624,13 +3619,17 @@ impl DecalLayer {
     }
 
     fn nodes(&self) -> impl Iterator<Item = &aitna_core::texbake::TexNode> {
-        let all = [&self.color, &self.metallic, &self.roughness, &self.emission, &self.alpha];
-        all.into_iter()
-            .chain(&self.normal)
-            .filter_map(|p| match p {
-                DecalPaint::Tex(n) => Some(n),
-                DecalPaint::Flat(_) => None,
-            })
+        let all = [
+            &self.color,
+            &self.metallic,
+            &self.roughness,
+            &self.emission,
+            &self.alpha,
+        ];
+        all.into_iter().chain(&self.normal).filter_map(|p| match p {
+            DecalPaint::Tex(n) => Some(n),
+            DecalPaint::Flat(_) => None,
+        })
     }
 }
 

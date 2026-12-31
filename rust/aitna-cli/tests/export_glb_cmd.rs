@@ -1098,7 +1098,10 @@ fn a_mark_wears_where_the_paint_wears() {
     };
     let [red, green, blue] = tones("wears", ", frame: grain");
     assert!(red > 1000 && green > 1000, "{red} {green} {blue}");
-    assert!(blue * 50 < red.min(green), "the paint shows below the mark: {red} {green} {blue}");
+    assert!(
+        blue * 50 < red.min(green),
+        "the paint shows below the mark: {red} {green} {blue}"
+    );
     // a pattern with no frame reads the mark, and then the two do not agree
     let [red, green, blue] = tones("apart", "");
     assert!(blue * 10 > red.min(green), "{red} {green} {blue}");

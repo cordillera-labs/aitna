@@ -1955,7 +1955,9 @@ pub fn tree_leaves(v: &Value) -> Vec<&Value> {
 
 /// Does a pattern of the texture value `v` state a `frame:`? On a mark it then reads the part.
 pub fn is_framed(v: &Value) -> bool {
-    tree_leaves(v).iter().any(|l| l.get("frame").is_some_and(|f| !f.is_null()))
+    tree_leaves(v)
+        .iter()
+        .any(|l| l.get("frame").is_some_and(|f| !f.is_null()))
 }
 
 /// The SOLID view of a surface sample: the texture-space point `p` and the
