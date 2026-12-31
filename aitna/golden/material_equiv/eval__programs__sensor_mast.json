@@ -28,7 +28,7 @@
         {
           "area": 0.0705781728,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "pole_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -53,7 +53,7 @@
         {
           "area": 0.0675241797,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "pod_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -98,7 +98,7 @@
         {
           "area": 0.532250587,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "pole_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -123,7 +123,7 @@
         {
           "area": 0.0330955581,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "tip_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

@@ -6671,8 +6671,9 @@ table of the same values, and it draws the parts at the full frame rate.
 The bake looks at each key with all channels together, and between the keys. So a short phase of a sequence, a
 motion that needs two channels (`q * w`), a quick turn and a step (`floor(4 * q)`) are exact too.
 
-**What stays reported.** `W-ANIM-GEOM` names the channel, the parts and the reason. Examples in the corpus: the
-legs of `millipede` change their shape, and a turning part under a moving scale is a shear.
+**What stays reported.** The export names the channel, the parts and the reason, and since the moving sizes
+(same day) this is the error `E-ANIM-TARGET`. In the corpus it was the walk of `millipede_drone`, whose 20
+limbs were one part (4 morph targets are 1.9 mm off). Each leg now has two joints.
 
 ## AF-304 — `animate` with the name of a DOF moves nothing
 
@@ -8138,6 +8139,36 @@ the imported ones: the kind of the thing, the missing, unknown and double argume
 rules and the result of the `fn`. A generated test writes each case one time local and one time imported, and wants
 the same codes.
 
+## AF-454 — a material has no name in the exported file
+
+**Kind:** a name of the program is lost · both kernels · found with the robotics work and the standard library (2026-12-30)
+
+**STATUS — FIXED (2026-12-31), DECISIONS "An exported material has the name that the program gives it".**
+
+`finish leg with: mat.brushed_steel` gave the material `aitna_finish.003` in the GLB, and `name: null` on the wire. One more finish gave
+each later material another number, so no script could find a material. Only `name:` helped, and 21 of 228 programs had it.
+
+## AF-455 — one material is two in the GLB, when a list on an array and a finish of a part both use it
+
+**Kind:** a needless copy in the file · both kernels · found with the names of AF-454 (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** Each backend keeps its table of materials from the lists of the arrays to the last finish.
+
+```aitna
+s = shape {
+  let red: Material = material(base_colour: (1, 0, 0))
+  let blue: Material = material(base_colour: (0, 0, 1))
+  part row = linear(count: 2, offset: (0.2, 0, 0)) of { cube(0.1) }
+  part a = cube(0.1) |> move((0, 1, 0))
+  finish row with: [red, blue]
+  finish a with: red
+}
+```
+
+The file had `red`, `blue` and `red.001`, and the program has one `red`. A list on a plain array paints the copies before the join, and
+`apply_finishes` cleared the cache of the materials after that, in `aitna/bpy/render.py` and in `rust/aitna-core/src/finish.rs`. So a script that changed `red` changed
+one of the two.
+
 ## AF-441 — an argument of a wrong sort passes the checker and stops the export
 
 **Kind:** a check that is not made · both checkers · found 2026-12-30 with the cases of AF-436
@@ -8223,3 +8254,26 @@ declaration that is the cause. The Rust checker did not follow a `let` at the to
 Nine programs needed an edit, and no GLB file of them moved. In six the repair is a more exact declaration, `fn when_is(…): count` for
 `: Scalar`. `speedway` gave a param that it declared `index` the value `n + (0.1 + 3 * i) / 12.2`. Two probes tested the rounding. `strike_craft`
 has `floor(…)` round the three counts that a `Scalar` helper gives.
+
+## AF-456 — a seed with a fraction passes the checker
+
+**Kind:** a check that is not made · both checkers · found 2026-12-31
+
+**STATUS — FIXED (RULED 2026-12-31).** See DECISIONS, "A seed is a whole number".
+
+`param r: ratio in 0..1` with `fracture(count: 4, seed: r)` passed `aitna check`, and each value of the slider gave an unrelated pattern.
+`seed:` of `fracture`, `panel` and `scatter` now follows the rule of a count (AF-447). One program needed an edit: `fracture_probe` had
+`seed: 2.5`, a test that the fraction stays, and it has `seed: 2` now. No program has a seed below 0.
+
+## AF-473 — a component of a known vector is refused as a count
+
+**Kind:** a false error of AF-447 · both checkers · found on a model (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).**
+
+With `let a: Vec3 = (2, 0, 0)`, `inner(kind: a.x)` and `map(count: a.x)` were `E-ARG`, and so was `pick.x` for a pick of such vectors.
+The type of a vector now says which of its components have no fraction (`types.WHOLE_PARTS`), and a constant component gives its number:
+`(2.5, 0, 0).x` says "this is 2.5". The element of a list in a closure has no known sort, so `v.x` is silent there and the build decides.
+
+**Found with it.** `inner(kind: h)` with `let h = 2.5` had no message for a param of a SHAPE. The count rule left each constant to the
+check of the domain, and that check does not follow a `let`. It now leaves only what that check reads.

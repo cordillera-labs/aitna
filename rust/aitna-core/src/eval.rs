@@ -565,6 +565,22 @@ pub fn mint_material_id(span: crate::token::Span) -> Value {
     json!(format!("{scope}{l}:{c}:{el}:{ec}#{k}"))
 }
 
+/// `v` as the value of the `let` or the `fn` `name`: a NEW material takes the
+/// name as its `label`.
+///
+/// The OUTERMOST name wins, so a block and a `fn` label a material again. A `let` of a file or
+/// of a shape is the last one (`last`): `let b = a` is a second name of one material, which
+/// keeps the label `a` (`evaluator.py::_called`).
+pub(crate) fn called(mut v: Val, name: &str, last: bool) -> Val {
+    if let Val::Geo(g) = &mut v {
+        if let Geo::MaterialDef { label, held: held @ false, .. } = &mut **g {
+            *label = json!(crate::picks::plain(name));
+            *held = last;
+        }
+    }
+    v
+}
+
 /// A user `fn` declaration — the reference's `FnVal` (`evaluator.py:92`), which
 /// pairs the AST with the **defining** `Env` (a closure). The port keeps ONE flat
 /// `Env` per shape, so the closure environment is recorded as a flag instead: a
@@ -1552,12 +1568,12 @@ impl<'a> Env<'a> {
             if let Some(v) = fn_memo::naive::get(name, &args) {
                 return Ok(v);
             }
-            let v = self.call_body(decl, args.clone())?;
+            let v = self.call_body(name, decl, args.clone())?;
             fn_memo::naive::put(name, &args, &v);
             return Ok(v);
         }
         let Some((facts, key)) = self.memo_key(decl, &args) else {
-            return self.call_body(decl, args);
+            return self.call_body(name, decl, args);
         };
         if let Some(v) = self.memo.get(&facts, &key) {
             if self.memo.mode == fn_memo::Mode::Verify {
@@ -1566,13 +1582,13 @@ impl<'a> Env<'a> {
             self.replay_reads(&facts);
             return Ok(v);
         }
-        let v = self.call_body(decl, args)?;
+        let v = self.call_body(name, decl, args)?;
         self.memo.put(&facts, key, &v);
         Ok(v)
     }
 
     /// The body half of [`Env::call_user_fn`]: `args` in declaration order.
-    fn call_body(&mut self, decl: &FnDecl, args: Vec<Val>) -> Result<Val, String> {
+    fn call_body(&mut self, name: &str, decl: &FnDecl, args: Vec<Val>) -> Result<Val, String> {
         let _in = nested()?;
         let saved = decl.file.then(|| {
             self.file_depth += 1;
@@ -1591,7 +1607,7 @@ impl<'a> Env<'a> {
             self.local_fns = n;
             self.file_depth -= 1;
         }
-        out
+        out.map(|v| called(v, name, false))
     }
 
     /// What the memo reads in the body of `decl`. No block declares a `fn` here, so
@@ -1660,7 +1676,7 @@ impl<'a> Env<'a> {
         self.replay_reads(facts);
         let replayed = self.dep_stack.pop();
         self.dep_stack.push(HashSet::new());
-        let out = self.call_body(decl, args);
+        let out = self.call_body(name, decl, args);
         let read = self.dep_stack.pop();
         let v = out.unwrap_or_else(|e| panic!("fn memo: '{name}' has a kept result and now fails: {e}"));
         assert!(FnMemo::same(&v, &kept), "fn memo: '{name}' kept {kept:?} and now gives {v:?}");
@@ -1799,7 +1815,7 @@ impl<'a> Env<'a> {
                     }
                     let v = match &value.kind {
                         ExprKind::List(_) => Val::List,
-                        _ => self.eval(value)?,
+                        _ => called(self.eval(value)?, name, false),
                     };
                     self.locals.bind_let(name, v, value);
                 }
@@ -1839,7 +1855,7 @@ impl<'a> Env<'a> {
         self.resolving.push(key);
         let out = self.eval_in(Scope::Locals(0), expr);
         self.resolving.pop();
-        let v = out?;
+        let v = called(out?, name, true);
         self.cache_file.insert(name.to_string(), v.clone());
         Ok(v)
     }
@@ -1873,7 +1889,7 @@ impl<'a> Env<'a> {
         let held = (scope == Scope::File).then(|| self.cache_file.get(name).cloned()).flatten();
         let out = match held {
             Some(v) => Ok(v),
-            None => self.eval_in(scope, expr),
+            None => self.eval_in(scope, expr).map(|v| called(v, name, true)),
         };
         if let (Scope::File, Ok(v)) = (scope, &out) {
             self.cache_file.insert(name.to_string(), v.clone());
@@ -3195,7 +3211,7 @@ impl<'a> Env<'a> {
         }
         let count = self.named_count("panel", named, "count", 16.0)?.max(1);
         vocab::check_copies("panel", &[count])?;
-        let seed = self.named_num(named, "seed", 0.0)?;
+        let seed = self.named_seed("panel", named)?;
         // `poisson` keeps its own seed distribution; ANY other non-grid word (incl.
         // `voronoi`) draws the `voronoi` relaxed seeds.
         let seed_dist = if dist == "poisson" { "poisson" } else { "voronoi" };
@@ -3744,7 +3760,7 @@ impl<'a> Env<'a> {
         let count = self.named_count("scatter", named, "count", 12.0)?;
         vocab::check_copies("scatter", &[count])?;
         let density = self.named_num(named, "density", 1.0)?.clamp(0.0, 1.0);
-        let seed = self.named_num(named, "seed", 0.0)?;
+        let seed = self.named_seed("scatter", named)?;
         let yaw = enum_word(named, "yaw", "quarter");
         let dist = enum_word(named, "dist", "jittered");
         // scale:(lo,hi) → a size band; scale:s → fixed; absent/other → 1..1 (no scale).
@@ -3881,6 +3897,12 @@ impl<'a> Env<'a> {
     /// A named arg of `head` that counts things.
     fn named_count(&mut self, head: &str, named: &[(String, Expr)], key: &str, default: f64) -> Result<i64, String> {
         built_count(head, key, self.named_num(named, key, default)?)
+    }
+
+    /// `_seed_of`: the number of the `seed:` of `head`. A value with a fraction is an error.
+    fn named_seed(&mut self, head: &str, named: &[(String, Expr)]) -> Result<f64, String> {
+        let v = self.named_num(named, "seed", 0.0)?;
+        built_count(head, "seed", v).map(|_| v)
     }
 
     /// A named scalar arg by colon-key (`self.named(n, key, default)`), evaluated.
@@ -5532,6 +5554,8 @@ impl<'a> Env<'a> {
                     mid: mint_material_id(span),
                     density,
                     inside,
+                    label: Value::Null,
+                    held: false,
                 })))
             }
             // A texture map (`_call_texture`): an image- or pattern-backed
@@ -5746,7 +5770,7 @@ impl<'a> Env<'a> {
             ny,
             nz,
             gap: self.named_num(named, "gap", 0.0)?,
-            seed: self.named_num(named, "seed", 0.0)?,
+            seed: self.named_seed("fracture", named)?,
         })
     }
 

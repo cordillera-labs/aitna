@@ -28,7 +28,7 @@
         {
           "area": 0.0,
           "area_fraction": 0.0,
-          "name": "aitna_finish",
+          "name": "oak",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -51,7 +51,7 @@
         {
           "area": 0.827264935,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "walls_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -96,7 +96,7 @@
         {
           "area": 0.0,
           "area_fraction": 0.0,
-          "name": "aitna_finish",
+          "name": "oak",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -119,7 +119,7 @@
         {
           "area": 0.158403799,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "walls_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -144,7 +144,7 @@
         {
           "area": 0.0581533648,
           "area_fraction": 1.0,
-          "name": "aitna_finish.003",
+          "name": "rope",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -189,7 +189,7 @@
         {
           "area": 0.676992025,
           "area_fraction": 0.391491414,
-          "name": "aitna_finish",
+          "name": "oak",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -212,7 +212,7 @@
         {
           "area": 1.05227202,
           "area_fraction": 0.608508586,
-          "name": "aitna_finish.001",
+          "name": "walls_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -237,7 +237,7 @@
         {
           "area": 0.00752474464,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -282,7 +282,7 @@
         {
           "area": 1.21199997,
           "area_fraction": 0.459201022,
-          "name": "aitna_finish",
+          "name": "oak",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -305,7 +305,7 @@
         {
           "area": 1.0630469,
           "area_fraction": 0.40276587,
-          "name": "aitna_finish.001",
+          "name": "walls_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -325,7 +325,7 @@
         {
           "area": 0.364320012,
           "area_fraction": 0.138033108,
-          "name": "aitna_decal",
+          "name": "walls_finish.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

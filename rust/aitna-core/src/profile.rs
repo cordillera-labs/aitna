@@ -58,6 +58,14 @@ pub struct Profile {
     pub texture_transform: bool,
     /// `KHR_materials_emissive_strength` resolves.
     pub emissive_strength: bool,
+    /// The most MORPH TARGETS that a mesh gets, each with an offset of the position and of
+    /// the normal. The glTF 2.0 specification (§3.7.2.2) says that a client SHOULD support
+    /// eight morphed attributes, so four such targets: the value of each row that no source
+    /// raises. three.js (`WebGLMorphtargets.js`, a layer of a texture for each target) and
+    /// Godot (`mesh_storage.cpp`, a buffer for each blend shape) have no fixed number. Their
+    /// limit is the size of the file: a target takes 24 bytes for each vertex. The documents
+    /// of glTFast and UnityGLTF name morph targets and no number.
+    pub morph_targets: usize,
     /// `extras` survive the import and a consumer can read them back.
     pub extras: bool,
     /// The limits of the automatic texture sizes.
@@ -84,6 +92,7 @@ pub const GENERIC: Profile = Profile {
     pointer_uv: false,
     texture_transform: false,
     emissive_strength: true,
+    morph_targets: 4,
     extras: false,
     textures: Budget::FULL,
     note: "core glTF 2.0 only; a generic viewer (model-viewer class) reads no \
@@ -100,6 +109,7 @@ pub const PROFILES: &[Profile] = &[
         pointer_uv: false,
         texture_transform: true,
         emissive_strength: true,
+        morph_targets: 16,
         extras: true,
         textures: Budget::FULL,
         note: "three.js core GLTFLoader has NO pointer support — only the \
@@ -113,6 +123,7 @@ pub const PROFILES: &[Profile] = &[
         pointer_uv: true,
         texture_transform: true,
         emissive_strength: true,
+        morph_targets: 4,
         extras: true,
         textures: Budget::FULL,
         note: "native KHR_animation_pointer since Babylon 6.0 (2023), including \
@@ -125,6 +136,7 @@ pub const PROFILES: &[Profile] = &[
         pointer_uv: true,
         texture_transform: true,
         emissive_strength: true,
+        morph_targets: 4,
         extras: true,
         textures: Budget::ENGINE,
         note: "UnityGLTF (Khronos-maintained) reads pointer on import; glTFast, \
@@ -137,6 +149,7 @@ pub const PROFILES: &[Profile] = &[
         pointer_uv: false,
         texture_transform: false,
         emissive_strength: true,
+        morph_targets: 4,
         extras: false,
         textures: Budget::ENGINE,
         note: "no pointer support shipped as of mid-2025; texture transform and \
@@ -149,6 +162,7 @@ pub const PROFILES: &[Profile] = &[
         pointer_uv: false,
         texture_transform: true,
         emissive_strength: true,
+        morph_targets: 16,
         extras: true,
         textures: Budget::ENGINE,
         note: "Godot 4.4 imports pointer, but issue #104728 (open on 4.4.1) \
@@ -162,6 +176,7 @@ pub const PROFILES: &[Profile] = &[
         pointer_uv: false,
         texture_transform: true,
         emissive_strength: true,
+        morph_targets: 4,
         extras: false,
         textures: Budget::FULL,
         note: "the Blender importer's pointer support is EXPERIMENTAL (~4.3, \

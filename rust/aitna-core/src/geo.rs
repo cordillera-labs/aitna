@@ -644,6 +644,13 @@ pub enum Geo {
         /// wire never has it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         inside: Option<Box<Geo>>,
+        /// What the program calls this material: the `let` or the `fn` that makes it
+        /// (`crate::eval::called`). A backend uses it where `name` is empty.
+        #[serde(default, skip_serializing_if = "Value::is_null")]
+        label: Value,
+        /// A `let` of a file or of a shape holds this material, so the label stays.
+        #[serde(skip)]
+        held: bool,
     },
 
     /// An image- or procedure-backed map a material channel can carry

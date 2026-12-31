@@ -131,12 +131,12 @@ use crate::fn_defaults;
 use crate::units;
 use crate::relations::{self, ReplacedKind};
 use crate::rigmath::DEFAULT_PERIOD;
-use crate::signature_table::ANGLE_ARGS;
-use crate::signatures::{domain_error, result_sort_error, sort_name_error, angle_in_degrees, arg_sort_error, of_error, OF_HEADS, degrees_repair, needs_error, builds_mesh_named, builds_mesh_operand, fn_args_error, lone_list_error, operand_names, signature_error, strut_error, two_sizes,
+use crate::signature_table::{ANGLE_ARGS, PLACE_HEADS, RESHAPES_FLAT, RESIZES, RESIZES_FLAT};
+use crate::signatures::{domain_error, result_sort_error, sort_name_error, angle_in_degrees, arg_sort_error, of_error, OF_HEADS, degrees_repair, needs_error, builds_mesh_named, builds_mesh_operand, fn_args_error, lone_list_error, operand_names, resizes_named, resizes_operand, signature_error, strut_error, two_sizes,
     count_slot_error, distance_slots, INSET_SIZE, NO_SIZE, UserCall, LONE_LIST, connect_error, minus_error, maybe_fraction, not_whole, number_for_vector, whole_args, whole_slot, Loose, two_sides_error, rotate_axis_error, vector_args, MIRROR_AXIS, word_error, WITH_STRUT,
 };
 use crate::vecnorm::hypot2;
-use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, COUNT, COUNTED, DISTANCE, EASE,
+use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, COUNT, COUNTED, DISTANCE, EASE, WHOLE_PARTS,
                    EDGES, EMPTY, FACES, FRAME, FRAMED, FRAMESET, GROUP, INCIDENT, LENGTH,
                    MATERIAL, NUMERIC, ONESIDED, PATH, PLANAR, POINT, RANGE, RATIO, RIGGED, SCALAR, SOLID,
                    INTEGRAL, SPINE, STRING, SURFACE, TEXTURE, TWOSIDED, UNBOUNDED, UNIFORM, VEC, WHOLE};
@@ -4091,10 +4091,13 @@ at,
             self.err(
                 "E-ANIM",
                 format!(
-                    "animate '{st_name}' — it feeds geometry (`{bad}`); a runtime animation \
-                     channel may drive only rigid transforms (rotx/roty/rotz/rotate/move/scale), \
-                     never a geometry argument. Drive a transform with it, or leave it an \
-                     un-animated build `param` (set at build only)."
+                    "animate '{st_name}' — it feeds geometry (`{bad}`), which makes other \
+                     triangles when it moves, and a GLB clip holds one mesh. A clip can carry a \
+                     transform of a WHOLE part (after its last boolean, weld or bevel: \
+                     `(a ∪ b) |> move(…)`), and a size of a primitive, a flat region, an \
+                     `extrude` or a `loft` with no such operation over it. Move one of these, \
+                     make the piece that moves a part of its own, or leave it an un-animated \
+                     build `param` (set at build only)."
                 ),
             );
             return;
@@ -8208,7 +8211,11 @@ m.span,
         // The node being inferred is the default diagnostic span, and the parent's span is
         // the default again after it.
         let parent = std::mem::replace(&mut self.cur_span, e.span);
-        let ty = self.infer_node(e);
+        let mut ty = self.infer_node(e);
+        let moved = matches!(e.kind, ExprKind::Call { .. } | ExprKind::Clause { .. } | ExprKind::Pipe(..));
+        if moved && ty.sort == VEC {
+            ty = ty.drop(WHOLE_PARTS); // `(2, 0, 0) |> rotz(1)` moves the components
+        }
         self.last_types.insert((e.span.start, e.span.end), ty.clone());
         self.cur_span = parent;
         ty
@@ -8306,24 +8313,32 @@ m.span,
                 }
             }
             ExprKind::Vec(xs) => {
-                let mut any = false;
-                for x in xs {
-                    any |= counted(&self.infer(x));
-                }
-                t(VEC, if any { &[COUNTED] } else { &[] })
-            }
-            ExprKind::List(xs) => {
-                let mut elem = Type::new(ANY);
-                let mut any = false;
+                let mut facets = Vec::new();
                 for (i, x) in xs.iter().enumerate() {
-                    let t = self.infer(x);
-                    any |= counted(&t);
-                    if i == 0 {
-                        elem = t;
+                    let ty = self.infer(x);
+                    if counted(&ty) {
+                        facets.push(COUNTED);
+                    }
+                    if let Some(part) = WHOLE_PARTS.get(i).filter(|_| self.known_whole(&ty, x)) {
+                        facets.push(part);
                     }
                 }
-                if any && elem.sort == VEC {
+                t(VEC, &facets)
+            }
+            ExprKind::List(xs) => {
+                let ts: Vec<Type> = xs.iter().map(|x| self.infer(x)).collect();
+                let mut elem = ts.first().cloned().unwrap_or_else(|| Type::new(ANY));
+                if elem.sort == VEC && ts.iter().any(counted) {
                     elem = elem.add([COUNTED]);
+                }
+                // the element is whole where each one of them is
+                if elem.sort == VEC {
+                    elem = elem.drop(WHOLE_PARTS.iter().filter(|p| !ts.iter().all(|t| t.has(p))));
+                } else if is_numeric(&elem.sort) && !ts.iter().all(units::integral) {
+                    elem = match elem.sort.as_str() {
+                        COUNT | crate::types::INDEX => Type::new(SCALAR),
+                        _ => elem.drop([WHOLE, INTEGRAL]),
+                    };
                 }
                 group_of(elem, &[])
             }
@@ -8747,7 +8762,7 @@ m.span,
                 }
                 if matches!(op, "+" | "-") {
                     if lv && rv {
-                        return Type::new(VEC);
+                        return t(VEC, &units::whole_parts(op, &lt, &rt));
                     }
                     let other = if lv { &rt } else { &lt };
                     if permissive(other) {
@@ -8793,7 +8808,7 @@ m.span,
                 }
                 let other = if lv { &rt } else { &lt };
                 if is_numeric(&other.sort) || permissive(other) {
-                    return Type::new(VEC);
+                    return t(VEC, &units::whole_parts(op, &lt, &rt));
                 }
                 self.err(
                     "E-SORT",
@@ -9199,7 +9214,10 @@ m.span,
         }
         match name {
             "origin" | "normal" | "up" | "right" => Type::new(VEC),
-            "x" | "y" | "z" => Type::new(SCALAR),
+            "x" | "y" | "z" => {
+                let part = WHOLE_PARTS["xyz".find(name).expect("one of the three")];
+                t(SCALAR, if base_ty.sort == VEC && base_ty.has(part) { &[INTEGRAL] } else { &[] })
+            }
             "front" | "back" => t(SURFACE, &[ONESIDED]),
             _ if base_ty.sort == SURFACE && SURFACE_EDGE_ROLES.contains(&name) => {
                 t(PATH, &[FRAMED])
@@ -9345,6 +9363,11 @@ m.span,
     /// count. The sorts `count` and `index` are the proof, so each value that gets one is checked
     /// too. `ty` is the type of `e`, if the caller has it.
     fn check_whole(&mut self, said: &str, e: &Expr, ty: Option<&Type>) {
+        self.check_whole_or(said, e, ty, None);
+    }
+
+    /// `own` is the declaration that repairs `e`, if the caller knows it.
+    fn check_whole_or(&mut self, said: &str, e: &Expr, ty: Option<&Type>, own: Option<Loose>) {
         let msg = match self.plain_number(e, 0) {
             Some(v) => not_whole(said, v),
             None => {
@@ -9352,15 +9375,30 @@ m.span,
                 if units::integral(&ty) || ty.sort != ANY && !is_numeric(&ty.sort) {
                     return;
                 }
-                let loose = self.loose(e, 0);
-                if ty.sort == ANY && loose.is_none() {
-                    return; // another error
+                let loose = own.or_else(|| self.loose(e, 0));
+                if loose.is_none() && (ty.sort == ANY || self.open_part(e)) {
+                    return; // another error, or the element of a list
                 }
                 Some(maybe_fraction(said, crate::picks::text_of(e), loose))
             }
         };
         if let Some(msg) = msg {
             self.err_at(e.span, "E-ARG", msg);
+        }
+    }
+
+    /// `_open_part`: does `e` read the x, y or z of a value with no known sort, as the element of
+    /// a list in a closure? The build reads it, and refuses a fraction.
+    fn open_part(&mut self, e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::Field(base, part) if matches!(part.as_str(), "x" | "y" | "z") => {
+                self.infer_quiet(base).sort == ANY
+            }
+            ExprKind::Unary(op, x) if op == "neg" || op == "-" => self.open_part(x),
+            ExprKind::Bin(op, a, b) if matches!(op.as_str(), "+" | "-" | "*") => {
+                self.open_part(a) || self.open_part(b)
+            }
+            _ => false,
         }
     }
 
@@ -9527,7 +9565,14 @@ m.span,
             self.check_distances(h, head.span, pos, named, &words);
             for &(name, i) in whole_args(h) {
                 let Some(e) = named_get(named, name).or_else(|| pos.get(i?)) else { continue };
-                self.check_whole(&whole_slot(h, name), e, None);
+                // `floor` of a share is one seed, so the repair of a param is its sort
+                let own = match &e.kind {
+                    ExprKind::Name(id) if name == "seed" => {
+                        self.lookup(id).filter(|(form, _)| matches!(*form, "param" | "arg")).map(|_| Loose::Param(id.clone()))
+                    }
+                    _ => None,
+                };
+                self.check_whole_or(&whole_slot(h, name), e, None, own);
             }
         }
         // The stamping family's `by:` seat selector (§C) takes a BARE port name:
@@ -11199,10 +11244,13 @@ m.span,
                 None => self.plain_number_in(&self.resolve_let_expr(id)?, depth + 1, None),
                 Some(alias) => self.plain_number_in(self.module_let(alias, id)?, depth + 1, home),
             },
-            ExprKind::Field(base, member) if home.is_none() => {
-                let ExprKind::Name(alias) = &base.kind else { return None };
-                self.plain_number_in(self.module_let(alias, member)?, depth + 1, Some(alias.as_str()))
-            }
+            ExprKind::Field(base, member) => match self.member_of(base).filter(|_| home.is_none()) {
+                Some(alias) => self.plain_number_in(self.module_let(alias, member)?, depth + 1, Some(alias)),
+                None => {
+                    let i = ["x", "y", "z"].iter().position(|p| p == member)?;
+                    self.plain_part(base, i, depth + 1, home)
+                }
+            },
             ExprKind::Unary(op, x) if op == "neg" || op == "-" => {
                 self.plain_number_in(x, depth + 1, home).map(|v| -v)
             }
@@ -11218,6 +11266,49 @@ m.span,
             }
             _ => None,
         }
+    }
+
+    /// The import whose name `e` is.
+    fn member_of<'e>(&self, e: &'e Expr) -> Option<&'e str> {
+        match &e.kind {
+            ExprKind::Name(alias) if self.modules.contains_key(alias) => Some(alias),
+            _ => None,
+        }
+    }
+
+    /// `plain_number_in` for the component `i` of the vector `e`.
+    fn plain_part(&self, e: &Expr, i: usize, depth: u32, home: Option<&str>) -> Option<f64> {
+        if depth >= 32 {
+            return None;
+        }
+        let part = |x: &Expr| self.plain_part(x, i, depth + 1, home);
+        match &e.kind {
+            ExprKind::Vec(items) => self.plain_number_in(items.get(i)?, depth + 1, home),
+            ExprKind::Unary(op, x) if op == "neg" || op == "-" => part(x).map(|v| -v),
+            ExprKind::Bin(op, l, r) => match op.as_str() {
+                "+" => Some(part(l)? + part(r)?),
+                "-" => Some(part(l)? - part(r)?),
+                "*" => [(l, r), (r, l)]
+                    .into_iter()
+                    .find_map(|(v, k)| Some(part(v)? * self.plain_number_in(k, depth + 1, home)?)),
+                _ => None,
+            },
+            ExprKind::Field(base, member) if home.is_none() => {
+                let alias = self.member_of(base)?;
+                self.plain_part(self.module_let(alias, member)?, i, depth + 1, Some(alias))
+            }
+            ExprKind::Name(id) => match home {
+                None => self.plain_part(&self.resolve_let_expr(id)?, i, depth + 1, None),
+                Some(alias) => self.plain_part(self.module_let(alias, id)?, i, depth + 1, home),
+            },
+            _ => None,
+        }
+    }
+
+    /// `_known_whole`: is the number `e` of the type `ty` known to have no fraction?
+    fn known_whole(&self, ty: &Type, e: &Expr) -> bool {
+        units::integral(ty)
+            || self.plain_number(e, 0).is_some_and(|v| crate::signatures::built_count("", "", v).is_ok())
     }
 
     fn lint_plain_angle(&mut self, what: &str, e: &Expr) {
@@ -12275,7 +12366,7 @@ m.span,
             }
             if let Some(msg) = arg_sort_error(kind, h, p, ann, sort.as_ref()) {
                 self.err_at(span, "E-SORT", msg);
-            } else if is_count_kind(ann) && (kind == "fn" || self.plain_number(arg, 0).is_none()) {
+            } else if is_count_kind(ann) && (kind == "fn" || const_fold_x(arg).is_none()) {
                 // a shape refuses a constant by the kind of its param
                 self.check_whole(&whole_slot(h, p), arg, Some(&ty));
             }
@@ -14985,12 +15076,17 @@ fn first_geom_use<'a>(
             _ => {}
         }
     }
-    for root in roots {
+    for &root in &roots {
         let mut calls = Vec::new();
         walk_calls(root, &mut calls);
         let mut piped = Vec::new();
         piped_calls(root, &mut piped);
+        let mut flat = Vec::new();
+        flat_reshapes(body, root, &shadowed, &mut flat);
         for call in calls {
+            if flat.contains(&std::ptr::from_ref(call)) {
+                continue;
+            }
             let ExprKind::Call { head, pos, named } = &call.kind else {
                 continue;
             };
@@ -15005,19 +15101,24 @@ fn first_geom_use<'a>(
             // a head of the file: only its counts are known
             let own = shadowed(head_s);
             for (label, v) in named {
-                if builds_mesh_named(if own { "" } else { head_s }, label) {
+                let moves = !own && resizes_named(head_s, label);
+                if builds_mesh_named(if own { "" } else { head_s }, label) && !moves {
                     geom.push(v);
                 }
             }
+            let shift = usize::from(piped.contains(&std::ptr::from_ref(call)));
             if own {
                 // its operands are its own
             } else if GEOM_PRIM_HEADS.contains(&head_s) {
-                geom.extend(pos.iter());
+                let sizes = |i: &usize| resizes_operand(head_s, i + shift);
+                geom.extend((0..pos.len()).filter(|i| !sizes(i)).map(|i| &pos[i]));
             } else {
-                let shift = usize::from(piped.contains(&std::ptr::from_ref(call)));
                 geom.extend(
                     (pos.iter().enumerate())
-                        .filter(|(i, _)| builds_mesh_operand(head_s, i + shift))
+                        .filter(|(i, _)| {
+                            builds_mesh_operand(head_s, i + shift)
+                                && !resizes_operand(head_s, i + shift)
+                        })
                         .map(|(_, p)| p),
                 );
             }
@@ -15026,7 +15127,138 @@ fn first_geom_use<'a>(
             }
         }
     }
-    None
+    first_rebuild(body, &roots, tainted, &shadowed)
+}
+
+/// The name of the head of the call `e`.
+fn plain_head(e: &Expr) -> Option<&str> {
+    let ExprKind::Call { head, .. } = &e.kind else { return None };
+    let ExprKind::Name(h) = &head.kind else { return None };
+    Some(h)
+}
+
+/// `checker._is_flat`: is `e` a flat region, as its source shows it?
+fn is_flat(body: &[Stmt], e: &Expr, shadowed: &dyn Fn(&str) -> bool, seen: &[&str]) -> bool {
+    match &e.kind {
+        ExprKind::Pipe(left, right) => {
+            plain_head(right).is_some_and(|h| {
+                (PLACE_HEADS.contains(&h) || RESHAPES_FLAT.contains(&h)) && !shadowed(h)
+            }) && is_flat(body, left, shadowed, seen)
+        }
+        ExprKind::Call { pos, .. } => plain_head(e).is_some_and(|h| {
+            !shadowed(h)
+                && (RESIZES_FLAT.contains(&h)
+                    || RESHAPES_FLAT.contains(&h)
+                        && pos.first().is_some_and(|p| is_flat(body, p, shadowed, seen)))
+        }),
+        ExprKind::Name(id) if !seen.contains(&id.as_str()) => body.iter().any(|s| match &s.kind {
+            StmtKind::Let { name, value, .. }
+            | StmtKind::Named { tag: NamedTag::Surface, name, value, .. } => {
+                name == id && is_flat(body, value, shadowed, &[seen, &[id.as_str()]].concat())
+            }
+            _ => false,
+        }),
+        _ => false,
+    }
+}
+
+/// `checker._flat_reshapes`: the `round`, `bevel` and `offset` calls over a flat region.
+fn flat_reshapes(
+    body: &[Stmt],
+    e: &Expr,
+    shadowed: &dyn Fn(&str) -> bool,
+    out: &mut Vec<*const Expr>,
+) {
+    let ours = |c: &Expr| plain_head(c).is_some_and(|h| RESHAPES_FLAT.contains(&h));
+    let call = match &e.kind {
+        ExprKind::Pipe(_, right) => &**right,
+        _ => e,
+    };
+    if ours(call) && is_flat(body, e, shadowed, &[]) {
+        out.push(call);
+    }
+    let mut kids = Vec::new();
+    expr_children(e, &mut kids);
+    for k in kids {
+        flat_reshapes(body, k, shadowed, out);
+    }
+}
+
+/// `checker._first_rebuild`: the first operation that makes other triangles when a shape under
+/// it moves or changes its size. `resized` holds the names of such shapes.
+fn first_rebuild<'a>(
+    body: &'a [Stmt],
+    roots: &[&'a Expr],
+    tainted: &HashSet<String>,
+    shadowed: impl Fn(&str) -> bool,
+) -> Option<&'a str> {
+    let moves = |e: &Expr, resized: &HashSet<String>| {
+        let mut calls = Vec::new();
+        walk_calls(e, &mut calls);
+        refs_any(e, resized)
+            || calls.iter().any(|c| {
+                let ExprKind::Call { head, pos, named } = &c.kind else { return false };
+                let ExprKind::Name(h) = &head.kind else { return false };
+                [RESIZES, RESHAPES_FLAT, PLACE_HEADS].iter().any(|t| t.contains(&h.as_str()))
+                    && !shadowed(h)
+                    && pos.iter().chain(named.iter().map(|(_, v)| v)).any(|a| refs_any(a, tainted))
+            })
+    };
+    let mut resized: HashSet<String> = HashSet::new();
+    loop {
+        let more: Vec<String> = body
+            .iter()
+            .filter_map(|s| match &s.kind {
+                StmtKind::Let { name, value, .. } => Some((name, value)),
+                StmtKind::Named { tag: NamedTag::Part | NamedTag::Surface, name, value, .. } => {
+                    Some((name, value))
+                }
+                _ => None,
+            })
+            .filter(|(name, value)| !resized.contains(*name) && moves(value, &resized))
+            .map(|(name, _)| name.clone())
+            .collect();
+        if more.is_empty() {
+            break;
+        }
+        resized.extend(more);
+    }
+    let mut flat = Vec::new();
+    for r in roots {
+        flat_reshapes(body, r, &shadowed, &mut flat);
+    }
+    let rebuilds = |h: &str, call: &Expr| {
+        crate::signatures::rebuilds(h) && !shadowed(h) && !flat.contains(&std::ptr::from_ref(call))
+    };
+    fn first<'a>(
+        e: &'a Expr,
+        moves: &dyn Fn(&Expr) -> bool,
+        rebuilds: &dyn Fn(&str, &Expr) -> bool,
+    ) -> Option<&'a str> {
+        let found = match &e.kind {
+            ExprKind::Bin(op, ..) => Some(op.as_str()),
+            ExprKind::Pipe(_, right) => {
+                let mut call: &Expr = right;
+                while let ExprKind::Clause { head, .. } = &call.kind {
+                    call = head;
+                }
+                let head = match &call.kind {
+                    ExprKind::Call { head, .. } => head,
+                    _ => call,
+                };
+                if let ExprKind::Name(h) = &head.kind { Some(h.as_str()) } else { None }
+                    .filter(|h| rebuilds(h, call))
+            }
+            _ => ref_call_head(e).filter(|h| rebuilds(h, e)),
+        };
+        if let Some(h) = found.filter(|_| moves(e)) {
+            return Some(h);
+        }
+        let mut kids = Vec::new();
+        expr_children(e, &mut kids);
+        kids.into_iter().find_map(|k| first(k, moves, rebuilds))
+    }
+    roots.iter().find_map(|r| first(r, &|e| moves(e, &resized), &rebuilds))
 }
 
 /// The reference `Call.head` string of a node, unwrapping the `Expr::Clause`
@@ -15047,6 +15279,11 @@ fn ref_call_head(e: &Expr) -> Option<&str> {
         ExprKind::Clause { head, .. } => ref_call_head(head),
         _ => None,
     }
+}
+
+/// Is `kind`, a primitive kind of the IR, a flat region?
+pub(crate) fn is_flat_kind(kind: &str) -> bool {
+    resolve_flat_prim_kind(kind).is_some()
 }
 
 /// `vocab.prim_kind` (`vocab.py:207`), restricted to what
@@ -19677,10 +19914,11 @@ mod tests {
 
     #[test]
     fn animate_param_feeding_geometry_is_eanim() {
-        // a param fed into a geometry primitive's arg → E-ANIM (NOT W-DETACH/I-RIG).
-        let src = "s = shape {\n  param r: length in 0.1..1 = 0.5\n  part p = sphere(r)\n  \
+        // a size under a boolean → E-ANIM (NOT W-DETACH/I-RIG). On its own it is legal.
+        let src = "s = shape {\n  param r: length in 0.1..1 = 0.5\n  part p = sphere(r) ∪ cube(0.2)\n  \
                    animate r loop period: 1\n}\n";
         assert_eq!(anim(src), vec!["E-ANIM"]);
+        assert!(anim(&src.replace(" ∪ cube(0.2)", "")).is_empty());
     }
 
     #[test]

@@ -587,6 +587,11 @@ pub struct AssetIR {
     pub edges: Vec<EdgeRec>,
     #[serde(default)]
     pub finishes: Vec<Value>,
+    /// The names of materials that the program gives: a `name:`, or the name of a `let`, of a `fn` or
+    /// of a texture. A name that the compiler makes from a part, `lid_finish`, is not here.
+    /// It is NOT on the wire. The merge of an export reads it.
+    #[serde(skip)]
+    pub material_names: std::collections::BTreeSet<String>,
     /// One entry for each `break` statement. The key is absent when there is none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub breaks: Vec<BreakRec>,

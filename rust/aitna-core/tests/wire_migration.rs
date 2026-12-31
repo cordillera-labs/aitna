@@ -30,10 +30,24 @@ fn load(rel: &str) -> Value {
     serde_json::from_str(&text).unwrap()
 }
 
-/// The current golden `rel`, less the ranges that no migration can write: 9.0 has the
-/// `domain` of a joint that a formula drives (AF-433), and the wire has no formula.
+/// The current golden `rel`, less what no migration can write, because an old wire does not hold
+/// it: the `label` of a material (AF-454), and the `domain` of a joint that a formula drives
+/// (AF-433).
 fn fresh(rel: &str, migrated: &Value) -> Value {
+    fn walk(v: &mut Value) {
+        match v {
+            Value::Array(a) => a.iter_mut().for_each(walk),
+            Value::Object(m) => {
+                if m.get("$").and_then(Value::as_str) == Some("MaterialDef") {
+                    m.remove("label");
+                }
+                m.values_mut().for_each(walk);
+            }
+            _ => {}
+        }
+    }
     let mut v = load(rel);
+    walk(&mut v);
     for (j, old) in v["joints"].as_array_mut().unwrap().iter_mut().zip(migrated["joints"].as_array().unwrap()) {
         if old["domain"].is_null() && j["drivers"] != serde_json::json!([]) {
             j["domain"] = Value::Null;

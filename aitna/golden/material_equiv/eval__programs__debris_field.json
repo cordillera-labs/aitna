@@ -8,7 +8,7 @@
         {
           "area": 8.64000023,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "slab_dirt",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 1.20046012,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "rock_stone",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

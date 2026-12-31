@@ -28,7 +28,7 @@
         {
           "area": 0.0575440028,
           "area_fraction": 0.8448498,
-          "name": "aitna_finish",
+          "name": "black_lacquer",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -48,7 +48,7 @@
         {
           "area": 0.0105675157,
           "area_fraction": 0.1551502,
-          "name": "aitna_finish.001",
+          "name": "gilding",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -93,7 +93,7 @@
         {
           "area": 0.00400042543,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "black_lacquer",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

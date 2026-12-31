@@ -17,6 +17,9 @@ anim_dof_name_coupled.aitna E-NAME
 anim_dof_name_of_two_joints.aitna E-NAME
 anim_feeds_geometry.aitna E-ANIM
 anim_lcm_incommensurate_periods.aitna I-ANIM-LCM
+anim_moves_a_count.aitna E-ANIM
+anim_moves_a_size.aitna CLEAN
+anim_moves_an_operand.aitna E-ANIM
 anim_multi_two_transforms.aitna W-ANIM-MULTI
 anim_name_undeclared.aitna E-NAME
 anim_over_nonrange_vec.aitna E-SORT
@@ -25,6 +28,7 @@ anim_param_with_the_name_of_a_dof.aitna I-ANIM-NAME
 anim_period_and_rate.aitna E-ANIM
 anim_period_negative.aitna E-CONSTR
 anim_rig_rot_replicated.aitna I-RIG
+anim_rounds_a_solid.aitna E-ANIM
 arg_named_head_captures_nothing.aitna CLEAN
 arith_material_neg.aitna E-SORT
 arith_material_plus.aitna E-SORT
@@ -429,6 +433,10 @@ unresolved_name.aitna E-NAME
 vec_slot_arity_box_min.aitna E-ARG
 weld_operand_with_an_error.aitna E-ARG
 where_false_at_default.aitna W-WHERE-REST
+whole_components.aitna E-ARG
+whole_components_accepted.aitna CLEAN
 whole_count_of_a_file_let.aitna E-ARG
 whole_counts.aitna E-ARG
 whole_counts_accepted.aitna CLEAN
+whole_seeds.aitna E-ARG
+whole_seeds_accepted.aitna CLEAN

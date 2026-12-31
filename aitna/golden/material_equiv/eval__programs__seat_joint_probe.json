@@ -28,7 +28,7 @@
         {
           "area": 0.079999999,
           "area_fraction": 0.251256276,
-          "name": "aitna_finish.001",
+          "name": "paint",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -73,7 +73,7 @@
         {
           "area": 0.0575999986,
           "area_fraction": 0.272727242,
-          "name": "aitna_finish",
+          "name": "plating",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

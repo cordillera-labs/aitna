@@ -273,6 +273,14 @@ def _count_of(head: str, name: str, v) -> int:
     return int(round(v))
 
 
+def _seed_of(head: str, v) -> float:
+    """The number of a `seed:`. A value with a fraction is an error, as for a count."""
+    msg = _vocab.built_fraction(head, "seed", v)
+    if msg:
+        raise EvalError(f"E-ARG: {msg}")
+    return float(v)
+
+
 def _refuse_callable_head(kind: str, name: str):
     """E-SHADOW-HEAD at evaluation (RATIFIED by Alex 2026-10-21): a CALLABLE
     binding named after a built-in head is refused, as the checker refuses it,
@@ -660,7 +668,7 @@ class Env:
                     val = self.eval(st.default) if st.default is not None else XN.num(0)
                 self.cache[name] = val
             elif isinstance(st, A.LetStmt):
-                val = self.eval(st.expr)
+                val = _called(self.eval(st.expr), name, True)
                 if isinstance(val, FnVal):
                     _refuse_callable_head("let", name)
                 self.cache[name] = val
@@ -941,7 +949,7 @@ class Env:
             for st in n.stmts:
                 if isinstance(st, A.LetStmt):
                     minted = len(_MID_LOG)
-                    val = self.eval(st.expr)
+                    val = _called(self.eval(st.expr), st.name)
                     if isinstance(val, FnVal):
                         _refuse_callable_head("let", st.name)
                     scope[st.name] = val
@@ -1269,7 +1277,7 @@ class Env:
         _CALL_SITE[0] = (G.prov_id((n.line, n.col, n.end_line, n.end_col) + outer),)
         try:
             with _nested():
-                return env.eval(fn.stmt.body)
+                return _called(env.eval(fn.stmt.body), fn.stmt.name)
         finally:
             _CALL_SITE[0] = outer
             env.pop()
@@ -1516,7 +1524,9 @@ class Env:
             # the sugar wraps a FRESH MaterialDef per `with:` entry, so each entry
             # mints its own `mid` — four finishes over one texture are four
             # materials, exactly as the reference's four datablocks.
-            m = G.MaterialDef(base_colour=m,
+            # A texture with a name gives it to the material: `finish wall with: tiles`.
+            word = node.id if isinstance(node, A.Name) else node.name if isinstance(node, A.FieldAcc) else None
+            m = G.MaterialDef(base_colour=m, label=_picks.plain(word) if word else None,
                               mid=mint_material_id((node.line, node.col,
                                                     node.end_line, node.end_col)))
         return m if isinstance(m, G.MaterialDef) else None
@@ -3229,7 +3239,7 @@ class Env:
         # poisson) → cells → inset by gap → extrude into raised panels.
         count = max(1, _count_of("panel", "count", self.named(call, "count", 16)))
         self._check_copies("panel", count)
-        seed = float(self.named(call, "seed", 0))
+        seed = _seed_of("panel", self.named(call, "seed", 0))
         seed_dist = "poisson" if dist == "poisson" else "voronoi"
         seeds = self._scatter_coords(count, 1.0, seed, seed_dist)
         items = [subj]
@@ -3257,7 +3267,7 @@ class Env:
             dist=dist,
             count=count, nx=nx, ny=ny, nz=nz,
             gap=float(self.named(call, "gap", 0.0)),
-            seed=float(self.named(call, "seed", 0)),
+            seed=_seed_of("fracture", self.named(call, "seed", 0)),
         )
 
     def _xf_inset(self, subj, call):
@@ -4606,7 +4616,7 @@ class Env:
         count = _count_of("scatter", "count", self.named(n, "count", 12))
         self._check_copies("scatter", count)
         density = max(0.0, min(1.0, float(self.named(n, "density", 1.0))))
-        seed = float(self.named(n, "seed", 0))
+        seed = _seed_of("scatter", self.named(n, "seed", 0))
         yaw = self._enum_word(n, "yaw", "quarter")
         dist = self._enum_word(n, "dist", "jittered")
         by_port = self._stamp_by_port(n)
@@ -5542,6 +5552,47 @@ def mint_material_id(span) -> str:
     mid = "%d:%d:%d:%d#%d" % (key[0], key[1], key[2], key[3], k)
     _MID_LOG.append(mid)
     return mid
+
+
+def _called(val, name: str, held: bool = False):
+    """`val` as the value of the `let` or the `fn` `name`: a NEW material
+    takes the name as its `label`.
+
+    The OUTERMOST name wins, so a block and a `fn` label a material again. A `let` of a file or
+    of a shape is the last one (`held`): `let b = a` is a second name of one material, which
+    keeps the label `a`. The Rust twin is `eval.rs::called`."""
+    if not isinstance(val, G.MaterialDef) or val.held:
+        return val
+    return replace(val, label=_picks.plain(name), held=held)
+
+
+def _label_in_place(finishes: list, i: int, ids, m) -> str:
+    """The label of a material that no `let` and no `fn` makes: `lid_finish`, from the part that
+    finish `i` paints, and `lid_inside` for the filling under another finish. `all` has the
+    first part. The faces of a relief have no part in the target: `relief_finish`."""
+    f = finishes[i]
+    over = finishes[i + 1] if i + 1 < len(finishes) else None
+    fills = isinstance(over, G.Finish) and over.covers and not f.covers and over.target == f.target \
+        and m.mid not in [c.mid for c in (over.material, *over.cycle)]       # one that is both
+    part = f.target[1] or (ids[0] if f.target[0] == "all" and ids else "relief")
+    return part.replace("::", "__") + ("_inside" if fills else "_finish")
+
+
+def label_materials(finishes: list, ids) -> list:
+    """`finishes` with one `label` for each `mid`, and none where the author wrote a `name:`. The
+    first finish that has the material gives it: what `_called` found, or else a part."""
+    seen: Dict[Any, Any] = {}
+
+    def labelled(m, i):
+        if not isinstance(m, G.MaterialDef):
+            return m
+        key = m.mid if m.mid is not None else id(m)
+        if key not in seen:
+            seen[key] = None if m.name else m.label or _label_in_place(finishes, i, ids, m)
+        return replace(m, label=seen[key])
+
+    return [replace(f, material=labelled(f.material, i), cycle=[labelled(c, i) for c in f.cycle])
+            if isinstance(f, G.Finish) else f for i, f in enumerate(finishes)]
 
 
 def _own_materials(unit: G.Group, own: frozenset) -> G.Group:

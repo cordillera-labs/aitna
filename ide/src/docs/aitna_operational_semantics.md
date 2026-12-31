@@ -2983,11 +2983,18 @@ not known to be whole is `E-ARG` at its place: `linear(count: length / pitch, �
 - a whole number in the text, and a constant that comes to one (`0.1 * 30`);
 - a `count`, an `index`, a `bool`, and a param with a choice of whole numbers;
 - `+`, `-`, `*`, a prefix `-`, `abs`, `min`, `max` and `mod` of whole numbers; `floor` and `ceil` of each number;
-- a `let` with no sort that holds one of these.
+- a `let` that holds one of these, with no sort or with `Scalar`;
+- `v.x`, `v.y` and `v.z` where that component is one of these: `(2, 0.5, 0).x`, also through a `let`, a pick of vectors, `+` and `-`
+  of two vectors, and a whole number times a vector.
 
 A param or a result that is declared `Scalar` is not known to be whole: declare it `count` or `index`. A constant below 0 is `E-ARG`; a
-computed count below 0 makes no copies. The element of a list has no declared sort, so the checker is silent there, and the build
+computed count below 0 makes no copies. The element of a list has no declared sort, so the checker is silent there and at its
+components, and the build
 refuses a count with a fraction. No count is rounded.
+
+**A seed is a whole number too.** `seed:` of `fracture`, `panel` and `scatter` follows the same rule: `seed: r` with a `ratio` r is
+`E-ARG`, and so are `seed: 0.5` and `seed: -1`. For a param the first repair is its sort, `r: index`, because `floor(r)` of a share
+is one seed. The build uses a computed seed below 0 as it is.
 
 **The number of arguments.** `min` and `max` take two or more numbers and fold over all of them
 from the left: `max(a, b, c) = max(max(a, b), c)`. On a tie the first argument is the result.
@@ -3474,8 +3481,16 @@ is the one missing shaper; `period:`/`rate:` is the one missing timebase.
 
 ```
 E-SORT       ease: arg (or an Ease combinator operand) is not an Ease
-E-ANIM       an animated value goes into a mesh: an argument of a head that makes a shape,
-             by name or by position (`vocab.builds_mesh`), or a count of parts on each head
+E-ANIM       an animated value changes the triangles of a mesh: an argument of a head that
+             makes a shape, by name or by position (`vocab.builds_mesh`), or a count of parts.
+             A size of a head of `vocab.RESIZES` keeps the triangles and is legal. A piece that
+             moves or changes its size under a boolean, a weld, a `bevel` of a solid or another
+             head outside that set is E-ANIM too
+E-ANIM-TARGET  (export) the GLB cannot show a motion of a legal program: it is a shear, the
+             triangles change, the axis of a joint moves, or the surface is more than 1e-4 of
+             the size of the part from its exact place, at a key or between two keys. The
+             message has the part, the reason or the distance, and the second. `--force` writes
+             the file with that difference
 E-ANIM       period: and rate: given together (mutually exclusive)
 E-CONSTR     period:/rate: literal ≤ 0
 W-EASE       Bézier control x outside [0,1] (non-monotonic time) — lint, not error

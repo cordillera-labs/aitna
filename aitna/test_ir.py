@@ -208,7 +208,7 @@ def test_projection_purity():
         _check(f"purity finishes {shape}",
                [ir.geo_to_json(E._ns_finish(f, ir.flat_name)) for f in a.finishes]
                == [ir.geo_to_json(f)
-                   for f in ir.canonical_material_ids(flat.assembly_finishes)])
+                   for f in ir.canonical_material_ids(flat.assembly_finishes, [ir.flat_name(p.id) for p in a.parts])])
         # an owner is a part, or an instance that stands for the parts whose id starts with it
         _check(f"finish targets {shape}",
                all(any(p.id == f.target[1] or p.id.startswith((f.target[1] + "::", f.target[1] + "__"))
@@ -2062,7 +2062,8 @@ def main():
               test_service_tracks_bind_params,
               test_axis_of_a_named_line,
               test_version_gate,
-              test_material_absent_channels):
+              test_material_absent_channels,
+              test_boolean_call_form_spans):
         print(f"-- {t.__name__}")
         # DEGRADATION IS FAILURE here. The evaluator's assembly build is
         # deliberately lenient — a refused joint/attach degrades with a

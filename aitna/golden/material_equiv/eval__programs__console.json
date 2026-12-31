@@ -8,7 +8,7 @@
         {
           "area": 0.0178805806,
           "area_fraction": 1.0,
-          "name": "aitna_finish.008",
+          "name": "knob_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 6.33676377,
           "area_fraction": 1.0,
-          "name": "aitna_finish.005",
+          "name": "dark_panel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -58,7 +58,7 @@
         {
           "area": 0.0675318342,
           "area_fraction": 0.333333333,
-          "name": "aitna_finish",
+          "name": "lit_red",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -82,7 +82,7 @@
         {
           "area": 0.0675318344,
           "area_fraction": 0.333333334,
-          "name": "aitna_finish.001",
+          "name": "lit_amber",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -106,7 +106,7 @@
         {
           "area": 0.0675318341,
           "area_fraction": 0.333333332,
-          "name": "aitna_finish.002",
+          "name": "lit_green",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -135,7 +135,7 @@
         {
           "area": 8.25962619,
           "area_fraction": 1.0,
-          "name": "aitna_finish.004",
+          "name": "housing_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -160,7 +160,7 @@
         {
           "area": 3.14992179,
           "area_fraction": 1.0,
-          "name": "aitna_finish.004",
+          "name": "housing_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -185,7 +185,7 @@
         {
           "area": 0.1079815,
           "area_fraction": 1.0,
-          "name": "aitna_finish.008",
+          "name": "knob_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -210,7 +210,7 @@
         {
           "area": 0.601980948,
           "area_fraction": 1.0,
-          "name": "aitna_finish.006",
+          "name": "screen_frame_mat",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -235,7 +235,7 @@
         {
           "area": 0.44639994,
           "area_fraction": 1.0,
-          "name": "aitna_finish.007",
+          "name": "display_glow",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -264,7 +264,7 @@
         {
           "area": 0.011861223,
           "area_fraction": 0.49999447,
-          "name": "aitna_finish.003",
+          "name": "lit_blue",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -288,7 +288,7 @@
         {
           "area": 0.0118614853,
           "area_fraction": 0.50000553,
-          "name": "aitna_finish.001",
+          "name": "lit_amber",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -317,7 +317,7 @@
         {
           "area": 0.36892407,
           "area_fraction": 1.0,
-          "name": "aitna_finish.005",
+          "name": "dark_panel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -342,7 +342,7 @@
         {
           "area": 1.70678447,
           "area_fraction": 1.0,
-          "name": "aitna_finish.004",
+          "name": "housing_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -367,7 +367,7 @@
         {
           "area": 1.70678447,
           "area_fraction": 1.0,
-          "name": "aitna_finish.004",
+          "name": "housing_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -392,7 +392,7 @@
         {
           "area": 0.0175588467,
           "area_fraction": 1.0,
-          "name": "aitna_finish.005",
+          "name": "dark_panel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -417,7 +417,7 @@
         {
           "area": 0.0252430213,
           "area_fraction": 1.0,
-          "name": "aitna_finish.009",
+          "name": "lit_red",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
