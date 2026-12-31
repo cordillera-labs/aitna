@@ -275,6 +275,7 @@ expression in an entry, and one asks whether an entry takes the name of the join
 | 2 | `clip` in both parsers, both checkers, the IR and the export; the animation tier plays each clip with the loops outside the clips | nothing |
 | 3 | `poses`, `I-REACH`, `--only` in both kernels | step 2 |
 | 4 | the selector in the viewer, the editor, its variants, the share link and the export panel, with a `once` clip that holds | step 2 |
+| 2b | a clip that is a list of clips (section 10), after its spelling test | step 2 |
 | 5 | slider groups for the modes; `extras` in the GLB; docs | step 3 |
 
 ## 8. Open questions for the user
@@ -300,3 +301,32 @@ expression in an entry, and one asks whether an entry takes the name of the join
 - **TECH_DEBT, "A named clip's KEY LAYOUT is not graded"** and "No gate reads DEFAULT_PERIOD": a clip in the source makes
   both larger. Step 2 says which part it closes.
 - Nothing older exists for a set of joints that move together (`poses`).
+
+## 10. A clip that is a list of clips: one after the other
+
+**Status:** direction from the user, 2026-12-31. The spelling is in test (round r62). Not built.
+
+```
+clip close = { animate jaws over 0..1 once period: 0.5 }
+clip lift  = { animate arm over 0..1.2 once period: 1 }
+clip grab  = [close, lift]
+```
+
+**Meaning.** A clip `c` has a length `T(c)` and gives a value to each joint that it names, for each time in `0..T(c)`. In
+`[c₁, …, cₙ]`, the clip `cᵢ` starts at `T(c₁) + … + T(cᵢ₋₁)`. The value of a joint at time `t` is the value that the last
+clip which names it and started at or before `t` gives, held after the end of that clip. A joint that no clip named
+before `t` has its rest value. So the pose at `t` is a function of `t` and of the program. No clip reads the end pose
+of another clip.
+
+1. **Ranges are absolute.** `lift` means `arm` from 0 to 1.2 in each list. No clip says "from the value of now".
+2. **A joint holds its last value.** For a clip that is not a list this gives the rest value of an unnamed joint, which is
+   the rule of section 8, item 4. So there is one rule and not two.
+3. **A jump is found with no play.** When `cᵢ` starts a joint at another value than the one it holds, the checker names the
+   joint, both clips and both values. Open: an error or a warning.
+4. **Only a clip that ends can stand in a list.** A clip with no `once` line has no end, so it is an error there.
+5. A list can name a list. A cycle is an error.
+6. A `loop` outside all clips runs under the list on its own clock, as under each clip.
+
+**Open.** The steps `close` and `lift` are in the export as animations of their own; an author can want that or not. Two
+clips that overlap ("lift starts before the jaws are shut") have no spelling, and none is planned until a model needs it.
+The list of `poses` has no order and the list of `clip` has one: r62 asks if authors mix them.
