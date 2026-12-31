@@ -619,6 +619,19 @@ BOUNDARY = [
      "  surface m = (disc(0.2) on top) @ (0.5, 0.5)\n"
      "  emboss m depth:r\n  animate r loop period: 1\n}\n",
      "E-ANIM"),
+    ("animate_twice",
+     "s = shape {\n  param turn: angle in 0..tau = 0\n  part base = cube(1)\n  part arm = cube(0.2) |> move((2, 0, 0))\n"
+     "  part tip = cube(0.1) |> move((3, 0, 0))\n  joint spin_tip = hinge tip to:(axis(segment((3, 0, 0), (3, 0, 1)))) -> b = turn\n"
+     "  joint swing = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> a: angle in 0..3 rest: 0\n"
+     "  animate swing once period: 2\n  animate swing over 2.4..0 once period: 1\n  animate a over 0..1 once period: 1\n"
+     "  animate turn loop period: 2\n  animate turn over 0..1 once period: 1\n}\n",
+     "E-ANIM"),
+    ("animate_twice_in_a_clip",
+     "s = shape {\n  part base = cube(1)\n  part arm = cube(0.2) |> move((2, 0, 0))\n"
+     "  joint swing = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> a: angle in 0..3 rest: 0\n"
+     "  clip out = { animate swing once period: 2 }\n"
+     "  clip back = {\n    animate swing over 2.4..0 once period: 1\n    animate a over 0..1 once period: 1\n  }\n}\n",
+     "E-ANIM"),
     # a relief whose ultimate host is a Surface-shell PART → E-CAP (`check_relief`
     # `_relief_host_part`, checker.py 4665); a boolean against an open shell is
     # degenerate. (`I-DOUBLE-SIDED` on the flat part is advisory, not an E-/W-.)

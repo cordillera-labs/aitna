@@ -3,21 +3,23 @@
 let grey: Material = material(base_colour: (0.35, 0.37, 0.4), roughness: 0.45)
 let amber: Material = material(base_colour: (0.9, 0.5, 0.1), roughness: 0.4)
 
-# a gripper brings its own clips: `tool__grab` and `tool__drop` in the file
+# a gripper brings its own clips: `tool__grab` and `tool__drop` in the file. One jaw has a line of
+# its own, and the other one follows a param
 gripper = shape {
+  param close: ratio in 0..1 = 0
   part palm = box((-0.03, -0.02, 0), (0.03, 0.02, 0.03))
   part left_jaw = box((-0.03, -0.01, 0.03), (-0.02, 0.01, 0.07))
   part right_jaw = box((0.02, -0.01, 0.03), (0.03, 0.01, 0.07))
   joint left_slide = slide left_jaw to: (segment((0, 0, 0), (0.018, 0, 0))) -> a: ratio in 0..1 rest: 0
-  joint right_slide = slide right_jaw to: (segment((0, 0, 0), (-0.018, 0, 0))) -> b: ratio in 0..1 rest: 0
+  joint right_slide = slide right_jaw to: (segment((0, 0, 0), (-0.018, 0, 0))) -> b = close
   finish all with: grey
   clip grab = {
     animate left_slide once period: 0.5
-    animate right_slide once period: 0.5 ease: sine.inOut
+    animate close once period: 0.5 ease: sine.inOut
   }
   clip drop = {
     animate left_slide over 1..0 once period: 0.4
-    animate right_slide over 1..0 once period: 0.4
+    animate close over 1..0 once period: 0.4
   }
 }
 

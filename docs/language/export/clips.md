@@ -46,7 +46,7 @@ clip nod = { animate drop over 0..0.5 once period: 1 }
 ```
 
 - **A model inside a model brings its clips.** `part tool = gripper()` with a `clip grab` in `gripper` gives the clip `tool__grab`. The copies of one row
-  play together. A line for a joint goes with it, and a line for a `param` does not.
+  play together. When two parts are a `gripper()` and a clip moves a `param` of it, give each part its own param: `gripper(open: q)`.
 - **A clip that repeats is as long as all its periods together need.** 6 and 3 seconds give 6. 1.1 and 3.4 seconds give 37.4: choose periods that divide each other.
 - The export writes 24 keys for each second. `--keys-per-second 12` makes a smaller file, and `--keys 48` gives an exact number. A jump of `steps(…)` keeps its place.
 - **Do not repeat a clip that plays one time.** glTF has no word for that, so the file says it in the `extras` of the clip: `aitna_playback: once`.

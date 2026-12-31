@@ -189,6 +189,22 @@ pub(crate) fn clip_twice(name: &str, a: &[String], b: &[String]) -> String {
     };
     format!("E-NAME: two clips get the name `{name}` in the file: {} and {}. Rename one of them", of(a), of(b))
 }
+/// A clip of each of two instances moves one param of their shape (`vocab.py::clip_of_two`).
+pub(crate) fn clip_of_two(clock: &str, a: &[String], b: &[String]) -> String {
+    let mut names = clock.rsplit('.');
+    let (param, shape) = (names.next().unwrap_or(clock), names.next().unwrap_or(clock));
+    let of = |p: &[String]| match p {
+        [inst @ .., clip] => format!("the clip `{clip}` of `{}`", inst.join(".")),
+        [] => String::new(),
+    };
+    format!(
+        "E-ANIM: {} and {} move `{param}`, a param of the shape `{shape}`. All instances of a shape share \
+         such a motion, so a player cannot run one of the two clips alone. Give the param in the call, \
+         `{shape}({param}: q)` with a param `q` of this shape, and put `animate q` in a clip here",
+        of(a),
+        of(b)
+    )
+}
 pub(crate) const BREAK_SYNTAX: &str =
     "a `break` names its parts and its cracks: `break crate with: fracture(count: 20, seed: 3)`";
 pub(crate) const BREAK_FORM: &str = "a `break` takes parts of this shape and its cracks: \

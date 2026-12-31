@@ -310,6 +310,10 @@ pub struct JointNode {
     /// one in each clip. An instance keeps them at each level, so the outermost shape has them.
     #[serde(skip)]
     pub(crate) animate: Vec<Stamp>,
+    /// Not wire data. The clocks of instances ([`crate::anim::Clock`]) that move the DOF.
+    /// `drivers` has the params of the outermost shape only.
+    #[serde(skip)]
+    pub(crate) clocks: std::collections::BTreeSet<String>,
     /// Not wire data. The target of the joint names a PLACE: a Frame, or a direction of one
     /// (`f.normal`). Any other axis is a line, and `pivot` is a point of it that means nothing.
     #[serde(skip)]
@@ -618,6 +622,9 @@ pub struct AssetIR {
     /// emitted before the overlay existed, and the overlay takes NO wire minor.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub instance_records: Vec<InstanceRecord>,
+    /// Not wire data. The params that an instance animates itself.
+    #[serde(skip)]
+    pub(crate) clocks: Vec<crate::anim::Clock>,
 }
 
 /// `param_values` on the wire (`exactnum::param_wire`).

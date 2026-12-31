@@ -29,6 +29,8 @@ anim_period_and_rate.aitna E-ANIM
 anim_period_negative.aitna E-CONSTR
 anim_rig_rot_replicated.aitna I-RIG
 anim_rounds_a_solid.aitna E-ANIM
+animate_twice.aitna E-ANIM
+animate_twice_in_a_clip.aitna E-ANIM
 arg_named_head_captures_nothing.aitna CLEAN
 arith_material_neg.aitna E-SORT
 arith_material_plus.aitna E-SORT

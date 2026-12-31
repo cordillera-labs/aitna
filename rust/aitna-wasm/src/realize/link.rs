@@ -313,7 +313,8 @@ pub(super) fn build(
             continue;
         }
         let mut shown = scene.slots.iter().filter(|s| s.mid == *mid).peekable();
-        let decal = (scene.slots.iter()).any(|s| s.decal.iter().any(|d| d.mid == *mid));
+        let decal = (scene.slots.iter())
+            .any(|s| s.decal.iter().any(|d| d.mid == *mid) || s.clear.contains(mid));
         if shown.peek().is_none() && !decal {
             continue; // no triangle has this material
         }

@@ -25,6 +25,22 @@ def one_clip_for_each_name(paths):
     return None
 
 
+def one_home_for_each_clock(clocks):
+    """The text of the refusal when a clip of each of two instances moves one clock, or None.
+    `clocks` are `(name of the clock, path of the clip)`. All instances of a shape share the clock
+    of a param, so a player cannot run the clip of one of them alone."""
+    seen = {}
+    for name, path in clocks:
+        if seen.setdefault(name, path)[:-1] != path[:-1]:
+            return vocab.clip_of_two(name, seen[name], path)
+    return None
+
+
+def key(chan):
+    """What tells two channels apart: one param can have a line in each of two clips."""
+    return chan[0], chan[1].get("clip")
+
+
 def _periods(metas):
     return rigmath.loop_timebase([m["period"] for m in metas if m.get("period")])
 

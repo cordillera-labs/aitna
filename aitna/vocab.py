@@ -1022,6 +1022,16 @@ def twice_msg(kind, name, first, place):
             f"which one a later `{name}` is. Give one of the two another name{one}")
 
 
+def second_animate(name, channel, line):
+    """The E-ANIM text for a second `animate` line that moves `channel` in one clip, or outside
+    the clips; the first is on `line` (None: not known). `name` is what the second one writes (AF-478; Rust twin:
+    `signatures.rs::second_animate`)."""
+    dof = "" if name == channel else f" (`{name}` is its DOF)"
+    where = "" if line is None else f", on line {line}"
+    return (f"animate '{name}' — `{channel}`{dof} has an `animate` already{where}. The two "
+            f"would play together: remove one of them, or put each in its own `clip`")
+
+
 def two_sides_error(got):
     """The E-SORT text for `double_sided` of the sort `got`, which is no Surface (Rust twin:
     `signatures.rs::two_sides_error`)."""
@@ -1224,6 +1234,15 @@ def clip_twice(name, a, b):
         return (f"the clip `{p[-1]}` of the instance `{'.'.join(p[:-1])}`" if len(p) > 1 else
                 f"the clip `{name}` of this shape")
     return f"E-NAME: two clips get the name `{name}` in the file: {of(a)} and {of(b)}. Rename one of them"
+
+
+def clip_of_two(clock, a, b):
+    """A clip of each of two instances moves one param of their shape."""
+    shape, param = clock.rsplit(".", 2)[-2:]
+    return (f"E-ANIM: the clip `{a[-1]}` of `{'.'.join(a[:-1])}` and the clip `{b[-1]}` of `{'.'.join(b[:-1])}` "
+            f"move `{param}`, a param of the shape `{shape}`. All instances of a shape share such a motion, so a "
+            f"player cannot run one of the two clips alone. Give the param in the call, `{shape}({param}: q)` with a "
+            f"param `q` of this shape, and put `animate q` in a clip here")
 
 
 BREAK_SYNTAX = "a `break` names its parts and its cracks: `break crate with: fracture(count: 20, seed: 3)`"

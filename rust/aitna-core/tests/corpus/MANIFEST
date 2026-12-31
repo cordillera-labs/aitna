@@ -232,6 +232,7 @@ eval__programs__lib__fasteners.aitna ACCEPT
 eval__programs__lib__idles.aitna ACCEPT
 eval__programs__lib__materials.aitna ACCEPT
 eval__programs__lib__radar.aitna ACCEPT
+eval__programs__lib__ready_made.aitna ACCEPT
 eval__programs__lib__sensor.aitna ACCEPT
 eval__programs__lib__turret.aitna ACCEPT
 eval__programs__lift_call_plate.aitna ACCEPT
@@ -270,6 +271,7 @@ eval__programs__orbital_dock.aitna ACCEPT
 eval__programs__orbital_ring.aitna ACCEPT
 eval__programs__ornithopter_drone.aitna ACCEPT
 eval__programs__overlap_relief_probe.aitna ACCEPT
+eval__programs__own_clock_probe.aitna ACCEPT
 eval__programs__pan_tilt_camera.aitna ACCEPT
 eval__programs__pan_tilt_sentry.aitna ACCEPT
 eval__programs__panel_probe.aitna ACCEPT
@@ -294,6 +296,7 @@ eval__programs__reactor_core.aitna ACCEPT
 eval__programs__reactor_drum_label.aitna ACCEPT
 eval__programs__reactor_lid.aitna ACCEPT
 eval__programs__reactor_lid_v2.aitna ACCEPT
+eval__programs__ready_made_probe.aitna ACCEPT
 eval__programs__rect_rail_probe.aitna ACCEPT
 eval__programs__region_finish_probe.aitna ACCEPT
 eval__programs__region_port_probe.aitna ACCEPT
