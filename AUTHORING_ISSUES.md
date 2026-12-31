@@ -8581,3 +8581,12 @@ check of the domain, and that check does not follow a `let`. It now leaves only 
 midpoints of the pieces of an edge between its proper crossings. The bars share a base, so the diagonal of the end face crosses the other
 face exactly at an edge. Rust saw no proper crossing there, and Python had float32 noise. With one bar moved by 13 mm to the side, Rust
 reported the second pair too.
+
+## AF-488 — only the Rust review reports that link 0 of `chain_tentacle` goes deeper into the root
+
+**Kind:** a difference between the kernels in `W-CLASH`, tier `animation` · older than AF-486, and pinned as `clash-cap-diagonal`
+
+**STATUS — OPEN.** Rust is right. `arm__0__link` and `root` overlap by 0.0400 at rest, and motion drives them to 0.0541. The allowance is
+0.0070. A pose in motion reads the midpoints of the diagonals of a mesh, and the kernels cut a cap into other triangles: Rust reads 0.0494,
+and Python 0.0443. AF-486 repaired the pose at rest alone. The exit is the true depth in motion too (TECH_DEBT, "`W-CLASH` reads a lower
+bound in motion"), and its cost for each pose is not measured.
