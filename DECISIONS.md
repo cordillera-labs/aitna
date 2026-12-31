@@ -7033,3 +7033,13 @@ bevels" (AF-482).
 - **With no room, the kernel builds the largest width that fits,** and the message names the place. Before, it built the width at which the
   first facet vanishes, and that was often under 1 % of the width.
 - **A clean cut goes before a wide one.** Where the old cut was wider but folded a face, the new one is narrower and has no fold.
+
+## `edges(s)` names real edges only (RULED 2026-12-31)
+
+The user: "Edges should only return real edges." (AF-490).
+
+- **A line between two facets of one smooth surface is no edge.** The facets are the precision of the mesh, as for paint and for
+  `faces(normal:)`. It holds for a selector of a cut, a rail of a `sweep` and a target of `map`. A wire frame of a cylinder is its two rims.
+- **A real edge can be flat.** The seam of two bodies is an edge at each angle, also under the 40° at which a cut with no selector stops. So
+  `round(edges(s), r)` cuts it and `round(r)` does not.
+- **No edge at all is an error,** and not an empty result: a cube that is rounded all over has none. The text says how to draw a wire frame.
