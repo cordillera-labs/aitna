@@ -8823,7 +8823,14 @@ t = shape {
 }
 ```
 
-**Proposed fix.** A new corner on the arc round the point, at the width from it, as a round join of an offset outline has.
+Two plain posts show it too: `cyl(0.1, 0.3) ∪ (cyl(0.1, 0.18) |> move((0.05, 0, -0.06))) |> round(0.012)` is built 0.18 mm wide.
+
+**The rule of the user:** the radius stays the same all along. A form that gets narrower towards the point is out, and so is a step.
+
+**Proposed fix.** Two passes with a ball of the full radius: the inside edges add material, and the outside edges take it away. Where the
+ball of an inside edge leaves the face, it pivots over the rim and still touches the wall. The rim beside that fill gets flatter up to the
+point, so its round runs out by itself. The order of the two passes waits for the user. Both orders need the repair of OPEN 2 first. The same
+ball gives the full radius where a face has no room, and then the narrow cut with its message goes away for `round`.
 
 **OPEN 2: a cut of a selection that ends inside a wall.**
 

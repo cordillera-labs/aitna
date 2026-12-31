@@ -7053,6 +7053,10 @@ bevels" (AF-482).
   first facet vanishes, and that was often under 1 % of the width.
 - **A clean cut goes before a wide one.** Where the old cut was wider but folded a face, the new one is narrower and has no fold.
   This holds for each cut with no selector, also beside a hole or at the edge of a flat face, where the message was `W-CUT-WIDE`.
+- **The narrow width is a stopgap and not the meaning.** The user on the corner of two posts: "the fillet radius should remain the same.
+  First of all, that is unquestionable because that's actually authorial intent." The radius that is written is the goal. A ball of the
+  full radius has an answer where a face has no room too: it pivots over the edge of that face. Until the kernel builds that, a clean
+  narrow cut with its warning is better than a folded face (AF-482).
 
 ## `edges(s)` names real edges only (RULED 2026-12-31)
 
