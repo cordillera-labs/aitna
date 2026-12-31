@@ -8254,3 +8254,18 @@ declaration that is the cause. The Rust checker did not follow a `let` at the to
 Nine programs needed an edit, and no GLB file of them moved. In six the repair is a more exact declaration, `fn when_is(…): count` for
 `: Scalar`. `speedway` gave a param that it declared `index` the value `n + (0.1 + 3 * i) / 12.2`. Two probes tested the rounding. `strike_craft`
 has `floor(…)` round the three counts that a `Scalar` helper gives.
+
+## AF-478 — a second `animate` of one joint drops the first with no message
+
+**Kind:** a motion that goes away with no message · seen in the Rust CLI on `main` 97ca13c17 (2026-12-31) · the Python kernel is not tested
+
+```aitna
+animate swing_left once period: 2
+animate swing_left over 2.4..0 once period: 1
+```
+
+`check` accepts the two lines. The GLB holds only the second motion: the arm starts at 2.4, comes back to 0, and stands
+still for the second half of the clip, which keeps the length of the first line.
+
+**Proposed fix.** `E-ANIM` at the second line, in both kernels: "`swing_left` has an `animate` already". It becomes legal in
+two different clips when the program can name its clips (`agent-plans/2026-12-31-named-clips-and-modes.md`).
