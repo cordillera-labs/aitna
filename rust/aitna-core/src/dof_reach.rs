@@ -218,18 +218,18 @@ pub fn dof_only(body: &[Stmt], program: &[Stmt], params: &[&str]) -> Result<Reac
         }
     }
     let cx = Decls { body, program };
-    // The `let`s that hold a material, or anything else that is not a number, and the
+    // The `let`s that hold a material, or anything else that is not arithmetic, and the
     // `let`s that read them. A `finish` may read them, and nothing else may.
-    let numberless = |st: &Stmt| match &st.kind {
-        StmtKind::Let { name, value, .. } if lets.contains(name) && !cx.scalar(value, &mut Vec::new()) => {
+    let opaque = |st: &Stmt| match &st.kind {
+        StmtKind::Let { name, value, .. } if lets.contains(name) && !cx.arithmetic(value, &reads, &mut Vec::new()) => {
             Some(name.clone())
         }
         _ => None,
     };
-    let paint = Reads::of(body, body.iter().filter_map(numberless).collect());
+    let paint = Reads::of(body, body.iter().filter_map(opaque).collect());
     let mut paints = false;
     let arith = |e: &Expr| {
-        if !reads.expr(e) || (!paint.expr(e) && cx.scalar(e, &mut Vec::new())) {
+        if !reads.expr(e) || (!paint.expr(e) && cx.arithmetic(e, &reads, &mut Vec::new())) {
             Ok(())
         } else {
             Err(Blocker::Arithmetic)
@@ -1391,28 +1391,46 @@ struct Decls<'a> {
 }
 
 impl Decls<'_> {
-    /// Is `e` scalar arithmetic over names: `+ - * /`, a sign, an angle unit, a
-    /// block of `let`s, the builtins that read their arguments and nothing else, and
-    /// the `fn`s whose bodies are the same? A comparison is not. It can refuse a
-    /// value (`exactnum`), and no DOF needs one.
+    /// Is `e` arithmetic where it reads the params? That is `+ - * /`, a sign, an angle unit,
+    /// a vector and its component, a block of `let`s, the builtins that read their arguments
+    /// and nothing else, and the `fn`s whose bodies are the same. A comparison is not. It can
+    /// refuse a value (`exactnum`), and no DOF needs one.
+    ///
+    /// What reads no param is the same at each value, whatever it is. A part that a param
+    /// moves is no exception, because nothing may read its place ([`place_unread`]).
     ///
     /// `open` holds the `fn`s around `e`: a recursive `fn` is not arithmetic.
-    fn scalar(&self, e: &Expr, open: &mut Vec<String>) -> bool {
+    fn arithmetic(&self, e: &Expr, reads: &Reads, open: &mut Vec<String>) -> bool {
+        if !reads.expr(e) {
+            return true;
+        }
         let Ok(_in) = crate::eval::stack_level() else { return false };
         match &e.kind {
             ExprKind::Num(_) | ExprKind::Name(_) => true,
-            ExprKind::Unary(op, x) => matches!(op.as_str(), "-" | "neg" | "√" | "°" | "◌") && self.scalar(x, open),
-            ExprKind::Bin(op, l, r) => {
-                matches!(op.as_str(), "+" | "-" | "*" | "/") && self.scalar(l, open) && self.scalar(r, open)
+            ExprKind::Unary(op, x) => {
+                matches!(op.as_str(), "-" | "neg" | "√" | "°" | "◌") && self.arithmetic(x, reads, open)
             }
+            ExprKind::Bin(op, l, r) => {
+                matches!(op.as_str(), "+" | "-" | "*" | "/")
+                    && self.arithmetic(l, reads, open)
+                    && self.arithmetic(r, reads, open)
+            }
+            ExprKind::Vec(items) => items.iter().all(|x| self.arithmetic(x, reads, open)),
+            ExprKind::Field(v, n) => matches!(n.as_str(), "x" | "y" | "z") && self.arithmetic(v, reads, open),
             ExprKind::Closure { params, body } if params.is_empty() => {
                 let Block { locals, result } = body.as_ref();
-                locals.iter().all(|st| matches!(&st.kind, StmtKind::Let { value, .. } if self.scalar(value, open)))
-                    && self.scalar(result, open)
+                let mut inner = reads.clone();
+                for st in locals {
+                    if !matches!(&st.kind, StmtKind::Let { value, .. } if self.arithmetic(value, &inner, open)) {
+                        return false;
+                    }
+                    inner.block(std::slice::from_ref(st));
+                }
+                self.arithmetic(result, &inner, open)
             }
             ExprKind::Call { head, pos, named } => {
                 let ExprKind::Name(h) = &head.kind else { return false };
-                if !pos.iter().chain(named.iter().map(|(_, x)| x)).all(|x| self.scalar(x, open)) {
+                if !pos.iter().chain(named.iter().map(|(_, x)| x)).all(|x| self.arithmetic(x, reads, open)) {
                     return false;
                 }
                 let own: Vec<&Stmt> = self.body.iter().filter(|st| declares(st, h)).collect();
@@ -1424,12 +1442,15 @@ impl Decls<'_> {
                     ([one], _) | ([], [one]) => one,
                     _ => return false,
                 };
-                let StmtKind::Fn { body: fn_body, .. } = &decl.kind else { return false };
+                let StmtKind::Fn { params, body: fn_body, .. } = &decl.kind else { return false };
                 if open.contains(h) {
                     return false;
                 }
+                // an argument can bring a param into the body
+                let mut inner = reads.clone();
+                inner.names.extend(params.iter().map(|(p, _)| p.clone()));
                 open.push(h.clone());
-                let ok = self.scalar(fn_body, open);
+                let ok = self.arithmetic(fn_body, &inner, open);
                 open.pop();
                 ok
             }
@@ -1473,7 +1494,7 @@ impl Decls<'_> {
                     for st in locals {
                         let StmtKind::Let { name, value, .. } = &st.kind else { return false };
                         if expr_mentions(value, &unbound)
-                            || (inner.expr(value) && !self.scalar(value, &mut Vec::new()))
+                            || !self.arithmetic(value, &inner, &mut Vec::new())
                         {
                             return false;
                         }
@@ -1490,7 +1511,7 @@ impl Decls<'_> {
                     && pos
                         .iter()
                         .chain(named.iter().map(|(_, x)| x))
-                        .all(|x| !reads.expr(x) || self.scalar(x, &mut Vec::new()))
+                        .all(|x| self.arithmetic(x, reads, &mut Vec::new()))
             }
             _ => false,
         }

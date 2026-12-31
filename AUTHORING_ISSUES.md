@@ -8546,10 +8546,12 @@ option takes JSON, with an example. `aitna/test_picks.py` holds it: `LAWS` and `
 **Kind:** speed · the Rust exporter and the live view · found with a large model (2026-12-31)
 
 **STATUS — FIXED (2026-12-31).** One compile gives the joints at all keys where the channel reaches DOFs and arguments of instances alone
-(`dof_reach::dof_only`). Three things that change no more than this refused it:
+(`dof_reach::dof_only`). Four things that change no more than this refused it:
 
 - **A `fn` inside the shape that reads the clock.** `fn side_at(x: Scalar): Scalar = x + 0.3 * a`, where `a` is a `let` of the clock, was a
   refusal as such. Now a CALL of it is a read of the clock, and the place of the call decides, as for a `let` (`dof_reach::Reads`).
+- **A constant that is no number in a value of the clock**: `pin_z(t) - shoulder.z`, where `shoulder` is a vector. What reads no param is the
+  same at each value, whatever it is. A component of a vector that reads the clock is arithmetic too: `(t, 0, 2 * t).x`.
 - **A rigid pose that the channel changes**, `cube(0.1) |> rotx(tilt)`. No joint rest reads the place of a part, so the joints need one
   compile, unless something reads that place: a `to:`, a `by:`, an `attach`, a surface on the part (`dof_reach::place_unread`).
 - **`arm(bend: b) |> scale((-1, 1, 1))`**, the other side of a machine, and an instance that a `let` holds. The compile for the joints alone
@@ -8560,6 +8562,10 @@ option takes JSON, with an example. `aitna/test_picks.py` holds it: `LAWS` and `
 |---|---|---|
 | joints alone, a mirrored arm, a `fn` that reads the clock | 197 | 2 |
 | and a mount that the clock turns with `rotx` | 588 | 394 |
+
+**A blocker that is real** (a comparison: `(t < 0.4) * t`) still needs a compile for each key. Before, each of them had the full shape. Now
+it has the parts that a joint needs and no more, after the same comparisons with full compiles. `--timings` counts them:
+`joint_rests.reduced`.
 
 **Left.** A part that the channel moves with no joint needs a compile for each key and one between each two keys. The compile has only the
 parts that move. One compile could give those poses at all keys too, because each is a matrix of the arguments of `move` and `rotx`.

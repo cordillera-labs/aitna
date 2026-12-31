@@ -188,10 +188,10 @@ fn the_clip_of_a_machine_with_two_sides_runs_one_compile_for_the_joints() {
     let hinge = "to:(axis(segment((0, 0, 0), (0, 1, 0))))";
     let file = |tilt: &str, right: &str| {
         format!(
-            "arm = shape {{\n  param bend: angle = 0\n  param tilt: angle = 0\n  part base = cube(0.1){tilt}\n  \
+            "let shoulder: Vec3 = (4.1, 0, 0.05)\narm = shape {{\n  param bend: angle = 0\n  param tilt: angle = 0\n  part base = cube(0.1){tilt}\n  \
              part fore = cyl(0.05, 0.4)\n  part plate = cube(0.05)\n  joint swing = hinge base {hinge} -> t = bend / 2\n  \
              joint elbow = hinge fore {hinge} -> t = bend\n}}\n\
-             machine = shape {{\n  param t: ratio in 0..1 = 0\n  let a: Scalar = min(max(t / 0.4, 0), 1)\n  \
+             machine = shape {{\n  param t: ratio in 0..1 = 0\n  let a: Scalar = min(max((t + shoulder.z) / 0.4, 0), 1)\n  \
              fn side_at(x: Scalar): Scalar = x + 0.3 * a\n  part body = cube(1)\n  \
              part right = arm(bend: side_at(0.2){right}) |> move((0.6, 0, 0.5))\n  \
              part left = arm(bend: side_at(0.1)) |> scale((-1, 1, 1)) |> move((-0.6, 0, 0.5))\n  \
@@ -208,13 +208,20 @@ fn the_clip_of_a_machine_with_two_sides_runs_one_compile_for_the_joints() {
             aitna_core::anim::bake_clip("machine", body, src, None, &base, &prog, None, &r, &ir, aitna_core::anim::KeyRate::Count(192))
         });
         assert!(clip.unwrap().animates());
-        (t.stage_calls(Stage::Evaluate), t.joint_rests.alone)
+        (t.stage_calls(Stage::Evaluate), t.joint_rests)
     };
-    assert_eq!(clip(&file("", "")), (1, 1));
+    let (compiles, rests) = clip(&file("", ""));
+    // One gives all the keys. The compile of the caller reads the exact number of the author,
+    // so a last bit can differ from it, and one more full compile then gives the comparison.
+    assert!(compiles == rests.alone && compiles <= 2, "{rests:?}");
     // The joints take two: their own and one more full compile to compare. The mount is a
     // part that moves, so it needs the others.
     let (_, joints) = clip(&file(" |> rotx(tilt)", ", tilt: a"));
-    assert!(joints <= 3, "{joints} compiles for the joints");
+    assert!(joints.alone <= 3, "{joints:?}");
+    // A comparison is a blocker, so each key needs a compile. It has the parts that a joint
+    // needs, and no more.
+    let (_, joints) = clip(&file("", "").replace("t + shoulder.z", "(t < 0.2) * t + shoulder.z"));
+    assert!(joints.alone > 100 && joints.alone - joints.reduced <= 2, "{joints:?}");
 }
 
 /// A shape with one driven slide. `{…}` marks the places a case fills in.
@@ -275,6 +282,10 @@ fn a_param_that_moves_dofs_alone_needs_one_compile() {
           fn g(x: Scalar): Scalar = f(x) + q", "g(0.2)", &["k"]),
         ("fn f(x: Scalar): Scalar = 3 + x * p\n  \
           finish cart with:material(name: \"m\", base_colour: (0.5, 0, 0), emission_strength: f(1))", "p", &[]),
+        // what reads no param is a constant, whatever it is; a vector and its component
+        ("let sh: Vec3 = (4.1, 0, 5)\n  let w = p - sh.z", "atan2(w, -sh.x) + (q < 0.4) * 2", &["w"]),
+        ("let v: Vec3 = (p, 0, 2 * p) - (0, q, 1)\n  let w = v.z", "w + (p, 0, q).x", &["v", "w"]),
+        ("fn f(v: Vec3): Scalar = v.x * 2\n  let w = f((p, 1, 1))", "w", &["w"]),
         // materials: in the `finish`, through `let`s, in a cycle, from a scalar `let`
         ("finish cart with:material(name: \"m\", base_colour: (0.5, 0, 0), emission_strength: 3 + p * p)", "p", &[]),
         ("let g = p * p\n  let m = material(name: \"m\", base_colour: (0.5, 0, 0), emission_strength: 3 + g)\n  let n = m\n  \
@@ -376,7 +387,7 @@ fn each_other_read_of_the_param_needs_a_compile_per_value() {
         (Geometry, "", "fn f(x: Scalar): Scalar = x * p\n  part g = cube((f(2) + 1, 1, 1))".into(), "p"),
         (Attach, "", on(&format!("fn f(x: Scalar): Scalar = x * p\n  attach arm to:{face} at:(f(1), 0.5)")), "p"),
         (FreeDof, "", on("fn f(x: Scalar): Scalar = x * p\n  joint j = hinge arm to:(segment((0, 0, 0), (0, 0, 1))) -> t: angle in 0..1 rest: f(1)"), "p"),
-        (Arithmetic, "", "fn f(x: Scalar): Scalar = if(p < 0.5, x, 2)\n  let k = f(2)".into(), "p + k"),
+        (Arithmetic, "", "fn f(x: Scalar): Scalar = (p < 0.5) * x\n  let k = f(2)".into(), "p + k"),
         (Declaration, "", "fn f(x: Scalar): Scalar = x * p\n  fn f(x: Scalar): Scalar = x".into(), "f(1)"),
         (Animate, "", "animate q loop period:(1 + p)".into(), "p"),
         (Arithmetic, "", "fn f(x: Scalar): Scalar = (x < 0.5) * 2".into(), "f(p)"),

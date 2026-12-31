@@ -802,6 +802,8 @@ pub struct PhaseMemo {
     proved: BTreeSet<String>,
     /// Per channel, that second value and its rests, until the slim shape gives them.
     proof: HashMap<String, (f64, HashMap<String, f64>)>,
+    /// The channels whose slim shape needs a compile for each value.
+    single: BTreeSet<String>,
     /// Per channel, a value and the rests of a FULL compile there. Each compile of a
     /// `slim` body gives them again, or the body is not used.
     known: HashMap<String, Known>,
@@ -824,6 +826,16 @@ pub struct PhaseMemo {
 /// The full compiles that a slim body must give again before the memo uses it.
 const PROOFS: usize = 4;
 
+/// What one compile of the joints alone gave ([`PhaseMemo::slim_step`]).
+enum SlimStep {
+    /// The rests at the first values, and their signatures.
+    Rests(Vec<HashMap<String, f64>>, Vec<u64>),
+    /// No new value: the compile was a comparison.
+    Checked,
+    /// Only the full shape can answer.
+    No,
+}
+
 struct Known {
     value: f64,
     rests: HashMap<String, f64>,
@@ -833,6 +845,11 @@ struct Known {
 }
 
 impl PhaseMemo {
+    /// Does each value of the channel cost a compile, of the full shape or of the slim one?
+    fn one_by_one(&self, channel: &str) -> bool {
+        self.alone.contains(channel) || self.single.contains(channel)
+    }
+
     /// Make sure that the memo holds the rests at each value of `curve`.
     fn fill(&mut self, a: &PhaseArgs<'_>, channel: &str, curve: &[f64]) -> Result<(), String> {
         while self.step(a, channel, curve, false)? {}
@@ -887,52 +904,64 @@ impl PhaseMemo {
         true
     }
 
-    /// The rests at `new` from ONE compile of the joints alone, with the signatures when
-    /// `signed`. `None` where only the full shape can answer.
-    #[allow(clippy::type_complexity)]
-    fn slim_step(
-        &mut self,
-        a: &PhaseArgs<'_>,
-        channel: &str,
-        new: &[f64],
-        signed: bool,
-    ) -> Option<(Vec<HashMap<String, f64>>, Vec<u64>)> {
+    /// The rests from ONE compile of the joints alone, at all of `new` or at the first of
+    /// them, with the signatures when `signed`.
+    fn slim_step(&mut self, a: &PhaseArgs<'_>, channel: &str, new: &[f64], signed: bool) -> SlimStep {
         self.slim_of(a, channel);
-        let known = self.known.get(channel)?;
-        let slim = self.slim.get_mut(channel)?;
-        let cut = slim.as_ref()?;
+        let (Some(known), Some(Some(cut))) = (self.known.get(channel), self.slim.get(channel)) else {
+            return SlimStep::No;
+        };
         // A channel that also shapes the geometry can move an anchor away from the rest pose.
         let proof = match cut.touches && !self.proved.contains(channel) {
-            true => Some(self.proof.get(channel)?),
+            true => match self.proof.get(channel) {
+                Some(p) => Some(p),
+                None => return SlimStep::No,
+            },
             false => None,
         };
+        let run = |values: &[f64], lanes: usize| {
+            crate::timings::note_reduced();
+            let run = || compile_rests(&a.cut(cut), channel, values);
+            if signed { crate::branch::record(lanes, run) } else { (run(), Vec::new()) }
+        };
+        if self.single.contains(channel) {
+            let (rests, branches) = run(&[proof.map_or(new[0], |p| p.0)], 0);
+            return match (rests, proof) {
+                (Ok(rests), None) => SlimStep::Rests(rests, branches),
+                (Ok(rests), Some(p)) if rests[0] == p.1 => {
+                    self.proved.insert(channel.to_string());
+                    SlimStep::Checked
+                }
+                _ => self.no_slim(channel),
+            };
+        }
         let known_at = proof.iter().map(|p| p.0);
         let values: Vec<f64> =
             std::iter::once(known.value).chain(known_at).chain(new.iter().copied()).collect();
         let proofs = values.len() - new.len();
-        let run = || compile_rests(&a.cut(cut), channel, &values);
-        let (rests, branches) = match signed {
-            true => crate::branch::record(values.len() - 1, run),
-            false => (run(), Vec::new()),
-        };
+        let (rests, branches) = run(&values, values.len() - 1);
         match rests {
-            Ok(mut rests)
-                if rests.len() == values.len()
-                    && rests[0] == known.rests
-                    && proof.is_none_or(|p| rests[1] == p.1) =>
-            {
+            Ok(rests) if rests[0] != known.rests => self.no_slim(channel),
+            // One compile cannot serve the values, so each of them gets a compile of this shape.
+            Ok(rests) if rests.len() < values.len() => {
+                self.single.insert(channel.to_string());
+                SlimStep::Checked
+            }
+            Ok(mut rests) if proof.is_none_or(|p| rests[1] == p.1) => {
                 self.proved.insert(channel.to_string());
                 rests.drain(..proofs);
-                Some((rests, branches.into_iter().skip(proofs - 1).collect()))
+                SlimStep::Rests(rests, branches.into_iter().skip(proofs - 1).collect())
             }
-            _ => {
-                // The full compile that follows gives a value to compare again.
-                if self.known.remove(channel).is_some_and(|k| k.bound) {
-                    *slim = None;
-                }
-                None
-            }
+            _ => self.no_slim(channel),
         }
+    }
+
+    /// The full compile that follows gives a value to compare again.
+    fn no_slim(&mut self, channel: &str) -> SlimStep {
+        if self.known.remove(channel).is_some_and(|k| k.bound) {
+            self.slim.insert(channel.to_string(), None);
+        }
+        SlimStep::No
     }
 
     /// Run at most ONE compile toward [`PhaseMemo::fill`]. `false` when the memo
@@ -962,7 +991,11 @@ impl PhaseMemo {
             if self.proof_step(a, channel, &new) {
                 return Ok(true);
             }
-            if let Some((rests, branches)) = self.slim_step(a, channel, &new, signed) {
+            let step = self.slim_step(a, channel, &new, signed);
+            if let SlimStep::Checked = step {
+                return Ok(true);
+            }
+            if let SlimStep::Rests(rests, branches) = step {
                 for (i, (v, r)) in new.iter().zip(rests).enumerate() {
                     let key = (channel.to_string(), v.to_bits());
                     if signed {
@@ -1329,7 +1362,7 @@ impl TrackJumps {
         let (short, long): (Vec<_>, Vec<_>) =
             open.into_iter().partition(|(a, b)| b - a <= self.least);
         // As in `find_jumps`, with fewer lanes: a newer edit waits for one round.
-        let cuts = if memo.alone.contains(&self.channel) { 1 } else { (256 / long.len().max(1)).clamp(1, 63) };
+        let cuts = if memo.one_by_one(&self.channel) { 1 } else { (256 / long.len().max(1)).clamp(1, 63) };
         let row = |a: f64, b: f64| -> Vec<f64> {
             let cut = |i: usize| a + (b - a) * (i as f64 / (cuts + 1) as f64);
             (0..=cuts).map(cut).chain([b]).collect()
@@ -3336,7 +3369,7 @@ fn find_jumps(
     }
     while !open.is_empty() {
         // Many cuts in one round: a compile can cost more than all its lanes.
-        let cuts = if memo.alone.contains(&c.name) { 1 } else { (1024 / open.len()).clamp(1, 63) };
+        let cuts = if memo.one_by_one(&c.name) { 1 } else { (1024 / open.len()).clamp(1, 63) };
         let inside = |a: f64, b: f64| -> Vec<Moment> {
             let mut us: Vec<f64> =
                 (1..=cuts).map(|i| a + (b - a) * (i as f64 / (cuts + 1) as f64)).collect();
