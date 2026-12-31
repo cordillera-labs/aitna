@@ -426,6 +426,12 @@ planar on s normal:(v)        : Solid{Faces} → Surface{Planar,OneSided,Edges} 
       tangent are one edge (the rim of a rounded slot). A seam between two facets of one
       smooth surface is no edge. The realizer reads the tangent from the exact normals of the
       two faces, never from an angle between facets.
+    † The `normal:` of `faces`, where the faces are geometry, takes each FLAT face of the shape
+      within 15° of v. A facet of a curved wall is a sample of the mesh and no face, so
+      `normal:` does not take it. The realizer reads that from the exact normals too. A hull
+      of curved operands and a soft blend (`smoothmin`, a weld with a fillet) have no exact
+      normals, so there each facet is a face. A filter that takes no face is `E-ARG` at build
+      time. A `finish` reads each facet within 33°.
 faces from X                  : X:Solid → Group(Surface{OneSided,Edges})        (provenance; curved ok)
     † X is a NAMED bound operand (slab ∖ notch → faces from notch), not an inline op.
       A face that `bevel` or `round` makes belongs to the operand whose edge it replaces.
@@ -1852,16 +1858,14 @@ Its consumers are:
   (2·sagitta + ε) and an engrave cutter protrudes the same, so every boolean
   contact is transversal, never tangent/coplanar-degenerate. ε derives from the
   SINGLE-SOURCE coincidence epsilon (`geo.COINCIDENCE_EPS_FRAC` × the mark's
-  span, plus a depth-relative boolean margin) — the same knob the attach/joint
-  seat lift multiplies by the host extent; every z-fight/tangency defence
-  moves together.
+  span, plus a depth-relative boolean margin). A flush seat takes no such step: a
+  backend shows the two faces of an `attach` in one plane, exactly as the IR has them.
 - *Seats ride the relief*: a face-chart frame sampled AFTER relief is applied —
   an `attach` seat, a joint anchor, `@ center`, a layout/scatter frame — lands
   on the RELIEVED surface: inside an embossed mark's footprint the frame rises
   by its depth, inside an engraved one it sinks, outside it is untouched. So a
   chain attached over a mark stays flush with the geometry the boolean actually
-  produced (nothing buries by the relief height or floats over a recess), and
-  the cosmetic seat lift then propagates down the mount tree as usual. Frames
+  produced (nothing buries by the relief height or floats over a recess). Frames
   sampled DURING part-expression evaluation (before the relief pass) see the
   original surface — which is also why mark charts themselves stay
   original-host. Membership is exact on flat hosts, sagitta-tolerant on curved
@@ -3017,11 +3021,18 @@ not known to be whole is `E-ARG` at its place: `linear(count: length / pitch, �
 - a whole number in the text, and a constant that comes to one (`0.1 * 30`);
 - a `count`, an `index`, a `bool`, and a param with a choice of whole numbers;
 - `+`, `-`, `*`, a prefix `-`, `abs`, `min`, `max` and `mod` of whole numbers; `floor` and `ceil` of each number;
-- a `let` with no sort that holds one of these.
+- a `let` that holds one of these, with no sort or with `Scalar`;
+- `v.x`, `v.y` and `v.z` where that component is one of these: `(2, 0.5, 0).x`, also through a `let`, a pick of vectors, `+` and `-`
+  of two vectors, and a whole number times a vector.
 
 A param or a result that is declared `Scalar` is not known to be whole: declare it `count` or `index`. A constant below 0 is `E-ARG`; a
-computed count below 0 makes no copies. The element of a list has no declared sort, so the checker is silent there, and the build
+computed count below 0 makes no copies. The element of a list has no declared sort, so the checker is silent there and at its
+components, and the build
 refuses a count with a fraction. No count is rounded.
+
+**A seed is a whole number too.** `seed:` of `fracture`, `panel` and `scatter` follows the same rule: `seed: r` with a `ratio` r is
+`E-ARG`, and so are `seed: 0.5` and `seed: -1`. For a param the first repair is its sort, `r: index`, because `floor(r)` of a share
+is one seed. The build uses a computed seed below 0 as it is.
 
 **The number of arguments.** `min` and `max` take two or more numbers and fold over all of them
 from the left: `max(a, b, c) = max(max(a, b), c)`. On a tie the first argument is the result.

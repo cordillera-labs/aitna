@@ -473,10 +473,10 @@ DIVERGENCE_REASONS = {
 HELD_WHEN_SILENT = {"shared-false-negative"}
 
 _KNOWN_STANDARD: dict[tuple[str, str, tuple[str, ...]], str] = {
-    # IR 6.0 (plan section J.7): rows 1 to 4 (`conveyor_straight` rollers, the
-    # three `conveyor_tee` cleat pairs) were 5.x path noise, now correct, and
-    # their pins are gone. Rows 5 to 8 (`truss_probe`) are WRONG on both sides,
-    # so they stay, as `shared-false-negative`. Rows 9 and 10 are new.
+    # `truss_probe` is WRONG on both sides, so its rows stay, as
+    # `shared-false-negative`. The 12 other `W-ZFIGHT` rows left the table on
+    # 2026-12-31, when the port began to read the faces in float32, as the GLB holds
+    # them (DECISIONS, "`W-ZFIGHT` reads the numbers that the file holds").
     ('aitna/eval/programs/truss_probe.aitna', 'W-ZFIGHT', ('a_default', 'b_cyl')):
         'shared-false-negative',
     ('aitna/eval/programs/truss_probe.aitna', 'W-ZFIGHT', ('a_default', 'c_unknown')):
@@ -485,36 +485,6 @@ _KNOWN_STANDARD: dict[tuple[str, str, tuple[str, ...]], str] = {
         'shared-false-negative',
     ('aitna/eval/programs/truss_probe.aitna', 'W-ZFIGHT', ('c_unknown', 'd_bare')):
         'shared-false-negative',
-    ('aitna/eval/programs/bench_grinder.aitna', 'W-ZFIGHT', ('spindle', 'wheel')):
-        'vertex-rounding',
-    ('aitna/eval/programs/align_probe.aitna', 'W-ZFIGHT', ('stud_centred', 'stud_flat')):
-        'f64-exactness',
-    ('aitna/eval/programs/sphere_grid_probe.aitna', 'W-ZFIGHT', ('grid_studs__10__stud', 'grid_studs__11__stud')):
-        'f64-exactness',
-    ('aitna/eval/programs/sphere_grid_probe.aitna', 'W-ZFIGHT', ('grid_studs__10__stud', 'grid_studs__8__stud')):
-        'f64-exactness',
-    ('aitna/eval/programs/sphere_grid_probe.aitna', 'W-ZFIGHT', ('grid_studs__10__stud', 'grid_studs__9__stud')):
-        'f64-exactness',
-    ('aitna/eval/programs/sphere_grid_probe.aitna', 'W-ZFIGHT', ('grid_studs__11__stud', 'grid_studs__8__stud')):
-        'f64-exactness',
-    ('aitna/eval/programs/sphere_grid_probe.aitna', 'W-ZFIGHT', ('grid_studs__8__stud', 'grid_studs__9__stud')):
-        'f64-exactness',
-    ('aitna/eval/programs/strider_mech.aitna', 'W-ZFIGHT', ('legs__0__shin', 'legs__0__shin_bone')):
-        'f64-exactness',
-    ('aitna/eval/programs/strider_mech.aitna', 'W-ZFIGHT', ('legs__1__shin', 'legs__1__shin_bone')):
-        'f64-exactness',
-    ('aitna/eval/programs/booster_tile.aitna', 'W-ZFIGHT', ('base_plate', 'border_recess')):
-        'mixed-precision',
-    # z = 0.92: reference 0.9200000166893005 on both parts; port
-    # 0.9200000166893005 on the union `post_*` and 0.92 on the group `clamps`.
-    ('aitna/eval/programs/draped_cable.aitna', 'W-ZFIGHT', ('clamps', 'post_left')):
-        'mixed-precision',
-    ('aitna/eval/programs/draped_cable.aitna', 'W-ZFIGHT', ('clamps', 'post_right')):
-        'mixed-precision',
-    # `iris_hatch` (`blade_ring`, `rim`) and `tower_crane` (`base_static`) left
-    # this table 2026-10-22: both were realizer defects, now fixed (RESEARCH, "A
-    # noise edge in a 2-D boolean"; "A `weld` that is a boolean operand ...").
-    # `gantry_arm` (`rail_track`) left it 2026-12-28: the rail stands on the ground.
 }
 
 # The rows the ANIMATION rung adds. A pin table is per RUNG, because a pin that

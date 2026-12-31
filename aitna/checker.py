@@ -30,7 +30,7 @@ from .types import (Type, T, group_of, range_of, subtype, accepts, DIM, AXIS,
                     RANGE, SCALAR, VEC, BOOL, NUMERIC, EASE, MATERIAL, TEXTURE, STRING,
                     ANGLE, DISTANCE, LENGTH, COUNT, INDEX, SCALE, RATIO,
                     FACES, EDGES, UNBOUNDED, PLANAR, CLOSED, ONESIDED, TWOSIDED,
-                    FRAMED, UNIFORM, INCIDENT, RIGGED, SPINE, CHARTED, WHOLE, COUNTED, INTEGRAL, is_shape)
+                    FRAMED, UNIFORM, INCIDENT, RIGGED, SPINE, CHARTED, WHOLE, COUNTED, INTEGRAL, WHOLE_PARTS, is_shape)
 import functools
 import math as _math
 from . import fmath as _fmath
@@ -1425,7 +1425,7 @@ class Checker:
             if msg is not None:
                 self.err("E-SORT", msg, e)
             elif (ann or "").lower() in ("count", "index") \
-                    and (kind == "fn" or self._plain_number(arg) is None):  # `_check_shape_values`
+                    and (kind == "fn" or self._const_x(arg) is None):  # `_check_shape_values`
                 self._check_whole(vocab.whole_slot(h, name), arg, ty)
 
         for i, a in enumerate(pos):
@@ -2822,6 +2822,9 @@ class Checker:
         `home` is the declarations of the file that holds `n`, for the value of an imported `let`."""
         if isinstance(n, A.Num):
             return n.val
+        if isinstance(n, A.FieldAcc) and n.name in ("x", "y", "z") \
+                and not (self._is_member(n) and home is None):
+            return self._plain_part(n.base, "xyz".index(n.name), depth + 1, home)
         if self._is_member(n) and home is None:
             home = getattr(self.module_defs.get(n.base.id), "exports", {})
             n = A.Name(n.line, n.col, id=n.name)
@@ -2839,6 +2842,32 @@ class Checker:
                 return None
             return a + b if n.op == "+" else a - b if n.op == "-" else a * b if n.op == "*" else a / b
         return None
+
+    def _plain_part(self, n, i, depth, home):
+        """`_plain_number` for the component `i` of the vector `n`, or None."""
+        if depth >= 32:
+            return None
+        if isinstance(n, A.VecLit):
+            return self._plain_number(n.items[i], depth + 1, home) if i < len(n.items) else None
+        if isinstance(n, A.Unary) and n.op == "neg":
+            x = self._plain_part(n.operand, i, depth + 1, home)
+            return None if x is None else -x
+        if isinstance(n, A.Bin) and n.op in ("+", "-"):
+            a, b = (self._plain_part(x, i, depth + 1, home) for x in (n.left, n.right))
+            return None if a is None or b is None else a + b if n.op == "+" else a - b
+        if isinstance(n, A.Bin) and n.op == "*":
+            for v, k in ((n.left, n.right), (n.right, n.left)):
+                a, b = self._plain_part(v, i, depth + 1, home), self._plain_number(k, depth + 1, home)
+                if a is not None and b is not None:
+                    return a * b
+            return None
+        if self._is_member(n) and home is None:
+            home = getattr(self.module_defs.get(n.base.id), "exports", {})
+            n = A.Name(n.line, n.col, id=n.name)
+        if isinstance(n, A.Name) and home is None:
+            return self._plain_part(self._resolve_let_expr(n.id), i, depth + 1, None)
+        st = home.get(n.id) if isinstance(n, A.Name) else None
+        return self._plain_part(st.expr, i, depth + 1, home) if isinstance(st, A.LetStmt) else None
 
     def _lint_plain_angle(self, what, n):
         v = self._plain_number(n)
@@ -2859,12 +2888,15 @@ class Checker:
         for name, i in vocab.WHOLE_ARGS.get(h, ()):
             n = e.named.get(name) or (e.pos[i] if i is not None and i < len(e.pos) else None)
             if n is not None:
-                self._check_whole(vocab.whole_slot(h, name), n)
+                b = self.lookup(n.id) if name == "seed" and isinstance(n, A.Name) else None
+                # `floor` of a share is one seed, so the repair of a param is its sort
+                self._check_whole(vocab.whole_slot(h, name), n,
+                                  loose=("param", n.id) if b is not None and b[0] in ("param", "arg") else None)
 
-    def _check_whole(self, said: str, n, t=None):
+    def _check_whole(self, said: str, n, t=None, loose=None):
         """E-ARG for an expression that is not known to be whole, where `said` expects a count.
         The sorts `count` and `index` are the proof, so each value that gets one is checked too.
-        `t` is the type of `n`, if the caller has it."""
+        `t` is the type of `n`, if the caller has it, and `loose` the declaration that repairs it."""
         v = self._plain_number(n)
         if v is None and t is None:
             t = self._infer_quiet(n)
@@ -2873,12 +2905,22 @@ class Checker:
         elif _units.integral(t) or t.sort not in (*NUMERIC, "Any"):
             return
         else:
-            loose = self._loose(n)
-            if t.sort == "Any" and loose is None:
-                return                      # another error
+            loose = loose or self._loose(n)
+            if loose is None and (t.sort == "Any" or self._open_part(n)):
+                return                      # another error, or the element of a list
             msg = vocab.maybe_fraction(said, _picks.text_of(n), loose)
         if msg:
             self.err("E-ARG", msg, n)
+
+    def _open_part(self, n):
+        """Does `n` read the x, y or z of a value with no known sort, as the element of a list in
+        a closure? The build reads it, and refuses a fraction."""
+        if isinstance(n, A.FieldAcc) and n.name in ("x", "y", "z"):
+            return self._infer_quiet(n.base).sort == "Any"
+        if isinstance(n, A.Unary) and n.op == "neg":
+            return self._open_part(n.operand)
+        return isinstance(n, A.Bin) and n.op in ("+", "-", "*") \
+            and (self._open_part(n.left) or self._open_part(n.right))
 
     def _loose(self, n, depth=0):
         """`("param" | "fn", name)` of the first number in `n` whose sort does not say if it is
@@ -6167,7 +6209,10 @@ class Checker:
         m = getattr(self, "_inf_" + type(e).__name__, None)
         if m is None:
             return ANY
-        ty = self._types[id(e)] = m(e)
+        ty = m(e)
+        if ty.sort == VEC and isinstance(e, (A.Call, A.Pipe)):
+            ty = ty.drop(*WHOLE_PARTS)          # `(2, 0, 0) |> rotz(1)` moves the components
+        self._types[id(e)] = ty
         return ty
 
     def _inf_Num(self, e):
@@ -6248,14 +6293,27 @@ class Checker:
         return ANY
 
     def _inf_VecLit(self, e):
-        counted = any([self._counted(self.infer(it)) for it in e.items])
-        return T(VEC, COUNTED) if counted else T(VEC)
+        ts = [self.infer(it) for it in e.items]
+        whole = [p for p, t, it in zip(WHOLE_PARTS, ts, e.items) if self._known_whole(t, it)]
+        return T(VEC, *whole, COUNTED) if any(map(self._counted, ts)) else T(VEC, *whole)
+
+    def _known_whole(self, t: Type, n) -> bool:
+        """Is the number `n` of the type `t` known to have no fraction?"""
+        if _units.integral(t):
+            return True
+        v = self._plain_number(n)
+        return v is not None and vocab.built_fraction("", "", v) is None
 
     def _inf_ListLit(self, e):
         ts = [self.infer(it) for it in e.items]
         elem = ts[0] if ts else ANY
         if elem.sort == VEC and any(map(self._counted, ts)):
             elem = elem.add(COUNTED)
+        # the element is whole where each one of them is
+        if elem.sort == VEC:
+            elem = elem.drop(*(p for p in WHOLE_PARTS if not all(t.has(p) for t in ts)))
+        elif elem.sort in NUMERIC and not all(map(_units.integral, ts)):
+            elem = T(SCALAR) if elem.sort in (COUNT, INDEX) else elem.drop(WHOLE, INTEGRAL)
         return group_of(elem)
 
     def _inf_ChoiceSet(self, e):
@@ -6357,7 +6415,8 @@ class Checker:
         if e.name in ("normal", "up", "right"):
             return T(VEC)
         if e.name in ("x", "y", "z"):
-            return T(SCALAR)
+            whole = base.sort == VEC and base.has(WHOLE_PARTS["xyz".index(e.name)])
+            return T(SCALAR, INTEGRAL) if whole else T(SCALAR)
         if e.name in ("front", "back"):
             return T(SURFACE, ONESIDED)
         if base.sort == SURFACE and e.name in SURFACE_EDGE_ROLES:
@@ -6715,7 +6774,7 @@ class Checker:
                     return t.sort in ("Any", EMPTY)
                 if e.op in ("+", "-"):
                     if lv and rv:
-                        return T(VEC)
+                        return T(VEC, *_units.whole_parts(e.op, lt, rt))
                     other = rt if lv else lt
                     if _permissive(other):
                         return T(VEC)
@@ -6750,7 +6809,7 @@ class Checker:
                     return T(VEC)
                 other = rt if lv else lt
                 if other.sort in NUMERIC or _permissive(other):
-                    return T(VEC)
+                    return T(VEC, *_units.whole_parts(e.op, lt, rt))
                 self.err("E-SORT",
                          f"'{e.op}' mixes {lt.sort} and {rt.sort} — "
                          f"arithmetic needs numeric operands.", e)

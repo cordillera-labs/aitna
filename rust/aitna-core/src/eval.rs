@@ -579,6 +579,29 @@ pub(crate) struct FnDecl {
     pub(crate) id: Option<usize>,
 }
 
+/// The `fn` declarations of one file. Each instance of a shape makes an environment with
+/// such a table, and most of the `fn`s of a file are not called there. So the table holds
+/// the statements, and it copies a body at the first call alone (AF-467).
+#[derive(Default)]
+struct FileFns<'a>(HashMap<&'a str, FileFn<'a>>);
+
+struct FileFn<'a> {
+    params: &'a [(String, Option<String>)],
+    body: &'a Expr,
+    id: usize,
+    decl: std::cell::OnceCell<Rc<FnDecl>>,
+}
+
+impl FileFns<'_> {
+    fn get(&self, name: &str) -> Option<Rc<FnDecl>> {
+        let f = self.0.get(name)?;
+        let decl = f.decl.get_or_init(|| {
+            Rc::new(FnDecl { params: f.params.to_vec(), body: f.body.clone(), file: true, id: Some(f.id) })
+        });
+        Some(decl.clone())
+    }
+}
+
 impl FnDecl {
     /// Does a parameter take the name of a built-in head? The call then reads the
     /// SYNTAX of the argument (E-SHADOW-HEAD).
@@ -726,7 +749,7 @@ pub struct Env<'a> {
     fn_scopes: Vec<HashMap<String, Rc<FnDecl>>>,
     /// Top-level `fn` declarations — the file scope's own (`_file_scope`,
     /// `evaluator.py:3383`), reached by `_maybe_fn`'s `outer` fallthrough.
-    fn_file: HashMap<String, Rc<FnDecl>>,
+    fn_file: FileFns<'a>,
     /// Top-level `let`/`def` bindings kept UNMERGED (they are ALSO folded into
     /// `defs` with body priority). A file-level fn body must read the FILE
     /// binding even when the calling shape shadows the name.
@@ -828,7 +851,7 @@ enum LitUnit {
 /// top-level `let`/`def` bindings, and that scope's own memo table.
 #[derive(Default)]
 struct ModScope<'a> {
-    fns: HashMap<String, Rc<FnDecl>>,
+    fns: FileFns<'a>,
     defs: HashMap<String, &'a Expr>,
     cache: HashMap<String, Val>,
     /// The module's OWN source text and path — the authoring file of every
@@ -897,7 +920,7 @@ impl<'a> Env<'a> {
             locals: Locals::default(),
             skips: Vec::new(),
             fn_scopes: vec![fns],
-            fn_file: HashMap::new(),
+            fn_file: FileFns::default(),
             defs_file: HashMap::new(),
             cache_file: HashMap::new(),
             file_depth: 0,
@@ -962,9 +985,9 @@ impl<'a> Env<'a> {
     }
 
     /// A file-level `fn` declaration with its identity.
-    fn file_fn(&mut self, params: &[(String, Option<String>)], body: &Expr) -> Rc<FnDecl> {
+    fn file_fn(&mut self, params: &'a [(String, Option<String>)], body: &'a Expr) -> FileFn<'a> {
         self.fn_ids += 1;
-        Rc::new(FnDecl { params: params.to_vec(), body: body.clone(), file: true, id: Some(self.fn_ids - 1) })
+        FileFn { params, body, id: self.fn_ids - 1, decl: Default::default() }
     }
 
     /// Register one imported module's top-level bindings under its alias, so
@@ -1000,7 +1023,7 @@ impl<'a> Env<'a> {
                     sc.defs.insert(name.clone(), value);
                 }
                 StmtKind::Fn { name, params, body, .. } => {
-                    sc.fns.insert(name.clone(), self.file_fn(params, body));
+                    sc.fns.0.insert(name, self.file_fn(params, body));
                 }
                 _ => {}
             }
@@ -1055,7 +1078,7 @@ impl<'a> Env<'a> {
                 // in a separate table rather than shadowing `fn_scopes[0]`.
                 StmtKind::Fn { name, params, body, .. } => {
                     let d = self.file_fn(params, body);
-                    self.fn_file.insert(name.clone(), d);
+                    self.fn_file.0.insert(name, d);
                 }
                 _ => {}
             }
@@ -1429,7 +1452,7 @@ impl<'a> Env<'a> {
                 return Some(Rc::clone(d));
             }
         }
-        self.fn_file.get(name).map(Rc::clone)
+        self.fn_file.get(name)
     }
 
     /// Is `e` a fn VALUE — a name of a user `fn`, or of a `let` whose value is
@@ -1589,7 +1612,7 @@ impl<'a> Env<'a> {
         let (scopes, file_fns) = (&self.fn_scopes, &self.fn_file);
         self.memo.facts.get(decl, &|h, file| {
             let own = if file { None } else { scopes.first().and_then(|s| s.get(h)) };
-            own.or_else(|| file_fns.get(h)).map(Rc::clone)
+            own.map(Rc::clone).or_else(|| file_fns.get(h))
         })
     }
 
@@ -1977,7 +2000,7 @@ impl<'a> Env<'a> {
                 if let ExprKind::Field(base, member) = &head.kind {
                     if let ExprKind::Name(alias) = &base.kind {
                         if let Some(decl) =
-                            self.mod_scopes.get(alias).and_then(|m| m.fns.get(member)).cloned()
+                            self.mod_scopes.get(alias).and_then(|m| m.fns.get(member))
                         {
                             return self.call_module_fn(alias, member, &decl, None, pos, named);
                         }
@@ -3198,7 +3221,7 @@ impl<'a> Env<'a> {
         }
         let count = self.named_count("panel", named, "count", 16.0)?.max(1);
         vocab::check_copies("panel", &[count])?;
-        let seed = self.named_num(named, "seed", 0.0)?;
+        let seed = self.named_seed("panel", named)?;
         // `poisson` keeps its own seed distribution; ANY other non-grid word (incl.
         // `voronoi`) draws the `voronoi` relaxed seeds.
         let seed_dist = if dist == "poisson" { "poisson" } else { "voronoi" };
@@ -3734,7 +3757,7 @@ impl<'a> Env<'a> {
         let count = self.named_count("scatter", named, "count", 12.0)?;
         vocab::check_copies("scatter", &[count])?;
         let density = self.named_num(named, "density", 1.0)?.clamp(0.0, 1.0);
-        let seed = self.named_num(named, "seed", 0.0)?;
+        let seed = self.named_seed("scatter", named)?;
         let yaw = enum_word(named, "yaw", "quarter");
         let dist = enum_word(named, "dist", "jittered");
         // scale:(lo,hi) → a size band; scale:s → fixed; absent/other → 1..1 (no scale).
@@ -3871,6 +3894,12 @@ impl<'a> Env<'a> {
     /// A named arg of `head` that counts things.
     fn named_count(&mut self, head: &str, named: &[(String, Expr)], key: &str, default: f64) -> Result<i64, String> {
         built_count(head, key, self.named_num(named, key, default)?)
+    }
+
+    /// `_seed_of`: the number of the `seed:` of `head`. A value with a fraction is an error.
+    fn named_seed(&mut self, head: &str, named: &[(String, Expr)]) -> Result<f64, String> {
+        let v = self.named_num(named, "seed", 0.0)?;
+        built_count(head, "seed", v).map(|_| v)
     }
 
     /// A named scalar arg by colon-key (`self.named(n, key, default)`), evaluated.
@@ -5738,7 +5767,7 @@ impl<'a> Env<'a> {
             ny,
             nz,
             gap: self.named_num(named, "gap", 0.0)?,
-            seed: self.named_num(named, "seed", 0.0)?,
+            seed: self.named_seed("fracture", named)?,
         })
     }
 
@@ -7418,6 +7447,25 @@ mod literal_tests {
     //! value, its exact form and the refusal of a bad text are those of a parse
     //! at each use.
     use super::*;
+
+    /// An instance does not pay for the `fn`s of its file that it does not call (AF-467).
+    #[test]
+    fn a_fn_of_the_file_is_copied_at_its_first_call_alone() {
+        let program = crate::parse(
+            "fn used(a: Scalar) = cube(a)\nfn other(a: Scalar) = cube(a)\ns = shape {\n  part p = used(1)\n}\n",
+        )
+        .unwrap();
+        let body = program.iter().find_map(|s| match &s.kind {
+            StmtKind::Shape { body, .. } => Some(body.as_slice()),
+            _ => None,
+        });
+        let mut env = Env::from_body(body.unwrap());
+        env.add_file_lets(&program);
+        env.lookup("p").unwrap();
+        let copied = |n: &str| env.fn_file.0[n].decl.get().is_some();
+        assert!(copied("used") && !copied("other"));
+    }
+
 
     fn num(text: &str) -> Expr {
         ExprKind::Num(text.into()).bare()
