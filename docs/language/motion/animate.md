@@ -68,6 +68,7 @@ See also: [Soft, snappy, bouncy](easing.md).
 ## Mistakes
 
 ```aitna wrong
-animate turn loop  # W-ANIM-PERIOD: give a time, `period: 2`
+animate raise pingpong  # W-ANIM-PERIOD: give a time, `period: 2`
+animate turn loop period: 1  # E-ANIM: `turn` has an `animate` already, so remove one of the two lines
 animate base loop period: 1  # E-NAME: the name of a joint, its movement or a `param`, not of a part
 ```
