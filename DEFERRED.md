@@ -1280,6 +1280,12 @@ the cut is wider than a facet beside the corner, the kernel stops the cut (AF-31
 - A bar that is lower than its hub: a point of the smooth edge goes to the corner of the bar, and the next facet is no longer flat. The
   fold gets larger.
 
+- The whole line of the wall goes to the corner of the bar, so both facets stay flat. The fold and the messages go away, but the cut along
+  the upright seam has the width zero on the hub.
+
+The design note is `agent-plans/2026-12-30-exact-offset-of-a-cut.md`: the outline of the whole wall moves, and not the one of a facet. It has
+two open questions.
+
 **What a design must decide.** The line where the cut ends is the offset of the exact edge on the exact surface, and not on a facet. A
 mesh does not know that surface. `shade::NormalField` and the exact curves of the value layer know it for some shapes, so the note must say
 which shapes get the exact offset, and what the others do.

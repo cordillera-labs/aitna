@@ -356,8 +356,6 @@ _BEVEL_WAVE = {
     ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_2', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_3', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_4', 'probe_dist'): _BEV_R1,
-    ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_4', 'volume'): _BEV_R1,
-    ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_5', 'volume'): _BEV_R1,
     ('aitna/eval/programs/scan_pylon_cluster.aitna', 'dish', 'aabb'): _BEV_R1,
     ('aitna/eval/programs/scan_pylon_cluster.aitna', 'dish', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/scan_pylon_cluster.aitna', 'head_assembly', 'probe_dist'): _BEV_R1,
@@ -468,6 +466,18 @@ for _m in ("closed", "euler"):
     KNOWN_DIVERGENCES[
         ('aitna/eval/programs/tower_crane.aitna', 'yellow_super', _m)
     ] = _PINCH_W1
+
+# strike_craft (2026-12-30): Blender's boolean leaves a small fault, and the port's mesh is
+# closed. Volume, AABB and probes agree.
+_SLIVER = {
+    'coat': "Blender leaves an edge of 3 mm near (-0.34, 8.63, -0.77) that four triangles share",
+    'wings__0__tie': "Blender leaves two vertices 1.3 micrometres apart at (3.14188, ., 1.48305). The "
+                     "weld of the recipe joins them, and four triangles then share an edge. "
+                     "The other wing, which is the mirror, has no such pair and passes",
+}
+for _p, _r in _SLIVER.items():
+    for _m in ("closed", "euler"):
+        KNOWN_DIVERGENCES[('aitna/gallery/strike_craft.aitna', _p, _m)] = _r
 
 # The integer topology metrics. Exact by nature — and therefore the ones a
 # nondeterministic REFERENCE breaks first.

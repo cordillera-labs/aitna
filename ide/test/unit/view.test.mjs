@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { Orbit } from "../../src/view/orbit.js";
 import * as THREE from "three";
-import { ChangedParts, changedParts, glowAt, shapesOf, worthGlow } from "../../shared/changed-parts.js";
+import { ChangedParts, changedParts, glowAt, shapesOf } from "../../shared/changed-parts.js";
 import { panelParams, valueText } from "../../src/view/panel.js";
 
 test("the panel leaves the clocks out and keeps the order of the source", () => {
@@ -37,14 +37,12 @@ test("a released turn runs out", () => {
   assert.ok(steps > 10 && steps < 120 && orbit.speed === 0);
 });
 
-test("only a part with another geometry counts as changed, and a glow needs a few of them", () => {
+test("only a part with another geometry counts as changed", () => {
   const mesh = (geometry) => ({ geometry });
   const a = {}, b = {}, c = {};
   const before = shapesOf(new Map([["top", [mesh(a)]], ["leg", [mesh(b), mesh(c)]]]));
   assert.deepEqual(changedParts(before, new Map([["top", [mesh(a)]], ["leg", [mesh(b), mesh({})]]])), ["leg"]);
   assert.deepEqual(changedParts(before, new Map([["top", [mesh(a)]], ["leg", [mesh(b)]], ["new", [mesh(a)]]])), ["leg", "new"]);
-  assert.ok(worthGlow(1, 1) && worthGlow(12, 31));
-  assert.ok(!worthGlow(0, 31) && !worthGlow(30, 31));
 });
 
 const parts = (...names) => new Map(names.map((name) => [name, [new THREE.Mesh(new THREE.BufferGeometry())]]));

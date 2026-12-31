@@ -23,7 +23,7 @@ export function variantParamsOf(asset) {
 export function describeVariant(name, meta = {}, overrides = {}) {
   if (isPick(meta)) return describePick(name, friendlyName(name), meta, overrides);
   const kind = String(meta.kind || "number").toLowerCase();
-  const integral = ["count", "int", "integer"].includes(kind);
+  const integral = ["count", "index", "int", "integer"].includes(kind);
   const domain = Array.isArray(meta.domain) ? meta.domain.map(Number) : null;
   // choice_labels is emitted even when every element is null. It preserves
   // the identity of a two-choice domain, formerly indistinguishable from a range.

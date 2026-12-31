@@ -267,6 +267,7 @@ class AitnaView extends HTMLElement {
     let took = "";                         // the time until the first new picture
     const build = (asset) => {
       this.#panel = createPanel(box, panelParams(asset, source, Object.keys(manual)), {
+        seeds: asset.seeds,
         first: words("first"), labels,
         onChange: (values, name) => {
           if (byHand && poses.length && !name && !Object.keys(values).length) this.#byHand = false;      // Reset
@@ -289,6 +290,7 @@ class AitnaView extends HTMLElement {
       on: {
         busy: (what) => this.#busy(what, changed),
         error: (reason) => this.#status(reason, true),
+        caughtUp: () => { this.#busy(""); this.#status(""); asked = 0; },
         instant: (names) => this.dispatchEvent(new CustomEvent("aitna-instant", { detail: { names: [...names] } })),
         picture: ({ asset, final, moving }) => {
           if (!this.#panel) build(asset);

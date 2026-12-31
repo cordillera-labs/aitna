@@ -97,7 +97,7 @@ _BASIS_SELECTORS = ("normal", "axis", "up", "right")
 # operation `phase` (`aitna_asset_ir.md`, "Texture and material values"). MAJOR because
 # a 7.x reader ignores the two keys and reads `rings` as `gradient`: it draws a wrong
 # surface and reports nothing. A 7.0 wire IS an 8.0 wire under a new header.
-# v9 has two changes, and each one is MAJOR because an 8.x reader ignores the new keys, draws
+# v9 has three changes, and each one is MAJOR because an 8.x reader ignores the new keys, draws
 # the file wrong and gives no message. An 8.x wire IS a 9.0 wire under a new header.
 # - The travel rail of a copy (AF-39): the geometry of a part on the carriage of a posed
 #   instance no longer holds the pose, and a `travel` joint has the keys `rail_turn` and
@@ -105,6 +105,8 @@ _BASIS_SELECTORS = ("normal", "axis", "up", "right")
 # - The faces of each copy (AF-235): a `normal` region of a finish holds `copies`, one
 #   direction for each copy of an array, and `of`, the name of the target. An 8.x reader paints
 #   each copy by the direction of the first one.
+# - An `Arc` in `path_pieces` can also be an ellipse (AF-306), whose speed is not constant. An 8.x
+#   reader puts the follower at a wrong place of the curve.
 IR_MAJOR = 9
 IR_MINOR = 0   # 9.0: BREAKING — the travel rail and the faces of a copy, above.
 # 8.1: optional keys that change no picture: `density` of a material, `covers` of a finish, `breaks`.
