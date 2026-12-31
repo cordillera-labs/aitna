@@ -8179,5 +8179,6 @@ copies with no message.
 An expression that is not known to be whole is now `E-ARG` where a count is expected, with `floor(…)` and `ceil(…)` in the text, or the
 declaration that is the cause. The Rust checker did not follow a `let` at the top of the file in such checks, and now it does.
 
-Eight programs needed an edit, and no GLB file of them moved. In six the repair is a more exact declaration, `fn when_is(…): count` for
-`: Scalar`. `speedway` gave a param that it declared `index` the value `n + (0.1 + 3 * i) / 12.2`. Two probes tested the rounding.
+Nine programs needed an edit, and no GLB file of them moved. In six the repair is a more exact declaration, `fn when_is(…): count` for
+`: Scalar`. `speedway` gave a param that it declared `index` the value `n + (0.1 + 3 * i) / 12.2`. Two probes tested the rounding. `strike_craft` has `floor(…)`
+round the three counts that a `Scalar` helper gives.
