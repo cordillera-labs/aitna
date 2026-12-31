@@ -11,6 +11,7 @@ import io
 import json
 import math
 from .. import fmath
+from .. import ir as IR
 from .. import picks
 from .. import test_order as _order
 from .. import vocab as _vocab
@@ -837,6 +838,25 @@ winged = shape {
     drv = E.assembly_drivers(sd, {}, program=nodes)
     ok("mirror-oblique-rig: one driver `wave` feeds both sides' DOFs",
        len(drv.get("wave", [])) == 2, str(drv.get("wave")))
+
+
+def test_layout_of_no_copies():
+    """A layout with `count: 0` makes no copy on a face: no mark and no part (AF-459). Rust twin:
+    `export_glb_cmd.rs::a_layout_of_no_copies_makes_nothing_on_a_face`."""
+    for layout in ("linear(count: 0, offset: 0.1)", "ring(count: 0, radius: 0.1)",
+                   "radial(count: 0)", "grid(0, 2)", "grid(2, 0)"):
+        nodes = parse("t = shape {\n  part a = cube(1)\n"
+                      "  surface s = planar(normal: (0, 0, 1)) on a\n"
+                      f"  surface z = {layout} on s of {{ quad(0.2, 0.2) }}\n"
+                      f"  part b = {layout} on s of {{ cube(0.1) }}\n"
+                      "  finish z with: material(roughness: 0.5)\n}")
+        sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
+        before = len(E.EVAL_SKIPS)
+        parts = dict((p[0], p[1]) for p in E.eval_shape(sd, {}, program=nodes))
+        fins = IR.compile_ir(sd, {}, program=nodes).finishes
+        assert E.EVAL_SKIPS[before:] == [], (layout, E.EVAL_SKIPS[before:])
+        assert parts["b"].items == [], (layout, parts["b"])
+        assert fins[0].target[2]["decal"]["marks"] == [], (layout, fins[0].target)
 
 
 def test_chart_coord_nonfinite():
@@ -8117,6 +8137,7 @@ CASES = (
     test_mirror_oblique_householder,
     test_mirror_at,
     test_mirror_oblique_rig,
+    test_layout_of_no_copies,
     test_chart_coord_nonfinite,
     test_copy_limit,
     test_nested_limit,

@@ -522,7 +522,7 @@ every other corner and emits an endless tube (no end caps) — a clean 2-manifol
 
 ### Combinators
 
-One array makes at most 10000 copies, the arrays inside it included. More is `E-ARG`.
+One array makes at most 10000 copies, the arrays inside it included. More is `E-ARG`. `count: 0` makes none.
 A `fn` may call itself only under a count that comes to 0:
 `map(count: min(n, 1)) of { i: index -> tree(n - 1) }`. Definitions nest at most 256 deep.
 
@@ -1052,6 +1052,7 @@ engrave medal depth:0.01 with:hazard_red          # recess + paint in one line (
   finish tag with:texture(pattern:checker, scale:10, colours:[c1,c2])  # a patterned decal
   finish tag with:texture(image:"logos/reactor.png")   # an imported picture / logo
   ```
+  `alpha: 0.5` in the material of a decal lets half of the host show through.
   The decal composites OVER whatever the face already carries (its finish, or
   bare clay), and stacked decals layer in source order. Metric hosts only (flat
   face / cap / cylinder wall), same as relief: a decal on a cone, a sphere, a loft or a

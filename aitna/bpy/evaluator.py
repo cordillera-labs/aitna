@@ -73,7 +73,7 @@ class ChartedMark:
     at: Tuple[float, float, float] = (0.0, 0.0, 0.0)
 
     def positions(self):
-        return self.anchors if self.anchors else [(self.u, self.v)]
+        return [(self.u, self.v)] if self.anchors is None else self.anchors
 
     def instances(self, ch):
         """One fully-resolved single-anchor ChartedMark per position on the chart `ch` —
@@ -4718,7 +4718,7 @@ class Env:
         explicit lowering point, the same one the Rust port computes in f64."""
         spec, anchor = XN.lower(spec), XN.lower(anchor)
         if count <= 1:
-            return [anchor]
+            return [anchor] * max(count, 0)
 
         def fill(lo, hi):
             full = periodic and abs(lo) < 1e-9 and abs(hi - 1.0) < 1e-9
@@ -5007,6 +5007,8 @@ class Env:
             variants.append(prof)
         anchors = [(u, v) for (u, v, _t) in coords]
         thetas = [t for (_u, _v, t) in coords]
+        if not coords:                        # `count: 0`: a mark with no copy
+            return ChartedMark(*self._as_mark_profile(probe)[:2], host, host_ast, anchors=[])
         uniform = all(p == variants[0] for p in variants)
         k0, p0, at0 = variants[0]
         return ChartedMark(k0, p0, host, host_ast, u=anchors[0][0], v=anchors[0][1], at=at0,
