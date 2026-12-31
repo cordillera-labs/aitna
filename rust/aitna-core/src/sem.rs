@@ -136,7 +136,7 @@ use crate::signatures::{domain_error, result_sort_error, sort_name_error, angle_
     count_slot_error, distance_slots, INSET_SIZE, NO_SIZE, UserCall, LONE_LIST, connect_error, minus_error, maybe_fraction, not_whole, number_for_vector, whole_args, whole_slot, Loose, two_sides_error, rotate_axis_error, vector_args, MIRROR_AXIS, word_error, WITH_STRUT,
 };
 use crate::vecnorm::hypot2;
-use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, COUNT, COUNTED, DISTANCE, EASE,
+use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, COUNT, COUNTED, DISTANCE, EASE, WHOLE_PARTS,
                    EDGES, EMPTY, FACES, FRAME, FRAMED, FRAMESET, GROUP, INCIDENT, LENGTH,
                    MATERIAL, NUMERIC, ONESIDED, PATH, PLANAR, POINT, RANGE, RATIO, RIGGED, SCALAR, SOLID,
                    INTEGRAL, SPINE, STRING, SURFACE, TEXTURE, TWOSIDED, UNBOUNDED, UNIFORM, VEC, WHOLE};
@@ -8212,7 +8212,11 @@ m.span,
         // The node being inferred is the default diagnostic span, and the parent's span is
         // the default again after it.
         let parent = std::mem::replace(&mut self.cur_span, e.span);
-        let ty = self.infer_node(e);
+        let mut ty = self.infer_node(e);
+        let moved = matches!(e.kind, ExprKind::Call { .. } | ExprKind::Clause { .. } | ExprKind::Pipe(..));
+        if moved && ty.sort == VEC {
+            ty = ty.drop(WHOLE_PARTS); // `(2, 0, 0) |> rotz(1)` moves the components
+        }
         self.last_types.insert((e.span.start, e.span.end), ty.clone());
         self.cur_span = parent;
         ty
@@ -8310,24 +8314,32 @@ m.span,
                 }
             }
             ExprKind::Vec(xs) => {
-                let mut any = false;
-                for x in xs {
-                    any |= counted(&self.infer(x));
-                }
-                t(VEC, if any { &[COUNTED] } else { &[] })
-            }
-            ExprKind::List(xs) => {
-                let mut elem = Type::new(ANY);
-                let mut any = false;
+                let mut facets = Vec::new();
                 for (i, x) in xs.iter().enumerate() {
-                    let t = self.infer(x);
-                    any |= counted(&t);
-                    if i == 0 {
-                        elem = t;
+                    let ty = self.infer(x);
+                    if counted(&ty) {
+                        facets.push(COUNTED);
+                    }
+                    if let Some(part) = WHOLE_PARTS.get(i).filter(|_| self.known_whole(&ty, x)) {
+                        facets.push(part);
                     }
                 }
-                if any && elem.sort == VEC {
+                t(VEC, &facets)
+            }
+            ExprKind::List(xs) => {
+                let ts: Vec<Type> = xs.iter().map(|x| self.infer(x)).collect();
+                let mut elem = ts.first().cloned().unwrap_or_else(|| Type::new(ANY));
+                if elem.sort == VEC && ts.iter().any(counted) {
                     elem = elem.add([COUNTED]);
+                }
+                // the element is whole where each one of them is
+                if elem.sort == VEC {
+                    elem = elem.drop(WHOLE_PARTS.iter().filter(|p| !ts.iter().all(|t| t.has(p))));
+                } else if is_numeric(&elem.sort) && !ts.iter().all(units::integral) {
+                    elem = match elem.sort.as_str() {
+                        COUNT | crate::types::INDEX => Type::new(SCALAR),
+                        _ => elem.drop([WHOLE, INTEGRAL]),
+                    };
                 }
                 group_of(elem, &[])
             }
@@ -8751,7 +8763,7 @@ m.span,
                 }
                 if matches!(op, "+" | "-") {
                     if lv && rv {
-                        return Type::new(VEC);
+                        return t(VEC, &units::whole_parts(op, &lt, &rt));
                     }
                     let other = if lv { &rt } else { &lt };
                     if permissive(other) {
@@ -8797,7 +8809,7 @@ m.span,
                 }
                 let other = if lv { &rt } else { &lt };
                 if is_numeric(&other.sort) || permissive(other) {
-                    return Type::new(VEC);
+                    return t(VEC, &units::whole_parts(op, &lt, &rt));
                 }
                 self.err(
                     "E-SORT",
@@ -9203,7 +9215,10 @@ m.span,
         }
         match name {
             "origin" | "normal" | "up" | "right" => Type::new(VEC),
-            "x" | "y" | "z" => Type::new(SCALAR),
+            "x" | "y" | "z" => {
+                let part = WHOLE_PARTS["xyz".find(name).expect("one of the three")];
+                t(SCALAR, if base_ty.sort == VEC && base_ty.has(part) { &[INTEGRAL] } else { &[] })
+            }
             "front" | "back" => t(SURFACE, &[ONESIDED]),
             _ if base_ty.sort == SURFACE && SURFACE_EDGE_ROLES.contains(&name) => {
                 t(PATH, &[FRAMED])
@@ -9349,6 +9364,11 @@ m.span,
     /// count. The sorts `count` and `index` are the proof, so each value that gets one is checked
     /// too. `ty` is the type of `e`, if the caller has it.
     fn check_whole(&mut self, said: &str, e: &Expr, ty: Option<&Type>) {
+        self.check_whole_or(said, e, ty, None);
+    }
+
+    /// `own` is the declaration that repairs `e`, if the caller knows it.
+    fn check_whole_or(&mut self, said: &str, e: &Expr, ty: Option<&Type>, own: Option<Loose>) {
         let msg = match self.plain_number(e, 0) {
             Some(v) => not_whole(said, v),
             None => {
@@ -9356,15 +9376,30 @@ m.span,
                 if units::integral(&ty) || ty.sort != ANY && !is_numeric(&ty.sort) {
                     return;
                 }
-                let loose = self.loose(e, 0);
-                if ty.sort == ANY && loose.is_none() {
-                    return; // another error
+                let loose = own.or_else(|| self.loose(e, 0));
+                if loose.is_none() && (ty.sort == ANY || self.open_part(e)) {
+                    return; // another error, or the element of a list
                 }
                 Some(maybe_fraction(said, crate::picks::text_of(e), loose))
             }
         };
         if let Some(msg) = msg {
             self.err_at(e.span, "E-ARG", msg);
+        }
+    }
+
+    /// `_open_part`: does `e` read the x, y or z of a value with no known sort, as the element of
+    /// a list in a closure? The build reads it, and refuses a fraction.
+    fn open_part(&mut self, e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::Field(base, part) if matches!(part.as_str(), "x" | "y" | "z") => {
+                self.infer_quiet(base).sort == ANY
+            }
+            ExprKind::Unary(op, x) if op == "neg" || op == "-" => self.open_part(x),
+            ExprKind::Bin(op, a, b) if matches!(op.as_str(), "+" | "-" | "*") => {
+                self.open_part(a) || self.open_part(b)
+            }
+            _ => false,
         }
     }
 
@@ -9531,7 +9566,14 @@ m.span,
             self.check_distances(h, head.span, pos, named, &words);
             for &(name, i) in whole_args(h) {
                 let Some(e) = named_get(named, name).or_else(|| pos.get(i?)) else { continue };
-                self.check_whole(&whole_slot(h, name), e, None);
+                // `floor` of a share is one seed, so the repair of a param is its sort
+                let own = match &e.kind {
+                    ExprKind::Name(id) if name == "seed" => {
+                        self.lookup(id).filter(|(form, _)| matches!(*form, "param" | "arg")).map(|_| Loose::Param(id.clone()))
+                    }
+                    _ => None,
+                };
+                self.check_whole_or(&whole_slot(h, name), e, None, own);
             }
         }
         // The stamping family's `by:` seat selector (§C) takes a BARE port name:
@@ -11203,10 +11245,13 @@ m.span,
                 None => self.plain_number_in(&self.resolve_let_expr(id)?, depth + 1, None),
                 Some(alias) => self.plain_number_in(self.module_let(alias, id)?, depth + 1, home),
             },
-            ExprKind::Field(base, member) if home.is_none() => {
-                let ExprKind::Name(alias) = &base.kind else { return None };
-                self.plain_number_in(self.module_let(alias, member)?, depth + 1, Some(alias.as_str()))
-            }
+            ExprKind::Field(base, member) => match self.member_of(base).filter(|_| home.is_none()) {
+                Some(alias) => self.plain_number_in(self.module_let(alias, member)?, depth + 1, Some(alias)),
+                None => {
+                    let i = ["x", "y", "z"].iter().position(|p| p == member)?;
+                    self.plain_part(base, i, depth + 1, home)
+                }
+            },
             ExprKind::Unary(op, x) if op == "neg" || op == "-" => {
                 self.plain_number_in(x, depth + 1, home).map(|v| -v)
             }
@@ -11222,6 +11267,49 @@ m.span,
             }
             _ => None,
         }
+    }
+
+    /// The import whose name `e` is.
+    fn member_of<'e>(&self, e: &'e Expr) -> Option<&'e str> {
+        match &e.kind {
+            ExprKind::Name(alias) if self.modules.contains_key(alias) => Some(alias),
+            _ => None,
+        }
+    }
+
+    /// `plain_number_in` for the component `i` of the vector `e`.
+    fn plain_part(&self, e: &Expr, i: usize, depth: u32, home: Option<&str>) -> Option<f64> {
+        if depth >= 32 {
+            return None;
+        }
+        let part = |x: &Expr| self.plain_part(x, i, depth + 1, home);
+        match &e.kind {
+            ExprKind::Vec(items) => self.plain_number_in(items.get(i)?, depth + 1, home),
+            ExprKind::Unary(op, x) if op == "neg" || op == "-" => part(x).map(|v| -v),
+            ExprKind::Bin(op, l, r) => match op.as_str() {
+                "+" => Some(part(l)? + part(r)?),
+                "-" => Some(part(l)? - part(r)?),
+                "*" => [(l, r), (r, l)]
+                    .into_iter()
+                    .find_map(|(v, k)| Some(part(v)? * self.plain_number_in(k, depth + 1, home)?)),
+                _ => None,
+            },
+            ExprKind::Field(base, member) if home.is_none() => {
+                let alias = self.member_of(base)?;
+                self.plain_part(self.module_let(alias, member)?, i, depth + 1, Some(alias))
+            }
+            ExprKind::Name(id) => match home {
+                None => self.plain_part(&self.resolve_let_expr(id)?, i, depth + 1, None),
+                Some(alias) => self.plain_part(self.module_let(alias, id)?, i, depth + 1, home),
+            },
+            _ => None,
+        }
+    }
+
+    /// `_known_whole`: is the number `e` of the type `ty` known to have no fraction?
+    fn known_whole(&self, ty: &Type, e: &Expr) -> bool {
+        units::integral(ty)
+            || self.plain_number(e, 0).is_some_and(|v| crate::signatures::built_count("", "", v).is_ok())
     }
 
     fn lint_plain_angle(&mut self, what: &str, e: &Expr) {
@@ -12279,7 +12367,7 @@ m.span,
             }
             if let Some(msg) = arg_sort_error(kind, h, p, ann, sort.as_ref()) {
                 self.err_at(span, "E-SORT", msg);
-            } else if is_count_kind(ann) && (kind == "fn" || self.plain_number(arg, 0).is_none()) {
+            } else if is_count_kind(ann) && (kind == "fn" || const_fold_x(arg).is_none()) {
                 // a shape refuses a constant by the kind of its param
                 self.check_whole(&whole_slot(h, p), arg, Some(&ty));
             }

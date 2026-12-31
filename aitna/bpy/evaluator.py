@@ -272,6 +272,14 @@ def _count_of(head: str, name: str, v) -> int:
     return int(round(v))
 
 
+def _seed_of(head: str, v) -> float:
+    """The number of a `seed:`. A value with a fraction is an error, as for a count."""
+    msg = _vocab.built_fraction(head, "seed", v)
+    if msg:
+        raise EvalError(f"E-ARG: {msg}")
+    return float(v)
+
+
 def _refuse_callable_head(kind: str, name: str):
     """E-SHADOW-HEAD at evaluation (RATIFIED by Alex 2026-10-21): a CALLABLE
     binding named after a built-in head is refused, as the checker refuses it,
@@ -3230,7 +3238,7 @@ class Env:
         # poisson) → cells → inset by gap → extrude into raised panels.
         count = max(1, _count_of("panel", "count", self.named(call, "count", 16)))
         self._check_copies("panel", count)
-        seed = float(self.named(call, "seed", 0))
+        seed = _seed_of("panel", self.named(call, "seed", 0))
         seed_dist = "poisson" if dist == "poisson" else "voronoi"
         seeds = self._scatter_coords(count, 1.0, seed, seed_dist)
         items = [subj]
@@ -3258,7 +3266,7 @@ class Env:
             dist=dist,
             count=count, nx=nx, ny=ny, nz=nz,
             gap=float(self.named(call, "gap", 0.0)),
-            seed=float(self.named(call, "seed", 0)),
+            seed=_seed_of("fracture", self.named(call, "seed", 0)),
         )
 
     def _xf_inset(self, subj, call):
@@ -4607,7 +4615,7 @@ class Env:
         count = _count_of("scatter", "count", self.named(n, "count", 12))
         self._check_copies("scatter", count)
         density = max(0.0, min(1.0, float(self.named(n, "density", 1.0))))
-        seed = float(self.named(n, "seed", 0))
+        seed = _seed_of("scatter", self.named(n, "seed", 0))
         yaw = self._enum_word(n, "yaw", "quarter")
         dist = self._enum_word(n, "dist", "jittered")
         by_port = self._stamp_by_port(n)
@@ -5045,26 +5053,11 @@ class Env:
         """How many faces `faces s [normal:…]` yields — a build-time measurement
         (lazy realize; only `map (faces …)` pays the bmesh cost, and only in Blender)."""
         from . import realize as R
-        import bmesh, bpy
-        from mathutils import Vector
         # DENOTATION read (a Group's length) despite going through the realizer —
         # pin the topology at "standard" regardless of the active render quality
         # (realize.py::canonical_quality); see its docstring.
         with R.canonical_quality():
-            obj = R.realize(fn.child, G.Mat4())
-        if obj is None:
-            return 0
-        sb = bmesh.new(); sb.from_mesh(obj.data); sb.normal_update()
-        polys = list(sb.faces)
-        if fn.normal is not None:
-            nv = Vector(fn.normal)
-            if nv.length > 1e-9:
-                nv.normalize()
-                polys = [f for f in polys if f.normal.length > 1e-9
-                         and f.normal.normalized().dot(nv) > 0.966]
-        count = len(polys)
-        sb.free(); bpy.data.objects.remove(obj, do_unlink=True)
-        return count
+            return R.face_count(fn)
 
     def _edges_count(self, en: "G.Edges") -> int:
         """How many assembled edge-paths `en` yields — a build-time measurement (lazy
@@ -5790,7 +5783,7 @@ def _relief_mesh(ch, mark, depth, kind, base_h=0.0) -> G.MeshData:
     sag = max((R * (1.0 - fmath.cos(math.pi / _HOST_SEG))
                for R in (ru, rv) if R), default=0.0)
     # floor = the shared coincidence epsilon (× the mark's span — the same
-    # single-source knob the attach/joint seat lift uses), plus a depth-relative
+    # single source of the coincidence epsilon), plus a depth-relative
     # transversality margin for the boolean
     sink = 2.0 * sag + max(G.COINCIDENCE_EPS_FRAC * max(w, h), 0.05 * depth)
     # a STACKED mark rides its containers: base_h = the summed height of every
