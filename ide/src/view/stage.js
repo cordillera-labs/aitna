@@ -330,10 +330,11 @@ export class View {
   }
 
   pose(time) {
-    const { mixer, root, rig, meshes } = this.model;
+    const { mixer, root, rig, meshes, joints, owner } = this.model;
     if (!this.held) {
       mixer?.setTime(time);
       if (rig) this.place(poseAt(rig, time));
+      else if (meshes && joints.length) this.place(partWorlds(joints, owner, this.dofsNow()));   // no clock: a slider moves them
     } else if (meshes) this.place(partWorlds(this.held.records, this.model.owner, this.held.dofs));
     root.updateMatrixWorld(true);
   }

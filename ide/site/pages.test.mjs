@@ -72,6 +72,21 @@ test("an inner part of the chest says that it changed, and a drawer slides with 
   await page.close();
 });
 
+test("the inlay of the table lifts with no build, in a model with no clock", { timeout: 120_000 }, async () => {
+  const { page, errors, seen } = await open("inlaid_table");
+  // the turn of a model with no clock would change the picture too
+  await page.evaluate(() => { if (view().querySelector(".play").getAttribute("aria-label") === "Pause") view().querySelector(".play").click(); });
+  const picture = () => page.evaluate(() => document.querySelector("aitna-view").snapshot(320, 200, "#fff").toDataURL());
+  const first = await picture();
+  assert.equal(await picture(), first);
+  await page.evaluate(() => set("Lift the inlay", 1));
+  await page.waitForTimeout(500);
+  assert.notEqual(await picture(), first, "nothing moved");
+  assert.deepEqual((await seen()).filter((e) => e.type === "aitna-model"), []);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test("a picture that stands has all its pixels, also when the machine was too slow for them", { timeout: 120_000 }, async () => {
   const { page, errors } = await open("inlaid_table");
   const width = () => page.evaluate(() => view().querySelector("canvas").width);
