@@ -183,7 +183,8 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
     constant, so a reader must take the length by the arc-length law and not by the angle. An
     8.x reader takes the angle, and the follower is at a wrong place of the right curve.
 - **The `domain` of a joint** is `[lo, hi]` or `null`, in the unit of `rest`. It is one of these:
-  - the range that the joint or its param declares, for a free joint and for `-> a = open`;
+  - the range that the joint or its param declares, for a free joint and for `-> a = open`. A
+    declared range that reads a param has its value in this build;
   - for a formula, `-> a = open * 0.5`, the exact range of the formula over the declared ranges
     of the params of the shape that declares the joint. No value is outside, and both ends are
     reached. The range is known where each two parts of the formula that read one param both
@@ -195,7 +196,9 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   wider than the range. The range is not known for a function that jumps (`floor`, `ceil`, `mod`,
   a comparison), for `atan2`, where a function leaves its domain or a divisor can be 0, for a
   param that has no declared range, takes choices or whole numbers, or has a range that reads a
-  param, and for a param that a `where` reads.
+  param, and for a param that a `where` reads. A pick is such a choice: a formula that reads one
+  has no range, also when it reads only a component (`tint.y`). So the range of a formula is the
+  same in each build of the shape.
 - **Geo payloads** are tagged nodes: `{"$": "Prim", "kind": "box", ...}`.
   Every dataclass in `aitna/bpy/geo.py` participates automatically (the codec
   discovers them by introspection); an INEXACT `Mat4` serializes as

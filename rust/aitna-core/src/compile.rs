@@ -5219,8 +5219,9 @@ fn eval_direct_joints<'a>(
             part_mat
         };
         let travel = jkind == "travel";
+        let picked = matches!(dof, Some(Dof::Coupled { picked: true, .. }));
         let (dof_name, dof_expr, dof_kind_raw, dof_domain, dof_default) = match dof {
-            Some(Dof::Coupled { name, expr }) => (Some(name.clone()), Some(expr), None, None, None),
+            Some(Dof::Coupled { name, expr, .. }) => (Some(name.clone()), Some(expr), None, None, None),
             Some(Dof::Param {
                 name,
                 kind,
@@ -5453,6 +5454,7 @@ fn eval_direct_joints<'a>(
             .is_some_and(|p| p.len() >= 2 && dist3(p[0], p[p.len() - 1]) < 1e-6);
         let cyclic = cyclic_flag(jkind, dof_kind.as_deref(), domain, travel, closed);
         let domain = match dof_expr {
+            Some(_) if dom.is_none() && picked => None,
             Some(e) if dom.is_none() => {
                 crate::dof_range::dof_range(body, env, &fns, e).map(|(lo, hi)| (lo * k, hi * k))
             }

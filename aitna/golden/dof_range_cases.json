@@ -359,5 +359,374 @@
    0.0,
    1.0
   ]
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = 0.2 * tint.y + 0.5 * a\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = tint.y * a\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = k * a\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = lean(a)\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = r * 0.5\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = a * 0.5 + trim.z\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = tint.y\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = plain(a)\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": [
+   0.0,
+   0.5
+  ]
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = m * b\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": [
+   -8.0,
+   12.0
+  ]
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = a * 0.5\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": [
+   0.0,
+   1.0
+  ]
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = ((b + plain(b)) - tint.y)\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = ((0.5 + a) - k)\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = (plain(b) * max(m, plain(b)))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = (trim.z * (b - a))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = k\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = max((b - b), (r + k))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = ((r - k) - (r - b))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = a\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": [
+   0.0,
+   2.0
+  ]
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = ((lean(a) - 0.5) * (a - a))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = k\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = k\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = (max(m, tint.y) * (tint.y + 0.5))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = max((tint.y * a), max(b, m))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = (max(b, k) - (r + k))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = (r + a)\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = ((a * a) * max(a, m))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": [
+   0.0,
+   2.0
+  ]
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = max((r + tint.y), (b - plain(b)))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = b\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": [
+   -4.0,
+   6.0
+  ]
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = lean(a)\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = ((lean(a) - a) + (plain(b) + lean(a)))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = ((b - m) + (0.5 * lean(a)))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = (lean(a) * (plain(b) + a))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = ((a + k) * (tint.y * plain(b)))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = ((r + tint.y) - max(a, tint.y))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = ((a + b) * (m + tint.y))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = (max(m, r) - (tint.y - a))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = ((a + 0.5) - a)\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = ((plain(b) * r) - (b - m))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = (k + (plain(b) - tint.y))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = ((b * 0.5) - a)\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": [
+   -4.0,
+   3.0
+  ]
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = ((m + a) * (k * m))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = (max(plain(b), tint.y) - (lean(a) + b))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = ((0.5 + 0.5) * (b + lean(a)))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = ((r - m) - 0.5)\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = ((tint.y - b) + (0.5 * b))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = ((0.5 - b) + (k - lean(a)))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = (max(0.5, tint.y) * (plain(b) - a))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = (k * (lean(a) - tint.y))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = (max(trim.z, r) - (b + tint.y))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = (max(b, lean(a)) - (k - m))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = ((0.5 - a) - (tint.y - b))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = (lean(a) - (tint.y * r))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = ((lean(a) - plain(b)) * (b - 0.5))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = ((a - 0.5) - max(k, lean(a)))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = ((k * a) - (a - tint.y))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = ((a + m) + b)\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": [
+   -2.0,
+   12.0
+  ]
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = (k - (b - b))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = max(k, tint.y)\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = (max(lean(a), r) - (m - r))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = (plain(b) - max(b, a))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = ((0.5 - tint.y) - (lean(a) + b))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = ((plain(b) - b) + (lean(a) * a))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = (max(tint.y, plain(b)) - (r * trim.z))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = max(tint.y, (k - r))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = ((plain(b) * b) + (a - k))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = max(max(plain(b), b), (r - lean(a)))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = ((a * r) + (b + a))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = max((tint.y * r), (b - k))\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
+ },
+ {
+  "program": "let navy: Vec3 = (0.05, 0.1, 0.35)\nlet sand: Vec3 = (0.8, 0.68, 0.35)\nt = shape {\n  param a: ratio in 0..1 = 0.6\n  param b: ratio in -2..3 = 1\n  param tint: Vec3 in <navy, sand> = sand\n  param trim: Vec3 in <sand, navy> = sand\n  param r: ratio in 0..trim.x + 1 = 0\n  let k: Scalar = tint.x * 2\n  let m: Scalar = a + 1\n  fn lean(x: Scalar): Scalar = x * tint.y\n  fn plain(x: Scalar): Scalar = x * 0.5\n  part base = cube((0.1, 0.1, 0.1))\n  part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))\n  anchor rail = segment((0, 0, 0), (0, 0, 2))\n  joint j = slide arm to:rail -> x = (max(b, k) - tint.y)\n}\npair = shape {\n  part one = t()\n  part two = t(tint: navy, a: 0.25) |> move((3, 0, 0))\n}\n",
+  "shape": "t",
+  "domain": null
  }
 ]

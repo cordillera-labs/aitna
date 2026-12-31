@@ -7727,7 +7727,7 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                   and abs((domain[1] - domain[0]) - 2 * math.pi) < 1e-6) \
             or (travel and closed and domain is not None
                 and abs((domain[1] - domain[0]) - 1.0) < 1e-6)
-        if domain is None and dom is None and st.dof_expr is not None:
+        if domain is None and dom is None and st.dof_expr is not None and not st.picked:
             domain = _dof_range.dof_range(sd, env, fns, st.dof_expr, _domain_range)
             domain = _scaled(domain, dof_scale) if domain is not None else None
         row = {"name": st.name, "dof": st.dof_name, "kind": st.jkind,

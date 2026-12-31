@@ -6939,3 +6939,7 @@ The user: "yes to both, use the better rule for joint limits" (AF-431, AF-433).
 - `cyclic` reads the declared range alone, as before.
 - The proof is `aitna.test_dof_range`: over a grid of the params no value is outside, and both ends are reached, for a table and for
   random formulas. The Rust test reads the table and wants the same bits.
+- **One range for all builds of a shape.** The options of a pick are in the program before the evaluator reads it, so a formula
+  that read `tint.y` had the range of the current option, and the wire called it exact. `picks.py` and `picks.rs` now mark a joint
+  whose formula reads a pick, and it has no range. The tests hold the law and not the cases: `domain` is equal with each option and
+  at the ends of each param, and it holds `rest`.
