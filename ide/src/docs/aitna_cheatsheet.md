@@ -744,10 +744,9 @@ by `roty(0.25◌)` has its TOP at `u = 0` (local −X → world +Z), not `u = 50
 Check a placement on a curved wall with a render — a wrong phase builds clean
 and simply hangs the fitting on the wrong side. `to:(surf @
 (u,v))` is a `Frame` — sampling `@ (u,v)` PROJECTS away the host, so it carries no
-face and seats tangent (inset 0), the same silent flattening `I-SEAT-TANGENT`
-already flags on `by:`. That lint covers only `by:`; on `to:` there is no lint —
-this line is the guardrail. Pick the form by what you want the seat to do, not by
-habit.
+face and seats tangent (inset 0). On a curved host the rim then stands off, and
+`I-SEAT-TANGENT` gives the repair for `to:` and for `by:`. A `joint` takes only a
+frame, so it never sinks: `attach` a fixed foot, and put the joint on the foot.
 
 **Seat a CENTRED solid flush — give it a base at the origin.** `attach` lands the part's
 LOCAL ORIGIN on the face, so a centred solid (`cyl`/`cone`/`prism`/`cube`, origin at the
@@ -979,8 +978,8 @@ group([a,b]) : Group (bundle, kept separate)   vs   a ∪ b : Solid (welded into
 
 ### Marks on a face — emboss / engrave a charted profile (§3.9)
 
-A **mark** is a `disc` or `quad` embedded **in a host face's chart**: name it
-with `surface`, then raise or recess it. The profile *conforms* to the face (a
+A **mark** is any flat shape laid **in a host face's chart**: name it
+with `surface`, then paint, raise or recess it. The profile *conforms* to the face (a
 badge bends around a cylinder wall) and the relief fuses into the host part —
 one piece, and the relief's own faces are a `finish` target:
 
@@ -1028,9 +1027,8 @@ engrave medal depth:0.01 with:hazard_red          # recess + paint in one line (
   too: `gap:` is `grid`'s METRIC pitch (a length), so a `Ratio`-sorted value there —
   a `%` literal or a declared ratio — is E-SORT, both bare and charted (it belongs
   in `spread:` instead).
-  Emboss/engrave distribute on flat AND cylinder-wall hosts; a distributed
-  **decal** is flat-host only for now (emboss a curved wall, or place the marks
-  with individual `@ (u%,v%)` anchors).
+  A layout of marks works on a flat face and on a cylinder wall, for `finish`, `emboss` and
+  `engrave`.
 - Hosts are the **metric** charts: any flat face/cap, or a cylinder wall
   (`cylindrical on …`). The host part must be a **Solid**. On the wall of a cylinder that stands, a
   `quad(width, height)` runs `width` **around** the wall (chart-u, the angle) and `height` **along**
@@ -1061,14 +1059,16 @@ engrave medal depth:0.01 with:hazard_red          # recess + paint in one line (
   ```
   The decal composites OVER whatever the face already carries (its finish, or
   bare clay), and stacked decals layer in source order. Metric hosts only (flat
-  face / cap / cylinder wall), same as relief. If the SAME mark is also
+  face / cap / cylinder wall), same as relief: a decal on a cone, a sphere, a loft or a
+  bent sweep is `E-CAP`. If the SAME mark is also
   `emboss`/`engrave`d, `finish` paints the RELIEF faces instead (raised wins) —
   a decal is the un-raised path.
   An **`image:` decal auto-fits the picture to the mark** (fills it once, no
   tiling) and honours the image's OWN transparency — a PNG with an alpha channel
   keys to its shape (a logo on a transparent background shows the surface
-  through). A `disc` mark fits the image square (corners clipped to the circle);
-  a `quad(width, height)` fits it to the rectangle. (Only RASTER images — there is no vector
+  through). The image fills the BOX of the shape and the outline cuts it: a `disc` fits
+  it square (corners clipped to the circle), a `quad(width, height)` fits it to the rectangle.
+  The picture reads the right way round from outside the part, and it turns with the shape. (Only RASTER images — there is no vector
   / SVG import; a procedural `pattern:` decal tiles by `scale:` as usual.)
 - **Overlapping marks COMPOSE — heights add, in any statement order.** Marks
   on a face are an additive height field: the surface height at a point is the
@@ -1225,7 +1225,7 @@ attach b   to:(planar(normal:(0,0,1)) on deck @ center) by:foot
 **Keep the FACE in the `by:` port — do not project it.** `by:(… on cap)` carries
 the face, so on a curved host the seat sinks by the sagitta (the depth law reads
 the face's extent). `by:(… on cap @ center)` is a FRAME: it seats tangent, inset
-0, and `I-SEAT-TANGENT` flags it. Project with `@ center` only when you want a
+0, and `I-SEAT-TANGENT` flags it, as it flags a projected `to:` on a curved host. Project with `@ center` only when you want a
 pure frame (a joint pivot, a measured point) — never in a seating `by:`.
 **Ports are a sub-shape instance's ONLY surface** — selectors (`planar`/`cap`/
 `cylindrical on …`) chart raw solids and cannot reach inside an instance: declare the
