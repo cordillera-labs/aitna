@@ -1,0 +1,93 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/list_on_row_face_probe.aitna",
+  "eval_skips": [],
+  "parts": {
+    "tiles": {
+      "slots": [
+        {
+          "area": 0.800000031,
+          "area_fraction": 0.833333335,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.0800000019,
+          "area_fraction": 0.0833333323,
+          "name": "a",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.0199999996,
+              0.0199999996,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.0400000024,
+          "area_fraction": 0.0416666677,
+          "name": "b",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0199999996,
+              0.800000012,
+              0.0199999996,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.0399999995,
+          "area_fraction": 0.0416666646,
+          "name": "c",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0199999996,
+              0.0199999996,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.960000034
+    }
+  },
+  "shape": "list_on_row_face_probe"
+}

@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "beams",
+    "rod"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/rod_between_arms_probe.aitna",
+  "shape": "rod_between_arms_probe",
+  "tier": "mechanism"
+}
