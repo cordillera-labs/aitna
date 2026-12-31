@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { extname, join } from "node:path";
-import { after, before, test } from "node:test";
+import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium, devices } from "playwright-core";
 
@@ -57,6 +57,9 @@ async function open(name) {
   const built = () => page.waitForFunction(() => seen.find((e) => e.type === "aitna-model" && e.final)?.changed, null, { timeout: 90_000 });
   return { page, errors, built, seen: () => page.evaluate(() => seen) };
 }
+
+// Each test has a page of its own, and draws with one core for the most part, so two run side by side.
+describe("the pages", { concurrency: 2 }, () => {
 
 test("an inner part of the chest says that it changed, and a drawer slides with no build", async () => {
   const { page, errors, built, seen } = await open("bombe_chest");
@@ -313,4 +316,6 @@ test("on a phone the picture stays above the controls, and it takes the fingers"
   });
   assert.ok(Math.abs(place.top) < 1 && place.share > 0.4 && place.share < 0.6 && place.below >= 0, JSON.stringify(place));
   await context.close();
+});
+
 });
