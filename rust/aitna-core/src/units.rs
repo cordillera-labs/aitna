@@ -8,7 +8,7 @@
 //! (slide: absolute, travel: fraction) and the checker warns W-DOF-UNITS.
 
 use crate::ast::{Dof, Expr, ExprKind, Stmt, StmtKind};
-use crate::types::{is_numeric, t, Type, BOOL, COUNT, INDEX, INTEGRAL, RATIO, SCALAR, WHOLE};
+use crate::types::{is_numeric, t, Type, BOOL, COUNT, INDEX, INTEGRAL, RATIO, SCALAR, VEC, WHOLE};
 
 /// Numeric kinds that mean "fraction of the extent".
 pub const RATIO_KINDS: &[&str] = &["ratio"];
@@ -121,6 +121,14 @@ pub fn join(op: &str, a: &Type, b: &Type) -> Type {
 /// (`units.integral`).
 pub fn integral(x: &Type) -> bool {
     [COUNT, INDEX, BOOL].contains(&x.sort.as_str()) || x.has(WHOLE) || x.has(INTEGRAL)
+}
+
+/// The components of `a op b` that have no fraction, for `+` and `-` of two vectors and for a
+/// vector times a number (`units.py::whole_parts`).
+pub fn whole_parts(op: &str, a: &Type, b: &Type) -> Vec<&'static str> {
+    let known = |x: &Type, part: &str| if x.sort == VEC { x.has(part) } else { integral(x) };
+    let here = |part: &&str| matches!(op, "+" | "-" | "*") && known(a, part) && known(b, part);
+    crate::types::WHOLE_PARTS.into_iter().filter(here).collect()
 }
 
 fn whole_or_count(x: &Type) -> bool {

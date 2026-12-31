@@ -100,10 +100,12 @@ _BASIS_SELECTORS = ("normal", "axis", "up", "right")
 # v9 (the travel rail of a copy, AF-39): the geometry of a part on the carriage of a posed
 # instance no longer holds the pose, and a `travel` joint has the keys `rail_turn` and
 # `rail_uneven`. MAJOR because an 8.x reader ignores the keys and rolls the carriage of a
-# turned copy wrongly, with no message. An 8.x wire IS a 9.0 wire under a new header.
+# turned copy wrongly, with no message. The owner of a finish target is the id of the part
+# (AF-431): it had another spelling for a shape inside a shape. `migrate_wire` repairs that.
+# `domain` of a joint that a formula drives holds the exact range, where it is known (AF-433).
 # An `Arc` in `path_pieces` can also be an ellipse (AF-306), whose speed is not constant.
 IR_MAJOR = 9
-IR_MINOR = 0   # 9.0: BREAKING — the travel rail of a copy, above.
+IR_MINOR = 0   # 9.0: BREAKING — the travel rail of a copy and the finish targets, above.
 # 8.1: optional keys that change no picture: `density` of a material, `covers` of a finish, `breaks`.
 #              8.0: BREAKING — the frame, `rings` and `phase` of a pattern, above.
 #              7.0: BREAKING — the node `LoftN` above.
@@ -1568,6 +1570,7 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
             period=a.get("period"), ease=elabel.get(a["name"]) or None,
         ))
 
+    part_ids = {flat_name(p.id): p.id for p in parts}
     return AssetIR(
         shape=sd.name, source=source, param_values=params,
         params={n: dict(m) for n, m in E.shape_params(sd, program, base_dir).items()},
@@ -1579,13 +1582,24 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
         edges=[EdgeRec(kind=e.kind, child=e.child, parent=e.parent,
                        part=e.part, host_part=e.host_part)
                for e in graph.assembly_edges],
-        finishes=canonical_material_ids([f for f in graph.assembly_finishes
-                                         if not isinstance(f, G.Break)], [p.id for p in parts]),
+        finishes=canonical_material_ids(
+            [dataclasses.replace(f, target=_target_on_part(f.target, part_ids))
+             for f in graph.assembly_finishes if not isinstance(f, G.Break)], [p.id for p in parts]),
         breaks=_breaks([f for f in graph.assembly_finishes if isinstance(f, G.Break)],
                        [p.id for p in parts], owner),
         skips=skips,
         instance_records=[_instance_record(r, _src_path) for r in raw_records],
     )
+
+
+def _target_on_part(target, ids: Dict[str, str]):
+    """A finish target with its owner spelled as the id of that part (AF-431). `ids` is
+    `flat_name(id)` to id. A shape inside a shape gives `arm::stud::dome`, and the part is
+    `arm::stud__dome`. An owner that is no part (an instance, an array) keeps its name."""
+    owner = target[1]
+    if isinstance(owner, str):
+        owner = ids.get(flat_name(owner), owner)
+    return type(target)([target[0], owner, *target[2:]])
 
 
 def _breaks(found: List["G.Break"], ids: List[str], owner: Dict[str, str]) -> List[dict]:
@@ -1708,8 +1722,9 @@ _SLOT_DECODE = {"base_colour": "srgb", "emission": "srgb",
 
 def migrate_wire(data: dict) -> dict:
     """A 3.x to 8.x wire `data`, upgraded to the current wire (9.0). A new
-    dict; `data` is not changed. A 4.x to 8.x wire gets the new header and
-    nothing else: 5.0 only added `TexOp` operations, a 5.x wire is valid
+    dict; `data` is not changed. The owner of each finish target becomes the id of that part
+    (AF-431). The `domain` of a joint that a formula drives stays null, because the wire has no
+    formula (AF-433). A 4.x to 8.x wire gets the new header and no other change: 5.0 only added `TexOp` operations, a 5.x wire is valid
     6.0 content (every number is an INEXACT f64, a `Mat4` keeps `m`), 7.0 only
     added the node `LoftN`, 8.0 only added to the patterns, and an 8.x wire poses under the
     9.0 law as it did before. A 3.x wire takes the 4.0 changes first:
@@ -1736,10 +1751,16 @@ def migrate_wire(data: dict) -> dict:
     if major not in (3, 4, 5, 6, 7, 8) or isinstance(major, bool):
         raise ValueError(f"migrate_wire: wire major {major!r}; "
                          f"this migration reads 3.x to 8.x only")
-    if major in (4, 5, 6, 7, 8):
-        out = copy.deepcopy(data)
+
+    def current(out):
+        ids = {flat_name(p["id"]): p["id"] for p in out.get("parts", [])}
+        for f in out.get("finishes", []):
+            f["target"] = _target_on_part(f["target"], ids)
         out["aitna_ir"], out["aitna_ir_minor"] = IR_MAJOR, IR_MINOR
         return out
+
+    if major in (4, 5, 6, 7, 8):
+        return current(copy.deepcopy(data))
 
     def walk(v, chan=None):
         if isinstance(v, list):
@@ -1759,9 +1780,7 @@ def migrate_wire(data: dict) -> dict:
             out["filter"] = "linear"
         return out
 
-    out = walk(data)
-    out["aitna_ir"], out["aitna_ir_minor"] = IR_MAJOR, IR_MINOR
-    return out
+    return current(walk(data))
 
 
 def asset_to_json(ir: AssetIR) -> dict:

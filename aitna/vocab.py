@@ -594,14 +594,14 @@ def piped_shape_error(name):
     return f"`|>` makes no instance of a shape: write `{name}(…)` with the value as an argument"
 
 
-# The arguments that count things: (name, positional slot). Each evaluator rounds a computed one
-# to a whole number. `signatures.rs::whole_args` holds the same table.
+# The arguments that take a whole number, a count or a seed: (name, positional slot). Each
+# evaluator refuses a fraction. `signatures.rs::whole_args` holds the same table.
 WHOLE_ARGS = {
     **{h: (("count", 0),) for h in ("linear", "ring", "radial", "map", "chain")},
-    "scatter": (("count", None),),
+    "scatter": (("count", None), ("seed", None)),
     "grid": (("rows", 0), ("cols", 1)),
-    "panel": (("rows", None), ("cols", None), ("count", None)),
-    "fracture": (("count", None), ("nx", None), ("ny", None), ("nz", None)),
+    "panel": (("rows", None), ("cols", None), ("count", None), ("seed", None)),
+    "fracture": (("count", None), ("nx", None), ("ny", None), ("nz", None), ("seed", None)),
     "bevel": (("segments", None), ("cuts", None)),
     "prism": (("sides", 0),), "ngon": (("sides", 0),),
     "steps": (("", 0),),

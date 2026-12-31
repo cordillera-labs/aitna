@@ -1,0 +1,363 @@
+[
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = a * 1\n}\n",
+  "domain": [
+   0.0,
+   1.0
+  ]
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = 2 * a - 0.5\n}\n",
+  "domain": [
+   -0.5,
+   1.5
+  ]
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = -a\n}\n",
+  "domain": [
+   -1.0,
+   0.0
+  ]
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = a * b\n}\n",
+  "domain": [
+   -2.0,
+   3.0
+  ]
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = a - b\n}\n",
+  "domain": [
+   -3.0,
+   3.0
+  ]
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = sin(p) * 0.5\n}\n",
+  "domain": [
+   -0.5,
+   0.5
+  ]
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = 0.35 + sin(p + pi / 2) * 0.2\n}\n",
+  "domain": [
+   0.14999999999999997,
+   0.55
+  ]
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = cos(p / 4)\n}\n",
+  "domain": [
+   6.123233995736766e-17,
+   1.0
+  ]
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = cos(3 * p)\n}\n",
+  "domain": [
+   -1.0,
+   1.0
+  ]
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = abs(b)\n}\n",
+  "domain": [
+   0.0,
+   3.0
+  ]
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = abs(b) * a\n}\n",
+  "domain": [
+   0.0,
+   3.0
+  ]
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = 1 / (a + 1)\n}\n",
+  "domain": [
+   0.5,
+   1.0
+  ]
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = b / (a + 1)\n}\n",
+  "domain": [
+   -2.0,
+   3.0
+  ]
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = sqrt(a)\n}\n",
+  "domain": [
+   0.0,
+   1.0
+  ]
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = √a\n}\n",
+  "domain": [
+   0.0,
+   1.0
+  ]
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = asin(a)\n}\n",
+  "domain": [
+   0.0,
+   1.5707963267948966
+  ]
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = acos(a)\n}\n",
+  "domain": [
+   0.0,
+   1.5707963267948966
+  ]
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = atan(b)\n}\n",
+  "domain": [
+   -1.1071487177940904,
+   1.2490457723982544
+  ]
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = tan(a)\n}\n",
+  "domain": [
+   0.0,
+   1.5574077246549023
+  ]
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = min(a, b)\n}\n",
+  "domain": [
+   -2.0,
+   1.0
+  ]
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = max(a, b, 0.25)\n}\n",
+  "domain": [
+   0.25,
+   3.0
+  ]
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = deg(90 * a)\n}\n",
+  "domain": [
+   0.0,
+   1.5707963267948966
+  ]
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = turns(a)\n}\n",
+  "domain": [
+   0.0,
+   6.283185307179586
+  ]
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = a + a\n}\n",
+  "domain": [
+   0.0,
+   2.0
+  ]
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = a * a\n}\n",
+  "domain": [
+   0.0,
+   1.0
+  ]
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = a + sin(q)\n}\n",
+  "domain": [
+   0.0,
+   2.0
+  ]
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = q + sin(q)\n}\n",
+  "domain": [
+   0.0,
+   2.5707963267948966
+  ]
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = a * (a + b + 2)\n}\n",
+  "domain": [
+   0.0,
+   6.0
+  ]
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = cos(q) - q\n}\n",
+  "domain": [
+   -1.5707963267948966,
+   1.0
+  ]
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = a / (2 - a)\n}\n",
+  "domain": [
+   0.0,
+   1.0
+  ]
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = max(a, 2 * a)\n}\n",
+  "domain": [
+   0.0,
+   2.0
+  ]
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  let m: Scalar = 2 * a\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = m\n}\n",
+  "domain": [
+   0.0,
+   2.0
+  ]
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  let m: Scalar = 0 - a\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = m - a\n}\n",
+  "domain": [
+   -2.0,
+   0.0
+  ]
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  fn lean(x: angle): Scalar = 0.35 + sin(x) * 0.2\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = lean(p)\n}\n",
+  "domain": [
+   0.14999999999999997,
+   0.55
+  ]
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  fn lean(x: Scalar): Scalar = {\n    let y: Scalar = 3 * x\n    result y + b\n  }\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = lean(x: a)\n}\n",
+  "domain": [
+   -2.0,
+   6.0
+  ]
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  let gain: Scalar = 4\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = doubled(a)\n}\n",
+  "domain": [
+   0.0,
+   1.0
+  ]
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  let gain: Scalar = 4\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = doubled(a) * gain\n}\n",
+  "domain": [
+   0.0,
+   4.0
+  ]
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = a - a\n}\n",
+  "domain": null
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = sin(p) + p\n}\n",
+  "domain": null
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = b * b\n}\n",
+  "domain": null
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = sin(p) * cos(p)\n}\n",
+  "domain": null
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = a * (1 - a)\n}\n",
+  "domain": null
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = floor(3 * a)\n}\n",
+  "domain": null
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = ceil(a)\n}\n",
+  "domain": null
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = mod(p, 1)\n}\n",
+  "domain": null
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = (a > 0.5) * 1\n}\n",
+  "domain": null
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = 1 / b\n}\n",
+  "domain": null
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = 1 / a\n}\n",
+  "domain": null
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = sqrt(b)\n}\n",
+  "domain": null
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = asin(b)\n}\n",
+  "domain": null
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = tan(p)\n}\n",
+  "domain": null
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = atan2(a, b)\n}\n",
+  "domain": null
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = 0.5 * 1\n}\n",
+  "domain": null
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = gain\n}\n",
+  "domain": null
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  param free: angle = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = free * 2\n}\n",
+  "domain": null
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  param n: count in 1..4 = 2\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = n * 0.5\n}\n",
+  "domain": null
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  param pick: ratio in <1, 2> = 1\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = pick * 1\n}\n",
+  "domain": null
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  param far: ratio in 0..a + 1 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = far * 1\n}\n",
+  "domain": null
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  where a + b < 3\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = a * 1\n}\n",
+  "domain": null
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  where b < 4\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = a * 1\n}\n",
+  "domain": [
+   0.0,
+   1.0
+  ]
+ },
+ {
+  "program": "let gain: Scalar = 0.5\nfn doubled(x: Scalar): Scalar = 2 * x * gain\nt = shape {\n  param a: ratio in 0..1 = 0.25\n  param b: ratio in -2..3 = 1\n  param p: angle in 0..tau = 0\n  param q: angle in 0..pi / 2 = 0\n  param r: ratio in 0..1 = 0\n  part base = cube(1)\n  part arm = cube(0.2)\n  joint j = slide arm to:(segment((0, 0, 0), (0, 0, 2))) -> x = r * 0.5\n}\n",
+  "domain": [
+   0.0,
+   1.0
+  ]
+ }
+]

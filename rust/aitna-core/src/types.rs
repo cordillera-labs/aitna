@@ -160,6 +160,8 @@ pub const WHOLE: &str = "Whole";
 /// A number that has no fraction and is no plain integer: `2 * n`, `i - 1`. It fits where a count
 /// is expected, and it changes no kind.
 pub const INTEGRAL: &str = "Integral";
+/// A vector whose x, y or z has no fraction. `.x` of it is `Integral`.
+pub const WHOLE_PARTS: [&str; 3] = ["WholeX", "WholeY", "WholeZ"];
 /// A vector with a count in it, `(n, 0, 0)`.
 pub const COUNTED: &str = "Counted";
 
