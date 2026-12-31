@@ -147,6 +147,7 @@ pub(crate) fn walk_stmt<'a>(stmt: &'a Stmt, out: &mut Vec<&'a Expr>) {
                 crate::ast::Dof::Param { domain, rest, .. } => { if let Some(domain) = domain { walk_domain(domain, out) }; opt(rest, out); }
             }}
         }
+        StmtKind::Poses { axes, .. } => axes.iter().flat_map(crate::ast::PoseAxis::exprs).for_each(|e| walk_expr(e, out)),
         StmtKind::Animate { domain, period, rate, ease, .. } => { opt(domain, out); opt(period, out); opt(rate, out); opt(ease, out); }
         StmtKind::Shape { body, .. } => for stmt in body { walk_stmt(stmt, out); },
         StmtKind::Import { .. } => {}

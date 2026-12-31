@@ -240,6 +240,9 @@ impl ParseError {
         if let Some(span) = clip_fault(e.location, toks, spans) {
             return ParseError::Refused { span, message: crate::vocab::CLIP_SYNTAX.into() };
         }
+        if let Some(span) = poses_fault(e.location, toks, spans) {
+            return ParseError::Refused { span, message: crate::vocab::POSES_SYNTAX.into() };
+        }
         if let Some(span) = cracks_missing(&e, toks, spans) {
             return ParseError::Refused { span, message: crate::vocab::BREAK_SYNTAX.into() };
         }
@@ -513,6 +516,25 @@ fn clip_fault(at: usize, toks: &[Tok], spans: &[(u32, u32)]) -> Option<Span> {
         }
     }
     (at < toks.len() && !matches!(toks[line], Tok::Name("animate"))).then_some(span)
+}
+
+/// The failure is in a `poses` and between its entries, not in the expression of one: the span of
+/// the word.
+fn poses_fault(at: usize, toks: &[Tok], spans: &[(u32, u32)]) -> Option<Span> {
+    let head = (0..=at.min(toks.len().checked_sub(1)?)).rev().find(|&i| {
+        (i == 0 || matches!(toks[i - 1], Tok::Newline | Tok::Op { op: Op::LBrace, .. }))
+            && matches!(toks[i], Tok::Name("poses"))
+            && matches!(toks.get(i + 1), Some(Tok::Name(_)))
+    })?;
+    if toks[head..at.min(toks.len())].iter().any(|t| matches!(t, Tok::Newline)) {
+        return None;
+    }
+    let before = &toks[at.saturating_sub(1)];
+    let inside = matches!(before, Tok::Op { op, .. } if !matches!(op, Op::Comma | Op::LBrack | Op::RBrack | Op::RParen))
+        && at > head + 3
+        || matches!(before, Tok::Name("over"));
+    let (start, end) = spans[head];
+    (!inside).then_some(Span { start, end })
 }
 
 /// The failure is in a statement that starts with `breakable`, or with a `break` that has no
@@ -809,6 +831,7 @@ fn walk_stmt_for_applied_value(s: &Stmt, hits: &mut Vec<(u32, Misplaced)>) {
                 walk_dof_for_applied_value(d, hits);
             }
         }
+        StmtKind::Poses { axes, .. } => axes.iter().flat_map(crate::ast::PoseAxis::exprs).for_each(|e| walk_expr_for_applied_value(e, hits)),
         StmtKind::Animate { domain, period, rate, ease, .. } => {
             for e in [domain, period, rate, ease].into_iter().flatten() {
                 walk_expr_for_applied_value(e, hits);
@@ -1502,7 +1525,24 @@ peg::parser! {
             / part_stmt() / anchor_stmt() / surface_stmt()
             / joint_stmt() / attach_stmt() / finish_stmt() / break_stmt() / relief_stmt() / emit_stmt()
 
-        rule shape_item() -> Vec<Stmt> = clip_stmt() / s:shape_stmt() { vec![s] }
+        rule shape_item() -> Vec<Stmt> = clip_stmt() / s:(poses_stmt() / shape_stmt()) { vec![s] }
+
+        // `poses` is no reserved word.
+        rule poses_stmt() -> Stmt =
+            lo:position!() kw("poses") name:name_t() op(Op::Eq) op(Op::LBrack)
+            axes:(pose_axis() ++ op(Op::Comma)) op(Op::Comma)? op(Op::RBrack) hi:position!() {
+                StmtKind::Poses { name: name.to_string(), axes }.spanned(span_of(spans, lo, hi))
+            }
+
+        rule pose_axis() -> crate::ast::PoseAxis =
+            at:position!() name:name_t() end:pose_end()? {
+                let (over, value) = end.unwrap_or_default();
+                crate::ast::PoseAxis { name: name.to_string(), at: span_of(spans, at, at + 1).start, over, value }
+            }
+
+        rule pose_end() -> (Option<Expr>, Option<Expr>) =
+            kw("over") e:range() { (Some(e), None) }
+            / op(Op::Eq) e:expr() { (None, Some(e)) }
 
         // `clip` is no reserved word. Its lines are statements of the body (`ast::Clip`).
         rule clip_stmt() -> Vec<Stmt> =

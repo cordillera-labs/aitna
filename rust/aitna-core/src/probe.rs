@@ -266,6 +266,7 @@ fn find_stmt_expr<'a>(
                     }
                 })
         }
+        StmtKind::Poses { axes, .. } => axes.iter().flat_map(crate::ast::PoseAxis::exprs).any(|e| expr(e, path)),
         StmtKind::Animate {
             domain,
             period,
@@ -299,6 +300,7 @@ fn statement_kind_and_name(st: &Stmt) -> (Option<String>, Option<String>) {
         StmtKind::Attach { .. } => ("attach", None),
         StmtKind::Joint { name, .. } => ("joint", Some(name)),
         StmtKind::Animate { name, .. } => ("animate", Some(name)),
+        StmtKind::Poses { name, .. } => ("poses", Some(name)),
         StmtKind::Import { .. } => ("import", None),
         StmtKind::Shape { name, .. } => ("shape", Some(name)),
     };

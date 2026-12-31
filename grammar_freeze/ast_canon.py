@@ -188,6 +188,7 @@ def canon_ast_stmt(s):
     if T == 'AnimateStmt':
         return ('animate', s.name, _dom_a(s.domain), s.mode or None,
                 _opt_a(s.period), _opt_a(s.rate), _opt_a(s.ease), s.clip or None)
+    if T == 'PosesStmt':  return ('poses', s.name, tuple((a.name, _opt_a(a.over), _opt_a(a.value)) for a in s.axes))
     if T == 'PartStmt':   return ('part', s.name, canon_ast(s.expr))
     if T == 'AnchorStmt': return ('anchor', s.name, canon_ast(s.expr))
     if T == 'SurfaceStmt':return ('surface', s.name, canon_ast(s.expr))

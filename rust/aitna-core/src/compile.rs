@@ -1804,7 +1804,7 @@ fn compile_body<'a>(
             | StmtKind::Relief { .. } => {}
             // Joints + animation channels are resolved in second passes below
             // (they need every part + the relation graph in hand).
-            StmtKind::Joint { .. } | StmtKind::Animate { .. } => {}
+            StmtKind::Joint { .. } | StmtKind::Animate { .. } | StmtKind::Poses { .. } => {}
             // `attach` is a SEAT, not a declaration: it adds no part of its own, it
             // moves one that already exists. Resolved by `attach_seat_pass` below,
             // which has to run after EVERY part (and every relief) is built — the
@@ -10545,6 +10545,7 @@ fn stmt_kind(s: &Stmt) -> &'static str {
         StmtKind::Attach { .. } => "attach",
         StmtKind::Joint { .. } => "joint",
         StmtKind::Animate { .. } => "animate",
+        StmtKind::Poses { .. } => "poses",
         StmtKind::Import { .. } => "import",
         StmtKind::Shape { .. } => "shape",
     }

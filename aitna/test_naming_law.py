@@ -200,7 +200,7 @@ STMT_SLOTS = {
     A.FinishStmt: ("target", "material", "inside"),
     A.BreakStmt: ("target", "fracture"),
     A.ReliefStmt: ("target", "depth", "material"),
-    A.EmitStmt: (), A.ImportStmt: (),
+    A.EmitStmt: (), A.ImportStmt: (), A.PosesStmt: (),
 }
 # A child here is not a value: a transform, or the head of an `alias.shape(…)`.
 NOT_A_VALUE = ("|>right", "@apply#0")

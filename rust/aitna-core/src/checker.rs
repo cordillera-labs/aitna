@@ -257,6 +257,7 @@ impl Checker {
                     self.walk_dof(d, st.span);
                 }
             }
+            StmtKind::Poses { axes, .. } => axes.iter().flat_map(crate::ast::PoseAxis::exprs).for_each(|e| self.walk_expr(e)),
             StmtKind::Animate { domain, period, rate, ease, .. } => {
                 for e in [domain, period, rate, ease].into_iter().flatten() {
                     self.walk_expr(e);
