@@ -1,0 +1,8 @@
+{
+  "baked": "cadecca39341b445:784a24f094971a2d3eb2d47d5c771719d80e353a60f8bf43c053d0c58abf0d1e",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "784a24f094971a2d3eb2d47d5c771719d80e353a60f8bf43c053d0c58abf0d1e",
+  "rel": "aitna/eval/programs/gauge_tick_dial.aitna"
+}

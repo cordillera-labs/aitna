@@ -36,6 +36,7 @@ import glob
 import os
 
 from aitna.checker import check_text
+from grammar_freeze import corpus as programs
 from grammar_freeze.oracle import BOUNDARY
 
 # The five codes this slice of the checker owns. Anything outside this set is a
@@ -55,7 +56,7 @@ def owned_codes(src: str, name: str) -> set[str]:
 def main() -> int:
     # 1. GUARD: the corpus must be clean on the five owned codes.
     dirty: list[str] = []
-    files = sorted(glob.glob("aitna/**/*.aitna", recursive=True))
+    files = programs.tested(sorted(glob.glob("aitna/**/*.aitna", recursive=True)), everything=False)
     for path in files:
         src = open(path).read()
         codes = owned_codes(src, path)

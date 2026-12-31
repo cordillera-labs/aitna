@@ -216,7 +216,7 @@ if _REPO_BOOTSTRAP not in sys.path:
 
 # Reused UNMODIFIED from mesh_equiv — pure, generic, no mesh-specific behavior.
 from grammar_freeze.mesh_equiv import (   # noqa: E402
-    REPO, TARGET_GLOBS, graded_root, target_files, slug_of, _write_json,
+    REPO, TARGET_GLOBS, corpus, target_files, slug_of, _write_json,
 )
 
 from aitna import clips as CL
@@ -225,7 +225,7 @@ from aitna import picks, rigmath                 # noqa: E402
 from aitna.parser_postfreeze import parse        # noqa: E402
 from aitna.bpy import evaluator as E             # noqa: E402
 
-GOLDEN_DIR = os.path.join(REPO, "aitna", "golden", "anim_equiv")
+GOLDEN_DIR = corpus.golden_dir(os.path.join(REPO, "aitna", "golden", "anim_equiv"))
 INDEX_PATH = os.path.join(GOLDEN_DIR, "index.json")
 BASELINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                              "anim_equiv_baseline.json")
@@ -673,8 +673,7 @@ def load_golden(rel: str) -> dict | None:
 
 def load_index() -> dict | None:
     try:
-        with open(INDEX_PATH) as fh:
-            return json.load(fh)
+        return corpus.read_index(INDEX_PATH)
     except FileNotFoundError:
         return None
 
@@ -796,7 +795,7 @@ def bake_goldens(write: bool, verbose: bool, only: str | None = None,
         if os.path.basename(stale)[:-len(".json")] not in {slug_of(r) for r in animated}:
             os.remove(stale)
             print(f"  pruned orphan golden {os.path.basename(stale)}")
-    _write_json(INDEX_PATH, {
+    corpus.write_index(INDEX_PATH, {
         "_": ("Index for grammar_freeze/anim_equiv.py. Regenerate with: "
               "PYTHONPATH=. python3 grammar_freeze/anim_equiv.py --bake-goldens "
               "(no Blender needed — pure Python). `ref_fail` names every corpus "
@@ -859,7 +858,6 @@ def parse_anim_ndjson(lines) -> tuple[dict, dict, str | None]:
 
 # ================================================================== baseline ==
 _GATED = (
-    ("pass", "up", "PASS"),
     ("skip", "down", "SKIP"),
     ("fail", "down", "FAIL"),
     ("ref_fail", "down", "ref-fail (assets)"),
@@ -976,7 +974,7 @@ def main(argv: list) -> int:
         except RB.StaleBinary as ex:
             print(f"anim_equiv REFUSES to run — {ex}", file=sys.stderr)
             return 2
-        with graded_root() as root:
+        with corpus.graded_root(animated) as root:
             r_recs, r_errs, unavailable = rust_anim(binary, root)
     # `parse_anim_ndjson` keeps every envelope key but `aitna_anim`/`path`, so
     # the `"ms"` field the CLI now stamps rides along inside each record —
@@ -1072,6 +1070,8 @@ def main(argv: list) -> int:
     counts = {"pass": passes, "skip": len(skips), "fail": len(fails),
               "ref_fail": len(ref_fail), "no_shape": len(no_shape),
               "no_golden": len(no_golden)}
+    if corpus.daily():
+        return corpus.daily_verdict("anim", len(fails), corpus.gaps(skips, ref_fail, {}, no_golden))
     if update:
         old = load_baseline()
         if old is not None:

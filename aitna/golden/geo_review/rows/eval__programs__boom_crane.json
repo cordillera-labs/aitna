@@ -1,0 +1,8 @@
+{
+  "baked": "cadecca39341b445:02f6880d4e5eb3cfe29459cd99e31604449c3feb910b423542917487f4f950d0",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "02f6880d4e5eb3cfe29459cd99e31604449c3feb910b423542917487f4f950d0",
+  "rel": "aitna/eval/programs/boom_crane.aitna"
+}

@@ -1,0 +1,8 @@
+{
+  "baked": "249a44106338c8d9:841eb2784b4d9b2db413a3bcdba2d37400de81334d94f77632a7730fd123bc03",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "841eb2784b4d9b2db413a3bcdba2d37400de81334d94f77632a7730fd123bc03",
+  "rel": "aitna/eval/programs/sponsor_gantry.aitna"
+}

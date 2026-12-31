@@ -9,6 +9,11 @@ on:
     paths-ignore:
       - '**.md'
       - 'agent-plans/**'
+      # The package holds no model. `models.yml` checks them, and the daily run compares the two
+      # kernels on them. The models that a unit test reads have a copy in `rust/`.
+      - 'aitna/gallery/**'
+      - 'ide/src/examples/**'
+      - 'ide/site/models.json'
   push:
     branches: [releases/latest]
   workflow_dispatch:
@@ -252,9 +257,25 @@ jobs:
             dist/release.env
           if-no-files-found: error
 
+  # A pull request compares the kernels on the fixed set only. So a release needs a green daily run,
+  # which compares them on every program, for the same tree. With none, this job says which run to start.
+  conformance:
+    name: a green daily conformance run for this tree
+    if: github.event_name == 'push' && github.ref == 'refs/heads/releases/latest'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 tools/ci/conformance_runs.py green-tree "$GITHUB_SHA"
+
   publish:
     name: Publish GitHub Release
-    needs: [build-deb, test]
+    needs: [build-deb, test, conformance]
     if: github.event_name == 'push' && github.ref == 'refs/heads/releases/latest'
     runs-on: ubuntu-24.04
     # `gh` of Ubuntu 22.04 (2.4.0) has no `--latest`. This job builds nothing, so the

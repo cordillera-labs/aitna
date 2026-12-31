@@ -1,0 +1,8 @@
+{
+  "baked": "1953c5f3b9737ec9:5b1189e883f63538ff19c7e341e36c0196fb41d66dcac8853a379582356dc887",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "5b1189e883f63538ff19c7e341e36c0196fb41d66dcac8853a379582356dc887",
+  "rel": "aitna/eval/programs/rusty_water_tank.aitna"
+}
