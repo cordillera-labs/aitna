@@ -7905,3 +7905,20 @@ and `shade::curved` reads only the exact patches (AF-311).
 `build_glb` wrote `buffers[0].byteLength` with the document, and `write_animation` then added the keys to the binary chunk. So each GLB with
 a clip that the merge pass did not write again declared a buffer that was too short, in 0.3.0 too. three.js reads the chunk and
 shows no fault. The glTF validator reports `BUFFER_VIEW_TOO_LONG`. A step that adds bytes to the chunk must set the length after it.
+
+## A pull request waits for machines and not for its tests (2026-12-31)
+
+GitHub ran at most 20 jobs of this repository at one time. A pull request started 27 jobs of 132 machine-minutes in all. Alone it
+took 13 minutes, and with several open up to 48: a job waited for a machine for 6 minutes at the median and 36 at the most.
+
+- **More jobs do not make four pull requests faster.** Their time is at least the machine-minutes of all of them over 20. So count
+  the machine-minutes of a change to a workflow, and not only its longest job.
+- **A short gate must share a machine.** Each release build of the CLI takes 80 to 100 s, and a gate of 20 s had a machine and a
+  build of its own. `gates.yml` runs the short gates on one build.
+- **A cache of the CLI keyed on `rust/` costs more than it gives.** Of 177 merges that reach the gates, 30 changed no Rust. They
+  would save about 210 machine-minutes, and the runs that fill the cache on `main` take about 330.
+- **Look at the longest path first.** The browser tests waited for a build that compressed its result two times, for a size check
+  that no browser test needs. That took 34 s from each of them.
+- **Prove by name that no test is lost.** Compare the names of the tests in the logs of the old and the new jobs. A job that seems
+  to be the only one with its tests can be a copy: all 81 tests of the texture exporter ran in two other jobs.
+- **Measure on a quiet machine.** A test run beside a timing gave a loss of 20 % that did not exist.

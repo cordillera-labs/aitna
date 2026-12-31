@@ -238,8 +238,12 @@ jobs:
       # The viewer has a bundle of its own, with a size baseline of its own.
       - name: Build and test the demo pages and their viewer
         run: |
-          rust/aitna-wasm/build-wasm.sh --viewer
           (cd ide && npm ci)
           (cd ide/site && npm ci)
+          AITNA_WASM_SIZE_CHECK=later rust/aitna-wasm/build-wasm.sh --viewer
+          # the size check compresses the file for 13 s on one core, beside the build of the pages
+          AITNA_WASM_SIZE_BASELINE=rust/aitna-wasm/wasm-viewer-size-baseline.json \
+            rust/aitna-wasm/check-wasm-size.py ide/src/wasm-viewer/aitna_wasm_bg.wasm & size=$!
           node ide/site/build.mjs
           node --test ide/site/pages.test.mjs
+          wait "$size"
