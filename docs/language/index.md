@@ -140,6 +140,8 @@ is normative.
   *Also: chain, tentacle, snake, spine, rope, whip, vertebrae, IK chain, follow through, secondary motion, bones, caterpillar, crane boom, hose.*
 - [Along a curve](motion/travel.md): A part follows a path and turns with it: a train, a chain, a belt.
   *Also: follow path, curve modifier, track, conveyor, roller coaster, tram, belt, chain, motion path.*
+- [A machine with two arms](motion/two-arms.md): Clips, a `sequence` and a `rangeset` on one machine: which joints work together, and what they do one after the other.
+  *Also: robot, dual arm, loader, work cycle, choreography, state machine, machine modes, pick and place.*
 
 ### materials/
 
