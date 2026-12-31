@@ -903,7 +903,7 @@ BOUNDARY = [
     ("dof_units_railless_kind",
      "s = shape {\n  part b = cyl(1, 2)\n"
      "  anchor pin = segment((0,0,0), (1,0,0))\n"
-     "  joint sw = slide b to:pin -> t: velocity in 0..1\n}\n", "W-DOF-UNITS"),
+     "  joint sw = slide b to:pin -> t: angle in 0..1\n}\n", "W-DOF-UNITS"),
     # E-DOF-DRIVER (a follower joint whose coupled driver reads another joint's
     # DOF NAME). A joint keeps its DOF in a namespace of its own, so the value
     # environment never binds that name: the follower used to freeze at rest and
@@ -1155,6 +1155,30 @@ BOUNDARY = [
      "s = shape {\n  part b = circle(1)\n}\n", "W-PATH-PART"),
     ("path_part_rect_sibling",
      "s = shape {\n  part b = rect(1, 2)\n}\n", "W-PATH-PART"),
+    # the case of a kind has no meaning (AF-457)
+    ("param_kind_any_case", "s = shape {\n  param x: RATIO in 0..2 = 1\n  part b = cube(1 + x)\n}\n", "W-RANGE"),
+    ("dof_kind_any_case", "s = shape {\n  part b = cube(1)\n"
+     "  joint go = slide b to:(segment((0, 0, 0), (1, 0, 0))) -> s: Ratio in 0..1\n"
+     "  animate go pingpong period: 2\n}\n", "CLEAN"),
+    ("dof_kind_unknown", "s = shape {\n  part b = cube(1)\n"
+     "  joint go = slide b to:(segment((0, 0, 0), (1, 0, 0))) -> s: wibble in 0..1\n"
+     "  animate go pingpong period: 2\n}\n", "E-SORT"),
+    ("dof_kind_unknown_hinge", "s = shape {\n  part b = cube(1)\n"
+     "  joint go = hinge b to:(axis(segment((0, 0, 0), (1, 0, 0)))) -> s: velocity in 0..1\n"
+     "  animate go pingpong period: 2\n}\n", "E-SORT"),
+    ("dof_domain_of_choices", "s = shape {\n  part b = cube(1)\n"
+     "  joint go = slide b to:(segment((0, 0, 0), (1, 0, 0))) -> s: ratio in <0, 1>\n"
+     "  animate go pingpong period: 2\n}\n", "E-SORT"),
+    # a part whose value is no geometry (`vocab.part_error`)
+    ("part_number", "s = shape {\n  part b = 2\n}\n", "E-SORT"),
+    ("part_material", "let steel: Material = material(metallic: 1)\ns = shape {\n  part b = steel\n}\n",
+     "E-SORT"),
+    ("part_place", "s = shape {\n  part b = point((0, 0, 1))\n}\n", "E-SORT"),
+    ("part_list", "s = shape {\n  part b = [cube(1), sphere(1)]\n}\n", "E-SORT"),
+    ("part_group_of_numbers", "s = shape {\n  part b = map(count: 3) of { i: index -> i * 0.1 }\n}\n",
+     "E-SORT"),
+    ("part_scalar_of_a_fn", "fn n(a: Scalar): Scalar = a\ns = shape {\n  part b = n(2)\n}\n", "E-SORT"),
+    ("part_no_known_sort", "fn n(a: Scalar) = cube(a)\ns = shape {\n  part b = n(2)\n}\n", "CLEAN"),
     ("path_part_polyline_generic",
      "s = shape {\n  part b = polyline([(0,0,0),(1,0,0)])\n}\n", "W-PATH-PART"),
     # I-ANIM-LCM (declared animate periods whose common seamless loop blows up:

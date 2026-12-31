@@ -1012,6 +1012,15 @@ impl<'a> Env<'a> {
         sc
     }
 
+    /// `units::declared_kind` of a name of the file of this shape, or of an imported one.
+    pub(crate) fn outside_kind(&self, alias: Option<&str>, name: &str) -> Option<Option<String>> {
+        let stmts = match alias {
+            None => self.file_program?,
+            Some(a) => self.mod_scopes.get(a)?.nodes,
+        };
+        crate::units::declared_kind(stmts, name)
+    }
+
     /// Publish one harvested instance boundary's port record (see
     /// [`Env::inst_ports`]). Replaces any earlier record for the same boundary,
     /// which is what the attach bake does when it poses the ports.
