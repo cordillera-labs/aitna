@@ -260,6 +260,12 @@ found, because its set takes its full range.
 The docs must say: `clip` and the set stand in the shape body; an entry is the name of a joint or a param; a held value
 can be an expression; `pingpong` is legal in a clip; what a rest pose does to the test.
 
+**The word `poses` (round r61, 2026-12-31).** Three new cloud sessions, the same method, the robot (Haiku) and the
+workshop arm (Haiku, Sonnet). Each program has the right sets, 3 of 3: the waist keeps its full range, the boom is held
+with `lift = tau/4` or `lift = 0.25◌`, and the blade is held or left out. Nobody read an entry as one pose, and nobody
+changed the rest pose. Nothing was checked or played. Two authors ask the docs for an example with an angle or an
+expression in an entry, and one asks whether an entry takes the name of the joint or of its degree of freedom.
+
 ## 7. The steps
 
 | step | content | needs |
