@@ -4975,7 +4975,8 @@ as proposed. The plan holds the reasons; this entry is the record.
 - **S3.** A leaf may name its own coordinate with `uv:`, including `uv:solid`.
 - **S4.** A solid leaf takes `frame:` (a `Frame`). A directional pattern varies
   along the frame's normal. The default frame has normal `+X`, so today's
-  direction does not change.
+  direction does not change. (Since 2026-12-31 a leaf on a mark takes it too: "A mark wears with
+  the paint below it".)
 - **S5.** Three tiers: kernels on the wire, each with ONE Aitna-owned normative
   definition (not Blender's GPL code); a library in Aitna source; author code.
 - **S6.** A standard library under a language-owned import root, versioned with
@@ -6917,3 +6918,21 @@ The ruling: a fraction in `seed:` is a static error, "the same way it does for c
 - **It is the count rule, and not a second one.** `vocab.WHOLE_ARGS` has the three heads that read `seed:`, and one check reads the table.
 - **For a param, the text names the sort first.** `floor(r)` of a share is 0 at each value but the last, so it is legal and does not help.
 - `hash(i, k)` and `rand(lo, hi, i, k)` stay as they are. Their arguments are inputs of a hash and have no slot `seed:`.
+
+## A mark wears with the paint below it (RULED 2026-12-31)
+
+The user: "The decal item is an easy yes" (AF-462).
+
+`alpha:` of a mark takes a Texture. On each channel of a mark, a pattern with a stated `frame:` reads the PART, at the point of the host
+below, and a pattern with no `frame:` reads the footprint of the mark. This lifts a part of ruling S4, which gave `frame:` to a SOLID
+leaf only: a mark refused it.
+
+- **The `frame:` says which space the author means.** A label with its own grain and a label that wears with the hull are both
+  common, and one mark can have both. So the choice is at the leaf, and not on the `finish` or on the channel.
+- **The alternatives:** `alpha:` that always reads the part needs no frame, but one channel then reads another coordinate than the others. A
+  word on the `finish` makes the whole mark read the part, and then no grain of its own is possible.
+- **`alpha:` of a part stays a number.** A part with holes in its cover is a question of its own: the order of the
+  transparent surfaces, and what is behind them.
+- **`stretch:` with no `frame:` on a mark is `E-ARG`:** it stretches along the normal of the frame.
+- The host of a mark is flat or a round wall, so each texel of the raster of a mark has ONE point of the part (`Host::point` in
+  `decal.rs`), and the raster holds the worn mark in each viewer.

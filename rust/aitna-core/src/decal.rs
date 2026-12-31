@@ -986,6 +986,27 @@ mod tests {
     /// The layers mix bottom first, each at its own place (`gallery/decal_placard` stacks five
     /// marks at four places on one face).
     #[test]
+    fn a_point_of_the_plane_is_a_point_of_the_host() {
+        let (n, tu) = (unit([0.3, 0.2, 1.0]).unwrap(), unit([1.0, 0.0, -0.3]).unwrap());
+        let flat = Host::Flat([0.2, -0.4, 1.0], tu, cross(n, tu));
+        let a = unit([0.1, 1.0, 0.2]).unwrap();
+        let e1 = unit(cross(a, [1.0, 0.0, 0.0])).unwrap();
+        let wall = Host::Wall([0.5, 0.1, 0.2], a, e1, cross(a, e1), 0.7);
+        for host in [flat, wall] {
+            for (s, t) in [(0.0, 0.0), (0.4, -0.2), (-1.3, 0.9), (1.9, 0.1)] {
+                let (p, out) = host.point((s, t));
+                let q = host.at(p);
+                assert!((q.0 - s).abs() < 1e-12 && (q.1 - t).abs() < 1e-12, "{q:?} for {s} {t}");
+                // the normal is square to the two tangents of the plane
+                for d in [host.point((s + 1e-6, t)).0, host.point((s, t + 1e-6)).0] {
+                    assert!((dot(sub(d, p), out) / 1e-6).abs() < 1e-5);
+                }
+                assert!((dot(out, out) - 1.0).abs() < 1e-12);
+            }
+        }
+    }
+
+    #[test]
     fn a_stack_shows_the_layer_below_and_frames_every_layer() {
         let at = |x: f64, r: f64| [("disc", [x, 0.0, 0.0, r, r])];
         let d = [

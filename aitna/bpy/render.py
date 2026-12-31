@@ -567,6 +567,8 @@ def _baked_socket(nt, value, kind, uv_mode, bdir, uv_name=None, decal=None, chan
     if uv_mode == "tile":
         return BK.tile_socket(nt, value, kind, bdir, _load_image, rec)
     if uv_mode == "decal" and decal is not None:
+        if BK.is_framed(value, bdir, _load_image):          # it reads the part below
+            return BK.solid_socket(nt, value, kind, "box", bdir, _load_image, rec, channel, decal)
         return BK.footprint_socket(nt, value, kind, uv_name or _DECAL_UV, decal, bdir,
                                    _load_image, rec)
     return BK.solid_socket(nt, value, kind, uv_mode, bdir, _load_image, rec, channel)
@@ -757,6 +759,18 @@ def _write_mdef(mat, mdef, bdir=None, frame=None, uv_mode="box"):
             pass
 
 
+def _scalar_socket(nt, val, bdir, uv_mode, uv_name, decal, chan):
+    """The number that the Texture `val` gives the scalar channel `chan`, as a socket."""
+    if BK.has_pattern(val):
+        bw = nt.nodes.new("ShaderNodeRGBToBW")
+        nt.links.new(_baked_socket(nt, val, "scalar", uv_mode, bdir, uv_name, decal, chan),
+                     bw.inputs["Color"])
+        return bw.outputs["Val"]
+    if isinstance(val, G.TexOp):
+        return _tex_tree_scalar_socket(nt, val, bdir, uv_mode, uv_name)
+    return _tex_scalar_socket(nt, val, bdir, uv_mode, uv_name)
+
+
 def _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame, uv_name=None, decal=None):
     """Write a MaterialDef's PBR channels onto one Principled BSDF node (the EEVEE/
     Cycles graph); return the scalar/colour sockets to keyframe (for channel
@@ -794,15 +808,7 @@ def _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame, uv_name=None, dec
             val = getattr(mdef, chan)
             if _is_tex(val):
                 if frame is None:
-                    if BK.has_pattern(val):
-                        bw = nt.nodes.new("ShaderNodeRGBToBW")
-                        nt.links.new(_baked_socket(nt, val, "scalar", uv_mode, bdir,
-                                                   uv_name, decal, chan), bw.inputs["Color"])
-                        s = bw.outputs["Val"]
-                    elif isinstance(val, G.TexOp):
-                        s = _tex_tree_scalar_socket(nt, val, bdir, uv_mode, uv_name)
-                    else:
-                        s = _tex_scalar_socket(nt, val, bdir, uv_mode, uv_name)
+                    s = _scalar_socket(nt, val, bdir, uv_mode, uv_name, decal, chan)
                     tgt = next((bsdf.inputs.get(nm) for nm in sock_names
                                 if bsdf.inputs.get(nm)), None)
                     if s is not None and tgt is not None:
@@ -813,7 +819,7 @@ def _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame, uv_name=None, dec
             _wire_normal_map(nt, bsdf, mdef.normal, bdir, uv_mode, uv_name, decal)
         keyed.append(_set_input(bsdf, ("Transmission Weight", "Transmission"), mdef.transmission))
         keyed.append(_set_input(bsdf, ("IOR",), mdef.ior))
-        keyed.append(_set_input(bsdf, ("Alpha",), mdef.alpha))
+        keyed.append(_set_input(bsdf, ("Alpha",), 1.0 if _is_tex(mdef.alpha) else mdef.alpha))
         if mdef.emission is not None and not _is_tex(mdef.emission):
             em = mdef.emission
             keyed.append(_set_input(bsdf, ("Emission Color", "Emission"),
@@ -851,7 +857,8 @@ def _write_workbench_fields(mat, mdef, is_tex):
     # Workbench takes a scalar; a texture-driven channel falls back to a sensible midpoint.
     mat.metallic = 0.5 if _is_tex(mdef.metallic) else mdef.metallic
     mat.roughness = 0.5 if _is_tex(mdef.roughness) else mdef.roughness
-    if mdef.alpha < 1.0 or mdef.transmission > 0.0:
+    # a Texture for `alpha:` belongs to the mask of a mark (`build_decal_material`)
+    if not _is_tex(mdef.alpha) and mdef.alpha < 1.0 or mdef.transmission > 0.0:
         try:
             mat.blend_method = "BLEND"
         except Exception:
@@ -1270,7 +1277,8 @@ def build_decal_material(base_mat, decal_mdef, marks, axis, uv_name, bdir=None):
         return mat
     base_shader = out.inputs["Surface"].links[0].from_socket
     decal_bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
-    fp = {"hw": max(m["hw"] for m in marks), "hh": max(m["hh"] for m in marks)}
+    fp = {"hw": max(m["hw"] for m in marks), "hh": max(m["hh"] for m in marks),
+          "marks": marks, "axis": axis}
     if _reads_uv(marks, axis):
         mask = _decal_mask_socket(nt, rep, uv_name)
         uv, picture = uv_name, (uv_name, fp)
@@ -1290,9 +1298,16 @@ def build_decal_material(base_mat, decal_mdef, marks, axis, uv_name, bdir=None):
             m = nt.nodes.new("ShaderNodeMath"); m.operation = "MULTIPLY"
             nt.links.new(mask, m.inputs[0]); nt.links.new(alpha, m.inputs[1])
             mask = m.outputs[0]
-    if decal_mdef.alpha < 1.0:
+    worn = _is_tex(decal_mdef.alpha)
+    if worn or decal_mdef.alpha < 1.0:
         m = nt.nodes.new("ShaderNodeMath"); m.operation = "MULTIPLY"
-        nt.links.new(mask, m.inputs[0]); m.inputs[1].default_value = max(0.0, decal_mdef.alpha)
+        nt.links.new(mask, m.inputs[0])
+        if worn:
+            m.use_clamp = True
+            nt.links.new(_scalar_socket(nt, decal_mdef.alpha, bdir, "decal", uv, fp, "alpha"),
+                         m.inputs[1])
+        else:
+            m.inputs[1].default_value = max(0.0, decal_mdef.alpha)
         mask = m.outputs[0]
     mix = nt.nodes.new("ShaderNodeMixShader")
     nt.links.new(mask, mix.inputs["Fac"])

@@ -1062,6 +1062,57 @@ fn a_decal_has_its_own_alpha_and_its_composed_colour() {
     assert!(!mixed.contains(&[255, 255, 255]), "{mixed:?}");
 }
 
+/// One texture with a `frame:` is the mask of the paint and the `alpha:` of the mark, on a part that is
+/// moved and turned (AF-462). The mark covers the whole top. Where the paint wears to red the mark is
+/// gone, so no blue paint shows on the top.
+#[test]
+fn a_mark_wears_where_the_paint_wears() {
+    let tones = |name: &str, frame: &str| {
+        let src = format!(
+            "wear = shape {{\n  let grain = frame(origin: (0.2, 0.1, 0), normal: (0.3, 0.2, 1))\n  \
+             let worn: Texture = smoothstep(pattern(noise, pitch: 0.2{frame}), 0.5, 0.501)\n  \
+             part a = box((-1, -0.7, 0), (1, 0.7, 0.001)) |> rotz(0.05◌) |> move((0.5, 0.2, 0.1))\n  \
+             surface tag = quad(2, 1.4) on (planar(normal: (0, 0, 1)) on a) @ center\n  \
+             finish a with: material(base_colour: mix((0, 0, 1), (1, 0, 0), \
+             mask: smoothstep(pattern(noise, pitch: 0.2, frame: grain), 0.5, 0.501)), roughness: 0.5)\n  \
+             finish tag with: material(base_colour: (0, 1, 0), alpha: 1 - worn, roughness: 0.5)\n}}\n"
+        );
+        let (ok, stderr, file) = export_source(name, &src, &[]);
+        assert!(ok, "{stderr}");
+        let file = file.unwrap();
+        let (doc, bin) = glb_json(&file);
+        let mut n = [0usize; 3];
+        // the raster of the slot with the mark is the one with green in it
+        for image in doc["images"].as_array().unwrap() {
+            let view = image["bufferView"].as_u64().unwrap() as usize;
+            let at = bin + doc["bufferViews"][view]["byteOffset"].as_u64().unwrap_or(0) as usize;
+            let len = doc["bufferViews"][view]["byteLength"].as_u64().unwrap() as usize;
+            let img = aitna_core::png::decode_rgb8(&file[at..at + len]).unwrap();
+            let count = |c: [u8; 3]| img.rgb.chunks(3).filter(|p| **p == c).count();
+            let own = [count([255, 0, 0]), count([0, 255, 0]), count([0, 0, 255])];
+            if own[1] > n[1] {
+                n = own;
+            }
+        }
+        n
+    };
+    let [red, green, blue] = tones("wears", ", frame: grain");
+    assert!(red > 1000 && green > 1000, "{red} {green} {blue}");
+    assert!(blue * 50 < red.min(green), "the paint shows below the mark: {red} {green} {blue}");
+    // a pattern with no frame reads the mark, and then the two do not agree
+    let [red, green, blue] = tones("apart", "");
+    assert!(blue * 10 > red.min(green), "{red} {green} {blue}");
+}
+
+/// A Texture for `alpha:` is for a mark, and a part refuses it.
+#[test]
+fn a_part_takes_no_texture_for_alpha() {
+    let src = "a = shape {\n  part p = cube(1)\n  \
+               finish p with: material(alpha: pattern(noise, scale: 4))\n}\n";
+    let (ok, stderr, _) = export_source("alpha", src, &[]);
+    assert!(!ok && stderr.contains("wears a MARK away"), "{stderr}");
+}
+
 /// A layout with `count: 0` makes no copy on a face: no mark, no relief and no part (AF-459).
 #[test]
 fn a_layout_of_no_copies_makes_nothing_on_a_face() {
