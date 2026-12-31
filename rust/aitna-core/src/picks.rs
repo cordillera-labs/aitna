@@ -965,6 +965,22 @@ fn reach(body: &[Stmt], e: &Expr) -> BTreeSet<String> {
     out
 }
 
+/// Does the formula of the joint `st` read a pick, also through the range of a param? Then no
+/// one option gives the range of the joint (AF-433).
+fn formula_picks(body: &[Stmt], st: &Stmt, picks: &[Pick]) -> bool {
+    let StmtKind::Joint { dof: Some(Dof::Coupled { expr, .. }), .. } = &st.kind else { return false };
+    let mut names = reach(body, expr);
+    for s in body {
+        match &s.kind {
+            StmtKind::Param { name, domain: Some(Domain::Range(e)), .. } if names.contains(name) => {
+                names.extend(reach(body, e));
+            }
+            _ => {}
+        }
+    }
+    picks.iter().any(|p| names.contains(&p.name))
+}
+
 /// What a name means in a shape, or in its file.
 enum Scope<'a> {
     File,
@@ -1485,6 +1501,12 @@ fn build(files: &mut [File], file: usize, shape: &str, chosen: &Chosen, name: Op
     let picks = f.picks(shape).to_vec();
     if !picks.is_empty() {
         let opts = settled(&picks, chosen, &mut f.rows);
+        let read: Vec<bool> = body.iter().map(|st| formula_picks(body, st, &picks)).collect();
+        for (st, read) in body.iter_mut().zip(read) {
+            if let StmtKind::Joint { dof: Some(Dof::Coupled { picked, .. }), .. } = &mut st.kind {
+                *picked = read;
+            }
+        }
         let mut w = Subst { chosen: &opts, rows: &mut f.rows, kept: BTreeSet::new() };
         body.iter_mut().for_each(|st| go_stmt(&mut w, st, &Names::new()));
         body.extend(w.kept.iter().map(|n| {

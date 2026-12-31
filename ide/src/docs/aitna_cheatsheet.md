@@ -438,7 +438,8 @@ faces(s, normal:(0,0,1))          a face family (faces(normal:(0,0,1)) from X / 
                                   set to X's faces that also face that normal — e.g. an additive `panel`'s
                                   base-plate TOP, the seam floor, without the base's sides). As geometry
                                   (`map`, `∂`) it takes FLAT faces within 15°, never a piece of a round wall,
-                                  and no match is `E-ARG`. A `finish` takes each facet within 33°.
+                                  and no match is `E-ARG`. A `finish` takes flat faces within 33° and a
+                                  round wall WHOLE when it looks that way anywhere (the bore of a block too).
 ribbon.left_rail                  a named boundary edge of a swept/lofted/revolved Surface
 s @ center                        a parameter-robust anchor point of a Solid (also @ axis)
 s |> bevel(SEL, radius:r)         chamfer just SEL (Path|Group); bevel(r) alone = all edges
@@ -744,10 +745,9 @@ by `roty(0.25◌)` has its TOP at `u = 0` (local −X → world +Z), not `u = 50
 Check a placement on a curved wall with a render — a wrong phase builds clean
 and simply hangs the fitting on the wrong side. `to:(surf @
 (u,v))` is a `Frame` — sampling `@ (u,v)` PROJECTS away the host, so it carries no
-face and seats tangent (inset 0), the same silent flattening `I-SEAT-TANGENT`
-already flags on `by:`. That lint covers only `by:`; on `to:` there is no lint —
-this line is the guardrail. Pick the form by what you want the seat to do, not by
-habit.
+face and seats tangent (inset 0). On a curved host the rim then stands off, and
+`I-SEAT-TANGENT` gives the repair for `to:` and for `by:`. A `joint` takes only a
+frame, so it never sinks: `attach` a fixed foot, and put the joint on the foot.
 
 **Seat a CENTRED solid flush — give it a base at the origin.** `attach` lands the part's
 LOCAL ORIGIN on the face, so a centred solid (`cyl`/`cone`/`prism`/`cube`, origin at the
@@ -1227,7 +1227,7 @@ attach b   to:(planar(normal:(0,0,1)) on deck @ center) by:foot
 **Keep the FACE in the `by:` port — do not project it.** `by:(… on cap)` carries
 the face, so on a curved host the seat sinks by the sagitta (the depth law reads
 the face's extent). `by:(… on cap @ center)` is a FRAME: it seats tangent, inset
-0, and `I-SEAT-TANGENT` flags it. Project with `@ center` only when you want a
+0, and `I-SEAT-TANGENT` flags it, as it flags a projected `to:` on a curved host. Project with `@ center` only when you want a
 pure frame (a joint pivot, a measured point) — never in a seating `by:`.
 **Ports are a sub-shape instance's ONLY surface** — selectors (`planar`/`cap`/
 `cylindrical on …`) chart raw solids and cannot reach inside an instance: declare the
@@ -1517,8 +1517,9 @@ joint   joint e = hinge fore to:elbow -> angle: angle in 0..2.4 rest: 0.6   (ind
           (`spin wheel to:axle -> turn: angle in 0..tau rest: 0`) — a `spin` takes a `->` DOF clause
           exactly like a hinge, and the clause replaces the cyclic default. Use this, NOT a `rotz spin` transform channel.
           A sub-shape's own channels ride its INSTANCES: a helper shape's bare `spin` (or its own `animate`
-          on a joint) keeps running in every copy — an instanced clock hand sweeps, an idling beacon head
-          scans — while a copy whose DOF you couple (`-> r = driver`) follows your driver instead.)
+          on a joint or a param) keeps running in every copy — an instanced clock hand sweeps, an idling
+          beacon head scans — while a copy whose DOF you couple (`-> r = driver`) follows your driver
+          instead, and so does a copy whose param you give: `gun(flex: q)`; `gun(flex: 0.5)` stands still.)
         joint run = travel cart to:track -> t = drive                   (move a part ALONG a curve: `to:` is a
           PATH (polyline/catmull/arc/.rail), the DOF an arc-length `ratio in 0..1` (0=start, 1=end), the part
           orienting +Z to the path tangent as it goes. CLOSED path ⇒ the fraction WRAPS (a conveyor/chain loop
@@ -1664,6 +1665,8 @@ widget = shape {
 - **`alias.member`** must be one of the imported file's exports — an unknown
   member is a hard `E-NAME` that lists what IS exported. A call of a member gets each
   check of a local call: `materials.brushed_steel(0.3)` is `E-CALL`, because it is a value.
+- A `let` of a module can hold a ready-made instance: after `let guard = cannon(yaw: 45°)`,
+  `part gun = kit.guard` is that instance, with its joints and its motion.
 - **No re-export**: a module's surface is exactly its own top-level bindings;
   imports don't leak through. Missing files and **import cycles** are `E-IMPORT`.
 

@@ -137,9 +137,8 @@ ASSETS = [
     # GRANDCHILD (depth-2 nested instance) finish propagation —
     # `nested_finish_probe → bracket → bolt`, `finish` at every level. A sub-shape
     # contributes its OWN propagated finishes FIRST and then the set IT harvested
-    # (`_eval_subshape_value:2588-2598`), so `arm::stud::dome` reaches the top wire
-    # keeping BOTH `::` while the part it paints is flattened (`arm::stud__dome`) —
-    # they line up under `flat_name`. `bracket`'s `finish all` is ONE statement that
+    # (`_eval_subshape_value:2588-2598`). Each target on the wire is the id of the part
+    # that it paints, `arm::stud__dome` (AF-431). `bracket`'s `finish all` is ONE statement that
     # expands to three entries, pinning that the harvested/own split is measured on
     # the statement count. `wings` runs the same harvest through a `mirror` copy.
     (

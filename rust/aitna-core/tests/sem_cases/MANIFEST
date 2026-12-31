@@ -43,6 +43,8 @@ attach_at_unknown.aitna E-NAME
 attach_by_face_projected_tangent_seat.aitna I-SEAT-TANGENT
 attach_named_axis_port.aitna E-DOF
 attach_roll_unknown.aitna E-NAME
+attach_to_curved_face_at.aitna CLEAN
+attach_to_curved_face_projected.aitna I-SEAT-TANGENT
 attach_to_frameset.aitna E-SORT
 bare_at_2tuple.aitna E-ARG
 bare_builtin_head_as_value.aitna E-NAME
@@ -237,6 +239,7 @@ inside_under_an_inside.aitna E-ARG
 inside_under_an_inside_key.aitna E-ARG
 inside_with_a_density.aitna E-ARG
 joint_on_a_list.aitna E-REL-SUBJECT
+joint_to_curved_face_projected.aitna I-SEAT-TANGENT
 joint_to_region_port.aitna E-SORT
 lathe_with_both_ends_on_the_axis.aitna CLEAN
 layout_of_marks_on_a_curved_selector.aitna E-CAP
