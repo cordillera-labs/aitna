@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 15,
+  "ok": true,
+  "parts": [
+    "board",
+    "inlay"
+  ],
+  "pieces": 9,
+  "rel": "aitna/eval/programs/together_inlay_that_breaks.aitna",
+  "shape": "broken_inlay",
+  "tier": "standard"
+}

@@ -880,6 +880,7 @@ mod tests {
             joints: Vec::new(),
             parts,
             finish_notes: Vec::new(),
+            lost_marks: Vec::new(),
             review_parts: Vec::new(),
             sup: Default::default(),
         }

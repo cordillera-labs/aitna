@@ -378,8 +378,29 @@ def test_clip_keys():
     _check("the key grid holds each extreme", got == (12, 1), str(got))
 
 
+def test_spread():
+    """The points of each two axes fill their square. The Rust twin is `rigmath.rs`,
+    `the_points_of_each_two_axes_fill_their_square`."""
+    pts = [rigmath.spread(i, 8) for i in range(400)]
+    empty = [(a, b, x, y) for a in range(8) for b in range(a)
+             for x in range(5) for y in range(5)
+             if not any(int(5 * p[a]) == x and int(5 * p[b]) == y for p in pts)]
+    _check("the points of each two axes fill their square", not empty, str(empty[:4]))
+    _check("the first point of the sequence", rigmath.spread(0, 3)
+           == [0.41421356237309515, 0.7320508075688772, 0.2360679774997898], str(rigmath.spread(0, 3)))
+
+
+def test_end_rows():
+    """The Rust twin is `rigmath.rs`, `each_two_axes_meet_at_their_four_ends`."""
+    bad = [(n, a, b) for n in range(2, 41) for a in range(n) for b in range(a)
+           if len({(r[a], r[b]) for r in rigmath.end_rows(n)}) != 4]
+    _check("each two axes meet at their four ends", not bad, str(bad[:4]))
+    got = [len(rigmath.end_rows(n)) for n in (0, 1, 2, 9, 40)]
+    _check("the number of end rows", got == [0, 0, 4, 10, 14], str(got))
+
+
 def main():
-    for t in (test_units, test_rail_is_the_curve, test_clip_keys, test_pose_carriage, test_moving_parent_law, test_golden):
+    for t in (test_units, test_rail_is_the_curve, test_clip_keys, test_spread, test_end_rows, test_pose_carriage, test_moving_parent_law, test_golden):
         print(f"-- {t.__name__}")
         t()
     n = len(_FAILS)

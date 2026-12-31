@@ -1,0 +1,15 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "base",
+    "left",
+    "right"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/two_arm_sweep.aitna",
+  "shape": "two_arm_sweep",
+  "tier": "animation"
+}

@@ -417,7 +417,7 @@ fn axis_basis(n: V3) -> (V3, V3) {
 /// `chart.py:436`).
 fn planar_on_solid(host: &Geo, n: V3) -> Chart {
     let (base, mat) = peel_xf(host);
-    let Some((bmin, bmax)) = geom::geo_aabb(base) else {
+    let Some((bmin, bmax)) = geom::face_aabb(base) else {
         return uncharted("planar host has no measurable extent");
     };
     let (x0, y0, z0) = (bmin[0], bmin[1], bmin[2]);

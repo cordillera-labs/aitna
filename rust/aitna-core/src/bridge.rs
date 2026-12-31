@@ -11,7 +11,7 @@
 //! the two poses drive it.
 
 use crate::mat4::Vec3;
-use crate::realize::Mesh;
+use crate::mesh::Mesh;
 use crate::region::{self, Region, Regions};
 
 fn sub(a: Vec3, b: Vec3) -> Vec3 {
@@ -193,7 +193,7 @@ mod tests {
             "the two drums are the same shape, so they keep the same count"
         );
         assert!(
-            count(crate::realize::PROV_UNSET) > 0,
+            count(crate::mesh::PROV_UNSET) > 0,
             "the band is the bridge's own"
         );
     }

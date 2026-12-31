@@ -52,7 +52,7 @@ const SUBSET: &[&str] = &[
     "gallery__gyro_gimbal.aitna",
     "gallery__spectrum_ring.aitna",
     "gallery__hazard_bollard.aitna",
-    "eval__programs__octopod_strider.aitna",
+    "eval__programs__mechanism_probe.aitna",
     "eval__programs__gripper.aitna",
     "eval__programs__chalice.aitna",
     "eval__programs__iris_vent.aitna",
@@ -78,7 +78,7 @@ fn full_sweep_skips(name: &str, src: &str) -> bool {
 /// The coupled-channel assets: every one has a param that drives a joint DOF,
 /// which is the only case `/api/tracks` produces a table for.
 const TRACKS_SUBSET: &[&str] = &[
-    "eval__programs__octopod_strider.aitna",
+    "eval__programs__mechanism_probe.aitna",
     "eval__programs__gripper.aitna",
     "assets__lib__hinge_walker.aitna",
 ];

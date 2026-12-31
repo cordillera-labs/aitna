@@ -1,0 +1,9 @@
+# Two arms that meet when BOTH turn inward. No end of one joint shows it, so the
+# review must combine the joints (RESEARCH, "Steps that are multiples of one number").
+two_arm_sweep = shape {
+  part base = box((-0.4, -0.06, 0), (0.4, 0.06, 0.2))
+  part left = box((-0.27, -0.02, 0.2), (-0.23, 0.45, 0.23))
+  part right = box((0.23, -0.02, 0.2), (0.27, 0.45, 0.23))
+  joint swing_left = hinge left to: (axis(segment((-0.25, 0, 0.23), (-0.25, 0, 0.2)))) -> l: angle in -90°..90° rest: 0
+  joint swing_right = hinge right to: (axis(segment((0.25, 0, 0.23), (0.25, 0, 0.2)))) -> r: angle in -90°..90° rest: 0
+}
