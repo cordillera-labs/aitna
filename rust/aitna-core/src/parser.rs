@@ -898,6 +898,14 @@ fn split_args(args: Vec<Arg>) -> (Vec<Expr>, Vec<(String, Expr)>) {
 /// call this. An EMPTY match (`hi <= lo`) collapses to a zero-width span at the
 /// start byte of `spans[lo]` (or, if that runs off the end, the last span's end
 /// byte); every index is clamped so this never panics on the empty slice.
+/// The kind that a `param` and the DOF of a joint write, in lower case: the case of a sort name
+/// has no meaning (GRAMMAR_SPEC §3.3). Another word stays as it is written
+/// (`vocab.py::kind_name`).
+fn kind_name(word: String) -> String {
+    let low = word.to_ascii_lowercase();
+    if crate::sem::PARAM_KIND_WORDS.contains(&low.as_str()) { low } else { word }
+}
+
 fn span_of(spans: &[(u32, u32)], lo: usize, hi: usize) -> Span {
     if spans.is_empty() {
         return Span::default();
@@ -1280,7 +1288,7 @@ peg::parser! {
             lo:position!() kw("param") b:binding_ann()
             domain:(kw("in") d:domain() { d })?
             default:(op(Op::Eq) e:expr() { e })? hi:position!() {
-                StmtKind::Param { name: b.0, kind: b.1, domain, default }.spanned(span_of(spans, lo, hi))
+                StmtKind::Param { name: b.0, kind: b.1.map(kind_name), domain, default }.spanned(span_of(spans, lo, hi))
             }
 
         rule domain() -> Domain =
@@ -1397,7 +1405,7 @@ peg::parser! {
             b:binding_ann() k:dof_extra(b.1.is_none())
             domain:(kw("in") d:domain() { d })?
             rest:(lbl("rest") e:expr() { e })? {
-                Dof::Param { name: b.0, kind: b.1.or(k), domain, rest }
+                Dof::Param { name: b.0, kind: b.1.or(k).map(kind_name), domain, rest }
             }
         // an extra bare kind token (NAME/SORT, not `in`), only when the binding
         // carried no annotation slot yet

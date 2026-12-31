@@ -1,0 +1,3 @@
+s = shape {
+  part b = map(count: 3) of { i: index -> i * 0.1 }
+}

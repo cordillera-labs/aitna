@@ -409,6 +409,33 @@ pub(crate) fn sort_noun(sort: &str) -> String {
     if crate::types::is_numeric(sort) { "a number".into() } else { format!("a {sort}") }
 }
 
+/// The E-SORT text for a `part` whose value is no geometry (`vocab.part_error`). A Path and a
+/// FrameSet have warnings of their own, and an unknown sort passes.
+pub(crate) fn part_error(name: &str, ty: &crate::types::Type, is_list: bool) -> Option<String> {
+    if is_list {
+        return Some(format!("part '{name}' is a list, and a part is geometry: write `group([…])`"));
+    }
+    let (mut ty, mut group) = (ty, "");
+    while let ("Group", Some(e)) = (ty.sort.as_str(), &ty.elem) {
+        (ty, group) = (e, "a group with ");
+    }
+    let noun = match ty.sort.as_str() {
+        "Any" | "Empty" | "Solid" | "Surface" | "Path" | "FrameSet" | "Group" => return None,
+        "Vec" => "a vector".to_string(),
+        "Bool" => "a truth value".to_string(),
+        "String" => "a text".to_string(),
+        "Point" | "Frame" => "a place".to_string(),
+        "Axis" => "an axis".to_string(),
+        "Ease" => "an easing".to_string(),
+        s => sort_noun(s),
+    };
+    let place = matches!(ty.sort.as_str(), "Point" | "Frame" | "Axis") && group.is_empty();
+    let word = if place { "anchor" } else { "let" };
+    Some(format!(
+        "part '{name}' is {group}{noun}, and a part is geometry; write `{word} {name} = …`"
+    ))
+}
+
 /// The family of a sort for [`slot_sort_error`] (`vocab._FAMILIES`).
 fn sort_family(sort: &str) -> &'static str {
     match sort {
