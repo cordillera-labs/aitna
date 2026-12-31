@@ -7,7 +7,7 @@ use serde_json::Value;
 fn keys(src: &str, params: &str, node: &str) -> Vec<Vec<f64>> {
     let out = aitna_wasm::realize_glb_with_overlays(
         src, "s.aitna", params, "{}", None, None, None, None,
-        None,
+        None, None,
     );
     let b = out.glb();
     assert!(b.len() > 20, "{src}\n{}", out.review());
