@@ -8639,11 +8639,11 @@ The type of a vector now says which of its components have no fraction (`types.W
 **Found with it.** `inner(kind: h)` with `let h = 2.5` had no message for a param of a SHAPE. The count rule left each constant to the
 check of the domain, and that check does not follow a `let`. It now leaves only what that check reads.
 
-## AF-485 — the record of a copy has no arguments when the copy has a name
+## AF-485 — the record of a copy has no call when the copy has a name
 
 **Kind:** a difference between the kernels, in the overlay for the editor only · found by `nested_frames_probe` (2026-12-31)
 
-**STATUS — OPEN.** Pinned as `KNOWN` in `rust/aitna-core/tests/instance_records_equiv.rs`.
+**STATUS — FIXED (2026-12-31), Python.**
 
 ```aitna
 u = shape {
@@ -8656,11 +8656,12 @@ rec = shape {
 }
 ```
 
-The instance records (`spec/aitna_asset_ir.md`) give the callee and the arguments of each copy. For `of { u(w: 0.2) }` both
-kernels write `u` and `w = 0.2` for each copy. For `of { one }` Rust writes the same, and Python writes it for copy 0 alone:
-copy 1 has `callee: null` and no arguments. The geometry and the default wire are equal. Rust is right: a name does not change
-the result. Python evaluates the `let` when copy 0 reads it, and copy 1 takes the kept value, so no call runs while its record
-is open. The fix belongs in `aitna/instance_records.py`.
+Rust gave `callee: u` and `w = 0.2` for each copy, and Python gave them for copy 0 alone. Python keeps the value of a `let`, so the
+second copy ran no call. A named row, `let line = linear(…) of { … }`, lost more: the second part that reads `line` had no records at
+all. Now a kept `let` that holds instances of a shape runs again for its records when a collector is open (`Env._record_again`). The value,
+the material ids and the default wire do not change.
+
+A named row of plain solids still has its records under the first part that reads it, in both kernels.
 
 ## AF-486 — two links that bend at rest go into each other, and the review measures too little
 
