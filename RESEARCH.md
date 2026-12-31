@@ -7802,3 +7802,18 @@ another worktree: a build in worktree B, after a build in A, ended in 0.04 s wit
 B was older. The size check then gave the size of A for B, and it was green. Give each worktree its own
 `CARGO_TARGET_DIR`, or `touch` the `lib.rs` of the workspace crates first. A log with no line `Compiling aitna-core
 (…path…)` is no evidence.
+
+## A sandboxed gate reuses a result only when its inputs are small and complete (2026-12-31)
+
+The Python gate runs as a GIWRI ritual (`tools/ci/python-gate.toml`). A step runs again when a byte of its inputs
+changed. Three things decide what that saves.
+
+- **The inputs must be small.** With the whole repository as the input, each change runs everything. So the step
+  `kernel` copies the Python kernel and the corpus, and the slow suites see that copy alone. A change in Rust, in a golden or
+  in a text gives the same copy, and their results stand. On one machine with four cores: 503 s with an empty store, 3 s
+  with no change, 53 s after a change of a Rust file.
+- **The inputs must be complete, and a green run does not show it.** A suite that searches a folder grades fewer
+  files when the folder is absent. `tools/ci/check_inputs.py` runs the slow suites outside the sandbox, records each file
+  that they open, and fails when the copy lacks one. `build-cache.yml` runs it one time a day.
+- **The sandbox has no `/dev/shm`.** `multiprocessing.Pool` makes a semaphore there and stops with
+  `FileNotFoundError`. `forkmap.fork_map` uses `os.fork` and pipes. A suite of the gate must use it and not a `Pool`.

@@ -81,6 +81,10 @@ picture turns and zooms the model: one finger turns it, and two fingers zoom.
 A model with a `break` gets the slider "pull apart". Its first pieces come from a file, and a change
 breaks the model again in the browser.
 
+A parameter that only chooses a variation is a SEED: each read of it is inside an argument `seed:`
+(`rust/aitna-core/src/seeds.rs`). No value of a seed is more than another, so its control is a whole number with a
+button "Randomize", and not a slider.
+
 The first model of a page is the GLB, with textures. After a change the viewer shows a snapshot
 of the compiler (`shared/three-target.js`), as the editor does: each pattern is a shader, so it is
 sharp at once. When a pattern has no shader, or the browser refuses one, the viewer shows small
@@ -101,6 +105,9 @@ element with `--aitna-ink`, `--aitna-quiet`, `--aitna-line`, `--aitna-ground`, `
 
 ## Limits
 
+- The viewer measures the time between two frames while the picture moves. On a slow machine it draws 75 % or 55 % of the
+  pixels in each direction, and all of them when the picture stands (`ide/shared/pace.js`). A step that does not help goes back.
+- The shadow is drawn again only when a pose or a shape changes, so a model that turns costs one pass over its shapes and not two.
 - The motion is the clip of the GLB, or the same motion of a snapshot, so a clock that changes a material stands still: the glow
   of `solar_concentrator`, `blink` of the crane and `beacon` of the sensor tower.
 - A parameter that a clock drives has no slider. `sensor_tower` has no other parameters.
