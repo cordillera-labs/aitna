@@ -1063,6 +1063,8 @@ fn world_faces(pos: &[Vec3], tris: &[[u32; 3]]) -> Vec<Face> {
 /// intervals with triangles of two meshes. A triangle narrower than `1e-7` of its length shows
 /// nothing, and it has no exact direction in `f64`, so the test drops it.
 fn shared_faces(meshes: &[(&[Vec3], Vec<[u32; 3]>)]) -> Vec<Vec<[u32; 3]>> {
+    // A fixed direction with no meaning of its own: clippy sees Euler's constant in it.
+    #[allow(clippy::approx_constant)]
     const W: Vec3 = [0.739_085_133, 1.202_056_903, 0.577_215_665];
     const S: f64 = 0.915_965_594;
     let mut spans: Vec<(f64, f64, usize, usize)> = Vec::new();

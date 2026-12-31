@@ -185,7 +185,7 @@ pub(crate) fn attach_subject_names(body: &[Stmt]) -> HashMap<usize, String> {
     // Mint `base`, then `base_2`, `base_3`, … skipping every taken name.
     let auto = |taken: &mut std::collections::HashSet<String>, base: &str| -> String {
         // the head can name a variant of a shape (`picks.rs`)
-        let base = crate::picks::plain(base);
+        let base = crate::vocab::plain(base);
         let mut name = base.clone();
         let mut k = 1;
         while taken.contains(&name) {

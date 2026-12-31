@@ -6,6 +6,9 @@ count" are RULED (§1). The two numbers of R1 are RULED: they are two constants 
 This plan is Part 2 of [2026-12-28-engine-ready-export.md](2026-12-28-engine-ready-export.md). The rule that a form
 does not depend on its samples is in [2026-08-01-resolution-invariant-denotation.md](2026-08-01-resolution-invariant-denotation.md).
 
+**Renamed on the same day (RULED).** The user wants two settings: the detail of the geometry and the detail of the textures. So `--quality` is
+`--geometry-detail`, and it is what §1 to §9 say. `--texture-detail` is §10. The sections below keep the word "quality".
+
 ## 1. What is ruled
 
 - The names are `low`, `standard` and `high`, everywhere. `standard` is the default and is today's detail.
@@ -178,3 +181,33 @@ The whole export of one program on a quiet machine with 4 cores, with the DEFAUL
   export. In the browser there is one core, so the second pass adds its whole time there.
 - The test for flicker needs the exact plane of a triangle, which is slow. `review.rs::shared_faces` first drops each triangle whose plane no other part can
   share, with an interval round a number of the plane. On `speedway` this took the test from 21 s to 1 s.
+
+## 10. The detail of the textures
+
+**The rule.** The export measures the loss of each automatic raster of a solid pattern, in steps of 255 in a view where the model is
+1500 pixels long ([2026-12-29-raster-budget.md](2026-12-29-raster-budget.md)). A material takes a larger raster while it loses more than
+the limit. `standard` has the limit 5, as before. `low` and `high` have another limit, and the budget of the file stays.
+
+**`low` needs one more step.** The first size of a raster comes from the texels of one repeat of the pattern, up to 1024 px, and it does not read
+the loss. With a larger limit alone, `low` drops the growth and no more. So `low` also halves the first size, down to 256 px, while the
+loss is inside the limit.
+
+**What it does not change:** a pattern that repeats along a surface (`uv: chart`), whose loss nobody measures, and a picture of the author.
+
+**The limits.** `low` 10, `standard` 5, `high` 2.5: twice and half, as with ε. The budget of the file and the largest side (4096 pixels) are the same
+at each level. A raster that does not fit keeps its size, and the export names it.
+
+**The numbers** (4 cores, the automatic texture size, the geometry at `standard`; file, graphics memory, time):
+
+| model | low | standard | high |
+|---|---|---|---|
+| bombé chest | 4.9 MB, 11 MB, 3.6 s | 11.9 MB, 80 MB, 12.2 s | 15.3 MB, 117 MB, 20.1 s |
+| inlaid table | 6.2 MB, 5 MB, 8.3 s | 12.5 MB, 75 MB, 14.4 s | 13.9 MB, 91 MB, 18.2 s |
+| strike craft, `condition: 1` | 11.1 MB, 3 MB, 7.5 s | 12.6 MB, 32 MB, 9.9 s | the same as `standard` |
+| Stewart platform | 3.2 MB, 7 MB, 3.0 s | 7.0 MB, 43 MB, 5.4 s | 11.3 MB, 64 MB, 8.2 s |
+| glass paperweight | 0.5 MB, 1 MB, 0.2 s | 2.3 MB, 5 MB, 0.6 s | 9.4 MB, 21 MB, 2.4 s |
+| all 378 programs | 298 MB, 429 MB | 365 MB, 1471 MB | 394 MB, 1919 MB |
+
+46 of the 378 programs have a raster of a solid pattern. At `standard` each of the 378 files is the same as before.
+
+**A known waste.** The loss does not know what the eye can see. The paperweight has four times the file at `high` for black felt under glass.
