@@ -8202,6 +8202,6 @@ changes its meaning, because no kind name differs from another one by its case a
 
 Rust now refuses `-> s: ratio in <0, 1>` too, as the reference does.
 
-**Left open.** A DOF with an unknown kind is accepted, although a `param` with one is `E-SORT`. A slide with `velocity` has
-`W-DOF-UNITS`, and a hinge has no message. `loader_arm` and `loader_arm_v2` write `shoulder_angle` as the kind of a hinge. An error
-there refuses programs that are legal today, so it needs a ruling.
+**A DOF with an unknown kind is `E-SORT` too,** as for a `param`, and the message lists the kinds. Before, a slide had only
+`W-DOF-UNITS` and a hinge had no message. `loader_arm` and `loader_arm_v2` wrote the name and the kind in the wrong order,
+`-> angle: shoulder_angle in …`. They have `-> shoulder_angle: angle in …` now, and their GLB files are the same byte for byte.

@@ -6714,6 +6714,8 @@ gives a number to such a param.
 `let tan: Colour = (1, 0.5, 0)` passed, and the value had no check of its sort. `E-SORT` now names the nearest sort. `Colour` gives `Vec3`,
 because the language has no such sort today. A new sort makes its name legal at that time.
 
+The kind of a `param` and the kind of the DOF of a joint follow the same rule (AF-457): `-> s: wibble in 0..1` is `E-SORT`.
+
 ## No file with a value that is no number (2026-12-30)
 
 The export has one guard at its end: each float of an accessor and each number of the JSON chunk is a number that a 32-bit float

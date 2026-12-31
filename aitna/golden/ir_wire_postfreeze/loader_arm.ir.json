@@ -211,8 +211,8 @@
         0.0
       ],
       "cyclic": false,
-      "dof": "angle",
-      "dof_kind": "shoulder_angle",
+      "dof": "shoulder_angle",
+      "dof_kind": "angle",
       "domain": [
         -1.2,
         1.2
@@ -306,8 +306,8 @@
         0.0
       ],
       "cyclic": false,
-      "dof": "angle",
-      "dof_kind": "elbow_angle",
+      "dof": "elbow_angle",
+      "dof_kind": "angle",
       "domain": [
         0.0,
         2.2

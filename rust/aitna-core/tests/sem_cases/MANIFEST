@@ -103,6 +103,8 @@ divisor_zero.aitna E-CONSTR
 dof_domain_of_choices.aitna E-SORT
 dof_driver_names_sibling_dof.aitna E-DOF-DRIVER
 dof_kind_any_case.aitna CLEAN
+dof_kind_unknown.aitna E-SORT
+dof_kind_unknown_hinge.aitna E-SORT
 dof_name_in_a_size.aitna E-DOF-DRIVER
 dof_name_is_the_joint_name.aitna CLEAN
 dof_name_of_the_joint_in_a_size.aitna E-DOF-DRIVER

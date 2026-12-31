@@ -4674,6 +4674,9 @@ dom.span,
             if jkind != "slide" && jkind != "travel" {
                 continue;
             }
+            if dof_kind.as_deref().is_some_and(|k| param_kind_sort_opt(k).is_none()) {
+                continue; // an error of its own (`check_joint`)
+            }
             let (units, kind) = units::decide_units(
                 jkind,
                 dof_kind.as_deref(),
@@ -7547,6 +7550,17 @@ m.span,
                 }
             }
         } else if has_param {
+            if let Some(Dof::Param { name: dof_name, kind: Some(k), .. }) = dof {
+                if kind != "travel" && param_kind_sort_opt(k).is_none() {
+                    self.err(
+                        "E-SORT",
+                        format!(
+                            "joint '{name}': unknown kind '{k}' of the DOF '{dof_name}' \
+                             (angle/ratio/distance/length) (§10)"
+                        ),
+                    );
+                }
+            }
             if let Some(Dof::Param { domain: Some(Domain::Choice(_)), .. }) = dof {
                 self.err(
                     "E-SORT",
@@ -17840,7 +17854,7 @@ mod tests {
         // a typed-but-railless kind (`velocity` is not ratio/distance/length).
         let src = "s = shape {\n  part b = cyl(1, 2)\n  \
                    anchor pin = segment((0,0,0), (1,0,0))\n  \
-                   joint sw = slide b to:pin -> t: velocity in 0..1\n}";
+                   joint sw = slide b to:pin -> t: angle in 0..1\n}";
         assert_eq!(wdofunits(src), vec!["W-DOF-UNITS"]);
     }
 

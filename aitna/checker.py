@@ -1878,6 +1878,8 @@ class Checker:
                 continue
             if st.jkind not in ("slide", "travel"):
                 continue
+            if st.dof_kind and st.dof_kind not in PARAM_KINDS:
+                continue                    # an error of its own (`check_joint`)
             units, kind = _units.decide_units(st.jkind, st.dof_kind, st.dof_expr, sd,
                                              self._outside_kind)
             if kind is None:
@@ -5160,6 +5162,10 @@ class Checker:
             self.bind(st.dof_name, "dof", T(SCALAR))
         else:
             self.bind(st.dof_name, "dof", T(PARAM_KIND_SORT.get(st.dof_kind, SCALAR)))
+            if st.dof_kind and st.dof_kind not in PARAM_KINDS and st.jkind != "travel":
+                self.err("E-SORT",
+                         f"joint '{st.name}': unknown kind '{st.dof_kind}' of the DOF "
+                         f"'{st.dof_name}' (angle/ratio/distance/length) (§10)", st)
             # the DOF domain must be a RANGE (§3.6). Infer it so a non-range operand
             # (a vector, a bare scalar) OR illegal range arithmetic (`d + 1` — R+scalar)
             # is a loud E-SORT here, matching the param-domain path (without this the
