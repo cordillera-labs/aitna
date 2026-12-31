@@ -7090,6 +7090,17 @@ def test_wall_cuts():
                 want = (1.0 - part) * hub + part * tall
                 (PASS if a and b and abs(got - want) < 1e-6 * want else FAIL).append(
                     f"{op}({w}) of the upright edges of {low}: {a}, {b}, volume {got}, want {want}")
+    # two posts of one height: the cuts between them end in a notch of the flat base, and no part of
+    # the base lies double
+    posts = "(cyl(0.1, 0.2) ∪ (cyl(0.1, 0.2) |> move((0.12, 0, 0))))"
+    for op in ("bevel", "round"):
+        bm, ok = build(f"{posts} |> {op}(edges({posts}, direction: (0, 0, 1)), radius: 0.02)")
+        base = [f for f in bm.faces if all(abs(v.co.z + 0.1) < 1e-6 for v in f.verts)]
+        down = sum(f.calc_area() for f in base if f.normal.z < 0.0)
+        up = sum(f.calc_area() for f in base if f.normal.z > 0.0)
+        bm.free()
+        (PASS if ok and down > 0.05 and up < 1e-9 else FAIL).append(
+            f"{op} between two posts: the base has {down} and {up} the other way round, {ok}")
     # two walls that stop at different places on one sharp edge, and two cuts in one face
     for solid, w, want, whole in (
             ("(cyl(0.1087, 0.3225) ∖ (cone(0.1254, 0.2149) |> move((0.0223, -0.006, 0.0451))))",

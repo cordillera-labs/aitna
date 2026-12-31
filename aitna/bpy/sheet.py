@@ -549,8 +549,12 @@ class Offset:
                 continue
             if not before or p is None and q is None:
                 continue
-            if p is None or q is None:           # the old corner stays, and the one edge gets a point
-                split(p or q, p is not None)
+            # The old corner stays where only one wall stops on an edge of this face, and where the
+            # corner is an inside one. Each edge with a stop gets a point.
+            if p is None or q is None or _cross2(sides[i].d, sides[i].next.way(sides[j].d)) < 0.0:
+                for stop, before in ((p, True), (q, False)):
+                    if stop is not None:
+                        split(stop, before)
                 continue
             k, t = i, sides[i].next              # both points in the frame of `j`
             while _key(*sides[k].e) != _key(*p[0]):

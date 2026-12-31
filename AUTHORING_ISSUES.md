@@ -8899,7 +8899,7 @@ middle of the wall. `Sheets` refused such a corner, and the plain cut folded the
 the sharp edge (`sheet.rs::with_chords`), and a flat face ends the cut. The two walls beside one sharp edge can stop at different places on it,
 so each of them has both points. A face across the end of the cut gets a new side from the one stop to the other.
 
-In 600 random solids with a cut of a selection, 405 have the whole width (347 before), and 3 fold a face (34 before). The 3 have OPEN 1.
+In 600 random solids with a cut of a selection, 415 have the whole width (347 before), and 3 fold a face with a message (34 before). The 3 have OPEN 1.
 
 **FIXED: a cut of a selection that folds a face kept its whole width** (2026-12-31). The kernel builds the width that the message named, as it
 does for a cut with no selector. In this program the post is 1.8 mm from the edge of the block. The round had 0.013 with a fold, and it has

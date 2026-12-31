@@ -91,6 +91,26 @@ fn a_cut_that_ends_at_a_sharp_edge_has_its_whole_width() {
     }
 }
 
+/// Two posts of one height: the two cuts between them end at the flat base, in a notch of its
+/// outline. No part of the base lies double.
+#[test]
+fn a_cut_that_ends_in_a_notch_leaves_the_base_flat() {
+    let posts = "(cyl(0.1, 0.2) ∪ (cyl(0.1, 0.2) |> move((0.12, 0, 0))))";
+    for op in ["bevel", "round"] {
+        let (m, said) = build(&format!("{posts} |> {op}(edges({posts}, direction: (0, 0, 1)), radius: 0.02)"));
+        assert!(is_closed(&m) && said.is_empty(), "{op}: {said:?}");
+        let (mut down, mut up) = (0.0, 0.0);
+        for t in &m.tris {
+            let p = t.map(|v| m.pos[v as usize]);
+            if p.iter().all(|p| (p[2] + 0.1).abs() < 1e-6) {
+                let turn = (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[1][1] - p[0][1]) * (p[2][0] - p[0][0]);
+                *if turn > 0.0 { &mut up } else { &mut down } += turn.abs() / 2.0;
+            }
+        }
+        assert!(down > 0.05 && up < 1e-9, "{op}: the base has {down} and {up} the other way round");
+    }
+}
+
 /// A lever: a round hub with a lower bar. The section at z = 0 has the wall of the hub up to
 /// `w` from the seam, and the side of the bar from `w` past it. No triangle in the wall of the
 /// hub looks inward.

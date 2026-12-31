@@ -858,7 +858,7 @@ impl Sheets {
             let (p, q) = (back(sides[i].e), back(sides[j].e));
             let before = sides[i].w == 0.0;
             // where a point lies on the way from the old corner
-            let place = |(e, x): (Edge, Vec3)| {
+            let place = |(e, x): (Edge, Vec3), before: bool| {
                 let n = (0..l).find(|n| key(sides[if before { i + l - n } else { j + n } % l].e) == key(e))?;
                 let k = if before { i + l - n } else { j + n } % l;
                 let x = self.facets[sides[k].facet as usize].flat(x);
@@ -878,8 +878,8 @@ impl Sheets {
                 }
                 // the wall beside this one can stop farther along that edge
                 let Some(other) = (if before { p } else { q }) else { continue };
-                let (k, n, x, t, far) = place(other)?;
-                let own = own.map(place).map_or(Some(None), |o| o.map(Some))?;
+                let (k, n, x, t, far) = place(other, before)?;
+                let own = own.map(|o| place(o, before)).map_or(Some(None), |o| o.map(Some))?;
                 if own.is_none_or(|o| (o.1, o.4 + eps) < (n, far)) {
                     splits.entry(k).or_default().push((t, x, (sides[i].e, before)));
                 }
@@ -888,15 +888,21 @@ impl Sheets {
             if !before {
                 continue;
             }
-            if let (Some(at), None) | (None, Some(at)) = (p, q) {
-                // the old corner stays, and the one edge gets a point
-                let before = p.is_some();
-                let k = (0..l).map(|n| if before { i + l - n } else { j + n } % l).find(|k| key(sides[*k].e) == key(at.0))?;
-                let x = self.facets[sides[k].facet as usize].flat(at.1);
-                splits.entry(k).or_default().push((dot2(sub2(x, sides[k].a), sides[k].d), x, (sides[i].e, before)));
-                continue;
-            }
-            let (Some(p), Some(q)) = (p, q) else { continue };
+            // The old corner stays where only one wall stops on an edge of this face, and where the
+            // corner is an inside one. Each edge with a stop gets a point.
+            let inside = cross2(sides[i].d, sides[i].next.way(sides[j].d)) < 0.0;
+            let (p, q) = match (p, q) {
+                (Some(p), Some(q)) if !inside => (p, q),
+                _ => {
+                    for (stop, before) in [(p, true), (q, false)] {
+                        if let Some(stop) = stop {
+                            let (k, _, x, t, _) = place(stop, before)?;
+                            splits.entry(k).or_default().push((t, x, (sides[i].e, before)));
+                        }
+                    }
+                    continue;
+                }
+            };
             // both points in the frame of `j`
             let old = sides[j].a;
             let (mut k, mut t) = (i, sides[i].next);
