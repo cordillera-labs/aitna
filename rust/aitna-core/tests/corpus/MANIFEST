@@ -365,6 +365,7 @@ eval__programs__shattered_boulder.aitna ACCEPT
 eval__programs__sheared_monolith.aitna ACCEPT
 eval__programs__signal_board.aitna ACCEPT
 eval__programs__signal_stalk.aitna ACCEPT
+eval__programs__slide_out_of_solid.aitna ACCEPT
 eval__programs__slide_probe.aitna ACCEPT
 eval__programs__smoothmin_probe.aitna ACCEPT
 eval__programs__soft_chain_probe.aitna ACCEPT

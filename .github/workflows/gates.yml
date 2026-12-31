@@ -18,8 +18,8 @@ on:
       - 'grammar_freeze/**'
       - 'rust/**'
       - 'tools/**'
-      - 'docs/language/together/**'  # the first program of each page is in the fixed set
-      - 'giwri.toml'                # the folders that the sandbox of the Python gate sees
+      - 'docs/language/together/**'   # their programs are in the fixed set
+      - 'giwri.toml'
       - '.github/workflows/gates.yml'
   workflow_dispatch:
 
