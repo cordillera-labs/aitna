@@ -47,6 +47,10 @@ MACHINES = {
         "source": "aitna/gallery/bombe_chest.aitna", "seconds": 8, "file": {"quality": 60},
         "shot": {"scale": 2.0, "exposure": -0.6, "size": [640, 480], "frames": 80,
                  "camera": {"at": [-3.6, -8.2, 3.9], "look": [0, -0.35, 0.86], "lens": 104}}},
+    "strike-craft": {
+        "source": "aitna/gallery/strike_craft.aitna", "seconds": 8, "file": {"quality": 60},
+        "shot": {"scale": 0.22, "exposure": -0.6, "size": [640, 480], "frames": 80,
+                 "camera": {"at": [6.2, 7.0, 3.6], "look": [0, 0.1, 0.98], "lens": 76}}},
     "hexapod": {
         "source": "aitna/eval/programs/hexapod.aitna", "seconds": 4, "file": SMALL,
         "shot": {"scale": 1.4, "exposure": -0.4, "size": [640, 480], "frames": 60,
@@ -81,6 +85,9 @@ CLOSE = {  # a close view at given params: the source, the params, the studio jo
     "bombe-chest-corner": ("aitna/gallery/bombe_chest.aitna", {"open_top": 0.24, "show": 0}, {
         "fit": False, "scale": 2.0, "size": [960, 645],
         "camera": {"at": [-4.0, -2.9, 2.6], "look": [-0.85, -1.3, 1.45], "lens": 110}}),
+    "strike-craft-hull": ("aitna/gallery/strike_craft.aitna", {"tip_fold": "on_hull"}, {
+        "fit": False, "scale": 0.22, "size": [960, 645],
+        "camera": {"at": [6.2, 6.9, 4.0], "look": [0, 0.3, 0.7], "lens": 94}}),
     "inlaid-table": ("aitna/gallery/inlaid_table.aitna", {}, {
         "fit": False, "scale": 2.0, "size": [960, 800], "exposure": -1.2,
         "camera": {"at": [-2.3, -3.6, 3.5], "look": [0, 0, 0.6], "lens": 76}}),
