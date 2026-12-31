@@ -5564,12 +5564,12 @@ No corpus clip has such a corner, so their files do not change. Three corpus mod
 
 | Model | Phase | More keys everywhere | A key at the corner |
 |---|---|---|---|
-| `hexapod`, 4 s | 3 % of the clip | 385 keys, 1,621.7 kB, error 2.1 % | 100 keys, 1,365.2 kB, 1.3 % |
-| `stewart_platform`, 6 s | 3 % | 576 keys, 6,448.9 kB, 1.4 % | 148 keys, 6,293.1 kB, 0.0 % |
-| `maintenance_gantry`, 12 s | 3 % of the domain | 2,304 keys, 3,658.1 kB, 2.2 % | 300 keys, 3,441.6 kB, 1.2 % |
-| `hexapod` | 25 to 33 % | 97 keys, 1,362.4 kB, 1.0 % | the same |
-| `stewart_platform` | 25 to 33 % | 144 keys, 6,291.6 kB, 0.6 % | the same |
-| `maintenance_gantry` | 25 to 33 % | 288 keys, 3,440.3 kB, 2.1 % | 292 keys, 3,440.8 kB, 0.9 % |
+| `hexapod`, 4 s | 3 % of the clip | 385 keys, 1,698.3 kB, error 2.1 % | 100 keys, 1,441.8 kB, 1.3 % |
+| `stewart_platform`, 6 s | 3 % | 576 keys, 6,783.6 kB, 1.4 % | 148 keys, 6,627.8 kB, 0.0 % |
+| `maintenance_gantry`, 12 s | 3 % of the domain | 2,304 keys, 3,814.6 kB, 2.2 % | 300 keys, 3,598.1 kB, 1.2 % |
+| `hexapod` | 25 to 33 % | 97 keys, 1,439.1 kB, 1.0 % | the same |
+| `stewart_platform` | 25 to 33 % | 144 keys, 6,626.3 kB, 0.6 % | the same |
+| `maintenance_gantry` | 25 to 33 % | 288 keys, 3,596.8 kB, 2.1 % | 292 keys, 3,597.3 kB, 0.9 % |
 
 Not chosen: dense keys for the track of that part alone. The clip then has more than one list of times, and the file is larger.
 
