@@ -291,5 +291,5 @@ jobs:
           path: ide/dist-site
       - name: Test the pages
         run: |
-          (cd ide/site && npm ci)
+          (cd ide && npm ci)        # Playwright is here, not in `ide/site`
           node --test ide/site/pages.test.mjs
