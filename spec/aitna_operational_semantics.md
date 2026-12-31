@@ -1818,16 +1818,14 @@ The place of the mark, `@ (u, v)`, does not depend on the turn (`evaluator._mark
   (2·sagitta + ε) and an engrave cutter protrudes the same, so every boolean
   contact is transversal, never tangent/coplanar-degenerate. ε derives from the
   SINGLE-SOURCE coincidence epsilon (`geo.COINCIDENCE_EPS_FRAC` × the mark's
-  span, plus a depth-relative boolean margin) — the same knob the attach/joint
-  seat lift multiplies by the host extent; every z-fight/tangency defence
-  moves together.
+  span, plus a depth-relative boolean margin). A flush seat takes no such step: a
+  backend shows the two faces of an `attach` in one plane, exactly as the IR has them.
 - *Seats ride the relief*: a face-chart frame sampled AFTER relief is applied —
   an `attach` seat, a joint anchor, `@ center`, a layout/scatter frame — lands
   on the RELIEVED surface: inside an embossed mark's footprint the frame rises
   by its depth, inside an engraved one it sinks, outside it is untouched. So a
   chain attached over a mark stays flush with the geometry the boolean actually
-  produced (nothing buries by the relief height or floats over a recess), and
-  the cosmetic seat lift then propagates down the mount tree as usual. Frames
+  produced (nothing buries by the relief height or floats over a recess). Frames
   sampled DURING part-expression evaluation (before the relief pass) see the
   original surface — which is also why mark charts themselves stay
   original-host. Membership is exact on flat hosts, sagitta-tolerant on curved

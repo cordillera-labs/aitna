@@ -5790,7 +5790,7 @@ def _relief_mesh(ch, mark, depth, kind, base_h=0.0) -> G.MeshData:
     sag = max((R * (1.0 - fmath.cos(math.pi / _HOST_SEG))
                for R in (ru, rv) if R), default=0.0)
     # floor = the shared coincidence epsilon (× the mark's span — the same
-    # single-source knob the attach/joint seat lift uses), plus a depth-relative
+    # single source of the coincidence epsilon), plus a depth-relative
     # transversality margin for the boolean
     sink = 2.0 * sag + max(G.COINCIDENCE_EPS_FRAC * max(w, h), 0.05 * depth)
     # a STACKED mark rides its containers: base_h = the summed height of every

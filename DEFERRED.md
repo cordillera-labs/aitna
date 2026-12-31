@@ -1291,3 +1291,21 @@ mesh does not know that surface. `shade::NormalField` and the exact curves of th
 which shapes get the exact offset, and what the others do.
 
 **Trigger:** AF-306, AF-307 and AF-308 are done. The two messages stay until then.
+
+## An export that sinks a solid which is level with a visible face of its host (2026-12-29)
+
+**Parked. Trigger:** a real model in which a part and its OWN host get a `W-ZFIGHT` row.
+
+The user approved the rule (DECISIONS, "Only a solid that flickers sinks, and only in the export"). It has no
+case today. `W-ZFIGHT` gives 143 pairs of two parts in 361 corpus programs, and none is a guest with its
+host: 125 have no relation, and 18 are two guests of one host. The author gets the row and moves the part.
+
+What the build needs, when the trigger comes:
+
+- **The amount** is 2e-3 of the smaller part, with a floor above the step of float32 at that place. Measured
+  on a plate 0.6 m wide, level with the rim of its recess, seen from 10 m: 1744 wrong pixels when flush, 6
+  at 0.5 mm, 5 at 1 mm. At 30 m: 1047, 1289 and 292.
+- **The direction** is against the normal of the plane that the two faces share.
+- **Each part sinks once, relative to its host.** A part on a joint keeps the inset through its clip. Two flush
+  neighbours in one recess must stay flush to each other, so the amount cannot come from each of them alone.
+- **The export says which part it moved,** and `W-ZFIGHT` stays.
