@@ -120,8 +120,7 @@ jobs:
           restore-keys: giwri-python-gate-
       - name: The Python gate
         if: always()
-        run: >-
-          giwri invoke tools/ci/python-gate.toml --unlinked --entry kernel --entry rest --max-in-flight 4
+        run: python3 tools/ci/python_gate.py
 
   core:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
