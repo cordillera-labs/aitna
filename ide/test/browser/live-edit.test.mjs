@@ -344,7 +344,9 @@ test("a newer edit stops the motion of an older build", { timeout: 240_000 }, as
   assert.equal(r.recs[0].motion_ms, undefined, "the older build finished its motion");
   const last = r.recs[r.recs.length - 1];
   assert.ok(last.motion_ms > 0, "the newer build has a motion");
-  assert.equal(last.core.tracks.joint_rests.alone > 24, true, "one compile for each value");
+  // The joint takes a few compiles of the shape without the grid. The grid takes one for each value.
+  const { calls } = last.core.tracks.stages.find((x) => x.stage === "evaluate");
+  assert.ok(calls > 24, `one compile for each value of the grid, not ${calls} in all`);
 });
 
 test("the motion goes on through an edit that keeps the rig", { timeout: 240_000 }, async (t) => {

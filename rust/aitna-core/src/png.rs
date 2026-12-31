@@ -172,6 +172,11 @@ fn deflate(data: &[u8]) -> Vec<u8> {
             while cand != usize::MAX && cand >= limit && walked < MAX_CHAIN {
                 walked += 1;
                 let max = MAX_MATCH.min(n - i);
+                // A longer match agrees at the byte after the best one so far.
+                if data[cand + best_len] != data[i + best_len] {
+                    cand = prev[cand];
+                    continue;
+                }
                 let mut l = 0;
                 while l < max && data[cand + l] == data[i + l] {
                     l += 1;
