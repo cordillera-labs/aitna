@@ -27,7 +27,7 @@ The language core is **stdlib-only** — no third-party packages, nothing to ins
 python3 -m aitna.tests --no-geo   # THE standard Python gate: run_tests +
                                   # test_eval + test_ir + test_ir_wire +
                                   # import_guard + test_arrange + rigmath +
-                                  # signatures + naming_law + library_compat, one exit code
+                                  # signatures + picks + naming_law + library_compat, one exit code
 python3 -m aitna.tests            # the full matrix — adds the two Blender
                                   # suites (test_geo, test_rig_parity)
 ```
@@ -56,6 +56,14 @@ python3 -m aitna.test_fmath                             # Python must then match
 ```
 
 Never regold it from Python. A disagreement means the Python port drifted.
+
+CI runs the Rust tests with the profile `ci`: it is optimized, and it keeps the
+assertions and the overflow checks of a debug build. A full run of the core tests is
+faster with it, and a run of one test after a small change is faster without it:
+
+```bash
+cd rust && cargo nextest run --cargo-profile ci -p aitna-core   # all, as in CI
+```
 
 The grammar conformance harness pins the frozen grammar (see `spec/GRAMMAR_SPEC.md`).
 Run from the repo root, with the root on the path so the scripts can import `aitna`:
@@ -155,6 +163,7 @@ says how a page is written. After an edit:
 python3 tools/docs/check.py --update   # the index and the signature lines, then the check: 2 s,
                                        # with the release CLI (exit 2 when there is none)
 python3 tools/docs/pictures.py         # the pictures whose program changed; needs Blender
+node ide/tools/sync-docs.mjs           # the copies that the editor and its agent read
 ```
 
 `docs/language/not-written.txt` lists the heads and the codes with no page. It can only get shorter: CI compares it
@@ -167,7 +176,8 @@ cd ide && npm install
 npm test      # pose-conformance: the JS port vs the Python reference
 npm run smoke # end-to-end browser smoke (needs chromium)
 rust/aitna-wasm/build-wasm.sh   # builds the wasm bundle, then runs the size ratchet
-                                # (AITNA_WASM_SIZE_UPDATE=1 records a new size)
+                                # (AITNA_WASM_SIZE_UPDATE=1 records a new size).
+                                # `--viewer` builds the smaller bundle of the demo pages
 ```
 
 ## Three rules worth knowing before you send a patch
@@ -189,7 +199,7 @@ did not run must never read as a check that passed — a silent skip is a false
 green, and a false green is how a real divergence ships.
 
 **The golden files are contracts, not fixtures.** `aitna/golden/rigmath_golden.json`
-is what any port of the rig math (the JS one in `ide/src/pose.mjs`, the planned
+is what any port of the rig math (the JS one in `ide/shared/pose.mjs`, the planned
 Rust/wasm core) must reproduce to 1e-9. `aitna/golden/ir_wire/*.json` pins the
 `aitna_ir` wire format. `aitna/golden/travel_path_premigration.json` holds the
 travel polylines the wire carried at 2.2, and is NEVER regenerated: it is the
@@ -199,6 +209,10 @@ pieces by the canonical law of opsem §3.7.1 and requires bit-equality with it).
 A diff in any of these is a semantic change to a published contract and gets
 reviewed as one — regenerate deliberately (`REGOLD=1`,
 `--update`), never to make a red test go green.
+
+**A new diagnostic code brings its line in the docs.** An author, or an agent, searches for the code that the checker
+printed. The same change adds the code to a page of `docs/language/errors/`: a wrong line, the reason and the repair.
+`python3 tools/docs/check.py` runs that line, and it is red while a code has no page.
 
 **The spec is normative.** `spec/` holds the grammar, the operational semantics,
 and the IR contract. Behaviour changes land in the spec and the conformance
@@ -242,10 +256,11 @@ Every step below exists because skipping it has silently cost us coverage:
    trips `W-NAME-CONST`) over freezing an avoidable diagnostic.
 4b. **Audit the whole surface, not just the frozen tiers**:
    `PYTHONPATH=. AITNA_RUST_BIN=rust/target/release/aitna python3
-   grammar_freeze/diag_surface.py` compares EVERY diagnostic code, counted, over
-   every asset with a registered twin, and exits non-zero on any divergence. Run
-   it after touching either checker — it is the only check that sees a code no
-   manifest happens to mention. (Set `AITNA_RUST_BIN` explicitly: it defaults to
+   grammar_freeze/diag_surface.py` compares EVERY diagnostic, counted, with its line
+   and column, on each `.aitna` file of the repo, and exits non-zero on any divergence.
+   Run it after touching either checker — it is the only check that sees a code or a
+   position that no manifest mentions. `cargo test -p aitna-cli --test
+   diag_surface_gate` runs it too, with three more audits. (Set `AITNA_RUST_BIN` explicitly: it defaults to
    the debug build, which is easy to leave stale.)
 5. **Add the pair to `ASSETS` in `aitna/test_ir_wire_postfreeze.py`, mint with
    `--update`, and assert from `rust/aitna-core/tests/eval_geo.rs`.** New `Geo`
@@ -332,6 +347,24 @@ word of its own has a row in `_COVERAGE_FORMS`.
 
 The nightly workflow runs seeds that the baseline does not hold, and it is
 red for each finding whose key the baseline does not list.
+
+## An instant slider equals the full build
+
+The core gives a program from a slider to the numbers of the viewport (`rust/aitna-core/src/link.rs`).
+The law is: at each value of the slider, these numbers are those of a new build, to 1e-6.
+A param that picks a named number or a named `Vec3` is a slider here too, at each of its options.
+`rust/aitna-wasm/tests/slider_link.rs` holds it. CI runs three examples and 80 random programs. After a
+change to the evaluator, a material, a pattern or a joint, also run every example and 1,200 programs:
+
+```bash
+cd rust && cargo test -p aitna-wasm --release --test slider_link -- --ignored --nocapture
+```
+
+It takes about two minutes after the build. A failure names the slider values and the first number that
+differs. Do not loosen the tolerance: make `link.rs` refuse the operation, or teach it.
+
+`ide/shared/slider-link.mjs` is the twin of `Program::eval`. After a change to an operation, run
+`REGOLD=1 cargo test -p aitna-core --lib link::tests`, and then `npm run test:unit` in `ide/`.
 
 ## The `mesh_equiv` baseline and its tolerances (the ε tier)
 

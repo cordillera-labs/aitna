@@ -646,7 +646,20 @@ def generate_structured(seed: int):
         else:
             lets.append(f"  let {m}: Material = material base_colour:{_rgb(r)} "
                         f"roughness:{_f(r, 0.2, 0.8)} metallic:{_f(r, 0.0, 1.0)}")
-        finishes.append(f"  finish {r.choice(pnames)} with:{m}")
+        # what fills the part. It takes no number of the stream, so no other program changes
+        under = f" inside:{m}" if seed % 3 == 0 else ""
+        own = random.Random(f"{m}{len(pnames)}{lets[-1]}")     # keeps the draws below as they are
+        if len(pnames) > 1 and own.random() < 0.5:      # a list of parts, and of materials
+            some = own.sample(pnames, own.randint(1, min(len(pnames), 4)))
+            if own.random() < 0.6:
+                lets.append(f"  let {m}b: Material = material base_colour:{_rgb(own)}")
+                m = f"[{', '.join(own.choices([m, m + 'b'], k=own.randint(1, 3)))}]"
+                under = under and f" inside:{m}"
+            finishes.append(f"  finish [{', '.join(some)}] with:{m}{under}")
+        else:
+            finishes.append(f"  finish {r.choice(pnames)} with:{m}{under}")
+    if seed % 7 == 0:                                 # the pieces of a part; no number of the stream
+        finishes.append(f"  break {pnames[seed % npart]} with:(fracture count:{2 + seed % 5})")
 
     if r.random() < 0.5:                              # transform-channel animation
         sp = f"spin{u}"
@@ -1209,11 +1222,14 @@ _COVERAGE_FORMS = {
     "selective bevel": r"bevel\(\(?(edges|\(*∂)", "selective round": r"round\(\(?(edges|\(*∂)",
     "faces from": "faces from", "of [cycle]": r"of \[", "binder: index": "index ->",
     "binder: Frame": "Frame ->", "pattern": r"pattern\(", "texture": r"texture\(",
-    "material": r"material\(", "count in <…>": "count in <", "where": r"\n  where ",
+    "material": r"material\(", "count in <…>": "count in <",
+    "Solid in <…>": "Solid in <", "Material in <…>": "Material in <",
+    "Vec3 in <…>": "Vec3 in <", "Shape in <…>": "Shape in <",
+    "a pick by name": r"\(grip: bar", "where": r"\n  where ",
     "import": r"^import ", "port of an instance": r"by: ?foot", "attach": r"\n  attach ",
     "finish": r"\n  finish ", "anchor": r"\n  anchor ", "joint": r"\n  joint ",
     "animate": r"\n  animate ", "emboss": r"\n  emboss ", "engrave": r"\n  engrave ",
-    "fn": r"(^|\n)\s*fn ", "with strut": r"with strut\(",
+    "fn": r"(^|\n)\s*fn ", "fn f(x: S = v)": r"fn \w+\(\w+: \w+ = ", "f, for f()": r"= slab ", "with strut": r"with strut\(",
 }
 COVERAGE_OPS = _vocabulary() | set(_COVERAGE_FORMS)
 

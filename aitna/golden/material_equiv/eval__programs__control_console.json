@@ -8,7 +8,7 @@
         {
           "area": 0.086399995,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "button_plastic",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 1.93645551,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "deck_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

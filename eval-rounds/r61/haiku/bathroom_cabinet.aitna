@@ -1,0 +1,45 @@
+# Materials and functions stand at the top, outside the shape.
+let trunk: Frame = frame(origin: (0, 0.02, -0.03), normal: (1, 0.04, 0.02))
+
+fn wood(trunk: Frame, early: Vec3, late: Vec3): Material = {
+  let wander: Texture = 1.6 * remap(pattern(noise, pitch: 0.09, stretch: 5, frame: trunk), -1, 1)
+  let year: Texture = smoothstep(pattern(rings, pitch: 0.008, frame: trunk, phase: wander), 0.3, 0.95)
+  let fibre: Texture = smoothstep(pattern(noise, pitch: 0.0014, stretch: 30, frame: trunk), 0.42, 0.66)
+  result material(roughness: 0.4 + 0.2 * fibre,
+    base_colour: mix(early, late, mask: 0.8 * year) * (1 - 0.4 * fibre))
+}
+
+let oak: Material = wood(trunk, (0.5, 0.255, 0.105), (0.2, 0.075, 0.028))
+let white_paint: Material = material(base_colour: (0.75, 0.75, 0.72), roughness: 0.5)
+let dark_green_paint: Material = material(base_colour: (0.02, 0.09, 0.03), roughness: 0.35)
+
+bathroom_cabinet = shape {
+  # 1. The knobs: what a user of the design can change.
+  param width: distance in 0.4..0.8 = 0.6
+  param look: Material in <oak, white_paint, dark_green_paint> = oak
+
+  # 2. The sizes that follow from them.
+  let h: distance = 0.7
+  let depth: distance = 0.3
+  let t: distance = 0.018
+  let door_t: distance = 0.018
+  let gap: distance = 0.003
+  let half: distance = width / 2 - t
+
+  # 3. The parts. Each part is drawn with its doors closed.
+  part carcass = box((-width / 2, -depth, 0), (width / 2, 0, h)) ∖ box((-half, -depth + t, t), (half, 0.01, h - t))
+  part shelf = box((-half, -depth + t, h / 2 - 0.006), (half, -0.005, h / 2 + 0.006))
+  part left_door = box((-half + gap, 0, gap), (-gap / 2, door_t, h - gap)) ∪ (sphere(0.012) |> move((-gap / 2 - 0.03, door_t + 0.004, h / 2)))
+  part right_door = box((gap / 2, 0, gap), (half - gap, door_t, h - gap)) ∪ (sphere(0.012) |> move((gap / 2 + 0.03, door_t + 0.004, h / 2)))
+
+  # 4. The motion: each door turns about its outer edge.
+  anchor left_pin = axis(segment((-half + gap, 0, 0), (-half + gap, 0, h)))
+  anchor right_pin = axis(segment((half - gap, 0, h), (half - gap, 0, 0)))
+  joint open_left = hinge left_door to: left_pin -> angle: angle in 0..1.6 rest: 0
+  joint open_right = hinge right_door to: right_pin -> angle: angle in 0..1.6 rest: 0
+  animate open_left pingpong period: 3
+  animate open_right pingpong period: 3
+
+  # 5. The look: one of the three looks for the whole cabinet.
+  finish all with: look
+}

@@ -1,114 +1,16 @@
 /**
- * Source-declared parameter domains -> accessible IDE controls.
- *
- * Keep this module independent of the compiler and renderer. The compiler's
- * evaluated domain and choice_labels are authoritative; this layer only maps
- * them to a UI. In particular, a two-element choice set is NOT a range.
+ * The Variants tab: a control for each parameter that the source declares. What a control needs
+ * comes from `shared/params.js`.
  */
+import {
+  canRandomizeVariant, describeVariant, displayNumber, finite, hueColour, hueStrip, isHue, owns,
+} from "../shared/params.js";
+import { slideTrack } from "../shared/slide.js";
+import { keepPickFocus, pickControl } from "./picks/control.js";
 
-import { slideTrack } from "./slide.js";
-
-const finite = (value) => typeof value === "number" && Number.isFinite(value);
-const owns = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
-const displayNumber = (n) => Number.isInteger(n) ? String(n)
-  : String(Number(n.toPrecision(7)));
-const friendlyName = (name) => name.replace(/_/g, " ").replace(/^./, (s) => s.toUpperCase());
-
-export function describeVariant(name, meta = {}, overrides = {}) {
-  const kind = String(meta.kind || "number").toLowerCase();
-  const integral = ["count", "int", "integer"].includes(kind);
-  const domain = Array.isArray(meta.domain) ? meta.domain.map(Number) : null;
-  // choice_labels is emitted even when every element is null. It preserves
-  // the identity of a two-choice domain, formerly indistinguishable from a range.
-  const labels = Array.isArray(meta.choice_labels) ? meta.choice_labels : null;
-  const isChoice = !!labels || (domain && domain.length !== 2 && domain.length > 0);
-  const hasOverride = owns(overrides, name);
-  let type = integral ? "integer" : "number";
-  let options = [];
-  let min = null, max = null;
-  let error = "";
-
-  if (isChoice) {
-    type = "choice";
-    options = (domain || []).map((value, i) => ({
-      value,
-      label: typeof labels?.[i] === "string" && labels[i].trim()
-        ? labels[i].replace(/_/g, " ") : displayNumber(value),
-    }));
-    if (!options.length || options.some((item) => !finite(item.value)))
-      error = "Choice values are unavailable";
-    else if (labels && labels.length !== options.length)
-      error = "Choice labels do not match declared options";
-  } else if (domain?.length === 2) {
-    [min, max] = domain;
-    type = integral ? "integer-range" : "range";
-    if (!finite(min) || !finite(max) || min > max)
-      error = "Invalid declared range";
-    if (integral) {
-      min = Math.ceil(min);
-      max = Math.floor(max);
-      if (min > max) error = "No integer values in the declared range";
-    }
-  } else if (domain && domain.length) {
-    error = "Unsupported declared domain";
-  }
-
-  // Env semantics: an omitted param default evaluates to zero, even when
-  // zero lies outside the declared domain. Never silently show its minimum
-  // (or the first choice) as though the source had selected that value.
-  const sourceDefault = meta.default == null ? 0 : Number(meta.default);
-  const value = hasOverride ? Number(overrides[name]) : sourceDefault;
-  return {
-    name, title: friendlyName(name), kind, type, min, max, options,
-    value, defaultValue: sourceDefault, hasOverride,
-    error: !finite(value) ? "Current value is not numeric" : error,
-  };
-}
-
-/**
- * Sampling interprets the compiled domain, never source strings. A null result
- * means "no finite varying domain", so unbounded numeric params are untouched.
- * The RNG argument makes boundary behavior testable; ordinary UI calls use
- * Math.random. The seeded sampler of the variation sheet
- * (`sheet/sampler.js`) passes its own numbers.
- */
-export function canRandomizeVariant(variant) {
-  if (variant.error) return false;
-  if (variant.type === "choice")
-    return variant.options.length > 1
-      && variant.options.some((option) => option.value !== variant.options[0].value);
-  if (variant.type === "range")
-    return variant.min < variant.max;
-  if (variant.type === "integer-range")
-    return Number.isSafeInteger(variant.min)
-      && Number.isSafeInteger(variant.max) && variant.min < variant.max;
-  return false;
-}
-
-export function sampleVariant(variant, random = Math.random) {
-  if (!canRandomizeVariant(variant)) return null;
-  // The last choice and integer endpoint are reachable (unlike round(r * n)).
-  const r = Math.min(1 - Number.EPSILON, Math.max(0, random()));
-  if (variant.type === "choice")
-    return variant.options[Math.floor(r * variant.options.length)].value;
-  if (variant.type === "integer-range")
-    return variant.min + Math.floor(r * (variant.max - variant.min + 1));
-  return variant.min + r * (variant.max - variant.min);
-}
-
-/**
- * True for a parameter that is a hue: a ratio with the name `hue` or `…_hue`. The language has
- * no such kind, so the name decides. The corpus uses one colour wheel, from red at 0 round
- * to red at 1, and that is the wheel of `hsl()`.
- */
-export const isHue = ({ name, kind }) => kind === "ratio" && /(^|_)hue$/.test(name);
-
-/** The colour of a hue, as CSS: the pure colour, because the model sets the brightness. */
-export const hueColour = (value) => `hsl(${Math.round(value * 3600) / 10} 92% 50%)`;
-
-/** The colours from `min` to `max`, as a CSS gradient for the track of a slider. */
-export const hueStrip = (min, max) => `linear-gradient(to right, ${
-  Array.from({ length: 13 }, (_, i) => hueColour(min + (max - min) * i / 12)).join()})`;
+export {
+  canRandomizeVariant, describeVariant, hueColour, hueStrip, isHue, sampleVariant, variantParamsOf,
+} from "../shared/params.js";
 
 /** Values that differ from authored defaults: preview changes requiring LOCK IN. */
 export function pendingVariantValues(params = {}, overrides = {}) {
@@ -129,10 +31,14 @@ function element(tag, className, text) {
   return el;
 }
 
-function controlFor(variant, onChange) {
+let ticksMade = 0;
+
+/** The control of one parameter (`describeVariant`). The Variants tab and the versions side by side use it. */
+export function controlFor(variant, onChange, pictures) {
   const { name, type, min, max, value, options } = variant;
   if (variant.error) return element("p", "variant-error", variant.error);
 
+  if (variant.pick) return pickControl(variant, onChange, pictures);
   if (type === "choice") {
     const select = element("select", "variant-select");
     select.dataset.param = name;
@@ -193,7 +99,7 @@ function controlFor(variant, onChange) {
       // Native tick marks: show all for small domains, a bounded subset for
       // large domains. Snapping still uses step=1 regardless of tick density.
       const ticks = element("datalist");
-      const id = `variant-ticks-${name.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+      const id = `variant-ticks-${++ticksMade}`;
       ticks.id = id;
       range.setAttribute("list", id);
       const increment = Math.max(1, Math.ceil((max - min) / 12));
@@ -224,12 +130,23 @@ function controlFor(variant, onChange) {
   return row;
 }
 
+/** Mark the sliders `names`: the model follows them in the next frame (`instant.js`). */
+export function markInstant(container, names) {
+  for (const item of container?.querySelectorAll(".variant-item") ?? []) {
+    const on = names.has(item.dataset.param);
+    item.classList.toggle("is-instant", on);
+    item.querySelector(".variant-title").title = on
+      ? `${item.dataset.param}: the model follows this slider at once` : item.dataset.param;
+  }
+}
+
 /** Render values backed by the IDE's existing paramVals map, not another store. */
 export function renderVariants(container, params, overrides, callbacks, options = {}) {
+  const focusAgain = keepPickFocus(container);
   container.replaceChildren();
   const entries = Object.entries(params || {});
   const lockedNames = options.lockedNames || new Set();
-  const busy = !!options.busy;
+  const busy = !!options.busy || !!options.frozen;      // `frozen`: a text that says why
   const pending = pendingVariantValues(params, overrides);
   const pendingCount = Object.keys(pending).length;
   const head = element("div", "variants-heading");
@@ -270,6 +187,8 @@ export function renderVariants(container, params, overrides, callbacks, options 
   container.append(element("p", "variant-intro",
     "Explore and randomize parameters. Use LOCK IN to save preview values as source defaults."));
 
+  if (options.frozen) container.append(element("p", "variant-frozen", options.frozen));
+
   const commitArea = element("div", "variant-commit-area");
   const status = element("p", pendingCount ? "variant-pending-note" : "variant-saved-note",
     pendingCount ? `${pendingCount} preview change${pendingCount === 1 ? "" : "s"} not in source defaults`
@@ -284,7 +203,7 @@ export function renderVariants(container, params, overrides, callbacks, options 
   const reticle = element("span", "variant-reticle", "⌖");
   reticle.setAttribute("aria-hidden", "true");
   commit.append(reticle, element("span", "variant-lock-in-text", "LOCK IN"));
-  const commitCount = element("span", "variant-lock-in-count", busy ? "COMMITTING…" :
+  const commitCount = element("span", "variant-lock-in-count", options.busy ? "COMMITTING…" :
     pendingCount ? `${pendingCount} DEFAULT${pendingCount === 1 ? "" : "S"}` : "SOURCE IS CURRENT");
   commit.append(commitCount);
   commit.addEventListener("click", callbacks.onLockIn);
@@ -330,12 +249,13 @@ export function renderVariants(container, params, overrides, callbacks, options 
       reset.disabled = false;
       resetOne.disabled = false;
       callbacks.onChange(key, val);
-    });
+    }, options.pictures);
     item.append(control);
-    for (const input of item.querySelectorAll("input, select"))
+    for (const input of item.querySelectorAll("input, select, .pick-option"))
       input.disabled = busy || locked;
     if (variant.type === "integer-range" && !variant.error)
       item.append(element("div", "variant-hint", `Integers · ${displayNumber(variant.min)}–${displayNumber(variant.max)}`));
     container.append(item);
   }
+  focusAgain();
 }

@@ -204,8 +204,10 @@ fn find_stmt_expr<'a>(
     let opt =
         |x: &'a Option<Expr>, path: &mut Vec<&'a Expr>| x.as_ref().is_some_and(|v| expr(v, path));
     match &st.kind {
+        StmtKind::Fn { body, defaults, .. } => {
+            defaults.iter().any(|(_, e)| expr(e, path)) || expr(body, path)
+        }
         StmtKind::Let { value, .. }
-        | StmtKind::Fn { body: value, .. }
         | StmtKind::Where(value)
         | StmtKind::Named { value, .. }
         | StmtKind::Def { value, .. }
@@ -218,9 +220,10 @@ fn find_stmt_expr<'a>(
                 .is_some_and(|d| find_domain(d, lines, src, line, col, path))
                 || opt(default, path)
         }
+        StmtKind::Break { subject, fracture } => expr(subject, path) || expr(fracture, path),
         StmtKind::Finish {
-            subject, material, ..
-        } => expr(subject, path) || opt(material, path),
+            subject, material, inside, ..
+        } => expr(subject, path) || opt(material, path) || opt(inside, path),
         StmtKind::Relief {
             subject,
             depth,
@@ -291,6 +294,7 @@ fn statement_kind_and_name(st: &Stmt) -> (Option<String>, Option<String>) {
         StmtKind::Def { name, .. } => ("expr", Some(name)),
         StmtKind::Emit(_) => ("emit", None),
         StmtKind::Finish { .. } => ("finish", None),
+        StmtKind::Break { .. } => ("break", None),
         StmtKind::Relief { .. } => ("relief", None),
         StmtKind::Attach { .. } => ("attach", None),
         StmtKind::Joint { name, .. } => ("joint", Some(name)),

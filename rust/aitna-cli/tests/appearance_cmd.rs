@@ -26,7 +26,7 @@ unit = shape {
 }
 top = shape {
   part u = unit()
-  part rams = linear(count: 2, gap: 0.5) of { unit() |> move((0, 3, 0)) }
+  part rams = linear(count: 2, offset: (0.5, 0, 0)) of { unit() |> move((0, 3, 0)) }
   finish u.body with: brass
   finish rams.body with: brass
 }
@@ -59,4 +59,44 @@ fn a_coupled_channel_also_animates_a_material() {
     );
     assert_eq!(env["channels"]["coupled"], serde_json::json!(["cycle"]));
     assert_eq!(env["channels"]["material"], serde_json::json!(["cycle"]));
+}
+
+/// AF-454: the slot has the name that the program gives the material. The twin is
+/// `test_the_label_of_a_material` in `aitna/bpy/test_eval.py`.
+#[test]
+fn a_slot_has_the_name_of_the_program() {
+    let env = run(
+        "materials",
+        "label",
+        r#"import std "materials" as metal
+let red: Material = material(base_colour: (1, 0, 0))
+fn steel(r: Ratio): Material = material(metallic: 1, roughness: r)
+fn coat(): Material = { let base: Material = steel(0.2)
+  result base }
+t = shape {
+  let own: Material = material(roughness: 0.2)
+  let second: Material = red
+  let top_wood: Material = metal.oak
+  let tiles: Texture = pattern(noise, pitch: 0.1)
+  part row = linear(count: 12, offset: (0.2, 0, 0)) of { cube(0.1) }
+  part a = cube(0.1) |> move((0, 1, 0))
+  part b = cube(0.1) |> move((0, 2, 0))
+  part c = cube(0.1) |> move((0, 3, 0))
+  finish a with: material(roughness: 0.4) inside: material(density: 500)
+  finish b with: material(name: "Own", roughness: 0.5)
+  finish c with: tiles
+  finish row with: [metal.brushed_steel, metal.oak(trunk: metal.along_z), metal.brass, red, second, own, top_wood,
+    steel(0.3), coat(), material(roughness: 0.6)]
+}
+"#,
+    );
+    let slots = |part: &str| -> Vec<String> {
+        let p = env["parts"].as_array().unwrap().iter().find(|p| p["name"] == part).expect(part);
+        p["slots"].as_array().unwrap().iter().map(|s| s["name"].as_str().unwrap().to_string()).collect()
+    };
+    assert_eq!(slots("a"), ["a_finish"]);
+    assert_eq!(slots("b"), ["Own"]);
+    assert_eq!(slots("c"), ["tiles"]);
+    let row = ["brushed_steel", "oak", "brass", "red", "own", "top_wood", "steel", "coat", "row_finish"];
+    assert_eq!(slots("row"), row, "`second` is `red`");
 }

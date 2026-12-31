@@ -73,7 +73,7 @@ RUST_BIN = os.environ.get('AITNA_RUST_BIN') or \
 # ---------------------------------------------------------------------------
 PROBES = {
     'closure_sort':   's = shape {\n  part pad = cube(1)\n  anchor seat = point((0,0,1))\n'
-                      '  part fam = place(ring(count:4)) of { i: index, f: Frame -> pad @ f }\n}\n',
+                      '  part fam = place(ring(count:4, radius: 1)) of { i: index, f: Frame -> pad @ f }\n}\n',
     'range_domain':   's = shape {\n  param r: ratio in 0..1 = 0.5\n  part b = cube(r)\n}\n',
     'sqrt_sugar':     's = shape {\n  param r: ratio in 0..1 = 0.5\n  part g = box(sqrt(r))\n}\n',
     'sqrt_glyph':     's = shape {\n  param r: ratio in 0..1 = 0.5\n  part g = box(√r)\n}\n',
@@ -96,6 +96,11 @@ PROBES = {
     # `param … = 20%` default, and a `%` on the right of a binary op.
     'ratio_percent':  's = shape {\n  param frac: ratio in 0..1 = 20%\n'
                       '  let w = 0.4 * 32%\n  part b = cube(50%)\n}\n',
+    # an exponent (§1.3): the value is that of the same number with its digits, and a name
+    # that starts with `e` ends the number
+    'exponent':       's = shape {\n  param r: ratio in 0e0..1E0 = 2.5e-1\n  let e5 = 1e+2%\n'
+                      '  let e = [1e-05, .5e1, 12.50E-1, 1e300, 1e-300]\n'
+                      '  part b = cube(1e0) |> rotz(9e1°)\n}\n',
     'attach_flip':    's = shape {\n  part a = cube(1)\n  anchor seat = point((0,0,1))\n  attach a to:seat flip\n}\n',
     'spin_joint':     's = shape {\n  part pad = cube(1)\n  anchor hp = axis(segment((0,0,0),(0,0,1)))\n'
                       '  joint sw = spin pad to:hp -> t: angle in 0..tau\n}\n',
@@ -265,8 +270,11 @@ def enc_ast(n):
                 _ease(getattr(n, 'ease', None)))
     if T == 'ReliefStmt':
         return ('relief', n.kind, enc_ast(n.target), enc_ast(getattr(n, 'depth', None)))
+    if T == 'BreakStmt':
+        return ('break', enc_ast(n.target), enc_ast(n.fracture))
     if T == 'FinishStmt':
-        return ('finish', enc_ast(n.target), enc_ast(n.material), _uv(getattr(n, 'uv', None)))
+        return ('finish', enc_ast(n.target), enc_ast(n.material), _uv(getattr(n, 'uv', None)),
+                enc_ast(n.inside))
     if T == 'WhereStmt':  return ('where', enc_ast(n.expr))
     if T == 'EmitStmt':
         items = [enc_ast(x) for x in getattr(n, 'items', []) or []]
@@ -274,7 +282,8 @@ def enc_ast(n):
             items.append(enc_ast(n.expr))
         return ('emit', tuple(sorted(items, key=repr)))
     if T == 'FnStmt':
-        params = tuple((p, _ann(s)) for (p, s) in (n.params or []))
+        params = tuple((p, _ann(s), *([enc_ast(n.defaults[p])] if p in n.defaults else []))
+                       for (p, s) in (n.params or []))
         return ('fn', n.name, params, _ann(getattr(n, 'ret', None)), enc_ast(n.body))
     if T == 'ImportStmt': return ('import', n.path, n.alias or None)
     if T == 'ShapeDef':   return ('shape', n.name, tuple(enc_ast(s) for s in n.body))
@@ -344,8 +353,11 @@ def enc_peg(t):
         return ('animate', t[1], enc_peg(t[2]), (t[3] or ''), enc_peg(t[4]), enc_peg(t[5]), _peg_ease(t[6]))
     if tag == 'relief':
         return ('relief', t[1], enc_peg(t[2]), enc_peg(t[3]))
+    if tag == 'break':
+        return ('break', enc_peg(t[1]), enc_peg(t[2]))
     if tag == 'finish':
-        return ('finish', enc_peg(t[1]), enc_peg(t[2]), _uv(t[3]) if len(t) > 3 else None)
+        return ('finish', enc_peg(t[1]), enc_peg(t[2]), _uv(t[3]) if len(t) > 3 else None,
+                enc_peg(t[4] if len(t) > 4 else None))
     if tag == 'where':  return ('where', enc_peg(t[1]))
     if tag == 'emit':
         x = t[1]
@@ -360,9 +372,11 @@ def enc_peg(t):
                 items.append(enc_peg(extra))
         return ('emit', tuple(sorted(items, key=repr)))
     if tag == 'fn':
-        params = tuple(_peg_param(pe) for pe in t[2])
+        params = tuple((*_peg_param(pe[:2]), *map(enc_peg, pe[2:])) for pe in t[2])
         ret = t[3] if len(t) > 4 else None       # PEG fn tuple: (fn, name, params[, ret], body)
         return ('fn', t[1], params, ret, enc_peg(t[-1]))
+    # A file-level `name = expr` is ('def', name, expr). It is a `let` with no sort.
+    if tag == 'def':    return ('let', t[1], None, enc_peg(t[-1]))
     if tag == 'import': return ('import', t[1], t[2])
     if tag == 'shape':  return ('shape', t[1], tuple(enc_peg(s) for s in t[2]))
     if tag == 'exprstmt': return ('exprstmt', enc_peg(t[1]))
@@ -472,6 +486,7 @@ def enc_rust(j):
         # RUST fuses part/anchor/surface into a tagged Named stmt
         low = {'Part': 'part', 'Anchor': 'anchor', 'Surface': 'surface'}.get(v['tag'], v['tag'].lower())
         return (low, v['name'], enc_rust(v['value']))
+    if tag == 'Def':    return ('let', v['name'], None, enc_rust(v['value']))   # at file level
     if tag == 'Let':    return ('let', v['name'], _ann(v.get('ann')), enc_rust(v.get('value', v.get('expr'))))
     if tag == 'Joint':
         return ('joint', v['name'], v['kind'], enc_rust(v.get('of')), enc_rust(v.get('on')),
@@ -485,16 +500,20 @@ def enc_rust(j):
                 enc_rust(v.get('period')), enc_rust(v.get('rate')), _rust_ease(v.get('ease')))
     if tag == 'Relief':
         return ('relief', v.get('kind'), enc_rust(v.get('subject', v.get('target'))), enc_rust(v.get('depth')))
+    if tag == 'Break':
+        return ('break', enc_rust(v['subject']), enc_rust(v['fracture']))
     if tag == 'Finish':
         return ('finish', enc_rust(v.get('subject', v.get('target'))), enc_rust(v.get('material')),
-                _uv(v.get('uv')))
+                _uv(v.get('uv')), enc_rust(v.get('inside')))
     if tag == 'Where':  return ('where', enc_rust(v))          # the Where value IS the predicate expr
     if tag == 'Emit':
         ev = enc_rust(v)                                       # v is a List expr (or a single item)
         items = list(ev[1]) if isinstance(ev, tuple) and ev and ev[0] == 'list' else [ev]
         return ('emit', tuple(sorted(items, key=repr)))
     if tag == 'Fn':
-        params = tuple((p[0], _ann(p[1])) if isinstance(p, list) else (p, None) for p in v['params'])
+        dflt = {p: enc_rust(e) for p, e in v.get('defaults', [])}
+        params = tuple((*pair, *([dflt[pair[0]]] if pair[0] in dflt else [])) for pair in (
+            (p[0], _ann(p[1])) if isinstance(p, list) else (p, None) for p in v['params']))
         return ('fn', v['name'], params, _ann(v.get('ret')), enc_rust(v['body']))
     if tag == 'Import': return ('import', v['path'], v.get('alias'))
     if tag == 'Shape':  return ('shape', v['name'], tuple(enc_rust(s) for s in v['body']))
@@ -597,7 +616,7 @@ def diff(a, b, path=()):
 _STRUCT_TAGS = {
     'num', 'name', 'str', 'vec', 'list', 'choice', 'range', 'empty', 'bin', 'pipe',
     'at', 'unary', 'field', 'sub', 'closure', 'block', 'call', 'param', 'part', 'let',
-    'anchor', 'surface', 'joint', 'attach', 'animate', 'relief', 'finish', 'where',
+    'anchor', 'surface', 'joint', 'attach', 'animate', 'relief', 'finish', 'break', 'where',
     'emit', 'fn', 'import', 'shape', 'exprstmt', 'dof',
 }
 

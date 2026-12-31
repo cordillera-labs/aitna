@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { chromium } from "playwright-core";
+import { NO_NETWORK } from "./harness.mjs";
 
 const TOLERANCE = 0.25 / 255;
 
@@ -21,7 +22,7 @@ let page;
 before(async () => {
   browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_PATH || undefined,
-    args: ["--no-sandbox", "--enable-unsafe-swiftshader"],
+    args: ["--no-sandbox", "--enable-unsafe-swiftshader", ...NO_NETWORK],
   });
   page = await browser.newPage();
 });
@@ -48,23 +49,23 @@ function evaluate({ kernels, item, pixel, exact }) {
   gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, `#version 300 es
     precision highp float; precision highp int;
     ${exact ? "#define AITNA_EXACT" : ""}
-    uniform vec3 at[${3 * n}]; uniform float pixel; out vec4 o;
+    uniform vec3 at[${4 * n}]; uniform float pixel; out vec4 o;
     vec3 aitnaWP, aitnaWG; vec2 aitnaWU0, aitnaWU1, aitnaWU2, aitnaWU3;
     ${kernels}
     ${item.glsl}
     void main() {
       aitnaWP = aitnaWG = vec3(pixel); aitnaWU0 = vec2(pixel);
       int i = int(gl_FragCoord.x);
-      vec3 P = at[3 * i], G = at[3 * i + 1]; vec2 U = at[3 * i + 2].xy;
+      vec3 P = at[4 * i], G = at[4 * i + 1], N = at[4 * i + 3]; vec2 U = at[4 * i + 2].xy;
       vec3 base = vec3(-1.0), glow = vec3(0.0); float rough = 0.0, metal = 0.0;
-      aitnaSurface(P, G, U, U, U, U, base, glow, rough, metal);
-      o = vec4(base, aitnaHeight(P, G, U, U, U, U));
+      aitnaSurface(P, G, N, U, U, U, U, base, glow, rough, metal);
+      o = vec4(base, aitnaHeight(P, G, N, U, U, U, U));
     }`));
   gl.linkProgram(prog);
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
   gl.useProgram(prog);
   const loc = (name) => gl.getUniformLocation(prog, name);
-  gl.uniform3fv(loc("at"), item.points.flatMap(([p, g, uv]) => [...p, ...g, ...uv, 0]));
+  gl.uniform3fv(loc("at"), item.points.flatMap(([p, g, uv, face]) => [...p, ...g, ...uv, 0, ...face]));
   gl.uniform4fv(loc("aitnaK"), item.constants.flat());
   gl.uniform1f(loc("pixel"), pixel);
   const tex = gl.createTexture();
@@ -132,12 +133,12 @@ function plane({ kernels, item, cell, parts }) {
     ${item.glsl}
     void main() {
       vec2 at = gl_FragCoord.xy * step_ + 0.013;
-      vec3 P = vec3(0.31 * at.y, at), G = P;
+      vec3 P = vec3(0.31 * at.y, at), G = P, N = vec3(0.0);
       vec2 U = at;
       ${parts > 1 ? "aitnaWP = aitnaWG = vec3(0.0); aitnaWU0 = vec2(0.0);"
     : "aitnaWP = aitnaWG = vec3(step_); aitnaWU0 = vec2(step_);"}
       vec3 base = vec3(0.0), glow = vec3(0.0); float rough = 0.0, metal = 0.0;
-      aitnaSurface(P, G, U, U, U, U, base, glow, rough, metal);
+      aitnaSurface(P, G, N, U, U, U, U, base, glow, rough, metal);
       o = vec4(base, 1.0);
     }`]]) {
     const s = gl.createShader(type);

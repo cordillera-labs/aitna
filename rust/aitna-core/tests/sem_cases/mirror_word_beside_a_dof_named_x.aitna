@@ -1,0 +1,5 @@
+d = shape {
+  part a = cube(0.1)
+  part p = mirror(axis: x) of { cube(0.1) |> move((1, 0, 0)) }
+  joint j = hinge a to:axis(segment((0, 0, 0), (0, 0, 1))) -> x: angle in 0..1 rest: 0
+}

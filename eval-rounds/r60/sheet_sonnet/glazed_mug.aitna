@@ -1,0 +1,35 @@
+# Pottery mug: glazed upper body and handle, bare clay foot.
+glazed_mug = shape {
+  let outer_radius: distance = 0.042
+  let mug_height: distance = 0.096
+  let wall: distance = 0.006
+  let floor_depth: distance = 0.008
+  let glaze_line: distance = mug_height / 3
+
+  # The cavity reaches above the rim, so the mug is open.
+  let blank: Solid = disc(outer_radius) |> extrude(mug_height)
+  let cavity: Solid = disc(outer_radius - wall) |> extrude(mug_height) |> move((0, 0, floor_depth))
+  let body: Solid = (blank ∖ cavity) |> bevel(0.0022, segments: 3)
+
+  # A loop on the +X side. Both ends sit inside the wall, above the glaze line.
+  let handle_rail: Path = catmull([(0.039, 0, 0.078), (0.058, 0, 0.081), (0.069, 0, 0.063), (0.058, 0, 0.045), (0.039, 0, 0.042)])
+  let handle: Solid = sweep(disc(0.0065)) along (handle_rail)
+
+  part clay_foot = body ∩ halfspace(normal: (0, 0, -1), at: (0, 0, glaze_line))
+  part glazed_top = (body ∩ halfspace(normal: (0, 0, 1), at: (0, 0, glaze_line))) ∪ (handle ∖ cavity)
+
+  let speckles: Texture = smoothstep(pattern(noise, pitch: 0.004), 0.57, 0.61)
+  let blue_glaze: Material = material(
+    base_colour: mix((0.02, 0.13, 0.45), (0.003, 0.015, 0.08), mask: speckles),
+    roughness: 0.08,
+    metallic: 0.0)
+  let raw_clay: Material = material(
+    base_colour: mix((0.24, 0.11, 0.045), (0.15, 0.065, 0.027), mask: pattern(noise, pitch: 0.003)),
+    roughness: 0.93,
+    normal: texture(pattern: noise, pitch: 0.0018, range: (0, 0.35)))
+
+  finish clay_foot with: raw_clay
+  finish glazed_top with: blue_glaze
+  # The inside is glazed down to the floor.
+  finish (faces from cavity) with: blue_glaze
+}

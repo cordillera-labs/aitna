@@ -179,26 +179,6 @@ def check_mount(name, src, assertion):
         FAIL.append(f"{name}: raised {type(exc).__name__}: {exc}")
 
 
-def check_lift(name, src, part, expect):
-    """Build, then apply the render-time seat lift, and assert how far `part` moved
-    along +Z (the flush-seat anti-z-fight nudge). `expect` is (lo, hi) the Δz must
-    fall in — the exact seat before the lift is what `build()` alone returns."""
-    try:
-        Rnd.clear_scene()
-        nodes = parse(src)
-        objs, _ = Rnd.build(nodes, {})
-        sd = next(n for n in nodes if n.__class__.__name__ == "ShapeDef")
-        by = {o.name: o for o in objs}
-        z0 = by[part].matrix_world.translation.z
-        Rnd.lift_seated_parts(sd, objs)
-        dz = by[part].matrix_world.translation.z - z0
-        lo, hi = expect
-        (PASS if lo <= dz <= hi else FAIL).append(
-            name if lo <= dz <= hi else f"{name}: Δz={dz:.6f} not in [{lo},{hi}]")
-    except Exception as exc:
-        FAIL.append(f"{name}: raised {type(exc).__name__}: {exc}")
-
-
 def pieces_for(src):
     Rnd.clear_scene()
     nodes = parse(src)
@@ -388,6 +368,14 @@ t = shape {
 """
 
 # --- hidden: a part fully inside another solid
+# AF-429: each vertex of the rod is in one of the two beams, and its middle is in the air.
+HIDDEN_ROD = """
+t = shape {
+  part beams = weld(box((0.05, 0, 0), (0.07, 0.1, 1)), box((-0.07, 0, 0), (-0.05, 0.1, 1)))
+  part rod = box((-0.06, 0.04, 0.4), (0.06, 0.06, 0.42))
+}
+"""
+
 HIDDEN = """
 t = shape {
   part shell = cube(1)
@@ -978,7 +966,7 @@ def test_shading_normals():
 
 def test_smooth_normals_do_not_move_a_box_texture():
     """`_project_by_face` renders a smooth-shaded part with the picture that the flat-shaded
-    part has. The material is an emission, so no shading reaches the pixels. The third
+    part has. The material is an emission, so no shading reaches the pixels. The first
     render omits the repair and must differ, or the test proves nothing."""
     import bpy
     import numpy as np
@@ -1029,9 +1017,9 @@ def test_smooth_normals_do_not_move_a_box_texture():
         twin.attributes.remove(twin.attributes[SH.NORMAL_ATTR])
         twin.polygons.foreach_set("use_smooth", [False] * len(twin.polygons))
         o.data = twin
-        flat = shot()                                    # BOX by the flat normal
-        o.data = sm
         Rnd._project_by_face([o])
+        flat = shot()                                    # by the flat normal
+        o.data = sm
         fixed = shot()
         moved = lambda a: int((np.abs(a - flat).max(axis=1) > 0.02).sum())
         ok = SH.NORMAL_ATTR in o.data.attributes and moved(fixed) == 0 and moved(smooth) > 20
@@ -1103,7 +1091,7 @@ def test_weld_operand_unions():
     # A `weld` that is the operand of a boolean folds its items with `∪`. The
     # concatenation `_join` builds overlaps itself at every seam of a stack, and the
     # EXACT solver collapsed it: the stack below came back as two slabs with a doubled
-    # -Z face in z = 0.28 (RESEARCH, "weld-operand"). Plain `weld` stays a join.
+    # -Z face in z = 0.28 (RESEARCH, "weld-operand"). A `weld` alone is the same union.
     from aitna.parser_postfreeze import parse as _parse
     STACK = ("t = shape {\n  let slab: Solid = box((-1.5, -1.5, 0), (1.5, 1.5, 0.22))\n"
              "  let stack: Solid = weld(linear(count: 4, offset: (0, 0, 0.22)) of { slab })"
@@ -1123,18 +1111,38 @@ def test_weld_operand_unions():
         seams = [p for p in u.data.polygons
                  if abs(p.normal.z) > 0.99 and 0.07 < p.center.z < 0.93
                  and abs(p.center.y) < 1.0]
-        # a plain weld is a concatenation: the three seams keep their doubled faces
+        # a weld alone is a union too: the three seams have no faces
         j_seams = [p for p in j.data.polygons
                    if abs(p.normal.z) > 0.99 and 0.07 < p.center.z < 0.93
                    and abs(p.center.y) < 1.0]
-        if abs(top - 0.94) < 1e-4 and not seams and len(j_seams) == 6:
-            PASS.append("weld operand: a union folds the stack (no seam faces); "
-                        "a bare weld stays a join")
+        if abs(top - 0.94) < 1e-4 and not seams and not j_seams:
+            PASS.append("weld: the stack has no seam faces, as an operand and alone")
         else:
             FAIL.append(f"weld operand: top={top} union_seam_faces={len(seams)} "
-                        f"join_seam_faces={len(j_seams)} (want 0.94, 0, 6)")
+                        f"alone_seam_faces={len(j_seams)} (want 0.94, 0, 0)")
     except Exception as exc:
         FAIL.append(f"weld operand: raised {type(exc).__name__}: {exc}")
+
+
+def test_a_turned_weld_has_no_triangle_outside_its_faces():
+    # The flat tops of the blades of `desk_fan` are in one plane. In a turned frame the EXACT
+    # solver cut them into pieces, and one triangle folded over the edge of its face (RESEARCH,
+    # "Blender can put a triangle outside its face").
+    from aitna.parser_postfreeze import parse as _parse
+    src = open(os.path.join(SKILL, "aitna/eval/programs/desk_fan.aitna")).read()
+    try:
+        Rnd.clear_scene()
+        obj = next(o for o in Rnd.build(_parse(src), {})[0] if o.name.endswith("blades"))
+        me = obj.data
+        me.calc_loop_triangles()
+        area = sum(t.area for t in me.loop_triangles)
+        want = sum(p.area for p in me.polygons)
+        if abs(area - want) < 1e-6 * want:
+            PASS.append("weld: the triangles of a turned weld cover its faces")
+        else:
+            FAIL.append(f"turned weld: triangles {area:.6g} m², faces {want:.6g} m²")
+    except Exception as exc:
+        FAIL.append(f"turned weld: raised {type(exc).__name__}: {exc}")
 
 
 # --- sweep: a non-angle animated channel must honour its declared domain
@@ -1370,7 +1378,7 @@ unit = shape {
 }
 top = shape {
   part u = unit()
-  part rams = linear(count: 2, gap: 0.5) of { unit() |> move((0, 3, 0)) }
+  part rams = linear(count: 2, offset: (0.5, 0, 0)) of { unit() |> move((0, 3, 0)) }
   finish u.body with: brass
   finish rams.body with: brass
 }
@@ -1654,6 +1662,27 @@ t = shape {{
 """
 
 
+PANEL = "cube((0.3, 0.2, 0.02))"
+# AF-479: two parts that touch in a line are in contact. A gap that the meshes cannot show is no gap.
+LINE_CONTACT = (
+    ("a line, at the end of a panel", PANEL, "cyl(0.04, 0.1) |> move((0.19, 0, 0))", True),
+    ("a line, on the other side", PANEL, "cyl(0.04, 0.1) |> move((-0.19, 0, 0))", True),
+    ("a line, on the long side", PANEL, "cyl(0.04, 0.1) |> move((0, 0.14, 0))", True),
+    ("a line, far from the origin", "cube((0.3, 0.2, 0.02)) |> move((3, 0, 0))", "cyl(0.04, 0.1) |> move((3.19, 0, 0))", True),
+    ("a line, in numbers that are exact", "cube((0.5, 0.25, 0.0625))", "cyl(0.125, 0.25) |> move((0.375, 0, 0))", True),
+    ("a cylinder that lies on a plate", "cube((1, 1, 0.1))", "cyl(0.1, 2) |> rotx(90°) |> move((0, 0, 0.15))", True),
+    ("a line with its ends on the face", "cube((0.3, 0.2, 0.2))", "cyl(0.04, 0.1) |> move((0.19, 0, 0))", True),
+    ("an edge on a face", "cube((1, 1, 1))", "cube((0.5, 0.5, 2)) |> rotz(45°) |> move((0.85355339059, 0, 0))", True),
+    ("an overlap of 1e-8", PANEL, "cyl(0.04, 0.1) |> move((0.18999999, 0, 0))", True),
+    ("an overlap of 1e-6", PANEL, "cyl(0.04, 0.1) |> move((0.189999, 0, 0))", True),
+    ("an overlap of 1e-4", PANEL, "cyl(0.04, 0.1) |> move((0.1899, 0, 0))", True),
+    ("a gap of 1e-8", PANEL, "cyl(0.04, 0.1) |> move((0.19000001, 0, 0))", True),
+    ("a gap of 1e-6", PANEL, "cyl(0.04, 0.1) |> move((0.190001, 0, 0))", True),
+    ("a gap of 1e-4", PANEL, "cyl(0.04, 0.1) |> move((0.1901, 0, 0))", False),
+    ("a gap of 5e-4", PANEL, "cyl(0.04, 0.1) |> move((0.1905, 0, 0))", False),
+)
+
+
 def test_contact():
     """Contact is touch or overlap at each size of the model, and a gap is a gap. The Rust
     twins are in `review.rs`."""
@@ -1673,6 +1702,10 @@ def test_contact():
             got = _relations(CONTACT.format(a=a, x=x, k=k))
             (PASS if (("W-FLOAT", ["x"]) in got) == floats else FAIL).append(
                 f"contact: {name} at {k}: {got}")
+    for name, a, x, touch in LINE_CONTACT:
+        got = _relations(f"t = shape {{\n  part a = {a}\n  part x = {x}\n}}\n")
+        want = ["I-LOOSE"] if touch else ["W-FLOAT"]
+        (PASS if [c for c, _ in got] == want else FAIL).append(f"contact: {name}: {got}")
     hinge = ("  joint turn = hinge w to:(axis(segment((0, 0, -1), (0, 0, 0)))) "
              "-> a: angle in 0..1\n")
     for name, joint, want in (("holds the hub, and not the rim", hinge, ["w__rim"]),
@@ -1695,6 +1728,28 @@ def test_overlap_not_asked():
         got = [n["pairs"] for n in Rnd.NOT_RUN if n["reason"] == "tier"]
         (PASS.append if got == ([want] if want else []) else FAIL.append)(
             f"overlap at standard: {name}: {got}")
+    Rnd.NOT_RUN.clear()
+
+
+def test_clash_not_asked():
+    """Below `mechanism`, the review names each range that it does not sweep (AF-432)."""
+    src = """
+t = shape {
+  part post = cube((0.1, 0.1, 0.6)) |> move((0, 0.4, 0.3))
+  part arm = cube((0.7, 0.06, 0.06)) |> move((0.35, 0, 0.3))
+  joint sweep = hinge arm to: (axis(segment((0, 0, 0), (0, 0, 1)))) -> a: angle in 0..1 rest: 0
+%s}
+"""
+    for name, more, tier, want in (
+            ("still, standard", "", "standard", ["tier"]),
+            ("still, animation", "", "animation", ["tier"]),
+            ("still, mechanism", "", "mechanism", []),
+            ("moved, standard", "  animate sweep loop\n", "standard", ["tier"]),
+            ("moved, animation", "  animate sweep loop\n", "animation", [])):
+        Rnd.NOT_RUN.clear()
+        codes_for(src % more, tier)
+        got = [n["reason"] for n in Rnd.NOT_RUN if n["code"] == "W-CLASH"]
+        (PASS if got == want else FAIL).append(f"clash not asked: {name}: {got}")
     Rnd.NOT_RUN.clear()
 
 
@@ -1864,6 +1919,91 @@ def test_mechanism_tier():
           CLASH_LADDER, "animation", absent=("W-CLASH",))
     check("mechanism ladder: the DOMAIN reaches the post — mechanism tier fires",
           CLASH_LADDER, "mechanism", present=("W-CLASH",))
+
+
+# --- AF-422: a turn about a line does not change with the points that the author writes.
+SEAT_LINE = """t = shape {{
+  part hub = cyl(0.02, 0.1) |> move((0, 0, -0.1))
+  part wheel = cyl(0.05, 0.02) |> move(({x}, 0, 0))
+  joint j = hinge wheel to:({to}) -> a: angle in 0..tau rest: 0
+}}"""
+
+
+def test_seat_line():
+    for a, b in (("0", "0.05"), ("0", "1"), ("5", "6"), ("-3", "-3.01")):
+        line = f"axis(segment((0, 0, {a}), (0, 0, {b})))"
+        check(f"seat: a wheel on its line {a}..{b} is silent",
+              SEAT_LINE.format(x=0, to=line), "animation", absent=("W-SEAT",))
+        check(f"seat: a wheel far from its line {a}..{b} fires",
+              SEAT_LINE.format(x=0.5, to=line), "animation", present=("W-SEAT",))
+    check("seat: the normal of a frame names a place",
+          SEAT_LINE.format(x=0, to="pivot((0, 0, 0.5), about: (0, 0, 1)).normal"),
+          "animation", present=("W-SEAT",))
+
+
+# --- AF-423: a `rest:` that puts one part into another is a defect of the still model.
+REST_CLASH = """t = shape {{
+  part post = cube((0.1, 0.1, 0.6)) |> move((0, 0.4, 0.3))
+  part arm = cube((0.7, 0.06, 0.06)) |> move((0.35, 0, 0.3))
+  joint sweep = hinge arm to:(axis(segment((0, 0, 0.3), (0, 0, 1)))) -> b: angle in 0..pi rest: {rest}
+}}"""
+
+
+WHEEL_IN_ROAD = """t = shape {{
+  part road = cube((2, 1, 0.1)) |> move((0, 0, -0.05))
+  part wheel = cyl(0.3, 0.1) |> rotx(pi / 2) |> move((0, 0, 0.35))
+  joint drop = slide wheel to:(axis(segment((0, 0, 0.35), (0, 0, 0)))) -> d: length in 0..0.09 rest: 0.09
+  joint turn = {turn} wheel on drop to:(axis(segment((0, -0.1, 0.35), (0, 0.1, 0.35)))) -> a: angle in 0..tau rest: 1
+  {moves}
+}}"""
+
+
+def test_rest_clash():
+    slides = "animate drop over 0..0.09 pingpong"
+    check("rest pose: a wheel that turns in the road keeps its overlap",
+          WHEEL_IN_ROAD.format(turn="spin", moves=""), "animation", absent=("W-CLASH",))
+    check("rest pose: a still wheel in the road", WHEEL_IN_ROAD.format(turn="hinge", moves=""),
+          "animation", present=("W-CLASH",))
+    check("rest pose: the slide changes the overlap of the wheel",
+          WHEEL_IN_ROAD.format(turn="spin", moves=slides), "animation", present=("W-CLASH",))
+    check("rest pose: the slide can move at the mechanism tier",
+          WHEEL_IN_ROAD.format(turn="spin", moves=""), "mechanism", present=("W-CLASH",))
+    check("rest pose: the arm rests in the post", REST_CLASH.format(rest=1.57),
+          "animation", present=("W-CLASH",))
+    check("rest pose: the arm rests clear of the post", REST_CLASH.format(rest=0.5),
+          "animation", absent=("W-CLASH",))
+    check("rest pose: an overlap as drawn belongs to the seat",
+          REST_CLASH.format(rest=0).replace("(0, 0.4, 0.3)", "(0.4, 0, 0.3)"),
+          "animation", absent=("W-CLASH",))
+    # The bone is an operand of the shin and a part too, so it lies in the shin as drawn.
+    # +Z from its corners runs along the edge where bone and pad meet.
+    check("rest pose: the depth as drawn is right where +Z runs along an edge", """t = shape {
+  part bone = box((0.229, -0.051, 0.04), (0.331, 0.051, 0.4))
+  part shin = bone ∪ box((0.196, -0.12, 0.01), (0.364, 0.12, 0.06))
+  joint knee = hinge shin to:(axis(segment((0.2, 0, 0.4), (0.36, 0, 0.4)))) -> bend: angle in 0..1.2 rest: 0.55
+}""", "animation", absent=("W-CLASH",))
+
+
+# --- AF-419: `animate b` drives the param `b`, and not the joint whose DOF has that name.
+NAME_MIX = """t = shape {{
+  param {param}: angle in 0..tau = 0
+  part post = cube((0.1, 0.1, 0.6)) |> move((0, 0.4, 0.3))
+  part arm = cube((0.7, 0.06, 0.06)) |> move((0.35, 0, 0.3))
+  part tip = cube(0.02) |> rotz({param}) |> move((0, 0, 0.9))
+  joint sweep = hinge arm to:(axis(segment(({x}, 0, 0.3), ({x}, 0, 1)))) -> b: angle in 0..pi rest: 0
+  animate b loop period: 2
+}}"""
+
+
+def test_param_with_the_name_of_a_dof():
+    check("a param with the name of a DOF does not move the joint",
+          NAME_MIX.format(param="b", x=0), "animation", absent=("W-CLASH",))
+    check("with no such param, the line moves the joint",
+          NAME_MIX.format(param="c", x=0), "animation", present=("W-CLASH",))
+    check("a still hinge is no subject of the standard tier",
+          NAME_MIX.format(param="b", x=3), "standard", absent=("W-SEAT",))
+    check("a hinge that its DOF name animates is one",
+          NAME_MIX.format(param="c", x=3), "standard", present=("W-SEAT",))
 
 
 # --- W-SEAT reads the part and its pivot in ONE frame. The forearm turns about a
@@ -2105,7 +2245,7 @@ def test_travel_follows_curve():
 # `phase` (each link cyclic, offset i/n around the loop).
 PULLEY = """
 link = shape {
-  param u: ratio in 0..1 = 0
+  param u: ratio = 0
   let loop: Path = polyline([(0, 0, 0.6), (0.5, 0, 0.6), (0.5, 0, -0.6), (0, 0, -0.6), (0, 0, 0.6)])
   part body = box((-0.05, -0.05, -0.05), (0.05, 0.05, 0.05))
   joint ride = travel body to:loop -> t = u
@@ -2597,7 +2737,7 @@ def test_loft_sheet_and_chart():
             o = build(f"t = shape {{\n  part p = {e}\n  finish p.{side} with: "
                       f"material(base_colour: (1, 0, 0))\n}}")["p"]
             got = [p for p in o.data.polygons
-                   if o.data.materials[p.material_index].name.startswith("aitna_finish")]
+                   if o.data.materials[p.material_index].name.startswith("p_finish")]
             (PASS if got and all(p.normal.dot(want) * sign > 0.999 for p in got)
              and sum(p.area for p in got) > 0.55 else FAIL).append(
                 f"slab side: .{side}, {nm} — {[tuple(p.normal) for p in got][:2]}")
@@ -2924,6 +3064,109 @@ uvpart = shape {
                         f"({wall}, v≈{vmax_expect:.3f}) box_ok={box_ok}")
     except Exception as exc:
         FAIL.append(f"uv:chart: raised {type(exc).__name__}: {exc}")
+
+
+def test_finish_lists_and_whole_charts():
+    # AF-384: a list on a FACE of an array gives each copy its entry, on a plain array (one
+    # mesh, stacked along the normal) and on a rigged one. AF-383: `uv:chart` on a whole box
+    # takes the 2-D reading. AF-382: a face of a mirrored copy knows its outward side. The
+    # Rust twin is `finish.rs::a_list_on_a_face_of_an_array_paints_each_copy`.
+    from aitna.parser_postfreeze import parse as _parse
+    from aitna.bpy import bake as BK
+    src = """
+unit = shape {
+  part body = cube(1)
+  part cap = cube(0.5) |> move((0, 0, 2))
+}
+lists = shape {
+  let r = material(base_colour: (1, 0, 0))
+  let g = material(base_colour: (0, 1, 0))
+  let tiles: Texture = texture(pattern: checker, pitch: 0.1)
+  part plain = linear(count: 5, offset: (0, 0, 2)) of { cube(1) }
+  part bank = linear(count: 3, offset: (4, 0, 0)) of { unit() }
+  part whole = cube(1) |> move((0, 4, 0))
+  part twins = mirror(axis: x) of { cube(1) |> move((2, 8, 0)) }
+  finish (planar(normal: (0, 0, 1)) on plain) with:[r, g]
+  finish (planar(normal: (0, 0, 1)) on bank) with:[r, g]
+  finish (planar(normal: (1, 0, 0)) on bank.body) with:[g, r]
+  finish whole with:tiles uv:chart
+}
+"""
+    try:
+        Rnd.clear_scene()
+        Rnd.BASE_DIR = None
+        Rnd.MAIN_SHAPE = "lists"
+        by = {o.name: o for o in Rnd.build(_parse(src), {})[0]}
+
+        def areas(name):
+            ob, out = by[name], {}
+            for p in ob.data.polygons:
+                m = ob.data.materials[p.material_index].name
+                out[m] = out.get(m, 0.0) + p.area
+            return {k: round(v, 5) for k, v in out.items()}
+        clay, r, g = "aitna_clay", "r", "g"
+        want = {"plain": {clay: 25.0, r: 3.0, g: 2.0},
+                "bank__0__body": {clay: 4.0, r: 1.0, g: 1.0},
+                "bank__1__body": {clay: 4.0, g: 1.0, r: 1.0},
+                "bank__1__cap": {clay: 1.25, g: 0.25},
+                "bank__2__cap": {clay: 1.25, r: 0.25}}
+        bad = {k: areas(k) for k, v in want.items() if areas(k) != v}
+        nodes = by["whole"].data.materials[0].node_tree.nodes
+        tiled = [n for n in nodes if n.type == "TEX_IMAGE" and n.extension == "REPEAT"]
+        me = by["twins"].data
+        co, tex = BK._positions(me)
+        near = {}
+        for e in me.edges:
+            a, b = e.vertices
+            near.setdefault(a, []).append(b)
+            near.setdefault(b, []).append(a)
+        part, inward = {"co": co, "tex": tex, "near": near, "framed": False}, 0
+        for p in me.polygons:
+            vs = list(p.vertices)
+            n = BK._face_normal(tex[vs[:3]], part, vs)
+            # each copy is a cube, so the outward normal points away from its own centre
+            own = [v for v in range(len(co)) if (co[v][0] > 0) == (co[vs[0]][0] > 0)]
+            inward += float(n @ (tex[vs].mean(axis=0) - tex[own].mean(axis=0))) <= 0.0
+        if not bad and tiled and not inward:
+            PASS.append("a list on a face cycles per copy, and uv:chart reaches a whole box")
+        else:
+            FAIL.append(f"finish lists: {bad}, tiled {len(tiled)}, inward normals {inward}")
+    except Exception as exc:
+        FAIL.append(f"finish lists: raised {type(exc).__name__}: {exc}")
+
+
+def test_finish_lists():
+    # AF-396: `finish [a, b, …] with:` finishes each entry, and a list of materials cycles over
+    # the entries. The program and the colours are those of the GLB test,
+    # `realize_glb.rs::a_finish_list_paints_each_entry`.
+    from aitna.parser_postfreeze import parse as _parse
+    rust = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "rust",
+                        "aitna-wasm", "tests", "realize_glb.rs")
+    src = open(rust, encoding="utf-8").read().split('const FINISH_LISTS: &str = r#"')[1].split('"#')[0]
+    want = {**dict(zip(("p0", "p1", "p2", "p3", "p4", "p5"), "abcabc")), "bank": "b", "one": "a",
+            "solo": "b", "f0": "ac", "f1": "bc", "ka__cap": "a", "ka__body": "c", "kb__cap": "a",
+            "kb__body": "c", "keys__0__cap": "a", "keys__1__cap": "a", "keys__2__cap": "a"}
+    try:
+        Rnd.clear_scene()
+        Rnd.BASE_DIR = None
+        Rnd.MAIN_SHAPE = "m"
+        by = {o.name: o for o in Rnd.build(_parse(src), {})[0]}
+
+        def letters(ob):
+            out = set()
+            for i in {p.material_index for p in ob.data.polygons}:
+                nodes = ob.data.materials[i].node_tree.nodes
+                c = next(n for n in nodes if n.type == "BSDF_PRINCIPLED").inputs["Base Color"]
+                c = list(c.default_value)[:3]
+                out.add("-" if c[0] == c[1] else "abc"[c.index(max(c))])
+            return "".join(sorted(out))
+        bad = {k: letters(by[k]) for k, v in want.items() if letters(by[k]) != v}
+        if bad:
+            FAIL.append(f"a finish list paints each entry: {bad}")
+        else:
+            PASS.append("a finish list paints each entry, and materials cycle over the entries")
+    except Exception as exc:
+        FAIL.append(f"a finish list paints each entry: raised {type(exc).__name__}: {exc}")
 
 
 def test_channel_texture():
@@ -3324,7 +3567,8 @@ ringpart = shape {
 
 def test_uv_projection_modes():
     # `uv:generated` and `uv:triplanar` on an IMAGE material: generated samples the
-    # image FLAT, triplanar samples BOX with a blend, box samples BOX with none. A
+    # image FLAT, triplanar samples BOX with a blend, box samples FLAT through the
+    # coordinate of the side that the face is on (`_project_by_face`). A
     # procedural material keeps one `box` material in every mode (it samples one 3-D
     # field), which `_projection_mode` encodes and `finish.rs::projection_mode` mirrors.
     from aitna.parser_postfreeze import parse as _parse
@@ -3349,11 +3593,12 @@ def test_uv_projection_modes():
             for m in o.data.materials:
                 for n in (m.node_tree.nodes if m else []):
                     if n.type == "TEX_IMAGE":
-                        got[o.name] = (n.projection, round(n.projection_blend, 3))
-        want = {"a": ("BOX", 0.0), "b": ("FLAT", 0.0),
-                "c": ("BOX", round(Rnd.TRIPLANAR_BLEND, 3))}
+                        by_face = n.inputs["Vector"].links[0].from_node.type == "COMBXYZ"
+                        got[o.name] = (n.projection, round(n.projection_blend, 3), by_face)
+        want = {"a": ("FLAT", 0.0, True), "b": ("FLAT", 0.0, False),
+                "c": ("BOX", round(Rnd.TRIPLANAR_BLEND, 3), False)}
         if all(got.get(k) == v for k, v in want.items()):
-            PASS.append("uv projection modes: box BOX, generated FLAT, triplanar blended BOX")
+            PASS.append("uv projection modes: box by face, generated FLAT, triplanar blended BOX")
         else:
             FAIL.append(f"uv projection modes: got {got}, want {want}")
     except Exception as exc:
@@ -6280,7 +6525,7 @@ bad = shape {
 
 def test_material_name_slot():
     # E7 P1 C7: a `material name:"…"` finish names the bpy material (→ the GLB slot) so
-    # a runtime palette inherits by name; an anonymous finish keeps the default name.
+    # a runtime palette inherits by name; a material with no `name:` has the name of its `let`.
     from aitna.parser_postfreeze import parse as _parse
     src = ('mn = shape {\n  part hull = cube(1)\n  part lamp = sphere(0.3) |> move((0, 0, 0.9))\n  let steel: Material = material(name: "FrostWhite", base_colour: (0.55, 0.58, 0.62), metallic: 1)\n  let plain: Material = material(base_colour: (0.2, 0.2, 0.2))\n  finish hull with:steel\n  finish lamp with:plain\n}')
     try:
@@ -6293,7 +6538,7 @@ def test_material_name_slot():
         anon = by["lamp"].data.materials[0].name
         # Blender may suffix a duplicate name with .001 — match the stem.
         named_ok = named.split(".")[0] == "FrostWhite"
-        anon_ok = anon.split(".")[0] == "aitna_finish"
+        anon_ok = anon.split(".")[0] == "plain"
         if named_ok and anon_ok:
             PASS.append("materials: name: carries onto the bpy/GLB material slot")
         else:
@@ -6863,6 +7108,12 @@ def test_edge_selectors():
              (f"holed |> bevel({rim('holed')}, radius: 0.057)", 0.057 ** 2 / 2 * 0.68),
              ("stepped |> bevel(∂ (planar(normal: (0, 0, 1)) on stepped), radius: 0.05)",
               4 * 0.05 ** 2 / 2 * 0.4 - 4 * 0.05 ** 3 / 3)]
+    # AF-393: the round rim of the bore is one edge, so no filter of a direction takes a piece
+    # of it. It takes the four edges of the block, and the cut has the width of the text.
+    rows += [(f"holed |> bevel(edges(holed, direction: {d}), radius: 0.02)", 4 * 0.0002 * size)
+             for d, size in (("(1, 0, 0)", 0.68), ("(0, 1, 0)", 0.4), ("(0, 0, 1)", 0.7))]
+    rows += [("holed |> bevel(edges(holed, normal: (1, 0, 0)), radius: 0.02)",
+              2 * 0.0002 * (0.4 + 0.7) - 4 * 0.02 ** 3 / 3)]
     for part, removed in rows:
         got = volume(part.split(" |> bevel")[0]) - volume(part)
         (PASS if abs(got - removed) < 2e-6 else FAIL).append(
@@ -6884,6 +7135,35 @@ def test_edge_selectors():
                        cut)
         (PASS if len(got) == (fits is not None) and all(fits in m for m in got) else FAIL).append(
             f"{cut}: the review says that {fits} fits: {got}")
+    # W-CUT-WIDE on a face with one outline (AF-312): the corner of a low bar is 0.0009 from the
+    # end of a facet of the hub. The two repairs of the message are silent.
+    each = ("(cyl(0.1, 0.2) |> round(0.01)) ∪ "
+            "(cube((0.3, 0.05, 0.12)) |> round(0.01) |> move((0.15, 0, 0)))")
+    for h, cut, fold in ((0.12, "round(0.01)", True), (0.12, "round(0.00091)", True),
+                         (0.12, "round(0.00089)", False), (0.2, "round(0.01)", False),
+                         (None, "move((0, 0, 0))", False)):
+        got = advisory("W-CUT-WIDE", each if h is None else
+                       f"cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, {h})) |> move((0.15, 0, 0)))", cut)
+        (PASS if len(got) == fold and all(
+            "corner at (0.0968, " in m and "room for 0.000899" in m for m in got) else FAIL).append(
+            f"a bar {h} high, {cut}: the review says {got}")
+    # W-CUT-NARROW: the width that is built, and where the limit is (AF-393)
+    slab, kernel = "cube((1, 1, 0.06))", "The kernel causes"
+    edge = "the edge at (-0.5, -0.5, 0) is only 0.06000 long"
+    handle = "cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.2)) |> move((0.15, 0, 0)))"
+    notch = "cyl(0.1, 0.2) ∖ (cube((0.3, 0.05, 0.4)) |> move((0.15, 0.003, 0)))"
+    pipes = "cyl(0.1, 0.3) ∪ (cyl(0.05, 0.4) |> rotx(pi / 2))"
+    for s, cut, built, facet in ((slab, "bevel(0.05)", "0.03000", False),
+                                 (slab, "bevel(0.0305)", None, False),
+                                 ("cyl(0.1, 1)", "round(0.15)", "0.09978", False),
+                                 (handle, "bevel(0.01)", None, False),  # it passes the facet
+                                 (notch, "bevel(0.01)", None, False),
+                                 (pipes, "round(0.01)", "0.000432", True)):
+        got = advisory("W-CUT-NARROW", s, cut)
+        (PASS if len(got) == (built is not None)
+         and all(built in m and facet == (kernel in m) and (s == slab) == (edge in m)
+                 for m in got) else FAIL).append(
+            f"{s} {cut}: the review says that it is built {built}: {got}")
     # W-CUT-MISS: two cuts in a chain whose edges meet, and two whose edges do not (AF-219)
     for b, c, want in (("(1, 0, 0)", "(0, -1, 0)", True), ("(0, 0, -1)", "(0, 1, 0)", False)):
         got = advisory("W-CUT-MISS", "cube(1)",
@@ -7056,6 +7336,8 @@ def main():
     test_bridge()
     test_surface_offset()
     test_uv_chart()
+    test_finish_lists_and_whole_charts()
+    test_finish_lists()
     test_channel_texture()
     test_pattern_nodes()
     test_flush_decal()
@@ -7108,10 +7390,14 @@ def main():
     test_many_pieces()
     test_contact()
     test_overlap_not_asked()
+    test_clash_not_asked()
     test_clash_baseline()
     test_detach()
     test_mechanism_tier()
     test_seat_zero_dof()
+    test_param_with_the_name_of_a_dof()
+    test_seat_line()
+    test_rest_clash()
     test_instanced_idle_channel()
     test_export_once_clip()
     test_polygon_realizes()
@@ -7121,6 +7407,7 @@ def main():
     test_smoothmin_bulges()
     test_weld_coplanarity()
     test_weld_operand_unions()
+    test_a_turned_weld_has_no_triangle_outside_its_faces()
     test_sweep_respects_distance_domain()
     check("zfight fires on flush exposed coincidence", ZF_DECAL, "standard",
           present=["W-ZFIGHT"])
@@ -7164,6 +7451,8 @@ def main():
                              CARRY_WIDE_TOP, "standard")
     check("hidden fires for an enclosed part (intensive)", HIDDEN, "intensive",
           present=["I-HIDDEN"])
+    check("hidden silent for a rod between two beams of one part", HIDDEN_ROD,
+          "intensive", absent=["I-HIDDEN"])
     check("hidden not flagged in standard tier", HIDDEN, "standard",
           absent=["I-HIDDEN"])
     check("empty fires when a boolean annihilates a part", EMPTY_ANNIH, "standard",
@@ -7235,67 +7524,6 @@ def main():
           SEAM_LARGE_TOUCH, "intensive", absent=["I-SEAM"])
     check("seam catches a wider hand-slop gap (6% of face, inside the 6.5% band)",
           SEAM_WIDER, "intensive", present=["I-SEAM"])
-    # --- seat lift (anti-z-fight): a flush attach is nudged +n̂ at render/export time
-    LIFT_FLUSH = """
-t = shape {
-  part plate = cube((1, 1, 0.1))
-  part decal = box((-0.2, -0.2, 0), (0.2, 0.2, 0.02))
-  attach decal to:((planar(normal: (0, 0, 1)) on plate) @ (0.5, 0.5))
-}
-"""
-    check_lift("seat lift: flush decal nudged +Z by 5e-4 (host max extent 1.0)",
-               LIFT_FLUSH, "decal", (4.9e-4, 5.1e-4))
-    # scale-invariant: the SAME seat on a ×1000 grid lifts ×1000
-    LIFT_LARGE = """
-t = shape {
-  part plate = cube((1000, 1000, 100))
-  part decal = box((-200, -200, 0), (200, 200, 20))
-  attach decal to:((planar(normal: (0, 0, 1)) on plate) @ (0.5, 0.5))
-}
-"""
-    check_lift("seat lift: scale-invariant — ×1000 grid lifts by 0.5",
-               LIFT_LARGE, "decal", (0.49, 0.51))
-    # a deeply embedded part (not a flush face coincidence) is NOT lifted
-    LIFT_EMBED = """
-t = shape {
-  part plate = cube((1, 1, 0.1))
-  part chip = cube((0.4, 0.4, 0.4))
-  attach chip to:((planar(normal: (0, 0, 1)) on plate) @ (0.5, 0.5))
-}
-"""
-    check_lift("seat lift: an embedded/penetrating part is left alone",
-               LIFT_EMBED, "chip", (-1e-9, 1e-9))
-    # PROPAGATION: a flush chain base<-plate<-decal — each rides its ancestors' lift
-    # PLUS its own, so separations stay clean. plate own = 5e-4*2 = 1e-3; decal own =
-    # 5e-4*1 = 5e-4, riding plate's 1e-3 → total 1.5e-3.
-    LIFT_CHAIN = """
-t = shape {
-  part base = cube((2, 2, 0.2))
-  part plate = box((-0.5, -0.5, 0), (0.5, 0.5, 0.1))
-  attach plate to:((planar(normal: (0, 0, 1)) on base) @ (0.5, 0.5))
-  part decal = box((-0.2, -0.2, 0), (0.2, 0.2, 0.02))
-  attach decal to:((planar(normal: (0, 0, 1)) on plate) @ (0.5, 0.5))
-}
-"""
-    check_lift("seat lift: chain — plate lifts by its own 1e-3", LIFT_CHAIN, "plate",
-               (0.99e-3, 1.01e-3))
-    check_lift("seat lift: chain — decal rides plate + its own (1.5e-3)", LIFT_CHAIN,
-               "decal", (1.49e-3, 1.51e-3))
-    # a jointed arm on a base that is itself flush-attached to a ground slab inherits
-    # the base's lift (own lift 0 — a pivot mate isn't a flush seat).
-    LIFT_JOINTED = """
-t = shape {
-  part ground = cube((3, 3, 0.2))
-  part base = box((-0.4, -0.4, 0), (0.4, 0.4, 0.3))
-  attach base to:((planar(normal: (0, 0, 1)) on ground) @ (0.5, 0.5))
-  part arm = box((-0.05, -0.05, 0), (0.05, 0.05, 0.8)) |> move((0, 0, 0.3))
-  anchor ax = axis(segment((-0.1, 0, 0.3), (0.1, 0, 0.3)))
-  joint swing = hinge arm to:ax -> a: angle in -1..1 rest: 0
-}
-"""
-    check_lift("seat lift: a jointed arm rides its lifted base (1.5e-3)", LIFT_JOINTED,
-               "arm", (1.49e-3, 1.51e-3))
-
     # --- surface mounting (§3.8): the realized MESH is seated on the chart -------
     import math as _m
     # grid on a cylinder wall — every mounted bead's vertices hug radius ≈ 1.0

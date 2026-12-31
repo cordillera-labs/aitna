@@ -235,6 +235,26 @@ continuous parameter is named and not counted. With a `where` in the file or in 
 says "Up to", and a parameter that only a joint reads is a pose, so it is left out. The number counts
 settings: two of them can look the same.
 
+### A parameter that picks a named thing
+
+`param handle: Solid in <knob, lever> = knob` is a row of tiles, one for each option. A
+`Material` or a `Vec3` shows a coloured square, a `Solid` or a `Shape` a small picture. The
+row is a radio group: one tab stop, the arrow keys, Home and End. Its value is the NAME of
+the option everywhere: in the build, in a share link, in LOCK IN and in the agent's tools.
+`src/picks/` holds the code.
+
+- **The pictures** are made when the editor is idle, in workers of their own, and a new
+  build stops them. `pick_preview_source` gives the program that shows one option. The
+  cache key is that program and its imports, so another edit makes no picture again. Each
+  picture has its own framing: it shows the form and not the size. A material with a
+  pattern shows a close view of a ball.
+- **An option that does not build** keeps its name. Its tile shows `!`, and its title the reason.
+- **A saved value that is no option** (an old share link holds a number, or the source has
+  a new name for the option) goes alone, and the other values stay. A banner names the
+  parameter, the old value and the names to choose from.
+- **The review** builds the model again for each other option (`review_options`), after the
+  review of the model on screen. Its rows then join the review pills.
+
 The dice buttons use fresh randomness. The seeded sampler is the variation sheet,
 below. A saved-variant gallery and constraint-aware exploration
 (`agent-plans/2026-08-18-parameter-space-sampling.md`) are not built.
@@ -246,6 +266,10 @@ design. All the cells share one camera, fitted to all the models together, so a 
 difference stays visible. The camera looks from the side that the live viewport
 shows. Each cell shows its model in the rest pose.
 
+- **Options** is the first mode of a design whose parameters pick named things. Cell 1 is
+  the current model. Each other option of each pick then has one cell, one pick at a time,
+  with the other parameters as they are, to 48 cells. No mode builds the product of all the
+  picks: the other modes sample the numbers and hold the picks.
 - **Random** gives each unlocked parameter a random value from its domain.
   **Extremes** moves one parameter at a time to each end of its domain. With more
   parameters than cells, the sheet states how many it shows, and a new seed picks
@@ -286,6 +310,90 @@ The agent has the same sheet: `sample_sheet` builds it in the tab and answers on
 image and one text row for each cell. `set_params` sets preview values. Neither
 tool edits the source or moves a parameter that the user locked.
 
+## The history
+
+The **History** tab shows the versions of the open design as a tree of pictures. A **checkpoint** is a
+full card. The small edits between two checkpoints are one slim row, for example "4 · agent, 2 · you".
+A click on the row shows them as small cards, and a second click closes it. The current version, the
+end of a branch and a small edit where a branch starts always have a card. A click on a card
+shows a version in the viewport and changes nothing. **Continue from here** goes to it, and
+the next edit makes a new branch there. No version is ever changed or deleted by an edit.
+An old version can hold a value that its param does not accept now. It keeps its text and its values, the
+status shows the error, and a reset of the value repairs it.
+`Ctrl+Z` stays the undo of the text.
+
+A version holds the program, the imported workspace files, the values of the sliders, who
+made it, a label and a time. A camera, a selection and a joint pose are not part of it.
+
+**What makes a version.** One action makes one version, and only when its program compiles.
+`src/history/recorder.js` holds the rule. `touch(kind, key)` in `main.js` reports each action.
+
+| Action | When the version is made |
+|---|---|
+| typing, text undo and redo, a quick fix | 1.5 s after the last edit, with the pointer up |
+| a drag on a number in the program | when the button goes up |
+| a slider, a field or a choice of the Variants tab | 0.6 s after the last change of that slider, with the pointer up |
+| randomize, reset, a cell of the sheet, LOCK IN | at once; a slider that waits is a version before it |
+| the gizmo, a nudge, a paint, a rewrite | at once; a name and its paint are one version |
+| a tool call of an agent that changes the design | at once |
+| a new design, a file that a person opens | the first version, or a version when the file replaces a design |
+| a first look at an old design or an example | the first version, before any edit |
+| a text that another tab wrote | when this browser opens the design again |
+
+**What makes a checkpoint.**
+
+- The first version.
+- The end of a request to the agent of the panel, also when it stopped or failed. The last version of
+  the agent becomes the checkpoint. Its name is the start of the request, and the panel shows the full
+  request below the tree. A request that changed nothing makes no checkpoint.
+- An outside agent (WebMCP) never says that its request ends. It can call `save_checkpoint` with a
+  name. Without that call, a silence of 8 s makes the checkpoint, and its name says what changed.
+- A person names or stars a version, or presses **Save checkpoint** (`K` on a card).
+
+A person can edit during a request. Those edits are versions of the person in the same line. An
+edit of the agent waits until the person lets go of a number or a slider.
+
+**A drag is one edit.** The model follows a drag on a number, a slider or the gizmo. The undo list, the
+history and the storage get only the value at the release. `Esc` during the drag returns the first
+value. A drag that ends where it began changes nothing. The undo list holds the text only: the way
+back from a slider is the history.
+
+- **A program with an error** makes no version. The workspace keeps its text. When a person
+  continues from another version, the text stays beside the version that it came from, and
+  **Bring back the unfinished text** returns it.
+- **An example** opens as it was made. Its versions go on in the user's own copy.
+- **A shared design** keeps its versions in the tab until "save a copy".
+- **Deleting a design** deletes its history too, and the question says so.
+- **Two tabs** on one design make two branches. Each version names its own parent.
+- **Full storage**: the panel says so. The new versions stay in the tab, and the next write
+  stores them. The editor drops its pictures first.
+- **Export → with history** writes one file, and **open** reads it as a new design. The
+  contract of that file is [HISTORY_FORMAT.md](HISTORY_FORMAT.md).
+
+From the keyboard: the arrow keys move, `Enter` looks, `Esc` goes back, `S` stars, `N`
+names, `K` saves a checkpoint, `A` archives, and `C` compares.
+
+**Side by side** shows the ends of the branches beside each other, at most four, as live models. **Compare**
+opens the same dialog with two versions, and adds the values and the program lines that differ. One camera
+holds all the models: a drag on one turns all of them. Each model has its name, its state and **Continue from
+here**. A click on a model looks at that version. A model whose agent works follows it to its newest version.
+
+Each model has the controls of the Variants tab. First come the values that differ between the versions, and
+**All values** shows the rest. A change moves its own model only, and the camera stays (**Reset the view** fits it
+again). A model that became larger than its cell gets a **Fit** button, which moves the camera back for all of them. When
+no value differs, one line says so and the models have the room. When the hand rests, the change is a small edit of the person on the line of THAT version. The design on
+screen changes only when the model is the current version. A change in the model of a working agent starts a
+line of the person there, and the agent goes on from its own version. A parameter that is locked in the
+Variants tab is locked here too.
+
+**Play** moves all the models with one clock, so two versions of one design are always at the same phase. A channel
+that changes a shape, a material or a light does not play here. The ⚡ sliders of the Variants tab, which need no
+build, are not instant here: each change of a model side by side is a build.
+
+The pictures come from the engine of the variation sheet, with one build worker. The editor
+draws them only for cards near the screen, when no edit and no build runs, and it stops
+at the first edit. They are a cache of at most 40 MB.
+
 ## The chat agent
 
 The chat tab drives the editor with a model that the visitor connects. The loop
@@ -301,6 +409,34 @@ editor works without a model.
 The key is in memory only. The browser stores it only when the visitor selects
 "remember this key". A key goes only to the provider that it came with. No share
 link and no export holds it.
+
+**A person and an agent can edit at the same time.** `get_source` gives a `revision` with the text, and
+each tool that writes the text (`set_source`, `edit_source`, `apply_rewrite`) names the revision that its
+change starts from. When the text changed since then, the editor writes nothing. The answer holds the
+present text and what changed, and the agent applies its change again. The rule is the same for an
+agent of the browser (WebMCP), and between two agents. `src/agent/revisions.js` holds it. `set_params`
+changes only the values that it names, and its result states the value that it replaced (`was`).
+
+**One idea or several.** One request edits the design on screen. A request for several ideas ("show me three ways
+to …") starts one agent for each idea, each on a branch of its own. The agent of the chat decides that with one tool
+(`start_ideas`), and it gives each idea a name and a short text. The numbers **1 2 3 4** beside the send button start
+the ideas with no question to the model. At most four agents work at one time, and the spend limit holds for the
+chat and all of them together.
+
+The chat shows ONE card for the group, with a place for each idea from the first moment: its name, its state in
+words, a stop button, and its picture when it is ready. Each idea shows as soon as it is ready, in its own place. An
+agent that failed or was stopped keeps its place and says why. **Compare** opens all the ideas side by side, also
+while some of them work. **Continue from here** goes to an idea. When the chat is closed, a count over the
+viewport says how many agents work, and a short notice tells of each one that ends. After a reload the card
+shows the ideas that were ready, and an agent that worked is "stopped: the page was loaded again".
+`src/agent/ideas.js` holds the rules, and `src/agent/ideas-card.js` the card.
+
+**Agents on branches** (`../agent-plans/2026-12-30-parallel-agents.md`). Such an agent works on a
+branch of its own: `src/agent/session.js` holds its text, its values, its versions and its cancel, and
+`src/agent/sessions.js` runs several at one time. The design on screen does not change. The tree shows each one
+as a translucent card with its last picture, what it does now, and a stop button. At the end its last good version is a
+checkpoint. `src/agent/pool.js` gives the workers: at most half of the cores, and never more than 3, for the
+agents, the variation sheet and the pictures of the history together.
 
 **The OpenRouter sign-in** is OAuth with PKCE (`src/agent/openrouter.js`). The page
 goes to `openrouter.ai/auth` and comes back with a code. It removes the code from
@@ -357,6 +493,50 @@ clip. The line under it states the count for the open design, from the core that
 writes the file. The browser remembers the choice. The live view does not read it.
 The export runs on a worker of its own, so the view stays usable during a long one.
 
+The button does not merge: its file has a node for each copy, as `aitna export glb --merge none`. The merge
+is in the command only (`rust/aitna-wasm/src/realize/draws.rs`).
+
+A design with a `break` gives a second file, `NAME.pieces.glb`, as `aitna export glb` does. A browser may ask
+once if the page can save more than one file.
+
+## The pieces of a `break`
+
+A design with a `break` shows the slider `pieces` in the viewport. At 0 the model is whole. As the value goes up, each piece
+moves from the middle of its break, along the line to its own centre. The slider belongs to the view: it changes no
+program and no export, and the history does not record it.
+
+`shared/explosion.js` holds all of it. The pieces come from the file that the export writes (`pieces_glb_with_overlays`), on a worker
+of their own. The work starts when a build is complete and the author does nothing, so the first pull finds them.
+An edit stops it. While the pieces are apart, the old ones stay on screen until the new ones are ready. A fast
+slider of a param shows the pieces of some of its values on the way, and then those of the last one.
+
+The pieces ride on the first part of the break, so a joint and the clock move them. A click on a piece selects the
+part that it comes from.
+
+## The x-ray view
+
+The button with the hand opens a cut through the model. The bar has the shape (a plane or a corner), the direction, the
+position, the ghost of the removed side, and `whole`: with it on, a click on a part keeps that part whole. The cut face
+shows the material that fills the part. The cut belongs to the view: it changes no program and no export.
+
+`src/xray.js` holds all of it, and it loads when the tool opens for the first time. The kernel says which parts are
+closed. An open part shows no cut face. The method and its limits are in
+[the plan](../agent-plans/2026-12-30-xray-view.md).
+
+## Pictures and films
+
+The export menu saves what the viewport shows, with the cut of the x-ray if it is on.
+
+| Button | File |
+|---|---|
+| `screenshot .png` | one picture. `no background` gives the model alone, and glass and a ghost stay translucent |
+| `capture .gif` | one cycle of the animation, 24 frames, at most 480 px |
+| `motion .webm` | one cycle of the animation, 30 frames for each second, at most 30 s |
+| `x-ray .webm` | the cut moves from the outside to its place and back, in 4 s; a channel that plays goes on |
+
+`src/film.js` encodes a film frame by frame, so a slow machine gives the same film as a fast one. It needs
+WebCodecs, and a browser without it says so.
+
 ## Share by URL
 
 `share` computes a link that carries the whole design: source, camera pose,
@@ -391,6 +571,16 @@ check-examples` fails when a copy has drifted from the corpus.
 
 The set is PROVISIONAL — plan Q4 in
 `agent-plans/2026-08-08-static-serverless-ide.md` is unruled.
+
+## The controls over the viewport
+
+One grid (`#view-over` in `src/style.css`) places the texts and the card of the channels, so no two of them
+overlap at any width. In a narrow viewport the card goes below the selection. The card shows only what the model has:
+its channels, its variants, its joints. A model with none of them has no card. The **?** beside "channels" tells how they move.
+
+The first view of a design holds the whole model in the part of the viewport that no control covers
+(`src/view/free-area.js`). When a panel opens or closes, the view does the same again, until the person moves the
+camera. After that it stays where the person put it, also when another design opens.
 
 ## The direct viewport
 
@@ -429,8 +619,9 @@ their times. It fails when the model covers fewer than 1000 pixels of a view. `t
   rebuilds the controls and pose data, plus a **geometry hash**.
 - Hash changed → wasm `realize_glb_with_overlays` rebuilds the meshes in the
   browser. Hash unchanged (param defaults, `animate` lines, joint exprs,
-  comments) → **nothing rebuilds** — E-ANIM guarantees animated params never
-  change meshes, so posing is entirely client-side.
+  comments) → **nothing rebuilds**: joints and moving parts pose in the
+  client. A channel that changes the shape of a part (`tracks.rebuild`) builds
+  the model again at 8 Hz.
 - With a service present, a build the wasm realizer refuses falls back to
   `/api/glb` (the warm Blender worker). With no service it does not: the
   refusal is stated in the build pill instead.
@@ -459,8 +650,8 @@ whole run. A newer build stops a review that still runs.
   up ALL their stamps. Press-and-drag horizontally on any number to scrub it
   (step = the literal's own decimal precision, Shift = 10x finer); the source
   updates live and the model follows through the normal compile loop.
-  The Rust probe is parse-only, so it works with no service. Scrubbing is a
-  plain text edit through the normal compile loop.
+  The Rust probe is parse-only, so it works with no service. The drag is one
+  text edit, made when the button goes up; `Esc` returns the first number.
 - **Structure tree**: the left pane's bottom bar toggles source and tree views
   independently (either or both, VS-Code style). The tree is the AUTHORED
   structure (the `outline` wasm export, parse-only, so it needs no service):
@@ -468,7 +659,7 @@ whole run. A newer build stops a review that still runs.
   mirrored assembly is one `mirror ×2` node nesting its sub-shape once, never
   per-stamp copies. Clicking a node selects the first stamp in the scene and
   jumps/highlights the authored statement; scene selection highlights back.
-- **Posing** runs in `src/pose.mjs` — the JS port of `aitna/rigmath.py`,
+- **Posing** runs in `shared/pose.mjs` — the JS port of `aitna/rigmath.py`,
   conformance-tested against `aitna/golden/rigmath_golden.json`
   (`npm test`). Coupled drivers (a param feeding joint DOF expressions)
   interpolate the DOF tables the wasm `channel_tracks` export bakes — the port
@@ -480,12 +671,25 @@ whole run. A newer build stops a review that still runs.
 
 ## Layout
 
+- `shared/` — what the editor and the embeddable viewer both use ([shared/README.md](shared/README.md)).
+- `site/` and `src/view/` — the demo pages and the viewer `<aitna-view>` ([site/README.md](site/README.md)).
 - `src/main.js` — app: editor (CodeMirror 6), viewport (three), controls.
 - `src/core-worker.js` — the wasm boundary, in a Web Worker. Two instances: the
   compile worker and the build worker. A variation sheet starts more, for itself.
 - `src/sheet/` — the variation sheet: `sampler.js` (pure: a seed to values),
   `engine.js` (the workers), `render-worker.js` (the images), `panel.js` (the view)
   and `agent.js` (the agent's tools).
+- `src/history/` — the history. Pure, with no DOM and no storage: `changes.js` (labels and
+  differences), `tree.js` (walks and places), `recorder.js` (what makes a version) and
+  `file.js` (the file). `history.js` is the API that each view reads, over the one-function
+  storage interface of `store.js`. `panel.js`, `compare.js` and `pictures.js` are the views.
+  `line-edit.js` (pure) makes the small edits of a model that stands beside others.
+  The cases of the pure modules are JSON files in `test/fixtures/history/`.
+- `src/view/live-views.js` — several live models on ONE canvas, under one camera. The page has one more
+  WebGL context for all of them, and equal parts are shared. It draws only the cells that changed. When a turn is slow
+  it draws fewer pixels, and it draws sharp again at the end of the turn. The viewport stands still
+  behind the dialog. `shared/clip.js` (pure) gives the place of each part at a time of the one clock, and
+  `shared/cell-stage.js` holds the light, the ground and the framing, which the pictures use too.
 - `src/workspace.js` — the browser-storage seam for designs.
 - `src/share.js` — share-by-URL encode/decode (deflate-raw + base64url); plain
   JS over Web Streams, so it runs unchanged under node
@@ -493,7 +697,7 @@ whole run. A newer build stops a review that still runs.
 - `src/examples/` — the bundled showcase, copied by `tools/sync-examples.mjs`.
 - `src/docs/` — the two bundled reference documents, copied by
   `tools/sync-docs.mjs`, lazy-loaded per tab (`import.meta.glob`, not eager).
-- `src/pose.mjs` — pose engine (rigmath port; keep in lockstep, run `npm test`).
+- `shared/pose.mjs` — pose engine (rigmath port; keep in lockstep, run `npm test`).
 - `src/lang.js` — Aitna CodeMirror language (keep word sets in sync with
   `aitna/vocab.py` / the cheatsheet).
 - `test/pose-conformance.mjs` — golden-vector conformance (node, no browser).

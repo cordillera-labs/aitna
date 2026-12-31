@@ -92,7 +92,9 @@ def motion(r: random.Random) -> tuple[str, list]:
         axes = {"rotx": (1, 0, 0), "roty": (0, 1, 0), "rotz": (0, 0, 1)}
         kind = r.choice(["move", "move", *axes, "rotate", "about"])
         if kind == "move":
-            step, m = f"move({d})", _shift(d)
+            # `-v` is `v * -1`: some motions write the vector with a prefix minus
+            minus = f"-{tuple(-c for c in d)}" if d[0] < 0 else d
+            step, m = f"move({minus})", _shift(d)
         elif kind == "rotate":
             v = r.choice([(1, 1, 0), (0, 1, 2), (1, -1, 1)])
             step, m = f"rotate({a}, {v})", _turn(v, a)
@@ -454,14 +456,14 @@ def programs(case, seed: int) -> tuple[str, str, list]:
 # ------------------------------------------------------------------------------ the kernels
 def python_wire(src: str, path: str) -> dict | str:
     """The wire, or the first error or skip as text."""
-    from aitna import ir as IR
+    from aitna import ir as IR, picks
     from aitna.checker import check_text
     from aitna.parser_postfreeze import parse
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
         bad = [d for d in check_text(src, "law").diagnostics if d.severity == "error"]
         if bad:
             return f"the checker refuses it: {bad[0].code} {bad[0].msg}"
-        nodes = parse(src)
+        nodes = picks.program(parse(src), os.path.dirname(path))
         try:
             asset = IR.compile_ir(nodes[-1], {}, program=nodes, base_dir=os.path.dirname(path),
                                   source="law", source_root=None)

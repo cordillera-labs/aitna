@@ -12,6 +12,14 @@
       "code": "I-LOOSE",
       "parts": [
         "bore_pins",
+        "outer_studs"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "bore_pins",
         "wall"
       ],
       "suppressed": false
@@ -68,45 +76,102 @@
       "code": "W-OVERLAP",
       "pairs": [
         [
-          "wall",
-          "inner_studs",
-          0.0199959
-        ],
-        [
           "inner_studs",
           "bore_pins",
-          0.016377
-        ],
-        [
-          "wall",
-          "bore_pins",
-          0.0128064
-        ],
-        [
-          "outer_studs",
-          "default_studs",
-          0.00889996
-        ],
-        [
-          "wall",
-          "default_studs",
-          0.00317131
-        ],
-        [
-          "wall",
-          "outer_studs",
-          0.00156123
-        ],
-        [
-          "inner_studs",
-          "default_studs",
-          0.000314199
+          0.016376987078815148
         ]
       ],
       "parts": [
         "bore_pins",
+        "inner_studs"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wall",
+          "bore_pins",
+          0.012806353396393284
+        ]
+      ],
+      "parts": [
+        "bore_pins",
+        "wall"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "inner_studs",
+          "default_studs",
+          0.0003141992929060735
+        ]
+      ],
+      "parts": [
         "default_studs",
+        "inner_studs"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "outer_studs",
+          "default_studs",
+          0.008899962545287325
+        ]
+      ],
+      "parts": [
+        "default_studs",
+        "outer_studs"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wall",
+          "default_studs",
+          0.003171312503359514
+        ]
+      ],
+      "parts": [
+        "default_studs",
+        "wall"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wall",
+          "inner_studs",
+          0.01999592047495186
+        ]
+      ],
+      "parts": [
         "inner_studs",
+        "wall"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wall",
+          "outer_studs",
+          0.0015612289332762423
+        ]
+      ],
+      "parts": [
         "outer_studs",
         "wall"
       ],

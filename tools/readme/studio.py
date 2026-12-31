@@ -8,8 +8,12 @@ JOBS.json is a list of jobs. A job is one GLB in one theme:
 With `frames`, the job plays the first animation of the GLB as n pictures, and
 `out` holds a `{}` for the number. `from` and `step` select a part of the n.
 `sink` lowers the model and the floor, so that the top of a tall model gets the light.
-`fit` stands any model in the middle, and sets its scale and the lens to fill the picture.
+`fit` stands any model in the middle, and sets its scale and the lens to fill the picture, in every pose of a loop.
 `front`, with `fit`, turns the front of the model (+Y) to the camera.
+`apart` moves each piece of a `.pieces.glb` from the middle, by this share of its distance to it.
+`motion` is a JSON file with the place of each piece in each step, as `drop/drop.gd` writes it: the
+job draws the steps that `picks` names.
+`floor` is the grey of the backdrop, in place of that of the theme.
 `part` is the fraction of the animation to play, for a model that repeats sooner.
 """
 import json
@@ -54,7 +58,7 @@ def softbox(name, at, look, size, watts, skip=None, only=None):
         ob.light_linking.receiver_collection = lit
 
 
-def studio(theme, sink=0):
+def studio(theme, sink=0, floor=None):
     look = THEMES[theme]
     # a floor that curves up into a wall behind the car (+Y is away from the camera)
     rows = [(-30, 0)] + [(9 + 5 * math.sin(a), 5 - 5 * math.cos(a))
@@ -66,7 +70,7 @@ def studio(theme, sink=0):
     mesh.polygons.foreach_set("use_smooth", [True] * len(faces))
     ob = bpy.data.objects.new("backdrop", mesh)
     ob.location.z = -sink
-    ob.data.materials.append(plain("backdrop", look["floor"], look["rough"]))
+    ob.data.materials.append(plain("backdrop", (floor,) * 3 if floor else look["floor"], look["rough"]))
     bpy.context.collection.objects.link(ob)
     world = bpy.context.scene.world or bpy.data.worlds.new("world")
     bpy.context.scene.world = world
@@ -111,15 +115,27 @@ def camera(spec):
     bpy.context.scene.camera = ob
 
 
-def points():
-    return [ob.matrix_world @ v.co for ob in bpy.context.scene.objects
-            if ob.type == "MESH" and ob.name != "backdrop" for v in ob.data.vertices]
+def clip():
+    """The first and the last frame of the animation."""
+    return [f(a.frame_range[i] for a in bpy.data.actions) for i, f in ((0, min), (1, max))]
+
+
+def points(job):
+    """The vertices of the model: at rest, or in 12 poses of the loop that the job plays."""
+    poses, out = 12 if job.get("frames") and bpy.data.actions else 1, []
+    for k in range(poses):
+        if poses > 1:
+            first, last = clip()
+            bpy.context.scene.frame_set(int(first + (last - first) * job.get("part", 1) * k / poses))
+        bpy.context.view_layer.update()
+        out += [ob.matrix_world @ v.co for ob in bpy.context.scene.objects
+                if ob.type == "MESH" and ob.name != "backdrop" for v in ob.data.vertices]
+    return out
 
 
 def fit(job):
     """Give the model a size of about 4 units on the floor at the origin, and aim at it."""
-    bpy.context.view_layer.update()
-    spots = points()
+    spots = points(job)
     low, high = (Vector([f(p[i] for p in spots) for i in range(3)]) for f in (min, max))
     scale = 5.2 / (high - low).length
     root = bpy.data.objects.new("root", None)
@@ -135,12 +151,32 @@ def fit(job):
     job["camera"] = {**job["camera"], "look": middle, "at": middle + Vector(job["camera"]["at"])}
 
 
-def zoom():
+def zoom(job):
     """Set the lens so that the model fills 88 % of the picture."""
     scene = bpy.context.scene
-    bpy.context.view_layer.update()
-    seen = [world_to_camera_view(scene, scene.camera, p) for p in points()]
+    seen = [world_to_camera_view(scene, scene.camera, p) for p in points(job)]
     scene.camera.data.lens *= 0.44 / max(max(abs(p.x - 0.5), abs(p.y - 0.5)) for p in seen)
+
+
+def apart(share):
+    tops = [ob for ob in bpy.context.scene.objects if ob.parent is None]
+    middle = sum((ob.location for ob in tops), Vector()) / len(tops)
+    for ob in tops:
+        ob.location += (ob.location - middle) * share
+
+
+def moving(job):
+    """Draw the steps of a motion that a physics engine wrote. Its up is +Y; here it is +Z."""
+    motion = json.load(open(job["motion"]))
+    root = bpy.data.objects["root"]
+    root.location.z, root.rotation_euler.z = 0, math.pi  # the front of the model (+Y) to the camera
+    for i, step in job["picks"][job.get("from", 0)::job.get("step", 1)]:
+        for name, (x, y, z, a, b, c, w) in motion[step].items():
+            ob = bpy.data.objects[name]
+            ob.rotation_mode = "QUATERNION"
+            ob.location, ob.rotation_quaternion = (x, -z, y), (w, a, -c, b)
+        bpy.context.scene.render.filepath = job["out"].format(f"{i:03d}")
+        bpy.ops.render.render(write_still=True)
 
 
 def sharp_pixels(glb):
@@ -160,6 +196,8 @@ def render(job):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=job["glb"])
     sharp_pixels(job["glb"])
+    if job.get("apart"):
+        apart(job["apart"])
     if job.get("fit"):
         fit(job)
     if job.get("scale", 1) != 1:
@@ -173,11 +211,14 @@ def render(job):
         root.location.z = -job.get("sink", 0) - min(
             (ob.matrix_world @ Vector(c)).z for ob in bpy.context.scene.objects if ob.type == "MESH"
             for c in ob.bound_box)
-    studio(job["theme"], job.get("sink", 0))
+    studio(job["theme"], job.get("sink", 0), job.get("floor"))
     camera(job["camera"])
     settings(job)
     if job.get("fit"):
-        zoom()
+        zoom(job)
+    if job.get("motion"):
+        moving(job)
+        return
     scene = bpy.context.scene
     n = job.get("frames")
     if not n:
@@ -185,7 +226,7 @@ def render(job):
         bpy.ops.render.render(write_still=True)
         return
     # the frames are the loop: the last one is the step before the first
-    first, last = (f(a.frame_range[i] for a in bpy.data.actions) for i, f in ((0, min), (1, max)))
+    first, last = clip()
     for i in range(job["from"], n, job["step"]):
         at = first + (last - first) * job.get("part", 1) * i / n
         scene.frame_set(int(at), subframe=at % 1)

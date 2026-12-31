@@ -30,14 +30,17 @@ def _manifests(files):
     engine's view of the rig (§4.10)."""
     from .parser_postfreeze import parse
     from . import ast as A
+    from . import picks
     from .bpy.evaluator import build_manifest
     out = []
     for f in files:
         with open(f) as fh:
             nodes = parse(fh.read())
         bdir = os.path.dirname(os.path.abspath(f))
+        shapes = [n.name for n in nodes if isinstance(n, A.ShapeDef)]
+        nodes = picks.program(nodes, bdir)
         for n in nodes:
-            if isinstance(n, A.ShapeDef):
+            if isinstance(n, A.ShapeDef) and n.name in shapes:
                 out.append(build_manifest(n, {}, program=nodes, base_dir=bdir))
     return out
 
@@ -47,14 +50,17 @@ def _asset_irs(files):
     format) for every shape — the compiler's public boundary (aitna/ir.py)."""
     from .parser_postfreeze import parse
     from . import ast as A
+    from . import picks
     from . import ir
     out = []
     for f in files:
         with open(f) as fh:
             nodes = parse(fh.read())
         bdir = os.path.dirname(os.path.abspath(f))
+        shapes = [n.name for n in nodes if isinstance(n, A.ShapeDef)]
+        nodes = picks.program(nodes, bdir)
         for n in nodes:
-            if isinstance(n, A.ShapeDef):
+            if isinstance(n, A.ShapeDef) and n.name in shapes:
                 out.append(ir.asset_to_json(
                     ir.compile_ir(n, {}, program=nodes, base_dir=bdir, source=f)))
     return out

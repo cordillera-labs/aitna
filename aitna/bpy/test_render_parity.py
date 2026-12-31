@@ -21,9 +21,10 @@ two whose GLB has a defect outside textures (`hazard_bollard`: a `finish … wit
 revolve the importer culls; TECH_DEBT has both), plus `rp_plain`, the untextured
 scene check, `tread_plate` (a plate with five cuts: the texture-space map through
 the EXACT boolean), `rp_chart_seams` (a random pattern under `uv:chart` on a tall wall),
-`rp_bump_large` (the strength of `normal:` on a 1.2 m part), `rp_framed` (`frame:`) and
+`rp_bump_large` (the strength of `normal:` on a 1.2 m part), `rp_framed` (`frame:`),
 `rp_sheet_tiles` (a `pitch:` pattern under `uv:chart` on a loft, a sweep, a revolve and a
-flat face).
+flat face), `rp_decal_on_pattern` (a decal on a face with a pattern) and `rp_picture_sides`
+(a letter on each side of a box).
 """
 import os
 import sys
@@ -52,11 +53,28 @@ SLICE = [
     os.path.join(TOOLS, "rp_bump_large.aitna"),
     os.path.join(TOOLS, "rp_framed.aitna"),
     os.path.join(TOOLS, "rp_sheet_tiles.aitna"),
+    os.path.join(TOOLS, "rp_decal_on_pattern.aitna"),
+    os.path.join(TOOLS, "rp_picture_sides.aitna"),
 ] + [os.path.join(PROGRAMS, f"{n}.aitna") for n in (
     "tex_patterns_probe", "tex_ring_probe", "brushed_steel_panel", "camo_supply_crate",
     "checker_tile_floor", "chipped_fire_extinguisher", "grimy_workbench",
     "rusty_water_tank", "rusty_water_tank_v2", "woodland_camo_jerrycan",
     "worn_tool_chest")] + [os.path.join(GALLERY, "tread_plate.aitna")]
+
+# The seconds of the assets that take more than one minute in CI (2026-12-31). The others take
+# about 40. `share` reads it, so that no part holds two of the slowest. A wrong number costs time only.
+SECONDS = {"chipped_fire_extinguisher": 203, "tex_ring_probe": 104, "tread_plate": 87,
+           "rp_box_patterns": 74, "rusty_water_tank": 70, "rusty_water_tank_v2": 61}
+
+
+def share(paths, part, parts):
+    """The part number `part` (from 1) of `parts`: the slowest asset first, each to the part with the least work."""
+    cost = {p: SECONDS.get(os.path.splitext(os.path.basename(p))[0], 40) for p in paths}
+    bins = [[] for _ in range(parts)]
+    for p in sorted(paths, key=lambda p: (-cost[p], p)):
+        min(bins, key=lambda b: sum(cost[q] for q in b)).append(p)
+    return bins[part - 1]
+
 
 # The gate's render: smaller and with fewer EEVEE samples than the measurement
 # (`tools/render_parity.py`, 1024 px and 64 samples), to fit in the test matrix on
@@ -92,7 +110,7 @@ def _binary():
 
 def _args():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    o = {"only": None, "keep": None, "res": str(RES), "samples": str(SAMPLES)}
+    o = {"only": None, "keep": None, "res": str(RES), "samples": str(SAMPLES), "part": "1/1"}
     i = 0
     while i < len(argv):
         k = argv[i].lstrip("-")
@@ -117,7 +135,9 @@ def main():
     out = o["keep"] or tempfile.mkdtemp(prefix="aitna_render_parity_")
     os.makedirs(out, exist_ok=True)
     rows = []
-    for path in SLICE:
+    # `--part 2/3`: the second of three runs that share the slice.
+    part, parts = map(int, o["part"].split("/"))
+    for path in share(SLICE, part, parts):
         name = os.path.splitext(os.path.basename(path))[0]
         if o["only"] and o["only"] not in name:
             continue
@@ -133,7 +153,9 @@ def main():
         # One rule gives the layout of an atlas to both (`atlas::Atlas::grown`, `bake.auto_layout`).
         # At two sizes a hard edge has two blurs, and ΔE00 then measures the size.
         ours, theirs = P.atlas_sizes(P.RD.BAKE_ATLASES), P.atlas_sizes(atlases)
-        if ours != theirs:
+        # A face with a decal and a texture has an atlas of its own in the GLB alone: Blender
+        # mixes the decal over the atlas of the host. The faces then split in another way.
+        if ours != theirs and not any(a.get("decal") for a in atlases):
             fails.append(f"{name}: the atlases are {ours} in Blender and {theirs} in the GLB")
         for view, (pa, pb) in pngs.items():
             m = P.grade(pa, pb)

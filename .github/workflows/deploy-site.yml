@@ -64,7 +64,7 @@ jobs:
           test -n "$version"
           cargo install wasm-bindgen-cli --version "$version" --locked
       - name: Build the compiler
-        run: PATH="$PWD/ide/site/node_modules/.bin:$PATH" rust/aitna-wasm/build-wasm.sh
+        run: PATH="$PWD/ide/site/node_modules/.bin:$PATH" rust/aitna-wasm/build-wasm.sh --viewer
       - name: Build the site
         env:
           SITE_URL: ${{ steps.pages.outputs.base_url }}

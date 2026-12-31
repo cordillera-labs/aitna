@@ -17,7 +17,7 @@
 # THE PICTURES at the end of the file are small tiles for the asphalt, the concrete, the grass and
 # the leaves. A program made them from noise. They stay until a pattern can repeat on a loft
 # (AUTHORING_ISSUES AF-263); then the language makes them itself.
-# aitna-ignore-file: I-ARRAY, I-DOUBLE-SIDED, I-FN, I-LABEL-NAME, I-LET, I-MIRROR, I-PIVOT, I-UNIFORM
+# aitna-ignore-file: I-ARRAY, I-DOUBLE-SIDED, I-LABEL-NAME, I-LET, I-PIVOT, I-UNIFORM
 let relief: Texture = texture(image: img_asphalt_h, pitch: 2.6, decode: linear, range: (0, 2.2))
 let tone_0: Material = material(base_colour: texture(image: img_asphalt0, pitch: 2.6), normal: relief, roughness: 0.88)
 let tone_1: Material = material(base_colour: texture(image: img_asphalt1, pitch: 2.6), normal: relief, roughness: 0.89)
@@ -94,8 +94,8 @@ fn car_hump(v: Scalar, centre: Scalar, reach: Scalar): Scalar = {
   result t * t * (3 - 2 * t)
 }
 # 1 when a = k, else 0: the count of an optional copy
-fn car_is(a: Scalar, k: Scalar): Scalar = max(0, 1 - abs(a - k))
-fn car_pick(layout: Scalar, a: Scalar, b: Scalar, c: Scalar): Scalar = a * car_is(layout, 0) + b * car_is(layout, 1) + c * car_is(layout, 2)
+fn car_is(a: index, k: index): count = max(0, 1 - abs(a - k))
+fn car_pick(layout: index, a: index, b: index, c: index): index = a * car_is(layout, 0) + b * car_is(layout, 1) + c * car_is(layout, 2)
 
 # ---- the flank, by station x ----
 let car_axle: Scalar = 1.4 * car_soft            # the axles are at x = +-1.4
@@ -257,8 +257,8 @@ fn car_back_post(): Group = group([
   car_post(1, 0.60, 1, 0.655, 0, 0.82, 0)])
 
 # ---- the panels, and the livery that gives each one the first (0) or the second (1) paint ----
-fn car_on(layout: Scalar, ink: Scalar, a: Scalar, b: Scalar, c: Scalar): Scalar = car_is(car_pick(layout, a, b, c), ink)
-fn car_panels(layout: Scalar, ink: Scalar): Group = group([
+fn car_on(layout: index, ink: index, a: index, b: index, c: index): count = car_is(car_pick(layout, a, b, c), ink)
+fn car_panels(layout: index, ink: index): Group = group([
     map(count: car_on(layout, ink, 1, 0, 1)) of { k: index -> car_hood_centre() },
     map(count: car_on(layout, ink, 0, 1, 1)) of { k: index -> car_roof_centre() },
     map(count: car_on(layout, ink, 1, 0, 1)) of { k: index -> car_deck_centre() },
@@ -279,8 +279,8 @@ fn car_panels(layout: Scalar, ink: Scalar): Group = group([
       # layout 1: the swoosh; layout 2: a band over the sill
       map(count: car_is(layout, 1) * ink) of { k: index -> loft(car_swoosh(0, 0.0015), car_swoosh(1, 0.0015)) },
       map(count: car_is(layout, 2) * ink) of { k: index -> loft(car_level_row(-car_door_x, car_door_x, 0.27, 0.27, 0.0015), car_level_row(-car_door_x, car_door_x, 0.126, 0.126, 0.0015)) }]) }])
-fn car_shell(layout: Scalar): Group = car_panels(layout, 0)
-fn car_second(layout: Scalar): Group = car_panels(layout, 1)
+fn car_shell(layout: index): Group = car_panels(layout, 0)
+fn car_second(layout: index): Group = car_panels(layout, 1)
 # the swoosh climbs from the front arch to the rear one; e = 0 is its upper edge, 1 the lower edge
 fn car_swoosh_z(x: Scalar, e: Scalar): Scalar = car_mix(0.42 + 0.34 * car_ease(-x, -0.95, 1.15), 0.20 + 0.30 * car_ease(-x, -0.6, 1.3), e)
 fn car_swoosh(e: Scalar, lift: Scalar): Path = polyline([car_side(car_door_x * -1, car_swoosh_z(car_door_x * -1, e), lift), car_side(car_door_x * -0.8333, car_swoosh_z(car_door_x * -0.8333, e), lift), car_side(car_door_x * -0.6667, car_swoosh_z(car_door_x * -0.6667, e), lift), car_side(car_door_x * -0.5, car_swoosh_z(car_door_x * -0.5, e), lift), car_side(car_door_x * -0.3333, car_swoosh_z(car_door_x * -0.3333, e), lift), car_side(car_door_x * -0.1667, car_swoosh_z(car_door_x * -0.1667, e), lift), car_side(car_door_x * 0, car_swoosh_z(car_door_x * 0, e), lift), car_side(car_door_x * 0.1667, car_swoosh_z(car_door_x * 0.1667, e), lift), car_side(car_door_x * 0.3333, car_swoosh_z(car_door_x * 0.3333, e), lift), car_side(car_door_x * 0.5, car_swoosh_z(car_door_x * 0.5, e), lift), car_side(car_door_x * 0.6667, car_swoosh_z(car_door_x * 0.6667, e), lift), car_side(car_door_x * 0.8333, car_swoosh_z(car_door_x * 0.8333, e), lift), car_side(car_door_x * 1, car_swoosh_z(car_door_x * 1, e), lift)])
@@ -295,7 +295,7 @@ fn car_over(x: Scalar, j: Scalar): Point = {
   let z: Scalar = car_top(x) - r * t * t - down
   result (x, car_mix(car_half(x) - car_inset(x), car_half(x) - r, min(j, 1)) + r * (2 * t - t * t) + 0.0015 * t - car_lean * (r * t * t + down), z + 0.0015 * (1 - t))
 }
-fn car_accent(layout: Scalar): Group = group([
+fn car_accent(layout: index): Group = group([
   # the lower lip of the nose, a band on both faces of the spoiler, the mark of the tyre maker
   loft(car_nose_line(-1, 1, 0.190, 0.190, 0.004), car_nose_line(-1, 1, 0.124, 0.124, 0.004)),
   loft(car_blade_row(0.118, 0.0015), car_blade_row(0.030, 0.0015)),
@@ -335,7 +335,7 @@ fn car_ring_pt(u: Scalar, r: Scalar, a: Scalar): Point = car_hood(0.75 * r * sin
 fn car_ring_row(u: Scalar, r: Scalar): Path = polyline([car_ring_pt(u, r, pi / 8 * 0), car_ring_pt(u, r, pi / 8 * 1), car_ring_pt(u, r, pi / 8 * 2), car_ring_pt(u, r, pi / 8 * 3), car_ring_pt(u, r, pi / 8 * 4), car_ring_pt(u, r, pi / 8 * 5), car_ring_pt(u, r, pi / 8 * 6), car_ring_pt(u, r, pi / 8 * 7), car_ring_pt(u, r, pi / 8 * 8), car_ring_pt(u, r, pi / 8 * 9), car_ring_pt(u, r, pi / 8 * 10), car_ring_pt(u, r, pi / 8 * 11), car_ring_pt(u, r, pi / 8 * 12), car_ring_pt(u, r, pi / 8 * 13), car_ring_pt(u, r, pi / 8 * 14), car_ring_pt(u, r, pi / 8 * 15), car_ring_pt(u, r, pi / 8 * 16)])
 fn car_tail_tag(p0: Scalar, p1: Scalar, z0: Scalar, z1: Scalar): Surface = loft(
   polyline([car_bumper(car_mix(p0, p1, 0), z1, 0.0035), car_bumper(car_mix(p0, p1, 0.125), z1, 0.0035), car_bumper(car_mix(p0, p1, 0.25), z1, 0.0035), car_bumper(car_mix(p0, p1, 0.375), z1, 0.0035), car_bumper(car_mix(p0, p1, 0.5), z1, 0.0035), car_bumper(car_mix(p0, p1, 0.625), z1, 0.0035), car_bumper(car_mix(p0, p1, 0.75), z1, 0.0035), car_bumper(car_mix(p0, p1, 0.875), z1, 0.0035), car_bumper(car_mix(p0, p1, 1), z1, 0.0035)]), polyline([car_bumper(car_mix(p0, p1, 0), z0, 0.0035), car_bumper(car_mix(p0, p1, 0.125), z0, 0.0035), car_bumper(car_mix(p0, p1, 0.25), z0, 0.0035), car_bumper(car_mix(p0, p1, 0.375), z0, 0.0035), car_bumper(car_mix(p0, p1, 0.5), z0, 0.0035), car_bumper(car_mix(p0, p1, 0.625), z0, 0.0035), car_bumper(car_mix(p0, p1, 0.75), z0, 0.0035), car_bumper(car_mix(p0, p1, 0.875), z0, 0.0035), car_bumper(car_mix(p0, p1, 1), z0, 0.0035)]))
-fn car_badges(layout: Scalar): Group = group([
+fn car_badges(layout: index): Group = group([
   # small marks behind the front wheel, on both sides
   mirror(axis: y) of { group([car_tag(0.80, 0.94, 0.655, 0.70, 0.012), car_tag(0.83, 0.94, 0.59, 0.635, 0.012), car_tag(0.78, 0.94, 0.525, 0.57, 0.012), car_tag(0.86, 0.94, 0.46, 0.505, 0.012)]) },
   map(count: car_is(layout, 0)) of { k: index -> group([
@@ -493,7 +493,7 @@ fn car_dirt(): Group = group([
 fn car_ink(px: Scalar, py: Scalar): Vec2 = (px + 0.14 * (py - 0.5), py)
 fn car_block(x0: Scalar, y0: Scalar, x1: Scalar, y1: Scalar, c: Scalar): Surface = polygon([
   car_ink(x0 + c, y0), car_ink(x1 - c, y0), car_ink(x1, y0 + c), car_ink(x1, y1 - c), car_ink(x1 - c, y1), car_ink(x0 + c, y1), car_ink(x0, y1 - c), car_ink(x0, y0 + c)])
-fn car_digit(n: Scalar): Group = group([
+fn car_digit(n: index): Group = group([
   map(count: car_is(n, 0)) of { k: index -> car_block(0, 0, 0.66, 1, 0.14) ∖ car_block(0.22, 0.2, 0.44, 0.8, 0.05) },
   map(count: car_is(n, 1)) of { k: index -> polygon([car_ink(0.24, 0), car_ink(0.48, 0), car_ink(0.48, 1), car_ink(0.28, 1), car_ink(0.08, 0.84), car_ink(0.08, 0.64), car_ink(0.24, 0.72)]) },
   map(count: car_is(n, 2)) of { k: index -> polygon([car_ink(0, 0), car_ink(0.66, 0), car_ink(0.66, 0.2), car_ink(0.30, 0.2), car_ink(0.66, 0.52), car_ink(0.66, 0.86), car_ink(0.52, 1), car_ink(0.14, 1), car_ink(0, 0.86), car_ink(0, 0.66), car_ink(0.22, 0.66), car_ink(0.22, 0.8), car_ink(0.44, 0.8), car_ink(0.44, 0.60), car_ink(0, 0.22)]) },
@@ -505,23 +505,23 @@ fn car_digit(n: Scalar): Group = group([
   map(count: car_is(n, 8)) of { k: index -> (polygon([car_ink(0.14, 0), car_ink(0.52, 0), car_ink(0.66, 0.14), car_ink(0.66, 0.44), car_ink(0.6, 0.52), car_ink(0.66, 0.6), car_ink(0.66, 0.86), car_ink(0.52, 1), car_ink(0.14, 1), car_ink(0, 0.86), car_ink(0, 0.6), car_ink(0.06, 0.52), car_ink(0, 0.44), car_ink(0, 0.14)]) ∖ car_block(0.22, 0.18, 0.44, 0.42, 0.04)) ∖ car_block(0.22, 0.61, 0.44, 0.82, 0.04) },
   map(count: car_is(n, 9)) of { k: index -> polygon([car_ink(0.14, 0), car_ink(0.52, 0), car_ink(0.66, 0.14), car_ink(0.66, 0.86), car_ink(0.52, 1), car_ink(0.14, 1), car_ink(0, 0.86), car_ink(0, 0.52), car_ink(0.14, 0.38), car_ink(0.44, 0.38), car_ink(0.44, 0.2), car_ink(0.22, 0.2), car_ink(0.22, 0.28), car_ink(0, 0.28), car_ink(0, 0.14)]) ∖ car_block(0.22, 0.56, 0.44, 0.8, 0.04) }])
 # the edge that stands behind a digit: 1, 4 and 7 have their own outline, all others share one block
-fn car_digit_edge(n: Scalar): Group = group([
+fn car_digit_edge(n: index): Group = group([
   map(count: car_is(n, 1)) of { k: index -> polygon([car_ink(0.17, -0.07), car_ink(0.55, -0.07), car_ink(0.55, 1.07), car_ink(0.25, 1.07), car_ink(0.01, 0.88), car_ink(0.01, 0.55), car_ink(0.17, 0.60)]) },
   map(count: car_is(n, 4)) of { k: index -> polygon([car_ink(0.29, -0.07), car_ink(0.65, -0.07), car_ink(0.65, 0.11), car_ink(0.75, 0.11), car_ink(0.75, 0.44), car_ink(0.65, 0.44), car_ink(0.65, 1.07), car_ink(0.26, 1.07), car_ink(-0.09, 0.42), car_ink(-0.09, 0.11), car_ink(0.29, 0.11)]) },
   map(count: car_is(n, 7)) of { k: index -> polygon([car_ink(0.04, -0.07), car_ink(0.43, -0.07), car_ink(0.73, 0.72), car_ink(0.73, 1.07), car_ink(-0.07, 1.07), car_ink(-0.07, 0.65), car_ink(0.27, 0.65), car_ink(0.32, 0.72)]) },
   map(count: 1 - car_is(n, 1) - car_is(n, 4) - car_is(n, 7)) of { k: index -> car_block(-0.07, -0.07, 0.73, 1.07, 0.165) }])
 # two digits (or one, below 10), centred on the origin and `high` high
-fn car_figure(n: Scalar, high: Scalar): Group = group([
+fn car_figure(n: index, high: Scalar): Group = group([
   map(count: min(floor(n / 10), 1)) of { k: index -> group([car_digit(floor(n / 10)) |> move((-0.72, -0.5, 0)), car_digit(mod(n, 10)) |> move((0.06, -0.5, 0))]) },
   map(count: 1 - min(floor(n / 10), 1)) of { k: index -> car_digit(n) |> move((-0.33, -0.5, 0)) }]) |> scale((high, high, high))
-fn car_figure_edge(n: Scalar, high: Scalar): Group = group([
+fn car_figure_edge(n: index, high: Scalar): Group = group([
   map(count: min(floor(n / 10), 1)) of { k: index -> group([car_digit_edge(floor(n / 10)) |> move((-0.72, -0.5, 0)), car_digit_edge(mod(n, 10)) |> move((0.06, -0.5, 0.001))]) },
   map(count: 1 - min(floor(n / 10), 1)) of { k: index -> car_digit_edge(n) |> move((-0.33, -0.5, 0)) }]) |> scale((high, high, high))
 # a flat thing on the two doors and on the roof, as paint: `lift` is its height over the skin
 fn car_on_door(item: Shape, side: Scalar, lift: Scalar): Shape = item |> rotx(pi / 2 + car_lean) |> rotz(pi / 2 * (side + 1)) |> move((0.02, side * (car_flank_y(0, 0.50) + lift), 0.50))
 fn car_on_roof(item: Shape, lift: Scalar): Shape = item |> rotz(pi) |> roty(-0.028) |> move((-0.46, 0, car_roof_z(-0.46) + lift))
-fn car_number(n: Scalar): Group = group([car_on_door(car_figure(n, 0.40), 1, 0.0044), car_on_door(car_figure(n, 0.40), -1, 0.0044), car_on_roof(car_figure(n, 0.48), 0.0026)])
-fn car_number_edge(n: Scalar): Group = group([car_on_door(car_figure_edge(n, 0.40), 1, 0.0034), car_on_door(car_figure_edge(n, 0.40), -1, 0.0034), car_on_roof(car_figure_edge(n, 0.48), 0.0014)])
+fn car_number(n: index): Group = group([car_on_door(car_figure(n, 0.40), 1, 0.0044), car_on_door(car_figure(n, 0.40), -1, 0.0044), car_on_roof(car_figure(n, 0.48), 0.0026)])
+fn car_number_edge(n: index): Group = group([car_on_door(car_figure_edge(n, 0.40), 1, 0.0034), car_on_door(car_figure_edge(n, 0.40), -1, 0.0034), car_on_roof(car_figure_edge(n, 0.48), 0.0014)])
 
 # ---- the close version adds sculpted wheels, brakes, mirrors, hood pins and a camera on the roof ----
 fn car_fine_tyres(): Group = car_wheels(revolve(polyline([(0.236, 0, -0.27), (0.325, 0, -0.285), (0.341, 0, -0.27), (0.345, 0, -0.24), (0.345, 0, -0.045), (0.340, 0, -0.022), (0.325, 0, -0.006), (0.300, 0, 0.002), (0.262, 0, 0), (0.240, 0, -0.008), (0.236, 0, -0.27)])))
@@ -1093,7 +1093,7 @@ fn stand_tower_lights(rows: count, ground: distance): Group = {
 }
 
 # ── The switchback ramp to the upper concourse ─────────────────────────────────────────────────
-fn stand_ramp_z(ground: distance, n: index): distance = -ground + n * (stand_gallery_z + ground) / 4
+fn stand_ramp_z(ground: distance, n: Scalar): distance = -ground + n * (stand_gallery_z + ground) / 4
 fn stand_ramp(rows: count, ground: distance): Group = {
   let y0: distance = -stand_deep(rows) - 9.7
   result group([
@@ -1418,11 +1418,11 @@ let crowd_pan: distance = 0.42       # the height of the top of the seat above t
 # ── Who sits where ────────────────────────────────────────────────────────────────────────────
 # Block 0 is rows 0 to 3. Block 1 is the middle and block 2 the high half of the other rows: with 20
 # rows, 4 to 11 and 12 to 19. `taken` is the share of the seats with a person.
-fn crowd_strip(rows: count, block: index): Scalar = 2 + min(block, 1) * (floor((rows - 4) / 4) - 2) + max(block - 1, 0) * (floor((rows - 4 - 2 * floor((rows - 4) / 4)) / 2) - floor((rows - 4) / 4))
+fn crowd_strip(rows: count, block: index): count = 2 + min(block, 1) * (floor((rows - 4) / 4) - 2) + max(block - 1, 0) * (floor((rows - 4 - 2 * floor((rows - 4) / 4)) / 2) - floor((rows - 4) / 4))
 fn crowd_first_row(rows: count, block: index): Scalar = 4 * min(block, 1) + 2 * floor((rows - 4) / 4) * max(block - 1, 0)
 # the mean number of people in a row of this block, and the total of the block
-fn crowd_row_mean(bay: index, taken: ratio, block: index): Scalar = floor(min(30, (25 - 5 * min(block, 1) - 7 * max(block - 1, 0) + 2.99 * hash(bay, block + 11)) * taken / 0.64))
-fn crowd_total(bay: index, rows: count, taken: ratio, block: index): Scalar = 2 * crowd_strip(rows, block) * crowd_row_mean(bay, taken, block)
+fn crowd_row_mean(bay: index, taken: ratio, block: index): count = floor(min(30, (25 - 5 * min(block, 1) - 7 * max(block - 1, 0) + 2.99 * hash(bay, block + 11)) * taken / 0.64))
+fn crowd_total(bay: index, rows: count, taken: ratio, block: index): count = 2 * crowd_strip(rows, block) * crowd_row_mean(bay, taken, block)
 # the place of person `p` of the block, in one number: the seat + 100 * the row
 fn crowd_place(bay: index, rows: count, taken: ratio, block: index, p: Scalar): Scalar = {
   let strip: Scalar = crowd_strip(rows, block)
@@ -1525,11 +1525,11 @@ fn crowd_turn(bay: index, e: Scalar): Scalar = floor(9 * hash(e, bay + 900) - 4)
 # Each person of the whole stand has a number of their own: block `block` of section `bay` starts at
 # `crowd_from`. Shirt, trousers, hat, skin and pose go round in cycles of 47, 11, 26, 13 and 39 of that
 # number, so two people have the same outfit only by chance, and not because their sections are equal.
-fn crowd_from(bay: index, block: index): Scalar = 531 * (3 * bay + block)
+fn crowd_from(bay: index, block: index): index = 531 * (3 * bay + block)
 # A run is `length` places of a cycle of people, from place `first`. `crowd_before` is how many people of
 # the run have a number below n, and `crowd_member` is person i of the run in this block.
-fn crowd_before(n: Scalar, cycle: count, first: index, length: count): Scalar = floor(n / cycle) * length + min(length, max(0, mod(n, cycle) - first))
-fn crowd_members(bay: index, rows: count, taken: ratio, block: index, cycle: count, first: index, length: count): Scalar = crowd_before(crowd_from(bay, block) + crowd_total(bay, rows, taken, block), cycle, first, length) - crowd_before(crowd_from(bay, block), cycle, first, length)
+fn crowd_before(n: index, cycle: count, first: index, length: count): count = floor(n / cycle) * length + min(length, max(0, mod(n, cycle) - first))
+fn crowd_members(bay: index, rows: count, taken: ratio, block: index, cycle: count, first: index, length: count): count = crowd_before(crowd_from(bay, block) + crowd_total(bay, rows, taken, block), cycle, first, length) - crowd_before(crowd_from(bay, block), cycle, first, length)
 fn crowd_member(bay: index, block: index, cycle: count, first: index, length: count, i: index): Scalar = {
   let n: Scalar = i + crowd_before(crowd_from(bay, block), cycle, first, length)
   result cycle * floor(n / length) + first + mod(n, length)
@@ -2530,7 +2530,7 @@ speedway = shape {
   # corners are red and white blocks along the same line.
   fn cp(u: scalar, v: scalar): Vec3 = (straight * u, turn_r * v, field_level + 0.22)
   let course: Path = catmull([cp(0.56, -0.52), cp(0.70, -0.20), cp(0.66, 0.16), cp(0.50, 0.24), cp(0.34, 0.08), cp(0.16, 0.18), cp(-0.04, 0.12), cp(-0.22, -0.02), cp(-0.44, 0.02), cp(-0.60, 0.26), cp(-0.74, 0.12), cp(-0.72, -0.22), cp(-0.56, -0.46), cp(-0.42, -0.30), cp(-0.26, -0.20), cp(0, -0.17), cp(0.26, -0.18), cp(0.40, -0.34), cp(0.56, -0.52)])
-  fn course_strip(near: distance, far: distance, z: distance): Surface = sweep(polyline([(far, z, 0), (near, z, 0)])) along course |> thicken(0.06)
+  fn course_strip(near: distance, far: distance, z: distance): Solid = sweep(polyline([(far, z, 0), (near, z, 0)])) along course |> thicken(0.06)
   part course_road = course_strip(-5, 5, 0)
   part course_groove = course_strip(-1.9, 1.5, 0.012)
   part course_edges = group([course_strip(-4.75, -4.6, 0.012), course_strip(4.6, 4.75, 0.012)])

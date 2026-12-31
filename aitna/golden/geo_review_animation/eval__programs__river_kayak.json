@@ -4,7 +4,23 @@
       "code": "I-LOOSE",
       "parts": [
         "body_shell",
+        "coaming_lip"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "body_shell",
         "coaming_wall"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "body_shell",
+        "seat_back"
       ],
       "suppressed": false
     },
@@ -46,28 +62,55 @@
         [
           "body_shell",
           "coaming_wall",
-          0.025
-        ],
-        [
-          "seat_pan",
-          "seat_back",
-          0.0184701
-        ],
-        [
-          "coaming_wall",
-          "coaming_lip",
-          0.0139916
-        ],
-        [
-          "body_shell",
-          "seat_pan",
-          0.004
+          0.02500003580932735
         ]
       ],
       "parts": [
         "body_shell",
+        "coaming_wall"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "body_shell",
+          "seat_pan",
+          0.004000000678875567
+        ]
+      ],
+      "parts": [
+        "body_shell",
+        "seat_pan"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "coaming_wall",
+          "coaming_lip",
+          0.01399162381114956
+        ]
+      ],
+      "parts": [
         "coaming_lip",
-        "coaming_wall",
+        "coaming_wall"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "seat_pan",
+          "seat_back",
+          0.018470063761532027
+        ]
+      ],
+      "parts": [
         "seat_back",
         "seat_pan"
       ],

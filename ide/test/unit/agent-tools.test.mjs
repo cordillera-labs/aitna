@@ -7,12 +7,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  TOOL_SPECS, TOOL_NAMES, TOOL_HANDLERS, REWRITE_OPS, EDIT_OPS,
+  START_IDEAS, TOOL_SPECS, TOOL_NAMES, TOOL_HANDLERS, REWRITE_OPS, EDIT_OPS,
   toOpenAiTools, dispatchTool, compactDiagnostics, compactRealize, compactOutline,
   clampList, clampText, numberLines, summarizeArgs, round4,
 } from "../../src/agent/tools.js";
 import { loadSettings, saveSettings, isConfigured, AGENT_SETTINGS_KEY } from "../../src/agent/settings.js";
+import { createRevisions } from "../../src/agent/revisions.js";
 import { registerWebMcp } from "../../src/agent/webmcp.js";
+import { buildSystemPrompt } from "../../src/agent/prompt.js";
+import { LANGUAGE_PAGES } from "../../src/docs/language-index.js";
 
 function fakeHost(overrides = {}) {
   return {
@@ -34,7 +37,7 @@ function fakeHost(overrides = {}) {
 }
 
 test("every declared tool has a handler, and every handler is declared", () => {
-  assert.deepEqual([...TOOL_NAMES].sort(), Object.keys(TOOL_HANDLERS).sort());
+  assert.deepEqual([...TOOL_NAMES, START_IDEAS.name].sort(), Object.keys(TOOL_HANDLERS).sort());
 });
 
 test("each tool schema is a closed object schema with a description", () => {
@@ -108,6 +111,32 @@ test("every edit tool attaches the checker's verdict — the loop's grading sign
   const written = await dispatchTool(host, "set_source",
     { source: "x", diagnostics: undefined });
   assert.equal(written.ok, true);
+});
+
+test("a write names its revision, and a changed text comes back with what changed", async () => {
+  const revisions = createRevisions();
+  let text = "a = shape {\n  part p = cube(1)\n}";
+  const setSource = async (next, revision) => {
+    const now = revisions.conflict(revision, "a", text);
+    if (now) return { ok: false, conflict: { path: "a.aitna", ...now } };
+    text = next;
+    return { ok: true, diagnostics: [], revision: revisions.of("a", text) };
+  };
+  const host = fakeHost({ setSource, getSource: () => ({ path: "a.aitna", source: text, revision: revisions.of("a", text) }) });
+  const read = await dispatchTool(host, "get_source", {});
+  text = text.replace("cube(1)", "cube(2)");
+  const refused = await dispatchTool(host, "set_source", { source: "mine", revision: read.revision });
+  assert.equal(refused.ok, false);
+  assert.equal(refused.changes, "  a = shape {\n-   part p = cube(1)\n+   part p = cube(2)\n  }");
+  assert.match(refused.source, /2 \|   part p = cube\(2\)/);
+  const blind = await dispatchTool(host, "set_source", { source: "mine" });
+  assert.deepEqual([blind.ok, blind.changes, blind.revision], [false, undefined, refused.revision]);
+  const written = await dispatchTool(host, "set_source", { source: "mine", revision: refused.revision });
+  assert.equal(written.ok, true);
+  assert.equal((await dispatchTool(host, "set_source", { source: "more", revision: written.revision })).ok, true);
+  assert.notEqual(revisions.of("a", "x"), revisions.of("b", "x"), "two designs with one text");
+  for (const name of ["set_source", "edit_source", "apply_rewrite"])
+    assert.ok(TOOL_SPECS.find((t) => t.name === name).input_schema.required.includes("revision"), name);
 });
 
 test("a refused edit reports the refusal and does not claim a diagnostics run", async () => {
@@ -263,4 +292,73 @@ test("WebMCP registers the SAME schema when the browser exposes it", async () =>
   const answer = await check.execute({});
   assert.equal(answer.isError, false);
   assert.equal(JSON.parse(answer.content[0].text).ok, true);
+});
+
+// ---------------------------------------------------------- language pages --
+
+const search = async (words) => (await dispatchTool(fakeHost(), "search_docs", { words })).pages.map((p) => p.name);
+
+test("search_docs finds the page from the words of other tools", async () => {
+  for (const [words, page] of [
+    ["principled BSDF", "materials/material"], ["color ramp", "materials/mix"], ["normal map", "materials/bumps"],
+    ["brushed metal", "materials/metals"], ["shatter", "together/a-crate-that-breaks"], ["shattered inlay", "together/inlay-that-breaks"], ["walnut end grain", "materials/wood"],
+    ["walk cycle", "together/legs-that-walk"], ["hazard stripes on a crate", "materials/decals"],
+  ]) assert.equal((await search(words))[0], page, words);
+});
+
+test("search_docs finds each page by its own name", async () => {
+  for (const { name } of LANGUAGE_PAGES) {
+    const words = name.split("/")[1].replaceAll("-", " ");
+    assert.ok((await search(words)).includes(name), `${words}: ${await search(words)}`);
+  }
+  for (const page of ["motion/hinge", "motion/spin", "motion/slide", "materials/material", "combine/join"])
+    assert.equal((await search(page.split("/")[1]))[0], page);
+});
+
+// what the authors of round r61 looked for and did not find
+test("search_docs finds what the authors of r61 missed", async () => {
+  for (const [words, page] of [
+    ["move several parts together with one joint", "controls/shapes-in-shapes"], ["several parts turn together as one spin", "motion/spin"],
+    ["torus ring donut", "shapes/solids"], ["lamp shade milky", "materials/glass"], ["shelf", "together/boards-with-one-look"],
+    ["grid in the XZ plane facing front", "place/rows-and-grids"], ["grain on a turned disc wood trunk vertical", "materials/wood"],
+    ["holes in the front face, pocket not through, grid lying along Y", "combine/cut"], ["motor shaft through a hole bore", "motion/spin"],
+  ]) assert.ok((await search(words)).slice(0, 3).includes(page), `${words}: ${await search(words)}`);
+});
+
+test("search_docs says so when no page has the words", async () => {
+  const reply = await dispatchTool(fakeHost(), "search_docs", { words: "xylophone" });
+  assert.deepEqual([reply.ok, reply.pages], [true, []]);
+  assert.match(reply.note, /cheat sheet/);
+});
+
+test("read_doc gives each page, with no picture and no generated mark", async () => {
+  for (const { name, title } of LANGUAGE_PAGES) {
+    const { ok, text } = await dispatchTool(fakeHost(), "read_doc", { name });
+    assert.ok(ok && text.startsWith(`# ${title}`), name);
+    assert.match(text, /```aitna\n/);
+    assert.doesNotMatch(text, /!\[|<!--/);
+  }
+});
+
+test("read_doc takes the links of a page, and names the pages when it has none", async () => {
+  const body = async (name) => (await dispatchTool(fakeHost(), "read_doc", { name })).text;
+  const wood = await body("materials/wood");
+  for (const link of ["wood", "wood.md", "../materials/wood.md#other-woods"]) assert.equal(await body(link), wood);
+  assert.match((await dispatchTool(fakeHost(), "read_doc", { name: "nope" })).error, /materials\/wood/);
+});
+
+test("the system prompt lists each page", () => {
+  const prompt = buildSystemPrompt("SHEET");
+  for (const { name } of LANGUAGE_PAGES) assert.ok(prompt.includes(`\`${name}\``), name);
+  assert.ok(prompt.endsWith("SHEET"));
+});
+
+test("only an outside agent gets the tool that names a checkpoint", async () => {
+  let provided = null;
+  const names = [];
+  registerWebMcp({ ...fakeHost(), saveCheckpoint: async (name) => { names.push(name); return { ok: true }; } },
+    { modelContext: { provideContext: (arg) => { provided = arg; } } });
+  assert.ok(!TOOL_NAMES.includes("save_checkpoint"));
+  await provided.tools.find((t) => t.name === "save_checkpoint").execute({ name: "a lid" });
+  assert.deepEqual(names, ["a lid"]);
 });

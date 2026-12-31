@@ -8,7 +8,7 @@
         {
           "area": 1.72945942,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "steel_gray",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 0.0788967404,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "porthole_glass",
           "pbr": {
             "alpha": 0.349999994,
             "base_color": [
@@ -58,7 +58,7 @@
         {
           "area": 0.00909235601,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "brass_rivet",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

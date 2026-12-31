@@ -413,6 +413,44 @@ impl Tree {
         me as u32
     }
 
+    /// Call `f` with each pair of triangles whose boxes touch, in no order, until `f` returns
+    /// true. `boxes` holds the box of each triangle, from its least corner to its greatest. It
+    /// walks the tree against itself, so two parts of the mesh that are apart cost one test.
+    pub(crate) fn touching_pairs(&self, boxes: &[(Vec3, Vec3)], f: &mut impl FnMut(usize, usize) -> bool) {
+        // six comparisons are cheap, and their answer is hard to guess: no short circuit
+        let touch = |a: &(Vec3, Vec3), b: &(Vec3, Vec3)| {
+            (0..3).fold(true, |t, k| t & (a.0[k] <= b.1[k]) & (b.0[k] <= a.1[k]))
+        };
+        // the boxes in the order of the leaves, so that a leaf reads one stretch of memory
+        let boxes: Vec<(Vec3, Vec3)> = self.order.iter().map(|&i| boxes[i as usize]).collect();
+        let mut stack = if self.nodes.is_empty() { Vec::new() } else { vec![(0u32, 0u32)] };
+        while let Some((i, j)) = stack.pop() {
+            let (a, b) = (&self.nodes[i as usize], &self.nodes[j as usize]);
+            if i == j {
+                if a.3 == 0 {
+                    stack.extend([(i + 1, i + 1), (a.4, a.4), (i + 1, a.4)]);
+                    continue;
+                }
+            } else if !touch(&(a.0, a.1), &(b.0, b.1)) {
+                continue;
+            } else if a.3 == 0 {
+                stack.extend([(i + 1, j), (a.4, j)]);
+                continue;
+            } else if b.3 == 0 {
+                stack.extend([(i, j + 1), (i, b.4)]);
+                continue;
+            }
+            for p in a.2 as usize..(a.2 + a.3) as usize {
+                let from = if i == j { p + 1 } else { b.2 as usize };
+                for q in from..(b.2 + b.3) as usize {
+                    if touch(&boxes[p], &boxes[q]) && f(self.order[p] as usize, self.order[q] as usize) {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
     /// Call `f` with each triangle whose box is within `eps` of `x`, in no order.
     pub(crate) fn near(&self, x: Vec3, eps: f64, f: &mut impl FnMut(usize)) {
         if self.nodes.is_empty() {

@@ -1,0 +1,44 @@
+# Materials and functions stand at the top, outside the shapes.
+fn wood(trunk: Frame, early: Vec3, late: Vec3): Material = {
+  let wander: Texture = 1.6 * remap(pattern(noise, pitch: 0.09, stretch: 5, frame: trunk), -1, 1)
+  let year: Texture = smoothstep(pattern(rings, pitch: 0.008, frame: trunk, phase: wander), 0.3, 0.95)
+  let fibre: Texture = smoothstep(pattern(noise, pitch: 0.0014, stretch: 30, frame: trunk), 0.42, 0.66)
+  result material(roughness: 0.4 + 0.2 * fibre,
+    base_colour: mix(early, late, mask: 0.8 * year) * (1 - 0.4 * fibre))
+}
+
+let grain_upright: Frame = frame(origin: (0.05, 0, 0), normal: (0.03, 0.02, 1))
+let grain_across: Frame = frame(origin: (0, 0.02, -0.03), normal: (1, 0.04, 0.02))
+let oak_upright: Material = wood(grain_upright, (0.5, 0.255, 0.105), (0.2, 0.075, 0.028))
+let oak_across: Material = wood(grain_across, (0.5, 0.255, 0.105), (0.2, 0.075, 0.028))
+let black_oxide: Material = material(base_colour: (0.03, 0.03, 0.034), metallic: 0.6, roughness: 0.45)
+
+# The leaf: six upright boards, two cross boards, black straps and a latch bolt.
+# Its hinge edge is at +X, and its free edge at -X, with 0.03 m of air to each post.
+gate_leaf = shape {
+  let board_w: distance = 0.148
+  let pitch: distance = 0.158
+  let first: distance = -0.469 + board_w / 2
+  part uprights = linear(count: 6, offset: (pitch, 0, 0), at: (first, 0, 0.5)) of { cube((board_w, 0.04, 0.9)) }
+  part rails = linear(count: 2, offset: (0, 0, 0.48), at: (0, 0.03, 0.26)) of { cube((0.938, 0.02, 0.12)) }
+  part straps = linear(count: 2, offset: (0, 0, 0.48), at: (0, 0.043, 0.26)) of { cube((0.938, 0.006, 0.04)) }
+  part latch = cube((0.016, 0.03, 0.1)) |> move((-0.477, 0.005, 0.55))
+  finish uprights with: oak_upright
+  finish rails with: oak_across
+  finish straps with: black_oxide
+  finish latch with: black_oxide
+}
+
+# The garden gate: two square posts, and the leaf between them on a vertical hinge.
+garden_gate_latch = shape {
+  part post_left = box((0.5, -0.05, 0), (0.6, 0.05, 1.2))
+  part post_right = box((-0.6, -0.05, 0), (-0.5, 0.05, 1.2))
+  part strike = box((-0.5, -0.02, 0.5), (-0.485, 0.02, 0.6))
+  part leaf = gate_leaf()
+  # The axis runs from bottom to top, so the leaf opens away from the front (-Y).
+  joint swing = hinge leaf to: (axis(segment((0.47, 0, 0.05), (0.47, 0, 0.95)))) -> a: angle in 0..90° rest: 0
+  animate swing pingpong period: 3
+  finish post_left with: oak_upright
+  finish post_right with: oak_upright
+  finish strike with: black_oxide
+}

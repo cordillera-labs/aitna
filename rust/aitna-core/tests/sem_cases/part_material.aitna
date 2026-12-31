@@ -1,0 +1,4 @@
+let steel: Material = material(metallic: 1)
+s = shape {
+  part b = steel
+}

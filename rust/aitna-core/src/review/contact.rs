@@ -42,6 +42,7 @@
 //! the lip, so it floats too: a joint hangs its load on the base and not the base on the load.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use super::{
     aabb, boxes_touch, build_node, cross, dist, dot, inside, obj_name, solid_of, sub, tri_of,
@@ -56,6 +57,8 @@ use crate::synthesize::point_tri_dist2;
 /// One island with the chord error of each of its triangles.
 struct Body {
     island: Island,
+    /// The part that it belongs to.
+    owner: usize,
     sag: Vec<f64>,
     most: f64,
     far: f64,
@@ -91,8 +94,14 @@ fn chord_error(p: [Vec3; 3], n: [Vec3; 3]) -> f64 {
     if den > 0.0 { edge.max(4.0 * x * y * z / den) } else { edge }
 }
 
+/// [`chord_error`] of each triangle of a mesh that knows its smooth surfaces.
+pub(super) fn chord_errors(mesh: &Mesh) -> Arc<[f64]> {
+    let normals = crate::shade::corner_normals(mesh);
+    mesh.tris.iter().zip(&normals).map(|(t, n)| chord_error(t.map(|v| mesh.pos[v as usize]), *n)).collect()
+}
+
 /// The islands of a mesh, as `super::islands_of`, in one pass over the triangles.
-fn bodies_of(mesh: &Mesh, owner: usize, out: &mut Vec<Body>) {
+fn bodies_of(mesh: &Mesh, chords: &[f64], owner: usize, out: &mut Vec<Body>) {
     let n = mesh.pos.len();
     if n == 0 {
         return;
@@ -125,7 +134,6 @@ fn bodies_of(mesh: &Mesh, owner: usize, out: &mut Vec<Body>) {
         uf.union(t[0] as usize, t[1] as usize);
         uf.union(t[1] as usize, t[2] as usize);
     }
-    let normals = crate::shade::corner_normals(mesh);
     let mut slot: HashMap<usize, usize> = HashMap::new();
     let mut local = vec![0usize; n];
     let mut verts: Vec<Vec<Vec3>> = Vec::new();
@@ -139,17 +147,21 @@ fn bodies_of(mesh: &Mesh, owner: usize, out: &mut Vec<Body>) {
     }
     let mut tris: Vec<Vec<[usize; 3]>> = vec![Vec::new(); verts.len()];
     let mut sags: Vec<Vec<f64>> = vec![Vec::new(); verts.len()];
-    for (t, nn) in mesh.tris.iter().zip(&normals) {
+    for (t, sag) in mesh.tris.iter().zip(chords) {
         let s = slot[&uf.find(t[0] as usize)];
         tris[s].push(t.map(|v| local[v as usize]));
-        sags[s].push(chord_error(t.map(|v| mesh.pos[v as usize]), *nn));
+        sags[s].push(*sag);
     }
     for ((verts, tris), sag) in verts.into_iter().zip(tris).zip(sags) {
+        // a vertex that no triangle uses is no piece of the part
+        if tris.is_empty() {
+            continue;
+        }
         let (lo, hi) = aabb(&verts);
         let bvh = Bvh::build(&verts, &tris);
         let far = lo.iter().chain(&hi).fold(0.0f64, |m, x| m.max(x.abs()));
         let most = sag.iter().copied().fold(0.0, f64::max);
-        out.push(Body { island: Island { verts, tris, lo, hi, owner, bvh }, sag, most, far });
+        out.push(Body { island: Island { verts, tris, lo, hi, bvh }, owner, sag, most, far });
     }
 }
 
@@ -249,11 +261,12 @@ fn rounding(a: f64, b: f64) -> f64 {
     8.0 * f64::from(f32::EPSILON) * a.max(b)
 }
 
-/// Measure the contact of the parts, in world space.
-pub(super) fn measure(parts: &[(String, Mesh)]) -> Contact {
+/// Measure the contact of the parts, in world space. `chords` holds the [`chord_errors`] of each
+/// part, in the frame of its own: the rest pose moves a part and does not scale it.
+pub(super) fn measure(parts: &[(String, Mesh)], chords: &[Arc<[f64]>]) -> Contact {
     let mut bodies: Vec<Body> = Vec::new();
-    for (i, (_, m)) in parts.iter().enumerate() {
-        bodies_of(m, i, &mut bodies);
+    for (i, ((_, m), sag)) in parts.iter().zip(chords).enumerate() {
+        bodies_of(m, sag, i, &mut bodies);
     }
     let mut out = Contact { touch: HashMap::new(), pieces: 0, islands: bodies.len() };
     if bodies.is_empty() {
@@ -268,7 +281,7 @@ pub(super) fn measure(parts: &[(String, Mesh)]) -> Contact {
     let mut uf = UnionFind::new(bodies.len());
     let mut linked: HashSet<(usize, usize)> = HashSet::new();
     for (i, a) in bodies.iter().enumerate() {
-        let x = a.island.owner;
+        let x = a.owner;
         let widest = a.most + most + rounding(a.far, far);
         let mut stack = vec![0usize];
         while let Some(k) = stack.pop() {
@@ -282,7 +295,7 @@ pub(super) fn measure(parts: &[(String, Mesh)]) -> Contact {
             }
             for &j in order[n.start..n.start + n.count].iter().filter(|&&j| j > i) {
                 let b = &bodies[j];
-                let y = b.island.owner;
+                let y = b.owner;
                 let key = (x.min(y), x.max(y));
                 if uf.find(i) == uf.find(j) && (x == y || linked.contains(&key)) {
                     continue;

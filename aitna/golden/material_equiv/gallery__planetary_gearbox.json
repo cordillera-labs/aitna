@@ -8,7 +8,7 @@
         {
           "area": 0.911689763,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "cast",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -53,7 +53,7 @@
         {
           "area": 1.65072172,
           "area_fraction": 0.861204794,
-          "name": "aitna_finish",
+          "name": "steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -83,7 +83,7 @@
                 "image": null,
                 "kind": "wave",
                 "range": null,
-                "scale": 106.103295
+                "scale": 104.719755
               }
             },
             "transmission": 0.0
@@ -92,7 +92,7 @@
         {
           "area": 0.266036909,
           "area_fraction": 0.138795206,
-          "name": "aitna_finish.001",
+          "name": "cast",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -137,7 +137,7 @@
         {
           "area": 0.106302542,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -167,7 +167,7 @@
                 "image": null,
                 "kind": "wave",
                 "range": null,
-                "scale": 106.103295
+                "scale": 104.719755
               }
             },
             "transmission": 0.0
@@ -201,7 +201,7 @@
         {
           "area": 0.372991655,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -231,7 +231,7 @@
                 "image": null,
                 "kind": "wave",
                 "range": null,
-                "scale": 106.103295
+                "scale": 104.719755
               }
             },
             "transmission": 0.0
@@ -265,7 +265,7 @@
         {
           "area": 0.0958922322,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -295,7 +295,7 @@
                 "image": null,
                 "kind": "wave",
                 "range": null,
-                "scale": 106.103295
+                "scale": 104.719755
               }
             },
             "transmission": 0.0
@@ -329,7 +329,7 @@
         {
           "area": 0.166811815,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -359,7 +359,7 @@
                 "image": null,
                 "kind": "wave",
                 "range": null,
-                "scale": 106.103295
+                "scale": 104.719755
               }
             },
             "transmission": 0.0
@@ -373,7 +373,7 @@
         {
           "area": 0.364049406,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "bronze",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -429,7 +429,7 @@
         {
           "area": 0.0958922322,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -459,7 +459,7 @@
                 "image": null,
                 "kind": "wave",
                 "range": null,
-                "scale": 106.103295
+                "scale": 104.719755
               }
             },
             "transmission": 0.0
@@ -493,7 +493,7 @@
         {
           "area": 0.166811813,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -523,7 +523,7 @@
                 "image": null,
                 "kind": "wave",
                 "range": null,
-                "scale": 106.103295
+                "scale": 104.719755
               }
             },
             "transmission": 0.0
@@ -537,7 +537,7 @@
         {
           "area": 0.364049402,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "bronze",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -593,7 +593,7 @@
         {
           "area": 0.0958922322,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -623,7 +623,7 @@
                 "image": null,
                 "kind": "wave",
                 "range": null,
-                "scale": 106.103295
+                "scale": 104.719755
               }
             },
             "transmission": 0.0
@@ -657,7 +657,7 @@
         {
           "area": 0.166811896,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -687,7 +687,7 @@
                 "image": null,
                 "kind": "wave",
                 "range": null,
-                "scale": 106.103295
+                "scale": 104.719755
               }
             },
             "transmission": 0.0
@@ -701,7 +701,7 @@
         {
           "area": 0.364049587,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "bronze",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -757,7 +757,7 @@
         {
           "area": 0.0958922323,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -787,7 +787,7 @@
                 "image": null,
                 "kind": "wave",
                 "range": null,
-                "scale": 106.103295
+                "scale": 104.719755
               }
             },
             "transmission": 0.0
@@ -821,7 +821,7 @@
         {
           "area": 0.166811799,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -851,7 +851,7 @@
                 "image": null,
                 "kind": "wave",
                 "range": null,
-                "scale": 106.103295
+                "scale": 104.719755
               }
             },
             "transmission": 0.0
@@ -865,7 +865,7 @@
         {
           "area": 0.364049413,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "bronze",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

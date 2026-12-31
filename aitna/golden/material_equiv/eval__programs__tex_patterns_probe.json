@@ -8,7 +8,7 @@
         {
           "area": 0.0600000036,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "t_checker",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -47,7 +47,7 @@
         {
           "area": 0.0599999891,
           "area_fraction": 1.0,
-          "name": "aitna_finish.004",
+          "name": "t_dots",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -86,7 +86,7 @@
         {
           "area": 0.0599999891,
           "area_fraction": 1.0,
-          "name": "aitna_finish.003",
+          "name": "t_gradient",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -114,7 +114,7 @@
         {
           "area": 0.0600000036,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "t_grid",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -153,7 +153,7 @@
         {
           "area": 0.0600000007,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "t_noise",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -181,7 +181,7 @@
         {
           "area": 0.0600000109,
           "area_fraction": 1.0,
-          "name": "aitna_finish.005",
+          "name": "t_voronoi",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -220,7 +220,7 @@
         {
           "area": 0.0599999629,
           "area_fraction": 1.0,
-          "name": "aitna_finish.006",
+          "name": "t_wave",
           "pbr": {
             "alpha": 1.0,
             "base_color": {

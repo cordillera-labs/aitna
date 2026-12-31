@@ -1,0 +1,18 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 6,
+  "ok": true,
+  "parts": [
+    "slab_a",
+    "slab_b",
+    "slab_c",
+    "tile_a",
+    "tile_b",
+    "tile_c"
+  ],
+  "pieces": 3,
+  "rel": "aitna/eval/programs/ignore_probe.aitna",
+  "shape": "ignore_probe",
+  "tier": "mechanism"
+}

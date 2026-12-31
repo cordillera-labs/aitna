@@ -3,10 +3,11 @@
  *
  *     node model.mjs NAME SOURCE.aitna OUT_DIR [CHOICES]
  *
- * The wasm of the IDE compiles the source, so the site and the sliders use the same
+ * The wasm of the viewer compiles the source, so the site and the sliders use the same
  * compiler. The GLB then becomes small: WebP textures, quantized vertices in the meshopt
  * order, and gzip. CHOICES is JSON, `{ parameter: [a name for each option] }`. Its scene extras hold the parameters, so the panel needs no compiler.
- * The output is NAME.glbz, NAME.aitna (with its imports folded in) and NAME.json.
+ * The output is NAME.glbz, NAME.aitna (with its imports folded in) and NAME.json, and NAME.pieces.glbz for a model
+ * that has a `break`.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -17,11 +18,11 @@ import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
 import { dedup, meshopt, prune, textureCompress, weld } from "@gltf-transform/functions";
 import { MeshoptEncoder } from "meshoptimizer";
 import sharp from "sharp";
-import { rigKey } from "../src/view/pose-table.js";
+import { labelOptions } from "../shared/picks.js";
 import { inlineImports } from "../tools/inline-imports.mjs";
 
 const [name, file, out, choices = "{}"] = process.argv.slice(2);
-const wasm = fileURLToPath(new URL("../src/wasm/", import.meta.url));
+const wasm = fileURLToPath(new URL("../src/wasm-viewer/", import.meta.url));
 const core = await import(join(wasm, "aitna_wasm.js"));
 await core.default({ module_or_path: readFileSync(join(wasm, "aitna_wasm_bg.wasm")) });
 
@@ -51,18 +52,22 @@ const { params, channels } = ir.asset;
 // because a wrong name on an option is worse than a number.
 for (const [param, names] of Object.entries(JSON.parse(choices))) {
   const meta = params[param];
-  if (!meta?.choice_labels || meta.domain.length !== names.length) {
-    throw new Error(`${name}: models.json names ${names.length} options of "${param}", and the source declares ${JSON.stringify(meta?.domain ?? null)}`);
+  if (!labelOptions(meta, names)) {
+    throw new Error(`${name}: models.json names ${names.length} options of "${param}", and the source declares ${JSON.stringify(meta?.options ?? meta?.domain ?? null)}`);
   }
-  meta.choice_labels = names;
 }
 const scene = doc.getRoot().getDefaultScene() || doc.getRoot().listScenes()[0];
-scene.setExtras({ ...scene.getExtras(), aitna: { params, channels: channels.map((c) => ({ name: c.name })), rig: rigKey(ir) } });
+scene.setExtras({ ...scene.getExtras(), aitna: { params, seeds: ir.seeds,
+  channels: channels.map(({ name, domain, mode, period }) => ({ name, domain, mode, period })),
+  breaks: ir.asset.breaks?.map((b) => b.parts) } });
 const small = gzipSync(await io.writeBinary(doc), { level: 9 });
 
 writeFileSync(join(out, `${name}.glbz`), small);
 writeFileSync(join(out, `${name}.aitna`), source);
+// The pieces of each `break`, as `aitna export glb` writes them beside the model.
+const { buffer } = core.pieces_glb_with_overlays(source, `${name}.aitna`, "{}", "{}", "three", 1024);
+if (buffer.byteLength) writeFileSync(join(out, `${name}.pieces.glbz`), gzipSync(new Uint8Array(buffer), { level: 9 }));
 writeFileSync(join(out, `${name}.json`), JSON.stringify({
-  raw: raw.length, small: small.length,
+  raw: raw.length, small: small.length, breaks: buffer.byteLength > 0,
   still: (review.advisories || []).filter((a) => /^W-ANIM/.test(a.code)).map((a) => a.channel),
 }));

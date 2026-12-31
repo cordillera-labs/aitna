@@ -1,0 +1,314 @@
+{
+ "about": "Two states, the kind of the action, and the label of the new version.",
+ "cases": [
+  {
+   "name": "a slider that moves from its default",
+   "before": {
+    "path": "cup.aitna",
+    "source": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  finish body with:steel\n}\n",
+    "files": {},
+    "params": {}
+   },
+   "after": {
+    "path": "cup.aitna",
+    "source": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  finish body with:steel\n}\n",
+    "files": {},
+    "params": {
+     "bulge": 0.8
+    }
+   },
+   "kind": "slider",
+   "label": "bulge 0.6 → 0.8"
+  },
+  {
+   "name": "a slider that goes back to its default",
+   "before": {
+    "path": "cup.aitna",
+    "source": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  finish body with:steel\n}\n",
+    "files": {},
+    "params": {
+     "bulge": 0.8
+    }
+   },
+   "after": {
+    "path": "cup.aitna",
+    "source": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  finish body with:steel\n}\n",
+    "files": {},
+    "params": {}
+   },
+   "kind": "reset",
+   "label": "reset bulge 0.8 → 0.6"
+  },
+  {
+   "name": "a default that is typed",
+   "before": {
+    "path": "cup.aitna",
+    "source": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  finish body with:steel\n}\n",
+    "files": {},
+    "params": {}
+   },
+   "after": {
+    "path": "cup.aitna",
+    "source": "cup = shape {\n  param bulge: ratio in 0..1 = 0.8\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  finish body with:steel\n}\n",
+    "files": {},
+    "params": {}
+   },
+   "kind": "type",
+   "label": "bulge 0.6 → 0.8"
+  },
+  {
+   "name": "random values",
+   "before": {
+    "path": "cup.aitna",
+    "source": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  finish body with:steel\n}\n",
+    "files": {},
+    "params": {}
+   },
+   "after": {
+    "path": "cup.aitna",
+    "source": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  finish body with:steel\n}\n",
+    "files": {},
+    "params": {
+     "bulge": 0.25,
+     "ribs": 7
+    }
+   },
+   "kind": "random",
+   "label": "random: bulge 0.25, ribs 7"
+  },
+  {
+   "name": "LOCK IN writes the preview value",
+   "before": {
+    "path": "cup.aitna",
+    "source": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  finish body with:steel\n}\n",
+    "files": {},
+    "params": {
+     "bulge": 0.8
+    }
+   },
+   "after": {
+    "path": "cup.aitna",
+    "source": "cup = shape {\n  param bulge: ratio in 0..1 = 0.8\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  finish body with:steel\n}\n",
+    "files": {},
+    "params": {}
+   },
+   "kind": "lock-in",
+   "label": "locked in bulge 0.8"
+  },
+  {
+   "name": "a new part",
+   "before": {
+    "path": "cup.aitna",
+    "source": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  finish body with:steel\n}\n",
+    "files": {},
+    "params": {}
+   },
+   "after": {
+    "path": "cup.aitna",
+    "source": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  part handle = torus(0.3, 0.05)\n  finish body with:steel\n}\n",
+    "files": {},
+    "params": {}
+   },
+   "kind": "agent",
+   "label": "added a part: handle"
+  },
+  {
+   "name": "a part that goes",
+   "before": {
+    "path": "cup.aitna",
+    "source": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  part handle = torus(0.3, 0.05)\n  finish body with:steel\n}\n",
+    "files": {},
+    "params": {}
+   },
+   "after": {
+    "path": "cup.aitna",
+    "source": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  finish body with:steel\n}\n",
+    "files": {},
+    "params": {}
+   },
+   "kind": "type",
+   "label": "removed a part: handle"
+  },
+  {
+   "name": "a part with another name",
+   "before": {
+    "path": "cup.aitna",
+    "source": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  part handle = torus(0.3, 0.05)\n  finish body with:steel\n}\n",
+    "files": {},
+    "params": {}
+   },
+   "after": {
+    "path": "cup.aitna",
+    "source": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  part grip = torus(0.3, 0.05)\n  finish body with:steel\n}\n",
+    "files": {},
+    "params": {}
+   },
+   "kind": "type",
+   "label": "renamed handle to grip"
+  },
+  {
+   "name": "one number of a part",
+   "before": {
+    "path": "cup.aitna",
+    "source": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  finish body with:steel\n}\n",
+    "files": {},
+    "params": {}
+   },
+   "after": {
+    "path": "cup.aitna",
+    "source": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1.5)\n  finish body with:steel\n}\n",
+    "files": {},
+    "params": {}
+   },
+   "kind": "edit",
+   "label": "body 1 → 1.5"
+  },
+  {
+   "name": "another form for a part",
+   "before": {
+    "path": "cup.aitna",
+    "source": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  finish body with:steel\n}\n",
+    "files": {},
+    "params": {}
+   },
+   "after": {
+    "path": "cup.aitna",
+    "source": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cone(0.4, 1)\n  finish body with:steel\n}\n",
+    "files": {},
+    "params": {}
+   },
+   "kind": "type",
+   "label": "changed body"
+  },
+  {
+   "name": "a paint",
+   "before": {
+    "path": "cup.aitna",
+    "source": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  finish body with:steel\n}\n",
+    "files": {},
+    "params": {}
+   },
+   "after": {
+    "path": "cup.aitna",
+    "source": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  finish body with:brass\n}\n",
+    "files": {},
+    "params": {}
+   },
+   "kind": "paint",
+   "label": "changed the finish of body"
+  },
+  {
+   "name": "a comment",
+   "before": {
+    "path": "cup.aitna",
+    "source": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  finish body with:steel\n}\n",
+    "files": {},
+    "params": {}
+   },
+   "after": {
+    "path": "cup.aitna",
+    "source": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)  # the wall\n  finish body with:steel\n}\n",
+    "files": {},
+    "params": {}
+   },
+   "kind": "type",
+   "label": "changed a comment"
+  },
+  {
+   "name": "an imported file",
+   "before": {
+    "path": "cup.aitna",
+    "source": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  finish body with:steel\n}\n",
+    "files": {
+     "lid.aitna": "a"
+    },
+    "params": {}
+   },
+   "after": {
+    "path": "cup.aitna",
+    "source": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  finish body with:steel\n}\n",
+    "files": {
+     "lid.aitna": "b"
+    },
+    "params": {}
+   },
+   "kind": "type",
+   "label": "changed lid.aitna"
+  },
+  {
+   "name": "many changes",
+   "before": {
+    "path": "cup.aitna",
+    "source": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  finish body with:steel\n}\n",
+    "files": {},
+    "params": {}
+   },
+   "after": {
+    "path": "cup.aitna",
+    "source": "cup = shape {\n  param bulge: ratio in 0..1 = 0.7\n  param ribs: count in 2..9 = 4\n  part body = cone(1)\n  part handle = torus(0.3, 0.05)\n  finish body with:steel\n}\n",
+    "files": {},
+    "params": {}
+   },
+   "kind": "type",
+   "label": "added a part: handle, changed body + 1 more"
+  },
+  {
+   "name": "the parameters of a helper shape are not sliders",
+   "before": {
+    "path": "cup.aitna",
+    "source": "peg = shape {\n  param r: distance = 1\n  part p = ball(r)\n}\ncup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  finish body with:steel\n}\n",
+    "files": {},
+    "params": {}
+   },
+   "after": {
+    "path": "cup.aitna",
+    "source": "peg = shape {\n  param r: distance = 2\n  part p = ball(r)\n}\ncup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  finish body with:steel\n}\n",
+    "files": {},
+    "params": {}
+   },
+   "kind": "type",
+   "label": "r 1 → 2"
+  },
+  {
+   "name": "the first version",
+   "before": null,
+   "after": {
+    "path": "cup.aitna",
+    "source": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  finish body with:steel\n}\n",
+    "files": {},
+    "params": {}
+   },
+   "kind": "type",
+   "label": "first version"
+  },
+  {
+   "name": "a file that a person opened",
+   "before": null,
+   "after": {
+    "path": "cup.aitna",
+    "source": "cup = shape {\n  param bulge: ratio in 0..1 = 0.6\n  param ribs: count in 2..9 = 4\n  part body = cyl(0.4, 1)\n  finish body with:steel\n}\n",
+    "files": {},
+    "params": {}
+   },
+   "kind": "import",
+   "label": "opened from a file"
+  },
+  {
+   "name": "a new last part does not change the part before it",
+   "before": {
+    "path": "cup.aitna",
+    "source": "cup = shape {\n  part body = cube((1, 1, 1))\n}\n",
+    "files": {},
+    "params": {}
+   },
+   "after": {
+    "path": "cup.aitna",
+    "source": "cup = shape {\n  part body = cube((1, 1, 1))\n  part lid = cube((1, 1, 0.1))\n}\n",
+    "files": {},
+    "params": {}
+   },
+   "kind": "type",
+   "label": "added a part: lid"
+  }
+ ]
+}

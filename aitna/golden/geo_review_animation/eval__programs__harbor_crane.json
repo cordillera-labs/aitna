@@ -12,6 +12,14 @@
       "code": "I-LOOSE",
       "parts": [
         "leg_bl",
+        "rail_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "leg_bl",
         "wheel_bl"
       ],
       "suppressed": false
@@ -21,6 +29,14 @@
       "parts": [
         "leg_br",
         "rail_back"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "leg_br",
+        "rail_right"
       ],
       "suppressed": false
     },
@@ -44,6 +60,14 @@
       "code": "I-LOOSE",
       "parts": [
         "leg_fl",
+        "rail_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "leg_fl",
         "wheel_fl"
       ],
       "suppressed": false
@@ -53,6 +77,14 @@
       "parts": [
         "leg_fr",
         "rail_front"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "leg_fr",
+        "rail_right"
       ],
       "suppressed": false
     },
@@ -300,20 +332,20 @@
       "code": "W-OVERLAP",
       "pairs": [
         [
-          "leg_fl",
-          "wheel_fl",
-          0.0252
-        ],
-        [
-          "leg_fr",
-          "wheel_fr",
-          0.0252
-        ],
-        [
           "leg_bl",
           "wheel_bl",
           0.0252
-        ],
+        ]
+      ],
+      "parts": [
+        "leg_bl",
+        "wheel_bl"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "leg_br",
           "wheel_br",
@@ -321,13 +353,37 @@
         ]
       ],
       "parts": [
-        "leg_bl",
         "leg_br",
+        "wheel_br"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "leg_fl",
+          "wheel_fl",
+          0.0252
+        ]
+      ],
+      "parts": [
         "leg_fl",
+        "wheel_fl"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "leg_fr",
+          "wheel_fr",
+          0.0252
+        ]
+      ],
+      "parts": [
         "leg_fr",
-        "wheel_bl",
-        "wheel_br",
-        "wheel_fl",
         "wheel_fr"
       ],
       "suppressed": false
@@ -335,49 +391,7 @@
     {
       "code": "W-SEAT",
       "parts": [
-        "counter_jib"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-SEAT",
-      "parts": [
         "counterweight"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-SEAT",
-      "parts": [
-        "jib_boom"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-SEAT",
-      "parts": [
-        "machine_room"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-SEAT",
-      "parts": [
-        "mast_arm"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-SEAT",
-      "parts": [
-        "tie_back"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-SEAT",
-      "parts": [
-        "tie_front"
       ],
       "suppressed": false
     },

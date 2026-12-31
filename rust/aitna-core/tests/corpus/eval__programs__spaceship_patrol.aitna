@@ -15,7 +15,7 @@ spaceship_patrol = shape {
   let spine: Solid = prism(6, 0.28, 1.6) |> rotx(-pi / 2) |> move((0, -0.8, 0))
   let nose: Solid = cone(0.28, 0.5, 0) |> rotx(-pi / 2) |> move((0, 0.8, 0))
   let tail: Solid = cone(0.28, 0.3, 0.12) |> rotx(pi / 2) |> move((0, -0.8, 0))
-  part hull_body = spine ∪ nose ∪ tail |> bevel(0.02)
+  part hull_body = spine ∪ nose ∪ tail |> bevel(0.00842)
   # two engine pods slung either side.
   let pod_l: Solid = cyl(0.09, 0.8) |> rotx(-pi / 2) |> move((-0.34, -0.45, -0.06))
   let pod_r: Solid = cyl(0.09, 0.8) |> rotx(-pi / 2) |> move((0.34, -0.45, -0.06))

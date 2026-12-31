@@ -49,6 +49,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
+use crate::link;
 use crate::png;
 
 /// One baked raster: 8-bit RGB, row-major, top row first, plus the PNG bytes.
@@ -199,19 +200,35 @@ impl TexSpec {
 /// | checker | 2 | one parity period |
 /// | grid | 1 | `frac` already repeats per cell |
 /// | dots, voronoi, noise | 8 | the hash lattice wraps mod 8, so 8 cells hide the repeat |
-/// | wave | π²/10 | one period of `sin(x·s·20/π)`, the reference's band frequency |
+/// | wave | π²/10 | one band, so `tile_m` is `p` |
 ///
 /// `gradient` has no period (`clamp(x·s)`), so it keeps the region bake.
 pub fn metric_tile(kind: Kind, pitch: f64) -> Option<(f64, i32, f64)> {
-    let p = pitch.max(1e-6);
+    let p = link::max(pitch, 1e-6);
     let (scale, period) = match kind {
         Kind::Checker => (2.0, 0),
         Kind::Grid => (1.0, 0),
         Kind::Dots | Kind::Voronoi | Kind::Noise => (8.0, 8),
-        Kind::Wave => (std::f64::consts::PI * std::f64::consts::PI / 10.0, 0),
+        // one band is one pitch
+        Kind::Wave => return Some((WAVE_SCALE, 0, p)),
         Kind::Gradient | Kind::Rings | Kind::MissingTexture => return None,
     };
-    Some((scale, period, scale * p))
+    Some((scale, period, link::mul(scale, p)))
+}
+
+/// The length of one `wave` band at scale 1: `1 / WAVE_CYCLES`.
+const WAVE_SCALE: f64 = std::f64::consts::PI * std::f64::consts::PI / 10.0;
+
+/// The `scale` of a `pitch:` leaf, so that the pattern repeats each `pitch` metres. A `wave` of
+/// scale 1 has a band of [`WAVE_SCALE`] units, and each other pattern repeats each unit
+/// (AF-293). Python twin: `texfield.pitch_scale`.
+pub fn pitch_scale(pattern: Option<&str>, pitch: f64) -> f64 {
+    let band = if pattern == Some("wave") {
+        WAVE_SCALE
+    } else {
+        1.0
+    };
+    link::div(band, link::max(pitch, 1e-6))
 }
 
 impl TexSpec {
@@ -300,12 +317,8 @@ pub fn missing_marker() -> TexSpec {
 fn spec_from_def_in(t: &Value, image_loads: bool, metric: bool) -> Option<TexSpec> {
     let pitch = t.get("pitch").and_then(Value::as_f64).filter(|p| *p != 0.0);
     let scale = match pitch {
-        Some(p) => 1.0 / p.max(1e-6),
-        None => t
-            .get("scale")
-            .and_then(Value::as_f64)
-            .unwrap_or(1.0)
-            .max(1e-4),
+        Some(p) => pitch_scale(t.get("pattern").and_then(Value::as_str), p),
+        None => link::max(t.get("scale").and_then(Value::as_f64).unwrap_or(1.0), 1e-4),
     };
     let colors: Vec<[f64; 3]> = t
         .get("colours")
@@ -771,6 +784,57 @@ fn framed_coord(
     q
 }
 
+/// A face lies ACROSS a lattice axis when its unit normal has this length along the axis.
+pub(crate) const ACROSS: f64 = 1.0 - 1e-6;
+
+/// The step from a face into the body, in cells. It is wider than the rounding of a
+/// coordinate, so a face that lies in a cell border has ONE side for all its texels.
+pub(crate) const INSIDE: f64 = 1e-3;
+
+/// The kernel coordinate `q` of a `checker`, a `grid` or a `dots` on a face with the
+/// outward unit normal `n` in texture space (op-sem, "A face across the cells").
+///
+/// A flat face can lie across a lattice axis, at any height of a cell. It then reads the
+/// MIDDLE of the cell on its inner side: along that axis the cell has no line there, all its
+/// dots, and no border that the rounding decides. Another face keeps `q`. A zero `n` is a
+/// sample with no face. `texfield.on_flat_face` is the twin.
+fn on_flat_face(spec: &TexSpec, q: [f64; 3], n: [f64; 3]) -> [f64; 3] {
+    if !matches!(
+        spec.kind,
+        Kind::Checker | Kind::Grid | Kind::Dots | Kind::MissingTexture
+    ) {
+        return q;
+    }
+    let along = match spec.axes() {
+        Some((_, axes)) => axes.map(|a| a[0] * n[0] + a[1] * n[1] + a[2] * n[2]),
+        None => [n[1], n[2], n[0]],
+    };
+    [0, 1, 2].map(|k| {
+        if along[k].abs() < ACROSS {
+            return q[k];
+        }
+        (q[k] + LATTICE_OFFSET - INSIDE.copysign(along[k])).floor() + 0.5 - LATTICE_OFFSET
+    })
+}
+
+/// The outward unit normal, in texture space, of a triangle with the texture-space corners
+/// `tex`. `turned` says that the texture-space map of the triangle reverses the orientation
+/// (a mirrored copy). A triangle with no area gives zero.
+pub fn face_normal(tex: &[[f64; 3]; 3], turned: bool) -> [f64; 3] {
+    let e = |k: usize| [0, 1, 2].map(|i| tex[k][i] - tex[0][i]);
+    let (a, b) = (e(1), e(2));
+    let n = [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ];
+    let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+    if len <= 0.0 {
+        return [0.0; 3];
+    }
+    n.map(|c| if turned { -c / len } else { c / len })
+}
+
 /// The field of `rings` at `t` rings: 0 at the start of a ring, up to 1 at its end.
 fn saw(t: f64) -> f64 {
     t - t.floor()
@@ -1070,9 +1134,6 @@ pub struct DecalImage {
     pub rgba: Vec<u8>,
     pub decode: Decode,
     pub nearest: bool,
-    /// Does the picture run against the `u` of the footprint? It does on a flat face
-    /// ([`crate::finish::Decal::on_wall`]).
-    pub flip: bool,
 }
 
 impl DecalImage {
@@ -1080,7 +1141,6 @@ impl DecalImage {
     /// up. Outside the picture the alpha is 0. The filter blends colour times alpha, so a
     /// transparent texel gives no fringe of its own colour.
     fn at(&self, x: f64, y: f64) -> ([f64; 3], f64) {
-        let x = if self.flip { -x } else { x };
         let (u, v) = (
             (0.5 + 0.5 * x) * self.w as f64,
             (0.5 - 0.5 * y) * self.h as f64,
@@ -1232,9 +1292,79 @@ pub fn normalize_decal_uv(raw: [f64; 2], last: &DecalLayer, frame: &DecalFrame) 
 /// `margin` is the caller's, so the mask lands on the same fraction of the
 /// image the UV bake normalized by.
 pub fn bake_decal_stack(layers: &[DecalLayer], host: [f64; 3], margin: f64, px: u32) -> Image {
+    let lin = decal_stack_linear(layers, host, margin, px);
+    let rgb = lin.iter().flatten().map(|c| srgb(*c)).collect();
+    Image { w: px, h: px, rgb }
+}
+
+/// The layers of a decal without their host, for a host whose colour is a field.
+///
+/// The composite is affine in the colour of the host: `c = paint + keep · host`. So the bake
+/// over black gives `paint`, and the bake over white gives `keep`.
+pub struct DecalSheet {
+    px: usize,
+    texels: Vec<([f64; 3], f64)>,
+}
+
+impl DecalSheet {
+    pub fn new(layers: &[DecalLayer], margin: f64, px: u32) -> DecalSheet {
+        let paint = decal_stack_linear(layers, [0.0; 3], margin, px);
+        let white = decal_stack_linear(layers, [1.0; 3], margin, px);
+        let keep = |(p, w): ([f64; 3], [f64; 3])| (p, w[0] - p[0]);
+        DecalSheet {
+            px: px as usize,
+            texels: paint.into_iter().zip(white).map(keep).collect(),
+        }
+    }
+
+    /// The sheet as a picture: `paint` as sRGB, and `1 - keep` as the alpha. So a viewer
+    /// shows `rgb + (1 - alpha) · host`, and the host can change with no new raster.
+    pub fn png(&self) -> Vec<u8> {
+        let mut px = Vec::with_capacity(4 * self.texels.len());
+        for (paint, keep) in &self.texels {
+            px.extend(paint.map(srgb));
+            px.push(((1.0 - keep).clamp(0.0, 1.0) * 255.0).round() as u8);
+        }
+        png::encode_rgba8(self.px as u32, self.px as u32, &px)
+    }
+
+    /// The colour at the raster coordinate `uv`, `v` down, over a host of the colour `host`.
+    /// Outside the raster there is only the host.
+    pub fn over(&self, uv: [f64; 2], host: [f64; 3]) -> [f64; 3] {
+        if !uv.iter().all(|c| (0.0..=1.0).contains(c)) {
+            return host;
+        }
+        let near = |c: f64| {
+            let c = (c * self.px as f64 - 0.5).clamp(0.0, (self.px - 1) as f64);
+            (c as usize, (c as usize + 1).min(self.px - 1), c.fract())
+        };
+        let ((i0, i1, x), (j0, j1, y)) = (near(uv[0]), near(uv[1]));
+        let mut out = [0.0; 3];
+        for (i, j, w) in [
+            (i0, j0, (1.0 - x) * (1.0 - y)),
+            (i1, j0, x * (1.0 - y)),
+            (i0, j1, (1.0 - x) * y),
+            (i1, j1, x * y),
+        ] {
+            let (paint, keep) = self.texels[j * self.px + i];
+            for k in 0..3 {
+                out[k] += w * (paint[k] + keep * host[k]);
+            }
+        }
+        out
+    }
+}
+
+/// The linear colours of [`bake_decal_stack`], the top row first.
+fn decal_stack_linear(
+    layers: &[DecalLayer],
+    host: [f64; 3],
+    margin: f64,
+    px: u32,
+) -> Vec<[f64; 3]> {
     let frame = decal_stack_frame(layers, margin);
     let n = (SS * SS) as f64;
-    let mut rgb = Vec::with_capacity((px * px * 3) as usize);
+    let mut out = Vec::with_capacity((px * px) as usize);
     for j in 0..px {
         for i in 0..px {
             let mut acc = [0.0f64; 3];
@@ -1279,12 +1409,10 @@ pub fn bake_decal_stack(layers: &[DecalLayer], host: [f64; 3], margin: f64, px: 
                     }
                 }
             }
-            for c in acc {
-                rgb.push(srgb(c / n));
-            }
+            out.push(acc.map(|c| c / n));
         }
     }
-    Image { w: px, h: px, rgb }
+    out
 }
 
 // ---------------------------------------------------------------------------
@@ -1383,7 +1511,8 @@ pub fn embedded_image(
 ///
 /// This function does exactly what the BOX node does, once, per TRIANGLE: it
 /// normalizes the position by the part's bounding box, picks the axis the
-/// triangle normal is most parallel to, and drops that component. The result is
+/// triangle normal is most parallel to, and drops that component. It turns one coordinate on three
+/// sides, so a picture is never mirrored from outside ([`box_project`]). The result is
 /// one `(u, v)` per triangle CORNER, so a triangle on the `+x` wall and a
 /// triangle on the `+z` cap can disagree at the vertex they share. A per-vertex
 /// UV cannot express that disagreement, which is why the GLB writer un-indexes
@@ -1428,15 +1557,22 @@ fn bbox(pos: &[[f64; 3]]) -> ([f64; 3], [f64; 3]) {
 /// metric tile (`TexSpec::tile_m`) repeats every `pitch` metres on any part.
 pub fn metric_box_uv(pos: &[[f64; 3]], tris: &[[u32; 3]]) -> Vec<[f64; 2]> {
     let (lo, _) = bbox(pos);
-    box_project(pos, tris, |p| [p[0] - lo[0], p[1] - lo[1], p[2] - lo[2]])
+    let metres = |p: &[f64; 3]| [p[0] - lo[0], p[1] - lo[1], p[2] - lo[2]];
+    box_project(pos, tris, metres, Some(0.0))
 }
 
 /// One `(u, v)` per triangle corner: drop the component of the triangle's
 /// dominant normal axis from `coord(vertex)`.
+///
+/// Seen from outside, `u` runs to the right and `v` up, so `u × v` is the normal `n̂` on each of the
+/// six sides: `v` is `+Z` on a wall, `+Y` on the top and `−Y` on the bottom, and `u` is `+X` on
+/// `±Z`, as on a chart. A coordinate `c` that runs the other way is `turn − c`: `turn` is 1 for a
+/// part of the box, and 0 for metres, which repeat. With no `turn`, each coordinate runs along its axis.
 fn box_project(
     pos: &[[f64; 3]],
     tris: &[[u32; 3]],
     coord: impl Fn(&[f64; 3]) -> [f64; 3],
+    turn: Option<f64>,
 ) -> Vec<[f64; 2]> {
     let mut out = Vec::with_capacity(tris.len() * 3);
     for t in tris {
@@ -1457,10 +1593,14 @@ fn box_project(
         };
         for v in [a, b, c] {
             let g = coord(&v);
-            out.push(match axis {
-                0 => [g[1], g[2]],
-                1 => [g[0], g[2]],
-                _ => [g[0], g[1]],
+            let turned = |c: f64| turn.map_or(c, |t| t - c);
+            out.push(match (axis, n[axis] < 0.0) {
+                (0, false) => [g[1], g[2]],
+                (0, true) => [turned(g[1]), g[2]],
+                (1, false) => [turned(g[0]), g[2]],
+                (1, true) => [g[0], g[2]],
+                (_, false) => [g[0], g[1]],
+                (_, true) => [g[0], turned(g[1])],
             });
         }
     }
@@ -1468,8 +1608,18 @@ fn box_project(
 }
 
 pub fn box_uv(pos: &[[f64; 3]], tris: &[[u32; 3]]) -> Vec<[f64; 2]> {
+    part_uv(pos, tris, Some(1.0))
+}
+
+/// The box unwrap of a travelling `flow:` trace: the band runs along the same axis on two opposite
+/// sides, so it goes round the part and does not turn back.
+pub fn flow_uv(pos: &[[f64; 3]], tris: &[[u32; 3]]) -> Vec<[f64; 2]> {
+    part_uv(pos, tris, None)
+}
+
+fn part_uv(pos: &[[f64; 3]], tris: &[[u32; 3]], turn: Option<f64>) -> Vec<[f64; 2]> {
     let (lo, span) = bbox(pos);
-    box_project(pos, tris, |p| {
+    let part = |p: &[f64; 3]| {
         let mut g = [0.5; 3];
         for k in 0..3 {
             if span[k] > 1e-12 {
@@ -1477,7 +1627,8 @@ pub fn box_uv(pos: &[[f64; 3]], tris: &[[u32; 3]]) -> Vec<[f64; 2]> {
             }
         }
         g
-    })
+    };
+    box_project(pos, tris, part, turn)
 }
 
 /// The packed metallic-roughness raster glTF asks for: roughness in G, metallic
@@ -1730,6 +1881,50 @@ impl TexNode {
         (self.reads(true) == Reads::default()).then(|| sample_node(self, 0.0, 0.0))
     }
 
+    /// The tree without the parts that a constant removes: `0 · t` is 0, `1 · t` and `t ± 0`
+    /// are `t`, a `mix` by the constant 0 or 1 is that end, and an operation on constants is a
+    /// constant. Each rule gives the same value at each sample, so no picture changes, and a
+    /// pattern that no sample can show costs no raster (AF-362). `bake.folded` is the twin.
+    #[must_use]
+    pub fn folded(self) -> TexNode {
+        let is = |n: &TexNode, v: f64| matches!(n, TexNode::Const(c) if *c == [v; 3]);
+        let f = |n: Box<TexNode>| Box::new(n.folded());
+        let out = match self {
+            TexNode::Mix(a, b, m) => match (f(a), f(b), f(m)) {
+                (a, _, m) if is(&m, 0.0) => return *a,
+                // `a + 1 · (b − a)` rounds, so only a constant that the kernel gives back is `b`
+                (a, b, m) => TexNode::Mix(a, b, m),
+            },
+            TexNode::Mul(a, b) => match (f(a), f(b)) {
+                (a, b) if is(&a, 0.0) || is(&b, 0.0) => return TexNode::Const([0.0; 3]),
+                (a, b) if is(&a, 1.0) => return *b,
+                (a, b) if is(&b, 1.0) => return *a,
+                (a, b) => TexNode::Mul(a, b),
+            },
+            TexNode::Add(a, b) => match (f(a), f(b)) {
+                (a, b) if is(&a, 0.0) => return *b,
+                (a, b) if is(&b, 0.0) => return *a,
+                (a, b) => TexNode::Add(a, b),
+            },
+            TexNode::Sub(a, b) => match (f(a), f(b)) {
+                (a, b) if is(&b, 0.0) => return *a,
+                (a, b) => TexNode::Sub(a, b),
+            },
+            TexNode::Smoothstep(t, lo, hi) => TexNode::Smoothstep(f(t), lo, hi),
+            TexNode::Clamp(t, lo, hi) => TexNode::Clamp(f(t), lo, hi),
+            TexNode::Remap(t, lo, hi) => TexNode::Remap(f(t), lo, hi),
+            TexNode::Phase(leaf, by) => match f(by) {
+                by if is(&by, 0.0) => return *leaf,
+                by => TexNode::Phase(leaf, by),
+            },
+            n @ (TexNode::Const(_) | TexNode::Leaf(_) | TexNode::Image(..)) => n,
+        };
+        match out.constant() {
+            Some(c) => TexNode::Const(c),
+            None => out,
+        }
+    }
+
     /// The tree with every leaf that a texel of `texel` metres cannot show as its
     /// mean: a `pitch:` leaf whose repeat is shorter than half a texel, which
     /// the sub-samples of a bake cannot read. Such a leaf aliases into a false coarse
@@ -1853,7 +2048,7 @@ pub fn node_from_value_with(
     };
     let node = b.node(v, 0)?;
     Ok(BuiltTree {
-        node,
+        node: node.folded(),
         notes: b.notes,
         digests: b.digests,
     })
@@ -2056,6 +2251,9 @@ pub struct SolidAt {
     pub p: [f64; 3],
     pub lo: [f64; 3],
     pub span: [f64; 3],
+    /// The outward unit normal of the face in texture space ([`face_normal`]), or zero for
+    /// a sample with no face.
+    pub n: [f64; 3],
 }
 
 /// The views of one surface sample that a tree reads (composed-surface-
@@ -2099,7 +2297,10 @@ pub(crate) fn sample3(spec: &TexSpec, q: [f64; 3]) -> [f64; 3] {
 /// A leaf at one surface sample, with its bands moved by `phase`.
 fn leaf_at(spec: &TexSpec, s: &Sample, phase: f64) -> [f64; 3] {
     match &s.solid {
-        Some(at) => sample3_phased(spec, solid_coord(spec, at.p, at.lo, at.span), phase),
+        Some(at) => {
+            let q = solid_coord(spec, at.p, at.lo, at.span);
+            sample3_phased(spec, on_flat_face(spec, q, at.n), phase)
+        }
         None => sample_phased(spec, s.puv[0], s.puv[1], phase),
     }
 }
@@ -2381,6 +2582,7 @@ fn strip_eval(node: &TexNode, scale: f64, t: f64) -> [f64; 3] {
                 p: [strip_period_m(scale) * t, 0.0, 0.0],
                 lo: [0.0; 3],
                 span: [1.0; 3],
+                n: [0.0; 3],
             }),
         },
     )
@@ -2987,7 +3189,7 @@ mod tests {
             ("dots", 8.0),
             ("voronoi", 8.0),
             ("noise", 8.0),
-            ("wave", std::f64::consts::PI * std::f64::consts::PI / 10.0),
+            ("wave", 1.0),
         ] {
             let s = spec_from_def(&json!({"pattern": pat, "pitch": 0.05}), false).unwrap();
             assert!((s.tile_m.unwrap() - cells * 0.05).abs() < 1e-12, "{pat}");
@@ -3009,6 +3211,66 @@ mod tests {
         // the region spec of a pitch leaf is the old 1/p repeats, no tile
         let r = region_spec_from_def(&json!({"pattern": "noise", "pitch": 0.05}), false).unwrap();
         assert!(r.tile_m.is_none() && (r.scale - 20.0).abs() < 1e-9 && r.period == 0);
+    }
+
+    /// The mean distance between the rising crossings of the middle value along one row, in cells
+    /// of the row. A crossing is linear between two samples.
+    fn period_of(row: &[f64]) -> f64 {
+        let mid = 0.5
+            * (row.iter().copied().fold(f64::MAX, f64::min)
+                + row.iter().copied().fold(f64::MIN, f64::max));
+        let up: Vec<f64> = (1..row.len())
+            .filter(|&i| row[i - 1] < mid && row[i] >= mid)
+            .map(|i| i as f64 - 1.0 + (mid - row[i - 1]) / (row[i] - row[i - 1]))
+            .collect();
+        (up[up.len() - 1] - up[0]) / (up.len() - 1) as f64
+    }
+
+    /// REGRESSION (AF-293). A `wave` of `pitch: p` repeated at 0.987 p. The period is measured
+    /// on the baked picture of a face of 1 m, on the solid field, and on the strip and the tile
+    /// that the export repeats. `scale:` keeps the count of the Wave node of Blender.
+    #[test]
+    fn a_wave_repeats_at_its_pitch() {
+        let leaf = |more: Value| {
+            let mut t = json!({"pattern": "wave", "colours": [[0, 0, 0], [1, 1, 1]]});
+            t.as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
+            t
+        };
+        for pitch in [0.05, 0.08, 0.031] {
+            let t = leaf(json!({"pitch": pitch}));
+            let region = TexNode::Leaf(region_spec_from_def(&t, false).unwrap());
+            let px = 2048;
+            let picture = bake_node(&region, px, false);
+            let row: Vec<f64> = picture.rgb[..px as usize * 3]
+                .iter()
+                .step_by(3)
+                .map(|&c| c.into())
+                .collect();
+            let baked = period_of(&row) / px as f64;
+            assert!(
+                (baked / pitch - 1.0).abs() < 1e-3,
+                "baked: {baked} for {pitch}"
+            );
+            let spec = spec_from_def(&t, false).unwrap();
+            assert!(
+                (spec.tile_m.unwrap() - pitch).abs() < 1e-12,
+                "the tile is one band"
+            );
+            let solid = region_spec_from_def(&t, false).unwrap();
+            let row: Vec<f64> = (0..4000)
+                .map(|i| sample3(&solid, [0.0, 0.0, i as f64 / 4000.0 * solid.scale])[0])
+                .collect();
+            let field = period_of(&row) / 4000.0;
+            assert!(
+                (field / pitch - 1.0).abs() < 1e-3,
+                "solid: {field} for {pitch}"
+            );
+            assert!((strip_period_m(solid.scale) / pitch - 1.0).abs() < 1e-12);
+        }
+        let by_scale = spec_from_def(&leaf(json!({"scale": 20.0})), false).unwrap();
+        assert_eq!(by_scale.scale, 20.0);
     }
 
     #[test]
@@ -3074,6 +3336,34 @@ mod tests {
         assert_eq!(uv[8], [1.0, 1.0]);
     }
 
+    /// A picture is not mirrored from outside on any side of a box (AF-397): `u × v = n̂`, and `v`
+    /// is up on each wall.
+    #[test]
+    fn the_box_unwrap_mirrors_no_side() {
+        let corner = |k: usize| [k & 1, k >> 1 & 1, k >> 2].map(|b| b as f64 * 0.4 - 0.1);
+        let pos: Vec<[f64; 3]> = (0..8).map(corner).collect();
+        let sides: [([u32; 3], [f64; 3]); 6] = [
+            ([1, 3, 5], [0.0, 0.0, 1.0]),
+            ([0, 4, 2], [0.0, 0.0, 1.0]),
+            ([2, 6, 3], [0.0, 0.0, 1.0]),
+            ([0, 1, 4], [0.0, 0.0, 1.0]),
+            ([4, 5, 6], [0.0, 1.0, 0.0]),
+            ([0, 2, 1], [0.0, -1.0, 0.0]),
+        ];
+        for (t, up) in sides {
+            for uv in [box_uv(&pos, &[t]), metric_box_uv(&pos, &[t])] {
+                let d = |a: usize, k: usize| uv[a][k] - uv[0][k];
+                // a triangle that winds counter-clockwise from outside does so in the picture
+                assert!(d(1, 0) * d(2, 1) - d(2, 0) * d(1, 1) > 0.0, "{t:?} {uv:?}");
+                for c in 1..3 {
+                    let (p, q) = (pos[t[c] as usize], pos[t[0] as usize]);
+                    let rise: f64 = (0..3).map(|k| (p[k] - q[k]) * up[k]).sum();
+                    assert!((rise > 0.0) == (d(c, 1) > 1e-9), "{t:?} {uv:?}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn the_flow_band_peaks_where_the_author_put_it() {
         let img = bake_flow(0.25, 0.2, 64);
@@ -3108,20 +3398,17 @@ mod tests {
     #[test]
     fn the_alpha_of_a_decal_picture_cuts_it() {
         let rgba = [0, 255, 0, 0, 255, 0, 0, 255].to_vec();
-        let mut im = DecalImage {
+        let im = DecalImage {
             w: 2,
             h: 1,
             rgba,
             decode: Decode::Srgb,
             nearest: false,
-            flip: false,
         };
         assert_eq!(im.at(-0.9, 0.0), ([0.0; 3], 0.0));
         assert_eq!(im.at(0.9, 0.0), ([1.0, 0.0, 0.0], 1.0));
         assert_eq!(im.at(0.0, 0.0), ([1.0, 0.0, 0.0], 0.5));
         assert_eq!(im.at(1.1, 0.0).1, 0.0);
-        im.flip = true;
-        assert_eq!(im.at(-0.9, 0.0).1, 1.0);
     }
 
     /// `gallery/decal_placard`'s ring: a big HAZARD disc, then a smaller STEEL
@@ -3307,6 +3594,89 @@ mod tree_tests {
         )
     }
 
+    /// REGRESSION (AF-382). The top of `cube(0.3)` lies in a cell border of a `pitch: 0.1`
+    /// pattern: a grid painted it with its line colour, and a checker took a side at random.
+    #[test]
+    fn a_flat_face_in_a_cell_border_reads_the_cell_inside_it() {
+        let leaf =
+            |p: &str| build(&json!({"$": "TextureDef", "pattern": p, "pitch": 0.1, "colours": []}));
+        let at = |n: &TexNode, x: f64, z: f64, up: f64| {
+            let solid = SolidAt {
+                p: [x, 0.0, z],
+                lo: [-0.15; 3],
+                span: [0.3; 3],
+                n: [0.0, 0.0, up],
+            };
+            sample_node_at(
+                n,
+                &Sample {
+                    uv: [0.0; 2],
+                    puv: [0.0; 2],
+                    solid: Some(solid),
+                },
+            )
+        };
+        let (grid, checker, dots) = (leaf("grid"), leaf("checker"), leaf("dots"));
+        for side in [1.0, -1.0] {
+            for noise in [-1e-9, 0.0, 1e-9] {
+                let z = side * 0.15 + noise;
+                // the line at x = 0.05 and the pane beside it
+                assert_ne!(at(&grid, 0.05, z, side), at(&grid, 0.0, z, side));
+                assert_eq!(
+                    at(&checker, 0.0, z, side),
+                    at(&checker, 0.0, side * 0.1, 0.0)
+                );
+                assert_eq!(at(&dots, 0.01, z, side), at(&dots, 0.01, side * 0.1, 0.0));
+            }
+        }
+        // a mirrored copy turns the winding in texture space, and the normal stays outward
+        let t = [[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
+        assert_eq!(face_normal(&t, false), [0.0, 0.0, 1.0]);
+        assert_eq!(face_normal(&t, true), [0.0, 0.0, -1.0]);
+        assert_eq!(face_normal(&[[0.0; 3]; 3], false), [0.0; 3]);
+    }
+
+    /// AF-362: a tree gives the same value with and without the parts that a constant removes,
+    /// and no pattern stays where no sample can show it.
+    #[test]
+    fn a_constant_factor_folds_away() {
+        let noise = json!({"$": "TextureDef", "pattern": "noise", "scale": 5, "colours": []});
+        let op = |op: &str, args: Value| json!({"$": "TexOp", "op": op, "args": args});
+        let off = op(
+            "mul",
+            json!([0, op("smoothstep", json!([noise, 0.4, 0.6]))]),
+        );
+        let raw = |v: &Value| {
+            let mut b = TreeBuilder {
+                base_dir: None,
+                jpeg: None,
+                cache: HashMap::new(),
+                notes: Vec::new(),
+                digests: Vec::new(),
+            };
+            b.node(v, 0).unwrap()
+        };
+        for (v, constant) in [
+            (off.clone(), true),
+            (
+                op("mix", json!([[0.7, 0.6, 0.5], [0.2, 0.2, 0.2], off])),
+                true,
+            ),
+            (op("add", json!([0.5, op("mul", json!([0.2, off]))])), true),
+            (op("mix", json!([noise, [0.2, 0.2, 0.2], off])), false),
+            (op("mul", json!([1, noise])), false),
+            (op("sub", json!([noise, 0])), false),
+            (op("mix", json!([noise, [0.2, 0.2, 0.2], 1])), false),
+        ] {
+            let node = build(&v);
+            assert_eq!(matches!(node, TexNode::Const(_)), constant, "{v}");
+            for i in 0..40 {
+                let (x, y) = (i as f64 * 0.137, i as f64 * 0.071);
+                assert_eq!(sample_node(&node, x, y), sample_node(&raw(&v), x, y), "{v}");
+            }
+        }
+    }
+
     #[test]
     fn a_solid_tree_reads_the_solid_view_and_an_image_the_uv() {
         let leaf = build(&json!({"$": "TextureDef", "pattern": "wave", "scale": 3, "colours": []}));
@@ -3317,6 +3687,7 @@ mod tree_tests {
                 p: [x, 0.5, 0.5],
                 lo: [0.0; 3],
                 span: [1.0; 3],
+                n: [0.0; 3],
             }),
         };
         assert_eq!(

@@ -27,7 +27,7 @@ import re
 from collections import Counter
 
 from . import ast as A
-from .rewrite import _parse, _offset_at, _span_contains
+from .rewrite import _parse, _offset_at, _span_contains, _walk, bound_inside
 from .checker import check_text
 
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -244,6 +244,16 @@ def extract_to_let(source, span, name, ann=None, shape=None, base_dir=None):
     if e_off <= s_off:
         raise ValueError("empty extraction span")
     expr_text = source[s_off:e_off]
+    # The new `let` stands outside the closures of the statement. A name that one
+    # of them binds has a different value there, or no value.
+    at = tuple(int(v) for v in span)
+    read = [n.id if isinstance(n, A.Name) else n.head for n in _walk(owner)
+            if isinstance(n, (A.Name, A.Call)) and n.end_line
+            and at[:2] <= (n.line, n.col) and (n.end_line, n.end_col) <= at[2:]]
+    for n in [*read, name]:
+        if isinstance(n, str) and bound_inside(owner, at, n):
+            raise ValueError(f'"{n}" is bound inside this statement — '
+                             "the expression cannot move out of it")
 
     o_off = _offset_at(source, owner.line, owner.col)
     o_bol = source.rfind("\n", 0, o_off) + 1
@@ -320,17 +330,24 @@ def _finish_on_target(sd, source, selector):
 def upsert_finish(source, selector, material, shape=None, base_dir=None):
     """Author `finish (<selector>) with:<material>` the way a paint gesture means it:
     if a finish already targets this exact region, REPLACE it in place (repaint — keep
-    its position and any `uv:` hint, just swap the material); otherwise INSERT one,
+    its position, any `inside:` and any `uv:` hint, just swap the material); otherwise INSERT one,
     grouped with the finish run. Returns (new_source, info) with `info["replaced"]`.
     Raises on a failed checker gate."""
     nodes = _parse(source)
     sd = _find_shape(nodes, shape)
     existing = _finish_on_target(sd, source, selector)
-    uv = f" uv:{existing.uv}" if (existing is not None and existing.uv) else ""
+    keep = ""
+    if existing is not None and existing.inside is not None:
+        # the paint covers; what fills the part stays
+        i = existing.inside
+        text = source[_offset_at(source, i.line, i.col):_offset_at(source, i.end_line, i.end_col)]
+        keep = f" inside:{text}" if _IDENT.match(text) else f" inside:({text})"
+    if existing is not None and existing.uv:
+        keep += f" uv:{existing.uv}"
     # a bare NAME target (a part or a named `surface`) reads cleanly unparenthesized;
     # a selector expression needs the parens to bind `with:` correctly.
     tgt = selector.strip() if _IDENT.match(selector.strip()) else f"({selector})"
-    stmt = f"finish {tgt} with:{material}{uv}"
+    stmt = f"finish {tgt} with:{material}{keep}"
     if existing is not None:
         edited, info = replace_statement(source, existing.line, existing.col, stmt,
                                          base_dir=base_dir)

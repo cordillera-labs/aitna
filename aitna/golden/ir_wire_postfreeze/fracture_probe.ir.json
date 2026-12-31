@@ -1,5 +1,5 @@
 {
-  "aitna_ir": 8,
+  "aitna_ir": 9,
   "aitna_ir_minor": 0,
   "anchors": [],
   "channels": [],
@@ -544,7 +544,7 @@
       "placement_origin_z_source_ref": null,
       "placement_source_ref": {
         "col": 3,
-        "end_col": 82,
+        "end_col": 80,
         "end_line": 25,
         "kind": "part",
         "line": 25,
@@ -573,7 +573,7 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 82,
+        "end_col": 80,
         "end_line": 25,
         "kind": "part",
         "line": 25,
@@ -665,7 +665,7 @@
       "placement_origin_z_source_ref": null,
       "placement_source_ref": {
         "col": 3,
-        "end_col": 80,
+        "end_col": 78,
         "end_line": 26,
         "kind": "part",
         "line": 26,
@@ -694,7 +694,7 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 80,
+        "end_col": 78,
         "end_line": 26,
         "kind": "part",
         "line": 26,
@@ -786,7 +786,7 @@
       "placement_origin_z_source_ref": null,
       "placement_source_ref": {
         "col": 3,
-        "end_col": 90,
+        "end_col": 95,
         "end_line": 27,
         "kind": "part",
         "line": 27,
@@ -815,7 +815,7 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 90,
+        "end_col": 95,
         "end_line": 27,
         "kind": "part",
         "line": 27,
@@ -869,7 +869,7 @@
           "nx": 2,
           "ny": 1,
           "nz": 1,
-          "seed": 2.5
+          "seed": 2.0
         },
         "mat": {
           "$": "Mat4",
@@ -907,7 +907,7 @@
       "placement_origin_z_source_ref": null,
       "placement_source_ref": {
         "col": 3,
-        "end_col": 106,
+        "end_col": 104,
         "end_line": 29,
         "kind": "part",
         "line": 29,
@@ -936,7 +936,7 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 106,
+        "end_col": 104,
         "end_line": 29,
         "kind": "part",
         "line": 29,

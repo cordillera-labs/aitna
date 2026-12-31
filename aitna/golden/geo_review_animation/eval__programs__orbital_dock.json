@@ -1,16 +1,10 @@
 {
   "advisories": [
     {
-      "code": "I-HIDDEN",
+      "code": "I-LOOSE",
       "parts": [
-        "spoke_x"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-HIDDEN",
-      "parts": [
-        "spoke_y"
+        "band_a",
+        "mast_pylon__boom"
       ],
       "suppressed": false
     },
@@ -18,7 +12,7 @@
       "code": "I-LOOSE",
       "parts": [
         "band_a",
-        "mast_pylon__boom"
+        "mast_pylon__collar"
       ],
       "suppressed": false
     },
@@ -116,56 +110,6 @@
       "code": "W-OVERLAP",
       "pairs": [
         [
-          "spine",
-          "spoke_x",
-          0.48775
-        ],
-        [
-          "spine",
-          "spoke_y",
-          0.48775
-        ],
-        [
-          "spine",
-          "band_a",
-          0.24697
-        ],
-        [
-          "spine",
-          "band_b",
-          0.24697
-        ],
-        [
-          "spine",
-          "collars",
-          0.189593
-        ],
-        [
-          "habitat",
-          "dock_pylon_2__boom",
-          0.157296
-        ],
-        [
-          "habitat",
-          "spoke_x",
-          0.156054
-        ],
-        [
-          "habitat",
-          "spoke_y",
-          0.156054
-        ],
-        [
-          "habitat",
-          "dock_pylon_2__tip_plate",
-          0.101734
-        ],
-        [
-          "spoke_x",
-          "spoke_y",
-          0.0498929
-        ],
-        [
           "band_a",
           "mast_pylon__boom",
           0.00498934
@@ -173,23 +117,157 @@
       ],
       "parts": [
         "band_a",
+        "mast_pylon__boom"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "spine",
+          "band_a",
+          0.24697
+        ]
+      ],
+      "parts": [
+        "band_a",
+        "spine"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "spine",
+          "band_b",
+          0.24697
+        ]
+      ],
+      "parts": [
         "band_b",
+        "spine"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "spine",
+          "collars",
+          0.189593
+        ]
+      ],
+      "parts": [
         "collars",
+        "spine"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "habitat",
+          "dock_pylon_2__boom",
+          0.157296
+        ]
+      ],
+      "parts": [
         "dock_pylon_2__boom",
+        "habitat"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "habitat",
+          "dock_pylon_2__tip_plate",
+          0.101734
+        ]
+      ],
+      "parts": [
         "dock_pylon_2__tip_plate",
+        "habitat"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "habitat",
+          "spoke_x",
+          0.156054
+        ]
+      ],
+      "parts": [
         "habitat",
-        "mast_pylon__boom",
-        "spine",
-        "spoke_x",
+        "spoke_x"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "habitat",
+          "spoke_y",
+          0.156054
+        ]
+      ],
+      "parts": [
+        "habitat",
         "spoke_y"
       ],
       "suppressed": false
     },
     {
-      "code": "W-ZFIGHT",
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "spine",
+          "spoke_x",
+          0.48775
+        ]
+      ],
       "parts": [
-        "wings__0__sail",
-        "wings__1__sail"
+        "spine",
+        "spoke_x"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "spine",
+          "spoke_y",
+          0.48775
+        ]
+      ],
+      "parts": [
+        "spine",
+        "spoke_y"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "spoke_x",
+          "spoke_y",
+          0.0498929
+        ]
+      ],
+      "parts": [
+        "spoke_x",
+        "spoke_y"
       ],
       "suppressed": false
     }
@@ -256,7 +334,7 @@
     "wings__1__spar",
     "wings__1__yoke"
   ],
-  "pieces": 2,
+  "pieces": 3,
   "rel": "aitna/eval/programs/orbital_dock.aitna",
   "shape": "orbital_dock",
   "tier": "animation"

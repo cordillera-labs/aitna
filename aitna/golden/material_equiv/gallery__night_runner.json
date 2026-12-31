@@ -8,7 +8,7 @@
         {
           "area": 0.0446122943,
           "area_fraction": 1.0,
-          "name": "aitna_finish.035",
+          "name": "burner",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -37,7 +37,7 @@
         {
           "area": 7.9798049,
           "area_fraction": 1.0,
-          "name": "aitna_finish.026",
+          "name": "paint",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -65,7 +65,7 @@
         {
           "area": 12.9684851,
           "area_fraction": 1.0,
-          "name": "aitna_finish.027",
+          "name": "paint_side",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -93,7 +93,7 @@
         {
           "area": 3.07971585,
           "area_fraction": 1.0,
-          "name": "aitna_finish.028",
+          "name": "carbon",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -129,7 +129,7 @@
         {
           "area": 0.959421828,
           "area_fraction": 1.0,
-          "name": "aitna_finish.028",
+          "name": "carbon",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -165,7 +165,7 @@
         {
           "area": 0.352446288,
           "area_fraction": 1.0,
-          "name": "aitna_finish.031",
+          "name": "satin",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -190,7 +190,7 @@
         {
           "area": 0.30296496,
           "area_fraction": 1.0,
-          "name": "aitna_finish.034",
+          "name": "exhausts_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -215,7 +215,7 @@
         {
           "area": 7.08496467,
           "area_fraction": 1.0,
-          "name": "aitna_finish.029",
+          "name": "gloss",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -240,7 +240,7 @@
         {
           "area": 1.20295972,
           "area_fraction": 1.0,
-          "name": "aitna_finish.029",
+          "name": "gloss",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -265,7 +265,7 @@
         {
           "area": 0.186669257,
           "area_fraction": 1.0,
-          "name": "aitna_finish.032",
+          "name": "front_glow",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -294,7 +294,7 @@
         {
           "area": 2.82657375,
           "area_fraction": 1.0,
-          "name": "aitna_finish.030",
+          "name": "black",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -319,7 +319,7 @@
         {
           "area": 0.787467087,
           "area_fraction": 1.0,
-          "name": "aitna_finish.031",
+          "name": "satin",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -344,7 +344,7 @@
         {
           "area": 0.552369973,
           "area_fraction": 1.0,
-          "name": "aitna_finish.031",
+          "name": "satin",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -369,7 +369,7 @@
         {
           "area": 0.537793686,
           "area_fraction": 1.0,
-          "name": "aitna_finish.036",
+          "name": "neon_glow",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -398,7 +398,7 @@
         {
           "area": 0.142223286,
           "area_fraction": 1.0,
-          "name": "aitna_finish.031",
+          "name": "satin",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -423,7 +423,7 @@
         {
           "area": 0.294505271,
           "area_fraction": 1.0,
-          "name": "aitna_finish.024",
+          "name": "satin_carbon",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -448,7 +448,7 @@
         {
           "area": 1.03564881,
           "area_fraction": 1.0,
-          "name": "aitna_finish.024",
+          "name": "satin_carbon",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -473,7 +473,7 @@
         {
           "area": 0.218909059,
           "area_fraction": 1.0,
-          "name": "aitna_finish.024",
+          "name": "satin_carbon",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -498,7 +498,7 @@
         {
           "area": 0.0264501174,
           "area_fraction": 1.0,
-          "name": "aitna_finish.025",
+          "name": "strip",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -527,7 +527,7 @@
         {
           "area": 0.724068285,
           "area_fraction": 1.0,
-          "name": "aitna_finish.030",
+          "name": "black",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -552,7 +552,7 @@
         {
           "area": 1.22183217,
           "area_fraction": 1.0,
-          "name": "aitna_finish.028",
+          "name": "carbon",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -588,7 +588,7 @@
         {
           "area": 1.55284299,
           "area_fraction": 1.0,
-          "name": "aitna_finish.028",
+          "name": "carbon",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -624,7 +624,7 @@
         {
           "area": 0.202195637,
           "area_fraction": 1.0,
-          "name": "aitna_finish.033",
+          "name": "rear_glow",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -653,7 +653,7 @@
         {
           "area": 16.4531567,
           "area_fraction": 1.0,
-          "name": "aitna_finish.030",
+          "name": "black",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -678,7 +678,7 @@
         {
           "area": 1.17502612,
           "area_fraction": 1.0,
-          "name": "aitna_finish.031",
+          "name": "satin",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -703,7 +703,7 @@
         {
           "area": 8.75300709,
           "area_fraction": 1.0,
-          "name": "aitna_finish.030",
+          "name": "black",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -728,7 +728,7 @@
         {
           "area": 0.341898793,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "dark_rim",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -753,7 +753,7 @@
         {
           "area": 0.286583692,
           "area_fraction": 1.0,
-          "name": "aitna_finish.004",
+          "name": "rotor",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -778,7 +778,7 @@
         {
           "area": 0.071278441,
           "area_fraction": 1.0,
-          "name": "aitna_finish.005",
+          "name": "caliper_paint",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -803,7 +803,7 @@
         {
           "area": 0.0636658036,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "dark_rim",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -828,7 +828,7 @@
         {
           "area": 0.773793875,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "dark_rim",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -853,7 +853,7 @@
         {
           "area": 0.0442469946,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "ring_glow",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -877,12 +877,12 @@
       ],
       "total_area": 0.0442469946
     },
-    "wheel_front_left__spokes": {
+    "wheel_front_left__spokes__bars": {
       "slots": [
         {
           "area": 0.405128739,
           "area_fraction": 1.0,
-          "name": "aitna_finish.003",
+          "name": "forged",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -907,7 +907,7 @@
         {
           "area": 1.27244254,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "rubber",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -932,7 +932,7 @@
         {
           "area": 0.341898793,
           "area_fraction": 1.0,
-          "name": "aitna_finish.007",
+          "name": "dark_rim.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -957,7 +957,7 @@
         {
           "area": 0.286583692,
           "area_fraction": 1.0,
-          "name": "aitna_finish.010",
+          "name": "rotor.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -982,7 +982,7 @@
         {
           "area": 0.0712794896,
           "area_fraction": 1.0,
-          "name": "aitna_finish.011",
+          "name": "caliper_paint.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1007,7 +1007,7 @@
         {
           "area": 0.0636658032,
           "area_fraction": 1.0,
-          "name": "aitna_finish.007",
+          "name": "dark_rim.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1032,7 +1032,7 @@
         {
           "area": 0.77379387,
           "area_fraction": 1.0,
-          "name": "aitna_finish.007",
+          "name": "dark_rim.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1057,7 +1057,7 @@
         {
           "area": 0.0442470019,
           "area_fraction": 1.0,
-          "name": "aitna_finish.008",
+          "name": "ring_glow.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1081,12 +1081,12 @@
       ],
       "total_area": 0.0442470019
     },
-    "wheel_front_right__spokes": {
+    "wheel_front_right__spokes__bars": {
       "slots": [
         {
           "area": 0.405128739,
           "area_fraction": 1.0,
-          "name": "aitna_finish.009",
+          "name": "forged.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1111,7 +1111,7 @@
         {
           "area": 1.27244255,
           "area_fraction": 1.0,
-          "name": "aitna_finish.006",
+          "name": "rubber.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1136,7 +1136,7 @@
         {
           "area": 0.38023158,
           "area_fraction": 1.0,
-          "name": "aitna_finish.013",
+          "name": "dark_rim.002",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1161,7 +1161,7 @@
         {
           "area": 0.312835708,
           "area_fraction": 1.0,
-          "name": "aitna_finish.016",
+          "name": "rotor.002",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1186,7 +1186,7 @@
         {
           "area": 0.0763083863,
           "area_fraction": 1.0,
-          "name": "aitna_finish.017",
+          "name": "caliper_paint.002",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1211,7 +1211,7 @@
         {
           "area": 0.0762647657,
           "area_fraction": 1.0,
-          "name": "aitna_finish.013",
+          "name": "dark_rim.002",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1236,7 +1236,7 @@
         {
           "area": 1.0109981,
           "area_fraction": 1.0,
-          "name": "aitna_finish.013",
+          "name": "dark_rim.002",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1261,7 +1261,7 @@
         {
           "area": 0.0508456553,
           "area_fraction": 1.0,
-          "name": "aitna_finish.014",
+          "name": "ring_glow.002",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1285,12 +1285,12 @@
       ],
       "total_area": 0.0508456553
     },
-    "wheel_rear_left__spokes": {
+    "wheel_rear_left__spokes__bars": {
       "slots": [
         {
           "area": 0.427138416,
           "area_fraction": 1.0,
-          "name": "aitna_finish.015",
+          "name": "forged.002",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1315,7 +1315,7 @@
         {
           "area": 1.61061697,
           "area_fraction": 1.0,
-          "name": "aitna_finish.012",
+          "name": "rubber.002",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1340,7 +1340,7 @@
         {
           "area": 0.380231596,
           "area_fraction": 1.0,
-          "name": "aitna_finish.019",
+          "name": "dark_rim.003",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1365,7 +1365,7 @@
         {
           "area": 0.312835709,
           "area_fraction": 1.0,
-          "name": "aitna_finish.022",
+          "name": "rotor.003",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1390,7 +1390,7 @@
         {
           "area": 0.076308387,
           "area_fraction": 1.0,
-          "name": "aitna_finish.023",
+          "name": "caliper_paint.003",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1415,7 +1415,7 @@
         {
           "area": 0.0762647657,
           "area_fraction": 1.0,
-          "name": "aitna_finish.019",
+          "name": "dark_rim.003",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1440,7 +1440,7 @@
         {
           "area": 1.0109981,
           "area_fraction": 1.0,
-          "name": "aitna_finish.019",
+          "name": "dark_rim.003",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1465,7 +1465,7 @@
         {
           "area": 0.0508456537,
           "area_fraction": 1.0,
-          "name": "aitna_finish.020",
+          "name": "ring_glow.003",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1489,12 +1489,12 @@
       ],
       "total_area": 0.0508456537
     },
-    "wheel_rear_right__spokes": {
+    "wheel_rear_right__spokes__bars": {
       "slots": [
         {
           "area": 0.427138415,
           "area_fraction": 1.0,
-          "name": "aitna_finish.021",
+          "name": "forged.003",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1519,7 +1519,7 @@
         {
           "area": 1.6106169,
           "area_fraction": 1.0,
-          "name": "aitna_finish.018",
+          "name": "rubber.003",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

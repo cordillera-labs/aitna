@@ -4,6 +4,14 @@
       "code": "I-LOOSE",
       "parts": [
         "cradles",
+        "nozzle"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "cradles",
         "skid"
       ],
       "suppressed": false
@@ -99,59 +107,133 @@
       "code": "W-OVERLAP",
       "pairs": [
         [
-          "tank_right",
-          "straps",
-          0.0798287
-        ],
-        [
-          "tank_left",
-          "straps",
-          0.0798287
-        ],
-        [
           "cradles",
           "straps",
-          0.0761053
-        ],
-        [
-          "cradles",
-          "tank_right",
-          0.0588101
-        ],
-        [
-          "cradles",
-          "tank_left",
-          0.0588101
-        ],
-        [
-          "riser",
-          "pipe_elbow",
-          0.0548822
-        ],
-        [
-          "pipe_elbow",
-          "nozzle",
-          0.0174625
-        ],
-        [
-          "skid",
-          "pipe_elbow",
-          0.015
-        ],
-        [
-          "skid",
-          "nozzle",
-          0.005
+          0.07610525066346785
         ]
       ],
       "parts": [
         "cradles",
+        "straps"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "cradles",
+          "tank_left",
+          0.05881006920596996
+        ]
+      ],
+      "parts": [
+        "cradles",
+        "tank_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "cradles",
+          "tank_right",
+          0.05881006920597185
+        ]
+      ],
+      "parts": [
+        "cradles",
+        "tank_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "pipe_elbow",
+          "nozzle",
+          0.017462537468715227
+        ]
+      ],
+      "parts": [
         "nozzle",
+        "pipe_elbow"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "skid",
+          "nozzle",
+          0.004999995208380325
+        ]
+      ],
+      "parts": [
+        "nozzle",
+        "skid"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "riser",
+          "pipe_elbow",
+          0.054882189426414915
+        ]
+      ],
+      "parts": [
         "pipe_elbow",
-        "riser",
-        "skid",
+        "riser"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "skid",
+          "pipe_elbow",
+          0.015000000356823
+        ]
+      ],
+      "parts": [
+        "pipe_elbow",
+        "skid"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "tank_left",
+          "straps",
+          0.07982873352528624
+        ]
+      ],
+      "parts": [
         "straps",
-        "tank_left",
+        "tank_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "tank_right",
+          "straps",
+          0.07982873352531406
+        ]
+      ],
+      "parts": [
+        "straps",
         "tank_right"
       ],
       "suppressed": false
