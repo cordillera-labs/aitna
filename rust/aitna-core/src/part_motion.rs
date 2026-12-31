@@ -121,8 +121,8 @@ fn peel(mut geo: &Value) -> (Mat4, &Value) {
 }
 
 /// Does the look of a part change between two compiles? A finish names a region of a part,
-/// and a region that moves with its part changes no colour.
-fn repaints(rest: &AssetIR, ir: &AssetIR, moved: &BTreeMap<String, Mat4>) -> bool {
+/// and a region that moves with its part, or lies on a part with another size, changes no colour.
+fn repaints(rest: &AssetIR, ir: &AssetIR, now: &Snapshot) -> bool {
     let paint = |f: &Value| (f["material"].clone(), f["cycle"].clone(), f["uv"].clone());
     let vec3 = |v: &Value| -> Option<[f64; 3]> {
         Some([v[0].as_f64()?, v[1].as_f64()?, v[2].as_f64()?])
@@ -135,6 +135,15 @@ fn repaints(rest: &AssetIR, ir: &AssetIR, moved: &BTreeMap<String, Mat4>) -> boo
         let size = at.iter().chain(&q).fold(1.0f64, |s, x| s.max(x.abs()));
         (0..3).map(|i| n[i] * (at[i] - q[i])).sum::<f64>().abs() < 1e-9 * size
     };
+    // The marks of a decal ride the surface of a part that changes its size. Marks with another
+    // number or another size are another picture.
+    let same_marks = |a: &Value, b: &Value| {
+        let sizes = |v: &Value| -> Vec<[Value; 4]> {
+            let marks = v["decal"]["marks"].as_array().into_iter().flatten();
+            marks.map(|m| ["kind", "hw", "hh", "loops"].map(|k| m[k].clone())).collect()
+        };
+        sizes(a) == sizes(b)
+    };
     rest.finishes.len() != ir.finishes.len()
         || rest.finishes.iter().zip(&ir.finishes).any(|(a, b)| {
             let (x, y) = (&a["target"], &b["target"]);
@@ -143,7 +152,8 @@ fn repaints(rest: &AssetIR, ir: &AssetIR, moved: &BTreeMap<String, Mat4>) -> boo
                 || x != y
                     && !(x[0] == y[0]
                         && x[1] == y[1]
-                        && moved.get(part).is_some_and(|m| follows(&x[2], &y[2], m)))
+                        && (now.moved.get(part).is_some_and(|m| follows(&x[2], &y[2], m))
+                            || now.shaped.contains_key(part) && same_marks(&x[2], &y[2])))
         })
 }
 
@@ -252,7 +262,7 @@ pub fn snapshot(rest: &AssetIR, ir: &AssetIR, shapes: bool) -> Snapshot {
             out.moved.insert(a.id.clone(), Mat4::of(mb.m).matmul(&Mat4::of(ma.m).inverse()));
         }
     }
-    out.painted = repaints(rest, ir, &out.moved);
+    out.painted = repaints(rest, ir, &out);
     out
 }
 
