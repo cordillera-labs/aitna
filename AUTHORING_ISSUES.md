@@ -8258,3 +8258,25 @@ body of each `fn` of the file. It copies a body at the first call now (`eval.rs:
 | n = 400 | 0.747 s | 0.054 s |
 
 The times are those of `aitna compile`, with its check. A build does this for each value of a slider and for each key of a clip.
+
+## AF-468 — a clip evaluates the complete model for each key when a channel changes the geometry of a nested shape
+
+**Kind:** speed · the Rust exporter and the live view · found with a large model of nested shapes (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** The bake compiled the shape without the parts that it does not read, but only the TOP shape lost
+parts. Each instance stayed complete. And one channel that moves joints and shapes geometry needed one compile for each value.
+
+**The repair.** `dof_reach::joints_only` and `parts_only` give a shape AND its file: each nested shape loses its parts too. A nested
+shape stays complete where a statement reads the geometry of its instance, or where a channel moves the instance itself. Without the
+geometry, one compile gives the joints at all keys. As before, the slim compile must agree with complete ones, or the bake does not
+use it. A channel that also shapes geometry has a second comparison, away from the rest pose. The clips of the 121 animated programs
+of the corpus are the same byte for byte.
+
+| `aitna export glb`, 15 nested shapes with 6 parts each, 4 s | Before | After |
+|---|---|---|
+| joints alone | 0.82 s, 2 compiles | 0.80 s, 2 compiles |
+| joints, and a cube that grows in the innermost shape | 5.9 s, 331 compiles | 1.6 s, 258 compiles |
+| joints, and a cylinder with `scale((1, 1, 1 + drive))` there | 4.6 s, 251 compiles | 1.3 s, 178 compiles |
+
+**Left.** A shape of an imported file stays complete. A corner of the motion (`min`, `max`) in a part with no joint still makes the
+clip dense: 96 keys for 0.4 s, where a key at each corner is enough. That changes the clip, so it needs a ruling.
