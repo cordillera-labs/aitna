@@ -980,6 +980,7 @@ fn cmd_texture_trees(file: &Path) -> ExitCode {
                                 lo,
                                 span,
                                 n,
+                                mark: false,
                             }),
                         },
                     ),
