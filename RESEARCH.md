@@ -7964,3 +7964,13 @@ took 13 minutes, and with several open up to 48: a job waited for a machine for 
 - **A gain on one machine is no gain in CI.** Two lanes for the tests of the demo pages took 115 s in place of 150 s here, green in
   10 of 10 runs. In CI they took 292 s in place of about 240 s, and one test went over its limit: the page draws in software, on each
   core. Read the first run of each change in CI.
+
+## A test that a debug build ignores can run in no job at all (2026-12-31)
+
+30 tests of ten showcase models and the sweep over the exported normals had `cfg_attr(debug_assertions, ignore)`. The jobs of CI build
+with the profile `ci`, which is optimized and keeps the assertions, so they skipped each one, and the summary said only "40 skipped". Only the racetrack had a nightly job. Eight
+more tests had `#[ignore]` and a comment that asks a person to run them. All were green when they ran again, by luck.
+
+- **`debug_assertions` does not mean "a slow build".** A profile can be optimized and have them.
+- **Read the number of skipped tests of a job.** nextest prints it, and nothing fails on it.
+- `conformance-daily.yml` runs these tests now, and `rust/aitna-cli/tests/model_files.rs` fails when a new one has no release job.

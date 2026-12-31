@@ -9,6 +9,7 @@ on:
       - 'rust/Cargo.lock'
       - 'aitna/bpy/evaluator.py'
       - '.github/workflows/ide-ci.yml'
+      - '.github/actions/demo-pages/**'
   workflow_dispatch:
 
 permissions:
@@ -212,42 +213,23 @@ jobs:
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             ca-certificates curl git build-essential pkg-config libssl-dev python3 chromium brotli
       - uses: actions/checkout@v4
-      # The versions of rustc and binaryen are those of
-      # rust/aitna-wasm/wasm-size-baseline.json. The size check fails in CI when they
-      # differ, because the sizes are then not comparable. Change them together.
-      - uses: dtolnay/rust-toolchain@stable
-        env:
-          RUSTUP_VERSION: '1.29.1'
         with:
-          toolchain: 1.98.0
-          targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: rust
-          shared-key: ide
-          save-if: false        # `build-cache.yml` writes it on `main`
-      - name: Install lockfile-matched wasm-bindgen CLI
+          fetch-depth: 2        # the first parent of the merge commit is the base
+      # The tests are those of the page, so three small models show each thing. The real models come in when a change
+      # touches the pages, the viewer, what it shares with the editor, or a model; the daily run builds them too.
+      - name: The small site or the real one
+        id: site
         run: |
-          set -euo pipefail
-          version=$(grep -A1 '^name = "wasm-bindgen"$' rust/Cargo.lock | grep version | head -1 | cut -d'"' -f2)
-          test -n "$version"
-          cargo install wasm-bindgen-cli --version "$version" --locked
-      - uses: actions/setup-node@v4
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          real='^(ide/(site|shared|src/view|src/examples)/|\.github/(actions/demo-pages/|workflows/ide-ci))'
+          models=ide/site/models.json
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && files=$(git diff --name-only HEAD^1 HEAD) && ! grep -qE "$real" <<< "$files"; then
+            models=ide/site/small/models.json
+          fi
+          echo "models=$models" | tee -a "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/demo-pages
         with:
-          node-version: 22
-      - name: Install wasm-opt
-        run: npm install --global --ignore-scripts binaryen@134.0.0
-      # The viewer has a bundle of its own, with a size baseline of its own.
-      - name: Build the demo pages and their viewer
-        run: |
-          (cd ide && npm ci)
-          (cd ide/site && npm ci)
-          AITNA_WASM_SIZE_CHECK=later rust/aitna-wasm/build-wasm.sh --viewer
-          # the size check compresses the file for 13 s on one core, beside the build of the pages
-          AITNA_WASM_SIZE_BASELINE=rust/aitna-wasm/wasm-viewer-size-baseline.json \
-            rust/aitna-wasm/check-wasm-size.py ide/src/wasm-viewer/aitna_wasm_bg.wasm & size=$!
-          node ide/site/build.mjs
-          wait "$size"
+          models: ${{ steps.site.outputs.models }}
       - uses: actions/upload-artifact@v4
         with:
           name: demo-pages

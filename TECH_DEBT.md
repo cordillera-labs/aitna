@@ -2992,7 +2992,7 @@ texel length, if the Python side gets an export that a user runs.
 `fn_memo_corpus` compile each gallery file three times in a debug build, and nobody has tried that with this asset.
 
 So nothing compares its Blender mesh, materials, clips and review tiers with the port. Its own test
-measures the wheels on the road, and a second test compares the wires of a small form. The nightly workflow runs both.
+measures the wheels on the road, and a second test compares the wires of a small form. The daily workflow runs both.
 
 **Exit:** a group that repeats becomes one definition on the wire (AF-113, AF-262). Then the wire is
 small, the asset moves to `aitna/gallery`, and it gets goldens as each other asset has.
