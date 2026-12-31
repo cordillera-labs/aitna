@@ -93,6 +93,7 @@ SUITES = (
     ("aitna.test_fn_defaults", "defaults of a fn", None),
     ("aitna.test_imported_names", "imported names", []),
     ("aitna.test_double_names", "double names", []),
+    ("aitna.test_declared_sorts", "declared and unknown sorts", []),
     ("aitna.bpy.test_arrange", "region arrangement (§3.9)", None),
     ("aitna.test_fmath", "fmath (byte-exact transcendentals)", []),
     ("aitna.test_rigmath", "rigmath (pure pose core)", None),

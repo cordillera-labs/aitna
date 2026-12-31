@@ -14,7 +14,7 @@
  */
 import * as THREE from "three";
 
-const VERSION = 3;
+const VERSION = 4;
 const GL_ATTRIBUTES = { 2: 2, 3: 3, 4: 4 };
 // The distance from the centre of a pixel to each height sample, in pixels: its edge.
 const STEP = "0.5";
@@ -108,9 +108,20 @@ diffuseColor.rgb = aitnaBase;`);
   material.customProgramCacheKey = () => text;
 }
 
+// ---- the decals over a colour -------------------------------------------------
+
+// The raster of a `marks` record holds the decals alone: their colour times their cover, and
+// the cover as the alpha. The colour of the host stays a number of the material.
+function showMarks(shader) {
+  const at = "#include <map_fragment>";
+  if (!shader.fragmentShader.includes(at)) fail("no shader chunk map_fragment");
+  shader.fragmentShader = shader.fragmentShader.replace(at, `vec4 aitnaMarks = texture2D(map, vMapUv);
+diffuseColor.rgb = aitnaMarks.rgb + (1.0 - aitnaMarks.a) * diffuseColor.rgb;`);
+}
+
 // ---- a glTF material record, by the rules of `GLTFLoader` ----------------------
 
-function standardMaterial(name, { pbr: rec, shader }, texture, kernels) {
+function standardMaterial(name, { pbr: rec, shader, marks }, texture, kernels) {
   const pbr = rec.pbrMetallicRoughness || {};
   const ext = rec.extensions || {};
   const base = pbr.baseColorFactor || [1, 1, 1, 1];
@@ -139,6 +150,10 @@ function standardMaterial(name, { pbr: rec, shader }, texture, kernels) {
   if (rec.normalTexture) mat.normalMap = texture(rec.normalTexture, THREE.NoColorSpace);
   if (rec.emissiveTexture) mat.emissiveMap = texture(rec.emissiveTexture, THREE.SRGBColorSpace);
   if (shader) patternShader(mat, shader, kernels);
+  if (marks) {
+    mat.userData.marks = true;
+    mat.onBeforeCompile = showMarks;
+  }
   return mat;
 }
 
@@ -198,11 +213,13 @@ function readGeometry(rec, data, id) {
   return geometry;
 }
 
+// The images that a material outside of the scene shows too (`DirectScene.lend`).
+const lent = new WeakSet();
 const MAPS = ["map", "metalnessMap", "roughnessMap", "normalMap", "emissiveMap"];
 const DISPOSE = {
   geometries: (g) => g.dispose(),
   materials: (m) => m.dispose(),
-  images: (i) => i.close?.(),
+  images: (i) => { if (!lent.has(i)) i.close?.(); },
   textures: (t) => t.dispose(),
 };
 const emptyStore = () => Object.fromEntries(Object.keys(DISPOSE).map((k) => [k, new Map()]));
@@ -396,6 +413,28 @@ export class DirectScene {
       this.#live.materials.delete(key);
     }
     return true;
+  }
+
+  /**
+   * Can `mat`, a material of the same name in a file with rasters (the pieces of a `break`), show what the scene
+   * shows under that name? The answer is the function that writes it, or `null`: a pattern is a shader here and a
+   * raster there. The numbers of the scene are those of `adjust`.
+   */
+  lend(name, mat) {
+    const own = [...this.#live.materials.values()].find((m) => m.name === name);
+    const others = MAPS.filter((slot) => slot !== "map");
+    if (!own || own.type !== mat.type || own.userData.aitnaK || others.some((slot) => own[slot] || mat[slot])) return null;
+    if (own.map ? !own.userData.marks || mat.map?.channel !== own.map.channel : mat.map) return null;
+    return () => {
+      const old = mat.map;
+      mat.copy(own);
+      if (old === own.map) return;
+      old.dispose();
+      own.map.userData.lent = true;
+      lent.add(own.map.image);
+      mat.onBeforeCompile = own.onBeforeCompile;
+      mat.needsUpdate = true;
+    };
   }
 
   /** Release every resource. The viewport shows another model. */

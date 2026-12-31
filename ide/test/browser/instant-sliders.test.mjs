@@ -183,21 +183,25 @@ test("a slider that the link does not cover waits for its build, and has no mark
 
 const LAMP = `dusk = (0.05, 0.1, 0.35)
 sand = (0.8, 0.68, 0.45)
+matt = material(base_colour: (0.4, 0.4, 0.4), metallic: 0, roughness: 0.9)
+shiny = material(base_colour: (0.9, 0.9, 0.9), metallic: 1, roughness: 0.1)
 lamp = shape {
   param glow: ratio in 0..1 = 0.3
   param lift: ratio in 0..1 = 0.4
   param size: ratio in 0..1 = 0.5
   param tint: Vec3 in <dusk, sand> = dusk
+  param skin: Material in <matt, shiny> = matt
   part base = cube((0.5 + size, 1, 0.2))
   part arm = cube((0.1, 0.1, 0.5)) |> move((0, 0, 1))
   anchor rail = segment((0, 0, 0), (0, 0, 2))
   joint rise = slide arm to:rail -> s = 0.5 * lift
   finish base with: material(base_colour: tint * (0.2 + 0.7 * glow), metallic: 0, roughness: 0.4)
+  finish arm with: skin
 }
 `;
 const ready = (page) => page.waitForFunction(() => {
   const t = window.__ideTest;
-  return t.instantTest().sliders.length === 2 && !t.instantTest().shown && !t.isBuilding()
+  return t.instantTest().sliders.length === 3 && !t.instantTest().shown && !t.isBuilding()
     && t.renderState().renderedFinal && !t.renderState().stale;
 }, null, { timeout: 120_000 });
 async function openLamp(t) {
@@ -323,14 +327,49 @@ test("another version shows its own build when a slider is ahead of its build", 
   assert.deepEqual([branch.parents, branch.params], [[first], { lift: 0.8 }]);
 });
 
-test("a pick ends the link, and each option has its own instant numbers and versions", async (t) => {
+const choose = (page, param, option) =>
+  page.click(`.pick-option[data-param="${param}"][data-option="${option}"]`);
+
+test("a pick of a colour shows at once, and the exact build changes nothing", async (t) => {
+  const page = await openLamp(t);
+  const start = await read(page);
+  assert.ok(await page.isVisible('.variant-item.is-instant[data-param="tint"]'));
+  assert.equal(await page.isVisible('.variant-item.is-instant[data-param="skin"]'), false);
+  // no build starts before the model is read
+  const pick = async (option) => {
+    await page.evaluate(() => {
+      window.__ideTest.holdVariantBuildTest(true);
+      window.builds = window.__ideTest.pipelineTimings().length;
+    });
+    await choose(page, "tint", option);
+    await frames(page);
+    const seen = await page.evaluate(() => ({ ...window.read(), shown: window.__ideTest.instantTest().shown,
+      builds: window.__ideTest.pipelineTimings().length - window.builds }));
+    assert.deepEqual([seen.shown, seen.builds], [true, 0], option);
+    return seen;
+  };
+  const sand = await pick("sand");
+  assert.ok(distance(start.materials, sand.materials) > 0.1);
+  assert.ok(distance(sand.materials, (await exact(page)).materials) < 1e-6);
+  await versions(page, 2);
+  assert.deepEqual((await history(page)).versions.map((v) => v.params), [{}, { tint: "sand" }]);
+  // the link of the first option holds, and a slider reads the new option
+  const glow = await drag(page, "glow", 0.9);
+  assert.equal(glow.shown, true);
+  assert.ok(distance(glow.materials, (await exact(page)).materials) < 1e-6);
+  await drag(page, "glow", 0.3);
+  const dusk = await pick("dusk");
+  assert.ok(distance(start.materials, dusk.materials) < 1e-6);
+  assert.ok(distance(start.materials, (await exact(page)).materials) < 1e-6);
+});
+
+test("a pick of a material ends the link, and each option has its own instant numbers and versions", async (t) => {
   const page = await openLamp(t);
   const first = (await history(page)).current;
-  const choose = (option) => page.click(`.pick-option[data-param="tint"][data-option="${option}"]`);
   const colour = {};
-  for (const option of ["sand", "dusk", "sand"]) {
+  for (const option of ["shiny", "matt", "shiny"]) {
     await rebuilt(page, async () => {
-      await choose(option);
+      await choose(page, "skin", option);
       assert.deepEqual(await page.evaluate(() => window.__ideTest.instantTest().sliders), [],
         "the program of the other option does not hold");
     });
@@ -345,14 +384,14 @@ test("a pick ends the link, and each option has its own instant numbers and vers
   }
   assert.equal(new Set(Object.values(colour)).size, 4);
   const all = (await history(page)).versions;
-  assert.deepEqual(all.map((v) => v.params), [{}, { tint: "sand" }, { glow: 0.15, tint: "sand" },
-    { glow: 0.7, tint: "sand" }, { glow: 0.7 }, { glow: 0.15 }, { glow: 0.7 },
-    { glow: 0.7, tint: "sand" }, { glow: 0.15, tint: "sand" }, { glow: 0.7, tint: "sand" }]);
-  const sand = await rebuilt(page, () => page.evaluate((id) => window.__ideTest.history.look(id), all[3].id));
-  assert.equal(JSON.stringify(sand.materials), JSON.stringify((await rebuilt(page,
+  assert.deepEqual(all.map((v) => v.params), [{}, { skin: "shiny" }, { glow: 0.15, skin: "shiny" },
+    { glow: 0.7, skin: "shiny" }, { glow: 0.7 }, { glow: 0.15 }, { glow: 0.7 },
+    { glow: 0.7, skin: "shiny" }, { glow: 0.15, skin: "shiny" }, { glow: 0.7, skin: "shiny" }]);
+  const shiny = await rebuilt(page, () => page.evaluate((id) => window.__ideTest.history.look(id), all[3].id));
+  assert.equal(JSON.stringify(shiny.materials), JSON.stringify((await rebuilt(page,
     () => page.click("#look-back-btn"))).materials), "one state, one picture");
   await rebuilt(page, () => page.evaluate((id) => window.__ideTest.history.continueFrom(id), first));
-  assert.equal(await page.getAttribute('.pick-option[data-param="tint"][data-option="dusk"]', "aria-checked"), "true");
+  assert.equal(await page.getAttribute('.pick-option[data-param="skin"][data-option="matt"]', "aria-checked"), "true");
 });
 
 test("Reset all shows the build again when a second slider ended the link", async (t) => {

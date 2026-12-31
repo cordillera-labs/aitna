@@ -302,7 +302,8 @@ def _export(binary: str, path: str, src: str) -> dict | str:
     """The triangles of the exported model, or the reason why there is none."""
     with open(path + ".aitna", "w") as fh:
         fh.write(src)
-    p = subprocess.run([binary, "export", "glb", path + ".aitna", "-o", path + ".glb"],
+    p = subprocess.run([binary, "export", "glb", path + ".aitna", "-o", path + ".glb",
+                        "--merge", "none"],
                        capture_output=True, text=True)
     if p.returncode:
         return f"it does not build: {p.stderr.strip()[-200:]}"

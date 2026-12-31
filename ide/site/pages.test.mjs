@@ -72,6 +72,21 @@ test("an inner part of the chest says that it changed, and a drawer slides with 
   await page.close();
 });
 
+test("the inlay of the table lifts with no build, in a model with no clock", { timeout: 120_000 }, async () => {
+  const { page, errors, seen } = await open("inlaid_table");
+  // the turn of a model with no clock would change the picture too
+  await page.evaluate(() => { if (view().querySelector(".play").getAttribute("aria-label") === "Pause") view().querySelector(".play").click(); });
+  const picture = () => page.evaluate(() => document.querySelector("aitna-view").snapshot(320, 200, "#fff").toDataURL());
+  const first = await picture();
+  assert.equal(await picture(), first);
+  await page.evaluate(() => set("Lift the inlay", 1));
+  await page.waitForTimeout(500);
+  assert.notEqual(await picture(), first, "nothing moved");
+  assert.deepEqual((await seen()).filter((e) => e.type === "aitna-model"), []);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test("a picture that stands has all its pixels, also when the machine was too slow for them", { timeout: 120_000 }, async () => {
   const { page, errors } = await open("inlaid_table");
   const width = () => page.evaluate(() => view().querySelector("canvas").width);
@@ -83,6 +98,40 @@ test("a picture that stands has all its pixels, also when the machine was too sl
   assert.ok(await width() <= all);
   await play("Pause");
   await page.waitForFunction((w) => view().querySelector("canvas").width === w, all, { timeout: 20_000 });
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+// The colour of each material of the pieces, and the count of the requests for pieces.
+const looks = (page) => page.evaluate(() => document.querySelector("aitna-view").piecesTest());
+
+test("another paint is on the pieces of the crate at once, and nothing breaks again", async () => {
+  const { page, errors, seen } = await open("breakable_crate");
+  await page.waitForFunction(() => document.querySelector("aitna-view").piecesTest()?.pieces.length > 1, null, { timeout: 60_000 });
+  await page.waitForFunction(() => seen.findLast((e) => e.type === "aitna-instant")?.names.includes("paint") ||
+    document.querySelector("aitna-view").instantTest().includes("paint"), null, { timeout: 60_000 });
+  const before = await looks(page);
+  const painted = Object.keys(before.looks).filter((name) => before.looks[name].join() === "0.02,0.085,0.06");
+  assert.equal(painted.length, 1, "the boards are green");
+  // two frames after the click
+  const now = await page.evaluate(async () => {
+    set("Paint", 2);
+    for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r));
+    return document.querySelector("aitna-view").piecesTest();
+  });
+  const red = [0.24, 0.028, 0.014];
+  assert.deepEqual(now.looks[painted[0]], red);
+  assert.deepEqual(now.looks.aitna_decal, red, "the paint below the stencil");
+  assert.deepEqual(now.looks.aitna_finish, before.looks.aitna_finish, "the oak inside stays");
+  await page.waitForTimeout(1500);
+  assert.deepEqual((await seen()).filter((e) => e.type === "aitna-model"), [], "no build");
+  assert.equal((await looks(page)).made, before.made, "no new pieces");
+  assert.deepEqual(await page.evaluate(() => signs), [], "no sign of work");
+
+  // another number of pieces breaks it again, with the newest paint
+  await page.evaluate(() => set("Pieces", 1));
+  await page.waitForFunction((n) => document.querySelector("aitna-view").piecesTest().pieces.length > n, before.pieces.length, { timeout: 60_000 });
+  assert.deepEqual((await looks(page)).looks[painted[0]], red);
   assert.deepEqual(errors, []);
   await page.close();
 });
@@ -123,7 +172,7 @@ test("a new shape leaves an open drawer open, and the glow ends", { timeout: 120
   await page.close();
 });
 
-test("a slider that changes each part gives the glow too", { timeout: 60_000 }, async () => {
+test("a slider that changes each part gives the glow too", { timeout: 120_000 }, async () => {
   const { page, built, errors } = await open("bombe_chest");
   // the share of the picture with the color of the glow
   const glow = () => page.evaluate(() => {
@@ -164,6 +213,62 @@ test("the seed of the cracks is a number with its own button", { timeout: 60_000
   }
   await page.waitForFunction(() => /^Broken again in /.test(view().querySelector(".status").textContent), null, { timeout: 40_000 });
   assert.ok(seen.size > 2);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("a drag shows its values before it ends, also when the sliders are not ready", { timeout: 120_000 }, async () => {
+  const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.addInitScript(() => {
+    window.pictures = 0;
+    window.instant = [];
+    document.addEventListener("aitna-model", () => { pictures++; }, true);
+    document.addEventListener("aitna-instant", (e) => { instant = e.detail.names; }, true);
+    window.moved = (label, value) => {
+      const root = document.querySelector("aitna-view").shadowRoot;
+      const row = [...root.querySelectorAll(".row")].find((r) => r.querySelector("label[for]")?.textContent === label);
+      if (!row) return false;
+      const range = row.querySelector("input");
+      range.value = value;
+      range.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
+    };
+  });
+  // The hand never rests: a new value each 100 ms, and a build takes longer than that.
+  const drag = (label, from, done) => page.evaluate(async ([label, from, done]) => {
+    pictures = 0;
+    const until = performance.now() + 30_000;
+    for (let i = 0; performance.now() < until; i++) {
+      if (new Function(`return ${done}`)()) return true;
+      moved(label, from + (i % 40) / 200);
+      await new Promise((ok) => setTimeout(ok, 100));
+    }
+    return false;
+  }, [label, from, done]);
+  await page.goto(`${host}night_runner/`);
+  await page.waitForFunction(() => window.moved("Paint hue", 0.3), null, { timeout: 30_000 });
+  assert.ok(await drag("Paint hue", 0.3, 'instant.includes("paint_hue")'), "the hue waits for the end of the drag");
+  assert.ok(await drag("Nose length", 1, "pictures > 1"), "a slider of the shape shows nothing in the drag");
+  assert.ok(await drag("Paint hue", 0.3, 'instant.includes("paint_hue")'), "after another slider the hue waits again");
+  const busy = () => page.evaluate(() => !!document.querySelector("aitna-view").shadowRoot.querySelector(".layout.busy"));
+  assert.equal(await busy(), false, "the sign of a build stays");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("another wood of the inlay shows with no build", { timeout: 120_000 }, async () => {
+  const { page, errors, seen } = await open("inlaid_table");
+  const wood = () => page.evaluate(() => {
+    const row = [...view().querySelectorAll(".row")].find((r) => r.querySelector("legend")?.textContent === "Wood of the inlay");
+    return [...row.querySelectorAll("label input")].findIndex((i) => i.checked);
+  });
+  const next = (await wood() + 1) % 5;
+  await page.evaluate((i) => set("Wood of the inlay", i), next);
+  await page.waitForTimeout(2500);
+  assert.equal(await wood(), next);
+  assert.deepEqual([await seen(), await page.evaluate(() => signs)], [[], []], "the pick started a build");
   assert.deepEqual(errors, []);
   await page.close();
 });

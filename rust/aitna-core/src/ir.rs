@@ -227,6 +227,12 @@ pub struct PartNode {
     /// (`realize::realize_part`).
     #[serde(skip)]
     pub curves: Vec<crate::geo::Curve>,
+    /// The names from the root to this part, each with the indices of its copy:
+    /// `legs::0__post` is `[("legs", [0]), ("post", [])]`. The compiler writes it when it
+    /// makes the id, because the text of an id cannot say it: a part can have the name
+    /// `arm__2` with no array. It is NOT on the wire. The merge of an export reads it.
+    #[serde(skip)]
+    pub names: Vec<(String, Vec<usize>)>,
     /// Placement + provenance detail (`placement_*`, `rotate_*`, `scale_*`,
     /// `source_ref`, …) carried verbatim.
     #[serde(flatten)]
