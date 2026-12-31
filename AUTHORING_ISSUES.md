@@ -8589,6 +8589,12 @@ texels, and not the pattern. So a patch of rust that crosses the line showed a s
 Each margin texel now takes the triangle beside it, and the bake evaluates the pattern in the plane of that triangle, past its edge.
 `Atlas::skirt` and `bake.py::_skirt` are the twins. The layout, the sizes and each texel inside a chart stay as they were.
 
+**What stays.** One chart can hold two surfaces that do not touch: all triangles of a part that face one way and do not overlap in the
+plane. Where the outline of one lies beside the other, there is no margin between them, and a filtered read at the edge takes a texel of the
+other surface. On the worn strike craft this leaves faint marks of one texel at the seams of the hull (`coat_aged_finish`, 2048 px: the texel
+(1216, 103) is 97 and the texel above it 196). A finer raster makes them smaller and does not remove them. The repair is in the unwrap, and it is
+AF-259: the separate pieces of a part as charts of their own.
+
 ## AF-477 — the search for the size of a raster repeats its work, and a bake reads one pattern many times
 
 **Kind:** time · the GLB writer · measured on the worn strike craft (`condition: 3`, one core, 2026-12-31)
