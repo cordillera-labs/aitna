@@ -7067,7 +7067,8 @@ builds its cells with bmesh and does not have the fault.
 
 **Kind:** a silent wrong picture · both kernels · found with the page "Decals" (2026-12-30)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — DONE 2026-12-30.** Each mark has its own centre on the developed wall. Held by
+`two_decals_on_a_wall_keep_their_places_and_a_wide_one_is_whole` (`decal.rs`).
 
 ```aitna
 m = shape {
@@ -7094,6 +7095,7 @@ on a cylinder wall and for a decal that is wider than half of the way round.
 
 **STATUS — DONE 2026-12-30.** A face with a texture and a decal bakes to an atlas. Release 0.2.0 has the
 defect. Held by `a_decal_keeps_the_pattern_of_its_face` and `rp_decal_on_pattern` (render parity).
+
 
 ```aitna
 m = shape {
@@ -7752,6 +7754,141 @@ stopped with "self-intersects", also in the release 0.2.0. The cut is built as h
 points stayed as pairs at one place, with empty triangles between them. `bevel.rs` now joins them. Of 200 random plates 9 failed, and none
 fails now. Six programs of the corpus lose empty triangles, and their volumes are the same.
 
+## AF-330 — a layout of round decals shows smears in the GLB
+
+**Kind:** silent wrong output · Rust exporter · found with a table of shapes, hosts and consumers (2026-12-29)
+
+**STATUS — DONE 2026-12-29.** Held by `dist_mark_probe`, and `each_mark_of_a_layout_shows_on_a_face_of_two_triangles` (`decal.rs`).
+
+```aitna
+probe = shape {
+  let red: Material = material(base_colour: (0.8, 0.05, 0.05), roughness: 0.4)
+  part h = box((-0.5, -0.5, 0), (0.5, 0.5, 0.1))
+  surface f = planar(normal: (0, 0, 1)) on h
+  surface m = grid(rows: 1, cols: 2, spread: (0.3..0.7, 0.5..0.5)) on f of { disc(0.1) }
+  finish m with: red
+}
+```
+
+**Why.** The GLB held one raster of one mark, and each corner of the face took the UV of the mark that was
+nearest to it. A flat face is two triangles, so the picture ran across the face between the marks.
+
+## AF-331 — a layout of any other flat shape paints the whole part, or nothing
+
+**Kind:** silent wrong output · both kernels · found with a table of shapes, hosts and consumers (2026-12-29)
+
+**STATUS — DONE 2026-12-29.** Held by `mark_shapes` (`fan`, `band`).
+
+```aitna
+probe = shape {
+  let red: Material = material(base_colour: (0.8, 0.05, 0.05), roughness: 0.4)
+  part h = box((-0.5, -0.5, 0), (0.5, 0.5, 0.1))
+  surface f = planar(normal: (0, 0, 1)) on h
+  surface m = grid(rows: 1, cols: 2, spread: (0.3..0.7, 0.5..0.5)) on f of { ngon(6, 0.1) }
+  finish m with: red
+}
+```
+
+**Why.** A mark was a `disc` or a `quad` in three places that did not agree. The type of the body decided the
+layout, so another shape was a bank of seats, and the finish then named the host. `aitna check` gave no row.
+
+## AF-332 — one decal on a wall draws a stripe on the far side
+
+**Kind:** silent wrong output · Rust exporter · found with a table of shapes, hosts and consumers (2026-12-29)
+
+**STATUS — DONE 2026-12-29.** Held by `a_wall_shows_its_marks_and_nothing_between_them` (`decal.rs`).
+
+```aitna
+probe = shape {
+  let red: Material = material(base_colour: (0.8, 0.05, 0.05), roughness: 0.4)
+  part h = cyl(0.3, 0.8)
+  surface f = cylindrical(axis: (0, 0, 1)) on h
+  surface m = quad(0.2, 0.12) on f @ center
+  finish m with: red
+}
+```
+
+**Why.** The UV of a corner was its distance along the tangent of the mark, and that distance is 0 again on the
+opposite side of the wall. `reactor_drum_label` had the stripe.
+
+## AF-333 — a picture on a flat face is mirrored
+
+**Kind:** silent wrong output · both kernels · found with a table of shapes, hosts and consumers (2026-12-29)
+
+**STATUS — DONE 2026-12-29.** Held by `a_decal_shows_its_picture` (`export_glb_cmd.rs`), whose old numbers held the mirrored picture.
+
+```aitna
+probe = shape {
+  let red: Material = material(base_colour: (0.8, 0.05, 0.05), roughness: 0.4)
+  part h = box((-0.5, -0.5, 0), (0.5, 0.5, 0.1))
+  surface f = planar(normal: (0, 0, 1)) on h
+  surface m = quad(0.4, 0.3) on f @ center
+  finish m with: material(base_colour: texture(image: "letter.png"))
+}
+```
+
+**Why.** A note asked for a flip on a flat face, and the chart is right-handed there. No picture of the corpus
+shows it: each one is symmetric, or its file is absent.
+
+## AF-334 — the marks of a `ring` do not turn when they overlap
+
+**Kind:** silent wrong output · both kernels · found with a table of shapes, hosts and consumers (2026-12-29)
+
+**STATUS — DONE 2026-12-29.** Held by `mark_shapes` (`bars`).
+
+```aitna
+probe = shape {
+  let red: Material = material(base_colour: (0.8, 0.05, 0.05), roughness: 0.4)
+  part h = cyl(0.3, 0.8)
+  surface f = cylindrical(axis: (0, 0, 1)) on h
+  surface m = ring(count: 3, radius: 0.05) on f of { quad(0.2, 0.06) }
+  emboss m depth: 0.01 with: red
+}
+```
+
+**Why.** Marks that overlap go through one arrangement, and that path did not read the turn of the layout. The
+same marks turned correctly as soon as they did not touch.
+
+## AF-335 — `(a ∖ b) on f` parses in Rust and is refused in Python
+
+**Kind:** two parsers disagree · Python reference
+
+**STATUS — DONE 2026-12-29.** Held by `clause_after_paren` in `same_source_equiv.py`.
+
+GRAMMAR_SPEC §3.6 lets a value in parentheses take the clauses of a call. The Python parser took them
+after a name in parentheses only, and not after an operator form or a pipe. The error was `E-PARSE` at `on`.
+
+## AF-336 — a `finish` of a mark on a curved host paints nothing
+
+**Kind:** silent in `check` and `export`, a row in the review only · both kernels
+
+**STATUS — DONE 2026-12-29.** Held by four cases of `run_tests.py` ("has no flat development") and by
+`a_decal_that_has_no_flat_host_fails_the_export`.
+
+```aitna
+probe = shape {
+  part h = cone(0.4, 0.8)
+  surface f = conical(axis: (0, 0, 1)) on h
+  surface m = disc(0.1) on f @ center
+  finish m with: material(base_colour: (0.8, 0.05, 0.05))
+}
+```
+
+It is `E-CAP` now, as it is for `emboss`. The checker refuses `conical`, `spherical` and `tubular`, and
+the build refuses the other hosts (a part that is a sheet). How a mark lies on such a host is an open question.
+
+## AF-337 — a decal has the metal, the roughness and the light of its host in the GLB
+
+**Kind:** wrong output · Rust exporter
+
+**STATUS — DONE 2026-12-29.** Held by `a_decal_has_its_own_metal_light_and_bump` and by the render
+gate (`rp_decal`).
+
+The GLB wrote the colour of a decal, and the host gave the other channels. So paint on a steel plate
+looked like dark metal, and a decal with `emission:` gave no light. The export writes a raster for each channel
+that differs. The mean difference from the Blender render went from ΔE00 3.25 to 0.71 for
+`warning_placard`, and from 7.44 to 0.35 for `rp_decal`.
+
 ## AF-417 — a bare `name = cube(1)` in a shape gets only a parse error from the Rust checker
 
 **Kind:** a message with no repair · Rust · found with the page of the errors of names (2026-12-30)
@@ -8213,6 +8350,52 @@ These ways to put a part on such a solid do not reach the difference, on a cylin
 
 **Proposed fix.** `_revolve_seat` reads `_meridian_pieces`, as the other readers of a meridian in `chart.py` do. Add a case to the
 twin tests that calls the two functions with a filled profile.
+
+## AF-480 — `to: (face @ (u, v))` on a curved host leaves the rim of a flat foot off the surface, with no message
+
+**Kind:** a silent gap · both checkers · found on `cyl(0.1, 0.2)` with a bar `cube((0.05, 0.12, 0.2))` (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** `I-SEAT-TANGENT` covers the `to:` side too, with the repair in the words of the author.
+
+| Written on `to:` | Depth | Rim of the foot |
+|---|---|---|
+| `(cylindrical(axis: (0, 0, 1)) on hub) at: (0.5, 0.5)` | 3.2 mm | on the hub |
+| `((cylindrical(axis: (0, 0, 1)) on hub) @ (0.5, 0.5))` | 0 | 3.1 mm off the hub |
+
+`@` gives a `Frame`, and a `Frame` names no host (opsem §5, "Seat inset"). That does not change. The advice comes when the `by:` face is flat
+and the host is known to give an inset: `cylindrical`, `conical`, `spherical`, or a convex `revolve` of a `segment` or a `polyline`. It looks
+through a `let`, an `anchor` and a port. When `by:` is projected too, one message has the two repairs. It is silent for a flat host, a
+bore, a `by:` that is a frame or absent, a face whose form the text does not show (a `catmull` profile), and a foot wider than the host.
+
+**A `joint` never sinks into its host.** It has no `at:` and refuses a Surface. The old advice told the author to pass the bare face in
+`by:`, and that changed nothing. The advice for a joint is now a fixed foot that `attach` seats, with the joint on the foot.
+
+**In the corpus:** `frigate` has three (28 mm, 23 mm and 14 mm at the rim). The two pods of `sensor_boom` lose the advice that they had:
+each pod is wider than the mast, so no repair can move it.
+
+**A side effect.** To read the size of a foot, `_static_aabb` now knows a `cube`. `I-HOLLOW` uses it too, and three false reports are gone
+(`booster_tile`, and two in `conveyor_tee`): there the inner cube goes through the outer one, and `shell` cannot make that.
+
+## AF-484 — a bevelled foot sinks as deep as the foot without the bevel
+
+**Kind:** geometry that no document states · both kernels · found with AF-480 (2026-12-31)
+
+On `hub = cyl(0.1, 0.2)`, `attach bar to: (cylindrical on hub) at: (0.5, 0.5) by: (planar(normal: (0, 0, -1)) on bar)`:
+
+| `bar` | Depth | Depth that puts its rim on the hub |
+|---|---|---|
+| `cube((0.05, 0.12, 0.2))` | 3.2 mm | 3.2 mm |
+| `cube((0.05, 0.12, 0.2)) \|> bevel(0.01)` | 3.2 mm | 1.1 mm |
+
+So the rim of the bevelled foot is 2 mm under the surface. A `round` does the same.
+
+**The cause.** `chart.py::_peel_xf` looks through a `bevel` or a `round`, so the face has the size from before the cut. The comment there gives
+the reason for a HOST: a bevelled wall must stay a place to mount on. For the foot nothing gives a reason. Opsem §5 reads the half sizes
+from "the port's own chart" and does not say that the chart ignores the cut.
+
+**To decide.** (a) It is the law: write it in opsem §5. The bevel is then under the surface in part, and no gap can show. (b) The inset reads
+the flat face that is left, so the rim is on the surface and the bevel is a small groove round the foot. `F` then needs the width of the
+cut on each edge, and each bevelled foot on a curved host in the corpus moves. No repair is built.
 
 ## AF-457 — a kind in capital letters is a parse error at a joint, and a wrong motion at a `param`
 
