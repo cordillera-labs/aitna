@@ -367,7 +367,7 @@ pub(super) fn plan(
             continue;
         }
         let joints_of: Vec<Option<&str>> = show.lines.iter().map(|l| keyed_joint(l.channel)).collect();
-        let n = rigmath::fair_count(samples.path, show.lines.iter().map(|l| l.laps()));
+        let n = rigmath::fair_count(samples.path * show.steps(), show.lines.iter().map(|l| l.laps()));
         for i in 0..n + usize::from(show.ends) {
             let (mut drivers, mut joints, mut label) = (Vec::new(), Vec::new(), Vec::new());
             for (l, joint) in show.lines.iter().zip(&joints_of) {

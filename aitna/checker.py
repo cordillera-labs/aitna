@@ -5216,6 +5216,9 @@ class Checker:
         if isinstance(n, A.Unary) and n.op == "neg":
             x = self._const(n.operand)
             return None if x is None else -x
+        if isinstance(n, A.Unary) and n.op in vocab.UNIT_OPS:       # 90°, 0.25◌
+            x = self._const(n.operand)
+            return None if x is None else x * (_math.pi / 180 if n.op == "°" else 2 * _math.pi)
         if isinstance(n, A.Bin) and n.op in ("+", "-", "*", "/"):
             a, b = self._const(n.left), self._const(n.right)
             if a is None or b is None:

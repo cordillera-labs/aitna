@@ -5028,7 +5028,7 @@ pub(crate) fn domain_range_expr(node: Option<&Expr>, env: &mut Env) -> Option<(f
 /// `_ease_label(node)` (`evaluator.py:5426–5438`): a serializable identity for an
 /// ease expr — a `Name` (`sine`), a dotted `Field` (`sine.inOut`), or a `Call`
 /// head (`bezier(…)` → `bezier`).
-fn ease_label(node: &Expr) -> Option<String> {
+pub(crate) fn ease_label(node: &Expr) -> Option<String> {
     match &node.kind {
         ExprKind::Name(id) => Some(id.clone()),
         ExprKind::Field(base, name) => {
@@ -5076,7 +5076,9 @@ fn shape_channels(
 ) -> Result<Vec<ChannelRec>, String> {
     // a defaults-only env (no build binding), mirroring `Env(sd, {})`.
     let mut env = imports.env(body, HashMap::new(), program);
-    for a in crate::anim::shape_animations(body, &mut env) {
+    let lines = crate::anim::shape_animations(body, &mut env);
+    let sequences: Vec<_> = lines.iter().filter(|a| !a.steps.is_empty()).cloned().collect();
+    for a in lines {
         let id = crate::anim::animated_joint(body, &a.name);
         if let Some(j) = joints.iter_mut().find(|j| Some(&j.id) == id.as_ref()) {
             j.animate.push(crate::ir::Stamp(std::rc::Rc::new(a)));
@@ -5096,6 +5098,12 @@ fn shape_channels(
         else {
             continue;
         };
+        if let Some(e) = ease {
+            env.check_calls(e)?;
+        }
+        if clip.as_ref().is_some_and(|c| c.name.contains(' ')) {
+            continue; // a step with no name is only in its sequence
+        }
         let dom = animated_range(body, joints, name, domain_range_expr(domain.as_ref(), &mut env));
         // timebase: period (s/cycle) wins; rate (cycles/s) is its reciprocal.
         let period_v = if let Some(p) = period {
@@ -5111,9 +5119,6 @@ fn shape_channels(
         } else {
             None
         };
-        if let Some(e) = ease {
-            env.check_calls(e)?;
-        }
         // ease LABEL (`elabel.get(name) or None`): a falsy/empty label → None.
         let ease_v = ease
             .as_ref()
@@ -5126,6 +5131,19 @@ fn shape_channels(
             period: period_v,
             ease: ease_v,
             clip: clip.as_ref().map(|c| c.name.clone()),
+            steps: Vec::new(),
+        });
+    }
+    for a in sequences {
+        let scale = |d| animated_range(body, joints, &a.name, Some(d)).unwrap_or(d);
+        out.push(ChannelRec {
+            name: a.name.clone(),
+            mode: a.mode.clone(),
+            domain: a.domain.map(scale).map(|(lo, hi)| vec![lo, hi]),
+            period: a.period,
+            ease: None,
+            clip: a.clip.as_ref().map(|c| c[0].clone()),
+            steps: a.steps.iter().map(|s| s.wire(&scale)).collect(),
         });
     }
     Ok(out)

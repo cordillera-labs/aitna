@@ -3577,6 +3577,35 @@ it does not name is at rest. It gives no motion and changes no geometry. Only th
 - **The poses are samples**: for a set, each moving axis at its two ends with the others at rest (or at the end of the range that is nearest to rest), and
   the low-discrepancy points of the box (`clash.rs::Planner::promised`, `render.py::_clash_poses`).
 
+### 9.3.3 `sequence`: clips one after the other
+
+```
+sequence extend = [
+  { animate door once period: 1 },
+  { animate leg over 90°..0 once period: 2 },
+]
+```
+
+(RULED by the user, 2026-12-31.) Let `[c₁, …, cₙ]` be the list, and `T_c` the length of a clip (§9.3.1). The clip `cᵢ` starts at
+`sᵢ = T_{c₁} + … + T_{cᵢ₋₁}`, and the sequence is a path `γ : [0, sₙ + T_{cₙ}] → Q` that plays one time. For an axis `j`, take the steps
+that name it:
+
+- in such a step, `j` has the value that the clip gives at `t − sᵢ`, and from its end on it holds the end value;
+- before the first such step, `j` has the first value of that step (**the rule of the starting value**);
+- if no step names `j`, it is at rest.
+
+So the pose is a function of `t` and of the program, and no step reads the pose that another one leaves.
+
+- **A step** is the name of a clip of the shape, or a block of `animate` lines, which has the meaning of a clip and exists only in its
+  sequence. A clip that a step names stays an animation of its own.
+- **Errors.** A step with no `once` line has no end, and a step that names a sequence, are `E-ANIM`. A step that names no clip is `E-NAME`.
+  Sequences and clips share one namespace.
+- **`W-ANIM-JUMP`**: a step starts a joint or a param at another value than the one that it has. The checker reads constant ranges only, and an
+  `ease:` that is a named curve. (Open: an error instead.)
+- **Each reader of a clip reads a sequence as a clip**: the export, the review, a view, an instance (`gears__extend`). The lowering is
+  `anim.rs::lower_sequence` and `clips.py::lower_sequence`: one `once` line for each axis, whose curve runs the steps. The review takes its
+  number of samples for each step.
+
 ### 9.4 Presets are modules, not a feature
 
 There is no preset system: a preset is a named `Ease` value or an animation `fn`

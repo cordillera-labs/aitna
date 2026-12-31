@@ -6864,6 +6864,20 @@ accepted them, and only the export stopped.
   (`anim.rs::Clock`), so `left__grab` would close the right gripper too. The build refuses two such instances, and names the repair:
   give each its own param. A motion that nobody asked for is worse than an error, and an error can become a rule later.
 
+## A `sequence` plays clips one after the other, and each joint starts at its first value (RULED by the user, 2026-12-31)
+
+`sequence extend = [{ animate door once period: 1 }, { animate leg over 90°..0 once period: 2 }]`. Operational semantics §9.3.3 has the rules.
+
+- **Why the word.** `clip grab = [close, lift]` was read as "at once" by one of two cold readers, and nobody read `sequence` so (round r62).
+- **The rule of the starting value.** A landing gear that extends has its leg folded while the door opens. With the rest value before the first
+  move, the leg stands out and then jumps in. Three of four authors with a list stopped at this question.
+- **A step with no name.** Two free authors wrote `then` between lines, and a block in the list is nearest to that. It makes no animation of its
+  own, so a file does not fill with halves of a motion. A NAMED clip is always one.
+- **The lowering makes one ordinary line for each joint.** Its `ease:` runs the steps. So no reader of the lines, about twelve in each kernel, has a
+  case for a sequence, and an instance, a clock and a part that moves worked with no change. The `domain` is the hull of the ranges, because the
+  tables of a view and the test for a dead line read it.
+- **A jump is a warning, for now.** A cut can be wanted. The user can make it an error.
+
 ## A `poses` states which joints move together (RULED by the user, 2026-12-31)
 
 `poses cut = [blade_out, lift over 45°..90°]`. Operational semantics §9.3.2 has the rules.

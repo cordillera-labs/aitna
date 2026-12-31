@@ -4492,7 +4492,7 @@ def _clash_poses(sd, samples, reachable, box_samples):
         out.append((dict(rest), REST_POSE, 0, [drawn]))
     # 1. the declared-animation path (both tiers)
     for clip, ends, lines in CL.shows([(nm, m) for nm, m, _ in movers]) if movers else ():
-        n = _rigmath.fair_count(samples, [whole for *_, whole in lines])
+        n = _rigmath.fair_count(samples * CL.steps_of(lines), [whole for *_, whole in lines])
         inside = f" in the clip `{clip}`" if clip else ""
         for i in range(n + ends):
             vals = [(nm, at(i / n), keyed[nm]) for nm, _, at, _ in lines]

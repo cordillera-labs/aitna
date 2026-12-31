@@ -454,3 +454,33 @@ s = shape {
     assert_eq!(own["left__fire"], ["left::kick"]);
     assert_eq!(own["right__fire"], ["right::kick"]);
 }
+
+/// A sequence moves a param and a joint of an instance, one after the other, and a step with no
+/// name is no animation of the file.
+#[test]
+fn a_sequence_of_an_instance_plays_its_steps() {
+    let src = "gun = shape {
+  param open: distance in 0..0.1 = 0
+  part base = cube(0.1)
+  part hatch = cube(0.02) |> move((0.2 + open, 0, 0))
+  part barrel = cube(0.05) |> move((0, 0, 0.1))
+  joint kick = slide barrel to: (segment((0, 0, 0), (0, 0, 0.1))) -> a: ratio in 0..1 rest: 0
+  clip fire = { animate kick over 1..0 once period: 1 }
+  sequence arm = [{ animate open once period: 0.5 }, fire, { animate open over 0.1..0 once period: 1 }]
+}
+s = shape { part gun_1 = gun() }
+";
+    let own = clips(src);
+    assert_eq!(own.keys().collect::<Vec<_>>(), ["gun_1__arm", "gun_1__fire"]);
+    assert_eq!(own["gun_1__arm"], ["gun_1::kick", "gun_1__hatch__motion"]);
+    let wire = aitna_wasm::ir_wire(src, "s.aitna", "", "{}").expect("a compile");
+    let copies = serde_json::from_str::<Value>(&wire).unwrap()["copies"]["channels"].clone();
+    let rows: Vec<&Value> = copies.as_array().unwrap().iter().filter(|r| r["clip"] == "gun_1__arm").collect();
+    // (name, the steps with their start and their range in the unit of the channel)
+    let steps = |r: &Value| -> Vec<(f64, f64, f64)> {
+        let of = |s: &Value| (s["start"].as_f64().unwrap(), s["domain"][0].as_f64().unwrap(), s["domain"][1].as_f64().unwrap());
+        r["steps"].as_array().unwrap().iter().map(of).collect()
+    };
+    assert_eq!((rows[0]["name"].as_str(), steps(rows[0])), (Some("gun_1::kick"), vec![(0.5, 0.1, 0.0)]));
+    assert_eq!((rows[1]["name"].as_str(), steps(rows[1])), (Some("gun.open"), vec![(0.0, 0.0, 0.1), (1.5, 0.1, 0.0)]));
+}

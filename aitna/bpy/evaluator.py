@@ -31,6 +31,7 @@ from .. import instance_records as _irec
 from .. import vocab as _vocab
 from .. import pathmath as _pathmath
 from .. import rigmath as _rigmath
+from .. import clips as _clips
 from . import geo as G
 from . import curve as _curve
 from .. import units as _units
@@ -8687,8 +8688,12 @@ def _note_clocks(sub: A.ShapeDef, clock_of: Dict[str, str], program, base_dir) -
 
 def _clip_clocks(sub: A.ShapeDef, clock_of: Dict[str, str]):
     """`(clock, path of the clip)` of the lines in a clip that move a param of `sub`."""
-    return [(clock_of[s.name], (s.clip,)) for s in sub.body
-            if isinstance(s, A.AnimateStmt) and s.clip and s.name in clock_of]
+    lines = [(s.name, s.clip) for s in sub.body if isinstance(s, A.AnimateStmt) and s.clip]
+    found = [(n, c) for n, c in lines if " " not in c]
+    for s in sub.body:
+        if isinstance(s, A.SequenceStmt):
+            found += dict.fromkeys((n, s.name) for step in s.steps for n, c in lines if c == step)
+    return [(clock_of[n], (c,)) for n, c in found if n in clock_of]
 
 
 def assembly_clocks(sd: A.ShapeDef, program=None, base_dir=None) -> List[dict]:
@@ -8901,8 +8906,24 @@ def shape_animations(sd: A.ShapeDef, program=None, base_dir=None,
             # shaping curve: evaluate the Ease expr to a callable applied per-frame
             if st.ease is not None:
                 entry["ease"] = env.eval_ease(st.ease)
+            entry["label"] = _ease_label(st.ease) or None
             out.append(entry)
-    return out
+    params, sequences = shape_params(sd, program, base_dir), []
+
+    def stated(a):
+        """The line with its range and its mode stated: the defaults that `rigmath.sweep_value` takes."""
+        meta = {} if animated_joint(sd, a["name"]) else params.get(a["name"]) or {}
+        dom = a["domain"] if a.get("domain") is not None else meta.get("domain")
+        dom = tuple(map(float, dom)) if isinstance(dom, tuple) else None
+        mode = a["mode"] or ("loop" if meta.get("kind") == "angle" else "pingpong" if dom else "once")
+        return {**a, "mode": mode, "domain": dom or (0.0, 2 * math.pi)}
+    for st in sd.body:
+        if isinstance(st, A.SequenceStmt):
+            sequences += _clips.lower_sequence(st.name, [
+                (None if " " in step else step, [stated(a) for a in out if a.get("clip") == (step,)])
+                for step in st.steps])
+    # a line of a step with no name (`vocab.step_name`) is only in its sequence
+    return [a for a in out if " " not in a.get("clip", ("",))[0]] + sequences
 
 
 def shape_poses(sd: A.ShapeDef, program, base_dir, joints) -> List[dict]:
@@ -9017,19 +9038,17 @@ def build_manifest(sd: A.ShapeDef, params: Dict[str, float] = None,
     params = params or {}
     _, joints, _ = eval_assembly(sd, params, program, base_dir)
     drivers = assembly_drivers(sd, params, program, base_dir)
-    lines = [st for st in sd.body if isinstance(st, A.AnimateStmt)]
     channels = []
-    for st, a in zip(lines, shape_animations(sd, program, base_dir, joints)):
+    for a in shape_animations(sd, program, base_dir, joints):
         c = {"name": a["name"], "mode": a.get("mode", "")}
         if a.get("domain") is not None:
             c["domain"] = [float(x) for x in a["domain"]]
         if a.get("period") is not None:
             c["period"] = a["period"]
-        lbl = _ease_label(st.ease)
-        if lbl:
-            c["ease"] = lbl
-        if st.clip:
-            c["clip"] = st.clip
+        if a.get("label"):
+            c["ease"] = a["label"]
+        if a.get("clip"):
+            c["clip"] = a["clip"][0]
         channels.append(c)
 
     def _jrow(j):

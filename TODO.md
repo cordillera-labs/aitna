@@ -68,8 +68,8 @@ of an option names no line.
 
 ## 2026-12-31 — named clips (branch `feat/named-clips`)
 
-BUILT: `clip NAME = { animate … }` (`DECISIONS.md`, "A clip is a block, and one clip plays at a time"). Next, in this order: `sequence`, a list of
-clips that play one after the other (`feat/sequence`, the parsers and the checkers are done).
+BUILT: `clip NAME = { animate … }`, and on `feat/sequence`, `sequence NAME = [ … ]` (`DECISIONS.md`). Open: is a jump in a sequence an error; the selector in
+the viewer and the editor; two steps that overlap.
 
 BUILT on `feat/poses`: `poses NAME = [ … ]`, the joints that move together, and `I-REACH`. Open: an entry for an axis of an instance
 (`left.shoulder`), and the sets that an instance brings; `--only=NAME`, a review of one clip or one set; the sets in the `extras` of the GLB; a

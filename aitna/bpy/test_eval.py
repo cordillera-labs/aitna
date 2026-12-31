@@ -7911,7 +7911,7 @@ def test_clip_past_a_domain():
 
 def test_clip_shows():
     # A player runs one clip at a time, with the `loop` lines outside the clips under it.
-    from aitna import clips as CL
+    from aitna import clips as CL, rigmath as RM
     turn = {"kind": "angle", "domain": (0, 6), "period": 3.0, "mode": "pingpong", "clip": None}
     out = {"kind": "ratio", "domain": (0, 1), "period": 2.0, "mode": "once", "clip": ("point",)}
     nod = {"kind": "ratio", "domain": (0, 1), "period": 0.5, "mode": "loop", "clip": ("point",)}
@@ -7930,6 +7930,17 @@ def test_clip_shows():
        str(CL.view(chans)))
     ok("two clips of one name in the file", "tool__grab" in str(CL.one_clip_for_each_name(
         [("tool", "grab"), ("tool__grab",)])), "no refusal")
+    door = {"name": "door", "mode": "once", "domain": (0.0, 1.0), "period": 1.0}
+    leg = {"name": "leg", "mode": "once", "domain": (90.0, 0.0), "period": None}
+    wheel = {"name": "wheel", "mode": "loop", "domain": (0.0, 4.0), "period": 0.8}
+    rows = {m["name"]: m for m in CL.lower_sequence("extend", [("open", [door]), (None, [leg, wheel])])}
+    at = lambda n, t: round(RM.sweep_value(rows[n], t / 2.6), 6)                               # noqa: E731
+    ok("a sequence is as long as its steps", rows["leg"]["period"] == 2.6, str(rows["leg"]))
+    ok("a joint starts at its first value and holds its end",
+       ([at("leg", t) for t in (0, 1, 1.8, 2.6)], [at("door", t) for t in (0, 0.5, 1, 2.6)])
+       == ([90, 90, 45, 0], [0, 0.5, 1, 1]), str(rows))
+    ok("a cycle that ends with its step holds its end", [at("wheel", t) for t in (1, 1.4, 1.8, 2.6)] == [0, 2, 0, 4],
+       str([at("wheel", t) for t in (1, 1.4, 1.8, 2.6)]))
     homes = [("gripper.close", ("left", "grab")), ("gripper.close", ("left", "drop"))]
     ok("one instance has two clips of a param", CL.one_home_for_each_clock(homes) is None, "a refusal")
     ok("two instances share the motion of a param", "`gripper(close: q)`" in str(

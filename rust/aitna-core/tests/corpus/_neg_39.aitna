@@ -1,3 +1,4 @@
 s = shape {
-  poses q = j
+  clip w = { animate j once }
+  sequence q = w
 }

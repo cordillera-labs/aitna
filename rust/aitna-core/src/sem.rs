@@ -16051,6 +16051,8 @@ pub(crate) fn const_expr(e: &Expr) -> Option<f64> {
         ExprKind::Num(s) => const_num(s),
         ExprKind::Name(id) => const_name_val(id),
         ExprKind::Unary(op, x) if op == "neg" || op == "-" => const_expr(x).map(|v| -v),
+        ExprKind::Unary(op, x) if op == "°" => const_expr(x).map(|v| v * (std::f64::consts::PI / 180.0)),
+        ExprKind::Unary(op, x) if op == "◌" => const_expr(x).map(|v| v * (2.0 * std::f64::consts::PI)),
         ExprKind::Bin(op, l, r) if matches!(op.as_str(), "+" | "-" | "*" | "/") => {
             let (a, b) = (const_expr(l)?, const_expr(r)?);
             match op.as_str() {

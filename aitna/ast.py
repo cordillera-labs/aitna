@@ -175,6 +175,7 @@ class SequenceStmt(Node):          # sequence NAME = [clip, { animate … }, …
     steps_at: List[Tuple[int, int]] = field(default_factory=list)   # the line and column of each step
 
 
+@dataclass
 class PoseAxis(Node):              # one entry of a `poses`: NAME | NAME over lo..hi | NAME = value
     name: str = ""                 # a joint, a param or a DOF, as in `animate`
     over: Node = None              # the range; None takes the full one
