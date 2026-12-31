@@ -3111,7 +3111,10 @@ mod tests {
         let mask = || {
             let sum = TexNode::Add(
                 b(leaf("noise", 5.0)),
-                b(TexNode::Mul(b(TexNode::Const([0.6; 3])), b(leaf("noise", 0.8)))),
+                b(TexNode::Mul(
+                    b(TexNode::Const([0.6; 3])),
+                    b(leaf("noise", 0.8)),
+                )),
             );
             TexNode::Smoothstep(b(sum), 0.8, 0.9)
         };
@@ -3121,15 +3124,29 @@ mod tests {
             b(mask()),
         );
         let tree = TexNode::Sub(
-            b(TexNode::Mix(b(worn.clone()), b(TexNode::Remap(b(worn), 0.2, 0.7)), b(mask()))),
-            b(TexNode::Mul(b(TexNode::Clamp(b(mask()), 0.0, 0.5)), b(leaf("checker", 4.0)))),
+            b(TexNode::Mix(
+                b(worn.clone()),
+                b(TexNode::Remap(b(worn), 0.2, 0.7)),
+                b(mask()),
+            )),
+            b(TexNode::Mul(
+                b(TexNode::Clamp(b(mask()), 0.0, 0.5)),
+                b(leaf("checker", 4.0)),
+            )),
         );
         let shared = Shared::new(&tree);
-        assert!(shared.nodes.iter().any(|n| n.keep.is_some()), "nothing is shared");
+        assert!(
+            shared.nodes.iter().any(|n| n.keep.is_some()),
+            "nothing is shared"
+        );
         let (mut zero, mut part) = (0, 0);
         for i in 0..4000 {
             let k = f64::from(i);
-            let p = [k * 0.754_877 % 1.0, k * 0.569_840 % 1.0, k * 0.618_034 % 1.0];
+            let p = [
+                k * 0.754_877 % 1.0,
+                k * 0.569_840 % 1.0,
+                k * 0.618_034 % 1.0,
+            ];
             let solid = (i % 2 == 0).then_some(SolidAt {
                 p,
                 lo: [0.0; 3],
@@ -3137,11 +3154,22 @@ mod tests {
                 n: [0.0, 0.0, 1.0],
                 mark: false,
             });
-            let s = Sample { uv: [p[0], p[1]], puv: [p[0], p[1]], solid };
-            assert_eq!(shared.at(&s).map(f64::to_bits), sample_node_at(&tree, &s).map(f64::to_bits));
+            let s = Sample {
+                uv: [p[0], p[1]],
+                puv: [p[0], p[1]],
+                solid,
+            };
+            assert_eq!(
+                shared.at(&s).map(f64::to_bits),
+                sample_node_at(&tree, &s).map(f64::to_bits)
+            );
             // the value of a mix where its mask is 0, and where it is not
             let m = sample_node_at(&mask(), &s)[0];
-            if m == 0.0 { zero += 1 } else { part += 1 }
+            if m == 0.0 {
+                zero += 1
+            } else {
+                part += 1
+            }
         }
         assert!(zero > 100 && part > 100, "{zero} and {part}");
     }
