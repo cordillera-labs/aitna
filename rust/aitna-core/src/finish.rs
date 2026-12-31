@@ -137,6 +137,8 @@ pub struct Slot {
     /// every layer instead of only the newest one (TECH_DEBT.md, "A STACKED
     /// flush decal keeps only the top layer's raster").
     pub decal: Vec<Decal>,
+    /// The identities of the decals with `alpha: 0`. They paint nothing.
+    pub clear: Vec<String>,
 }
 
 /// One part's resolved materials, or the reason this port declines to answer.
@@ -510,6 +512,7 @@ impl Table {
             tex,
             flow,
             decal: Vec::new(),
+            clear: Vec::new(),
         });
         let i = self.mats.len() - 1;
         self.cache.insert(key, i);
@@ -552,7 +555,12 @@ impl Table {
     fn decal_of(&mut self, host: usize, mdef: &Value, dec: &Decal) -> usize {
         self.asked.push(name_of(mdef).unwrap_or("aitna_decal").to_string());
         let mut slot = self.mats[host].clone();
-        slot.decal.push(dec.clone());
+        // a decal with `alpha: 0` paints nothing, so it has no say in the size of the raster
+        if dec.alpha > 0.0 {
+            slot.decal.push(dec.clone());
+        } else {
+            slot.clear.push(dec.mid.clone());
+        }
         self.mats.push(slot);
         self.mats.len() - 1
     }
@@ -1294,6 +1302,7 @@ pub fn apply_finishes(
             tex: Vec::new(),
             flow: None,
             decal: Vec::new(),
+            clear: Vec::new(),
         });
         i
     };
@@ -1536,8 +1545,11 @@ pub fn apply_finishes(
                             state[i].tri[t] = si;
                         }
                         // the layers of this slot are complete: a later decal mints its own slot
-                        let stack = crate::decal::Stack::new(&table.mats[dm].decal);
-                        state[i].slot_uv.insert(si as usize, stack.corner_uv(parts[i].mesh, &idxs));
+                        let layers = &table.mats[dm].decal;
+                        if !layers.is_empty() {
+                            let uv = crate::decal::Stack::new(layers).corner_uv(parts[i].mesh, &idxs);
+                            state[i].slot_uv.insert(si as usize, uv);
+                        }
                     }
                 }
                 continue;

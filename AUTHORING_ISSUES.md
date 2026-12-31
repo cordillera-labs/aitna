@@ -8634,3 +8634,45 @@ The type of a vector now says which of its components have no fraction (`types.W
 
 **Found with it.** `inner(kind: h)` with `let h = 2.5` had no message for a param of a SHAPE. The count rule left each constant to the
 check of the domain, and that check does not follow a `let`. It now leaves only what that check reads.
+
+## AF-459 — a layout of 0 marks paints one, and `linear(count: 0)` on a face makes one part
+
+**Kind:** wrong output with no message · both kernels · found with the marks of the strike craft (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** Held by `export_glb_cmd.rs::a_layout_of_no_copies_makes_nothing_on_a_face` and its twin in `test_eval.py`.
+
+`linear(count: 0, offset: 0.1) on s of { quad(0.6, 0.6) }` painted one decal. The layout of a face made at least one
+copy for `linear` and `grid`, also of a part. `ring` and `radial` made none, and then a mark stopped the whole shape. Each
+layout now makes no copy.
+
+## AF-460 — `alpha:` of the material of a mark is ignored
+
+**Kind:** wrong output with no message · the GLB and the Blender backend · found with the marks of the strike craft (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** Held by `a_decal_has_its_own_alpha_and_its_composed_colour` and the render probe `rp_decal_values`.
+
+The GLB painted a mark with `alpha: 0` in full. The Blender backend gave the number to the shader of the decal and not to its
+mask. `alpha:` now multiplies the mask of the mark, and the host shows through.
+
+## AF-461 — a mark with a composed colour is white
+
+**Kind:** wrong output with no message · the GLB · found with the marks of the strike craft (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** Held by the same test and the same probe as AF-460.
+
+`finish m with: material(base_colour: mix(red, blue, mask: …))` painted `(0.8, 0.8, 0.8)`. The writer read a single texture and a
+number, and no composed texture, on each channel of a decal.
+
+## AF-462 — a mark cannot wear with the paint below it
+
+**Kind:** a gap in the language · found with the marks of the strike craft (2026-12-31)
+
+**STATUS — OPEN, waits for a ruling.**
+
+`alpha:` takes no Texture (`E-SORT`). The channels of a mark read the footprint of the mark, and `frame:` there is `E-ARG`, so no
+channel can read the field of the paint, which reads the part.
+
+**Options.** (A) `alpha:` of a mark takes a Texture, and a leaf with a stated `frame:` reads the part in that frame, on each
+channel of a mark. One shared `let` with a `frame:` then wears the paint and the mark at the same places. (B) `alpha:` of a mark takes a Texture
+that always reads the solid coordinates of the host. No frame is necessary, but one channel then reads another coordinate than the
+others. (C) A word on the `finish` makes the whole mark read the part.
