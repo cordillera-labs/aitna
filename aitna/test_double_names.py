@@ -12,7 +12,6 @@ Two sets of programs:
   * The programs of the corpus, each with one declaration two times (a seeded sample)."""
 from __future__ import annotations
 
-import multiprocessing
 import os
 import random
 import re
@@ -140,8 +139,8 @@ def main(argv=None) -> int:
         jobs = [(two[i::4], folder, rust) for i in range(4)]
         jobs += [(doubled(p, None if "--full" in argv else SAMPLE), os.path.dirname(p), rust)
                  for p in sorted(corpus)]
-        with multiprocessing.Pool() as pool:
-            got = pool.map(faults, jobs, chunksize=4)
+        from grammar_freeze.forkmap import fork_map
+        got = fork_map(faults, jobs)
     said += [f.replace(root + os.sep, "") for _n, fs in got for f in fs]
     print(f"double names: {sum(n for n, _ in got)} programs, {len(said)} failed")
     for f in said[:40]:

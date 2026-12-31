@@ -16,6 +16,7 @@ only `three` and other files of this folder, and a unit test holds that rule (`t
 | `busy.js` | the sign that the compiler works |
 | `changed-parts.js` | the glow of the parts that a change made new |
 | `explosion.js` | pulls the pieces of a `break` apart |
+| `pace.js` | fewer pixels while the picture moves, on a machine that is too slow for all of them |
 | `studio.js`, `cell-stage.js` | the light, and many small views on one canvas |
 
 A file that only the editor needs stays in `ide/src/`. An example is the search for the face under the pointer.

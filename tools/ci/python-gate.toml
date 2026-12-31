@@ -1,0 +1,67 @@
+# The Python gate as a GIWRI ritual: a step runs again only when a file that it can read changed.
+#
+#   giwri invoke tools/ci/python-gate.toml --unlinked --entry kernel --entry rest --max-in-flight 4
+#
+# `kernel` copies the Python kernel, the corpus and two case tables. The four slow suites see that
+# copy and nothing else, so a change in Rust, in a golden or in a text gives an equal copy, and the
+# results of the last run stand. `rest` sees everything and runs at each change.
+#
+# A suite that SEARCHES a folder does not fail when the folder is absent: it grades fewer files.
+# `tools/ci/check_inputs.py` runs each slow suite outside the sandbox, records what it reads, and
+# fails when a read is not in the copy.
+giwri_schema = "0.6.0"
+
+[ritual]
+name = "python-gate"
+entries = ["kernel", "rest"]
+default-runtime = "python"
+
+[ritual.runtime.python]
+source = { oci = "docker.io/library/python:3.12-slim-bookworm" }
+
+[ritual.summon.kernel]
+command = ["python3", "/in/tools/ci/pick_kernel.py", "/in", "/out/tree"]
+reuse = "exact"
+input = [{ from = "project.capture", target = "/in", access = "read" }]
+binding = [{ kind = "create", path = "/out/" }]
+slots.tree = { path = "/out/tree", kind = "tree" }
+
+[ritual.summon.naming_law]
+command = ["sh", "-c", "cd /in && python3 -m aitna.tests --no-geo --suites=aitna.test_naming_law > /out/log.txt 2>&1; rc=$?; tail -30 /out/log.txt; exit $rc"]
+reuse = "exact"
+input = [{ from = "kernel.tree", target = "/in", access = "read" }]
+binding = [{ kind = "create", path = "/out/" }]
+slots.log = { path = "/out/log.txt", kind = "file" }
+timeout = "20m"
+
+[ritual.summon.eval]
+command = ["sh", "-c", "cd /in && python3 -m aitna.tests --no-geo --suites=aitna.bpy.test_eval > /out/log.txt 2>&1; rc=$?; tail -30 /out/log.txt; exit $rc"]
+reuse = "exact"
+input = [{ from = "kernel.tree", target = "/in", access = "read" }]
+binding = [{ kind = "create", path = "/out/" }]
+slots.log = { path = "/out/log.txt", kind = "file" }
+timeout = "20m"
+
+[ritual.summon.library]
+command = ["sh", "-c", "cd /in && python3 -m aitna.tests --no-geo --suites=aitna.test_mechanisms,aitna.bpy.test_arrange,aitna.test_double_names > /out/log.txt 2>&1; rc=$?; tail -30 /out/log.txt; exit $rc"]
+reuse = "exact"
+input = [{ from = "kernel.tree", target = "/in", access = "read" }]
+binding = [{ kind = "create", path = "/out/" }]
+slots.log = { path = "/out/log.txt", kind = "file" }
+timeout = "20m"
+
+# `--suites=-…` is every suite but these, so a new suite runs here until somebody moves it.
+[ritual.summon.rest]
+command = ["sh", "-c", "cd /in && python3 -m aitna.tests --no-geo --suites=-aitna.test_naming_law,aitna.bpy.test_eval,aitna.test_mechanisms,aitna.bpy.test_arrange,aitna.test_double_names > /out/log.txt 2>&1; rc=$?; tail -40 /out/log.txt; exit $rc"]
+reuse = "exact"
+input = [{ from = "project.capture", target = "/in", access = "read" }]
+binding = [{ kind = "create", path = "/out/" }]
+slots.log = { path = "/out/log.txt", kind = "file" }
+timeout = "20m"
+
+[ritual.acknowledge]
+kernel = { unhandled_failure = ["contract_failed", "execution_failed"] }
+naming_law = { unhandled_failure = ["contract_failed", "execution_failed"] }
+eval = { unhandled_failure = ["contract_failed", "execution_failed"] }
+library = { unhandled_failure = ["contract_failed", "execution_failed"] }
+rest = { unhandled_failure = ["contract_failed", "execution_failed"] }

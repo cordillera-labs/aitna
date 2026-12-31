@@ -9,7 +9,7 @@
  *   glow.follow(partMeshes)    a new build of the same shapes: the glow goes on with these meshes
  *   glow.clear()
  *
- * EACH CHANGE GIVES THE SAME SIGN: the glow comes, it flashes two times and it goes (`glowAt`). Only the time since
+ * EACH CHANGE GIVES THE SAME SIGN, also one that changes each part: the glow comes, it flashes two times and it goes (`glowAt`). Only the time since
  * the last change decides, so no later build can hold the glow or cut it. A change during a glow starts the sign
  * again from the strength of now, so a drag glows until its last value. A copy has the place of its part in each frame.
  *
@@ -22,7 +22,6 @@ const KEYS = [[0, 1], [0.3, 1], [0.6, 0.25], [0.9, 1], [1.1, 1], [1.8, 0]];     
 const CALM = [[0, 0.7], [1.1, 0.7], [1.8, 0]];                                   // the same with no flash
 const RISE = 6;                    // the most that the strength changes in a second
 const SLOWEST = 0.1;               // a frame counts for no more seconds, so a slow frame hides no flash
-const MOST = 0.6;                  // no glow when more of the parts are new: then the picture shows it
 
 /** The geometries of each part: Map part name -> [geometry]. */
 export const shapesOf = (partMeshes) =>
@@ -35,9 +34,6 @@ export function changedParts(before, partMeshes) {
     return !old || old.length !== meshes.length || meshes.some((m, i) => m.geometry !== old[i]);
   }).map(([name]) => name);
 }
-
-/** Does a glow help? Not when nothing changed, and not when nearly all of the model did. */
-export const worthGlow = (changed, all) => changed > 0 && changed <= Math.max(1, MOST * all);
 
 /** The strength of the glow, 0 to 1, at a time after the last change. `calm` leaves the flashes out. */
 export function glowAt(seconds, calm = false) {
