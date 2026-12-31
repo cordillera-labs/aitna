@@ -539,6 +539,27 @@ fn the_limit_holds_at_each_corner() {
     assert!(n <= 49 + 4 * phases.len(), "{n} keys");
 }
 
+/// In a clip of many loops a key is far from the next one, and a span is a small share of the
+/// clip. A turn is a curve there too, and no key stands at its bends (AF-471).
+#[test]
+fn a_curve_in_a_long_clip_has_no_corner() {
+    let src = "s = shape {
+  param q: angle in 0..tau = 0
+  part base = cube(0.1)
+  part arm = cube((0.4, 0.1, 0.1)) |> roty(q) |> move((1, 0, 0))
+  part lid = cube(0.1) |> move((2, 0, 0))
+  joint j = hinge lid to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> a: angle in -1..1 rest: 0
+  animate q loop period: 1.21 ease: sine.inOut
+  animate j loop period: 2.72 ease: sine.inOut
+}
+";
+    let g = export(src, "", None);
+    for s in g.doc["animations"][0]["samplers"].as_array().unwrap() {
+        let n = g.floats(&s["input"]).len();
+        assert!(n <= 2401 + 2 * 400, "{n} keys");
+    }
+}
+
 /// The size of a part can change with a corner. Its weights get keys there alone (AF-471).
 #[test]
 fn a_corner_in_the_change_of_a_size_is_in_the_clip() {
