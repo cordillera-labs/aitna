@@ -247,7 +247,7 @@ def face(r) -> str:
         lambda: f"(tubular on (sweep(disc(0.1)) along circle({lit(r, 0.5, 0.8)})))",
         lambda: f"(cap(at: {r.choice(['start', 'end'])}) on (disc(0.5) |> extrude({lit(r, 0.3, 0.8)})))",
         lambda: f"loft(circle({lit(r, 0.4, 0.7)}), circle({lit(r, 0.3, 0.6)}) |> move((0, 0, 0.8)))",
-        lambda: "(sweep(segment((0, 0, -0.4), (0, 0, 0.4))) along arc((0, 0, 0), 0.8, 0, 2))",
+        lambda: "(sweep(segment((0, -0.4, 0), (0, 0.4, 0))) along arc((0, 0, 0), 0.8, 0, 2))",
     ])()
 
 

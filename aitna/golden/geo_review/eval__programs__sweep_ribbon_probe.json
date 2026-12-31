@@ -1,20 +1,5 @@
 {
-  "advisories": [
-    {
-      "code": "W-FLOAT",
-      "parts": [
-        "band__0__stud"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-FLOAT",
-      "parts": [
-        "band__2__stud"
-      ],
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
   "islands": 4,
   "ok": true,

@@ -871,7 +871,9 @@ Which surfaces mount, and how (the chart is construction-derived, never a world 
 flat prim (disc/quad/ngon/convex polygon)   metric gap   ·  u = first winding edge (disc: local +X)
 planar on solid  (cube/box/cyl-cap faces)    metric gap   ·  u = first cardinal ∦ n̂, v = n̂×u (top: u,v=+X,+Y; a side face's v runs down/up by normal — see "Chart (u,v) directions")
 cylindrical on solid  (a cylinder wall)      metric gap   ·  u = angle, v = axis
-sweep RIBBON (open profile along rail)       metric gap   ·  u = rail arc-len, v = profile width
+sweep RIBBON (open profile along rail)       metric gap   ·  u = rail arc-len, v = along the profile (its arc-len)
+    · the front is rail × profile: a horizontal rail and a profile along +X face up; draw it backwards and it faces down
+    · draw the profile in x and y: the sweep drops its z, and a profile along z alone has no width and no seat (E-CAP)
 tubular on <SOLID swept tube> (disc section)      spread ONLY  ·  u = rail (periodic if closed → torus), v = around the tube (periodic)
     · a hollow pipe (`sweep(annulus(…)) along rail`) mounts on its OUTER wall (real material,
       = the annulus outer radius swept — the swept sibling of `annulus(…) |> extrude(…)`)

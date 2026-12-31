@@ -20,6 +20,7 @@ from .. import fmath
 from . import geo as G
 from . import curve as _curve
 from . import loft as _loft
+from . import shade as _shade
 from .. import vocab
 
 TAU = 2 * math.pi
@@ -1469,19 +1470,52 @@ def _revolve_seat(ev, prof, sigma):
     return ("revolve", pieces, sigma, 0.0, 1.0), ""
 
 
-def _profile_width(prof):
-    if isinstance(prof, tuple) and prof and prof[0] == "segment":
-        return _len(_sub(prof[2], prof[1]))
-    if isinstance(prof, G.Path) and len(prof.pts) >= 2:
-        return _len(_sub(prof.pts[-1], prof.pts[0]))
-    if isinstance(prof, G.Prim) and prof.kind == "quad":
-        return prof.params.get("w", 1.0)
-    return 1.0
+NO_WIDTH = ("the profile of this ribbon has no width across the rail — a sweep reads the x and the y "
+            "of a profile, so draw it there: `segment((-0.5, 0, 0), (0.5, 0, 0))`")
+
+
+def _open_section(ev, prof):
+    """The open profile of a ribbon in the frame of the section: its points `(x, y)`, its exact
+    length, and `at(v)` with its exact tangent, or None. With no profile: the unit chord round
+    the rail, for `rail_chart`. The sweep drops the z of a profile, so the length does too, and
+    it is 0 for a profile that runs along the rail."""
+    pts = (ev._geo_path_pts(prof) if prof is not None else None) or []
+    if len(pts) < 2:
+        return [(-0.5, 0.0), (0.5, 0.0)], 1.0, None
+    sec = [(p[0], p[1]) for p in pts]
+    if any(p[2] for p in pts):
+        return sec, sum(math.dist(a, b) for a, b in zip(sec, sec[1:])), None
+    read = _curve.PathRead.of(ev._geo_path_pieces(prof))
+    return sec, exact_or_sampled_length(ev, prof, pts), None if read is None else read.at
 
 
 def rail_chart(ev, rail):
     """The chart of a path as a ribbon: `sample(u, 0.5)` is `(point, up, along, left)`."""
     return _sweep_ribbon(ev, G.Sweep(None, rail))
+
+
+def _mitred(rail):
+    """Of each step of a rail: does it run to a real corner? The ring at a corner is part of the
+    surface, and the wall goes from it to the next ring by straight lines. On a smooth rail the
+    rings are samples alone, and the section keeps its size between them."""
+    pts = rail.pts
+    sides = _shade.path_sides(getattr(rail, "pieces", None) or [], pts)
+    n, closed = len(sides), _closed_loop(pts)
+
+    def corner(i, j):
+        return (closed or 0 <= i and j < n) and not _shade.smooth_join(sides[i][1], sides[j % n][0])
+    return [_shade.smooth_join(*s) and _dot(*s) > 1.0 - 1e-12 and (corner(k - 1, k) or corner(k, k + 1))
+            for k, s in enumerate(sides)]
+
+
+def _between(a, b, f, mitred):
+    """An axis of the section between two rings (`_mitred`)."""
+    return _lerp_dir(a, b, f) if mitred else _norm(_lerp_dir(a, b, f))
+
+
+def _unit(d):
+    """`_norm` of an axis that `_between` gives. One that is unit stays as it is, bit for bit."""
+    return d if abs(_dot(d, d) - 1.0) < 1e-12 else _norm(d)
 
 
 def _sweep_ribbon(ev, sweep, facing="outward"):
@@ -1496,16 +1530,35 @@ def _sweep_ribbon(ev, sweep, facing="outward"):
     if tube is not None:
         return tube
     # parallel-transport section frames at each rail point (matches the realizer's
-    # _section_frames: profile +X = ref×t, profile +Y = t×u). chord = +X.
+    # _section_frames: profile +X = ref×t, profile +Y = t×u).
     frames = _section_frames(pts)
+    mitred = _mitred(sweep.rail)
     seglen = [math.dist(a, b) for a, b in zip(pts, pts[1:])]
     total = sum(seglen) or 1.0            # the WALK total (`at_u` steps this)
     # E_u is the DENOTATION — the rail's exact arc length (`exact_or_sampled_length`)
     E_u = exact_or_sampled_length(ev, sweep.rail, pts) or total
-    W = _profile_width(sweep.profile)
+    sec, W, exact = _open_section(ev, sweep.profile)
+    if W < 1e-9:
+        return _uncharted(NO_WIDTH)
+    per = [math.dist(a, b) for a, b in zip(sec, sec[1:])]
+    perim = sum(per) or 1.0               # the WALK total of the profile
+
+    def sec_at(v):
+        """The point (x, y) of the profile at `v` of its length, and its direction there. The
+        point is on the samples, as the wall is. The direction is the exact one."""
+        target = max(0.0, min(1.0, v)) * perim
+        acc = 0.0
+        for i, d in enumerate(per):
+            if acc + d >= target or i == len(per) - 1:
+                f = (target - acc) / d if d > 1e-12 else 0.0
+                a, b = sec[i], sec[i + 1]
+                d = _sub((*b, 0.0), (*a, 0.0)) if exact is None else exact(max(0.0, min(1.0, v)))[1]
+                return ((a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f),
+                        _norm((d[0], d[1], 0.0)))
+            acc += d
 
     def at_u(u):
-        # arc-length position + its parallel-transported chord/up frame. Bounds-
+        # arc-length position + its parallel-transported section frame. Bounds-
         # clamp only — the evaluator's `_require_finite_uv` mint-point guard
         # (evaluator.py) refuses a non-finite u before `Chart.sample` ever calls
         # this closure, so this clamp no longer needs to be NaN-safe (RESEARCH.md).
@@ -1515,17 +1568,20 @@ def _sweep_ribbon(ev, sweep, facing="outward"):
             if acc + d >= target or i == len(seglen) - 1:
                 f = (target - acc) / d if d > 1e-12 else 0.0
                 P = tuple(pts[i][k] + (pts[i + 1][k] - pts[i][k]) * f for k in range(3))
-                chord = _norm(_lerp_dir(frames[i][1], frames[i + 1][1], f))
+                eu = _between(frames[i][1], frames[i + 1][1], f, mitred[i])
+                ev_ = _between(frames[i][2], frames[i + 1][2], f, mitred[i])
                 t = _norm(_sub(pts[i + 1], pts[i]))
-                return P, chord, t
+                return P, eu, ev_, t
             acc += d
-        return pts[-1], frames[-1][1], _norm(_sub(pts[-1], pts[-2]))
+        return pts[-1], frames[-1][1], frames[-1][2], _norm(_sub(pts[-1], pts[-2]))
 
     def smp(u, v):
-        P, chord, t = at_u(u)
-        o = _add(P, _mul(chord, (v - 0.5) * W))
-        n = _norm(_cross(t, chord))     # ribbon normal = tangent × chord
-        return (o, n, t, chord)
+        # `eu` and `ev_` are not unit beside a corner of the rail (`_mitred`)
+        P, eu, ev_, t = at_u(u)
+        (x, y), (dx, dy, _) = sec_at(v)
+        o = _add(P, _add(_mul(eu, x), _mul(ev_, y)))
+        across = _add(_mul(_unit(eu), dx), _mul(_unit(ev_), dy))
+        return (o, _norm(_cross(t, across)), t, across)     # normal = rail × profile
     # a closed rail (first≈last) makes u periodic — a row wrapping the seam
     # re-enters. (v stays bounded: charting a closed *section* as a tube v-loop
     # is structural composition, a separate tier — see the charting ADR.)

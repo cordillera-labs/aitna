@@ -9061,7 +9061,7 @@ ray for each point. The first one is a small change and answers this case. It al
 
 **Kind:** wrong placement, silent · both kernels, and both checkers · found with the lights of the race track (2026-12-31)
 
-**STATUS — parts 1 to 4 FIXED on `fix/gap-on-a-ribbon`; parts 5 and 6 are OPEN and need a ruling.**
+**STATUS — parts 1 to 4 FIXED, both kernels and both checkers (2026-12-31). Part 5 is OPEN.**
 
 ```aitna
 rows = shape {
@@ -9099,9 +9099,7 @@ one row then have the written step at each `v`. A `grid` of more rows cannot hav
 `E-CAP`, which §3.8 says already for a ribbon that is no rectangle. The repair is `spread:`, or a `linear` for each line. At `v = 1/2` with
 a profile that has its middle on the rail, nothing changes, so no program of the corpus changes.
 
-**Part 6, OPEN — the copies can stand beside the ribbon.** The chart takes the WIDTH of the profile alone, and puts its middle on the rail. With the
-profile `segment((2, 0, 0), (3, 0, 0))` the ribbon lies 2 to 3 beside the rail, and the copies stand on the rail, in the air. A profile that is
-curved has its copies on the chord. This is no matter of `gap:`: `ribbon @ (u, v)` is wrong too.
+**Part 6 is AF-500.**
 
 *Proposal.* `χ(u, v)` puts the point `v` of the profile, by its arc length, in the frame of the section at `u`, as the sweep itself does. It needs a
 number of its own and goes before part 5, because part 5 measures the same line.
@@ -9149,3 +9147,31 @@ mount on it is not.
 
 **Proposed fix.** The evaluator has no mesh, so it can not read the vertices. The build has the mesh: it can compare the plane of each `planar`
 mount with the mesh of the host, and warn when no triangle lies in it.
+
+## AF-500 — a copy on a ribbon stands beside it when the profile is not centred on the rail
+
+**Kind:** wrong placement, silent · both kernels · found with AF-499 (2026-12-31)
+
+**STATUS — FIXED, both kernels (2026-12-31).** The law is in op-sem §3.8.
+
+```aitna
+beside = shape {
+  let ribbon: Surface = sweep(segment((2, 0, 0), (3, 0, 0))) along segment((0, 20, 0), (15.7, 20, 0))
+  part strip = ribbon |> thicken(0.01)                                     # y = 22 to 23
+  part post = cube(0.1) |> move(ribbon @ (0.5, 0.5))                       # was y = 20, in the air
+}
+```
+
+The chart of a ribbon read the WIDTH of the profile alone, from its first point to its last, and laid it flat across the rail with its middle on
+the rail. So `ribbon @ (u, v)`, a row, a grid, a mark and an `attach` were wrong for a profile beside the rail, for an upright one, and for a
+curved one (the copies stood on its chord). A profile that is centred on the rail along +X was right, and nearly each program draws that.
+The chart now reads the profile in the frame of the section, as the sweep and the chart of a tube do. Two things follow:
+
+- `v` runs along the profile, by its length, and not across the rail.
+- The front is rail × profile, as the spec said already. A profile that is drawn backwards has its front on the other side.
+- The sweep drops the z of an open profile, so the width does too. A profile along z alone, `segment((0, 0, -0.4), (0, 0, 0.4))`, gives a strip of no
+  width: a seat on it is now an E-CAP, and it was a seat on a surface that is not there. One fixed ribbon of the random programs (`fuzz_sorts.py`)
+  was such a strip, and it is now an upright one.
+
+**Programs that move:** `sweep_ribbon_probe` alone, whose profile is upright. The IR of the other 411 programs is the same, and so is the GLB, byte for
+byte, of each other program with a `sweep`. The new probe is `ribbon_profile_probe`.

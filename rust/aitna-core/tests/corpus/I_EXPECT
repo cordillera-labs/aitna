@@ -96,6 +96,7 @@ eval__programs__radar_sentry.aitna I-ANIM-OVER:1,I-MOUNT:1
 eval__programs__reactor_core.aitna I-MIRROR:1
 eval__programs__region_round_probe.aitna I-DOUBLE-SIDED:1
 eval__programs__revolve_probe.aitna I-LET:1
+eval__programs__ribbon_profile_probe.aitna I-RATIO:1
 eval__programs__rivet_field_panel.aitna I-RATIO:1
 eval__programs__rocker_link.aitna I-LET:1
 eval__programs__scan_pylon_cluster.aitna I-LET:1
