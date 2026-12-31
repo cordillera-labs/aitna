@@ -72,6 +72,21 @@ test("an inner part of the chest says that it changed, and a drawer slides with 
   await page.close();
 });
 
+test("a picture that stands has all its pixels, also when the machine was too slow for them", { timeout: 120_000 }, async () => {
+  const { page, errors } = await open("inlaid_table");
+  const width = () => page.evaluate(() => view().querySelector("canvas").width);
+  const play = (word) => page.evaluate((w) => { const b = view().querySelector(".play"); if (b.getAttribute("aria-label") === w) b.click(); }, word);
+  const all = await page.evaluate(() => Math.round(view().querySelector("canvas").clientWidth * Math.min(2, devicePixelRatio)));
+  await play("Play");
+  // No graphics card draws this page in a test, so the table turns slowly. A fast machine keeps its pixels.
+  await page.waitForTimeout(8000);
+  assert.ok(await width() <= all);
+  await play("Pause");
+  await page.waitForFunction((w) => view().querySelector("canvas").width === w, all, { timeout: 20_000 });
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test("the crate opens in pieces, and another number of pieces breaks it again", async () => {
   const { page, errors } = await open("breakable_crate");
   const count = () => page.waitForFunction(() => /^(\d+) pieces$/.exec(view().querySelector(".apart")?.textContent.replace(/.*apart/, "").trim())?.[1],
