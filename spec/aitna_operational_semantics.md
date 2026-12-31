@@ -431,7 +431,10 @@ planar on s normal:(v)        : Solid{Faces} → Surface{Planar,OneSided,Edges} 
       `normal:` does not take it. The realizer reads that from the exact normals too. A hull
       of curved operands and a soft blend (`smoothmin`, a weld with a fillet) have no exact
       normals, so there each facet is a face. A filter that takes no face is `E-ARG` at build
-      time. A `finish` reads each facet within 33°.
+      time. A `finish` takes each flat face within 33°, and a curved face WHOLE when it looks
+      along v somewhere, within 33° too. The nearest place must not be only the seam where the
+      face goes on smoothly into another one, so a rounded edge is not taken with the flat face
+      beside it. The band of a cut along one smooth rim is one face.
 faces from X                  : X:Solid → Group(Surface{OneSided,Edges})        (provenance; curved ok)
     † X is a NAMED bound operand (slab ∖ notch → faces from notch), not an inline op.
       A face that `bevel` or `round` makes belongs to the operand whose edge it replaces.
@@ -3467,6 +3470,12 @@ animate elbow over -0.7..0.7 pingpong    ease: bezier(0.3, 0, 0.2, 1)
   two or more joints have is `E-NAME`, and so is the name of a coupled DOF: animate the
   param that it follows. Where NAME is a joint or a param and also the DOF of another
   joint, `I-ANIM-NAME` names the joint that does not move.
+- **In an instance.** The `animate` lines of a shape play in each instance of it, at each
+  depth. A param that the shape animates runs on the clock of the shape in each instance
+  that leaves the param out, so these instances show one motion. An instance that gives the
+  param a value has no such line: `gun(flex: 0.5)` stands still, and `gun(flex: q)` follows
+  `q`. A joint that a param of the outer shape drives follows that param (`anim.rs::Clock`,
+  `evaluator.py::assembly_clocks`).
 - `ease:` defaults to `linear`; it must infer to `Ease` (else `E-SORT`).
 - An easing-family word at an **Ease position** names its curve, whatever binding
   has its name (RATIFIED by Alex 2026-10-21; GRAMMAR_SPEC §1.4). The Ease

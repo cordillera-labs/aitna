@@ -1,0 +1,23 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 11,
+  "ok": true,
+  "parts": [
+    "door__frame",
+    "door__lid",
+    "fixed__barrel",
+    "fixed__base",
+    "light__bulb",
+    "row__0__plate",
+    "row__0__weapon__barrel",
+    "row__0__weapon__base",
+    "row__1__plate",
+    "row__1__weapon__barrel",
+    "row__1__weapon__base"
+  ],
+  "pieces": 8,
+  "rel": "aitna/eval/programs/own_clock_probe.aitna",
+  "shape": "own_clock_probe",
+  "tier": "mechanism"
+}

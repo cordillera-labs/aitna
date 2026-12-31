@@ -144,6 +144,13 @@ pub struct Module {
     pub picks: Option<Rc<crate::picks::FilePicks>>,
 }
 
+impl Module {
+    /// The identity of a loaded module, for a scope that names one ([`crate::eval::Scope`]).
+    pub(crate) fn id(&self) -> usize {
+        self.nodes.as_ptr() as usize
+    }
+}
+
 impl std::fmt::Debug for Module {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "Module({})", self.path.display())
