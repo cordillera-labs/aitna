@@ -1344,7 +1344,7 @@ pub struct Motion {
 pub struct Curves {
     /// The joint of each output of `program`, whose params are channels.
     pub joints: Vec<String>,
-    pub program: crate::link::Program,
+    pub program: crate::tape::Program,
 }
 
 impl Curves {
@@ -1355,7 +1355,7 @@ impl Curves {
     /// the tape loses no param ([`crate::link::trace_all`]): a channel that also shapes a
     /// solid still has a function for each joint.
     fn trace(a: &PhaseArgs<'_>, ir: &AssetIR, memo: &PhaseMemo) -> Curves {
-        use crate::link;
+        use crate::tape;
         // Each channel that drives a joint, at the value of the build. A param that is no
         // channel can drive a joint too, and it stays a constant here.
         let clocks: BTreeSet<&String> =
@@ -1365,7 +1365,7 @@ impl Curves {
                 let own = a.params.get(n).map(|v| v.f());
                 Some((n.clone(), own.or_else(|| ir.params[n]["default"].as_f64())?))
             })
-            .take(link::MAX_PARAMS)
+            .take(tape::MAX_PARAMS)
             .collect();
         if at.is_empty() {
             return Curves::default();
@@ -1380,7 +1380,7 @@ impl Curves {
                 a.shape, a.body, a.src, a.source, &params, a.program, a.base_dir, a.resolver,
             )
         };
-        let (traced, tape) = link::trace_all(&at, compile);
+        let (traced, tape) = tape::trace_all(&at, compile);
         let Ok(traced) = traced else { return Curves::default() };
         let found: Vec<(String, u32)> = (traced.joints.iter())
             .filter_map(|j| Some((j.id.clone(), tape.node_of(j.rest)?)))
@@ -1391,7 +1391,7 @@ impl Curves {
         let mut check = |point: &[f64], want: &dyn Fn(&str) -> Option<f64>| {
             let out = program.eval(point);
             for (i, (joint, _)) in found.iter().enumerate() {
-                good[i] &= matches!((&out, want(joint)), (Some(o), Some(w)) if link::near(o[i], w));
+                good[i] &= matches!((&out, want(joint)), (Some(o), Some(w)) if tape::near(o[i], w));
             }
         };
         // one witness for each value of each table
