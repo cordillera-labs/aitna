@@ -6833,7 +6833,9 @@ and the host keeps its own material, so its pattern can repeat.
   transparency. For each other outline the faces are cut to the box of the mark, and the alpha of a picture holds the
   outline. The same holds for a decal whose cut outlines have more than 4,096 edges together.
 - **A picture holds only what a number cannot say.** One colour is `baseColorFactor`. An outline in one colour is a white picture with an alpha,
-  so the number still changes the colour. The metal, the roughness, the light and the bumps are the mark's own.
+  so the number still changes the colour. The metal, the roughness, the light, the light through the body and the bumps are the mark's own.
+  A `flow:` band runs across the box of the mark, on a UV set of its own.
+- **No value goes silently.** `baked` cannot hold `transmission:` and `flow:` of a decal, and says so with `W-FINISH-DROPPED`.
 - **The picture has one cell for each shape of mark, not for each mark.** 120 equal dots share one cell. An atlas over all decals would save
   no draw, because each decal is one draw already and two decals have two materials that a game can change.
 - **The distance from the host is `2 · max(z² / (n · 2²⁴), size / 65535)`**, with a view distance `z` of 20 m, a near plane `n` of 0.1 m and the

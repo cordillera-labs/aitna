@@ -47,6 +47,12 @@ pub struct Face {
     pub at: [[f64; 3]; 3],
     /// The raster coordinate of each corner, `v` down.
     pub uv: [P2; 3],
+    /// Each corner in metres from the centre of its mark, along the axes of the mark.
+    pub on: [P2; 3],
+    /// The place of each corner across the box of its mark, 0 to 1, `v` down.
+    pub across: [P2; 3],
+    /// The mark, as an index of the marks of the decal.
+    pub mark: usize,
     /// How many marks lie below it, and itself.
     pub level: u32,
 }
@@ -343,7 +349,16 @@ impl Layer {
             if area.abs() <= 1e-10 * hw * hh {
                 continue;
             }
-            out.push(Face { tri, at: c.map(|c| c.1), uv: c.map(|c| uv(c.0)), level: self.levels[i] });
+            let across = |(x, y): P2| (0.5 + 0.5 * x / hw.max(1e-12), 0.5 - 0.5 * y / hh.max(1e-12));
+            out.push(Face {
+                tri,
+                at: c.map(|c| c.1),
+                uv: c.map(|c| uv(c.0)),
+                on: c.map(|c| c.0),
+                across: c.map(|c| across(c.0)),
+                mark: i,
+                level: self.levels[i],
+            });
         }
     }
 

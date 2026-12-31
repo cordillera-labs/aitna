@@ -39,7 +39,8 @@ part fork = cube((0.1, 0.1, 0.1)) ∖ cube((0.04, 0.2, 0.2)) |> move((0.3, 0, 0)
 finish (planar(normal: (0, 0, 1)) on fork) with: steel                # two prongs, two tops; if you want both, this is right
 ```
 
-- **`W-FINISH-DROPPED`**: the build lost the finish. The message names it and the reason.
+- **`W-FINISH-DROPPED`**: the build lost the finish, or one value of a decal. The message names it and the reason. A decal in the picture
+  of its part has no `transmission:` and no `flow:`: export with `--decals layers`.
 
 ## The pattern
 

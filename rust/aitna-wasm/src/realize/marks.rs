@@ -6,12 +6,13 @@
 
 use super::merge::{Merge, Stream};
 use super::{
-    decal_image, decal_layers, image_problem, push_vertex_attr, share, tangents, tree_px, yup,
-    DecalPaint, MatRec, MetricSets, PartOut, TanVert, TexBank,
+    decal_image, decal_layers, flow_band, image_problem, push_vertex_attr, share, tangents,
+    tree_px, yup, DecalPaint, MatRec, MetricSets, PartOut, TanVert, TexBank,
 };
 use aitna_core::decal::layer::{Layer, Texels};
 use aitna_core::finish::Slot;
 use aitna_core::mat4::Mat4;
+use aitna_core::profile::Profile;
 use aitna_core::texbake;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -68,6 +69,7 @@ pub(super) struct Doc<'a> {
     pub sets: &'a mut MetricSets,
     /// The parts that show each material.
     pub users: &'a mut HashMap<String, Vec<String>>,
+    pub prof: &'a Profile,
 }
 
 /// The numbers of all corners of a mark, and the primitive that holds them.
@@ -83,8 +85,8 @@ pub(super) struct Made {
     /// By what the material is made from.
     known: HashMap<String, usize>,
     /// The buffers of the marks on parts that have a copy, by the first copy, and whether the
-    /// material reads a picture and tangents.
-    copies: HashMap<(usize, bool, bool), Vec<Written>>,
+    /// material reads a picture, tangents and a band of light.
+    copies: HashMap<(usize, bool, bool, bool), Vec<Written>>,
 }
 
 /// Two copies are not at one place to the last bit, so their marks differ by the rounding.
@@ -162,16 +164,20 @@ pub(super) fn write(
             .push(p.part_id.clone());
         let bump = shown.get("normalTexture").is_some();
         let pbr = &shown["pbrMetallicRoughness"];
+        // the light of a `flow:` band runs across the mark, so it has a UV set of its own
+        let band = shown["extras"]["aitna_texture"].get("aitna_flow").is_some();
         let textured = bump
-            || shown.get("emissiveTexture").is_some()
+            || shown.get("emissiveTexture").is_some() && !band
             || pbr.get("baseColorTexture").is_some()
             || pbr.get("metallicRoughnessTexture").is_some();
 
         let mut pos: Vec<[f32; 3]> = Vec::with_capacity(3 * faces.len());
         let (mut normals, mut uvs) = (pos.clone(), Vec::<[f32; 2]>::new());
+        let mut across = uvs.clone();
         for f in &faces {
             let corners = mesh.tris[f.tri].map(|v| mesh.pos[v as usize]);
             let rise = gap * f64::from(f.level);
+            across.extend(f.across.map(|(u, v)| [u as f32, v as f32]));
             for (w, uv) in f.at.iter().zip(f.uv) {
                 let mix = |v: &[[f64; 3]; 3]| {
                     [0, 1, 2].map(|c| (0..3).map(|k| w[k] * v[k][c]).sum::<f64>())
@@ -198,10 +204,11 @@ pub(super) fn write(
             });
             tangents(&verts.collect::<Vec<_>>())
         });
+        let sets: Vec<&Vec<[f32; 2]>> = (textured.then_some(&uvs).into_iter())
+            .chain(band.then_some(&across))
+            .collect();
         let mut streams: Vec<&dyn Stream> = vec![&pos, &normals];
-        if textured {
-            streams.push(&uvs);
-        }
+        streams.extend(sets.iter().map(|s| *s as &dyn Stream));
         streams.extend(tangent.iter().map(|t| t as &dyn Stream));
         out.push(json!({
             "name": claim(&mut made.nodes, format!("{}__{name}", p.name)),
@@ -210,13 +217,13 @@ pub(super) fn write(
         }));
         let copies = p
             .first
-            .map(|f| made.copies.entry((f, textured, bump)).or_default());
+            .map(|f| made.copies.entry((f, textured, bump, band)).or_default());
         let numbers: Vec<f32> = match copies {
             Some(_) => pos
                 .iter()
                 .chain(&normals)
                 .flatten()
-                .chain(uvs.iter().flatten())
+                .chain(sets.iter().flat_map(|s| s.iter()).flatten())
                 .copied()
                 .collect(),
             None => Vec::new(),
@@ -245,9 +252,9 @@ pub(super) fn write(
         }
         attrs["NORMAL"] =
             push_vertex_attr(doc.bin, doc.views, doc.accessors, &m.pick(&normals), "VEC3").into();
-        if textured {
-            attrs["TEXCOORD_0"] =
-                push_vertex_attr(doc.bin, doc.views, doc.accessors, &m.pick(&uvs), "VEC2").into();
+        for (k, set) in sets.iter().enumerate() {
+            attrs[format!("TEXCOORD_{k}")] =
+                push_vertex_attr(doc.bin, doc.views, doc.accessors, &m.pick(set), "VEC2").into();
         }
         if let Some(t) = &tangent {
             attrs["TANGENT"] =
@@ -298,13 +305,14 @@ fn material(
         None => {
             let unique = claim(&mut made.names, name.to_string());
             mat["name"] = unique.clone().into();
-            doc.materials.push(mat);
+            let band = mat["extras"]["aitna_texture"].get("aitna_flow").is_some();
             // a clip that changes the material of the mark changes this one
             new.push(MatRec {
                 mid: l.decal.mid.clone(),
                 name: unique,
-                flow_tex: false,
+                flow_tex: band,
             });
+            doc.materials.push(mat);
             doc.materials.len() - 1
         }
     };
@@ -424,6 +432,33 @@ fn values(
     if let Some(n) = &paint.normal {
         out["normalTexture"] = add(l.normals(size, |at, part| n.scalar(at, part)).png());
     }
+    super::write_transmission(&mut out, &pbr);
+    let mut record = serde_json::Map::new();
+    let light = pbr["emission_color"].as_array();
+    if let (Some(flow), Some(c)) = (slot.with_material(&d.mat, base_dir).flow, light) {
+        let look = &out["pbrMetallicRoughness"];
+        let other = out.get("normalTexture").is_some()
+            || look.get("baseColorTexture").is_some()
+            || look.get("metallicRoughnessTexture").is_some();
+        let (texture, said) = flow_band(
+            flow,
+            usize::from(other),
+            doc.prof,
+            texture_size,
+            doc.bank,
+            doc.bin,
+            doc.views,
+        );
+        out["emissiveTexture"] = texture;
+        let c = |k: usize| c.get(k).and_then(Value::as_f64).unwrap_or(0.0);
+        out["emissiveFactor"] = json!([c(0), c(1), c(2)].map(|c| c.clamp(0.0, 1.0)));
+        if (flow.2 - 1.0).abs() > 1e-9 {
+            out["extensions"]["KHR_materials_emissive_strength"] =
+                json!({ "emissiveStrength": flow.2 });
+        }
+        record.insert("emission_strength".into(), "flow".into());
+        record.insert("aitna_flow".into(), said);
+    }
     // A viewer sorts `BLEND` draws by their centres, so one mark over another can come first and
     // hide. `MASK` writes the depth, and needs no order.
     if through < 1.0 || holes && !l.covered {
@@ -432,7 +467,6 @@ fn values(
         out["alphaMode"] = "MASK".into();
     }
     out["extras"] = json!({ "aitna_mark": name });
-    let mut record = serde_json::Map::new();
     for key in ["base_color", "metallic", "roughness"] {
         if let Some(t) = pbr[key].get("texture") {
             record.insert(key.into(), t.clone());

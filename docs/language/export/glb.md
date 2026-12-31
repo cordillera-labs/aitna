@@ -77,6 +77,7 @@ With `layers`, `surface badge = …` on `part door` is the node `door__badge`, b
 colour with one number, `baseColorFactor`, and the emblem with one picture.
 
 - A decal has its own `metallic:`, `roughness:`, light and bumps, and the part below keeps its own material. So a pattern on the part can repeat.
+- Only `layers` holds `transmission:` and `flow:` of a decal. With `baked`, the export names each decal that loses one.
 - A rectangle, a disc and each other convex outline is cut into the mesh, so a plain colour needs no picture. Each other outline is in the
   transparency of a picture.
 - A decal that lies on another one is 0.5 mm higher. All decals stay clear of the part up to a view distance of 20 m.
