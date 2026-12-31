@@ -180,12 +180,38 @@ pub(crate) fn clip_words(clip: &str) -> String {
 pub(crate) const RANGESET_WORDS: [&str; 4] = ["poses", "motion", "mode", "moveset"];
 pub(crate) const RANGESET_SYNTAX: &str = "`rangeset NAME = [ … ]` lists the joints and params that move together. An entry is \
      `lift`, `lift over 0..1` or `lift = 0.5`: `rangeset work = [turn, reach over 0..0.8, lift = 45°]`";
-/// An `animate` or an entry of a `rangeset` that names a joint of the shape in `part`.
-pub(crate) fn axis_of_instance(part: &str, axis: &str) -> String {
+/// `path` is `left.shoulder`: the part `left`, and a name inside its shape.
+fn in_part(path: &str) -> (&str, &str) {
+    path.rsplit_once('.').unwrap_or(("", path))
+}
+/// `path` goes into a part that is not there.
+pub(crate) fn member_no_part(path: &str, part: &str) -> String {
+    format!("`{path}`: no part has the name `{part}`. Write the name of a part, a dot and a joint of its shape: `left.shoulder`")
+}
+/// No joint of the shape in the part has this name. `joints` are the names that it has.
+pub(crate) fn member_unknown(path: &str, joints: &[String]) -> String {
+    let (part, name) = in_part(path);
+    let has = match joints {
+        [] => String::new(),
+        _ => format!(". Its joints are {}", ticked(&joints.iter().map(String::as_str).collect::<Vec<_>>())),
+    };
+    format!("`{path}`: the part `{part}` has no joint `{name}`{has}")
+}
+/// The name is a param of the shape in the part.
+pub(crate) fn member_param(path: &str) -> String {
+    let (part, name) = in_part(path);
     format!(
-        "`{part}.{axis}` is a joint of the shape inside `{part}`, and this shape can name its own joints and params \
-         only. Let that joint follow a param of its shape, `-> a = bend`. Give the param in the call, \
-         `part {part} = arm(bend: q)`, with a param `q` of this shape, and write `q` here"
+        "`{path}` is a param of the shape in `{part}`, and only a joint of a part can move from here. Give \
+         the param in the call: `part {part} = …({name}: q)`, with a param `q` \
+         of this shape, and write `q` here"
+    )
+}
+/// The joint follows a formula of its shape.
+pub(crate) fn member_follows(path: &str) -> String {
+    let (part, _) = in_part(path);
+    format!(
+        "the joint `{path}` follows a formula of its shape, so no line can move it. Give the param of that formula in the \
+         call: `part {part} = …(bend: q)`, with a param `q` of this shape, and write `q` here"
     )
 }
 /// The names in a GLB of the motion outside each clip. A clip of the program has none of them.

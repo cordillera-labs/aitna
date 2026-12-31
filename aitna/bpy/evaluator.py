@@ -15,6 +15,7 @@ import math
 from fractions import Fraction
 from .. import fmath
 import os
+import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from .. import ast as A
@@ -4314,10 +4315,14 @@ class Env:
         # joint name keys it). A DRIVEN joint is skipped — its parent coupling
         # owns the motion, not the sub-shape's idle.
         for a in shape_animations(sub, program=prog, base_dir=bdir, joints=joints):
-            jn = animated_joint(sub, a["name"])
+            jn = a["name"] if "::" in a["name"] else animated_joint(sub, a["name"])
             for j in joints:
                 if j["name"] == jn and not j.get("drivers"):
-                    j["animate"] = [*j.get("animate", ()), {k: v for k, v in a.items() if k != "name"}]
+                    its = j.get("animate", ())
+                    if "::" in jn and not a.get("clip"):
+                        # `sub` has the last word on a motion outside the clips
+                        its = [b for b in its if b.get("clip")]
+                    j["animate"] = [*its, {k: v for k, v in a.items() if k != "name"}]
         # the sub-shape's OWN finishes ride into the assembly as base-priority defaults
         # (a library part keeps its look; the composition site can override). `all` is
         # expanded to per-part so it namespaces with the copy prefix.
@@ -8717,6 +8722,15 @@ def assembly_animations(sd: A.ShapeDef, params: Dict[str, float],
     return out
 
 
+def instance_animations(sd: A.ShapeDef, own: List[dict], program=None, base_dir=None) -> List[dict]:
+    """`assembly_animations` without the lines that `sd` replaces. `own` are the lines of `sd`: its line
+    outside the clips for a joint of an instance takes the place of the line outside the clips that the
+    instance brings."""
+    mine = {a["name"] for a in own if not a.get("clip")}
+    return [a for a in assembly_animations(sd, {}, program, base_dir)
+            if a.get("clip") or a["name"] not in mine]
+
+
 # The CLOCKS that an evaluation meets, `{name: its lines}`, while `assembly_clocks` runs.
 CLOCKS: Optional[Dict[str, List[dict]]] = None
 
@@ -8928,19 +8942,42 @@ def animated_joint(sd: A.ShapeDef, name: str) -> Optional[str]:
     return named[0].name if len(named) == 1 and named[0].dof_expr is None else None
 
 
+def member_joints(joints: List[dict], path: str) -> List[dict]:
+    """The rows of the joints that the path `left.shoulder` names: the joint `shoulder` of the shape in
+    the part `left`. Where `left` is an array, it is that joint of each copy, as in `finish left.arm`.
+    The twin is `anim.rs::member_joints`."""
+    # `bays::0__unit::swing`: the name of a part, and for an array the number of the copy
+    named = re.compile("(?:::|__)(?:[0-9]+(?:::|__))*".join(map(re.escape, path.split("."))))
+    return [j for j in joints if named.fullmatch(j["name"])]
+
+
+def _free_members(joints: List[dict], path: str) -> List[dict]:
+    """`member_joints`, and each one must be free: a joint that follows a formula of its shape moves
+    with the params of that formula (`compile.rs::free_members`)."""
+    found = member_joints(joints, path)
+    if not found:
+        raise EvalError(f"E-NAME: {_vocab.member_unknown(path, [])}")
+    if any(not j.get("dof") or j.get("drivers") or j.get("clocks") for j in found):
+        raise EvalError(f"E-NAME: {_vocab.member_follows(path)}")
+    return found
+
+
 def _animated_rows(sd: A.ShapeDef, program, base_dir, joints) -> Dict[str, dict]:
-    """{name of an `animate` line: the row of the freed joint that it drives}."""
+    """{name of an `animate` line: the rows of the freed joints that it drives}. A line for a
+    joint of an array of instances drives that joint of each copy."""
     freed = {s.name for s in sd.body if isinstance(s, A.JointStmt) and s.dof_expr is None}
     drives = {s.name: animated_joint(sd, s.name) for s in sd.body if isinstance(s, A.AnimateStmt)}
     drives = {n: j for n, j in drives.items() if j in freed}
-    if not drives:
+    if not drives and not any(isinstance(s, A.AnimateStmt) and _vocab.is_member(s.name) for s in sd.body):
         return {}
     if joints is None:
         skips = len(EVAL_SKIPS)
         joints = eval_joints(sd, {}, program, base_dir)
         del EVAL_SKIPS[skips:]                 # the build reports them
     by = {j["name"]: j for j in joints}
-    return {n: by[j] for n, j in drives.items() if j in by}
+    return {**{n: [by[j]] for n, j in drives.items() if j in by},
+            **{s.name: _free_members(joints, s.name) for s in sd.body
+               if isinstance(s, A.AnimateStmt) and _vocab.is_member(s.name)}}
 
 
 def shape_animations(sd: A.ShapeDef, program=None, base_dir=None,
@@ -8968,11 +9005,6 @@ def shape_animations(sd: A.ShapeDef, program=None, base_dir=None,
             if st.clip:
                 entry["clip"] = (st.clip,)
             dom_r = _domain_range(env, st.domain)
-            if dom_r is not None:
-                k = rows[st.name]["dof_scale"] if st.name in rows else 1.0
-                entry["domain"] = _scaled(dom_r, k) if k != 1.0 else dom_r
-            elif rows.get(st.name, {}).get("domain") is not None:
-                entry["domain"] = rows[st.name]["domain"]
             # timebase: period (s/cycle) wins; rate (cycles/s) is its reciprocal.
             if st.period is not None:
                 entry["period"] = float(env.eval(st.period))
@@ -8983,7 +9015,15 @@ def shape_animations(sd: A.ShapeDef, program=None, base_dir=None,
             if st.ease is not None:
                 entry["ease"] = env.eval_ease(st.ease)
             entry["label"] = _ease_label(st.ease) or None
-            out.append(entry)
+            for row in rows.get(st.name) or [None]:
+                line, k = dict(entry), row["dof_scale"] if row else 1.0
+                if row and _vocab.is_member(st.name):
+                    line["name"] = row["name"]
+                if dom_r is not None:
+                    line["domain"] = _scaled(dom_r, k) if k != 1.0 else dom_r
+                elif row and row.get("domain") is not None:
+                    line["domain"] = row["domain"]
+                out.append(line)
     params, sequences = shape_params(sd, program, base_dir), []
 
     def stated(a):
@@ -9017,25 +9057,27 @@ def shape_rangesets(sd: A.ShapeDef, program, base_dir, joints) -> List[dict]:
     for st in sets:
         axes = []
         for a in st.axes:
-            row = free.get(animated_joint(sd, a.name))
-            k = row["dof_scale"] if row else 1.0
-            name = row["name"] if row else a.name
-            own = row.get("domain") if row else (params.get(a.name) or {}).get("domain")
-            if a.value is not None:
-                got = [float(env.eval(a.value)) * k]
-            else:
-                dom = _domain_range(env, a.over)
-                dom = _scaled(dom, k) if dom is not None else own
-                if not isinstance(dom, tuple):
-                    raise EvalError(f"E-ARG: {_vocab.rangeset_no_range(a.name)}")
-                got = [float(dom[0]), float(dom[1])]
-            if isinstance(own, tuple):
-                lo, hi = sorted(map(float, own))
-                slack = 1e-9 * max(abs(lo), abs(hi), 1.0)
-                for v in got:
-                    if not lo - slack <= v <= hi + slack:
-                        raise EvalError(f"E-ARG: {_vocab.rangeset_outside(a.name, v / k, lo / k, hi / k)}")
-            axes.append({"name": name, "at": got[0]} if len(got) == 1 else {"name": name, "range": got})
+            # a joint of an instance is one axis for each copy
+            for row in _free_members(joints, a.name) if _vocab.is_member(a.name) \
+                    else [free.get(animated_joint(sd, a.name))]:
+                k = row["dof_scale"] if row else 1.0
+                name = row["name"] if row else a.name
+                own = row.get("domain") if row else (params.get(a.name) or {}).get("domain")
+                if a.value is not None:
+                    got = [float(env.eval(a.value)) * k]
+                else:
+                    dom = _domain_range(env, a.over)
+                    dom = _scaled(dom, k) if dom is not None else own
+                    if not isinstance(dom, tuple):
+                        raise EvalError(f"E-ARG: {_vocab.rangeset_no_range(a.name)}")
+                    got = [float(dom[0]), float(dom[1])]
+                if isinstance(own, tuple):
+                    lo, hi = sorted(map(float, own))
+                    slack = 1e-9 * max(abs(lo), abs(hi), 1.0)
+                    for v in got:
+                        if not lo - slack <= v <= hi + slack:
+                            raise EvalError(f"E-ARG: {_vocab.rangeset_outside(a.name, v / k, lo / k, hi / k)}")
+                axes.append({"name": name, "at": got[0]} if len(got) == 1 else {"name": name, "range": got})
         out.append({"name": st.name, "axes": axes})
     return out
 

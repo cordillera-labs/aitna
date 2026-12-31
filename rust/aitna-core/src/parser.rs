@@ -243,9 +243,6 @@ impl ParseError {
         if let Some(span) = sequence_fault(e.location, toks, spans) {
             return ParseError::Refused { span, message: crate::vocab::SEQUENCE_SYNTAX.into() };
         }
-        if let Some((span, message)) = member_axis(e.location, toks, spans) {
-            return ParseError::Refused { span, message };
-        }
         if let Some(span) = rangeset_fault(e.location, toks, spans) {
             return ParseError::Refused { span, message: crate::vocab::RANGESET_SYNTAX.into() };
         }
@@ -557,24 +554,6 @@ fn sequence_fault(at: usize, toks: &[Tok], spans: &[(u32, u32)]) -> Option<Span>
         }
     }
     None
-}
-
-/// The failure is at the `.` of `animate left.shoulder`, or of an entry `left.shoulder` of a `rangeset`.
-fn member_axis(at: usize, toks: &[Tok], spans: &[(u32, u32)]) -> Option<(Span, String)> {
-    let (Some(Tok::Op { op: Op::Dot, .. }), Some(Tok::Name(axis))) = (toks.get(at), toks.get(at + 1)) else {
-        return None;
-    };
-    let [.., before, Tok::Name(part)] = &toks[..at] else { return None };
-    let entry = matches!(before, Tok::Op { op: Op::LBrack | Op::Comma, .. }) && {
-        let line = toks[..at].iter().rposition(|t| matches!(t, Tok::Newline)).map_or(0, |i| i + 1);
-        let first = toks[line..at].iter().position(|t| matches!(t, Tok::Name("rangeset")));
-        first.is_some_and(|i| i == 0 || matches!(toks[line + i - 1], Tok::Op { op: Op::LBrace, .. }))
-    };
-    if !entry && !matches!(before, Tok::Name("animate")) {
-        return None;
-    }
-    let (start, end) = spans[at - 1];
-    Some((Span { start, end }, crate::vocab::axis_of_instance(part, axis)))
 }
 
 /// The failure is in a `rangeset` and between its entries, not in the expression of one: the span of
@@ -1547,7 +1526,7 @@ peg::parser! {
         rule dof_bare_kind() -> &'a str = !kw("in") t:sort_or_name() { t }
 
         rule animate_stmt() -> Stmt =
-            lo:position!() kw("animate") name:name_t()
+            lo:position!() kw("animate") name:axis_name()
             domain0:animate_domain()?
             opts:animate_opt()* hi:position!() {
                 let mut domain = domain0;
@@ -1559,8 +1538,10 @@ peg::parser! {
                     AnimOpt::Ease(e) => ease = Some(e),
                     AnimOpt::Over(e) => domain = Some(e),
                 }}
-                StmtKind::Animate { name: name.to_string(), domain, mode, period, rate, ease, clip: None }.spanned(span_of(spans, lo, hi))
+                StmtKind::Animate { name, domain, mode, period, rate, ease, clip: None }.spanned(span_of(spans, lo, hi))
             }
+        // `lift`, or `left.shoulder`: a joint of the shape in the part `left`
+        rule axis_name() -> String = names:(name_t() ++ op(Op::Dot)) { names.join(".") }
         rule animate_domain() -> Expr =
             kw("over") r:range() { r }
             / bare_range()
@@ -1602,9 +1583,9 @@ peg::parser! {
             }
 
         rule rangeset_axis() -> crate::ast::RangesetAxis =
-            at:position!() name:name_t() end:rangeset_end()? {
+            at:position!() name:axis_name() end:rangeset_end()? {
                 let (over, value) = end.unwrap_or_default();
-                crate::ast::RangesetAxis { name: name.to_string(), at: span_of(spans, at, at + 1).start, over, value }
+                crate::ast::RangesetAxis { name, at: span_of(spans, at, at + 1).start, over, value }
             }
 
         rule rangeset_end() -> (Option<Expr>, Option<Expr>) =
