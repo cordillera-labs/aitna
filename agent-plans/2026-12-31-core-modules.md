@@ -1,7 +1,7 @@
 # The modules of `aitna-core`: cut the cycle, then split
 
-**Status:** the order is RULED by the user (2026-12-31): plan the cleanup, and do it after the present queue of pull requests is on main.
-The split into crates (step 3) waits for its own word. Not built.
+**Status:** RULED by the user (2026-12-31): do it now, in small pieces that can go together, and not after the queue of pull requests. "Small contained
+extractions, that will be easier to reconcile with in-progress work that's landing." The split into crates (step 3) waits for its own word. Not built.
 
 ## Why
 
@@ -61,7 +61,9 @@ the same bytes for the corpus. One step is one pull request.
 - For the last 60 merges: the share of that time that the split would save.
 - The size and the speed of the wasm bundles after the split. Code in another crate can lose an inlined call.
 
-## When
+## How it lives with open branches
 
-After the queue of 2026-12-31 is on main, because a move of code conflicts with each open branch that touches it. During step 2 no
-other branch changes `sem.rs`.
+- An item that moves leaves a `pub(crate) use` in its old module, so an open branch compiles with no change.
+- A pull request moves only what one edge or one extraction needs. It renames nothing and formats no other line.
+- Before an extraction, look at which open branches touch those lines. The parts that no branch touches go first.
+- The test of step 1 is a ratchet: the largest cycle can get smaller and not larger.
