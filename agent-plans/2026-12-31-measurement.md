@@ -61,6 +61,11 @@ exists, the line says that. It does not jump to another corner.
 The value is that of the exact feature when the feature is exact: the radius of a cylinder is its radius and not
 that of its facets. A value that comes from a mesh says so.
 
+RULED by the user, 2026-12-31: a dimension is not part of the source, and nothing saves it. It is state of the
+view, as the position of an animation slider is. It is not in the project file, in a checkpoint, in the undo
+history or in an export of the model. It goes when the user clears it or closes the design. It stays while a
+slider moves and while the source builds again, because its ends are references.
+
 ## 4. The tool in the editor
 
 - Click two things. The tool shows the snap target before the click: corner, end of an edge, middle of an edge,
@@ -86,15 +91,14 @@ that of its facets. A value that comes from a mesh says so.
 
 ## 6. Open questions for the user
 
-1. Where does a dimension live? Advice: with the project, beside the source, as a named checkpoint is. It is not a
-   statement of the language in the first version. A drawing with dimensions as part of a model can come later.
-2. Do the lines appear in an exported picture or film? Advice: yes, with a switch, on by default when they show.
-3. Units: does an author choose millimetres for the display only? Advice: yes, a display setting.
+1. Do the lines appear in an exported picture or film? Advice: yes, with a switch, on by default when they show.
+2. Units: does an author choose millimetres for the display only? Advice: yes, a display setting.
 
 ## 7. Order
 
-1. The crate, with the arc length: together with `length(path)`.
-2. `closest points` and the boxes; `aitna measure`.
+1. The crate, with the arc length: together with `length(path)`. At the same time, and with no wait for the crate:
+   `aitna measure FILE`, which prints the box of each part at a pose (`AF-8`, the question that authors ask most).
+2. `closest points`; `aitna measure --from A --to B`.
 3. The dimension line in the view, and the two tools of the agent.
 4. The tool for a person, with snapping.
 5. Angle, radius, area, volume; pictures and films.
