@@ -17,6 +17,7 @@ const examples = new Map([
   ["planetary_gearbox.aitna", "aitna/gallery/planetary_gearbox.aitna"],
   ["breakable_crate.aitna", "aitna/gallery/breakable_crate.aitna"],
   ["stewart_platform.aitna", "aitna/gallery/stewart_platform.aitna"],
+  ["strike_craft.aitna", "aitna/gallery/strike_craft.aitna"],
   ["bombe_chest.aitna", "aitna/gallery/bombe_chest.aitna"],
   ["inlaid_table.aitna", "aitna/gallery/inlaid_table.aitna"],
   ["hexapod.aitna", "aitna/eval/programs/hexapod.aitna"],

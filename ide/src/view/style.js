@@ -2,7 +2,9 @@
  * The style of `<aitna-view>`. A page sets the colours with the custom properties
  * `--aitna-ink`, `--aitna-quiet`, `--aitna-line` and `--aitna-ground`; the defaults
  * follow `color-scheme`. `--aitna-accent` is the colour of the sign that the compiler works.
- * The element draws no background of its own.
+ * The element draws no background of its own, with one exception: a narrow page with sliders. The picture then
+ * stays at the top (`--aitna-top`) with a fixed share of the screen (`--aitna-share`), and the controls scroll
+ * below it, on the ground `--aitna-studio`.
  */
 import { BUSY_CSS } from "../../shared/busy.js";
 
@@ -48,12 +50,14 @@ canvas:focus-visible { outline: 2px solid var(--ink); outline-offset: -4px; }
 .explosion-note { font-size: 12px; color: var(--quiet); white-space: nowrap; }
 
 .sliders { display: grid; grid-template: "frame" auto "panel" auto "code" auto / minmax(0, 1fr); height: auto; }
-.sliders .frame { grid-area: frame; height: auto; aspect-ratio: 1; }
+.sliders canvas, .sliders canvas.engaged { touch-action: none; }
+.sliders .frame { grid-area: frame; position: sticky; top: var(--aitna-top, 0px); z-index: 2; height: var(--aitna-share, 50svh);
+  background: var(--aitna-studio, light-dark(#fff, #14161a)); box-shadow: 0 1px 0 var(--line); }
 .panel { grid-area: panel; padding: 16px 20px 20px; display: flex; flex-direction: column; min-height: 180px; }
 slot[name="code"] { grid-area: code; }
 @container (min-width: 760px) {
   .sliders { grid-template: "frame panel" minmax(0, 1fr) "code code" auto / minmax(0, 1fr) 300px; height: 100%; }
-  .sliders .frame { height: 100%; aspect-ratio: auto; }
+  .sliders .frame { position: relative; height: 100%; background: none; box-shadow: none; }
   .sliders.alone { grid-template-columns: minmax(0, 1fr) 0; }
   .panel { min-height: 0; padding: 24px 28px 20px 4px; }
   .params { overflow-y: auto; min-height: 0; margin: 0 -14px 0 -6px; padding: 4px 14px 4px 6px; scrollbar-width: thin; }
@@ -87,7 +91,13 @@ input.hue[type="range"]::-moz-range-thumb { box-sizing: border-box; width: 20px;
 .choice.wide label:nth-child(odd) { border-left: 0; }
 .choice.wide label:nth-child(n + 3) { border-top: 1px solid var(--line); }
 .more { align-self: start; margin-top: 12px; font: inherit; color: var(--ink); background: none; border: 0; padding: 4px 0; cursor: pointer; text-decoration: underline; text-underline-offset: .2em; }
-select, .actions button { font: inherit; color: inherit; background: none; border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+select, .actions button, .seed button, .seed input { font: inherit; color: inherit; background: none; border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+.seed { grid-template-columns: 1fr auto auto; align-items: center; }
+.seed input { width: 4.2em; padding-inline: 8px 4px; cursor: text; font-variant-numeric: tabular-nums; }
+.seed button { display: flex; align-items: center; gap: 6px; }
+.seed button:not(:disabled):hover { border-color: var(--ink); }
+.seed button:active svg { transform: rotate(90deg); }
+.seed svg { width: 1.1em; height: 1.1em; fill: currentColor; transition: transform .15s; }
 .actions { display: flex; gap: 8px; padding-top: 18px; }
 .actions button { flex: 1; }
 .actions button:disabled { opacity: .4; cursor: default; }
@@ -97,7 +107,7 @@ select, .actions button { font: inherit; color: inherit; background: none; borde
 @media (pointer: coarse) {
   .slide input { pointer-events: none; }
   input[type="range"] { height: 36px; }
-  .choice span, select, .actions button { padding-block: 10px; }
+  .choice span, select, .actions button, .seed button, .seed input { padding-block: 10px; }
   .more { padding-block: 10px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

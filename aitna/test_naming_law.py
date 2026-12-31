@@ -560,7 +560,8 @@ class PythonKernel:
 
     def run(self, jobs):
         """[(path, source)] -> [{ERRORS: codes, shape: asset JSON or error text}]"""
-        return [self._one(*j) for j in jobs]
+        from grammar_freeze.forkmap import fork_map
+        return fork_map(lambda j: self._one(*j), jobs, lambda j: len(j[1]))
 
     def _one(self, rel, src):
         home = os.path.join(REPO, os.path.dirname(rel))

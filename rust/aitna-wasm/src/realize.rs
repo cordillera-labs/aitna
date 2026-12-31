@@ -46,6 +46,8 @@ use aitna_core::realize::{Mesh, Placed};
 use aitna_core::rigmath::{Joint, JointKind};
 use wasm_bindgen::prelude::*;
 
+#[cfg(not(target_arch = "wasm32"))]
+mod draws;
 mod link;
 mod merge;
 mod mesh_cache;
@@ -346,6 +348,8 @@ pub fn realize_glb_native(
     })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub use draws::{merge_glb_native, MergeLevel, MergedGlb};
 #[cfg(not(target_arch = "wasm32"))]
 pub use pieces_glb::pieces_glb_native;
 

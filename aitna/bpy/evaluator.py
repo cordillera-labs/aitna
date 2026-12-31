@@ -2505,10 +2505,7 @@ class Env:
         VALUE — the exact `@ t`, read from the value's pieces (spec §3.7.1) with
         the sampled polyline as the fallback.
 
-        The fallback is not a fallback in the failure sense: a value with no
-        pieces, or a curved piece under a non-uniform scale, has no exact answer
-        this phase can give, and the sampled one is what was already shipping
-        (`curve.exact_read`)."""
+        Only a value with no pieces takes the fallback (`curve.exact_read`)."""
         s = _curve.path_sample_at(self._geo_path_pieces(geo), t)
         return s if s is not None else self._path_sample_at(pts, t)
 
@@ -2610,12 +2607,7 @@ class Env:
 
         The carry is deliberate. Pieces stay local exactly like geometry does —
         an `Xf` wrapper is the pose, and a consumer composes `mat` when it reads
-        (the pattern `AnchorGeom::Region` uses for a region anchor). Baking a
-        transform into a piece is not free: a non-uniform scale takes an ARC to
-        an ellipse, which no kind here can hold, and that question belongs to
-        the first consumer (the plan's §E), not to the minting phase.
-
-        Phase D2 mints; nothing reads yet."""
+        (the pattern `AnchorGeom::Region` uses for a region anchor)."""
         if isinstance(geo, G.Path):
             return (list(geo.pieces), G.Mat4()) if geo.pieces else None
         if isinstance(geo, tuple) and geo and geo[0] == "segment":
@@ -3008,16 +3000,8 @@ class Env:
             nx = {}
             if j.get("path_pieces") is not None:  # a travel curve rides the pose too
                 # the pieces bake through the pose exactly as the polyline used
-                # to ride it point by point (`curve.transform_pieces`). A pose
-                # that cannot be baked — a curved piece under a non-similarity,
-                # §E.6 — falls back to the canonical polyline through the matrix,
-                # written as Lines: the same points, said honestly.
-                pcs = j["path_pieces"]
-                baked = _curve.transform_pieces(pcs, mat)
-                if baked is None:
-                    w = [mat.xform_point(p) for p in _curve.sample_pieces(pcs)]
-                    baked = [G.Line(a, b) for a, b in zip(w, w[1:])]
-                nj["path_pieces"] = baked
+                # to ride it point by point (`curve.transform_pieces`)
+                nj["path_pieces"] = _curve.transform_pieces(j["path_pieces"], mat)
             if jx:
                 # the exact record rides the same laws (`W-ZFIGHT` Part 2)
                 if "pivot" in jx:
@@ -5483,9 +5467,8 @@ def _file_scope(program, base_dir):
 
 def sample_polyline(pts, t):
     """(point, unit tangent) at arc-length fraction t along a polyline — delegates
-    to the pure shared module (pathmath.sample_polyline), the ONE parameterization
-    shared by `@ t` spine sampling, the realizer's travel keyframes, and rigmath's
-    pure pose core."""
+    to the pure shared module (pathmath.sample_polyline), the fallback of
+    `@ t` for a value with no exact curve (`_path_at`)."""
     return _pathmath.sample_polyline(pts, t)
 
 
@@ -7537,7 +7520,7 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                 # travel rail's EXACT curve, baked into world space here because
                 # the wire is world-space. `path` stays a local variable — it
                 # feeds the exact reads below and the `closed` predicate, and it
-                # is the §E.6 fallback's source. It never leaves this function.
+                # is the curve of a rail with no pieces. It never leaves this function.
                 path_pieces = _curve.baked_pieces(env._geo_path_pieces(rail), path)
                 if dof_units == "absolute":      # distance-typed travel: arc
                     # units → arc-length fraction, over the EXACT curve (spec

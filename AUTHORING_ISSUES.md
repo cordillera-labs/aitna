@@ -6695,13 +6695,56 @@ its own loop has the name of the DOF. Corpus: `pipe_gate_valve`, `hull_probe`, `
 **Proposed fix.** Find the joint by its DOF name in `resolve_channels` (`aitna/bpy/render.py`) and in its twin
 in `anim.rs`, in one commit, because `grammar_freeze/anim_equiv.py` compares the two.
 
+## AF-360 — a joint ignores the kind of a `let` that is written with a capital letter
+
+**Kind:** silent wrong motion, with a warning that names another cause · both kernels · found with the strike craft (2026-12-30)
+
+**STATUS — OPEN, untriaged.** The cheatsheet says that sort names are case-insensitive. The units of a joint are not:
+
+```aitna
+rig = shape {
+  param drive: ratio in 0..1 = 0
+  let out: Ratio = min(1, drive / 0.07)          # `out: ratio` is correct
+  part peg = cube(0.1)
+  joint draw = slide peg to:(segment((0, 0, 0), (0, 0, 0.13))) -> s = out
+  animate drive pingpong period: 2
+}
+```
+
+With `out: ratio` the peg moves 0.13. With `out: Ratio` it moves 1.0, and `W-DOF-UNITS` says that the driver has no
+kind, although the line gives one. `dof_expr_kind` in `aitna/units.py` compares the annotation with lower-case words.
+The same function knows no result kind of a `fn`: `fn reach(a: ratio): length = 0.2 * a` with `-> s = reach(drive)`
+gives the warning too.
+
+**Proposed fix.** Compare the annotation in lower case, in both kernels. Then read the declared result kind of a `fn`.
+
+## AF-361 — the sort of a `loft` changes with the place and the annotation of the `fn` that makes its sections
+
+**Kind:** a correct program is refused, and false `I-DOUBLE-SIDED` notes · both kernels · found with the strike craft (2026-12-30)
+
+**STATUS — OPEN, untriaged.** All sections are filled, so the loft is a Solid (`GRAMMAR_SPEC`, the cheatsheet's `loft`).
+
+```aitna
+fn sec(z: Scalar) = quad(1, 1) |> move((0, 0, z))
+s = shape { part a = (loft([sec(0), sec(1)], ruled: true)) ∖ cube(0.2) }     # E-SORT: mixes a Surface and a Solid
+```
+
+It passes with `fn sec(z: Scalar): Surface = …` in the same file. It fails again when that annotated `fn` comes from an
+import (`m.sec(0)`). Without the boolean the part builds as a Solid, and the checker says that it is "a standalone
+one-sided flat".
+
+**Proposed fix.** Give the call of an imported or a not annotated `fn` the type of its body, as for a local annotated one.
+
 ## AF-305 — a part on a curved rail turns in steps, in a clip and in the live view
 
 **Kind:** wrong motion, silent · both kernels and the IDE (one shared pose law) · found while a clip was
 compared with still exports (2026-12-29)
 
-**STATUS — RULED on 2026-12-29: a motion follows the exact curve.** The repair changes the pose law of opsem §5 and
-its golden vectors, so it has a pull request of its own.
+**STATUS — FIXED 2026-12-30** (DECISIONS, "Motion follows the exact curve, and only an export setting
+approximates"). The pose law, the Blender keys and the browser read the exact curve (`PathRead`, `railAt`). In
+the example the largest error BETWEEN two keys is now 0.013 rad and 1.3 mm at the default of 24 keys for each
+second, 0.0015 rad and 0.15 mm at 60, and 0.0005 rad and 0.04 mm at 120. At a key there is no error. The text
+below is the report.
 
 ```aitna
 s = shape {
@@ -6726,10 +6769,59 @@ with 120.
 reads `sample_polyline(sample_pieces(path_pieces), dof)` (`rigmath.py`, `rigmath.rs`, `ide/src/pose.mjs`), and
 the tangent of a polyline is constant along each segment. The wire already holds the exact pieces.
 
-**Proposed fix.** Let the pose law read the exact point and tangent from `path_pieces`, with the function that
-`@ t` uses. Then the still export, the clip and the live view agree at each key, in the two kernels and in the IDE. The
-`travel` vectors of `rigmath_golden.json` move, and each must move towards the exact curve. After that, the error
-between two keys falls with the number of keys, and a clip needs a message only when that error is large.
+**The fix.** The pose law reads the exact point and tangent from `path_pieces`, with the function that
+`@ t` uses. The still export, the clip and the live view agree at each key, in the two kernels and in the IDE. The
+`travel` vectors of `rigmath_golden.json` moved by at most 0.053, and new `rail` vectors pin each kind of piece.
+
+**Found on the way.** The length of a PART of a straight `QuadBez` with a changing speed was `s₀ + s₁`, in the spec
+and in both kernels. It is `(s₀ + s₁)·t`. The whole length was right, so `@ t` inside such a piece was wrong. No
+corpus file has one.
+
+## AF-306 — a curve under an uneven scale becomes straight pieces, and nothing says so
+
+**Kind:** wrong direction, silent · both kernels · found with AF-305 (2026-12-30)
+
+**STATUS — REPAIRED (2026-12-30).** Each curve takes an uneven scale exactly. An `Arc` holds the ellipse in its `u` and
+`v`, and the wire says so (9.0). `@ t`, a length, a `travel` joint and the split of a `loft` section read the ellipse.
+Where a path turns back, as `catmull([a, b, a])` does at `b`, its speed is zero. The follower stood upright there for one
+instant. Its direction there is now the direction of the path.
+
+```aitna
+s = shape {
+  param q: ratio in 0..1 = 0
+  part car = cube(0.1)
+  joint ride = travel car to:(circle(1) |> scale((1, 2, 1))) -> s = q
+}
+```
+
+`circle(r) |> scale((1, k, 1))` is the ellipse rail that the cheatsheet teaches. No piece held an ellipse, so
+`baked_pieces` wrote 48 `Line`s, and `@ t` read the same polyline. The car was up to 0.12 rad (6.8°) from the direction
+of the ellipse, and its origin was up to 4.3 mm away on a rail of 2 m by 4 m. More keys did not help, and no message said so.
+`W-RAIL-SCALE` covers only a scale of the whole instance.
+
+## AF-307 — the end face of a swept tube leans by half of one segment
+
+**Kind:** wrong geometry, small, silent · both kernels · found with AF-305 (2026-12-30)
+
+**STATUS — OPEN.** `sweep(disc(0.1)) along arc((0, 0, 0), 1, 0, tau / 4)` must end on faces that are normal to the
+arc. In the GLB their normals are `(-0.9995, 0, -0.0327)` and `(0.0327, 0, 0.9995)` in glTF axes, so each face leans by
+0.033 rad (1.9°). `_section_frames` takes the direction of the first and the last straight segment, not the
+tangent of the curve. A guest on the `cap` reads the exact tangent (`chart.py`), so it does not lie flat on the face.
+
+**Proposed fix.** `_rail_tangents` reads the exact tangent at each sample from the pieces. This moves the mesh of
+each sweep along a curve, so its goldens move. It belongs with the interior samplers (TECH_DEBT, "A chart's
+EXTENT is exact; its interior sampler still walks the polyline").
+
+## AF-308 — the live view joins 24 samples of a coupled joint with straight lines
+
+**Kind:** approximate motion, silent · IDE · found with AF-305 (2026-12-30)
+
+**STATUS — FIXED 2026-12-30** by the live view that evaluates each joint at the time of the frame (`anim.rs::Curves`, `slider-link.mjs::followed`): a DOF is
+a function of the clocks, and the table proves the function. A joint with no function, such as a DOF with a `hash` of a clock, keeps its
+table of 24 samples. The text below is the report. A joint whose DOF is an expression (`-> a = 0.8 * sin(q * tau)`) needs a compile for each
+value, so the live view gets a table of 24 samples (`session_tracks`) and draws straight lines between them. For a sine that is
+an error of up to 0.86 % of the amplitude (computed from the step of 15°, not measured). The ruling of AF-305 permits an
+approximation only as a setting of the export.
 
 ---
 
@@ -6737,6 +6829,35 @@ between two keys falls with the number of keys, and a clip needs a message only 
 
 `tools/docs/check.py` runs each program and each wrong line of `docs/language/` in both kernels. These are the
 differences between the cheatsheet and the kernels, and the compositions that do not build.
+
+## AF-448 — `animate` of a param is lost in a copy of the shape, with no message
+
+**Kind:** a motion that is absent, with no message · found in the dish of `strike_craft` (2026-12-30)
+
+```
+fan = shape {
+  param spin: angle in 0..tau = 0
+  part hub = cyl(0.1, 0.1)
+  part blade = box((0.2, -0.05, 0), (0.6, 0.05, 0.05))
+  joint turn = hinge blade to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> a = spin
+  animate spin loop period: 4
+}
+top = shape {
+  part f = fan()
+}
+```
+
+`aitna check` says `OK — no diagnostics`. `aitna export glb` writes 96 keys in 4 s for `fan` alone, and no animation for
+`top`. An `attach` of the shape gives the same result. AF-416 repaired the `animate` line of a JOINT in a copy. Here the line names the
+PARAM that drives the joint.
+
+The cheatsheet says that the `animate` of a sub-shape "on a joint" rides its instances. It does not say that the
+`animate` of a param does not.
+
+**What the strike craft does.** Its dish has a DOF of its own, `-> a: angle in 0..tau rest: 0`, and `animate scan` names the joint.
+
+**Proposed fix.** Let the line of a param ride each copy that does not set the param. If that is not wanted, the checker says that the
+line has no effect in a copy.
 
 ## AF-380 — `map` over the pieces of a `fracture` passes both checkers and does not build
 
@@ -7083,6 +7204,8 @@ needs a message that says why. Each asset whose mesh moves is a golden to review
 **STATUS — REPAIRED for a straight corner beside a curve; OPEN where two curves meet.** The end of a short facet goes to the corner before
 the cut, when the whole width fits then (`bevel.rs::join_facets`, `realize.py::_pass_facets`). Else the cut is as narrow as before, and the
 review says so (`W-CUT-NARROW`).
+The repair holds for a bar as high as its hub. For a lower bar, 15 of 240 random parts get the whole width; the others still speak. The
+plan for the rest is `agent-plans/2026-12-30-exact-offset-of-a-cut.md`.
 
 **What happens.** A cut stops at the width where an edge of a face vanishes. That is right for a thin slab. A curve is a row of short
 edges in the mesh, and where a boolean cuts a curve, one of them can be very short. The kernel then takes that piece for an edge of the
@@ -7767,7 +7890,8 @@ is `E-ARG`, with the correct spelling in the text. No program of the corpus had 
 
 **Kind:** wrong form, visible, silent · Rust · found with the pictures of AF-310 (2026-12-30)
 
-**STATUS — OPEN.**
+**STATUS — REPAIRED (2026-12-30).** The corner takes a smooth surface through its three arcs (`bevel.rs::Patch`), and its points are those
+of Blender to 1e-3 of the width. The largest distance of the part below is 0.00005 for `round(0.02)`.
 
 ```aitna
 s = shape {
@@ -7775,19 +7899,17 @@ s = shape {
 }
 ```
 
-**What happens.** At the corner where two outer edges and one inner edge meet, Rust joins the three round strips with a star of flat
-triangles. The middle of the star lies deeper than the strips, so a crease shows, with smooth normals too. Blender has a smooth patch.
+**What happened.** At the corner where two outer edges and one inner edge meet, Rust joined the three round strips with a star of flat
+triangles. The middle of the star lay deeper than the strips, so a crease showed, with smooth normals too. Blender has a smooth patch.
 
-**How far.** The two surfaces are at different places, and not only cut into other triangles. The largest distance is 0.0039 for
-`round(0.02)` and 0.0020 for `round(0.01)`: one fifth of the radius. At a corner of three outer edges it is 0.0001, so only
-the mixed corner is wrong.
+**How far.** The two surfaces were at different places, and not only cut into other triangles. The largest distance was 0.0039 for
+`round(0.02)` and 0.0020 for `round(0.01)`: one fifth of the radius. At a corner of three outer edges it was 0.0001, so only
+the mixed corner was wrong.
 
 **Why the mesh gate did not see it.** The gate compares the volume, the box and some probes of each part. The volume of one such corner
-grows with the third power of the radius. The part above differs by 1.5e-4 of its volume with `round(0.02)`, which is over the tolerance
-of 1e-4, but by 2e-5 with `round(0.01)`. No part of the corpus has the corner at a size that counts.
-
-**Proposed fix.** Make the patch as Blender does: a grid over the corner, whose edges are the ends of the three strips. The part above
-with `round(0.02)` is then a case of the mesh gate.
+grows with the third power of the radius. The part above differed by 1.5e-4 of its volume with `round(0.02)`, which is over the tolerance
+of 1e-4, but by 2e-5 with `round(0.01)`. Two parts of the corpus were over the tolerance, `chamber_4` and `chamber_5` of
+`nautilus_ornament`. The gate had them in its list of known differences with another cause. The repair removes both rows.
 
 ## AF-429 — `I-HIDDEN` calls a visible rod enclosed when it stands between two arms of one part
 
@@ -7976,7 +8098,11 @@ what is right. A drag of a number in the editor moves its last digit: one step o
 
 **Kind:** a check that is not made · both checkers · found 2026-12-30 with `import std "materials"`
 
-**STATUS — OPEN.**
+**STATUS — FIXED (2026-12-30), in both checkers.** The call of a local name and the call of an imported name end in ONE
+function, `_inf_user_call` in `checker.py` and `user_call` in `sem.rs`. `aitna/test_imported_names.py` writes 150 uses
+one time with a local name and one time with an imported one, and wants the same diagnostics from both checkers. Before
+the change 29 of 129 forms differed: the call of a value, the result of a `fn` (it had the sort `Any`), `x |> alias.f`,
+too many arguments for a `shape`, and an angle in degrees.
 
 ```
 import std "materials"
@@ -8024,3 +8150,47 @@ s = shape {
 The file had `red`, `blue` and `red.001`, and the program has one `red`. A list on a plain array paints the copies before the join, and
 `apply_finishes` cleared the cache of the materials after that, in `aitna/bpy/render.py` and in `rust/aitna-core/src/finish.rs`. So a script that changed `red` changed
 one of the two.
+
+## AF-441 — an argument of a wrong sort passes the checker and stops the export
+
+**Kind:** a check that is not made · both checkers · found 2026-12-30 with the cases of AF-436
+
+**STATUS — FIXED (2026-12-30) for the arguments, OPEN for the value of a `part`.** I put a value of each of eight
+sorts in each argument of 70 legal calls. The checker accepted 596 of 1,321 programs, and the export refused 342 of
+them, for example `cube(1) |> move(lump)`, `ring(count: step, …)`, `s |> scale(steel)`. No table had the sort of each
+argument. `vocab.SLOT_SORTS` has it now, and one check in each checker reads it when the special checks of the head
+find nothing. `aitna/test_slot_sorts.py` holds the law: the export does not refuse an accepted call for a sort.
+
+| Written | Wanted | Now |
+|---|---|---|
+| `cube(1) \|> move(lump)`, `segment(line, …)`, `normal: steel` | a vector | `E-SORT` |
+| `ring(count: step, …)`, `fillet: lump`, `seed: line` | a number | `E-SORT` |
+| `s \|> scale(sheet)` | a number or a vector | `E-SORT` |
+| `sweep(p) along lump`, `fill(lump)` | a path, or a surface for its rim | `E-SORT` |
+| `group([2, s])`, `of { steel }`, `steel \|> move(…)` | a shape | `E-SORT` |
+| `polygon([(0, 0), 2, …])` | a list of points | `E-SORT` |
+| `2 @ (0.5, 0.5)`, `line @ step`, `sheet @ 2` | a Surface with a pair, a Path with a number | `E-SORT` |
+| `lump()`, `steel()`: a call of a value with no arguments | a `fn` or a `shape` | `E-CALL` |
+| `1 \|> unit`, with a `shape` | the build makes no instance from a pipe | `E-CALL`: write `unit(…)` |
+
+**Still open.** `part b = steel`, `part b = 2`, `part b = step`, `part b = grain`: the value of a `part` that is no
+geometry. The check belongs to `agent-plans/2026-08-16-value-returning-map.md`, which is not ratified. Not checked
+too: a Solid before `@` (a loft has a wall chart, a cube has none), and the elements of `map([…])`.
+
+## AF-449 — the seat of a `revolve` reads two different profile curves in the two kernels
+
+**Kind:** two kernels, two readings · `chart.py`, `chart.rs` · found by reading a merge (2026-12-30)
+
+**STATUS — OPEN.** No program is known that shows it.
+
+`chart.rs::revolve_seat` reads the profile with `meridian_pieces`, which also gives the outline of a FILLED profile.
+`chart.py::_revolve_seat` reads `_geo_path_pieces`, which gives nothing for a filled profile. So for a filled profile Rust makes a
+seat with the analytic depth, and Python makes none and would report `I-SEAT-APPROX`.
+
+These ways to put a part on such a solid do not reach the difference, on a cylinder and on a cone:
+
+- `attach g to:egg` and `grid(…) on p of { … }` are `E-SORT`: the revolve of a filled profile is a Solid.
+- `cylindrical(axis: (0, 0, 1)) on p` and `conical(axis: (0, 0, 1)) on p` give the same IR in both kernels.
+
+**Proposed fix.** `_revolve_seat` reads `_meridian_pieces`, as the other readers of a meridian in `chart.py` do. Add a case to the
+twin tests that calls the two functions with a filled profile.

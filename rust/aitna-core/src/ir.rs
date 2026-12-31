@@ -66,6 +66,7 @@ use serde_json::Value;
 // instance no longer holds the pose, and a `travel` joint has the keys `rail_turn` and
 // `rail_uneven`. MAJOR because an 8.x reader ignores the keys and rolls the carriage of a
 // turned copy wrongly, with no message. An 8.x wire IS a 9.0 wire under a new header.
+// An `Arc` in `path_pieces` can also be an ellipse (AF-306), whose speed is not constant.
 // v3 (DECISIONS "The wire carries pieces only; the canonical sampler is spec
 // text", 2026-08-02): `JointNode.path` — a sampled polyline — is GONE, replaced
 // by `JointNode.path_pieces`, the travel rail's EXACT curve in world space. A v2
@@ -213,6 +214,12 @@ pub struct PartNode {
     /// (`realize::realize_part`).
     #[serde(skip)]
     pub curves: Vec<crate::geo::Curve>,
+    /// The names from the root to this part, each with the indices of its copy:
+    /// `legs::0__post` is `[("legs", [0]), ("post", [])]`. The compiler writes it when it
+    /// makes the id, because the text of an id cannot say it: a part can have the name
+    /// `arm__2` with no array. It is NOT on the wire. The merge of an export reads it.
+    #[serde(skip)]
+    pub names: Vec<(String, Vec<usize>)>,
     /// Placement + provenance detail (`placement_*`, `rotate_*`, `scale_*`,
     /// `source_ref`, …) carried verbatim.
     #[serde(flatten)]
@@ -248,7 +255,8 @@ pub struct JointNode {
     pub drivers: Vec<String>,
     /// travel: the rail's EXACT curve in WORLD space — an ordered list of geo
     /// pieces, never a sampled polyline and never a declared sample count
-    /// (wire 3.0). A reader that needs one agreed polyline takes the CANONICAL
+    /// (wire 3.0). A pose reads this curve exactly (`curve::PathRead`). A reader
+    /// that needs one agreed polyline takes the CANONICAL
     /// sampling of spec §3.7.1 (`curve::sample_pieces`).
     #[serde(default)]
     pub path_pieces: Option<Vec<crate::geo::Piece>>,
@@ -566,6 +574,11 @@ pub struct AssetIR {
     pub edges: Vec<EdgeRec>,
     #[serde(default)]
     pub finishes: Vec<Value>,
+    /// The names of materials that the program gives: a `name:`, or the name of a `let`, of a `fn` or
+    /// of a texture. A name that the compiler makes from a part, `lid_finish`, is not here.
+    /// It is NOT on the wire. The merge of an export reads it.
+    #[serde(skip)]
+    pub material_names: std::collections::BTreeSet<String>,
     /// One entry for each `break` statement. The key is absent when there is none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub breaks: Vec<BreakRec>,

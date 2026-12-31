@@ -1755,6 +1755,7 @@ fn compile_body<'a>(
                     attach_parent: None,
                     instance: None,
                     curves: geo.curves(),
+                    names: vec![(name.clone(), Vec::new())],
                     extra: cls.part_extra(value, name, &mut env),
                 });
             }
@@ -2167,6 +2168,7 @@ fn compile_body<'a>(
     // 2/6/14 on a `widget`/`host`/`host2` probe; no corpus shape has both a skip
     // and an attach, so the change is invisible to `ir_equiv`.)
 
+    let (finishes, material_names) = canonical_material_ids(finishes, &part_ids);
     Ok(AssetIR {
         aitna_ir: crate::ir::IR_MAJOR,
         aitna_ir_minor: crate::ir::IR_MINOR,
@@ -2181,7 +2183,8 @@ fn compile_body<'a>(
         joints,
         instances,
         edges,
-        finishes: canonical_material_ids(finishes, &part_ids),
+        finishes,
+        material_names,
         breaks: resolved_breaks(breaks, &part_owners)?,
         skips,
         // The overlay is a CALLER's opt-in, collected in a side channel and
@@ -2211,7 +2214,9 @@ fn label_in_place(finishes: &[Value], i: usize, ids: &[String], mid: &Value) -> 
 
 /// `label_materials`: one `label` for each `mid`, and none where the author wrote a `name:`. The
 /// first finish that has the material gives it: what `eval::called` found, or else a part.
-fn label_materials(finishes: &mut [Value], ids: &[String]) {
+/// The result is `AssetIR::material_names`.
+fn label_materials(finishes: &mut [Value], ids: &[String]) -> BTreeSet<String> {
+    let mut given = BTreeSet::new();
     let mut seen: HashMap<String, Option<String>> = HashMap::new();
     for i in 0..finishes.len() {
         let entries = finishes[i]["cycle"].as_array().map_or(0, Vec::len);
@@ -2222,6 +2227,7 @@ fn label_materials(finishes: &mut [Value], ids: &[String]) {
                 continue;
             }
             let text = |k: &str| m[k].as_str().filter(|s| !s.is_empty()).map(str::to_string);
+            given.extend(text("name").or_else(|| text("label")));
             let of_program = || text("label").unwrap_or_else(|| label_in_place(finishes, i, ids, &m["mid"]));
             let label = seen
                 .entry(text("mid").unwrap_or_default())
@@ -2236,6 +2242,7 @@ fn label_materials(finishes: &mut [Value], ids: &[String]) {
             };
         }
     }
+    given
 }
 
 /// `finishes` with every `MaterialDef.mid` rewritten to its CANONICAL form.
@@ -2250,16 +2257,16 @@ fn label_materials(finishes: &mut [Value], ids: &[String]) {
 /// `material` before its `cycle` entries.
 ///
 /// See `spec/aitna_asset_ir.md` § "Material identity".
-fn canonical_material_ids(finishes: Vec<Value>, ids: &[String]) -> Vec<Value> {
+fn canonical_material_ids(finishes: Vec<Value>, ids: &[String]) -> (Vec<Value>, BTreeSet<String>) {
     // Only the OUTERMOST compile canonicalizes. A sub-shape compile's finishes ride
     // into the parent's manifest, where the parent numbers them; numbering them
     // here first would give every copy the same `m0`, `m1`, … and merge materials
     // that must stay apart.
     if crate::eval::mid_depth() > 1 {
-        return finishes;
+        return (finishes, BTreeSet::new());
     }
     let mut finishes = finishes;
-    label_materials(&mut finishes, ids);
+    let given = label_materials(&mut finishes, ids);
     let mut seen: HashMap<String, String> = HashMap::new();
     let mut canon = |m: &mut Value| {
         let Some(obj) = m.as_object_mut() else { return };
@@ -2286,7 +2293,7 @@ fn canonical_material_ids(finishes: Vec<Value>, ids: &[String]) -> Vec<Value> {
             }
         }
     }
-    out
+    (out, given)
 }
 
 // ══════════════════ the attach seat pass (C4a, slice S4) ══════════════════
@@ -3608,14 +3615,7 @@ fn pose_joint_node(m: &Mat4, j: &mut JointNode) {
         set_joint_node_x(j, nx);
     }
     if let Some(pcs) = &j.path_pieces {
-        let baked = curve::transform_pieces(pcs, m).unwrap_or_else(|| {
-            let w: Vec<[f64; 3]> = curve::sample_pieces(pcs)
-                .into_iter()
-                .map(|p| m.xform_point(p))
-                .collect();
-            crate::geo::line_pieces(&w)
-        });
-        j.path_pieces = Some(baked);
+        j.path_pieces = Some(curve::transform_pieces(pcs, m));
     }
 }
 
@@ -7412,7 +7412,26 @@ struct InstanceRef<'a> {
 }
 
 /// The shape body of a top-level sibling `ShapeDef` named `name`.
-fn sibling_shape<'a>(program: &'a [Stmt], name: &str) -> Option<&'a [Stmt]> {
+/// The value of each of `exprs` in the scope of a shape, where it is three numbers.
+pub(crate) fn vectors(
+    shape: &str,
+    program: &[Stmt],
+    base_dir: Option<&std::path::Path>,
+    resolver: &crate::modules::Resolver,
+    values: &Params,
+    exprs: &[&Expr],
+) -> Option<Vec<[Num; 3]>> {
+    let imports = Imports::load(program, base_dir, resolver);
+    let body = sibling_shape(program, shape)?;
+    let mut env = imports.env(body, values.clone().into_iter().collect(), program);
+    let mut one = |e: &Expr| match env.eval(e) {
+        Ok(Val::Vec(v)) if v.count() == 3 => Some([v.num(0), v.num(1), v.num(2)]),
+        _ => None,
+    };
+    exprs.iter().map(|e| one(e)).collect()
+}
+
+pub(crate) fn sibling_shape<'a>(program: &'a [Stmt], name: &str) -> Option<&'a [Stmt]> {
     program.iter().find_map(|s| match &s.kind {
         StmtKind::Shape { name: n, body } if n == name => Some(body.as_slice()),
         _ => None,
@@ -8114,6 +8133,13 @@ fn harvest_copy(
         mats.extend_from_slice(extra_mats);
     }
     let st_name = instance_id;
+    // `prefix` is `st_name::`, and then the index of the copy at each level of the layout
+    let copy_index: Vec<usize> = prefix
+        .strip_prefix(st_name)
+        .into_iter()
+        .flat_map(|rest| rest.trim_start_matches(':').split("__"))
+        .filter_map(|i| i.parse().ok())
+        .collect();
 
     let anchor_ids: HashSet<&str> = sub.anchors.iter().map(|a| a.id.as_str()).collect();
     let part_ids: HashSet<&str> = sub.parts.iter().map(|p| p.id.as_str()).collect();
@@ -8160,6 +8186,9 @@ fn harvest_copy(
             attach_parent: None, // unseated: no host seat
             instance: Some(st_name.to_string()),
             curves: sp.curves.clone(),
+            names: std::iter::once((instance_id.to_string(), copy_index.clone()))
+                .chain(sp.names.iter().cloned())
+                .collect(),
             extra,
         });
     }

@@ -47,3 +47,6 @@ aitna-renders/
 # the showcase site (ide/site/build.mjs)
 ide/dist-site/
 ide/site/node_modules/
+
+# The store of a GIWRI run (`tools/ci/python-gate.toml`)
+.giwri/

@@ -101,6 +101,7 @@ _BASIS_SELECTORS = ("normal", "axis", "up", "right")
 # instance no longer holds the pose, and a `travel` joint has the keys `rail_turn` and
 # `rail_uneven`. MAJOR because an 8.x reader ignores the keys and rolls the carriage of a
 # turned copy wrongly, with no message. An 8.x wire IS a 9.0 wire under a new header.
+# An `Arc` in `path_pieces` can also be an ellipse (AF-306), whose speed is not constant.
 IR_MAJOR = 9
 IR_MINOR = 0   # 9.0: BREAKING — the travel rail of a copy, above.
 # 8.1: optional keys that change no picture: `density` of a material, `covers` of a finish, `breaks`.
@@ -242,8 +243,8 @@ class JointNode:
     drivers: Tuple[str, ...] = ()        # params that actuate this joint
     # travel: the rail's EXACT curve in WORLD space — an ordered list of geo
     # pieces (`Line` / `Arc` / `QuadBez` / `Cubic`), never a sampled polyline
-    # and never a declared sample count (wire 3.0). A reader that needs one
-    # agreed polyline takes the CANONICAL sampling of spec §3.7.1
+    # and never a declared sample count (wire 3.0). A pose reads this curve
+    # exactly (`curve.PathRead`). A reader that needs one agreed polyline takes the CANONICAL sampling of spec §3.7.1
     # (`curve.sample_pieces`).
     path_pieces: Optional[List[Any]] = None
     # travel: the rotation that the pose of an instance gave to the rail, nine numbers
