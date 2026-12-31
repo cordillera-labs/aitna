@@ -28,7 +28,7 @@
         {
           "area": 3.31350636,
           "area_fraction": 0.570320083,
-          "name": "aitna_finish",
+          "name": "dark_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -48,7 +48,7 @@
         {
           "area": 2.49640015,
           "area_fraction": 0.429679917,
-          "name": "aitna_finish.002",
+          "name": "checker_paint",
           "pbr": {
             "alpha": 1.0,
             "base_color": {

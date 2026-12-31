@@ -26,6 +26,7 @@
         "flow": 0.7,
         "flow_width": 0.12,
         "ior": null,
+        "label": "trace",
         "metallic": null,
         "mid": "m0",
         "name": null,

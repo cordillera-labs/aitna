@@ -8,7 +8,7 @@
         {
           "area": 0.103638475,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "hardware",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 2.48494576,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "cast_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -58,7 +58,7 @@
         {
           "area": 0.128160003,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "cast_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

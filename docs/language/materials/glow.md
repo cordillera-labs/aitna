@@ -37,7 +37,7 @@ animate blink pingpong period: 1.2
 ```
 
 **A GLB cannot carry it.** The export keeps the value at rest and reports `W-ANIM-MATERIAL`. In a game engine,
-change the emission from a script: give the material a `name:`, so that the script finds it.
+change the emission from a script: put the material in a `let`, and the script finds it by that name.
 
 ## A band of light that travels
 

@@ -8,7 +8,7 @@
         {
           "area": 0.093237396,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "bolt_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 1.06159788,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "collar_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -58,7 +58,7 @@
         {
           "area": 0.125424019,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "fin_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

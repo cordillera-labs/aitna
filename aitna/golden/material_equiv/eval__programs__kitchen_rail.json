@@ -28,7 +28,7 @@
         {
           "area": 0.0,
           "area_fraction": 0.0,
-          "name": "aitna_finish",
+          "name": "stainless_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -48,7 +48,7 @@
         {
           "area": 0.0145079277,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "brushed_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -104,7 +104,7 @@
         {
           "area": 0.0,
           "area_fraction": 0.0,
-          "name": "aitna_finish",
+          "name": "stainless_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -124,7 +124,7 @@
         {
           "area": 0.00700084506,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "brushed_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -180,7 +180,7 @@
         {
           "area": 0.0,
           "area_fraction": 0.0,
-          "name": "aitna_finish",
+          "name": "stainless_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -200,7 +200,7 @@
         {
           "area": 0.0310183546,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "brushed_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -236,7 +236,7 @@
         {
           "area": 0.096351645,
           "area_fraction": 1.0,
-          "name": "aitna_finish.003",
+          "name": "brushed_copper",
           "pbr": {
             "alpha": 1.0,
             "base_color": {

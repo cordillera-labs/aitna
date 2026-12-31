@@ -102,7 +102,7 @@
         {
           "area": 0.0205200003,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "m_checker",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -141,7 +141,7 @@
         {
           "area": 0.0205200003,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "m_dots",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -180,7 +180,7 @@
         {
           "area": 0.0205200003,
           "area_fraction": 1.0,
-          "name": "aitna_finish.004",
+          "name": "m_grad",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -219,7 +219,7 @@
         {
           "area": 0.0205199962,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "m_grid",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -294,7 +294,7 @@
         {
           "area": 0.0205200003,
           "area_fraction": 1.0,
-          "name": "aitna_finish.003",
+          "name": "m_noise",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -358,7 +358,7 @@
         {
           "area": 0.0205199962,
           "area_fraction": 1.0,
-          "name": "aitna_finish.005",
+          "name": "m_voro",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -397,7 +397,7 @@
         {
           "area": 0.0205200003,
           "area_fraction": 1.0,
-          "name": "aitna_finish.006",
+          "name": "m_wave",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
