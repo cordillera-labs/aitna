@@ -69,7 +69,10 @@ geometry's arc-length U.
   - **`character` moves the whole design**, from round and calm to swept and sharp: the taper of the hull,
     the corners, the plan of the wing, the nose, the crest, the tail and the rake of the panel lines.
   - **The stripes are geometry.** The plating is cut into colour regions, so a stripe crosses the panel lines
-    with a sharp edge. A fresh ship holds no texture. `condition` adds chips, stains, rust and soot.
+    with a sharp edge. `condition` adds chips, stains, rust and soot.
+  - **The marks are decals**, drawn as flat shapes in the source, with no image file. `number` gives the hull
+    number, and it reads from left to right on both sides. `squadron` picks one of five badges, or none, and changes paint alone. The marks
+    take the colour with the most contrast in each livery, and they chip with the paint.
   - **Named choices:** three masts and three turrets share two ports, and `tip_fold` picks how the wings rest in
     space. With `tips_meet` the tips lean in to an arch and stop 15 cm apart. With `on_hull` they fold over and lie on the
     back of the ship. The clip follows the choice. One exported file holds one choice.

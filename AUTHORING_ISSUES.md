@@ -8981,3 +8981,52 @@ one is this.
 grain, against R13 and R18, would change 25. Without a change of the law, Blender still needs a repair: it holds one point of the texture space for each vertex, so a
 face between two spaces is stretched.
 
+## AF-463 — a mark vanishes from a turned part that a boolean trims, with no message
+
+**Kind:** a silent error · Rust kernel; the reference is not tested · found with the marks of the strike craft (2026-12-31)
+
+**STATUS — OPEN, untriaged.**
+
+```aitna
+a = shape {
+  # a wedge that is turned until its top is level
+  part p = (polygon([(0, 0), (2, 0), (2, 0.2), (0, 0.3)]) |> extrude(1) |> rotx(0.25◌) |> roty(-atan2(0.05, 1), about: origin)) ∩ box((0.3, -0.9, -1), (1.9, -0.1, 1))
+  surface top = planar(normal: (0, 0, 1)) on p
+  surface m = quad(0.3, 0.3) on top @ center
+  finish p with: material(base_colour: (0.2, 0.4, 0.2))
+  finish m with: material(base_colour: (0.8, 0.02, 0.02))
+}
+```
+
+`check` gives no diagnostic, the export succeeds, and the GLB has no mark. With `0.2997` in place of the last `1` of the box,
+which is just above the real top, the mark is there.
+
+**The cause.** `planar_on_solid` (`chart.rs`) puts the plane of the face at the side of the box round the part. That box is an estimate: it
+turns the box of the wedge and not the wedge, so it is 0.1 too high here. `select::on_plane` then finds no triangle near the plane. A smaller
+error moves the mark from its place, or drops it from some of the triangles.
+
+**Proposed fix.** Take the plane and the extent from the real vertices of the part. Until then, a mark that paints no triangle must be a warning.
+
+## AF-474 — a `∪` with an empty shape loses the sort, and the mark vanishes
+
+**Kind:** a silent error in a layout, an export error in the other form · Rust kernel; the reference is not tested · found with the marks of
+the strike craft (2026-12-31)
+
+**STATUS — OPEN, untriaged.**
+
+```aitna
+fn some(n: Scalar): Surface = weld(map(count: floor(n)) of { i: index -> disc(0.3) })
+a = shape {
+  part p = box((-0.05, 0, 0), (0.05, 6, 2))
+  surface s = planar(normal: (1, 0, 0)) on p
+  surface m = linear(count: 1, offset: 0.1) on s of { some(0) ∪ disc(0.2) }      # no mark in the GLB, and no message
+  finish m with: material(base_colour: (0.8, 0.02, 0.02))
+}
+```
+
+`surface m = (some(0) ∪ disc(0.2)) on s @ center` passes `check` too, and the export stops with "`… on …` has no meaning in this
+position". `disc(0.2) ∖ some(0)` is correct, and so is the union when `some` has one copy. A `let empty: Surface = …` in the body of
+the shape repairs it, and a `let` in the body of a `fn` does not.
+
+**Proposed fix.** An empty `weld` has the sort that its place asks for, so `∅ ∪ x = x`. A layout of a shape that is no flat shape must
+be an error, as in the other form.
