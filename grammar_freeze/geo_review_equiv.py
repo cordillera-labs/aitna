@@ -341,11 +341,6 @@ DIVERGENCE_REASONS = {
         "touch, which is what the source denotes. Measured on `strike_craft` "
         "(2026-12-30): the diagonals of a panel of `cores` are up to 0.01076 "
         "apart, and the reference reads overlaps of 0.00923, 0.00333 and 0.00243.",
-    "rest-pose-clash":
-        "the reference compares the pose at rest with the parts as drawn and "
-        "reports the pair; the port says that the tier does not sweep and reports "
-        "nothing. Not diagnosed: AF-486. The golden was old on `main` until "
-        "2026-12-31, so the gate did not see it.",
     "near-tie":
         "the two kernels place one deciding feature within a few parts in 1e9 "
         "of a threshold, and the rule is an ALL or an ANY quantifier over "
@@ -502,8 +497,6 @@ _KNOWN_STANDARD: dict[tuple[str, str, tuple[str, ...]], str] = {
 # `W-OVERLAP` pin listed once for both rungs would fail the standard gate the
 # day it was written. `configure_tier` therefore hands each rung its own table.
 _KNOWN_ANIMATION_ONLY: dict[tuple[str, str, tuple[str, ...]], str] = {
-    ('aitna/eval/programs/chain_probe.aitna', 'W-CLASH', ('spine__1__bar', 'spine__2__bar')):
-        'rest-pose-clash',
     # 2026-10-22: the `conveyor_curved` cleat pins (`W-EMPTY` in both rungs,
     # `I-HIDDEN` here), the `tower_crane` `W-FLOAT` on `base_static` and the
     # `tower_crane` `I-HIDDEN` on `beacon_housing` left the tables. The weld
