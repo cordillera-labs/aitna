@@ -1339,16 +1339,17 @@ fn assemble(
     // `material_once` is the clip of the `once` channels.
     if report.pointer_channels > 0 {
         for mc in mat_clips {
-            let key = if mc.once {
-                "material_once_clip"
-            } else {
-                "material_clip"
-            };
-            review["target"][key] = serde_json::json!({
+            let row = serde_json::json!({
                 "channels": mc.channels,
                 "duration": mc.duration,
                 "keys": mc.times.len(),
             });
+            match (&mc.clip, mc.once) {
+                // it is a part of the animation of that clip
+                (Some(name), _) => review["target"]["material_clips"][name] = row,
+                (None, true) => review["target"]["material_once_clip"] = row,
+                (None, false) => review["target"]["material_clip"] = row,
+            }
         }
     }
     // A `--clip` note — an unknown channel, an empty clip, a channel in no clip
@@ -1394,7 +1395,8 @@ fn assemble(
             // animation by name, so the names and what each one drives are the
             // facts it needs. `animation` above stays the first clip's, so a
             // reader of the single-loop envelope sees no change.
-            if named_clips || animated.len() > 1 {
+            let own = |c: &&GltfClip| !["loop", "once"].contains(&c.name.as_str());
+            if named_clips || animated.len() > 1 || animated.iter().any(own) {
                 review["animation"]["clips"] = serde_json::json!(animated
                     .iter()
                     .map(|c| serde_json::json!({
@@ -1430,7 +1432,16 @@ fn assemble(
         // Advisories a consumer should see: a declared channel that never moves,
         // and the two channel kinds glTF core cannot carry at all. They are
         // ASSET-level, so the first clip carries them for the whole bake.
-        notes.extend(c.advisories.iter().map(
+        // a target that reads material motion can hold a clip that moves no node
+        let painted = |a: &str| {
+            let has = |m: &&MaterialClip| m.clip.as_deref() == Some(a);
+            report.pointer_channels > 0 && mat_clips.iter().any(|m| has(&m))
+        };
+        let told = c
+            .advisories
+            .iter()
+            .filter(|a| a.code != "W-ANIM-CLIP" || !painted(&a.channel));
+        notes.extend(told.map(
             |a| serde_json::json!({"code": a.code, "channel": a.channel, "message": a.message}),
         ));
         let limited = clips.iter().filter_map(|c| c.limited.as_ref());
@@ -5976,20 +5987,47 @@ fn write_material_animation(
         }
     }
     buf.flush(doc);
+    report.pointer_channels += channels.len();
+    // The lines of one `clip` are one animation, whatever they move.
+    let all = doc["animations"].as_array_mut().into_iter().flatten();
+    let same = mc
+        .clip
+        .as_ref()
+        .and_then(|c| all.into_iter().find(|a| a["name"] == **c));
+    if let Some(anim) = same {
+        let first = anim["samplers"].as_array().map_or(0, Vec::len);
+        for c in &mut channels {
+            c["sampler"] = (first + c["sampler"].as_u64().unwrap_or(0) as usize).into();
+        }
+        for (key, new) in [("samplers", samplers), ("channels", channels)] {
+            if let Some(list) = anim[key].as_array_mut() {
+                list.extend(new);
+            }
+        }
+        declare_pointers(report, uses_transform);
+        return;
+    }
     let mut anim = serde_json::json!({
-        "name": if mc.once { MATERIAL_ONCE } else { "material" },
+        "name": match &mc.clip {
+            Some(name) => name,
+            None if mc.once => MATERIAL_ONCE,
+            None => "material",
+        },
         "samplers": samplers,
         "channels": channels,
     });
     if mc.once {
         mark_once(&mut anim);
-        report.material_once = true;
+        report.material_once |= mc.clip.is_none();
     }
     match doc["animations"].as_array_mut() {
         Some(a) => a.push(anim),
         None => doc["animations"] = serde_json::json!([anim]),
     }
-    report.pointer_channels += channels.len();
+    declare_pointers(report, uses_transform);
+}
+
+fn declare_pointers(report: &mut ExportReport, uses_transform: bool) {
     let mut declare = |e: &str| {
         if !report.extensions.iter().any(|x| x == e) {
             report.extensions.push(e.into());

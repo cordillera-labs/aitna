@@ -1335,6 +1335,16 @@ CLASH_SWING = """t = shape {{
   joint sweep = hinge arm to:hip.normal -> a = swing
   animate swing loop
 }}"""
+# two arms that meet only when both are out (`clash.rs::two_clips_never_play_together`)
+CLASH_ARMS = """
+t = shape {
+  part left = box((-0.12, 0, 0), (-0.06, 0.05, 0.05))
+  part right = box((0.06, 0, 0), (0.12, 0.05, 0.05))
+  joint l = slide left to: (segment((0, 0, 0), (0.1, 0, 0))) -> a: ratio in 0..1 rest: 0
+  joint r = slide right to: (segment((0, 0, 0), (-0.1, 0, 0))) -> b: ratio in 0..1 rest: 0
+  LINES
+}
+"""
 CLASH_SLIDER = """
 t = shape {
   param run: ratio in 0..1 = 0
@@ -1752,6 +1762,19 @@ def test_clash_baseline():
           CLASH_SEATED.format(h=0.16, z=0.08), "animation", present=("W-CLASH",))
     check("motion clash: a round wheel that turns in its beam is silent",
           CLASH_WHEEL, "mechanism", absent=("W-CLASH",))
+    for name, lines, tier, hits in (
+            ("two lines outside the clips play together",
+             "animate l once period: 2\n  animate r once period: 2", "animation", True),
+            ("two clips never play together",
+             "clip a = { animate l once period: 2 }\n  clip b = { animate r once period: 2 }", "animation", False),
+            ("each axis is free at the mechanism tier",
+             "clip a = { animate l once period: 2 }\n  clip b = { animate r once period: 2 }", "mechanism", True),
+            ("a loop outside runs under a clip, also while the clip holds its end",
+             "clip a = { animate l once period: 0.1 }\n  animate r loop period: 4", "animation", True),
+            ("a `once` line outside does not run under a clip",
+             "clip a = { animate l once period: 2 }\n  animate r once period: 2", "animation", False)):
+        check(f"motion clash: {name}", CLASH_ARMS.replace("LINES", lines), tier,
+              **{"present" if hits else "absent": ("W-CLASH",)})
     check("motion clash: a channel of 12 cycles is not held still",
           CLASH_FAST, "animation", present=("W-CLASH",))
     check("motion clash: a size moves the meshes with the joint",

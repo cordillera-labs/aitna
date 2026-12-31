@@ -7,6 +7,13 @@ debt we are carrying on purpose, with the reason and the eventual exit.
 
 ---
 
+## Two instances of a shape cannot each have a clip that moves a `param` of it
+
+`left = gripper()` and `right = gripper()`, where `clip grab = { animate close … }` moves a param: `E-ANIM`. A clock is a value that a
+compile takes by the name of the SHAPE, `gripper.close`, so it has one value for both. The author gives each gripper a param of the host.
+**Exit:** a clock with the path of its instance, `left::gripper.close`. The Rust compile knows the name of the instance at the call. The
+Python evaluator does not: it evaluates a part to a value, and gives it the name later. A `let` can also hold one value for two parts.
+
 ## Named choices: the instance records leave out the pick
 
 An instance record (`spec/aitna_asset_ir.md`, "Instance-context records") lists the arguments of the call.
@@ -1765,6 +1772,9 @@ rigmath golden pins pose math, not durations. The constant reaches real
 seconds only in the two export bakers (`aitna/bpy/export.py`,
 `anim.rs::build_glb`), whose emitted glTF durations no committed golden
 grades. A wrong periodless duration ships silently.
+
+**Half closed 2026-12-31:** `rust/aitna-wasm/tests/named_clips.rs` reads the key times and the duration of each animation from the GLB of
+the Rust writer, for `clip_probe`. The Blender writer (`aitna/bpy/export.py`) stays without a check.
 
 **Exit:** the Blender-baked GLB-layout tier of `anim_equiv` (specified in
 the P-anim-inst report and again at the named-clip landing) grades emitted

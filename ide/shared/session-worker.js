@@ -4,6 +4,8 @@
  * `src/view/viewer-worker.js` give it their own wasm bundle. The header of the first lists the
  * messages.
  */
+import { shownChannels } from "./clips.js";
+
 // The advisories of a review: the error of each part, and the notes of the realizer.
 function advisoriesOf(review) {
   const advisories = review.parts.filter((p) => p.error).map((p) => ({
@@ -289,7 +291,9 @@ export function serve(load, more = () => null) {
         self.postMessage({ id, ok: false, error: value.error });
         return;
       }
-      self.postMessage({ id, ok: true, value: withCopies(value) });
+      const shown = withCopies(value);
+      if (shown?.asset?.channels) shown.asset.channels = shownChannels(shown.asset);
+      self.postMessage({ id, ok: true, value: shown });
     } catch (e) {
       const text = (e && e.message) || String(e);
       // A trap stops the module in the middle of a call: its stack pointer and its borrows

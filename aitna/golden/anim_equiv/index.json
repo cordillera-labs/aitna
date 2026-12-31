@@ -15,6 +15,7 @@
     "aitna/eval/programs/centrifuge.aitna",
     "aitna/eval/programs/chain_tentacle.aitna",
     "aitna/eval/programs/channel_probe.aitna",
+    "aitna/eval/programs/clip_probe.aitna",
     "aitna/eval/programs/console.aitna",
     "aitna/eval/programs/conveyor_curved.aitna",
     "aitna/eval/programs/conveyor_straight.aitna",

@@ -174,13 +174,6 @@ single-token confirm. (An operator glyph MUST be Unicode class Sm, not Lo: the
 syllabics ᗌ/ᐈ were rejected as Lo + XID_Start — they'd collide with the identifier
 class; `⧐`/`▷` are Sm with no conflict.)
 
-## `clip` language construct — deferred (spelling recorded)
-
-Named animation clips are exported today via CLI flags (`--clip walk=stride,scan`).
-A first-class language `clip` construct is deferred; 4 cold blind-author probes were
-unanimous on the spelling `clip walk: gait, bob`, recorded here so the design isn't
-re-derived when it's picked up.
-
 ## Auto `uv:chart` default — deferred
 
 Geometry-following texture UVs (`uv:chart`) are an explicit opt-in today. Making

@@ -187,7 +187,7 @@ def canon_ast_stmt(s):
     if T == 'WhereStmt':  return ('where', canon_ast(s.expr))
     if T == 'AnimateStmt':
         return ('animate', s.name, _dom_a(s.domain), s.mode or None,
-                _opt_a(s.period), _opt_a(s.rate), _opt_a(s.ease))
+                _opt_a(s.period), _opt_a(s.rate), _opt_a(s.ease), s.clip or None)
     if T == 'PartStmt':   return ('part', s.name, canon_ast(s.expr))
     if T == 'AnchorStmt': return ('anchor', s.name, canon_ast(s.expr))
     if T == 'SurfaceStmt':return ('surface', s.name, canon_ast(s.expr))
@@ -244,7 +244,8 @@ def canon_peg_stmt(t):
     if tag == 'param':  return ('param', t[1], t[2] and kind_name(t[2]) or None, _dom_p(t[3]), _opt_p(t[4]))
     if tag == 'where':  return ('where', canon_peg(t[1]))
     if tag == 'animate':
-        return ('animate', t[1], _dom_p(t[2]), t[3], _opt_p(t[4]), _opt_p(t[5]), _opt_p(t[6]))
+        return ('animate', t[1], _dom_p(t[2]), t[3], _opt_p(t[4]), _opt_p(t[5]),
+                _opt_p(t[6]), t[7] if len(t) > 7 else None)
     if tag == 'part':   return ('part', t[1], canon_peg(t[2]))
     if tag == 'anchor': return ('anchor', t[1], canon_peg(t[2]))
     if tag == 'surface':return ('surface', t[1], canon_peg(t[2]))

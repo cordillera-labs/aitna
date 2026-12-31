@@ -219,6 +219,7 @@ from grammar_freeze.mesh_equiv import (   # noqa: E402
     REPO, TARGET_GLOBS, graded_root, target_files, slug_of, _write_json,
 )
 
+from aitna import clips as CL
 from aitna import ast as A                      # noqa: E402
 from aitna import picks, rigmath                 # noqa: E402
 from aitna.parser_postfreeze import parse        # noqa: E402
@@ -298,7 +299,8 @@ def _resolve_channels_pure(sd, rig_names, requested, nodes, base_dir):
               for a in E.assembly_animations(sd, {}, nodes, base_dir)
               if a["name"] not in seen]
     clocks = E.clock_channels(sd, nodes, base_dir)
-    chans += list({c[0]: (c[0], c[1]) for b in clocks for c in b}.values())
+    chans += list({CL.key(c): (c[0], c[1]) for b in clocks for c in b}.values())
+    chans = CL.view(chans)               # one record has one line for a joint
     if requested:
         chans = [c for c in chans if c[0] == requested]
         if not chans:
@@ -326,9 +328,9 @@ def _resolve_channels_pure(sd, rig_names, requested, nodes, base_dir):
             material.append((name, meta))
         elif not E.is_clock(name):
             geom.append((name, meta))
-    left = {name for name, _ in chans}
+    left = set(map(CL.key, chans))
     for own, more in zip((coupled, material, geom), clocks):
-        own += [c for c in more if c[0] in left]
+        own += [c for c in more if CL.key(c) in left]
     return joint_keyed, coupled, material, geom
 
 
