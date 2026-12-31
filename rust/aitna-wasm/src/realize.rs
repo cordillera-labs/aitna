@@ -743,6 +743,11 @@ fn export_meshes(
     body: &[aitna_core::ast::Stmt],
     at: &Fineness<'_>,
 ) -> (ExportDetail, Vec<Option<Result<Option<Shaded>, String>>>) {
+    // The bundle of `<aitna-view>` makes `standard` only. The comparison needs the review, which is
+    // 70 kB of that bundle (brotli).
+    if cfg!(not(feature = "editor")) {
+        return Default::default();
+    }
     let Some(plain) = Plain::of(ir, at.quality) else {
         return Default::default();
     };
