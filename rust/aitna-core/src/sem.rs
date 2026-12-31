@@ -704,6 +704,8 @@ struct Sem {
     /// `fn_params`) — the port of `checker.py::_top_fns` / `_block_fns` /
     /// `_block_lets`.
     top_fns: HashMap<String, FnSig>,
+    /// `units::declared_kind` of each `let` and `fn` of the file.
+    top_kinds: HashMap<String, Option<String>>,
     block_fns: Vec<HashMap<String, FnSig>>,
     block_lets: Vec<HashMap<String, Expr>>,
     /// The source spans of the easing-word `Name`s at an Ease position of the
@@ -828,6 +830,7 @@ impl Sem {
             top_lets: HashMap::new(),
             top_fn_bodies: HashMap::new(),
             top_fns: HashMap::new(),
+            top_kinds: HashMap::new(),
             block_fns: Vec::new(),
             block_lets: Vec::new(),
             ease_words: HashSet::new(),
@@ -1197,12 +1200,29 @@ impl Sem {
         }
     }
 
+    fn errors(&self) -> usize {
+        self.diags.iter().filter(|d| d.code.starts_with("E-")).count()
+    }
+
+    /// `units::declared_kind` of a name of this file, or of an imported one.
+    fn outside_kind(&self, alias: Option<&str>, name: &str) -> Option<Option<String>> {
+        match alias {
+            None => self.top_kinds.get(name).cloned(),
+            Some(a) => units::declared_kind(&self.module_defs.get(a)?.nodes, name),
+        }
+    }
+
     /// The two-pass driver (`checker.py` `run`, 611-670). Pass 1 pre-binds every
     /// top-level fn/let/shape/import so references resolve regardless of order;
     /// pass 2 checks each statement, re-binding lets with their inferred type.
     fn run(&mut self, stmts: &[Stmt]) {
         let _t = crate::timings::span(crate::timings::Stage::Check);
         for st in stmts {
+            if let StmtKind::Let { name, .. } | StmtKind::Fn { name, .. } = &st.kind {
+                if let Some(kind) = units::declared_kind(stmts, name) {
+                    self.top_kinds.insert(name.clone(), kind);
+                }
+            }
             match &st.kind {
                 StmtKind::Let { name, value, .. } => {
                     self.top_lets.insert(name.clone(), value.clone());
@@ -4633,7 +4653,10 @@ dom.span,
                 // off `crate::units`, not a local re-derivation.
                 let k = dof_kind
                     .clone()
-                    .or_else(|| units::dof_expr_kind(body, dof_expr, 0));
+                    .or_else(|| {
+                        let outside: units::Outside = &|a, n| self.outside_kind(a, n);
+                        units::dof_expr_kind(body, dof_expr, units::Names { outside, turns: true }, 0)
+                    });
                 if let Some(k) = &k {
                     if k == "distance" || k == "length" {
                         self.err(
@@ -4651,7 +4674,16 @@ dom.span,
             if jkind != "slide" && jkind != "travel" {
                 continue;
             }
-            let (units, kind) = units::decide_units(jkind, dof_kind.as_deref(), dof_expr, body);
+            if dof_kind.as_deref().is_some_and(|k| param_kind_sort_opt(k).is_none()) {
+                continue; // an error of its own (`check_joint`)
+            }
+            let (units, kind) = units::decide_units(
+                jkind,
+                dof_kind.as_deref(),
+                dof_expr,
+                body,
+                &|a, n| self.outside_kind(a, n),
+            );
             match kind {
                 None => {
                     let default = if units == "absolute" {
@@ -4861,7 +4893,7 @@ dom.span,
 
     /// The type of a param. A choice of whole numbers is whole too.
     fn param_type(&self, kind: Option<&str>, domain: Option<&Domain>) -> Type {
-        let sort = kind.map_or(SCALAR, param_kind_sort);
+        let sort = kind.map_or(SCALAR, |k| param_kind_sort_opt(k).unwrap_or(ANY));
         let whole = match domain {
             Some(Domain::Choice(items)) if sort == SCALAR => {
                 items.iter().all(|x| self.plain_number(x, 0).is_some_and(|v| v.fract() == 0.0))
@@ -5421,6 +5453,7 @@ dom.span,
                 self.bind(name, "let", Self::mint_let_sort(&ann, ty));
             }
             StmtKind::Named { tag, name, value } => {
+                let before = self.errors();
                 let ty = self.infer(value);
                 // `check_member` (2076/2082): an anchor/surface member must denote
                 // an anchorable / surface-region sort → else E-SORT.
@@ -5460,6 +5493,12 @@ dom.span,
                         }
                     }
                     NamedTag::Part => {
+                        let is_list = matches!(value.kind, ExprKind::List(_));
+                        let msg = crate::signatures::part_error(name, &ty, is_list);
+                        // one mistake, one message
+                        if let Some(msg) = msg.filter(|_| self.errors() == before) {
+                            self.err("E-SORT", msg);
+                        }
                         if ty.has(crate::types::CHARTED) {
                             self.err(
                                 "E-CAP",
@@ -7536,6 +7575,23 @@ m.span,
                 }
             }
         } else if has_param {
+            if let Some(Dof::Param { name: dof_name, kind: Some(k), .. }) = dof {
+                if kind != "travel" && param_kind_sort_opt(k).is_none() {
+                    self.err(
+                        "E-SORT",
+                        format!(
+                            "joint '{name}': unknown kind '{k}' of the DOF '{dof_name}' \
+                             (angle/ratio/distance/length) (§10)"
+                        ),
+                    );
+                }
+            }
+            if let Some(Dof::Param { domain: Some(Domain::Choice(_)), .. }) = dof {
+                self.err(
+                    "E-SORT",
+                    format!("joint '{name}': DOF domain must be a range (`lo..hi`), got a choice"),
+                );
+            }
             // the DOF domain must be a Range (3480).
             if let Some(Dof::Param { domain: Some(Domain::Range(e)), .. }) = dof {
                 let dt = self.infer(e);
@@ -10527,6 +10583,12 @@ m.span,
                     t(SURFACE, &[ONESIDED, EDGES])
                 } else if ts.len() >= 2 && ts.iter().all(|x| x.sort == SURFACE) {
                     t(SOLID, &[EDGES])
+                } else if ts.iter().any(|x| x.sort == ANY || x.sort == crate::types::EMPTY)
+                    && !ts.iter().any(|x| x.sort == PATH)
+                {
+                    // a section with no known sort: a Path would give a Surface, and a
+                    // filled region a Solid, so the result is unknown too (AF-361)
+                    Type::new(ANY)
                 } else {
                     t(SURFACE, &[ONESIDED, EDGES])
                 }
@@ -13070,7 +13132,7 @@ fn shape_ref(node: &Expr) -> Option<(Option<String>, String)> {
 /// own fallback) since Rust's Dof/Param nodes don't carry a choice set.
 /// The `kind_name` words, exactly as `checker.PARAM_KINDS` holds them (all
 /// lowercase). Used to decide whether a spelling needs case normalization.
-const PARAM_KIND_WORDS: &[&str] = &[
+pub(crate) const PARAM_KIND_WORDS: &[&str] = &[
     "angle", "distance", "length", "count", "index", "scale", "ratio", "bool", "choice",
 ];
 
@@ -13137,7 +13199,7 @@ fn ann_sort(ann: &str) -> Option<&'static str> {
         "group" => GROUP,
         "shape" => "Shape",
         "vec3" | "vec2" | "vec" => VEC,
-        "float" | "int" => SCALAR,
+        "scalar" | "float" | "int" => SCALAR,
         "bool" => BOOL,
         "anchor" => ANCHORV,
         "ease" => EASE,
@@ -17904,7 +17966,7 @@ mod tests {
         // a typed-but-railless kind (`velocity` is not ratio/distance/length).
         let src = "s = shape {\n  part b = cyl(1, 2)\n  \
                    anchor pin = segment((0,0,0), (1,0,0))\n  \
-                   joint sw = slide b to:pin -> t: velocity in 0..1\n}";
+                   joint sw = slide b to:pin -> t: angle in 0..1\n}";
         assert_eq!(wdofunits(src), vec!["W-DOF-UNITS"]);
     }
 

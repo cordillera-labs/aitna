@@ -1848,7 +1848,7 @@ The place of the mark, `@ (u, v)`, does not depend on the turn (`evaluator._mark
 |---|---|---|---|---|
 | `let x [: T] = e` | any | no | `let` | RHS sort must match `: T` if given |
 | `fn f(a:T,…): R = e` | — | no | `fn` | every param annotated, and `a: T = d` gives a default (§4.3); body : `R`. `e` is an expr OR a block `{ (let\|fn)* result e' }` — locals then `result <expr>`; shape-level stmts (`part`/`emit`/`anchor`/`surface`/`joint`/`attach`) are rejected inside (a fn denotes a value, not a node — emit stays shape-scoped). `result` is reserved only inside a block body. Closures share the same block grammar. |
-| `part x = e` | any geometry sort or `Group` | **yes** | `part` | identity node |
+| `part x = e` | a Solid, a Surface, or a `Group` of them; each other known sort is E-SORT, but a Path is W-PATH-PART and a FrameSet W-FRAMESET-PART | **yes** | `part` | identity node |
 | `param x: K in D = v` | — | no | `param` | `K` a param kind; `D` a domain; `v ∈ D` |
 | `param x: S in <o₁, …> = oₖ` | — | no | `param` | a pick: `S ∈ {Material, Vec3, Solid, Shape}`, each `oᵢ : S` (§4.2) |
 | `where pred` | `Bool` | no | — | pred over params/lets only |
@@ -2038,8 +2038,11 @@ The kind is read from the DOF annotation (independent form), else inferred from
 the coupled expression's numeric-kind arithmetic (a bare driver param carries its
 kind; unitless literals coerce, so `drive + 0.02` stays ratio; ratio × distance
 is a distance; distance / distance is a ratio; a count times a number is a plain
-number, §3.4; anything opaque — fn calls, mixed
-kinds — is undecidable). The decider is SINGLE-SOURCED (`aitna.units`), consumed
+number, §3.4). An annotation of a `let` and the result kind of a `fn` are read too, in the shape, in the
+file and in an import: `-> s = reach(drive)` with `fn reach(a: ratio): length`. The case of a kind has no
+meaning there. Anything opaque — a `fn` with no result kind, mixed kinds — is undecidable. On a `hinge`, a
+length over a plain number is undecidable too, because the number can be a radius (`-> a = rope / 0.03`);
+each other `distance` or `length` there is E-DOF. The decider is SINGLE-SOURCED (`aitna.units`), consumed
 by both the checker's W-DOF-UNITS and the evaluator, so the warning and the
 behavior cannot disagree. Scaling happens at the joint-row source (fraction
 slides multiply by |axis|; absolute travels divide by arc length), so

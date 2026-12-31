@@ -6714,6 +6714,8 @@ gives a number to such a param.
 `let tan: Colour = (1, 0.5, 0)` passed, and the value had no check of its sort. `E-SORT` now names the nearest sort. `Colour` gives `Vec3`,
 because the language has no such sort today. A new sort makes its name legal at that time.
 
+The kind of a `param` and the kind of the DOF of a joint follow the same rule (AF-457): `-> s: wibble in 0..1` is `E-SORT`.
+
 ## No file with a value that is no number (2026-12-30)
 
 The export has one guard at its end: each float of an accessor and each number of the JSON chunk is a number that a 32-bit float
@@ -6733,6 +6735,17 @@ the cases that they know, because there the message names the expression.
 - **A bad exponent is an error of the lexer,** with the text of the correct form. `1e` was a number and a name before, and no program
   could have the two side by side, so no accepted program changes its meaning.
 - **What we write does not change.** A slider and an edit write the digits as before.
+
+## A `part` is geometry (RULED 2026-12-31)
+
+`part b = 2`, `part b = steel`, `part b = point((0, 0, 1))` and `part b = [cube(1), sphere(1)]` are `E-SORT`. Before, both checkers
+accepted them, and only the export stopped.
+
+- **What stays legal.** A Solid, a Surface, a group of them, `empty`, and a value whose sort the checker does not know. No program of
+  the corpus gets the error.
+- **A Path and a FrameSet keep their warnings.** `W-PATH-PART` and `W-FRAMESET-PART` name the repair already.
+- **One mistake has one message.** A part whose value has an error of its own gets no second one.
+- `surface` and `finish` with a group of numbers stay with `agent-plans/2026-08-16-value-returning-map.md`.
 
 ## An export merges the copies inside a named part (RULED 2026-12-31)
 

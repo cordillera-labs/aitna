@@ -523,6 +523,11 @@ class Env:
                 path=root.source_path or "")
         return root._tex
 
+    def outside_kind(self, alias, name: str):
+        """`units.declared_kind` of a name of the file of this shape, or of an imported one."""
+        menv = self.outer if alias is None else self._find_module(alias)
+        return None if menv is None else _units.declared_kind(menv.nodes, name)
+
     def _find_module(self, alias: str) -> "Env":
         if alias in self.modules:
             return self.modules[alias]
@@ -7457,7 +7462,7 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
         # The domain takes it below, and so does the range of an `animate` line.
         dof_units, dof_scale = None, 1.0
         if st.jkind in ("slide", "travel"):
-            dof_units, _ = _units.decide_units(st.jkind, st.dof_kind, st.dof_expr, sd)
+            dof_units, _ = _units.decide_units(st.jkind, st.dof_kind, st.dof_expr, sd, env.outside_kind)
             if st.jkind == "slide" and dof_units == "fraction":
                 # as the Rust kernel adds: `sum` of floats is compensated since Python 3.12
                 alen = math.sqrt(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2])

@@ -370,7 +370,7 @@ class CheckResult:
 ANN_SORT = {
     "Solid": SOLID, "Surface": SURFACE, "Path": PATH, "Point": POINT,
     "Frame": FRAME, "FrameSet": FRAMESET, "Group": GROUP, "Shape": "Shape",
-    "Vec3": VEC, "Vec2": VEC, "Vec": VEC, "Float": SCALAR, "Int": SCALAR,
+    "Vec3": VEC, "Vec2": VEC, "Vec": VEC, "Scalar": SCALAR, "Float": SCALAR, "Int": SCALAR,
     "Bool": BOOL, "Anchor": "Anchor", "Ease": EASE,
     "Material": MATERIAL, "Texture": TEXTURE, "String": STRING,
     "Distance": DISTANCE, "Angle": ANGLE, "Scale": SCALE, "Ratio": RATIO,
@@ -1499,7 +1499,7 @@ class Checker:
             if isinstance(st, A.JointStmt) and getattr(st, "dof_name", None):
                 self._flag_binding_shadows(st.dof_name, st, "joint DOF")
             if isinstance(st, A.ParamStmt):
-                self.bind(st.name, "param", T(PARAM_KIND_SORT.get(st.kind, SCALAR)))
+                self.bind(st.name, "param", T(PARAM_KIND_SORT.get(self._param_kind_key(st.kind), "Any")))
             elif isinstance(st, A.LetStmt):
                 self.bind(st.name, "let", ANY)
             elif isinstance(st, A.FnStmt):
@@ -1845,6 +1845,11 @@ class Checker:
 
     # ---- style rules (S-*): opt-in, per rule; grounded in DESIGN.md + §16 ----
 
+    def _outside_kind(self, alias, name: str):
+        """`units.declared_kind` of a name of this file, or of an imported one."""
+        mod = None if alias is None else self.module_defs.get(alias)
+        return _units.declared_kind(self._nodes if alias is None else mod.nodes if mod else (), name)
+
     def check_dof_units(self, sd: A.ShapeDef):
         """W-DOF-UNITS — units-by-sort for slide/travel DOFs (opsem § joints):
         a `ratio` DOF is a FRACTION of its anchor rail/path (0→1 = the whole
@@ -1863,10 +1868,11 @@ class Checker:
                 # (fraction of a full turn, scaled ×τ by the evaluator) are BOTH valid.
                 # An ABSOLUTE TRANSLATION unit (`distance`/`length`) has no rotational
                 # meaning → a PROVEN conflict, a hard error. An un-provable kind
-                # (`unitless` constant `-> ride = 0`, a derived `sin(phase)*k`, an unset
+                # (`unitless` constant `-> ride = 0`, a derived `sin(phase)*k`, a length over
+                # a plain number, which can be a radius: `rope / 0.03`, an unset
                 # kind, or None) PASSES — only a proven conflict errors (§13.D), so the
                 # shipped coupled/animated hinges stay clean.
-                k = st.dof_kind or (_units.dof_expr_kind(sd, st.dof_expr)
+                k = st.dof_kind or (_units.dof_expr_kind(sd, st.dof_expr, self._outside_kind, turns=True)
                                     if st.dof_expr is not None else None)
                 if k in _units.ABS_KINDS:
                     self.err("E-DOF",
@@ -1877,7 +1883,10 @@ class Checker:
                 continue
             if st.jkind not in ("slide", "travel"):
                 continue
-            units, kind = _units.decide_units(st.jkind, st.dof_kind, st.dof_expr, sd)
+            if st.dof_kind and st.dof_kind not in PARAM_KINDS:
+                continue                    # an error of its own (`check_joint`)
+            units, kind = _units.decide_units(st.jkind, st.dof_kind, st.dof_expr, sd,
+                                             self._outside_kind)
             if kind is None:
                 self.err("W-DOF-UNITS",
                          f"can't tell whether this {st.jkind}'s DOF is a FRACTION of its "
@@ -3092,6 +3101,9 @@ class Checker:
                  f"silhouette → a shell); or `rotx` the profile into the XZ plane first.",
                  call)
 
+    def _errors(self) -> int:
+        return sum(d.code.startswith("E-") for d in self.diags)
+
     def check_member(self, st: A.Node):
         if isinstance(st, A.ParamStmt):
             self.check_param(st)
@@ -3108,8 +3120,12 @@ class Checker:
         elif isinstance(st, A.FnStmt):
             self.check_fn(st)
         elif isinstance(st, A.PartStmt):
+            before = self._errors()
             ty = self.infer(st.expr)
             self.scopes[-1][st.name] = ("part", ty)
+            msg = vocab.part_error(st.name, ty, isinstance(st.expr, A.ListLit))
+            if msg is not None and self._errors() == before:     # one mistake, one message
+                self.err("E-SORT", msg, st)
             if ty.has(CHARTED):
                 self.err("E-CAP",
                          f"part '{st.name}' is a charted mark — it lives in its host "
@@ -4445,7 +4461,7 @@ class Checker:
                 self.err("E-DELIM",
                          f"param '{st.name}' domain must be <a,b,c> (choice) or lo..hi "
                          f"(range) (§16)", st)
-        ptype = T(PARAM_KIND_SORT.get(st.kind, SCALAR))
+        ptype = T(PARAM_KIND_SORT.get(self._param_kind_key(st.kind), "Any"))
         if ptype.sort == SCALAR and isinstance(st.domain, A.ChoiceSet):
             picks = [self._plain_number(it) for it in st.domain.items]
             if None not in picks and all(float(v).is_integer() for v in picks):
@@ -5226,6 +5242,10 @@ class Checker:
             self.bind(st.dof_name, "dof", T(SCALAR))
         else:
             self.bind(st.dof_name, "dof", T(PARAM_KIND_SORT.get(st.dof_kind, SCALAR)))
+            if st.dof_kind and st.dof_kind not in PARAM_KINDS and st.jkind != "travel":
+                self.err("E-SORT",
+                         f"joint '{st.name}': unknown kind '{st.dof_kind}' of the DOF "
+                         f"'{st.dof_name}' (angle/ratio/distance/length) (§10)", st)
             # the DOF domain must be a RANGE (§3.6). Infer it so a non-range operand
             # (a vector, a bare scalar) OR illegal range arithmetic (`d + 1` — R+scalar)
             # is a loud E-SORT here, matching the param-domain path (without this the
@@ -8456,6 +8476,10 @@ class Checker:
                 # withheld (loft's face-mount chart isn't implemented → would check-pass
                 # then build-E-CAP); bevel/round/edges need only EDGES.
                 return T(SOLID, EDGES)
+            # a section with no known sort: a Path would give a Surface, and a filled region
+            # a Solid, so the result is unknown too (AF-361)
+            if any(x.sort in ("Any", EMPTY) for x in ts) and not any(x.sort == PATH for x in ts):
+                return ANY
             return T(SURFACE, ONESIDED, EDGES)
         if h == "bridge":
             # zero-DOF auto-face loft between two built SOLIDS (ROADMAP E2): picks each

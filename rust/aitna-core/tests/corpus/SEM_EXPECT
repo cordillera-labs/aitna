@@ -1,2 +1,6 @@
 eval__programs__dish_sensor_bowl.aitna E-CAP
+eval__programs__hexapod.aitna E-ARG,E-ARG,E-ARG,E-ARG,E-ARG,E-ARG
+eval__programs__iris_hatch.aitna E-ARG,E-ARG
 eval__programs__parts_drawer.aitna E-CALL
+gallery__inlaid_table.aitna E-ARG,E-ARG
+gallery__strike_craft.aitna E-ARG,E-ARG,E-ARG,E-ARG,E-ARG,E-ARG,E-ARG
