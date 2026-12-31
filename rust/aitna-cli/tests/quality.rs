@@ -66,9 +66,11 @@ fn each_quality_has_its_error_and_its_triangles() {
 
 #[test]
 fn a_part_that_a_quality_would_change_keeps_standard_and_the_report_says_why() {
-    // a shorter edge of a finer curve would make this round narrower
-    let round = export("eval/programs/spaceship_patrol.aitna", None, Some("high"));
-    assert!(round.said.contains("hull_body has the mesh of `standard`: an edge cut of it is"), "{}", round.said);
+    // a shorter edge of a finer curve would make the round of the rims narrower, beside the bar
+    let lever = "lever = shape {\n  let s = cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.12)) |> move((0.15, 0, 0)))\n  \
+                 part hub = s |> round(edges(s), radius: 0.004)\n}\n";
+    let round = export("lever", Some(lever), Some("high"));
+    assert!(round.said.contains("hub has the mesh of `standard`: an edge cut of it is"), "{}", round.said);
     // at `low` the circle of the bar gets the 12 sides of the nut, in the same planes
     let nuts = "nuts = shape {\n  part base = box((-0.4, -0.4, -0.1), (0.4, 0.4, 0))\n  \
                 part nut = prism(12, 0.005, 0.02) |> move((0, 0, 0.1))\n  \

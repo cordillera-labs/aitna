@@ -19,6 +19,7 @@ from .. import rigmath as _rigmath
 from .. import coplanar as _coplanar
 from . import curve as _curve
 from . import shade as _shade
+from . import sheet as _sheet
 from . import soft as _soft
 from . import hull as _hull_v
 from . import loft as _loft
@@ -1561,13 +1562,15 @@ def _bevel_selective(obj, width, sel, mat, segments=1):
     solid and the selector come from the same deterministic solid expression, so endpoints
     coincide to full precision. `bmesh.ops.bevel` handles corners where several selected
     edges meet (a full corner patch) AND partial corners (only some edges selected — the
-    bevel runs along those and terminates cleanly at the vertex)."""
+    bevel runs along those and terminates cleanly at the vertex).
+
+    Return the object, and the `Cut` of `_sheet_cut` when that one made it."""
     # selector edges as world segments = consecutive points of the assembled paths (so
     # `shared`/`index`/family filtering all flow through the one assembler).
     paths = _edges_paths(sel, mat)
     segs = [(path[i], path[i + 1]) for path in paths for i in range(len(path) - 1)]
     if not segs:
-        return obj
+        return obj, None
     bm = bmesh.new(); bm.from_mesh(obj.data)
     parts = [path for g in _parts_of_edges(sel) for path in _edges_paths(g, mat)]
     if parts:
@@ -1588,9 +1591,14 @@ def _bevel_selective(obj, width, sel, mat, segments=1):
     if len(chosen) < len(asked):
         _MISSED.append((len(asked) - len(chosen), len(asked)))
     if not chosen:
-        bm.free(); return obj
+        bm.free(); return obj, None
     bm.normal_update()
     if not parts:
+        bm.verts.index_update()
+        cut = _sheet_cut(obj, bm, chosen, width, segments)
+        if cut is not None:
+            bm.free()
+            return obj, cut
         bm, chosen = _pass_facets(bm, chosen, width)
     width = _bevel_limit(bm, chosen, width)
     bmesh.ops.bevel(bm, geom=list(chosen), offset=width, offset_type="OFFSET",
@@ -1599,7 +1607,7 @@ def _bevel_selective(obj, width, sel, mat, segments=1):
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.normal_update()
     bm.to_mesh(obj.data); bm.free()
-    return obj
+    return obj, None
 
 
 def _split_edge(bm, p, back, ends):
@@ -1634,6 +1642,80 @@ def _sharp_edges(bm):
     """The edges that a `bevel` or a `round` with no selector cuts."""
     return {e for e in bm.edges
             if len(e.link_faces) == 2 and e.calc_face_angle(0.0) > math.radians(40)}
+
+
+def _sheet_cut(obj, bm, chosen, width, segs):
+    """Cut the edges `chosen` of `bm`, the mesh of `obj`, where a facet of a curve is in the way
+    of the plain cut: `sheet.cut` moves the outline of the whole curved wall. Return its `Cut`,
+    or None when the plain cut has no trouble or the new outline does not fit."""
+    seen = len(_WIDE), len(_NARROW)
+    _bevel_limit(bm, chosen, width)
+    trouble = len(_WIDE) > seen[0] or any(facet for _, _, facet, *_ in _NARROW[seen[1]:])
+    del _WIDE[seen[0]:], _NARROW[seen[1]:]
+    if not trouble:
+        return None
+    me = obj.data
+    pairs = {tuple(sorted(v.index for v in e.verts)) for e in chosen}
+    tex = _tex_affine(obj)
+    try:
+        cut, narrow = _sheet.cut(*_mesh_of(obj), pairs, width, max(1, int(segs)),
+                                 lambda loops: mathutils.geometry.tessellate_polygon(
+                                     [[Vector(p) for p in loop] for loop in loops]))
+    except _sheet.NoFit:
+        return None
+    new = bpy.data.meshes.new(me.name)
+    new.from_pydata(cut.co, [], cut.idx)
+    if len(new.polygons) != len(cut.idx) or not _all_closed(new):
+        bpy.data.meshes.remove(new)
+        return None
+    if (old := me.attributes.get(PROV_ATTR)) is not None:
+        a = new.attributes.new(PROV_ATTR, "INT", "FACE")
+        a.data.foreach_set("value", [old.data[x].value if kind == "face" else 0
+                                     for kind, x in cut.made])
+    if (old := _tex_attr(obj)) is not None:
+        old = [tuple(d.vector) for d in old.data]
+        obj.data = new
+        _tex_attr(obj) or new.attributes.new(TEX_ATTR, "FLOAT_VECTOR", "POINT")
+        if tex is not None:
+            _set_tex_affine(obj, tex)
+        else:
+            _sheet_tex(obj, me, old, cut)
+    obj.data = new
+    if narrow is not None:
+        lim, at, long = narrow
+        _NARROW.append((width, lim, False, tuple(round(x, 4) + 0.0 for x in at), long))
+    return cut
+
+
+def _all_closed(me):
+    n = {}
+    for p in me.polygons:
+        vs = tuple(p.vertices)
+        for a, b in zip(vs, vs[1:] + vs[:1]):
+            n[a, b] = n.get((a, b), 0) + 1
+    return all(c == 1 and n.get((b, a)) == 1 for (a, b), c in n.items())
+
+
+def _sheet_tex(obj, me, old, cut):
+    """The texture place of each point of `cut`, from the map of the source face that holds it.
+    A point of a strip or a corner takes the map of the nearest point that has one."""
+    import numpy as np
+    out = {}
+    for loop, (kind, x) in zip(cut.idx, cut.made):
+        if kind != "face":
+            continue
+        vs = list(me.polygons[x].vertices)
+        a = np.hstack([np.array([tuple(me.vertices[v].co) for v in vs]), np.ones((len(vs), 1))])
+        m = np.linalg.lstsq(a, np.array([old[v] for v in vs]), rcond=None)[0]
+        for v in loop:
+            out.setdefault(v, m)
+    kd = mathutils.kdtree.KDTree(len(out))
+    for v in out:
+        kd.insert(cut.co[v], v)
+    kd.balance()
+    maps = [out[v] if v in out else out[kd.find(p)[1]] for v, p in enumerate(cut.co)]
+    _tex_attr(obj).data.foreach_set("vector", [float(x) for p, m in zip(cut.co, maps)
+                                               for x in np.array((*p, 1.0)) @ m])
 
 
 def _pass_facets(bm, chosen, width):
@@ -1891,6 +1973,10 @@ def _bevel(obj, width, segments=1):
     bm.from_mesh(obj.data)
     bm.normal_update()
     width, own = max(1e-4, width), bm
+    cut = _sheet_cut(obj, bm, _sharp_edges(bm), width, segments)
+    if cut is not None:
+        bm.free()
+        return obj, cut
     bm, chosen = _pass_facets(bm, None, width)
     if bm is not own:
         bm.to_mesh(obj.data)
@@ -1903,7 +1989,7 @@ def _bevel(obj, width, segments=1):
     mod.limit_method = "ANGLE"
     mod.angle_limit = limit
     _apply_mod(obj, mod)
-    return obj
+    return obj, None
 
 
 _SRC_ATTR = "aitna_src"                # the face that a face of a beveled mesh came from
@@ -1921,19 +2007,28 @@ def _made_faces(obj, child, by):
     me = obj.data
     ids = me.attributes.get(PROV_ATTR)
     if ids is None:
-        return lambda _obj: None
+        return lambda _obj, _cut: None
     owner = G.owner_table(child)
-    around, source, at = {}, [], {}
+    around, source, at, first = {}, [], {}, {}
     for p in me.polygons:
         vs = [at.setdefault(tuple(me.vertices[v].co), v) for v in p.vertices]
+        first.update(zip(p.vertices, vs))
         source.append((p.normal.copy(), [(v, me.vertices[v].co.copy()) for v in vs]))
         for k in [frozenset(e) for e in zip(vs, vs[1:] + vs[:1])] + [frozenset((v,)) for v in vs]:
             around.setdefault(k, set()).add(ids.data[p.index].value)
     src = me.attributes.new(_SRC_ATTR, "INT", "FACE")
     src.data.foreach_set("value", range(len(me.polygons)))
 
-    def claim(obj):
+    def claim(obj, cut):
         me = obj.data
+        if cut is not None:                       # it knows what made each face
+            for i, (kind, x) in enumerate(cut.made):
+                if kind != "face":
+                    near = around[frozenset(first[v] for v in (x if kind == "edge" else (x,)))]
+                    own = min((owner.get(i, (len(owner), i)) for i in near if i), default=None)
+                    if own is not None:
+                        me.attributes[PROV_ATTR].data[i].value = G.made_id(own[1], by)
+            return
         src, ids = me.attributes[_SRC_ATTR], me.attributes[PROV_ATTR]
         for p in me.polygons:
             normal, vs = source[src.data[p.index].value]
@@ -3367,12 +3462,12 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
             raise ValueError(_loft.NO_ROUND)
         claim = _made_faces(obj, g.child, G.MADE_BY[segs > 1 and g.faces != "flat"])
         if getattr(g, "sel", None) is None:
-            obj = _bevel(obj, g.width, segs)     # global — all edges
+            obj, cut = _bevel(obj, g.width, segs)     # global — all edges
         else:
-            obj = _bevel_selective(obj, g.width, g.sel, mat, segs)
-        claim(obj)
+            obj, cut = _bevel_selective(obj, g.width, g.sel, mat, segs)
+        claim(obj, cut)
         _FIELD.extend(_shade.bevel_field(field, src, _mesh_of(obj), max(1, int(segs)),
-                                         g.faces == "flat"))
+                                         g.faces == "flat", cut))
         return obj
 
     if t == "Op":

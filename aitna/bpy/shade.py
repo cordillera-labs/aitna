@@ -454,11 +454,12 @@ def offset_field(field, src, out_co):
     return out
 
 
-def bevel_field(field, src, dst, segs, flat=False):
+def bevel_field(field, src, dst, segs, flat=False, cut=None):
     """The field of a bevel (`shade.rs::bevel_field` states the rules). Blender's bevel
     does not say which faces it made, so a face of the result that lies in a face of the
     source is a source face, pulled in, and each other face is new. `src` and `dst` are
-    `(co, idx)`."""
+    `(co, idx)`. `cut` is the `sheet.Cut` that made `dst`, when it is not from Blender: it
+    knows its faces."""
     out = NormalField()
     out.patches = list(field.patches)
     flat = flat or segs == 1
@@ -471,11 +472,13 @@ def bevel_field(field, src, dst, segs, flat=False):
     polys = [[dco[i] for i in p] for p in didx]
     geo = [face_normal(p) for p in polys]
     is_old = []
-    for p, f in zip(polys, geo):
+    for p, f in zip(polys, geo) if cut is None else ():
         i, j, k = split(p)[0]
         t = [p[i], p[j], p[k]]
         c = muls(add(add(t[0], t[1]), t[2]), 1.0 / 3.0)
         is_old.append(source.find(c, face_normal(t), t) is not None)
+    if cut is not None:
+        is_old = [kind == "face" for kind, _ in cut.made]
     smooth = smooth_faces([p for p, o in zip(polys, is_old) if o], field)
     thin, pulled = 1e-6 * scale_of(dco), Reader(field.patches, scale_of(dco))
     corner, it = {}, iter(smooth)            # (face, vertex) -> source normal
@@ -510,7 +513,7 @@ def bevel_field(field, src, dst, segs, flat=False):
                 by_edge.setdefault((min(v, w), max(v, w)), []).append(fi)
     key = lambda a, b: (min(a, b), max(a, b))
     strips, taken = [], set()
-    for (v, w), g0 in side_of.items():
+    for (v, w), g0 in side_of.items() if cut is None else ():
         chain, a, b, rows = [], v, w, [(v, w)]
         while True:
             nxt = [f for f in by_edge.get(key(a, b), ())
@@ -536,8 +539,19 @@ def bevel_field(field, src, dst, segs, flat=False):
                     at[rows[k][e]] = at[rows[k + 1][e]] = _between(
                         corner[g0, x], corner[g1, y], t)
                 out.push_poly(polys[fi], [at[x] for x in didx[fi]], "strip")
+        for rows, (ra, rb), n0, n1 in cut.bands if cut is not None else ():
+            def best(v, f):
+                return max(old_at.get(v, (f,)), key=lambda q: dot(q, f))
+            for k, row in enumerate(rows):
+                t = (k + 0.5) / len(rows)
+                na, nb = (unit(_between(best(r[0], n0), best(r[-1], n1), t)) for r in (ra, rb))
+                for fi, at in row:               # `at` goes from `rb` to `ra`
+                    at = at or [float(v in (ra[k], ra[k + 1])) for v in didx[fi]]
+                    out.push_poly(polys[fi], [add(muls(nb, 1.0 - x), muls(na, x)) for x in at], "strip")
         return out                           # the corner faces of a chamfer are flat
     way = {}
+    for rows, (ra, rb), _, _ in cut.bands if cut is not None else ():
+        way.update({fi: unit(sub(dco[rb[0]], dco[ra[0]])) for row in rows for fi, _ in row})
     for chain, (v, w, _, _), _, _, _ in strips:
         way.update(dict.fromkeys(chain, unit(sub(dco[w], dco[v]))))
     fan = {}

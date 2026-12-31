@@ -1,0 +1,106 @@
+//! A cut moves the outline of a whole curved wall, and not of each of its facets (AF-310,
+//! AF-312). `test_geo.py::test_wall_cuts` holds the same tables.
+use std::collections::BTreeMap;
+
+use aitna_core::ast::StmtKind;
+use aitna_core::compile::compile_static;
+use aitna_core::realize::{realize_value, Mesh};
+use aitna_core::review::{review, Options, Tier};
+
+/// The mesh of the part, and the codes of its `W-CUT-…` messages.
+fn build(part: &str) -> (Mesh, Vec<String>) {
+    let src = format!("t = shape {{\n  part p = {part}\n}}\n");
+    let prog = aitna_core::parse(&src).expect("the source parses");
+    let StmtKind::Shape { body, .. } = &prog[0].kind else { panic!("a shape") };
+    let ir = compile_static("t", body, &src, None, &BTreeMap::new(), &prog).unwrap();
+    let said = review(&ir, body, Tier::Standard, &[], None, Options::default());
+    let codes = said.advisories.into_iter().map(|a| a.code).filter(|c| c.starts_with("W-CUT")).collect();
+    (realize_value(&ir.parts[0].geo).unwrap().expect("a solid"), codes)
+}
+
+fn is_closed(m: &Mesh) -> bool {
+    let mut n: BTreeMap<(u32, u32), i32> = BTreeMap::new();
+    for t in &m.tris {
+        for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+            *n.entry((a, b)).or_default() += 1;
+            *n.entry((b, a)).or_default() -= 1;
+        }
+    }
+    n.values().all(|c| *c == 0)
+}
+
+/// Each corner between a curved wall and another body, with a cut of 0.012: a `bevel`, a `round`.
+#[test]
+fn a_cut_beside_a_curved_wall_has_its_whole_width() {
+    let mut bad = Vec::new();
+    for (solid, volumes) in [
+        ("((cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.12)) |> move((0.15, 0, 0)))) ∖ cyl(0.05, 1))", [0.00572, 0.0058168]),
+        ("(cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.2)) |> move((0.15, 0, 0))))", [0.00813051, 0.00820655]),
+        ("((cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.12)) |> move((0.15, 0, 0)))) ∪ (cube((0.05, 0.3, 0.08)) |> move((0, 0.15, 0))))", [0.00808977, 0.00818499]),
+        ("(cyl(0.1, 0.2) ∪ cube((0.5, 0.05, 0.12)))", [0.00792063, 0.00800054]),
+        ("(cone(0.12, 0.4) ∪ (cube((0.3, 0.05, 0.12)) |> move((0.15, 0, -0.1))))", [0.00717917, 0.00722941]),
+        ("(cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.08)) |> roty(0.3) |> move((0.15, 0, 0))))", [0.00694216, 0.00701282]),
+        ("(cyl(0.1, 0.4) ∪ (cyl(0.06, 0.3) |> roty(pi / 2) |> move((0.15, 0, 0))))", [0.01475559, 0.01479781]),
+        ("(cyl(0.1, 0.2) ∖ (cube((0.1, 0.05, 0.08)) |> move((0.1, 0, 0))))", [0.00598792, 0.00603152]),
+        ("(cyl(0.1, 0.2) ∖ (cube((0.1, 0.05, 0.3)) |> move((0.1, 0, 0))))", [0.00567862, 0.00572847]),
+        ("(sphere(0.1) ∪ (cube((0.3, 0.05, 0.05)) |> move((0.15, 0, 0))))", [0.00457723, 0.00460302]),
+    ] {
+        for (op, want) in ["bevel", "round"].iter().zip(volumes) {
+            let (m, said) = build(&format!("{solid} |> {op}(0.012)"));
+            let got = m.signed_volume();
+            if !is_closed(&m) || !said.is_empty() || (got - want).abs() > 5e-4 * want {
+                bad.push(format!("{solid} {op}: closed {}, {said:?}, volume {got}, want {want}", is_closed(&m)));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// A lever: a round hub with a lower bar. The section at z = 0 has the wall of the hub up to
+/// `w` from the seam, and the side of the bar from `w` past it. No triangle in the wall of the
+/// hub looks inward.
+#[test]
+fn a_lever_has_the_width_on_both_sides_of_its_seam() {
+    let (r, half, high) = (0.1, 0.025, 0.06);
+    let seam = f64::asin(half / r);
+    let step = std::f64::consts::PI / 24.0;
+    for (op, w) in [("bevel", 0.003), ("bevel", 0.009), ("bevel", 0.019), ("round", 0.003), ("round", 0.009), ("round", 0.019)] {
+        let (m, said) = build(&format!(
+            "(cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.12)) |> move((0.15, 0, 0)))) |> {op}({w})"
+        ));
+        assert!(is_closed(&m) && said.is_empty(), "{op}({w}): {said:?}");
+        // the distance from the wall of the hub, a prism of 48 sides
+        let off = |x: f64, y: f64| {
+            let k = (y.atan2(x) / step).floor();
+            let mid = (k + 0.5) * step;
+            x * mid.cos() + y * mid.sin() - r * (step / 2.0).cos()
+        };
+        let (mut hub, mut bar) = (f64::INFINITY, f64::INFINITY);
+        for t in &m.tris {
+            let p = t.map(|v| m.pos[v as usize]);
+            for (a, b) in [(p[0], p[1]), (p[1], p[2]), (p[2], p[0])] {
+                if (a[2] <= 0.0) == (b[2] <= 0.0) {
+                    continue;
+                }
+                let s = a[2] / (a[2] - b[2]);
+                let (x, y) = (a[0] + s * (b[0] - a[0]), a[1] + s * (b[1] - a[1]));
+                if off(x, y).abs() < 1e-6 && y > half + 1e-6 {
+                    hub = hub.min(r * (y.atan2(x) - seam));
+                }
+                if (y - half).abs() < 1e-7 {
+                    bar = bar.min(x - r * seam.cos());
+                }
+            }
+            let n = [0, 1].map(|i| {
+                let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+                (p[1][j] - p[0][j]) * (p[2][k] - p[0][k]) - (p[1][k] - p[0][k]) * (p[2][j] - p[0][j])
+            });
+            let c = [0, 1].map(|i| (p[0][i] + p[1][i] + p[2][i]) / 3.0);
+            let on_hub = p.iter().all(|q| off(q[0], q[1]).abs() < 1e-6 && q[2].abs() < high + 0.04);
+            assert!(!on_hub || n[0] * c[0] + n[1] * c[1] >= -1e-12, "{op}({w}): a fold at {c:?}");
+        }
+        // a facet is flat, so its arc and its seam are up to a sagitta away
+        let near = |got: f64| (got - w).abs() < 0.01 * w + 0.0022 * r;
+        assert!(near(hub) && near(bar), "{op}({w}): {hub} on the hub, {bar} on the bar");
+    }
+}
