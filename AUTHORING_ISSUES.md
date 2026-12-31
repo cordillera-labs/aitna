@@ -8401,3 +8401,27 @@ The type of a vector now says which of its components have no fraction (`types.W
 
 **Found with it.** `inner(kind: h)` with `let h = 2.5` had no message for a param of a SHAPE. The count rule left each constant to the
 check of the domain, and that check does not follow a `let`. It now leaves only what that check reads.
+
+## AF-479 — a contact in one line is `W-FLOAT` in Blender and `I-LOOSE` in Rust
+
+**Kind:** kernel divergence of the review · found with AF-458 (2026-12-31)
+
+**STATUS — FIXED with the contact rule.** See DECISIONS, "Contact is touch or overlap, with no share of a size".
+
+```aitna
+line = shape {
+  part panel = cube((0.3, 0.2, 0.02))
+  part tip = cyl(0.04, 0.1) |> move((0.19, 0, 0))
+}
+```
+
+The wall of the cylinder meets the end of the panel in one line. The review of Rust gave `I-LOOSE`, and the one of Blender
+gave `W-FLOAT` for `panel`. Rust was right.
+
+**The cause.** The line is between the vertices, so the only test that could find it was "do two triangles cross?".
+`BVHTree.overlap` of Blender leaves out two triangles that only touch, and `tri_tri_intersect` of Rust took them.
+Both kernels now measure the distance of the two triangles (`review/contact.rs`, `aitna/bpy/contact.py`).
+
+**The test.** 15 pairs have one answer in both kernels: a line contact at six places and sizes, an overlap of 1e-8 to
+1e-4 m, a contact with a vertex or an edge in it, and four gaps. A gap of 1e-6 m counts as touch, because the meshes cannot
+show it. A gap of 1e-4 m counts as apart. The tests are `a_contact_in_a_line_is_a_contact` in `review.rs` and `test_contact` in `test_geo.py`.

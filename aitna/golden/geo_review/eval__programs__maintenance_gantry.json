@@ -16,7 +16,7 @@
     "upper__slewing_head",
     "upper__tie_rod"
   ],
-  "pieces": 1,
+  "pieces": 7,
   "rel": "aitna/eval/programs/maintenance_gantry.aitna",
   "shape": "maintenance_gantry",
   "tier": "standard"

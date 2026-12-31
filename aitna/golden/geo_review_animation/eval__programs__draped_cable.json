@@ -4,14 +4,6 @@
       "code": "I-LOOSE",
       "parts": [
         "cable_hose",
-        "cable_primary"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "cable_hose",
         "clamps"
       ],
       "suppressed": false
@@ -102,7 +94,7 @@
         [
           "cable_hose",
           "clamps",
-          0.03744261988616617
+          0.0374426
         ]
       ],
       "parts": [
@@ -117,7 +109,7 @@
         [
           "cable_hose",
           "post_left",
-          0.01568600709333767
+          0.015686
         ]
       ],
       "parts": [
@@ -132,7 +124,7 @@
         [
           "cable_hose",
           "post_right",
-          0.015685874663546737
+          0.0156859
         ]
       ],
       "parts": [
@@ -147,7 +139,7 @@
         [
           "cable_primary",
           "clamps",
-          0.023912158946121732
+          0.0239122
         ]
       ],
       "parts": [
@@ -162,7 +154,7 @@
         [
           "cable_primary",
           "post_left",
-          0.004999995207830765
+          0.005
         ]
       ],
       "parts": [
@@ -177,7 +169,7 @@
         [
           "cable_primary",
           "post_right",
-          0.004999995207830765
+          0.005
         ]
       ],
       "parts": [
@@ -192,7 +184,7 @@
         [
           "cable_secondary",
           "clamps",
-          0.02440604045508249
+          0.024406
         ]
       ],
       "parts": [
@@ -207,7 +199,7 @@
         [
           "cable_secondary",
           "post_left",
-          0.0049999952078266015
+          0.005
         ]
       ],
       "parts": [
@@ -222,7 +214,7 @@
         [
           "cable_secondary",
           "post_right",
-          0.0049999952078266015
+          0.005
         ]
       ],
       "parts": [
@@ -237,7 +229,7 @@
         [
           "post_left",
           "clamps",
-          0.019999980829879766
+          0.02
         ]
       ],
       "parts": [
@@ -252,7 +244,7 @@
         [
           "post_right",
           "clamps",
-          0.019999980829879766
+          0.02
         ]
       ],
       "parts": [

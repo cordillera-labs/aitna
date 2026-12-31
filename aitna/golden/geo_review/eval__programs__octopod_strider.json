@@ -167,7 +167,7 @@
     "ticks",
     "whips"
   ],
-  "pieces": null,
+  "pieces": 84,
   "rel": "aitna/eval/programs/octopod_strider.aitna",
   "shape": "octopod_strider",
   "tier": "standard"

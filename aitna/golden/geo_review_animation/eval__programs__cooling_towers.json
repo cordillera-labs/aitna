@@ -244,7 +244,7 @@
         [
           "tower_a__chimney",
           "tower_a__base_ring",
-          0.1372059908162238
+          0.137206
         ]
       ],
       "parts": [
@@ -259,7 +259,7 @@
         [
           "tower_a__base_ring",
           "tower_a__hazard_collar",
-          0.1200000338948792
+          0.12
         ]
       ],
       "parts": [
@@ -274,7 +274,7 @@
         [
           "tower_a__beacon_top__stalk",
           "tower_a__beacon_top__housing",
-          0.04999923807919648
+          0.0499992
         ]
       ],
       "parts": [
@@ -289,7 +289,7 @@
         [
           "tower_a__chimney",
           "tower_a__beacon_top__stalk",
-          0.030000686585880964
+          0.0300007
         ]
       ],
       "parts": [
@@ -304,7 +304,7 @@
         [
           "tower_a__chimney",
           "tower_a__crown_lip",
-          0.060000042170271356
+          0.06
         ]
       ],
       "parts": [
@@ -319,7 +319,7 @@
         [
           "tower_a__chimney",
           "tower_a__hazard_collar",
-          0.03778910265583241
+          0.0377891
         ]
       ],
       "parts": [
@@ -334,7 +334,7 @@
         [
           "tower_a__chimney",
           "tower_a__pipe_band_a",
-          0.040011097530976175
+          0.0400111
         ]
       ],
       "parts": [
@@ -349,7 +349,7 @@
         [
           "tower_a__chimney",
           "tower_a__pipe_band_b",
-          0.040015362525866044
+          0.0400154
         ]
       ],
       "parts": [
@@ -364,7 +364,7 @@
         [
           "tower_a__chimney",
           "tower_a__pipe_band_c",
-          0.03494023436940254
+          0.0349402
         ]
       ],
       "parts": [
@@ -379,7 +379,7 @@
         [
           "tower_a__chimney",
           "tower_a__walkway_high",
-          0.04000010395008893
+          0.0400001
         ]
       ],
       "parts": [
@@ -394,7 +394,7 @@
         [
           "tower_a__chimney",
           "tower_a__walkway_low",
-          0.03999863079548416
+          0.0399986
         ]
       ],
       "parts": [
@@ -409,7 +409,7 @@
         [
           "tower_a__chimney",
           "tower_a__walkway_mid",
-          0.03999974952503884
+          0.0399997
         ]
       ],
       "parts": [
@@ -424,7 +424,7 @@
         [
           "tower_b__chimney",
           "tower_b__base_ring",
-          0.13676554355926487
+          0.136766
         ]
       ],
       "parts": [
@@ -439,7 +439,7 @@
         [
           "tower_b__base_ring",
           "tower_b__hazard_collar",
-          0.12000003389417976
+          0.12
         ]
       ],
       "parts": [
@@ -454,7 +454,7 @@
         [
           "tower_b__beacon_top__stalk",
           "tower_b__beacon_top__housing",
-          0.04999971305869141
+          0.0499997
         ]
       ],
       "parts": [
@@ -469,7 +469,7 @@
         [
           "tower_b__chimney",
           "tower_b__beacon_top__stalk",
-          0.02999973295702576
+          0.0299997
         ]
       ],
       "parts": [
@@ -484,7 +484,7 @@
         [
           "tower_b__chimney",
           "tower_b__crown_lip",
-          0.06000011735506676
+          0.0600001
         ]
       ],
       "parts": [
@@ -499,7 +499,7 @@
         [
           "tower_b__chimney",
           "tower_b__hazard_collar",
-          0.03806226977668138
+          0.0380623
         ]
       ],
       "parts": [
@@ -514,7 +514,7 @@
         [
           "tower_b__chimney",
           "tower_b__pipe_band_a",
-          0.04001220011999828
+          0.0400122
         ]
       ],
       "parts": [
@@ -529,7 +529,7 @@
         [
           "tower_b__chimney",
           "tower_b__pipe_band_b",
-          0.040012263310556836
+          0.0400123
         ]
       ],
       "parts": [
@@ -544,7 +544,7 @@
         [
           "tower_b__chimney",
           "tower_b__pipe_band_c",
-          0.034941539528846696
+          0.0349415
         ]
       ],
       "parts": [
@@ -559,7 +559,7 @@
         [
           "tower_b__chimney",
           "tower_b__walkway_high",
-          0.040000196905782215
+          0.0400002
         ]
       ],
       "parts": [
@@ -574,7 +574,7 @@
         [
           "tower_b__chimney",
           "tower_b__walkway_low",
-          0.03999873998391161
+          0.0399987
         ]
       ],
       "parts": [
@@ -589,7 +589,7 @@
         [
           "tower_b__chimney",
           "tower_b__walkway_mid",
-          0.03999982558762159
+          0.0399998
         ]
       ],
       "parts": [
@@ -600,7 +600,7 @@
     }
   ],
   "eval_skips": [],
-  "islands": 65,
+  "islands": 35,
   "ok": true,
   "parts": [
     "plinth",
@@ -631,7 +631,7 @@
     "tower_b__walkway_low",
     "tower_b__walkway_mid"
   ],
-  "pieces": 3,
+  "pieces": 9,
   "rel": "aitna/eval/programs/cooling_towers.aitna",
   "shape": "cooling_towers",
   "tier": "animation"

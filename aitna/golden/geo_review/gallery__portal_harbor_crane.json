@@ -1,7 +1,7 @@
 {
   "advisories": [],
   "eval_skips": [],
-  "islands": 950,
+  "islands": 943,
   "ok": true,
   "parts": [
     "apron",
@@ -115,7 +115,7 @@
     "tower_trim",
     "winch_drum"
   ],
-  "pieces": null,
+  "pieces": 88,
   "rel": "aitna/gallery/portal_harbor_crane.aitna",
   "shape": "portal_harbor_crane",
   "tier": "standard"

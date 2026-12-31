@@ -12,103 +12,7 @@
       "code": "I-LOOSE",
       "parts": [
         "carcass",
-        "lower__back"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "carcass",
-        "lower__left"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "carcass",
-        "lower__right"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "carcass",
-        "middle__back"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "carcass",
-        "middle__front"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "carcass",
-        "middle__left"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "carcass",
-        "middle__right"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "carcass",
         "top"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "carcass",
-        "upper__back"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "carcass",
-        "upper__front"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "carcass",
-        "upper__left"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "carcass",
-        "upper__right"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "feet",
-        "shoes"
       ],
       "suppressed": false
     },
@@ -617,7 +521,7 @@
     "upper__right",
     "upper__shield"
   ],
-  "pieces": 1,
+  "pieces": 8,
   "rel": "aitna/gallery/bombe_chest.aitna",
   "shape": "bombe_chest",
   "tier": "animation"

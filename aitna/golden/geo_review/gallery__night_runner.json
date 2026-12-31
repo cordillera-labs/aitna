@@ -1,7 +1,7 @@
 {
   "advisories": [],
   "eval_skips": [],
-  "islands": 223,
+  "islands": 219,
   "ok": true,
   "parts": [
     "afterburners",
@@ -63,7 +63,7 @@
     "wheel_rear_right__spokes__bars",
     "wheel_rear_right__tire"
   ],
-  "pieces": 11,
+  "pieces": 19,
   "rel": "aitna/gallery/night_runner.aitna",
   "shape": "night_runner",
   "tier": "standard"

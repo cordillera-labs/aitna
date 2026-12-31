@@ -151,7 +151,7 @@
     "vents",
     "whips"
   ],
-  "pieces": 1,
+  "pieces": 95,
   "rel": "aitna/eval/programs/hexapod.aitna",
   "shape": "hexapod",
   "tier": "standard"

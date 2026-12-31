@@ -1,5 +1,13 @@
 {
-  "advisories": [],
+  "advisories": [
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "moulding"
+      ],
+      "suppressed": false
+    }
+  ],
   "eval_skips": [],
   "islands": 464,
   "ok": true,
@@ -297,7 +305,7 @@
     "pieces__vines__9__1__sprays",
     "pieces__vines__9__1__vine"
   ],
-  "pieces": 1,
+  "pieces": 2,
   "rel": "aitna/gallery/inlaid_table.aitna",
   "shape": "inlaid_table",
   "tier": "standard"

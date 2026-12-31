@@ -75,7 +75,7 @@
     "top__sockets",
     "top__table"
   ],
-  "pieces": 1,
+  "pieces": 16,
   "rel": "aitna/gallery/stewart_platform.aitna",
   "shape": "stewart_platform",
   "tier": "standard"

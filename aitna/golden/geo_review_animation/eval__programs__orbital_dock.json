@@ -12,14 +12,6 @@
       "code": "I-LOOSE",
       "parts": [
         "band_a",
-        "mast_pylon__collar"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "band_a",
         "spine"
       ],
       "suppressed": false
@@ -98,7 +90,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.0859007,
+      "depth": 0.08604,
       "parts": [
         "dock_pylon__boom",
         "tram"

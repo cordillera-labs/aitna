@@ -14,7 +14,7 @@
     "turret",
     "upper_arm"
   ],
-  "pieces": 1,
+  "pieces": 2,
   "rel": "aitna/eval/programs/work_lamp.aitna",
   "shape": "work_lamp",
   "tier": "standard"

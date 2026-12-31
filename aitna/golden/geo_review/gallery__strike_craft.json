@@ -1,5 +1,76 @@
 {
-  "advisories": [],
+  "advisories": [
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "low_radiators__0__lugs"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "low_radiators__1__lugs"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "mast_array__tuner"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "steering__0__cone_unit__cup"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "steering__0__cone_unit__throat"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "steering__1__cone_unit__cup"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "steering__1__cone_unit__throat"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "tail__0__lugs"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "tail__1__lugs"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "vent_slats"
+      ],
+      "suppressed": false
+    }
+  ],
   "eval_skips": [],
   "islands": 680,
   "ok": true,
@@ -147,7 +218,7 @@
     "wings__1__tie",
     "wings__1__truss"
   ],
-  "pieces": null,
+  "pieces": 101,
   "rel": "aitna/gallery/strike_craft.aitna",
   "shape": "strike_craft",
   "tier": "standard"

@@ -12,14 +12,6 @@
       "code": "I-LOOSE",
       "parts": [
         "afterburners",
-        "diffuser_fins"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "afterburners",
         "exhausts"
       ],
       "suppressed": false
@@ -60,14 +52,6 @@
       "code": "I-LOOSE",
       "parts": [
         "body_shell",
-        "diffuser_fins"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "body_shell",
         "glazing"
       ],
       "suppressed": false
@@ -76,23 +60,7 @@
       "code": "I-LOOSE",
       "parts": [
         "body_shell",
-        "gloss_band"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "body_shell",
         "neon"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "body_shell",
-        "rear_wing__endplates"
       ],
       "suppressed": false
     },
@@ -123,14 +91,6 @@
     {
       "code": "I-LOOSE",
       "parts": [
-        "body_shell",
-        "wells"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
         "body_sides",
         "carbon_trim"
       ],
@@ -149,14 +109,6 @@
       "parts": [
         "body_sides",
         "gloss_band"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "body_sides",
-        "head_lamps"
       ],
       "suppressed": false
     },
@@ -220,14 +172,6 @@
       "code": "I-LOOSE",
       "parts": [
         "body_sides",
-        "tail_lamps"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "body_sides",
         "wells"
       ],
       "suppressed": false
@@ -284,14 +228,6 @@
       "code": "I-LOOSE",
       "parts": [
         "carbon_trim",
-        "seams"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "carbon_trim",
         "splitter"
       ],
       "suppressed": false
@@ -316,23 +252,7 @@
       "code": "I-LOOSE",
       "parts": [
         "diffuser_fins",
-        "exhausts"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "diffuser_fins",
         "tub"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "exhausts",
-        "intake"
       ],
       "suppressed": false
     },
@@ -372,14 +292,6 @@
       "code": "I-LOOSE",
       "parts": [
         "gloss_band",
-        "neon"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "gloss_band",
         "seams"
       ],
       "suppressed": false
@@ -389,30 +301,6 @@
       "parts": [
         "gloss_band",
         "tail_lamps"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "head_lamps",
-        "intake_blades"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "head_lamps",
-        "neon"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "head_lamps",
-        "seams"
       ],
       "suppressed": false
     },
@@ -453,14 +341,6 @@
       "parts": [
         "neon",
         "seams"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "neon",
-        "skirts"
       ],
       "suppressed": false
     },
@@ -547,14 +427,6 @@
     {
       "code": "I-LOOSE",
       "parts": [
-        "wheel_front_left__caliper",
-        "wheel_front_left__rim_barrel"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
         "wheel_front_left__hub",
         "wheel_front_left__spokes__bars"
       ],
@@ -587,22 +459,6 @@
     {
       "code": "I-LOOSE",
       "parts": [
-        "wheel_front_left__rim_light",
-        "wheel_front_left__spokes__bars"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "wheel_front_left__rim_light",
-        "wheel_front_left__tire"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
         "wheel_front_right__back_plate",
         "wheel_front_right__rim_barrel"
       ],
@@ -613,14 +469,6 @@
       "parts": [
         "wheel_front_right__brake_disc",
         "wheel_front_right__caliper"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "wheel_front_right__caliper",
-        "wheel_front_right__rim_barrel"
       ],
       "suppressed": false
     },
@@ -659,22 +507,6 @@
     {
       "code": "I-LOOSE",
       "parts": [
-        "wheel_front_right__rim_light",
-        "wheel_front_right__spokes__bars"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "wheel_front_right__rim_light",
-        "wheel_front_right__tire"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
         "wheel_rear_left__back_plate",
         "wheel_rear_left__rim_barrel"
       ],
@@ -685,14 +517,6 @@
       "parts": [
         "wheel_rear_left__brake_disc",
         "wheel_rear_left__caliper"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "wheel_rear_left__caliper",
-        "wheel_rear_left__rim_barrel"
       ],
       "suppressed": false
     },
@@ -731,22 +555,6 @@
     {
       "code": "I-LOOSE",
       "parts": [
-        "wheel_rear_left__rim_light",
-        "wheel_rear_left__spokes__bars"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "wheel_rear_left__rim_light",
-        "wheel_rear_left__tire"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
         "wheel_rear_right__back_plate",
         "wheel_rear_right__rim_barrel"
       ],
@@ -757,14 +565,6 @@
       "parts": [
         "wheel_rear_right__brake_disc",
         "wheel_rear_right__caliper"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "wheel_rear_right__caliper",
-        "wheel_rear_right__rim_barrel"
       ],
       "suppressed": false
     },
@@ -796,22 +596,6 @@
       "code": "I-LOOSE",
       "parts": [
         "wheel_rear_right__rim_barrel",
-        "wheel_rear_right__tire"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "wheel_rear_right__rim_light",
-        "wheel_rear_right__spokes__bars"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "wheel_rear_right__rim_light",
         "wheel_rear_right__tire"
       ],
       "suppressed": false
@@ -1995,7 +1779,7 @@
     }
   ],
   "eval_skips": [],
-  "islands": 223,
+  "islands": 219,
   "ok": true,
   "parts": [
     "afterburners",
@@ -2057,7 +1841,7 @@
     "wheel_rear_right__spokes__bars",
     "wheel_rear_right__tire"
   ],
-  "pieces": 11,
+  "pieces": 19,
   "rel": "aitna/gallery/night_runner.aitna",
   "shape": "night_runner",
   "tier": "animation"
