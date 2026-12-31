@@ -92,8 +92,8 @@ of an option names no line.
 BUILT: `clip NAME = { animate … }`, and on `feat/sequence`, `sequence NAME = [ … ]` (`DECISIONS.md`). Open: the selector in
 the viewer and the editor; two steps that overlap.
 
-BUILT on `feat/rangeset`: `rangeset NAME = [ … ]`, the joints that move together, and `I-REACH`. Open: an entry for an axis of an instance
-(`left.shoulder`), and the sets that an instance brings; `--only=NAME`, a review of one clip or one set; the sets in the `extras` of the GLB; a
+BUILT on `feat/rangeset`: `rangeset NAME = [ … ]`, the joints that move together, and `I-REACH`. BUILT on `feat/instance-joints`: `left.swing`, a joint of an
+instance, in `animate` and in a `rangeset`. Open: the sets and the clips that an instance brings (`left.reach` in a set, `left.grab` as a step); `--only=NAME`, a review of one clip or one set; the sets in the `extras` of the GLB; a
 group of sliders for each set; a click on a group of `I-REACH` that shows its pose in the editor, with the selector of the clips.
 
 ## 2026-12-29 — a clip moves, turns and scales a part with no joint (branch `fix/anim-scale-channel`)

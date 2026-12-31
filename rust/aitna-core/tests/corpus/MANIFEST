@@ -52,7 +52,6 @@ _neg_44.aitna REJECT
 _neg_45.aitna REJECT
 _neg_46.aitna REJECT
 _neg_47.aitna REJECT
-_neg_48.aitna REJECT
 assets__lib__ball_socket.aitna ACCEPT
 assets__lib__belt_curve.aitna ACCEPT
 assets__lib__cleat_belt.aitna ACCEPT
@@ -227,6 +226,7 @@ eval__programs__inner_rib_pipe.aitna ACCEPT
 eval__programs__inner_track_ring.aitna ACCEPT
 eval__programs__inspection_lid.aitna ACCEPT
 eval__programs__inst_finish_probe.aitna ACCEPT
+eval__programs__instance_joints.aitna ACCEPT
 eval__programs__instance_probe.aitna ACCEPT
 eval__programs__instrument_console.aitna ACCEPT
 eval__programs__iris_hatch.aitna ACCEPT

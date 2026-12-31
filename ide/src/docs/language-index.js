@@ -343,6 +343,12 @@ export const LANGUAGE_PAGES = [
   "also": "which way it turns, direction, opens the wrong way, left door, right door, rotate, pivot, revolute joint, armature, flap, lever, swing, hatch"
  },
  {
+  "name": "motion/instance-joints",
+  "title": "Move a joint of a ready-made part",
+  "summary": "Write an arm one time, use it two times, and move each copy by its own name: `animate left.swing`.",
+  "also": "instance, sub-shape, prefab, nested rig, component, address a joint, robot arm, copies, namespace"
+ },
+ {
   "name": "motion/joint-on-a-joint",
   "title": "An arm: a joint on a joint",
   "summary": "A joint `on` another one rides it, so a chain of parts moves as one arm.",
@@ -395,6 +401,12 @@ export const LANGUAGE_PAGES = [
   "title": "Along a curve",
   "summary": "A part follows a path and turns with it: a train, a chain, a belt.",
   "also": "follow path, curve modifier, track, conveyor, roller coaster, tram, belt, chain, motion path"
+ },
+ {
+  "name": "motion/two-arms",
+  "title": "A machine with two arms",
+  "summary": "Clips, a `sequence` and a `rangeset` on one machine: which joints work together, and what they do one after the other.",
+  "also": "robot, dual arm, loader, work cycle, choreography, state machine, machine modes, pick and place"
  },
  {
   "name": "place/connect",

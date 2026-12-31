@@ -530,7 +530,8 @@ ambiguous, and it changes (§3.4).
 ### 3.2 Animation
 
 ```
-animate_stmt   ::= 'animate' IDENT anim_item*
+animate_stmt   ::= 'animate' axis_name anim_item*
+axis_name      ::= IDENT ( '.' IDENT )*      # `lift`, or `left.swing`: a joint of the shape in the part `left`
 anim_item      ::= anim_mode
                  | 'over' range
                  | bare_range                       (* start-set restricted, below *)
@@ -582,7 +583,7 @@ clip has the name `step K of NAME`, which no source can write. Meaning: operatio
 
 ```
 rangeset_stmt     ::= 'rangeset' IDENT '=' '[' rangeset_axis (',' rangeset_axis)* ','? ']'
-rangeset_axis      ::= IDENT ( 'over' range | '=' expr )?
+rangeset_axis      ::= axis_name ( 'over' range | '=' expr )?
 ```
 
 **`rangeset` is not a reserved word** either: it starts a statement at the start of a line of a shape body, before

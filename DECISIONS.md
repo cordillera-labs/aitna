@@ -6920,7 +6920,18 @@ can't, or shouldn't render because they are mathematically incoherent." And: "ye
   it in silence would test one joint and leave its param at rest.
 - **A value outside the declared range is an error.** The set states what happens, and the range states what can happen.
 
-**What it costs.** A host cannot name an axis of an instance yet, so two instances of an `arm` cannot be in two sets. `TODO.md` has it.
+## `left.swing` names a joint of an instance (2026-12-31)
+
+Operational semantics §9.3.4 has the rules. The user wants clips, sequences and sets on a large machine, and such a machine is made of sub-shapes.
+
+- **Why the dot.** It is the spelling of a port, `gun.tip`, and of a target, `finish left.arm`. So no new syntax.
+- **Joints, and no params.** A param of an instance belongs to its call. A line from the outside would be a second value for it. All instances
+  that leave a param out share one clock too, so `animate left.flex` would move the right gun. A coupled joint is the same case, and the message
+  gives the repair.
+- **The name of the joint only.** `animate a` in the own shape takes a DOF name too, and that made `I-ANIM-NAME` necessary. The new place starts without it.
+- **An array is all of its copies**, as in `finish legs.shin`. One copy alone has no spelling: the number of a copy can move with an edit.
+- **The host has the last word** on a motion outside the clips. The clips of the instance stay, because one clip plays at a time.
+- **The wire does not change.** The rows have the id of the joint, as the rows of an own joint do.
 
 ## An export merges the copies inside a named part (RULED 2026-12-31)
 
