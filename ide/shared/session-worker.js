@@ -81,6 +81,8 @@ export function realizeReply(out) {
       // Of an export: the level of the merge, with the draws before and after.
       merge: review.merge || null,
       textures: review.texture_detail || null,
+      // False when no texture of the model follows the detail.
+      texturesFollow: !!review.texture_bake?.budget,
       // The materials that a limit holds at a smaller texture than they ask for.
       heldBack: (review.texture_bake?.budget?.refused || []).map((r) => r.material),
       triangles: review.parts.reduce((n, p) => n + (p.tris || 0), 0),

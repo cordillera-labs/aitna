@@ -48,12 +48,13 @@
             </select>
           </label>
           <label>Texture detail
-            <select id="textures-select" title="how much of a pattern the textures may lose; low gives a smaller file, high larger textures; the mesh does not change">
+            <select id="textures-select" title="how much of a pattern the textures may lose; low gives a smaller file, high larger textures; the mesh, an image and a pattern that repeats on a surface do not change">
               <option value="low">low</option>
               <option value="standard" selected>standard</option>
               <option value="high">high</option>
             </select>
           </label>
+          <p class="settings-note">Texture detail changes no image, and no pattern that repeats on a surface.</p>
         </span>
         <label for="merge-select">Merge</label>
         <!-- The CLI's `--merge`. -->
@@ -165,7 +166,7 @@
       </select>
     </label>
     <label class="mobile-target-label">Texture detail
-      <select id="mobile-textures-select" title="how much of a pattern the textures may lose; low gives a smaller file, high larger textures; the mesh does not change">
+      <select id="mobile-textures-select" title="how much of a pattern the textures may lose; low gives a smaller file, high larger textures; the mesh, an image and a pattern that repeats on a surface do not change">
         <option value="low">low</option>
         <option value="standard" selected>standard</option>
         <option value="high">high</option>

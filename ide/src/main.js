@@ -1800,6 +1800,7 @@ async function downloadGlb(r, broken = null) {
   const triangles = r.review?.triangles ? count(r.review.triangles, "triangle") : "";
   pill("pill-build", `exported ${stem}.glb${second} (${profile}${details}${keys}${triangles}${draws})`
     + (same.length ? `; at standard geometry: ${same.map((p) => `${p.part} (${p.reason})`).join("; ")}` : "")
+    + (textures && !r.review.texturesFollow ? "; no texture of this design follows the texture detail" : "")
     + (heldBack.length ? `; a limit holds back the textures of ${heldBack.join(", ")}` : "")
     + (lost ? ` WITHOUT ${lost} image(s)` : "")
     + (still ? " WITHOUT the exact motion" : ""), lost || still ? "warn" : "ok");

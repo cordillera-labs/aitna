@@ -80,6 +80,7 @@ textarea:focus-visible {
 }
 .export-popover label { align-self: center; color: var(--dim); font-size: 12px; }
 .detail-control { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+.detail-control .settings-note { grid-column: 1 / -1; }
 .detail-control select { display: block; width: 100%; margin-top: 3px; }
 .export-popover button:first-child, .export-popover .wide { grid-column: 1 / -1; }
 .export-popover select { min-width: 0; background: var(--bg); color: var(--text); border: 1px solid var(--edge); }
@@ -803,7 +804,8 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
 #pp-modal-bg[hidden], #share-modal-bg[hidden], #preview-export-modal-bg[hidden], #image-export-modal-bg[hidden],
 #lost-parts-modal-bg[hidden] { display: none; }
 #preview-export-modal-bg, #image-export-modal-bg, #lost-parts-modal-bg {
-  position: fixed; inset: 0; z-index: 70;
+  /* above the menu that opens it */
+  position: fixed; inset: 0; z-index: 100;
   background: color-mix(in srgb, var(--bg) 77%, transparent);
   display: flex; justify-content: center; align-items: center;
 }
