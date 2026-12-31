@@ -4,6 +4,8 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 use aitna_core::ast::{Stmt, StmtKind};
 use aitna_core::compile::{compile_static_with_params, joint_rests, Params};
@@ -83,6 +85,68 @@ fn inside(param: &serde_json::Value, values: &[Num]) -> Vec<Num> {
     }
 }
 
+/// What the check of the corpus met.
+#[derive(Default)]
+struct Counts {
+    animated: u32,
+    reused: u32,
+    full: u32,
+    clocks_full: u32,
+    slims: u32,
+    blockers: BTreeMap<String, u32>,
+}
+
+/// The check of one file.
+fn rests_of(path: &Path) -> Counts {
+    let (mut n, values) = (Counts::default(), probe_values());
+    let src = std::fs::read_to_string(path).unwrap();
+    let Ok(prog) = aitna_core::parse(&src) else { return n };
+    let animates = |st: &Stmt| matches!(&st.kind, StmtKind::Shape { body, .. }
+        if body.iter().any(|s| matches!(s.kind, StmtKind::Animate { .. })));
+    if !prog.iter().any(animates) {
+        return n;
+    }
+    n.animated += 1;
+    for st in &prog {
+        let StmtKind::Shape { name, body } = &st.kind else { continue };
+        let a = Asset { shape: name, body, src: &src, prog: &prog, dir: path.parent(), params: Params::new() };
+        let r = Resolver::default();
+        let Ok(ir) = compile_static_with_params(name, body, &src, None, &a.params, &prog, a.dir, &r) else {
+            continue;
+        };
+        for param in ir.drivers.keys() {
+            let values = inside(&ir.params[param], &values);
+            let (got, compiles) = a.sampled(param, &values);
+            assert_eq!(got, a.full(param, &values), "{}::{name} at {param}", path.display());
+            // The bake compares one value and then trusts the body with no geometry.
+            if let (Some(slim), Ok(_)) = (joints_only(body, &prog, &[param.as_str()]), &got) {
+                let b = Asset { body: &slim.body, prog: &slim.program, params: Params::new(), ..a };
+                assert_eq!(b.sampled(param, &values).0, got, "{}::{name} at {param}, slim", path.display());
+                n.slims += 1;
+            }
+            let refused = dof_only(body, &prog, &[param.as_str()]).err();
+            // The first value can fail, before a refused param asks for the second.
+            if compiles == 1 && !(got.is_err() && refused.is_some()) {
+                assert_eq!(refused, None, "{}::{name} at {param}", path.display());
+                n.reused += 1;
+            } else {
+                let failed = got.is_err();
+                assert!(failed || compiles as usize == values.len(), "{}::{name} at {param}", path.display());
+                // `None`: the refusal is in a shape that the param goes into
+                let why = refused.map_or("InTheInstance".to_string(), |b| format!("{b:?}"));
+                let clock = |s: &Stmt| matches!(&s.kind, StmtKind::Animate { name, .. } if name == param);
+                if body.iter().any(clock) {
+                    eprintln!("{why}: {}::{name} at {param}", path.display());
+                    n.clocks_full += 1;
+                }
+                *n.blockers.entry(why).or_default() += 1;
+                n.full += 1;
+            }
+        }
+    }
+    n
+}
+
 /// Every param that drives a joint, in every shape of every file with an
 /// `animate`. That includes each shape that an animated one instances.
 #[test]
@@ -98,56 +162,26 @@ fn the_corpus_has_the_same_rests_bit_for_bit() {
         files.extend(entries.map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|x| x == "aitna")));
     }
     files.sort();
-    let values = probe_values();
-    let (mut animated, mut reused, mut full, mut clocks_full, mut slims) = (0, 0, 0, 0, 0);
-    let mut blockers: BTreeMap<String, u32> = BTreeMap::new();
-    for path in &files {
-        let src = std::fs::read_to_string(path).unwrap();
-        let Ok(prog) = aitna_core::parse(&src) else { continue };
-        let animates = |st: &Stmt| matches!(&st.kind, StmtKind::Shape { body, .. }
-            if body.iter().any(|s| matches!(s.kind, StmtKind::Animate { .. })));
-        if !prog.iter().any(animates) {
-            continue;
-        }
-        animated += 1;
-        for st in &prog {
-            let StmtKind::Shape { name, body } = &st.kind else { continue };
-            let a = Asset { shape: name, body, src: &src, prog: &prog, dir: path.parent(), params: Params::new() };
-            let r = Resolver::default();
-            let Ok(ir) = compile_static_with_params(name, body, &src, None, &a.params, &prog, a.dir, &r) else {
-                continue;
-            };
-            for param in ir.drivers.keys() {
-                let values = inside(&ir.params[param], &values);
-                let (got, compiles) = a.sampled(param, &values);
-                assert_eq!(got, a.full(param, &values), "{}::{name} at {param}", path.display());
-                // The bake compares one value and then trusts the body with no geometry.
-                if let (Some(slim), Ok(_)) = (joints_only(body, &prog, &[param.as_str()]), &got) {
-                    let b = Asset { body: &slim.body, prog: &slim.program, params: Params::new(), ..a };
-                    assert_eq!(b.sampled(param, &values).0, got, "{}::{name} at {param}, slim", path.display());
-                    slims += 1;
+    // A file does not depend on another one, so each core takes the next file.
+    let (next, all) = (AtomicUsize::new(0), Mutex::new(Vec::new()));
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    std::thread::scope(|s| {
+        for _ in 0..cores {
+            s.spawn(|| {
+                while let Some(path) = files.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let counts = rests_of(path);
+                    all.lock().unwrap().push(counts);
                 }
-                let refused = dof_only(body, &prog, &[param.as_str()]).err();
-                // The first value can fail, before a refused param asks for the second.
-                if compiles == 1 && !(got.is_err() && refused.is_some()) {
-                    assert_eq!(refused, None, "{}::{name} at {param}", path.display());
-                    reused += 1;
-                } else {
-                    let failed = got.is_err();
-                    assert!(failed || compiles as usize == values.len(), "{}::{name} at {param}", path.display());
-                    // `None`: the refusal is in a shape that the param goes into
-                    let why = refused.map_or("InTheInstance".to_string(), |b| format!("{b:?}"));
-                    let clock = |s: &Stmt| matches!(&s.kind, StmtKind::Animate { name, .. } if name == param);
-                    if body.iter().any(clock) {
-                        eprintln!("{why}: {}::{name} at {param}", path.display());
-                        clocks_full += 1;
-                    }
-                    *blockers.entry(why).or_default() += 1;
-                    full += 1;
-                }
-            }
+            });
         }
-    }
+    });
+    let all = all.into_inner().unwrap();
+    assert_eq!(all.len(), files.len());
+    let sum = |f: fn(&Counts) -> u32| all.iter().map(f).sum::<u32>();
+    let (animated, reused, full) = (sum(|c| c.animated), sum(|c| c.reused), sum(|c| c.full));
+    let (clocks_full, slims) = (sum(|c| c.clocks_full), sum(|c| c.slims));
+    let mut blockers: BTreeMap<&str, u32> = BTreeMap::new();
+    all.iter().flat_map(|c| &c.blockers).for_each(|(why, n)| *blockers.entry(why).or_default() += n);
     eprintln!("{animated} animated files: {reused} params by one compile, {full} by N: {blockers:?}");
     assert!(animated >= 90, "the corpus is there: {animated}");
     assert!(reused >= 130, "the corpus uses the one compile: {reused}");

@@ -1,0 +1,399 @@
+// The editor on a phone, and the options of the export.
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { openExample, startBrowserHarness } from "./harness.mjs";
+
+let harness;
+
+before(async () => { harness = await startBrowserHarness(); });
+after(async () => { await harness?.close(); });
+
+test("phone header and modeling dock stay inside the viewport",
+  { timeout: 240_000 }, async (t) => {
+    const page = await harness.newPage(t, { viewport: { width: 345, height: 760 } });
+    await openExample(page, "faceted_gem.aitna", "faceted_gem");
+    const result = await page.evaluate(() => {
+      const box = (selector) =>
+        document.querySelector(selector).getBoundingClientRect();
+      const onScreen = (r) => r.left >= -1 && r.right <= innerWidth + 1;
+      const toolBtns = [...document.querySelectorAll("#vtoolbar button")];
+      const mode = box("#mobile-view-modes");
+      const select = box("#file-select");
+      const menu = box("#mobile-menu-btn");
+      const header = box("#topbar");
+      const dock = box("#vtoolbar");
+      const view = box("#view-pane");
+      const tabs = document.querySelectorAll("#mobile-view-modes button");
+      const rowYs = new Set(toolBtns.map((btn) => Math.round(btn.getBoundingClientRect().top)));
+      return {
+        styleHidden: getComputedStyle(document.getElementById("style-lint-control")).display === "none",
+        headerFits: onScreen(header),
+        fileFits: onScreen(select),
+        menuFits: onScreen(menu),
+        modeFits: onScreen(mode) && mode.top >= select.bottom - 2,
+        horizontalScroll: document.documentElement.scrollWidth > innerWidth + 2,
+        dockFits: dock.left >= view.left && dock.right <= view.right + 1
+          && dock.bottom <= view.bottom + 1,
+        toolCount: toolBtns.length,
+        dockRows: rowYs.size,
+        minTarget: Math.min(...toolBtns.map((b) => {
+          const bounds = b.getBoundingClientRect();
+          return Math.min(bounds.width, bounds.height);
+        })),
+        tabCount: tabs.length,
+      };
+    });
+    assert.equal(result.styleHidden, true, "desktop style toggle covers phone header");
+    assert.equal(result.headerFits && result.fileFits && result.menuFits && result.modeFits, true,
+      "header elements overlap or escape a 345px phone viewport");
+    assert.equal(result.horizontalScroll, false, "mobile layout scrolls horizontally");
+    assert.equal(result.dockFits, true, "model tools dock escapes canvas");
+    assert.equal(result.toolCount, 9, "all nine model actions must stay reachable");
+    assert.equal(result.dockRows, 2, "modeling tools must form two compact rows");
+    assert.ok(result.minTarget >= 40, `mobile tool targets too small: ${result.minTarget}`);
+    assert.equal(result.tabCount, 3);
+  });
+
+test("empty mobile Variants drawer leads to source instead of a disabled LOCK IN",
+  { timeout: 240_000 }, async (t) => {
+    const page = await harness.newPage(t, { viewport: { width: 345, height: 760 } });
+    await openExample(page, "faceted_gem.aitna", "faceted_gem");
+    await page.click("#mode-variants");
+    const empty = await page.evaluate(() => ({
+      visible: !document.querySelector("#variants-view").hidden,
+      hasEmpty: !!document.querySelector("#variants-view .variant-empty"),
+      lockInVisible: !!document.querySelector("#variants-view .variant-lock-in"),
+      randomAll: !!document.querySelector("#variants-view .variant-random-all"),
+      sourceActionVisible: !!document.querySelector("#variants-view .variant-open-source"),
+      fits: document.querySelector("#variants-view .variant-empty")
+        .getBoundingClientRect().right <= innerWidth + 1,
+    }));
+    assert.equal(empty.visible && empty.hasEmpty && empty.sourceActionVisible && empty.fits, true);
+    assert.equal(empty.lockInVisible, false);
+    assert.equal(empty.randomAll, false);
+    await page.click("#variants-view .variant-open-source");
+    const source = await page.evaluate(() => ({
+      codeView: document.getElementById("layout").classList.contains("mobile-code"),
+      sourceVisible: !document.getElementById("source-view").hidden,
+      sourceSelected: document.getElementById("mode-source").getAttribute("aria-pressed"),
+    }));
+    assert.equal(source.codeView && source.sourceVisible, true);
+    assert.equal(source.sourceSelected, "true");
+  });
+
+test("mobile Variants controls remain usable when parameters are declared",
+  { timeout: 240_000 }, async (t) => {
+    const page = await harness.newPage(t, { viewport: { width: 345, height: 760 } });
+    await openExample(page, "gear_spinner_beacon.aitna", "gear_spinner_beacon");
+    await page.click("#mode-variants");
+    const before = await page.evaluate(() => {
+      const panel = document.querySelector("#variants-view");
+      const controls = [...panel.querySelectorAll(".variant-item")];
+      const commit = panel.querySelector(".variant-lock-in");
+      const rect = commit.getBoundingClientRect();
+      return {
+        controls: controls.length,
+        commitVisible: !!commit && rect.width > 0,
+        withinViewport: rect.right <= innerWidth + 1,
+        buttonText: commit?.textContent || "",
+      };
+    });
+    assert.ok(before.controls >= 2);
+    assert.equal(before.commitVisible && before.withinViewport, true);
+    assert.match(before.buttonText, /LOCK IN/);
+    await page.selectOption('#variants-view select[data-param="tooth_count"]', "2");
+    const pending = await page.evaluate(() => ({
+      enabled: !document.querySelector("#variants-view .variant-lock-in").disabled,
+      value: document.querySelector("#variants-view .variant-pending-note")?.textContent,
+    }));
+    assert.equal(pending.enabled, true);
+    assert.match(pending.value, /preview change/);
+  });
+
+test("a finger scrolls past the sliders of the IDE, and a sideways drag moves one",
+  { timeout: 240_000 }, async (t) => {
+    const page = await harness.newPage(t, { viewport: { width: 390, height: 760 }, hasTouch: true });
+    await openExample(page, "night_runner.aitna", "night_runner");
+    await page.click("#mode-variants");
+    const cdp = await page.context().newCDPSession(page);
+    const range = page.locator('#variants-view input[type="range"]');
+    const touch = (type, points) => cdp.send("Input.dispatchTouchEvent",
+      { type, touchPoints: points.map(([x, y]) => ({ x, y, id: 0 })) });
+    const swipe = async (x0, y0, x1, y1) => {
+      await touch("touchStart", [[x0, y0]]);
+      for (let k = 1; k <= 12; k++) {
+        await touch("touchMove", [[x0 + (x1 - x0) * k / 12, y0 + (y1 - y0) * k / 12]]);
+        await page.waitForTimeout(16);
+      }
+      await touch("touchEnd", []);
+      await page.waitForTimeout(300);
+    };
+    const values = () => range.evaluateAll((all) => all.map((el) => el.value).join());
+    const top = () => page.evaluate(() => {
+      const first = document.querySelector("#variants-view input[type=range]");
+      return Math.round(first.getBoundingClientRect().top);
+    });
+    const before = await values();
+    for (const i of [1, 3]) {
+      await range.nth(i).scrollIntoViewIfNeeded();
+      const box = await range.nth(i).boundingBox();
+      const y = box.y + box.height / 2;
+      const from = await top();
+      await swipe(box.x + box.width * 0.1, y, box.x + box.width * 0.1 + 6, y - 90);
+      assert.notEqual(await top(), from, "the vertical swipe did not scroll the drawer");
+    }
+    assert.equal(await values(), before, "a scroll changed a slider");
+
+    await range.nth(1).scrollIntoViewIfNeeded();
+    const box = await range.nth(1).boundingBox();
+    const y = box.y + box.height / 2;
+    const was = Number(await range.nth(1).inputValue());
+    await swipe(box.x + box.width * 0.6, y, box.x + box.width * 0.3, y + 4);
+    assert.ok(Number(await range.nth(1).inputValue()) < was, "a sideways drag did not move the slider");
+  });
+
+test("phone touch tools and Structure tree suppress native selection without blocking code editing",
+  { timeout: 240_000 }, async (t) => {
+    const page = await harness.newPage(t, {
+      viewport: { width: 345, height: 760 }, hasTouch: true,
+    });
+    await openExample(page, "hexapod.aitna", "hexapod");
+
+    // A genuine touchscreen tap must still activate a modeling tool.
+    await page.locator('#vtoolbar button[data-mode="translate"]').tap();
+    assert.equal(await page.locator('#vtoolbar button[data-mode="translate"]')
+      .getAttribute("class").then((s) => s.includes("on")), true);
+
+    await page.locator("#mode-tree").tap();
+    await page.locator("#tree-view .tree-row").first().waitFor();
+    const result = await page.evaluate(() => {
+      const css = (selector) => getComputedStyle(document.querySelector(selector));
+      const tree = document.querySelector("#tree-view");
+      const treeRow = tree.querySelector(".tree-row");
+      const tool = document.querySelector('#vtoolbar button[data-mode="translate"]');
+      const code = document.querySelector("#source-view .cm-content");
+      const contextSuppressed = (element) => {
+        const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+        element.dispatchEvent(event);
+        return event.defaultPrevented;
+      };
+      const before = tree.scrollTop;
+      tree.scrollTop = 160;
+      const after = tree.scrollTop;
+      return {
+        toolbarSelect: css('#vtoolbar button[data-mode="translate"]').userSelect,
+        treeSelect: getComputedStyle(treeRow.querySelector(".tree-name")).userSelect,
+        railSelect: css("#mode-tree").userSelect,
+        codeSelect: getComputedStyle(code).userSelect,
+        treeTouch: css("#tree-view").touchAction,
+        canvasTouch: css("#gl").touchAction,
+        toolTouch: css('#vtoolbar button[data-mode="translate"]').touchAction,
+        toolbarCallout: contextSuppressed(tool),
+        treeCallout: contextSuppressed(treeRow),
+        sourceCallout: contextSuppressed(code),
+        treeScrollable: tree.scrollHeight > tree.clientHeight,
+        treeMoved: after > before,
+      };
+    });
+    assert.equal(result.toolbarSelect, "none");
+    assert.equal(result.treeSelect, "none");
+    assert.equal(result.railSelect, "none");
+    assert.notEqual(result.codeSelect, "none",
+      "CodeMirror must remain text-selectable");
+    assert.equal(result.treeTouch, "pan-y");
+    assert.equal(result.canvasTouch, "none");
+    assert.equal(result.toolTouch, "manipulation");
+    assert.equal(result.toolbarCallout, true);
+    assert.equal(result.treeCallout, true);
+    assert.equal(result.sourceCallout, false,
+      "Source must keep native selection/copy behavior");
+    assert.equal(result.treeScrollable && result.treeMoved, true,
+      "Structure tree must remain vertically scrollable by touch");
+    // Structure rows should remain tappable even with selection disabled.
+    await page.locator("#tree-view .tree-row").first().tap();
+  });
+
+// The phone layout shares the one renderer and the one canvas, so the mode
+// costs nothing extra there — but the viewport toolbar it is reached from is
+// laid out differently, and the status strip has to fit.
+// The planes of the camera were fixed at 0.01 and 100, and the camera stands 1.6
+// diagonals from a new model. So a model of more than about 65 m was behind the
+// far plane: the pill said "model ready" and the view was empty.
+for (const [name, size] of [["5 mm", 0.005], ["1 m", 1], ["1.3 km", 1300]]) {
+  test(`a model of ${name} is visible in the work view and in the staged preview`,
+    { timeout: 240_000 }, async (t) => {
+      const page = await harness.newPage(t);
+      await page.evaluate(async (s) => {
+        window.__ideEditor.dispatch({ changes: { from: 0, to: window.__ideEditor.state.doc.length,
+          insert: `asset = shape {\n  let blue = material(base_colour: (0.1, 0.35, 1), roughness: 0.9)\n`
+            + `  part block = cube(${s})\n  finish block with: blue\n}\n` } });
+        await window.__ideTest.recompile();
+      }, size);
+      await page.waitForFunction(() => document.getElementById("pill-build").textContent === "model ready"
+        && !window.__ideTest.isBuilding(), null, { timeout: 60_000 });
+      // The share of the canvas that is clearly blue.
+      const blueShare = async () => {
+        const png = (await page.locator("#gl").screenshot()).toString("base64");
+        return page.evaluate(async (b64) => {
+          const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+          const c = new OffscreenCanvas(img.width, img.height).getContext("2d");
+          c.drawImage(img, 0, 0);
+          const d = c.getImageData(0, 0, img.width, img.height).data;
+          let n = 0;
+          for (let i = 0; i < d.length; i += 4) if (d[i + 2] - d[i] > 40) n++;
+          return n / (d.length / 4);
+        }, png);
+      };
+      await page.waitForTimeout(500);
+      const work = await blueShare();
+      assert.ok(work > 0.15, `the work view shows ${(work * 100).toFixed(1)} % of blue`);
+      await page.evaluate(() => window.__ideTest.captureStagedScreenshotBytesTest({ keepOpen: true }));
+      await page.waitForTimeout(500);
+      const staged = await blueShare();
+      assert.ok(staged > 0.15, `the staged preview shows ${(staged * 100).toFixed(1)} % of blue`);
+    });
+}
+
+test("the staged preview works in the phone layout", { timeout: 240_000 }, async (t) => {
+  const page = await harness.newPage(t, { viewport: { width: 390, height: 780 } });
+  await openExample(page, "gear_spinner_beacon.aitna", "gear_spinner_beacon");
+  const r = await page.evaluate(async () => {
+    const cap = await window.__ideTest.captureStagedScreenshotBytesTest({ keepOpen: true });
+    const bar = document.getElementById("staged-bar");
+    const pane = document.getElementById("view-pane");
+    const btn = [...document.querySelectorAll("#vtoolbar button")]
+      .find((b) => b.textContent.includes("staged"));
+    const box = bar.getBoundingClientRect();
+    const out = {
+      cap,
+      barVisible: !bar.hidden,
+      barFits: box.width <= pane.getBoundingClientRect().width,
+      toolbarButton: !!btn && btn.getAttribute("aria-pressed") === "true",
+      contextHidden: getComputedStyle(document.getElementById("viewport-context"))
+        .display === "none",
+    };
+    window.__ideTest.toggleStagedTest();
+    out.exited = !window.__ideTest.stagedStateTest().on;
+    return out;
+  });
+  assert.equal(r.cap.ok, true, r.cap.reason);
+  assert.equal(r.cap.profile, "three");
+  assert.equal(r.barVisible, true, "the staged strip is hidden on a phone viewport");
+  assert.equal(r.barFits, true, "the staged strip overflows the phone viewport");
+  assert.equal(r.toolbarButton, true, "the staged toolbar button is missing or unpressed");
+  assert.equal(r.contextHidden, true,
+    "the selection context stayed on top of the staged strip");
+  assert.equal(r.exited, true, "the staged mode did not exit on a phone viewport");
+  t.diagnostic(`phone staged capture: ${r.cap.byteLength} B`);
+});
+
+// A geometry channel changes the MESH, not a pose matrix, so a GIF of one needs
+// the realizer per frame. The capture used to skip that and wrote one image 24
+// times over. `distinctFrames` is the decisive count.
+test("a geometry-channel gif records real motion, not one repeated frame",
+  { timeout: 300_000 }, async (t) => {
+    const page = await harness.newPage(t);
+    await openExample(page, "spectrum_ring.aitna", "spectrum_ring");
+    const gif = await page.evaluate(() => window.__ideTest.captureGifBytesTest());
+    assert.equal(gif.ok, true, gif.reason);
+    assert.equal(gif.signature, "GIF89a");
+    assert.ok(gif.distinctFrames > 1,
+      `the geometry-channel gif recorded ${gif.distinctFrames} distinct frame(s)`);
+    t.diagnostic(`spectrum_ring gif: ${gif.byteLength} B, `
+      + `${gif.distinctFrames} distinct frames`);
+
+    // The capture is sized by a named constant, not by the device pixel ratio,
+    // and it restores the viewport it borrowed.
+    const shot = await page.evaluate(async () => {
+      const before = window.__ideTest.rendererSizeTest();
+      const cap = await window.__ideTest.captureScreenshotBytesTest();
+      const after = window.__ideTest.rendererSizeTest();
+      return { cap, before, after, restored: JSON.stringify(before) === JSON.stringify(after) };
+    });
+    assert.equal(shot.cap.ok, true, shot.cap.reason);
+    assert.equal(shot.restored, true, "the capture left the viewport resized");
+  });
+
+// ------------------------------------------------- the key option (AF-67) --
+test("the export states its key count, obeys it, and remembers it", { timeout: 240_000 }, async (t) => {
+  const page = await harness.newPage(t);
+  await openExample(page, "gear_spinner_beacon.aitna", "gear_spinner_beacon");
+  const count = () => page.locator("#keys-count").textContent();
+  const shown = async (re) => {
+    await page.waitForFunction((src) => new RegExp(src)
+      .test(document.getElementById("keys-count").textContent), re.source);
+    return Number((await count()).match(/^\d+/)?.[0]);
+  };
+  const file = () => page.evaluate(async () => {
+    for (;;) {                                   // the first build can still run
+      const r = await window.__ideTest.exportGlbBytesTest();
+      if (r.ok || !/already running/.test(r.reason)) return r;
+      await new Promise((done) => setTimeout(done, 200));
+    }
+  });
+  await page.locator("details:has(#export-glb-btn) > summary").click();
+
+  // the default: 24 for each second, and the number on screen is the file's
+  const auto = await shown(/^\d+ keys in [\d.]+ s$/);
+  const first = await file();
+  assert.equal(first.animation.keys, auto + 1, "the file holds the stated keys and the seam");
+  assert.ok(auto >= Math.ceil(first.animation.duration * 24), `${auto} keys`);
+
+  await page.locator("#keys-value").fill("60");
+  const dense = await shown(new RegExp(`^(?!${auto} )\\d+ keys`));
+  assert.equal((await file()).animation.keys, dense + 1);
+
+  await page.locator("#keys-mode").selectOption("count");
+  await page.locator("#keys-value").fill("37");
+  assert.equal(await shown(/^37 keys/), 37);
+  assert.equal((await file()).animation.keys, 38);
+
+  // the core refuses the value, in the control and in the export
+  await page.locator("#keys-value").fill("1");
+  await page.waitForFunction(() => document.getElementById("keys-count").classList.contains("err"));
+  assert.equal((await file()).ok, false);
+
+  await page.locator("#keys-value").fill("37");
+  await shown(/^37 keys/);
+  await page.reload();
+  await page.waitForFunction(() => document.getElementById("keys-mode").value === "count"
+    && document.getElementById("keys-value").value === "37");
+});
+
+// ------------------------------- the texture size of an export, by target --
+test("a game-engine target bakes smaller textures, and the visitor's size wins", { timeout: 240_000 }, async (t) => {
+  const page = await harness.newPage(t);
+  // three materials that each lose much at 1024 px
+  const parts = [1, 2, 3].map((i) => `  part p${i} = cube((1, 1, 0.02)) |> move((${1.5 * i}, 0, 0))
+  finish p${i} with: material(base_colour: texture(pattern: checker, pitch: 0.01${i}, colours: [(0, 0, 0), (1, 1, 1)]))`);
+  await page.evaluate(([name, src]) => window.__ideTest.importDesign(name, src),
+    ["plates.aitna", `plates = shape {\n${parts.join("\n")}\n}\n`]);
+  await page.evaluate(() => window.__ideTest.openFile("plates.aitna"));
+  await page.waitForFunction(() => window.__ideTest.getState().path?.endsWith("plates.aitna")
+    && window.__ideTest.getState().asset && !window.__ideTest.isBuilding());
+  // the sides of the PNG images in the exported file
+  const sides = () => page.evaluate(async () => {
+    for (;;) {
+      const r = await window.__ideTest.exportGlbBytesTest({ bytes: true });
+      if (!r.ok && /already running/.test(r.reason)) {
+        await new Promise((done) => setTimeout(done, 200));
+        continue;
+      }
+      if (!r.ok) throw new Error(r.reason);
+      const view = new DataView(new Uint8Array(r.bytes).buffer);
+      const n = view.getUint32(12, true);
+      const doc = JSON.parse(new TextDecoder().decode(new Uint8Array(view.buffer, 20, n)));
+      return doc.images.map((im) => view.getUint32(28 + n + (doc.bufferViews[im.bufferView].byteOffset || 0) + 16));
+    }
+  });
+  await page.locator("details:has(#export-glb-btn) > summary").click();
+  const most = (list) => Math.max(...list);
+  assert.equal(most(await sides()), 4096, "no engine: the full detail");
+  await page.locator("#target-select").selectOption("godot");
+  assert.equal(most(await sides()), 2048, "a game engine: a lower limit");
+  await page.locator("#texture-size-select").selectOption("512");
+  assert.equal(most(await sides()), 512);
+  await page.reload();
+  await page.waitForFunction(() => document.getElementById("texture-size-select").value === "512"
+    && document.getElementById("mobile-texture-size-select").value === "512");
+});

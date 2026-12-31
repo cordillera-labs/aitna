@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # One job builds the editor, and the others test it side by side. The browser tests measure
-# time, so on one machine they run one after the other; four machines share them.
+# time, so on one machine they run one after the other; seven machines share them.
 jobs:
   build:
     name: Build WASM and the static IDE
@@ -38,7 +38,7 @@ jobs:
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            ca-certificates curl git build-essential pkg-config libssl-dev python3 brotli
+            ca-certificates curl git build-essential pkg-config libssl-dev python3
       - uses: actions/checkout@v4
       # The versions of rustc and binaryen are those of
       # rust/aitna-wasm/wasm-size-baseline.json. The size check fails in CI when they
@@ -65,8 +65,11 @@ jobs:
           node-version: 22
       - name: Install wasm-opt
         run: npm install --global --ignore-scripts binaryen@134.0.0
-      # The build ends with the size check of the bundle.
+      # The browser tests wait for this job. So the size check, which compresses the file for
+      # 17 s, is in the job `checks`.
       - name: Build the real Rust/WASM IDE compiler
+        env:
+          AITNA_WASM_SIZE_CHECK: later
         run: rust/aitna-wasm/build-wasm.sh
       - name: Build the production static IDE
         working-directory: ide
@@ -96,7 +99,7 @@ jobs:
     strategy:
       fail-fast: false        # each machine says its own result
       matrix:
-        shard: [1/4, 2/4, 3/4, 4/4]
+        shard: [1/7, 2/7, 3/7, 4/7, 5/7, 6/7, 7/7]
     env:
       CHROMIUM_PATH: /usr/bin/chromium
     steps:
@@ -137,7 +140,7 @@ jobs:
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            ca-certificates curl git build-essential pkg-config libssl-dev python3
+            ca-certificates curl git build-essential pkg-config libssl-dev python3 brotli
       - uses: actions/checkout@v4
       # The versions of rustc and binaryen are those of
       # rust/aitna-wasm/wasm-size-baseline.json. The size check fails in CI when they
@@ -160,7 +163,16 @@ jobs:
         with:
           name: ide-build
           path: ide
+      # The check reads the versions of the tools, so they are those of the job `build`.
+      - name: The size of the compiler
+        run: |
+          set -euo pipefail
+          npm install --global --ignore-scripts binaryen@134.0.0
+          version=$(grep -A1 '^name = "wasm-bindgen"$' rust/Cargo.lock | grep version | head -1 | cut -d'"' -f2)
+          cargo install wasm-bindgen-cli --version "$version" --locked
+          rust/aitna-wasm/check-wasm-size.py ide/src/wasm/aitna_wasm_bg.wasm
       - name: Unit tests
+        if: "!cancelled()"
         working-directory: ide
         run: |
           npm ci
