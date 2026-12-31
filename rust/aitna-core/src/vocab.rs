@@ -176,6 +176,8 @@ pub(crate) fn clip_words(clip: &str) -> String {
         None => format!("the clip `{clip}`"),
     }
 }
+pub(crate) const POSES_SYNTAX: &str = "`poses NAME = [ … ]` lists the joints and params that move together. An entry is \
+     `lift`, `lift over 0..1` or `lift = 0.5`: `poses work = [turn, reach over 0..0.8, lift = 45°]`";
 /// The names in a GLB of the motion outside each clip. A clip of the program has none of them.
 pub(crate) const CLIP_NAMES: [&str; 4] = ["loop", "once", "material", "material_once"];
 pub(crate) fn clip_name_error(name: &str) -> String {
@@ -215,6 +217,54 @@ pub(crate) fn sequence_jump(sequence: &str, channel: &str, held: (usize, &str), 
          {start}. A clip starts at the first value of its range, so write `over {held}..…` in step {k}"
     )
 }
+pub(crate) fn poses_again(name: &str) -> String {
+    format!("two `poses` have the name `{name}`. Rename one of them")
+}
+fn ticked(names: &[&str]) -> String {
+    names.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ")
+}
+pub(crate) fn pose_unknown(name: &str) -> String {
+    format!(
+        "no joint and no param of this shape has the name `{name}`. An entry of a `poses` is a joint, the DOF of \
+         a joint or a param"
+    )
+}
+/// Two or more joints have the DOF `name`.
+pub(crate) fn pose_many(name: &str, joints: &[&str]) -> String {
+    format!(
+        "{} joints have a DOF with the name `{name}`. Write the one that you mean: {}",
+        joints.len(),
+        ticked(joints)
+    )
+}
+/// The entry `name` is a joint, or the DOF of one, that follows a formula.
+pub(crate) fn pose_follows(name: &str, joint: &str, params: &[&str]) -> String {
+    let what = if name == joint { "the joint" } else { "the DOF of the joint" };
+    let fix = if params.is_empty() {
+        "Its formula has no param, so it does not move".into()
+    } else {
+        format!("Write the param that it follows: {}", ticked(params))
+    };
+    format!("`{name}` is {what} `{joint}`, and it follows a formula. {fix}")
+}
+pub(crate) fn pose_twice(axis: &str, name: &str) -> String {
+    let also = if axis == name { String::new() } else { format!(" (`{name}` is its DOF)") };
+    format!("this set has `{axis}` already{also}. One set gives an axis one range or one value")
+}
+pub(crate) fn pose_no_range(name: &str) -> String {
+    format!(
+        "`{name}` has no range, so nobody can say which poses it takes. Give one here, `{name} over 0..1`, or hold it, \
+         `{name} = 0`"
+    )
+}
+pub(crate) fn pose_outside(name: &str, value: &str, lo: &str, hi: &str) -> String {
+    format!("`{name}` goes from {lo} to {hi}, and this set asks for {value}. A set cannot leave the range of its axis")
+}
+pub(crate) fn pose_sort(name: &str, what: &str, got: &str) -> String {
+    format!("`{name}`: {what}, got {got}")
+}
+pub(crate) const POSE_OVER: &str = "`over` needs a range, `lo..hi`";
+pub(crate) const POSE_VALUE: &str = "`=` needs a number";
 /// A line of a clip, and a line outside each clip that moves the same thing.
 pub(crate) fn clip_and_outside(name: &str, clip: &str, other: &str, what: &str) -> String {
     format!(

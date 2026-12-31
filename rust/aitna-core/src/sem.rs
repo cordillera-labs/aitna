@@ -4059,12 +4059,12 @@ at,
         let mine = channel(st_name);
         let at = self.cur_span.start;
         let here = body.iter().find_map(|s| match &s.kind {
-            StmtKind::Animate { clip, .. } if s.span.start == at => clip.as_ref(),
+            StmtKind::Animate { clip, .. } if s.span.start == at => clip.as_ref().map(|c| c.at),
             _ => None,
         });
         let first = body.iter().take_while(|s| s.span.start < at).find(|s| {
             matches!(&s.kind, StmtKind::Animate { name, clip, .. }
-                if clip.as_ref() == here && channel(name) == mine)
+                if clip.as_ref().map(|c| c.at) == here && channel(name) == mine)
         });
         if let Some(first) = first {
             let line = self.root_src.as_deref().map(|src| crate::compile::byte_to_linecol(src, first.span.start).0);
@@ -4583,9 +4583,107 @@ dom.span,
         joints.iter().filter(|(_, d)| has(d)).map(|(j, _)| row(j)).collect()
     }
 
+    /// `_pose_axis`: the joint or the param that an entry of a `poses` names, or the text of the error.
+    /// The joint comes first, then the param, then the DOF of one joint, as in `animate`.
+    fn pose_axis(body: &[Stmt], name: &str) -> Result<String, String> {
+        let rel = relations::analyze_shape_relations(body);
+        let joints: Vec<(&str, Option<&Dof>)> = (body.iter())
+            .filter_map(|s| match &s.kind {
+                StmtKind::Joint { name, dof, .. } if rel.surviving_joint_names.contains(name) => {
+                    Some((name.as_str(), dof.as_ref()))
+                }
+                _ => None,
+            })
+            .collect();
+        let params = param_names(body);
+        let mut at: Vec<_> = joints.iter().filter(|j| j.0 == name).collect();
+        if at.is_empty() && params.contains(&name) {
+            return Ok(name.to_string());
+        }
+        if at.is_empty() {
+            let has = |d: &Dof| matches!(d, Dof::Param { name: n, .. } | Dof::Coupled { name: n, .. } if n == name);
+            at = joints.iter().filter(|j| j.1.is_some_and(has)).collect();
+        }
+        match at[..] {
+            [] => Err(crate::vocab::pose_unknown(name)),
+            [(joint, Some(Dof::Coupled { expr, .. }))] => {
+                let used = ref_closure_thru_fns(body, expr, &fnmap(body));
+                let follows: Vec<&str> = params.into_iter().filter(|p| used.contains(*p)).collect();
+                Err(crate::vocab::pose_follows(name, joint, &follows))
+            }
+            [(joint, _)] => Ok(joint.to_string()),
+            _ => Err(crate::vocab::pose_many(name, &at.iter().map(|j| j.0).collect::<Vec<_>>())),
+        }
+    }
+
+    /// The entries of a `poses`: each names one free axis one time, with a range inside its own.
+    fn check_poses(&mut self, set: &str, axes: &[crate::ast::PoseAxis]) {
+        let body = self.shape_body.clone().unwrap_or_default();
+        let mut seen = HashSet::new();
+        for a in axes {
+            let at = Span { start: a.at, end: a.at + a.name.len() as u32 };
+            if let Some(e) = &a.over {
+                let sort = self.infer(e).sort;
+                if ![RANGE, ANY, crate::types::EMPTY].contains(&sort.as_str()) && self.range_bounds(e, 0).is_none() {
+                    self.err_at(e.span, "E-SORT", crate::vocab::pose_sort(&a.name, crate::vocab::POSE_OVER, &sort));
+                }
+            }
+            if let Some(e) = &a.value {
+                let sort = self.infer(e).sort;
+                if ![ANY, crate::types::EMPTY].contains(&sort.as_str()) && !is_numeric(&sort) {
+                    self.err_at(e.span, "E-SORT", crate::vocab::pose_sort(&a.name, crate::vocab::POSE_VALUE, &sort));
+                }
+            }
+            let axis = match Self::pose_axis(&body, &a.name) {
+                Ok(axis) => axis,
+                Err(why) => {
+                    self.err_at(at, "E-NAME", why);
+                    continue;
+                }
+            };
+            if !seen.insert(axis.clone()) {
+                self.err_at(at, "E-ARG", crate::vocab::pose_twice(&axis, &a.name));
+                continue;
+            }
+            if self.channel_kind(&axis, &body).as_deref() == Some("angle") {
+                let what = format!("`{}` of the set `{set}`", a.name);
+                let ends: Vec<&Expr> = match a.over.as_ref().map(|e| &e.kind) {
+                    Some(ExprKind::Range(lo, hi)) => vec![lo, hi],
+                    _ => a.value.iter().collect(),
+                };
+                ends.into_iter().for_each(|e| self.lint_plain_angle(&what, e));
+            }
+            let Some(own) = self.channel_domain(&axis, &body) else {
+                if a.exprs().next().is_none() {
+                    self.err_at(at, "E-ARG", crate::vocab::pose_no_range(&a.name));
+                }
+                continue;
+            };
+            let (Some(x), Some(y)) = own else { continue };
+            let (lo, hi) = (x.min(y), x.max(y));
+            let asked = match (&a.over, &a.value) {
+                (Some(e), _) => self.range_bounds(e, 0).map_or(vec![], |(a, b)| vec![a, b]),
+                (_, Some(e)) => vec![self.const_fold(e)],
+                _ => vec![],
+            };
+            let out = asked.into_iter().flatten().find(|v| !(lo - 1e-9 <= *v && *v <= hi + 1e-9));
+            if let Some(v) = out {
+                self.err_at(at, "E-ARG", crate::vocab::pose_outside(&a.name, &pyg(v), &pyg(lo), &pyg(hi)));
+            }
+        }
+    }
+
     /// `check_clips`: the names of the clips (E-NAME), and a joint that moves in a clip and
     /// outside each clip too (E-ANIM), because a player runs the lines outside under each clip.
     fn check_clips(&mut self, body: &[Stmt]) {
+        let mut sets = HashSet::new();
+        for s in body {
+            if let StmtKind::Poses { name, .. } = &s.kind {
+                if !sets.insert(name) {
+                    self.err_at(s.span, "E-NAME", crate::vocab::poses_again(name));
+                }
+            }
+        }
         type Row<'a> = (&'a String, Option<&'a crate::ast::Clip>, Span);
         let lines: Vec<Row<'_>> = body
             .iter()
@@ -6422,6 +6520,7 @@ m.span,
                 }
             }
             StmtKind::Sequence { .. } => {} // `check_clips`
+            StmtKind::Poses { name, axes } => self.check_poses(name, axes),
             StmtKind::Animate { name, mode, domain, period, rate, ease, .. } => {
                 for e in [domain, period, rate].into_iter().flatten() {
                     self.infer(e);
@@ -14060,6 +14159,10 @@ fn collect_stmt_refs(st: &Stmt, out: &mut HashSet<String>) {
             }
         }
         StmtKind::Sequence { .. } => {}
+        StmtKind::Poses { axes, .. } => {
+            out.extend(axes.iter().map(|a| a.name.clone()));
+            axes.iter().flat_map(crate::ast::PoseAxis::exprs).for_each(|e| refd_names(e, out));
+        }
         StmtKind::Animate { name, domain, period, rate, ease, .. } => {
             if !name.is_empty() {
                 out.insert(name.clone()); // `animate <name> …` — target is a string
@@ -15898,7 +16001,7 @@ fn limit_denominator_1000(x: f64) -> (i128, i128) {
 /// trailing zeros and a trailing `.` stripped, exponential form outside the
 /// `-4 <= exp < 6` window. (The diagnostic text is not gate-checked; this is a
 /// faithfulness nicety.)
-fn pyg(x: f64) -> String {
+pub(crate) fn pyg(x: f64) -> String {
     if x == 0.0 {
         return "0".to_string();
     }

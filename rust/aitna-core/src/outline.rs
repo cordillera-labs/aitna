@@ -433,6 +433,12 @@ pub fn build_outline(src: &str, prog: &[Stmt]) -> Outline {
                     span,
                     ..Member::default()
                 },
+                StmtKind::Poses { name, .. } => Member {
+                    kind: "poses",
+                    name: name.clone(),
+                    span,
+                    ..Member::default()
+                },
                 StmtKind::Animate { name, mode, .. } => Member {
                     kind: "animate",
                     name: name.clone(),

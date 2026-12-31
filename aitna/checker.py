@@ -2686,7 +2686,7 @@ class Checker:
         def walk(n):
             if isinstance(n, A.Name):
                 referenced.add(n.id)
-            if isinstance(n, A.AnimateStmt) and n.name:
+            if isinstance(n, (A.AnimateStmt, A.PoseAxis)) and n.name:
                 referenced.add(n.name)          # `animate drive …` — target is a string
             for f in getattr(n, "__dataclass_fields__", {}):
                 v = getattr(n, f)
@@ -3266,6 +3266,8 @@ class Checker:
             self.check_animate(st)
         elif isinstance(st, A.SequenceStmt):
             pass                                     # `check_clips`
+        elif isinstance(st, A.PosesStmt):
+            self.check_poses(st)
         elif isinstance(st, A.JointStmt):
             self.check_joint(st)
         elif isinstance(st, A.AttachStmt):
@@ -3458,7 +3460,7 @@ class Checker:
         for s in sd.body:
             if s is st:
                 break
-            if isinstance(s, A.AnimateStmt) and s.clip == st.clip \
+            if isinstance(s, A.AnimateStmt) and (s.clip, s.clip_at) == (st.clip, st.clip_at) \
                     and self._channel(sd, s.name, params, rel.surviving_joint_names) == mine:
                 self.err("E-ANIM", vocab.second_animate(st.name, mine, s.line), st)
                 return
@@ -3662,9 +3664,68 @@ class Checker:
             return out
         return {j.name: f"the joint `{j.name}`" for j in joints if j.dof_name == name}
 
+    def _pose_axis(self, sd: A.ShapeDef, name: str):
+        """`(the joint or the param that an entry of a `poses` names, None)`, or `(None, the text of the
+        error)`. The joint comes first, then the param, then the DOF of one joint, as in `animate`."""
+        ok = relation_resolution.analyze_shape_relations(sd).surviving_joint_names
+        joints = [s for s in sd.body if isinstance(s, A.JointStmt) and s.name in ok]
+        params = [s.name for s in sd.body if isinstance(s, A.ParamStmt)]
+        at = [j for j in joints if j.name == name]
+        if not at and name in params:
+            return name, None
+        at = at or [j for j in joints if j.dof_name == name]
+        if len(at) != 1:
+            return None, vocab.pose_many(name, [j.name for j in at]) if at else vocab.pose_unknown(name)
+        if at[0].dof_expr is None:
+            return at[0].name, None
+        used = refgraph.ref_closure(sd, at[0].dof_expr, None, refgraph.fnmap(sd))
+        return None, vocab.pose_follows(name, at[0].name, [p for p in params if p in used])
+
+    def check_poses(self, st: A.PosesStmt):
+        """The entries of a `poses`: each names one free axis one time, with a range inside its own."""
+        sd, seen = self._sd, set()
+        for a in st.axes:
+            for node, ok, what in ((a.over, (RANGE,), vocab.POSE_OVER), (a.value, NUMERIC, vocab.POSE_VALUE)):
+                if node is None:
+                    continue
+                sort = self.infer(node).sort
+                if sort not in (*ok, "Any", EMPTY) and not (node is a.over and self._range_bounds(node)):
+                    self.err("E-SORT", vocab.pose_sort(a.name, what, sort), node)
+            axis, why = self._pose_axis(sd, a.name)
+            if axis is None:
+                self.err("E-NAME", why, a)
+                continue
+            if axis in seen:
+                self.err("E-ARG", vocab.pose_twice(axis, a.name), a)
+                continue
+            seen.add(axis)
+            if self._channel_kind(sd, axis) == "angle":
+                for n in (a.over.lo, a.over.hi) if isinstance(a.over, A.Range) else (a.value,) if a.value else ():
+                    self._lint_plain_angle(f"`{a.name}` of the set `{st.name}`", n)
+            own = self._channel_domain(axis)
+            if own is None:
+                if a.over is None and a.value is None:
+                    self.err("E-ARG", vocab.pose_no_range(a.name), a)
+                continue
+            asked = self._range_bounds(a.over) if a.over is not None else (
+                (self._const(a.value),) if a.value is not None else ())
+            if None in own:
+                continue
+            lo, hi = sorted(own)
+            for v in asked or ():
+                if v is not None and not lo - 1e-9 <= v <= hi + 1e-9:
+                    self.err("E-ARG", vocab.pose_outside(a.name, v, lo, hi), a)
+                    break
+
     def check_clips(self, sd: A.ShapeDef):
         """The names of the clips (E-NAME), and a joint that moves in a clip and outside each
         clip too (E-ANIM): a player runs the lines outside under each clip."""
+        sets = set()
+        for s in sd.body:
+            if isinstance(s, A.PosesStmt):
+                if s.name in sets:
+                    self.err("E-NAME", vocab.poses_again(s.name), s)
+                sets.add(s.name)
         lines = [s for s in sd.body if isinstance(s, A.AnimateStmt)]
         first = {}
         for st in lines:

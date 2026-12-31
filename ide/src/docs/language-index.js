@@ -361,6 +361,12 @@ export const LANGUAGE_PAGES = [
   "also": "driver, coupled, gripper, mimic joint, synchronised, expression, link, master control, drive two joints"
  },
  {
+  "name": "motion/poses",
+  "title": "Joints that never move together",
+  "summary": "`poses` says which joints move together, so that the review does not report a clash of two arms that never meet.",
+  "also": "configuration space, work envelope, interlock, allowed poses, self collision, workspace, joint limits, robot modes, mechanism review"
+ },
+ {
   "name": "motion/slide",
   "title": "A drawer or a piston",
   "summary": "A part moves along a straight line, between two ends.",

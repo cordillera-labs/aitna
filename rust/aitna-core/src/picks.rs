@@ -375,6 +375,7 @@ pub(crate) fn go_stmt(w: &mut dyn Walk, st: &mut Stmt, bound: &Names) {
                 None => {}
             }
         }
+        StmtKind::Poses { axes, .. } => each(axes.iter_mut().flat_map(crate::ast::PoseAxis::exprs_mut).map(Some).collect()),
         StmtKind::Animate { domain, period, rate, ease, .. } => {
             each(vec![domain.as_mut(), period.as_mut(), rate.as_mut(), ease.as_mut()]);
         }

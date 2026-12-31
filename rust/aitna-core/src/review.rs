@@ -163,11 +163,13 @@ pub struct Options {
     pub clash_ceiling: Option<u64>,
     /// The samples of one loop of a geometry channel, for `W-DETACH`.
     pub detach_samples: usize,
+    /// One `I-REACH` for each pair, and not one with their number.
+    pub list_reach: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { clash_samples: ClashSamples::default(), clash_ceiling: None, detach_samples: 8 }
+        Options { clash_samples: ClashSamples::default(), clash_ceiling: None, detach_samples: 8, list_reach: false }
     }
 }
 
@@ -3196,6 +3198,11 @@ pub fn review_with(
                 advisories.extend(leaning);
                 out.not_run.extend(left);
                 advisories.extend(swept.hits.iter().map(|c| clash::advisory(c, tier)));
+                let told = swept.hits.iter().map(|c| c.parts.clone()).chain(swept.refused.iter().cloned()).collect();
+                if let Some(more) = clash::reach(ir, &locals, &plan, &told, tier, ceiling, shapes) {
+                    advisories.extend(clash::reach_advisories(&more.hits, opts.list_reach));
+                    out.not_run.extend(clash::refusal(more.refused, ceiling).map(|n| NotRun { code: "I-REACH".into(), ..n }));
+                }
                 out.clashes = swept.hits;
                 out.not_run.extend(clash::refusal(swept.refused, ceiling));
                 out.not_run.extend(clash::unbuilt(&swept.failed));

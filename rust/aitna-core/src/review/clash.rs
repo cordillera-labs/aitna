@@ -188,6 +188,9 @@ fn drawn(ir: &AssetIR) -> HashMap<String, f64> {
 /// The poses, and the models that a param of the sweep builds in another shape.
 pub(super) struct Plan {
     poses: Vec<Pose>,
+    /// The poses of the box of ALL axes, for a shape with `poses`. Nobody promised them
+    /// ([`reach_advisories`]).
+    reach: Vec<Pose>,
     sizes: Vec<AssetIR>,
 }
 
@@ -244,9 +247,7 @@ fn domain_box(ir: &AssetIR) -> BTreeMap<String, Axis> {
         let ends = p.get("domain").and_then(|v| v.as_array()).map(Vec::as_slice);
         if let Some([lo, hi]) = ends {
             if let (Some(lo), Some(hi)) = (lo.as_f64(), hi.as_f64()) {
-                let kind = p.get("kind").and_then(|k| k.as_str()).unwrap_or_default();
-                let whole = ["count", "index"].iter().any(|k| kind.eq_ignore_ascii_case(k));
-                out.insert(d.clone(), Axis { lo, hi, driver: true, whole });
+                out.insert(d.clone(), Axis { lo, hi, driver: true, whole: whole_param(p) });
             }
         }
     }
@@ -347,7 +348,7 @@ pub(super) fn plan(
     samples: ClashSamples,
     tier: Tier,
 ) -> Result<Plan, String> {
-    let plan = Plan { poses: Vec::new(), sizes: Vec::new() };
+    let plan = Plan { poses: Vec::new(), reach: Vec::new(), sizes: Vec::new() };
     let mut out = Planner { ir, motion, plan, known: HashMap::new() };
 
     let (now, was) = (rests(ir), drawn(ir));
@@ -390,6 +391,7 @@ pub(super) fn plan(
 
     const GOLDEN: f64 = 0.6180339887498949;
     let axes = domain_box(ir);
+    let promised = std::mem::take(&mut out.plan.poses);
     let mut sizes: HashSet<&str> = HashSet::new();
     for (name, a) in &axes {
         for v in [a.lo, a.hi] {
@@ -419,7 +421,97 @@ pub(super) fn plan(
         }
         out.pose(&drivers, &joints, label.join(", "), &sizes)?;
     }
+    let all = std::mem::replace(&mut out.plan.poses, promised);
+    if ir.poses.is_empty() {
+        out.plan.poses.extend(all);
+        return Ok(out.plan);
+    }
+    out.plan.reach = all;
+    out.promised(&axes, samples, &mut sizes)?;
     Ok(out.plan)
+}
+
+impl<'a> Planner<'a> {
+    /// The poses that the `poses` of the shape promise: the box of each set, and each axis in no set
+    /// alone, over its range. The axes that a set does not name are at rest.
+    fn promised(
+        &mut self,
+        axes: &'a BTreeMap<String, Axis>,
+        samples: ClashSamples,
+        sizes: &mut HashSet<&'a str>,
+    ) -> Result<(), String> {
+        const GOLDEN: f64 = 0.6180339887498949;
+        let ir = self.ir;
+        let named: HashSet<&str> = ir.poses.iter().flat_map(|s| &s.axes).map(|a| a.name.as_str()).collect();
+        for (name, a) in axes.iter().filter(|(n, _)| !named.contains(n.as_str())) {
+            for i in 0..=samples.path {
+                let v = a.at(i as f64 / samples.path as f64);
+                let at = [(name.as_str(), v)];
+                let (d, j): (&[_], &[_]) = if a.driver { (&at, &[]) } else { (&[], &at) };
+                self.pose(d, j, format!("{name}={v:.2}"), sizes)?;
+            }
+        }
+        for set in &ir.poses {
+            // (name, the axis, its value while the others move)
+            let mut own: Vec<(&str, Axis, f64)> = Vec::new();
+            for a in &set.axes {
+                let rest = match ir.joints.iter().find(|j| j.id == a.name) {
+                    Some(j) => j.rest,
+                    None => ir.param_values.get(&a.name).map_or(0.0, |v| v.f()),
+                };
+                let driver = ir.joints.iter().all(|j| j.id != a.name);
+                let whole = driver && whole_param(&ir.params[&a.name]);
+                let [lo, hi] = a.range.unwrap_or([a.at.unwrap_or(rest); 2]);
+                let axis = Axis { lo, hi, driver, whole };
+                let hold = rest.max(lo.min(hi)).min(lo.max(hi));
+                // a param that drives no joint can build another model too
+                if driver && !axes.contains_key(&a.name) && !sizes.contains(a.name.as_str()) {
+                    for v in [axis.at(GOLDEN), hold] {
+                        if !same_model(ir, &self.motion.compile(&[(&a.name, v)])?) {
+                            sizes.insert(&a.name);
+                        }
+                    }
+                }
+                own.push((&a.name, axis, hold));
+            }
+            let moving: Vec<usize> = (0..own.len()).filter(|&k| own[k].1.lo != own[k].1.hi).collect();
+            let hold: Vec<f64> = own.iter().map(|o| o.2).collect();
+            let mut at = vec![];
+            for &k in &moving {
+                for v in [own[k].1.lo, own[k].1.hi] {
+                    let mut pose = hold.clone();
+                    pose[k] = v;
+                    at.push(pose);
+                }
+            }
+            if moving.is_empty() {
+                at.push(hold.clone());
+            } else {
+                for i in 0..samples.domain {
+                    let mut pose = hold.clone();
+                    for (n, &k) in moving.iter().enumerate() {
+                        pose[k] = own[k].1.at(((i + 1) as f64 * ((n + 1) as f64 * GOLDEN)) % 1.0);
+                    }
+                    at.push(pose);
+                }
+            }
+            for pose in at {
+                let (mut drivers, mut joints, mut label) = (Vec::new(), Vec::new(), Vec::new());
+                for ((name, axis, _), v) in own.iter().zip(pose) {
+                    if axis.driver { &mut drivers } else { &mut joints }.push((*name, v));
+                    label.push(format!("{name}≈{v:.2}"));
+                }
+                self.pose(&drivers, &joints, format!("{} in `poses {}`", label.join(", "), set.name), sizes)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A param of kind `count` or `index`.
+fn whole_param(p: &serde_json::Value) -> bool {
+    let kind = p.get("kind").and_then(|k| k.as_str()).unwrap_or_default();
+    ["count", "index"].iter().any(|k| kind.eq_ignore_ascii_case(k))
 }
 
 /// The DOFs with a range that this review does not sweep, below the `mechanism` tier: each
@@ -453,7 +545,7 @@ pub(super) fn open_domains(ir: &AssetIR) -> Option<NotRun> {
         .keys()
         .filter(|d| ir.params.get(*d).is_none_or(|p| p.get("choice_labels").is_none()))
         .chain(ir.joints.iter().filter(|j| j.drivers.is_empty()).map(|j| &j.id))
-        .filter(|n| !axes.contains_key(*n))
+        .filter(|n| !axes.contains_key(*n) && ir.poses.iter().flat_map(|s| &s.axes).all(|a| a.name != **n))
         .map(String::as_str)
         .collect();
     open.sort_unstable();
@@ -774,7 +866,7 @@ pub(super) struct Swept {
     pub failed: BTreeMap<String, String>,
 }
 
-/// Measure every pair with motion over the plan.
+/// Measure every pair with motion over the poses that the program promises.
 pub(super) fn sweep(
     ir: &AssetIR,
     locals: &[(usize, Mesh)],
@@ -783,9 +875,37 @@ pub(super) fn sweep(
     ceiling: u64,
     shapes: &super::Shapes,
 ) -> Swept {
+    sweep_of(ir, locals, plan, &plan.poses, &|_, _| true, tier, ceiling, shapes)
+}
+
+/// The pairs that meet only in a pose that no `poses` states. `told` are the pairs that `W-CLASH`
+/// has, or that it did not measure.
+pub(super) fn reach(
+    ir: &AssetIR,
+    locals: &[(usize, Mesh)],
+    plan: &Plan,
+    told: &HashSet<[String; 2]>,
+    tier: Tier,
+    ceiling: u64,
+    shapes: &super::Shapes,
+) -> Option<Swept> {
+    let new = |a: &str, b: &str| !told.contains(&[a.to_string(), b.to_string()]);
+    (!plan.reach.is_empty()).then(|| sweep_of(ir, locals, plan, &plan.reach, &new, tier, ceiling, shapes))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn sweep_of(
+    ir: &AssetIR,
+    locals: &[(usize, Mesh)],
+    plan: &Plan,
+    poses: &[Pose],
+    asked: &dyn Fn(&str, &str) -> bool,
+    tier: Tier,
+    ceiling: u64,
+    shapes: &super::Shapes,
+) -> Swept {
     let (models, bodies, failed) = models(ir, &plan.sizes, locals, shapes);
-    let at: Vec<Placed> = plan
-        .poses
+    let at: Vec<Placed> = poses
         .iter()
         .map(|p| {
             let m = &models[p.size];
@@ -798,7 +918,7 @@ pub(super) fn sweep(
     let names: Vec<&String> = names.into_iter().collect();
     let mut jobs = Vec::new();
     for (i, a) in names.iter().enumerate() {
-        for b in &names[i + 1..] {
+        for b in names[i + 1..].iter().filter(|b| asked(a, b)) {
             jobs.extend(job(&bodies, a, b, &at, tier));
         }
     }
@@ -823,7 +943,7 @@ pub(super) fn sweep(
         match found {
             _ if !whole => refused.push(j.parts),
             Some((depth, s, rest)) => {
-                let pose = &plan.poses[s];
+                let pose = &poses[s];
                 if pose.still {
                     match kept(&bodies, &j.parts, &at, s, &mut work, ceiling) {
                         Ok(true) => continue,
@@ -1049,6 +1169,35 @@ pub(super) fn advisory(c: &Clash, tier: Tier) -> Advisory {
     }
 }
 
+/// `I-REACH`: the pairs of [`reach`]. One row with their number, or with `list` one row for each.
+pub(super) fn reach_advisories(hits: &[Clash], list: bool) -> Vec<Advisory> {
+    const WHY: &str = "No `poses` and no clip states that pose, so nobody promised it";
+    if list {
+        let row = |c: &Clash| Advisory {
+            code: "I-REACH".into(),
+            parts: c.parts.to_vec(),
+            msg: format!(
+                "'{}' can reach '{}' (at {}, penetrating ~{:.3}). {WHY}. If the joints can be there together, write them \
+                 in one set",
+                c.parts[0], c.parts[1], c.at, c.depth
+            ),
+        };
+        return hits.iter().map(row).collect();
+    }
+    let Some(first) = hits.iter().min_by(|a, b| b.depth.total_cmp(&a.depth)) else { return Vec::new() };
+    let [a, b] = &first.parts;
+    let n = if hits.len() == 1 { "1 pair of parts".into() } else { format!("{} pairs of parts", hits.len()) };
+    vec![Advisory {
+        code: "I-REACH".into(),
+        parts: Vec::new(),
+        msg: format!(
+            "{n} can meet in a pose that the model does not state, the deepest one '{a}' and '{b}' at {}. {WHY}. \
+             `aitna review --json --tier=mechanism --list-reach` gives each pair",
+            first.at
+        ),
+    }]
+}
+
 /// The `not_run` row of the pairs that the ceiling refused.
 pub(super) fn refusal(pairs: Vec<[String; 2]>, ceiling: u64) -> Option<NotRun> {
     if pairs.is_empty() {
@@ -1211,6 +1360,28 @@ mod tests {
         // `once` outside the clips does not run under them
         let alone = "clip a = { animate l once period: 2 }\n  animate r once period: 2";
         assert_eq!(pairs(&run(&arms(alone), Tier::Animation, true)), []);
+    }
+
+    #[test]
+    fn a_set_of_poses_is_a_promise_and_the_rest_is_reach() {
+        let codes = |r: &Review| -> Vec<String> {
+            let mine = |c: &str| c == "W-CLASH" || c == "I-REACH";
+            r.advisories.iter().filter(|a| mine(&a.code)).map(|a| a.code.clone()).collect()
+        };
+        for (lines, code) in [
+            ("poses a = [l, r = 0]\n  poses b = [r]", "I-REACH"),
+            ("poses both = [l, r]", "W-CLASH"),
+            ("poses a = [l, r = 1]", "W-CLASH"),
+            ("poses both = [l over 0..0.1, r over 0..0.1]", "I-REACH"),
+            ("poses a = [l]", "I-REACH"),
+        ] {
+            let r = run(&arms(lines), Tier::Mechanism, true);
+            assert_eq!((codes(&r), reasons(&r)), (vec![code.to_string()], vec![]), "{lines}");
+            let msg = &r.advisories.iter().find(|a| a.code == code).unwrap().msg;
+            assert_eq!(msg.contains("in `poses "), code == "W-CLASH", "{msg}");
+            // the `animation` tier plays the clips, and there is none
+            assert_eq!(codes(&run(&arms(lines), Tier::Animation, true)), [""; 0], "{lines}");
+        }
     }
 
     #[test]

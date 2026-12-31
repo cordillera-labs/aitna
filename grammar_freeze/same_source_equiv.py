@@ -275,6 +275,8 @@ def enc_ast(n):
                 _ease(getattr(n, 'ease', None)), n.clip)
     if T == 'SequenceStmt':
         return ('sequence', n.name, tuple(n.steps))
+    if T == 'PosesStmt':
+        return ('poses', n.name, tuple((a.name, enc_ast(a.over), enc_ast(a.value)) for a in n.axes))
     if T == 'ReliefStmt':
         return ('relief', n.kind, enc_ast(n.target), enc_ast(getattr(n, 'depth', None)))
     if T == 'BreakStmt':
@@ -361,6 +363,8 @@ def enc_peg(t):
                 t[7] if len(t) > 7 else '')
     if tag == 'sequence':
         return t
+    if tag == 'poses':
+        return ('poses', t[1], tuple((n, enc_peg(o), enc_peg(v)) for n, o, v in t[2]))
     if tag == 'relief':
         return ('relief', t[1], enc_peg(t[2]), enc_peg(t[3]))
     if tag == 'break':
@@ -511,6 +515,8 @@ def enc_rust(j):
                 (v.get('clip') or {}).get('name', ''))
     if tag == 'Sequence':
         return ('sequence', v['name'], tuple(s['name'] for s in v['steps']))
+    if tag == 'Poses':
+        return ('poses', v['name'], tuple((a['name'], enc_rust(a['over']), enc_rust(a['value'])) for a in v['axes']))
     if tag == 'Relief':
         return ('relief', v.get('kind'), enc_rust(v.get('subject', v.get('target'))), enc_rust(v.get('depth')))
     if tag == 'Break':

@@ -568,6 +568,24 @@ pub struct ChannelRec {
     pub clip: Option<String>,
 }
 
+/// A `poses` of the shape: its axes take each value of their ranges in each combination.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PosesRec {
+    pub name: String,
+    pub axes: Vec<PoseAxisRec>,
+}
+
+/// One axis of a [`PosesRec`]: a param, or a joint in the unit of its `rest`. It has a `range`, or
+/// the one value `at`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PoseAxisRec {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub range: Option<[f64; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<f64>,
+}
+
 /// Parts that break with one set of cracks. The parts are whole in `parts`: a consumer
 /// that can use the pieces makes them ([`crate::pieces`]).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -614,6 +632,9 @@ pub struct AssetIR {
     /// One entry for each `break` statement. The key is absent when there is none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub breaks: Vec<BreakRec>,
+    /// The `poses` of the shape, in its order. The key is absent when there is none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub poses: Vec<PosesRec>,
     #[serde(default)]
     pub skips: Vec<String>,
     /// The OPT-IN authoring overlay: empty unless the caller compiled through

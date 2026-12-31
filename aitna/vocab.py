@@ -789,7 +789,7 @@ CODES = {
         W-FINISH-AMBIGUOUS W-FINISH-EMPTY W-FLOAT W-LOFT-CROSS W-RAIL-SCALE W-SEAT W-SELF-CROSS
         W-ZFIGHT""".split(),
     "animation": """
-        I-HIDDEN I-LOOSE I-SEAM W-CLASH W-DETACH W-LEAN W-OVERLAP""".split(),
+        I-HIDDEN I-LOOSE I-REACH I-SEAM W-CLASH W-DETACH W-LEAN W-OVERLAP""".split(),
     "build": """
         E-ANIM-TARGET I-ANIM-ONCE W-ANIM-CLIP W-ANIM-DEAD W-ANIM-GEOM W-ANIM-KEYS W-ANIM-MATERIAL W-FINISH-DROPPED
         W-SEAT-DROPPED W-TEX-DECODE W-TEX-DENSITY W-TEX-IMAGE W-TEX-SPACE W-TEX-TREE W-TEX-UNITS
@@ -1222,6 +1222,8 @@ def clip_words(clip):
     head, of, sequence = clip.rpartition(" of ")
     return f"{head}{of}`{sequence}`" if of else f"the clip `{clip}`"
 
+POSES_SYNTAX = ("`poses NAME = [ … ]` lists the joints and params that move together. An entry is `lift`, `lift over 0..1` "
+                "or `lift = 0.5`: `poses work = [turn, reach over 0..0.8, lift = 45°]`")
 
 # The names in a GLB of the motion outside each clip. A clip of the program has none of them.
 CLIP_NAMES = ("loop", "once", "material", "material_once")
@@ -1259,6 +1261,50 @@ def sequence_jump(sequence, channel, k0, held, k, start):
     """W-ANIM-JUMP: step `k` starts `channel` at another value than step `k0` left it at."""
     return (f"in the sequence `{sequence}`, `{channel}` jumps: step {k0} leaves it at {held:g}, and step {k} starts it at "
             f"{start:g}. A clip starts at the first value of its range, so write `over {held:g}..…` in step {k}")
+
+
+def poses_again(name):
+    return f"two `poses` have the name `{name}`. Rename one of them"
+
+
+def pose_unknown(name):
+    return (f"no joint and no param of this shape has the name `{name}`. An entry of a `poses` is a joint, the DOF of "
+            f"a joint or a param")
+
+
+def pose_many(name, joints):
+    """Two or more joints have the DOF `name`."""
+    return (f"{len(joints)} joints have a DOF with the name `{name}`. Write the one that you mean: "
+            f"{', '.join(f'`{j}`' for j in joints)}")
+
+
+def pose_follows(name, joint, params):
+    """The entry `name` is a joint, or the DOF of one, that follows a formula."""
+    what = f"the joint `{joint}`" if name == joint else f"the DOF of the joint `{joint}`"
+    fix = (f"Write the param that it follows: {', '.join(f'`{p}`' for p in params)}" if params else
+           "Its formula has no param, so it does not move")
+    return f"`{name}` is {what}, and it follows a formula. {fix}"
+
+
+def pose_twice(axis, name):
+    also = "" if axis == name else f" (`{name}` is its DOF)"
+    return f"this set has `{axis}` already{also}. One set gives an axis one range or one value"
+
+
+def pose_no_range(name):
+    return (f"`{name}` has no range, so nobody can say which poses it takes. Give one here, `{name} over 0..1`, or hold it, "
+            f"`{name} = 0`")
+
+
+def pose_outside(name, value, lo, hi):
+    return f"`{name}` goes from {lo:g} to {hi:g}, and this set asks for {value:g}. A set cannot leave the range of its axis"
+
+
+def pose_sort(name, what, got):
+    return f"`{name}`: {what}, got {got}"
+
+
+POSE_OVER, POSE_VALUE = "`over` needs a range, `lo..hi`", "`=` needs a number"
 
 
 def clip_and_outside(name, clip, other, what):

@@ -249,6 +249,7 @@ fn lower_stmt(s: &mut Stmt, bad: &mut Vec<Refusal>) {
                 None => {}
             }
         }
+        StmtKind::Poses { axes, .. } => axes.iter_mut().flat_map(crate::ast::PoseAxis::exprs_mut).for_each(each),
         StmtKind::Animate { domain, period, rate, ease, .. } => {
             domain.iter_mut().chain(period).chain(rate).chain(ease).for_each(each);
         }

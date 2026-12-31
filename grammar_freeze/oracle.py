@@ -88,6 +88,9 @@ NEGATIVES = [
     ('sequence with no list',  's = shape {\n  clip w = { animate j once }\n  sequence q = w\n}'),
     ('empty sequence',         's = shape {\n  sequence q = []\n}'),
     ('sequence of an animate', 's = shape {\n  sequence q = [animate j once]\n}'),
+    ('poses with no list',     's = shape {\n  poses q = j\n}'),
+    ('empty poses',            's = shape {\n  poses q = []\n}'),
+    ('poses of a number',      's = shape {\n  poses q = [1]\n}'),
     ('clip outside a shape',   'clip w = { animate j once }'),
 ]
 

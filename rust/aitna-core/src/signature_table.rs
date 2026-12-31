@@ -591,6 +591,7 @@ pub(crate) static CODES: &[(&str, &[&str])] = &[
     ("I-PIVOT", &["check"]),
     ("I-PLANAR-CSG", &["check"]),
     ("I-RATIO", &["check"]),
+    ("I-REACH", &["animation"]),
     ("I-REVOLVE-BAND", &["check"]),
     ("I-RIG", &["check"]),
     ("I-SEAM", &["animation"]),
