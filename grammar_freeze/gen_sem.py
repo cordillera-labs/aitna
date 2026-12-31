@@ -910,7 +910,7 @@ BOUNDARY = [
     ("dof_units_railless_kind",
      "s = shape {\n  part b = cyl(1, 2)\n"
      "  anchor pin = segment((0,0,0), (1,0,0))\n"
-     "  joint sw = slide b to:pin -> t: velocity in 0..1\n}\n", "W-DOF-UNITS"),
+     "  joint sw = slide b to:pin -> t: angle in 0..1\n}\n", "W-DOF-UNITS"),
     # E-DOF-DRIVER (a follower joint whose coupled driver reads another joint's
     # DOF NAME). A joint keeps its DOF in a namespace of its own, so the value
     # environment never binds that name: the follower used to freeze at rest and
@@ -1162,6 +1162,30 @@ BOUNDARY = [
      "s = shape {\n  part b = circle(1)\n}\n", "W-PATH-PART"),
     ("path_part_rect_sibling",
      "s = shape {\n  part b = rect(1, 2)\n}\n", "W-PATH-PART"),
+    # the case of a kind has no meaning (AF-457)
+    ("param_kind_any_case", "s = shape {\n  param x: RATIO in 0..2 = 1\n  part b = cube(1 + x)\n}\n", "W-RANGE"),
+    ("dof_kind_any_case", "s = shape {\n  part b = cube(1)\n"
+     "  joint go = slide b to:(segment((0, 0, 0), (1, 0, 0))) -> s: Ratio in 0..1\n"
+     "  animate go pingpong period: 2\n}\n", "CLEAN"),
+    ("dof_kind_unknown", "s = shape {\n  part b = cube(1)\n"
+     "  joint go = slide b to:(segment((0, 0, 0), (1, 0, 0))) -> s: wibble in 0..1\n"
+     "  animate go pingpong period: 2\n}\n", "E-SORT"),
+    ("dof_kind_unknown_hinge", "s = shape {\n  part b = cube(1)\n"
+     "  joint go = hinge b to:(axis(segment((0, 0, 0), (1, 0, 0)))) -> s: velocity in 0..1\n"
+     "  animate go pingpong period: 2\n}\n", "E-SORT"),
+    ("dof_domain_of_choices", "s = shape {\n  part b = cube(1)\n"
+     "  joint go = slide b to:(segment((0, 0, 0), (1, 0, 0))) -> s: ratio in <0, 1>\n"
+     "  animate go pingpong period: 2\n}\n", "E-SORT"),
+    # a part whose value is no geometry (`vocab.part_error`)
+    ("part_number", "s = shape {\n  part b = 2\n}\n", "E-SORT"),
+    ("part_material", "let steel: Material = material(metallic: 1)\ns = shape {\n  part b = steel\n}\n",
+     "E-SORT"),
+    ("part_place", "s = shape {\n  part b = point((0, 0, 1))\n}\n", "E-SORT"),
+    ("part_list", "s = shape {\n  part b = [cube(1), sphere(1)]\n}\n", "E-SORT"),
+    ("part_group_of_numbers", "s = shape {\n  part b = map(count: 3) of { i: index -> i * 0.1 }\n}\n",
+     "E-SORT"),
+    ("part_scalar_of_a_fn", "fn n(a: Scalar): Scalar = a\ns = shape {\n  part b = n(2)\n}\n", "E-SORT"),
+    ("part_no_known_sort", "fn n(a: Scalar) = cube(a)\ns = shape {\n  part b = n(2)\n}\n", "CLEAN"),
     ("path_part_polyline_generic",
      "s = shape {\n  part b = polyline([(0,0,0),(1,0,0)])\n}\n", "W-PATH-PART"),
     # I-ANIM-LCM (declared animate periods whose common seamless loop blows up:
@@ -1229,11 +1253,24 @@ BOUNDARY = [
     # `check_animate` name gate specifically.
     ("anim_name_undeclared",
      "s = shape {\n  part b = cube(1)\n  animate nope loop period: 1\n}\n", "E-NAME"),
-    # E-ANIM (a param fed into a GEOMETRY argument — baked at build time, so it can't
-    # be a runtime channel). `r` drives `sphere(r)`'s radius directly.
+    # E-ANIM (a size that moves under an operation that makes other triangles). A size
+    # of a primitive on its own is a motion that a GLB holds, as morph targets.
     ("anim_feeds_geometry",
-     "s = shape {\n  param r: length in 0.1..1 = 0.5\n  part p = sphere(r)\n"
+     "s = shape {\n  param r: length in 0.1..1 = 0.5\n  part p = sphere(r) ∪ cube(0.2)\n"
      "  animate r loop period: 1\n}\n", "E-ANIM"),
+    ("anim_moves_a_size",
+     "s = shape {\n  param r: length in 0.1..1 = 0.5\n  let c = quad(r, 1) |> round(0.1 * r)\n"
+     "  part p = loft([c, disc(r) |> move((0, 0, 1))])\n"
+     "  animate r loop period: 1\n}\n", "CLEAN"),
+    ("anim_moves_an_operand",
+     "s = shape {\n  param r: length in 0.1..1 = 0.5\n  let b = sphere(1) |> move((r, 0, 0))\n"
+     "  part p = cube(1) ∪ b\n  animate r loop period: 1\n}\n", "E-ANIM"),
+    ("anim_rounds_a_solid",
+     "s = shape {\n  param r: length in 0.1..1 = 0.5\n  part p = cube(r) |> round(0.01)\n"
+     "  animate r loop period: 1\n}\n", "E-ANIM"),
+    ("anim_moves_a_count",
+     "s = shape {\n  param n: count in 3..9 = 5\n  part p = prism(n, 1, 1)\n"
+     "  animate n loop period: 1\n}\n", "E-ANIM"),
     # W-DETACH (a param `move`-driving a REPLICATED assembly — the whole limb, mount
     # and all, slides off the body). `mirror(<solid>)` yields geometry (not a bare
     # frameset, so no W-FRAMESET-PART co-fires) and is a replication head.
@@ -1487,6 +1524,55 @@ BOUNDARY = [
      "  part c = cube(2) |> scale(2) |> move((9, 0, 0))\n}\n", "CLEAN"),
     # E-SORT: a count is no distance. A count times a number is a plain number, and it fits a
     # distance and a count. A name for a number changes nothing.
+    # E-ARG: a constant count is a whole number (AF-447). A computed one is rounded.
+    ("whole_counts",
+     "let half = 2.5\ns = shape {\n  let b = cube(1)\n  part a = ring(count: 5 / 2, radius: 1) of { cube(0.1) }\n"
+     "  part c = map(half) of { i -> cube(0.1) }\n  part d = grid(1.5, cols: 2.4, gap: 1) of { cube(0.1) }\n"
+     "  part e = prism(6.5, 1, 1)\n  part f = b |> bevel(0.1, segments: 1.5)\n  part g = ngon(sides: 5.5, radius: 1)\n"
+     "  part h = b\n  break h with: fracture(count: 7.5)\n  part i = b |> fracture(nx: 1.5, ny: 2)\n"
+     "  part j = b |> panel(rows: 1.5, cols: 2) on (planar(normal: (0, 0, 1)) on b)\n"
+     "  part k = scatter(count: 3.5) on (planar(normal: (0, 0, 1)) on b) of { cube(0.1) }\n"
+     "  part l = linear(count: 3.5) on (planar(normal: (0, 0, 1)) on b) of { cube(0.1) }\n"
+     "  part m = chain(count: 2.5) of { cube(0.1) }\n"
+     "  joint t = spin c to: axis((0, 0, 1)) -> q: angle in 0..1 rest: 0\n"
+     "  animate q loop over 0..1 period: 2 ease: steps(4.5)\n}\n", "E-ARG"),
+    ("whole_count_of_a_file_let",
+     "let half = 2.5\ns = shape {\n  part a = ring(count: half, radius: 1) of { cube(0.1) }\n}\n", "E-ARG"),
+    ("count_below_zero",
+     "s = shape {\n  part a = ring(count: -3, radius: 1) of { cube(0.1) }\n  part b = map(2 - 4) of { i: index -> cube(i) }\n}\n",
+     "E-ARG"),
+    ("fn_arg_count_fraction",
+     "fn row(n: count): Group = linear(count: n, offset: (1, 0, 0)) of { cube(0.1) }\n"
+     "s = shape {\n  part a = row(2.5)\n  part b = row(n: -1)\n}\n", "E-ARG"),
+    ("fn_default_count_fraction",
+     "fn row(n: count = 2.5): Group = linear(count: n, offset: (1, 0, 0)) of { cube(0.1) }\n"
+     "s = shape {\n  part a = row(3)\n}\n", "E-ARG"),
+    ("count_can_have_a_fraction",
+     "fn when(a: Scalar): Scalar = max(0, 1 - abs(a))\nfn half(n: count): count = n / 2\n"
+     "fn row(n: count, k: index): Group = linear(count: n, offset: (1, 0, 0)) of { cube(0.1) }\n"
+     "sub = shape {\n  param m: count in 1..9 = 2\n  part a = cube(m * 0.1)\n}\n"
+     "s = shape {\n  param w: distance in 1..3 = 2\n  param n: count in 1..9 = 5\n  let third: count = w / 3\n"
+     "  part a = linear(count: w / 0.3, offset: (0.3, 0, 0)) of { cube(0.1) }\n"
+     "  part b = ring(count: n / 2, radius: 1) of { cube(0.1) }\n  part c = map(when(n)) of { i: index -> cube(0.1) }\n"
+     "  part d = row(n * 0.5, w)\n  part e = sub(m: w)\n  part f = prism(n + 0.5, 1, 1)\n}\n", "E-ARG"),
+    ("fn_param_with_no_whole_sort",
+     "fn row(n: Scalar): Group = linear(count: 2 * n, offset: (1, 0, 0)) of { cube(0.1) }\n"
+     "s = shape {\n  part a = row(3)\n}\n", "E-ARG"),
+    ("whole_counts_accepted",
+     "fn when(a: index, k: index): count = max(0, 1 - abs(a - k))\n"
+     "fn row(n: count, k: index): Group = linear(count: n, offset: (1, 0, 0)) of { cube(0.1 * k) }\n"
+     "fn pair(n: count): count = {\n  let twice = 2 * n\n  result twice - 1\n}\n"
+     "s = shape {\n  param w: distance in 1..3 = 2\n  param n: count in 1..9 = 5\n  param style: choice in <0, 1, 2> = 1\n"
+     "  let m = 2 * n\n  let cells: count = ceil(w / 0.3)\n"
+     "  part a = linear(count: floor(w / 0.3), offset: (0.3, 0, 0)) of { cube(0.1) }\n"
+     "  part b = ring(count: m - 1, radius: 1) of { i: index -> map(count: i * 2 + 1) of { j: index -> cube(0.1) |> move((0, 0, j)) } }\n"
+     "  part c = ring(count: 0.1 * 30, radius: 1) of { cube(0.1) }\n  part d = prism(6.0, 1, 1)\n"
+     "  part e = ring(count: 0, radius: 1) of { cube(0.1) }\n  part f = row(floor(n / 2), n - 1)\n"
+     "  part g = map(when(style, 1) * cells) of { i: index -> cube(0.1) |> move((i, 0, 0)) }\n"
+     "  part h = map(min(mod(n, 3), 1)) of { i: index -> cube(0.1) |> move((i, 0, 0)) }\n"
+     "  part k = map(count: n > 3) of { i: index -> cube(0.1) |> move((i, 0, 0)) }\n"
+     "  let shown: Scalar = when(style, 2)\n"
+     "  part l = ring(count: pair(n), radius: 2) of { cube(0.1) }\n  part q = map(count: shown * n) of { cube(0.1) }\n}\n", "CLEAN"),
     ("fn_arg_count_for_distance",
      "fn rod(r: distance): Solid = cube(r)\ns = shape {\n  param n: count in 1..4 = 2\n  part a = rod(n + 1)\n}\n",
      "E-SORT"),

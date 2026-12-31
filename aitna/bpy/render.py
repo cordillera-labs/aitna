@@ -3751,14 +3751,16 @@ def _unasked_clash(sd, joints, objs, swept):
 
 
 def _dof_box(sd, joints, drivers):
-    """`({channel: (lo, hi, joint or None)}, [a DOF with no domain, …])`: the domained
-    driver params and the domained undriven joints."""
+    """`({channel: (lo, hi, joint or None, whole)}, [a DOF with no domain, …])`: the
+    domained driver params and the domained undriven joints. `whole` is a param of kind
+    `count` or `index`, which has no value between two whole numbers."""
     doms, open_ = {}, []
     params = E.shape_params(sd, PROGRAM, BASE_DIR)
     for pname in drivers:
         d = (params.get(pname) or {}).get("domain")
         if isinstance(d, tuple):
-            doms[pname] = (float(d[0]), float(d[1]), None)
+            doms[pname] = (float(d[0]), float(d[1]), None,
+                           (params[pname]["kind"] or "").lower() in ("count", "index"))
         elif not isinstance(d, list):   # a choice set is a list of designs
             open_.append(pname)
     for j in joints:
@@ -3766,10 +3768,17 @@ def _dof_box(sd, joints, drivers):
             continue
         if j.get("domain") is not None:
             doms[j["name"]] = (float(j["domain"][0]), float(j["domain"][1]),
-                               j["name"])
+                               j["name"], False)
         else:
             open_.append(j["name"])
     return doms, open_
+
+
+def _box_at(axis, u):
+    """The value of an axis of `_dof_box` at the share `u` of its interval."""
+    lo, hi, _, whole = axis
+    v = lo + (hi - lo) * u
+    return float(math.floor(v + 0.5)) if whole else v
 
 
 def _unasked_overlap(sd, objs):
@@ -4338,19 +4347,17 @@ def _clash_poses(sd, samples, reachable, box_samples):
                    f"range is unknown and only the declared animation moved it"})
     box = sorted(doms)
     for nm in box:                      # per-channel extremes, others at rest
-        lo, hi, j = doms[nm]
+        lo, hi, j, _ = doms[nm]
         for v in (lo, hi):
             if pose([(nm, v, j)], f"{nm}={v:.2f}"):
                 sizes.add(nm)
     g = 0.6180339887498949              # low-discrepancy joint-box samples
     for nm in box:                      # a periodic size has the rest model at both ends
-        lo, hi, j = doms[nm]
-        if j is None and nm not in sizes and _clash_model(
-                sd, {nm: lo + (hi - lo) * g})[0]["key"] != base["key"]:
+        if doms[nm][2] is None and nm not in sizes and _clash_model(
+                sd, {nm: _box_at(doms[nm], g)})[0]["key"] != base["key"]:
             sizes.add(nm)
     for i in range(box_samples if box else 0):
-        vals = [(nm, doms[nm][0] + (doms[nm][1] - doms[nm][0])
-                 * (((i + 1) * ((k + 1) * g)) % 1.0), doms[nm][2])
+        vals = [(nm, _box_at(doms[nm], ((i + 1) * ((k + 1) * g)) % 1.0), doms[nm][2])
                 for k, nm in enumerate(box)]
         pose(vals, ", ".join(f"{nm}≈{v:.2f}" for nm, v, _ in vals), sizes)
     return models, out

@@ -7816,6 +7816,21 @@ The profile was read as a path, so a `fill(…)` had no cap (`E-CAP`), and a `po
 largest |x|. The reader now takes the outline that `loft` reads (`loft.section`). A region with two outlines has the
 bounds of the outer one.
 
+## A loft has fewer rings when its sections lie on one line (2026-12-29)
+
+The mesh of a loft follows the curve of its path, so a body that is exactly straight has fewer triangles than the
+same body with a small bend. A clip that passes through the straight pose then changes its triangles, and the
+export refuses it. Start the bend at a small angle (0.02), or keep the straight pose out of the range. A loft
+from a `quad` to a `disc` whose radius moves has the same effect.
+
+## Four morph targets hold a size and not a bend (2026-12-29)
+
+A morph target moves a vertex on a straight line. A growing radius is one target with no error. A loft whose rings
+also move along its length needs two or three. A bend of 3.8 radians over 0.4 m is 0.56 mm off with four targets
+and inside its limit of 0.05 mm with five. More keys do not help there, but they help a size that is not a straight
+function of the param: a player mixes two keys on a straight line. `shape_motion::fit` separates the two causes. It
+adds keys only when the targets hold each pose and the way between two keys is wrong.
+
 ## A gate that walks the repo builds four times the programs that it grades (2026-12-30)
 
 `mesh_equiv`, `material_equiv` and `anim_equiv` gave the repo root to the Rust CLI. The repo holds 1,456 programs: the

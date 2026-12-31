@@ -34,6 +34,7 @@ fn disk(r: distance): Surface = disc(r)
 fn many(n: count): Group = linear(count: n, offset: (2, 0, 0)) of { cube(0.5) }
 fn turn(s: Solid, a: angle): Solid = s |> rotz(a)
 fn half(x: Scalar): Scalar = x / 2
+fn twice(n: count): count = 2 * n
 fn loose(x: Scalar) = cube(x)
 fn moved(s: Solid, by: Vec): Solid = s |> move(by)
 unit = shape {
@@ -46,6 +47,17 @@ unit = shape {
 USE = "s = shape {\n  part other = cube(1)\n  part b = cube(1)\n}\n"
 
 CASES = [
+    # a count is whole (AF-447)
+    "part b = map(count: {half}(4)) of { cube(1) }",
+    "part b = map(count: 1 + {half}(4)) of { cube(1) }",
+    "part b = map(count: {size}) of { cube(1) }",
+    "part b = map(count: {twice}(4)) of { cube(1) }",
+    "part b = {many}({size} / 2)",
+    "part b = {many}({size} / 4)",
+    "part b = map(count: {size} / 4) of { cube(1) }",
+    "part b = {many}({half}(4))",
+    "part b = {twice}(2.5) |> {many}",
+    "part b = {unit}(n: {half}(4))",
     "part b = {steel}(0.3)",
     "part b = {steel}",
     "part b = cube({steel})",

@@ -131,15 +131,15 @@ use crate::fn_defaults;
 use crate::units;
 use crate::relations::{self, ReplacedKind};
 use crate::rigmath::DEFAULT_PERIOD;
-use crate::signature_table::ANGLE_ARGS;
-use crate::signatures::{domain_error, result_sort_error, sort_name_error, angle_in_degrees, arg_sort_error, of_error, OF_HEADS, degrees_repair, needs_error, builds_mesh_named, builds_mesh_operand, fn_args_error, lone_list_error, operand_names, signature_error, strut_error, two_sizes,
-    count_slot_error, distance_slots, INSET_SIZE, NO_SIZE, UserCall, LONE_LIST, connect_error, minus_error, number_for_vector, two_sides_error, rotate_axis_error, vector_args, MIRROR_AXIS, word_error, WITH_STRUT,
+use crate::signature_table::{ANGLE_ARGS, PLACE_HEADS, RESHAPES_FLAT, RESIZES, RESIZES_FLAT};
+use crate::signatures::{domain_error, result_sort_error, sort_name_error, angle_in_degrees, arg_sort_error, of_error, OF_HEADS, degrees_repair, needs_error, builds_mesh_named, builds_mesh_operand, fn_args_error, lone_list_error, operand_names, resizes_named, resizes_operand, signature_error, strut_error, two_sizes,
+    count_slot_error, distance_slots, INSET_SIZE, NO_SIZE, UserCall, LONE_LIST, connect_error, minus_error, maybe_fraction, not_whole, number_for_vector, whole_args, whole_slot, Loose, two_sides_error, rotate_axis_error, vector_args, MIRROR_AXIS, word_error, WITH_STRUT,
 };
 use crate::vecnorm::hypot2;
 use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, COUNT, COUNTED, DISTANCE, EASE,
                    EDGES, EMPTY, FACES, FRAME, FRAMED, FRAMESET, GROUP, INCIDENT, LENGTH,
                    MATERIAL, NUMERIC, ONESIDED, PATH, PLANAR, POINT, RANGE, RATIO, RIGGED, SCALAR, SOLID,
-                   SPINE, STRING, SURFACE, TEXTURE, TWOSIDED, UNBOUNDED, UNIFORM, VEC, WHOLE};
+                   INTEGRAL, SPINE, STRING, SURFACE, TEXTURE, TWOSIDED, UNBOUNDED, UNIFORM, VEC, WHOLE};
 
 /// A semantic diagnostic. Codes are the reference's strings (`"E-NAME"`, …) —
 /// the growing semantic code-set is kept as strings (matching `checker.py`)
@@ -694,7 +694,7 @@ struct Sem {
     /// `None` at top level.
     shape_body: Option<Vec<Stmt>>,
     /// The file's top-level `let` expressions, by name (`checker.py`
-    /// `_top_lets`): the fallback of [`Sem::tex_let_expr`].
+    /// `_top_lets`): the fallback of [`Sem::resolve_let_expr`].
     top_lets: HashMap<String, Expr>,
     /// The params and the body of each `fn` of the file ([`Sem::fn_body`]).
     top_fn_bodies: HashMap<String, (Vec<String>, Expr)>,
@@ -704,6 +704,8 @@ struct Sem {
     /// `fn_params`) — the port of `checker.py::_top_fns` / `_block_fns` /
     /// `_block_lets`.
     top_fns: HashMap<String, FnSig>,
+    /// `units::declared_kind` of each `let` and `fn` of the file.
+    top_kinds: HashMap<String, Option<String>>,
     block_fns: Vec<HashMap<String, FnSig>>,
     block_lets: Vec<HashMap<String, Expr>>,
     /// The source spans of the easing-word `Name`s at an Ease position of the
@@ -828,6 +830,7 @@ impl Sem {
             top_lets: HashMap::new(),
             top_fn_bodies: HashMap::new(),
             top_fns: HashMap::new(),
+            top_kinds: HashMap::new(),
             block_fns: Vec::new(),
             block_lets: Vec::new(),
             ease_words: HashSet::new(),
@@ -1197,12 +1200,29 @@ impl Sem {
         }
     }
 
+    fn errors(&self) -> usize {
+        self.diags.iter().filter(|d| d.code.starts_with("E-")).count()
+    }
+
+    /// `units::declared_kind` of a name of this file, or of an imported one.
+    fn outside_kind(&self, alias: Option<&str>, name: &str) -> Option<Option<String>> {
+        match alias {
+            None => self.top_kinds.get(name).cloned(),
+            Some(a) => units::declared_kind(&self.module_defs.get(a)?.nodes, name),
+        }
+    }
+
     /// The two-pass driver (`checker.py` `run`, 611-670). Pass 1 pre-binds every
     /// top-level fn/let/shape/import so references resolve regardless of order;
     /// pass 2 checks each statement, re-binding lets with their inferred type.
     fn run(&mut self, stmts: &[Stmt]) {
         let _t = crate::timings::span(crate::timings::Stage::Check);
         for st in stmts {
+            if let StmtKind::Let { name, .. } | StmtKind::Fn { name, .. } = &st.kind {
+                if let Some(kind) = units::declared_kind(stmts, name) {
+                    self.top_kinds.insert(name.clone(), kind);
+                }
+            }
             match &st.kind {
                 StmtKind::Let { name, value, .. } => {
                     self.top_lets.insert(name.clone(), value.clone());
@@ -1296,7 +1316,7 @@ impl Sem {
                     self.let_fn_shadow(name, value);
                     let ty = self.infer(value);
                     let ann = if let StmtKind::Let { ann, .. } = &st.kind {
-                        self.check_let_ann(name, ann, &ty);
+                        self.check_let_ann(name, ann, value, &ty);
                         ann.clone()
                     } else {
                         None
@@ -4071,10 +4091,13 @@ at,
             self.err(
                 "E-ANIM",
                 format!(
-                    "animate '{st_name}' — it feeds geometry (`{bad}`); a runtime animation \
-                     channel may drive only rigid transforms (rotx/roty/rotz/rotate/move/scale), \
-                     never a geometry argument. Drive a transform with it, or leave it an \
-                     un-animated build `param` (set at build only)."
+                    "animate '{st_name}' — it feeds geometry (`{bad}`), which makes other \
+                     triangles when it moves, and a GLB clip holds one mesh. A clip can carry a \
+                     transform of a WHOLE part (after its last boolean, weld or bevel: \
+                     `(a ∪ b) |> move(…)`), and a size of a primitive, a flat region, an \
+                     `extrude` or a `loft` with no such operation over it. Move one of these, \
+                     make the piece that moves a part of its own, or leave it an un-animated \
+                     build `param` (set at build only)."
                 ),
             );
             return;
@@ -4633,7 +4656,10 @@ dom.span,
                 // off `crate::units`, not a local re-derivation.
                 let k = dof_kind
                     .clone()
-                    .or_else(|| units::dof_expr_kind(body, dof_expr, 0));
+                    .or_else(|| {
+                        let outside: units::Outside = &|a, n| self.outside_kind(a, n);
+                        units::dof_expr_kind(body, dof_expr, units::Names { outside, turns: true }, 0)
+                    });
                 if let Some(k) = &k {
                     if k == "distance" || k == "length" {
                         self.err(
@@ -4651,7 +4677,16 @@ dom.span,
             if jkind != "slide" && jkind != "travel" {
                 continue;
             }
-            let (units, kind) = units::decide_units(jkind, dof_kind.as_deref(), dof_expr, body);
+            if dof_kind.as_deref().is_some_and(|k| param_kind_sort_opt(k).is_none()) {
+                continue; // an error of its own (`check_joint`)
+            }
+            let (units, kind) = units::decide_units(
+                jkind,
+                dof_kind.as_deref(),
+                dof_expr,
+                body,
+                &|a, n| self.outside_kind(a, n),
+            );
             match kind {
                 None => {
                     let default = if units == "absolute" {
@@ -4767,8 +4802,7 @@ dom.span,
                     .iter()
                     .rev()
                     .find_map(|f| f.get(id).cloned())
-                    .or_else(|| self.resolve_let_expr(id))
-                    .or_else(|| self.top_lets.get(id).cloned());
+                    .or_else(|| self.resolve_let_expr(id));
                 ex.is_some_and(|e| self.fn_valued(&e, depth + 1))
             }
             _ => false,
@@ -4799,6 +4833,14 @@ dom.span,
             })
         });
         in_body.or_else(|| self.top_fns.get(name).cloned())
+    }
+
+    /// The value of `let member = …` at the top of the imported file `alias`.
+    fn module_let(&self, alias: &str, member: &str) -> Option<&Expr> {
+        self.module_defs.get(alias)?.nodes.iter().find_map(|s| match &s.kind {
+            StmtKind::Let { name, value, .. } if name == member => Some(value),
+            _ => None,
+        })
     }
 
     /// The `fn` that an import alias exports under `member`.
@@ -4840,7 +4882,7 @@ dom.span,
         }
         let dom = match &dom.kind {
             ExprKind::Name(id) if matches!(self.lookup(id), Some((form, _)) if form == "let") => {
-                self.resolve_let_expr(id).or_else(|| self.top_lets.get(id).cloned())
+                self.resolve_let_expr(id)
             }
             ExprKind::Name(_) => None,
             _ => Some(dom.clone()),
@@ -4850,6 +4892,18 @@ dom.span,
                 self.err_at(clo.span, "E-SHADOW-HEAD", shadow_head_msg("closure arg", pn));
             }
         }
+    }
+
+    /// The type of a param. A choice of whole numbers is whole too.
+    fn param_type(&self, kind: Option<&str>, domain: Option<&Domain>) -> Type {
+        let sort = kind.map_or(SCALAR, |k| param_kind_sort_opt(k).unwrap_or(ANY));
+        let whole = match domain {
+            Some(Domain::Choice(items)) if sort == SCALAR => {
+                items.iter().all(|x| self.plain_number(x, 0).is_some_and(|v| v.fract() == 0.0))
+            }
+            _ => false,
+        };
+        t(sort, if whole { &[INTEGRAL] } else { &[] })
     }
 
     fn prebind_member(&mut self, st: &Stmt) {
@@ -4866,11 +4920,10 @@ dom.span,
             self.flag_binding_shadows(dof_name, "joint DOF");
         }
         match &st.kind {
-            StmtKind::Param { name, kind, .. } => self.bind(
-                name,
-                "param",
-                Type::new(kind.as_deref().map_or(SCALAR, param_kind_sort)),
-            ),
+            StmtKind::Param { name, kind, domain, .. } => {
+                let ty = self.param_type(kind.as_deref(), domain.as_ref());
+                self.bind(name, "param", ty)
+            }
             StmtKind::Let { name, .. } | StmtKind::Def { name, .. } => {
                 self.bind(name, "let", Type::new(ANY))
             }
@@ -4932,6 +4985,12 @@ dom.span,
         let ty = self.infer(body);
         if let (false, Some(msg)) = (self.fn_valued(body, 0), result_sort_error(name, ret, &ty.sort)) {
             self.err_at(at, "E-SORT", msg);
+        } else if is_count_kind(ret) {
+            let value = match &body.kind {
+                ExprKind::Closure { params, body } if params.is_empty() => &body.result,
+                _ => body,
+            };
+            self.check_whole(&format!("fn `{name}` gives a `{ret}`"), value, Some(&ty));
         }
         self.pop();
     }
@@ -4951,6 +5010,8 @@ dom.span,
             let ann = ann.as_deref().unwrap_or("");
             if let Some(msg) = arg_sort_error("fn", name, p, ann, sort.as_ref()) {
                 self.err_at(e.span, "E-SORT", msg.replace("this argument", "its default"));
+            } else if is_count_kind(ann) {
+                self.check_whole(&whole_slot(name, p), e, None);
             }
             if ann_type(Some(ann)).sort == crate::types::ANGLE {
                 self.lint_plain_angle(&format!("the default of `{p}` of `{name}`"), e);
@@ -5059,9 +5120,12 @@ dom.span,
     /// validated; Material/Texture/Point/etc. annotations are accepted as-is (the
     /// reference's ANN_SORT lists them but no branch fires). `Any`/`Empty` RHS
     /// never conflicts. Group↔Solid gets a §6 weld/bundle-specific hint.
-    fn check_let_ann(&mut self, name: &str, ann: &Option<String>, ty: &Type) {
+    fn check_let_ann(&mut self, name: &str, ann: &Option<String>, value: &Expr, ty: &Type) {
         let Some(ann) = ann else { return };
         self.check_sort_name(ann, format!("`{name}`"));
+        if is_count_kind(ann) {
+            self.check_whole(&format!("`{name}` is a `{ann}`"), value, Some(ty));
+        }
         let Some(want) = ann_sort(ann) else { return };
         if ty.sort == ANY {
             return;
@@ -5152,6 +5216,8 @@ dom.span,
         let Some(ann) = ann.as_deref() else { return ty };
         let srt = ann_sort(ann).or_else(|| param_kind_sort_opt(ann));
         match srt {
+            // `Scalar` says nothing about a fraction: a whole value stays whole (AF-447)
+            Some(SCALAR) if units::integral(&ty) => t(SCALAR, &[INTEGRAL]),
             Some(s) if is_numeric(s) => Type::new(s),
             _ => ty,
         }
@@ -5477,7 +5543,7 @@ dom.span,
                 }
                 let ty = self.infer(value);
                 let ann = if let StmtKind::Let { ann, .. } = &st.kind {
-                    self.check_let_ann(name, ann, &ty);
+                    self.check_let_ann(name, ann, value, &ty);
                     ann.clone()
                 } else {
                     None
@@ -5485,6 +5551,7 @@ dom.span,
                 self.bind(name, "let", Self::mint_let_sort(&ann, ty));
             }
             StmtKind::Named { tag, name, value } => {
+                let before = self.errors();
                 let ty = self.infer(value);
                 // `check_member` (2076/2082): an anchor/surface member must denote
                 // an anchorable / surface-region sort → else E-SORT.
@@ -5524,6 +5591,12 @@ dom.span,
                         }
                     }
                     NamedTag::Part => {
+                        let is_list = matches!(value.kind, ExprKind::List(_));
+                        let msg = crate::signatures::part_error(name, &ty, is_list);
+                        // one mistake, one message
+                        if let Some(msg) = msg.filter(|_| self.errors() == before) {
+                            self.err("E-SORT", msg);
+                        }
                         if ty.has(crate::types::CHARTED) {
                             self.err(
                                 "E-CAP",
@@ -5610,6 +5683,9 @@ dom.span,
                     let msg = arg_sort_error("param", name, name, kind, sort.as_ref());
                     if let Some(msg) = msg.filter(|_| number) {
                         self.err_at(e.span, "E-SORT", msg.replace("this argument", "its default"));
+                    } else if is_count_kind(kind) && self.plain_number(e, 0).is_none() {
+                        let said = format!("param `{name}` is a `{}`", kind.to_lowercase());
+                        self.check_whole(&said, e, None);
                     }
                 }
                 // W-RANGE: the declared domain's natural-band nudges per kind.
@@ -5621,10 +5697,11 @@ dom.span,
                 // get this one, since `check_joint` calls `check_param_domain`
                 // directly and never constructs a full `ParamStmt`).
                 self.check_param_const(name, domain.as_ref());
+                let ty = self.param_type(kind.as_deref(), domain.as_ref());
                 self.bind(
                     name,
                     "param",
-                    Type::new(kind.as_deref().map_or(SCALAR, param_kind_sort)),
+                    ty,
                 );
             }
             StmtKind::Fn { name, params, body, ret, defaults } => {
@@ -6255,20 +6332,12 @@ m.span,
         false
     }
 
-    /// `_resolve_let_expr` (checker.py): the shape body first, then file scope.
-    fn tex_let_expr(&self, name: &str) -> Option<Expr> {
-        if matches!(self.lookup(name), Some((form, _)) if form != "let" && form != "import") {
-            return None;
-        }
-        self.resolve_let_expr(name).or_else(|| self.top_lets.get(name).cloned())
-    }
-
     fn chart_head(&self, e: &Expr, depth: u32) -> Option<String> {
         if depth > 16 {
             return None;
         }
         match &e.kind {
-            ExprKind::Name(n) => self.tex_let_expr(n).and_then(|r| self.chart_head(&r, depth + 1)),
+            ExprKind::Name(n) => self.resolve_let_expr(n).and_then(|r| self.chart_head(&r, depth + 1)),
             // a selector with no arguments needs no parentheses: `spherical on ball`
             ExprKind::Clause { word, head, .. } if word == "on" => match &head.kind {
                 ExprKind::Name(n) => Some(n.clone()),
@@ -6312,7 +6381,7 @@ m.span,
             return None;
         }
         match &e.kind {
-            ExprKind::Name(n) => self.tex_let_expr(n).and_then(|r| self.pitch_leaf(&r, depth + 1, key)),
+            ExprKind::Name(n) => self.resolve_let_expr(n).and_then(|r| self.pitch_leaf(&r, depth + 1, key)),
             ExprKind::List(items) => items.iter().find_map(|it| self.pitch_leaf(it, depth + 1, key)),
             ExprKind::Call { head, pos, named } => {
                 let h = match &head.kind {
@@ -6342,16 +6411,16 @@ m.span,
     }
 
     fn resolve_let_expr(&self, name: &str) -> Option<Expr> {
-        if matches!(self.lookup(name), Some((form, _)) if form != "let") {
+        if matches!(self.lookup(name), Some((form, _)) if form != "let" && form != "import") {
             return None;
         }
-        let body = self.shape_body.as_ref()?;
-        body.iter().find_map(|st| match &st.kind {
+        let own = self.shape_body.iter().flatten().find_map(|st| match &st.kind {
             StmtKind::Let { name: n, value, .. } | StmtKind::Def { name: n, value } if n == name => {
                 Some(value.clone())
             }
             _ => None,
-        })
+        });
+        own.or_else(|| self.top_lets.get(name).cloned())
     }
 
     /// `_written`: the expression behind a chain of `let` names (and `anchor` names).
@@ -6954,7 +7023,7 @@ m.span,
         if let ExprKind::Name(n) = &e.kind {
             return depth <= 16
                 && !hidden.contains(n)
-                && self.tex_let_expr(n).is_some_and(|r| self.closed_lathe(&r, depth + 1, &[]));
+                && self.resolve_let_expr(n).is_some_and(|r| self.closed_lathe(&r, depth + 1, &[]));
         }
         while let ExprKind::Pipe(left, right) = &e.kind {
             if call_head(right) == Some("revolve") {
@@ -6982,7 +7051,7 @@ m.span,
         let Some(mut path) = args.first().map(|p| (*p).clone()) else { return false };
         for _ in 0..16 {
             let ExprKind::Name(n) = &path.kind else { break };
-            let next = self.tex_let_expr(n).filter(|_| !hidden.contains(n));
+            let next = self.resolve_let_expr(n).filter(|_| !hidden.contains(n));
             let Some(next) = next else { return false };
             path = next;
         }
@@ -7604,6 +7673,23 @@ m.span,
                 }
             }
         } else if has_param {
+            if let Some(Dof::Param { name: dof_name, kind: Some(k), .. }) = dof {
+                if kind != "travel" && param_kind_sort_opt(k).is_none() {
+                    self.err(
+                        "E-SORT",
+                        format!(
+                            "joint '{name}': unknown kind '{k}' of the DOF '{dof_name}' \
+                             (angle/ratio/distance/length) (§10)"
+                        ),
+                    );
+                }
+            }
+            if let Some(Dof::Param { domain: Some(Domain::Choice(_)), .. }) = dof {
+                self.err(
+                    "E-SORT",
+                    format!("joint '{name}': DOF domain must be a range (`lo..hi`), got a choice"),
+                );
+            }
             // the DOF domain must be a Range (3480).
             if let Some(Dof::Param { domain: Some(Domain::Range(e)), .. }) = dof {
                 let dt = self.infer(e);
@@ -9351,6 +9437,69 @@ m.span,
         self.infer_call(&head_box, pos, named, clauses)
     }
 
+    /// `_check_whole`: E-ARG for an expression that is not known to be whole, where `said` expects a
+    /// count. The sorts `count` and `index` are the proof, so each value that gets one is checked
+    /// too. `ty` is the type of `e`, if the caller has it.
+    fn check_whole(&mut self, said: &str, e: &Expr, ty: Option<&Type>) {
+        let msg = match self.plain_number(e, 0) {
+            Some(v) => not_whole(said, v),
+            None => {
+                let ty = ty.cloned().unwrap_or_else(|| self.infer_quiet(e));
+                if units::integral(&ty) || ty.sort != ANY && !is_numeric(&ty.sort) {
+                    return;
+                }
+                let loose = self.loose(e, 0);
+                if ty.sort == ANY && loose.is_none() {
+                    return; // another error
+                }
+                Some(maybe_fraction(said, crate::picks::text_of(e), loose))
+            }
+        };
+        if let Some(msg) = msg {
+            self.err_at(e.span, "E-ARG", msg);
+        }
+    }
+
+    /// `_loose`: the first number in `e` whose sort does not say if it is whole, and that a
+    /// declaration as `count` repairs.
+    fn loose(&self, e: &Expr, depth: u32) -> Option<Loose> {
+        let open = |t: &Type| (t.sort == ANY || t.sort == SCALAR) && !units::integral(t);
+        if depth > 32 {
+            return None;
+        }
+        match &e.kind {
+            ExprKind::Name(id) => match self.lookup(id)? {
+                (_, ty) if !open(&ty) => None,
+                ("arg", _) => Some(Loose::Param(id.clone())),
+                _ => self.loose(&self.resolve_let_expr(id)?, depth + 1),
+            },
+            ExprKind::Call { head, pos, .. } => {
+                let h = match &head.kind {
+                    ExprKind::Name(h) => h,
+                    ExprKind::Field(base, member) => {
+                        let ExprKind::Name(alias) = &base.kind else { return None };
+                        let ty = self.modules.get(alias)?.get(member)?;
+                        let named = open(ty) && self.module_fn(alias, member).is_some();
+                        return named.then(|| Loose::Fn(format!("{alias}.{member}")));
+                    }
+                    _ => return None,
+                };
+                match self.lookup(h) {
+                    Some((form, ty)) => (form == "fn" && open(&ty)).then(|| Loose::Fn(h.clone())),
+                    None if matches!(h.as_str(), "abs" | "min" | "max" | "mod") => {
+                        pos.iter().find_map(|x| self.loose(x, depth + 1))
+                    }
+                    None => None,
+                }
+            }
+            ExprKind::Unary(op, x) if op == "neg" || op == "-" => self.loose(x, depth + 1),
+            ExprKind::Bin(op, a, b) if matches!(op.as_str(), "+" | "-" | "*") => {
+                self.loose(a, depth + 1).or_else(|| self.loose(b, depth + 1))
+            }
+            _ => None,
+        }
+    }
+
     /// `_check_distances`: E-SORT for a count in an argument of a built-in head that is a distance.
     fn check_distances(
         &mut self,
@@ -9481,6 +9630,10 @@ m.span,
                 }
             }
             self.check_distances(h, head.span, pos, named, &words);
+            for &(name, i) in whole_args(h) {
+                let Some(e) = named_get(named, name).or_else(|| pos.get(i?)) else { continue };
+                self.check_whole(&whole_slot(h, name), e, None);
+            }
         }
         // The stamping family's `by:` seat selector (§C) takes a BARE port name:
         // the port resolves per copy in the STAMPED shape, so an inline selector
@@ -10138,7 +10291,7 @@ m.span,
                 let ts: Vec<Type> = pos.iter().map(|p| self.infer(p)).collect();
                 if let (Some(at), Some(arg)) = (ts.first(), pos.first()) {
                     let let_expr = match &arg.kind {
-                        ExprKind::Name(id) => self.tex_let_expr(id),
+                        ExprKind::Name(id) => self.resolve_let_expr(id),
                         _ => None,
                     };
                     let bad = if curved_path_anchor(let_expr.as_ref().unwrap_or(arg)) {
@@ -10534,6 +10687,12 @@ m.span,
                     t(SURFACE, &[ONESIDED, EDGES])
                 } else if ts.len() >= 2 && ts.iter().all(|x| x.sort == SURFACE) {
                     t(SOLID, &[EDGES])
+                } else if ts.iter().any(|x| x.sort == ANY || x.sort == crate::types::EMPTY)
+                    && !ts.iter().any(|x| x.sort == PATH)
+                {
+                    // a section with no known sort: a Path would give a Surface, and a
+                    // filled region a Solid, so the result is unknown too (AF-361)
+                    Type::new(ANY)
                 } else {
                     t(SURFACE, &[ONESIDED, EDGES])
                 }
@@ -11127,17 +11286,29 @@ m.span,
     /// numbers, also behind the name of a `let`. `None` for each other expression (`pi`,
     /// `30°`, a parameter).
     fn plain_number(&self, e: &Expr, depth: u32) -> Option<f64> {
+        self.plain_number_in(e, depth, None)
+    }
+
+    /// `home` is the import whose file holds `e`, for the value of an imported `let`.
+    fn plain_number_in(&self, e: &Expr, depth: u32, home: Option<&str>) -> Option<f64> {
         if depth > 32 {
             return None;
         }
         match &e.kind {
             ExprKind::Num(s) => const_num(s),
-            ExprKind::Name(id) => self.plain_number(&self.resolve_let_expr(id)?, depth + 1),
+            ExprKind::Name(id) => match home {
+                None => self.plain_number_in(&self.resolve_let_expr(id)?, depth + 1, None),
+                Some(alias) => self.plain_number_in(self.module_let(alias, id)?, depth + 1, home),
+            },
+            ExprKind::Field(base, member) if home.is_none() => {
+                let ExprKind::Name(alias) = &base.kind else { return None };
+                self.plain_number_in(self.module_let(alias, member)?, depth + 1, Some(alias.as_str()))
+            }
             ExprKind::Unary(op, x) if op == "neg" || op == "-" => {
-                self.plain_number(x, depth + 1).map(|v| -v)
+                self.plain_number_in(x, depth + 1, home).map(|v| -v)
             }
             ExprKind::Bin(op, l, r) => {
-                let (a, b) = (self.plain_number(l, depth + 1)?, self.plain_number(r, depth + 1)?);
+                let (a, b) = (self.plain_number_in(l, depth + 1, home)?, self.plain_number_in(r, depth + 1, home)?);
                 match op.as_str() {
                     "+" => Some(a + b),
                     "-" => Some(a - b),
@@ -12171,13 +12342,17 @@ m.span,
         let by_pos = pos.iter().enumerate().map(|(i, a)| (params.get(i), a));
         let by_name = named.iter().map(|(k, a)| (params.iter().find(|(p, _)| p == k), a));
         for (param, arg) in by_pos.chain(by_name) {
-            let sort = self.infer(arg).sort;
+            let ty = self.infer(arg);
+            let sort = &ty.sort;
             let Some((p, Some(ann))) = param else { continue };
             if self.fn_valued(arg, 0) {
                 continue;
             }
             if let Some(msg) = arg_sort_error(kind, h, p, ann, sort.as_ref()) {
                 self.err_at(span, "E-SORT", msg);
+            } else if is_count_kind(ann) && (kind == "fn" || self.plain_number(arg, 0).is_none()) {
+                // a shape refuses a constant by the kind of its param
+                self.check_whole(&whole_slot(h, p), arg, Some(&ty));
             }
         }
         for (_, a) in clauses {
@@ -13035,7 +13210,7 @@ fn shape_ref(node: &Expr) -> Option<(Option<String>, String)> {
 /// own fallback) since Rust's Dof/Param nodes don't carry a choice set.
 /// The `kind_name` words, exactly as `checker.PARAM_KINDS` holds them (all
 /// lowercase). Used to decide whether a spelling needs case normalization.
-const PARAM_KIND_WORDS: &[&str] = &[
+pub(crate) const PARAM_KIND_WORDS: &[&str] = &[
     "angle", "distance", "length", "count", "index", "scale", "ratio", "bool", "choice",
 ];
 
@@ -13102,7 +13277,7 @@ fn ann_sort(ann: &str) -> Option<&'static str> {
         "group" => GROUP,
         "shape" => "Shape",
         "vec3" | "vec2" | "vec" => VEC,
-        "float" | "int" => SCALAR,
+        "scalar" | "float" | "int" => SCALAR,
         "bool" => BOOL,
         "anchor" => ANCHORV,
         "ease" => EASE,
@@ -13139,6 +13314,11 @@ fn ann_sort(ann: &str) -> Option<&'static str> {
 /// annotation is already resolved by `ann_sort` above, and
 /// `param_kind_sort_opt`'s `"bool"` entry (→ Bool, not numeric) is correctly
 /// excluded here.
+/// Does the annotation or the kind say that the value is a whole number?
+fn is_count_kind(ann: &str) -> bool {
+    ["count", "index"].iter().any(|k| ann.eq_ignore_ascii_case(k))
+}
+
 fn ann_type(ann: Option<&str>) -> Type {
     use crate::types::*;
     let Some(ann_str) = ann else {
@@ -14912,12 +15092,17 @@ fn first_geom_use<'a>(
             _ => {}
         }
     }
-    for root in roots {
+    for &root in &roots {
         let mut calls = Vec::new();
         walk_calls(root, &mut calls);
         let mut piped = Vec::new();
         piped_calls(root, &mut piped);
+        let mut flat = Vec::new();
+        flat_reshapes(body, root, &shadowed, &mut flat);
         for call in calls {
+            if flat.contains(&std::ptr::from_ref(call)) {
+                continue;
+            }
             let ExprKind::Call { head, pos, named } = &call.kind else {
                 continue;
             };
@@ -14932,19 +15117,24 @@ fn first_geom_use<'a>(
             // a head of the file: only its counts are known
             let own = shadowed(head_s);
             for (label, v) in named {
-                if builds_mesh_named(if own { "" } else { head_s }, label) {
+                let moves = !own && resizes_named(head_s, label);
+                if builds_mesh_named(if own { "" } else { head_s }, label) && !moves {
                     geom.push(v);
                 }
             }
+            let shift = usize::from(piped.contains(&std::ptr::from_ref(call)));
             if own {
                 // its operands are its own
             } else if GEOM_PRIM_HEADS.contains(&head_s) {
-                geom.extend(pos.iter());
+                let sizes = |i: &usize| resizes_operand(head_s, i + shift);
+                geom.extend((0..pos.len()).filter(|i| !sizes(i)).map(|i| &pos[i]));
             } else {
-                let shift = usize::from(piped.contains(&std::ptr::from_ref(call)));
                 geom.extend(
                     (pos.iter().enumerate())
-                        .filter(|(i, _)| builds_mesh_operand(head_s, i + shift))
+                        .filter(|(i, _)| {
+                            builds_mesh_operand(head_s, i + shift)
+                                && !resizes_operand(head_s, i + shift)
+                        })
                         .map(|(_, p)| p),
                 );
             }
@@ -14953,7 +15143,138 @@ fn first_geom_use<'a>(
             }
         }
     }
-    None
+    first_rebuild(body, &roots, tainted, &shadowed)
+}
+
+/// The name of the head of the call `e`.
+fn plain_head(e: &Expr) -> Option<&str> {
+    let ExprKind::Call { head, .. } = &e.kind else { return None };
+    let ExprKind::Name(h) = &head.kind else { return None };
+    Some(h)
+}
+
+/// `checker._is_flat`: is `e` a flat region, as its source shows it?
+fn is_flat(body: &[Stmt], e: &Expr, shadowed: &dyn Fn(&str) -> bool, seen: &[&str]) -> bool {
+    match &e.kind {
+        ExprKind::Pipe(left, right) => {
+            plain_head(right).is_some_and(|h| {
+                (PLACE_HEADS.contains(&h) || RESHAPES_FLAT.contains(&h)) && !shadowed(h)
+            }) && is_flat(body, left, shadowed, seen)
+        }
+        ExprKind::Call { pos, .. } => plain_head(e).is_some_and(|h| {
+            !shadowed(h)
+                && (RESIZES_FLAT.contains(&h)
+                    || RESHAPES_FLAT.contains(&h)
+                        && pos.first().is_some_and(|p| is_flat(body, p, shadowed, seen)))
+        }),
+        ExprKind::Name(id) if !seen.contains(&id.as_str()) => body.iter().any(|s| match &s.kind {
+            StmtKind::Let { name, value, .. }
+            | StmtKind::Named { tag: NamedTag::Surface, name, value, .. } => {
+                name == id && is_flat(body, value, shadowed, &[seen, &[id.as_str()]].concat())
+            }
+            _ => false,
+        }),
+        _ => false,
+    }
+}
+
+/// `checker._flat_reshapes`: the `round`, `bevel` and `offset` calls over a flat region.
+fn flat_reshapes(
+    body: &[Stmt],
+    e: &Expr,
+    shadowed: &dyn Fn(&str) -> bool,
+    out: &mut Vec<*const Expr>,
+) {
+    let ours = |c: &Expr| plain_head(c).is_some_and(|h| RESHAPES_FLAT.contains(&h));
+    let call = match &e.kind {
+        ExprKind::Pipe(_, right) => &**right,
+        _ => e,
+    };
+    if ours(call) && is_flat(body, e, shadowed, &[]) {
+        out.push(call);
+    }
+    let mut kids = Vec::new();
+    expr_children(e, &mut kids);
+    for k in kids {
+        flat_reshapes(body, k, shadowed, out);
+    }
+}
+
+/// `checker._first_rebuild`: the first operation that makes other triangles when a shape under
+/// it moves or changes its size. `resized` holds the names of such shapes.
+fn first_rebuild<'a>(
+    body: &'a [Stmt],
+    roots: &[&'a Expr],
+    tainted: &HashSet<String>,
+    shadowed: impl Fn(&str) -> bool,
+) -> Option<&'a str> {
+    let moves = |e: &Expr, resized: &HashSet<String>| {
+        let mut calls = Vec::new();
+        walk_calls(e, &mut calls);
+        refs_any(e, resized)
+            || calls.iter().any(|c| {
+                let ExprKind::Call { head, pos, named } = &c.kind else { return false };
+                let ExprKind::Name(h) = &head.kind else { return false };
+                [RESIZES, RESHAPES_FLAT, PLACE_HEADS].iter().any(|t| t.contains(&h.as_str()))
+                    && !shadowed(h)
+                    && pos.iter().chain(named.iter().map(|(_, v)| v)).any(|a| refs_any(a, tainted))
+            })
+    };
+    let mut resized: HashSet<String> = HashSet::new();
+    loop {
+        let more: Vec<String> = body
+            .iter()
+            .filter_map(|s| match &s.kind {
+                StmtKind::Let { name, value, .. } => Some((name, value)),
+                StmtKind::Named { tag: NamedTag::Part | NamedTag::Surface, name, value, .. } => {
+                    Some((name, value))
+                }
+                _ => None,
+            })
+            .filter(|(name, value)| !resized.contains(*name) && moves(value, &resized))
+            .map(|(name, _)| name.clone())
+            .collect();
+        if more.is_empty() {
+            break;
+        }
+        resized.extend(more);
+    }
+    let mut flat = Vec::new();
+    for r in roots {
+        flat_reshapes(body, r, &shadowed, &mut flat);
+    }
+    let rebuilds = |h: &str, call: &Expr| {
+        crate::signatures::rebuilds(h) && !shadowed(h) && !flat.contains(&std::ptr::from_ref(call))
+    };
+    fn first<'a>(
+        e: &'a Expr,
+        moves: &dyn Fn(&Expr) -> bool,
+        rebuilds: &dyn Fn(&str, &Expr) -> bool,
+    ) -> Option<&'a str> {
+        let found = match &e.kind {
+            ExprKind::Bin(op, ..) => Some(op.as_str()),
+            ExprKind::Pipe(_, right) => {
+                let mut call: &Expr = right;
+                while let ExprKind::Clause { head, .. } = &call.kind {
+                    call = head;
+                }
+                let head = match &call.kind {
+                    ExprKind::Call { head, .. } => head,
+                    _ => call,
+                };
+                if let ExprKind::Name(h) = &head.kind { Some(h.as_str()) } else { None }
+                    .filter(|h| rebuilds(h, call))
+            }
+            _ => ref_call_head(e).filter(|h| rebuilds(h, e)),
+        };
+        if let Some(h) = found.filter(|_| moves(e)) {
+            return Some(h);
+        }
+        let mut kids = Vec::new();
+        expr_children(e, &mut kids);
+        kids.into_iter().find_map(|k| first(k, moves, rebuilds))
+    }
+    roots.iter().find_map(|r| first(r, &|e| moves(e, &resized), &rebuilds))
 }
 
 /// The reference `Call.head` string of a node, unwrapping the `Expr::Clause`
@@ -14974,6 +15295,11 @@ fn ref_call_head(e: &Expr) -> Option<&str> {
         ExprKind::Clause { head, .. } => ref_call_head(head),
         _ => None,
     }
+}
+
+/// Is `kind`, a primitive kind of the IR, a flat region?
+pub(crate) fn is_flat_kind(kind: &str) -> bool {
+    resolve_flat_prim_kind(kind).is_some()
 }
 
 /// `vocab.prim_kind` (`vocab.py:207`), restricted to what
@@ -17875,7 +18201,7 @@ mod tests {
         // a typed-but-railless kind (`velocity` is not ratio/distance/length).
         let src = "s = shape {\n  part b = cyl(1, 2)\n  \
                    anchor pin = segment((0,0,0), (1,0,0))\n  \
-                   joint sw = slide b to:pin -> t: velocity in 0..1\n}";
+                   joint sw = slide b to:pin -> t: angle in 0..1\n}";
         assert_eq!(wdofunits(src), vec!["W-DOF-UNITS"]);
     }
 
@@ -19597,10 +19923,11 @@ mod tests {
 
     #[test]
     fn animate_param_feeding_geometry_is_eanim() {
-        // a param fed into a geometry primitive's arg → E-ANIM (NOT W-DETACH/I-RIG).
-        let src = "s = shape {\n  param r: length in 0.1..1 = 0.5\n  part p = sphere(r)\n  \
+        // a size under a boolean → E-ANIM (NOT W-DETACH/I-RIG). On its own it is legal.
+        let src = "s = shape {\n  param r: length in 0.1..1 = 0.5\n  part p = sphere(r) ∪ cube(0.2)\n  \
                    animate r loop period: 1\n}\n";
         assert_eq!(anim(src), vec!["E-ANIM"]);
+        assert!(anim(&src.replace(" ∪ cube(0.2)", "")).is_empty());
     }
 
     #[test]

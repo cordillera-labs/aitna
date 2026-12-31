@@ -90,7 +90,8 @@ Path(1)       circle(radius) · rect(width, height) · polyline([(x,y,z),…]) �
               are flat in XY, so `sweep(disc(r)) along (circle(R))` gives a torus already lying flat.
               A Path is an OUTLINE, not a renderable surface — a `part` that is a bare Path
               warns W-PATH-PART (a genuine path renders to nothing; `circle`/`rect` want the
-              filled sibling `disc`/`quad`). Give it a body: `disc`/`quad` for a fill, or
+              filled sibling `disc`/`quad`). A `part` that is a number, a vector, a material, a place
+              or a list `[…]` is E-SORT: write `let`, `anchor` or `group([…])`. Give a Path a body: `disc`/`quad` for a fill, or
               `sweep <profile> along` it for a tube. Conversely a filled Surface as a sweep
               RAIL (`along (disc …)`) notices N-RAIL-SURFACE (only its rim is used → `circle`).
               Points may be COMPUTED, not just literals: `catmull([(r*cos(0),r*sin(0),0), (r*cos(t),r*sin(t),h), …])`
@@ -522,6 +523,9 @@ every other corner and emits an endless tube (no end caps) — a clean 2-manifol
 ### Combinators
 
 One array makes at most 10000 copies, the arrays inside it included. More is `E-ARG`.
+A count is a whole number, and nothing rounds it: `count: length / pitch` and `count: n / 2` are E-ARG. Write
+`floor(length / pitch)` or `ceil(…)`. `+ - *`, `min`, `max`, `mod` and `abs` of counts are whole. A helper `fn` whose result is
+used as a count declares it: `fn when(a: index, k: index): count = max(0, 1 - abs(a - k))`, and not `: Scalar`.
 A `fn` may call itself only under a count that comes to 0:
 `map(count: min(n, 1)) of { i: index -> tree(n - 1) }`. Definitions nest at most 256 deep.
 
@@ -1425,10 +1429,10 @@ animate animate spin loop · animate aperture over 0..1 pingpong · animate tilt
         marks a param OR a joint as a RUNTIME animation channel (the renderer/exporter drive it
         over time). `over <range>` optional (defaults to the channel's domain / a full turn for an
         angle); mode loop|pingpong|once. Joints are channels by default; `animate` overrides drive.
-        Hard E-ANIM: a param channel may feed ONLY rigid transforms (rot*/move/scale) OR a
-        `material` channel — never a geometry arg (you can't drive a baked mesh dimension at
-        runtime). Build DOF vs channel are near-disjoint by nature: a transform-only param is
-        naturally an animation channel, a geometry param bakes at build so it can't be one.
+        A param channel may feed a transform (rot*/move/scale), a `material` channel, or a SIZE of a
+        primitive, a flat region, an `extrude` or a `loft`. Hard E-ANIM: a piece that moves or changes
+        its size under a boolean, a `weld`, a `bevel` of a solid or another operation that makes new
+        triangles, and a count.
         A baked clip (GLB export, tracks) uses the slider values of the build for every OTHER
         param, so `-> az = swivel * k` with `k` at 2 bakes twice the turn.
         MATERIAL (appearance) channels ARE animatable in a Blender render and the live view, but NOT in a
@@ -1491,13 +1495,15 @@ joint   joint e = hinge fore to:elbow -> angle: angle in 0..2.4 rest: 0.6   (ind
           segment — resize the rail and the motion follows); a `distance`/`length` one slides ABSOLUTE
           units. Same law for `travel` along a path, and for a `hinge`: `angle` = absolute radians,
           `ratio` = a fraction of a FULL turn (0→1 = one revolution, ×τ) — a `distance`/`length` on a
-          hinge is a translation-on-rotation error (E-DOF; use `slide` for a linear stroke).
+          hinge is a translation-on-rotation error (E-DOF; use `slide` for a linear stroke). A length over a
+          radius is an angle: `-> a = rope / 0.03`.
           `animate j over 0.25..0.75` is in the unit of the DOF too: here, the middle half of the rail.
           DOF 0 IS THE PLACE OF THE PART, not the start of the rail. With `by:` a slide seats the part at the
           MIDDLE of the rail, so `ratio in -0.5..0.5 rest: 0` covers the rail (`W-RANGE` notes the -0.5; keep it), and
           `0..1` goes half a rail beyond the end. With no `by:` the part stays where you draw it: draw it at the start of the rail for `0..1`.
           Kind flows through arithmetic (`drive + 0.02` stays
-          ratio; `extend * stroke_len` with a typed length is an absolute stroke). If neither can be read
+          ratio; `extend * stroke_len` with a typed length is an absolute stroke), and a call has the result
+          kind of its `fn`: `fn reach(a: ratio): length = …`, `-> s = reach(drive)`. If neither can be read
           off the expression the checker warns W-DOF-UNITS and the historic default applies — type the
           driver instead of guessing.)
         joint hub = spin rotor to:axle                                  (a wheel/rotor/turntable: a hinge whose
@@ -2052,7 +2058,7 @@ turntable) use a **`spin` joint** (cyclic, auto-loops — see `joint` above), no
 `rotz` transform channel. Use (a) only for a one-off non-cyclic shift.
 
 **(a) Whole-part / sub-assembly spin or shift — a `param` + transform channel.**
-The param feeds ONLY a rigid transform (rot*/move/scale), then `animate` drives it.
+The param feeds a transform (rot*/move/scale) or a size, then `animate` drives it.
 
 ```
 spinner = shape {
@@ -2064,17 +2070,33 @@ spinner = shape {
 
 A scale works in the same way, about the point and along the axes that the source
 gives: `ball |> scale((1, 1, 1 + 0.4 * beat))`. One param can drive a joint and a size.
-The exported clip carries a channel when each value only moves, turns or scales the
-parts along three square axes. It cannot carry these, and `aitna export glb` says so
-(`W-ANIM-GEOM`; the part is in the file, at rest):
-- a scale of one operand of a `∪ − ∩`, because the shape changes. Scale the whole part;
+
+A size can move too, and the clip then changes the shape of the part (morph targets):
+
+```
+muscle = shape {
+  param flex: ratio in 0..1 = 0
+  let g: Scalar = 1 + 0.3 * flex
+  part belly = loft([disc(0.012), disc(0.03 * g) |> move((0, 0, 0.08 / g)), disc(0.009) |> move((0, 0, 0.2 / g))])
+  animate flex pingpong period: 2
+}
+```
+
+- It works for a size of a primitive, a flat region (also with `round` or `bevel` on it), an
+  `extrude` and a `loft`. `E-ANIM` for a piece that moves or changes its size under a `∪ − ∩`, a
+  `weld`, a `sweep` or a `round` of a solid, and for a count. Move the whole part instead,
+  `(a ∪ b) |> move(…)`, or make the piece a part of its own.
+- To move a size with a joint, let one param drive both: `-> q = flex`.
+- A large bend is work for a joint. Morph targets move each point on straight lines.
+
+`aitna export glb` measures the clip against the exact form. `E-ANIM-TARGET` stops the export when
+the GLB cannot show a motion, and it says why. `--force` writes the file with the difference:
+- the surface is too far from its exact place (`--target three` permits more morph targets);
 - a scale after a rotation that also moves, because the result is a shear;
 - a size of 0 at rest, and a channel that moves the axis of a joint.
 A pattern with a `pitch:` stretches with a part that scales in a clip. A build at that scale repeats it more often.
 
 `animate spin loop` is the override; `over 0..tau` is implied for an angle.
-E-ANIM if `spin` ever reaches a geometry arg (`cyl(spin, …)`, `cyl(radius: spin, …)`, `bevel(spin)`) — you can't resize a
-baked mesh at runtime.
 
 **(b) Articulated joint(s) — `hinge`/`slide` with a freed DOF, driven by name.**
 The renderer pivots the part natively; chains compose via `on` (see `joint` above).

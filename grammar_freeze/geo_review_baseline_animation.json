@@ -15,6 +15,7 @@
     "W-FINISH-EMPTY",
     "W-FINISH-AMBIGUOUS",
     "I-CARRY",
+    "W-DECAL-DIST-CYL",
     "W-IGNORE",
     "I-LOOSE",
     "I-SEAM",
@@ -34,8 +35,8 @@
     "known_asset": 11,
     "no_golden": 0,
     "no_shape": 3,
-    "overlap_depth_logged": 474,
-    "pass": 350,
+    "overlap_depth_logged": 473,
+    "pass": 349,
     "ref_fail": 0,
     "skip": 0,
     "stale_known": 0

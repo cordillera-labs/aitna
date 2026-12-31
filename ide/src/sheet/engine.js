@@ -197,7 +197,7 @@ export function buildSheet({ cells, job, direction, width, height, timeoutMs, di
       if (judged.note) notes.push(judged.note);
       if (!client) { fail(cell.index, judged.error); continue; }
       const compiled = await client.call(
-        { op: "session_open", gen, ...module, params: cell.overrides }, deadline);
+        { op: "session_open", gen, ...module, params: cell.overrides, background: true }, deadline);
       if (over) return;
       if (!compiled.ok) { fail(cell.index, compiled.error); continue; }
       // The direct snapshot draws a pattern with a shader and bakes nothing for it. A scene
