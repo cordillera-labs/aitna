@@ -1265,11 +1265,15 @@ impl Num {
     /// Python `round(x)` (half to even) as an i64.
     #[cfg_attr(not(target_arch = "wasm32"), track_caller)]
     pub fn round_i64(&self) -> i64 {
-        self.read();
-        match &self.x {
+        let n = match &self.x {
             Some(e) => e.round_half_even().to_i64().unwrap_or(i64::MAX),
             None => self.f.round_ties_even() as i64,
+        };
+        // the caller knows the whole number and not the value, so a tape can hold it
+        if self.t != 0 && !link::rounds(self.t, self.f, n) {
+            self.read();
         }
+        n
     }
 
     /// Python `int(x)` (toward zero) as an i64.
