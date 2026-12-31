@@ -1377,7 +1377,7 @@ impl<'a> Env<'a> {
             if let Some(c) = const_num(name) {
                 return Ok(Val::Num(c));
             }
-            return Err(format!("unbound name '{name}'"));
+            return link::open_value(name).ok_or_else(|| format!("unbound name '{name}'"));
         }
         if let Some(n) = self.binding.get(name) {
             return Ok(Val::Num(n.clone()));
@@ -1398,7 +1398,7 @@ impl<'a> Env<'a> {
         if let Some(c) = const_num(name) {
             return Ok(Val::Num(c));
         }
-        Err(format!("unbound name '{name}'"))
+        link::open_value(name).ok_or_else(|| format!("unbound name '{name}'"))
     }
 
     /// Resolve a `param` to its default value (the reference `_resolve_def` for a
@@ -2081,7 +2081,7 @@ impl<'a> Env<'a> {
                 };
                 match (base, member.as_str()) {
                     // a component of a point or a vector, exact when it is exact
-                    (Val::Vec(v), "x" | "y" | "z") if v.len() == 3 => {
+                    (Val::Vec(v), "x" | "y" | "z") if v.count() == 3 => {
                         let i = usize::from(member.as_bytes()[0] - b'x');
                         Ok(Val::Num(v.nums()[i].clone()))
                     }

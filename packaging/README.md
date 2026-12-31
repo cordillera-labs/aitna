@@ -16,7 +16,12 @@ the same GLB writer. It does **not** execute WASM, Blender or Node.
     aitna export glb model.aitna --params '{"width":1.2}' -o model.glb
     aitna export glb model.aitna --texture-size auto -o model.glb
     aitna export glb model.aitna --allow-partial -o model.glb
+    aitna export glb model.aitna --merge all -o model.glb
     aitna export glb model.aitna --texture-size 2048 -o model-detail.glb
+
+The copies inside one named part become one mesh, and materials with equal values
+become one (`--merge parts`, the default). `--merge all` also joins the named
+parts that move together, and `--merge none` keeps a node for each copy.
 
 Output defaults to the source name with a .glb extension. The export checks the
 program first: with an `E-` code it prints each error with its line, writes no

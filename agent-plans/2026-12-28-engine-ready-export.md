@@ -1,7 +1,8 @@
 # Engine-ready export: an asset that works in Unity and Godot without repair
 
 **Status: DESIGN STAGE (2026-12-28). Q1, Q2 and Q5 of §6 are RULED; the rest is
-UNRATIFIED.** The measurements in §2 are real. Nothing in §3 is implemented. Do not build a Part before its question in §6 has a
+UNRATIFIED.** The measurements in §2 are real. Of §3, Part 3 is BUILT (2026-12-31) without
+its palette (rule 2), and nothing else is. Do not build a Part before its question in §6 has a
 ruling. This file retires to `completed/` when the acceptance test in §5 passes.
 
 Related plans, and what each one owns:
@@ -120,8 +121,9 @@ Build the pass of the static-merge plan, with these additions from §2.3:
 3. a part with a joint, a port, or a visibility switch never merges away;
 4. the `aitna_*` record states which parts are in each merged mesh.
 
-It is a choice at export (`--merge`), and it is off by default. An author needs the
-named parts. A game needs few draws.
+It is a choice at export (`--merge parts|all|none`). RULED 2026-12-31: it is ON by default,
+at `parts`, where each named part stays a node. DECISIONS, "An export merges the copies
+inside a named part", has the rules and the numbers. Rule 2, the palette, is not built.
 
 ### Part 4 — Collision shapes
 
@@ -173,6 +175,8 @@ the palette gives 33 draws. Row 7 is the row that a generated mesh cannot pass.
 - **Q3 — collision in Unity.** Which form do the two common importers read?
 - **Q4 — preset names.** `--quality low | medium | high` as names for three values of
   `ε`, relative to the size of the asset? A bolt and a crane cannot share a length.
-- **Q5 — how a user asks for the merge. RULED 2026-12-28 (Alex).** The merge is a separate
-  option, off by default. It also combines materials with equal values. This answers Q1
-  and Q2 of the static-merge plan.
+- **Q5 — how a user asks for the merge. RULED 2026-12-31 (Alex); this replaces the ruling of
+  2026-12-28, "off by default".** The merge is on by default and joins the copies inside one
+  named part, so named parts stay distinct. `--merge all` joins all that moves together, and
+  `--merge none` joins nothing. The merge also combines materials with equal values. This
+  answers Q1 and Q2 of the static-merge plan.

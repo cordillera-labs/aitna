@@ -1,6 +1,7 @@
 /**
  * INSTANT SLIDERS: a slider whose param reaches only the numbers of a material or the
- * rest of a joint shows its new value in the next frame, with no compile.
+ * rest of a joint shows its new value in the next frame, with no compile. A param that
+ * picks a named number or a named `Vec3` (a colour) is a slider too.
  *
  * The rule is all or nothing. A slider is instant when the program of the build
  * (`slider-link.mjs`) gives EVERY number that its param reaches. Any other slider waits
@@ -94,7 +95,7 @@ export class InstantSliders {
     if (!this.#waits) return;
     this.#waits = false;
     if (!this.holds) { this.#drop(); return; }
-    const next = this.#link.at((n) => Number(this.#value(n)), this.#view.tracks());
+    const next = this.#link.at((n) => this.#value(n), this.#view.tracks());
     // No program here: the model waits for the build, and it says that it is stale.
     if (!next || !this.#view.show(next)) this.#shown = false;
     else this.#ahead ||= this.#shown;

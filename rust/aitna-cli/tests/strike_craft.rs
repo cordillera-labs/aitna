@@ -102,7 +102,7 @@ fn the_sharp_ship_with_its_tips_on_the_hull_reviews_clean() {
 fn export_bytes(label: &str, params: &str) -> Vec<u8> {
     let path = std::env::temp_dir().join(format!("strike_{label}_{}.glb", std::process::id()));
     let out = Command::new(env!("CARGO_BIN_EXE_aitna"))
-        .args(["export", "glb"])
+        .args(["export", "glb", "--merge", "none"])
         .arg(source())
         .arg("-o")
         .arg(&path)

@@ -308,7 +308,7 @@ fn principal(i: [f64; 6]) -> ([f64; 3], [f64; 4]) {
 }
 
 /// The JSON and the binary chunk of a GLB that [`build_glb`] wrote.
-fn open(glb: &[u8]) -> Result<(Value, Vec<u8>), String> {
+pub(super) fn open(glb: &[u8]) -> Result<(Value, Vec<u8>), String> {
     let bad = || "the writer gave a malformed GLB".to_string();
     let len = glb
         .get(12..16)

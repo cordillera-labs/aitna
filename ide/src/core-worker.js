@@ -62,7 +62,8 @@
 //   op "session_bake_finish" { gen, target } — the realize reply of the full GLB
 //   op "session_link_step" { gen } — search for the sliders that need no compile
 //                        (`slider-link.mjs`), at most one compile; `value.more` as above
-//   op "session_link"    { gen, shaders } — `{ link, refused }` after the last step
+//   op "session_link"    { gen, shaders } — `{ link, refused }` after the last step,
+//                        or `{ again: true }`: take the steps again
 //   op "session_close"   { gen }
 //   A session op of a generation older than the newest one seen answers
 //   `{ id, ok: false, stale: true, error: "stale build" }`.

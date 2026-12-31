@@ -1,7 +1,7 @@
 # Direct Three.js realization target — live browser scenes without the GLB round-trip
 
 **Date:** 2026-11-10  
-**Status:** Phases 0 to 2 are BUILT, and the direct viewport is the default (RULED 2026-12-29; §9 says what differs from the plan). The instant sliders of materials and motions are BUILT (§10). Phases 3 and 4 are not built and UNRATIFIED.  
+**Status:** Phases 0 to 2 are BUILT, and the direct viewport is the default (RULED 2026-12-29; §9 says what differs from the plan). The instant sliders of materials and motions are BUILT (§10), and a pick of a colour or of a number is one of them (§10.6). Phases 3 and 4 are not built and UNRATIFIED.  
 **Scope:** Add a first-class `three` realization target alongside `bpy` and configurable `glb` export, initially for the static browser IDE. Preserve the Typed IR contract, existing GLB exporter, and Blender backend.  
 **Retirement:** Ratify actual choices in `DECISIONS.md`; park deliberate omissions in `DEFERRED.md`; move this plan to `agent-plans/completed/` after the accepted phases ship.
 
@@ -335,8 +335,8 @@ of `hexapod` also sets a size, `lamp_power` of `portal_harbor_crane` is in a ras
 
 What the tape follows: `+ − × ÷`, `neg`, `abs`, `floor`, `ceil`, `min`, `max`, `mod`, `sqrt`, the
 trigonometric functions, the numbers of a material and of a pattern, and the DOF of a hinge, a slide or a
-travel. What it refuses: a size or a place of a solid, a count, a choice, a condition, `where`, `hash`,
-`frame:`, an image, a decal, a flow trace, and each head that is not in the first list.
+travel. What it refuses: a size or a place of a solid, a count, a condition, `where`, `hash`,
+`frame:`, an image, a decal, a flow trace, a choice that decides one of these, and each head that is not in the first list.
 
 **The rule is all or nothing.** A slider is instant when the program gives EVERY number that its param
 reaches. A slider that also bends a part waits for its build, as before, so the viewport never shows one half
@@ -388,6 +388,41 @@ Open:
 
 - `livery_scale`: TECH_DEBT, "The mean of a pattern under a `smoothstep` depends on the pitch".
 - A param that sets a size needs vertices as functions of the params. 19 sliders have only that. UNRATIFIED.
+
+### 10.6 A pick of a colour or of a number (BUILT 2026-12-31)
+
+`param tint: Vec3 in <navy, sand> = navy` is a slider with two places. Before, each pick ended the link,
+because the elaboration puts the option in the place of each read (`picks.rs`), and the evaluator reads no pick.
+
+1. **The program stays open.** `picks::leave_open` makes a second elaboration for the trace. Each read of
+   the pick is there a name that no source can write, and the tape gives its value. An instance that takes the pick
+   must know EACH option of it, as the same thing. So the open program is the same program for each option, and a
+   program that holds for one option holds for all.
+2. **The components are three params** of the program, `tint.0` to `tint.2`. When one is lost, all are. The link
+   carries the value of each option (`picks`), and the client gives the three numbers of the chosen one. The wire
+   form is version 2.
+3. **A number that is picked** (`param x: ratio in <low, high> = low`) needs no second elaboration. The trace
+   runs at another option, because the build accepts no value between two options.
+4. **A pick takes no other slider with it.** An option can give a material another form: a light goes on, a
+   pattern goes away. The witness then refuses the material, with each slider of it. So the search runs again with
+   no such pick (`Linker::again`, `again` in the reply of `session_link`), and the other sliders stay instant.
+
+A pick stays a build when an option reads a param or another pick, when it reaches a size, a place, a count or a
+condition, and when it picks a material, a solid or a shape. A number that is picked and goes into a param of an
+instance with a choice set is refused too: no guard says "one of these values".
+
+`inlay` of `inlaid_table` is instant now. No other param of it is: `band`, `size_r`, `tall`, `curve` and `lift`
+change or move solids, `pairs` is a count, and `slant` turns the `frame:` of a wood, which the tape does not follow.
+
+| From the click to the frame with the new wood, `inlaid_table`, median of 5 | |
+| --- | --- |
+| with a build (the link switched off) | 14.6 s |
+| instant | 0.65 s |
+| one frame of the model | 0.60 s |
+
+This is headless Chromium with a software GPU on a shared machine with 4 cores and a load of 12, so only the ratio
+says something: the pick costs one frame. The search for the link is one compile longer than before (1.3 s
+native for this model, the worst one), and the lowerings of the witness take 1 s.
 
 ## 11. The live build: a drag of any other slider (BUILT 2026-12-30)
 
