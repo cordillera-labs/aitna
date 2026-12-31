@@ -2822,6 +2822,12 @@ NO_FACE = ("E-ARG: `faces(…, normal: n)` names no face of this solid. It takes
            "`normal:` does not take it")
 
 
+# `edges.rs::NO_EDGE`
+NO_EDGE = ("E-ARG: `edges(s)` names no edge: this solid is smooth all round, as a sphere is. The "
+           "lines between the facets of its mesh are not edges of the shape. For a wire frame, "
+           "sweep along a curve that you write, for example `circle(1)`")
+
+
 def _selected_faces(facesel, bm, mat, patches):
     """The bmesh faces named by a SurfaceSel(planar) or a Faces selector, on a solid that
     `mat` poses. A `faces` selector takes a FAMILY: each face within 15° of the normal. The
@@ -2875,11 +2881,12 @@ def face_count(g):
 
 
 def _whole_edges(bm, patches, taken):
-    """The members of `taken` whose edge of the SHAPE is in it whole (AF-393).
+    """The members of `taken` whose edge of the SHAPE is in it whole (AF-393). A line between two
+    facets of one smooth surface is no edge of the shape (AF-490), and a solid that has such lines
+    only is an error.
 
     A round rim is one edge, and the mesh holds it as many short segments. A few of them run
-    along any direction in the plane of the rim, and that says nothing about the rim. The
-    seam between two facets of one smooth surface is no edge of the shape. Two segments that
+    along any direction in the plane of the rim, and that says nothing about the rim. Two segments that
     meet are one edge when the exact tangent goes on through the point: the tangent is the
     cross product of the exact normals of the two faces. The twin is `edges.rs::whole_edges`."""
     if not patches:
@@ -2891,19 +2898,27 @@ def _whole_edges(bm, patches, taken):
     at_face = {}
     for f, poly, ns in zip(faces, polys, _shade.smooth_faces(polys, field)):
         at_face[f] = dict(zip(f.verts, ns or [_shade.face_normal(poly)] * len(poly)))
-    taken, at, edge = set(taken), {}, {e: e for e in bm.edges}
+    exact = _shade.Reader(patches, _shade.scale_of([tuple(v.co) for v in bm.verts]))
+    plane = {f: (tuple(f.normal), poly) for f, poly in zip(faces, polys)}
+    taken, at, edge, left = set(taken), {}, {e: e for e in bm.edges}, not bm.edges
     for e in bm.edges:
         if len(e.link_faces) != 2:                # the rim of an open surface
+            left = True
             continue
+        if e.calc_face_angle(0.0) <= math.radians(40) \
+                and exact.one_wall([tuple(v.co) for v in e.verts], *(plane[x] for x in e.link_faces)):
+            taken.discard(e)
+            continue
+        left = True
         f, g = (at_face[x] for x in e.link_faces)
         ts = [_shade.cross(f[v], g[v]) for v in e.verts]
-        if all(_shade.length(t) < _shade.SMOOTH_SIN for t in ts):
-            taken.discard(e)                      # a seam
-            continue
         a, b = (tuple(v.co) for v in e.verts)
         for v, t, out in zip(e.verts, ts, (_shade.sub(b, a), _shade.sub(a, b))):
             d = _shade.unit(out if _shade.length(t) < _shade.SMOOTH_SIN else t)
             at.setdefault(v, []).append((e, d if _shade.dot(d, out) >= 0.0 else _shade.muls(d, -1.0)))
+
+    if not left:
+        raise ValueError(NO_EDGE)
 
     def root(e):
         while edge[e] is not e:
@@ -2953,12 +2968,17 @@ def _raw_segments(g, mat):
         patches = list(_FIELD.patches)
     if obj is None:
         return []
+    if patches:                                   # a needle on a seam would break the seam into parts
+        co, idx = _mesh_of(obj)
+        flat = _sheet.flip_needles(co, idx)
+        if flat != idx:
+            obj.data.clear_geometry()
+            obj.data.from_pydata(co, [], [p for p in flat if p])
     bm = bmesh.new(); bm.from_mesh(obj.data); bm.normal_update()
     # the filter names a direction of the solid, and `mat` poses the solid
     vec = g.vec and mat.xform_dir(tuple(g.vec), "vector" if g.by == "direction" else "covector")
     taken = {e for e in bm.edges if _edge_passes(e, g.by, vec)}
-    if g.by != "all":
-        taken = _whole_edges(bm, patches, taken)
+    taken = _whole_edges(bm, patches, taken)
     segs = [(tuple(e.verts[0].co), tuple(e.verts[1].co)) for e in bm.edges if e in taken]
     bm.free(); bpy.data.objects.remove(obj, do_unlink=True)
     return segs
