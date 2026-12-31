@@ -46,7 +46,7 @@ The export prints how much it used: `textures of solid patterns: 5 of 128 MB of 
 - That memory counts the patterns that go through a solid. A pattern that repeats along a surface and a picture with `image:` come on top.
 - The editor makes pictures up to 4096. Use the command for 8192.
 - The detail changes the patterns that go through a solid. A pattern that repeats along a surface (`uv: chart`) and a picture (`image:`) keep their size.
-- The export panel of the editor has the same choice: **Texture detail**.
+- The export panel of the editor has the same choices: **Texture detail**, and the rest under **More texture options**.
 - **A plain colour needs no picture.** Numbers in `base_colour:`, `metallic:` and `roughness:` cost nothing.
 - **The finest mark sets the size.** A `pitch:` of 1 mm on a table of 1 m needs a very large picture. Make the marks larger, or use them on a small part.
 - `W-TEX-DENSITY` says that the marks are finer than the picture. The message names the material.
