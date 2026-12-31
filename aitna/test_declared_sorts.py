@@ -18,7 +18,6 @@ from __future__ import annotations
 import contextlib
 import io
 import json
-import multiprocessing
 import os
 import subprocess
 import sys
@@ -223,10 +222,11 @@ def case(root: str, rust: bool) -> list:
 
 
 def unknown(root: str, rust: bool) -> list:
+    from grammar_freeze.forkmap import fork_map     # no `/dev/shm`: it also runs in the sandbox of CI
+
     fails, cases = [], hidden()
     texts = sorted({t for a, b, _w in cases for t in (a, b)})
-    with multiprocessing.Pool() as pool:
-        got = {"the reference": dict(zip(texts, pool.starmap(reference, [(t, root) for t in texts], chunksize=32)))}
+    got = {"the reference": dict(zip(texts, fork_map(lambda t: reference(t, root), texts), strict=True))}
     if rust:
         paths = [os.path.join(root, f"h{i}.aitna") for i in range(len(texts))]
         for path, text in zip(paths, texts):
