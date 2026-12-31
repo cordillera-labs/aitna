@@ -44,6 +44,9 @@ _neg_36.aitna REJECT
 _neg_37.aitna REJECT
 _neg_38.aitna REJECT
 _neg_39.aitna REJECT
+_neg_40.aitna REJECT
+_neg_41.aitna REJECT
+_neg_42.aitna REJECT
 assets__lib__ball_socket.aitna ACCEPT
 assets__lib__belt_curve.aitna ACCEPT
 assets__lib__cleat_belt.aitna ACCEPT
@@ -283,6 +286,7 @@ eval__programs__pipe_gate_valve.aitna ACCEPT
 eval__programs__place_pipe_probe.aitna ACCEPT
 eval__programs__planar_cut_probe.aitna ACCEPT
 eval__programs__porch_post.aitna ACCEPT
+eval__programs__poses_probe.aitna ACCEPT
 eval__programs__probe.aitna ACCEPT
 eval__programs__progress_sign.aitna ACCEPT
 eval__programs__pulse_beacon.aitna ACCEPT

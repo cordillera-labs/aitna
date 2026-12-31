@@ -15883,7 +15883,7 @@ fn limit_denominator_1000(x: f64) -> (i128, i128) {
 /// trailing zeros and a trailing `.` stripped, exponential form outside the
 /// `-4 <= exp < 6` window. (The diagnostic text is not gate-checked; this is a
 /// faithfulness nicety.)
-fn pyg(x: f64) -> String {
+pub(crate) fn pyg(x: f64) -> String {
     if x == 0.0 {
         return "0".to_string();
     }

@@ -1775,6 +1775,16 @@ def test_clash_baseline():
              "clip a = { animate l once period: 2 }\n  animate r once period: 2", "animation", False)):
         check(f"motion clash: {name}", CLASH_ARMS.replace("LINES", lines), tier,
               **{"present" if hits else "absent": ("W-CLASH",)})
+    for name, lines, clash in (
+            ("two sets state that the arms never work together", "poses a = [l, r = 0]\n  poses b = [r]", False),
+            ("a set of both arms is a promise", "poses both = [l, r]", True),
+            ("a held value is a promise", "poses a = [l, r = 1]", True),
+            ("a smaller range is all that the set promises", "poses both = [l over 0..0.1, r over 0..0.1]", False),
+            ("an arm in no set is tested alone", "poses a = [l]", False)):
+        src = CLASH_ARMS.replace("LINES", lines)
+        check(f"poses: {name}", src, "mechanism", present=("W-CLASH" if clash else "I-REACH",),
+              absent=("I-REACH" if clash else "W-CLASH",))
+        check(f"poses: {name} (the `animation` tier plays clips)", src, "animation", absent=("I-REACH", "W-CLASH"))
     check("motion clash: a channel of 12 cycles is not held still",
           CLASH_FAST, "animation", present=("W-CLASH",))
     check("motion clash: a size moves the meshes with the joint",

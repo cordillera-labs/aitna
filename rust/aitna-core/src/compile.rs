@@ -2170,6 +2170,7 @@ fn compile_body<'a>(
     }
     // ---- animation channels (S8) ----
     let channels = shape_channels(body, program, &imports, &mut joints)?;
+    let sets = shape_poses(body, &mut imports.env(body, HashMap::new(), program), &params, &joints)?;
     crate::anim::check_clip_paths(body, &joints, &env.clocks)?;
 
     // ---- the ATTACH SKIP DOUBLING (`evaluator.py:5173–5179`) ----
@@ -2205,6 +2206,7 @@ fn compile_body<'a>(
         finishes,
         material_names,
         breaks: resolved_breaks(breaks, &part_owners)?,
+        poses: sets,
         skips,
         // The overlay is a CALLER's opt-in, collected in a side channel and
         // attached by `compile_static_recorded`. A nested sub-shape compile
@@ -5125,6 +5127,62 @@ fn shape_channels(
             ease: ease_v,
             clip: clip.as_ref().map(|c| c.name.clone()),
         });
+    }
+    Ok(out)
+}
+
+/// `shape_poses` (`evaluator.py`): the `poses` of a shape. An axis is the joint or the param that an
+/// `animate` of the same name drives, and a joint has its range in the unit of its `rest`.
+fn shape_poses(
+    body: &[Stmt],
+    env: &mut Env,
+    params: &Value,
+    joints: &[JointNode],
+) -> Result<Vec<crate::ir::PosesRec>, String> {
+    let mut out = Vec::new();
+    for st in body {
+        let StmtKind::Poses { name, axes } = &st.kind else { continue };
+        let mut found = Vec::new();
+        for a in axes {
+            let joint = crate::anim::animated_joint(body, &a.name);
+            let joint = joint.and_then(|id| joints.iter().find(|j| j.id == id && j.drivers.is_empty()));
+            let of = |over: Option<(f64, f64)>| match joint {
+                Some(j) => j.sweep(over),
+                None => over.or_else(|| {
+                    let ends = params[&a.name]["domain"].as_array()?;
+                    Some((ends.first()?.as_f64()?, ends.get(1)?.as_f64()?))
+                }),
+            };
+            let at = match &a.value {
+                None => None,
+                Some(e) => match env.eval(e)? {
+                    Val::Num(n) => of(Some((n.f(), n.f()))).map(|v| v.0),
+                    _ => return Err(format!("E-SORT: {}", crate::vocab::pose_sort(&a.name, crate::vocab::POSE_VALUE, "another value"))),
+                },
+            };
+            let range = match at {
+                Some(_) => None,
+                None => Some(of(domain_range_expr(a.over.as_ref(), env)).ok_or_else(|| {
+                    format!("E-ARG: {}", crate::vocab::pose_no_range(&a.name))
+                })?),
+            };
+            if let Some((x, y)) = of(None) {
+                let k = joint.map_or(1.0, |j| j.dof_scale);
+                let (lo, hi) = (x.min(y), x.max(y));
+                let asked = range.map(|r| vec![r.0, r.1]).or(at.map(|v| vec![v])).unwrap_or_default();
+                let slack = 1e-9 * hi.abs().max(lo.abs()).max(1.0);
+                if let Some(v) = asked.into_iter().find(|v| *v < lo - slack || *v > hi + slack) {
+                    let g = |v: f64| crate::sem::pyg(v / k);
+                    return Err(format!("E-ARG: {}", crate::vocab::pose_outside(&a.name, &g(v), &g(lo), &g(hi))));
+                }
+            }
+            found.push(crate::ir::PoseAxisRec {
+                name: joint.map_or(&a.name, |j| &j.id).clone(),
+                range: range.map(|(lo, hi)| [lo, hi]),
+                at,
+            });
+        }
+        out.push(crate::ir::PosesRec { name: name.clone(), axes: found });
     }
     Ok(out)
 }

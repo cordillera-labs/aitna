@@ -244,6 +244,8 @@ def canon_peg_stmt(t):
         (p[0], canon_peg(p[2])) if len(p) > 2 else p[0] for p in t[2]), canon_peg(t[-1]))
     if tag == 'param':  return ('param', t[1], t[2] and kind_name(t[2]) or None, _dom_p(t[3]), _opt_p(t[4]))
     if tag == 'where':  return ('where', canon_peg(t[1]))
+    if tag == 'poses':
+        return ('poses', t[1], tuple((n, _opt_p(o), _opt_p(v)) for n, o, v in t[2]))
     if tag == 'animate':
         return ('animate', t[1], _dom_p(t[2]), t[3], _opt_p(t[4]), _opt_p(t[5]),
                 _opt_p(t[6]), t[7] if len(t) > 7 else None)
