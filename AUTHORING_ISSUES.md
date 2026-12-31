@@ -8433,3 +8433,16 @@ channel can read the field of the paint, which reads the part.
 channel of a mark. One shared `let` with a `frame:` then wears the paint and the mark at the same places. (B) `alpha:` of a mark takes a Texture
 that always reads the solid coordinates of the host. No frame is necessary, but one channel then reads another coordinate than the
 others. (C) A word on the `finish` makes the whole mark read the part.
+
+## AF-476 — a pattern has a cut where two charts of a baked raster meet
+
+**Kind:** a visible artifact · the GLB and the bake of the Blender backend · found on the worn hull of the strike craft (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** Held by `atlas.rs::the_margin_of_a_chart_holds_the_field_past_the_edge`.
+
+The unwrap gives each direction of a surface its own chart, so on a rounded body two charts meet in a line. A viewer reads the
+raster with a filter, and at the edge of a chart the filter mixes in the texels of the margin. The margin held a copy of the last
+texels, and not the pattern. So a patch of rust that crosses the line showed a straight cut, one or two texels wide.
+
+Each margin texel now takes the triangle beside it, and the bake evaluates the pattern in the plane of that triangle, past its edge.
+`Atlas::skirt` and `bake.py::_skirt` are the twins. The layout, the sizes and each texel inside a chart stay as they were.

@@ -34,10 +34,13 @@
 //! 5. **Raster.** Each texel whose centre lies in a triangle takes that
 //!    triangle; the bake evaluates the tree at the texel's surface point
 //!    (2 × 2 sub-samples below 1024 texels, as [`crate::texbake::bake`]).
-//! 6. **Dilation.** Each margin ring takes the mean of its baked neighbours,
-//!    [`MARGIN`] rings deep, so a filtered or mipmapped read near a chart edge
-//!    reads the field and not the background. The rest of the atlas takes the
-//!    mean of the baked texels.
+//! 6. **The skirt.** Each of the [`MARGIN`] texels round a chart takes the triangle beside it,
+//!    and the bake evaluates the tree in the plane of that triangle, past its edge. So a
+//!    filtered read at the edge of a chart mixes two values of the field, and a hard line of
+//!    a pattern goes over the edge with no cut. Before this step the margin held a copy of
+//!    the last texels (AF-476).
+//! 7. **Dilation.** A texel that no step above reaches takes the mean of its baked neighbours,
+//!    [`MARGIN`] rings deep, and the rest of the atlas takes the mean of the baked texels.
 //!
 //! # The coordinate convention
 //!
@@ -584,8 +587,56 @@ impl Atlas {
                 }
             }
         }
+        self.skirt(&mut cover);
         self.cover = cover;
         self
+    }
+
+    /// Give the [`MARGIN`] texels round each chart the triangle beside them. The bake reads the
+    /// field in the plane of that triangle, past its edge, so a filtered read at the edge of a
+    /// chart mixes two values of the field.
+    fn skirt(&self, cover: &mut [u32]) {
+        let (n, rows) = (self.size as usize, self.rows as usize);
+        let mut edge: Vec<usize> = (0..cover.len()).filter(|&k| cover[k] == NONE).collect();
+        for _ in 0..MARGIN {
+            let mut add: Vec<(usize, u32)> = Vec::new();
+            edge.retain(|&k| {
+                let (i, j) = (k % n, k / n);
+                let p = [i as f64 + 0.5, j as f64 + 0.5];
+                let mut best = (f64::NEG_INFINITY, NONE);
+                for y in j.saturating_sub(1)..=(j + 1).min(rows - 1) {
+                    for x in i.saturating_sub(1)..=(i + 1).min(n - 1) {
+                        let t = cover[y * n + x];
+                        if t == NONE || t == best.1 {
+                            continue;
+                        }
+                        // the triangle that `p` is the least outside of, in texels
+                        let c = self.corner_px(t as usize);
+                        let a = area2(&c);
+                        let l = bary(&c, a, p);
+                        // no `hypot`: it is another function in the browser
+                        let side = |q: [f64; 2], r: [f64; 2]| {
+                            let d = [q[0] - r[0], q[1] - r[1]];
+                            (d[0] * d[0] + d[1] * d[1]).sqrt().max(1e-9)
+                        };
+                        let long = [side(c[1], c[2]), side(c[2], c[0]), side(c[0], c[1])];
+                        let out = (0..3)
+                            .map(|k| l[k] * (a.abs() / long[k]))
+                            .fold(f64::INFINITY, f64::min);
+                        if out > best.0 {
+                            best = (out, t);
+                        }
+                    }
+                }
+                if best.1 != NONE {
+                    add.push((k, best.1));
+                }
+                best.1 == NONE
+            });
+            for (k, t) in add {
+                cover[k] = t;
+            }
+        }
     }
 
     /// The pixel corners of triangle `i`.
@@ -1046,6 +1097,39 @@ mod tests {
             (c[0] - 2.0).abs() < 0.05 && (c[1] - 1.0).abs() < 0.05,
             "{c:?}"
         );
+    }
+
+    #[test]
+    fn the_margin_of_a_chart_holds_the_field_past_the_edge() {
+        // a hard line along X that goes over the edge of the chart (AF-476)
+        let tris = quad(0, [0.0; 3], [2.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+        let at = Atlas::layout(&tris, &[100.0], Some(256), 1024);
+        let lin = at.bake_linear(&tris, |_, p, _| [p[0], p[1], f64::from(p[0] > 1.0)]);
+        let n = at.size as usize;
+        let [a, b, c] = at.corner_uv[0].map(|c| c.map(|v| v * n as f64));
+        let margin = f64::from(MARGIN);
+        let mut seen = 0;
+        for j in 0..n {
+            for i in 0..n {
+                let q = [i as f64 + 0.5, j as f64 + 0.5];
+                let near = |k: usize| {
+                    q[k] > a[k] - margin && q[k] < c[k] + margin && (q[k] < a[k] || q[k] > c[k])
+                };
+                let inside = |k: usize| q[k] > a[k] && q[k] < c[k];
+                if !(near(0) && inside(1) || near(1) && inside(0)) {
+                    continue;
+                }
+                seen += 1;
+                let x = 2.0 * (q[0] - a[0]) / (b[0] - a[0]);
+                let y = (q[1] - a[1]) / (c[1] - a[1]);
+                let got = lin[j * n + i];
+                assert!((got[0] - x).abs() < 1e-9 && (got[1] - y).abs() < 1e-9, "{got:?} at {x} {y}");
+                if (x - 1.0).abs() > 0.02 {
+                    assert_eq!(got[2], f64::from(x > 1.0), "the line at {x} {y}");
+                }
+            }
+        }
+        assert!(seen > 1000, "{seen} texels of the margin");
     }
 
     #[test]
