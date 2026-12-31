@@ -87,9 +87,10 @@
 //!    phase `i / n` of the shared loop. Every channel moves together.
 //! 2. `mechanism` only: the box of DOF domains. Each domained driver param and
 //!    each domained joint with no driver is one axis. Each axis goes to its two
-//!    ends with the others at rest, and then [`ClashSamples::domain`] points of a
-//!    Kronecker sequence with the golden ratio fill the box. An axis of a `count` or
-//!    an `index` takes the nearest whole number.
+//!    ends with the others at rest. Then each two axes take their four combinations of
+//!    ends ([`rigmath::end_rows`]), and [`ClashSamples::domain`] points of
+//!    [`rigmath::spread`] fill the box. An axis of a `count` or an `index` takes the
+//!    nearest whole number.
 //!
 //! THE COUNTS ARE PARAMETERS OF THE CONTRACT. Both kernels must give the same
 //! verdict at ANY count, so a new default is a tuning choice.
@@ -143,13 +144,14 @@ pub struct ClashSamples {
     /// The least number of samples of the declared animation over one shared
     /// loop. At least 2: one pose holds no motion.
     pub path: usize,
-    /// Interior samples of the DOF domain box (`mechanism` only).
+    /// Samples inside the box of the DOF domains (`mechanism` only). A clash that fills the
+    /// share `s` of the box needs about `1 / s` of them.
     pub domain: usize,
 }
 
 impl Default for ClashSamples {
     fn default() -> Self {
-        ClashSamples { path: 12, domain: 16 }
+        ClashSamples { path: 12, domain: 64 }
     }
 }
 
@@ -167,6 +169,9 @@ pub struct Clash {
     pub at: String,
     /// `at` is the rest pose, and `rest` is the penetration of the parts as drawn.
     pub still: bool,
+    /// The part that holds the other one fully at rest, when the other one comes out through
+    /// its surface ([`escape`]).
+    pub out_of: Option<String>,
 }
 
 /// One pose of the plan: the DOF of every joint, and the author's words for it.
@@ -190,10 +195,16 @@ fn drawn(ir: &AssetIR) -> HashMap<String, f64> {
     ir.joints.iter().map(|j| (j.id.clone(), at(j))).collect()
 }
 
+/// The values of the params that build the parts again, over all samples of the box: a mesh
+/// costs far more than a pose.
+const MODELS: usize = 16;
+
 /// The poses, and the models that a param of the sweep builds in another shape.
 pub(super) struct Plan {
     poses: Vec<Pose>,
     sizes: Vec<AssetIR>,
+    /// The poses that move two or more axes of the box together.
+    pub(super) mixed: usize,
 }
 
 impl Plan {
@@ -352,7 +363,7 @@ pub(super) fn plan(
     samples: ClashSamples,
     tier: Tier,
 ) -> Result<Plan, String> {
-    let plan = Plan { poses: Vec::new(), sizes: Vec::new() };
+    let plan = Plan { poses: Vec::new(), sizes: Vec::new(), mixed: 0 };
     let mut out = Planner { ir, motion, plan, known: HashMap::new() };
 
     let (now, was) = (rests(ir), drawn(ir));
@@ -393,7 +404,8 @@ pub(super) fn plan(
         return Ok(out.plan);
     }
 
-    const GOLDEN: f64 = 0.6180339887498949;
+    /// A place in a range that is no end, no middle and no simple fraction of it.
+    const INSIDE: f64 = 0.6180339887498949;
     let axes = domain_box(ir);
     let mut sizes: HashSet<&str> = HashSet::new();
     for (name, a) in &axes {
@@ -409,18 +421,30 @@ pub(super) fn plan(
     // A periodic size has the model of the rest at both ends.
     for (name, a) in axes.iter().filter(|(_, a)| a.driver) {
         if !sizes.contains(name.as_str())
-            && !same_model(ir, &motion.compile(&[(name, a.at(GOLDEN))])?)
+            && !same_model(ir, &motion.compile(&[(name, a.at(INSIDE))])?)
         {
             sizes.insert(name);
         }
     }
-    for i in 0..if axes.is_empty() { 0 } else { samples.domain } {
+    let rows = rigmath::end_rows(axes.len());
+    out.plan.mixed = if axes.len() < 2 { 0 } else { rows.len() + samples.domain };
+    let ends = rows.into_iter().map(|r| r.into_iter().map(f64::from).collect::<Vec<_>>());
+    let inside = (0..if axes.is_empty() { 0 } else { samples.domain }).map(|i| {
+        let mut u = rigmath::spread(i, axes.len());
+        // a size builds the parts again, so it goes round the first MODELS values
+        for ((u, name), held) in u.iter_mut().zip(axes.keys()).zip(rigmath::spread(i % MODELS, axes.len())) {
+            if sizes.contains(name.as_str()) {
+                *u = held;
+            }
+        }
+        u
+    });
+    for (n, u) in ends.map(|u| ("=", u)).chain(inside.map(|u| ("≈", u))) {
         let (mut drivers, mut joints, mut label) = (Vec::new(), Vec::new(), Vec::new());
-        for (k, (name, a)) in axes.iter().enumerate() {
-            let u = ((i + 1) as f64 * ((k + 1) as f64 * GOLDEN)) % 1.0;
+        for ((name, a), u) in axes.iter().zip(u) {
             let v = a.at(u);
             if a.driver { &mut drivers } else { &mut joints }.push((name.as_str(), v));
-            label.push(format!("{name}≈{v:.2}"));
+            label.push(format!("{name}{n}{v:.2}"));
         }
         out.pose(&drivers, &joints, label.join(", "), &sizes)?;
     }
@@ -447,6 +471,14 @@ pub(super) fn unasked(ir: &AssetIR, channels: &[Channel]) -> Option<NotRun> {
         ),
         pairs: Vec::new(),
     })
+}
+
+/// The params with a range that move no joint, for a shape with joints that this tier sweeps: the
+/// review holds each one at its value.
+pub(super) fn held(ir: &AssetIR) -> Vec<String> {
+    let Some(params) = ir.params.as_object().filter(|_| !domain_box(ir).is_empty()) else { return Vec::new() };
+    let ranged = |p: &serde_json::Value| p.get("domain").is_some_and(|d| !d.is_null());
+    params.iter().filter(|(n, p)| ranged(p) && !ir.drivers.contains_key(*n)).map(|(n, _)| n.clone()).collect()
 }
 
 /// The DOFs that declare no domain: the `mechanism` tier asks for their whole
@@ -790,6 +822,9 @@ fn models<'a>(
 pub(super) struct Swept {
     pub hits: Vec<Clash>,
     pub refused: Vec<[String; 2]>,
+    /// The pairs that overlap at rest, where no pose goes deeper: each one can be a seat, as a
+    /// pin in its hole, or a fault that the rest pose has already.
+    pub excused: Vec<[String; 2]>,
     /// The parts that do not build in another size, and why.
     pub failed: BTreeMap<String, String>,
 }
@@ -825,7 +860,7 @@ pub(super) fn sweep(
     // Cheapest first. The sort is stable, so equal costs keep the name order.
     jobs.sort_by_key(|j| j.moved);
     let mut work = 0u64;
-    let (mut hits, mut refused) = (Vec::new(), Vec::new());
+    let (mut hits, mut refused, mut excused) = (Vec::new(), Vec::new(), Vec::new());
     for j in jobs {
         let mut found: Option<(f64, usize, f64)> = None;
         let mut whole = true;
@@ -855,14 +890,32 @@ pub(super) fn sweep(
                     }
                 }
                 let (at, still) = (pose.label.clone(), pose.still);
-                hits.push(Clash { parts: j.parts, depth, rest, at, still });
+                hits.push(Clash { parts: j.parts, depth, rest, at, still, out_of: None });
             }
-            None => {}
+            None => match j.groups.iter().filter_map(|g| escape(g, &bodies[g.a], &bodies[g.b])).max_by(|x, y| x.0.total_cmp(&y.0)) {
+                Some((depth, s, first)) => {
+                    let pose = &plan.poses[s];
+                    let mut parts = j.parts;
+                    // the parts keep their order by name, and `out_of` names the outer one
+                    let out_of = Some(parts[usize::from(first)].clone());
+                    parts.sort();
+                    hits.push(Clash { parts, depth, rest: 0.0, at: pose.label.clone(), still: false, out_of });
+                }
+                None => {
+                    let sunk = |g: &Group| {
+                        g.still.is_none() && depth(&bodies[g.a].solid, &bodies[g.b].solid, &g.rel0, 0.0, true, &mut 0) > g.eps
+                    };
+                    if j.groups.iter().any(sunk) {
+                        excused.push(j.parts);
+                    }
+                }
+            },
         }
     }
+    excused.sort();
     hits.sort_by(|a, b| a.parts.cmp(&b.parts));
     refused.sort();
-    Swept { hits, refused, failed }
+    Swept { hits, refused, excused, failed }
 }
 
 /// One pose of the plan, as worlds of the parts.
@@ -1054,6 +1107,19 @@ pub(super) fn advisory(c: &Clash, tier: Tier) -> Advisory {
             ),
         };
     }
+    let when = if tier >= Tier::Mechanism { "somewhere in the DOF range" } else { "during the declared animation" };
+    if let Some(outer) = &c.out_of {
+        let inner = if outer == a { b } else { a };
+        return Advisory {
+            code: "W-CLASH".into(),
+            parts: vec![a.clone(), b.clone()],
+            msg: format!(
+                "'{inner}' is fully inside the solid '{outer}' at rest and comes out through its surface {when} (at {}, \
+                 penetrating ~{:.3}). Cut an opening into '{outer}' with `∖`, or start the motion outside of it.",
+                c.at, c.depth
+            ),
+        };
+    }
     let span = if tier >= Tier::Mechanism {
         "somewhere in their DOF range"
     } else {
@@ -1075,6 +1141,43 @@ pub(super) fn advisory(c: &Clash, tier: Tier) -> Advisory {
             c.at, c.depth
         ),
     }
+}
+
+/// The deepest pose where a part that is fully INSIDE the other one at rest comes out through
+/// its surface (AF-498): `(depth, pose, does the second part of the group hold the first)`.
+///
+/// The baseline of a pair is its overlap at rest, because a pin sits in its hole. A part that is
+/// fully inside a solid is no pin: the solid has no opening. With the rest value at the other end
+/// of the range the same motion is a clash, so the default value would decide.
+fn escape(g: &Group, a: &Body, b: &Body) -> Option<(f64, usize, bool)> {
+    let far = |s: &Island, p: Vec3| s.bvh.as_ref().and_then(|t| t.depth_beyond(s, p, -1.0)).unwrap_or(0.0) > g.eps;
+    [(a, b, true), (b, a, false)].into_iter().find_map(|(inner, outer, first)| {
+        let turn = |rel: &Mat4| if first { rel.clone() } else { rel.ortho_inverse() };
+        let (inner, outer) = (&inner.solid, &outer.solid);
+        let rest = turn(&g.rel0);
+        let (lo, hi) = moved_box(inner, &rest);
+        let boxed = (0..3).all(|k| lo[k] > outer.lo[k] && hi[k] < outer.hi[k]);
+        let held = |p: Vec3| inside(outer, p) && far(outer, p);
+        if g.still.is_some() || !boxed || !inner.verts.iter().all(|v| held(rest.xform_point(*v))) {
+            return None;
+        }
+        let mut best: Option<(f64, usize, bool)> = None;
+        for (s, rel) in &g.poses {
+            let rel = turn(rel);
+            let out = |v: &Vec3| {
+                let p = rel.xform_point(*v);
+                !inside(outer, p) && far(outer, p)
+            };
+            if inner.verts.iter().any(out) {
+                let least = best.map_or(g.eps, |b| b.0);
+                let d = depth(inner, outer, &rel, least, true, &mut 0);
+                if d > least {
+                    best = Some((d, *s, first));
+                }
+            }
+        }
+        best
+    })
 }
 
 /// The `not_run` row of the pairs that the ceiling refused.
@@ -1213,6 +1316,53 @@ mod tests {
   {lines}
 }}"
         )
+    }
+
+    /// AF-498: a part that is fully inside a SOLID and comes out is a clash from each rest value.
+    /// The same part in a bored tube, and a rod that always stands in its solid gland, are none.
+    #[test]
+    fn a_part_that_comes_out_of_a_solid_is_a_clash() {
+        let nest = |rest: &str, tube: &str| {
+            format!(
+                "t = shape {{
+  param out: distance in 0..2 = {rest}
+  part tube = {tube}
+  part inside = box((-0.3, -0.3, 0.1), (0.3, 0.3, 0.9))
+  joint j = slide inside to: (segment((0, 0, 0), (0, 0, 1))) -> s = out
+}}"
+            )
+        };
+        let solid = "box((-0.5, -0.5, 0), (0.5, 0.5, 1))";
+        for rest in ["0", "2"] {
+            let r = run(&nest(rest, solid), Tier::Mechanism, true);
+            assert_eq!((pairs(&r), r.overlap_at_rest.len()), (vec![("inside", "tube")], 0), "{rest}");
+        }
+        let msg = &run(&nest("0", solid), Tier::Mechanism, true).advisories;
+        assert!(msg.iter().any(|a| a.msg.starts_with("'inside' is fully inside the solid 'tube'")), "{msg:?}");
+        let bored = "box((-0.5, -0.5, 0), (0.5, 0.5, 1)) ∖ box((-0.31, -0.31, 0.05), (0.31, 0.31, 1.1))";
+        let r = run(&nest("0", bored), Tier::Mechanism, true);
+        assert_eq!((pairs(&r), r.overlap_at_rest.len()), (vec![], 0));
+        let rod = "t = shape {
+  part gland = box((-0.5, -0.5, 0), (0.5, 0.5, 1))
+  part rod = box((-0.1, -0.1, -2), (0.1, 0.1, 3))
+  joint j = slide rod to: (segment((0, 0, 0), (0, 0, 1))) -> s: distance in 0..1 rest: 0
+}";
+        let r = run(rod, Tier::Mechanism, true);
+        assert_eq!((pairs(&r), &r.overlap_at_rest), (vec![], &vec![["gland".to_string(), "rod".to_string()]]));
+    }
+
+    /// Two arms that meet when BOTH turn inward, in 13 % of the box. No end of one joint shows
+    /// it. With steps that are multiples of one number the two joints keep one relation, and
+    /// 1000 samples do not show it.
+    #[test]
+    fn the_samples_reach_the_combinations_of_two_joints() {
+        let src = "t = shape {
+  part left = box((-0.27, -0.02, 0), (-0.23, 0.45, 0.03))
+  part right = box((0.23, -0.02, 0), (0.27, 0.45, 0.03))
+  joint l = hinge left to: (axis(segment((-0.25, 0, 0.03), (-0.25, 0, 0)))) -> a: angle in -90°..90° rest: 0
+  joint r = hinge right to: (axis(segment((0.25, 0, 0.03), (0.25, 0, 0)))) -> b: angle in -90°..90° rest: 0
+}";
+        assert_eq!(pairs(&run(src, Tier::Mechanism, true)), [("left", "right")]);
     }
 
     /// A player runs one clip at a time, with the `loop` lines outside the clips under it.

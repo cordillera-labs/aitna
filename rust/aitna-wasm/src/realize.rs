@@ -213,6 +213,7 @@ pub fn realize_glb(
             &TextureSizes::default(),
             keys,
             Details::default(),
+            spare_core(),
         )
     })
 }
@@ -298,6 +299,7 @@ pub fn realize_glb_with_overlays(
             &sizes,
             keys,
             details,
+            spare_core(),
         );
         if cfg!(feature = "editor") && out.names.is_some() {
             if let Some(Err(e)) = level.map(|level| out.merge(level)) {
@@ -416,6 +418,7 @@ pub fn realize_glb_native(
             sizes,
             keys,
             details,
+            spare_core(),
         )
     })
 }
@@ -548,6 +551,7 @@ fn realize_envelope(
     sizes: &TextureSizes,
     keys: KeyRate,
     details: Details,
+    spare_core: bool,
 ) -> RealizeOut {
     let build = match aitna_core::picks::open(src, path, None, params_json, base_dir, resolver) {
         Ok(b) => b,
@@ -572,6 +576,25 @@ fn realize_envelope(
     };
     let sized =
         quality != Level::Standard && sizes.all.chooses() && ir.finishes.iter().any(has_texture);
+    let columns =
+        |real: &Realized| solid_plan(&real.parts, base_dir, sizes, prof.textures).columns();
+    // With one core, the parts at `standard` serve the sizes and the comparison. With more, the
+    // comparison makes its own on all cores, and another core does the rest at the same time.
+    let mut alone = None;
+    if sized && !spare_core {
+        let (made, cuts) = {
+            let _t =
+                aitna_core::timings::span_labelled(aitna_core::timings::Stage::Realize, || {
+                    "standard".into()
+                });
+            make_parts(&ir, None)
+        };
+        let plain = Plain::of_meshes(&ir, quality, &bare(&made, &cuts));
+        let made = (ExportDetail::default(), made);
+        let real = finish_parts(&ir, body, src, base_dir, realize_shaded, made);
+        alone = Some((columns(&real), plain));
+    }
+    let (kept, plain) = alone.unzip();
     // a program does not go to another thread, so that one reads the source again
     let (root, overlays, library) = (&asked.import_root, &asked.overlays, &asked.library);
     let plain_columns = move || {
@@ -604,9 +627,9 @@ fn realize_envelope(
             mesh_cache::realize_part_cached,
             &Fineness::default(),
         );
-        Some(solid_plan(&plain.parts, base_dir, sizes, prof.textures).columns())
+        Some(columns(&plain))
     };
-    let ((anim, real), fixed) = beside(sized, plain_columns, || {
+    let ((anim, real), fixed) = beside(sized && spare_core, plain_columns, || {
         let anim = bake_animation(
             name,
             body,
@@ -627,7 +650,12 @@ fn realize_envelope(
             .flat_map(|c| &c.shapes)
             .map(|t| t.morph.part.as_str())
             .collect();
-        let at = Fineness { quality, sizes };
+        let plain = plain.flatten();
+        let at = Fineness {
+            quality,
+            sizes,
+            plain,
+        };
         let real = realize_parts(&ir, body, src, base_dir, realize_shaded, &at);
         (anim, real)
     });
@@ -637,7 +665,7 @@ fn realize_envelope(
     if let Some(e) = sizes.unknown(&materials_of(&real.parts)) {
         return fail(e);
     }
-    let warm = fixed.flatten().map(|fixed| {
+    let warm = kept.or(fixed.flatten()).map(|fixed| {
         let plan = solid_plan(&real.parts, base_dir, sizes, prof.textures);
         BakeWarm {
             plan: SolidPlan { fixed, ..plan },
@@ -678,7 +706,12 @@ fn has_texture(v: &serde_json::Value) -> bool {
     }
 }
 
-/// `main()`, and `side()` when `wanted`, on another core where there is one.
+/// Is there a core beside the one that runs?
+fn spare_core() -> bool {
+    !cfg!(target_arch = "wasm32") && std::thread::available_parallelism().is_ok_and(|n| n.get() > 1)
+}
+
+/// `main()`, and `side()` on another core when `wanted`.
 fn beside<A, B: Send>(
     wanted: bool,
     side: impl FnOnce() -> B + Send,
@@ -687,27 +720,19 @@ fn beside<A, B: Send>(
     if !wanted {
         return (main(), None);
     }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        // the realizer goes down one level for each nested value
-        const STACK: usize = 256 << 20;
-        std::thread::scope(|s| {
-            let side = std::thread::Builder::new()
-                .stack_size(STACK)
-                .spawn_scoped(s, side)
-                .expect("a thread starts");
-            let main = main();
-            (
-                main,
-                Some(side.join().unwrap_or_else(|e| std::panic::resume_unwind(e))),
-            )
-        })
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        let side = side();
-        (main(), Some(side))
-    }
+    // the realizer goes down one level for each nested value
+    const STACK: usize = 256 << 20;
+    std::thread::scope(|s| {
+        let side = std::thread::Builder::new()
+            .stack_size(STACK)
+            .spawn_scoped(s, side)
+            .expect("a thread starts");
+        let main = main();
+        (
+            main,
+            Some(side.join().unwrap_or_else(|e| std::panic::resume_unwind(e))),
+        )
+    })
 }
 
 /// The refusal for a program with no shape to realize.
@@ -784,6 +809,8 @@ struct Realized {
     joints: Vec<Joint>,
     parts: Vec<PartOut>,
     finish_notes: Vec<serde_json::Value>,
+    /// The marks that painted nothing. A FILE says it; the editor has the row from its review.
+    lost_marks: Vec<serde_json::Value>,
     review_parts: Vec<serde_json::Value>,
     /// The error of `--geometry-detail low` or `high`, and the parts that took `standard`.
     detail: ExportDetail,
@@ -819,56 +846,71 @@ fn shaded(p: Placed) -> Shaded {
 struct Fineness<'a> {
     quality: Level,
     sizes: BTreeSet<&'a str>,
+    /// The parts at `standard`, when the caller has them.
+    plain: Option<Plain>,
 }
 
-/// The meshes of an export at `low` or `high`, one for each part that takes its own. The others
-/// take `standard`, and [`ExportDetail`] has the reason. Empty at `standard`.
-#[allow(clippy::type_complexity)]
-fn export_meshes(
+/// The mesh of each part, or what its realizer said.
+type Made = Vec<Option<Result<Option<Shaded>, String>>>;
+
+/// Each part of `ir` at one detail, with the width of its narrowest cut. `None` is a part whose
+/// realizer panicked. Equal shapes are made one time. The narrowest cut of a shape belongs to each
+/// copy.
+fn make_parts(
     ir: &aitna_core::ir::AssetIR,
-    body: &[aitna_core::ast::Stmt],
-    at: &Fineness<'_>,
-) -> (ExportDetail, Vec<Option<Result<Option<Shaded>, String>>>) {
-    // The bundle of `<aitna-view>` makes `standard` only. The comparison needs the review, which is
-    // 70 kB of that bundle (brotli).
-    if cfg!(not(feature = "editor")) {
-        return Default::default();
-    }
-    let Some(plain) = Plain::of(ir, at.quality) else {
-        return Default::default();
-    };
-    // Equal shapes are made one time, which pays for a part of the comparison. The narrowest cut of
-    // a shape belongs to each copy.
+    detail: Option<aitna_core::detail::Detail>,
+) -> (Made, Vec<Cut>) {
     let mut known: HashMap<Vec<u8>, (aitna_core::realize::Realized, Cut)> = HashMap::new();
-    let mut made = Vec::with_capacity(ir.parts.len());
-    for p in &ir.parts {
+    let make = |p: &aitna_core::ir::PartNode| {
         let mut cut = None;
         let shaded = std::panic::AssertUnwindSafe(|| {
             let placed =
                 aitna_core::realize::realize_part_in(&p.geo, &p.curves, &mut |key, make| {
-                    let key = key();
-                    let kept = known.entry(key).or_insert_with(|| with_cut(make));
+                    let kept = known.entry(key()).or_insert_with(|| with_cut(make));
                     cut = kept.1;
                     kept.0.clone()
                 })?;
             Ok(placed.map(shaded))
         });
-        let mesh = aitna_core::detail::run(Some(plain.detail), || std::panic::catch_unwind(shaded));
-        made.push((mesh, cut));
+        let mesh = aitna_core::detail::run(detail, || std::panic::catch_unwind(shaded));
+        (mesh.ok(), cut)
+    };
+    ir.parts.iter().map(make).unzip()
+}
+
+/// What the comparison reads of [`make_parts`].
+fn bare<'a>(made: &'a Made, cuts: &[Cut]) -> Vec<Option<(&'a Mesh, Cut)>> {
+    let mesh = |(made, cut): (&'a Option<Result<Option<Shaded>, String>>, &Cut)| match made {
+        Some(Ok(Some((placed, _)))) => Some((&placed.mesh, *cut)),
+        _ => None,
+    };
+    made.iter().zip(cuts).map(mesh).collect()
+}
+
+/// The meshes of an export at `low` or `high`, one for each part that takes its own. The others
+/// take `standard`, and [`ExportDetail`] has the reason. Empty at `standard`.
+fn export_meshes(
+    ir: &aitna_core::ir::AssetIR,
+    body: &[aitna_core::ast::Stmt],
+    at: &Fineness<'_>,
+) -> (ExportDetail, Made) {
+    // The bundle of `<aitna-view>` makes `standard` only. The comparison needs the review, which is
+    // 70 kB of that bundle (brotli).
+    if cfg!(not(feature = "editor")) {
+        return Default::default();
     }
-    let mut meshes = Vec::with_capacity(made.len());
-    for (made, cut) in &made {
-        meshes.push(match made {
-            Ok(Ok(Some((placed, _)))) => Some((&placed.mesh, *cut)),
-            _ => None,
-        });
+    let own = at.plain.is_none().then(|| Plain::of(ir, at.quality));
+    let Some(plain) = at.plain.as_ref().or(own.as_ref().and_then(Option::as_ref)) else {
+        return Default::default();
+    };
+    let (mut made, cuts) = make_parts(ir, Some(plain.detail));
+    let detail = plain.compare(ir, body, &bare(&made, &cuts), &at.sizes);
+    for (p, made) in ir.parts.iter().zip(&mut made) {
+        if detail.of(&p.id).is_none() {
+            *made = None;
+        }
     }
-    let detail = plain.compare(ir, body, &meshes, &at.sizes);
-    let mut meshes = Vec::with_capacity(made.len());
-    for (p, (made, _)) in ir.parts.iter().zip(made) {
-        meshes.push(made.ok().filter(|_| detail.of(&p.id).is_some()));
-    }
-    (detail, meshes)
+    (detail, made)
 }
 
 /// Realize every part of `ir` and apply its finishes. `body` and `src` are
@@ -880,6 +922,19 @@ fn realize_parts(
     base_dir: Option<&Path>,
     realize_part: RealizePart,
     at: &Fineness<'_>,
+) -> Realized {
+    let made = export_meshes(ir, body, at);
+    finish_parts(ir, body, src, base_dir, realize_part, made)
+}
+
+/// [`realize_parts`] with the meshes that the caller has. `realize_part` makes the others.
+fn finish_parts(
+    ir: &aitna_core::ir::AssetIR,
+    body: &[aitna_core::ast::Stmt],
+    src: &str,
+    base_dir: Option<&Path>,
+    realize_part: RealizePart,
+    (detail, mut meshes): (ExportDetail, Made),
 ) -> Realized {
     // The rig's REST pose is no longer baked into the vertices: it rides the
     // glTF node tree instead (see [`build_glb`]), which is what lets an
@@ -900,7 +955,6 @@ fn realize_parts(
         })
         .collect();
     let mut parts: Vec<PartOut> = Vec::with_capacity(ir.parts.len());
-    let (detail, mut meshes) = export_meshes(ir, body, at);
     // Realize in the part's OWN frame first. Every finish selector resolves on
     // the LOCAL mesh — the reference paints before the rig poses anything — so
     // the rest-pose transform lands only after `apply_finishes` has run.
@@ -986,6 +1040,25 @@ fn realize_parts(
         apply_finishes(&ins, &ir.finishes, base_dir)
     }))
     .unwrap_or_default();
+    // The bundle of `<aitna-view>` writes no file, and has no review.
+    let mut lost_marks = Vec::new();
+    if cfg!(feature = "editor") {
+        use aitna_core::review::{lost_marks as lost, Finished};
+        let seen: Vec<Finished> = ins
+            .iter()
+            .map(|p| Finished {
+                name: p.name,
+                geo: p.geo,
+                mesh: p.mesh,
+            })
+            .collect();
+        let rows = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| lost(ir, &seen)));
+        lost_marks.extend(
+            rows.unwrap_or_default()
+                .into_iter()
+                .map(|a| serde_json::json!({ "code": a.code, "message": a.msg, "parts": a.parts })),
+        );
+    }
     drop(ins);
     // A part whose finishes the finish pass declines to apply ships on the
     // neutral default. The review reports each one (`W-FINISH-DROPPED`), so
@@ -1044,6 +1117,7 @@ fn realize_parts(
         joints,
         parts,
         finish_notes,
+        lost_marks,
         review_parts,
         detail,
         sup: aitna_core::suppress::Suppressions::scan(src),
@@ -1346,6 +1420,7 @@ fn assemble(
         joints,
         parts,
         finish_notes,
+        lost_marks,
         review_parts,
         detail,
         sup,
@@ -1611,6 +1686,9 @@ fn assemble(
         review["failed_images"] = rows.collect();
     }
     notes.extend(finish_notes.iter().cloned());
+    if anim.file {
+        notes.extend(lost_marks.iter().cloned());
+    }
     // the images of `failed_images` and the lost parts are no notes, so no directive hides them
     notes.retain(|n| {
         let parts = n["parts"].as_array().into_iter().flatten();
@@ -6463,6 +6541,50 @@ mini = shape {{
         let (sizes_engine, spent) = sizes(&shape(&mut (0..8)), engine);
         assert!(spent.memory <= engine.memory && spent.memory < up.memory);
         assert!(sizes_engine.values().all(|v| v.0 <= engine.side));
+    }
+
+    /// With one core, the parts at `standard` are made one time for the sizes and the comparison.
+    #[test]
+    fn one_core_and_more_give_one_file() {
+        let src = "plate = shape {\n  part base = cube((1, 1, 0.1)) |> bevel(0.01)\n  \
+                   part nut = prism(12, 0.005, 0.02) |> move((0, 0, 0.1))\n  \
+                   part bar = cyl(0.005, 0.02) |> move((0, 0, 0.11))\n  \
+                   part post = cyl(0.05, 0.4) |> round(0.01) |> move((0.3, 0, 0.3))\n  \
+                   finish base with: material(base_colour: 0.5 * pattern(checker, pitch: 0.02))\n  \
+                   finish post with: material(normal: 0.0005 * pattern(noise, pitch: 0.01))\n}\n";
+        let resolver = aitna_core::modules::Resolver::default();
+        let made = |geometry: Level, texture: Level, spare_core: bool| {
+            let (auto, keys) = (&TextureSizes::default(), KeyRate::default());
+            let details = Details { geometry, texture };
+            let prof = &profile::GENERIC;
+            let out = realize_envelope(
+                src,
+                "plate.aitna",
+                "",
+                &[],
+                None,
+                &resolver,
+                prof,
+                auto,
+                keys,
+                details,
+                spare_core,
+            );
+            assert!(!out.glb.is_empty(), "{}", out.review);
+            (out.glb, out.review)
+        };
+        for (geometry, texture) in [
+            (Level::Low, Level::Standard),
+            (Level::High, Level::Standard),
+            (Level::Low, Level::Low),
+        ] {
+            let (one, more) = (
+                made(geometry, texture, false),
+                made(geometry, texture, true),
+            );
+            assert!(one == more, "{geometry:?} {texture:?}");
+            assert!(one.1.contains("nut") && one.0 != made(Level::Standard, texture, true).0);
+        }
     }
 
     /// A detail that nobody sees keeps the raster of 1024, whatever its frequency.

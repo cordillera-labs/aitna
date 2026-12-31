@@ -614,6 +614,11 @@ pub fn piece_invert(pc: &Piece, s: f64, length: f64) -> f64 {
         if !(lo <= nt && nt <= hi) {
             nt = 0.5 * (lo + hi);
         }
+        // The same bits: the next step reads this `t`, so it finds the same `f` and `d` and sets the
+        // same end of the bracket to the value that it has. Then it gives this `nt` again.
+        if nt.to_bits() == t.to_bits() {
+            return t;
+        }
         t = nt;
     }
     t

@@ -291,8 +291,8 @@ pub(super) enum Fit {
 
 /// [`offset`] at the width `w`, or at the largest width below it that fits. With a smaller width
 /// comes the limit: the ends of the edge that vanishes there, or the one point of a wall that has
-/// no room. `search` says to look for a smaller width when no edge gives it.
-pub(super) fn widest(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, size: f64, search: bool) -> Option<(Offset, Option<Limit>)> {
+/// no room.
+pub(super) fn widest(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, size: f64) -> Option<(Offset, Option<Limit>)> {
     let mut low: Option<Limit> = None;
     let mut wide = w;
     for _ in 0..2 {
@@ -305,18 +305,15 @@ pub(super) fn widest(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, s
             _ => break,
         }
     }
-    if !search {
-        return None;
-    }
-    // steps down to 1 % of the width, and then half steps back up
+    // steps down to 0.1 % of the width, and then half steps back up
     let (mut lo, mut hi, mut best) = (wide, wide, None);
-    let (mut at, floor) = (None, 0.01 * w);
-    for k in 0..40 {
+    let (mut at, floor) = (None, 1e-3 * w);
+    for k in 0..48 {
         let half = 0.5 * (lo + hi);
         let x = match best {
             None if 0.8 * hi < floor => return None,
             None => 0.8 * hi,
-            Some(_) if k > 30 || hi - lo < 1e-3 * hi => break,
+            Some(_) if k > 40 || hi - lo < 1e-4 * hi => break,
             Some(_) => half,
         };
         match offset(r, s, cut, x, size) {

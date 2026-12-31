@@ -1,7 +1,7 @@
 // The editor on a phone, and the options of the export.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { openExample, startBrowserHarness } from "./harness.mjs";
+import { openExample, openModel, siteModel, startBrowserHarness } from "./harness.mjs";
 
 let harness;
 
@@ -113,7 +113,7 @@ test("mobile Variants controls remain usable when parameters are declared",
 test("a finger scrolls past the sliders of the IDE, and a sideways drag moves one",
   { timeout: 240_000 }, async (t) => {
     const page = await harness.newPage(t, { viewport: { width: 390, height: 760 }, hasTouch: true });
-    await openExample(page, "night_runner.aitna", "night_runner");
+    await openModel(page, "cabinet", siteModel("cabinet"));
     await page.click("#mode-variants");
     const cdp = await page.context().newCDPSession(page);
     const range = page.locator('#variants-view input[type="range"]');
@@ -157,7 +157,7 @@ test("phone touch tools and Structure tree suppress native selection without blo
     const page = await harness.newPage(t, {
       viewport: { width: 345, height: 760 }, hasTouch: true,
     });
-    await openExample(page, "hexapod.aitna", "hexapod");
+    await openExample(page, "gear_spinner_beacon.aitna", "gear_spinner_beacon");
 
     // A genuine touchscreen tap must still activate a modeling tool.
     await page.locator('#vtoolbar button[data-mode="translate"]').tap();

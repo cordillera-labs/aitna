@@ -180,7 +180,7 @@ fn same_after_steps(label: &str, src: &str, path: &str, overlays: &str) {
 fn the_motion_steps_change_no_byte() {
     for name in [
         "eval__programs__harbor_crane.aitna",
-        "eval__programs__hexapod.aitna",
+        "eval__programs__mechanism_probe.aitna",
         "eval__programs__orbital_dock.aitna",
         // a texture, no joint
         "eval__programs__tex_flow_probe.aitna",
@@ -295,14 +295,14 @@ fn same_corpus(name: &str, profile: &str) {
 
 #[test]
 fn a_texture_bake_matches() {
-    same_corpus("eval__programs__tex_patterns_probe.aitna", "generic");
+    same_corpus("eval__programs__paint_probe.aitna", "generic");
 }
 
 /// The stage count is the number of materials that need a raster, and a
 /// stage that does not run, or runs twice, changes no byte.
 #[test]
 fn a_staged_bake_is_the_one_call_bake() {
-    let name = "eval__programs__tex_patterns_probe.aitna";
+    let name = "eval__programs__paint_probe.aitna";
     let src = corpus(name);
     let old = aitna_wasm::realize_glb_with_overlays(&src, name, "", "{}", None, None, Some(r#"{"preview": true}"#.into()), None, None, None, None);
 
@@ -395,7 +395,7 @@ fn an_untextured_asset_is_final_at_the_mesh_stage() {
 
 #[test]
 fn a_textured_asset_previews_without_rasters_first() {
-    let name = "eval__programs__tex_patterns_probe.aitna";
+    let name = "eval__programs__paint_probe.aitna";
     let src = corpus(name);
     let mut s = aitna_wasm::BuildSession::new(&src, name, "", "{}");
     let mesh = s.realize_mesh(None);

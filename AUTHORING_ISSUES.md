@@ -23,7 +23,7 @@ shipped is the commit each `STATUS` names, and the ongoing work is in `TODO.md`.
 
 **Round-1 tally:** DONE — AF-2, AF-4, AF-5, AF-6, AF-9, AF-10. PARTIAL — AF-1
 (documented, not fixed). TRIAGED but not fixed, with its proposed fix rejected —
-AF-3. Still untriaged — AF-7, AF-8, AF-11.
+AF-3. DONE later — AF-8. Still untriaged — AF-7, AF-11.
 
 **Provenance of this round.** One asset, one session (2026-07-22): the Reroute
 wall-mounted pusher — 14 parts, a 5-stage telescope on chained slide joints,
@@ -364,8 +364,10 @@ in that session's scratchpad for the exact drift.
 
 **Kind:** tooling gap · the single most-repeated question when authoring with charts
 
-**STATUS — OPEN (2026-07-23).** Same as AF-7: `tools/author/measure.py` is committed
-and in use; `aitna measure` has not been decided.
+**STATUS — DONE (2026-12-31).** `aitna measure FILE [--part NAME] [--params JSON] [--json]` prints the box of
+each part in the world, the joint that moves it, the part that it sits on, and the point and the normal of each
+seat. It measures at a pose. `tools/author/measure.py` is gone, and the command gives the same boxes as that script. Two steps
+follow: the closest points of two parts (`--from A --to B`), and the seats inside an instance (`TECH_DEBT.md`).
 
 `attach X to:(planar on H normal:n) at:(u,v)` is the right primitive and I used it
 everywhere. But the follow-up question — *where is X now, in world coordinates?* —
@@ -8859,7 +8861,7 @@ Measured on 600 random solids: two or three bodies, turned at random, with a ran
 | 207 | gives a message: two parts of the new outline of one wall meet, so there is no room. The largest width that fits is built |
 | 43 | gives a message: a straight edge vanishes, so there is no room |
 | 95 | gives a message, because of the corner rule below |
-| 9 | gives `W-CUT-WIDE`: the cut keeps the whole width and folds a face (OPEN 3) |
+| 9 | gives a message with the width that is built. The old cut had its whole width there and folded a face |
 | 25 | gives a message with the width that is built, and the reason is not known (OPEN 4) |
 
 "No room" is measured, and not read from the message: at the width that is built, two parts of the outline are nearer than half of it.
@@ -8875,7 +8877,15 @@ t = shape {
 }
 ```
 
-**Proposed fix.** A new corner on the arc round the point, at the width from it, as a round join of an offset outline has.
+Two plain posts show it too: `cyl(0.1, 0.3) ∪ (cyl(0.1, 0.18) |> move((0.05, 0, -0.06))) |> round(0.012)` is built 0.18 mm wide.
+
+**The rule of the user:** the radius stays the same all along. A form that gets narrower towards the point is out, and so is a step.
+
+**Proposed fix.** Two passes with a ball of the full radius: the inside edges add material, and the outside edges take it away. Where the
+ball of an inside edge leaves the face, it pivots over the rim and still touches the wall. The rim beside that fill gets flatter up to the
+point, so its round runs out by itself. The fill goes
+first (DECISIONS, "`round(r)` fills the inside edges first"). It needs the repair of OPEN 2. The same
+ball gives the full radius where a face has no room, and then the narrow cut with its message goes away for `round`.
 
 **OPEN 2: a cut of a selection that ends inside a wall.**
 
@@ -8892,15 +8902,16 @@ middle of the wall. `Sheets` (`bevel/sheet.rs::join`, `aitna/bpy/sheet.py`) refu
 **Proposed fix.** The plain cut has a rule for this corner: each face goes to the farther of two stop points on the sharp edge
 (`bevel.rs`, "the stop points"). The sheet needs the same rule. The stop point lies on the outline of the sheet, so no walk is necessary.
 
-**OPEN 3: a cut that folds a face keeps the whole width.** The message names the largest width that fits, and the kernel does not build it.
-In this program the post is 1.8 mm from the edge of the block. The message gives 0.000874, and the round has 0.013 with a fold:
+**OPEN 3: a cut of a selection that folds a face keeps its whole width.** The message names the largest width that fits, and the kernel does
+not build it. A cut with no selector is repaired (2026-12-31): the kernel builds the width that the message named. In this program the post is
+1.8 mm from the edge of the block. The round had 0.013 with a fold, and it has 0.000874 now, with no fold:
 
 ```
 (cube((0.2246, 0.1839, 0.1256)) ∪ (cyl(0.0661, 0.2645) |> move((-0.0001, 0.0241, 0.0205)))) |> round(0.013)
 ```
 
-**Proposed fix.** Build the width that the message names, as `W-CUT-NARROW` does. `sheet::widest` finds it already. This changes what
-`W-CUT-WIDE` says, and its page and tests (AF-216) with it.
+For a selection the same rule is a question and not a repair. The program of OPEN 2 has a round of 0.01 with a fold of 0.003 of area. The clean
+width there is 0.0009, so the round would be almost gone. The repair of OPEN 2 comes first.
 
 **OPEN 4: not explained.** Two of the 25. The message says that a face has no room, and no two parts of the outline meet:
 
@@ -8979,9 +8990,13 @@ face between two spaces is stretched.
 
 ## AF-463 — a mark vanishes from a turned part that a boolean trims, with no message
 
-**Kind:** a silent error · Rust kernel; the reference is not tested · found with the marks of the strike craft (2026-12-31)
+**Kind:** a silent error · both kernels · found with the marks of the strike craft (2026-12-31)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-31).** The face of `planar(normal: N) on s` now comes from the shape that is turned, and not from its turned box
+(`geom::face_aabb`, `Env._reach`). It is exact for the moves, turns, unions, hulls, extrudes, lofts and revolves of boxes, round primitives and
+polygons. A region from `fill` has bounds too: a union with one took the place of its other operand. `mark_place_probe` pins the cases.
+**A mark that paints no triangle is never silent**: `W-FINISH-EMPTY` in the review, and now a warning of the export. Before, a mark beside its
+face gave no row at all. AF-495 has what is left.
 
 ```aitna
 a = shape {
@@ -9001,14 +9016,15 @@ which is just above the real top, the mark is there.
 turns the box of the wedge and not the wedge, so it is 0.1 too high here. `select::on_plane` then finds no triangle near the plane. A smaller
 error moves the mark from its place, or drops it from some of the triangles.
 
-**Proposed fix.** Take the plane and the extent from the real vertices of the part. Until then, a mark that paints no triangle must be a warning.
-
 ## AF-474 — a `∪` with an empty shape loses the sort, and the mark vanishes
 
-**Kind:** a silent error in a layout, an export error in the other form · Rust kernel; the reference is not tested · found with the marks of
+**Kind:** a silent error in a layout, an export error in the other form · both kernels · found with the marks of
 the strike craft (2026-12-31)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-31).** `∅ ∪ x = x`, as op-sem §1 says. Only an empty `Group` counted as ∅, and an empty `weld` did not. The layout
+then had no mark, and the finish took the owner of the face: it painted the WHOLE part. Now a bundle or a `weld` of no copy is ∅, also when it
+is moved or inside another bundle (`loft::is_empty`). A copy of ∅ is no mark, and a mark of ∅ paints nothing with no message, as `count: 0`
+does. A `finish` of a layout of solids on a face is `E-SORT` in the build.
 
 ```aitna
 fn some(n: Scalar): Surface = weld(map(count: floor(n)) of { i: index -> disc(0.3) })
@@ -9023,9 +9039,6 @@ a = shape {
 `surface m = (some(0) ∪ disc(0.2)) on s @ center` passes `check` too, and the export stops with "`… on …` has no meaning in this
 position". `disc(0.2) ∖ some(0)` is correct, and so is the union when `some` has one copy. A `let empty: Surface = …` in the body of
 the shape repairs it, and a `let` in the body of a `fn` does not.
-
-**Proposed fix.** An empty `weld` has the sort that its place asks for, so `∅ ∪ x = x`. A layout of a shape that is no flat shape must
-be an error, as in the other form.
 
 ## AF-493 — the loss of a texture does not know that the surface is dark or behind glass
 
@@ -9044,3 +9057,47 @@ or far, I find no difference: the felt is almost black, and it lies behind glass
 **Proposed fix.** Weigh the loss by what the surface can show. For a bump: the diffuse part times the luminance of the base colour, and the gloss as it is
 now. For a surface behind another part: times the transmission of what covers it from each of a few directions, which needs a
 ray for each point. The first one is a small change and answers this case. It also changes sizes at `standard`, so it needs a ruling and new pictures.
+
+## AF-497 — two flat shapes that do not touch give a wrong mesh in the reference
+
+**Kind:** wrong geometry with no message · the reference (Blender) only, Rust is right · found by the first program of
+`docs/language/together/border-round-an-edge.md`, in a comparison of the two kernels (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** Held by `test_geo.py::test_planar_csg_pieces`.
+
+```aitna
+s = shape {
+  part p = (quad(0.04, 0.01) ∪ (disc(0.0045) |> move((0.062, 0.013, 0)))) |> extrude(0.004)
+}
+```
+
+The disc got 15 times its area, and the quad got almost none. A boolean of flat shapes takes the outlines of the result and
+fills them again with `mathutils.geometry.tessellate_polygon`. That function takes one outline and its holes. With two separate
+outlines it can give the indices of another order of the points. Two discs with the same number of points came out right, so the
+defect was easy to miss. Each separate piece is now filled by itself, with its own holes (`realize.py::_fill_contours`).
+
+## AF-494 — `annulus(inner, outer)` takes an inner radius that is larger than the outer one
+
+**Kind:** a silent error · both checkers · found with the bounds of AF-463 (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** `annulus(0.2, 0.1) |> extrude(-0.5)` passed `check`. The face of the ring was then upside down, so the extrude
+went up and not down. For two constants, `inner >= outer` is `E-ARG` in both checkers. For a value that the build calculates, `inner > outer` is the same
+error there. A ring that a param closes (`inner = outer`) is an empty shape, and the build takes it.
+
+## AF-495 — `planar(normal: N) on s` is not on the shape where a boolean cut the farthest point away
+
+**Kind:** a part that floats with no message · both kernels · what is left of AF-463 (2026-12-31)
+
+**STATUS — OPEN.** The bounds of `a ∩ b` are what the bounds of `a` and of `b` share, and the bounds of `a ∖ b` are those of `a`. Where the cut
+removes the farthest point, the face is above the shape. The top of this part is at y = 0.205, and the face is at y = 0.540:
+
+```aitna
+part p = (sphere(0.4) |> scale((1, 2, 1)) |> rotz(0.5)) ∩ (polygon([(0, 0), (1, 0), (0.4, 1)]) |> extrude(0.7) |> rotx(1))
+part q = disc(0.02) |> move(planar(normal: (0, 1, 0)) on p @ center)
+```
+
+A turned `prism` or `ngon` has the bounds of its circle, so it is a little too wide. A MARK on such a face is a warning (`W-FINISH-EMPTY`). A
+mount on it is not.
+
+**Proposed fix.** The evaluator has no mesh, so it can not read the vertices. The build has the mesh: it can compare the plane of each `planar`
+mount with the mesh of the host, and warn when no triangle lies in it.

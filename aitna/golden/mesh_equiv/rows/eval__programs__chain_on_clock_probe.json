@@ -1,0 +1,8 @@
+{
+  "baked": "bf88f1253b6fc3d6:b2c300b95766b007c927622a083c2eec93a160f593dbb99754f1882aeefb0957",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "bf88f1253b6fc3d6:b2c300b95766b007c927622a083c2eec93a160f593dbb99754f1882aeefb0957",
+  "rel": "aitna/eval/programs/chain_on_clock_probe.aitna"
+}

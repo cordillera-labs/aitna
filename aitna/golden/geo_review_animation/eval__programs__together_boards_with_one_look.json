@@ -1,0 +1,66 @@
+{
+  "advisories": [
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "left__board",
+        "shelves__0__board"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "left__board",
+        "shelves__1__board"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "left__board",
+        "shelves__2__board"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "right__board",
+        "shelves__0__board"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "right__board",
+        "shelves__1__board"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "right__board",
+        "shelves__2__board"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "left__board",
+    "right__board",
+    "shelves__0__board",
+    "shelves__1__board",
+    "shelves__2__board"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/together_boards_with_one_look.aitna",
+  "shape": "shelf_unit",
+  "tier": "animation"
+}
