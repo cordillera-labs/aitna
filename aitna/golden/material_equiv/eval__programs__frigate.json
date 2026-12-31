@@ -31,7 +31,7 @@
     "beacon__dome": {
       "slots": [
         {
-          "area": 0.374171374,
+          "area": 0.37417133,
           "area_fraction": 1.0,
           "name": "lamp",
           "pbr": {
@@ -51,7 +51,7 @@
           }
         }
       ],
-      "total_area": 0.374171374
+      "total_area": 0.37417133
     },
     "fuselage": {
       "slots": [
@@ -178,10 +178,35 @@
       ],
       "total_area": 0.286260262
     },
+    "ring": {
+      "slots": [
+        {
+          "area": 0.259502661,
+          "area_fraction": 1.0,
+          "name": "ring_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.400000006,
+              0.419999987,
+              0.460000008,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.899999976,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.259502661
+    },
     "turret__barrel": {
       "slots": [
         {
-          "area": 0.204024142,
+          "area": 0.20402418,
           "area_fraction": 1.0,
           "name": "turret__cradle_finish",
           "pbr": {
@@ -201,12 +226,12 @@
           }
         }
       ],
-      "total_area": 0.204024142
+      "total_area": 0.20402418
     },
     "turret__cradle": {
       "slots": [
         {
-          "area": 0.338614277,
+          "area": 0.338614211,
           "area_fraction": 1.0,
           "name": "turret__cradle_finish",
           "pbr": {
@@ -226,7 +251,7 @@
           }
         }
       ],
-      "total_area": 0.338614277
+      "total_area": 0.338614211
     }
   },
   "shape": "frigate"

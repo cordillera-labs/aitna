@@ -1,7 +1,7 @@
 {
   "advisories": [],
   "eval_skips": [],
-  "islands": 9,
+  "islands": 10,
   "ok": true,
   "parts": [
     "beacon_2__dome",
@@ -11,6 +11,7 @@
     "manipulator_arm__fore",
     "manipulator_arm__hand",
     "manipulator_arm__upper",
+    "ring",
     "turret__barrel",
     "turret__cradle"
   ],

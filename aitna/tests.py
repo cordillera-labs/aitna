@@ -91,6 +91,7 @@ SUITES = (
     ("aitna.test_import_guard", "import choke-point guard", []),
     ("aitna.test_signatures", "arguments of the built-in heads", None),
     ("aitna.test_picks", "named choices", None),
+    ("aitna.test_dof_range", "exact range of a joint formula", []),
     ("aitna.test_fn_defaults", "defaults of a fn", None),
     ("aitna.test_imported_names", "imported names", []),
     ("aitna.test_double_names", "double names", []),
