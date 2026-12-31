@@ -8569,3 +8569,27 @@ The type of a vector now says which of its components have no fraction (`types.W
 
 **Found with it.** `inner(kind: h)` with `let h = 2.5` had no message for a param of a SHAPE. The count rule left each constant to the
 check of the domain, and that check does not follow a `let`. It now leaves only what that check reads.
+
+## AF-485 — the record of a copy has no call when the copy has a name
+
+**Kind:** a difference between the kernels, in the overlay for the editor only · found by a new test program (2026-12-31)
+
+**STATUS — FIXED (2026-12-31), Python.**
+
+```aitna
+u = shape {
+  param w: length = 0.1
+  part a = cube(w)
+}
+rec = shape {
+  let one = u(w: 0.2)
+  part row = linear(count: 2, offset: (1, 0, 0)) of { one }
+}
+```
+
+Rust gave `callee: u` and `w = 0.2` for each copy, and Python gave them for copy 0 alone. Python keeps the value of a `let`, so the
+second copy ran no call. A named row, `let line = linear(…) of { … }`, lost more: the second part that reads `line` had no records at
+all. Now a kept `let` that holds instances of a shape runs again for its records when a collector is open (`Env._record_again`). The value,
+the material ids and the default wire do not change.
+
+A named row of plain solids still has its records under the first part that reads it, in both kernels.
