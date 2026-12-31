@@ -70,7 +70,8 @@ def run(opts) -> int:
     started = time.monotonic()
     with open(os.path.join(store, "part.json"), "w") as fh:
         json.dump({"shard": whole}, fh)
-    jobs = [(g, s) for g in BAKED for s in small]
+    # The slowest tier first: one model takes 1 h 51 min there, and the rest runs beside it.
+    jobs = [(g, s) for g in reversed(BAKED) for s in small]
 
     def bake(job):
         gate, shard = job

@@ -1,0 +1,29 @@
+# Render-parity probe: what the values of a decal say (AF-459, AF-460, AF-461). On each part, a layout with
+# `count: 0` and `alpha: 0` paint nothing, `alpha: 0.5` lets the host show through by half, and a composed
+# colour keeps its pattern. The half mark is narrow, because EEVEE shows a half mix of two shaders as a grain
+# (4 times the samples do not remove it), and the grain is not what this probe measures.
+let red: Material = material(base_colour: (0.8, 0.02, 0.02))
+let half: Material = material(base_colour: (0.8, 0.02, 0.02), alpha: 0.5)
+let clear: Material = material(base_colour: (0.8, 0.02, 0.02), alpha: 0)
+let field: Texture = smoothstep(pattern(noise, pitch: 0.05), 0.45, 0.55)
+let mixed: Material = material(base_colour: mix((0.8, 0.02, 0.02), (0.02, 0.02, 0.8), mask: field))
+let plain: Material = material(base_colour: (0.2, 0.4, 0.2))
+let cloudy: Material = material(base_colour: mix((0.05, 0.1, 0.3), (0.3, 0.3, 0.3), mask: pattern(noise, pitch: 0.08)))
+plate = shape {
+  param paint: Material in <plain, cloudy> = plain
+  part a = box((-0.3, -0.2, 0), (0.3, 0.2, 0.05))
+  surface top = planar(normal: (0, 0, 1)) on a
+  surface none = linear(count: 0, offset: 0.1) on top of { quad(0.3, 0.3) }
+  surface gone = quad(0.15, 0.3) on top @ (15%, 50%)
+  surface faint = quad(0.02, 0.3) on top @ (50%, 50%)
+  surface two = quad(0.15, 0.3) on top @ (85%, 50%)
+  finish a with: paint
+  finish none with: red
+  finish gone with: clear
+  finish faint with: half
+  finish two with: mixed
+}
+rp_decal_values = shape {
+  part one = plate()
+  part two = plate(paint: cloudy) |> move((0, 0.5, 0))
+}

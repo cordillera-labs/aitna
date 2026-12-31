@@ -525,7 +525,7 @@ every other corner and emits an endless tube (no end caps) — a clean 2-manifol
 
 ### Combinators
 
-One array makes at most 10000 copies, the arrays inside it included. More is `E-ARG`.
+One array makes at most 10000 copies, the arrays inside it included. More is `E-ARG`. `count: 0` makes none.
 A count is a whole number, and nothing rounds it: `count: length / pitch` and `count: n / 2` are E-ARG. Write
 `floor(length / pitch)` or `ceil(…)`. `+ - *`, `min`, `max`, `mod` and `abs` of counts are whole, and so is `v.x` of `(2, 0.5, 0)`. A helper `fn` whose result is
 used as a count declares it: `fn when(a: index, k: index): count = max(0, 1 - abs(a - k))`, and not `: Scalar`.
@@ -1057,6 +1057,7 @@ engrave medal depth:0.01 with:hazard_red          # recess + paint in one line (
   finish tag with:texture(pattern:checker, scale:10, colours:[c1,c2])  # a patterned decal
   finish tag with:texture(image:"logos/reactor.png")   # an imported picture / logo
   ```
+  `alpha: 0.5` in the material of a decal lets half of the host show through.
   The decal composites OVER whatever the face already carries (its finish, or
   bare clay), and stacked decals layer in source order. Metric hosts only (flat
   face / cap / cylinder wall), same as relief: a decal on a cone, a sphere, a loft or a
@@ -1430,7 +1431,7 @@ param   param n: count in <3,4,6> = 4             interface param, set at build 
 animate animate spin loop · animate aperture over 0..1 pingpong · animate tilt 0..1 once
         marks a param OR a joint as a RUNTIME animation channel (the renderer/exporter drive it
         over time). `over <range>` optional (defaults to the channel's domain / a full turn for an
-        angle); mode loop|pingpong|once. Joints are channels by default; `animate` overrides drive.
+        angle); mode loop|pingpong|once. ONE line per joint or param, or one in each `clip`: a second one is E-ANIM. Joints are channels by default; `animate` overrides drive.
         A param channel may feed a transform (rot*/move/scale), a `material` channel, or a SIZE of a
         primitive, a flat region, an `extrude` or a `loft`. Hard E-ANIM: a piece that moves or changes
         its size under a boolean, a `weld`, a `bevel` of a solid or another operation that makes new
@@ -1463,6 +1464,18 @@ animate animate spin loop · animate aperture over 0..1 pingpong · animate tilt
         A param that picks a DESIGN (a tooth count, a number of planets) takes a choice set:
         `param teeth: count in <13, 17, 21> = 17`. A range `lo..hi` is a value that a hand can sweep, so the
         `mechanism` review moves it through the range as if it were a motion. It does not move a choice.
+clip    clip wave = {                          # one animation of the GLB, with this name
+          animate shoulder once period: 2      # one `animate` on each line, and nothing else
+          animate wrist pingpong period: 0.5
+        }
+        Stands in the body of a shape. One joint can move in many clips, each time in another way:
+        `clip open = { animate lid once period: 1 }`, `clip shut = { animate lid over 1..0 once period: 1 }`
+        (with no `over`: the full range; a range can go down). A joint that a clip does not name is at
+        rest in it. With one `once` line the clip plays one time, and its `loop`/`pingpong` lines run until
+        the longest `once` ends. An `animate` OUTSIDE the clips runs under each of them (`loop`): use it for a
+        fan or a light, never for a joint of a clip (E-ANIM). `part tool = gripper()` brings the clips of
+        `gripper` as `tool__grab`. The review plays one clip at a time, so two arms that only
+        meet in two different clips are no clash. `clip` is no reserved word.
 pick    param inlay: Material in <fresh, aged, brass.old> = aged        a param that picks a NAMED THING
         param tint: Vec3 in <navy, sand> = navy                         (a colour)
         param handle: Solid in <knob, lever> = knob
@@ -1480,7 +1493,8 @@ pick    param inlay: Material in <fresh, aged, brass.old> = aged        a param 
         `animate` of a pick is E-ANIM: it has no value between two options.
         Pass one on by name: `cab.drawer(handle: cab.lever)`, or `drawer(handle: lever)` in the same file.
         A pick can go on to a part: `mount(gun: dorsal)`, when each option of `dorsal` is an option of `gun`.
-        From outside: `--params '{"handle": "lever"}'`. `param x: choice in <a, b>` stays a choice of NUMBERS.
+        From outside: `--params '{"handle": "lever"}'`. `param x: choice in <a, b>` stays a choice of NUMBERS,
+        and from outside it takes the name of an option too: `--params '{"size": "large"}'` for `param size: index in <small, large>`.
 constraints — route by kind:  a = expr  → `let a = expr` (derived, acyclic; NOT a param)
                               a < b / relation must hold → `where a < b`  (pure check, compile-time;
                               the checker also FOLDS each predicate at the param DEFAULTS —
@@ -2124,7 +2138,7 @@ arm = shape {
 `animate NAME` drives the joint NAME, else the param NAME, else the joint whose DOF has
 that name. Write the JOINT name: two joints can have one DOF name, and that is `E-NAME`.
 The name of a coupled DOF (`-> s = grip`) is `E-NAME` too — animate its param.
-Declare an `animate` per channel; all of them play simultaneously. **`over <range>`
+Declare an `animate` per channel; all of them play simultaneously, except in two different `clip` blocks. **`over <range>`
 is OPTIONAL everywhere** — omit it and the channel uses its own declared domain (a
 param's `in lo..hi`, or a joint's DOF range). Use `over` *only* to drive a
 SUB-range; repeating the declared domain earns `I-ANIM-OVER` (drop it).

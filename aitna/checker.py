@@ -1584,6 +1584,7 @@ class Checker:
         self.check_relation_resolution(sd)
         self.check_instances(sd)
         self.check_symmetry(sd)
+        self.check_clips(sd)
         self.check_anim_composition(sd)
         self.check_anim_timebase(sd)
         self.check_where_rest(sd)
@@ -3450,6 +3451,14 @@ class Checker:
         self._redundant_over(st)
         if not self._check_animate_name(sd, st, params, rel.surviving_joint_names):
             return
+        mine = self._channel(sd, st.name, params, rel.surviving_joint_names)
+        for s in sd.body:
+            if s is st:
+                break
+            if isinstance(s, A.AnimateStmt) and s.clip == st.clip \
+                    and self._channel(sd, s.name, params, rel.surviving_joint_names) == mine:
+                self.err("E-ANIM", vocab.second_animate(st.name, mine, s.line), st)
+                return
         if st.name in joint_chan:
             self._check_period_declared(sd, st)
             return   # a joint DOF is a kinematic channel — animatable by default
@@ -3517,6 +3526,16 @@ class Checker:
                          f"the motion as a `joint` (hinge/slide) about an `anchor`; "
                          f"the channel then drives the rig natively (and this "
                          f"notice goes away).", st)
+
+    @staticmethod
+    def _channel(sd: A.ShapeDef, name: str, params: set, surviving: set) -> str:
+        """The joint or the param that `animate NAME` moves: the joint comes first, then the
+        param, then the DOF of one joint (`evaluator.animated_joint`)."""
+        if name in surviving or name in params:
+            return name
+        named = [s.name for s in sd.body if isinstance(s, A.JointStmt)
+                 and s.name in surviving and s.dof_name == name]
+        return named[0] if len(named) == 1 else name
 
     def _check_animate_name(self, sd: A.ShapeDef, st: A.AnimateStmt, params: set,
                             surviving: set) -> bool:
@@ -3624,6 +3643,42 @@ class Checker:
                  f"<cycles/sec>`) to silence this and control the real speed.",
                  st)
 
+    def _moved_by(self, sd: A.ShapeDef, name: str) -> dict:
+        """What `animate name` moves, each with its text: the joint that it names, or the param
+        and each joint whose DOF follows the param."""
+        joints = [s for s in sd.body if isinstance(s, A.JointStmt)
+                  and s.name in relation_resolution.analyze_shape_relations(sd).surviving_joint_names]
+        if any(j.name == name for j in joints):
+            return {name: f"the joint `{name}`"}
+        if any(isinstance(s, A.ParamStmt) and s.name == name for s in sd.body):
+            fns = refgraph.fnmap(sd)
+            out = {f"param {name}": f"the param `{name}`"}
+            for j in joints:
+                if j.dof_expr is not None and name in refgraph.ref_closure(sd, j.dof_expr, None, fns):
+                    out[j.name] = f"the joint `{j.name}`"
+            return out
+        return {j.name: f"the joint `{j.name}`" for j in joints if j.dof_name == name}
+
+    def check_clips(self, sd: A.ShapeDef):
+        """The names of the clips (E-NAME), and a joint that moves in a clip and outside each
+        clip too (E-ANIM): a player runs the lines outside under each clip."""
+        lines = [s for s in sd.body if isinstance(s, A.AnimateStmt)]
+        first = {}
+        for st in lines:
+            if not st.clip:
+                continue
+            at = A.Name(*st.clip_at, id=st.clip)
+            if st.clip in vocab.CLIP_NAMES:
+                self.err("E-NAME", vocab.clip_name_error(st.clip), at)
+            if first.setdefault(st.clip, st.clip_at) != st.clip_at:
+                self.err("E-NAME", vocab.clip_again(st.clip), at)
+        outside = [(s.name, self._moved_by(sd, s.name)) for s in lines if not s.clip] if first else []
+        for st in lines:
+            moved = self._moved_by(sd, st.name) if st.clip and outside else {}
+            both = next(((other, moved[k]) for other, its in outside for k in moved if k in its), None)
+            if both:
+                self.err("E-ANIM", vocab.clip_and_outside(st.name, st.clip, *both), st)
+
     def check_anim_composition(self, sd: A.ShapeDef):
         """W-ANIM-MULTI — two or more animated params that each drive a rigid
         TRANSFORM (not a joint).  Each is a geometry/rebuild channel, and the Blender
@@ -3652,7 +3707,11 @@ class Checker:
             d = self._param_rigid_drives(sd, s.name)
             if d["move"] or d["rot"]:
                 geom.append((s.name, s))
-        if len(geom) >= 2:
+        # two lines of two clips never play together
+        both = lambda a, b: not a.clip or not b.clip or a.clip == b.clip     # noqa: E731
+        late = next((s for i, (_, s) in enumerate(geom) if any(both(s, t) for _, t in geom[:i])), None)
+        if late is not None:
+            geom = [g for g in geom if both(late, g[1])]
             names = ", ".join(n for n, _ in geom)
             self.err("W-ANIM-MULTI",
                      f"{len(geom)} animated params ({names}) each drive a rigid "
@@ -3661,7 +3720,7 @@ class Checker:
                      f"compose); a GLB export carries them as node motion. For "
                      f"multi-axis motion drive JOINTS (hinge/slide about anchors): "
                      f"the rig animates them all at once, in each target.",
-                     geom[1][1])
+                     late)
 
     def _infer_lone_list(self, e, h):
         """Infer the operands of `e`; a list beside another operand is E-ARG (`LONE_LIST`)."""
@@ -4080,11 +4139,18 @@ class Checker:
         the longest period. The suggestion keeps the longest period and snaps
         the rest to it over powers of two (a divisor chain: L, L/2, L/4 …
         always gives T = L)."""
+        # The lines of one clip share a loop, and so do the lines outside. A clip with a `once`
+        # line plays one time and needs no common period.
+        lines = [s for s in sd.body if isinstance(s, A.AnimateStmt)]
+        for clip in dict.fromkeys(s.clip for s in lines):
+            of = [s for s in lines if s.clip == clip]
+            if not clip or not any(self._effective_anim_mode(sd, s) == "once" for s in of):
+                self._check_timebase_of(of)
+
+    def _check_timebase_of(self, lines):
         from fractions import Fraction
         chans = []   # (name, period_seconds, stmt)
-        for s in sd.body:
-            if not isinstance(s, A.AnimateStmt):
-                continue
+        for s in lines:
             p = None
             if isinstance(s.period, A.Num):
                 p = float(s.period.val)

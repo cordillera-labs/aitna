@@ -438,6 +438,9 @@ class Rig:
     # (`evaluator._rig_frames`). `sub.anchor` reads it, because the guest rides the
     # carriage. A stamped group has none: no expression names an anchor of one copy.
     mounts: dict = field(default_factory=dict)
+    # `(clock, path of the clip)` for each line in a clip that moves a param of an instance
+    # (`evaluator.clock_name`). A path is the instances from here and the clip.
+    clip_clocks: tuple = ()
 
 
 @dataclass

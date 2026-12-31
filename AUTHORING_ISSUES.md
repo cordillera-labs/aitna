@@ -8533,6 +8533,9 @@ body, and an unused variant is not there. A run also makes no rig manifest, beca
 
 `picks.rs::a_run_of_a_pick_holds_only_the_shapes_that_it_reads` counts the bodies. The Python checker keeps the complete program.
 
+**Not reproduced.** The report said that four `animate` lines made the check of the large model take more than 60 s. Such lines cost
+nothing in the models here, and the author has replaced the picks since then.
+
 ## AF-467 — each instance of a shape copies each `fn` of its file
 
 **Kind:** speed · the Rust evaluator · found with a large model of nested shapes (2026-12-31)
@@ -8568,14 +8571,19 @@ of the corpus are the same byte for byte.
 | joints, and a cube that grows in the innermost shape | 5.9 s, 331 compiles | 1.6 s, 258 compiles |
 | joints, and a cylinder with `scale((1, 1, 1 + drive))` there | 4.6 s, 251 compiles | 1.3 s, 178 compiles |
 
-**Left.** A shape of an imported file stays complete. A corner of the motion (`min`, `max`) in a part with no joint still makes the
-clip dense: 96 keys for 0.4 s, where a key at each corner is enough. That changes the clip, so it needs a ruling.
+A shape of an imported file loses its parts in the same way: the compile gets the shorter files through its resolver, and no file on the
+disk changes. The same model in two files: 6.0 s, now 1.6 s.
+
+**Left.** A corner of the motion (`min`, `max`) in a part with no joint still makes the
+clip dense: 96 keys for 0.4 s, where a key at each corner is enough. AF-471 has it.
 
 ## AF-469 — `bevel` leaves a solid open where a cut edge ends at a corner with no other cut edge
 
 **Kind:** an open solid, and the next boolean loses the part · Rust kernel · found with a large model (2026-12-31)
 
-**STATUS — OPEN.** It waits for the new cut of AF-312 (`agent-plans/2026-12-30-exact-offset-of-a-cut.md`), which must cover it.
+**STATUS — FIXED (2026-12-31).** The fill of a corner took its side from the mean normal of the faces round it. Where the corner sticks
+out, that points the wrong way. The walk round the corner gives the side now. Blender's cut was right. A cut that opens a closed solid
+is an error now. No mesh of the corpus moves.
 
 ```aitna
 fn oct(a: Scalar, z: Scalar): Surface = polygon([(a - 0.3, -a), (a, 0.3 - a), (a, a - 0.3), (a - 0.3, a), (0.3 - a, a), (-a, a - 0.3), (-a, 0.3 - a), (0.3 - a, -a)]) |> move((0, 0, z))
@@ -8678,3 +8686,116 @@ A repair can take the true depth from `rest_depth`, which both kernels have. It 
 `--seed-cache` and did not bake this program. Two things prevent it now. Each row of a golden index has `baked`, the hash of the inputs
 that the golden was really baked from, and `--seed-cache` does not move it: `corpus.py --check` counts the rows where it is old. The
 daily run ignores the recorded hash of such a row and bakes the program.
+
+## AF-459 — a layout of 0 marks paints one, and `linear(count: 0)` on a face makes one part
+
+**Kind:** wrong output with no message · both kernels · found with the marks of the strike craft (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** Held by `export_glb_cmd.rs::a_layout_of_no_copies_makes_nothing_on_a_face` and its twin in `test_eval.py`.
+
+`linear(count: 0, offset: 0.1) on s of { quad(0.6, 0.6) }` painted one decal. The layout of a face made at least one
+copy for `linear` and `grid`, also of a part. `ring` and `radial` made none, and then a mark stopped the whole shape. Each
+layout now makes no copy.
+
+## AF-460 — `alpha:` of the material of a mark is ignored
+
+**Kind:** wrong output with no message · the GLB and the Blender backend · found with the marks of the strike craft (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** Held by `a_decal_has_its_own_alpha_and_its_composed_colour` and the render probe `rp_decal_values`.
+
+The GLB painted a mark with `alpha: 0` in full. The Blender backend gave the number to the shader of the decal and not to its
+mask. `alpha:` now multiplies the mask of the mark, and the host shows through.
+
+## AF-461 — a mark with a composed colour is white
+
+**Kind:** wrong output with no message · the GLB · found with the marks of the strike craft (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** Held by the same test and the same probe as AF-460.
+
+`finish m with: material(base_colour: mix(red, blue, mask: …))` painted `(0.8, 0.8, 0.8)`. The writer read a single texture and a
+number, and no composed texture, on each channel of a decal.
+
+## AF-462 — a mark cannot wear with the paint below it
+
+**Kind:** a gap in the language · found with the marks of the strike craft (2026-12-31)
+
+**STATUS — OPEN, waits for a ruling.**
+
+`alpha:` takes no Texture (`E-SORT`). The channels of a mark read the footprint of the mark, and `frame:` there is `E-ARG`, so no
+channel can read the field of the paint, which reads the part.
+
+**Options.** (A) `alpha:` of a mark takes a Texture, and a leaf with a stated `frame:` reads the part in that frame, on each
+channel of a mark. One shared `let` with a `frame:` then wears the paint and the mark at the same places. (B) `alpha:` of a mark takes a Texture
+that always reads the solid coordinates of the host. No frame is necessary, but one channel then reads another coordinate than the
+others. (C) A word on the `finish` makes the whole mark read the part.
+
+## AF-478 — a second `animate` of one joint drops the first with no message
+
+**Kind:** a motion that goes away with no message · both checkers · found on a model (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** The second line is `E-ANIM` and names the line of the first.
+
+```aitna
+animate swing_left once period: 2
+animate swing_left over 2.4..0 once period: 1
+```
+
+`check` accepted the two lines, and the GLB had only the second motion, in a clip with the length of the first. The rule asks which
+joint or param a line moves, so `animate swing` and `animate a` are one motion where `a` is the DOF of `swing`. A `spin` with an
+`animate` is legal as before: the line replaces the loop of the `spin`. The rule reads one shape, so the lines of an instance do not
+count for its host. No program of the corpus had two lines. Two motions of one joint need two clips:
+`clip lower = { animate swing_left once period: 2 }`. The rule compares lines of one clip, or lines outside the clips.
+
+## AF-475 — `--params` does not take the name of an option when the param is a number
+
+**Kind:** a missing spelling and two bad messages · both kernels · found with a large model (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** With `param size: index in <small, large> = small`, the call `--params '{"size": "large"}'` stopped with
+`bad rat "large"`. A pick of a colour took the name already.
+
+**The repair.** `picks::prepare` puts the number of the option in the place of its name, in both kernels. Each command and the editor come
+through it. A number and a rational text (`"1/3"`) stay legal. A wrong name lists the names, and `--params 'size=large'` says that the
+option takes JSON, with an example. `aitna/test_picks.py` holds it: `LAWS` and `VALUES`.
+
+## AF-481 — a clip compiles the model for each key when a `fn` of the shape reads its clock, or when an instance is a mirror image
+
+**Kind:** speed · the Rust exporter and the live view · found with a large model (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** One compile gives the joints at all keys where the channel reaches DOFs and arguments of instances alone
+(`dof_reach::dof_only`). Four things that change no more than this refused it:
+
+- **A `fn` inside the shape that reads the clock.** `fn side_at(x: Scalar): Scalar = x + 0.3 * a`, where `a` is a `let` of the clock, was a
+  refusal as such. Now a CALL of it is a read of the clock, and the place of the call decides, as for a `let` (`dof_reach::Reads`).
+- **A constant that is no number in a value of the clock**: `pin_z(t) - shoulder.z`, where `shoulder` is a vector. What reads no param is the
+  same at each value, whatever it is. A component of a vector that reads the clock is arithmetic too: `(t, 0, 2 * t).x`.
+- **A rigid pose that the channel changes**, `cube(0.1) |> rotx(tilt)`. No joint rest reads the place of a part, so the joints need one
+  compile, unless something reads that place: a `to:`, a `by:`, an `attach`, a surface on the part (`dof_reach::place_unread`).
+- **`arm(bend: b) |> scale((-1, 1, 1))`**, the other side of a machine, and an instance that a `let` holds. The compile for the joints alone
+  kept each part of such a shape. A `scale` is a matrix that no geometry decides, so the shape loses its parts now. `align` and
+  `rotate(…, about: center)` measure the instance, and it stays complete there.
+
+| `aitna export glb --keys 192`, a machine with two arms | Compiles before | After |
+|---|---|---|
+| joints alone, a mirrored arm, a `fn` that reads the clock | 197 | 2 |
+| and a mount that the clock turns with `rotx` | 588 | 394 |
+
+**A blocker that is real** (a comparison: `(t < 0.4) * t`) still needs a compile for each key. Before, each of them had the full shape. Now
+it has the parts that a joint needs and no more, after the same comparisons with full compiles. `--timings` counts them:
+`joint_rests.reduced`.
+
+**Left.** A part that the channel moves with no joint needs a compile for each key and one between each two keys. The compile has only the
+parts that move. One compile could give those poses at all keys too, because each is a matrix of the arguments of `move` and `rotx`.
+
+## AF-471 — a corner in the size of a part stops the export, and in its place it makes the clip dense
+
+**Kind:** a refusal with no cause in the model, and too many keys · Rust exporter · found with AF-468 (2026-12-31)
+
+**STATUS — FIXED for the size (2026-12-31), OPEN for the place: it waits for a ruling.** A quick phase such as
+`min(1, max(0, (q - 0.2) / 0.3))` starts and ends with a corner: the speed changes at once. No straight way between two even keys follows it.
+
+- **The size of a part.** The fit of the morph targets halves the spans that are too far off, three times at most. A corner needs more
+  rounds, and each one costs one key there. So the fit goes on while the number of such spans does not grow. Before, the export stopped
+  with `E-ANIM-TARGET`. A cube that grows with 2 quick phases exports now: 24 keys in 0.4 s, and 96 keys in 4 s.
+- **The place of a part with no joint.** The bake takes the corner for a curve and multiplies the keys of each track: `hexapod` with one
+  such part has 385 keys and not 97, and 1,622 kB and not 1,362 kB. One key at each corner is enough, but that changes the clip. No clip
+  of the corpus has such a part.

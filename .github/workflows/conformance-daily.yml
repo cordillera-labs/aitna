@@ -23,7 +23,8 @@ on:
 
 concurrency:
   group: aitna-conformance-daily-${{ github.ref }}
-  cancel-in-progress: false
+  # a new commit of a pull request makes the run of the old one useless
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -84,9 +85,13 @@ jobs:
   # The checks of the compiler that have no golden, with the models in them.
   sources:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    name: the checks with no golden
+    name: ${{ matrix.check }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [names in our kernel, names in the reference, the checks with no golden]
     env:
       PYTHONPATH: .
       AITNA_CORPUS: daily
@@ -106,13 +111,22 @@ jobs:
       - name: Build the CLI
         working-directory: rust
         run: cargo build --locked --release -p aitna-cli
-      - name: A name does not change the result, each site in both kernels
-        run: python3 -m aitna.test_naming_law --full && python3 -m aitna.test_naming_law --rust --full
+      # The law needs ONE kernel, and `ir` compares the two kernels on each program. So our kernel
+      # takes each site of each program. The reference compiles one large model for minutes, and a
+      # model has thousands of sites, so there it takes the test programs alone.
+      - name: A name does not change the result, each site
+        if: matrix.check == 'names in our kernel'
+        run: python3 -m aitna.test_naming_law --rust --full
+      - name: A name does not change the result, each site of the test programs
+        if: matrix.check == 'names in the reference'
+        env:
+          AITNA_CORPUS: fixed
+        run: python3 -m aitna.test_naming_law --full
       - name: Both parsers refuse the same tokens
-        if: always()
+        if: ${{ !cancelled() && matrix.check == 'the checks with no golden' }}
         run: python3 -m grammar_freeze.token_insertion
       - name: The parsers, the clauses, the imports and the diagnostics agree
-        if: always()
+        if: ${{ !cancelled() && matrix.check == 'the checks with no golden' }}
         run: |
           rc=0
           for g in oracle clause_binding "same_source_equiv --strict" import_equiv diag_surface; do
@@ -120,7 +134,7 @@ jobs:
           done
           exit $rc
       - name: Instance records, rest poses and the memo of a `fn`
-        if: always()
+        if: ${{ !cancelled() && matrix.check == 'the checks with no golden' }}
         working-directory: rust
         run: >-
           cargo test --release --locked --no-fail-fast -p aitna-core
@@ -157,7 +171,7 @@ jobs:
           rc=0
           python3 grammar_freeze/daily.py report report.md parts/part-*/verdict.json > /dev/null || rc=1
           if [ "$SOURCES" != success ]; then
-            printf '\nThe job `the checks with no golden` is %s.\n' "$SOURCES" >> report.md; rc=1
+            printf '\nA job of `sources` (names, or the checks with no golden) is %s.\n' "$SOURCES" >> report.md; rc=1
           fi
           cat report.md; head -c 900000 report.md >> "$GITHUB_STEP_SUMMARY"
           exit $rc

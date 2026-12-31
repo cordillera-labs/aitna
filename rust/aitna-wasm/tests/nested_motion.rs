@@ -320,4 +320,137 @@ fn a_clock_with_a_value_is_still_a_channel() {
     let wire = aitna_wasm::ir_wire(&joint, "s.aitna", "", "{}").expect("a compile");
     let row = &serde_json::from_str::<Value>(&wire).unwrap()["copies"]["channels"][0];
     assert_eq!((&row["name"], &row["period"]), (&"c::j".into(), &2.0.into()));
+
+    let clip = format!("{GRIPPER}s = shape {{ part tool = gripper() }}\n");
+    let wire = aitna_wasm::ir_wire(&clip, "s.aitna", "", "{}").expect("a compile");
+    let rows = &serde_json::from_str::<Value>(&wire).unwrap()["copies"]["channels"];
+    assert_eq!((&rows[0]["clip"], &rows[1]["clip"]), (&"tool__grab".into(), &"tool__drop".into()));
+}
+
+/// One wheel turns by its own clock, and the other one by a `fn` that reads the clock of the
+/// clip (AF-448, AF-481). Each moves as it does in a model without the other: the reduced
+/// shape of one channel leaves out nothing that the other one moves.
+#[test]
+fn a_copy_with_its_own_clock_stands_beside_one_that_the_clip_drives() {
+    let src = |left: &str, line: &str| {
+        format!(
+            "wheel = shape {{
+  param turn: ratio in 0..1 = 0
+  part rim = cyl(0.2, 0.05)
+  part mark = cube(0.05) |> move((0.2 + 0.1 * turn, 0, 0))
+  joint spin = hinge rim to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> r = turn
+  animate turn loop period: 4
+}}
+cart = shape {{
+  param t: ratio in 0..1 = 0
+  let a: Scalar = min(max(t / 0.4, 0), 1)
+  fn side_at(x: Scalar): Scalar = x + 0.3 * a
+  part body = cube(0.5)
+  {left}
+  part right = wheel(turn: side_at(0.2)) |> move((0.5, 0, 0))
+  part lid = cube(0.1) |> move((0, 0, 0.5))
+  joint lift = hinge lid to:(axis(segment((0, 0, 0.5), (0, 1, 0.5)))) -> t = side_at(0.2)
+  {line}
+}}
+"
+        )
+    };
+    let (wheel, clip) = ("part left = wheel() |> scale((-1, 1, 1)) |> move((-0.5, 0, 0))", "animate t loop period: 4");
+    let both = tracks(&src(wheel, clip), "{}").0;
+    let names: Vec<&str> = both.keys().map(String::as_str).collect();
+    assert_eq!(
+        names,
+        ["left::spin.rotation", "left__mark__motion.translation", "lift.rotation", "right::spin.rotation", "right__mark__motion.translation"]
+    );
+    let mut each = tracks(&src(wheel, ""), "{}").0;
+    each.extend(tracks(&src("", clip), "{}").0);
+    let differ: Vec<_> = both.keys().filter(|k| each.get(*k) != both.get(*k)).collect();
+    assert!(differ.is_empty() && each.len() == both.len(), "{differ:?}");
+}
+
+const GRIPPER: &str = "gripper = shape {
+  param close: ratio in 0..1 = 0
+  part palm = cube(0.1)
+  part jaw = cube(0.05) |> move((0, 0, 0.1))
+  part pad = cube(0.02) |> move((0, 0.2 + 0.1 * close, 0))
+  joint reach = slide jaw to: (segment((0, 0, 0), (0.1, 0, 0))) -> a = close
+  clip grab = { animate close once period: 1 }
+  clip drop = { animate close over 1..0 once period: 2 }
+}
+";
+
+/// Each animation of the GLB, with the nodes that have more than one key in it.
+fn clips(src: &str) -> BTreeMap<String, Vec<String>> {
+    let out = aitna_wasm::realize_glb_with_overlays(src, "s.aitna", "", "{}", None, None, None, None);
+    let b = out.glb();
+    assert!(b.len() > 20, "{src}\n{}", out.review());
+    let n = u32::from_le_bytes(b[12..16].try_into().unwrap()) as usize;
+    let doc: Value = serde_json::from_slice(&b[20..20 + n]).unwrap();
+    let at = |v: &Value| v.as_u64().unwrap() as usize;
+    let row = |a: &Value| {
+        let mut moving: Vec<String> = (a["channels"].as_array().unwrap().iter())
+            .filter(|c| {
+                let input = &a["samplers"][at(&c["sampler"])]["input"];
+                doc["accessors"][at(input)]["count"].as_u64() > Some(1)
+            })
+            .map(|c| doc["nodes"][at(&c["target"]["node"])]["name"].as_str().unwrap().to_string())
+            .collect();
+        moving.sort();
+        moving.dedup();
+        (a["name"].as_str().unwrap().to_string(), moving)
+    };
+    doc["animations"].as_array().into_iter().flatten().map(row).collect()
+}
+
+/// A clip that moves a param of its shape goes with the instance: the joint that follows the
+/// param and the part that it moves. The copies of one layout play together.
+#[test]
+fn a_clip_of_an_instance_moves_a_param() {
+    let one = clips(&format!("{GRIPPER}s = shape {{ part tool = gripper() }}"));
+    assert_eq!(one.keys().collect::<Vec<_>>(), ["tool__drop", "tool__grab"]);
+    assert!(one.values().all(|v| *v == ["tool::reach", "tool__pad__motion"]), "{one:?}");
+    let row = clips(&format!(
+        "{GRIPPER}arm = shape {{ part hand = gripper() }}
+s = shape {{ part row = linear(count: 2, offset: (1, 0, 0)) of {{ arm() }} }}"
+    ));
+    assert_eq!(row.keys().collect::<Vec<_>>(), ["row__hand__drop", "row__hand__grab"]);
+    assert_eq!(row["row__hand__grab"].len(), 4, "{row:?}");
+}
+
+/// The clip of one of two instances would move the other one too.
+#[test]
+fn a_clip_of_each_of_two_instances_cannot_move_one_param() {
+    let two = |right: &str| {
+        let src = format!("{GRIPPER}s = shape {{\n  param q: ratio in 0..1 = 0\n  part left = gripper()\n  part right = {right} |> move((1, 0, 0))\n  clip right_grab = {{ animate q once period: 1 }}\n}}");
+        let out = aitna_wasm::realize_glb_with_overlays(&src, "s.aitna", "", "{}", None, None, None, None);
+        (src, out.glb().len() > 20, out.review().to_string())
+    };
+    let (_, built, why) = two("gripper()");
+    assert!(!built && why.contains("the clip `grab` of `left` and the clip `grab` of `right`"), "{why}");
+    let (src, built, why) = two("gripper(close: q)");
+    assert!(built, "{why}");
+    let own = clips(&src);
+    assert_eq!(own["right_grab"], ["right::reach", "right__pad__motion"]);
+    assert_eq!(own["left__grab"], ["left::reach", "left__pad__motion"]);
+}
+
+/// A clip that moves a joint belongs to its instance: two instances of one shape each have
+/// their own, and a clip of one of them moves nothing of the other one.
+#[test]
+fn a_clip_of_each_of_two_instances_moves_its_own_joint() {
+    let gun = "gun = shape {
+  part base = cube(0.1)
+  part barrel = cube(0.05) |> move((0, 0, 0.1))
+  joint kick = slide barrel to: (segment((0, 0, 0), (0, 0, 0.1))) -> a: ratio in 0..1 rest: 0
+  clip fire = { animate kick once period: 1 }
+}
+s = shape {
+  part left = gun()
+  part right = gun() |> move((1, 0, 0))
+}
+";
+    let own = clips(gun);
+    assert_eq!(own.keys().collect::<Vec<_>>(), ["left__fire", "right__fire"]);
+    assert_eq!(own["left__fire"], ["left::kick"]);
+    assert_eq!(own["right__fire"], ["right::kick"]);
 }

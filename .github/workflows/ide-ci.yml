@@ -189,6 +189,8 @@ jobs:
         run: |
           cargo build --release --locked --manifest-path rust/Cargo.toml -p aitna-cli
           node ide/test/wasm-smoke.mjs
+      - name: Play the clips of a GLB in three.js
+        run: node ide/test/clips-player.mjs
 
   pages:
     name: demo pages and their viewer

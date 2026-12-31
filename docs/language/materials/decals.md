@@ -53,6 +53,7 @@ finish ticks with: material(base_colour: black, roughness: 0.5)
 
 - A later decal lies on an earlier one, in the order of the source. The dot above is on the label.
 - A `finish` with an [image](images.md) fits the picture to the shape, one time. A clear background stays clear.
+- `alpha: 0.5` in the material lets half of the face show through, for a worn or a faint label.
 - The shape is any flat shape: `disc`, `quad`, `ngon`, `polygon`, a `∪` or `∖` of them, also moved or turned. Put a shape
   that is not one call in parentheses: `(quad(0.05, 0.3) |> rotz(30°)) on front`.
 - The face is flat or the wall of a cylinder.
