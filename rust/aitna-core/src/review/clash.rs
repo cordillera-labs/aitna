@@ -1348,7 +1348,7 @@ mod tests {
   joint j = slide rod to: (segment((0, 0, 0), (0, 0, 1))) -> s: distance in 0..1 rest: 0
 }";
         let r = run(rod, Tier::Mechanism, true);
-        assert_eq!((pairs(&r), r.overlap_at_rest), (vec![], vec![["gland".to_string(), "rod".to_string()]]));
+        assert_eq!((pairs(&r), &r.overlap_at_rest), (vec![], &vec![["gland".to_string(), "rod".to_string()]]));
     }
 
     /// Two arms that meet when BOTH turn inward, in 13 % of the box. No end of one joint shows
