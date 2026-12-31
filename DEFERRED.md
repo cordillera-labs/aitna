@@ -1302,3 +1302,14 @@ What the build needs, when the trigger comes:
 - **Each part sinks once, relative to its host.** A part on a joint keeps the inset through its clip. Two flush
   neighbours in one recess must stay flush to each other, so the amount cannot come from each of them alone.
 - **The export says which part it moved,** and `W-ZFIGHT` stays.
+
+## `--max-error 0.2mm`: the detail of an export as a length (2026-12-31)
+
+`--quality low` and `high` allow an error that is a part of the size of the whole model. So a bolt that is exported alone has more sides
+than the same bolt in a crane. A length would give each part of a kit the same mesh in each file.
+
+**Why not now.** Nobody asked for it, and three names are easier to choose than a number.
+
+**Trigger.** A person exports the parts of one kit in more than one file at `low` or `high`, and the parts must match.
+
+**The work is small:** `detail.rs::Detail` holds the length already, and only `Quality::detail` computes it from the size.

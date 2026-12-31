@@ -876,6 +876,7 @@ mod tests {
 
     fn realized(parts: Vec<PartOut>) -> Realized {
         Realized {
+            detail: Default::default(),
             joints: Vec::new(),
             parts,
             finish_notes: Vec::new(),

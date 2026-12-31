@@ -49,6 +49,27 @@ gate = shape {
   writes the file with a pink pattern in place of the picture.
 - A GLB holds no colour or light that changes with the time: see [Light that blinks](../motion/blink-and-pulse.md).
 
+## How fine the mesh is
+
+A curve in the program is exact, and a mesh has flat triangles. **`--quality`** says how far a triangle may be from its curve:
+
+| option | the largest distance | use it for |
+|---|---|---|
+| `--quality low` | 0.02 % of the size of the model | a game, a web page, many copies |
+| `--quality standard`, the default | fixed counts: a circle has 48 sides | almost all else |
+| `--quality high` | 0.005 % of the size of the model | a close picture |
+
+- The size is the diagonal of the box around the whole model. So a bolt that you export alone has more sides at `low` than the same bolt in a
+  crane. To get parts that match, export them in one file.
+- The quality of the mesh and the size of the textures are two options. `--quality` does not change a texture, and `--texture-size` does not
+  change the mesh.
+- `low` never has more points on a curve than `standard`, and `high` never fewer.
+- A count that you write is part of the form, and it stays: `prism(6, …)`, `bevel(r, segments: 3)`.
+- The marks of `emboss` and `engrave`, a decal, and the pieces of a `break` have the points of `standard` too.
+- The form stays. A part keeps the mesh of `standard` when the other one would have a hole, fall into other pieces, get a narrower `round`,
+  go into another part by more than the error of the quality, or come into one plane with a face of another part. So does a part whose size moves in a clip. The command names each one and says why.
+- `low` and `high` compare the new mesh with `standard`, so they take more time than `standard`.
+
 ## Few draws
 
 A graphics card draws one mesh in one material at a time, and a game wants few of these draws. So the export merges, and
