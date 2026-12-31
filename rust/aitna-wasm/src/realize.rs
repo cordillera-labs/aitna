@@ -516,7 +516,7 @@ fn realize_envelope(
     };
     let mut real = realize_parts(&ir, body, src, base_dir, realize_shaded);
     if decals == Decals::Layers {
-        marks::lift(&mut real.parts, &ir);
+        marks::lift(&mut real.parts, &ir, base_dir);
     }
     let anim = bake_animation(
         name,
@@ -1312,6 +1312,9 @@ fn assemble(
             }
         }
     }
+    let mut far = marks::stretched(parts, clips);
+    far.extend(report.sets.far_marks.iter().cloned());
+    notes.extend(far.into_iter().map(stretch_note));
     notes.extend(texture_notes(&report.sets, &report.triplanar_slots));
     // AF-294. By texel length, the caller has the length that the raster holds, and says it.
     if !matches!(texture_size, aitna_core::texbake::TexRes::Texel(_)) {
@@ -1394,6 +1397,11 @@ fn motion_notes(anim: &Animation) -> Vec<serde_json::Value> {
         serde_json::json!({ "code": code, "channel": channel, "message": message, "stage": "build" })
     })
     .collect()
+}
+
+/// The row of a mark that stretches with its part.
+fn stretch_note((channel, message): (String, String)) -> serde_json::Value {
+    serde_json::json!({ "code": "W-ANIM-GEOM", "channel": channel, "message": message })
 }
 
 /// The shapes that the morph targets of `clips` do not hold within the tolerance, as
@@ -2132,6 +2140,8 @@ struct MetricSets {
     /// `(decal, message)` for each value of a decal that the file does not hold
     /// (`W-FINISH-DROPPED`).
     lost_values: Vec<(String, String)>,
+    /// `(channel, message)` for each mark that stretches with its part (`W-ANIM-GEOM`).
+    far_marks: Vec<(String, String)>,
 }
 
 /// One extra UV set of a GLB: a metric tile length, or a 1-D strip.
@@ -2455,10 +2465,13 @@ fn solid_trees(
 /// Write each composed texture with one value of a slot with decals as a number. A host with no
 /// texture needs no atlas, so it stays small.
 fn settle(slot: &mut aitna_core::finish::Slot, base_dir: Option<&Path>) {
-    use aitna_core::texbake;
-    if slot.decal.is_empty() {
-        return;
+    if !slot.decal.is_empty() {
+        settle_host(slot, base_dir);
     }
+}
+
+fn settle_host(slot: &mut aitna_core::finish::Slot, base_dir: Option<&Path>) {
+    use aitna_core::texbake;
     let pbr = &mut slot.pbr;
     slot.tex.retain(|(key, v)| {
         if !texbake::is_tree(v) {
@@ -4763,6 +4776,8 @@ fn build_glb(
         .flat_map(|c| c.shapes.iter().map(|t| (t.morph.part.as_str(), &*t.morph)))
         .collect();
     let mut mesh_node: HashMap<&str, usize> = HashMap::new();
+    // the marks of those parts, which play the same weights
+    let mut mark_nodes: HashMap<&str, std::ops::Range<usize>> = HashMap::new();
     let mut written: HashMap<usize, share::Written> = HashMap::new();
     let mut shared_meshes: HashMap<String, usize> = HashMap::new();
     let mut made = marks::Made::new(parts);
@@ -5113,9 +5128,14 @@ fn build_glb(
                 sets: &mut metric_sets,
                 users: &mut users,
                 prof,
+                morphs: &morphs,
             },
             &mut mat_mid,
         );
+        if morph.is_some() {
+            let first = nodes.len() + 1;
+            mark_nodes.insert(p.part_id.as_str(), first..first + kids.len());
+        }
         if !kids.is_empty() {
             let first = nodes.len() + 1;
             node["children"] = (first..first + kids.len()).collect();
@@ -5190,6 +5210,7 @@ fn build_glb(
             &joint_node,
             &motion_node,
             &mesh_node,
+            &mark_nodes,
             clips,
         );
     }
@@ -5424,6 +5445,7 @@ fn write_animation(
     joint_node: &HashMap<&str, usize>,
     motion_node: &HashMap<&str, (usize, [f64; 3])>,
     mesh_node: &HashMap<&str, usize>,
+    mark_nodes: &HashMap<&str, std::ops::Range<usize>>,
     clips: &[GltfClip],
 ) {
     let mut buf = AnimBuf::new(doc);
@@ -5572,10 +5594,13 @@ fn write_animation(
             samplers.push(serde_json::json!({
                 "input": input, "output": output, "interpolation": "LINEAR",
             }));
-            channels.push(serde_json::json!({
-                "sampler": samplers.len() - 1,
-                "target": { "node": node, "path": "weights" },
-            }));
+            let marks = mark_nodes.get(tr.morph.part.as_str()).cloned();
+            for node in std::iter::once(node).chain(marks.into_iter().flatten()) {
+                channels.push(serde_json::json!({
+                    "sampler": samplers.len() - 1,
+                    "target": { "node": node, "path": "weights" },
+                }));
+            }
         }
         if channels.is_empty() {
             continue;

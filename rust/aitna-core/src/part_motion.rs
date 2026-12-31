@@ -74,6 +74,9 @@ pub struct Snapshot {
     /// The geometry and the curves of each part that has another SHAPE, at the place where
     /// it is at rest. Morph targets can hold it ([`crate::shape_motion`]).
     pub shaped: BTreeMap<String, (Value, Vec<Curve>)>,
+    /// The decals of each part of `shaped`, as the finishes give them: the `decal` records, at
+    /// the place where the part is at rest.
+    pub marks: BTreeMap<String, Vec<Value>>,
     /// A material changes too.
     pub painted: bool,
 }
@@ -102,9 +105,37 @@ impl Snapshot {
             moved: BTreeMap::new(),
             lost: BTreeMap::from([(String::new(), BROKEN)]),
             shaped: BTreeMap::new(),
+            marks: BTreeMap::new(),
             painted: false,
         }
     }
+}
+
+/// The `decal` records of the finishes of `part`.
+pub fn marks_of(ir: &AssetIR, part: &str) -> Vec<Value> {
+    let of = ir.finishes.iter().map(|f| &f["target"]).filter(|t| t[1] == part);
+    of.filter_map(|t| t[2].get("decal").cloned()).collect()
+}
+
+/// A `decal` record, moved by `m`.
+fn moved_marks(mut rec: Value, m: &Mat4) -> Value {
+    let turn = |v: &mut Value, w: f64| {
+        let Some(p) = crate::finish::vec3(v) else { return };
+        let r = m.rows();
+        let at = |i: usize| (0..3).map(|j| r[i][j] * p[j]).sum::<f64>() + w * r[i][3];
+        *v = serde_json::json!([at(0), at(1), at(2)]);
+    };
+    if let Some(a) = rec.get_mut("axis") {
+        turn(a, 0.0);
+    }
+    for mark in rec.get_mut("marks").and_then(Value::as_array_mut).into_iter().flatten() {
+        for (key, w) in [("o", 1.0), ("n", 0.0), ("tu", 0.0), ("tv", 0.0)] {
+            if let Some(v) = mark.get_mut(key) {
+                turn(v, w);
+            }
+        }
+    }
+    rec
 }
 
 /// The chain of placements of a part as one matrix, and the core below it.
@@ -122,7 +153,7 @@ fn peel(mut geo: &Value) -> (Mat4, &Value) {
 
 /// Does the look of a part change between two compiles? A finish names a region of a part,
 /// and a region that moves with its part changes no colour.
-fn repaints(rest: &AssetIR, ir: &AssetIR, moved: &BTreeMap<String, Mat4>) -> bool {
+fn repaints(rest: &AssetIR, ir: &AssetIR, now: &Snapshot) -> bool {
     let paint = |f: &Value| (f["material"].clone(), f["cycle"].clone(), f["uv"].clone());
     let vec3 = |v: &Value| -> Option<[f64; 3]> {
         Some([v[0].as_f64()?, v[1].as_f64()?, v[2].as_f64()?])
@@ -139,11 +170,13 @@ fn repaints(rest: &AssetIR, ir: &AssetIR, moved: &BTreeMap<String, Mat4>) -> boo
         || rest.finishes.iter().zip(&ir.finishes).any(|(a, b)| {
             let (x, y) = (&a["target"], &b["target"]);
             let part = x[1].as_str().unwrap_or_default();
+            // A decal on a part that changes its size moves with the face. `marks` holds where.
+            let count = |v: &Value| v[2]["decal"]["marks"].as_array().map(Vec::len);
+            let on_a_size =
+                || now.shaped.contains_key(part) && count(x).is_some() && count(x) == count(y);
+            let kept = || now.moved.get(part).is_some_and(|m| follows(&x[2], &y[2], m));
             paint(a) != paint(b)
-                || x != y
-                    && !(x[0] == y[0]
-                        && x[1] == y[1]
-                        && moved.get(part).is_some_and(|m| follows(&x[2], &y[2], m)))
+                || x != y && !(x[0] == y[0] && x[1] == y[1] && (kept() || on_a_size()))
         })
 }
 
@@ -205,6 +238,7 @@ pub fn snapshot(rest: &AssetIR, ir: &AssetIR, shapes: bool) -> Snapshot {
         moved: BTreeMap::new(),
         lost: BTreeMap::new(),
         shaped: BTreeMap::new(),
+        marks: BTreeMap::new(),
         painted: false,
     };
     let same_parts = rest.parts.len() == ir.parts.len()
@@ -252,7 +286,20 @@ pub fn snapshot(rest: &AssetIR, ir: &AssetIR, shapes: bool) -> Snapshot {
             out.moved.insert(a.id.clone(), Mat4::of(mb.m).matmul(&Mat4::of(ma.m).inverse()));
         }
     }
-    out.painted = repaints(rest, ir, &out.moved);
+    for part in out.shaped.keys() {
+        let place = out.moved.get(part);
+        if place.is_some_and(|m| m.linear_det().abs() < 1e-15) {
+            continue;
+        }
+        let back = place.map(Mat4::inverse);
+        let recs = marks_of(ir, part).into_iter();
+        let recs: Vec<Value> =
+            recs.map(|r| back.as_ref().map_or(r.clone(), |m| moved_marks(r, m))).collect();
+        if !recs.is_empty() {
+            out.marks.insert(part.clone(), recs);
+        }
+    }
+    out.painted = repaints(rest, ir, &out);
     out
 }
 

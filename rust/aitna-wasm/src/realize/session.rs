@@ -523,7 +523,12 @@ impl BuildSession {
         let Ok(prof) = self.prepare(profile.as_deref()) else {
             return "[]".into();
         };
-        serde_json::json!(super::motion_notes(&self.anim[prof.name])).to_string()
+        let anim = &self.anim[prof.name];
+        let mut notes = super::motion_notes(anim);
+        let parts = self.realized.as_ref().map_or(&[][..], |r| &r.parts);
+        let far = super::marks::stretched(parts, &anim.clips).into_iter();
+        notes.extend(far.map(super::stretch_note));
+        serde_json::json!(notes).to_string()
     }
 
     /// The `/api/ir` envelope, equal to [`crate::ir_wire`] on the same input.

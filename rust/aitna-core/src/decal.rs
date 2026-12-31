@@ -20,6 +20,7 @@ use serde_json::Value;
 use std::f64::consts::{PI, TAU};
 use std::rc::Rc;
 
+mod carry;
 pub mod layer;
 
 /// How much bigger than its marks the raster is. The margin carries the HOST material out to

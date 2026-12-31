@@ -7,12 +7,13 @@
 use super::merge::{Merge, Stream};
 use super::{
     decal_image, decal_layers, flow_band, image_problem, push_vertex_attr, share, tangents,
-    tree_px, yup, DecalPaint, MatRec, MetricSets, PartOut, TanVert, TexBank,
+    tree_px, yup, DecalPaint, GltfClip, MatRec, MetricSets, PartOut, TanVert, TexBank,
 };
 use aitna_core::decal::layer::{Layer, Texels};
 use aitna_core::finish::Slot;
 use aitna_core::mat4::Mat4;
 use aitna_core::profile::Profile;
+use aitna_core::shape_motion::Morph;
 use aitna_core::texbake;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -46,16 +47,67 @@ fn clearance(size: f64) -> f64 {
 }
 
 /// Take the decals off each part.
-pub(super) fn lift(parts: &mut [PartOut], ir: &aitna_core::ir::AssetIR) {
+pub(super) fn lift(parts: &mut [PartOut], ir: &aitna_core::ir::AssetIR, base_dir: Option<&Path>) {
     if IN_BROWSER {
         return;
     }
     for p in parts.iter_mut() {
-        p.marks = p.mats.as_mut().map(|m| m.lift_decals()).unwrap_or_default();
+        let Some(mats) = &mut p.mats else { continue };
+        // the build did this to the slots with a decal, and the host is one material with the others
+        if mats.slots.iter().any(|s| !s.decal.is_empty()) {
+            mats.slots
+                .iter_mut()
+                .for_each(|s| super::settle_host(s, base_dir));
+        }
+        p.marks = mats.lift_decals();
         p.first = None;
     }
     // the marks cut the faces of some copies apart, and now they do not
     share::mark(parts, ir);
+}
+
+/// What the export says of a mark that does not keep its size or its place while its part changes.
+/// `own` says that the mark has a mesh of its own.
+fn far_note(l: &Layer, morph: &Morph, far: &(f64, String, f64), own: bool) -> (String, String) {
+    let (name, (d, clip, time)) = (name_of(l), far);
+    let help = match own {
+        true => "",
+        false => ". `--decals layers` keeps a mark whole on a flat face",
+    };
+    let message = format!(
+        "`{}` changes the shape of part `{}`, and the decal `{name}` stretches with its face: \
+         {:.3} mm from its exact form, {time:.2} s into the clip `{clip}`, and {:.3} mm is \
+         permitted{help}",
+        morph.channel,
+        morph.part,
+        d * 1e3,
+        morph.limit * 1e3,
+    );
+    (morph.channel.clone(), message)
+}
+
+/// The marks in the pictures of `parts` that stretch with their host in `clips`, as
+/// `(channel, message)`.
+pub(super) fn stretched(parts: &[PartOut], clips: &[GltfClip]) -> Vec<(String, String)> {
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut out = Vec::new();
+    for t in clips.iter().flat_map(|c| &c.shapes) {
+        let morph = &*t.morph;
+        if morph.marks.0.is_empty() || !seen.insert(&morph.part) {
+            continue;
+        }
+        let Some(p) = parts.iter().find(|p| p.part_id == morph.part) else {
+            continue;
+        };
+        let (Some(mesh), Some(mats)) = (&p.mesh, &p.mats) else {
+            continue;
+        };
+        for l in mats.clone().lift_decals() {
+            let far = l.carry(mesh, &l.faces(mesh), morph, false).far;
+            out.extend(far.map(|f| far_note(&l, morph, &f, false)));
+        }
+    }
+    out
 }
 
 /// The document that [`write`] adds to.
@@ -70,6 +122,8 @@ pub(super) struct Doc<'a> {
     /// The parts that show each material.
     pub users: &'a mut HashMap<String, Vec<String>>,
     pub prof: &'a Profile,
+    /// The targets of each part whose shape a clip changes.
+    pub morphs: &'a HashMap<&'a str, &'a Morph>,
 }
 
 /// The numbers of all corners of a mark, and the primitive that holds them.
@@ -148,6 +202,7 @@ pub(super) fn write(
         let of = mesh.pos.iter().map(|v| v[k]);
         of.clone().fold(f64::MIN, f64::max) - of.fold(f64::MAX, f64::min)
     };
+    let morph = doc.morphs.get(p.part_id.as_str()).copied();
     let gap = clearance(long(0).max(long(1)).max(long(2)));
     let mut out = Vec::new();
     for l in &p.marks {
@@ -196,6 +251,22 @@ pub(super) fn write(
                 uvs.push([uv.0 as f32, uv.1 as f32]);
             }
         }
+        // a mark on a part that changes its shape has targets of its own
+        let targets: Vec<[Vec<[f32; 3]>; 2]> = morph.map_or(Vec::new(), |m| {
+            let c = l.carry(mesh, &faces, m, true);
+            let note = c.far.map(|f| far_note(l, m, &f, true));
+            doc.sets.far_marks.extend(note);
+            let small = |v: [f64; 3]| yup(v).map(|x| x as f32);
+            let one = |(at, turn): (Vec<[f64; 3]>, Vec<[f64; 3]>)| {
+                let rise = |i: usize| gap * f64::from(faces[i / 3].level);
+                let lift = |(i, (a, n)): (usize, (&[f64; 3], &[f64; 3]))| {
+                    small([0, 1, 2].map(|k| a[k] + rise(i) * n[k]))
+                };
+                let at = at.iter().zip(&turn).enumerate().map(lift).collect();
+                [at, turn.into_iter().map(small).collect()]
+            };
+            c.targets.into_iter().map(one).collect()
+        });
         let tangent = bump.then(|| {
             let verts = (0..pos.len()).map(|i| TanVert {
                 p: pos[i],
@@ -210,13 +281,14 @@ pub(super) fn write(
         let mut streams: Vec<&dyn Stream> = vec![&pos, &normals];
         streams.extend(sets.iter().map(|s| *s as &dyn Stream));
         streams.extend(tangent.iter().map(|t| t as &dyn Stream));
+        streams.extend(targets.iter().flatten().map(|t| t as &dyn Stream));
         out.push(json!({
             "name": claim(&mut made.nodes, format!("{}__{name}", p.name)),
             "mesh": doc.meshes.len(),
             "extras": { "aitna_mark": name, "aitna_host": p.part_id },
         }));
-        let copies = p
-            .first
+        let copies = (p.first)
+            .filter(|_| morph.is_none())
             .map(|f| made.copies.entry((f, textured, bump, band)).or_default());
         let numbers: Vec<f32> = match copies {
             Some(_) => pos
@@ -244,12 +316,15 @@ pub(super) fn write(
         }
         let points = m.pick(&pos);
         let mut attrs = json!({ "POSITION": push_vertex_attr(doc.bin, doc.views, doc.accessors, &points, "VEC3") });
-        let bound = |pick: fn(f32, f32) -> f32| -> [f32; 3] {
-            std::array::from_fn(|k| points.iter().map(|p| p[k]).reduce(pick).unwrap_or(0.0))
+        let bounds = |accessors: &mut Vec<Value>, points: &[[f32; 3]]| {
+            let bound = |pick: fn(f32, f32) -> f32| -> [f32; 3] {
+                std::array::from_fn(|k| points.iter().map(|p| p[k]).reduce(pick).unwrap_or(0.0))
+            };
+            if let Some(a) = accessors.last_mut() {
+                (a["min"], a["max"]) = (json!(bound(f32::min)), json!(bound(f32::max)));
+            }
         };
-        if let Some(a) = doc.accessors.last_mut() {
-            (a["min"], a["max"]) = (json!(bound(f32::min)), json!(bound(f32::max)));
-        }
+        bounds(doc.accessors, &points);
         attrs["NORMAL"] =
             push_vertex_attr(doc.bin, doc.views, doc.accessors, &m.pick(&normals), "VEC3").into();
         for (k, set) in sets.iter().enumerate() {
@@ -259,6 +334,15 @@ pub(super) fn write(
         if let Some(t) = &tangent {
             attrs["TANGENT"] =
                 push_vertex_attr(doc.bin, doc.views, doc.accessors, &m.pick(t), "VEC4").into();
+        }
+        let mut offsets: Vec<Value> = Vec::new();
+        for [at, turn] in &targets {
+            let at = m.pick(at);
+            let a = push_vertex_attr(doc.bin, doc.views, doc.accessors, &at, "VEC3");
+            bounds(doc.accessors, &at);
+            let turn = m.pick(turn);
+            let n = push_vertex_attr(doc.bin, doc.views, doc.accessors, &turn, "VEC3");
+            offsets.push(json!({ "POSITION": a, "NORMAL": n }));
         }
         let short = m.first.len() <= usize::from(u16::MAX);
         let at = doc.bin.len();
@@ -273,12 +357,18 @@ pub(super) fn write(
             "bufferView": doc.views.len() - 1, "componentType": if short { 5123 } else { 5125 },
             "type": "SCALAR", "count": m.of.len(),
         }));
-        let drawn =
+        let mut drawn =
             json!({ "attributes": attrs, "indices": doc.accessors.len() - 1, "material": mi });
         if let Some(c) = copies {
             c.push((numbers, drawn.clone()));
         }
-        doc.meshes.push(json!({ "primitives": [drawn] }));
+        let mut whole = json!({});
+        if !offsets.is_empty() {
+            whole["weights"] = json!(vec![0.0; offsets.len()]);
+            drawn["targets"] = offsets.into();
+        }
+        whole["primitives"] = json!([drawn]);
+        doc.meshes.push(whole);
     }
     out
 }

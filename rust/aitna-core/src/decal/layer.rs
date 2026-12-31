@@ -26,7 +26,7 @@ pub struct Layer {
     /// The triangles of the host that can hold it.
     tris: Vec<usize>,
     /// This decal alone, in the plane of its host.
-    stack: Stack,
+    pub(super) stack: Stack,
     /// The raster: a cell for each shape of mark, in a grid. One shape fills it.
     raster: Stack,
     /// The cells of a row and of a column.
@@ -265,6 +265,19 @@ impl Layer {
             }
         }
         key
+    }
+
+    /// This layer with the decal of another pose of its host.
+    pub(super) fn at_pose(&self, d: &Decal) -> Layer {
+        Layer { tris: self.tris.clone(), levels: self.levels.clone(), ..Layer::new(d) }
+    }
+
+    /// The area of a mark that no edge of the host cuts. `bounds` is the area of its box.
+    pub(super) fn area(&self, mark: usize, bounds: f64) -> f64 {
+        let Some(cut) = &self.cut else { return bounds };
+        let p = &cut[mark];
+        let next = p.iter().cycle().skip(1);
+        0.5 * p.iter().zip(next).map(|(a, b)| a.0 * b.1 - a.1 * b.0).sum::<f64>()
     }
 
     /// The size of the raster, with about `detail` texels across the short side of a cell. The

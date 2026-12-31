@@ -2929,7 +2929,7 @@ own UV. So a pattern of such a host is absent on a face that holds a decal. No a
 `aitna export glb --decals layers` has none of these limits: it gives each decal a mesh, so an edge mixes the lit results, a
 host keeps its trace and its pattern, and a decal has its own `alpha:`, `transmission:` and `flow:`. The baked file loses the light of a
 `flow:` trace and the `transmission:` of a decal, and the export says so for each decal (`W-FINISH-DROPPED`). The band of a trace
-runs across the mark in the GLB. In Blender it reads the first UV map of the host, so the two can differ.
+runs across the mark in the GLB. In Blender it reads the active UV map of the host, so the two can differ.
 
 **Exit:** give the trace a second UV set. `alpha:` and `transmission:` of a decal need a raster each,
 because the slot has one value for each.

@@ -6836,6 +6836,11 @@ and the host keeps its own material, so its pattern can repeat.
   so the number still changes the colour. The metal, the roughness, the light, the light through the body and the bumps are the mark's own.
   A `flow:` band runs across the box of the mark, on a UV set of its own.
 - **No value goes silently.** `baked` cannot hold `transmission:` and `flow:` of a decal, and says so with `W-FINISH-DROPPED`.
+- **A mark on a part whose size moves has morph targets of its own**, with the weights of its host. A mark has a size in metres, so on a
+  flat face that keeps its direction the targets slide the mark and keep that size (`decal/carry.rs`). On a wall that
+  changes its radius or its height, on a face that turns, or where an edge of the face cuts the mark, the mark follows its face and stretches. A mark in a
+  picture always stretches. The export measures the distance against the program at each key, and names the decal with
+  `W-ANIM-GEOM` when it is more than the tolerance of the part.
 - **The picture has one cell for each shape of mark, not for each mark.** 120 equal dots share one cell. An atlas over all decals would save
   no draw, because each decal is one draw already and two decals have two materials that a game can change.
 - **The distance from the host is `2 · max(z² / (n · 2²⁴), size / 65535)`**, with a view distance `z` of 20 m, a near plane `n` of 0.1 m and the

@@ -17,6 +17,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use serde_json::Value;
+
 use crate::mat4::Mat4;
 
 /// The poses that give the targets. The track of the weights has more.
@@ -53,6 +55,20 @@ pub struct Morph {
     pub worst: (String, f64),
     /// The largest distance that is permitted ([`TOLERANCE`]).
     pub limit: f64,
+    /// The decals of the part at rest, and at each pose of the clips. Empty for a part with
+    /// no decal.
+    pub marks: (Vec<Value>, Vec<MarkPose>),
+}
+
+/// The decals of a part at one pose.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MarkPose {
+    pub clip: String,
+    pub time: f64,
+    /// The weights of the targets there.
+    pub weights: Vec<f64>,
+    /// The `decal` records, in the order of the records at rest.
+    pub decals: Vec<Value>,
 }
 
 impl Morph {
@@ -89,6 +105,11 @@ pub trait Poses {
     fn skin(&mut self, id: usize) -> Result<(Skin, Mat4), &'static str>;
     /// The pose at the share `u` of the clip `clip`, as an `id`.
     fn at(&mut self, clip: usize, u: f64) -> usize;
+    /// The `decal` records of the part at rest (`None`) or at a pose, at the place where the
+    /// REST mesh is.
+    fn marks(&mut self, _id: Option<usize>) -> Vec<Value> {
+        Vec::new()
+    }
 }
 
 pub const TRIANGLES: &str = "its triangles change with it, and a mesh in a clip keeps them";
@@ -362,6 +383,20 @@ pub fn fit(
             normals,
         })
         .collect();
+    let weights =
+        |f: &Fit<'_>, id: usize| (0..used).map(|j| f.seen[&id].weights[j] / most[j]).collect();
+    let still = f.from.marks(None);
+    let mut poses: BTreeMap<usize, MarkPose> = BTreeMap::new();
+    if !still.is_empty() {
+        for (c, line) in lines.iter().enumerate() {
+            for p in line {
+                let std::collections::btree_map::Entry::Vacant(free) = poses.entry(p.id) else { continue };
+                let (clip, decals) = (clips[c].0.clone(), f.from.marks(Some(p.id)));
+                let weights = weights(&f, p.id);
+                free.insert(MarkPose { clip, time: p.time, weights, decals });
+            }
+        }
+    }
     let (error, clip, time) = worst;
     let morph = Arc::new(Morph {
         part: part.to_string(),
@@ -370,14 +405,12 @@ pub fn fit(
         error,
         worst: (clips[clip].0.clone(), time),
         limit: allowed,
+        marks: (still, poses.into_values().collect()),
     });
     let track = |line: &Vec<Pose>| WeightTrack {
         morph: morph.clone(),
         times: line.iter().map(|p| p.time).collect(),
-        weights: line
-            .iter()
-            .map(|p| (0..used).map(|j| f.seen[&p.id].weights[j] / most[j]).collect())
-            .collect(),
+        weights: line.iter().map(|p| weights(&f, p.id)).collect(),
     };
     Ok(Some(lines.iter().map(track).collect()))
 }

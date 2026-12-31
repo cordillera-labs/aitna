@@ -16,7 +16,12 @@ fn build(src: &str, target: &str, decals: Decals) -> Glb {
     assert!(review["error"].is_null(), "{review}");
     let b = out.glb();
     let n = u32::from_le_bytes(b[12..16].try_into().unwrap()) as usize;
-    Glb { doc: serde_json::from_slice(&b[20..20 + n]).unwrap(), bin: b[28 + n..].to_vec(), review }
+    let doc: Value = serde_json::from_slice(&b[20..20 + n]).unwrap();
+    let bin = b[28 + n..].to_vec();
+    // the chunk has up to 3 bytes more, and a clip adds keys at the end
+    let long = doc["buffers"][0]["byteLength"].as_u64().unwrap() as usize;
+    assert!(long <= bin.len() && bin.len() < long + 4, "{long} of {}", bin.len());
+    Glb { doc, bin, review }
 }
 
 impl Glb {
@@ -119,4 +124,115 @@ fn a_band_of_light_on_a_pattern_has_its_own_coordinate() {
     assert_eq!(m["emissiveTexture"]["texCoord"], 1);
     assert_eq!(m["extras"]["aitna_texture"]["aitna_flow"]["axis"], "TEXCOORD_1.u");
     assert!(p["attributes"]["TEXCOORD_1"].is_u64());
+}
+
+const GROWS: &str = "
+rig = shape {
+  param g: ratio in 0..1 = 0
+  part body = HOST
+  surface face = FACE on body
+  surface badge = quad(0.06, 0.06) on face @ (75%, 50%)
+  finish body with: material(base_colour: (0.5, 0.5, 0.5))
+  finish badge with: material(base_colour: (0.8, 0.02, 0.02))
+  animate g pingpong period: 2
+}
+";
+
+fn grows(host: &str, face: &str, decals: Decals) -> Glb {
+    build(&GROWS.replace("HOST", host).replace("FACE", face), "generic", decals)
+}
+
+impl Glb {
+    /// The positions of a node as a player shows them `t` seconds into the clip.
+    fn shown(&self, name: &str, t: f64) -> Vec<Vec<f64>> {
+        let at = self.doc["nodes"].as_array().unwrap().iter().position(|n| n["name"] == name);
+        let (p, _) = self.drawn(name);
+        let mut pos = self.rows(&p["attributes"]["POSITION"]);
+        let anim = &self.doc["animations"][0];
+        let of = |c: &&Value| c["target"]["path"] == "weights" && c["target"]["node"] == at.unwrap();
+        let c = anim["channels"].as_array().unwrap().iter().find(of).expect("the node has weights");
+        let s = &anim["samplers"][c["sampler"].as_u64().unwrap() as usize];
+        let (times, w) = (self.rows(&s["input"]), self.rows(&s["output"]));
+        let targets = p["targets"].as_array().unwrap();
+        let i = times.iter().rposition(|k| k[0] <= t + 1e-6).unwrap().min(times.len() - 2);
+        let k = (t - times[i][0]) / (times[i + 1][0] - times[i][0]);
+        for (j, target) in targets.iter().enumerate() {
+            let key = |i: usize| w[i * targets.len() + j][0];
+            let weight = key(i) + (key(i + 1) - key(i)) * k;
+            for (p, by) in pos.iter_mut().zip(self.rows(&target["POSITION"])) {
+                (0..3).for_each(|c| p[c] += weight * by[c]);
+            }
+        }
+        pos
+    }
+}
+
+fn span(pos: &[Vec<f64>], axis: usize) -> (f64, f64) {
+    let of = pos.iter().map(|p| p[axis]);
+    of.fold((f64::MAX, f64::MIN), |(lo, hi), v| (lo.min(v), hi.max(v)))
+}
+
+/// A layer on a face that keeps its plane goes to its new place and keeps its size.
+#[test]
+fn a_layer_moves_with_a_face_that_grows_and_keeps_its_size() {
+    let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-4, "{a} is not {b}");
+    let cube = grows("box((0, 0, 0), (0.4 + 0.4 * g, 0.1, 0.3))", "planar(normal: (0, 1, 0))", Decals::Layers);
+    let loft = "loft([disc(0.1), disc(0.1 + 0.05 * g) |> move((0, 0, 0.15)), \
+                disc(0.1 + 0.1 * g) |> move((0, 0, 0.3 + 0.1 * g))])";
+    let loft = grows(loft, "cap(at: end)", Decals::Layers);
+    for t in [0.0, 0.5, 1.0] {
+        let x = span(&cube.shown("body__badge", t), 0);
+        let mid = 0.75 * (0.4 + 0.4 * t);
+        near(x.0, mid - 0.03);
+        near(x.1, mid + 0.03);
+        let pos = loft.shown("body__badge", t);
+        // the end of the loft goes up, and the mark stays in front of it
+        let (lo, hi) = span(&pos, 1);
+        let up = hi - (0.3 + 0.1 * t);
+        assert!(hi - lo < 1e-6 && up > 1e-6 && up < 1e-3, "{lo} {hi}");
+        let x = span(&pos, 0);
+        near(x.1 - x.0, 0.06);
+    }
+    for g in [&cube, &loft] {
+        assert!(g.said("W-ANIM-GEOM").is_empty() && g.said("W-ANIM-MATERIAL").is_empty(), "{}", g.review);
+    }
+}
+
+/// Where a mark can not keep its size, it follows its face, and the export names it.
+#[test]
+fn a_mark_that_stretches_with_its_part_is_named() {
+    let bar = "box((0, 0, 0), (0.4 + 0.4 * g, 0.1, 0.3))";
+    let said = grows(bar, "planar(normal: (0, 1, 0))", Decals::Baked).said("W-ANIM-GEOM");
+    // half of the width of the mark
+    assert!(said.len() == 1 && said[0].contains("`badge`") && said[0].contains("30.000 mm"), "{said:?}");
+    let wall = "cylindrical(axis: (0, 0, 1))";
+    for decals in [Decals::Baked, Decals::Layers] {
+        let g = grows("cyl(0.1 + 0.05 * g, 0.3)", wall, decals);
+        assert_eq!(g.said("W-ANIM-GEOM").len(), 1);
+        assert!(g.said("W-ANIM-MATERIAL").is_empty());
+        if decals == Decals::Layers {
+            for t in [0.0, 0.5, 1.0] {
+                for p in g.shown("body__badge", t) {
+                    let r = p[0].hypot(p[2]);
+                    assert!((r - (0.1 + 0.05 * t)).abs() < 1e-3, "{r} at {t} s");
+                }
+            }
+        }
+    }
+    // a size that changes nothing of the face needs no message
+    let still = grows("box((0, -0.1 * g, 0), (0.4, 0.1, 0.3))", "planar(normal: (0, 1, 0))", Decals::Baked);
+    assert!(still.said("W-ANIM-GEOM").is_empty(), "{}", still.review);
+}
+
+/// A constant pattern is a number on the host with a mark, and on the one with no mark.
+#[test]
+fn a_layer_does_not_split_the_material_of_its_host() {
+    let src = SIGN.replace(
+        "material(base_colour: (0.5, 0.5, 0.5))",
+        "material(base_colour: mix((0.2, 0.4, 0.2), (1, 0, 0), mask: 0 * pattern(noise, pitch: 0.01)))",
+    );
+    let g = build(&src, "generic", Decals::Layers);
+    let hosts = |m: &&Value| m["extras"]["aitna_mark"].is_null();
+    let n = g.doc["materials"].as_array().unwrap().iter().filter(hosts).count();
+    assert_eq!(n, 2, "the default and one host: {}", g.doc["materials"]);
 }
