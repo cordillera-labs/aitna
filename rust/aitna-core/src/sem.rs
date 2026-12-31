@@ -3767,25 +3767,7 @@ at,
         let mut out = Vec::new();
         if let Some(h) = head {
             if self.is_stamp_head(h, false) {
-                // bodies = the `of {closure}` body, else each `of [list]` entry.
-                let mut bodies: Vec<&Expr> = Vec::new();
-                for (w, a) in &clauses {
-                    if w == "of" {
-                        match &a.kind {
-                            ExprKind::Closure { body, .. } => bodies.push(body.result.as_ref()),
-                            ExprKind::List(items) => bodies.extend(items.iter()),
-                            _ => {}
-                        }
-                    }
-                }
-                for b in bodies {
-                    if let Some((r, _, _)) =
-                        self.resolve_shape_call(b, &FnScope::Root, &mut HashSet::new(), None)
-                    {
-                        out.push(r);
-                    }
-                }
-                return out;
+                return self.stamp_body_refs(&clauses);
             }
         }
         if let Some((r, _, _)) =
@@ -3794,6 +3776,30 @@ at,
             out.push(r);
         }
         out
+    }
+
+    /// `_stamp_body_refs` — the sub-shape of the `of {closure}` body, or of each entry of
+    /// an `of [list]`. An entry that is no shape gives nothing.
+    fn stamp_body_refs(&self, clauses: &[(String, Expr)]) -> Vec<(Option<String>, String)> {
+        let bodies: Vec<&Expr> = clauses
+            .iter()
+            .filter(|(w, _)| w == "of")
+            .flat_map(|(_, a)| match &a.kind {
+                ExprKind::Closure { body, .. } => vec![body.result.as_ref()],
+                ExprKind::List(items) => items.iter().collect(),
+                _ => Vec::new(),
+            })
+            .collect();
+        bodies
+            .into_iter()
+            .filter_map(|b| self.resolve_shape_call(b, &FnScope::Root, &mut HashSet::new(), None))
+            .map(|(r, _, _)| r)
+            .collect()
+    }
+
+    /// `_stamp_is_rigged` — does a stamp with these clauses copy a rigged sub-shape?
+    fn stamp_is_rigged(&self, clauses: &[(String, Expr)]) -> bool {
+        self.stamp_body_refs(clauses).iter().any(|r| self.ref_rigged(r, &mut HashSet::new()))
     }
 
     /// `instancing.resolve_shape_call` (instancing.py 157) — resolve a direct or
@@ -11288,7 +11294,8 @@ m.span,
                     // un-inferrable body still yields a Solid (checker.py 6357).
                     elem = t(SOLID, &[FACES, EDGES]);
                 }
-                group_of(elem, &[UNIFORM])
+                let rigged = h != "connect" && self.stamp_is_rigged(clauses);
+                group_of(elem, if rigged { &[UNIFORM, RIGGED] } else { &[UNIFORM] })
             }
             "ring" => {
                 // `by:` is a per-copy port name (§C)
@@ -11299,14 +11306,15 @@ m.span,
                     return Some(t(SURFACE, &[ONESIDED, crate::types::CHARTED]));
                 }
                 if Self::clause(clauses, "of").is_some() {
-                    group_of(elem, &[UNIFORM])
+                    let rigged = self.stamp_is_rigged(clauses);
+                    group_of(elem, if rigged { &[UNIFORM, RIGGED] } else { &[UNIFORM] })
                 } else {
                     Type::new(FRAMESET)
                 }
             }
             "mirror" => {
                 let elem = self.infer_stamper(h, pos, named, clauses, &[]);
-                group_of(elem, &[])
+                group_of(elem, if self.stamp_is_rigged(clauses) { &[RIGGED] } else { &[] })
             }
             "panel" | "inset" => {
                 let host = Self::clause(clauses, "on").cloned();

@@ -358,6 +358,8 @@ _BEVEL_WAVE = {
     ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_2', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_3', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_4', 'probe_dist'): _BEV_R1,
+    # the body of `lib/turret`
+    ('aitna/eval/programs/ready_made_probe.aitna', 'sentry__body', 'volume'): _BEV_R2,
     ('aitna/eval/programs/scan_pylon_cluster.aitna', 'dish', 'aabb'): _BEV_R1,
     ('aitna/eval/programs/scan_pylon_cluster.aitna', 'dish', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/scan_pylon_cluster.aitna', 'head_assembly', 'probe_dist'): _BEV_R1,

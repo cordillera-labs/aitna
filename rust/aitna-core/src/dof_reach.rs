@@ -877,6 +877,10 @@ impl Whole<'_> {
 /// This reads names and does not resolve them, so the caller must compare some results
 /// with those of a full compile.
 pub fn parts_only(body: &[Stmt], program: &[Stmt], params: &[&str]) -> Option<Slim> {
+    // no name of `body` shows what the clock of an instance moves
+    if params.iter().any(|p| crate::anim::Clock::is_name(p)) {
+        return None;
+    }
     let params: HashSet<String> = params.iter().map(|p| p.to_string()).collect();
     let shapes = shapes_of(program);
     let taint = tainted_params(body, &shapes, &params);
