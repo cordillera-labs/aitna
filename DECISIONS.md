@@ -7196,3 +7196,15 @@ The user, on pictures of the corner where the top of a low post meets a higher o
   where a closed form exists.
 - **The way there.** First the corners at which the present cut finds no new corner (AF-482, OPEN 1), with no model of the corpus moved. Then
   all corners where inside and outside edges meet, measured and with pictures. Until then the present rules hold.
+
+## A mark that is not on its face is a warning, and a mark of nothing is silent (derived 2026-12-31, AF-463, AF-474)
+
+- **A lost mark never stops the build.** It is `W-FINISH-EMPTY`, as each other finish that paints nothing (`spec/`, §3.9). The review had the
+  rule already, but only for a face with no triangle. The export now prints the row too, because an author who exports does not read the review.
+- **The box of the mark decides,** and not its outline: a ring round a corner of the face counts as painted. One copy of a layout on the face is
+  enough. `W-LAYOUT` speaks for a copy that is over the edge.
+- **`∅` on a face says nothing.** `count: 0` had this rule already: a param that removes a badge is a choice of the author. An empty shape is the
+  same choice in another spelling.
+- **A `finish` never falls back to the owner of the face.** A layout of solids is no mark, and the fallback painted the whole host.
+- **`planar` reads bounds and not vertices.** The evaluator of both kernels runs with no mesh. The bounds are exact for a turned shape and an upper
+  limit below a boolean, and AF-495 has the rest.

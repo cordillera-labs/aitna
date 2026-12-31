@@ -1,0 +1,34 @@
+# Where a flat mark lies, and when it paints nothing. Each part pins one case that had no mark and no message (AF-463,
+# AF-474). The parts stand in a row and do not touch.
+let red: Material = material(base_colour: (0.8, 0.02, 0.02))
+let green: Material = material(base_colour: (0.2, 0.4, 0.2))
+
+fn dots(n: Scalar): Surface = weld(map(count: floor(n)) of { i: index -> disc(0.05) |> move((0.12 * i, 0, 0)) })
+
+mark_place_probe = shape {
+  # a wedge that is turned until its top is level, and a box that trims it: the face is that of the wedge
+  part wedge = (polygon([(0, 0), (2, 0), (2, 0.2), (0, 0.3)]) |> extrude(1) |> rotx(0.25◌) |> roty(-atan2(0.05, 1), about: origin)) ∩ box((0.3, -0.9, -1), (1.9, -0.1, 1))
+  surface on_wedge = quad(0.3, 0.3) on (planar(normal: (0, 0, 1)) on wedge) @ center
+
+  # the bounds of a turned round part, and of a region that turns round an axis
+  part post = (cyl(0.2, 1) |> rotx(0.3)) ∪ (fill(polyline([(0.1, 0, 0), (0.3, 0, 0.2), (0.1, 0, 0.8), (0.1, 0, 0)])) |> revolve |> roty(0.2)) |> move((4, 0, 0))
+  part pin = cyl(0.02, 0.1) |> move(planar(normal: (0, 0, 1)) on post @ center)
+
+  # ∅ in a union, in a weld, as one copy of a layout, and as the whole mark
+  part plate = box((6, 0, 0), (8, 1, 0.1))
+  surface face = planar(normal: (0, 0, 1)) on plate
+  surface joined = linear(count: 2, offset: 0.2) on face of { dots(0) ∪ disc(0.08) }
+  surface welded = weld(dots(0), quad(0.1, 0.1)) on face @ (0.2, 0.2)
+  surface grown = linear(count: 3, offset: 0.3) on face of { i: index -> dots(i) }
+  surface absent = dots(0) on face @ center
+
+  # a mark beside its face, and a mark above the wall: `W-FINISH-EMPTY`
+  part drum = cyl(0.3, 1) |> move((10, 0, 0.5))
+  surface beside = disc(0.1) on face @ (1.4, 0.5)
+  surface above = disc(0.1) on (cylindrical on drum) @ (0.5, 1.3)
+  surface seam = quad(0.2, 0.1) on (cylindrical on drum) @ (0.0, 0.5)
+
+  finish wedge with: green
+  finish plate with: green
+  finish [on_wedge, joined, welded, grown, absent, beside, above, seam] with: red
+}

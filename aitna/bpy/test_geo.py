@@ -7678,6 +7678,18 @@ def main():
           "standard", present=["W-FINISH-EMPTY"])
     check("finish-empty silenced in the off tier", FINISH_OFFAXIS, "off",
           absent=["W-FINISH-EMPTY"])
+    for name, mark, want in (
+            ("a mark on its face", "disc(0.1) on top @ center", []),
+            ("a mark beside its face", "disc(0.1) on top @ (1.4, 0.5)", [["p"]]),
+            ("a mark that the edge cuts", "disc(0.1) on top @ (1.02, 0.5)", []),
+            ("a mark above the wall", "disc(0.1) on (cylindrical on c) @ (0.5, 1.3)", [["c"]]),
+            ("a mark on the seam of a wall", "disc(0.1) on (cylindrical on c) @ (0, 0.5)", []),
+            ("a layout of no copy", "linear(count: 0, offset: 1) on top of { disc(0.1) }", [])):
+        check_finish_rows(f"finish-empty: {name}", "t = shape {\n  part p = cube(1)\n"
+                          "  part c = cyl(0.3, 1) |> move((3, 0, 0))\n"
+                          "  surface top = planar(normal: (0, 0, 1)) on p\n"
+                          f"  surface m = {mark}\n"
+                          "  finish m with: material(base_colour: (1, 0, 0))\n}", want)
     check_finish_rows("finish-empty silent when one copy has the face", FINISH_COPIES_SOME, [])
     check_finish_rows("finish-empty speaks once for the authored finish", FINISH_COPIES_NONE,
                       [["bank__0__body", "bank__1__body", "bank__2__body"]])

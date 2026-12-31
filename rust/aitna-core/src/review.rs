@@ -2875,21 +2875,46 @@ fn finish_advisories(
     parts: &[(String, Mesh)],
     locals: &[(usize, Mesh)],
 ) -> FinishReview {
+    if locals.len() != parts.len() {
+        return FinishReview { advisories: Vec::new(), errors: BTreeMap::new(), components: Vec::new() };
+    }
+    let parts: Vec<Finished> = parts
+        .iter()
+        .zip(locals)
+        .map(|((name, _), (at, mesh))| Finished { name, geo: &ir.parts[*at].geo, mesh })
+        .collect();
+    finish_rows(ir, &parts, false)
+}
+
+/// A part in its own frame, as the finish pass reads it.
+pub struct Finished<'a> {
+    pub name: &'a str,
+    pub geo: &'a serde_json::Value,
+    pub mesh: &'a Mesh,
+}
+
+/// The `W-FINISH-EMPTY` rows of the flat marks of `ir`: an export says that a mark is not in the
+/// file (AF-463).
+pub fn lost_marks(ir: &AssetIR, parts: &[Finished<'_>]) -> Vec<Advisory> {
+    finish_rows(ir, parts, true).advisories
+}
+
+fn finish_rows(ir: &AssetIR, parts: &[Finished<'_>], marks_only: bool) -> FinishReview {
     use crate::finish::{export_name, resolve, PartGeo, Selector};
 
     let mut out = Vec::new();
     let mut errs: BTreeMap<String, String> = BTreeMap::new();
     let mut comps: Vec<(String, usize)> = Vec::new();
-    if ir.finishes.is_empty() || locals.len() != parts.len() {
+    if ir.finishes.is_empty() {
         return FinishReview { advisories: out, errors: errs, components: comps };
     }
-    let geos: Vec<PartGeo> = locals.iter().map(|(ix, _)| PartGeo::new(&ir.parts[*ix].geo)).collect();
+    let geos: Vec<PartGeo> = parts.iter().map(|p| PartGeo::new(p.geo)).collect();
     // `owned`: the named object, every namespaced copy under it, or — with no
     // owner named — every part. The reference's `apply_finishes::owned`.
     let index: HashMap<&str, usize> = parts
         .iter()
         .enumerate()
-        .map(|(i, (n, _))| (n.as_str(), i))
+        .map(|(i, p)| (p.name, i))
         .collect();
     let owned = |name: Option<&str>| -> Vec<usize> {
         match name {
@@ -2901,7 +2926,7 @@ fn finish_advisories(
                 }
                 let pre = format!("{n}__");
                 (0..parts.len())
-                    .filter(|&i| parts[i].0.starts_with(&pre))
+                    .filter(|&i| parts[i].name.starts_with(&pre))
                     .collect()
             }
         }
@@ -2938,16 +2963,20 @@ fn finish_advisories(
             .unwrap_or(kind)
             .to_string();
         let decal = sel.get("decal").filter(|d| !d.is_null());
+        if marks_only && decal.is_none() {
+            continue;
+        }
+        let marks = decal.and_then(|d| crate::decal::Decal::read(d, &serde_json::Value::Null));
 
         for i in targets {
-            let mesh = &locals[i].1;
-            let copies = crate::finish::copy_of(&parts[i].0, &ir.parts[locals[i].0].geo, mesh, owner);
+            let mesh = parts[i].mesh;
+            let copies = crate::finish::copy_of(parts[i].name, parts[i].geo, mesh, owner);
             let each = crate::finish::planar_of_list(f, &copies, mesh);
             let of_list = each.is_some();
             let idxs = match each.map_or_else(|| resolve(mesh, &geos[i], kind, &selector), Ok) {
                 Ok(v) => v,
                 Err(why) => {
-                    errs.entry(parts[i].0.clone()).or_insert(why);
+                    errs.entry(parts[i].name.to_string()).or_insert(why);
                     refused = true;
                     continue;
                 }
@@ -2956,14 +2985,15 @@ fn finish_advisories(
                 continue;
             }
             if decal.is_some() {
-                // a flush decal is never an empty match. A layout with no copy paints nothing,
-                // and its author said so.
-                painted += idxs.len();
+                // A layout with no copy paints nothing, and its author said so.
+                if marks.as_ref().is_none_or(|d| d.touches(mesh, &idxs)) {
+                    painted += idxs.len();
+                }
                 continue;
             }
             // a list means the face of each copy, so more than one face is no surprise
             if subkind == "planarplane" && !of_list {
-                ambiguous = ambiguous.max(face_components(&locals[i].1, &idxs));
+                ambiguous = ambiguous.max(face_components(mesh, &idxs));
             }
             painted += idxs.len();
         }
@@ -2998,6 +3028,17 @@ fn finish_advisories(
             });
         }
         if painted == 0 {
+            if decal.is_some() {
+                out.push(Advisory {
+                    code: "W-FINISH-EMPTY".into(),
+                    parts: named.clone(),
+                    msg: format!(
+                        "the mark on '{place}' lies on no face, so it painted nothing — its place \
+                         is off the face, or a boolean cut that face away"
+                    ),
+                });
+                continue;
+            }
             let hint = match subkind.as_str() {
                 "normal" | "planarplane" => {
                     " — a normal that matches no face is usually OFF-AXIS (e.g. (1,1,0) \

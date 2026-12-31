@@ -60,6 +60,8 @@ finish ticks with: material(base_colour: black, roughness: 0.5)
 - The shape is any flat shape: `disc`, `quad`, `ngon`, `polygon`, a `∪` or `∖` of them, also moved or turned. Put a shape
   that is not one call in parentheses: `(quad(0.05, 0.3) |> rotz(30°)) on front`.
 - The face is flat or the wall of a cylinder.
+- **A decal that is not on its face is `W-FINISH-EMPTY`**, and the export prints it. Look at the two numbers after `@`.
+  A layout with `count: 0`, or with an empty shape, paints nothing and says nothing.
 - `emboss label depth: 0.002` raises the same shape, and `engrave` cuts it. Then `finish label`
   paints the raised faces.
 
