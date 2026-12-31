@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the Python gate with GIWRI, and print the log of each step that failed.
+"""Run the Python gate with GIWRI. Print which steps ran, and the log of each one that failed.
 
     python3 tools/ci/python_gate.py [RITUAL [ENTRY …]]
 
@@ -17,9 +17,19 @@ def show(run, *args):
     return subprocess.run(["giwri", "show", run, *args], capture_output=True).stdout
 
 
-def failed_steps(run):
+def steps_of(run):
+    return json.loads(show(run, "--json"))["payload"]["steps"]
+
+
+def how(step):
+    """A step with a result and no try took the result of an earlier run."""
+    if step.get("disposition") != "resolved":
+        return "failed"
+    return "ran" if "try" in step else "reused"
+
+
+def failed_steps(steps):
     """`(step, how it ended, the outputs that GIWRI kept)` for each step that has no result."""
-    steps = json.loads(show(run, "--json"))["payload"]["steps"]
     return [(s["step"], s.get("disposition") or s["state"], [o for o in s.get("outputs", []) if "bytes" in o])
             for s in steps if s.get("disposition") != "resolved"]
 
@@ -50,8 +60,12 @@ def main(argv):
             run = (re.match(r"GraphInstance: (graph_instance:\S+)", line) or [None, run])[1]
     if p.returncode and run is None:
         print("::error::GIWRI stopped before it recorded a run: see the lines above")
-    elif p.returncode:
-        for step, end, outputs in failed_steps(run):
+    elif run is None:
+        print("::warning::GIWRI named no run, so this log cannot say which steps it reused")
+    else:
+        steps = steps_of(run)
+        print("steps: " + ", ".join(f"{s['step']} {how(s)}" for s in steps), flush=True)
+        for step, end, outputs in failed_steps(steps):
             print(f"::group::the log of `{step}` ({end})")
             said = print_log(run, step, outputs)
             print(f"::endgroup::\n::error::`{step}` failed, and its log is above. {said}", flush=True)
