@@ -1478,7 +1478,7 @@ impl<'a> Env<'a> {
     /// The user `fn` that the name `head` calls in the shape, or in the file alone (`file`).
     pub(crate) fn fn_named(&self, head: &str, file: bool) -> Option<Rc<FnDecl>> {
         if file {
-            return self.fn_file.get(head).map(Rc::clone);
+            return self.fn_file.get(head);
         }
         self.maybe_fn(head)
     }
