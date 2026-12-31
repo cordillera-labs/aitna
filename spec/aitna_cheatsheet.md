@@ -1059,6 +1059,15 @@ engrave medal depth:0.01 with:hazard_red          # recess + paint in one line (
   finish tag with:texture(image:"logos/reactor.png")   # an imported picture / logo
   ```
   `alpha: 0.5` in the material of a decal lets half of the host show through.
+  **A decal wears with the paint below it.** `alpha:` of a decal takes a Texture. A pattern with a `frame:`
+  reads the PART, on the paint and on the decal, so one `let` wears both at the same places:
+  ```
+  let grain: Frame = frame(origin: (0, 0, 0), normal: (0, 0, 1))
+  let wear: Texture = smoothstep(pattern(noise, pitch: 0.09, frame: grain), 0.5, 0.56)
+  finish hull with: material(base_colour: mix(blue, metal, mask: wear))
+  finish tag with: material(base_colour: yellow, alpha: 1 - wear)
+  ```
+  A pattern with NO `frame:` on a decal reads the decal itself. On a part `alpha:` takes a number (`E-SORT`).
   The decal composites OVER whatever the face already carries (its finish, or
   bare clay), and stacked decals layer in source order. Metric hosts only (flat
   face / cap / cylinder wall), same as relief: a decal on a cone, a sphere, a loft or a
@@ -1799,8 +1808,8 @@ let glow:  Material = material(base_colour:(0.9,0.4,0.1), emission:(1,0.4,0.1), 
 # and `pattern(…)`. Bands that lie flat, one every 2 cm:
 #   texture(pattern:wave, pitch:0.02, frame:frame(normal:(0,0,1)))
 # With `pitch:` the frame's origin moves the pattern too. With `scale:` only its directions
-# count. An image, a flat decal and a finish with `uv:chart` take no `frame:` or `stretch:`
-# (`E-ARG`): they are flat.
+# count. An image and a finish with `uv:chart` take no `frame:` or `stretch:` (`E-ARG`): they
+# are flat. On a flat decal a pattern with a `frame:` reads the part below, and `stretch:` needs one.
 # `stretch:25` makes a solid pattern 25 times LONGER along that normal: a fibre, a brush mark.
 # `phase:` moves the bands of a `wave` or of `rings` by a scalar field or a number, 1 for one
 # whole band (another pattern is `E-ARG`). A noise there makes the bands wander: wood, marble.
