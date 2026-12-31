@@ -437,6 +437,7 @@ export class View {
   /** Add the slider that pulls the pieces apart, in the element `bar`. `request()` gives the bytes of the pieces. */
   breaks({ bar, request, cancel = () => {}, value = 0, changed }) {
     this.pieces = new Explosion({ scene: this.scene, bar, request, cancel, restOf: () => null, name: "pull apart",
+      lend: (name, mat) => this.parts.lend(name, mat),
       changed: () => { this.redraw(); changed?.(); } });
     this.pieces.value = value;
     this.apart = value;

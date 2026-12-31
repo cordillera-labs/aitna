@@ -74,7 +74,7 @@ parameters that set the clock aside, for example `"manual": { "show": 0 }`. The 
 pauses the clock and takes the joints. Play gives them back. Those parameters get no control.
 
 A model with a `break` gets the slider "pull apart". Its first pieces come from a file, and a change
-breaks the model again in the browser.
+breaks the model again in the browser. An instant change of a colour paints the pieces that are there.
 
 The first model of a page is the GLB, with textures. After a change the viewer shows a snapshot
 of the compiler (`shared/three-target.js`), as the editor does: each pattern is a shader, so it is
